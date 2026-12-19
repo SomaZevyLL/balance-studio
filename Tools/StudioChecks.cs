@@ -708,6 +708,11 @@ internal static class StudioChecks
                 System.Globalization.DateTimeStyles.None, out _) && restored.GetSnapshot(account)?.LastSeenUtc == iso
                 && telemetry.GetSnapshot(account)?.LastSeenUtc == iso && !row.TryGetProperty("seenAt", out _),
                 "ISO round-trip in telemetry file and DTO");
+            var snapshot = restored.GetSnapshot(account)!;
+            var legacy = snapshot with { SeenAt = null, LastSeenUtc = "2025-01-02T03:04:05Z" };
+            Check(legacy.LastSeenUtc == "2025-01-02T03:04:05Z" && snapshot.LastSeenUtc == iso
+                && (legacy with { SeenAt = DateTimeOffset.UnixEpoch }).LastSeenUtc == DateTimeOffset.UnixEpoch.ToString("O"),
+                "Telemetry keeps the original timestamp text until a new observation overrides it");
         }
         finally
         {

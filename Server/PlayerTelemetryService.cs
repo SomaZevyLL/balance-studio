@@ -68,7 +68,12 @@ public sealed record AccountTelemetrySnapshot(
     // Challenges take a snapshot on every kill but never read the date. Format only when
     // requested by the API or serializer, preserving the original text of untouched records.
     internal DateTimeOffset? SeenAt { get; init; }
-    public string LastSeenUtc { get => SeenAt?.ToString("O") ?? field; init; } = LastSeenUtc;
+    private readonly string _lastSeenUtc = LastSeenUtc;
+    public string LastSeenUtc
+    {
+        get => SeenAt?.ToString("O") ?? _lastSeenUtc;
+        init => _lastSeenUtc = value;
+    }
 }
 
 /// <summary>

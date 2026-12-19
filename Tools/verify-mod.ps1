@@ -179,34 +179,7 @@ try {
     $runtimeDir = Find-LatestDotNetPath -SubPath 'shared\Microsoft.NETCore.App' -MajorPrefix '10.'
     $gatewayDir = Find-GatewayBinDir -Root $RepoRoot
 
-    # Collect source files exactly like ModScripts.Sources()
-    $sourceFiles = New-Object System.Collections.Generic.List[string]
-    foreach ($f in (Get-ChildItem -Path $ModDir -Filter '*.cs' -File -ErrorAction SilentlyContinue)) {
-        $sourceFiles.Add($f.FullName)
-    }
-    $serverDir = Join-Path $ModDir 'Server'
-    if (Test-Path $serverDir) {
-        foreach ($f in (Get-ChildItem -Path $serverDir -Filter '*.cs' -File -ErrorAction SilentlyContinue)) {
-            $sourceFiles.Add($f.FullName)
-        }
-    }
-    $sortedSources = @($sourceFiles | Sort-Object)
-    if ($sortedSources.Count -eq 0) {
-        throw "No .cs source files found in $ModDir or $serverDir"
-    }
-
-    # Generate GlobalUsings.g.cs in TEMP matching ModScripts.Usings
-    $globalUsingsPath = Join-Path $TempDir 'GlobalUsings.g.cs'
-    $globalUsingsContent = @'
-global using System;
-global using System.Collections.Generic;
-global using System.IO;
-global using System.Linq;
-global using System.Threading;
-global using System.Threading.Tasks;
-global using GameServer.Modding;
-'@
-    [System.IO.File]::WriteAllText($globalUsingsPath, $globalUsingsContent, [System.Text.UTF8Encoding]::new($false))
+    $runtimeConfig = Join-Path $gatewayDir 'GameServer.Gateway.runtimeconfig.json'
 
     # Build reference list matching ModScripts.Platform + ModHost.ScriptReferences
     $refs = New-Object System.Collections.Generic.List[string]
@@ -230,77 +203,45 @@ global using GameServer.Modding;
         $refs.Add($depDll)
     }
 
-    $outDll = Join-Path $TempDir 'balance-studio.scripts.dll'
-    $outPdb = Join-Path $TempDir 'balance-studio.scripts.pdb'
-    $rspPath = Join-Path $TempDir 'verify.rsp'
-
-    $rspLines = New-Object System.Collections.Generic.List[string]
-    $rspLines.Add('-nologo')
-    $rspLines.Add('-target:library')
-    $rspLines.Add('-langversion:latest')
-    $rspLines.Add('-nullable:enable')
-    $rspLines.Add('-debug:portable')
-    $rspLines.Add('-optimize-')
-    $rspLines.Add('-utf8output')
-    $rspLines.Add("-out:`"$outDll`"")
-    $rspLines.Add("-pdb:`"$outPdb`"")
-    foreach ($r in ($refs | Select-Object -Unique)) {
-        $rspLines.Add("-r:`"$r`"")
+    # The SDK builds only the verification driver. Resolve LanguageVersion.Latest
+    # and compile both the scripts and StudioChecks with Gateway's own Roslyn.
+    $refPath = Join-Path $TempDir 'references.txt'
+    [IO.File]::WriteAllLines($refPath, [string[]]($refs | Select-Object -Unique))
+    $driver = Join-Path $TempDir 'VerifyScripts.dll'
+    $driverRefs = @($refs | ForEach-Object { "-r:`"$_`"" })
+    foreach ($name in @('Microsoft.CodeAnalysis.dll', 'Microsoft.CodeAnalysis.CSharp.dll')) {
+        $path = Join-Path $gatewayDir $name
+        Copy-Item -LiteralPath $path -Destination $TempDir
+        $driverRefs += "-r:`"$path`""
     }
-    $rspLines.Add("`"$globalUsingsPath`"")
-    foreach ($s in $sortedSources) {
-        $rspLines.Add("`"$s`"")
+    $rspPath = Join-Path $TempDir 'driver.rsp'
+    [IO.File]::WriteAllLines($rspPath, [string[]]$driverRefs)
+    # As in SDK builds, allow framework reference unification for the driver only
+    # (Roslyn targets .NET 9, Gateway runs on .NET 10). Script diagnostics are unfiltered.
+    & dotnet $cscDll -nologo -nowarn:1701 -target:exe "-out:$driver" "@$rspPath" (Join-Path $ScriptDir 'VerifyScripts.cs')
+    if ($LASTEXITCODE -ne 0) { throw "Could not build the Roslyn verification driver." }
+
+    foreach ($ref in $refs) {
+        if ((Split-Path -Parent $ref) -ne $runtimeDir) {
+            Copy-Item -LiteralPath $ref -Destination $TempDir
+        }
     }
-
-    [System.IO.File]::WriteAllLines($rspPath, $rspLines, [System.Text.UTF8Encoding]::new($false))
-
-    $cscOutput = & dotnet $cscDll "@$rspPath" 2>&1
-    $cscExit = $LASTEXITCODE
-
-    if ($cscExit -ne 0) {
-        $hasErrors = $true
-        Write-Fail "C# compilation failed (exit code $cscExit):"
-        $cscOutput | ForEach-Object { Write-Host "  $_" }
-    } else {
-        $warnCount = ($cscOutput | Where-Object { $_ -match ': warning CS' } | Measure-Object).Count
-        Write-Pass "Compiled $($sortedSources.Count) C# files with 0 errors ($warnCount warnings)."
-        $cscOutput | Where-Object { $_ -match ': warning CS' } | ForEach-Object { Write-Host "  $_" }
-
-        # Build a separate executable with the same sources and references. Its only writable test data
-        # lives under this run's empty TEMP directory. The live mod never loads Tools/*.cs.
-        $checkSource = Join-Path $ScriptDir 'StudioChecks.cs'
+    # Runtime-only dependencies for the isolated behavior checks.
+    foreach ($dll in @('GameServer.Storage.dll','GameServer.Data.dll','Microsoft.Data.Sqlite.dll','SQLitePCLRaw*.dll','runtimes/win-x64/native/e_sqlite3.dll')) {
+        Copy-Item -Path (Join-Path $gatewayDir $dll) -Destination $TempDir
+    }
+    Push-Location -LiteralPath $TempDir
+    try {
+        & dotnet exec --runtimeconfig $runtimeConfig $driver $ModDir $refPath (Join-Path $ScriptDir 'StudioChecks.cs')
+        if ($LASTEXITCODE -ne 0) { throw "Gateway Roslyn compilation failed." }
         $checkDll = Join-Path $TempDir 'StudioChecks.dll'
-        $checkRsp = Join-Path $TempDir 'checks.rsp'
-        $checkLines = @($rspLines | Where-Object { $_ -notmatch '^-(target|out|pdb):' })
-        $checkLines += @('-target:exe', '-main:BalanceStudio.StudioChecks', "-out:`"$checkDll`"", "`"$checkSource`"")
-        [IO.File]::WriteAllLines($checkRsp, $checkLines, [Text.UTF8Encoding]::new($false))
-        $checkBuild = & dotnet $cscDll "@$checkRsp" 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            $checkBuild | ForEach-Object { Write-Host "  $_" }
-            throw "Could not compile the isolated verification executable."
-        }
-        foreach ($ref in $refs) {
-            if ((Split-Path -Parent $ref) -ne $runtimeDir) {
-                Copy-Item -LiteralPath $ref -Destination $TempDir
-            }
-        }
-        # ItemDrops initializes a DropDataProvider whose row types live in Storage.
-        # It is a runtime dependency only. Keep Roslyn references identical to the script host.
-        Copy-Item -LiteralPath (Join-Path $gatewayDir 'GameServer.Storage.dll') -Destination $TempDir
-        foreach ($dll in @('GameServer.Data.dll','Microsoft.Data.Sqlite.dll','SQLitePCLRaw*.dll','runtimes/win-x64/native/e_sqlite3.dll')) {
-            Copy-Item -Path (Join-Path $gatewayDir $dll) -Destination $TempDir
-        }
-        $runtimeConfig = Join-Path $gatewayDir 'GameServer.Gateway.runtimeconfig.json'
-        Push-Location -LiteralPath $TempDir
-        try {
-            & dotnet exec --runtimeconfig $runtimeConfig $checkDll $RepoRoot
-            if ($LASTEXITCODE -ne 0) { throw "C# behavior checks failed." }
-            # Initialize Game after WorldLoader in a fresh process using BuilderChecks' TEMP catalogs.
-            & dotnet exec --runtimeconfig $runtimeConfig $checkDll $RepoRoot --forest
-            if ($LASTEXITCODE -ne 0) { throw "Native forest checks failed." }
-        } finally {
-            Pop-Location
-        }
+        & dotnet exec --runtimeconfig $runtimeConfig $checkDll $RepoRoot
+        if ($LASTEXITCODE -ne 0) { throw "C# behavior checks failed." }
+        # Initialize Game after WorldLoader in a fresh process using BuilderChecks' TEMP catalogs.
+        & dotnet exec --runtimeconfig $runtimeConfig $checkDll $RepoRoot --forest
+        if ($LASTEXITCODE -ne 0) { throw "Native forest checks failed." }
+    } finally {
+        Pop-Location
     }
 } catch {
     $hasErrors = $true
