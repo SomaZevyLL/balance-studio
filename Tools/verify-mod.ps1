@@ -4,7 +4,7 @@
     Fast verification for Mods/Binaries/balance-studio:
       1) Roslyn C# compilation matching src/GameServer.Gateway/Modding/ModScripts.cs
       2) Node.js syntax check (node --check) for all Web/js/*.js files
-      3) HTML integrity check for Web/index.html (15 sections, including the nested loot filter, and unique ids)
+      3) HTML integrity check for Web/index.html (16 sections, including the nested loot filter, and unique ids)
     Also runs isolated C# behavior checks and JS navigation, translation and reference checks.
 #>
 
@@ -344,7 +344,7 @@ try {
         $hasErrors = $true
         Write-Fail "Missing loot filter view."
     }
-    $expectedSections = 15
+    $expectedSections = 16
     if ($openCount -ne $expectedSections -or $closeCount -ne $expectedSections) {
         $hasErrors = $true
         Write-Fail "Expected $expectedSections top-level sections."

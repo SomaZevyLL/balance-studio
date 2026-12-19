@@ -65,4 +65,4 @@ Unified desktop-grade dark UI specification for both **Admin Studio (`7075` / `i
 1. **No native dialogs:** Never call `alert(...)` or `confirm(...)` in `Web/js/*.js`. Always use `await bsConfirm(...)` or `bsToast(...)`.
 2. **No serif fonts:** Never use `Georgia`, `Times New Roman`, or `serif` in `Web/*.css` (use `var(--font-sans)` or `var(--font-mono)`).
 3. **Tokens only:** New surfaces, borders, radii, and shadows must reference `:root` tokens.
-4. **100% Offline & Tab Counts:** Zero external URLs/CDNs; keep exactly **15** tabs on `7075` and **6** tabs on `7076` (`GET`-only).
+4. **100% Offline & Tab Counts:** Zero external URLs/CDNs; keep exactly **16** tabs on `7075` and **7** tabs on `7076` (`GET`-only).

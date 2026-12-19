@@ -3500,8 +3500,8 @@ internal static class StudioChecks
     static async Task FilterChecks(string web)
     {
         var html=File.ReadAllText(Path.Combine(web,"index.html"));
-        Check(html.Split("data-page=\"").Length==16 && html.Contains("tabBtnBuilder") && html.Contains("panelLootFilter")
-            && !html.Contains("tabBtnPatchnotes") && !html.Contains("panelPatchnotes"),"15 admin pages with nested loot filter");
+        Check(html.Split("data-page=\"").Length - 1 == 16 && html.Contains("tabBtnTrees") && html.Contains("tabBtnBuilder") && html.Contains("panelLootFilter")
+            && !html.Contains("tabBtnPatchnotes") && !html.Contains("panelPatchnotes"),"16 admin pages with nested loot filter");
         foreach (var category in new[] { "unique", "currency", "card", "scarab" })
         {
             FilterRow Weighted(double factor) => LootFilterCatalog.Weighted("id", "Item", "Item", category, category=="unique" ? .42 : 50,
@@ -3658,7 +3658,7 @@ internal static class StudioChecks
     {
         string portal = File.ReadAllText(Path.Combine(mod, "Web/js/portal.js"));
         string tabs = portal[portal.IndexOf("function portalTabs(", StringComparison.Ordinal)..portal.IndexOf("function renderTabs(", StringComparison.Ordinal)];
-        Check(tabs.Split("['").Length == 7 && tabs.Contains("['labyrinth',") && tabs.Contains("['filter',") && tabs.Contains("['cosmetics', d.tabCosmetics]") &&
+        Check(tabs.Split("['").Length - 1 == 7 && tabs.Contains("['trees',") && tabs.Contains("['labyrinth',") && tabs.Contains("['filter',") && tabs.Contains("['cosmetics', d.tabCosmetics]") &&
             portal.Contains("let activeTab = 'patchnotes'") && portal.Contains("portalTabs(lang).map") &&
             portal.Contains("event.code !== 'KeyK'"), "Guest navigation and Ctrl+K");
         string server = File.ReadAllText(Path.Combine(mod, "Server/WebEditorServer.cs"));
@@ -6041,7 +6041,7 @@ internal static class StudioChecks
         var before = Files();
         foreach (string op in new[]{"catalog","options","preview","save","delete","give"})
             foreach (bool post in new[]{false,true}) await Request(true, "api/builder/"+op, 403, post);
-        foreach (string file in new[]{"index.html","js/tab-builder.js","builder.css"}) await Request(true,file,403);
+        foreach (string file in new[]{"index.html","js/tab-builder.js","builder.css","js/tab-trees.js"}) await Request(true,file,403);
         await Request(true,"api/labyrinth",403,true);
         foreach (string tier in new[]{"normal","cruel","merciless","uber"})
         {
@@ -6105,15 +6105,15 @@ internal static class StudioChecks
     {
         string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
 
-        // 0. Strict tab counts on admin (15) and guest (6)
+        // 0. Strict tab counts on admin (16) and guest (7)
         string indexHtml = File.ReadAllText(Path.Combine(mod, "Web/index.html"));
         string portalJs = File.ReadAllText(Path.Combine(mod, "Web/js/portal.js"));
         int adminTabs = indexHtml.Split("data-page=\"").Length - 1;
-        Check(adminTabs == 15 && !indexHtml.Contains("tabBtnPatchnotes") && !indexHtml.Contains("panelPatchnotes"),
-            $"Admin portal must keep exactly 15 tabs without Patchnotes (got {adminTabs})");
+        Check(adminTabs == 16 && !indexHtml.Contains("tabBtnPatchnotes") && !indexHtml.Contains("panelPatchnotes"),
+            $"Admin portal must keep exactly 16 tabs without Patchnotes (got {adminTabs})");
         string portalTabsFn = portalJs[portalJs.IndexOf("function portalTabs(", StringComparison.Ordinal)..portalJs.IndexOf("function renderTabs(", StringComparison.Ordinal)];
         int guestTabs = portalTabsFn.Split("['").Length - 1;
-        Check(guestTabs == 6, $"Guest portal must keep exactly 6 tabs (got {guestTabs})");
+        Check(guestTabs == 7, $"Guest portal must keep exactly 7 tabs (got {guestTabs})");
 
         // Clean isolated config & history inside the temporary verify folder
         string modsDir = Path.Combine("data", "mods");
@@ -6543,7 +6543,7 @@ internal static class StudioChecks
                 return;
             }
             if ((path == "/api/presets" && ctx.Request.QueryString["scope"] == "uniques")
-                || (path == "/api/portal/patchnotes" && (qolState.Current.UniquesByKey.Count > 0
+                || (path == "/api/portal/patchnotes" && (!qolState.Current.EffectiveTrees.IsEmpty || qolState.Current.UniquesByKey.Count > 0
                     || ctx.Request.QueryString["fixture"] == "actual")))
             {
                 await qolServer.CheckRequest(ctx, guest);

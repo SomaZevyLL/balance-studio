@@ -147,6 +147,8 @@ async function main() {
     };
     resetStatefulMocks();
     const requestCounts = new Map();
+    const treeCalls = [];
+    let checkingTrees = true;
     const hits = path => requestCounts.get(path) || 0;
     let useRealUniquesApi = false;
     const respondJson = (requestId, payload, status = 200) => send('Fetch.fulfillRequest', {
@@ -172,6 +174,10 @@ async function main() {
             await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Failed' });
             return;
           }
+          const guest = url.port === '7076' || p.request.headers.Referer?.startsWith('http://localhost:7076/');
+          if (guest && (checkingTrees || url.pathname.startsWith('/api/trees/')) &&
+              (p.request.method !== 'GET' || url.pathname === '/api/trees/stats/search'))
+            errors.push('Guest mutation or stat search: ' + url);
           requestCounts.set(url.pathname, hits(url.pathname) + 1);
           url.port = String(basePort + Number(url.port) - 7075);
           if (url.pathname === '/api/gamba/config') {
@@ -521,7 +527,13 @@ async function main() {
             });
             return;
           }
-          const body = Buffer.from(await res.arrayBuffer()).toString('base64');
+          const bytes = Buffer.from(await res.arrayBuffer());
+          if (url.pathname.startsWith('/api/trees/')) {
+            const data = JSON.parse(bytes);
+            if (res.status !== 200 || !data.ok) errors.push('Tree response: ' + res.status + ' ' + url);
+            treeCalls.push({ path: url.pathname, config: data.config });
+          }
+          const body = bytes.toString('base64');
           await send('Fetch.fulfillRequest', {
             requestId: p.requestId,
             responseCode: res.status,
@@ -587,6 +599,9 @@ async function main() {
       assert(ok, 'Second physical click lost: ' + first + ' -> ' + second);
       console.log('[UI-1]', first, second, ok);
     }
+    await require('./verify-trees-browser.js')({ send, js, click, mouseClick, setVal, wait, until, hits, treeCalls, basePort });
+    checkingTrees = false;
+    requestCounts.clear();
     const pobRes = await (await fetch('http://localhost:' + (basePort + 1) + '/api/portal/ladder/pob?name=SmokeExile')).json();
     const pobCode = pobRes.code;
     assert(pobCode && pobCode.length > 40, 'Valid test PoB code must be served by fixture');
@@ -603,11 +618,11 @@ async function main() {
           source: `if (window === top && location.hostname === 'localhost') { localStorage.setItem('bs_lang', '${lang}'); localStorage.removeItem('bs_portal_lang'); localStorage.removeItem('bs_admin_tab'); localStorage.removeItem('bs_admin_subtabs'); localStorage.removeItem('bs_portal_tab'); localStorage.removeItem('bs_portal_subtabs'); }`
         });
         await send('Page.navigate', { url: 'http://localhost:7075/' });
-        await until(`document.querySelectorAll('button[data-tab]').length === 15`, 'admin 15 tabs');
+        await until(`document.querySelectorAll('button[data-tab]').length === 16`, 'admin 16 tabs');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
 
-        assert.equal(await js(`document.querySelectorAll('button[data-tab]').length`), 15);
-        assert.equal(await js(`document.querySelectorAll('main > section[data-page]').length`), 15);
+        assert.equal(await js(`document.querySelectorAll('button[data-tab]').length`), 16);
+        assert.equal(await js(`document.querySelectorAll('main > section[data-page]').length`), 16);
         assert.equal(await js(`document.querySelector('#tabBtnPatchnotes')`), null, 'Patchnotes tab must be removed from 7075');
 
         // 1.0) Single-row #studioHeader & compact Presets popover
@@ -624,10 +639,10 @@ async function main() {
           };
         })()`);
         assert(hdrMeta.hdrHeight <= 102, 'Header must stay compact (<= 102px): ' + JSON.stringify(hdrMeta));
-        assert(hdrMeta.topSpread <= 2, 'All 15 header tabs must stay on 1 row: ' + JSON.stringify(hdrMeta));
+        assert(hdrMeta.topSpread <= 2, 'All 16 header tabs must stay on 1 row: ' + JSON.stringify(hdrMeta));
         assert(hdrMeta.tabsScrollW <= hdrMeta.tabsClientW + 1, 'Header tabs must not overflow horizontally: ' + JSON.stringify(hdrMeta));
 
-        // 1.0b) Stress test: all 15 tabs with 3-digit badges must still fit on 1 row with zero overlap
+        // 1.0b) Stress test: all 16 tabs with 3-digit badges must still fit on 1 row with zero overlap
         const badgeStress = await js(`(() => {
           const hdr = document.querySelector('#studioHeader');
           const tabsWrap = hdr.querySelector('.tabs');
@@ -657,10 +672,10 @@ async function main() {
           injected.forEach(b => b.remove());
           return res;
         })()`);
-        assert(badgeStress.hdrHeight <= 102, 'Header with 15 3-digit badges must stay <= 102px: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.topSpread <= 2, 'All 15 tabs with 3-digit badges must stay on 1 row: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.tabsScrollW <= badgeStress.tabsClientW + 1, '15 tabs with 3-digit badges must not overflow: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.overlap <= 1, 'Header with 15 3-digit badges must not overlap .bs-page-header: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.hdrHeight <= 102, 'Header with 16 3-digit badges must stay <= 102px: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.topSpread <= 2, 'All 16 tabs with 3-digit badges must stay on 1 row: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.tabsScrollW <= badgeStress.tabsClientW + 1, '16 tabs with 3-digit badges must not overflow: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.overlap <= 1, 'Header with 16 3-digit badges must not overlap .bs-page-header: ' + JSON.stringify(badgeStress));
 
         await until(`!!document.querySelector('#presetBarGems .preset-trigger') && !!document.querySelector('#presetBarFastCampaign [data-psel="fastcampaign"]')`, 'preset bars rendered');
         const presetStart = await js(`(() => ({
@@ -1538,10 +1553,10 @@ async function main() {
           source: `if (window === top && location.hostname === 'localhost') { localStorage.removeItem('bs_lang'); localStorage.setItem('bs_portal_lang', '${lang}'); localStorage.removeItem('bs_portal_tab'); localStorage.removeItem('bs_portal_subtabs'); }`
         });
         await send('Page.navigate', { url: 'http://localhost:7076/' });
-        await until(`document.querySelectorAll('[data-ptab]').length === 6`, 'guest 6 tabs');
+        await until(`document.querySelectorAll('[data-ptab]').length === 7`, 'guest 7 tabs');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: gId });
 
-        assert.equal(await js(`document.querySelectorAll('[data-ptab]').length`), 6);
+        assert.equal(await js(`document.querySelectorAll('[data-ptab]').length`), 7);
 
         // 2a-pn) Guest Patch Notes journal redesign (compact hero + summary line, sticky filter bar, 2-col feed + TOC, no KPIs/duplicate badges/accordions)
         await until(`document.querySelector('.pn-journal') !== null && document.querySelectorAll('.pn-entry').length === 2`, 'guest patchnotes journal layout');

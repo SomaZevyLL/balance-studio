@@ -70,6 +70,11 @@ const UI_POLISH_I18N = {
       const v = this.getJson(mapKey)[name];
       return typeof v === 'string' && v ? v : null;
     },
+    resolveSubtab(mapKey, name, explicit, allowed) {
+      if (allowed.includes(explicit)) return explicit;
+      const saved = this.getSubtab(mapKey, name);
+      return allowed.includes(saved) ? saved : allowed[0];
+    },
     setSubtab(mapKey, name, value) {
       if (!name) return;
       const map = this.getJson(mapKey);

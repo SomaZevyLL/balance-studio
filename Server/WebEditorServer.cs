@@ -372,7 +372,7 @@ public sealed partial class WebEditorServer : IDisposable
             {
                 if (await TryServeStaticAsync(ctx, "/portal.html").ConfigureAwait(false)) return;
             }
-            else if (path is "/js/labyrinth.js" or "/labyrinth.css" or "/filter.css" or "/js/filter.js" or "/patchnotes.css" or "/styles.css" or "/js/character-stats.js" or "/js/patchnotes.js" or "/js/portal.js" or "/js/tab-core.js" or "/js/cosmetics-ru.js" or "/js/ui-polish.js")
+            else if (path is "/js/labyrinth.js" or "/labyrinth.css" or "/filter.css" or "/js/filter.js" or "/patchnotes.css" or "/styles.css" or "/js/character-stats.js" or "/js/patchnotes.js" or "/trees.css" or "/js/trees-canvas.js" or "/js/portal.js" or "/js/tab-core.js" or "/js/cosmetics-ru.js" or "/js/ui-polish.js")
             {
                 if (await TryServeStaticAsync(ctx, path).ConfigureAwait(false)) return;
             }

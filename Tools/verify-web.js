@@ -30,7 +30,7 @@ for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled']) {
 for (const term of ['SomaZevyLL', 'https://github.com/SomaZevyLL/balance-studio', '2026_11_18_192952_idol_uniques.sql', '## ', '7075', '7076', '38', 'Ctrl+K', '/bs_stats', '/wildwood', '/bs_fast', '/bs_affliction', '/synth_reroll', '/pet', 'world.db', 'Discord'])
   check(overview.includes(term), 'Overview missing ' + term);
 check(ids.has('aDropsEnabled') && read('js/tab-gems.js').includes("dropsEnabled: $('aDropsEnabled').checked"), 'Awakened switch');
-const pages = ['gems','uniques','idols','loot','gamba','cosmetics','crafting','leagues','difficulty','campaign','challenges','access','core','console','builder'];
+const pages = ['gems','uniques','idols','loot','gamba','cosmetics','crafting','leagues','difficulty','campaign','challenges','access','core','console','builder','trees'];
 const views = { idols: ['idols','affliction'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['campaign','skipcampaign','fastcampaign'] };
 views.loot.push('filter');
 exact(values(html, /<button\b[^>]*\bdata-tab="([^"]+)"/g), pages, 'header');
@@ -171,11 +171,11 @@ for (const language of ['ru','en']) {
   const menu = vm.runInNewContext(tabs + '\nportalTabs(language)', {
     language, labyrinthMap:()=>{}, data:{}, PT:pt, patchI18N:dictionaries.patchI18N
   });
-  check(menu.map(x => x[0]).join() === 'patchnotes,core,challenges,cosmetics,filter,labyrinth', 'Six guest tabs');
+  check(menu.map(x => x[0]).join() === 'patchnotes,core,challenges,cosmetics,filter,labyrinth,trees', 'Seven guest tabs');
   check(menu[2][1] === (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements') &&
     dictionaries.I18N[language].tabChallenges === (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements') &&
     !html.includes('tabBtnPatchnotes') && !html.includes('panelPatchnotes') &&
-    read('js/tab-challenges.js').includes("let chSubTab = 'ladder'"), 'Ladder first and 15 admin tabs ' + language);
+    read('js/tab-challenges.js').includes("let chSubTab = 'ladder'"), 'Ladder first and 16 admin tabs ' + language);
   check(menu[5][1] === (language === 'ru' ? 'Карта лабиринта' : 'Labyrinth Map') &&
     dictionaries.I18N[language].tabBuilder === (language === 'ru' ? 'Конструктор предметов' : 'Item Builder') &&
     !source.includes('/api/labyrinth') && !portal.includes('/api/builder') && !read('portal.html').includes('tab-builder') &&
@@ -430,6 +430,17 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   okCtx.window.bsStorage.setSubtab('bs_portal_subtabs', 'core', 'mods');
   check(okCtx.window.bsStorage.getSubtab('bs_admin_subtabs', 'gamba') === 'voidborn' &&
     okCtx.window.bsStorage.getSubtab('bs_portal_subtabs', 'core') === 'mods', 'Admin and portal subtabs stay isolated');
+  const trees = scripts.get('js/trees-canvas.js');
+  check(read('portal.html').includes('/js/trees-canvas.js') && !read('portal.html').includes('tab-trees.js') &&
+    !/stats\/search|POST/.test(trees) && trees.includes("setSubtab(storage, 'trees'"), 'Public trees are read only');
+  for (const [key, tree] of [['bs_admin_subtabs', 'atlas'], ['bs_portal_subtabs', 'character']])
+    okCtx.window.bsStorage.setSubtab(key, 'trees', tree);
+  check(okCtx.window.bsStorage.getSubtab('bs_admin_subtabs', 'trees') === 'atlas' &&
+    okCtx.window.bsStorage.getSubtab('bs_portal_subtabs', 'trees') === 'character', 'Separate tree routes');
+  for (const [query, hash] of [['?tab=trees&sub=atlas', ''], ['', '#trees/atlas']]) {
+    const route = makeStorageCtx(okStore, query, hash).ctx.window.bsStorage.parseUrlRoute();
+    check(route.tab === 'trees' && (route.sub || route.hashRest[0]) === 'atlas', 'Trees URL ' + query + hash);
+  }
   const qRoute = okCtx.window.bsStorage.parseUrlRoute();
   check(qRoute.hasUrlTab && qRoute.tab === 'loot' && qRoute.sub === 'items', 'Query route takes priority over hash');
   const hRoute = makeStorageCtx(okStore, '', '#loot/exciting/special').ctx.window.bsStorage.parseUrlRoute();
@@ -469,6 +480,6 @@ if (failures.length) {
   failures.forEach(msg => console.log('[FAIL] ' + msg));
   process.exitCode = 1;
 } else {
-  console.log('[OK] 15 admin tabs, 6 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
+  console.log('[OK] 16 admin tabs, 7 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
     translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K.');
 }

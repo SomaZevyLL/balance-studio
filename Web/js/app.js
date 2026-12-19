@@ -1,7 +1,7 @@
 // ===== SHARED I18N, HELPERS, PRESET BAR & APP ROUTER =====
 const I18N = {
   ru: {
-    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabConsole: 'Консоль', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Реликвии Affliction', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Гамба', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'Кампания',
+    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Консоль', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Реликвии Affliction', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Гамба', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'Кампания',
     gemEditorTab: 'Редактор гемов', lootWeightsTab: 'Веса и дроп', tabLootGenerator: 'Генератор лута', lootFilterTab: 'Фильтр лута',
     campaignGeneralTab: 'Общие настройки', tabSkipCampaign: 'Пропуск кампании', tabFastCampaign: 'Ускоренная кампания', tabChallenges: 'Ладдер и достижения', tabAccess: 'Доступ и сервер',
     gemsPageTitle: 'Редактор камней умений и поддержки', gemsPageSub: 'Изменения применяются на лету без перезапуска сервера. В игре: /bs_gem <имя> [ур] [кач].',
@@ -319,7 +319,7 @@ const I18N = {
     chgNavFilterPh: 'Фильтр по названию или разделу...', chgNavClose: 'Закрыть', modBadgeLbl: 'Изменено'
   },
   en: {
-    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabConsole: 'Console', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Affliction Relics', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Gamba', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'Campaign',
+    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Console', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Affliction Relics', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Gamba', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'Campaign',
     gemEditorTab: 'Gem Editor', lootWeightsTab: 'Weights & Drops', tabLootGenerator: 'Loot Generator', lootFilterTab: 'Loot Filter',
     campaignGeneralTab: 'General Settings', tabSkipCampaign: 'Skip Campaign', tabFastCampaign: 'Fast Campaign', tabChallenges: 'Ladder & Achievements', tabAccess: 'Access & Server',
     gemsPageTitle: 'Skill & Support Gem Editor', gemsPageSub: 'Changes apply live without restarting the server. In-game: /bs_gem <name> [lvl] [qual].',
@@ -704,6 +704,7 @@ function apiErrorMessage(status, body) {
   };
   if (Object.hasOwn(messagesByCode, body?.code)) return messagesByCode[body.code][lang === 'ru' ? 0 : 1];
   if (body?.code === 'invalid_weight') return lang === 'ru' ? 'Неизвестный предмет или недопустимый вес.' : 'Unknown item or invalid weight.';
+  if (body?.code === 'unknown_stat' && !body.stat) return lang === 'ru' ? 'Неизвестная характеристика.' : 'Unknown stat.';
   if (body?.code === 'unknown_stat') return (lang === 'ru' ? 'Неизвестная характеристика гема — ' : 'Unknown gem stat — ') + body.stat;
   if (body?.code === 'save_failed') return T().diskSaveError;
   if (body?.code === 'invalid_preset') return T().presetInvalid;
@@ -1086,6 +1087,10 @@ function highlightTargetElement(el) {
 
 async function navigateToChange(item) {
   closeChangeNavigator();
+  if (item.tab === 'trees') {
+    switchTab('trees', undefined, { tree: item.view === 'atlas' ? 'atlas' : 'character', target: item });
+    return;
+  }
   const targetView = item.view || item.tab;
   switchTab(item.tab, targetView !== item.tab ? targetView : undefined);
   const signal = studioSignal;
@@ -1860,7 +1865,7 @@ function activateAdminRouteAfterAuth() {
   const route = initialAdminRoute || resolveAdminRoute();
   loadGems();
   if (!(route.tab === 'gems' && route.view === 'awakened')) loadPresetsForScope('gems');
-  switchTab(route.tab, route.view, { skipPersist: route.fromUrl, force: true });
+  switchTab(route.tab, route.view, { tree: route.sub, skipPersist: route.fromUrl, force: true });
   if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'ladder') && typeof renderChallenges === 'function') {
     renderChallenges();
   }
@@ -1886,7 +1891,7 @@ function switchTab(tab, requestedView, opts = {}) {
   if (studioSignal !== nextSignal) {
     studioSignal = nextSignal;
     loadingViews.clear();
-  } else if (samePage && !opts.force && (tab === 'builder' || tab === 'core' || view === 'filter')) {
+  } else if (samePage && !opts.force && (tab === 'builder' || tab === 'core' || (tab === 'trees' && !opts.tree && !opts.target) || view === 'filter')) {
     return;
   }
   const resetGroupScroll = !!validRequested || ['gems', 'idols', 'loot', 'campaign'].includes(tab);
@@ -1931,6 +1936,10 @@ function switchTab(tab, requestedView, opts = {}) {
   if (tab === 'access' && typeof loadAccess === 'function') {
     if (!accessLoaded) loadAccess();
     else if (typeof loadRevisions === 'function') loadRevisions();
+  }
+  if (tab === 'trees') {
+    studioSignal = bsView('trees', true);
+    mountAdminTrees(opts.tree, opts.target, !opts.skipPersist);
   }
   if (tab === 'builder') itemBuilder(page, lang, studioSignal);
   if (tab === 'core') corePanel($('panelCore'), lang, apiRequest, studioSignal);
@@ -1999,6 +2008,11 @@ function applyLang() {
   if (adminRouteActivated && studioNav.currentView() === 'filter') {
     studioSignal = bsView('filter', true);
     filterStudio($('panelLootFilter'), lang, apiRequest, studioSignal);
+  }
+  setTabButtonText($('tabBtnTrees'), t.tabTrees);
+  if (adminRouteActivated && !$('panelTrees').classList.contains('hidden')) {
+    studioSignal = bsView('trees', true);
+    mountAdminTrees($('panelTrees').querySelector('[data-tree].active')?.dataset.tree);
   }
   setTabButtonText($('tabBtnBuilder'), t.tabBuilder);
   if (adminRouteActivated && !$('panelBuilder').classList.contains('hidden')) {
@@ -2108,7 +2122,7 @@ function initApp() {
       if (!url?.hasUrlTab) return;
       const route = resolveAdminRoute();
       restoreAdminSubtabs(route, false);
-      switchTab(route.tab, route.view, { skipPersist: true, force: route.tab === 'core' });
+      switchTab(route.tab, route.view, { tree: route.sub, skipPersist: true, force: route.tab === 'core' });
     });
   } finally {
     if (typeof bsFinishBoot === 'function') bsFinishBoot();

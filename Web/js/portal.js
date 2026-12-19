@@ -506,6 +506,7 @@
   let lang = typeof bsStorage !== 'undefined' ? bsStorage.getLang() : 'ru';
   const tr = (ru, en) => lang === 'ru' ? ru : en;
   let activeTab = 'patchnotes';
+  let treeRoute;
   let data = null;
   // Challenges read-only state
   let challengesPortalData = null;
@@ -598,6 +599,7 @@
       ['cosmetics', d.tabCosmetics],
       ['filter', language === 'ru' ? 'Фильтр лута' : 'Loot Filter'],
       ...typeof labyrinthMap === 'function' ? [['labyrinth', language === 'ru' ? 'Карта лабиринта' : 'Labyrinth Map']] : [],
+      ['trees', language === 'ru' ? 'Деревья' : 'Trees'],
     ];
   }
 
@@ -674,6 +676,7 @@
         corePanel.setView('check', false);
       }
     }
+    if (target === 'trees') treeRoute = explicitSub;
     return target;
   }
 
@@ -700,7 +703,7 @@
   function viewRequest(tab, signal) {
     async function request(url, options = {}) {
       const read = (options.method || 'GET').toUpperCase() === 'GET';
-      const cacheable = read && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder');
+      const cacheable = read && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder');
       async function load() {
         try {
           const collection = url.startsWith('/api/portal/cosmetics/tracker?view=collection');
@@ -756,6 +759,11 @@
       }, {once:true});
     }
     const request = viewRequest(activeTab, signal);
+    if (activeTab === 'trees') {
+      const tree = treeRoute ?? $('pContent').querySelector('[data-tree].active')?.dataset.tree;
+      treeRoute = undefined;
+      return mountTrees($('pContent'), { lang, request, signal, tree, storage: PORTAL_SUBTABS_KEY });
+    }
     if (activeTab === 'labyrinth') return labyrinthMap($('pContent'), lang, request, signal);
     if (activeTab === 'filter') return filterStudio($('pContent'), lang, request, signal);
     if (activeTab === 'cosmetics') return mountCollection(request, signal);
@@ -1703,7 +1711,7 @@
     const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : null;
     if (!url?.hasUrlTab) return;
     const next = resolvePortalRoute('patchnotes');
-    selectPortalTab(next, { skipPersist: true, force: next === 'core' });
+    selectPortalTab(next, { skipPersist: true, force: next === 'core' || next === 'trees', renew: next === 'trees' });
   });
 
   $('pLangBtn').onclick = () => {
