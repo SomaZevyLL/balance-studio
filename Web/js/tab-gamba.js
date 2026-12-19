@@ -104,6 +104,9 @@ function applyLangGamba() {
   $('lblGambaPageSub').textContent = t.gPageSub;
   $('btnSaveGamba').textContent = t.gSave;
   $('btnResetGamba').textContent = t.gReset;
+  $('lblGPriceByCharLevelTitle').textContent = t.gPriceByCharLevelTitle;
+  $('lblGPriceByCharLevel').textContent = t.gPriceByCharLevel;
+  $('hlpGPriceByCharLevel').textContent = t.gPriceByCharLevelHlp;
   renderGambaSubTabLabel('chance', t.gSubChance);
   renderGambaSubTabLabel('ancient', t.gSubAncient);
   renderGambaSubTabLabel('voidborn', t.gSubVoidborn);
@@ -291,6 +294,8 @@ async function loadGamba() {
 }
 
 function fillGambaForm(cfg) {
+  $('gPriceByCharacterLevel').checked = !!cfg.priceByCharacterLevel;
+
   const ch = cfg.chance || {};
   $('gChanceBasePct').value = ch.baseUniqueChancePct ?? gambaRules.base;
   $('gChanceUseLoot').checked = !!ch.useLootWeights;
@@ -321,6 +326,7 @@ function collectGambaForm() {
     return Number.isFinite(v) ? v : def;
   };
   return {
+    priceByCharacterLevel: $('gPriceByCharacterLevel').checked,
     chance: {
       baseUniqueChancePct: num('gChanceBasePct', gambaRules.base),
       useLootWeights: $('gChanceUseLoot').checked,

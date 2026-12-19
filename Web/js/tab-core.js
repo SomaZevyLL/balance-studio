@@ -27,6 +27,19 @@ const CORE_I18N = {
     works: 'Работает', partial: 'Частично', missing: 'Не работает', broken: 'Не работает', unknown: 'Нет данных',
     unverified_unique: 'Уник не подтверждён', all: 'Все статусы', categories: 'Все категории', act: 'Акт', details: 'Заметки и известные проблемы',
     quotes: 'Цитаты', showing: n => `Показано: ${n}`, termsLabel: 'Список компонентов',
+    mods: 'Моды',
+    modsClean: 'Конфликтов с загруженными модами не обнаружено.',
+    modsDetectedTitle: 'Загруженные моды из базы совместимости',
+    modsRegistryTitle: 'Справочник модов сообщества',
+    modsSearch: 'Фильтр по ID мода…',
+    modsAllSev: 'Все уровни',
+    modsLoaded: 'Загружен',
+    modsNotLoaded: 'Не загружен',
+    modsActiveSub: 'Активно:',
+    modsPeer: 'Вместе с:',
+    modsSev: { conflict: 'Конфликт', partial: 'Частичное пересечение', info: 'Инфо' },
+    modsCats: { loot: 'Лут', items: 'Предметы', cosmetics: 'Косметика', economy: 'Экономика', qol: 'QoL', campaign: 'Кампания', crafting: 'Крафт', other: 'Прочее' },
+    modsSubs: { lootWeights: 'Веса лута', exciting: 'Exciting', wellRolled: 'Well-Rolled', cosmetics: 'Cosmetics', pets: 'Питомцы', idols: 'Идолы', affliction: 'Affliction', fastCampaign: 'Быстрая кампания', vaalGems: 'Vaal-камни', craftingBenchUnlock: 'Рецепты верстака' },
     verdictGroups: { broken: 'Не работает / Сломано', partial: 'Частично', unverified_unique: 'Уники без подтверждения', unknown: 'Нет данных', works: 'Работает' },
     groups: { campaign: 'Кампания', labyrinth: 'Лабиринты', atlas: 'Атлас', bosses: 'Пиннакл-боссы', leagues: 'Лиги', combat: 'Боёвка и классы', items: 'Крафт и предметы' },
     loot: 'Дроп',
@@ -67,6 +80,19 @@ const CORE_I18N = {
     works: 'Works', partial: 'Partial', missing: 'Not working', broken: 'Broken', unknown: 'Unknown',
     unverified_unique: 'Unverified unique', all: 'All statuses', categories: 'All categories', act: 'Act', details: 'Notes and known issues',
     quotes: 'Excerpts', showing: n => `Showing: ${n}`, termsLabel: 'Component list',
+    mods: 'Mods',
+    modsClean: 'No conflicts detected among loaded mods.',
+    modsDetectedTitle: 'Loaded mods in compatibility database',
+    modsRegistryTitle: 'Community mod reference',
+    modsSearch: 'Filter by mod ID…',
+    modsAllSev: 'All severities',
+    modsLoaded: 'Loaded',
+    modsNotLoaded: 'Not loaded',
+    modsActiveSub: 'Active:',
+    modsPeer: 'Paired with:',
+    modsSev: { conflict: 'Conflict', partial: 'Partial overlap', info: 'Info' },
+    modsCats: { loot: 'Loot', items: 'Items', cosmetics: 'Cosmetics', economy: 'Economy', qol: 'QoL', campaign: 'Campaign', crafting: 'Crafting', other: 'Other' },
+    modsSubs: { lootWeights: 'Loot weights', exciting: 'Exciting', wellRolled: 'Well-Rolled', cosmetics: 'Cosmetics', pets: 'Pets', idols: 'Idols', affliction: 'Affliction', fastCampaign: 'Fast Campaign', vaalGems: 'Vaal gems', craftingBenchUnlock: 'Bench recipes' },
     verdictGroups: { broken: 'Not working / Broken', partial: 'Partial', unverified_unique: 'Unverified uniques', unknown: 'Unknown', works: 'Works' },
     groups: { campaign: 'Campaign', labyrinth: 'Labyrinths', atlas: 'Atlas', bosses: 'Pinnacle bosses', leagues: 'Leagues', combat: 'Combat and classes', items: 'Crafting and items' },
     loot: 'Loot',
@@ -84,7 +110,7 @@ const CORE_I18N = {
 const corePanel = (() => {
   const POB_MAX_INPUT = 262144;
   const POB_MAX_XML_BYTES = 4 * 1024 * 1024;
-  let revision, view = 'check', quick = '', build = '', pobCode = '', category = '', status = '', results = [], generation = 0;
+  let revision, view = 'check', quick = '', build = '', pobCode = '', category = '', status = '', modsSev = '', modsQuery = '', results = [], generation = 0;
   let pendingCharacter = null, buildMeta = null, portalSummary = null, lastEdited = 'terms';
   const termIcons = new Map();
 
@@ -443,7 +469,7 @@ const corePanel = (() => {
   function mount(host, language, request, signal) {
     const d = CORE_I18N[language] || CORE_I18N.ru;
     const token = ++generation;
-    let cards = [], serial = 0, overview, summary;
+    let cards = [], serial = 0, overview, summary, modsReq, modsReport;
     host.innerHTML = `<div class="core-panel">
       <div class="core-hero">
         <div class="core-hero-main">
@@ -458,6 +484,7 @@ const corePanel = (() => {
           <div class="core-seg" role="group" aria-label="${d.title}">
             <button type="button" class="core-seg-btn" data-core="check">${d.check}</button>
             <button type="button" class="core-seg-btn" data-core="content">${d.content}</button>
+            <button type="button" class="core-seg-btn" data-core="mods">${d.mods}</button>
           </div>
           <button type="button" class="btn-sm" data-refresh>${d.retry}</button>
         </div>
@@ -507,12 +534,26 @@ const corePanel = (() => {
           <span class="core-ready-count" data-ready-count></span>
         </div>
         <div class="core-registry" data-cards></div>
+      </div>
+      <div data-mods>
+        <div class="core-summary hidden" data-mods-summary aria-live="polite"></div>
+        <div class="core-ready-bar">
+          <div class="core-search-wrap">
+            ${CORE_SVG.search}
+            <input type="search" data-mods-search maxlength="120" placeholder="${d.modsSearch}" aria-label="${d.modsSearch}">
+          </div>
+          <select data-mods-sev aria-label="${d.modsAllSev}"><option value="">${d.modsAllSev}</option></select>
+          <span class="core-ready-count" data-mods-count></span>
+        </div>
+        <div class="core-registry" data-mods-list></div>
       </div></div>`;
     const root = host.firstElementChild;
     const find = selector => root.querySelector(selector);
     const groups = find('[data-ready-cat]'), states = find('[data-ready-status]');
     const readyCount = find('[data-ready-count]');
     const reports = find('[data-reports]'), grid = find('[data-cards]'), summaryEl = find('[data-summary]');
+    const modsSummaryEl = find('[data-mods-summary]'), modsListEl = find('[data-mods-list]');
+    const modsSearchEl = find('[data-mods-search]'), modsSevEl = find('[data-mods-sev]'), modsCountEl = find('[data-mods-count]');
     const input = find('input'), area = find('[data-terms]'), pobArea = find('[data-pob-input]'), pobStatus = find('[data-pob-status]');
     const current = () => token === generation && root.isConnected && !signal?.aborted;
     function add(parent, tag, text, cls) {
@@ -781,6 +822,91 @@ const corePanel = (() => {
       cards = res.data.cards || [];
       filter();
     }
+    function renderModRows(parent, titleText, items, showLoadedBadge) {
+      if (!items.length) return;
+      const sec = add(parent, 'section', null, 'core-reg-group');
+      const head = add(sec, 'div', null, 'core-reg-head');
+      const icoWrap = add(head, 'span', null, 'core-reg-cat-ico');
+      icoWrap.setAttribute('aria-hidden', 'true');
+      icoWrap.innerHTML = CORE_SVG.mechanic;
+      add(head, 'h4', titleText, 'core-reg-cat-title');
+      add(head, 'span', String(items.length), 'core-vgroup-cnt');
+      const list = add(sec, 'div', null, 'core-reg-list');
+      for (const item of items) {
+        const stateKey = item.severity === 'conflict' ? 'broken' : item.severity === 'partial' ? 'partial' : 'unknown';
+        const row = add(list, 'article', null, 'core-reg-row core-mod-row');
+        row.dataset.state = stateKey;
+        const main = add(row, 'div', null, 'core-reg-main');
+        add(main, 'code', item.modId, 'core-mod-id');
+        add(main, 'span', d.modsCats[item.category] || item.category, 'core-mod-cat');
+        if (showLoadedBadge) {
+          add(main, 'span', item.loaded ? d.modsLoaded : d.modsNotLoaded, item.loaded ? 'core-mod-loaded' : 'core-mod-ref');
+        }
+        const pill = add(main, 'span', d.modsSev[item.severity] || item.severity, 'core-status-pill');
+        pill.dataset.state = stateKey;
+        const msg = language === 'ru' ? item.messageRu : item.messageEn;
+        add(row, 'p', msg, 'core-mod-msg');
+        const tags = [];
+        if (item.subsystemActive && Array.isArray(item.subsystems) && item.subsystems.length) {
+          tags.push(d.modsActiveSub + ' ' + item.subsystems.map(s => d.modsSubs[s] || s).join(', '));
+        }
+        if (item.peerConflict && Array.isArray(item.peerMods) && item.peerMods.length) {
+          tags.push(d.modsPeer + ' ' + item.peerMods.join(', '));
+        }
+        if (tags.length) add(row, 'div', tags.join(' · '), 'core-mod-meta');
+      }
+    }
+    function renderMods() {
+      modsSummaryEl.replaceChildren();
+      modsListEl.replaceChildren();
+      if (!modsReport) {
+        modsSummaryEl.classList.add('hidden');
+        modsCountEl.textContent = '';
+        return;
+      }
+      modsSummaryEl.classList.remove('hidden');
+      const detected = modsReport.detected || [];
+      const registry = modsReport.registry || [];
+      if (modsReport.conflictCount === 0 && modsReport.partialCount === 0) {
+        add(modsSummaryEl, 'span', d.modsClean, 'core-sum-pill core-mod-clean');
+      } else {
+        for (const [sev, cnt, stateKey] of [
+          ['conflict', modsReport.conflictCount, 'broken'],
+          ['partial', modsReport.partialCount, 'partial'],
+          ['info', modsReport.infoCount, 'unknown'],
+        ]) {
+          if (!cnt) continue;
+          const b = add(modsSummaryEl, 'span', `${d.modsSev[sev]}: ${cnt}`, 'core-sum-pill');
+          b.dataset.state = stateKey;
+        }
+      }
+      const q = modsQuery.trim().toLowerCase();
+      const match = item => (!modsSev || item.severity === modsSev)
+        && (!q || String(item.modId || '').toLowerCase().includes(q)
+          || String(language === 'ru' ? item.messageRu : item.messageEn).toLowerCase().includes(q));
+      const detFiltered = detected.filter(match);
+      const regFiltered = registry.filter(match);
+      modsCountEl.textContent = d.showing(regFiltered.length);
+      if (detFiltered.length) renderModRows(modsListEl, d.modsDetectedTitle, detFiltered, false);
+      if (regFiltered.length) renderModRows(modsListEl, d.modsRegistryTitle, regFiltered, true);
+      else if (!detFiltered.length) add(modsListEl, 'div', d.none, 'core-empty-msg');
+    }
+    async function loadMods() {
+      if (!modsReq) {
+        modsListEl.textContent = d.loading;
+        modsReq = request('/api/core-status/mods', { cache: 'no-store', signal });
+      }
+      const res = await modsReq;
+      if (!current() || view !== 'mods') return;
+      if (!res.ok) {
+        modsReq = null;
+        modsSummaryEl.classList.add('hidden');
+        modsListEl.textContent = d.error;
+        return;
+      }
+      modsReport = res.data;
+      renderMods();
+    }
     function select(next) {
       view = next;
       for (const btn of root.querySelectorAll('[data-core]')) {
@@ -790,15 +916,22 @@ const corePanel = (() => {
       }
       find('[data-build]').hidden = view !== 'check';
       find('[data-ready]').hidden = view !== 'content';
+      find('[data-mods]').hidden = view !== 'mods';
       stamp.hidden = stamp.nextElementSibling.hidden = view !== 'content';
       if (view === 'content' && !grid.childElementCount) loadRegistry();
+      if (view === 'mods' && !modsReport) loadMods();
     }
     for (const [key, label] of Object.entries(d.groups)) groups.add(new Option(label, key));
     for (const key of ['works', 'partial', 'missing']) states.add(new Option(d[key], key));
+    for (const key of ['conflict', 'partial', 'info']) modsSevEl.add(new Option(d.modsSev[key], key));
     groups.value = category;
     states.value = status;
+    modsSevEl.value = modsSev;
+    modsSearchEl.value = modsQuery;
     groups.onchange = () => { category = groups.value; filter(); };
     states.onchange = () => { status = states.value; filter(); };
+    modsSevEl.onchange = () => { modsSev = modsSevEl.value; renderMods(); };
+    modsSearchEl.oninput = () => { modsQuery = modsSearchEl.value; renderMods(); };
     input.value = quick;
     area.value = build;
     pobArea.value = pobCode;
@@ -832,7 +965,7 @@ const corePanel = (() => {
     };
     find('[data-refresh]').onclick = () => {
       results = [];
-      buildMeta = portalSummary = null;
+      buildMeta = portalSummary = modsReport = modsReq = null;
       if (request.refresh) request.refresh();
       else mount(host, language, request, signal);
     };

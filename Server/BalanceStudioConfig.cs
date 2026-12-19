@@ -1071,6 +1071,7 @@ public sealed class BalanceStudioState
 
         return new GambaBalanceConfig
         {
+            PriceByCharacterLevel = cfg.PriceByCharacterLevel,
             Chance = cleanChance,
             Ancient = cleanAncient,
             Voidborn = cleanVoidborn,

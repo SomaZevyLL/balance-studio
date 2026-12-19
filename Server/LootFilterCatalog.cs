@@ -1,8 +1,34 @@
 using System.Collections;
+using System.Collections.Frozen;
+using System.Runtime.CompilerServices;
+using GameServer.Core;
 namespace BalanceStudio;
 
 internal static class LootFilterCatalog
 {
+    static readonly ConditionalWeakTable<ClientTable, FrozenSet<string>> ValidBasesCache = new();
+
+    internal static bool IsUsableBaseName(string? name) =>
+        !string.IsNullOrWhiteSpace(name) && name != "..." && !name.Any(char.IsControl);
+
+    // Cached per in-memory BaseItemTypes table; returns null while client.db is not yet loaded.
+    internal static IReadOnlySet<string>? ValidBaseTypes()
+    {
+        if (ClientTables.TableOrNull("BaseItemTypes") is not { } table) return null;
+        return ValidBasesCache.GetValue(table, static t =>
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < t.Count; i++)
+            {
+                string? name = t[i].TextOrNull("Name");
+                if (IsUsableBaseName(name)) names.Add(name!);
+            }
+            return names.ToFrozenSet(StringComparer.Ordinal);
+        });
+    }
+
+    internal static bool IsValidBaseType(string? name, IReadOnlySet<string>? valid) =>
+        IsUsableBaseName(name) && (valid is null || valid.Contains(name!));
     // Compare within a pool. A zero outside a published pool is not evidence of rarity.
     internal static int Rank(double weight, bool priority) => priority ? weight is > 0 and <= .1 ? 0 : 1 :
         weight switch { <= 0 => 3, <= .1 => 0, <= 1 => 1, <= 10 => 2, <= 100 => 3, _ => 4 };
@@ -157,6 +183,7 @@ internal static class LootFilterCatalog
         if (s.Cosmetics.Drops.Enabled)
             foreach (var c in mtx.Cosmetics.Where(x=>mtx.Droppable(x,s.Cosmetics.Drops)))
                 rows.Add(new("mtx:"+c.Hash,c.Name,c.Name,"mtx",c.Weight,1,true,false,"mtx"));
-        return rows.Where(r=>!string.IsNullOrWhiteSpace(r.Base) && r.Base!="..." && !r.Base.Any(char.IsControl)).ToList();
+        var valid = ValidBaseTypes();
+        return rows.Where(r => r.Group == "mtx" ? IsUsableBaseName(r.Base) : IsValidBaseType(r.Base, valid)).ToList();
     }
 }

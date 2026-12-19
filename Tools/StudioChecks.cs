@@ -310,6 +310,115 @@ internal static class StudioChecks
             && Math.Abs(g.Chance.BaseUniqueChancePct - 2) < 1e-9, "Form preserves separately saved weights");
         var preview = g.WithForm(new() { Chance = new() { UniqueWeights = new() { ["Example"] = 3 } } }, true);
         Check(preview.Chance.UniqueWeights["Example"] == 3 && g.Chance.UniqueWeights["Example"] == 0, "Simulation weight patch isolated");
+
+        // Q1-3: vendor gold gamble pricing by current character level
+        Check(!new GambaBalanceConfig().PriceByCharacterLevel
+            && !JsonSerializer.Deserialize<GambaBalanceConfig>("{}")!.PriceByCharacterLevel
+            && new GambaBalanceConfig().IsEmpty
+            && !new GambaBalanceConfig().AnyActive,
+            "Vendor gamble pricing defaults to vanilla off");
+        Check(GambaHooks.CoreOfferCount == 49, "All 49 core gamble offers are registered");
+
+        var accessDefaults = new AccessConfig();
+        var baseSnap = state.Current;
+        int countOff = RevisionHistoryService.CountActiveEdits(baseSnap with { Gamba = g with { PriceByCharacterLevel = false } }, accessDefaults);
+        int countOn = RevisionHistoryService.CountActiveEdits(baseSnap with { Gamba = g with { PriceByCharacterLevel = true } }, accessDefaults);
+        Check(countOn == countOff + 1, "RevisionHistoryService counts vendor gamble pricing toggle");
+
+        const string owner = "gamba-price-check";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var layout = new AreaLayout(1, "Test", 50, 50, 1, 1, (_, _) => true, []);
+        var player = new Player(layout, 1, 1) { Instance = new(), LeagueModule = league };
+        static ItemCatalog.BaseType StubBase(int row, string id, string name) =>
+            new(row, id, name, (uint)row, 1, 1, 0, [], 0);
+        var coreSamples = new (ItemCatalog.BaseType Base, string Tab, GambaHooks.CoreGamblePriceGroup Group)[]
+        {
+            (StubBase(1, "Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSwordGamble", "Random Two Hand Sword"), "Weapons", GambaHooks.CoreGamblePriceGroup.Heavy),
+            (StubBase(2, "Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordGamble", "Random One Hand Sword"), "Weapons", GambaHooks.CoreGamblePriceGroup.Light),
+            (StubBase(3, "Metadata/Items/Quivers/QuiverGamble", "Random Quiver"), "Off hand", GambaHooks.CoreGamblePriceGroup.Quiver),
+            (StubBase(4, "Metadata/Items/Belts/BeltGamble", "Random Belt"), "Jewellery", GambaHooks.CoreGamblePriceGroup.Belt),
+            (StubBase(5, "Metadata/Items/Rings/RingGamble", "Random Ring"), "Jewellery", GambaHooks.CoreGamblePriceGroup.Ring),
+            (StubBase(6, "Metadata/Items/Amulets/AmuletGamble", "Random Amulet"), "Jewellery", GambaHooks.CoreGamblePriceGroup.Amulet),
+        };
+        var customIdBase = StubBase(99, "Metadata/Items/Custom/CustomGamble", "Custom Offer");
+        var ringBase = coreSamples[4].Base;
+        GambleWindow BuildWindow(int charLevel, int priceLevel)
+        {
+            var win = new GambleWindow(player, "Metadata/NPC/Act1/Faustus", charLevel, priceLevel);
+            foreach (var sample in coreSamples)
+                win.Offers.Add(new(sample.Base, GambaHooks.GamblePrice(sample.Group, win.PriceLevel), _ => null, sample.Tab));
+            win.Offers.Add(new(customIdBase, 5000, _ => null, "Jewellery"));
+            win.Offers.Add(new(ringBase, GambaHooks.GamblePrice(GambaHooks.CoreGamblePriceGroup.Ring, win.PriceLevel), _ => null, "Idols"));
+            win.Offers.Add(new(ringBase, 1234, _ => null, "Jewellery"));
+            return win;
+        }
+        void AssertCustomUntouched(GambleWindow win, int floorLevel)
+        {
+            Check(win.Offers[6].Gold == 5000, "Custom offer id untouched");
+            Check(win.Offers[7].Gold == GambaHooks.GamblePrice(GambaHooks.CoreGamblePriceGroup.Ring, floorLevel), "Core id in custom tab untouched");
+            Check(win.Offers[8].Gold == 1234, "Core offer with custom price untouched");
+        }
+
+        using var hooks = new GambaHooks(state, null!, null!, _ => { });
+        try
+        {
+            hooks.Register(owner);
+
+            // Default false: low-level alt still sees vanilla league floor price.
+            state.UpdateGamba(cur => cur with { PriceByCharacterLevel = false });
+            Check(!hooks.BuildChatSummary().Contains("VendorPrice=CharLevel", StringComparison.Ordinal), "Chat summary omits disabled price toggle");
+            var winOff = BuildWindow(charLevel: 10, priceLevel: 68);
+            GameEvents.RunGambles(winOff);
+            for (int i = 0; i < coreSamples.Length; i++)
+                Check(winOff.Offers[i].Gold == GambaHooks.GamblePrice(coreSamples[i].Group, 68),
+                    $"Disabled toggle preserves vanilla price for {coreSamples[i].Group}");
+            AssertCustomUntouched(winOff, 68);
+
+            // Enabled true: persistence round-trip, chat summary, low-level alt repriced below vanilla floor.
+            state.UpdateGamba(cur => cur with { PriceByCharacterLevel = true });
+            Check(new BalanceStudioState(_ => { }).Current.Gamba.PriceByCharacterLevel, "PriceByCharacterLevel=true survives reload");
+            Check(hooks.BuildChatSummary().Contains("VendorPrice=CharLevel", StringComparison.Ordinal), "Chat summary reports enabled price toggle");
+            var winLow = BuildWindow(charLevel: 10, priceLevel: 68);
+            GameEvents.RunGambles(winLow);
+            for (int i = 0; i < coreSamples.Length; i++)
+            {
+                uint expected = GambaHooks.GamblePrice(coreSamples[i].Group, 10);
+                uint floor = GambaHooks.GamblePrice(coreSamples[i].Group, 68);
+                Check(winLow.Offers[i].Gold == expected && expected < floor,
+                    $"Enabled toggle reprices {coreSamples[i].Group} to character level 10 ({expected} < {floor})");
+            }
+            AssertCustomUntouched(winLow, 68);
+
+            // Character already at or above league floor (and clamped sub-4 case) keeps intact pricing.
+            foreach (var (cl, pl) in new[] { (68, 68), (80, 68), (1, 4) })
+            {
+                var winSafe = BuildWindow(cl, pl);
+                GameEvents.RunGambles(winSafe);
+                int effectiveFloor = Math.Max(cl, pl);
+                for (int i = 0; i < coreSamples.Length; i++)
+                    Check(winSafe.Offers[i].Gold == GambaHooks.GamblePrice(coreSamples[i].Group, effectiveFloor),
+                        $"Price intact at charLevel={cl}, priceLevel={pl} for {coreSamples[i].Group}");
+                AssertCustomUntouched(winSafe, effectiveFloor);
+            }
+
+            // Dispose unsubscribes from GameEvents.Gambles immediately.
+            hooks.Dispose();
+            var winAfterDispose = BuildWindow(charLevel: 10, priceLevel: 68);
+            GameEvents.RunGambles(winAfterDispose);
+            for (int i = 0; i < coreSamples.Length; i++)
+                Check(winAfterDispose.Offers[i].Gold == GambaHooks.GamblePrice(coreSamples[i].Group, 68),
+                    $"Disposed hook no longer reprices {coreSamples[i].Group}");
+
+            state.UpdateGamba(cur => cur with { PriceByCharacterLevel = false });
+            Check(!new BalanceStudioState(_ => { }).Current.Gamba.PriceByCharacterLevel, "PriceByCharacterLevel=false survives reload");
+        }
+        finally
+        {
+            hooks.Dispose();
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+            state.UpdateGamba(cur => cur with { PriceByCharacterLevel = false });
+        }
     }
 
     static void GemsAndUniques(BalanceStudioState state)
@@ -843,6 +952,123 @@ internal static class StudioChecks
         Check(service.Read().Files == 2, "Document removed");
     }
 
+    static void ModCompatibility()
+    {
+        var entries = ModCompatibilityRegistry.Entries;
+        Check(entries.Count >= 24, $"Expected at least 24 mod compatibility entries (got {entries.Count})");
+        Check(entries.Select(e => e.ModId).Distinct(StringComparer.OrdinalIgnoreCase).Count() == entries.Count,
+            "Mod compatibility modIds must be unique (case-insensitive)");
+
+        var validSev = new HashSet<string>(StringComparer.Ordinal) { ModCompatibilityRegistry.Conflict, ModCompatibilityRegistry.Partial, ModCompatibilityRegistry.Info };
+        var validCats = new HashSet<string>(StringComparer.Ordinal) { "loot", "items", "cosmetics", "economy", "qol", "campaign", "crafting", "other" };
+        bool HasCyrillic(string s) => s.Any(ch => ch is >= '\u0400' and <= '\u04FF');
+        string[] forbidden = ["ROADMAP", "PRIVATE_NOTES", "Discord", "Q1-", "Q2-", "S2-", "S3-", "OOS-"];
+
+        foreach (var e in entries)
+        {
+            Check(!string.IsNullOrWhiteSpace(e.ModId), "Mod compatibility modId cannot be empty");
+            Check(validCats.Contains(e.Category), $"Invalid category '{e.Category}' for {e.ModId}");
+            Check(validSev.Contains(e.ActiveSeverity) && validSev.Contains(e.InactiveSeverity),
+                $"Invalid severity for {e.ModId}");
+            foreach (var txt in new[] { e.ActiveRu, e.ActiveEn, e.InactiveRu, e.InactiveEn })
+            {
+                Check(!string.IsNullOrWhiteSpace(txt), $"Empty compatibility text for {e.ModId}");
+                foreach (var bad in forbidden)
+                    Check(!txt.Contains(bad, StringComparison.OrdinalIgnoreCase), $"Forbidden token '{bad}' in {e.ModId}");
+            }
+            Check(!HasCyrillic(e.ActiveEn) && !HasCyrillic(e.InactiveEn), $"EN text contains Cyrillic for {e.ModId}");
+            Check(HasCyrillic(e.ActiveRu) && HasCyrillic(e.InactiveRu), $"RU text missing Cyrillic for {e.ModId}");
+        }
+
+        var requiredIds = new[]
+        {
+            "vaalforged-drop", "excitingitems", "qol", "le-trade-bridge", "liveeconomy",
+            "cosmeticdrops", "hightieraffixes", "toptieronly", "fullstackdrops", "qolhub",
+            "autoidentify", "idols", "afflictionrelics", "fastcampaign", "vaalgemmax",
+            "lootweights", "itemquantity", "itemrarity",
+        };
+        var byId = entries.ToDictionary(e => e.ModId, StringComparer.OrdinalIgnoreCase);
+        foreach (var id in requiredIds)
+            Check(byId.ContainsKey(id), $"Missing required compatibility entry: {id}");
+
+        // Neutral defaults: zero false conflicts or partial overlaps when subsystems are off.
+        var allOff = new StudioSubsystemState(false, false, false, false, false, false, false, false, false, false);
+        var sampleLoaded = new[]
+        {
+            "vaalforged-drop", "excitingitems", "cosmeticdrops", "le-trade-bridge",
+            "qol", "hightieraffixes", "toptieronly", "fullstackdrops", "qolhub", "autoidentify",
+        };
+        var neutralReport = ModCompatibilityRegistry.Evaluate(sampleLoaded, allOff);
+        Check(neutralReport.ConflictCount == 0 && neutralReport.PartialCount == 0 && neutralReport.InfoCount == sampleLoaded.Length,
+            "Neutral defaults must report only info when subsystems are off");
+        Check(neutralReport.Detected.All(f => f.Severity == ModCompatibilityRegistry.Info && !f.SubsystemActive && !f.PeerConflict),
+            "Every loaded mod stays info under neutral defaults");
+
+        // All subsystems active, but no conflicting mods loaded -> counts stay 0.
+        var allOn = new StudioSubsystemState(true, true, true, true, true, true, true, true, true, true);
+        var noneLoaded = ModCompatibilityRegistry.Evaluate(["balance-studio", "BALANCE-STUDIO"], allOn);
+        Check(noneLoaded.Detected.Length == 0 && noneLoaded.ConflictCount == 0 && noneLoaded.PartialCount == 0 && noneLoaded.InfoCount == 0,
+            "Self mod id and unloaded entries must not inflate detected counts");
+
+        // All subsystems active with full sample loaded.
+        var fullLoaded = new[]
+        {
+            "vaalforged-drop", "excitingitems", "cosmeticdrops", "le-trade-bridge",
+            "qol", "hightieraffixes", "toptieronly", "fullstackdrops", "qolhub",
+            "autoidentify", "idols", "afflictionrelics", "fastcampaign", "vaalgemmax",
+            "lootweights", "itemquantity", "itemrarity",
+        };
+        var activeReport = ModCompatibilityRegistry.Evaluate(fullLoaded, allOn);
+        var activeMap = activeReport.Detected.ToDictionary(f => f.ModId, StringComparer.OrdinalIgnoreCase);
+        Check(activeMap["vaalforged-drop"].Severity == ModCompatibilityRegistry.Conflict && activeMap["vaalforged-drop"].SubsystemActive, "vaalforged-drop conflict");
+        Check(activeMap["cosmeticdrops"].Severity == ModCompatibilityRegistry.Conflict && activeMap["cosmeticdrops"].SubsystemActive, "cosmeticdrops conflict");
+        Check(activeMap["idols"].Severity == ModCompatibilityRegistry.Conflict && activeMap["idols"].SubsystemActive, "idols conflict");
+        Check(activeMap["lootweights"].Severity == ModCompatibilityRegistry.Conflict && activeMap["lootweights"].SubsystemActive, "lootweights conflict");
+        Check(activeMap["excitingitems"].Severity == ModCompatibilityRegistry.Partial
+            && activeMap["excitingitems"].MessageEn.Contains("Do not disable", StringComparison.OrdinalIgnoreCase)
+            && activeMap["excitingitems"].MessageRu.Contains("Не отключайте", StringComparison.OrdinalIgnoreCase), "excitingitems partial warning");
+        Check(activeMap["le-trade-bridge"].Severity == ModCompatibilityRegistry.Partial
+            && activeMap["le-trade-bridge"].MessageEn.Contains("currency-exchange-rates.json", StringComparison.Ordinal), "le-trade-bridge partial warning");
+        Check(activeMap["hightieraffixes"].Severity == ModCompatibilityRegistry.Partial, "hightieraffixes partial");
+        Check(activeMap["toptieronly"].Severity == ModCompatibilityRegistry.Partial, "toptieronly partial");
+        Check(activeMap["qol"].Severity == ModCompatibilityRegistry.Partial, "qol partial");
+        Check(activeMap["afflictionrelics"].Severity == ModCompatibilityRegistry.Partial, "afflictionrelics partial");
+        Check(activeMap["fastcampaign"].Severity == ModCompatibilityRegistry.Partial, "fastcampaign partial");
+        Check(activeMap["vaalgemmax"].Severity == ModCompatibilityRegistry.Partial, "vaalgemmax partial");
+        Check(activeMap["itemquantity"].Severity == ModCompatibilityRegistry.Partial, "itemquantity partial");
+        Check(activeMap["itemrarity"].Severity == ModCompatibilityRegistry.Partial, "itemrarity partial");
+        Check(activeMap["fullstackdrops"].Severity == ModCompatibilityRegistry.Info && activeMap["fullstackdrops"].SubsystemActive, "fullstackdrops info with active loot");
+        Check(activeMap["qolhub"].Severity == ModCompatibilityRegistry.Info, "qolhub info");
+        Check(activeMap["autoidentify"].Severity == ModCompatibilityRegistry.Info, "autoidentify info");
+        Check(activeReport.ConflictCount == 4 && activeReport.PartialCount == 10 && activeReport.InfoCount == 3,
+            $"Unexpected active counts: {activeReport.ConflictCount}/{activeReport.PartialCount}/{activeReport.InfoCount}");
+        Check(activeReport.Detected[0].Severity == ModCompatibilityRegistry.Conflict
+            && activeReport.Detected[^1].Severity == ModCompatibilityRegistry.Info, "Detected entries sorted by severity");
+
+        // Targeted single-subsystem checks.
+        var lootOnly = ModCompatibilityRegistry.Evaluate(sampleLoaded, allOff with { LootWeights = true });
+        var lootMap = lootOnly.Detected.ToDictionary(f => f.ModId, StringComparer.OrdinalIgnoreCase);
+        Check(lootMap["vaalforged-drop"].Severity == ModCompatibilityRegistry.Conflict
+            && lootMap["le-trade-bridge"].Severity == ModCompatibilityRegistry.Partial
+            && lootMap["cosmeticdrops"].Severity == ModCompatibilityRegistry.Info
+            && lootMap["excitingitems"].Severity == ModCompatibilityRegistry.Info
+            && lootMap["hightieraffixes"].Severity == ModCompatibilityRegistry.Info
+            && lootMap["qol"].Severity == ModCompatibilityRegistry.Info
+            && lootMap["fullstackdrops"].Severity == ModCompatibilityRegistry.Info, "LootWeights isolation");
+
+        var wrOnly = ModCompatibilityRegistry.Evaluate(sampleLoaded, allOff with { Exciting = true, WellRolled = true });
+        var wrMap = wrOnly.Detected.ToDictionary(f => f.ModId, StringComparer.OrdinalIgnoreCase);
+        Check(wrMap["hightieraffixes"].Severity == ModCompatibilityRegistry.Partial
+            && wrMap["toptieronly"].Severity == ModCompatibilityRegistry.Partial
+            && wrMap["excitingitems"].Severity == ModCompatibilityRegistry.Partial
+            && wrMap["vaalforged-drop"].Severity == ModCompatibilityRegistry.Info, "WellRolled isolation");
+
+        // Peer co-load detection without active Balance Studio subsystems.
+        var peerReport = ModCompatibilityRegistry.Evaluate(["le-trade-bridge", "liveeconomy"], allOff);
+        Check(peerReport.PartialCount == 2 && peerReport.Detected.All(f => f.PeerConflict && !f.SubsystemActive),
+            "Peer co-load detection for le-trade-bridge + liveeconomy");
+    }
+
     static async Task CheckDocuments(string root)
     {
         var service = new CoreStatusService(Path.Combine(root, "Agents"), ["Mageblood", "Paradoxica", "The Brine Crown"]);
@@ -875,6 +1101,36 @@ internal static class StudioChecks
             var rows = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync()).GetProperty("results");
             Check(rows.EnumerateArray().Select(r => r.GetProperty("verdict").GetString()).SequenceEqual(reports.Select(r => r.Verdict)), "Build results");
         }
+
+        // Verify GET /api/core-status/mods and reject POST on the read-only route.
+        var baseSnap = new BalanceStudioState(_ => { }).Current;
+        var activeSnap = baseSnap with
+        {
+            Loot = new LootBalanceConfig { Global = new() { Quantity = 2.0 } },
+            Cosmetics = new CosmeticsPetsConfig { Drops = new() { Enabled = true } },
+        };
+        string[] loaded = ["vaalforged-drop", "cosmeticdrops", "fullstackdrops"];
+
+        var getTask = http.GetAsync(url + "mods");
+        var getCtx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+        Check(await WebEditorServer.TryHandleCoreStatusAsync(getCtx, "GET", getCtx.Request.Url!.AbsolutePath, service, () => activeSnap, () => loaded), "Mods GET route");
+        using var getResp = await getTask;
+        Check((int)getResp.StatusCode == 200, "Mods GET returns 200");
+        using var modsDoc = JsonDocument.Parse(await getResp.Content.ReadAsStringAsync());
+        var rootEl = modsDoc.RootElement;
+        Check(rootEl.GetProperty("conflictCount").GetInt32() == 2
+            && rootEl.GetProperty("partialCount").GetInt32() == 0
+            && rootEl.GetProperty("infoCount").GetInt32() == 1
+            && rootEl.GetProperty("detected").GetArrayLength() == 3
+            && rootEl.GetProperty("registry").GetArrayLength() == ModCompatibilityRegistry.Entries.Count, "Mods GET payload");
+
+        var postTask = http.PostAsync(url + "mods", new System.Net.Http.StringContent("{}"));
+        var postCtx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+        Check(!await WebEditorServer.TryHandleCoreStatusAsync(postCtx, "POST", postCtx.Request.Url!.AbsolutePath, service, () => activeSnap, () => loaded), "Mods POST rejected");
+        postCtx.Response.StatusCode = 403;
+        postCtx.Response.Close();
+        using var postResp = await postTask;
+        Check((int)postResp.StatusCode == 403, "Mods POST status");
     }
 
     static readonly string? fixtures = Environment.GetEnvironmentVariable("BS_WEB_FIXTURES") == "1"
@@ -921,12 +1177,14 @@ internal static class StudioChecks
             var state = new BalanceStudioState(logs.Add);
             Check(!state.Current.AwakenedDropsEnabled && !JsonSerializer.Deserialize<AwakenedDropConfig>("{}")!.DropsEnabled
                 && !state.Current.Idols.Enabled && state.Current.Idols.IsEmpty && !state.Current.SkipCampaign.Enabled
-                && state.Current.SkipCampaign.IsDefault && !state.Current.Ladder.AutoSnapshotsEnabled
+                && state.Current.SkipCampaign.IsDefault && !state.Current.Gamba.PriceByCharacterLevel && state.Current.Gamba.IsEmpty
+                && !state.Current.Gamba.AnyActive && !state.Current.Ladder.AutoSnapshotsEnabled
                 && state.Current.Ladder.Enabled && new AccessConfig() is { PortalPortEnabled: true, PortalPort: 7076, ListenExternal: false },
                 "Clean install keeps only read-only ladder and local portal enabled among these switches");
             Fixture("defaults.json", state.Current);
             Notes(state.Current, Path.Combine(args[0], "Mods/Binaries/balance-studio/Web"));
             CoreStatus();
+            ModCompatibility();
             FilterChecks(Path.Combine(args[0],"Mods/Binaries/balance-studio/Web")).GetAwaiter().GetResult();
             GuestCollection(Path.Combine(args[0], "Mods/Binaries/balance-studio"), state);
             if (fixtures != null) Console.WriteLine("[fixtures] " + fixtures);
@@ -1871,13 +2129,32 @@ internal static class StudioChecks
             ("awakened", defaults with { Awakened = new() { DropsEnabled = true } }),
             ("idols", defaults with { Idols = new() { Enabled = true } }),
             ("campaign", defaults with { SkipCampaign = new() { Enabled = true } }),
-            ("players", defaults with { Ladder = new() { AutoSnapshotsEnabled = true } })
+            ("players", defaults with { Ladder = new() { AutoSnapshotsEnabled = true } }),
+            ("gamba", defaults with { Gamba = new() { PriceByCharacterLevel = true } })
         })
         {
             Check(EditorCount(snapshot) == 1 && RevisionHistoryService.CountActiveEdits(snapshot, accessDefaults) == 1
                 && notes.Sections.Single().Id == section && notes.Sections.Single().Entries.Count == 1,
                 $"Single opt-in counted once in editor, history and patch notes: {section}");
         }
+        var gambaOnSnap = defaults with { Gamba = new() { PriceByCharacterLevel = true } };
+        var notesRu = new PatchNotes(true, "Test", 8, webRoot);
+        notesRu.Build(gambaOnSnap, accessDefaults);
+        Check(notesRu.Text.Contains("Цена гамбы по уровню текущего персонажа", StringComparison.Ordinal)
+            && notesRu.Text.Contains("Выкл.", StringComparison.Ordinal)
+            && notesRu.Text.Contains("Вкл.", StringComparison.Ordinal),
+            "RU patch notes render PriceByCharacterLevel toggle");
+        var notesEn = new PatchNotes(false, "Test", 8, webRoot);
+        notesEn.Build(gambaOnSnap, accessDefaults);
+        Check(notesEn.Text.Contains("Gamble price by current character level", StringComparison.Ordinal)
+            && notesEn.Text.Contains("Off", StringComparison.Ordinal)
+            && notesEn.Text.Contains("On", StringComparison.Ordinal),
+            "EN patch notes render PriceByCharacterLevel toggle");
+        var gambaOffSnap = defaults with { Gamba = new() { PriceByCharacterLevel = false } };
+        notesEn.Build(gambaOffSnap, accessDefaults);
+        Check(EditorCount(gambaOffSnap) == 0 && RevisionHistoryService.CountActiveEdits(gambaOffSnap, accessDefaults) == 0
+            && notesEn.Sections.Count == 0,
+            "Turning PriceByCharacterLevel back off clears count and patch notes");
         var changed = defaults with
         {
             GemsByEffectId = new Dictionary<string, GemOverride> { ["Gem"] = new() { DamagePct = 15, SpeedPct = -3 } },
@@ -2071,6 +2348,245 @@ internal static class StudioChecks
                   && !content.Contains("\"markdown\"") && content.Contains("\"sections\"")
                 : response.Content.Headers.ContentDisposition?.FileName?.Contains("patchnotes." + format) == true
                   && content == (format == "md" ? notes.Markdown : notes.Html())), "Patch export HTTP " + format);
+        }
+    }
+
+    static (List<string> Names, int Directives, int EmptyDirectives) ParseEmittedBaseTypes(string text)
+    {
+        var names = new List<string>();
+        int directives = 0, empty = 0;
+        foreach (var raw in text.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.Length == 0 || line[0] == '#') continue;
+            bool quoted = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                if (quoted && line[i] == '\\') { i++; continue; }
+                if (line[i] == '"') quoted = !quoted;
+                if (!quoted && line[i] == '#') { line = line[..i].TrimEnd(); break; }
+            }
+            Check(!quoted, "Unclosed quote in generated filter line: " + line);
+            if (!line.StartsWith("BaseType", StringComparison.Ordinal) || line.Length == 8 || !char.IsWhiteSpace(line[8]))
+                continue;
+            directives++;
+            string rest = line[8..].Trim();
+            foreach (string op in new[] { "==", "=", "!=" })
+            {
+                if (rest.StartsWith(op, StringComparison.Ordinal) && (rest.Length == op.Length || char.IsWhiteSpace(rest[op.Length])))
+                {
+                    rest = rest[op.Length..].Trim();
+                    break;
+                }
+            }
+            int before = names.Count;
+            int pos = 0;
+            while (pos < rest.Length)
+            {
+                while (pos < rest.Length && char.IsWhiteSpace(rest[pos])) pos++;
+                if (pos >= rest.Length) break;
+                if (rest[pos] == '"')
+                {
+                    pos++;
+                    var sb = new System.Text.StringBuilder();
+                    bool closed = false;
+                    while (pos < rest.Length)
+                    {
+                        char ch = rest[pos++];
+                        if (ch == '\\')
+                        {
+                            Check(pos < rest.Length, "Dangling escape in BaseType directive: " + line);
+                            sb.Append(rest[pos++]);
+                        }
+                        else if (ch == '"')
+                        {
+                            closed = true;
+                            break;
+                        }
+                        else sb.Append(ch);
+                    }
+                    Check(closed, "Unterminated BaseType token: " + line);
+                    string val = sb.ToString();
+                    Check(!string.IsNullOrWhiteSpace(val), "Empty quoted BaseType token: " + line);
+                    names.Add(val);
+                }
+                else
+                {
+                    int start = pos;
+                    while (pos < rest.Length && !char.IsWhiteSpace(rest[pos])) pos++;
+                    string val = rest[start..pos];
+                    Check(!string.IsNullOrWhiteSpace(val), "Empty unquoted BaseType token: " + line);
+                    names.Add(val);
+                }
+            }
+            if (names.Count == before) empty++;
+        }
+        return (names, directives, empty);
+    }
+
+    static void CheckLootFilterBaseTypes(string root, UniqueCatalogBridge unique)
+    {
+        var table = GameServer.Core.ClientTables.Table("BaseItemTypes");
+        var valid = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < table.Count; i++)
+        {
+            string? name = table[i].TextOrNull("Name");
+            if (LootFilterCatalog.IsUsableBaseName(name)) valid.Add(name!);
+        }
+        Check(valid.Count > 3000, $"Expected loaded BaseItemTypes table with >3000 names (got {valid.Count})");
+        var cachedA = LootFilterCatalog.ValidBaseTypes();
+        var cachedB = LootFilterCatalog.ValidBaseTypes();
+        Check(cachedA is not null && ReferenceEquals(cachedA, cachedB) && cachedA.Count == valid.Count,
+            "LootFilterCatalog.ValidBaseTypes caches BaseItemTypes per loaded table");
+
+        var state = new BalanceStudioState(_ => { });
+        var origAff = state.Current.Affliction;
+        var origAwk = state.Current.Awakened;
+        var origCos = state.Current.Cosmetics;
+        var origLoot = state.Current.Loot;
+        var gems = new GemCatalogBridge();
+        var loot = new LootCatalogBridge(unique);
+        using var mtx = new CosmeticsDropsEngine(state, Path.Combine(root, "Mods/Binaries/balance-studio"), _ => { });
+        try
+        {
+            var invalid = new List<string>();
+            int checkedOccurrences = 0;
+            var distinctEmitted = new HashSet<string>(StringComparer.Ordinal);
+            int emptyDirectives = 0;
+
+            void AuditGenerated(string mode, int strictness, bool balance, string text)
+            {
+                LootFilterEngine.Validate(text);
+                var (emitted, directives, empty) = ParseEmittedBaseTypes(text);
+                Check(directives > 0, $"Expected BaseType directives in {mode} (S{strictness}, balance={balance})");
+                emptyDirectives += empty;
+                checkedOccurrences += emitted.Count;
+                foreach (var baseName in emitted)
+                {
+                    distinctEmitted.Add(baseName);
+                    if (!valid.Contains(baseName))
+                        invalid.Add($"{mode}/S{strictness}/bal={balance}: {baseName}");
+                }
+            }
+
+            foreach (string mode in new[] { "stock", "all-features" })
+            {
+                if (mode == "all-features")
+                {
+                    state.UpdateAffliction(new AfflictionConfig { Enabled = true, EnableTWWT = true, EnableCharms = true });
+                    state.SetAwakenedConfig(new AwakenedDropConfig { DropsEnabled = true });
+                    state.SetCosmeticsConfig(new CosmeticsPetsConfig { Drops = new CosmeticDropsConfig { Enabled = true } });
+                    var sampleCurrency = loot.Items.First(i => i.Category == "currency" && i.BaseWeight > 0);
+                    var sampleUnique = loot.Uniques.First(u => u.BaseWeight > 0);
+                    state.SetLootConfig(new LootBalanceConfig
+                    {
+                        ItemWeights = new() { [sampleCurrency.Id] = 0.0001 },
+                        UniqueWeights = new() { [sampleUnique.Key] = new() { GlobalFactor = 0.001 } }
+                    });
+                }
+                var raw = LootFilterCatalog.Build(state.Current, loot, gems, mtx);
+                if (mode == "all-features")
+                    Check(raw.Any(r => r.Group == "mtx"), "Cosmetic rows stay present in catalog when drops are enabled");
+
+                foreach (bool balance in new[] { true, false })
+                {
+                    foreach (int strictness in Enumerable.Range(0, 7))
+                    {
+                        var cfg = new LootFilterConfig { Strictness = strictness, Balance = balance };
+                        var rows = LootFilterCatalog.Prepare(raw, cfg);
+                        string generated = new LootFilterEngine(cfg, rows).Generate();
+                        AuditGenerated(mode, strictness, balance, generated);
+                    }
+                }
+                if (mode == "all-features")
+                {
+                    var patchCfg = new LootFilterConfig { Strictness = 2, Balance = true };
+                    var patchRows = LootFilterCatalog.Prepare(raw, patchCfg);
+                    string patchText = new LootFilterEngine(patchCfg, patchRows,
+                        ["unique", "currency", "affliction", "awakened", "gem", "mtx"]).Generate(true);
+                    AuditGenerated("patch", 2, true, patchText);
+                    Check(patchText.Contains("# MTX / account unlock / ", StringComparison.Ordinal),
+                        "Priority patch keeps MTX entries as comments only");
+                }
+            }
+
+            Check(checkedOccurrences > 0 && distinctEmitted.Count > 1000,
+                $"Expected >1000 distinct emitted BaseTypes (got {distinctEmitted.Count} across {checkedOccurrences} occurrences)");
+            Check(emptyDirectives == 0, $"Found {emptyDirectives} empty BaseType directives");
+            Check(invalid.Count == 0, "Invalid BaseTypes emitted: " + string.Join("; ", invalid.Take(10)));
+
+            // Sanitizer checks against real client.db BaseItemTypes.
+            const string fakeOrb = "Nonexistent Fake Orb 329";
+            const string fakeQuoted = "Fake \"Quoted\" Base";
+            const string fakeRuleBase = "Deleted Legacy Base";
+            var dirtyCfg = new LootFilterConfig
+            {
+                Strictness = 1,
+                ExtraBases = new() { ["currency"] = [fakeOrb, "", "   ", fakeQuoted, "Chaos Orb"] },
+                Rules =
+                [
+                    new("BadCustomRule", true, true, 0, [new("BaseType", "==", fakeRuleBase)]),
+                    new("MixedBadCustomRule", true, false, 0, [new("BaseType", "==", "Chaos Orb"), new("BaseType", "==", fakeOrb)]),
+                    new("GoodCustomRule", true, true, 0, [new("BaseType", "==", "Divine Orb")])
+                ]
+            };
+            var stockRaw = LootFilterCatalog.Build(state.Current, loot, gems, mtx);
+            var dirtyRows = LootFilterCatalog.Prepare(stockRaw, dirtyCfg);
+            string sanitized = new LootFilterEngine(dirtyCfg, dirtyRows).Generate();
+            LootFilterEngine.Validate(sanitized);
+            var (sanitizedNames, _, sanitizedEmpty) = ParseEmittedBaseTypes(sanitized);
+            Check(sanitizedEmpty == 0, "Sanitizer produces zero empty BaseType directives");
+            Check(sanitizedNames.All(valid.Contains), "Sanitizer drops all unknown BaseTypes from ExtraBases and custom rules");
+            Check(sanitizedNames.Contains("Chaos Orb") && sanitizedNames.Contains("Divine Orb"),
+                "Sanitizer keeps valid BaseTypes beside rejected entries");
+            Check(!sanitized.Contains(fakeOrb, StringComparison.Ordinal)
+                && !sanitized.Contains(fakeRuleBase, StringComparison.Ordinal)
+                && !sanitized.Contains("BadCustomRule", StringComparison.Ordinal)
+                && !sanitized.Contains("MixedBadCustomRule", StringComparison.Ordinal)
+                && sanitized.Contains("GoodCustomRule", StringComparison.Ordinal),
+                "Sanitizer skips invalid custom rules completely instead of broadening them");
+
+            // All-invalid group chunk produces no empty Show/Hide or BaseType block and patches safely.
+            FilterRow[] onlyInvalid =
+            [
+                new("bad1", fakeOrb, fakeOrb, "currency", 1, 0, true, false, "currency"),
+                new("bad2", fakeRuleBase, fakeRuleBase, "currency", 1, 1, true, false, "currency")
+            ];
+            string emptyPatch = new LootFilterEngine(new(), onlyInvalid, ["currency"]).Generate(true);
+            var (emptyPatchNames, emptyPatchDirs, emptyPatchEmpty) = ParseEmittedBaseTypes(emptyPatch);
+            Check(emptyPatchNames.Count == 0 && emptyPatchDirs == 0 && emptyPatchEmpty == 0
+                && !emptyPatch.Contains("\nShow\n", StringComparison.Ordinal) && !emptyPatch.Contains("\nHide\n", StringComparison.Ordinal),
+                "All-invalid priority group emits no broken Show/Hide or BaseType blocks");
+            const string body = "# Original\r\nShow\r\n    Class \"Currency\"\r\n    DisableDropSound\r\n";
+            Check(LootFilterEngine.Patch(body, emptyPatch) == emptyPatch + body,
+                "Empty sanitized priority block patches third-party filter intact");
+
+            // Mixed direct catalog chunk retains valid member and drops invalid member.
+            FilterRow[] mixedChunk =
+            [
+                new("bad", fakeOrb, fakeOrb, "currency", 1, 0, true, false, "currency"),
+                new("good", "Exalted Orb", "Exalted Orb", "currency", 1, 0, true, false, "currency")
+            ];
+            string mixedText = new LootFilterEngine(new(), mixedChunk, ["currency"]).Generate(true);
+            LootFilterEngine.Validate(mixedText);
+            var (mixedNames, mixedDirs, mixedEmpty) = ParseEmittedBaseTypes(mixedText);
+            Check(mixedDirs == 1 && mixedEmpty == 0 && mixedNames.SequenceEqual(["Exalted Orb"]),
+                "Mixed direct catalog chunk drops invalid base while keeping valid sibling");
+
+            // Synthetic check ensures nonexistent ExtraBase falls through Evaluate to Default.
+            var evalResult = JsonSerializer.SerializeToElement(
+                new LootFilterEngine(dirtyCfg, dirtyRows).Evaluate(
+                    new FilterDrop(fakeOrb, "Stackable Currency", "Normal", 83, 83, 1, 0, 0, 0, false, false, false, 1, 0)));
+            Check(evalResult.GetProperty("Reason").GetString() == "default",
+                "Evaluate ignores sanitized nonexistent BaseType entries");
+            Console.WriteLine($"[OK] Loot filter BaseType audit: {distinctEmitted.Count} distinct / {checkedOccurrences} occurrences against {valid.Count} client.db BaseItemTypes (0 invalid, 0 empty).");
+        }
+        finally
+        {
+            state.UpdateAffliction(origAff);
+            state.SetAwakenedConfig(origAwk);
+            state.SetCosmeticsConfig(origCos);
+            state.SetLootConfig(origLoot);
         }
     }
 
@@ -2284,6 +2800,7 @@ internal static class StudioChecks
         await CheckWeakUniquesPreset(root, unique);
         await QolChecks(root, unique);
         await CheckWeakGemsPreset(root, unique);
+        CheckLootFilterBaseTypes(root, unique);
         GameData.Close();
     }
 

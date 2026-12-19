@@ -191,7 +191,8 @@ public sealed class RevisionHistoryService
                 + snap.Gamba.Ancient.UniqueWeights.Count
                 + snap.Gamba.Voidborn.UniqueWeights.Count
                 + snap.Gamba.StackedDeck.CardWeights.Count;
-            total += gambaItems > 0 ? gambaItems : 1;
+            int gambaExtra = snap.Gamba.PriceByCharacterLevel ? 1 : 0;
+            total += gambaItems > 0 ? gambaItems + gambaExtra : 1;
         }
 
         if (snap.HasAnyCosmeticsOverrides) total++;

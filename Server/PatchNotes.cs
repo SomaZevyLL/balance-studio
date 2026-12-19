@@ -692,6 +692,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             if (sectionId == "exciting") return ("loot", "exciting", "wellrolled");
             if (sectionId == "gamba")
             {
+                if (key == "PriceByCharacterLevel") return ("gamba", "gamba", "");
                 if (snap.Gamba.StackedDeck.CardWeights.ContainsKey(key) || label.Contains("колод", StringComparison.OrdinalIgnoreCase) || label.Contains("Stacked", StringComparison.OrdinalIgnoreCase))
                     return ("gamba", "gamba", "stacked");
                 if (label.Contains("Древн", StringComparison.OrdinalIgnoreCase) || label.Contains("Ancient", StringComparison.OrdinalIgnoreCase))
@@ -784,6 +785,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "ForestChancePct") return L("Шанс входа в лес", "Wildwood spawn chance");
         if (key == "ForestCharmChancePct") return L("Шанс чарма на выходе", "Charm chance on exit");
         if (key == "GlobalCharms") return L("Глобальный дроп чармов", "Global charm drops");
+        if (key == "PriceByCharacterLevel") return L("Цена гамбы по уровню текущего персонажа", "Gamble price by current character level");
         if (!ru) return key switch { "TitleEn" => "Title", "DescriptionEn" => "Description", _ => words };
         return key switch
         {

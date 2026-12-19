@@ -8,13 +8,30 @@ public sealed partial class WebEditorServer
     readonly CoreStatusService _coreStatus;
 
     Task<bool> TryHandleCoreStatusAsync(HttpListenerContext ctx, string method, string path) =>
-        TryHandleCoreStatusAsync(ctx, method, path, _coreStatus);
+        TryHandleCoreStatusAsync(ctx, method, path, _coreStatus,
+            () => _state.Current,
+            ModCompatibilityRegistry.GetLoadedModIds);
 
-    internal static async Task<bool> TryHandleCoreStatusAsync(HttpListenerContext ctx, string method, string path, CoreStatusService service)
+    internal static async Task<bool> TryHandleCoreStatusAsync(
+        HttpListenerContext ctx,
+        string method,
+        string path,
+        CoreStatusService service,
+        Func<BalanceSnapshot>? snapshotProvider = null,
+        Func<IEnumerable<string>>? loadedModsProvider = null)
     {
         if (method == "GET" && path == "/api/core-status/overview")
         {
             await WriteJsonAsync(ctx, 200, service.Read().Overview).ConfigureAwait(false);
+            return true;
+        }
+        if (method == "GET" && path == "/api/core-status/mods")
+        {
+            var subsystems = snapshotProvider is null
+                ? new StudioSubsystemState(false, false, false, false, false, false, false, false, false, false)
+                : StudioSubsystemState.FromSnapshot(snapshotProvider());
+            var loaded = loadedModsProvider is null ? [] : loadedModsProvider();
+            await WriteJsonAsync(ctx, 200, ModCompatibilityRegistry.Evaluate(loaded, subsystems)).ConfigureAwait(false);
             return true;
         }
         if (method != "POST" || path != "/api/core-status/check-build") return false;

@@ -1,0 +1,423 @@
+namespace BalanceStudio;
+
+public sealed record StudioSubsystemState(
+    bool LootWeights,
+    bool Exciting,
+    bool WellRolled,
+    bool Cosmetics,
+    bool Pets,
+    bool Idols,
+    bool Affliction,
+    bool FastCampaign,
+    bool VaalGems,
+    bool CraftingBenchUnlock)
+{
+    public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
+        LootWeights: !snap.Loot.IsEmpty,
+        Exciting: snap.Exciting.AnyActive,
+        WellRolled: snap.Exciting.WellRolled.IsActive,
+        Cosmetics: snap.Cosmetics.Drops?.Enabled ?? false,
+        Pets: snap.Cosmetics.Pets?.Enabled ?? false,
+        Idols: snap.Idols?.Enabled ?? false,
+        Affliction: snap.Affliction?.Enabled ?? false,
+        FastCampaign: snap.FastCampaign?.Enabled ?? false,
+        VaalGems: (snap.Crafting.Vaal?.Enabled ?? false) && !(snap.Crafting.Vaal?.Gems?.IsDefault ?? true),
+        CraftingBenchUnlock: (snap.Crafting.Bench?.Enabled ?? false) && (snap.Crafting.Bench?.UnlockAllRecipes ?? false));
+
+    public bool IsActive(string key) => key switch
+    {
+        "lootWeights" => LootWeights,
+        "exciting" => Exciting,
+        "wellRolled" => WellRolled,
+        "cosmetics" => Cosmetics,
+        "pets" => Pets,
+        "idols" => Idols,
+        "affliction" => Affliction,
+        "fastCampaign" => FastCampaign,
+        "vaalGems" => VaalGems,
+        "craftingBenchUnlock" => CraftingBenchUnlock,
+        _ => false,
+    };
+}
+
+public sealed record ModCompatibilityEntry(
+    string ModId,
+    string Category,
+    string ActiveSeverity,
+    string InactiveSeverity,
+    string ActiveRu,
+    string ActiveEn,
+    string InactiveRu,
+    string InactiveEn,
+    string[] Subsystems,
+    string[] PeerMods);
+
+public sealed record ModCompatibilityFinding(
+    string ModId,
+    string Category,
+    string Severity,
+    bool Loaded,
+    bool SubsystemActive,
+    bool PeerConflict,
+    string MessageRu,
+    string MessageEn,
+    string[] Subsystems,
+    string[] PeerMods);
+
+public sealed record ModCompatibilityReport(
+    DateTime EvaluatedUtc,
+    StudioSubsystemState Subsystems,
+    string[] LoadedMods,
+    ModCompatibilityFinding[] Detected,
+    ModCompatibilityFinding[] Registry,
+    int ConflictCount,
+    int PartialCount,
+    int InfoCount);
+
+internal static class ModCompatibilityRegistry
+{
+    public const string Conflict = "conflict";
+    public const string Partial = "partial";
+    public const string Info = "info";
+    const string SelfModId = "balance-studio";
+
+    public static readonly IReadOnlyList<ModCompatibilityEntry> Entries =
+    [
+        new(
+            ModId: "vaalforged-drop",
+            Category: "loot",
+            ActiveSeverity: Conflict,
+            InactiveSeverity: Info,
+            ActiveRu: "Обе системы изменяют веса дропа валюты, скарабеев, гадальных карт и уников. Оставьте активным только один регулятор дропа.",
+            ActiveEn: "Both modify drop weights for currency, scarabs, divination cards, and uniques. Keep only one drop balancer active.",
+            InactiveRu: "Мод управляет весами дропа. Сейчас веса лута в Balance Studio не изменены, но при их включении возникнет конфликт.",
+            InactiveEn: "This mod adjusts drop weights. Balance Studio loot weights are currently stock; enabling them will cause a conflict.",
+            Subsystems: ["lootWeights"],
+            PeerMods: []),
+        new(
+            ModId: "excitingitems",
+            Category: "items",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Пересекается с подсистемой Exciting / Smart Loot (Well-Rolled и особые свойства). Не отключайте мод, если на персонаже уже есть его предметы.",
+            ActiveEn: "Overlaps with Exciting / Smart Loot (Well-Rolled and special modifiers). Do not disable this mod while characters hold its items.",
+            InactiveRu: "Подсистема Exciting сейчас выключена. Не отключайте мод, если на персонаже уже есть его предметы.",
+            InactiveEn: "Exciting is currently off. Do not disable this mod while characters hold its items.",
+            Subsystems: ["exciting"],
+            PeerMods: []),
+        new(
+            ModId: "cosmeticdrops",
+            Category: "cosmetics",
+            ActiveSeverity: Conflict,
+            InactiveSeverity: Info,
+            ActiveRu: "Обе системы управляют выдачей и блокировкой MTX и убежищ. Отключите встроенную подсистему Cosmetics в Balance Studio или сам мод.",
+            ActiveEn: "Both control cosmetic and hideout drops and locks. Disable the built-in Cosmetics subsystem in Balance Studio or the mod.",
+            InactiveRu: "Встроенная подсистема Cosmetics сейчас выключена. При её включении возникнет конфликт за выдачу MTX.",
+            InactiveEn: "Built-in Cosmetics drops are currently off. Enabling them will conflict over MTX grants.",
+            Subsystems: ["cosmetics"],
+            PeerMods: []),
+        new(
+            ModId: "le-trade-bridge",
+            Category: "economy",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Возможен перекос паритета цен из-за кастомных весов лута или конфликт по data/currency-exchange-rates.json с liveeconomy.",
+            ActiveEn: "Market price parity may shift due to custom loot weights, or data/currency-exchange-rates.json may conflict with liveeconomy.",
+            InactiveRu: "Веса лута не изменены. Учтите общий файл data/currency-exchange-rates.json при работе с liveeconomy.",
+            InactiveEn: "Loot weights are stock. Account for the shared data/currency-exchange-rates.json file if running with liveeconomy.",
+            Subsystems: ["lootWeights"],
+            PeerMods: ["liveeconomy"]),
+        new(
+            ModId: "liveeconomy",
+            Category: "economy",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Курсы могут зависеть от кастомных весов лута или конфликтовать с le-trade-bridge по файлу data/currency-exchange-rates.json.",
+            ActiveEn: "Rates may be affected by custom loot weights or conflict with le-trade-bridge over data/currency-exchange-rates.json.",
+            InactiveRu: "Веса лута не изменены. Учтите общий файл data/currency-exchange-rates.json при работе с le-trade-bridge.",
+            InactiveEn: "Loot weights are stock. Account for the shared data/currency-exchange-rates.json file if running with le-trade-bridge.",
+            Subsystems: ["lootWeights"],
+            PeerMods: ["le-trade-bridge"]),
+        new(
+            ModId: "hightieraffixes",
+            Category: "items",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Пересекается с активной подсистемой Well-Rolled (Smart Loot), также улучшающей тиры аффиксов при дропе.",
+            ActiveEn: "Overlaps with the active Well-Rolled (Smart Loot) subsystem, which also improves dropped affix tiers.",
+            InactiveRu: "Подсистема Well-Rolled сейчас выключена. При её включении тиры аффиксов будут обрабатываться двумя системами.",
+            InactiveEn: "Well-Rolled is currently off. Enabling it will have two systems modifying dropped affix tiers.",
+            Subsystems: ["wellRolled"],
+            PeerMods: []),
+        new(
+            ModId: "toptieronly",
+            Category: "items",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Пересекается с активной подсистемой Well-Rolled (Smart Loot), также повышающей тиры аффиксов на предметах.",
+            ActiveEn: "Overlaps with the active Well-Rolled (Smart Loot) subsystem, which also raises item affix tiers.",
+            InactiveRu: "Подсистема Well-Rolled сейчас выключена. При её включении обе системы будут менять тиры аффиксов.",
+            InactiveEn: "Well-Rolled is currently off. Enabling it will have both systems modifying affix tiers.",
+            Subsystems: ["wellRolled"],
+            PeerMods: []),
+        new(
+            ModId: "qol",
+            Category: "qol",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Взаимодействует с автоподбором питомцем, рецептами верстака, лут-фильтром и опознаванием. Не совмещайте с stashqol, deposit, loottools, currencyaura и petloot.",
+            ActiveEn: "Interacts with pet auto-loot, bench recipe unlocks, loot filters, and identification. Avoid pairing with stashqol, deposit, loottools, currencyaura, or petloot.",
+            InactiveRu: "Учитывайте взаимодействие с экспортируемым лут-фильтром и опознаванием предметов. Не совмещайте с stashqol, deposit, loottools, currencyaura и petloot.",
+            InactiveEn: "Account for interactions with exported loot filters and item identification. Avoid pairing with stashqol, deposit, loottools, currencyaura, or petloot.",
+            Subsystems: ["pets", "craftingBenchUnlock"],
+            PeerMods: []),
+        new(
+            ModId: "qolhub",
+            Category: "qol",
+            ActiveSeverity: Info,
+            InactiveSeverity: Info,
+            ActiveRu: "Учитывайте совместное поведение с экспортируемым лут-фильтром и опознаванием предметов.",
+            ActiveEn: "Account for how this mod interacts with exported loot filters and item identification.",
+            InactiveRu: "Учитывайте совместное поведение с экспортируемым лут-фильтром и опознаванием предметов.",
+            InactiveEn: "Account for how this mod interacts with exported loot filters and item identification.",
+            Subsystems: [],
+            PeerMods: []),
+        new(
+            ModId: "autoidentify",
+            Category: "qol",
+            ActiveSeverity: Info,
+            InactiveSeverity: Info,
+            ActiveRu: "Опознаёт предметы отдельно от Balance Studio; проверьте правила вашего лут-фильтра для опознанных предметов.",
+            ActiveEn: "Identifies items independently of Balance Studio; verify your loot filter rules for identified items.",
+            InactiveRu: "Опознаёт предметы отдельно от Balance Studio; проверьте правила вашего лут-фильтра для опознанных предметов.",
+            InactiveEn: "Identifies items independently of Balance Studio; verify your loot filter rules for identified items.",
+            Subsystems: [],
+            PeerMods: []),
+        new(
+            ModId: "fullstackdrops",
+            Category: "loot",
+            ActiveSeverity: Info,
+            InactiveSeverity: Info,
+            ActiveRu: "Активные множители дропа Balance Studio масштабируют выпадение совместно с полными стаками этого мода.",
+            ActiveEn: "Active Balance Studio drop multipliers scale together with this mod's full-stack drops.",
+            InactiveRu: "Веса и множители дропа Balance Studio сейчас базовые; при их включении они будут масштабироваться совместно с модом.",
+            InactiveEn: "Balance Studio drop multipliers are currently stock; enabling them will scale together with this mod.",
+            Subsystems: ["lootWeights"],
+            PeerMods: []),
+        new(
+            ModId: "idols",
+            Category: "items",
+            ActiveSeverity: Conflict,
+            InactiveSeverity: Info,
+            ActiveRu: "Обе системы управляют идолами Атласа. Оставьте активным только один модуль идолов.",
+            ActiveEn: "Both manage Atlas Idols. Keep only one idols module active.",
+            InactiveRu: "Встроенная система идолов в Balance Studio сейчас выключена. При её включении возникнет конфликт.",
+            InactiveEn: "Built-in Idols are currently off in Balance Studio. Enabling them will cause a conflict.",
+            Subsystems: ["idols"],
+            PeerMods: []),
+        new(
+            ModId: "afflictionrelics",
+            Category: "items",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Balance Studio автоматически приостанавливает встроенную подсистему Affliction, пока загружен этот мод.",
+            ActiveEn: "Balance Studio automatically pauses its built-in Affliction subsystem while this mod is loaded.",
+            InactiveRu: "Встроенная подсистема Affliction выключена; мод работает без пересечений.",
+            InactiveEn: "Built-in Affliction is off; this mod runs without overlap.",
+            Subsystems: ["affliction"],
+            PeerMods: []),
+        new(
+            ModId: "fastcampaign",
+            Category: "campaign",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Balance Studio автоматически приостанавливает встроенное ускорение кампании, пока загружен этот мод.",
+            ActiveEn: "Balance Studio automatically pauses its built-in Fast Campaign bonuses while this mod is loaded.",
+            InactiveRu: "Встроенное ускорение кампании выключено; мод работает без пересечений.",
+            InactiveEn: "Built-in Fast Campaign is off; this mod runs without overlap.",
+            Subsystems: ["fastCampaign"],
+            PeerMods: []),
+        new(
+            ModId: "vaalgemmax",
+            Category: "crafting",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Пересекается с активными настройками Vaal-коррапта камней в разделе «Крафт и пулы».",
+            ActiveEn: "Overlaps with active Vaal gem corruption settings in Crafting & Pools.",
+            InactiveRu: "Vaal-коррапт камней в Balance Studio сейчас выключен или на базовых значениях.",
+            InactiveEn: "Balance Studio Vaal gem corruption is currently off or at stock defaults.",
+            Subsystems: ["vaalGems"],
+            PeerMods: []),
+        new(
+            ModId: "lootweights",
+            Category: "loot",
+            ActiveSeverity: Conflict,
+            InactiveSeverity: Info,
+            ActiveRu: "Обе системы переопределяют веса дропа. Оставьте включённым только один источник весов.",
+            ActiveEn: "Both override drop weights. Keep only one drop-weight source enabled.",
+            InactiveRu: "Веса лута в Balance Studio не изменены; при их изменении возникнет конфликт.",
+            InactiveEn: "Balance Studio loot weights are currently stock; modifying them will cause a conflict.",
+            Subsystems: ["lootWeights"],
+            PeerMods: []),
+        new(
+            ModId: "itemquantity",
+            Category: "loot",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Множители количества предметов будут перемножаться с активными правилами дропа Balance Studio.",
+            ActiveEn: "Item quantity multipliers stack with active Balance Studio loot rules.",
+            InactiveRu: "Правила дропа Balance Studio не изменены; при включении множители количества будут перемножаться.",
+            InactiveEn: "Balance Studio loot rules are stock; enabling them will stack quantity multipliers.",
+            Subsystems: ["lootWeights"],
+            PeerMods: []),
+        new(
+            ModId: "itemrarity",
+            Category: "loot",
+            ActiveSeverity: Partial,
+            InactiveSeverity: Info,
+            ActiveRu: "Множители редкости предметов будут перемножаться с активными правилами дропа Balance Studio.",
+            ActiveEn: "Item rarity multipliers stack with active Balance Studio loot rules.",
+            InactiveRu: "Правила дропа Balance Studio не изменены; при включении множители редкости будут перемножаться.",
+            InactiveEn: "Balance Studio loot rules are stock; enabling them will stack rarity multipliers.",
+            Subsystems: ["lootWeights"],
+            PeerMods: []),
+        new(
+            ModId: "minionsrebuffed",
+            Category: "other",
+            ActiveSeverity: Info,
+            InactiveSeverity: Info,
+            ActiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            ActiveEn: "No overlap with current Balance Studio subsystems.",
+            InactiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            InactiveEn: "No overlap with current Balance Studio subsystems.",
+            Subsystems: [],
+            PeerMods: []),
+        new(
+            ModId: "harvestcrafts",
+            Category: "crafting",
+            ActiveSeverity: Info,
+            InactiveSeverity: Info,
+            ActiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            ActiveEn: "No overlap with current Balance Studio subsystems.",
+            InactiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            InactiveEn: "No overlap with current Balance Studio subsystems.",
+            Subsystems: [],
+            PeerMods: []),
+        new(
+            ModId: "transmog-outfits",
+            Category: "cosmetics",
+            ActiveSeverity: Info,
+            InactiveSeverity: Info,
+            ActiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            ActiveEn: "No overlap with current Balance Studio subsystems.",
+            InactiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            InactiveEn: "No overlap with current Balance Studio subsystems.",
+            Subsystems: [],
+            PeerMods: []),
+        new(
+            ModId: "smartatlas",
+            Category: "other",
+            ActiveSeverity: Info,
+            InactiveSeverity: Info,
+            ActiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            ActiveEn: "No overlap with current Balance Studio subsystems.",
+            InactiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            InactiveEn: "No overlap with current Balance Studio subsystems.",
+            Subsystems: [],
+            PeerMods: []),
+        new(
+            ModId: "uniquetracker",
+            Category: "other",
+            ActiveSeverity: Info,
+            InactiveSeverity: Info,
+            ActiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            ActiveEn: "No overlap with current Balance Studio subsystems.",
+            InactiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            InactiveEn: "No overlap with current Balance Studio subsystems.",
+            Subsystems: [],
+            PeerMods: []),
+        new(
+            ModId: "startkit-module",
+            Category: "other",
+            ActiveSeverity: Info,
+            InactiveSeverity: Info,
+            ActiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            ActiveEn: "No overlap with current Balance Studio subsystems.",
+            InactiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
+            InactiveEn: "No overlap with current Balance Studio subsystems.",
+            Subsystems: [],
+            PeerMods: []),
+    ];
+
+    public static string[] GetLoadedModIds() =>
+        Program.ServerMods.Mods()
+            .Where(m => m.Error is null && !string.Equals(m.Id, SelfModId, StringComparison.OrdinalIgnoreCase))
+            .Select(m => m.Id)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    static int SeverityRank(string severity) => severity switch
+    {
+        Conflict => 0,
+        Partial => 1,
+        _ => 2,
+    };
+
+    public static ModCompatibilityReport Evaluate(IEnumerable<string> loadedModIds, StudioSubsystemState subsystems)
+    {
+        var loadedArray = loadedModIds
+            .Where(id => !string.IsNullOrWhiteSpace(id) && !string.Equals(id.Trim(), SelfModId, StringComparison.OrdinalIgnoreCase))
+            .Select(id => id.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var loadedSet = loadedArray.ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        var all = new List<ModCompatibilityFinding>(Entries.Count);
+        foreach (var entry in Entries)
+        {
+            bool loaded = loadedSet.Contains(entry.ModId);
+            bool subsystemActive = entry.Subsystems.Any(subsystems.IsActive);
+            bool peerConflict = loaded && entry.PeerMods.Any(loadedSet.Contains);
+            bool active = subsystemActive || peerConflict;
+            string severity = active ? entry.ActiveSeverity : entry.InactiveSeverity;
+            string[] activeSubs = entry.Subsystems.Where(subsystems.IsActive).ToArray();
+            string[] activePeers = loaded ? entry.PeerMods.Where(loadedSet.Contains).ToArray() : [];
+
+            all.Add(new ModCompatibilityFinding(
+                ModId: entry.ModId,
+                Category: entry.Category,
+                Severity: severity,
+                Loaded: loaded,
+                SubsystemActive: subsystemActive,
+                PeerConflict: peerConflict,
+                MessageRu: active ? entry.ActiveRu : entry.InactiveRu,
+                MessageEn: active ? entry.ActiveEn : entry.InactiveEn,
+                Subsystems: activeSubs.Length > 0 ? activeSubs : entry.Subsystems,
+                PeerMods: activePeers.Length > 0 ? activePeers : entry.PeerMods));
+        }
+
+        var detected = all
+            .Where(f => f.Loaded)
+            .OrderBy(f => SeverityRank(f.Severity))
+            .ThenBy(f => f.ModId, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var registry = all
+            .OrderBy(f => SeverityRank(f.Severity))
+            .ThenByDescending(f => f.Loaded)
+            .ThenBy(f => f.ModId, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        return new ModCompatibilityReport(
+            EvaluatedUtc: DateTime.UtcNow,
+            Subsystems: subsystems,
+            LoadedMods: loadedArray,
+            Detected: detected,
+            Registry: registry,
+            ConflictCount: detected.Count(f => f.Severity == Conflict),
+            PartialCount: detected.Count(f => f.Severity == Partial),
+            InfoCount: detected.Count(f => f.Severity == Info));
+    }
+}

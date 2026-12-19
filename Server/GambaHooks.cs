@@ -36,6 +36,61 @@ public sealed class GambaHooks : IDisposable
     ChancePoolCache? _chanceCache;
     VoidbornPoolCache? _voidbornCache;
     StackedDeckPoolCache? _stackedCache;
+    int _disposed;
+    IDisposable? _gamblesSub;
+
+    internal enum CoreGamblePriceGroup { Heavy, Light, Quiver, Belt, Ring, Amulet }
+
+    const string GambleTabWeapons = "Weapons";
+    const string GambleTabOffHand = "Off hand";
+    const string GambleTabArmour = "Armour";
+    const string GambleTabJewellery = "Jewellery";
+    static readonly string[] GambleArmourVariants = ["Str", "Dex", "Int", "StrDex", "StrInt", "DexInt"];
+    static readonly Dictionary<(string Id, string Tab), CoreGamblePriceGroup> CoreOfferGroups = BuildCoreOfferGroups();
+
+    internal static int CoreOfferCount => CoreOfferGroups.Count;
+
+    static Dictionary<(string Id, string Tab), CoreGamblePriceGroup> BuildCoreOfferGroups()
+    {
+        var map = new Dictionary<(string Id, string Tab), CoreGamblePriceGroup>(49);
+        void Add(string id, string tab, CoreGamblePriceGroup group) => map[(id, tab)] = group;
+        void AddArmours(string path, string tab, CoreGamblePriceGroup group)
+        {
+            foreach (string variant in GambleArmourVariants)
+                Add($"Metadata/Items/Armours/{path}{variant}Gamble", tab, group);
+        }
+
+        // Matches the 49 core BaseItemTypes ...Gamble rows in Core NPC/Vendors/Gambling.cs.
+        Add("Metadata/Items/Weapons/TwoHandWeapons/TwoHandSwords/TwoHandSwordGamble", GambleTabWeapons, CoreGamblePriceGroup.Heavy);
+        Add("Metadata/Items/Weapons/TwoHandWeapons/TwoHandAxes/TwoHandAxeGamble", GambleTabWeapons, CoreGamblePriceGroup.Heavy);
+        Add("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSwordGamble", GambleTabWeapons, CoreGamblePriceGroup.Light);
+        Add("Metadata/Items/Weapons/TwoHandWeapons/TwoHandMaces/TwoHandMaceGamble", GambleTabWeapons, CoreGamblePriceGroup.Heavy);
+        Add("Metadata/Items/Weapons/TwoHandWeapons/Staves/WarstaffGamble", GambleTabWeapons, CoreGamblePriceGroup.Heavy);
+        Add("Metadata/Items/Weapons/OneHandWeapons/OneHandAxes/OneHandAxeGamble", GambleTabWeapons, CoreGamblePriceGroup.Light);
+        Add("Metadata/Items/Weapons/TwoHandWeapons/Staves/StaffGamble", GambleTabWeapons, CoreGamblePriceGroup.Heavy);
+        Add("Metadata/Items/Weapons/TwoHandWeapons/Bows/BowGamble", GambleTabWeapons, CoreGamblePriceGroup.Heavy);
+        Add("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/OneHandMaceGamble", GambleTabWeapons, CoreGamblePriceGroup.Heavy);
+        Add("Metadata/Items/Weapons/OneHandWeapons/OneHandMaces/SceptreGamble", GambleTabWeapons, CoreGamblePriceGroup.Light);
+        Add("Metadata/Items/Weapons/OneHandWeapons/Claws/ClawGamble", GambleTabWeapons, CoreGamblePriceGroup.Light);
+        Add("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/ThrustingOneHandSwordGamble", GambleTabWeapons, CoreGamblePriceGroup.Light);
+        Add("Metadata/Items/Weapons/OneHandWeapons/Daggers/DaggerGamble", GambleTabWeapons, CoreGamblePriceGroup.Light);
+        Add("Metadata/Items/Weapons/OneHandWeapons/Daggers/RuneDaggerGamble", GambleTabWeapons, CoreGamblePriceGroup.Light);
+        Add("Metadata/Items/Weapons/OneHandWeapons/Wands/WandGamble", GambleTabWeapons, CoreGamblePriceGroup.Light);
+
+        AddArmours("Shields/Shield", GambleTabOffHand, CoreGamblePriceGroup.Light);
+        Add("Metadata/Items/Quivers/QuiverGamble", GambleTabOffHand, CoreGamblePriceGroup.Quiver);
+
+        AddArmours("BodyArmours/Body", GambleTabArmour, CoreGamblePriceGroup.Heavy);
+        AddArmours("Helmets/Helmet", GambleTabArmour, CoreGamblePriceGroup.Light);
+        AddArmours("Gloves/Gloves", GambleTabArmour, CoreGamblePriceGroup.Light);
+        AddArmours("Boots/Boots", GambleTabArmour, CoreGamblePriceGroup.Light);
+
+        Add("Metadata/Items/Belts/BeltGamble", GambleTabJewellery, CoreGamblePriceGroup.Belt);
+        Add("Metadata/Items/Amulets/AmuletGamble", GambleTabJewellery, CoreGamblePriceGroup.Amulet);
+        Add("Metadata/Items/Rings/RingGamble", GambleTabJewellery, CoreGamblePriceGroup.Ring);
+
+        return map;
+    }
 
     public GambaHooks(BalanceStudioState state, GambaCatalogBridge catalog, ExcitingHooks excitingHooks, Action<string> log)
     {
@@ -47,10 +102,63 @@ public sealed class GambaHooks : IDisposable
 
     public void Register(string ownerId)
     {
+        _gamblesSub?.Dispose();
+        _gamblesSub = GameEvents.Gambles.Add(ownerId, OnGambles);
         GameEvents.CurrencyUse.Add(ownerId, OnCurrencyUse);
         GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
         GameEvents.Packet(InstanceItems.UseItemClickId).Add(ownerId, (player, bytes) => OnStackedDeckPacketAsync(player, bytes, sendResult: true));
         GameEvents.Packet(InstanceItems.UseItemId).Add(ownerId, (player, bytes) => OnStackedDeckPacketAsync(player, bytes, sendResult: false));
+    }
+
+    // ---- 0) Vendor Gold Gambling (GameEvents.Gambles) ----
+
+    /// <summary>Core 3.29 vendor gamble gold price formula (mirrors Core NPC/Vendors/Gambling.cs).</summary>
+    internal static uint GamblePrice(CoreGamblePriceGroup group, int characterLevel)
+    {
+        int level = Math.Clamp(characterLevel, 4, 83);
+        double price = group switch
+        {
+            CoreGamblePriceGroup.Heavy => Math.Pow(1.035, level) * (17.36 + 1.9328 * level),
+            CoreGamblePriceGroup.Light => Math.Pow(1.035, level) * (12.51 + 1.9328 * level),
+            CoreGamblePriceGroup.Quiver => 42.97 * Math.Pow(1.047, level),
+            CoreGamblePriceGroup.Belt => 71.635 * Math.Pow(1.047, level),
+            CoreGamblePriceGroup.Ring => 90.74 * Math.Pow(1.047, level),
+            _ => 133.717 * Math.Pow(1.047, level),
+        };
+        return (uint)Math.Max(1, Math.Truncate(price));
+    }
+
+    /// <summary>Reprices untouched core offers from the league floor (<see cref="GambleWindow.PriceLevel"/>) down to <see cref="GambleWindow.CharacterLevel"/>.</summary>
+    internal static int RepriceCoreOffers(GambleWindow window)
+    {
+        if (window.PriceLevel <= window.CharacterLevel) return 0;
+
+        int changed = 0;
+        var offers = window.Offers;
+        for (int i = 0; i < offers.Count; i++)
+        {
+            var offer = offers[i];
+            if (offer?.Shown is null) continue;
+            if (!CoreOfferGroups.TryGetValue((offer.Shown.Id, offer.Tab), out var group)) continue;
+
+            uint vanillaFloorGold = GamblePrice(group, window.PriceLevel);
+            if (offer.Gold != vanillaFloorGold) continue;
+
+            uint charLevelGold = GamblePrice(group, window.CharacterLevel);
+            if (charLevelGold == offer.Gold) continue;
+
+            offers[i] = offer with { Gold = charLevelGold };
+            changed++;
+        }
+        return changed;
+    }
+
+    void OnGambles(GambleWindow window)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        if (!_state.Current.Gamba.PriceByCharacterLevel) return;
+        if (window.PriceLevel <= window.CharacterLevel) return;
+        RepriceCoreOffers(window);
     }
 
     // ---- 1 & 2) Orb of Chance + Ancient Orb (GameEvents.CurrencyUse, Hinekora's Lock safe) ----
@@ -700,6 +808,8 @@ public sealed class GambaHooks : IDisposable
             return "[balance-studio] Gamba: OFF (vanilla). Configure Orb of Chance, Ancient Orb, Voidborn Reliquary & Stacked Deck in the web editor.";
 
         var parts = new List<string>();
+        if (g.PriceByCharacterLevel)
+            parts.Add("VendorPrice=CharLevel");
         if (!g.Chance.IsDefault)
             parts.Add($"Chance({g.Chance.BaseUniqueChancePct:0.##}%, {(g.Chance.UseLootWeights ? "+Loot, " : "")}{(g.Chance.RareUniques.IsActive ? $"T0/T1×{g.Chance.RareUniques.Multiplier:0.##}, " : "")}{g.Chance.UniqueWeights.Count} ov)");
         if (!g.Ancient.IsDefault)
@@ -713,6 +823,8 @@ public sealed class GambaHooks : IDisposable
 
     public void Dispose()
     {
+        Interlocked.Exchange(ref _disposed, 1);
+        Interlocked.Exchange(ref _gamblesSub, null)?.Dispose();
         Volatile.Write(ref _chanceCache, null);
         Volatile.Write(ref _voidbornCache, null);
         Volatile.Write(ref _stackedCache, null);

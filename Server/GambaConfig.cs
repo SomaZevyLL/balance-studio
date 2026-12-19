@@ -115,12 +115,16 @@ public sealed record GambaBalanceConfig
 
         return new()
         {
+            PriceByCharacterLevel = form.PriceByCharacterLevel,
             Chance = (form.Chance ?? Chance) with { UniqueWeights = Merge(Chance.UniqueWeights, form.Chance?.UniqueWeights) },
             Ancient = (form.Ancient ?? Ancient) with { UniqueWeights = Merge(Ancient.UniqueWeights, form.Ancient?.UniqueWeights) },
             Voidborn = (form.Voidborn ?? Voidborn) with { UniqueWeights = Merge(Voidborn.UniqueWeights, form.Voidborn?.UniqueWeights) },
             StackedDeck = (form.StackedDeck ?? StackedDeck) with { CardWeights = Merge(StackedDeck.CardWeights, form.StackedDeck?.CardWeights) },
         };
     }
+
+    /// <summary>When true, prices core NPC gamble offers by the current character's level instead of the league-wide floor.</summary>
+    public bool PriceByCharacterLevel { get; init; } = false;
 
     public ChanceGambaConfig Chance { get; init; } = new();
     public AncientGambaConfig Ancient { get; init; } = new();
@@ -129,14 +133,16 @@ public sealed record GambaBalanceConfig
 
     [JsonIgnore]
     public bool IsEmpty =>
-        (Chance is null || Chance.IsDefault)
+        !PriceByCharacterLevel
+        && (Chance is null || Chance.IsDefault)
         && (Ancient is null || Ancient.IsDefault)
         && (Voidborn is null || Voidborn.IsDefault)
         && (StackedDeck is null || StackedDeck.IsDefault);
 
     [JsonIgnore]
     public bool AnyActive =>
-        (Chance is not null && !Chance.IsDefault)
+        PriceByCharacterLevel
+        || (Chance is not null && !Chance.IsDefault)
         || (Ancient is not null && !Ancient.IsDefault)
         || (Voidborn is not null && Voidborn.IsActive)
         || (StackedDeck is not null && StackedDeck.IsActive);

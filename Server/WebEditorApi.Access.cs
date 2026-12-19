@@ -559,7 +559,8 @@ public sealed partial class WebEditorServer
             }).ToList();
 
         int gambaChangeCount =
-            (!gamba.Chance.IsDefault ? 1 : 0)
+            (gamba.PriceByCharacterLevel ? 1 : 0)
+            + (!gamba.Chance.IsDefault ? 1 : 0)
             + (!gamba.Ancient.IsDefault ? 1 : 0)
             + (gamba.Voidborn.IsActive ? 1 : 0)
             + (gamba.StackedDeck.IsActive ? 1 : 0);
@@ -648,6 +649,7 @@ public sealed partial class WebEditorServer
             Gamba = new
             {
                 HasChanges = gambaChangeCount > 0,
+                gamba.PriceByCharacterLevel,
                 Chance = !gamba.Chance.IsDefault ? new
                 {
                     gamba.Chance.BaseUniqueChancePct,

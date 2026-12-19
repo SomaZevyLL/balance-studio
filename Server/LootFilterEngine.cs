@@ -14,6 +14,21 @@ internal sealed class LootFilterEngine
     readonly FilterStyle[] styles;
     readonly int changes;
     readonly string[] unlocks;
+    readonly IReadOnlySet<string>? validBases;
+
+    static string[] SanitizeBases(string[] bases, IReadOnlySet<string>? valid)
+    {
+        int keep = 0;
+        for (int i = 0; i < bases.Length; i++)
+            if (LootFilterCatalog.IsValidBaseType(bases[i], valid)) keep++;
+        if (keep == bases.Length) return bases;
+        if (keep == 0) return [];
+        var filtered = new string[keep];
+        int j = 0;
+        for (int i = 0; i < bases.Length; i++)
+            if (LootFilterCatalog.IsValidBaseType(bases[i], valid)) filtered[j++] = bases[i];
+        return filtered;
+    }
 
     static void Require(bool ok)
     {
@@ -71,9 +86,10 @@ internal sealed class LootFilterEngine
         return text;
     }
 
-    internal LootFilterEngine(LootFilterConfig cfg, IEnumerable<FilterRow> catalog, string[]? patch = null)
+    internal LootFilterEngine(LootFilterConfig cfg, IEnumerable<FilterRow> catalog, string[]? patch = null, IReadOnlySet<string>? validBaseTypes = null)
     {
         config = cfg;
+        validBases = validBaseTypes ?? LootFilterCatalog.ValidBaseTypes();
         Require(cfg.Theme is >=0 and <6 && cfg.Strictness is >=0 and <=6 && cfg.Rules.Length<=200 &&
             cfg.Overrides.Values.All(t=>t is >=0 and <=11));
         styles = FilterStyle.Palette(cfg.Theme);
@@ -91,13 +107,19 @@ internal sealed class LootFilterEngine
             foreach (var c in rule.Conditions) Condition(c);
             var style = Look(rule.Style ?? styles[rule.Tier]);
             Paint(style);
-            if (rule.Enabled && patch==null) blocks.Add(new(rule.Name,rule.Show,rule.Tier,style,rule.Conditions,[],"custom"));
+            if (rule.Enabled && patch==null)
+            {
+                // Skip custom rules targeting unknown BaseTypes so the client accepts the filter.
+                if (rule.Conditions.Any(c => c.Field == "BaseType" && !LootFilterCatalog.IsValidBaseType(c.Value, validBases)))
+                    continue;
+                blocks.Add(new(rule.Name,rule.Show,rule.Tier,style,rule.Conditions,[],"custom"));
+            }
         }
         int Tier(FilterRow r) => cfg.Overrides.GetValueOrDefault(r.Id,cfg.Overrides.GetValueOrDefault("@"+r.Group,r.Auto));
         var included = catalog.Where(r=>patch==null || r.Priority!="" && patch.Contains(r.Priority)).ToList();
         // Cosmetics are direct account grants. Their names are not valid client BaseTypes.
         unlocks = included.Where(r=>r.Group=="mtx").Select(r=>"# MTX / account unlock / "+r.Name+" / T"+Tier(r)).ToArray();
-        var rows = included.Where(r=>r.Group!="mtx")
+        var rows = included.Where(r=>r.Group!="mtx" && LootFilterCatalog.IsValidBaseType(r.Base, validBases))
             .GroupBy(r=>(r.Base,r.Unique,r.Quality,Scope:r.Group is "campaign" or "chance" or "vendor" ? r.Group : "")).Select(g=>g.MinBy(Tier)!).ToArray();
         changes = rows.Count(r=>r.Changed);
         foreach (var g in rows.OrderByDescending(r=>r.Unique).ThenByDescending(r=>r.Quality).ThenByDescending(r=>r.Group switch {"vendor"=>3,"campaign"=>2,"chance"=>1,_=>0}).ThenBy(Tier)
@@ -135,16 +157,24 @@ internal sealed class LootFilterEngine
         var text = new StringBuilder(priority ? Start+"\n" :
             $"# LocalExile Filter Studio v1 | {DateTime.UtcNow:yyyy-MM-dd} UTC | Strictness {config.Strictness} | {FilterStyle.Themes[config.Theme]} | Balance changes {changes}\n");
         foreach (var line in unlocks) text.AppendLine(line);
+        int emitted = 0;
         foreach (var b in blocks)
         {
+            string[] bases = b.Bases;
+            if (bases.Length > 0)
+            {
+                bases = SanitizeBases(bases, validBases);
+                if (bases.Length == 0) continue;
+            }
             text.Append($"\n# {b.Name} ({b.Reason})\n{(b.Show?"Show":"Hide")}\n");
             foreach (var c in b.Conditions) text.Append("    "+Condition(c)+"\n");
-            if (b.Bases.Length>0) text.Append("    BaseType == "+string.Join(" ",b.Bases.Select(Quote))+"\n");
+            if (bases.Length>0) text.Append("    BaseType == "+string.Join(" ",bases.Select(Quote))+"\n");
             text.Append(Paint(b.Style));
+            emitted++;
         }
         if (priority) text.Append(End+"\n");
         var result=text.ToString();
-        if (blocks.Count>0) Validate(result);
+        if (emitted>0) Validate(result);
         return result;
     }
 
