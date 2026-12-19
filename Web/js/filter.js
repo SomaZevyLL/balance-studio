@@ -51,7 +51,13 @@ window.filterStudio=async (host,lang,request,signal)=>{
   root.append(status);
   await call('catalog',{},data=>{
     if(!root.isConnected) return;
-    data.stock = data.stockRefs.map(row => typeof row === 'number' ? data.rows[row] : row);
+    function setCatalog(next){
+      data=next;
+      data.stock=data.stockRefs.map(r=>typeof r==='number'?data.rows[r]:r);
+    }
+    setCatalog(data);
+    const tierName=i=>i===11?t('Выкл','Off'):i>6?t('Запасы ','Supplies ')+(i-6):'T'+i;
+    const badge=r=>r?.tierShifted?el('span','lf-shift',tierName(r.baseTier)+' → '+tierName(r.effectiveTier)):null;
     const rgba=a=>`rgba(${a.slice(0,3)},${a[3]/255})`;
     function plate(text,s,fn,hidden=false){
       const symbols=['●','◆','⬢','■','★','▲','✚','☾','♦','◇','⬟','⬟'];
@@ -75,7 +81,9 @@ window.filterStudio=async (host,lang,request,signal)=>{
     try { state=JSON.parse(localStorage.getItem(storage)); } catch {}
     if(!state?.profiles?.[state.index]) state={index:0,profiles:[fresh()]};
     let cfg,rows,focus='',group='currency',query='',tool='',mode='map',act=1,alt=false,drops=[],original='',revision=0,editingName=false;
-    const selected=new Set(['unique','currency','affliction','awakened','gem','mtx']);
+    const patchGroups=['unique','currency','card','scarab','affliction','awakened','mtx'];
+    const selected=new Set(patchGroups);
+    const sharedTiers=new Map();
     const names=['S','A','B','C','D','E+','E-'].map(x=>x+' Tier').concat(['Supplies 1','Supplies 2','Supplies 3','Supplies 4',t('Скрытые','Hidden')]);
     const groups={
       currency:t('Валюта','Currency'),unique:t('Уники','Uniques'),card:t('Гадальные карты','Divination cards'),
@@ -84,7 +92,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
       base:t('Редкие предметы','Rare equipment'),craft:t('Особые базы и крафт','Special bases & crafting'),jewel:t('Самоцветы, фласки, тинктуры','Jewels, flasks, tinctures'),
       campaign:t('Кампания и прокачка','Campaign & leveling'),gem:t('Камни','Gems'),quality:t('Камни с качеством','Quality gems'),
       affliction:t('Лиговые предметы · Affliction','League items · Affliction'),chance:t('Базы для шансинга','Chancing bases'),
-      awakened:t('Пробуждённые камни','Awakened gems'),balance:t('Правки Balance Studio','Balance changes'),mtx:'MTX',default:t('Остальные','Unmatched')
+      awakened:t('Пробуждённые камни','Awakened gems'),balance:t('Сдвиги тиров','Tier shifts'),mtx:'MTX',default:t('Остальные','Unmatched')
     };
     const categories=groups;
     const tools={preview:t('Предпросмотр выпадения','Drop preview'),check:t('Проверить предмет','Check item'),rules:t('Свои правила','Custom rules')};
@@ -94,7 +102,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
     const key=(g,i)=>g+':'+i;
     const visible=(g,i)=>cfg.visibility[key(g,i)]??(g==='default'?cfg.strictness===0:i<=limit());
     const style=(g,i)=>cfg.looks[key(g,i)]??cfg.styles[i]??data.palettes[cfg.theme][i];
-    const rank=r=>cfg.overrides[r.id]??cfg.overrides['@'+r.group]??r.auto;
+    const rank=r=>r.auto===11?11:cfg.overrides[r.id]??cfg.overrides['@'+r.group]??r.auto;
     const profile=()=>state.profiles[state.index];
     const top=el('div','lf-top'),tree=el('div','lf-tree'),inspector=el('aside','lf-inspector');
     const find=input('search','',v=>{query=v.trim().toLowerCase();tool=focus='';center();},{placeholder:t('Поиск правил и предметов','Search rules and items')});
@@ -106,10 +114,16 @@ window.filterStudio=async (host,lang,request,signal)=>{
       catch {status.textContent=t('Не удалось сохранить в браузере','Browser storage unavailable');}
     }
     function load(i){
-      state.index=i;cfg=draft=profile().config;focus=tool=original='';editingName=false;drops=[];render();
+      state.index=i;cfg=draft=profile().config;cfg.balance??=data.config.balance;focus=tool=original='';editingName=false;drops=[];render();
     }
     function modal(...kids){
       const dialog=el('dialog','',row(button(t('Закрыть','Close'),()=>dialog.close())),...kids);
+      dialog.addEventListener('catalogchange',()=>{
+        const patch=dialog.querySelector('textarea');
+        call(patch?'patch':'generate',patch?{groups:[...selected]}:{},d=>{
+          dialog.querySelector('pre').textContent=patch?d.block:d.text;
+        });
+      });
       dialog.onclose=()=>dialog.remove();root.append(dialog);dialog.showModal();return dialog;
     }
     function toolbar(){
@@ -138,20 +152,33 @@ window.filterStudio=async (host,lang,request,signal)=>{
         indexed(data.themes,cfg.theme,v=>{cfg.theme=v;render();}),
         button(t('Показать код','View code'),()=>call('generate',{},d=>modal(el('pre','',d.text))),'lf-code'),
         button(t('Скачать .filter','Download .filter'),()=>call('generate',{},d=>download(d.text,(profile().name.trim()||'My filter')+'.filter')),'lf-primary'));
-      const count=new Set(data.rows.filter(r=>r.changed).map(r=>r.id.replace(/^q:/,''))).size;
+      const toggle=input('checkbox',cfg.balance,v=>{cfg.balance=v;focus='';drops=[];render();});
+      toggle.className='bs-toggle lf-weights';
+      const counter=el('b','lf-count',String(cfg.balance?data.shiftCount:0));
       const hint=[t('Включая прочее','Includes unmatched'),t('Без свитков мудрости','No wisdom scrolls'),t('До E−','Through E−'),t('До D','Through D'),t('До B','Through B'),t('До A','Through A'),t('S · валюта от 2','S · currency 2+')];
       top.replaceChildren(actions,row(el('div','lf-levels',...levels.map((x,i)=>button(x,()=>{cfg.strictness=i;render();},cfg.strictness===i?'lf-active':''))),
         note(hint[cfg.strictness]),label(t('Только временные лучи','Temporary beams only'),input('checkbox',cfg.temporary,v=>{cfg.temporary=v;render();})),
-        label(t('Учитывать правки баланса сервера','Apply server balance changes'),input('checkbox',cfg.balance,v=>{cfg.balance=v;focus='';render();})),el('b','lf-count',String(cfg.balance?count:0))));
+        label(t('Учитывать изменённые веса дропа','Reflect custom drop weights'),toggle)),
+        row(note(t('Только уники, валюта, гадальные карты и скарабеи.','Only uniques, currency, divination cards and scarabs.')),
+          button(t('Сдвиги тиров','Tier shifts'),()=>navigate('balance'),'lf-shifts'),counter));
     }
     function navigate(g,view=''){
       query=find.value=focus='';group=g;tool=view;body.scrollTop=0;render();
     }
-    function render(){
-      save();toolbar();
+    function render(refresh=false){
+      if(!refresh)save();
+      toolbar();
       rows=[...(cfg.balance?data.rows:data.stock)];
-      for(const [g,list] of Object.entries(cfg.extraBases))for(const base of list)
+      sharedTiers.clear();
+      for(const r of rows)if(r.unique){
+        const pool=sharedTiers.get(r.base);
+        if(pool){pool.count++;pool.tier=Math.min(pool.tier,rank(r));}
+        else sharedTiers.set(r.base,{count:1,tier:rank(r)});
+      }
+      for(const [g,list] of Object.entries(cfg.extraBases))for(const base of list){
+        if(g==='unique'&&sharedTiers.has(base))continue;
         rows.push({id:'extra:'+g+':'+base,group:g,name:base,base,auto:4,unique:g==='unique'});
+      }
       tree.replaceChildren();dock.replaceChildren();
       const headings={currency:t('Валюта и награды','Currency & rewards'),scarab:t('Эндгейм (68+)','Endgame (68+)'),campaign:t('Кампания (1–67)','Campaign (1–67)'),affliction:t('Разное','Miscellaneous')};
       for(const [g,name] of Object.entries(groups)){
@@ -167,7 +194,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
       const matches=x=>x.toLowerCase().includes(query);
       const buckets=new Map();
       for(const r of rows){
-        if(query?!matches([r.name,r.base,groups[r.group],names[rank(r)]].join(' ')):group==='balance'?!r.changed:r.group!==group)continue;
+        if(query?!matches([r.name,r.base,groups[r.group],names[rank(r)]].join(' ')):group==='balance'?!r.tierShifted:r.group!==group)continue;
         if(!buckets.has(r.group))buckets.set(r.group,names.map(()=>[]));
         buckets.get(r.group)[rank(r)].push(r);
       }
@@ -188,9 +215,11 @@ window.filterStudio=async (host,lang,request,signal)=>{
         tiers.forEach((list,i)=>{
           if(!list.length&&(g==='default'?i!==4:query||group==='balance'||g!=='currency'&&i>6))return;
           const id=key(g,i),pick=()=>{focus=id;inspector.scrollTop=0;center();},show=visible(g,i);
+          const shifted=list.find(r=>r.tierShifted);
           const line=el('div','lf-entry'+(focus===id?' lf-selected':''),
-            plate(list[0]?.base||'—',style(g,i),pick),el('strong','',g==='default'?groups.default:names[i]),note(String(list.length)),
-            button(show?t('Показать','Show'):t('Скрыть','Hide'),ev=>{ev.stopPropagation();cfg.visibility[id]=!show;save();center();},show?'lf-on':'lf-off'));
+            plate((shifted||list[0])?.base||'—',style(g,i),pick),
+            el('strong','',g==='default'?groups.default:names[i],badge(shifted)),note(String(list.length)),
+            list.length&&list.every(r=>r.auto===11)?note(t('Скрыто','Hidden')):button(show?t('Показать','Show'):t('Скрыть','Hide'),ev=>{ev.stopPropagation();cfg.visibility[id]=!show;save();center();},show?'lf-on':'lf-off'));
           line.onclick=pick;body.append(line);entries.push({id,line});
         });
       }
@@ -211,8 +240,9 @@ window.filterStudio=async (host,lang,request,signal)=>{
       const [g,n]=focus.split(':');
       const rule=g==='custom'?cfg.rules[Number(n)]:null;
       const tier=rule?.tier??Number(n);
-      const list=rows.filter(r=>r.group===g&&rank(r)===tier&&(query||group!=='balance'||r.changed));
+      const list=rows.filter(r=>r.group===g&&rank(r)===tier&&(query||group!=='balance'||r.tierShifted));
       const matched=r=>(r.name+' '+r.base).toLowerCase().includes(query);
+      list.sort((a,b)=>Number(!!b.tierShifted)-Number(!!a.tierShifted));
       if(query)list.sort((a,b)=>Number(matched(b))-Number(matched(a)));
       const sample=rule?.conditions.find(c=>c.field==='BaseType')?.value||rule?.name||list[0]?.base||groups[g];
       const s=structuredClone(rule?.style??style(g,tier)),preview=el('div','lf-ground');
@@ -226,7 +256,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
         s[k]=[...v.slice(1).match(/../g).map(x=>parseInt(x,16)),s[k][3]];update();
       }),input('range',s[k][3],v=>{s[k][3]=v;update();},{min:0,max:255,title:'Alpha'})));
       inspector.replaceChildren(el('h3','',(rule?.name||groups[g])+' · '+names[tier]),preview,
-        row(select([true,false],rule?.show??visible(g,tier),v=>{if(rule)rule.show=v;else cfg.visibility[focus]=v;save();center();},[t('Показать','Show'),t('Скрыть','Hide')]),
+        row(!rule&&list.length&&list.every(r=>r.auto===11)?note(t('Скрыто','Hidden')):select([true,false],rule?.show??visible(g,tier),v=>{if(rule)rule.show=v;else cfg.visibility[focus]=v;save();center();},[t('Показать','Show'),t('Скрыть','Hide')]),
         button(t('Стиль темы','Theme style'),()=>{if(rule)delete rule.style;else delete cfg.looks[focus];render();})),
 
         row(picker('text',t('Текст','Text')),picker('border',t('Рамка','Border')),picker('background',t('Фон','Background')),
@@ -246,11 +276,17 @@ window.filterStudio=async (host,lang,request,signal)=>{
       if(rule)return;
       const members=el('div','lf-members');
       let count=60;
+      function memberLabel(r){
+        const pool=r.unique&&sharedTiers.get(r.base);
+        const shared=pool?.count>1&&r.tierShifted
+          ?note(t('Общая база','Shared base')+' · '+tierName(pool.tier)):null;
+        return el('span','',r.name,badge(r),note((r.unique?r.base+' · ':'')+(r.weight??'—')),shared);
+      }
       function showMembers(term=''){
         members.replaceChildren();
         const subset=list.filter(r=>(r.name+' '+r.base).toLowerCase().includes(term.toLowerCase()));
-        subset.slice(0,count).forEach(r=>members.append(row(el('span','',(r.changed?'◆ ':'')+r.name,note((r.unique?r.base+' · ':'')+(r.weight??'—'))),
-          select([...names.keys(),-1],tier,v=>{
+        subset.slice(0,count).forEach(r=>members.append(row(memberLabel(r),
+          r.auto===11?null:select([...names.keys(),-1],tier,v=>{
             if(v===-1)delete cfg.overrides[r.id];else cfg.overrides[r.id]=v;
             focus=key(g,rank(r));render();
           },[...names,t('Авто','Auto')]),
@@ -326,7 +362,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
           d.corrupted=/Corrupted|Осквернен/i.test(text);d.fracturedItem=/Fractured Item|Расколотый предмет/i.test(text);d.synthesisedItem=/Synthesised Item|Синтезированный предмет/i.test(text);
           call('evaluate',{items:[d]},({items:[x]})=>{
             if(seq!==revision)return;
-            result.replaceChildren(row(x.show?t('Показать','Show'):t('Скрыть','Hide'),x.reason==='custom'?x.name:(groups[x.name.split(':')[0]]||groups.default)+' · '+names[x.tier]),
+            result.replaceChildren(row(x.show?t('Показать','Show'):t('Скрыть','Hide'),x.reason==='custom'?x.name:(groups[x.name.split(':')[0]]||groups.default)+' · '+names[x.tier],badge(x)),
               el('div','lf-ground',plate(d.baseType,x.style,()=>jump(x))));
           });
         },120);
@@ -369,7 +405,11 @@ window.filterStudio=async (host,lang,request,signal)=>{
       const ground=el('div','lf-ground'),summary=note('');
       function paint(items){
         ground.replaceChildren();summary.textContent=items.filter(x=>x.show).length+' / '+items.length;
-        for(const x of items)if(x.show||alt)ground.append(plate((x.drop.stackSize>1?x.drop.stackSize+' × ':'')+x.drop.baseType,x.style,()=>jump(x),!x.show));
+        for(const x of items)if(x.show||alt){
+          const label=plate((x.drop.stackSize>1?x.drop.stackSize+' × ':'')+x.drop.baseType,x.style,()=>jump(x),!x.show);
+          if(x.tierShifted)label.append(badge(x));
+          ground.append(label);
+        }
       }
       function run(again){
         const seq=++revision;
@@ -421,7 +461,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
         if(save&&d.text)download(d.text,'LocalExile_Patched.filter');
         else if(save)root.querySelector('dialog output').textContent=t('Вставьте фильтр','Paste a filter');
       });
-      modal(card(el('output',''),file,area,row(...['unique','currency','affliction','awakened','gem','mtx'].map(k=>label(categories[k],input('checkbox',selected.has(k),v=>{
+      modal(card(el('output',''),file,area,row(...patchGroups.map(k=>label(categories[k],input('checkbox',selected.has(k),v=>{
         if(v)selected.add(k);else selected.delete(k);run(false);
       })))),row(button(t('Скачать с правками','Download patched filter'),()=>run(true),'lf-primary'),t('Приоритетный блок','Priority block')),preview));
       run(false);
@@ -429,12 +469,38 @@ window.filterStudio=async (host,lang,request,signal)=>{
     root.addEventListener('input',save);
     root.addEventListener('change',save);
     load(state.index);
+    let busy=false;
+    async function refreshCatalog(){
+      if(signal?.aborted||!root.isConnected){clearInterval(timer);return;}
+      if(busy||document.hidden)return;
+      busy=true;
+      try {
+        const version=await request('/api/filter/version');
+        if(!version.ok||version.data.version===data.version||signal?.aborted)return;
+        const next=await request('/api/filter/catalog');
+        if(!next.ok||!root.isConnected||signal?.aborted)return;
+        const item=tool==='check'?body.querySelector('textarea')?.value:'';
+        setCatalog(next.data);
+        drops=[];
+        render(true);
+        root.querySelector('dialog[open]')?.dispatchEvent(new Event('catalogchange'));
+        if(item){
+          const area=body.querySelector('textarea');
+          area.value=item;
+          area.dispatchEvent(new Event('input'));
+        }
+      } finally {busy=false;}
+    }
+    const timer=setInterval(refreshCatalog,1000);
+    signal?.addEventListener('abort',()=>clearInterval(timer),{once:true});
+    document.addEventListener('visibilitychange',refreshCatalog,{signal});
   });
 };
 let held=false;
 function altToggle(e){
   if(e.key!=='Alt')return;
   const box=document.querySelector('.lf-body input[type=checkbox]');
+  if(!box?.getClientRects().length){held=false;return;}
   if(e.type==='keydown'&&!e.repeat&&box&&!box.checked&&document.querySelector('.lf-preview.lf-active')){
     e.preventDefault();held=true;box.click();
   }else if(e.type==='keyup'&&held){held=false;if(box?.checked&&document.querySelector('.lf-preview.lf-active'))box.click();}

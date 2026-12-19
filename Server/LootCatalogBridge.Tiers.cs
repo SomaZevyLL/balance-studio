@@ -11,13 +11,16 @@ public sealed partial class LootCatalogBridge
         new("T4", .315), new("T5", .42), new("T6", 1)
     ];
 
-    internal static string? TierOf(double weight)
+    internal static string? TierOf(double weight) =>
+        TierIndex(weight) is int i ? DropTiers[i].Id : null;
+
+    internal static int? TierIndex(double weight)
     {
         if (weight <= 0) return null;
         // Nearest reference on a multiplicative scale.
         for (int i = 1; i < DropTiers.Length; i++)
-            if (weight * weight < DropTiers[i-1].Weight * DropTiers[i].Weight) return DropTiers[i-1].Id;
-        return DropTiers[^1].Id;
+            if (weight * weight < DropTiers[i-1].Weight * DropTiers[i].Weight) return i-1;
+        return DropTiers.Length-1;
     }
 
     internal static bool TryTierFactor(double stock, string tier, out double? factor)

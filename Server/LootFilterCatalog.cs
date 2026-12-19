@@ -29,29 +29,51 @@ internal static class LootFilterCatalog
 
     internal static bool IsValidBaseType(string? name, IReadOnlySet<string>? valid) =>
         IsUsableBaseName(name) && (valid is null || valid.Contains(name!));
-    // Compare within a pool. A zero outside a published pool is not evidence of rarity.
-    internal static int Rank(double weight, bool priority) => priority ? weight is > 0 and <= .1 ? 0 : 1 :
+    // A missing published weight (e.g. encounter-only) is not an explicit disable.
+    static int Rank(double weight) =>
         weight switch { <= 0 => 3, <= .1 => 0, <= 1 => 1, <= 10 => 2, <= 100 => 3, _ => 4 };
 
+    static int CurrencyTier(string basis, int fallback) => basis switch {
+        "Mirror of Kalandra"=>0, "Divine Orb" or "Exalted Orb"=>1, "Chaos Orb"=>2,
+        "Chromatic Orb"=>4, "Orb of Transmutation"=>5, "Orb of Augmentation"=>6,
+        "Orb of Alchemy"=>7, "Orb of Alteration"=>8, "Portal Scroll"=>9, "Scroll of Wisdom"=>10,
+        _=>fallback };
+
     internal static FilterRow Weighted(string id, string name, string basis, string group, double stock,
-        LootBalanceConfig cfg, bool edited = false)
+        LootBalanceConfig cfg)
     {
         bool unique = group == "unique";
-        var w = unique ? cfg.UniqueWeights.GetValueOrDefault(id) : null;
-        double factor = unique ? w?.MonsterKillFactor ?? w?.GlobalFactor ?? 1 : cfg.ItemWeights.GetValueOrDefault(id,1);
-        if (w?.GlobalFactor == 0) factor = 0;
-        factor *= LootCatalogBridge.TierMult(group,stock,cfg.TierBoosts);
-        bool changed = edited || factor != 1 || w is { IsEmpty:false };
-        double value = stock * factor;
-        return new(id,name,basis,group,value,Rank(value,changed),changed,unique,changed ? unique ? "unique" : "currency" : "",StockTier:Rank(stock,false),StockWeight:stock);
-    }
+        if (!unique && group is not ("currency" or "card" or "scarab"))
+            return new(id, name, basis, group, stock, Rank(stock));
 
-    internal static List<FilterRow> Stock(IEnumerable<FilterRow> rows) => rows
-        .Where(r=>!r.Changed || r.StockTier.HasValue)
-        .Select(r=>r with {Auto=r.StockTier??r.Auto,Weight=r.Changed?r.StockWeight:r.Weight,Changed=false,Priority=""}).ToList();
+        // A filter has no drop-source context. Match the global weight on the unique card.
+        double factor = unique ? cfg.UniqueWeights.GetValueOrDefault(id)?.GlobalFactor ?? 1
+            : cfg.ItemWeights.GetValueOrDefault(id, 1);
+        double boost = LootCatalogBridge.TierMult(group, stock, cfg.TierBoosts);
+        double value = stock * factor * boost;
+        int original = unique ? LootCatalogBridge.TierIndex(stock) ?? Rank(stock)
+            : group == "currency" ? CurrencyTier(basis, Rank(stock)) : Rank(stock);
+        int tier = original;
+        if (factor == 0 || boost == 0) tier = FilterRow.Off;
+        else if (value > 0 && value != stock)
+        {
+            // Preserve curated currency/supply tiers. One decade in relative weight moves one band.
+            tier = unique ? LootCatalogBridge.TierIndex(value) ?? original
+                : Math.Clamp(original + (int)Math.Round(Math.Log10(value / stock), MidpointRounding.AwayFromZero),
+                    0, Math.Max(original, 6));
+        }
+        bool changed = value != stock || tier != original;
+        return new(id, name, basis, group, value, tier, changed, unique, changed ? group : "",
+            StockTier: original, StockWeight: stock);
+    }
 
     internal static List<FilterRow> Prepare(List<FilterRow> source,LootFilterConfig cfg)
     {
+        // Only a weighted base switches from legacy style slots to the card's T0–T6 scale.
+        // Include every sibling so the winner is chosen on one scale, including in patches.
+        var affected = cfg.Balance
+            ? source.Where(r => r.Unique && r.StockWeight.HasValue && r.Changed).Select(r => r.Base).ToHashSet()
+            : null;
         var rows=new List<FilterRow>();
         foreach(var r in source)
         {
@@ -64,14 +86,17 @@ internal static class LootFilterCatalog
                 _ when r.ItemClass is "CocoonedItem" or "CursedDucat" or "DeepwaterChart" or "Incubator" or "Leaguestone" or "MetamorphosisDNA" => "league",
                 _ when r.ItemClass.StartsWith("Heist") || r.ItemClass=="ItemisedSanctum" => "map",
                 _ => r.Group };
-            int tier=r.Base switch {
-                "Mirror of Kalandra"=>0, "Divine Orb" or "Exalted Orb"=>1, "Chaos Orb"=>2,
-                "Chromatic Orb"=>4, "Orb of Transmutation"=>5, "Orb of Augmentation"=>6,
-                "Orb of Alchemy"=>7, "Orb of Alteration"=>8, "Portal Scroll"=>9, "Scroll of Wisdom"=>10,
-                _=>r.StockTier??r.Auto };
-            rows.Add(r with {Group=group,Auto=r.Changed?r.Auto:tier,StockTier=r.Changed && r.StockTier==null?null:tier});
+            int tier = group == "currency" ? CurrencyTier(r.Base, r.BaseTier) : r.BaseTier;
+            var row = r with { Group = group, Auto = r.Changed ? r.Auto : tier, StockTier = tier };
+            if (r.StockWeight is double stock)
+            {
+                if (!cfg.Balance)
+                    row = row with { Auto = tier, Weight = stock, Changed = false, Priority = group == "affliction" ? group : "" };
+                if (r.Unique && affected?.Contains(r.Base) != true)
+                    row = row with { Auto = group == "affliction" ? 0 : Rank(stock) };
+            }
+            rows.Add(row);
         }
-        if (!cfg.Balance) rows=Stock(rows);
         if (!rows.Any(r=>r.Group=="gold")) rows.Add(new("gold","Gold","Gold","gold",null,4));
         foreach(var r in rows.Where(x=>x.Group=="base" && ItemDrops.EquipmentClasses.Contains(x.ItemClass)).ToArray())
         {
@@ -85,7 +110,11 @@ internal static class LootFilterCatalog
         foreach(var (group,bases) in cfg.ExtraBases)
         {
             if (!System.Text.RegularExpressions.Regex.IsMatch(group,@"\A[a-z]{1,24}\z")) throw new InvalidDataException();
-            foreach(var name in bases) rows.Add(new("extra:"+group+":"+name,name,name,group,null,4,Unique:group=="unique"));
+            foreach(var name in bases)
+            {
+                if (group == "unique" && rows.Any(r => r.Unique && r.Base == name)) continue;
+                rows.Add(new("extra:"+group+":"+name,name,name,group,null,4,Unique:group=="unique"));
+            }
         }
         return rows;
     }
@@ -134,25 +163,28 @@ internal static class LootFilterCatalog
         foreach (var u in loot.Uniques)
         {
             if (u.Name == AfflictionEngine.TwwtName && aff && s.Affliction.EnableTWWT) continue;
-            rows.Add(Weighted(u.Key,u.Name,u.BaseName,"unique",u.BaseWeight,s.Loot,s.UniquesByKey.ContainsKey(u.Key)));
+            rows.Add(Weighted(u.Key,u.Name,u.BaseName,"unique",u.BaseWeight,s.Loot));
         }
         if (aff && s.Affliction.EnableTWWT && Program.Items?.Find(AfflictionEngine.TwwtBase) is {} jewel)
-            rows.Add(new("twwt",AfflictionEngine.TwwtName,jewel.Name,"affliction",s.Affliction.TwwtDropWeight,0,true,true,"affliction"));
+        {
+            string key = UniqueCatalogBridge.MakeKey(AfflictionEngine.TwwtName, AfflictionEngine.TwwtBase);
+            var special = Weighted(key, AfflictionEngine.TwwtName, jewel.Name, "unique", s.Affliction.TwwtDropWeight, s.Loot);
+            rows.Add(special with { Id = "twwt", Group = "affliction", Priority = "affliction" });
+        }
         var gemPool = Program.Items is {} source ? GemPools.GetValue(source,items=>GemSources.DropPool(items)) : null;
         foreach (var set in gems.All.GroupBy(g=>g.BaseItemId))
         {
             var g = set.First();
             var a = s.Awakened.ForGem(g.Name);
             bool awake = g.IsAwakened && s.AwakenedDropsEnabled && a.Enabled && a.Weight > 0;
-            bool edited = set.Any(x=>s.GemsByEffectId.ContainsKey(x.EffectId));
             string name = g.BaseType.Name;
             bool inPool = g.BaseType.DropLevel>=1 && gemPool?.Contains(g.BaseType.Row)==true;
-            if (name=="..." || !inPool && !edited && !g.IsAwakened && !g.IsExceptional) continue;
+            if (name=="..." || !inPool && !g.IsAwakened && !g.IsExceptional) continue;
             bool rare = g.IsExceptional || GemSources.IsRareDropOnlyGem(g.BaseType);
             var row = new FilterRow(set.Key,name,name,g.IsAwakened ? "awakened" : "gem",awake ? a.Weight : inPool ? 1d : null,
-                edited || awake ? 0 : g.IsAwakened || rare ? 1 : 4,edited || awake,false,awake ? "awakened" : edited ? "gem" : "",StockTier:g.IsAwakened || rare ? 1 : 4,StockWeight:inPool?1d:null);
+                g.IsAwakened || rare ? 1 : 4,Priority:awake ? "awakened" : "");
             rows.Add(row);
-            if (!g.IsAwakened) rows.Add(row with {Id="q:"+row.Id,Group="quality",Quality=1,StockTier=Math.Min(2,row.StockTier!.Value),Auto=Math.Min(2,row.Auto)});
+            if (!g.IsAwakened) rows.Add(row with {Id="q:"+row.Id,Group="quality",Quality=1,Auto=Math.Min(2,row.Auto)});
         }
         if (Program.Items is {} items)
         {
@@ -177,7 +209,7 @@ internal static class LootFilterCatalog
                 if (equipment && !ItemDrops.Droppable(b)) continue;
                 double? w = pools.TryGetValue(b.Id,out double weight) ? weight : equipment && b.DropLevel<=83 &&
                     caps.TryGetValue(b.Class,out int cap) ? BaseWeight(b.DropLevel,cap) : null;
-                rows.Add(new(b.Id,b.Name,b.Name,group,w,equipment ? w==1 ? 3 : 4 : w.HasValue ? Rank(w.Value,false) :
+                rows.Add(new(b.Id,b.Name,b.Name,group,w,equipment ? w==1 ? 3 : 4 : w.HasValue ? Rank(w.Value) :
                     group == "base" ? b.DropLevel >= 70 ? 3 : 4 : 2,ItemClass:b.Class,Level:b.DropLevel));
             }
         }

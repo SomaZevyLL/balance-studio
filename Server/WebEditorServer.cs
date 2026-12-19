@@ -465,6 +465,9 @@ public sealed partial class WebEditorServer : IDisposable
 
             if (await TryHandleCoreStatusAsync(ctx, method, path).ConfigureAwait(false)) return;
 
+            // Shared stateless filter endpoint for the editor and /portal.
+            if (path.StartsWith("/api/filter/", StringComparison.Ordinal)) { await FilterApi(ctx); return; }
+
             // Public auth & guest portal endpoints (no password required)
             if (await TryHandlePublicAccessAndPortalApiAsync(ctx, method, path).ConfigureAwait(false))
                 return;

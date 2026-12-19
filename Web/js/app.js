@@ -2,7 +2,7 @@
 const I18N = {
   ru: {
     tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabConsole: 'Консоль', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Реликвии Affliction', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Гамба', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'Кампания',
-    gemEditorTab: 'Редактор гемов', lootWeightsTab: 'Веса и дроп', tabLootGenerator: 'Генератор лута',
+    gemEditorTab: 'Редактор гемов', lootWeightsTab: 'Веса и дроп', tabLootGenerator: 'Генератор лута', lootFilterTab: 'Фильтр лута',
     campaignGeneralTab: 'Общие настройки', tabSkipCampaign: 'Пропуск кампании', tabFastCampaign: 'Ускоренная кампания', tabChallenges: 'Ладдер и достижения', tabAccess: 'Доступ и сервер',
     gemsPageTitle: 'Редактор камней умений и поддержки', gemsPageSub: 'Изменения применяются на лету без перезапуска сервера. В игре: /bs_gem <имя> [ур] [кач].',
     awkPageSub: 'Шансы и веса 38 пробуждённых камней поддержки в приглашениях, на картах и в боях с Мейвен.',
@@ -317,7 +317,7 @@ const I18N = {
   },
   en: {
     tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabConsole: 'Console', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Affliction Relics', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Gamba', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'Campaign',
-    gemEditorTab: 'Gem Editor', lootWeightsTab: 'Weights & Drops', tabLootGenerator: 'Loot Generator',
+    gemEditorTab: 'Gem Editor', lootWeightsTab: 'Weights & Drops', tabLootGenerator: 'Loot Generator', lootFilterTab: 'Loot Filter',
     campaignGeneralTab: 'General Settings', tabSkipCampaign: 'Skip Campaign', tabFastCampaign: 'Fast Campaign', tabChallenges: 'Ladder & Achievements', tabAccess: 'Access & Server',
     gemsPageTitle: 'Skill & Support Gem Editor', gemsPageSub: 'Changes apply live without restarting the server. In-game: /bs_gem <name> [lvl] [qual].',
     awkPageSub: 'Drop chances & pool weights for all 38 Awakened support gems from Maven & Invitations.',
@@ -759,7 +759,7 @@ async function apiRequest(url, options, isCurrent = () => true) {
   if (response?.ok && data != null && data.ok !== false) {
     const isPost = String(options?.method || 'GET').toUpperCase() === 'POST';
     const skip = !url || url.startsWith('/api/changes') || url.startsWith('/api/console') || url.startsWith('/api/auth')
-      || url.startsWith('/api/builder') || url.startsWith('/api/loot/simulate') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview');
+      || url.startsWith('/api/filter/') || url.startsWith('/api/builder') || url.startsWith('/api/loot/simulate') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview');
     if (isPost && !skip) scheduleChangesRefresh();
     else if (studioChangesState === null && url === '/api/gems') scheduleChangesRefresh();
     return { ok: true, status, data };
@@ -1683,7 +1683,7 @@ function switchTab(tab, requestedView) {
   if (studioSignal !== nextSignal) {
     studioSignal = nextSignal;
     loadingViews.clear();
-  } else if (samePage && (tab === 'builder' || tab === 'core')) {
+  } else if (samePage && (tab === 'builder' || tab === 'core' || view === 'filter')) {
     return;
   }
   if (requestedView || tab === 'loot') studioNav.positions.set(view, 0);
@@ -1703,6 +1703,7 @@ function switchTab(tab, requestedView) {
   if (tab === 'loot' && !lootLoaded) loadView(tab, loadLoot);
   else if (tab === 'loot') fetchLootCatalog();
   if (tab === 'exciting' && !excitingLoaded) loadView(tab, loadExciting);
+  if (tab === 'filter') filterStudio($('panelLootFilter'), lang, apiRequest, studioSignal);
   if (tab === 'lootgenerator') {
     lootGenerator.update();
     if (typeof ensureLootUniqueArtMap === 'function') {
@@ -1791,6 +1792,10 @@ function applyLang() {
   setTabButtonText($('tabBtnCampaign'), t.tabCampaign);
   setTabButtonText($('tabBtnChallenges'), t.tabChallenges);
   setTabButtonText($('tabBtnAccess'), t.tabAccess);
+  if (studioNav.currentView() === 'filter') {
+    studioSignal = bsView('filter', true);
+    filterStudio($('panelLootFilter'), lang, apiRequest, studioSignal);
+  }
   setTabButtonText($('tabBtnBuilder'), t.tabBuilder);
   if (!$('panelBuilder').classList.contains('hidden')) {
     studioSignal = bsView('builder', true);

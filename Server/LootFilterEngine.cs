@@ -13,6 +13,7 @@ internal sealed class LootFilterEngine
     readonly LootFilterConfig config;
     readonly FilterStyle[] styles;
     readonly int changes;
+    readonly Dictionary<(string Base, string Block), (int Original, int Effective)> dropTiers = new();
     readonly string[] unlocks;
     readonly IReadOnlySet<string>? validBases;
 
@@ -115,15 +116,27 @@ internal sealed class LootFilterEngine
                 blocks.Add(new(rule.Name,rule.Show,rule.Tier,style,rule.Conditions,[],"custom"));
             }
         }
-        int Tier(FilterRow r) => cfg.Overrides.GetValueOrDefault(r.Id,cfg.Overrides.GetValueOrDefault("@"+r.Group,r.Auto));
-        var included = catalog.Where(r=>patch==null || r.Priority!="" && patch.Contains(r.Priority)).ToList();
+        int Tier(FilterRow r) => r.Auto == FilterRow.Off ? FilterRow.Off :
+            cfg.Overrides.GetValueOrDefault(r.Id, cfg.Overrides.GetValueOrDefault("@"+r.Group, r.Auto));
+        bool Selected(FilterRow r) => patch == null || r.Priority != "" && patch.Contains(r.Priority)
+            || r.Unique && r.TierShifted && patch.Contains("unique");
+        var included = catalog.ToList();
         // Cosmetics are direct account grants. Their names are not valid client BaseTypes.
-        unlocks = included.Where(r=>r.Group=="mtx").Select(r=>"# MTX / account unlock / "+r.Name+" / T"+Tier(r)).ToArray();
-        var rows = included.Where(r=>r.Group!="mtx" && LootFilterCatalog.IsValidBaseType(r.Base, validBases))
-            .GroupBy(r=>(r.Base,r.Unique,r.Quality,Scope:r.Group is "campaign" or "chance" or "vendor" ? r.Group : "")).Select(g=>g.MinBy(Tier)!).ToArray();
+        unlocks = included.Where(r=>r.Group=="mtx" && Selected(r)).Select(r=>"# MTX / account unlock / "+r.Name+" / T"+Tier(r)).ToArray();
+        // Select patch bases before choosing a winner, so an unchanged sibling can still outrank a disabled one.
+        var rows = new List<FilterRow>();
+        foreach (var pool in included.Where(r=>r.Group!="mtx" && LootFilterCatalog.IsValidBaseType(r.Base, validBases))
+            .GroupBy(r=>(r.Base,r.Unique,r.Quality,Scope:r.Group is "campaign" or "chance" or "vendor" ? r.Group : "")))
+        {
+            if (!pool.Any(Selected)) continue;
+            var winner = pool.MinBy(Tier)!;
+            rows.Add(winner);
+            if (winner.Unique || pool.Any(r => r.TierShifted))
+                dropTiers[(winner.Base, winner.Group + ":" + Tier(winner))] = (pool.Min(r => r.BaseTier), pool.Min(r => r.EffectiveTier));
+        }
         changes = rows.Count(r=>r.Changed);
         foreach (var g in rows.OrderByDescending(r=>r.Unique).ThenByDescending(r=>r.Quality).ThenByDescending(r=>r.Group switch {"vendor"=>3,"campaign"=>2,"chance"=>1,_=>0}).ThenBy(Tier)
-            .GroupBy(r=>(r.Group,r.Unique,r.Quality,t:Tier(r),reason:cfg.Overrides.ContainsKey(r.Id)||cfg.Overrides.ContainsKey("@"+r.Group) ? "manual" : r.Changed ? "balance" : "auto")))
+            .GroupBy(r=>(r.Group,r.Unique,r.Quality,t:Tier(r),disabled:r.Auto==FilterRow.Off,reason:cfg.Overrides.ContainsKey(r.Id)||cfg.Overrides.ContainsKey("@"+r.Group) ? "manual" : r.Changed ? "balance" : "auto")))
         {
             var k = g.Key;
             List<FilterCondition> conditions = [];
@@ -136,7 +149,8 @@ internal sealed class LootFilterEngine
             if (k.Group=="base") conditions.Add(new("AreaLevel",">=","68"));
             if (k.Quality>0) conditions.Add(new("Quality",">=",k.Quality.ToString()));
             string key=k.Group+":"+k.t;
-            bool show=cfg.Visibility.GetValueOrDefault(key,k.t<11 && (patch!=null || k.t<=new[]{10,9,6,4,2,1,0}[cfg.Strictness]));
+            bool show = !k.disabled && cfg.Visibility.GetValueOrDefault(key, k.t < FilterRow.Off &&
+                (patch != null || k.t <= new[]{10,9,6,4,2,1,0}[cfg.Strictness]));
             var look=Look(cfg.Looks.GetValueOrDefault(key,styles[k.t]));
             Paint(look);
             if (cfg.Strictness==6 && patch==null && k.t==0 && !cfg.Visibility.ContainsKey(key) && !k.Unique && k.reason=="auto" && k.Group=="currency")
@@ -150,7 +164,9 @@ internal sealed class LootFilterEngine
     internal object Evaluate(FilterDrop drop)
     {
         var b=blocks.First(x=>(x.Bases.Length==0 || x.Bases.Contains(drop.BaseType)) && x.Conditions.All(c=>Match(c,drop)));
-        return new {Drop=drop,b.Show,b.Name,b.Tier,b.Style,b.Reason};
+        var (baseTier, effectiveTier) = b.Reason != "custom" && dropTiers.TryGetValue((drop.BaseType, b.Name), out var shift)
+            ? shift : (b.Tier, b.Tier);
+        return new {Drop=drop,b.Show,b.Name,b.Tier,b.Style,b.Reason,baseTier,effectiveTier,tierShifted=baseTier!=effectiveTier};
     }
     internal string Generate(bool priority=false)
     {

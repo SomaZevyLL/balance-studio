@@ -18,7 +18,12 @@ public sealed partial class WebEditorServer
             var state = _state.Current;
             bool external = AfflictionEngine.External;
             var data = DropDataProvider.Default.Current;
-            if (filterRows != null && ReferenceEquals(filterState, state) && filterExternal == external
+            if (filterRows != null && filterState is { } previous
+                && ReferenceEquals(previous.Loot, state.Loot)
+                && ReferenceEquals(previous.Awakened, state.Awakened)
+                && ReferenceEquals(previous.Affliction, state.Affliction)
+                && ReferenceEquals(previous.Cosmetics.Drops, state.Cosmetics.Drops)
+                && filterExternal == external
                 && ReferenceEquals(filterData, data)) return filterRows;
             filterRows = LootFilterCatalog.Build(state, _lootCatalog, _catalog, _cosmeticsDrops);
             filterState = state;
@@ -39,21 +44,31 @@ public sealed partial class WebEditorServer
     }
 
     // One default response per immutable source. User drafts never enter this cache.
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<List<FilterRow>, Lazy<byte[]>> filterJson = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<List<FilterRow>, FilterResponse> filterJson = new();
 
-    internal static byte[] FilterCatalogJson(List<FilterRow> source) =>
-        filterJson.GetValue(source, rows => new Lazy<byte[]>(() =>
+    // A version and its payload always belong to the same immutable row list, even across concurrent saves.
+    sealed class FilterResponse(List<FilterRow> rows)
+    {
+        internal readonly string Version = Guid.NewGuid().ToString("N");
+        byte[]? bytes;
+        internal byte[] Json => LazyInitializer.EnsureInitialized(ref bytes, Build);
+
+        byte[] Build()
         {
             var cfg = new LootFilterConfig();
             var prepared = LootFilterCatalog.Prepare(rows, cfg);
             var stock = LootFilterCatalog.Prepare(rows, cfg with { Balance = false });
             return JsonSerializer.SerializeToUtf8Bytes(new
             {
-                Config = cfg, Rows = prepared, StockRefs = StockRefs(prepared, stock),
+                Version, Config = cfg, Rows = prepared, ShiftCount = prepared.Count(r => r.TierShifted), StockRefs = StockRefs(prepared, stock),
                 FilterStyle.Themes, FilterStyle.Colors, FilterStyle.Shapes,
                 Palettes = Enumerable.Range(0, 6).Select(FilterStyle.Palette), Fields = LootFilterEngine.Fields.Split()
             }, JsonOptions);
-        })).Value;
+        }
+    }
+
+    static FilterResponse ResponseFor(List<FilterRow> rows) => filterJson.GetValue(rows, static r => new(r));
+    internal static byte[] FilterCatalogJson(List<FilterRow> source) => ResponseFor(source).Json;
 
     async Task<List<FilterDrop>> SimulateFilter(FilterRequest req)
     {
@@ -78,8 +93,9 @@ public sealed partial class WebEditorServer
     {
         var request=ctx.Request;
         string op=request.Url!.AbsolutePath["/api/filter/".Length..];
-        bool read=op is "generate" or "simulate" or "patch" or "catalog" or "evaluate";
-        if (!read || (op=="catalog" ? request.HttpMethod!="GET" :
+        bool get = op is "catalog" or "version";
+        bool read=get || op is "generate" or "simulate" or "patch" or "evaluate";
+        if (!read || (get ? request.HttpMethod!="GET" :
             request.HttpMethod!="POST" || request.ContentType?.Split(';')[0]!="application/json") ||
             request.ContentLength64 is <0 or >8388608 && request.HttpMethod=="POST")
         {
@@ -88,9 +104,24 @@ public sealed partial class WebEditorServer
         }
         try
         {
-            if (op == "catalog")
+            if (get)
             {
-                await WriteResponseAsync(ctx, 200, "application/json; charset=utf-8", FilterCatalogJson(catalog()));
+                var responseData = ResponseFor(catalog());
+                if (op == "version")
+                {
+                    await WriteJsonAsync(ctx, 200, new { responseData.Version });
+                    return;
+                }
+                string tag = $"W/\"{responseData.Version}\"";
+                ctx.Response.Headers["ETag"] = tag;
+                ctx.Response.Headers["Vary"] = "Accept-Encoding";
+                if (request.Headers["If-None-Match"] == tag)
+                {
+                    ctx.Response.StatusCode = 304;
+                    ctx.Response.Close();
+                    return;
+                }
+                await WriteResponseAsync(ctx, 200, "application/json; charset=utf-8", responseData.Json);
                 return;
             }
             var req=await ReadJsonAsync<FilterRequest>(ctx) ?? throw new InvalidDataException();

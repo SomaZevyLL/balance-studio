@@ -32,9 +32,10 @@ for (const term of ['SomaZevyLL', 'https://github.com/SomaZevyLL/balance-studio'
 check(ids.has('aDropsEnabled') && read('js/tab-gems.js').includes("dropsEnabled: $('aDropsEnabled').checked"), 'Awakened switch');
 const pages = ['gems','uniques','idols','loot','gamba','cosmetics','crafting','leagues','difficulty','campaign','challenges','access','core','console','builder'];
 const views = { idols: ['idols','affliction'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['campaign','skipcampaign','fastcampaign'] };
+views.loot.push('filter');
 exact(values(html, /<button\b[^>]*\bdata-tab="([^"]+)"/g), pages, 'header');
 exact(values(html, /<section\b[^>]*\bdata-page="([^"]+)"/g), pages, 'pages');
-const jsFiles = fs.readdirSync(path.join(web, 'js')).filter(name => name.endsWith('.js') && !['portal.js','filter.js','labyrinth.js'].includes(name));
+const jsFiles = fs.readdirSync(path.join(web, 'js')).filter(name => name.endsWith('.js') && !['portal.js','labyrinth.js'].includes(name));
 exact(files, jsFiles.map(name => 'js/' + name), 'script imports');
 const scripts = new Map(files.map(file => [file, read(file)]));
 const source = [...scripts.values()].join('\n');
@@ -181,7 +182,7 @@ for (const language of ['ru','en']) {
     read('portal.html').includes('/js/labyrinth.js') && scripts.get('js/navigation.js').includes('items = tabs().map'),
     'Separated tools and Ctrl+K ' + language);
   check(menu[4][1] === (language === 'ru' ? 'Фильтр лута' : 'Loot Filter') &&
-    !source.includes('tabFilter') && read('portal.html').includes('/js/filter.js') &&
+    html.includes('/js/filter.js') && source.includes("filterStudio($('panelLootFilter')") && read('portal.html').includes('/js/filter.js') &&
     scripts.get('js/navigation.js').includes('items = tabs().map') && portal.includes("activeTab === 'filter'"), 'Filter Ctrl+K ' + language);
   check(menu[3][1] === (language === 'ru' ? 'Косметика и питомцы' : 'Cosmetics & Pets') &&
     portal.includes('const targets = portalTabs(lang).map') && portal.includes("id === 'cosmetics' ? ' MTX'") &&

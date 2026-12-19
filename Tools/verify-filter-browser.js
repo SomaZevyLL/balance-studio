@@ -65,6 +65,14 @@ async function main(){
      throw Error(expression+' '+await js(`document.querySelector('.ib output')?.innerText || document.querySelector('.lm-chart')?.innerText || document.querySelector('.lf output')?.title || document.querySelector('.lf')?.innerText.slice(0,390) || document.body.innerText.slice(0,160)`));
    };
    const click=selector=>js(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});if(typeof n.click==='function')n.click();else n.dispatchEvent(new MouseEvent('click',{bubbles:true}));})()`);
+   async function checkWeights(lang,base){
+     if(base===7075)return;
+     assert.equal(await js("document.querySelector('.lf-shift').textContent"),'T2 → T0');
+     await js("fetch('/fixture/weights?mode=off').then(r=>r.ok)");
+     await until("document.querySelector('.lf-shift')?.textContent==='T2 → "+(lang==='ru'?'Выкл':'Off')+"'");
+     await js("fetch('/fixture/weights?mode=default').then(r=>r.ok)");
+     await until("document.querySelector('.lf-shift')?.textContent==='T2 → T0'");
+   }
    try{
      for(const base of [Number(process.argv[2]),...process.argv[3]!=='tools'&&process.env.BS_FILTER_LIVE==='1'?[7075]:[]])
      for(const guest of [false,true])for(const width of [1366,1920])for(const lang of ['ru','en']){
@@ -138,7 +146,15 @@ async function main(){
          continue;
        }
        if(!guest){
-         assert(await js("!document.querySelector('#tabBtnFilter, #panelFilter') && !window.filterStudio"));
+         await until("typeof document.querySelector('[data-open=filter]')?.onclick==='function'");
+         await click('#tabBtnLoot');
+         await click('[data-open="filter"]');
+         await until("!!document.querySelector('#panelLootFilter .lf-shift')");
+         await click('.lf-weights');
+         assert.equal(await js("document.querySelector('.lf-count').innerText"),'0');
+         await click('.lf-weights');
+         await checkWeights(lang,base);
+         console.log('[Chrome] admin',site,lang,width,'OK');
          continue;
        }
        assert.equal(await js("document.querySelectorAll('[data-ptab]').length"),6);
@@ -149,11 +165,12 @@ async function main(){
        await click('#jumpList > :first-child');
        const exists=q=>until("!!document.querySelector("+JSON.stringify(q)+")");
        await exists('.lf-entry');
+       await checkWeights(lang,base);
        const filterHits = await js("performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/filter/catalog')).length");
        await click('[data-ptab="core"]');
        await click('[data-ptab="filter"]');
        await exists('.lf-entry');
-       assert.equal(await js("performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/filter/catalog')).length"), filterHits);
+       assert(await js("performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/filter/catalog')).length") > filterHits);
        assert(await js("document.querySelector('.lf-entry.lf-selected')?.innerText.includes('S Tier')"), 'First row S Tier must be auto-selected on open');
        assert.equal(await js("document.querySelectorAll('.lf-inspector input[type=color]').length"), 3, 'Inspector must render rule controls immediately on open');
        assert.equal(await js("document.querySelector('.lf-top input[type=text]')"), null, 'Rename input must be collapsed behind pencil button initially');
@@ -167,9 +184,9 @@ async function main(){
        assert(await js("JSON.parse(localStorage.getItem('bs.filter.profiles.v2')).profiles.at(-1).config.strictness===3"));
        await click('.lf-levels button:nth-child(2)');
        assert(await js("Number(document.querySelector('.lf-count').innerText)>0"));
-       await click('.lf-top label:last-of-type input');
+       await click('.lf-weights');
        assert.equal(await js("document.querySelector('.lf-count').innerText"),'0');
-       await click('.lf-top label:last-of-type input');
+       await click('.lf-weights');
        await change('.lf-nav input','Chaos Orb');
        await click('.lf-entry');
        await exists('.lf-members select');

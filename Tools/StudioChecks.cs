@@ -2869,6 +2869,61 @@ internal static class StudioChecks
         using var mtx = new CosmeticsDropsEngine(state, Path.Combine(root, "Mods/Binaries/balance-studio"), _ => { });
         try
         {
+            var neutral = state.Current with { Loot = new(), Awakened = new(), Affliction = new(), Cosmetics = new(),
+                GemsByEffectId = new Dictionary<string,GemOverride>(),
+                UniquesByKey = new Dictionary<string,UniqueOverride>() };
+            var vanilla = LootFilterCatalog.Build(neutral, loot, gems, mtx);
+            var stats = neutral with
+            {
+                GemsByEffectId = new Dictionary<string,GemOverride> { [gems.All.First().EffectId] = new() { DamagePct = 40 } },
+                UniquesByKey = new Dictionary<string,UniqueOverride> { [loot.Uniques.First().Key] = new() { RequiredLevel = 38 } },
+                Loot = new() { Global = new() { Quantity = 3, Rarity = 9 } }
+            };
+            Check(vanilla.SequenceEqual(LootFilterCatalog.Build(stats, loot, gems, mtx)), "Stats, gems, IIQ and IIR leave every row intact");
+            string Generate(List<FilterRow> source, bool balance)
+            {
+                var cfg = new LootFilterConfig { Balance = balance };
+                return new LootFilterEngine(cfg, LootFilterCatalog.Prepare(source, cfg)).Generate();
+            }
+            string vanillaText = Generate(vanilla, false);
+            var legacy = LootFilterCatalog.Prepare(vanilla, new()).Select(r => !r.Unique ? r : r with
+            {
+                Auto = r.Weight switch { <= 0 => 3, <= .1 => 0, <= 1 => 1, <= 10 => 2, <= 100 => 3, _ => 4 }
+            });
+            Check(new LootFilterEngine(new(), legacy).Generate() == vanillaText, "Preserve legacy stock style slots byte for byte");
+            Check(Generate(vanilla, true) == vanillaText && JsonSerializer.Deserialize<LootFilterConfig>("{}")!.Balance,
+                "Legacy defaults and identical neutral generation");
+            var belt = loot.Uniques.Where(u => u.BaseName == "Heavy Belt").ToArray();
+            Check(belt.Length > 1, "Shared Heavy Belt fixture");
+            var edited = belt.First(u => u.BaseWeight > 0 && LootCatalogBridge.TierOf(u.BaseWeight) != "T0");
+            var overrides = belt.ToDictionary(u => u.Key, _ => new UniqueSourceWeights { GlobalFactor = 0d });
+            var factors = new[] { "currency", "scarab", "card" }.Select(category =>
+                loot.Items.First(i => i.Category == category && i.BaseWeight > 0 && valid.Contains(i.Name)))
+                .ToDictionary(i => i.Id, _ => 0d);
+            var custom = neutral with { Loot = new() { UniqueWeights = overrides, ItemWeights = factors } };
+            var disabled = LootFilterCatalog.Build(custom, loot, gems, mtx);
+            Check(Generate(disabled, false) == vanillaText, "Disabling custom weights restores the exact stock filter");
+            var firstRule = new LootFilterConfig { Rules = [new("Keep", true, true, 0, [new("BaseType", "==", "Heavy Belt")])] };
+            var customMatch = JsonSerializer.SerializeToElement(new LootFilterEngine(firstRule, LootFilterCatalog.Prepare(disabled, firstRule))
+                .Evaluate(new FilterDrop("Heavy Belt","Belts","Unique",83,83,1,0,0,0,false,false,false,1,0)));
+            Check(customMatch.GetProperty("Name").GetString() == "Keep", "Explicit rules still run before disabled automatic bases");
+            void CheckBelt(List<FilterRow> raw, int expected)
+            {
+                var prepared = LootFilterCatalog.Prepare(raw, new());
+                var engine = new LootFilterEngine(new(), prepared);
+                var match = JsonSerializer.SerializeToElement(engine.Evaluate(
+                    new FilterDrop("Heavy Belt","Belts","Unique",83,83,1,0,0,0,false,false,false,1,0)));
+                Check(match.GetProperty("Tier").GetInt32() == expected && match.GetProperty("Show").GetBoolean() == (expected != 11),
+                    "Shared base preview " + expected);
+                foreach (var text in new[]{engine.Generate(), new LootFilterEngine(new(), prepared, ["unique"]).Generate(true)})
+                {
+                    AuditGenerated("belts", 1, true, text);
+                    var block = text.Split("\n# ").Single(b => b.Contains("Rarity == Unique") && b.Contains("\"Heavy Belt\""));
+                    Check(block.StartsWith("unique:" + expected + " ") && block.Contains(expected == 11 ? "\nHide\n" : "\nShow\n"),
+                        "Shared base tier in full and priority filter " + expected);
+                }
+            }
+
             var invalid = new List<string>();
             int checkedOccurrences = 0;
             var distinctEmitted = new HashSet<string>(StringComparer.Ordinal);
@@ -2888,6 +2943,18 @@ internal static class StudioChecks
                         invalid.Add($"{mode}/S{strictness}/bal={balance}: {baseName}");
                 }
             }
+
+            CheckBelt(disabled, 11);
+            Check(LootCatalogBridge.TryTierFactor(edited.BaseWeight, "T0", out var boost), "Shared base tier factor");
+            overrides[edited.Key] = new() { GlobalFactor = boost };
+            CheckBelt(LootFilterCatalog.Build(custom, loot, gems, mtx), 0);
+            var sibling = belt.First(u => u.Key != edited.Key && u.BaseWeight > 0);
+            Check(LootCatalogBridge.TryTierFactor(sibling.BaseWeight, "T5", out var common), "Common sibling factor");
+            overrides[sibling.Key] = new() { GlobalFactor = common };
+            CheckBelt(LootFilterCatalog.Build(custom, loot, gems, mtx), 0);
+            overrides[sibling.Key] = new() { GlobalFactor = 0 };
+            overrides.Remove(edited.Key);
+            CheckBelt(LootFilterCatalog.Build(custom, loot, gems, mtx), LootCatalogBridge.TierIndex(edited.BaseWeight)!.Value);
 
             foreach (string mode in new[] { "stock", "all-features" })
             {
@@ -3013,8 +3080,25 @@ internal static class StudioChecks
     static async Task FilterChecks(string web)
     {
         var html=File.ReadAllText(Path.Combine(web,"index.html"));
-        Check(html.Split("data-page=\"").Length==16 && html.Contains("tabBtnBuilder") && !html.Contains("tabBtnFilter")
-            && !html.Contains("tabBtnPatchnotes") && !html.Contains("panelPatchnotes"),"15 admin pages without filter or patchnotes");
+        Check(html.Split("data-page=\"").Length==16 && html.Contains("tabBtnBuilder") && html.Contains("panelLootFilter")
+            && !html.Contains("tabBtnPatchnotes") && !html.Contains("panelPatchnotes"),"15 admin pages with nested loot filter");
+        foreach (var category in new[] { "unique", "currency", "card", "scarab" })
+        {
+            FilterRow Weighted(double factor) => LootFilterCatalog.Weighted("id", "Item", "Item", category, category=="unique" ? .42 : 50,
+                new() { UniqueWeights = new() { ["id"] = new() { GlobalFactor = factor } }, ItemWeights = new() { ["id"] = factor } });
+            var stock = Weighted(1);
+            var up = Weighted(.0001);
+            var down = Weighted(1000);
+            var off = Weighted(0);
+            Check(!stock.TierShifted && up.TierShifted && up.BaseTier == stock.Auto && up.EffectiveTier == 0
+                && down.TierShifted && down.EffectiveTier > stock.Auto && down.Auto <= 6 && off.TierShifted && off.Auto == 11,
+                "Bidirectional and disabled filter tiers for " + category);
+            if (category=="unique") Check(stock.Auto == 5 && down.Auto == 6, "Unique tiers match drop card");
+        }
+        var boosted = new LootBalanceConfig { UniqueWeights = new() { ["id"] = new() { GlobalFactor = .1, MonsterKillFactor = 0 } },
+            TierBoosts = new() { RareUniques = new(1, .1) } };
+        var weightedUnique = LootFilterCatalog.Weighted("id", "Item", "Item", "unique", .42, boosted);
+        Check(weightedUnique.Auto == LootCatalogBridge.TierIndex(.42 * .1 * .1), "Unique card and filter share global and tier boost factors");
         var cfg=new LootBalanceConfig {ItemWeights=new(){["orb"]=.0001},UniqueWeights=new(){["belt"]=new(){GlobalFactor=.001}}};
         FilterRow Orb(LootBalanceConfig c)=>LootFilterCatalog.Weighted("orb","Chaos Orb","Chaos Orb","currency",500,c);
         FilterRow Belt(LootBalanceConfig c)=>LootFilterCatalog.Weighted("belt","Example","Heavy Belt","unique",10,c);
@@ -3075,10 +3159,10 @@ internal static class StudioChecks
             },"Guest /"+op);
         }
         if(Environment.GetEnvironmentVariable("BS_FILTER_BROWSER")=="1")
-            await BrowserCheck(web,port,Rows,Sample);
+            await BrowserCheck(web,port,Rows(),Sample);
     }
 
-    static async Task BrowserCheck(string web,int port,Func<List<FilterRow>> rows,Func<FilterRequest,Task<List<FilterDrop>>> sample)
+    static async Task BrowserCheck(string web,int port,List<FilterRow> initial,Func<FilterRequest,Task<List<FilterDrop>>> sample)
     {
         using var server=new System.Net.HttpListener();
         foreach(int p in new[]{port+1,port+2})server.Prefixes.Add($"http://localhost:{p}/");
@@ -3086,6 +3170,7 @@ internal static class StudioChecks
         using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node"){
             ArgumentList={Path.Combine(web,"../Tools/verify-filter-browser.js"),(port+1).ToString()},UseShellExecute=false
         })!;
+        var current = initial;
         var exit=process.WaitForExitAsync();
         while(!exit.IsCompleted)
         {
@@ -3094,9 +3179,17 @@ internal static class StudioChecks
             var ctx=await pending;
             bool guest=ctx.Request.Url!.Port==port+2;
             string path=ctx.Request.Url.AbsolutePath;
-            if(guest && path.StartsWith("/api/filter/"))
+            if (path == "/fixture/weights")
             {
-                await WebEditorServer.ServeFilter(ctx,rows,sample);
+                current = ctx.Request.QueryString["mode"] == "off"
+                    ? initial.Select(r => r.Id == "orb" ? r with { Weight = 0, Auto = FilterRow.Off } : r).ToList()
+                    : initial;
+                ctx.Response.Close();
+                continue;
+            }
+            if(path.StartsWith("/api/filter/"))
+            {
+                await WebEditorServer.ServeFilter(ctx,()=>current,sample);
                 continue;
             }
             string content=path=="/api/portal/summary"?"{\"portal\":{}}":"{}";
@@ -3368,7 +3461,7 @@ internal static class StudioChecks
         async Task<JsonElement> Request(string path, object? body = null, bool guest = false)
         {
             string url = prefix + "api/" + path;
-            var task = body is null ? http.GetAsync(url) : http.PostAsync(url, new System.Net.Http.StringContent(JsonSerializer.Serialize(body)));
+            var task = body is null ? http.GetAsync(url) : http.PostAsync(url, new System.Net.Http.StringContent(JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json"));
             var ctx = await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(5));
             await editor.CheckRequest(ctx, guest);
             using var res = await task;
@@ -3380,23 +3473,80 @@ internal static class StudioChecks
         string detail = "unique?key=" + Uri.EscapeDataString(key);
         const string apply = "loot/unique/apply-global";
         var stock = editor.FilterRows();
+        async Task<string> Generate(bool guest, bool balance = true) =>
+            (await Request("filter/generate", new { config = new { balance } }, guest)).GetProperty("text").GetString()!;
+
+        async Task<string> Catalog(bool guest, string id, int expected, string? previous = null)
+        {
+            using var query = new HttpRequestMessage(HttpMethod.Get, prefix + "api/filter/catalog");
+            query.Headers.Add("Accept-Encoding", "gzip");
+            if (previous != null) query.Headers.Add("If-None-Match", previous);
+            var pending = http.SendAsync(query);
+            await editor.CheckRequest(await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(5)), guest);
+            using var response = await pending;
+            string tag = response.Headers.ETag!.ToString();
+            Check(response.IsSuccessStatusCode && tag != previous && response.Content.Headers.ContentEncoding.Contains("gzip"),
+                "Fresh compressed filter response and ETag");
+            using var stream = new System.IO.Compression.GZipStream(await response.Content.ReadAsStreamAsync(), System.IO.Compression.CompressionMode.Decompress);
+            using var doc = await JsonDocument.ParseAsync(stream);
+            var data = doc.RootElement;
+            var version = (await Request("filter/version", guest:guest)).GetProperty("version").GetString();
+            Check(version == data.GetProperty("version").GetString() && tag.Contains(version!), "Filter version matches ETag");
+            var item = data.GetProperty("rows").EnumerateArray().Single(x => x.GetProperty("id").GetString() == id);
+            int baseline = item.GetProperty("baseTier").GetInt32();
+            Check(item.GetProperty("effectiveTier").GetInt32() == expected && item.GetProperty("tierShifted").GetBoolean() == (expected != baseline)
+                && (expected == baseline || data.GetProperty("shiftCount").GetInt32() > 0)
+                && (id != key || baseline == LootCatalogBridge.TierIndex(mage.BaseWeight)), "Weight badge on both ports");
+            return tag;
+        }
+        int originalTier = LootCatalogBridge.TierIndex(mage.BaseWeight)!.Value;
+        var originalTag = await Catalog(false, key, originalTier);
+        var stockText = await Generate(true);
+        var stockBytes = WebEditorServer.FilterCatalogJson(stock);
         double weight = Game.Drops.UniqueWeight(mage.Name);
         var result = await Request(apply, new { key, tier = "T4" });
+        var editedTag = await Catalog(true, key, 4, originalTag);
+        Check(editedTag == await Catalog(false, key, 4) && !ReferenceEquals(stockBytes, WebEditorServer.FilterCatalogJson(editor.FilterRows())),
+            "Card edit refreshes shared filter JSON");
+        var changedText = await Generate(false);
+        Check(changedText != stockText && changedText == await Generate(true) && await Generate(false, false) == stockText,
+            "Immediate regeneration on both ports and stock opt-out");
         var row = (await Request("loot/catalog?cat=unique&q=Mageblood&onlyDroppable=0")).GetProperty("items")
             .EnumerateArray().Single(v => v.GetProperty("key").GetString() == key);
         Check(row.GetProperty("weights").GetProperty("globalFactor").GetDouble() == result.GetProperty("drop").GetProperty("globalFactor").GetDouble()
             && state.Current.Loot.ItemWeights.Count == 0 && !ReferenceEquals(stock, editor.FilterRows())
             && Math.Abs(Game.Drops.UniqueWeight(mage.Name) - .315) < 1e-8, "Tier updates loot, overlay and filter cache");
         await Request("loot/unique/save", new { key, weights = new { globalFactor = 2 } });
+        var savedTag = await Catalog(false, key, LootCatalogBridge.TierIndex(mage.BaseWeight * 2)!.Value, editedTag);
         var drop = (await Request(detail)).GetProperty("drop");
         Check(drop.GetProperty("tiers").GetArrayLength() == 7 && drop.GetProperty("globalFactor").GetDouble() == 2,
             "Loot updates the unique detail");
         await Request(apply, new { key, tier = "off", syncCards = true });
+        var offTag = await Catalog(true, key, 11, savedTag);
+        await Catalog(false, loot.TargetCards(key).First().Id, 11);
         var copy = await Request("portal/patchnotes?lang=en&format=copy", guest: true);
         Check(copy.GetProperty("text").GetString()!.Contains("Off (→ rare)") && Game.Drops.UniqueWeight(mage.Name) == weight
             && loot.TargetCards(key).All(c => state.Current.Loot.ItemWeights[c.Id] == 0), "Portal and retained overlay mass");
         await Request(apply, new { key, tier = "orig", syncCards = true });
         Check(state.Current.Loot.IsEmpty, "HTTP reset of unique and cards");
+        var resetTag = await Catalog(false, key, originalTier, offTag);
+        var chaos = loot.Items.First(i => i.Name == "Chaos Orb" && i.BaseWeight > 0);
+        await Request("loot/item/save", new { id = chaos.Id, factor = 0 });
+        var chaosTag = await Catalog(true, chaos.Id, 11, resetTag);
+        var revision = (await Request("revisions")).GetProperty("revisions")[0].GetProperty("id").GetString();
+        var preview = (await Request("filter/evaluate", new { items = new[] {
+            new FilterDrop(chaos.Name,"Stackable Currency","Normal",83,83,1,0,0,0,false,false,false,1,0) } }, true)).GetProperty("items")[0];
+        Check(preview.GetProperty("baseTier").GetInt32() == 2 && preview.GetProperty("effectiveTier").GetInt32() == 11
+            && preview.GetProperty("tierShifted").GetBoolean() && !preview.GetProperty("show").GetBoolean(), "Preview reflects disabled currency");
+        await Request("loot/reset", new {});
+        var cleanTag = await Catalog(false, chaos.Id, 2, chaosTag);
+        Check(await Generate(true) == stockText, "Loot reset restores exact filter");
+        await Request("revisions/restore", new { id = revision });
+        var restoredTag = await Catalog(true, chaos.Id, 11, cleanTag);
+        var presets = new PresetManager(state, overlays, null!, hooks, null!, null!, null!, null!, Console.WriteLine);
+        await presets.ApplyPayloadAsync("loot", new() { Loot = new() });
+        await Catalog(false, chaos.Id, 2, restoredTag);
+        Check(await Generate(true) == stockText, "Preset refreshes filter after revision restore");
     }
 
     static void AffixTierWindowChecks(string repoRoot)
@@ -5271,8 +5421,9 @@ internal static class StudioChecks
             string presetBody = JsonSerializer.Serialize(new { id = presetId });
             string vanillaBody = JsonSerializer.Serialize(new { id = vanillaPresetId });
             string expectedManualKey = qolUniquePreset.Data.Uniques!.Keys.First();
+            var beforeStats = qolServer.FilterRows();
             qolState.SetUniqueOverride(expectedManualKey, new() { RequiredLevel = 38 });
-            Check(!ReferenceEquals(source, qolServer.FilterRows()), "Filter invalidation");
+            Check(ReferenceEquals(beforeStats, qolServer.FilterRows()), "Unique stats are independent of filter weights");
             var cachedNotes = qolServer.OnlineNotes(false);
             Check(ReferenceEquals(cachedNotes, qolServer.OnlineNotes(false)) && !ReferenceEquals(cachedNotes, qolServer.OnlineNotes(true)), "Localized notes hit");
             async Task<JsonElement> ReadPresetJson(HttpResponseMessage response)

@@ -47,6 +47,13 @@ internal sealed record LootFilterConfig
 internal record FilterRequest(LootFilterConfig? Config = null, FilterDrop[]? Items = null,
     string Input = "", string[]? Groups = null, int Tier = 16, string Mode = "map");
 internal record FilterRow(string Id, string Name, string Base, string Group, double? Weight, int Auto,
-    bool Changed = false, bool Unique = false, string Priority = "", int Quality = 0, int? StockTier = null, string ItemClass = "", int Level = 1, double? StockWeight = null);
+    bool Changed = false, bool Unique = false, string Priority = "", int Quality = 0, int? StockTier = null, string ItemClass = "", int Level = 1, double? StockWeight = null)
+{
+    internal const int Off = 11;
+    public int BaseTier => StockTier ?? Auto;
+    // Drop tiers and the stock filter's historical style slots are separate.
+    public int EffectiveTier => Changed ? Auto : BaseTier;
+    public bool TierShifted => BaseTier != EffectiveTier;
+}
 internal record FilterDrop(string BaseType, string Class, string Rarity, int ItemLevel, int AreaLevel, int DropLevel,
     int Sockets, int LinkedSockets, int Quality, bool Corrupted, bool FracturedItem, bool SynthesisedItem, int StackSize, int MapTier);

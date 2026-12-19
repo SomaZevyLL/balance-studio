@@ -628,7 +628,7 @@
   function viewRequest(tab, signal) {
     async function request(url, options = {}) {
       const read = (options.method || 'GET').toUpperCase() === 'GET';
-      const cacheable = read && !url.startsWith('/api/portal/ladder');
+      const cacheable = read && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder');
       async function load() {
         try {
           const collection = url.startsWith('/api/portal/cosmetics/tracker?view=collection');

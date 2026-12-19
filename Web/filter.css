@@ -24,6 +24,10 @@
 .lf-top select { max-width: 170px; }
 .lf-rename-btn { min-width: 30px; padding: 6px 8px; line-height: 1; }
 .lf-rename-input { width: 155px; min-width: 110px; }
+.lf .lf-shift { display: inline-block; margin-inline-start: 5px; padding: 2px 5px; border-radius: var(--r-sm); color: var(--info); background: var(--surface-0); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lf-entry .lf-shift { display: block; width: fit-content; margin: 3px 0 0; }
+.lf-top .lf-row:last-child { justify-content: flex-end; flex-wrap: wrap; }
+.lf .lf-shifts { padding: 2px 6px; color: var(--accent-hi); }
 .lf-count { color: var(--accent-hi); border-radius: var(--r-pill); background: var(--accent-soft); border: 1px solid var(--accent-border); padding: 1px 7px; font-variant-numeric: tabular-nums; }
 .lf .lf-inspector > small { text-align: center; margin: 60% 24px 0; font-size: 14px; }
 .lf-inspector > .lf-row { padding: 5px 0; justify-content: space-between; }
