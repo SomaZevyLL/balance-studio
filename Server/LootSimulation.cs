@@ -272,6 +272,18 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
             if (drops.Map(level, source.Rarity, tier, rng, chanceFactor: mapFactor) is { } map) batch.Add(map);
             if (drops.Gold(level, source.Rarity, rng, gold, goldIir, loot.MonsterQuantityFactor * qtyFactor) is { } coins)
                 batch.Add(coins);
+            if (!external && quantity > 0)
+            {
+                var (charm, jewel) = AfflictionEngine.Chances(relics, source.Rarity, source.Boss == "map_boss", level);
+                if (charm > 0 && rng.NextDouble() < charm &&
+                    AfflictionEngine.RollCharm(catalogs.Items, catalogs.Rolls, level, relics, rng) is { } rolled &&
+                    catalogs.Items.ByHash(rolled.TypeHash) is { } charmType)
+                    batch.Add(new(rolled, charmType));
+                if (jewel > 0 && rng.NextDouble() < jewel &&
+                    AfflictionEngine.RollJewel(catalogs.Uniques, level, rng) is { } gem &&
+                    catalogs.Items.ByHash(gem.TypeHash) is { } gemType)
+                    batch.Add(new(gem, gemType));
+            }
             // The idol hook runs before monster IIQ/IIR and campaign bonuses. A tiered
             // map is the simulator's Atlas context, separate from pinnacle encounters.
             if (tier > 0 && !pinnacle)

@@ -916,10 +916,14 @@ internal static class StudioChecks
         affliction.Apply(false);
         Edit();
         var first = Jewel();
-        Check(!first.EncounterOnly && first.JewelLimit == 1 && first.MinDropLevel == 88
+        Check(AfflictionEngine.RollJewel(unique.Catalog, 87, new Random(1)) is null
+            && AfflictionEngine.RollJewel(unique.Catalog, 88, new Random(1)) is { Rarity: ItemRarity.Unique }
+            && AfflictionEngine.RollCharm(Program.Items, Program.Rolls, 83, new(), new Random(1)) is { Rarity: ItemRarity.Magic },
+            "Boss jewel respects catalog floor and restored items can be created");
+        Check(first.EncounterOnly && first.JewelLimit == 1 && first.MinDropLevel == 88
             && first.Ranges!.Any(r => r.Min == 39 && r.Max == 39)
-            && unique.Catalog.OverlayWeight(first.Name, false) == .5
-            && unique.Catalog.OverlayWeight(first.Name, true) == .5, "TWWT combines edited ranges, eligibility and weights");
+            && unique.Catalog.OverlayWeight(first.Name, false) == 0
+            && unique.Catalog.OverlayWeight(first.Name, true) == 0, "TWWT combines edited ranges, eligibility and weights");
         state.UpdateAffliction(new());
         affliction.Apply(false);
         Check(Jewel().Ranges!.Any(r => r.Min == 39), "Disabling Affliction retains unique edits");
@@ -927,12 +931,12 @@ internal static class StudioChecks
         state.UpdateAffliction(on);
         affliction.Apply(false);
         Check(JsonSerializer.Serialize(first) == JsonSerializer.Serialize(Jewel())
-            && unique.Catalog.OverlayWeight(first.Name, false) == .5, "TWWT publication is independent of sync order");
+            && unique.Catalog.OverlayWeight(first.Name, false) == 0, "TWWT publication is independent of sync order");
         state.UpdateAffliction(on with { TwwtMinAreaLevel = 91, TwwtDropWeight = .75 });
         affliction.Apply(false);
         overlays.SyncOne(key);
         Check(Jewel().MinDropLevel == 91 && Jewel().Ranges!.Any(r => r.Min == 39)
-            && unique.Catalog.OverlayWeight(first.Name, false) == 1.5, "TWWT survives single-key refresh");
+            && unique.Catalog.OverlayWeight(first.Name, false) == 0, "TWWT survives single-key refresh");
         affliction.Apply(true);
         Check(Jewel().MinDropLevel != 91 && Jewel().Ranges!.Any(r => r.Min == 39), "External Affliction suspends only its contribution");
         affliction.Apply(false);
@@ -1258,6 +1262,7 @@ internal static class StudioChecks
             ForestTrials();
             Loot(state);
             FullStackDropsChecks(args[0], state, logs.Add);
+            LootAntiClutterChecks(args[0], state, logs.Add);
             Presets();
             Challenges();
             PetTiers();
@@ -1728,6 +1733,351 @@ internal static class StudioChecks
         }
     }
 
+    static void LootAntiClutterChecks(string repoRoot, BalanceStudioState state, Action<string> log)
+    {
+        static ItemCatalog.BaseType Base(string id, string name, string cls, ushort maxStack = 1, QuestItemFlags? quest = null, ItemCatalog.QuestContractData? questContract = null) =>
+            new(1, id, name, (uint)Math.Abs(id.GetHashCode()), 1, 1, 0, [], 0, Class: cls, MaxStack: maxStack)
+            {
+                Quest = quest,
+                QuestContract = questContract,
+            };
+        static Item MakeItem(ItemCatalog.BaseType t, ushort stack = 1, ItemRarity rarity = ItemRarity.Normal,
+            byte fractured = 0, bool mirrored = false, bool synthesised = false, byte[]? links = null,
+            byte quality = 0, int gemXp = 0, int gemVariant = 0, bool corrupted = false, byte itemLevel = 83) =>
+            new(t.Hash, [], 0)
+            {
+                StackSize = stack,
+                Rarity = rarity,
+                FracturedCount = fractured,
+                Mirrored = mirrored,
+                Synthesised = synthesised,
+                Links = links,
+                Quality = quality,
+                GemExperience = gemXp,
+                GemVariant = gemVariant,
+                Corrupted = corrupted,
+                ItemLevel = itemLevel,
+            };
+
+        var wisdom = Base("Metadata/Items/Currency/CurrencyIdentification", "Scroll of Wisdom", "StackableCurrency", 40);
+        var portal = Base("Metadata/Items/Currency/CurrencyPortal", "Portal Scroll", "StackableCurrency", 40);
+        var transmute = Base("Metadata/Items/Currency/CurrencyUpgradeToMagic", "Orb of Transmutation", "StackableCurrency", 40);
+        var alt = Base("Metadata/Items/Currency/CurrencyRerollMagic", "Orb of Alteration", "StackableCurrency", 20);
+        var chaos = Base("Metadata/Items/Currency/CurrencyRerollRare", "Chaos Orb", "StackableCurrency", 20);
+        var exalted = Base("Metadata/Items/Currency/CurrencyAddModToRare", "Exalted Orb", "StackableCurrency", 20);
+        var divine = Base("Metadata/Items/Currency/CurrencyModValues", "Divine Orb", "StackableCurrency", 20);
+        var annul = Base("Metadata/Items/Currency/CurrencyRemoveMod", "Orb of Annulment", "StackableCurrency", 20);
+        var regal = Base("Metadata/Items/Currency/CurrencyUpgradeMagicToRare", "Regal Orb", "StackableCurrency", 20);
+        var vaal = Base("Metadata/Items/Currency/CurrencyCorrupt", "Vaal Orb", "StackableCurrency", 20);
+        var mirror = Base("Metadata/Items/Currency/CurrencyDuplicate", "Mirror of Kalandra", "StackableCurrency", 10);
+        var hLock = Base("Metadata/Items/Currency/CurrencyHinekorasLock", "Hinekora's Lock", "StackableCurrency", 10);
+        var fractOrb = Base("Metadata/Items/Currency/CurrencyFractureRare", "Fracturing Orb", "StackableCurrency", 20);
+        var sacred = Base("Metadata/Items/Currency/CurrencyRerollDefences", "Sacred Orb", "StackableCurrency", 10);
+        var chaosShard = Base("Metadata/Items/Currency/CurrencyRerollRareShard", "Chaos Shard", "StackableCurrency", 20);
+        var exaltedShard = Base("Metadata/Items/Currency/CurrencyAddModToRareShard", "Exalted Shard", "StackableCurrency", 20);
+        var mirrorShard = Base("Metadata/Items/Currency/CurrencyDuplicateShard", "Mirror Shard", "StackableCurrency", 20);
+        var fractShard = Base("Metadata/Items/Currency/CurrencyFractureRareShard", "Fracturing Shard", "StackableCurrency", 20);
+
+        var plateVest = Base("Metadata/Items/Armours/BodyArmours/BodyStr1", "Plate Vest", "Body Armour");
+        var gold = Base(ItemDrops.GoldId, "Gold", ItemDrops.GoldClass, 50000);
+        var questItem = Base("Metadata/Items/QuestItems/Act1/MedicineChest", "Medicine Chest", "QuestItem", quest: new QuestItemFlags(null, null, null, null, null, null, null, null));
+        var labKey = Base("Metadata/Items/Labyrinth/BronzeKey", "Treasure Key", "LabyrinthItem");
+        var offering = Base("Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess", "Offering to the Goddess", "MapFragment");
+        var questContract = Base("Metadata/Items/Heist/HeistContractQuest1", "Contract: The Rescue", "HeistContract",
+            questContract: new ItemCatalog.QuestContractData(68, 1, 1, 1, []));
+        var basicGem = Base("Metadata/Items/Gems/SkillGemFireball", "Fireball", "Active Skill Gem");
+        var awakenedGem = Base("Metadata/Items/Gems/SupportGemAwakenedAddedChaosDamage", "Awakened Added Chaos Damage Support", "Support Skill Gem");
+
+        // 1. Neutral start, legacy JSON backward compatibility, and zero active edits.
+        var emptyAc = new LootAntiClutterConfig();
+        var oldJsonLoot = BalanceStudioState.NormalizeLoot(
+            JsonSerializer.Deserialize<LootBalanceConfig>("""{"global":{"quantity":1},"categories":{"currency":1}}""",
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }));
+        var emptyAcJson = BalanceStudioState.NormalizeLoot(
+            JsonSerializer.Deserialize<LootBalanceConfig>("""{"antiClutter":{}}""",
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }));
+        Check(emptyAc.IsEmpty && !emptyAc.MergeSmallCurrency && !emptyAc.DeleteFilterHidden
+            && emptyAc.MergeFactor == 5 && emptyAc.MergeScrolls && emptyAc.MergeBasicCurrency && emptyAc.MinAreaLevel == 1
+            && emptyAc.FilterStrictness == 2 && emptyAc.UseBalanceFilterWeights && emptyAc.DeleteMinAreaLevel == 68
+            && new LootBalanceConfig().IsEmpty
+            && oldJsonLoot.IsEmpty && oldJsonLoot.AntiClutter.IsEmpty
+            && emptyAcJson.IsEmpty && emptyAcJson.AntiClutter.IsEmpty && emptyAcJson.AntiClutter.MergeFactor == 5
+            && emptyAcJson.AntiClutter.DeleteMinAreaLevel == 68,
+            "LootAntiClutter neutral start and legacy JSON backward compatibility");
+
+        var neutralSnap = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
+        Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0
+            && !StudioSubsystemState.FromSnapshot(neutralSnap).AntiClutterMerge,
+            "Neutral snapshot reports 0 edits and inactive AntiClutterMerge");
+
+        // 2. Boundary normalization.
+        var clampedLow = LootAntiClutterConfig.Normalize(new LootAntiClutterConfig
+        {
+            MergeSmallCurrency = true,
+            MergeFactor = -5,
+            MinAreaLevel = -10,
+            DeleteFilterHidden = true,
+            FilterStrictness = -2,
+            DeleteMinAreaLevel = -1,
+        });
+        var clampedHigh = LootAntiClutterConfig.Normalize(new LootAntiClutterConfig
+        {
+            MergeSmallCurrency = true,
+            MergeFactor = 999,
+            MinAreaLevel = 250,
+            DeleteFilterHidden = true,
+            FilterStrictness = 99,
+            DeleteMinAreaLevel = 500,
+        });
+        Check(clampedLow.MergeFactor == 2 && clampedLow.MinAreaLevel == 0
+            && clampedLow.FilterStrictness == 0 && clampedLow.DeleteMinAreaLevel == 0
+            && clampedHigh.MergeFactor == 20 && clampedHigh.MinAreaLevel == 100
+            && clampedHigh.FilterStrictness == 6 && clampedHigh.DeleteMinAreaLevel == 100,
+            "LootAntiClutter clamps MergeFactor (2..20), FilterStrictness (0..6), and area levels (0..100)");
+
+        // 3. Currency whitelists: high-value currency excluded, real IDs verified when client.db is loaded.
+        var mergeOn = new LootAntiClutterConfig { MergeSmallCurrency = true, MergeFactor = 5, MinAreaLevel = 1 };
+        Check(LootAntiClutterEngine.IsEligibleForMerge(wisdom, mergeOn)
+            && LootAntiClutterEngine.IsEligibleForMerge(portal, mergeOn)
+            && LootAntiClutterEngine.IsEligibleForMerge(transmute, mergeOn)
+            && LootAntiClutterEngine.IsEligibleForMerge(alt, mergeOn)
+            && !LootAntiClutterEngine.IsEligibleForMerge(wisdom, mergeOn with { MergeScrolls = false })
+            && !LootAntiClutterEngine.IsEligibleForMerge(transmute, mergeOn with { MergeBasicCurrency = false })
+            && !LootAntiClutterEngine.IsEligibleForMerge(wisdom, emptyAc)
+            && !LootAntiClutterEngine.IsEligibleForMerge(gold, mergeOn)
+            && !LootAntiClutterEngine.IsEligibleForMerge(questItem, mergeOn),
+            "Merge eligibility respects toggles and excludes gold/quest/disabled states");
+
+        ItemCatalog.BaseType[] highValue =
+        [
+            chaos, exalted, divine, annul, regal, vaal, mirror, hLock, fractOrb, sacred,
+            chaosShard, exaltedShard, mirrorShard, fractShard,
+        ];
+        Check(highValue.All(hv => !LootAntiClutterEngine.IsEligibleForMerge(hv, mergeOn)),
+            "High-value currency and shards are never eligible for merging");
+
+        if (GameServer.Core.ClientTables.TableOrNull("BaseItemTypes") is { } baseTable)
+        {
+            var realIds = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < baseTable.Count; i++)
+                if (baseTable[i].TextOrNull("Id") is string bid) realIds.Add(bid);
+            Check(LootAntiClutterEngine.ScrollIds.All(realIds.Contains)
+                && LootAntiClutterEngine.BasicCurrencyIds.All(realIds.Contains),
+                "All LootAntiClutter currency whitelist IDs exist in client.db BaseItemTypes");
+        }
+
+        // 4. Deterministic EV = 1.0 accumulator, MaxStack clamp, remainder preservation, and FullStackDrops coexistence.
+        var areaState = new LootAntiClutterEngine.AreaMergeState();
+        int emittedPiles = 0;
+        long emittedTotal = 0;
+        for (int i = 0; i < 1000; i++)
+        {
+            var (sup, emit) = areaState.Apply(wisdom.Hash, 1, 5, wisdom.MaxStack);
+            if (!sup) { emittedPiles++; emittedTotal += emit; }
+        }
+        Check(emittedPiles == 200 && emittedTotal == 1000 && areaState.PendingOf(wisdom.Hash) == 0,
+            $"Deterministic merge preserves exact EV=1.0 on 1000 drops (piles={emittedPiles}, total={emittedTotal})");
+
+        var mixed = new LootAntiClutterEngine.AreaMergeState();
+        var r1 = mixed.Apply(alt.Hash, 1, 5, alt.MaxStack);
+        var r2 = mixed.Apply(alt.Hash, 3, 5, alt.MaxStack);
+        var r3 = mixed.Apply(alt.Hash, 2, 5, alt.MaxStack);
+        Check(r1.Suppress && r2.Suppress && !r3.Suppress && r3.EmitStack == 6 && mixed.PendingOf(alt.Hash) == 0,
+            "Mixed stack sizes accumulate accurately and emit combined pile");
+
+        var clampState = new LootAntiClutterEngine.AreaMergeState();
+        var k1 = clampState.Apply(wisdom.Hash, 19, 20, 40); // pending 19
+        var kp1 = clampState.PendingOf(wisdom.Hash);
+        var k2 = clampState.Apply(wisdom.Hash, 25, 20, 40); // total 44 -> emit 40, pending 4
+        var kp2 = clampState.PendingOf(wisdom.Hash);
+        var k3 = clampState.Apply(wisdom.Hash, 16, 20, 40); // total 20 -> emit 20, pending 0
+        var kp3 = clampState.PendingOf(wisdom.Hash);
+        var overState = new LootAntiClutterEngine.AreaMergeState();
+        var o1 = overState.Apply(wisdom.Hash, 100, 5, 40);  // total 100 -> emit 40, pending 60
+        var op1 = overState.PendingOf(wisdom.Hash);
+        Check(k1.Suppress && kp1 == 19 && !k2.Suppress && k2.EmitStack == 40 && kp2 == 4
+            && !k3.Suppress && k3.EmitStack == 20 && kp3 == 0
+            && !o1.Suppress && o1.EmitStack == 40 && op1 == 60,
+            $"Accumulator clamps emitted stacks to MaxStack without losing remainder (k1={k1}/{kp1}, k2={k2}/{kp2}, k3={k3}/{kp3}, o1={o1}/{op1})");
+
+        var fsCurrOn = new FullStackDropsConfig { Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull } };
+        var fsWisdomZero = new FullStackDropsConfig
+        {
+            Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull },
+            Overrides = new(StringComparer.OrdinalIgnoreCase) { ["Scroll of Wisdom"] = "0" },
+        };
+        var fsPortalFixed = new FullStackDropsConfig
+        {
+            Overrides = new(StringComparer.OrdinalIgnoreCase) { ["Portal Scroll"] = "100 fixed 10" },
+        };
+        Check(!LootAntiClutterEngine.HasActiveFullStackRule(wisdom, new FullStackDropsConfig())
+            && LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsCurrOn)
+            && !LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsWisdomZero)
+            && LootAntiClutterEngine.HasActiveFullStackRule(portal, fsCurrOn)
+            && LootAntiClutterEngine.HasActiveFullStackRule(portal, fsPortalFixed)
+            && !LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsPortalFixed),
+            "FullStackDrops rules take priority over anti-clutter merging unless explicitly excluded with 0");
+
+        // 5. Filter-hidden drop deletion, strictness levels, S2-2 balance weights, and hard safety guards.
+        var validSet = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "Plate Vest", "Chaos Orb", "Divine Orb", "Orb of Alteration", "Scroll of Wisdom",
+            "Treasure Key", "Offering to the Goddess", "Contract: The Rescue", "Fireball",
+            "Awakened Added Chaos Damage Support", "Gold", "Medicine Chest",
+        };
+        var baseLootRows = new List<FilterRow>
+        {
+            LootFilterCatalog.Weighted(chaos.Id, chaos.Name, chaos.Name, "currency", 42.0, new LootBalanceConfig()),
+            LootFilterCatalog.Weighted(divine.Id, divine.Name, divine.Name, "currency", 0.85, new LootBalanceConfig()),
+            LootFilterCatalog.Weighted(alt.Id, alt.Name, alt.Name, "currency", 320.0, new LootBalanceConfig()),
+            LootFilterCatalog.Weighted(wisdom.Id, wisdom.Name, wisdom.Name, "currency", 950.0, new LootBalanceConfig()),
+        };
+
+        var delS4 = new LootAntiClutterConfig { DeleteFilterHidden = true, FilterStrictness = 4, DeleteMinAreaLevel = 68 };
+        var engineS4 = LootAntiClutterEngine.BuildFilterEngine(delS4, baseLootRows, validBaseTypes: validSet);
+        var whiteTrash = MakeItem(plateVest, rarity: ItemRarity.Normal);
+        var chaosDrop = MakeItem(chaos, stack: 1);
+        var divineDrop = MakeItem(divine, stack: 1);
+        var wisdomDrop = MakeItem(wisdom, stack: 1);
+        Check(LootAntiClutterEngine.ShouldDeleteByFilter(engineS4, whiteTrash, plateVest, 75, false, delS4)
+            && LootAntiClutterEngine.ShouldDeleteByFilter(engineS4, wisdomDrop, wisdom, 75, false, delS4)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS4, chaosDrop, chaos, 75, false, delS4)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS4, divineDrop, divine, 75, false, delS4)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS4, whiteTrash, plateVest, 67, false, delS4)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS4, whiteTrash, plateVest, 75, false, emptyAc),
+            "DeleteFilterHidden removes Hide items at S4+, keeps Show items, and honors DeleteMinAreaLevel=68");
+
+        var delS6 = new LootAntiClutterConfig { DeleteFilterHidden = true, FilterStrictness = 6, DeleteMinAreaLevel = 68 };
+        var engineS6 = LootAntiClutterEngine.BuildFilterEngine(delS6, baseLootRows, validBaseTypes: validSet);
+        Check(LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, whiteTrash, plateVest, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, whiteTrash, plateVest, 83, playerDropped: true, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(questItem), questItem, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(gold, stack: 100), gold, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(labKey), labKey, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(offering), offering, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(questContract), questContract, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(plateVest, links: [6]), plateVest, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(plateVest, rarity: ItemRarity.Unique), plateVest, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(plateVest, fractured: 1), plateVest, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(plateVest, mirrored: true), plateVest, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(plateVest, synthesised: true), plateVest, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(basicGem, quality: 10), basicGem, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(basicGem, gemXp: 10000), basicGem, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(basicGem, corrupted: true), basicGem, 83, false, delS6)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engineS6, MakeItem(awakenedGem), awakenedGem, 83, false, delS6),
+            "Hard safety guards prevent deleting player-dropped, quest, gold, keys, contracts, 6L, unique, fractured, mirrored, synthesised, or quality/leveled/special gems even at S6");
+
+        // Custom Show rule overrides S6 hiding.
+        var customShowCfg = new LootFilterConfig
+        {
+            Rules = [new FilterRule("KeepPlate", true, true, 0, [new FilterCondition("BaseType", "==", "Plate Vest")])],
+        };
+        var engineCustomShow = LootAntiClutterEngine.BuildFilterEngine(delS6, baseLootRows, customShowCfg, validSet);
+        Check(!LootAntiClutterEngine.ShouldDeleteByFilter(engineCustomShow, whiteTrash, plateVest, 83, false, delS6),
+            "Custom Show rule prevents deletion even at S6");
+
+        // UseBalanceFilterWeights protects tier-promoted items (lower drop weight -> rarer/higher-priority tier) from deletion.
+        var promotedLoot = new LootBalanceConfig
+        {
+            ItemWeights = new(StringComparer.Ordinal) { [alt.Id] = 0.0001 },
+        };
+        var promotedRows = new List<FilterRow>
+        {
+            LootFilterCatalog.Weighted(alt.Id, alt.Name, alt.Name, "currency", 320.0, promotedLoot),
+        };
+        var delS3Bal = new LootAntiClutterConfig { DeleteFilterHidden = true, FilterStrictness = 3, UseBalanceFilterWeights = true, DeleteMinAreaLevel = 68 };
+        var delS3Stock = delS3Bal with { UseBalanceFilterWeights = false };
+        var engineBal = LootAntiClutterEngine.BuildFilterEngine(delS3Bal, promotedRows, validBaseTypes: validSet);
+        var engineStock = LootAntiClutterEngine.BuildFilterEngine(delS3Stock, promotedRows, validBaseTypes: validSet);
+        var altDrop = MakeItem(alt, stack: 1);
+        Check(!LootAntiClutterEngine.ShouldDeleteByFilter(engineBal, altDrop, alt, 83, false, delS3Bal)
+            && LootAntiClutterEngine.ShouldDeleteByFilter(engineStock, altDrop, alt, 83, false, delS3Stock),
+            "UseBalanceFilterWeights keeps tier-promoted Orb of Alteration visible while stock weights delete it at S3");
+
+        // 6. Hook subscription & idempotent Dispose() (no Program.Items dependency).
+        const string testOwner = "bs-test-anticlutter";
+        int prepBefore = GameEvents.GroundItemPreparing.All.Count();
+        int claimBefore = GameEvents.GroundItemClaiming.All.Count();
+        var acEngine = new LootAntiClutterEngine(state, null!, null!, null!, null!, log);
+        acEngine.Register(testOwner);
+        Check(GameEvents.GroundItemPreparing.All.Count() == prepBefore + 1
+            && GameEvents.GroundItemClaiming.All.Count() == claimBefore + 1,
+            "LootAntiClutterEngine registers GroundItemPreparing and GroundItemClaiming hooks");
+        acEngine.Dispose();
+        acEngine.Dispose(); // idempotent
+        Check(GameEvents.GroundItemPreparing.All.Count() == prepBefore
+            && GameEvents.GroundItemClaiming.All.Count() == claimBefore,
+            "LootAntiClutterEngine.Dispose cleanly and idempotently unsubscribes all hooks");
+
+        // 7. CountActiveEdits, PatchNotes (RU/EN), ModCompatibilityRegistry, and disk round-trip.
+        var activeAc = new LootAntiClutterConfig
+        {
+            MergeSmallCurrency = true,
+            MergeFactor = 6,
+            MinAreaLevel = 68,
+            DeleteFilterHidden = true,
+            FilterStrictness = 4,
+            UseBalanceFilterWeights = true,
+            DeleteMinAreaLevel = 68,
+        };
+        var activeSnap = neutralSnap with { Loot = new LootBalanceConfig { AntiClutter = activeAc } };
+        Check(RevisionHistoryService.CountActiveEdits(activeSnap) == 2,
+            $"CountActiveEdits tracks active AntiClutter toggles (got {RevisionHistoryService.CountActiveEdits(activeSnap)})");
+        Check(StudioSubsystemState.FromSnapshot(activeSnap).AntiClutterMerge,
+            "StudioSubsystemState.AntiClutterMerge is true when MergeSmallCurrency is enabled");
+
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var neutralNotesRu = new PatchNotes(true, "Test", 1, webRoot);
+        var neutralNotesEn = new PatchNotes(false, "Test", 1, webRoot);
+        neutralNotesRu.Build(neutralSnap, new AccessConfig());
+        neutralNotesEn.Build(neutralSnap, new AccessConfig());
+        Check(neutralNotesRu.Sections.Count == 0 && neutralNotesEn.Sections.Count == 0,
+            "PatchNotes stay empty when LootAntiClutter is disabled");
+
+        var activeNotesRu = new PatchNotes(true, "Test", 2, webRoot);
+        var activeNotesEn = new PatchNotes(false, "Test", 2, webRoot);
+        activeNotesRu.Build(activeSnap, new AccessConfig());
+        activeNotesEn.Build(activeSnap, new AccessConfig());
+        var ruLootSec = activeNotesRu.Sections.FirstOrDefault(s => s.Id == "loot");
+        var enLootSec = activeNotesEn.Sections.FirstOrDefault(s => s.Id == "loot");
+        Check(ruLootSec is not null && ruLootSec.Entries.Count == 2
+            && enLootSec is not null && enLootSec.Entries.Count == 2
+            && enLootSec.Entries.All(e => !(e.Label + e.Entity + e.After).Any(ch => ch is >= '\u0400' and <= '\u04FF'))
+            && ruLootSec.Entries.Any(e => e.Entity.Contains("Анти-клаттер", StringComparison.OrdinalIgnoreCase))
+            && enLootSec.Entries.Any(e => e.Entity.Contains("Loot Anti-Clutter", StringComparison.OrdinalIgnoreCase)),
+            "PatchNotes emit localized RU/EN Anti-Clutter entries with zero Cyrillic in EN");
+
+        var compatOff = ModCompatibilityRegistry.Evaluate(["fullstackdrops"], StudioSubsystemState.FromSnapshot(neutralSnap));
+        var compatDelOnly = ModCompatibilityRegistry.Evaluate(["fullstackdrops"], StudioSubsystemState.FromSnapshot(
+            neutralSnap with { Loot = new LootBalanceConfig { AntiClutter = new LootAntiClutterConfig { DeleteFilterHidden = true } } }));
+        var compatMerge = ModCompatibilityRegistry.Evaluate(["fullstackdrops"], StudioSubsystemState.FromSnapshot(activeSnap));
+        Check(compatOff.Detected.Single().Severity == ModCompatibilityRegistry.Info
+            && compatDelOnly.Detected.Single().Severity == ModCompatibilityRegistry.Info
+            && compatMerge.Detected.Single().Severity == ModCompatibilityRegistry.Conflict,
+            "ModCompatibilityRegistry escalates fullstackdrops only when AntiClutter merging is enabled");
+
+        var savedLoot = state.Current.Loot;
+        try
+        {
+            state.SetLootAntiClutterConfig(activeAc);
+            var reloaded = new BalanceStudioState(_ => { });
+            Check(reloaded.Current.Loot.AntiClutter == activeAc,
+                "LootAntiClutter persists and reloads cleanly via balance-studio-loot.json");
+            state.ResetAllLoot();
+            Check(state.Current.Loot.AntiClutter.IsEmpty, "ResetAllLoot restores neutral LootAntiClutter");
+        }
+        finally
+        {
+            state.SetLootConfig(savedLoot);
+        }
+    }
+
     static void Loot(BalanceStudioState state)
     {
         var saved = new LootBalanceConfig();
@@ -2004,7 +2354,7 @@ internal static class StudioChecks
         Check(new ForestJournal().Read(id).Stage == 4 && highMap.Instance.Ground.All().Count == 2,
             "Only one final charm on King phase three");
         Check(new BalanceStudioState(Console.WriteLine).Current.Affliction == maps, "Restore forest settings");
-        Check(AfflictionEngine.Entries(maps with { GlobalCharms = false }, false, null).Count == 0,
+        Check(AfflictionEngine.Chances(maps with { GlobalCharms = false }, MonsterRarity.Rare, false, 83).Charm == 0,
             "Forest rewards and global charm pool can be enabled separately");
     }
 
@@ -2402,19 +2752,34 @@ internal static class StudioChecks
         var off = state.Current.Affliction;
         var on = off with { Enabled = true };
         Check(!off.Enabled && on.InRange && !on.Active(true) && on.Active(false), "Affliction activation");
-        Check(AfflictionEngine.Entries(on, true, null).Count == 0
-            && AfflictionEngine.Entries(off, false, null).Count == 0, "No duplicate Affliction drops");
-        var entries = AfflictionEngine.Entries(on, false, null);
-        Check(entries.Count == 4 && entries.All(e => e.Sources == (DropSourceMask.MonsterKill
-            | DropSourceMask.Container | DropSourceMask.Strongbox)), "Affliction sources");
-        Check(entries.Take(3).Select(e => e.ItemId).Distinct().Count() == 3
-            && entries.Take(3).All(e => e.Chance == on.CharmDropRate / 3 && e.MinAreaLevel == 1), "Independent charm rolls");
-        Check(entries[3].Chance == 0.0002 && entries[3].MinAreaLevel == 20, "TWWT floor");
-        var jewel = AfflictionEngine.Twwt(null, on with { TwwtMinAreaLevel = 70 });
-        Check(!jewel.EncounterOnly && jewel.JewelLimit == 1 && jewel.MinDropLevel == 70
-            && AfflictionEngine.Entries(on, false, jewel)[3].MinAreaLevel == 70, "TWWT pool and stock floor");
+        var idolsDefault = new IdolBalanceConfig { Enabled = true };
+        double idolTotal = 0, charmTotal = 0, jewelTotal = 0;
+        foreach (var (r, count) in new[] { (MonsterRarity.Normal, 738), (MonsterRarity.Magic, 200),
+            (MonsterRarity.Rare, 60), (MonsterRarity.Unique, 2) })
+        {
+            var (charm, jewel) = AfflictionEngine.Chances(on, r, true, 83);
+            double expected = IdolSystemService.ExpectedCount(idolsDefault, r, 1);
+            Check(expected == IdolSystemService.ExpectedCount(idolsDefault, r, 1000)
+                && AfflictionEngine.Chances(off, r, true, 83) == (0d, 0d), "Quantity independence and disabled drops");
+            Check((r != MonsterRarity.Normal || expected == 0) && (r == MonsterRarity.Unique || jewel == 0)
+                && (r is MonsterRarity.Rare or MonsterRarity.Unique || charm == 0), "Restored rarity gates");
+            idolTotal += count * expected;
+            charmTotal += count * charm;
+            jewelTotal += count * jewel;
+        }
+        Check(idolTotal is >= 1 and <= 3 && charmTotal < .1 && (charmTotal + on.ForestCharmChancePct / 100d) is >= .3 and <= 1
+            && jewelTotal is >= .02 and <= .06, "Restored drops per 1000 kills");
+        Check(AfflictionEngine.Chances(on, MonsterRarity.Unique, false, 83) == (0d, 0d)
+            && AfflictionEngine.Chances(on, MonsterRarity.Unique, true, 79).Jewel == 0, "Boss and level gates");
+        var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        T RoundTrip<T>(T value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, json), json)!;
+        Check(RoundTrip(off) == off && RoundTrip(new IdolBalanceConfig()).IsEmpty
+            && RoundTrip(JsonSerializer.Deserialize<AfflictionConfig>("""{"enabled":true,"twwtDropChance":0.0002,"charmDropRate":0.002}""", json)!)
+                is { Enabled: true, TwwtDropChance: .0002, CharmDropRate: .002 }
+            && RoundTrip(JsonSerializer.Deserialize<IdolBalanceConfig>("""{"dropRate":1,"uniqueDropChance":0.02}""", json)!)
+                is { DropRate: 1, UniqueDropChance: .02 }, "Restored defaults and legacy JSON");
         var pool = on with { EnableCharms = false, CharmTwoModifiers = false, ExcludeInertModifiers = false, TwwtDropChance = 0 };
-        Check(AfflictionEngine.Entries(pool, false, null).Count == 0 && !pool.Filter, "Pool only");
+        Check(AfflictionEngine.Chances(pool, MonsterRarity.Unique, true, 83) == (0d, 0d) && !pool.Filter, "Zero chance");
         var req = new LootSimulationRequest { AfflictionDraft = on };
         var saved = new AwakenedDropConfig { DropsEnabled = true };
         Check(req.ResolveAwakened(saved) == saved &&
@@ -2422,7 +2787,7 @@ internal static class StudioChecks
             saved.DropsEnabled, "Simulated switch respects draft without publishing it");
         Check(req.Valid && req.ResolveAffliction(off, false) == on && req.ResolveAffliction(off, true) == off
             && new LootSimulationRequest().ResolveAffliction(on, false) == on, "Simulation draft and conflict");
-        Check(!new LootSimulationRequest { AfflictionDraft = on with { CharmDropRate = 0 } }.Valid
+        Check(!new LootSimulationRequest { AfflictionDraft = on with { CharmDropRate = -1 } }.Valid
             && !(on with { TwwtDropWeight = double.NaN }).InRange, "Invalid Affliction rates");
         int changes = 0;
         state.AfflictionChanged += () => changes++;
@@ -2438,11 +2803,11 @@ internal static class StudioChecks
             state.UpdateAffliction(on with { EnableTWWT = false, ExcludeInertModifiers = false });
             engine.Apply(false);
             engine.Apply(false);
-            Check(Drops() == 3 && GameEventOwners.Count(owner) == 15, "One drop set, four forest hooks, two entrance hooks, six player events, two loot hooks and one command");
+            Check(Drops() == 0 && GameEventOwners.Count(owner) == 14, "One kill hook without global pool entries");
             engine.Apply(true);
             Check(Drops() == 0 && GameEventOwners.Count(owner) == 0, "Conflict unregisters overlays, hooks and commands");
             engine.Apply(false);
-            Check(Drops() == 3 && GameEventOwners.Count(owner) == 15, "Resume after external unload");
+            Check(Drops() == 0 && GameEventOwners.Count(owner) == 14, "Resume after external unload");
         }
         Check(!DropPoolOverlays.Default.Snapshot.Any(row => row.Owner == owner) && GameEventOwners.Count(owner) == 0, "Affliction disposal");
         GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
@@ -2459,6 +2824,11 @@ internal static class StudioChecks
             JsonSerializer.SerializeToElement(notes.BuildAdminChanges(snapshot, accessDefaults)).GetProperty("TotalCount").GetInt32();
         Check(EditorCount(defaults) == 0 && RevisionHistoryService.CountActiveEdits(defaults, accessDefaults) == 0,
             "Clean install has zero editor and history changes");
+        var dormant = defaults with { Idols = new() { DropRate = 1 }, Affliction = new(CharmDropRate: .002) };
+        var dormantNotes = new PatchNotes(true, "Disabled", 1, webRoot);
+        dormantNotes.Build(dormant, accessDefaults);
+        Check(dormantNotes.Sections.Count == 0 && RevisionHistoryService.CountActiveEdits(dormant, accessDefaults) == 0,
+            "Disabled restored settings stay neutral");
         foreach (var (section, snapshot) in new[]
         {
             ("awakened", defaults with { Awakened = new() { DropsEnabled = true } }),
@@ -2591,7 +2961,7 @@ internal static class StudioChecks
         var entries = notes.Sections.SelectMany(g => g.Entries).ToList();
         Check(entries.Any(e => e is { Before: "0%", After: "+15%", Kind: "buff" })
             && entries.Any(e => e is { After: "-3%", Kind: "nerf" })
-            && entries.Any(e => e is { Before: "0.02%", After: "0%" })
+            && entries.Any(e => e is { Before: "2%", After: "0%" })
             && entries.Select(e => e.Kind).Distinct().Count() == 4, "Typed changes including zero");
         Check(notes.Markdown.Contains("## Ускоренная кампания") && notes.Text.Contains("×5 → ×10")
             && notes.Text.Contains("/bs_stats") && !notes.Text.Contains("private_") && !notes.Text.Contains("hidden_player"), "Markdown and plain export");
@@ -2672,7 +3042,7 @@ internal static class StudioChecks
                 Synthesis = new() { Enabled = true },
                 Vaal = new() { Enabled = true }
             },
-            Idols = new() { UniqueDropChance = 0.05 },
+            Idols = new() { Enabled = true, UniqueDropChance = 0.05 },
             Challenges = new()
             {
                 Challenges = [new() { Id = "c1", TitleRu = "Первое убийство", TitleEn = "First Kill", Status = "active", Points = 5,

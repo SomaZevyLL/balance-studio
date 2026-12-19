@@ -53,8 +53,7 @@ internal sealed class LootPreviewCatalog : IDisposable
                 AfflictionEngine.TwwtBase, [], EncounterOnly: true);
             var current = Game.Uniques.All.FirstOrDefault(d => d.Name == stock.Name && d.BaseTypeId == stock.BaseTypeId);
             var edited = current is null ? stock : stock with { Mods = current.Mods, Implicits = current.Implicits, Ranges = current.Ranges };
-            double weight = draft.Enabled && draft.EnableTWWT ? UniqueBalanceHooks.TwwtWeight(draft, preview) : 0;
-            unique.Register(_owner, draft.Enabled && draft.EnableTWWT ? AfflictionEngine.Twwt(edited, draft) : edited, weight, weight);
+            unique.Register(_owner, draft.Enabled && draft.EnableTWWT ? AfflictionEngine.Twwt(edited, draft) : edited, 0, 0);
         }
 
         var published = DropDataProvider.Default;
@@ -75,7 +74,6 @@ internal sealed class LootPreviewCatalog : IDisposable
             }
             var others = overlays.Where(row => !hooks.OwnsSourceWeights(row)
                 && !(replace && hooks.OwnsAffliction(row))).Select(row => row.Entry);
-            if (replace) others = others.Concat(AfflictionEngine.Entries(draft, false, AfflictionEngine.Stock));
             provider.RegisterOverlays(_owner, others.Concat(weights));
         }
 

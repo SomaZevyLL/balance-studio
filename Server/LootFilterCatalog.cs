@@ -168,7 +168,7 @@ internal static class LootFilterCatalog
         if (aff && s.Affliction.EnableTWWT && Program.Items?.Find(AfflictionEngine.TwwtBase) is {} jewel)
         {
             string key = UniqueCatalogBridge.MakeKey(AfflictionEngine.TwwtName, AfflictionEngine.TwwtBase);
-            var special = Weighted(key, AfflictionEngine.TwwtName, jewel.Name, "unique", s.Affliction.TwwtDropWeight, s.Loot);
+            var special = Weighted(key, AfflictionEngine.TwwtName, jewel.Name, "unique", s.Affliction.TwwtDropChance, s.Loot);
             rows.Add(special with { Id = "twwt", Group = "affliction", Priority = "affliction" });
         }
         var gemPool = Program.Items is {} source ? GemPools.GetValue(source,items=>GemSources.DropPool(items)) : null;

@@ -11,6 +11,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     IdolSystemService? _idolSystem;
     LootBalanceHooks? _lootHooks;
     FullStackDropsEngine? _fullStackDrops;
+    LootAntiClutterEngine? _antiClutter;
     ExcitingHooks? _excitingHooks;
     AffixTierWindowEngine? _affixTierWindow;
     GambaHooks? _gambaHooks;
@@ -88,6 +89,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _cosmeticsDrops = new CosmeticsDropsEngine(state, mod.Folder, mod.Log);
         mod.Lifetime.Own(_cosmeticsDrops);
         _cosmeticsDrops.Register(id);
+
+        _antiClutter = new LootAntiClutterEngine(state, _lootHooks, lootCatalog, catalog, _cosmeticsDrops, mod.Log);
+        mod.Lifetime.Own(_antiClutter);
+        _antiClutter.Register(id);
 
         _petAutoLoot = new PetAutoLootEngine(state, _cosmeticsDrops, mod.Lifetime, mod.Log);
         mod.Lifetime.Own(_petAutoLoot);

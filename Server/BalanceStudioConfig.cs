@@ -146,9 +146,9 @@ public sealed record IdolBalanceConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool EnableAtlasTree { get; init; } = true;
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    public double DropRate { get; init; } = 1.0;
+    public double DropRate { get; init; } = 0.2;
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
-    public double UniqueDropChance { get; init; } = 0.02; // 1 / 50
+    public double UniqueDropChance { get; init; } = 0.005;
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool FaustusGambleEnabled { get; init; } = true;
 
@@ -160,8 +160,8 @@ public sealed record IdolBalanceConfig
     public bool IsEmpty =>
         !Enabled
         && EnableAtlasTree
-        && Math.Abs(DropRate - 1.0) < 1e-6
-        && Math.Abs(UniqueDropChance - 0.02) < 1e-6
+        && Math.Abs(DropRate - 0.2) < 1e-6
+        && Math.Abs(UniqueDropChance - 0.005) < 1e-6
         && FaustusGambleEnabled
         && Math.Abs(GlobalRollScalePct - 100.0) < 1e-6
         && (MapScaling is null || MapScaling.IsDefault)
@@ -604,6 +604,18 @@ public sealed class BalanceStudioState
         }
     }
 
+    public void SetLootAntiClutterConfig(LootAntiClutterConfig config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeLoot(prev.Loot with { AntiClutter = LootAntiClutterConfig.Normalize(config) });
+            SaveJson(LootFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
     public void ResetAllLoot()
     {
         lock (_saveLock)
@@ -765,6 +777,7 @@ public sealed class BalanceStudioState
             ItemWeights = cleanItems,
             UniqueWeights = cleanUniques,
             FullStackDrops = FullStackDropsConfig.Normalize(cfg.FullStackDrops),
+            AntiClutter = LootAntiClutterConfig.Normalize(cfg.AntiClutter),
         };
     }
 

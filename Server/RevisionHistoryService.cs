@@ -176,14 +176,15 @@ public sealed class RevisionHistoryService
         if (snap.AwakenedDropsEnabled) total++;
         total += snap.UniquesByKey.Count;
 
-        if (!snap.Idols.IsEmpty)
+        if (snap.Idols.Enabled)
             total += snap.Idols.ModsById.Count > 0 ? snap.Idols.ModsById.Count : 1;
 
         if (!snap.Loot.IsEmpty)
         {
             int lootItems = snap.Loot.ItemWeights.Count + snap.Loot.UniqueWeights.Count;
             int fullStackEdits = snap.Loot.FullStackDrops?.ActiveRuleCount ?? 0;
-            int lootSpecific = lootItems + fullStackEdits;
+            int antiClutterEdits = snap.Loot.AntiClutter?.ActiveCount ?? 0;
+            int lootSpecific = lootItems + fullStackEdits + antiClutterEdits;
             total += lootSpecific > 0 ? lootSpecific : 1;
         }
 
@@ -224,7 +225,7 @@ public sealed class RevisionHistoryService
         if (snap.HasAnySkipCampaignOverrides) total++;
         if (snap.FastCampaign.Enabled) total++;
         total += snap.EffectiveConvenience.ActiveCount;
-        if (snap.Affliction != new AfflictionConfig()) total++;
+        if (snap.Affliction.Enabled) total++;
 
         if (access is not null)
         {

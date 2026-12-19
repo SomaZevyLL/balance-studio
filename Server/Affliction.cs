@@ -1,3 +1,4 @@
+using GameServer.Core;
 using System.Net;
 using System.Text.Json.Serialization;
 using GameServer.Core.Protocol.Instance;
@@ -5,8 +6,8 @@ using GameServer.Core.Protocol.Instance;
 namespace BalanceStudio;
 
 public sealed record AfflictionConfig(bool Enabled = false, bool EnableTWWT = true,
-    double TwwtDropWeight = 0.0605, int TwwtMinAreaLevel = 0, double TwwtDropChance = 0.0002,
-    bool EnableCharms = true, double CharmDropRate = 0.002, int CharmMinAreaLevel = 0,
+    double TwwtDropWeight = 0.0605, int TwwtMinAreaLevel = 80, double TwwtDropChance = 0.02,
+    bool EnableCharms = true, double CharmDropRate = 0.001, int CharmMinAreaLevel = 68,
     bool CharmTwoModifiers = true, bool ExcludeInertModifiers = true,
     bool Huntress = true, bool WildwoodCommand = false, bool ForestTrials = true,
     bool ForestOverride = true, int ForestMinLevel = 68, int ForestChancePct = 25,
@@ -14,7 +15,7 @@ public sealed record AfflictionConfig(bool Enabled = false, bool EnableTWWT = tr
 {
     [JsonIgnore]
     public bool InRange => TwwtDropWeight is >= 0.0001 and <= 1000 && TwwtMinAreaLevel is >= 0 and <= 100
-        && TwwtDropChance is >= 0 and <= 1 && CharmDropRate is >= 0.00001 and <= 1 && CharmMinAreaLevel is >= 0 and <= 100
+        && TwwtDropChance is >= 0 and <= 1 && CharmDropRate is >= 0 and <= 1 && CharmMinAreaLevel is >= 0 and <= 100
         && ForestMinLevel is >= 1 and <= 100 && ForestChancePct is >= 0 and <= 100
         && ForestCharmChancePct is >= 0 and <= 100;
 
@@ -52,15 +53,7 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
         bool external = External;
         string text = external ? "Загружен afflictionrelics, встроенная логика приостановлена / External afflictionrelics loaded, Studio paused"
             : !c.Enabled ? "Выкл. / Off"
-            : $"TWWT {(c.EnableTWWT ? c.TwwtDropWeight : 0):0.#####} + {(c.EnableTWWT ? c.TwwtDropChance : 0):P4}, Чармы / Global charms {(c.EnableCharms && c.GlobalCharms ? c.CharmDropRate : 0):P4}";
-        if (c.Enabled && c.EnableTWWT && !external
-            && Game.UniquesFor(player).All.FirstOrDefault(d => d.Name == TwwtName) is { } jewel)
-        {
-            int level = AreaLevel(player);
-            var drops = Game.DropsFor(player);
-            text += $"\nУровень / Level {level} · TWWT {drops.UniqueWeight(TwwtName):0.#####} · "
-                + (drops.IsDropEligibleUnique(jewel, level) ? "доступен / eligible" : "недоступен / ineligible");
-        }
+            : $"TWWT · Босс карты / Map boss {(c.EnableTWWT ? c.TwwtDropChance : 0):P2}, Чарм · Редкий / Charm · Rare {(c.EnableCharms && c.GlobalCharms ? c.CharmDropRate : 0):P3}";
         if (c.Active(external)) text += "\n" + TrialStatus(player, c);
         return player.Commands!.Reply("Affliction · " + text);
     }
@@ -110,23 +103,26 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
                         OriginalMods = InertCharmMods(Program.Items.Mods);
                         foreach (var mod in OriginalMods) handles.Add(ModCatalog.RegisterOverlay(owner, Retired(mod)));
                     }
-                    var stock = c.EnableTWWT ? Stock : null;
-                    if (c.EnableTWWT || c.EnableCharms)
+                    if (c.EnableTWWT || (c.EnableCharms && c.GlobalCharms))
                         handles.Add(GameEvents.Drops.Add(owner, roll =>
                         {
-                            bool king = c.EnableTWWT && (roll.Context?.MonsterVarietyId ?? roll.Monster.VarietyId) == KingInMists.Boss3;
-                            if (!king && !c.EnableCharms) return;
-                            roll.AddTransform(list =>
-                            {
-                                if (king) KeepKingReward(list, Game.UniquesFor(roll.Player).NameOf);
-                                if (c.EnableCharms) MakeCharmsMagic(list, Game.RollsFor(roll.Player), Random.Shared, c.CharmTwoModifiers);
-                            });
+                            var rarity = roll.Monster.Rarity;
+                            if (roll.Quantity <= 0 || rarity is not (MonsterRarity.Rare or MonsterRarity.Unique)) return;
+                            bool unique = rarity == MonsterRarity.Unique;
+                            bool king = unique && (roll.Context?.MonsterVarietyId ?? roll.Monster.VarietyId) == KingInMists.Boss3;
+                            bool boss = unique && !king && AtlasKeystoneMechanics.IsMapBoss(roll.Player, roll.Monster);
+                            int level = AreaLevel(roll.Player);
+                            var (charm, jewel) = Chances(c, rarity, boss, level);
+                            var rng = Random.Shared;
+                            if (charm > 0 && rng.NextDouble() < charm &&
+                                RollCharm(Game.ItemsFor(roll.Player), Game.RollsFor(roll.Player), level, c, rng) is { } rolled)
+                                roll.Made.Add(rolled);
+                            if (jewel > 0 && rng.NextDouble() < jewel &&
+                                RollJewel(Game.UniquesFor(roll.Player), level, rng) is { } item)
+                                roll.Made.Add(item);
+                            if (!king || !c.EnableTWWT) return;
+                            roll.AddTransform(list => KeepKingReward(list, Game.UniquesFor(roll.Player).NameOf));
                         }));
-                    if (c.EnableCharms)
-                        handles.Add(GameEvents.ChestDrops.Add(owner, (p, _, _, list) =>
-                            MakeCharmsMagic(list, Game.RollsFor(p), Random.Shared, c.CharmTwoModifiers)));
-                    var entries = Entries(c, external, stock);
-                    if (entries.Count > 0) handles.Add(DropPoolOverlays.RegisterRange(owner, entries));
                 }
                 uniqueHooks?.SetAffliction(c.Enabled && c.EnableTWWT ? c : null);
                 installed = c;
@@ -135,13 +131,15 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
         }
     }
 
-    internal static List<DropPoolEntry> Entries(AfflictionConfig c, bool external, UniqueCatalog.Definition? stock)
+    internal static (double Charm, double Jewel) Chances(AfflictionConfig c, MonsterRarity rarity, bool mapBoss, int level)
     {
-        if (!c.Active(external)) return [];
-        List<DropPoolEntry> rows = c.EnableCharms && c.GlobalCharms ? CharmEntries(c) : [];
-        if (c.EnableTWWT && c.TwwtDropChance > 0)
-            rows.Add(TwwtEntry(c with { TwwtMinAreaLevel = Twwt(stock, c).MinDropLevel ?? 20 }));
-        return rows;
+        if (!c.Enabled) return default;
+        bool boss = mapBoss && rarity == MonsterRarity.Unique;
+        double charm = c.EnableCharms && c.GlobalCharms && level >= Math.Max(1, c.CharmMinAreaLevel)
+            ? Math.Min(1, c.CharmDropRate * (boss ? 10 : rarity == MonsterRarity.Rare ? 1 : 0)) : 0;
+        double jewel = boss && c.EnableTWWT && level >= Math.Max(TwwtGameDataFloor, c.TwwtMinAreaLevel)
+            ? c.TwwtDropChance : 0;
+        return (charm, jewel);
     }
 
     void Clear(bool keepJewel = false)
@@ -280,7 +278,7 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
     public static UniqueCatalog.Definition Twwt(UniqueCatalog.Definition? stock, AfflictionConfig choices) =>
         (stock ?? new UniqueCatalog.Definition(TwwtName, TwwtBase, [], ItemLevel: TwwtItemLevel)) with
         {
-            EncounterOnly = false,
+            EncounterOnly = true,
             JewelLimit = 1,
             MinDropLevel = Math.Max(TwwtGameDataFloor, Math.Max(choices.TwwtMinAreaLevel, stock?.MinDropLevel ?? 0)),
         };
@@ -306,20 +304,18 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
 
     const int TwwtGameDataFloor = 20;
 
-    public static DropPoolEntry TwwtEntry(AfflictionConfig choices) => new(DropPoolCategory.General, TwwtName, 0)
+    internal static Item? RollCharm(ItemCatalog items, ItemRolls rolls, int level, AfflictionConfig c, Random rng)
     {
-        Chance = choices.TwwtDropChance,
-        MinAreaLevel = Math.Max(TwwtGameDataFloor, choices.TwwtMinAreaLevel),
-        Sources = DropSourceMask.MonsterKill | DropSourceMask.Container | DropSourceMask.Strongbox,
-    };
+        if (items.Find(CharmBases[rng.Next(CharmBases.Length)]) is not { Supported: true, Class: CharmClass } type) return null;
+        var item = ItemCatalog.Create(type) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) };
+        return MagicCharm(item, rolls, rng, c.CharmTwoModifiers);
+    }
 
-    public static List<DropPoolEntry> CharmEntries(AfflictionConfig choices) =>
-        [.. CharmBases.Select(b => new DropPoolEntry(DropPoolCategory.General, b, 0)
-        {
-            Chance = choices.CharmDropRate / CharmBases.Length,
-            MinAreaLevel = Math.Max(1, choices.CharmMinAreaLevel),
-            Sources = DropSourceMask.MonsterKill | DropSourceMask.Container | DropSourceMask.Strongbox,
-        })];
+    internal static Item? RollJewel(UniqueCatalog catalog, int level, Random rng)
+    {
+        var def = catalog.All.FirstOrDefault(d => d.Name == TwwtName && d.BaseTypeId == TwwtBase);
+        return def != null && level >= (def.MinDropLevel ?? 0) ? catalog.Create(def, rng) : null;
+    }
 
     public static void MakeCharmsMagic(List<ItemDrops.Drop> drops, ItemRolls rolls, Random rng, bool twoModifiers = true)
     {

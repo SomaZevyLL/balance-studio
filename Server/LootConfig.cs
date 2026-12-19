@@ -154,6 +154,8 @@ public sealed record LootBalanceConfig
     public Dictionary<string, UniqueSourceWeights> UniqueWeights { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Optional Full Stack Drops rules (all groups off by default).</summary>
     public FullStackDropsConfig FullStackDrops { get; init; } = new();
+    /// <summary>Optional server-side loot anti-clutter rules (all off by default).</summary>
+    public LootAntiClutterConfig AntiClutter { get; init; } = new();
 
     [JsonIgnore]
     public bool IsEmpty =>
@@ -165,5 +167,6 @@ public sealed record LootBalanceConfig
         && (TierBoosts is null || TierBoosts.IsDefault)
         && (ItemWeights is null || ItemWeights.Count == 0)
         && (UniqueWeights is null || UniqueWeights.Count == 0)
-        && (FullStackDrops is null || FullStackDrops.IsEmpty);
+        && (FullStackDrops is null || FullStackDrops.IsEmpty)
+        && (AntiClutter is null || AntiClutter.IsEmpty);
 }

@@ -121,8 +121,8 @@ async function main() {
         stackedDeck: { enabled: false, useLootWeights: false, rareCards: { maxBaseWeight: 100, multiplier: 1 } }
       };
       mockAfflictionConfig = {
-        enabled: false, enableTWWT: true, twwtDropWeight: 0.0605, twwtDropChance: 0.0002, twwtMinAreaLevel: 0,
-        enableCharms: true, charmDropRate: 0.002, charmMinAreaLevel: 0, charmTwoModifiers: true, excludeInertModifiers: true,
+        enabled: false, enableTWWT: true, twwtDropWeight: 0.0605, twwtDropChance: 0.02, twwtMinAreaLevel: 80,
+        enableCharms: true, charmDropRate: 0.001, charmMinAreaLevel: 68, charmTwoModifiers: true, excludeInertModifiers: true,
         huntress: true, wildwoodCommand: false, forestTrials: true, forestOverride: true, forestCampaign: false, forestMinLevel: 68, forestChancePct: 25, globalCharms: true, forestCharmChancePct: 25
       };
       mockFastCampaignConfig = { enabled: false, experience: 5, speed: 50 };

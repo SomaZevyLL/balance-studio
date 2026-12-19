@@ -97,9 +97,9 @@ public sealed class UniqueBalanceHooks : IDisposable
             double? effectiveDropWeight, effectiveRuthlessWeight;
             if (affliction is not null)
             {
-                // Preserve edited affixes. Affliction supplies eligibility and the base weight for both modes.
+                // Keep edited affixes available for boss rewards only.
                 def = AfflictionEngine.Twwt(def ?? AfflictionEngine.Stock, affliction);
-                effectiveDropWeight = effectiveRuthlessWeight = TwwtWeight(affliction, snap.Loot);
+                effectiveDropWeight = effectiveRuthlessWeight = 0;
             }
             else
             {
@@ -128,9 +128,6 @@ public sealed class UniqueBalanceHooks : IDisposable
         // so always pass Ruthless's own weight whenever Normal is overridden.
         return (norm ?? (baseN > 0 ? baseN : (double?)null), ruth ?? baseR);
     }
-
-    internal static double TwwtWeight(AfflictionConfig affliction, LootBalanceConfig loot) =>
-        GlobalWeight(TwwtKey, affliction.TwwtDropWeight, loot) ?? affliction.TwwtDropWeight;
 
     internal static double? GlobalWeight(string key, double stock, LootBalanceConfig cfg)
     {

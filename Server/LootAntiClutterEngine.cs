@@ -1,0 +1,476 @@
+using System.Collections.Frozen;
+using System.Runtime.CompilerServices;
+using GameServer.Core;
+using GameServer.Core.Protocol.Instance;
+
+namespace BalanceStudio;
+
+/// <summary>
+/// Server-side loot anti-clutter engine:
+/// 1) Merges small currency and scrolls via a deterministic per-area/per-item accumulator (EV = 1.0, clamped to MaxStack),
+///    skipping items governed by active Full Stack Drops rules and never touching high-value currency.
+/// 2) Optionally removes ground drops hidden by Loot Filter Studio rules before a WorldItem spawns,
+///    protected by strict safety guards.
+/// Both subfeatures are off by default with zero allocations on the disabled fast path.
+/// </summary>
+public sealed class LootAntiClutterEngine : IDisposable
+{
+    static readonly object SuppressedMarker = new();
+
+    // Verified against BaseItemTypes in client.db.
+    internal static readonly FrozenSet<string> ScrollIds = new[]
+    {
+        "Metadata/Items/Currency/CurrencyIdentification", // Scroll of Wisdom
+        "Metadata/Items/Currency/CurrencyPortal",         // Portal Scroll
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    // Common small orbs, quality currency, and low-value shards verified against BaseItemTypes in client.db.
+    // Strictly excludes high-value currency (Chaos, Regal, Vaal, Blessed, Chisel, GCP, Unmaking, Ancient,
+    // Exalted, Divine, Annul, Fracturing, Sacred, Hinekora's Lock, Mirror, Veiled Chaos/Exalted, etc.)
+    // and high-value shards (Chaos, Regal, Exalted, Annulment, Ancient, Fracturing, Mirror).
+    internal static readonly FrozenSet<string> BasicCurrencyIds = new[]
+    {
+        "Metadata/Items/Currency/CurrencyUpgradeToMagic",                // Orb of Transmutation
+        "Metadata/Items/Currency/CurrencyAddModToMagic",                 // Orb of Augmentation
+        "Metadata/Items/Currency/CurrencyRerollMagic",                   // Orb of Alteration
+        "Metadata/Items/Currency/CurrencyArmourQuality",                 // Armourer's Scrap
+        "Metadata/Items/Currency/CurrencyWeaponQuality",                 // Blacksmith's Whetstone
+        "Metadata/Items/Currency/CurrencyFlaskQuality",                  // Glassblower's Bauble
+        "Metadata/Items/Currency/CurrencyRerollSocketNumbers",           // Jeweller's Orb
+        "Metadata/Items/Currency/CurrencyRerollSocketColours",           // Chromatic Orb
+        "Metadata/Items/Currency/CurrencyUpgradeRandomly",               // Orb of Chance
+        "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSockets",    // Orb of Binding
+        "Metadata/Items/Currency/CurrencyStrongboxQuality",              // Engineer's Orb
+        "Metadata/Items/Currency/CurrencyUpgradeToRare",                 // Orb of Alchemy
+        "Metadata/Items/Currency/CurrencyRerollSocketLinks",             // Orb of Fusing
+        "Metadata/Items/Currency/CurrencyConvertToNormal",               // Orb of Scouring
+        "Metadata/Items/Currency/CurrencyPassiveRefund",                 // Orb of Regret
+        "Metadata/Items/Currency/CurrencyUpgradeToMagicShard",           // Transmutation Shard
+        "Metadata/Items/Currency/CurrencyRerollMagicShard",              // Alteration Shard
+        "Metadata/Items/Currency/CurrencyUpgradeToRareShard",            // Alchemy Shard
+        "Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSocketsShard", // Binding Shard
+        "Metadata/Items/Currency/CurrencyStrongboxQualityShard",         // Engineer's Shard
+        "Metadata/Items/Currency/CurrencyRerollMapTypeShard",            // Horizon Shard
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    internal sealed class AreaMergeState
+    {
+        readonly object _gate = new();
+        readonly Dictionary<uint, long> _pending = new();
+
+        /// <summary>
+        /// Accumulates incoming units for an item base hash and emits a merged stack once the buffer reaches mergeFactor.
+        /// Guarantees EV = 1.0 (zero units created or lost while buffered) and clamps each emitted stack to maxStack.
+        /// </summary>
+        internal (bool Suppress, ushort EmitStack) Apply(uint typeHash, ushort incoming, int mergeFactor, ushort maxStack)
+        {
+            int factor = Math.Clamp(mergeFactor, LootAntiClutterConfig.MinMergeFactor, LootAntiClutterConfig.MaxMergeFactor);
+            int cap = Math.Max(1, (int)maxStack);
+            int units = incoming == 0 ? 1 : incoming;
+
+            lock (_gate)
+            {
+                _pending.TryGetValue(typeHash, out long buffered);
+                // Pass through already-large stacks that fit in MaxStack when nothing is buffered.
+                if (buffered == 0 && units >= factor && units <= cap)
+                    return (false, (ushort)units);
+
+                long total = buffered + units;
+                if (total < factor)
+                {
+                    _pending[typeHash] = total;
+                    return (true, 0);
+                }
+
+                long emit = Math.Min(total, cap);
+                long remainder = total - emit;
+                if (remainder > 0) _pending[typeHash] = remainder;
+                else _pending.Remove(typeHash);
+                return (false, (ushort)emit);
+            }
+        }
+
+        internal long PendingOf(uint typeHash)
+        {
+            lock (_gate) return _pending.GetValueOrDefault(typeHash);
+        }
+    }
+
+    sealed record CachedEvaluator(
+        BalanceSnapshot Snapshot,
+        bool External,
+        object Data,
+        int Strictness,
+        bool UseBalance,
+        LootFilterConfig? CustomFilter,
+        LootFilterEngine Engine);
+
+    readonly BalanceStudioState _state;
+    readonly LootBalanceHooks _lootHooks;
+    readonly LootCatalogBridge _lootCatalog;
+    readonly GemCatalogBridge _gemCatalog;
+    readonly CosmeticsDropsEngine _cosmeticsDrops;
+    readonly Action<string> _log;
+    readonly Func<LootFilterConfig?>? _filterConfigProvider;
+
+    readonly List<IDisposable> _subscriptions = [];
+    readonly ConditionalWeakTable<object, AreaMergeState> _areaStates = new();
+    readonly ConditionalWeakTable<Item, object> _suppressedItems = new();
+    readonly object _evalGate = new();
+    CachedEvaluator? _cachedEvaluator;
+    Dictionary<string, int>? _mapTierCache;
+    ItemCatalog? _mapTierCatalog;
+    int _disposed;
+
+    internal LootAntiClutterEngine(
+        BalanceStudioState state,
+        LootBalanceHooks lootHooks,
+        LootCatalogBridge lootCatalog,
+        GemCatalogBridge gemCatalog,
+        CosmeticsDropsEngine cosmeticsDrops,
+        Action<string> log,
+        Func<LootFilterConfig?>? filterConfigProvider = null)
+    {
+        _state = state;
+        _lootHooks = lootHooks;
+        _lootCatalog = lootCatalog;
+        _gemCatalog = gemCatalog;
+        _cosmeticsDrops = cosmeticsDrops;
+        _log = log;
+        _filterConfigProvider = filterConfigProvider;
+    }
+
+    public void Register(string ownerId)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _subscriptions.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
+        _subscriptions.Add(GameEvents.GroundItemClaiming.Add(ownerId, OnGroundItemClaiming));
+    }
+
+    internal static bool IsEligibleForMerge(ItemCatalog.BaseType type, LootAntiClutterConfig cfg)
+    {
+        if (!cfg.MergeSmallCurrency || type.MaxStack <= 1 || type.Quest is not null) return false;
+        if (FullStackDropsEngine.IsGold(type) || FullStackDropsEngine.IsExcludedBase(type)) return false;
+
+        string id = type.Id ?? "";
+        if (cfg.MergeScrolls && ScrollIds.Contains(id)) return true;
+        if (cfg.MergeBasicCurrency && BasicCurrencyIds.Contains(id)) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// Returns true when Full Stack Drops actively governs this item (so merging skips it to avoid conflicting stack rules).
+    /// An explicit "0" per-item exclusion in Full Stack Drops returns false so merging may still handle it.
+    /// </summary>
+    internal static bool HasActiveFullStackRule(ItemCatalog.BaseType type, FullStackDropsConfig? fsCfg)
+    {
+        if (fsCfg is null || fsCfg.IsEmpty) return false;
+
+        if (fsCfg.Overrides is { Count: > 0 })
+        {
+            if (!string.IsNullOrEmpty(type.Name)
+                && fsCfg.Overrides.TryGetValue(type.Name, out var rawName)
+                && FullStackDropsConfig.TryParseOverride(rawName, out var ovName, FullStackDropsConfig.MaxItemStack))
+            {
+                return !ovName.Disabled;
+            }
+            if (!string.IsNullOrEmpty(type.Id)
+                && fsCfg.Overrides.TryGetValue(type.Id, out var rawId)
+                && FullStackDropsConfig.TryParseOverride(rawId, out var ovId, FullStackDropsConfig.MaxItemStack))
+            {
+                return !ovId.Disabled;
+            }
+        }
+
+        return fsCfg.Currency?.IsActive == true;
+    }
+
+    /// <summary>
+    /// Hard safety guards that unconditionally prevent deletion even at strictness S6.
+    /// Note: uniques disabled via loot weights are already converted to Rare before GroundItemClaiming runs.
+    /// </summary>
+    internal static bool IsProtectedFromDeletion(
+        Item item,
+        ItemCatalog.BaseType type,
+        bool playerDropped,
+        ItemCatalog? catalog = null)
+    {
+        if (playerDropped) return true;
+        if (type.Quest is not null || type.QuestContract is not null) return true;
+        if (FullStackDropsEngine.IsGold(type)) return true;
+
+        string cls = type.Class ?? "";
+        string id = type.Id ?? "";
+
+        if (cls.Equals("QuestItem", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("LabyrinthItem", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("LabyrinthMapItem", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("LabyrinthTrinket", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("VaultKey", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("HeistObjective", StringComparison.OrdinalIgnoreCase)
+            || id.Contains("/QuestItems/", StringComparison.OrdinalIgnoreCase)
+            || id.Contains("/Labyrinth/", StringComparison.OrdinalIgnoreCase)
+            || id.Contains("ReliquaryKey", StringComparison.OrdinalIgnoreCase)
+            || id.Contains("VaultKey", StringComparison.OrdinalIgnoreCase)
+            || id.Contains("OfferingToTheGoddess", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (cls.Equals("HeistContract", StringComparison.OrdinalIgnoreCase)
+            && id.Contains("Quest", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (item.Rarity == ItemRarity.Unique) return true;
+        if (item.Mirrored || item.FracturedCount > 0 || item.Synthesised) return true;
+
+        if (item.Links is { Count: > 0 } links)
+        {
+            for (int i = 0; i < links.Count; i++)
+                if (links[i] >= 6) return true;
+        }
+
+        if (cls is "Active Skill Gem" or "Support Skill Gem"
+            || id.Contains("/Gems/", StringComparison.OrdinalIgnoreCase))
+        {
+            if (item.Quality > 0
+                || item.GemExperience > 0
+                || item.GemVariant > 0
+                || item.Corrupted
+                || type.Name.StartsWith("Awakened ", StringComparison.OrdinalIgnoreCase)
+                || GemSources.IsRareDropOnlyGem(type)
+                || (catalog is not null && catalog.GemLevel(item) >= 18))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static FilterDrop BuildFilterDrop(Item item, ItemCatalog.BaseType type, int areaLevel, int mapTier = 0)
+    {
+        string className = type.ClassRow >= 0
+            ? ClientTables.TableOrNull("ItemClasses")?.Row(type.ClassRow)?.Get("Name") as string ?? type.Class
+            : type.Class;
+
+        int maxLinks = 0;
+        if (item.Links is { Count: > 0 } links)
+        {
+            for (int i = 0; i < links.Count; i++)
+                if (links[i] > maxLinks) maxLinks = links[i];
+        }
+        else if (item.Sockets.Count > 0)
+        {
+            maxLinks = 1;
+        }
+
+        return new FilterDrop(
+            type.Name,
+            className,
+            item.Rarity.ToString(),
+            item.ItemLevel,
+            areaLevel,
+            type.DropLevel,
+            item.Sockets.Count,
+            maxLinks,
+            item.Quality,
+            item.Corrupted,
+            item.FracturedCount > 0,
+            item.Synthesised,
+            Math.Max(1, (int)item.StackSize),
+            mapTier);
+    }
+
+    internal static LootFilterEngine BuildFilterEngine(
+        LootAntiClutterConfig cfg,
+        IEnumerable<FilterRow> rows,
+        LootFilterConfig? customFilter = null,
+        IReadOnlySet<string>? validBaseTypes = null)
+    {
+        var filterCfg = (customFilter ?? new LootFilterConfig()) with
+        {
+            Strictness = Math.Clamp(cfg.FilterStrictness, LootAntiClutterConfig.MinStrictness, LootAntiClutterConfig.MaxStrictness),
+            Balance = cfg.UseBalanceFilterWeights,
+        };
+        var prepared = LootFilterCatalog.Prepare(rows as List<FilterRow> ?? rows.ToList(), filterCfg);
+        return new LootFilterEngine(filterCfg, prepared, patch: null, validBaseTypes: validBaseTypes);
+    }
+
+    internal static bool ShouldDeleteByFilter(
+        LootFilterEngine engine,
+        Item item,
+        ItemCatalog.BaseType type,
+        int areaLevel,
+        bool playerDropped,
+        LootAntiClutterConfig cfg,
+        ItemCatalog? catalog = null,
+        int mapTier = 0)
+    {
+        if (!cfg.DeleteFilterHidden) return false;
+        if (areaLevel < cfg.DeleteMinAreaLevel) return false;
+        if (IsProtectedFromDeletion(item, type, playerDropped, catalog)) return false;
+
+        var drop = BuildFilterDrop(item, type, areaLevel, mapTier);
+        return !engine.EvaluateShow(drop);
+    }
+
+    int LookupMapTier(ItemCatalog.BaseType type, ItemCatalog? catalog)
+    {
+        if (catalog is null || type.Class is not ("Map" or "MapKey")) return 0;
+        var cache = Volatile.Read(ref _mapTierCache);
+        if (cache is null || !ReferenceEquals(_mapTierCatalog, catalog))
+        {
+            var next = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var m in catalog.MapStock)
+                next[m.Type.Id] = m.Tier;
+            _mapTierCatalog = catalog;
+            Volatile.Write(ref _mapTierCache, next);
+            cache = next;
+        }
+        return cache.GetValueOrDefault(type.Id);
+    }
+
+    static int AreaLevelOf(Player player) =>
+        Game.MapRunOf(player) is { Area.Level: > 0 } run
+            ? run.Area.Level
+            : ServerLevels.AreaLevel(player.Layout.Id);
+
+    LootFilterEngine GetEvaluator(BalanceSnapshot snap, LootAntiClutterConfig cfg)
+    {
+        bool external = AfflictionEngine.External;
+        var data = DropDataProvider.Default.Current;
+        var customFilter = _filterConfigProvider?.Invoke();
+        int strictness = Math.Clamp(cfg.FilterStrictness, LootAntiClutterConfig.MinStrictness, LootAntiClutterConfig.MaxStrictness);
+        bool useBalance = cfg.UseBalanceFilterWeights;
+
+        var cached = Volatile.Read(ref _cachedEvaluator);
+        if (cached is not null
+            && ReferenceEquals(cached.Snapshot.Loot, snap.Loot)
+            && ReferenceEquals(cached.Snapshot.Awakened, snap.Awakened)
+            && ReferenceEquals(cached.Snapshot.Affliction, snap.Affliction)
+            && ReferenceEquals(cached.Snapshot.Cosmetics.Drops, snap.Cosmetics.Drops)
+            && cached.External == external
+            && ReferenceEquals(cached.Data, data)
+            && cached.Strictness == strictness
+            && cached.UseBalance == useBalance
+            && ReferenceEquals(cached.CustomFilter, customFilter))
+        {
+            return cached.Engine;
+        }
+
+        lock (_evalGate)
+        {
+            cached = _cachedEvaluator;
+            if (cached is not null
+                && ReferenceEquals(cached.Snapshot.Loot, snap.Loot)
+                && ReferenceEquals(cached.Snapshot.Awakened, snap.Awakened)
+                && ReferenceEquals(cached.Snapshot.Affliction, snap.Affliction)
+                && ReferenceEquals(cached.Snapshot.Cosmetics.Drops, snap.Cosmetics.Drops)
+                && cached.External == external
+                && ReferenceEquals(cached.Data, data)
+                && cached.Strictness == strictness
+                && cached.UseBalance == useBalance
+                && ReferenceEquals(cached.CustomFilter, customFilter))
+            {
+                return cached.Engine;
+            }
+
+            var rows = LootFilterCatalog.Build(snap, _lootCatalog, _gemCatalog, _cosmeticsDrops);
+            var engine = BuildFilterEngine(cfg, rows, customFilter);
+            _cachedEvaluator = new CachedEvaluator(snap, external, data, strictness, useBalance, customFilter, engine);
+            return engine;
+        }
+    }
+
+    internal Item OnGroundItemPreparing(Player player, Item item)
+    {
+        var snap = _state.Current;
+        var cfg = snap.Loot.AntiClutter;
+        if (cfg is null || !cfg.MergeSmallCurrency) return item;
+
+        var catalog = Game.ItemsFor(player);
+        var type = catalog.ByHash(item.TypeHash);
+        if (type is null) return item;
+
+        int areaLevel = AreaLevelOf(player);
+        if (areaLevel < cfg.MinAreaLevel) return item;
+        if (!IsEligibleForMerge(type, cfg)) return item;
+        if (HasActiveFullStackRule(type, snap.Loot.FullStackDrops)) return item;
+        if (_lootHooks.IsItemBlocked(snap.Loot, type.Id)) return item;
+
+        // Do not buffer items that DeleteFilterHidden will immediately discard.
+        if (cfg.DeleteFilterHidden && areaLevel >= cfg.DeleteMinAreaLevel)
+        {
+            try
+            {
+                var evaluator = GetEvaluator(snap, cfg);
+                if (ShouldDeleteByFilter(evaluator, item, type, areaLevel, playerDropped: false, cfg, catalog, LookupMapTier(type, catalog)))
+                    return item;
+            }
+            catch (Exception ex)
+            {
+                _log($"[anti-clutter] filter evaluation failed: {ex.Message}");
+            }
+        }
+
+        object areaKey = (object?)player.Area ?? player;
+        var areaState = _areaStates.GetValue(areaKey, static _ => new AreaMergeState());
+        ushort incoming = item.StackSize == 0 ? (ushort)1 : item.StackSize;
+        var (suppress, emit) = areaState.Apply(item.TypeHash, incoming, cfg.MergeFactor, type.MaxStack);
+
+        if (suppress)
+        {
+            _suppressedItems.AddOrUpdate(item, SuppressedMarker);
+            return item;
+        }
+
+        return emit == incoming ? item : item with { StackSize = emit };
+    }
+
+    internal bool OnGroundItemClaiming(Player player, WorldItemObject ground)
+    {
+        var snap = _state.Current;
+        var cfg = snap.Loot.AntiClutter;
+        if (cfg is null || cfg.IsEmpty) return false;
+        if (ground.PlayerDropped) return false;
+
+        if (_suppressedItems.Remove(ground.Item) && cfg.MergeSmallCurrency)
+            return true;
+
+        if (!cfg.DeleteFilterHidden) return false;
+
+        var catalog = Game.ItemsFor(player);
+        var type = catalog.ByHash(ground.Item.TypeHash);
+        if (type is null) return false;
+
+        int areaLevel = AreaLevelOf(player);
+        if (areaLevel < cfg.DeleteMinAreaLevel) return false;
+        if (IsProtectedFromDeletion(ground.Item, type, ground.PlayerDropped, catalog)) return false;
+
+        try
+        {
+            var evaluator = GetEvaluator(snap, cfg);
+            return ShouldDeleteByFilter(evaluator, ground.Item, type, areaLevel, ground.PlayerDropped, cfg, catalog, LookupMapTier(type, catalog));
+        }
+        catch (Exception ex)
+        {
+            _log($"[anti-clutter] filter delete check failed: {ex.Message}");
+            return false;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        foreach (var sub in _subscriptions)
+        {
+            try { sub.Dispose(); }
+            catch { }
+        }
+        _subscriptions.Clear();
+        lock (_evalGate) _cachedEvaluator = null;
+    }
+}

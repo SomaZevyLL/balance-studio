@@ -1,0 +1,55 @@
+using System.Text.Json.Serialization;
+
+namespace BalanceStudio;
+
+public sealed record LootAntiClutterConfig
+{
+    public const int MinMergeFactor = 2;
+    public const int MaxMergeFactor = 20;
+    public const int DefaultMergeFactor = 5;
+
+    public const int MinStrictness = 0;
+    public const int MaxStrictness = 6;
+    public const int DefaultStrictness = 2;
+
+    public const int MinAreaLevelLimit = 0;
+    public const int MaxAreaLevelLimit = 100;
+    public const int DefaultMergeMinAreaLevel = 1;
+    public const int DefaultDeleteMinAreaLevel = 68;
+
+    // Block 1: merge small currency & scrolls into fewer, larger stacks (EV = 1.0).
+    public bool MergeSmallCurrency { get; init; } = false;
+    public int MergeFactor { get; init; } = DefaultMergeFactor;
+    public bool MergeScrolls { get; init; } = true;
+    public bool MergeBasicCurrency { get; init; } = true;
+    public int MinAreaLevel { get; init; } = DefaultMergeMinAreaLevel;
+
+    // Block 2: delete ground drops hidden by the active Loot Filter Studio configuration.
+    public bool DeleteFilterHidden { get; init; } = false;
+    public int FilterStrictness { get; init; } = DefaultStrictness;
+    public bool UseBalanceFilterWeights { get; init; } = true;
+    public int DeleteMinAreaLevel { get; init; } = DefaultDeleteMinAreaLevel;
+
+    [JsonIgnore]
+    public bool IsEmpty => !MergeSmallCurrency && !DeleteFilterHidden;
+
+    [JsonIgnore]
+    public int ActiveCount => (MergeSmallCurrency ? 1 : 0) + (DeleteFilterHidden ? 1 : 0);
+
+    public static LootAntiClutterConfig Normalize(LootAntiClutterConfig? cfg)
+    {
+        if (cfg is null) return new LootAntiClutterConfig();
+        return new LootAntiClutterConfig
+        {
+            MergeSmallCurrency = cfg.MergeSmallCurrency,
+            MergeFactor = Math.Clamp(cfg.MergeFactor, MinMergeFactor, MaxMergeFactor),
+            MergeScrolls = cfg.MergeScrolls,
+            MergeBasicCurrency = cfg.MergeBasicCurrency,
+            MinAreaLevel = Math.Clamp(cfg.MinAreaLevel, MinAreaLevelLimit, MaxAreaLevelLimit),
+            DeleteFilterHidden = cfg.DeleteFilterHidden,
+            FilterStrictness = Math.Clamp(cfg.FilterStrictness, MinStrictness, MaxStrictness),
+            UseBalanceFilterWeights = cfg.UseBalanceFilterWeights,
+            DeleteMinAreaLevel = Math.Clamp(cfg.DeleteMinAreaLevel, MinAreaLevelLimit, MaxAreaLevelLimit),
+        };
+    }
+}

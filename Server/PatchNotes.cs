@@ -265,8 +265,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         Group("awakened", L("Пробуждённые камни", "Awakened Gems"), "✦");
         Compare(new AwakenedDropConfig(), s.Awakened);
         Group("idols", L("Восстановленный контент · Идолы", "Restored Content · Idols"), "◈");
-        Compare(new IdolBalanceConfig(), s.Idols with { ModsById = new() });
-        foreach (var (id, mod) in s.Idols.ModsById.OrderBy(x => x.Key, StringComparer.Ordinal))
+        if (s.Idols.Enabled) Compare(new IdolBalanceConfig(), s.Idols with { ModsById = new() });
+        foreach (var (id, mod) in s.Idols.ModsById.Where(_ => s.Idols.Enabled).OrderBy(x => x.Key, StringComparer.Ordinal))
         {
             var source = idols?.ById(id);
             var name = source?.DefaultDescription ?? Words(id);
@@ -290,7 +290,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (paused)
             Sections[^1].Entries.Add(new("afflictionrelics", "—",
                 L("Встроенный модуль приостановлен", "Built-in module paused"), "neutral", null, ""));
-        else Compare(new AfflictionConfig(), s.Affliction);
+        else if (s.Affliction.Enabled) Compare(new AfflictionConfig(), s.Affliction);
         if (!paused && s.Affliction is { Enabled: true } aff)
         {
             string mode = aff.ForestTrials && aff.EnableCharms
@@ -308,7 +308,32 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     $"{aff.ForestCharmChancePct}%", "neutral", null, ""));
         }
         Group("loot", L("Награды и генератор лута", "Drops and Loot Generator"), "⚖");
-        Compare(new LootBalanceConfig(), s.Loot);
+        Compare(new LootBalanceConfig(), s.Loot with { AntiClutter = new LootAntiClutterConfig() });
+        if (s.Loot.AntiClutter is { IsEmpty: false } ac)
+        {
+            string acEntity = L("Анти-клаттер лута", "Loot Anti-Clutter");
+            if (ac.MergeSmallCurrency)
+            {
+                var scope = new List<string>(2);
+                if (ac.MergeScrolls) scope.Add(L("свитки", "scrolls"));
+                if (ac.MergeBasicCurrency) scope.Add(L("базовая валюта", "basic currency"));
+                string scopeTxt = scope.Count > 0 ? string.Join(" + ", scope) : L("выключено", "none");
+                string after = $"×{ac.MergeFactor} · {scopeTxt} · {L($"зона {ac.MinAreaLevel}+", $"area {ac.MinAreaLevel}+")}";
+                string lbl = L("Слияние мелкой валюты и свитков", "Merge Small Currency & Scrolls");
+                Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, acEntity));
+                AddAdmin("loot", "loot", "categories", "AntiClutter", $"{acEntity} · {lbl}", after, "new");
+            }
+            if (ac.DeleteFilterHidden)
+            {
+                string weightsTxt = ac.UseBalanceFilterWeights
+                    ? L("веса баланса", "balance weights")
+                    : L("ванильные веса", "stock weights");
+                string after = $"S{ac.FilterStrictness} · {weightsTxt} · {L($"зона {ac.DeleteMinAreaLevel}+", $"area {ac.DeleteMinAreaLevel}+")}";
+                string lbl = L("Удаление скрытого фильтром дропа", "Delete Filter-Hidden Drops");
+                Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, acEntity));
+                AddAdmin("loot", "loot", "categories", "AntiClutter", $"{acEntity} · {lbl}", after, "new");
+            }
+        }
         Group("exciting", L("Необычный и умный лут", "Exciting and Smart Loot"), "✧");
         Compare(new ExcitingBalanceConfig(), s.Exciting);
         Group("gamba", L("Азартные игры", "Gambling"), "⚄");

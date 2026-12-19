@@ -14,7 +14,8 @@ public sealed record StudioSubsystemState(
     bool FullStackDrops = false,
     bool AffixTierWindow = false,
     bool SuppressShroudWalker = false,
-    bool AutoOpenCampaignDoors = false)
+    bool AutoOpenCampaignDoors = false,
+    bool AntiClutterMerge = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         LootWeights: !snap.Loot.IsEmpty,
@@ -30,7 +31,8 @@ public sealed record StudioSubsystemState(
         FullStackDrops: !(snap.Loot.FullStackDrops?.IsEmpty ?? true),
         AffixTierWindow: snap.Exciting.AffixTierWindow.IsActive,
         SuppressShroudWalker: snap.EffectiveConvenience.SuppressShroudWalker,
-        AutoOpenCampaignDoors: snap.EffectiveConvenience.AutoOpenCampaignDoors);
+        AutoOpenCampaignDoors: snap.EffectiveConvenience.AutoOpenCampaignDoors,
+        AntiClutterMerge: snap.Loot.AntiClutter?.MergeSmallCurrency ?? false);
 
     public bool IsActive(string key) => key switch
     {
@@ -48,6 +50,7 @@ public sealed record StudioSubsystemState(
         "affixTierWindow" => AffixTierWindow,
         "suppressShroudWalker" => SuppressShroudWalker,
         "autoOpenCampaignDoors" => AutoOpenCampaignDoors,
+        "antiClutterMerge" => AntiClutterMerge,
         _ => false,
     };
 }
@@ -210,11 +213,11 @@ internal static class ModCompatibilityRegistry
             Category: "loot",
             ActiveSeverity: Conflict,
             InactiveSeverity: Info,
-            ActiveRu: "Обе системы управляют размерами стаков при выпадении предметов. Оставьте активным только встроенный модуль «Full Stack Drops» в Balance Studio или этот мод.",
-            ActiveEn: "Both modify drop stack sizes. Keep only Balance Studio's built-in Full Stack Drops or this mod active.",
-            InactiveRu: "Встроенный модуль «Full Stack Drops» в Balance Studio сейчас выключен; мод работает без конфликта за размеры стаков.",
-            InactiveEn: "Balance Studio's built-in Full Stack Drops is currently off; this mod runs without stack-size conflicts.",
-            Subsystems: ["fullStackDrops"],
+            ActiveRu: "Обе системы управляют размерами стаков при выпадении предметов (Full Stack Drops / слияние мелкой валюты). Оставьте активным только встроенный модуль в Balance Studio или этот мод.",
+            ActiveEn: "Both modify drop stack sizes (Full Stack Drops / small currency merging). Keep only Balance Studio's built-in subsystem or this mod active.",
+            InactiveRu: "Встроенные модули Full Stack Drops и слияния мелкой валюты сейчас выключены; мод работает без конфликта за размеры стаков.",
+            InactiveEn: "Balance Studio's built-in Full Stack Drops and small currency merging are currently off; this mod runs without stack-size conflicts.",
+            Subsystems: ["fullStackDrops", "antiClutterMerge"],
             PeerMods: []),
         new(
             ModId: "idols",

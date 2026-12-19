@@ -337,25 +337,28 @@ public sealed class IdolSystemService : IDisposable
             _ => 0,
         }), 1, 100);
 
-    internal static int RollCount(IdolBalanceConfig cfg, MonsterRarity rarity, double quantity, Random rng)
+    internal static double ExpectedCount(IdolBalanceConfig cfg, MonsterRarity rarity, double quantity)
     {
         if (!cfg.Enabled || cfg.DropRate <= 0 || quantity <= 0) return 0;
-        double chance = rarity switch
+        double weight = rarity switch
         {
-            MonsterRarity.Unique => 0.15,
-            MonsterRarity.Rare => 0.015,
-            MonsterRarity.Magic => 0.0035,
-            _ => 0.0012,
+            MonsterRarity.Unique => 1,
+            MonsterRarity.Rare => 0.125,
+            MonsterRarity.Magic => 0.005,
+            _ => 0,
         };
-        double expected = chance * cfg.DropRate * quantity;
-        if (expected >= 5) return 5;
+        return Math.Min(5, weight * cfg.DropRate);
+    }
+
+    internal static int RollCount(IdolBalanceConfig cfg, MonsterRarity rarity, double quantity, Random rng)
+    {
+        double expected = ExpectedCount(cfg, rarity, quantity);
         int whole = (int)expected;
-        return whole + (rng.NextDouble() < expected - whole ? 1 : 0);
+        return whole + (expected > whole && rng.NextDouble() < expected - whole ? 1 : 0);
     }
 
     internal Item? RollDroppedIdol(int itemLevel, double rarityMult, IdolBalanceConfig cfg, Random rng)
     {
-        // Unique Idol roll (default 1/50 = 0.02)
         if (cfg.UniqueDropChance > 0
             && _idolCatalog.UniqueIdols.Count > 0
             && rng.NextDouble() < cfg.UniqueDropChance)

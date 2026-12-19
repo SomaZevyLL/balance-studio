@@ -154,6 +154,38 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "POST" && path == "/api/loot/anticlutter/save")
+        {
+            LootAntiClutterConfig? req;
+            try { req = await ReadJsonAsync<LootAntiClutterConfig>(ctx).ConfigureAwait(false); }
+            catch (System.Text.Json.JsonException) { req = null; }
+            if (req is null)
+            {
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid_payload", Error = "Invalid payload" }).ConfigureAwait(false);
+                return true;
+            }
+            _state.SetLootAntiClutterConfig(req);
+            await WriteJsonAsync(ctx, 200, new
+            {
+                Ok = true,
+                Version = _state.Version,
+                AntiClutter = _state.Current.Loot.AntiClutter,
+            }).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "POST" && path == "/api/loot/anticlutter/reset")
+        {
+            _state.SetLootAntiClutterConfig(new LootAntiClutterConfig());
+            await WriteJsonAsync(ctx, 200, new
+            {
+                Ok = true,
+                Version = _state.Version,
+                AntiClutter = _state.Current.Loot.AntiClutter,
+            }).ConfigureAwait(false);
+            return true;
+        }
+
         if (method == "GET" && path == "/api/loot/tier-preview")
         {
             static double ParseD(string? s, double def) =>

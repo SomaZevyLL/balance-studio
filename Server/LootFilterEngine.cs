@@ -60,10 +60,33 @@ internal sealed class LootFilterEngine
     }
     static bool Match(FilterCondition c, FilterDrop d)
     {
-        var value = typeof(FilterDrop).GetProperty(c.Field)!.GetValue(d)!;
-        if (c.Op == "==") return value.ToString() == c.Value;
-        int diff = c.Field == "Rarity" ? Array.IndexOf(Rarities,value)-Array.IndexOf(Rarities,c.Value) : (int)value-int.Parse(c.Value);
-        return c.Op == ">=" ? diff >= 0 : diff <= 0;
+        if (c.Field == "Class") return d.Class == c.Value;
+        if (c.Field == "BaseType") return d.BaseType == c.Value;
+        if (c.Field == "Rarity")
+        {
+            if (c.Op == "==") return d.Rarity == c.Value;
+            int diff = Array.IndexOf(Rarities, d.Rarity) - Array.IndexOf(Rarities, c.Value);
+            return c.Op == ">=" ? diff >= 0 : diff <= 0;
+        }
+        if (c.Field is "Corrupted" or "FracturedItem" or "SynthesisedItem")
+        {
+            bool flag = c.Field switch { "Corrupted" => d.Corrupted, "FracturedItem" => d.FracturedItem, _ => d.SynthesisedItem };
+            return (flag ? "True" : "False") == c.Value;
+        }
+        int num = c.Field switch
+        {
+            "ItemLevel" => d.ItemLevel,
+            "AreaLevel" => d.AreaLevel,
+            "DropLevel" => d.DropLevel,
+            "Sockets" => d.Sockets,
+            "LinkedSockets" => d.LinkedSockets,
+            "Quality" => d.Quality,
+            "StackSize" => d.StackSize,
+            "MapTier" => d.MapTier,
+            _ => throw new InvalidDataException("filter_invalid"),
+        };
+        int target = int.Parse(c.Value);
+        return c.Op switch { "==" => num == target, ">=" => num >= target, "<=" => num <= target, _ => false };
     }
     static string Paint(FilterStyle s)
     {
@@ -161,9 +184,27 @@ internal sealed class LootFilterEngine
         if (patch==null) blocks.Add(new("Default",cfg.Visibility.GetValueOrDefault("default:4",cfg.Strictness==0),4,Look(cfg.Looks.GetValueOrDefault("default:4",styles[4])),[],[],"default"));
     }
 
+    Block FindBlock(FilterDrop drop)
+    {
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            var x = blocks[i];
+            if (x.Bases.Length > 0 && Array.IndexOf(x.Bases, drop.BaseType) < 0) continue;
+            bool ok = true;
+            for (int j = 0; j < x.Conditions.Length; j++)
+            {
+                if (!Match(x.Conditions[j], drop)) { ok = false; break; }
+            }
+            if (ok) return x;
+        }
+        return blocks[^1];
+    }
+
+    internal bool EvaluateShow(FilterDrop drop) => FindBlock(drop).Show;
+
     internal object Evaluate(FilterDrop drop)
     {
-        var b=blocks.First(x=>(x.Bases.Length==0 || x.Bases.Contains(drop.BaseType)) && x.Conditions.All(c=>Match(c,drop)));
+        var b = FindBlock(drop);
         var (baseTier, effectiveTier) = b.Reason != "custom" && dropTiers.TryGetValue((drop.BaseType, b.Name), out var shift)
             ? shift : (b.Tier, b.Tier);
         return new {Drop=drop,b.Show,b.Name,b.Tier,b.Style,b.Reason,baseTier,effectiveTier,tierShifted=baseTier!=effectiveTier};

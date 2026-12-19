@@ -345,11 +345,11 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
     makeMockEl('enabled', 'checkbox', 0, false),
     makeMockEl('enableTWWT', 'checkbox', 0, true),
     makeMockEl('twwtDropWeight', 'number', 0.0605, false),
-    makeMockEl('twwtDropChance', 'number', 0.02, false),
-    makeMockEl('twwtMinAreaLevel', 'number', 0, false),
+    makeMockEl('twwtDropChance', 'number', 2, false),
+    makeMockEl('twwtMinAreaLevel', 'number', 80, false),
     makeMockEl('enableCharms', 'checkbox', 0, true),
-    makeMockEl('charmDropRate', 'number', 0.2, false),
-    makeMockEl('charmMinAreaLevel', 'number', 0, false),
+    makeMockEl('charmDropRate', 'number', 0.1, false),
+    makeMockEl('charmMinAreaLevel', 'number', 68, false),
     makeMockEl('charmTwoModifiers', 'checkbox', 0, true),
     makeMockEl('excludeInertModifiers', 'checkbox', 0, true)
   ];
@@ -359,9 +359,9 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   });
   vm.runInContext(relics + '\nafflictionState = { config: { enabled: false }, originalActive: false }; applyLangAffliction();', affTestCtx);
   check(affDefaultEls.every(e => !e._classes.has('is-modified')), 'Affliction defaults must not have is-modified highlight');
-  affDefaultEls[2].valueAsNumber = 1;
+  affDefaultEls[3].valueAsNumber = 1;
   vm.runInContext('updateAfflictionHighlights();', affTestCtx);
-  check(affDefaultEls[2]._classes.has('is-modified') && !affDefaultEls[4]._classes.has('is-modified'), 'Affliction highlight must track only edited field');
+  check(affDefaultEls[3]._classes.has('is-modified') && !affDefaultEls[4]._classes.has('is-modified'), 'Affliction highlight must track only edited field');
 
   const fcClasses = { en: new Set(), xp: new Set(), spd: new Set() };
   const fcVals = { enabled: false, xp: 5, spd: 50 };

@@ -261,6 +261,8 @@ public sealed class LootBalanceHooks : IDisposable
         c.TierBoosts.RareUniques.Multiplier == 0 || c.UniqueWeights.Values.Any(w => w.GlobalFactor == 0),
         c.UniqueWeights.Values.Any(w => w.MonsterKillFactor == 0 || w.StrongboxFactor == 0 || w.ContainerFactor == 0)));
 
+    internal bool IsItemBlocked(LootBalanceConfig cfg, string id) => BlockedItem(cfg, id);
+
     bool BlockedItem(LootBalanceConfig cfg, string id) =>
         cfg.ItemWeights.TryGetValue(id, out double factor) && factor == 0 ||
         HasBlockedItemTier(cfg.TierBoosts) && _catalog.ItemById(id) is { } entry

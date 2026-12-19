@@ -93,8 +93,8 @@ function fillIdolConfigInputs(cfg) {
   $('iSysEnabled').checked = !!cfg.enabled;
   $('iSysAtlasTree').checked = cfg.enableAtlasTree !== false;
   $('iSysFaustus').checked = cfg.faustusGambleEnabled !== false;
-  $('iSysDropRate').value = cfg.dropRate ?? 1;
-  const uChance = typeof cfg.uniqueDropChance === 'number' ? cfg.uniqueDropChance : 0.02;
+  $('iSysDropRate').value = cfg.dropRate ?? 0.2;
+  const uChance = typeof cfg.uniqueDropChance === 'number' ? cfg.uniqueDropChance : 0.005;
   $('iSysUniqueChancePct').value = Number((uChance * 100).toFixed(2));
 
   const ms = cfg.mapScaling || {};
