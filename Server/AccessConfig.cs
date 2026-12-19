@@ -30,6 +30,7 @@ public sealed record AccessConfig
         "idols",
         "wildwood",
         "synth_reroll",
+        "harvest",
         "paragon",
         "claim",
         "bs_claim",

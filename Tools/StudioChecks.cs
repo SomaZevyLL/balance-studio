@@ -3737,6 +3737,7 @@ internal static class StudioChecks
         AffixTierWindowChecks(root);
         ConvenienceChecks(root);
         SmartIdentifyChecks(root);
+        ClassicHarvestChecks(root);
         GameData.Close();
     }
 
@@ -4550,6 +4551,333 @@ internal static class StudioChecks
         engine.Dispose();
         Check(GameEvents.GroundItemPreparing.All.Count() == prepBefore,
             "SmartIdentifyEngine.Dispose cleanly and idempotently unsubscribes");
+    }
+
+    static void ClassicHarvestChecks(string repoRoot)
+    {
+        var logs = new List<string>();
+        var defaultCfg = new ClassicHarvestConfig();
+        Check(!defaultCfg.Enabled && defaultCfg.IsEmpty && defaultCfg.IsDefault && !defaultCfg.IsActive
+            && defaultCfg.EnableAugment && defaultCfg.EnableRemove && defaultCfg.EnableRemoveAdd
+            && defaultCfg.EnableKeepPrefixesSuffixes && !defaultCfg.AllowInfluencedItems
+            && Math.Abs(defaultCfg.CostMultiplier - 1.0) < 1e-6 && defaultCfg.RespectMetamods,
+            "ClassicHarvestConfig neutral defaults");
+
+        var defaultCraft = new CraftingPoolsConfig();
+        Check(!defaultCraft.AnyActive && defaultCraft.IsDefault,
+            "CraftingPoolsConfig remains default with ClassicHarvest disabled");
+
+        // Backward compatibility with legacy balance-studio-crafting.json (omitted or null classicHarvest).
+        var oldJson = BalanceStudioState.NormalizeCrafting(
+            JsonSerializer.Deserialize<CraftingPoolsConfig>("""{"vaal":{"enabled":false}}""", new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var nullJson = BalanceStudioState.NormalizeCrafting(
+            JsonSerializer.Deserialize<CraftingPoolsConfig>("""{"classicHarvest":null}""", new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Check(oldJson.ClassicHarvest.IsEmpty && nullJson.ClassicHarvest.IsEmpty && oldJson.IsDefault && nullJson.IsDefault,
+            "ClassicHarvest legacy and null JSON backward compatibility");
+
+        // CostMultiplier normalization (0.1..10.0, NaN -> 1.0).
+        var lowMult = BalanceStudioState.NormalizeCrafting(new() { ClassicHarvest = new() { Enabled = true, CostMultiplier = 0.01 } }).ClassicHarvest;
+        var highMult = BalanceStudioState.NormalizeCrafting(new() { ClassicHarvest = new() { Enabled = true, CostMultiplier = 99.0 } }).ClassicHarvest;
+        var nanMult = BalanceStudioState.NormalizeCrafting(new() { ClassicHarvest = new() { Enabled = true, CostMultiplier = double.NaN } }).ClassicHarvest;
+        var midMult = BalanceStudioState.NormalizeCrafting(new() { ClassicHarvest = new() { Enabled = true, CostMultiplier = 2.35 } }).ClassicHarvest;
+        Check(Math.Abs(lowMult.CostMultiplier - 0.1) < 1e-6
+            && Math.Abs(highMult.CostMultiplier - 10.0) < 1e-6
+            && Math.Abs(nanMult.CostMultiplier - 1.0) < 1e-6
+            && Math.Abs(midMult.CostMultiplier - 2.35) < 1e-6,
+            "ClassicHarvest CostMultiplier clamps to [0.1..10.0] and rejects NaN");
+
+        var state = new BalanceStudioState(logs.Add);
+        var engine = new ClassicHarvestEngine(state, logs.Add);
+
+        // Native HarvestCraftOptions discovery: all 11 Augment* rows must exist in client.db.
+        var nativeAugs = engine.LoadNativeAugments();
+        Check(nativeAugs.Count == 11
+            && ClassicHarvestEngine.SupportedTags.All(t => nativeAugs.Any(r => r.Tag == t && r.LifeforceCost > 0 && r.SacredCost > 0)),
+            $"Expected all 11 native Augment* recipes in HarvestCraftOptions (got {nativeAugs.Count})");
+
+        var catalog = Program.Items;
+        var rolls = Program.Rolls;
+
+        // Cost scaling check across multipliers with minimum >= 1.
+        foreach (double m in new[] { 0.1, 0.5, 1.0, 2.5, 10.0 })
+        {
+            var augCosts = engine.ComputeCosts(catalog, ClassicHarvestKind.Augment, "fire", m);
+            var remCosts = engine.ComputeCosts(catalog, ClassicHarvestKind.Remove, "fire", m);
+            var raCosts = engine.ComputeCosts(catalog, ClassicHarvestKind.RemoveAdd, "fire", m);
+            var kpCosts = engine.ComputeCosts(catalog, ClassicHarvestKind.KeepPrefixes, null, m);
+            var ksCosts = engine.ComputeCosts(catalog, ClassicHarvestKind.KeepSuffixes, null, m);
+            Check(augCosts.Count == 2 && augCosts.All(c => c.Amount >= 1)
+                && remCosts.Count == 1 && remCosts.All(c => c.Amount >= 1)
+                && raCosts.Count == 2 && raCosts.All(c => c.Amount >= 1)
+                && kpCosts.Count == 1 && kpCosts.All(c => c.Amount >= 1)
+                && ksCosts.Count == 1 && ksCosts.All(c => c.Amount >= 1),
+                $"ClassicHarvest costs must resolve real currencies and stay >= 1 at x{m}");
+        }
+        var fireBase = engine.ComputeCosts(catalog, ClassicHarvestKind.Augment, "fire", 1.0);
+        var fireHalf = engine.ComputeCosts(catalog, ClassicHarvestKind.Augment, "fire", 0.5);
+        var fireDouble = engine.ComputeCosts(catalog, ClassicHarvestKind.Augment, "fire", 2.0);
+        Check(fireHalf[0].Amount == ClassicHarvestEngine.ScaleCost(fireBase[0].Amount, 0.5)
+            && fireDouble[0].Amount == fireBase[0].Amount * 2
+            && fireHalf[1].Amount >= 1,
+            "ClassicHarvest CostMultiplier scales Lifeforce accurately with minimum 1 for Sacred");
+
+        // Prepare real ring base and modifiers from ItemCatalog / ItemRolls.
+        var ring = catalog.All.First(b => b.Name == "Shadowed Ring" && ItemCrafter.Craftable(catalog, b));
+        var probe = ItemCatalog.Create(ring) with { Rarity = ItemRarity.Rare, ItemLevel = 84, Identified = true };
+        var pool = rolls.Pool(ring, probe).Select(p => p.Mod).Where(m => m.Domain == ring.ModDomain && !m.EssenceOnly).ToList();
+
+        ModCatalog.Mod PickPrefix(string statName, int tierFromTop = 0) =>
+            pool.Where(m => m.GenerationType == ItemRolls.Prefix && m.Stats.Any(s => s.Name == statName))
+                .OrderByDescending(m => m.Level)
+                .ElementAt(tierFromTop);
+
+        ModCatalog.Mod PickSuffix(string statName, int tierFromTop = 0) =>
+            pool.Where(m => m.GenerationType == ItemRolls.Suffix && m.Stats.Any(s => s.Name == statName))
+                .OrderByDescending(m => m.Level)
+                .ElementAt(tierFromTop);
+
+        var lifeT1 = PickPrefix("base_maximum_life", 0);
+        var lifeLow = PickPrefix("base_maximum_life", 4);
+        var manaT1 = PickPrefix("base_maximum_mana", 0);
+        var fireResT1 = PickSuffix("base_fire_damage_resistance_%", 0);
+        var coldResT1 = PickSuffix("base_cold_damage_resistance_%", 0);
+        var lightResT1 = PickSuffix("base_lightning_damage_resistance_%", 0);
+
+        var flatFirePrefix = pool.First(m => m.GenerationType == ItemRolls.Prefix && m.Tags.Contains("fire") && !m.Tags.Contains("life"));
+        var flatColdPrefix = pool.First(m => m.GenerationType == ItemRolls.Prefix && m.Tags.Contains("cold") && !m.Tags.Contains("life") && !m.Families.Intersect(flatFirePrefix.Families).Any());
+        var attackPrefix = pool.First(m => m.GenerationType == ItemRolls.Prefix && m.Tags.Contains("attack") && !m.Tags.Contains("fire") && !m.Tags.Contains("life") && !m.Families.Intersect(flatFirePrefix.Families).Any() && !m.Families.Intersect(flatColdPrefix.Families).Any());
+
+        var metaNoPre = catalog.Mods.All.First(m => m.Stats.Any(s => s.Id == Stat.ItemGenerationCannotChangePrefixes));
+        var metaNoSuf = catalog.Mods.All.First(m => m.Stats.Any(s => s.Id == Stat.ItemGenerationCannotChangeSuffixes));
+        var metaNoAtk = catalog.Mods.All.First(m => m.Stats.Any(s => s.Id == Stat.ItemGenerationCannotRollAttackAffixes));
+        var implicitMod = ItemCatalog.Create(ring).Mods.FirstOrDefault(m => m.Section == ModSection.Implicit)
+            ?? fireResT1.Roll(ModSection.Implicit, new Random(1));
+        var enchantMod = coldResT1.Roll(ModSection.Enchant, new Random(2));
+        var scourgeMod = lightResT1.Roll(ModSection.Scourge, new Random(3));
+
+        var onCfg = new ClassicHarvestConfig { Enabled = true };
+        var rng = new Random(20261219);
+
+        // Hard refusals: disabled, family disabled, corrupted, mirrored, unique, unidentified, normal.
+        var simpleRare = probe with
+        {
+            Mods = [implicitMod, lifeT1.Roll(ModSection.Explicit, rng), fireResT1.Roll(ModSection.Explicit, rng)],
+        };
+        Check(engine.TryCraft(catalog, rolls, simpleRare, ClassicHarvestKind.Augment, "cold", new ClassicHarvestConfig { Enabled = false }, rng).Item is null,
+            "Disabled ClassicHarvest refuses craft");
+        Check(engine.TryCraft(catalog, rolls, simpleRare, ClassicHarvestKind.Augment, "cold", onCfg with { EnableAugment = false }, rng).Item is null
+            && engine.TryCraft(catalog, rolls, simpleRare, ClassicHarvestKind.Remove, "life", onCfg with { EnableRemove = false }, rng).Item is null
+            && engine.TryCraft(catalog, rolls, simpleRare, ClassicHarvestKind.RemoveAdd, "fire", onCfg with { EnableRemoveAdd = false }, rng).Item is null
+            && engine.TryCraft(catalog, rolls, simpleRare, ClassicHarvestKind.KeepPrefixes, null, onCfg with { EnableKeepPrefixesSuffixes = false }, rng).Item is null
+            && engine.TryCraft(catalog, rolls, simpleRare, ClassicHarvestKind.KeepSuffixes, null, onCfg with { EnableKeepPrefixesSuffixes = false }, rng).Item is null,
+            "Each family toggle independently blocks its craft family");
+        Check(engine.TryCraft(catalog, rolls, simpleRare with { Corrupted = true }, ClassicHarvestKind.Augment, "cold", onCfg, rng).Item is null
+            && engine.TryCraft(catalog, rolls, simpleRare with { Mirrored = true }, ClassicHarvestKind.Augment, "cold", onCfg, rng).Item is null
+            && engine.TryCraft(catalog, rolls, simpleRare with { Rarity = ItemRarity.Unique }, ClassicHarvestKind.Augment, "cold", onCfg, rng).Item is null
+            && engine.TryCraft(catalog, rolls, simpleRare with { Identified = false }, ClassicHarvestKind.Augment, "cold", onCfg, rng).Item is null
+            && engine.TryCraft(catalog, rolls, simpleRare with { Rarity = ItemRarity.Normal, Mods = [] }, ClassicHarvestKind.Augment, "cold", onCfg, rng).Item is null,
+            "ClassicHarvest refuses corrupted, mirrored, unique, unidentified, and normal items");
+
+        // Augment: adds a modifier with requested tag, preserves existing non-explicit mods, refuses full 6-mod rare.
+        var augRes = engine.TryCraft(catalog, rolls, simpleRare, ClassicHarvestKind.Augment, "cold", onCfg, rng);
+        Check(augRes.Item is not null && augRes.Costs.Count == 2
+            && augRes.Item.Mods.Count == simpleRare.Mods.Count + 1
+            && augRes.Item.Mods.Any(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash)?.Tags.Contains("cold") == true),
+            "Augment adds a modifier with the requested tag and charges real Lifeforce");
+
+        var fullRare = probe with
+        {
+            Mods =
+            [
+                implicitMod,
+                lifeT1.Roll(ModSection.Explicit, rng),
+                manaT1.Roll(ModSection.Explicit, rng),
+                flatFirePrefix.Roll(ModSection.Explicit, rng),
+                fireResT1.Roll(ModSection.Explicit, rng),
+                coldResT1.Roll(ModSection.Explicit, rng),
+                lightResT1.Roll(ModSection.Explicit, rng),
+            ],
+        };
+        var fullRefusal = engine.TryCraft(catalog, rolls, fullRare, ClassicHarvestKind.Augment, "chaos", onCfg, rng);
+        Check(fullRefusal.Item is null && fullRefusal.Costs.Count == 0,
+            "Augment refuses full 3P/3S rare item without charging Lifeforce");
+
+        // Remove: removes ONLY a matching explicit tag, never Fractured / Implicit / Enchant / Scourge.
+        var protectedItem = probe with
+        {
+            FracturedCount = 1,
+            Mods =
+            [
+                implicitMod,
+                enchantMod,
+                scourgeMod,
+                lifeT1.Roll(ModSection.Explicit, rng), // fractured (index 0 among explicits)
+                fireResT1.Roll(ModSection.Explicit, rng),
+            ],
+        };
+        var remFracRefusal = engine.TryCraft(catalog, rolls, protectedItem, ClassicHarvestKind.Remove, "life", onCfg with { RespectMetamods = false }, rng);
+        Check(remFracRefusal.Item is null && remFracRefusal.Costs.Count == 0,
+            "Remove never deletes Fractured mod even when RespectMetamods is false");
+
+        var remFire = engine.TryCraft(catalog, rolls, protectedItem, ClassicHarvestKind.Remove, "fire", onCfg, rng);
+        Check(remFire.Item is not null
+            && remFire.Item.Mods.Any(m => m.Section == ModSection.Implicit)
+            && remFire.Item.Mods.Any(m => m.Section == ModSection.Enchant)
+            && remFire.Item.Mods.Any(m => m.Section == ModSection.Scourge)
+            && remFire.Item.Mods.Any(m => m.Section == ModSection.Explicit && m.Hash == lifeT1.Hash)
+            && remFire.Item.Mods.All(m => m.Section != ModSection.Explicit || m.Hash != fireResT1.Hash),
+            "Remove deletes only matching explicit tag and preserves Implicit/Enchant/Scourge/Fractured");
+
+        // RespectMetamods on Remove: Prefixes/Suffixes Cannot Be Changed & Cannot Roll Attack.
+        var lockedPreItem = probe with
+        {
+            Mods =
+            [
+                lifeT1.Roll(ModSection.Explicit, rng),
+                metaNoPre.Roll(ModSection.Explicit, rng),
+            ],
+        };
+        Check(engine.TryCraft(catalog, rolls, lockedPreItem, ClassicHarvestKind.Remove, "life", onCfg with { RespectMetamods = true }, rng).Item is null
+            && engine.TryCraft(catalog, rolls, lockedPreItem, ClassicHarvestKind.Remove, "life", onCfg with { RespectMetamods = false }, rng).Item is not null,
+            "RespectMetamods protects Prefixes Cannot Be Changed on Remove");
+
+        var lockedAtkItem = probe with
+        {
+            Mods =
+            [
+                attackPrefix.Roll(ModSection.Explicit, rng),
+                metaNoAtk.Roll(ModSection.Explicit, rng),
+            ],
+        };
+        Check(engine.TryCraft(catalog, rolls, lockedAtkItem, ClassicHarvestKind.Remove, "attack", onCfg with { RespectMetamods = true }, rng).Item is null
+            && engine.TryCraft(catalog, rolls, lockedAtkItem, ClassicHarvestKind.Remove, "attack", onCfg with { RespectMetamods = false }, rng).Item is not null,
+            "RespectMetamods protects Cannot Roll Attack Mods on Remove");
+
+        // Remove-Add: replaces a mod of the requested tag with another mod of the same tag.
+        var raItem = probe with
+        {
+            Mods =
+            [
+                implicitMod,
+                lifeT1.Roll(ModSection.Explicit, rng),
+                fireResT1.Roll(ModSection.Explicit, rng),
+            ],
+        };
+        var raRes = engine.TryCraft(catalog, rolls, raItem, ClassicHarvestKind.RemoveAdd, "fire", onCfg, rng);
+        Check(raRes.Item is not null && raRes.Costs.Count == 2
+            && raRes.Item.Mods.Count(m => m.Section == ModSection.Explicit) == 2
+            && raRes.Item.Mods.Any(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash)?.Tags.Contains("fire") == true)
+            && raRes.Item.Mods.Any(m => m.Section == ModSection.Explicit && m.Hash == lifeT1.Hash),
+            "Remove-Add replaces a modifier of the requested tag while keeping unrelated mods");
+        Check(engine.TryCraft(catalog, rolls, raItem, ClassicHarvestKind.RemoveAdd, "chaos", onCfg, rng).Item is null,
+            "Remove-Add refuses when no removable mod matches the requested tag");
+
+        // Keep Prefixes / Keep Suffixes.
+        var kpRes = engine.TryCraft(catalog, rolls, fullRare, ClassicHarvestKind.KeepPrefixes, null, onCfg, rng);
+        Check(kpRes.Item is not null && kpRes.Costs.Count == 1, "Keep Prefixes succeeds on rare item");
+        var origPrefixes = fullRare.Mods.Where(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash)?.GenerationType == ItemRolls.Prefix).Select(m => m.Hash).Order().ToList();
+        var newPrefixes = kpRes.Item!.Mods.Where(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash)?.GenerationType == ItemRolls.Prefix).Select(m => m.Hash).Order().ToList();
+        var newSuffixCount = kpRes.Item.Mods.Count(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash)?.GenerationType == ItemRolls.Suffix);
+        Check(origPrefixes.SequenceEqual(newPrefixes) && newSuffixCount is >= 1 and <= 3 && kpRes.Item.Mods.Any(m => m.Section == ModSection.Implicit),
+            "Keep Prefixes preserves all prefixes and implicit while rerolling suffixes within cap 1..3");
+
+        var ksRes = engine.TryCraft(catalog, rolls, fullRare, ClassicHarvestKind.KeepSuffixes, null, onCfg, rng);
+        Check(ksRes.Item is not null && ksRes.Costs.Count == 1, "Keep Suffixes succeeds on rare item");
+        var origSuffixes = fullRare.Mods.Where(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash)?.GenerationType == ItemRolls.Suffix).Select(m => m.Hash).Order().ToList();
+        var newSuffixes = ksRes.Item!.Mods.Where(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash)?.GenerationType == ItemRolls.Suffix).Select(m => m.Hash).Order().ToList();
+        var newPrefixCount = ksRes.Item.Mods.Count(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash)?.GenerationType == ItemRolls.Prefix);
+        Check(origSuffixes.SequenceEqual(newSuffixes) && newPrefixCount is >= 1 and <= 3,
+            "Keep Suffixes preserves all suffixes while rerolling prefixes within cap 1..3");
+
+        // AllowInfluencedItems toggle for Influenced & Synthesised items.
+        var influencedItem = simpleRare with { Influences = ItemInfluence.Shaper };
+        var synthItem = simpleRare with { Synthesised = true };
+        Check(engine.TryCraft(catalog, rolls, influencedItem, ClassicHarvestKind.Augment, "cold", onCfg with { AllowInfluencedItems = false }, rng).Item is null
+            && engine.TryCraft(catalog, rolls, synthItem, ClassicHarvestKind.Augment, "cold", onCfg with { AllowInfluencedItems = false }, rng).Item is null
+            && engine.TryCraft(catalog, rolls, influencedItem, ClassicHarvestKind.Augment, "cold", onCfg with { AllowInfluencedItems = true }, rng).Item is not null
+            && engine.TryCraft(catalog, rolls, synthItem, ClassicHarvestKind.Augment, "cold", onCfg with { AllowInfluencedItems = true }, rng).Item is not null,
+            "AllowInfluencedItems gates influenced and synthesised items cleanly");
+
+        // Cooperation with AffixTierWindowEngine: Keep Prefixes preserves low-tier prefix untouched while newly rolled suffixes obey T1-T2.
+        var tierWindow = new AffixTierWindowConfig { Enabled = true, MinItemLevel = 80, MinTier = 1, MaxTier = 2, ApplyToCrafting = true };
+        var lowPreRare = probe with
+        {
+            Mods =
+            [
+                lifeLow.Roll(ModSection.Explicit, rng),
+                fireResT1.Roll(ModSection.Explicit, rng),
+            ],
+        };
+        var kpWindowed = engine.TryCraft(catalog, rolls, lowPreRare, ClassicHarvestKind.KeepPrefixes, null, onCfg, rng, tierWindow);
+        Check(kpWindowed.Item is not null && kpWindowed.Item.Mods.Any(m => m.Hash == lifeLow.Hash),
+            "Keep Prefixes with AffixTierWindow keeps existing low-tier prefix untouched");
+        var pool84 = rolls.Pool(ring, lowPreRare);
+        foreach (var sm in kpWindowed.Item!.Mods.Where(m => m.Section == ModSection.Explicit && catalog.Mods.ByHash(m.Hash)?.GenerationType == ItemRolls.Suffix))
+        {
+            var mod = catalog.Mods.ByHash(sm.Hash)!;
+            int tier = AffixTierWindowEngine.TierOfMod(pool84, mod);
+            Check(tier is 0 or >= 1 and <= 2, $"Newly rolled suffix {mod.Id} obeys AffixTierWindow T1-T2 (got T{tier})");
+        }
+
+        // Neutral edits, PatchNotes (RU/EN, no Cyrillic in EN), ModCompatibilityRegistry, persistence round-trip, and idempotent Dispose.
+        var neutralSnap = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
+        var disabledEditedSnap = neutralSnap with
+        {
+            Crafting = new CraftingPoolsConfig { ClassicHarvest = new ClassicHarvestConfig { Enabled = false, CostMultiplier = 2.5 } },
+        };
+        var activeSnap = neutralSnap with
+        {
+            Crafting = new CraftingPoolsConfig { ClassicHarvest = new ClassicHarvestConfig { Enabled = true, CostMultiplier = 1.5, AllowInfluencedItems = true } },
+        };
+
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var offNotes = new PatchNotes(false, "Test", 1, webRoot);
+        offNotes.Build(disabledEditedSnap, new AccessConfig());
+        var activeNotesRu = new PatchNotes(true, "Test", 1, webRoot);
+        activeNotesRu.Build(activeSnap, new AccessConfig());
+        var activeNotesEn = new PatchNotes(false, "Test", 1, webRoot);
+        activeNotesEn.Build(activeSnap, new AccessConfig());
+
+        Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0
+            && RevisionHistoryService.CountActiveEdits(disabledEditedSnap) == 0
+            && RevisionHistoryService.CountActiveEdits(activeSnap) == 1,
+            "CountActiveEdits ignores disabled ClassicHarvest and counts enabled ClassicHarvest");
+        Check(offNotes.Sections.Count == 0
+            && activeNotesRu.Text.Contains("Жатвы", StringComparison.Ordinal)
+            && activeNotesEn.Text.Contains("Classic Harvest Crafting", StringComparison.Ordinal)
+            && !activeNotesEn.Text.Any(ch => ch is >= '\u0400' and <= '\u04FF'),
+            "ClassicHarvest PatchNotes emit RU/EN when enabled with zero Cyrillic in EN and stay empty when disabled");
+
+        var compatOff = ModCompatibilityRegistry.Evaluate(["harvestcrafts"], StudioSubsystemState.FromSnapshot(neutralSnap));
+        var compatOn = ModCompatibilityRegistry.Evaluate(["harvestcrafts"], StudioSubsystemState.FromSnapshot(activeSnap));
+        Check(compatOff.Detected.Single().Severity == ModCompatibilityRegistry.Info
+            && compatOn.Detected.Single().Severity == ModCompatibilityRegistry.Conflict,
+            "ModCompatibilityRegistry escalates harvestcrafts from info to conflict when ClassicHarvest is enabled");
+
+        var savedCrafting = state.Current.Crafting;
+        try
+        {
+            state.SetCraftingConfig(activeSnap.Crafting);
+            state.ReloadAllFromDisk();
+            Check(state.Current.Crafting.ClassicHarvest.Enabled
+                && Math.Abs(state.Current.Crafting.ClassicHarvest.CostMultiplier - 1.5) < 1e-6
+                && state.Current.Crafting.ClassicHarvest.AllowInfluencedItems,
+                "ClassicHarvest JSON round-trip via BalanceStudioState");
+        }
+        finally
+        {
+            state.SetCraftingConfig(savedCrafting);
+        }
+
+        engine.Dispose();
+        engine.Dispose();
+        Check(true, "ClassicHarvestEngine.Dispose is idempotent");
     }
 
     static void ConvenienceChecks(string repoRoot)

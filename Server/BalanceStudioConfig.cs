@@ -1537,12 +1537,29 @@ public sealed class BalanceStudioState
             ModOverrides = CleanPoolOverrides(b.ModOverrides),
         };
 
+        var ch = cfg.ClassicHarvest ?? new ClassicHarvestConfig();
+        double chMult = double.IsFinite(ch.CostMultiplier)
+            ? Math.Round(Math.Clamp(ch.CostMultiplier, 0.1, 10.0), 2)
+            : 1.0;
+        var cleanHarvest = new ClassicHarvestConfig
+        {
+            Enabled = ch.Enabled,
+            EnableAugment = ch.EnableAugment,
+            EnableRemove = ch.EnableRemove,
+            EnableRemoveAdd = ch.EnableRemoveAdd,
+            EnableKeepPrefixesSuffixes = ch.EnableKeepPrefixesSuffixes,
+            AllowInfluencedItems = ch.AllowInfluencedItems,
+            CostMultiplier = chMult,
+            RespectMetamods = ch.RespectMetamods,
+        };
+
         return new CraftingPoolsConfig
         {
             Vaal = cleanVaal,
             Synthesis = cleanSynth,
             Pools = cleanPools,
             Bench = cleanBench,
+            ClassicHarvest = cleanHarvest,
         };
     }
 

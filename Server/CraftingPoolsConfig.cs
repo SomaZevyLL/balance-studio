@@ -233,24 +233,60 @@ public sealed record BenchConfig
         && (ModOverrides is null || ModOverrides.Count == 0);
 }
 
+public sealed record ClassicHarvestConfig
+{
+    public bool Enabled { get; init; } = false;
+    public bool EnableAugment { get; init; } = true;
+    public bool EnableRemove { get; init; } = true;
+    public bool EnableRemoveAdd { get; init; } = true;
+    public bool EnableKeepPrefixesSuffixes { get; init; } = true;
+    public bool AllowInfluencedItems { get; init; } = false;
+    public double CostMultiplier { get; init; } = 1.0;
+    public bool RespectMetamods { get; init; } = true;
+
+    [JsonIgnore]
+    public bool HasAnyFamilyEnabled =>
+        EnableAugment || EnableRemove || EnableRemoveAdd || EnableKeepPrefixesSuffixes;
+
+    [JsonIgnore]
+    public bool IsActive => Enabled && HasAnyFamilyEnabled;
+
+    [JsonIgnore]
+    public bool IsEmpty =>
+        !Enabled
+        && EnableAugment
+        && EnableRemove
+        && EnableRemoveAdd
+        && EnableKeepPrefixesSuffixes
+        && !AllowInfluencedItems
+        && Math.Abs(CostMultiplier - 1.0) < 1e-6
+        && RespectMetamods;
+
+    [JsonIgnore]
+    public bool IsDefault => IsEmpty;
+}
+
 public sealed record CraftingPoolsConfig
 {
     public VaalCorruptionConfig Vaal { get; init; } = new();
     public SynthesisConfig Synthesis { get; init; } = new();
     public CraftPoolsConfig Pools { get; init; } = new();
     public BenchConfig Bench { get; init; } = new();
+    public ClassicHarvestConfig ClassicHarvest { get; init; } = new();
 
     [JsonIgnore]
     public bool AnyActive =>
         (Vaal?.Enabled ?? false)
         || (Synthesis?.Enabled ?? false)
         || (Pools?.Enabled ?? false)
-        || (Bench?.Enabled ?? false);
+        || (Bench?.Enabled ?? false)
+        || (ClassicHarvest?.Enabled ?? false);
 
     [JsonIgnore]
     public bool IsDefault =>
         (Vaal is null || Vaal.IsDefault)
         && (Synthesis is null || Synthesis.IsDefault)
         && (Pools is null || Pools.IsDefault)
-        && (Bench is null || Bench.IsDefault);
+        && (Bench is null || Bench.IsDefault)
+        && (ClassicHarvest is null || ClassicHarvest.IsDefault);
 }

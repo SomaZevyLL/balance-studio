@@ -214,7 +214,15 @@ public sealed class RevisionHistoryService
         }
 
         if (snap.HasAnyCosmeticsOverrides) total++;
-        if (snap.HasAnyCraftingOverrides) total++;
+        if (snap.HasAnyCraftingOverrides)
+        {
+            int craftEdits = (snap.Crafting.Vaal.Enabled ? 1 : 0)
+                + (snap.Crafting.Synthesis.Enabled ? 1 : 0)
+                + (snap.Crafting.Pools.Enabled ? 1 : 0)
+                + (snap.Crafting.Bench.Enabled ? 1 : 0)
+                + (snap.Crafting.ClassicHarvest.Enabled ? 1 : 0);
+            total += craftEdits > 0 ? craftEdits : 1;
+        }
         if (snap.HasAnyLeaguesOverrides)
         {
             int leagueItems = snap.Leagues.Values.Count + snap.Leagues.CustomMapStats.Count;

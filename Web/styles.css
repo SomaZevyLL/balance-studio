@@ -8324,3 +8324,85 @@ body[data-density="compact"] #groupLoot .loot-cat-row td {
     gap: 4px;
   }
 }
+
+/* === CLASSIC HARVEST CRAFTING CARD (TOKEN-ONLY) === */
+#craftingClassicHarvestCard .craft-harvest-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+#craftingClassicHarvestCard .craft-harvest-title {
+  margin: 0;
+  font-size: 15px;
+  color: var(--accent);
+}
+#craftingClassicHarvestCard .craft-harvest-desc {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+#craftingClassicHarvestCard .craft-harvest-master {
+  font-weight: 600;
+}
+#craftingClassicHarvestCard .craft-harvest-families {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+#craftingClassicHarvestCard .craft-harvest-chip {
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+#craftingClassicHarvestCard .craft-harvest-rules {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+#craftingClassicHarvestCard .craft-harvest-cost-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+#craftingClassicHarvestCard .craft-harvest-cost-ctrl {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#craftingClassicHarvestCard .craft-harvest-slider {
+  flex: 1;
+  min-width: 90px;
+  accent-color: var(--accent);
+}
+#craftingClassicHarvestCard .craft-harvest-num {
+  width: 78px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#craftingClassicHarvestCard .craft-harvest-note {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--muted);
+}
+@media (max-width: 960px) {
+  #craftingClassicHarvestCard .craft-harvest-rules {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 680px) {
+  #craftingClassicHarvestCard .craft-harvest-families {
+    grid-template-columns: 1fr;
+  }
+}

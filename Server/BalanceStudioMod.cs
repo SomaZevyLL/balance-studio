@@ -20,6 +20,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     PetAutoLootEngine? _petAutoLoot;
     ModCatalogBridge? _modBridge;
     CraftingPoolsEngine? _craftingEngine;
+    ClassicHarvestEngine? _classicHarvest;
     VaalCorruptionEngine? _vaalEngine;
     SynthesisEngine? _synthEngine;
     SystemSettingsCoordinator? _settingsCoordinator;
@@ -105,6 +106,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _craftingEngine = new CraftingPoolsEngine(state, _modBridge, mod.Log);
         mod.Lifetime.Own(_craftingEngine);
         _craftingEngine.Register(id);
+
+        _classicHarvest = new ClassicHarvestEngine(state, mod.Log);
+        mod.Lifetime.Own(_classicHarvest);
+        _classicHarvest.Register(id);
 
         _vaalEngine = new VaalCorruptionEngine(state, _modBridge, mod.Log);
         mod.Lifetime.Own(_vaalEngine);

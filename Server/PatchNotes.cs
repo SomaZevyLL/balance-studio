@@ -353,7 +353,23 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         Group("gamba", L("Азартные игры", "Gambling"), "⚄");
         Compare(new GambaBalanceConfig(), s.Gamba);
         Group("crafting", L("Изменения крафта", "Crafting Changes"), "⚒");
-        Compare(new CraftingPoolsConfig(), s.Crafting);
+        Compare(new CraftingPoolsConfig(), s.Crafting with { ClassicHarvest = new ClassicHarvestConfig() });
+        if (s.Crafting.ClassicHarvest is { Enabled: true } harvest)
+        {
+            string chEntity = L("Классический крафт Жатвы", "Classic Harvest Crafting");
+            var fams = new List<string>(4);
+            if (harvest.EnableAugment) fams.Add("Augment");
+            if (harvest.EnableRemove) fams.Add("Remove");
+            if (harvest.EnableRemoveAdd) fams.Add("Remove-Add");
+            if (harvest.EnableKeepPrefixesSuffixes) fams.Add("Keep Pre/Suf");
+            string famText = fams.Count > 0 ? string.Join(", ", fams) : L("нет", "none");
+            string infText = harvest.AllowInfluencedItems ? L("влияния: разрешены", "influenced: allowed") : L("влияния: запрещены", "influenced: blocked");
+            string metaText = harvest.RespectMetamods ? L("метамоды: учёт", "metamods: respected") : L("метамоды: игнор", "metamods: ignored");
+            string after = $"{famText} · ×{harvest.CostMultiplier:0.##} · {infText} · {metaText}";
+            string lbl = L("Рецепты за Lifeforce", "Lifeforce recipes");
+            Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, chEntity));
+            AddAdmin("crafting", "crafting", "bench", "ClassicHarvest", $"{chEntity} · {lbl}", after, "new");
+        }
         Group("leagues", L("Лиговые механики", "League Mechanics"), "✵");
         Compare(new LeagueMechanicsConfig(), s.Leagues);
         Group("difficulty", L("Баланс монстров", "Monster Balance"), "☠");
@@ -968,6 +984,14 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "CardsPerAffix" => "Карты гаданий за свойство",
             "CardWeights" => "Веса карт гаданий",
             "Chance" => "Шанс",
+            "ClassicHarvest" => "Классическая Жатва",
+            "AllowInfluencedItems" => "Предметы с влиянием",
+            "CostMultiplier" => "Множитель цены Lifeforce",
+            "EnableAugment" => "Добавление по тегу (Augment)",
+            "EnableKeepPrefixesSuffixes" => "Сохранение префиксов и суффиксов",
+            "EnableRemove" => "Удаление по тегу (Remove)",
+            "EnableRemoveAdd" => "Замена по тегу (Remove-Add)",
+            "RespectMetamods" => "Учёт метамодов",
             "ChanceOne" => "Шанс одного свойства",
             "ChanceOneIn" => "Шанс (1 из)",
             "ChanceThree" => "Шанс трёх свойств",

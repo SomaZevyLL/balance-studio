@@ -3154,6 +3154,70 @@
         <div id="cBenchHonestNote" style="margin-top:12px;padding:10px 12px;border-radius:8px;border:1px solid var(--border-hi);background:var(--panel2);font-size:12px;color:var(--muted)"></div>
       </div>
 
+      <div class="card" id="craftingClassicHarvestCard">
+        <div class="craft-harvest-head">
+          <div>
+            <h3 id="lblCHarvestTitle" class="craft-harvest-title"></h3>
+            <div id="hlpCHarvestDesc" class="craft-harvest-desc"></div>
+          </div>
+          <label class="chk-label craft-harvest-master">
+            <input type="checkbox" class="bs-toggle" id="cHarvestEnabled">
+            <span id="lblCHarvestEnabled"></span>
+          </label>
+        </div>
+
+        <div id="cHarvestControlsWrap" class="craft-harvest-body">
+          <div class="craft-harvest-families">
+            <label class="chk-label craft-harvest-chip">
+              <input type="checkbox" class="bs-toggle" id="cHarvestAugment" checked>
+              <span id="lblCHarvestAugment"></span>
+            </label>
+            <label class="chk-label craft-harvest-chip">
+              <input type="checkbox" class="bs-toggle" id="cHarvestRemove" checked>
+              <span id="lblCHarvestRemove"></span>
+            </label>
+            <label class="chk-label craft-harvest-chip">
+              <input type="checkbox" class="bs-toggle" id="cHarvestRemoveAdd" checked>
+              <span id="lblCHarvestRemoveAdd"></span>
+            </label>
+            <label class="chk-label craft-harvest-chip">
+              <input type="checkbox" class="bs-toggle" id="cHarvestKeepPreSuf" checked>
+              <span id="lblCHarvestKeepPreSuf"></span>
+            </label>
+          </div>
+
+          <div class="craft-harvest-rules">
+            <div class="field">
+              <label id="lblCHarvestAllowInfluenced"></label>
+              <label class="chk-label u-mt-4">
+                <input type="checkbox" class="bs-toggle" id="cHarvestAllowInfluenced">
+                <span id="hlpCHarvestAllowInfluenced"></span>
+              </label>
+            </div>
+            <div class="field">
+              <label id="lblCHarvestRespectMetamods"></label>
+              <label class="chk-label u-mt-4">
+                <input type="checkbox" class="bs-toggle" id="cHarvestRespectMetamods" checked>
+                <span id="hlpCHarvestRespectMetamods"></span>
+              </label>
+            </div>
+            <div class="field">
+              <div class="craft-harvest-cost-head">
+                <label id="lblCHarvestCostMult" for="cHarvestCostMult"></label>
+                <span id="cHarvestCostBadge" class="badge craft-count-badge">×1.0</span>
+              </div>
+              <div class="craft-harvest-cost-ctrl">
+                <input type="range" id="cHarvestCostMultRange" min="0.1" max="10" step="0.1" value="1" class="craft-harvest-slider">
+                <input type="number" id="cHarvestCostMult" min="0.1" max="10" step="0.05" value="1" class="craft-harvest-num">
+              </div>
+              <small id="hlpCHarvestCostMult"></small>
+            </div>
+          </div>
+        </div>
+
+        <div id="cHarvestHonestNote" class="craft-harvest-note"></div>
+      </div>
+
       <div class="card">
         <h3 id="lblCBenchOvTitle" style="margin:0 0 8px;font-size:14px;color:var(--accent)"></h3>
         <div id="cBenchOverridesList"></div>

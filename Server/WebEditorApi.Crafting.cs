@@ -176,6 +176,7 @@ public sealed partial class WebEditorServer
             SynthInjectedEnriched = cfg.Synthesis.InjectedMods.Select(EnrichInjected).ToList(),
             PoolsRulesEnriched = cfg.Pools.Rules.Select(EnrichPoolRule).ToList(),
             BenchOverridesEnriched = cfg.Bench.ModOverrides.Select(EnrichOverride).ToList(),
+            ClassicHarvestMeta = ClassicHarvestEngine.BuildUiMetadata(),
         };
     }
 
@@ -478,6 +479,22 @@ public sealed partial class WebEditorServer
                 ? $"• Станок крафта (Bench): ВКЛ ({(parts.Count > 0 ? string.Join(", ", parts) : "активен")})"
                 : $"• Crafting Bench: ON ({(parts.Count > 0 ? string.Join(", ", parts) : "active")})");
         }
+
+        if (cfg.ClassicHarvest.Enabled)
+        {
+            var ch = cfg.ClassicHarvest;
+            var fams = new List<string>(4);
+            if (ch.EnableAugment) fams.Add("Augment");
+            if (ch.EnableRemove) fams.Add("Remove");
+            if (ch.EnableRemoveAdd) fams.Add("Remove-Add");
+            if (ch.EnableKeepPrefixesSuffixes) fams.Add("Keep Pre/Suf");
+            string famText = fams.Count > 0 ? string.Join(", ", fams) : (ru ? "нет" : "none");
+            string infText = ch.AllowInfluencedItems ? (ru ? "влияния: да" : "influenced: allowed") : (ru ? "влияния: нет" : "influenced: blocked");
+            string metaText = ch.RespectMetamods ? (ru ? "метамоды: да" : "metamods: respected") : (ru ? "метамоды: игнор" : "metamods: ignored");
+            lines.Add(ru
+                ? $"• Классический крафт Жатвы: ВКЛ (семейства: {famText}, цена ×{ch.CostMultiplier:0.##}, {infText}, {metaText})"
+                : $"• Classic Harvest Crafting: ON (families: {famText}, cost ×{ch.CostMultiplier:0.##}, {infText}, {metaText})");
+        }
     }
 
     static ItemInfluence ParseInfluence(string? name) => (name ?? "none").Trim().ToLowerInvariant() switch
@@ -651,6 +668,22 @@ public sealed partial class WebEditorServer
             };
         }
 
+        object? classicHarvestOut = null;
+        if (cfg.ClassicHarvest.Enabled)
+        {
+            var ch = cfg.ClassicHarvest;
+            classicHarvestOut = new
+            {
+                ch.EnableAugment,
+                ch.EnableRemove,
+                ch.EnableRemoveAdd,
+                ch.EnableKeepPrefixesSuffixes,
+                ch.AllowInfluencedItems,
+                ch.CostMultiplier,
+                ch.RespectMetamods,
+            };
+        }
+
         return new
         {
             HasChanges = cfg.AnyActive,
@@ -659,6 +692,7 @@ public sealed partial class WebEditorServer
             Synthesis = synthOut,
             Pools = poolsOut,
             Bench = benchOut,
+            ClassicHarvest = classicHarvestOut,
         };
     }
 }

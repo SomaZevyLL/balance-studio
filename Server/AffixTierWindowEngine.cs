@@ -299,6 +299,25 @@ public sealed class AffixTierWindowEngine : IDisposable
         return ApplyCore(catalog, rolls, result, cfg, rng, onlyIndices);
     }
 
+    internal static Item ApplyToCraftedIndices(
+        ItemCatalog catalog,
+        ItemRolls rolls,
+        Item item,
+        AffixTierWindowConfig? cfg,
+        Random rng,
+        HashSet<int> onlyModIndices)
+    {
+        if (!IsSourceEnabled(cfg, AffixTierSource.Crafting) || onlyModIndices.Count == 0)
+            return item;
+        int minIlvl = Math.Clamp(cfg!.MinItemLevel, AffixTierWindowConfig.MinAllowedItemLevel, AffixTierWindowConfig.MaxAllowedItemLevel);
+        if (item.ItemLevel < minIlvl || item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare))
+            return item;
+        if (item.Corrupted || item.Mirrored || item.Vestigial)
+            return item;
+
+        return ApplyCore(catalog, rolls, item, cfg, rng, onlyModIndices);
+    }
+
     internal static Item ApplyToItem(
         ItemCatalog catalog,
         ItemRolls rolls,

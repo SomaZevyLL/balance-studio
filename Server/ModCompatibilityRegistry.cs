@@ -16,7 +16,8 @@ public sealed record StudioSubsystemState(
     bool SuppressShroudWalker = false,
     bool AutoOpenCampaignDoors = false,
     bool AntiClutterMerge = false,
-    bool SmartIdentify = false)
+    bool SmartIdentify = false,
+    bool ClassicHarvest = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         LootWeights: !snap.Loot.IsEmpty,
@@ -34,7 +35,8 @@ public sealed record StudioSubsystemState(
         SuppressShroudWalker: snap.EffectiveConvenience.SuppressShroudWalker,
         AutoOpenCampaignDoors: snap.EffectiveConvenience.AutoOpenCampaignDoors,
         AntiClutterMerge: snap.Loot.AntiClutter?.MergeSmallCurrency ?? false,
-        SmartIdentify: snap.Loot.SmartIdentify?.Enabled ?? false);
+        SmartIdentify: snap.Loot.SmartIdentify?.Enabled ?? false,
+        ClassicHarvest: snap.Crafting.ClassicHarvest?.Enabled ?? false);
 
     public bool IsActive(string key) => key switch
     {
@@ -54,6 +56,7 @@ public sealed record StudioSubsystemState(
         "autoOpenCampaignDoors" => AutoOpenCampaignDoors,
         "antiClutterMerge" => AntiClutterMerge,
         "smartIdentify" => SmartIdentify,
+        "classicHarvest" => ClassicHarvest,
         _ => false,
     };
 }
@@ -313,13 +316,13 @@ internal static class ModCompatibilityRegistry
         new(
             ModId: "harvestcrafts",
             Category: "crafting",
-            ActiveSeverity: Info,
+            ActiveSeverity: Conflict,
             InactiveSeverity: Info,
-            ActiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
-            ActiveEn: "No overlap with current Balance Studio subsystems.",
-            InactiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
-            InactiveEn: "No overlap with current Balance Studio subsystems.",
-            Subsystems: [],
+            ActiveRu: "Обе системы изменяют рецепты Жатвы на Horticrafting Station. Оставьте включённым только встроенный модуль «Классический крафт Жатвы» в Balance Studio или этот мод.",
+            ActiveEn: "Both modify Horticrafting Station recipes. Keep only Balance Studio's built-in Classic Harvest Crafting or this mod enabled.",
+            InactiveRu: "Встроенный «Классический крафт Жатвы» в Balance Studio сейчас выключен; мод работает без конфликта.",
+            InactiveEn: "Balance Studio's built-in Classic Harvest Crafting is currently off; this mod runs without conflict.",
+            Subsystems: ["classicHarvest"],
             PeerMods: []),
         new(
             ModId: "transmog-outfits",

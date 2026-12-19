@@ -592,7 +592,8 @@ public sealed partial class WebEditorServer
                 Crafting = (snap.Crafting.Vaal.Enabled ? 1 : 0)
                     + (snap.Crafting.Synthesis.Enabled ? 1 : 0)
                     + (snap.Crafting.Pools.Enabled ? 1 : 0)
-                    + (snap.Crafting.Bench.Enabled ? 1 : 0),
+                    + (snap.Crafting.Bench.Enabled ? 1 : 0)
+                    + (snap.Crafting.ClassicHarvest.Enabled ? 1 : 0),
                 Leagues = CountActiveLeagueGroups(snap.Leagues),
                 Difficulty = CountActiveDifficultyRules(new() { Monsters = snap.Difficulty.Monsters }),
                 Campaign = CountActiveDifficultyRules(new() { Campaign = snap.Difficulty.Campaign, Paragon = snap.Difficulty.Paragon })

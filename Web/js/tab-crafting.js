@@ -111,6 +111,20 @@ const CRAFT_I18N = {
     benchMult: 'Глобальный множитель роллов станка (×)',
     benchMultHlp: 'При ×1 диапазоны исходные. При ×1,25 числовые границы увеличены на 25 %. Флаги сохраняются.',
     benchHonestNote: 'Настройки меняют доступ к рецептам и числовые границы свойств. Стоимость в валюте, лимит нескольких свойств и формулы рекомбинатора остаются прежними.',
+    harvestTitle: 'Классический крафт Жатвы',
+    harvestDesc: 'Опциональные рецепты Augment, Remove, Remove-Add по тегам и Reforge Keep Prefixes / Keep Suffixes за реальный Lifeforce (Wild / Vivid / Primal + Sacred). По умолчанию выключено.',
+    harvestEnabled: 'Включить классическую Жатву',
+    harvestAug: 'Augment (добавить мод тега)',
+    harvestRem: 'Remove (удалить мод тега)',
+    harvestRemAdd: 'Remove-Add (заменить мод тега)',
+    harvestKeep: 'Keep Prefixes / Keep Suffixes',
+    harvestInf: 'Предметы с влиянием и Синтезом',
+    harvestInfHlp: 'Разрешить Augment / Remove / Remove-Add на influenced и synthesised предметах',
+    harvestMeta: 'Защита метамодов',
+    harvestMetaHlp: 'Уважать Prefixes/Suffixes Cannot Be Changed и Cannot Roll Attack/Caster; Fractured всегда защищены',
+    harvestCost: 'Множитель цены Lifeforce (×)',
+    harvestCostHlp: 'Диапазон 0.1–10.0. Итоговая стоимость каждого ресурса не ниже 1.',
+    harvestNote: 'В таблице клиента 3.29 присутствуют все 11 нативных рецептов Augment* (перехватываются на Horticrafting Station при включении). Remove, Remove-Add и Keep Prefixes/Suffixes доступны через команду /harvest для предмета в слоте станции или на курсоре.',
     benchOvTitle: 'Индивидуальные правки рецептов станка (Было → Стало)',
     benchBrowseTitle: 'Все свойства Станка крафта',
     benchSearchPh: 'Поиск станочного рецепта по названию или ID...',
@@ -263,6 +277,20 @@ const CRAFT_I18N = {
     benchMult: 'Global bench roll multiplier (×)',
     benchMultHlp: '1.0 = vanilla; 1.25 = +25% numeric Min..Max on all bench crafts (leaves binary flags intact)',
     benchHonestNote: 'These controls affect recipe access and numeric ranges. Currency costs, the crafted modifier limit and Recombinator formulas remain unchanged.',
+    harvestTitle: 'Classic Harvest Crafting',
+    harvestDesc: 'Optional tagged Augment, Remove, Remove-Add, and Reforge Keep Prefixes / Keep Suffixes crafts for real Lifeforce (Wild / Vivid / Primal + Sacred). Off by default.',
+    harvestEnabled: 'Enable Classic Harvest',
+    harvestAug: 'Augment (add tagged mod)',
+    harvestRem: 'Remove (remove tagged mod)',
+    harvestRemAdd: 'Remove-Add (replace tagged mod)',
+    harvestKeep: 'Keep Prefixes / Keep Suffixes',
+    harvestInf: 'Influenced & Synthesised items',
+    harvestInfHlp: 'Allow Augment / Remove / Remove-Add on influenced and synthesised items',
+    harvestMeta: 'Respect metamods',
+    harvestMetaHlp: 'Obey Prefixes/Suffixes Cannot Be Changed and Cannot Roll Attack/Caster; Fractured mods are always protected',
+    harvestCost: 'Lifeforce cost multiplier (×)',
+    harvestCostHlp: 'Range 0.1–10.0. Each required currency cost is clamped to at least 1.',
+    harvestNote: 'Client table 3.29 includes all 11 native Augment* options (intercepted on the Horticrafting Station when enabled). Remove, Remove-Add, and Keep Prefixes/Suffixes are available via /harvest on the station slot or cursor item.',
     benchOvTitle: 'Per-Recipe Bench Overrides (Before → After)',
     benchBrowseTitle: 'All Crafting Bench Mods (Domain 9)',
     benchSearchPh: 'Search bench craft (e.g. life, resistance, attack speed, craft)...',
@@ -408,6 +436,20 @@ function applyLangCrafting() {
   set('lblCBenchUnlock', t.benchUnlock); set('hlpCBenchUnlock', t.benchUnlockHlp);
   set('lblCBenchMult', t.benchMult); set('hlpCBenchMult', t.benchMultHlp);
   set('cBenchHonestNote', t.benchHonestNote);
+  set('lblCHarvestTitle', t.harvestTitle);
+  set('hlpCHarvestDesc', t.harvestDesc);
+  set('lblCHarvestEnabled', t.harvestEnabled);
+  set('lblCHarvestAugment', t.harvestAug);
+  set('lblCHarvestRemove', t.harvestRem);
+  set('lblCHarvestRemoveAdd', t.harvestRemAdd);
+  set('lblCHarvestKeepPreSuf', t.harvestKeep);
+  set('lblCHarvestAllowInfluenced', t.harvestInf);
+  set('hlpCHarvestAllowInfluenced', t.harvestInfHlp);
+  set('lblCHarvestRespectMetamods', t.harvestMeta);
+  set('hlpCHarvestRespectMetamods', t.harvestMetaHlp);
+  set('lblCHarvestCostMult', t.harvestCost);
+  set('hlpCHarvestCostMult', t.harvestCostHlp);
+  set('cHarvestHonestNote', t.harvestNote);
   set('lblCBenchOvTitle', t.benchOvTitle); set('lblCBenchBrowseTitle', t.benchBrowseTitle);
   if ($('cBenchSearchInput')) $('cBenchSearchInput').placeholder = t.benchSearchPh;
 
@@ -507,10 +549,35 @@ function wireCraftingEvents() {
     toast(CRAFT_T().toastPresetApplied);
   };
 
-  ['cVaalEnabled', 'cSynthEnabled', 'cSynthAllowUniques', 'cSynthAllowReroll', 'cPoolsEnabled', 'cBenchEnabled'].forEach(id => {
+  ['cVaalEnabled', 'cSynthEnabled', 'cSynthAllowUniques', 'cSynthAllowReroll', 'cPoolsEnabled', 'cBenchEnabled', 'cHarvestEnabled'].forEach(id => {
     const el = $(id);
-    if (el) el.onchange = syncCraftingDisabledStates;
+    if (el) el.onchange = () => {
+      syncCraftingDisabledStates();
+      if (id === 'cHarvestEnabled') studioNav.refresh('crafting');
+    };
   });
+  const harvestCostNum = $('cHarvestCostMult');
+  const harvestCostRange = $('cHarvestCostMultRange');
+  const updateHarvestCostBadge = v => {
+    const n = Number.isFinite(v) ? Math.min(10, Math.max(0.1, v)) : 1;
+    if ($('cHarvestCostBadge')) $('cHarvestCostBadge').textContent = `×${n.toFixed(n % 1 === 0 ? 1 : 2)}`;
+  };
+  if (harvestCostRange && harvestCostNum) {
+    harvestCostRange.oninput = () => {
+      const v = parseFloat(harvestCostRange.value);
+      harvestCostNum.value = Number.isFinite(v) ? String(v) : '1';
+      updateHarvestCostBadge(v);
+      studioNav.refresh('crafting');
+    };
+    harvestCostNum.oninput = () => {
+      const v = parseFloat(harvestCostNum.value);
+      if (Number.isFinite(v)) {
+        harvestCostRange.value = String(Math.min(10, Math.max(0.1, v)));
+        updateHarvestCostBadge(v);
+      }
+      studioNav.refresh('crafting');
+    };
+  }
   const gemGuarIds = ['cVGmGuarLvl', 'cVGmGuarQual', 'cVGmGuarVaal'];
   gemGuarIds.forEach(id => {
     const el = $(id);
@@ -744,6 +811,29 @@ function fillCraftingFormFromDraft() {
   $('cBenchUnlockAll').checked = !!b.unlockAllRecipes;
   $('cBenchRollMult').value = b.rollMultiplier ?? 1;
 
+  const ch = craftingDraft.classicHarvest || {
+    enabled: false,
+    enableAugment: true,
+    enableRemove: true,
+    enableRemoveAdd: true,
+    enableKeepPrefixesSuffixes: true,
+    allowInfluencedItems: false,
+    costMultiplier: 1,
+    respectMetamods: true
+  };
+  craftingDraft.classicHarvest = ch;
+  const chMult = Number.isFinite(Number(ch.costMultiplier)) ? Math.min(10, Math.max(0.1, Number(ch.costMultiplier))) : 1;
+  $('cHarvestEnabled').checked = !!ch.enabled;
+  $('cHarvestAugment').checked = ch.enableAugment !== false;
+  $('cHarvestRemove').checked = ch.enableRemove !== false;
+  $('cHarvestRemoveAdd').checked = ch.enableRemoveAdd !== false;
+  $('cHarvestKeepPreSuf').checked = ch.enableKeepPrefixesSuffixes !== false;
+  $('cHarvestAllowInfluenced').checked = !!ch.allowInfluencedItems;
+  $('cHarvestRespectMetamods').checked = ch.respectMetamods !== false;
+  $('cHarvestCostMult').value = String(chMult);
+  $('cHarvestCostMultRange').value = String(chMult);
+  if ($('cHarvestCostBadge')) $('cHarvestCostBadge').textContent = `×${chMult.toFixed(chMult % 1 === 0 ? 1 : 2)}`;
+
   syncCraftingDisabledStates();
   syncCraftSimGridMode();
 }
@@ -788,6 +878,9 @@ function syncCraftingDisabledStates() {
 
   const benchOn = !!$('cBenchEnabled')?.checked;
   setCraftContainerEnabled('cBenchControlsGrid', benchOn);
+
+  const harvestOn = !!$('cHarvestEnabled')?.checked;
+  setCraftContainerEnabled('cHarvestControlsWrap', harvestOn);
 }
 
 function syncCraftSimGridMode() {
@@ -831,7 +924,8 @@ function readCraftingFormIntoDraft(report = true) {
 
   const draft = report ? craftingDraft : {
     ...craftingDraft, vaal: { ...craftingDraft.vaal }, synthesis: { ...craftingDraft.synthesis },
-    pools: { ...craftingDraft.pools }, bench: { ...craftingDraft.bench }
+    pools: { ...craftingDraft.pools }, bench: { ...craftingDraft.bench },
+    classicHarvest: { ...(craftingDraft.classicHarvest || {}) }
   };
   draft.vaal.enabled = $('cVaalEnabled').checked;
   draft.vaal.applyToCorruptedDrops = $('cVaalDrops').checked;
@@ -898,6 +992,17 @@ function readCraftingFormIntoDraft(report = true) {
   draft.bench.enabled = $('cBenchEnabled').checked;
   draft.bench.unlockAllRecipes = $('cBenchUnlockAll').checked;
   draft.bench.rollMultiplier = num('cBenchRollMult');
+
+  draft.classicHarvest = {
+    enabled: $('cHarvestEnabled').checked,
+    enableAugment: $('cHarvestAugment').checked,
+    enableRemove: $('cHarvestRemove').checked,
+    enableRemoveAdd: $('cHarvestRemoveAdd').checked,
+    enableKeepPrefixesSuffixes: $('cHarvestKeepPreSuf').checked,
+    allowInfluencedItems: $('cHarvestAllowInfluenced').checked,
+    costMultiplier: num('cHarvestCostMult'),
+    respectMetamods: $('cHarvestRespectMetamods').checked
+  };
   const v = draft.vaal, s = draft.synthesis;
   const g = v.gems;
   const anyGemGuar = !!(g.guaranteeLevelPlusOne || g.guaranteeQuality23 || g.guaranteeVaalGem);
