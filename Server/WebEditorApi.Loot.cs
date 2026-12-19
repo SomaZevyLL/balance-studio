@@ -186,6 +186,38 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "POST" && path == "/api/loot/smartid/save")
+        {
+            SmartIdentifyConfig? req;
+            try { req = await ReadJsonAsync<SmartIdentifyConfig>(ctx).ConfigureAwait(false); }
+            catch (System.Text.Json.JsonException) { req = null; }
+            if (req is null)
+            {
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid_payload", Error = "Invalid payload" }).ConfigureAwait(false);
+                return true;
+            }
+            _state.SetSmartIdentifyConfig(req);
+            await WriteJsonAsync(ctx, 200, new
+            {
+                Ok = true,
+                Version = _state.Version,
+                SmartIdentify = _state.Current.Loot.SmartIdentify,
+            }).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "POST" && path == "/api/loot/smartid/reset")
+        {
+            _state.SetSmartIdentifyConfig(new SmartIdentifyConfig());
+            await WriteJsonAsync(ctx, 200, new
+            {
+                Ok = true,
+                Version = _state.Version,
+                SmartIdentify = _state.Current.Loot.SmartIdentify,
+            }).ConfigureAwait(false);
+            return true;
+        }
+
         if (method == "GET" && path == "/api/loot/tier-preview")
         {
             static double ParseD(string? s, double def) =>

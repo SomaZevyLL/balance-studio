@@ -462,6 +462,26 @@ public sealed class LootAntiClutterEngine : IDisposable
         }
     }
 
+    internal bool WillDeleteItem(Player player, BalanceSnapshot snap, Item item, ItemCatalog.BaseType type, int areaLevel, ItemCatalog catalog)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return false;
+        var cfg = snap.Loot.AntiClutter;
+        if (cfg is null || !cfg.DeleteFilterHidden) return false;
+        if (areaLevel < cfg.DeleteMinAreaLevel) return false;
+        if (IsProtectedFromDeletion(item, type, playerDropped: false, catalog)) return false;
+
+        try
+        {
+            var evaluator = GetEvaluator(snap, cfg);
+            return ShouldDeleteByFilter(evaluator, item, type, areaLevel, playerDropped: false, cfg, catalog, LookupMapTier(type, catalog));
+        }
+        catch (Exception ex)
+        {
+            _log($"[anti-clutter] filter delete check failed: {ex.Message}");
+            return false;
+        }
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;

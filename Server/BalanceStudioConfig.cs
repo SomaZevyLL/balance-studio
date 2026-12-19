@@ -616,6 +616,18 @@ public sealed class BalanceStudioState
         }
     }
 
+    public void SetSmartIdentifyConfig(SmartIdentifyConfig config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeLoot(prev.Loot with { SmartIdentify = SmartIdentifyConfig.Normalize(config) });
+            SaveJson(LootFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
     public void ResetAllLoot()
     {
         lock (_saveLock)
@@ -778,6 +790,7 @@ public sealed class BalanceStudioState
             UniqueWeights = cleanUniques,
             FullStackDrops = FullStackDropsConfig.Normalize(cfg.FullStackDrops),
             AntiClutter = LootAntiClutterConfig.Normalize(cfg.AntiClutter),
+            SmartIdentify = SmartIdentifyConfig.Normalize(cfg.SmartIdentify),
         };
     }
 

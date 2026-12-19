@@ -26,6 +26,35 @@ const LOOT_FS_GROUPS = [
   { key: 'azurite', max: 1000000 }
 ];
 
+const LOOT_SI_WEIGHT_KEYS = [
+  'life', 'energyShield', 'defences', 'elementalRes', 'chaosRes',
+  'spellSuppression', 'attributes', 'movementSpeed', 'weaponDps',
+  'spellDamage', 'attackCastSpeed', 'crit', 'gemLevels', 'rarity'
+];
+
+const LOOT_SI_PRESETS = {
+  balanced: {
+    life: 10, energyShield: 4, defences: 3, elementalRes: 8, chaosRes: 7,
+    spellSuppression: 8, attributes: 3, movementSpeed: 12, weaponDps: 8,
+    spellDamage: 6, attackCastSpeed: 8, crit: 6, gemLevels: 25, rarity: 2
+  },
+  life_attack: {
+    life: 12, energyShield: 0, defences: 4, elementalRes: 8, chaosRes: 6,
+    spellSuppression: 10, attributes: 4, movementSpeed: 12, weaponDps: 18,
+    spellDamage: 0, attackCastSpeed: 12, crit: 10, gemLevels: 6, rarity: 1
+  },
+  life_caster: {
+    life: 12, energyShield: 2, defences: 3, elementalRes: 8, chaosRes: 6,
+    spellSuppression: 10, attributes: 3, movementSpeed: 12, weaponDps: 0,
+    spellDamage: 16, attackCastSpeed: 12, crit: 9, gemLevels: 30, rarity: 1
+  },
+  energy_shield: {
+    life: 0, energyShield: 18, defences: 1, elementalRes: 8, chaosRes: 10,
+    spellSuppression: 4, attributes: 4, movementSpeed: 12, weaponDps: 0,
+    spellDamage: 14, attackCastSpeed: 10, crit: 8, gemLevels: 28, rarity: 1
+  }
+};
+
 const LOOT_UI_I18N = {
   ru: {
     subGlobal: 'Общие множители',
@@ -124,7 +153,44 @@ const LOOT_UI_I18N = {
     acNote: 'Предохранители: при выключении обеих опций поведение полностью ванильное. Рекомендуется оставлять «С уровня зоны» = 68+ для удаления, чтобы в 1–10 актах не удалялась базовая экипировка. НИКОГДА не удаляются (даже на S6): выброшенные игроком предметы, квестовые предметы и контракты, золото, ключи лабиринта/лиг, 6-линк, зеркальные, расколотые, синтезированные, уникальные предметы (если не конвертированы в редкие весами дропа), качественные/прокачанные/особые камни и всё со статусом Show. Дорогая валюта (Chaos, Exalted, Divine, Annul, Regal, Vaal, Mirror, Lock, Fracturing, Sacred и их осколки) никогда не сливается. Если для предмета активно правило Full Stack Drops, слияние его пропускает.',
     acSaved: 'Настройки анти-клаттера сохранены!',
     acResetDone: 'Настройки анти-клаттера сброшены в ваниль.',
-    acResetConfirm: 'Сбросить настройки анти-клаттера лута в ваниль?'
+    acResetConfirm: 'Сбросить настройки анти-клаттера лута в ваниль?',
+    siTitle: 'Умное опознавание дропа',
+    siHelp: 'Опознаёт на земле только магические и редкие предметы, которые по весам статов лучше экипировки персонажа (по умолчанию выключено).',
+    siSave: 'Сохранить',
+    siReset: 'Сбросить',
+    siEnabled: 'Включить умное опознавание',
+    siEnabledHelp: 'Сравнивает готовый предмет после всех перероллов с надетым в соответствующий слот (для колец и дуал-вилда — со слабейшим в паре).',
+    siMinLvl: 'С уровня зоны (0–100)',
+    siMinUpgrade: 'Мин. перевес (%)',
+    siRare: 'Редкие (Rare)',
+    siMagic: 'Магические (Magic)',
+    siEmptySlot: 'Опознавать, если слот пуст',
+    siCompareUnique: 'Сравнивать с надетыми униками',
+    siPresetsLbl: 'Профиль весов:',
+    siPreset_balanced: 'Сбалансированный',
+    siPreset_life_attack: 'Жизнь + Атака',
+    siPreset_life_caster: 'Жизнь + Чары',
+    siPreset_energy_shield: 'Энергощит',
+    siWeightsTitle: 'Веса статов (0–100)',
+    siWeightsHelp: '0 — игнорировать стат. Пресет только заполняет поля, любой вес можно поправить вручную.',
+    siW_life: 'Здоровье',
+    siW_energyShield: 'Энергощит',
+    siW_defences: 'Броня / Укл.',
+    siW_elementalRes: 'Стих. рез.',
+    siW_chaosRes: 'Рез. хаоса',
+    siW_spellSuppression: 'Подавл. чар',
+    siW_attributes: 'Атрибуты',
+    siW_movementSpeed: 'Скор. бега',
+    siW_weaponDps: 'Урон оружия',
+    siW_spellDamage: 'Урон чар / стих.',
+    siW_attackCastSpeed: 'Скор. ат./каста',
+    siW_crit: 'Крит',
+    siW_gemLevels: '+ур. камней',
+    siW_rarity: 'Редкость (IIR)',
+    siNote: 'Предохранители: при выключении поведение строго ванильное. Предмет не перероллится (меняется только флаг опознанности). Валюта, карты, камни, флаконы, самоцветы, квестовые, уникальные и выброшенные игроком предметы пропускаются, как и предметы, заблокированные весами лута или скрытые активным удалением анти-клаттера. Несовместимые классы (например, 2H при надетом щите или колчан без лука) пропускаются.',
+    siSaved: 'Настройки умного опознавания сохранены!',
+    siResetDone: 'Настройки умного опознавания сброшены в ваниль.',
+    siResetConfirm: 'Сбросить настройки умного опознавания дропа в ваниль?'
   },
   en: {
     subGlobal: 'Global Multipliers',
@@ -223,7 +289,44 @@ const LOOT_UI_I18N = {
     acNote: 'Safety guards: when both options are off, behavior is strictly vanilla. Keep min area level at 68+ for deletion so early Acts 1–10 gear is never removed. NEVER deleted (even at S6): player-dropped items, quest items and quest contracts, gold, labyrinth/league keys, 6-links, mirrored, fractured, synthesised, unique items (unless already converted to rare by drop weights), quality/leveled/special gems, and any item matching Show. High-value currency (Chaos, Exalted, Divine, Annul, Regal, Vaal, Mirror, Lock, Fracturing, Sacred, and their shards) is never merged. Active Full Stack Drops rules take priority and skip merging.',
     acSaved: 'Loot Anti-Clutter settings saved!',
     acResetDone: 'Loot Anti-Clutter settings reset to vanilla.',
-    acResetConfirm: 'Reset all Loot Anti-Clutter settings to vanilla?'
+    acResetConfirm: 'Reset all Loot Anti-Clutter settings to vanilla?',
+    siTitle: 'Smart Drop Identification',
+    siHelp: 'Automatically identifies only magic/rare ground drops that beat the character’s equipped item in the matching slot by stat weights (off by default).',
+    siSave: 'Save',
+    siReset: 'Reset',
+    siEnabled: 'Enable smart identification',
+    siEnabledHelp: 'Compares the final rolled drop against the equipped slot (for rings and dual-wielding, compares against the weaker item in the pair).',
+    siMinLvl: 'Min area level (0–100)',
+    siMinUpgrade: 'Min upgrade (%)',
+    siRare: 'Rare',
+    siMagic: 'Magic',
+    siEmptySlot: 'Identify if slot empty',
+    siCompareUnique: 'Compare equipped uniques',
+    siPresetsLbl: 'Weight preset:',
+    siPreset_balanced: 'Balanced',
+    siPreset_life_attack: 'Life Attack',
+    siPreset_life_caster: 'Life Caster',
+    siPreset_energy_shield: 'Energy Shield',
+    siWeightsTitle: 'Stat Weights (0–100)',
+    siWeightsHelp: '0 ignores a stat. Presets only populate the fields; every weight can be tuned manually.',
+    siW_life: 'Life',
+    siW_energyShield: 'Energy Shield',
+    siW_defences: 'Armour / Evasion',
+    siW_elementalRes: 'Elemental Res',
+    siW_chaosRes: 'Chaos Res',
+    siW_spellSuppression: 'Suppression',
+    siW_attributes: 'Attributes',
+    siW_movementSpeed: 'Move Speed',
+    siW_weaponDps: 'Weapon DPS',
+    siW_spellDamage: 'Spell / Ele Dmg',
+    siW_attackCastSpeed: 'Atk / Cast Spd',
+    siW_crit: 'Crit',
+    siW_gemLevels: 'Gem Levels',
+    siW_rarity: 'Rarity (IIR)',
+    siNote: 'Safety guards: strictly vanilla when disabled. Never rerolls modifiers (only sets the identified flag). Currency, maps, gems, flasks, jewels, quest items, uniques, player-dropped items, loot-blocked items, and drops marked for deletion by anti-clutter are skipped. Incompatible classes (e.g. 2H weapon with a shield or quiver without a bow) are skipped cleanly.',
+    siSaved: 'Smart Drop Identification settings saved!',
+    siResetDone: 'Smart Drop Identification settings reset to vanilla.',
+    siResetConfirm: 'Reset all Smart Drop Identification settings to vanilla?'
   }
 };
 
@@ -246,7 +349,8 @@ const LOOT_SVG = {
   sim: lootSvg('<polygon points="6 4 20 12 6 20 6 4"/>'),
   info: lootSvg('<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>'),
   stacks: lootSvg('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>'),
-  filter: lootSvg('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>')
+  filter: lootSvg('<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>'),
+  search: lootSvg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>')
 };
 
 const LOOT_CURRENCY_ART = {
@@ -547,6 +651,7 @@ function applyLangLoot() {
     });
   }
   updateAntiClutterCardState();
+  applyLangSmartIdentify();
 
   // Sub 3
   $('lblLItemsTitle').textContent = t.lItemsTitle;
@@ -653,6 +758,7 @@ function fillLootInputs(cfg) {
   renderFullStackGrid(cfg.fullStackDrops || {});
   renderFullStackOverrides();
   fillAntiClutterInputs(cfg.antiClutter || {});
+  fillSmartIdentifyInputs(cfg.smartIdentify || {});
   renderTierPresets();
   updateTierHighlights();
   renderLootCalculator();
@@ -741,6 +847,7 @@ function updateLootCardBadges() {
   syncGroupBtn('btnResetLootKinds', ['lKCurr', 'lKGems', 'lKFlasks', 'lKEquip', 'lKCards', 'lKScarabs']);
   updateFullStackCardState();
   updateAntiClutterCardState();
+  updateSmartIdentifyCardState();
 }
 
 function fillAntiClutterInputs(ac = {}) {
@@ -793,6 +900,151 @@ function updateAntiClutterCardState() {
   }
   const rstBtn = $('btnResetAntiClutter');
   if (rstBtn) rstBtn.disabled = active === 0;
+}
+
+function renderSmartIdentifyWeights(weights = {}) {
+  const host = $('lootSiWeightsGrid');
+  if (!host) return;
+  const ltu = LTU();
+  const base = LOOT_SI_PRESETS.balanced;
+  host.innerHTML = LOOT_SI_WEIGHT_KEYS.map(k => {
+    const raw = weights?.[k];
+    const v = Number.isFinite(Number(raw)) ? Math.max(0, Math.min(100, Math.round(Number(raw)))) : base[k];
+    const lbl = ltu['siW_' + k] || k;
+    return `<div class="loot-si-wcell">
+      <label for="lSiW_${k}" data-si-wlbl="${k}" title="${esc(lbl)}">${esc(lbl)}</label>
+      <input type="number" class="input-sm" id="lSiW_${k}" data-si-w="${k}" min="0" max="100" step="1" value="${v}" aria-label="${esc(lbl)}">
+    </div>`;
+  }).join('');
+  host.querySelectorAll('input[data-si-w]').forEach(inp => {
+    inp.addEventListener('input', updateSmartIdentifyCardState);
+  });
+}
+
+function renderSmartIdentifyPresets() {
+  const host = $('lootSiPresets');
+  if (!host) return;
+  const ltu = LTU();
+  host.innerHTML = Object.keys(LOOT_SI_PRESETS).map(key =>
+    `<button type="button" class="qchip" data-si-preset="${key}">${esc(ltu['siPreset_' + key] || key)}</button>`
+  ).join('');
+  host.querySelectorAll('[data-si-preset]').forEach(btn => {
+    btn.onclick = () => {
+      const p = LOOT_SI_PRESETS[btn.dataset.siPreset];
+      if (!p) return;
+      LOOT_SI_WEIGHT_KEYS.forEach(k => {
+        const inp = $('lSiW_' + k);
+        if (inp) inp.value = String(p[k]);
+      });
+      updateSmartIdentifyCardState();
+    };
+  });
+  updateSmartIdentifyPresetHighlights();
+}
+
+function updateSmartIdentifyPresetHighlights() {
+  const host = $('lootSiPresets');
+  if (!host) return;
+  const cur = collectSmartIdentifyWeights();
+  host.querySelectorAll('[data-si-preset]').forEach(btn => {
+    const p = LOOT_SI_PRESETS[btn.dataset.siPreset];
+    const match = !!p && LOOT_SI_WEIGHT_KEYS.every(k => cur[k] === p[k]);
+    btn.classList.toggle('active', match);
+  });
+}
+
+function applyLangSmartIdentify() {
+  const ltu = LTU();
+  const titleEl = $('lblLootSiTitle');
+  if (!titleEl) return;
+  titleEl.textContent = ltu.siTitle;
+  $('hlpLootSi').textContent = ltu.siHelp;
+  $('btnSaveSmartId').textContent = ltu.siSave;
+  $('btnResetSmartId').textContent = ltu.siReset;
+  $('lblLSiEnabled').textContent = ltu.siEnabled;
+  $('hlpLSiEnabled').textContent = ltu.siEnabledHelp;
+  $('lblLSiMinLvl').textContent = ltu.siMinLvl;
+  $('lblLSiMinUpgrade').textContent = ltu.siMinUpgrade;
+  $('lblLSiRare').textContent = ltu.siRare;
+  $('lblLSiMagic').textContent = ltu.siMagic;
+  $('lblLSiEmptySlot').textContent = ltu.siEmptySlot;
+  $('lblLSiCompareUnique').textContent = ltu.siCompareUnique;
+  $('lblLSiPresets').textContent = ltu.siPresetsLbl;
+  $('lblLSiWeightsTitle').textContent = ltu.siWeightsTitle;
+  $('hlpLSiWeights').textContent = ltu.siWeightsHelp;
+  $('hlpLootSiNote').textContent = ltu.siNote;
+  if (!$('lootSiWeightsGrid')?.children.length) {
+    renderSmartIdentifyWeights(LOOT_SI_PRESETS.balanced);
+  } else {
+    LOOT_SI_WEIGHT_KEYS.forEach(k => {
+      const lblText = ltu['siW_' + k] || k;
+      const lbl = document.querySelector(`[data-si-wlbl="${k}"]`);
+      if (lbl) { lbl.textContent = lblText; lbl.title = lblText; }
+      const inp = $('lSiW_' + k);
+      if (inp) inp.setAttribute('aria-label', lblText);
+    });
+  }
+  renderSmartIdentifyPresets();
+  updateSmartIdentifyCardState();
+}
+
+function collectSmartIdentifyWeights() {
+  const base = LOOT_SI_PRESETS.balanced;
+  const weights = {};
+  LOOT_SI_WEIGHT_KEYS.forEach(k => {
+    const v = $('lSiW_' + k)?.valueAsNumber;
+    weights[k] = Number.isFinite(v) ? Math.max(0, Math.min(100, Math.round(v))) : base[k];
+  });
+  return weights;
+}
+
+function fillSmartIdentifyInputs(si = {}) {
+  if (!$('lSiEnabled')) return;
+  $('lSiEnabled').checked = !!si.enabled;
+  $('lSiRare').checked = si.identifyRare !== false;
+  $('lSiMagic').checked = !!si.identifyMagic;
+  $('lSiMinLvl').value = Number.isFinite(Number(si.minAreaLevel)) ? Math.max(0, Math.min(100, Math.round(Number(si.minAreaLevel)))) : 1;
+  $('lSiMinUpgrade').value = Number.isFinite(Number(si.minUpgradePct)) ? Math.max(0, Math.min(100, Math.round(Number(si.minUpgradePct)))) : 5;
+  $('lSiEmptySlot').checked = si.identifyIfSlotEmpty !== false;
+  $('lSiCompareUnique').checked = !!si.compareUniqueEquipped;
+  renderSmartIdentifyWeights(si.weights || LOOT_SI_PRESETS.balanced);
+  renderSmartIdentifyPresets();
+  updateSmartIdentifyCardState();
+}
+
+function collectSmartIdentifyConfig() {
+  const numOr = (id, def, min, max) => {
+    const v = $(id)?.valueAsNumber;
+    return Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : def;
+  };
+  return {
+    enabled: !!$('lSiEnabled')?.checked,
+    identifyRare: $('lSiRare')?.checked !== false,
+    identifyMagic: !!$('lSiMagic')?.checked,
+    minAreaLevel: numOr('lSiMinLvl', 1, 0, 100),
+    minUpgradePct: numOr('lSiMinUpgrade', 5, 0, 100),
+    identifyIfSlotEmpty: $('lSiEmptySlot')?.checked !== false,
+    compareUniqueEquipped: !!$('lSiCompareUnique')?.checked,
+    weights: collectSmartIdentifyWeights()
+  };
+}
+
+function updateSmartIdentifyCardState() {
+  const card = $('lootSmartIdCard');
+  if (!card) return;
+  const on = !!$('lSiEnabled')?.checked;
+  $('lootSiPanel')?.classList.toggle('is-off', !on);
+  $('lootSiPanel')?.classList.toggle('is-modified', on);
+  card.classList.toggle('is-changed', on);
+  const badge = $('lootSiBadge');
+  if (badge) {
+    const t = T();
+    badge.className = `badge ${on ? 'ok' : ''}`;
+    badge.textContent = on ? t.lStatusActive : t.lStatusVanilla;
+  }
+  const rstBtn = $('btnResetSmartId');
+  if (rstBtn) rstBtn.disabled = !on;
+  updateSmartIdentifyPresetHighlights();
 }
 
 function parseFullStackOverrideJs(raw, maxLimit = 65535) {
@@ -1496,7 +1748,8 @@ function collectLootConfig() {
       rareUniques: { maxBaseWeight: numOr('lTierUniqThresh', 0.02), multiplier: numOr('lTierUniqMult', 1) }
     },
     fullStackDrops: collectFullStackConfig(),
-    antiClutter: collectAntiClutterConfig()
+    antiClutter: collectAntiClutterConfig(),
+    smartIdentify: collectSmartIdentifyConfig()
   };
 }
 
@@ -2107,6 +2360,40 @@ function wireLootEvents() {
     fillAntiClutterInputs(saved);
     studioNav.baseline('loot');
     toast(LTU().acResetDone);
+  };
+
+  renderSmartIdentifyWeights(LOOT_SI_PRESETS.balanced);
+  renderSmartIdentifyPresets();
+  ['lSiEnabled', 'lSiRare', 'lSiMagic', 'lSiEmptySlot', 'lSiCompareUnique'].forEach(id => {
+    $(id)?.addEventListener('change', updateSmartIdentifyCardState);
+  });
+  ['lSiMinLvl', 'lSiMinUpgrade'].forEach(id => {
+    $(id)?.addEventListener('input', updateSmartIdentifyCardState);
+  });
+  $('btnSaveSmartId').onclick = async () => {
+    const fields = $('lootSmartIdCard').querySelectorAll('input[type="number"]');
+    if (!validNumbers(fields)) return;
+    const payload = collectSmartIdentifyConfig();
+    const res = await apiRequest('/api/loot/smartid/save', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) return;
+    const saved = res.data?.smartIdentify || payload;
+    lootConfig = { ...(lootConfig || {}), smartIdentify: saved };
+    fillSmartIdentifyInputs(saved);
+    studioNav.baseline('loot');
+    toast(LTU().siSaved);
+  };
+  $('btnResetSmartId').onclick = async () => {
+    if (!(await bsConfirm(LTU().siResetConfirm))) return;
+    const res = await apiRequest('/api/loot/smartid/reset', { method: 'POST' });
+    if (!res.ok) return;
+    const saved = res.data?.smartIdentify || {};
+    lootConfig = { ...(lootConfig || {}), smartIdentify: saved };
+    fillSmartIdentifyInputs(saved);
+    studioNav.baseline('loot');
+    toast(LTU().siResetDone);
   };
 
   function parseLootDraftNum(raw, allowEmpty = false) {

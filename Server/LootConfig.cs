@@ -156,6 +156,8 @@ public sealed record LootBalanceConfig
     public FullStackDropsConfig FullStackDrops { get; init; } = new();
     /// <summary>Optional server-side loot anti-clutter rules (all off by default).</summary>
     public LootAntiClutterConfig AntiClutter { get; init; } = new();
+    /// <summary>Optional server-side smart ground-item identification rules (off by default).</summary>
+    public SmartIdentifyConfig SmartIdentify { get; init; } = new();
 
     [JsonIgnore]
     public bool IsEmpty =>
@@ -168,5 +170,6 @@ public sealed record LootBalanceConfig
         && (ItemWeights is null || ItemWeights.Count == 0)
         && (UniqueWeights is null || UniqueWeights.Count == 0)
         && (FullStackDrops is null || FullStackDrops.IsEmpty)
-        && (AntiClutter is null || AntiClutter.IsEmpty);
+        && (AntiClutter is null || AntiClutter.IsEmpty)
+        && (SmartIdentify is null || SmartIdentify.IsEmpty);
 }

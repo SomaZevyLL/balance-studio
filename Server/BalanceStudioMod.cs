@@ -12,6 +12,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     LootBalanceHooks? _lootHooks;
     FullStackDropsEngine? _fullStackDrops;
     LootAntiClutterEngine? _antiClutter;
+    SmartIdentifyEngine? _smartIdentify;
     ExcitingHooks? _excitingHooks;
     AffixTierWindowEngine? _affixTierWindow;
     GambaHooks? _gambaHooks;
@@ -133,6 +134,11 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _affixTierWindow = new AffixTierWindowEngine(state, mod.Log);
         mod.Lifetime.Own(_affixTierWindow);
         _affixTierWindow.Register(id);
+
+        // Register AFTER loot, exciting, and affix-tier-window hooks so final rolled mods are evaluated untouched.
+        _smartIdentify = new SmartIdentifyEngine(state, _lootHooks, _antiClutter, mod.Log);
+        mod.Lifetime.Own(_smartIdentify);
+        _smartIdentify.Register(id);
 
         _telemetryService = new PlayerTelemetryService(_campaignEngine, mod.Log, lootCatalog);
         _petAutoLoot.PickedUp = _telemetryService.PetPickup;

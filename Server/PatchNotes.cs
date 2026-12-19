@@ -308,7 +308,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     $"{aff.ForestCharmChancePct}%", "neutral", null, ""));
         }
         Group("loot", L("Награды и генератор лута", "Drops and Loot Generator"), "⚖");
-        Compare(new LootBalanceConfig(), s.Loot with { AntiClutter = new LootAntiClutterConfig() });
+        Compare(new LootBalanceConfig(), s.Loot with { AntiClutter = new LootAntiClutterConfig(), SmartIdentify = new SmartIdentifyConfig() });
         if (s.Loot.AntiClutter is { IsEmpty: false } ac)
         {
             string acEntity = L("Анти-клаттер лута", "Loot Anti-Clutter");
@@ -333,6 +333,20 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, acEntity));
                 AddAdmin("loot", "loot", "categories", "AntiClutter", $"{acEntity} · {lbl}", after, "new");
             }
+        }
+        if (s.Loot.SmartIdentify is { Enabled: true } si)
+        {
+            string siEntity = L("Умное опознавание дропа", "Smart Drop Identification");
+            var rarities = new List<string>(2);
+            if (si.IdentifyRare) rarities.Add(L("редкие", "rare"));
+            if (si.IdentifyMagic) rarities.Add(L("магические", "magic"));
+            string rarTxt = rarities.Count > 0 ? string.Join(" + ", rarities) : L("нет", "none");
+            string emptyTxt = si.IdentifyIfSlotEmpty ? L("пустой слот: да", "empty slot: on") : L("пустой слот: нет", "empty slot: off");
+            string uniqTxt = si.CompareUniqueEquipped ? L("сравнивать уники: да", "compare uniques: on") : L("сравнивать уники: нет", "compare uniques: off");
+            string after = $"{rarTxt} · +{si.MinUpgradePct}% · {L($"зона {si.MinAreaLevel}+", $"area {si.MinAreaLevel}+")} · {emptyTxt} · {uniqTxt}";
+            string lbl = L("Автоопознавание улучшений", "Auto-identify upgrades");
+            Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, siEntity));
+            AddAdmin("loot", "loot", "categories", "SmartIdentify", $"{siEntity} · {lbl}", after, "new");
         }
         Group("exciting", L("Необычный и умный лут", "Exciting and Smart Loot"), "✧");
         Compare(new ExcitingBalanceConfig(), s.Exciting);

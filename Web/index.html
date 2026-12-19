@@ -934,6 +934,72 @@
             <div class="loot-card-note-body" id="hlpLootAcNote"></div>
           </div>
         </div>
+
+        <div class="card loot-card loot-smartid-card" id="lootSmartIdCard">
+          <div class="loot-card-heading">
+            <div class="loot-card-head-main">
+              <span class="loot-group-ico" data-loot-ico="search" aria-hidden="true"></span>
+              <div>
+                <h3 id="lblLootSiTitle"></h3>
+                <div id="hlpLootSi" class="loot-rule-hint"></div>
+              </div>
+            </div>
+            <div class="loot-card-head-ctrl">
+              <span class="badge" id="lootSiBadge"></span>
+              <button type="button" class="btn sm" id="btnSaveSmartId"></button>
+              <button type="button" class="btn sm loot-card-base-btn" id="btnResetSmartId" disabled></button>
+            </div>
+          </div>
+          <div class="loot-si-panel is-off" id="lootSiPanel">
+            <div class="loot-si-head">
+              <label class="chk-label loot-si-toggle">
+                <input type="checkbox" class="bs-toggle" id="lSiEnabled">
+                <span id="lblLSiEnabled"></span>
+              </label>
+              <div class="loot-si-preset-bar">
+                <span class="loot-rule-hint" id="lblLSiPresets"></span>
+                <div class="loot-si-presets" id="lootSiPresets"></div>
+              </div>
+            </div>
+            <div class="loot-rule-hint" id="hlpLSiEnabled"></div>
+            <div class="loot-si-rules">
+              <div class="loot-si-field">
+                <label for="lSiMinLvl" id="lblLSiMinLvl"></label>
+                <input type="number" class="input-sm" id="lSiMinLvl" min="0" max="100" step="1" value="1">
+              </div>
+              <div class="loot-si-field">
+                <label for="lSiMinUpgrade" id="lblLSiMinUpgrade"></label>
+                <input type="number" class="input-sm" id="lSiMinUpgrade" min="0" max="100" step="1" value="5">
+              </div>
+              <div class="loot-si-checks">
+                <label class="chk-label">
+                  <input type="checkbox" id="lSiRare" checked>
+                  <span id="lblLSiRare"></span>
+                </label>
+                <label class="chk-label">
+                  <input type="checkbox" id="lSiMagic">
+                  <span id="lblLSiMagic"></span>
+                </label>
+                <label class="chk-label">
+                  <input type="checkbox" id="lSiEmptySlot" checked>
+                  <span id="lblLSiEmptySlot"></span>
+                </label>
+                <label class="chk-label">
+                  <input type="checkbox" id="lSiCompareUnique">
+                  <span id="lblLSiCompareUnique"></span>
+                </label>
+              </div>
+            </div>
+            <div class="loot-si-weights-hdr">
+              <span id="lblLSiWeightsTitle"></span>
+              <span class="loot-rule-hint" id="hlpLSiWeights"></span>
+            </div>
+            <div class="loot-si-weights-grid" id="lootSiWeightsGrid"></div>
+          </div>
+          <div class="loot-card-note" id="lootSiNote">
+            <div class="loot-card-note-body" id="hlpLootSiNote"></div>
+          </div>
+        </div>
       </div>
 
       <!-- SUB 2: MONSTERS & DIFFICULTY -->

@@ -521,6 +521,8 @@ public sealed class LootBalanceHooks : IDisposable
             parts.Add($"Items={cfg.ItemWeights.Count}");
         if (cfg.UniqueWeights.Count > 0)
             parts.Add($"Uniques={cfg.UniqueWeights.Count}");
+        if (cfg.SmartIdentify is { Enabled: true } si)
+            parts.Add($"SmartIdentify=ON(+{si.MinUpgradePct}%, lvl {si.MinAreaLevel}+)");
 
         return "[balance-studio] Loot & Weights: " + string.Join("; ", parts);
     }

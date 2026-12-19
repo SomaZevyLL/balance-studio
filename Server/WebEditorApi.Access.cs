@@ -513,6 +513,7 @@ public sealed partial class WebEditorServer
             + (loot.TierBoosts.RareUniques.IsActive ? 1 : 0)
             + (!(loot.FullStackDrops?.IsEmpty ?? true) ? loot.FullStackDrops!.ActiveRuleCount : 0)
             + (loot.AntiClutter?.ActiveCount ?? 0)
+            + (loot.SmartIdentify?.ActiveCount ?? 0)
             + lootItemWeightsOut.Count
             + lootUniqueWeightsOut.Count;
 
@@ -633,6 +634,7 @@ public sealed partial class WebEditorServer
                 TierBoosts = !loot.TierBoosts.IsDefault ? loot.TierBoosts : null,
                 FullStackDrops = !(loot.FullStackDrops?.IsEmpty ?? true) ? loot.FullStackDrops : null,
                 AntiClutter = !(loot.AntiClutter?.IsEmpty ?? true) ? loot.AntiClutter : null,
+                SmartIdentify = !(loot.SmartIdentify?.IsEmpty ?? true) ? loot.SmartIdentify : null,
                 ItemWeights = lootItemWeightsOut,
                 UniqueWeights = lootUniqueWeightsOut,
             },

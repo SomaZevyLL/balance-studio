@@ -15,7 +15,8 @@ public sealed record StudioSubsystemState(
     bool AffixTierWindow = false,
     bool SuppressShroudWalker = false,
     bool AutoOpenCampaignDoors = false,
-    bool AntiClutterMerge = false)
+    bool AntiClutterMerge = false,
+    bool SmartIdentify = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         LootWeights: !snap.Loot.IsEmpty,
@@ -32,7 +33,8 @@ public sealed record StudioSubsystemState(
         AffixTierWindow: snap.Exciting.AffixTierWindow.IsActive,
         SuppressShroudWalker: snap.EffectiveConvenience.SuppressShroudWalker,
         AutoOpenCampaignDoors: snap.EffectiveConvenience.AutoOpenCampaignDoors,
-        AntiClutterMerge: snap.Loot.AntiClutter?.MergeSmallCurrency ?? false);
+        AntiClutterMerge: snap.Loot.AntiClutter?.MergeSmallCurrency ?? false,
+        SmartIdentify: snap.Loot.SmartIdentify?.Enabled ?? false);
 
     public bool IsActive(string key) => key switch
     {
@@ -51,6 +53,7 @@ public sealed record StudioSubsystemState(
         "suppressShroudWalker" => SuppressShroudWalker,
         "autoOpenCampaignDoors" => AutoOpenCampaignDoors,
         "antiClutterMerge" => AntiClutterMerge,
+        "smartIdentify" => SmartIdentify,
         _ => false,
     };
 }
@@ -184,29 +187,29 @@ internal static class ModCompatibilityRegistry
             ActiveEn: "Interacts with pet auto-loot, bench recipe unlocks, loot filters, and identification. Avoid pairing with stashqol, deposit, loottools, currencyaura, or petloot.",
             InactiveRu: "Учитывайте взаимодействие с экспортируемым лут-фильтром и опознаванием предметов. Не совмещайте с stashqol, deposit, loottools, currencyaura и petloot.",
             InactiveEn: "Account for interactions with exported loot filters and item identification. Avoid pairing with stashqol, deposit, loottools, currencyaura, or petloot.",
-            Subsystems: ["pets", "craftingBenchUnlock"],
+            Subsystems: ["pets", "craftingBenchUnlock", "smartIdentify"],
             PeerMods: []),
         new(
             ModId: "qolhub",
             Category: "qol",
-            ActiveSeverity: Info,
+            ActiveSeverity: Partial,
             InactiveSeverity: Info,
-            ActiveRu: "Учитывайте совместное поведение с экспортируемым лут-фильтром и опознаванием предметов.",
-            ActiveEn: "Account for how this mod interacts with exported loot filters and item identification.",
+            ActiveRu: "Пересекается со встроенным «Умным опознаванием дропа» и взаимодействует с экспортируемым лут-фильтром.",
+            ActiveEn: "Overlaps with built-in Smart Drop Identification and interacts with exported loot filters.",
             InactiveRu: "Учитывайте совместное поведение с экспортируемым лут-фильтром и опознаванием предметов.",
             InactiveEn: "Account for how this mod interacts with exported loot filters and item identification.",
-            Subsystems: [],
+            Subsystems: ["smartIdentify"],
             PeerMods: []),
         new(
             ModId: "autoidentify",
             Category: "qol",
-            ActiveSeverity: Info,
+            ActiveSeverity: Conflict,
             InactiveSeverity: Info,
-            ActiveRu: "Опознаёт предметы отдельно от Balance Studio; проверьте правила вашего лут-фильтра для опознанных предметов.",
-            ActiveEn: "Identifies items independently of Balance Studio; verify your loot filter rules for identified items.",
-            InactiveRu: "Опознаёт предметы отдельно от Balance Studio; проверьте правила вашего лут-фильтра для опознанных предметов.",
-            InactiveEn: "Identifies items independently of Balance Studio; verify your loot filter rules for identified items.",
-            Subsystems: [],
+            ActiveRu: "Обе системы опознают предметы на земле: внешний мод будет массово опознавать и слабые вещи в обход весов «Умного опознавания дропа». Оставьте активным только один механизм опознавания.",
+            ActiveEn: "Both identify ground drops: the external mod will blindly identify weaker items, bypassing Smart Drop Identification weights. Keep only one identification mechanism active.",
+            InactiveRu: "Опознаёт предметы отдельно от Balance Studio; встроенное «Умное опознавание дропа» сейчас выключено. Проверьте правила лут-фильтра для опознанных предметов.",
+            InactiveEn: "Identifies items independently of Balance Studio; built-in Smart Drop Identification is currently off. Verify your loot filter rules for identified items.",
+            Subsystems: ["smartIdentify"],
             PeerMods: []),
         new(
             ModId: "fullstackdrops",

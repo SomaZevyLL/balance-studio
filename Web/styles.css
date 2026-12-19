@@ -6637,6 +6637,141 @@ body[data-density="compact"] #panelLeagues .lg-param {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Smart Drop Identification compact block */
+#groupLoot .loot-smartid-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#groupLoot .loot-si-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-0);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+#groupLoot .loot-si-panel.is-modified {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+#groupLoot .loot-si-panel.is-off .loot-si-rules,
+#groupLoot .loot-si-panel.is-off .loot-si-weights-hdr,
+#groupLoot .loot-si-panel.is-off .loot-si-weights-grid,
+#groupLoot .loot-si-panel.is-off .loot-si-preset-bar {
+  opacity: 0.65;
+}
+#groupLoot .loot-si-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+#groupLoot .loot-si-toggle {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
+}
+#groupLoot .loot-si-preset-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#groupLoot .loot-si-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#groupLoot .loot-si-rules {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(120px, 165px)) minmax(0, 1fr);
+  align-items: end;
+  gap: 10px 14px;
+}
+#groupLoot .loot-si-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+#groupLoot .loot-si-field label {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+#groupLoot .loot-si-field input {
+  width: 100%;
+  min-width: 0;
+  height: 28px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#groupLoot .loot-si-checks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding-bottom: 4px;
+  font-size: 12px;
+}
+#groupLoot .loot-si-weights-hdr {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+#groupLoot .loot-si-weights-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px 8px;
+}
+#groupLoot .loot-si-wcell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+#groupLoot .loot-si-wcell label {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#groupLoot .loot-si-wcell input {
+  width: 100%;
+  min-width: 0;
+  height: 26px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1220px) {
+  #groupLoot .loot-si-weights-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  #groupLoot .loot-si-rules {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #groupLoot .loot-si-checks {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 720px) {
+  #groupLoot .loot-si-weights-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
   color: var(--accent-hi);
 }
 #groupLoot .loot-group-ico.is-currency,

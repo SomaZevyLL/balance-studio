@@ -3736,6 +3736,7 @@ internal static class StudioChecks
         await CheckVaalGemCorruption();
         AffixTierWindowChecks(root);
         ConvenienceChecks(root);
+        SmartIdentifyChecks(root);
         GameData.Close();
     }
 
@@ -4241,6 +4242,314 @@ internal static class StudioChecks
         readonly Dictionary<object, FakeStolenState> _map = new(ReferenceEqualityComparer.Instance);
         public void Set(object key, FakeStolenState state) => _map[key] = state;
         public bool TryGetValue(object key, out FakeStolenState? value) => _map.TryGetValue(key, out value);
+    }
+
+    static void SmartIdentifyChecks(string repoRoot)
+    {
+        // 1. Neutral start, legacy JSON backward compatibility, zero active edits.
+        var emptySi = new SmartIdentifyConfig();
+        var oldJsonLoot = BalanceStudioState.NormalizeLoot(
+            JsonSerializer.Deserialize<LootBalanceConfig>("""{"global":{"quantity":1},"categories":{"currency":1}}""",
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }));
+        var emptySiJson = BalanceStudioState.NormalizeLoot(
+            JsonSerializer.Deserialize<LootBalanceConfig>("""{"smartIdentify":{}}""",
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }));
+        var emptyWJson = BalanceStudioState.NormalizeLoot(
+            JsonSerializer.Deserialize<LootBalanceConfig>("""{"smartIdentify":{"weights":{}}}""",
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }));
+
+        Check(emptySi.IsEmpty && !emptySi.Enabled && emptySi.IdentifyRare && !emptySi.IdentifyMagic
+            && emptySi.MinAreaLevel == 1 && emptySi.MinUpgradePct == 5
+            && emptySi.IdentifyIfSlotEmpty && !emptySi.CompareUniqueEquipped
+            && new LootBalanceConfig().IsEmpty
+            && oldJsonLoot.IsEmpty && oldJsonLoot.SmartIdentify.IsEmpty
+            && emptySiJson.IsEmpty && emptySiJson.SmartIdentify.IsEmpty
+            && emptySiJson.SmartIdentify.Weights == SmartIdentifyWeights.PresetBalanced()
+            && emptyWJson.IsEmpty && emptyWJson.SmartIdentify.Weights == SmartIdentifyWeights.PresetBalanced(),
+            "SmartIdentify neutral start and legacy JSON backward compatibility");
+
+        var neutralSnap = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
+        Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0
+            && !StudioSubsystemState.FromSnapshot(neutralSnap).SmartIdentify,
+            "Neutral snapshot reports 0 edits and inactive SmartIdentify subsystem");
+
+        // 2. Boundary normalization.
+        var low = SmartIdentifyConfig.Normalize(new SmartIdentifyConfig
+        {
+            Enabled = true,
+            MinAreaLevel = -10,
+            MinUpgradePct = -5,
+            Weights = new SmartIdentifyWeights
+            {
+                Life = -1, EnergyShield = -50, Defences = -2, ElementalRes = -3, ChaosRes = -4,
+                SpellSuppression = -5, Attributes = -6, MovementSpeed = -7, WeaponDps = -8,
+                SpellDamage = -9, AttackCastSpeed = -10, Crit = -11, GemLevels = -12, Rarity = -13,
+            },
+        });
+        var high = SmartIdentifyConfig.Normalize(new SmartIdentifyConfig
+        {
+            Enabled = true,
+            MinAreaLevel = 999,
+            MinUpgradePct = 250,
+            Weights = new SmartIdentifyWeights
+            {
+                Life = 500, EnergyShield = 500, Defences = 500, ElementalRes = 500, ChaosRes = 500,
+                SpellSuppression = 500, Attributes = 500, MovementSpeed = 500, WeaponDps = 500,
+                SpellDamage = 500, AttackCastSpeed = 500, Crit = 500, GemLevels = 500, Rarity = 500,
+            },
+        });
+        Check(low.MinAreaLevel == 0 && low.MinUpgradePct == 0
+            && low.Weights.Life == 0 && low.Weights.EnergyShield == 0 && low.Weights.GemLevels == 0 && low.Weights.Rarity == 0
+            && high.MinAreaLevel == 100 && high.MinUpgradePct == 100
+            && high.Weights.Life == 100 && high.Weights.EnergyShield == 100 && high.Weights.GemLevels == 100 && high.Weights.Rarity == 100,
+            "SmartIdentify clamps MinAreaLevel (0..100), MinUpgradePct (0..100), and all weights (0..100)");
+
+        // 3. Real catalog items & modifiers.
+        var ringType = Program.Items.All.First(b => b.Class == "Ring" && ItemCrafter.Craftable(Program.Items, b));
+        var probeRing = ItemCatalog.Create(ringType) with { Rarity = ItemRarity.Rare, ItemLevel = 84, Identified = false };
+        var ringPool = Program.Rolls.Pool(ringType, probeRing);
+        var lifeMod = ringPool.Select(p => p.Mod)
+            .Where(m => m.Stats.Count == 1 && m.Stats[0].Id == Stat.BaseMaximumLife && m.Stats[0].Max > 0)
+            .OrderByDescending(m => m.Stats[0].Max).First();
+        var fireResMod = ringPool.Select(p => p.Mod)
+            .Where(m => m.Stats.Count == 1 && m.Stats[0].Id == Stat.BaseFireDamageResistancePct && m.Stats[0].Max > 0)
+            .OrderByDescending(m => m.Stats[0].Max).First();
+        var esFlatMod = ringPool.Select(p => p.Mod)
+            .Where(m => m.Stats.Count == 1 && (m.Stats[0].Id == Stat.BaseMaximumEnergyShield || m.Stats[0].Id == Stat.LocalEnergyShield) && m.Stats[0].Max > 0)
+            .OrderByDescending(m => m.Stats[0].Max).First();
+
+        Item MakeRing(int life, int fireRes = 0, int es = 0, ItemRarity rarity = ItemRarity.Rare, bool identified = false, byte ilvl = 84)
+        {
+            var mods = new List<ItemMod>();
+            if (life > 0) mods.Add(new ItemMod(ModSection.Explicit, lifeMod.Hash, [life]));
+            if (fireRes > 0) mods.Add(new ItemMod(ModSection.Explicit, fireResMod.Hash, [fireRes]));
+            if (es > 0) mods.Add(new ItemMod(ModSection.Explicit, esFlatMod.Hash, [es]));
+            return ItemCatalog.Create(ringType) with { Rarity = rarity, ItemLevel = ilvl, Identified = identified, Mods = mods };
+        }
+
+        var siOn = new SmartIdentifyConfig { Enabled = true, MinUpgradePct = 5, MinAreaLevel = 1 };
+        var weakRing = MakeRing(life: 40);
+        var strongRing = MakeRing(life: 80, fireRes: 40);
+        var borderlineRing = MakeRing(life: 41); // +2.5% over life=40, below MinUpgradePct=5
+        var magicStrongRing = MakeRing(life: 90, fireRes: 45, rarity: ItemRarity.Magic);
+        var uniqueRing = MakeRing(life: 100, fireRes: 45, rarity: ItemRarity.Unique);
+        var normalRing = MakeRing(life: 100, rarity: ItemRarity.Normal);
+        var alreadyIdRing = MakeRing(life: 100, fireRes: 45, identified: true);
+
+        double weakScore = SmartIdentifyEvaluator.Evaluate(weakRing, ringType, Program.Items, Program.Skills, siOn.Weights);
+        double strongScore = SmartIdentifyEvaluator.Evaluate(strongRing, ringType, Program.Items, Program.Skills, siOn.Weights);
+        Check(strongScore > weakScore, $"Stronger real ring scores higher ({strongScore:0.##} > {weakScore:0.##})");
+
+        var pairedStrong = new Dictionary<byte, EquippedSlotInfo>
+        {
+            [PlayerInventories.Ring1] = new("Ring", false, strongScore),
+            [PlayerInventories.Ring2] = new("Ring", false, strongScore),
+        };
+        var pairedOneWeak = new Dictionary<byte, EquippedSlotInfo>
+        {
+            [PlayerInventories.Ring1] = new("Ring", false, strongScore * 2.0),
+            [PlayerInventories.Ring2] = new("Ring", false, weakScore),
+        };
+        var pairedOneWeakOnly = new Dictionary<byte, EquippedSlotInfo>
+        {
+            [PlayerInventories.Ring1] = new("Ring", false, weakScore),
+            [PlayerInventories.Ring2] = new("Ring", false, strongScore * 2.0),
+        };
+
+        var identifiedOut = SmartIdentifyEvaluator.TryIdentify(strongRing, ringType, 83, false, siOn, pairedOneWeak, Program.Items, Program.Skills);
+        Check(identifiedOut.Identified
+            && ReferenceEquals(identifiedOut.Mods, strongRing.Mods)
+            && identifiedOut.ItemLevel == strongRing.ItemLevel
+            && identifiedOut.Rarity == strongRing.Rarity
+            && ReferenceEquals(identifiedOut.Sockets, strongRing.Sockets),
+            "Stronger rare drop is identified without mutating mods, ilvl, rarity, or sockets");
+
+        var idAgainstWeakR1 = SmartIdentifyEvaluator.TryIdentify(strongRing, ringType, 83, false, siOn, pairedOneWeakOnly, Program.Items, Program.Skills);
+        Check(idAgainstWeakR1.Identified, "Paired ring slot compares against the weaker of Ring1 and Ring2");
+
+        var weakerOut = SmartIdentifyEvaluator.TryIdentify(weakRing, ringType, 83, false, siOn, pairedStrong, Program.Items, Program.Skills);
+        Check(!weakerOut.Identified && ReferenceEquals(weakerOut, weakRing),
+            "Weaker rare drop stays unidentified");
+
+        var borderlineEq = new Dictionary<byte, EquippedSlotInfo>
+        {
+            [PlayerInventories.Ring1] = new("Ring", false, weakScore),
+            [PlayerInventories.Ring2] = new("Ring", false, weakScore),
+        };
+        Check(!SmartIdentifyEvaluator.ShouldIdentify(borderlineRing, ringType, 83, false, siOn, borderlineEq, Program.Items, Program.Skills)
+            && SmartIdentifyEvaluator.ShouldIdentify(borderlineRing, ringType, 83, false, siOn with { MinUpgradePct = 1 }, borderlineEq, Program.Items, Program.Skills),
+            "MinUpgradePct threshold suppresses marginal upgrades and allows when lowered");
+
+        // Equipped unique gating.
+        var bodyType = Program.Items.All.First(b => b.Class == "Body Armour" && ItemCrafter.Craftable(Program.Items, b));
+        var bothUniqueRings = new Dictionary<byte, EquippedSlotInfo>
+        {
+            [PlayerInventories.Ring1] = new("Ring", true, weakScore),
+            [PlayerInventories.Ring2] = new("Ring", true, weakScore),
+        };
+        var oneUniqueOneWeakRing = new Dictionary<byte, EquippedSlotInfo>
+        {
+            [PlayerInventories.Ring1] = new("Ring", true, 1.0),
+            [PlayerInventories.Ring2] = new("Ring", false, weakScore),
+        };
+        Check(!SmartIdentifyEvaluator.ShouldIdentify(strongRing, ringType, 83, false, siOn with { CompareUniqueEquipped = false }, bothUniqueRings, Program.Items, Program.Skills)
+            && SmartIdentifyEvaluator.ShouldIdentify(strongRing, ringType, 83, false, siOn with { CompareUniqueEquipped = true }, bothUniqueRings, Program.Items, Program.Skills)
+            && SmartIdentifyEvaluator.ShouldIdentify(strongRing, ringType, 83, false, siOn with { CompareUniqueEquipped = false }, oneUniqueOneWeakRing, Program.Items, Program.Skills),
+            "CompareUniqueEquipped skips unique-only slots when false, compares when true, and still compares non-unique sibling ring");
+
+        // Empty slot behavior.
+        var oneEmptyRing = new Dictionary<byte, EquippedSlotInfo>
+        {
+            [PlayerInventories.Ring1] = new("Ring", false, strongScore * 5),
+        };
+        Check(SmartIdentifyEvaluator.ShouldIdentify(weakRing, ringType, 83, false, siOn with { IdentifyIfSlotEmpty = true }, oneEmptyRing, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.ShouldIdentify(weakRing, ringType, 83, false, siOn with { IdentifyIfSlotEmpty = false }, oneEmptyRing, Program.Items, Program.Skills),
+            "IdentifyIfSlotEmpty controls whether empty target slots identify drops");
+
+        // Filtering: disabled, magic, rare off, min area level, playerDropped, unique, normal, currency, already identified.
+        var currencyType = Program.Items.All.First(b => b.Class == "StackableCurrency" && b.MaxStack > 1);
+        var currencyItem = ItemCatalog.Create(currencyType) with { Rarity = ItemRarity.Rare, Identified = false };
+        Check(!SmartIdentifyEvaluator.ShouldIdentify(strongRing, ringType, 83, false, siOn with { Enabled = false }, pairedOneWeak, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.ShouldIdentify(magicStrongRing, ringType, 83, false, siOn with { IdentifyMagic = false }, pairedOneWeak, Program.Items, Program.Skills)
+            && SmartIdentifyEvaluator.ShouldIdentify(magicStrongRing, ringType, 83, false, siOn with { IdentifyMagic = true }, pairedOneWeak, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.ShouldIdentify(strongRing, ringType, 83, false, siOn with { IdentifyRare = false }, pairedOneWeak, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.ShouldIdentify(strongRing, ringType, 50, false, siOn with { MinAreaLevel = 68 }, pairedOneWeak, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.ShouldIdentify(strongRing, ringType, 83, playerDropped: true, siOn, pairedOneWeak, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.ShouldIdentify(uniqueRing, ringType, 83, false, siOn, pairedOneWeak, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.ShouldIdentify(normalRing, ringType, 83, false, siOn, pairedOneWeak, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.ShouldIdentify(currencyItem, currencyType, 83, false, siOn, pairedOneWeak, Program.Items, Program.Skills)
+            && !SmartIdentifyEvaluator.IsEligibleCandidate(alreadyIdRing, ringType, 83, false, siOn),
+            "SmartIdentify enforces Enabled, IdentifyMagic/Rare, MinAreaLevel, PlayerDropped, rarity, currency, and already-identified filters");
+
+        // Incompatible weapon/offhand combinations.
+        var bowEquipped = new Dictionary<byte, EquippedSlotInfo>
+        {
+            [PlayerInventories.Weapon1] = new("Bow", false, 100),
+            [PlayerInventories.Offhand1] = new("Quiver", false, 50),
+        };
+        var shieldEquipped = new Dictionary<byte, EquippedSlotInfo>
+        {
+            [PlayerInventories.Weapon1] = new("One Hand Sword", false, 100),
+            [PlayerInventories.Offhand1] = new("Shield", false, 50),
+        };
+        var dualMelee = new Dictionary<byte, EquippedSlotInfo>
+        {
+            [PlayerInventories.Weapon1] = new("One Hand Sword", false, 120),
+            [PlayerInventories.Offhand1] = new("One Hand Axe", false, 40),
+        };
+        var unarmed = new Dictionary<byte, EquippedSlotInfo>();
+        Check(!SmartIdentifyEvaluator.TryResolveBaseline("Two Hand Sword", shieldEquipped, siOn, out _, out _)
+            && !SmartIdentifyEvaluator.TryResolveBaseline("Quiver", unarmed, siOn, out _, out _)
+            && !SmartIdentifyEvaluator.TryResolveBaseline("Quiver", shieldEquipped, siOn, out _, out _)
+            && SmartIdentifyEvaluator.TryResolveBaseline("Quiver", bowEquipped, siOn, out bool qEmpty, out double qBase) && !qEmpty && Math.Abs(qBase - 50) < 1e-6
+            && !SmartIdentifyEvaluator.TryResolveBaseline("Shield", bowEquipped, siOn, out _, out _)
+            && !SmartIdentifyEvaluator.TryResolveBaseline("One Hand Sword", bowEquipped, siOn, out _, out _)
+            && !SmartIdentifyEvaluator.TryResolveBaseline("Wand", dualMelee, siOn, out _, out _)
+            && SmartIdentifyEvaluator.TryResolveBaseline("One Hand Mace", dualMelee, siOn, out bool dwEmpty, out double dwBase) && !dwEmpty && Math.Abs(dwBase - 40) < 1e-6,
+            "Slot mapping handles incompatible classes cleanly and compares dual-wield against the weaker weapon");
+
+        // Weight swap flips upgrade decision (Life vs EnergyShield).
+        var lifeRing = MakeRing(life: 80, es: 5);
+        var esRing = MakeRing(life: 5, es: 60);
+        var lifeFocused = siOn with { Weights = new SmartIdentifyWeights { Life = 40, EnergyShield = 0, Defences = 0, ElementalRes = 0, ChaosRes = 0, SpellSuppression = 0, Attributes = 0, MovementSpeed = 0, WeaponDps = 0, SpellDamage = 0, AttackCastSpeed = 0, Crit = 0, GemLevels = 0, Rarity = 0 } };
+        var esFocused = siOn with { Weights = SmartIdentifyWeights.PresetEnergyShield() with { Life = 0, EnergyShield = 40 } };
+        double lifeRingAsLife = SmartIdentifyEvaluator.Evaluate(lifeRing, ringType, Program.Items, Program.Skills, lifeFocused.Weights);
+        double esRingAsLife = SmartIdentifyEvaluator.Evaluate(esRing, ringType, Program.Items, Program.Skills, lifeFocused.Weights);
+        double lifeRingAsEs = SmartIdentifyEvaluator.Evaluate(lifeRing, ringType, Program.Items, Program.Skills, esFocused.Weights);
+        double esRingAsEs = SmartIdentifyEvaluator.Evaluate(esRing, ringType, Program.Items, Program.Skills, esFocused.Weights);
+        var eqLifeRingAsLife = new Dictionary<byte, EquippedSlotInfo> { [PlayerInventories.Ring1] = new("Ring", false, lifeRingAsLife), [PlayerInventories.Ring2] = new("Ring", false, lifeRingAsLife) };
+        var eqLifeRingAsEs = new Dictionary<byte, EquippedSlotInfo> { [PlayerInventories.Ring1] = new("Ring", false, lifeRingAsEs), [PlayerInventories.Ring2] = new("Ring", false, lifeRingAsEs) };
+        Check(lifeRingAsLife > esRingAsLife && esRingAsEs > lifeRingAsEs
+            && !SmartIdentifyEvaluator.ShouldIdentify(esRing, ringType, 83, false, lifeFocused, eqLifeRingAsLife, Program.Items, Program.Skills)
+            && SmartIdentifyEvaluator.ShouldIdentify(esRing, ringType, 83, false, esFocused, eqLifeRingAsEs, Program.Items, Program.Skills),
+            "Changing stat weights (Life vs EnergyShield) flips the upgrade decision");
+
+        // Real weapon DPS evaluation sanity check.
+        var swordBase = Program.Items.All.First(b => b.Class == "One Hand Sword" && Program.Skills.WeaponBase(b.Row) is { AttackMs: > 0 });
+        var plainSword = ItemCatalog.Create(swordBase) with { Rarity = ItemRarity.Rare, ItemLevel = 84, Quality = 0, Identified = false };
+        var qualSword = plainSword with { Quality = 20 };
+        double plainDpsScore = SmartIdentifyEvaluator.Evaluate(plainSword, swordBase, Program.Items, Program.Skills, SmartIdentifyWeights.PresetLifeAttack());
+        double qualDpsScore = SmartIdentifyEvaluator.Evaluate(qualSword, swordBase, Program.Items, Program.Skills, SmartIdentifyWeights.PresetLifeAttack());
+        Check(qualDpsScore > plainDpsScore, $"Weapon quality raises DPS evaluation score ({qualDpsScore:0.##} > {plainDpsScore:0.##})");
+
+        // 4. CountActiveEdits, PatchNotes (RU/EN), ModCompatibilityRegistry.
+        var activeSi = new SmartIdentifyConfig
+        {
+            Enabled = true,
+            IdentifyRare = true,
+            IdentifyMagic = true,
+            MinAreaLevel = 68,
+            MinUpgradePct = 10,
+            IdentifyIfSlotEmpty = false,
+            CompareUniqueEquipped = true,
+            Weights = SmartIdentifyWeights.PresetEnergyShield(),
+        };
+        var activeSnap = neutralSnap with { Loot = new LootBalanceConfig { SmartIdentify = activeSi } };
+        Check(RevisionHistoryService.CountActiveEdits(activeSnap) == 1,
+            $"CountActiveEdits counts active SmartIdentify (got {RevisionHistoryService.CountActiveEdits(activeSnap)})");
+
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var neutralNotesRu = new PatchNotes(true, "Test", 1, webRoot);
+        var neutralNotesEn = new PatchNotes(false, "Test", 1, webRoot);
+        neutralNotesRu.Build(neutralSnap, new AccessConfig());
+        neutralNotesEn.Build(neutralSnap, new AccessConfig());
+        Check(neutralNotesRu.Sections.Count == 0 && neutralNotesEn.Sections.Count == 0,
+            "PatchNotes remain empty when SmartIdentify is disabled");
+
+        var activeNotesRu = new PatchNotes(true, "Test", 2, webRoot);
+        var activeNotesEn = new PatchNotes(false, "Test", 2, webRoot);
+        activeNotesRu.Build(activeSnap, new AccessConfig());
+        activeNotesEn.Build(activeSnap, new AccessConfig());
+        var ruLootSec = activeNotesRu.Sections.FirstOrDefault(s => s.Id == "loot");
+        var enLootSec = activeNotesEn.Sections.FirstOrDefault(s => s.Id == "loot");
+        Check(ruLootSec is not null && ruLootSec.Entries.Count == 1
+            && enLootSec is not null && enLootSec.Entries.Count == 1
+            && enLootSec.Entries.All(e => !(e.Label + e.Entity + e.After).Any(ch => ch is >= '\u0400' and <= '\u04FF'))
+            && ruLootSec.Entries.Any(e => e.Entity.Contains("Умное опознавание", StringComparison.OrdinalIgnoreCase))
+            && enLootSec.Entries.Any(e => e.Entity.Contains("Smart Drop Identification", StringComparison.OrdinalIgnoreCase)),
+            "PatchNotes emit localized RU/EN SmartIdentify entries with zero Cyrillic in EN");
+
+        var compatOff = ModCompatibilityRegistry.Evaluate(["autoidentify", "qol", "qolhub"], StudioSubsystemState.FromSnapshot(neutralSnap));
+        var compatOn = ModCompatibilityRegistry.Evaluate(["autoidentify", "qol", "qolhub"], StudioSubsystemState.FromSnapshot(activeSnap));
+        Check(compatOff.Detected.All(f => f.Severity == ModCompatibilityRegistry.Info)
+            && compatOn.Detected.First(f => f.ModId == "autoidentify").Severity == ModCompatibilityRegistry.Conflict
+            && compatOn.Detected.First(f => f.ModId == "qol").Severity == ModCompatibilityRegistry.Partial
+            && compatOn.Detected.First(f => f.ModId == "qolhub").Severity == ModCompatibilityRegistry.Partial,
+            "ModCompatibilityRegistry escalates autoidentify/qol/qolhub when SmartIdentify is enabled");
+
+        // 5. Persistence round-trip + idempotent Dispose().
+        var testState = new BalanceStudioState(_ => { });
+        var savedLoot = testState.Current.Loot;
+        try
+        {
+            testState.SetSmartIdentifyConfig(activeSi);
+            var reloaded = new BalanceStudioState(_ => { });
+            Check(reloaded.Current.Loot.SmartIdentify == activeSi,
+                "SmartIdentify persists and reloads cleanly via balance-studio-loot.json");
+            testState.ResetAllLoot();
+            Check(testState.Current.Loot.SmartIdentify.IsEmpty, "ResetAllLoot restores neutral SmartIdentify");
+        }
+        finally
+        {
+            testState.SetLootConfig(savedLoot);
+        }
+
+        const string testOwner = "bs-test-smartid";
+        int prepBefore = GameEvents.GroundItemPreparing.All.Count();
+        var engine = new SmartIdentifyEngine(testState, null, null, _ => { });
+        engine.Register(testOwner);
+        Check(GameEvents.GroundItemPreparing.All.Count() == prepBefore + 1,
+            "SmartIdentifyEngine registers GroundItemPreparing hook");
+        engine.Dispose();
+        engine.Dispose();
+        Check(GameEvents.GroundItemPreparing.All.Count() == prepBefore,
+            "SmartIdentifyEngine.Dispose cleanly and idempotently unsubscribes");
     }
 
     static void ConvenienceChecks(string repoRoot)
