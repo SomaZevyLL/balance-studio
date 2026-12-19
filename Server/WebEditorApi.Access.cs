@@ -79,7 +79,7 @@ public sealed partial class WebEditorServer
 
         if (method == "GET" && path == "/api/portal/summary")
         {
-            await WriteJsonAsync(ctx, 200, BuildPortalSummary(ctx.Request.QueryString["view"] == "header")).ConfigureAwait(false);
+            await WriteJsonAsync(ctx, 200, BuildPortalSummary(ctx.Request.QueryString["view"])).ConfigureAwait(false);
             return true;
         }
 
@@ -328,12 +328,13 @@ public sealed partial class WebEditorServer
 
     // ---- Read-only Guest Portal Summary (/api/portal/summary) ---------------------------------
 
-    object BuildPortalSummary(bool headerOnly)
+    internal object BuildPortalSummary(string? view)
     {
         var snap = _state.Current;
         var acc = _access.Current;
 
-        if (headerOnly)
+        bool compact = view == "compatibility";
+        if (view == "header")
             return new
             {
                 Portal = new { Title = acc.PortalTitle, Welcome = acc.PortalWelcome },
@@ -346,6 +347,11 @@ public sealed partial class WebEditorServer
         {
             if (!snap.GemsByEffectId.TryGetValue(g.EffectId, out var ov) || ov.IsEmpty)
                 continue;
+            if (compact)
+            {
+                gemsOut.Add(new { g.Name, IconArt = IconCatalog.ForGem(g.Name), Override = ov });
+                continue;
+            }
             gemsOut.Add(new
             {
                 IconArt = IconCatalog.ForGem(g.Name),
@@ -405,7 +411,7 @@ public sealed partial class WebEditorServer
         {
             if (!snap.UniquesByKey.TryGetValue(u.Key, out var ov) || ov.IsEmpty)
                 continue;
-            var card = BuildPortalUniqueCard(u, ov);
+            var card = BuildPortalUniqueCard(u, ov, compact);
             if (uniqueIdolKeys.Contains(u.Key))
                 uniqueIdolsOut.Add(card);
             else
@@ -415,6 +421,23 @@ public sealed partial class WebEditorServer
         // 4. Idols
         var idolCfg = snap.Idols;
         bool externalRelics = AfflictionEngine.External;
+        if (compact)
+        {
+            var weights = snap.Loot.UniqueWeights.Where(x => x.Value is { IsEmpty: false }).Select(x =>
+            {
+                var desc = _lootCatalog.Uniques.FirstOrDefault(u => string.Equals(u.Key, x.Key, StringComparison.OrdinalIgnoreCase));
+                string name = desc?.Name ?? x.Key;
+                return new { Name = name, IconArt = IconCatalog.ForUnique(name, null, desc?.BaseName),
+                    Weights = new { x.Value.GlobalFactor } };
+            }).ToArray();
+            return new
+            {
+                Gems = gemsOut, Awakened = new { Gems = awkGems }, Uniques = uniquesOut,
+                Idols = new { idolCfg.Enabled, idolCfg.DropRate, UniqueIdols = uniqueIdolsOut },
+                Loot = new { UniqueWeights = weights },
+                Affliction = new { Config = new { snap.Affliction.Enabled } }
+            };
+        }
         bool idolSettingsChanged = idolCfg.Enabled || !idolCfg.EnableAtlasTree || !idolCfg.FaustusGambleEnabled
             || idolCfg.DropRate != 1 || idolCfg.UniqueDropChance != 0.02;
         var idolModsOut = new List<object>();
@@ -710,12 +733,26 @@ public sealed partial class WebEditorServer
         };
     }
 
-    object BuildPortalUniqueCard(UniqueDescriptor u, UniqueOverride ov)
+    object BuildPortalUniqueCard(UniqueDescriptor u, UniqueOverride ov, bool compact)
     {
         var disImp = new HashSet<int>(ov.DisabledImplicits ?? []);
         var disExp = new HashSet<int>(ov.DisabledExplicits ?? []);
         var impRanges = (ov.ImplicitRanges ?? []).ToDictionary(r => (r.ModIndex, r.Stat));
         var expRanges = (ov.ExplicitRanges ?? []).ToDictionary(r => (r.ModIndex, r.Stat));
+
+        if (compact)
+        {
+            static int CountChanged(IReadOnlyList<UniqueModLine> lines, HashSet<int> disabled,
+                Dictionary<(int, int), UniqueModRangeOverride> ranges) =>
+                lines.Count(line => disabled.Contains(line.Index) || line.Stats.Any(s =>
+                    ranges.TryGetValue((line.Index, s.StatIndex), out var r) && (r.Min != s.DefaultMin || r.Max != s.DefaultMax)));
+            return new
+            {
+                u.Name, IconArt = IconCatalog.ForUnique(u.Name, u.BaseTypeId, u.BaseName), ov.RequiredLevel,
+                ModCount = CountChanged(u.StockImplicits, disImp, impRanges) + CountChanged(u.StockExplicits, disExp, expRanges)
+                    + (ov.AddedImplicits?.Count ?? 0) + (ov.AddedExplicits?.Count ?? 0)
+            };
+        }
 
         List<object> MapChangedNative(IReadOnlyList<UniqueModLine> lines, HashSet<int> disabled, Dictionary<(int, int), UniqueModRangeOverride> ranges)
         {

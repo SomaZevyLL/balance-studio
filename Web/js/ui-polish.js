@@ -42,30 +42,15 @@ const UI_POLISH_I18N = {
   const uiT = () => UI_POLISH_I18N[getLang()] || UI_POLISH_I18N.ru;
   const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-  // ---- 1. Safe View Transitions API helper ----
-  let activeTransition = null;
-  window.withViewTransition = function withViewTransition(fn) {
-    if (typeof fn !== 'function') return undefined;
-    if (typeof document.startViewTransition !== 'function' || reducedMotion() || document.visibilityState !== 'visible') {
-      return fn();
+  // One lifetime per visible tab. Re-rendering the same view keeps its pending reads.
+  let activeView;
+  window.bsView = (key, renew = false) => {
+    if (renew || activeView?.key !== key) {
+      activeView?.controller.abort();
+      const controller = new AbortController();
+      activeView = { key, controller };
     }
-    try {
-      if (activeTransition && typeof activeTransition.skipTransition === 'function') {
-        activeTransition.skipTransition();
-      }
-    } catch {}
-    try {
-      const vt = document.startViewTransition(() => fn());
-      activeTransition = vt;
-      vt.ready?.catch(() => {});
-      vt.updateCallbackDone?.catch(() => {});
-      vt.finished.catch(() => {}).finally(() => {
-        if (activeTransition === vt) activeTransition = null;
-      });
-      return vt;
-    } catch {
-      return fn();
-    }
+    return activeView.controller.signal;
   };
 
   // ---- 2. Unified bottom-right Toast Stack ----
@@ -257,7 +242,7 @@ const UI_POLISH_I18N = {
     return `<div class="bs-skel-wrap" aria-busy="true"><div class="bs-skel bs-skel-row"></div><div class="bs-skel bs-skel-row"></div></div>`;
   }
 
-  window.bsDelayedSkeleton = function bsDelayedSkeleton(host, kind, delayMs = 120) {
+  window.bsDelayedSkeleton = function bsDelayedSkeleton(host, kind, delayMs = 120, signal = activeView?.controller.signal) {
     let done = false;
     let shown = false;
     const timer = setTimeout(() => {
@@ -266,11 +251,14 @@ const UI_POLISH_I18N = {
       const html = skeletonMarkup(kind);
       host.innerHTML = host.tagName === 'TBODY' ? `<tr><td colspan="99">${html}</td></tr>` : html;
     }, delayMs);
-    return () => {
+    const stop = () => {
+      signal?.removeEventListener('abort', stop);
       done = true;
       clearTimeout(timer);
       return shown;
     };
+    signal?.addEventListener('abort', stop, { once:true });
+    return stop;
   };
 
   // ---- 5. Forgiving Numeric Inputs (comma -> decimal point, soft blur hint) ----

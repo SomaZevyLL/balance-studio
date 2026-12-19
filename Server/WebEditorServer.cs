@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -374,7 +375,7 @@ public sealed partial class WebEditorServer : IDisposable
             }
             else if (path == "/api/portal/summary")
             {
-                await WriteJsonAsync(ctx, 200, BuildPortalSummary(ctx.Request.QueryString["view"] == "header")).ConfigureAwait(false);
+                await WriteJsonAsync(ctx, 200, BuildPortalSummary(ctx.Request.QueryString["view"])).ConfigureAwait(false);
                 return;
             }
             else if (path == "/api/portal/patchnotes")
@@ -629,6 +630,9 @@ public sealed partial class WebEditorServer : IDisposable
         return result;
     }
 
+    readonly object staticGate = new();
+    readonly Dictionary<(string Path, bool Admin), (DateTime Time, long Size, byte[] Bytes, string Tag)> files = new();
+
     async Task<bool> TryServeStaticAsync(HttpListenerContext ctx, string path)
     {
         string rel = path switch
@@ -655,17 +659,36 @@ public sealed partial class WebEditorServer : IDisposable
             _ => "application/octet-stream",
         };
 
-        byte[] bytes = await File.ReadAllBytesAsync(full).ConfigureAwait(false);
-        if (rel == "portal.html" && ctx.Request.LocalEndPoint?.Port == _port)
-            bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes)
-                .Replace("<script src=\"/js/labyrinth.js\"></script>", "")
-                .Replace("<link rel=\"stylesheet\" href=\"/labyrinth.css\">", ""));
-        ctx.Response.StatusCode = 200;
-        ctx.Response.ContentType = contentType;
-        ctx.Response.ContentLength64 = bytes.Length;
-        ctx.Response.Headers["Cache-Control"] = "no-cache";
-        await ctx.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
-        ctx.Response.Close();
+        bool admin = rel == "portal.html" && ctx.Request.LocalEndPoint?.Port == _port;
+        var key = (full, admin);
+        byte[] bytes;
+        string tag;
+        lock (staticGate)
+        {
+            var info = new FileInfo(full);
+            if (!files.TryGetValue(key, out var entry) || entry.Time != info.LastWriteTimeUtc || entry.Size != info.Length)
+            {
+                bytes = File.ReadAllBytes(full);
+                if (admin)
+                    bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes)
+                        .Replace("<script src=\"/js/labyrinth.js\"></script>", "")
+                        .Replace("<link rel=\"stylesheet\" href=\"/labyrinth.css\">", ""));
+                tag = "W/\"" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)) + "\"";
+                if (files.Count >= 256) files.Clear();
+                files[key] = (info.LastWriteTimeUtc, info.Length, bytes, tag);
+            }
+            else (bytes, tag) = (entry.Bytes, entry.Tag);
+        }
+        ctx.Response.Headers["ETag"] = tag;
+        ctx.Response.Headers["Cache-Control"] = "private, no-cache";
+        ctx.Response.Headers["Vary"] = "Accept-Encoding";
+        if (ctx.Request.Headers["If-None-Match"]?.Split(',', StringSplitOptions.TrimEntries)
+            .Any(t => t == "*" || t == tag || t == tag[2..]) == true)
+        {
+            ctx.Response.StatusCode = 304;
+            ctx.Response.Close();
+        }
+        else await WriteResponseAsync(ctx, 200, contentType, bytes).ConfigureAwait(false);
         return true;
     }
 
@@ -695,17 +718,39 @@ public sealed partial class WebEditorServer : IDisposable
     }
 
     static Task WriteJsonAsync<T>(HttpListenerContext ctx, int status, T payload) =>
-        WriteResponseAsync(ctx, status, "application/json; charset=utf-8", JsonSerializer.Serialize(payload, JsonOptions));
+        WriteResponseAsync(ctx, status, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions));
 
-    static async Task WriteResponseAsync(HttpListenerContext ctx, int status, string contentType, string body)
+    static Task WriteResponseAsync(HttpListenerContext ctx, int status, string contentType, string body) =>
+        WriteResponseAsync(ctx, status, contentType, Encoding.UTF8.GetBytes(body));
+
+    internal static async Task WriteResponseAsync(HttpListenerContext ctx, int status, string contentType, byte[] bytes)
     {
         BeforeSendResponse.Value?.Invoke(status);
-        byte[] bytes = Encoding.UTF8.GetBytes(body);
-        ctx.Response.StatusCode = status;
-        ctx.Response.ContentType = contentType;
-        ctx.Response.ContentLength64 = bytes.Length;
-        ctx.Response.Headers["Cache-Control"] = "no-store";
-        await ctx.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
+        var response = ctx.Response;
+        response.StatusCode = status;
+        response.ContentType = contentType;
+        response.Headers["Cache-Control"] ??= "no-store";
+        if (bytes.Length >= 1024 && (contentType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
+            || contentType.Split(';')[0] is "application/json" or "application/javascript" or "image/svg+xml"))
+        {
+            response.Headers["Vary"] = "Accept-Encoding";
+            if (System.Net.Http.Headers.StringWithQualityHeaderValue.TryParse(
+                ctx.Request.Headers["Accept-Encoding"]?.Split(',').FirstOrDefault(v =>
+                    v.Split(';')[0].Trim().Equals("gzip", StringComparison.OrdinalIgnoreCase)), out var gzip)
+                && (gzip.Quality ?? 1) > 0)
+            {
+                using var buffer = new MemoryStream();
+                using (var compressor = new GZipStream(buffer, CompressionLevel.Fastest, true))
+                    compressor.Write(bytes);
+                response.Headers["Content-Encoding"] = "gzip";
+                response.ContentLength64 = buffer.Length;
+                await response.OutputStream.WriteAsync(buffer.GetBuffer().AsMemory(0, (int)buffer.Length)).ConfigureAwait(false);
+                response.Close();
+                return;
+            }
+        }
+        response.ContentLength64 = bytes.Length;
+        await response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
         ctx.Response.Close();
     }
 

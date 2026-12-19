@@ -1662,7 +1662,7 @@ function bindLadderSubtabEvents() {
     const pob = modalHost.querySelector('#btnAdminLdCopyPob');
     if (pob) pob.onclick = () => copyAdminCharacterPob(adminLdChar, adminLdSnap);
     modalHost.querySelectorAll('[data-ld-mtab]').forEach(btn => {
-      btn.onclick = () => withViewTransition(() => { adminLdModalTab = btn.dataset.ldMtab; renderChallenges(); });
+      btn.onclick = () => { adminLdModalTab = btn.dataset.ldMtab; renderChallenges(); };
     });
     modalHost.querySelectorAll('[data-ld-snap]').forEach(btn => {
       btn.onclick = () => openAdminLadderInspector(adminLdChar, btn.dataset.ldSnap, false);

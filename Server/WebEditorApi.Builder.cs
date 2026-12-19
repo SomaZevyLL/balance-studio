@@ -13,13 +13,16 @@ public sealed partial class WebEditorServer
         var req = ctx.Request;
         var q = req.QueryString;
         var path = req.Url!.AbsolutePath;
-        var online = (path is "/api/builder/catalog" or "/api/builder/give" ? ConsoleCommandService.OnlinePlayers() : []).Select(p => (p.Name, p.Account)).ToArray();
-        var targets = online.Concat(path is "/api/builder/catalog" or "/api/builder/give" ? ladder?.BuilderTargets() ?? [] : []).Distinct().Where(t => t.Account.Length > 0)
+        bool needsTargets = path is "/api/builder/catalog" or "/api/builder/refresh" or "/api/builder/give";
+        var online = (needsTargets ? ConsoleCommandService.OnlinePlayers() : []).Select(p => (p.Name, p.Account)).ToArray();
+        var targets = online.Concat(needsTargets ? ladder?.BuilderTargets() ?? [] : []).Distinct().Where(t => t.Account.Length > 0)
             .Select(t => new { t.Name, t.Account, Online = online.Contains(t) }).ToArray();
         try
         {
             if (req.HttpMethod == "GET" && path == "/api/builder/catalog")
                 await WriteJsonAsync(ctx, 200, new { Catalog = builder.Catalog(), targets });
+            else if (req.HttpMethod == "GET" && path == "/api/builder/refresh")
+                await WriteJsonAsync(ctx, 200, new { Catalog = new { Library = builder.Read().Items }, targets });
             else if (req.HttpMethod == "GET" && path == "/api/builder/options")
                 await WriteJsonAsync(ctx, 200, builder.Options(q["base"] ?? "", (q["states"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries),
                     q["unique"], int.TryParse(q["seed"], out int seed) ? seed : 1));

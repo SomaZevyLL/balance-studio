@@ -53,14 +53,14 @@ internal sealed class ItemBuilder(UniqueCatalogBridge uniques, Action<string> lo
         }
     }
 
-    internal object Catalog() => new
-    {
-        Bases = Program.Items.All.Where(b => ItemCrafter.Craftable(Program.Items, b))
-            .Select(b => new { b.Id, b.Name, b.Class, b.DropLevel, Quality = b.Components.Contains("Quality"),
-                Sockets = Math.Min(6, (int)CurrencyEffects.SocketCapacity(ItemCatalog.Create(b), b)) }).OrderBy(b => b.Name),
-        Uniques = uniques.All.Select(u => new { u.Key, u.Name, Base = u.BaseTypeId }),
-        Library = Read().Items
-    };
+    // Each bridge and builder lives for one mod load. Only the library is mutable.
+    readonly Lazy<object> bases = new(() => Program.Items.All.Where(b => ItemCrafter.Craftable(Program.Items, b))
+        .Select(b => new { b.Id, b.Name, b.Class, b.DropLevel, Quality = b.Components.Contains("Quality"),
+            Sockets = Math.Min(6, (int)CurrencyEffects.SocketCapacity(ItemCatalog.Create(b), b)) })
+        .OrderBy(b => b.Name).ToArray());
+    readonly Lazy<object> uniqueRows = new(() => uniques.All.Select(u => new { u.Key, u.Name, Base = u.BaseTypeId }).ToArray());
+
+    internal object Catalog() => new { Bases = bases.Value, Uniques = uniqueRows.Value, Library = Read().Items };
 
     static ItemInfluence Influence(string[] states)
     {

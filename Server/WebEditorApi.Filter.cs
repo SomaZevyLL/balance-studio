@@ -5,8 +5,55 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    Task FilterApi(HttpListenerContext ctx) =>
-        ServeFilter(ctx,()=>LootFilterCatalog.Build(_state.Current,_lootCatalog,_catalog,_cosmeticsDrops),SimulateFilter);
+    readonly object filterGate = new();
+    BalanceSnapshot? filterState;
+    bool filterExternal;
+    object? filterData;
+    List<FilterRow>? filterRows;
+
+    internal List<FilterRow> FilterRows()
+    {
+        lock (filterGate)
+        {
+            var state = _state.Current;
+            bool external = AfflictionEngine.External;
+            var data = DropDataProvider.Default.Current;
+            if (filterRows != null && ReferenceEquals(filterState, state) && filterExternal == external
+                && ReferenceEquals(filterData, data)) return filterRows;
+            filterRows = LootFilterCatalog.Build(state, _lootCatalog, _catalog, _cosmeticsDrops);
+            filterState = state;
+            filterExternal = external;
+            filterData = data;
+            return filterRows;
+        }
+    }
+
+    Task FilterApi(HttpListenerContext ctx) => ServeFilter(ctx, FilterRows, SimulateFilter);
+
+    // Preserve stock ordering and omissions. Identical rows cost only an index.
+    internal static object[] StockRefs(List<FilterRow> rows, List<FilterRow> stock)
+    {
+        var indices = new Dictionary<FilterRow, int>();
+        for (int i = 0; i < rows.Count; i++) indices[rows[i]] = i;
+        return stock.Select(r => indices.TryGetValue(r, out int i) ? (object)i : r).ToArray();
+    }
+
+    // One default response per immutable source. User drafts never enter this cache.
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<List<FilterRow>, Lazy<byte[]>> filterJson = new();
+
+    internal static byte[] FilterCatalogJson(List<FilterRow> source) =>
+        filterJson.GetValue(source, rows => new Lazy<byte[]>(() =>
+        {
+            var cfg = new LootFilterConfig();
+            var prepared = LootFilterCatalog.Prepare(rows, cfg);
+            var stock = LootFilterCatalog.Prepare(rows, cfg with { Balance = false });
+            return JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                Config = cfg, Rows = prepared, StockRefs = StockRefs(prepared, stock),
+                FilterStyle.Themes, FilterStyle.Colors, FilterStyle.Shapes,
+                Palettes = Enumerable.Range(0, 6).Select(FilterStyle.Palette), Fields = LootFilterEngine.Fields.Split()
+            }, JsonOptions);
+        })).Value;
 
     async Task<List<FilterDrop>> SimulateFilter(FilterRequest req)
     {
@@ -41,7 +88,12 @@ public sealed partial class WebEditorServer
         }
         try
         {
-            var req=op=="catalog"?new FilterRequest():await ReadJsonAsync<FilterRequest>(ctx) ?? throw new InvalidDataException();
+            if (op == "catalog")
+            {
+                await WriteResponseAsync(ctx, 200, "application/json; charset=utf-8", FilterCatalogJson(catalog()));
+                return;
+            }
+            var req=await ReadJsonAsync<FilterRequest>(ctx) ?? throw new InvalidDataException();
             var cfg=req.Config ?? new();
             var source=catalog();
             var rows=LootFilterCatalog.Prepare(source,cfg);
@@ -49,10 +101,6 @@ public sealed partial class WebEditorServer
             object response;
             switch (op)
             {
-                case "catalog":
-                    response=new {Config=cfg,Rows=rows,Stock=LootFilterCatalog.Prepare(source,cfg with {Balance=false}),FilterStyle.Themes,FilterStyle.Colors,FilterStyle.Shapes,
-                        Palettes=Enumerable.Range(0,6).Select(FilterStyle.Palette),Fields=LootFilterEngine.Fields.Split()};
-                    break;
                 case "simulate":
                     response=new {Items=(await simulate(req)).Take(250).Select(engine.Evaluate).ToArray()};
                     break;

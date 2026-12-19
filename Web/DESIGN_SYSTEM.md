@@ -53,7 +53,7 @@ Unified desktop-grade dark UI specification for both **Admin Studio (`7075` / `i
 
 - `bsToast(msg, tone?)`: Bottom-right stacked toast (`ok` / `err` / `warn` / `info`).
 - `bsConfirm(message, opts?)`: Async dark `<dialog>` confirmation modal (`Esc` / `Enter` / backdrop).
-- `withViewTransition(fn)`: Safe View Transitions wrapper with `prefers-reduced-motion` and rapid re-entry guards.
+- `bsView(key, renew = false)` returns the visible tab's AbortSignal. Switch tabs synchronously and use the signal for reads, timers and observers. Keep writes independent of tab changes.
 - `bsDelayedSkeleton(host, kind, delayMs = 120)`: Delayed pulsing skeleton (`ladder`, `mtx`, `character`, `builder`) that never flashes on fast local responses.
 - **Forgiving Inputs:** Automatic comma-to-dot decimal conversion and non-destructive `blur` validation.
 - **7075 Admin QoL:** Floating `#bsUnsavedBar` (`studioNav.discard` / `studioNav.save`) and `#densitySwitch` (`localStorage.bs_density`).

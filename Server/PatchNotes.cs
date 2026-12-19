@@ -1132,6 +1132,14 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         };
     }
 
+    internal PatchNotes ExportCopy()
+    {
+        var copy = new PatchNotes(ru, league, revision, webRoot);
+        copy.Sections.AddRange(Sections);
+        copy.LoadIcons();
+        return copy;
+    }
+
     internal void LoadIcons()
     {
         Icons.Clear();
@@ -1208,24 +1216,38 @@ public sealed partial class WebEditorServer
         return WriteJsonAsync(ctx, 200, payload);
     }
 
-    Task WritePatchNotesAsync(HttpListenerContext ctx, bool ru)
+    readonly Dictionary<bool, (BalanceSnapshot State, AccessConfig Access, bool External, PatchNotes Notes)> patchCache = new();
+
+    internal PatchNotes OnlineNotes(bool ru)
     {
-        var access = _access.Current;
-        var notes = new PatchNotes(ru, string.IsNullOrWhiteSpace(access.PortalTitle) ? "LocalExile" : access.PortalTitle, _state.Version, _webRoot);
-        notes.Build(_state.Current, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
-        return SendNotesAsync(ctx, notes);
+        lock (patchCache)
+        {
+            var access = _access.Current;
+            var state = _state.Current;
+            long revision = _state.Version;
+            bool external = AfflictionEngine.External;
+            if (patchCache.TryGetValue(ru, out var hit) && ReferenceEquals(state, hit.State)
+                && ReferenceEquals(access, hit.Access) && hit.External == external && hit.Notes.Revision == revision)
+                return hit.Notes;
+            var notes = new PatchNotes(ru, string.IsNullOrWhiteSpace(access.PortalTitle) ? "LocalExile" : access.PortalTitle, revision, _webRoot);
+            notes.Build(state, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
+            patchCache[ru] = (state, access, external, notes);
+            return notes;
+        }
     }
+
+    Task WritePatchNotesAsync(HttpListenerContext ctx, bool ru) => SendNotesAsync(ctx, OnlineNotes(ru));
 
     internal static Task SendNotesAsync(HttpListenerContext ctx, PatchNotes notes)
     {
         var format = ctx.Request.QueryString["format"];
-        if (format != "md") notes.LoadIcons();
+        if (format == "copy") return WriteJsonAsync(ctx, 200, new { notes.Text, notes.Markdown });
         if (format is "md" or "html")
         {
             ctx.Response.Headers["Content-Disposition"] = $"attachment; filename=\"patchnotes.{format}\"";
             return WriteResponseAsync(ctx, 200, format == "md" ? "text/markdown; charset=utf-8" : "text/html; charset=utf-8",
-                format == "md" ? notes.Markdown : notes.Html());
+                format == "md" ? notes.Markdown : notes.ExportCopy().Html());
         }
-        return WriteJsonAsync(ctx, 200, notes);
+        return WriteJsonAsync(ctx, 200, new { notes.Title, notes.League, notes.Revision, notes.Empty, notes.Sections });
     }
 }

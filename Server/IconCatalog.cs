@@ -184,7 +184,20 @@ public static class IconCatalog
     {
         string? art = NormalizeArt(rawArt);
         if (art is null) return (400, null);
+        return await Coalesce(art, LoadPngAsync).ConfigureAwait(false);
+    }
 
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<Task<(int, byte[]?)>>> flights = new();
+
+    internal static async Task<(int, byte[]?)> Coalesce(string art, Func<string, Task<(int, byte[]?)>> load)
+    {
+        var flight = flights.GetOrAdd(art, key => new Lazy<Task<(int, byte[]?)>>(() => load(key)));
+        try { return await flight.Value.ConfigureAwait(false); }
+        finally { flights.TryRemove(new KeyValuePair<string, Lazy<Task<(int, byte[]?)>>>(art, flight)); }
+    }
+
+    static async Task<(int, byte[]?)> LoadPngAsync(string art)
+    {
         string file = CacheFile(art);
         try
         {

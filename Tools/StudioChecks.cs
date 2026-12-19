@@ -812,7 +812,8 @@ internal static class StudioChecks
 
     static void CoreStatus()
     {
-        var service = new CoreStatusService("Agents", ["Ice Crown", "Blank Ring"]);
+        long now = 0;
+        var service = new CoreStatusService("Agents", ["Ice Crown", "Blank Ring"], () => now);
         Check(service.Read().Files == 0, "Missing documents");
         Directory.CreateDirectory("Agents/status");
         Directory.CreateDirectory("Agents/roadmap");
@@ -821,6 +822,7 @@ internal static class StudioChecks
         File.WriteAllText(file, "## Works (verified)\n- Acts 1–10\n  [Ice Crown](../docs/ghost-example.md) grants Frost Bolt and Pilot’s Guard\n- Dark Bargain (Summon Skeletons does not work yet)\n- Passive masteries work\n## Partly working\n- Labyrinth\n## Not working yet\n- Storm Call\n- !!!");
         File.WriteAllText("Agents/roadmap/gems.md", "## Plan\n- Blank Ring and Extra Support");
         File.WriteAllText("Agents/docs/game/loot-parity-checklist.md", "## League content\n| Legion | x | y \\| other | z | a | b | missing | - | - |");
+        now += 6100;
         var view = service.Read();
         Check(service.Check(view, "Summon Skeletons").Warnings.First().Status == "missing", "Exception evidence matches verdict");
         Check(ReferenceEquals(view, service.Read()) && view.Files == 3, "Cache reuse");
@@ -833,8 +835,11 @@ internal static class StudioChecks
             ("Extra Support", "partial"), ("ghost example", "unknown"), ("Frost B", "unknown"), ("!!!", "unknown") })
             Check(service.Check(view, term).Verdict == expected, "Verdict for " + term);
         File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+        Check(ReferenceEquals(view, service.Read()), "Metadata TTL");
+        now += 6100;
         Check(!ReferenceEquals(view, service.Read()), "Timestamp invalidation");
         File.Delete(file);
+        now += 6100;
         Check(service.Read().Files == 2, "Document removed");
     }
 
@@ -2002,6 +2007,14 @@ internal static class StudioChecks
         if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1") NotesHttp(en).GetAwaiter().GetResult();
     }
 
+    static void Measure(string name, byte[] bytes)
+    {
+        using var buffer = new MemoryStream();
+        using (var gzip = new System.IO.Compression.GZipStream(buffer, System.IO.Compression.CompressionLevel.Fastest, true))
+            gzip.Write(bytes);
+        Console.WriteLine($"[UI-2] {name}: {bytes.Length} bytes, gzip {buffer.Length}");
+    }
+
     static async Task NotesHttp(PatchNotes notes)
     {
         using var listener = new System.Net.HttpListener();
@@ -2010,15 +2023,52 @@ internal static class StudioChecks
         listener.Start();
         using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
             { Timeout = TimeSpan.FromSeconds(5) };
-        foreach (string format in new[] { "json", "html", "md" })
+        int loads = 0;
+        var ready = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<(int, byte[]?)> Load(string art) { Interlocked.Increment(ref loads); await ready.Task; return (404, null); }
+        var flights = Enumerable.Range(0, 12).Select(_ => IconCatalog.Coalesce("fixture", Load)).ToArray();
+        ready.SetResult(true);
+        await Task.WhenAll(flights);
+        Check(loads == 1, "Single flight for concurrent misses");
+        await IconCatalog.Coalesce("fixture", Load);
+        Check(loads == 2, "Flight cleanup after miss");
+        foreach (var (type, size, encoding, compressed) in new[] {
+            ("application/json", 4096, "br, gzip", true), ("image/png", 4096, "gzip", false),
+            ("text/plain", 1023, "gzip", false), ("application/json", 4096, "gzip;q=0", false) })
+        {
+            using var req = new HttpRequestMessage(HttpMethod.Get, url);
+            req.Headers.Add("Accept-Encoding", encoding);
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(new { large = new string('a', size - 12) });
+            var pending = http.SendAsync(req);
+            var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+            await WebEditorServer.WriteResponseAsync(ctx, 200, type, bytes);
+            using var result = await pending;
+            Check(result.Content.Headers.ContentEncoding.Contains("gzip") == compressed
+                && (!compressed || result.Headers.Vary.Contains("Accept-Encoding"))
+                && result.Headers.CacheControl?.NoStore == true, "Encoding and private cache headers");
+            using var input = await result.Content.ReadAsStreamAsync();
+            using Stream decoded = compressed ? new System.IO.Compression.GZipStream(input, System.IO.Compression.CompressionMode.Decompress) : input;
+            using var output = new MemoryStream();
+            await decoded.CopyToAsync(output);
+            Check(bytes.SequenceEqual(output.ToArray()), "Transport byte roundtrip");
+        }
+        foreach (string format in new[] { "json", "html", "md", "copy" })
         {
             var pending = http.GetAsync(url + "?format=" + format);
             var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
             await WebEditorServer.SendNotesAsync(ctx, notes);
             using var response = await pending;
             string content = await response.Content.ReadAsStringAsync();
+            if (format == "copy")
+            {
+                var copy = JsonSerializer.Deserialize<JsonElement>(content);
+                Check(copy.GetProperty("text").GetString() == notes.Text && copy.GetProperty("markdown").GetString() == notes.Markdown,
+                    "On-demand copy formats");
+                continue;
+            }
             Check(response.IsSuccessStatusCode && (format == "json"
-                ? JsonSerializer.Deserialize<JsonElement>(content).GetProperty("text").GetString() == notes.Text
+                ? !content.Contains("data:image") && !content.Contains("\"icons\"") && !content.Contains("\"text\"")
+                  && !content.Contains("\"markdown\"") && content.Contains("\"sections\"")
                 : response.Content.Headers.ContentDisposition?.FileName?.Contains("patchnotes." + format) == true
                   && content == (format == "md" ? notes.Markdown : notes.Html())), "Patch export HTTP " + format);
         }
@@ -2200,6 +2250,10 @@ internal static class StudioChecks
         Check(previewJson.GetProperty("lines").EnumerateArray().Any(l => l.GetProperty("text").GetString() == "+100 to maximum Life"), "Exact roll tooltip");
         var design = new Design(ring.Id, "rare", 84, 0, "", ["shaper"], []);
         var entry = builder.Edit(Guid.Empty, "Ring", design).Single();
+        var targets = new[] { new { Name = "PlayedHero", Account = "DualAcc", Online = false } };
+        var jsonOptions = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        Measure("builder catalog", JsonSerializer.SerializeToUtf8Bytes(new { Catalog = builder.Catalog(), targets }, jsonOptions));
+        Measure("builder refresh", JsonSerializer.SerializeToUtf8Bytes(new { Catalog = new { Library = builder.Read().Items }, targets }, jsonOptions));
         var saved = new ItemBuilder(unique, Console.WriteLine).Read().Items.Single();
         Check(builder.Build(saved.Item) is { ItemLevel: 84, Rarity: ItemRarity.Rare, Influences: ItemInfluence.Shaper }, "Native item");
         Check(builder.Edit(entry.Id, null, null).Length == 0, "Delete blueprint");
@@ -2886,6 +2940,8 @@ internal static class StudioChecks
             var ldChal = new ChallengesEngine(ldState, telSvc, ldCos, unique, Console.WriteLine);
             var ldSnaps = new BuildSnapshotService(unique.Formatter, Console.WriteLine);
             using var ldSvc = new LadderService(ldState, null!, telSvc, ldChal, ldSnaps, Console.WriteLine);
+            Check(ldSvc.BuilderTargets().Where(t => t.Account == "DualAcc").Select(t => t.Name).Order()
+                .SequenceEqual(["FreshAlt", "PlayedHero"]), "Builder targets include both characters");
 
             // Capture 1 snapshot ONLY for PlayedHero (FreshAlt stays 0)
             var preRows = ldSvc.BuildAllRows(includeHidden: false);
@@ -2949,6 +3005,12 @@ internal static class StudioChecks
         using var qolCosmetics = new CosmeticsDropsEngine(qolState, "fixture/qol", Console.WriteLine);
         using var qolPetAuto = new PetAutoLootEngine(qolState, qolCosmetics, null!, Console.WriteLine);
 
+        using var settingsQ = new SystemSettingsCoordinator(Console.WriteLine);
+        using var campaignQ = new CampaignProgressionEngine(qolState, settingsQ, Console.WriteLine);
+        using var telemetryQ = new PlayerTelemetryService(campaignQ, Console.WriteLine);
+        using var ladderQ = new LadderService(qolState, campaignQ, telemetryQ,
+            new ChallengesEngine(qolState, telemetryQ, qolCosmetics, unique, Console.WriteLine),
+            new BuildSnapshotService(unique.Formatter, Console.WriteLine), Console.WriteLine);
         int qPort = Random.Shared.Next(33000, 48000);
         var ctor = typeof(WebEditorServer).GetConstructors().Single();
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
@@ -2956,9 +3018,13 @@ internal static class StudioChecks
             "port" => qPort,
             "modFolder" => mod,
             "state" => qolState,
+            "campaignEngine" => campaignQ,
+            "ladderService" => ladderQ,
             "access" => qolAccess,
             "catalog" => new GemCatalogBridge(),
             "uniqueHooks" => qolUniqueHooks,
+            "idolCatalog" => new IdolCatalogBridge(unique.Formatter, unique),
+            "lootCatalog" => new LootCatalogBridge(unique),
             "presets" => qolPresets,
             "uniqueCatalog" => unique,
             "cosmeticsDrops" => qolCosmetics,
@@ -3229,6 +3295,38 @@ internal static class StudioChecks
         {
             using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
 
+            string guestUrl = $"http://localhost:{qPort + 1}";
+            using var css = await http.GetAsync(guestUrl + "/patchnotes.css");
+            var tag = css.Headers.ETag;
+            Check(css.IsSuccessStatusCode && tag != null, "Static ETag");
+            Measure("CSS", await css.Content.ReadAsByteArrayAsync());
+            using var conditional = new HttpRequestMessage(HttpMethod.Get, guestUrl + "/patchnotes.css");
+            conditional.Headers.IfNoneMatch.Add(tag!);
+            using var unchanged = await http.SendAsync(conditional);
+            Check((int)unchanged.StatusCode == 304 && unchanged.Headers.ETag?.Tag == tag!.Tag
+                && (await unchanged.Content.ReadAsByteArrayAsync()).Length == 0, "Static 304");
+            var webJson = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            byte[] JsonBytes(object data) => JsonSerializer.SerializeToUtf8Bytes(data, webJson);
+            var summary = JsonBytes(qolServer.BuildPortalSummary(null));
+            var compact = JsonBytes(qolServer.BuildPortalSummary("compatibility"));
+            Measure("summary", summary);
+            Measure("compatibility", compact);
+            using var compatDoc = JsonDocument.Parse(compact);
+            Check(compact.Length * 2 < summary.Length && new[] { "gems", "awakened", "uniques", "idols", "loot", "affliction" }
+                .All(k => compatDoc.RootElement.TryGetProperty(k, out _)), "Compact compatibility fields");
+            var source = qolServer.FilterRows();
+            Check(ReferenceEquals(source, qolServer.FilterRows()), "Filter catalog hit");
+            var rows = LootFilterCatalog.Prepare(source, new());
+            var stock = LootFilterCatalog.Prepare(source, new() { Balance = false });
+            var refs = WebEditorServer.StockRefs(rows, stock);
+            Check(refs.Select(x => x is int i ? rows[i] : (FilterRow)x).SequenceEqual(stock), "Stock reference roundtrip");
+            var filterBytes = WebEditorServer.FilterCatalogJson(source);
+            Check(ReferenceEquals(filterBytes, WebEditorServer.FilterCatalogJson(source)), "Filter JSON hit");
+            var defaults = new LootFilterConfig();
+            Measure("filter legacy", JsonBytes(new { Config = defaults, rows, stock, FilterStyle.Themes,
+                FilterStyle.Colors, FilterStyle.Shapes, Palettes = Enumerable.Range(0, 6).Select(FilterStyle.Palette),
+                Fields = LootFilterEngine.Fields.Split() }));
+            Measure("filter catalog", filterBytes);
             // 4. Live HTTP tests: Guest 7076 strictly read-only + 403 on revisions & mutations
             Check((int)(await http.GetAsync($"http://localhost:{qPort + 1}/api/revisions")).StatusCode == 403, "Guest GET /api/revisions must return 403");
             Check((int)(await http.PostAsync($"http://localhost:{qPort + 1}/api/revisions/restore", new System.Net.Http.StringContent("{\"id\":\"x\"}"))).StatusCode == 403, "Guest POST /api/revisions/restore must return 403");
@@ -3264,6 +3362,26 @@ internal static class StudioChecks
             }
             using (var guestCollDoc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort + 1}/api/portal/cosmetics/tracker?view=collection&account=SmokeHero")))
             {
+                var sourceConfig = qolState.Current.Cosmetics;
+                var collection = guestCollDoc.RootElement;
+                var version = collection.GetProperty("catalog").GetString();
+                string progressUrl = guestUrl + "/api/portal/cosmetics/tracker?view=collection&catalog=" + version + "&account=";
+                var progress = await http.GetByteArrayAsync(progressUrl + "SmokeHero");
+                Measure("collection", JsonBytes(collection));
+                Measure("progress", progress);
+                File.WriteAllText(Path.Combine(cosSavesDir, "ZZSecond.json"), """{"cosmetics":[],"hideouts":[3]}""");
+                using var other = JsonDocument.Parse(await http.GetByteArrayAsync(progressUrl + "ZZSecond"));
+                using var owner = JsonDocument.Parse(progress);
+                Check(owner.RootElement.GetProperty("items").ValueKind == JsonValueKind.Null &&
+                    owner.RootElement.GetProperty("saved").EnumerateArray().Any(x => x.GetString() == "c2800008412")
+                    && other.RootElement.GetProperty("account").GetString() == "ZZSecond"
+                    && other.RootElement.GetProperty("saved").EnumerateArray().Select(x => x.GetString()).SequenceEqual(["h3"]),
+                    "Private progress isolation");
+                qolState.SetCosmeticsConfig(qolState.Current.Cosmetics with { Pets = qolState.Current.Cosmetics.Pets with { Enabled = false } });
+                using var changed = JsonDocument.Parse(await http.GetByteArrayAsync(progressUrl + "SmokeHero"));
+                Check(changed.RootElement.GetProperty("catalog").GetString() != version
+                    && changed.RootElement.GetProperty("items").GetArrayLength() > 50, "Collection invalidation");
+                qolState.SetCosmeticsConfig(sourceConfig);
                 var items = guestCollDoc.RootElement.GetProperty("items").EnumerateArray().ToArray();
                 var petTiers = guestCollDoc.RootElement.GetProperty("petTiers").EnumerateArray().ToArray();
                 int firstUtilityIdx = Array.FindIndex(items, x => CosmeticsDropsEngine.IsUtilityCatalogItem(x.GetProperty("name").GetString(), x.GetProperty("kind").GetString()));
@@ -3318,6 +3436,9 @@ internal static class StudioChecks
             string vanillaBody = JsonSerializer.Serialize(new { id = vanillaPresetId });
             string expectedManualKey = qolUniquePreset.Data.Uniques!.Keys.First();
             qolState.SetUniqueOverride(expectedManualKey, new() { RequiredLevel = 38 });
+            Check(!ReferenceEquals(source, qolServer.FilterRows()), "Filter invalidation");
+            var cachedNotes = qolServer.OnlineNotes(false);
+            Check(ReferenceEquals(cachedNotes, qolServer.OnlineNotes(false)) && !ReferenceEquals(cachedNotes, qolServer.OnlineNotes(true)), "Localized notes hit");
             async Task<JsonElement> ReadPresetJson(HttpResponseMessage response)
             {
                 using (response)
@@ -3457,6 +3578,10 @@ internal static class StudioChecks
             foreach (string lang in new[] { "ru", "en" })
             {
                 var actualNotes = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort + 1}/api/portal/patchnotes?lang={lang}"));
+                var currentNotes = qolServer.OnlineNotes(lang == "ru");
+                Check(!ReferenceEquals(cachedNotes, currentNotes) && ReferenceEquals(currentNotes, qolServer.OnlineNotes(lang == "ru")), "Patch cache invalidation and reuse");
+                Measure("patch legacy " + lang, JsonBytes(currentNotes.ExportCopy()));
+                Measure("patch online " + lang, JsonBytes(actualNotes));
                 var uniqueSection = actualNotes.GetProperty("sections").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "uniques");
                 Check(!uniqueSection.GetProperty("entries").EnumerateArray().Any(e => e.GetProperty("label").GetString() is "Пресет активен" or "Active preset")
                     && uniqueSection.GetProperty("entries").GetArrayLength() >= totalBuffed - 1,

@@ -366,11 +366,17 @@ public sealed partial class WebEditorServer
         };
     }
 
+    readonly object collectionGate = new();
+    BalanceSnapshot? collectionState;
+    object[]? collectionItems;
+    string collectionVersion = "";
+
     object BuildPortalCosmeticsTrackerPayload(HttpListenerContext ctx)
     {
         if (ctx.Request.QueryString["view"] == "collection")
         {
-            var config = _state.Current.Cosmetics;
+            var state = _state.Current;
+            var config = state.Cosmetics;
             var pCfg = config.Pets;
             string selected = GatherAllCosmeticAccounts().FirstOrDefault(a =>
                 string.Equals(a, ctx.Request.QueryString["account"], StringComparison.OrdinalIgnoreCase)) ?? "";
@@ -405,7 +411,7 @@ public sealed partial class WebEditorServer
                     c.Kind,
                     c.Value,
                     Free = free,
-                    Saved = collection.Cosmetics.Contains(c.Hash),
+                    Id = "c" + c.Hash,
                     IsPet = isPet,
                     PetTier = petTier,
                     PetTierName = petTier > 0 ? PetAutoLootEngine.PetTierName(petTier, false) : "",
@@ -426,7 +432,7 @@ public sealed partial class WebEditorServer
                     Kind = "Hideout",
                     h.Value,
                     Free = free,
-                    Saved = collection.Hideouts.Contains(h.Row),
+                    Id = "h" + h.Row,
                     IsPet = false,
                     PetTier = 0,
                     PetTierName = "",
@@ -436,10 +442,31 @@ public sealed partial class WebEditorServer
                 };
             }
 
-            // Send only display fields. Filtering and paging then use one consistent snapshot.
+            object[]? items;
+            string version;
+            lock (collectionGate)
+            {
+                if (!ReferenceEquals(collectionState, state))
+                {
+                    collectionItems = _cosmeticsDrops.Cosmetics
+                        .Where(c => !CosmeticsDropsEngine.IsUtilityCatalogEntry(c))
+                        .Select(MakeCosmeticDto)
+                        .Concat(_cosmeticsDrops.Hideouts.Select(MakeHideoutDto))
+                        .Concat(_cosmeticsDrops.Cosmetics.Where(CosmeticsDropsEngine.IsUtilityCatalogEntry)
+                            .Select(MakeCosmeticDto)).ToArray();
+                    collectionVersion = Guid.NewGuid().ToString("N");
+                    collectionState = state;
+                }
+                version = collectionVersion;
+                items = ctx.Request.QueryString["catalog"] == version ? null : collectionItems;
+            }
             return new
             {
                 Account = selected,
+                Catalog = version,
+                Items = items,
+                Saved = collection.Cosmetics.Select(id => "c" + id)
+                    .Concat(collection.Hideouts.Select(id => "h" + id)).ToArray(),
                 DropsEnabled = config.Drops.Enabled,
                 PetsEnabled = pCfg.Enabled,
                 ProgressionMode = pCfg.ProgressionMode,
@@ -451,13 +478,6 @@ public sealed partial class WebEditorServer
                     Categories = PetAutoLootEngine.ListEnabledCategories(pCfg.FreeMode),
                 },
                 PetTiers = petTiers,
-                Items = _cosmeticsDrops.Cosmetics
-                    .Where(c => !CosmeticsDropsEngine.IsUtilityCatalogEntry(c))
-                    .Select(MakeCosmeticDto)
-                    .Concat(_cosmeticsDrops.Hideouts.Select(MakeHideoutDto))
-                    .Concat(_cosmeticsDrops.Cosmetics
-                        .Where(CosmeticsDropsEngine.IsUtilityCatalogEntry)
-                        .Select(MakeCosmeticDto)),
             };
         }
 

@@ -39,7 +39,14 @@ const BUILDER_CLASS_ART = {
 
 const itemBuilder = (() => {
   let item, current, label = '', revision = 0, previewTimer;
-  return async (root, language) => {
+  let cached, mounted;
+  const plural = cls => ({Staff:'Staves', Warstaff:'Warstaves'})[cls] ||
+    (BUILDER_CLASS_ART[cls] ? cls : cls + 's');
+  const isMap = cls => plural(cls) === 'Maps';
+
+  return async (root, language, signal) => {
+    if (mounted?.language === language && mounted.resume(signal)) return;
+    mounted = null;
     const tr = (ru,en) => language === 'ru' ? ru : en;
     const loading = tr('Загрузка…','Loading…');
     const error = tr('Не удалось выполнить запрос. Проверьте предмет и подключение.','Request failed. Check the item and connection.');
@@ -57,11 +64,22 @@ const itemBuilder = (() => {
     const id = ++revision;
     root.textContent = loading;
     const stopSkel = typeof bsDelayedSkeleton === 'function' ? bsDelayedSkeleton(root, 'builder') : () => {};
-    const result = await apiRequest('/api/builder/catalog');
+    const result = cached || await apiRequest('/api/builder/catalog', {signal});
     stopSkel();
-    if (id!==revision) return;
+    if (signal.aborted || id!==revision) return;
     if (!result.ok) { root.textContent=error; return; }
-    const {catalog,targets} = result.data;
+    cached = result;
+    const {catalog,targets} = cached.data;
+    const targetOptions = () => opt('',tr('Выберите персонажа','Select character')) +
+      targets.map((p,i)=>opt(i,p.name+' · '+(p.online?tr('в игре','online'):tr('офлайн','offline')))).join('');
+    let uniqueSource, uniqueArt;
+    function syncArt() {
+      if (typeof allUniques !== 'undefined' && uniqueSource !== allUniques) {
+        uniqueSource = allUniques;
+        uniqueArt = new Map(allUniques.map(u => [u.key, u.iconArt]));
+      }
+    }
+    syncArt();
     const bases = new Map(catalog.bases.map(b=>[b.id,b]));
     const classes = [...new Set(catalog.bases.map(b=>b.class))].sort();
     const groupsByKey = new Map();
@@ -73,13 +91,9 @@ const itemBuilder = (() => {
     for (const arr of groupsByKey.values()) {
       arr.sort((a, b) => Number(b.id.includes('MapWorlds')) - Number(a.id.includes('MapWorlds')) || b.dropLevel - a.dropLevel);
     }
-    const mapTier = b => b.class === 'Maps' && b.dropLevel >= 68 ? b.dropLevel - 67 : 0;
+    const mapTier = b => isMap(b.class) && b.dropLevel >= 68 ? b.dropLevel - 67 : 0;
     const baseArt = (b, uniqueKey = '') => {
-      if (uniqueKey && typeof allUniques !== 'undefined' && Array.isArray(allUniques)) {
-        const u = allUniques.find(x => x.key === uniqueKey);
-        if (u?.iconArt) return u.iconArt;
-      }
-      return BUILDER_CLASS_ART[b?.class] || '';
+      return (uniqueKey && uniqueArt?.get(uniqueKey)) || BUILDER_CLASS_ART[plural(b?.class)] || '';
     };
     const iconHtml = (b, uniqueKey, size, isUnique, extraCls = '') => {
       const art = baseArt(b, uniqueKey);
@@ -112,7 +126,8 @@ const itemBuilder = (() => {
         <input type="text" maxlength="120" data-label placeholder="${tr('Название шаблона','Template name')}">
         <div class="ib-row"><button class="btn" data-save>${tr('Сохранить в библиотеку','Save to library')}</button>
           <button class="btn" data-copy>${tr('Копия','Duplicate')}</button></div>
-        <select data-target>${opt('',tr('Выберите персонажа','Select character'))}${targets.map((p,i)=>opt(i,p.name+' · '+(p.online?tr('в игре','online'):tr('офлайн','offline')))).join('')}</select>
+        <select data-target>${targetOptions()}</select>
+        <button class="btn sm" data-reload>${tr('Обновить персонажей и библиотеку','Refresh characters and library')}</button>
         <button class="btn primary" data-give>${tr('Выдать персонажу','Give to character')}</button>
         <output role="status"></output>
         <h3>${tr('Библиотека','Library')}</h3><div class="ib-library"></div>
@@ -123,35 +138,53 @@ const itemBuilder = (() => {
     </div>`;
     const status = s => find('output').textContent=s;
     function tierMatch(b) {
-      if (mapTierRange === 'all' || b.class !== 'Maps') return true;
+      if (mapTierRange === 'all' || !isMap(b.class)) return true;
       const t = mapTier(b);
       if (mapTierRange === '1-5') return t >= 1 && t <= 5;
       if (mapTierRange === '6-10') return t >= 6 && t <= 10;
-      return t >= 11;
+      return t >= 11 && t <= 16;
+    }
+    const list = find('.ib-bases');
+    const batchSize = 80;
+    let rows = [], cursor = 0, searchTimer, lastQuery;
+    const selected = r => r.key ? r.base === item?.base && item.unique === r.key :
+      !item?.unique && r.variants.some(v => v.id === item?.base);
+    function updateSelection() {
+      list.querySelector('[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+      const index = rows.findIndex(selected);
+      if (index >= 0) list.children[index]?.setAttribute('aria-pressed', 'true');
     }
     function listBases() {
+      clearTimeout(searchTimer);
+      lastQuery = find('[data-search]').value;
       const q=find('[data-search]').value.trim().toLowerCase(), cls=find('[data-class]').value;
       const tierBar = find('[data-tier-bar]');
-      if (tierBar) tierBar.classList.toggle('hidden', cls !== 'Maps');
-      const seenGroups = new Set();
-      const rows = [];
-      for (const b of catalog.bases) {
+      if (tierBar) tierBar.classList.toggle('hidden', !isMap(cls));
+      rows = [];
+      for (const allVariants of groupsByKey.values()) {
+        const b = allVariants[0];
         if ((cls && b.class !== cls) || !b.name.toLowerCase().includes(q)) continue;
-        const gk = `${b.class}|${b.name}`;
-        if (seenGroups.has(gk)) continue;
-        seenGroups.add(gk);
-        const allVariants = groupsByKey.get(gk) || [b];
-        const variants = cls === 'Maps' && mapTierRange !== 'all' ? allVariants.filter(tierMatch) : allVariants;
+        const variants = isMap(cls) && mapTierRange !== 'all' ? allVariants.filter(tierMatch) : allVariants;
         if (variants.length) rows.push({ base: variants[0].id, name: b.name, variants });
       }
-      if(q) rows.push(...catalog.uniques.filter(u=>bases.has(u.base) && (!cls||bases.get(u.base).class===cls) && u.name.toLowerCase().includes(q)));
-      find('.ib-bases').innerHTML=rows.map(r=>{
+      if (q) for (const u of catalog.uniques) {
+        const b = bases.get(u.base);
+        if (b && (!cls || (b.class === cls && tierMatch(b))) && u.name.toLowerCase().includes(q)) rows.push(u);
+      }
+      cursor = 0;
+      list.textContent = rows.length ? '' : tr('Нет совпадений','No matches');
+      list.scrollTop = 0;
+      appendBases();
+    }
+    function appendBases() {
+      if (signal.aborted || cursor >= rows.length) return;
+      const batch = rows.slice(cursor, cursor + batchSize);
+      cursor += batch.length;
+      list.insertAdjacentHTML('beforeend', batch.map(r => {
         const b=bases.get(r.base);
         const variants = r.variants || [b];
         const isUnique = Boolean(r.key);
-        const pressed = isUnique
-          ? (b.id === item?.base && (item.unique || '') === (r.key || ''))
-          : (!item?.unique && variants.some(v => v.id === item?.base));
+        const pressed = selected(r);
         let chip = '';
         if (!isUnique && variants.length > 1) {
           const tiers = variants.map(mapTier).filter(t => t > 0);
@@ -170,8 +203,11 @@ const itemBuilder = (() => {
             <span class="ib-base-top"><span class="ib-base-name">${esc(r.name)}</span>${chip}</span>
             <small>${esc(isUnique?b.name:b.class)} · ${tr('ур.','lvl')} ${b.dropLevel}</small>
           </span></button>`;
-      }).join('') || tr('Нет совпадений','No matches');
+      }).join(''));
     }
+    list.onscroll = () => {
+      if (list.scrollTop + list.clientHeight >= list.scrollHeight - 240) appendBases();
+    };
     const fresh = (base,unique='')=>({base,unique,rarity:unique?'unique':'rare',itemLevel:84,quality:0,states:[],mods:[],sockets:'',free:false,seed:Math.floor(Math.random()*2147483647)});
     function actions() {
       find('[data-save]').disabled=busy||pending||!item;
@@ -184,8 +220,8 @@ const itemBuilder = (() => {
       find('.ib-edit').textContent=loading;
       find('.ib-tip').textContent='';
       const query=new URLSearchParams({base:next.base,states:next.states.join(','),unique:next.unique||'',seed:next.seed});
-      const res=await apiRequest('/api/builder/options?'+query);
-      if(version!==revision) return;
+      const res=await apiRequest('/api/builder/options?'+query,{signal},()=>version===revision);
+      if(signal.aborted || version!==revision) return;
       if(!res.ok || !bases.has(next.base)){find('.ib-edit').textContent=error;return;}
       options=new Map(res.data.options.map(m=>[m.id,m]));
       item=next;
@@ -194,7 +230,7 @@ const itemBuilder = (() => {
       find('[data-label]').value=label;
       if(importLines) matchMods(importLines);
       busy=false;
-      listBases(); editor(); library();
+      updateSelection(); editor(); library();
     }
     function library(){
       find('.ib-library').innerHTML=catalog.library.map(x=>`<div class="ib-row">
@@ -208,7 +244,7 @@ const itemBuilder = (() => {
       || item.mods.some(x=>options.get(x.id)?.family===m.family));
     const section = m=>m.kind==='enchant'?'enchant':['implicit','corruption'].includes(m.kind)?'implicit':'explicit';
     function modList(){
-      const kind=find('[data-kind]').value, query=find('[data-mod-search]').value.toLowerCase();
+      const kind=find('select[data-kind]').value, query=find('[data-mod-search]').value.toLowerCase();
       const seen=new Set();
       find('.ib-pool').innerHTML=[...options.values()].filter(m=>{
         if(m.kind!==kind || ![m.text,m.id,m.name,m.family].join(' ').toLowerCase().includes(query))return false;
@@ -230,7 +266,7 @@ const itemBuilder = (() => {
     }
     function preview(){
       const ticket=++previewVersion, version=revision;
-      const valid=()=>ticket===previewVersion && version===revision;
+      const valid=()=>!signal.aborted && ticket===previewVersion && version===revision;
       clearTimeout(previewTimer);
       pending=true;actions();
       const tip=find('.ib-tip');
@@ -360,7 +396,24 @@ const itemBuilder = (() => {
       }
       if(d.remove!==undefined){item.mods.splice(+d.remove,1);mods();}
     };
-    find('[data-class]').onchange = find('[data-search]').oninput = listBases;
+    find('[data-class]').onchange = listBases;
+    find('[data-search]').oninput = () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(listBases, 120);
+    };
+    find('[data-reload]').onclick = async e => {
+      const btn = e.currentTarget, active = signal;
+      btn.disabled = true;
+      const response = await apiRequest('/api/builder/refresh', {signal:active});
+      if (active.aborted) return;
+      btn.disabled = false;
+      if (!response.ok) return;
+      targets.splice(0, targets.length, ...response.data.targets);
+      catalog.library = response.data.catalog.library;
+      find('[data-target]').innerHTML = targetOptions();
+      library();
+      actions();
+    };
     find('[data-tier-bar]').onclick = e => {
       const btn = e.target.closest('button[data-tier]');
       if (!btn) return;
@@ -380,7 +433,11 @@ const itemBuilder = (() => {
       const version=revision;
       try{
         const res=await post(op,payload);
-        if(version!==revision)return;
+        if(res.ok && res.data.library) {
+          catalog.library=res.data.library;
+          if(signal.aborted || version!==revision) mounted?.refreshLibrary();
+        }
+        if(signal.aborted || version!==revision)return;
         if(!res.ok){status(error);return;}
         if(op==='give'){
           const msg = res.data.status==='delivered'?tr('Предмет выдан','Item delivered'):tr('В очереди. Получение в игре через /bs_claim','Queued. Use /bs_claim in game');
@@ -388,7 +445,6 @@ const itemBuilder = (() => {
           toast(msg, 'ok');
           return;
         }
-        catalog.library=res.data.library;
         if(op==='save'){
           current=catalog.library[0].id;label=catalog.library[0].label;
           find('[data-label]').value=label;
@@ -397,7 +453,7 @@ const itemBuilder = (() => {
         status(msg);
         toast(msg, 'ok');
         library();
-      }finally{busy=false;actions();}
+      }finally{busy=false;if(!signal.aborted && version===revision)actions();}
     }
     find('[data-save]').onclick=()=>submit('save',{id:current,label,item});
     find('[data-copy]').onclick=()=>submit('save',{label:(label+' · '+tr('копия','copy')).slice(0,120),item});
@@ -496,6 +552,29 @@ const itemBuilder = (() => {
     find('[data-import]').onclick=()=>{find('dialog').showModal();find('textarea').focus();};
     find('[data-cancel]').onclick=()=>find('dialog').close();
     find('[data-parse]').onclick=parse;
+    function bindLifetime() {
+      signal.addEventListener('abort', () => {
+        clearTimeout(searchTimer);
+        clearTimeout(previewTimer);
+        ++previewVersion;
+      }, {once:true});
+    }
+    bindLifetime();
+    mounted = {
+      language,
+      refreshLibrary() { if (!signal.aborted) library(); },
+      resume(next) {
+        if (busy) return false;
+        signal = next;
+        bindLifetime();
+        syncArt();
+        find('[data-reload]').disabled = false;
+        if (lastQuery !== find('[data-search]').value) listBases();
+        if (pending && item) preview();
+        library();
+        return true;
+      }
+    };
     listBases();library();actions();
     if(item)await load(item);
     else renderQuickStart();

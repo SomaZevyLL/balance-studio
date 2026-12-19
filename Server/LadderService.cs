@@ -141,8 +141,19 @@ public sealed class LadderService : IDisposable
         readMethod.MakeGenericMethod(typeof(int)).Invoke(db, [work]);
     }
 
-    internal IEnumerable<(string Name, string Account)> BuilderTargets() =>
-        ReadCharactersFromDb().Select(r => (r.Name, r.Account));
+    internal IEnumerable<(string Name, string Account)> BuilderTargets()
+    {
+        var targets = new List<(string, string)>();
+        if (!Saves.IsOpen) return targets;
+        try
+        {
+            QuerySavesDb("SELECT trim(ac.name), trim(a.name) FROM account_characters ac " +
+                "JOIN accounts a ON a.id = ac.account_id WHERE trim(ac.name) <> '' AND trim(a.name) <> ''",
+                [], r => targets.Add((r.GetString(0), r.GetString(1))));
+        }
+        catch (Exception ex) { _log($"[ladder] builder targets: {ex.Message}"); }
+        return targets;
+    }
 
     List<DbCharRow> ReadCharactersFromDb(HashSet<string>? names = null)
     {

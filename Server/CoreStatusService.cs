@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace BalanceStudio;
 
-internal sealed class CoreStatusService(string root, IEnumerable<string> uniqueNames)
+internal sealed class CoreStatusService(string root, IEnumerable<string> uniqueNames, Func<long>? clock = null)
 {
     internal record Note(string Status, string Excerpt, string Source, int Line, string Section);
     internal record Card(string Category, string Name, string Status, Note[] Notes, int Total);
@@ -40,14 +40,18 @@ internal sealed class CoreStatusService(string root, IEnumerable<string> uniqueN
         if (File.Exists(loot)) yield return loot;
     }
 
+    long nextScan;
     public Snapshot Read()
     {
         lock (gate)
         {
             try
             {
+                long now = clock?.Invoke() ?? Environment.TickCount64;
+                if (cached != null && now < nextScan) return cached;
                 var current = Paths().Select(path => new FileInfo(path))
                     .Select(f => (Path: f.FullName, Time: f.LastWriteTimeUtc, f.Length)).ToArray();
+                nextScan = now + 6000;
                 if (cached != null && stamps.SequenceEqual(current)) return cached;
                 var index = new Dictionary<string, List<Entry>>();
                 var groups = new Dictionary<(string Category, string Name), List<Note>>();
@@ -77,6 +81,7 @@ internal sealed class CoreStatusService(string root, IEnumerable<string> uniqueN
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
+                nextScan = 0;
                 // Retry on the next request if a checkout was replacing files.
                 return cached ?? new(null, 0, [], new());
             }

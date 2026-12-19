@@ -157,7 +157,7 @@ check(portal.includes('data-player-view') && portal.includes("let activeTab = 'p
 const pt = vm.runInNewContext('(' + portal.match(/const PT = (\{[\s\S]*?^  \});/m)[1] + ')');
 const tracker = portal.slice(portal.indexOf('function collectionProgress'), portal.indexOf('function fetchPortalChallenges'));
 check(tracker.includes("get('accounts')") && tracker.includes("get('tracker?view=collection") &&
-  tracker.includes("fetch('/api/portal/cosmetics/'") && tracker.includes('slice((page - 1) * size, page * size)') &&
+  tracker.includes("request('/api/portal/cosmetics/'") && tracker.includes('slice((page - 1) * size, page * size)') &&
   !/\b(?:POST|PUT|PATCH|DELETE)\b|\/api\/cosmetics|account\/action|grant|revoke|reset|unlockAll|<form|checkbox/i.test(tracker),
   'Read-only paged MTX tracker');
 exact(values(tracker, /<button class="btn" data-(\w+)/g), ['refresh','prev','next'], 'Guest MTX controls');
@@ -185,7 +185,7 @@ for (const language of ['ru','en']) {
     scripts.get('js/navigation.js').includes('items = tabs().map') && portal.includes("activeTab === 'filter'"), 'Filter Ctrl+K ' + language);
   check(menu[3][1] === (language === 'ru' ? 'Косметика и питомцы' : 'Cosmetics & Pets') &&
     portal.includes('const targets = portalTabs(lang).map') && portal.includes("id === 'cosmetics' ? ' MTX'") &&
-    portal.includes("activeTab === 'cosmetics') return mountCollection()"), 'Guest MTX shortcut ' + language);
+    portal.includes("activeTab === 'cosmetics') return mountCollection(request, signal)"), 'Guest MTX shortcut ' + language);
   check(pt[language].cOpen.includes(language === 'ru' ? 'Вся косметика доступна всем игрокам по умолчанию' :
     'All cosmetics are available to everyone by default') && tracker.includes('!dropsEnabled ? d.cAvailable'),
     'Honest MTX availability ' + language);
@@ -263,7 +263,7 @@ check(!/<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i.test(html), 'Unexpecte
     entity: 'Global', label: 'Rule ' + i, before: '×1', after: '×' + (i + 2), kind: 'buff', art: null
   })) };
   const longHtml = patch.cards({}, [longGroup], dictionaries.patchI18N.en);
-  check(longHtml.split('pn-change-extra hidden').length === 3 && longHtml.includes('data-pn-more="2"'), 'Collapse only entries with 6+ rows');
+  check(!longHtml.includes('pn-change-extra') && longHtml.split('class="pn-change ').length === 6 && longHtml.includes('data-pn-more="2"'), 'Collapse only entries with 6+ rows');
   check(!/#[0-9a-fA-F]{3,8}\b/.test(read('patchnotes.css')), 'patchnotes.css must use only :root CSS tokens');
   check(!read('patchnotes.css').includes('http') && !body.includes('http'), 'patchnotes assets must not contain http substring');
   check(patch.url(true,'en') === '/api/portal/patchnotes?lang=en' && patch.url(false,'ru') === '/api/patchnotes?lang=ru'
@@ -309,6 +309,7 @@ check(pkg2Idx > 0 && !/#[0-9a-fA-F]{3,8}\b/.test(stylesCss.slice(pkg2Idx)), 'Pac
 // Package 3 regression guards (builder quickstart/icons/map grouping, uniques auto-select & icon, cosmetics rarity grid, league profiles modal, navigator 20x20 icons, no false highlights)
 const builderCss = read('builder.css');
 check(!/#[0-9a-fA-F]{3,8}\b/.test(builderCss), 'builder.css must use only :root tokens (no hardcoded hex)');
+check(!/startViewTransition|withViewTransition/.test(source + portal), 'Tab clicks must run without document snapshots');
 const builderJs = scripts.get('js/tab-builder.js');
 check(builderJs.includes('ib-quickstart') && builderJs.includes('data-quick-base') && builderJs.includes('ib-tier-chip') && builderJs.includes('data-base-variant') && builderJs.includes('/api/portal/icon'), 'tab-builder.js must render quickstart, icons, and grouped map tiers');
 const uniquesJs = scripts.get('js/tab-uniques.js');

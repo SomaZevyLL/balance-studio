@@ -720,7 +720,13 @@ function apiErrorMessage(status, body) {
   return label + (status >= 400 ? ' (HTTP ' + status + ')' : '') + (detail ? ' — ' + detail : '');
 }
 
+let studioSignal = bsView('gems');
 async function apiRequest(url, options, isCurrent = () => true) {
+  // Header, authentication and initial gem data belong to the whole studio.
+  const read = (options?.method || 'GET').toUpperCase() === 'GET';
+  const globalRead = /^\/api\/(?:auth|changes|gems|presets)(?:[/?]|$)/.test(url);
+  const signal = read ? options?.signal || (!globalRead && studioSignal) : null;
+  if (signal) options = { ...options, signal };
   let response, data;
   try {
     response = await window.fetch(url, options);
@@ -730,7 +736,7 @@ async function apiRequest(url, options, isCurrent = () => true) {
     // Preserve the HTTP status even when an error page isn't JSON.
     if (response?.ok && err?.name !== 'SyntaxError') response = null;
   }
-  if (!isCurrent()) return { ok: false };
+  if (signal?.aborted || !isCurrent()) return { ok: false };
   const status = response?.status || 0;
   if (response?.ok && data != null && data.ok !== false) {
     const isPost = String(options?.method || 'GET').toUpperCase() === 'POST';
@@ -749,8 +755,9 @@ async function apiRequest(url, options, isCurrent = () => true) {
 
 // Invalidate immediately on input, including the debounce interval.
 function latestRequest() {
-  let version = 0, timer;
+  let version = 0, timer, scheduled;
   function cancel() {
+    scheduled?.removeEventListener('abort', cancel);
     clearTimeout(timer);
     version++;
   }
@@ -758,7 +765,12 @@ function latestRequest() {
     cancel,
     schedule(fn, delay) {
       cancel();
-      timer = setTimeout(fn, delay);
+      scheduled = studioSignal;
+      scheduled.addEventListener('abort', cancel, {once:true});
+      timer = setTimeout(() => {
+        scheduled.removeEventListener('abort', cancel);
+        fn();
+      }, delay);
     },
     begin() {
       cancel();
@@ -1052,10 +1064,12 @@ async function navigateToChange(item) {
   closeChangeNavigator();
   const targetView = item.view || item.tab;
   switchTab(item.tab, targetView !== item.tab ? targetView : undefined);
+  const signal = studioSignal;
   const wait = loadingViews.get(targetView) || loadingViews.get(item.tab);
   if (wait) await wait;
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
+  if (signal.aborted) return;
   if (item.tab === 'gems' && targetView === 'gems' && item.targetKey) {
     if (typeof selectGem === 'function') await selectGem(item.targetKey);
     highlightTargetElement($('gemEditorCard'));
@@ -1356,8 +1370,7 @@ async function saveNewPresetPrompt(scope) {
     }
     toast(T().pToastSaved(name));
   };
-  const transition = withViewTransition(() => modal.classList.remove('hidden'));
-  await transition?.updateCallbackDone?.catch(() => {});
+  modal.classList.remove('hidden');
   if (input.isConnected) input.focus();
 }
 
@@ -1435,7 +1448,7 @@ async function reloadTabsAfterPreset(scope, combined = false) {
 }
 
 function closePresetModal() {
-  withViewTransition(() => $('presetModal').classList.add('hidden'));
+  $('presetModal').classList.add('hidden');
 }
 
 async function openPresetIoModal(scope) {
@@ -1456,7 +1469,7 @@ async function openPresetIoModal(scope) {
         <button type="button" class="btn primary" id="btnDoImportPreset">${esc(t.pImportBtn)}</button>
       </div>
     </div>`;
-  withViewTransition(() => $('presetModal').classList.remove('hidden'));
+  $('presetModal').classList.remove('hidden');
 
   if (exportable && $('btnDoExportPreset')) {
     $('btnDoExportPreset').onclick = async () => {
@@ -1518,7 +1531,7 @@ async function hydrateLeagueProfileSections(presets) {
 async function openLeagueProfilesModal() {
   await loadPresetsForScope('all');
   renderLeagueProfilesModal();
-  withViewTransition(() => $('presetModal').classList.remove('hidden'));
+  $('presetModal').classList.remove('hidden');
   hydrateLeagueProfileSections(presetsByScope.all || []);
 }
 
@@ -1630,7 +1643,7 @@ const loadingViews = new Map();
 function loadView(view, load, scope = view) {
   if (loadingViews.has(view)) return loadingViews.get(view);
   const task = Promise.all([load(), scope ? loadPresetsForScope(scope) : null])
-    .finally(() => loadingViews.delete(view));
+    .finally(() => { if (loadingViews.get(view) === task) loadingViews.delete(view); });
   loadingViews.set(view, task);
   return task;
 }
@@ -1646,6 +1659,13 @@ function switchTab(tab, requestedView) {
   document.querySelectorAll('#studioHeader .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   pages.forEach(p => p.classList.toggle('hidden', p !== page));
   const view = requestedView || page.querySelector('.view-btn.active')?.dataset.open || tab;
+  const nextSignal = bsView(view);
+  if (studioSignal !== nextSignal) {
+    studioSignal = nextSignal;
+    loadingViews.clear();
+  } else if (samePage && (tab === 'builder' || tab === 'core')) {
+    return;
+  }
   if (requestedView || tab === 'loot') studioNav.positions.set(view, 0);
   page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === view));
   page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== view));
@@ -1664,7 +1684,8 @@ function switchTab(tab, requestedView) {
   if (tab === 'lootgenerator') {
     lootGenerator.update();
     if (typeof ensureLootUniqueArtMap === 'function') {
-      ensureLootUniqueArtMap().then(() => lootGenerator.rerenderRows?.());
+      const signal = studioSignal;
+      ensureLootUniqueArtMap().then(() => { if (!signal.aborted) lootGenerator.rerenderRows?.(); });
     }
   }
   if (tab === 'gamba' && !gambaLoaded) loadView(tab, loadGamba);
@@ -1682,8 +1703,8 @@ function switchTab(tab, requestedView) {
     if (!accessLoaded) loadAccess();
     else if (typeof loadRevisions === 'function') loadRevisions();
   }
-  if (tab === 'builder') itemBuilder(page, lang);
-  if (tab === 'core') corePanel($('panelCore'), lang, apiRequest);
+  if (tab === 'builder') itemBuilder(page, lang, studioSignal);
+  if (tab === 'core') corePanel($('panelCore'), lang, apiRequest, studioSignal);
   if (tab === 'console' && typeof loadConsole === 'function') loadConsole();
 }
 
@@ -1747,9 +1768,15 @@ function applyLang() {
   setTabButtonText($('tabBtnChallenges'), t.tabChallenges);
   setTabButtonText($('tabBtnAccess'), t.tabAccess);
   setTabButtonText($('tabBtnBuilder'), t.tabBuilder);
-  if (!$('panelBuilder').classList.contains('hidden')) itemBuilder($('panelBuilder'), lang);
+  if (!$('panelBuilder').classList.contains('hidden')) {
+    studioSignal = bsView('builder', true);
+    itemBuilder($('panelBuilder'), lang, studioSignal);
+  }
   setTabButtonText($('tabBtnCore'), t.tabCore);
-  if (!$('panelCore').classList.contains('hidden')) corePanel($('panelCore'), lang, apiRequest);
+  if (!$('panelCore').classList.contains('hidden')) {
+    studioSignal = bsView('core', true);
+    corePanel($('panelCore'), lang, apiRequest, studioSignal);
+  }
   setTabButtonText($('tabBtnConsole'), t.tabConsole);
   studioNav.localize();
   if (typeof localizeUiPolish === 'function') localizeUiPolish();
@@ -1784,9 +1811,9 @@ function applyLang() {
 
 function initApp() {
   studioNav.init();
-  document.querySelectorAll('.tab').forEach(btn => btn.onclick = () => withViewTransition(() => switchTab(btn.dataset.tab)));
+  document.querySelectorAll('.tab').forEach(btn => btn.onclick = () => switchTab(btn.dataset.tab));
   document.querySelectorAll('.view-btn').forEach(btn => {
-    btn.onclick = () => withViewTransition(() => switchTab(btn.closest('section').dataset.page, btn.dataset.open));
+    btn.onclick = () => switchTab(btn.closest('section').dataset.page, btn.dataset.open);
   });
   $('langBtn').onclick = () => {
     lang = lang === 'ru' ? 'en' : 'ru';

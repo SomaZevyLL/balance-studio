@@ -304,69 +304,107 @@ const patchNotes = (() => {
     return 'neutral';
   }
 
-  function cards(doc, groups, t, liveIcons = false) {
+  const PAGE_SIZE = 50;
+  const indexed = new WeakMap();
+  function groupSection(g) {
+    const entities = new Map();
+    for (const e of g.entries) {
+      const key = e.entity || g.title;
+      if (!entities.has(key)) entities.set(key, []);
+      entities.get(key).push(e);
+    }
+    return { ...g, entities:[...entities], count:g.entries.length };
+  }
+
+  function indexDocument(doc) {
+    if (indexed.has(doc)) return indexed.get(doc);
+    const groups = doc.sections.map(groupSection);
+    const search = new Map();
+    for (const g of groups) for (const e of g.entries) {
+      search.set(e, `${g.title} ${e.entity || ''} ${e.label || ''} ${e.before || ''} ${e.after || ''}`.toLowerCase());
+    }
+    const index = { groups, search };
+    indexed.set(doc, index);
+    return index;
+  }
+
+  function filterGroups(groups, match) {
     return groups.map(g => {
-      const entities = new Map();
-      for (const entry of g.entries) {
-        const key = entry.entity || g.title;
-        if (!entities.has(key)) entities.set(key, []);
-        entities.get(key).push(entry);
+      let count = 0;
+      const entities = [];
+      for (const [name, rows] of g.entities) {
+        const subset = rows.filter(match);
+        if (subset.length) entities.push([name, subset]);
+        count += subset.length;
       }
-      const secSvgKey = SECTION_ICON[g.id];
-      const secIconHtml = secSvgKey && PN_SVG[secSvgKey] ? PN_SVG[secSvgKey] : escape(g.symbol);
+      return { ...g, entities, count };
+    }).filter(g => g.count);
+  }
 
-      const body = Array.from(entities, ([name, rows]) => {
-        const rawArt = rows.map(e => e.art).find(Boolean) || resolveKnownArt(g.id, name);
-        const data = rawArt && doc.icons?.[rawArt];
-        const svgKey = resolveEntrySvgKey(g.id, name, rows);
-        const fallbackSvg = PN_SVG[svgKey] || PN_SVG.sliders;
-        let icon;
-        if (typeof data === 'string' && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(data)) {
-          icon = `<img src="${data}" width="32" height="32" alt="">`;
-        } else if (liveIcons && rawArt && ART_PATH_RE.test(rawArt)) {
-          icon = `<img src="/api/portal/icon?art=${encodeURIComponent(rawArt)}" width="32" height="32" loading="lazy" decoding="async" alt="" data-pn-fb="${escape(svgKey)}">`;
-        } else {
-          icon = fallbackSvg;
-        }
-        const tones = rows.map(e => kinds.includes(e.kind) ? e.kind : 'neutral');
-        const entryTone = resolveEntryTone(tones);
-        const rarCls = rarityClass(g.id, name, rows);
-        const extraCount = rows.length > COLLAPSE_LIMIT ? rows.length - COLLAPSE_LIMIT : 0;
-
-        const rowsHtml = rows.map((e, i) => {
-          const tone = tones[i];
-          const deltaText = formatDeltaDisplay(e.before, e.after, e.delta);
-          const tagText = deltaText || t[tone];
-          const extraCls = i >= COLLAPSE_LIMIT ? ' pn-change-extra hidden' : '';
-          return `<div class="pn-change pn-${tone}${extraCls}">
-            <span class="pn-row-lbl">${escape(e.label)}</span>
-            <span class="pn-diff">${e.before === '—' ? '' : '<del>' + escape(e.before) + '</del> <span class="pn-arr" aria-hidden="true">→</span> '}<strong>${escape(e.after)}</strong> <span class="pn-tag pn-tag-${tone}">${escape(tagText)}</span></span>
-          </div>`;
-        }).join('');
-
-        const moreBtn = extraCount > 0
-          ? `<button type="button" class="pn-more-btn" data-pn-more="${extraCount}" aria-expanded="false">${escape(t.showMoreTpl.replace('{n}', String(extraCount)))}</button>`
-          : '';
-
-        return `<article class="pn-entry ${rarCls} pn-tone-${entryTone}">
-          <span class="pn-icon">${icon}</span>
-          <div class="pn-entry-body">
-            <h3 class="pn-entity-name">${escape(name)}</h3>
-            <div class="pn-changes">${rowsHtml}</div>
-            ${moreBtn}
-          </div>
-        </article>`;
-      }).join('');
-
-      return `<section class="pn-section" id="pn-${escape(g.id)}" data-pn-sec="${escape(g.id)}" data-pn-sym="${escape(g.symbol)}">
-        <div class="pn-sec-head">
-          <span class="pn-sec-sym" aria-hidden="true">${secIconHtml}</span>
-          <h2 class="pn-sec-title">${escape(g.title)}</h2>
-          <span class="pn-sec-cnt">${g.entries.length}</span>
-        </div>
-        <div class="pn-list">${body}</div>
-      </section>`;
+  function changes(rows, t, extra = false) {
+    return rows.map(e => {
+      const tone = kinds.includes(e.kind) ? e.kind : 'neutral';
+      const deltaText = formatDeltaDisplay(e.before, e.after, e.delta);
+      const tagText = deltaText || t[tone];
+      const extraCls = extra ? ' pn-change-extra' : '';
+      return `<div class="pn-change pn-${tone}${extraCls}">
+        <span class="pn-row-lbl">${escape(e.label)}</span>
+        <span class="pn-diff">${e.before === '—' ? '' : '<del>' + escape(e.before) + '</del> <span class="pn-arr" aria-hidden="true">→</span> '}<strong>${escape(e.after)}</strong> <span class="pn-tag pn-tag-${tone}">${escape(tagText)}</span></span>
+      </div>`;
     }).join('');
+  }
+
+  function entriesHtml(doc, g, entities, t, liveIcons) {
+    return entities.map(([name, rows]) => {
+      const rawArt = rows.map(e => e.art).find(Boolean) || resolveKnownArt(g.id, name);
+      const data = rawArt && doc.icons?.[rawArt];
+      const svgKey = resolveEntrySvgKey(g.id, name, rows);
+      const fallbackSvg = PN_SVG[svgKey] || PN_SVG.sliders;
+      let icon;
+      if (typeof data === 'string' && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(data)) {
+        icon = `<img src="${data}" width="32" height="32" alt="">`;
+      } else if (liveIcons && rawArt && ART_PATH_RE.test(rawArt)) {
+        icon = `<img src="/api/portal/icon?art=${encodeURIComponent(rawArt)}" width="32" height="32" loading="lazy" decoding="async" alt="" data-pn-fb="${escape(svgKey)}">`;
+      } else {
+        icon = fallbackSvg;
+      }
+      const tones = rows.map(e => kinds.includes(e.kind) ? e.kind : 'neutral');
+      const entryTone = resolveEntryTone(tones);
+      const rarCls = rarityClass(g.id, name, rows);
+      const extraCount = rows.length > COLLAPSE_LIMIT ? rows.length - COLLAPSE_LIMIT : 0;
+
+      const rowsHtml = changes(rows.slice(0, COLLAPSE_LIMIT), t);
+      const moreBtn = extraCount > 0
+        ? `<button type="button" class="pn-more-btn" data-pn-more="${extraCount}" aria-expanded="false">${escape(t.showMoreTpl.replace('{n}', String(extraCount)))}</button>`
+        : '';
+
+      return `<article class="pn-entry ${rarCls} pn-tone-${entryTone}">
+        <span class="pn-icon">${icon}</span>
+        <div class="pn-entry-body">
+          <h3 class="pn-entity-name">${escape(name)}</h3>
+          <div class="pn-changes">${rowsHtml}</div>
+          ${moreBtn}
+        </div>
+      </article>`;
+    }).join('');
+  }
+
+  function sectionHtml(g, body) {
+    const secSvgKey = SECTION_ICON[g.id];
+    const secIconHtml = PN_SVG[secSvgKey] || escape(g.symbol);
+    return `<section class="pn-section" id="pn-${escape(g.id)}" data-pn-sec="${escape(g.id)}" data-pn-sym="${escape(g.symbol)}">
+      <div class="pn-sec-head">
+        <span class="pn-sec-sym" aria-hidden="true">${secIconHtml}</span>
+        <h2 class="pn-sec-title">${escape(g.title)}</h2>
+        <span class="pn-sec-cnt">${g.count}</span>
+      </div>
+      <div class="pn-list">${body}</div>
+    </section>`;
+  }
+
+  function cards(doc, groups, t, liveIcons = false) {
+    return groups.map(groupSection).map(g =>
+      sectionHtml(g, entriesHtml(doc, g, g.entities, t, liveIcons))).join('');
   }
 
   function summaryLine(doc, t) {
@@ -408,7 +446,7 @@ const patchNotes = (() => {
     }
   }
 
-  async function mount(root, language, guest, notify, request = apiRequest, snapshot = null) {
+  async function mount(root, language, guest, notify, request = apiRequest, snapshot = null, signal) {
     const t = patchI18N[language] || patchI18N.ru;
     const endpoint = url(guest, language);
     const toast = (msg, tone) => {
@@ -423,6 +461,7 @@ const patchNotes = (() => {
 
     try {
       const response = snapshot ? { ok: true, data: snapshot } : await request(endpoint, { cache: 'no-store' });
+      if (signal?.aborted || !page.isConnected) return;
       if (!response.ok) throw Error();
       const doc = response.data;
       if (!page.isConnected || !Array.isArray(doc.sections)) throw Error();
@@ -501,12 +540,16 @@ const patchNotes = (() => {
           }
           if (expWrap && !expWrap.contains(e.target)) closeMenu();
         };
-        document.addEventListener('click', onDocClick);
+        document.addEventListener('click', onDocClick, {signal});
       }
       page.querySelectorAll('[data-copy]').forEach(btn => {
-        btn.onclick = () => {
+        btn.onclick = async () => {
           closeMenu();
-          copy(doc[btn.dataset.copy] || '', t, toast);
+          try {
+            const source = snapshot || (await request(endpoint + '&format=copy', { cache: 'no-store' })).data;
+            if (!source?.[btn.dataset.copy]) throw Error();
+            await copy(source[btn.dataset.copy], t, toast);
+          } catch { toast(t.error); }
         };
       });
       page.querySelectorAll('[data-dl]').forEach(link => {
@@ -516,14 +559,21 @@ const patchNotes = (() => {
         };
       });
       if (!snapshot && page.querySelector('[data-refresh]')) {
-        page.querySelector('[data-refresh]').onclick = () => mount(root, language, guest, notify, request);
+        page.querySelector('[data-refresh]').onclick = request.refresh || (() => mount(root, language, guest, notify, request, null, signal));
       }
 
       if (doc.sections.length === 0) return;
 
       let activeKind = '';
       let queryText = '';
-      let sectionObserver = null;
+      const index = indexDocument(doc);
+      let sectionObserver, searchTimer, previousQuery, searchMatched, kindDefs;
+      const expand = new WeakMap();
+      const sectionEntries = new WeakMap();
+      signal?.addEventListener('abort', () => {
+        clearTimeout(searchTimer);
+        sectionObserver?.disconnect();
+      }, {once:true});
 
       const searchEl = page.querySelector('[data-pn-search]');
       const kindsHost = page.querySelector('[data-pn-kinds]');
@@ -542,9 +592,27 @@ const patchNotes = (() => {
         }
       }, true);
 
-      function matchesQuery(g, e, q) {
-        if (!q) return true;
-        return `${g.title} ${e.entity || ''} ${e.label || ''} ${e.before || ''} ${e.after || ''}`.toLowerCase().includes(q);
+      function populateSection(section, group, initial) {
+        const list = section.querySelector('.pn-list');
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn';
+        button.dataset.pnNext = '';
+        section.append(button);
+        function append(limit = PAGE_SIZE) {
+          if (!page.isConnected || signal?.aborted) return;
+          const start = list.childElementCount;
+          const batch = group.entities.slice(start, start + limit);
+          list.insertAdjacentHTML('beforeend', entriesHtml(doc, group, batch, t, !snapshot));
+          const remaining = group.entities.length - list.childElementCount;
+          if (remaining) button.textContent = t.showMoreTpl.replace('{n}', Math.min(remaining, PAGE_SIZE));
+          else button.remove();
+        }
+        button.onclick = () => append();
+        expand.set(section, () => {
+          if (list.childElementCount < group.entities.length) append(group.entities.length);
+        });
+        append(initial);
       }
 
       function setActiveToc(secId) {
@@ -585,19 +653,20 @@ const patchNotes = (() => {
 
       function renderFilter() {
         const q = queryText.trim().toLowerCase();
-        const searchMatched = doc.sections.map(g => ({
-          ...g,
-          entries: g.entries.filter(e => matchesQuery(g, e, q))
-        })).filter(g => g.entries.length > 0);
-
-        const kindPool = searchMatched.flatMap(g => g.entries);
-        const kindDefs = [
-          ['', t.kinds, kindPool.length],
-          ['buff', t.kindBuff, kindPool.filter(e => e.kind === 'buff').length],
-          ['nerf', t.kindNerf, kindPool.filter(e => e.kind === 'nerf').length],
-          ['new', t.kindNew, kindPool.filter(e => e.kind === 'new').length],
-          ['neutral', t.kindNeutral, kindPool.filter(e => e.kind === 'neutral').length],
-        ];
+        if (q !== previousQuery) {
+          previousQuery = q;
+          searchMatched = q ? filterGroups(index.groups, e => index.search.get(e).includes(q)) : index.groups;
+          const counts = {buff:0, nerf:0, new:0, neutral:0};
+          let total = 0;
+          for (const g of searchMatched) for (const [,rows] of g.entities) for (const e of rows) {
+            counts[kinds.includes(e.kind) ? e.kind : 'neutral']++;
+            total++;
+          }
+          kindDefs = [
+            ['', t.kinds, total], ['buff', t.kindBuff, counts.buff], ['nerf', t.kindNerf, counts.nerf],
+            ['new', t.kindNew, counts.new], ['neutral', t.kindNeutral, counts.neutral],
+          ];
+        }
         kindsHost.innerHTML = kindDefs.map(([k, lbl, cnt]) =>
           `<button type="button" class="pn-kind-btn ${activeKind === k ? 'active' : ''}" data-kind-pick="${k}" aria-pressed="${activeKind === k}">
             <span>${escape(lbl)}</span><span class="cnt">${cnt}</span>
@@ -607,12 +676,9 @@ const patchNotes = (() => {
           btn.onclick = () => { activeKind = btn.dataset.kindPick; renderFilter(); };
         });
 
-        const filteredGroups = searchMatched.map(g => ({
-          ...g,
-          entries: g.entries.filter(e => !activeKind || e.kind === activeKind)
-        })).filter(g => g.entries.length > 0);
-
-        const shownCount = filteredGroups.reduce((n, g) => n + g.entries.length, 0);
+        const filteredGroups = activeKind ? filterGroups(searchMatched,
+          e => (kinds.includes(e.kind) ? e.kind : 'neutral') === activeKind) : searchMatched;
+        const shownCount = filteredGroups.reduce((n, g) => n + g.count, 0);
         const hasFilter = Boolean(q || activeKind);
         statusHost.classList.toggle('hidden', !hasFilter);
         matchEl.textContent = `${t.matched}: ${shownCount}`;
@@ -621,30 +687,40 @@ const patchNotes = (() => {
         navHost.innerHTML = filteredGroups.map(g =>
           `<button type="button" class="pn-toc-link" data-pn-toc="${escape(g.id)}">
             <span class="pn-toc-name">${escape(g.title)}</span>
-            <span class="pn-toc-cnt">${g.entries.length}</span>
+            <span class="pn-toc-cnt">${g.count}</span>
           </button>`
         ).join('');
         navHost.querySelectorAll('[data-pn-toc]').forEach(btn => {
           btn.onclick = () => {
             const id = btn.dataset.pnToc;
             setActiveToc(id);
-            const target = page.querySelector('#pn-' + id);
+            const target = page.querySelector('#pn-' + CSS.escape(id));
+            expand.get(target)?.();
             target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           };
         });
 
         contentEl.innerHTML = filteredGroups.length
-          ? cards(doc, filteredGroups, t, !snapshot)
+          ? filteredGroups.map(g => sectionHtml(g, '')).join('')
           : `<div class="pn-empty-box">
               <h3>${escape(t.noneTitle)}</h3>
               <p>${escape(t.none)}</p>
               <button type="button" class="btn u-mt-12" data-pn-empty-reset>${escape(t.resetFilters)}</button>
             </div>`;
 
+        let budget = PAGE_SIZE;
+        contentEl.querySelectorAll('.pn-section').forEach((section, i) => {
+          const g = filteredGroups[i];
+          const size = Math.min(g.entities.length, budget);
+          populateSection(section, g, size);
+          budget -= size;
+          sectionEntries.set(section.querySelector('.pn-list'), g.entities);
+        });
         observeSections();
       }
 
       const resetAll = () => {
+        clearTimeout(searchTimer);
         activeKind = '';
         queryText = '';
         searchEl.value = '';
@@ -658,6 +734,11 @@ const patchNotes = (() => {
           if (!entry) return;
           const expanded = moreBtn.getAttribute('aria-expanded') === 'true';
           const next = !expanded;
+          if (next && !entry.querySelector('.pn-change-extra')) {
+            const list = entry.parentElement;
+            const [, rows] = sectionEntries.get(list)[Array.prototype.indexOf.call(list.children, entry)];
+            entry.querySelector('.pn-changes').insertAdjacentHTML('beforeend', changes(rows.slice(COLLAPSE_LIMIT), t, true));
+          }
           entry.querySelectorAll('.pn-change-extra').forEach(row => row.classList.toggle('hidden', !next));
           moreBtn.setAttribute('aria-expanded', String(next));
           moreBtn.textContent = next
@@ -668,16 +749,24 @@ const patchNotes = (() => {
         if (e.target.closest('[data-pn-empty-reset]')) resetAll();
       });
 
-      searchEl.oninput = () => { queryText = searchEl.value; renderFilter(); };
+      searchEl.oninput = () => {
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          if (signal?.aborted || !page.isConnected) return;
+          queryText = searchEl.value;
+          renderFilter();
+        }, 120);
+      };
       clearBtn.onclick = resetAll;
       renderFilter();
     } catch {
+      if (signal?.aborted || !page.isConnected) return;
       page.textContent = t.error + ' ';
       if (snapshot) return;
       const retry = document.createElement('button');
       retry.className = 'btn';
       retry.textContent = t.refresh;
-      retry.onclick = () => mount(root, language, guest, notify, request);
+      retry.onclick = () => mount(root, language, guest, notify, request, null, signal);
       page.append(retry);
     }
   }

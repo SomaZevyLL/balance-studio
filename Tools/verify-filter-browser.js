@@ -89,6 +89,11 @@ async function main(){
          await click('#jumpList > :first-child');
          if(guest){
            await exists('.lm-route');
+           const labHits = await js("performance.getEntriesByType('resource').filter(r=>r.name.includes('/api/labyrinth?')).length");
+           await click('[data-ptab="core"]');
+           await click('[data-ptab="labyrinth"]');
+           await exists('.lm-route');
+           assert.equal(await js("performance.getEntriesByType('resource').filter(r=>r.name.includes('/api/labyrinth?')).length"), labHits);
            await change('.lm input','2026-12-15','change');
            for(const tier of ['normal','cruel','merciless','uber']){
              await click('[data-tier="'+tier+'"]');
@@ -101,7 +106,11 @@ async function main(){
            }
          }else{
            await exists('.ib-bases button');
+           const initial = await js("document.querySelectorAll('#panelBuilder *').length");
+           console.log('[UI-1] Server catalog DOM', initial);
+           assert(initial < 1500);
            await change('[data-search]','Shadowed Ring');
+           await until("document.querySelector('.ib-bases .ib-base-name')?.textContent === 'Shadowed Ring'");
            await click('.ib-bases button');
            await exists('.ib-pool button:enabled');
            await click('.ib-pool button:enabled');
@@ -140,6 +149,11 @@ async function main(){
        await click('#jumpList > :first-child');
        const exists=q=>until("!!document.querySelector("+JSON.stringify(q)+")");
        await exists('.lf-entry');
+       const filterHits = await js("performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/filter/catalog')).length");
+       await click('[data-ptab="core"]');
+       await click('[data-ptab="filter"]');
+       await exists('.lf-entry');
+       assert.equal(await js("performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/filter/catalog')).length"), filterHits);
        assert(await js("document.querySelector('.lf-entry.lf-selected')?.innerText.includes('S Tier')"), 'First row S Tier must be auto-selected on open');
        assert.equal(await js("document.querySelectorAll('.lf-inspector input[type=color]').length"), 3, 'Inspector must render rule controls immediately on open');
        assert.equal(await js("document.querySelector('.lf-top input[type=text]')"), null, 'Rename input must be collapsed behind pencil button initially');

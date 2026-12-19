@@ -600,36 +600,95 @@
   }
 
   function renderTabs() {
-    $('pTabs').innerHTML = portalTabs(lang).map(([id, label]) => {
-      const selected = activeTab === id || (id === 'challenges' && activeTab === 'ladder');
-      return `<button class="portal-tab ${selected ? 'active' : ''}" data-ptab="${id}" aria-pressed="${selected}">${esc(label)}</button>`;
-    }).join('');
-    $('pTabs').querySelectorAll('[data-ptab]').forEach(btn => {
-      btn.onclick = () => {
-        const picked = btn.dataset.ptab;
-        const run = () => {
-          activeTab = picked === 'challenges' && data?.counts?.ladderEnabled !== false ? 'ladder' : picked;
+    const tabs = $('pTabs');
+    for (const [id, label] of portalTabs(lang)) {
+      let button = tabs.querySelector('[data-ptab="' + id + '"]');
+      if (!button) {
+        button = document.createElement('button');
+        button.className = 'portal-tab';
+        button.dataset.ptab = id;
+        button.onclick = () => {
+          const next = id === 'challenges' && data?.counts?.ladderEnabled !== false ? 'ladder' : id;
+          if (activeTab === next) return;
+          activeTab = next;
           renderTabs();
           renderContent();
         };
-        if (typeof withViewTransition === 'function') withViewTransition(run);
-        else run();
-      };
-    });
+        tabs.append(button);
+      }
+      const selected = activeTab === id || (id === 'challenges' && activeTab === 'ladder');
+      if (button.textContent !== label) button.textContent = label;
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
   }
 
-  function renderContent() {
+  const cache = new Map();
+  let viewSignal;
+  function viewRequest(tab, signal) {
+    async function request(url, options = {}) {
+      const read = (options.method || 'GET').toUpperCase() === 'GET';
+      const cacheable = read && !url.startsWith('/api/portal/ladder');
+      async function load() {
+        try {
+          const collection = url.startsWith('/api/portal/cosmetics/tracker?view=collection');
+          const target = collection && collectionCatalog
+            ? url + '&catalog=' + encodeURIComponent(collectionCatalog.version) : url;
+          const res = await fetch(target, read ? {...options, signal} : options);
+          const data = await res.json();
+          if (collection && res.ok && data.items && !signal.aborted) {
+            for (const key of cache.keys()) {
+              if (key !== url && key.startsWith('/api/portal/cosmetics/tracker?')) cache.delete(key);
+            }
+            collectionCatalog = { version: data.catalog, items: data.items };
+            data.items = null;
+          }
+          return { ok:res.ok, data };
+        } catch { return {ok:false}; }
+      }
+      if (!cacheable) return load();
+      const now = Date.now();
+      for (const [key, entry] of cache) {
+        if (entry.until <= now || entry.pending?.aborted) cache.delete(key);
+      }
+      if (cache.has(url)) return cache.get(url).result;
+      const entry = { tab, pending:signal, until:Infinity, result:load() };
+      cache.set(url, entry);
+      const response = await entry.result;
+      if (cache.get(url) === entry) {
+        if (!response.ok || signal.aborted) cache.delete(url);
+        else {
+          entry.pending = null;
+          entry.until = Math.min(Date.now() + 60000, Date.parse(response.data?.reset) || Infinity);
+        }
+      }
+      return response;
+    }
+    request.refresh = () => {
+      if (signal.aborted) return;
+      for (const [key, entry] of cache) if (entry.tab === tab) cache.delete(key);
+      renderContent(true);
+    };
+    return request;
+  }
+
+  function renderContent(renew = false) {
     if (!data) return;
-    if (activeTab === 'labyrinth') return labyrinthMap($('pContent'), lang);
-    if (activeTab === 'filter') return filterStudio($('pContent'), lang, async (url, options) => {
-      const res = await fetch(url, options);
-      return { ok:res.ok, data:await res.json() };
-    });
-    if (activeTab === 'cosmetics') return mountCollection();
-    if (activeTab === 'patchnotes') return patchNotes.mount($('pContent'), lang, true, showToast, async (url, options) => {
-      const res = await fetch(url, options);
-      return { ok:res.ok, data:await res.json() };
-    });
+    const signal = bsView(activeTab, renew);
+    if (viewSignal !== signal) {
+      viewSignal = signal;
+      signal.addEventListener('abort', () => {
+        clearTimeout(ladderSearchTimer);
+        challengesPortalLoading = ladderPortalLoading = ladderInspectLoading = false;
+        ladderInspectChar = ladderInspectData = null;
+      }, {once:true});
+    }
+    const request = viewRequest(activeTab, signal);
+    if (activeTab === 'labyrinth') return labyrinthMap($('pContent'), lang, request, signal);
+    if (activeTab === 'filter') return filterStudio($('pContent'), lang, request, signal);
+    if (activeTab === 'cosmetics') return mountCollection(request, signal);
+    if (activeTab === 'patchnotes') return patchNotes.mount($('pContent'), lang, true, showToast, request, null, signal);
+    if (activeTab === 'core') return corePanel($('pContent'), lang, request, signal);
     let html = '';
     if (activeTab === 'challenges') html = renderChallengesPortal();
     else if (activeTab === 'ladder') html = renderLadderPortal();
@@ -642,22 +701,17 @@
     $('pContent').innerHTML = html;
     $('pContent').querySelectorAll('[data-player-view]').forEach(btn => {
       btn.onclick = () => {
-        const run = () => { activeTab = btn.dataset.playerView; renderContent(); };
-        if (typeof withViewTransition === 'function') withViewTransition(run);
-        else run();
+        if (activeTab === btn.dataset.playerView) return;
+        activeTab = btn.dataset.playerView;
+        renderContent();
       };
-    });
-    if (activeTab === 'core') corePanel($('pContent'), lang, async (url, options) => {
-      try {
-        const response = await fetch(url, options);
-        return { ok: response.ok, data: await response.json() };
-      } catch { return { ok: false }; }
     });
     if (activeTab === 'challenges') bindChallengesPortalEvents();
     if (activeTab === 'ladder') bindLadderPortalEvents();
   }
 
   let collectionAccount = '';
+  let collectionCatalog;
 
   function collectionProgress(items) {
     const totals = Array.from({ length: 4 }, () => ({ saved: 0, total: 0 }));
@@ -671,7 +725,7 @@
     return totals;
   }
 
-  function mountCollection() {
+  function mountCollection(request, signal) {
     const d = t();
     function mtxSvgForKind(kind) {
       const k = String(kind || '').toLowerCase();
@@ -716,9 +770,9 @@
     const numFmt = n => Number(n || 0).toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US');
 
     async function get(path) {
-      const response = await fetch('/api/portal/cosmetics/' + path, { cache: 'no-store' });
+      const response = await request('/api/portal/cosmetics/' + path, { cache: 'no-store' });
       if (!response.ok) throw Error();
-      return response.json();
+      return response.data;
     }
 
     async function load(reloadAccounts) {
@@ -738,14 +792,18 @@
         const snapshot = await get('tracker?view=collection&account=' + encodeURIComponent(collectionAccount));
         if (!root.isConnected) return;
         if (snapshot.account !== account.value) throw Error();
+        if (collectionCatalog?.version !== snapshot.catalog) throw Error();
+        const saved = new Set(snapshot.saved);
         stopSkel();
-        render(snapshot);
+        render({ ...snapshot, items: collectionCatalog.items.map(item => ({ ...item, saved: saved.has(item.id) })) });
       } catch {
         stopSkel();
-        results.textContent = d.loadErr;
+        if (!signal.aborted && root.isConnected) results.textContent = d.loadErr;
       } finally {
-        refresh.disabled = false;
-        account.disabled = !account.value;
+        if (!signal.aborted && root.isConnected) {
+          refresh.disabled = false;
+          account.disabled = !account.value;
+        }
       }
     }
 
@@ -927,19 +985,23 @@
       updateCategory(0);
     }
     account.onchange = () => load(false);
-    refresh.onclick = () => load(true);
+    refresh.onclick = request.refresh;
     load(true);
   }
 
+  let challengesSerial = 0, ladderSerial = 0, inspectorSerial = 0;
   function fetchPortalChallenges(force = false) {
     if (challengesPortalLoading && !force) return;
     challengesPortalLoading = true;
     const params = new URLSearchParams();
     if (challengesPortalAcc) params.set('account', challengesPortalAcc);
     if (challengesPortalRot) params.set('rotation', challengesPortalRot);
-    fetch('/api/portal/challenges' + (params.toString() ? '?' + params.toString() : ''), { cache: 'no-store' })
+    const signal = viewSignal, serial = ++challengesSerial;
+    const stale = () => signal.aborted || serial !== challengesSerial;
+    fetch('/api/portal/challenges' + (params.toString() ? '?' + params.toString() : ''), { cache: 'no-store', signal })
       .then(r => r.ok ? r.json() : null)
       .then(j => {
+        if (stale()) return;
         challengesPortalData = j || { enabled: false };
         if (j?.selectedAccount && !challengesPortalAcc) {
           challengesPortalAcc = j.selectedAccount;
@@ -948,6 +1010,7 @@
         if (activeTab === 'challenges') renderContent();
       })
       .catch(() => {
+        if (stale()) return;
         challengesPortalData = { enabled: false };
         challengesPortalLoading = false;
         if (activeTab === 'challenges') renderContent();
@@ -1137,15 +1200,19 @@
     if (ladderDir) params.set('dir', ladderDir);
     if (ladderQuery) params.set('q', ladderQuery);
 
-    fetch('/api/portal/ladder' + (params.toString() ? '?' + params.toString() : ''), { cache: 'no-store' })
+    const signal = viewSignal, serial = ++ladderSerial;
+    const stale = () => signal.aborted || serial !== ladderSerial;
+    fetch('/api/portal/ladder' + (params.toString() ? '?' + params.toString() : ''), { cache: 'no-store', signal })
       .then(r => r.ok ? r.json() : null)
       .then(j => {
+        if (stale()) return;
         stopSkel();
         ladderPortalData = j || { enabled: false };
         ladderPortalLoading = false;
         if (activeTab === 'ladder') renderContent();
       })
       .catch(() => {
+        if (stale()) return;
         stopSkel();
         ladderPortalData = { enabled: false };
         ladderPortalLoading = false;
@@ -1165,15 +1232,19 @@
     const stopSkel = skelHost && typeof bsDelayedSkeleton === 'function' ? bsDelayedSkeleton(skelHost, 'character') : () => {};
 
     const params = new URLSearchParams({ name: charName, snapshot: ladderInspectSnap });
-    fetch('/api/portal/ladder/character?' + params.toString(), { cache: 'no-store' })
+    const signal = viewSignal, serial = ++inspectorSerial;
+    const stale = () => signal.aborted || serial !== inspectorSerial;
+    fetch('/api/portal/ladder/character?' + params.toString(), { cache: 'no-store', signal })
       .then(r => r.ok ? r.json() : null)
       .then(j => {
+        if (stale()) return;
         stopSkel();
         ladderInspectData = j && j.found ? j : null;
         ladderInspectLoading = false;
         if (activeTab === 'ladder') renderContent();
       })
       .catch(() => {
+        if (stale()) return;
         stopSkel();
         ladderInspectData = null;
         ladderInspectLoading = false;
@@ -1182,16 +1253,20 @@
   }
 
   async function copyCharacterPob(charName, snapId = 'live') {
+    const signal = viewSignal;
     const d = t();
     try {
       const params = new URLSearchParams({ name: charName, snapshot: snapId || 'live' });
-      const r = await fetch('/api/portal/ladder/pob?' + params.toString(), { cache: 'no-store' });
+      const r = await fetch('/api/portal/ladder/pob?' + params.toString(), { cache: 'no-store', signal });
+      if (signal.aborted) return;
       if (!r.ok) { showToast(d.ldPobErr); return; }
       const j = await r.json();
+      if (signal.aborted) return;
       if (!j || !j.code) { showToast(d.ldPobErr); return; }
       try {
         await navigator.clipboard.writeText(j.code);
       } catch {
+        if (signal.aborted) return;
         const ta = document.createElement('textarea');
         ta.value = j.code;
         document.body.appendChild(ta);
@@ -1199,9 +1274,9 @@
         document.execCommand('copy');
         ta.remove();
       }
-      showToast(d.ldPobCopied);
+      if (!signal.aborted) showToast(d.ldPobCopied);
     } catch {
-      showToast(d.ldPobErr);
+      if (!signal.aborted) showToast(d.ldPobErr);
     }
   }
 
@@ -1406,9 +1481,9 @@
 
     document.querySelectorAll('[data-ld-mtab]').forEach(btn => {
       btn.onclick = () => {
-        const run = () => { ladderModalTab = btn.dataset.ldMtab; hidePdTip(); renderContent(); };
-        if (typeof withViewTransition === 'function') withViewTransition(run);
-        else run();
+        ladderModalTab = btn.dataset.ldMtab;
+        hidePdTip();
+        renderContent();
       };
     });
     const zBtn = document.querySelector('#pLdModalBackdrop [data-cs-zeros]');
@@ -1549,7 +1624,7 @@
     localStorage.setItem('bs_portal_lang', lang);
     applyStaticLabels();
     renderTabs();
-    renderContent();
+    renderContent(true);
   };
 
   applyStaticLabels();

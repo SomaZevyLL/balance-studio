@@ -420,7 +420,7 @@ const corePanel = (() => {
     const uniq = (summary.uniques || []).find(u => (u.name || '').toLowerCase() === k)
       || (summary.idols?.uniqueIdols || []).find(u => (u.name || '').toLowerCase() === k);
     if (uniq) {
-      const cnt = (uniq.implicits?.length || 0) + (uniq.explicits?.length || 0);
+      const cnt = uniq.modCount ?? ((uniq.implicits?.length || 0) + (uniq.explicits?.length || 0));
       const lvlStr = uniq.requiredLevel != null ? (ru ? `ур. ${uniq.requiredLevel}` : `req lvl ${uniq.requiredLevel}`) : '';
       const modStr = cnt ? (ru ? `модов изм.: ${cnt}` : `mods changed: ${cnt}`) : '';
       notes.push([lvlStr, modStr].filter(Boolean).join(', ') || (ru ? 'уник изменён' : 'unique modified'));
@@ -440,10 +440,10 @@ const corePanel = (() => {
     return notes;
   }
 
-  function mount(host, language, request) {
+  function mount(host, language, request, signal) {
     const d = CORE_I18N[language] || CORE_I18N.ru;
     const token = ++generation;
-    let cards = [], serial = 0;
+    let cards = [], serial = 0, overview, summary;
     host.innerHTML = `<div class="core-panel">
       <div class="core-hero">
         <div class="core-hero-main">
@@ -514,7 +514,7 @@ const corePanel = (() => {
     const readyCount = find('[data-ready-count]');
     const reports = find('[data-reports]'), grid = find('[data-cards]'), summaryEl = find('[data-summary]');
     const input = find('input'), area = find('[data-terms]'), pobArea = find('[data-pob-input]'), pobStatus = find('[data-pob-status]');
-    const current = () => token === generation && root.isConnected;
+    const current = () => token === generation && root.isConnected && !signal?.aborted;
     function add(parent, tag, text, cls) {
       const node = document.createElement(tag);
       if (cls) node.className = cls;
@@ -665,21 +665,24 @@ const corePanel = (() => {
           if (c.notes && c.notes.length) {
             const details = add(row, 'details', null, 'core-reg-details');
             add(details, 'summary', d.details + ' (' + (c.total > c.notes.length ? c.notes.length + '/' : '') + c.total + ')');
-            appendDocLinks(details, c.notes);
+            details.ontoggle = () => {
+              if (!details.open || !current()) return;
+              details.ontoggle = null;
+              appendDocLinks(details, c.notes);
+            };
           }
         }
       }
     }
-    async function ensureSummary() {
-      if (portalSummary) return portalSummary;
-      try {
-        const res = await request('/api/portal/summary', { cache: 'no-store' });
-        if (res?.ok && res.data && typeof res.data === 'object') {
-          portalSummary = res.data;
-          collectSummaryIcons(portalSummary);
-        }
-      } catch {}
-      return portalSummary;
+    function ensureSummary() {
+      if (!summary) {
+        summary = request('/api/portal/summary?view=compatibility', { cache:'no-store', signal }).then(res => {
+          if (!current()) return;
+          portalSummary = res.ok ? res.data : null;
+          if (portalSummary) collectSummaryIcons(portalSummary);
+        }).finally(() => { summary = null; });
+      }
+      return summary;
     }
     async function check(text, opts = {}) {
       const id = ++serial;
@@ -763,6 +766,21 @@ const corePanel = (() => {
       };
       await check(build, { keepMeta: true });
     }
+    const stamp = find('[data-stamp]');
+    async function loadRegistry() {
+      if (!overview) overview = request('/api/core-status/overview', { cache:'no-store', signal });
+      const res = await overview;
+      if (!current() || view !== 'content') return;
+      stamp.textContent = !res.ok ? d.error : !res.data.files ? d.empty :
+        d.updated + ' · ' + new Date(res.data.updatedUtc).toLocaleString(language);
+      if (!res.ok) { overview = null; return; }
+      if (revision !== res.data.updatedUtc && results.length) {
+        results = [];
+        renderResults();
+      }
+      cards = res.data.cards || [];
+      filter();
+    }
     function select(next) {
       view = next;
       for (const btn of root.querySelectorAll('[data-core]')) {
@@ -772,6 +790,8 @@ const corePanel = (() => {
       }
       find('[data-build]').hidden = view !== 'check';
       find('[data-ready]').hidden = view !== 'content';
+      stamp.hidden = stamp.nextElementSibling.hidden = view !== 'content';
+      if (view === 'content' && !grid.childElementCount) loadRegistry();
     }
     for (const [key, label] of Object.entries(d.groups)) groups.add(new Option(label, key));
     for (const key of ['works', 'partial', 'missing']) states.add(new Option(d[key], key));
@@ -810,25 +830,14 @@ const corePanel = (() => {
       pobStatus.textContent = '';
       renderResults();
     };
-    find('[data-refresh]').onclick = () => { results = []; buildMeta = null; portalSummary = null; mount(host, language, request); };
+    find('[data-refresh]').onclick = () => {
+      results = [];
+      buildMeta = portalSummary = null;
+      if (request.refresh) request.refresh();
+      else mount(host, language, request, signal);
+    };
     renderResults();
     select(view);
-    const stamp = find('[data-stamp]');
-    stamp.textContent = d.loading;
-    ensureSummary().then(() => {
-      if (current() && results.length) renderResults();
-    });
-    request('/api/core-status/overview', { cache: 'no-store' }).then(res => {
-      if (!current()) return;
-      stamp.textContent = !res.ok ? d.error : !res.data.files ? d.empty :
-        d.updated + ' · ' + new Date(res.data.updatedUtc).toLocaleString(language);
-      if (res.ok && revision !== res.data.updatedUtc && results.length) {
-        results = [];
-        renderResults();
-      }
-      cards = res.data?.cards || [];
-      filter();
-    });
     if (pendingCharacter) {
       const target = pendingCharacter;
       pendingCharacter = null;

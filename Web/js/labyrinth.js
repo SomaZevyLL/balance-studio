@@ -1,6 +1,6 @@
 const labyrinthMap = (() => {
   let tier = 'normal', date = '', mode = 'shortest', timer, version = 0;
-  return async (root, lang) => {
+  return async (root, lang, read, signal) => {
     const request = ++version;
     clearInterval(timer);
     const tr = (ru,en) => lang === 'ru' ? ru : en;
@@ -28,7 +28,7 @@ const labyrinthMap = (() => {
     const marks = r => [...(!r.index ? ['start'] : []), ...(r.izaro ? ['boss'] : []),
       ...r.secrets.map(s=>key(s.id)).filter(k=>icons[k])];
     const summary = r => r.secrets.map(s=>label(s.id)).join(' · ');
-    const reload = () => labyrinthMap(root,lang);
+    const reload = () => labyrinthMap(root,lang,read,signal);
     root.innerHTML = `<div class="lm">
       <div class="lm-bar">${Object.entries(tiers).map(([k,v])=>`<button class="btn" data-tier="${k}" aria-pressed="${tier===k}">${v}</button>`).join('')}
       <input type="date" min="1970-01-01" aria-label="UTC" value="${date}"><button class="btn" data-today>${tr('Сегодня','Today')}</button>
@@ -43,10 +43,10 @@ const labyrinthMap = (() => {
     find('select').value=mode;
     find('select').onchange=e=>{mode=e.target.value;reload();};
     try {
-      const res = await fetch('/api/labyrinth?difficulty='+tier+(date?'&date='+date:''));
+      const res = await read('/api/labyrinth?difficulty='+tier+(date?'&date='+date:''));
       if (!res.ok) throw Error();
-      const info = await res.json();
-      if (!box.isConnected || version!==request) return;
+      const info = res.data;
+      if (signal.aborted || !box.isConnected || version!==request) return;
       find('input').value=info.date;
       const {rooms,edges}=info.graph, path=info.graph[mode];
       const xy = r => [39+90*(r.slot*4+r.x),72+r.y*122];
@@ -87,12 +87,14 @@ const labyrinthMap = (() => {
       function tick() {
         if (!box.isConnected) return clearInterval(timer);
         const ms=Date.parse(info.reset)-Date.now();
-        if (ms<=0) return reload();
+        if (ms<=0) return read.refresh();
         find('time').textContent=new Date(ms).toISOString().slice(11,19);
       }
       timer=setInterval(tick,1000);
+      signal.onabort = () => clearInterval(timer);
       tick();
     } catch {
+      if (signal.aborted || !box.isConnected || version!==request) return;
       find('.lm-chart').textContent=tr('Не удалось загрузить карту. Проверьте дату.','Map unavailable. Check the date.');
     }
   };

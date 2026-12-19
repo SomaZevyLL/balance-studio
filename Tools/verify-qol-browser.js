@@ -146,6 +146,8 @@ async function main() {
       mockLadderConfig = { enabled: true, autoSnapshotsEnabled: false, leagueStartUtc: '', maxManualSnapshots: 20, snapshotMilestonesHours: [], hideAccounts: [] };
     };
     resetStatefulMocks();
+    const requestCounts = new Map();
+    const hits = path => requestCounts.get(path) || 0;
     let useRealUniquesApi = false;
     const respondJson = (requestId, payload, status = 200) => send('Fetch.fulfillRequest', {
       requestId,
@@ -170,6 +172,7 @@ async function main() {
             await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Failed' });
             return;
           }
+          requestCounts.set(url.pathname, hits(url.pathname) + 1);
           url.port = String(basePort + Number(url.port) - 7075);
           if (url.pathname === '/api/gamba/config') {
             await respondJson(p.requestId, {
@@ -263,11 +266,13 @@ async function main() {
                 bases: [
                   { id: 'Metadata/Items/Belts/Belt3', name: 'Heavy Belt', class: 'Belts', dropLevel: 8, quality: false, sockets: 0 },
                   { id: 'Metadata/Items/Rings/Ring5', name: 'Amethyst Ring', class: 'Rings', dropLevel: 30, quality: false, sockets: 0 },
-                  { id: 'Metadata/Items/Armours/BodyArmours/BodyInt16', name: 'Vaal Regalia', class: 'Body Armours', dropLevel: 68, quality: true, sockets: 6 },
+                  { id: 'Metadata/Items/Armours/BodyArmours/BodyInt16', name: 'Vaal Regalia', class: 'Body Armour', dropLevel: 68, quality: true, sockets: 6 },
                   { id: 'Metadata/Items/Maps/MapTier11_3', name: 'Academy Map', class: 'Maps', dropLevel: 76, quality: true, sockets: 0 },
                   { id: 'Metadata/Items/Maps/Map2Tier11_3', name: 'Academy Map', class: 'Maps', dropLevel: 78, quality: true, sockets: 0 },
                   { id: 'Metadata/Items/Maps/MapAtlasAcademy', name: 'Academy Map', class: 'Maps', dropLevel: 71, quality: true, sockets: 0 },
-                  { id: 'Metadata/Items/Maps/MapWorldsAcademy', name: 'Academy Map', class: 'Maps', dropLevel: 73, quality: true, sockets: 0 }
+                  { id: 'Metadata/Items/Maps/MapWorldsAcademy', name: 'Academy Map', class: 'Maps', dropLevel: 73, quality: true, sockets: 0 },
+                  { id:'SingleMap', name:'Low Map', class:'Map', dropLevel:69 },
+                  ...Array.from({length: 1800}, (_,i) => ({id:'wand'+i, name:'Test Wand '+i, class:'Wand', dropLevel:1}))
                 ],
                 uniques: [{ key: 'UniqueItem1', name: 'Mageblood', base: 'Metadata/Items/Belts/Belt3' }],
                 library: []
@@ -562,6 +567,26 @@ async function main() {
     const click = selector => js(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) throw Error('Missing: ' + ${JSON.stringify(selector)}); n.click(); })()`);
     const setVal = (selector, value, eventName = 'input') => js(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) throw Error('Missing: ' + ${JSON.stringify(selector)}); n.value = ${JSON.stringify(value)}; n.dispatchEvent(new Event(${JSON.stringify(eventName)}, { bubbles: true })); })()`);
 
+    async function mouseClick(selector) {
+      const point = await js(`(() => {
+        const button = document.querySelector(${JSON.stringify(selector)});
+        button.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+        const r = button.getBoundingClientRect();
+        return {x:r.x+r.width/2, y:r.y+r.height/2};
+      })()`);
+      for (const type of ['mousePressed','mouseReleased'])
+        await send('Input.dispatchMouseEvent', { type, ...point, button:'left', clickCount:1 });
+    }
+    async function rapidClicks(first, second, target) {
+      await mouseClick(first);
+      assert(await js(`document.querySelector(${JSON.stringify(first)}).classList.contains('active')`), 'First tab activated immediately');
+      await wait(70);
+      await mouseClick(second);
+      await wait(350);
+      const ok = await js(`!!document.querySelector(${JSON.stringify(target)})`);
+      assert(ok, 'Second physical click lost: ' + first + ' -> ' + second);
+      console.log('[UI-1]', first, second, ok);
+    }
     const pobRes = await (await fetch('http://localhost:' + (basePort + 1) + '/api/portal/ladder/pob?name=SmokeExile')).json();
     const pobCode = pobRes.code;
     assert(pobCode && pobCode.length > 40, 'Valid test PoB code must be served by fixture');
@@ -853,6 +878,32 @@ async function main() {
 
         await click('#tabBtnBuilder');
         await until(`!document.querySelector('#panelBuilder').classList.contains('hidden') && document.querySelectorAll('#panelBuilder .ib-qs-btn').length === 3`, 'builder renders 3 quickstart presets');
+        const initialDOM = await js("document.querySelectorAll('#panelBuilder *').length");
+        console.log('[UI-1] Builder DOM', initialDOM);
+        assert(initialDOM < 1500);
+        assert.equal(await js("document.querySelectorAll('.ib-base-btn').length"), 80);
+        const catalogHits = hits('/api/builder/catalog');
+        const lifetimes = await js(`(async () => {
+          const original = window.fetch;
+          const calls = [];
+          try {
+            window.fetch = async (url, options) => {
+              if (url !== '/api/builder/preview') return original(url, options);
+              calls.push(options?.signal);
+              return new Response('{"ok":true}');
+            };
+            const pending = ['GET','POST','PUT','DELETE'].map(method => apiRequest('/api/builder/preview', {method}));
+            document.querySelector('#tabBtnGems').click();
+            const results = await Promise.all(pending);
+            return [calls.map(s => !!s?.aborted), results.map(r => r.ok)];
+          } finally { window.fetch = original; }
+        })()`);
+        assert.deepEqual(lifetimes, [[true,false,false,false],[false,true,true,true]], 'Only obsolete reads are cancelled');
+        await rapidClicks('#tabBtnBuilder','#tabBtnGems','#tabBtnGems.active');
+        await click('#tabBtnBuilder');
+        await click('#tabBtnBuilder');
+        await until("!!document.querySelector('.ib-qs-btn')");
+        assert.equal(hits('/api/builder/catalog') - catalogHits, 0, 'Builder reuses catalog');
         const builderMeta = await js(`(() => {
           const baseIco = document.querySelector('#panelBuilder .ib-base-btn .ib-ico-24')?.getBoundingClientRect();
           const academyRows = [...document.querySelectorAll('#panelBuilder .ib-base-btn')].filter(b => b.innerText.includes('Academy Map'));
@@ -867,8 +918,22 @@ async function main() {
         assert.deepEqual(builderMeta.baseIco, [24, 24], 'Builder base list icons must be 24x24');
         assert.equal(builderMeta.academyCount, 1, 'Duplicate Academy Map bases must be grouped into 1 row');
         assert(builderMeta.chip.includes('×4') && builderMeta.hasQsImport, 'Grouped map row must show tier/count chip and quickstart import button: ' + JSON.stringify(builderMeta));
+        await js("document.querySelector('.ib-bases').scrollTop = 999999");
+        await until("document.querySelectorAll('.ib-base-btn').length === 160", 'Second builder batch');
+        await setVal('#panelBuilder [data-search]', 'Test Wand 1799');
+        await until("document.querySelectorAll('.ib-base-btn').length === 1 && !!document.querySelector('[data-base=wand1799] img[loading=lazy][decoding=async]')", 'Search entire builder catalog');
+        await setVal('#panelBuilder [data-search]', 'Mageblood');
+        await until("!!document.querySelector('.ib-unique[data-key=UniqueItem1]')", 'Search uniques');
+        await setVal('#panelBuilder [data-search]', '');
+        await setVal('#panelBuilder [data-class]', 'Map', 'change');
+        assert(await js("!!document.querySelector('[data-tier-bar]:not(.hidden)') && !!document.querySelector('[data-base=SingleMap] img')"));
+        await click('#panelBuilder [data-tier="11-16"]');
+        assert.equal(await js("document.querySelectorAll('.ib-base-btn').length"), 0);
+        await setVal('#panelBuilder [data-class]', '', 'change');
+        await js("window.firstBase = document.querySelector('.ib-base-btn'); void 0");
         await click('#panelBuilder .ib-qs-btn');
         await until(`document.querySelector('#panelBuilder .ib-tip .ib-ico-48') !== null`, 'clicking quickstart preset renders 48x48 preview icon');
+        assert(await js("firstBase.isConnected && firstBase.getAttribute('aria-pressed') === 'true'"), 'Selection keeps original row');
         const tipIcoSize = await js(`(() => { const r = document.querySelector('#panelBuilder .ib-tip .ib-ico-48')?.getBoundingClientRect(); return r ? [Math.round(r.width), Math.round(r.height)] : [0, 0]; })()`);
         assert.deepEqual(tipIcoSize, [48, 48], 'Builder tooltip preview icon must be 48x48');
 
@@ -1392,6 +1457,13 @@ async function main() {
           source: 'if (window === top && location.hostname === "localhost") localStorage.setItem("bs_portal_lang", ' + q(lang) + ');'
         });
         await send('Page.navigate', { url: 'http://localhost:7076/' });
+        await until('document.querySelectorAll(".pn-entry.pn-rar-unique").length === 50', 'First batch of actual unique changes');
+        await js(`(() => {
+          for (let i=0; i<20 && document.querySelector('[data-pn-next]'); i++)
+            document.querySelector('[data-pn-next]').click();
+          document.querySelectorAll('[data-pn-more]').forEach(button => button.click());
+        })()`);
+        assert(await js("document.querySelectorAll('.pn-change').length === Number(document.querySelector('.pn-summary strong').textContent)"), 'All journal changes accessible');
         await until('document.querySelectorAll(".pn-entry.pn-rar-unique").length >= 200',
           'Real guest patchnotes render localized unique buff entries');
         assert(!await js('/Пресет активен|Active preset/.test(document.querySelector(".pn").innerText)'),
@@ -1497,6 +1569,42 @@ async function main() {
         await click('[data-pn-toc="loot"]');
         await until(`document.querySelector('[data-pn-toc="loot"]').classList.contains('is-active')`, 'clicking TOC link activates section');
 
+        await js(`(async () => {
+          const entries = Array.from({length: 206}, (_,i) => ({
+            entity:'Card '+Math.max(0,i-6), label:'Rule '+i, before:'0', after:'1', kind:'buff'
+          }));
+          await patchNotes.mount(document.querySelector('#pContent'), document.documentElement.lang, true, null, null, {
+            sections:['gems','loot'].map((id,i)=>({ id, title:id, symbol:'◆', entries:i?entries.slice(156):entries.slice(0,156) }))
+          });
+        })()`);
+        const journal = await js("[document.querySelectorAll('.pn *').length,document.querySelectorAll('.pn-entry').length,document.querySelectorAll('.pn-change').length]");
+        console.log('[UI-1] Notes', journal);
+        assert.deepEqual(journal.slice(1), [50,54], 'First 50 cards and only five rows for long card');
+        await click('[data-pn-more]');
+        assert.equal(await js("document.querySelectorAll('.pn-change-extra').length"), 2);
+        await click('[data-pn-next]');
+        assert.equal(await js("document.querySelectorAll('.pn-entry').length"), 100);
+        await click('[data-pn-toc="loot"]');
+        assert.equal(await js("document.querySelectorAll('#pn-loot .pn-entry').length"), 50);
+        const overview = hits('/api/core-status/overview');
+        const summaries = hits('/api/portal/summary');
+        await js("window.coreButton = document.querySelector('[data-ptab=core]'); void 0");
+        await click('[data-ptab="core"]');
+        await until("!!document.querySelector('[data-core=check].active')");
+        const core = await js("[document.querySelectorAll('.core-panel *').length,document.querySelectorAll('.core-reg-row').length,document.querySelectorAll('.core-quote-row').length]");
+        console.log('[UI-1] Core', core);
+        assert.deepEqual(core.slice(1), [0,0]);
+        const notesHits = hits('/api/portal/patchnotes');
+        await click('[data-ptab="patchnotes"]');
+        await until("document.querySelectorAll('.pn-entry').length === 2");
+        assert.equal(hits('/api/core-status/overview'), overview);
+        assert.equal(hits('/api/portal/summary'), summaries);
+        assert.equal(hits('/api/portal/patchnotes'), notesHits);
+        assert(await js('coreButton.isConnected'), 'Portal keeps tab buttons');
+        await click('.pn [data-refresh]');
+        await until("document.querySelectorAll('.pn-entry').length === 2");
+        assert.equal(hits('/api/portal/patchnotes'), notesHits+1);
+        await rapidClicks('[data-ptab="core"]','[data-ptab="challenges"]','[data-player-view="ladder"].active');
         // 2a) Guest MTX hero + sticky toolbar + responsive card grid + default ordering + search
         await click('[data-ptab="cosmetics"]');
         await until(`document.querySelectorAll('.portal-mtx .mtx-card').length >= 20`, 'guest MTX page 1 cards');
@@ -1536,6 +1644,11 @@ async function main() {
         await setVal('.portal-mtx input[type="search"]', 'Upgrade Scroll', 'input');
         await until(`document.querySelectorAll('.portal-mtx .mtx-card').length >= 1 && /Upgrade Scroll/i.test(document.querySelector('.portal-mtx .mtx-grid').innerText)`, 'guest MTX search still finds utility scrolls');
 
+        const trackerHits = hits('/api/portal/cosmetics/tracker');
+        await click('[data-ptab="core"]');
+        await click('[data-ptab="cosmetics"]');
+        await until("document.querySelectorAll('.portal-mtx .mtx-card').length >= 20");
+        assert.equal(hits('/api/portal/cosmetics/tracker'), trackerHits, 'MTX data reused');
         // 2b) Guest Ladder opens FIRST -> 2-tab Character Modal -> Check Build + PoB + pobb.in
         await click('[data-ptab="challenges"]');
         await until(`document.querySelector('[data-player-view="ladder"].active') !== null`, 'guest ladder subtab opens first by default');
@@ -1646,6 +1759,14 @@ async function main() {
 
         await click('.core-panel [data-core="content"]');
         await until(`document.querySelectorAll('.core-panel .core-reg-row').length >= 1`, 'guest content readiness registry renders');
+        assert.equal(await js("document.querySelectorAll('.core-reg-details .core-quote-row').length"), 0);
+        await click('.core-reg-details summary');
+        await until("!!document.querySelector('.core-reg-details .core-quote-row')", 'Registry excerpts mount on first toggle');
+        const registryHits = hits('/api/core-status/overview');
+        await click('[data-ptab="cosmetics"]');
+        await click('[data-ptab="core"]');
+        await until("!!document.querySelector('.core-reg-row')");
+        assert.equal(hits('/api/core-status/overview'), registryHits, 'Registry data reused');
         const contentMeta = await js(`(() => {
           const selects = [...document.querySelectorAll('.core-panel [data-ready] select')];
           const txt = document.querySelector('.core-panel [data-ready]')?.innerText || '';

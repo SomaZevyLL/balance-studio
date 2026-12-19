@@ -1,6 +1,6 @@
 'use strict';
 (function(){
-window.filterStudio=async (host,lang,request)=>{
+window.filterStudio=async (host,lang,request,signal)=>{
   let draft;
   const t=(ru,en)=>lang==='ru'?ru:en;
   const root=document.createElement('div');
@@ -42,14 +42,16 @@ window.filterStudio=async (host,lang,request)=>{
     try {
       if(root.querySelector('dialog output'))root.querySelector('dialog output').textContent='';
       const result=await request('/api/filter/'+op,op==='catalog'?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config:draft,...args})});
+      if(signal?.aborted || !root.isConnected)return;
       if(!result.ok) throw Error(msg);
       status.textContent='';
       done(result.data);
-    } catch { status.textContent=msg;const feedback=root.querySelector('dialog output');if(feedback)feedback.textContent=msg; }
+    } catch { if(signal?.aborted || !root.isConnected)return; status.textContent=msg;const feedback=root.querySelector('dialog output');if(feedback)feedback.textContent=msg; }
   };
   root.append(status);
   await call('catalog',{},data=>{
     if(!root.isConnected) return;
+    data.stock = data.stockRefs.map(row => typeof row === 'number' ? data.rows[row] : row);
     const rgba=a=>`rgba(${a.slice(0,3)},${a[3]/255})`;
     function plate(text,s,fn,hidden=false){
       const symbols=['●','◆','⬢','■','★','▲','✚','☾','♦','◇','⬟','⬟'];
@@ -299,10 +301,12 @@ window.filterStudio=async (host,lang,request)=>{
       lookup.setAttribute('list',options.id);
       area.placeholder=t('Вставьте текст предмета из игры (Ctrl+C)','Paste item text from game (Ctrl+C)');
       let timer;
+      if(signal)signal.onabort=()=>clearTimeout(timer);
       function test(){
         clearTimeout(timer);
         const seq=++revision;
         timer=setTimeout(()=>{
+          if(!area.isConnected || signal?.aborted)return;
           const text=area.value.trim(),lines=text.split(/\r?\n/);
           if(seq!==revision||!text)return result.replaceChildren();
           const field=re=>lines.find(x=>re.test(x))?.split(':').slice(1).join(':').trim()||'';
