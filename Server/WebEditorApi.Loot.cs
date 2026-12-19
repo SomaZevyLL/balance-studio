@@ -358,6 +358,11 @@ public sealed partial class WebEditorServer
                 return true;
             }
             double? factor = req.Factor;
+            if (req.Tier is not null && !LootCatalogBridge.TryTierFactor(entry.BaseWeight, req.Tier, out factor))
+            {
+                await WriteJsonAsync(ctx, 400, new { Code = "invalid_weight" }).ConfigureAwait(false);
+                return true;
+            }
             // Setting GlobalFactor and clearing per-source overrides makes Global apply uniformly everywhere!
             var unified = (factor is null || Math.Abs(factor.Value - 1.0) < 1e-6)
                 ? null
@@ -369,7 +374,7 @@ public sealed partial class WebEditorServer
                     StrongboxFactor = null,
                     ContainerFactor = null,
                 };
-            _state.SetLootUniqueWeight(entry.Key, unified);
+            _state.SetLootUniqueWeight(entry.Key, unified, req.SyncCards ? _lootCatalog.TargetCards(entry.Key) : null);
             _uniqueHooks.SyncOne(entry.Key);
             _lootHooks.SyncSourceOverlays();
             var cfg = _state.Current.Loot;
@@ -381,6 +386,7 @@ public sealed partial class WebEditorServer
                 Key = entry.Key,
                 Modified = saved is not null && !saved.IsEmpty,
                 Weights = saved ?? new UniqueSourceWeights(),
+                Drop = _lootCatalog.DropDetail(entry, cfg),
             }).ConfigureAwait(false);
             return true;
         }
@@ -390,5 +396,5 @@ public sealed partial class WebEditorServer
 
     sealed record LootItemWeightRequest(string Id, double? Factor);
     sealed record LootUniqueWeightRequest(string Key, UniqueSourceWeights? Weights);
-    sealed record LootUniqueApplyGlobalRequest(string Key, double? Factor);
+    sealed record LootUniqueApplyGlobalRequest(string Key, double? Factor, string? Tier = null, bool SyncCards = false);
 }

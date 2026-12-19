@@ -233,6 +233,7 @@ public sealed partial class WebEditorServer
 
         return new
         {
+            Drop = _lootCatalog.UniqueByKey(desc.Key) is { } entry ? _lootCatalog.DropDetail(entry, snap.Loot) : null,
             Unique = new
             {
                 desc.Key,

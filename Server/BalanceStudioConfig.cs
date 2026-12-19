@@ -554,7 +554,7 @@ public sealed class BalanceStudioState
             if (factor is null || !double.IsFinite(factor.Value) || Math.Abs(factor.Value - 1.0) < 1e-6)
                 nextItems.Remove(itemId);
             else
-                nextItems[itemId] = Math.Round(Math.Clamp(factor.Value, 0.0, 1_000_000.0), 4);
+                nextItems[itemId] = LootFactor(factor.Value);
 
             var cleaned = NormalizeLoot(cur with { ItemWeights = nextItems });
             SaveJson(LootFilePath, cleaned);
@@ -563,7 +563,7 @@ public sealed class BalanceStudioState
         }
     }
 
-    public void SetLootUniqueWeight(string key, UniqueSourceWeights? entry)
+    public void SetLootUniqueWeight(string key, UniqueSourceWeights? entry, IReadOnlyList<LootItemEntry>? cards = null)
     {
         lock (_saveLock)
         {
@@ -576,6 +576,15 @@ public sealed class BalanceStudioState
             else
                 nextUniques[key] = norm;
 
+            // A tier and its optional card weights are one revision and one file write.
+            if (cards is { Count: > 0 })
+            {
+                var items = new Dictionary<string, double>(cur.ItemWeights, StringComparer.Ordinal);
+                foreach (var card in cards)
+                    if (norm?.GlobalFactor is double factor) items[card.Id] = factor;
+                    else items.Remove(card.Id);
+                cur = cur with { ItemWeights = items };
+            }
             var cleaned = NormalizeLoot(cur with { UniqueWeights = nextUniques });
             SaveJson(LootFilePath, cleaned);
             Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
@@ -614,6 +623,9 @@ public sealed class BalanceStudioState
         return Math.Abs(c - 1.0) < 1e-6 ? null : c;
     }
 
+    internal static double LootFactor(double value) =>
+        value <= 0 ? 0 : Math.Round(Math.Clamp(value, 1e-9, 1_000_000.0), 9);
+
     static UniqueSourceWeights NormalizeUniqueSource(UniqueSourceWeights u)
     {
         string rarity = (u.MonsterRarity ?? "any").Trim().ToLowerInvariant() switch
@@ -623,7 +635,7 @@ public sealed class BalanceStudioState
         };
         return new UniqueSourceWeights
         {
-            GlobalFactor = ClampOptMult(u.GlobalFactor, 0.0, 1_000_000.0),
+            GlobalFactor = u.GlobalFactor is double g && double.IsFinite(g) && Math.Abs(g - 1) >= 1e-6 ? LootFactor(g) : null,
             MonsterKillFactor = ClampOptMult(u.MonsterKillFactor, 0.0, 1_000_000.0),
             MonsterRarity = rarity,
             StrongboxFactor = ClampOptMult(u.StrongboxFactor, 0.0, 1_000_000.0),
@@ -726,7 +738,7 @@ public sealed class BalanceStudioState
             foreach (var (k, v) in cfg.ItemWeights)
             {
                 if (string.IsNullOrWhiteSpace(k) || !double.IsFinite(v)) continue;
-                double f = Math.Round(Math.Clamp(v, 0.0, 1_000_000.0), 4);
+                double f = LootFactor(v);
                 if (Math.Abs(f - 1.0) > 1e-6) cleanItems[k.Trim()] = f;
             }
         }

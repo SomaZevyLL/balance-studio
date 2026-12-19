@@ -28,6 +28,7 @@ public sealed partial class LootCatalogBridge
     public LootCatalogBridge(UniqueCatalogBridge uniqueCatalog)
     {
         Build(uniqueCatalog);
+        LoadTargetCards();
     }
 
     public IReadOnlyList<LootItemEntry> Items => _items;
@@ -125,7 +126,7 @@ public sealed partial class LootCatalogBridge
                 u.BaseName,
                 u.BaseTypeId,
                 u.ItemClass,
-                Math.Round(w, 6),
+                w,
                 u.StockDefinition.EncounterOnly);
             _uniques.Add(entry);
             _uniquesByKey[u.Key] = entry;
@@ -214,7 +215,7 @@ public sealed partial class LootCatalogBridge
         if (cfg.ItemWeights.Count > 0)
         {
             var itemsList = cfg.ItemWeights.OrderBy(kv => _itemsById.GetValueOrDefault(kv.Key)?.Name ?? kv.Key)
-                .Select(kv => $"{_itemsById.GetValueOrDefault(kv.Key)?.Name ?? kv.Key}: {(kv.Value == 0 ? (ru ? "ВЫКЛ" : "OFF") : $"×{kv.Value:0.###}")}");
+                .Select(kv => $"{_itemsById.GetValueOrDefault(kv.Key)?.Name ?? kv.Key}: {(kv.Value == 0 ? (ru ? "Выкл" : "Off") : $"×{kv.Value:0.#########}")}");
             lines.Add($"• {(ru ? "Отдельные предметы" : "Single Items")} ({cfg.ItemWeights.Count}): {string.Join(", ", itemsList)}");
         }
 
@@ -226,10 +227,11 @@ public sealed partial class LootCatalogBridge
                     string name = _uniquesByKey.GetValueOrDefault(kv.Key)?.Name ?? kv.Key;
                     var w = kv.Value;
                     var srcs = new List<string>();
-                    if (w.GlobalFactor is double gf && Math.Abs(gf - 1.0) > 1e-6) srcs.Add($"Global ×{gf:0.###}");
-                    if (w.MonsterKillFactor is double mf && Math.Abs(mf - 1.0) > 1e-6) srcs.Add($"Mobs({w.MonsterRarity}) ×{mf:0.###}");
-                    if (w.StrongboxFactor is double sf && Math.Abs(sf - 1.0) > 1e-6) srcs.Add($"Strongbox ×{sf:0.###}");
-                    if (w.ContainerFactor is double cf && Math.Abs(cf - 1.0) > 1e-6) srcs.Add($"Container ×{cf:0.###}");
+                    string Weight(double f) => f == 0 ? (ru ? "Выкл (→ редкий)" : "Off (→ rare)") : $"×{f:0.#########}";
+                    if (w.GlobalFactor is double gf) srcs.Add($"{(ru ? "Общий" : "Global")} {Weight(gf)}");
+                    if (w.MonsterKillFactor is double mf) srcs.Add($"{(ru ? "Монстры" : "Mobs")}({w.MonsterRarity}) {Weight(mf)}");
+                    if (w.StrongboxFactor is double sf) srcs.Add($"{(ru ? "Ларцы" : "Strongboxes")} {Weight(sf)}");
+                    if (w.ContainerFactor is double cf) srcs.Add($"{(ru ? "Сундуки" : "Containers")} {Weight(cf)}");
                     return $"{name} [{string.Join(", ", srcs)}]";
                 });
             lines.Add($"• {(ru ? "Веса уников" : "Unique Weights")} ({cfg.UniqueWeights.Count}): {string.Join("; ", uList)}");

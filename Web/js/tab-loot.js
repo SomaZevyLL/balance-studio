@@ -1566,7 +1566,7 @@ function renderLootCatalogList() {
                 <td class="loot-cell-edit">
                   <div class="loot-edit-row">
                     <span class="loot-edit-lbl">${esc(t.lSrcGlobalShort)}</span>
-                    <input type="number" class="input-sm" step="0.0001" min="0" max="1000000" data-lu-f="globalFactor" value="${gv}" placeholder="1.0">
+                    <input type="number" class="input-sm" step="any" min="0" max="1000000" data-lu-f="globalFactor" value="${gv}" placeholder="1.0">
                     <button type="button" class="btn sm loot-apply-btn" data-lu-save="${esc(u.key)}" title="${esc(t.apply)}" aria-label="${esc(t.apply)}">✓</button>
                     <button type="button" class="btn sm loot-src-btn${open ? ' is-open' : ''}" data-lu-toggle="${esc(u.key)}">${esc(t.lSources)} ${open ? '▴' : '▾'}</button>
                     ${u.modified ? `<button type="button" class="btn sm loot-row-reset" data-lu-reset="${esc(u.key)}" title="${esc(t.lResetRow)}" aria-label="${esc(t.lResetRow)}">↺</button>` : '<span class="lrow-reset-ph" aria-hidden="true"></span>'}
@@ -1691,9 +1691,9 @@ function renderLootCatalogList() {
               <td class="loot-cell-edit">
                 <div class="loot-edit-row">
                   <span class="loot-edit-lbl">${esc(t.lWeightShort)}</span>
-                  <input type="number" class="input-sm" step="0.0001" min="0" max="1000000" data-li-val="${esc(item.id)}" value="${item.factor}">
+                  <input type="number" class="input-sm" step="any" min="0" max="1000000" data-li-val="${esc(item.id)}" value="${item.factor}">
                   <button type="button" class="btn sm loot-apply-btn" data-li-save="${esc(item.id)}" title="${esc(t.apply)}" aria-label="${esc(t.apply)}">✓</button>
-                  <button type="button" class="btn sm danger" data-li-zero="${esc(item.id)}" title="0×">0×</button>
+                  <button type="button" class="btn sm danger" data-li-zero="${esc(item.id)}">${esc(t.uDropOff)}</button>
                   ${item.modified ? `<button type="button" class="btn sm loot-row-reset" data-li-one="${esc(item.id)}" title="${esc(t.lResetRow)}" aria-label="${esc(t.lResetRow)}">↺</button>` : '<span class="lrow-reset-ph" aria-hidden="true"></span>'}
                 </div>
               </td>

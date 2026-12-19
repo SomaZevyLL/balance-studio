@@ -38,6 +38,8 @@ public sealed class LootBalanceHooks : IDisposable
         _ownerId = ownerId;
         GameEvents.Drops.Add(ownerId, OnDrops);
         GameEvents.ChestDrops.Add(ownerId, OnChestDrops);
+        GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
+        GameEvents.GroundItemClaiming.Add(ownerId, OnGroundItemClaiming);
         SyncSourceOverlays();
     }
 
@@ -84,7 +86,7 @@ public sealed class LootBalanceHooks : IDisposable
 
         foreach (var (key, u) in cfg.UniqueWeights)
         {
-            if (_uniqueCatalog.ByKey(key) is not { } desc) continue;
+            if (u.GlobalFactor == 0 || _uniqueCatalog.ByKey(key) is not { } desc) continue;
             AddSourceWeights(_catalog.StockUniqueWeight(desc.Name), false);
             AddSourceWeights(_catalog.StockRuthlessUniqueWeight(desc.Name), true);
 
@@ -98,9 +100,8 @@ public sealed class LootBalanceHooks : IDisposable
 
                 void Add(double? factor, DropSourceMask source, DropMonsterFilter filter = DropMonsterFilter.Any)
                 {
-                    // Core ignores zero-weight overlays. Removal happens in FilterBlocked instead.
-                    if (factor is not > 0 || tier <= 0) return;
-                    entries.Add(new DropPoolEntry(DropPoolCategory.Unique, desc.Name, baseW * factor.Value * tier)
+                    if (factor is null || tier <= 0) return;
+                    entries.Add(new DropPoolEntry(DropPoolCategory.Unique, desc.Name, baseW * LootCatalogBridge.PoolFactor(tier, factor.Value))
                     {
                         Sources = source,
                         Monsters = filter,
@@ -192,10 +193,10 @@ public sealed class LootBalanceHooks : IDisposable
         drops.MapRelated *= rates.Maps;
 
         // Boss tables bypass the ordinary picker. Apply explicit exclusions to the final drop list too.
-        if (cfg.ItemWeights.Count > 0 || cfg.UniqueWeights.Count > 0)
+        if (Blocks(cfg).Any)
         {
             var ctx = drops.Context ?? DropContext.MonsterKill(source.Rarity, source.IsBoss);
-            drops.AddTransform(list => FilterBlocked(list, cfg, ctx, Game.UniquesFor(drops.Player)));
+            drops.AddTransform(list => FilterBlocked(list, cfg, ctx, ExcitingCatalogs.For(drops.Player), Game.AreaRng(drops.Player)));
         }
     }
 
@@ -238,27 +239,77 @@ public sealed class LootBalanceHooks : IDisposable
         if (tb.RareCurrency.IsActive || tb.RareCards.IsActive || tb.RareScarabs.IsActive)
         {
             foreach (var (id, mult) in preview ? BuildTierMults(tb) : GetTierMults(tb))
-                w.Items[id] = w.Item(id) * mult;
+                if (mult > 0) w.Items[id] = w.Item(id) * mult;
         }
+        bool blockedTier = HasBlockedItemTier(tb);
         foreach (var (id, factor) in cfg.ItemWeights)
-            w.Items[id] = w.Item(id) * factor;
+            if (factor > 0 && (!blockedTier || !BlockedItem(cfg, id))) w.Items[id] = w.Item(id) * factor;
         return new(quantity * danger, rarity * danger, gold, maps);
     }
 
-    internal static void FilterBlocked(List<ItemDrops.Drop> list, LootBalanceConfig cfg, DropContext ctx, UniqueCatalog uniques)
+    static bool HasBlockedItemTier(TierBoostConfig tb) =>
+        tb.RareCurrency.Multiplier == 0 || tb.RareCards.Multiplier == 0 || tb.RareScarabs.Multiplier == 0;
+
+    // Published configs are immutable. Avoid scanning the unique catalog on positive-only edits.
+    sealed record DropBlocks(bool Items, bool Global, bool Sources)
     {
+        public bool Any => Items || Global || Sources;
+    }
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<LootBalanceConfig, DropBlocks> BlockCache = new();
+    static DropBlocks Blocks(LootBalanceConfig cfg) => BlockCache.GetValue(cfg, static c => new(
+        HasBlockedItemTier(c.TierBoosts) || c.ItemWeights.ContainsValue(0),
+        c.TierBoosts.RareUniques.Multiplier == 0 || c.UniqueWeights.Values.Any(w => w.GlobalFactor == 0),
+        c.UniqueWeights.Values.Any(w => w.MonsterKillFactor == 0 || w.StrongboxFactor == 0 || w.ContainerFactor == 0)));
+
+    bool BlockedItem(LootBalanceConfig cfg, string id) =>
+        cfg.ItemWeights.TryGetValue(id, out double factor) && factor == 0 ||
+        HasBlockedItemTier(cfg.TierBoosts) && _catalog.ItemById(id) is { } entry
+            && LootCatalogBridge.TierMult(entry.Category, entry.BaseWeight, cfg.TierBoosts) == 0;
+
+    // InstanceGround skips preparation and claiming for player drops and re-drops.
+    bool OnGroundItemClaiming(Player player, WorldItemObject ground)
+    {
+        var cfg = _state.Current.Loot;
+        return !ground.PlayerDropped && Blocks(cfg).Items
+            && Game.ItemsFor(player).ByHash(ground.Item.TypeHash) is { } type && BlockedItem(cfg, type.Id);
+    }
+
+    internal Item OnGroundItemPreparing(Player player, Item item)
+    {
+        var cfg = _state.Current.Loot;
+        return item.Rarity == ItemRarity.Unique && Blocks(cfg).Global
+            ? PrepareUnique(item, cfg, null, ExcitingCatalogs.For(player), Game.AreaRng(player)) : item;
+    }
+
+    Item PrepareUnique(Item item, LootBalanceConfig cfg, DropContext? ctx, ExcitingCatalogs catalogs, Random rng)
+    {
+        if (catalogs.Uniques.DefinitionOf(item) is not { } def) return item;
+        var weights = cfg.UniqueWeights.GetValueOrDefault(UniqueCatalogBridge.MakeKey(def.Name, def.BaseTypeId));
+        bool blocked = weights?.GlobalFactor == 0 || (weights != null && ctx is { } source && Blocked(weights, source))
+            || LootCatalogBridge.TierMult("unique", _catalog.StockUniqueWeight(def.Name), cfg.TierBoosts) == 0;
+        if (!blocked) return item;
+        // Use the actual dropped base, including the tier of map keys. Start from fresh implicits.
+        if (catalogs.Items.ByHash(item.TypeHash) is not { } type) return item;
+        var (sockets, links) = catalogs.Items.DropSockets(type, item.ItemLevel, rng);
+        var fresh = ItemCatalog.Create(type, sockets, links, random: rng) with { ItemLevel = item.ItemLevel };
+        return catalogs.Rolls.Roll(fresh, ItemRarity.Rare, rng) with { Identified = false };
+    }
+
+    internal void FilterBlocked(List<ItemDrops.Drop> list, LootBalanceConfig cfg, DropContext ctx, ExcitingCatalogs catalogs, Random rng)
+    {
+        var blocks = Blocks(cfg);
+        if (!blocks.Any) return;
         for (int i = list.Count - 1; i >= 0; i--)
         {
             var d = list[i];
-            if (ctx.Source == DropSourceMask.MonsterKill && cfg.ItemWeights.TryGetValue(d.Type.Id, out var f) && f <= 0)
+            if (blocks.Items && BlockedItem(cfg, d.Type.Id))
             {
                 list.RemoveAt(i);
                 continue;
             }
-            if (cfg.UniqueWeights.Count == 0 || d.Item.Rarity != ItemRarity.Unique
-                || uniques.DefinitionOf(d.Item) is not { } def
-                || !cfg.UniqueWeights.TryGetValue(UniqueCatalogBridge.MakeKey(def.Name, def.BaseTypeId), out var weights)) continue;
-            if (Blocked(weights, ctx)) list.RemoveAt(i);
+            if (d.Item.Rarity != ItemRarity.Unique || !(blocks.Global || blocks.Sources)) continue;
+            var prepared = PrepareUnique(d.Item, cfg, ctx, catalogs, rng);
+            if (!ReferenceEquals(prepared, d.Item)) list[i] = d with { Item = prepared };
         }
     }
 
@@ -365,14 +416,15 @@ public sealed class LootBalanceHooks : IDisposable
         if (drops.Count == 0) return;
         var snapshot = _state.Current;
         var cfg = snapshot.Loot;
-        if (cfg.UniqueWeights.Count > 0)
-            FilterBlocked(drops, cfg, kind is "strongbox" or "corrupted strongbox"
-                ? DropContext.Strongbox() : DropContext.Container(), Game.UniquesFor(player));
         var campaign = snapshot.Difficulty.Campaign;
         double acts = campaign.Enabled && campaign.ActsLootQuantityMultiplier != 1 && CampaignProgressionEngine.IsCampaignArea(player)
             ? campaign.ActsLootQuantityMultiplier : 1;
         double chest = ChestMultiplier(cfg.Chests, kind);
         if (chest != 1 || acts != 1) ScaleChest(drops, chest, acts, Game.AreaRng(player));
+        // Disabled slots must consume the same share of the extra-copy budget.
+        if (Blocks(cfg).Any)
+            FilterBlocked(drops, cfg, kind is "strongbox" or "corrupted strongbox"
+                ? DropContext.Strongbox() : DropContext.Container(), ExcitingCatalogs.For(player), Game.AreaRng(player));
     }
 
     internal const int MaxChestExtras = 64;

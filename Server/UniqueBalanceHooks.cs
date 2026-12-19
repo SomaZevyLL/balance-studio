@@ -136,7 +136,8 @@ public sealed class UniqueBalanceHooks : IDisposable
     {
         if (stock <= 0) return null;
         double global = cfg.UniqueWeights.GetValueOrDefault(key)?.GlobalFactor ?? 1;
-        double factor = LootCatalogBridge.TierMult("unique", stock, cfg.TierBoosts) * global;
+        double tier = LootCatalogBridge.TierMult("unique", stock, cfg.TierBoosts);
+        double factor = LootCatalogBridge.PoolFactor(tier, global);
         return Math.Abs(factor - 1.0) > 1e-6 ? Math.Max(0.0, stock * factor) : null;
     }
 

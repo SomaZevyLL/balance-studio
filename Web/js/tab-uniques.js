@@ -378,6 +378,7 @@ async function selectUnique(key, force = false) {
   }
   const current = uniqueRequest.begin();
   selectedUniqueKey = key;
+  $('uDropSync').checked = false;
   currentUniqueState = null;
   closeModModal();
   lockUniqueEditor(true);
@@ -394,6 +395,8 @@ async function selectUnique(key, force = false) {
     lockUniqueEditor(false);
     updateUniqueReqLvlHighlight();
     renderUniquePreview();
+    $('uDropSync').checked = false;
+    refreshUniqueDrop();
     return;
   }
   const res = await apiRequest(`/api/unique?key=${encodeURIComponent(key)}`, undefined, current);
@@ -402,6 +405,76 @@ async function selectUnique(key, force = false) {
   renderUniqueEditor();
   lockUniqueEditor(false);
   studioNav.baseline('uniques');
+}
+
+const uniqueDropRequest = latestRequest();
+
+// Refresh the weight independently of the unsaved stat editor, including parked drafts.
+async function refreshUniqueDrop() {
+  const data = currentUniqueState;
+  if (!data || $('btnApplyUnique').disabled) return;
+  const current = uniqueDropRequest.begin();
+  const res = await apiRequest('/api/unique?key=' + encodeURIComponent(data.unique.key), undefined, current);
+  if (!current() || !res.ok || currentUniqueState !== data) return;
+  data.drop = res.data.drop;
+  renderUniqueDrop(data.drop);
+}
+
+function renderUniqueDrop(drop) {
+  $('uDrop').classList.toggle('hidden', !drop);
+  if (!drop) return;
+  const t = T();
+  const off = drop.globalFactor === 0 || drop.tierMult === 0;
+  const active = off ? 'off' : drop.globalFactor === 1 ? 'orig' : drop.tier;
+  const fmt = n => Number(n.toPrecision(6)).toLocaleString(lang, {maximumSignificantDigits: 6});
+  $('uDropTitle').textContent = t.uDropTitle;
+  $('uDropSummary').textContent = (drop.baseTier || '—') + ' (' + fmt(drop.baseWeight) + ') → '
+    + (off ? t.uDropRare : (drop.tier || '—') + ' (' + fmt(drop.effectiveWeight) + ')')
+    + (drop.tierMult !== 1 ? ' · ' + t.lTierShortUniq + ' ×' + fmt(drop.tierMult) : '');
+  const row = $('uDropButtons');
+  row.replaceChildren();
+  for (const { id, weight } of [{ id: 'orig' }, ...drop.tiers, { id: 'off' }]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn-sm' + (id === active ? ' primary' : id === 'off' ? ' danger' : '');
+    button.setAttribute('aria-pressed', String(id === active));
+    button.textContent = id === 'orig' ? t.uDropOrig : id === 'off' ? t.uDropOff : id;
+    button.disabled = weight != null && drop.baseWeight <= 0;
+    button.title = id === 'off' ? t.uDropRare : id === 'orig' ? '×1' : id + ' · ' + fmt(weight);
+    button.onclick = () => saveUniqueDrop(id);
+    row.append(button);
+  }
+  $('uDropHint').textContent = (drop.baseWeight > 0 ? '' : t.uDropNoBase + ' ') + t.uDropHint;
+  $('uDropSyncRow').classList.toggle('hidden', !drop.cards.length);
+  $('uDropSync').disabled = !drop.cards.length;
+  $('uDropSyncLabel').textContent = t.uDropSync;
+  $('uDropCards').textContent = drop.cards.map(c => c.name).join(' · ') || t.uDropNoCards;
+}
+
+async function saveUniqueDrop(tier) {
+  const data = currentUniqueState;
+  if (!data?.drop || $('btnApplyUnique').disabled) return;
+  const key = data.unique.key;
+  const syncCards = !$('uDropSync').disabled && $('uDropSync').checked;
+  if (lootUniqueDrafts.has(key) || (syncCards && data.drop.cards.some(c => lootItemDrafts.has(c.id)))) {
+    toast(T().uDropDraft, 'warn');
+    return;
+  }
+  uniqueDropRequest.cancel();
+  lockUniqueEditor(true);
+  try {
+    const res = await apiRequest('/api/loot/unique/apply-global', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key, tier, syncCards })
+    });
+    if (!res.ok) return;
+    data.drop = res.data.drop;
+    if (currentUniqueState === data) renderUniqueDrop(data.drop);
+    if (lootLoaded) await fetchLootCatalog();
+    toast(T().lToastSaved);
+  } finally {
+    if (currentUniqueState === data) lockUniqueEditor(false);
+  }
 }
 
 function renderUniqueEditor() {
@@ -415,6 +488,7 @@ function renderUniqueEditor() {
     ? `<img class="u-ed-ico" width="36" height="36" data-kind="unique" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)">`
     : `<span class="u-ed-ico bs-ico-fallback" aria-hidden="true">${BS_ICO_SVG.unique}</span>`;
   $('uEdName').textContent = d.unique.name;
+  renderUniqueDrop(d.drop);
   $('uEdMeta').textContent = `${d.unique.baseName} · ${d.unique.itemClass} · ${d.unique.baseTypeId}`;
   const status = $('uEdStatus');
   status.textContent = d.unique.modified ? t.modified : t.vanilla;

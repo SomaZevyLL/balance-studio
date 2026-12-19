@@ -189,7 +189,13 @@ const I18N = {
     lTierMatch: (n, samples) => n === 0 ? 'Подходит 0 предметов' : `Подходит ${n} предм.: ${samples.join(', ')}${n > samples.length ? '…' : ''}`,
     lTpT0: 'Только T0', lTpT01: 'T0 + T1', lTpRare: 'Редкие', lTpVeryRare: 'Очень редкие',
     lItemsTitle: 'Индивидуальные веса по предметам и источникам',
-    lItemsHlp: 'Доли рассчитаны внутри базового пула на выбранном уровне. Итоговый дроп также зависит от источника и зоны. Нулевой вес исключает предмет. Для уникальных предметов можно задать отдельные веса по источникам.',
+    lItemsHlp: 'Доли рассчитаны внутри пула на выбранном уровне. При нулевом весе шанс остаётся в пуле. Вместо уника выпадает редкий предмет той же базы, остальные отключённые предметы не выпадают.',
+    uDropTitle: 'Тир дропа', uDropOrig: 'Ориг', uDropOff: 'Выкл', uDropRare: 'Выкл (→ редкий)',
+    uDropHint: 'Кнопки сразу заменяют отдельные настройки источников общим весом. «Выкл» даёт редкий предмет той же базы.',
+    uDropNoBase: 'Нет базового веса для расчёта тира.',
+    uDropSync: 'Синхронизировать целевые гадальные карты',
+    uDropNoCards: 'Нет карт с однозначной наградой за комплект.',
+    uDropDraft: 'Сначала сохраните или отмените правки этих весов во вкладке «Лут».',
     lItemSearchPh: 'Поиск по названию (Divine, Apothecary, Mageblood, Ambush)...',
     lOnlyDroppable: 'Только из пула этого уровня',
     lShowIds: 'Показать технические ID',
@@ -197,7 +203,7 @@ const I18N = {
     lCatCurrency: 'Валюта', lCatCard: 'Гад. карты', lCatScarab: 'Скарабы', lCatUnique: 'Уники',
     lBaseWeight: 'Баз. вес', lFactor: 'Множитель ×', lApplyGlobal: 'Применить глобально',
     lSrcGlobalShort: 'Глобально', lWeightShort: 'Вес ×', lSources: 'Источники', lSrcStrongboxShort: 'Ларцы', lSrcContainerShort: 'Сундуки', lResetRow: 'Сбросить правку',
-  lSrcHint: 'Вес источника заменяет общий вес для выбранного типа добычи. Множитель тира применяется в обоих случаях.',
+  lSrcHint: 'Вес источника заменяет общий вес для выбранного типа добычи. Общий ноль отключает уник для всех источников.',
   lZone: 'Уровень зоны:', lZoneHlp: 'Пересчитать шансы в пуле для выбранного уровня зоны (тира карт)',
   lNotInPool: lvl => `Не выпадает в зоне ур. ${lvl} (или вес = 0)`, lNotInPoolShort: 'вне пула',
   lOneIn: n => `1 из ${n}`, lBreakdown: (b, t, i, e) => `база ${b} × тир ${t} × вес ${i} = ${Number((b * e).toPrecision(6))}`,
@@ -498,7 +504,13 @@ const I18N = {
     lTierMatch: (n, samples) => n === 0 ? 'Matches 0 items' : `Matches ${n} items: ${samples.join(', ')}${n > samples.length ? '…' : ''}`,
     lTpT0: 'T0 Only', lTpT01: 'T0 + T1', lTpRare: 'Rare', lTpVeryRare: 'Very Rare',
     lItemsTitle: 'Single Item & Per-Source Weights',
-    lItemsHlp: 'Shares are calculated within the base pool for this level. Drops also depend on the source and area. Zero weight excludes an item. Unique items support separate weights for each source.',
+    lItemsHlp: 'Shares refer to the pool at the selected level. Zero keeps the slot in the pool. Disabled uniques drop as rares of the same base. Other disabled items do not drop.',
+    uDropTitle: 'Drop tier', uDropOrig: 'Orig', uDropOff: 'Off', uDropRare: 'Off (→ rare)',
+    uDropHint: 'Buttons immediately replace source overrides with one global weight. Off drops a rare of the same base.',
+    uDropNoBase: 'No base weight available for tier calculation.',
+    uDropSync: 'Sync targeted divination cards',
+    uDropNoCards: 'No cards with a guaranteed reward for this unique.',
+    uDropDraft: 'Save or discard pending changes to these weights in Loot first.',
     lItemSearchPh: 'Search by name (Divine, Apothecary, Mageblood, Ambush)...',
     lOnlyDroppable: 'Only in this level’s pool',
     lShowIds: 'Show technical IDs',
@@ -506,7 +518,7 @@ const I18N = {
     lCatCurrency: 'Currency', lCatCard: 'Div Cards', lCatScarab: 'Scarabs', lCatUnique: 'Uniques',
     lBaseWeight: 'Base weight', lFactor: 'Factor ×', lApplyGlobal: 'Apply globally',
     lSrcGlobalShort: 'Global', lWeightShort: 'Weight ×', lSources: 'Sources', lSrcStrongboxShort: 'Strongboxes', lSrcContainerShort: 'Chests', lResetRow: 'Reset override',
-  lSrcHint: 'The source weight replaces the global weight for matching drops. The tier multiplier applies to both.',
+  lSrcHint: 'Source weights override the global weight for matching drops. A global zero disables the unique for all sources.',
   lZone: 'Area level:', lZoneHlp: 'Recalculate pool chances for the selected area level (map tier)',
   lNotInPool: lvl => `Not droppable at area level ${lvl} (or weight = 0)`, lNotInPoolShort: 'not in pool',
   lOneIn: n => `1 in ${n}`, lBreakdown: (b, t, i, e) => `base ${b} × tier ${t} × weight ${i} = ${Number((b * e).toPrecision(6))}`,
@@ -1684,10 +1696,12 @@ function switchTab(tab, requestedView) {
   if (tab === 'uniques') {
     if (typeof syncUniquesStickyTop === 'function') syncUniquesStickyTop();
     if (!uniquesLoaded) loadView(tab, loadUniques);
+    else refreshUniqueDrop();
   }
   if (tab === 'affliction') loadView(tab, loadAffliction);
   if (tab === 'idols' && !idolsLoaded) loadView(tab, loadIdols);
   if (tab === 'loot' && !lootLoaded) loadView(tab, loadLoot);
+  else if (tab === 'loot') fetchLootCatalog();
   if (tab === 'exciting' && !excitingLoaded) loadView(tab, loadExciting);
   if (tab === 'lootgenerator') {
     lootGenerator.update();

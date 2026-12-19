@@ -70,7 +70,6 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         _lootHooks = new LootBalanceHooks(state, lootCatalog, uniqueCatalog, mod.Log);
         mod.Lifetime.Own(_lootHooks);
-        _lootHooks.Register(id);
 
         _fullStackDrops = new FullStackDropsEngine(state, mod.Log);
         mod.Lifetime.Own(_fullStackDrops);
@@ -83,6 +82,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _gambaHooks = new GambaHooks(state, gambaCatalog, _excitingHooks, mod.Log);
         mod.Lifetime.Own(_gambaHooks);
         _gambaHooks.Register(id);
+        // Check the final foil replacement before further ground processing.
+        _lootHooks.Register(id);
 
         _cosmeticsDrops = new CosmeticsDropsEngine(state, mod.Folder, mod.Log);
         mod.Lifetime.Own(_cosmeticsDrops);

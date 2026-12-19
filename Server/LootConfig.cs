@@ -114,7 +114,7 @@ public sealed record TierBoostConfig
 
 public sealed record UniqueSourceWeights
 {
-    /// <summary>Multiplier on stock drop weight for UniqueCatalog.RegisterOverlay (null = stock). Also affects Breach Genesis Tree, Chance & Ancient.</summary>
+    /// <summary>Null inherits stock. Zero retains a weighted slot and converts the ground drop to a rare.</summary>
     public double? GlobalFactor { get; init; }
     /// <summary>Multiplier on stock drop weight for DropSourceMask.MonsterKill (null = inherit global/stock).</summary>
     public double? MonsterKillFactor { get; init; }

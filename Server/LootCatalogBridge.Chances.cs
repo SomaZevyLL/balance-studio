@@ -83,6 +83,10 @@ public sealed partial class LootCatalogBridge
         return rule is { IsActive: true } && baseWeight <= rule.MaxBaseWeight ? rule.Multiplier : 1.0;
     }
 
+    // Zero suppresses delivery, not selection. Retain the slot including any positive tier boost.
+    internal static double PoolFactor(double tier, double individual) =>
+        tier == 0 ? 1 : tier * (individual == 0 ? 1 : individual);
+
     static double? OneInN(double weight, double total) => weight > 0 && total > 0 ? total / weight : null;
     static double? Pct(double weight, double total) => total > 0 ? Math.Max(0.0, weight) / total * 100.0 : null;
 
@@ -112,7 +116,7 @@ public sealed partial class LootCatalogBridge
                 inds[n] = cfg.ItemWeights.TryGetValue(it.Id, out double f) ? f : 1.0;
                 effW[n] = Math.Max(0.0, it.BaseWeight * tiers[n] * inds[n]);
                 baseTotal += it.BaseWeight;
-                effTotal += effW[n];
+                effTotal += it.BaseWeight * PoolFactor(tiers[n], inds[n]);
             }
             pools[poolName] = new LootPoolSummary(pool.Count, Math.Round(baseTotal, 6), Math.Round(effTotal, 6));
 
@@ -153,15 +157,19 @@ public sealed partial class LootCatalogBridge
             uTier[u.Key] = tier;
             uGlobalW[u.Key] = gw;
             uBaseTotal += u.BaseWeight;
-            uEffTotal += gw;
+            double slot = u.BaseWeight * PoolFactor(tier, gf);
+            uEffTotal += slot;
 
             var ov = new Dictionary<string, double>();
-            if (Overridden(w?.MonsterKillFactor) is double mf) ov["mobs"] = mf;
-            if (Overridden(w?.StrongboxFactor) is double sf) ov["strongbox"] = sf;
-            if (Overridden(w?.ContainerFactor) is double cf) ov["container"] = cf;
+            if (gf != 0)
+            {
+                if (Overridden(w?.MonsterKillFactor) is double mf) ov["mobs"] = mf;
+                if (Overridden(w?.StrongboxFactor) is double sf) ov["strongbox"] = sf;
+                if (Overridden(w?.ContainerFactor) is double cf) ov["container"] = cf;
+            }
             uSrcMult[u.Key] = ov;
             foreach (var src in srcTotals.Keys.ToList())
-                srcTotals[src] += ov.TryGetValue(src, out double m) ? Math.Max(0.0, u.BaseWeight * tier * m) : gw;
+                srcTotals[src] += ov.TryGetValue(src, out double m) ? u.BaseWeight * PoolFactor(tier, m) : slot;
         }
         pools["uniques"] = new LootPoolSummary(uPool.Count, Math.Round(uBaseTotal, 6), Math.Round(uEffTotal, 6));
 

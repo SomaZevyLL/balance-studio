@@ -5824,6 +5824,26 @@ body[data-density="compact"] #panelLeagues .lg-param {
   color: var(--muted);
   margin-top: 2px;
 }
+#panelUniques .u-drop {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+#panelUniques .u-drop-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 8px;
+  font-size: 13px;
+}
+#panelUniques #uDropSummary { color: var(--accent-hi); font-variant-numeric: tabular-nums; }
+#panelUniques .u-drop small { color: var(--muted); line-height: 1.4; }
+#panelUniques #uDropSyncRow { cursor: pointer; }
+#panelUniques #uDropButtons .btn-sm { min-width: 35px; padding-inline: 8px; }
 
 /* Cosmetics Drop Chances 2-Column Rarity Grid */
 #panelCosmetics .cosm-chances-head {

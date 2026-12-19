@@ -39,6 +39,7 @@ internal static class LootFilterCatalog
         bool unique = group == "unique";
         var w = unique ? cfg.UniqueWeights.GetValueOrDefault(id) : null;
         double factor = unique ? w?.MonsterKillFactor ?? w?.GlobalFactor ?? 1 : cfg.ItemWeights.GetValueOrDefault(id,1);
+        if (w?.GlobalFactor == 0) factor = 0;
         factor *= LootCatalogBridge.TierMult(group,stock,cfg.TierBoosts);
         bool changed = edited || factor != 1 || w is { IsEmpty:false };
         double value = stock * factor;

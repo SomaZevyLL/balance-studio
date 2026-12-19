@@ -454,7 +454,8 @@ const corePanel = (() => {
 
     const uw = (summary.loot?.uniqueWeights || []).find(u => (u.name || '').toLowerCase() === k);
     if (uw?.weights?.globalFactor != null) {
-      notes.push((ru ? 'Шанс дропа ' : 'Drop weight ') + '×' + uw.weights.globalFactor);
+      notes.push((ru ? 'Вес дропа ' : 'Drop weight ') + (uw.weights.globalFactor === 0
+        ? (ru ? 'Выкл (→ редкий)' : 'Off (→ rare)') : '×' + uw.weights.globalFactor));
     }
 
     if (k.includes('atlas') && summary.idols?.enabled) {

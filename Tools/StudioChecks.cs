@@ -1219,6 +1219,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 WaveThree();
                 Console.WriteLine($"[OK] {_count - beforeWave} Wave 3 checks passed (plus Fast Campaign in XP suite).");
+                beforeWave = _count;
+                UniqueDropChecks(args[0], new UniqueCatalogBridge(StatDescriptionFormatter.Load()));
+                Console.WriteLine($"[OK] {_count - beforeWave} unique drop checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -1770,7 +1773,7 @@ internal static class StudioChecks
         };
         var weights = new DropWeights();
         var rates = hooks.Apply(cfg, source, weights, LootBalanceHooks.MatchDanger(cfg.RareAffixScaling, "MonsterHaste", ""));
-        Check(rates.Quantity == 18 && rates.Rarity == 4 && weights.Item("test") == 0, "Drop factors and exclusions");
+        Check(rates.Quantity == 18 && rates.Rarity == 4 && weights.Item("test") == 1, "Off keeps the stock item slot until delivery");
         var w = new UniqueSourceWeights { StrongboxFactor = 0, MonsterKillFactor = 0, MonsterRarity = "boss" };
         Check(LootBalanceHooks.Blocked(w, DropContext.Strongbox()) && !LootBalanceHooks.Blocked(w, DropContext.Container())
             && !LootBalanceHooks.Blocked(w, DropContext.MonsterKill(MonsterRarity.Unique))
@@ -3222,6 +3225,178 @@ internal static class StudioChecks
         AffixTierWindowChecks(root);
         ConvenienceChecks(root);
         GameData.Close();
+    }
+
+    static void UniqueDropChecks(string root, UniqueCatalogBridge unique)
+    {
+        const string owner = "studio-checks.tiers";
+        var previous = (Game.Uniques, Game.Drops);
+        Game.Uniques = unique.Catalog;
+        Game.Drops = new(Program.Items, Program.Rolls, uniques: unique.Catalog);
+        var loot = new LootCatalogBridge(unique);
+        var links = loot.Uniques.SelectMany(u => loot.TargetCards(u.Key).Select(c => (u.Name, Card: c.Name, c.Id))).ToArray();
+        Console.WriteLine($"[tiers] {links.Length} targeted cards for {links.Select(x => x.Name).Distinct().Count()} uniques");
+        Check(links.Any(x => x.Name == "Mageblood" && x.Card == "The Apothecary")
+            && links.Any(x => x.Name == "Mageblood" && x.Card == "The Eye of Terror")
+            && links.Any(x => x.Name == "Headhunter" && x.Card == "The Doctor")
+            && links.All(x => x.Card is not ("The Mayor" or "The Wretched" or "The Gambler" or "The Void" or "The Valkyrie" or "Jack in the Box"))
+            && links.DistinctBy(x => x.Id).Count() == links.Length, "Only unambiguous card rewards");
+
+        var state = new BalanceStudioState(Console.WriteLine);
+        var old = state.Current.Loot;
+        var mage = loot.Uniques.Single(u => u.Name == "Mageblood");
+        var cards = loot.TargetCards(mage.Key);
+        var neutral = new BalanceSnapshot(new Dictionary<string, GemOverride>(), new(),
+            new Dictionary<string, UniqueOverride>(), new(), new(), new(), new(), new(),
+            new(), new(), new(), new(), new(), new(), new(), new());
+        string web = Path.Combine(root, "Mods/Binaries/balance-studio/Web");
+        void Apply(string tier, bool sync)
+        {
+            Check(LootCatalogBridge.TryTierFactor(mage.BaseWeight, tier, out var factor), "Valid drop tier " + tier);
+            state.SetLootUniqueWeight(mage.Key, new() { GlobalFactor = factor }, sync ? cards : null);
+        }
+        try
+        {
+            state.ResetAllLoot();
+            Check(RevisionHistoryService.CountActiveEdits(neutral) == 0 && state.Current.Loot.IsEmpty
+                && !LootCatalogBridge.TryTierFactor(0, "T1", out _) && !LootCatalogBridge.TryTierFactor(1, "T7", out _),
+                "Stock and unavailable tiers");
+            Apply("off", false);
+            Check(state.Current.Loot.ItemWeights.Count == 0, "Card sync requires opt-in");
+            foreach (var tier in LootCatalogBridge.DropTiers)
+            {
+                Apply(tier.Id, true);
+                var cfg = state.Current.Loot;
+                double f = cfg.UniqueWeights.GetValueOrDefault(mage.Key)?.GlobalFactor ?? 1;
+                var view = JsonSerializer.SerializeToElement(loot.DropDetail(mage, cfg));
+                Check(view.GetProperty("Tier").GetString() == tier.Id
+                    && Math.Abs(view.GetProperty("EffectiveWeight").GetDouble() - tier.Weight) < 1e-8
+                    && cards.All(c => cfg.ItemWeights.GetValueOrDefault(c.Id, 1) == f), "Shared tier " + tier.Id);
+            }
+            Apply("off", true);
+            var saved = new BalanceStudioState(Console.WriteLine).Current.Loot;
+            var snap = neutral with { Loot = saved };
+            Check(saved.UniqueWeights[mage.Key].GlobalFactor == 0 && cards.All(c => saved.ItemWeights[c.Id] == 0)
+                && RevisionHistoryService.CountActiveEdits(snap) == 1 + cards.Count
+                && StudioSubsystemState.FromSnapshot(snap).LootWeights, "Zero survives JSON and counts each edit");
+            foreach (bool ru in new[] { true, false })
+            {
+                var notes = new PatchNotes(ru, "Test", 1, web);
+                notes.Build(neutral, new());
+                Check(notes.Sections.Count == 0, "Neutral patch notes");
+                notes.Build(snap, new(), uniques: unique, loot: loot);
+                var entries = notes.Sections.SelectMany(s => s.Entries).ToList();
+                Check(entries.Count(e => e.After == (ru ? "Выкл" : "Off")) == cards.Count
+                    && entries.Single(e => e.Entity == mage.Name).After == (ru ? "Выкл (→ редкий)" : "Off (→ rare)"),
+                    "Localized off labels");
+            }
+            var ten = loot.Uniques.Where(u => u.BaseWeight > 0 && !u.EncounterOnly).Take(10).ToArray();
+            var disabled = new LootBalanceConfig { UniqueWeights = ten.Skip(1).ToDictionary(u => u.Key, u => new UniqueSourceWeights { GlobalFactor = 0 }) };
+            double total = ten.Sum(u => u.BaseWeight);
+            double after = ten.Sum(u => UniqueBalanceHooks.GlobalWeight(u.Key, u.BaseWeight, disabled) ?? u.BaseWeight);
+            Check(ten.Length == 10 && ten[0].BaseWeight / total == ten[0].BaseWeight / after, "Nine disabled slots retain their exact mass");
+            var before = loot.ComputeChances(new(), 100);
+            var chances = loot.ComputeChances(saved, 100);
+            Check(before.Summary.Pools["uniques"] == chances.Summary.Pools["uniques"]
+                && before.Summary.Pools["divination"] == chances.Summary.Pools["divination"]
+                && chances.Uniques[mage.Key].EffectiveMult == 0, "Dead slots in both displayed pools");
+
+            using var hooks = new LootBalanceHooks(state, loot, unique, Console.WriteLine);
+            var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { owner });
+            var player = new Player(new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+                { Instance = new(), LeagueModule = league };
+            hooks.Register(owner);
+            var original = unique.Catalog.Create("Mageblood", new Random(42))! with { ItemLevel = 83 };
+            var floor = player.Instance.Ground;
+            var rare = floor.Get(floor.Add(new(1, 1, original), player))!.Item;
+            Check(rare is { Rarity: ItemRarity.Rare, ItemLevel: 83 } && rare.TypeHash == original.TypeHash
+                && rare.Mods.Any(m => m.Section == ModSection.Explicit), "Fresh rare on the same base at the original level");
+            var card = Program.Items.Find(cards[0].Id)!;
+            var ground = new WorldItemObject(1, 1, ItemCatalog.Create(card));
+            Check(floor.Add(ground, player) == 0 && floor.Add(ground with { PlayerDropped = true }, player) != 0
+                && floor.Get(floor.Add(new(1, 1, original) { PlayerDropped = true }, player))!.Item == original,
+                "Scripted ground cards consumed, player drops exempt");
+            foreach (var context in new[] { DropContext.Strongbox(), DropContext.Container(), DropContext.MonsterKill(MonsterRarity.Unique, true) })
+            {
+                List<ItemDrops.Drop> list = [new(original, Program.Items.ByHash(original.TypeHash)!), new(ground.Item, card)];
+                hooks.FilterBlocked(list, saved, context, ExcitingCatalogs.For(player), new Random(7));
+                Check(list is [{ Item.Rarity: ItemRarity.Rare }], "Boss and container delivery");
+            }
+            Apply("orig", true);
+            Check(state.Current.Loot.IsEmpty && ReferenceEquals(hooks.OnGroundItemPreparing(player, original), original), "Original restores stock");
+            state.SetLootUniqueWeight(mage.Key, new() { StrongboxFactor = 0 });
+            List<ItemDrops.Drop> sourceDrops = [new(original, Program.Items.ByHash(original.TypeHash)!)];
+            GameEvents.RunChestDrops(player, "chest", "", sourceDrops);
+            Check(sourceDrops.Single().Item == original, "Strongbox override leaves ordinary chests intact");
+            GameEvents.RunChestDrops(player, "corrupted strongbox", "", sourceDrops);
+            Check(sourceDrops.Single().Item.Rarity == ItemRarity.Rare, "Strongbox-specific zero converts the unique");
+            Apply("orig", false);
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+                DropTierHttp(root, state, unique, loot, hooks, mage).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+            (Game.Uniques, Game.Drops) = previous;
+            state.SetLootConfig(old);
+        }
+    }
+
+    static async Task DropTierHttp(string root, BalanceStudioState state, UniqueCatalogBridge unique,
+        LootCatalogBridge loot, LootBalanceHooks hooks, LootUniqueEntry mage)
+    {
+        int port = Random.Shared.Next(32000, 47000);
+        string prefix = $"http://localhost:{port}/";
+        string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
+        using var overlays = new UniqueBalanceHooks(state, unique, loot, Console.WriteLine);
+        overlays.Register("studio-checks.tiers");
+        using var cosmetics = new CosmeticsDropsEngine(state, mod, Console.WriteLine);
+        var ctor = typeof(WebEditorServer).GetConstructors().Single();
+        object? Argument(System.Reflection.ParameterInfo p) => p.Name switch
+        {
+            "port" => port, "modFolder" => mod, "state" => state, "catalog" => new GemCatalogBridge(),
+            "access" => new AccessControl(Console.WriteLine), "log" => (Action<string>)Console.WriteLine,
+            "uniqueCatalog" => unique, "uniqueHooks" => overlays, "lootCatalog" => loot,
+            "lootHooks" => hooks, "cosmeticsDrops" => cosmetics, _ => null
+        };
+        using var editor = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Argument).ToArray());
+        using var server = new System.Net.HttpListener();
+        server.Prefixes.Add(prefix);
+        server.Start();
+        using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false });
+        async Task<JsonElement> Request(string path, object? body = null, bool guest = false)
+        {
+            string url = prefix + "api/" + path;
+            var task = body is null ? http.GetAsync(url) : http.PostAsync(url, new System.Net.Http.StringContent(JsonSerializer.Serialize(body)));
+            var ctx = await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            await editor.CheckRequest(ctx, guest);
+            using var res = await task;
+            var text = await res.Content.ReadAsStringAsync();
+            Check(res.IsSuccessStatusCode, $"{path} HTTP {res.StatusCode}: {text}");
+            return JsonSerializer.Deserialize<JsonElement>(text);
+        }
+        string key = mage.Key;
+        string detail = "unique?key=" + Uri.EscapeDataString(key);
+        const string apply = "loot/unique/apply-global";
+        var stock = editor.FilterRows();
+        double weight = Game.Drops.UniqueWeight(mage.Name);
+        var result = await Request(apply, new { key, tier = "T4" });
+        var row = (await Request("loot/catalog?cat=unique&q=Mageblood&onlyDroppable=0")).GetProperty("items")
+            .EnumerateArray().Single(v => v.GetProperty("key").GetString() == key);
+        Check(row.GetProperty("weights").GetProperty("globalFactor").GetDouble() == result.GetProperty("drop").GetProperty("globalFactor").GetDouble()
+            && state.Current.Loot.ItemWeights.Count == 0 && !ReferenceEquals(stock, editor.FilterRows())
+            && Math.Abs(Game.Drops.UniqueWeight(mage.Name) - .315) < 1e-8, "Tier updates loot, overlay and filter cache");
+        await Request("loot/unique/save", new { key, weights = new { globalFactor = 2 } });
+        var drop = (await Request(detail)).GetProperty("drop");
+        Check(drop.GetProperty("tiers").GetArrayLength() == 7 && drop.GetProperty("globalFactor").GetDouble() == 2,
+            "Loot updates the unique detail");
+        await Request(apply, new { key, tier = "off", syncCards = true });
+        var copy = await Request("portal/patchnotes?lang=en&format=copy", guest: true);
+        Check(copy.GetProperty("text").GetString()!.Contains("Off (→ rare)") && Game.Drops.UniqueWeight(mage.Name) == weight
+            && loot.TargetCards(key).All(c => state.Current.Loot.ItemWeights[c.Id] == 0), "Portal and retained overlay mass");
+        await Request(apply, new { key, tier = "orig", syncCards = true });
+        Check(state.Current.Loot.IsEmpty, "HTTP reset of unique and cards");
     }
 
     static void AffixTierWindowChecks(string repoRoot)

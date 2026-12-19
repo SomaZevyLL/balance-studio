@@ -214,11 +214,11 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
             else RollMonster();
             if (charmPlan is bool two)
                 AfflictionEngine.MakeCharmsMagic(batch, catalogs.Rolls, rng, two);
-            LootBalanceHooks.FilterBlocked(batch, cfg, ctx, catalogs.Uniques);
             if (chest)
             {
                 LootBalanceHooks.ScaleChest(batch, chestFactor, actsQuantity, rng);
             }
+            hooks.FilterBlocked(batch, cfg, ctx, catalogs, rng);
             if (summary.Stacks + batch.Count > MaxDrops) return TooLarge();
             if (batch.Count > 0) summary.Hits++;
             if (synth.Enabled && level >= synth.MinAreaLevel)

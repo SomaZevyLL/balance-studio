@@ -633,6 +633,10 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             {
                 if (v.ValueKind != JsonValueKind.Number) return Show(v);
                 double n = v.GetDouble();
+                if (n == 0 && originSub == "loot:items" && field.EndsWith("Factor", StringComparison.Ordinal))
+                    return L("Выкл (→ редкий)", "Off (→ rare)");
+                if (n == 0 && current.Id == "loot" && field == "WeightMultiplier" && s.Loot.ItemWeights.ContainsKey(navTarget))
+                    return L("Выкл", "Off");
                 var sign = n > 0 && (current.Id == "gems" && pct || field == "BonusLevel") ? "+" : "";
                 return (mult ? "×" : sign) + Number(fraction ? n * 100 : n) + (pct ? "%" : "");
             }
