@@ -244,6 +244,11 @@ public sealed partial class WebEditorServer
             FastCampaign = new { snap.FastCampaign.Enabled, snap.FastCampaign.Speed, snap.FastCampaign.Experience,
                 OriginalActive = _campaignEngine.OriginalFastCampaignActive },
             SkipCampaign = new { snap.SkipCampaign.Enabled, snap.SkipCampaign.TargetLevel },
+            Convenience = new
+            {
+                snap.EffectiveConvenience.SuppressShroudWalker,
+                snap.EffectiveConvenience.AutoOpenCampaignDoors,
+            },
             Monsters = cfg.Monsters.AnyActive ? new
             {
                 cfg.Monsters.Enabled,
@@ -301,6 +306,13 @@ public sealed partial class WebEditorServer
         if (snap.SkipCampaign is { Enabled: true } skip)
             lines.Add(ru ? $"• Пропуск кампании — /skipcampaign, уровень {skip.TargetLevel}"
                          : $"• Skip Campaign — /skipcampaign, level {skip.TargetLevel}");
+        var qol = snap.EffectiveConvenience;
+        if (qol.SuppressShroudWalker)
+            lines.Add(ru ? "• Удобство: подавлен украденный Shroud Walker (Headhunter, /shroud_walker)"
+                         : "• Convenience: stolen Shroud Walker suppressed (Headhunter, /shroud_walker)");
+        if (qol.AutoOpenCampaignDoors)
+            lines.Add(ru ? "• Удобство: автооткрытие обычных дверей кампании (~30 клеток, /auto_doors)"
+                         : "• Convenience: auto-open ordinary campaign doors (~30 cells, /auto_doors)");
         if (!cfg.AnyActive) return;
 
         lines.Add("");

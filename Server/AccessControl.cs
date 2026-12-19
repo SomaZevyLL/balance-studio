@@ -259,7 +259,8 @@ public sealed class AccessControl
     static bool IsStudioAdminCommand(string cmd) =>
         cmd.StartsWith("bs_fast", StringComparison.OrdinalIgnoreCase)
         || cmd is "bs_gem" or "bs_unique" or "bs_idol" or "bs_idol_rescale" or "bs_exciting"
-            or "bs_admins" or "bs_cosmetics" or "bs_gamba_info" or "bs_loot_info" or "bs_url";
+            or "bs_admins" or "bs_cosmetics" or "bs_gamba_info" or "bs_loot_info" or "bs_url"
+            or "recipes_unlock" or "shroud_walker" or "auto_doors" or "waypoints_reset" or "quests_reset";
 
     internal static bool GuestCommandAllowed(AccessConfig cfg, string name) =>
         !IsStudioAdminCommand(name) && (!cfg.CommandFirewallEnabled || cfg.EmptyAdminsSafetyActive ||

@@ -1140,6 +1140,68 @@
             </div>
           </div>
         </div>
+
+        <div class="card loot-card u-mt-12" id="excCardTierWindow">
+          <div class="loot-card-heading">
+            <div class="loot-card-head-main">
+              <span class="loot-group-ico" data-exc-ico="tierwindow" aria-hidden="true"></span>
+              <div>
+                <div class="u-row u-gap-6 u-wrap">
+                  <h3 id="lblTwTitle"></h3>
+                  <span class="badge" id="eTwBadge">T1–T3</span>
+                </div>
+                <div id="hlpTwDesc" class="loot-rule-hint"></div>
+              </div>
+            </div>
+            <label class="chk-label loot-hdr-toggle">
+              <input type="checkbox" class="bs-toggle" id="eTwEnabled">
+              <span id="lblTwEnabled"></span>
+            </label>
+          </div>
+          <div class="loot-param-list exc-card-body">
+            <div class="exc-param-row" data-exc-row="eTwMinIlvl">
+              <div class="loot-param-info">
+                <label id="lblTwMinIlvl" for="eTwMinIlvl" class="loot-param-lbl"></label>
+                <div id="hlpTwMinIlvl" class="loot-rule-hint"></div>
+              </div>
+              <div class="exc-param-ctrl">
+                <input type="range" class="lg-slider" data-erange="eTwMinIlvl" min="1" max="100" step="1" value="80">
+                <input type="number" class="input-sm exc-num" min="1" max="100" step="1" id="eTwMinIlvl" value="80">
+                <span class="loot-param-unit">ilvl</span>
+                <span class="loot-param-base" data-ebase="eTwMinIlvl"></span>
+                <button type="button" class="btn sm loot-row-reset" data-ereset="eTwMinIlvl" hidden>↺</button>
+              </div>
+            </div>
+            <div class="exc-param-row" data-exc-row="eTwTierRange">
+              <div class="loot-param-info">
+                <label id="lblTwTierRange" for="eTwMinTier" class="loot-param-lbl"></label>
+                <div id="hlpTwTierRange" class="loot-rule-hint"></div>
+              </div>
+              <div class="exc-param-ctrl exc-ctrl-noslider">
+                <span class="loot-param-unit">T</span>
+                <input type="number" class="input-sm exc-num" min="1" max="15" step="1" id="eTwMinTier" value="1" aria-label="Min tier">
+                <span class="loot-param-unit">– T</span>
+                <input type="number" class="input-sm exc-num" min="1" max="15" step="1" id="eTwMaxTier" value="3" aria-label="Max tier">
+                <span class="loot-param-base" data-ebase="eTwTierRange"></span>
+                <button type="button" class="btn sm loot-row-reset" data-ereset="eTwTierRange" hidden>↺</button>
+              </div>
+            </div>
+            <div class="exc-param-row exc-param-checks">
+              <div class="loot-param-info">
+                <span id="lblTwSources" class="loot-param-lbl"></span>
+              </div>
+              <div class="exc-chk-group">
+                <label class="chk-label"><input type="checkbox" id="eTwDrops" checked><span id="lblTwDrops"></span></label>
+                <label class="chk-label"><input type="checkbox" id="eTwCrafting" checked><span id="lblTwCrafting"></span></label>
+                <label class="chk-label"><input type="checkbox" id="eTwGamble" checked><span id="lblTwGamble"></span></label>
+              </div>
+            </div>
+          </div>
+          <div class="loot-card-note" id="excTwNote">
+            <div class="loot-card-note-title" id="lblTwNoteTitle"></div>
+            <div class="loot-card-note-body" id="hlpTwNoteBody"></div>
+          </div>
+        </div>
       </div>
 
       <!-- SUB 2: SPECIAL MODS (3+3) -->
@@ -3192,6 +3254,22 @@
       </div>
       <div id="dcPaneCampaign" class="bs-page"></div>
       <div id="dcPaneParagon" class="bs-page hidden"></div>
+      <div id="qolConvenienceCard" class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3 style="margin:0;font-size:14.5px;color:var(--accent)" id="qolConvTitle"></h3>
+              <span id="qolConvBadge" class="badge"></span>
+            </div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px" id="qolConvSub"></div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn sm primary" id="btnSaveQolConv"></button>
+            <button type="button" class="btn sm danger" id="btnResetQolConv"></button>
+          </div>
+        </div>
+        <div id="qolConvBody"></div>
+      </div>
     </div>
     <div id="panelSkipCampaign" class="bs-page hidden" data-view="skipcampaign">
       <div class="bs-page-header">
@@ -3536,6 +3614,7 @@
 <script src="/js/tab-crafting.js"></script>
 <script src="/js/tab-leagues.js"></script>
 <script src="/js/tab-difficulty.js"></script>
+<script src="/js/qol-convenience.js"></script>
 <script src="/js/tab-skipcampaign.js"></script>
 <script src="/js/tab-fastcampaign.js"></script>
 <script src="/js/character-stats.js"></script>

@@ -23,7 +23,20 @@ const EXC_UI_I18N = {
     resetParam: 'Сбросить',
     baseBtn: 'Базовые',
     editsN: n => `Правок: ${n}`,
-    unitRolls: '×'
+    unitRolls: '×',
+    twTitle: 'Окно тиров аффиксов',
+    twDesc: 'Ограничивает ролл явных аффиксов заданным окном тиров (T1 = лучший доступный на предмете).',
+    twEnabled: 'Включить окно тиров',
+    twMinIlvl: 'Мин. уровень предмета',
+    twMinIlvlHlp: 'Применяется только к предметам с ilvl не ниже указанного.',
+    twTierRange: 'Диапазон тиров (Min–Max)',
+    twTierRangeHlp: 'От T1 до T15 с автоограничением Min ≤ Max.',
+    twSources: 'Источники предметов',
+    twDrops: 'Дроп и награды',
+    twCrafting: 'Крафт (валюта)',
+    twGamble: 'Гамба (Фауст и вендоры)',
+    twNoteTitle: 'Безопасность и ограничения',
+    twNoteBody: 'Сохраняет стороны префиксов/суффиксов и семейства модов. Пропускает уники, флаконы, квестовые, осквернённые, зеркальные, расколотые и станочные (Domain 9) моды. Для верстака хук пост-обработки в текущей версии ядра отсутствует; крафт покрывает валюту (включая Hinekora\'s Lock).'
   },
   en: {
     wrScopeTitle: 'Target Scope',
@@ -34,7 +47,20 @@ const EXC_UI_I18N = {
     resetParam: 'Reset',
     baseBtn: 'Default',
     editsN: n => `Edits: ${n}`,
-    unitRolls: '×'
+    unitRolls: '×',
+    twTitle: 'Affix Tier Window',
+    twDesc: 'Constrains explicit affix rolls to the chosen tier window (T1 = best eligible tier for the item).',
+    twEnabled: 'Enable tier window',
+    twMinIlvl: 'Minimum item level',
+    twMinIlvlHlp: 'Applies only to items at or above this item level.',
+    twTierRange: 'Tier range (Min–Max)',
+    twTierRangeHlp: 'From T1 to T15 with automatic Min ≤ Max clamping.',
+    twSources: 'Item sources',
+    twDrops: 'Drops & rewards',
+    twCrafting: 'Crafting (currency)',
+    twGamble: 'Gamble (Faustus & vendors)',
+    twNoteTitle: 'Safety & scope',
+    twNoteBody: 'Preserves prefix/suffix sides and modifier families. Skips uniques, flasks, quest, corrupted, mirrored, fractured, and bench-crafted (Domain 9) mods. Crafting bench actions do not emit a post-craft event in this core version; currency crafting (including Hinekora\'s Lock previews) is covered.'
   }
 };
 
@@ -43,6 +69,7 @@ function EXCT() { return EXC_UI_I18N[lang] || EXC_UI_I18N.ru; }
 const excSvg = body => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const EXC_SVG = {
   wellrolled: excSvg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>'),
+  tierwindow: excSvg('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M8 15h8"/>'),
   scope: excSvg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'),
   fractured: excSvg('<polygon points="12 2 19 8 15 21 9 21 5 8"/><path d="M12 2l-2 8 4 3-2 8"/>'),
   alva: excSvg('<polygon points="12 3 20 19 4 19"/><polygon points="12 9 16 17 8 17"/>'),
@@ -62,6 +89,7 @@ const EXC_STATIC_DEFAULTS = {
   eWrRerolls: { def: 1, unit: '' },
   eWrCutPct: { def: 0, unit: '%' },
   eWrMinIlvl: { def: 68, unit: '' },
+  eTwMinIlvl: { def: 80, unit: '' },
   eImpC1: { def: 500, unit: '' },
   eImpC2: { def: 25000, unit: '' },
   eImpC3: { def: 250000, unit: '' },
@@ -112,6 +140,25 @@ function syncExcStaticRowStates() {
     rangeRst.title = et.resetParam;
     rangeRst.setAttribute('aria-label', et.resetParam);
   }
+
+  // Affix tier window range row (eTwMinTier - eTwMaxTier)
+  const twMinRaw = parseInt($('eTwMinTier')?.value ?? '1', 10);
+  const twMaxRaw = parseInt($('eTwMaxTier')?.value ?? '3', 10);
+  const twMin = Number.isFinite(twMinRaw) ? Math.min(15, Math.max(1, twMinRaw)) : 1;
+  const twMax = Number.isFinite(twMaxRaw) ? Math.min(15, Math.max(twMin, twMaxRaw)) : Math.max(twMin, 3);
+  const twChanged = twMin !== 1 || twMax !== 3;
+  const twRow = document.querySelector('[data-exc-row="eTwTierRange"]');
+  if (twRow) twRow.classList.toggle('is-changed', twChanged);
+  const twBase = document.querySelector('[data-ebase="eTwTierRange"]');
+  if (twBase) twBase.textContent = `${et.baseLbl} T1–T3`;
+  const twRst = document.querySelector('[data-ereset="eTwTierRange"]');
+  if (twRst) {
+    twRst.hidden = !twChanged;
+    twRst.title = et.resetParam;
+    twRst.setAttribute('aria-label', et.resetParam);
+  }
+  const twBadge = $('eTwBadge');
+  if (twBadge) twBadge.textContent = `T${twMin}–T${twMax}`;
 }
 
 function applyLangExciting() {
@@ -149,6 +196,21 @@ function applyLangExciting() {
   $('lblWrRarities').textContent = t.eWrRarities;
   $('lblWrMagic').textContent = t.eMagic;
   $('lblWrRare').textContent = t.eRare;
+
+  // Sub 1: Affix Tier Window
+  $('lblTwTitle').textContent = et.twTitle;
+  $('hlpTwDesc').textContent = et.twDesc;
+  $('lblTwEnabled').textContent = et.twEnabled;
+  $('lblTwMinIlvl').textContent = et.twMinIlvl;
+  $('hlpTwMinIlvl').textContent = et.twMinIlvlHlp;
+  $('lblTwTierRange').textContent = et.twTierRange;
+  $('hlpTwTierRange').textContent = et.twTierRangeHlp;
+  $('lblTwSources').textContent = et.twSources;
+  $('lblTwDrops').textContent = et.twDrops;
+  $('lblTwCrafting').textContent = et.twCrafting;
+  $('lblTwGamble').textContent = et.twGamble;
+  $('lblTwNoteTitle').textContent = et.twNoteTitle;
+  $('hlpTwNoteBody').textContent = et.twNoteBody;
 
   // Sub 3: Exciting Items
   $('lblEImpTitle').textContent = t.eImpTitle;
@@ -235,6 +297,7 @@ function syncExcitingDisabledStates() {
   const wrToggle = $('eWrEnabled');
   setExcCardEnabled($('excCardWr'), wrToggle);
   setExcCardEnabled($('excCardWrScope'), wrToggle);
+  setExcCardEnabled($('excCardTierWindow'), $('eTwEnabled'));
   setExcCardEnabled($('excCardImp'), $('eImpEnabled'));
   setExcCardEnabled($('excCardEmp'), $('eEmpEnabled'));
   setExcCardEnabled($('excCardExp'), $('eExpEnabled'));
@@ -267,6 +330,15 @@ function fillExcitingInputs(cfg) {
   $('eWrFlasks').checked = !!wr.applyFlasks;
   $('eWrMagic').checked = !!wr.applyMagic;
   $('eWrRare').checked = wr.applyRare !== false;
+
+  const tw = cfg.affixTierWindow || {};
+  $('eTwEnabled').checked = !!tw.enabled;
+  $('eTwMinIlvl').value = tw.minItemLevel ?? 80;
+  $('eTwMinTier').value = tw.minTier ?? 1;
+  $('eTwMaxTier').value = tw.maxTier ?? 3;
+  $('eTwDrops').checked = tw.applyToDrops !== false;
+  $('eTwCrafting').checked = tw.applyToCrafting !== false;
+  $('eTwGamble').checked = tw.applyToGamble !== false;
 
   const imp = cfg.implicits || {};
   $('eImpEnabled').checked = !!imp.enabled;
@@ -696,6 +768,19 @@ function collectExcitingConfig() {
       rerollCount: intOr('eWrRerolls', 1),
       cutBottomTiersPct: intOr('eWrCutPct', 0)
     },
+    affixTierWindow: (() => {
+      const minTier = Math.min(15, Math.max(1, intOr('eTwMinTier', 1)));
+      const maxTier = Math.min(15, Math.max(minTier, intOr('eTwMaxTier', 3)));
+      return {
+        enabled: $('eTwEnabled').checked,
+        minItemLevel: Math.min(100, Math.max(1, intOr('eTwMinIlvl', 80))),
+        minTier,
+        maxTier,
+        applyToDrops: $('eTwDrops').checked,
+        applyToCrafting: $('eTwCrafting').checked,
+        applyToGamble: $('eTwGamble').checked
+      };
+    })(),
     specialMods: {
       fractured: readSpec('fractured'),
       alva: readSpec('alva'),
@@ -767,7 +852,7 @@ function wireExcitingEvents() {
     btn.onclick = () => switchExcSub(btn.dataset.esub, true);
   });
 
-  ['eWrEnabled', 'eImpEnabled', 'eEmpEnabled', 'eExpEnabled'].forEach(id => {
+  ['eWrEnabled', 'eTwEnabled', 'eImpEnabled', 'eEmpEnabled', 'eExpEnabled'].forEach(id => {
     $(id).addEventListener('change', syncExcitingDisabledStates);
   });
 
@@ -785,6 +870,19 @@ function wireExcitingEvents() {
     inp.addEventListener('change', syncExcStaticRowStates);
   });
 
+  ['eTwMinTier', 'eTwMaxTier'].forEach(id => {
+    const inp = $(id);
+    if (!inp) return;
+    inp.addEventListener('input', syncExcStaticRowStates);
+    inp.addEventListener('change', () => {
+      const minT = Math.min(15, Math.max(1, parseInt($('eTwMinTier').value, 10) || 1));
+      const maxT = Math.min(15, Math.max(minT, parseInt($('eTwMaxTier').value, 10) || minT));
+      $('eTwMinTier').value = String(minT);
+      $('eTwMaxTier').value = String(maxT);
+      syncExcStaticRowStates();
+    });
+  });
+
   document.querySelectorAll('#panelExciting [data-erange]').forEach(rng => {
     rng.addEventListener('input', () => {
       const inp = $(rng.dataset.erange);
@@ -800,6 +898,12 @@ function wireExcitingEvents() {
       if (key === 'eEmpRange') {
         $('eEmpMin').value = '15';
         $('eEmpMax').value = '75';
+        syncExcStaticRowStates();
+        return;
+      }
+      if (key === 'eTwTierRange') {
+        $('eTwMinTier').value = '1';
+        $('eTwMaxTier').value = '3';
         syncExcStaticRowStates();
         return;
       }

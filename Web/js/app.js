@@ -1445,6 +1445,8 @@ async function reloadTabsAfterPreset(scope, combined = false) {
   }
   if (difficultyLoaded && ['difficulty', 'campaign', 'all'].includes(scope))
     await loadDifficulty(combined ? 'all' : scope);
+  if (typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && ['campaign', 'all'].includes(scope))
+    await loadQolConvenience();
   if (skipCampaignLoaded && ['skipcampaign', 'all'].includes(scope)) await loadSkipCampaign();
   if (afflictionState && ['affliction', 'all'].includes(scope)) await loadAffliction(true);
   if (fastCampaignLoaded && ['fastcampaign', 'all'].includes(scope)) await loadFastCampaign(true);
@@ -1701,6 +1703,8 @@ function switchTab(tab, requestedView) {
   if (tab === 'difficulty' || tab === 'campaign') {
     if (!difficultyLoaded) loadView('difficulty', loadDifficulty, null);
     if (!presetsByScope[tab]) loadPresetsForScope(tab);
+    if (tab === 'campaign' && typeof qolConvenienceLoaded !== 'undefined' && !qolConvenienceLoaded)
+      loadQolConvenience();
   }
   if (tab === 'skipcampaign' && !skipCampaignLoaded) loadView(tab, loadSkipCampaign);
   if (tab === 'fastcampaign') loadView(tab, () => loadFastCampaign(false));
@@ -1803,6 +1807,7 @@ function applyLang() {
     localizePanel('panelDifficulty', () => localizePanel('panelCampaign', applyLangDifficulty));
     if (difficultyLoaded) { syncDifficultyHints(); renderParagonPreview(); }
   }
+  if (typeof applyLangQolConvenience === 'function') applyLangQolConvenience();
   lootGenerator.localize();
   applyLangFastCampaign();
   applyLangAffliction();
@@ -1859,6 +1864,7 @@ function initApp() {
   if (typeof wireCraftingEvents === 'function') wireCraftingEvents();
   if (typeof wireLeaguesEvents === 'function') wireLeaguesEvents();
   if (typeof wireDifficultyEvents === 'function') wireDifficultyEvents();
+  if (typeof wireQolConvenienceEvents === 'function') wireQolConvenienceEvents();
   lootGenerator.wire();
   wireFastCampaignEvents();
   wireAfflictionEvents();

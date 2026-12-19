@@ -248,6 +248,8 @@ function switchDifficultySubtab(sub) {
     button.setAttribute('aria-pressed', selected);
     $(button.getAttribute('aria-controls')).classList.toggle('hidden', !selected);
   });
+  if (campaign && typeof setQolConvenienceVisible === 'function')
+    setQolConvenienceVisible(sub === 'campaign');
 }
 
 function applyLangDifficulty() {

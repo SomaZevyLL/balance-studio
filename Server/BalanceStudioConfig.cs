@@ -183,8 +183,10 @@ public sealed record BalanceSnapshot(
     ChallengesConfig Challenges,
     LadderConfig Ladder,
     SkipCampaignConfig SkipCampaign,
-    FastCampaignConfig FastCampaign, AfflictionConfig Affliction)
+    FastCampaignConfig FastCampaign, AfflictionConfig Affliction,
+    ConvenienceConfig? Convenience = null)
 {
+    public ConvenienceConfig EffectiveConvenience => Convenience ?? new ConvenienceConfig();
     public bool AwakenedDropsEnabled => Awakened.DropsEnabled;
     public bool HasAnyGemOverrides => GemsByEffectId.Count > 0;
     public bool HasAnyUniqueOverrides => UniquesByKey.Count > 0;
@@ -199,6 +201,7 @@ public sealed record BalanceSnapshot(
     public bool HasAnyChallengesOverrides => Challenges.AnyActive;
     public bool HasAnyLadderOverrides => !Ladder.IsDefault;
     public bool HasAnySkipCampaignOverrides => !SkipCampaign.IsDefault;
+    public bool HasAnyConvenienceOverrides => EffectiveConvenience.AnyActive;
 }
 
 public sealed class BalanceStudioState
@@ -220,6 +223,7 @@ public sealed class BalanceStudioState
     public static readonly string AfflictionFilePath = Path.Combine("data", "mods", "balance-studio-affliction.json");
     public static readonly string FastCampaignFilePath = Path.Combine("data", "mods", "balance-studio-fastcampaign.json");
     public static readonly string SkipCampaignFilePath = Path.Combine("data", "mods", "balance-studio-skipcampaign.json");
+    public static readonly string ConvenienceFilePath = Path.Combine("data", "mods", "balance-studio-qol.json");
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -258,7 +262,7 @@ public sealed class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -913,6 +917,7 @@ public sealed class BalanceStudioState
         return new ExcitingBalanceConfig
         {
             WellRolled = cleanWr,
+            AffixTierWindow = AffixTierWindowConfig.Normalize(cfg.AffixTierWindow),
             SpecialMods = cleanSm,
             Implicits = cleanImp,
             Empowered = cleanEmp,
@@ -2442,6 +2447,38 @@ public sealed class BalanceStudioState
         }
     }
 
+    public ConvenienceConfig SetConvenienceConfig(ConvenienceConfig? config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = ConvenienceConfig.Normalize(config);
+            SaveJson(ConvenienceFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Convenience = cleaned });
+            Interlocked.Increment(ref _version);
+            return cleaned;
+        }
+    }
+
+    public void ResetConvenienceConfig() => SetConvenienceConfig(new ConvenienceConfig());
+
+    public static ConvenienceConfig NormalizeConvenience(ConvenienceConfig? cfg) => ConvenienceConfig.Normalize(cfg);
+
+    ConvenienceConfig LoadConvenience()
+    {
+        if (!File.Exists(ConvenienceFilePath)) return new ConvenienceConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<ConvenienceConfig>(File.ReadAllText(ConvenienceFilePath), JsonOptions);
+            return NormalizeConvenience(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {ConvenienceFilePath}: {ex.Message}");
+            return new ConvenienceConfig();
+        }
+    }
+
     public void ReloadAllFromDisk()
     {
         lock (_saveLock)
@@ -2462,7 +2499,8 @@ public sealed class BalanceStudioState
                 LoadLadder(),
                 LoadSkipCampaign(),
                 LoadFastCampaign(),
-                LoadAffliction());
+                LoadAffliction(),
+                LoadConvenience());
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }

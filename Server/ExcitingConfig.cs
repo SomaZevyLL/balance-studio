@@ -138,9 +138,56 @@ public sealed record ExcitingScalingConfig
         && ScaleWellRolledWithDifficulty;
 }
 
+public sealed record AffixTierWindowConfig
+{
+    public const int MinAllowedItemLevel = 1;
+    public const int MaxAllowedItemLevel = 100;
+    public const int MinAllowedTier = 1;
+    public const int MaxAllowedTier = 15;
+
+    public bool Enabled { get; init; } = false;
+    public int MinItemLevel { get; init; } = 80;
+    public int MinTier { get; init; } = 1;
+    public int MaxTier { get; init; } = 3;
+    public bool ApplyToDrops { get; init; } = true;
+    public bool ApplyToCrafting { get; init; } = true;
+    public bool ApplyToGamble { get; init; } = true;
+
+    [JsonIgnore]
+    public bool IsActive => Enabled && (ApplyToDrops || ApplyToCrafting || ApplyToGamble);
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        !Enabled
+        && MinItemLevel == 80
+        && MinTier == 1
+        && MaxTier == 3
+        && ApplyToDrops
+        && ApplyToCrafting
+        && ApplyToGamble;
+
+    public static AffixTierWindowConfig Normalize(AffixTierWindowConfig? cfg)
+    {
+        cfg ??= new AffixTierWindowConfig();
+        int minTier = Math.Clamp(cfg.MinTier, MinAllowedTier, MaxAllowedTier);
+        int maxTier = Math.Clamp(cfg.MaxTier, minTier, MaxAllowedTier);
+        return new AffixTierWindowConfig
+        {
+            Enabled = cfg.Enabled,
+            MinItemLevel = Math.Clamp(cfg.MinItemLevel, MinAllowedItemLevel, MaxAllowedItemLevel),
+            MinTier = minTier,
+            MaxTier = maxTier,
+            ApplyToDrops = cfg.ApplyToDrops,
+            ApplyToCrafting = cfg.ApplyToCrafting,
+            ApplyToGamble = cfg.ApplyToGamble,
+        };
+    }
+}
+
 public sealed record ExcitingBalanceConfig
 {
     public WellRolledConfig WellRolled { get; init; } = new();
+    public AffixTierWindowConfig AffixTierWindow { get; init; } = new();
     public SpecialModsConfig SpecialMods { get; init; } = new();
     public UniqueImplicitsConfig Implicits { get; init; } = new();
     public EmpoweredModConfig Empowered { get; init; } = new();
@@ -151,6 +198,7 @@ public sealed record ExcitingBalanceConfig
     [JsonIgnore]
     public bool AnyActive =>
         WellRolled.IsActive
+        || AffixTierWindow.IsActive
         || SpecialMods.AnyEnabled
         || Implicits.Enabled
         || Empowered.Enabled

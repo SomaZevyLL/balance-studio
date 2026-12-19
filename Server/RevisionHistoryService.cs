@@ -52,6 +52,7 @@ public sealed class RevisionHistoryService
         ("affliction", BalanceStudioState.AfflictionFilePath),
         ("fastcampaign", BalanceStudioState.FastCampaignFilePath),
         ("skipcampaign", BalanceStudioState.SkipCampaignFilePath),
+        ("qol", BalanceStudioState.ConvenienceFilePath),
         ("access", AccessControl.AccessFilePath),
     ];
 
@@ -185,7 +186,19 @@ public sealed class RevisionHistoryService
             total += lootSpecific > 0 ? lootSpecific : 1;
         }
 
-        if (snap.HasAnyExcitingOverrides) total++;
+        if (snap.HasAnyExcitingOverrides)
+        {
+            int excEdits = (snap.Exciting.WellRolled.IsActive ? 1 : 0)
+                + (snap.Exciting.AffixTierWindow.IsActive ? 1 : 0)
+                + (snap.Exciting.SpecialMods.Fractured.Enabled ? 1 : 0)
+                + (snap.Exciting.SpecialMods.Alva.Enabled ? 1 : 0)
+                + (snap.Exciting.SpecialMods.Veiled.Enabled ? 1 : 0)
+                + (snap.Exciting.SpecialMods.Delve.Enabled ? 1 : 0)
+                + (snap.Exciting.Implicits.Enabled ? 1 : 0)
+                + (snap.Exciting.Empowered.Enabled ? 1 : 0)
+                + (snap.Exciting.ExtraFractured.Enabled ? 1 : 0);
+            total += excEdits > 0 ? excEdits : 1;
+        }
 
         if (snap.HasAnyGambaOverrides)
         {
@@ -209,6 +222,7 @@ public sealed class RevisionHistoryService
         if (snap.HasAnyLadderOverrides) total++;
         if (snap.HasAnySkipCampaignOverrides) total++;
         if (snap.FastCampaign.Enabled) total++;
+        total += snap.EffectiveConvenience.ActiveCount;
         if (snap.Affliction != new AfflictionConfig()) total++;
 
         if (access is not null)

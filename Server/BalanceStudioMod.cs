@@ -12,6 +12,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     LootBalanceHooks? _lootHooks;
     FullStackDropsEngine? _fullStackDrops;
     ExcitingHooks? _excitingHooks;
+    AffixTierWindowEngine? _affixTierWindow;
     GambaHooks? _gambaHooks;
     CosmeticsDropsEngine? _cosmeticsDrops;
     PetAutoLootEngine? _petAutoLoot;
@@ -27,6 +28,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     ChallengesEngine? _challengesEngine;
     LadderService? _ladderService;
     SkipCampaignService? _skipCampaign;
+    ConvenienceService? _convenience;
 
     public void Load(IModContext mod)
     {
@@ -122,6 +124,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _synthEngine.Register(id);
         _excitingHooks.Register(id, _synthEngine);
 
+        _affixTierWindow = new AffixTierWindowEngine(state, mod.Log);
+        mod.Lifetime.Own(_affixTierWindow);
+        _affixTierWindow.Register(id);
+
         _telemetryService = new PlayerTelemetryService(_campaignEngine, mod.Log, lootCatalog);
         _petAutoLoot.PickedUp = _telemetryService.PetPickup;
         mod.Lifetime.Own(_telemetryService);
@@ -144,6 +150,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _skipCampaign = new SkipCampaignService(state, uniqueCatalog, _campaignEngine, mod.Log);
         mod.Lifetime.Own(_skipCampaign);
         _skipCampaign.Register(id);
+        _convenience = new ConvenienceService(state, mod.Log);
+        mod.Lifetime.Own(_convenience);
+        _convenience.Register(id, access);
         _accessHooks = new AccessHooks(access, mod.Log);
         mod.Lifetime.Own(_accessHooks);
         _accessHooks.Register(id);
@@ -165,7 +174,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         if (choices.WebEditorEnabled)
         {
-            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log);
+            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log);
             mod.Lifetime.Own(_server);
             _server.Builder = builder;
             _server.Start(mod.Lifetime.Stopping);
@@ -856,6 +865,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _server = null;
         _accessHooks?.Dispose();
         _accessHooks = null;
+        _convenience?.Dispose();
+        _convenience = null;
         _skipCampaign?.Dispose();
         _skipCampaign = null;
         _ladderService?.Dispose();
@@ -886,6 +897,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _petAutoLoot = null;
         _cosmeticsDrops?.Dispose();
         _cosmeticsDrops = null;
+        _affixTierWindow?.Dispose();
+        _affixTierWindow = null;
         _excitingHooks?.Dispose();
         _excitingHooks = null;
         _fullStackDrops?.Dispose();

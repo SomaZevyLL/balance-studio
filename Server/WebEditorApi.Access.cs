@@ -520,6 +520,7 @@ public sealed partial class WebEditorServer
         var excScenarios = exc.AnyActive ? BuildExcitingScenarios(exc) : [];
         int excChangeCount =
             (exc.WellRolled.IsActive ? 1 : 0)
+            + (exc.AffixTierWindow.IsActive ? 1 : 0)
             + (exc.SpecialMods.Fractured.Enabled ? 1 : 0)
             + (exc.SpecialMods.Alva.Enabled ? 1 : 0)
             + (exc.SpecialMods.Veiled.Enabled ? 1 : 0)
@@ -637,6 +638,7 @@ public sealed partial class WebEditorServer
             {
                 HasChanges = exc.AnyActive,
                 WellRolled = exc.WellRolled.IsActive ? exc.WellRolled : null,
+                AffixTierWindow = exc.AffixTierWindow.IsActive ? exc.AffixTierWindow : null,
                 Fractured = exc.SpecialMods.Fractured.Enabled ? exc.SpecialMods.Fractured : null,
                 Alva = exc.SpecialMods.Alva.Enabled ? exc.SpecialMods.Alva : null,
                 Veiled = exc.SpecialMods.Veiled.Enabled ? exc.SpecialMods.Veiled : null,

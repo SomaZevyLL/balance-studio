@@ -21,6 +21,7 @@ public sealed partial class WebEditorServer : IDisposable
     readonly AccessControl _access;
     readonly StashAdminService _stashAdmin;
     readonly SkipCampaignService _skipCampaign;
+    readonly ConvenienceService _convenience;
     readonly GemCatalogBridge _catalog;
     readonly UniqueCatalogBridge _uniqueCatalog;
     readonly UniqueBalanceHooks _uniqueHooks;
@@ -69,6 +70,7 @@ public sealed partial class WebEditorServer : IDisposable
         AccessControl access,
         StashAdminService stashAdmin,
         SkipCampaignService skipCampaign,
+        ConvenienceService convenience,
         GemCatalogBridge catalog,
         UniqueCatalogBridge uniqueCatalog,
         UniqueBalanceHooks uniqueHooks,
@@ -100,6 +102,7 @@ public sealed partial class WebEditorServer : IDisposable
         _access = access;
         _stashAdmin = stashAdmin;
         _skipCampaign = skipCampaign;
+        _convenience = convenience;
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
         _coreStatus = new("Agents", uniqueCatalog.All.Select(u => u.Name));
@@ -551,6 +554,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleDifficultyApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleFastCampaignApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleSkipCampaignApiAsync(ctx, method, path).ConfigureAwait(false)) return;
+        if (await TryHandleConvenienceApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleChallengesApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleLadderApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleConsoleApiAsync(ctx, method, path).ConfigureAwait(false)) return;

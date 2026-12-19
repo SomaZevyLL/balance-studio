@@ -22,6 +22,7 @@ public sealed record PresetPayload
     public SkipCampaignConfig? SkipCampaign { get; init; }
     public AfflictionConfig? Affliction { get; init; }
     public FastCampaignConfig? FastCampaign { get; init; }
+    public ConvenienceConfig? Qol { get; init; }
     public ChallengesConfig? Challenges { get; init; }
     public LadderConfig? Ladder { get; init; }
 }
@@ -280,6 +281,8 @@ public sealed class PresetManager
             _state.UpdateFastCampaign(_ => data.FastCampaign);
             syncFast = true;
         }
+        if ((norm is "campaign" or "all") && data.Qol is not null)
+            _state.SetConvenienceConfig(data.Qol);
         if ((norm is "challenges" or "all") && data.Challenges is not null)
             _state.SetChallengesConfig(data.Challenges);
         if ((norm is "ladder" or "all") && data.Ladder is not null)
@@ -337,7 +340,7 @@ public sealed class PresetManager
             Leagues = snap.Leagues,
         },
         "difficulty" => new PresetPayload { Monsters = snap.Difficulty.Monsters },
-        "campaign" => new PresetPayload { Campaign = snap.Difficulty.Campaign, Paragon = snap.Difficulty.Paragon },
+        "campaign" => new PresetPayload { Campaign = snap.Difficulty.Campaign, Paragon = snap.Difficulty.Paragon, Qol = snap.EffectiveConvenience },
         "skipcampaign" => new PresetPayload { SkipCampaign = snap.SkipCampaign },
         "affliction" => new PresetPayload { Affliction = snap.Affliction },
         "fastcampaign" => new PresetPayload { FastCampaign = snap.FastCampaign },
@@ -365,6 +368,7 @@ public sealed class PresetManager
             SkipCampaign = snap.SkipCampaign,
             Affliction = snap.Affliction,
             FastCampaign = snap.FastCampaign,
+            Qol = snap.EffectiveConvenience,
             Challenges = snap.Challenges,
             Ladder = snap.Ladder,
         },

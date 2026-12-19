@@ -69,22 +69,75 @@ public sealed class CraftingPoolsEngine : IDisposable
     {
         var bench = _state.Current.Crafting.Bench;
         if (!bench.Enabled || !bench.UnlockAllRecipes) return;
-        if (player.Closed || player.Character is null) return;
+        var res = await UnlockBenchRecipesAsync(player, includeAll: true).ConfigureAwait(false);
+        if (res.Status == "error")
+            _log($"[crafting] failed to grant bench recipe unlocks to {player.Character?.Name ?? "player"}: {res.Error}");
+    }
+
+    public readonly record struct RecipeUnlockResult(string Status, int Added, int AlreadyOwned, int TotalTarget, string? Error = null);
+
+    public static bool IsCampaignRecipeAreaId(string? areaId)
+    {
+        if (string.IsNullOrWhiteSpace(areaId)) return false;
+        if (areaId.Contains("Labyrinth", StringComparison.OrdinalIgnoreCase)) return false;
+        return areaId.StartsWith("1_", StringComparison.Ordinal) || areaId.StartsWith("2_", StringComparison.Ordinal);
+    }
+
+    public static IReadOnlyList<int> ResolveUnlockRecipeIds(
+        IEnumerable<int> allRecipeIds,
+        IEnumerable<(int RecipeId, string? AreaId)> unlockSources,
+        bool includeAll)
+    {
+        var all = allRecipeIds.Where(id => id > 0).Distinct().Order().ToList();
+        if (includeAll) return all;
+
+        var campaignIds = new HashSet<int>();
+        foreach (var (recipeId, areaId) in unlockSources)
+        {
+            if (recipeId > 0 && IsCampaignRecipeAreaId(areaId))
+                campaignIds.Add(recipeId);
+        }
+        return all.Where(campaignIds.Contains).ToList();
+    }
+
+    public static IReadOnlyList<int> ResolveUnlockRecipeIds(BenchCrafting bench, bool includeAll)
+    {
+        ArgumentNullException.ThrowIfNull(bench);
+        if (includeAll)
+            return bench.UnlockFlags.Where(id => id > 0).Distinct().Order().ToList();
+
+        var sources = bench.UnlockObjects
+            .Select(u => (u.RecipeId, (string?)u.AreaId))
+            .Concat(bench.RecipeUnlocks.Select(u => (u.RecipeId, u.UnlockAreaId)));
+        return ResolveUnlockRecipeIds(bench.UnlockFlags, sources, includeAll: false);
+    }
+
+    public static async Task<RecipeUnlockResult> UnlockBenchRecipesAsync(Player player, bool includeAll)
+    {
+        if (player.Closed || player.Character is null)
+            return new("no_character", 0, 0, 0);
+        if (Game.HardcoreProgressBlocked(player))
+            return new("hardcore_blocked", 0, 0, 0);
 
         var currentBench = Program.Bench;
-        if (currentBench is null) return;
+        if (currentBench is null)
+            return new("bench_unavailable", 0, 0, 0);
 
+        var target = ResolveUnlockRecipeIds(currentBench, includeAll);
         var owned = player.Character.LeagueQuestFlags;
-        var missing = currentBench.UnlockFlags.Where(id => id > 0 && !owned.Contains(id)).ToList();
-        if (missing.Count == 0) return;
+        var missing = target.Where(id => id > 0 && !owned.Contains(id)).ToList();
+        int alreadyOwned = target.Count - missing.Count;
+        if (missing.Count == 0)
+            return new("already_unlocked", 0, alreadyOwned, target.Count);
 
         try
         {
-            await Game.SetLeagueQuestFlags(player, missing);
+            await Game.SetLeagueQuestFlags(player, missing).ConfigureAwait(false);
+            return new("ok", missing.Count, alreadyOwned, target.Count);
         }
         catch (Exception ex)
         {
-            _log($"[crafting] failed to grant bench recipe unlocks to {player.Character.Name}: {ex.Message}");
+            return new("error", 0, alreadyOwned, target.Count, ex.Message);
         }
     }
 

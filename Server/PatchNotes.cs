@@ -323,6 +323,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         Compare(new CampaignProgressionConfig(), s.Difficulty.Campaign);
         Compare(new ParagonConfig(), s.Difficulty.Paragon, "Paragon");
         Compare(new SkipCampaignConfig(), s.SkipCampaign, L("Пропуск кампании", "Skip Campaign"));
+        if (s.EffectiveConvenience.AnyActive)
+            Compare(new ConvenienceConfig(), s.EffectiveConvenience, L("Удобство кампании", "Campaign Convenience"));
         Group("fastcampaign", L("Ускоренная кампания", "Fast Campaign"), "»");
         Compare(new FastCampaignConfig(), s.FastCampaign);
         Group("cosmetics", L("MTX и питомцы", "MTX and Pets"), "✥");
@@ -812,6 +814,14 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "GuaranteeLevelPlusOne") return L("Гарантированный +1 к уровню", "Guaranteed +1 level");
         if (key == "GuaranteeQuality23") return L("Гарантированные 23% качества", "Guaranteed 23% quality");
         if (key == "GuaranteeVaalGem") return L("Гарантированная Vaal-версия", "Guaranteed Vaal variant");
+        if (key == "AffixTierWindow") return L("Окно тиров аффиксов", "Affix Tier Window");
+        if (key == "MinTier") return L("Мин. тир", "Min Tier");
+        if (key == "MaxTier") return L("Макс. тир", "Max Tier");
+        if (key == "ApplyToDrops") return L("Применять к дропу", "Apply to Drops");
+        if (key == "ApplyToCrafting") return L("Применять к крафту", "Apply to Crafting");
+        if (key == "ApplyToGamble") return L("Применять к гамбе", "Apply to Gamble");
+        if (key == "SuppressShroudWalker") return L("Подавлять украденный Shroud Walker (телепорт и дым)", "Suppress stolen Shroud Walker (blink & smoke)");
+        if (key == "AutoOpenCampaignDoors") return L("Автооткрытие обычных дверей кампании (~30 клеток)", "Auto-open ordinary campaign doors (~30 cells)");
         if (!ru) return key switch { "TitleEn" => "Title", "DescriptionEn" => "Description", _ => words };
         return key switch
         {

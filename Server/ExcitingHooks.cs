@@ -128,6 +128,11 @@ public sealed class ExcitingHooks : IDisposable
         var parts = new List<string>();
         if (cfg.WellRolled.IsActive)
             parts.Add($"Well-Rolled(×{cfg.WellRolled.RerollCount}, cut {cfg.WellRolled.CutBottomTiersPct}%, ilvl {cfg.WellRolled.MinItemLevel}+)");
+        if (cfg.AffixTierWindow.IsActive)
+        {
+            var tw = cfg.AffixTierWindow;
+            parts.Add($"AffixTierWindow(T{tw.MinTier}-T{tw.MaxTier}, ilvl {tw.MinItemLevel}+)");
+        }
         if (cfg.SpecialMods.Fractured.Enabled) parts.Add($"Fractured(1/{cfg.SpecialMods.Fractured.ChanceOneIn})");
         if (cfg.SpecialMods.Alva.Enabled) parts.Add($"Alva(1/{cfg.SpecialMods.Alva.ChanceOneIn})");
         if (cfg.SpecialMods.Veiled.Enabled) parts.Add($"Syndicate(1/{cfg.SpecialMods.Veiled.ChanceOneIn})");
@@ -151,6 +156,21 @@ public sealed class ExcitingHooks : IDisposable
             lines.Add(ru
                 ? $"• Умный лут (Well-Rolled): {cfg.WellRolled.RerollCount} переролл(ов), отсечение нижних {cfg.WellRolled.CutBottomTiersPct}% тиров (ilvl {cfg.WellRolled.MinItemLevel}+)"
                 : $"• Smart Loot (Well-Rolled): {cfg.WellRolled.RerollCount} reroll(s), cut bottom {cfg.WellRolled.CutBottomTiersPct}% tiers (ilvl {cfg.WellRolled.MinItemLevel}+)");
+        }
+
+        if (cfg.AffixTierWindow.IsActive)
+        {
+            var tw = cfg.AffixTierWindow;
+            string sources = string.Join(", ",
+                new[]
+                {
+                    (tw.ApplyToDrops, ru ? "дроп" : "drops"),
+                    (tw.ApplyToCrafting, ru ? "крафт" : "crafting"),
+                    (tw.ApplyToGamble, ru ? "гамба" : "gamble"),
+                }.Where(x => x.Item1).Select(x => x.Item2));
+            lines.Add(ru
+                ? $"• Окно тиров аффиксов: T{tw.MinTier}–T{tw.MaxTier} (ilvl {tw.MinItemLevel}+; {sources})"
+                : $"• Affix Tier Window: T{tw.MinTier}–T{tw.MaxTier} (ilvl {tw.MinItemLevel}+; {sources})");
         }
 
         var sm = cfg.SpecialMods;

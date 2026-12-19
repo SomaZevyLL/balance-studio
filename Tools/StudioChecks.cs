@@ -3219,7 +3219,590 @@ internal static class StudioChecks
         await CheckWeakGemsPreset(root, unique);
         CheckLootFilterBaseTypes(root, unique);
         await CheckVaalGemCorruption();
+        AffixTierWindowChecks(root);
+        ConvenienceChecks(root);
         GameData.Close();
+    }
+
+    static void AffixTierWindowChecks(string repoRoot)
+    {
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var jsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+        // 1. Neutral start, zero edits, no-op, backward compatibility with old JSON configs.
+        var defaultTw = new AffixTierWindowConfig();
+        var defaultExc = new ExcitingBalanceConfig();
+        Check(!defaultTw.Enabled && !defaultTw.IsActive && defaultTw.IsDefault
+            && defaultTw.MinItemLevel == 80 && defaultTw.MinTier == 1 && defaultTw.MaxTier == 3
+            && defaultTw.ApplyToDrops && defaultTw.ApplyToCrafting && defaultTw.ApplyToGamble,
+            "AffixTierWindow neutral defaults");
+        Check(!defaultExc.AnyActive && defaultExc.IsEmpty, "ExcitingBalanceConfig stays empty with default AffixTierWindow");
+
+        var oldJson = BalanceStudioState.NormalizeExciting(
+            JsonSerializer.Deserialize<ExcitingBalanceConfig>("""{"wellRolled":{"enabled":false}}""", jsonOpts));
+        var emptyJson = BalanceStudioState.NormalizeExciting(
+            JsonSerializer.Deserialize<ExcitingBalanceConfig>("{}", jsonOpts));
+        var nullJson = BalanceStudioState.NormalizeExciting(
+            JsonSerializer.Deserialize<ExcitingBalanceConfig>("""{"affixTierWindow":null}""", jsonOpts));
+        Check(oldJson.AffixTierWindow.IsDefault && !oldJson.AnyActive
+            && emptyJson.AffixTierWindow.IsDefault && !emptyJson.AnyActive
+            && nullJson.AffixTierWindow.IsDefault && !nullJson.AnyActive,
+            "AffixTierWindow legacy/empty/null JSON compatibility");
+
+        var neutralSnap = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
+        Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0
+            && !StudioSubsystemState.FromSnapshot(neutralSnap).AffixTierWindow,
+            "Neutral AffixTierWindow reports 0 active edits and inactive subsystem state");
+
+        // 2. Bounds normalization (MinItemLevel 1..100, MinTier 1..15, MaxTier clamped to [MinTier..15]).
+        var lowClamp = AffixTierWindowConfig.Normalize(new() { Enabled = true, MinItemLevel = -5, MinTier = 0, MaxTier = -2 });
+        Check(lowClamp.MinItemLevel == 1 && lowClamp.MinTier == 1 && lowClamp.MaxTier == 1,
+            "AffixTierWindow clamps lower bounds to 1");
+        var highClamp = AffixTierWindowConfig.Normalize(new() { Enabled = true, MinItemLevel = 999, MinTier = 40, MaxTier = 99 });
+        Check(highClamp.MinItemLevel == 100 && highClamp.MinTier == 15 && highClamp.MaxTier == 15,
+            "AffixTierWindow clamps upper bounds to 100/15");
+        var invertedClamp = BalanceStudioState.NormalizeExciting(new()
+        {
+            AffixTierWindow = new() { Enabled = true, MinItemLevel = 82, MinTier = 6, MaxTier = 2 },
+        }).AffixTierWindow;
+        Check(invertedClamp.MinItemLevel == 82 && invertedClamp.MinTier == 6 && invertedClamp.MaxTier == 6,
+            "AffixTierWindow enforces MinTier <= MaxTier");
+
+        var allSourcesOff = new AffixTierWindowConfig { Enabled = true, ApplyToDrops = false, ApplyToCrafting = false, ApplyToGamble = false };
+        Check(!allSourcesOff.IsActive, "AffixTierWindow with all sources disabled is inactive");
+
+        // 3. Real tier windowing on real ItemCatalog / ItemRolls.
+        var ring = Program.Items.All.First(b => b.Name == "Shadowed Ring" && ItemCrafter.Craftable(Program.Items, b));
+        var probeIlvl84 = ItemCatalog.Create(ring) with { Rarity = ItemRarity.Rare, ItemLevel = 84 };
+        var pool84 = Program.Rolls.Pool(ring, probeIlvl84);
+
+        var lifeFamily = pool84.Select(p => p.Mod)
+            .Where(m => m.GenerationType == ItemRolls.Prefix && m.Domain == ring.ModDomain && !m.EssenceOnly
+                && m.Stats.Count == 1 && m.Stats[0].Name == "base_maximum_life")
+            .OrderByDescending(m => m.Level)
+            .ToList();
+        var lifeTiers = lifeFamily.Select(m => m.Level).Distinct().OrderDescending().ToList();
+        Check(lifeTiers.Count >= 5, $"Expected >=5 eligible life tiers at ilvl 84 (got {lifeTiers.Count})");
+        var lifeT1 = lifeFamily.First(m => m.Level == lifeTiers[0]);
+        var lifeLow = lifeFamily.First(m => m.Level == lifeTiers[4]);
+
+        var resFamily = pool84.Select(p => p.Mod)
+            .Where(m => m.GenerationType == ItemRolls.Suffix && m.Domain == ring.ModDomain && !m.EssenceOnly
+                && m.Stats.Count == 1 && m.Stats[0].Name == "base_fire_damage_resistance_%")
+            .OrderByDescending(m => m.Level)
+            .ToList();
+        var resTiers = resFamily.Select(m => m.Level).Distinct().OrderDescending().ToList();
+        Check(resTiers.Count >= 5, $"Expected >=5 eligible fire res tiers at ilvl 84 (got {resTiers.Count})");
+        var resLow = resFamily.First(m => m.Level == resTiers[4]);
+
+        var rng = new Random(20261219);
+        var lowRare = probeIlvl84 with
+        {
+            Identified = true,
+            RequiredLevel = 20,
+            Mods = [lifeLow.Roll(ModSection.Explicit, rng), resLow.Roll(ModSection.Explicit, rng)],
+        };
+        var t1t3 = new AffixTierWindowConfig { Enabled = true, MinItemLevel = 80, MinTier = 1, MaxTier = 3 };
+
+        // Disabled -> exact same reference (zero-alloc no-op)
+        Check(ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, defaultTw, AffixTierSource.Drops, rng))
+            && ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToCraftedItem(Program.Items, Program.Rolls, probeIlvl84, lowRare, defaultTw, rng))
+            && ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, defaultTw, AffixTierSource.Gamble, rng)),
+            "Disabled AffixTierWindow is strictly a no-op across all sources");
+        Check(ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, allSourcesOff, AffixTierSource.Drops, rng)),
+            "AffixTierWindow with all source toggles off is a no-op");
+
+        // Upgrades ilvl >= MinItemLevel and preserves prefix/suffix sides & families
+        var upgraded = AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, t1t3, AffixTierSource.Drops, new Random(7));
+        Check(!ReferenceEquals(upgraded, lowRare) && upgraded.RequiredLevel is null && upgraded.Mods.Count == 2,
+            "AffixTierWindow upgrades ilvl 84 rare and clears RequiredLevel");
+        var up0 = Program.Items.Mods.ByHash(upgraded.Mods[0].Hash)!;
+        var up1 = Program.Items.Mods.ByHash(upgraded.Mods[1].Hash)!;
+        Check(up0.GenerationType == ItemRolls.Prefix && up0.ModType == lifeLow.ModType && up0.Families.SequenceEqual(lifeLow.Families)
+            && AffixTierWindowEngine.TierOfMod(pool84, up0) is >= 1 and <= 3,
+            $"Prefix upgraded into T1-T3 preserving family (got T{AffixTierWindowEngine.TierOfMod(pool84, up0)})");
+        Check(up1.GenerationType == ItemRolls.Suffix && up1.ModType == resLow.ModType && up1.Families.SequenceEqual(resLow.Families)
+            && AffixTierWindowEngine.TierOfMod(pool84, up1) is >= 1 and <= 3,
+            $"Suffix upgraded into T1-T3 preserving family (got T{AffixTierWindowEngine.TierOfMod(pool84, up1)})");
+
+        // Already inside window -> untouched
+        Check(ReferenceEquals(upgraded, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, upgraded, t1t3, AffixTierSource.Drops, new Random(9))),
+            "AffixTierWindow leaves mods already inside [MinTier..MaxTier] untouched");
+
+        // Below MinItemLevel -> untouched
+        var lowIlvl = lowRare with { ItemLevel = 79 };
+        Check(ReferenceEquals(lowIlvl, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowIlvl, t1t3, AffixTierSource.Drops, new Random(7))),
+            "AffixTierWindow skips items below MinItemLevel");
+
+        // Upper window clamp [2..3] shifts T1 into [2..3]
+        var highItem = probeIlvl84 with { Mods = [lifeT1.Roll(ModSection.Explicit, rng)] };
+        var t2t3 = t1t3 with { MinTier = 2, MaxTier = 3 };
+        var shifted = AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, highItem, t2t3, AffixTierSource.Drops, new Random(11));
+        int shiftedTier = AffixTierWindowEngine.TierOfMod(pool84, Program.Items.Mods.ByHash(shifted.Mods[0].Hash)!);
+        Check(shiftedTier is >= 2 and <= 3, $"Window T2-T3 shifts T1 into T2-T3 (got T{shiftedTier})");
+
+        // Safety exclusions: unique, corrupted, mirrored, fractured, bench-crafted (Domain 9), flask, quest item.
+        var uniqueItem = lowRare with { Rarity = ItemRarity.Unique };
+        var corruptedItem = lowRare with { Corrupted = true };
+        var mirroredItem = lowRare with { Mirrored = true };
+        Check(ReferenceEquals(uniqueItem, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, uniqueItem, t1t3, AffixTierSource.Drops, rng))
+            && ReferenceEquals(corruptedItem, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, corruptedItem, t1t3, AffixTierSource.Drops, rng))
+            && ReferenceEquals(mirroredItem, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, mirroredItem, t1t3, AffixTierSource.Drops, rng)),
+            "AffixTierWindow skips unique, corrupted, and mirrored items");
+
+        var fracturedItem = lowRare with { FracturedCount = 1 };
+        var fracResult = AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, fracturedItem, t1t3, AffixTierSource.Drops, new Random(13));
+        Check(fracResult.Mods[0].Hash == lowRare.Mods[0].Hash
+            && AffixTierWindowEngine.TierOfMod(pool84, Program.Items.Mods.ByHash(fracResult.Mods[1].Hash)!) is >= 1 and <= 3,
+            "AffixTierWindow preserves fractured explicit mod while upgrading unfractured mods");
+
+        var craftedMod = Program.Items.Mods.All.FirstOrDefault(m => m.Domain == 9 && m.Families.Count > 0 && m.GenerationType is ItemRolls.Prefix or ItemRolls.Suffix);
+        if (craftedMod is not null)
+        {
+            var withCrafted = lowRare with { Mods = [craftedMod.Roll(ModSection.Explicit, rng), lowRare.Mods[1]] };
+            var craftedOut = AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, withCrafted, t1t3, AffixTierSource.Drops, new Random(15));
+            Check(craftedOut.Mods[0].Hash == withCrafted.Mods[0].Hash
+                && AffixTierWindowEngine.TierOfMod(pool84, Program.Items.Mods.ByHash(craftedOut.Mods[1].Hash)!) is >= 1 and <= 3,
+                "AffixTierWindow leaves Domain 9 bench-crafted mods untouched");
+        }
+
+        var flaskBase = Program.Items.All.FirstOrDefault(b => b.Components.Contains("Flask") && b.Components.Contains("Mods"));
+        if (flaskBase is not null)
+        {
+            var flaskPool = Program.Rolls.Pool(flaskBase, 84);
+            var flaskItem = ItemCatalog.Create(flaskBase) with { Rarity = ItemRarity.Magic, ItemLevel = 84 };
+            if (flaskPool.Count > 0) flaskItem = flaskItem with { Mods = [flaskPool[0].Mod.Roll(ModSection.Explicit, rng)] };
+            Check(ReferenceEquals(flaskItem, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, flaskItem, t1t3, AffixTierSource.Drops, rng)),
+                "AffixTierWindow skips flasks");
+        }
+
+        var questBase = new ItemCatalog.BaseType(1, "Metadata/Items/QuestItems/TestQuest", "Test Quest", 0x12345678, 1, 1, 0, ["Mods"], 0, Class: "QuestItem", MaxStack: 1)
+        {
+            Quest = new QuestItemFlags(null, null, null, null, null, null, null, null),
+        };
+        Check(!AffixTierWindowEngine.IsEligibleBase(questBase, ItemCatalog.Create(questBase)),
+            "AffixTierWindow excludes quest items");
+
+        // 4. Separate source toggles + crafting delta behavior.
+        var dropsOnly = t1t3 with { ApplyToDrops = true, ApplyToCrafting = false, ApplyToGamble = false };
+        var craftOnly = t1t3 with { ApplyToDrops = false, ApplyToCrafting = true, ApplyToGamble = false };
+        var gambleOnly = t1t3 with { ApplyToDrops = false, ApplyToCrafting = false, ApplyToGamble = true };
+
+        Check(!ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, dropsOnly, AffixTierSource.Drops, new Random(3)))
+            && ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToCraftedItem(Program.Items, Program.Rolls, probeIlvl84, lowRare, dropsOnly, new Random(3)))
+            && ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, dropsOnly, AffixTierSource.Gamble, new Random(3))),
+            "ApplyToDrops toggle isolates drops");
+        Check(ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, craftOnly, AffixTierSource.Drops, new Random(3)))
+            && !ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToCraftedItem(Program.Items, Program.Rolls, probeIlvl84, lowRare, craftOnly, new Random(3)))
+            && ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, craftOnly, AffixTierSource.Gamble, new Random(3))),
+            "ApplyToCrafting toggle isolates crafting");
+        Check(ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, gambleOnly, AffixTierSource.Drops, new Random(3)))
+            && ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToCraftedItem(Program.Items, Program.Rolls, probeIlvl84, lowRare, gambleOnly, new Random(3)))
+            && !ReferenceEquals(lowRare, AffixTierWindowEngine.ApplyToItem(Program.Items, Program.Rolls, lowRare, gambleOnly, AffixTierSource.Gamble, new Random(3))),
+            "ApplyToGamble toggle isolates gamble");
+
+        // Divine/Wisdom (same hashes) & Annul (subset) skipped; Exalt only upgrades newly added mod; Chaos upgrades all.
+        var divineResult = lowRare with { Identified = true, Mods = [lowRare.Mods[0] with { Values = [Math.Max(1, lowRare.Mods[0].Values[0] - 1)] }, lowRare.Mods[1]] };
+        var annulResult = lowRare with { Mods = [lowRare.Mods[0]] };
+        Check(ReferenceEquals(divineResult, AffixTierWindowEngine.ApplyToCraftedItem(Program.Items, Program.Rolls, lowRare, divineResult, craftOnly, new Random(5)))
+            && ReferenceEquals(annulResult, AffixTierWindowEngine.ApplyToCraftedItem(Program.Items, Program.Rolls, lowRare, annulResult, craftOnly, new Random(5))),
+            "Crafting skips Divine/Wisdom (same hashes) and Annul (subset removal)");
+
+        var beforeExalt = probeIlvl84 with { Mods = [lifeLow.Roll(ModSection.Explicit, rng)] };
+        var afterExalt = beforeExalt with { Mods = [beforeExalt.Mods[0], resLow.Roll(ModSection.Explicit, rng)] };
+        var exaltedOut = AffixTierWindowEngine.ApplyToCraftedItem(Program.Items, Program.Rolls, beforeExalt, afterExalt, craftOnly, new Random(19));
+        Check(exaltedOut.Mods[0].Hash == beforeExalt.Mods[0].Hash
+            && AffixTierWindowEngine.TierOfMod(pool84, Program.Items.Mods.ByHash(exaltedOut.Mods[1].Hash)!) is >= 1 and <= 3,
+            "Additive craft (Exalt/Regal/Aug) upgrades only newly added explicit mod");
+
+        var otherBefore = probeIlvl84 with { Mods = [lifeT1.Roll(ModSection.Explicit, rng), resFamily.First(m => m.Level == resTiers[0]).Roll(ModSection.Explicit, rng)] };
+        var chaosOut = AffixTierWindowEngine.ApplyToCraftedItem(Program.Items, Program.Rolls, otherBefore, lowRare, craftOnly, new Random(23));
+        Check(AffixTierWindowEngine.TierOfMod(pool84, Program.Items.Mods.ByHash(chaosOut.Mods[0].Hash)!) is >= 1 and <= 3
+            && AffixTierWindowEngine.TierOfMod(pool84, Program.Items.Mods.ByHash(chaosOut.Mods[1].Hash)!) is >= 1 and <= 3,
+            "Full reroll craft (Chaos/Alchemy/Essence) upgrades all eligible explicit mods");
+
+        // 5. CountActiveEdits, PatchNotes (RU/EN), ExcitingHooks summary/notes, and ModCompatibilityRegistry.
+        var activeSnap = neutralSnap with { Exciting = new() { AffixTierWindow = t1t3 } };
+        var stackedSnap = neutralSnap with
+        {
+            Exciting = new()
+            {
+                WellRolled = new() { Enabled = true, RerollCount = 3 },
+                AffixTierWindow = t1t3,
+            },
+        };
+        Check(RevisionHistoryService.CountActiveEdits(activeSnap) == 1
+            && RevisionHistoryService.CountActiveEdits(stackedSnap) == 2,
+            "CountActiveEdits counts AffixTierWindow independently and alongside WellRolled");
+
+        var accessDefaults = new AccessConfig();
+        var notesRu = new PatchNotes(true, "Test", 1, webRoot);
+        notesRu.Build(activeSnap, accessDefaults);
+        Check(notesRu.Text.Contains("Окно тиров аффиксов", StringComparison.Ordinal)
+            && notesRu.Text.Contains("Вкл.", StringComparison.Ordinal),
+            "RU PatchNotes include AffixTierWindow");
+        var notesEn = new PatchNotes(false, "Test", 1, webRoot);
+        notesEn.Build(activeSnap, accessDefaults);
+        Check(notesEn.Text.Contains("Affix Tier Window", StringComparison.Ordinal)
+            && notesEn.Text.Contains("On", StringComparison.Ordinal)
+            && !notesEn.Text.Any(ch => ch is >= '\u0400' and <= '\u04FF'),
+            "EN PatchNotes include AffixTierWindow without Cyrillic");
+
+        var excLinesRu = new List<string>();
+        var excLinesEn = new List<string>();
+        ExcitingHooks.AppendPatchNotes(excLinesRu, activeSnap, ru: true);
+        ExcitingHooks.AppendPatchNotes(excLinesEn, activeSnap, ru: false);
+        Check(excLinesRu.Any(l => l.Contains("Окно тиров аффиксов", StringComparison.Ordinal) && l.Contains("T1–T3", StringComparison.Ordinal))
+            && excLinesEn.Any(l => l.Contains("Affix Tier Window", StringComparison.Ordinal) && l.Contains("T1–T3", StringComparison.Ordinal)),
+            "ExcitingHooks.AppendPatchNotes includes AffixTierWindow in RU and EN");
+
+        var allOff = new StudioSubsystemState(false, false, false, false, false, false, false, false, false, false, false, false);
+        var twSub = StudioSubsystemState.FromSnapshot(activeSnap);
+        Check(twSub.AffixTierWindow && twSub.Exciting && twSub.IsActive("affixTierWindow") && !twSub.WellRolled,
+            "StudioSubsystemState reflects active AffixTierWindow");
+        var compatOff = ModCompatibilityRegistry.Evaluate(["hightieraffixes", "toptieronly"], allOff);
+        Check(compatOff.PartialCount == 0 && compatOff.InfoCount == 2,
+            "hightieraffixes/toptieronly stay info when WellRolled and AffixTierWindow are off");
+        var compatOn = ModCompatibilityRegistry.Evaluate(["hightieraffixes", "toptieronly"], twSub);
+        Check(compatOn.PartialCount == 2
+            && compatOn.Detected.All(f => f.Severity == ModCompatibilityRegistry.Partial && f.SubsystemActive),
+            "hightieraffixes/toptieronly escalate to partial when AffixTierWindow is active");
+
+        // 6. Clean registration and idempotent disposal.
+        var testState = new BalanceStudioState(_ => { });
+        using (var engine = new AffixTierWindowEngine(testState, _ => { }))
+        {
+            engine.Register("bs-test-affix-tier-window");
+            engine.Dispose();
+            engine.Dispose();
+        }
+    }
+
+    sealed class FakeStolenState
+    {
+        public double ShroudWalkerUntil;
+        public double LastShroudWalkerAt;
+        public double SoulEaterUntil;
+        public double RecoveryUntil;
+    }
+
+    sealed class FakeSpecialsTable
+    {
+        readonly Dictionary<object, FakeStolenState> _map = new(ReferenceEqualityComparer.Instance);
+        public void Set(object key, FakeStolenState state) => _map[key] = state;
+        public bool TryGetValue(object key, out FakeStolenState? value) => _map.TryGetValue(key, out value);
+    }
+
+    static void ConvenienceChecks(string repoRoot)
+    {
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var jsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+        // 1. Neutral start, legacy/empty/null JSON compat, CountActiveEdits, SubsystemState.
+        var defaultCfg = new ConvenienceConfig();
+        var oldJson = ConvenienceConfig.Normalize(JsonSerializer.Deserialize<ConvenienceConfig>("""{"legacyField":123}""", jsonOpts));
+        var emptyJson = ConvenienceConfig.Normalize(JsonSerializer.Deserialize<ConvenienceConfig>("{}", jsonOpts));
+        var nullJson = ConvenienceConfig.Normalize(null);
+        Check(!defaultCfg.SuppressShroudWalker && !defaultCfg.AutoOpenCampaignDoors && !defaultCfg.AnyActive && defaultCfg.ActiveCount == 0 && defaultCfg.IsDefault
+            && oldJson.IsDefault && emptyJson.IsDefault && nullJson.IsDefault,
+            "ConvenienceConfig neutral start and legacy/empty/null JSON compatibility");
+
+        var neutralOmitted = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
+        var neutralExplicit = neutralOmitted with { Convenience = defaultCfg };
+        Check(!neutralOmitted.EffectiveConvenience.AnyActive
+            && !neutralExplicit.EffectiveConvenience.AnyActive
+            && RevisionHistoryService.CountActiveEdits(neutralOmitted) == 0
+            && RevisionHistoryService.CountActiveEdits(neutralExplicit) == 0,
+            "Neutral snapshot with omitted or default Convenience reports 0 active edits");
+
+        var oneOnSnap = neutralExplicit with { Convenience = new() { SuppressShroudWalker = true } };
+        var bothOnSnap = neutralExplicit with { Convenience = new() { SuppressShroudWalker = true, AutoOpenCampaignDoors = true } };
+        Check(RevisionHistoryService.CountActiveEdits(oneOnSnap) == 1
+            && RevisionHistoryService.CountActiveEdits(bothOnSnap) == 2,
+            "CountActiveEdits tracks Convenience toggles independently");
+
+        var subOff = StudioSubsystemState.FromSnapshot(neutralExplicit);
+        var subBoth = StudioSubsystemState.FromSnapshot(bothOnSnap);
+        Check(!subOff.SuppressShroudWalker && !subOff.AutoOpenCampaignDoors
+            && !subOff.IsActive("suppressShroudWalker") && !subOff.IsActive("autoOpenCampaignDoors")
+            && subBoth.SuppressShroudWalker && subBoth.AutoOpenCampaignDoors
+            && subBoth.IsActive("suppressShroudWalker") && subBoth.IsActive("autoOpenCampaignDoors"),
+            "StudioSubsystemState tracks Convenience toggles");
+
+        // 2. PatchNotes (RU/EN) strictly empty when default, populated without Cyrillic in EN when active.
+        var accessDefaults = new AccessConfig();
+        var defaultNotesRu = new PatchNotes(true, "Test", 1, webRoot);
+        defaultNotesRu.Build(neutralExplicit, accessDefaults);
+        var defaultNotesEn = new PatchNotes(false, "Test", 1, webRoot);
+        defaultNotesEn.Build(neutralExplicit, accessDefaults);
+        Check(!defaultNotesRu.Text.Contains("Shroud Walker", StringComparison.Ordinal)
+            && !defaultNotesRu.Text.Contains("Автооткрытие", StringComparison.Ordinal)
+            && !defaultNotesEn.Text.Contains("Shroud Walker", StringComparison.Ordinal)
+            && !defaultNotesEn.Text.Contains("Auto-open", StringComparison.Ordinal),
+            "Neutral PatchNotes omit Convenience entries");
+
+        var activeNotesRu = new PatchNotes(true, "Test", 1, webRoot);
+        activeNotesRu.Build(bothOnSnap, accessDefaults);
+        var activeNotesEn = new PatchNotes(false, "Test", 1, webRoot);
+        activeNotesEn.Build(bothOnSnap, accessDefaults);
+        Check(activeNotesRu.Text.Contains("Shroud Walker", StringComparison.Ordinal)
+            && activeNotesRu.Text.Contains("Автооткрытие", StringComparison.Ordinal)
+            && activeNotesEn.Text.Contains("Shroud Walker", StringComparison.Ordinal)
+            && activeNotesEn.Text.Contains("Auto-open", StringComparison.Ordinal)
+            && !activeNotesEn.Text.Any(ch => ch is >= '\u0400' and <= '\u04FF'),
+            "Active PatchNotes emit RU and EN Convenience entries (no Cyrillic in EN)");
+
+        // 3. Bench recipe unlock filtering (synthetic + real BenchCrafting counts 44 campaign / 130 all).
+        var synthIds = new[] { 0, -1, 10, 20, 30, 139, 148, 200, 20 };
+        var synthSources = new (int, string?)[]
+        {
+            (10, "1_1_2"),
+            (20, "2_10_1"),
+            (148, "2_11_endgame_town"),
+            (139, "1_Labyrinth_boss_3"),
+            (30, "EndGame_Labyrinth_boss_3"),
+            (200, "MapWorldsStrand"),
+        };
+        var synthCampaign = CraftingPoolsEngine.ResolveUnlockRecipeIds(synthIds, synthSources, includeAll: false);
+        var synthAll = CraftingPoolsEngine.ResolveUnlockRecipeIds(synthIds, synthSources, includeAll: true);
+        Check(synthCampaign.SequenceEqual([10, 20, 148])
+            && synthAll.SequenceEqual([10, 20, 30, 139, 148, 200]),
+            "ResolveUnlockRecipeIds separates campaign recipes from Labyrinth and maps");
+
+        if (Program.Bench is null && Program.Items is not null && Program.Rolls is not null)
+            Program.Bench = new BenchCrafting(Program.Items, Program.Rolls);
+        if (Program.Bench is not null)
+        {
+            var realCampaign = CraftingPoolsEngine.ResolveUnlockRecipeIds(Program.Bench, includeAll: false);
+            var realAll = CraftingPoolsEngine.ResolveUnlockRecipeIds(Program.Bench, includeAll: true);
+            Check(realCampaign.Count == 44 && realAll.Count == 130,
+                $"Real BenchCrafting recipe unlock counts expected 44/130, got {realCampaign.Count}/{realAll.Count}");
+        }
+
+        // 4. Shroud Walker clearing touches ONLY ShroudWalkerUntil and preserves sibling fields.
+        var fakeTable = new FakeSpecialsTable();
+        var fakePlayer = new object();
+        var unknownPlayer = new object();
+        var fakeState = new FakeStolenState
+        {
+            ShroudWalkerUntil = 999.0,
+            LastShroudWalkerAt = 12.5,
+            SoulEaterUntil = 888.0,
+            RecoveryUntil = 777.0,
+        };
+        fakeTable.Set(fakePlayer, fakeState);
+        var tryGet = typeof(FakeSpecialsTable).GetMethod(nameof(FakeSpecialsTable.TryGetValue))!;
+        var shroudField = typeof(FakeStolenState).GetField(nameof(FakeStolenState.ShroudWalkerUntil))!;
+        Check(ConvenienceService.TryClearShroudWalkerState(fakeTable, tryGet, shroudField, fakePlayer)
+            && fakeState.ShroudWalkerUntil == 0.0
+            && fakeState.LastShroudWalkerAt == 12.5
+            && fakeState.SoulEaterUntil == 888.0
+            && fakeState.RecoveryUntil == 777.0,
+            "Shroud Walker suppression clears only ShroudWalkerUntil and leaves other stolen mods intact");
+        Check(!ConvenienceService.TryClearShroudWalkerState(fakeTable, tryGet, shroudField, fakePlayer)
+            && !ConvenienceService.TryClearShroudWalkerState(fakeTable, tryGet, shroudField, unknownPlayer),
+            "Shroud Walker suppression is a no-op when already zero or player absent");
+
+        // 5. Auto-open campaign door safety filters.
+        Check(ConvenienceService.IsAutoDoorAreaAllowed("1_1_2", false, false, false, false, false, null)
+            && ConvenienceService.IsAutoDoorAreaAllowed("1_3_3_1", false, false, false, false, false, null)
+            && ConvenienceService.IsAutoDoorAreaAllowed("2_6_1", false, false, false, false, false, null)
+            && ConvenienceService.IsAutoDoorAreaAllowed("2_10_2", false, false, false, false, false, null),
+            "Auto-door area filter permits ordinary campaign combat areas");
+        Check(!ConvenienceService.IsAutoDoorAreaAllowed("1_1_2", true, false, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("1_1_2", false, true, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("1_1_2", false, false, true, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("1_1_2", false, false, false, true, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("1_1_2", false, false, false, false, true, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("1_1_2", false, false, false, false, false, 1)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("1_Labyrinth_boss_3", false, false, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("EndGame_Labyrinth_boss_3", false, false, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("1_3_town", false, false, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("2_11_endgame_town", false, false, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("HeistHub", false, false, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("IncursionTemple", false, false, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("MapWorldsBeach", false, false, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("HideoutEmpty", false, false, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed("", false, false, false, false, false, null)
+            && !ConvenienceService.IsAutoDoorAreaAllowed(null, false, false, false, false, false, null),
+            "Auto-door area filter strictly rejects maps, towns, hubs, Lab, Trials, Heist, Incursion, and endgame");
+
+        string[] allowedDoors =
+        [
+            "Metadata/MiscellaneousObjects/Door",
+            "Metadata/MiscellaneousObjects/Door_grate_temp",
+            "Metadata/MiscellaneousObjects/Lights/IncaDoorLight",
+            "Metadata/MiscellaneousObjects/Lights/ScepterDoorLight",
+            "Metadata/MiscellaneousObjects/Smashable",
+            "Metadata/MiscellaneousObjects/SmashableNoHighlight",
+        ];
+        string[] deniedDoors =
+        [
+            "Metadata/Terrain/Act8/Area3/Objects/GoldenDoor",
+            "Metadata/Terrain/Labyrinth/Objects/SilverDoor",
+            "Metadata/Terrain/Labyrinth/Objects/Puzzle_Parts/Door_Closed",
+            "Metadata/Terrain/Labyrinth/Objects/LabyrinthIntroDoor",
+            "Metadata/Terrain/Labyrinth/Objects/HiddenDoor_Long",
+            "Metadata/Terrain/Labyrinth/Objects/LabyrinthSmashableDoor",
+            "Metadata/MiscellaneousObjects/HeistDoor",
+            "Metadata/MiscellaneousObjects/IncursionDoor",
+            "Metadata/MiscellaneousObjects/BossArenaDoor",
+            "Metadata/MiscellaneousObjects/BanditDoor",
+            "Metadata/QuestObjects/SomeQuestDoor",
+            "Metadata/MiscellaneousObjects/Seal",
+            "Metadata/MiscellaneousObjects/Blockage",
+        ];
+        Check(allowedDoors.All(ConvenienceService.IsAllowedCampaignDoorType)
+            && deniedDoors.All(d => !ConvenienceService.IsAllowedCampaignDoorType(d)),
+            "Auto-door type whitelist allows 6 ordinary doors and strictly blocks GoldenDoor/Lab/Trial/Heist/Incursion/Boss/Quest doors");
+
+        var questTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Metadata/MiscellaneousObjects/Door_grate_temp" };
+        Check(ConvenienceService.ShouldAutoOpenDoor("Metadata/MiscellaneousObjects/Door", 30, 0, 0, 0, 30, false, questTypes, false, false, false, false)
+            && !ConvenienceService.ShouldAutoOpenDoor("Metadata/MiscellaneousObjects/Door", 31, 0, 0, 0, 30, false, questTypes, false, false, false, false)
+            && !ConvenienceService.ShouldAutoOpenDoor("Metadata/MiscellaneousObjects/Door", 5, 0, 0, 0, 30, true, questTypes, false, false, false, false)
+            && !ConvenienceService.ShouldAutoOpenDoor("Metadata/MiscellaneousObjects/Door_grate_temp", 5, 0, 0, 0, 30, false, questTypes, false, false, false, false)
+            && !ConvenienceService.ShouldAutoOpenDoor("Metadata/MiscellaneousObjects/Door", 5, 0, 0, 0, 30, false, questTypes, true, false, false, false)
+            && !ConvenienceService.ShouldAutoOpenDoor("Metadata/MiscellaneousObjects/Door", 5, 0, 0, 0, 30, false, questTypes, false, true, false, false)
+            && !ConvenienceService.ShouldAutoOpenDoor("Metadata/MiscellaneousObjects/Door", 5, 0, 0, 0, 30, false, questTypes, false, true, true, true)
+            && !ConvenienceService.ShouldAutoOpenDoor("Metadata/MiscellaneousObjects/Door", 5, 0, 0, 0, 30, false, questTypes, false, false, true, true)
+            && ConvenienceService.ShouldAutoOpenDoor("Metadata/MiscellaneousObjects/Door", 5, 0, 0, 0, 30, false, questTypes, false, false, false, true)
+            && ConvenienceService.IsNearAnyPoint(25, 0, [(0, 0)], 25)
+            && !ConvenienceService.IsNearAnyPoint(26, 0, [(0, 0)], 25),
+            "ShouldAutoOpenDoor enforces range, transitioned, quest, feature area, and trial BarDoor guards");
+
+        // 6. Waypoints & Quests rollback partitioning and preserved flags.
+        Check(ConvenienceService.TryGetCampaignAreaAct("1_1_1", out int a1) && a1 == 1
+            && ConvenienceService.TryGetCampaignAreaAct("1_5_2", out int a5) && a5 == 5
+            && ConvenienceService.TryGetCampaignAreaAct("2_6_town", out int a6) && a6 == 6
+            && ConvenienceService.TryGetCampaignAreaAct("2_10_2", out int a10) && a10 == 10
+            && ConvenienceService.TryGetCampaignAreaAct("2_11_endgame_town", out int a11) && a11 == 11
+            && !ConvenienceService.TryGetCampaignAreaAct("Labyrinth_Airlock", out _)
+            && !ConvenienceService.TryGetCampaignAreaAct("Delve_Hub", out _)
+            && !ConvenienceService.TryGetCampaignAreaAct("HeistHub", out _)
+            && !ConvenienceService.TryGetCampaignAreaAct("Menagerie_Hub", out _)
+            && !ConvenienceService.TryGetCampaignAreaAct("MapWorldsBeach", out _)
+            && !ConvenienceService.TryGetCampaignAreaAct("SanctumFoyer_Fellshrine", out _),
+            "TryGetCampaignAreaAct parses acts 1-11 and ignores hubs/maps");
+
+        var wpPlan = ConvenienceService.PartitionWaypointsReset(
+            ["1_1_town", "1_5_town", "2_6_town", "2_10_town", "2_11_endgame_town", "Labyrinth_Airlock", "Delve_Hub", "HeistHub", "Menagerie_Hub"],
+            ["1_1_1", "1_5_2", "2_6_1", "2_11_endgame_town", "MapWorldsStrand"],
+            ["Visited-1_1_1", "Visited-5_2_1", "Visited-6_1_1", "Visited-11_endgame_town", "Visited-MapWorldsStrand", "Visited-MapTrial1", "Visited-DoryaniMachinarium", "a5q6-CompletedBoss", "a6q1-Started", "EndGameAvailable"],
+            targetAct: 5);
+        Check(wpPlan.KeptWaypoints.Contains("1_5_town")
+            && wpPlan.KeptWaypoints.Contains("Labyrinth_Airlock")
+            && wpPlan.KeptWaypoints.Contains("Delve_Hub")
+            && wpPlan.RemovedWaypoints.SequenceEqual(["2_6_town", "2_10_town", "2_11_endgame_town"])
+            && wpPlan.RemovedVisited.SequenceEqual(["2_6_1", "2_11_endgame_town"])
+            && wpPlan.KeptVisited.Contains("MapWorldsStrand")
+            && wpPlan.DerivedFlagsToClear.SequenceEqual(["Visited-6_1_1", "Visited-11_endgame_town"]),
+            "PartitionWaypointsReset trims later acts and derived Visited flags while preserving story/maps/hubs");
+
+        var wpPlan10 = ConvenienceService.PartitionWaypointsReset(["2_10_town", "2_11_endgame_town"], ["2_10_2", "2_11_endgame_town"], ["Visited-10_2", "Visited-11_endgame_town"], targetAct: 10);
+        Check(wpPlan10.RemovedWaypoints.SequenceEqual(["2_11_endgame_town"])
+            && wpPlan10.DerivedFlagsToClear.SequenceEqual(["Visited-11_endgame_town"]),
+            "PartitionWaypointsReset at Act 10 removes Act 11 endgame town waypoint and visited flag");
+
+        string[] allFlags =
+        [
+            "a1q1-KilledHillock", "a2b-HelpedAlira", "AfterBanditFight", "BanditAfterFightTalk", "BanditPostChat", "BanditVoteCalled",
+            "a4q3q4-Test", "a4-BeastShake1", "a5q6-CompletedBoss", "SinOnKitavaDefeat", "a5ApproachLilly",
+            "a6q1-Started", "a10q3-UsedRewardBook", "EndGameAvailable",
+            "NormalLabyrinthCompletedPrison", "LabyrinthAccess", "SarnLabyrinthStatueOpened", "AtlasUnlocked",
+            "EndGameEnabled", "ScionUnlocked", "CanSeeFaustusInHideout", "UberUberBossSingleEventCompleted",
+            "CanChangePantheon", "QuestRefundsCredited", "skip-campaign:applied",
+            "DelveTutorial", "HeistIntro", "IncursionTempleDone", "BetrayalBoard", "MavenKilled",
+            "SirusCompleted", "EaterOfWorlds", "SearingExarch", "Voidstone1", "WildwoodEntered", "ArticleRead1",
+        ];
+        var q5 = ConvenienceService.PartitionQuestsReset(allFlags, targetAct: 5);
+        Check(q5.FlagsToClear.SequenceEqual(["EndGameAvailable", "a10q3-UsedRewardBook", "a6q1-Started"])
+            && q5.ClearsKitavaAct10Penalty && !q5.ClearsKitavaAct5Flags,
+            "PartitionQuestsReset at Act 5 clears only Acts 6-10 and EndGameAvailable");
+
+        var q4 = ConvenienceService.PartitionQuestsReset(allFlags, targetAct: 4);
+        Check(q4.FlagsToClear.Contains("SinOnKitavaDefeat") && q4.FlagsToClear.Contains("a5ApproachLilly")
+            && q4.FlagsToClear.Contains("a5q6-CompletedBoss") && q4.ClearsKitavaAct5Flags,
+            "PartitionQuestsReset at Act 4 clears Act 5 Kitava and Lilly flags");
+
+        var q1 = ConvenienceService.PartitionQuestsReset(allFlags, targetAct: 1);
+        Check(q1.FlagsToClear.Contains("a2b-HelpedAlira") && q1.FlagsToClear.Contains("AfterBanditFight")
+            && q1.FlagsToClear.Contains("BanditVoteCalled") && !q1.FlagsToClear.Contains("a1q1-KilledHillock"),
+            "PartitionQuestsReset at Act 1 clears Act 2 bandit flags while preserving Act 1");
+
+        var q0 = ConvenienceService.PartitionQuestsReset(allFlags, targetAct: 0);
+        Check(q0.FlagsToClear.Count == 14
+            && q0.FlagsToClear.Contains("a1q1-KilledHillock")
+            && q0.FlagsToClear.Contains("a4q3q4-Test")
+            && q0.FlagsToClear.Contains("a4-BeastShake1")
+            && !q0.FlagsToClear.Contains("NormalLabyrinthCompletedPrison")
+            && !q0.FlagsToClear.Contains("LabyrinthAccess")
+            && !q0.FlagsToClear.Contains("SarnLabyrinthStatueOpened")
+            && !q0.FlagsToClear.Contains("AtlasUnlocked")
+            && !q0.FlagsToClear.Contains("EndGameEnabled")
+            && !q0.FlagsToClear.Contains("ScionUnlocked")
+            && !q0.FlagsToClear.Contains("QuestRefundsCredited")
+            && !q0.FlagsToClear.Contains("skip-campaign:applied")
+            && !q0.FlagsToClear.Contains("MavenKilled")
+            && !q0.FlagsToClear.Contains("Voidstone1"),
+            $"PartitionQuestsReset at Act 0 clears all 14 campaign flags and preserves Lab/Atlas/league/endgame (got {q0.FlagsToClear.Count})");
+
+        // 7. CLI argument validation & admin-only command classification.
+        Check(ConvenienceService.ParseRecipesUnlockArgs([], out bool rAll) && !rAll
+            && ConvenienceService.ParseRecipesUnlockArgs(["ALL"], out rAll) && rAll
+            && !ConvenienceService.ParseRecipesUnlockArgs(["foo"], out _)
+            && !ConvenienceService.ParseRecipesUnlockArgs(["all", "extra"], out _),
+            "ParseRecipesUnlockArgs validation");
+        Check(ConvenienceService.ParseToggleArgs([], out bool? tog) && tog is null
+            && ConvenienceService.ParseToggleArgs(["on"], out tog) && tog == true
+            && ConvenienceService.ParseToggleArgs(["OFF"], out tog) && tog == false
+            && ConvenienceService.ParseToggleArgs(["1"], out tog) && tog == true
+            && ConvenienceService.ParseToggleArgs(["0"], out tog) && tog == false
+            && !ConvenienceService.ParseToggleArgs(["toggle"], out _)
+            && !ConvenienceService.ParseToggleArgs(["on", "off"], out _),
+            "ParseToggleArgs validation");
+        Check(ConvenienceService.TryParseActArgument(["1"], 1, 10, out int actOk) && actOk == 1
+            && ConvenienceService.TryParseActArgument(["0"], 0, 10, out int actZero) && actZero == 0
+            && !ConvenienceService.TryParseActArgument(["0"], 1, 10, out _)
+            && !ConvenienceService.TryParseActArgument(["11"], 0, 10, out _)
+            && !ConvenienceService.TryParseActArgument(["-1"], 0, 10, out _)
+            && !ConvenienceService.TryParseActArgument(["abc"], 0, 10, out _)
+            && !ConvenienceService.TryParseActArgument([], 0, 10, out _)
+            && !ConvenienceService.TryParseActArgument(["5", "6"], 0, 10, out _),
+            "TryParseActArgument validation");
+
+        var openAccess = new AccessConfig { CommandFirewallEnabled = false };
+        Check(!AccessControl.GuestCommandAllowed(openAccess, "recipes_unlock")
+            && !AccessControl.GuestCommandAllowed(openAccess, "shroud_walker")
+            && !AccessControl.GuestCommandAllowed(openAccess, "auto_doors")
+            && !AccessControl.GuestCommandAllowed(openAccess, "waypoints_reset")
+            && !AccessControl.GuestCommandAllowed(openAccess, "quests_reset"),
+            "All 5 convenience commands are classified as studio admin commands");
+
+        // 8. Dispose() cleanly unsubscribes all GameEvents & Command handles (zero leftover owners).
+        const string owner = "__bs_qol_dispose_check__";
+        int beforeOwnerCount = GameEventOwners.Count(owner);
+        var disposeState = new BalanceStudioState(_ => { });
+        var disposeAccess = new AccessControl(_ => { });
+        var svc = new ConvenienceService(disposeState, _ => { });
+        svc.Register(owner, disposeAccess);
+        int activeOwnerCount = GameEventOwners.Count(owner);
+        svc.Dispose();
+        svc.Dispose(); // idempotent
+        int afterOwnerCount = GameEventOwners.Count(owner);
+        Check(beforeOwnerCount == 0 && activeOwnerCount >= 5 && afterOwnerCount == 0,
+            $"ConvenienceService.Dispose releases all hooks ({beforeOwnerCount} -> {activeOwnerCount} -> {afterOwnerCount})");
     }
 
     static async Task CheckVaalGemCorruption()

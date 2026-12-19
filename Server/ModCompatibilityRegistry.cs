@@ -11,7 +11,10 @@ public sealed record StudioSubsystemState(
     bool FastCampaign,
     bool VaalGems,
     bool CraftingBenchUnlock,
-    bool FullStackDrops = false)
+    bool FullStackDrops = false,
+    bool AffixTierWindow = false,
+    bool SuppressShroudWalker = false,
+    bool AutoOpenCampaignDoors = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         LootWeights: !snap.Loot.IsEmpty,
@@ -24,7 +27,10 @@ public sealed record StudioSubsystemState(
         FastCampaign: snap.FastCampaign?.Enabled ?? false,
         VaalGems: (snap.Crafting.Vaal?.Enabled ?? false) && !(snap.Crafting.Vaal?.Gems?.IsDefault ?? true),
         CraftingBenchUnlock: (snap.Crafting.Bench?.Enabled ?? false) && (snap.Crafting.Bench?.UnlockAllRecipes ?? false),
-        FullStackDrops: !(snap.Loot.FullStackDrops?.IsEmpty ?? true));
+        FullStackDrops: !(snap.Loot.FullStackDrops?.IsEmpty ?? true),
+        AffixTierWindow: snap.Exciting.AffixTierWindow.IsActive,
+        SuppressShroudWalker: snap.EffectiveConvenience.SuppressShroudWalker,
+        AutoOpenCampaignDoors: snap.EffectiveConvenience.AutoOpenCampaignDoors);
 
     public bool IsActive(string key) => key switch
     {
@@ -39,6 +45,9 @@ public sealed record StudioSubsystemState(
         "vaalGems" => VaalGems,
         "craftingBenchUnlock" => CraftingBenchUnlock,
         "fullStackDrops" => FullStackDrops,
+        "affixTierWindow" => AffixTierWindow,
+        "suppressShroudWalker" => SuppressShroudWalker,
+        "autoOpenCampaignDoors" => AutoOpenCampaignDoors,
         _ => false,
     };
 }
@@ -146,22 +155,22 @@ internal static class ModCompatibilityRegistry
             Category: "items",
             ActiveSeverity: Partial,
             InactiveSeverity: Info,
-            ActiveRu: "Пересекается с активной подсистемой Well-Rolled (Smart Loot), также улучшающей тиры аффиксов при дропе.",
-            ActiveEn: "Overlaps with the active Well-Rolled (Smart Loot) subsystem, which also improves dropped affix tiers.",
-            InactiveRu: "Подсистема Well-Rolled сейчас выключена. При её включении тиры аффиксов будут обрабатываться двумя системами.",
-            InactiveEn: "Well-Rolled is currently off. Enabling it will have two systems modifying dropped affix tiers.",
-            Subsystems: ["wellRolled"],
+            ActiveRu: "Пересекается с активной подсистемой Well-Rolled (Smart Loot) или «Окном тиров аффиксов», также меняющими тиры аффиксов.",
+            ActiveEn: "Overlaps with active Well-Rolled (Smart Loot) or Affix Tier Window, which also modify affix tiers.",
+            InactiveRu: "Подсистемы Well-Rolled и «Окно тиров аффиксов» сейчас выключены. При их включении тиры аффиксов будут обрабатываться двумя системами.",
+            InactiveEn: "Well-Rolled and Affix Tier Window are currently off. Enabling either will have two systems modifying affix tiers.",
+            Subsystems: ["wellRolled", "affixTierWindow"],
             PeerMods: []),
         new(
             ModId: "toptieronly",
             Category: "items",
             ActiveSeverity: Partial,
             InactiveSeverity: Info,
-            ActiveRu: "Пересекается с активной подсистемой Well-Rolled (Smart Loot), также повышающей тиры аффиксов на предметах.",
-            ActiveEn: "Overlaps with the active Well-Rolled (Smart Loot) subsystem, which also raises item affix tiers.",
-            InactiveRu: "Подсистема Well-Rolled сейчас выключена. При её включении обе системы будут менять тиры аффиксов.",
-            InactiveEn: "Well-Rolled is currently off. Enabling it will have both systems modifying affix tiers.",
-            Subsystems: ["wellRolled"],
+            ActiveRu: "Пересекается с активной подсистемой Well-Rolled (Smart Loot) или «Окном тиров аффиксов», также ограничивающими тиры аффиксов.",
+            ActiveEn: "Overlaps with active Well-Rolled (Smart Loot) or Affix Tier Window, which also constrain item affix tiers.",
+            InactiveRu: "Подсистемы Well-Rolled и «Окно тиров аффиксов» сейчас выключены. При их включении обе системы будут менять тиры аффиксов.",
+            InactiveEn: "Well-Rolled and Affix Tier Window are currently off. Enabling either will have both systems modifying affix tiers.",
+            Subsystems: ["wellRolled", "affixTierWindow"],
             PeerMods: []),
         new(
             ModId: "qol",

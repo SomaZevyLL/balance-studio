@@ -42,6 +42,8 @@ public sealed partial class WebEditorServer
         ["/api/fastcampaign/reset"] = ("fastcampaign", "reset"),
         ["/api/skipcampaign/save"] = ("skipcampaign", "save"),
         ["/api/skipcampaign/reset"] = ("skipcampaign", "reset"),
+        ["/api/qol/save"] = ("campaign", "save"),
+        ["/api/qol/reset"] = ("campaign", "reset"),
         ["/api/challenges/save"] = ("challenges", "save"),
         ["/api/challenges/reset"] = ("challenges", "reset"),
         ["/api/ladder/save"] = ("ladder", "save"),
