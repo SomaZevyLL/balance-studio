@@ -380,6 +380,76 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   vm.runInContext('renderFastCampaign();', fcCtx);
   check(fcClasses.spd.has('is-modified') && !fcClasses.xp.has('is-modified'), 'Fast Campaign highlight must track only edited field');
 }
+// UI persistence regression guards (language, separated 7075/7076 tab & subtab state, URL priority, safe storage)
+{
+  const polishJs = scripts.get('js/ui-polish.js');
+  check(polishJs.includes('window.bsStorage = safeStorage') && polishJs.includes('document.documentElement.lang = safeStorage.getLang()'), 'ui-polish.js must expose bsStorage and initialize document lang early');
+  check(appJs.includes("ADMIN_TAB_KEY = 'bs_admin_tab'") && appJs.includes("ADMIN_SUBTABS_KEY = 'bs_admin_subtabs'") && appJs.includes('bsStorage.setLang(lang)'), 'app.js must persist admin tabs/subtabs and unified bs_lang');
+  check(portal.includes("PORTAL_TAB_KEY = 'bs_portal_tab'") && portal.includes("PORTAL_SUBTABS_KEY = 'bs_portal_subtabs'") && portal.includes('bsStorage.setLang(lang)'), 'portal.js must persist portal tabs/subtabs and unified bs_lang');
+  check(core.includes("document.getElementById('studioHeader') ? 'bs_admin_subtabs' : 'bs_portal_subtabs'") && core.includes('mount.setView'), 'tab-core.js must separate admin and portal subtab keys');
+  check(scripts.get('js/tab-crafting.js').includes('window.switchCraftingSub = switchCraftingSub') && scripts.get('js/tab-cosmetics.js').includes('window.switchCosmSubtab = switchCosmSubtab'), 'IIFE tabs must expose subtab switchers');
+  check(scripts.get('js/tab-difficulty.js').includes("switchDifficultySubtab('monsters', false)") && scripts.get('js/tab-difficulty.js').includes("switchDifficultySubtab('campaign', false)"), 'wireDifficultyEvents must not overwrite saved subtabs');
+  check(scripts.get('js/filter.js').includes("'filterGroup'") && scripts.get('js/filter.js').includes("'filterTool'"), 'filter.js must persist active group/tool');
+  check(scripts.get('js/tab-access.js').includes('activateAdminRouteAfterAuth'), 'doLogin must restore saved admin route after auth');
+
+  for (const name of fs.readdirSync(path.join(web, 'js')).filter(n => n.endsWith('.js'))) {
+    const jsBody = read('js/' + name);
+    for (const m of jsBody.matchAll(/\blocalStorage\.(?:getItem|setItem|removeItem)\b/g)) {
+      const before = jsBody.slice(Math.max(0, m.index - 80), m.index);
+      check(/\btry\s*\{/.test(before), 'Unguarded localStorage call in js/' + name);
+    }
+  }
+
+  // Exercise bsStorage in a working storage context and a throwing (private/blocked) storage context.
+  const storeData = new Map([['bs_portal_lang', 'en']]);
+  const makeStorageCtx = (storageImpl, search = '', hash = '') => {
+    const doc = { documentElement: { lang: 'ru' }, readyState: 'loading', addEventListener() {}, getElementById: () => null };
+    const ctx = vm.createContext({
+      window: { localStorage: storageImpl, location: { search, hash }, matchMedia: () => ({ matches: false }) },
+      document: doc,
+      URLSearchParams,
+      AbortController,
+      HTMLInputElement: function HTMLInputElement() {},
+      setTimeout, clearTimeout, Event: function Event() {}
+    });
+    vm.runInContext(polishJs, ctx);
+    return { ctx, doc };
+  };
+  const okStore = {
+    getItem: k => storeData.has(k) ? storeData.get(k) : null,
+    setItem: (k, v) => storeData.set(k, String(v)),
+    removeItem: k => storeData.delete(k)
+  };
+  const { ctx: okCtx, doc: okDoc } = makeStorageCtx(okStore, '?tab=Loot&sub=items', '#gamba/voidborn');
+  check(okDoc.documentElement.lang === 'en', 'Early lang restore from legacy bs_portal_lang');
+  okCtx.window.bsStorage.setLang('ru');
+  check(storeData.get('bs_lang') === 'ru' && !storeData.has('bs_portal_lang'), 'setLang writes unified bs_lang and removes legacy bs_portal_lang');
+  okCtx.window.bsStorage.setLang('invalid');
+  check(storeData.get('bs_lang') === 'ru', 'setLang rejects invalid values');
+  okCtx.window.bsStorage.setSubtab('bs_admin_subtabs', 'gamba', 'voidborn');
+  okCtx.window.bsStorage.setSubtab('bs_portal_subtabs', 'core', 'mods');
+  check(okCtx.window.bsStorage.getSubtab('bs_admin_subtabs', 'gamba') === 'voidborn' &&
+    okCtx.window.bsStorage.getSubtab('bs_portal_subtabs', 'core') === 'mods', 'Admin and portal subtabs stay isolated');
+  const qRoute = okCtx.window.bsStorage.parseUrlRoute();
+  check(qRoute.hasUrlTab && qRoute.tab === 'loot' && qRoute.sub === 'items', 'Query route takes priority over hash');
+  const hRoute = makeStorageCtx(okStore, '', '#loot/exciting/special').ctx.window.bsStorage.parseUrlRoute();
+  check(hRoute.hasUrlTab && hRoute.tab === 'loot' && hRoute.hashRest.join('/') === 'exciting/special', 'Hash path route parses tab/view/sub');
+  const hpRoute = makeStorageCtx(okStore, '', '#tab=core&sub=mods').ctx.window.bsStorage.parseUrlRoute();
+  check(hpRoute.hasUrlTab && hpRoute.tab === 'core' && hpRoute.sub === 'mods', 'Hash key=value route parses tab/sub');
+  storeData.set('bs_admin_subtabs', '{broken json');
+  check(okCtx.window.bsStorage.getSubtab('bs_admin_subtabs', 'gamba') === null, 'Corrupted subtab JSON falls back cleanly');
+
+  const blockedStore = {
+    getItem() { throw new Error('SecurityError'); },
+    setItem() { throw new Error('QuotaExceededError'); },
+    removeItem() { throw new Error('SecurityError'); }
+  };
+  const { ctx: blkCtx, doc: blkDoc } = makeStorageCtx(blockedStore);
+  check(blkDoc.documentElement.lang === 'ru' && blkCtx.window.bsStorage.getLang() === 'ru', 'Blocked storage defaults to ru without throwing');
+  check(blkCtx.window.bsStorage.set('bs_admin_tab', 'gamba') === false, 'Blocked set returns false without throwing');
+  blkCtx.window.bsStorage.setSubtab('bs_admin_subtabs', 'gamba', 'ancient');
+  check(blkCtx.window.bsStorage.getSubtab('bs_admin_subtabs', 'gamba') === null, 'Blocked subtab read returns null without throwing');
+}
 if (failures.length) {
   failures.forEach(msg => console.log('[FAIL] ' + msg));
   process.exitCode = 1;

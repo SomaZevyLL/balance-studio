@@ -78,7 +78,7 @@ async function main(){
      for(const guest of [false,true])for(const width of [1366,1920])for(const lang of ['ru','en']){
        const site=(toolsMode?7075:base)+Number(guest);
        await send('Emulation.setDeviceMetricsOverride',{width,height:width===1366?768:1080,deviceScaleFactor:1,mobile:false});
-       const {identifier}=await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(window===top && location.hostname==='localhost')localStorage.setItem('bs_lang','${lang}');if(window===top && location.hostname==='localhost')localStorage.setItem('bs_portal_lang','${lang}');`});
+       const {identifier}=await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(window===top && location.hostname==='localhost'){localStorage.setItem('bs_lang','${lang}');localStorage.removeItem('bs_portal_lang');localStorage.removeItem('bs_admin_tab');localStorage.removeItem('bs_admin_subtabs');localStorage.removeItem('bs_portal_tab');localStorage.removeItem('bs_portal_subtabs');}`});
        await send('Page.navigate',{url:`http://localhost:${site}/`});
        await wait(250);
        await until(guest?`document.querySelector('[data-ptab="filter"]')!==null`:`document.querySelectorAll('button[data-tab]').length===15`);

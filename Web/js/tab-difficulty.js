@@ -239,17 +239,19 @@ function acceptDifficulty(data, scope) {
   if (scope !== 'difficulty') studioNav.baseline('campaign');
 }
 
-function switchDifficultySubtab(sub) {
-  const campaign = sub === 'campaign' || sub === 'paragon';
+function switchDifficultySubtab(sub, persist = true) {
+  const valid = ['monsters', 'private_league', 'campaign', 'paragon'].includes(sub) ? sub : 'monsters';
+  const campaign = valid === 'campaign' || valid === 'paragon';
+  if (persist && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', campaign ? 'campaign' : 'difficulty', valid);
   const root = $(campaign ? 'panelCampaign' : 'panelDifficulty');
   root.querySelectorAll('.bs-subtab').forEach(button => {
-    const selected = button.dataset.sub === sub;
+    const selected = button.dataset.sub === valid;
     button.classList.toggle('active', selected);
     button.setAttribute('aria-pressed', selected);
     $(button.getAttribute('aria-controls')).classList.toggle('hidden', !selected);
   });
   if (campaign && typeof setQolConvenienceVisible === 'function')
-    setQolConvenienceVisible(sub === 'campaign');
+    setQolConvenienceVisible(valid === 'campaign');
 }
 
 function applyLangDifficulty() {
@@ -800,8 +802,8 @@ function wireDifficultyEvents() {
     btn.setAttribute('aria-controls', panes[btn.dataset.sub]);
     btn.onclick = () => switchDifficultySubtab(btn.dataset.sub);
   });
-  switchDifficultySubtab('monsters');
-  switchDifficultySubtab('campaign');
+  switchDifficultySubtab('monsters', false);
+  switchDifficultySubtab('campaign', false);
   for (const suffix of ['Difficulty', 'Campaign']) {
     const scope = suffix.toLowerCase();
     $('btnSave' + suffix).onclick = () => saveDifficulty(scope);

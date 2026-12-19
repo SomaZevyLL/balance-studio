@@ -34,10 +34,88 @@ const UI_POLISH_I18N = {
 };
 
 (() => {
+  const safeStorage = {
+    get(key) {
+      try { return window.localStorage.getItem(key); } catch { return null; }
+    },
+    set(key, value) {
+      try { window.localStorage.setItem(key, value); return true; } catch { return false; }
+    },
+    remove(key) {
+      try { window.localStorage.removeItem(key); return true; } catch { return false; }
+    },
+    getLang() {
+      const primary = this.get('bs_lang');
+      if (primary === 'ru' || primary === 'en') return primary;
+      const legacy = this.get('bs_portal_lang');
+      if (legacy === 'ru' || legacy === 'en') return legacy;
+      return 'ru';
+    },
+    setLang(value) {
+      if (value !== 'ru' && value !== 'en') return;
+      this.set('bs_lang', value);
+      this.remove('bs_portal_lang');
+    },
+    getJson(key) {
+      const raw = this.get(key);
+      if (!raw) return {};
+      try {
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+      } catch {
+        return {};
+      }
+    },
+    getSubtab(mapKey, name) {
+      const v = this.getJson(mapKey)[name];
+      return typeof v === 'string' && v ? v : null;
+    },
+    setSubtab(mapKey, name, value) {
+      if (!name) return;
+      const map = this.getJson(mapKey);
+      if (value == null || value === '') delete map[name];
+      else map[name] = String(value);
+      try { window.localStorage.setItem(mapKey, JSON.stringify(map)); } catch {}
+    },
+    parseUrlRoute() {
+      let qTab = '', qView = '', qSub = '';
+      try {
+        const params = new URLSearchParams(window.location.search || '');
+        qTab = (params.get('tab') || '').trim().toLowerCase();
+        qView = (params.get('view') || '').trim().toLowerCase();
+        qSub = (params.get('sub') || params.get('subtab') || '').trim();
+      } catch {}
+      let hParts = [], hTab = '', hView = '', hSub = '';
+      try {
+        const rawHash = (window.location.hash || '').replace(/^#/, '').trim();
+        if (rawHash) {
+          if (/(?:^|&)(?:tab|view|sub|subtab)=/i.test(rawHash)) {
+            const hp = new URLSearchParams(rawHash);
+            hTab = (hp.get('tab') || '').trim().toLowerCase();
+            hView = (hp.get('view') || '').trim().toLowerCase();
+            hSub = (hp.get('sub') || hp.get('subtab') || '').trim();
+          } else {
+            hParts = rawHash.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean).map(p => {
+              try { return decodeURIComponent(p).trim(); } catch { return p.trim(); }
+            });
+          }
+        }
+      } catch {}
+      return {
+        hasUrlTab: !!(qTab || hTab || hParts[0]),
+        tab: qTab || hTab || (hParts[0] || '').toLowerCase(),
+        view: qView || hView || '',
+        sub: qSub || hSub || '',
+        hashRest: hParts.slice(1)
+      };
+    }
+  };
+  window.bsStorage = safeStorage;
+  if (document.documentElement) document.documentElement.lang = safeStorage.getLang();
+
   const getLang = () => {
     if (typeof lang === 'string' && (lang === 'ru' || lang === 'en')) return lang;
-    const stored = localStorage.getItem('bs_portal_lang') || localStorage.getItem('bs_lang');
-    return stored === 'en' ? 'en' : 'ru';
+    return safeStorage.getLang();
   };
   const uiT = () => UI_POLISH_I18N[getLang()] || UI_POLISH_I18N.ru;
   const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -402,7 +480,7 @@ const UI_POLISH_I18N = {
     if (!isAdmin) return;
     const val = mode === 'compact' ? 'compact' : 'normal';
     document.body.dataset.density = val;
-    localStorage.setItem('bs_density', val);
+    safeStorage.set('bs_density', val);
     const nBtn = document.getElementById('btnDensityNormal');
     const cBtn = document.getElementById('btnDensityCompact');
     if (nBtn) {
@@ -433,7 +511,7 @@ const UI_POLISH_I18N = {
 
   function initPolish() {
     if (document.getElementById('studioHeader')) {
-      applyDensity(localStorage.getItem('bs_density') || 'normal');
+      applyDensity(safeStorage.get('bs_density') || 'normal');
       const nBtn = document.getElementById('btnDensityNormal');
       const cBtn = document.getElementById('btnDensityCompact');
       if (nBtn) nBtn.onclick = () => applyDensity('normal');

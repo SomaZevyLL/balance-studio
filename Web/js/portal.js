@@ -501,14 +501,16 @@
     },
   };
 
-  let lang = localStorage.getItem('bs_portal_lang') || localStorage.getItem('bs_lang') || 'ru';
+  const PORTAL_TAB_KEY = 'bs_portal_tab';
+  const PORTAL_SUBTABS_KEY = 'bs_portal_subtabs';
+  let lang = typeof bsStorage !== 'undefined' ? bsStorage.getLang() : 'ru';
   const tr = (ru, en) => lang === 'ru' ? ru : en;
   let activeTab = 'patchnotes';
   let data = null;
   // Challenges read-only state
   let challengesPortalData = null;
   let challengesPortalLoading = false;
-  let challengesPortalAcc = localStorage.getItem('bs_portal_ch_acc') || '';
+  let challengesPortalAcc = typeof bsStorage !== 'undefined' ? (bsStorage.get('bs_portal_ch_acc') || '') : '';
   let challengesPortalRot = '';
   let challengesPortalDiff = '';
 
@@ -608,11 +610,12 @@
         button.className = 'portal-tab';
         button.dataset.ptab = id;
         button.onclick = () => {
-          const next = id === 'challenges' && data?.counts?.ladderEnabled !== false ? 'ladder' : id;
-          if (activeTab === next) return;
-          activeTab = next;
-          renderTabs();
-          renderContent();
+          const ladderOn = data?.counts?.ladderEnabled !== false;
+          const savedCh = typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(PORTAL_SUBTABS_KEY, 'challenges') : null;
+          const next = id === 'challenges'
+            ? (ladderOn && savedCh !== 'challenges' ? 'ladder' : 'challenges')
+            : id;
+          selectPortalTab(next);
         };
         tabs.append(button);
       }
@@ -621,6 +624,75 @@
       button.classList.toggle('active', selected);
       button.setAttribute('aria-pressed', String(selected));
     }
+  }
+
+  function resolvePortalRoute(fallbackTab = 'patchnotes') {
+    const validTop = new Set(portalTabs(lang).map(([id]) => id));
+    const fallback = validTop.has(fallbackTab) ? fallbackTab : 'patchnotes';
+    const ladderOn = data?.counts?.ladderEnabled !== false;
+    const savedSub = name => typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(PORTAL_SUBTABS_KEY, name) : null;
+    const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : { hasUrlTab: false, hashRest: [] };
+    let target = fallback;
+    let explicitSub = '';
+    let fromUrl = false;
+
+    if (url.hasUrlTab) {
+      fromUrl = true;
+      explicitSub = url.sub || url.hashRest[0] || '';
+      if (url.tab === 'ladder') {
+        target = ladderOn ? 'ladder' : 'challenges';
+      } else if (url.tab === 'challenges') {
+        const sub = explicitSub || savedSub('challenges');
+        if (sub === 'ladder' && ladderOn) target = 'ladder';
+        else if (sub === 'challenges') target = 'challenges';
+        else target = ladderOn ? 'ladder' : 'challenges';
+      } else if (validTop.has(url.tab)) {
+        target = url.tab;
+      } else {
+        target = fallback;
+      }
+    } else {
+      const stored = typeof bsStorage !== 'undefined' ? bsStorage.get(PORTAL_TAB_KEY) : null;
+      if (stored === 'ladder') {
+        target = ladderOn ? 'ladder' : 'challenges';
+      } else if (stored === 'challenges') {
+        const sub = savedSub('challenges');
+        if (sub === 'challenges') target = 'challenges';
+        else target = ladderOn ? 'ladder' : 'challenges';
+      } else if (stored && validTop.has(stored)) {
+        target = stored;
+      } else {
+        target = fallback;
+      }
+    }
+
+    if (target === 'core' && typeof corePanel !== 'undefined' && typeof corePanel.setView === 'function') {
+      const candidate = fromUrl && explicitSub ? explicitSub : savedSub('core');
+      if (candidate && ['check', 'content', 'mods'].includes(candidate)) {
+        corePanel.setView(candidate, false);
+      } else {
+        corePanel.setView('check', false);
+      }
+    }
+    return target;
+  }
+
+  function selectPortalTab(next, opts = {}) {
+    const ladderOn = data?.counts?.ladderEnabled !== false;
+    const validTop = new Set(portalTabs(lang).map(([id]) => id));
+    let resolved = next;
+    if (resolved === 'ladder' && !ladderOn) resolved = 'challenges';
+    if (resolved !== 'ladder' && !validTop.has(resolved)) resolved = 'patchnotes';
+    if (!opts.skipPersist && typeof bsStorage !== 'undefined') {
+      bsStorage.set(PORTAL_TAB_KEY, resolved === 'ladder' ? 'challenges' : resolved);
+      if (resolved === 'ladder' || resolved === 'challenges') {
+        bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'challenges', resolved);
+      }
+    }
+    if (activeTab === resolved && !opts.force) return;
+    activeTab = resolved;
+    if (!opts.skipTabs) renderTabs();
+    renderContent(!!opts.renew);
   }
 
   const cache = new Map();
@@ -701,9 +773,7 @@
     $('pContent').innerHTML = html;
     $('pContent').querySelectorAll('[data-player-view]').forEach(btn => {
       btn.onclick = () => {
-        if (activeTab === btn.dataset.playerView) return;
-        activeTab = btn.dataset.playerView;
-        renderContent();
+        selectPortalTab(btn.dataset.playerView, { skipTabs: true });
       };
     });
     if (activeTab === 'challenges') bindChallengesPortalEvents();
@@ -831,8 +901,10 @@
 
       const statuses = !dropsEnabled ? option('available', d.cAvailable) : account.value
         ? option('owned', d.cUnlocked) + option('missing', d.cMissing) : '';
-      let activeCat = 0;
-      let activePetTier = 0;
+      const savedCatRaw = typeof bsStorage !== 'undefined' ? Number(bsStorage.getSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsCat')) : 0;
+      let activeCat = [0, 1, 2, 3].includes(savedCatRaw) ? savedCatRaw : 0;
+      const savedTierRaw = typeof bsStorage !== 'undefined' ? Number(bsStorage.getSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsPetTier')) : 0;
+      let activePetTier = activeCat === 3 && [0, 1, 2, 3, 4].includes(savedTierRaw) ? savedTierRaw : 0;
       const petTierCounts = [0, 0, 0, 0, 0];
       for (const it of items) {
         if (it.category === 3 && it.petTier >= 1 && it.petTier <= 4) {
@@ -943,9 +1015,13 @@
         petBar.classList.toggle('hidden', !showPets);
         petLegend.classList.toggle('hidden', activeCat !== 3);
       }
-      function updateCategory(nextCat) {
-        activeCat = nextCat;
+      function updateCategory(nextCat, persist = true) {
+        activeCat = [0, 1, 2, 3].includes(nextCat) ? nextCat : 0;
         if (activeCat !== 3) activePetTier = 0;
+        if (persist && typeof bsStorage !== 'undefined') {
+          bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsCat', String(activeCat));
+          bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsPetTier', String(activePetTier));
+        }
         segBtns.forEach(btn => {
           const isAct = Number(btn.dataset.mtxCat) === activeCat;
           btn.classList.toggle('active', isAct);
@@ -965,11 +1041,14 @@
         filter();
       }
       segBtns.forEach(btn => {
-        btn.onclick = () => updateCategory(Number(btn.dataset.mtxCat));
+        btn.onclick = () => updateCategory(Number(btn.dataset.mtxCat), true);
       });
       tierBtns.forEach(btn => {
         btn.onclick = () => {
           activePetTier = Number(btn.dataset.mtxTier);
+          if (typeof bsStorage !== 'undefined') {
+            bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsPetTier', String(activePetTier));
+          }
           tierBtns.forEach(b => {
             const isAct = Number(b.dataset.mtxTier) === activePetTier;
             b.classList.toggle('active', isAct);
@@ -982,7 +1061,7 @@
       search.oninput = kind.onchange = status.onchange = filter;
       prev.onclick = () => { page--; draw(); };
       next.onclick = () => { page++; draw(); };
-      updateCategory(0);
+      updateCategory(activeCat, false);
     }
     account.onchange = () => load(false);
     refresh.onclick = request.refresh;
@@ -1168,7 +1247,7 @@
     const accSel = $('pChAccSelect');
     if (accSel) accSel.onchange = () => {
       challengesPortalAcc = accSel.value;
-      localStorage.setItem('bs_portal_ch_acc', challengesPortalAcc);
+      if (typeof bsStorage !== 'undefined') bsStorage.set('bs_portal_ch_acc', challengesPortalAcc);
       fetchPortalChallenges(true);
     };
     const rotSel = $('pChRotSelect');
@@ -1285,9 +1364,7 @@
     ladderInspectChar = null;
     ladderInspectData = null;
     corePanel.queueCharacterCheck(charName, snapId || 'live');
-    activeTab = 'core';
-    renderTabs();
-    renderContent();
+    selectPortalTab('core', { force: true });
   }
 
   function renderLadderInspectorModal(d) {
@@ -1538,6 +1615,7 @@
     $('jumpTitle').textContent = tr('Быстрый переход', 'Quick navigation');
     $('pFind').textContent = $('jumpTitle').textContent + ' · Ctrl+K';
     $('pReadOnlyBadge').textContent = d.readOnly;
+    $('pLangBtn').title = tr('Переключить на английский', 'Switch to Russian');
     $('pLangBtn').textContent = lang === 'ru' ? 'RU ⇄ EN' : 'EN ⇄ RU';
     if (data?.portal) {
       $('pTitle').textContent = data.portal.title || 'LocalExile';
@@ -1555,6 +1633,7 @@
       if (!r.ok) throw new Error('HTTP ' + r.status);
       data = await r.json();
       applyStaticLabels();
+      activeTab = resolvePortalRoute(activeTab);
       renderTabs();
       renderContent();
     } catch {
@@ -1588,9 +1667,9 @@
       button.onclick = () => {
         $('studioJump').close();
         const core = key === 'check' || key === 'content';
-        activeTab = core ? 'core' : (key === 'challenges' && data.counts?.ladderEnabled !== false ? 'ladder' : key);
-        renderTabs();
-        renderContent();
+        const nextTab = core ? 'core' : (key === 'challenges' && data.counts?.ladderEnabled !== false ? 'ladder' : key);
+        if (core && typeof corePanel !== 'undefined' && typeof corePanel.setView === 'function') corePanel.setView(key, true);
+        selectPortalTab(nextTab, { force: true });
         if (core) document.querySelector('[data-core="' + key + '"]')?.click();
         if (key === 'check') document.querySelector('.core-panel input')?.focus();
         window.scrollTo(0, 0);
@@ -1619,9 +1698,17 @@
     else (current?.previousElementSibling || $('jumpList').lastElementChild)?.focus();
   };
 
+  window.addEventListener('hashchange', () => {
+    if (!data) return;
+    const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : null;
+    if (!url?.hasUrlTab) return;
+    const next = resolvePortalRoute('patchnotes');
+    selectPortalTab(next, { skipPersist: true, force: next === 'core' });
+  });
+
   $('pLangBtn').onclick = () => {
     lang = lang === 'ru' ? 'en' : 'ru';
-    localStorage.setItem('bs_portal_lang', lang);
+    if (typeof bsStorage !== 'undefined') bsStorage.setLang(lang);
     applyStaticLabels();
     renderTabs();
     renderContent(true);

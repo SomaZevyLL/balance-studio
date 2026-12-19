@@ -600,7 +600,7 @@ async function main() {
 
         // ---- 1. ADMIN PORTAL (7075) ----
         const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
-          source: `if (window === top && location.hostname === 'localhost') { localStorage.setItem('bs_lang', '${lang}'); localStorage.setItem('bs_portal_lang', '${lang}'); }`
+          source: `if (window === top && location.hostname === 'localhost') { localStorage.setItem('bs_lang', '${lang}'); localStorage.removeItem('bs_portal_lang'); localStorage.removeItem('bs_admin_tab'); localStorage.removeItem('bs_admin_subtabs'); localStorage.removeItem('bs_portal_tab'); localStorage.removeItem('bs_portal_subtabs'); }`
         });
         await send('Page.navigate', { url: 'http://localhost:7075/' });
         await until(`document.querySelectorAll('button[data-tab]').length === 15`, 'admin 15 tabs');
@@ -1454,7 +1454,7 @@ async function main() {
         assert(await js('document.documentElement.scrollWidth <= window.innerWidth + 1'), 'Buffed unique editor has no horizontal overflow at ' + lang + ' ' + width);
 
         const { identifier: presetGuestLang } = await send('Page.addScriptToEvaluateOnNewDocument', {
-          source: 'if (window === top && location.hostname === "localhost") localStorage.setItem("bs_portal_lang", ' + q(lang) + ');'
+          source: 'if (window === top && location.hostname === "localhost") { localStorage.removeItem("bs_lang"); localStorage.setItem("bs_portal_lang", ' + q(lang) + '); localStorage.removeItem("bs_portal_tab"); localStorage.removeItem("bs_portal_subtabs"); }'
         });
         await send('Page.navigate', { url: 'http://localhost:7076/' });
         await until('document.querySelectorAll(".pn-entry.pn-rar-unique").length === 50', 'First batch of actual unique changes');
@@ -1488,7 +1488,7 @@ async function main() {
 
         // ---- 2. GUEST PORTAL (7076) ----
         const { identifier: gId } = await send('Page.addScriptToEvaluateOnNewDocument', {
-          source: `if (window === top && location.hostname === 'localhost') { localStorage.setItem('bs_portal_lang', '${lang}'); }`
+          source: `if (window === top && location.hostname === 'localhost') { localStorage.removeItem('bs_lang'); localStorage.setItem('bs_portal_lang', '${lang}'); localStorage.removeItem('bs_portal_tab'); localStorage.removeItem('bs_portal_subtabs'); }`
         });
         await send('Page.navigate', { url: 'http://localhost:7076/' });
         await until(`document.querySelectorAll('[data-ptab]').length === 6`, 'guest 6 tabs');

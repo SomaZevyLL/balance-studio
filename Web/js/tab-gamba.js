@@ -259,14 +259,16 @@ function syncGambaDisabledStates() {
   setGambaSectionEnabled(!!$('gStackedEnabled')?.checked, 'btnGStackedCopyLoot', 'gStackedCtrlBody', 'gStackedList');
 }
 
-function switchGambaSubTab(sub) {
-  gambaSubTab = sub;
-  document.querySelectorAll('[data-gsub]').forEach(b => b.classList.toggle('active', b.dataset.gsub === sub));
-  $('gambaSubChance').classList.toggle('hidden', sub !== 'chance');
-  $('gambaSubAncient').classList.toggle('hidden', sub !== 'ancient');
-  $('gambaSubVoidborn').classList.toggle('hidden', sub !== 'voidborn');
-  $('gambaSubStacked').classList.toggle('hidden', sub !== 'stacked');
-  if (gambaLoaded) loadGambaCatalog(sub);
+function switchGambaSubTab(sub, opts = {}) {
+  const valid = document.querySelector(`[data-gsub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'chance';
+  gambaSubTab = valid;
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'gamba', valid);
+  document.querySelectorAll('[data-gsub]').forEach(b => b.classList.toggle('active', b.dataset.gsub === valid));
+  $('gambaSubChance').classList.toggle('hidden', valid !== 'chance');
+  $('gambaSubAncient').classList.toggle('hidden', valid !== 'ancient');
+  $('gambaSubVoidborn').classList.toggle('hidden', valid !== 'voidborn');
+  $('gambaSubStacked').classList.toggle('hidden', valid !== 'stacked');
+  if (gambaLoaded && !opts.skipLoad) loadGambaCatalog(valid);
 }
 
 async function loadGamba() {

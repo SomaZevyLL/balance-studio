@@ -1379,6 +1379,12 @@ function collectLootConfig() {
   };
 }
 
+function setLootItemCat(cat, persist = true) {
+  const valid = ['currency', 'card', 'scarab', 'unique'].includes(cat) ? cat : 'currency';
+  lootItemCat = valid;
+  if (persist && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'lootItemCat', valid);
+}
+
 // ===== SUB 3: SINGLE ITEMS & SOURCES =====
 function renderLootItemCatPills() {
   const t = T();
@@ -1393,7 +1399,7 @@ function renderLootItemCatPills() {
     return `<button type="button" class="loot-seg-btn ${active ? 'active' : ''}" data-licat="${v}" role="tab" aria-selected="${active}" aria-pressed="${active}"><span>${esc(label)}</span><span class="cnt">(${cnt})</span></button>`;
   }).join('');
   $('lootItemCatFilters').querySelectorAll('button').forEach(b => b.onclick = () => {
-    lootItemCat = b.dataset.licat;
+    setLootItemCat(b.dataset.licat, true);
     renderLootItemCatPills();
     fetchLootCatalog();
   });
@@ -1795,13 +1801,15 @@ async function saveLootUniqueRow(key, reset = false) {
   }
 }
 
-function switchLootSub(sub, resetScroll = false) {
-  lootActiveSub = sub;
-  document.querySelectorAll('[data-lsub]').forEach(b => b.classList.toggle('active', b.dataset.lsub === sub));
-  $('lootSubCategories').classList.toggle('hidden', sub !== 'categories');
-  $('lootSubMonsters').classList.toggle('hidden', sub !== 'monsters');
-  $('lootSubItems').classList.toggle('hidden', sub !== 'items');
-  $('lootLiveSummaryCard')?.classList.toggle('hidden', sub === 'items');
+function switchLootSub(sub, resetScroll = false, opts = {}) {
+  const valid = document.querySelector(`[data-lsub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'categories';
+  lootActiveSub = valid;
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'loot', valid);
+  document.querySelectorAll('[data-lsub]').forEach(b => b.classList.toggle('active', b.dataset.lsub === valid));
+  $('lootSubCategories').classList.toggle('hidden', valid !== 'categories');
+  $('lootSubMonsters').classList.toggle('hidden', valid !== 'monsters');
+  $('lootSubItems').classList.toggle('hidden', valid !== 'items');
+  $('lootLiveSummaryCard')?.classList.toggle('hidden', valid === 'items');
   if (resetScroll) {
     studioNav.positions.set('loot', 0);
     window.scrollTo({ top: 0, behavior: 'auto' });

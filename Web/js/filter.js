@@ -76,6 +76,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
       link.click();setTimeout(()=>URL.revokeObjectURL(link.href),5000);
     }
     const storage='bs.filter.profiles.v2';
+    const subKey=document.getElementById('studioHeader')?'bs_admin_subtabs':'bs_portal_subtabs';
     const fresh=()=>({name:'My filter',config:structuredClone(data.config)});
     let state;
     try { state=JSON.parse(localStorage.getItem(storage)); } catch {}
@@ -96,6 +97,12 @@ window.filterStudio=async (host,lang,request,signal)=>{
     };
     const categories=groups;
     const tools={preview:t('Предпросмотр выпадения','Drop preview'),check:t('Проверить предмет','Check item'),rules:t('Свои правила','Custom rules')};
+    if(typeof bsStorage!=='undefined'){
+      const savedGroup=bsStorage.getSubtab(subKey,'filterGroup');
+      const savedTool=bsStorage.getSubtab(subKey,'filterTool');
+      if(savedGroup&&Object.hasOwn(groups,savedGroup)) group=savedGroup;
+      if(savedTool&&Object.hasOwn(tools,savedTool)) tool=savedTool;
+    }
     const levels=lang==='ru'?['Мягкий','Обычный','Полустрогий','Строгий','Очень строгий','Убер-строгий','Убер+ строгий']:
       ['Soft','Regular','Semi-strict','Strict','Very strict','Uber strict','Uber+ strict'];
     const limit=()=>[10,9,6,4,2,1,0][cfg.strictness];
@@ -113,8 +120,8 @@ window.filterStudio=async (host,lang,request,signal)=>{
       try {localStorage.setItem(storage,JSON.stringify(state));}
       catch {status.textContent=t('Не удалось сохранить в браузере','Browser storage unavailable');}
     }
-    function load(i){
-      state.index=i;cfg=draft=profile().config;cfg.balance??=data.config.balance;focus=tool=original='';editingName=false;drops=[];render();
+    function load(i,keepTool=false){
+      state.index=i;cfg=draft=profile().config;cfg.balance??=data.config.balance;focus=original='';if(!keepTool)tool='';editingName=false;drops=[];render();
     }
     function modal(...kids){
       const dialog=el('dialog','',row(button(t('Закрыть','Close'),()=>dialog.close())),...kids);
@@ -163,7 +170,12 @@ window.filterStudio=async (host,lang,request,signal)=>{
           button(t('Сдвиги тиров','Tier shifts'),()=>navigate('balance'),'lf-shifts'),counter));
     }
     function navigate(g,view=''){
-      query=find.value=focus='';group=g;tool=view;body.scrollTop=0;render();
+      query=find.value=focus='';group=g;tool=view;body.scrollTop=0;
+      if(typeof bsStorage!=='undefined'){
+        bsStorage.setSubtab(subKey,'filterGroup',Object.hasOwn(groups,g)?g:'currency');
+        bsStorage.setSubtab(subKey,'filterTool',view&&Object.hasOwn(tools,view)?view:'');
+      }
+      render();
     }
     function render(refresh=false){
       if(!refresh)save();
@@ -468,7 +480,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
     }
     root.addEventListener('input',save);
     root.addEventListener('change',save);
-    load(state.index);
+    load(state.index,true);
     let busy=false;
     async function refreshCatalog(){
       if(signal?.aborted||!root.isConnected){clearInterval(timer);return;}

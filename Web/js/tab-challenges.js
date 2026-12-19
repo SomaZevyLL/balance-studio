@@ -317,7 +317,7 @@ async function loadChallenges() {
     challengesState = r.data;
     challengesLoaded = true;
     chDirty = false;
-    renderChallenges();
+    if (chSubTab !== 'stats' && !(chSubTab === 'ladder' && ladderState)) renderChallenges();
   } catch (e) {
     console.error('loadChallenges failed', e);
   }
@@ -369,6 +369,14 @@ function applyLangChallenges() {
   if (chModalContext) { syncChModalFieldsToDraft(); renderChModalBody(); }
 }
 
+function switchChallengesSub(sub, opts = {}) {
+  const valid = document.querySelector(`#panelChallenges [data-sub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'ladder';
+  chSubTab = valid;
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'challenges', valid);
+  document.querySelectorAll('#panelChallenges .bs-subtab').forEach(b => b.classList.toggle('active', b.dataset.sub === chSubTab));
+  if (!opts.skipLoad) renderChallenges();
+}
+
 function wireChallengesEvents() {
   if ($('btnSaveChallenges')) $('btnSaveChallenges').onclick = () => chSubTab === 'ladder' ? saveLadderConfig() : saveChallenges();
   if ($('btnResetChallenges')) $('btnResetChallenges').onclick = () => chSubTab === 'ladder' ? resetLadderConfig() : resetChallenges();
@@ -383,11 +391,7 @@ function wireChallengesEvents() {
     }
   });
   document.querySelectorAll('#panelChallenges .bs-subtab').forEach(btn => {
-    btn.onclick = () => {
-      chSubTab = btn.dataset.sub;
-      document.querySelectorAll('#panelChallenges .bs-subtab').forEach(b => b.classList.toggle('active', b.dataset.sub === chSubTab));
-      renderChallenges();
-    };
+    btn.onclick = () => switchChallengesSub(btn.dataset.sub);
   });
   if ($('btnCloseChModal')) $('btnCloseChModal').onclick = closeChModal;
   if ($('btnCancelChModal')) $('btnCancelChModal').onclick = closeChModal;

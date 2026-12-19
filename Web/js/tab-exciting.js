@@ -831,12 +831,14 @@ function collectExcitingConfig() {
   };
 }
 
-function switchExcSub(sub, resetScroll = false) {
-  document.querySelectorAll('[data-esub]').forEach(b => b.classList.toggle('active', b.dataset.esub === sub));
-  $('excSubWellRolled').classList.toggle('hidden', sub !== 'wellrolled');
-  $('excSubSpecial').classList.toggle('hidden', sub !== 'special');
-  $('excSubExciting').classList.toggle('hidden', sub !== 'exciting');
-  $('excSubScaling').classList.toggle('hidden', sub !== 'scaling');
+function switchExcSub(sub, resetScroll = false, opts = {}) {
+  const valid = document.querySelector(`[data-esub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'wellrolled';
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'exciting', valid);
+  document.querySelectorAll('[data-esub]').forEach(b => b.classList.toggle('active', b.dataset.esub === valid));
+  $('excSubWellRolled').classList.toggle('hidden', valid !== 'wellrolled');
+  $('excSubSpecial').classList.toggle('hidden', valid !== 'special');
+  $('excSubExciting').classList.toggle('hidden', valid !== 'exciting');
+  $('excSubScaling').classList.toggle('hidden', valid !== 'scaling');
   if (resetScroll) {
     studioNav.positions.set('exciting', 0);
     window.scrollTo({ top: 0, behavior: 'auto' });

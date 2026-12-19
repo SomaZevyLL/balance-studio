@@ -110,6 +110,9 @@ const CORE_I18N = {
 const corePanel = (() => {
   const POB_MAX_INPUT = 262144;
   const POB_MAX_XML_BYTES = 4 * 1024 * 1024;
+  const CORE_VIEWS = ['check', 'content', 'mods'];
+  const coreStorageKey = () => document.getElementById('studioHeader') ? 'bs_admin_subtabs' : 'bs_portal_subtabs';
+  let coreInitialized = false;
   let revision, view = 'check', quick = '', build = '', pobCode = '', category = '', status = '', modsSev = '', modsQuery = '', results = [], generation = 0;
   let pendingCharacter = null, buildMeta = null, portalSummary = null, lastEdited = 'terms';
   const termIcons = new Map();
@@ -468,6 +471,11 @@ const corePanel = (() => {
   }
 
   function mount(host, language, request, signal) {
+    if (!coreInitialized) {
+      coreInitialized = true;
+      const savedView = typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(coreStorageKey(), 'core') : null;
+      if (savedView && CORE_VIEWS.includes(savedView)) view = savedView;
+    }
     const d = CORE_I18N[language] || CORE_I18N.ru;
     const token = ++generation;
     let cards = [], serial = 0, overview, summary, modsReq, modsReport;
@@ -908,12 +916,13 @@ const corePanel = (() => {
       modsReport = res.data;
       renderMods();
     }
-    function select(next) {
-      view = next;
+    function select(next, persist = true) {
+      view = CORE_VIEWS.includes(next) ? next : 'check';
+      if (persist && typeof bsStorage !== 'undefined') bsStorage.setSubtab(coreStorageKey(), 'core', view);
       for (const btn of root.querySelectorAll('[data-core]')) {
         btn.classList.toggle('active', view === btn.dataset.core);
         btn.setAttribute('aria-pressed', String(view === btn.dataset.core));
-        btn.onclick = () => select(btn.dataset.core);
+        btn.onclick = () => select(btn.dataset.core, true);
       }
       find('[data-build]').hidden = view !== 'check';
       find('[data-ready]').hidden = view !== 'content';
@@ -971,17 +980,25 @@ const corePanel = (() => {
       else mount(host, language, request, signal);
     };
     renderResults();
-    select(view);
+    select(view, false);
     if (pendingCharacter) {
       const target = pendingCharacter;
       pendingCharacter = null;
-      select('check');
+      select('check', true);
       runLadderCharacterCheck(target.name, target.snapshot);
     }
   }
+  mount.setView = (next, persist = false) => {
+    if (!CORE_VIEWS.includes(next)) return;
+    view = next;
+    coreInitialized = true;
+    if (persist && typeof bsStorage !== 'undefined') bsStorage.setSubtab(coreStorageKey(), 'core', next);
+  };
   mount.queueCharacterCheck = (name, snapshot = 'live') => {
     pendingCharacter = name ? { name, snapshot: snapshot || 'live' } : null;
     view = 'check';
+    coreInitialized = true;
+    if (typeof bsStorage !== 'undefined') bsStorage.setSubtab(coreStorageKey(), 'core', 'check');
     buildMeta = null;
     results = [];
   };

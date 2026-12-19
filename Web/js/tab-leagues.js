@@ -219,17 +219,22 @@ async function loadLeagues() {
   studioNav.baseline('leagues');
   leaguesLoaded = true;
   renderLeaguesAll();
+  if (leaguesActiveSub === 'custom' && leaguesStatSearchResults.length === 0) {
+    searchLeagueMapStats($('lgCustomSearch')?.value || '');
+  }
 }
 
-function switchLeaguesSub(sub) {
-  leaguesActiveSub = sub;
-  document.querySelectorAll('#lgSubtabs .subtab').forEach(b => b.classList.toggle('active', b.dataset.lgsub === sub));
-  $('lgSubMapsCore').classList.toggle('hidden', sub !== 'maps_core');
-  $('lgSubLeagues').classList.toggle('hidden', sub !== 'leagues');
-  $('lgSubEndgame').classList.toggle('hidden', sub !== 'endgame');
-  $('lgSubCustom').classList.toggle('hidden', sub !== 'custom');
-  $('lgFilterBar')?.classList.toggle('hidden', sub === 'custom');
-  if (sub === 'custom' && leaguesStatSearchResults.length === 0) {
+function switchLeaguesSub(sub, opts = {}) {
+  const valid = document.querySelector(`#lgSubtabs [data-lgsub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'maps_core';
+  leaguesActiveSub = valid;
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'leagues', valid);
+  document.querySelectorAll('#lgSubtabs .subtab').forEach(b => b.classList.toggle('active', b.dataset.lgsub === valid));
+  $('lgSubMapsCore').classList.toggle('hidden', valid !== 'maps_core');
+  $('lgSubLeagues').classList.toggle('hidden', valid !== 'leagues');
+  $('lgSubEndgame').classList.toggle('hidden', valid !== 'endgame');
+  $('lgSubCustom').classList.toggle('hidden', valid !== 'custom');
+  $('lgFilterBar')?.classList.toggle('hidden', valid === 'custom');
+  if (valid === 'custom' && leaguesLoaded && !opts.skipLoad && leaguesStatSearchResults.length === 0) {
     searchLeagueMapStats($('lgCustomSearch')?.value || '');
   }
 }

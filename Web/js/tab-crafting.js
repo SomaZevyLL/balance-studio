@@ -460,20 +460,27 @@ function applyLangCrafting() {
   }
 }
 
+let craftingActiveSub = 'vaal';
+
+function switchCraftingSub(sub, opts = {}) {
+  const valid = document.querySelector(`#panelCrafting [data-csub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'vaal';
+  craftingActiveSub = valid;
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'crafting', valid);
+  document.querySelectorAll('#panelCrafting .subtab').forEach(b => b.classList.toggle('active', b.dataset.csub === valid));
+  $('craftSubVaal').classList.toggle('hidden', valid !== 'vaal');
+  $('craftSubSynth').classList.toggle('hidden', valid !== 'synthesis');
+  $('craftSubPools').classList.toggle('hidden', valid !== 'pools');
+  $('craftSubBench').classList.toggle('hidden', valid !== 'bench');
+  $('craftSubSim').classList.toggle('hidden', valid !== 'simulator');
+  if (opts.skipLoad || !craftingLoaded) return;
+  if (valid === 'synthesis') loadSynthNativeList();
+  if (valid === 'pools') { renderPoolsSourcePills(); loadPoolsBrowseList(); }
+  if (valid === 'bench') loadBenchNativeList();
+}
+
 function wireCraftingEvents() {
   document.querySelectorAll('#panelCrafting .subtab').forEach(btn => {
-    btn.onclick = () => {
-      const sub = btn.dataset.csub;
-      document.querySelectorAll('#panelCrafting .subtab').forEach(b => b.classList.toggle('active', b.dataset.csub === sub));
-      $('craftSubVaal').classList.toggle('hidden', sub !== 'vaal');
-      $('craftSubSynth').classList.toggle('hidden', sub !== 'synthesis');
-      $('craftSubPools').classList.toggle('hidden', sub !== 'pools');
-      $('craftSubBench').classList.toggle('hidden', sub !== 'bench');
-      $('craftSubSim').classList.toggle('hidden', sub !== 'simulator');
-      if (sub === 'synthesis' && craftingLoaded) loadSynthNativeList();
-      if (sub === 'pools' && craftingLoaded) { renderPoolsSourcePills(); loadPoolsBrowseList(); }
-      if (sub === 'bench' && craftingLoaded) loadBenchNativeList();
-    };
+    btn.onclick = () => switchCraftingSub(btn.dataset.csub);
   });
 
   $('btnSaveCraft').onclick = saveCrafting;
@@ -590,6 +597,9 @@ async function loadCrafting() {
   renderCraftingPools();
   updateCraftNormBadges();
   studioNav.baseline('crafting', () => readCraftingFormIntoDraft(false));
+  if (craftingActiveSub === 'synthesis') loadSynthNativeList();
+  else if (craftingActiveSub === 'pools') { renderPoolsSourcePills(); loadPoolsBrowseList(); }
+  else if (craftingActiveSub === 'bench') loadBenchNativeList();
 }
 
 function indexCraftMetaFromState(st) {
@@ -935,6 +945,9 @@ async function discardCrafting() {
   renderCraftingPools();
   updateCraftNormBadges();
   studioNav.baseline('crafting', () => readCraftingFormIntoDraft(false));
+  if (craftingActiveSub === 'synthesis') loadSynthNativeList();
+  else if (craftingActiveSub === 'pools') { renderPoolsSourcePills(); loadPoolsBrowseList(); }
+  else if (craftingActiveSub === 'bench') loadBenchNativeList();
 }
 
 async function saveCrafting() {
@@ -1666,5 +1679,6 @@ function renderCraftSimResults(data) {
 window.loadCrafting = loadCrafting;
 window.applyLangCrafting = applyLangCrafting;
 window.wireCraftingEvents = wireCraftingEvents;
+window.switchCraftingSub = switchCraftingSub;
 studioNav.register('crafting', { save: saveCrafting, discard: discardCrafting });
 })();

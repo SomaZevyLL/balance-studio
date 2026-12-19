@@ -380,13 +380,15 @@ const CHANCE_ROWS = [
   { key: 'rowStrongbox', tField: 'targetStrongbox', bField: 'boxStrongbox', rarity: 'strongbox' }
 ];
 
-function switchCosmSubtab(sub) {
-  cosmCurrentSub = sub;
-  document.querySelectorAll('#panelCosmetics .subtab').forEach(b => b.classList.toggle('active', b.dataset.csub === sub));
-  $('cosmSubDrops').classList.toggle('hidden', sub !== 'drops');
-  $('cosmSubPets').classList.toggle('hidden', sub !== 'pets');
-  $('cosmSubCollection').classList.toggle('hidden', sub !== 'collection');
-  if (sub === 'collection' && cosmSelectedAccount) loadAccountCollection();
+function switchCosmSubtab(sub, opts = {}) {
+  const valid = document.querySelector(`#panelCosmetics [data-csub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'drops';
+  cosmCurrentSub = valid;
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'cosmetics', valid);
+  document.querySelectorAll('#panelCosmetics .subtab').forEach(b => b.classList.toggle('active', b.dataset.csub === valid));
+  $('cosmSubDrops').classList.toggle('hidden', valid !== 'drops');
+  $('cosmSubPets').classList.toggle('hidden', valid !== 'pets');
+  $('cosmSubCollection').classList.toggle('hidden', valid !== 'collection');
+  if (valid === 'collection' && cosmSelectedAccount && !opts.skipLoad) loadAccountCollection();
 }
 
 function applyLangCosmetics() {
@@ -1074,4 +1076,5 @@ function wireCosmeticsEvents() {
 window.loadCosmetics = loadCosmetics;
 window.applyLangCosmetics = applyLangCosmetics;
 window.wireCosmeticsEvents = wireCosmeticsEvents;
+window.switchCosmSubtab = switchCosmSubtab;
 })();

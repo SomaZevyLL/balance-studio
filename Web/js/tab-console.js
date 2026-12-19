@@ -270,7 +270,7 @@ async function loadConsole(force) {
 async function conReloadMeta() {
   const version = ++conMetaVersion;
   const sel = $('conPlayer');
-  const wanted = sel.value || localStorage.getItem(CON_PLAYER_KEY) || '';
+  const wanted = sel.value || (typeof bsStorage !== 'undefined' ? bsStorage.get(CON_PLAYER_KEY) : '') || '';
   try {
     const r = await apiRequest('/api/console/meta?player=' + encodeURIComponent(wanted), { cache: 'no-store' }, () => version === conMetaVersion);
     if (version !== conMetaVersion) return;
@@ -302,7 +302,7 @@ function conRenderPlayers(wanted) {
   const match = players.find(p => p.name.toLowerCase() === (wanted || '').toLowerCase());
   if (!match) sel.prepend(new Option(CT().pick, ''));
   sel.value = match?.name || '';
-  if (match) localStorage.setItem(CON_PLAYER_KEY, sel.value);
+  if (match && typeof bsStorage !== 'undefined') bsStorage.set(CON_PLAYER_KEY, sel.value);
 }
 
 // ---- output -------------------------------------------------------------------------------------
@@ -590,13 +590,13 @@ function wireConsoleEvents() {
   const input = $('conInput');
   if (!input) return;
   conLoadHistory();
-  $('conEcho').checked = localStorage.getItem(CON_ECHO_KEY) !== '0';
-  $('conEcho').onchange = () => localStorage.setItem(CON_ECHO_KEY, $('conEcho').checked ? '1' : '0');
+  $('conEcho').checked = (typeof bsStorage !== 'undefined' ? bsStorage.get(CON_ECHO_KEY) : '1') !== '0';
+  $('conEcho').onchange = () => { if (typeof bsStorage !== 'undefined') bsStorage.set(CON_ECHO_KEY, $('conEcho').checked ? '1' : '0'); };
   $('btnConRefresh').onclick = () => { input.focus(); conReloadMeta(); };
   $('btnConClear').onclick = () => { $('conOutput').innerHTML = ''; input.focus(); };
   $('btnConSend').onclick = conExecute;
   $('conPlayer').onchange = async () => {
-    localStorage.setItem(CON_PLAYER_KEY, $('conPlayer').value);
+    if (typeof bsStorage !== 'undefined') bsStorage.set(CON_PLAYER_KEY, $('conPlayer').value);
     await conReloadMeta();
   };
 

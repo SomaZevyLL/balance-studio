@@ -632,7 +632,7 @@ const I18N = {
   }
 };
 
-let lang = localStorage.getItem('bs_lang') || 'ru';
+let lang = typeof bsStorage !== 'undefined' ? bsStorage.getLang() : 'ru';
 let gemModifiedCount = 0;
 let uniqueModifiedCount = 0;
 let studioChangesState = null;
@@ -1668,7 +1668,164 @@ function loadView(view, load, scope = view) {
   return task;
 }
 
-function switchTab(tab, requestedView) {
+const ADMIN_TAB_KEY = 'bs_admin_tab';
+const ADMIN_SUBTABS_KEY = 'bs_admin_subtabs';
+let adminRouteActivated = false;
+let initialAdminRoute = null;
+
+function resolveAdminRoute() {
+  const pages = [...document.querySelectorAll('main > section[data-page]')];
+  const pageMap = new Map(pages.map(p => [p.dataset.page, p]));
+  const viewToPage = new Map();
+  for (const p of pages) {
+    for (const v of p.querySelectorAll('[data-view]')) {
+      if (v.dataset.view) viewToPage.set(v.dataset.view, p.dataset.page);
+    }
+  }
+  const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : { hasUrlTab: false, hashRest: [] };
+  let tab = '';
+  let view = '';
+  let sub = '';
+  let fromUrl = false;
+
+  if (url.hasUrlTab) {
+    fromUrl = true;
+    if (pageMap.has(url.tab)) {
+      tab = url.tab;
+      const pageEl = pageMap.get(tab);
+      if (url.view && pageEl.querySelector(`[data-view="${CSS.escape(url.view)}"]`)) {
+        view = url.view;
+        sub = url.sub || url.hashRest[0] || '';
+      } else if (url.hashRest[0] && pageEl.querySelector(`[data-view="${CSS.escape(url.hashRest[0].toLowerCase())}"]`)) {
+        view = url.hashRest[0].toLowerCase();
+        sub = url.sub || url.hashRest[1] || '';
+      } else {
+        sub = url.sub || url.hashRest[0] || '';
+      }
+    } else if (viewToPage.has(url.tab)) {
+      tab = viewToPage.get(url.tab);
+      view = url.tab;
+      sub = url.sub || url.hashRest[0] || '';
+    } else {
+      tab = pageMap.has('gems') ? 'gems' : (pages[0]?.dataset.page || 'gems');
+      view = tab;
+    }
+  } else {
+    const savedTab = typeof bsStorage !== 'undefined' ? bsStorage.get(ADMIN_TAB_KEY) : null;
+    if (savedTab && pageMap.has(savedTab)) tab = savedTab;
+    else if (savedTab && viewToPage.has(savedTab)) { tab = viewToPage.get(savedTab); view = savedTab; }
+    else tab = pageMap.has('gems') ? 'gems' : (pages[0]?.dataset.page || 'gems');
+  }
+
+  const page = pageMap.get(tab);
+  if (!view) {
+    const savedView = typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab) : null;
+    if (savedView && page?.querySelector(`[data-view="${CSS.escape(savedView)}"]`)) {
+      view = savedView;
+    } else {
+      view = page?.querySelector('.view-btn')?.dataset.open || tab;
+    }
+  }
+  return { tab, view, sub, fromUrl };
+}
+
+function restoreAdminSubtabs(route, skipLoad = false) {
+  const getSaved = key => typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(ADMIN_SUBTABS_KEY, key) : null;
+  const pick = (explicit, saved, isValid, fallback) => {
+    if (explicit) return isValid(explicit) ? explicit : fallback;
+    if (saved && isValid(saved)) return saved;
+    return fallback;
+  };
+  const target = route || { tab: '', view: '', sub: '', fromUrl: false };
+  const optsFor = tab => ({ persist: false, skipLoad: skipLoad || target.tab !== tab });
+  const explicitFor = (tab, view) => {
+    if (!target.fromUrl || !target.sub) return '';
+    if (view && target.view === view) return target.sub;
+    if (!view && target.tab === tab) return target.sub;
+    return '';
+  };
+
+  if (typeof switchIdolSub === 'function') {
+    const val = pick(explicitFor('idols', 'idols'), getSaved('idols'), s => !!document.querySelector(`[data-isub="${CSS.escape(s)}"]`), 'scaling');
+    switchIdolSub(val, optsFor('idols'));
+  }
+  if (typeof switchLootSub === 'function') {
+    const val = pick(explicitFor('loot', 'loot'), getSaved('loot'), s => !!document.querySelector(`[data-lsub="${CSS.escape(s)}"]`), 'categories');
+    switchLootSub(val, false, optsFor('loot'));
+  }
+  if (typeof lootItemCat === 'string' && typeof setLootItemCat === 'function') {
+    const savedCat = getSaved('lootItemCat');
+    if (savedCat) setLootItemCat(savedCat, false);
+  }
+  if (typeof switchExcSub === 'function') {
+    const val = pick(explicitFor('loot', 'exciting'), getSaved('exciting'), s => !!document.querySelector(`[data-esub="${CSS.escape(s)}"]`), 'wellrolled');
+    switchExcSub(val, false, optsFor('loot'));
+  }
+  if (typeof switchGambaSubTab === 'function') {
+    const val = pick(explicitFor('gamba'), getSaved('gamba'), s => !!document.querySelector(`[data-gsub="${CSS.escape(s)}"]`), 'chance');
+    switchGambaSubTab(val, optsFor('gamba'));
+  }
+  if (typeof switchCosmSubtab === 'function') {
+    const val = pick(explicitFor('cosmetics'), getSaved('cosmetics'), s => !!document.querySelector(`#panelCosmetics [data-csub="${CSS.escape(s)}"]`), 'drops');
+    switchCosmSubtab(val, optsFor('cosmetics'));
+  }
+  if (typeof switchCraftingSub === 'function') {
+    const val = pick(explicitFor('crafting'), getSaved('crafting'), s => !!document.querySelector(`#panelCrafting [data-csub="${CSS.escape(s)}"]`), 'vaal');
+    switchCraftingSub(val, optsFor('crafting'));
+  }
+  if (typeof switchLeaguesSub === 'function') {
+    const val = pick(explicitFor('leagues'), getSaved('leagues'), s => !!document.querySelector(`#lgSubtabs [data-lgsub="${CSS.escape(s)}"]`), 'maps_core');
+    switchLeaguesSub(val, optsFor('leagues'));
+  }
+  if (typeof switchDifficultySubtab === 'function') {
+    const dVal = pick(explicitFor('difficulty'), getSaved('difficulty'), s => ['monsters', 'private_league'].includes(s), 'monsters');
+    const cVal = pick(explicitFor('campaign', 'campaign'), getSaved('campaign'), s => ['campaign', 'paragon'].includes(s), 'campaign');
+    switchDifficultySubtab(dVal, false);
+    switchDifficultySubtab(cVal, false);
+  }
+  if (typeof switchChallengesSub === 'function') {
+    const val = pick(explicitFor('challenges'), getSaved('challenges'), s => !!document.querySelector(`#panelChallenges [data-sub="${CSS.escape(s)}"]`), 'ladder');
+    switchChallengesSub(val, optsFor('challenges'));
+  }
+  if (typeof switchAccessSub === 'function') {
+    const val = pick(explicitFor('access'), getSaved('access'), s => !!document.querySelector(`#panelAccess > .bs-page-header [data-asub="${CSS.escape(s)}"]`), 'firewall');
+    switchAccessSub(val, optsFor('access'));
+  }
+  if (typeof switchConnMode === 'function') {
+    const val = pick('', getSaved('accessConnMode'), s => ['porthole', 'vpn'].includes(s), 'porthole');
+    switchConnMode(val, optsFor('access'));
+  }
+  if (typeof corePanel !== 'undefined' && typeof corePanel.setView === 'function') {
+    const val = pick(explicitFor('core'), getSaved('core'), s => ['check', 'content', 'mods'].includes(s), 'check');
+    corePanel.setView(val, false);
+  }
+}
+
+function preselectAdminRoute(route) {
+  const pages = [...document.querySelectorAll('main > section[data-page]')];
+  const page = pages.find(p => p.dataset.page === route.tab) || pages[0];
+  if (!page) return;
+  document.querySelectorAll('#studioHeader .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === page.dataset.page));
+  pages.forEach(p => p.classList.toggle('hidden', p !== page));
+  const validView = page.querySelector(`[data-view="${CSS.escape(route.view)}"]`) ? route.view : (page.querySelector('.view-btn')?.dataset.open || page.dataset.page);
+  page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === validView));
+  page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== validView));
+  restoreAdminSubtabs(route, true);
+}
+
+function activateAdminRouteAfterAuth() {
+  if (adminRouteActivated) return;
+  adminRouteActivated = true;
+  const route = initialAdminRoute || resolveAdminRoute();
+  loadGems();
+  if (!(route.tab === 'gems' && route.view === 'awakened')) loadPresetsForScope('gems');
+  switchTab(route.tab, route.view, { skipPersist: route.fromUrl, force: true });
+  if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'ladder') && typeof renderChallenges === 'function') {
+    renderChallenges();
+  }
+}
+
+function switchTab(tab, requestedView, opts = {}) {
   closeAllPresetPopovers();
   const previous = studioNav.currentView();
   const pages = [...document.querySelectorAll('main > section[data-page]')];
@@ -1678,18 +1835,23 @@ function switchTab(tab, requestedView) {
   if (previous && !samePage) studioNav.positions.set(previous, window.scrollY);
   document.querySelectorAll('#studioHeader .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   pages.forEach(p => p.classList.toggle('hidden', p !== page));
-  const view = requestedView || page.querySelector('.view-btn.active')?.dataset.open || tab;
+  const validRequested = requestedView && page.querySelector(`[data-view="${CSS.escape(requestedView)}"]`) ? requestedView : '';
+  const view = validRequested || page.querySelector('.view-btn.active')?.dataset.open || tab;
+  if (!opts.skipPersist && typeof bsStorage !== 'undefined') {
+    bsStorage.set(ADMIN_TAB_KEY, tab);
+    if (page.querySelector('.view-btn')) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab, view);
+  }
   const nextSignal = bsView(view);
   if (studioSignal !== nextSignal) {
     studioSignal = nextSignal;
     loadingViews.clear();
-  } else if (samePage && (tab === 'builder' || tab === 'core' || view === 'filter')) {
+  } else if (samePage && !opts.force && (tab === 'builder' || tab === 'core' || view === 'filter')) {
     return;
   }
-  if (requestedView || tab === 'loot') studioNav.positions.set(view, 0);
+  if (validRequested || tab === 'loot') studioNav.positions.set(view, 0);
   page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === view));
   page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== view));
-  studioNav.activate(view, previous, !!requestedView || tab === 'loot');
+  studioNav.activate(view, previous, !!validRequested || tab === 'loot');
   tab = view;
   if (tab === 'awakened' && !awkData) loadView(tab, loadAwakened, 'gems');
 
@@ -1847,7 +2009,7 @@ function initApp() {
   });
   $('langBtn').onclick = () => {
     lang = lang === 'ru' ? 'en' : 'ru';
-    localStorage.setItem('bs_lang', lang);
+    if (typeof bsStorage !== 'undefined') bsStorage.setLang(lang);
     applyLang();
   };
   $('btnCopyPatchHdr').onclick = copyPatchNotes;
@@ -1893,16 +2055,22 @@ function initApp() {
   if (typeof wireAccessEvents === 'function') wireAccessEvents();
   if (typeof wireConsoleEvents === 'function') wireConsoleEvents();
   applyLang();
+  initialAdminRoute = resolveAdminRoute();
+  preselectAdminRoute(initialAdminRoute);
+  window.addEventListener('hashchange', () => {
+    if (!adminRouteActivated) return;
+    const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : null;
+    if (!url?.hasUrlTab) return;
+    const route = resolveAdminRoute();
+    restoreAdminSubtabs(route, false);
+    switchTab(route.tab, route.view, { skipPersist: true, force: route.tab === 'core' });
+  });
   if (typeof checkAuthStatus === 'function') {
     checkAuthStatus().then(st => {
       updateAuthUI(st);
-      if (st.authorized) {
-        loadGems();
-        loadPresetsForScope('gems');
-      }
+      if (st.authorized) activateAdminRouteAfterAuth();
     });
   } else {
-    loadGems();
-    loadPresetsForScope('gems');
+    activateAdminRouteAfterAuth();
   }
 }

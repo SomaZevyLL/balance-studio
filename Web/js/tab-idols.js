@@ -458,11 +458,13 @@ async function discardIdols() {
   studioNav.baseline('idols');
 }
 
-function switchIdolSub(sub) {
-  document.querySelectorAll('[data-isub]').forEach(b => b.classList.toggle('active', b.dataset.isub === sub));
-  $('idolSubScaling').classList.toggle('hidden', sub !== 'scaling');
-  $('idolSubMods').classList.toggle('hidden', sub !== 'mods');
-  $('idolSubUniques').classList.toggle('hidden', sub !== 'uniques');
+function switchIdolSub(sub, opts = {}) {
+  const valid = document.querySelector(`[data-isub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'scaling';
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'idols', valid);
+  document.querySelectorAll('[data-isub]').forEach(b => b.classList.toggle('active', b.dataset.isub === valid));
+  $('idolSubScaling').classList.toggle('hidden', valid !== 'scaling');
+  $('idolSubMods').classList.toggle('hidden', valid !== 'mods');
+  $('idolSubUniques').classList.toggle('hidden', valid !== 'uniques');
 }
 
 function wireIdolsEvents() {

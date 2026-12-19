@@ -480,14 +480,16 @@ function setAccessConfig(data) {
   studioNav.baseline('access');
 }
 
-function switchAccessSub(sub) {
-  accessSub = sub;
-  document.querySelectorAll('#panelAccess > .bs-page-header .subtab').forEach(b => b.classList.toggle('active', b.dataset.asub === sub));
-  $('aSubFirewall').classList.toggle('hidden', sub !== 'firewall');
-  $('aSubWeb').classList.toggle('hidden', sub !== 'web');
-  $('aSubConnect').classList.toggle('hidden', sub !== 'connect');
-  $('aSubStash').classList.toggle('hidden', sub !== 'stash');
-  if (sub === 'stash' && !stashMeta) loadStashMeta();
+function switchAccessSub(sub, opts = {}) {
+  const valid = document.querySelector(`#panelAccess > .bs-page-header [data-asub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'firewall';
+  accessSub = valid;
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'access', valid);
+  document.querySelectorAll('#panelAccess > .bs-page-header .subtab').forEach(b => b.classList.toggle('active', b.dataset.asub === valid));
+  $('aSubFirewall').classList.toggle('hidden', valid !== 'firewall');
+  $('aSubWeb').classList.toggle('hidden', valid !== 'web');
+  $('aSubConnect').classList.toggle('hidden', valid !== 'connect');
+  $('aSubStash').classList.toggle('hidden', valid !== 'stash');
+  if (valid === 'stash' && !stashMeta && !opts.skipLoad) loadStashMeta();
 }
 
 function renderAccessAll() {
@@ -737,12 +739,14 @@ function renderDetectedIps() {
   });
 }
 
-function switchConnMode(mode) {
-  accessConnMode = mode;
+function switchConnMode(mode, opts = {}) {
+  const valid = mode === 'vpn' ? 'vpn' : 'porthole';
+  accessConnMode = valid;
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'accessConnMode', valid);
   renderConnectGuide();
-  document.querySelectorAll('#aSubConnect [data-cmode]').forEach(b => b.classList.toggle('active', b.dataset.cmode === mode));
-  $('aConnPortholePane').classList.toggle('hidden', mode !== 'porthole');
-  $('aConnVpnPane').classList.toggle('hidden', mode !== 'vpn');
+  document.querySelectorAll('#aSubConnect [data-cmode]').forEach(b => b.classList.toggle('active', b.dataset.cmode === valid));
+  $('aConnPortholePane').classList.toggle('hidden', valid !== 'porthole');
+  $('aConnVpnPane').classList.toggle('hidden', valid !== 'vpn');
 }
 
 function buildConnectTexts() {
@@ -1557,7 +1561,10 @@ function wireAccessEvents() {
     if (lastAuthStatus?.unavailable) {
       const status = await checkAuthStatus();
       updateAuthUI(status);
-      if (status.authorized) { loadGems(); loadPresetsForScope('gems'); }
+      if (status.authorized) {
+        if (typeof activateAdminRouteAfterAuth === 'function') activateAdminRouteAfterAuth();
+        else { loadGems(); loadPresetsForScope('gems'); }
+      }
       return;
     }
     const pw = $('authPassInput').value || '';
@@ -1574,7 +1581,10 @@ function wireAccessEvents() {
     $('authPassInput').value = '';
     const st = await checkAuthStatus();
     updateAuthUI(st);
-    if (st.authorized && !currentGemDetail) { loadGems(); loadPresetsForScope('gems'); }
+    if (st.authorized) {
+      if (typeof activateAdminRouteAfterAuth === 'function') activateAdminRouteAfterAuth();
+      else if (!currentGemDetail) { loadGems(); loadPresetsForScope('gems'); }
+    }
   };
   $('btnAuthSubmit').onclick = doLogin;
   $('authPassInput').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
