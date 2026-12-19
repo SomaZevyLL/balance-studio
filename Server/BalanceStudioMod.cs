@@ -10,6 +10,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     IdolBalanceHooks? _idolHooks;
     IdolSystemService? _idolSystem;
     LootBalanceHooks? _lootHooks;
+    FullStackDropsEngine? _fullStackDrops;
     ExcitingHooks? _excitingHooks;
     GambaHooks? _gambaHooks;
     CosmeticsDropsEngine? _cosmeticsDrops;
@@ -68,6 +69,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _lootHooks = new LootBalanceHooks(state, lootCatalog, uniqueCatalog, mod.Log);
         mod.Lifetime.Own(_lootHooks);
         _lootHooks.Register(id);
+
+        _fullStackDrops = new FullStackDropsEngine(state, mod.Log);
+        mod.Lifetime.Own(_fullStackDrops);
+        _fullStackDrops.Register(id);
 
         _excitingHooks = new ExcitingHooks(state, mod.Log);
         mod.Lifetime.Own(_excitingHooks);
@@ -883,6 +888,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _cosmeticsDrops = null;
         _excitingHooks?.Dispose();
         _excitingHooks = null;
+        _fullStackDrops?.Dispose();
+        _fullStackDrops = null;
         _lootHooks?.Dispose();
         _lootHooks = null;
         _idolSystem?.Dispose();

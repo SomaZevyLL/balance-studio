@@ -96,6 +96,64 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "POST" && path == "/api/loot/fullstack/save")
+        {
+            FullStackDropsConfig? req;
+            try { req = await ReadJsonAsync<FullStackDropsConfig>(ctx).ConfigureAwait(false); }
+            catch (System.Text.Json.JsonException) { req = null; }
+            if (req is null)
+            {
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid_payload", Error = "Invalid payload" }).ConfigureAwait(false);
+                return true;
+            }
+            var invalid = new List<string>();
+            if (req.Overrides is not null)
+            {
+                foreach (var (rawKey, rawVal) in req.Overrides)
+                {
+                    if (string.IsNullOrWhiteSpace(rawKey)) continue;
+                    string key = rawKey.Trim();
+                    int limit = string.Equals(key, "Gold", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(key, ItemDrops.GoldId, StringComparison.OrdinalIgnoreCase)
+                        ? FullStackDropsConfig.MaxGoldStack
+                        : FullStackDropsConfig.MaxItemStack;
+                    if (!FullStackDropsConfig.TryParseOverride(rawVal, out _, limit))
+                        invalid.Add(key);
+                }
+            }
+            if (invalid.Count > 0)
+            {
+                await WriteJsonAsync(ctx, 400, new
+                {
+                    Ok = false,
+                    Code = "invalid_fullstack_override",
+                    InvalidOverrides = invalid,
+                    Error = "Invalid override rule syntax: " + string.Join(", ", invalid),
+                }).ConfigureAwait(false);
+                return true;
+            }
+            _state.SetFullStackDropsConfig(req);
+            await WriteJsonAsync(ctx, 200, new
+            {
+                Ok = true,
+                Version = _state.Version,
+                FullStackDrops = _state.Current.Loot.FullStackDrops,
+            }).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "POST" && path == "/api/loot/fullstack/reset")
+        {
+            _state.SetFullStackDropsConfig(new FullStackDropsConfig());
+            await WriteJsonAsync(ctx, 200, new
+            {
+                Ok = true,
+                Version = _state.Version,
+                FullStackDrops = _state.Current.Loot.FullStackDrops,
+            }).ConfigureAwait(false);
+            return true;
+        }
+
         if (method == "GET" && path == "/api/loot/tier-preview")
         {
             static double ParseD(string? s, double def) =>

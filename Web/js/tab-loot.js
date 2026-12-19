@@ -14,7 +14,17 @@ let lootCatalogTotal = 0;
 const lootSearchRequests = latestRequest();
 const lootTierRequests = latestRequest();
 let lootDangerMods = {};
+let lootFsOverrides = {};
 let lootTierPreviewData = null;
+
+const LOOT_FS_GROUPS = [
+  { key: 'currency', max: 65535 },
+  { key: 'divCards', max: 65535 },
+  { key: 'fragments', max: 65535 },
+  { key: 'mapFragments', max: 65535 },
+  { key: 'gold', max: 65535 },
+  { key: 'azurite', max: 1000000 }
+];
 
 const LOOT_UI_I18N = {
   ru: {
@@ -54,7 +64,47 @@ const LOOT_UI_I18N = {
     liveFormula: 'Глобальные × Профиль монстра × Бонус за аффиксы',
     globalFormulaTitle: 'Как работают множители',
     globalFormulaBody: 'Итог = Глобальный × Профиль монстра × Бонус за аффиксы. 1.0 — стандартная игра, 0 — отключить дроп.',
-    globalCmdHint: 'Проверка активных множителей в игре: /bs_loot_info'
+    globalCmdHint: 'Проверка активных множителей в игре: /bs_loot_info',
+    fsTitle: 'Полные стаки при дропе',
+    fsHelp: 'Шанс выпадения полным стаком, фиксом или диапазоном по группам (по умолчанию всё выключено).',
+    fsSave: 'Сохранить',
+    fsReset: 'Сбросить',
+    fsColGroup: 'Группа',
+    fsColMode: 'Режим',
+    fsColChance: 'Шанс %',
+    fsColAmount: 'Размер стака',
+    fsModeFull: 'Полный стак',
+    fsModeFullAz: 'Выкл. / Без изм.',
+    fsModeFixed: 'Фиксированный',
+    fsModeRandom: 'Случайный (мин–макс)',
+    fsChanceNa: 'каждый дроп',
+    fsMaxStackLbl: 'до MaxStack',
+    fsGoldCapLbl: '65 535 (лимит ushort)',
+    fsAzOffLbl: 'без изменений',
+    fsOvTitle: 'Точечные правила по имени предмета',
+    fsOvHelp: 'Формат: шанс [full|fixed N|random A-B]. Пример: 50, 100 full, 100 fixed 10, 30 random 5-15, 0 (не менять).',
+    fsOvNamePh: 'Имя предмета (напр. Chaos Orb)',
+    fsOvRulePh: 'Правило (напр. 100 fixed 10)',
+    fsOvAdd: 'Добавить',
+    fsOvEmpty: 'Точечных правил нет — действуют настройки групп.',
+    fsOvExcluded: 'исключён',
+    fsOvBadInput: 'Укажите имя предмета и корректное правило (например: 50, 100 full, 100 fixed 10, 30 random 5-15, 0).',
+    fsNote: 'Защиты: золото жёстко ограничено 1–65 535 и может задаваться точно через fixed/random; остальные стаки никогда не уменьшаются и не превышают MaxStack. Флаконы, квестовые и нестакаемые предметы игнорируются. Азурит применяется к приросту баланса Delve при сборе осколков.',
+    fsSaved: 'Правила полных стаков сохранены!',
+    fsResetDone: 'Правила полных стаков сброшены в ваниль.',
+    fsResetConfirm: 'Сбросить все правила полных стаков в ваниль?',
+    fsGrp_currency: 'Валюта',
+    fsGrpHint_currency: 'Сферы, свитки, осколки, сущности, фоссилы, резонаторы, предзнаменования',
+    fsGrp_divCards: 'Гадальные карты',
+    fsGrpHint_divCards: 'Все стакаемые гадальные карты',
+    fsGrp_fragments: 'Фрагменты и скарабеи',
+    fsGrpHint_fragments: 'Скарабеи, сферы Делириума, осколки Симулякрума/Разлома/Легиона, эмблемы',
+    fsGrp_mapFragments: 'Фрагменты карт и ключи боссов',
+    fsGrpHint_mapFragments: 'Vaal, Shaper, Elder, Sirus, Maven, uber-фрагменты, ключи',
+    fsGrp_gold: 'Золото',
+    fsGrpHint_gold: 'Ограничение 1–65 535 (ushort), режимы fixed или random задают итог',
+    fsGrp_azurite: 'Азурит (Delve)',
+    fsGrpHint_azurite: 'Прирост при сборе осколков Delve (fixed с шансом или random min–max)'
   },
   en: {
     subGlobal: 'Global Multipliers',
@@ -93,7 +143,47 @@ const LOOT_UI_I18N = {
     liveFormula: 'Global × Monster Profile × Affix Bonus',
     globalFormulaTitle: 'How multipliers stack',
     globalFormulaBody: 'Final = Global × Monster profile × Affix bonus. 1.0 is vanilla, 0 disables drops.',
-    globalCmdHint: 'Check active multipliers in-game: /bs_loot_info'
+    globalCmdHint: 'Check active multipliers in-game: /bs_loot_info',
+    fsTitle: 'Full Stack Drops',
+    fsHelp: 'Chance to drop full stacks, a fixed count, or a random range per group (all off by default).',
+    fsSave: 'Save',
+    fsReset: 'Reset',
+    fsColGroup: 'Group',
+    fsColMode: 'Mode',
+    fsColChance: 'Chance %',
+    fsColAmount: 'Stack Size',
+    fsModeFull: 'Full Stack',
+    fsModeFullAz: 'Off / Unchanged',
+    fsModeFixed: 'Fixed',
+    fsModeRandom: 'Random (min–max)',
+    fsChanceNa: 'every drop',
+    fsMaxStackLbl: 'up to MaxStack',
+    fsGoldCapLbl: '65,535 (ushort cap)',
+    fsAzOffLbl: 'unchanged',
+    fsOvTitle: 'Per-Item Overrides',
+    fsOvHelp: 'Format: chance [full|fixed N|random A-B]. Example: 50, 100 full, 100 fixed 10, 30 random 5-15, 0 (never change).',
+    fsOvNamePh: 'Item name (e.g. Chaos Orb)',
+    fsOvRulePh: 'Rule (e.g. 100 fixed 10)',
+    fsOvAdd: 'Add',
+    fsOvEmpty: 'No per-item overrides — group rules apply.',
+    fsOvExcluded: 'excluded',
+    fsOvBadInput: 'Enter an item name and valid rule (e.g. 50, 100 full, 100 fixed 10, 30 random 5-15, 0).',
+    fsNote: 'Safety guards: gold is strictly clamped to 1–65,535 and may be overridden directly by fixed/random; non-gold stacks are never reduced and never exceed MaxStack. Flasks, quest items, and non-stackables are ignored. Azurite applies to Delve balance gains when shards are collected.',
+    fsSaved: 'Full Stack Drops rules saved!',
+    fsResetDone: 'Full Stack Drops rules reset to vanilla.',
+    fsResetConfirm: 'Reset all Full Stack Drops rules to vanilla?',
+    fsGrp_currency: 'Currency',
+    fsGrpHint_currency: 'Orbs, scrolls, shards, essences, fossils, resonators, omens',
+    fsGrp_divCards: 'Divination Cards',
+    fsGrpHint_divCards: 'All stackable divination cards',
+    fsGrp_fragments: 'Fragments & Scarabs',
+    fsGrpHint_fragments: 'Scarabs, Delirium orbs, Simulacrum/Breach/Legion splinters, emblems',
+    fsGrp_mapFragments: 'Map Fragments & Boss Keys',
+    fsGrpHint_mapFragments: 'Vaal, Shaper, Elder, Sirus, Maven, uber fragments, keys',
+    fsGrp_gold: 'Gold',
+    fsGrpHint_gold: 'Clamped to 1–65,535 (ushort); fixed/random sets the resulting pile',
+    fsGrp_azurite: 'Azurite (Delve)',
+    fsGrpHint_azurite: 'Delve shard pickup gain (fixed with chance or random min–max)'
   }
 };
 
@@ -114,7 +204,8 @@ const LOOT_SVG = {
   scarab: lootSvg('<ellipse cx="12" cy="13" rx="5" ry="6.5"/><path d="M12 6.5V4M8 9l-3-2M16 9l3-2M7 14H4M20 14h-3M8.5 18l-2.5 2M15.5 18l2.5 2"/>'),
   unique: lootSvg('<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>'),
   sim: lootSvg('<polygon points="6 4 20 12 6 20 6 4"/>'),
-  info: lootSvg('<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>')
+  info: lootSvg('<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>'),
+  stacks: lootSvg('<ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/>')
 };
 
 const LOOT_CURRENCY_ART = {
@@ -374,6 +465,23 @@ function applyLangLoot() {
     btn.setAttribute('aria-label', ltu.resetParam);
   });
 
+  // Full Stack Drops
+  $('lblLootFsTitle').textContent = ltu.fsTitle;
+  $('hlpLootFs').textContent = ltu.fsHelp;
+  $('btnSaveFullStack').textContent = ltu.fsSave;
+  $('btnResetFullStack').textContent = ltu.fsReset;
+  $('lblLootFsColGroup').textContent = ltu.fsColGroup;
+  $('lblLootFsColMode').textContent = ltu.fsColMode;
+  $('lblLootFsColChance').textContent = ltu.fsColChance;
+  $('lblLootFsColAmount').textContent = ltu.fsColAmount;
+  $('lblLootFsOvTitle').textContent = ltu.fsOvTitle;
+  $('hlpLootFsOv').textContent = ltu.fsOvHelp;
+  $('lFsOvName').placeholder = ltu.fsOvNamePh;
+  $('lFsOvRule').placeholder = ltu.fsOvRulePh;
+  $('btnAddFsOv').textContent = ltu.fsOvAdd;
+  $('hlpLootFsNote').textContent = ltu.fsNote;
+  applyLangFullStackRows();
+
   // Sub 3
   $('lblLItemsTitle').textContent = t.lItemsTitle;
   $('hlpLItems').textContent = t.lItemsHlp;
@@ -458,6 +566,8 @@ function fillLootInputs(cfg) {
   $('lAffixCards').value = Math.round((aff.cardsPerAffix ?? 0) * 1000) / 10;
   $('lAffixScarabs').value = Math.round((aff.scarabsPerAffix ?? 0) * 1000) / 10;
   lootDangerMods = { ...(aff.dangerousMods || {}) };
+  const fs = cfg.fullStackDrops || {};
+  lootFsOverrides = { ...(fs.overrides || {}) };
 
   const tb = cfg.tierBoosts || {};
   $('lTierCurrThresh').value = tb.rareCurrency?.maxBaseWeight ?? 5;
@@ -474,6 +584,8 @@ function fillLootInputs(cfg) {
   renderLootDangerMods();
   renderLootChestsGrid();
   renderLootGlobalAndKinds();
+  renderFullStackGrid(cfg.fullStackDrops || {});
+  renderFullStackOverrides();
   renderTierPresets();
   updateTierHighlights();
   renderLootCalculator();
@@ -560,6 +672,238 @@ function updateLootCardBadges() {
   };
   syncGroupBtn('btnResetLootGlobal', ['lGQty', 'lGRar', 'lGGold', 'lGMaps']);
   syncGroupBtn('btnResetLootKinds', ['lKCurr', 'lKGems', 'lKFlasks', 'lKEquip', 'lKCards', 'lKScarabs']);
+  updateFullStackCardState();
+}
+
+function parseFullStackOverrideJs(raw, maxLimit = 65535) {
+  const s = String(raw ?? '').trim().replace(/[–—]/g, '-');
+  if (!s) return null;
+  const tok = s.split(/\s+/);
+  const chanceRaw = tok[0].replace(/%$/, '').replace(/,/g, '.');
+  const chance = Number(chanceRaw);
+  if (!Number.isFinite(chance) || chance < 0 || chance > 100) return null;
+  const c = Math.round(chance * 100) / 100;
+  if (tok.length === 1) return { chance: c, mode: 'full' };
+  const mode = tok[1].toLowerCase();
+  if (mode === 'full') return tok.length === 2 ? { chance: c, mode: 'full' } : null;
+  if (mode === 'fixed') {
+    if (tok.length !== 3 || !/^\d+$/.test(tok[2])) return null;
+    const n = Number(tok[2]);
+    if (!Number.isInteger(n) || n <= 0) return null;
+    return { chance: c, mode: 'fixed', fixed: Math.min(n, maxLimit) };
+  }
+  if (mode === 'random') {
+    const rest = tok.slice(2).join('');
+    const parts = rest.split('-').filter(Boolean);
+    if (parts.length !== 2 || !/^\d+$/.test(parts[0]) || !/^\d+$/.test(parts[1])) return null;
+    let a = Number(parts[0]), b = Number(parts[1]);
+    if (!Number.isInteger(a) || !Number.isInteger(b) || a <= 0 || b <= 0) return null;
+    a = Math.min(a, maxLimit);
+    b = Math.min(b, maxLimit);
+    if (a > b) [a, b] = [b, a];
+    return { chance: c, mode: 'random', min: a, max: b };
+  }
+  return null;
+}
+
+function formatFullStackOverrideJs(p) {
+  if (!p) return '';
+  if (p.chance <= 0) return '0';
+  if (p.mode === 'fixed') return `${p.chance} fixed ${p.fixed}`;
+  if (p.mode === 'random') return `${p.chance} random ${p.min}-${p.max}`;
+  return `${p.chance} full`;
+}
+
+function renderFullStackGrid(fsCfg = {}) {
+  const ltu = LTU();
+  const host = $('lootFsGrid');
+  if (!host) return;
+  host.innerHTML = LOOT_FS_GROUPS.map(({ key, max }) => {
+    const r = fsCfg[key] || {};
+    const mode = r.mode === 'fixed' || r.mode === 'random' ? r.mode : 'full';
+    const chance = Number.isFinite(Number(r.chancePct)) ? Number(r.chancePct) : 0;
+    const fixed = Number.isFinite(Number(r.fixedCount)) && Number(r.fixedCount) >= 1 ? Math.round(Number(r.fixedCount)) : 1;
+    const min = Number.isFinite(Number(r.minCount)) && Number(r.minCount) >= 1 ? Math.round(Number(r.minCount)) : 1;
+    const maxV = Number.isFinite(Number(r.maxCount)) && Number(r.maxCount) >= 1 ? Math.round(Number(r.maxCount)) : 1;
+    const fullOptLbl = key === 'azurite' ? ltu.fsModeFullAz : ltu.fsModeFull;
+    const fullDesc = key === 'gold' ? ltu.fsGoldCapLbl : (key === 'azurite' ? ltu.fsAzOffLbl : ltu.fsMaxStackLbl);
+    return `<div class="loot-fs-row" data-fs-row="${key}">
+      <div class="loot-fs-grp">
+        <span class="loot-fs-grp-name" data-fs-name="${key}">${esc(ltu['fsGrp_' + key])}</span>
+        <span class="loot-fs-grp-hint" data-fs-hint="${key}">${esc(ltu['fsGrpHint_' + key])}</span>
+      </div>
+      <select data-fs-mode="${key}" aria-label="${esc(ltu['fsGrp_' + key])}">
+        <option value="full" ${mode === 'full' ? 'selected' : ''}>${esc(fullOptLbl)}</option>
+        <option value="fixed" ${mode === 'fixed' ? 'selected' : ''}>${esc(ltu.fsModeFixed)}</option>
+        <option value="random" ${mode === 'random' ? 'selected' : ''}>${esc(ltu.fsModeRandom)}</option>
+      </select>
+      <div data-fs-chance-wrap="${key}">
+        <input type="number" class="input-sm" min="0" max="100" step="0.5" data-fs-chance="${key}" value="${chance}" ${mode === 'random' ? 'hidden' : ''} aria-label="${esc(ltu['fsGrp_' + key] + ' %')}">
+        <span class="loot-fs-chance-na" data-fs-na="${key}" ${mode === 'random' ? '' : 'hidden'}>${esc(ltu.fsChanceNa)}</span>
+      </div>
+      <div class="loot-fs-amt" data-fs-amt="${key}">
+        <span class="loot-fs-full-lbl" data-fs-full-lbl="${key}" ${mode === 'full' ? '' : 'hidden'}>${esc(fullDesc)}</span>
+        <input type="number" class="input-sm" min="1" max="${max}" step="1" data-fs-fixed="${key}" value="${fixed}" ${mode === 'fixed' ? '' : 'hidden'} aria-label="${esc(ltu['fsGrp_' + key] + ' N')}">
+        <input type="number" class="input-sm" min="1" max="${max}" step="1" data-fs-min="${key}" value="${min}" ${mode === 'random' ? '' : 'hidden'} aria-label="${esc(ltu['fsGrp_' + key] + ' min')}">
+        <span class="loot-fs-dash" data-fs-dash="${key}" ${mode === 'random' ? '' : 'hidden'}>–</span>
+        <input type="number" class="input-sm" min="1" max="${max}" step="1" data-fs-max="${key}" value="${maxV}" ${mode === 'random' ? '' : 'hidden'} aria-label="${esc(ltu['fsGrp_' + key] + ' max')}">
+      </div>
+      <button type="button" class="btn sm loot-row-reset" data-fs-reset="${key}" title="${esc(ltu.resetParam)}" aria-label="${esc(ltu.resetParam)}" hidden>↺</button>
+    </div>`;
+  }).join('');
+
+  host.querySelectorAll('[data-fs-mode]').forEach(sel => {
+    sel.onchange = () => {
+      syncFullStackRowVisibility(sel.dataset.fsMode);
+      updateFullStackCardState();
+    };
+  });
+  host.querySelectorAll('input[type="number"]').forEach(inp => {
+    inp.addEventListener('input', () => updateFullStackCardState());
+  });
+  host.querySelectorAll('[data-fs-reset]').forEach(btn => {
+    btn.onclick = () => {
+      const k = btn.dataset.fsReset;
+      const sel = host.querySelector(`[data-fs-mode="${k}"]`);
+      const ch = host.querySelector(`[data-fs-chance="${k}"]`);
+      const fx = host.querySelector(`[data-fs-fixed="${k}"]`);
+      const mn = host.querySelector(`[data-fs-min="${k}"]`);
+      const mx = host.querySelector(`[data-fs-max="${k}"]`);
+      if (sel) sel.value = 'full';
+      if (ch) ch.value = '0';
+      if (fx) fx.value = '1';
+      if (mn) mn.value = '1';
+      if (mx) mx.value = '1';
+      syncFullStackRowVisibility(k);
+      updateFullStackCardState();
+    };
+  });
+  updateFullStackCardState();
+}
+
+function syncFullStackRowVisibility(key) {
+  const host = $('lootFsGrid');
+  if (!host) return;
+  const sel = host.querySelector(`[data-fs-mode="${key}"]`);
+  const mode = sel?.value || 'full';
+  const ch = host.querySelector(`[data-fs-chance="${key}"]`);
+  const na = host.querySelector(`[data-fs-na="${key}"]`);
+  const fullLbl = host.querySelector(`[data-fs-full-lbl="${key}"]`);
+  const fx = host.querySelector(`[data-fs-fixed="${key}"]`);
+  const mn = host.querySelector(`[data-fs-min="${key}"]`);
+  const dash = host.querySelector(`[data-fs-dash="${key}"]`);
+  const mx = host.querySelector(`[data-fs-max="${key}"]`);
+  if (ch) ch.hidden = mode === 'random';
+  if (na) na.hidden = mode !== 'random';
+  if (fullLbl) fullLbl.hidden = mode !== 'full';
+  if (fx) fx.hidden = mode !== 'fixed';
+  if (mn) mn.hidden = mode !== 'random';
+  if (dash) dash.hidden = mode !== 'random';
+  if (mx) mx.hidden = mode !== 'random';
+}
+
+function applyLangFullStackRows() {
+  const ltu = LTU();
+  const host = $('lootFsGrid');
+  if (!host) return;
+  LOOT_FS_GROUPS.forEach(({ key }) => {
+    const nm = host.querySelector(`[data-fs-name="${key}"]`);
+    const ht = host.querySelector(`[data-fs-hint="${key}"]`);
+    if (nm) nm.textContent = ltu['fsGrp_' + key];
+    if (ht) ht.textContent = ltu['fsGrpHint_' + key];
+    const sel = host.querySelector(`[data-fs-mode="${key}"]`);
+    if (sel) {
+      sel.setAttribute('aria-label', ltu['fsGrp_' + key]);
+      const oFull = sel.querySelector('option[value="full"]');
+      const oFix = sel.querySelector('option[value="fixed"]');
+      const oRnd = sel.querySelector('option[value="random"]');
+      if (oFull) oFull.textContent = key === 'azurite' ? ltu.fsModeFullAz : ltu.fsModeFull;
+      if (oFix) oFix.textContent = ltu.fsModeFixed;
+      if (oRnd) oRnd.textContent = ltu.fsModeRandom;
+    }
+    const na = host.querySelector(`[data-fs-na="${key}"]`);
+    if (na) na.textContent = ltu.fsChanceNa;
+    const fl = host.querySelector(`[data-fs-full-lbl="${key}"]`);
+    if (fl) fl.textContent = key === 'gold' ? ltu.fsGoldCapLbl : (key === 'azurite' ? ltu.fsAzOffLbl : ltu.fsMaxStackLbl);
+    const rst = host.querySelector(`[data-fs-reset="${key}"]`);
+    if (rst) { rst.title = ltu.resetParam; rst.setAttribute('aria-label', ltu.resetParam); }
+  });
+  renderFullStackOverrides();
+  updateFullStackCardState();
+}
+
+function renderFullStackOverrides() {
+  const el = $('lFsOvList');
+  if (!el) return;
+  const ltu = LTU();
+  const keys = Object.keys(lootFsOverrides);
+  if (keys.length === 0) {
+    el.innerHTML = `<span class="loot-danger-empty">${esc(ltu.fsOvEmpty)}</span>`;
+    return;
+  }
+  el.innerHTML = keys.map(k => {
+    const rule = String(lootFsOverrides[k] ?? '');
+    const isZero = rule === '0';
+    const cls = isZero ? 'loot-fs-ov-chip-zero' : 'loot-fs-ov-chip-rule';
+    const lbl = isZero ? `0 (${ltu.fsOvExcluded})` : rule;
+    return `<span class="danger-chip">
+      <span>${esc(k)}</span>
+      <strong class="${cls}">${esc(lbl)}</strong>
+      <button type="button" data-del-fsov="${esc(k)}">×</button>
+    </span>`;
+  }).join('');
+  el.querySelectorAll('[data-del-fsov]').forEach(btn => {
+    btn.onclick = () => {
+      delete lootFsOverrides[btn.dataset.delFsov];
+      renderFullStackOverrides();
+      updateFullStackCardState();
+    };
+  });
+}
+
+function collectFullStackConfig() {
+  const host = $('lootFsGrid');
+  const out = { overrides: { ...lootFsOverrides } };
+  LOOT_FS_GROUPS.forEach(({ key, max }) => {
+    const mode = host?.querySelector(`[data-fs-mode="${key}"]`)?.value || 'full';
+    const chVal = host?.querySelector(`[data-fs-chance="${key}"]`)?.valueAsNumber;
+    const fxVal = host?.querySelector(`[data-fs-fixed="${key}"]`)?.valueAsNumber;
+    const mnVal = host?.querySelector(`[data-fs-min="${key}"]`)?.valueAsNumber;
+    const mxVal = host?.querySelector(`[data-fs-max="${key}"]`)?.valueAsNumber;
+    const chancePct = Number.isFinite(chVal) ? Math.max(0, Math.min(100, chVal)) : 0;
+    const fixedCount = Number.isFinite(fxVal) ? Math.max(1, Math.min(max, Math.round(fxVal))) : 1;
+    let minCount = Number.isFinite(mnVal) ? Math.max(1, Math.min(max, Math.round(mnVal))) : 1;
+    let maxCount = Number.isFinite(mxVal) ? Math.max(1, Math.min(max, Math.round(mxVal))) : 1;
+    if (minCount > maxCount) [minCount, maxCount] = [maxCount, minCount];
+    out[key] = { chancePct, mode, fixedCount, minCount, maxCount };
+  });
+  return out;
+}
+
+function updateFullStackCardState() {
+  const host = $('lootFsGrid');
+  const card = $('lootFullStackCard');
+  const badge = $('lootFsBadge');
+  const rstAll = $('btnResetFullStack');
+  if (!host) return;
+  let active = 0;
+  LOOT_FS_GROUPS.forEach(({ key }) => {
+    const mode = host.querySelector(`[data-fs-mode="${key}"]`)?.value || 'full';
+    const ch = Number(host.querySelector(`[data-fs-chance="${key}"]`)?.value ?? 0);
+    const isAct = mode === 'random' || (Number.isFinite(ch) && ch > 0);
+    if (isAct) active++;
+    host.querySelector(`[data-fs-row="${key}"]`)?.classList.toggle('is-modified', isAct);
+    const rst = host.querySelector(`[data-fs-reset="${key}"]`);
+    if (rst) rst.hidden = !isAct;
+  });
+  const total = active + Object.keys(lootFsOverrides).length;
+  if (card) card.classList.toggle('is-changed', total > 0);
+  if (badge) {
+    const t = T();
+    badge.className = `badge ${total > 0 ? 'ok' : ''}`;
+    badge.textContent = total > 0 ? t.lStatusActiveN(total) : t.lStatusVanilla;
+  }
+  if (rstAll) rstAll.disabled = total === 0;
 }
 
 function wireMultFieldGroup(container) {
@@ -1030,7 +1374,8 @@ function collectLootConfig() {
       rareCards: { maxBaseWeight: numOr('lTierCardThresh', 100), multiplier: numOr('lTierCardMult', 1) },
       rareScarabs: { maxBaseWeight: numOr('lTierScarabThresh', 100), multiplier: numOr('lTierScarabMult', 1) },
       rareUniques: { maxBaseWeight: numOr('lTierUniqThresh', 0.02), multiplier: numOr('lTierUniqMult', 1) }
-    }
+    },
+    fullStackDrops: collectFullStackConfig()
   };
 }
 
@@ -1553,6 +1898,55 @@ function wireLootEvents() {
       if (e.key === 'Enter') $('btnAddDangerMod').click();
     });
   });
+
+  $('btnAddFsOv').onclick = () => {
+    const name = $('lFsOvName').value.trim();
+    const rawRule = $('lFsOvRule').value.trim();
+    const parsed = parseFullStackOverrideJs(rawRule, 65535);
+    if (!name || !parsed) {
+      toast(LTU().fsOvBadInput, 'warn');
+      return;
+    }
+    lootFsOverrides[name] = formatFullStackOverrideJs(parsed);
+    $('lFsOvName').value = '';
+    $('lFsOvRule').value = '';
+    renderFullStackOverrides();
+    updateFullStackCardState();
+  };
+  ['lFsOvName', 'lFsOvRule'].forEach(id => {
+    $(id).addEventListener('keydown', e => {
+      if (e.key === 'Enter') $('btnAddFsOv').click();
+    });
+  });
+  $('btnSaveFullStack').onclick = async () => {
+    const fields = $('lootFsGrid').querySelectorAll('input[type="number"]:not([hidden])');
+    if (!validNumbers(fields)) return;
+    const payload = collectFullStackConfig();
+    const res = await apiRequest('/api/loot/fullstack/save', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) return;
+    const saved = res.data?.fullStackDrops || payload;
+    lootConfig = { ...(lootConfig || {}), fullStackDrops: saved };
+    lootFsOverrides = { ...(saved.overrides || {}) };
+    renderFullStackGrid(saved);
+    renderFullStackOverrides();
+    studioNav.baseline('loot');
+    toast(LTU().fsSaved);
+  };
+  $('btnResetFullStack').onclick = async () => {
+    if (!(await bsConfirm(LTU().fsResetConfirm))) return;
+    const res = await apiRequest('/api/loot/fullstack/reset', { method: 'POST' });
+    if (!res.ok) return;
+    const saved = res.data?.fullStackDrops || {};
+    lootConfig = { ...(lootConfig || {}), fullStackDrops: saved };
+    lootFsOverrides = {};
+    renderFullStackGrid(saved);
+    renderFullStackOverrides();
+    studioNav.baseline('loot');
+    toast(LTU().fsResetDone);
+  };
 
   function parseLootDraftNum(raw, allowEmpty = false) {
     const s = String(raw ?? '').trim().replace(/,/g, '.');

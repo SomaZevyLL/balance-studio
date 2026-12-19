@@ -10,7 +10,8 @@ public sealed record StudioSubsystemState(
     bool Affliction,
     bool FastCampaign,
     bool VaalGems,
-    bool CraftingBenchUnlock)
+    bool CraftingBenchUnlock,
+    bool FullStackDrops = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         LootWeights: !snap.Loot.IsEmpty,
@@ -22,7 +23,8 @@ public sealed record StudioSubsystemState(
         Affliction: snap.Affliction?.Enabled ?? false,
         FastCampaign: snap.FastCampaign?.Enabled ?? false,
         VaalGems: (snap.Crafting.Vaal?.Enabled ?? false) && !(snap.Crafting.Vaal?.Gems?.IsDefault ?? true),
-        CraftingBenchUnlock: (snap.Crafting.Bench?.Enabled ?? false) && (snap.Crafting.Bench?.UnlockAllRecipes ?? false));
+        CraftingBenchUnlock: (snap.Crafting.Bench?.Enabled ?? false) && (snap.Crafting.Bench?.UnlockAllRecipes ?? false),
+        FullStackDrops: !(snap.Loot.FullStackDrops?.IsEmpty ?? true));
 
     public bool IsActive(string key) => key switch
     {
@@ -36,6 +38,7 @@ public sealed record StudioSubsystemState(
         "fastCampaign" => FastCampaign,
         "vaalGems" => VaalGems,
         "craftingBenchUnlock" => CraftingBenchUnlock,
+        "fullStackDrops" => FullStackDrops,
         _ => false,
     };
 }
@@ -196,13 +199,13 @@ internal static class ModCompatibilityRegistry
         new(
             ModId: "fullstackdrops",
             Category: "loot",
-            ActiveSeverity: Info,
+            ActiveSeverity: Conflict,
             InactiveSeverity: Info,
-            ActiveRu: "Активные множители дропа Balance Studio масштабируют выпадение совместно с полными стаками этого мода.",
-            ActiveEn: "Active Balance Studio drop multipliers scale together with this mod's full-stack drops.",
-            InactiveRu: "Веса и множители дропа Balance Studio сейчас базовые; при их включении они будут масштабироваться совместно с модом.",
-            InactiveEn: "Balance Studio drop multipliers are currently stock; enabling them will scale together with this mod.",
-            Subsystems: ["lootWeights"],
+            ActiveRu: "Обе системы управляют размерами стаков при выпадении предметов. Оставьте активным только встроенный модуль «Full Stack Drops» в Balance Studio или этот мод.",
+            ActiveEn: "Both modify drop stack sizes. Keep only Balance Studio's built-in Full Stack Drops or this mod active.",
+            InactiveRu: "Встроенный модуль «Full Stack Drops» в Balance Studio сейчас выключен; мод работает без конфликта за размеры стаков.",
+            InactiveEn: "Balance Studio's built-in Full Stack Drops is currently off; this mod runs without stack-size conflicts.",
+            Subsystems: ["fullStackDrops"],
             PeerMods: []),
         new(
             ModId: "idols",

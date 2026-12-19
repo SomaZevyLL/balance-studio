@@ -180,7 +180,9 @@ public sealed class RevisionHistoryService
         if (!snap.Loot.IsEmpty)
         {
             int lootItems = snap.Loot.ItemWeights.Count + snap.Loot.UniqueWeights.Count;
-            total += lootItems > 0 ? lootItems : 1;
+            int fullStackEdits = snap.Loot.FullStackDrops?.ActiveRuleCount ?? 0;
+            int lootSpecific = lootItems + fullStackEdits;
+            total += lootSpecific > 0 ? lootSpecific : 1;
         }
 
         if (snap.HasAnyExcitingOverrides) total++;

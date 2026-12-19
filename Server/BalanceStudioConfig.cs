@@ -579,6 +579,18 @@ public sealed class BalanceStudioState
         }
     }
 
+    public void SetFullStackDropsConfig(FullStackDropsConfig config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeLoot(prev.Loot with { FullStackDrops = FullStackDropsConfig.Normalize(config) });
+            SaveJson(LootFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
     public void ResetAllLoot()
     {
         lock (_saveLock)
@@ -736,6 +748,7 @@ public sealed class BalanceStudioState
             TierBoosts = cleanTiers,
             ItemWeights = cleanItems,
             UniqueWeights = cleanUniques,
+            FullStackDrops = FullStackDropsConfig.Normalize(cfg.FullStackDrops),
         };
     }
 

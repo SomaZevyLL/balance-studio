@@ -794,6 +794,46 @@
             </div>
           </div>
         </div>
+
+        <div class="card loot-card loot-fullstack-card" id="lootFullStackCard">
+          <div class="loot-card-heading">
+            <div class="loot-card-head-main">
+              <span class="loot-group-ico" data-loot-ico="stacks" aria-hidden="true"></span>
+              <div>
+                <h3 id="lblLootFsTitle"></h3>
+                <div id="hlpLootFs" class="loot-rule-hint"></div>
+              </div>
+            </div>
+            <div class="loot-card-head-ctrl">
+              <span class="badge" id="lootFsBadge"></span>
+              <button type="button" class="btn sm" id="btnSaveFullStack"></button>
+              <button type="button" class="btn sm loot-card-base-btn" id="btnResetFullStack" disabled></button>
+            </div>
+          </div>
+          <div class="loot-fs-hdr" id="lootFsHdr">
+            <span id="lblLootFsColGroup"></span>
+            <span id="lblLootFsColMode"></span>
+            <span id="lblLootFsColChance"></span>
+            <span id="lblLootFsColAmount"></span>
+            <span></span>
+          </div>
+          <div class="loot-fs-list" id="lootFsGrid"></div>
+          <div class="loot-fs-ov">
+            <div class="loot-fs-ov-head">
+              <strong id="lblLootFsOvTitle"></strong>
+              <span id="hlpLootFsOv" class="loot-rule-hint"></span>
+            </div>
+            <div class="loot-fs-ov-add">
+              <input type="text" class="input-sm" id="lFsOvName" placeholder="">
+              <input type="text" class="input-sm" id="lFsOvRule" placeholder="">
+              <button type="button" class="btn sm" id="btnAddFsOv"></button>
+            </div>
+            <div id="lFsOvList" class="danger-mod-list"></div>
+          </div>
+          <div class="loot-card-note" id="lootFsNote">
+            <div class="loot-card-note-body" id="hlpLootFsNote"></div>
+          </div>
+        </div>
       </div>
 
       <!-- SUB 2: MONSTERS & DIFFICULTY -->

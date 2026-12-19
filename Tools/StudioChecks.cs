@@ -1035,7 +1035,7 @@ internal static class StudioChecks
             Check(byId.ContainsKey(id), $"Missing required compatibility entry: {id}");
 
         // Neutral defaults: zero false conflicts or partial overlaps when subsystems are off.
-        var allOff = new StudioSubsystemState(false, false, false, false, false, false, false, false, false, false);
+        var allOff = new StudioSubsystemState(false, false, false, false, false, false, false, false, false, false, false);
         var sampleLoaded = new[]
         {
             "vaalforged-drop", "excitingitems", "cosmeticdrops", "le-trade-bridge",
@@ -1048,7 +1048,7 @@ internal static class StudioChecks
             "Every loaded mod stays info under neutral defaults");
 
         // All subsystems active, but no conflicting mods loaded -> counts stay 0.
-        var allOn = new StudioSubsystemState(true, true, true, true, true, true, true, true, true, true);
+        var allOn = new StudioSubsystemState(true, true, true, true, true, true, true, true, true, true, true);
         var noneLoaded = ModCompatibilityRegistry.Evaluate(["balance-studio", "BALANCE-STUDIO"], allOn);
         Check(noneLoaded.Detected.Length == 0 && noneLoaded.ConflictCount == 0 && noneLoaded.PartialCount == 0 && noneLoaded.InfoCount == 0,
             "Self mod id and unloaded entries must not inflate detected counts");
@@ -1080,10 +1080,10 @@ internal static class StudioChecks
         Check(activeMap["vaalgemmax"].Severity == ModCompatibilityRegistry.Partial, "vaalgemmax partial");
         Check(activeMap["itemquantity"].Severity == ModCompatibilityRegistry.Partial, "itemquantity partial");
         Check(activeMap["itemrarity"].Severity == ModCompatibilityRegistry.Partial, "itemrarity partial");
-        Check(activeMap["fullstackdrops"].Severity == ModCompatibilityRegistry.Info && activeMap["fullstackdrops"].SubsystemActive, "fullstackdrops info with active loot");
+        Check(activeMap["fullstackdrops"].Severity == ModCompatibilityRegistry.Conflict && activeMap["fullstackdrops"].SubsystemActive, "fullstackdrops conflict with active FullStackDrops");
         Check(activeMap["qolhub"].Severity == ModCompatibilityRegistry.Info, "qolhub info");
         Check(activeMap["autoidentify"].Severity == ModCompatibilityRegistry.Info, "autoidentify info");
-        Check(activeReport.ConflictCount == 4 && activeReport.PartialCount == 10 && activeReport.InfoCount == 3,
+        Check(activeReport.ConflictCount == 5 && activeReport.PartialCount == 10 && activeReport.InfoCount == 2,
             $"Unexpected active counts: {activeReport.ConflictCount}/{activeReport.PartialCount}/{activeReport.InfoCount}");
         Check(activeReport.Detected[0].Severity == ModCompatibilityRegistry.Conflict
             && activeReport.Detected[^1].Severity == ModCompatibilityRegistry.Info, "Detected entries sorted by severity");
@@ -1098,6 +1098,12 @@ internal static class StudioChecks
             && lootMap["hightieraffixes"].Severity == ModCompatibilityRegistry.Info
             && lootMap["qol"].Severity == ModCompatibilityRegistry.Info
             && lootMap["fullstackdrops"].Severity == ModCompatibilityRegistry.Info, "LootWeights isolation");
+
+        var fsOnly = ModCompatibilityRegistry.Evaluate(sampleLoaded, allOff with { FullStackDrops = true });
+        var fsMap = fsOnly.Detected.ToDictionary(f => f.ModId, StringComparer.OrdinalIgnoreCase);
+        Check(fsMap["fullstackdrops"].Severity == ModCompatibilityRegistry.Conflict
+            && fsMap["fullstackdrops"].SubsystemActive
+            && fsMap["vaalforged-drop"].Severity == ModCompatibilityRegistry.Info, "FullStackDrops isolation switches fullstackdrops to conflict");
 
         var wrOnly = ModCompatibilityRegistry.Evaluate(sampleLoaded, allOff with { Exciting = true, WellRolled = true });
         var wrMap = wrOnly.Detected.ToDictionary(f => f.ModId, StringComparer.OrdinalIgnoreCase);
@@ -1248,6 +1254,7 @@ internal static class StudioChecks
             Affliction(state);
             ForestTrials();
             Loot(state);
+            FullStackDropsChecks(args[0], state, logs.Add);
             Presets();
             Challenges();
             PetTiers();
@@ -1434,6 +1441,288 @@ internal static class StudioChecks
         state.SetDifficultyConfig(state.Current.Difficulty with { Monsters = new() }, "campaign");
         Check(state.Current.Difficulty.Monsters.GlobalHpMultiplier == 2, "Campaign did not replace monsters");
         state.SetSkipCampaignConfig(new() { Enabled = false, StartingGold = 0, RefundPoints = 0, AscendancyPoints = 0 });
+    }
+
+    static void FullStackDropsChecks(string repoRoot, BalanceStudioState state, Action<string> log)
+    {
+        static ItemCatalog.BaseType Base(string id, string name, string cls, ushort maxStack = 1, QuestItemFlags? quest = null) =>
+            new(1, id, name, (uint)Math.Abs(id.GetHashCode()), 1, 1, 0, [], 0, Class: cls, MaxStack: maxStack)
+            {
+                Quest = quest,
+            };
+
+        var wisdom = Base("Metadata/Items/Currency/CurrencyIdentification", "Scroll of Wisdom", "StackableCurrency", 40);
+        var divine = Base("Metadata/Items/Currency/CurrencyModValues", "Divine Orb", "StackableCurrency", 10);
+        var essence = Base("Metadata/Items/Currency/CurrencyEssenceGreed1", "Screaming Essence of Greed", "StackableCurrency", 9);
+        var fossil = Base("Metadata/Items/Currency/CurrencyDelveCraftingCold", "Frigid Fossil", "StackableCurrency", 20);
+        var resonator = Base("Metadata/Items/Delve/DelveStackableSocketableCurrencyReroll1", "Primitive Chaotic Resonator", "DelveStackableSocketableCurrency", 10);
+        var omen = Base("Metadata/Items/Currency/RitualOmenRefresh", "Omen of Refreshment", "StackableCurrency", 10);
+        var divCard = Base("Metadata/Items/DivinationCards/DivinationCardTheDoctor", "The Doctor", "DivinationCard", 8);
+        var scarab = Base("Metadata/Items/Scarabs/ScarabAmbush1", "Ambush Scarab", "MapFragment", 20);
+        var deliriumOrb = Base("Metadata/Items/Currency/CurrencyAfflictionOrbScarabs", "Skittering Delirium Orb", "StackableCurrency", 10);
+        var simSplinter = Base("Metadata/Items/Currency/CurrencyAfflictionShard", "Simulacrum Splinter", "StackableCurrency", 300);
+        var breachSplinter = Base("Metadata/Items/Currency/CurrencyBreachChaosShard", "Splinter of Chayula", "StackableCurrency", 100);
+        var legionSplinter = Base("Metadata/Items/Currency/CurrencyLegionMarakethShard", "Timeless Maraketh Splinter", "StackableCurrency", 100);
+        var shaperFrag = Base("Metadata/Items/MapFragments/CurrencyShaperFragment1", "Fragment of the Phoenix", "MapFragment", 10);
+        var vaalFrag = Base("Metadata/Items/MapFragments/CurrencyVaalFragment1_1", "Sacrifice at Midnight", "MapFragment", 10);
+        var elderFrag = Base("Metadata/Items/MapFragments/CurrencyElderFragment1", "Fragment of Enslavement", "MapFragment", 10);
+        var sirusCrest = Base("Metadata/Items/MapFragments/CurrencySirusFragment1", "Al-Hezmin's Crest", "MapFragment", 10);
+        var gold = Base(ItemDrops.GoldId, "Gold", ItemDrops.GoldClass, 50000);
+        var lifeFlask = Base("Metadata/Items/Flasks/FlaskLife1", "Small Life Flask", "LifeFlask", 1);
+        var utilFlask = Base("Metadata/Items/Flasks/FlaskUtility1", "Quicksilver Flask", "UtilityFlask", 1);
+        var questItem = Base("Metadata/Items/QuestItems/Act1/MedicineChest", "Medicine Chest", "QuestItem", 10, new QuestItemFlags(null, null, null, null, null, null, null, null));
+        var rareSword = Base("Metadata/Items/Weapons/OneHandWeapons/OneHandSwords/OneHandSword1", "Rusted Sword", "One Hand Sword", 1);
+        var nonStackFrag = Base("Metadata/Items/MapFragments/CurrencyMavenKey", "The Maven's Writ", "MapFragment", 1);
+        var vaultKey = Base("Metadata/Items/MapFragments/VoidbornVaultKey", "Voidborn Reliquary Key", "VaultKey", 1);
+
+        // 1. Neutral start + backward compatibility with old JSON configs.
+        var emptyCfg = new FullStackDropsConfig();
+        var oldJsonLoot = BalanceStudioState.NormalizeLoot(
+            JsonSerializer.Deserialize<LootBalanceConfig>("""{"global":{"quantity":2}}""",
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }));
+        var emptyJsonLoot = BalanceStudioState.NormalizeLoot(
+            JsonSerializer.Deserialize<LootBalanceConfig>("{}",
+                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }));
+        Check(emptyCfg.IsEmpty && new LootBalanceConfig().IsEmpty
+            && oldJsonLoot.FullStackDrops.IsEmpty && emptyJsonLoot.FullStackDrops.IsEmpty,
+            "FullStackDrops neutral start and legacy JSON compatibility");
+
+        var neutralSnap = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
+        Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0,
+            "Neutral snapshot reports 0 active edits");
+        Check(FullStackDropsEngine.ComputeStack(wisdom, 2, emptyCfg, new Random(1)) == 2
+            && FullStackDropsEngine.ComputeStack(gold, 123, emptyCfg, new Random(1)) == 123
+            && FullStackDropsEngine.ComputeAzurite(40, emptyCfg.Azurite, new Random(1)) == 40,
+            "Disabled FullStackDrops is strictly a no-op");
+        Check(!StudioSubsystemState.FromSnapshot(neutralSnap).FullStackDrops,
+            "StudioSubsystemState.FullStackDrops is false under neutral defaults");
+
+        // 2. Group classification accuracy.
+        Check(FullStackDropsEngine.ClassifyItemGroup(wisdom) == FullStackDropsConfig.GroupCurrency
+            && FullStackDropsEngine.ClassifyItemGroup(essence) == FullStackDropsConfig.GroupCurrency
+            && FullStackDropsEngine.ClassifyItemGroup(fossil) == FullStackDropsConfig.GroupCurrency
+            && FullStackDropsEngine.ClassifyItemGroup(resonator) == FullStackDropsConfig.GroupCurrency
+            && FullStackDropsEngine.ClassifyItemGroup(omen) == FullStackDropsConfig.GroupCurrency
+            && FullStackDropsEngine.ClassifyItemGroup(divCard) == FullStackDropsConfig.GroupDivCards
+            && FullStackDropsEngine.ClassifyItemGroup(scarab) == FullStackDropsConfig.GroupFragments
+            && FullStackDropsEngine.ClassifyItemGroup(deliriumOrb) == FullStackDropsConfig.GroupFragments
+            && FullStackDropsEngine.ClassifyItemGroup(simSplinter) == FullStackDropsConfig.GroupFragments
+            && FullStackDropsEngine.ClassifyItemGroup(breachSplinter) == FullStackDropsConfig.GroupFragments
+            && FullStackDropsEngine.ClassifyItemGroup(legionSplinter) == FullStackDropsConfig.GroupFragments
+            && FullStackDropsEngine.ClassifyItemGroup(shaperFrag) == FullStackDropsConfig.GroupMapFragments
+            && FullStackDropsEngine.ClassifyItemGroup(vaalFrag) == FullStackDropsConfig.GroupMapFragments
+            && FullStackDropsEngine.ClassifyItemGroup(elderFrag) == FullStackDropsConfig.GroupMapFragments
+            && FullStackDropsEngine.ClassifyItemGroup(sirusCrest) == FullStackDropsConfig.GroupMapFragments
+            && FullStackDropsEngine.ClassifyItemGroup(gold) == FullStackDropsConfig.GroupGold,
+            "All 5 item-based FullStackDrops groups classify accurately");
+
+        // 3. Excluded items: flasks, quest items, non-stackables.
+        var allFullCfg = new FullStackDropsConfig
+        {
+            Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull },
+            DivCards = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull },
+            Fragments = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull },
+            MapFragments = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull },
+            Gold = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 5000 },
+            Azurite = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 500 },
+        };
+        var rng = new Random(42);
+        Check(FullStackDropsEngine.ClassifyItemGroup(lifeFlask) is null
+            && FullStackDropsEngine.ClassifyItemGroup(utilFlask) is null
+            && FullStackDropsEngine.ClassifyItemGroup(questItem) is null
+            && FullStackDropsEngine.ClassifyItemGroup(rareSword) is null
+            && FullStackDropsEngine.ClassifyItemGroup(nonStackFrag) is null
+            && FullStackDropsEngine.ClassifyItemGroup(vaultKey) is null
+            && FullStackDropsEngine.ComputeStack(lifeFlask, 1, allFullCfg, rng) == 1
+            && FullStackDropsEngine.ComputeStack(questItem, 1, allFullCfg, rng) == 1
+            && FullStackDropsEngine.ComputeStack(rareSword, 1, allFullCfg, rng) == 1
+            && FullStackDropsEngine.ComputeStack(nonStackFrag, 1, allFullCfg, rng) == 1
+            && FullStackDropsEngine.ComputeStack(vaultKey, 1, allFullCfg, rng) == 1,
+            "Flasks, quest items, and non-stackable items are never modified");
+
+        // 4. All 6 groups and 3 modes (full, fixed, random — including random with chancePct=0).
+        Check(FullStackDropsEngine.ComputeStack(wisdom, 1, allFullCfg, rng) == 40
+            && FullStackDropsEngine.ComputeStack(divine, 1, allFullCfg, rng) == 10
+            && FullStackDropsEngine.ComputeStack(divCard, 1, allFullCfg, rng) == 8
+            && FullStackDropsEngine.ComputeStack(scarab, 1, allFullCfg, rng) == 20
+            && FullStackDropsEngine.ComputeStack(deliriumOrb, 1, allFullCfg, rng) == 10
+            && FullStackDropsEngine.ComputeStack(shaperFrag, 1, allFullCfg, rng) == 10
+            && FullStackDropsEngine.ComputeStack(gold, 50, allFullCfg, rng) == 5000
+            && FullStackDropsEngine.ComputeAzurite(40, allFullCfg.Azurite, rng) == 500,
+            "All 6 groups apply full/fixed rules correctly");
+
+        var fixedCfg = new FullStackDropsConfig
+        {
+            Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 5 },
+            DivCards = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 50 },
+        };
+        Check(FullStackDropsEngine.ComputeStack(divine, 8, fixedCfg, rng) == 8
+            && FullStackDropsEngine.ComputeStack(divine, 2, fixedCfg, rng) == 5
+            && FullStackDropsEngine.ComputeStack(divCard, 1, fixedCfg, rng) == 8,
+            "Non-gold stacks never shrink and clamp to real MaxStack");
+
+        var randomEveryCfg = new FullStackDropsConfig
+        {
+            Currency = new() { ChancePct = 0, Mode = FullStackDropsConfig.ModeRandom, MinCount = 3, MaxCount = 7 },
+            Gold = new() { ChancePct = 0, Mode = FullStackDropsConfig.ModeRandom, MinCount = 200, MaxCount = 350 },
+            Azurite = new() { ChancePct = 0, Mode = FullStackDropsConfig.ModeRandom, MinCount = 150, MaxCount = 250 },
+        };
+        var randRng = new Random(123);
+        var curVals = Enumerable.Range(0, 40).Select(_ => (int)FullStackDropsEngine.ComputeStack(wisdom, 1, randomEveryCfg, randRng)).ToArray();
+        var goldVals = Enumerable.Range(0, 40).Select(_ => (int)FullStackDropsEngine.ComputeStack(gold, 500, randomEveryCfg, randRng)).ToArray();
+        var azVals = Enumerable.Range(0, 40).Select(_ => (int)FullStackDropsEngine.ComputeAzurite(10, randomEveryCfg.Azurite, randRng)).ToArray();
+        Check(curVals.All(v => v is >= 3 and <= 7) && curVals.Distinct().Count() > 1
+            && goldVals.All(v => v is >= 200 and <= 350) && goldVals.Distinct().Count() > 1
+            && azVals.All(v => v is >= 150 and <= 250) && azVals.Distinct().Count() > 1,
+            "Group random mode runs on every drop even when chancePct is 0 (and can override gold downward)");
+
+        // 5. Gold hard clamp at 65535 (unnormalized + normalized, fixed + random).
+        var rawOverGoldFixed = new FullStackDropsConfig
+        {
+            Gold = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 100000 },
+        };
+        var rawOverGoldRandom = new FullStackDropsConfig
+        {
+            Gold = new() { Mode = FullStackDropsConfig.ModeRandom, MinCount = 100000, MaxCount = 150000 },
+        };
+        var normOverGoldFixed = FullStackDropsConfig.Normalize(rawOverGoldFixed);
+        var normOverGoldRandom = FullStackDropsConfig.Normalize(rawOverGoldRandom);
+        Check(FullStackDropsEngine.ComputeStack(gold, 10, rawOverGoldFixed, rng) == 65535
+            && FullStackDropsEngine.ComputeStack(gold, 10, rawOverGoldRandom, rng) == 65535
+            && normOverGoldFixed.Gold.FixedCount == 65535
+            && normOverGoldRandom.Gold.MinCount == 65535 && normOverGoldRandom.Gold.MaxCount == 65535,
+            "Gold is strictly clamped to 65535 in both fixed and random modes");
+
+        // 6. Per-item overrides parsing, priority, and 0 exclusion.
+        Check(FullStackDropsConfig.TryParseOverride("50", out var p1) && p1.ChancePct == 50 && p1.Mode == "full"
+            && FullStackDropsConfig.TryParseOverride("100 full", out var p2) && p2.ChancePct == 100 && p2.Mode == "full"
+            && FullStackDropsConfig.TryParseOverride("100 fixed 10", out var p3) && p3.ChancePct == 100 && p3.Mode == "fixed" && p3.FixedCount == 10
+            && FullStackDropsConfig.TryParseOverride("30 random 5–15", out var p4) && p4.ChancePct == 30 && p4.Mode == "random" && p4.MinCount == 5 && p4.MaxCount == 15
+            && FullStackDropsConfig.TryParseOverride("100 random 15-5", out var p5) && p5.MinCount == 5 && p5.MaxCount == 15
+            && FullStackDropsConfig.TryParseOverride("0", out var p6) && p6.Disabled
+            && !FullStackDropsConfig.TryParseOverride("bad rule", out _)
+            && !FullStackDropsConfig.TryParseOverride("150 full", out _)
+            && !FullStackDropsConfig.TryParseOverride("50 fixed 0", out _),
+            "Per-item override parser accepts valid forms and rejects invalid rules");
+
+        var ovCfg = FullStackDropsConfig.Normalize(allFullCfg with
+        {
+            Overrides = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Scroll of Wisdom"] = "0",
+                ["Divine Orb"] = "100 fixed 4",
+                ["Ambush Scarab"] = "100 random 7-7",
+                ["Gold"] = "100 fixed 100000",
+                ["Invalid"] = "oops",
+            },
+        });
+        Check(!ovCfg.Overrides.ContainsKey("Invalid") && ovCfg.Overrides["Scroll of Wisdom"] == "0"
+            && FullStackDropsEngine.ComputeStack(wisdom, 1, ovCfg, rng) == 1
+            && FullStackDropsEngine.ComputeStack(divine, 1, ovCfg, rng) == 4
+            && FullStackDropsEngine.ComputeStack(scarab, 1, ovCfg, rng) == 7
+            && FullStackDropsEngine.ComputeStack(gold, 50, ovCfg, rng) == 65535
+            && FullStackDropsEngine.ComputeStack(divCard, 1, ovCfg, rng) == 8,
+            "Per-item overrides take priority over groups including 0 exclusion and gold cap");
+
+        // 7. Actual core hook subscription, zero overlap with LootBalanceHooks, and clean Dispose().
+        const string testOwner = "bs-test-fullstack";
+        int dropsBefore = GameEvents.Drops.All.Count();
+        int chestBefore = GameEvents.ChestDrops.All.Count();
+        int prepBefore = GameEvents.GroundItemPreparing.All.Count();
+        int tickBefore = GameEvents.AreaTick.All.Count();
+        using (var engine = new FullStackDropsEngine(state, log))
+        {
+            engine.Register(testOwner);
+            Check(GameEvents.Drops.All.Count() == dropsBefore
+                && GameEvents.ChestDrops.All.Count() == chestBefore
+                && GameEvents.GroundItemPreparing.All.Count() == prepBefore + 1
+                && GameEvents.AreaTick.All.Count() == tickBefore + 1,
+                "FullStackDropsEngine subscribes strictly to GroundItemPreparing + scoped AreaTick");
+        }
+        Check(GameEvents.GroundItemPreparing.All.Count() == prepBefore
+            && GameEvents.AreaTick.All.Count() == tickBefore,
+            "FullStackDropsEngine.Dispose cleanly unsubscribes all hooks");
+
+        // Verify all 4 drop source families route through InstanceGround.Add -> GameEvents.PrepareGroundItem.
+        string[] requiredPaths =
+        [
+            "src/GameServer.Gateway/Saves/InstanceStore.cs",
+            "Modules/Core/Game/Combat/Combat.cs",
+            "Modules/Core/Game/World/CampaignChests.cs",
+            "Modules/Core/Game/World/MapStrongboxes.cs",
+            "Modules/Core/Game/World/VaalSideAreas.cs",
+            "Modules/Core/Content/Blight/BlightChests.cs",
+            "Modules/Core/Content/Delve/DelveTrips.cs",
+        ];
+        foreach (string rel in requiredPaths)
+        {
+            string full = Path.Combine(repoRoot, rel);
+            if (!File.Exists(full)) continue;
+            string body = File.ReadAllText(full);
+            string needle = rel.EndsWith("InstanceStore.cs", StringComparison.Ordinal)
+                ? "GameEvents.PrepareGroundItem"
+                : "Ground.Add(";
+            Check(body.Contains(needle, StringComparison.Ordinal),
+                $"Core drop source {rel} must route through {needle}");
+        }
+
+        // 8. CountActiveEdits, PatchNotes (RU/EN), and ModCompatibilityRegistry.
+        var activeSnap = neutralSnap with { Loot = new LootBalanceConfig { FullStackDrops = ovCfg } };
+        Check(StudioSubsystemState.FromSnapshot(activeSnap).FullStackDrops,
+            "StudioSubsystemState.FullStackDrops becomes true when configured");
+        Check(RevisionHistoryService.CountActiveEdits(activeSnap) == ovCfg.ActiveRuleCount,
+            $"CountActiveEdits tracks FullStackDrops rules (expected {ovCfg.ActiveRuleCount}, got {RevisionHistoryService.CountActiveEdits(activeSnap)})");
+
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var neutralNotesRu = new PatchNotes(true, "Test", 1, webRoot);
+        var neutralNotesEn = new PatchNotes(false, "Test", 1, webRoot);
+        neutralNotesRu.Build(neutralSnap, new AccessConfig());
+        neutralNotesEn.Build(neutralSnap, new AccessConfig());
+        Check(neutralNotesRu.Sections.Count == 0 && neutralNotesEn.Sections.Count == 0,
+            "PatchNotes stay empty when FullStackDrops is vanilla");
+
+        var activeNotesRu = new PatchNotes(true, "Test", 2, webRoot);
+        var activeNotesEn = new PatchNotes(false, "Test", 2, webRoot);
+        activeNotesRu.Build(activeSnap, new AccessConfig());
+        activeNotesEn.Build(activeSnap, new AccessConfig());
+        var ruLootSec = activeNotesRu.Sections.FirstOrDefault(s => s.Id == "loot");
+        var enLootSec = activeNotesEn.Sections.FirstOrDefault(s => s.Id == "loot");
+        Check(ruLootSec is not null && ruLootSec.Entries.Count > 0
+            && enLootSec is not null && enLootSec.Entries.Count > 0
+            && enLootSec.Entries.All(e => !(e.Label + e.Entity).Any(ch => ch is >= '\u0400' and <= '\u04FF'))
+            && ruLootSec.Entries.Any(e => (e.Entity + " " + e.Label).Contains("Полные стаки", StringComparison.OrdinalIgnoreCase))
+            && enLootSec.Entries.Any(e => (e.Entity + " " + e.Label).Contains("Full Stack Drops", StringComparison.OrdinalIgnoreCase)),
+            "PatchNotes emit localized RU/EN entries for active FullStackDrops");
+
+        var compatOff = ModCompatibilityRegistry.Evaluate(["fullstackdrops"], StudioSubsystemState.FromSnapshot(neutralSnap));
+        var compatOn = ModCompatibilityRegistry.Evaluate(["fullstackdrops"], StudioSubsystemState.FromSnapshot(activeSnap));
+        Check(compatOff.Detected.Single().Severity == ModCompatibilityRegistry.Info
+            && compatOn.Detected.Single().Severity == ModCompatibilityRegistry.Conflict,
+            "ModCompatibilityRegistry switches fullstackdrops from info to conflict");
+
+        // Persistence roundtrip via BalanceStudioState (preserving existing test loot state).
+        var savedLoot = state.Current.Loot;
+        try
+        {
+            state.SetFullStackDropsConfig(ovCfg);
+            var reloaded = new BalanceStudioState(_ => { });
+            Check(!reloaded.Current.Loot.FullStackDrops.IsEmpty
+                && reloaded.Current.Loot.FullStackDrops.Overrides["Scroll of Wisdom"] == "0"
+                && reloaded.Current.Loot.FullStackDrops.Gold.FixedCount == 5000,
+                "FullStackDrops persists and reloads via balance-studio-loot.json");
+            state.ResetAllLoot();
+            Check(state.Current.Loot.FullStackDrops.IsEmpty, "ResetAllLoot restores neutral FullStackDrops");
+        }
+        finally
+        {
+            state.SetLootConfig(savedLoot);
+        }
     }
 
     static void Loot(BalanceStudioState state)

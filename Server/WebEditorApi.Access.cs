@@ -511,6 +511,7 @@ public sealed partial class WebEditorServer
             + (loot.TierBoosts.RareCards.IsActive ? 1 : 0)
             + (loot.TierBoosts.RareScarabs.IsActive ? 1 : 0)
             + (loot.TierBoosts.RareUniques.IsActive ? 1 : 0)
+            + (!(loot.FullStackDrops?.IsEmpty ?? true) ? loot.FullStackDrops!.ActiveRuleCount : 0)
             + lootItemWeightsOut.Count
             + lootUniqueWeightsOut.Count;
 
@@ -628,6 +629,7 @@ public sealed partial class WebEditorServer
                 RareAffixes = loot.RareAffixScaling.Enabled || (loot.RareAffixScaling.DangerousMods?.Count ?? 0) > 0 ? loot.RareAffixScaling : null,
                 Chests = !loot.Chests.IsDefault ? loot.Chests : null,
                 TierBoosts = !loot.TierBoosts.IsDefault ? loot.TierBoosts : null,
+                FullStackDrops = !(loot.FullStackDrops?.IsEmpty ?? true) ? loot.FullStackDrops : null,
                 ItemWeights = lootItemWeightsOut,
                 UniqueWeights = lootUniqueWeightsOut,
             },

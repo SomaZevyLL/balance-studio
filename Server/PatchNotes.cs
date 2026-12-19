@@ -533,6 +533,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                         nextOriginSub = "gamba:" + (key == "StackedDeck" ? "stacked" : key.ToLowerInvariant());
                     else if (current.Id == "loot" && key == "UniqueWeights")
                         nextOriginSub = "loot:items";
+                    else if (current.Id == "loot" && key == "FullStackDrops")
+                        nextOriginSub = "loot:categories";
                     var nextTarget = !string.IsNullOrEmpty(navTarget) ? navTarget : key;
                     if (current.Id == "affliction" && key.Contains("twwt", StringComparison.OrdinalIgnoreCase))
                         icon = IconCatalog.ForUnique(AfflictionEngine.TwwtName, AfflictionEngine.TwwtBase);
@@ -573,6 +575,14 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                             nextTarget = key;
                             break;
                         case "MonsterProfiles": old = JsonSerializer.SerializeToElement(new MonsterLootProfile(), Options); break;
+                        case "Overrides" when current.Id == "loot":
+                            card = L("Полные стаки · Точечные правила", "Full Stack Drops · Overrides");
+                            name = key;
+                            path = "";
+                            unit = "FullStackOverride";
+                            icon = IconCatalog.ByBaseId(key);
+                            nextTarget = key;
+                            break;
                         case "Profiles" when current.Id == "difficulty":
                             old = JsonSerializer.SerializeToElement(new MonsterCategoryProfile(), Options);
                             break;
@@ -685,7 +695,10 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             {
                 if (snap.Loot.ItemWeights.ContainsKey(key)) return ("loot", "loot", "items");
                 if (key is "Quantity" or "Rarity" or "Gold" or "Maps" or "Cards" or "Scarabs" or "Equipment" or "Currency" or "Gems" or "Flasks"
-                    || label.Contains("Тир") || label.Contains("Tier") || label.Contains("Категор") || label.Contains("Categories") || label.Contains("Глобал") || label.Contains("Global"))
+                    or "FullStackDrops" or "DivCards" or "Fragments" or "MapFragments" or "Azurite" or "Overrides"
+                    or "ChancePct" or "Mode" or "FixedCount" or "MinCount" or "MaxCount"
+                    || label.Contains("Тир") || label.Contains("Tier") || label.Contains("Категор") || label.Contains("Categories") || label.Contains("Глобал") || label.Contains("Global")
+                    || label.Contains("Полн", StringComparison.OrdinalIgnoreCase) || label.Contains("Full Stack", StringComparison.OrdinalIgnoreCase))
                     return ("loot", "loot", "categories");
                 return ("loot", "loot", "monsters");
             }
@@ -781,6 +794,16 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "ForestTrials") return L("Испытания за чармы", "Charm trials");
         if (key == "ForestOverride") return L("Настроить вход в лес", "Override Wildwood spawn");
         if (key == "ForestMinLevel") return L("Минимальный уровень области леса", "Minimum Wildwood area level");
+        if (key == "FullStackDrops") return L("Полные стаки при дропе", "Full Stack Drops");
+        if (key == "DivCards") return L("Гадальные карты", "Divination Cards");
+        if (key == "MapFragments") return L("Фрагменты карт и ключи", "Map Fragments & Keys");
+        if (key == "Azurite") return L("Азурит (Delve)", "Azurite (Delve)");
+        if (key == "FixedCount") return L("Фиксированный стак", "Fixed Stack");
+        if (key == "MinCount") return L("Мин. стак", "Min Stack");
+        if (key == "MaxCount") return L("Макс. стак", "Max Stack");
+        if (key == "ChancePct") return L("Шанс (%)", "Chance (%)");
+        if (key == "Mode") return L("Режим", "Mode");
+        if (key == "Overrides") return L("Точечные правила", "Item Overrides");
         if (key == "ForestCampaign") return L("Вход в лес в кампании", "Wildwood in campaign areas");
         if (key == "ForestChancePct") return L("Шанс входа в лес", "Wildwood spawn chance");
         if (key == "ForestCharmChancePct") return L("Шанс чарма на выходе", "Charm chance on exit");
