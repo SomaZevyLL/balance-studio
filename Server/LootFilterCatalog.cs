@@ -58,9 +58,26 @@ internal static class LootFilterCatalog
         else if (value > 0 && value != stock)
         {
             // Preserve curated currency/supply tiers. One decade in relative weight moves one band.
-            tier = unique ? LootCatalogBridge.TierIndex(value) ?? original
-                : Math.Clamp(original + (int)Math.Round(Math.Log10(value / stock), MidpointRounding.AwayFromZero),
-                    0, Math.Max(original, 6));
+            if (unique)
+            {
+                tier = LootCatalogBridge.TierIndex(value) ?? original;
+            }
+            else
+            {
+                int delta = (int)Math.Round(Math.Log10(value / stock), MidpointRounding.AwayFromZero);
+                int byRatio = Math.Clamp(original + delta, 0, Math.Max(original, 6));
+                if (original == Rank(stock))
+                {
+                    int byWeight = Rank(value);
+                    tier = value > stock
+                        ? Math.Max(original, Math.Min(byRatio, byWeight))
+                        : Math.Min(original, Math.Max(byRatio, byWeight));
+                }
+                else
+                {
+                    tier = byRatio;
+                }
+            }
         }
         bool changed = value != stock || tier != original;
         return new(id, name, basis, group, value, tier, changed, unique, changed ? group : "",

@@ -449,6 +449,21 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   check(blkCtx.window.bsStorage.set('bs_admin_tab', 'gamba') === false, 'Blocked set returns false without throwing');
   blkCtx.window.bsStorage.setSubtab('bs_admin_subtabs', 'gamba', 'ancient');
   check(blkCtx.window.bsStorage.getSubtab('bs_admin_subtabs', 'gamba') === null, 'Blocked subtab read returns null without throwing');
+
+  // Regression guards: F5 zero-flash boot, sticky grouped subbars, Loot Filter beam/icon/height polish
+  const rawAdminHtml = read('index.html');
+  const rawGuestHtml = read('portal.html');
+  check(rawAdminHtml.includes("d.classList.add('bs-booting')") && rawAdminHtml.includes('__bsBootTimer') && rawAdminHtml.includes('try{'), 'index.html must include guarded bs-booting head script');
+  check(rawGuestHtml.includes("d.classList.add('bs-booting')") && rawGuestHtml.includes('__bsBootTimer') && rawGuestHtml.includes('try{'), 'portal.html must include guarded bs-booting head script');
+  check(rawAdminHtml.includes('<section id="groupGems" data-page="gems" class="bs-page hidden">') && rawAdminHtml.includes('<button class="tab" data-tab="gems" id="tabBtnGems"></button>'), '#groupGems must start hidden and #tabBtnGems without initial active');
+  check(stylesCss.includes('html.bs-booting body') && stylesCss.includes('main > section[data-page] > .view-switch') && stylesCss.includes('--bs-hdr-h'), 'styles.css must define boot guard and sticky view-switch using --bs-hdr-h');
+  const filterJs = scripts.get('js/filter.js');
+  const filterCss = read('filter.css');
+  for (const word of ['Крупная', 'Средняя', 'Малая', 'Large', 'Medium', 'Small', 'lf-icon-grid', '--lf-grid-h', 'lf-empty-plate']) {
+    check(filterJs.includes(word), 'filter.js missing ' + word);
+  }
+  check(filterCss.includes('.lf-icon-grid') && filterCss.includes('.lf-drop[data-beam]::before') && filterCss.includes('overflow: hidden'), 'filter.css missing beam containment and icon grid');
+  check(polishJs.includes('window.bsFinishBoot') && polishJs.includes('window.syncStudioHeaderHeight'), 'ui-polish.js must expose bsFinishBoot and syncStudioHeaderHeight');
 }
 if (failures.length) {
   failures.forEach(msg => console.log('[FAIL] ' + msg));

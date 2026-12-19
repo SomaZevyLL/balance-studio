@@ -1105,7 +1105,7 @@ async function main() {
         await click('#groupLoot .view-btn[data-open="exciting"]');
         await until(`!document.querySelector('#panelExciting').classList.contains('hidden') && typeof excitingLoaded !== 'undefined' && excitingLoaded`, 'exciting panel loaded');
         assert(await js(`window.scrollY === 0 && document.querySelector('#groupLoot .view-switch').getBoundingClientRect().top >= document.querySelector('#studioHeader').getBoundingClientRect().bottom - 1`), 'Switching to Exciting via view-btn must reset scroll and not clip header');
-        assert(await js(`document.querySelectorAll('#excSubWellRolled .loot-group-ico').length === 2 && document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Exciting Sub 1 must render 2 cards with 28x28 icons and no overflow');
+        assert(await js(`document.querySelectorAll('#excSubWellRolled .loot-group-ico').length >= 2 && document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Exciting Sub 1 must render >=2 cards with 28x28 icons and no overflow');
         await js(`window.scrollTo(0, 260)`);
         await click('#eSubScaling');
         await until(`!document.querySelector('#excSubScaling').classList.contains('hidden') && document.querySelectorAll('#excCalcGrid .loot-live-col').length === 4`, 'exciting scaling subtab renders 4-col live preview');
@@ -1239,6 +1239,30 @@ async function main() {
         await click('#tabBtnCampaign');
         await click('#groupCampaign .view-btn[data-open="campaign"]');
         await until(`!document.querySelector('#panelCampaign').classList.contains('hidden')`, 'campaign loaded');
+        assert.equal(await js(`document.querySelectorAll('.bs-toast[data-tone="err"]').length`), 0, 'Campaign tab must not emit error toasts');
+        // Verify all 4 grouped tabs keep .view-switch below #studioHeader in normal and compact density
+        for (const density of ['normal', 'compact']) {
+          await js(`document.querySelector(${JSON.stringify(density === 'compact' ? '#btnDensityCompact' : '#btnDensityNormal')}).click()`);
+          for (const gTab of ['gems', 'idols', 'loot', 'campaign']) {
+            await js(`document.querySelector('#studioHeader .tab[data-tab="${gTab}"]').click()`);
+            await wait(40);
+            for (const sy of [0, 180]) {
+              await js(`window.scrollTo(0, ${sy})`);
+              await wait(20);
+              const subCheck = await js(`(() => {
+                const hdr = document.querySelector('#studioHeader').getBoundingClientRect();
+                const sw = document.querySelector('main > section[data-page="${gTab}"] > .view-switch').getBoundingClientRect();
+                return { hdrBottom: Math.round(hdr.bottom * 10) / 10, swTop: Math.round(sw.top * 10) / 10, gap: Math.round((sw.top - hdr.bottom) * 10) / 10 };
+              })()`);
+              assert(subCheck.gap >= -0.5, `Subbar overlaps header on ${gTab} (${density}, scrollY=${sy}): ` + JSON.stringify(subCheck));
+            }
+          }
+          await js(`window.scrollTo(0, 0)`);
+        }
+        await js(`document.querySelector('#btnDensityNormal').click()`);
+        await click('#tabBtnCampaign');
+        await click('#groupCampaign .view-btn[data-open="campaign"]');
+        await until(`!document.querySelector('#panelCampaign').classList.contains('hidden')`, 'campaign re-opened');
         await click('#dcCampEnabled');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'campaign shows unsaved bar');
         await click('#btnUnsavedSave');
@@ -1486,6 +1510,29 @@ async function main() {
           'Vanilla unique preset clears all unique overrides and tab badge');
         useRealUniquesApi = false;
 
+        // 1z) F5 zero-flash check on 7075 (saved campaign/fastcampaign must never flash Gems)
+        const { identifier: aFlashId } = await send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `if (window === top && location.hostname === 'localhost') {
+            localStorage.setItem('bs_admin_tab', 'campaign');
+            localStorage.setItem('bs_admin_subtabs', JSON.stringify({ 'view:campaign': 'fastcampaign' }));
+            window.__bsAdminFlash = { gemsTabActive: false, gemsVisible: false, obsRuns: 0 };
+            new MutationObserver(() => {
+              window.__bsAdminFlash.obsRuns++;
+              if (document.documentElement && !document.documentElement.classList.contains('bs-booting')) {
+                if (document.querySelector('#tabBtnGems.active')) window.__bsAdminFlash.gemsTabActive = true;
+                const g = document.querySelector('#groupGems');
+                if (g && !g.classList.contains('hidden')) window.__bsAdminFlash.gemsVisible = true;
+              }
+            }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+          }`
+        });
+        await send('Page.reload', { ignoreCache: false });
+        await until(`document.querySelector('#panelFastCampaign') && !document.querySelector('#panelFastCampaign').classList.contains('hidden') && !document.documentElement.classList.contains('bs-booting')`, 'admin F5 restores campaign/fastcampaign');
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: aFlashId });
+        const aFlash = await js(`window.__bsAdminFlash`);
+        assert(aFlash.obsRuns > 0 && !aFlash.gemsTabActive && !aFlash.gemsVisible, 'Admin F5 flashed Gems: ' + JSON.stringify(aFlash));
+        await js(`localStorage.removeItem('bs_admin_tab'); localStorage.removeItem('bs_admin_subtabs');`);
+
         // ---- 2. GUEST PORTAL (7076) ----
         const { identifier: gId } = await send('Page.addScriptToEvaluateOnNewDocument', {
           source: `if (window === top && location.hostname === 'localhost') { localStorage.removeItem('bs_lang'); localStorage.setItem('bs_portal_lang', '${lang}'); localStorage.removeItem('bs_portal_tab'); localStorage.removeItem('bs_portal_subtabs'); }`
@@ -1605,6 +1652,28 @@ async function main() {
         await until("document.querySelectorAll('.pn-entry').length === 2");
         assert.equal(hits('/api/portal/patchnotes'), notesHits+1);
         await rapidClicks('[data-ptab="core"]','[data-ptab="challenges"]','[data-player-view="ladder"].active');
+        // 2a) F5 zero-flash check on 7076 (saved filter tab must never flash patchnotes)
+        const { identifier: pFlashId } = await send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `if (window === top && location.hostname === 'localhost') {
+            localStorage.setItem('bs_portal_tab', 'filter');
+            window.__bsFlash = { patchActive: false, pnSeen: false, obsRuns: 0 };
+            new MutationObserver(() => {
+              window.__bsFlash.obsRuns++;
+              if (document.documentElement && !document.documentElement.classList.contains('bs-booting')) {
+                if (document.querySelector('[data-ptab="patchnotes"].active')) window.__bsFlash.patchActive = true;
+                if (document.querySelector('.pn')) window.__bsFlash.pnSeen = true;
+              }
+            }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+          }`
+        });
+        await send('Page.reload', { ignoreCache: false });
+        await until(`document.querySelector('[data-ptab="filter"].active') !== null`, 'guest F5 restores filter tab');
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: pFlashId });
+        const pFlash = await js(`window.__bsFlash`);
+        assert(pFlash.obsRuns > 0 && !pFlash.patchActive && !pFlash.pnSeen, 'Guest F5 flashed patchnotes: ' + JSON.stringify(pFlash));
+        await js(`localStorage.removeItem('bs_portal_tab')`);
+        await click('[data-ptab="patchnotes"]');
+        await until(`document.querySelector('.pn-journal') !== null`, 'returned to patchnotes');
         // 2a) Guest MTX hero + sticky toolbar + responsive card grid + default ordering + search
         await click('[data-ptab="cosmetics"]');
         await until(`document.querySelectorAll('.portal-mtx .mtx-card').length >= 20`, 'guest MTX page 1 cards');

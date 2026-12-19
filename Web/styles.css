@@ -8406,3 +8406,24 @@ body[data-density="compact"] #groupLoot .loot-cat-row td {
     grid-template-columns: 1fr;
   }
 }
+
+/* === BOOT GUARD & STICKY GROUPED SUBBARS (TOKEN-ONLY) === */
+html {
+  background: var(--surface-0);
+  scroll-padding-top: calc(var(--bs-hdr-h, 96px) + 12px);
+}
+html.bs-booting body {
+  visibility: hidden;
+}
+main > section[data-page] > .view-switch {
+  position: sticky;
+  top: var(--bs-hdr-h, 96px);
+  z-index: 24;
+  background: var(--surface-0);
+  padding-top: 4px;
+  margin-top: 0;
+  scroll-margin-top: calc(var(--bs-hdr-h, 96px) + 8px);
+}
+.bs-editor-header {
+  top: var(--bs-hdr-h, 96px);
+}

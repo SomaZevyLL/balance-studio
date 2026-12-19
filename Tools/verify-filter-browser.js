@@ -198,6 +198,25 @@ async function main(){
        await change('.lf-nav input','');
        await click('.lf-entry:nth-child(5)');
        assert(await js("['.lf','.lf-top','.lf-body','.lf-inspector','body'].every(q=>{const n=document.querySelector(q);return n.scrollWidth<=n.clientWidth+1}) && new Set([...document.querySelector('.lf-grid').children].map(n=>n.offsetTop)).size===1"));
+       const lfLayout = await js(`(() => {
+         const grid = document.querySelector('.lf-grid')?.getBoundingClientRect();
+         const dock = document.querySelector('.lf-dock')?.getBoundingClientRect();
+         const sizeSel = document.querySelector('.lf-icon-grid')?.querySelectorAll('select')[2];
+         const sizeOpts = sizeSel ? [...sizeSel.options].map(o => o.text) : [];
+         const entryOv = getComputedStyle(document.querySelector('.lf-entry')).overflow;
+         const groundOv = getComputedStyle(document.querySelector('.lf-inspector .lf-ground')).overflow;
+         return {
+           gridFits: !!grid && grid.bottom <= window.innerHeight + 2,
+           dockVisible: !!dock && dock.bottom <= window.innerHeight + 2,
+           sizeOpts,
+           entryOv,
+           groundOv
+         };
+       })()`);
+       const expectedSizes = lang === 'ru' ? ['Крупная', 'Средняя', 'Малая'] : ['Large', 'Medium', 'Small'];
+       assert(lfLayout.gridFits && lfLayout.dockVisible, 'Loot filter 3-col grid and dock must fit viewport: ' + JSON.stringify(lfLayout));
+       assert.deepEqual(lfLayout.sizeOpts, expectedSizes, 'Icon size dropdown must be localized: ' + JSON.stringify(lfLayout));
+       assert(lfLayout.entryOv === 'hidden' && lfLayout.groundOv === 'hidden', 'Beams must be clipped inside rows and preview: ' + JSON.stringify(lfLayout));
        const capture=async suffix=>{
          if(process.env.BS_SCREEN_DIR)screens.set(lang+width+suffix+'.jpg',Buffer.from((await send('Page.captureScreenshot',{format:'jpeg',quality:80})).data,'base64'));
        };

@@ -59,15 +59,15 @@ window.filterStudio=async (host,lang,request,signal)=>{
     const tierName=i=>i===11?t('Выкл','Off'):i>6?t('Запасы ','Supplies ')+(i-6):'T'+i;
     const badge=r=>r?.tierShifted?el('span','lf-shift',tierName(r.baseTier)+' → '+tierName(r.effectiveTier)):null;
     const rgba=a=>`rgba(${a.slice(0,3)},${a[3]/255})`;
-    function plate(text,s,fn,hidden=false){
+    function plate(text,s,fn,hidden=false,extraCls=''){
       const symbols=['●','◆','⬢','■','★','▲','✚','☾','♦','◇','⬟','⬟'];
       const icon=el('span','',s.icon?symbols[data.shapes.indexOf(s.shape)]:'');
       Object.assign(icon.style,{color:s.icon,fontSize:(15-3*s.size)+'px'});
-      const b=button('',fn,'lf-drop'+(hidden?' lf-hidden':''));
+      const b=button('',fn,'lf-drop'+(hidden?' lf-hidden':'')+(extraCls?' '+extraCls:''));
       b.title=text;
       b.append(icon,el('span','lf-text',text));
       Object.assign(b.style,{color:rgba(s.text),background:rgba(s.background),borderColor:rgba(s.border),fontSize:Math.round(12+(s.font-18)*10/27)+'px'});
-      if(s.beam) b.style.setProperty('--beam',s.beam);
+      if(s.beam&&!extraCls.includes('lf-empty-plate')){b.style.setProperty('--beam',s.beam);b.dataset.beam=s.beam;}
       return b;
     }
     function download(text,name='LocalExile_Studio.filter'){
@@ -116,6 +116,28 @@ window.filterStudio=async (host,lang,request,signal)=>{
     const dock=el('div','lf-dock');
     const workspace=el('div','lf-grid',el('nav','lf-nav',find,tree,dock),body,inspector);
     root.replaceChildren(top,status,workspace);
+    function syncGridHeight(){
+      if(!root.isConnected||!workspace.isConnected)return;
+      const rect=workspace.getBoundingClientRect();
+      if(rect.width<=0&&!workspace.offsetParent)return;
+      const pad=document.getElementById('studioHeader')?14:12;
+      const h=Math.max(360,Math.floor(window.innerHeight-rect.top-pad));
+      root.style.setProperty('--lf-grid-h',h+'px');
+    }
+    const gridObservers=[];
+    if(typeof ResizeObserver!=='undefined'){
+      const ro=new ResizeObserver(()=>syncGridHeight());
+      ro.observe(top);
+      const studioHdr=document.getElementById('studioHeader');
+      if(studioHdr)ro.observe(studioHdr);
+      gridObservers.push(ro);
+    }
+    if(signal){
+      window.addEventListener('resize',syncGridHeight,{signal});
+      signal.addEventListener('abort',()=>gridObservers.forEach(ro=>ro.disconnect()),{once:true});
+    }else{
+      window.addEventListener('resize',syncGridHeight);
+    }
     function save(){
       try {localStorage.setItem(storage,JSON.stringify(state));}
       catch {status.textContent=t('Не удалось сохранить в браузере','Browser storage unavailable');}
@@ -199,6 +221,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
       }
       for(const [id,title] of Object.entries(tools))dock.append(button(title,()=>navigate(group,id),'lf-'+id+(tool===id?' lf-active':'')));
       center();
+      requestAnimationFrame(syncGridHeight);
     }
     function center(){
       revision++;body.replaceChildren();
@@ -228,8 +251,9 @@ window.filterStudio=async (host,lang,request,signal)=>{
           if(!list.length&&(g==='default'?i!==4:query||group==='balance'||g!=='currency'&&i>6))return;
           const id=key(g,i),pick=()=>{focus=id;inspector.scrollTop=0;center();},show=visible(g,i);
           const shifted=list.find(r=>r.tierShifted);
-          const line=el('div','lf-entry'+(focus===id?' lf-selected':''),
-            plate((shifted||list[0])?.base||'—',style(g,i),pick),
+          const isEmpty=list.length===0;
+          const line=el('div','lf-entry'+(focus===id?' lf-selected':'')+(isEmpty?' lf-entry-empty':''),
+            plate(isEmpty?t('Пустой тир','Empty tier'):(shifted||list[0])?.base||'—',style(g,i),pick,false,isEmpty?'lf-empty-plate':''),
             el('strong','',g==='default'?groups.default:names[i],badge(shifted)),note(String(list.length)),
             list.length&&list.every(r=>r.auto===11)?note(t('Скрыто','Hidden')):button(show?t('Показать','Show'):t('Скрыть','Hide'),ev=>{ev.stopPropagation();cfg.visibility[id]=!show;save();center();},show?'lf-on':'lf-off'));
           line.onclick=pick;body.append(line);entries.push({id,line});
@@ -258,12 +282,18 @@ window.filterStudio=async (host,lang,request,signal)=>{
       if(query)list.sort((a,b)=>Number(matched(b))-Number(matched(a)));
       const sample=rule?.conditions.find(c=>c.field==='BaseType')?.value||rule?.name||list[0]?.base||groups[g];
       const s=structuredClone(rule?.style??style(g,tier)),preview=el('div','lf-ground');
-      function update(){if(rule)rule.style=s;else cfg.looks[focus]=s;save();show();const p=body.querySelector('.lf-selected .lf-drop');if(p)p.replaceWith(plate(sample,s,()=>{}));}
+      function update(){
+        if(rule)rule.style=s;else cfg.looks[focus]=s;
+        save();show();
+        const p=body.querySelector('.lf-selected .lf-drop');
+        if(p){const isEmpty=p.classList.contains('lf-empty-plate');p.replaceWith(plate(isEmpty?t('Пустой тир','Empty tier'):sample,s,()=>{},false,isEmpty?'lf-empty-plate':''));}
+      }
       function show(){preview.replaceChildren(plate(sample,s,()=>{}));}
       show();
       const colors=['',...data.colors],colorNames=[t('Выкл','Off'),...lang==='ru'?
         ['Красный','Зелёный','Синий','Коричневый','Белый','Жёлтый','Голубой','Серый','Оранжевый','Розовый','Фиолетовый']:data.colors];
       const shapeNames=lang==='ru'?['Круг','Ромб','Шестиугольник','Квадрат','Звезда','Треугольник','Крест','Луна','Капля','Змей','Пятиугольник','Домик']:data.shapes;
+      const sizeNames=lang==='ru'?['Крупная','Средняя','Малая']:['Large','Medium','Small'];
       const picker=(k,name)=>label(name,row(input('color','#'+s[k].slice(0,3).map(x=>x.toString(16).padStart(2,'0')).join(''),v=>{
         s[k]=[...v.slice(1).match(/../g).map(x=>parseInt(x,16)),s[k][3]];update();
       }),input('range',s[k][3],v=>{s[k][3]=v;update();},{min:0,max:255,title:'Alpha'})));
@@ -273,8 +303,11 @@ window.filterStudio=async (host,lang,request,signal)=>{
 
         row(picker('text',t('Текст','Text')),picker('border',t('Рамка','Border')),picker('background',t('Фон','Background')),
           label(t('Шрифт','Font'),input('range',s.font,v=>{s.font=v;update();},{min:18,max:45}))),
-        row(label(t('Луч','Beam'),select(colors,s.beam,v=>{s.beam=v;update();},colorNames)),label('Temp',input('checkbox',s.temp,v=>{s.temp=v;update();})),
-          label(t('Иконка','Icon'),select(colors,s.icon,v=>{s.icon=v;update();},colorNames)),select(data.shapes,s.shape,v=>{s.shape=v;update();},shapeNames),select([0,1,2],s.size,v=>{s.size=v;update();})),
+        row(label(t('Луч','Beam'),select(colors,s.beam,v=>{s.beam=v;update();},colorNames)),label(t('Временный','Temp'),input('checkbox',s.temp,v=>{s.temp=v;update();}))),
+        el('div','lf-icon-grid',
+          label(t('Иконка','Icon'),select(colors,s.icon,v=>{s.icon=v;update();},colorNames)),
+          label(t('Форма','Shape'),select(data.shapes,s.shape,v=>{s.shape=v;update();},shapeNames)),
+          label(t('Размер','Size'),select([0,1,2],s.size,v=>{s.size=v;update();},sizeNames))),
         row(label(t('Звук','Sound'),indexed([colorNames[0],...Array.from({length:16},(_,i)=>i+1)],s.sound,v=>{s.sound=v;update();})),
           label(t('Громкость','Volume'),input('range',s.volume,v=>{s.volume=v;update();},{min:0,max:300})),
           input('text',s.custom,v=>{s.custom=v;update();},{placeholder:'CustomAlertSound.wav'}),
@@ -297,6 +330,10 @@ window.filterStudio=async (host,lang,request,signal)=>{
       function showMembers(term=''){
         members.replaceChildren();
         const subset=list.filter(r=>(r.name+' '+r.base).toLowerCase().includes(term.toLowerCase()));
+        if(!subset.length){
+          members.append(note(list.length===0?t('В этом тире сейчас нет предметов','No items in this tier'):t('Нет совпадений','No matches')));
+          return;
+        }
         subset.slice(0,count).forEach(r=>members.append(row(memberLabel(r),
           r.auto===11?null:select([...names.keys(),-1],tier,v=>{
             if(v===-1)delete cfg.overrides[r.id];else cfg.overrides[r.id]=v;

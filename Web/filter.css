@@ -1,16 +1,19 @@
 .portal-shell:has(.lf) { max-width: 1840px; gap: 7px; padding: 10px; }
 .portal-shell:has(.lf) .portal-hero { padding: 6px 14px; }
 .portal-shell:has(.lf) :is(.portal-welcome,#pReadOnlyBadge) { display: none; }
+main:has(.lf) { padding-bottom: 12px; }
 .lf { color: var(--text); font: 13px/1.4 var(--font-sans); }
 .lf * { box-sizing: border-box; min-width: 0; }
 .lf h3 { margin: 0 auto 0 0; color: var(--accent-hi); font-size: 16px; }
 .lf h4 { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; margin: 14px 8px 4px; }
-.lf-grid { display: grid; grid-template-columns: 240px minmax(0,1fr) 340px; gap: 10px; height: max(460px,calc(100dvh - 238px)); }
+.lf-grid { display: grid; grid-template-columns: 240px minmax(0,1fr) 340px; gap: 10px; height: var(--lf-grid-h, clamp(380px, calc(100dvh - 300px), 860px)); min-height: 0; }
 .lf-grid > *, .lf-top { padding: 12px; border-radius: var(--r-lg); background: var(--surface-1); border: 1px solid var(--border); box-shadow: var(--shadow-card); overflow: auto; }
+.lf-grid > * { min-height: 0; height: 100%; }
 .lf-top { padding: 6px 12px; margin-bottom: 9px; }
-.lf-nav { display: flex; flex-direction: column; }
-.lf-tree { overflow: auto; flex: 1; }
-.lf-dock { border-top: 1px solid var(--border); padding-top: 6px; }
+.lf-nav { display: flex; flex-direction: column; overflow: hidden; min-height: 0; }
+.lf-tree { overflow-y: auto; flex: 1 1 auto; min-height: 0; overscroll-behavior: contain; }
+.lf-body, .lf-inspector { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.lf-dock { flex: 0 0 auto; border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px; }
 .lf-dock button { margin-top: 3px; }
 .lf .lf-nav button { width: 100%; display: block; text-align: left; }
 .lf .lf-tree button { background: transparent; border-color: transparent; }
@@ -31,6 +34,9 @@
 .lf-count { color: var(--accent-hi); border-radius: var(--r-pill); background: var(--accent-soft); border: 1px solid var(--accent-border); padding: 1px 7px; font-variant-numeric: tabular-nums; }
 .lf .lf-inspector > small { text-align: center; margin: 60% 24px 0; font-size: 14px; }
 .lf-inspector > .lf-row { padding: 5px 0; justify-content: space-between; }
+.lf-icon-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 6px 0; padding: 4px 0; }
+.lf-icon-grid label { flex-direction: column; align-items: stretch; gap: 3px; font-size: 11.5px; }
+.lf-icon-grid select { width: 100%; min-width: 0; }
 .lf-inspector input[type=range] { width: 94px; padding: 0; }
 .lf-inspector label:has(input[type=color]) { width: 100%; justify-content: space-between; }
 .lf-members span { flex: 1; overflow-wrap: anywhere; }
@@ -46,16 +52,19 @@
 .lf button:hover, .lf button.lf-active { background: var(--accent-soft); color: var(--accent-hi); border-color: var(--accent); }
 .lf .lf-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 .lf .lf-primary:hover { background: var(--accent-hi); border-color: var(--accent-hi); color: var(--on-accent); }
-.lf-entry { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(100px,1fr) 46px 95px; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background var(--dur-fast) var(--ease-spring); }
+.lf-entry { position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0,1.25fr) minmax(100px,1fr) 46px 95px; align-items: center; gap: 12px; padding: 14px 12px 10px; border-bottom: 1px solid var(--border); cursor: pointer; transition: background var(--dur-fast) var(--ease-spring); }
 .lf-entry:hover { background: var(--surface-2); }
+.lf-entry-empty strong { color: var(--muted); }
 .lf-selected { background: var(--accent-bg); box-shadow: inset 3px 0 var(--accent); }
 .lf-entry small { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; }
 .lf .lf-on { background: var(--ok-soft); border-color: var(--ok-border); color: var(--ok-hi); }
 .lf .lf-off { color: var(--muted); background: var(--surface-2); border-color: var(--border); }
-.lf-ground { display: flex; flex-wrap: wrap; gap: 28px 14px; padding: 48px 16px 24px; min-height: 170px; justify-content: center; align-items: center; background: radial-gradient(ellipse at 40% 60%,#39342e,transparent 65%),repeating-linear-gradient(124deg,#14181a,#171b1e 5px,#101214 12px); border-radius: var(--r-md); overflow: hidden; }
+.lf-ground { position: relative; display: flex; flex-wrap: wrap; gap: 36px 14px; padding: 44px 16px 24px; min-height: 170px; justify-content: center; align-items: center; background: radial-gradient(ellipse at 40% 60%,#39342e,transparent 65%),repeating-linear-gradient(124deg,#14181a,#171b1e 5px,#101214 12px); border-radius: var(--r-md); overflow: hidden; }
 .lf .lf-drop { position: relative; display: flex; align-items: center; justify-content: center; padding: 3px 10px; font: 600 14px var(--font-sans); line-height: 1.12; border-radius: 0; border-width: 2px; overflow-wrap: anywhere; }
 .lf-drop span:first-child { margin-right: 5px; }
-.lf-drop::before { content: ""; position: absolute; bottom: 100%; left: 50%; width: 2px; height: 33px; background: linear-gradient(transparent,var(--beam,transparent)); }
+.lf-drop[data-beam]::before { content: ""; position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); width: 2px; height: 26px; background: linear-gradient(transparent,var(--beam,transparent)); pointer-events: none; }
+.lf-empty-plate { opacity: .65; border-style: dashed; }
+.lf-empty-plate::before { display: none; }
 .lf-hidden { opacity: .45; }
 .lf dialog { margin: auto; width: min(960px,90vw); }
 .lf dialog::backdrop { background: var(--surface-backdrop); }
@@ -64,8 +73,9 @@
 
 .lf-text { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .lf-entry .lf-drop { width: min(100%,330px); justify-self: center; }
-.lf-entry .lf-drop::before { height: 10px; }
-.lf-inspector .lf-ground { min-height: 95px; margin-top: 10px; padding: 32px 6px 12px; }
+.lf-entry .lf-drop[data-beam]::before { height: 9px; width: 3px; border-radius: 2px 2px 0 0; }
+.lf-inspector .lf-ground { position: relative; overflow: hidden; min-height: 104px; margin-top: 10px; padding: 38px 12px 16px; }
+.lf-inspector .lf-drop[data-beam]::before { height: 24px; width: 3px; border-radius: 2px 2px 0 0; }
 .lf output:not(:empty) { display: block; padding: 4px 8px; }
 @media (max-width: 1250px) {
   .lf-top .lf-row { flex-wrap: wrap; }

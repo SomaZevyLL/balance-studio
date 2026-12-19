@@ -20,10 +20,12 @@ function syncGemsStickyTop() {
   if (!hdr) return;
   const h = Math.ceil(hdr.getBoundingClientRect().height);
   if (h <= 0) return;
+  const subH = Math.ceil(document.querySelector('#groupGems > .view-switch')?.getBoundingClientRect().height || 0);
+  const top = h + subH;
   const panel = $('panelGems');
-  if (panel) panel.style.setProperty('--gems-hdr-top', `${h}px`);
+  if (panel) panel.style.setProperty('--gems-hdr-top', `${top}px`);
   const awkPanel = $('panelAwakened');
-  if (awkPanel) awkPanel.style.setProperty('--awk-hdr-top', `${h}px`);
+  if (awkPanel) awkPanel.style.setProperty('--awk-hdr-top', `${top}px`);
 }
 
 function applyLangGems() {
@@ -504,8 +506,11 @@ async function saveAwakened() {
 function wireGemsEvents() {
   syncGemsStickyTop();
   const hdr = document.querySelector('header');
-  if (hdr && typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(syncGemsStickyTop).observe(hdr);
+  const sw = document.querySelector('#groupGems > .view-switch');
+  if (typeof ResizeObserver !== 'undefined' && (hdr || sw)) {
+    const ro = new ResizeObserver(syncGemsStickyTop);
+    if (hdr) ro.observe(hdr);
+    if (sw) ro.observe(sw);
   }
   window.addEventListener('resize', syncGemsStickyTop);
 

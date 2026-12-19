@@ -1889,10 +1889,11 @@ function switchTab(tab, requestedView, opts = {}) {
   } else if (samePage && !opts.force && (tab === 'builder' || tab === 'core' || view === 'filter')) {
     return;
   }
-  if (validRequested || tab === 'loot') studioNav.positions.set(view, 0);
+  const resetGroupScroll = !!validRequested || ['gems', 'idols', 'loot', 'campaign'].includes(tab);
+  if (resetGroupScroll) studioNav.positions.set(view, 0);
   page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === view));
   page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== view));
-  studioNav.activate(view, previous, !!validRequested || tab === 'loot');
+  studioNav.activate(view, previous, resetGroupScroll);
   tab = view;
   if (tab === 'awakened' && !awkData) loadView(tab, loadAwakened, 'gems');
 
@@ -1995,17 +1996,17 @@ function applyLang() {
   setTabButtonText($('tabBtnCampaign'), t.tabCampaign);
   setTabButtonText($('tabBtnChallenges'), t.tabChallenges);
   setTabButtonText($('tabBtnAccess'), t.tabAccess);
-  if (studioNav.currentView() === 'filter') {
+  if (adminRouteActivated && studioNav.currentView() === 'filter') {
     studioSignal = bsView('filter', true);
     filterStudio($('panelLootFilter'), lang, apiRequest, studioSignal);
   }
   setTabButtonText($('tabBtnBuilder'), t.tabBuilder);
-  if (!$('panelBuilder').classList.contains('hidden')) {
+  if (adminRouteActivated && !$('panelBuilder').classList.contains('hidden')) {
     studioSignal = bsView('builder', true);
     itemBuilder($('panelBuilder'), lang, studioSignal);
   }
   setTabButtonText($('tabBtnCore'), t.tabCore);
-  if (!$('panelCore').classList.contains('hidden')) {
+  if (adminRouteActivated && !$('panelCore').classList.contains('hidden')) {
     studioSignal = bsView('core', true);
     corePanel($('panelCore'), lang, apiRequest, studioSignal);
   }
@@ -2043,69 +2044,75 @@ function applyLang() {
 }
 
 function initApp() {
-  studioNav.init();
-  document.querySelectorAll('.tab').forEach(btn => btn.onclick = () => switchTab(btn.dataset.tab));
-  document.querySelectorAll('.view-btn').forEach(btn => {
-    btn.onclick = () => switchTab(btn.closest('section').dataset.page, btn.dataset.open);
-  });
-  $('langBtn').onclick = () => {
-    lang = lang === 'ru' ? 'en' : 'ru';
-    if (typeof bsStorage !== 'undefined') bsStorage.setLang(lang);
-    applyLang();
-  };
-  $('btnCopyPatchHdr').onclick = copyPatchNotes;
-  $('hdrModified').onclick = toggleChangeNavigator;
-  document.addEventListener('click', e => {
-    const wrap = $('hdrModified').closest('.bs-chg-wrap');
-    if (wrap && !wrap.contains(e.target) && !$('changeNavPopover').classList.contains('hidden')) closeChangeNavigator();
-    if (!e.target.closest('.preset-pop-wrap')) closeAllPresetPopovers();
-  });
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !$('changeNavPopover').classList.contains('hidden')) closeChangeNavigator();
-    if (e.key === 'Escape' && !$('presetModal').classList.contains('hidden')) closePresetModal();
-    if (e.key === 'Escape') {
-      const openPop = document.querySelector('.preset-bar.preset-pop-wrap.is-open');
-      if (openPop) {
-        const trigger = openPop.querySelector('[data-preset-toggle]');
-        closeAllPresetPopovers();
-        trigger?.focus();
+  try {
+    if ('scrollRestoration' in history) try { history.scrollRestoration = 'manual'; } catch {}
+    studioNav.init();
+    document.querySelectorAll('.tab').forEach(btn => btn.onclick = () => switchTab(btn.dataset.tab));
+    document.querySelectorAll('.view-btn').forEach(btn => {
+      btn.onclick = () => switchTab(btn.closest('section').dataset.page, btn.dataset.open);
+    });
+    $('langBtn').onclick = () => {
+      lang = lang === 'ru' ? 'en' : 'ru';
+      if (typeof bsStorage !== 'undefined') bsStorage.setLang(lang);
+      applyLang();
+    };
+    $('btnCopyPatchHdr').onclick = copyPatchNotes;
+    $('hdrModified').onclick = toggleChangeNavigator;
+    document.addEventListener('click', e => {
+      const wrap = $('hdrModified').closest('.bs-chg-wrap');
+      if (wrap && !wrap.contains(e.target) && !$('changeNavPopover').classList.contains('hidden')) closeChangeNavigator();
+      if (!e.target.closest('.preset-pop-wrap')) closeAllPresetPopovers();
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && !$('changeNavPopover').classList.contains('hidden')) closeChangeNavigator();
+      if (e.key === 'Escape' && !$('presetModal').classList.contains('hidden')) closePresetModal();
+      if (e.key === 'Escape') {
+        const openPop = document.querySelector('.preset-bar.preset-pop-wrap.is-open');
+        if (openPop) {
+          const trigger = openPop.querySelector('[data-preset-toggle]');
+          closeAllPresetPopovers();
+          trigger?.focus();
+        }
       }
-    }
-  });
-  $('btnLeagueProfiles').onclick = openLeagueProfilesModal;
-  $('btnClosePresetModal').onclick = closePresetModal;
-  $('presetModal').onclick = e => { if (e.target === $('presetModal')) closePresetModal(); };
+    });
+    $('btnLeagueProfiles').onclick = openLeagueProfilesModal;
+    $('btnClosePresetModal').onclick = closePresetModal;
+    $('presetModal').onclick = e => { if (e.target === $('presetModal')) closePresetModal(); };
 
-  wireGemsEvents();
-  wireUniquesEvents();
-  wireIdolsEvents();
-  if (typeof wireLootEvents === 'function') wireLootEvents();
-  if (typeof wireExcitingEvents === 'function') wireExcitingEvents();
-  if (typeof wireGambaEvents === 'function') wireGambaEvents();
-  if (typeof wireCosmeticsEvents === 'function') wireCosmeticsEvents();
-  if (typeof wireCraftingEvents === 'function') wireCraftingEvents();
-  if (typeof wireLeaguesEvents === 'function') wireLeaguesEvents();
-  if (typeof wireDifficultyEvents === 'function') wireDifficultyEvents();
-  if (typeof wireQolConvenienceEvents === 'function') wireQolConvenienceEvents();
-  lootGenerator.wire();
-  wireFastCampaignEvents();
-  wireAfflictionEvents();
+    wireGemsEvents();
+    wireUniquesEvents();
+    wireIdolsEvents();
+    if (typeof wireLootEvents === 'function') wireLootEvents();
+    if (typeof wireExcitingEvents === 'function') wireExcitingEvents();
+    if (typeof wireGambaEvents === 'function') wireGambaEvents();
+    if (typeof wireCosmeticsEvents === 'function') wireCosmeticsEvents();
+    if (typeof wireCraftingEvents === 'function') wireCraftingEvents();
+    if (typeof wireLeaguesEvents === 'function') wireLeaguesEvents();
+    if (typeof wireDifficultyEvents === 'function') wireDifficultyEvents();
+    if (typeof wireQolConvenienceEvents === 'function') wireQolConvenienceEvents();
+    lootGenerator.wire();
+    wireFastCampaignEvents();
+    wireAfflictionEvents();
 
-  if (typeof wireSkipCampaignEvents === 'function') wireSkipCampaignEvents();
-  if (typeof wireChallengesEvents === 'function') wireChallengesEvents();
-  if (typeof wireAccessEvents === 'function') wireAccessEvents();
-  if (typeof wireConsoleEvents === 'function') wireConsoleEvents();
-  applyLang();
-  initialAdminRoute = resolveAdminRoute();
-  preselectAdminRoute(initialAdminRoute);
-  window.addEventListener('hashchange', () => {
-    if (!adminRouteActivated) return;
-    const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : null;
-    if (!url?.hasUrlTab) return;
-    const route = resolveAdminRoute();
-    restoreAdminSubtabs(route, false);
-    switchTab(route.tab, route.view, { skipPersist: true, force: route.tab === 'core' });
-  });
+    if (typeof wireSkipCampaignEvents === 'function') wireSkipCampaignEvents();
+    if (typeof wireChallengesEvents === 'function') wireChallengesEvents();
+    if (typeof wireAccessEvents === 'function') wireAccessEvents();
+    if (typeof wireConsoleEvents === 'function') wireConsoleEvents();
+    initialAdminRoute = resolveAdminRoute();
+    preselectAdminRoute(initialAdminRoute);
+    applyLang();
+    if (typeof syncStudioHeaderHeight === 'function') syncStudioHeaderHeight();
+    window.addEventListener('hashchange', () => {
+      if (!adminRouteActivated) return;
+      const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : null;
+      if (!url?.hasUrlTab) return;
+      const route = resolveAdminRoute();
+      restoreAdminSubtabs(route, false);
+      switchTab(route.tab, route.view, { skipPersist: true, force: route.tab === 'core' });
+    });
+  } finally {
+    if (typeof bsFinishBoot === 'function') bsFinishBoot();
+  }
   if (typeof checkAuthStatus === 'function') {
     checkAuthStatus().then(st => {
       updateAuthUI(st);

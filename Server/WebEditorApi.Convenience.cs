@@ -37,7 +37,7 @@ public sealed partial class WebEditorServer
         return false;
     }
 
-    object BuildConveniencePayload(bool ok = false)
+    object BuildConveniencePayload(bool ok = true)
     {
         var cfg = _state.Current.EffectiveConvenience;
         return new

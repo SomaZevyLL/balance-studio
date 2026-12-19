@@ -113,6 +113,18 @@ const UI_POLISH_I18N = {
   window.bsStorage = safeStorage;
   if (document.documentElement) document.documentElement.lang = safeStorage.getLang();
 
+  window.bsFinishBoot = function bsFinishBoot() {
+    try { clearTimeout(window.__bsBootTimer); } catch {}
+    document.documentElement?.classList?.remove('bs-booting');
+  };
+
+  window.syncStudioHeaderHeight = function syncStudioHeaderHeight() {
+    const hdr = document.getElementById?.('studioHeader');
+    if (!hdr || !document.documentElement?.style?.setProperty || typeof hdr.getBoundingClientRect !== 'function') return;
+    const h = Math.ceil(hdr.getBoundingClientRect().height);
+    if (h > 0) document.documentElement.style.setProperty('--bs-hdr-h', `${h}px`);
+  };
+
   const getLang = () => {
     if (typeof lang === 'string' && (lang === 'ru' || lang === 'en')) return lang;
     return safeStorage.getLang();
@@ -491,6 +503,7 @@ const UI_POLISH_I18N = {
       cBtn.classList.toggle('active', val === 'compact');
       cBtn.setAttribute('aria-pressed', String(val === 'compact'));
     }
+    window.syncStudioHeaderHeight();
   }
 
   window.localizeUiPolish = function localizeUiPolish() {
@@ -510,12 +523,18 @@ const UI_POLISH_I18N = {
   };
 
   function initPolish() {
-    if (document.getElementById('studioHeader')) {
+    const hdr = document.getElementById?.('studioHeader');
+    if (hdr) {
       applyDensity(safeStorage.get('bs_density') || 'normal');
       const nBtn = document.getElementById('btnDensityNormal');
       const cBtn = document.getElementById('btnDensityCompact');
       if (nBtn) nBtn.onclick = () => applyDensity('normal');
       if (cBtn) cBtn.onclick = () => applyDensity('compact');
+      window.syncStudioHeaderHeight();
+      if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(() => window.syncStudioHeaderHeight()).observe(hdr);
+      }
+      window.addEventListener?.('resize', window.syncStudioHeaderHeight);
     }
     window.localizeUiPolish();
   }

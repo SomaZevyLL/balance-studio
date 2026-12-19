@@ -3514,6 +3514,32 @@ internal static class StudioChecks
                 "Bidirectional and disabled filter tiers for " + category);
             if (category=="unique") Check(stock.Auto == 5 && down.Auto == 6, "Unique tiers match drop card");
         }
+        // Real-scale currency weights: Mirror (0.001x8) and Lock (0.005x8) stay in S Tier (T0),
+        // Fracturing Orb (0.06x4) crosses 0.1 into A Tier (T1), Divine Orb (0.85x2.5) stays in A Tier (T1).
+        var liveCurrencyCfg = new LootBalanceConfig
+        {
+            ItemWeights = new()
+            {
+                ["mirror"] = 8,
+                ["lock"] = 8,
+                ["fracture"] = 4,
+                ["divine"] = 2.5,
+            }
+        };
+        var liveMirror = LootFilterCatalog.Weighted("mirror", "Mirror of Kalandra", "Mirror of Kalandra", "currency", 0.001, liveCurrencyCfg);
+        var liveLock = LootFilterCatalog.Weighted("lock", "Hinekora's Lock", "Hinekora's Lock", "currency", 0.005, liveCurrencyCfg);
+        var liveFracture = LootFilterCatalog.Weighted("fracture", "Fracturing Orb", "Fracturing Orb", "currency", 0.06, liveCurrencyCfg);
+        var liveDivine = LootFilterCatalog.Weighted("divine", "Divine Orb", "Divine Orb", "currency", 0.85, liveCurrencyCfg);
+        Check(liveMirror.EffectiveTier == 0 && !liveMirror.TierShifted, "Mirror x8 stays in S Tier (T0)");
+        Check(liveLock.EffectiveTier == 0 && !liveLock.TierShifted, "Hinekora's Lock x8 stays in S Tier (T0)");
+        Check(liveFracture.EffectiveTier == 1 && liveFracture.TierShifted, "Fracturing Orb x4 shifts T0 -> T1");
+        Check(liveDivine.EffectiveTier == 1 && !liveDivine.TierShifted, "Divine Orb x2.5 stays in A Tier (T1)");
+        var liveMirror200 = LootFilterCatalog.Weighted("mirror", "Mirror of Kalandra", "Mirror of Kalandra", "currency", 0.001,
+            new() { ItemWeights = new() { ["mirror"] = 200 } });
+        Check(liveMirror200.EffectiveTier == 1 && liveMirror200.TierShifted, "Mirror x200 crosses 0.1 and shifts T0 -> T1");
+        // Empty tiers must never emit empty Show/Hide blocks in generated .filter output.
+        var noSFilter = new LootFilterEngine(new(), [new("div", "Divine Orb", "Divine Orb", "currency", 0.85, 1)]).Generate();
+        Check(!noSFilter.Contains("# currency:0") && !noSFilter.Contains("BaseType == \n"), "No empty blocks emitted for empty S Tier");
         var boosted = new LootBalanceConfig { UniqueWeights = new() { ["id"] = new() { GlobalFactor = .1, MonsterKillFactor = 0 } },
             TierBoosts = new() { RareUniques = new(1, .1) } };
         var weightedUnique = LootFilterCatalog.Weighted("id", "Item", "Item", "unique", .42, boosted);
@@ -6053,6 +6079,7 @@ internal static class StudioChecks
         using var ladderQ = new LadderService(qolState, campaignQ, telemetryQ,
             new ChallengesEngine(qolState, telemetryQ, qolCosmetics, unique, Console.WriteLine),
             new BuildSnapshotService(unique.Formatter, Console.WriteLine), Console.WriteLine);
+        using var qolConvenience = new ConvenienceService(qolState, Console.WriteLine);
         const int qPort = 7075;
         var ctor = typeof(WebEditorServer).GetConstructors().Single();
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
@@ -6060,6 +6087,7 @@ internal static class StudioChecks
             "port" => qPort,
             "modFolder" => mod,
             "state" => qolState,
+            "convenience" => qolConvenience,
             "campaignEngine" => campaignQ,
             "ladderService" => ladderQ,
             "access" => qolAccess,
@@ -6378,7 +6406,12 @@ internal static class StudioChecks
             }
             Check((int)(await http.PutAsync($"http://localhost:{qPort + 1}/api/portal/summary", new System.Net.Http.StringContent("{}"))).StatusCode == 403, "Guest PUT must return 403");
 
-            // 5. Live HTTP tests: MTX sorting on 7075 and 7076
+            // 5. Live HTTP tests: Campaign QoL config returns ok:true, MTX sorting on 7075 and 7076
+            using (var qolDoc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/qol/config")))
+            {
+                Check(qolDoc.RootElement.TryGetProperty("ok", out var okProp) && okProp.GetBoolean(),
+                    "GET /api/qol/config must return ok:true to prevent false request error toast");
+            }
             using (var admMtxDoc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/cosmetics/account?name=SmokeHero&limit=80")))
             {
                 var items = admMtxDoc.RootElement.GetProperty("items").EnumerateArray().ToArray();

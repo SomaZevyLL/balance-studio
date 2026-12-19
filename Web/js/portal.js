@@ -1714,6 +1714,12 @@
     renderContent(true);
   };
 
-  applyStaticLabels();
+  try {
+    activeTab = resolvePortalRoute(activeTab);
+    applyStaticLabels();
+    renderTabs();
+  } finally {
+    if (typeof bsFinishBoot === 'function') bsFinishBoot();
+  }
   loadPortal();
 })();

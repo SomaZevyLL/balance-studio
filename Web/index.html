@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>(function(){var d=document.documentElement;d.classList.add('bs-booting');try{var l=window.localStorage.getItem('bs_lang')||window.localStorage.getItem('bs_portal_lang');if(l==='ru'||l==='en')d.lang=l;}catch(e){}window.__bsBootTimer=setTimeout(function(){d.classList.remove('bs-booting');},1800);})();</script>
 <title>Balance Studio — LocalExile</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/styles.css">
@@ -21,7 +22,7 @@
     <span id="hdrAwk" class="badge">Awakened</span>
   </div>
   <div class="tabs">
-    <button class="tab active" data-tab="gems" id="tabBtnGems"></button>
+    <button class="tab" data-tab="gems" id="tabBtnGems"></button>
     <button class="tab" data-tab="uniques" id="tabBtnUniques"></button>
     <button class="tab" data-tab="idols" id="tabBtnIdols"></button>
     <button class="tab" data-tab="loot" id="tabBtnLoot"></button>
@@ -61,7 +62,7 @@
 </dialog>
 
 <main>
-  <section id="groupGems" data-page="gems" class="bs-page">
+  <section id="groupGems" data-page="gems" class="bs-page hidden">
     <nav class="view-switch">
       <button type="button" class="view-btn active" data-open="gems" data-label="gemEditorTab" aria-controls="panelGems"></button>
       <button type="button" class="view-btn" data-open="awakened" data-label="tabAwk" aria-controls="panelAwakened"></button>
