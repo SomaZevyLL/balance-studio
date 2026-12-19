@@ -48,6 +48,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         var uniquePreset = UniqueBalancePresets.Load(mod.Folder, uniqueCatalog, mod.Log);
         var state = new BalanceStudioState(mod.Log, uniquePreset);
 
+        mod.Lifetime.Own(new PassiveTreesEngine(state, mod.Log));
+
         _uniqueHooks = new UniqueBalanceHooks(state, uniqueCatalog, lootCatalog, mod.Log);
         mod.Lifetime.Own(_uniqueHooks);
         _uniqueHooks.Register(id);

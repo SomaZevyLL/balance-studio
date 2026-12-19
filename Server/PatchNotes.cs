@@ -36,6 +36,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "idols" => L("Восстановленный контент", "Restored Content"),
             "loot" => L("Лут", "Loot"),
             "gamba" => L("Гамба", "Gamba"),
+            "trees" => L("Деревья пассивных умений", "Passive trees"),
             "cosmetics" => L("Косметика и питомцы", "Cosmetics & Pets"),
             "crafting" => L("Крафт и пулы", "Crafting & Pools"),
             "leagues" => L("Лиговые механики", "League Mechanics"),
@@ -46,7 +47,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             _ => tab,
         };
 
-        string[] tabOrder = ["gems", "uniques", "idols", "loot", "gamba", "cosmetics", "crafting", "leagues", "difficulty", "campaign", "challenges", "access"];
+        string[] tabOrder = ["gems", "uniques", "idols", "loot", "gamba", "trees", "cosmetics", "crafting", "leagues", "difficulty", "campaign", "challenges", "access"];
         var tabCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var groups = new List<object>();
 
@@ -352,6 +353,50 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         Compare(new ExcitingBalanceConfig(), s.Exciting);
         Group("gamba", L("Азартные игры", "Gambling"), "⚄");
         Compare(new GambaBalanceConfig(), s.Gamba);
+        if (s.Trees is { IsEmpty: false } trees)
+        {
+            var catalog = PassiveTreesCatalogBridge.Shared;
+            Group("trees", L("Деревья пассивных умений", "Passive trees"), "✦");
+            string StatsText(IEnumerable<PassiveStatEntry> stats)
+            {
+                string FormatStat(PassiveStatEntry stat)
+                {
+                    if (UniqueBalancePresets.TryDescribeStat(stat.StatId, out var label))
+                        return L(label.Ru, label.En) + " " + UniqueBalancePresets.FormatStatRange(stat.Value, stat.Value, label, ru);
+                    // Keep the exact identifier and raw value for stats without a localized unit.
+                    return $"{stat.StatId} {stat.Value}";
+                }
+                string text = string.Join(", ", stats.Select(FormatStat));
+                return text.Length == 0 ? L("Нет характеристик", "No stats") : text;
+            }
+
+            void AddTree(string tree, string label, string key, string name, PassiveTreesCatalogBridge.Stat[] vanilla,
+                PassiveNodeOverride edit)
+            {
+                string entity = $"{label} #{key} {name}".TrimEnd();
+                string before = StatsText(vanilla.Select(stat => new PassiveStatEntry(stat.StatId, stat.Value)));
+                string after = StatsText(edit.Zeroed ? [] : edit.Stats);
+                string field = L("Характеристики", "Stats");
+                Sections[^1].Entries.Add(new(field, before, after, "neutral", null, entity));
+                AddAdmin("trees", tree, "", key, entity, $"{before} → {after}", "neutral");
+            }
+
+            foreach (var (id, edit) in trees.CharacterNodes.OrderBy(p => p.Key))
+            {
+                var node = catalog.Character.ById[id];
+                AddTree("character", L("Персонаж", "Character"), id.ToString(), node.Name, node.VanillaStats, edit);
+            }
+            foreach (var (hash, edit) in trees.MasteryEffects.OrderBy(p => p.Key))
+            {
+                var effect = catalog.Character.ByHash[hash];
+                AddTree("mastery", L("Мастерство", "Mastery"), hash.ToString(), effect.Id, effect.VanillaStats, edit);
+            }
+            foreach (var (id, edit) in trees.AtlasNodes.OrderBy(p => p.Key))
+            {
+                var node = catalog.Atlas.ById[id];
+                AddTree("atlas", L("Атлас", "Atlas"), id.ToString(), node.Name, node.VanillaStats, edit);
+            }
+        }
         Group("crafting", L("Изменения крафта", "Crafting Changes"), "⚒");
         Compare(new CraftingPoolsConfig(), s.Crafting with { ClassicHarvest = new ClassicHarvestConfig() });
         if (s.Crafting.ClassicHarvest is { Enabled: true } harvest)

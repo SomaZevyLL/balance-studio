@@ -1280,6 +1280,7 @@ internal static class StudioChecks
                 && !after.Difficulty.Paragon.AnnounceLevelUp, "Scoped edits survived restart");
             Check(logs.Count == 0, string.Join(Environment.NewLine, logs));
             BuilderChecks(args[0]).GetAwaiter().GetResult();
+            PassiveTreesChecks().GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -3680,6 +3681,253 @@ internal static class StudioChecks
             !File.Exists("data/mods/balance-studio-cosmetics/saves/Guest.json"), "Guest read does not migrate saves");
         engine.ReadPortalCollection("Absent");
         Check(!engine.ListSavedAccounts().Contains("Absent"), "No phantom guest accounts");
+    }
+
+    static async Task PassiveTreesHttp(HttpClient http, WebEditorServer editor, BalanceStudioState state)
+    {
+        using var engine = new PassiveTreesEngine(state, Console.WriteLine);
+        async Task<JsonElement> Request(string route, object? body = null, int port = 7075, int status = 200)
+        {
+            string url = $"http://localhost:{port}/api/trees/{route}";
+            using var response = body is null ? await http.GetAsync(url) : await http.PostAsync(url,
+                new StringContent(JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json"));
+            string text = await response.Content.ReadAsStringAsync();
+            Check((int)response.StatusCode == status, $"{route} HTTP {response.StatusCode}: {text[..Math.Min(200, text.Length)]}");
+            var json = JsonSerializer.Deserialize<JsonElement>(text);
+            Check(json.GetProperty("ok").GetBoolean() == (status == 200), "Tree endpoint status " + route);
+            return json;
+        }
+        var character = await Request("graph?tree=character");
+        var atlas = await Request("graph?tree=atlas");
+        foreach (var graph in new[] { character, atlas })
+        {
+            var guest = await Request("graph?tree=" + graph.GetProperty("tree").GetString(), port: 7076);
+            Check(guest.GetProperty("nodes").GetArrayLength() == graph.GetProperty("nodes").GetArrayLength() &&
+                graph.GetProperty("edges").GetArrayLength() > 900, "Public graph on both ports");
+        }
+        Check((await Request("stats/search?q=base_maximum_life&limit=1")).GetProperty("stats")[0]
+            .GetProperty("statId").GetString() == "base_maximum_life", "Admin stat search");
+        await Request("stats/search?q=life", port: 7076, status: 403);
+        await Request("graph?tree=phrecia", status: 400);
+        await Request("graph?tree=brequel", status: 400);
+        await Request("config");
+        var node = character.GetProperty("nodes").EnumerateArray().First(n => n.GetProperty("vanillaStats").GetArrayLength() > 0);
+        int graphId = node.GetProperty("graphId").GetInt32();
+        var target = new { tree = "character", graphId };
+        var save = new { target.tree, graphId, stats = new[] { new { statId = "base_maximum_life", value = 42 } } };
+        long version = state.Version;
+        foreach (string path in new[] { "node/save", "node/reset", "mastery/save", "mastery/reset", "reset" })
+            await Request(path, save, 7076, 403);
+        var failure = await Request("node/save?lang=en", new { target.tree, graphId, stats = new[] { new { statId = "unknown_stat_xyz", value = 1 } } }, status: 400);
+        Check(failure.GetProperty("code").GetString() == "unknown_stat" &&
+            !failure.GetProperty("error").GetString()!.Any(c => c is >= '\u0400' and <= '\u04ff'), "Unknown stat rejected in English");
+        await Request("node/save", new { target.tree, graphId, stats = Array.Empty<object>() }, status: 400);
+        await Request("node/save", new { target.tree, graphId = -1, zeroed = true }, status: 400);
+        await Request("node/save", new { target.tree, graphId, zeroed = true,
+            stats = new[] { new { statId = "BASE_MAXIMUM_LIFE", value = 42 } } }, status: 400);
+        Check(state.Version == version, "Invalid or guest mutations do not save");
+        await Request("node/save", save);
+        var config = await Request("config", port: 7076);
+        Check(config.GetProperty("config").GetProperty("characterNodes").GetProperty(graphId.ToString()).GetProperty("stats")[0]
+            .GetProperty("value").GetInt32() == 42 && JsonElement.DeepEquals(node.GetProperty("vanillaStats"),
+                config.GetProperty("vanilla").GetProperty("characterNodes").GetProperty(graphId.ToString())), "Current and original stats");
+        Check(editor.Revisions.ListSummaries().First() is { Section: "trees", Reason: "node_save" }, "Automatic tree revision");
+        JsonElement Summary() => JsonSerializer.SerializeToElement(editor.BuildPortalSummary(null), JsonSerializerOptions.Web);
+        Check(Summary().GetProperty("trees").GetProperty("characterNodes").GetInt32() == 1, "Active portal summary");
+        await Request("node/reset", target);
+        Check(state.Current.EffectiveTrees.IsEmpty && !Summary().TryGetProperty("trees", out _), "No empty portal section");
+        uint hash = character.GetProperty("masteryEffects")[0].GetProperty("hash").GetUInt32();
+        await Request("mastery/save", new { hash, zeroed = true });
+        Check(state.Current.EffectiveTrees.MasteryEffects[hash].Zeroed, "Mastery HTTP zero");
+        await Request("mastery/reset", new { hash });
+        Check(state.Current.EffectiveTrees.IsEmpty, "Mastery HTTP reset");
+        await Request("node/save", new { tree = "atlas", graphId = atlas.GetProperty("nodes")[0].GetProperty("graphId").GetInt32(), zeroed = true });
+        await Request("mastery/save", new { hash, save.stats });
+        await Request("reset", new { tree = "character" });
+        Check(state.Current.EffectiveTrees is { Count: 1, AtlasNodes.Count: 1 }, "Character reset includes mastery only");
+        await Request("reset", new { tree = "all" });
+        Check(state.Current.EffectiveTrees.IsEmpty, "All trees reset");
+        Console.WriteLine("[OK] Passive trees HTTP 7075/7076, revisions, validation and guest restrictions.");
+    }
+
+    static async Task PassiveTreesChecks()
+    {
+        int start = _count;
+        var vanilla = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+        var legacy = vanilla with { Trees = null };
+        Check(legacy.EffectiveTrees.IsEmpty && vanilla.Trees is { IsEmpty: true } &&
+            RevisionHistoryService.CountActiveEdits(legacy) == 0 && !StudioSubsystemState.FromSnapshot(legacy).PassiveTrees,
+            "Neutral trees on legacy snapshots and Vanilla");
+        Check(JsonSerializer.Deserialize<PresetPayload>("{}")!.Trees is null, "Legacy presets omit trees");
+        var notes = new PatchNotes(false, "Test", 1, "");
+        notes.Build(legacy, new());
+        Check(notes.Sections.Count == 0, "No neutral tree notes");
+        Directory.CreateDirectory("data/mods");
+        foreach (string json in new[] { "", "null", "{}", """{"characterNodes":null,"masteryEffects":null,"atlasNodes":null}""",
+            """{"characterNodes":{"1":null,"2":{"stats":null},"3":{}}}""" })
+        {
+            File.WriteAllText(BalanceStudioState.TreesFilePath, json);
+            Check(new BalanceStudioState(Console.WriteLine).Current.Trees is { IsEmpty: true }, "Empty or null trees");
+        }
+
+        var catalog = PassiveTreesCatalogBridge.Shared;
+        var character = catalog.Character;
+        var atlas = catalog.Atlas;
+        var passives = new PassiveTree();
+        var maps = new AtlasPassives();
+        Check(character.ById.Count > 2500 && atlas.ById.Count > 900 && character.ByHash.Count > 0 &&
+            atlas.ByHash.Count == 0, "Separate real trees");
+        foreach (string kind in new[] { "normal", "notable", "keystone", "ascendancy", "descendancy", "mastery", "jewel", "classStart", "ascendancyStart" })
+            Check(character.ById.Values.Any(n => n.Kind == kind), "Character kind " + kind);
+        foreach (var graph in new[] { character, atlas })
+        {
+            using var doc = JsonDocument.Parse(graph.Json);
+            var tree = doc.RootElement.GetProperty("tree").GetString();
+            Console.WriteLine($"[trees] {tree}: {graph.ById.Count} nodes, {graph.Edges.Length} edges, {graph.ByHash.Count} effects, {graph.Json.Length} bytes");
+            Check(graph.Edges.All(e => e[0] < e[1] && graph.ById.ContainsKey(e[0]) && graph.ById.ContainsKey(e[1])) &&
+                graph.Edges.Select(e => (e[0], e[1])).Distinct().Count() == graph.Edges.Length, "Unique undirected edges");
+            foreach (var node in graph.ById.Values)
+            {
+                ushort id = checked((ushort)node.GraphId);
+                Check(double.IsFinite(node.X) && double.IsFinite(node.Y), "Finite coordinates");
+                var stats = graph == character ? passives.Find(id)!.BaseStats : maps.Find(id)!.BaseStats;
+                Check(stats.SequenceEqual(node.VanillaStats.Select(s => (s.Key, s.Value))), $"Key = index + 1 on {tree} {id}");
+                if (graph == character)
+                    Check(passives.Position(id) == (node.X, node.Y) && !passives.Find(id)!.IsAnointmentOnly, $"Tree position {id}");
+            }
+        }
+        Check(atlas.Edges.All(edge => maps.Links[(ushort)edge[0]].Contains((ushort)edge[1])) &&
+            atlas.Edges.Length * 2 == maps.Links.Values.Sum(neighbours => neighbours.Count), "Atlas links match the core");
+        foreach (var e in character.ByHash.Values)
+        {
+            var effect = passives.FindEffect((int)e.Hash)!;
+            Check(effect.Row == e.Row && effect.Hash == e.Hash && effect.BaseStats.SequenceEqual(e.VanillaStats.Select(s => (s.Key, s.Value))),
+                "Mastery effect keys and slots");
+        }
+        Check(catalog.SearchStats("to maximum Life", 200).Any(s => s.StatId == "base_maximum_life") &&
+            catalog.SearchStats("base_maximum_life", 1).Single().StatId == "base_maximum_life", "Stat template and exact id search");
+
+        var state = new BalanceStudioState(Console.WriteLine);
+        var history = new RevisionHistoryService(state, new AccessControl(Console.WriteLine), Console.WriteLine, "tree-history");
+        state.ApplyProfile(vanilla, history);
+        var nodes = new[] { "normal", "notable", "keystone", "ascendancy", "descendancy" }
+            .Select(kind => passives.Find((ushort)character.ById.Values.First(n => n.Kind == kind && n.VanillaStats.Length != 0).GraphId)!).ToArray();
+        var untouched = passives.Find((ushort)character.ById.Values.Last(n => n.Kind == "normal").GraphId)!;
+        var map = maps.Find((ushort)atlas.ById.Values.First(n => n.VanillaStats.Length != 0).GraphId)!;
+        var mastery = passives.FindEffect((int)character.ByHash.Values.First(e => e.VanillaStats.Length != 0).Hash)!;
+        var edit = new PassiveNodeOverride { Stats = [new("base_maximum_life", 123), new("base_maximum_mana", -7)] };
+        var empty = new PassiveNodeOverride { Zeroed = true };
+        PassiveTreesConfig Config(PassiveNodeOverride value) => new()
+        {
+            CharacterNodes = nodes.ToDictionary(n => (int)n.GraphId, _ => value),
+            MasteryEffects = new() { [mastery.Hash] = value }, AtlasNodes = new() { [map.GraphId] = value }
+        };
+        var expected = catalog.Resolve(edit);
+        var old = PassiveTree.StatsHook;
+        var oldM = PassiveTree.MasteryStatsHook;
+        var oldA = AtlasPassives.StatsHook;
+        try
+        {
+            PassiveTree.StatsHook = null;
+            PassiveTree.MasteryStatsHook = null;
+            AtlasPassives.StatsHook = null;
+            using (var neutral = new PassiveTreesEngine(state, Console.WriteLine))
+            {
+                var charHook = PassiveTree.StatsHook!;
+                var masteryHook = PassiveTree.MasteryStatsHook!;
+                var atlasHook = AtlasPassives.StatsHook!;
+                bool Transparent() => charHook(nodes[0], nodes[0].BaseStats) is null &&
+                    masteryHook(mastery, mastery.BaseStats) is null && atlasHook(map, map.BaseStats) is null;
+                Check(Transparent(), "Neutral hooks return null without predecessors");
+                long bytes = GC.GetAllocatedBytesForCurrentThread();
+                bool transparent = true;
+                for (int i = 0; i < 4096; i++) transparent &= Transparent();
+                Check(transparent && GC.GetAllocatedBytesForCurrentThread() == bytes, "Neutral hooks allocate nothing");
+            }
+            Check(PassiveTree.StatsHook is null && PassiveTree.MasteryStatsHook is null && AtlasPassives.StatsHook is null,
+                "Dispose restores null predecessors");
+            int calls = 0;
+            (uint, int)[] previous = [(9u, 88)];
+            PassiveTree.StatsHook = (_, _) => { calls++; return previous; };
+            PassiveTree.MasteryStatsHook = (_, _) => previous;
+            AtlasPassives.StatsHook = (_, _) => previous;
+            var prev = PassiveTree.StatsHook;
+            var prevM = PassiveTree.MasteryStatsHook;
+            var prevA = AtlasPassives.StatsHook;
+            using var engine = new PassiveTreesEngine(state, Console.WriteLine);
+            Check(nodes.All(n => ReferenceEquals(n.Stats, previous)) && ReferenceEquals(mastery.Stats, previous) &&
+                ReferenceEquals(map.Stats, previous), "Neutral hooks preserve predecessors");
+            state.SetPassiveTreesConfig(Config(edit));
+            Check(nodes.All(n => n.Stats.SequenceEqual(expected)) && mastery.Stats.SequenceEqual(expected) &&
+                map.Stats.SequenceEqual(expected), "Full replacement including ascendancies, mastery and atlas");
+            var h = PassiveTree.StatsHook;
+            var m = PassiveTree.MasteryStatsHook;
+            var a = AtlasPassives.StatsHook;
+            long hr = PassiveTree.StatsHookRevision, mr = PassiveTree.MasteryStatsHookRevision, ar = AtlasPassives.StatsHookRevision;
+            engine.ApplyConfig();
+            Check(!ReferenceEquals(h, PassiveTree.StatsHook) && !ReferenceEquals(m, PassiveTree.MasteryStatsHook) &&
+                !ReferenceEquals(a, AtlasPassives.StatsHook) && PassiveTree.StatsHookRevision == hr + 1 &&
+                PassiveTree.MasteryStatsHookRevision == mr + 1 && AtlasPassives.StatsHookRevision == ar + 1,
+                "Reapply creates new delegates and bumps all revisions");
+            calls = 0;
+            Check(ReferenceEquals(untouched.Stats, previous) && calls == 1, "Untouched node delegates once");
+            var active = state.Current;
+            Check(RevisionHistoryService.CountActiveEdits(active) == nodes.Length + 2 &&
+                StudioSubsystemState.FromSnapshot(active).PassiveTrees, "Active tree edit count");
+            foreach (bool ru in new[] { false, true })
+            {
+                var patch = new PatchNotes(ru, "Test", 1, "");
+                patch.Build(active, new());
+                Check(patch.Sections.Single(s => s.Id == "trees").Entries.Count == nodes.Length + 2 &&
+                    patch.Text.Contains(ru ? "Максимум здоровья 123" : "Maximum life 123") &&
+                    patch.Text.Contains(ru ? "Мастерство" : "Mastery") &&
+                    patch.Text.Any(c => c is >= '\u0400' and <= '\u04ff') == ru, "Localized passive diff");
+            }
+            bool rejected = false;
+            try { state.SetPassiveTreesConfig(Config(new() { Stats = [new("invalid_tree_stat", 1)] })); }
+            catch (ArgumentException) { rejected = true; }
+            Check(rejected && ReferenceEquals(state.Current, active), "State rejects unknown stats atomically");
+            var saved = history.RecordSnapshot("trees", "save");
+            var loaded = new BalanceStudioState(Console.WriteLine).Current.EffectiveTrees;
+            Check(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(active.Trees), JsonSerializer.SerializeToElement(loaded)),
+                "Tree config round trip");
+            var presets = new PresetManager(state, null!, null!, null!, null!, null!, null!, null!, Console.WriteLine);
+            var exported = presets.SaveFromCurrent("trees", "Tree test");
+            Check(WebEditorServer.CheckImport("trees", exported.Data)?.Trees?.Count == loaded.Count, "Tree preset export/import");
+            await presets.ApplyPayloadAsync("all", new());
+            Check(state.Current.EffectiveTrees.Count == loaded.Count, "Legacy preset leaves tree changes intact");
+            state.SetPassiveTreesConfig(Config(empty));
+            state.ReloadAllFromDisk();
+            Check(nodes.All(n => n.Stats.Count == 0) && mastery.Stats.Count == 0 && map.Stats.Count == 0 &&
+                state.Current.EffectiveTrees.Count == loaded.Count, "Explicit zero survives reload and invalidates caches");
+            state.ApplyProfile(vanilla, history);
+            Check(state.Current.EffectiveTrees.IsEmpty && RevisionHistoryService.CountActiveEdits(state.Current) == 0 &&
+                ReferenceEquals(map.Stats, previous) && ReferenceEquals(mastery.Stats, previous) &&
+                ReferenceEquals(nodes[0].Stats, previous), "Vanilla resets trees without stale wrappers");
+            Check(history.TryLoadRevision(saved.Id, out var revision, out _), "Tree revision available");
+            history.RestoreFilesToDisk(revision!);
+            Check(nodes[0].Stats.SequenceEqual(expected) && mastery.Stats.SequenceEqual(expected) && map.Stats.SequenceEqual(expected),
+                "Restoring a revision rebinds hooks");
+            engine.Dispose();
+            engine.Dispose();
+            Check(ReferenceEquals(PassiveTree.StatsHook, prev) && ReferenceEquals(PassiveTree.MasteryStatsHook, prevM)
+                && ReferenceEquals(AtlasPassives.StatsHook, prevA), "Dispose restores all original references");
+
+            using var nested = new PassiveTreesEngine(state, Console.WriteLine);
+            var inner = PassiveTree.StatsHook!;
+            PassiveTree.StatsHook = (node, stats) => inner(node, stats);
+            var outer = PassiveTree.StatsHook;
+            nested.Dispose();
+            Check(ReferenceEquals(outer, PassiveTree.StatsHook) && ReferenceEquals(inner(nodes[0], nodes[0].BaseStats), previous),
+                "Dispose preserves newer hook and makes captured hook transparent");
+        }
+        finally
+        {
+            PassiveTree.StatsHook = old;
+            PassiveTree.MasteryStatsHook = oldM;
+            AtlasPassives.StatsHook = oldA;
+        }
+        Console.WriteLine($"[OK] {_count - start} PassiveTreesChecks passed.");
     }
 
     static async Task BuilderChecks(string root)
@@ -6721,6 +6969,9 @@ internal static class StudioChecks
             await ProfilePost("revisions/restore", safety.GetProperty("id").GetString()!);
             Check(JsonElement.DeepEquals(original, JsonSerializer.SerializeToElement(qolState.Current)), "Exact profile rollback");
             Console.WriteLine("[OK] League profiles on 7075/7076, safety, cache refresh and rollback.");
+
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+                await PassiveTreesHttp(http, qolServer, qolState);
 
             // The general change-navigator scenario below expects its own clean, access-only baseline.
             qolState.SetUniqueOverride(expectedManualKey, null);

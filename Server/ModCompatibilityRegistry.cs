@@ -17,7 +17,8 @@ public sealed record StudioSubsystemState(
     bool AutoOpenCampaignDoors = false,
     bool AntiClutterMerge = false,
     bool SmartIdentify = false,
-    bool ClassicHarvest = false)
+    bool ClassicHarvest = false,
+    bool PassiveTrees = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         LootWeights: !snap.Loot.IsEmpty,
@@ -36,7 +37,8 @@ public sealed record StudioSubsystemState(
         AutoOpenCampaignDoors: snap.EffectiveConvenience.AutoOpenCampaignDoors,
         AntiClutterMerge: snap.Loot.AntiClutter?.MergeSmallCurrency ?? false,
         SmartIdentify: snap.Loot.SmartIdentify?.Enabled ?? false,
-        ClassicHarvest: snap.Crafting.ClassicHarvest?.Enabled ?? false);
+        ClassicHarvest: snap.Crafting.ClassicHarvest?.Enabled ?? false,
+        PassiveTrees: snap.Trees is { IsEmpty: false });
 
     public bool IsActive(string key) => key switch
     {
@@ -57,6 +59,7 @@ public sealed record StudioSubsystemState(
         "antiClutterMerge" => AntiClutterMerge,
         "smartIdentify" => SmartIdentify,
         "classicHarvest" => ClassicHarvest,
+        "passiveTrees" => PassiveTrees,
         _ => false,
     };
 }

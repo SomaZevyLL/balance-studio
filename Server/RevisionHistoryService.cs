@@ -53,6 +53,7 @@ public sealed class RevisionHistoryService
         ("fastcampaign", BalanceStudioState.FastCampaignFilePath),
         ("skipcampaign", BalanceStudioState.SkipCampaignFilePath),
         ("qol", BalanceStudioState.ConvenienceFilePath),
+        ("trees", BalanceStudioState.TreesFilePath),
         ("access", AccessControl.AccessFilePath),
     ];
 
@@ -172,6 +173,7 @@ public sealed class RevisionHistoryService
     public static int CountActiveEdits(BalanceSnapshot snap, AccessConfig? access = null)
     {
         int total = 0;
+        total += snap.Trees?.Count ?? 0;
         total += snap.GemsByEffectId.Count;
         if (snap.AwakenedDropsEnabled) total++;
         total += snap.UniquesByKey.Count;

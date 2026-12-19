@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 
 namespace BalanceStudio;
 
@@ -6,6 +7,7 @@ public sealed partial class WebEditorServer
 {
     async Task<bool> TryHandlePublicAccessAndPortalApiAsync(HttpListenerContext ctx, string method, string path)
     {
+        if (await TryHandlePublicTreesAsync(ctx, method, path)) return true;
         if (method == "GET" && path == "/api/auth/status")
         {
             var (authorized, isLocal, externalNoPass) = CheckAuthorization(ctx);
@@ -571,7 +573,7 @@ public sealed partial class WebEditorServer
 
         var (ladderChars, ladderOnline) = _ladderService.GetPortalQuickCounts();
 
-        return new
+        var summary = new
         {
             Portal = new
             {
@@ -742,6 +744,15 @@ public sealed partial class WebEditorServer
             Leagues = BuildPortalLeaguesPayload(),
             Difficulty = BuildPortalDifficultyPayload(),
         };
+        if (snap.Trees is not { IsEmpty: false } trees) return summary;
+        var result = JsonSerializer.SerializeToNode(summary, JsonOptions)!.AsObject();
+        result["counts"]!["trees"] = trees.Count;
+        result["trees"] = JsonSerializer.SerializeToNode(new
+        {
+            characterNodes = trees.CharacterNodes.Count, masteryEffects = trees.MasteryEffects.Count,
+            atlasNodes = trees.AtlasNodes.Count
+        });
+        return result;
     }
 
     object BuildPortalUniqueCard(UniqueDescriptor u, UniqueOverride ov, bool compact)

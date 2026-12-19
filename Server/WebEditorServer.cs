@@ -356,6 +356,11 @@ public sealed partial class WebEditorServer : IDisposable
 
             if (await TryHandleCoreStatusAsync(ctx, method, path).ConfigureAwait(false)) return;
             if (path.StartsWith("/api/filter/", StringComparison.Ordinal)) { await FilterApi(ctx); return; }
+            if (path.StartsWith("/api/trees/", StringComparison.Ordinal))
+            {
+                if (!await TryHandlePublicTreesAsync(ctx, method, path)) await TreeForbidden(ctx);
+                return;
+            }
             if (!string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
             {
                 await WriteJsonAsync(ctx, 403, new { Error = "Forbidden: read-only guest portal" }).ConfigureAwait(false);
@@ -436,6 +441,10 @@ public sealed partial class WebEditorServer : IDisposable
             }
 
             await WriteJsonAsync(ctx, 403, new { Error = "Forbidden on read-only guest portal port" }).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ctx.Request.Url?.AbsolutePath.StartsWith("/api/trees/", StringComparison.Ordinal) == true)
+        {
+            try { await TreeFailure(ctx, ex); } catch { }
         }
         catch (Exception ex)
         {
@@ -521,6 +530,10 @@ public sealed partial class WebEditorServer : IDisposable
                 BeforeSendResponse.Value = null;
             }
         }
+        catch (Exception ex) when (ctx.Request.Url?.AbsolutePath.StartsWith("/api/trees/", StringComparison.Ordinal) == true)
+        {
+            try { await TreeFailure(ctx, ex); } catch { }
+        }
         catch (BalanceSaveException ex)
         {
             try { await WriteJsonAsync(ctx, 500, new { Ok = false, Code = "save_failed", Error = ex.Message }).ConfigureAwait(false); }
@@ -535,6 +548,11 @@ public sealed partial class WebEditorServer : IDisposable
 
     async Task DispatchAdminApiAsync(HttpListenerContext ctx, string method, string path)
     {
+        if (path.StartsWith("/api/trees/", StringComparison.Ordinal))
+        {
+            await HandleTreesAdminAsync(ctx, method, path);
+            return;
+        }
         if (path.StartsWith("/api/builder/", StringComparison.Ordinal))
         {
             await BuilderApi(ctx, Builder, _ladderService);

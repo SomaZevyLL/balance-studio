@@ -231,6 +231,11 @@ public sealed partial class WebEditorServer
         }
         if (seen.Contains("paragon") && !seen.Contains("campaign")) return null;
         if (seen.Contains("difficulty") && (seen.Contains("monsters") || seen.Contains("campaign"))) return null;
+        if (payload?.Trees is { } trees)
+        {
+            try { payload = payload with { Trees = PassiveTreesConfig.Normalize(trees, strict: true) }; }
+            catch (ArgumentException) { return null; }
+        }
         if (payload?.Affliction is { InRange: false }) return null;
         if (payload?.FastCampaign is { InRange: false }) return null;
         return seen.Count > 0 && (target == "all" || seen.Contains(target)

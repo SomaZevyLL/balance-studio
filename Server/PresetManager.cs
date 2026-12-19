@@ -11,6 +11,7 @@ public sealed record PresetPayload
     public IdolBalanceConfig? Idols { get; init; }
     public LootBalanceConfig? Loot { get; init; }
     public ExcitingBalanceConfig? Exciting { get; init; }
+    public PassiveTreesConfig? Trees { get; init; }
     public GambaBalanceConfig? Gamba { get; init; }
     public CosmeticsPetsConfig? Cosmetics { get; init; }
     public CraftingPoolsConfig? Crafting { get; init; }
@@ -46,7 +47,7 @@ public sealed class PresetManager
 
     public static readonly HashSet<string> ValidScopes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "gems", "uniques", "idols", "loot", "exciting", "gamba", "cosmetics", "crafting", "leagues", "difficulty", "campaign", "skipcampaign", "affliction", "fastcampaign", "challenges", "ladder", "all",
+        "gems", "uniques", "idols", "loot", "exciting", "gamba", "cosmetics", "crafting", "leagues", "difficulty", "campaign", "skipcampaign", "affliction", "fastcampaign", "challenges", "ladder", "trees", "all",
     };
 
     static readonly JsonSerializerOptions JsonOptions = new()
@@ -219,6 +220,9 @@ public sealed class PresetManager
         bool syncLeagues = false;
         bool syncDifficulty = false, syncCampaign = false, syncFast = false;
 
+        if ((norm is "trees" or "all") && data.Trees is not null)
+            _state.SetPassiveTreesConfig(data.Trees);
+
         // A legacy profile may predate individual sections. Only explicit sections replace state.
         if (norm is "gems" or "all")
         {
@@ -323,6 +327,7 @@ public sealed class PresetManager
         {
             Exciting = snap.Exciting,
         },
+        "trees" => new PresetPayload { Trees = snap.EffectiveTrees },
         "gamba" => new PresetPayload
         {
             Gamba = snap.Gamba,
@@ -369,6 +374,7 @@ public sealed class PresetManager
             Affliction = snap.Affliction,
             FastCampaign = snap.FastCampaign,
             Qol = snap.EffectiveConvenience,
+            Trees = snap.EffectiveTrees,
             Challenges = snap.Challenges,
             Ladder = snap.Ladder,
         },

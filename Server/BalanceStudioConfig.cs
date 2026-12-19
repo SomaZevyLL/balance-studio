@@ -184,8 +184,10 @@ public sealed record BalanceSnapshot(
     LadderConfig Ladder,
     SkipCampaignConfig SkipCampaign,
     FastCampaignConfig FastCampaign, AfflictionConfig Affliction,
-    ConvenienceConfig? Convenience = null)
+    ConvenienceConfig? Convenience = null,
+    PassiveTreesConfig? Trees = null)
 {
+    [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
     public ConvenienceConfig EffectiveConvenience => Convenience ?? new ConvenienceConfig();
     public bool AwakenedDropsEnabled => Awakened.DropsEnabled;
     public bool HasAnyGemOverrides => GemsByEffectId.Count > 0;
@@ -223,6 +225,7 @@ public sealed class BalanceStudioState
     public static readonly string AfflictionFilePath = Path.Combine("data", "mods", "balance-studio-affliction.json");
     public static readonly string FastCampaignFilePath = Path.Combine("data", "mods", "balance-studio-fastcampaign.json");
     public static readonly string SkipCampaignFilePath = Path.Combine("data", "mods", "balance-studio-skipcampaign.json");
+    public static readonly string TreesFilePath = Path.Combine("data", "mods", "balance-studio-trees.json");
     public static readonly string ConvenienceFilePath = Path.Combine("data", "mods", "balance-studio-qol.json");
 
     static readonly JsonSerializerOptions JsonOptions = new()
@@ -262,13 +265,47 @@ public sealed class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
     public long Version => Volatile.Read(ref _version);
 
     internal event Action? GemsChanged;
+    internal event Action? TreesChanged;
+
+    public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
+        PassiveTreesConfig.Normalize(config, strict: false);
+
+    PassiveTreesConfig LoadTrees()
+    {
+        if (!File.Exists(TreesFilePath)) return new();
+        try
+        {
+            string json = File.ReadAllText(TreesFilePath);
+            return string.IsNullOrWhiteSpace(json) ? new() : NormalizeTrees(JsonSerializer.Deserialize<PassiveTreesConfig>(json, JsonOptions));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"Не удалось загрузить деревья / Failed to load passive trees ({ex.GetType().Name})");
+            return new();
+        }
+    }
+
+    public void SetPassiveTreesConfig(PassiveTreesConfig? config) => UpdateTrees(_ => config);
+
+    internal void UpdateTrees(Func<PassiveTreesConfig, PassiveTreesConfig?> update)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = PassiveTreesConfig.Normalize(update(prev.EffectiveTrees), strict: true);
+            SaveJson(TreesFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Trees = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+        TreesChanged?.Invoke();
+    }
 
     public void SetGemOverride(string effectId, GemOverride? entry)
     {
@@ -2541,6 +2578,7 @@ public sealed class BalanceStudioState
         RevisionSummary safety;
         lock (_saveLock)
         {
+            next = next with { Trees = PassiveTreesConfig.Normalize(next.Trees, strict: true) };
             safety = history.RecordSnapshot("presets", "before_profile", isSafety: true);
             try
             {
@@ -2561,6 +2599,7 @@ public sealed class BalanceStudioState
                 SaveJson(FastCampaignFilePath, next.FastCampaign);
                 SaveJson(AfflictionFilePath, next.Affliction);
                 SaveJson(ConvenienceFilePath, next.EffectiveConvenience);
+                SaveJson(TreesFilePath, next.EffectiveTrees);
             }
             catch
             {
@@ -2571,6 +2610,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
+        TreesChanged?.Invoke();
         GemsChanged?.Invoke();
         AfflictionChanged?.Invoke();
         return safety;
@@ -2597,10 +2637,11 @@ public sealed class BalanceStudioState
                 LoadSkipCampaign(),
                 LoadFastCampaign(),
                 LoadAffliction(),
-                LoadConvenience());
+                LoadConvenience(), LoadTrees());
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
+        TreesChanged?.Invoke();
         GemsChanged?.Invoke();
         AfflictionChanged?.Invoke();
     }

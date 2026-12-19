@@ -61,7 +61,7 @@ internal static class BuiltInLeagueProfiles
                     GlobalHpMultiplier = 1 + Hp / 100d, GlobalDamageMultiplier = 1 + Damage / 100d } }),
                 NormalizeChallenges(new()), NormalizeLadder(new()), NormalizeSkipCampaign(new()),
                 active ? new FastCampaignConfig(true, Xp, Speed).Normalized() : new(),
-                active ? new(Enabled: true, ForestChancePct: Forest) : new(), NormalizeConvenience(new()));
+                active ? new(Enabled: true, ForestChancePct: Forest) : new(), NormalizeConvenience(new()), Trees: new());
         }
     }
 
