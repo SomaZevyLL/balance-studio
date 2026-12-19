@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "settings": {
+    "webEditorEnabled": {
+      "type": "bool",
+      "default": true,
+      "label": "Web editor",
+      "description": "Start the local Balance Studio web panel and its read-only guest portal (when enabled in Access)."
+    },
+    "port": {
+      "type": "integer",
+      "default": 7075,
+      "min": 1024,
+      "max": 65535,
+      "label": "Web editor port",
+      "description": "Localhost TCP port for the Balance Studio web UI (http://localhost:<port>/)."
+    }
+  }
+}

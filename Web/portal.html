@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Balance Studio — Server Changes Portal</title>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/patchnotes.css">
+<link rel="stylesheet" href="/filter.css">
+<link rel="stylesheet" href="/labyrinth.css">
+</head>
+<body>
+<div class="portal-shell">
+  <div class="portal-hero">
+    <div>
+      <div class="u-row u-wrap u-gap-10">
+        <h1 id="pTitle">LocalExile</h1>
+        <span class="badge" id="pReadOnlyBadge"></span>
+      </div>
+      <div class="portal-welcome" id="pWelcome"></div>
+    </div>
+    <div class="bs-page-actions">
+      <button class="btn" id="pFind" aria-haspopup="dialog"></button>
+      <button class="lang-btn" id="pLangBtn">RU / EN</button>
+    </div>
+  </div>
+
+  <div class="portal-tabs" id="pTabs"></div>
+
+  <div id="pContent"></div>
+</div>
+<dialog id="studioJump" aria-labelledby="jumpTitle">
+  <div class="jump-head"><strong id="jumpTitle"></strong><button id="jumpClose" class="btn">Esc</button></div>
+  <input type="search" id="jumpQuery" aria-labelledby="jumpTitle" autocomplete="off">
+  <div id="jumpList"></div>
+</dialog>
+<div id="pToast" class="toast hidden"></div>
+<script src="/js/ui-polish.js"></script>
+<script src="/js/cosmetics-ru.js"></script>
+<script src="/js/filter.js"></script>
+<script src="/js/tab-core.js"></script>
+<script src="/js/character-stats.js"></script>
+<script src="/js/patchnotes.js"></script>
+<script src="/js/labyrinth.js"></script>
+<script src="/js/portal.js"></script>
+</body>
+</html>

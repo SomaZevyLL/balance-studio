@@ -1,0 +1,1231 @@
+using GameServer.Core.Protocol.Instance;
+using System.Net;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace BalanceStudio;
+
+internal sealed record PatchEntry(string Label, string Before, string After, string Kind, string? Art, string Entity, string Delta = "");
+internal sealed record PatchSection(string Id, string Title, string Symbol, List<PatchEntry> Entries);
+internal sealed record AdminChangeItem(string Tab, string View, string Subtab, string TargetKey, string Title, string Detail, string Kind);
+
+internal sealed class PatchNotes(bool ru, string league, long revision, string webRoot)
+{
+    public string Title => $"{league} · {L("Патчноут", "Patch Notes")} v{revision}";
+    public string League => league;
+    public long Revision => revision;
+    public List<PatchSection> Sections { get; } = [];
+    public Dictionary<string, string> Icons { get; } = new();
+    public string Text => Format(false);
+    public string Markdown => Format(true);
+    public string Empty => L("Нет отличий от базовых настроек.", "No changes from default settings.");
+    string L(string russian, string english) => ru ? russian : english;
+    static readonly JsonSerializerOptions Options = new() { IgnoreReadOnlyProperties = true };
+
+    internal object BuildAdminChanges(BalanceSnapshot s, AccessConfig access, GemCatalogBridge? gems = null,
+        UniqueCatalogBridge? uniques = null, LootCatalogBridge? loot = null, IdolCatalogBridge? idols = null)
+    {
+        var items = new List<AdminChangeItem>();
+        BuildInternal(s, access, gems, uniques, loot, idols, items);
+
+        string TabTitle(string tab) => tab switch
+        {
+            "gems" => L("Гемы", "Gems"),
+            "uniques" => L("Уники", "Uniques"),
+            "idols" => L("Восстановленный контент", "Restored Content"),
+            "loot" => L("Лут", "Loot"),
+            "gamba" => L("Гамба", "Gamba"),
+            "cosmetics" => L("Косметика и питомцы", "Cosmetics & Pets"),
+            "crafting" => L("Крафт и пулы", "Crafting & Pools"),
+            "leagues" => L("Лиговые механики", "League Mechanics"),
+            "difficulty" => L("Сложность", "Difficulty"),
+            "campaign" => L("Кампания", "Campaign"),
+            "challenges" => L("Ладдер и достижения", "Ladder & Achievements"),
+            "access" => L("Доступ и сервер", "Access & Server"),
+            _ => tab,
+        };
+
+        string[] tabOrder = ["gems", "uniques", "idols", "loot", "gamba", "cosmetics", "crafting", "leagues", "difficulty", "campaign", "challenges", "access"];
+        var tabCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        var groups = new List<object>();
+
+        foreach (string tab in tabOrder)
+        {
+            var matched = items.Where(i => i.Tab == tab).ToList();
+            if (matched.Count == 0) continue;
+            tabCounts[tab] = matched.Count;
+            groups.Add(new
+            {
+                Tab = tab,
+                TabLabel = TabTitle(tab),
+                Count = matched.Count,
+                Items = matched,
+            });
+        }
+
+        return new
+        {
+            TotalCount = items.Count,
+            TabCounts = tabCounts,
+            Groups = groups,
+        };
+    }
+
+    // Include public settings only. Never serialize access, telemetry, command history or hidden accounts.
+    internal void Build(BalanceSnapshot s, AccessConfig access, GemCatalogBridge? gems = null,
+        UniqueCatalogBridge? uniques = null, LootCatalogBridge? loot = null, IdolCatalogBridge? idols = null) =>
+        BuildInternal(s, access, gems, uniques, loot, idols, null);
+
+    void BuildInternal(BalanceSnapshot s, AccessConfig access, GemCatalogBridge? gems,
+        UniqueCatalogBridge? uniques, LootCatalogBridge? loot, IdolCatalogBridge? idols, List<AdminChangeItem>? adminItems)
+    {
+        Sections.Clear();
+        Icons.Clear();
+        void AddAdmin(string tab, string view, string subtab, string targetKey, string title, string detail, string kind)
+            => adminItems?.Add(new(tab, view, subtab, targetKey, title, detail, kind));
+
+        void Group(string id, string name, string symbol) => Sections.Add(new(id, name, symbol, []));
+        Group("gems", L("Изменения камней умений", "Skill Gem Changes"), "◆");
+        var gemSection = Sections[^1];
+        var uniqueSection = new PatchSection("uniques", L("Уникальные предметы", "Unique Items"), "♜", []);
+        foreach (var (key, value) in s.GemsByEffectId.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            int gemBeforeCount = gemSection.Entries.Count;
+            var g = gems?.ByEffectId(key);
+            var name = g?.Name ?? Words(key);
+            var art = g == null ? null : IconCatalog.ForGem(g.Name, g.BaseItemId);
+            Compare(new GemOverride(), value with { StatOverrides = new() }, name, art);
+            if (value.StatOverrides.Count > 0)
+            {
+                var stockStats = g == null ? null : gems!.ReadBaseStats(g.EffectRow, 1);
+                foreach (var (id, amount) in value.StatOverrides.OrderBy(x => x.Key, StringComparer.Ordinal))
+                {
+                    var stat = g != null && GemBalanceHooks.ResolveStatKey(id) is uint k ? Program.Stats.Name(k) ?? id : id;
+                    var before = stockStats?.TryGetValue(stat, out var v) == true ? JsonSerializer.SerializeToElement(v) : default;
+                    if (uniques?.Formatter.FormatSingleStat(stat, amount) is { Length: > 0 } formatted &&
+                        (!ru || Stat(stat) == Words(stat.Replace("_+%", "").Replace("_%", ""))))
+                    {
+                        var old = before.ValueKind == JsonValueKind.Number
+                            ? uniques.Formatter.FormatSingleStat(stat, before.GetInt32()) ?? Number(before.GetInt32()) : "—";
+                        if (old != formatted)
+                            gemSection.Entries.Add(new(L("Свойство (ур. 1)", "Stat (level 1)"), old, formatted,
+                                old == "—" ? "new" : "neutral", IconCatalog.NormalizeArt(art), name));
+                        continue;
+                    }
+                    Walk(before, JsonSerializer.SerializeToElement(amount), Stat(stat) + L(" (ур. 1)", " (level 1)"), stat, art, name);
+                }
+            }
+            if (adminItems is not null)
+            {
+                var added = gemSection.Entries.Skip(gemBeforeCount).ToList();
+                string detail = added.Count > 0
+                    ? string.Join("; ", added.Take(3).Select(e => $"{e.Label}: {(e.Before == "—" ? "" : e.Before + " → ")}{e.After}"))
+                    : L("Переопределение камня", "Gem override");
+                string gKind = added.Any(e => e.Kind == "buff") && !added.Any(e => e.Kind == "nerf") ? "buff"
+                    : added.Any(e => e.Kind == "nerf") && !added.Any(e => e.Kind == "buff") ? "nerf"
+                    : added.FirstOrDefault()?.Kind ?? "neutral";
+                AddAdmin("gems", "gems", "", key, name, detail, gKind);
+            }
+        }
+        Sections.Add(uniqueSection);
+        foreach (var (key, value) in s.UniquesByKey.OrderBy(p => p.Key, StringComparer.Ordinal))
+        {
+            int uBeforeCount = uniqueSection.Entries.Count;
+            var u = uniques?.ByKey(key);
+            var name = u?.Name ?? Words(key.Split('|')[0]);
+            var art = u == null ? null : IconCatalog.NormalizeArt(IconCatalog.ForUnique(name, u.BaseTypeId, u.BaseName));
+            if (value.RequiredLevel is int level)
+                Walk(JsonSerializer.SerializeToElement(u?.DefaultRequiredLevel), JsonSerializer.SerializeToElement(level),
+                    Caption("RequiredLevel"), "RequiredLevel", art, name);
+            Mods(u?.StockImplicits ?? [], value.DisabledImplicits, value.ImplicitRanges, value.AddedImplicits, true);
+            Mods(u?.StockExplicits ?? [], value.DisabledExplicits, value.ExplicitRanges, value.AddedExplicits, false);
+            if (adminItems is not null)
+            {
+                var added = uniqueSection.Entries.Skip(uBeforeCount).ToList();
+                string detail = added.Count > 0
+                    ? string.Join("; ", added.Take(2).Select(e => $"{e.Label}: {(e.Before == "—" ? "" : e.Before + " → ")}{e.After}"))
+                    : L("Изменён предмет", "Unique modified");
+                string uKind = added.Any(e => e.Kind == "buff") && !added.Any(e => e.Kind == "nerf") ? "buff"
+                    : added.Any(e => e.Kind == "nerf") && !added.Any(e => e.Kind == "buff") ? "nerf"
+                    : added.FirstOrDefault()?.Kind ?? "neutral";
+                AddAdmin("uniques", "uniques", "", key, name, detail, uKind);
+            }
+
+            void Mods(IReadOnlyList<UniqueModLine> lines, List<int> disabled, List<UniqueModRangeOverride> ranges,
+                List<UniqueAddedMod> added, bool implicitMod)
+            {
+                var type = implicitMod ? L("Собственное свойство", "Implicit") : L("Явное свойство", "Explicit");
+                foreach (var mod in added)
+                    uniqueSection.Entries.Add(new(implicitMod ? L("Добавлено собственное свойство", "Added implicit") :
+                        L("Добавлено свойство", "Added mod"), "—", Describe(mod.ModId, mod.Ranges), "new", art, name));
+                foreach (int index in disabled)
+                {
+                    var line = lines.FirstOrDefault(x => x.Index == index);
+                    uniqueSection.Entries.Add(new(type, line == null ? L("Свойство", "Modifier") : Describe(line.ModId, []),
+                        L("Удалено", "Removed"), "neutral", art, name));
+                }
+                foreach (var set in ranges.GroupBy(x => x.ModIndex).Where(x => !disabled.Contains(x.Key)))
+                {
+                    var line = lines.FirstOrDefault(x => x.Index == set.Key);
+                    var changes = set.ToList();
+                    if (!implicitMod && line is not null && changes.All(c =>
+                        line.Stats.FirstOrDefault(x => x.StatIndex == c.Stat) is { } st
+                        && UniqueBalancePresets.TryDescribeStat(st.StatId, out _)))
+                    {
+                        static string StatDeltaKind(int defMin, int defMax, int curMin, int curMax, bool lowerIsBetter)
+                        {
+                            if (curMin == defMin && curMax == defMax) return "neutral";
+                            bool onlyUp = curMin >= defMin && curMax >= defMax;
+                            bool onlyDown = curMin <= defMin && curMax <= defMax;
+                            if (!onlyUp && !onlyDown) return "neutral";
+                            return lowerIsBetter ? (onlyDown ? "buff" : "nerf") : (onlyUp ? "buff" : "nerf");
+                        }
+
+                        var pairedStats = new HashSet<int>();
+                        foreach (var minChange in changes)
+                        {
+                            var minStat = line.Stats.FirstOrDefault(x => x.StatIndex == minChange.Stat);
+                            if (minStat is null || !UniqueBalancePresets.TryDescribeAddedDamagePair(minStat.StatId, out var pairLabels))
+                                continue;
+                            string maxStatId = minStat.StatId.Replace("_minimum_added_", "_maximum_added_", StringComparison.Ordinal);
+                            var maxStat = line.Stats.FirstOrDefault(x => x.StatId == maxStatId);
+                            var maxChange = maxStat is null ? null : changes.FirstOrDefault(c => c.Stat == maxStat.StatIndex);
+                            if (maxStat is null || maxChange is null)
+                                continue;
+                            pairedStats.Add(minStat.StatIndex);
+                            pairedStats.Add(maxStat.StatIndex);
+                            if (minChange.Min == minStat.DefaultMin && minChange.Max == minStat.DefaultMax
+                                && maxChange.Min == maxStat.DefaultMin && maxChange.Max == maxStat.DefaultMax)
+                                continue;
+                            var emptyLabel = new UniqueBalancePresets.StatLabel("", "", false);
+                            string beforeDmg = $"{UniqueBalancePresets.FormatStatRange(minStat.DefaultMin, minStat.DefaultMax, emptyLabel, ru)}–{UniqueBalancePresets.FormatStatRange(maxStat.DefaultMin, maxStat.DefaultMax, emptyLabel, ru)}";
+                            string afterDmg = $"{UniqueBalancePresets.FormatStatRange(minChange.Min, minChange.Max, emptyLabel, ru)}–{UniqueBalancePresets.FormatStatRange(maxChange.Min, maxChange.Max, emptyLabel, ru)}";
+                            string kMin = StatDeltaKind(minStat.DefaultMin, minStat.DefaultMax, minChange.Min, minChange.Max, false);
+                            string kMax = StatDeltaKind(maxStat.DefaultMin, maxStat.DefaultMax, maxChange.Min, maxChange.Max, false);
+                            string pairKind = kMin == kMax ? kMin : "neutral";
+                            uniqueSection.Entries.Add(new(L(pairLabels.Ru, pairLabels.En), beforeDmg, afterDmg, pairKind, art, name));
+                        }
+                        foreach (var change in changes)
+                        {
+                            if (pairedStats.Contains(change.Stat)) continue;
+                            var stat = line.Stats.FirstOrDefault(x => x.StatIndex == change.Stat);
+                            if (stat is null || !UniqueBalancePresets.TryDescribeStat(stat.StatId, out var labels))
+                                continue;
+                            if (change.Min == stat.DefaultMin && change.Max == stat.DefaultMax)
+                                continue;
+                            string kind = StatDeltaKind(stat.DefaultMin, stat.DefaultMax, change.Min, change.Max, labels.LowerIsBetter);
+                            uniqueSection.Entries.Add(new(L(labels.Ru, labels.En),
+                                UniqueBalancePresets.FormatStatRange(stat.DefaultMin, stat.DefaultMax, labels, ru),
+                                UniqueBalancePresets.FormatStatRange(change.Min, change.Max, labels, ru), kind, art, name));
+                        }
+                        continue;
+                    }
+                    string before = line == null ? "—" : Describe(line.ModId, []);
+                    string after = Describe(line?.ModId ?? "", set.Select(x => new UniqueStatRange(x.Stat, x.Min, x.Max)).ToList());
+                    if (before != after) uniqueSection.Entries.Add(new(type, before, after, "neutral", art, name));
+                }
+            }
+        }
+
+        string Describe(string id, List<UniqueStatRange> ranges)
+        {
+            var mod = uniques?.ModById(id);
+            var stats = mod?.Stats;
+            string? attr = (stats?.Count == 1 ? stats[0].StatId : mod == null ? id : "") switch
+            {
+                "additional_strength" => L("к силе", "to Strength"),
+                "additional_dexterity" => L("к ловкости", "to Dexterity"),
+                "additional_intelligence" => L("к интеллекту", "to Intelligence"),
+                "base_maximum_life" => L("к максимуму здоровья", "to maximum Life"),
+                "base_maximum_mana" => L("к максимуму маны", "to maximum Mana"),
+                _ => null
+            };
+            if (mod == null && id.StartsWith("StrengthUnique", StringComparison.Ordinal)) attr = L("к силе", "to Strength");
+            if (attr != null && (ranges.Count > 0 || stats?.Count == 1))
+            {
+                int min = ranges.FirstOrDefault()?.Min ?? stats![0].DefaultMin;
+                int max = ranges.FirstOrDefault()?.Max ?? stats![0].DefaultMax;
+                return (min >= 0 ? "+" : "") + Range(min, max) + " " + attr;
+            }
+            if (uniques != null && id.Length > 0)
+            {
+                var text = uniques.FormatModWithRanges(id, ranges);
+                if (!string.IsNullOrWhiteSpace(text) && !text.Contains(id) && !text.Contains('_'))
+                    return Regex.Replace(text, @"(?<=\d)[-…](?=\d)", "–");
+            }
+            if (stats?.Count > 0)
+                return string.Join(", ", stats.Select(x => {
+                    var r = ranges.FirstOrDefault(v => v.Stat == x.StatIndex);
+                    return Stat(x.StatId) + " " + Range(r?.Min ?? x.DefaultMin, r?.Max ?? x.DefaultMax);
+                }));
+            return ranges.Count == 0 ? L("Особое свойство", "Special modifier") :
+                string.Join(", ", ranges.Select(r => Range(r.Min, r.Max)));
+        }
+        Group("awakened", L("Пробуждённые камни", "Awakened Gems"), "✦");
+        Compare(new AwakenedDropConfig(), s.Awakened);
+        Group("idols", L("Восстановленный контент · Идолы", "Restored Content · Idols"), "◈");
+        Compare(new IdolBalanceConfig(), s.Idols with { ModsById = new() });
+        foreach (var (id, mod) in s.Idols.ModsById.OrderBy(x => x.Key, StringComparer.Ordinal))
+        {
+            var source = idols?.ById(id);
+            var name = source?.DefaultDescription ?? Words(id);
+            int beforeCount = Sections[^1].Entries.Count;
+            if (mod.Disabled) Compare(true, false, name);
+            foreach (var range in mod.Ranges)
+            {
+                var stat = source?.Stats.FirstOrDefault(x => x.StatIndex == range.Stat);
+                Compare(stat == null ? "—" : Range(stat.DefaultMin, stat.DefaultMax), Range(range.Min, range.Max),
+                    $"{name} · {Stat(stat?.StatId ?? "")}");
+            }
+            if (adminItems is not null && Sections[^1].Entries.Count > beforeCount)
+            {
+                var first = Sections[^1].Entries[beforeCount];
+                AddAdmin("idols", "idols", "mods", id, name,
+                    $"{(first.Before == "—" ? "" : first.Before + " → ")}{first.After}", first.Kind);
+            }
+        }
+        Group("affliction", L("Восстановленный контент · Реликвии Affliction", "Restored Content · Affliction Relics"), "❖");
+        bool paused = adminItems is null && s.Affliction.Enabled && AfflictionEngine.External;
+        if (paused)
+            Sections[^1].Entries.Add(new("afflictionrelics", "—",
+                L("Встроенный модуль приостановлен", "Built-in module paused"), "neutral", null, ""));
+        else Compare(new AfflictionConfig(), s.Affliction);
+        if (!paused && s.Affliction is { Enabled: true } aff)
+        {
+            string mode = aff.ForestTrials && aff.EnableCharms
+                ? L("8 очков сразу · испытания за чармы", "8 points immediately · charm trials")
+                : L("8 очков сразу", "8 points immediately");
+            string source = aff.Huntress ? L("Охотница", "Primal Huntress") : L("Без наставника", "No mentor");
+            if (aff.WildwoodCommand) source += " · /wildwood";
+            Sections[^1].Entries.Add(new("Wildwood Primalist", "—", $"{source} · {mode}", "new", null, ""));
+            if (aff.ForestOverride)
+                Sections[^1].Entries.Add(new(aff.ForestCampaign ? L("Лес в кампании и на картах", "Campaign and map Wildwood")
+                    : L("Вход в лес на картах", "Wildwood on maps"), "—",
+                    $"{aff.ForestMinLevel}+ · {aff.ForestChancePct}%", "neutral", null, ""));
+            if (aff.EnableCharms)
+                Sections[^1].Entries.Add(new(L("Чарм за 100+ огоньков", "Charm for 100+ wisps"), "—",
+                    $"{aff.ForestCharmChancePct}%", "neutral", null, ""));
+        }
+        Group("loot", L("Награды и генератор лута", "Drops and Loot Generator"), "⚖");
+        Compare(new LootBalanceConfig(), s.Loot);
+        Group("exciting", L("Необычный и умный лут", "Exciting and Smart Loot"), "✧");
+        Compare(new ExcitingBalanceConfig(), s.Exciting);
+        Group("gamba", L("Азартные игры", "Gambling"), "⚄");
+        Compare(new GambaBalanceConfig(), s.Gamba);
+        Group("crafting", L("Изменения крафта", "Crafting Changes"), "⚒");
+        Compare(new CraftingPoolsConfig(), s.Crafting);
+        Group("leagues", L("Лиговые механики", "League Mechanics"), "✵");
+        Compare(new LeagueMechanicsConfig(), s.Leagues);
+        Group("difficulty", L("Баланс монстров", "Monster Balance"), "☠");
+        Compare(new MonsterDifficultyConfig(), s.Difficulty.Monsters);
+        Group("campaign", L("Кампания и развитие", "Campaign and Progression"), "⚑");
+        Compare(new CampaignProgressionConfig(), s.Difficulty.Campaign);
+        Compare(new ParagonConfig(), s.Difficulty.Paragon, "Paragon");
+        Compare(new SkipCampaignConfig(), s.SkipCampaign, L("Пропуск кампании", "Skip Campaign"));
+        Group("fastcampaign", L("Ускоренная кампания", "Fast Campaign"), "»");
+        Compare(new FastCampaignConfig(), s.FastCampaign);
+        Group("cosmetics", L("MTX и питомцы", "MTX and Pets"), "✥");
+        Compare(new CosmeticsPetsConfig(), s.Cosmetics);
+        Group("challenges", L("Испытания", "Challenges"), "★");
+        var challengeSection = Sections[^1];
+        Compare(new ChallengesConfig(), s.Challenges with { Challenges = [], Milestones = [] });
+        string FormatChallengeRewards(IReadOnlyList<ChallengeReward> rewards)
+        {
+            if (rewards is null || rewards.Count == 0) return L("Нет наград", "No rewards");
+            var parts = new List<string>(rewards.Count);
+            foreach (var r in rewards)
+            {
+                if (string.Equals(r.Type, "gold", StringComparison.OrdinalIgnoreCase))
+                {
+                    parts.Add($"{Number(r.Amount)} {L("золота", "Gold")}");
+                    continue;
+                }
+                string label = !string.IsNullOrWhiteSpace(r.Label)
+                    ? r.Label.Trim()
+                    : (loot?.ItemById(r.Target)?.Name ?? Words(r.Target));
+                parts.Add(r.Amount > 1 ? $"{Number(r.Amount)}× {label}" : label);
+            }
+            return string.Join(", ", parts);
+        }
+        string FormatChallengeCondition(ChallengeDef ch)
+        {
+            string f = (ch.OptionalFilter ?? "").Trim();
+            string cond = ch.ConditionType.ToLowerInvariant() switch
+            {
+                "reach_level" => L($"Уровень {Number(ch.TargetValue)}", $"Level {Number(ch.TargetValue)}"),
+                "reach_paragon" => L($"Парагон {Number(ch.TargetValue)}", $"Paragon {Number(ch.TargetValue)}"),
+                "kill_monsters" => f.ToLowerInvariant() switch
+                {
+                    "rare" => L($"Редкие монстры: {Number(ch.TargetValue)}", $"Rare monsters: {Number(ch.TargetValue)}"),
+                    "map_boss" => L($"Боссы карт: {Number(ch.TargetValue)}", $"Map bosses: {Number(ch.TargetValue)}"),
+                    "pinnacle" => L($"Пиннакл-боссы: {Number(ch.TargetValue)}", $"Pinnacle bosses: {Number(ch.TargetValue)}"),
+                    "uber" => L($"Убер-боссы: {Number(ch.TargetValue)}", $"Uber bosses: {Number(ch.TargetValue)}"),
+                    "league_boss" => L($"Боссы лиг: {Number(ch.TargetValue)}", $"League bosses: {Number(ch.TargetValue)}"),
+                    _ => L($"Монстры: {Number(ch.TargetValue)}", $"Monsters: {Number(ch.TargetValue)}"),
+                },
+                "kill_boss_id" => L($"Босс ({Words(f)}): {Number(ch.TargetValue)}", $"Boss ({Words(f)}): {Number(ch.TargetValue)}"),
+                "complete_maps" => int.TryParse(f, out int minT) && minT > 1
+                    ? L($"Карты T{minT}+: {Number(ch.TargetValue)}", $"Maps T{minT}+: {Number(ch.TargetValue)}")
+                    : L($"Карты Атласа: {Number(ch.TargetValue)}", $"Atlas maps: {Number(ch.TargetValue)}"),
+                "corrupt_items" => L($"Осквернение: {Number(ch.TargetValue)}", $"Corruptions: {Number(ch.TargetValue)}"),
+                "use_currency" => string.IsNullOrEmpty(f)
+                    ? L($"Валюта: {Number(ch.TargetValue)}", $"Currency used: {Number(ch.TargetValue)}")
+                    : L($"{Words(f)}: {Number(ch.TargetValue)}", $"{Words(f)}: {Number(ch.TargetValue)}"),
+                "drop_uniques" => L($"Уники: {Number(ch.TargetValue)}", $"Unique drops: {Number(ch.TargetValue)}"),
+                "delve_depth" => L($"Глубина Спуска: {Number(ch.TargetValue)}", $"Delve depth: {Number(ch.TargetValue)}"),
+                "playtime_hours" => L($"Время в игре: {Number(ch.TargetValue)} ч", $"Playtime: {Number(ch.TargetValue)}h"),
+                "quest_flag" => L($"Задание ({Words(f)})", $"Quest ({Words(f)})"),
+                _ => L($"Цель: {Number(ch.TargetValue)}", $"Target: {Number(ch.TargetValue)}"),
+            };
+            return $"{cond} (+{ch.Points} {L("очк.", "pts")})";
+        }
+        foreach (var ch in s.Challenges.Challenges.OrderBy(c => c.SortOrder).ThenBy(c => c.Id, StringComparer.Ordinal))
+        {
+            string title = ru
+                ? (string.IsNullOrWhiteSpace(ch.TitleRu) ? ch.TitleEn : ch.TitleRu)
+                : (string.IsNullOrWhiteSpace(ch.TitleEn) ? ch.TitleRu : ch.TitleEn);
+            if (string.IsNullOrWhiteSpace(title)) title = ch.Id;
+            string cond = FormatChallengeCondition(ch);
+            string rew = FormatChallengeRewards(ch.Rewards);
+            string after = $"{cond} · {rew}";
+            if (!string.Equals(ch.Status, "hidden", StringComparison.OrdinalIgnoreCase))
+                challengeSection.Entries.Add(new(title, "—", after, "new", null, L("Достижения", "Challenges")));
+            AddAdmin("challenges", "challenges", "builder", ch.Id, title, after, "new");
+        }
+        foreach (var ms in s.Challenges.Milestones)
+        {
+            string title = ru
+                ? (string.IsNullOrWhiteSpace(ms.TitleRu) ? ms.TitleEn : ms.TitleRu)
+                : (string.IsNullOrWhiteSpace(ms.TitleEn) ? ms.TitleRu : ms.TitleEn);
+            if (string.IsNullOrWhiteSpace(title)) title = ms.Id;
+            string metric = string.Equals(ms.Metric, "points", StringComparison.OrdinalIgnoreCase)
+                ? L($"{Number(ms.Threshold)} очк.", $"{Number(ms.Threshold)} pts")
+                : L($"{Number(ms.Threshold)} дост.", $"{Number(ms.Threshold)} challenges");
+            string after = $"{metric} · {FormatChallengeRewards(ms.Rewards)}";
+            challengeSection.Entries.Add(new(title, "—", after, "new", null, L("Вехи достижений", "Challenge Milestones")));
+            AddAdmin("challenges", "challenges", "builder", ms.Id, title, after, "new");
+        }
+        Group("players", L("Статистика и команды", "Statistics and Commands"), "Σ");
+        var stock = new LadderConfig();
+        Compare(stock.Enabled, s.Ladder.Enabled, L("Рейтинг", "Ladder"));
+        Compare(stock.AutoSnapshotsEnabled, s.Ladder.AutoSnapshotsEnabled, L("Автоснимки рейтинга", "Automatic ladder snapshots"));
+        Compare(stock.LeagueStartUtc, s.Ladder.LeagueStartUtc, L("Старт лиги", "League start"));
+        Compare(false, access.CommandFirewallEnabled && !access.EmptyAdminsSafetyActive, L("Ограничения команд", "Command restrictions"));
+        foreach (var cmd in new[] { "bs_stats", "skipcampaign", "challenges", "synth_reroll", "idols", "pet", "wildwood" })
+            Compare(true, AccessControl.GuestCommandAllowed(access, cmd), "/" + cmd);
+        string respecMode = AccessControl.NormalizeRespecCommandAccess(access.RespecCommandAccess);
+        if (respecMode != "off")
+        {
+            string afterLabel = respecMode == "all" ? L("Все игроки", "All players") : L("Только админы", "Admins only");
+            Sections[^1].Entries.Add(new(
+                "/bs_respec, /bs_respec_atlas",
+                L("Выкл", "Off"),
+                afterLabel,
+                "buff",
+                null,
+                L("Игровые команды", "In-Game Commands")));
+            AddAdmin("access", "access", "firewall", "respec", L("Команды сброса (/bs_respec)", "Respec commands (/bs_respec)"),
+                $"{L("Выкл", "Off")} → {afterLabel}", "buff");
+        }
+        if (adminItems is not null)
+        {
+            if (s.Ladder.HideAccounts.Count > 0)
+                AddAdmin("challenges", "challenges", "ladder", "hideAccounts",
+                    L("Скрытые аккаунты ладдера", "Hidden ladder accounts"),
+                    string.Join(", ", s.Ladder.HideAccounts), "neutral");
+            if (s.Ladder.MaxManualSnapshots != stock.MaxManualSnapshots)
+                AddAdmin("challenges", "challenges", "ladder", "ldMaxManualInput",
+                    L("Лимит ручных снимков", "Max manual snapshots"),
+                    $"{stock.MaxManualSnapshots} → {s.Ladder.MaxManualSnapshots}", "neutral");
+            if (!s.Ladder.SnapshotMilestonesHours.SequenceEqual(stock.SnapshotMilestonesHours))
+                AddAdmin("challenges", "challenges", "ladder", "milestones",
+                    L("Расписание снимков ладдера", "Ladder snapshot schedule"),
+                    L("Изменено", "Modified"), "neutral");
+            if (access.AdminAccounts.Count > 0)
+                AddAdmin("access", "access", "firewall", "admins",
+                    L("Администраторы сервера", "Server admins"),
+                    string.Join(", ", access.AdminAccounts), "neutral");
+            if (!new HashSet<string>(access.WhitelistCommands, StringComparer.OrdinalIgnoreCase).SetEquals(AccessConfig.DefaultWhitelist)
+                || !new HashSet<string>(access.BlacklistCommands, StringComparer.OrdinalIgnoreCase).SetEquals(AccessConfig.DefaultBlacklist))
+                AddAdmin("access", "access", "firewall", "firewallRules",
+                    L("Правила команд фаервола", "Firewall command rules"),
+                    $"{access.FirewallMode}", "neutral");
+        }
+        Sections.RemoveAll(g => g.Entries.Count == 0);
+
+        void Compare(object baseline, object value, string prefix = "", string? art = null) =>
+            Walk(JsonSerializer.SerializeToElement(baseline, Options), JsonSerializer.SerializeToElement(value, Options), value is string or bool or int ? prefix : "", "", art,
+                value is string or bool or int ? "" : prefix);
+
+        void Walk(JsonElement a, JsonElement b, string label, string field, string? art, string entity = "", PatchSection? target = null, string navTarget = "", string originSub = "")
+        {
+            if (a.ValueKind != JsonValueKind.Undefined && JsonElement.DeepEquals(a, b)) return;
+            if (a.ValueKind == JsonValueKind.Undefined && b.ValueKind == JsonValueKind.Null) return;
+            var current = target ?? Sections[^1];
+            if (b.ValueKind == JsonValueKind.Object)
+            {
+                if (current.Id == "crafting" && b.TryGetProperty("ModId", out var modId))
+                {
+                    var id = modId.GetString() ?? "";
+                    var ranges = b.GetProperty("Ranges").Deserialize<List<UniqueStatRange>>() ?? [];
+                    var title = Describe(id, ranges);
+                    var parts = new List<string>();
+                    foreach (var property in b.EnumerateObject())
+                    {
+                        var val = property.Value;
+                        if (property.Name is "ModId" or "Ranges" || val.ValueKind == JsonValueKind.Null) continue;
+                        if (val.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var entry in val.EnumerateArray())
+                                parts.Add(entry.ValueKind == JsonValueKind.String ? Words(entry.GetString()!) :
+                                    Words(entry.GetProperty("Tag").GetString()!) + " × " + Number(entry.GetProperty("Weight").GetDouble()));
+                            continue;
+                        }
+                        if (property.Name == "WeightMultiplier" && val.GetDouble() == 1 ||
+                            property.Name == "RemoveFromPool" && val.ValueKind == JsonValueKind.False) continue;
+                        var amount = val.ValueKind == JsonValueKind.Number ? Number(val.GetDouble()) : Show(val);
+                        parts.Add(Caption(property.Name) + " " + amount);
+                    }
+                    var detail = parts.Count > 0 ? " · " + string.Join(", ", parts) : "";
+                    var added = field == "InjectedMods";
+                    string afterVal = title + detail;
+                    current.Entries.Add(new(Caption(field), added || ranges.Count == 0 ? "—" : Describe(id, []),
+                        afterVal, added ? "new" : "neutral", null, entity));
+                    AddAdmin("crafting", "crafting", label.Contains("Synth", StringComparison.OrdinalIgnoreCase) || entity.Contains("Синтез", StringComparison.OrdinalIgnoreCase) ? "synthesis" : "pools",
+                        id, title, afterVal, added ? "new" : "neutral");
+                    return;
+                }
+                if (field == "CustomMapStats")
+                {
+                    var stat = b.GetProperty("StatKey").GetString() ?? "";
+                    if (stat.Length == 0 && gems != null) stat = Program.Stats.Name(b.GetProperty("StatId").GetUInt32()) ?? "";
+                    var amount = b.GetProperty("Value").GetInt32();
+                    string formattedVal = uniques?.Formatter.FormatSingleStat(stat, amount) ?? Stat(stat) + " " + Number(amount);
+                    current.Entries.Add(new(Caption(field), "—", formattedVal, "new", null, L("Свойства карт", "Map modifiers")));
+                    AddAdmin("leagues", "leagues", "custom", stat, formattedVal, L("Свойства карт", "Map modifiers"), "new");
+                    return;
+                }
+                if (field == "ExtraRewards")
+                {
+                    var id = b.GetProperty("Target").GetString() ?? "";
+                    var reward = loot?.ItemById(id)?.Name ?? Words(id);
+                    string afterVal = "×" + Number(b.GetProperty("Amount").GetInt32());
+                    current.Entries.Add(new(reward, "—", afterVal,
+                        "new", IconCatalog.NormalizeArt(IconCatalog.ByBaseId(id)), Caption(field)));
+                    AddAdmin("campaign", "skipcampaign", "", id, reward, afterVal, "new");
+                    return;
+                }
+                foreach (var p in b.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
+                {
+                    string key = p.Name;
+                    if (key == "Comment" || key == (ru ? "TitleEn" : "TitleRu") || key == (ru ? "DescriptionEn" : "DescriptionRu")) continue;
+                    JsonElement old = default;
+                    if (a.ValueKind == JsonValueKind.Object) a.TryGetProperty(key, out old);
+                    string name = Caption(key);
+                    string? icon = art;
+                    var card = entity;
+                    var destination = current;
+                    var path = label;
+                    var unit = key;
+                    var nextOriginSub = originSub;
+                    if (current.Id == "gamba" && key is "Chance" or "Ancient" or "Voidborn" or "StackedDeck")
+                        nextOriginSub = "gamba:" + (key == "StackedDeck" ? "stacked" : key.ToLowerInvariant());
+                    else if (current.Id == "loot" && key == "UniqueWeights")
+                        nextOriginSub = "loot:items";
+                    var nextTarget = !string.IsNullOrEmpty(navTarget) ? navTarget : key;
+                    if (current.Id == "affliction" && key.Contains("twwt", StringComparison.OrdinalIgnoreCase))
+                        icon = IconCatalog.ForUnique(AfflictionEngine.TwwtName, AfflictionEngine.TwwtBase);
+                    if (current.Id == "affliction" && key.Contains("Charm", StringComparison.Ordinal))
+                        icon = IconCatalog.ByBaseId(AfflictionEngine.CharmBases[0]);
+                    switch (field)
+                    {
+                        case "CardWeights":
+                        case "ItemWeights":
+                            old = JsonSerializer.SerializeToElement(1);
+                            card = loot?.ItemById(key)?.Name ?? Words(key);
+                            unit = "WeightMultiplier";
+                            name = Caption(field);
+                            path = "";
+                            icon = IconCatalog.ByBaseId(key);
+                            nextTarget = key;
+                            break;
+                        case "UniqueWeights":
+                            old = current.Id == "loot" ? JsonSerializer.SerializeToElement(new UniqueSourceWeights(), Options)
+                                : JsonSerializer.SerializeToElement(1);
+                            var u = uniques?.ByKey(key) ?? uniques?.All.FirstOrDefault(x =>
+                                x.Key.StartsWith(key + "|", StringComparison.OrdinalIgnoreCase));
+                            card = u?.Name ?? Words(key.Split('|')[0]);
+                            destination = uniqueSection;
+                            unit = "WeightMultiplier";
+                            name = current.Id == "loot" ? L("Вес выпадения", "Drop weight") : entity + " · " + Caption("Weight");
+                            path = "";
+                            icon = IconCatalog.ForUnique(card, u?.BaseTypeId, u?.BaseName);
+                            nextTarget = key;
+                            break;
+                        case "Gems" when current.Id == "awakened":
+                            old = JsonSerializer.SerializeToElement(new AwakenedGemEntry());
+                            card = key;
+                            name = L("Выпадение", "Drops");
+                            path = "";
+                            destination = gemSection;
+                            icon = IconCatalog.ForGem(key);
+                            nextTarget = key;
+                            break;
+                        case "MonsterProfiles": old = JsonSerializer.SerializeToElement(new MonsterLootProfile(), Options); break;
+                        case "Profiles" when current.Id == "difficulty":
+                            old = JsonSerializer.SerializeToElement(new MonsterCategoryProfile(), Options);
+                            break;
+                        case "Values" when LeagueStatCatalog.ByKey.TryGetValue(key, out var param):
+                            old = JsonSerializer.SerializeToElement(param.DefaultValue);
+                            name = L(param.NameRu, param.NameEn);
+                            var group = LeagueStatCatalog.Groups.FirstOrDefault(x => x.Id == param.GroupId);
+                            if (group != null) card = L(group.NameRu, group.NameEn);
+                            unit = param.Unit switch { "×" => "Multiplier", "%" => "Pct", _ => key };
+                            nextTarget = key;
+                            if (param.ControlType == "toggle")
+                            {
+                                Walk(JsonSerializer.SerializeToElement(param.DefaultValue != 0),
+                                    JsonSerializer.SerializeToElement(p.Value.GetDouble() != 0), name, "Enabled", icon, card, destination, key);
+                                continue;
+                            }
+                            break;
+                        case "Values": name = Words(key); nextTarget = key; break;
+                    }
+                    if (key.EndsWith("Factor", StringComparison.Ordinal)
+                        && p.Value.ValueKind == JsonValueKind.Number && old.ValueKind == JsonValueKind.Null)
+                        old = JsonSerializer.SerializeToElement(1);
+                    bool subgroup = card.Length == 0 && p.Value.ValueKind == JsonValueKind.Object
+                        || field is "Profiles" or "MonsterProfiles";
+                    if (subgroup) card = name;
+                    var caption = subgroup ? "" : path.Length == 0 ? name : $"{path} · {name}";
+                    Walk(old, p.Value, caption, unit, icon, card, destination, nextTarget, nextOriginSub);
+                }
+                return;
+            }
+            if (b.ValueKind == JsonValueKind.Array)
+            {
+                int n = a.ValueKind == JsonValueKind.Array ? a.GetArrayLength() : 0;
+                for (int i = 0; i < Math.Max(n, b.GetArrayLength()); ++i)
+                    Walk(i < n ? a[i] : default, i < b.GetArrayLength() ? b[i] : default, $"{label} #{i+1}", field, art, entity, current, navTarget, originSub);
+                return;
+            }
+            string kind = Direction(current.Id, field, a, b);
+            if (current.Id == "gems" && field == "Enabled" && b.ValueKind == JsonValueKind.False) kind = "nerf";
+            bool fraction = field is "TwwtDropChance" or "CharmDropRate" or "UniqueDropChance";
+            bool pct = fraction || field.EndsWith("Pct") || field.Contains('%') || field == "BonusQuality"
+                || current.Id == "fastcampaign" && field == "Speed";
+            bool mult = field.EndsWith("Multiplier") || field.EndsWith("Factor") || field == "Experience"
+                || current.Id == "loot" && field is "Quantity" or "Rarity" or "Gold" or "Maps" or "Cards" or "Scarabs";
+            string Value(JsonElement v)
+            {
+                if (v.ValueKind != JsonValueKind.Number) return Show(v);
+                double n = v.GetDouble();
+                var sign = n > 0 && (current.Id == "gems" && pct || field == "BonusLevel") ? "+" : "";
+                return (mult ? "×" : sign) + Number(fraction ? n * 100 : n) + (pct ? "%" : "");
+            }
+            var delta = "";
+            if (mult && a.ValueKind == JsonValueKind.Number && b.ValueKind == JsonValueKind.Number && a.GetDouble() > 0)
+            {
+                double av = a.GetDouble(), bv = b.GetDouble();
+                double ratio = bv / av;
+                double d = Math.Round(100 * (ratio - 1), 2);
+                if (d != 0 && double.IsFinite(d))
+                {
+                    if (ratio > 10)
+                        delta = Math.Abs(av - 1.0) < 1e-6 ? "" : "×" + Number(Math.Round(ratio, 2));
+                    else if (ratio > 0 && ratio < 0.1)
+                        delta = Math.Abs(av - 1.0) < 1e-6 ? "" : "/" + Number(Math.Round(1.0 / ratio, 2));
+                    else
+                        delta = (d > 0 ? "+" : "") + Number(d) + "%";
+                }
+            }
+            string cleanLabel = label.Replace(" (%)", "");
+            string valBefore = Value(a), valAfter = Value(b);
+            string entityOut = entity.Length > 0 ? entity : L("Общие изменения", "General changes");
+            current.Entries.Add(new(cleanLabel, valBefore, valAfter, kind, IconCatalog.NormalizeArt(art), entityOut, delta));
+
+            if (adminItems is not null && current.Id is not "gems" and not "uniques" and not "idols")
+            {
+                string tKey = navTarget.Length > 0 ? navTarget : field;
+                string diffTxt = valBefore == "—" ? valAfter : $"{valBefore} → {valAfter}";
+                string titleTxt = entity.Length > 0 && cleanLabel.Length > 0 ? $"{entity} · {cleanLabel}" : (cleanLabel.Length > 0 ? cleanLabel : entityOut);
+                (string aTab, string aView, string aSub) = ResolveAdminLocation(current.Id, entity, label, field, tKey, s);
+                AddAdmin(aTab, aView, aSub, tKey, titleTxt, diffTxt, kind);
+            }
+            else if (adminItems is not null && current.Id == "idols" && !string.IsNullOrEmpty(navTarget) && !s.Idols.ModsById.ContainsKey(navTarget))
+            {
+                string diffTxt = valBefore == "—" ? valAfter : $"{valBefore} → {valAfter}";
+                AddAdmin("idols", "idols", "scaling", navTarget, cleanLabel.Length > 0 ? cleanLabel : entityOut, diffTxt, kind);
+            }
+            else if (adminItems is not null && ReferenceEquals(current, uniqueSection) && (s.Loot.UniqueWeights.ContainsKey(navTarget) || s.Gamba.Chance.UniqueWeights.ContainsKey(navTarget) || s.Gamba.Ancient.UniqueWeights.ContainsKey(navTarget) || s.Gamba.Voidborn.UniqueWeights.ContainsKey(navTarget)))
+            {
+                string diffTxt = valBefore == "—" ? valAfter : $"{valBefore} → {valAfter}";
+                if (originSub == "gamba:chance" || label.Contains(L("Шанс", "Chance"), StringComparison.OrdinalIgnoreCase) || entity.Contains("Шанс") || entity.Contains("Chance"))
+                    AddAdmin("gamba", "gamba", "chance", navTarget, $"{entityOut} · {cleanLabel}", diffTxt, kind);
+                else if (originSub == "gamba:ancient" || entity.Contains("Древн") || entity.Contains("Ancient"))
+                    AddAdmin("gamba", "gamba", "ancient", navTarget, $"{entityOut} · {cleanLabel}", diffTxt, kind);
+                else if (originSub == "gamba:voidborn" || entity.Contains("Реликвар") || entity.Contains("Reliquary") || entity.Contains("Voidborn"))
+                    AddAdmin("gamba", "gamba", "voidborn", navTarget, $"{entityOut} · {cleanLabel}", diffTxt, kind);
+                else if (originSub == "loot:items" || s.Loot.UniqueWeights.ContainsKey(navTarget))
+                    AddAdmin("loot", "loot", "items", navTarget, $"{entityOut} · {cleanLabel}", diffTxt, kind);
+            }
+            else if (adminItems is not null && ReferenceEquals(current, gemSection) && s.Awakened.Gems.ContainsKey(navTarget))
+            {
+                string diffTxt = valBefore == "—" ? valAfter : $"{valBefore} → {valAfter}";
+                AddAdmin("gems", "awakened", "", navTarget, $"{entityOut} · {cleanLabel}", diffTxt, kind);
+            }
+        }
+
+        (string Tab, string View, string Subtab) ResolveAdminLocation(string sectionId, string entity, string label, string field, string key, BalanceSnapshot snap)
+        {
+            if (sectionId == "awakened") return ("gems", "awakened", "");
+            if (sectionId == "affliction") return ("idols", "affliction", "");
+            if (sectionId == "loot")
+            {
+                if (snap.Loot.ItemWeights.ContainsKey(key)) return ("loot", "loot", "items");
+                if (key is "Quantity" or "Rarity" or "Gold" or "Maps" or "Cards" or "Scarabs" or "Equipment" or "Currency" or "Gems" or "Flasks"
+                    || label.Contains("Тир") || label.Contains("Tier") || label.Contains("Категор") || label.Contains("Categories") || label.Contains("Глобал") || label.Contains("Global"))
+                    return ("loot", "loot", "categories");
+                return ("loot", "loot", "monsters");
+            }
+            if (sectionId == "exciting") return ("loot", "exciting", "wellrolled");
+            if (sectionId == "gamba")
+            {
+                if (snap.Gamba.StackedDeck.CardWeights.ContainsKey(key) || label.Contains("колод", StringComparison.OrdinalIgnoreCase) || label.Contains("Stacked", StringComparison.OrdinalIgnoreCase))
+                    return ("gamba", "gamba", "stacked");
+                if (label.Contains("Древн", StringComparison.OrdinalIgnoreCase) || label.Contains("Ancient", StringComparison.OrdinalIgnoreCase))
+                    return ("gamba", "gamba", "ancient");
+                if (label.Contains("Реликвар", StringComparison.OrdinalIgnoreCase) || label.Contains("Reliquary", StringComparison.OrdinalIgnoreCase))
+                    return ("gamba", "gamba", "voidborn");
+                return ("gamba", "gamba", "chance");
+            }
+            if (sectionId == "cosmetics") return ("cosmetics", "cosmetics", "drops");
+            if (sectionId == "crafting")
+            {
+                string hint = $"{entity} {label} {key}";
+                return ("crafting", "crafting",
+                    hint.Contains("Bench", StringComparison.OrdinalIgnoreCase) || hint.Contains("Станок", StringComparison.OrdinalIgnoreCase) || hint.Contains("Unlock", StringComparison.OrdinalIgnoreCase) ? "bench"
+                    : hint.Contains("Synth", StringComparison.OrdinalIgnoreCase) || hint.Contains("Синтез", StringComparison.OrdinalIgnoreCase) ? "synthesis"
+                    : hint.Contains("Pool", StringComparison.OrdinalIgnoreCase) || hint.Contains("Пул", StringComparison.OrdinalIgnoreCase) || hint.Contains("Influence", StringComparison.OrdinalIgnoreCase) || hint.Contains("Delve", StringComparison.OrdinalIgnoreCase) || hint.Contains("HighTier", StringComparison.OrdinalIgnoreCase) ? "pools"
+                    : "vaal");
+            }
+            if (sectionId == "leagues")
+            {
+                string sub = LeagueStatCatalog.ByKey.TryGetValue(key, out var lp)
+                    ? (LeagueStatCatalog.Groups.FirstOrDefault(g => g.Id == lp.GroupId)?.Subtab ?? "loot")
+                    : "loot";
+                return ("leagues", "leagues", sub);
+            }
+            if (sectionId == "difficulty") return ("difficulty", "difficulty", "");
+            if (sectionId == "campaign") return entity.Contains("Пропуск") || entity.Contains("Skip Campaign") ? ("campaign", "skipcampaign", "") : ("campaign", "campaign", "");
+            if (sectionId == "fastcampaign") return ("campaign", "fastcampaign", "");
+            if (sectionId == "challenges") return ("challenges", "challenges", "builder");
+            if (sectionId == "players")
+            {
+                if (label.Contains("Рейтинг") || label.Contains("Ladder") || label.Contains("Старт лиги") || label.Contains("League start") || label.Contains("Автоснимк") || label.Contains("snapshots"))
+                    return ("challenges", "challenges", "ladder");
+                return ("access", "access", "firewall");
+            }
+            return (sectionId, sectionId, "");
+        }
+    }
+
+    static string Number(double n) => n.ToString("#,0.############", System.Globalization.CultureInfo.InvariantCulture).Replace(',', ' ');
+    static string Range(int lo, int hi) => lo == hi ? Number(lo) : $"({Number(lo)}–{Number(hi)})";
+    static string Words(string key) => Regex.Replace(key.Split('/')[^1].Replace('_', ' '), "(?<=[a-z])(?=[A-Z])", " ").Trim();
+    string Stat(string key) => key switch
+    {
+        "base_mana_cost" or "mana_cost" => L("Затраты маны", "Mana cost"),
+        "base_cast_speed_+%" => L("Скорость сотворения чар", "Cast speed"),
+        "damage_+%" => L("Урон", "Damage"),
+        "base_skill_effect_duration" => L("Длительность эффекта", "Effect duration"),
+        _ => string.IsNullOrEmpty(key) || int.TryParse(key.TrimStart('#'), out _) ? L("Характеристика", "Stat") :
+            Words(key.Replace("_+%", "").Replace("_%", ""))
+    };
+
+    string Show(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.Undefined => "—",
+        JsonValueKind.Null => L("По умолчанию", "Default"),
+        JsonValueKind.True => L("Вкл.", "On"),
+        JsonValueKind.False => L("Выкл.", "Off"),
+        JsonValueKind.Object => L("Задано", "Configured"),
+        _ => v.ToString() is { Length: > 0 } text ? text : "—"
+    };
+
+    static string Direction(string section, string field, JsonElement a, JsonElement b)
+    {
+        if (section == "awakened" && a.ValueKind == JsonValueKind.True && b.ValueKind == JsonValueKind.False)
+            return "nerf";
+        if (a.ValueKind == JsonValueKind.Undefined || (a.ValueKind == JsonValueKind.False && field is "Enabled" or "DropsEnabled")) return "new";
+        if (a.ValueKind != JsonValueKind.Number || b.ValueKind != JsonValueKind.Number) return "neutral";
+        bool inverse = field.Contains("mana_cost") || field is "RequiredLevel" or "RerollCurrencyCost" or "TwwtMinAreaLevel" or "CharmMinAreaLevel"
+            || field.EndsWith("OneIn", StringComparison.Ordinal)
+            || (section == "difficulty" && Regex.IsMatch(field, "Hp|Damage|Speed|Res|Crit|Penalty|Recovery|Life|PhysAs"));
+        if (field is "MaxBaseWeight" or "MinAffixes" or "Stat" or "ModIndex") return "neutral";
+        if (section == "uniques" && (field.EndsWith("Factor") || field == "WeightMultiplier"))
+            return b.GetDouble() > a.GetDouble() ? "buff" : "nerf";
+        if (!inverse && section is not ("gems" or "loot" or "fastcampaign" or "awakened" or "affliction")
+            && !Regex.IsMatch(field, "DropRate|DropChance|Bonus|Multiplier|StartingGold|Points|MaxLevel|ChancePct")) return "neutral";
+        return (b.GetDouble() > a.GetDouble()) != inverse ? "buff" : "nerf";
+    }
+
+    string Caption(string key)
+    {
+        string words = Words(key).Replace(" Pct", " (%)");
+        if (key == "DropsEnabled") return L("Выпадение", "Drops");
+        if (key == "Huntress") return L("Охотница на синей поляне", "Primal Huntress in blue clearing");
+        if (key == "WildwoodCommand") return L("Запасная команда /wildwood", "Fallback command /wildwood");
+        if (key == "ForestTrials") return L("Испытания за чармы", "Charm trials");
+        if (key == "ForestOverride") return L("Настроить вход в лес", "Override Wildwood spawn");
+        if (key == "ForestMinLevel") return L("Минимальный уровень области леса", "Minimum Wildwood area level");
+        if (key == "ForestCampaign") return L("Вход в лес в кампании", "Wildwood in campaign areas");
+        if (key == "ForestChancePct") return L("Шанс входа в лес", "Wildwood spawn chance");
+        if (key == "ForestCharmChancePct") return L("Шанс чарма на выходе", "Charm chance on exit");
+        if (key == "GlobalCharms") return L("Глобальный дроп чармов", "Global charm drops");
+        if (!ru) return key switch { "TitleEn" => "Title", "DescriptionEn" => "Description", _ => words };
+        return key switch
+        {
+            "normal" => "Обычные монстры", "rare" => "Редкие монстры", "magic" => "Магические монстры",
+            "unique" => "Уникальные монстры", "map_boss" => "Боссы карт", "pinnacle_boss" => "Высшие боссы",
+            "uber_boss" => "Убер-боссы", "rogue_exile" => "Изгнанники",
+            "Enabled" => "Активно", "Disabled" => "Отключено", "Mode" => "Режим", "Weight" => "Вес",
+            "DamagePct" => "Урон (%)", "DamagePerLevelPct" => "Урон за уровень (%)", "SpeedPct" => "Скорость (%)",
+            "FlatRadius" => "Радиус", "AoePct" => "Область действия (%)", "EffectStrengthPct" => "Сила эффекта (%)",
+            "BonusLevel" => "Бонус уровня", "BonusQuality" => "Бонус качества", "StatOverrides" => "Характеристики",
+            "RequiredLevel" => "Требуемый уровень", "DisabledExplicits" => "Отключённые явные свойства",
+            "DisabledImplicits" => "Отключённые собственные свойства", "ExplicitRanges" => "Диапазоны явных свойств",
+            "ImplicitRanges" => "Диапазоны собственных свойств", "AddedExplicits" => "Добавленные явные свойства",
+            "AddedImplicits" => "Добавленные собственные свойства", "Stat" => "Характеристика", "Ranges" => "Диапазоны",
+            "ModIndex" => "Номер свойства", "ModId" => "Код свойства", "Min" => "Минимум", "Max" => "Максимум",
+            "EnableTWWT" => "Самоцвет TWWT", "TwwtDropWeight" => "Вес TWWT", "TwwtMinAreaLevel" => "Минимальный уровень области для TWWT",
+            "TwwtDropChance" => "Шанс выпадения TWWT", "EnableCharms" => "Обереги", "CharmDropRate" => "Частота выпадения оберегов",
+            "CharmMinAreaLevel" => "Минимальный уровень области для оберегов", "CharmTwoModifiers" => "Два свойства оберега",
+            "ExcludeInertModifiers" => "Исключить неактивные свойства", "Experience" => "Множитель опыта", "Speed" => "Скорость (%)",
+            "EnableAtlasTree" => "Древо Атласа", "DropRate" => "Частота выпадения", "UniqueDropChance" => "Шанс уникального предмета",
+            "FaustusGambleEnabled" => "Азартные игры Фаустуса", "GlobalRollScalePct" => "Сила свойств (%)",
+            "MapScaling" => "Сложность карт", "ModsById" => "Свойства", "Global" => "Общие множители", "Categories" => "Категории",
+            "Currency" => "Валюта", "Cards" => "Карты гаданий", "Maps" => "Карты", "Equipment" => "Снаряжение",
+            "Scarabs" => "Скарабеи", "Flasks" => "Флаконы", "Gems" => "Камни", "Quantity" => "Количество",
+            "Rarity" => "Редкость", "Gold" => "Золото", "ItemWeights" => "Веса предметов", "UniqueWeights" => "Веса уников",
+            "MonsterProfiles" => "Группы монстров", "Chests" => "Сундуки", "TierBoosts" => "Бонусы по рангам",
+            "Bench" => "Станок", "Pools" => "Пулы свойств", "Synthesis" => "Синтез", "Vaal" => "Осквернение",
+            "UnlockAllRecipes" => "Открыть все рецепты", "RollMultiplier" => "Множитель значений", "Values" => "Значения",
+            "Drops" => "Выпадение", "Pets" => "Питомцы", "PickupMode" => "Режим подбора", "ProgressionMode" => "Развитие",
+            "GlobalHpMultiplier" => "Множитель здоровья", "GlobalDamageMultiplier" => "Множитель урона", "GlobalSpeedPct" => "Скорость (%)",
+            "Density" => "Плотность", "Profiles" => "Профили", "PrivateLeague" => "Частная лига", "HpPct" => "Здоровье (%)",
+            "ActsXpMultiplier" => "Множитель опыта в актах", "ActsLootQuantityMultiplier" => "Количество добычи в актах",
+            "ActsLootRarityMultiplier" => "Редкость добычи в актах", "MaxLevel" => "Максимальный уровень",
+            "TargetLevel" => "Итоговый уровень", "StartingGold" => "Начальное золото", "RefundPoints" => "Очки сброса",
+            "AscendancyPoints" => "Очки восхождения", "ExtraRewards" => "Дополнительные награды", "DefaultBandit" => "Выбор разбойника",
+            "Challenges" => "Испытания", "Milestones" => "Этапы", "Rewards" => "Награды", "TitleRu" => "Название",
+            "DescriptionRu" => "Описание", "Amount" => "Количество", "Target" => "Цель", "Type" => "Тип", "Value" => "Значение",
+            "ActiveRotation" => "Активная ротация",
+            "AllAttributesPerLevel" => "Все характеристики за уровень",
+            "AllEleResPct" => "Сопротивления стихиям (%)",
+            "AllowExpiredPets" => "Питомцы прошлых сезонов",
+            "AllowFireworks" => "Фейерверки",
+            "AllowInstant" => "Мгновенный подбор",
+            "AllowMagic" => "Магические предметы",
+            "AllowMysteryBoxes" => "Загадочные коробки",
+            "AllowOnUniques" => "Для уникальных предметов",
+            "AllowPlayerInstantToggle" => "Игрок может включить мгновенный подбор",
+            "AllowRare" => "Редкие предметы",
+            "AllowShopConsumables" => "Расходники магазина",
+            "AllowSynthRerollCommand" => "Команда пересоздания синтеза",
+            "AllowUnique" => "Уникальные предметы",
+            "AllowUpgradeScrolls" => "Свитки улучшения",
+            "AllWhiteSockets" => "Все гнёзда белые",
+            "Alva" => "Альва",
+            "AlwaysOwned" => "Всегда доступны",
+            "AlwaysOwnedKinds" => "Всегда доступные категории",
+            "Ancient" => "Древняя сфера",
+            "AnnounceChat" => "Сообщение в чат",
+            "AnnounceGlobally" => "Общее объявление",
+            "AnnounceLevelUp" => "Уведомление об уровне",
+            "ApplyEquipment" => "Снаряжение",
+            "ApplyFlasks" => "Флаконы",
+            "ApplyJewels" => "Самоцветы",
+            "ApplyMagic" => "Магические предметы",
+            "ApplyRare" => "Редкие предметы",
+            "ApplyToCorruptedDrops" => "Для осквернённой добычи",
+            "ApplyToNonAtlasMaps" => "Вне карт Атласа",
+            "Atlas10BossChancePct" => "Десять боссов Атласа (%)",
+            "AtlasObjectiveBonusPct" => "Бонус заданий Атласа (%)",
+            "AttackCastSpeedPct" => "Скорость атаки и сотворения чар (%)",
+            "AutoGrantMtxOnComplete" => "Автовыдача MTX",
+            "AutoSnapshotsEnabled" => "Автоснимки",
+            "AutoUnlockCampaignWaypoints" => "Открывать путевые точки кампании",
+            "BaseDamagePct" => "Базовый урон (%)",
+            "BaseExtraValue" => "Базовый бонус",
+            "BaseLifePct" => "Базовое здоровье (%)",
+            "BaseSpeedPct" => "Базовая скорость (%)",
+            "BaseUniqueChancePct" => "Базовый шанс уникального предмета (%)",
+            "BaseXpFor101" => "Опыт для уровня 101",
+            "BasicCurrency" => "Основная валюта",
+            "Blacklist" => "Исключения",
+            "BonusPassivesPerQuest" => "Пассивные очки за задание",
+            "BossChanceOneIn" => "Боссы (1 из)",
+            "BoxIncludeHideouts" => "Убежища в коробках",
+            "BoxMagic" => "Коробки · магические",
+            "BoxMapBoss" => "Коробки · боссы карт",
+            "BoxNormal" => "Коробки · обычные",
+            "BoxOnlyNew" => "Только новые награды из коробок",
+            "BoxPinnacle" => "Коробки · высшие боссы",
+            "BoxRare" => "Коробки · редкие",
+            "BoxStrongbox" => "Коробки · ларцы",
+            "BoxUberBoss" => "Коробки · убер-боссы",
+            "BoxUnique" => "Коробки · уникальные",
+            "BrickRare" => "Превращение в редкий предмет",
+            "Campaign" => "Кампания",
+            "CampaignCardChancePct" => "Шанс карты гаданий в кампании (%)",
+            "CampaignChestDensityMultiplier" => "Плотность сундуков в кампании",
+            "CampaignMagicPackChancePct" => "Магические группы в кампании (%)",
+            "CampaignMapDropMultiplier" => "Выпадение карт в кампании",
+            "CampaignRarePackChancePct" => "Редкие группы в кампании (%)",
+            "CardsPerAffix" => "Карты гаданий за свойство",
+            "CardWeights" => "Веса карт гаданий",
+            "Chance" => "Шанс",
+            "ChanceOne" => "Шанс одного свойства",
+            "ChanceOneIn" => "Шанс (1 из)",
+            "ChanceThree" => "Шанс трёх свойств",
+            "ChanceTwo" => "Шанс двух свойств",
+            "ChaosResPct" => "Сопротивление хаосу (%)",
+            "ChestMultiplier" => "Множитель сундуков",
+            "ChestPct" => "Сундуки (%)",
+            "Comment" => "Комментарий",
+            "ConditionType" => "Условие",
+            "ConsumableWeight" => "Вес расходников",
+            "ContainerFactor" => "Множитель контейнеров",
+            "CopiesDefault" => "Копии по умолчанию",
+            "CopiesInvisible" => "Копии невидимых эффектов",
+            "CopiesNonStackable" => "Копии нескладываемых предметов",
+            "CopiesPet" => "Копии питомцев",
+            "CopiesWeaponEffect" => "Копии эффектов оружия",
+            "Count" => "Количество",
+            "CritChancePct" => "Шанс критического удара (%)",
+            "CritMultiPct" => "Множитель критического удара (%)",
+            "CustomMapStats" => "Дополнительные свойства карт",
+            "CutBottomTiersPct" => "Отсечение низших рангов (%)",
+            "DangerousMods" => "Опасные свойства",
+            "DeathPenaltyActsPct" => "Штраф за смерть в актах (%)",
+            "DeathPenaltyMapsPct" => "Штраф за смерть на картах (%)",
+            "DecorationsMax" => "Максимум украшений",
+            "DecorationsMin" => "Минимум украшений",
+            "Delve" => "Спуск",
+            "DelveWeightMultiplier" => "Множитель веса свойств Спуска",
+            "DescriptionEn" => "Описание",
+            "Destroy" => "Уничтожение",
+            "Difficulty" => "Сложность",
+            "DisableCampaignDoors" => "Отключить двери кампании",
+            "DisableDropLevelPenalty" => "Отключить штраф за уровень добычи",
+            "DivinationCards" => "Карты гаданий",
+            "DomainOverride" => "Область применения",
+            "DoubleCorrupt" => "Двойное осквернение",
+            "Empowered" => "Усиленные свойства",
+            "EndgameInvitationChancePct" => "Приглашения финала (%)",
+            "Essences" => "Сущности",
+            "ExceptionalAllowNormalMaven" => "Особые камни у Мейвен",
+            "ExceptionalNormalMavenChancePct" => "Особые камни у Мейвен (%)",
+            "ExceptionalUberMavenChancePct" => "Особые камни у убер-Мейвен (%)",
+            "Exponent" => "Показатель степени",
+            "ExtraFractured" => "Дополнительный раскол",
+            "ExtraStat" => "Дополнительная характеристика",
+            "ExtraTagWeights" => "Дополнительные веса тегов",
+            "FallbackUnbuilt" => "Замена недостроенных убежищ",
+            "FirstPetBoost" => "Бонус первого питомца",
+            "FlatBonusAtlasPoints" => "Дополнительные очки Атласа",
+            "FlatBonusPassives" => "Дополнительные пассивные очки",
+            "FlatBonusRefundPoints" => "Дополнительные очки сброса",
+            "FlatLifePerLevel" => "Здоровье за уровень",
+            "Fractured" => "Расколотые предметы",
+            "Fragments" => "Фрагменты",
+            "FreeMode" => "Свободный режим",
+            "FreeThreshold" => "Порог без штрафа",
+            "GlobalFactor" => "Общий множитель",
+            "GoldPerAffix" => "Золото за свойство",
+            "HideAccounts" => "Скрытые аккаунты",
+            "HighTierMinLevel" => "Минимальный уровень высокого ранга",
+            "HighTierWeightMultiplier" => "Вес высокого ранга",
+            "Hours" => "Часы",
+            "Id" => "Код",
+            "IgnoreScrollsByDefault" => "Игнорировать свитки по умолчанию",
+            "IiqPctPerLevel" => "Количество предметов за уровень (%)",
+            "IiqPerAffix" => "Количество предметов за свойство",
+            "IirPerAffix" => "Редкость предметов за свойство",
+            "Implicit" => "Собственное свойство",
+            "Implicits" => "Собственные свойства",
+            "InfluencedMods" => "Свойства влияния",
+            "InfluencedRare" => "Редкий предмет с влиянием",
+            "InfluenceWeightMultiplier" => "Вес влияния",
+            "InjectedMods" => "Добавленные свойства",
+            "Jewels" => "Самоцветы",
+            "KeepRegularAffixes" => "Сохранять обычные свойства",
+            "KeepShopGrants" => "Сохранять покупки",
+            "Kind" => "Вид",
+            "KitavaCustomCompensationPct" => "Компенсация Китавы (%)",
+            "KitavaPenaltyMode" => "Штраф Китавы",
+            "Label" => "Метка",
+            "LabelEn" => "Метка",
+            "LabelRu" => "Метка",
+            "LeagueDropMultiplier" => "Множитель добычи лиги",
+            "LeagueMonsterMultiplier" => "Множитель монстров лиги",
+            "LeagueStartUtc" => "Старт лиги",
+            "LevelChange" => "Изменение уровня",
+            "LevelOverride" => "Замена уровня",
+            "LevelUpChancePct" => "Шанс повышения уровня (%)",
+            "LockBoughtHideouts" => "Блокировка купленных убежищ",
+            "LockDecorations" => "Блокировка украшений",
+            "LockFoundHideouts" => "Блокировка найденных убежищ",
+            "MagicMobPct" => "Магические монстры (%)",
+            "MapBossPct" => "Боссы карт (%)",
+            "MapExtraMagicPacks" => "Дополнительные магические группы",
+            "MapExtraNormalPacks" => "Дополнительные обычные группы",
+            "MapExtraProjectiles" => "Дополнительные снаряды",
+            "MapExtraRarePacks" => "Дополнительные редкие группы",
+            "MapMagicExtraMods" => "Дополнительные свойства магических монстров",
+            "MapMagicPackChancePct" => "Магические группы на картах (%)",
+            "MapPackSizePlusPct" => "Размер групп на картах (%)",
+            "MapRareExtraMods" => "Дополнительные свойства редких монстров",
+            "MapRarePackChancePct" => "Редкие группы на картах (%)",
+            "MarkSynthesised" => "Отметка синтеза",
+            "MaxManualSnapshots" => "Лимит ручных снимков",
+            "MaxPct" => "Максимум (%)",
+            "Metric" => "Показатель",
+            "MinAffixes" => "Минимум свойств",
+            "MinAreaLevel" => "Минимальный уровень области",
+            "MinItemLevel" => "Минимальный уровень предмета",
+            "MinOwnedPets" => "Минимум питомцев в коллекции",
+            "MinPct" => "Минимум (%)",
+            "MinPetValue" => "Минимальная стоимость питомца",
+            "ModOverrides" => "Замены свойств",
+            "MonsterCritChancePct" => "Шанс критического удара монстров (%)",
+            "MonsterCritMultiPct" => "Множитель критического удара монстров (%)",
+            "MonsterDamagePlusPct" => "Дополнительный урон монстров (%)",
+            "MonsterHpPlusPct" => "Дополнительное здоровье монстров (%)",
+            "MonsterKillFactor" => "Множитель за убийство",
+            "MonsterMultipliers" => "Множители монстров",
+            "MonsterRarity" => "Редкость монстра",
+            "Monsters" => "Монстры",
+            "MonsterSpeedPlusPct" => "Дополнительная скорость монстров (%)",
+            "MoveSpeedPct" => "Скорость передвижения (%)",
+            "NewCharacterBonusRefundPoints" => "Стартовые очки сброса",
+            "NewCharacterStartingLevel" => "Стартовый уровень",
+            "NoChange" => "Без изменений",
+            "NormalMavenChancePct" => "Мейвен (%)",
+            "NormalMobPct" => "Обычные монстры (%)",
+            "NoticeChat" => "Уведомление в чате",
+            "NoticeInGame" => "Уведомление в игре",
+            "OptionalFilter" => "Дополнительный фильтр",
+            "PackDensityMultiplier" => "Множитель плотности групп",
+            "PackSizeMultiplier" => "Множитель размера групп",
+            "Paragon" => "Парагон",
+            "ParallelDualPets" => "Два питомца одновременно",
+            "PassivePointsPerLevel" => "Пассивные очки за уровень",
+            "PerUnitDamagePct" => "Урон за единицу (%)",
+            "PerUnitExtraValue" => "Бонус за единицу",
+            "PerUnitLifePct" => "Здоровье за единицу (%)",
+            "PerUnitSpeedPct" => "Скорость за единицу (%)",
+            "PhysAsExtraChaosPct" => "Физический урон в виде хаоса (%)",
+            "PhysAsExtraColdPct" => "Физический урон в виде холода (%)",
+            "PhysAsExtraFirePct" => "Физический урон в виде огня (%)",
+            "PhysAsExtraLightningPct" => "Физический урон в виде молнии (%)",
+            "PlayerAllEleResPenaltyPct" => "Штраф к сопротивлениям стихиям (%)",
+            "PlayerChaosResPenaltyPct" => "Штраф к сопротивлению хаосу (%)",
+            "PlayerDamageTakenPlusPct" => "Получаемый игроком урон (%)",
+            "PlayerRecoveryRateMinusPct" => "Штраф к восстановлению (%)",
+            "Points" => "Очки",
+            "PoolOverrides" => "Изменения пула",
+            "PortraitWeight" => "Вес портретов",
+            "Presentation" => "Отображение",
+            "PriceStrength" => "Влияние цены",
+            "PriceWeights" => "Веса по цене",
+            "QualityChange" => "Изменение качества",
+            "QualityUpChancePct" => "Шанс повышения качества (%)",
+            "Range" => "Радиус",
+            "RareAffixBonusPct" => "Бонус за редкое свойство (%)",
+            "RareAffixScaling" => "Бонусы за свойства редких монстров",
+            "RareCards" => "Редкие карты гаданий",
+            "RareChanceOneIn" => "Редкие монстры (1 из)",
+            "RareCurrency" => "Редкая валюта",
+            "RareJewels" => "Редкие самоцветы",
+            "RareMobPct" => "Редкие монстры (%)",
+            "RareScarabs" => "Редкие скарабеи",
+            "RareUniques" => "Редкие уникальные предметы",
+            "RarityWeights" => "Веса редкости",
+            "RegularAtlasBossChancePct" => "Обычные боссы Атласа (%)",
+            "RegularAtlasBossesEnabled" => "Обычные боссы Атласа",
+            "RemoveFromPool" => "Убрать из пула",
+            "RerollCount" => "Число перебросов",
+            "RerollCurrencyCost" => "Стоимость переброса",
+            "RerollCurrencyId" => "Валюта переброса",
+            "Rotation" => "Ротация",
+            "Rules" => "Правила",
+            "ScaleWellRolledWithDifficulty" => "Улучшение бросков от сложности",
+            "ScaleWithIiq" => "Учитывать количество предметов",
+            "Scaling" => "Масштабирование",
+            "ScarabsPerAffix" => "Скарабеи за свойство",
+            "ShowInMapOverlay" => "Показывать на карте",
+            "SnapshotMilestonesHours" => "Периоды снимков",
+            "SortOrder" => "Порядок",
+            "Sources" => "Источники",
+            "SpecialCurrency" => "Особая валюта",
+            "SpecialMods" => "Особые свойства",
+            "SpeedMultiplier" => "Множитель скорости",
+            "Splinters" => "Осколки",
+            "StackedDeck" => "Колода карт",
+            "StatId" => "Код характеристики",
+            "StatKey" => "Ключ характеристики",
+            "Status" => "Статус",
+            "StrongboxChanceOneIn" => "Ларцы (1 из)",
+            "StrongboxFactor" => "Множитель ларцов",
+            "StrongboxMultiplier" => "Множитель ларцов",
+            "StrongboxPct" => "Ларцы (%)",
+            "SynthesisBossPct" => "Боссы синтеза (%)",
+            "TargetCategories" => "Категории предметов",
+            "TargetMagic" => "Магические монстры",
+            "TargetMapBoss" => "Боссы карт",
+            "TargetNormal" => "Обычные монстры",
+            "TargetOnlyNew" => "Только новые",
+            "TargetPetCount" => "Целевое число питомцев",
+            "TargetPinnacle" => "Высшие боссы",
+            "TargetRare" => "Редкие монстры",
+            "TargetStrongbox" => "Ларцы",
+            "TargetUberBoss" => "Убер-боссы",
+            "TargetUnique" => "Уникальные монстры",
+            "TargetValue" => "Целевое значение",
+            "ThematicBonusEnabled" => "Тематический бонус",
+            "ThematicRangeBonusPct" => "Тематический бонус радиуса (%)",
+            "ThematicSpeedBonusPct" => "Тематический бонус скорости (%)",
+            "Threshold" => "Порог",
+            "Tier" => "Ранг",
+            "Tiers" => "Ранги",
+            "TilesetForOtherMaps" => "Оформление других карт",
+            "TitleEn" => "Название",
+            "TwoImplicits" => "Два собственных свойства",
+            "UberMavenChancePct" => "Убер-Мейвен (%)",
+            "UniqueChancePct" => "Шанс уникального предмета (%)",
+            "UniqueMobPct" => "Уникальные монстры (%)",
+            "UniqueModWeight" => "Вес уникального свойства",
+            "Uniques" => "Уникальные предметы",
+            "UniqueSizeBonus" => "Бонус размера уникального идола",
+            "UseLootWeights" => "Использовать веса добычи",
+            "VaalGem" => "Камень ваал",
+            "VaalUnique" => "Уникальный предмет ваал",
+            "VaalVesselMultiplier" => "Множитель сосудов ваал",
+            "Veiled" => "Расплывчатые свойства",
+            "Voidborn" => "Рождённые в Пустоте",
+            "Weight1Implicit" => "Вес одного собственного свойства",
+            "Weight1x1" => "Вес 1×1",
+            "Weight2Cell" => "Вес двух ячеек",
+            "Weight2Implicits" => "Вес двух собственных свойств",
+            "Weight2x2" => "Вес 2×2",
+            "Weight3Cell" => "Вес трёх ячеек",
+            "Weight3Implicits" => "Вес трёх собственных свойств",
+            "WeightMultiplier" => "Множитель веса",
+            "WellRolled" => "Улучшенные броски",
+            "WhiteSockets" => "Белые гнёзда",
+            "XpGrowthFactor" => "Множитель роста опыта",
+            "Multiplier" => "Множитель", "MaxBaseWeight" => "Максимальный базовый вес",
+            _ => words
+        };
+    }
+
+    internal void LoadIcons()
+    {
+        Icons.Clear();
+        int remaining = 2_000_000;
+        foreach (var art in Sections.SelectMany(s => s.Entries).Select(e => e.Art).OfType<string>().Distinct().Take(256))
+            if (IconCatalog.CachedIcon(art) is { } data && data.Length <= remaining)
+            {
+                Icons[art] = data;
+                remaining -= data.Length;
+            }
+    }
+
+    string Kind(string kind) => kind switch
+    {
+        "buff" => L("Бафф", "Buff"), "nerf" => L("Нерф", "Nerf"),
+        "new" => L("Новое", "New"), _ => L("Нейтрально", "Neutral")
+    };
+
+    string Format(bool md)
+    {
+        string Safe(string s)
+        {
+            s = s.ReplaceLineEndings(" ");
+            return md ? Regex.Replace(s.Replace("@", "@\u200b"), @"([\\*_~|<>\[\]\x60])", @"\$1") : s;
+        }
+        var sb = new StringBuilder(md ? "# " : "").AppendLine(Safe(Title));
+        if (Sections.Count == 0) sb.AppendLine(Empty);
+        foreach (var group in Sections)
+        {
+            sb.AppendLine().Append(md ? "## " : "").AppendLine(group.Title);
+            foreach (var card in group.Entries.GroupBy(e => e.Entity))
+            {
+                sb.Append(md ? "### " : "").AppendLine(Safe(card.Key));
+                foreach (var e in card)
+                {
+                    sb.Append(md ? "- **" : "• ").Append(Kind(e.Kind)).Append(md ? "** · " : " · ")
+                        .Append(Safe(e.Label)).Append(": ");
+                    if (e.Before != "—") sb.Append(Safe(e.Before)).Append(" → ");
+                    sb.Append(Safe(e.After));
+                    if (e.Delta.Length > 0) sb.Append(" (").Append(e.Delta).Append(')');
+                    sb.AppendLine();
+                }
+            }
+        }
+        return sb.ToString();
+    }
+
+    internal string Html()
+    {
+        static string H(string s) => WebUtility.HtmlEncode(s);
+        var css = File.ReadAllText(Path.Combine(webRoot, "patchnotes.css"));
+        var script = File.ReadAllText(Path.Combine(webRoot, "js", "patchnotes.js"));
+        // Keep the default JSON encoder: user text must never terminate the inline script.
+        var snapshot = JsonSerializer.Serialize(this, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        return $$"""
+            <!doctype html><html lang="{{L("ru","en")}}"><meta charset=utf-8>
+            <meta name=viewport content="width=device-width,initial-scale=1"><title>{{H(Title)}}</title>
+            <style>body{margin:3vw;background:#090e12;color:#eee;font:16px/1.55 system-ui}pre{white-space:pre-wrap}{{css}}</style>
+            <main><h1>◆ {{H(Title)}}</h1><pre>{{H(Text)}}</pre></main>
+            <script>{{script}}
+            patchNotes.offline(document.querySelector('main'), document.documentElement.lang, {{snapshot}});
+            </script></html>
+            """;
+    }
+}
+
+public sealed partial class WebEditorServer
+{
+    Task WriteAdminChangesAsync(HttpListenerContext ctx, bool ru)
+    {
+        var access = _access.Current;
+        var notes = new PatchNotes(ru, string.IsNullOrWhiteSpace(access.PortalTitle) ? "LocalExile" : access.PortalTitle, _state.Version, _webRoot);
+        var payload = notes.BuildAdminChanges(_state.Current, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
+        return WriteJsonAsync(ctx, 200, payload);
+    }
+
+    Task WritePatchNotesAsync(HttpListenerContext ctx, bool ru)
+    {
+        var access = _access.Current;
+        var notes = new PatchNotes(ru, string.IsNullOrWhiteSpace(access.PortalTitle) ? "LocalExile" : access.PortalTitle, _state.Version, _webRoot);
+        notes.Build(_state.Current, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
+        return SendNotesAsync(ctx, notes);
+    }
+
+    internal static Task SendNotesAsync(HttpListenerContext ctx, PatchNotes notes)
+    {
+        var format = ctx.Request.QueryString["format"];
+        if (format != "md") notes.LoadIcons();
+        if (format is "md" or "html")
+        {
+            ctx.Response.Headers["Content-Disposition"] = $"attachment; filename=\"patchnotes.{format}\"";
+            return WriteResponseAsync(ctx, 200, format == "md" ? "text/markdown; charset=utf-8" : "text/html; charset=utf-8",
+                format == "md" ? notes.Markdown : notes.Html());
+        }
+        return WriteJsonAsync(ctx, 200, notes);
+    }
+}

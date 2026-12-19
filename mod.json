@@ -1,0 +1,17 @@
+{
+  "id": "balance-studio",
+  "name": "Balance Studio",
+  "description": "Live balance editor and read-only guest portal for gems, loot, crafting, progression, restored content and league statistics. RU / EN.",
+  "author": "SomaZevyLL",
+  "version": "1.0.0",
+  "kind": "script",
+  "leagues": "listed",
+  "depends": [
+    "Game",
+    "Cosmetics"
+  ],
+  "enabled": true,
+  "compatibleClientVersions": [
+    "0.9.1-beta"
+  ]
+}

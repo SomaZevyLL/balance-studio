@@ -1,0 +1,166 @@
+using System.Text.Json.Serialization;
+
+namespace BalanceStudio;
+
+public sealed record MonsterLootProfile
+{
+    public double Quantity { get; init; } = 1.0;
+    public double Rarity { get; init; } = 1.0;
+    public double Gold { get; init; } = 1.0;
+    public double Maps { get; init; } = 1.0;
+    public double Cards { get; init; } = 1.0;
+    public double Scarabs { get; init; } = 1.0;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        Math.Abs(Quantity - 1.0) < 1e-6
+        && Math.Abs(Rarity - 1.0) < 1e-6
+        && Math.Abs(Gold - 1.0) < 1e-6
+        && Math.Abs(Maps - 1.0) < 1e-6
+        && Math.Abs(Cards - 1.0) < 1e-6
+        && Math.Abs(Scarabs - 1.0) < 1e-6;
+}
+
+public sealed record RareAffixScalingConfig
+{
+    public bool Enabled { get; init; } = false;
+    public int MinAffixes { get; init; } = 0;
+    public double IiqPerAffix { get; init; } = 0.0;
+    public double IirPerAffix { get; init; } = 0.0;
+    public double GoldPerAffix { get; init; } = 0.0;
+    public double CardsPerAffix { get; init; } = 0.0;
+    public double ScarabsPerAffix { get; init; } = 0.0;
+    public Dictionary<string, double> DangerousMods { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        !Enabled
+        && MinAffixes == 0
+        && Math.Abs(IiqPerAffix) < 1e-6
+        && Math.Abs(IirPerAffix) < 1e-6
+        && Math.Abs(GoldPerAffix) < 1e-6
+        && Math.Abs(CardsPerAffix) < 1e-6
+        && Math.Abs(ScarabsPerAffix) < 1e-6
+        && (DangerousMods is null || DangerousMods.Count == 0);
+}
+
+public sealed record ChestLootConfig
+{
+    public double ChestMultiplier { get; init; } = 1.0;
+    public double StrongboxMultiplier { get; init; } = 1.0;
+    public double VaalVesselMultiplier { get; init; } = 1.0;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        Math.Abs(ChestMultiplier - 1.0) < 1e-6
+        && Math.Abs(StrongboxMultiplier - 1.0) < 1e-6
+        && Math.Abs(VaalVesselMultiplier - 1.0) < 1e-6;
+}
+
+public sealed record GlobalLootMultipliers
+{
+    public double Quantity { get; init; } = 1.0;
+    public double Rarity { get; init; } = 1.0;
+    public double Gold { get; init; } = 1.0;
+    public double Maps { get; init; } = 1.0;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        Math.Abs(Quantity - 1.0) < 1e-6
+        && Math.Abs(Rarity - 1.0) < 1e-6
+        && Math.Abs(Gold - 1.0) < 1e-6
+        && Math.Abs(Maps - 1.0) < 1e-6;
+}
+
+public sealed record CategoryLootWeights
+{
+    public double Currency { get; init; } = 1.0;
+    public double Gems { get; init; } = 1.0;
+    public double Flasks { get; init; } = 1.0;
+    public double Equipment { get; init; } = 1.0;
+    public double Cards { get; init; } = 1.0;
+    public double Scarabs { get; init; } = 1.0;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        Math.Abs(Currency - 1.0) < 1e-6
+        && Math.Abs(Gems - 1.0) < 1e-6
+        && Math.Abs(Flasks - 1.0) < 1e-6
+        && Math.Abs(Equipment - 1.0) < 1e-6
+        && Math.Abs(Cards - 1.0) < 1e-6
+        && Math.Abs(Scarabs - 1.0) < 1e-6;
+}
+
+public sealed record TierBoostRule(double MaxBaseWeight, double Multiplier = 1.0)
+{
+    [JsonIgnore]
+    public bool IsActive => Math.Abs(Multiplier - 1.0) > 1e-6 && MaxBaseWeight > 0;
+}
+
+public sealed record TierBoostConfig
+{
+    public TierBoostRule RareCurrency { get; init; } = new(5.0, 1.0);
+    public TierBoostRule RareCards { get; init; } = new(100.0, 1.0);
+    public TierBoostRule RareScarabs { get; init; } = new(100.0, 1.0);
+    public TierBoostRule RareUniques { get; init; } = new(0.02, 1.0);
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        !RareCurrency.IsActive
+        && !RareCards.IsActive
+        && !RareScarabs.IsActive
+        && !RareUniques.IsActive;
+}
+
+public sealed record UniqueSourceWeights
+{
+    /// <summary>Multiplier on stock drop weight for UniqueCatalog.RegisterOverlay (null = stock). Also affects Breach Genesis Tree, Chance & Ancient.</summary>
+    public double? GlobalFactor { get; init; }
+    /// <summary>Multiplier on stock drop weight for DropSourceMask.MonsterKill (null = inherit global/stock).</summary>
+    public double? MonsterKillFactor { get; init; }
+    /// <summary>Rarity filter for MonsterKill overlay: "any", "rare_up", "unique_boss", "boss".</summary>
+    public string MonsterRarity { get; init; } = "any";
+    /// <summary>Multiplier on stock drop weight for DropSourceMask.Strongbox (null = inherit global/stock).</summary>
+    public double? StrongboxFactor { get; init; }
+    /// <summary>Multiplier on stock drop weight for DropSourceMask.Container (chests & Gwennen; null = inherit global/stock).</summary>
+    public double? ContainerFactor { get; init; }
+
+    [JsonIgnore]
+    public bool IsEmpty =>
+        (GlobalFactor is null || Math.Abs(GlobalFactor.Value - 1.0) < 1e-6)
+        && (MonsterKillFactor is null || Math.Abs(MonsterKillFactor.Value - 1.0) < 1e-6)
+        && (StrongboxFactor is null || Math.Abs(StrongboxFactor.Value - 1.0) < 1e-6)
+        && (ContainerFactor is null || Math.Abs(ContainerFactor.Value - 1.0) < 1e-6);
+}
+
+public sealed record LootBalanceConfig
+{
+    public static readonly string[] ProfileKeys =
+    [
+        "normal", "magic", "rare", "unique",
+        "map_boss", "pinnacle_boss", "uber_boss",
+        "rogue_exile", "essence", "tormented", "league",
+    ];
+
+    public GlobalLootMultipliers Global { get; init; } = new();
+    public CategoryLootWeights Categories { get; init; } = new();
+    public Dictionary<string, MonsterLootProfile> MonsterProfiles { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    public RareAffixScalingConfig RareAffixScaling { get; init; } = new();
+    public ChestLootConfig Chests { get; init; } = new();
+    public TierBoostConfig TierBoosts { get; init; } = new();
+    /// <summary>Per-item weight multiplier for Currency, Divination Cards and Scarabs (BaseItemTypes.Id -> factor in [0, 1_000_000]).</summary>
+    public Dictionary<string, double> ItemWeights { get; init; } = new(StringComparer.Ordinal);
+    /// <summary>Per-unique weight multipliers by UniqueCatalogBridge.MakeKey(name, baseTypeId).</summary>
+    public Dictionary<string, UniqueSourceWeights> UniqueWeights { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool IsEmpty =>
+        (Global is null || Global.IsDefault)
+        && (Categories is null || Categories.IsDefault)
+        && (MonsterProfiles is null || MonsterProfiles.Count == 0)
+        && (RareAffixScaling is null || RareAffixScaling.IsDefault)
+        && (Chests is null || Chests.IsDefault)
+        && (TierBoosts is null || TierBoosts.IsDefault)
+        && (ItemWeights is null || ItemWeights.Count == 0)
+        && (UniqueWeights is null || UniqueWeights.Count == 0);
+}

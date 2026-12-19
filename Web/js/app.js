@@ -1,0 +1,1850 @@
+// ===== SHARED I18N, HELPERS, PRESET BAR & APP ROUTER =====
+const I18N = {
+  ru: {
+    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabConsole: 'Консоль', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Реликвии Affliction', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Гамба', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'Кампания',
+    gemEditorTab: 'Редактор гемов', lootWeightsTab: 'Веса и дроп', tabLootGenerator: 'Генератор лута',
+    campaignGeneralTab: 'Общие настройки', tabSkipCampaign: 'Пропуск кампании', tabFastCampaign: 'Ускоренная кампания', tabChallenges: 'Ладдер и достижения', tabAccess: 'Доступ и сервер',
+    gemsPageTitle: 'Редактор камней умений и поддержки', gemsPageSub: 'Изменения применяются на лету без перезапуска сервера. В игре: /bs_gem <имя> [ур] [кач].',
+    awkPageSub: 'Шансы и веса 38 пробуждённых камней поддержки в приглашениях, на картах и в боях с Мейвен.',
+    uniquesPageTitle: 'Редактор уникальных предметов', uniquesPageSub: 'Правка имплицитов, явных свойств, диапазонов и уровня требований. В игре: /bs_unique <имя>.',
+    idolsPageTitle: 'Идолы Атласа (Legacy of Phrecia)', iSubScaling: 'Усложнение карт', iSubMods: 'Свойства Идолов', iSubUniques: '41 уникальный Идол',
+    lCalcMaps: 'Карты',
+    searchPh: 'Поиск по названию или ID...', onlyMod: 'Только изменённые', allTags: 'Все теги',
+    colAll: 'Все', colStr: 'Сила', colDex: 'Ловкость', colInt: 'Интеллект', colWhite: 'Белые',
+    catAll: 'Все', catNormal: 'Обычные', catTrans: 'Трансфигурные', catSupport: 'Поддержка', catExc: 'Особые', catAwk: 'Пробуждённые',
+    gemTag: { AoE: 'Область действия', Attack: 'Атака', Aura: 'Аура', Awakened: 'Пробуждённый', Brand: 'Клеймо', Exceptional: 'Особый', Instant: 'Мгновенное', Melee: 'Ближний бой', Nova: 'Нова', Projectile: 'Снаряд', Spell: 'Чары', Support: 'Поддержка', Transfigured: 'Преображённый', Vaal: 'Ваал' },
+    chooseGem: 'Редактор гема', chooseUnique: 'Свойства предмета',
+    gemCatBadge: { normal: 'Обычный', transfigured: 'Трансфиг.', support: 'Поддержка', exceptional: 'Особый', awakened: 'Пробуждённый' },
+    modTag: 'ИЗМ', maxLvl: 'макс. ур.',
+    gemListEmpty: 'Ничего не найдено по текущим фильтрам.',
+    gemListCount: (shown, total) => shown < total ? `Показано ${shown} из ${total} (уточните поиск)` : `Найдено: ${total}`,
+    bonusLvlPh: '+Ур', bonusQualPh: '+Кач%',
+    customStatKeyPh: 'stat_id (напр. number_of_additional_projectiles)',
+    clearStatTitle: 'Убрать переопределение',
+    empty: 'Выберите гем в списке слева. Здесь можно изменить его параметры и сравнить значения по уровням.',
+    modified: 'Изменён', vanilla: 'Оригинал',
+    dmgPct: 'Общий урон (%)', hlpDmgPct: 'Добавляет active_skill_damage_+%_final (0 = без изменений)',
+    dmgPerLvl: 'Прирост урона за уровень (%)', hlpDmgPerLvl: 'Доп. % урона за каждый уровень выше 1-го',
+    speedPct: 'Скорость атаки / каста (%)', hlpSpeedPct: 'attack_and_cast_speed_+% — при сильных правках возможен рассинхрон анимации клиента',
+    aoe: 'Плоский радиус (+N) и AoE (%)', hlpAoe: 'Слева: +N к базовому радиусу; справа: % области действия',
+    effectPct: 'Сила поддержки, ауры или проклятия (%)', hlpEffectPct: 'Масштабирует числовые параметры поддержки и силу аур и проклятий.',
+    bonusLvlQual: 'Бонус уровня (+N) и качества (+%)', hlpBonusLvlQual: 'Для саппортов: +ур/+кач поддерживаемых гемов; для активных: дельта статов',
+    apply: 'Применить', resetGem: 'Сбросить гем в оригинал', copyPatch: 'Патчноут · Discord',
+    previewTitle: 'Предпросмотр «Было → Стало»', noChanges: 'Без изменений (ваниль)',
+    exactStats: 'Точные характеристики гема', addStat: 'Добавить стат',
+    thStatKey: 'Ключ характеристики', thStatBase: 'База', thStatOverride: 'Переопределение',
+    awkSources: 'Шансы выпадения пробуждённых камней (%)', saveAwk: 'Сохранить настройки',
+    awkMaster: 'Выпадение пробуждённых камней',
+    atlas10: 'Приглашение Мейвен на 10 боссов', hlpAtlas10: 'Только финальное приглашение Атласа, без сюжетных боёв.',
+    endgameInv: 'Особые приглашения Мейвен', hlpEndgameInv: 'Учитываются шесть особых приглашений (Void1–6).',
+    normalMaven: 'Обычная Мейвен', hlpNormalMaven: 'Шанс получить один из 35 обычных пробуждённых камней поддержки',
+    uberMaven: 'Убер Мейвен', hlpUberMaven: 'Шанс получить один из 35 обычных пробуждённых камней поддержки',
+    excBlock: 'Три особых гема (убер / обычная, %)', excAllowNormal: 'Разрешить особые гемы с обычной Мейвен',
+    excUberTitle: 'Убер Мейвен (%)', excNormalTitle: 'Обычная Мейвен (%)',
+    regBoss: 'Доп. дроп с обычных боссов Атласа', hlpRegBoss: 'Дополнительный шанс получить гем после победы над боссом карты.',
+    awkList: '38 пробуждённых камней и их веса',
+    thAwkOn: 'Вкл', thAwkName: 'Гем', thAwkPool: 'Пул', thAwkWeight: 'Вес',
+    poolOrd: 'Обычный (35)', poolExc: 'Особый (3)',
+    toastSaved: 'Сохранено и применено на лету!', toastReset: 'Гем сброшен в оригинал.',
+    toastCopied: 'Патчноут скопирован в буфер обмена!', toastAwkSaved: 'Настройки Awakened сохранены!',
+    modCount: n => `Правок: ${n}`, awkOn: 'Awakened: ВКЛ', awkOff: 'Awakened: ВЫКЛ', lvl: 'Ур.',
+    uSearchPh: 'Поиск уника по названию или базе...', uEmpty: 'Выберите уникальный предмет в списке слева. Здесь появятся его свойства и требования к уровню.',
+    uListEmpty: 'Ничего не найдено по текущим фильтрам.',
+    uCatAll: 'Все', uCatWeapon: 'Оружие', uCatArmour: 'Броня', uCatJewellery: 'Бижутерия', uCatFlask: 'Флаконы', uCatJewel: 'Самоцветы', uCatMap: 'Карты', uCatOther: 'Прочее',
+    uCatBadge: { weapon: 'Оружие', armour: 'Броня', jewellery: 'Бижутерия', flask: 'Флакон', jewel: 'Самоцвет', map: 'Карта', other: 'Прочее' },
+    uReqLvl: 'Требуемый уровень', uReqDef: lvl => `Оригинал: ур. ${lvl} (пусто = без изменений)`,
+    uImplicits: 'Имплициты', uExplicits: 'Явные свойства', uAddMod: '+ Добавить свойство',
+    uNoMods: 'Нет свойств', uDisable: 'Отключить', uRestore: 'Включить', uRemove: 'Удалить',
+    uApply: 'Сохранить уник', uReset: 'Сбросить в оригинал', uToastReset: 'Предмет сброшен в оригинал.',
+    uStatDefault: (min, max) => `по умолч.: ${min}..${max}`,
+    uModalTitleImp: 'Добавить имплицит', uModalTitleExp: 'Добавить явное свойство',
+    uModSearchPh: 'Поиск свойства (например: maximum Life, movement speed, culling strike, ID)...',
+    uModSearchEmpty: 'Свойства не найдены по текущему запросу.',
+    uModCatAll: 'Все', uModCatUnique: 'Уники', uModCatNormal: 'Обычные', uModCatInfluence: 'Влияния', uModCatSynthesis: 'Синтез', uModCatImplicit: 'Имплициты', uModCatFlask: 'Флаконы', uModCatJewel: 'Самоцветы',
+    uModCatBadge: { unique: 'Уник', normal: 'Обычный', influence: 'Влияние', synthesis: 'Синтез', implicit: 'Имплицит', flask: 'Флакон', jewel: 'Самоцвет' },
+    uModCatFallback: 'свойство', uModLvl: 'ур.', uCloseModal: 'Закрыть',
+    uConfirmAdd: 'Добавить на предмет', uCount: (shown, total) => shown < total ? `Показано ${shown} из ${total} (уточните поиск)` : `Найдено: ${total}`,
+    uPreviewChanges: n => `${n} изм.`,
+    uPrevSecStats: 'Изменённые статы',
+    uPrevSecAdded: 'Добавленные свойства',
+    uPrevSecDisabled: 'Отключённые свойства',
+    uBadgeModified: 'Изменён',
+    uBadgeAdded: 'Добавлен',
+    uBadgeAddedShort: 'Добавлено',
+    uBadgeDisabled: 'Отключён',
+    uBadgeDisabledShort: 'Отключено',
+    uTagImplicit: 'Имплицит',
+    uTagExplicit: 'Явное',
+    uStatWas: range => `было: ${range}`,
+    iSysTitle: 'Основные настройки системы Идолов', iSysPanelHlp: 'Управляет левой панелью Атласа на 20 ячеек (4×5).',
+    iSysEnabled: 'Включить систему Идолов', iSysAtlasTree: 'Оставить дерево пассивок Атласа', iSysFaustus: 'Вкладка Идолов у Фауста',
+    iSysDropRate: 'Множитель дропа Идолов на картах', iSysDropRateHlp: '1 = базовый дроп, 0 = отключить дроп Идолов на картах',
+    iSysUniqueChance: 'Шанс уникального Идола (%)', iSysUniqueChanceHlp: '2% = 1/50 (как в Legacy of Phrecia)',
+    iMapTitle: 'Усложнение карт от Идолов («Плата за жадность»)', iMapEnabled: 'Включить усложнение карт',
+    iMapMode: 'База расчёта очков нагрузки', iModeMods: 'По активным модам (рекомендуется)', iModeSize: 'По весам размеров (1×1..2×2)', iModeCells: 'По занятым клеткам (1..20)', iModeCount: 'По количеству идолов',
+    iFreeThreshold: 'Бесплатный порог (единиц)', iHlpFree: 'Первые N очков не дают штрафа (включая базовый)',
+    iExponent: 'Кривая роста (экспонента)', iHlpExp: 'База + надбавка × (эффективные очки в заданной степени). При 0,7 рост замедляется, при 1 он линейный, при 1,4 ускоряется.',
+    iUniqueModW: 'Вес каждого уникального Идола (очков)', iUniqueModWHlp: 'Для режима «По активным модам»', iUniqueSizeB: 'Доплата за Уник',
+    iBaseLife: 'База: ХП монстров (%)', iBaseDmg: 'База: Урон монстров (%)', iBaseSpd: 'База: Скорость монстров (%)', iBaseExtra: 'База: Доп. стат',
+    iPerLife: 'За ед.: ХП монстров (%)', iPerDmg: 'За ед.: Урон монстров (%)', iPerSpd: 'За ед.: Скорость (%)', iPerExtra: 'За ед.: Доп. стат',
+    iExtraNone: 'Нет', iExtraPhysDr: 'Физ. снижение урона (%)', iExtraEleRes: 'Стихийные резисты (%)', iExtraCrit: 'Крит. удар (шанс и четверть множителя)', iExtraLifeEs: 'Здоровье в виде энергетического щита (%)',
+    iPreviewTitle: 'Живой предпросмотр сложности карты (4 сценария)',
+    thIScen: 'Сценарий панели 4×5', thIUnits: 'Очки (эфф.)', thILife: 'ХП монстров', thIDmg: 'Урон монстров', thISpd: 'Скорость атаки, чар и движения', thIExtra: 'Доп. стат',
+    iScen1: '1 идол (старт: 1×1, 4 мода)', iScen10: '10 клеток (полпанели: 2×2 + 2×2 + 1×2)', iScen16: '16 клеток (4× 2×2)', iScen20: '20 клеток (полная панель 4×5: 8 идолов)',
+    iModsTitle: 'Редактор свойств обычных / редких Идолов', iHlpCmd: 'Настройка дропа, усложнения карт, свойств и 41 уникального Идола. Команды: /idols, /idols rescue, /bs_idol <имя>, /bs_idol_rescale.',
+    iGlobalScale: 'Общий множитель роллов (%):', iSaveScale: 'Применить %', iSaveConfig: 'Сохранить настройки', iResetAll: 'Сбросить все Идолы',
+    iModSearchPh: 'Поиск свойства Идола (например: Breach, Scarab, Harvest, ID)...',
+    iSideLbl: 'Тип:', iSizeLbl: 'Размер:',
+    iSideAll: 'Все', iSidePre: 'Префиксы', iSideSuf: 'Суффиксы', iSideImp: 'Имплиситы',
+    iSidePreSing: 'префикс', iSideSufSing: 'суффикс', iSideImpSing: 'имплицит',
+    iModListEmpty: 'Свойства Идолов не найдены по текущим фильтрам.',
+    iModCount: (shown, filtered, total) => filtered === 0 ? `Найдено: 0 из ${total}` : (shown < filtered ? `Показано ${shown} из ${filtered} (всего ${total}, уточните поиск)` : (filtered < total ? `Найдено: ${filtered} из ${total}` : `Всего: ${total}`)),
+    iUniquesTitle: '41 уникальный Идол (Legacy of Phrecia)', iHlpUniques: 'Выберите идол, чтобы открыть его свойства в редакторе уникальных предметов.',
+    iUniqueSearchPh: 'Поиск уникального Идола...', iEditUnique: 'Редактировать →', iBinaryTag: 'флаг',
+    iUniqueListEmpty: 'Уникальные Идолы не найдены по текущему запросу.',
+    iUniqueCount: (shown, total) => shown < total ? `Показано ${shown} из ${total}` : `Всего: ${total}`,
+    iToastSaved: 'Настройки Идолов сохранены и применены!', iToastReset: 'Все настройки Идолов сброшены в оригинал.',
+
+    // Presets
+    pLeagueBtn: 'Профили лиги',
+    pTitle: 'Пресеты',
+    pBtnLabel: 'Пресеты ▾',
+    pNone: '— нет сохранённых пресетов —',
+    pSelect: '— выберите пресет —',
+    pBuiltInTag: 'Встроенный', pUserTag: 'Мой',
+    pApply: 'Применить', pSaveAs: 'Сохранить как...', pOverwrite: 'Обновить', pDelete: 'Удалить', pExportImport: 'Экспорт / Импорт',
+    pPromptName: 'В пресет войдут только применённые на сервере настройки. Несохранённые изменения не войдут.\n\nНазвание пресета:',
+    pNameLabel: 'Название пресета',
+    pConfirmDelete: name => `Удалить пресет «${name}»?`,
+    pConfirmOverwrite: name => `Перезаписать пресет «${name}» текущими настройками?`,
+    pToastApplied: name => `Пресет «${name}» применён!`,
+    pToastSaved: name => `Пресет «${name}» сохранён!`,
+    pToastDeleted: 'Пресет удалён.',
+    pToastImported: 'Пресет импортирован!',
+    diskSaveError: 'Ошибка записи на диск. Проверьте журнал сервера. Изменения могли примениться частично.',
+    presetInvalid: 'Проверьте JSON пресета, область и содержимое разделов.',
+    presetError: 'Не удалось выполнить операцию с пресетом.',
+    presetRefreshError: 'Не удалось обновить данные после операции с пресетом.',
+    connectionError: 'Нет ответа сервера. Проверьте состояние перед повтором.',
+    pLeagueTitle: 'Профили лиги (снимок всех вкладок)',
+    pLeagueHlp: 'Профиль включает сохранённые настройки баланса, косметики, крафта, лиг, сложности, кампании (включая пропуск и ускорение), достижений и ладдера. Настройки доступа сохраняются отдельно.',
+    pLeagueCreateTitle: 'Создать профиль из текущих настроек',
+    pLeagueNamePh: 'Название профиля (напр. Лига 3.29 — Хардкор)',
+    pLeagueDescPh: 'Краткое описание (необязательно)',
+    pLeagueCreateBtn: 'Создать профиль',
+    pLeagueNameReq: 'Введите название профиля.',
+    pLeagueEmptyTitle: 'Сохранённых профилей лиги пока нет',
+    pLeagueEmptySub: 'Создайте снимок текущих настроек выше или импортируйте готовый JSON-профиль.',
+    pLeagueSavedTitle: 'Сохранённые профили',
+    pLeagueSections: n => `Разделов: ${n}`,
+    pLeagueAllSections: 'Все разделы',
+    pLeagueExportJson: 'JSON',
+    pLeagueCurrentChanges: n => `Активных правок на сервере: ${n}`,
+    pExportTitle: 'Экспорт / Импорт пресета (JSON)',
+    pExportCopy: 'Скопировать JSON выбранного пресета',
+    pImportBtn: 'Импортировать JSON',
+    pImportApplyChk: 'Сразу применить после импорта',
+    pImportPh: 'Вставьте JSON пресета сюда...',
+
+    // Loot & Weights (clean game-friendly labels)
+    lTitle: 'Лут и веса выпадения',
+    lIntro: 'Настройка количества и редкости лута по типам врагов, редким модам, сундукам, тирам и отдельным предметам. В игре: /bs_loot_info.',
+    lSave: 'Сохранить настройки', lReset: 'Сбросить в ваниль',
+    lSubMonsters: 'Монстры и сложность', lSubCategories: 'Категории и тиры', lSubItems: 'Отдельные предметы и источники',
+    lCalcTitle: 'Живой итог (глобальные × профиль монстра × бонус за аффиксы)',
+    lCalcNormal: 'Обычный монстр', lCalcRare4: 'Редкий (4 аффикса)', lCalcMapBoss: 'Босс карты', lCalcUber: 'Убер-босс',
+    lProfilesTitle: 'Множители лута по типам монстров',
+    lProfilesHlp: '1.0 = стандартная игра. Если монстр относится к особой встрече (например, редкий с Сущностью или одержимый босс), бонусы перемножаются.',
+    lGrpBase: 'Обычные и редкие', lGrpBosses: 'Боссы (Карты / Пиннакл / Убер)', lGrpSpecial: 'Особые встречи',
+    thLMType: 'Тип монстра', thLMGold: 'Золото (×)', thLMMaps: 'Карты (×)', thLMCards: 'Гад. карты (×)', thLMScarabs: 'Скарабы (×)',
+    lAffixTitle: 'Бонус за количество свойств редкого монстра',
+    lAffixEnabled: 'Включить бонус за свойства',
+    lAffixMin: 'Начиная с N свойств', lAffixMinHlp: '0 = за каждое свойство; 2 = бонус с 3-го свойства и выше',
+    lAffixIiq: '+IIQ за свойство (%)', lAffixIir: '+IIR за свойство (%)', lAffixGold: '+Золото за свойство (%)',
+    lAffixCards: '+Гад. карты за свойство (%)', lAffixScarabs: '+Скарабы за свойство (%)',
+    lDangerTitle: 'Дополнительный бонус за опасные свойства монстров',
+    lDangerHlp: 'Кликните по популярному опасному свойству или введите своё: при убийстве такого монстра IIQ и IIR умножатся на выбранный коэффициент.',
+    lDangerPh: 'Своё свойство (часть названия или ID)...',
+    lAddDanger: '+ Добавить',
+    lDangerEmpty: 'Активные опасные свойства не добавлены',
+    lDangerMultLbl: 'IIQ/IIR ×',
+    lDangerMultTip: 'Множитель IIQ и IIR при убийстве монстра с этим свойством',
+    lChestsTitle: 'Сундуки, ларцы и сосуды Ваал',
+    lChestsHlp: '1.0 = стандарт. Выше 1.0 добавляет шанс дополнительного лута при открытии; ниже 1.0 уменьшает количество предметов.',
+    lChestQty: 'Обычные сундуки', lChestQtyHlp: 'Сундуки на локациях и картах',
+    lStrongboxQty: 'Ларцы', lStrongboxQtyHlp: 'Обычные и осквернённые ларцы',
+    lVaalQty: 'Сосуды Ваал', lVaalQtyHlp: 'Финальные сундуки в побочных зонах Ваал',
+    lCatGlobalTitle: 'Глобальные множители добычи',
+    lCatGlobalHlp: 'Общие множители для убийств монстров перемножаются с множителями профилей.',
+    lCatKindsTitle: 'Соотношение категорий предметов',
+    lCatKindsHlp: 'Меняет, как часто среди добычи выпадают валюта, камни, флаконы, экипировка, гадальные карты и скарабы.',
+    lTiersTitle: 'Быстрые множители по редким тирам',
+    lTiersHlp: 'Ускоряют настройку редких предметов без ручного перебора. Слева — порог базового веса (≤), справа — множитель (1.0 = без изменений).',
+    lTierRareCurr: 'Редкая валюта',
+    lTierRareCard: 'Редкие гадальные карты',
+    lTierRareScarab: 'Редкие скарабы',
+    lTierRareUnique: 'Редкие T0/T1 уники',
+    lTierThreshTip: 'Порог базового веса (≤)',
+    lTierMultTip: 'Множитель веса (×)',
+    lTierMatch: (n, samples) => n === 0 ? 'Подходит 0 предметов' : `Подходит ${n} предм.: ${samples.join(', ')}${n > samples.length ? '…' : ''}`,
+    lTpT0: 'Только T0', lTpT01: 'T0 + T1', lTpRare: 'Редкие', lTpVeryRare: 'Очень редкие',
+    lItemsTitle: 'Индивидуальные веса по предметам и источникам',
+    lItemsHlp: 'Доли рассчитаны внутри базового пула на выбранном уровне. Итоговый дроп также зависит от источника и зоны. Нулевой вес исключает предмет. Для уникальных предметов можно задать отдельные веса по источникам.',
+    lItemSearchPh: 'Поиск по названию (Divine, Apothecary, Mageblood, Ambush)...',
+    lOnlyDroppable: 'Только из пула этого уровня',
+    lShowIds: 'Показать технические ID',
+    lSortRare: 'Редкие сверху (по весу ↑)', lSortCommon: 'Частые сверху (по весу ↓)', lSortAlpha: 'По алфавиту (А–Я)', lSortMod: 'Изменённые сверху',
+    lCatCurrency: 'Валюта', lCatCard: 'Гад. карты', lCatScarab: 'Скарабы', lCatUnique: 'Уники',
+    lBaseWeight: 'Баз. вес', lFactor: 'Множитель ×', lApplyGlobal: 'Применить глобально',
+    lSrcGlobalShort: 'Глобально', lWeightShort: 'Вес ×', lSources: 'Источники', lSrcStrongboxShort: 'Ларцы', lSrcContainerShort: 'Сундуки', lResetRow: 'Сбросить правку',
+  lSrcHint: 'Вес источника заменяет общий вес для выбранного типа добычи. Множитель тира применяется в обоих случаях.',
+  lZone: 'Уровень зоны:', lZoneHlp: 'Пересчитать шансы в пуле для выбранного уровня зоны (тира карт)',
+  lNotInPool: lvl => `Не выпадает в зоне ур. ${lvl} (или вес = 0)`, lNotInPoolShort: 'вне пула',
+  lOneIn: n => `1 из ${n}`, lBreakdown: (b, t, i, e) => `база ${b} × тир ${t} × вес ${i} = ${Number((b * e).toPrecision(6))}`,
+  lLvlWarn: (l, z) => `Минимальный уровень дропа ${l} выше уровня зоны ${z}`, lLvlOk: l => `Минимальный уровень дропа: ${l}`,
+  lIndivEdits: 'Индивидуальных правок', lNoTiers: 'Тир-бусты выкл.', lTierChipTip: w => `Тир-буст для предметов с базовым весом ≤ ${w}`,
+  lGGoldShort: 'Золото', lGMapsShort: 'Карты', lTierShortCurr: 'Валюта', lTierShortCard: 'Гад. карты', lTierShortScarab: 'Скарабы', lTierShortUniq: 'Уники',
+  lItemsEmpty: 'Ничего не найдено по текущим фильтрам',
+  lSrcGlobal: 'Общий вес', lSrcMonsters: 'Монстры', lSrcStrongbox: 'Ларцы', lSrcContainer: 'Сундуки / Гвеннен',
+    lRarAny: 'Любая редкость', lRarRareUp: 'Редкие / Уники / Боссы', lRarUniqueBoss: 'Уники / Боссы', lRarBoss: 'Только боссы',
+    lToastSaved: 'Настройки лута сохранены и применены!', lToastReset: 'Все настройки лута сброшены в ваниль.',
+    lToastGlobalApplied: 'Глобальный вес применён ко всем источникам уника!',
+    lGQty: 'Количество предметов (IIQ)', lGRar: 'Редкость предметов (IIR)', lGGold: 'Золото', lGMaps: 'Шанс выпадения карт',
+    lKCurr: 'Валюта', lKGems: 'Камни умений', lKFlasks: 'Флаконы', lKEquip: 'Экипировка', lKCards: 'Гадальные карты', lKScarabs: 'Скарабы',
+    lStatusVanilla: 'Ваниль', lStatusOff: 'Выкл.', lStatusActive: 'Активно', lStatusActiveN: n => `Активно (${n})`,
+    pmNormal: 'Обычные', pmMagic: 'Магические', pmRare: 'Редкие', pmUnique: 'Уникальные',
+    pmMapBoss: 'Босс карты', pmPinnacle: 'Вершинный босс', pmUber: 'Убер-босс (85+)',
+    pmExile: 'Бродячий изгнанник', pmEssence: 'Монстр с Сущностью', pmTorment: 'Одержимый духом', pmLeague: 'Лиговый монстр',
+
+    // Exciting & Well-Rolled
+    ePageTitle: 'Необычные предметы и Умный лут',
+    ePageSub: 'Улучшенное качество дропа, особые свойства Альвы / Синдиката / Спуска и редкие уникальные свойства. В игре: /bs_exciting.',
+    eSave: 'Сохранить настройки', eReset: 'Сбросить в ваниль',
+    eSubWellRolled: 'Умный лут', eSubSpecial: 'Особые свойства (3+3)', eSubExciting: 'Необычные предметы', eSubScaling: 'Сложность и источники',
+    eWrTitle: 'Умный лут в пределах 3+3 свойств', eWrDesc: 'Выбирает лучшие варианты редких и магических предметов с учётом лимита префиксов и суффиксов.',
+    eWrEnabled: 'Включить умный лут',
+    eWrRerolls: 'Попытки подбора (1–10)', eWrRerollsHlp: 'Сервер сравнивает варианты предмета и выбирает вариант с лучшими тирами.',
+    eWrCutPct: 'Отсечение слабых тиров (%)', eWrCutPctHlp: 'Отбрасывает нижние X% тиров каждого свойства (всегда оставляет минимум лучший тир).',
+    eWrMinIlvl: 'Мин. уровень предмета', eWrMinIlvlHlp: 'Применять начиная с этого уровня предмета.',
+    eWrTargets: 'Типы предметов', eWrEquip: 'Экипировка', eWrJewels: 'Самоцветы', eWrFlasks: 'Флаконы',
+    eWrRarities: 'Редкости', eMagic: 'Магические', eRare: 'Редкие', eUnique: 'Уникальные',
+    eSpecFrac: 'Расколотый предмет', eSpecFracHlp: 'Раскалывает 1 или 2 существующих свойства в пределах 3+3.',
+    eSpecAlva: 'Свойство Храма Альвы', eSpecAlvaHlp: 'Добавляет или заменяет свойство на фирменное свойство Храма (Tacati, Matatl, Topotante и др.).',
+    eSpecVeiled: 'Свойство Синдиката', eSpecVeiledHlp: 'Добавляет или заменяет свойство на раскрытое фирменное свойство Синдиката (совместимо со всеми лигами).',
+    eSpecDelve: 'Свойство Спуска', eSpecDelveHlp: 'Добавляет или заменяет свойство на подземное свойство Спуска.',
+    eSpecOn: 'Включить', eSpecChance: 'Шанс (1 из N)', eSpecIlvl: 'Мин. ур. предмета', eSpecCount: 'Кол-во расколов (1–2)',
+    eImpTitle: 'Уникальные имплициты', eImpDesc: 'Редкий шанс получить свойство с уникального предмета в качестве дополнительного имплицита.',
+    eImpEnabled: 'Включить уникальные имплициты',
+    eImpC1: '1 имплицит (1 из N)', eImpC2: '2 имплицита (1 из N)', eImpC3: '3 имплицита (1 из N)',
+    eImpMode: 'Режим подбора свойств', eImpThematic: 'Тематический (по типу слота)', eImpSanity: 'Строгий (только родные слоты)', eImpWild: 'Свободный (любые слоты)',
+    eImpWeights: 'Веса по редкости уника', eImpWeightsHlp: 'Свойства с редких уников (Mageblood и т. д.) выпадают пропорционально реже',
+    eBlacklist: 'Чёрный список свойств / классов', eAddBl: '+ Добавить',
+    eEmpTitle: 'Усиленный модификатор', eEmpDesc: 'Усиливает одно полезное свойство на предмете на случайный процент.',
+    eEmpEnabled: 'Включить усиление свойства', eEmpChance: 'Шанс (1 из N)', eEmpRange: 'Диапазон усиления (%)',
+    eExpTitle: 'Экспериментально: нарушение лимита 3+3 (ВЫКЛ по умолчанию)',
+    eExpDesc: 'Добавляет лишний расколотый модификатор сверх ванильного лимита (7-й на редком, 5-й на самоцвете, 3-й на магическом, +1 на унике).',
+    eExpEnabled: 'Включить доп. расколотый мод', eExpInf: 'Свойства влияний', eExpInfHlp: 'Разрешить свойства Создателя, Древнего и Завоевателей.',
+    ePresTitle: 'Отображение и уведомления (только на сервере)',
+    eMarkSynth: 'Отмечать необычные предметы как синтезированные', eMarkSynthHlp: 'Позволяет подсветить предмет в вашем лут-фильтре без правки файлов на диске.',
+    eAnnounce: 'Уведомлять в чат о выпадении', eAnnounceHlp: 'Пишет в чат при выпадении предмета с необычным эффектом.',
+    eFilterTitle: 'Готовое правило для вашего .filter-файла (скопируйте вручную)', eCopyFilter: 'Скопировать правило',
+    eScCalcTitle: 'Живой предпросмотр эффективных шансов (на примере активных эффектов)',
+    eScMonTitle: 'Множитель шанса по типам монстров', eScMonHlp: '1.0 = базовый шанс. Например, 3.0 на Убер-боссе превращает 1 из 300 в 1 из 100.',
+    thEScType: 'Тип монстра', thEScMult: 'Множитель шанса (×)',
+    eScSrcTitle: 'Бонус за аффиксы и источники',
+    eScAffixPct: '+% к шансу за каждый аффикс редкого моба', eScAffixHlp: 'Например, +20% × 4 аффикса = ×1.8 к шансу срабатывания.',
+    eScWrScale: 'Усиливать Умный лут на боссах и ларцах', eScWrScaleHlp: 'Увеличивает число попыток подбора на сложных целях.',
+    eScChest: 'Обычные сундуки', eScStrongbox: 'Ларцы', eScLeague: 'Лиговые сундуки и Дерево Брича',
+    eCalcFrac: 'Расколотые', eCalcImp: 'Имплициты', eCalcEmp: 'Усиление', eOff: 'ВЫКЛ',
+    eToastSaved: 'Настройки «Необычных и Умного лута» сохранены!', eToastReset: 'Настройки сброшены в ваниль.', eToastFilterCopied: 'Правило лут-фильтра скопировано!',
+
+    // Gamba
+    gPageTitle: 'Сферы, реликварий и наборы карт',
+    gPageSub: 'Настройка шансов и отдельных весов для Сферы удачи, Древней сферы, Ключа реликвария и Наборов гадальных карт + симулятор на 10 000 попыток. В игре: /bs_gamba_info.',
+    gSave: 'Сохранить настройки', gReset: 'Сбросить в ваниль',
+    gSubChance: 'Сфера удачи', gSubAncient: 'Древняя сфера', gSubVoidborn: 'Ключ реликвария', gSubStacked: 'Набор карт',
+    gChanceTitle: 'Сфера удачи',
+    gChanceDesc: 'Управляет шансом превратить обычный предмет в уникальный и весами уников (совместимо с Замком Хинекоры).',
+    gChanceBasePct: 'Базовый шанс уника (%)', gChanceBasePctHlp: (base, cap) => `На сервере ${base}%. Итоговый шанс равен базовому шансу × min(1, сумма весов / ${cap}).`,
+    gWeightMode: 'Режим весов', gUseLootUniques: 'Учитывать глобальные веса уников из вкладки «Лут»', gUseLootUniquesHlp: 'Если выключено — используются отдельные веса только для этой сферы.',
+    gCopyLootUniques: 'Скопировать веса из Лута',
+    gChanceTier: 'Быстрый множитель редких T0/T1 уников (вес ≤ / ×)',
+    gChanceListTitle: 'Индивидуальные веса уников для Сферы удачи', gChanceListHlp: '0 = нельзя выбить Сферой удачи; >1 = чаще среди уников этой базы.',
+    gAncientTitle: 'Древняя сфера',
+    gAncientDesc: 'Переролл уникального предмета в другой уник того же класса и размера (совместимо с Замком Хинекоры).',
+    gAncientTier: 'Быстрый множитель редких T0/T1 уников (вес ≤ / ×)',
+    gAncientListTitle: 'Индивидуальные веса уников для Древней сферы', gAncientListHlp: '0 = исключить уник из ролла Древней сферы; 1.0 = стандартный вес.',
+    gVoidbornTitle: 'Ключ реликвария Пустоты',
+    gVoidbornDesc: 'Переопределяет веса фойл-уников при открытии сундука в Реликварии (не срабатывает при выбрасывании из инвентаря).',
+    gVoidbornEnabled: 'Включить кастомные веса реликвария',
+    gVoidbornCopyLoot: 'Применить глобальные веса из Лута',
+    gVoidbornTier: 'Быстрый множитель редких фойл-уников (вес ≤ / ×)',
+    gVoidbornListTitle: 'Фойл-уники из пула реликвария', gVoidbornListHlp: 'Загружено из стоковой таблицы реликвария. 0 = убрать из дропа, до 1 000 000.',
+    gStackedTitle: 'Набор гадальных карт',
+    gStackedDesc: 'Отдельные веса гадальных карт при открытии колод (обычный клик, Ctrl+клик в инвентарь и Shift+клик на землю).',
+    gStackedEnabled: 'Использовать свои веса для набора карт',
+    gStackedUseLoot: 'Учитывать веса гадальных карт из вкладки «Лут»', gStackedUseLootHlp: 'Если выключено — действуют только веса, заданные здесь.',
+    gStackedCopyLoot: 'Скопировать веса карт из Лута',
+    gStackedTier: 'Быстрый множитель редких карт (вес ≤ / ×)',
+    gStackedListTitle: 'Индивидуальные веса гадальных карт', gStackedListHlp: '0 = отключить мусорные карты из колод; >1 = повысить шанс редких карт.',
+    gSimTitle: 'Симулятор (10 000 попыток)', gSimRun: 'Запустить симуляцию (10 000)', gSimRunning: 'Считаю...',
+    gSimBaseFilter: 'Поиск базового предмета', gSimBaseFilterPh: 'Например: Heavy Belt, Leather Belt...',
+    gSimBase: 'Базовый предмет', gSimTarget: 'Целевой предмет (опционально)', gSimTargetAny: '— любой —',
+    gSimTargetPh: 'Например: Mageblood, Headhunter...',
+    gSimTargetUniquePh: 'Например: Mageblood, Headhunter...',
+    gSimTargetCardPh: 'Например: The Apothecary, House of Mirrors...',
+    gSimGroup: 'Класс и габарит предмета', gSimIlvl: 'Уровень предмета (ilvl)', gSimSource: 'Исходный предмет (исключить)',
+    gSimKpiTotal: 'Всего уников', gSimKpiEff: 'Эфф. шанс базы', gSimKpiPool: 'В пуле', gSimKpiTarget: 'Целевой дроп', gSimKpiAvg: 'Среднее на 1 шт.',
+    gSimTopTitle: 'Топ-15 частых выпадений', gSimRareTitle: 'Топ-15 редких выпадений', gSimDistTitle: 'Распределение по уникам базы',
+    gSimThItem: 'Предмет', gSimThHits: 'Выпало', gSimThPct: 'Шанс %', gSimThAvg: 'Среднее попыток', gSimThWeight: 'Вес (баз. → эфф.)',
+    gSimNoHits: 'Ни одного выпадения за 10 000 попыток.',
+    gEffWeight: 'Эфф. вес', gFoilVariants: 'Фойл-вариантов:', gSearchPh: 'Поиск по названию...',
+    gThItem: 'Предмет', gThBase: 'Баз. вес', gThEff: 'Эфф. вес', gThPresets: 'Быстрые пресеты', gThWeight: 'Вес ×',
+    gTpUncommon: 'Нечастые', gTpBroad: 'Широкий пул', gListEmpty: 'Ничего не найдено',
+    gToastSaved: 'Настройки Гамбы сохранены и применены!', gToastReset: 'Настройки Гамбы сброшены в ваниль.',
+    gToastCopied: n => `Скопировано весов из Лута: ${n}`,
+    chgNavTitle: 'Навигатор изменений', chgNavEmpty: 'Все настройки соответствуют стандартным значениям сервера.',
+    chgNavFilterPh: 'Фильтр по названию или разделу...', chgNavClose: 'Закрыть', modBadgeLbl: 'Изменено'
+  },
+  en: {
+    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabConsole: 'Console', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Affliction Relics', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Gamba', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'Campaign',
+    gemEditorTab: 'Gem Editor', lootWeightsTab: 'Weights & Drops', tabLootGenerator: 'Loot Generator',
+    campaignGeneralTab: 'General Settings', tabSkipCampaign: 'Skip Campaign', tabFastCampaign: 'Fast Campaign', tabChallenges: 'Ladder & Achievements', tabAccess: 'Access & Server',
+    gemsPageTitle: 'Skill & Support Gem Editor', gemsPageSub: 'Changes apply live without restarting the server. In-game: /bs_gem <name> [lvl] [qual].',
+    awkPageSub: 'Drop chances & pool weights for all 38 Awakened support gems from Maven & Invitations.',
+    uniquesPageTitle: 'Unique Items Editor', uniquesPageSub: 'Edit implicits, explicit mods, roll ranges & required levels. In-game: /bs_unique <name>.',
+    idolsPageTitle: 'Atlas Idols (Legacy of Phrecia)', iSubScaling: 'Map Scaling', iSubMods: 'Idol Affixes', iSubUniques: '41 Unique Idols',
+    lCalcMaps: 'Maps',
+    searchPh: 'Search by name or ID...', onlyMod: 'Modified only', allTags: 'All tags',
+    colAll: 'All', colStr: 'STR', colDex: 'DEX', colInt: 'INT', colWhite: 'White',
+    catAll: 'All', catNormal: 'Normal', catTrans: 'Transfigured', catSupport: 'Supports', catExc: 'Exceptional', catAwk: 'Awakened',
+    gemTag: { AoE: 'Area of effect', Attack: 'Attack', Aura: 'Aura', Awakened: 'Awakened', Brand: 'Brand', Exceptional: 'Exceptional', Instant: 'Instant', Melee: 'Melee', Nova: 'Nova', Projectile: 'Projectile', Spell: 'Spell', Support: 'Support', Transfigured: 'Transfigured', Vaal: 'Vaal' },
+    chooseGem: 'Gem editor', chooseUnique: 'Item modifiers',
+    gemCatBadge: { normal: 'Normal', transfigured: 'Transfigured', support: 'Support', exceptional: 'Exceptional', awakened: 'Awakened' },
+    modTag: 'MOD', maxLvl: 'max lvl',
+    gemListEmpty: 'No gems match the current filters.',
+    gemListCount: (shown, total) => shown < total ? `Showing ${shown} of ${total} (refine search)` : `Showing: ${total}`,
+    bonusLvlPh: '+Lvl', bonusQualPh: '+Qual%',
+    customStatKeyPh: 'stat_id (e.g. number_of_additional_projectiles)',
+    clearStatTitle: 'Clear override',
+    empty: 'Choose a gem on the left to edit its stats and compare levels.',
+    modified: 'Modified', vanilla: 'Vanilla',
+    dmgPct: 'General Damage (%)', hlpDmgPct: 'Adds active_skill_damage_+%_final (0 = unchanged)',
+    dmgPerLvl: 'Damage Scaling per Level (%)', hlpDmgPerLvl: 'Extra % damage per level above 1',
+    speedPct: 'Attack / Cast Speed (%)', hlpSpeedPct: 'attack_and_cast_speed_+% — extreme values may cause minor client animation desync',
+    aoe: 'Flat Radius (+N) & AoE (%)', hlpAoe: 'Left: +N base radius; right: % area of effect',
+    effectPct: 'Support / Aura / Curse Effect (%)', hlpEffectPct: 'Scales numeric support stats and adds aura/curse effect',
+    bonusLvlQual: 'Bonus Level (+N) & Quality (+%)', hlpBonusLvlQual: 'Supports: +lvl/+qual to supported gems; actives: level/quality stat delta',
+    apply: 'Apply', resetGem: 'Reset to Vanilla', copyPatch: 'Patch Notes · Discord',
+    previewTitle: 'Live Preview (Before → After)', noChanges: 'No changes (vanilla)',
+    exactStats: 'Exact Gem Stats (SkillCatalog.EffectStats)', addStat: 'Add Stat',
+    thStatKey: 'Stat (Stats.dat)', thStatBase: 'Base', thStatOverride: 'Override',
+    awkSources: 'Awakened Gem Drop Chances by Source (%)', saveAwk: 'Save Awakened Settings',
+    awkMaster: 'Awakened gem drops',
+    atlas10: '10-Boss Maven Invitation (Atlas5)', hlpAtlas10: '10-boss Atlas invitation only (excludes story Atlas1..4)',
+    endgameInv: 'Endgame Invitations (Void1..6)', hlpEndgameInv: 'Formed / Twisted / Forgotten / Hidden / Elderslayers / Feared',
+    normalMaven: 'Normal Maven', hlpNormalMaven: 'Drop chance for the 35 ordinary Awakened supports',
+    uberMaven: 'Uber Maven', hlpUberMaven: 'Drop chance for the 35 ordinary Awakened supports',
+    excBlock: '3 Exceptional (Uber % / Normal %)', excAllowNormal: 'Allow Exceptional drops from Normal Maven too',
+    excUberTitle: 'Uber Maven (%)', excNormalTitle: 'Normal Maven (%)',
+    regBoss: 'Extra drops from regular Atlas bosses', hlpRegBoss: 'Extra chance to get a gem after defeating a map boss.',
+    awkList: 'All 38 Awakened Gems (enable/disable & pool weight)',
+    thAwkOn: 'On', thAwkName: 'Gem', thAwkPool: 'Pool', thAwkWeight: 'Weight',
+    poolOrd: 'Ordinary (35)', poolExc: 'Exceptional (3)',
+    toastSaved: 'Saved & applied live!', toastReset: 'Gem reset to vanilla.',
+    toastCopied: 'Patch notes copied to clipboard!', toastAwkSaved: 'Awakened settings saved!',
+    modCount: n => `Edited: ${n}`, awkOn: 'Awakened: ON', awkOff: 'Awakened: OFF', lvl: 'Lvl',
+    uSearchPh: 'Search unique by name or base...', uEmpty: 'Choose a unique item on the left to edit its modifiers and level requirement.',
+    uListEmpty: 'No uniques match the current filters.',
+    uCatAll: 'All', uCatWeapon: 'Weapons', uCatArmour: 'Armour', uCatJewellery: 'Jewellery', uCatFlask: 'Flasks', uCatJewel: 'Jewels', uCatMap: 'Maps', uCatOther: 'Other',
+    uCatBadge: { weapon: 'Weapon', armour: 'Armour', jewellery: 'Jewellery', flask: 'Flask', jewel: 'Jewel', map: 'Map', other: 'Other' },
+    uReqLvl: 'Required Level', uReqDef: lvl => `Vanilla: lvl ${lvl} (empty = unchanged)`,
+    uImplicits: 'Implicits', uExplicits: 'Explicit Mods', uAddMod: '+ Add Property',
+    uNoMods: 'No modifiers', uDisable: 'Disable', uRestore: 'Restore', uRemove: 'Remove',
+    uApply: 'Save Unique', uReset: 'Reset to Vanilla', uToastReset: 'Unique reset to vanilla.',
+    uStatDefault: (min, max) => `default: ${min}..${max}`,
+    uModalTitleImp: 'Add Implicit Modifier', uModalTitleExp: 'Add Explicit Modifier',
+    uModSearchPh: 'Search modifier (e.g. maximum Life, movement speed, culling strike, ID)...',
+    uModSearchEmpty: 'No modifiers match your search.',
+    uModCatAll: 'All', uModCatUnique: 'Unique', uModCatNormal: 'Normal', uModCatInfluence: 'Influence', uModCatSynthesis: 'Synthesis', uModCatImplicit: 'Implicit', uModCatFlask: 'Flask', uModCatJewel: 'Jewel',
+    uModCatBadge: { unique: 'Unique', normal: 'Normal', influence: 'Influence', synthesis: 'Synthesis', implicit: 'Implicit', flask: 'Flask', jewel: 'Jewel' },
+    uModCatFallback: 'mod', uModLvl: 'lvl', uCloseModal: 'Close',
+    uConfirmAdd: 'Add to Unique', uCount: (shown, total) => shown < total ? `Showing ${shown} of ${total} (refine search)` : `Showing: ${total}`,
+    uPreviewChanges: n => n === 1 ? '1 change' : `${n} changes`,
+    uPrevSecStats: 'Modified Stats',
+    uPrevSecAdded: 'Added Modifiers',
+    uPrevSecDisabled: 'Disabled Modifiers',
+    uBadgeModified: 'Modified',
+    uBadgeAdded: 'Added',
+    uBadgeAddedShort: 'Added',
+    uBadgeDisabled: 'Disabled',
+    uBadgeDisabledShort: 'Disabled',
+    uTagImplicit: 'Implicit',
+    uTagExplicit: 'Explicit',
+    uStatWas: range => `was: ${range}`,
+    iSysTitle: 'Idol System Core Settings', iSysPanelHlp: 'Native 4×5 Atlas left side panel (20 cells, row 62) — 100% server-side.',
+    iSysEnabled: 'Enable Idol system', iSysAtlasTree: 'Keep Atlas passive tree', iSysFaustus: 'Faustus Idol gamble tab',
+    iSysDropRate: 'Map Idol drop rate multiplier', iSysDropRateHlp: '1 = baseline drops, 0 = disable Idol drops in maps',
+    iSysUniqueChance: 'Unique Idol chance (%)', iSysUniqueChanceHlp: '2% = 1/50 (Legacy of Phrecia baseline)',
+    iMapTitle: 'Idol Map Difficulty Scaling ("Greed Tax")', iMapEnabled: 'Enable map scaling',
+    iMapMode: 'Load unit mode', iModeMods: 'By active mods (recommended)', iModeSize: 'By size weights (1×1..2×2)', iModeCells: 'By occupied cells (1..20)', iModeCount: 'By idol count',
+    iFreeThreshold: 'Free threshold (units)', iHlpFree: 'First N units add no penalty (including base)',
+    iExponent: 'Growth curve (exponent)', iHlpExp: 'Base + PerUnit × Pow(effUnits, Exp): 0.7 soft, 1.0 linear, 1.4 hardcore',
+    iUniqueModW: 'Unique Idol weight (units)', iUniqueModWHlp: 'Used in «By active mods» mode', iUniqueSizeB: 'Unique bonus',
+    iBaseLife: 'Base: Monster Life (%)', iBaseDmg: 'Base: Monster Damage (%)', iBaseSpd: 'Base: Monster Speed (%)', iBaseExtra: 'Base: Extra stat',
+    iPerLife: 'Per unit: Monster Life (%)', iPerDmg: 'Per unit: Monster Damage (%)', iPerSpd: 'Per unit: Speed (%)', iPerExtra: 'Per unit: Extra stat',
+    iExtraNone: 'None', iExtraPhysDr: 'Phys Damage Reduction (%)', iExtraEleRes: 'Elemental Resistances (%)', iExtraCrit: 'Crit (chance% / ×0.25 multi)', iExtraLifeEs: 'Life as Energy Shield (%)',
+    iPreviewTitle: 'Live Map Difficulty Preview (4 scenarios)',
+    thIScen: '4×5 panel scenario', thIUnits: 'Units (eff.)', thILife: 'Monster Life', thIDmg: 'Monster Damage', thISpd: 'Speed (ATK/CAST/MS)', thIExtra: 'Extra stat',
+    iScen1: '1 idol (start: 1×1, 4 mods)', iScen10: '10 cells (half: 2×2 + 2×2 + 1×2)', iScen16: '16 cells (4× 2×2)', iScen20: '20 cells (full 4×5 panel: 8 idols)',
+    iModsTitle: 'Regular / Rare Idol Affix Editor', iHlpCmd: 'Configure Idol drops, map scaling, affixes, and 41 Unique Idols. In-game: /idols, /idols rescue, /bs_idol <name>, /bs_idol_rescale.',
+    iGlobalScale: 'Global roll scale (%):', iSaveScale: 'Apply %', iSaveConfig: 'Save settings', iResetAll: 'Reset all Idols',
+    iModSearchPh: 'Search Idol mod (e.g. Breach, Scarab, Harvest, ID)...',
+    iSideLbl: 'Type:', iSizeLbl: 'Size:',
+    iSideAll: 'All', iSidePre: 'Prefixes', iSideSuf: 'Suffixes', iSideImp: 'Implicits',
+    iSidePreSing: 'prefix', iSideSufSing: 'suffix', iSideImpSing: 'implicit',
+    iModListEmpty: 'No Idol affixes match the current filters.',
+    iModCount: (shown, filtered, total) => filtered === 0 ? `Found: 0 of ${total}` : (shown < filtered ? `Showing ${shown} of ${filtered} (${total} total, refine search)` : (filtered < total ? `Found: ${filtered} of ${total}` : `Total: ${total}`)),
+    iUniquesTitle: '41 Unique Idols (Legacy of Phrecia)', iHlpUniques: 'Click a card to edit it in the Uniques tab (live via UniqueCatalog.RegisterOverlay).',
+    iUniqueSearchPh: 'Search Unique Idol...', iEditUnique: 'Edit →', iBinaryTag: 'flag',
+    iUniqueListEmpty: 'No Unique Idols match your search.',
+    iUniqueCount: (shown, total) => shown < total ? `Showing ${shown} of ${total}` : `Total: ${total}`,
+    iToastSaved: 'Idol settings saved & applied live!', iToastReset: 'All Idol settings reset to vanilla.',
+
+    // Presets
+    pLeagueBtn: 'League Profiles',
+    pTitle: 'Presets',
+    pBtnLabel: 'Presets ▾',
+    pNone: '— no saved presets —',
+    pSelect: '— select preset —',
+    pBuiltInTag: 'Built-in', pUserTag: 'Mine',
+    pApply: 'Apply', pSaveAs: 'Save As...', pOverwrite: 'Update', pDelete: 'Delete', pExportImport: 'Export / Import',
+    pPromptName: 'Only settings applied on the server will be saved. Unsaved edits will be excluded.\n\nPreset name:',
+    pNameLabel: 'Preset name',
+    pConfirmDelete: name => `Delete preset "${name}"?`,
+    pConfirmOverwrite: name => `Overwrite preset "${name}" with current settings?`,
+    pToastApplied: name => `Preset "${name}" applied!`,
+    pToastSaved: name => `Preset "${name}" saved!`,
+    pToastDeleted: 'Preset deleted.',
+    pToastImported: 'Preset imported!',
+    diskSaveError: 'Disk write failed. Check the server log. Some changes may have been applied.',
+    presetInvalid: 'Check the preset JSON, scope and section contents.',
+    presetError: 'The preset operation failed.',
+    presetRefreshError: 'Could not refresh data after the preset operation.',
+    connectionError: 'No server response. Check the current state before retrying.',
+    pLeagueTitle: 'League Profiles (Full Snapshot)',
+    pLeagueHlp: 'Profiles include saved balance, cosmetics, crafting, league, difficulty, campaign (including Skip and Fast Campaign), challenge and ladder settings. Access settings are saved separately.',
+    pLeagueCreateTitle: 'Create Profile from Current Settings',
+    pLeagueNamePh: 'Profile name (e.g. League 3.29 — Hardcore)',
+    pLeagueDescPh: 'Short description (optional)',
+    pLeagueCreateBtn: 'Create Profile',
+    pLeagueNameReq: 'Enter a profile name.',
+    pLeagueEmptyTitle: 'No saved league profiles yet',
+    pLeagueEmptySub: 'Save a snapshot of your current server settings above or import a JSON profile.',
+    pLeagueSavedTitle: 'Saved Profiles',
+    pLeagueSections: n => `Sections: ${n}`,
+    pLeagueAllSections: 'All sections',
+    pLeagueExportJson: 'JSON',
+    pLeagueCurrentChanges: n => `Active server edits: ${n}`,
+    pExportTitle: 'Export / Import Preset (JSON)',
+    pExportCopy: 'Copy selected preset JSON',
+    pImportBtn: 'Import JSON',
+    pImportApplyChk: 'Apply immediately after import',
+    pImportPh: 'Paste preset JSON here...',
+
+    // Loot & Weights
+    lTitle: 'Loot & Drop Weights',
+    lIntro: 'Tune drop quantity & rarity by monster difficulty, rare affixes, chests, rarity tiers and individual items. In-game: /bs_loot_info.',
+    lSave: 'Save Settings', lReset: 'Reset to Vanilla',
+    lSubMonsters: 'Monsters & Difficulty', lSubCategories: 'Categories & Tiers', lSubItems: 'Single Items & Sources',
+    lCalcTitle: 'Live Effective Result (Global × Monster Profile × Affix Bonus)',
+    lCalcNormal: 'Normal Monster', lCalcRare4: 'Rare (4 Affixes)', lCalcMapBoss: 'Map Boss', lCalcUber: 'Uber Boss',
+    lProfilesTitle: 'Loot Multipliers by Monster Type',
+    lProfilesHlp: '1.0 = vanilla. When a monster also matches a special encounter (e.g. Essence Rare or Tormented Boss), multipliers stack multiplicatively.',
+    lGrpBase: 'Normal & Rare', lGrpBosses: 'Bosses (Map / Pinnacle / Uber)', lGrpSpecial: 'Special Encounters',
+    thLMType: 'Monster Type', thLMGold: 'Gold (×)', thLMMaps: 'Maps (×)', thLMCards: 'Div Cards (×)', thLMScarabs: 'Scarabs (×)',
+    lAffixTitle: 'Rare Monster Affix Count Bonus',
+    lAffixEnabled: 'Enable affix bonus',
+    lAffixMin: 'Starting from N affixes', lAffixMinHlp: '0 = every affix grants bonus; 2 = bonus from 3rd affix onward',
+    lAffixIiq: '+IIQ per affix (%)', lAffixIir: '+IIR per affix (%)', lAffixGold: '+Gold per affix (%)',
+    lAffixCards: '+Div Cards per affix (%)', lAffixScarabs: '+Scarabs per affix (%)',
+    lDangerTitle: 'Extra Bonus for Dangerous Monster Mods',
+    lDangerHlp: 'Click a popular dangerous mod or enter your own: killing a monster with it multiplies IIQ and IIR by the chosen factor.',
+    lDangerPh: 'Custom mod (name substring or ID)...',
+    lAddDanger: '+ Add',
+    lDangerEmpty: 'No dangerous mod overrides added yet',
+    lDangerMultLbl: 'IIQ/IIR ×',
+    lDangerMultTip: 'IIQ and IIR multiplier when killing a monster with this mod',
+    lChestsTitle: 'Chests, Strongboxes & Vaal Vessels',
+    lChestsHlp: '1.0 = vanilla. Above 1.0 adds proportional chance for extra drops on open; below 1.0 thins drops.',
+    lChestQty: 'Regular Chests', lChestQtyHlp: 'World and map chests',
+    lStrongboxQty: 'Strongboxes', lStrongboxQtyHlp: 'Regular & corrupted strongboxes',
+    lVaalQty: 'Vaal Vessels', lVaalQtyHlp: 'Vaal side area final vessels',
+    lCatGlobalTitle: 'Global Kill Multipliers',
+    lCatGlobalHlp: 'Base multiplier applied to all monster kills before difficulty profiles.',
+    lCatKindsTitle: 'Item Category Balance',
+    lCatKindsHlp: 'Controls relative drop shares for Currency, Skill Gems, Flasks, Equipment, Divination Cards & Scarabs.',
+    lTiersTitle: 'Quick Rare Tier Multipliers',
+    lTiersHlp: 'Boost rare tiers without editing hundreds of items. Left: base weight threshold (≤), right: multiplier (1.0 = off).',
+    lTierRareCurr: 'Rare Currency',
+    lTierRareCard: 'Rare Divination Cards',
+    lTierRareScarab: 'Rare Scarabs',
+    lTierRareUnique: 'Rare T0/T1 Uniques',
+    lTierThreshTip: 'Base weight threshold (≤)',
+    lTierMultTip: 'Weight multiplier (×)',
+    lTierMatch: (n, samples) => n === 0 ? 'Matches 0 items' : `Matches ${n} items: ${samples.join(', ')}${n > samples.length ? '…' : ''}`,
+    lTpT0: 'T0 Only', lTpT01: 'T0 + T1', lTpRare: 'Rare', lTpVeryRare: 'Very Rare',
+    lItemsTitle: 'Single Item & Per-Source Weights',
+    lItemsHlp: 'Shares are calculated within the base pool for this level. Drops also depend on the source and area. Zero weight excludes an item. Unique items support separate weights for each source.',
+    lItemSearchPh: 'Search by name (Divine, Apothecary, Mageblood, Ambush)...',
+    lOnlyDroppable: 'Only in this level’s pool',
+    lShowIds: 'Show technical IDs',
+    lSortRare: 'Rarest first (weight ↑)', lSortCommon: 'Most common first (weight ↓)', lSortAlpha: 'Alphabetical (A–Z)', lSortMod: 'Modified first',
+    lCatCurrency: 'Currency', lCatCard: 'Div Cards', lCatScarab: 'Scarabs', lCatUnique: 'Uniques',
+    lBaseWeight: 'Base weight', lFactor: 'Factor ×', lApplyGlobal: 'Apply globally',
+    lSrcGlobalShort: 'Global', lWeightShort: 'Weight ×', lSources: 'Sources', lSrcStrongboxShort: 'Strongboxes', lSrcContainerShort: 'Chests', lResetRow: 'Reset override',
+  lSrcHint: 'The source weight replaces the global weight for matching drops. The tier multiplier applies to both.',
+  lZone: 'Area level:', lZoneHlp: 'Recalculate pool chances for the selected area level (map tier)',
+  lNotInPool: lvl => `Not droppable at area level ${lvl} (or weight = 0)`, lNotInPoolShort: 'not in pool',
+  lOneIn: n => `1 in ${n}`, lBreakdown: (b, t, i, e) => `base ${b} × tier ${t} × weight ${i} = ${Number((b * e).toPrecision(6))}`,
+  lLvlWarn: (l, z) => `Min drop level ${l} is above area level ${z}`, lLvlOk: l => `Min drop level: ${l}`,
+  lIndivEdits: 'Individual edits', lNoTiers: 'Tier boosts off', lTierChipTip: w => `Tier boost for items with base weight ≤ ${w}`,
+  lGGoldShort: 'Gold', lGMapsShort: 'Maps', lTierShortCurr: 'Currency', lTierShortCard: 'Div cards', lTierShortScarab: 'Scarabs', lTierShortUniq: 'Uniques',
+  lItemsEmpty: 'No items match the current filters',
+  lSrcGlobal: 'Global (+Breach)', lSrcMonsters: 'Monsters', lSrcStrongbox: 'Strongboxes', lSrcContainer: 'Chests / Gwennen',
+    lRarAny: 'Any rarity', lRarRareUp: 'Rare / Unique / Boss', lRarUniqueBoss: 'Unique / Boss', lRarBoss: 'Bosses only',
+    lToastSaved: 'Loot settings saved & applied live!', lToastReset: 'All loot settings reset to vanilla.',
+    lToastGlobalApplied: 'Global weight applied to all sources for this unique!',
+    lGQty: 'Item Quantity (IIQ)', lGRar: 'Item Rarity (IIR)', lGGold: 'Gold', lGMaps: 'Map Drop Chance',
+    lKCurr: 'Currency', lKGems: 'Skill Gems', lKFlasks: 'Flasks', lKEquip: 'Equipment', lKCards: 'Divination Cards', lKScarabs: 'Scarabs',
+    lStatusVanilla: 'Vanilla', lStatusOff: 'Off', lStatusActive: 'Active', lStatusActiveN: n => `Active (${n})`,
+    pmNormal: 'Normal', pmMagic: 'Magic', pmRare: 'Rare', pmUnique: 'Unique',
+    pmMapBoss: 'Map Boss', pmPinnacle: 'Pinnacle Boss', pmUber: 'Uber Boss (85+)',
+    pmExile: 'Rogue Exile', pmEssence: 'Essence Monster', pmTorment: 'Tormented', pmLeague: 'League Monster',
+
+    // Exciting & Well-Rolled
+    ePageTitle: 'Exciting Items & Smart Loot',
+    ePageSub: 'Well-Rolled ground drops, Alva / Syndicate / Delve special mods and rare unique-mod implicits. In-game: /bs_exciting.',
+    eSave: 'Save Settings', eReset: 'Reset to Vanilla',
+    eSubWellRolled: 'Smart Loot (Well-Rolled)', eSubSpecial: 'Special Mods (3+3)', eSubExciting: 'Exciting Items', eSubScaling: 'Difficulty & Sources',
+    eWrTitle: 'Smart Loot (strictly within 3+3)', eWrDesc: 'Makes magic & rare ground drops noticeably better without breaking vanilla affix caps.',
+    eWrEnabled: 'Enable Smart Loot',
+    eWrRerolls: 'Reroll count (1–10)', eWrRerollsHlp: 'Server rolls the item N times and keeps the highest tier-score roll.',
+    eWrCutPct: 'Cut bottom tiers (%)', eWrCutPctHlp: 'Drops the lowest X% tiers per mod family (always keeps at least the top tier).',
+    eWrMinIlvl: 'Minimum item level (ilvl)', eWrMinIlvlHlp: 'Smart Loot applies only at or above this item level.',
+    eWrTargets: 'Item categories', eWrEquip: 'Equipment', eWrJewels: 'Jewels', eWrFlasks: 'Flasks',
+    eWrRarities: 'Rarities', eMagic: 'Magic', eRare: 'Rare', eUnique: 'Unique',
+    eSpecFrac: 'Fractured Item (3+3)', eSpecFracHlp: 'Fractures 1 or 2 existing affixes within vanilla 3+3 limits.',
+    eSpecAlva: 'Alva Temple Mod (Incursion)', eSpecAlvaHlp: 'Adds or replaces an affix with a compatible Temple mod (Tacati, Matatl, Topotante, etc.).',
+    eSpecVeiled: 'Syndicate Mod (Betrayal)', eSpecVeiledHlp: 'Adds or replaces an affix with an unveiled signature Syndicate mod (works in all leagues).',
+    eSpecDelve: 'Delve Mod (Subterranean)', eSpecDelveHlp: 'Adds or replaces an affix with a compatible Subterranean Delve mod.',
+    eSpecOn: 'Enable', eSpecChance: 'Chance (1 in N)', eSpecIlvl: 'Min ilvl', eSpecCount: 'Fractured count (1–2)',
+    eImpTitle: 'Unique Implicits', eImpDesc: 'Rare chance to gain a modifier from a unique item as an extra implicit.',
+    eImpEnabled: 'Enable Unique Implicits',
+    eImpC1: '1 implicit (1 in N)', eImpC2: '2 implicits (1 in N)', eImpC3: '3 implicits (1 in N)',
+    eImpMode: 'Modifier matching mode', eImpThematic: 'Thematic (by slot role)', eImpSanity: 'Sanity (same slot only)', eImpWild: 'Wild (any gear slot)',
+    eImpWeights: 'Weight by unique rarity', eImpWeightsHlp: 'Mods from rarer uniques (Mageblood, etc.) appear proportionally less often',
+    eBlacklist: 'Modifier / class blacklist', eAddBl: '+ Add',
+    eEmpTitle: 'Empowered Modifier', eEmpDesc: 'Boosts one beneficial modifier on the item by a random percentage.',
+    eEmpEnabled: 'Enable Empowered Modifier', eEmpChance: 'Chance (1 in N)', eEmpRange: 'Boost range (%)',
+    eExpTitle: 'Experimental: Exceed 3+3 Cap (OFF by default)',
+    eExpDesc: 'Adds an extra fractured modifier beyond vanilla caps (7th on rare, 5th on jewel, 3rd on magic, +1 on unique).',
+    eExpEnabled: 'Enable extra fractured mod', eExpInf: 'Influence mods', eExpInfHlp: 'Allow influence mod pool (Shaper, Elder, Conqueror)',
+    ePresTitle: 'Presentation & Chat Alerts (server-only)',
+    eMarkSynth: 'Mark exciting items as Synthesised', eMarkSynthHlp: 'Allows highlighting them in your loot filter without modifying local files.',
+    eAnnounce: 'Announce in chat on drop', eAnnounceHlp: 'Sends a chat message when an exciting item drops.',
+    eFilterTitle: 'Ready-to-paste rule for your .filter file (copy manually)', eCopyFilter: 'Copy Rule',
+    eScCalcTitle: 'Live Effective Chances Preview (for active effects)',
+    eScMonTitle: 'Chance Multiplier by Monster Type', eScMonHlp: '1.0 = base chance. E.g. 3.0 on Uber Boss turns 1 in 300 into 1 in 100.',
+    thEScType: 'Monster Type', thEScMult: 'Chance Multiplier (×)',
+    eScSrcTitle: 'Affix Bonus & Sources',
+    eScAffixPct: '+% chance per rare monster affix', eScAffixHlp: 'E.g. +20% × 4 affixes = ×1.8 trigger chance.',
+    eScWrScale: 'Scale Smart Loot on bosses & strongboxes', eScWrScaleHlp: 'Proportionally increases Well-Rolled reroll count on harder targets',
+    eScChest: 'Regular Chests', eScStrongbox: 'Strongboxes', eScLeague: 'League Chests & Breach Tree',
+    eCalcFrac: 'Fractured', eCalcImp: 'Implicits', eCalcEmp: 'Empowered', eOff: 'OFF',
+    eToastSaved: 'Exciting & Smart Loot settings saved!', eToastReset: 'Exciting settings reset to vanilla.', eToastFilterCopied: 'Loot filter rule copied!',
+
+    // Gamba
+    gPageTitle: 'Gamba: Chance, Ancient, Reliquary & Stacked Deck',
+    gPageSub: 'Tune chances & independent weights for Orb of Chance, Ancient Orb, Voidborn Reliquary Key & Stacked Deck + built-in 10,000-roll simulator. In-game: /bs_gamba_info.',
+    gSave: 'Save Settings', gReset: 'Reset to Vanilla',
+    gSubChance: 'Orb of Chance', gSubAncient: 'Ancient Orb', gSubVoidborn: 'Voidborn Reliquary Key', gSubStacked: 'Stacked Deck',
+    gChanceTitle: 'Orb of Chance',
+    gChanceDesc: 'Controls base chance to upgrade a Normal item into a Unique and per-unique weights (Hinekora\'s Lock compatible).',
+    gChanceBasePct: 'Base unique chance (%)', gChanceBasePctHlp: (base, cap) => `Server default ${base}%. Effective chance is the base chance × min(1, total weight / ${cap}).`,
+    gWeightMode: 'Weight mode', gUseLootUniques: 'Include global unique weights from Loot tab', gUseLootUniquesHlp: 'When off, uses independent weights for this orb only.',
+    gCopyLootUniques: 'Copy weights from Loot',
+    gChanceTier: 'Quick rare T0/T1 unique multiplier (weight ≤ / ×)',
+    gChanceListTitle: 'Per-unique weights for Orb of Chance', gChanceListHlp: '0 = cannot be chanced; >1 = more likely among uniques of the same base.',
+    gAncientTitle: 'Ancient Orb',
+    gAncientDesc: 'Reforges a unique item into another unique of the same class & inventory size (Hinekora\'s Lock compatible).',
+    gAncientTier: 'Quick rare T0/T1 unique multiplier (weight ≤ / ×)',
+    gAncientListTitle: 'Per-unique weights for Ancient Orb', gAncientListHlp: '0 = exclude unique from Ancient Orb pool; 1.0 = stock weight.',
+    gVoidbornTitle: 'Voidborn Reliquary Key',
+    gVoidbornDesc: 'Overrides foil unique weights when opening the Relic Vault chest (ignores player-dropped items).',
+    gVoidbornEnabled: 'Enable custom Reliquary weights',
+    gVoidbornCopyLoot: 'Apply global Loot weights',
+    gVoidbornTier: 'Quick rare foil unique multiplier (weight ≤ / ×)',
+    gVoidbornListTitle: 'Foil uniques in Reliquary pool', gVoidbornListHlp: 'Loaded from stock reliquary outcomes. 0 = disable, up to 1,000,000.',
+    gStackedTitle: 'Stacked Deck',
+    gStackedDesc: 'Independent divination card weights when opening decks (plain click, Ctrl+click to inventory, Shift+click to ground).',
+    gStackedEnabled: 'Enable custom Stacked Deck weights',
+    gStackedUseLoot: 'Include divination card weights from Loot tab', gStackedUseLootHlp: 'When off, only weights configured here apply.',
+    gStackedCopyLoot: 'Copy card weights from Loot',
+    gStackedTier: 'Quick rare card multiplier (weight ≤ / ×)',
+    gStackedListTitle: 'Per-card weights for Stacked Deck', gStackedListHlp: '0 = disable junk cards from decks; >1 = boost rare cards.',
+    gSimTitle: 'Simulator (10,000 rolls)', gSimRun: 'Run Simulation (10,000)', gSimRunning: 'Simulating...',
+    gSimBaseFilter: 'Search base item', gSimBaseFilterPh: 'e.g. Heavy Belt, Leather Belt...',
+    gSimBase: 'Base item', gSimTarget: 'Target item (optional)', gSimTargetAny: '— any —',
+    gSimTargetPh: 'e.g. Mageblood, Headhunter...',
+    gSimTargetUniquePh: 'e.g. Mageblood, Headhunter...',
+    gSimTargetCardPh: 'e.g. The Apothecary, House of Mirrors...',
+    gSimGroup: 'Item class & size', gSimIlvl: 'Item level (ilvl)', gSimSource: 'Original item (exclude)',
+    gSimKpiTotal: 'Total uniques', gSimKpiEff: 'Effective base %', gSimKpiPool: 'Pool size', gSimKpiTarget: 'Target hits', gSimKpiAvg: 'Avg rolls / hit',
+    gSimTopTitle: 'Top 15 most frequent drops', gSimRareTitle: 'Top 15 rarest drops', gSimDistTitle: 'Unique distribution on base',
+    gSimThItem: 'Item', gSimThHits: 'Hits', gSimThPct: 'Chance %', gSimThAvg: 'Avg rolls', gSimThWeight: 'Weight (base → eff.)',
+    gSimNoHits: 'No hits in 10,000 rolls.',
+    gEffWeight: 'Eff. weight', gFoilVariants: 'Foil variants:', gSearchPh: 'Search by name...',
+    gThItem: 'Item', gThBase: 'Base', gThEff: 'Eff.', gThPresets: 'Quick presets', gThWeight: 'Weight ×',
+    gTpUncommon: 'Uncommon', gTpBroad: 'Broad', gListEmpty: 'No matching items',
+    gToastSaved: 'Gamba settings saved & applied live!', gToastReset: 'Gamba settings reset to vanilla.',
+    gToastCopied: n => `Copied ${n} weight(s) from Loot`,
+    chgNavTitle: 'Change Navigator', chgNavEmpty: 'All settings match default server values.',
+    chgNavFilterPh: 'Filter by name or tab...', chgNavClose: 'Close', modBadgeLbl: 'Modified'
+  }
+};
+
+let lang = localStorage.getItem('bs_lang') || 'ru';
+let gemModifiedCount = 0;
+let uniqueModifiedCount = 0;
+let studioChangesState = null;
+let changesNavQuery = '';
+let changesRefreshTimer = 0;
+
+// Presets cache by scope
+const presetsByScope = { gems: [], uniques: [], idols: [], loot: [], exciting: [], gamba: [], all: [] };
+const selectedPresetByScope = { gems: '', uniques: '', idols: '', loot: '', exciting: '', gamba: '', all: '' };
+
+const $ = id => document.getElementById(id);
+const T = () => I18N[lang];
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+// ---- Item icons: /api/portal/icon proxy-cache with built-in SVG placeholders (never a broken image) ----
+const BS_ICO_SVG = {
+  item: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6"/></svg>',
+  gem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 4h12l4 6-10 11L2 10z"/><path d="M2 10h20M9 4l3 17M15 4l-3 17"/></svg>',
+  currency: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>',
+  unique: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',
+  cards: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9.5 9h5M9.5 12.5h5M9.5 16h3"/></svg>',
+  key: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="15" r="4"/><path d="M11 12l7-7M16 7l2 2M14 9l2 2"/></svg>',
+};
+function bsIconFail(img) {
+  const span = document.createElement('span');
+  span.className = img.className + ' bs-ico-fallback';
+  span.innerHTML = BS_ICO_SVG[img.dataset.kind] || BS_ICO_SVG.item;
+  img.replaceWith(span);
+}
+function renderEditorEmpty(element, icon, title, message) {
+  element.innerHTML = `<span aria-hidden="true">${BS_ICO_SVG[icon]}</span><h3>${esc(title)}</h3><p>${esc(message)}</p>`;
+}
+
+function bsIco(art, kind = 'item', cls = '') {
+  // This catalog entry has no PNG. Render a local glyph without requesting it on each redraw.
+  if (art === 'Art/2DItems/Effects/Hats/ChuhutlusSkull') {
+    return `<span class="bs-ico bs-ico-fallback ${esc(cls)}" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
+        <path d="M4 10a8 8 0 1 1 16 0v5l-4 2v4H8v-4l-4-2Z"/>
+        <path d="M7 10l3 1-1 2H7Zm10 0-3 1 1 2h2Zm-7 8v3m4-3v3m-3-5 1-2 1 2"/>
+      </svg></span>`;
+  }
+  if (!art) return `<span class="bs-ico bs-ico-fallback ${esc(cls)}" aria-hidden="true">${BS_ICO_SVG[kind] || BS_ICO_SVG.item}</span>`;
+  const sz = cls.includes('xl') ? 64 : cls.includes('lg') ? 40 : cls.includes('sm') ? 22 : 28;
+  return `<img class="bs-ico ${esc(cls)}" width="${sz}" height="${sz}" data-kind="${esc(kind)}" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)">`;
+}
+
+// Classic tab scripts share this JSON client. Keep window.fetch untouched.
+function apiErrorMessage(status, body) {
+  const messagesByCode = {
+    portal_range: ['Порт должен быть от 1024 до 65535.', 'Port must be between 1024 and 65535.'],
+    portal_conflict: ['Гостевому порталу нужен отдельный порт.', 'The guest portal needs a separate port.'],
+    stash_color: ['Укажите цвет вкладки в формате #RRGGBB.', 'Use #RRGGBB for the stash tab color.'],
+    console_invalid: ['Введите одну команду.', 'Enter a single command.'],
+    console_offline: ['Персонаж вышел из игры. Обновите список.', 'Character offline. Refresh the player list.'],
+    console_busy: ['Предыдущая команда ещё выполняется.', 'A previous command is still running.'],
+    console_blocked: ['Доступ к этой команде ограничен для выбранного персонажа.', 'This command is restricted for the selected character.'],
+    console_unknown: ['Команда не найдена. Проверьте список через /commands.', 'Unknown command. Use /commands to check the list.'],
+    console_failed: ['Не удалось выполнить команду. Подробности в журнале сервера.', 'Command failed. Check the server log.']
+  };
+  if (Object.hasOwn(messagesByCode, body?.code)) return messagesByCode[body.code][lang === 'ru' ? 0 : 1];
+  if (body?.code === 'invalid_weight') return lang === 'ru' ? 'Неизвестный предмет или недопустимый вес.' : 'Unknown item or invalid weight.';
+  if (body?.code === 'unknown_stat') return (lang === 'ru' ? 'Неизвестная характеристика гема — ' : 'Unknown gem stat — ') + body.stat;
+  if (body?.code === 'save_failed') return T().diskSaveError;
+  if (body?.code === 'invalid_preset') return T().presetInvalid;
+  if (body?.code === 'affliction_range') return lang === 'ru' ? 'Проверьте настройки Affliction.' : 'Check Affliction settings.';
+  if (body?.code === 'fast_range') return lang === 'ru' ? 'Множитель опыта от 1 до 100, скорость от 0 до 300%.' : 'XP must be 1–100 and speed 0–300%.';
+  if (body?.code && /^(simulation_|invalid_simulation)/.test(body.code)) return lootGenerator.error(body.code) || T().connectionError;
+  if (!status) return T().connectionError;
+  if (status < 400 && body == null)
+    return lang === 'ru' ? 'Некорректный ответ сервера' : 'Invalid server response';
+  const messages = lang === 'ru' ? {
+    400: 'Некорректный запрос', 401: 'Требуется вход', 403: 'Доступ запрещён',
+    404: 'Данные не найдены', 500: 'Внутренняя ошибка сервера'
+  } : {
+    400: 'Invalid request', 401: 'Sign in required', 403: 'Access denied',
+    404: 'Data not found', 500: 'Internal server error'
+  };
+  const text = typeof body?.error === 'string' ? body.error.trim() : '';
+  const translations = {
+    'Invalid password': 'Неверный пароль', 'Invalid payload': 'Проверьте данные формы',
+    'Invalid JSON payload.': 'Проверьте формат JSON', 'Invalid cosmetics config payload': 'Проверьте параметры косметики',
+    'Invalid difficulty section': 'Неизвестный раздел сложности', 'Invalid idol mod id': 'Неизвестное свойство идола',
+    'Account and Action are required': 'Выберите аккаунт и действие', 'Account and ChallengeId are required': 'Выберите аккаунт и достижение',
+    'Account name is required': 'Выберите аккаунт', 'Account name is required.': 'Выберите аккаунт',
+    'Cannot delete preset (not found or built-in)': 'Встроенный или отсутствующий пресет удалить нельзя',
+    'Challenge not found': 'Достижение не найдено', 'Character or snapshot not found': 'Персонаж или снимок не найден',
+    'Gem not found': 'Гем не найден', 'Invalid gem id': 'Неизвестный гем', 'Invalid item id': 'Неизвестный предмет',
+    'Invalid mod id': 'Неизвестный модификатор', 'Invalid unique key': 'Неизвестный уникальный предмет',
+    'Unique not found': 'Уникальный предмет не найден', 'Ladder is currently disabled': 'Ладдер отключён',
+    'Password must be at least 4 characters': 'Пароль должен содержать не менее четырёх символов',
+    'Preset id is required': 'Выберите пресет', 'Preset not found': 'Пресет не найден',
+    'Scope and Name are required': 'Выберите раздел и введите имя', 'Snapshot Id is required': 'Выберите снимок',
+    'Unknown gamba subtab': 'Неизвестный режим', 'Unknown subtab': 'Неизвестная подвкладка',
+    'Invalid simulation request': 'Проверьте настройки симуляции', 'Invalid simulation parameters.': 'Проверьте настройки симуляции',
+    'Save database or item catalog is not initialized.': 'База сохранений или каталог ещё недоступны.'
+  };
+  const detail = lang === 'ru' ? (Object.hasOwn(translations, text) ? translations[text] : '') : /[а-яё]/i.test(text) ? '' : text;
+  const label = messages[status] || (lang === 'ru' ? 'Ошибка запроса' : 'Request failed');
+  return label + (status >= 400 ? ' (HTTP ' + status + ')' : '') + (detail ? ' — ' + detail : '');
+}
+
+async function apiRequest(url, options, isCurrent = () => true) {
+  let response, data;
+  try {
+    response = await window.fetch(url, options);
+    data = await response.json();
+  } catch (err) {
+    if (err?.name === 'AbortError') return { ok: false };
+    // Preserve the HTTP status even when an error page isn't JSON.
+    if (response?.ok && err?.name !== 'SyntaxError') response = null;
+  }
+  if (!isCurrent()) return { ok: false };
+  const status = response?.status || 0;
+  if (response?.ok && data != null && data.ok !== false) {
+    const isPost = String(options?.method || 'GET').toUpperCase() === 'POST';
+    const skip = !url || url.startsWith('/api/changes') || url.startsWith('/api/console') || url.startsWith('/api/auth')
+      || url.startsWith('/api/builder') || url.startsWith('/api/loot/simulate') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview');
+    if (isPost && !skip) scheduleChangesRefresh();
+    else if (studioChangesState === null && url === '/api/gems') scheduleChangesRefresh();
+    return { ok: true, status, data };
+  }
+  if (data?.authRequired && typeof updateAuthUI === 'function')
+    updateAuthUI({ authorized: false, sessionActive: false, externalLockedNoPassword: status === 403 });
+  const message = apiErrorMessage(status, data);
+  toast(message, 'err');
+  return { ok: false, status, message, code: data?.code };
+}
+
+// Invalidate immediately on input, including the debounce interval.
+function latestRequest() {
+  let version = 0, timer;
+  function cancel() {
+    clearTimeout(timer);
+    version++;
+  }
+  return {
+    cancel,
+    schedule(fn, delay) {
+      cancel();
+      timer = setTimeout(fn, delay);
+    },
+    begin() {
+      cancel();
+      const token = version;
+      return () => token === version;
+    }
+  };
+}
+
+async function postPreset(action, body) {
+  const res = await apiRequest('/api/presets/' + action, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) return null;
+  if (res.data.ok) return res.data;
+  toast(T().presetError);
+  return null;
+}
+
+let toastTimer;
+function toast(msg, tone) {
+  if (typeof bsToast === 'function') {
+    bsToast(msg, tone);
+    return;
+  }
+  clearTimeout(toastTimer);
+  const el = $('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  toastTimer = setTimeout(() => el.classList.remove('show'), 4000);
+}
+
+function updateHeader(gCount, uCount, awkOn) {
+  const t = T();
+  gemModifiedCount = gCount;
+  uniqueModifiedCount = uCount;
+  renderHeaderChangeBadge();
+  $('hdrAwk').textContent = awkOn ? t.awkOn : t.awkOff;
+  $('hdrAwk').className = 'badge ' + (awkOn ? 'ok' : '');
+}
+
+function scheduleChangesRefresh() {
+  clearTimeout(changesRefreshTimer);
+  changesRefreshTimer = setTimeout(() => { refreshStudioChanges(); }, 40);
+}
+
+async function refreshStudioChanges() {
+  const res = await apiRequest(`/api/changes?lang=${encodeURIComponent(lang)}`, { cache: 'no-store' });
+  if (!res.ok) return;
+  studioChangesState = res.data;
+  renderStudioChangeBadges();
+  if (!$('changeNavPopover').classList.contains('hidden')) renderChangeNavigator();
+}
+
+function renderHeaderChangeBadge() {
+  const t = T();
+  const total = studioChangesState ? (studioChangesState.totalCount || 0) : (gemModifiedCount + uniqueModifiedCount);
+  const btn = $('hdrModified');
+  btn.textContent = t.modCount(total);
+  btn.classList.toggle('has-changes', total > 0);
+}
+
+function getSavedLeaguesParamCount() {
+  const grp = studioChangesState?.groups?.find(g => g.tab === 'leagues');
+  if (!grp || !Array.isArray(grp.items)) return Number(studioChangesState?.tabCounts?.leagues || 0);
+  return grp.items.filter(it => it.targetKey !== 'Enabled' && it.targetKey !== 'ApplyToNonAtlasMaps').length;
+}
+
+function renderStudioChangeBadges() {
+  renderHeaderChangeBadge();
+  const counts = studioChangesState?.tabCounts || {};
+  document.querySelectorAll('#studioHeader .tab').forEach(btn => {
+    const tab = btn.dataset.tab;
+    const cnt = tab === 'leagues'
+      ? ((typeof leaguesLoaded !== 'undefined' && leaguesLoaded && typeof countLeaguesDraftChanges === 'function')
+          ? countLeaguesDraftChanges()
+          : getSavedLeaguesParamCount())
+      : Number(counts[tab] || 0);
+    let badge = btn.querySelector('.tab-mod-badge');
+    if (cnt > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'tab-mod-badge';
+        badge.setAttribute('aria-hidden', 'true');
+        btn.appendChild(badge);
+      }
+      badge.textContent = String(cnt);
+    } else if (badge) {
+      badge.remove();
+    }
+    btn.classList.toggle('tab-has-changes', cnt > 0);
+  });
+}
+
+function setTabButtonText(btn, text) {
+  let lbl = btn.querySelector('.tab-label');
+  if (!lbl) {
+    lbl = document.createElement('span');
+    lbl.className = 'tab-label';
+    const badge = btn.querySelector('.tab-mod-badge');
+    btn.replaceChildren(lbl);
+    if (badge) btn.appendChild(badge);
+  }
+  lbl.textContent = text;
+}
+
+const CHG_KNOWN_ART = [
+  [/mirror of kalandra|зеркал[оа]\s+каландр/i, 'Art/2DItems/Currency/CurrencyDuplicate', 'currency'],
+  [/mirror shard|осколок\s+зеркал/i, 'Art/2DItems/Currency/MirrorShard', 'currency'],
+  [/divine orb|божественн[аяой]+\s+сфер/i, 'Art/2DItems/Currency/CurrencyModValues', 'currency'],
+  [/exalted orb|сфер[аы]\s+возвышен/i, 'Art/2DItems/Currency/CurrencyAddModToRare', 'currency'],
+  [/chaos orb|сфер[аы]\s+хаос/i, 'Art/2DItems/Currency/CurrencyRerollRare', 'currency'],
+  [/orb of chance|сфер[аы]\s+удач/i, 'Art/2DItems/Currency/CurrencyUpgradeRandomly', 'currency'],
+  [/ancient orb|древн[яей]+\s+сфер/i, 'Art/2DItems/Currency/AncientOrb', 'currency'],
+  [/stacked deck|колод[аы]\s+карт/i, 'Art/2DItems/Divination/Deck', 'cards'],
+  [/voidborn|реликвар/i, 'Art/2DItems/Maps/CosmicCoreSupporterVaultKey', 'key'],
+  [/vaal orb|сфер[аы]\s+ваал/i, 'Art/2DItems/Currency/CurrencyVaal', 'currency'],
+  [/sacred orb|священн[аяой]+\s+сфер/i, 'Art/2DItems/Currency/SacredOrb', 'currency'],
+  [/fracturing orb|сфер[аы]\s+раскол/i, 'Art/2DItems/Currency/FracturingOrbCombined', 'currency'],
+  [/orb of annulment|сфер[аы]\s+отмен/i, 'Art/2DItems/Currency/AnnullOrb', 'currency'],
+  [/regal orb|сфер[аы]\s+цар/i, 'Art/2DItems/Currency/CurrencyUpgradeMagicToRare', 'currency'],
+  [/orb of alchemy|сфер[аы]\s+алхими/i, 'Art/2DItems/Currency/CurrencyUpgradeToRare', 'currency'],
+  [/chromatic orb|цветн[аяой]+\s+сфер/i, 'Art/2DItems/Currency/CurrencyRerollSocketColours', 'currency'],
+  [/orb of alteration|сфер[аы]\s+перемен/i, 'Art/2DItems/Currency/CurrencyRerollMagic', 'currency'],
+  [/orb of fusing|сфер[аы]\s+соединен/i, 'Art/2DItems/Currency/CurrencyRerollSocketLinks', 'currency'],
+  [/jeweller'?s orb|сфер[аы]\s+златокузнец/i, 'Art/2DItems/Currency/CurrencyRerollSocketNumbers', 'currency'],
+  [/gemcutter'?s prism|призм[аы]\s+камнерез/i, 'Art/2DItems/Currency/CurrencyGemQuality', 'currency'],
+  [/harbinger'?s orb|сфер[аы]\s+предвестник/i, 'Art/2DItems/Currency/HarbingerOrb', 'currency'],
+  [/awakener'?s orb|сфер[аы]\s+пробудител/i, 'Art/2DItems/Currency/TransferOrb', 'currency'],
+  [/orb of dominance|сфер[аы]\s+господств/i, 'Art/2DItems/Currency/MavenOrb', 'currency'],
+  [/\bgold\b|золот[оа]/i, 'Art/2DItems/Currency/Ruthless/CoinPileTier2', 'currency']
+];
+
+function buildChangeGemLookup() {
+  const byId = new Map();
+  const byName = new Map();
+  if (typeof allGems !== 'undefined' && Array.isArray(allGems)) {
+    for (const g of allGems) {
+      if (g?.effectId) byId.set(g.effectId, g);
+      if (g?.name) byName.set(String(g.name).toLowerCase(), g);
+    }
+  }
+  return { byId, byName };
+}
+
+function resolveChangeItemIcon(tab, it, gemLookup = null) {
+  let art = it.art || it.iconArt || '';
+  let kind = 'item';
+  const titleLow = String(it.title || '').toLowerCase();
+  if (tab === 'gems') {
+    kind = 'gem';
+    if (!art && gemLookup) {
+      const g = gemLookup.byId.get(it.targetKey) || gemLookup.byName.get(titleLow);
+      if (g?.iconArt) art = g.iconArt;
+    } else if (!art && typeof allGems !== 'undefined' && Array.isArray(allGems)) {
+      const g = allGems.find(x => x.effectId === it.targetKey || String(x.name || '').toLowerCase() === titleLow);
+      if (g?.iconArt) art = g.iconArt;
+    }
+    if (!art && typeof awkData !== 'undefined' && Array.isArray(awkData?.gems)) {
+      const g = awkData.gems.find(x => String(x.name || '').toLowerCase() === titleLow);
+      if (g?.iconArt) art = g.iconArt;
+    }
+  } else if (tab === 'uniques') {
+    kind = 'unique';
+    if (!art && typeof allUniques !== 'undefined' && Array.isArray(allUniques)) {
+      const u = allUniques.find(x => x.key === it.targetKey || String(x.name || '').toLowerCase() === titleLow);
+      if (u?.iconArt) art = u.iconArt;
+    }
+    if (!art && typeof gambaUniqueArtMap !== 'undefined' && gambaUniqueArtMap instanceof Map) {
+      art = gambaUniqueArtMap.get(titleLow) || '';
+    }
+  } else {
+    const hay = `${it.title || ''} ${it.detail || ''}`;
+    for (const [re, path, k] of CHG_KNOWN_ART) {
+      if (re.test(hay)) { art = path; kind = k; break; }
+    }
+    if (!art && (tab === 'loot' || tab === 'gamba') && typeof allUniques !== 'undefined' && Array.isArray(allUniques)) {
+      const u = allUniques.find(x => x.key === it.targetKey || String(x.name || '').toLowerCase() === titleLow);
+      if (u?.iconArt) { art = u.iconArt; kind = 'unique'; }
+    }
+    if (!art) {
+      if (tab === 'gamba') kind = /card|карт|колод|deck/i.test(hay) ? 'cards' : 'currency';
+      else if (tab === 'loot' || tab === 'crafting') kind = 'currency';
+      else if (tab === 'idols') kind = 'unique';
+    }
+  }
+  const toneCls = `is-${it.kind || 'neutral'}`;
+  const rarCls = kind === 'gem' ? 'bs-ico-gem' : kind === 'unique' ? 'bs-ico-unique' : kind === 'currency' || kind === 'cards' ? 'bs-ico-currency' : '';
+  if (art) {
+    return `<span class="bs-chg-ico ${toneCls} ${rarCls}" aria-hidden="true"><img width="20" height="20" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)"></span>`;
+  }
+  return `<span class="bs-chg-ico ${toneCls} ${rarCls}" aria-hidden="true"><span class="bs-ico-fallback">${BS_ICO_SVG[kind] || BS_ICO_SVG.item}</span></span>`;
+}
+
+function renderChangeNavigator() {
+  const pop = $('changeNavPopover');
+  const t = T();
+  const groups = studioChangesState?.groups || [];
+  const total = studioChangesState?.totalCount || 0;
+  const q = changesNavQuery.trim().toLowerCase();
+  const filteredGroups = groups.map(g => ({
+    ...g,
+    items: (g.items || []).filter(it => !q || `${g.tabLabel} ${it.title} ${it.detail} ${it.targetKey}`.toLowerCase().includes(q)),
+  })).filter(g => g.items.length > 0);
+
+  const gemLookup = buildChangeGemLookup();
+  const searchHtml = total > 5
+    ? `<input type="search" class="bs-chg-search" data-chg-search placeholder="${esc(t.chgNavFilterPh)}" value="${esc(changesNavQuery)}">`
+    : '';
+  const bodyHtml = total === 0
+    ? `<div class="bs-chg-empty">${esc(t.chgNavEmpty)}</div>`
+    : filteredGroups.length === 0
+      ? `<div class="bs-chg-empty">${esc(t.gemListEmpty)}</div>`
+      : filteredGroups.map(g => `
+        <div class="bs-chg-group">
+          <div class="bs-chg-group-hdr"><span>${esc(g.tabLabel)}</span><span class="badge">${g.items.length}</span></div>
+          ${g.items.map((it, idx) => `
+            <button type="button" class="bs-chg-item" data-chg-tab="${esc(g.tab)}" data-chg-idx="${idx}">
+              ${resolveChangeItemIcon(g.tab, it, gemLookup)}
+              <span class="bs-chg-text">
+                <strong>${esc(it.title)}</strong>
+                ${it.detail ? `<small>${esc(it.detail)}</small>` : ''}
+              </span>
+            </button>`).join('')}
+        </div>`).join('');
+
+  pop.innerHTML = `
+    <div class="bs-chg-hdr">
+      <strong>${esc(t.chgNavTitle)} <span class="badge">${total}</span></strong>
+      <button type="button" class="btn-sm" data-chg-close aria-label="${esc(t.chgNavClose)}">✕</button>
+    </div>
+    ${searchHtml}
+    <div class="bs-chg-body">${bodyHtml}</div>`;
+
+  const inp = pop.querySelector('[data-chg-search]');
+  if (inp) {
+    inp.oninput = () => {
+      const selStart = inp.selectionStart;
+      const selEnd = inp.selectionEnd;
+      changesNavQuery = inp.value;
+      renderChangeNavigator();
+      const nextInp = pop.querySelector('[data-chg-search]');
+      if (nextInp) {
+        nextInp.focus();
+        if (selStart != null && selEnd != null) {
+          try { nextInp.setSelectionRange(selStart, selEnd); } catch {}
+        }
+      }
+    };
+  }
+  const closeBtn = pop.querySelector('[data-chg-close]');
+  if (closeBtn) closeBtn.onclick = () => closeChangeNavigator();
+  pop.querySelectorAll('.bs-chg-item').forEach(btn => {
+    btn.onclick = () => {
+      const grp = filteredGroups.find(x => x.tab === btn.dataset.chgTab);
+      const item = grp?.items[Number(btn.dataset.chgIdx)];
+      if (item) navigateToChange(item);
+    };
+  });
+}
+
+function closeChangeNavigator() {
+  $('changeNavPopover').classList.add('hidden');
+  $('hdrModified').setAttribute('aria-expanded', 'false');
+}
+
+function toggleChangeNavigator() {
+  const pop = $('changeNavPopover');
+  const opening = pop.classList.contains('hidden');
+  pop.classList.toggle('hidden', !opening);
+  $('hdrModified').setAttribute('aria-expanded', opening ? 'true' : 'false');
+  if (opening) {
+    renderChangeNavigator();
+    refreshStudioChanges();
+  }
+}
+
+function highlightTargetElement(el) {
+  if (!el) return;
+  const det = el.closest('details');
+  if (det) det.open = true;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.remove('bs-nav-highlight');
+  void el.offsetWidth;
+  el.classList.add('bs-nav-highlight');
+  setTimeout(() => el.classList.remove('bs-nav-highlight'), 2100);
+}
+
+async function navigateToChange(item) {
+  closeChangeNavigator();
+  const targetView = item.view || item.tab;
+  switchTab(item.tab, targetView !== item.tab ? targetView : undefined);
+  const wait = loadingViews.get(targetView) || loadingViews.get(item.tab);
+  if (wait) await wait;
+  await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+  if (item.tab === 'gems' && targetView === 'gems' && item.targetKey) {
+    if (typeof selectGem === 'function') await selectGem(item.targetKey);
+    highlightTargetElement($('gemEditorCard'));
+    return;
+  }
+  if (item.tab === 'gems' && targetView === 'awakened') {
+    const row = document.querySelector(`#panelAwakened tr[data-awk-name="${CSS.escape(item.targetKey)}"]`)
+      || document.getElementById('fld_' + item.targetKey)
+      || $('panelAwakened').querySelector('.card');
+    highlightTargetElement(row || $('panelAwakened'));
+    return;
+  }
+  if (item.tab === 'uniques' && item.targetKey) {
+    if (typeof selectUnique === 'function') await selectUnique(item.targetKey);
+    highlightTargetElement($('uniqueEditorCard'));
+    return;
+  }
+  if (item.tab === 'idols') {
+    if (targetView === 'idols' && item.subtab && typeof switchIdolSub === 'function') switchIdolSub(item.subtab);
+    await new Promise(r => requestAnimationFrame(r));
+    const el = targetView === 'affliction'
+      ? ($('panelAffliction').querySelector('.field.is-modified, .card.is-modified, .card'))
+      : (document.querySelector(`[data-im-row="${CSS.escape(item.targetKey)}"]`)
+        || document.querySelector(`#panelIdols input[id*="${CSS.escape(item.targetKey)}"]`)?.closest('.field, .card')
+        || $('panelIdols').querySelector('.card'));
+    highlightTargetElement(el);
+    return;
+  }
+  if (item.tab === 'loot' && targetView === 'loot') {
+    if (item.subtab && typeof switchLootSub === 'function') switchLootSub(item.subtab);
+    await new Promise(r => requestAnimationFrame(r));
+    let el = document.querySelector(`[data-li-id="${CSS.escape(item.targetKey)}"]`)
+      || document.querySelector(`[data-lu-key="${CSS.escape(item.targetKey)}"]`)
+      || document.getElementById('fld_' + item.targetKey)
+      || document.querySelector(`[data-lp-row="${CSS.escape(item.targetKey)}"]`);
+    if (!el && item.subtab === 'items' && $('lootItemSearch')) {
+      $('lootItemSearch').value = item.title.split('·')[0].trim();
+      if (typeof fetchLootCatalog === 'function') await fetchLootCatalog();
+      await new Promise(r => requestAnimationFrame(r));
+      el = document.querySelector(`[data-li-id="${CSS.escape(item.targetKey)}"]`)
+        || document.querySelector(`[data-lu-key="${CSS.escape(item.targetKey)}"]`);
+    }
+    highlightTargetElement(el || $('panelLoot').querySelector('.is-modified, .modified-row, .card'));
+    return;
+  }
+  if (item.tab === 'loot' && targetView === 'exciting') {
+    if (item.subtab && typeof switchExcSub === 'function') switchExcSub(item.subtab);
+    await new Promise(r => requestAnimationFrame(r));
+    highlightTargetElement($('panelExciting').querySelector('.is-modified, .modified-row, .card'));
+    return;
+  }
+  if (item.tab === 'gamba') {
+    if (item.subtab && typeof switchGambaSubTab === 'function') switchGambaSubTab(item.subtab);
+    await new Promise(r => requestAnimationFrame(r));
+    const el = document.querySelector(`[data-gkey="${CSS.escape(item.targetKey)}"]`)
+      || document.querySelector(`#panelGamba .gamba-row.modified, #panelGamba .loot-item-row.modified, #panelGamba .is-modified, #panelGamba .card`);
+    highlightTargetElement(el);
+    return;
+  }
+  if (item.tab === 'cosmetics') {
+    if (item.subtab && typeof switchCosmSubtab === 'function') switchCosmSubtab(item.subtab);
+    await new Promise(r => requestAnimationFrame(r));
+    highlightTargetElement($('panelCosmetics').querySelector('.is-modified, .card'));
+    return;
+  }
+  if (item.tab === 'crafting') {
+    const btn = document.querySelector(`#panelCrafting [data-csub="${CSS.escape(item.subtab || 'synth')}"]`);
+    if (btn) btn.click();
+    await new Promise(r => requestAnimationFrame(r));
+    highlightTargetElement($('panelCrafting').querySelector('.is-modified, .card'));
+    return;
+  }
+  if (item.tab === 'leagues') {
+    if (item.subtab && typeof switchLeaguesSub === 'function') switchLeaguesSub(item.subtab);
+    await new Promise(r => requestAnimationFrame(r));
+    const el = document.querySelector(`[data-lgkey="${CSS.escape(item.targetKey)}"]`)?.closest('.lg-param, .lg-card')
+      || $('panelLeagues').querySelector('.lg-param.is-changed, .lg-card.is-changed, .card');
+    highlightTargetElement(el);
+    return;
+  }
+  if (item.tab === 'difficulty' || item.tab === 'campaign') {
+    const host = document.querySelector('main > section:not(.hidden)');
+    const el = host?.querySelector('.field.is-modified, .modified-row, .is-modified, .card');
+    highlightTargetElement(el);
+    return;
+  }
+  if (item.tab === 'challenges') {
+    const sub = item.subtab || 'ladder';
+    const subBtn = document.querySelector(`#panelChallenges [data-sub="${CSS.escape(sub)}"]`);
+    if (subBtn) subBtn.click();
+    await new Promise(r => requestAnimationFrame(r));
+    highlightTargetElement(document.getElementById(item.targetKey)?.closest('.field, .card') || $('chContent').querySelector('.card'));
+    return;
+  }
+  if (item.tab === 'access') {
+    if (item.subtab && typeof switchAccessSub === 'function') switchAccessSub(item.subtab);
+    await new Promise(r => requestAnimationFrame(r));
+    highlightTargetElement($('panelAccess').querySelector('.is-modified, .card'));
+  }
+}
+
+async function copyPatchNotes() {
+  const res = await apiRequest(`/api/patchnotes?lang=${lang}`);
+  if (res.ok) {
+    const data = res.data;
+    await patchNotes.copy(data.markdown || data.text, patchI18N[lang], toast);
+  }
+}
+
+// ===== UNIVERSAL PRESETS BAR =====
+function presetDisplayName(p) {
+  return (lang === 'en' && p.nameEn) ? p.nameEn : p.name;
+}
+function presetDisplayDesc(p) {
+  return (lang === 'en' && p.descriptionEn) ? p.descriptionEn : (p.description || '');
+}
+
+async function loadPresetsForScope(scope) {
+  const res = await apiRequest(`/api/presets?scope=${encodeURIComponent(scope)}`);
+  if (!res.ok) return false;
+  const data = res.data;
+  presetsByScope[scope] = data.presets || [];
+  renderPresetBarForScope(scope);
+  return true;
+}
+
+function renderPresetBarForScope(scope) {
+  const map = {
+    gems: ['presetBarGems', 'presetBarAwakened'],
+    uniques: ['presetBarUniques'],
+    idols: ['presetBarIdols'],
+    affliction: ['presetBarAffliction'],
+    loot: ['presetBarLoot'],
+    exciting: ['presetBarExciting'],
+    gamba: ['presetBarGamba'],
+    cosmetics: ['presetBarCosmetics'],
+    crafting: ['presetBarCrafting'],
+    leagues: ['presetBarLeagues'],
+    difficulty: ['presetBarDifficulty'],
+    campaign: ['presetBarCampaign'],
+    skipcampaign: ['presetBarSkipCampaign'],
+    fastcampaign: ['presetBarFastCampaign'],
+    challenges: ['presetBarChallenges'],
+    ladder: ['presetBarLadder']
+  };
+  const ids = map[scope] || [];
+  ids.forEach(cid => { if ($(cid)) renderPresetBar(scope, cid, false); });
+}
+
+function closeAllPresetPopovers(exceptEl = null) {
+  document.querySelectorAll('.preset-bar.preset-pop-wrap.is-open').forEach(wrap => {
+    if (exceptEl && wrap === exceptEl) return;
+    wrap.classList.remove('is-open');
+    wrap.querySelector('.preset-popover')?.classList.add('hidden');
+    wrap.querySelector('[data-preset-toggle]')?.setAttribute('aria-expanded', 'false');
+  });
+}
+
+function renderPresetBar(scope, containerId, stackedModal = false) {
+  const t = T();
+  const el = $(containerId);
+  if (!el) return;
+  const wasOpen = !stackedModal && el.classList.contains('is-open');
+  const list = presetsByScope[scope] || [];
+  let selId = selectedPresetByScope[scope] || '';
+  if (selId && !list.some(p => p.id === selId)) selId = '';
+  if (!selId && list.length > 0) selId = list[0].id;
+  selectedPresetByScope[scope] = selId;
+  const sel = list.find(p => p.id === selId) || null;
+
+  const opts = list.length === 0
+    ? `<option value="">${esc(t.pNone)}</option>`
+    : list.map(p => {
+        const tag = p.builtIn ? `[${t.pBuiltInTag}]` : `[${t.pUserTag}]`;
+        return `<option value="${esc(p.id)}" ${p.id === selId ? 'selected' : ''}>${esc(tag + ' ' + presetDisplayName(p))}</option>`;
+      }).join('');
+
+  const descText = sel ? presetDisplayDesc(sel) : '';
+  const selTitleAttr = descText ? ` title="${esc(descText)}"` : '';
+  const badgeHtml = sel
+    ? (sel.builtIn ? `<span class="badge-builtin"${selTitleAttr}>${esc(t.pBuiltInTag)}</span>` : `<span class="badge-user"${selTitleAttr}>${esc(t.pUserTag)}</span>`)
+    : '';
+  const btnCls = stackedModal ? 'btn' : 'btn sm';
+
+  const buttonsHtml = `
+    <button type="button" class="${btnCls} primary" data-papply="${scope}" ${!sel ? 'disabled' : ''}>${esc(t.pApply)}</button>
+    <button type="button" class="${btnCls}" data-psaveas="${scope}">${esc(t.pSaveAs)}</button>
+    <button type="button" class="${btnCls}" data-pover="${scope}" ${!sel || sel.builtIn ? 'disabled' : ''}>${esc(t.pOverwrite)}</button>
+    <button type="button" class="${btnCls}" data-pio="${scope}">${esc(t.pExportImport)}</button>
+    <button type="button" class="${btnCls} danger" data-pdel="${scope}" ${!sel || sel.builtIn ? 'disabled' : ''}>${esc(t.pDelete)}</button>
+  `;
+
+  if (stackedModal) {
+    el.classList.remove('preset-pop-wrap', 'is-open');
+    el.classList.add('preset-bar-modal');
+    el.innerHTML = `
+      <div class="preset-bar-row">
+        <span class="preset-bar-title">${esc(t.pTitle)}:</span>
+        <select data-psel="${scope}"${selTitleAttr}>${opts}</select>
+        ${badgeHtml}
+      </div>
+      <div class="preset-bar-row">${buttonsHtml}</div>
+      ${descText ? `<div class="preset-desc">${esc(descText)}</div>` : ''}
+    `;
+  } else {
+    el.classList.add('preset-pop-wrap');
+    el.classList.toggle('is-open', wasOpen);
+    el.innerHTML = `
+      <button type="button" class="btn preset-trigger${list.length ? ' has-presets' : ''}" data-preset-toggle="${scope}" aria-haspopup="dialog" aria-expanded="${wasOpen ? 'true' : 'false'}">
+        <span class="preset-trigger-lbl">${esc(t.pBtnLabel)}</span>
+        ${list.length ? `<span class="preset-count">${list.length}</span>` : ''}
+      </button>
+      <div class="preset-popover${wasOpen ? '' : ' hidden'}" data-preset-menu="${scope}" role="dialog" aria-label="${esc(t.pTitle)}">
+        <div class="preset-pop-head">
+          <span class="preset-bar-title">${esc(t.pTitle)}</span>
+          ${badgeHtml}
+        </div>
+        <div class="preset-pop-select-row">
+          <select data-psel="${scope}"${selTitleAttr}>${opts}</select>
+        </div>
+        ${descText ? `<div class="preset-desc">${esc(descText)}</div>` : ''}
+        <div class="preset-pop-actions">${buttonsHtml}</div>
+      </div>
+    `;
+    const toggleBtn = el.querySelector(`[data-preset-toggle="${scope}"]`);
+    const pop = el.querySelector(`[data-preset-menu="${scope}"]`);
+    toggleBtn.onclick = e => {
+      e.stopPropagation();
+      const opening = !el.classList.contains('is-open');
+      closeAllPresetPopovers(el);
+      el.classList.toggle('is-open', opening);
+      pop.classList.toggle('hidden', !opening);
+      toggleBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    };
+  }
+
+  const select = el.querySelector('[data-psel]');
+  select.setAttribute('aria-label', t.pTitle);
+  el.classList.toggle('no-presets', !stackedModal && !(presetsByScope[scope] || []).length);
+  select.onchange = e => {
+    selectedPresetByScope[scope] = e.target.value;
+    if (stackedModal) renderPresetBar(scope, containerId, true);
+    else renderPresetBarForScope(scope);
+  };
+  el.querySelector(`[data-papply="${scope}"]`).onclick = () => {
+    closeAllPresetPopovers();
+    applySelectedPreset(scope);
+  };
+  el.querySelector(`[data-psaveas="${scope}"]`).onclick = () => saveNewPresetPrompt(scope);
+  el.querySelector(`[data-pover="${scope}"]`).onclick = () => overwriteSelectedPreset(scope);
+  el.querySelector(`[data-pdel="${scope}"]`).onclick = () => deleteSelectedPreset(scope);
+  el.querySelector(`[data-pio="${scope}"]`).onclick = () => { closeAllPresetPopovers(); openPresetIoModal(scope); };
+}
+
+async function applySelectedPreset(scope) {
+  const id = selectedPresetByScope[scope];
+  if (!id) return;
+  const p = (presetsByScope[scope] || []).find(x => x.id === id);
+  if (p?.combinedDifficulty && !(await bsConfirm(lang === 'ru'
+    ? 'Старый пресет заменит и сложность, и общие настройки кампании. Продолжить?'
+    : 'This legacy preset replaces both difficulty and general campaign settings. Continue?'))) return;
+  if (!(await studioNav.confirmPreset(scope, p?.combinedDifficulty))) return;
+  const data = await postPreset('apply', { id });
+  if (!data) return;
+  await reloadTabsAfterPreset(scope, p?.combinedDifficulty);
+  toast(T().pToastApplied(p ? presetDisplayName(p) : id));
+}
+
+async function saveNewPresetPrompt(scope) {
+  const t = T();
+  const modal = $('presetModal');
+  closeAllPresetPopovers();
+  $('presetModalTitle').textContent = t.pSaveAs;
+  $('presetModalBody').innerHTML = `
+    <form class="u-col u-gap-10" data-preset-save-form>
+      <p class="u-muted u-sm">${esc(t.pPromptName.split('\n')[0])}</p>
+      <label class="u-col u-gap-4">${esc(t.pNameLabel)}
+        <input type="text" name="presetName" autocomplete="off" required>
+      </label>
+      <div class="u-row u-gap-6"><button type="submit" class="btn primary">${esc(t.pSaveAs)}</button></div>
+    </form>`;
+  const form = modal.querySelector('[data-preset-save-form]');
+  const input = form.elements.presetName;
+  const submit = form.querySelector('button[type="submit"]');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name || submit.disabled) return;
+    submit.disabled = true;
+    const data = await postPreset('save', { scope, name });
+    submit.disabled = false;
+    if (!data) return;
+    selectedPresetByScope[scope] = data.preset?.id || '';
+    await loadPresetsForScope(scope);
+    if (form.isConnected && !modal.classList.contains('hidden')) {
+      if (scope === 'all') renderLeagueProfilesModal();
+      else closePresetModal();
+    }
+    toast(T().pToastSaved(name));
+  };
+  const transition = withViewTransition(() => modal.classList.remove('hidden'));
+  await transition?.updateCallbackDone?.catch(() => {});
+  if (input.isConnected) input.focus();
+}
+
+async function overwriteSelectedPreset(scope) {
+  const id = selectedPresetByScope[scope];
+  const p = (presetsByScope[scope] || []).find(x => x.id === id);
+  if (!p || p.builtIn) return;
+  if (!(await bsConfirm(T().pConfirmOverwrite(presetDisplayName(p))))) return;
+  const data = await postPreset('save', { scope, name: p.name, overwriteId: p.id });
+  if (!data) return;
+  await loadPresetsForScope(scope);
+  if (scope === 'all') renderLeagueProfilesModal();
+  toast(T().pToastSaved(presetDisplayName(p)));
+}
+
+async function deleteSelectedPreset(scope) {
+  const id = selectedPresetByScope[scope];
+  const p = (presetsByScope[scope] || []).find(x => x.id === id);
+  if (!p || p.builtIn) return;
+  if (!(await bsConfirm(T().pConfirmDelete(presetDisplayName(p))))) return;
+  const data = await postPreset('delete', { id });
+  if (!data) return;
+  selectedPresetByScope[scope] = '';
+  await loadPresetsForScope(scope);
+  if (scope === 'all') renderLeagueProfilesModal();
+  toast(T().pToastDeleted);
+}
+
+async function reloadTabsAfterPreset(scope, combined = false) {
+  if ((scope === 'ladder' || scope === 'all') && typeof loadLadderState === 'function') {
+    await loadLadderState();
+  }
+  if (scope === 'gems' || scope === 'all') {
+    await loadGems();
+    gemEdits.clear();
+    if (selectedId) await selectGem(selectedId, true);
+    if (awkData) await loadAwakened();
+  }
+  if (scope === 'uniques' || scope === 'all') {
+    if (uniquesLoaded) {
+      await loadUniques();
+      uniqueEdits.clear();
+      if (selectedUniqueKey) await selectUnique(selectedUniqueKey, true);
+    }
+  }
+  if (scope === 'idols' || scope === 'all') {
+    if (idolsLoaded) await loadIdols();
+  }
+  if (scope === 'loot' || scope === 'all') {
+    if (lootLoaded) await loadLoot();
+  }
+  if (scope === 'exciting' || scope === 'all') {
+    if (typeof excitingLoaded !== 'undefined' && excitingLoaded) await loadExciting();
+  }
+  if (scope === 'gamba' || scope === 'all') {
+    if (typeof gambaLoaded !== 'undefined' && gambaLoaded) await loadGamba();
+  }
+  if (scope === 'cosmetics' || scope === 'all') {
+    if (typeof cosmeticsLoaded !== 'undefined' && cosmeticsLoaded) await loadCosmetics();
+  }
+  if (scope === 'crafting' || scope === 'all') {
+    if (typeof craftingLoaded !== 'undefined' && craftingLoaded) await loadCrafting();
+  }
+  if (scope === 'leagues' || scope === 'all') {
+    if (typeof leaguesLoaded !== 'undefined' && leaguesLoaded) await loadLeagues();
+  }
+  if (difficultyLoaded && ['difficulty', 'campaign', 'all'].includes(scope))
+    await loadDifficulty(combined ? 'all' : scope);
+  if (skipCampaignLoaded && ['skipcampaign', 'all'].includes(scope)) await loadSkipCampaign();
+  if (afflictionState && ['affliction', 'all'].includes(scope)) await loadAffliction(true);
+  if (fastCampaignLoaded && ['fastcampaign', 'all'].includes(scope)) await loadFastCampaign(true);
+  if (scope === 'challenges' || scope === 'all') {
+    if (typeof challengesLoaded !== 'undefined' && challengesLoaded) await loadChallenges();
+  }
+}
+
+function closePresetModal() {
+  withViewTransition(() => $('presetModal').classList.add('hidden'));
+}
+
+async function openPresetIoModal(scope) {
+  const t = T();
+  const selId = selectedPresetByScope[scope];
+  const sel = (presetsByScope[scope] || []).find(x => x.id === selId) || null;
+  const exportable = !!sel;
+  $('presetModalTitle').textContent = `${t.pExportTitle} [${scope}]`;
+  $('presetModalBody').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:12px">
+      ${exportable ? `<div><button type="button" class="btn sm" id="btnDoExportPreset">${esc(t.pExportCopy)} (${esc(presetDisplayName(sel))})</button></div>` : ''}
+      <textarea id="presetImportJson" class="json-box" placeholder="${esc(t.pImportPh)}"></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer">
+          <input type="checkbox" id="presetImportApply">
+          <span>${esc(t.pImportApplyChk)}</span>
+        </label>
+        <button type="button" class="btn primary" id="btnDoImportPreset">${esc(t.pImportBtn)}</button>
+      </div>
+    </div>`;
+  withViewTransition(() => $('presetModal').classList.remove('hidden'));
+
+  if (exportable && $('btnDoExportPreset')) {
+    $('btnDoExportPreset').onclick = async () => {
+      const res = await apiRequest(`/api/presets/export?id=${encodeURIComponent(sel.id)}`);
+      if (!res.ok) return;
+      const txt = JSON.stringify(res.data, null, 2);
+      $('presetImportJson').value = txt;
+      try { await navigator.clipboard.writeText(txt); } catch {}
+      toast(t.toastCopied);
+    };
+  }
+
+  $('btnDoImportPreset').onclick = async () => {
+    try {
+      const parsed = JSON.parse($('presetImportJson').value);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new SyntaxError();
+      const applyNow = $('presetImportApply').checked;
+      const target = (parsed.scope ?? scope).toLowerCase();
+      const combined = target === 'difficulty' && !!(parsed.data ?? parsed).difficulty;
+      if (applyNow && !(await studioNav.confirmPreset(target))) return;
+      if (applyNow && combined && !(await bsConfirm(lang === 'ru'
+        ? 'Этот пресет изменит и сложность, и общие настройки кампании. Продолжить?'
+        : 'This preset will change both difficulty and general campaign settings. Continue?'))) return;
+      const data = await postPreset('import', {
+        scope: parsed.scope ?? scope,
+        name: parsed.name ?? 'Imported Preset',
+        description: parsed.description ?? null,
+        data: Object.hasOwn(parsed, 'data') ? parsed.data : parsed,
+        applyImmediately: applyNow
+      });
+      if (!data) return;
+      const targetScope = data.preset?.scope || scope;
+      selectedPresetByScope[targetScope] = data.preset?.id || '';
+      await loadPresetsForScope(targetScope);
+      if (applyNow) await reloadTabsAfterPreset(targetScope, targetScope === 'difficulty' && combined);
+      closePresetModal();
+      toast(t.pToastImported);
+    } catch (e) {
+      toast(e instanceof SyntaxError ? T().presetInvalid : T().presetRefreshError);
+    }
+  };
+}
+
+const leagueProfileSectionsCache = new Map();
+
+async function hydrateLeagueProfileSections(presets) {
+  const missing = (presets || []).filter(p => !leagueProfileSectionsCache.has(p.id));
+  if (!missing.length) return;
+  await Promise.all(missing.map(async p => {
+    const res = await apiRequest(`/api/presets/export?id=${encodeURIComponent(p.id)}`);
+    if (!res.ok || !res.data?.data) return;
+    const count = Object.values(res.data.data).filter(v => v != null).length;
+    leagueProfileSectionsCache.set(p.id, count);
+    const badge = document.querySelector(`[data-lp-sec="${CSS.escape(p.id)}"]`);
+    if (badge) badge.textContent = T().pLeagueSections(count);
+  }));
+}
+
+async function openLeagueProfilesModal() {
+  await loadPresetsForScope('all');
+  renderLeagueProfilesModal();
+  withViewTransition(() => $('presetModal').classList.remove('hidden'));
+  hydrateLeagueProfileSections(presetsByScope.all || []);
+}
+
+function renderLeagueProfilesModal() {
+  const t = T();
+  const list = presetsByScope.all || [];
+  const totalChanges = studioChangesState?.totalCount ?? (gemModifiedCount + uniqueModifiedCount);
+  $('presetModalTitle').textContent = t.pLeagueTitle;
+  const listHtml = list.length === 0
+    ? `<div class="lp-empty">
+        <span class="lp-empty-ico" aria-hidden="true">${BS_ICO_SVG.item}</span>
+        <strong>${esc(t.pLeagueEmptyTitle)}</strong>
+        <p>${esc(t.pLeagueEmptySub)}</p>
+      </div>`
+    : `<div class="lp-list">${list.map(p => {
+        const desc = presetDisplayDesc(p);
+        const secCount = leagueProfileSectionsCache.get(p.id);
+        const secLabel = secCount != null ? t.pLeagueSections(secCount) : t.pLeagueAllSections;
+        const tagBadge = p.builtIn
+          ? `<span class="badge-builtin">${esc(t.pBuiltInTag)}</span>`
+          : `<span class="badge-user">${esc(t.pUserTag)}</span>`;
+        return `<div class="lp-card" data-lp-id="${esc(p.id)}">
+          <div class="lp-card-main">
+            <div class="lp-card-top">
+              <strong class="lp-card-name">${esc(presetDisplayName(p))}</strong>
+              ${tagBadge}
+              <span class="badge lp-sec-badge" data-lp-sec="${esc(p.id)}">${esc(secLabel)}</span>
+              ${p.updatedAt ? `<span class="lp-card-date">${esc(p.updatedAt)}</span>` : ''}
+            </div>
+            ${desc ? `<div class="lp-card-desc">${esc(desc)}</div>` : ''}
+          </div>
+          <div class="lp-card-actions">
+            <button type="button" class="btn sm primary" data-lp-apply="${esc(p.id)}">${esc(t.pApply)}</button>
+            <button type="button" class="btn sm" data-lp-over="${esc(p.id)}" ${p.builtIn ? 'disabled' : ''}>${esc(t.pOverwrite)}</button>
+            <button type="button" class="btn sm" data-lp-export="${esc(p.id)}">${esc(t.pLeagueExportJson)}</button>
+            <button type="button" class="btn sm danger" data-lp-del="${esc(p.id)}" ${p.builtIn ? 'disabled' : ''}>${esc(t.pDelete)}</button>
+          </div>
+        </div>`;
+      }).join('')}</div>`;
+
+  $('presetModalBody').innerHTML = `
+    <div class="lp-modal" id="presetBarAllModal">
+      <div class="lp-head-note">
+        <span>${esc(t.pLeagueHlp)}</span>
+        <span class="badge">${esc(t.pLeagueCurrentChanges(totalChanges))}</span>
+      </div>
+      <div class="lp-create-card">
+        <div class="lp-create-hdr">
+          <strong>${esc(t.pLeagueCreateTitle)}</strong>
+          <button type="button" class="btn sm" id="btnLpIo" data-pio="all">${esc(t.pExportImport)}</button>
+        </div>
+        <div class="lp-create-row">
+          <input type="text" class="input" id="lpNewName" maxlength="80" placeholder="${esc(t.pLeagueNamePh)}">
+          <input type="text" class="input" id="lpNewDesc" maxlength="160" placeholder="${esc(t.pLeagueDescPh)}">
+          <button type="button" class="btn primary" id="btnLpCreate">${esc(t.pLeagueCreateBtn)}</button>
+        </div>
+      </div>
+      <div class="lp-sec-hdr">
+        <span>${esc(t.pLeagueSavedTitle)}</span>
+        <span class="badge">${list.length}</span>
+      </div>
+      ${listHtml}
+    </div>`;
+
+  const body = $('presetModalBody');
+  const createBtn = $('btnLpCreate');
+  if (createBtn) {
+    createBtn.onclick = async () => {
+      const name = ($('lpNewName')?.value || '').trim();
+      if (!name) {
+        toast(t.pLeagueNameReq, 'warn');
+        $('lpNewName')?.focus();
+        return;
+      }
+      const description = ($('lpNewDesc')?.value || '').trim() || null;
+      const data = await postPreset('save', { scope: 'all', name, description });
+      if (!data) return;
+      selectedPresetByScope.all = data.preset?.id || '';
+      await loadPresetsForScope('all');
+      renderLeagueProfilesModal();
+      hydrateLeagueProfileSections(presetsByScope.all || []);
+      toast(t.pToastSaved(name), 'ok');
+    };
+  }
+  if ($('btnLpIo')) $('btnLpIo').onclick = () => openPresetIoModal('all');
+  body.querySelectorAll('[data-lp-apply]').forEach(btn => btn.onclick = () => {
+    selectedPresetByScope.all = btn.dataset.lpApply;
+    applySelectedPreset('all');
+  });
+  body.querySelectorAll('[data-lp-over]').forEach(btn => btn.onclick = async () => {
+    selectedPresetByScope.all = btn.dataset.lpOver;
+    leagueProfileSectionsCache.delete(btn.dataset.lpOver);
+    await overwriteSelectedPreset('all');
+    hydrateLeagueProfileSections(presetsByScope.all || []);
+  });
+  body.querySelectorAll('[data-lp-del]').forEach(btn => btn.onclick = async () => {
+    selectedPresetByScope.all = btn.dataset.lpDel;
+    leagueProfileSectionsCache.delete(btn.dataset.lpDel);
+    await deleteSelectedPreset('all');
+  });
+  body.querySelectorAll('[data-lp-export]').forEach(btn => btn.onclick = () => {
+    selectedPresetByScope.all = btn.dataset.lpExport;
+    openPresetIoModal('all');
+  });
+}
+
+const loadingViews = new Map();
+
+function loadView(view, load, scope = view) {
+  if (loadingViews.has(view)) return loadingViews.get(view);
+  const task = Promise.all([load(), scope ? loadPresetsForScope(scope) : null])
+    .finally(() => loadingViews.delete(view));
+  loadingViews.set(view, task);
+  return task;
+}
+
+function switchTab(tab, requestedView) {
+  closeAllPresetPopovers();
+  const previous = studioNav.currentView();
+  const pages = [...document.querySelectorAll('main > section[data-page]')];
+  const page = pages.find(p => p.dataset.page === tab);
+  if (!page) return;
+  const samePage = !!previous && !page.classList.contains('hidden');
+  if (previous && !samePage) studioNav.positions.set(previous, window.scrollY);
+  document.querySelectorAll('#studioHeader .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  pages.forEach(p => p.classList.toggle('hidden', p !== page));
+  const view = requestedView || page.querySelector('.view-btn.active')?.dataset.open || tab;
+  if (requestedView || tab === 'loot') studioNav.positions.set(view, 0);
+  page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === view));
+  page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== view));
+  studioNav.activate(view, previous, !!requestedView || tab === 'loot');
+  tab = view;
+  if (tab === 'awakened' && !awkData) loadView(tab, loadAwakened, 'gems');
+
+  if (tab === 'uniques') {
+    if (typeof syncUniquesStickyTop === 'function') syncUniquesStickyTop();
+    if (!uniquesLoaded) loadView(tab, loadUniques);
+  }
+  if (tab === 'affliction') loadView(tab, loadAffliction);
+  if (tab === 'idols' && !idolsLoaded) loadView(tab, loadIdols);
+  if (tab === 'loot' && !lootLoaded) loadView(tab, loadLoot);
+  if (tab === 'exciting' && !excitingLoaded) loadView(tab, loadExciting);
+  if (tab === 'lootgenerator') {
+    lootGenerator.update();
+    if (typeof ensureLootUniqueArtMap === 'function') {
+      ensureLootUniqueArtMap().then(() => lootGenerator.rerenderRows?.());
+    }
+  }
+  if (tab === 'gamba' && !gambaLoaded) loadView(tab, loadGamba);
+  if (tab === 'cosmetics' && typeof cosmeticsLoaded !== 'undefined' && !cosmeticsLoaded) loadView(tab, loadCosmetics);
+  if (tab === 'crafting' && typeof craftingLoaded !== 'undefined' && !craftingLoaded) loadView(tab, loadCrafting);
+  if (tab === 'leagues' && typeof leaguesLoaded !== 'undefined' && !leaguesLoaded) loadView(tab, loadLeagues);
+  if (tab === 'difficulty' || tab === 'campaign') {
+    if (!difficultyLoaded) loadView('difficulty', loadDifficulty, null);
+    if (!presetsByScope[tab]) loadPresetsForScope(tab);
+  }
+  if (tab === 'skipcampaign' && !skipCampaignLoaded) loadView(tab, loadSkipCampaign);
+  if (tab === 'fastcampaign') loadView(tab, () => loadFastCampaign(false));
+  if (tab === 'challenges' && typeof challengesLoaded !== 'undefined' && !challengesLoaded) loadView(tab, () => Promise.all([loadChallenges(), loadPresetsForScope('ladder')]));
+  if (tab === 'access' && typeof loadAccess === 'function') {
+    if (!accessLoaded) loadAccess();
+    else if (typeof loadRevisions === 'function') loadRevisions();
+  }
+  if (tab === 'builder') itemBuilder(page, lang);
+  if (tab === 'core') corePanel($('panelCore'), lang, apiRequest);
+  if (tab === 'console' && typeof loadConsole === 'function') loadConsole();
+}
+
+function validNumbers(inputs, report = true, optional = () => false) {
+  for (const input of inputs) {
+    if (optional(input) && input.value === '' && !input.validity.badInput) continue;
+    const n = input.valueAsNumber;
+    if (Number.isFinite(n) && (!input.min || n >= Number(input.min)) && (!input.max || n <= Number(input.max))
+        && (input.step !== '1' || Number.isInteger(n)) && !input.validity.stepMismatch) continue;
+    if (report) {
+      const range = input.min + ' … ' + input.max;
+      const step = input.step === 'any' ? '' : (lang === 'ru' ? ', шаг ' : ', step ') + (input.step || '1');
+      const label = input.closest('.field')?.querySelector('label')?.textContent || input.dataset.stat || input.id;
+      toast((label ? label + ' — ' : '') + (lang === 'ru' ? 'Введите число ' : 'Enter a number ') + range + step, 'warn');
+      input.closest('details')?.setAttribute('open', '');
+      input.focus();
+    }
+    return false;
+  }
+  return true;
+}
+
+// Localized tables can rebuild controls. Keep repeated fields in row order within each key.
+function captureFields(id) {
+  const controls = () => $(id).querySelectorAll('input, textarea, select');
+  const key = el => el.id || JSON.stringify([el.type, el.name, el.dataset]);
+  const values = new Map();
+  controls().forEach(el => {
+    if (el.type === 'file') return;
+    const k = key(el);
+    if (!values.has(k)) values.set(k, []);
+    values.get(k).push({ value: el.value, checked: el.checked });
+  });
+  return () => controls().forEach(el => {
+    const old = values.get(key(el))?.shift();
+    if (!old) return;
+    if (el.type === 'checkbox' || el.type === 'radio') el.checked = old.checked;
+    else if (el.value !== old.value) el.value = old.value;
+  });
+}
+
+function localizePanel(id, render) {
+  const restore = captureFields(id);
+  render();
+  restore();
+}
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  const t = T();
+  setTabButtonText($('tabBtnGems'), t.tabGems);
+  setTabButtonText($('tabBtnUniques'), t.tabUniques);
+  setTabButtonText($('tabBtnIdols'), t.tabIdols);
+  setTabButtonText($('tabBtnLoot'), t.tabLoot);
+  setTabButtonText($('tabBtnGamba'), t.tabGamba);
+  setTabButtonText($('tabBtnCosmetics'), t.tabCosmetics);
+  setTabButtonText($('tabBtnCrafting'), t.tabCrafting);
+  setTabButtonText($('tabBtnLeagues'), t.tabLeagues);
+  setTabButtonText($('tabBtnDifficulty'), t.tabDifficulty);
+  setTabButtonText($('tabBtnCampaign'), t.tabCampaign);
+  setTabButtonText($('tabBtnChallenges'), t.tabChallenges);
+  setTabButtonText($('tabBtnAccess'), t.tabAccess);
+  setTabButtonText($('tabBtnBuilder'), t.tabBuilder);
+  if (!$('panelBuilder').classList.contains('hidden')) itemBuilder($('panelBuilder'), lang);
+  setTabButtonText($('tabBtnCore'), t.tabCore);
+  if (!$('panelCore').classList.contains('hidden')) corePanel($('panelCore'), lang, apiRequest);
+  setTabButtonText($('tabBtnConsole'), t.tabConsole);
+  studioNav.localize();
+  if (typeof localizeUiPolish === 'function') localizeUiPolish();
+  $('btnCopyPatchHdr').textContent = t.copyPatch;
+  $('btnLeagueProfiles').textContent = t.pLeagueBtn;
+  refreshStudioChanges();
+  ['gems', 'uniques', 'idols', 'affliction', 'loot', 'exciting', 'gamba', 'cosmetics', 'crafting', 'leagues', 'difficulty', 'campaign', 'skipcampaign', 'fastcampaign', 'challenges', 'ladder'].forEach(renderPresetBarForScope);
+  applyLangGems();
+  localizePanel('panelUniques', applyLangUniques);
+  localizePanel('panelIdols', applyLangIdols);
+  if (typeof applyLangLoot === 'function') applyLangLoot();
+  if (typeof applyLangExciting === 'function') localizePanel('panelExciting', applyLangExciting);
+  if (typeof applyLangGamba === 'function') applyLangGamba();
+  if (typeof applyLangCosmetics === 'function') localizePanel('panelCosmetics', applyLangCosmetics);
+  if (typeof applyLangCrafting === 'function') localizePanel('panelCrafting', applyLangCrafting);
+  if (typeof applyLangLeagues === 'function') localizePanel('panelLeagues', applyLangLeagues);
+  if (typeof applyLangDifficulty === 'function') {
+    localizePanel('panelDifficulty', () => localizePanel('panelCampaign', applyLangDifficulty));
+    if (difficultyLoaded) { syncDifficultyHints(); renderParagonPreview(); }
+  }
+  lootGenerator.localize();
+  applyLangFastCampaign();
+  applyLangAffliction();
+
+  if (typeof applyLangSkipCampaign === 'function') localizePanel('panelSkipCampaign', applyLangSkipCampaign);
+  if (typeof applyLangChallenges === 'function') localizePanel('panelChallenges', applyLangChallenges);
+  if (typeof applyLangAccess === 'function') localizePanel('panelAccess', applyLangAccess);
+  if (typeof applyLangConsole === 'function') applyLangConsole();
+  if (!$('presetModal').classList.contains('hidden') && $('presetBarAllModal')) renderLeagueProfilesModal();
+  updateHeader(gemModifiedCount, uniqueModifiedCount, $('hdrAwk').classList.contains('ok'));
+}
+
+function initApp() {
+  studioNav.init();
+  document.querySelectorAll('.tab').forEach(btn => btn.onclick = () => withViewTransition(() => switchTab(btn.dataset.tab)));
+  document.querySelectorAll('.view-btn').forEach(btn => {
+    btn.onclick = () => withViewTransition(() => switchTab(btn.closest('section').dataset.page, btn.dataset.open));
+  });
+  $('langBtn').onclick = () => {
+    lang = lang === 'ru' ? 'en' : 'ru';
+    localStorage.setItem('bs_lang', lang);
+    applyLang();
+  };
+  $('btnCopyPatchHdr').onclick = copyPatchNotes;
+  $('hdrModified').onclick = toggleChangeNavigator;
+  document.addEventListener('click', e => {
+    const wrap = $('hdrModified').closest('.bs-chg-wrap');
+    if (wrap && !wrap.contains(e.target) && !$('changeNavPopover').classList.contains('hidden')) closeChangeNavigator();
+    if (!e.target.closest('.preset-pop-wrap')) closeAllPresetPopovers();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('changeNavPopover').classList.contains('hidden')) closeChangeNavigator();
+    if (e.key === 'Escape' && !$('presetModal').classList.contains('hidden')) closePresetModal();
+    if (e.key === 'Escape') {
+      const openPop = document.querySelector('.preset-bar.preset-pop-wrap.is-open');
+      if (openPop) {
+        const trigger = openPop.querySelector('[data-preset-toggle]');
+        closeAllPresetPopovers();
+        trigger?.focus();
+      }
+    }
+  });
+  $('btnLeagueProfiles').onclick = openLeagueProfilesModal;
+  $('btnClosePresetModal').onclick = closePresetModal;
+  $('presetModal').onclick = e => { if (e.target === $('presetModal')) closePresetModal(); };
+
+  wireGemsEvents();
+  wireUniquesEvents();
+  wireIdolsEvents();
+  if (typeof wireLootEvents === 'function') wireLootEvents();
+  if (typeof wireExcitingEvents === 'function') wireExcitingEvents();
+  if (typeof wireGambaEvents === 'function') wireGambaEvents();
+  if (typeof wireCosmeticsEvents === 'function') wireCosmeticsEvents();
+  if (typeof wireCraftingEvents === 'function') wireCraftingEvents();
+  if (typeof wireLeaguesEvents === 'function') wireLeaguesEvents();
+  if (typeof wireDifficultyEvents === 'function') wireDifficultyEvents();
+  lootGenerator.wire();
+  wireFastCampaignEvents();
+  wireAfflictionEvents();
+
+  if (typeof wireSkipCampaignEvents === 'function') wireSkipCampaignEvents();
+  if (typeof wireChallengesEvents === 'function') wireChallengesEvents();
+  if (typeof wireAccessEvents === 'function') wireAccessEvents();
+  if (typeof wireConsoleEvents === 'function') wireConsoleEvents();
+  applyLang();
+  if (typeof checkAuthStatus === 'function') {
+    checkAuthStatus().then(st => {
+      updateAuthUI(st);
+      if (st.authorized) {
+        loadGems();
+        loadPresetsForScope('gems');
+      }
+    });
+  } else {
+    loadGems();
+    loadPresetsForScope('gems');
+  }
+}

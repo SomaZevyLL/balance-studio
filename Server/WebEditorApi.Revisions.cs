@@ -1,0 +1,132 @@
+using System.Net;
+
+namespace BalanceStudio;
+
+public sealed partial class WebEditorServer
+{
+    sealed record RevisionRestoreRequest(string? Id);
+
+    static readonly Dictionary<string, (string Section, string Reason)> ConfigMutationRoutes = new(StringComparer.Ordinal)
+    {
+        ["/api/gem/save"] = ("gems", "save"),
+        ["/api/gem/reset"] = ("gems", "reset"),
+        ["/api/awakened/save"] = ("gems", "awakened_save"),
+        ["/api/unique/save"] = ("uniques", "save"),
+        ["/api/unique/reset"] = ("uniques", "reset"),
+        ["/api/idols/config"] = ("idols", "save"),
+        ["/api/idols/mod/save"] = ("idols", "mod_save"),
+        ["/api/idols/mod/reset"] = ("idols", "mod_reset"),
+        ["/api/idols/reset"] = ("idols", "reset"),
+        ["/api/loot/save"] = ("loot", "save"),
+        ["/api/loot/reset"] = ("loot", "reset"),
+        ["/api/loot/item/save"] = ("loot", "item_save"),
+        ["/api/loot/unique/save"] = ("loot", "unique_save"),
+        ["/api/loot/unique/apply-global"] = ("loot", "unique_save"),
+        ["/api/exciting/save"] = ("exciting", "save"),
+        ["/api/exciting/reset"] = ("exciting", "reset"),
+        ["/api/gamba/save"] = ("gamba", "save"),
+        ["/api/gamba/reset"] = ("gamba", "reset"),
+        ["/api/gamba/item/save"] = ("gamba", "item_save"),
+        ["/api/gamba/copy-from-loot"] = ("gamba", "copy_from_loot"),
+        ["/api/cosmetics/save"] = ("cosmetics", "save"),
+        ["/api/cosmetics/reset"] = ("cosmetics", "reset"),
+        ["/api/crafting/save"] = ("crafting", "save"),
+        ["/api/crafting/reset"] = ("crafting", "reset"),
+        ["/api/leagues/save"] = ("leagues", "save"),
+        ["/api/leagues/reset"] = ("leagues", "reset"),
+        ["/api/difficulty/save"] = ("difficulty", "save"),
+        ["/api/difficulty/reset"] = ("difficulty", "reset"),
+        ["/api/affliction/save"] = ("affliction", "save"),
+        ["/api/affliction/reset"] = ("affliction", "reset"),
+        ["/api/fastcampaign/save"] = ("fastcampaign", "save"),
+        ["/api/fastcampaign/reset"] = ("fastcampaign", "reset"),
+        ["/api/skipcampaign/save"] = ("skipcampaign", "save"),
+        ["/api/skipcampaign/reset"] = ("skipcampaign", "reset"),
+        ["/api/challenges/save"] = ("challenges", "save"),
+        ["/api/challenges/reset"] = ("challenges", "reset"),
+        ["/api/ladder/save"] = ("ladder", "save"),
+        ["/api/ladder/reset"] = ("ladder", "reset"),
+        ["/api/access/save"] = ("access", "save"),
+        ["/api/access/reset"] = ("access", "reset"),
+        ["/api/presets/apply"] = ("presets", "preset_apply"),
+        ["/api/presets/import"] = ("presets", "preset_import"),
+    };
+
+    static bool TryGetRevisionMutationMeta(string method, string path, out (string Section, string Reason) meta)
+    {
+        if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase)
+            && ConfigMutationRoutes.TryGetValue(path, out meta))
+            return true;
+        meta = default;
+        return false;
+    }
+
+    async Task<bool> TryHandleRevisionsApiAsync(HttpListenerContext ctx, string method, string path)
+    {
+        if (method == "GET" && path == "/api/revisions")
+        {
+            await WriteJsonAsync(ctx, 200, new
+            {
+                Ok = true,
+                MaxRevisions = RevisionHistoryService.MaxRevisions,
+                Revisions = _revisions.ListSummaries(),
+            }).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "POST" && path == "/api/revisions/restore")
+        {
+            RevisionRestoreRequest? req;
+            try { req = await ReadJsonAsync<RevisionRestoreRequest>(ctx).ConfigureAwait(false); }
+            catch (System.Text.Json.JsonException) { req = null; }
+
+            if (!_revisions.TryLoadRevision(req?.Id, out var target, out bool invalidId))
+            {
+                if (invalidId)
+                {
+                    await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid_revision_id", Error = "Invalid revision id." }).ConfigureAwait(false);
+                    return true;
+                }
+                await WriteJsonAsync(ctx, 404, new { Ok = false, Code = "revision_not_found", Error = "Revision not found." }).ConfigureAwait(false);
+                return true;
+            }
+
+            bool prevExternal = _access.Current.ListenExternal;
+            bool prevPortalEnabled = _access.Current.PortalPortEnabled;
+            int prevPortalPort = _access.Current.PortalPort;
+
+            var safety = _revisions.RecordSnapshot("system", "safety_before_restore", isSafety: true);
+            _revisions.RestoreFilesToDisk(target!);
+
+            _uniqueHooks?.SyncAll();
+            _idolHooks?.SyncRanges();
+            _lootHooks?.SyncSourceOverlays();
+            _craftingEngine?.SyncAll();
+            _leaguesEngine?.SyncAll();
+            _monsterDifficultyEngine?.SyncAll();
+            _campaignEngine?.SyncAll();
+            _campaignEngine?.SyncFastCampaign();
+            if (_campaignEngine is not null)
+                await _campaignEngine.RefreshOnlinePlayersAsync(progression: true).ConfigureAwait(false);
+
+            var curAcc = _access.Current;
+            bool rebind = prevExternal != curAcc.ListenExternal
+                || prevPortalEnabled != curAcc.PortalPortEnabled
+                || prevPortalPort != curAcc.PortalPort;
+            if (rebind && _listener is not null)
+                ApplyListenerMode(curAcc.ListenExternal, curAcc.PortalPortEnabled, curAcc.PortalPort, keepAdmin: true);
+
+            await WriteJsonAsync(ctx, 200, new
+            {
+                Ok = true,
+                Version = _state.Version,
+                RestoredId = target!.Id,
+                SafetyRevision = safety,
+                Revisions = _revisions.ListSummaries(),
+            }).ConfigureAwait(false);
+            return true;
+        }
+
+        return false;
+    }
+}

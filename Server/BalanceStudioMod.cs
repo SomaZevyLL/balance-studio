@@ -1,0 +1,895 @@
+using GameServer.Core.Protocol.Instance;
+
+namespace BalanceStudio;
+
+public sealed class BalanceStudioMod : IMod, IDisposable
+{
+    WebEditorServer? _server;
+    AccessHooks? _accessHooks;
+    UniqueBalanceHooks? _uniqueHooks;
+    IdolBalanceHooks? _idolHooks;
+    IdolSystemService? _idolSystem;
+    LootBalanceHooks? _lootHooks;
+    ExcitingHooks? _excitingHooks;
+    GambaHooks? _gambaHooks;
+    CosmeticsDropsEngine? _cosmeticsDrops;
+    PetAutoLootEngine? _petAutoLoot;
+    ModCatalogBridge? _modBridge;
+    CraftingPoolsEngine? _craftingEngine;
+    VaalCorruptionEngine? _vaalEngine;
+    SynthesisEngine? _synthEngine;
+    SystemSettingsCoordinator? _settingsCoordinator;
+    LeagueMechanicsEngine? _leaguesEngine;
+    MonsterDifficultyEngine? _monsterDifficultyEngine;
+    CampaignProgressionEngine? _campaignEngine;
+    PlayerTelemetryService? _telemetryService;
+    ChallengesEngine? _challengesEngine;
+    LadderService? _ladderService;
+    SkipCampaignService? _skipCampaign;
+
+    public void Load(IModContext mod)
+    {
+        string id = mod.Manifest.Id;
+        if (Program.Stats is null || (Program.Stats.Names.Count == 0 && GameServer.Core.ClientTables.Has("Stats")))
+            Program.Stats = new();
+        var choices = mod.Settings<ModChoices>();
+        var catalog = new GemCatalogBridge();
+        var formatter = StatDescriptionFormatter.Load();
+        var uniqueCatalog = new UniqueCatalogBridge(formatter);
+        var idolCatalog = new IdolCatalogBridge(formatter, uniqueCatalog);
+        var lootCatalog = new LootCatalogBridge(uniqueCatalog);
+        var gambaCatalog = new GambaCatalogBridge(lootCatalog);
+        var uniquePreset = UniqueBalancePresets.Load(mod.Folder, uniqueCatalog, mod.Log);
+        var state = new BalanceStudioState(mod.Log, uniquePreset);
+
+        _uniqueHooks = new UniqueBalanceHooks(state, uniqueCatalog, lootCatalog, mod.Log);
+        mod.Lifetime.Own(_uniqueHooks);
+        _uniqueHooks.Register(id);
+
+        var relics = new AfflictionEngine(state, id, _uniqueHooks);
+        mod.Lifetime.Own(relics);
+        relics.Register();
+
+        var gemHooks = new GemBalanceHooks(state, catalog);
+        mod.Lifetime.Own(gemHooks);
+        gemHooks.Register(id);
+
+        var dropHooks = new AwakenedDropHooks(state, catalog, mod.Log);
+        dropHooks.Register(id);
+
+        _idolHooks = new IdolBalanceHooks(state, idolCatalog, mod.Log);
+        mod.Lifetime.Own(_idolHooks);
+        _idolHooks.Register(id);
+
+        _idolSystem = new IdolSystemService(state, idolCatalog, uniqueCatalog, _idolHooks, mod.Log);
+        mod.Lifetime.Own(_idolSystem);
+        _idolSystem.Register(id);
+
+        _lootHooks = new LootBalanceHooks(state, lootCatalog, uniqueCatalog, mod.Log);
+        mod.Lifetime.Own(_lootHooks);
+        _lootHooks.Register(id);
+
+        _excitingHooks = new ExcitingHooks(state, mod.Log);
+        mod.Lifetime.Own(_excitingHooks);
+
+        // Register GambaHooks BEFORE ExcitingHooks so Voidborn Reliquary foil replacements run first and are marked processed.
+        _gambaHooks = new GambaHooks(state, gambaCatalog, _excitingHooks, mod.Log);
+        mod.Lifetime.Own(_gambaHooks);
+        _gambaHooks.Register(id);
+
+        _cosmeticsDrops = new CosmeticsDropsEngine(state, mod.Folder, mod.Log);
+        mod.Lifetime.Own(_cosmeticsDrops);
+        _cosmeticsDrops.Register(id);
+
+        _petAutoLoot = new PetAutoLootEngine(state, _cosmeticsDrops, mod.Lifetime, mod.Log);
+        mod.Lifetime.Own(_petAutoLoot);
+        _petAutoLoot.Register(id);
+
+        _modBridge = new ModCatalogBridge(formatter, mod.Log);
+        mod.Lifetime.Own(_modBridge);
+
+        _craftingEngine = new CraftingPoolsEngine(state, _modBridge, mod.Log);
+        mod.Lifetime.Own(_craftingEngine);
+        _craftingEngine.Register(id);
+
+        _vaalEngine = new VaalCorruptionEngine(state, _modBridge, mod.Log);
+        mod.Lifetime.Own(_vaalEngine);
+        _vaalEngine.Register(id);
+
+        _synthEngine = new SynthesisEngine(state, _modBridge, mod.Log);
+        mod.Lifetime.Own(_synthEngine);
+
+        _settingsCoordinator = new SystemSettingsCoordinator(mod.Log);
+        mod.Lifetime.Own(_settingsCoordinator);
+
+        _leaguesEngine = new LeagueMechanicsEngine(state, _settingsCoordinator, mod.Log);
+        mod.Lifetime.Own(_leaguesEngine);
+        _leaguesEngine.Register(id);
+
+        _monsterDifficultyEngine = new MonsterDifficultyEngine(state, _settingsCoordinator, mod.Log);
+        mod.Lifetime.Own(_monsterDifficultyEngine);
+        _monsterDifficultyEngine.Register(id);
+
+        _campaignEngine = new CampaignProgressionEngine(state, _settingsCoordinator, mod.Log);
+        mod.Lifetime.Own(_campaignEngine);
+        _campaignEngine.Register(id);
+        // Apply smart rolls once per final chest copy, after both quantity handlers.
+        _synthEngine.Register(id);
+        _excitingHooks.Register(id, _synthEngine);
+
+        _telemetryService = new PlayerTelemetryService(_campaignEngine, mod.Log, lootCatalog);
+        _petAutoLoot.PickedUp = _telemetryService.PetPickup;
+        mod.Lifetime.Own(_telemetryService);
+        _telemetryService.Register(id);
+
+        _challengesEngine = new ChallengesEngine(state, _telemetryService, _cosmeticsDrops, uniqueCatalog, mod.Log);
+        mod.Lifetime.Own(_challengesEngine);
+        _challengesEngine.Register(id);
+
+        var buildSnapshots = new BuildSnapshotService(formatter, mod.Log);
+        _ladderService = new LadderService(state, _campaignEngine, _telemetryService, _challengesEngine, buildSnapshots, mod.Log);
+        mod.Lifetime.Own(_ladderService);
+        _ladderService.Register(id);
+
+        var presets = new PresetManager(state, _uniqueHooks, _idolHooks, _lootHooks, _craftingEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, mod.Log);
+
+        var access = new AccessControl(mod.Log);
+        var stashAdmin = new StashAdminService(access, mod.Log);
+        var consoleService = new ConsoleCommandService(access, mod.Log);
+        _skipCampaign = new SkipCampaignService(state, uniqueCatalog, _campaignEngine, mod.Log);
+        mod.Lifetime.Own(_skipCampaign);
+        _skipCampaign.Register(id);
+        _accessHooks = new AccessHooks(access, mod.Log);
+        mod.Lifetime.Own(_accessHooks);
+        _accessHooks.Register(id);
+
+        _campaignEngine.RegisterFastCommands(id, access);
+        RegisterCommands(id, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, choices);
+
+        var builder = new ItemBuilder(uniqueCatalog, mod.Log);
+        GameEvents.Command(id, "bs_claim", "/bs_claim — получить предмет / claim an item", async (player, _) =>
+        {
+            var result = await builder.Claim(player);
+            await Program.PlayerOf(player).Tell(result switch
+            {
+                "delivered" => "Предмет получен / Item received",
+                "queued" => "Освободите место и повторите / Free space and retry",
+                _ => "Очередь пуста / Queue empty"
+            });
+        });
+
+        if (choices.WebEditorEnabled)
+        {
+            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log);
+            mod.Lifetime.Own(_server);
+            _server.Builder = builder;
+            _server.Start(mod.Lifetime.Stopping);
+        }
+
+        mod.Log($"ready ({catalog.All.Count} gems, {catalog.Awakened.Count} awakened, {uniqueCatalog.All.Count} uniques, {idolCatalog.Mods.Count} idol mods, {lootCatalog.Items.Count} loot items, {gambaCatalog.VoidbornUniques.Count} voidborn, {_cosmeticsDrops.Cosmetics.Count} cosmetics, awakenedDrops={state.Current.AwakenedDropsEnabled}, firewall={(access.Current.CommandFirewallEnabled ? access.Current.FirewallMode : "off")}, web={(choices.WebEditorEnabled ? $"http://localhost:{choices.Port}/" : "off")})");
+    }
+
+    static async Task<bool> RequireAdminAsync(AccessControl access, Player player, string cmdName, bool strictAdminOnly = false)
+    {
+        if (access.CanRunBalanceStudioCommand(player, cmdName, strictAdminOnly))
+            return true;
+        await Program.PlayerOf(player).Tell($"[balance-studio] Команда /{cmdName} доступна только администраторам. / Command /{cmdName} is restricted to server admins.");
+        return false;
+    }
+
+    static void RegisterCommands(string ownerId, AccessControl access, StashAdminService stashAdmin, SkipCampaignService skipCampaign, GemCatalogBridge catalog, UniqueCatalogBridge uniqueCatalog, IdolCatalogBridge idolCatalog, IdolBalanceHooks idolHooks, IdolSystemService idolSystem, LootBalanceHooks lootHooks, ExcitingHooks excitingHooks, GambaHooks gambaHooks, CosmeticsDropsEngine cosmeticsDrops, PetAutoLootEngine petAutoLoot, SynthesisEngine synthEngine, CampaignProgressionEngine campaignEngine, ChallengesEngine challengesEngine, ModChoices choices)
+    {
+        GameEvents.Command(ownerId, "bs_gem", "/bs_gem <part of name> [level] [quality] — drop any gem (including Awakened)", async (player, args) =>
+        {
+            if (!await RequireAdminAsync(access, player, "bs_gem")) return;
+            if (args.Length == 0)
+            {
+                await Program.PlayerOf(player).Tell("Usage: /bs_gem <part of name> [level] [quality]");
+                return;
+            }
+
+            int level = 1;
+            int quality = 0;
+            int nameEnd = args.Length;
+
+            if (nameEnd >= 3 && int.TryParse(args[nameEnd - 1], out int parsedQuality) && int.TryParse(args[nameEnd - 2], out int parsedLevel))
+            {
+                level = parsedLevel;
+                quality = parsedQuality;
+                nameEnd -= 2;
+            }
+            else if (nameEnd >= 2 && int.TryParse(args[nameEnd - 1], out int singleLevel))
+            {
+                level = singleLevel;
+                nameEnd -= 1;
+            }
+
+            string query = string.Join(' ', args.Take(nameEnd)).Trim();
+            var matches = catalog.Search(query);
+            if (matches.Count == 0)
+            {
+                await Program.PlayerOf(player).Tell($"[balance-studio] No gem matching \"{query}\".");
+                return;
+            }
+
+            var chosen = matches[0];
+            var item = catalog.CreateGemItem(chosen, level, quality);
+            var pos = player.Layout.Near(Program.PlayerOf(player).Position);
+            var ground = new WorldItemObject(pos.X, pos.Y, item);
+            uint objId = player.Instance.Ground.Add(ground, player);
+            await Game.SendGroundItem(player, objId, ground, $"/bs_gem {chosen.Name}", justDropped: true);
+
+            string extra = matches.Count > 1 ? $" (+{matches.Count - 1} other matches)" : "";
+            await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {chosen.Name} (lvl {Math.Clamp(level, 1, chosen.MaxLevel)}, qual {Math.Clamp(quality, 0, 23)}%){extra}");
+        });
+
+        GameEvents.Command(ownerId, "bs_unique", "/bs_unique <part of name> — drop a freshly rolled unique item with active Balance Studio edits", async (player, args) =>
+        {
+            if (!await RequireAdminAsync(access, player, "bs_unique")) return;
+            if (args.Length == 0)
+            {
+                await Program.PlayerOf(player).Tell("Usage: /bs_unique <part of name>");
+                return;
+            }
+
+            string query = string.Join(' ', args).Trim();
+            var (exact, matches) = uniqueCatalog.SearchUniques(query);
+            if (matches.Count == 0)
+            {
+                await Program.PlayerOf(player).Tell($"[balance-studio] No unique matching \"{query}\".");
+                return;
+            }
+
+            if (exact is null && matches.Count > 1)
+            {
+                var top5 = matches.Take(5).Select(u => $"{u.Name} ({u.BaseName})");
+                string more = matches.Count > 5 ? $" (+{matches.Count - 5} more)" : "";
+                await Program.PlayerOf(player).Tell($"[balance-studio] Multiple uniques match \"{query}\": {string.Join(", ", top5)}{more}");
+                return;
+            }
+
+            var chosen = exact ?? matches[0];
+            var item = uniqueCatalog.CreateUniqueItem(chosen, Game.AreaRng(player));
+            if (item is null)
+            {
+                await Program.PlayerOf(player).Tell($"[balance-studio] Could not create unique \"{chosen.Name}\".");
+                return;
+            }
+
+            var pos = player.Layout.Near(Program.PlayerOf(player).Position);
+            var ground = new WorldItemObject(pos.X, pos.Y, item);
+            uint objId = player.Instance.Ground.Add(ground, player);
+            await Game.SendGroundItem(player, objId, ground, $"/bs_unique {chosen.Name}", justDropped: true);
+            await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {chosen.Name} ({chosen.BaseName})");
+        });
+
+        GameEvents.Command(ownerId, "bs_idol", "/bs_idol <part of name or size: minor/kamasan/noble/totemic/burial/conqueror/2x2 or unique name> — drop a test Idol with active Balance Studio settings", async (player, args) =>
+        {
+            if (!await RequireAdminAsync(access, player, "bs_idol")) return;
+            string query = string.Join(' ', args).Trim();
+            var (label, item) = idolCatalog.CreateTestIdol(query, Game.AreaRng(player), idolHooks.FilterDisabledMods);
+            if (item is null)
+            {
+                await Program.PlayerOf(player).Tell($"[balance-studio] Could not create Idol matching \"{query}\".");
+                return;
+            }
+
+            var pos = player.Layout.Near(Program.PlayerOf(player).Position);
+            var ground = new WorldItemObject(pos.X, pos.Y, item);
+            uint objId = player.Instance.Ground.Add(ground, player);
+            await Game.SendGroundItem(player, objId, ground, $"/bs_idol {label}", justDropped: true);
+            await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {label}");
+        });
+
+        GameEvents.Command(ownerId, "idols", "/idols [status | rescue] — inspect active Idols in your 4x5 Atlas side panel (row 62), or rescue items left in legacy row 89", async (player, args) =>
+        {
+            await idolSystem.HandleCommandAsync(player, args);
+        });
+
+        GameEvents.Command(ownerId, "bs_idol_rescale", "/bs_idol_rescale — rescale non-unique Idols in your 4x5 Atlas side panel (row 62) to active Balance Studio settings", async (player, _) =>
+        {
+            if (!await RequireAdminAsync(access, player, "bs_idol_rescale")) return;
+            var (updated, skippedUniques, replacedDisabled) = await idolHooks.RescaleBoardIdolsAsync(player);
+            string uniqNote = skippedUniques > 0 ? $" (skipped {skippedUniques} unique idol(s) — use Unique overlays / Divine)" : "";
+            string disNote = replacedDisabled > 0 ? $", replaced disabled mods on {replacedDisabled} idol(s)" : "";
+            await Program.PlayerOf(player).Tell($"[balance-studio] Rescaled {updated} idol(s){disNote}{uniqNote}.");
+        });
+
+        GameEvents.Command(ownerId, "bs_loot_info", "/bs_loot_info — show active Balance Studio loot & weight overrides", async (player, _) =>
+        {
+            if (!await RequireAdminAsync(access, player, "bs_loot_info")) return;
+            await Program.PlayerOf(player).Tell(lootHooks.BuildChatSummary());
+        });
+
+        GameEvents.Command(ownerId, "bs_exciting",
+            "/bs_exciting | /bs_exciting next [wellrolled|fractured|alva|veiled|delve|implicit [1-3]|empowered|extra|all]",
+            async (player, args) =>
+            {
+                if (!await RequireAdminAsync(access, player, "bs_exciting")) return;
+                var mp = Program.PlayerOf(player);
+                if (args.Length > 0 && args[0].Equals("next", StringComparison.OrdinalIgnoreCase))
+                {
+                    string what = args.Length > 1 ? args[1].ToLowerInvariant() : "all";
+                    int count = args.Length > 2 && int.TryParse(args[2], out int n) ? Math.Clamp(n, 1, 3) : 1;
+                    var forced = what switch
+                    {
+                        "wellrolled" or "wr" => new ForcedExciting(player, WellRolled: true),
+                        "fractured" or "frac" => new ForcedExciting(player, Fractured: true),
+                        "alva" or "incursion" => new ForcedExciting(player, Alva: true),
+                        "veiled" or "syndicate" => new ForcedExciting(player, Veiled: true),
+                        "delve" => new ForcedExciting(player, Delve: true),
+                        "implicit" or "implicits" => new ForcedExciting(player, Implicits: count),
+                        "empowered" or "boost" => new ForcedExciting(player, Empowered: true),
+                        "extra" => new ForcedExciting(player, Extra: true),
+                        _ => new ForcedExciting(player, WellRolled: true, Implicits: count, Empowered: true, Extra: true),
+                    };
+                    excitingHooks.SetForced(forced);
+                    await mp.Tell($"[balance-studio] Next eligible drop will receive: {what}" + (what is "implicit" or "implicits" or "all" ? $" ({count})" : "") + ".");
+                    return;
+                }
+                await mp.Tell(excitingHooks.BuildChatSummary());
+            });
+
+        GameEvents.Command(ownerId, "bs_gamba_info", "/bs_gamba_info — show active Balance Studio Gamba rules (Chance, Ancient, Voidborn, Stacked Deck)", async (player, _) =>
+        {
+            if (!await RequireAdminAsync(access, player, "bs_gamba_info")) return;
+            await Program.PlayerOf(player).Tell(gambaHooks.BuildChatSummary());
+        });
+
+        GameEvents.Command(ownerId, "bs_url", "/bs_url — show Balance Studio web editor URL", async (player, _) =>
+        {
+            if (!await RequireAdminAsync(access, player, "bs_url")) return;
+            string msg = choices.WebEditorEnabled
+                ? $"[balance-studio] Web editor: http://localhost:{choices.Port}/ (portal: /portal)"
+                : "[balance-studio] Web editor is disabled in settings.";
+            await Program.PlayerOf(player).Tell(msg);
+        });
+
+        GameEvents.Command(ownerId, "bs_admins", "/bs_admins — show command firewall status and admin account list (admins only)", async (player, _) =>
+        {
+            if (!await RequireAdminAsync(access, player, "bs_admins", strictAdminOnly: true)) return;
+            var cfg = access.Current;
+            string status = !cfg.CommandFirewallEnabled
+                ? "OFF"
+                : cfg.EmptyAdminsSafetyActive
+                    ? $"ON ({cfg.FirewallMode}, SAFETY PAUSED — no admins configured)"
+                    : $"ON ({cfg.FirewallMode})";
+            string admins = cfg.AdminAccounts.Count == 0 ? "(none)" : string.Join(", ", cfg.AdminAccounts);
+            string you = player.Character?.Account ?? "(unknown)";
+            await Program.PlayerOf(player).Tell($"[balance-studio] Command firewall: {status}\nAdmins: {admins}\nYour account: {you} ({(access.IsAdmin(player) ? "admin" : "player")})");
+        });
+
+        GameEvents.Command(ownerId, "bs_give_tab", "/bs_give_tab <account> <type> [count] [league] — grant stash tab(s) to an account (strictly admins only)", async (player, args) =>
+        {
+            var who = Program.PlayerOf(player);
+            if (!access.IsAdmin(player))
+            {
+                access.RecordLog(player, "/bs_give_tab", "blocked", "admin_only");
+                await who.Tell("[balance-studio] Команда /bs_give_tab доступна только администраторам. / Command /bs_give_tab is strictly restricted to admins.");
+                return;
+            }
+
+            if (args.Length < 2)
+            {
+                string types = string.Join(", ", stashAdmin.TabTypes.Select(t => t.Code));
+                await who.Tell($"Usage: /bs_give_tab <account> <type> [count 1..{StashAdminService.MaxGrantCount}] [league]\nTypes: {types}");
+                return;
+            }
+
+            string targetAccount = args[0].Trim();
+            string typeArg = args[1].Trim();
+            int count = 1;
+            string? league = null;
+
+            if (args.Length >= 3)
+            {
+                if (int.TryParse(args[2], out int parsedCount))
+                {
+                    count = parsedCount;
+                    if (args.Length >= 4)
+                        league = string.Join(' ', args.Skip(3)).Trim();
+                }
+                else
+                {
+                    league = string.Join(' ', args.Skip(2)).Trim();
+                }
+            }
+
+            string actorAcc = player.Character?.Account ?? Program.CharacterName(player);
+            string actorChar = Program.CharacterName(player);
+            var res = await stashAdmin.GrantTabsAsync(new StashGrantRequest
+            {
+                Account = targetAccount,
+                Type = typeArg,
+                Count = count,
+                League = league,
+            }, actorAcc, $"chat:{actorChar}");
+
+            var resType = res.GetType();
+            bool ok = resType.GetProperty("Ok")?.GetValue(res) is true;
+            if (!ok)
+            {
+                string err = resType.GetProperty("Error")?.GetValue(res)?.ToString() ?? "Unknown error";
+                await who.Tell($"[balance-studio] Failed to grant tab: {err}");
+                return;
+            }
+
+            string resolvedLeague = resType.GetProperty("League")?.GetValue(res)?.ToString() ?? "Standard";
+            string delivery = resType.GetProperty("DeliveryStatus")?.GetValue(res)?.ToString() ?? "offline_saved";
+            string label = resType.GetProperty("TypeLabelEn")?.GetValue(res)?.ToString() ?? typeArg;
+            string deliveryNote = delivery == "online_synced"
+                ? "online — synced live"
+                : delivery == "online_other_league"
+                    ? "saved (player online in another league)"
+                    : "offline — saved to DB";
+            await who.Tell($"[balance-studio] Granted {count}× {label} to {targetAccount} ({resolvedLeague}) [{deliveryNote}].");
+        });
+
+        GameEvents.Command(ownerId, "bs_cosmetics", "/bs_cosmetics — show active Cosmetics & Pets module status (admins only)", async (player, _) =>
+        {
+            if (!await RequireAdminAsync(access, player, "bs_cosmetics")) return;
+            await Program.PlayerOf(player).Tell(petAutoLoot.BuildAdminSummary());
+        });
+
+        GameEvents.Command(ownerId, "cosmetics",
+            "/cosmetics [summary | where <name> | sources | source <id> | missing [source] | owned [filter]] (admins: give|unlock|lock|reset)",
+            async (player, args) =>
+            {
+                var who = Program.PlayerOf(player);
+                string what = args.Length > 0 ? args[0].ToLowerInvariant() : "summary";
+                string rest = string.Join(' ', args.Skip(1)).Trim();
+                var d = cosmeticsDrops.Cfg;
+                string account = CosmeticsDropsEngine.AccountOf(player);
+                var save = cosmeticsDrops.SaveOf(player);
+
+                switch (what)
+                {
+                    case "" or "summary":
+                    {
+                        var st = cosmeticsDrops.GetAccountStats(account);
+                        string mode = d.Enabled ? d.Mode : "off, all cosmetics available by default";
+                        await who.Tell($"Cosmetic Drops ({mode}) — progress: {st.OwnedCosmetics}/{st.TotalCosmetics} cosmetics, {st.OwnedHideouts}/{st.TotalHideouts} hideouts, {st.OwnedPets}/{st.TotalPets} pets. /cosmetics where <name> | sources | missing | owned");
+                        return;
+                    }
+                    case "where":
+                    {
+                        var hits = cosmeticsDrops.Cosmetics.Where(c => c.Name.Contains(rest, StringComparison.OrdinalIgnoreCase)).Take(8).ToList();
+                        var hh = cosmeticsDrops.Hideouts.Where(h => h.Name.Contains(rest, StringComparison.OrdinalIgnoreCase)).Take(4).ToList();
+                        if (rest.Length == 0 || hits.Count + hh.Count == 0) { await who.Tell("No cosmetic or hideout by that name."); return; }
+                        foreach (var c in hits)
+                        {
+                            bool owned;
+                            lock (save) owned = save.Cosmetics.Contains(c.Hash);
+                            string src = !d.Enabled || cosmeticsDrops.Free(c, d) ? "always owned" : cosmeticsDrops.SourceById(cosmeticsDrops.SourceOf(c, d))?.Label ?? "random/box";
+                            string petTag = CosmeticsDropsEngine.IsPet(c)
+                                ? $" [T{PetAutoLootEngine.ComputePetTierForValue(c.Value, petAutoLoot.Cfg)} · цена {c.Value}]"
+                                : "";
+                            await who.Tell($"{c.Name} ({c.Kind}){petTag}: {src}{(owned ? ", owned" : "")}");
+                        }
+                        foreach (var h in hh)
+                        {
+                            bool owned;
+                            lock (save) owned = save.Hideouts.Contains(h.Row);
+                            string src = d.Enabled && cosmeticsDrops.Locked(h, d) ? cosmeticsDrops.SourceById(cosmeticsDrops.ResolveSource(h.Source, d))?.Label ?? "random/box" : "always owned";
+                            await who.Tell($"{h.Name} (Hideout): {src}{(owned ? ", owned" : "")}");
+                        }
+                        return;
+                    }
+                    case "sources":
+                    {
+                        var counts = cosmeticsDrops.Cosmetics.Where(c => cosmeticsDrops.Droppable(c, d))
+                            .GroupBy(c => cosmeticsDrops.SourceOf(c, d) ?? "")
+                            .ToDictionary(g => g.Key, g => g.Count());
+                        await who.Tell("Sources (id count): " + string.Join(", ", cosmeticsDrops.Sources.Where(s => counts.ContainsKey(s.Id)).Select(s => $"{s.Id} {counts[s.Id]}")));
+                        return;
+                    }
+                    case "source" or "missing":
+                    {
+                        string srcId = rest.Length > 0 ? rest.ToLowerInvariant() : (what == "missing" ? cosmeticsDrops.TilesetHere(player) ?? "" : "");
+                        var list = cosmeticsDrops.Cosmetics.Where(c => cosmeticsDrops.Droppable(c, d) && (srcId.Length == 0 || string.Equals(cosmeticsDrops.SourceOf(c, d), srcId, StringComparison.OrdinalIgnoreCase))).ToList();
+                        List<CosmeticEntry> missing;
+                        lock (save) missing = [.. list.Where(c => !save.Cosmetics.Contains(c.Hash))];
+                        string label = srcId.Length > 0 ? (cosmeticsDrops.SourceById(srcId)?.Label ?? srcId) : "Everywhere";
+                        await who.Tell($"{label}: {list.Count - missing.Count}/{list.Count} owned. Missing: "
+                            + string.Join(", ", missing.Take(15).Select(c => c.Name))
+                            + (missing.Count > 15 ? $" (+{missing.Count - 15} more)" : ""));
+                        return;
+                    }
+                    case "owned":
+                    {
+                        List<string> names;
+                        lock (save) names = [.. cosmeticsDrops.Cosmetics.Where(c => save.Cosmetics.Contains(c.Hash) && (rest.Length == 0 || c.Name.Contains(rest, StringComparison.OrdinalIgnoreCase))).Select(c =>
+                            CosmeticsDropsEngine.IsPet(c)
+                                ? $"{c.Name} [T{PetAutoLootEngine.ComputePetTierForValue(c.Value, petAutoLoot.Cfg)}]"
+                                : c.Name)];
+                        await who.Tell($"{names.Count} owned{(rest.Length > 0 ? $" matching \"{rest}\"" : "")}: "
+                            + string.Join(", ", names.Take(25)) + (names.Count > 25 ? " ..." : ""));
+                        return;
+                    }
+                }
+
+                // Admin-only subcommands
+                if (what is "give" or "unlock" or "lock" or "reset")
+                {
+                    if (!access.IsAdmin(player))
+                    {
+                        await who.Tell($"[balance-studio] /cosmetics {what} доступна только администраторам. / Admin only.");
+                        return;
+                    }
+                    if (what == "reset")
+                    {
+                        string targetAcc = rest.Length > 0 ? rest : account;
+                        cosmeticsDrops.AdminResetAccount(targetAcc);
+                        if (string.Equals(targetAcc, account, StringComparison.OrdinalIgnoreCase))
+                        {
+                            player.Character.WornCosmetics = null;
+                            await Game.SendWornCosmetics(player, "cosmetics reset");
+                        }
+                        await who.Tell($"[balance-studio] Cosmetics progress reset for account '{targetAcc}'.");
+                        return;
+                    }
+                    if (what is "give" or "unlock" && rest.Equals("all", StringComparison.OrdinalIgnoreCase))
+                    {
+                        cosmeticsDrops.AdminGrantAll(account);
+                        foreach (var h in cosmeticsDrops.Hideouts)
+                            if (HideoutCatalog.Hideouts.FirstOrDefault(x => x.Row == h.Row) is { } ch && !HideoutCatalog.IsMtx(h.Row))
+                                Game.UnlockAccountHideout(player, ch.AreaId);
+                        await who.Tell("[balance-studio] All cosmetics & hideouts unlocked for your account. Change area or relog to refresh panels.");
+                        return;
+                    }
+                    if (what == "lock" && rest.Equals("all", StringComparison.OrdinalIgnoreCase))
+                    {
+                        cosmeticsDrops.AdminResetAccount(account);
+                        player.Character.WornCosmetics = null;
+                        await Game.SendWornCosmetics(player, "cosmetics locked");
+                        await who.Tell("[balance-studio] All cosmetics & hideouts locked again.");
+                        return;
+                    }
+                    int code = cosmeticsDrops.FindByName(rest);
+                    if (code == 0)
+                    {
+                        await who.Tell("No cosmetic or hideout by that name (/cosmetics where <name>).");
+                        return;
+                    }
+                    if (what == "lock")
+                    {
+                        if (code >= CosmeticsDropsEngine.HideoutCode)
+                            cosmeticsDrops.AdminRevokeHideout(account, code - CosmeticsDropsEngine.HideoutCode);
+                        else
+                            cosmeticsDrops.AdminRevokeCosmetic(account, cosmeticsDrops.Cosmetics[code - 1].Hash);
+                        player.Character.WornCosmetics = null;
+                        await Game.SendWornCosmetics(player, "cosmetic locked");
+                        await who.Tell($"Locked: {cosmeticsDrops.NameOfCode(code)}.");
+                        return;
+                    }
+                    await cosmeticsDrops.UnlockCodeAsync(player, code, "admin command");
+                    return;
+                }
+
+                await who.Tell("/cosmetics [summary | where <name> | sources | source <id> | missing [source] | owned [filter]]");
+            });
+
+        GameEvents.Command(ownerId, "pet",
+            "/pet [status | list [1-4] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]",
+            async (player, args) =>
+            {
+                var who = Program.PlayerOf(player);
+                var cfg = petAutoLoot.Cfg;
+                var dropsCfg = cosmeticsDrops.Cfg;
+                string action = args.Length > 0 ? args[0].ToLowerInvariant() : "status";
+                var prefs = petAutoLoot.PrefsOf(player);
+
+                List<(string Name, int Value, int Tier, string? SourceLabel, bool Equipped)> GatherOwnedPets(EffectivePetProfile prof)
+                {
+                    var wornHashes = prof.WornPets.Select(w => w.Hash).ToHashSet();
+                    var save = cosmeticsDrops.SaveOf(player);
+                    var list = new List<(string Name, int Value, int Tier, string? SourceLabel, bool Equipped)>();
+                    lock (save)
+                    {
+                        foreach (var c in cosmeticsDrops.Cosmetics)
+                        {
+                            if (!CosmeticsDropsEngine.IsPet(c) || c.Name.Contains("Expired", StringComparison.OrdinalIgnoreCase)) continue;
+                            bool owned = !dropsCfg.Enabled || cosmeticsDrops.Free(c, dropsCfg) || save.Cosmetics.Contains(c.Hash);
+                            if (!owned) continue;
+                            string? src = cosmeticsDrops.SourceOf(c, dropsCfg);
+                            string? srcLabel = cosmeticsDrops.SourceById(src)?.Label;
+                            int tier = PetAutoLootEngine.ComputePetTierForValue(c.Value, cfg);
+                            list.Add((c.Name, c.Value, tier, srcLabel, wornHashes.Contains(c.Hash)));
+                        }
+                    }
+                    return list;
+                }
+
+                if (action == "help")
+                {
+                    await who.Tell("/pet status — tier, equipped pets, reason & active categories\n"
+                        + "/pet list [1-4] — list your unlocked pets with [T1]..[T4] tiers\n"
+                        + "/pet on | off — pause or resume your pet auto-loot\n"
+                        + "/pet toggle <category> — toggle category (gold, basic_currency, splinters, essences, divination_cards, scarabs, fragments, special_currency, maps, uniques, rare_jewels)\n"
+                        + "/pet scrolls on|off — toggle Scroll of Wisdom & Portal Scroll pickup\n"
+                        + "/pet instant on|off|auto — override the tier default if the server allows it\n"
+                        + "/pet range <5-120> — cap pickup radius within your tier");
+                    return;
+                }
+
+                if (action == "status")
+                {
+                    var prof = petAutoLoot.GetProfile(player);
+                    var owned = GatherOwnedPets(prof);
+                    await who.Tell(PetAutoLootEngine.BuildPetStatusText(prof, cfg, owned));
+                    return;
+                }
+
+                if (action == "list")
+                {
+                    int? filterTier = null;
+                    if (args.Length >= 2)
+                    {
+                        string raw = args[1].Trim().ToLowerInvariant().TrimStart('t');
+                        if (!int.TryParse(raw, out int parsedTier) || parsedTier is < 1 or > 4)
+                        {
+                            await who.Tell("Usage: /pet list [1 | 2 | 3 | 4]");
+                            return;
+                        }
+                        filterTier = parsedTier;
+                    }
+                    var prof = petAutoLoot.GetProfile(player);
+                    var owned = GatherOwnedPets(prof);
+                    await who.Tell(PetAutoLootEngine.BuildPetListText(owned, filterTier, !dropsCfg.Enabled));
+                    return;
+                }
+
+                if (action is "on" or "off")
+                {
+                    lock (prefs) prefs.Enabled = action == "on";
+                    petAutoLoot.SavePrefs(player, prefs);
+                    await who.Tell($"Pet Auto-Loot is now {(action == "on" ? "ON" : "PAUSED")} for your account.");
+                    return;
+                }
+
+                if (action == "scrolls" && args.Length >= 2 && args[1].ToLowerInvariant() is "on" or "off")
+                {
+                    bool pick = args[1].Equals("on", StringComparison.OrdinalIgnoreCase);
+                    lock (prefs) prefs.PickupScrolls = pick;
+                    petAutoLoot.SavePrefs(player, prefs);
+                    await who.Tell($"Pet scroll pickup (Wisdom & Portal): {(pick ? "ON" : "OFF")}.");
+                    return;
+                }
+
+                if (action == "instant" && args.Length == 2 && args[1].ToLowerInvariant() is "on" or "off" or "auto")
+                {
+                    string mode = args[1].ToLowerInvariant();
+                    if (mode != "auto" && (!cfg.AllowPlayerInstantToggle || cfg.PickupMode == "instant"))
+                    {
+                        await who.Tell("Режим подбора задан сервером. / Pickup mode is controlled by the server.");
+                        return;
+                    }
+                    lock (prefs) prefs.PreferInstant = mode == "auto" ? null : mode == "on";
+                    petAutoLoot.SavePrefs(player, prefs);
+                    await who.Tell($"Мгновенный подбор / Instant pickup — {mode}.");
+                    return;
+                }
+
+                if (action == "range" && args.Length >= 2 && int.TryParse(args[1], out int rng) && rng is >= 5 and <= 120)
+                {
+                    lock (prefs) prefs.MaxRange = rng;
+                    petAutoLoot.SavePrefs(player, prefs);
+                    var prof = petAutoLoot.GetProfile(player);
+                    await who.Tell($"Pet pickup range cap set to {rng} (effective: {prof.EffectiveRange}).");
+                    return;
+                }
+
+                if (action == "toggle" && args.Length >= 2)
+                {
+                    string cat = args[1].Trim().ToLowerInvariant();
+                    if (!PetAutoLootEngine.CategoryKeys.Contains(cat, StringComparer.OrdinalIgnoreCase))
+                    {
+                        await who.Tell("Unknown category. Valid: " + string.Join(", ", PetAutoLootEngine.CategoryKeys));
+                        return;
+                    }
+                    bool nowDisabled;
+                    lock (prefs)
+                    {
+                        if (prefs.DisabledCategories.Contains(cat)) { prefs.DisabledCategories.Remove(cat); nowDisabled = false; }
+                        else { prefs.DisabledCategories.Add(cat); nowDisabled = true; }
+                    }
+                    petAutoLoot.SavePrefs(player, prefs);
+                    await who.Tell($"Pet category '{cat}': {(nowDisabled ? "OFF (ignored)" : "ON (within your tier)")}.");
+                    return;
+                }
+
+                await who.Tell("Usage: /pet [status | list [1-4] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]");
+            });
+
+        GameEvents.Command(ownerId, "synth_reroll", "/synth_reroll — reroll Synthesis implicits on the Synthesised item held on your cursor (costs configured currency)", async (player, _) =>
+        {
+            string msg = await synthEngine.RerollCursorSynthesisedAsync(player);
+            await Program.PlayerOf(player).Tell(msg);
+        });
+
+        GameEvents.Command(ownerId, "paragon", "/paragon — show your Paragon super-level (101–120), XP progress, and active bonuses", async (player, _) =>
+        {
+            string msg = campaignEngine.BuildParagonChatMessage(player);
+            await Program.PlayerOf(player).Tell(msg);
+        });
+
+        GameEvents.Command(ownerId, "challenges", "/challenges — show your active Challenges progress, points, and pending rewards", async (player, _) =>
+        {
+            string msg = challengesEngine.BuildChallengesChatSummary(player);
+            await Program.PlayerOf(player).Tell(msg);
+        });
+
+        GameEvents.Command(ownerId, "claim", "/claim — safely claim all pending Challenge & Milestone rewards into your inventory / account", async (player, _) =>
+        {
+            string msg = await challengesEngine.ClaimRewardsAsync(player);
+            await Program.PlayerOf(player).Tell(msg);
+        });
+
+        GameEvents.Command(ownerId, "skipcampaign", "/skipcampaign [apply|ascend <class>|status] — skip Acts 1–10 with the current server settings, travel to Karui Shores and choose Ascendancy", async (player, args) =>
+        {
+            await skipCampaign.HandleCommandAsync(player, args);
+        });
+
+        GameEvents.Command(ownerId, "bs_respec", "/bs_respec — grant missing passive skill refund points for the current character", async (player, _) =>
+        {
+            if (!access.CanRunRespecCommand(player, out string reason))
+            {
+                await Program.PlayerOf(player).Tell(reason == "respec_disabled"
+                    ? "[balance-studio] Команда /bs_respec отключена в настройках сервера. / Command /bs_respec is disabled in server settings."
+                    : "[balance-studio] Команда /bs_respec доступна только администраторам. / Command /bs_respec is restricted to server admins.");
+                return;
+            }
+            if (Game.HardcoreProgressBlocked(player))
+            {
+                await Program.PlayerOf(player).Tell("[balance-studio] Персонаж в Хардкоре мёртв — изменение дерева пассивок заблокировано. / Hardcore character progress is locked after death.");
+                return;
+            }
+
+            var tree = Game.PassivesFor(player);
+            int ordinaryCost = 0;
+            foreach (ushort id in player.Character.Passives)
+                ordinaryCost += Math.Max(1, tree.Find(id)?.RespecMultiplier ?? 1);
+
+            int clusterCost = 0;
+            foreach (ushort id in player.Character.ClusterPassives)
+                clusterCost += Math.Max(1, tree.Find(id)?.RespecMultiplier ?? 1);
+
+            int descendancyCost = 0;
+            foreach (ushort id in player.Character.DescendancyNodes)
+                descendancyCost += Math.Max(1, tree.Find(id)?.RespecMultiplier ?? 1);
+
+            int ascCost = 0;
+            var mainAsc = player.Character.MainAscendancy;
+            if (mainAsc.Allocated.Count > 0)
+            {
+                try
+                {
+                    byte baseClass = (byte)Game.SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId;
+                    var def = Game.AscendancyRules.Validate(baseClass, mainAsc);
+                    if (def is not null)
+                    {
+                        foreach (ushort id in mainAsc.Allocated)
+                            ascCost += def.Nodes.TryGetValue(id, out var nd) ? nd.RefundCost : AscendancyRules.RefundPointsPerAscendancyPoint;
+                    }
+                    else
+                    {
+                        ascCost = mainAsc.Allocated.Count * AscendancyRules.RefundPointsPerAscendancyPoint;
+                    }
+                }
+                catch
+                {
+                    ascCost = mainAsc.Allocated.Count * AscendancyRules.RefundPointsPerAscendancyPoint;
+                }
+            }
+
+            int totalNeeded = Math.Clamp(ordinaryCost + clusterCost + descendancyCost + ascCost, 0, ushort.MaxValue);
+            ushort before = player.Character.RefundPoints;
+            if (totalNeeded == 0)
+            {
+                await Program.PlayerOf(player).Tell($"[balance-studio] /bs_respec: на дереве персонажа нет вложенных пассивок (очков сброса: {before}). / No allocated passives (refund points: {before}).");
+                return;
+            }
+            if (before >= totalNeeded)
+            {
+                await Program.PlayerOf(player).Tell($"[balance-studio] /bs_respec: очков сброса уже достаточно ({before} из {totalNeeded}). / You already have enough refund points ({before}/{totalNeeded}).");
+                return;
+            }
+
+            ushort after = await Program.WorldOf(Program.PlayerOf(player)).SetRefundPointsAsync((ushort)totalNeeded);
+            int added = Math.Max(0, after - before);
+            await Program.PlayerOf(player).Tell(
+                $"[balance-studio] /bs_respec: начислено +{added} очк. сброса (итого {after} / нужно {totalNeeded} для полного сброса дерева). / Granted +{added} refund points (total {after}/{totalNeeded}).");
+        });
+
+        GameEvents.Command(ownerId, "bs_respec_atlas", "/bs_respec_atlas — grant missing Atlas passive respec points for the active Atlas tree", async (player, _) =>
+        {
+            if (!access.CanRunRespecCommand(player, out string reason))
+            {
+                await Program.PlayerOf(player).Tell(reason == "respec_disabled"
+                    ? "[balance-studio] Команда /bs_respec_atlas отключена в настройках сервера. / Command /bs_respec_atlas is disabled in server settings."
+                    : "[balance-studio] Команда /bs_respec_atlas доступна только администраторам. / Command /bs_respec_atlas is restricted to server admins.");
+                return;
+            }
+            if (Game.HardcoreProgressBlocked(player))
+            {
+                await Program.PlayerOf(player).Tell("[balance-studio] Персонаж в Хардкоре мёртв — изменение дерева Атласа заблокировано. / Hardcore progress is locked after death.");
+                return;
+            }
+
+            int preset = Game.AtlasActivePreset(player);
+            if (preset < 0 || preset >= player.Character.AtlasPassives.Length)
+            {
+                await Program.PlayerOf(player).Tell("[balance-studio] /bs_respec_atlas: дерево Атласа ещё не открыто. / Atlas tree is not initialized yet.");
+                return;
+            }
+
+            int allocated = player.Character.AtlasPassives[preset].Count;
+            ushort before = Game.AtlasRespecPoints(player);
+            if (allocated == 0)
+            {
+                await Program.PlayerOf(player).Tell($"[balance-studio] /bs_respec_atlas: на активном дереве Атласа (#{preset + 1}) нет вложенных пассивок (очков сброса Атласа: {before}). / No allocated Atlas passives on preset #{preset + 1} (respec points: {before}).");
+                return;
+            }
+            if (before >= allocated)
+            {
+                await Program.PlayerOf(player).Tell($"[balance-studio] /bs_respec_atlas: очков сброса Атласа уже достаточно ({before} из {allocated}, дерево #{preset + 1}). / Already enough Atlas respec points ({before}/{allocated}, preset #{preset + 1}).");
+                return;
+            }
+
+            ushort target = (ushort)Math.Clamp(allocated, 0, ushort.MaxValue);
+            Game.SetAtlasRespecPoints(player, target);
+            await Game.SendAtlasSlots(player, "bs_respec_atlas");
+            int added = Math.Max(0, target - before);
+            await Program.PlayerOf(player).Tell(
+                $"[balance-studio] /bs_respec_atlas: начислено +{added} очк. сброса Атласа для дерева #{preset + 1} (итого {target} / нужно {allocated}). / Granted +{added} Atlas respec points for preset #{preset + 1} (total {target}/{allocated}).");
+        });
+    }
+
+    public void Dispose()
+    {
+        _server?.Dispose();
+        _server = null;
+        _accessHooks?.Dispose();
+        _accessHooks = null;
+        _skipCampaign?.Dispose();
+        _skipCampaign = null;
+        _ladderService?.Dispose();
+        _ladderService = null;
+        _challengesEngine?.Dispose();
+        _challengesEngine = null;
+        _telemetryService?.Dispose();
+        _telemetryService = null;
+        _campaignEngine?.Dispose();
+        _campaignEngine = null;
+        _monsterDifficultyEngine?.Dispose();
+        _monsterDifficultyEngine = null;
+        _leaguesEngine?.Dispose();
+        _leaguesEngine = null;
+        _settingsCoordinator?.Dispose();
+        _settingsCoordinator = null;
+        _synthEngine?.Dispose();
+        _synthEngine = null;
+        _vaalEngine?.Dispose();
+        _vaalEngine = null;
+        _craftingEngine?.Dispose();
+        _craftingEngine = null;
+        _modBridge?.Dispose();
+        _modBridge = null;
+        _gambaHooks?.Dispose();
+        _gambaHooks = null;
+        _petAutoLoot?.Dispose();
+        _petAutoLoot = null;
+        _cosmeticsDrops?.Dispose();
+        _cosmeticsDrops = null;
+        _excitingHooks?.Dispose();
+        _excitingHooks = null;
+        _lootHooks?.Dispose();
+        _lootHooks = null;
+        _idolSystem?.Dispose();
+        _idolSystem = null;
+        _idolHooks?.Dispose();
+        _idolHooks = null;
+        _uniqueHooks?.Dispose();
+        _uniqueHooks = null;
+    }
+}

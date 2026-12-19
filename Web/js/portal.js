@@ -1,0 +1,1557 @@
+// ===== GUEST PORTAL (READ-ONLY PLAYER CHANGELOG) =====
+(function () {
+  const PT = {
+    ru: {
+      readOnly: 'Только чтение · Портал изменений',
+      copyPatch: 'Скопировать текстовый патчноут',
+      copied: 'Скопировано в буфер обмена!',
+      copyRule: 'Скопировать правило',
+      noChanges: 'Без изменений (ваниль)',
+      searchPh: 'Поиск по названию...',
+      tabGems: 'Гемы',
+      tabAwk: 'Пробуждённые камни',
+      tabUniques: 'Уники',
+      tabIdols: 'Восстановленный контент',
+      tabLoot: 'Лут и веса',
+      tabExciting: 'Необычные и Умный лут',
+      tabGamba: 'Гамба',
+      tabCosmetics: 'Косметика и питомцы',
+      tabCrafting: 'Крафт и пулы',
+      tabLeagues: 'Лиговые механики',
+      tabDifficulty: 'Сложность', tabCampaign: 'Кампания', tabCore: 'Совместимость', cDefault: 'Доступно по умолчанию', cProgress: 'Прогресс коллекции',
+      tabChallenges: 'Достижения',
+      tabLadder: 'Ладдер',
+      ldDisabled: 'Ладдер сейчас отключён на сервере.',
+      ldKpiPlayers: 'Персонажей',
+      ldKpiOnline: 'Онлайн сейчас',
+      ldKpiKills: 'Всего убийств',
+      ldKpiDeaths: 'Всего смертей',
+      ldKpiSnaps: 'Снапшотов',
+      ldAllLeagues: 'Все лиги',
+      ldAllClasses: 'Все классы / восхождения',
+      ldSearchPh: 'Поиск по персонажу, аккаунту или скиллу...',
+      ldSortXp: 'Опыт и уровень',
+      ldSortKills: 'Убийства',
+      ldSortBosses: 'Боссы',
+      ldSortDeaths: 'Смерти',
+      ldSortPlaytime: 'Часы в игре',
+      ldSortChallenges: 'Достижения',
+      ldSortDelve: 'Шахта',
+      ldSortMaps: 'Карты',
+      ldThRank: '#',
+      ldThChar: 'Персонаж',
+      ldThClass: 'Класс / Восхождение',
+      ldThLvl: 'Уровень',
+      ldThSkill: 'Главный скилл',
+      ldThKills: 'Убийства',
+      ldThDeaths: 'Смерти',
+      ldThHours: 'Часы',
+      ldThChal: 'Достиж.',
+      ldThDelve: 'Шахта',
+      ldThSnaps: 'Снапш.',
+      ldInspectBtn: 'Смотреть билд',
+      ldCheckBuildBtn: 'Проверить билд',
+      ldPobShort: 'PoB',
+      ldCopyPob: 'Скопировать PoB',
+      ldPobCopied: 'Код PoB скопирован. Вставьте его в окно импорта билда в Path of Building.',
+      ldPobErr: 'Не удалось сгенерировать код PoB.',
+      ldTmTitle: 'Машина времени:',
+      ldTmLive: 'Текущий',
+      ldEquipTitle: 'Экипировка и Самоцветы (кликните по предмету для тултипа)',
+      ldEquipList: 'Полный список предметов',
+      ldSocketedGems: 'Вложенные камни',
+      ldLvlShort: 'Ур.',
+      ldUbersShort: 'Уберы',
+      ldPassivesShort: 'Пассивки',
+      ldPassivesCount: (p, c, m) => `${p} пассивок · ${c} кластерных · ${m} мастерств`,
+      ldNone: 'Нет',
+      ldSkillsTitle: 'Скиллы и линки',
+      ldPassivesTitle: 'Дерево пассивок и Атлас',
+      ldKeystones: 'Ключевые умения',
+      ldNotables: 'Значимые пассивки',
+      ldAscendancy: 'Восхождение',
+      ldPantheon: 'Пантеон',
+      ldAtlas: 'Атлас',
+      ldClose: 'Закрыть',
+      ldNoChars: 'Персонажи по выбранным фильтрам не найдены.',
+      ldLoadingChar: 'Загрузка билда персонажа...',
+      ldSlotNames: {
+        Weapon1: 'Оружие 1', Offhand1: 'Левая рука 1', Weapon2: 'Оружие 2 (смена)', Offhand2: 'Левая рука 2 (смена)',
+        Helmet: 'Шлем', BodyArmour: 'Нагрудник', Amulet: 'Амулет', Ring1: 'Кольцо 1', Ring2: 'Кольцо 2', Ring3: 'Кольцо 3',
+        Gloves: 'Перчатки', Boots: 'Ботинки', Belt: 'Пояс', Flask: 'Флакон', PassiveJewel: 'Самоцвет дерева',
+      },
+      chDisabled: 'Система достижений на сервере сейчас отключена.',
+      chAccLabel: 'Показать прогресс игрока:',
+      chAllRot: 'Все ротации',
+      chAllDiff: 'Любая сложность',
+      chDiff: { easy: 'Лёгкое', medium: 'Среднее', hard: 'Сложное', uber: 'Убер' },
+      chKpiDone: 'Выполнено',
+      chKpiPts: 'Очки достижений',
+      chKpiClaim: 'Ожидает /claim',
+      chKpiStats: 'Статистика аккаунта',
+      chMilestonesTitle: 'Вехи лиги',
+      chCmdHint: 'Команды в игре: /challenges (прогресс) и /claim (забрать награды в инвентарь / на аккаунт).',
+      chDoneBadge: 'Выполнено',
+      chClaimedBadge: 'Получено',
+      chWaitClaimBadge: 'Заберите по /claim',
+      chCompletedBy: pct => `Выполнили: ${pct}%`,
+      chPts: n => `${n} очк.`,
+      chRefresh: 'Обновить',
+      dcSummary: n => `Активно правил: ${n}`,
+      dcMonstersTitle: 'Монстры и Боссы',
+      dcPrivateTitle: 'Приватная лига / Gauntlet',
+      dcCampaignTitle: 'Кампания и дополнительные очки навыков',
+      dcParagonTitle: 'Сверх-уровни Paragon (101–120)',
+      dcParagonCmd: 'Команда в игре: /paragon — показывает ваш сверх-уровень, прогресс XP и активные бонусы.',
+      dcMapsOnly: 'только карты',
+      lgNonAtlas: 'Применяется также к не-Атласным картам',
+      lgCustomTitle: 'Дополнительные статы карт',
+      lgSummary: (g, p) => `Активно разделов: ${g} · Параметров: ${p}`,
+      crVaalTitle: 'Кастомные Корапты (Сфера Ваал и Алтарь)',
+      crEq: 'Экипировка', crJw: 'Самоцветы', crGm: 'Камни умений', crDc: 'Двойной корапт (Алтарь)',
+      crVaalInjected: 'Добавленные ваал-имплиситы (инжекция)',
+      crVaalOverrides: 'Изменённые / удалённые нативные ваал-имплиситы',
+      crSynthTitle: 'Возвращение Синтеза (1–3 имплисита)',
+      crSynthSources: 'Шансы выпадения по источникам',
+      crSynthDist: 'Распределение 1 / 2 / 3 имплиситов',
+      crSynthReroll: 'Переролл имплиситов',
+      crSynthInjected: 'Добавленные синтез-имплиситы',
+      crSynthOverrides: 'Изменённые нативные синтез-имплиситы',
+      crPoolsTitle: 'Изменённые пулы крафта (Влияния / Эссенции / Ископаемые)',
+      crPoolsInf: 'Множитель влияний', crPoolsDelve: 'Множитель Делва', crPoolsHigh: 'Буст верхних тиров',
+      crPoolsRules: 'Индивидуальные правки модов в пулах',
+      crBenchTitle: 'Станок крафта',
+      crBenchAllOpen: 'Все рецепты станка открыты для лиги',
+      crBenchMult: 'Множитель роллов станка',
+      crBenchOverrides: 'Индивидуальные правки рецептов станка',
+      crBefore: 'Было', crAfter: 'Стало', crRemoved: 'Удалён из пула', crVerify: 'Проверить в бою',
+      crMinLvl: 'Мин. ур. зоны', crUniquesOn: 'Разрешено на униках', crKeepAffixes: 'Сохраняет обычные аффиксы',
+      crDropsToo: 'Применяется и к осквернённым дропам',
+      loading: 'Загрузка изменений сервера...',
+      loadErr: 'Не удалось загрузить данные портала.',
+      lvl: 'Ур.',
+      disabled: 'Отключён',
+      added: 'Добавлено',
+      modified: 'Изменено',
+      reqLvl: 'Требуемый уровень',
+      implicits: 'Имплициты',
+      explicits: 'Явные свойства',
+      dmgPct: 'Общий урон',
+      dmgPerLvl: 'Урон за ур.',
+      speedPct: 'Скорость',
+      flatRad: 'Радиус',
+      aoePct: 'AoE',
+      effPct: 'Эффект',
+      bonusLvl: 'Уровень',
+      bonusQual: 'Качество',
+      awkOff: 'Выпадение пробуждённых камней выключено на сервере.',
+      awkSourcesTitle: 'Изменённые шансы выпадения по источникам',
+      awkGemsTitle: 'Изменённые / отключённые пробуждённые камни',
+      srcNames: {
+        atlas10: '10-босс приглашение Мейвен',
+        endgameInv: 'Эндгейм-приглашения (Void1..6)',
+        normalMaven: 'Обычная Мейвен',
+        uberMaven: 'Убер Мейвен',
+        excUber: 'Exceptional (Убер Мейвен)',
+        excNormal: 'Exceptional (Обычная Мейвен)',
+        regBoss: 'Обычные боссы Атласа',
+      },
+      idolGlobalScale: 'Общий множитель роллов Идолов',
+      idolScalingTitle: 'Усложнение карт от Идолов',
+      idolModsTitle: 'Изменённые свойства Идолов',
+      idolUniquesTitle: 'Изменённые уникальные Идолы',
+      idolScen: {
+        scen1: '1 идол (1×1, 4 мода)',
+        scen10: '~10 клеток (мини)',
+        scen16: '16 клеток (полдоски)',
+        scen32: '32 клетки (полная доска)',
+      },
+      thScen: 'Сценарий', thUnits: 'Очки (эфф.)', thLife: 'ХП монстров', thDmg: 'Урон', thSpd: 'Скорость', thExtra: 'Доп. стат',
+      lootScenTitle: 'Итоговые множители добычи (4 сценария)',
+      lootScen: { normal: 'Обычный монстр', rare4: 'Редкий (4 аффикса)', mapBoss: 'Босс карты', uber: 'Убер-босс' },
+      lootGlobal: 'Глобальные множители',
+      lootCats: 'Категории предметов',
+      lootProfiles: 'Профили монстров',
+      lootAffixes: 'Бонус за аффиксы редких монстров',
+      lootDanger: 'Опасные свойства монстров',
+      lootChests: 'Сундуки, ларцы и сосуды Ваал',
+      lootTiers: 'Ускорение редких тиров',
+      lootItems: 'Индивидуальные веса предметов',
+      lootUniques: 'Индивидуальные веса уников (по источникам)',
+      profileNames: {
+        normal: 'Обычные', magic: 'Магические', rare: 'Редкие', unique: 'Уникальные',
+        map_boss: 'Босс карты', pinnacle_boss: 'Пиннакл-босс', uber_boss: 'Убер-босс',
+        rogue_exile: 'Бродячий изгнанник', essence: 'Сущность', tormented: 'Одержимый', league: 'Лиговый монстр',
+      },
+      excEffectsTitle: 'Активные эффекты Умного лута и Необычных предметов',
+      excScenTitle: 'Эффективные шансы по типам врагов (4 сценария)',
+      excFilterTitle: 'Готовое правило для лут-фильтра (NeverSink / свой фильтр)',
+      excFilterHint: 'Добавьте этот блок в начало файла .filter, чтобы не пропустить особые предметы на полу.',
+      excWr: 'Умный лут (Well-Rolled)',
+      excFrac: 'Расколотые (Fractured)',
+      excAlva: 'Храм Альвы (Incursion)',
+      excVeiled: 'Синдикат (Betrayal)',
+      excDelve: 'Спуск (Delve)',
+      excImp: 'Уникальные имплициты',
+      excEmp: 'Усиленное свойство (Empowered)',
+      excExtra: 'Доп. расколотое сверх лимита',
+      gambaChance: 'Сфера удачи (Orb of Chance)',
+      gambaAncient: 'Древняя сфера (Ancient Orb)',
+      gambaVoidborn: 'Ключ Реликвария (Voidborn Reliquary)',
+      gambaStacked: 'Набор гадальных карт (Stacked Deck)',
+      useLootW: 'Учитывает веса из «Лута»',
+      baseChance: 'Базовый шанс уника',
+      tierBoost: 'Тир-буст редких',
+      cosmeticsTitle: 'Косметика и питомцы — Правила сервера',
+      cosmeticsSub: 'Отслеживайте свою коллекцию, узнавайте, где выбить нужный скин, и проверяйте текущий тир автосбора питомцем.',
+      cDropsOn: 'Дроп MTX включён', cDropsOff: 'Дроп MTX выключен',
+      cOpen: 'Вся косметика доступна всем игрокам по умолчанию',
+      cSaved: 'Счётчики показывают сохранённый прогресс дропа без бесплатных предметов.',
+      cAvailable: 'Доступно (дроп выкл.)', cTotal: 'Общий прогресс', cCategory: 'Категория',
+      cAllKinds: 'Все типы', cAllStatus: 'Все статусы', cAllCategories: 'Все категории',
+      cUnlocked: 'Открытые', cMissing: 'Неоткрытые', cUnknown: 'Нет аккаунта',
+      cPetsOn: 'Автосбор питомцем: ВКЛ', cPetsOff: 'Автосбор питомцем: ВЫКЛ',
+      cFirstPet: (n, b, r, sb) => `Буст первого питомца (до ${n} шт.): Боссы 1/${b}, Редкие 1/${r}, Ларцы 1/${sb}`,
+      cThematic: (r, s) => `Тематический бонус лиги: +${r}% радиус / +${s}% скорость`,
+      cDualSlots: '2 слота параллельно', cSingleSlot: '1 питомец',
+      cModeTiered: 'Прогрессия по тирам 0..4', cModeFree: 'Свободный режим',
+      cPickWalk: 'Питомец подбегает', cPickInstant: 'Мгновенный подбор',
+      cCmdHint: 'Команды в игре:',
+      cThTier: 'Тир', cThThresh: 'Порог (цена пета / открыто)', cThRange: 'Радиус', cThSpeed: 'Скорость', cThCats: 'Категории лута',
+      cTierNames: ['Тир 0 (нет пета)', 'Тир 1 (любой)', 'Тир 2 (средний)', 'Тир 3 (редкий)', 'Тир 4 (убер)'],
+      cCats: {
+        gold: 'Золото', basic_currency: 'Баз. валюта', splinters: 'Осколки', essences: 'Эссенции',
+        divination_cards: 'Гад. карты', scarabs: 'Скарабы', fragments: 'Фрагменты',
+        special_currency: 'Фоссилы/Масла/Кат.', maps: 'Карты', uniques: 'Уники', rare_jewels: 'Редк. самоцветы'
+      },
+      cAccLabel: 'Ваш аккаунт:', cAccRefresh: 'Обновить', cNoAccs: '— нет аккаунтов —',
+      cAllShort: 'Все', cTotalShort: 'всего',
+      cKpiCosm: 'Косметика', cKpiHo: 'Убежища', cKpiPets: 'Питомцы', cKpiTier: 'Тир автосбора',
+      cOnlineBadge: 'Онлайн', cCollectionBadge: 'По коллекции',
+      cSourcesTitle: 'Прогресс по источникам (кликните для фильтра)',
+      cSrcClear: 'Показать все источники',
+      cGrpBosses: 'Боссы', cGrpLeagues: 'Лиги', cGrpMaps: 'Карты и ларцы',
+      cCatalogTitle: 'Каталог «Где выбить»',
+      cSearchPh: 'Поиск по названию, типу или источнику...',
+      cFiltAll: 'Всё', cFiltOwned: 'Собрано', cFiltMissing: 'Ещё не собрано', cFiltPets: 'Только питомцы', cFiltHideouts: 'Только убежища',
+      cThName: 'Название', cThKind: 'Тип', cThSource: 'Где выбить', cThVal: 'Ценность', cThStatus: 'Статус',
+      cOwned: 'Собрано', cFree: 'Бесплатно', cLocked: 'Ещё не собрано',
+      cPrev: '← Назад', cNext: 'Вперёд →',
+      cPageInfo: (p, tp, tot) => `Стр. ${p} из ${tp} (всего найдено: ${tot})`,
+      cNoItems: 'По заданным фильтрам ничего не найдено.',
+      cLoadingTracker: 'Загрузка трекера коллекции...',
+      cPetTierAll: 'Все тиры',
+      cPetTierShort: ['', 'T1', 'T2', 'T3', 'T4'],
+      cPetTierFull: ['', 'Тир 1 · Обычный', 'Тир 2 · Средний', 'Тир 3 · Редкий', 'Тир 4 · Убер'],
+      cPetLegendTitle: 'Редкость питомцев и тиры автосбора',
+      cPetLegendAny: 'Любой пет',
+      cPetLegendPrice: v => `цена ≥ ${v}`,
+      cPetLegendOwned: n => `или ${n} петов`,
+      cPetLegendFree: 'Свободный режим: любой надетый питомец собирает все выбранные категории',
+      cPetRangeSpeed: (r, s, inst) => `Радиус ${r} · ×${s}${inst ? ' · мгнов.' : ''}`,
+    },
+    en: {
+      readOnly: 'Read-only · Server Changelog Portal',
+      copyPatch: 'Copy text patchnotes',
+      copied: 'Copied to clipboard!',
+      copyRule: 'Copy filter rule',
+      noChanges: 'No changes (vanilla)',
+      searchPh: 'Search by name...',
+      tabGems: 'Gems',
+      tabAwk: 'Awakened',
+      tabUniques: 'Uniques',
+      tabIdols: 'Restored Content',
+      tabLoot: 'Loot & Weights',
+      tabExciting: 'Exciting & Well-Rolled',
+      tabGamba: 'Gamba',
+      tabCosmetics: 'Cosmetics & Pets',
+      tabCrafting: 'Crafting & Pools',
+      tabLeagues: 'League Mechanics',
+      tabDifficulty: 'Difficulty', tabCampaign: 'Campaign', tabCore: 'Compatibility', cDefault: 'Available by default', cProgress: 'Collection progress',
+      tabChallenges: 'Challenges',
+      tabLadder: 'Ladder',
+      ldDisabled: 'Ladder is currently disabled on this server.',
+      ldKpiPlayers: 'Characters',
+      ldKpiOnline: 'Online Now',
+      ldKpiKills: 'Total Kills',
+      ldKpiDeaths: 'Total Deaths',
+      ldKpiSnaps: 'Snapshots',
+      ldAllLeagues: 'All Leagues',
+      ldAllClasses: 'All Classes / Ascendancies',
+      ldSearchPh: 'Search character, account, or main skill...',
+      ldSortXp: 'Level & XP',
+      ldSortKills: 'Kills',
+      ldSortBosses: 'Bosses',
+      ldSortDeaths: 'Deaths',
+      ldSortPlaytime: 'Hours Played',
+      ldSortChallenges: 'Challenges',
+      ldSortDelve: 'Delve',
+      ldSortMaps: 'Maps',
+      ldThRank: '#',
+      ldThChar: 'Character',
+      ldThClass: 'Class / Ascendancy',
+      ldThLvl: 'Level',
+      ldThSkill: 'Main Skill',
+      ldThKills: 'Kills',
+      ldThDeaths: 'Deaths',
+      ldThHours: 'Hours',
+      ldThChal: 'Chal.',
+      ldThDelve: 'Delve',
+      ldThSnaps: 'Snaps',
+      ldInspectBtn: 'Inspect Build',
+      ldCheckBuildBtn: 'Check Build',
+      ldPobShort: 'PoB',
+      ldCopyPob: 'Copy PoB',
+      ldPobCopied: 'PoB code copied — paste into Import/Export Build in Path of Building',
+      ldPobErr: 'Failed to generate PoB code.',
+      ldTmTitle: 'Time Machine:',
+      ldTmLive: 'Live (Current)',
+      ldEquipTitle: 'Equipment & Jewels (click any item to view PoE tooltip)',
+      ldEquipList: 'Full Item List',
+      ldSocketedGems: 'Socketed Gems',
+      ldLvlShort: 'Lvl',
+      ldUbersShort: 'Ubers',
+      ldPassivesShort: 'Passives',
+      ldPassivesCount: (p, c, m) => `${p} passives · ${c} cluster · ${m} masteries`,
+      ldNone: 'None',
+      ldSkillsTitle: 'Skills & Links',
+      ldPassivesTitle: 'Passive Tree & Atlas',
+      ldKeystones: 'Keystones',
+      ldNotables: 'Notables',
+      ldAscendancy: 'Ascendancy',
+      ldPantheon: 'Pantheon',
+      ldAtlas: 'Atlas',
+      ldClose: 'Close',
+      ldNoChars: 'No characters match the selected filters.',
+      ldLoadingChar: 'Loading character build...',
+      ldSlotNames: {
+        Weapon1: 'Weapon 1', Offhand1: 'Offhand 1', Weapon2: 'Weapon 2 (Swap)', Offhand2: 'Offhand 2 (Swap)',
+        Helmet: 'Helmet', BodyArmour: 'Body Armour', Amulet: 'Amulet', Ring1: 'Ring 1', Ring2: 'Ring 2', Ring3: 'Ring 3',
+        Gloves: 'Gloves', Boots: 'Boots', Belt: 'Belt', Flask: 'Flask', PassiveJewel: 'Tree Jewel',
+      },
+      chDisabled: 'Challenges are currently disabled on this server.',
+      chAccLabel: 'Show player progress:',
+      chAllRot: 'All Rotations',
+      chAllDiff: 'Any Difficulty',
+      chDiff: { easy: 'Easy', medium: 'Medium', hard: 'Hard', uber: 'Uber' },
+      chKpiDone: 'Completed',
+      chKpiPts: 'Challenge Points',
+      chKpiClaim: 'Pending /claim',
+      chKpiStats: 'Account Stats',
+      chMilestonesTitle: 'League Milestones',
+      chCmdHint: 'In-game commands: /challenges (check progress) and /claim (collect rewards into inventory / account).',
+      chDoneBadge: 'Completed',
+      chClaimedBadge: 'Claimed',
+      chWaitClaimBadge: 'Use /claim',
+      chCompletedBy: pct => `Completed by: ${pct}%`,
+      chPts: n => `${n} pts`,
+      chRefresh: 'Refresh',
+      dcSummary: n => `Active rules: ${n}`,
+      dcMonstersTitle: 'Monsters & Bosses',
+      dcPrivateTitle: 'Private League / Gauntlet',
+      dcCampaignTitle: 'Campaign & Bonus Skill Points',
+      dcParagonTitle: 'Paragon Super-Levels (101–120)',
+      dcParagonCmd: 'In-game command: /paragon — shows your super-level, XP progress, and active bonuses.',
+      dcMapsOnly: 'maps only',
+      lgNonAtlas: 'Also applies to non-Atlas maps',
+      lgCustomTitle: 'Custom Map Stats',
+      lgSummary: (g, p) => `Active sections: ${g} · Modifiers: ${p}`,
+      crVaalTitle: 'Custom Corruptions (Vaal Orb & Altar)',
+      crEq: 'Equipment', crJw: 'Jewels', crGm: 'Skill Gems', crDc: 'Double Corrupt (Altar)',
+      crVaalInjected: 'Added Vaal Implicits (Injected)',
+      crVaalOverrides: 'Modified / Removed Native Vaal Implicits',
+      crSynthTitle: 'Synthesis Return (1–3 Implicits)',
+      crSynthSources: 'Drop Chances by Source',
+      crSynthDist: '1 / 2 / 3 Implicits Distribution',
+      crSynthReroll: 'Implicit Reroll',
+      crSynthInjected: 'Added Synthesis Implicits',
+      crSynthOverrides: 'Modified Native Synthesis Implicits',
+      crPoolsTitle: 'Modified Crafting Pools (Influences / Essences / Fossils)',
+      crPoolsInf: 'Influence multiplier', crPoolsDelve: 'Delve multiplier', crPoolsHigh: 'High-tier boost',
+      crPoolsRules: 'Per-Mod Pool Rules',
+      crBenchTitle: 'Crafting Bench',
+      crBenchAllOpen: 'All bench recipes unlocked league-wide',
+      crBenchMult: 'Bench roll multiplier',
+      crBenchOverrides: 'Per-Recipe Bench Overrides',
+      crBefore: 'Before', crAfter: 'After', crRemoved: 'Removed from pool', crVerify: 'Verify in combat',
+      crMinLvl: 'Min area lvl', crUniquesOn: 'Allowed on Uniques', crKeepAffixes: 'Keeps regular affixes',
+      crDropsToo: 'Also applies to corrupted drops',
+      loading: 'Loading server changes...',
+      loadErr: 'Failed to load portal data.',
+      lvl: 'Lvl',
+      disabled: 'Disabled',
+      added: 'Added',
+      modified: 'Modified',
+      reqLvl: 'Required Level',
+      implicits: 'Implicits',
+      explicits: 'Explicits',
+      dmgPct: 'Total Damage',
+      dmgPerLvl: 'Dmg / Lvl',
+      speedPct: 'Speed',
+      flatRad: 'Radius',
+      aoePct: 'AoE',
+      effPct: 'Effect',
+      bonusLvl: 'Level',
+      bonusQual: 'Quality',
+      awkOff: 'Awakened gem drops are disabled on this server.',
+      awkSourcesTitle: 'Modified Drop Chances by Source',
+      awkGemsTitle: 'Modified / Disabled Awakened Gems',
+      srcNames: {
+        atlas10: '10-Boss Maven Invitation',
+        endgameInv: 'Endgame Invitations (Void1..6)',
+        normalMaven: 'Normal Maven',
+        uberMaven: 'Uber Maven',
+        excUber: 'Exceptional (Uber Maven)',
+        excNormal: 'Exceptional (Normal Maven)',
+        regBoss: 'Regular Atlas Bosses',
+      },
+      idolGlobalScale: 'Global Idol Roll Scale',
+      idolScalingTitle: 'Idol Map Difficulty Scaling',
+      idolModsTitle: 'Modified Idol Mods',
+      idolUniquesTitle: 'Modified Unique Idols',
+      idolScen: {
+        scen1: '1 Idol (1×1, 4 mods)',
+        scen10: '~10 cells (mini)',
+        scen16: '16 cells (half board)',
+        scen32: '32 cells (full board)',
+      },
+      thScen: 'Scenario', thUnits: 'Units (eff.)', thLife: 'Monster Life', thDmg: 'Damage', thSpd: 'Speed', thExtra: 'Extra Stat',
+      lootScenTitle: 'Effective Loot Multipliers (4 Scenarios)',
+      lootScen: { normal: 'Normal Monster', rare4: 'Rare (4 Affixes)', mapBoss: 'Map Boss', uber: 'Uber Boss' },
+      lootGlobal: 'Global Multipliers',
+      lootCats: 'Category Weights',
+      lootProfiles: 'Monster Profiles',
+      lootAffixes: 'Rare Monster Affix Bonus',
+      lootDanger: 'Dangerous Monster Mods',
+      lootChests: 'Chests, Strongboxes & Vaal Vessels',
+      lootTiers: 'Rare Tier Boosts',
+      lootItems: 'Per-Item Weights',
+      lootUniques: 'Per-Unique Weights (by Source)',
+      profileNames: {
+        normal: 'Normal', magic: 'Magic', rare: 'Rare', unique: 'Unique',
+        map_boss: 'Map Boss', pinnacle_boss: 'Pinnacle Boss', uber_boss: 'Uber Boss',
+        rogue_exile: 'Rogue Exile', essence: 'Essence', tormented: 'Tormented', league: 'League Monster',
+      },
+      excEffectsTitle: 'Active Well-Rolled & Exciting Effects',
+      excScenTitle: 'Effective Chances by Monster Type (4 Scenarios)',
+      excFilterTitle: 'Ready-to-Use Loot Filter Rule',
+      excFilterHint: 'Paste this block near the top of your .filter file so special drops stand out clearly.',
+      excWr: 'Well-Rolled Loot',
+      excFrac: 'Fractured Items',
+      excAlva: 'Alva Temple (Incursion)',
+      excVeiled: 'Syndicate (Betrayal)',
+      excDelve: 'Delve Underground',
+      excImp: 'Unique Implicits',
+      excEmp: 'Empowered Mod',
+      excExtra: 'Extra Fractured (Experimental)',
+      gambaChance: 'Orb of Chance',
+      gambaAncient: 'Ancient Orb',
+      gambaVoidborn: 'Voidborn Reliquary Key',
+      gambaStacked: 'Stacked Deck',
+      useLootW: 'Uses Loot tab weights',
+      baseChance: 'Base unique chance',
+      tierBoost: 'Rare tier boost',
+      cosmeticsTitle: 'Cosmetics & Pets — Server Rules',
+      cosmeticsSub: 'Track your collection progress, see where every cosmetic drops, and check your active Pet Auto-Loot tier.',
+      cDropsOn: 'MTX drops enabled', cDropsOff: 'MTX drops disabled',
+      cOpen: 'All cosmetics are available to everyone by default',
+      cSaved: 'Counters show saved drop progress and exclude free items.',
+      cAvailable: 'Available (drops off)', cTotal: 'Overall progress', cCategory: 'Category',
+      cAllKinds: 'All types', cAllStatus: 'All statuses', cAllCategories: 'All categories',
+      cUnlocked: 'Unlocked', cMissing: 'Not unlocked', cUnknown: 'No account',
+      cPetsOn: 'Pet Auto-Loot: ON', cPetsOff: 'Pet Auto-Loot: OFF',
+      cFirstPet: (n, b, r, sb) => `First-Pet Boost (up to ${n}): Bosses 1/${b}, Rares 1/${r}, Strongboxes 1/${sb}`,
+      cThematic: (r, s) => `Thematic League Bonus: +${r}% range / +${s}% speed`,
+      cDualSlots: '2 slots in parallel', cSingleSlot: 'Single pet',
+      cModeTiered: 'Tiered progression 0..4', cModeFree: 'Free mode',
+      cPickWalk: 'Pet walks to item', cPickInstant: 'Instant pickup',
+      cCmdHint: 'In-game commands:',
+      cThTier: 'Tier', cThThresh: 'Threshold (Pet Value / Owned)', cThRange: 'Range', cThSpeed: 'Speed', cThCats: 'Loot Categories',
+      cTierNames: ['Tier 0 (no pet)', 'Tier 1 (any pet)', 'Tier 2 (medium)', 'Tier 3 (rare)', 'Tier 4 (uber)'],
+      cCats: {
+        gold: 'Gold', basic_currency: 'Basic Currency', splinters: 'Splinters', essences: 'Essences',
+        divination_cards: 'Div. Cards', scarabs: 'Scarabs', fragments: 'Fragments',
+        special_currency: 'Fossils/Oils/Cat.', maps: 'Maps', uniques: 'Uniques', rare_jewels: 'Rare Jewels'
+      },
+      cAccLabel: 'Your account:', cAccRefresh: 'Refresh', cNoAccs: '— no accounts —',
+      cAllShort: 'All', cTotalShort: 'total',
+      cKpiCosm: 'Cosmetics', cKpiHo: 'Hideouts', cKpiPets: 'Pets', cKpiTier: 'Auto-Loot Tier',
+      cOnlineBadge: 'Online', cCollectionBadge: 'Collection est.',
+      cSourcesTitle: 'Progress by Source (click to filter)',
+      cSrcClear: 'Show all sources',
+      cGrpBosses: 'Bosses', cGrpLeagues: 'Leagues', cGrpMaps: 'Maps & Strongboxes',
+      cCatalogTitle: 'Where to Farm Catalog',
+      cSearchPh: 'Search by name, kind, or source...',
+      cFiltAll: 'All', cFiltOwned: 'Owned', cFiltMissing: 'Missing', cFiltPets: 'Pets only', cFiltHideouts: 'Hideouts only',
+      cThName: 'Name', cThKind: 'Kind', cThSource: 'Where to Farm', cThVal: 'Value', cThStatus: 'Status',
+      cOwned: 'Owned', cFree: 'Free', cLocked: 'Missing',
+      cPrev: '← Prev', cNext: 'Next →',
+      cPageInfo: (p, tp, tot) => `Page ${p} of ${tp} (${tot} matched)`,
+      cNoItems: 'No items match the current filters.',
+      cLoadingTracker: 'Loading collection tracker...',
+      cPetTierAll: 'All tiers',
+      cPetTierShort: ['', 'T1', 'T2', 'T3', 'T4'],
+      cPetTierFull: ['', 'Tier 1 · Common', 'Tier 2 · Medium', 'Tier 3 · Rare', 'Tier 4 · Uber'],
+      cPetLegendTitle: 'Pet Rarity & Auto-Loot Tiers',
+      cPetLegendAny: 'Any pet',
+      cPetLegendPrice: v => `value ≥ ${v}`,
+      cPetLegendOwned: n => `or ${n} pets`,
+      cPetLegendFree: 'Free mode: any equipped pet collects all configured categories',
+      cPetRangeSpeed: (r, s, inst) => `Range ${r} · ×${s}${inst ? ' · instant' : ''}`,
+    },
+  };
+
+  let lang = localStorage.getItem('bs_portal_lang') || localStorage.getItem('bs_lang') || 'ru';
+  const tr = (ru, en) => lang === 'ru' ? ru : en;
+  let activeTab = 'patchnotes';
+  let data = null;
+  // Challenges read-only state
+  let challengesPortalData = null;
+  let challengesPortalLoading = false;
+  let challengesPortalAcc = localStorage.getItem('bs_portal_ch_acc') || '';
+  let challengesPortalRot = '';
+  let challengesPortalDiff = '';
+
+  // Ladder & Build Inspector state
+  let ladderPortalData = null;
+  let ladderPortalLoading = false;
+  let ladderLeague = '';
+  let ladderClass = '';
+  let ladderSort = 'xp';
+  let ladderDir = 'desc';
+  let ladderQuery = '';
+  let ladderSearchTimer = null;
+  let ladderInspectChar = null;       // string | null
+  let ladderInspectSnap = 'live';     // 'live' | snapshotId
+  let ladderInspectData = null;       // { build, availableSnapshots }
+  let ladderInspectLoading = false;
+  let ladderSelectedItemIdx = 0;
+  let ladderModalTab = 'build';       // 'build' | 'stats'
+  let ladderStatsHideZeros = false;
+
+  const $ = id => document.getElementById(id);
+  const t = () => PT[lang] || PT.ru;
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const signed = (n, suf = '') => (n > 0 ? '+' : '') + n + suf;
+
+  // ---- Item icons: /api/portal/icon proxy-cache with built-in SVG placeholders ----
+  const ICO_SVG = {
+    item: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 9h6M9 13h6"/></svg>',
+    gem: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6 4h12l4 6-10 11L2 10z"/><path d="M2 10h20M9 4l3 17M15 4l-3 17"/></svg>',
+    currency: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg>',
+    unique: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg>',
+    weapon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 19l10-10M14 5h5v5M5 19l-1 1"/></svg>',
+    armour: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M5 5l4-2h6l4 2v6c0 5-3 8-7 10-4-2-7-5-7-10z"/></svg>',
+    jewel: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="14" r="6"/><path d="M9 5h6l-1 3h-4z"/></svg>',
+    flask: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 3h4M11 3v6l-5 9a2 2 0 002 3h8a2 2 0 002-3l-5-9V3"/></svg>',
+  };
+  const icoKindFor = (cls) => {
+    const c = String(cls || '').toLowerCase();
+    if (/flask/.test(c)) return 'flask';
+    if (/ring|amulet|belt|jewel|talisman/.test(c)) return 'jewel';
+    if (/bow|wand|sword|axe|mace|dagger|claw|sceptre|staff|quiver|shield|weapon/.test(c)) return 'weapon';
+    if (/helmet|glove|boot|body|armour/.test(c)) return 'armour';
+    return 'item';
+  };
+  const icoFallback = (kind, cls) =>
+    `<span class="bs-ico bs-ico-fallback ${esc(cls || '')}" aria-hidden="true">${ICO_SVG[kind] || ICO_SVG.item}</span>`;
+  window.bsIconFail = function (img) {
+    const kind = img.dataset.kind || 'item';
+    const span = document.createElement('span');
+    span.className = img.className + ' bs-ico-fallback';
+    span.innerHTML = ICO_SVG[kind] || ICO_SVG.item;
+    img.replaceWith(span);
+  };
+  /** <img> for an iconArt path (lazy, cached) or an inline SVG placeholder when no art / load failure. */
+  const ico = (art, kind = 'item', cls = '') => {
+    const sz = cls.includes('xl') ? 64 : cls.includes('lg') ? 40 : cls.includes('sm') ? 22 : 28;
+    return art
+      ? `<img class="bs-ico ${esc(cls)}" width="${sz}" height="${sz}" data-kind="${esc(kind)}" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)">`
+      : icoFallback(kind, cls);
+  };
+
+  function showToast(msg, tone) {
+    if (typeof bsToast === 'function') {
+      bsToast(msg, tone);
+      return;
+    }
+    const el = $('pToast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    el.classList.add('show');
+    clearTimeout(showToast._tm);
+    showToast._tm = setTimeout(() => {
+      el.classList.remove('show');
+      el.classList.add('hidden');
+    }, 2600);
+  }
+
+  function portalTabs(language) {
+    const d = PT[language];
+    return [
+      ['patchnotes', patchI18N[language].title],
+      ['core', d.tabCore],
+      ['challenges', (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements')],
+      ['cosmetics', d.tabCosmetics],
+      ['filter', language === 'ru' ? 'Фильтр лута' : 'Loot Filter'],
+      ...typeof labyrinthMap === 'function' ? [['labyrinth', language === 'ru' ? 'Карта лабиринта' : 'Labyrinth Map']] : [],
+    ];
+  }
+
+  function renderTabs() {
+    $('pTabs').innerHTML = portalTabs(lang).map(([id, label]) => {
+      const selected = activeTab === id || (id === 'challenges' && activeTab === 'ladder');
+      return `<button class="portal-tab ${selected ? 'active' : ''}" data-ptab="${id}" aria-pressed="${selected}">${esc(label)}</button>`;
+    }).join('');
+    $('pTabs').querySelectorAll('[data-ptab]').forEach(btn => {
+      btn.onclick = () => {
+        const picked = btn.dataset.ptab;
+        const run = () => {
+          activeTab = picked === 'challenges' && data?.counts?.ladderEnabled !== false ? 'ladder' : picked;
+          renderTabs();
+          renderContent();
+        };
+        if (typeof withViewTransition === 'function') withViewTransition(run);
+        else run();
+      };
+    });
+  }
+
+  function renderContent() {
+    if (!data) return;
+    if (activeTab === 'labyrinth') return labyrinthMap($('pContent'), lang);
+    if (activeTab === 'filter') return filterStudio($('pContent'), lang, async (url, options) => {
+      const res = await fetch(url, options);
+      return { ok:res.ok, data:await res.json() };
+    });
+    if (activeTab === 'cosmetics') return mountCollection();
+    if (activeTab === 'patchnotes') return patchNotes.mount($('pContent'), lang, true, showToast, async (url, options) => {
+      const res = await fetch(url, options);
+      return { ok:res.ok, data:await res.json() };
+    });
+    let html = '';
+    if (activeTab === 'challenges') html = renderChallengesPortal();
+    else if (activeTab === 'ladder') html = renderLadderPortal();
+
+    if (['challenges', 'ladder'].includes(activeTab) && data.counts?.ladderEnabled !== false) {
+      const buttons = [['ladder', t().tabLadder], ['challenges', t().tabChallenges]].map(([key, label]) =>
+        `<button class="bs-subtab ${activeTab === key ? 'active' : ''}" data-player-view="${key}" aria-pressed="${activeTab === key}">${esc(label)}</button>`);
+      html = `<div class="bs-subtabs">${buttons.join('')}</div>` + html;
+    }
+    $('pContent').innerHTML = html;
+    $('pContent').querySelectorAll('[data-player-view]').forEach(btn => {
+      btn.onclick = () => {
+        const run = () => { activeTab = btn.dataset.playerView; renderContent(); };
+        if (typeof withViewTransition === 'function') withViewTransition(run);
+        else run();
+      };
+    });
+    if (activeTab === 'core') corePanel($('pContent'), lang, async (url, options) => {
+      try {
+        const response = await fetch(url, options);
+        return { ok: response.ok, data: await response.json() };
+      } catch { return { ok: false }; }
+    });
+    if (activeTab === 'challenges') bindChallengesPortalEvents();
+    if (activeTab === 'ladder') bindLadderPortalEvents();
+  }
+
+  let collectionAccount = '';
+
+  function collectionProgress(items) {
+    const totals = Array.from({ length: 4 }, () => ({ saved: 0, total: 0 }));
+    for (const item of items) {
+      if (item.free) continue;
+      for (const index of [0, item.category]) {
+        totals[index].total++;
+        if (item.saved) totals[index].saved++;
+      }
+    }
+    return totals;
+  }
+
+  function mountCollection() {
+    const d = t();
+    function mtxSvgForKind(kind) {
+      const k = String(kind || '').toLowerCase();
+      const wrap = (body, tone) => ({
+        tone,
+        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
+      });
+      if (k === 'pet') return wrap('<circle cx="7" cy="9" r="1.5"/><circle cx="12" cy="7" r="1.5"/><circle cx="17" cy="9" r="1.5"/><path d="M8 15.5c0-2 1.8-3.5 4-3.5s4 1.5 4 3.5c0 1.5-1.5 2.5-4 2.5s-4-1-4-2.5z"/>', 'ok');
+      if (k.includes('hideout')) return wrap('<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-7h6v7"/>', 'info');
+      if (k === 'portal') return wrap('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 4v2M12 18v2M4 12h2M18 12h2"/>', 'accent');
+      if (k.includes('weapon')) return wrap('<path d="M14.5 4.5l5 5L8 21H3v-5z"/><path d="M13 6l5 5"/>', 'accent');
+      if (k.includes('gem')) return wrap('<polygon points="6 4 18 4 21 9 12 20 3 9"/><path d="M3 9h18M9 4l3 16 3-16"/>', 'gem');
+      if (k.includes('flask')) return wrap('<path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/>', 'gem');
+      if (k.includes('armour') || k.includes('helmet') || k.includes('gloves') || k.includes('boots') || k.includes('footprint')) {
+        return wrap('<path d="M5 6l4-2h6l4 2v5c0 5-3 8-7 10-4-2-7-5-7-10z"/>', 'accent');
+      }
+      if (k.includes('ring') || k.includes('amulet') || k.includes('belt') || k.includes('jewel')) {
+        return wrap('<circle cx="12" cy="13" r="6"/><path d="M9 5h6l-1.5 3h-3z"/>', 'accent');
+      }
+      return wrap('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>', 'accent');
+    }
+    const root = document.createElement('div');
+    root.className = 'bs-page portal-mtx';
+    $('pContent').replaceChildren(root);
+    root.innerHTML = `<div class="mtx-hero">
+      <div class="mtx-hero-left">
+        <div class="mtx-acc-row">
+          <label class="mtx-acc-lbl">${d.cAccLabel} <select data-account></select></label>
+          <button class="btn" data-refresh>${d.cAccRefresh}</button>
+        </div>
+        <div class="mtx-summary" data-mtx-summary></div>
+      </div>
+      <div data-mode class="mtx-hero-right"></div>
+    </div><div data-results class="bs-page"></div>`;
+    const account = root.querySelector('[data-account]');
+    const refresh = root.querySelector('[data-refresh]');
+    const mode = root.querySelector('[data-mode]');
+    const summaryBar = root.querySelector('[data-mtx-summary]');
+    const results = root.querySelector('[data-results]');
+    const option = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
+    const kindName = kind => lang === 'ru' ? COSM_CATALOG_RU.itemKindMap[kind] || kind : kind;
+    const numFmt = n => Number(n || 0).toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US');
+
+    async function get(path) {
+      const response = await fetch('/api/portal/cosmetics/' + path, { cache: 'no-store' });
+      if (!response.ok) throw Error();
+      return response.json();
+    }
+
+    async function load(reloadAccounts) {
+      refresh.disabled = account.disabled = true;
+      mode.replaceChildren();
+      summaryBar.replaceChildren();
+      results.textContent = d.cLoadingTracker;
+      const stopSkel = typeof bsDelayedSkeleton === 'function' ? bsDelayedSkeleton(results, 'mtx') : () => {};
+      try {
+        if (reloadAccounts) {
+          const { accounts } = await get('accounts');
+          if (!root.isConnected) return;
+          account.innerHTML = accounts.map(name => option(name, name)).join('') || option('', d.cNoAccs);
+          if (accounts.includes(collectionAccount)) account.value = collectionAccount;
+        }
+        collectionAccount = account.value;
+        const snapshot = await get('tracker?view=collection&account=' + encodeURIComponent(collectionAccount));
+        if (!root.isConnected) return;
+        if (snapshot.account !== account.value) throw Error();
+        stopSkel();
+        render(snapshot);
+      } catch {
+        stopSkel();
+        results.textContent = d.loadErr;
+      } finally {
+        refresh.disabled = false;
+        account.disabled = !account.value;
+      }
+    }
+
+    function render({ items, dropsEnabled, petsEnabled, petTiers, progressionMode, freeMode }) {
+      const segLabels = [d.cAllShort, d.cKpiCosm, d.cKpiHo, d.cKpiPets];
+      const dotCls = ['mtx-dot-total', 'mtx-dot-cosm', 'mtx-dot-ho', 'mtx-dot-pets'];
+      for (const item of items) {
+        item.category = item.kind === 'Pet' ? 3 : item.kind === 'Hideout' ? 2 : 1;
+        item.search = `${item.name || ''} ${item.sourceLabel || ''}`.toLowerCase();
+      }
+      const totals = collectionProgress(items);
+      const sumParts = totals.map(({ saved, total }, idx) => {
+        const lbl = idx === 0 ? d.cTotalShort : segLabels[idx].toLowerCase();
+        const val = dropsEnabled && account.value ? `${numFmt(saved)} / ${numFmt(total)}` : numFmt(total);
+        return `<span class="mtx-sum-item"><i class="mtx-dot ${dotCls[idx]}" aria-hidden="true"></i><strong>${val}</strong> ${esc(lbl)}</span>`;
+      }).join('<span class="mtx-sum-sep" aria-hidden="true">·</span>');
+      const heroProgress = dropsEnabled && account.value
+        ? `<div class="mtx-hero-prog"><progress aria-label="${esc(d.cTotal)}" value="${totals[0].saved}" max="${totals[0].total || 1}"></progress></div>`
+        : '';
+      summaryBar.innerHTML = `<div class="mtx-sum-line">${sumParts}</div>${heroProgress}`;
+
+      mode.innerHTML = `<span class="mtx-mode-pill ${dropsEnabled ? 'is-on' : 'is-off'}">${esc(dropsEnabled ? d.cDropsOn : d.cDropsOff)}</span>`
+        + (!dropsEnabled ? `<span class="mtx-open-pill">${esc(d.cOpen)}</span>` : '')
+        + `<span class="mtx-mode-pill ${petsEnabled ? 'is-on' : ''}">${esc(petsEnabled ? d.cPetsOn : d.cPetsOff)}</span>`;
+
+      const statuses = !dropsEnabled ? option('available', d.cAvailable) : account.value
+        ? option('owned', d.cUnlocked) + option('missing', d.cMissing) : '';
+      let activeCat = 0;
+      let activePetTier = 0;
+      const petTierCounts = [0, 0, 0, 0, 0];
+      for (const it of items) {
+        if (it.category === 3 && it.petTier >= 1 && it.petTier <= 4) {
+          petTierCounts[0]++;
+          petTierCounts[it.petTier]++;
+        }
+      }
+      const tierInfoByNum = new Map((petTiers || []).map(t => [t.tier, t]));
+      const tierCatsText = t => (t?.categories || []).map(k => d.cCats?.[k] || k).join(', ');
+      const petTierButtons = [0, 1, 2, 3, 4].map(t => {
+        const lbl = t === 0 ? d.cPetTierAll : d.cPetTierShort[t];
+        return `<button type="button" class="mtx-tier-btn${t > 0 ? ' is-tier-' + t : ''}${t === 0 ? ' active' : ''}" data-mtx-tier="${t}" aria-pressed="${t === 0}"><span>${esc(lbl)}</span><span class="cnt">${numFmt(petTierCounts[t])}</span></button>`;
+      }).join('');
+      const legendItemsHtml = progressionMode === 'free' && freeMode
+        ? `<div class="mtx-pet-legend-item"><div class="mtx-pet-legend-head"><span class="pet-tier-badge is-tier-1">${esc(d.cPetTierFull[1])}</span><span class="mtx-card-price">${esc(d.cPetRangeSpeed(freeMode.range, freeMode.speedMultiplier, freeMode.allowInstant))}</span></div><div class="mtx-pet-legend-req">${esc(d.cPetLegendFree)}</div><div class="mtx-pet-legend-cats">${esc(tierCatsText(freeMode))}</div></div>`
+        : (petTiers || []).map(t => {
+            const reqParts = [];
+            if (t.minPetValue > 0) reqParts.push(d.cPetLegendPrice(t.minPetValue));
+            if (t.minOwnedPets > 0) reqParts.push(d.cPetLegendOwned(t.minOwnedPets));
+            const reqStr = reqParts.length ? reqParts.join(' · ') : d.cPetLegendAny;
+            return `<div class="mtx-pet-legend-item"><div class="mtx-pet-legend-head"><span class="pet-tier-badge is-tier-${t.tier}">${esc(d.cPetTierFull[t.tier] || ('T' + t.tier))}</span><span class="mtx-card-price">${esc(d.cPetRangeSpeed(t.range, t.speedMultiplier, t.allowInstant))}</span></div><div class="mtx-pet-legend-req">${esc(reqStr)}</div><div class="mtx-pet-legend-cats">${esc(tierCatsText(t))}</div></div>`;
+          }).join('');
+
+      const segButtons = segLabels.map((lbl, idx) =>
+        `<button type="button" class="mtx-seg-btn ${idx === 0 ? 'active' : ''}" data-mtx-cat="${idx}" aria-pressed="${idx === 0}"><span>${esc(lbl)}</span><span class="cnt">${numFmt(totals[idx].total)}</span></button>`
+      ).join('');
+      const searchSvg = '<svg class="mtx-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
+      results.innerHTML = `<div class="mtx-toolbar">
+          <div class="mtx-search-wrap">${searchSvg}<input type="search" class="mtx-search" aria-label="${d.cThName}" placeholder="${d.searchPh}"></div>
+          <div class="mtx-seg" role="group" aria-label="${d.cCategory}">${segButtons}</div>
+          <select data-kind aria-label="${d.cThKind}"></select>
+          <select data-status aria-label="${d.cThStatus}">${option('', d.cAllStatus) + statuses}</select>
+        </div>
+        <div class="mtx-pet-bar hidden" role="group" aria-label="${esc(d.cPetLegendTitle)}">${petTierButtons}</div>
+        <div class="mtx-pet-legend hidden">
+          <div class="mtx-pet-legend-title">${esc(d.cPetLegendTitle)}</div>
+          <div class="mtx-pet-legend-grid">${legendItemsHtml}</div>
+        </div>
+        <div class="mtx-row mtx-pager"><span aria-live="polite"></span>
+          <button class="btn" data-prev>${d.cPrev}</button><button class="btn" data-next>${d.cNext}</button>
+        </div>
+        <div class="mtx-list mtx-grid"></div>`;
+      const search = results.querySelector('.mtx-search');
+      const segBtns = results.querySelectorAll('[data-mtx-cat]');
+      const petBar = results.querySelector('.mtx-pet-bar');
+      const petLegend = results.querySelector('.mtx-pet-legend');
+      const tierBtns = results.querySelectorAll('[data-mtx-tier]');
+      const kind = results.querySelector('[data-kind]');
+      const status = results.querySelector('[data-status]');
+      const prev = results.querySelector('[data-prev]');
+      const next = results.querySelector('[data-next]');
+      const list = results.querySelector('.mtx-list');
+      const size = 60;
+      let matches, page;
+      const srcDisplay = item => {
+        const ru = lang === 'ru' ? COSM_CATALOG_RU : null;
+        return ru?.srcLabelMap?.[item.sourceLabel] || ru?.sourceNames?.[item.source] || item.sourceLabel || '';
+      };
+      function draw() {
+        const pages = Math.max(1, Math.ceil(matches.length / size));
+        prev.disabled = page === 1;
+        next.disabled = page === pages;
+        results.querySelector('[aria-live]').textContent = d.cPageInfo(page, pages, matches.length);
+        list.innerHTML = matches.slice((page - 1) * size, page * size).map(item => {
+          const statusLabel = !dropsEnabled ? d.cAvailable : item.free ? d.cFree :
+            !account.value ? d.cUnknown : item.saved ? d.cOwned : d.cLocked;
+          const marker = mtxSvgForKind(item.kind);
+          const isUnlocked = !dropsEnabled || item.free || item.saved;
+          const badgeHtml = !dropsEnabled
+            ? (item.free ? `<span class="mtx-st-pill is-free">${esc(d.cFree)}</span>` : '')
+            : `<span class="mtx-st-pill ${item.free ? 'is-free' : item.saved ? 'is-owned' : 'is-locked'}">${esc(statusLabel)}</span>`;
+          const isPetItem = item.category === 3 && item.petTier >= 1;
+          const tierObj = isPetItem ? tierInfoByNum.get(item.petTier) : null;
+          const tierTip = tierObj ? `${d.cPetTierFull[item.petTier]} · ${tierCatsText(tierObj)}` : (d.cPetTierFull[item.petTier] || '');
+          const petTierHtml = isPetItem
+            ? `<span class="pet-tier-badge is-tier-${item.petTier}" title="${esc(tierTip)}">${esc(d.cPetTierFull[item.petTier] || ('T' + item.petTier))}</span>`
+            : '';
+          const priceHtml = isPetItem && item.value > 0
+            ? `<span class="mtx-card-price">${numFmt(item.value)}</span>`
+            : '';
+          const srcTxt = srcDisplay(item);
+          const leagueHtml = isPetItem && srcTxt
+            ? `<div class="mtx-card-league" title="${esc(srcTxt)}">${esc(srcTxt)}</div>`
+            : '';
+          return `<article class="mtx-card ${isUnlocked ? 'is-open' : 'is-locked'}" title="${esc(statusLabel)}">
+            <span class="mtx-ico mtx-ico-${marker.tone}" aria-hidden="true">${marker.svg}</span>
+            <div class="mtx-card-body">
+              <div class="mtx-card-name" title="${esc(item.name)}">${esc(item.name)}</div>
+              <div class="mtx-card-meta"><span class="mtx-kind-tag">${esc(kindName(item.kind))}</span>${petTierHtml}${priceHtml}${badgeHtml}</div>
+              ${leagueHtml}
+            </div>
+          </article>`;
+        }).join('') || `<div class="mtx-empty">${esc(d.cNoItems)}</div>`;
+      }
+      function filter() {
+        const query = search.value.trim().toLowerCase();
+        const type = kind.value, state = status.value;
+        matches = items.filter(item => (!activeCat || item.category === activeCat)
+          && (!activePetTier || (item.category === 3 && item.petTier === activePetTier))
+          && (!type || type === item.kind)
+          && (!dropsEnabled || !state || (item.free || item.saved) === (state === 'owned'))
+          && item.search.includes(query));
+        page = 1;
+        draw();
+      }
+      function syncPetControls() {
+        const showPets = activeCat === 3 || activePetTier > 0;
+        petBar.classList.toggle('hidden', !showPets);
+        petLegend.classList.toggle('hidden', activeCat !== 3);
+      }
+      function updateCategory(nextCat) {
+        activeCat = nextCat;
+        if (activeCat !== 3) activePetTier = 0;
+        segBtns.forEach(btn => {
+          const isAct = Number(btn.dataset.mtxCat) === activeCat;
+          btn.classList.toggle('active', isAct);
+          btn.setAttribute('aria-pressed', String(isAct));
+        });
+        tierBtns.forEach(btn => {
+          const isAct = Number(btn.dataset.mtxTier) === activePetTier;
+          btn.classList.toggle('active', isAct);
+          btn.setAttribute('aria-pressed', String(isAct));
+        });
+        syncPetControls();
+        const kinds = [...new Set(items.filter(x => !activeCat || x.category === activeCat).map(x => x.kind))];
+        const prevKind = kind.value;
+        kind.innerHTML = option('', d.cAllKinds) + kinds.sort((a, b) => kindName(a).localeCompare(kindName(b), lang))
+          .map(k => option(k, kindName(k))).join('');
+        if (kinds.includes(prevKind)) kind.value = prevKind;
+        filter();
+      }
+      segBtns.forEach(btn => {
+        btn.onclick = () => updateCategory(Number(btn.dataset.mtxCat));
+      });
+      tierBtns.forEach(btn => {
+        btn.onclick = () => {
+          activePetTier = Number(btn.dataset.mtxTier);
+          tierBtns.forEach(b => {
+            const isAct = Number(b.dataset.mtxTier) === activePetTier;
+            b.classList.toggle('active', isAct);
+            b.setAttribute('aria-pressed', String(isAct));
+          });
+          syncPetControls();
+          filter();
+        };
+      });
+      search.oninput = kind.onchange = status.onchange = filter;
+      prev.onclick = () => { page--; draw(); };
+      next.onclick = () => { page++; draw(); };
+      updateCategory(0);
+    }
+    account.onchange = () => load(false);
+    refresh.onclick = () => load(true);
+    load(true);
+  }
+
+  function fetchPortalChallenges(force = false) {
+    if (challengesPortalLoading && !force) return;
+    challengesPortalLoading = true;
+    const params = new URLSearchParams();
+    if (challengesPortalAcc) params.set('account', challengesPortalAcc);
+    if (challengesPortalRot) params.set('rotation', challengesPortalRot);
+    fetch('/api/portal/challenges' + (params.toString() ? '?' + params.toString() : ''), { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(j => {
+        challengesPortalData = j || { enabled: false };
+        if (j?.selectedAccount && !challengesPortalAcc) {
+          challengesPortalAcc = j.selectedAccount;
+        }
+        challengesPortalLoading = false;
+        if (activeTab === 'challenges') renderContent();
+      })
+      .catch(() => {
+        challengesPortalData = { enabled: false };
+        challengesPortalLoading = false;
+        if (activeTab === 'challenges') renderContent();
+      });
+  }
+
+  function formatPortalRewardPill(r) {
+    const cls = r.type === 'mtx' ? 'r-mtx'
+      : r.type === 'unique' ? 'r-unique'
+      : r.type === 'gold' ? 'r-gold'
+      : 'r-currency';
+    const text = r.type === 'gold'
+      ? `${Number(r.amount || 0).toLocaleString()} ${tr('золота', 'Gold')}`
+      : r.type === 'mtx'
+        ? `MTX: ${r.label || r.target}`
+        : `${r.amount > 1 ? r.amount + '× ' : ''}${r.label || r.target}`;
+    const rIco = r.iconArt ? ico(r.iconArt, r.type === 'unique' ? 'unique' : 'currency', `sm ${r.type === 'unique' ? 'bs-ico-unique' : 'bs-ico-currency'}`) : '';
+    return `<span class="ch-reward-pill ${cls}">${rIco}${esc(text)}</span>`;
+  }
+
+  function renderChallengesPortal() {
+    const d = t();
+    if (!challengesPortalData) {
+      fetchPortalChallenges();
+      return `<div class="portal-empty">${esc(d.loading)}</div>`;
+    }
+    if (!challengesPortalData.enabled) {
+      return `<div class="portal-empty">${esc(d.chDisabled)}</div>`;
+    }
+
+    const pData = challengesPortalData;
+    const accs = pData.accounts || [];
+    const ps = pData.playerSummary;
+    const rots = pData.rotations || [];
+    const rotationName = name => {
+      const value = name || 'Постоянные';
+      const label = lang === 'en' ? value.replace(/^Постоянные$/, 'Permanent').replace(/^Ротация (\d+)$/, 'Rotation $1') : value;
+      return name === pData.activeRotation ? '★ ' + label : label;
+    };
+
+    const accOpts = accs.length === 0
+      ? `<option value="">${esc(d.cNoAccs)}</option>`
+      : accs.map(a => `<option value="${esc(a)}" ${(pData.selectedAccount || '') === a ? 'selected' : ''}>${esc(a)}</option>`).join('');
+
+    const kpiHtml = ps ? `
+      <div class="grid-4 u-mt-12">
+        <div class="kpi-tile">
+          <div class="kpi-lbl">${esc(d.chKpiDone)}</div>
+          <div class="kpi-val ok">${ps.completed} / ${pData.totalActive || 0}</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kpi-lbl">${esc(d.chKpiPts)}</div>
+          <div class="kpi-val accent">${ps.points} / ${pData.totalPoints || 0}</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kpi-lbl">${esc(d.chKpiClaim)}</div>
+          <div class="kpi-val ${ps.unclaimed > 0 ? 'warn' : 'u-muted'}">${ps.unclaimed}</div>
+        </div>
+        <div class="kpi-tile">
+          <div class="kpi-lbl">${esc(d.chKpiStats)}</div>
+          <div class="u-sm u-mt-4">
+            ${lang === 'en' ? 'Lvl' : 'Ур.'} ${ps.maxParagonLevel > 100 ? `100(+${ps.maxParagonLevel - 100})` : ps.maxLevel} · ${Number(ps.totalKills || 0).toLocaleString()} ${lang === 'en' ? 'kills' : 'уб.'} · ${ps.mapsCompleted || 0} ${lang === 'en' ? 'maps' : 'карт'} · ${lang === 'en' ? 'Delve' : 'Шахта'} ${ps.maxDelveDepth || 0}
+          </div>
+        </div>
+      </div>
+    ` : '';
+
+    const msList = pData.milestones || [];
+    const msHtml = msList.length === 0 ? '' : `
+      <div class="portal-card" style="margin-bottom:12px">
+        <div class="portal-card-hdr"><div class="portal-card-title">${esc(d.chMilestonesTitle)}</div></div>
+        <div class="ch-ms-strip">
+          ${msList.map(m => {
+            const title = lang === 'en' ? (m.titleEn || m.titleRu) : (m.titleRu || m.titleEn);
+            const pct = m.threshold > 0 ? Math.min(100, Math.round((m.progress || 0) * 100 / m.threshold)) : 0;
+            const badge = m.completed
+              ? (m.claimed ? `<span class="badge ok">${esc(d.chClaimedBadge)}</span>` : `<span class="badge ch-diff-hard">${esc(d.chWaitClaimBadge)}</span>`)
+              : `<span class="badge">${m.progress || 0} / ${m.threshold}</span>`;
+            return `<div class="ch-ms-card ${m.completed ? 'done' : ''}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                <strong style="font-size:13px">${esc(title)}</strong>
+                ${badge}
+              </div>
+              <div class="portal-bar"><div class="portal-bar-fill ${m.completed ? 'full' : ''}" style="width:${pct}%"></div></div>
+              <div class="ch-rewards-row">${(m.rewards || []).map(formatPortalRewardPill).join('')}</div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    const list = (pData.challenges || []).filter(c => {
+      if (challengesPortalDiff && c.difficulty !== challengesPortalDiff) return false;
+      return true;
+    });
+
+    const cardsHtml = list.length === 0
+      ? `<div class="portal-empty">${esc(d.cNoItems)}</div>`
+      : `<div class="ch-grid">${list.map(c => {
+          const title = lang === 'en' ? (c.titleEn || c.titleRu) : (c.titleRu || c.titleEn);
+          const desc = lang === 'en' ? (c.descriptionEn || c.descriptionRu) : (c.descriptionRu || c.descriptionEn);
+          const diffLbl = d.chDiff[c.difficulty] || c.difficulty;
+          const pct = c.targetValue > 0 ? Math.min(100, Math.round((c.progress || 0) * 100 / c.targetValue)) : 0;
+          const stateBadge = c.completed
+            ? (c.claimed ? `<span class="badge ok">${esc(d.chClaimedBadge)}</span>` : `<span class="badge ch-diff-hard">${esc(d.chWaitClaimBadge)}</span>`)
+            : `<span class="badge">${Number(c.progress || 0).toLocaleString()} / ${Number(c.targetValue || 1).toLocaleString()}</span>`;
+          return `<div class="ch-card ${c.completed ? 'done' : ''} ${c.status === 'archived' ? 'archived' : ''}">
+            <div class="ch-card-top">
+              <div>
+                <div class="ch-card-title">${esc(title)}</div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px">
+                  <span class="badge ch-diff-${esc(c.difficulty)}">${esc(diffLbl)} · ${esc(d.chPts(c.points))}</span>
+                  <span class="badge">${esc(rotationName(c.rotation))}</span>
+                  <span class="badge">${esc(d.chCompletedBy(c.completionPct ?? 0))}</span>
+                </div>
+              </div>
+              ${stateBadge}
+            </div>
+            ${desc ? `<div class="ch-card-desc">${esc(desc)}</div>` : ''}
+            <div class="portal-bar"><div class="portal-bar-fill ${c.completed ? 'full' : ''}" style="width:${pct}%"></div></div>
+            <div class="ch-rewards-row">${(c.rewards || []).map(formatPortalRewardPill).join('')}</div>
+          </div>`;
+        }).join('')}</div>`;
+
+    return `
+      <div class="portal-card" style="margin-bottom:12px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <label style="font-size:12.5px;color:var(--muted)">${esc(d.chAccLabel)}</label>
+            <select id="pChAccSelect" style="min-width:170px">${accOpts}</select>
+            <select id="pChRotSelect">
+              <option value="">${esc(d.chAllRot)}</option>
+              ${rots.map(r => `<option value="${esc(r)}" ${challengesPortalRot === r ? 'selected' : ''}>${esc(rotationName(r))}</option>`).join('')}
+            </select>
+            <select id="pChDiffSelect">
+              <option value="">${esc(d.chAllDiff)}</option>
+              ${['easy', 'medium', 'hard', 'uber'].map(k => `<option value="${k}" ${challengesPortalDiff === k ? 'selected' : ''}>${esc(d.chDiff[k])}</option>`).join('')}
+            </select>
+            <button type="button" class="btn-sm" id="pChRefreshBtn">${esc(d.chRefresh)}</button>
+          </div>
+          <div class="portal-cmd-grid" style="margin-top:0">
+            <span class="portal-cmd-chip">/challenges</span>
+            <span class="portal-cmd-chip">/claim</span>
+          </div>
+        </div>
+        <div style="font-size:12px;color:var(--muted);margin-top:6px">${esc(d.chCmdHint)}</div>
+        ${kpiHtml}
+      </div>
+      ${msHtml}
+      ${cardsHtml}
+    `;
+  }
+
+  function bindChallengesPortalEvents() {
+    const accSel = $('pChAccSelect');
+    if (accSel) accSel.onchange = () => {
+      challengesPortalAcc = accSel.value;
+      localStorage.setItem('bs_portal_ch_acc', challengesPortalAcc);
+      fetchPortalChallenges(true);
+    };
+    const rotSel = $('pChRotSelect');
+    if (rotSel) rotSel.onchange = () => {
+      challengesPortalRot = rotSel.value;
+      fetchPortalChallenges(true);
+    };
+    const diffSel = $('pChDiffSelect');
+    if (diffSel) diffSel.onchange = () => {
+      challengesPortalDiff = diffSel.value;
+      renderContent();
+    };
+    const refBtn = $('pChRefreshBtn');
+    if (refBtn) refBtn.onclick = () => fetchPortalChallenges(true);
+  }
+
+  // ---- LADDER & BUILD INSPECTOR (poe.ninja style + Time Machine + PoB Export) ----
+
+  function fetchPortalLadder(force = false) {
+    if (ladderPortalLoading && !force) return;
+    ladderPortalLoading = true;
+    const stopSkel = !ladderPortalData && activeTab === 'ladder' && typeof bsDelayedSkeleton === 'function'
+      ? bsDelayedSkeleton($('pContent'), 'ladder')
+      : () => {};
+    const params = new URLSearchParams();
+    if (ladderLeague) params.set('league', ladderLeague);
+    if (ladderClass) params.set('class', ladderClass);
+    if (ladderSort) params.set('sort', ladderSort);
+    if (ladderDir) params.set('dir', ladderDir);
+    if (ladderQuery) params.set('q', ladderQuery);
+
+    fetch('/api/portal/ladder' + (params.toString() ? '?' + params.toString() : ''), { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(j => {
+        stopSkel();
+        ladderPortalData = j || { enabled: false };
+        ladderPortalLoading = false;
+        if (activeTab === 'ladder') renderContent();
+      })
+      .catch(() => {
+        stopSkel();
+        ladderPortalData = { enabled: false };
+        ladderPortalLoading = false;
+        if (activeTab === 'ladder') renderContent();
+      });
+  }
+
+  function openLadderInspector(charName, snapId = 'live', resetTab = true) {
+    ladderInspectChar = charName;
+    ladderInspectSnap = snapId || 'live';
+    ladderInspectLoading = true;
+    ladderSelectedItemIdx = 0;
+    if (resetTab) ladderModalTab = 'build';
+    hidePdTip();
+    renderContent();
+    const skelHost = document.querySelector('#pLdModalBackdrop [data-bs-skel="character"]');
+    const stopSkel = skelHost && typeof bsDelayedSkeleton === 'function' ? bsDelayedSkeleton(skelHost, 'character') : () => {};
+
+    const params = new URLSearchParams({ name: charName, snapshot: ladderInspectSnap });
+    fetch('/api/portal/ladder/character?' + params.toString(), { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(j => {
+        stopSkel();
+        ladderInspectData = j && j.found ? j : null;
+        ladderInspectLoading = false;
+        if (activeTab === 'ladder') renderContent();
+      })
+      .catch(() => {
+        stopSkel();
+        ladderInspectData = null;
+        ladderInspectLoading = false;
+        if (activeTab === 'ladder') renderContent();
+      });
+  }
+
+  async function copyCharacterPob(charName, snapId = 'live') {
+    const d = t();
+    try {
+      const params = new URLSearchParams({ name: charName, snapshot: snapId || 'live' });
+      const r = await fetch('/api/portal/ladder/pob?' + params.toString(), { cache: 'no-store' });
+      if (!r.ok) { showToast(d.ldPobErr); return; }
+      const j = await r.json();
+      if (!j || !j.code) { showToast(d.ldPobErr); return; }
+      try {
+        await navigator.clipboard.writeText(j.code);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = j.code;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(d.ldPobCopied);
+    } catch {
+      showToast(d.ldPobErr);
+    }
+  }
+
+  function checkLadderCharacterCompatibility(charName, snapId = 'live') {
+    if (!charName || typeof corePanel?.queueCharacterCheck !== 'function') return;
+    ladderInspectChar = null;
+    ladderInspectData = null;
+    corePanel.queueCharacterCheck(charName, snapId || 'live');
+    activeTab = 'core';
+    renderTabs();
+    renderContent();
+  }
+
+  function renderLadderInspectorModal(d) {
+    if (!ladderInspectChar) return '';
+    const statsHtml = ladderInspectData ? characterStatsHtml(ladderInspectData.stats, lang, esc, { hideZeros: ladderStatsHideZeros }) : '';
+    return bsCharacterModalHtml({
+      charName: ladderInspectChar,
+      loading: ladderInspectLoading,
+      inspectData: ladderInspectData,
+      snapId: ladderInspectSnap,
+      modalTab: ladderModalTab,
+      selectedItemIdx: ladderSelectedItemIdx,
+      language: lang,
+      escape: esc,
+      icoFn: ico,
+      icoKindFn: icoKindFor,
+      statsHtml,
+      labels: {
+        close: d.ldClose,
+        loading: d.ldLoadingChar,
+        empty: d.ldNoChars,
+        tmLive: d.ldTmLive,
+        slotNames: d.ldSlotNames,
+      },
+      backdropId: 'pLdModalBackdrop',
+      closeBtnId: 'btnPLdClose',
+      checkBtnId: 'btnPLdCheckBuildModal',
+      pobBtnId: 'btnPLdCopyPobModal',
+    });
+  }
+
+  function renderLadderPortal() {
+    const d = t();
+    if (!ladderPortalData) {
+      fetchPortalLadder();
+      return `<div class="portal-empty">${esc(d.loading)}</div>`;
+    }
+    if (!ladderPortalData.enabled) {
+      return `<div class="portal-empty">${esc(d.ldDisabled)}</div>`;
+    }
+
+    const sum = ladderPortalData.summary || {};
+    const leagues = ladderPortalData.leagues || [];
+    const classes = ladderPortalData.classes || [];
+    const chars = ladderPortalData.characters || [];
+
+    const sortDefs = [
+      ['xp', d.ldSortXp],
+      ['kills', d.ldSortKills],
+      ['bosses', d.ldSortBosses],
+      ['deaths', d.ldSortDeaths],
+      ['playtime', d.ldSortPlaytime],
+      ['challenges', d.ldSortChallenges],
+      ['delve', d.ldSortDelve],
+      ['maps', d.ldSortMaps],
+    ];
+
+    const rowsHtml = chars.length === 0
+      ? `<div class="portal-empty">${esc(d.ldNoChars)}</div>`
+      : `<div class="ld-table-wrap"><table class="ld-table">
+          <thead><tr>
+            <th>${esc(d.ldThRank)}</th>
+            <th>${esc(d.ldThChar)}</th>
+            <th>${esc(d.ldThClass)}</th>
+            <th>${esc(d.ldThLvl)}</th>
+            <th>${esc(d.ldThSkill)}</th>
+            <th>${esc(d.ldThKills)}</th>
+            <th>${esc(d.ldThDeaths)}</th>
+            <th>${esc(d.ldThHours)}</th>
+            <th>${esc(d.ldThChal)}</th>
+            <th>${esc(d.ldThDelve)}</th>
+            <th>${esc(d.ldThSnaps)}</th>
+            <th></th>
+          </tr></thead>
+          <tbody>${chars.map(c => {
+            const rankCls = c.rank === 1 ? 'ld-rank-1' : c.rank === 2 ? 'ld-rank-2' : c.rank === 3 ? 'ld-rank-3' : '';
+            const lvlHtml = c.paragonLevel > 0
+              ? `<strong>${c.level}</strong> <span class="badge ok">+${c.paragonLevel}</span>`
+              : `<strong>${c.level}</strong>`;
+            return `<tr class="ld-row" data-ld-open="${esc(c.name)}">
+              <td class="${rankCls}">#${c.rank}</td>
+              <td class="ld-col-char">
+                ${c.isOnline ? '<span class="ld-online-dot" title="Online"></span>' : ''}
+                <strong>${esc(c.name)}</strong>${c.dead ? ' <span class="u-tone-danger u-xs">[RIP]</span>' : ''}
+                <div class="ld-sub">${esc(c.account)} · ${esc(c.league)}</div>
+              </td>
+              <td class="ld-col-class">${esc(c.ascendancyName || c.className)}${c.ascendancyName ? `<div class="ld-sub">${esc(c.className)}</div>` : ''}</td>
+              <td>${lvlHtml}</td>
+              <td class="ld-col-skill"><span class="bs-ico-row ld-skill-row">${c.mainSkill ? ico(c.mainSkillIcon, 'gem', 'bs-ico-gem sm') : ''}<span class="ld-skill-name">${esc(c.mainSkill || '—')}</span></span></td>
+              <td>${Number(c.totalKills || 0).toLocaleString()}</td>
+              <td>${Number(c.deaths || 0).toLocaleString()}</td>
+              <td>${esc(csFormatPlaytime(c.playtimeSeconds, lang))}</td>
+              <td>${c.challengesCompleted || 0} <span class="ld-sub-inline">(${c.challengesPoints || 0})</span></td>
+              <td>${c.delveDepth || 0}</td>
+              <td><span class="badge">${c.snapshotCount || 0}</span></td>
+              <td class="ld-actions-cell">
+                <div class="ld-actions">
+                  <button type="button" class="btn-sm primary" data-ld-inspect="${esc(c.name)}">${esc(d.ldInspectBtn)}</button>
+                  <button type="button" class="btn-sm" data-ld-check="${esc(c.name)}">${esc(d.ldCheckBuildBtn)}</button>
+                  <button type="button" class="btn-sm" data-ld-pob="${esc(c.name)}" title="${esc(d.ldCopyPob)}">${esc(d.ldPobShort)}</button>
+                </div>
+              </td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div>`;
+
+    return `
+      <div class="ld-kpi-grid">
+        <div class="kpi-tile"><div class="kpi-lbl">${esc(d.ldKpiPlayers)}</div><div class="kpi-val">${sum.totalCharacters || 0}</div></div>
+        <div class="kpi-tile"><div class="kpi-lbl">${esc(d.ldKpiOnline)}</div><div class="kpi-val ok">${sum.onlineCount || 0}</div></div>
+        <div class="kpi-tile"><div class="kpi-lbl">${esc(d.ldKpiKills)}</div><div class="kpi-val accent">${Number(sum.totalKills || 0).toLocaleString()}</div></div>
+        <div class="kpi-tile"><div class="kpi-lbl">${esc(d.ldKpiDeaths)}</div><div class="kpi-val danger">${Number(sum.totalDeaths || 0).toLocaleString()}</div></div>
+        <div class="kpi-tile"><div class="kpi-lbl">${esc(d.ldKpiSnaps)}</div><div class="kpi-val u-tone-info">${sum.totalSnapshotsCount ?? sum.snapshotGroupsCount ?? 0}</div></div>
+      </div>
+
+      <div class="portal-card" style="margin-bottom:12px">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <select id="pLdLeagueSel" style="min-width:150px">
+            <option value="">${esc(d.ldAllLeagues)}</option>
+            ${leagues.map(l => `<option value="${esc(l)}" ${ladderLeague === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}
+          </select>
+          <select id="pLdClassSel" style="min-width:170px">
+            <option value="">${esc(d.ldAllClasses)}</option>
+            ${classes.map(c => `<option value="${esc(c)}" ${ladderClass === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+          </select>
+          <input type="text" id="pLdSearchInput" style="flex:1;min-width:200px" placeholder="${esc(d.ldSearchPh)}" value="${esc(ladderQuery)}">
+          <button type="button" class="btn-sm" id="pLdRefreshBtn">${esc(d.chRefresh)}</button>
+        </div>
+        <div class="ld-sort-bar">
+          ${sortDefs.map(([k, lbl]) => `<button type="button" class="ld-sort-btn ${ladderSort === k ? 'active' : ''}" data-ld-sort="${k}">${esc(lbl)}${ladderSort === k ? (ladderDir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`).join('')}
+        </div>
+      </div>
+
+      <div class="portal-card">${rowsHtml}</div>
+      ${renderLadderInspectorModal(d)}
+    `;
+  }
+
+  function bindLadderPortalEvents() {
+    const lgSel = $('pLdLeagueSel');
+    if (lgSel) lgSel.onchange = () => { ladderLeague = lgSel.value; fetchPortalLadder(true); };
+    const clsSel = $('pLdClassSel');
+    if (clsSel) clsSel.onchange = () => { ladderClass = clsSel.value; fetchPortalLadder(true); };
+    const qInp = $('pLdSearchInput');
+    if (qInp) qInp.oninput = () => {
+      ladderQuery = qInp.value;
+      clearTimeout(ladderSearchTimer);
+      ladderSearchTimer = setTimeout(() => fetchPortalLadder(true), 220);
+    };
+    const refBtn = $('pLdRefreshBtn');
+    if (refBtn) refBtn.onclick = () => fetchPortalLadder(true);
+
+    document.querySelectorAll('[data-ld-sort]').forEach(btn => {
+      btn.onclick = () => {
+        const k = btn.dataset.ldSort;
+        if (ladderSort === k) ladderDir = ladderDir === 'desc' ? 'asc' : 'desc';
+        else { ladderSort = k; ladderDir = 'desc'; }
+        fetchPortalLadder(true);
+      };
+    });
+
+    document.querySelectorAll('[data-ld-open]').forEach(row => {
+      row.onclick = e => {
+        if (e.target.closest('button')) return;
+        openLadderInspector(row.dataset.ldOpen, 'live');
+      };
+    });
+    document.querySelectorAll('[data-ld-inspect]').forEach(btn => {
+      btn.onclick = e => { e.stopPropagation(); openLadderInspector(btn.dataset.ldInspect, 'live'); };
+    });
+    document.querySelectorAll('[data-ld-check]').forEach(btn => {
+      btn.onclick = e => {
+        e.stopPropagation();
+        checkLadderCharacterCompatibility(btn.dataset.ldCheck, 'live');
+      };
+    });
+    document.querySelectorAll('[data-ld-pob]').forEach(btn => {
+      btn.onclick = e => { e.stopPropagation(); copyCharacterPob(btn.dataset.ldPob, 'live'); };
+    });
+
+    const closeBtn = $('btnPLdClose');
+    if (closeBtn) closeBtn.onclick = () => { ladderInspectChar = null; ladderInspectData = null; renderContent(); };
+    const backdrop = $('pLdModalBackdrop');
+    if (backdrop) backdrop.onclick = e => {
+      if (e.target === backdrop) { ladderInspectChar = null; ladderInspectData = null; renderContent(); }
+    };
+    const checkModalBtn = $('btnPLdCheckBuildModal');
+    if (checkModalBtn) checkModalBtn.onclick = () => checkLadderCharacterCompatibility(ladderInspectChar, ladderInspectSnap);
+    const pobModalBtn = $('btnPLdCopyPobModal');
+    if (pobModalBtn) pobModalBtn.onclick = () => copyCharacterPob(ladderInspectChar, ladderInspectSnap);
+
+    document.querySelectorAll('[data-ld-mtab]').forEach(btn => {
+      btn.onclick = () => {
+        const run = () => { ladderModalTab = btn.dataset.ldMtab; hidePdTip(); renderContent(); };
+        if (typeof withViewTransition === 'function') withViewTransition(run);
+        else run();
+      };
+    });
+    const zBtn = document.querySelector('#pLdModalBackdrop [data-cs-zeros]');
+    if (zBtn) zBtn.onclick = () => { ladderStatsHideZeros = !ladderStatsHideZeros; renderContent(); };
+    document.querySelectorAll('[data-ld-snap]').forEach(btn => {
+      btn.onclick = () => openLadderInspector(ladderInspectChar, btn.dataset.ldSnap, false);
+    });
+    document.querySelectorAll('[data-ld-item-idx]').forEach(card => {
+      card.onclick = () => {
+        ladderSelectedItemIdx = Number(card.dataset.ldItemIdx);
+        hidePdTip();
+        renderContent();
+      };
+      if (!card.classList.contains('pd-slot')) {
+        card.onmouseenter = ev => showPdTip(Number(card.dataset.ldItemIdx), ev);
+        card.onmousemove = ev => movePdTip(ev);
+        card.onmouseleave = hidePdTip;
+      }
+    });
+  }
+
+  // ---- Instant floating PoE tooltip (with item art) for paper-doll slots ----
+  function hidePdTip() {
+    const el = document.getElementById('pdTipFloat');
+    if (el) el.remove();
+  }
+  function movePdTip(ev) {
+    const el = document.getElementById('pdTipFloat');
+    if (!el) return;
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let x = ev.clientX + 16, y = ev.clientY + 12;
+    if (x + w > window.innerWidth - 8) x = Math.max(8, ev.clientX - w - 16);
+    if (y + h > window.innerHeight - 8) y = Math.max(8, window.innerHeight - h - 8);
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+  }
+  function showPdTip(idx, ev) {
+    const it = ladderInspectData?.build?.equipment?.[idx];
+    if (!it) return;
+    hidePdTip();
+    const el = document.createElement('div');
+    el.id = 'pdTipFloat';
+    el.className = 'pd-tt-float';
+    el.innerHTML = bsRenderPoeTooltipHtml(it, t().ldSlotNames, ico, icoKindFor, tr, esc);
+    document.body.appendChild(el);
+    movePdTip(ev);
+  }
+
+  function applyStaticLabels() {
+    const d = t();
+    document.documentElement.lang = lang;
+    $('jumpTitle').textContent = tr('Быстрый переход', 'Quick navigation');
+    $('pFind').textContent = $('jumpTitle').textContent + ' · Ctrl+K';
+    $('pReadOnlyBadge').textContent = d.readOnly;
+    $('pLangBtn').textContent = lang === 'ru' ? 'RU ⇄ EN' : 'EN ⇄ RU';
+    if (data?.portal) {
+      $('pTitle').textContent = data.portal.title || 'LocalExile';
+      document.title = `${data.portal.title || 'LocalExile'} — Balance Studio`;
+      const w = $('pWelcome');
+      w.textContent = data.portal.welcome || '';
+      w.classList.toggle('hidden', !data.portal.welcome);
+    }
+  }
+
+  async function loadPortal() {
+    $('pContent').innerHTML = `<div class="portal-empty">${esc(t().loading)}</div>`;
+    try {
+      const r = await fetch('/api/portal/summary?view=header', { cache: 'no-store' });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      data = await r.json();
+      applyStaticLabels();
+      renderTabs();
+      renderContent();
+    } catch {
+      $('pContent').innerHTML = `<div class="portal-empty">${esc(t().loadErr)}</div>`;
+    }
+  }
+
+  document.addEventListener('keydown', event => {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.code !== 'KeyK') return;
+    event.preventDefault();
+    $('pFind').click();
+  });
+
+  function filterTabs() {
+    const query = $('jumpQuery').value.trim().toLowerCase().split(/\s+/);
+    const list = $('jumpList');
+    list.replaceChildren();
+    const alternate = new Map(portalTabs(lang === 'ru' ? 'en' : 'ru'));
+    const targets = portalTabs(lang).map(([id, label]) => [id, label, alternate.get(id) + (id === 'cosmetics' ? ' MTX' : '')]);
+    targets.push(['check', CORE_I18N[lang].check, CORE_I18N.ru.check + ' ' + CORE_I18N.en.check],
+      ['content', CORE_I18N[lang].content, CORE_I18N.ru.content + ' ' + CORE_I18N.en.content]);
+    if (data.counts?.ladderEnabled !== false)
+      targets.push(['ladder', t().tabLadder + ' · ' + tr('Статистика персонажа', 'Character statistics'),
+        'ладдер статистика персонажа ladder character statistics /bs_stats']);
+    for (const [key, label, alias] of targets) {
+      const text = [key, label, alias].join(' ').toLowerCase();
+      if (!query.every(word => text.includes(word))) continue;
+      const button = document.createElement('button');
+      button.className = 'btn';
+      button.textContent = label;
+      button.onclick = () => {
+        $('studioJump').close();
+        const core = key === 'check' || key === 'content';
+        activeTab = core ? 'core' : (key === 'challenges' && data.counts?.ladderEnabled !== false ? 'ladder' : key);
+        renderTabs();
+        renderContent();
+        if (core) document.querySelector('[data-core="' + key + '"]')?.click();
+        if (key === 'check') document.querySelector('.core-panel input')?.focus();
+        window.scrollTo(0, 0);
+      };
+      list.append(button);
+    }
+    if (!list.childElementCount) list.textContent = tr('Нет совпадений', 'No matches');
+    list.scrollTop = 0;
+  }
+  $('pFind').onclick = () => {
+    if (!data) return;
+    $('jumpQuery').value = '';
+    filterTabs();
+    $('studioJump').showModal();
+    $('jumpQuery').focus();
+  };
+  $('jumpClose').onclick = () => $('studioJump').close();
+  $('jumpQuery').oninput = filterTabs;
+  $('studioJump').onkeydown = event => {
+    const first = $('jumpList').firstElementChild;
+    if (event.key === 'Enter' && event.target === $('jumpQuery')) first?.click();
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    const current = $('jumpList').querySelector(':focus');
+    if (event.key === 'ArrowDown') (current?.nextElementSibling || first)?.focus();
+    else (current?.previousElementSibling || $('jumpList').lastElementChild)?.focus();
+  };
+
+  $('pLangBtn').onclick = () => {
+    lang = lang === 'ru' ? 'en' : 'ru';
+    localStorage.setItem('bs_portal_lang', lang);
+    applyStaticLabels();
+    renderTabs();
+    renderContent();
+  };
+
+  applyStaticLabels();
+  loadPortal();
+})();

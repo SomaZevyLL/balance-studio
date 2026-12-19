@@ -1,0 +1,1674 @@
+// ===== LOOT & WEIGHTS TAB =====
+let lootLoaded = false;
+let lootConfig = null;
+let lootProfileKeys = [
+  'normal', 'magic', 'rare', 'unique',
+  'map_boss', 'pinnacle_boss', 'uber_boss',
+  'rogue_exile', 'essence', 'tormented', 'league'
+];
+let lootCounts = { currency: 0, card: 0, scarab: 0, unique: 0 };
+let lootActiveSub = 'categories';
+let lootItemCat = 'currency';
+let lootCatalogItems = [];
+let lootCatalogTotal = 0;
+const lootSearchRequests = latestRequest();
+const lootTierRequests = latestRequest();
+let lootDangerMods = {};
+let lootTierPreviewData = null;
+
+const LOOT_UI_I18N = {
+  ru: {
+    subGlobal: 'Общие множители',
+    subMonsters: 'Монстры и сложность',
+    subItems: 'Отдельные предметы и источники',
+    lGQtyHlp: 'Общий множитель количества предметов (IIQ) для убийств монстров',
+    lGRarHlp: 'Общий множитель редкости предметов (IIR) для убийств монстров',
+    lGGoldHlp: 'Количество выпадающего золота с монстров',
+    lGMapsHlp: 'Частота выпадения карт Атласа и побочных зон',
+    lKCurrHlp: 'Валюта, сферы, осколки и катализаторы',
+    lKGemsHlp: 'Камни умений и камни поддержки',
+    lKFlasksHlp: 'Обычные, магические и особые флаконы',
+    lKEquipHlp: 'Броня, оружие и бижутерия всех редкостей',
+    lKCardsHlp: 'Гадальные карты в пуле локации',
+    lKScarabsHlp: 'Скарабы для устройства картоходца',
+    tiersFormulaHint: 'Порог базового веса (≤) × Множитель — быстрое усиление редких тиров без ручного перебора',
+    tierThreshLbl: 'Порог ≤',
+    tierMultLbl: 'Множитель ×',
+    itemsN: n => `${n} предм.`,
+    tierEmpty: 'Нет подходящих предметов',
+    colIiq: 'IIQ',
+    colIir: 'IIR',
+    colGold: 'Золото',
+    colMaps: 'Карты',
+    colCards: 'Гад. карты',
+    colScarabs: 'Скарабы',
+    baseBtn: 'Базовые',
+    resetGroupTip: 'Сбросить группу к 1.0',
+    editsN: n => `Правок: ${n}`,
+    baseVal: v => `База ${v}`,
+    resetParam: 'Сбросить',
+    thItem: 'Предмет',
+    thChance: 'Шанс и доля дропа',
+    thControl: 'Вес и управление',
+    liveTitle: 'Живой итог',
+    liveFormula: 'Глобальные × Профиль монстра × Бонус за аффиксы',
+    globalFormulaTitle: 'Как работают множители',
+    globalFormulaBody: 'Итог = Глобальный × Профиль монстра × Бонус за аффиксы. 1.0 — стандартная игра, 0 — отключить дроп.',
+    globalCmdHint: 'Проверка активных множителей в игре: /bs_loot_info'
+  },
+  en: {
+    subGlobal: 'Global Multipliers',
+    subMonsters: 'Monsters & Difficulty',
+    subItems: 'Individual Items & Sources',
+    lGQtyHlp: 'Global item quantity (IIQ) multiplier for monster kills',
+    lGRarHlp: 'Global item rarity (IIR) multiplier for monster kills',
+    lGGoldHlp: 'Amount of gold dropped by monsters',
+    lGMapsHlp: 'Drop rate of Atlas and side-area maps',
+    lKCurrHlp: 'Orbs, shards, fossils, essences and catalysts',
+    lKGemsHlp: 'Active skill and support gems',
+    lKFlasksHlp: 'Life, mana, hybrid and utility flasks',
+    lKEquipHlp: 'Armour, weapons and jewellery of all rarities',
+    lKCardsHlp: 'Divination cards in the area drop pool',
+    lKScarabsHlp: 'Scarabs for the map device',
+    tiersFormulaHint: 'Base weight threshold (≤) × Multiplier — boost rare tiers without editing items one by one',
+    tierThreshLbl: 'Threshold ≤',
+    tierMultLbl: 'Multiplier ×',
+    itemsN: n => `${n} items`,
+    tierEmpty: 'No matching items',
+    colIiq: 'IIQ',
+    colIir: 'IIR',
+    colGold: 'Gold',
+    colMaps: 'Maps',
+    colCards: 'Cards',
+    colScarabs: 'Scarabs',
+    baseBtn: 'Default',
+    resetGroupTip: 'Reset group to 1.0',
+    editsN: n => `Edits: ${n}`,
+    baseVal: v => `Base ${v}`,
+    resetParam: 'Reset',
+    thItem: 'Item',
+    thChance: 'Drop Chance & Share',
+    thControl: 'Weight & Actions',
+    liveTitle: 'Live Summary',
+    liveFormula: 'Global × Monster Profile × Affix Bonus',
+    globalFormulaTitle: 'How multipliers stack',
+    globalFormulaBody: 'Final = Global × Monster profile × Affix bonus. 1.0 is vanilla, 0 disables drops.',
+    globalCmdHint: 'Check active multipliers in-game: /bs_loot_info'
+  }
+};
+
+function LTU() { return LOOT_UI_I18N[lang] || LOOT_UI_I18N.ru; }
+
+const lootSvg = body => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const LOOT_SVG = {
+  base: lootSvg('<circle cx="12" cy="12" r="8"/><path d="M9 12h6M12 9v6"/>'),
+  bosses: lootSvg('<path d="M12 3l3 5 5 1-3.5 4 .5 5-5-2.5L7 18l.5-5L4 9l5-1z"/>'),
+  special: lootSvg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>'),
+  affix: lootSvg('<polygon points="12 2 19 8 16 20 8 20 5 8"/><path d="M12 2v18M5 8h14"/>'),
+  chests: lootSvg('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M7 8V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"/><circle cx="12" cy="14" r="1.5"/>'),
+  global: lootSvg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
+  kinds: lootSvg('<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="13" width="7" height="7" rx="1.5"/><rect x="14" y="13" width="7" height="7" rx="1.5"/>'),
+  tiers: lootSvg('<polygon points="12 3 21 8.5 12 14 3 8.5"/><polyline points="3 13.5 12 19 21 13.5"/><polyline points="3 17.5 12 22 21 17.5"/>'),
+  currency: lootSvg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'),
+  card: lootSvg('<rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9.5 9h5M9.5 12.5h5M9.5 16h3"/>'),
+  scarab: lootSvg('<ellipse cx="12" cy="13" rx="5" ry="6.5"/><path d="M12 6.5V4M8 9l-3-2M16 9l3-2M7 14H4M20 14h-3M8.5 18l-2.5 2M15.5 18l2.5 2"/>'),
+  unique: lootSvg('<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>'),
+  sim: lootSvg('<polygon points="6 4 20 12 6 20 6 4"/>'),
+  info: lootSvg('<circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>')
+};
+
+const LOOT_CURRENCY_ART = {
+  'mirror of kalandra': 'Art/2DItems/Currency/CurrencyDuplicate',
+  'mirror shard': 'Art/2DItems/Currency/MirrorShard',
+  'divine orb': 'Art/2DItems/Currency/CurrencyModValues',
+  'exalted orb': 'Art/2DItems/Currency/CurrencyAddModToRare',
+  'chaos orb': 'Art/2DItems/Currency/CurrencyRerollRare',
+  'sacred orb': 'Art/2DItems/Currency/SacredOrb',
+  'vaal orb': 'Art/2DItems/Currency/CurrencyVaal',
+  'regal orb': 'Art/2DItems/Currency/CurrencyUpgradeMagicToRare',
+  'orb of alchemy': 'Art/2DItems/Currency/CurrencyUpgradeToRare',
+  'orb of scouring': 'Art/2DItems/Currency/CurrencyConvertToNormal',
+  'orb of regret': 'Art/2DItems/Currency/CurrencyPassiveSkillRefund',
+  'orb of unmaking': 'Art/2DItems/Currency/RegretOrb',
+  'orb of annulment': 'Art/2DItems/Currency/AnnullOrb',
+  'orb of chance': 'Art/2DItems/Currency/CurrencyUpgradeRandomly',
+  'orb of alteration': 'Art/2DItems/Currency/CurrencyRerollMagic',
+  'orb of augmentation': 'Art/2DItems/Currency/CurrencyAddModToMagic',
+  'orb of transmutation': 'Art/2DItems/Currency/CurrencyUpgradeToMagic',
+  'orb of fusing': 'Art/2DItems/Currency/CurrencyRerollSocketLinks',
+  'chromatic orb': 'Art/2DItems/Currency/CurrencyRerollSocketColours',
+  "jeweller's orb": 'Art/2DItems/Currency/CurrencyRerollSocketNumbers',
+  'blessed orb': 'Art/2DItems/Currency/CurrencyImplicitMod',
+  "gemcutter's prism": 'Art/2DItems/Currency/CurrencyGemQuality',
+  "cartographer's chisel": 'Art/2DItems/Currency/CurrencyMapQuality',
+  "glassblower's bauble": 'Art/2DItems/Currency/CurrencyFlaskQuality',
+  "blacksmith's whetstone": 'Art/2DItems/Currency/CurrencyWeaponQuality',
+  "armourer's scrap": 'Art/2DItems/Currency/CurrencyArmourQuality',
+  'scroll of wisdom': 'Art/2DItems/Currency/CurrencyIdentification',
+  'portal scroll': 'Art/2DItems/Currency/CurrencyPortal',
+  'stacked deck': 'Art/2DItems/Divination/Deck',
+  'instilling orb': 'Art/2DItems/Currency/Expedition/FlaskInjector',
+  'enkindling orb': 'Art/2DItems/Currency/Expedition/FlaskPlate',
+  'orb of binding': 'Art/2DItems/Currency/BindingOrb',
+  'orb of horizons': 'Art/2DItems/Currency/HorizonOrb',
+  "engineer's orb": 'Art/2DItems/Currency/EngineersOrb',
+  'ancient orb': 'Art/2DItems/Currency/AncientOrb',
+  "harbinger's orb": 'Art/2DItems/Currency/HarbingerOrb',
+  'fracturing orb': 'Art/2DItems/Currency/FracturingOrbCombined',
+  "awakener's orb": 'Art/2DItems/Currency/TransferOrb',
+  'orb of dominance': 'Art/2DItems/Currency/MavenOrb',
+  "hinekora's lock": 'Art/2DItems/Currency/HinekorasLock',
+  'gold': 'Art/2DItems/Currency/Ruthless/CoinPileTier2'
+};
+
+const LOOT_SCARAB_ART = {
+  abyss: 'Art/2DItems/Currency/Scarabs/LesserScarabAbyss',
+  ambush: 'Art/2DItems/Currency/Scarabs/LesserScarabStrongboxes',
+  anarchy: 'Art/2DItems/Currency/Scarabs/LesserScarabAnarchy',
+  bestiary: 'Art/2DItems/Currency/Scarabs/LesserScarabBeasts',
+  betrayal: 'Art/2DItems/Currency/Scarabs/LesserScarabBetrayal',
+  beyond: 'Art/2DItems/Currency/Scarabs/LesserScarabBeyond',
+  blight: 'Art/2DItems/Currency/Scarabs/LesserScarabBlight',
+  breach: 'Art/2DItems/Currency/Scarabs/AltLesserScarabBreach',
+  cartography: 'Art/2DItems/Currency/Scarabs/GreaterScarabMaps',
+  delirium: 'Art/2DItems/Currency/Scarabs/LesserScarabDelirium',
+  divination: 'Art/2DItems/Currency/Scarabs/GreaterScarabDivination',
+  domination: 'Art/2DItems/Currency/Scarabs/LesserScarabDomination',
+  essence: 'Art/2DItems/Currency/Scarabs/LesserScarabEssence',
+  expedition: 'Art/2DItems/Currency/Scarabs/LesserScarabExpedition',
+  harbinger: 'Art/2DItems/Currency/Scarabs/LesserScarabHarbingers',
+  harvest: 'Art/2DItems/Currency/Scarabs/LesserScarabHarvest',
+  horned: 'Art/2DItems/Currency/Scarabs/SuperScarab4',
+  incursion: 'Art/2DItems/Currency/Scarabs/LesserScarabIncursion',
+  influencing: 'Art/2DItems/Currency/Scarabs/GreaterScarabElder',
+  kalguuran: 'Art/2DItems/Currency/Scarabs/LesserScarabSettlers',
+  legion: 'Art/2DItems/Currency/Scarabs/LesserScarabLegion',
+  ritual: 'Art/2DItems/Currency/Scarabs/GreaterScarabRitual',
+  sulphite: 'Art/2DItems/Currency/Scarabs/LesserScarabSulphite',
+  titanic: 'Art/2DItems/Currency/Scarabs/LesserScarabUnique',
+  torment: 'Art/2DItems/Currency/Scarabs/LesserScarabTorment',
+  trarthan: 'Art/2DItems/Currency/Scarabs/LesserScarabMercenaries',
+  ultimatum: 'Art/2DItems/Currency/Scarabs/LesserScarabUltimatum'
+};
+
+let lootUniqueArtMap = null;
+let lootUniqueArtPromise = null;
+
+function ensureLootUniqueArtMap() {
+  if (lootUniqueArtMap) return Promise.resolve(lootUniqueArtMap);
+  if (typeof gambaUniqueArtMap !== 'undefined' && gambaUniqueArtMap instanceof Map && gambaUniqueArtMap.size) {
+    lootUniqueArtMap = gambaUniqueArtMap;
+    return Promise.resolve(lootUniqueArtMap);
+  }
+  if (typeof allUniques !== 'undefined' && Array.isArray(allUniques) && allUniques.length) {
+    lootUniqueArtMap = new Map();
+    for (const u of allUniques) {
+      if (u?.name && u?.iconArt) lootUniqueArtMap.set(u.name.toLowerCase(), u.iconArt);
+    }
+    return Promise.resolve(lootUniqueArtMap);
+  }
+  if (!lootUniqueArtPromise) {
+    lootUniqueArtPromise = apiRequest('/api/uniques').then(res => {
+      lootUniqueArtMap = new Map();
+      if (res.ok && Array.isArray(res.data?.uniques)) {
+        for (const u of res.data.uniques) {
+          if (u?.name && u?.iconArt) lootUniqueArtMap.set(u.name.toLowerCase(), u.iconArt);
+        }
+        if (lootLoaded && lootItemCat === 'unique') renderLootCatalogList();
+      }
+      return lootUniqueArtMap;
+    }).finally(() => {
+      lootUniqueArtPromise = null;
+    });
+  }
+  return lootUniqueArtPromise;
+}
+
+function lootResolveItemArt(category, name, id) {
+  const low = String(name || '').toLowerCase();
+  if (category === 'unique') {
+    if (lootUniqueArtMap?.has(low)) return lootUniqueArtMap.get(low);
+    if (typeof gambaUniqueArtMap !== 'undefined' && gambaUniqueArtMap instanceof Map && gambaUniqueArtMap.has(low)) {
+      return gambaUniqueArtMap.get(low);
+    }
+    return '';
+  }
+  if (category === 'card') return 'Art/2DItems/Divination/InventoryIcon';
+  if (category === 'scarab') {
+    const firstWord = low.split(/\s+/)[0];
+    if (LOOT_SCARAB_ART[firstWord]) return LOOT_SCARAB_ART[firstWord];
+    for (const [k, v] of Object.entries(LOOT_SCARAB_ART)) {
+      if (low.includes(k)) return v;
+    }
+    return 'Art/2DItems/Currency/Scarabs/AltLesserScarabMisc';
+  }
+  if (category === 'currency' || category === 'gold') {
+    if (LOOT_CURRENCY_ART[low]) return LOOT_CURRENCY_ART[low];
+    const idStr = String(id || '');
+    if (/DeliriumOrb/i.test(idStr) || /delirium orb/i.test(low)) return 'Art/2DItems/Currency/Delirium/DeliriumOrbCurrency';
+    if (/Fossil/i.test(idStr) || /fossil/i.test(low)) return 'Art/2DItems/Currency/Delve/LucentFossil';
+    if (/Essence/i.test(idStr) || /essence/i.test(low)) return 'Art/2DItems/Currency/Essence/Greed1';
+    if (/Splinter/i.test(low)) return 'Art/2DItems/Currency/Breach/BreachShardChaos';
+    if (/Catalyst/i.test(low)) return 'Art/2DItems/Currency/Catalysts/TurbulentCatalyst';
+    if (/Oil/i.test(low)) return 'Art/2DItems/Currency/Oils/GoldenOil';
+    return 'Art/2DItems/Currency/CurrencyRerollRare';
+  }
+  return '';
+}
+
+function lootRowIconHtml(category, item, size = 32) {
+  const cat = category === 'unique' ? 'unique' : category === 'card' ? 'card' : category === 'scarab' ? 'scarab' : 'currency';
+  const kind = cat === 'card' ? 'cards' : cat === 'unique' ? 'unique' : cat === 'currency' ? 'currency' : 'item';
+  const frameCls = cat === 'unique' ? 'is-unique' : 'is-currency';
+  const art = lootResolveItemArt(cat, item?.name, item?.id);
+  if (!art) {
+    const svg = cat === 'scarab' ? LOOT_SVG.scarab : (BS_ICO_SVG[kind] || BS_ICO_SVG.item);
+    return `<span class="loot-ico-frame ${frameCls}" aria-hidden="true"><span class="loot-ico-img bs-ico-fallback">${svg}</span></span>`;
+  }
+  return `<span class="loot-ico-frame ${frameCls}"><img class="loot-ico-img" width="${size}" height="${size}" data-kind="${kind}" loading="lazy" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(art)}&v=3" onerror="bsIconFail(this)"></span>`;
+}
+
+function injectLootStaticIcons() {
+  document.querySelectorAll('#groupLoot [data-loot-ico]').forEach(el => {
+    const key = el.dataset.lootIco;
+    el.innerHTML = LOOT_SVG[key] || LOOT_SVG.global;
+  });
+}
+
+const PROFILE_GROUPS = [
+  { id: 'base', cardId: 'lootCardGrpBase', icon: 'base', titleKey: 'lGrpBase', keys: ['normal', 'magic', 'rare', 'unique'] },
+  { id: 'bosses', cardId: 'lootCardGrpBosses', icon: 'bosses', titleKey: 'lGrpBosses', keys: ['map_boss', 'pinnacle_boss', 'uber_boss'] },
+  { id: 'special', cardId: 'lootCardGrpSpecial', icon: 'special', titleKey: 'lGrpSpecial', keys: ['rogue_exile', 'essence', 'tormented', 'league'] }
+];
+
+const PROFILE_LABEL_MAP = {
+  normal: 'pmNormal', magic: 'pmMagic', rare: 'pmRare', unique: 'pmUnique',
+  map_boss: 'pmMapBoss', pinnacle_boss: 'pmPinnacle', uber_boss: 'pmUber',
+  rogue_exile: 'pmExile', essence: 'pmEssence', tormented: 'pmTorment', league: 'pmLeague'
+};
+
+const POPULAR_DANGER_MODS = [
+  { pattern: 'SoulEater', ru: 'Пожиратель душ (Soul Eater)', en: 'Soul Eater' },
+  { pattern: 'Haste', ru: 'Ускорение (Hasted)', en: 'Hasted' },
+  { pattern: 'Crit', ru: 'Критический урон (Crit)', en: 'Crit' },
+  { pattern: 'EmpoweredElements', ru: 'Усиление стихий (Empowered Elements)', en: 'Empowered Elements' },
+  { pattern: 'ManaSiphoner', ru: 'Похититель маны (Mana Siphoner)', en: 'Mana Siphoner' },
+  { pattern: 'Consecrat', ru: 'Освящённая земля (Consecrator)', en: 'Consecrator' },
+  { pattern: 'TemporalBubble', ru: 'Временной пузырь (Temporal Bubble)', en: 'Temporal Bubble' },
+  { pattern: 'ProximityShield', ru: 'Щит близости (Proximity Shield)', en: 'Proximity Shield' }
+];
+
+const lootItemDrafts = new Map();
+const lootUniqueDrafts = new Map();
+
+function applyLangLoot() {
+  const t = T();
+  const ltu = LTU();
+  injectLootStaticIcons();
+
+  $('lblLootTitle').textContent = t.lTitle;
+  $('hlpLootIntro').textContent = t.lIntro;
+  $('btnSaveLoot').textContent = t.lSave;
+  $('btnResetLoot').textContent = t.lReset;
+  $('lSubCategories').textContent = ltu.subGlobal;
+  $('lSubMonsters').textContent = ltu.subMonsters;
+  $('lSubItems').textContent = ltu.subItems;
+
+  // Sub 1
+  $('lblLootCalcTitle').textContent = ltu.liveTitle;
+  $('lblLootCalcFormula').textContent = ltu.liveFormula;
+  $('lblLootProfilesTitle').textContent = t.lProfilesTitle;
+  $('hlpLootProfiles').textContent = t.lProfilesHlp;
+  $('lblLootGlobalFormulaTitle').textContent = ltu.globalFormulaTitle;
+  $('hlpLootGlobalFormula').textContent = ltu.globalFormulaBody;
+  $('hlpLootGlobalCmd').textContent = ltu.globalCmdHint;
+
+  $('lblLootAffixTitle').textContent = t.lAffixTitle;
+  $('lblLootAffixEnabled').textContent = t.lAffixEnabled;
+  $('lblLAffixMin').textContent = t.lAffixMin;
+  $('hlpLAffixMin').textContent = t.lAffixMinHlp;
+  $('lblLAffixIiq').textContent = t.lAffixIiq;
+  $('lblLAffixIir').textContent = t.lAffixIir;
+  $('lblLAffixGold').textContent = t.lAffixGold;
+  $('lblLAffixCards').textContent = t.lAffixCards;
+  $('lblLAffixScarabs').textContent = t.lAffixScarabs;
+  $('lblLDangerTitle').textContent = t.lDangerTitle;
+  $('hlpLDanger').textContent = t.lDangerHlp;
+  $('lDangerPattern').placeholder = t.lDangerPh;
+  $('lblLDangerMult').textContent = t.lDangerMultLbl;
+  $('lDangerMult').title = t.lDangerMultTip;
+  $('btnAddDangerMod').textContent = t.lAddDanger;
+
+  $('lblLootChestsTitle').textContent = t.lChestsTitle;
+  $('hlpLootChests').textContent = t.lChestsHlp;
+
+  document.querySelectorAll('#lootAffixParams [data-base-for]').forEach(el => {
+    const id = el.dataset.baseFor;
+    el.textContent = id === 'lAffixMin' ? ltu.baseVal(0) : ltu.baseVal('0%');
+  });
+  document.querySelectorAll('#lootAffixParams [data-affix-reset]').forEach(btn => {
+    btn.title = ltu.resetParam;
+    btn.setAttribute('aria-label', ltu.resetParam);
+  });
+
+  // Sub 1 (Global Multipliers & Tiers)
+  $('lblLCatGlobalTitle').textContent = t.lCatGlobalTitle;
+  $('hlpLCatGlobal').textContent = t.lCatGlobalHlp;
+  $('lblLCatKindsTitle').textContent = t.lCatKindsTitle;
+  $('hlpLCatKinds').textContent = t.lCatKindsHlp;
+  $('lblLTiersTitle').textContent = t.lTiersTitle;
+  $('hlpLTiers').textContent = ltu.tiersFormulaHint;
+  $('lblLTierRareCurr').textContent = t.lTierRareCurr;
+  $('lblLTierRareCard').textContent = t.lTierRareCard;
+  $('lblLTierRareScarab').textContent = t.lTierRareScarab;
+  $('lblLTierRareUnique').textContent = t.lTierRareUnique;
+  document.querySelectorAll('#lootSubCategories [data-tier-lbl="thresh"]').forEach(el => { el.textContent = ltu.tierThreshLbl; });
+  document.querySelectorAll('#lootSubCategories [data-tier-lbl="mult"]').forEach(el => { el.textContent = ltu.tierMultLbl; });
+  document.querySelectorAll('#lootSubCategories [data-tier-base]').forEach(el => { el.textContent = ltu.baseVal('1×'); });
+  ['lTierCurrThresh', 'lTierCardThresh', 'lTierScarabThresh', 'lTierUniqThresh']
+    .forEach(id => { $(id).title = t.lTierThreshTip; });
+  ['lTierCurrMult', 'lTierCardMult', 'lTierScarabMult', 'lTierUniqMult']
+    .forEach(id => { $(id).title = t.lTierMultTip; });
+  document.querySelectorAll('#lootSubCategories [data-tier-reset]').forEach(btn => {
+    btn.title = ltu.resetParam;
+    btn.setAttribute('aria-label', ltu.resetParam);
+  });
+
+  // Sub 3
+  $('lblLItemsTitle').textContent = t.lItemsTitle;
+  $('hlpLItems').textContent = t.lItemsHlp;
+  $('lootItemSearch').placeholder = t.lItemSearchPh;
+  $('lblLootOnlyDroppable').textContent = t.lOnlyDroppable;
+  $('lblLootOnlyModified').textContent = t.onlyMod;
+  $('lblLootShowIds').textContent = t.lShowIds;
+  $('optSortRare').textContent = t.lSortRare;
+  $('optSortCommon').textContent = t.lSortCommon;
+  $('optSortAlpha').textContent = t.lSortAlpha;
+  $('optSortMod').textContent = t.lSortMod;
+  $('lblLootZone').textContent = t.lZone;
+  $('lblLootZone').title = t.lZoneHlp;
+  renderLootZoneSwitch();
+
+  if (lootLoaded) {
+    PROFILE_GROUPS.forEach(grp => {
+      const card = $(grp.cardId);
+      if (!card) return;
+      const h3 = card.querySelector('.loot-card-heading h3');
+      if (h3) h3.textContent = t[grp.titleKey];
+      const hdrCols = card.querySelectorAll('.loot-prof-hdr span');
+      const colLabels = ['', ltu.colIiq, ltu.colIir, ltu.colGold, ltu.colMaps, ltu.colCards, ltu.colScarabs, ''];
+      hdrCols.forEach((span, idx) => { if (colLabels[idx] !== undefined) span.textContent = colLabels[idx]; });
+      card.querySelectorAll('[data-lp-row]').forEach(row => {
+        const key = row.dataset.lpRow;
+        const lbl = row.querySelector('.loot-prof-name');
+        if (lbl) lbl.textContent = t[PROFILE_LABEL_MAP[key]] || key;
+      });
+    });
+    for (const id of ['lootGlobalGrid', 'lootKindsGrid', 'lootChestsGrid']) {
+      $(id).querySelectorAll('label[for]').forEach(label => {
+        const key = label.htmlFor;
+        label.textContent = t[key];
+        if (label.hasAttribute('title')) label.title = t[key];
+        const helpText = t[key + 'Hlp'] || ltu[key + 'Hlp'] || '';
+        const help = $('fld_' + key)?.querySelector('.loot-rule-hint');
+        if (help) {
+          help.textContent = helpText;
+          help.title = helpText;
+        }
+      });
+      $(id).querySelectorAll('.loot-param-base').forEach(b => { b.textContent = ltu.baseVal('1×'); });
+      $(id).querySelectorAll('.loot-row-reset').forEach(b => {
+        b.title = ltu.resetParam;
+        b.setAttribute('aria-label', ltu.resetParam);
+      });
+    }
+    renderLootQuickDangerChips();
+    renderLootDangerMods();
+    renderTierPresets();
+    renderTierPreview();
+    renderLootCalculator();
+    updateLootCardBadges();
+    renderLootItemCatPills();
+    renderLootCatalogList();
+  }
+}
+
+async function loadLoot() {
+  const res = await apiRequest('/api/loot/config');
+  if (!res.ok) return;
+  const data = res.data;
+  lootConfig = data.config || {};
+  if (data.profileKeys) lootProfileKeys = data.profileKeys;
+  if (data.counts) lootCounts = data.counts;
+  lootLoaded = true;
+  fillLootInputs(lootConfig);
+  studioNav.baseline('loot');
+  renderLootItemCatPills();
+  await Promise.all([fetchLootCatalog(), fetchTierPreview()]);
+}
+
+function fillLootInputs(cfg) {
+  const aff = cfg.rareAffixScaling || {};
+  $('lAffixEnabled').checked = !!aff.enabled;
+  $('lAffixMin').value = aff.minAffixes ?? 0;
+  // Convert decimal fractions (0.15) to intuitive percents (15)
+  $('lAffixIiq').value = Math.round((aff.iiqPerAffix ?? 0) * 1000) / 10;
+  $('lAffixIir').value = Math.round((aff.iirPerAffix ?? 0) * 1000) / 10;
+  $('lAffixGold').value = Math.round((aff.goldPerAffix ?? 0) * 1000) / 10;
+  $('lAffixCards').value = Math.round((aff.cardsPerAffix ?? 0) * 1000) / 10;
+  $('lAffixScarabs').value = Math.round((aff.scarabsPerAffix ?? 0) * 1000) / 10;
+  lootDangerMods = { ...(aff.dangerousMods || {}) };
+
+  const tb = cfg.tierBoosts || {};
+  $('lTierCurrThresh').value = tb.rareCurrency?.maxBaseWeight ?? 5;
+  $('lTierCurrMult').value = tb.rareCurrency?.multiplier ?? 1;
+  $('lTierCardThresh').value = tb.rareCards?.maxBaseWeight ?? 100;
+  $('lTierCardMult').value = tb.rareCards?.multiplier ?? 1;
+  $('lTierScarabThresh').value = tb.rareScarabs?.maxBaseWeight ?? 100;
+  $('lTierScarabMult').value = tb.rareScarabs?.multiplier ?? 1;
+  $('lTierUniqThresh').value = tb.rareUniques?.maxBaseWeight ?? 0.02;
+  $('lTierUniqMult').value = tb.rareUniques?.multiplier ?? 1;
+
+  renderLootProfiles();
+  renderLootQuickDangerChips();
+  renderLootDangerMods();
+  renderLootChestsGrid();
+  renderLootGlobalAndKinds();
+  renderTierPresets();
+  updateTierHighlights();
+  renderLootCalculator();
+  updateLootCardBadges();
+}
+
+function buildLootSliderRowHtml(id, label, help, val, max = 100, sliderMax = 5) {
+  const ltu = LTU();
+  const isMod = Math.abs(val - 1.0) > 1e-6;
+  const clamped = Math.max(0, Math.min(sliderMax, Number.isFinite(Number(val)) ? Number(val) : 1));
+  return `<div class="loot-param-row ${isMod ? 'is-modified' : ''}" id="fld_${id}">
+    <div class="loot-param-info">
+      <label for="${id}" class="loot-param-lbl" title="${esc(label)}">${esc(label)}</label>
+      ${help ? `<div class="loot-rule-hint" title="${esc(help)}">${esc(help)}</div>` : ''}
+    </div>
+    <div class="loot-param-ctrl loot-param-ctrl-slider">
+      <input type="range" class="loot-slider" data-lrange="${id}" min="0" max="${sliderMax}" step="0.1" value="${clamped}" aria-label="${esc(label)}">
+      <input type="number" step="0.001" min="0" max="${max}" id="${id}" value="${val}" class="loot-mult-inp">
+      <span class="loot-param-base">${esc(ltu.baseVal('1×'))}</span>
+      <button type="button" class="btn sm loot-row-reset" data-lrow-reset="${id}" title="${esc(ltu.resetParam)}" aria-label="${esc(ltu.resetParam)}" ${isMod ? '' : 'hidden'}>↺</button>
+    </div>
+  </div>`;
+}
+
+function updateLootCardBadges() {
+  if (!lootLoaded) return;
+  const t = T();
+  const ltu = LTU();
+
+  const affixOn = !!$('lAffixEnabled')?.checked;
+  const affixCard = $('lootAffixCard');
+  if (affixCard) affixCard.classList.toggle('is-off', !affixOn);
+
+  const affixIds = ['lAffixMin', 'lAffixIiq', 'lAffixIir', 'lAffixGold', 'lAffixCards', 'lAffixScarabs'];
+  let affixFields = 0;
+  affixIds.forEach(id => {
+    const inp = $(id);
+    const v = Number(inp?.value ?? 0);
+    const changed = Number.isFinite(v) && Math.abs(v) > 1e-6;
+    if (changed && id !== 'lAffixMin') affixFields++;
+    const row = document.querySelector(`[data-affix-row="${id}"]`);
+    if (row) row.classList.toggle('is-modified', changed);
+    const rng = document.querySelector(`[data-affix-range="${id}"]`);
+    if (rng && Number.isFinite(v)) {
+      const min = Number(rng.min || 0);
+      const max = Number(rng.max || 100);
+      rng.value = String(Math.max(min, Math.min(max, v)));
+    }
+    const rst = document.querySelector(`[data-affix-reset="${id}"]`);
+    if (rst) rst.hidden = !changed;
+  });
+
+  const dangerCount = Object.keys(lootDangerMods).length;
+  const affixEdits = affixFields + dangerCount;
+  const affixActive = affixOn || dangerCount > 0;
+  const affixBadge = $('lootAffixBadge');
+  if (affixBadge) {
+    affixBadge.className = `badge ${affixActive ? 'ok' : ''}`;
+    affixBadge.textContent = affixActive
+      ? (affixEdits > 0 ? t.lStatusActiveN(affixEdits) : t.lStatusActive)
+      : t.lStatusOff;
+  }
+
+  const chestEdits = ['lChestQty', 'lStrongboxQty', 'lVaalQty'].filter(id => {
+    const v = Number($(id)?.value ?? 1);
+    return !isNaN(v) && Math.abs(v - 1.0) > 1e-6;
+  }).length;
+  const chestsBadge = $('lootChestsBadge');
+  if (chestsBadge) {
+    chestsBadge.className = `badge ${chestEdits > 0 ? 'ok' : ''}`;
+    chestsBadge.textContent = chestEdits > 0 ? t.lStatusActiveN(chestEdits) : t.lStatusVanilla;
+  }
+
+  const syncGroupBtn = (btnId, ids) => {
+    const btn = $(btnId);
+    if (!btn) return;
+    const modCount = ids.filter(id => {
+      const v = Number($(id)?.value ?? 1);
+      return !isNaN(v) && Math.abs(v - 1.0) > 1e-6;
+    }).length;
+    btn.disabled = modCount === 0;
+    btn.textContent = modCount > 0 ? `${ltu.editsN(modCount)} · ${ltu.baseBtn}` : ltu.baseBtn;
+    btn.title = ltu.resetGroupTip;
+  };
+  syncGroupBtn('btnResetLootGlobal', ['lGQty', 'lGRar', 'lGGold', 'lGMaps']);
+  syncGroupBtn('btnResetLootKinds', ['lKCurr', 'lKGems', 'lKFlasks', 'lKEquip', 'lKCards', 'lKScarabs']);
+}
+
+function wireMultFieldGroup(container) {
+  container.querySelectorAll('input[type="number"]').forEach(inp => {
+    const sync = () => {
+      const v = Number(inp.value);
+      const isMod = !isNaN(v) && Math.abs(v - 1.0) > 1e-6;
+      const fld = $('fld_' + inp.id);
+      if (fld) fld.classList.toggle('is-modified', isMod);
+      const rst = container.querySelector(`[data-lrow-reset="${CSS.escape(inp.id)}"]`);
+      if (rst) rst.hidden = !isMod;
+      const rng = container.querySelector(`[data-lrange="${CSS.escape(inp.id)}"]`);
+      if (rng && Number.isFinite(v)) {
+        const min = Number(rng.min || 0);
+        const max = Number(rng.max || 5);
+        rng.value = String(Math.max(min, Math.min(max, v)));
+      }
+      renderLootCalculator();
+      updateLootCardBadges();
+    };
+    inp.addEventListener('input', sync);
+  });
+  container.querySelectorAll('[data-lrange]').forEach(rng => {
+    rng.addEventListener('input', () => {
+      const inp = $(rng.dataset.lrange);
+      if (!inp) return;
+      inp.value = rng.value;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+  container.querySelectorAll('[data-lrow-reset]').forEach(btn => {
+    btn.onclick = () => {
+      const inp = $(btn.dataset.lrowReset);
+      if (!inp) return;
+      inp.value = '1';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+  });
+}
+
+function renderLootChestsGrid() {
+  const t = T();
+  const ch = (lootConfig && lootConfig.chests) || {};
+  const el = $('lootChestsGrid');
+  el.innerHTML = [
+    buildLootSliderRowHtml('lChestQty', t.lChestQty, t.lChestQtyHlp, ch.chestMultiplier ?? 1, 20, 5),
+    buildLootSliderRowHtml('lStrongboxQty', t.lStrongboxQty, t.lStrongboxQtyHlp, ch.strongboxMultiplier ?? 1, 20, 5),
+    buildLootSliderRowHtml('lVaalQty', t.lVaalQty, t.lVaalQtyHlp, ch.vaalVesselMultiplier ?? 1, 20, 5)
+  ].join('');
+  wireMultFieldGroup(el);
+}
+
+function renderLootGlobalAndKinds() {
+  const t = T();
+  const ltu = LTU();
+  const g = (lootConfig && lootConfig.global) || {};
+  const c = (lootConfig && lootConfig.categories) || {};
+
+  const gEl = $('lootGlobalGrid');
+  gEl.innerHTML = [
+    buildLootSliderRowHtml('lGQty', t.lGQty, ltu.lGQtyHlp, g.quantity ?? 1, 100, 5),
+    buildLootSliderRowHtml('lGRar', t.lGRar, ltu.lGRarHlp, g.rarity ?? 1, 100, 5),
+    buildLootSliderRowHtml('lGGold', t.lGGold, ltu.lGGoldHlp, g.gold ?? 1, 100, 5),
+    buildLootSliderRowHtml('lGMaps', t.lGMaps, ltu.lGMapsHlp, g.maps ?? 1, 100, 5)
+  ].join('');
+  wireMultFieldGroup(gEl);
+
+  const kEl = $('lootKindsGrid');
+  kEl.innerHTML = [
+    buildLootSliderRowHtml('lKCurr', t.lKCurr, ltu.lKCurrHlp, c.currency ?? 1, 100, 5),
+    buildLootSliderRowHtml('lKGems', t.lKGems, ltu.lKGemsHlp, c.gems ?? 1, 100, 5),
+    buildLootSliderRowHtml('lKFlasks', t.lKFlasks, ltu.lKFlasksHlp, c.flasks ?? 1, 100, 5),
+    buildLootSliderRowHtml('lKEquip', t.lKEquip, ltu.lKEquipHlp, c.equipment ?? 1, 100, 5),
+    buildLootSliderRowHtml('lKCards', t.lKCards, ltu.lKCardsHlp, c.cards ?? 1, 100, 5),
+    buildLootSliderRowHtml('lKScarabs', t.lKScarabs, ltu.lKScarabsHlp, c.scarabs ?? 1, 100, 5)
+  ].join('');
+  wireMultFieldGroup(kEl);
+  updateLootCardBadges();
+}
+
+function updateLootProfileGroupHeader(grpId) {
+  const grp = PROFILE_GROUPS.find(g => g.id === grpId);
+  if (!grp) return;
+  const card = $(grp.cardId);
+  if (!card) return;
+  const ltu = LTU();
+  const modRows = card.querySelectorAll('.loot-prof-row.is-modified').length;
+  card.classList.toggle('is-changed', modRows > 0);
+  const btn = card.querySelector(`[data-lp-group-reset="${grpId}"]`);
+  if (btn) {
+    btn.disabled = modRows === 0;
+    btn.textContent = modRows > 0 ? `${ltu.editsN(modRows)} · ${ltu.baseBtn}` : ltu.baseBtn;
+  }
+}
+
+function renderLootProfiles() {
+  const t = T();
+  const ltu = LTU();
+  const profiles = (lootConfig && lootConfig.monsterProfiles) || {};
+
+  PROFILE_GROUPS.forEach(grp => {
+    const card = $(grp.cardId);
+    if (!card) return;
+    const rowsHtml = grp.keys.map(key => {
+      const p = profiles[key] || { quantity: 1, rarity: 1, gold: 1, maps: 1, cards: 1, scarabs: 1 };
+      const isMod = Math.abs((p.quantity ?? 1) - 1) > 1e-6 || Math.abs((p.rarity ?? 1) - 1) > 1e-6
+        || Math.abs((p.gold ?? 1) - 1) > 1e-6 || Math.abs((p.maps ?? 1) - 1) > 1e-6
+        || Math.abs((p.cards ?? 1) - 1) > 1e-6 || Math.abs((p.scarabs ?? 1) - 1) > 1e-6;
+      const label = t[PROFILE_LABEL_MAP[key]] || key;
+      return `<div class="loot-prof-row ${isMod ? 'is-modified' : ''}" data-lp-row="${esc(key)}">
+        <span class="loot-prof-name" title="${esc(label)}">${esc(label)}</span>
+        <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="quantity" value="${p.quantity ?? 1}" aria-label="${esc(label + ' IIQ')}">
+        <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="rarity" value="${p.rarity ?? 1}" aria-label="${esc(label + ' IIR')}">
+        <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="gold" value="${p.gold ?? 1}" aria-label="${esc(label + ' Gold')}">
+        <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="maps" value="${p.maps ?? 1}" aria-label="${esc(label + ' Maps')}">
+        <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="cards" value="${p.cards ?? 1}" aria-label="${esc(label + ' Cards')}">
+        <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="scarabs" value="${p.scarabs ?? 1}" aria-label="${esc(label + ' Scarabs')}">
+        <button type="button" class="btn sm loot-row-reset" data-lp-reset="${esc(key)}" title="1.0" aria-label="${esc(ltu.resetParam + ' · ' + label)}" ${isMod ? '' : 'hidden'}>↺</button>
+      </div>`;
+    }).join('');
+
+    card.innerHTML = `
+      <div class="loot-card-heading">
+        <div class="loot-card-head-main">
+          <span class="loot-group-ico" aria-hidden="true">${LOOT_SVG[grp.icon] || LOOT_SVG.base}</span>
+          <h3>${esc(t[grp.titleKey])}</h3>
+        </div>
+        <button type="button" class="btn sm loot-card-base-btn" data-lp-group-reset="${grp.id}" title="${esc(ltu.resetGroupTip)}" disabled>${esc(ltu.baseBtn)}</button>
+      </div>
+      <div class="loot-prof-hdr">
+        <span></span>
+        <span>${esc(ltu.colIiq)}</span>
+        <span>${esc(ltu.colIir)}</span>
+        <span>${esc(ltu.colGold)}</span>
+        <span>${esc(ltu.colMaps)}</span>
+        <span>${esc(ltu.colCards)}</span>
+        <span>${esc(ltu.colScarabs)}</span>
+        <span></span>
+      </div>
+      <div class="loot-param-list">${rowsHtml}</div>
+    `;
+    updateLootProfileGroupHeader(grp.id);
+  });
+
+  const body = $('lootProfilesBody');
+  body.querySelectorAll('input[data-lp]').forEach(inp => {
+    inp.oninput = () => {
+      const key = inp.dataset.lp;
+      const row = body.querySelector(`[data-lp-row="${CSS.escape(key)}"]`);
+      if (row) {
+        const anyMod = [...row.querySelectorAll('input')].some(i => Math.abs(i.valueAsNumber - 1) > 1e-6);
+        row.classList.toggle('is-modified', anyMod);
+        const rst = row.querySelector('[data-lp-reset]');
+        if (rst) rst.hidden = !anyMod;
+        const grp = PROFILE_GROUPS.find(g => g.keys.includes(key));
+        if (grp) updateLootProfileGroupHeader(grp.id);
+      }
+      renderLootCalculator();
+    };
+  });
+
+  body.querySelectorAll('[data-lp-reset]').forEach(btn => {
+    btn.onclick = () => {
+      const key = btn.dataset.lpReset;
+      const row = body.querySelector(`[data-lp-row="${CSS.escape(key)}"]`);
+      if (row) {
+        row.querySelectorAll('input[data-lp]').forEach(inp => { inp.value = '1'; });
+        row.classList.remove('is-modified');
+      }
+      btn.hidden = true;
+      const grp = PROFILE_GROUPS.find(g => g.keys.includes(key));
+      if (grp) updateLootProfileGroupHeader(grp.id);
+      renderLootCalculator();
+    };
+  });
+
+  body.querySelectorAll('[data-lp-group-reset]').forEach(btn => {
+    btn.onclick = () => {
+      const grpId = btn.dataset.lpGroupReset;
+      const grp = PROFILE_GROUPS.find(g => g.id === grpId);
+      if (!grp) return;
+      const card = $(grp.cardId);
+      if (!card) return;
+      card.querySelectorAll('input[data-lp]').forEach(inp => { inp.value = '1'; });
+      card.querySelectorAll('.loot-prof-row').forEach(r => r.classList.remove('is-modified'));
+      card.querySelectorAll('[data-lp-reset]').forEach(b => { b.hidden = true; });
+      updateLootProfileGroupHeader(grpId);
+      renderLootCalculator();
+    };
+  });
+}
+
+function renderLootCalculator() {
+  if (!lootLoaded) return;
+  const t = T();
+  const cfg = collectLootConfig();
+  const g = cfg.global;
+  const c = cfg.categories;
+  const mp = cfg.monsterProfiles;
+  const aff = cfg.rareAffixScaling;
+
+  const prof = k => mp[k] || { quantity: 1, rarity: 1, gold: 1, maps: 1, cards: 1, scarabs: 1 };
+
+  const fmt = v => {
+    const cls = v > 1.001 ? 'boosted' : (v < 0.999 ? 'nerfed' : '');
+    return `<strong class="val ${cls}">×${v.toFixed(2)}</strong>`;
+  };
+
+  const pNorm = prof('normal');
+  const pRare = prof('rare');
+  const pUniq = prof('unique');
+  const pMapBoss = prof('map_boss');
+  const pUber = prof('uber_boss');
+
+  const effAff = aff.enabled ? Math.max(0, 4 - (aff.minAffixes || 0)) : 0;
+
+  const scenarios = [
+    {
+      title: t.lCalcNormal,
+      tone: 'is-normal',
+      iiq: g.quantity * pNorm.quantity,
+      iir: g.rarity * pNorm.rarity,
+      maps: g.maps * pNorm.maps,
+      scarabs: c.scarabs * pNorm.scarabs
+    },
+    {
+      title: t.lCalcRare4,
+      tone: 'is-rare',
+      iiq: g.quantity * pRare.quantity * (1 + effAff * aff.iiqPerAffix),
+      iir: g.rarity * pRare.rarity * (1 + effAff * aff.iirPerAffix),
+      maps: g.maps * pRare.maps,
+      scarabs: c.scarabs * pRare.scarabs * (1 + effAff * aff.scarabsPerAffix)
+    },
+    {
+      title: t.lCalcMapBoss,
+      tone: 'is-boss',
+      iiq: g.quantity * pUniq.quantity * pMapBoss.quantity,
+      iir: g.rarity * pUniq.rarity * pMapBoss.rarity,
+      maps: g.maps * pUniq.maps * pMapBoss.maps,
+      scarabs: c.scarabs * pUniq.scarabs * pMapBoss.scarabs
+    },
+    {
+      title: t.lCalcUber,
+      tone: 'is-uber',
+      iiq: g.quantity * pUniq.quantity * pUber.quantity,
+      iir: g.rarity * pUniq.rarity * pUber.rarity,
+      maps: g.maps * pUniq.maps * pUber.maps,
+      scarabs: c.scarabs * pUniq.scarabs * pUber.scarabs
+    }
+  ];
+
+  $('lootCalcGrid').innerHTML = scenarios.map(s => `
+    <div class="loot-live-col ${s.tone}">
+      <div class="loot-live-col-hdr">
+        <span class="loot-live-dot" aria-hidden="true"></span>
+        <h4>${esc(s.title)}</h4>
+      </div>
+      <div class="loot-live-metrics">
+        <div class="loot-live-kv"><span>IIQ</span>${fmt(s.iiq)}</div>
+        <div class="loot-live-kv"><span>IIR</span>${fmt(s.iir)}</div>
+        <div class="loot-live-kv"><span>${esc(t.lCalcMaps)}</span>${fmt(s.maps)}</div>
+        <div class="loot-live-kv"><span>${esc(t.lKScarabs)}</span>${fmt(s.scarabs)}</div>
+      </div>
+    </div>`).join('');
+}
+
+function renderLootQuickDangerChips() {
+  const el = $('lQuickDangerChips');
+  el.innerHTML = POPULAR_DANGER_MODS.map(m => {
+    const active = m.pattern in lootDangerMods;
+    const label = lang === 'en' ? m.en : m.ru;
+    return `<button type="button" class="qchip ${active ? 'active' : ''}" data-qdanger="${esc(m.pattern)}">+ ${esc(label)}</button>`;
+  }).join('');
+  el.querySelectorAll('[data-qdanger]').forEach(btn => {
+    btn.onclick = () => {
+      const pat = btn.dataset.qdanger;
+      if (!(pat in lootDangerMods) && !validNumbers([$('lDangerMult')])) return;
+      const mult = $('lDangerMult').valueAsNumber;
+      if (pat in lootDangerMods) delete lootDangerMods[pat];
+      else lootDangerMods[pat] = mult;
+      renderLootQuickDangerChips();
+      renderLootDangerMods();
+      updateLootCardBadges();
+    };
+  });
+}
+
+function renderLootDangerMods() {
+  const el = $('lDangerList');
+  const keys = Object.keys(lootDangerMods);
+  if (keys.length === 0) {
+    el.innerHTML = `<span class="loot-danger-empty">${esc(T().lDangerEmpty)}</span>`;
+    return;
+  }
+  el.innerHTML = keys.map(k => `
+    <span class="danger-chip">
+      <span>${esc(k)}</span>
+      <strong class="loot-danger-val">×${lootDangerMods[k]}</strong>
+      <button type="button" data-del-danger="${esc(k)}">×</button>
+    </span>`).join('');
+  el.querySelectorAll('[data-del-danger]').forEach(btn => {
+    btn.onclick = () => {
+      delete lootDangerMods[btn.dataset.delDanger];
+      renderLootQuickDangerChips();
+      renderLootDangerMods();
+      updateLootCardBadges();
+    };
+  });
+}
+
+// ===== TIER PRESETS & LIVE PREVIEW =====
+function renderTierPresets() {
+  const t = T();
+  const sets = [
+    ['tierPresetsCurr', 'lTierCurrThresh', [[0.5, t.lTpT0], [5, t.lTpT01], [25, t.lTpRare]]],
+    ['tierPresetsCard', 'lTierCardThresh', [[25, t.lTpT0], [100, t.lTpVeryRare], [500, t.lTpRare]]],
+    ['tierPresetsScarab', 'lTierScarabThresh', [[30, t.lTpT0], [100, t.lTpVeryRare], [300, t.lTpRare]]],
+    ['tierPresetsUniq', 'lTierUniqThresh', [[0.003, t.lTpT0], [0.02, t.lTpT01], [0.08, t.lTpRare]]]
+  ];
+  sets.forEach(([cid, targetId, opts]) => {
+    const el = $(cid);
+    el.innerHTML = opts.map(([v, lbl]) =>
+      `<button type="button" class="qchip loot-tp-btn" data-tp-target="${targetId}" data-tp-val="${v}" title="≤ ${v}">${esc(lbl)}</button>`
+    ).join('');
+    el.querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        const inp = $(b.dataset.tpTarget);
+        if (!inp) return;
+        inp.value = b.dataset.tpVal;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        scheduleTierPreview();
+      };
+    });
+  });
+  updateTierPresetChips();
+}
+
+function updateTierPresetChips() {
+  document.querySelectorAll('#panelLoot [data-tp-target]').forEach(btn => {
+    const cur = Number($(btn.dataset.tpTarget)?.value);
+    const val = Number(btn.dataset.tpVal);
+    btn.classList.toggle('active', !isNaN(cur) && Math.abs(cur - val) < 1e-9);
+  });
+}
+
+function updateTierHighlights() {
+  const t = T();
+  const pairs = [
+    ['tierCardCurr', 'lTierCurrMult', 'curr'],
+    ['tierCardCard', 'lTierCardMult', 'card'],
+    ['tierCardScarab', 'lTierScarabMult', 'scarab'],
+    ['tierCardUniq', 'lTierUniqMult', 'uniq']
+  ];
+  let modCount = 0;
+  pairs.forEach(([cardId, multId, resetKey]) => {
+    const v = Number($(multId)?.value ?? 1);
+    const isMod = !isNaN(v) && Math.abs(v - 1.0) > 1e-6;
+    if (isMod) modCount++;
+    $(cardId)?.classList.toggle('is-modified', isMod);
+    const rng = document.querySelector(`[data-tier-range="${multId}"]`);
+    if (rng && !isNaN(v)) {
+      const min = Number(rng.min || 0);
+      const max = Number(rng.max || 10);
+      rng.value = String(Math.max(min, Math.min(max, v)));
+    }
+    const rst = document.querySelector(`[data-tier-reset="${resetKey}"]`);
+    if (rst) rst.hidden = !isMod;
+  });
+  const tiersCard = $('lootTiersCard');
+  if (tiersCard) tiersCard.classList.toggle('is-changed', modCount > 0);
+  const tiersBadge = $('lootTiersBadge');
+  if (tiersBadge) {
+    tiersBadge.className = `badge ${modCount > 0 ? 'ok' : ''}`;
+    tiersBadge.textContent = modCount > 0 ? t.lStatusActiveN(modCount) : t.lStatusVanilla;
+  }
+  updateTierPresetChips();
+}
+
+function scheduleTierPreview() {
+  updateTierHighlights();
+  lootTierRequests.schedule(fetchTierPreview, 180);
+}
+
+async function fetchTierPreview() {
+  const thresholds = ['lTierCurrThresh', 'lTierCardThresh', 'lTierScarabThresh', 'lTierUniqThresh'].map(id => $(id));
+  if (!validNumbers(thresholds, false)) return;
+  const [curr, card, scarab, uniq] = thresholds.map(el => el.valueAsNumber);
+  const current = lootTierRequests.begin();
+  const res = await apiRequest(`/api/loot/tier-preview?curr=${curr}&card=${card}&scarab=${scarab}&uniq=${uniq}`, undefined, current);
+  if (!current() || !res.ok) return;
+  lootTierPreviewData = res.data;
+  renderTierPreview();
+}
+
+function renderTierPreview() {
+  if (!lootTierPreviewData) return;
+  const ltu = LTU();
+  const d = lootTierPreviewData;
+  const apply = (countId, previewId, info) => {
+    const count = info?.count || 0;
+    const samples = info?.samples || [];
+    const cntEl = $(countId);
+    if (cntEl) cntEl.textContent = ltu.itemsN(count);
+    const pvEl = $(previewId);
+    if (pvEl) {
+      const full = samples.join(', ') + (count > samples.length ? '…' : '');
+      pvEl.textContent = count > 0 ? full : ltu.tierEmpty;
+      pvEl.title = count > 0 ? full : ltu.tierEmpty;
+    }
+  };
+  apply('tierCountCurr', 'tierPreviewCurr', d.currency);
+  apply('tierCountCard', 'tierPreviewCard', d.card);
+  apply('tierCountScarab', 'tierPreviewScarab', d.scarab);
+  apply('tierCountUniq', 'tierPreviewUniq', d.unique);
+}
+
+function collectLootConfig() {
+  const monsterProfiles = {};
+  lootProfileKeys.forEach(key => {
+    const profile = {};
+    const row = $('lootProfilesBody').querySelector('[data-lp-row="' + CSS.escape(key) + '"]');
+    if (!row) return;
+    row.querySelectorAll('[data-field]').forEach(input => {
+      profile[input.dataset.field] = input.valueAsNumber;
+    });
+    monsterProfiles[key] = profile;
+  });
+
+  const numOr = (id, def) => {
+    const v = $(id)?.valueAsNumber;
+    return Number.isFinite(v) ? v : def;
+  };
+
+  return {
+    global: {
+      quantity: numOr('lGQty', 1),
+      rarity: numOr('lGRar', 1),
+      gold: numOr('lGGold', 1),
+      maps: numOr('lGMaps', 1)
+    },
+    categories: {
+      currency: numOr('lKCurr', 1),
+      gems: numOr('lKGems', 1),
+      flasks: numOr('lKFlasks', 1),
+      equipment: numOr('lKEquip', 1),
+      cards: numOr('lKCards', 1),
+      scarabs: numOr('lKScarabs', 1)
+    },
+    monsterProfiles,
+    rareAffixScaling: {
+      enabled: $('lAffixEnabled').checked,
+      minAffixes: $('lAffixMin').valueAsNumber,
+      // Convert percents back to decimal fractions
+      iiqPerAffix: numOr('lAffixIiq', 0) / 100.0,
+      iirPerAffix: numOr('lAffixIir', 0) / 100.0,
+      goldPerAffix: numOr('lAffixGold', 0) / 100.0,
+      cardsPerAffix: numOr('lAffixCards', 0) / 100.0,
+      scarabsPerAffix: numOr('lAffixScarabs', 0) / 100.0,
+      dangerousMods: { ...lootDangerMods }
+    },
+    chests: {
+      chestMultiplier: numOr('lChestQty', 1),
+      strongboxMultiplier: numOr('lStrongboxQty', 1),
+      vaalVesselMultiplier: numOr('lVaalQty', 1)
+    },
+    tierBoosts: {
+      rareCurrency: { maxBaseWeight: numOr('lTierCurrThresh', 5), multiplier: numOr('lTierCurrMult', 1) },
+      rareCards: { maxBaseWeight: numOr('lTierCardThresh', 100), multiplier: numOr('lTierCardMult', 1) },
+      rareScarabs: { maxBaseWeight: numOr('lTierScarabThresh', 100), multiplier: numOr('lTierScarabMult', 1) },
+      rareUniques: { maxBaseWeight: numOr('lTierUniqThresh', 0.02), multiplier: numOr('lTierUniqMult', 1) }
+    }
+  };
+}
+
+// ===== SUB 3: SINGLE ITEMS & SOURCES =====
+function renderLootItemCatPills() {
+  const t = T();
+  const cats = [
+    ['currency', t.lCatCurrency, lootCounts.currency || 0],
+    ['card', t.lCatCard, lootCounts.card || 0],
+    ['scarab', t.lCatScarab, lootCounts.scarab || 0],
+    ['unique', t.lCatUnique, lootCounts.unique || 0]
+  ];
+  $('lootItemCatFilters').innerHTML = cats.map(([v, label, cnt]) => {
+    const active = lootItemCat === v;
+    return `<button type="button" class="loot-seg-btn ${active ? 'active' : ''}" data-licat="${v}" role="tab" aria-selected="${active}" aria-pressed="${active}"><span>${esc(label)}</span><span class="cnt">(${cnt})</span></button>`;
+  }).join('');
+  $('lootItemCatFilters').querySelectorAll('button').forEach(b => b.onclick = () => {
+    lootItemCat = b.dataset.licat;
+    renderLootItemCatPills();
+    fetchLootCatalog();
+  });
+}
+
+function scheduleLootCatalogSearch() {
+  lootSearchRequests.schedule(fetchLootCatalog, 160);
+}
+
+const lootExpandedUniques = new Set();
+let lootAreaLevel = 83;
+let lootSummary = null;
+const LOOT_ZONE_PRESETS = [68, 75, 83, 85];
+
+function fmtLootPct(p) {
+  if (p === null || p === undefined || isNaN(p)) return '—';
+  if (p === 0) return '0%';
+  const s = p >= 10 ? p.toFixed(1) : p >= 1 ? p.toFixed(2) : p >= 0.01 ? p.toFixed(3) : p.toPrecision(2);
+  return s + '%';
+}
+
+function fmtLootOneInN(n) {
+  if (n === null || n === undefined || isNaN(n)) return '—';
+  if (n >= 100) return Math.round(n).toLocaleString('en-US').replace(/,/g, ' ');
+  return n >= 10 ? n.toFixed(0) : n.toFixed(1);
+}
+
+function fmtLootMult(v) {
+  if (v === null || v === undefined || isNaN(v)) return '?';
+  if (Math.abs(v) >= 100) return String(Math.round(v));
+  return String(Math.round(v * 1000) / 1000);
+}
+
+// "было % → стало %  (1 из N → 1 из M)"
+function buildLootChanceHtml(c) {
+  const t = T();
+  if (!c) return `<span class="lc-none">—</span>`;
+  if (!c.inPool) return `<span class="lc-none" title="${esc(t.lNotInPool(lootAreaLevel))}">${esc(t.lNotInPoolShort)}</span>`;
+  // Even untouched items change their share when the pool denominator changes.
+  const changed = fmtLootPct(c.baseChancePct) !== fmtLootPct(c.effectiveChancePct)
+    || fmtLootOneInN(c.baseOneInN) !== fmtLootOneInN(c.effectiveOneInN);
+  const cls = !changed ? '' : (c.effectiveChancePct > c.baseChancePct ? 'up' : 'down');
+  const tip = t.lBreakdown(c.baseWeight, c.tierMult, c.individualMult, c.effectiveMult);
+  const arrow = changed
+    ? `<span class="lc-old">${fmtLootPct(c.baseChancePct)}</span><span class="lc-arrow">→</span><span class="lc-new ${cls}">${fmtLootPct(c.effectiveChancePct)}</span>`
+    : `<span class="lc-new">${fmtLootPct(c.baseChancePct)}</span>`;
+  const oneTo = c.effectiveOneInN != null ? t.lOneIn(fmtLootOneInN(c.effectiveOneInN)) : '—';
+  const one = changed
+    ? `${t.lOneIn(fmtLootOneInN(c.baseOneInN))} → ${oneTo}`
+    : t.lOneIn(fmtLootOneInN(c.baseOneInN));
+  return `<div class="lc-box" title="${esc(tip)}">
+    <div class="lc-pct">${arrow}</div>
+    <div class="lc-one">(${one})</div>
+    <div class="lc-formula">${esc(tip)}</div>
+  </div>`;
+}
+
+function buildLvlBadgeHtml(c) {
+  const t = T();
+  if (!c?.dropLevel) return '';
+  const warn = c.dropLevel > lootAreaLevel;
+  return `<span class="lvl-badge ${warn ? 'warn' : ''}" title="${esc(warn ? t.lLvlWarn(c.dropLevel, lootAreaLevel) : t.lLvlOk(c.dropLevel))}">${warn ? '⚠ ' : ''}${t.lvl} ${c.dropLevel}+</span>`;
+}
+
+function buildSourceBadgesHtml(w) {
+  const t = T();
+  const out = [];
+  const on = v => v !== null && v !== undefined && Math.abs(v - 1) > 1e-6;
+  if (on(w.monsterKillFactor)) {
+    const rarity = { rare_up: t.lRarRareUp, unique_boss: t.lRarUniqueBoss, boss: t.lRarBoss }[w.monsterRarity];
+    const r = rarity ? ` (${rarity})` : '';
+    out.push(`${t.lSrcMonsters}${r} ×${fmtLootMult(w.monsterKillFactor)}`);
+  }
+  if (on(w.strongboxFactor)) out.push(`${t.lSrcStrongboxShort} ×${fmtLootMult(w.strongboxFactor)}`);
+  if (on(w.containerFactor)) out.push(`${t.lSrcContainerShort} ×${fmtLootMult(w.containerFactor)}`);
+  return out.map(s => `<span class="src-badge">${esc(s)}</span>`).join('');
+}
+
+function buildSourceChancesHtml(c) {
+  const t = T();
+  if (!c || !c.sources) return '';
+  const names = { mobs: t.lSrcMonsters, strongbox: t.lSrcStrongboxShort, container: t.lSrcContainerShort };
+  return `<div class="lsrc-chances">` + Object.keys(c.sources).map(k => {
+    const s = c.sources[k];
+    const oneStr = s.effectiveOneInN != null ? ` (${t.lOneIn(fmtLootOneInN(s.effectiveOneInN))})` : '';
+    return `<span>${esc(names[k] || k)}: <b>${fmtLootPct(s.effectiveChancePct)}</b>${oneStr}</span>`;
+  }).join('') + `</div>`;
+}
+
+function renderLootZoneSwitch() {
+  const box = $('lootZoneBtns');
+  if (!box) return;
+  box.innerHTML = LOOT_ZONE_PRESETS.map(v =>
+    `<button type="button" class="qchip ${v === lootAreaLevel ? 'active' : ''}" data-zone="${v}">${v}</button>`).join('');
+  box.querySelectorAll('[data-zone]').forEach(b => b.onclick = () => setLootAreaLevel(Number(b.dataset.zone)));
+}
+
+function setLootAreaLevel(v) {
+  if (isNaN(v)) return;
+  lootAreaLevel = Math.max(1, Math.min(100, Math.round(v)));
+  $('lootZoneInput').value = lootAreaLevel;
+  renderLootZoneSwitch();
+  fetchLootCatalog();
+}
+
+async function fetchLootCatalog() {
+  if (lootItemCat === 'unique') ensureLootUniqueArtMap();
+  const q = $('lootItemSearch').value.trim();
+  const onlyMod = $('lootOnlyModified').checked ? '1' : '0';
+  const onlyDrop = $('lootOnlyDroppable').checked ? '1' : '0';
+  const sort = $('lootItemSort').value || 'rare';
+  const current = lootSearchRequests.begin();
+  const res = await apiRequest(`/api/loot/catalog?cat=${encodeURIComponent(lootItemCat)}&q=${encodeURIComponent(q)}&onlyMod=${onlyMod}&onlyDroppable=${onlyDrop}&sort=${encodeURIComponent(sort)}&limit=120&areaLevel=${lootAreaLevel}`, undefined, current);
+  if (!current() || !res.ok) return;
+  const data = res.data;
+  lootCatalogItems = data.items || [];
+  lootCatalogTotal = data.total || 0;
+  lootSummary = data.summary || lootSummary;
+  renderLootCatalogList();
+}
+
+function renderLootCatalogList() {
+  const t = T();
+  const ltu = LTU();
+  const showIds = $('lootShowIds').checked;
+  $('lootItemCountInfo').textContent = t.uCount(lootCatalogItems.length, lootCatalogTotal);
+  const el = $('lootItemList');
+  renderLootZoneSwitch();
+
+  if (lootCatalogItems.length === 0) {
+    el.innerHTML = `<div class="loot-empty">${esc(t.lItemsEmpty)}</div>`;
+    return;
+  }
+
+  if (lootItemCat === 'unique') {
+    el.innerHTML = `
+      <table class="loot-catalog-table">
+        <thead>
+          <tr>
+            <th>${esc(ltu.thItem)}</th>
+            <th>${esc(ltu.thChance)}</th>
+            <th class="loot-th-ctrl">${esc(ltu.thControl)}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${lootCatalogItems.map(u => {
+            const w = u.weights || {};
+            const c = u.chance;
+            const open = lootExpandedUniques.has(u.key);
+            const gv = w.globalFactor ?? '';
+            return `
+              <tr class="loot-cat-row${u.modified ? ' modified' : ''}" data-lu-key="${esc(u.key)}" data-saved-global="${gv}">
+                <td>
+                  <div class="loot-cell-item">
+                    ${lootRowIconHtml('unique', u, 32)}
+                    <div class="loot-item-info">
+                      <div class="loot-item-title-line">
+                        <span class="loot-item-name is-unique">${esc(u.name)}</span>
+                        <span class="loot-item-sub">${esc(u.baseName)}${u.encounterOnly ? ' · boss/encounter' : ''}</span>
+                      </div>
+                      <div class="loot-item-meta">
+                        ${buildLvlBadgeHtml(c)}
+                        ${buildSourceBadgesHtml(w)}
+                      </div>
+                      ${showIds ? `<div class="mod-id">${esc(u.baseTypeId || u.key)}</div>` : ''}
+                    </div>
+                  </div>
+                </td>
+                <td class="loot-cell-chance">${buildLootChanceHtml(c)}</td>
+                <td class="loot-cell-edit">
+                  <div class="loot-edit-row">
+                    <span class="loot-edit-lbl">${esc(t.lSrcGlobalShort)}</span>
+                    <input type="number" class="input-sm" step="0.0001" min="0" max="1000000" data-lu-f="globalFactor" value="${gv}" placeholder="1.0">
+                    <button type="button" class="btn sm loot-apply-btn" data-lu-save="${esc(u.key)}" title="${esc(t.apply)}" aria-label="${esc(t.apply)}">✓</button>
+                    <button type="button" class="btn sm loot-src-btn${open ? ' is-open' : ''}" data-lu-toggle="${esc(u.key)}">${esc(t.lSources)} ${open ? '▴' : '▾'}</button>
+                    ${u.modified ? `<button type="button" class="btn sm loot-row-reset" data-lu-reset="${esc(u.key)}" title="${esc(t.lResetRow)}" aria-label="${esc(t.lResetRow)}">↺</button>` : '<span class="lrow-reset-ph" aria-hidden="true"></span>'}
+                  </div>
+                </td>
+              </tr>
+              <tr class="loot-src-tr${open ? '' : ' hidden'}" data-lu-src-for="${esc(u.key)}">
+                <td colspan="3">
+                  <div class="loot-src-panel">
+                    <div class="loot-src-inline">
+                      <div class="loot-src-box">
+                        <label>${esc(t.lSrcMonsters)}</label>
+                        <div class="loot-src-mob-row">
+                          <input type="number" step="0.0001" min="0" max="1000000" data-lu-f="monsterKillFactor" value="${w.monsterKillFactor ?? ''}" placeholder="—">
+                          <select data-lu-f="monsterRarity">
+                            <option value="any" ${(w.monsterRarity || 'any') === 'any' ? 'selected' : ''}>${esc(t.lRarAny)}</option>
+                            <option value="rare_up" ${w.monsterRarity === 'rare_up' ? 'selected' : ''}>${esc(t.lRarRareUp)}</option>
+                            <option value="unique_boss" ${w.monsterRarity === 'unique_boss' ? 'selected' : ''}>${esc(t.lRarUniqueBoss)}</option>
+                            <option value="boss" ${w.monsterRarity === 'boss' ? 'selected' : ''}>${esc(t.lRarBoss)}</option>
+                          </select>
+                        </div>
+                      </div>
+                      <div class="loot-src-box">
+                        <label>${esc(t.lSrcStrongbox)}</label>
+                        <input type="number" step="0.0001" min="0" max="1000000" data-lu-f="strongboxFactor" value="${w.strongboxFactor ?? ''}" placeholder="—">
+                      </div>
+                      <div class="loot-src-box">
+                        <label>${esc(t.lSrcContainer)}</label>
+                        <input type="number" step="0.0001" min="0" max="1000000" data-lu-f="containerFactor" value="${w.containerFactor ?? ''}" placeholder="—">
+                      </div>
+                    </div>
+                    ${buildSourceChancesHtml(c)}
+                    <div class="lrow-hint">${esc(t.lSrcHint)}</div>
+                  </div>
+                </td>
+              </tr>`;
+          }).join('')}
+        </tbody>
+      </table>`;
+
+    el.querySelectorAll('[data-lu-save]').forEach(btn => {
+      btn.onclick = () => saveLootUniqueRow(btn.dataset.luSave);
+    });
+    el.querySelectorAll('[data-lu-reset]').forEach(btn => {
+      btn.onclick = () => saveLootUniqueRow(btn.dataset.luReset, true);
+    });
+    el.querySelectorAll('[data-lu-toggle]').forEach(btn => {
+      btn.onclick = () => {
+        const key = btn.dataset.luToggle;
+        if (lootExpandedUniques.has(key)) lootExpandedUniques.delete(key); else lootExpandedUniques.add(key);
+        const srcRow = el.querySelector(`tr[data-lu-src-for="${CSS.escape(key)}"]`);
+        const isOpen = lootExpandedUniques.has(key);
+        if (srcRow) srcRow.classList.toggle('hidden', !isOpen);
+        btn.classList.toggle('is-open', isOpen);
+        btn.textContent = `${T().lSources} ${isOpen ? '▴' : '▾'}`;
+      };
+    });
+    el.querySelectorAll('tr.loot-cat-row[data-lu-key]').forEach(row => {
+      const key = row.dataset.luKey;
+      const srcRow = el.querySelector(`tr[data-lu-src-for="${CSS.escape(key)}"]`);
+      const fields = [...row.querySelectorAll('[data-lu-f]'), ...(srcRow ? srcRow.querySelectorAll('[data-lu-f]') : [])];
+      const draft = lootUniqueDrafts.get(key);
+      if (draft) fields.forEach(fld => { if (draft[fld.dataset.luF] !== undefined) fld.value = draft[fld.dataset.luF]; });
+      const mark = () => {
+        const item = lootCatalogItems.find(x => x.key === key);
+        const saved = item?.weights || {};
+        const cur = readUniqueRowWeights(key);
+        const eq = (a, b) => (a ?? null) === (b ?? null);
+        const dirty = !(eq(cur.globalFactor, saved.globalFactor) && eq(cur.monsterKillFactor, saved.monsterKillFactor)
+          && eq(cur.strongboxFactor, saved.strongboxFactor) && eq(cur.containerFactor, saved.containerFactor)
+          && (cur.monsterRarity || 'any') === (saved.monsterRarity || 'any'));
+        if (dirty) lootUniqueDrafts.set(key, {
+          ...Object.fromEntries(fields.map(fld => [fld.dataset.luF, fld.value])),
+          invalid: fields.some(fld => !fld.validity.valid)
+        });
+        else lootUniqueDrafts.delete(key);
+        row.classList.toggle('dirty', dirty);
+        row.querySelector('[data-lu-save]')?.classList.toggle('is-dirty', dirty);
+        studioNav.refresh('loot');
+      };
+      row.classList.toggle('dirty', !!draft);
+      row.querySelector('[data-lu-save]')?.classList.toggle('is-dirty', !!draft);
+      fields.forEach(i => { i.addEventListener('input', mark); i.addEventListener('change', mark); });
+      fields.filter(i => i.tagName === 'INPUT').forEach(i => i.addEventListener('keydown', e => {
+        if (e.key === 'Enter') saveLootUniqueRow(key);
+      }));
+    });
+    return;
+  }
+
+  const catCls = lootItemCat === 'card' ? 'is-card' : lootItemCat === 'scarab' ? 'is-scarab' : 'is-currency';
+  el.innerHTML = `
+    <table class="loot-catalog-table">
+      <thead>
+        <tr>
+          <th>${esc(ltu.thItem)}</th>
+          <th>${esc(ltu.thChance)}</th>
+          <th class="loot-th-ctrl">${esc(ltu.thControl)}</th>
+        </tr>
+      </thead>
+      <tbody>
+        ${lootCatalogItems.map(item => {
+          const c = item.chance;
+          return `
+            <tr class="loot-cat-row${item.modified ? ' modified' : ''}" data-li-id="${esc(item.id)}" data-saved-factor="${item.factor}" title="${esc(item.id)}">
+              <td>
+                <div class="loot-cell-item">
+                  ${lootRowIconHtml(lootItemCat, item, 32)}
+                  <div class="loot-item-info">
+                    <div class="loot-item-title-line">
+                      <span class="loot-item-name ${catCls}">${esc(item.name)}</span>
+                    </div>
+                    <div class="loot-item-meta">
+                      <span class="loot-item-sub">${esc(t.lBaseWeight)}: <b>${item.baseWeight}</b></span>
+                      ${buildLvlBadgeHtml(c)}
+                    </div>
+                    ${showIds ? `<div class="mod-id">${esc(item.id)}</div>` : ''}
+                  </div>
+                </div>
+              </td>
+              <td class="loot-cell-chance">${buildLootChanceHtml(c)}</td>
+              <td class="loot-cell-edit">
+                <div class="loot-edit-row">
+                  <span class="loot-edit-lbl">${esc(t.lWeightShort)}</span>
+                  <input type="number" class="input-sm" step="0.0001" min="0" max="1000000" data-li-val="${esc(item.id)}" value="${item.factor}">
+                  <button type="button" class="btn sm loot-apply-btn" data-li-save="${esc(item.id)}" title="${esc(t.apply)}" aria-label="${esc(t.apply)}">✓</button>
+                  <button type="button" class="btn sm danger" data-li-zero="${esc(item.id)}" title="0×">0×</button>
+                  ${item.modified ? `<button type="button" class="btn sm loot-row-reset" data-li-one="${esc(item.id)}" title="${esc(t.lResetRow)}" aria-label="${esc(t.lResetRow)}">↺</button>` : '<span class="lrow-reset-ph" aria-hidden="true"></span>'}
+                </div>
+              </td>
+            </tr>`;
+        }).join('')}
+      </tbody>
+    </table>`;
+
+  el.querySelectorAll('[data-li-save]').forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.liSave;
+      const inp = el.querySelector(`input[data-li-val="${CSS.escape(id)}"]`);
+      if (inp && validNumbers([inp])) saveLootItemWeight(id, inp.valueAsNumber);
+    };
+  });
+  el.querySelectorAll('[data-li-zero]').forEach(btn => {
+    btn.onclick = () => saveLootItemWeight(btn.dataset.liZero, 0);
+  });
+  el.querySelectorAll('[data-li-one]').forEach(btn => {
+    btn.onclick = () => saveLootItemWeight(btn.dataset.liOne, 1);
+  });
+  el.querySelectorAll('input[data-li-val]').forEach(inp => {
+    const row = inp.closest('tr.loot-cat-row');
+    const id = inp.dataset.liVal;
+    const draft = lootItemDrafts.get(id);
+    if (draft) inp.value = draft.value;
+    const highlight = dirty => {
+      row.classList.toggle('dirty', dirty);
+      row.querySelector('[data-li-save]')?.classList.toggle('is-dirty', dirty);
+    };
+    highlight(!!draft);
+    inp.addEventListener('input', () => {
+      const dirty = inp.valueAsNumber !== Number(row.dataset.savedFactor);
+      if (dirty) lootItemDrafts.set(id, { value: inp.value });
+      else lootItemDrafts.delete(id);
+      highlight(dirty);
+      studioNav.refresh('loot');
+    });
+    inp.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && validNumbers([inp])) saveLootItemWeight(id, inp.valueAsNumber);
+    });
+  });
+}
+
+async function saveLootItemWeight(id, factor) {
+  if (!Number.isFinite(factor) || factor < 0 || factor > 1000000) return;
+  const submitted = lootItemDrafts.get(id);
+  const res = await apiRequest('/api/loot/item/save', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, factor })
+  });
+  if (res.ok) {
+    if (lootItemDrafts.get(id) === submitted) lootItemDrafts.delete(id);
+    studioNav.refresh('loot');
+    await fetchLootCatalog(); // pool percentages of every row depend on this weight
+    toast(T().lToastSaved);
+  }
+}
+
+function readUniqueRowWeights(key) {
+  const list = $('lootItemList');
+  const row = list.querySelector(`tr[data-lu-key="${CSS.escape(key)}"]`);
+  const srcRow = list.querySelector(`tr[data-lu-src-for="${CSS.escape(key)}"]`);
+  const findField = f => row?.querySelector(`[data-lu-f="${f}"]`) || srcRow?.querySelector(`[data-lu-f="${f}"]`);
+  const parseOpt = f => {
+    const el = findField(f);
+    if (!el) return null;
+    return el.value === '' && !el.validity.badInput ? null : el.valueAsNumber;
+  };
+  return {
+    globalFactor: parseOpt('globalFactor'),
+    monsterKillFactor: parseOpt('monsterKillFactor'),
+    monsterRarity: findField('monsterRarity')?.value || 'any',
+    strongboxFactor: parseOpt('strongboxFactor'),
+    containerFactor: parseOpt('containerFactor')
+  };
+}
+
+async function saveLootUniqueRow(key, reset = false) {
+  const list = $('lootItemList');
+  const row = list.querySelector('tr[data-lu-key="' + CSS.escape(key) + '"]');
+  const srcRow = list.querySelector('tr[data-lu-src-for="' + CSS.escape(key) + '"]');
+  const inputs = [
+    ...(row ? row.querySelectorAll('input[data-lu-f]') : []),
+    ...(srcRow ? srcRow.querySelectorAll('input[data-lu-f]') : [])
+  ];
+  if (!reset && !validNumbers(inputs, true, () => true)) return;
+  const submitted = lootUniqueDrafts.get(key);
+  const weights = reset ? null : readUniqueRowWeights(key);
+  const res = await apiRequest('/api/loot/unique/save', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ key, weights })
+  });
+  if (res.ok) {
+    if (lootUniqueDrafts.get(key) === submitted) lootUniqueDrafts.delete(key);
+    studioNav.refresh('loot');
+    await fetchLootCatalog();
+    toast(T().lToastSaved);
+  }
+}
+
+function switchLootSub(sub, resetScroll = false) {
+  lootActiveSub = sub;
+  document.querySelectorAll('[data-lsub]').forEach(b => b.classList.toggle('active', b.dataset.lsub === sub));
+  $('lootSubCategories').classList.toggle('hidden', sub !== 'categories');
+  $('lootSubMonsters').classList.toggle('hidden', sub !== 'monsters');
+  $('lootSubItems').classList.toggle('hidden', sub !== 'items');
+  $('lootLiveSummaryCard')?.classList.toggle('hidden', sub === 'items');
+  if (resetScroll) {
+    studioNav.positions.set('loot', 0);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    requestAnimationFrame(() => {
+      if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'auto' });
+    });
+  }
+}
+
+function wireLootEvents() {
+  injectLootStaticIcons();
+  document.querySelectorAll('[data-lsub]').forEach(btn => {
+    btn.onclick = () => switchLootSub(btn.dataset.lsub, true);
+  });
+
+  ['lAffixEnabled', 'lAffixMin', 'lAffixIiq', 'lAffixIir', 'lAffixGold', 'lAffixCards', 'lAffixScarabs']
+    .forEach(id => {
+      const onAffixChange = () => {
+        renderLootCalculator();
+        updateLootCardBadges();
+      };
+      $(id).addEventListener('input', onAffixChange);
+      $(id).addEventListener('change', onAffixChange);
+    });
+
+  document.querySelectorAll('#lootAffixParams [data-affix-range]').forEach(rng => {
+    rng.addEventListener('input', () => {
+      const inp = $(rng.dataset.affixRange);
+      if (!inp) return;
+      inp.value = rng.value;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+
+  document.querySelectorAll('#lootAffixParams [data-affix-reset]').forEach(btn => {
+    btn.onclick = () => {
+      const inp = $(btn.dataset.affixReset);
+      if (!inp) return;
+      inp.value = '0';
+      inp.dispatchEvent(new Event('input'));
+    };
+  });
+
+  $('btnResetLootGlobal').onclick = () => {
+    ['lGQty', 'lGRar', 'lGGold', 'lGMaps'].forEach(id => {
+      const inp = $(id);
+      if (inp) { inp.value = '1'; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
+  };
+  $('btnResetLootKinds').onclick = () => {
+    ['lKCurr', 'lKGems', 'lKFlasks', 'lKEquip', 'lKCards', 'lKScarabs'].forEach(id => {
+      const inp = $(id);
+      if (inp) { inp.value = '1'; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
+  };
+
+  ['lTierCurrThresh', 'lTierCardThresh', 'lTierScarabThresh', 'lTierUniqThresh',
+   'lTierCurrMult', 'lTierCardMult', 'lTierScarabMult', 'lTierUniqMult']
+    .forEach(id => $(id).addEventListener('input', scheduleTierPreview));
+
+  document.querySelectorAll('#lootSubCategories [data-tier-range]').forEach(rng => {
+    rng.addEventListener('input', () => {
+      const inp = $(rng.dataset.tierRange);
+      if (!inp) return;
+      inp.value = rng.value;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  });
+
+  document.querySelectorAll('#lootSubCategories [data-tier-reset]').forEach(btn => {
+    btn.onclick = () => {
+      const map = { curr: 'lTierCurrMult', card: 'lTierCardMult', scarab: 'lTierScarabMult', uniq: 'lTierUniqMult' };
+      const inp = $(map[btn.dataset.tierReset]);
+      if (inp) {
+        inp.value = '1';
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+        scheduleTierPreview();
+      }
+    };
+  });
+
+  $('btnAddDangerMod').onclick = () => {
+    const pat = $('lDangerPattern').value.trim();
+    if (!pat || !validNumbers([$('lDangerMult')])) return;
+    const mult = $('lDangerMult').valueAsNumber;
+    lootDangerMods[pat] = mult;
+    $('lDangerPattern').value = '';
+    renderLootQuickDangerChips();
+    renderLootDangerMods();
+    updateLootCardBadges();
+  };
+  ['lDangerPattern', 'lDangerMult'].forEach(id => {
+    $(id).addEventListener('keydown', e => {
+      if (e.key === 'Enter') $('btnAddDangerMod').click();
+    });
+  });
+
+  function parseLootDraftNum(raw, allowEmpty = false) {
+    const s = String(raw ?? '').trim().replace(/,/g, '.');
+    if (s === '') return allowEmpty ? null : NaN;
+    const n = Number(s);
+    return Number.isFinite(n) && n >= 0 && n <= 1000000 ? n : NaN;
+  }
+
+  async function saveLoot() {
+    const fields = document.querySelectorAll('#lootSubMonsters input[type="number"]:not(#lDangerMult), #lootSubCategories input[type="number"]');
+    if (!validNumbers(fields)) return;
+
+    const pendingItems = [];
+    for (const [id, draft] of lootItemDrafts.entries()) {
+      const factor = parseLootDraftNum(draft?.value, false);
+      if (!Number.isFinite(factor)) {
+        const inp = $('lootItemList')?.querySelector(`input[data-li-val="${CSS.escape(id)}"]`);
+        if (inp) inp.focus();
+        toast((lang === 'ru' ? 'Проверьте вес предмета: ' : 'Check item weight: ') + id, 'warn');
+        return;
+      }
+      pendingItems.push([id, draft, factor]);
+    }
+
+    const pendingUniques = [];
+    for (const [key, draft] of lootUniqueDrafts.entries()) {
+      if (draft?.invalid) {
+        toast((lang === 'ru' ? 'Проверьте вес уникального предмета: ' : 'Check unique weight: ') + key, 'warn');
+        return;
+      }
+      const g = parseLootDraftNum(draft?.globalFactor, true);
+      const mk = parseLootDraftNum(draft?.monsterKillFactor, true);
+      const sb = parseLootDraftNum(draft?.strongboxFactor, true);
+      const ct = parseLootDraftNum(draft?.containerFactor, true);
+      if ([g, mk, sb, ct].some(v => Number.isNaN(v))) {
+        toast((lang === 'ru' ? 'Проверьте вес уникального предмета: ' : 'Check unique weight: ') + key, 'warn');
+        return;
+      }
+      pendingUniques.push([key, draft, {
+        globalFactor: g,
+        monsterKillFactor: mk,
+        monsterRarity: draft?.monsterRarity || 'any',
+        strongboxFactor: sb,
+        containerFactor: ct
+      }]);
+    }
+
+    const payload = collectLootConfig();
+    const res = await apiRequest('/api/loot/save', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) return;
+
+    for (const [id, draft, factor] of pendingItems) {
+      const ir = await apiRequest('/api/loot/item/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, factor })
+      });
+      if (!ir.ok) return;
+      if (lootItemDrafts.get(id) === draft) lootItemDrafts.delete(id);
+    }
+
+    for (const [key, draft, weights] of pendingUniques) {
+      const ur = await apiRequest('/api/loot/unique/save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key, weights })
+      });
+      if (!ur.ok) return;
+      if (lootUniqueDrafts.get(key) === draft) lootUniqueDrafts.delete(key);
+    }
+
+    const data = res.data;
+    lootConfig = data.config || payload;
+    fillLootInputs(lootConfig);
+    studioNav.baseline('loot');
+    await Promise.all([fetchLootCatalog(), fetchTierPreview()]);
+    toast(T().lToastSaved);
+  }
+
+  async function discardLoot() {
+    if (!lootConfig) return;
+    lootItemDrafts.clear();
+    lootUniqueDrafts.clear();
+    fillLootInputs(lootConfig);
+    studioNav.baseline('loot');
+    await fetchLootCatalog();
+  }
+
+  $('btnSaveLoot').onclick = saveLoot;
+
+  $('btnResetLoot').onclick = async () => {
+    if (!(await bsConfirm(lang === 'ru' ? 'Сбросить все настройки лута в ваниль?' : 'Reset all loot settings to vanilla?'))) return;
+    const res = await apiRequest('/api/loot/reset', { method: 'POST' });
+    if (res.ok) {
+      const data = res.data;
+      lootItemDrafts.clear();
+      lootUniqueDrafts.clear();
+      lootConfig = data.config || {};
+      fillLootInputs(lootConfig);
+      studioNav.baseline('loot');
+      await Promise.all([fetchLootCatalog(), fetchTierPreview()]);
+      toast(T().lToastReset);
+    }
+  };
+
+  studioNav.register('loot', { save: saveLoot, discard: discardLoot });
+
+  $('lootItemSearch').oninput = scheduleLootCatalogSearch;
+  $('lootOnlyModified').onchange = fetchLootCatalog;
+  $('lootOnlyDroppable').onchange = fetchLootCatalog;
+  $('lootItemSort').onchange = fetchLootCatalog;
+  $('lootShowIds').onchange = renderLootCatalogList;
+  $('lootZoneInput').value = lootAreaLevel;
+  $('lootZoneInput').onchange = () => {
+    if (validNumbers([$('lootZoneInput')])) setLootAreaLevel($('lootZoneInput').valueAsNumber);
+  };
+  renderLootZoneSwitch();
+}

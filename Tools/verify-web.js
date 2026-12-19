@@ -1,0 +1,387 @@
+'use strict';
+
+// Static contracts shared by index.html and the classic scripts. No browser, server, or dependencies.
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const web = path.join(__dirname, '..', 'Web');
+const read = file => fs.readFileSync(path.join(web, file), 'utf8');
+const html = read('index.html').replace(/<!--[\s\S]*?-->/g, '');
+const values = (text, pattern) => [...text.matchAll(pattern)].map(m => m[1]);
+const ids = new Set(values(html, /\bid="([^"]+)"/g));
+const files = values(html, /<script\s+src="\/(js\/[^"]+)"/g);
+const failures = [];
+const check = (ok, reason) => { if (!ok) failures.push(reason); };
+const exact = (actual, expected, label) => {
+  for (const x of expected) check(actual.includes(x), label + ' missing ' + x);
+  for (const x of actual) check(expected.includes(x), label + ' unknown ' + x);
+  check(actual.length === expected.length && new Set(actual).size === actual.length, label + ' count or duplicate mismatch');
+};
+const manifest = JSON.parse(read('../mod.json'));
+const settings = JSON.parse(read('../settings.json')).settings;
+const overview = read('../README.md');
+exact(Object.keys(settings), ['webEditorEnabled','port'], 'Waypoint');
+check(manifest.compatibleClientVersions.includes('0.9.1-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
+check(manifest.author === 'SomaZevyLL' && settings.webEditorEnabled.default === true && settings.port.default === 7075, 'Release author and local editor defaults');
+for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled']) {
+  const input = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0];
+  check(input && !/\bchecked\b/i.test(input), id + ' must start unchecked');
+}
+for (const term of ['SomaZevyLL', 'https://github.com/SomaZevyLL/balance-studio', '2026_11_18_192952_idol_uniques.sql', '## ', '7075', '7076', '38', 'Ctrl+K', '/bs_stats', '/wildwood', '/bs_fast', '/bs_affliction', '/synth_reroll', '/pet', 'world.db', 'Discord'])
+  check(overview.includes(term), 'Overview missing ' + term);
+check(ids.has('aDropsEnabled') && read('js/tab-gems.js').includes("dropsEnabled: $('aDropsEnabled').checked"), 'Awakened switch');
+const pages = ['gems','uniques','idols','loot','gamba','cosmetics','crafting','leagues','difficulty','campaign','challenges','access','core','console','builder'];
+const views = { idols: ['idols','affliction'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['campaign','skipcampaign','fastcampaign'] };
+exact(values(html, /<button\b[^>]*\bdata-tab="([^"]+)"/g), pages, 'header');
+exact(values(html, /<section\b[^>]*\bdata-page="([^"]+)"/g), pages, 'pages');
+const jsFiles = fs.readdirSync(path.join(web, 'js')).filter(name => name.endsWith('.js') && !['portal.js','filter.js','labyrinth.js'].includes(name));
+exact(files, jsFiles.map(name => 'js/' + name), 'script imports');
+const scripts = new Map(files.map(file => [file, read(file)]));
+const source = [...scripts.values()].join('\n');
+new vm.Script(source, { filename: 'balance-studio.classic.js' }); // Detect duplicate top-level declarations across tabs.
+const dynamic = new Set(values(source, /(?:\bid=|\.id\s*=\s*)['"]([\w-]+)['"]/g));
+const refs = new Set(values(source, /(?:\$\(|getElementById\()['"]([\w-]+)['"]\)/g));
+for (const id of refs) check(ids.has(id) || dynamic.has(id), 'Missing JS target #' + id);
+for (const id of values(html, /\b(?:for|aria-controls|aria-labelledby|aria-describedby|form)="([^"]+)"/g)) {
+  for (const ref of id.split(/\s+/)) check(ids.has(ref) || dynamic.has(ref), 'Missing HTML target #' + ref);
+}
+const dictionaries = {};
+let translations = 0;
+function compareTranslations(name, ru, en) {
+  check(ru != null && en != null && typeof ru === typeof en, name + ' type mismatch');
+  if (ru == null || en == null) return;
+  if (typeof ru === 'object') {
+    exact(Object.keys(en), Object.keys(ru), name);
+    for (const k of Object.keys(ru)) compareTranslations(name + '.' + k, ru[k], en[k]);
+    return;
+  }
+  if (typeof en === 'string') {
+    check(!/[а-яё]/i.test(en), name + ' Russian text in EN');
+    check(Boolean(ru.trim()) === Boolean(en.trim()), name + ' empty translation');
+  }
+  ++translations;
+}
+for (const [file, body] of scripts) {
+  for (const m of body.matchAll(/^const (\w*I18N|CH_T|CON_T|fastCampaignLabels)\s*=\s*(\{[\s\S]*?^\});/gm)) {
+    const dict = vm.runInNewContext('(' + m[2] + ')', {}, { filename: file, timeout: 500 });
+    dictionaries[m[1]] = dict;
+    check(dict.ru && dict.en, m[1] + ' needs ru and en');
+    if (dict.ru && dict.en) compareTranslations(m[1], dict.ru, dict.en);
+  }
+}
+// Catalog keys are English in the data file. Check the Russian translation for every live type and source.
+const cosmetics = JSON.parse(fs.readFileSync(path.join(web, '..', 'Data', 'cosmetics.json'), 'utf8').replace(/^\uFEFF/, ''));
+const catalogRu = vm.runInNewContext('(' + scripts.get('js/cosmetics-ru.js')
+  .match(/^const COSM_CATALOG_RU = (\{[\s\S]*?^\});/m)[1] + ')', {}, { timeout: 500 });
+for (const { id, kind, label } of cosmetics.sources) {
+  compareTranslations('cosmetics.' + id, catalogRu.sourceNames[id], label);
+  check(Boolean(dictionaries.COSM_I18N.en.srcKindMap[kind]), 'Missing cosmetic source kind ' + kind);
+}
+for (const kind of new Set(['Hideout', ...cosmetics.cosmetics.map(x => x.kind)]))
+  compareTranslations('cosmetics.kind.' + kind, catalogRu.itemKindMap[kind], kind);
+for (const text of ['Always owned', 'Random / Box']) compareTranslations('cosmetics.' + text, catalogRu.srcLabelMap[text], text);
+const generator = scripts.get('js/tab-loot-generator.js');
+for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]*?^  \});/gm)) {
+  const dict = vm.runInNewContext('(' + m[2] + ')', {}, { timeout: 500 });
+  dictionaries[m[1]] = dict;
+  for (const [key, pair] of Object.entries(dict)) {
+    check(Array.isArray(pair) && pair.length === 2 && pair.every(x => typeof x === 'string' && x.trim()), 'Missing pair for ' + key);
+    compareTranslations('simulation.' + key, pair[0], pair[1]);
+  }
+}
+for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','labels','sources','bosses'])
+  check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
+for (const key of values(html, /data-sim-text="([^"]+)"/g))
+  check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
+check(Object.keys(dictionaries.sources || {}).length === 15, 'Missing loot simulation source');
+for (const [group, names] of Object.entries(views)) {
+  const section = html.split('data-page="' + group + '"')[1].split('</section>')[0];
+  exact(values(section, /data-open="([^"]+)"/g), names, group + ' navigation');
+  exact(values(section, /data-view="([^"]+)"/g), names, group + ' panels');
+  for (const [, key, label, id] of section.matchAll(/data-open="([^"]+)" data-label="([^"]+)" aria-controls="([^"]+)"/g)) {
+    check(['ru', 'en'].every(lang => dictionaries.I18N?.[lang]?.[label]), 'Untranslated view ' + key);
+    check(section.includes('id="' + id + '"') && section.split('id="' + id + '"')[1].split('>')[0].includes('data-view="' + key + '"'),
+      'Wrong target for ' + key);
+  }
+}
+const portal = read('js/portal.js');
+const relics = scripts.get('js/tab-affliction.js');
+check(generator.includes('request.afflictionDraft = readAffliction()') && generator.includes('result.afflictionExternal') &&
+  generator.includes('s.charms') && generator.includes('s.twwt'), 'Affliction simulation');
+const affFields = [...html.split('id="panelAffliction"')[1].split('</section>')[0].matchAll(/<input[^>]*name="(\w+)"/g)]
+  .map(([, name]) => ({ name, type: /Rate|Chance|Level|Weight/.test(name) ? 'number' : 'checkbox',
+    checked: false, valueAsNumber: name === 'charmDropRate' ? 0.2 : 0 }));
+const status = {}, warning = {classList: { toggle(key, hidden) { warning.hidden = hidden; } }};
+const affContext = vm.createContext({ lang: 'ru', latestRequest: () => ({}),
+  $: id => id === 'affStatus' ? status : id === 'affConflict' ? warning :
+    { querySelectorAll: selector => selector.includes('input') ? affFields : [] } });
+vm.runInContext(relics, affContext);
+for (const locale of ['ru', 'en']) {
+  affContext.lang = locale;
+  vm.runInContext('afflictionState = {config:{enabled:true},originalActive:true}; applyLangAffliction()', affContext);
+  check(!warning.hidden && status.textContent === 'afflictionrelics', 'External conflict ' + locale);
+  vm.runInContext('afflictionState.originalActive = false; applyLangAffliction()', affContext);
+  check(warning.hidden && status.textContent === dictionaries.AFF_I18N[locale].on, 'Resume ' + locale);
+}
+const form = affContext.readAffliction();
+check(Object.keys(form).length === 19 && form.huntress === false && form.forestChancePct === 0 && form.charmDropRate === .002 && form.twwtDropChance === 0 &&
+  form.enableTWWT === false && form.charmTwoModifiers === false, 'Affliction units and false/zero');
+for (const key of values(html, /data-aff="([^"]+)"/g)) check(dictionaries.AFF_I18N.ru[key], 'Missing Affliction label ' + key);
+const simulation = vm.runInNewContext(generator.replace('return { wire, localize, update,', 'return { payload, wire, localize, update,') +
+  '\nlootGenerator', {
+    latestRequest: () => ({}), lootLoaded: false, excitingLoaded: false,
+    studioNav: { dirty: name => ['awakened', 'affliction'].includes(name) }, readAffliction: () => form, readAwakened: () => ({ dropsEnabled:false }),
+    $: id => ({ value: id === 'simSource' ? 'chest' : '', valueAsNumber: 1, checked: includeDraft })
+  });
+let includeDraft = true;
+check(simulation.payload().afflictionDraft === form, 'Forward Affliction draft to simulation');
+check(simulation.payload().awakenedDraft.dropsEnabled === false, 'Disabled Awakened draft');
+includeDraft = false;
+check(!('awakenedDraft' in simulation.payload()), 'Saved Awakened setting');
+check(!('afflictionDraft' in simulation.payload()), 'Use persisted Affliction settings without drafts');
+const guestHtml = read('portal.html');
+const guestIds = values(guestHtml, /\bid="([^"]+)"/g);
+check(new Set(guestIds).size === guestIds.length, 'Duplicate portal id');
+for (const id of ['pFind','jumpQuery','jumpTitle','jumpClose','studioJump','jumpList'])
+  check(guestIds.includes(id) && portal.includes("$('" + id + "')"), 'Portal navigation ' + id);
+check(portal.includes("event.code !== 'KeyK'") && portal.includes('portalTabs(lang') && portal.includes('/bs_stats'), 'Guest shortcut');
+const core = scripts.get('js/tab-core.js');
+check(guestHtml.includes('/js/tab-core.js') && guestHtml.includes('/js/cosmetics-ru.js'), 'Shared portal scripts');
+check(portal.includes("['core', d.tabCore") && portal.includes('corePanel(') && scripts.get('js/app.js').includes("corePanel($('panelCore')"), 'Both compatibility mounts');
+for (const route of ['overview', 'check-build']) check(core.includes('/api/core-status/' + route), 'Missing ' + route);
+for (const verdict of ['works', 'partial', 'missing', 'broken', 'unknown', 'unverified_unique'])
+  check(dictionaries.CORE_I18N.ru[verdict], 'Missing verdict ' + verdict);
+check(portal.includes('data-player-view') && portal.includes("let activeTab = 'patchnotes'") &&
+  !guestIds.includes('pBtnCopyPatch'), 'Guest default and player views');
+const pt = vm.runInNewContext('(' + portal.match(/const PT = (\{[\s\S]*?^  \});/m)[1] + ')');
+const tracker = portal.slice(portal.indexOf('function collectionProgress'), portal.indexOf('function fetchPortalChallenges'));
+check(tracker.includes("get('accounts')") && tracker.includes("get('tracker?view=collection") &&
+  tracker.includes("fetch('/api/portal/cosmetics/'") && tracker.includes('slice((page - 1) * size, page * size)') &&
+  !/\b(?:POST|PUT|PATCH|DELETE)\b|\/api\/cosmetics|account\/action|grant|revoke|reset|unlockAll|<form|checkbox/i.test(tracker),
+  'Read-only paged MTX tracker');
+exact(values(tracker, /<button class="btn" data-(\w+)/g), ['refresh','prev','next'], 'Guest MTX controls');
+const progress = vm.runInNewContext('(' + tracker.slice(0, tracker.indexOf('function mountCollection')) + ')');
+const counts = progress([{ category:1, saved:true }, { category:2, saved:false }, { category:3, saved:true },
+  { category:3, free:true, saved:true }]);
+check(counts.map(x => x.saved + '/' + x.total).join() === '2/3,1/1,0/1,1/1', 'Disjoint saved MTX counts');
+const tabs = portal.match(/function portalTabs[\s\S]*?^  }/m)[0];
+for (const language of ['ru','en']) {
+  const menu = vm.runInNewContext(tabs + '\nportalTabs(language)', {
+    language, labyrinthMap:()=>{}, data:{}, PT:pt, patchI18N:dictionaries.patchI18N
+  });
+  check(menu.map(x => x[0]).join() === 'patchnotes,core,challenges,cosmetics,filter,labyrinth', 'Six guest tabs');
+  check(menu[2][1] === (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements') &&
+    dictionaries.I18N[language].tabChallenges === (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements') &&
+    !html.includes('tabBtnPatchnotes') && !html.includes('panelPatchnotes') &&
+    read('js/tab-challenges.js').includes("let chSubTab = 'ladder'"), 'Ladder first and 15 admin tabs ' + language);
+  check(menu[5][1] === (language === 'ru' ? 'Карта лабиринта' : 'Labyrinth Map') &&
+    dictionaries.I18N[language].tabBuilder === (language === 'ru' ? 'Конструктор предметов' : 'Item Builder') &&
+    !source.includes('/api/labyrinth') && !portal.includes('/api/builder') && !read('portal.html').includes('tab-builder') &&
+    read('portal.html').includes('/js/labyrinth.js') && scripts.get('js/navigation.js').includes('items = tabs().map'),
+    'Separated tools and Ctrl+K ' + language);
+  check(menu[4][1] === (language === 'ru' ? 'Фильтр лута' : 'Loot Filter') &&
+    !source.includes('tabFilter') && read('portal.html').includes('/js/filter.js') &&
+    scripts.get('js/navigation.js').includes('items = tabs().map') && portal.includes("activeTab === 'filter'"), 'Filter Ctrl+K ' + language);
+  check(menu[3][1] === (language === 'ru' ? 'Косметика и питомцы' : 'Cosmetics & Pets') &&
+    portal.includes('const targets = portalTabs(lang).map') && portal.includes("id === 'cosmetics' ? ' MTX'") &&
+    portal.includes("activeTab === 'cosmetics') return mountCollection()"), 'Guest MTX shortcut ' + language);
+  check(pt[language].cOpen.includes(language === 'ru' ? 'Вся косметика доступна всем игрокам по умолчанию' :
+    'All cosmetics are available to everyone by default') && tracker.includes('!dropsEnabled ? d.cAvailable'),
+    'Honest MTX availability ' + language);
+}
+
+compareTranslations('portal', pt.ru, pt.en);
+for (const k of values(portal, /\bd\.(\w+)/g)) check(k in pt.en, 'Missing portal key ' + k);
+// Exercise the actual handler with physical keys on both layouts, including modifier guards.
+const shortcut = scripts.get('js/navigation.js').match(/document\.addEventListener\('keydown', e => \{[\s\S]*?^    \}\);/m);
+check(shortcut && /\.code\s*===\s*['"]KeyK['"]/.test(shortcut[0]), 'Ctrl+K must use physical KeyK');
+if (shortcut) {
+  let listener, opens = 0, prevented = 0;
+  vm.runInNewContext(shortcut[0], {
+    document: { addEventListener: (name, fn) => { if (name === 'keydown') listener = fn; } },
+    open: () => ++opens
+  }, { timeout: 500 });
+  for (const [override, expected] of [[{ key: 'k' }, 1], [{ key: 'л' }, 1], [{ key: 'k', code: 'KeyL' }, 0],
+       [{ ctrlKey: false }, 0], [{ altKey: true }, 0], [{ shiftKey: true }, 0], [{ ctrlKey: false, metaKey: true }, 1]]) {
+    opens = prevented = 0;
+    listener({ ctrlKey: true, code: 'KeyK', key: 'л', preventDefault: () => ++prevented, ...override });
+    check(opens === expected && prevented === expected, 'Ctrl+K failed on ' + JSON.stringify(override));
+  }
+}
+check((source.match(/\bfetch\s*\(/g) || []).length === 1, 'All studio requests must use apiRequest');
+check(!/<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i.test(html), 'Unexpected external dependency');
+{
+  check(scripts.get('js/navigation.js').includes('/bs_stats'), 'Global stats shortcut');
+  check(ids.has('chSubBtnStats') && html.includes('data-sub="stats"'), 'Statistics subtab');
+  check(read('portal.html').includes('/js/character-stats.js') &&
+    read('js/portal.js').includes('characterStatsHtml(ladderInspectData.stats'), 'Guest statistics');
+  const render = vm.runInNewContext(scripts.get('js/character-stats.js') + '\ncharacterStatsHtml');
+  const record = { name: '<Hero>', seconds: 0, sessions: 0, kills: 0, deaths: 0, online: false,
+    recentSessions: [], maps: { Beach: 3 }, deathAreas: {}, deathKinds: {}, killTypes: {},
+    currency: { 'Chaos Orb': 77 }, uniques: {}, crafts: {} };
+  for (const lang of ['ru', 'en']) {
+    const show = mtxEnabled => render({ record, completed: [], mtxEnabled, owned: 0, total: 12 }, lang,
+      s => s.replaceAll('<', '&lt;'));
+    const off = show(false);
+    const disabled = render({ record, challengesEnabled: false, completed: [{ titleEn: 'Hidden' }] }, lang, String);
+    check(!disabled.includes('Hidden') && disabled.includes(lang === 'ru' ? 'Достижения отключены' : 'Challenges disabled'), 'Disabled challenges ' + lang);
+    check(off.includes(lang === 'ru' ? 'Дроп MTX выключен' : 'MTX drops disabled') &&
+      off.includes('Beach × 3') && off.includes('77') && !off.includes('<Hero>') &&
+      !/<progress|undefined|NaN|<form|<input/.test(off), 'Read-only stats ' + lang);
+    check(show(true).includes('value="0" max="12"'), 'MTX zero ' + lang);
+    const edgeHtml = render({
+      record: { name: 'Hero', seconds: 1769, sessions: 1, kills: 10, deaths: 1, online: true,
+        recentSessions: [1769], maps: {}, deathAreas: { '0': 1, '': 2 }, deathKinds: { '0': 1 },
+        killTypes: { normal: 10 }, currency: { 'Mirror of Kalandra': 2, 'Chromatic Orb': 5 },
+        uniques: { T0: 1 }, rarest: 'Mageblood', crafts: {} },
+      completed: [], mtxEnabled: false, owned: 0, total: 0
+    }, lang, s => s);
+    check(!edgeHtml.includes('0 × 1') && edgeHtml.includes('Mirror of Kalandra') && edgeHtml.includes('29') &&
+      (lang === 'ru' ? edgeHtml.includes('Зеркало Каландры') && edgeHtml.includes('Неизвестная зона') : edgeHtml.includes('Unknown area')),
+      'Sanitized death areas and unified currency ' + lang);
+  }
+}
+{
+  const body = scripts.get('js/patchnotes.js');
+  const patch = vm.runInNewContext(body + '\npatchNotes');
+  const group = { id:'gems', title:'Gems', symbol:'◆', entries:[
+    { label:'<test>', before:'0', after:'15', kind:'buff', art:'missing' }
+  ] };
+  const rendered = patch.cards({}, [group], dictionaries.patchI18N.ru);
+  check(rendered.includes('◆') && rendered.includes('&lt;test&gt;') && rendered.includes('pn-rar-gem')
+    && rendered.split('Бафф').length === 2 && !rendered.includes('<details') && !rendered.includes('<summary')
+    && rendered.includes('<del>0</del>') && rendered.includes('<strong>15</strong>'), 'Patch journal entry, rarity and single buff tag');
+  check(patch.cards({ icons:{ missing:'data:image/png;base64,AAAA' } }, [group], dictionaries.patchI18N.en).includes('<img src="data:image/png;base64,AAAA" width="32" height="32"'), 'Embedded 32x32 icon');
+  const pair = { id:'uniques', title:'Uniques', symbol:'♜', entries:['buff','nerf'].map(kind => ({
+    ...group.entries[0], entity:'Goldrim', delta:'+900%', kind
+  })) };
+  const card = patch.cards({ icons:{ missing:'data:image/png;base64,AAAA' } }, [pair], dictionaries.patchI18N.ru);
+  check(card.split('<img').length === 2 && card.split('Goldrim').length === 2 && card.includes('pn-rar-unique')
+    && card.includes('+900%') && !card.includes('Бафф') && !card.includes('Нерф') && !card.includes('data-pn-more'), 'One icon/heading per mixed unique entry without duplicate badges or extra collapse');
+  const longGroup = { id:'loot', title:'Loot', symbol:'⚖', entries: Array.from({ length: 7 }, (_, i) => ({
+    entity: 'Global', label: 'Rule ' + i, before: '×1', after: '×' + (i + 2), kind: 'buff', art: null
+  })) };
+  const longHtml = patch.cards({}, [longGroup], dictionaries.patchI18N.en);
+  check(longHtml.split('pn-change-extra hidden').length === 3 && longHtml.includes('data-pn-more="2"'), 'Collapse only entries with 6+ rows');
+  check(!/#[0-9a-fA-F]{3,8}\b/.test(read('patchnotes.css')), 'patchnotes.css must use only :root CSS tokens');
+  check(!read('patchnotes.css').includes('http') && !body.includes('http'), 'patchnotes assets must not contain http substring');
+  check(patch.url(true,'en') === '/api/portal/patchnotes?lang=en' && patch.url(false,'ru') === '/api/patchnotes?lang=ru'
+    && body.includes("['md', 'html']") && body.includes('format=') && guestHtml.includes('/js/patchnotes.js')
+    && portal.includes('patchNotes.mount('), 'Guest and admin patch downloads');
+}
+// Design system regression guards
+check(fs.existsSync(path.join(web, 'DESIGN_SYSTEM.md')), 'Missing DESIGN_SYSTEM.md');
+check(html.includes('/js/ui-polish.js') && guestHtml.includes('/js/ui-polish.js'), 'Both portals must include /js/ui-polish.js');
+for (const name of fs.readdirSync(path.join(web, 'js')).filter(n => n.endsWith('.js'))) {
+  const jsBody = read('js/' + name);
+  check(!/\b(?:window\.)?(?:alert|confirm)\s*\(/.test(jsBody), 'Forbidden native alert/confirm in js/' + name);
+  check(!/style=["'][^"']*#[0-9a-fA-F]{3,8}/.test(jsBody), 'Forbidden hardcoded hex color in inline style in js/' + name);
+}
+for (const htmlName of ['index.html', 'portal.html']) {
+  check(!/style=["'][^"']*#[0-9a-fA-F]{3,8}/.test(read(htmlName)), 'Forbidden hardcoded hex color in inline style in ' + htmlName);
+}
+for (const cssName of fs.readdirSync(web).filter(n => n.endsWith('.css'))) {
+  const cssBody = read(cssName);
+  check(!/Georgia|Times New Roman|(?<![-\w])serif\b/i.test(cssBody), 'Forbidden serif font in ' + cssName);
+}
+const stylesCss = read('styles.css');
+for (const token of ['--surface-0:', '--surface-1:', '--surface-2:', '--r-lg:', '--r-md:', '--r-sm:', '--highlight-top:', '--shadow-card:', '--poe-unique:', 'tabular-nums', 'text-wrap: balance']) {
+  check(stylesCss.includes(token), 'styles.css missing design system token/rule: ' + token);
+}
+check(core.includes('cleanDocText') && core.includes('Â§') && !core.includes("n.section + ' · ' + n.source + '#' + n.line"), 'tab-core.js must sanitize mojibake and hide raw doc paths');
+const coreCssSlice = stylesCss.slice(stylesCss.indexOf('/* Compatibility panel shared'), stylesCss.indexOf('#panelAffliction'));
+check(!/#[0-9a-fA-F]{3,8}\b/.test(coreCssSlice), 'Compatibility CSS must use only :root tokens');
+const charStatsJs = scripts.get('js/character-stats.js');
+check(charStatsJs.includes('ld-hdr-summary') && charStatsJs.includes('ld-char-modal-body') && !charStatsJs.includes('ld-build-summary'), 'Character modal must use compact header summary and stable body height');
+check(tracker.includes('mtx-hero') && tracker.includes('mtx-grid') && tracker.includes('mtx-card'), 'Guest MTX tracker must use hero + card grid');
+// Package 2 regression guards (compact preset popover, Gamba table & icons, Leagues inline rows & badge sync, token-only CSS)
+const appJs = scripts.get('js/app.js');
+check(appJs.includes('preset-pop-wrap') && appJs.includes('preset-trigger') && appJs.includes('preset-popover') && appJs.includes('data-preset-toggle'), 'app.js must implement compact preset popover');
+check(html.includes('id="presetBarFastCampaign"'), 'index.html must retain #presetBarFastCampaign in DOM');
+const gambaJs = scripts.get('js/tab-gamba.js');
+check(gambaJs.includes('gamba-table') && gambaJs.includes('width="32" height="32"') && gambaJs.includes('gamba-ico-frame') && gambaJs.includes('is-unique') && gambaJs.includes('is-card'), 'tab-gamba.js must render dense table with 32x32 framed icons');
+check(!/btn\s+sm\s+primary|btn\s+primary/.test(gambaJs.slice(gambaJs.indexOf('function renderGambaCatalogRows'), gambaJs.indexOf('async function saveGambaItemWeight'))), 'tab-gamba.js catalog rows must not use .btn.primary');
+const leaguesJs = scripts.get('js/tab-leagues.js');
+check(leaguesJs.includes('lg-row-ctrl') && leaguesJs.includes('lg-group-ico') && leaguesJs.includes('renderStudioChangeBadges'), 'tab-leagues.js must render inline rows, group icons, and sync tab badge');
+const pkg2Idx = stylesCss.indexOf('/* === PACKAGE 2: COMPACT CHROME, GAMBA & LEAGUES === */');
+check(pkg2Idx > 0 && !/#[0-9a-fA-F]{3,8}\b/.test(stylesCss.slice(pkg2Idx)), 'Package 2 CSS must use only :root tokens (no hardcoded hex)');
+// Package 3 regression guards (builder quickstart/icons/map grouping, uniques auto-select & icon, cosmetics rarity grid, league profiles modal, navigator 20x20 icons, no false highlights)
+const builderCss = read('builder.css');
+check(!/#[0-9a-fA-F]{3,8}\b/.test(builderCss), 'builder.css must use only :root tokens (no hardcoded hex)');
+const builderJs = scripts.get('js/tab-builder.js');
+check(builderJs.includes('ib-quickstart') && builderJs.includes('data-quick-base') && builderJs.includes('ib-tier-chip') && builderJs.includes('data-base-variant') && builderJs.includes('/api/portal/icon'), 'tab-builder.js must render quickstart, icons, and grouped map tiers');
+const uniquesJs = scripts.get('js/tab-uniques.js');
+check(uniquesJs.includes('uEdIcon') && uniquesJs.includes('width="36" height="36"') && uniquesJs.includes('selectUnique(first.key)'), 'tab-uniques.js must auto-select first unique and render 36x36 icon');
+const cosmJs = scripts.get('js/tab-cosmetics.js');
+check(cosmJs.includes('cosm-chance-card') && cosmJs.includes('is-rar-'), 'tab-cosmetics.js must render rarity-colored chances cards');
+check(appJs.includes('lp-modal') && appJs.includes('lp-card') && appJs.includes('lp-empty') && appJs.includes('lpNewName') && appJs.includes('bs-chg-ico'), 'app.js must render League Profiles cards and 20x20 Change Navigator icons');
+// Package 4 regression guards (Loot tab complete redesign: compact live summary, 2-col cards, 28x28 icons, 32x32 catalog table, Exciting & Generator polish)
+const lootSection = html.split('id="groupLoot"')[1].split('id="panelGamba"')[0];
+check(!/<details\b/i.test(lootSection) && !lootSection.includes('id="lootSummaryStrip"'), '#groupLoot must not render <details> accordions or #lootSummaryStrip');
+check(lootSection.indexOf('id="lSubCategories"') > 0 && lootSection.indexOf('id="lSubCategories"') < lootSection.indexOf('id="lSubMonsters"'), '#lSubCategories must come before #lSubMonsters');
+check(lootSection.includes('class="subtab active" data-lsub="categories" id="lSubCategories"'), '#lSubCategories must be active by default');
+check(lootSection.includes('id="lootTiersCard"') && (lootSection.match(/class="loot-tier-cell"/g) || []).length === 4, '#lootTiersCard must contain 4 .loot-tier-cell blocks');
+check(lootSection.includes('class="loot-cat-seg" id="lootItemCatFilters"'), '#lootItemCatFilters must use .loot-cat-seg');
+check(lootSection.includes('class="bs-toggle" id="lootOnlyDroppable"') && lootSection.includes('class="bs-toggle" id="lootOnlyModified"') && lootSection.includes('class="bs-toggle" id="lootShowIds"'), 'Loot items subbar toggles must use .bs-toggle');
+const lootJs = scripts.get('js/tab-loot.js');
+check(lootJs.includes("let lootActiveSub = 'categories'") && lootJs.includes('Общие множители') && lootJs.includes('Global Multipliers'), 'tab-loot.js must default to categories (Global Multipliers)');
+check(lootJs.includes('loot-slider') && !lootJs.includes('QUICK_MULTS') && !lootJs.includes('lm-chips'), 'tab-loot.js must use loot-slider instead of 7-button QUICK_MULTS micro-chips');
+check(lootJs.includes('loot-live-col') && lootJs.includes('loot-group-ico') && lootJs.includes('loot-catalog-table') && lootJs.includes('width="${size}" height="${size}"') && lootJs.includes('loot-ico-frame'), 'tab-loot.js must render compact live summary, group icons, and dense catalog table');
+check(!/btn\s+sm\s+primary|btn\s+primary/.test(lootJs.slice(lootJs.indexOf('function renderLootCatalogList'), lootJs.indexOf('async function saveLootItemWeight'))), 'tab-loot.js catalog rows must not use .btn.primary');
+const excJs = scripts.get('js/tab-exciting.js');
+check(excJs.includes('loot-group-ico') && excJs.includes('exc-param-row') && excJs.includes('loot-live-col'), 'tab-exciting.js must render 28x28 icons, inline param rows, and compact live preview');
+check(generator.includes('width="24" height="24"') && generator.includes('sim-ico-frame') && generator.includes('sim-item-cell'), 'tab-loot-generator.js must render 24x24 item icons and rarity-colored cells');
+check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === */'), 'styles.css must include Package 4 Loot tab redesign styles');
+{
+  const makeMockEl = (name, type, val, checked) => {
+    const classes = new Set();
+    const wrap = { classList: { toggle(c, on) { if (on) classes.add(c); else classes.delete(c); } } };
+    return { name, type, valueAsNumber: val, checked, closest: () => wrap, _classes: classes };
+  };
+  const affDefaultEls = [
+    makeMockEl('enabled', 'checkbox', 0, false),
+    makeMockEl('enableTWWT', 'checkbox', 0, true),
+    makeMockEl('twwtDropWeight', 'number', 0.0605, false),
+    makeMockEl('twwtDropChance', 'number', 0.02, false),
+    makeMockEl('twwtMinAreaLevel', 'number', 0, false),
+    makeMockEl('enableCharms', 'checkbox', 0, true),
+    makeMockEl('charmDropRate', 'number', 0.2, false),
+    makeMockEl('charmMinAreaLevel', 'number', 0, false),
+    makeMockEl('charmTwoModifiers', 'checkbox', 0, true),
+    makeMockEl('excludeInertModifiers', 'checkbox', 0, true)
+  ];
+  const affTestCtx = vm.createContext({
+    lang: 'ru', latestRequest: () => ({}),
+    $: id => id === 'affStatus' ? {} : id === 'affConflict' ? { classList: { toggle() {} } } : { querySelectorAll: s => s.includes('input') ? affDefaultEls : [] }
+  });
+  vm.runInContext(relics + '\nafflictionState = { config: { enabled: false }, originalActive: false }; applyLangAffliction();', affTestCtx);
+  check(affDefaultEls.every(e => !e._classes.has('is-modified')), 'Affliction defaults must not have is-modified highlight');
+  affDefaultEls[2].valueAsNumber = 1;
+  vm.runInContext('updateAfflictionHighlights();', affTestCtx);
+  check(affDefaultEls[2]._classes.has('is-modified') && !affDefaultEls[4]._classes.has('is-modified'), 'Affliction highlight must track only edited field');
+
+  const fcClasses = { en: new Set(), xp: new Set(), spd: new Set() };
+  const fcVals = { enabled: false, xp: 5, spd: 50 };
+  const fcCtx = vm.createContext({
+    lang: 'ru', latestRequest: () => ({}), apiErrorMessage: () => '', validNumbers: () => true,
+    $: id => {
+      if (id === 'fcEnabled') return { checked: fcVals.enabled, closest: () => ({ classList: { toggle: (c, on) => on ? fcClasses.en.add(c) : fcClasses.en.delete(c) } }) };
+      if (id === 'fcXp') return { valueAsNumber: fcVals.xp, min: '1', max: '100', step: '1', validity: {}, closest: () => ({ classList: { toggle: (c, on) => on ? fcClasses.xp.add(c) : fcClasses.xp.delete(c) } }) };
+      if (id === 'fcSpeed') return { valueAsNumber: fcVals.spd, min: '0', max: '300', step: '1', validity: {}, closest: () => ({ classList: { toggle: (c, on) => on ? fcClasses.spd.add(c) : fcClasses.spd.delete(c) } }) };
+      return { classList: { toggle() {} }, textContent: '' };
+    }
+  });
+  vm.runInContext(scripts.get('js/tab-fastcampaign.js') + '\nfastCampaignState = { config: { enabled: false, experience: 5, speed: 50 }, originalActive: false }; renderFastCampaign();', fcCtx);
+  check(!fcClasses.en.has('is-modified') && !fcClasses.xp.has('is-modified') && !fcClasses.spd.has('is-modified'), 'Fast Campaign defaults must not have is-modified highlight');
+  fcVals.spd = 75;
+  vm.runInContext('renderFastCampaign();', fcCtx);
+  check(fcClasses.spd.has('is-modified') && !fcClasses.xp.has('is-modified'), 'Fast Campaign highlight must track only edited field');
+}
+if (failures.length) {
+  failures.forEach(msg => console.log('[FAIL] ' + msg));
+  process.exitCode = 1;
+} else {
+  console.log('[OK] 15 admin tabs, 6 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
+    translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K.');
+}

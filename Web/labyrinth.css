@@ -1,0 +1,29 @@
+.lm { display:grid; gap:12px; font-size:14px; }
+.lm-bar,.lm-legend { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.lm-bar button[data-tier] { flex:auto; }
+.lm-bar [aria-pressed=true] { background:var(--accent-soft); border-color:var(--accent); color:var(--accent-hi); }
+.lm-bar input,.lm-bar select { width:auto; color-scheme:dark; }
+.lm-body { display:grid; grid-template-columns:minmax(0,1fr) 304px; gap:12px; }
+.lm-chart,.lm aside { background:var(--surface-1); border:1px solid var(--border); border-radius:var(--r-lg); box-shadow:var(--shadow-card); padding:14px; }
+.lm-chart { display:grid; grid-template-rows:1fr auto; align-items:center; text-align:center; color:var(--accent-hi); overflow:auto; min-height:350px; }
+.lm-chart svg { width:100%; min-width:720px; font:700 17px var(--font-sans); text-anchor:middle; }
+.lm-chart g { cursor:pointer; }
+.lm-chart :is(g:hover,g.selected,g:focus) circle { stroke:var(--text); stroke-width:4; }
+.lm aside { line-height:1.48; min-height:400px; }
+.lm aside time { font-variant-numeric:tabular-nums; }
+.lm aside h3 { margin:10px 0 4px; color:var(--accent); }
+.lm aside p { margin:7px 0; }
+.lm small { color:var(--muted); font-size:12px; }
+.lm-detail { border-block:1px solid var(--border); margin-top:12px; padding-bottom:12px; }
+.lm-detail small,.lm-legend span:first-child { color:var(--accent); }
+.lm-legend { gap:5px 18px; font-size:13px; }
+.lm-legend b { font-size:17px; }
+.lm-sym { color:var(--muted); }
+.lm-sym[data-kind="start"] { color:var(--info); }
+.lm-sym[data-kind="boss"],.lm-sym[data-kind="Argus"] { color:var(--danger-hi); }
+.lm-sym[data-kind="Hidden"] { color:var(--ok-hi); }
+.lm-sym[data-kind="GoldKey"],.lm-sym[data-kind="GoldDoor"],.lm-sym[data-kind="Trinket"] { color:var(--accent-hi); }
+.lm-sym[data-kind="SilverKey"],.lm-sym[data-kind="SilverDoorReward"] { color:var(--text); }
+.lm-sym[data-kind="SecretPassage"] { color:var(--poe-gem); }
+.lm-sym[data-kind="Gauntlet"],.lm-sym[data-kind="Puzzle"],.lm-sym[data-kind="Payload"] { color:var(--poe-magic); }
+@media (max-width:1000px) { .lm-body { grid-template-columns:100%; } .lm aside { min-height:0; } }

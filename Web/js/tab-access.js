@@ -1,0 +1,1587 @@
+// ===== TAB 8: ACCESS & SERVER + AUTH GATE =====
+const ACCESS_I18N = {
+  ru: {
+    pageTitle: 'Доступ и сервер',
+    pageSub: 'Защита чат-команд для мультиплеера, пароль веб-панели, портал изменений для игроков (/portal) и памятка подключения друзей.',
+    save: 'Сохранить',
+    reset: 'Сбросить',
+    subFirewall: 'Админы и команды',
+    subWeb: 'Веб-доступ и портал',
+    subConnect: 'Подключение друзей',
+    subStash: 'Вкладки тайника',
+    stashTargetTitle: 'Аккаунт и тайник лиги',
+    stashTargetHlp: 'Выберите аккаунт из data/auth.db и лигу. Онлайн-игрокам новые вкладки приходят в тайник мгновенно с уведомлением в чат. В игре: /bs_give_tab <аккаунт> <тип> [кол-во] [лига].',
+    stashAccount: 'Аккаунт игрока',
+    stashLeague: 'Лига / тайник',
+    stashNoAccounts: 'Аккаунты не найдены',
+    stashOnlineTag: (ch, lg) => `Онлайн: ${ch} (${lg})`,
+    stashOfflineTag: 'Офлайн',
+    stashLeagueExists: 'есть тайник',
+    stashLeagueNew: 'создастся при выдаче',
+    stashNotCreatedYet: lg => `У выбранного аккаунта ещё нет тайника в лиге «${lg}». При выдаче вкладки будет создан тайник этой лиги со стартовыми и новыми вкладками.`,
+    stashGrantTitle: 'Выдать вкладки',
+    stashGrantHlp: 'Поддерживаются все типы вкладок сервера. При выдаче нескольких вкладок к имени добавляется номер, например «Лут 1» и «Лут 2».',
+    stashQuickTitle: 'Быстрая выдача в один клик:',
+    stashQuickQuad: '+1 увеличенная',
+    stashQuickPremium: '+1 Премиум',
+    stashQuickNormal4: '+4 Обычных',
+    stashQuickCurrency: '+1 Валютная',
+    stashQuickMap: '+1 Карты',
+    stashType: 'Тип вкладки',
+    stashCount: 'Количество (1–20)',
+    stashName: 'Базовое имя (опционально)',
+    stashNamePh: 'По умолчанию по типу...',
+    stashColor: 'Цвет вкладки (опционально)',
+    stashColorDefault: 'По умолчанию',
+    stashBtnGrant: 'Выдать вкладки',
+    stashListTitle: 'Текущие вкладки тайника',
+    stashThNum: '#',
+    stashThColor: 'Цвет',
+    stashThName: 'Название',
+    stashThType: 'Тип',
+    stashThItems: 'Предметов',
+    stashVisibleBadge: n => `Видимых: ${n}`,
+    stashHiddenBadge: (n, maps, uniq, breach) => {
+      const parts = [];
+      if (maps > 0) parts.push(`карты: ${maps}`);
+      if (uniq > 0) parts.push(`уники — ${uniq}`);
+      if (breach > 0) parts.push(`Разлом — ${breach}`);
+      return `Скрытых системных подвкладок: ${n}` + (parts.length ? ` (${parts.join(', ')})` : '');
+    },
+    stashDeletedBadge: n => `Удалённых: ${n}`,
+    stashSubPages: n => `${n} подстр.`,
+    stashPublicTag: 'Публ.',
+    retry: 'Повторить', stashLoading: 'Загружаю вкладки тайника…', stashFailed: 'Не удалось загрузить тайник. Нажмите «Обновить».',
+    noGuest: 'Гостевой порт недоступен. Включите его и сохраните настройки. Административный порт оставьте закрытым.',
+    localGuest: 'Портал слушает только локальный адрес. Для подключения по VPN нужен внешний доступ.',
+    badHost: 'Укажите IPv4-адрес в локальной сети или VPN.',
+    copyFailed: 'Скопировать не удалось. Выделите текст вручную.',
+    stashEmptySelect: 'Выберите аккаунт, чтобы увидеть его вкладки тайника.',
+    stashEmptyNone: 'Тайник в этой лиге ещё не создан — выдайте первую вкладку выше.',
+    stashGrantOkOnline: (cnt, label, names, ch) => `Выдано ${cnt}× ${label} (${names}). Игрок ${ch || ''} онлайн — список вкладок обновлён в реальном времени и отправлено уведомление в чат!`,
+    stashGrantOkOtherLeague: (cnt, label, names, lg) => `Выдано ${cnt}× ${label} (${names}) в лигу ${lg}. Игрок онлайн в другой лиге — отправлено уведомление в чат, вкладки сохранены в базу.`,
+    stashGrantOkOffline: (cnt, label, names, lg) => `Выдано ${cnt}× ${label} (${names}) в лигу ${lg}. Аккаунт офлайн — вкладки сохранены в базу данных.`,
+    stashUniqueNote: 'Примечание: скрытые категории новой вкладки «Уникальные предметы» инициализируются при следующем перезаходе/перезагрузке тайника.',
+    stashGrantErr: err => `Ошибка выдачи вкладок: ${err}`,
+    stashToastGranted: (cnt, acc) => `Выдано вкладок: ${cnt} (${acc})`,
+    fwTitle: 'Файрвол чат-команд в игре',
+    fwEnabled: 'Включить защиту чат-команд',
+    fwHlp: 'Перехватывает все слэш-команды (/) до их выполнения. Обычные сообщения в чат не затрагиваются. Админы всегда имеют полный доступ.',
+    fwEmptyWarn: 'Внимание: список админов пуст! Чтобы вы случайно не заблокировали сами себя, файрвол поставлен на паузу. Добавьте свой аккаунт ниже или явно подтвердите блокировку для всех.',
+    fwAllowEmpty: 'Я понимаю риск — всё равно блокировать команды при пустом списке админов',
+    respecTitle: 'Доступ к командам сброса (/bs_respec, /bs_respec_atlas)',
+    respecOff: 'Выкл — команды отключены для всех',
+    respecAdmins: 'Только админы — только аккаунты из списка администраторов',
+    respecAll: 'Все игроки — доступно всем игрокам сервера',
+    respecHlp: 'Команды /bs_respec и /bs_respec_atlas безопасно выдают недостающие очки сброса пассивок персонажа или дерева Атласа. Если режим «Выкл» или «Только админы» (а список админов пуст), команда недоступна. Отражается в Патчноуте, если включено.',
+    adminsTitle: 'Аккаунты администраторов',
+    adminsHlp: 'Проверка идёт строго по имени аккаунта (без учёта регистра). В игре статус можно проверить командой /bs_admins.',
+    adminPh: 'Имя аккаунта...',
+    add: '+ Добавить',
+    noAdmins: 'Список админов пуст',
+    authDbTitle: 'Быстрое добавление из data/auth.db (только чтение)',
+    authDbMissing: 'Файл data/auth.db не найден — введите имя аккаунта вручную.',
+    authDbEmpty: 'В data/auth.db пока нет зарегистрированных аккаунтов.',
+    refresh: 'Обновить',
+    modeTitle: 'Режим фильтрации для обычных игроков',
+    modeWhitelist: 'Белый список (рекомендуется) — разрешены ТОЛЬКО указанные команды',
+    modeBlacklist: 'Чёрный список — блокировать указанные команды и префиксы',
+    modeWlHlp: 'Все команды вне списка (включая /mod*, /module*, /reload, /lastpackets, gm-commands и /bs_*) будут заблокированы с вежливым уведомлением.',
+    modeBlHlp: 'Команды и префиксы из списка (например bs_ блокирует все /bs_*) будут запрещены для обычных игроков.',
+    cmdPh: 'Добавить команду (без /)...',
+    resetList: 'Сбросить список по умолчанию',
+    logTitle: 'Журнал событий доступа (последние 50)',
+    logClear: 'Очистить',
+    logEmpty: 'Событий пока нет.',
+    thTime: 'Время', thAcc: 'Аккаунт', thChar: 'Персонаж', thCmd: 'Команда', thStatus: 'Статус',
+    stBlocked: 'Заблокировано', stAdmin: 'Админ',
+    netTitle: 'Сетевой доступ веб-сервера',
+    netExternal: 'Слушать внешние адреса (LAN / Radmin VPN / ZeroTier)',
+    netExternalHlp: 'Нужно, чтобы друзья могли открывать портал /portal по вашему VPN/LAN IP. При нехватке прав Windows безопасно откатится на localhost.',
+    netStatusLocal: p => `Админка (только этот ПК): ${p}`,
+    netStatusExt: p => `Админка (открыта в сеть): ${p}`,
+    portalStatusOn: p => `Гостевой портал (строго read-only): ${p}`,
+    portalStatusOff: 'Изолированный порт Гостевого портала выключен.',
+    portalStatusErr: err => `Порт Гостевого портала: ошибка (${err})`,
+    netFallbackWarn: err => `Не удалось открыть внешний порт (${err}). Веб-сервер работает на localhost. Выполните команду в PowerShell от имени администратора и сохраните снова:`,
+    copy: 'Копировать',
+    passTitle: 'Пароль администратора веб-редактора',
+    passSet: 'Пароль установлен',
+    passNotSet: 'Пароль не задан',
+    passNewPh: 'Новый пароль (мин. 4 символа)...',
+    passConfirmPh: 'Повторите пароль...',
+    btnSetPass: 'Установить / сменить пароль',
+    btnClearPass: 'Убрать пароль',
+    bypassLocal: 'Не спрашивать пароль на этом ПК (localhost / 127.0.0.1)',
+    bypassLocalHlp: 'Вы работаете локально без входа, а внешние подключения требуют пароль. При установке нового пароля эта галочка автоматически снимается ради безопасности.',
+    bypassPortholeWarn: (adminPort, portalPort) => `Внимание для Porthole / локальных прокси: трафик друзей через Porthole приходит на сервер как 127.0.0.1! Открывайте друзьям только порт гостевого портала (${portalPort}), а порт админки (${adminPort}) и Dev host (7000) держите закрытыми.`,
+    portalTitle: 'Гостевой портал изменений (/portal)',
+    portalHlp: 'На отдельном порту доступны только страницы гостевого портала. Запросы к настройкам сервера и API редактирования отклоняются.',
+    lblPortalPortEnabled: 'Включить отдельный порт для гостей',
+    hlpPortalPort: 'Дайте друзьям доступ через Porthole или VPN только к гостевому порту. Административный порт оставьте закрытым.',
+    lblPortalPortNum: 'Гостевой порт (должен отличаться от административного)',
+    lblPortalName: 'Название сервера в шапке портала',
+    lblPortalWelcome: 'Приветственное сообщение для игроков',
+    portalWelcomePh: 'Например: Сезон друзей 3.29! Все изменения гемов, уников и лута обновляются здесь в реальном времени.',
+    btnOpenPortal: port => `Открыть портал (${port})`,
+    connTitle: 'Памятка подключения друзей',
+    connHlp: 'Выберите способ подключения — Porthole (локальный прокси) или VPN / LAN — и скопируйте готовую инструкцию.',
+    connModePorthole: 'Porthole (локальный прокси)',
+    connModeVpn: 'VPN / LAN (Radmin / ZeroTier / Tailscale)',
+    portholeNote: 'Для Porthole можно оставить стандартный адрес 127.0.0.1 в Config/localexile.conf.',
+    portholeShareTitle: 'Какие порты открыть для друзей в Porthole',
+    portholeBlockTitle: 'Какие порты НИКОГДА не шарить',
+    thPort: 'Порт TCP', thRole: 'Назначение',
+    portholePortalTitle: '1. Ссылка на Гостевой портал для друзей',
+    portholeLaunchTitle: '2. Запуск клиента из папки проекта',
+    lblHostIp: 'Ваш IP в Radmin VPN / ZeroTier / Tailscale',
+    hostIpPh: 'Например: 26.123.45.67',
+    detectedIps: 'Найденные IP этого ПК:',
+    connPortalTitle: '1. Ссылка на портал изменений для друзей',
+    connLaunchTitle: '2. Запуск клиента из папки проекта',
+    connConfTitle: '3. Что прописать у ХОСТА в Config/localexile.conf и открыть в брандмауэре',
+    btnCopyGuide: 'Скопировать полную памятку для друзей',
+    toastPortConflict: 'Порт Гостевого портала не может совпадать с портом админки!',
+    toastSaved: 'Настройки доступа сохранены!',
+    toastReset: 'Настройки доступа сброшены по умолчанию.',
+    toastPassSaved: 'Пароль администратора обновлён!',
+    toastPassCleared: 'Пароль администратора снят.',
+    toastPassMismatch: 'Пароли не совпадают (мин. 4 символа).',
+    toastCopied: 'Скопировано в буфер обмена!',
+    authTitle: 'Вход администратора Balance Studio',
+    authSub: 'Введите пароль администратора для редактирования настроек сервера.',
+    authExtNoPass: 'Внешний доступ к редактору заблокирован, пока на сервере (localhost) не задан пароль администратора. Игроки могут смотреть изменения на странице /portal.',
+    authPh: 'Пароль администратора...',
+    authBtn: 'Войти',
+    authPortalLink: 'Открыть портал изменений (/portal) →',
+    authBadPass: 'Неверный пароль.',
+    logoutBtn: 'Выйти',
+    revTitle: 'История ревизий конфигов (последние 20)',
+    revHlp: 'Автоматически сохраняет снапшот balance-studio*.json при каждом сохранении в редакторе или импорте пресета. Перед откатом текущее состояние сохраняется как страховочная ревизия.',
+    revEmpty: 'Сохранённых ревизий пока нет.',
+    revThTime: 'Время (UTC)',
+    revThSection: 'Раздел / причина',
+    revThEdits: 'Правок',
+    revThAction: 'Откат',
+    revBtnRestore: 'Восстановить',
+    revSafetyTag: 'страховка',
+    revInitialTag: 'исходная',
+    revConfirmRestore: (ts, sec) => `Восстановить конфиг от ${ts} (${sec})? Текущее состояние будет сохранено как страховочная ревизия.`,
+    revRestoredToast: 'Конфиг восстановлен из ревизии! Создана страховочная ревизия текущего состояния.',
+    revRestoreErr: err => `Ошибка восстановления ревизии: ${err}`,
+    revSections: { gems: 'Камни', uniques: 'Уники', idols: 'Идолы', loot: 'Лут', exciting: 'Особые моды', gamba: 'Гэмбл', cosmetics: 'Косметика', crafting: 'Крафт', leagues: 'Лиги', difficulty: 'Сложность и кампания', affliction: 'Affliction', fastcampaign: 'Ускорение актов', skipcampaign: 'Пропуск актов', challenges: 'Испытания', ladder: 'Ладдер', access: 'Доступ и сервер', presets: 'Пресеты', system: 'Система' },
+    revReasons: { save: 'сохранение', reset: 'сброс', awakened_save: 'awakened', mod_save: 'свойство идола', mod_reset: 'сброс идола', item_save: 'предмет', unique_save: 'уник', copy_from_loot: 'копия из лута', preset_apply: 'применение пресета', preset_clear: 'снятие пресета', preset_import: 'импорт пресета', safety_before_restore: 'страховка перед откатом', initial: 'до правки' },
+  },
+  en: {
+    pageTitle: 'Access & Server',
+    pageSub: 'Multiplayer chat-command firewall, web panel password, read-only player changelog portal (/portal), and friends connection guide.',
+    save: 'Save',
+    reset: 'Reset',
+    subFirewall: 'Admins & Commands',
+    subWeb: 'Web Access & Portal',
+    subConnect: 'Friends Connection',
+    subStash: 'Stash Tabs',
+    stashTargetTitle: 'Account & League Stash',
+    stashTargetHlp: 'Select an account from data/auth.db and a league. Online players receive new tabs live with a chat notice. In-game: /bs_give_tab <account> <type> [count] [league].',
+    stashAccount: 'Player Account',
+    stashLeague: 'League / Stash',
+    stashNoAccounts: 'No accounts found',
+    stashOnlineTag: (ch, lg) => `Online: ${ch} (${lg})`,
+    stashOfflineTag: 'Offline',
+    stashLeagueExists: 'existing stash',
+    stashLeagueNew: 'created on grant',
+    stashNotCreatedYet: lg => `This account does not have a stash in "${lg}" yet. Granting tabs will initialize the league stash with starter tabs plus the granted ones.`,
+    stashGrantTitle: 'Grant Stash Tabs',
+    stashGrantHlp: 'Supports all valid engine stash tab types. When count > 1, numbering is appended automatically (e.g. "Loot 1", "Loot 2").',
+    stashQuickTitle: 'One-click quick grant:',
+    stashQuickQuad: '+1 Quad',
+    stashQuickPremium: '+1 Premium',
+    stashQuickNormal4: '+4 Normal',
+    stashQuickCurrency: '+1 Currency',
+    stashQuickMap: '+1 Map',
+    stashType: 'Tab Type',
+    stashCount: 'Count (1–20)',
+    stashName: 'Base Name (optional)',
+    stashNamePh: 'Default for tab type...',
+    stashColor: 'Tab Color (optional)',
+    stashColorDefault: 'Default',
+    stashBtnGrant: 'Grant Tabs',
+    stashListTitle: 'Current Stash Tabs',
+    stashThNum: '#',
+    stashThColor: 'Color',
+    stashThName: 'Name',
+    stashThType: 'Type',
+    stashThItems: 'Items',
+    stashVisibleBadge: n => `Visible: ${n}`,
+    stashHiddenBadge: (n, maps, uniq, breach) => {
+      const parts = [];
+      if (maps > 0) parts.push(`map: ${maps}`);
+      if (uniq > 0) parts.push(`unique — ${uniq}`);
+      if (breach > 0) parts.push(`Breach — ${breach}`);
+      return `Hidden system sub-tabs: ${n}` + (parts.length ? ` (${parts.join(', ')})` : '');
+    },
+    stashDeletedBadge: n => `Deleted: ${n}`,
+    stashSubPages: n => `${n} sub-pages`,
+    stashPublicTag: 'Public',
+    stashEmptySelect: 'Select an account to view its stash tabs.',
+    stashEmptyNone: 'No stash exists for this league yet — grant a tab above to initialize it.',
+    stashGrantOkOnline: (cnt, label, names, ch) => `Granted ${cnt}× ${label} (${names}). Player ${ch || ''} is online — tab list synced live and chat notice sent!`,
+    stashGrantOkOtherLeague: (cnt, label, names, lg) => `Granted ${cnt}× ${label} (${names}) in ${lg}. Player is online in another league — chat notice sent and saved to DB.`,
+    stashGrantOkOffline: (cnt, label, names, lg) => `Granted ${cnt}× ${label} (${names}) in ${lg}. Account is offline — saved to database.`,
+    stashUniqueNote: 'Note: hidden category sub-pages for a brand-new Unique tab initialize on next stash load / relog.',
+    stashGrantErr: err => `Failed to grant tabs: ${err}`,
+    stashToastGranted: (cnt, acc) => `Granted ${cnt} tab(s) to ${acc}`,
+    fwTitle: 'In-Game Chat Command Firewall',
+    fwEnabled: 'Enable chat command protection',
+    fwHlp: 'Intercepts all slash commands (/) before execution. Regular chat messages are untouched. Admins always keep full access.',
+    fwEmptyWarn: 'Warning: admin list is empty! To prevent locking yourself out, the firewall is paused. Add your account below or explicitly confirm lockout.',
+    fwAllowEmpty: 'I understand the risk — still block commands while admin list is empty',
+    respecTitle: 'Respec commands access (/bs_respec, /bs_respec_atlas)',
+    respecOff: 'Off — disabled for everyone',
+    respecAdmins: 'Admins only — only accounts in Administrator Accounts',
+    respecAll: 'All players — available to every player on the server',
+    respecHlp: 'Commands /bs_respec and /bs_respec_atlas safely grant missing passive skill or Atlas passive refund points. Reflected in Patch Notes when enabled.',
+    adminsTitle: 'Administrator Accounts',
+    adminsHlp: 'Checked strictly by account name (case-insensitive). In-game status command: /bs_admins.',
+    adminPh: 'Account name...',
+    add: '+ Add',
+    noAdmins: 'No admin accounts yet',
+    authDbTitle: 'Quick add from data/auth.db (read-only)',
+    authDbMissing: 'data/auth.db not found — enter account names manually.',
+    authDbEmpty: 'No registered accounts found in data/auth.db yet.',
+    refresh: 'Refresh',
+    modeTitle: 'Filtering Mode for Non-Admin Players',
+    modeWhitelist: 'Whitelist (recommended) — allow ONLY listed commands',
+    modeBlacklist: 'Blacklist — block listed commands and prefixes',
+    modeWlHlp: 'Everything outside the list (/mod*, /module*, /reload, /lastpackets, gm-commands, /bs_*) is blocked with a polite chat notice.',
+    modeBlHlp: 'Commands and prefixes in the list (e.g. bs_ blocks all /bs_*) are denied for non-admin players.',
+    cmdPh: 'Add command (without /)...',
+    resetList: 'Reset list to defaults',
+    logTitle: 'Access Audit Log (last 50)',
+    logClear: 'Clear',
+    logEmpty: 'No events recorded yet.',
+    thTime: 'Time', thAcc: 'Account', thChar: 'Character', thCmd: 'Command', thStatus: 'Status',
+    stBlocked: 'Blocked', stAdmin: 'Admin',
+    netTitle: 'Web Server Network Access',
+    netExternal: 'Listen on external addresses (LAN / Radmin VPN / ZeroTier)',
+    netExternalHlp: 'Required so friends can open /portal via your VPN/LAN IP. Safely falls back to localhost if Windows URL ACL permission is missing.',
+    netStatusLocal: p => `Admin editor (this PC only): ${p}`,
+    netStatusExt: p => `Admin editor (network enabled): ${p}`,
+    portalStatusOn: p => `Guest Portal (strict read-only): ${p}`,
+    portalStatusOff: 'Isolated Guest Portal port is disabled.',
+    portalStatusErr: err => `Guest Portal port error: ${err}`,
+    netFallbackWarn: err => `External bind failed (${err}). Fell back to localhost safely. Run this command in an Administrator PowerShell and save again:`,
+    copy: 'Copy',
+    passTitle: 'Web Editor Admin Password',
+    passSet: 'Password is set',
+    passNotSet: 'No password set',
+    passNewPh: 'New password (min 4 chars)...',
+    passConfirmPh: 'Confirm password...',
+    btnSetPass: 'Set / Change Password',
+    btnClearPass: 'Remove Password',
+    bypassLocal: 'Skip password on this PC (localhost / 127.0.0.1)',
+    bypassLocalHlp: 'Work locally without logging in while external connections require a password. Automatically unchecked when setting a new password for safety.',
+    bypassPortholeWarn: (adminPort, portalPort) => `Porthole / local proxy warning: friends' traffic arrives from 127.0.0.1! Share ONLY the Guest Portal port (${portalPort}) and NEVER share the Admin port (${adminPort}) or Dev host (7000).`,
+    portalTitle: 'Guest Changelog Portal (/portal)',
+    portalHlp: 'Isolated read-only port for players: serves only /portal and returns 403 Forbidden for any admin UI or editing API request.',
+    lblPortalPortEnabled: 'Enable isolated Guest Portal port (recommended)',
+    hlpPortalPort: 'Safe to share via Porthole or VPN while keeping the Admin editor port completely private.',
+    lblPortalPortNum: 'Guest Portal Port (must differ from Admin port)',
+    lblPortalName: 'Server title in portal header',
+    lblPortalWelcome: 'Welcome message for players',
+    portalWelcomePh: 'Example: Friends League 3.29! All gem, unique, and loot changes are listed live here.',
+    btnOpenPortal: port => `Open Portal (${port})`,
+    connTitle: 'Friends Connection Cheat-Sheet',
+    connHlp: 'Choose Porthole (local proxy) or VPN / LAN to generate ready-to-copy instructions.',
+    connModePorthole: 'Porthole (Local Proxy)',
+    connModeVpn: 'VPN / LAN (Radmin / ZeroTier / Tailscale)',
+    portholeNote: 'In Porthole mode you can keep Config/localexile.conf on default 127.0.0.1 — no IP edits needed!',
+    portholeShareTitle: 'Ports to SHARE with friends in Porthole',
+    portholeBlockTitle: 'Ports to NEVER share',
+    thPort: 'TCP Port', thRole: 'Purpose',
+    portholePortalTitle: '1. Guest Changelog Portal link for friends',
+    portholeLaunchTitle: '2. Launch the client from the project folder',
+    lblHostIp: 'Your Radmin VPN / ZeroTier / Tailscale IP',
+    hostIpPh: 'Example: 26.123.45.67',
+    detectedIps: 'Detected local PC IPs:',
+    connPortalTitle: '1. Guest Changelog Portal link for friends',
+    connLaunchTitle: '2. Launch the client from the project folder',
+    connConfTitle: '3. Host Config/localexile.conf settings & required TCP ports',
+    btnCopyGuide: 'Copy full friends guide',
+    toastPortConflict: 'Guest Portal port cannot match Admin port!',
+    toastSaved: 'Access settings saved!',
+    toastReset: 'Access settings reset to defaults.',
+    toastPassSaved: 'Admin password updated!',
+    toastPassCleared: 'Admin password removed.',
+    toastPassMismatch: 'Passwords do not match (min 4 chars).',
+    toastCopied: 'Copied to clipboard!',
+    retry: 'Retry', stashLoading: 'Loading stash tabs…', stashFailed: 'Could not load the stash. Click Refresh.',
+    noGuest: 'Guest port unavailable. Enable the dedicated port and save settings. Keep the admin port private.',
+    localGuest: 'The portal listens on localhost only. VPN connections need external access.',
+    badHost: 'Enter the LAN or VPN IPv4 address.',
+    copyFailed: 'Copy failed. Select the text and copy it manually.',
+    authTitle: 'Balance Studio Admin Login',
+    authSub: 'Enter the admin password to edit server balance settings.',
+    authExtNoPass: 'Remote editor access is locked until an admin password is set locally on the server. Players can still view changes at /portal.',
+    authPh: 'Admin password...',
+    authBtn: 'Sign in',
+    authPortalLink: 'Open Guest Portal (/portal) →',
+    authBadPass: 'Invalid password.',
+    logoutBtn: 'Sign out',
+    revTitle: 'Config Revision History (last 20)',
+    revHlp: 'Automatically snapshots balance-studio*.json on every editor save or preset import/apply. Saves a safety snapshot of current settings before restoring.',
+    revEmpty: 'No saved config revisions yet.',
+    revThTime: 'Time (UTC)',
+    revThSection: 'Section / Reason',
+    revThEdits: 'Edits',
+    revThAction: 'Rollback',
+    revBtnRestore: 'Restore',
+    revSafetyTag: 'safety',
+    revInitialTag: 'baseline',
+    revConfirmRestore: (ts, sec) => `Restore config snapshot from ${ts} (${sec})? Current settings will be saved as a safety revision first.`,
+    revRestoredToast: 'Config restored from revision! Safety snapshot of previous state created.',
+    revRestoreErr: err => `Failed to restore revision: ${err}`,
+    revSections: { gems: 'Gems', uniques: 'Uniques', idols: 'Idols', loot: 'Loot', exciting: 'Special Drops', gamba: 'Gamba', cosmetics: 'Cosmetics', crafting: 'Crafting', leagues: 'Leagues', difficulty: 'Difficulty & Campaign', affliction: 'Affliction', fastcampaign: 'Fast Campaign', skipcampaign: 'Skip Campaign', challenges: 'Challenges', ladder: 'Ladder', access: 'Access & Server', presets: 'Presets', system: 'System' },
+    revReasons: { save: 'save', reset: 'reset', awakened_save: 'awakened', mod_save: 'idol mod', mod_reset: 'idol reset', item_save: 'item', unique_save: 'unique', copy_from_loot: 'copy from loot', preset_apply: 'preset apply', preset_clear: 'preset removal', preset_import: 'preset import', safety_before_restore: 'safety before restore', initial: 'baseline' },
+  },
+};
+
+let accessLoaded = false;
+let accessData = null;
+let accessSub = 'firewall';
+let accessConnMode = 'porthole';
+let stashMeta = null;
+let stashListData = null;
+let stashSelectedAccount = '';
+let stashSelectedLeague = 'Standard';
+let stashSelectedColor = '';
+let stashBusy = false;
+const stashMetaRequests = latestRequest(), stashListRequests = latestRequest();
+let stashPending = false, stashLoadFailed = false;
+let lastAuthStatus;
+let accessDraft = {
+  commandFirewallEnabled: false,
+  allowLockoutWithEmptyAdmins: false,
+  firewallMode: 'whitelist',
+  respecCommandAccess: 'off',
+  adminAccounts: [],
+  whitelistCommands: [],
+  blacklistCommands: [],
+  bypassPasswordOnLocalhost: true,
+  listenExternal: false,
+  portalPortEnabled: true,
+  portalPort: 7076,
+  portalTitle: 'LocalExile',
+  portalWelcome: '',
+  publicHostHint: '',
+};
+
+function AT() { return ACCESS_I18N[lang] || ACCESS_I18N.ru; }
+
+async function copyAccessText(txt) {
+  try {
+    await navigator.clipboard.writeText(txt);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = txt;
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { /* browser can deny clipboard access */ }
+    finally { ta.remove(); }
+    if (!ok) { toast(AT().copyFailed); return; }
+  }
+  toast(AT().toastCopied);
+}
+
+async function checkAuthStatus() {
+  try {
+    const r = await apiRequest('/api/auth/status', { cache: 'no-store' });
+    if (!r.ok) return { authorized: false, sessionActive: false, unavailable: true };
+    return r.data;
+  } catch {
+    return { authorized: false, sessionActive: false, unavailable: true };
+  }
+}
+
+function updateAuthUI(st) {
+  lastAuthStatus = st;
+  const t = AT();
+  const overlay = $('authOverlay');
+  const logoutBtn = $('btnLogoutHdr');
+  if (logoutBtn) {
+    logoutBtn.textContent = t.logoutBtn;
+    logoutBtn.classList.toggle('hidden', !st?.sessionActive);
+  }
+  if (!overlay) return;
+  if (st && !st.authorized) {
+    $('authTitle').textContent = t.authTitle;
+    $('authSub').textContent = st.unavailable ? T().connectionError : st.externalLockedNoPassword ? t.authExtNoPass : t.authSub;
+    $('authPassInput').classList.toggle('hidden', !!st.unavailable);
+    $('authPassInput').placeholder = t.authPh;
+    $('btnAuthSubmit').textContent = st.unavailable ? t.retry : t.authBtn;
+    $('authPortalLink').textContent = t.authPortalLink;
+    $('authFormRow').classList.toggle('hidden', !!st.externalLockedNoPassword);
+    overlay.classList.remove('hidden');
+  } else {
+    overlay.classList.add('hidden');
+  }
+}
+
+const accessRequests = latestRequest();
+const revisionRequests = latestRequest();
+let accessRevisions = [];
+let revBusy = false;
+
+async function loadAccess(forceReload = false) {
+  const current = accessRequests.begin();
+  const r = await apiRequest('/api/access/config', { cache: 'no-store' }, current);
+  if (!current() || !r.ok) return;
+  if (accessLoaded && !forceReload) {
+    // Refresh the audit log and account list without replacing the form.
+    accessData = r.data;
+    renderAccessAll();
+  } else setAccessConfig(r.data);
+  if (accessSub === 'stash') loadStashMeta(true);
+  loadRevisions();
+}
+
+async function loadRevisions() {
+  const current = revisionRequests.begin();
+  const r = await apiRequest('/api/revisions', { cache: 'no-store' }, current);
+  if (!current() || !r.ok) return;
+  accessRevisions = r.data?.revisions || [];
+  renderRevisions();
+}
+
+function setAccessConfig(data) {
+  accessRequests.cancel();
+  accessData = data;
+  accessLoaded = true;
+  const c = accessData.config || {};
+  accessDraft = {
+    commandFirewallEnabled: !!c.commandFirewallEnabled,
+    allowLockoutWithEmptyAdmins: !!c.allowLockoutWithEmptyAdmins,
+    firewallMode: c.firewallMode || 'whitelist',
+    respecCommandAccess: c.respecCommandAccess || 'off',
+    adminAccounts: [...(c.adminAccounts || [])],
+    whitelistCommands: [...(c.whitelistCommands || [])],
+    blacklistCommands: [...(c.blacklistCommands || [])],
+    bypassPasswordOnLocalhost: c.bypassPasswordOnLocalhost !== false,
+    listenExternal: !!c.listenExternal,
+    portalPortEnabled: c.portalPortEnabled !== false,
+    portalPort: Number(c.portalPort) || 7076,
+    portalTitle: c.portalTitle || 'LocalExile',
+    portalWelcome: c.portalWelcome || '',
+    publicHostHint: c.publicHostHint || '',
+  };
+  $('aHostIp').value = accessDraft.publicHostHint;
+  renderAccessAll();
+  studioNav.baseline('access');
+}
+
+function switchAccessSub(sub) {
+  accessSub = sub;
+  document.querySelectorAll('#panelAccess > .bs-page-header .subtab').forEach(b => b.classList.toggle('active', b.dataset.asub === sub));
+  $('aSubFirewall').classList.toggle('hidden', sub !== 'firewall');
+  $('aSubWeb').classList.toggle('hidden', sub !== 'web');
+  $('aSubConnect').classList.toggle('hidden', sub !== 'connect');
+  $('aSubStash').classList.toggle('hidden', sub !== 'stash');
+  if (sub === 'stash' && !stashMeta) loadStashMeta();
+}
+
+function renderAccessAll() {
+  if (!accessData) return;
+  const t = AT();
+  const c = accessData.config || {};
+  const net = accessData.network || {};
+
+  $('aFirewallEnabled').checked = accessDraft.commandFirewallEnabled;
+  $('aAllowEmptyAdmins').checked = accessDraft.allowLockoutWithEmptyAdmins;
+  const showEmptyWarn = accessDraft.commandFirewallEnabled && accessDraft.adminAccounts.length === 0;
+  $('aEmptyAdminsWarnBox').classList.toggle('hidden', !showEmptyWarn);
+
+  $('aFirewallMode').value = accessDraft.firewallMode;
+  $('hlpAFirewallMode').textContent = accessDraft.firewallMode === 'blacklist' ? t.modeBlHlp : t.modeWlHlp;
+  $('aRespecAccess').value = accessDraft.respecCommandAccess || 'off';
+
+  renderAdminChips();
+  renderAuthDbChips();
+  renderCommandChips();
+  renderAuditLog();
+
+  // Web & Portal
+  $('aListenExternal').checked = accessDraft.listenExternal;
+  $('aBypassLocal').checked = accessDraft.bypassPasswordOnLocalhost;
+  $('aPortalPortEnabled').checked = accessDraft.portalPortEnabled;
+  $('aPortalPort').value = accessDraft.portalPort;
+  $('aPortalTitle').value = accessDraft.portalTitle;
+  $('aPortalWelcome').value = accessDraft.portalWelcome;
+
+  const adminPort = net.port || 7075;
+  const pNet = net.portal || {};
+  const activePortalPort = pNet.enabled && pNet.running && pNet.port !== adminPort ? pNet.port : null;
+
+  const banner = $('aNetStatusBanner');
+  banner.className = 'ok-banner';
+  banner.textContent = net.listeningExternal
+    ? t.netStatusExt(net.boundPrefix || `http://+:${adminPort}/`)
+    : t.netStatusLocal(net.boundPrefix || `http://localhost:${adminPort}/`);
+
+  const pBanner = $('aPortalNetStatusBanner');
+  if (!pNet.enabled) {
+    pBanner.className = 'warn-banner';
+    pBanner.textContent = t.portalStatusOff;
+  } else if (pNet.running) {
+    pBanner.className = 'ok-banner';
+    pBanner.textContent = t.portalStatusOn(pNet.boundPrefix || `http://localhost:${pNet.port || 7076}/`);
+  } else {
+    pBanner.className = 'warn-banner';
+    pBanner.textContent = t.portalStatusErr(pNet.portConflict ? t.toastPortConflict : t.noGuest);
+  }
+
+  const warnBypass = $('aBypassPortholeWarn');
+  warnBypass.textContent = activePortalPort ? t.bypassPortholeWarn(adminPort, activePortalPort) : t.noGuest;
+  warnBypass.classList.toggle('hidden', !accessDraft.bypassPasswordOnLocalhost);
+
+  $('btnAOpenPortal').textContent = t.btnOpenPortal(activePortalPort ?? adminPort);
+
+  const fbBox = $('aNetshBox');
+  const fbErr = net.fallbackError || pNet.fallbackError;
+  if (fbErr && accessDraft.listenExternal) {
+    fbBox.classList.remove('hidden');
+    $('aNetshWarnText').textContent = t.netFallbackWarn(fbErr);
+    const cmds = [net.netshCommand, pNet.enabled ? pNet.netshCommand : null].filter(Boolean);
+    $('aNetshCmd').textContent = cmds.join('\n');
+  } else {
+    fbBox.classList.add('hidden');
+  }
+
+  const pBadge = $('aPassStatus');
+  pBadge.textContent = c.hasPassword ? t.passSet : t.passNotSet;
+  pBadge.className = c.hasPassword ? 'badge ok' : 'badge';
+  $('btnAClearPassword').classList.toggle('hidden', !c.hasPassword);
+
+  // Friends Connection
+  if (!$('aHostIp').value && accessDraft.publicHostHint) {
+    $('aHostIp').value = accessDraft.publicHostHint;
+  }
+  renderDetectedIps();
+  renderConnectGuide();
+}
+
+function renderAdminChips() {
+  const t = AT();
+  const wrap = $('aAdminChips');
+  if (!accessDraft.adminAccounts.length) {
+    wrap.innerHTML = `<span style="color:var(--muted);font-size:12.5px">${esc(t.noAdmins)}</span>`;
+    return;
+  }
+  wrap.innerHTML = accessDraft.adminAccounts.map((acc, idx) =>
+    `<span class="danger-chip"><strong>${esc(acc)}</strong><button type="button" data-rm-admin="${idx}">×</button></span>`
+  ).join('');
+  wrap.querySelectorAll('[data-rm-admin]').forEach(btn => {
+    btn.onclick = () => {
+      accessDraft.adminAccounts.splice(Number(btn.dataset.rmAdmin), 1);
+      renderAccessAll();
+    };
+  });
+}
+
+function renderAuthDbChips() {
+  const t = AT();
+  const wrap = $('aAuthDbAccounts');
+  if (!accessData?.authDbFound) {
+    wrap.innerHTML = `<span style="color:var(--muted);font-size:12px">${esc(t.authDbMissing)}</span>`;
+    return;
+  }
+  const accounts = accessData.authAccounts || [];
+  if (!accounts.length) {
+    wrap.innerHTML = `<span style="color:var(--muted);font-size:12px">${esc(t.authDbEmpty)}</span>`;
+    return;
+  }
+  const lowerAdmins = new Set(accessDraft.adminAccounts.map(a => a.toLowerCase()));
+  wrap.innerHTML = accounts.map(acc => {
+    const isAdded = lowerAdmins.has(acc.toLowerCase());
+    return `<button type="button" class="qchip ${isAdded ? 'active' : ''}" data-add-db-acc="${esc(acc)}">${isAdded ? '✓ ' : '+ '}${esc(acc)}</button>`;
+  }).join('');
+  wrap.querySelectorAll('[data-add-db-acc]').forEach(btn => {
+    btn.onclick = () => {
+      const name = btn.dataset.addDbAcc;
+      if (!accessDraft.adminAccounts.some(a => a.toLowerCase() === name.toLowerCase())) {
+        accessDraft.adminAccounts.push(name);
+        renderAccessAll();
+      }
+    };
+  });
+}
+
+function currentCmdList() {
+  return accessDraft.firewallMode === 'blacklist' ? accessDraft.blacklistCommands : accessDraft.whitelistCommands;
+}
+
+function renderCommandChips() {
+  const list = currentCmdList();
+  const wrap = $('aCmdChips');
+  wrap.innerHTML = list.map((cmd, idx) =>
+    `<span class="danger-chip"><span>/${esc(cmd)}</span><button type="button" data-rm-cmd="${idx}">×</button></span>`
+  ).join('');
+  wrap.querySelectorAll('[data-rm-cmd]').forEach(btn => {
+    btn.onclick = () => {
+      list.splice(Number(btn.dataset.rmCmd), 1);
+      renderCommandChips();
+    };
+  });
+}
+
+function renderAuditLog() {
+  const t = AT();
+  const tbody = $('aAuditLogBody');
+  const rows = accessData?.auditLog || [];
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);text-align:center;padding:16px">${esc(t.logEmpty)}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(r => {
+    const badge = r.status === 'blocked'
+      ? `<span class="badge" style="color:var(--danger);border-color:rgba(229,83,75,.45)">${esc(t.stBlocked)}</span>`
+      : `<span class="badge ok">${esc(t.stAdmin)}</span>`;
+    return `<tr>
+      <td style="white-space:nowrap;color:var(--muted)">${esc(r.timestamp)}</td>
+      <td><strong>${esc(r.account)}</strong></td>
+      <td>${esc(r.character)}</td>
+      <td><code>${esc(r.command)}</code></td>
+      <td>${badge}</td>
+    </tr>`;
+  }).join('');
+}
+
+function formatRevTime(utcStr) {
+  if (!utcStr) return '—';
+  const d = new Date(utcStr);
+  if (Number.isNaN(d.getTime())) return utcStr;
+  return d.toISOString().replace('T', ' ').slice(0, 19);
+}
+
+function renderRevisions() {
+  const t = AT();
+  const tbody = $('aRevisionsBody');
+  if (!tbody) return;
+  if (!accessRevisions.length) {
+    tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);text-align:center;padding:16px">${esc(t.revEmpty)}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = accessRevisions.map(rev => {
+    const sec = t.revSections[rev.section] || rev.section || 'system';
+    const rsn = t.revReasons[rev.reason] || rev.reason || 'save';
+    const tag = rev.isSafety
+      ? ` <span class="badge warn">${esc(t.revSafetyTag)}</span>`
+      : rev.reason === 'initial'
+        ? ` <span class="badge">${esc(t.revInitialTag)}</span>`
+        : '';
+    return `<tr>
+      <td style="white-space:nowrap;color:var(--muted)"><code>${esc(formatRevTime(rev.createdUtc))}</code></td>
+      <td><strong>${esc(sec)}</strong> <span style="color:var(--muted);font-size:12px">(${esc(rsn)})</span>${tag}</td>
+      <td><span class="badge">${Number(rev.activeEditsCount || 0)}</span></td>
+      <td><button type="button" class="btn-sm" data-rev-restore="${esc(rev.id)}" ${revBusy ? 'disabled' : ''}>${esc(t.revBtnRestore)}</button></td>
+    </tr>`;
+  }).join('');
+  tbody.querySelectorAll('[data-rev-restore]').forEach(btn => {
+    btn.onclick = () => restoreRevisionById(btn.dataset.revRestore);
+  });
+}
+
+async function restoreRevisionById(id) {
+  const rev = accessRevisions.find(x => x.id === id);
+  if (!rev || revBusy) return;
+  const t = AT();
+  const sec = `${t.revSections[rev.section] || rev.section} · ${t.revReasons[rev.reason] || rev.reason}`;
+  if (!(await bsConfirm(t.revConfirmRestore(formatRevTime(rev.createdUtc), sec)))) return;
+  revBusy = true;
+  renderRevisions();
+  try {
+    const r = await apiRequest('/api/revisions/restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    if (!r.ok) {
+      toast(t.revRestoreErr(r.data?.error || 'HTTP ' + (r.status || '?')));
+      return;
+    }
+    accessRevisions = r.data?.revisions || [];
+    await loadAccess(true);
+    if (typeof reloadTabsAfterPreset === 'function') await reloadTabsAfterPreset('all', true);
+    toast(t.revRestoredToast);
+  } finally {
+    revBusy = false;
+    renderRevisions();
+  }
+}
+
+function renderDetectedIps() {
+  const ips = accessData?.network?.localIps || [];
+  const wrap = $('aDetectedIps');
+  if (!ips.length) {
+    wrap.innerHTML = '';
+    return;
+  }
+  wrap.innerHTML = `<span style="font-size:12px;color:var(--muted);margin-right:6px">${esc(AT().detectedIps)}</span>` +
+    ips.map(ip => `<button type="button" class="qchip" data-pick-ip="${esc(ip)}">${esc(ip)}</button>`).join('');
+  wrap.querySelectorAll('[data-pick-ip]').forEach(btn => {
+    btn.onclick = () => {
+      $('aHostIp').value = btn.dataset.pickIp;
+      accessDraft.publicHostHint = btn.dataset.pickIp;
+      renderConnectGuide();
+    };
+  });
+}
+
+function switchConnMode(mode) {
+  accessConnMode = mode;
+  renderConnectGuide();
+  document.querySelectorAll('#aSubConnect [data-cmode]').forEach(b => b.classList.toggle('active', b.dataset.cmode === mode));
+  $('aConnPortholePane').classList.toggle('hidden', mode !== 'porthole');
+  $('aConnVpnPane').classList.toggle('hidden', mode !== 'vpn');
+}
+
+function buildConnectTexts() {
+  const t = AT();
+  const ru = lang === 'ru';
+  const net = accessData?.network || {}, p = net.portal || {};
+  const adminPort = net.port || 7075;
+  const saved = p.enabled && p.running && p.port && p.port !== adminPort && ![7000, 20495].includes(p.port);
+  const portalPort = saved && accessDraft.portalPortEnabled && Number(accessDraft.portalPort) === p.port ? p.port : null;
+  const host = $('aHostIp').value.trim();
+  const validIp = host.split('.').length === 4 && host.split('.').every(v => /^(0|[1-9]\d{0,2})$/.test(v) && +v < 256);
+  const ip = validIp ? host : '<IPv4>';
+  const vpnPortal = !!(portalPort && p.listeningExternal);
+  const portalUrl = !portalPort ? t.noGuest : !vpnPortal ? t.localGuest : !validIp ? t.badHost : `http://${ip}:${portalPort}/portal`;
+  const portholePortalUrl = portalPort ? `http://127.0.0.1:${portalPort}/portal` : t.noGuest;
+  const launch = 'powershell -File .\\scripts\\dev\\live.ps1 -ClientOnly';
+  const portholeLaunch = (ru
+    ? 'Подключите игровые порты Porthole на этом ПК, затем из корня LocalExile выполните'
+    : 'Connect the local Porthole game ports, then run this from the LocalExile root') + '\n' + launch;
+  const launchCmd = (ru
+    ? `Хост ${ip}. Для -ClientOnly нужны локальные подключения к его игровым портам 12995, 20493 и 6112. После настройки переадресации выполните из корня LocalExile`
+    : `Host ${ip}. For -ClientOnly, forward game ports 12995, 20493 and 6112 to local ports first. Run this from the LocalExile root`) + '\n' + launch;
+  const excluded = [adminPort, 7000, 20495];
+  const ports = [12995, 8080, 20493, 6112, 6113].filter(port => !excluded.includes(port));
+  const confSnippet = [
+    `Login.BindAddress = ${ip}`, 'Login.Port = 20493',
+    `Gateway.BindAddress = ${ip}`, 'Gateway.Port = 6112',
+    `Gateway.PublicAddress = ${ip}`, `Chat.BindAddress = ${ip}`, 'Chat.Port = 6113',
+    (ru ? '# Игровые порты TCP для доверенной сети — ' : '# Game TCP ports on the trusted network — ') + ports.join(', '),
+    vpnPortal && (ru ? '# Чтение портала — ' : '# Read-only portal — ') + portalPort
+  ].filter(Boolean).join('\n');
+  const porthole = accessConnMode === 'porthole';
+  const full = [
+    `${accessDraft.portalTitle || 'LocalExile'} · ${porthole ? 'Porthole' : 'VPN / LAN'}`,
+    porthole ? portholePortalUrl : portalUrl,
+    porthole ? t.portholeNote : (ru ? 'Подключитесь к той же сети VPN или LAN.' : 'Join the same VPN or LAN.'),
+    porthole && (ru ? 'Доступ для друзей по TCP — ' : 'Share these TCP ports with friends — ') + [...ports, portalPort].filter(Boolean).join(', '),
+    (ru ? 'Оставьте закрытыми служебные порты — ' : 'Keep these internal ports private — ') + excluded.join(', '),
+    porthole ? portholeLaunch : launchCmd,
+    !porthole && t.connConfTitle, !porthole && confSnippet
+  ].filter(Boolean).join('\n');
+  return { adminPort, portalPort, portalUrl, portholePortalUrl, portholeLaunch, launchCmd, confSnippet, full, validIp, vpnPortal, excluded };
+}
+
+function renderConnectGuide() {
+  const g = buildConnectTexts();
+  const ru = lang === 'ru';
+  const shareRows = [
+    ['12995', ru ? 'Patch TCP (пропуск патчера клиента)' : 'Patch TCP (client patch handshake)'],
+    ['8080', ru ? 'Patch Web (gateway_list.txt)' : 'Patch Web (gateway_list.txt)'],
+    ['20493', ru ? 'Login / Auth сервер' : 'Login / Auth server'],
+    ['6112', ru ? 'Gateway (игровой сервер)' : 'Gateway (game server)'],
+    ['6113', ru ? 'Chat сервер' : 'Chat server'],
+    ...(g.portalPort ? [[String(g.portalPort), ru ? 'Гостевой портал · только чтение' : 'Guest portal · read only']] : []),
+  ].filter(([port]) => !g.excluded.includes(Number(port)));
+  $('btnACopyPortholePortal').disabled = !g.portalPort;
+  $('btnACopyPortal').disabled = !g.vpnPortal || !g.validIp;
+  $('btnACopyConf').disabled = $('btnACopyLaunch').disabled = !g.validIp;
+  $('btnACopyFullGuide').disabled = accessConnMode === 'vpn' && !g.validIp;
+  const blockRows = [
+    [String(g.adminPort), ru ? 'Админка Balance Studio (редактирование баланса)' : 'Balance Studio Admin (balance editing)'],
+    ['7000', ru ? 'Dev host (служебный)' : 'Dev host (internal)'],
+    ['20495', ru ? 'AuthControl (внутренний канал Gateway ↔ Auth)' : 'AuthControl (internal Gateway ↔ Auth)'],
+  ];
+  $('aPortholeShareBody').innerHTML = shareRows.map(([p, r]) => `<tr><td><code>${esc(p)}</code></td><td>${esc(r)}</td></tr>`).join('');
+  $('aPortholeBlockBody').innerHTML = blockRows.map(([p, r]) => `<tr><td><code style="color:var(--danger)">${esc(p)}</code></td><td>${esc(r)}</td></tr>`).join('');
+  $('aPortholePortalCode').textContent = g.portholePortalUrl;
+  $('aPortholeLaunchCode').textContent = g.portholeLaunch;
+
+  $('aConnPortalCode').textContent = g.portalUrl;
+  $('aConnLaunchCode').textContent = g.launchCmd;
+  $('aConnConfCode').textContent = g.confSnippet;
+}
+
+async function saveAccess() {
+  const adminPort = accessData?.network?.port || 7075;
+  const pEnabled = $('aPortalPortEnabled').checked;
+  if (!validNumbers([$('aPortalPort')])) return;
+  const pPort = $('aPortalPort').valueAsNumber;
+  if (pEnabled && pPort === adminPort) {
+    toast(AT().toastPortConflict);
+    return;
+  }
+
+  accessDraft.commandFirewallEnabled = $('aFirewallEnabled').checked;
+  accessDraft.allowLockoutWithEmptyAdmins = $('aAllowEmptyAdmins').checked;
+  accessDraft.firewallMode = $('aFirewallMode').value;
+  accessDraft.respecCommandAccess = $('aRespecAccess').value || 'off';
+  accessDraft.listenExternal = $('aListenExternal').checked;
+  accessDraft.bypassPasswordOnLocalhost = $('aBypassLocal').checked;
+  accessDraft.portalPortEnabled = pEnabled;
+  accessDraft.portalPort = pPort;
+  accessDraft.portalTitle = $('aPortalTitle').value.trim() || 'LocalExile';
+  accessDraft.portalWelcome = $('aPortalWelcome').value.trim();
+  accessDraft.publicHostHint = $('aHostIp').value.trim();
+
+  const snapshot = JSON.stringify(accessDraft);
+  const r = await apiRequest('/api/access/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: snapshot,
+  });
+  if (!r.ok) return;
+  if (JSON.stringify(accessDraft) === snapshot) setAccessConfig(r.data);
+  else accessData = r.data;
+  if (r.data.rebinding) setTimeout(() => loadAccess(true), 350);
+  else if (!r.data.config?.bypassPasswordOnLocalhost && r.data.config?.hasPassword) updateAuthUI(await checkAuthStatus());
+  loadRevisions();
+  toast(AT().toastSaved);
+}
+
+async function resetAccess() {
+  const r = await apiRequest('/api/access/reset', { method: 'POST' });
+  if (!r.ok) return;
+  setAccessConfig(r.data);
+  if (r.data.rebinding) setTimeout(() => loadAccess(true), 350);
+  loadRevisions();
+  toast(AT().toastReset);
+}
+
+function applyLangAccess() {
+  if (lastAuthStatus) updateAuthUI(lastAuthStatus);
+  const t = AT();
+  $('lblAccessPageTitle').textContent = t.pageTitle;
+  $('lblAccessPageSub').textContent = t.pageSub;
+  $('btnSaveAccess').textContent = t.save;
+  $('btnResetAccess').textContent = t.reset;
+  $('aSubBtnFirewall').textContent = t.subFirewall;
+  $('aSubBtnWeb').textContent = t.subWeb;
+  $('aSubBtnConnect').textContent = t.subConnect;
+  $('aSubBtnStash').textContent = t.subStash;
+
+  $('lblAFwTitle').textContent = t.fwTitle;
+  $('lblAFwEnabled').textContent = t.fwEnabled;
+  $('hlpAFw').textContent = t.fwHlp;
+  $('aEmptyAdminsWarnText').textContent = t.fwEmptyWarn;
+  $('lblAAllowEmpty').textContent = t.fwAllowEmpty;
+  $('lblARespecAccess').textContent = t.respecTitle;
+  $('optARespecOff').textContent = t.respecOff;
+  $('optARespecAdmins').textContent = t.respecAdmins;
+  $('optARespecAll').textContent = t.respecAll;
+  $('hlpARespecAccess').textContent = t.respecHlp;
+  $('lblAAdminsTitle').textContent = t.adminsTitle;
+  $('hlpAAdmins').textContent = t.adminsHlp;
+  $('aAdminInput').placeholder = t.adminPh;
+  $('btnAAddAdmin').textContent = t.add;
+  $('lblAAuthDbTitle').textContent = t.authDbTitle;
+  $('btnARefreshDb').textContent = t.refresh;
+  $('lblAModeTitle').textContent = t.modeTitle;
+  $('optAModeWl').textContent = t.modeWhitelist;
+  $('optAModeBl').textContent = t.modeBlacklist;
+  $('aCmdInput').placeholder = t.cmdPh;
+  $('btnAAddCmd').textContent = t.add;
+  $('btnAResetCmdList').textContent = t.resetList;
+  $('lblALogTitle').textContent = t.logTitle;
+  $('btnARefreshLog').textContent = t.refresh;
+  $('btnAClearLog').textContent = t.logClear;
+  $('thATime').textContent = t.thTime;
+  $('thAAcc').textContent = t.thAcc;
+  $('thAChar').textContent = t.thChar;
+  $('thACmd').textContent = t.thCmd;
+  $('thAStatus').textContent = t.thStatus;
+
+  $('lblANetTitle').textContent = t.netTitle;
+  $('lblAListenExternal').textContent = t.netExternal;
+  $('hlpAListenExternal').textContent = t.netExternalHlp;
+  $('btnACopyNetsh').textContent = t.copy;
+  $('lblAPassTitle').textContent = t.passTitle;
+  $('aNewPassword').placeholder = t.passNewPh;
+  $('aConfirmPassword').placeholder = t.passConfirmPh;
+  $('btnASetPassword').textContent = t.btnSetPass;
+  $('btnAClearPassword').textContent = t.btnClearPass;
+  $('lblABypassLocal').textContent = t.bypassLocal;
+  $('hlpABypassLocal').textContent = t.bypassLocalHlp;
+  $('lblAPortalTitle').textContent = t.portalTitle;
+  $('hlpAPortal').textContent = t.portalHlp;
+  $('lblAPortalPortEnabled').textContent = t.lblPortalPortEnabled;
+  $('hlpAPortalPort').textContent = t.hlpPortalPort;
+  $('lblAPortalPortNum').textContent = t.lblPortalPortNum;
+  $('lblAPortalName').textContent = t.lblPortalName;
+  $('lblAPortalWelcome').textContent = t.lblPortalWelcome;
+  $('aPortalWelcome').placeholder = t.portalWelcomePh;
+  $('btnAOpenPortal').textContent = t.btnOpenPortal(accessDraft.portalPortEnabled ? (accessDraft.portalPort || 7076) : (accessData?.network?.port || 7075));
+
+  $('lblAConnTitle').textContent = t.connTitle;
+  $('hlpAConn').textContent = t.connHlp;
+  $('aConnModePorthole').textContent = t.connModePorthole;
+  $('aConnModeVpn').textContent = t.connModeVpn;
+  $('aPortholeNote').textContent = t.portholeNote;
+  $('lblAPortholeShareTitle').textContent = t.portholeShareTitle;
+  $('lblAPortholeBlockTitle').textContent = t.portholeBlockTitle;
+  $('thAPSharePort').textContent = t.thPort;
+  $('thAPShareRole').textContent = t.thRole;
+  $('thAPBlockPort').textContent = t.thPort;
+  $('thAPBlockRole').textContent = t.thRole;
+  $('lblAPortholePortal').textContent = t.portholePortalTitle;
+  $('lblAPortholeLaunch').textContent = t.portholeLaunchTitle;
+  $('btnACopyPortholePortal').textContent = t.copy;
+  $('btnACopyPortholeLaunch').textContent = t.copy;
+
+  $('lblAHostIp').textContent = t.lblHostIp;
+  $('aHostIp').placeholder = t.hostIpPh;
+  $('lblAConnPortal').textContent = t.connPortalTitle;
+  $('lblAConnLaunch').textContent = t.connLaunchTitle;
+  $('lblAConnConf').textContent = t.connConfTitle;
+  $('btnACopyPortal').textContent = t.copy;
+  $('btnACopyLaunch').textContent = t.copy;
+  $('btnACopyConf').textContent = t.copy;
+  $('btnACopyFullGuide').textContent = t.btnCopyGuide;
+
+  // Stash Tabs subtab labels
+  $('lblAStashTargetTitle').textContent = t.stashTargetTitle;
+  $('hlpAStashTarget').textContent = t.stashTargetHlp;
+  $('btnAStashRefresh').textContent = t.refresh;
+  $('lblAStashAccount').textContent = t.stashAccount;
+  $('lblAStashLeague').textContent = t.stashLeague;
+  $('lblAStashGrantTitle').textContent = t.stashGrantTitle;
+  $('hlpAStashGrant').textContent = t.stashGrantHlp;
+  $('lblAStashQuickTitle').textContent = t.stashQuickTitle;
+  $('btnAStashQuickQuad').textContent = t.stashQuickQuad;
+  $('btnAStashQuickPremium').textContent = t.stashQuickPremium;
+  $('btnAStashQuickNormal4').textContent = t.stashQuickNormal4;
+  $('btnAStashQuickCurrency').textContent = t.stashQuickCurrency;
+  $('btnAStashQuickMap').textContent = t.stashQuickMap;
+  $('lblAStashType').textContent = t.stashType;
+  $('lblAStashCount').textContent = t.stashCount;
+  $('lblAStashName').textContent = t.stashName;
+  $('aStashName').placeholder = t.stashNamePh;
+  $('lblAStashColor').textContent = t.stashColor;
+  $('btnAStashGrant').textContent = t.stashBtnGrant;
+  $('lblAStashListTitle').textContent = t.stashListTitle;
+  $('thAStashNum').textContent = t.stashThNum;
+  $('thAStashColor').textContent = t.stashThColor;
+  $('thAStashName').textContent = t.stashThName;
+  $('thAStashType').textContent = t.stashThType;
+  $('thAStashItems').textContent = t.stashThItems;
+
+  const logoutBtn = $('btnLogoutHdr');
+  if (logoutBtn) logoutBtn.textContent = t.logoutBtn;
+
+  $('lblARevTitle').textContent = t.revTitle;
+  $('btnARefreshRevisions').textContent = t.refresh;
+  $('hlpARev').textContent = t.revHlp;
+  $('thARevTime').textContent = t.revThTime;
+  $('thARevSection').textContent = t.revThSection;
+  $('thARevEdits').textContent = t.revThEdits;
+  $('thARevAction').textContent = t.revThAction;
+  renderRevisions();
+
+  if (accessData) renderAccessAll();
+  if (stashMeta) {
+    renderStashSelectors();
+    renderStashTypeOptions();
+    renderStashColorChips();
+    renderStashTable();
+  }
+}
+
+// ---- Stash Tabs Subtab Logic ----
+
+async function loadStashMeta(keepSelection = true) {
+  try {
+    const current = stashMetaRequests.begin();
+    const r = await apiRequest('/api/access/stash/meta', { cache: 'no-store' }, current);
+    if (!current() || !r.ok) return;
+    stashMeta = r.data;
+    $('aStashCount').max = String(stashMeta.maxGrantCount ?? 20);
+    const accounts = stashMeta.accounts || [];
+    if (!keepSelection || !stashSelectedAccount || !accounts.some(a => a.account.toLowerCase() === stashSelectedAccount.toLowerCase())) {
+      stashSelectedAccount = accounts.length > 0 ? accounts[0].account : '';
+      const accObj = accounts.find(a => a.account === stashSelectedAccount);
+      stashSelectedLeague = accObj?.onlineLeague || accObj?.stashes?.[0]?.league || 'Standard';
+    }
+    renderStashSelectors();
+    renderStashTypeOptions();
+    renderStashColorChips();
+    await loadStashList();
+  } catch { }
+}
+
+function getSelectedStashAccountObj() {
+  if (!stashMeta?.accounts) return null;
+  return stashMeta.accounts.find(a => a.account.toLowerCase() === (stashSelectedAccount || '').toLowerCase()) || null;
+}
+
+function renderStashSelectors() {
+  const t = AT();
+  const accSel = $('aStashAccount');
+  const lgSel = $('aStashLeague');
+  const badge = $('aStashOnlineBadge');
+  if (!accSel || !lgSel) return;
+
+  const accounts = stashMeta?.accounts || [];
+  accSel.innerHTML = '';
+  if (accounts.length === 0) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = t.stashNoAccounts;
+    accSel.appendChild(opt);
+    stashSelectedAccount = '';
+  } else {
+    accounts.forEach(a => {
+      const opt = document.createElement('option');
+      opt.value = a.account;
+      opt.textContent = a.online
+        ? `${a.account} — ${t.stashOnlineTag(a.onlineCharacter || '?', a.onlineLeague || 'Standard')}`
+        : a.account;
+      if (a.account.toLowerCase() === stashSelectedAccount.toLowerCase()) opt.selected = true;
+      accSel.appendChild(opt);
+    });
+    stashSelectedAccount = accSel.value;
+  }
+
+  const accObj = getSelectedStashAccountObj();
+  if (badge) {
+    if (!accObj) {
+      badge.classList.add('hidden');
+    } else if (accObj.online) {
+      badge.className = 'badge ok';
+      badge.textContent = t.stashOnlineTag(accObj.onlineCharacter || '?', accObj.onlineLeague || 'Standard');
+    } else {
+      badge.className = 'badge';
+      badge.textContent = t.stashOfflineTag;
+    }
+  }
+
+  // Build league dropdown: existing stashes first, then known leagues
+  const existingMap = new Map();
+  (accObj?.stashes || []).forEach(s => existingMap.set(s.league.toLowerCase(), s));
+  const leagues = [];
+  const seen = new Set();
+  const pushLeague = lg => {
+    if (!lg) return;
+    const key = lg.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    const ex = existingMap.get(key);
+    leagues.push({
+      league: ex ? ex.league : lg,
+      exists: !!ex?.exists,
+      isOnline: !!ex?.isOnlineLeague || (accObj?.online && (accObj.onlineLeague || 'Standard').toLowerCase() === key),
+    });
+  };
+  if (accObj?.onlineLeague) pushLeague(accObj.onlineLeague);
+  (accObj?.stashes || []).forEach(s => pushLeague(s.league));
+  (stashMeta?.knownLeagues || ['Standard']).forEach(pushLeague);
+
+  if (!leagues.some(l => l.league.toLowerCase() === (stashSelectedLeague || '').toLowerCase())) {
+    stashSelectedLeague = leagues[0]?.league || 'Standard';
+  }
+
+  lgSel.innerHTML = '';
+  leagues.forEach(l => {
+    const opt = document.createElement('option');
+    opt.value = l.league;
+    const status = l.exists ? t.stashLeagueExists : t.stashLeagueNew;
+    const onlineMark = l.isOnline ? ' ★' : '';
+    opt.textContent = `${l.league}${onlineMark} (${status})`;
+    if (l.league.toLowerCase() === stashSelectedLeague.toLowerCase()) opt.selected = true;
+    lgSel.appendChild(opt);
+  });
+  stashSelectedLeague = lgSel.value || 'Standard';
+
+  const note = $('aStashTargetNote');
+  const selObj = leagues.find(l => l.league.toLowerCase() === stashSelectedLeague.toLowerCase());
+  if (note) {
+    if (accObj && selObj && !selObj.exists) {
+      note.textContent = t.stashNotCreatedYet(selObj.league);
+      note.classList.remove('hidden');
+    } else {
+      note.classList.add('hidden');
+    }
+  }
+}
+
+function renderStashTypeOptions() {
+  const sel = $('aStashType');
+  if (!sel || !stashMeta?.tabTypes) return;
+  const prev = sel.value;
+  sel.innerHTML = '';
+  stashMeta.tabTypes.forEach(tt => {
+    const opt = document.createElement('option');
+    opt.value = tt.code;
+    opt.textContent = lang === 'en' ? tt.labelEn : tt.labelRu;
+    sel.appendChild(opt);
+  });
+  if (prev && stashMeta.tabTypes.some(tt => tt.code === prev)) {
+    sel.value = prev;
+  } else if (stashMeta.tabTypes.some(tt => tt.code === 'premium')) {
+    sel.value = 'premium';
+  }
+}
+
+function renderStashColorChips() {
+  const wrap = $('aStashColorChips');
+  if (!wrap || !stashMeta?.colorPresets) return;
+  const t = AT();
+  wrap.innerHTML = '';
+
+  const defBtn = document.createElement('button');
+  defBtn.type = 'button';
+  defBtn.className = 'stash-color-chip' + (!stashSelectedColor ? ' active' : '');
+  defBtn.textContent = t.stashColorDefault;
+  defBtn.onclick = () => { stashSelectedColor = ''; renderStashColorChips(); };
+  wrap.appendChild(defBtn);
+
+  stashMeta.colorPresets.forEach(c => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'stash-color-chip' + (stashSelectedColor.toLowerCase() === c.hex.toLowerCase() ? ' active' : '');
+    const dot = document.createElement('span');
+    dot.className = 'stash-color-dot';
+    dot.style.background = c.hex;
+    const lbl = document.createElement('span');
+    lbl.textContent = lang === 'en' ? c.nameEn : c.nameRu;
+    btn.appendChild(dot);
+    btn.appendChild(lbl);
+    btn.onclick = () => { stashSelectedColor = c.hex; renderStashColorChips(); };
+    wrap.appendChild(btn);
+  });
+}
+
+async function loadStashList() {
+  const current = stashListRequests.begin();
+  stashListData = null;
+  stashPending = !!stashSelectedAccount;
+  stashLoadFailed = false;
+  renderStashTable();
+  if (!stashPending) return;
+  const q = new URLSearchParams({ account: stashSelectedAccount, league: stashSelectedLeague || 'Standard' });
+  const r = await apiRequest('/api/access/stash/list?' + q.toString(), { cache: 'no-store' }, current);
+  if (!current()) return;
+  stashPending = false;
+  stashLoadFailed = !r.ok;
+  stashListData = r.ok ? r.data : null;
+  renderStashTable();
+}
+
+function renderStashTable() {
+  const t = AT();
+  const badges = $('aStashSummaryBadges');
+  const empty = $('aStashEmptyNote');
+  const wrap = $('aStashTableWrap');
+  const tbody = $('aStashTableBody');
+  if (!badges || !empty || !wrap || !tbody) return;
+
+  badges.innerHTML = '';
+  tbody.innerHTML = '';
+
+  if (!stashSelectedAccount) {
+    empty.textContent = t.stashEmptySelect;
+    empty.classList.remove('hidden');
+    wrap.classList.add('hidden');
+    return;
+  }
+
+  if (!stashListData || !stashListData.exists) {
+    empty.textContent = stashPending ? t.stashLoading : stashLoadFailed ? t.stashFailed : t.stashEmptyNone;
+    empty.classList.remove('hidden');
+    wrap.classList.add('hidden');
+    return;
+  }
+
+  const visBadge = document.createElement('span');
+  visBadge.className = 'badge ok';
+  visBadge.textContent = t.stashVisibleBadge(stashListData.visibleCount || 0);
+  badges.appendChild(visBadge);
+
+  if ((stashListData.hiddenChildCount || 0) > 0) {
+    const hidBadge = document.createElement('span');
+    hidBadge.className = 'badge';
+    hidBadge.textContent = t.stashHiddenBadge(
+      stashListData.hiddenChildCount,
+      stashListData.mapChildCount || 0,
+      stashListData.uniqueChildCount || 0, stashListData.breachChildCount || 0
+    );
+    badges.appendChild(hidBadge);
+  }
+
+  if ((stashListData.deletedCount || 0) > 0) {
+    const delBadge = document.createElement('span');
+    delBadge.className = 'badge';
+    delBadge.textContent = t.stashDeletedBadge(stashListData.deletedCount);
+    badges.appendChild(delBadge);
+  }
+
+  const tabs = stashListData.tabs || [];
+  if (tabs.length === 0) {
+    empty.textContent = t.stashEmptyNone;
+    empty.classList.remove('hidden');
+    wrap.classList.add('hidden');
+    return;
+  }
+
+  empty.classList.add('hidden');
+  wrap.classList.remove('hidden');
+
+  tabs.forEach(tab => {
+    const tr = document.createElement('tr');
+    const tdNum = document.createElement('td');
+    tdNum.style.color = 'var(--muted)';
+    tdNum.textContent = String(tab.order);
+
+    const tdCol = document.createElement('td');
+    const dot = document.createElement('span');
+    dot.className = 'stash-color-dot';
+    dot.style.background = tab.colorHex || '#7c5436';
+    dot.title = tab.colorHex || '';
+    tdCol.appendChild(dot);
+
+    const tdName = document.createElement('td');
+    tdName.style.fontWeight = '600';
+    tdName.textContent = tab.name || '';
+    if (tab.isPublic) {
+      const pub = document.createElement('span');
+      pub.className = 'badge';
+      pub.style.marginLeft = '6px';
+      pub.textContent = t.stashPublicTag;
+      tdName.appendChild(pub);
+    }
+
+    const tdType = document.createElement('td');
+    tdType.style.color = 'var(--muted)';
+    tdType.textContent = lang === 'en' ? (tab.typeLabelEn || tab.typeName) : (tab.typeLabelRu || tab.typeName);
+
+    const tdItems = document.createElement('td');
+    tdItems.style.textAlign = 'right';
+    tdItems.textContent = String(tab.itemCount || 0);
+    if ((tab.childPageCount || 0) > 0) {
+      const sub = document.createElement('span');
+      sub.style.fontSize = '11px';
+      sub.style.color = 'var(--muted)';
+      sub.style.marginLeft = '6px';
+      sub.textContent = `(${t.stashSubPages(tab.childPageCount)})`;
+      tdItems.appendChild(sub);
+    }
+
+    tr.appendChild(tdNum);
+    tr.appendChild(tdCol);
+    tr.appendChild(tdName);
+    tr.appendChild(tdType);
+    tr.appendChild(tdItems);
+    tbody.appendChild(tr);
+  });
+}
+
+async function grantStashTabs(overrideOpts) {
+  if (stashBusy) return;
+  const t = AT();
+  if (!stashSelectedAccount) {
+    toast(t.stashEmptySelect);
+    return;
+  }
+
+  const typeCode = overrideOpts?.type || $('aStashType').value;
+  if (!overrideOpts && !validNumbers([$('aStashCount')])) return;
+  const count = overrideOpts?.count ?? $('aStashCount').valueAsNumber;
+  const account = stashSelectedAccount, league = stashSelectedLeague;
+  stashListRequests.cancel();
+  stashMetaRequests.cancel();
+  const name = overrideOpts ? '' : ($('aStashName').value || '').trim();
+  const colorHex = overrideOpts ? '' : (stashSelectedColor || '');
+
+  stashBusy = true;
+  const grantBtn = $('btnAStashGrant');
+  if (grantBtn) grantBtn.disabled = true;
+
+  try {
+    const r = await apiRequest('/api/access/stash/grant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        account: stashSelectedAccount,
+        league: stashSelectedLeague || 'Standard',
+        type: typeCode,
+        count,
+        name: name || null,
+        colorHex: colorHex || null,
+      }),
+    });
+    const j = r.data;
+    if (account !== stashSelectedAccount || league !== stashSelectedLeague) {
+      if (r.ok) { toast(AT().stashToastGranted(j.addedCount, j.account)); await loadStashMeta(true); }
+      return;
+    }
+    const banner = $('aStashResultBanner');
+    if (!r.ok || !j?.ok) {
+      if (banner) {
+        banner.className = 'warn-banner';
+        banner.textContent = t.stashGrantErr(r.message || j?.error || 'HTTP ' + r.status);
+        banner.classList.remove('hidden');
+      }
+      return;
+    }
+
+    const label = lang === 'en' ? (j.typeLabelEn || typeCode) : (j.typeLabelRu || typeCode);
+    const names = (j.addedTabs || []).map(x => x.name).join(', ');
+    let msg = j.deliveryStatus === 'online_synced'
+      ? t.stashGrantOkOnline(j.addedCount, label, names, j.onlineCharacter)
+      : j.deliveryStatus === 'online_other_league'
+        ? t.stashGrantOkOtherLeague(j.addedCount, label, names, j.league)
+        : t.stashGrantOkOffline(j.addedCount, label, names, j.league);
+    if (j.uniqueChildrenNote) msg += ' ' + t.stashUniqueNote;
+
+    if (banner) {
+      banner.className = 'ok-banner';
+      banner.textContent = msg;
+      banner.classList.remove('hidden');
+    }
+    if (!overrideOpts) $('aStashName').value = '';
+
+    if (j.stash) {
+      stashListData = j.stash;
+      renderStashTable();
+    }
+    await loadStashMeta(true);
+    toast(t.stashToastGranted(j.addedCount, j.account));
+  } finally {
+    stashBusy = false;
+    if (stashPending && account === stashSelectedAccount && league === stashSelectedLeague) loadStashList();
+    if (grantBtn) grantBtn.disabled = false;
+  }
+}
+
+function wireAccessEvents() {
+  document.querySelectorAll('#panelAccess > .bs-page-header .subtab').forEach(b => {
+    b.onclick = () => switchAccessSub(b.dataset.asub);
+  });
+
+  // Stash Tabs subtab events
+  $('btnAStashRefresh').onclick = () => loadStashMeta(true);
+  $('aStashAccount').onchange = () => {
+    stashSelectedAccount = $('aStashAccount').value;
+    const accObj = getSelectedStashAccountObj();
+    stashSelectedLeague = accObj?.onlineLeague || accObj?.stashes?.[0]?.league || 'Standard';
+    $('aStashResultBanner').classList.add('hidden');
+    renderStashSelectors();
+    loadStashList();
+  };
+  $('aStashLeague').onchange = () => {
+    stashSelectedLeague = $('aStashLeague').value || 'Standard';
+    $('aStashResultBanner').classList.add('hidden');
+    renderStashSelectors();
+    loadStashList();
+  };
+  $('btnAStashGrant').onclick = () => grantStashTabs(null);
+  $('btnAStashQuickQuad').onclick = () => grantStashTabs({ type: 'quad', count: 1 });
+  $('btnAStashQuickPremium').onclick = () => grantStashTabs({ type: 'premium', count: 1 });
+  $('btnAStashQuickNormal4').onclick = () => grantStashTabs({ type: 'normal', count: 4 });
+  $('btnAStashQuickCurrency').onclick = () => grantStashTabs({ type: 'currency', count: 1 });
+  $('btnAStashQuickMap').onclick = () => grantStashTabs({ type: 'map', count: 1 });
+
+  const saveAccessAction = async () => {
+    $('btnSaveAccess').disabled = true;
+    try { await saveAccess(); } finally { $('btnSaveAccess').disabled = false; }
+  };
+  $('btnSaveAccess').onclick = saveAccessAction;
+  studioNav.register('access', {
+    save: saveAccessAction,
+    discard: async () => { if (accessData) setAccessConfig(accessData); }
+  });
+  $('btnResetAccess').onclick = async () => {
+    if (!(await bsConfirm(lang === 'ru' ? 'Сбросить настройки доступа и портала по умолчанию?' : 'Restore default access and portal settings?'))) return;
+    await resetAccess();
+  };
+
+  $('aFirewallEnabled').onchange = () => {
+    accessDraft.commandFirewallEnabled = $('aFirewallEnabled').checked;
+    renderAccessAll();
+  };
+  $('aAllowEmptyAdmins').onchange = () => {
+    accessDraft.allowLockoutWithEmptyAdmins = $('aAllowEmptyAdmins').checked;
+  };
+  $('aFirewallMode').onchange = () => {
+    accessDraft.firewallMode = $('aFirewallMode').value;
+    renderAccessAll();
+  };
+  $('aRespecAccess').onchange = () => {
+    accessDraft.respecCommandAccess = $('aRespecAccess').value || 'off';
+  };
+
+  const addAdmin = () => {
+    const v = ($('aAdminInput').value || '').trim();
+    if (!v) return;
+    if (!accessDraft.adminAccounts.some(a => a.toLowerCase() === v.toLowerCase())) {
+      accessDraft.adminAccounts.push(v);
+    }
+    $('aAdminInput').value = '';
+    renderAccessAll();
+  };
+  $('btnAAddAdmin').onclick = addAdmin;
+  $('aAdminInput').onkeydown = e => { if (e.key === 'Enter') addAdmin(); };
+
+  const addCmd = () => {
+    const v = ($('aCmdInput').value || '').trim().replace(/^\/+/, '').trim().split(/\s+/)[0].toLowerCase();
+    if (!v) return;
+    const list = currentCmdList();
+    if (!list.some(c => c.toLowerCase() === v)) list.push(v);
+    $('aCmdInput').value = '';
+    renderCommandChips();
+  };
+  $('btnAAddCmd').onclick = addCmd;
+  $('aCmdInput').onkeydown = e => { if (e.key === 'Enter') addCmd(); };
+
+  $('btnAResetCmdList').onclick = () => {
+    if (!accessData?.defaults) return;
+    if (accessDraft.firewallMode === 'blacklist')
+      accessDraft.blacklistCommands = [...(accessData.defaults.blacklist || [])];
+    else
+      accessDraft.whitelistCommands = [...(accessData.defaults.whitelist || [])];
+    renderCommandChips();
+  };
+
+  $('btnARefreshDb').onclick = loadAccess;
+  $('btnARefreshLog').onclick = loadAccess;
+  $('btnAClearLog').onclick = async () => {
+    const r = await apiRequest('/api/access/log/clear', { method: 'POST' });
+    if (!r.ok) return;
+    const j = r.data;
+    if (accessData) accessData.auditLog = j.auditLog || [];
+    renderAuditLog();
+  };
+  $('btnARefreshRevisions').onclick = () => loadRevisions();
+
+  $('btnACopyNetsh').onclick = () => copyAccessText($('aNetshCmd').textContent || '');
+
+  $('btnASetPassword').onclick = async () => {
+    const p1 = $('aNewPassword').value || '';
+    const p2 = $('aConfirmPassword').value || '';
+    if (p1.length < 4 || p1 !== p2) {
+      toast(AT().toastPassMismatch);
+      return;
+    }
+    const r = await apiRequest('/api/access/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ newPassword: p1, clear: false }),
+    });
+    if (!r.ok) return;
+    const j = r.data;
+    $('aNewPassword').value = '';
+    $('aConfirmPassword').value = '';
+    if (j.data) {
+      accessData = j.data;
+      accessDraft.bypassPasswordOnLocalhost = !!j.data.config?.bypassPasswordOnLocalhost;
+    }
+    renderAccessAll();
+    updateAuthUI(await checkAuthStatus());
+    toast(AT().toastPassSaved);
+  };
+
+  $('btnAClearPassword').onclick = async () => {
+    const r = await apiRequest('/api/access/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clear: true }),
+    });
+    if (!r.ok) return;
+    const j = r.data;
+    if (j.data) {
+      accessData = j.data;
+      accessDraft.bypassPasswordOnLocalhost = !!j.data.config?.bypassPasswordOnLocalhost;
+    }
+    renderAccessAll();
+    updateAuthUI(await checkAuthStatus());
+    toast(AT().toastPassCleared);
+  };
+
+  document.querySelectorAll('#aSubConnect [data-cmode]').forEach(b => {
+    b.onclick = () => switchConnMode(b.dataset.cmode);
+  });
+
+  $('aBypassLocal').onchange = () => {
+    accessDraft.bypassPasswordOnLocalhost = $('aBypassLocal').checked;
+    renderAccessAll();
+  };
+  $('aPortalPortEnabled').onchange = () => {
+    accessDraft.portalPortEnabled = $('aPortalPortEnabled').checked;
+    renderAccessAll();
+  };
+  $('aListenExternal').onchange = () => { accessDraft.listenExternal = $('aListenExternal').checked; };
+  $('aPortalTitle').oninput = () => { accessDraft.portalTitle = $('aPortalTitle').value; renderConnectGuide(); };
+  $('aPortalWelcome').oninput = () => { accessDraft.portalWelcome = $('aPortalWelcome').value; };
+  $('aPortalPort').oninput = () => {
+    accessDraft.portalPort = $('aPortalPort').value;
+    renderConnectGuide();
+  };
+
+  $('btnAOpenPortal').onclick = () => {
+    const pNet = accessData?.network?.portal;
+    if (pNet?.enabled && pNet?.running && pNet?.port) {
+      window.open(`http://${location.hostname}:${pNet.port}/portal`, '_blank', 'noopener');
+    } else {
+      window.open('/portal', '_blank', 'noopener');
+    }
+  };
+
+  $('btnACopyPortholePortal').onclick = () => copyAccessText($('aPortholePortalCode').textContent || '');
+  $('btnACopyPortholeLaunch').onclick = () => copyAccessText($('aPortholeLaunchCode').textContent || '');
+
+  $('aHostIp').oninput = () => {
+    accessDraft.publicHostHint = $('aHostIp').value.trim();
+    renderConnectGuide();
+  };
+  $('btnACopyPortal').onclick = () => copyAccessText($('aConnPortalCode').textContent || '');
+  $('btnACopyLaunch').onclick = () => copyAccessText($('aConnLaunchCode').textContent || '');
+  $('btnACopyConf').onclick = () => copyAccessText($('aConnConfCode').textContent || '');
+  $('btnACopyFullGuide').onclick = () => copyAccessText(buildConnectTexts().full);
+
+  // Auth overlay & Logout
+  const doLogin = async () => {
+    if (lastAuthStatus?.unavailable) {
+      const status = await checkAuthStatus();
+      updateAuthUI(status);
+      if (status.authorized) { loadGems(); loadPresetsForScope('gems'); }
+      return;
+    }
+    const pw = $('authPassInput').value || '';
+    $('authErr').textContent = '';
+    const r = await apiRequest('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw }),
+    });
+    if (!r.ok) {
+      $('authErr').textContent = r.status === 401 ? AT().authBadPass : r.message;
+      return;
+    }
+    $('authPassInput').value = '';
+    const st = await checkAuthStatus();
+    updateAuthUI(st);
+    if (st.authorized && !currentGemDetail) { loadGems(); loadPresetsForScope('gems'); }
+  };
+  $('btnAuthSubmit').onclick = doLogin;
+  $('authPassInput').onkeydown = e => { if (e.key === 'Enter') doLogin(); };
+
+  $('btnLogoutHdr').onclick = async () => {
+    await apiRequest('/api/auth/logout', { method: 'POST' });
+    const st = await checkAuthStatus();
+    updateAuthUI(st);
+  };
+}

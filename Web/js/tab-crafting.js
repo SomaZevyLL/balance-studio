@@ -1,0 +1,1596 @@
+// ===== TAB 10: CRAFTING & POOLS (VAAL CORRUPTION, SYNTHESIS, DRY-RUN SIMULATOR) =====
+var craftingLoaded = false;
+(() => {
+let craftingState = null; // { config, summary, targetCategories, vaalOverridesEnriched, vaalInjectedEnriched, synthOverridesEnriched, synthInjectedEnriched }
+let craftingDraft = null; // working copy of config
+let craftModMeta = {}; // modId -> { description, defaultDescription, level, domain, generationType, sourceKind, verifyInCombat, stats }
+let craftSynthPage = 1;
+let craftSynthTotal = 0;
+let craftPoolsSource = 'influence';
+let craftPoolsPage = 1;
+let craftPoolsTotal = 0;
+let craftBenchPage = 1;
+let craftBenchTotal = 0;
+let craftModalContext = null; // { target: 'vaal'|'synthesis'|'pools'|'bench', kind: 'inject'|'override'|'pool_rule', source: ..., page: 1, picked: null }
+const poolsRequests = latestRequest();
+const benchRequests = latestRequest();
+const synthRequests = latestRequest();
+const modRequests = latestRequest();
+let lastCraftSimData = null;
+
+const CRAFT_I18N = {
+  ru: {
+    pageTitle: 'Крафт и пулы',
+    pageSub: 'Шансы осквернения, свойства Синтеза, пулы аффиксов и рецепты станка. Проверьте черновик в симуляторе перед сохранением.',
+    save: 'Сохранить',
+    reset: 'Сбросить',
+    subVaal: 'Осквернение (Ваал)',
+    subSynth: 'Синтез (1–3 имплисита)',
+    subPools: 'Пулы крафта (Влияния / Эссенции / Делв)',
+    subBench: 'Станок крафта',
+    subSim: 'Симулятор',
+    vaalTitle: 'Сфера Ваал и Алтарь осквернения',
+    vaalDesc: 'Собственные веса исходов для Сферы Ваал и Алтаря. Поддерживается предпросмотр с Замком Хинекоры. По умолчанию выключено.',
+    vaalEnabled: 'Использовать свои правила осквернения',
+    vaalDrops: 'Применять пул к осквернённым дропам',
+    eqTitle: 'Экипировка (Сфера Ваал)',
+    eqNone: 'Ничего не происходит', eqWhite: 'Белые сокеты (1–3)', eqImp: 'Ваал-имплисит', eqBrick: 'Редкий предмет с 6 свойствами',
+    jwTitle: 'Самоцветы (Сфера Ваал)',
+    jwNone: 'Ничего не происходит', jwImp: 'Ваал-имплисит', jwBrick: 'Редкий самоцвет', jwUniq: 'Уникальный самоцвет Ваал',
+    gmTitle: 'Камни умений (Сфера Ваал)',
+    gmNone: 'Ничего не происходит', gmLvl: 'Изменение уровня (±1)', gmQual: 'Изменение качества (±1..10%)', gmVaal: 'Ваал-версия камня',
+    gmLvlUp: 'Шанс +1 уровня вместо -1 (%)', gmQualUp: 'Шанс +качества вместо -качества (%)',
+    dcTitle: 'Двойное осквернение на Алтаре',
+    dcTwo: '2 ваал-имплисита', dcWhite: 'Все белые сокеты', dcRare: 'Редкий предмет с влиянием', dcDestroy: 'Уничтожение предмета (0 = выкл)',
+    vaalPoolTitle: 'Пул свойств Ваал',
+    vaalPoolHlp: 'Добавляйте любые свойства из полного каталога (включая талисманы Диколесья) на выбранные типы предметов или меняйте веса обычных имплиситов.',
+    btnVaalInject: '+ Добавить свойство',
+    btnQuickCharms: 'Добавить свойства оберегов Диколесья для самоцветов',
+    btnVaalNative: 'Изменить исходный пул Ваал',
+    injListTitle: 'Добавленные свойства',
+    ovListTitle: 'Изменения исходного пула',
+    emptyList: 'Пока нет добавленных записей.',
+    synthTitle: 'Синтез предметов',
+    synthDesc: 'При выпадении с монстров, боссов и из сундуков предмет получает до трёх собственных свойств разных семейств. По умолчанию выключено.',
+    synthEnabled: 'Включить выпадение синтезированных предметов',
+    synthMinLvl: 'Мин. уровень локации',
+    synthUniq: 'Синтез уникальных предметов',
+    synthUniqOn: 'Разрешить (%)',
+    synthKeep: 'Обычные аффиксы',
+    synthKeepHlp: 'Сохранять выпавшие явные свойства (иначе чистая база)',
+    synthReroll: 'Обновление свойств Синтеза',
+    synthRerollHlp: 'Разрешить команду /synth_reroll с оплатой указанной валютой',
+    synthRerollCur: 'Валюта для /synth_reroll',
+    synthRerollCost: 'Стоимость (шт.)',
+    synthSrcTitle: 'Шансы выпадения синтез-баз по источникам (%)',
+    srcNormal: 'Обычные мобы (%)', srcMagic: 'Магические мобы (%)', srcRare: 'Редкие мобы (%)', srcUnique: 'Уникальные мобы (%)',
+    srcMapBoss: 'Боссы карт (%)', srcSynthBoss: 'Боссы Синтеза / Кортекс (%)', srcChest: 'Сундуки (%)', srcStrongbox: 'Ларцы (%)',
+    synthCntTitle: 'Распределение количества имплиситов (веса)',
+    cnt1: '1 имплисит', cnt2: '2 имплисита', cnt3: '3 имплисита',
+    synthCntHlp: 'Веса автоматически нормализуются в проценты. Всегда выбираются свойства из разных семейств (без дублей).',
+    synthPoolTitle: 'Свойства Синтеза и их веса',
+    synthPoolHlp: 'Если у свойства нет веса в каталоге, для колец берётся список награды Winter’s Embrace, для остальных баз — свойства с характеристиками подходящих аффиксов. Расчётный вес равен 500. Свойства без подходящей категории можно добавить вручную.',
+    btnSynthInject: '+ Добавить свойство Синтеза',
+    synthBrowseTitle: 'Каталог свойств Синтеза',
+    synthSearchPh: 'Поиск по тексту свойства или ID мода...',
+    simTitle: 'Симулятор крафта (использует текущие настройки на экране)',
+    simMode: 'Режим симуляции', simVaal: 'Сфера Ваал', simDouble: 'Двойное осквернение (Алтарь)', simSynth: 'Синтез (1–3 свойства)', simCraft: 'Крафт аффиксов',
+    simInf: 'Влияние (для ролла крафта)',
+    poolsTitle: 'Пулы крафта: Влияния, Эссенции, Ископаемые (Делв), Элдрич и Обычные аффиксы',
+    poolsDesc: 'Меняет веса, удаляет моды, добавляет целевые теги и усиливает диапазоны Мин..Макс (влияет на валюту, Эссенции, Ископаемые, Влияния и Жатву). По умолчанию выключено. Уникальные варианты Foulborn, моды храма и рекомбинатора доступны в каталоге ItemCrafter ядра 3.29. Здесь редактируются веса обычных пулов.',
+    poolsEnabled: 'Включить правки пулов крафта',
+    poolsInfMult: 'Множитель весов влияний (×)',
+    poolsDelveMult: 'Множитель весов Делва / Ископаемых (×)',
+    poolsHighMult: 'Буст верхних тиров Т1–Т2 (×)',
+    poolsHighLvl: 'Мин. уровень предмета верхних тиров',
+    poolsPresetInf2: 'Усилить пул влияний ×2',
+    poolsPresetT12: 'Буст тиров Т1–Т2 ×1.5',
+    poolsOpenEditor: '+ Добавить или изменить свойство',
+    poolsRulesTitle: 'Активные индивидуальные правила пулов (Было → Стало)',
+    poolsBrowseTitle: 'Браузер модов пулов крафта',
+    poolsSearchPh: 'Поиск по тексту свойства или ID мода...',
+    srcAffix: 'Обычные аффиксы', srcBench: 'Станок крафта',
+    poolRemLbl: 'Удалить из пула', poolRemHlp: 'Полностью убрать мод (пустые веса появления)',
+    poolMultLbl: 'Множитель веса (×)', poolExtraLbl: 'Доп. теги:вес (через запятую)',
+    benchTitle: 'Станок крафта',
+    benchDesc: 'Доступ к рецептам и настройка диапазонов станочных свойств.',
+    benchEnabled: 'Включить настройки Станка крафта',
+    benchUnlock: 'Все рецепты станка в лиге',
+    benchUnlockHlp: 'Автоматически выдавать игрокам все рецепты станка при входе в локацию',
+    benchMult: 'Глобальный множитель роллов станка (×)',
+    benchMultHlp: 'При ×1 диапазоны исходные. При ×1,25 числовые границы увеличены на 25 %. Флаги сохраняются.',
+    benchHonestNote: 'Настройки меняют доступ к рецептам и числовые границы свойств. Стоимость в валюте, лимит нескольких свойств и формулы рекомбинатора остаются прежними.',
+    benchOvTitle: 'Индивидуальные правки рецептов станка (Было → Стало)',
+    benchBrowseTitle: 'Все свойства Станка крафта',
+    benchSearchPh: 'Поиск станочного рецепта по названию или ID...',
+    toastPresetApplied: 'Быстрый пресет применён в черновик! Нажмите «Сохранить» для активации.',
+    simCat: 'Тип предмета', simIlvl: 'Уровень предмета', simCount: 'Число прокруток (10–5000)',
+    simRun: 'Прокрутить', simRunning: 'Симуляция...',
+    modalTitleInject: 'Добавление свойства из каталога',
+    modalTitleOverride: 'Редактор исходного пула',
+    modSearchPh: 'Поиск по тексту свойства или ID мода...',
+    srcAll: 'Все моды', srcCharm: 'Обереги Диколесья', srcSynth: 'Синтез-имплиситы', srcVaal: 'Свойства Ваал', srcInf: 'Влияния', srcEss: 'Эссенции', srcDelve: 'Ископаемые (Спуск)',
+    pickCats: 'Целевые категории предметов:', pickWeight: 'Вес (0 = удалить из пула)', pickIlvl: 'Мин. уровень предмета', pickStats: 'Диапазоны Мин..Макс',
+    confirmAdd: 'Добавить / применить',
+    verifyBadge: 'Проверить в бою',
+    injectedBadge: 'Инжекция',
+    removedBadge: 'Удалён (вес 0)',
+    weightLbl: 'Вес', ilvlLbl: 'ур. ≥', ilvlShort: 'ур.', domainLbl: 'Домен', genLbl: 'Тип', editBtn: 'Править', delBtn: 'Удалить', closeBtn: 'Закрыть',
+    allTags: 'Все классы / теги',
+    countFound: n => `Найдено: ${n}`,
+    toastSaved: 'Настройки «Крафт и пулы» сохранены и применены!',
+    toastSaveFailed: 'Ошибка сохранения',
+    toastReset: 'Настройки «Крафт и пулы» сброшены в ваниль (оверлеи сняты).',
+    toastQuickAdded: n => `Добавлено статовых чармов Аффликшена: ${n}. Нажмите «Сохранить» для применения.`,
+    confirmReset: 'Вернуть исходные настройки крафта, осквернения, Синтеза и станка?',
+    simError: 'Для этой категории не найдена подходящая база.',
+    emptyPool: 'Нет подходящих свойств. Проверьте уровень предмета и веса.',
+    simOnly: 'Предпросмотр настроек. В игре этот раздел выключен.',
+    needCategory: 'Выберите хотя бы одну категорию предметов.',
+    badTags: 'Укажите тег и целый вес от 0 до 1 000 000. Пример — ring:500, default:0.',
+    zeroGroup: 'Для каждого включённого набора нужен хотя бы один положительный вес.',
+    stock: 'Базовый вес',
+    outcomes: {
+      no_change: 'Ничего не произошло',
+      white_sockets: 'Белые сокеты (1–3)',
+      implicit: 'Ваал-имплисит',
+      brick_rare: 'Редкий предмет',
+      vaal_unique: 'Уникальный самоцвет Ваал',
+      two_implicits: '2 ваал-имплисита',
+      all_white_sockets: 'Все белые сокеты',
+      influenced_rare: 'Редкий предмет с влиянием',
+      destroy: 'Уничтожение предмета',
+      empty_pool: 'Нет доступных аффиксов', synth_0: 'Синтез невозможен',
+      synth_1: 'Синтез: 1 имплисит',
+      synth_2: 'Синтез: 2 имплисита',
+      synth_3: 'Синтез: 3 имплисита',
+      craft_prefix: 'Префикс',
+      craft_suffix: 'Суффикс'
+    },
+    currencies: {
+      'Metadata/Items/Currency/CurrencyRerollRare': 'Сфера хаоса',
+      'Metadata/Items/Currency/CurrencyUpgradeMagicToRare': 'Сфера царей',
+      'Metadata/Items/Currency/CurrencyRemoveMod': 'Сфера отмены',
+      'Metadata/Items/Currency/CurrencyAddModToRare': 'Сфера возвышения',
+      'Metadata/Items/Currency/CurrencyModValues': 'Божественная сфера'
+    },
+    influences: {
+      none: 'Нет', shaper: 'Создатель', elder: 'Древний', crusader: 'Крестоносец', redeemer: 'Избавительница', hunter: 'Охотник', warlord: 'Вождь'
+    },
+    simBase: 'База', simPool: 'Модов в пуле', simInj: 'Инжекций в пуле', simTopTitle: 'ТОП выпавших свойств',
+    simThMod: 'Свойство', simThHits: 'Выпало', simThPctRuns: '% от прокруток', simThPctRolls: '% среди роллов'
+  },
+  en: {
+    pageTitle: 'Crafting & Pools',
+    pageSub: 'Custom Vaal & Double Corruptions, Synthesis Return (1–3 implicits), cross-domain Mods.dat injector & Dry-Run simulator.',
+    save: 'Save',
+    reset: 'Reset',
+    subVaal: 'Vaal Corruptions',
+    subSynth: 'Synthesis (1–3 Implicits)',
+    subPools: 'Crafting Pools (Influences / Essences / Delve)',
+    subBench: 'Crafting Bench',
+    subSim: 'Simulator (Dry-Run)',
+    vaalTitle: 'Custom Corruptions (Vaal Orb & Double Corrupt)',
+    vaalDesc: 'Intercepts Vaal Orb and Altar of Corruption before vanilla logic (supports Hinekora\'s Lock preview). Off by default.',
+    vaalEnabled: 'Enable custom corruptions',
+    vaalDrops: 'Apply custom pool to corrupted drops',
+    eqTitle: 'Equipment (Vaal Orb)',
+    eqNone: 'No change', eqWhite: 'White sockets (1–3)', eqImp: 'Vaal implicit', eqBrick: 'Brick to 6-mod rare',
+    jwTitle: 'Jewels (Vaal Orb)',
+    jwNone: 'No change', jwImp: 'Vaal implicit', jwBrick: 'Brick to rare', jwUniq: 'Vaal unique jewel',
+    gmTitle: 'Skill Gems (Vaal Orb)',
+    gmNone: 'No change', gmLvl: 'Level change (±1)', gmQual: 'Quality change (±1..10%)', gmVaal: 'Vaal gem variant',
+    gmLvlUp: 'Chance of +1 level instead of -1 (%)', gmQualUp: 'Chance of +quality instead of -quality (%)',
+    dcTitle: 'Double Corrupt (Locus of Corruption)',
+    dcTwo: '2 Vaal implicits', dcWhite: 'All white sockets', dcRare: 'Influenced rare', dcDestroy: 'Destroy item (0 = never)',
+    vaalPoolTitle: 'Custom Vaal Implicit Pool & Cross-Domain Injector',
+    vaalPoolHlp: 'Inject any mod from the full Mods.dat catalog (including Affliction Charms) into chosen item categories, or reweight/remove native Vaal implicits.',
+    btnVaalInject: '+ Inject Mod',
+    btnQuickCharms: 'Quick Add Top Stat Affliction Charms to Jewel Corruptions',
+    btnVaalNative: 'Edit Native Vaal Pool',
+    injListTitle: 'Injected Mods (Cross-Domain)',
+    ovListTitle: 'Native Pool Overrides (Weights / Removal / Ranges)',
+    emptyList: 'No entries added yet.',
+    synthTitle: 'Synthesis Return (1–3 Implicits)',
+    synthDesc: 'Add up to three implicits from different families to monster, boss and chest drops. Off by default.',
+    synthEnabled: 'Enable Synthesis item drops',
+    synthMinLvl: 'Min area level',
+    synthUniq: 'Synthesis on Unique items',
+    synthUniqOn: 'Allow (%)',
+    synthKeep: 'Regular affixes',
+    synthKeepHlp: 'Keep rolled explicit modifiers (else clean normal base)',
+    synthReroll: 'Reroll synthesis implicits (/synth_reroll)',
+    synthRerollHlp: 'Allow /synth_reroll command (keeps Blessed Orb vanilla)',
+    synthRerollCur: 'Currency for /synth_reroll',
+    synthRerollCost: 'Cost (stack)',
+    synthSrcTitle: 'Synthesis Base Drop Chances by Source (%)',
+    srcNormal: 'Normal mobs (%)', srcMagic: 'Magic mobs (%)', srcRare: 'Rare mobs (%)', srcUnique: 'Unique mobs (%)',
+    srcMapBoss: 'Map bosses (%)', srcSynthBoss: 'Synthesis bosses / Cortex (%)', srcChest: 'Chests (%)', srcStrongbox: 'Strongboxes (%)',
+    synthCntTitle: 'Implicit Count Distribution (Weights)',
+    cnt1: '1 implicit', cnt2: '2 implicits', cnt3: '3 implicits',
+    synthCntHlp: 'Weights automatically normalize to percentages. Implicits are always drawn from distinct mod families.',
+    synthPoolTitle: 'Synthesis Pool Injections & Overrides',
+    synthPoolHlp: 'When catalog weights are missing, rings use the Winter’s Embrace pool. Other bases use matching affix stats. Each eligible modifier starts at weight 500. Add unassigned modifiers manually.',
+    btnSynthInject: '+ Inject Mod into Synthesis',
+    synthBrowseTitle: 'All Native Synthesis Implicits Browser',
+    synthSearchPh: 'Search by stat text or ModId (e.g. charge, explode, maximum, onslaught)...',
+    simTitle: 'Dry-Run Simulator (uses current draft settings on screen)',
+    simMode: 'Simulation Mode', simVaal: 'Vaal Orb', simDouble: 'Double Corrupt (Altar)', simSynth: 'Synthesis Drop (1–3 Implicits)', simCraft: 'Craft Roll (Affixes + Influences)',
+    simInf: 'Influence (for Craft Roll)',
+    poolsTitle: 'Crafting Pools: Influences, Essences, Fossils (Delve), Eldritch & Affixes',
+    poolsDesc: 'Reweights/removes mods, adds target item/influence tags, and buffs Min..Max ranges (affects currency, Essences, Fossils, Influences & Harvest). Off by default. The core 3.29 ItemCrafter catalog includes Foulborn uniques, Temple and Recombinator modifiers. This panel edits regular pool weights.',
+    poolsEnabled: 'Enable crafting pool overrides',
+    poolsInfMult: 'Influence mod weight multiplier (×)',
+    poolsDelveMult: 'Delve / Fossil weight multiplier (×)',
+    poolsHighMult: 'High-tier T1–T2 affix boost (×)',
+    poolsHighLvl: 'High-tier min ilvl',
+    poolsPresetInf2: 'Boost Influence Pool ×2',
+    poolsPresetT12: 'Boost T1–T2 Tiers ×1.5',
+    poolsOpenEditor: '+ Inject / Edit Pool Mod',
+    poolsRulesTitle: 'Active Per-Mod Pool Rules (Before → After)',
+    poolsBrowseTitle: 'Crafting Pool Mod Browser',
+    poolsSearchPh: 'Search by stat text or ModId (e.g. explode, tailwind, curse, life, suppress)...',
+    srcAffix: 'Regular Affixes', srcBench: 'Crafting Bench',
+    poolRemLbl: 'Remove from pool', poolRemHlp: 'Completely remove mod (empty SpawnWeights)',
+    poolMultLbl: 'Weight multiplier (×)', poolExtraLbl: 'Extra tag:weight (comma-separated)',
+    benchTitle: 'Crafting Bench',
+    benchDesc: 'Unlock all bench recipes across the league and scale/edit Min..Max roll ranges of Crafting Bench mods (Domain 9). Off by default.',
+    benchEnabled: 'Enable Crafting Bench overrides',
+    benchUnlock: 'Unlock all bench recipes in league',
+    benchUnlockHlp: 'Automatically grants every bench recipe unlock flag when players enter an area',
+    benchMult: 'Global bench roll multiplier (×)',
+    benchMultHlp: '1.0 = vanilla; 1.25 = +25% numeric Min..Max on all bench crafts (leaves binary flags intact)',
+    benchHonestNote: 'These controls affect recipe access and numeric ranges. Currency costs, the crafted modifier limit and Recombinator formulas remain unchanged.',
+    benchOvTitle: 'Per-Recipe Bench Overrides (Before → After)',
+    benchBrowseTitle: 'All Crafting Bench Mods (Domain 9)',
+    benchSearchPh: 'Search bench craft (e.g. life, resistance, attack speed, craft)...',
+    toastPresetApplied: 'Quick preset applied to draft! Click Save to activate.',
+    simCat: 'Item Category', simIlvl: 'Item Level (ilvl)', simCount: 'Rolls (10–5000)',
+    simRun: 'Simulate', simRunning: 'Simulating...',
+    modalTitleInject: 'Mod Injector (All Mods.dat)',
+    modalTitleOverride: 'Native Pool Editor',
+    modSearchPh: 'Search stat text or ModId (e.g. suppress, crit, reservation, life)...',
+    srcAll: 'All Mods', srcCharm: 'Affliction Charms', srcSynth: 'Synthesis Implicits', srcVaal: 'Vaal Corruptions', srcInf: 'Influences', srcEss: 'Essences', srcDelve: 'Fossils (Delve)',
+    pickCats: 'Target item categories:', pickWeight: 'Weight (0 = remove from pool)', pickIlvl: 'Min ilvl', pickStats: 'Min..Max Ranges',
+    confirmAdd: 'Add / Apply',
+    verifyBadge: 'Verify in combat',
+    injectedBadge: 'Injected',
+    removedBadge: 'Removed (w=0)',
+    weightLbl: 'Weight', ilvlLbl: 'ilvl ≥', ilvlShort: 'ilvl', domainLbl: 'Domain', genLbl: 'Gen', editBtn: 'Edit', delBtn: 'Remove', closeBtn: 'Close',
+    allTags: 'All classes / tags',
+    countFound: n => `Found: ${n}`,
+    toastSaved: 'Crafting & Pools settings saved and applied live!',
+    toastSaveFailed: 'Save failed',
+    toastReset: 'Crafting & Pools reset to vanilla (all overlays cleared).',
+    toastQuickAdded: n => `Added ${n} stat Affliction Charms. Click Save to apply.`,
+    confirmReset: 'Reset all Vaal Corruption & Synthesis settings to vanilla and clear all overlays?',
+    simError: 'No matching item base for this category.',
+    emptyPool: 'No eligible modifiers. Check item level and weights.',
+    simOnly: 'Settings preview. This section is disabled in game.',
+    needCategory: 'Select at least one item category.',
+    badTags: 'Use a tag and a whole weight from 0 to 1,000,000. Example — ring:500, default:0.',
+    zeroGroup: 'Each enabled set needs at least one positive weight.',
+    stock: 'Base weight',
+    outcomes: {
+      no_change: 'No change',
+      white_sockets: 'White sockets (1–3)',
+      implicit: 'Vaal implicit',
+      brick_rare: 'Brick to rare',
+      vaal_unique: 'Vaal unique jewel',
+      two_implicits: '2 Vaal implicits',
+      all_white_sockets: 'All white sockets',
+      influenced_rare: 'Influenced rare',
+      destroy: 'Destroyed',
+      empty_pool: 'No available affixes', synth_0: 'No synthesis possible',
+      synth_1: 'Synthesis: 1 implicit',
+      synth_2: 'Synthesis: 2 implicits',
+      synth_3: 'Synthesis: 3 implicits',
+      craft_prefix: 'Prefix',
+      craft_suffix: 'Suffix'
+    },
+    currencies: {
+      'Metadata/Items/Currency/CurrencyRerollRare': 'Chaos Orb',
+      'Metadata/Items/Currency/CurrencyUpgradeMagicToRare': 'Regal Orb',
+      'Metadata/Items/Currency/CurrencyRemoveMod': 'Orb of Annulment',
+      'Metadata/Items/Currency/CurrencyAddModToRare': 'Exalted Orb',
+      'Metadata/Items/Currency/CurrencyModValues': 'Divine Orb'
+    },
+    influences: {
+      none: 'None', shaper: 'Shaper', elder: 'Elder', crusader: 'Crusader', redeemer: 'Redeemer', hunter: 'Hunter', warlord: 'Warlord'
+    },
+    simBase: 'Base', simPool: 'Mods in pool', simInj: 'Injected in pool', simTopTitle: 'Top Rolled Implicits',
+    simThMod: 'Modifier', simThHits: 'Hits', simThPctRuns: '% of runs', simThPctRolls: '% of rolls'
+  }
+};
+
+function CRAFT_T() { return CRAFT_I18N[lang] || CRAFT_I18N.ru; }
+
+function applyLangCrafting() {
+  const t = CRAFT_T();
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  set('lblCraftPageTitle', t.pageTitle);
+  set('lblCraftPageSub', t.pageSub);
+  set('btnSaveCraft', t.save);
+  set('btnResetCraft', t.reset);
+  set('cSubVaal', t.subVaal);
+  set('cSubSynth', t.subSynth);
+  set('cSubPools', t.subPools);
+  set('cSubBench', t.subBench);
+  set('cSubSim', t.subSim);
+
+  set('lblCVaalTitle', t.vaalTitle);
+  set('hlpCVaalDesc', t.vaalDesc);
+  set('lblCVaalEnabled', t.vaalEnabled);
+  set('lblCVaalDrops', t.vaalDrops);
+  set('lblCVaalEqTitle', t.eqTitle);
+  set('lblCVEqNone', t.eqNone); set('lblCVEqWhite', t.eqWhite); set('lblCVEqImp', t.eqImp); set('lblCVEqBrick', t.eqBrick);
+  set('lblCVaalJwTitle', t.jwTitle);
+  set('lblCVJwNone', t.jwNone); set('lblCVJwImp', t.jwImp); set('lblCVJwBrick', t.jwBrick); set('lblCVJwUniq', t.jwUniq);
+  set('lblCVaalGmTitle', t.gmTitle);
+  set('lblCVGmNone', t.gmNone); set('lblCVGmLvl', t.gmLvl); set('lblCVGmQual', t.gmQual); set('lblCVGmVaal', t.gmVaal);
+  set('lblCVGmLvlUp', t.gmLvlUp); set('lblCVGmQualUp', t.gmQualUp);
+  set('lblCVaalDcTitle', t.dcTitle);
+  set('lblCVDcTwo', t.dcTwo); set('lblCVDcWhite', t.dcWhite); set('lblCVDcRare', t.dcRare); set('lblCVDcDestroy', t.dcDestroy);
+  set('lblCVaalPoolTitle', t.vaalPoolTitle);
+  set('hlpCVaalPool', t.vaalPoolHlp);
+  set('btnVaalOpenInjector', t.btnVaalInject);
+  set('btnVaalQuickCharms', t.btnQuickCharms);
+  set('btnVaalOpenNative', t.btnVaalNative);
+  set('lblCVaalInjListTitle', t.injListTitle);
+  set('lblCVaalOvListTitle', t.ovListTitle);
+
+  set('lblCSynthTitle', t.synthTitle);
+  set('hlpCSynthDesc', t.synthDesc);
+  set('lblCSynthEnabled', t.synthEnabled);
+  set('lblCSynthMinLvl', t.synthMinLvl);
+  set('lblCSynthUniq', t.synthUniq); set('lblCSynthUniqOn', t.synthUniqOn);
+  set('lblCSynthKeep', t.synthKeep); set('hlpCSynthKeep', t.synthKeepHlp);
+  set('lblCSynthReroll', t.synthReroll); set('hlpCSynthReroll', t.synthRerollHlp);
+  set('lblCSynthRerollCur', t.synthRerollCur); set('lblCSynthRerollCost', t.synthRerollCost);
+  set('lblCSynthSrcTitle', t.synthSrcTitle);
+  set('lblCSrcNormal', t.srcNormal); set('lblCSrcMagic', t.srcMagic); set('lblCSrcRare', t.srcRare); set('lblCSrcUnique', t.srcUnique);
+  set('lblCSrcMapBoss', t.srcMapBoss); set('lblCSrcSynthBoss', t.srcSynthBoss); set('lblCSrcChest', t.srcChest); set('lblCSrcStrongbox', t.srcStrongbox);
+  set('lblCSynthCntTitle', t.synthCntTitle);
+  set('lblCSCnt1', t.cnt1); set('lblCSCnt2', t.cnt2); set('lblCSCnt3', t.cnt3);
+  set('hlpCSynthCnt', t.synthCntHlp);
+  set('lblCSynthPoolTitle', t.synthPoolTitle);
+  set('hlpCSynthPool', t.synthPoolHlp);
+  set('btnSynthOpenInjector', t.btnSynthInject);
+  set('lblCSynthInjListTitle', t.injListTitle);
+  set('lblCSynthOvListTitle', t.ovListTitle);
+  set('lblCSynthBrowseTitle', t.synthBrowseTitle);
+  if ($('cSynthSearchInput')) $('cSynthSearchInput').placeholder = t.synthSearchPh;
+
+  set('lblCSimTitle', t.simTitle);
+  set('lblCSimMode', t.simMode);
+  set('optCSimVaal', t.simVaal); set('optCSimDouble', t.simDouble); set('optCSimSynth', t.simSynth); set('optCSimCraft', t.simCraft);
+  set('lblCSimCat', t.simCat); set('lblCSimInf', t.simInf); set('lblCSimIlvl', t.simIlvl); set('lblCSimCount', t.simCount);
+  set('btnRunCraftSim', t.simRun);
+
+  set('lblCPoolsTitle', t.poolsTitle); set('hlpCPoolsDesc', t.poolsDesc); set('lblCPoolsEnabled', t.poolsEnabled);
+  set('lblCPoolsInfMult', t.poolsInfMult); set('lblCPoolsDelveMult', t.poolsDelveMult);
+  set('lblCPoolsHighMult', t.poolsHighMult); set('lblCPoolsHighLvl', t.poolsHighLvl);
+  set('btnPoolsPresetInf2', t.poolsPresetInf2); set('btnPoolsPresetT12', t.poolsPresetT12);
+  set('btnPoolsOpenEditor', t.poolsOpenEditor); set('lblCPoolsRulesTitle', t.poolsRulesTitle);
+  set('lblCPoolsBrowseTitle', t.poolsBrowseTitle);
+  if ($('cPoolsSearchInput')) $('cPoolsSearchInput').placeholder = t.poolsSearchPh;
+
+  set('lblCBenchTitle', t.benchTitle); set('hlpCBenchDesc', t.benchDesc); set('lblCBenchEnabled', t.benchEnabled);
+  set('lblCBenchUnlock', t.benchUnlock); set('hlpCBenchUnlock', t.benchUnlockHlp);
+  set('lblCBenchMult', t.benchMult); set('hlpCBenchMult', t.benchMultHlp);
+  set('cBenchHonestNote', t.benchHonestNote);
+  set('lblCBenchOvTitle', t.benchOvTitle); set('lblCBenchBrowseTitle', t.benchBrowseTitle);
+  if ($('cBenchSearchInput')) $('cBenchSearchInput').placeholder = t.benchSearchPh;
+
+  set('lblCModPoolRem', t.poolRemLbl); set('hlpCModPoolRem', t.poolRemHlp);
+  set('lblCModPoolMult', t.poolMultLbl); set('lblCModPoolExtraTags', t.poolExtraLbl);
+
+  if ($('cModSearchInput')) $('cModSearchInput').placeholder = t.modSearchPh;
+  set('lblCModPickCats', t.pickCats);
+  set('lblCModPickWeight', t.pickWeight);
+  set('lblCModPickIlvl', t.pickIlvl);
+  set('lblCModPickStatsTitle', t.pickStats);
+  set('btnCraftModConfirm', t.confirmAdd);
+  if ($('btnCloseCraftModModal')) $('btnCloseCraftModModal').setAttribute('aria-label', t.closeBtn);
+
+  const curSel = $('cSynthRerollCur');
+  if (curSel && t.currencies) {
+    Array.from(curSel.options).forEach(opt => {
+      if (t.currencies[opt.value]) opt.textContent = t.currencies[opt.value];
+    });
+  }
+  const infSel = $('cSimInfluence');
+  if (infSel && t.influences) {
+    Array.from(infSel.options).forEach(opt => {
+      if (t.influences[opt.value]) opt.textContent = t.influences[opt.value];
+    });
+  }
+
+  populateCraftingCategorySelects();
+  renderPoolsSourcePills();
+  if (craftingDraft) {
+    renderCraftingPools();
+    updateCraftNormBadges();
+    syncCraftingDisabledStates();
+  }
+  if (craftingLoaded) {
+    if ($('cSynthBrowseCount')) $('cSynthBrowseCount').textContent = t.countFound(craftSynthTotal);
+    if ($('cPoolsBrowseCount')) $('cPoolsBrowseCount').textContent = t.countFound(craftPoolsTotal);
+    if ($('cBenchBrowseCount')) $('cBenchBrowseCount').textContent = t.countFound(craftBenchTotal);
+    if ($('craftSubSynth') && !$('craftSubSynth').classList.contains('hidden')) loadSynthNativeList();
+    if ($('craftSubPools') && !$('craftSubPools').classList.contains('hidden')) loadPoolsBrowseList();
+    if ($('craftSubBench') && !$('craftSubBench').classList.contains('hidden')) loadBenchNativeList();
+  }
+  if (craftModalContext && $('craftModModal') && !$('craftModModal').classList.contains('hidden')) {
+    $('craftModModalTitle').textContent = craftModalContext.kind === 'inject' ? t.modalTitleInject : t.modalTitleOverride;
+    renderCraftModalSourcePills();
+    $('cModSearchInfo').textContent = t.countFound(craftModalContext.total || 0);
+  }
+  if (lastCraftSimData && $('cSimResults') && !$('cSimResults').classList.contains('hidden')) {
+    renderCraftSimResults(lastCraftSimData);
+  }
+}
+
+function wireCraftingEvents() {
+  document.querySelectorAll('#panelCrafting .subtab').forEach(btn => {
+    btn.onclick = () => {
+      const sub = btn.dataset.csub;
+      document.querySelectorAll('#panelCrafting .subtab').forEach(b => b.classList.toggle('active', b.dataset.csub === sub));
+      $('craftSubVaal').classList.toggle('hidden', sub !== 'vaal');
+      $('craftSubSynth').classList.toggle('hidden', sub !== 'synthesis');
+      $('craftSubPools').classList.toggle('hidden', sub !== 'pools');
+      $('craftSubBench').classList.toggle('hidden', sub !== 'bench');
+      $('craftSubSim').classList.toggle('hidden', sub !== 'simulator');
+      if (sub === 'synthesis' && craftingLoaded) loadSynthNativeList();
+      if (sub === 'pools' && craftingLoaded) { renderPoolsSourcePills(); loadPoolsBrowseList(); }
+      if (sub === 'bench' && craftingLoaded) loadBenchNativeList();
+    };
+  });
+
+  $('btnSaveCraft').onclick = saveCrafting;
+  $('btnResetCraft').onclick = resetCrafting;
+  $('btnVaalOpenInjector').onclick = () => openCraftModModal('vaal', 'inject', 'charm');
+  $('btnVaalOpenNative').onclick = () => openCraftModModal('vaal', 'override', 'vaal');
+  $('btnVaalQuickCharms').onclick = quickAddAfflictionCharms;
+  $('btnSynthOpenInjector').onclick = () => openCraftModModal('synthesis', 'inject', 'all');
+  $('btnPoolsOpenEditor').onclick = () => openCraftModModal('pools', 'pool_rule', 'influence');
+
+  $('btnPoolsPresetInf2').onclick = () => {
+    $('cPoolsEnabled').checked = true;
+    $('cPoolsInfMult').value = 2;
+    syncCraftingDisabledStates();
+    studioNav.refresh('crafting');
+    toast(CRAFT_T().toastPresetApplied);
+  };
+  $('btnPoolsPresetT12').onclick = () => {
+    $('cPoolsEnabled').checked = true;
+    $('cPoolsHighMult').value = 1.5;
+    $('cPoolsHighLvl').value = 72;
+    syncCraftingDisabledStates();
+    studioNav.refresh('crafting');
+    toast(CRAFT_T().toastPresetApplied);
+  };
+
+  ['cVaalEnabled', 'cSynthEnabled', 'cSynthAllowUniques', 'cSynthAllowReroll', 'cPoolsEnabled', 'cBenchEnabled'].forEach(id => {
+    const el = $(id);
+    if (el) el.onchange = syncCraftingDisabledStates;
+  });
+  const modRemChk = $('cModPoolRemove');
+  if (modRemChk) modRemChk.onchange = syncCraftModalPoolRemoveState;
+
+  $('cPoolsSearchInput').oninput = () => {
+    poolsRequests.schedule(() => { craftPoolsPage = 1; loadPoolsBrowseList(); }, 220);
+  };
+  $('cPoolsTagFilter').onchange = () => { craftPoolsPage = 1; loadPoolsBrowseList(); };
+  $('cPoolsPrevPage').onclick = () => { if (craftPoolsPage > 1) { craftPoolsPage--; loadPoolsBrowseList(); } };
+  $('cPoolsNextPage').onclick = () => { if (craftPoolsPage * 25 < craftPoolsTotal) { craftPoolsPage++; loadPoolsBrowseList(); } };
+
+  $('cBenchSearchInput').oninput = () => {
+    benchRequests.schedule(() => { craftBenchPage = 1; loadBenchNativeList(); }, 220);
+  };
+  $('cBenchPrevPage').onclick = () => { if (craftBenchPage > 1) { craftBenchPage--; loadBenchNativeList(); } };
+  $('cBenchNextPage').onclick = () => { if (craftBenchPage * 25 < craftBenchTotal) { craftBenchPage++; loadBenchNativeList(); } };
+
+  $('cSimMode').onchange = () => {
+    const isCraftRoll = $('cSimMode').value === 'craft_roll';
+    $('cSimInfluenceWrap').classList.toggle('hidden', !isCraftRoll);
+    syncCraftSimGridMode();
+  };
+
+  const normInputs = [
+    'cVEqNone', 'cVEqWhite', 'cVEqImp', 'cVEqBrick',
+    'cVJwNone', 'cVJwImp', 'cVJwBrick', 'cVJwUniq',
+    'cVGmNone', 'cVGmLvl', 'cVGmQual', 'cVGmVaal',
+    'cVDcTwo', 'cVDcWhite', 'cVDcRare', 'cVDcDestroy',
+    'cSCnt1', 'cSCnt2', 'cSCnt3'
+  ];
+  normInputs.forEach(id => {
+    const el = $(id);
+    if (el) el.oninput = updateCraftNormBadges;
+  });
+
+  $('cSynthSearchInput').oninput = () => {
+    synthRequests.schedule(() => { craftSynthPage = 1; loadSynthNativeList(); }, 220);
+  };
+  $('cSynthTagFilter').onchange = () => { craftSynthPage = 1; loadSynthNativeList(); };
+  $('cSynthPrevPage').onclick = () => { if (craftSynthPage > 1) { craftSynthPage--; loadSynthNativeList(); } };
+  $('cSynthNextPage').onclick = () => { if (craftSynthPage * 25 < craftSynthTotal) { craftSynthPage++; loadSynthNativeList(); } };
+
+  document.querySelectorAll('[data-csimcnt]').forEach(btn => {
+    btn.onclick = () => { $('cSimCount').value = btn.dataset.csimcnt; };
+  });
+  $('btnRunCraftSim').onclick = runCraftingSimulator;
+
+  $('btnCloseCraftModModal').onclick = closeCraftModModal;
+  $('craftModModal').onclick = e => { if (e.target === $('craftModModal')) closeCraftModModal(); };
+  $('cModSearchInput').oninput = () => {
+    modRequests.schedule(() => { if (craftModalContext) { craftModalContext.page = 1; searchCraftModalMods(); } }, 220);
+  };
+  $('cModTagFilter').onchange = () => { if (craftModalContext) { craftModalContext.page = 1; searchCraftModalMods(); } };
+  $('cModPrevPage').onclick = () => { if (craftModalContext && craftModalContext.page > 1) { craftModalContext.page--; searchCraftModalMods(); } };
+  $('cModNextPage').onclick = () => { if (craftModalContext && craftModalContext.page * 30 < (craftModalContext.total || 0)) { craftModalContext.page++; searchCraftModalMods(); } };
+  $('btnCraftModConfirm').onclick = confirmCraftModModal;
+}
+
+async function loadCrafting() {
+  const res = await apiRequest('/api/crafting/state');
+  if (!res.ok) return;
+  craftingState = res.data;
+  craftingLoaded = true;
+  craftingDraft = JSON.parse(JSON.stringify(craftingState.config));
+  indexCraftMetaFromState(craftingState);
+  populateCraftingCategorySelects();
+  fillCraftingFormFromDraft();
+  renderCraftingPools();
+  updateCraftNormBadges();
+  studioNav.baseline('crafting', () => readCraftingFormIntoDraft(false));
+}
+
+function indexCraftMetaFromState(st) {
+  const addList = list => {
+    (list || []).forEach(x => {
+      if (!x || !x.modId) return;
+      craftModMeta[x.modId] = {
+        description: x.description || x.modId,
+        defaultDescription: x.defaultDescription || x.description || x.modId,
+        level: x.level || 1,
+        domain: x.domain || 0,
+        generationType: x.generationType || 0,
+        sourceKind: x.sourceKind || 'other',
+        verifyInCombat: !!x.verifyInCombat,
+        stats: x.stats || []
+      };
+    });
+  };
+  addList(st.vaalOverridesEnriched);
+  addList(st.vaalInjectedEnriched);
+  addList(st.synthOverridesEnriched);
+  addList(st.synthInjectedEnriched);
+  addList(st.poolsRulesEnriched);
+  addList(st.benchOverridesEnriched);
+}
+
+function populateCraftingCategorySelects() {
+  const cats = (craftingState && craftingState.targetCategories) || [];
+  const t = CRAFT_T();
+
+  const fillTagSelect = (id, includeAll) => {
+    const sel = $(id);
+    if (!sel) return;
+    const prev = sel.value;
+    let html = includeAll ? `<option value="">${esc(t.allTags)}</option>` : '';
+    cats.forEach(c => {
+      const lbl = lang === 'en' ? c.labelEn : c.labelRu;
+      html += `<option value="${esc(c.sampleTag || c.id)}">${esc(lbl)}</option>`;
+    });
+    sel.innerHTML = html;
+    if (prev) sel.value = prev;
+  };
+  fillTagSelect('cSynthTagFilter', true);
+  fillTagSelect('cPoolsTagFilter', true);
+  fillTagSelect('cModTagFilter', true);
+
+  const simSel = $('cSimCategory');
+  if (simSel) {
+    const prev = simSel.value || 'crimson_jewel';
+    const simOpts = [
+      { id: 'crimson_jewel', ru: 'Багровый самоцвет', en: 'Crimson Jewel' },
+      { id: 'viridian_jewel', ru: 'Изумрудный самоцвет', en: 'Viridian Jewel' },
+      { id: 'cobalt_jewel', ru: 'Кобальтовый самоцвет', en: 'Cobalt Jewel' },
+      { id: 'abyss_jewel', ru: 'Самоцвет Бездны', en: 'Abyss Jewel' },
+      { id: 'ring', ru: 'Кольцо', en: 'Ring' },
+      { id: 'amulet', ru: 'Амулет', en: 'Amulet' },
+      { id: 'belt', ru: 'Пояс', en: 'Belt' },
+      { id: 'body_armour', ru: 'Нагрудник', en: 'Body Armour' },
+      { id: 'helmet', ru: 'Шлем', en: 'Helmet' },
+      { id: 'gloves', ru: 'Перчатки', en: 'Gloves' },
+      { id: 'boots', ru: 'Ботинки', en: 'Boots' },
+      { id: 'shield', ru: 'Щит', en: 'Shield' },
+      { id: 'quiver', ru: 'Колчан', en: 'Quiver' },
+      { id: 'wand', ru: 'Жезл', en: 'Wand' },
+      { id: 'bow', ru: 'Лук', en: 'Bow' },
+      { id: 'staff', ru: 'Посох', en: 'Staff' },
+      { id: 'claw', ru: 'Коготь', en: 'Claw' },
+      { id: 'dagger', ru: 'Кинжал', en: 'Dagger' },
+      { id: 'sceptre', ru: 'Скипетр', en: 'Sceptre' },
+      { id: 'one_hand_weapon', ru: 'Одноручное оружие', en: 'One-Hand Weapon' },
+      { id: 'two_hand_weapon', ru: 'Двуручное оружие', en: 'Two-Hand Weapon' }
+    ];
+    simSel.innerHTML = simOpts.map(o => `<option value="${o.id}">${esc(lang === 'en' ? o.en : o.ru)}</option>`).join('');
+    simSel.value = prev;
+  }
+}
+
+function fillCraftingFormFromDraft() {
+  if (!craftingDraft) return;
+  const v = craftingDraft.vaal;
+  $('cVaalEnabled').checked = !!v.enabled;
+  $('cVaalDrops').checked = !!v.applyToCorruptedDrops;
+  $('cVEqNone').value = v.equipment.noChange;
+  $('cVEqWhite').value = v.equipment.whiteSockets;
+  $('cVEqImp').value = v.equipment.implicit;
+  $('cVEqBrick').value = v.equipment.brickRare;
+
+  $('cVJwNone').value = v.jewels.noChange;
+  $('cVJwImp').value = v.jewels.implicit;
+  $('cVJwBrick').value = v.jewels.brickRare;
+  $('cVJwUniq').value = v.jewels.vaalUnique;
+
+  $('cVGmNone').value = v.gems.noChange;
+  $('cVGmLvl').value = v.gems.levelChange;
+  $('cVGmQual').value = v.gems.qualityChange;
+  $('cVGmVaal').value = v.gems.vaalGem;
+  $('cVGmLvlUp').value = v.gems.levelUpChancePct;
+  $('cVGmQualUp').value = v.gems.qualityUpChancePct;
+
+  $('cVDcTwo').value = v.doubleCorrupt.twoImplicits;
+  $('cVDcWhite').value = v.doubleCorrupt.allWhiteSockets;
+  $('cVDcRare').value = v.doubleCorrupt.influencedRare;
+  $('cVDcDestroy').value = v.doubleCorrupt.destroy;
+
+  const s = craftingDraft.synthesis;
+  $('cSynthEnabled').checked = !!s.enabled;
+  $('cSynthMinAreaLvl').value = s.minAreaLevel;
+  $('cSynthAllowUniques').checked = !!s.allowOnUniques;
+  $('cSynthUniqueChancePct').value = s.uniqueChancePct;
+  $('cSynthKeepAffixes').checked = !!s.keepRegularAffixes;
+  $('cSynthAllowReroll').checked = !!s.allowSynthRerollCommand;
+  $('cSynthRerollCur').value = s.rerollCurrencyId || 'Metadata/Items/Currency/CurrencyRerollRare';
+  $('cSynthRerollCost').value = s.rerollCurrencyCost;
+
+  $('cSSrcNormal').value = s.sources.normalMobPct;
+  $('cSSrcMagic').value = s.sources.magicMobPct;
+  $('cSSrcRare').value = s.sources.rareMobPct;
+  $('cSSrcUnique').value = s.sources.uniqueMobPct;
+  $('cSSrcMapBoss').value = s.sources.mapBossPct;
+  $('cSSrcSynthBoss').value = s.sources.synthesisBossPct;
+  $('cSSrcChest').value = s.sources.chestPct;
+  $('cSSrcStrongbox').value = s.sources.strongboxPct;
+
+  $('cSCnt1').value = s.weight1Implicit;
+  $('cSCnt2').value = s.weight2Implicits;
+  $('cSCnt3').value = s.weight3Implicits;
+
+  const p = craftingDraft.pools || { enabled: false, influenceWeightMultiplier: 1, delveWeightMultiplier: 1, highTierWeightMultiplier: 1, highTierMinLevel: 72, rules: [] };
+  craftingDraft.pools = p;
+  $('cPoolsEnabled').checked = !!p.enabled;
+  $('cPoolsInfMult').value = p.influenceWeightMultiplier ?? 1;
+  $('cPoolsDelveMult').value = p.delveWeightMultiplier ?? 1;
+  $('cPoolsHighMult').value = p.highTierWeightMultiplier ?? 1;
+  $('cPoolsHighLvl').value = p.highTierMinLevel ?? 72;
+
+  const b = craftingDraft.bench || { enabled: false, unlockAllRecipes: false, rollMultiplier: 1, modOverrides: [] };
+  craftingDraft.bench = b;
+  $('cBenchEnabled').checked = !!b.enabled;
+  $('cBenchUnlockAll').checked = !!b.unlockAllRecipes;
+  $('cBenchRollMult').value = b.rollMultiplier ?? 1;
+
+  syncCraftingDisabledStates();
+  syncCraftSimGridMode();
+}
+
+function setCraftContainerEnabled(containerId, enabled) {
+  const el = $(containerId);
+  if (!el) return;
+  el.classList.toggle('craft-is-off', !enabled);
+  el.querySelectorAll('input, select, button').forEach(ctrl => {
+    ctrl.disabled = !enabled;
+  });
+}
+
+function syncCraftingDisabledStates() {
+  const vaalOn = !!$('cVaalEnabled')?.checked;
+  if ($('cVaalDrops')) $('cVaalDrops').disabled = !vaalOn;
+  if ($('cVaalDropsWrap')) $('cVaalDropsWrap').classList.toggle('craft-is-off', !vaalOn);
+  setCraftContainerEnabled('cVaalWeightsGrid', vaalOn);
+
+  const synthOn = !!$('cSynthEnabled')?.checked;
+  setCraftContainerEnabled('cSynthSettingsBody', synthOn);
+  setCraftContainerEnabled('cSynthRatesGrid', synthOn);
+  if (synthOn) {
+    const uniqOn = !!$('cSynthAllowUniques')?.checked;
+    if ($('cSynthUniqueChancePct')) $('cSynthUniqueChancePct').disabled = !uniqOn;
+    const rerollOn = !!$('cSynthAllowReroll')?.checked;
+    if ($('cSynthRerollCur')) $('cSynthRerollCur').disabled = !rerollOn;
+    if ($('cSynthRerollCost')) $('cSynthRerollCost').disabled = !rerollOn;
+    if ($('cSynthRerollCurField')) $('cSynthRerollCurField').classList.toggle('craft-is-off', !rerollOn);
+    if ($('cSynthRerollCostField')) $('cSynthRerollCostField').classList.toggle('craft-is-off', !rerollOn);
+  } else {
+    if ($('cSynthRerollCurField')) $('cSynthRerollCurField').classList.remove('craft-is-off');
+    if ($('cSynthRerollCostField')) $('cSynthRerollCostField').classList.remove('craft-is-off');
+  }
+
+  const poolsOn = !!$('cPoolsEnabled')?.checked;
+  setCraftContainerEnabled('cPoolsControlsGrid', poolsOn);
+
+  const benchOn = !!$('cBenchEnabled')?.checked;
+  setCraftContainerEnabled('cBenchControlsGrid', benchOn);
+}
+
+function syncCraftSimGridMode() {
+  const grid = $('cSimFormGrid');
+  if (!grid) return;
+  const isCraftRoll = $('cSimMode')?.value === 'craft_roll';
+  grid.classList.toggle('is-craft-roll', isCraftRoll);
+  $('cSimInfluenceWrap')?.classList.toggle('hidden', !isCraftRoll);
+}
+
+function syncCraftModalPoolRemoveState() {
+  const isPoolRule = craftModalContext?.kind === 'pool_rule';
+  const rem = isPoolRule && !!$('cModPoolRemove')?.checked;
+  const multEl = $('cModPoolMult');
+  const tagsEl = $('cModPoolExtraTags');
+  const ilvlEl = $('cModPickIlvl');
+  if (multEl) {
+    multEl.disabled = rem;
+    multEl.closest('.field')?.classList.toggle('craft-pool-dimmed', rem);
+  }
+  if (tagsEl) {
+    tagsEl.disabled = rem;
+    tagsEl.closest('.field')?.classList.toggle('craft-pool-dimmed', rem);
+  }
+  if (ilvlEl) {
+    ilvlEl.disabled = rem;
+    $('cModPickIlvlWrap')?.classList.toggle('craft-pool-dimmed', rem);
+  }
+  const statsBox = $('cModPickStats');
+  if (statsBox) {
+    statsBox.closest('.field')?.classList.toggle('craft-pool-dimmed', rem);
+    statsBox.querySelectorAll('input').forEach(inp => { inp.disabled = rem; });
+  }
+}
+
+function readCraftingFormIntoDraft(report = true) {
+  if (!craftingDraft) return null;
+  const fields = $('panelCrafting').querySelectorAll('input[type="number"]:not([id^="cSim"]):not([id^="cMod"])');
+  if (!validNumbers(fields, report, el => el.hasAttribute('data-ov-w'))) return null;
+  const num = id => $(id).valueAsNumber;
+
+  const draft = report ? craftingDraft : {
+    ...craftingDraft, vaal: { ...craftingDraft.vaal }, synthesis: { ...craftingDraft.synthesis },
+    pools: { ...craftingDraft.pools }, bench: { ...craftingDraft.bench }
+  };
+  draft.vaal.enabled = $('cVaalEnabled').checked;
+  draft.vaal.applyToCorruptedDrops = $('cVaalDrops').checked;
+  draft.vaal.equipment = {
+    noChange: num('cVEqNone'),
+    whiteSockets: num('cVEqWhite'),
+    implicit: num('cVEqImp'),
+    brickRare: num('cVEqBrick')
+  };
+  draft.vaal.jewels = {
+    noChange: num('cVJwNone'),
+    implicit: num('cVJwImp'),
+    brickRare: num('cVJwBrick'),
+    vaalUnique: num('cVJwUniq')
+  };
+  draft.vaal.gems = {
+    noChange: num('cVGmNone'),
+    levelChange: num('cVGmLvl'),
+    qualityChange: num('cVGmQual'),
+    vaalGem: num('cVGmVaal'),
+    levelUpChancePct: num('cVGmLvlUp'),
+    qualityUpChancePct: num('cVGmQualUp')
+  };
+  draft.vaal.doubleCorrupt = {
+    twoImplicits: num('cVDcTwo'),
+    allWhiteSockets: num('cVDcWhite'),
+    influencedRare: num('cVDcRare'),
+    destroy: num('cVDcDestroy')
+  };
+
+  draft.synthesis.enabled = $('cSynthEnabled').checked;
+  draft.synthesis.minAreaLevel = num('cSynthMinAreaLvl');
+  draft.synthesis.allowOnUniques = $('cSynthAllowUniques').checked;
+  draft.synthesis.uniqueChancePct = num('cSynthUniqueChancePct');
+  draft.synthesis.keepRegularAffixes = $('cSynthKeepAffixes').checked;
+  draft.synthesis.allowSynthRerollCommand = $('cSynthAllowReroll').checked;
+  draft.synthesis.rerollCurrencyId = $('cSynthRerollCur').value;
+  draft.synthesis.rerollCurrencyCost = num('cSynthRerollCost');
+  draft.synthesis.sources = {
+    normalMobPct: num('cSSrcNormal'),
+    magicMobPct: num('cSSrcMagic'),
+    rareMobPct: num('cSSrcRare'),
+    uniqueMobPct: num('cSSrcUnique'),
+    mapBossPct: num('cSSrcMapBoss'),
+    synthesisBossPct: num('cSSrcSynthBoss'),
+    chestPct: num('cSSrcChest'),
+    strongboxPct: num('cSSrcStrongbox')
+  };
+  draft.synthesis.weight1Implicit = num('cSCnt1');
+  draft.synthesis.weight2Implicits = num('cSCnt2');
+  draft.synthesis.weight3Implicits = num('cSCnt3');
+
+  draft.pools = draft.pools || { rules: [] };
+  draft.pools.enabled = $('cPoolsEnabled').checked;
+  draft.pools.influenceWeightMultiplier = num('cPoolsInfMult');
+  draft.pools.delveWeightMultiplier = num('cPoolsDelveMult');
+  draft.pools.highTierWeightMultiplier = num('cPoolsHighMult');
+  draft.pools.highTierMinLevel = num('cPoolsHighLvl');
+
+  draft.bench = draft.bench || { modOverrides: [] };
+  draft.bench.enabled = $('cBenchEnabled').checked;
+  draft.bench.unlockAllRecipes = $('cBenchUnlockAll').checked;
+  draft.bench.rollMultiplier = num('cBenchRollMult');
+  const v = draft.vaal, s = draft.synthesis;
+  const empty = (v.enabled && [v.equipment, v.jewels, v.gems, v.doubleCorrupt]
+    .some(set => Object.values(set).slice(0, 4).every(x => x === 0)))
+    || (s.enabled && s.weight1Implicit + s.weight2Implicits + s.weight3Implicits === 0);
+  if (empty) { if (report) toast(CRAFT_T().zeroGroup); return null; }
+  return draft;
+}
+
+function updateCraftNormBadges() {
+  const fmtNorm = ids => {
+    const vals = ids.map(id => Math.max(0, parseFloat($(id)?.value) || 0));
+    const sum = vals.reduce((a, b) => a + b, 0);
+    if (sum <= 0) return '0%';
+    return vals.map(v => `${Math.round(v * 100 / sum)}%`).join(' / ');
+  };
+  if ($('cVaalEqNorm')) $('cVaalEqNorm').textContent = fmtNorm(['cVEqNone', 'cVEqWhite', 'cVEqImp', 'cVEqBrick']);
+  if ($('cVaalJwNorm')) $('cVaalJwNorm').textContent = fmtNorm(['cVJwNone', 'cVJwImp', 'cVJwBrick', 'cVJwUniq']);
+  if ($('cVaalGmNorm')) $('cVaalGmNorm').textContent = fmtNorm(['cVGmNone', 'cVGmLvl', 'cVGmQual', 'cVGmVaal']);
+  if ($('cVaalDcNorm')) $('cVaalDcNorm').textContent = fmtNorm(['cVDcTwo', 'cVDcWhite', 'cVDcRare', 'cVDcDestroy']);
+  if ($('cSynthCntNorm')) $('cSynthCntNorm').textContent = fmtNorm(['cSCnt1', 'cSCnt2', 'cSCnt3']);
+}
+
+async function discardCrafting() {
+  if (!craftingState) return;
+  craftingDraft = JSON.parse(JSON.stringify(craftingState.config));
+  fillCraftingFormFromDraft();
+  renderCraftingPools();
+  updateCraftNormBadges();
+  studioNav.baseline('crafting', () => readCraftingFormIntoDraft(false));
+}
+
+async function saveCrafting() {
+  const payload = readCraftingFormIntoDraft();
+  if (!payload) return;
+  const res = await apiRequest('/api/crafting/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) return;
+  craftingState = res.data;
+  craftingDraft = JSON.parse(JSON.stringify(craftingState.config));
+  indexCraftMetaFromState(craftingState);
+  fillCraftingFormFromDraft();
+  renderCraftingPools();
+  updateCraftNormBadges();
+  studioNav.baseline('crafting', () => readCraftingFormIntoDraft(false));
+  toast(CRAFT_T().toastSaved);
+}
+
+async function resetCrafting() {
+  if (!(await bsConfirm(CRAFT_T().confirmReset))) return;
+  const res = await apiRequest('/api/crafting/reset', { method: 'POST' });
+  if (!res.ok) return;
+  craftingState = res.data;
+  craftingDraft = JSON.parse(JSON.stringify(craftingState.config));
+  indexCraftMetaFromState(craftingState);
+  fillCraftingFormFromDraft();
+  renderCraftingPools();
+  updateCraftNormBadges();
+  studioNav.baseline('crafting', () => readCraftingFormIntoDraft(false));
+  toast(CRAFT_T().toastReset);
+}
+
+function catLabel(catId) {
+  const cats = (craftingState && craftingState.targetCategories) || [];
+  const found = cats.find(c => c.id === catId);
+  if (!found) return catId;
+  return lang === 'en' ? found.labelEn : found.labelRu;
+}
+
+function renderCraftingPools() {
+  renderInjectedList('vaal', 'cVaalInjectedList', craftingDraft.vaal.injectedMods || []);
+  renderOverridesList('vaal', 'cVaalOverridesList', craftingDraft.vaal.poolOverrides || []);
+  renderInjectedList('synthesis', 'cSynthInjectedList', craftingDraft.synthesis.injectedMods || []);
+  renderOverridesList('synthesis', 'cSynthOverridesList', craftingDraft.synthesis.poolOverrides || []);
+  renderPoolRulesList();
+  renderOverridesList('bench', 'cBenchOverridesList', (craftingDraft.bench && craftingDraft.bench.modOverrides) || []);
+}
+
+function renderPoolRulesList() {
+  const el = $('cPoolsRulesList');
+  if (!el) return;
+  const t = CRAFT_T();
+  const list = (craftingDraft.pools && craftingDraft.pools.rules) || [];
+  if (list.length === 0) {
+    el.innerHTML = `<div class="craft-empty">${esc(t.emptyList)}</div>`;
+    return;
+  }
+  el.innerHTML = list.map((r, idx) => {
+    const meta = craftModMeta[r.modId] || {};
+    const before = meta.defaultDescription || meta.description || r.modId;
+    const remBadge = r.removeFromPool ? `<span class="badge danger">${esc(t.removedBadge)}</span>` : '';
+    const multBadge = !r.removeFromPool && Math.abs((r.weightMultiplier ?? 1) - 1) > 1e-6
+      ? `<span class="badge ok">×${r.weightMultiplier}</span>` : '';
+    const tagsHtml = (r.extraTagWeights || []).map(tw => `<span class="badge">${esc(tw.tag)}:${tw.weight}</span>`).join(' ');
+    const rangesHtml = (r.ranges && r.ranges.length > 0)
+      ? `<span style="font-size:11.5px;color:var(--accent2)">[${r.ranges.map(x => `${x.min}..${x.max}`).join(', ')}]</span>` : '';
+    return `
+      <div class="mod-row" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;background:var(--panel2)">
+        <div style="flex:1;min-width:240px">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <strong style="font-size:13px">${esc(before)}</strong>
+            ${remBadge} ${multBadge} ${tagsHtml} ${rangesHtml}
+          </div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:2px">${esc(r.modId)}</div>
+        </div>
+        <button type="button" class="btn-sm danger" data-prule-del="${idx}">${esc(t.delBtn)}</button>
+      </div>`;
+  }).join('');
+
+  el.querySelectorAll('[data-prule-del]').forEach(btn => {
+    btn.onclick = () => {
+      craftingDraft.pools.rules.splice(parseInt(btn.dataset.pruleDel, 10), 1);
+      renderCraftingPools();
+    };
+  });
+}
+
+function renderPoolsSourcePills() {
+  const t = CRAFT_T();
+  const el = $('cPoolsSourceFilters');
+  if (!el) return;
+  const defs = [
+    ['influence', t.srcInf],
+    ['essence', t.srcEss],
+    ['delve', t.srcDelve],
+    ['affix', t.srcAffix],
+    ['all', t.srcAll]
+  ];
+  el.innerHTML = defs.map(([k, lbl]) =>
+    `<button type="button" class="pill ${craftPoolsSource === k ? 'active' : ''}" data-cpsrc="${k}">${esc(lbl)}</button>`
+  ).join('');
+  el.querySelectorAll('[data-cpsrc]').forEach(btn => {
+    btn.onclick = () => {
+      craftPoolsSource = btn.dataset.cpsrc;
+      craftPoolsPage = 1;
+      renderPoolsSourcePills();
+      loadPoolsBrowseList();
+    };
+  });
+}
+
+async function loadPoolsBrowseList() {
+  const q = $('cPoolsSearchInput')?.value || '';
+  const tag = $('cPoolsTagFilter')?.value || '';
+  const current = poolsRequests.begin();
+  const res = await apiRequest(`/api/crafting/mods/search?source=${encodeURIComponent(craftPoolsSource)}&q=${encodeURIComponent(q)}&tag=${encodeURIComponent(tag)}&page=${craftPoolsPage}&pageSize=25`, undefined, current);
+  if (!current() || !res.ok) return;
+  const data = res.data;
+  craftPoolsTotal = data.total || 0;
+  const t = CRAFT_T();
+  $('cPoolsBrowseCount').textContent = t.countFound(craftPoolsTotal);
+  $('cPoolsPageInfo').textContent = `${craftPoolsPage} / ${Math.max(1, Math.ceil(craftPoolsTotal / 25))}`;
+
+  const el = $('cPoolsBrowseList');
+  const items = data.items || [];
+  if (items.length === 0) {
+    el.innerHTML = `<div class="craft-empty">${esc(t.emptyList)}</div>`;
+    return;
+  }
+  el.innerHTML = items.map(m => {
+    craftModMeta[m.modId] = m;
+    const existing = ((craftingDraft.pools && craftingDraft.pools.rules) || []).find(r => r.modId.toLowerCase() === m.modId.toLowerCase());
+    const tagsStr = (m.spawnWeights || []).slice(0, 4).map(w => `${w.tag}:${w.weight}`).join(', ');
+    const metaLine = [esc(m.modId), `${esc(t.ilvlShort)} ${m.level}`, esc(tagsStr)].filter(Boolean).join(' • ');
+    const badge = existing
+      ? (existing.removeFromPool ? `<span class="badge danger">${esc(t.removedBadge)}</span>` : `<span class="badge ok">×${existing.weightMultiplier}</span>`)
+      : '';
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;border-bottom:1px solid var(--border)">
+        <div style="flex:1;min-width:240px">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span style="font-size:13px">${esc(m.description)}</span>
+            ${badge}
+          </div>
+          <div style="font-size:11px;color:var(--muted)">${metaLine}</div>
+        </div>
+        <button type="button" class="btn-sm" data-pool-edit="${esc(m.modId)}">${esc(t.editBtn)}</button>
+      </div>`;
+  }).join('');
+
+  el.querySelectorAll('[data-pool-edit]').forEach(btn => {
+    btn.onclick = () => {
+      const m = craftModMeta[btn.dataset.poolEdit];
+      if (m) openCraftModModal('pools', 'pool_rule', craftPoolsSource, m);
+    };
+  });
+}
+
+async function loadBenchNativeList() {
+  const q = $('cBenchSearchInput')?.value || '';
+  const current = benchRequests.begin();
+  const res = await apiRequest(`/api/crafting/mods/search?source=bench&q=${encodeURIComponent(q)}&page=${craftBenchPage}&pageSize=25`, undefined, current);
+  if (!current() || !res.ok) return;
+  const data = res.data;
+  craftBenchTotal = data.total || 0;
+  const t = CRAFT_T();
+  $('cBenchBrowseCount').textContent = t.countFound(craftBenchTotal);
+  $('cBenchPageInfo').textContent = `${craftBenchPage} / ${Math.max(1, Math.ceil(craftBenchTotal / 25))}`;
+
+  const el = $('cBenchNativeList');
+  const items = data.items || [];
+  if (items.length === 0) {
+    el.innerHTML = `<div class="craft-empty">${esc(t.emptyList)}</div>`;
+    return;
+  }
+  el.innerHTML = items.map(m => {
+    craftModMeta[m.modId] = m;
+    const existing = ((craftingDraft.bench && craftingDraft.bench.modOverrides) || []).find(o => o.modId.toLowerCase() === m.modId.toLowerCase());
+    const badge = existing ? `<span class="badge ok">${esc(t.editBtn)}</span>` : '';
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;border-bottom:1px solid var(--border)">
+        <div style="flex:1;min-width:240px">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span style="font-size:13px">${esc(m.description)}</span>
+            ${badge}
+          </div>
+          <div style="font-size:11px;color:var(--muted)">${esc(m.modId)} • ${esc(t.ilvlShort)} ${m.level}</div>
+        </div>
+        <button type="button" class="btn-sm" data-bench-edit="${esc(m.modId)}">${esc(t.editBtn)}</button>
+      </div>`;
+  }).join('');
+
+  el.querySelectorAll('[data-bench-edit]').forEach(btn => {
+    btn.onclick = () => {
+      const m = craftModMeta[btn.dataset.benchEdit];
+      if (m) openCraftModModal('bench', 'override', 'bench', m);
+    };
+  });
+}
+
+function renderInjectedList(target, containerId, list) {
+  const el = $(containerId);
+  if (!el) return;
+  const t = CRAFT_T();
+  if (!list || list.length === 0) {
+    el.innerHTML = `<div class="craft-empty">${esc(t.emptyList)}</div>`;
+    return;
+  }
+  el.innerHTML = list.map((r, idx) => {
+    const meta = craftModMeta[r.modId] || {};
+    const desc = meta.description || r.modId;
+    const isEnabled = r.enabled !== false;
+    const verifyHtml = meta.verifyInCombat
+      ? `<span class="badge warn">${esc(t.verifyBadge)}</span>`
+      : '';
+    const catsHtml = (r.targetCategories || []).map(c => `<span class="badge">${esc(catLabel(c))}</span>`).join(' ');
+    const rangesHtml = (r.ranges && r.ranges.length > 0)
+      ? `<span style="font-size:11.5px;color:var(--accent2)">[${r.ranges.map(x => `${x.min}..${x.max}`).join(', ')}]</span>`
+      : '';
+    return `
+      <div class="mod-row ${isEnabled ? '' : 'is-row-off'}" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;background:var(--panel2)">
+        <div style="flex:1;min-width:240px">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <input type="checkbox" data-inj-en="${target}:${idx}" ${isEnabled ? 'checked' : ''}>
+            <strong style="font-size:13px">${esc(desc)}</strong>
+            ${verifyHtml}
+            ${rangesHtml}
+          </div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:3px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+            <span>${esc(r.modId)}</span>
+            ${catsHtml}
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <label style="font-size:11.5px;color:var(--muted)">${esc(t.weightLbl)}</label>
+          <input type="number" class="input-sm" style="width:74px" min="0" max="1000000" value="${r.weight}" ${isEnabled ? '' : 'disabled'} data-inj-w="${target}:${idx}">
+          <label style="font-size:11.5px;color:var(--muted)">${esc(t.ilvlLbl)}</label>
+          <input type="number" class="input-sm" style="width:58px" min="1" max="100" value="${r.minItemLevel}" ${isEnabled ? '' : 'disabled'} data-inj-ilvl="${target}:${idx}">
+          <button type="button" class="btn-sm danger" data-inj-del="${target}:${idx}">${esc(t.delBtn)}</button>
+        </div>
+      </div>`;
+  }).join('');
+
+  el.querySelectorAll('[data-inj-en]').forEach(chk => {
+    chk.onchange = () => {
+      const [tgt, i] = chk.dataset.injEn.split(':');
+      const arr = tgt === 'vaal' ? craftingDraft.vaal.injectedMods : craftingDraft.synthesis.injectedMods;
+      arr[parseInt(i, 10)].enabled = chk.checked;
+      const row = chk.closest('.mod-row');
+      if (row) {
+        row.classList.toggle('is-row-off', !chk.checked);
+        row.querySelectorAll('[data-inj-w], [data-inj-ilvl]').forEach(inp => { inp.disabled = !chk.checked; });
+      }
+    };
+  });
+  el.querySelectorAll('[data-inj-w]').forEach(inp => {
+    inp.oninput = () => {
+      const [tgt, i] = inp.dataset.injW.split(':');
+      const arr = tgt === 'vaal' ? craftingDraft.vaal.injectedMods : craftingDraft.synthesis.injectedMods;
+      arr[parseInt(i, 10)].weight = inp.valueAsNumber;
+    };
+  });
+  el.querySelectorAll('[data-inj-ilvl]').forEach(inp => {
+    inp.oninput = () => {
+      const [tgt, i] = inp.dataset.injIlvl.split(':');
+      const arr = tgt === 'vaal' ? craftingDraft.vaal.injectedMods : craftingDraft.synthesis.injectedMods;
+      arr[parseInt(i, 10)].minItemLevel = inp.valueAsNumber;
+    };
+  });
+  el.querySelectorAll('[data-inj-del]').forEach(btn => {
+    btn.onclick = () => {
+      const [tgt, i] = btn.dataset.injDel.split(':');
+      const arr = tgt === 'vaal' ? craftingDraft.vaal.injectedMods : craftingDraft.synthesis.injectedMods;
+      arr.splice(parseInt(i, 10), 1);
+      renderCraftingPools();
+    };
+  });
+}
+
+function renderOverridesList(target, containerId, list) {
+  const el = $(containerId);
+  if (!el) return;
+  const t = CRAFT_T();
+  if (!list || list.length === 0) {
+    el.innerHTML = `<div class="craft-empty">${esc(t.emptyList)}</div>`;
+    return;
+  }
+  el.innerHTML = list.map((ov, idx) => {
+    const meta = craftModMeta[ov.modId] || {};
+    const desc = meta.description || ov.modId;
+    const isRemoved = target !== 'bench' && ov.weight === 0;
+    const remBadge = isRemoved ? `<span class="badge danger">${esc(t.removedBadge)}</span>` : '';
+    const rangesHtml = (ov.ranges && ov.ranges.length > 0)
+      ? `<span style="font-size:11.5px;color:var(--accent2)">[${ov.ranges.map(x => `${x.min}..${x.max}`).join(', ')}]</span>`
+      : '';
+    return `
+      <div class="mod-row" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:8px;margin-bottom:6px;background:var(--panel2)">
+        <div style="flex:1;min-width:240px">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <strong style="font-size:13px">${esc(desc)}</strong>
+            ${remBadge}
+            ${rangesHtml}
+          </div>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:2px">${esc(ov.modId)}</div>
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          ${target === 'bench' ? '' : `<label class="craft-weight">${esc(t.weightLbl)}
+            <input type="number" class="input-sm" min="0" max="1000000" step="1" value="${ov.weight ?? ''}" placeholder="—" title="${esc(t.stock)}" data-ov-w="${target}:${idx}"></label>`}
+          <button type="button" class="btn-sm danger" data-ov-del="${target}:${idx}">${esc(t.delBtn)}</button>
+        </div>
+      </div>`;
+  }).join('');
+
+  el.querySelectorAll('[data-ov-w]').forEach(inp => {
+    inp.oninput = () => {
+      const [tgt, i] = inp.dataset.ovW.split(':');
+      const arr = tgt === 'vaal' ? craftingDraft.vaal.poolOverrides : tgt === 'bench' ? craftingDraft.bench.modOverrides : craftingDraft.synthesis.poolOverrides;
+      const raw = inp.value.trim();
+      arr[parseInt(i, 10)].weight = raw === '' ? null : inp.valueAsNumber;
+    };
+  });
+  el.querySelectorAll('[data-ov-del]').forEach(btn => {
+    btn.onclick = () => {
+      const [tgt, i] = btn.dataset.ovDel.split(':');
+      const arr = tgt === 'vaal' ? craftingDraft.vaal.poolOverrides : tgt === 'bench' ? craftingDraft.bench.modOverrides : craftingDraft.synthesis.poolOverrides;
+      arr.splice(parseInt(i, 10), 1);
+      renderCraftingPools();
+    };
+  });
+}
+
+async function quickAddAfflictionCharms() {
+  const res = await apiRequest('/api/crafting/charms/quick');
+  if (!res.ok) return;
+  const data = res.data;
+  const items = data.items || [];
+  let added = 0;
+  items.forEach(m => {
+    craftModMeta[m.modId] = m;
+    const exists = craftingDraft.vaal.injectedMods.some(x => x.modId.toLowerCase() === m.modId.toLowerCase());
+    if (!exists) {
+      craftingDraft.vaal.injectedMods.push({
+        modId: m.modId,
+        targetCategories: ['jewel'],
+        weight: 400,
+        minItemLevel: Math.max(1, m.level || 1),
+        ranges: [],
+        enabled: true
+      });
+      added++;
+    }
+  });
+  if (!$('cVaalEnabled').checked) {
+    $('cVaalEnabled').checked = true;
+    craftingDraft.vaal.enabled = true;
+  }
+  syncCraftingDisabledStates();
+  renderCraftingPools();
+  studioNav.refresh('crafting');
+  toast(CRAFT_T().toastQuickAdded(added));
+}
+
+async function loadSynthNativeList() {
+  const q = $('cSynthSearchInput')?.value || '';
+  const tag = $('cSynthTagFilter')?.value || '';
+  const current = synthRequests.begin();
+  const res = await apiRequest(`/api/crafting/mods/search?source=synthesis&q=${encodeURIComponent(q)}&tag=${encodeURIComponent(tag)}&page=${craftSynthPage}&pageSize=25`, undefined, current);
+  if (!current() || !res.ok) return;
+  const data = res.data;
+  craftSynthTotal = data.total || 0;
+  const t = CRAFT_T();
+  $('cSynthBrowseCount').textContent = t.countFound(craftSynthTotal);
+  $('cSynthPageInfo').textContent = `${craftSynthPage} / ${Math.max(1, Math.ceil(craftSynthTotal / 25))}`;
+
+  const el = $('cSynthNativeList');
+  const items = data.items || [];
+  if (items.length === 0) {
+    el.innerHTML = `<div class="craft-empty">${esc(t.emptyList)}</div>`;
+    return;
+  }
+  el.innerHTML = items.map(m => {
+    craftModMeta[m.modId] = m;
+    const existing = (craftingDraft.synthesis.poolOverrides || []).find(o => o.modId.toLowerCase() === m.modId.toLowerCase());
+    const tagsStr = (m.spawnWeights || []).slice(0, 4).map(w => `${w.tag}:${w.weight}`).join(', ');
+    const metaLine = [esc(m.modId), `${esc(t.ilvlShort)} ${m.level}`, esc(tagsStr)].filter(Boolean).join(' • ');
+    const badge = existing
+      ? (existing.weight === 0
+        ? `<span class="badge danger">${esc(t.removedBadge)}</span>`
+        : `<span class="badge ok">${esc(t.weightLbl)}: ${existing.weight ?? '—'}</span>`)
+      : '';
+    return `
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 10px;border-bottom:1px solid var(--border)">
+        <div style="flex:1;min-width:240px">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span style="font-size:13px">${esc(m.description)}</span>
+            ${badge}
+          </div>
+          <div style="font-size:11px;color:var(--muted)">${metaLine}</div>
+        </div>
+        <button type="button" class="btn-sm" data-synth-edit="${esc(m.modId)}">${esc(t.editBtn)}</button>
+      </div>`;
+  }).join('');
+
+  el.querySelectorAll('[data-synth-edit]').forEach(btn => {
+    btn.onclick = () => {
+      const m = craftModMeta[btn.dataset.synthEdit];
+      if (!m) return;
+      openCraftModModal('synthesis', 'override', 'synthesis', m);
+    };
+  });
+}
+
+// ---- Mod Injector / Pool Override Modal ----
+
+function openCraftModModal(target, kind, defaultSource, preselectedMod = null) {
+  const t = CRAFT_T();
+  craftModalContext = { target, kind, source: defaultSource || 'all', page: 1, total: 0, picked: preselectedMod };
+  $('craftModModalTitle').textContent = kind === 'inject' ? t.modalTitleInject : t.modalTitleOverride;
+  $('cModSearchInput').value = '';
+  $('cModTagFilter').value = '';
+  renderCraftModalSourcePills();
+  $('craftModModal').classList.remove('hidden');
+  if (preselectedMod) {
+    selectCraftModalMod(preselectedMod);
+  } else {
+    $('cModPickFooter').classList.add('hidden');
+  }
+  searchCraftModalMods();
+}
+
+function closeCraftModModal() {
+  $('craftModModal').classList.add('hidden');
+  modRequests.cancel();
+  craftModalContext = null;
+}
+
+function renderCraftModalSourcePills() {
+  const t = CRAFT_T();
+  const sources = [
+    ['all', t.srcAll],
+    ['charm', t.srcCharm],
+    ['synthesis', t.srcSynth],
+    ['vaal', t.srcVaal],
+    ['influence', t.srcInf],
+    ['essence', t.srcEss],
+    ['delve', t.srcDelve],
+    ['affix', t.srcAffix],
+    ['bench', t.srcBench]
+  ];
+  const el = $('cModSourceFilters');
+  el.innerHTML = sources.map(([k, lbl]) =>
+    `<button type="button" class="pill ${craftModalContext.source === k ? 'active' : ''}" data-cmsrc="${k}">${esc(lbl)}</button>`
+  ).join('');
+  el.querySelectorAll('[data-cmsrc]').forEach(btn => {
+    btn.onclick = () => {
+      craftModalContext.source = btn.dataset.cmsrc;
+      craftModalContext.page = 1;
+      renderCraftModalSourcePills();
+      searchCraftModalMods();
+    };
+  });
+}
+
+async function searchCraftModalMods() {
+  if (!craftModalContext) return;
+  const q = $('cModSearchInput').value || '';
+  const tag = $('cModTagFilter').value || '';
+  const url = `/api/crafting/mods/search?source=${encodeURIComponent(craftModalContext.source)}&q=${encodeURIComponent(q)}&tag=${encodeURIComponent(tag)}&page=${craftModalContext.page}&pageSize=30`;
+  const current = modRequests.begin();
+  const res = await apiRequest(url, undefined, current);
+  if (!current() || !res.ok) return;
+  const data = res.data;
+  craftModalContext.total = data.total || 0;
+  const t = CRAFT_T();
+  $('cModSearchInfo').textContent = t.countFound(data.total || 0);
+  $('cModPageInfo').textContent = `${craftModalContext.page} / ${Math.max(1, Math.ceil((data.total || 0) / 30))}`;
+
+  const el = $('cModSearchList');
+  const items = data.items || [];
+  if (items.length === 0) {
+    el.innerHTML = `<div class="craft-empty">${esc(t.emptyList)}</div>`;
+    return;
+  }
+  el.innerHTML = items.map(m => {
+    craftModMeta[m.modId] = m;
+    const vBadge = m.verifyInCombat
+      ? `<span class="badge warn">${esc(t.verifyBadge)}</span>`
+      : '';
+    return `
+      <div class="modal-item" data-cmpick="${esc(m.modId)}" style="cursor:pointer;padding:7px 10px;border-bottom:1px solid var(--border)">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <span style="font-size:13px">${esc(m.description)}</span>
+          ${vBadge}
+        </div>
+        <div style="font-size:11px;color:var(--muted)">${esc(m.modId)} • ${esc(t.domainLbl)} ${m.domain} • ${esc(t.genLbl)} ${m.generationType} • ${esc(t.ilvlShort)} ${m.level}</div>
+      </div>`;
+  }).join('');
+
+  el.querySelectorAll('[data-cmpick]').forEach(row => {
+    row.onclick = () => {
+      const m = craftModMeta[row.dataset.cmpick];
+      if (m) selectCraftModalMod(m);
+    };
+  });
+}
+
+function selectCraftModalMod(m) {
+  if (!craftModalContext) return;
+  craftModalContext.picked = m;
+  const t = CRAFT_T();
+  $('cModPickDesc').innerHTML = esc(m.description) + (m.verifyInCombat
+    ? ` <span class="badge warn">${esc(t.verifyBadge)}</span>`
+    : '');
+  $('cModPickMeta').textContent = `${m.modId} (${t.domainLbl} ${m.domain}, ${t.genLbl} ${m.generationType}, ${t.ilvlShort} ${m.level})`;
+
+  const isInject = craftModalContext.kind === 'inject';
+  const isPoolRule = craftModalContext.kind === 'pool_rule';
+  const isBench = craftModalContext.target === 'bench';
+  let existing;
+  $('cModPickCategoriesBox').classList.toggle('hidden', !isInject);
+  $('cModPickPoolBox').classList.toggle('hidden', !isPoolRule);
+  $('cModPickWeightWrap').classList.toggle('hidden', isPoolRule || isBench);
+  $('cModPickIlvlWrap').classList.toggle('hidden', !isInject && !isPoolRule);
+
+  if (isInject) {
+    const cats = (craftingState && craftingState.targetCategories) || [];
+    const defaultCat = m.sourceKind === 'charm' ? 'jewel' : 'ring';
+    $('cModPickCategories').innerHTML = cats.map(c => `
+      <label class="chk-label" style="font-size:12px;padding:3px 7px;border:1px solid var(--border);border-radius:6px;background:var(--panel2)">
+        <input type="checkbox" data-cmcat="${esc(c.id)}" ${c.id === defaultCat ? 'checked' : ''}>
+        <span>${esc(lang === 'en' ? c.labelEn : c.labelRu)}</span>
+      </label>`).join('');
+    $('cModPickWeight').value = 500;
+    $('cModPickIlvl').value = Math.max(1, m.level || 1);
+  } else if (isPoolRule) {
+    existing = ((craftingDraft.pools && craftingDraft.pools.rules) || []).find(r => r.modId.toLowerCase() === m.modId.toLowerCase());
+    $('cModPoolRemove').checked = !!(existing && existing.removeFromPool);
+    $('cModPoolMult').value = existing ? (existing.weightMultiplier ?? 1) : 1;
+    $('cModPoolExtraTags').value = existing && existing.extraTagWeights ? existing.extraTagWeights.map(tw => `${tw.tag}:${tw.weight}`).join(', ') : '';
+    $('cModPickIlvl').value = existing && existing.levelOverride ? existing.levelOverride : Math.max(1, m.level || 1);
+  } else {
+    const arr = craftModalContext.target === 'vaal' ? craftingDraft.vaal.poolOverrides : isBench ? craftingDraft.bench.modOverrides : craftingDraft.synthesis.poolOverrides;
+    existing = arr.find(o => o.modId.toLowerCase() === m.modId.toLowerCase());
+    $('cModPickWeight').value = existing?.weight ?? '';
+    $('cModPickWeight').placeholder = t.stock;
+  }
+
+  const statsEl = $('cModPickStats');
+  statsEl.innerHTML = (m.stats || []).map(st => `
+    <div class="craft-stat-row">
+      <span class="craft-stat-name" title="${esc(st.statName)}">${esc(st.statName)}</span>
+      <span class="craft-stat-inputs">
+        <input type="number" min="-2147483648" max="2147483647" step="1" class="input-sm" data-cmmin="${st.index}" value="${existing?.ranges?.find(r => r.stat === st.index)?.min ?? st.min}">
+        <span>..</span>
+        <input type="number" min="-2147483648" max="2147483647" step="1" class="input-sm" data-cmmax="${st.index}" value="${existing?.ranges?.find(r => r.stat === st.index)?.max ?? st.max}">
+      </span>
+    </div>`).join('');
+
+  syncCraftModalPoolRemoveState();
+  $('cModPickFooter').classList.remove('hidden');
+}
+
+function confirmCraftModModal() {
+  if (!craftModalContext || !craftModalContext.picked) return;
+  const m = craftModalContext.picked;
+  const fields = [...$('cModPickStats').querySelectorAll('input[type="number"]')];
+  if (craftModalContext.kind === 'pool_rule') fields.push($('cModPoolMult'), $('cModPickIlvl'));
+  else if (craftModalContext.target !== 'bench') fields.push($('cModPickWeight'));
+  if (craftModalContext.kind === 'inject') fields.push($('cModPickIlvl'));
+  if (!validNumbers(fields, true, e => e.id === 'cModPickWeight' && craftModalContext.kind !== 'inject')) return;
+  const weight = $('cModPickWeight').value === '' ? null : $('cModPickWeight').valueAsNumber;
+  const ranges = [];
+  (m.stats || []).forEach(st => {
+    const minEl = $('cModPickStats').querySelector(`[data-cmmin="${st.index}"]`);
+    const maxEl = $('cModPickStats').querySelector(`[data-cmmax="${st.index}"]`);
+    if (!minEl || !maxEl) return;
+    const mn = minEl.valueAsNumber;
+    const mx = maxEl.valueAsNumber;
+    if (Number.isFinite(mn) && Number.isFinite(mx) && (mn !== st.min || mx !== st.max)) {
+      ranges.push({ stat: st.index, min: Math.min(mn, mx), max: Math.max(mn, mx) });
+    }
+  });
+
+  if (craftModalContext.kind === 'inject') {
+    const cats = [];
+    $('cModPickCategories').querySelectorAll('[data-cmcat]:checked').forEach(chk => cats.push(chk.dataset.cmcat));
+    if (!cats.length) { toast(CRAFT_T().needCategory); return; }
+    const ilvl = $('cModPickIlvl').valueAsNumber;
+    const arr = craftModalContext.target === 'vaal' ? craftingDraft.vaal.injectedMods : craftingDraft.synthesis.injectedMods;
+    arr.push({ modId: m.modId, targetCategories: cats, weight, minItemLevel: ilvl, ranges, enabled: true });
+  } else if (craftModalContext.kind === 'pool_rule') {
+    const removeFromPool = $('cModPoolRemove').checked;
+    const mult = $('cModPoolMult').valueAsNumber;
+    const rawTags = ($('cModPoolExtraTags').value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const extraTagWeights = [];
+    const byTag = new Map();
+    for (const part of rawTags) {
+      const match = /^([a-z0-9_]+)\s*:\s*(\d+)$/i.exec(part);
+      if (!match || Number(match[2]) > 1000000) {
+        toast(CRAFT_T().badTags);
+        $('cModPoolExtraTags').focus();
+        return;
+      }
+      byTag.set(match[1].toLowerCase(), Number(match[2]));
+    }
+    for (const [tag, weight] of byTag) extraTagWeights.push({ tag, weight });
+    const ilvlInput = $('cModPickIlvl').valueAsNumber;
+    const levelOverride = Number.isFinite(ilvlInput) && ilvlInput !== (m.level || 1) ? Math.max(1, Math.min(100, ilvlInput)) : null;
+    craftingDraft.pools = craftingDraft.pools || { rules: [] };
+    const arr = craftingDraft.pools.rules;
+    const idx = arr.findIndex(r => r.modId.toLowerCase() === m.modId.toLowerCase());
+    const entry = { modId: m.modId, removeFromPool, weightMultiplier: mult, extraTagWeights, levelOverride, domainOverride: arr[idx]?.domainOverride ?? null, ranges };
+    if (idx >= 0) arr[idx] = entry;
+    else arr.push(entry);
+  } else {
+    const isBench = craftModalContext.target === 'bench';
+    const arr = craftModalContext.target === 'vaal' ? craftingDraft.vaal.poolOverrides : isBench ? craftingDraft.bench.modOverrides : craftingDraft.synthesis.poolOverrides;
+    const idx = arr.findIndex(o => o.modId.toLowerCase() === m.modId.toLowerCase());
+    const entry = { modId: m.modId, weight: isBench ? null : weight, ranges };
+    if (idx >= 0) arr[idx] = entry;
+    else arr.push(entry);
+  }
+
+  renderCraftingPools();
+  if (craftModalContext.target === 'synthesis') loadSynthNativeList();
+  if (craftModalContext.target === 'pools') loadPoolsBrowseList();
+  if (craftModalContext.target === 'bench') loadBenchNativeList();
+  closeCraftModModal();
+  studioNav.refresh('crafting');
+}
+
+// ---- Dry-Run Simulator ----
+
+async function runCraftingSimulator() {
+  const draft = readCraftingFormIntoDraft();
+  if (!draft || !validNumbers([$('cSimIlvl'), $('cSimCount')])) return;
+  const t = CRAFT_T();
+  const btn = $('btnRunCraftSim');
+  btn.disabled = true;
+  btn.textContent = t.simRunning;
+  try {
+    const body = {
+      mode: $('cSimMode').value,
+      itemCategory: $('cSimCategory').value,
+      influence: $('cSimInfluence')?.value || 'none',
+      itemLevel: $('cSimIlvl').valueAsNumber,
+      count: $('cSimCount').valueAsNumber,
+      draftConfig: draft
+    };
+    const res = await apiRequest('/api/crafting/simulate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) return;
+    const data = res.data;
+    renderCraftSimResults(data);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = CRAFT_T().simRun;
+  }
+}
+
+function renderCraftSimResults(data) {
+  lastCraftSimData = data;
+  const el = $('cSimResults');
+  el.classList.remove('hidden');
+  const t = CRAFT_T();
+  if (!data.ok) {
+    el.innerHTML = `<div style="color:var(--danger)">${esc(t.simError)}</div>`;
+    return;
+  }
+
+  const barsHtml = (data.outcomes || []).map(o => {
+    const lbl = t.outcomes[o.key] || o.key;
+    const w = Math.max(2, Math.min(100, o.pct));
+    return `
+      <div style="margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:3px">
+          <span>${esc(lbl)}</span>
+          <strong>${o.hits} (${o.pct}%)</strong>
+        </div>
+        <div style="height:8px;background:var(--bg);border-radius:999px;overflow:hidden;border:1px solid var(--border)">
+          <div style="height:100%;width:${w}%;background:var(--accent)"></div>
+        </div>
+      </div>`;
+  }).join('');
+
+  const modsHtml = (data.topMods || []).map(m => `
+    <tr>
+      <td>
+        <span>${esc(m.description)}</span>
+        ${m.injected ? `<span class="badge ok" style="margin-left:6px">${esc(t.injectedBadge)}</span>` : ''}
+        ${m.verifyInCombat ? `<span class="badge warn u-mt-4">${esc(t.verifyBadge)}</span>` : ''}
+        <div style="font-size:11px;color:var(--muted)">${esc(m.modId)}</div>
+      </td>
+      <td style="text-align:right">${m.hits}</td>
+      <td style="text-align:right">${m.pctOfRuns}%</td>
+      <td style="text-align:right">${m.pctOfRolls}%</td>
+    </tr>`).join('');
+
+  el.innerHTML = `
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+      <span class="badge">${esc(t.simBase)}: ${esc(data.baseName)} (${esc(t.ilvlShort)} ${data.itemLevel})</span>
+      <span class="badge">${esc(t.simPool)}: ${data.totalPoolSize}</span>
+      <span class="badge ok">${esc(t.simInj)}: ${data.injectedPoolSize}</span>
+    </div>
+    ${data.previewOnly ? `<p class="help">${esc(t.simOnly)}</p>` : ''}
+    <div style="margin-bottom:16px">${barsHtml}</div>
+    <h4 style="margin:0 0 8px;font-size:14px;color:var(--accent)">${esc(t.simTopTitle)}</h4>
+    <div style="overflow-x:auto">
+      <table class="awk-table">
+        <thead>
+          <tr>
+            <th>${esc(t.simThMod)}</th>
+            <th style="text-align:right;width:80px">${esc(t.simThHits)}</th>
+            <th style="text-align:right;width:110px">${esc(t.simThPctRuns)}</th>
+            <th style="text-align:right;width:110px">${esc(t.simThPctRolls)}</th>
+          </tr>
+        </thead>
+        <tbody>${modsHtml || `<tr><td colspan="4" style="color:var(--muted)">${data.totalPoolSize ? "—" : esc(t.emptyPool)}</td></tr>`}</tbody>
+      </table>
+    </div>`;
+}
+
+window.loadCrafting = loadCrafting;
+window.applyLangCrafting = applyLangCrafting;
+window.wireCraftingEvents = wireCraftingEvents;
+studioNav.register('crafting', { save: saveCrafting, discard: discardCrafting });
+})();

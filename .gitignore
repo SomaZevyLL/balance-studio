@@ -1,0 +1,12 @@
+scratch/
+bin/
+obj/
+*.tmp
+*.bak
+*.log
+.vs/
+.vscode/
+.idea/
+node_modules/
+Thumbs.db
+.DS_Store

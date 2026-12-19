@@ -1,0 +1,246 @@
+using System.Text.Json.Serialization;
+
+namespace BalanceStudio;
+
+public sealed record MonsterCategoryProfile
+{
+    public double HpPct { get; init; } = 100.0;
+    public double DamagePct { get; init; } = 100.0;
+    public int AttackCastSpeedPct { get; init; } = 0;
+    public int MoveSpeedPct { get; init; } = 0;
+    public int AllEleResPct { get; init; } = 0;
+    public int ChaosResPct { get; init; } = 0;
+    public int CritChancePct { get; init; } = 0;
+    public int CritMultiPct { get; init; } = 0;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        Math.Abs(HpPct - 100.0) < 1e-6
+        && Math.Abs(DamagePct - 100.0) < 1e-6
+        && AttackCastSpeedPct == 0
+        && MoveSpeedPct == 0
+        && AllEleResPct == 0
+        && ChaosResPct == 0
+        && CritChancePct == 0
+        && CritMultiPct == 0;
+}
+
+public sealed record MonsterDensityConfig
+{
+    // Maps only (InstanceEvents.AreaStats when request.Map is not null)
+    public int MapMagicExtraMods { get; init; } = 0;
+    public int MapRareExtraMods { get; init; } = 0;
+    public int MapPackSizePlusPct { get; init; } = 0;
+    public int MapExtraNormalPacks { get; init; } = 0;
+    public int MapExtraMagicPacks { get; init; } = 0;
+    public int MapExtraRarePacks { get; init; } = 0;
+
+    // Global / Acts (SystemSettingsCoordinator)
+    public double PackDensityMultiplier { get; init; } = 1.0;
+    public double PackSizeMultiplier { get; init; } = 1.0;
+    public double? CampaignMagicPackChancePct { get; init; }
+    public double? CampaignRarePackChancePct { get; init; }
+    public double? MapMagicPackChancePct { get; init; }
+    public double? MapRarePackChancePct { get; init; }
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        MapMagicExtraMods == 0
+        && MapRareExtraMods == 0
+        && MapPackSizePlusPct == 0
+        && MapExtraNormalPacks == 0
+        && MapExtraMagicPacks == 0
+        && MapExtraRarePacks == 0
+        && Math.Abs(PackDensityMultiplier - 1.0) < 1e-6
+        && Math.Abs(PackSizeMultiplier - 1.0) < 1e-6
+        && CampaignMagicPackChancePct is null
+        && CampaignRarePackChancePct is null
+        && MapMagicPackChancePct is null
+        && MapRarePackChancePct is null;
+}
+
+public sealed record PrivateLeagueConfig
+{
+    public bool Enabled { get; init; } = false;
+
+    // Monster buffs (applied via SetTemporaryStats -> Acts & Maps, never duplicated in AreaStats)
+    public int MonsterHpPlusPct { get; init; } = 0;
+    public int MonsterDamagePlusPct { get; init; } = 0;
+    public int MonsterSpeedPlusPct { get; init; } = 0;
+    public int PhysAsExtraFirePct { get; init; } = 0;
+    public int PhysAsExtraColdPct { get; init; } = 0;
+    public int PhysAsExtraLightningPct { get; init; } = 0;
+    public int PhysAsExtraChaosPct { get; init; } = 0;
+    public int MonsterCritChancePct { get; init; } = 0;
+    public int MonsterCritMultiPct { get; init; } = 0;
+
+    // Maps only (AreaStats: map_monsters_additional_number_of_projecitles)
+    public int MapExtraProjectiles { get; init; } = 0;
+
+    // Player debuffs (GameEvents.PlayerStatSources -> visible in C character sheet)
+    public int PlayerAllEleResPenaltyPct { get; init; } = 0;
+    public int PlayerChaosResPenaltyPct { get; init; } = 0;
+    public int PlayerDamageTakenPlusPct { get; init; } = 0;
+    public int PlayerRecoveryRateMinusPct { get; init; } = 0;
+
+    // Display active Private League modifiers in Tab map overlay (InstanceEvents.AreaDisplayStats)
+    public bool ShowInMapOverlay { get; init; } = true;
+
+    [JsonIgnore]
+    public bool HasAnyEffect =>
+        MonsterHpPlusPct != 0
+        || MonsterDamagePlusPct != 0
+        || MonsterSpeedPlusPct != 0
+        || PhysAsExtraFirePct != 0
+        || PhysAsExtraColdPct != 0
+        || PhysAsExtraLightningPct != 0
+        || PhysAsExtraChaosPct != 0
+        || MonsterCritChancePct != 0
+        || MonsterCritMultiPct != 0
+        || MapExtraProjectiles != 0
+        || PlayerAllEleResPenaltyPct != 0
+        || PlayerChaosResPenaltyPct != 0
+        || PlayerDamageTakenPlusPct != 0
+        || PlayerRecoveryRateMinusPct != 0;
+
+    [JsonIgnore]
+    public bool AnyActive => Enabled && HasAnyEffect;
+}
+
+public sealed record MonsterDifficultyConfig
+{
+    public static readonly string[] CategoryKeys =
+    [
+        "normal",
+        "magic",
+        "rare",
+        "map_boss",
+        "pinnacle_boss",
+        "uber_boss",
+        "league_boss",
+    ];
+
+    public bool Enabled { get; init; } = false;
+
+    // Quick global difficulty sliders
+    public double GlobalHpMultiplier { get; init; } = 1.0;
+    public double GlobalDamageMultiplier { get; init; } = 1.0;
+    public int GlobalSpeedPct { get; init; } = 0;
+
+    public Dictionary<string, MonsterCategoryProfile> Profiles { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+    public MonsterDensityConfig Density { get; init; } = new();
+    public PrivateLeagueConfig PrivateLeague { get; init; } = new();
+
+    public MonsterCategoryProfile ProfileFor(string key) =>
+        Profiles is not null && Profiles.TryGetValue(key, out var p) && p is not null ? p : new MonsterCategoryProfile();
+
+    [JsonIgnore]
+    public bool HasNonDefaultProfiles =>
+        Profiles is not null && Profiles.Values.Any(p => p is not null && !p.IsDefault);
+
+    [JsonIgnore]
+    public bool AnyActive =>
+        Enabled && (
+            Math.Abs(GlobalHpMultiplier - 1.0) > 1e-6
+            || Math.Abs(GlobalDamageMultiplier - 1.0) > 1e-6
+            || GlobalSpeedPct != 0
+            || HasNonDefaultProfiles
+            || !Density.IsDefault
+            || PrivateLeague.AnyActive);
+}
+
+public sealed record CampaignProgressionConfig
+{
+    public bool Enabled { get; init; } = false;
+
+    // Acts 1-10 rates
+    public double ActsXpMultiplier { get; init; } = 1.0;
+    public double ActsLootQuantityMultiplier { get; init; } = 1.0;
+    public double ActsLootRarityMultiplier { get; init; } = 1.0;
+
+    // Kitava resistance penalty compensation: "vanilla" | "half" | "none" | "custom"
+    public string KitavaPenaltyMode { get; init; } = "vanilla";
+    public int KitavaCustomCompensationPct { get; init; } = 0;
+
+    // Death XP penalty overrides (null = vanilla)
+    public double? DeathPenaltyActsPct { get; init; }
+    public double? DeathPenaltyMapsPct { get; init; }
+
+    // Campaign comfort (SystemSettingsCoordinator)
+    public double CampaignChestDensityMultiplier { get; init; } = 1.0;
+    public bool DisableCampaignDoors { get; init; } = false;
+    public bool DisableDropLevelPenalty { get; init; } = false;
+    public double? CampaignCardChancePct { get; init; }
+    public double CampaignMapDropMultiplier { get; init; } = 1.0;
+
+    // Convenience
+    public bool AutoUnlockCampaignWaypoints { get; init; } = false;
+    public int NewCharacterStartingLevel { get; init; } = 1;
+    public int NewCharacterBonusRefundPoints { get; init; } = 0;
+
+    // Bonus Character Passive Skill Points
+    public int BonusPassivesPerQuest { get; init; } = 0;
+    public int FlatBonusPassives { get; init; } = 0;
+    public int FlatBonusRefundPoints { get; init; } = 0;
+
+    // Bonus Atlas Skill Points
+    public int FlatBonusAtlasPoints { get; init; } = 0;
+    public int AtlasObjectiveBonusPct { get; init; } = 0;
+
+    [JsonIgnore]
+    public bool AnyActive =>
+        Enabled && (
+            Math.Abs(ActsXpMultiplier - 1.0) > 1e-6
+            || Math.Abs(ActsLootQuantityMultiplier - 1.0) > 1e-6
+            || Math.Abs(ActsLootRarityMultiplier - 1.0) > 1e-6
+            || !string.Equals(KitavaPenaltyMode, "vanilla", StringComparison.OrdinalIgnoreCase)
+            || DeathPenaltyActsPct is not null
+            || DeathPenaltyMapsPct is not null
+            || Math.Abs(CampaignChestDensityMultiplier - 1.0) > 1e-6
+            || DisableCampaignDoors
+            || DisableDropLevelPenalty
+            || CampaignCardChancePct is not null
+            || Math.Abs(CampaignMapDropMultiplier - 1.0) > 1e-6
+            || AutoUnlockCampaignWaypoints
+            || NewCharacterStartingLevel > 1
+            || NewCharacterBonusRefundPoints > 0
+            || BonusPassivesPerQuest > 0
+            || FlatBonusPassives > 0
+            || FlatBonusRefundPoints > 0
+            || FlatBonusAtlasPoints > 0
+            || AtlasObjectiveBonusPct > 0);
+}
+
+public sealed record ParagonConfig
+{
+    public bool Enabled { get; init; } = false;
+    public int MaxLevel { get; init; } = 120;
+    public long BaseXpFor101 { get; init; } = 50_000_000;
+    public double XpGrowthFactor { get; init; } = 1.25;
+    public int PassivePointsPerLevel { get; init; } = 1;
+    public int FlatLifePerLevel { get; init; } = 0;
+    public int AllAttributesPerLevel { get; init; } = 0;
+    public int IiqPctPerLevel { get; init; } = 0;
+    public bool AnnounceLevelUp { get; init; } = true;
+
+    [JsonIgnore]
+    public bool AnyActive => Enabled && MaxLevel > 100;
+
+    public ulong XpRequiredForNextLevel(int currentParagonLevel)
+    {
+        // currentParagonLevel = 0 means going from 100 -> 101
+        double raw = Math.Max(100_000.0, BaseXpFor101) * Math.Pow(Math.Clamp(XpGrowthFactor, 1.0, 3.0), Math.Max(0, currentParagonLevel));
+        if (!double.IsFinite(raw) || raw >= ulong.MaxValue / 2.0) return ulong.MaxValue / 2;
+        return (ulong)Math.Round(raw);
+    }
+}
+
+public sealed record DifficultyCampaignConfig
+{
+    public MonsterDifficultyConfig Monsters { get; init; } = new();
+    public CampaignProgressionConfig Campaign { get; init; } = new();
+    public ParagonConfig Paragon { get; init; } = new();
+
+    [JsonIgnore]
+    public bool AnyActive => Monsters.AnyActive || Campaign.AnyActive || Paragon.AnyActive;
+}

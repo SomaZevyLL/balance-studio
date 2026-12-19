@@ -1,0 +1,3480 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balance Studio — LocalExile</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/patchnotes.css">
+<link rel="stylesheet" href="/builder.css">
+</head>
+<body>
+<header id="studioHeader">
+  <div class="brand">
+    <h1>Balance Studio</h1>
+    <div class="bs-chg-wrap">
+      <button type="button" id="hdrModified" class="badge bs-chg-btn" aria-expanded="false" aria-controls="changeNavPopover">0</button>
+      <div id="changeNavPopover" class="bs-chg-popover hidden" role="dialog" aria-label="Change Navigator"></div>
+    </div>
+    <span id="hdrAwk" class="badge">Awakened</span>
+  </div>
+  <div class="tabs">
+    <button class="tab active" data-tab="gems" id="tabBtnGems"></button>
+    <button class="tab" data-tab="uniques" id="tabBtnUniques"></button>
+    <button class="tab" data-tab="idols" id="tabBtnIdols"></button>
+    <button class="tab" data-tab="loot" id="tabBtnLoot"></button>
+    <button class="tab" data-tab="gamba" id="tabBtnGamba"></button>
+    <button class="tab" data-tab="cosmetics" id="tabBtnCosmetics"></button>
+    <button class="tab" data-tab="builder" id="tabBtnBuilder"></button>
+    <button class="tab" data-tab="crafting" id="tabBtnCrafting"></button>
+    <button class="tab" data-tab="leagues" id="tabBtnLeagues"></button>
+    <button class="tab" data-tab="difficulty" id="tabBtnDifficulty"></button>
+    <button class="tab" data-tab="campaign" id="tabBtnCampaign"></button>
+    <button class="tab" data-tab="challenges" id="tabBtnChallenges"></button>
+    <button class="tab" data-tab="access" id="tabBtnAccess"></button>
+    <button class="tab" data-tab="core" id="tabBtnCore"></button>
+    <button class="tab" data-tab="console" id="tabBtnConsole"></button>
+  </div>
+  <button id="studioFind" aria-keyshortcuts="Control+k Meta+k" aria-haspopup="dialog">
+    <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M12 12l5 5"/></svg>
+    <span id="studioFindLabel"></span><kbd>Ctrl K</kbd>
+  </button>
+  <div class="hdr-right">
+    <div id="densitySwitch" class="bs-density-switch" role="group">
+      <button type="button" class="bs-density-btn active" id="btnDensityNormal" data-density-mode="normal" aria-pressed="true"></button>
+      <button type="button" class="bs-density-btn" id="btnDensityCompact" data-density-mode="compact" aria-pressed="false"></button>
+    </div>
+    <button class="btn" id="btnCopyPatchHdr"></button>
+    <button class="btn" id="btnLeagueProfiles"></button>
+    <button class="btn danger hidden" id="btnLogoutHdr"></button>
+    <button class="lang-btn" id="langBtn">RU / EN</button>
+  </div>
+</header>
+
+<dialog id="studioJump" aria-labelledby="jumpTitle">
+  <div class="jump-head"><strong id="jumpTitle"></strong><button class="btn" id="jumpClose">Esc</button></div>
+  <input id="jumpQuery" type="text" autocomplete="off" autofocus role="combobox" aria-controls="jumpList" aria-expanded="true" aria-autocomplete="list">
+  <div id="jumpList" role="listbox"></div>
+  <div class="jump-foot"><span id="jumpKeys"></span><output id="jumpHealth"></output></div>
+</dialog>
+
+<main>
+  <section id="groupGems" data-page="gems" class="bs-page">
+    <nav class="view-switch">
+      <button type="button" class="view-btn active" data-open="gems" data-label="gemEditorTab" aria-controls="panelGems"></button>
+      <button type="button" class="view-btn" data-open="awakened" data-label="tabAwk" aria-controls="panelAwakened"></button>
+    </nav>
+    <div id="panelGems" class="bs-page" data-view="gems">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <h2 class="bs-page-title" id="lblGemsPageTitle"></h2>
+            <div class="bs-page-sub" id="lblGemsPageSub"></div>
+          </div>
+          <div class="bs-page-actions">
+            <div class="preset-bar" id="presetBarGems"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bs-split">
+        <div class="card">
+          <input id="gemSearch" class="search-box" type="text" placeholder="">
+          <div class="filters" id="colourFilters"></div>
+          <div class="filters" id="catFilters"></div>
+          <div class="filter-row">
+            <select id="tagFilter" style="flex:1;min-width:0"></select>
+            <label class="chk-label">
+              <input type="checkbox" id="onlyModified">
+              <span id="lblOnlyModified"></span>
+            </label>
+          </div>
+          <div id="gemListMeta" class="gems-list-meta"></div>
+          <div class="gem-list" id="gemList"></div>
+        </div>
+
+        <div class="card" id="gemEditorCard">
+          <div id="gemEmpty" class="studio-editor-empty"></div>
+          <div id="gemEditor" class="hidden">
+            <div class="bs-editor-header">
+              <div style="min-width:0">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <h2 id="edName" style="margin:0;font-size:17px"></h2>
+                  <span id="edStatus" class="badge"></span>
+                </div>
+                <div id="edMeta" style="font-size:12px;color:var(--muted);margin-top:2px"></div>
+              </div>
+              <div class="bs-page-actions">
+                <button class="btn primary" id="btnApply"></button>
+                <button class="btn danger" id="btnResetGem"></button>
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label id="lblDmgPct"></label>
+                <input type="number" min="-95" max="1000" step="any" id="fDmgPct" value="0">
+                <small id="hlpDmgPct"></small>
+              </div>
+              <div class="field">
+                <label id="lblDmgPerLvl"></label>
+                <input type="number" min="-50" max="100" step="any" id="fDmgPerLvl" value="0">
+                <small id="hlpDmgPerLvl"></small>
+              </div>
+              <div class="field">
+                <label id="lblSpeedPct"></label>
+                <input type="number" min="-90" max="500" step="any" id="fSpeedPct" value="0">
+                <small id="hlpSpeedPct"></small>
+              </div>
+              <div class="field">
+                <label id="lblAoe"></label>
+                <div class="field-inline">
+                  <input type="number" min="-50" max="200" step="1" id="fFlatRadius" value="0" placeholder="+N">
+                  <input type="number" min="-90" max="1000" step="any" id="fAoePct" value="0" placeholder="%">
+                </div>
+                <small id="hlpAoe"></small>
+              </div>
+              <div class="field">
+                <label id="lblEffectPct"></label>
+                <input type="number" min="-90" max="500" step="any" id="fEffectPct" value="0">
+                <small id="hlpEffectPct"></small>
+              </div>
+              <div class="field">
+                <label id="lblBonusLvlQual"></label>
+                <div class="field-inline">
+                  <input type="number" min="-10" max="20" step="1" id="fBonusLvl" value="0" placeholder="+Lvl">
+                  <input type="number" min="-100" max="200" step="1" id="fBonusQual" value="0" placeholder="+Qual%">
+                </div>
+                <small id="hlpBonusLvlQual"></small>
+              </div>
+            </div>
+
+            <div style="margin-top:14px">
+              <h3 id="lblPreviewTitle" style="margin:0 0 6px;font-size:13.5px;color:var(--accent)"></h3>
+              <div id="previewGrid" class="preview-grid"></div>
+            </div>
+
+            <details id="exactStatsDetails">
+              <summary id="lblExactStats"></summary>
+              <div class="gems-add-stat-row">
+                <input type="text" id="customStatKey" style="flex:1;min-width:200px" placeholder="stat_id (e.g. number_of_additional_projectiles)">
+                <input type="number" min="-2147483648" max="2147483647" step="1" id="customStatVal" style="width:100px" value="1">
+                <button class="btn" id="btnAddStat"></button>
+              </div>
+              <div class="gems-table-wrap">
+                <table>
+                  <thead><tr><th id="thStatKey"></th><th id="thStatBase"></th><th id="thStatOverride"></th><th class="gems-th-act"></th></tr></thead>
+                  <tbody id="exactStatsBody"></tbody>
+                </table>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="panelAwakened" class="bs-page hidden" data-view="awakened">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <h2 class="bs-page-title" id="lblAwkSources"></h2>
+            <div class="bs-page-sub" id="lblAwkPageSub"></div>
+          </div>
+          <div class="bs-page-actions">
+            <div class="preset-bar" id="presetBarAwakened"></div>
+            <button class="btn primary" id="btnSaveAwk"></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <label class="awk-master">
+          <input type="checkbox" class="bs-toggle" id="aDropsEnabled">
+          <strong id="awkMasterLabel"></strong>
+          <span class="badge" role="status" id="awkDisabledBanner"></span>
+        </label>
+        <div class="grid-3">
+          <div class="field">
+            <label id="lblAtlas10"></label>
+            <input type="number" min="0" max="100" step="0.01" id="aAtlas10">
+            <small id="hlpAtlas10"></small>
+          </div>
+          <div class="field">
+            <label id="lblEndgameInv"></label>
+            <input type="number" min="0" max="100" step="0.01" id="aEndgameInv">
+            <small id="hlpEndgameInv"></small>
+          </div>
+          <div class="field">
+            <label id="lblNormalMaven"></label>
+            <input type="number" min="0" max="100" step="0.01" id="aNormalMaven">
+            <small id="hlpNormalMaven"></small>
+          </div>
+          <div class="field">
+            <label id="lblUberMaven"></label>
+            <input type="number" min="0" max="100" step="0.01" id="aUberMaven">
+            <small id="hlpUberMaven"></small>
+          </div>
+          <div class="field">
+            <label id="lblExcBlock"></label>
+            <div class="field-inline">
+              <input type="number" min="0" max="100" step="0.01" id="aExcUber" title="Uber Maven %">
+              <input type="number" min="0" max="100" step="0.01" id="aExcNormal" title="Normal Maven %">
+            </div>
+            <label class="chk-label" style="margin-top:2px">
+              <input type="checkbox" class="bs-toggle" id="aExcAllowNormal">
+              <span id="lblExcAllowNormal"></span>
+            </label>
+          </div>
+          <div class="field">
+            <label class="chk-label">
+              <input type="checkbox" class="bs-toggle" id="aRegBossOn">
+              <span id="lblRegBoss"></span>
+            </label>
+            <input type="number" min="0" max="100" step="0.01" id="aRegBossChance">
+            <small id="hlpRegBoss"></small>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 id="lblAwkList" style="margin:0 0 8px;font-size:15px;color:var(--accent)"></h3>
+        <table class="awk-table">
+          <thead>
+            <tr><th style="width:48px" id="thAwkOn"></th><th id="thAwkName"></th><th id="thAwkPool"></th><th style="width:110px" id="thAwkWeight"></th></tr>
+          </thead>
+          <tbody id="awkBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="panelUniques" data-page="uniques" class="bs-page hidden">
+    <div class="bs-page-header">
+      <div class="bs-page-header-top">
+        <div>
+          <h2 class="bs-page-title" id="lblUniquesPageTitle"></h2>
+          <div class="bs-page-sub" id="lblUniquesPageSub"></div>
+        </div>
+        <div class="bs-page-actions">
+          <div class="preset-bar" id="presetBarUniques"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bs-split">
+      <div class="card">
+        <input id="uniqueSearch" class="search-box" type="text" placeholder="">
+        <div class="filters" id="uniqueCatFilters"></div>
+        <div class="filter-row" style="justify-content:space-between">
+          <span id="uniqueCountInfo" style="font-size:12px;color:var(--muted)"></span>
+          <label class="chk-label">
+            <input type="checkbox" id="uniqueOnlyModified">
+            <span id="lblUniqueOnlyModified"></span>
+          </label>
+        </div>
+        <div class="gem-list" id="uniqueList"></div>
+      </div>
+
+      <div class="card" id="uniqueEditorCard">
+        <div id="uniqueEmpty" class="studio-editor-empty"></div>
+        <div id="uniqueEditor" class="hidden">
+          <div class="bs-editor-header">
+            <div class="u-ed-head-main">
+              <div id="uEdIcon" class="u-ed-icon-wrap" aria-hidden="true"></div>
+              <div class="u-ed-head-text">
+                <div class="u-ed-title-row">
+                  <h2 id="uEdName" class="u-name"></h2>
+                  <span id="uEdStatus" class="badge"></span>
+                </div>
+                <div id="uEdMeta" class="u-ed-meta"></div>
+              </div>
+            </div>
+            <div class="bs-page-actions">
+              <button class="btn primary" id="btnApplyUnique"></button>
+              <button class="btn danger" id="btnResetUnique"></button>
+            </div>
+          </div>
+
+          <div class="field" id="uReqLvlField">
+            <div class="u-field-hdr">
+              <label id="lblUReqLvl"></label>
+              <span id="uReqLvlBadge" class="u-mod-badge is-modified hidden"></span>
+            </div>
+            <div class="field-inline">
+              <input type="number" min="1" max="100" step="1" id="uReqLvl" style="max-width:110px">
+              <small id="uReqLvlDef"></small>
+              <span id="uReqLvlDelta" class="u-stat-orig hidden"></span>
+            </div>
+          </div>
+
+          <div id="uPreviewSection" class="u-preview-section hidden">
+            <div class="u-preview-hdr">
+              <h3 id="lblUPreviewTitle" class="u-preview-title"></h3>
+              <span id="uPreviewCount" class="u-preview-count"></span>
+            </div>
+            <div id="uPreviewBox" class="preview-box u-preview-box"></div>
+          </div>
+
+          <div class="u-section">
+            <div class="u-sec-hdr">
+              <h3 id="lblUImplicits"></h3>
+              <button class="btn sm" id="btnAddImplicit"></button>
+            </div>
+            <div id="uImplicitsList"></div>
+          </div>
+
+          <div class="u-section">
+            <div class="u-sec-hdr">
+              <h3 id="lblUExplicits"></h3>
+              <button class="btn sm" id="btnAddExplicit"></button>
+            </div>
+            <div id="uExplicitsList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="groupRestored" data-page="idols" class="bs-page hidden">
+    <nav class="view-switch">
+      <button type="button" class="view-btn active" data-open="idols" data-label="restoredIdols" aria-controls="panelIdols"></button>
+      <button type="button" class="view-btn" data-open="affliction" data-label="tabAffliction" aria-controls="panelAffliction"></button>
+    </nav>
+    <div id="panelIdols" class="bs-page" data-view="idols">
+    <div class="bs-page-header">
+      <div class="bs-page-header-top">
+        <div>
+          <h2 class="bs-page-title" id="lblIdolsPageTitle"></h2>
+          <div class="bs-page-sub" id="hlpIdolCommands"></div>
+        </div>
+        <div class="bs-page-actions">
+          <div class="preset-bar" id="presetBarIdols"></div>
+          <button class="btn primary" id="btnSaveIdolConfig"></button>
+          <button class="btn danger" id="btnResetAllIdols"></button>
+        </div>
+      </div>
+      <div class="bs-subtabs">
+        <button class="subtab active" data-isub="scaling" id="iSubScaling"></button>
+        <button class="subtab" data-isub="mods" id="iSubMods"></button>
+        <button class="subtab" data-isub="uniques" id="iSubUniques"></button>
+      </div>
+    </div>
+
+    <!-- IDOLS SYSTEM SETTINGS (NATIVE 4x5 ATLAS PANEL) -->
+    <div id="idolSystemCard" class="card">
+      <div class="idol-sys-hdr">
+        <h3 id="lblIdolSysTitle" class="idol-sec-title"></h3>
+        <span id="hlpIdolSysPanel" class="idol-sec-note"></span>
+      </div>
+      <div class="idol-sys-grid">
+        <div class="idol-sys-toggles">
+          <label class="chk-label" style="font-weight:600">
+            <input type="checkbox" class="bs-toggle" id="iSysEnabled">
+            <span id="lblIdolSysEnabled"></span>
+          </label>
+          <label class="chk-label">
+            <input type="checkbox" class="bs-toggle" id="iSysAtlasTree" checked>
+            <span id="lblIdolSysAtlasTree"></span>
+          </label>
+          <label class="chk-label">
+            <input type="checkbox" class="bs-toggle" id="iSysFaustus" checked>
+            <span id="lblIdolSysFaustus"></span>
+          </label>
+        </div>
+        <div class="grid-2 idol-sys-inputs">
+          <div class="field">
+            <label id="lblIdolSysDropRate"></label>
+            <input type="number" step="0.001" min="0" max="100" id="iSysDropRate" value="1">
+            <small id="hlpIdolSysDropRate"></small>
+          </div>
+          <div class="field">
+            <label id="lblIdolSysUniqueChance"></label>
+            <input type="number" step="0.01" min="0" max="100" id="iSysUniqueChancePct" value="2">
+            <small id="hlpIdolSysUniqueChance"></small>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- IDOLS SUB 1: MAP SCALING -->
+    <div id="idolSubScaling" class="card">
+      <div class="idol-sub-hdr">
+        <h3 id="lblIdolMapTitle" class="idol-sec-title"></h3>
+        <label class="chk-label" style="font-weight:600">
+          <input type="checkbox" class="bs-toggle" id="iMapEnabled">
+          <span id="lblIdolMapEnabled"></span>
+        </label>
+      </div>
+
+      <div class="idol-scaling-params">
+        <div class="field">
+          <label id="lblIdolMapMode"></label>
+          <select id="iMapMode">
+            <option value="mods" id="optModeMods"></option>
+            <option value="size" id="optModeSize"></option>
+            <option value="cells" id="optModeCells"></option>
+            <option value="count" id="optModeCount"></option>
+          </select>
+        </div>
+        <div class="field">
+          <label id="lblIdolFreeThreshold"></label>
+          <input type="number" step="0.01" min="0" max="200" id="iFreeThreshold" value="0">
+          <small id="hlpIdolFreeThreshold"></small>
+        </div>
+        <div class="field">
+          <label id="lblIdolExponent"></label>
+          <div class="field-inline">
+            <input type="number" step="0.01" min="0.25" max="2.5" id="iExponent" value="0.7">
+            <button type="button" class="btn sm" data-exp="0.7" id="btnExpSoft">0.7</button>
+            <button type="button" class="btn sm" data-exp="1.0" id="btnExpLin">1.0</button>
+            <button type="button" class="btn sm" data-exp="1.4" id="btnExpHard">1.4</button>
+          </div>
+          <small id="hlpIdolExponent"></small>
+        </div>
+        <div id="idolModeModsWeights" class="field">
+          <label id="lblIdolUniqueModW"></label>
+          <input type="number" step="0.01" min="0" max="20" id="iUniqueModWeight" value="4">
+          <small id="hlpIdolUniqueModW"></small>
+        </div>
+      </div>
+
+      <div id="idolModeSizeWeights" class="hidden" style="margin-top:12px">
+        <div class="idol-size-weights-grid">
+          <div class="field"><label>1×1</label><input type="number" step="0.01" min="0" max="20" id="iW1x1" value="1"></div>
+          <div class="field"><label>1×2 / 2×1</label><input type="number" step="0.01" min="0" max="20" id="iW2Cell" value="1.6"></div>
+          <div class="field"><label>1×3 / 3×1</label><input type="number" step="0.01" min="0" max="20" id="iW3Cell" value="2.1"></div>
+          <div class="field"><label>2×2</label><input type="number" step="0.01" min="0" max="20" id="iW2x2" value="2.5"></div>
+          <div class="field"><label id="lblIdolUniqueSizeB"></label><input type="number" step="0.01" min="0" max="20" id="iUniqueSizeBonus" value="1.5"></div>
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-top:12px">
+        <div class="field"><label id="lblIBaseLife"></label><input type="number" step="0.01" min="0" max="2000" id="iBaseLife" value="0"></div>
+        <div class="field"><label id="lblIBaseDmg"></label><input type="number" step="0.01" min="0" max="1000" id="iBaseDmg" value="0"></div>
+        <div class="field"><label id="lblIBaseSpd"></label><input type="number" step="0.01" min="0" max="500" id="iBaseSpd" value="0"></div>
+        <div class="field"><label id="lblIBaseExtra"></label><input type="number" step="0.01" min="0" max="500" id="iBaseExtra" value="0"></div>
+      </div>
+
+      <div class="grid-4" style="margin-top:12px">
+        <div class="field"><label id="lblIPerLife"></label><input type="number" step="0.01" min="0" max="500" id="iPerLife" value="0"></div>
+        <div class="field"><label id="lblIPerDmg"></label><input type="number" step="0.01" min="0" max="200" id="iPerDmg" value="0"></div>
+        <div class="field"><label id="lblIPerSpd"></label><input type="number" step="0.01" min="0" max="100" id="iPerSpd" value="0"></div>
+        <div class="field">
+          <label id="lblIPerExtra"></label>
+          <div class="field-inline">
+            <input type="number" step="0.01" min="0" max="100" id="iPerExtra" value="0" class="idol-extra-num">
+            <select id="iExtraStat">
+              <option value="none" id="optExtraNone"></option>
+              <option value="phys_dr" id="optExtraPhysDr"></option>
+              <option value="ele_res" id="optExtraEleRes"></option>
+              <option value="crit" id="optExtraCrit"></option>
+              <option value="life_as_es" id="optExtraLifeEs"></option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:14px">
+        <div class="idol-preview-title" id="lblIdolPreviewTitle"></div>
+        <div class="idol-table-wrap">
+          <table class="awk-table">
+            <thead>
+              <tr>
+                <th id="thIScen"></th>
+                <th id="thIUnits"></th>
+                <th id="thILife"></th>
+                <th id="thIDmg"></th>
+                <th id="thISpd"></th>
+                <th id="thIExtra"></th>
+              </tr>
+            </thead>
+            <tbody id="idolPreviewBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- IDOLS SUB 2: REGULAR MODS -->
+    <div id="idolSubMods" class="card hidden">
+      <div class="idol-sub-hdr">
+        <h3 id="lblIdolModsTitle" class="idol-sec-title"></h3>
+        <div class="idol-global-scale">
+          <label id="lblIdolGlobalScale"></label>
+          <input type="number" step="0.1" min="1" max="500" id="iGlobalScalePct" value="100" class="input-sm">
+          <button type="button" class="btn sm" data-gscale="50">50%</button>
+          <button type="button" class="btn sm" data-gscale="60">60%</button>
+          <button type="button" class="btn sm" data-gscale="75">75%</button>
+          <button type="button" class="btn sm" data-gscale="100">100%</button>
+          <button type="button" class="btn primary sm" id="btnSaveIdolScale"></button>
+        </div>
+      </div>
+
+      <div class="idol-mods-toolbar">
+        <div class="idol-mods-search-row">
+          <input id="idolModSearch" class="search-box" type="text" placeholder="">
+          <label class="chk-label">
+            <input type="checkbox" id="idolOnlyModified">
+            <span id="lblIdolOnlyModified"></span>
+          </label>
+          <span id="idolModCountInfo" class="idol-count-info"></span>
+        </div>
+        <div class="idol-mods-filter-row">
+          <div class="idol-filter-group">
+            <span class="idol-filter-lbl" id="lblIdolSideFilter"></span>
+            <div class="filters" id="idolSideFilters"></div>
+          </div>
+          <span class="idol-filter-sep" aria-hidden="true"></span>
+          <div class="idol-filter-group">
+            <span class="idol-filter-lbl" id="lblIdolSizeFilter"></span>
+            <div class="filters" id="idolSizeFilters"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="idolModList" class="idol-mod-list"></div>
+    </div>
+
+    <!-- IDOLS SUB 3: 41 UNIQUE IDOLS -->
+    <div id="idolSubUniques" class="card hidden">
+      <div class="idol-sub-hdr idol-uniques-hdr">
+        <div>
+          <h3 id="lblIdolUniquesTitle" class="idol-sec-title"></h3>
+          <div id="hlpIdolUniques" class="idol-sec-note"></div>
+        </div>
+        <div class="idol-unique-tools">
+          <span id="idolUniqueCountInfo" class="idol-count-info"></span>
+          <input id="idolUniqueSearch" class="search-box" type="text" placeholder="">
+        </div>
+      </div>
+      <div id="idolUniqueGrid" class="u-idol-grid"></div>
+    </div>
+    </div>
+    <div id="panelAffliction" class="bs-page hidden" data-view="affliction">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <h2 class="bs-page-title"><span data-aff="title"></span> · <span id="affStatus" role="status"></span></h2>
+          <div class="bs-page-actions">
+            <div class="preset-bar" id="presetBarAffliction"></div>
+            <button class="btn" data-aff="refresh" id="affRefresh"></button>
+            <button class="btn danger" data-aff="reset" id="affReset" disabled></button>
+            <button class="btn primary" data-aff="save" id="affSave" disabled></button>
+          </div>
+        </div>
+        <div class="bs-page-sub" data-aff="help"></div>
+        <div class="bs-page-sub" data-aff="forest"></div>
+        <div role="alert" id="affConflict" class="hidden" data-aff="conflict"></div>
+      </div>
+      <div class="card aff-options"><label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="enabled"><span data-aff="enabled"></span></label><label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="excludeInertModifiers"><span data-aff="excludeInertModifiers"></span></label></div>
+      <div class="grid-2">
+        <div class="card">
+          <h3 data-aff="entry"></h3>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="huntress"><span data-aff="huntress"></span></label>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="wildwoodCommand"><span data-aff="wildwoodCommand"></span></label>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="forestOverride"><span data-aff="forestOverride"></span></label>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="forestCampaign"><span data-aff="forestCampaign"></span></label>
+          <div class="field"><label for="aff-forestMinLevel" data-aff="forestMinLevel"></label><input type="number" id="aff-forestMinLevel" name="forestMinLevel" min="1" max="100" step="1"></div>
+          <div class="field"><label for="aff-forestChancePct" data-aff="forestChancePct"></label><input type="number" id="aff-forestChancePct" name="forestChancePct" min="0" max="100" step="1"></div>
+        </div>
+        <div class="card">
+          <h3 data-aff="guide"></h3>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="forestTrials"><span data-aff="forestTrials"></span></label>
+          <ol class="bs-page-sub u-col u-gap-6">
+            <li data-aff="step1"></li>
+            <li data-aff="step2"></li>
+            <li data-aff="step3"></li>
+            <li data-aff="step4"></li>
+          </ol>
+          <p class="bs-page-sub" data-aff="mode"></p>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h3>That Which Was Taken</h3>
+          <p class="bs-page-sub" data-aff="jewel"></p>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="enableTWWT"><span data-aff="enableTWWT"></span></label>
+          <div class="field"><label for="aff-twwtDropWeight" data-aff="twwtDropWeight"></label><input type="number" id="aff-twwtDropWeight" name="twwtDropWeight" min="0.0001" max="1000" step="any"></div>
+          <div class="field"><label for="aff-twwtDropChance" data-aff="twwtDropChance"></label><input type="number" id="aff-twwtDropChance" name="twwtDropChance" min="0" max="100" step="any"></div>
+          <div class="field"><label for="aff-twwtMinAreaLevel" data-aff="twwtMinAreaLevel"></label><input type="number" id="aff-twwtMinAreaLevel" name="twwtMinAreaLevel" min="0" max="100" step="1"></div>
+        </div>
+        <div class="card">
+          <h3>Wildwood · Ursine / Lupine / Corvine</h3>
+          <p class="bs-page-sub" data-aff="charms"></p>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="enableCharms"><span data-aff="enableCharms"></span></label>
+          <div class="field"><label for="aff-forestCharmChancePct" data-aff="forestCharmChancePct"></label><input type="number" id="aff-forestCharmChancePct" name="forestCharmChancePct" min="0" max="100" step="1"></div>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="globalCharms"><span data-aff="globalCharms"></span></label>
+          <div class="field"><label for="aff-charmDropRate" data-aff="charmDropRate"></label><input type="number" id="aff-charmDropRate" name="charmDropRate" min="0.001" max="100" step="any"></div>
+          <div class="field"><label for="aff-charmMinAreaLevel" data-aff="charmMinAreaLevel"></label><input type="number" id="aff-charmMinAreaLevel" name="charmMinAreaLevel" min="0" max="100" step="1"></div>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="charmTwoModifiers"><span data-aff="charmTwoModifiers"></span></label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="groupLoot" data-page="loot" class="bs-page hidden">
+    <nav class="view-switch">
+      <button type="button" class="view-btn active" data-open="loot" data-label="lootWeightsTab" aria-controls="panelLoot"></button>
+      <button type="button" class="view-btn" data-open="exciting" data-label="tabExciting" aria-controls="panelExciting"></button>
+      <button type="button" class="view-btn" data-open="lootgenerator" data-label="tabLootGenerator" aria-controls="panelLootGenerator"></button>
+    </nav>
+    <div id="panelLoot" class="bs-page" data-view="loot">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <h2 class="bs-page-title" id="lblLootTitle"></h2>
+            <div class="bs-page-sub" id="hlpLootIntro"></div>
+          </div>
+          <div class="bs-page-actions">
+            <div class="preset-bar" id="presetBarLoot"></div>
+            <button type="button" class="btn primary" id="btnSaveLoot"></button>
+            <button type="button" class="btn danger" id="btnResetLoot"></button>
+          </div>
+        </div>
+        <div class="bs-subtabs">
+          <button type="button" class="subtab active" data-lsub="categories" id="lSubCategories"></button>
+          <button type="button" class="subtab" data-lsub="monsters" id="lSubMonsters"></button>
+          <button type="button" class="subtab" data-lsub="items" id="lSubItems"></button>
+        </div>
+      </div>
+
+      <div class="card loot-live-summary" id="lootLiveSummaryCard">
+        <div class="loot-live-head">
+          <span id="lblLootCalcTitle" class="loot-live-title"></span>
+          <span id="lblLootCalcFormula" class="loot-live-formula"></span>
+        </div>
+        <div id="lootCalcGrid" class="loot-live-strip"></div>
+      </div>
+
+      <!-- SUB 1: GLOBAL MULTIPLIERS & TIERS -->
+      <div id="lootSubCategories" class="bs-page">
+        <div class="loot-cat-top-grid">
+          <div class="card loot-card" id="lootGlobalCard">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico" data-loot-ico="global" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblLCatGlobalTitle"></h3>
+                  <div id="hlpLCatGlobal" class="loot-rule-hint"></div>
+                </div>
+              </div>
+              <button type="button" class="btn sm loot-card-base-btn" data-loot-group-reset="global" id="btnResetLootGlobal" disabled></button>
+            </div>
+            <div class="loot-param-list" id="lootGlobalGrid"></div>
+            <div class="loot-card-note" id="lootGlobalNote">
+              <div class="loot-card-note-title" id="lblLootGlobalFormulaTitle"></div>
+              <div class="loot-card-note-body" id="hlpLootGlobalFormula"></div>
+              <div class="loot-card-note-cmd" id="hlpLootGlobalCmd"></div>
+            </div>
+          </div>
+
+          <div class="card loot-card" id="lootKindsCard">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico" data-loot-ico="kinds" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblLCatKindsTitle"></h3>
+                  <div id="hlpLCatKinds" class="loot-rule-hint"></div>
+                </div>
+              </div>
+              <button type="button" class="btn sm loot-card-base-btn" data-loot-group-reset="kinds" id="btnResetLootKinds" disabled></button>
+            </div>
+            <div class="loot-param-list" id="lootKindsGrid"></div>
+          </div>
+        </div>
+
+        <div class="card loot-card loot-tiers-card" id="lootTiersCard">
+          <div class="loot-card-heading">
+            <div class="loot-card-head-main">
+              <span class="loot-group-ico" data-loot-ico="tiers" aria-hidden="true"></span>
+              <div>
+                <h3 id="lblLTiersTitle"></h3>
+                <div id="hlpLTiers" class="loot-rule-hint"></div>
+              </div>
+            </div>
+            <span class="badge" id="lootTiersBadge"></span>
+          </div>
+          <div class="loot-tiers-grid">
+            <div class="loot-tier-cell" id="tierCardCurr">
+              <div class="loot-tier-head">
+                <div class="loot-tier-title-group">
+                  <span class="loot-tier-ico is-currency" data-loot-ico="currency" aria-hidden="true"></span>
+                  <label for="lTierCurrThresh" id="lblLTierRareCurr" class="loot-tier-lbl"></label>
+                  <span class="badge loot-tier-count" id="tierCountCurr"></span>
+                </div>
+                <div class="chip-row loot-tier-presets" id="tierPresetsCurr"></div>
+              </div>
+              <div class="loot-tier-inputs">
+                <label class="loot-tier-field" for="lTierCurrThresh">
+                  <span class="lt-field-lbl" data-tier-lbl="thresh"></span>
+                  <input type="number" class="loot-tier-inp" min="0" max="2000" step="0.000001" id="lTierCurrThresh" value="5">
+                </label>
+                <div class="loot-tier-mult-ctrl">
+                  <label class="lt-field-lbl" for="lTierCurrMult" data-tier-lbl="mult"></label>
+                  <input type="range" class="loot-tier-slider" data-tier-range="lTierCurrMult" min="0" max="10" step="0.1" value="1" aria-label="Rare currency multiplier">
+                  <input type="number" class="loot-tier-inp" min="0" max="10000" step="0.001" id="lTierCurrMult" value="1">
+                  <span class="loot-param-base" data-tier-base></span>
+                  <button type="button" class="btn sm loot-row-reset" data-tier-reset="curr" hidden>↺</button>
+                </div>
+              </div>
+              <div class="tier-preview loot-tier-samples" id="tierPreviewCurr"></div>
+            </div>
+
+            <div class="loot-tier-cell" id="tierCardCard">
+              <div class="loot-tier-head">
+                <div class="loot-tier-title-group">
+                  <span class="loot-tier-ico is-card" data-loot-ico="card" aria-hidden="true"></span>
+                  <label for="lTierCardThresh" id="lblLTierRareCard" class="loot-tier-lbl"></label>
+                  <span class="badge loot-tier-count" id="tierCountCard"></span>
+                </div>
+                <div class="chip-row loot-tier-presets" id="tierPresetsCard"></div>
+              </div>
+              <div class="loot-tier-inputs">
+                <label class="loot-tier-field" for="lTierCardThresh">
+                  <span class="lt-field-lbl" data-tier-lbl="thresh"></span>
+                  <input type="number" class="loot-tier-inp" min="0" max="100000" step="0.000001" id="lTierCardThresh" value="100">
+                </label>
+                <div class="loot-tier-mult-ctrl">
+                  <label class="lt-field-lbl" for="lTierCardMult" data-tier-lbl="mult"></label>
+                  <input type="range" class="loot-tier-slider" data-tier-range="lTierCardMult" min="0" max="10" step="0.1" value="1" aria-label="Rare cards multiplier">
+                  <input type="number" class="loot-tier-inp" min="0" max="10000" step="0.001" id="lTierCardMult" value="1">
+                  <span class="loot-param-base" data-tier-base></span>
+                  <button type="button" class="btn sm loot-row-reset" data-tier-reset="card" hidden>↺</button>
+                </div>
+              </div>
+              <div class="tier-preview loot-tier-samples" id="tierPreviewCard"></div>
+            </div>
+
+            <div class="loot-tier-cell" id="tierCardScarab">
+              <div class="loot-tier-head">
+                <div class="loot-tier-title-group">
+                  <span class="loot-tier-ico is-scarab" data-loot-ico="scarab" aria-hidden="true"></span>
+                  <label for="lTierScarabThresh" id="lblLTierRareScarab" class="loot-tier-lbl"></label>
+                  <span class="badge loot-tier-count" id="tierCountScarab"></span>
+                </div>
+                <div class="chip-row loot-tier-presets" id="tierPresetsScarab"></div>
+              </div>
+              <div class="loot-tier-inputs">
+                <label class="loot-tier-field" for="lTierScarabThresh">
+                  <span class="lt-field-lbl" data-tier-lbl="thresh"></span>
+                  <input type="number" class="loot-tier-inp" min="0" max="100000" step="0.000001" id="lTierScarabThresh" value="100">
+                </label>
+                <div class="loot-tier-mult-ctrl">
+                  <label class="lt-field-lbl" for="lTierScarabMult" data-tier-lbl="mult"></label>
+                  <input type="range" class="loot-tier-slider" data-tier-range="lTierScarabMult" min="0" max="10" step="0.1" value="1" aria-label="Rare scarabs multiplier">
+                  <input type="number" class="loot-tier-inp" min="0" max="10000" step="0.001" id="lTierScarabMult" value="1">
+                  <span class="loot-param-base" data-tier-base></span>
+                  <button type="button" class="btn sm loot-row-reset" data-tier-reset="scarab" hidden>↺</button>
+                </div>
+              </div>
+              <div class="tier-preview loot-tier-samples" id="tierPreviewScarab"></div>
+            </div>
+
+            <div class="loot-tier-cell" id="tierCardUniq">
+              <div class="loot-tier-head">
+                <div class="loot-tier-title-group">
+                  <span class="loot-tier-ico is-unique" data-loot-ico="unique" aria-hidden="true"></span>
+                  <label for="lTierUniqThresh" id="lblLTierRareUnique" class="loot-tier-lbl"></label>
+                  <span class="badge loot-tier-count" id="tierCountUniq"></span>
+                </div>
+                <div class="chip-row loot-tier-presets" id="tierPresetsUniq"></div>
+              </div>
+              <div class="loot-tier-inputs">
+                <label class="loot-tier-field" for="lTierUniqThresh">
+                  <span class="lt-field-lbl" data-tier-lbl="thresh"></span>
+                  <input type="number" class="loot-tier-inp" min="0" max="1" step="0.000001" id="lTierUniqThresh" value="0.02">
+                </label>
+                <div class="loot-tier-mult-ctrl">
+                  <label class="lt-field-lbl" for="lTierUniqMult" data-tier-lbl="mult"></label>
+                  <input type="range" class="loot-tier-slider" data-tier-range="lTierUniqMult" min="0" max="10" step="0.1" value="1" aria-label="Rare uniques multiplier">
+                  <input type="number" class="loot-tier-inp" min="0" max="10000" step="0.001" id="lTierUniqMult" value="1">
+                  <span class="loot-param-base" data-tier-base></span>
+                  <button type="button" class="btn sm loot-row-reset" data-tier-reset="uniq" hidden>↺</button>
+                </div>
+              </div>
+              <div class="tier-preview loot-tier-samples" id="tierPreviewUniq"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB 2: MONSTERS & DIFFICULTY -->
+      <div id="lootSubMonsters" class="bs-page hidden">
+        <div class="loot-sub-intro">
+          <span id="lblLootProfilesTitle" class="loot-sub-intro-title"></span>
+          <span id="hlpLootProfiles" class="loot-sub-intro-hint"></span>
+        </div>
+
+        <div id="lootProfilesBody" class="loot-monsters-stack">
+          <div id="lootCardGrpBase" class="card loot-card"></div>
+          <div id="lootCardGrpBosses" class="card loot-card"></div>
+          <div id="lootCardGrpSpecial" class="card loot-card"></div>
+
+          <div class="card loot-card" id="lootAffixCard">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico" data-loot-ico="affix" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblLootAffixTitle"></h3>
+                  <div id="hlpLAffixMin" class="loot-rule-hint"></div>
+                </div>
+              </div>
+              <div class="loot-card-head-ctrl">
+                <span class="badge" id="lootAffixBadge"></span>
+                <label class="chk-label loot-hdr-toggle">
+                  <input type="checkbox" class="bs-toggle" id="lAffixEnabled">
+                  <span id="lblLootAffixEnabled"></span>
+                </label>
+              </div>
+            </div>
+            <div class="loot-affix-split">
+              <div class="loot-param-list" id="lootAffixParams">
+                <div class="loot-param-row" data-affix-row="lAffixMin">
+                  <div class="loot-param-info">
+                    <label for="lAffixMin" id="lblLAffixMin" class="loot-param-lbl"></label>
+                  </div>
+                  <div class="loot-param-ctrl loot-param-ctrl-affix">
+                    <input type="range" class="loot-slider-inline" data-affix-range="lAffixMin" min="0" max="6" step="1" value="0" aria-label="Min affixes">
+                    <input type="number" class="input-sm loot-param-num" step="1" min="0" max="10" id="lAffixMin" value="0">
+                    <span class="loot-param-unit"></span>
+                    <span class="loot-param-base" data-base-for="lAffixMin"></span>
+                    <button type="button" class="btn sm loot-row-reset" data-affix-reset="lAffixMin" hidden>↺</button>
+                  </div>
+                </div>
+                <div class="loot-param-row" data-affix-row="lAffixIiq">
+                  <div class="loot-param-info">
+                    <label for="lAffixIiq" id="lblLAffixIiq" class="loot-param-lbl"></label>
+                  </div>
+                  <div class="loot-param-ctrl loot-param-ctrl-affix">
+                    <input type="range" class="loot-slider-inline" data-affix-range="lAffixIiq" min="0" max="100" step="1" value="0" aria-label="IIQ per affix">
+                    <input type="number" class="input-sm loot-param-num" min="0" max="2000" step="0.1" id="lAffixIiq" value="0">
+                    <span class="loot-param-unit">%</span>
+                    <span class="loot-param-base" data-base-for="lAffixIiq"></span>
+                    <button type="button" class="btn sm loot-row-reset" data-affix-reset="lAffixIiq" hidden>↺</button>
+                  </div>
+                </div>
+                <div class="loot-param-row" data-affix-row="lAffixIir">
+                  <div class="loot-param-info">
+                    <label for="lAffixIir" id="lblLAffixIir" class="loot-param-lbl"></label>
+                  </div>
+                  <div class="loot-param-ctrl loot-param-ctrl-affix">
+                    <input type="range" class="loot-slider-inline" data-affix-range="lAffixIir" min="0" max="100" step="1" value="0" aria-label="IIR per affix">
+                    <input type="number" class="input-sm loot-param-num" min="0" max="2000" step="0.1" id="lAffixIir" value="0">
+                    <span class="loot-param-unit">%</span>
+                    <span class="loot-param-base" data-base-for="lAffixIir"></span>
+                    <button type="button" class="btn sm loot-row-reset" data-affix-reset="lAffixIir" hidden>↺</button>
+                  </div>
+                </div>
+                <div class="loot-param-row" data-affix-row="lAffixGold">
+                  <div class="loot-param-info">
+                    <label for="lAffixGold" id="lblLAffixGold" class="loot-param-lbl"></label>
+                  </div>
+                  <div class="loot-param-ctrl loot-param-ctrl-affix">
+                    <input type="range" class="loot-slider-inline" data-affix-range="lAffixGold" min="0" max="100" step="1" value="0" aria-label="Gold per affix">
+                    <input type="number" class="input-sm loot-param-num" min="0" max="2000" step="0.1" id="lAffixGold" value="0">
+                    <span class="loot-param-unit">%</span>
+                    <span class="loot-param-base" data-base-for="lAffixGold"></span>
+                    <button type="button" class="btn sm loot-row-reset" data-affix-reset="lAffixGold" hidden>↺</button>
+                  </div>
+                </div>
+                <div class="loot-param-row" data-affix-row="lAffixCards">
+                  <div class="loot-param-info">
+                    <label for="lAffixCards" id="lblLAffixCards" class="loot-param-lbl"></label>
+                  </div>
+                  <div class="loot-param-ctrl loot-param-ctrl-affix">
+                    <input type="range" class="loot-slider-inline" data-affix-range="lAffixCards" min="0" max="100" step="1" value="0" aria-label="Cards per affix">
+                    <input type="number" class="input-sm loot-param-num" min="0" max="2000" step="0.1" id="lAffixCards" value="0">
+                    <span class="loot-param-unit">%</span>
+                    <span class="loot-param-base" data-base-for="lAffixCards"></span>
+                    <button type="button" class="btn sm loot-row-reset" data-affix-reset="lAffixCards" hidden>↺</button>
+                  </div>
+                </div>
+                <div class="loot-param-row" data-affix-row="lAffixScarabs">
+                  <div class="loot-param-info">
+                    <label for="lAffixScarabs" id="lblLAffixScarabs" class="loot-param-lbl"></label>
+                  </div>
+                  <div class="loot-param-ctrl loot-param-ctrl-affix">
+                    <input type="range" class="loot-slider-inline" data-affix-range="lAffixScarabs" min="0" max="100" step="1" value="0" aria-label="Scarabs per affix">
+                    <input type="number" class="input-sm loot-param-num" min="0" max="2000" step="0.1" id="lAffixScarabs" value="0">
+                    <span class="loot-param-unit">%</span>
+                    <span class="loot-param-base" data-base-for="lAffixScarabs"></span>
+                    <button type="button" class="btn sm loot-row-reset" data-affix-reset="lAffixScarabs" hidden>↺</button>
+                  </div>
+                </div>
+              </div>
+              <div class="loot-danger-block">
+                <div class="loot-danger-title" id="lblLDangerTitle"></div>
+                <div class="loot-rule-hint loot-danger-sub" id="hlpLDanger"></div>
+                <div id="lQuickDangerChips" class="quick-danger-row"></div>
+                <div class="loot-danger-add-row">
+                  <input type="text" id="lDangerPattern" class="loot-danger-pat" placeholder="">
+                  <label class="loot-danger-mult-wrap" for="lDangerMult">
+                    <span id="lblLDangerMult">IIQ/IIR ×</span>
+                    <input type="number" class="input-sm" min="0.05" max="100" step="0.001" id="lDangerMult" value="1.25">
+                  </label>
+                  <button type="button" class="btn sm" id="btnAddDangerMod"></button>
+                </div>
+                <div id="lDangerList" class="danger-mod-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card loot-card" id="lootChestsCard">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico" data-loot-ico="chests" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblLootChestsTitle"></h3>
+                  <div id="hlpLootChests" class="loot-rule-hint"></div>
+                </div>
+              </div>
+              <span class="badge" id="lootChestsBadge"></span>
+            </div>
+            <div id="lootChestsGrid" class="loot-chests-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB 3: SINGLE ITEMS & SOURCES -->
+      <div id="lootSubItems" class="bs-page hidden">
+        <div class="card loot-catalog-card">
+          <div class="loot-catalog-hdr">
+            <div>
+              <h3 id="lblLItemsTitle" class="loot-sec-title"></h3>
+              <div id="hlpLItems" class="loot-rule-hint"></div>
+            </div>
+            <span id="lootItemCountInfo" class="loot-count-info"></span>
+          </div>
+
+          <div class="loot-items-toolbar">
+            <div class="loot-cat-seg" id="lootItemCatFilters" role="tablist"></div>
+            <div class="loot-search-wrap">
+              <svg class="loot-search-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.5 12.5l4.5 4.5"/></svg>
+              <input id="lootItemSearch" class="loot-search" type="text" placeholder="">
+            </div>
+            <select id="lootItemSort">
+              <option value="rare" id="optSortRare"></option>
+              <option value="common" id="optSortCommon"></option>
+              <option value="alpha" id="optSortAlpha"></option>
+              <option value="modified" id="optSortMod"></option>
+            </select>
+          </div>
+
+          <div class="loot-items-subbar">
+            <label class="chk-label loot-subbar-toggle">
+              <input type="checkbox" class="bs-toggle" id="lootOnlyDroppable" checked>
+              <span id="lblLootOnlyDroppable"></span>
+            </label>
+            <label class="chk-label loot-subbar-toggle">
+              <input type="checkbox" class="bs-toggle" id="lootOnlyModified">
+              <span id="lblLootOnlyModified"></span>
+            </label>
+            <label class="chk-label loot-subbar-toggle">
+              <input type="checkbox" class="bs-toggle" id="lootShowIds">
+              <span id="lblLootShowIds"></span>
+            </label>
+            <div class="loot-zone">
+              <span id="lblLootZone"></span>
+              <span id="lootZoneBtns"></span>
+              <input type="number" id="lootZoneInput" min="1" max="100" step="1" value="83">
+            </div>
+          </div>
+
+          <div id="lootItemList" class="loot-catalog-wrap"></div>
+        </div>
+      </div>
+    </div>
+    <div id="panelExciting" class="bs-page hidden" data-view="exciting">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <h2 class="bs-page-title" id="lblExcPageTitle"></h2>
+            <div class="bs-page-sub" id="lblExcPageSub"></div>
+          </div>
+          <div class="bs-page-actions">
+            <div class="preset-bar" id="presetBarExciting"></div>
+            <button type="button" class="btn primary" id="btnSaveExc"></button>
+            <button type="button" class="btn danger" id="btnResetExc"></button>
+          </div>
+        </div>
+        <div class="bs-subtabs">
+          <button type="button" class="subtab active" data-esub="wellrolled" id="eSubWellRolled"></button>
+          <button type="button" class="subtab" data-esub="special" id="eSubSpecial"></button>
+          <button type="button" class="subtab" data-esub="exciting" id="eSubExciting"></button>
+          <button type="button" class="subtab" data-esub="scaling" id="eSubScaling"></button>
+        </div>
+      </div>
+
+      <!-- SUB 1: WELL-ROLLED (3+3) -->
+      <div id="excSubWellRolled" class="bs-page">
+        <div class="exc-grid-2">
+          <div class="card loot-card" id="excCardWr">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico" data-exc-ico="wellrolled" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblWrTitle"></h3>
+                  <div id="hlpWrDesc" class="loot-rule-hint"></div>
+                </div>
+              </div>
+              <label class="chk-label loot-hdr-toggle">
+                <input type="checkbox" class="bs-toggle" id="eWrEnabled">
+                <span id="lblWrEnabled"></span>
+              </label>
+            </div>
+            <div class="loot-param-list exc-card-body">
+              <div class="exc-param-row" data-exc-row="eWrRerolls">
+                <div class="loot-param-info">
+                  <label id="lblWrRerolls" for="eWrRerolls" class="loot-param-lbl"></label>
+                  <div id="hlpWrRerolls" class="loot-rule-hint"></div>
+                </div>
+                <div class="exc-param-ctrl">
+                  <input type="range" class="lg-slider" data-erange="eWrRerolls" min="1" max="10" step="1" value="1">
+                  <input type="number" class="input-sm exc-num" min="1" max="10" step="1" id="eWrRerolls" value="1">
+                  <span class="loot-param-unit" data-eunit="rolls">×</span>
+                  <span class="loot-param-base" data-ebase="eWrRerolls"></span>
+                  <button type="button" class="btn sm loot-row-reset" data-ereset="eWrRerolls" hidden>↺</button>
+                </div>
+              </div>
+              <div class="exc-param-row" data-exc-row="eWrCutPct">
+                <div class="loot-param-info">
+                  <label id="lblWrCutPct" for="eWrCutPct" class="loot-param-lbl"></label>
+                  <div id="hlpWrCutPct" class="loot-rule-hint"></div>
+                </div>
+                <div class="exc-param-ctrl">
+                  <input type="range" class="lg-slider" data-erange="eWrCutPct" min="0" max="85" step="1" value="0">
+                  <input type="number" class="input-sm exc-num" min="0" max="85" step="1" id="eWrCutPct" value="0">
+                  <span class="loot-param-unit">%</span>
+                  <span class="loot-param-base" data-ebase="eWrCutPct"></span>
+                  <button type="button" class="btn sm loot-row-reset" data-ereset="eWrCutPct" hidden>↺</button>
+                </div>
+              </div>
+              <div class="exc-param-row" data-exc-row="eWrMinIlvl">
+                <div class="loot-param-info">
+                  <label id="lblWrMinIlvl" for="eWrMinIlvl" class="loot-param-lbl"></label>
+                  <div id="hlpWrMinIlvl" class="loot-rule-hint"></div>
+                </div>
+                <div class="exc-param-ctrl">
+                  <input type="range" class="lg-slider" data-erange="eWrMinIlvl" min="1" max="100" step="1" value="68">
+                  <input type="number" class="input-sm exc-num" min="1" max="100" step="1" id="eWrMinIlvl" value="68">
+                  <span class="loot-param-unit">ilvl</span>
+                  <span class="loot-param-base" data-ebase="eWrMinIlvl"></span>
+                  <button type="button" class="btn sm loot-row-reset" data-ereset="eWrMinIlvl" hidden>↺</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card loot-card" id="excCardWrScope">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico" data-exc-ico="scope" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblWrScopeTitle"></h3>
+                  <div id="hlpWrScopeDesc" class="loot-rule-hint"></div>
+                </div>
+              </div>
+            </div>
+            <div class="loot-param-list exc-card-body">
+              <div class="exc-param-row exc-param-checks">
+                <div class="loot-param-info">
+                  <span id="lblWrTargets" class="loot-param-lbl"></span>
+                </div>
+                <div class="exc-chk-group">
+                  <label class="chk-label"><input type="checkbox" id="eWrEquip"><span id="lblWrEquip"></span></label>
+                  <label class="chk-label"><input type="checkbox" id="eWrJewels"><span id="lblWrJewels"></span></label>
+                  <label class="chk-label"><input type="checkbox" id="eWrFlasks"><span id="lblWrFlasks"></span></label>
+                </div>
+              </div>
+              <div class="exc-param-row exc-param-checks">
+                <div class="loot-param-info">
+                  <span id="lblWrRarities" class="loot-param-lbl"></span>
+                </div>
+                <div class="exc-chk-group">
+                  <label class="chk-label"><input type="checkbox" id="eWrMagic"><span id="lblWrMagic"></span></label>
+                  <label class="chk-label"><input type="checkbox" id="eWrRare"><span id="lblWrRare"></span></label>
+                </div>
+              </div>
+            </div>
+            <div class="loot-card-note" id="excWrScopeNote">
+              <div class="loot-card-note-title" id="lblExcWrScopeNoteTitle"></div>
+              <div class="loot-card-note-body" id="hlpExcWrScopeNote"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB 2: SPECIAL MODS (3+3) -->
+      <div id="excSubSpecial" class="bs-page hidden">
+        <div class="exc-grid-2" id="excSpecialGrid"></div>
+      </div>
+
+      <!-- SUB 3: EXCITING ITEMS -->
+      <div id="excSubExciting" class="bs-page hidden">
+        <div class="exc-masonry-cols">
+          <div class="exc-col">
+            <!-- Unique Implicits -->
+          <div class="card loot-card" id="excCardImp">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico is-unique" data-exc-ico="implicits" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblEImpTitle"></h3>
+                  <div id="hlpEImpDesc" class="loot-rule-hint"></div>
+                </div>
+              </div>
+              <label class="chk-label loot-hdr-toggle">
+                <input type="checkbox" class="bs-toggle" id="eImpEnabled">
+                <span id="lblEImpEnabled"></span>
+              </label>
+            </div>
+            <div class="loot-param-list exc-card-body">
+              <div class="exc-param-row" data-exc-row="eImpC1">
+                <div class="loot-param-info"><label id="lblEImpC1" for="eImpC1" class="loot-param-lbl"></label></div>
+                <div class="exc-param-ctrl exc-ctrl-noslider">
+                  <input type="number" class="input-sm exc-num-wide" min="1" max="10000000" id="eImpC1" value="500">
+                  <span class="loot-param-unit">1/N</span>
+                  <span class="loot-param-base" data-ebase="eImpC1"></span>
+                  <button type="button" class="btn sm loot-row-reset" data-ereset="eImpC1" hidden>↺</button>
+                </div>
+              </div>
+              <div class="exc-param-row" data-exc-row="eImpC2">
+                <div class="loot-param-info"><label id="lblEImpC2" for="eImpC2" class="loot-param-lbl"></label></div>
+                <div class="exc-param-ctrl exc-ctrl-noslider">
+                  <input type="number" class="input-sm exc-num-wide" min="1" max="10000000" id="eImpC2" value="25000">
+                  <span class="loot-param-unit">1/N</span>
+                  <span class="loot-param-base" data-ebase="eImpC2"></span>
+                  <button type="button" class="btn sm loot-row-reset" data-ereset="eImpC2" hidden>↺</button>
+                </div>
+              </div>
+              <div class="exc-param-row" data-exc-row="eImpC3">
+                <div class="loot-param-info"><label id="lblEImpC3" for="eImpC3" class="loot-param-lbl"></label></div>
+                <div class="exc-param-ctrl exc-ctrl-noslider">
+                  <input type="number" class="input-sm exc-num-wide" min="1" max="10000000" id="eImpC3" value="250000">
+                  <span class="loot-param-unit">1/N</span>
+                  <span class="loot-param-base" data-ebase="eImpC3"></span>
+                  <button type="button" class="btn sm loot-row-reset" data-ereset="eImpC3" hidden>↺</button>
+                </div>
+              </div>
+              <div class="exc-param-row">
+                <div class="loot-param-info"><label id="lblEImpMode" for="eImpMode" class="loot-param-lbl"></label></div>
+                <div class="exc-param-ctrl-auto">
+                  <select id="eImpMode" class="exc-select-sm">
+                    <option value="thematic" id="optImpThematic"></option>
+                    <option value="sanity" id="optImpSanity"></option>
+                    <option value="wild" id="optImpWild"></option>
+                  </select>
+                </div>
+              </div>
+              <div class="exc-param-row exc-param-checks">
+                <div class="loot-param-info"><span id="lblEImpRarities" class="loot-param-lbl"></span></div>
+                <div class="exc-chk-group">
+                  <label class="chk-label"><input type="checkbox" id="eImpMagic"><span id="lblEImpMag"></span></label>
+                  <label class="chk-label"><input type="checkbox" id="eImpRare"><span id="lblEImpRar"></span></label>
+                  <label class="chk-label"><input type="checkbox" id="eImpUnique"><span id="lblEImpUniq"></span></label>
+                </div>
+              </div>
+              <div class="exc-param-row exc-param-checks">
+                <div class="loot-param-info">
+                  <label id="lblEImpWeights" for="eImpRarWeights" class="loot-param-lbl"></label>
+                  <div id="hlpEImpWeights" class="loot-rule-hint"></div>
+                </div>
+                <div class="exc-param-ctrl-auto">
+                  <input type="checkbox" class="bs-toggle" id="eImpRarWeights">
+                </div>
+              </div>
+              <div class="exc-param-row exc-param-blacklist">
+                <label id="lblEBlacklist" for="eBlacklistInput" class="exc-subsec-lbl"></label>
+                <div class="exc-bl-add-row">
+                  <input type="text" id="eBlacklistInput" placeholder="class:UtilityFlask / stat:local_unique_jewel_ / ModId">
+                  <button type="button" class="btn sm" id="btnAddBlacklist"></button>
+                </div>
+                <div id="eBlacklistChips" class="danger-mod-list"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- EXPERIMENTAL: Above 3+3 (OFF by default) -->
+          <div class="card loot-card exc-exp-card" id="excCardExp">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico is-danger" data-exc-ico="experimental" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblEExpTitle"></h3>
+                  <div id="hlpEExpDesc" class="loot-rule-hint"></div>
+                </div>
+              </div>
+              <label class="chk-label loot-hdr-toggle">
+                <input type="checkbox" class="bs-toggle" id="eExpEnabled">
+                <span id="lblEExpEnabled"></span>
+              </label>
+            </div>
+            <div class="loot-param-list exc-card-body">
+              <div class="exc-param-row" data-exc-row="eExpChance">
+                <div class="loot-param-info"><label id="lblEExpChance" for="eExpChance" class="loot-param-lbl"></label></div>
+                <div class="exc-param-ctrl exc-ctrl-noslider">
+                  <input type="number" class="input-sm exc-num-wide" min="1" max="10000000" id="eExpChance" value="1000">
+                  <span class="loot-param-unit">1/N</span>
+                  <span class="loot-param-base" data-ebase="eExpChance"></span>
+                  <button type="button" class="btn sm loot-row-reset" data-ereset="eExpChance" hidden>↺</button>
+                </div>
+              </div>
+              <div class="exc-param-row exc-param-checks">
+                <div class="loot-param-info"><span id="lblEExpRarities" class="loot-param-lbl"></span></div>
+                <div class="exc-chk-group">
+                  <label class="chk-label"><input type="checkbox" id="eExpMagic"><span id="lblEExpMag"></span></label>
+                  <label class="chk-label"><input type="checkbox" id="eExpRare"><span id="lblEExpRar"></span></label>
+                  <label class="chk-label"><input type="checkbox" id="eExpUnique"><span id="lblEExpUniq"></span></label>
+                </div>
+              </div>
+              <div class="exc-param-row exc-param-checks">
+                <div class="loot-param-info">
+                  <label id="lblEExpInf" for="eExpInfluenced" class="loot-param-lbl"></label>
+                  <div id="hlpEExpInf" class="loot-rule-hint"></div>
+                </div>
+                <div class="exc-param-ctrl-auto">
+                  <input type="checkbox" class="bs-toggle" id="eExpInfluenced">
+                </div>
+              </div>
+            </div>
+          </div>
+          </div>
+
+          <div class="exc-col">
+          <!-- Empowered Modifier -->
+          <div class="card loot-card" id="excCardEmp">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico" data-exc-ico="empowered" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblEEmpTitle"></h3>
+                  <div id="hlpEEmpDesc" class="loot-rule-hint"></div>
+                </div>
+              </div>
+              <label class="chk-label loot-hdr-toggle">
+                <input type="checkbox" class="bs-toggle" id="eEmpEnabled">
+                <span id="lblEEmpEnabled"></span>
+              </label>
+            </div>
+            <div class="loot-param-list exc-card-body">
+              <div class="exc-param-row" data-exc-row="eEmpChance">
+                <div class="loot-param-info"><label id="lblEEmpChance" for="eEmpChance" class="loot-param-lbl"></label></div>
+                <div class="exc-param-ctrl exc-ctrl-noslider">
+                  <input type="number" class="input-sm exc-num-wide" min="1" max="10000000" id="eEmpChance" value="300">
+                  <span class="loot-param-unit">1/N</span>
+                  <span class="loot-param-base" data-ebase="eEmpChance"></span>
+                  <button type="button" class="btn sm loot-row-reset" data-ereset="eEmpChance" hidden>↺</button>
+                </div>
+              </div>
+              <div class="exc-param-row" data-exc-row="eEmpRange">
+                <div class="loot-param-info"><label id="lblEEmpRange" for="eEmpMin" class="loot-param-lbl"></label></div>
+                <div class="exc-param-ctrl exc-ctrl-range">
+                  <input type="number" class="input-sm exc-num" min="1" max="500" id="eEmpMin" value="15">
+                  <span class="lt-op" aria-hidden="true">–</span>
+                  <input type="number" class="input-sm exc-num" min="1" max="500" id="eEmpMax" value="75">
+                  <span class="loot-param-unit">%</span>
+                  <span class="loot-param-base" data-ebase="eEmpRange"></span>
+                  <button type="button" class="btn sm loot-row-reset" data-ereset="eEmpRange" hidden>↺</button>
+                </div>
+              </div>
+              <div class="exc-param-row exc-param-checks">
+                <div class="loot-param-info"><span id="lblEEmpRarities" class="loot-param-lbl"></span></div>
+                <div class="exc-chk-group">
+                  <label class="chk-label"><input type="checkbox" id="eEmpMagic"><span id="lblEEmpMag"></span></label>
+                  <label class="chk-label"><input type="checkbox" id="eEmpRare"><span id="lblEEmpRar"></span></label>
+                  <label class="chk-label"><input type="checkbox" id="eEmpUnique"><span id="lblEEmpUniq"></span></label>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Presentation & Loot Filter Rule (server-only, no disk writes) -->
+          <div class="card loot-card" id="excCardPres">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico" data-exc-ico="presentation" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblEPresTitle"></h3>
+                </div>
+              </div>
+            </div>
+            <div class="loot-param-list">
+              <div class="exc-param-row exc-param-checks">
+                <div class="loot-param-info">
+                  <label for="eMarkSynth" id="lblEMarkSynth" class="loot-param-lbl"></label>
+                  <div id="hlpEMarkSynth" class="loot-rule-hint"></div>
+                </div>
+                <div class="exc-param-ctrl-auto">
+                  <input type="checkbox" class="bs-toggle" id="eMarkSynth">
+                </div>
+              </div>
+              <div class="exc-param-row exc-param-checks">
+                <div class="loot-param-info">
+                  <label for="eAnnounceChat" id="lblEAnnounce" class="loot-param-lbl"></label>
+                  <div id="hlpEAnnounce" class="loot-rule-hint"></div>
+                </div>
+                <div class="exc-param-ctrl-auto">
+                  <input type="checkbox" class="bs-toggle" id="eAnnounceChat">
+                </div>
+              </div>
+              <div class="exc-param-row exc-param-blacklist">
+                <div class="exc-filter-hdr">
+                  <span id="lblEFilterTitle" class="exc-subsec-lbl"></span>
+                  <button type="button" class="btn sm" id="btnCopyFilterRule"></button>
+                </div>
+                <textarea id="eFilterRuleBox" class="json-box exc-filter-box" readonly></textarea>
+              </div>
+            </div>
+          </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB 4: DIFFICULTY & SOURCE MULTIPLIERS -->
+      <div id="excSubScaling" class="bs-page hidden">
+        <div class="card loot-live-summary">
+          <div class="loot-live-head">
+            <span id="lblEScCalcTitle" class="loot-live-title"></span>
+          </div>
+          <div id="excCalcGrid" class="loot-live-strip"></div>
+        </div>
+
+        <div class="loot-sub-intro">
+          <span id="lblEScMonTitle" class="loot-sub-intro-title"></span>
+          <span id="hlpEScMon" class="loot-sub-intro-hint"></span>
+        </div>
+
+        <div class="exc-masonry-cols" id="excScalingBody">
+          <div class="exc-col" id="excScalingLeft"></div>
+          <div class="exc-col" id="excScalingRight">
+            <div id="excScalingBossSlot"></div>
+            <div class="card loot-card" id="excSourcesCard">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico" data-exc-ico="sources" aria-hidden="true"></span>
+                <div>
+                  <h3 id="lblEScSrcTitle"></h3>
+                </div>
+              </div>
+            </div>
+            <div class="loot-param-list">
+              <div class="exc-param-row" data-exc-row="eScAffixPct">
+                <div class="loot-param-info">
+                  <label id="lblEScAffixPct" for="eScAffixPct" class="loot-param-lbl"></label>
+                  <div id="hlpEScAffixPct" class="loot-rule-hint"></div>
+                </div>
+                <div class="exc-param-ctrl">
+                  <input type="range" class="lg-slider" data-erange="eScAffixPct" min="0" max="500" step="1" value="0">
+                  <input type="number" class="input-sm exc-num" min="0" max="500" step="0.01" id="eScAffixPct" value="0">
+                  <span class="loot-param-unit">%</span>
+                  <span class="loot-param-base" data-ebase="eScAffixPct"></span>
+                  <button type="button" class="btn sm loot-row-reset" data-ereset="eScAffixPct" hidden>↺</button>
+                </div>
+              </div>
+              <div class="exc-param-row exc-param-checks">
+                <div class="loot-param-info">
+                  <label id="lblEScWrScale" for="eScWrScale" class="loot-param-lbl"></label>
+                  <div id="hlpEScWrScale" class="loot-rule-hint"></div>
+                </div>
+                <div class="exc-param-ctrl-auto">
+                  <input type="checkbox" class="bs-toggle" id="eScWrScale">
+                </div>
+              </div>
+              <div id="excSourceMultGrid" class="exc-src-mult-list"></div>
+            </div>
+          </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="panelLootGenerator" class="bs-page hidden" data-view="lootgenerator">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <div class="studio-title-line">
+              <h2 class="bs-page-title" data-sim-text="title"></h2>
+              <span class="sim-tag" id="simStatus" role="status"></span>
+            </div>
+            <div class="bs-page-sub" data-sim-text="intro"></div>
+          </div>
+          <div class="bs-page-actions">
+            <label class="sim-check"><input type="checkbox" class="bs-toggle" id="simDraft" checked><span data-sim-text="useDraft"></span></label>
+            <button type="submit" form="simForm" class="btn primary" id="simRun"></button>
+          </div>
+        </div>
+      </div>
+      <div class="sim-layout">
+        <form id="simForm" class="card loot-card sim-form" novalidate>
+          <div class="loot-card-heading">
+            <div class="loot-card-head-main">
+              <span class="loot-group-ico" data-loot-ico="sim" aria-hidden="true"></span>
+              <h3 data-sim-text="parameters"></h3>
+            </div>
+          </div>
+          <div class="sim-fields">
+            <label class="sim-wide"><span data-sim-text="source"></span><select id="simSource"></select></label>
+            <label class="sim-wide hidden" id="simBossField"><span data-sim-text="boss"></span><select id="simBoss"></select></label>
+            <label><span data-sim-text="rolls"></span><input type="number" id="simRolls" min="1" max="1000" step="1" value="50"></label>
+            <label><span data-sim-text="level"></span><input type="number" id="simLevel" min="1" max="100" step="1" value="83"></label>
+            <label><span data-sim-text="tier"></span><input type="number" id="simTier" min="0" max="17" step="1" value="16"></label>
+            <label><span data-sim-text="character"></span><input type="number" id="simCharacter" min="1" max="120" step="1" value="90"></label>
+            <label><span data-sim-text="areaQuantity"></span><input type="number" id="simAreaQ" min="0" max="1000" step="1" value="0"></label>
+            <label><span data-sim-text="areaRarity"></span><input type="number" id="simAreaR" min="0" max="5000" step="1" value="0"></label>
+            <label><span data-sim-text="playerQuantity"></span><input type="number" id="simPlayerQ" min="0" max="1000" step="1" value="0"></label>
+            <label><span data-sim-text="playerRarity"></span><input type="number" id="simPlayerR" min="0" max="5000" step="1" value="0"></label>
+            <label id="simAffixField"><span data-sim-text="affixes"></span><input type="number" id="simAffixes" min="0" max="12" step="1" value="4"></label>
+            <label><span data-sim-text="seed"></span><input type="number" id="simSeed" min="0" max="2147483647" step="1"></label>
+          </div>
+          <div id="simOptions" class="sim-extra-block">
+            <div class="sim-extra-title" data-sim-text="options"></div>
+            <div class="sim-fields">
+              <label class="sim-wide"><span data-sim-text="areaId"></span><input type="text" id="simAreaId" maxlength="160" placeholder="MapWorldsBeach"></label>
+              <label class="sim-wide"><span data-sim-text="danger"></span><input type="text" id="simDanger" maxlength="160"></label>
+            </div>
+          </div>
+          <div class="sim-help" id="simHint"></div>
+        </form>
+        <div class="sim-output">
+          <div id="simEmpty" class="card sim-empty">
+            <svg viewBox="0 0 76 76" width="72" height="72" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+              <path d="M38 6 66 22 66 54 38 70 10 54 10 22Z" fill="currentColor" fill-opacity=".05"/>
+              <path d="m10 22 28 16 28-16M38 38v32M38 6 24 30l14 23 14-23Z" opacity=".68"/>
+              <path d="M16 8v10M11 13h10M61 57v14m-7-7h14" stroke-width="2.5"/>
+            </svg>
+            <h3 data-sim-text="empty"></h3>
+            <p data-sim-text="emptyHelp"></p>
+          </div>
+          <div id="simResult" class="hidden">
+            <div class="sim-metrics" id="simMetrics"></div>
+            <div class="card sim-table-card">
+              <div class="sim-toolbar">
+                <div class="loot-search-wrap sim-search-wrap">
+                  <svg class="loot-search-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.5 12.5l4.5 4.5"/></svg>
+                  <input type="text" id="simSearch" class="loot-search" autocomplete="off">
+                </div>
+                <select id="simFilter"></select>
+                <button type="button" class="btn sm" id="simUseSeed"></button>
+              </div>
+              <div id="simSeries"></div>
+              <div class="sim-scroll">
+                <table class="sim-table">
+                  <thead><tr>
+                    <th data-sim-text="item"></th><th data-sim-text="kind"></th><th data-sim-text="ilvl"></th>
+                    <th data-sim-text="effects"></th><th data-sim-text="stacks"></th><th data-sim-text="units"></th>
+                  </tr></thead>
+                  <tbody id="simRows"></tbody>
+                </table>
+              </div>
+              <div class="sim-footer">
+                <span id="simRange"></span>
+                <button type="button" class="btn sm" id="simPrev" data-sim-text="prev"></button>
+                <button type="button" class="btn sm" id="simNext" data-sim-text="next"></button>
+              </div>
+            </div>
+          </div>
+          <div class="card loot-card sim-info">
+            <div class="loot-card-heading">
+              <div class="loot-card-head-main">
+                <span class="loot-group-ico" data-loot-ico="info" aria-hidden="true"></span>
+                <h3 data-sim-text="model"></h3>
+              </div>
+            </div>
+            <div class="sim-info-body">
+              <p data-sim-text="included"></p>
+              <p data-sim-text="outside"></p>
+              <p data-sim-text="draftScope"></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="panelGamba" data-page="gamba" class="bs-page hidden">
+    <div class="bs-page-header">
+      <div class="bs-page-header-top">
+        <div>
+          <h2 class="bs-page-title" id="lblGambaPageTitle"></h2>
+          <div class="bs-page-sub" id="lblGambaPageSub"></div>
+        </div>
+        <div class="bs-page-actions">
+          <div class="preset-bar" id="presetBarGamba"></div>
+          <button class="btn primary" id="btnSaveGamba"></button>
+          <button class="btn danger" id="btnResetGamba"></button>
+        </div>
+      </div>
+      <div class="bs-subtabs">
+        <button class="subtab active" data-gsub="chance" id="gSubChance"></button>
+        <button class="subtab" data-gsub="ancient" id="gSubAncient"></button>
+        <button class="subtab" data-gsub="voidborn" id="gSubVoidborn"></button>
+        <button class="subtab" data-gsub="stacked" id="gSubStacked"></button>
+      </div>
+    </div>
+
+    <!-- SUB 1: ORB OF CHANCE -->
+    <div id="gambaSubChance" class="bs-page">
+      <div class="gamba-top-grid">
+        <div class="card">
+          <div class="gamba-card-head">
+            <div>
+              <h3 id="lblGChanceTitle" class="gamba-card-title"></h3>
+              <div id="hlpGChanceDesc" class="gamba-card-sub"></div>
+            </div>
+            <button type="button" class="btn sm" id="btnGChanceCopyLoot"></button>
+          </div>
+
+          <div class="gamba-settings-grid">
+            <div class="field">
+              <label id="lblGChanceBasePct"></label>
+              <input type="number" step="0.001" min="0" max="100" id="gChanceBasePct" value="0.4">
+              <small id="hlpGChanceBasePct"></small>
+            </div>
+            <div class="field">
+              <label id="lblGChanceWeightMode"></label>
+              <label class="chk-label gamba-chk-inline">
+                <input type="checkbox" class="bs-toggle" id="gChanceUseLoot">
+                <span id="lblGChanceUseLoot"></span>
+              </label>
+              <small id="hlpGChanceUseLoot"></small>
+            </div>
+            <div class="field">
+              <label id="lblGChanceTier"></label>
+              <div class="field-inline">
+                <span class="g-op">≤</span>
+                <input type="number" step="0.000001" min="0" max="1" id="gChanceTierThresh" value="0.02">
+                <span class="g-op">×</span>
+                <input type="number" step="0.001" min="0" max="10000" id="gChanceTierMult" value="1">
+              </div>
+              <div class="chip-row" id="gChanceTierChips"></div>
+              <div class="tier-preview" id="gChanceTierPreview"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="gamba-card-head">
+            <h3 id="lblGChanceSimTitle" class="gamba-card-title"></h3>
+            <button type="button" class="btn gamba-sim-run" id="btnGChanceSimRun"></button>
+          </div>
+          <div class="gamba-sim-grid">
+            <div class="field">
+              <label id="lblGChanceSimBaseFilter"></label>
+              <input type="text" id="gChanceSimBaseSearch" placeholder="">
+            </div>
+            <div class="field">
+              <label id="lblGChanceSimBase"></label>
+              <select id="gChanceSimBase"></select>
+            </div>
+            <div class="field">
+              <label id="lblGChanceSimTarget"></label>
+              <select id="gChanceSimTarget"></select>
+            </div>
+          </div>
+          <div id="gChanceSimOut" class="gamba-sim-out"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="gamba-card-head">
+          <div>
+            <h3 id="lblGChanceListTitle" class="gamba-card-title"></h3>
+            <div id="hlpGChanceList" class="gamba-card-sub"></div>
+          </div>
+          <span id="gChanceCountInfo" class="gamba-count-info"></span>
+        </div>
+        <div class="gamba-list-toolbar">
+          <input id="gChanceSearch" class="search-box gamba-search-input" type="text" placeholder="">
+          <select id="gChanceSort">
+            <option value="rare" class="g-opt-rare"></option>
+            <option value="common" class="g-opt-common"></option>
+            <option value="alpha" class="g-opt-alpha"></option>
+            <option value="modified" class="g-opt-mod"></option>
+          </select>
+          <label class="chk-label">
+            <input type="checkbox" id="gChanceOnlyMod">
+            <span class="g-lbl-onlymod"></span>
+          </label>
+        </div>
+        <div id="gChanceList" class="gamba-table-wrap"></div>
+      </div>
+    </div>
+
+    <!-- SUB 2: ANCIENT ORB -->
+    <div id="gambaSubAncient" class="bs-page hidden">
+      <div class="gamba-top-grid">
+        <div class="card">
+          <div class="gamba-card-head">
+            <div>
+              <h3 id="lblGAncientTitle" class="gamba-card-title"></h3>
+              <div id="hlpGAncientDesc" class="gamba-card-sub"></div>
+            </div>
+            <button type="button" class="btn sm" id="btnGAncientCopyLoot"></button>
+          </div>
+
+          <div class="gamba-settings-grid">
+            <div class="field">
+              <label id="lblGAncientWeightMode"></label>
+              <label class="chk-label gamba-chk-inline">
+                <input type="checkbox" class="bs-toggle" id="gAncientUseLoot">
+                <span id="lblGAncientUseLoot"></span>
+              </label>
+              <small id="hlpGAncientUseLoot"></small>
+            </div>
+            <div class="field">
+              <label id="lblGAncientTier"></label>
+              <div class="field-inline">
+                <span class="g-op">≤</span>
+                <input type="number" step="0.000001" min="0" max="1" id="gAncientTierThresh" value="0.02">
+                <span class="g-op">×</span>
+                <input type="number" step="0.001" min="0" max="10000" id="gAncientTierMult" value="1">
+              </div>
+              <div class="chip-row" id="gAncientTierChips"></div>
+              <div class="tier-preview" id="gAncientTierPreview"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="gamba-card-head">
+            <h3 id="lblGAncientSimTitle" class="gamba-card-title"></h3>
+            <button type="button" class="btn gamba-sim-run" id="btnGAncientSimRun"></button>
+          </div>
+          <div class="gamba-sim-grid gamba-ancient-fields">
+            <div class="field">
+              <label id="lblGAncientSimGroup"></label>
+              <select id="gAncientSimGroup"></select>
+            </div>
+            <div class="field">
+              <label id="lblGAncientSimIlvl"></label>
+              <input type="number" min="1" max="100" step="1" id="gAncientSimIlvl" value="84">
+            </div>
+            <div class="field">
+              <label for="gAncientSimSource" id="lblGAncientSimSource"></label>
+              <input type="text" id="gAncientSimSource" list="gAncientTargetDatalist" autocomplete="off">
+            </div>
+            <div class="field">
+              <label id="lblGAncientSimTarget"></label>
+              <input type="text" id="gAncientSimTarget" list="gAncientTargetDatalist" placeholder="">
+              <datalist id="gAncientTargetDatalist"></datalist>
+            </div>
+          </div>
+          <div id="gAncientSimOut" class="gamba-sim-out"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="gamba-card-head">
+          <div>
+            <h3 id="lblGAncientListTitle" class="gamba-card-title"></h3>
+            <div id="hlpGAncientList" class="gamba-card-sub"></div>
+          </div>
+          <span id="gAncientCountInfo" class="gamba-count-info"></span>
+        </div>
+        <div class="gamba-list-toolbar">
+          <input id="gAncientSearch" class="search-box gamba-search-input" type="text" placeholder="">
+          <select id="gAncientSort">
+            <option value="rare" class="g-opt-rare"></option>
+            <option value="common" class="g-opt-common"></option>
+            <option value="alpha" class="g-opt-alpha"></option>
+            <option value="modified" class="g-opt-mod"></option>
+          </select>
+          <label class="chk-label">
+            <input type="checkbox" id="gAncientOnlyMod">
+            <span class="g-lbl-onlymod"></span>
+          </label>
+        </div>
+        <div id="gAncientList" class="gamba-table-wrap"></div>
+      </div>
+    </div>
+
+    <!-- SUB 3: VOIDBORN RELIQUARY KEY -->
+    <div id="gambaSubVoidborn" class="bs-page hidden">
+      <div class="gamba-top-grid">
+        <div class="card">
+          <div class="gamba-card-head">
+            <div>
+              <h3 id="lblGVoidbornTitle" class="gamba-card-title"></h3>
+              <div id="hlpGVoidbornDesc" class="gamba-card-sub"></div>
+            </div>
+            <div class="gamba-card-actions">
+              <button type="button" class="btn sm" id="btnGVoidbornCopyLoot"></button>
+              <label class="chk-label gamba-chk-strong">
+                <input type="checkbox" class="bs-toggle" id="gVoidbornEnabled">
+                <span id="lblGVoidbornEnabled"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="gamba-ctrl-body" id="gVoidbornCtrlBody">
+            <div class="field gamba-single-field">
+              <label id="lblGVoidbornTier"></label>
+              <div class="field-inline">
+                <span class="g-op">≤</span>
+                <input type="number" step="0.000001" min="0" max="100" id="gVoidbornTierThresh" value="0.05">
+                <span class="g-op">×</span>
+                <input type="number" step="0.001" min="0" max="10000" id="gVoidbornTierMult" value="1">
+              </div>
+              <div class="chip-row" id="gVoidbornTierChips"></div>
+              <div class="tier-preview" id="gVoidbornTierPreview"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="gamba-card-head">
+            <h3 id="lblGVoidbornSimTitle" class="gamba-card-title"></h3>
+            <button type="button" class="btn gamba-sim-run" id="btnGVoidbornSimRun"></button>
+          </div>
+          <div class="field gamba-sim-target">
+            <label id="lblGVoidbornSimTarget"></label>
+            <input type="text" id="gVoidbornSimTarget" list="gVoidbornTargetDatalist" placeholder="">
+            <datalist id="gVoidbornTargetDatalist"></datalist>
+          </div>
+          <div id="gVoidbornSimOut" class="gamba-sim-out"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="gamba-card-head">
+          <div>
+            <h3 id="lblGVoidbornListTitle" class="gamba-card-title"></h3>
+            <div id="hlpGVoidbornList" class="gamba-card-sub"></div>
+          </div>
+          <span id="gVoidbornCountInfo" class="gamba-count-info"></span>
+        </div>
+        <div class="gamba-list-toolbar">
+          <input id="gVoidbornSearch" class="search-box gamba-search-input" type="text" placeholder="">
+          <select id="gVoidbornSort">
+            <option value="rare" class="g-opt-rare"></option>
+            <option value="common" class="g-opt-common"></option>
+            <option value="alpha" class="g-opt-alpha"></option>
+            <option value="modified" class="g-opt-mod"></option>
+          </select>
+          <label class="chk-label">
+            <input type="checkbox" id="gVoidbornOnlyMod">
+            <span class="g-lbl-onlymod"></span>
+          </label>
+        </div>
+        <div id="gVoidbornList" class="gamba-table-wrap"></div>
+      </div>
+    </div>
+
+    <!-- SUB 4: STACKED DECK -->
+    <div id="gambaSubStacked" class="bs-page hidden">
+      <div class="gamba-top-grid">
+        <div class="card">
+          <div class="gamba-card-head">
+            <div>
+              <h3 id="lblGStackedTitle" class="gamba-card-title"></h3>
+              <div id="hlpGStackedDesc" class="gamba-card-sub"></div>
+            </div>
+            <div class="gamba-card-actions">
+              <button type="button" class="btn sm" id="btnGStackedCopyLoot"></button>
+              <label class="chk-label gamba-chk-strong">
+                <input type="checkbox" class="bs-toggle" id="gStackedEnabled">
+                <span id="lblGStackedEnabled"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="gamba-settings-grid gamba-ctrl-body" id="gStackedCtrlBody">
+            <div class="field">
+              <label id="lblGStackedWeightMode"></label>
+              <label class="chk-label gamba-chk-inline">
+                <input type="checkbox" class="bs-toggle" id="gStackedUseLoot">
+                <span id="lblGStackedUseLoot"></span>
+              </label>
+              <small id="hlpGStackedUseLoot"></small>
+            </div>
+            <div class="field">
+              <label id="lblGStackedTier"></label>
+              <div class="field-inline">
+                <span class="g-op">≤</span>
+                <input type="number" step="0.000001" min="0" max="100000" id="gStackedTierThresh" value="100">
+                <span class="g-op">×</span>
+                <input type="number" step="0.001" min="0" max="10000" id="gStackedTierMult" value="1">
+              </div>
+              <div class="chip-row" id="gStackedTierChips"></div>
+              <div class="tier-preview" id="gStackedTierPreview"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="gamba-card-head">
+            <h3 id="lblGStackedSimTitle" class="gamba-card-title"></h3>
+            <button type="button" class="btn gamba-sim-run" id="btnGStackedSimRun"></button>
+          </div>
+          <div class="field gamba-sim-target">
+            <label id="lblGStackedSimTarget"></label>
+            <input type="text" id="gStackedSimTarget" list="gStackedTargetDatalist" placeholder="">
+            <datalist id="gStackedTargetDatalist"></datalist>
+          </div>
+          <div id="gStackedSimOut" class="gamba-sim-out"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="gamba-card-head">
+          <div>
+            <h3 id="lblGStackedListTitle" class="gamba-card-title"></h3>
+            <div id="hlpGStackedList" class="gamba-card-sub"></div>
+          </div>
+          <span id="gStackedCountInfo" class="gamba-count-info"></span>
+        </div>
+        <div class="gamba-list-toolbar">
+          <input id="gStackedSearch" class="search-box gamba-search-input" type="text" placeholder="">
+          <select id="gStackedSort">
+            <option value="rare" class="g-opt-rare"></option>
+            <option value="common" class="g-opt-common"></option>
+            <option value="alpha" class="g-opt-alpha"></option>
+            <option value="modified" class="g-opt-mod"></option>
+          </select>
+          <label class="chk-label">
+            <input type="checkbox" id="gStackedOnlyMod">
+            <span class="g-lbl-onlymod"></span>
+          </label>
+        </div>
+        <div id="gStackedList" class="gamba-table-wrap"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="panelAccess" data-page="access" class="bs-page hidden">
+    <div class="bs-page-header">
+      <div class="bs-page-header-top">
+        <div>
+          <h2 class="bs-page-title" id="lblAccessPageTitle"></h2>
+          <div class="bs-page-sub" id="lblAccessPageSub"></div>
+        </div>
+        <div class="bs-page-actions">
+          <button type="button" class="btn primary" id="btnSaveAccess"></button>
+          <button type="button" class="btn danger" id="btnResetAccess"></button>
+        </div>
+      </div>
+      <div class="bs-subtabs">
+        <button type="button" class="subtab active" data-asub="firewall" id="aSubBtnFirewall"></button>
+        <button type="button" class="subtab" data-asub="web" id="aSubBtnWeb"></button>
+        <button type="button" class="subtab" data-asub="connect" id="aSubBtnConnect"></button>
+        <button type="button" class="subtab" data-asub="stash" id="aSubBtnStash"></button>
+      </div>
+    </div>
+
+    <!-- SUBTAB 1: ADMINS & COMMANDS -->
+    <div id="aSubFirewall" class="bs-page">
+      <div class="card">
+        <h3 id="lblAFwTitle" class="studio-section-heading"></h3>
+        <label class="chk-label" style="margin-bottom:6px">
+          <input type="checkbox" class="bs-toggle" id="aFirewallEnabled">
+          <strong id="lblAFwEnabled"></strong>
+        </label>
+        <div id="hlpAFw" class="studio-explainer"></div>
+        <div id="aEmptyAdminsWarnBox" class="warn-banner hidden" style="margin-top:10px">
+          <div id="aEmptyAdminsWarnText"></div>
+          <label class="chk-label" style="margin-top:8px">
+            <input type="checkbox" id="aAllowEmptyAdmins">
+            <span id="lblAAllowEmpty"></span>
+          </label>
+        </div>
+        <div class="field" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
+          <label for="aRespecAccess" id="lblARespecAccess" style="font-weight:600;color:var(--accent)"></label>
+          <select id="aRespecAccess" style="max-width:420px;margin-top:4px">
+            <option value="off" id="optARespecOff"></option>
+            <option value="admins" id="optARespecAdmins"></option>
+            <option value="all" id="optARespecAll"></option>
+          </select>
+          <div id="hlpARespecAccess" class="studio-explainer" style="margin-top:6px"></div>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3 id="lblAAdminsTitle" class="studio-section-heading"></h3>
+          <div id="hlpAAdmins" class="studio-explainer spaced"></div>
+          <div style="display:flex;gap:8px;margin-bottom:10px">
+            <input type="text" id="aAdminInput" style="flex:1" placeholder="">
+            <button type="button" class="btn-sm primary" id="btnAAddAdmin"></button>
+          </div>
+          <div id="aAdminChips" class="danger-mod-list" style="margin-bottom:12px"></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+            <span id="lblAAuthDbTitle" style="font-size:12px;color:var(--muted);font-weight:600"></span>
+            <button type="button" class="btn-sm" id="btnARefreshDb"></button>
+          </div>
+          <div id="aAuthDbAccounts" class="chip-row"></div>
+        </div>
+
+        <div class="card">
+          <h3 id="lblAModeTitle" class="studio-section-heading"></h3>
+          <select id="aFirewallMode" style="width:100%;margin-bottom:6px">
+            <option value="whitelist" id="optAModeWl"></option>
+            <option value="blacklist" id="optAModeBl"></option>
+          </select>
+          <div id="hlpAFirewallMode" class="studio-explainer spaced"></div>
+          <div style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+            <input type="text" id="aCmdInput" style="flex:1;min-width:160px" placeholder="">
+            <button type="button" class="btn-sm primary" id="btnAAddCmd"></button>
+            <button type="button" class="btn-sm" id="btnAResetCmdList"></button>
+          </div>
+          <div id="aCmdChips" class="danger-mod-list"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+          <h3 id="lblALogTitle" style="margin:0;font-size:14.5px;color:var(--accent)"></h3>
+          <div style="display:flex;gap:6px">
+            <button type="button" class="btn-sm" id="btnARefreshLog"></button>
+            <button type="button" class="btn-sm danger" id="btnAClearLog"></button>
+          </div>
+        </div>
+        <div class="audit-log-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th id="thATime"></th>
+                <th id="thAAcc"></th>
+                <th id="thAChar"></th>
+                <th id="thACmd"></th>
+                <th id="thAStatus"></th>
+              </tr>
+            </thead>
+            <tbody id="aAuditLogBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" id="aRevisionsCard">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
+          <h3 id="lblARevTitle" style="margin:0;font-size:14.5px;color:var(--accent)"></h3>
+          <button type="button" class="btn-sm" id="btnARefreshRevisions"></button>
+        </div>
+        <div id="hlpARev" class="studio-explainer spaced"></div>
+        <div class="audit-log-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th id="thARevTime"></th>
+                <th id="thARevSection"></th>
+                <th id="thARevEdits"></th>
+                <th id="thARevAction"></th>
+              </tr>
+            </thead>
+            <tbody id="aRevisionsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUBTAB 2: WEB ACCESS & PORTAL -->
+    <div id="aSubWeb" class="bs-page hidden">
+      <div class="grid-2">
+        <div class="card">
+          <h3 id="lblANetTitle" class="studio-section-heading"></h3>
+          <div id="aNetStatusBanner" class="ok-banner" style="margin-bottom:8px"></div>
+          <div id="aPortalNetStatusBanner" class="ok-banner" style="margin-bottom:10px"></div>
+          <label class="chk-label" style="margin-bottom:6px">
+            <input type="checkbox" class="bs-toggle" id="aListenExternal">
+            <strong id="lblAListenExternal"></strong>
+          </label>
+          <div id="hlpAListenExternal" class="studio-explainer"></div>
+          <div id="aNetshBox" class="warn-banner hidden" style="margin-top:10px">
+            <div id="aNetshWarnText" style="margin-bottom:6px"></div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <pre class="code-block" id="aNetshCmd" style="flex:1"></pre>
+              <button type="button" class="btn-sm" id="btnACopyNetsh"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+            <h3 id="lblAPassTitle" style="margin:0;font-size:14.5px;color:var(--accent)"></h3>
+            <span id="aPassStatus" class="badge"></span>
+          </div>
+          <div class="grid-2" style="margin-bottom:10px">
+            <input type="password" id="aNewPassword" autocomplete="new-password" placeholder="">
+            <input type="password" id="aConfirmPassword" autocomplete="new-password" placeholder="">
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+            <button type="button" class="btn primary" id="btnASetPassword"></button>
+            <button type="button" class="btn danger hidden" id="btnAClearPassword"></button>
+          </div>
+          <label class="chk-label" style="margin-bottom:4px">
+            <input type="checkbox" class="bs-toggle" id="aBypassLocal">
+            <strong id="lblABypassLocal"></strong>
+          </label>
+          <div id="hlpABypassLocal" class="studio-explainer"></div>
+          <div id="aBypassPortholeWarn" class="warn-banner hidden" style="margin-top:8px"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div>
+            <h3 id="lblAPortalTitle" style="margin:0;font-size:14.5px;color:var(--accent)"></h3>
+            <div id="hlpAPortal" class="studio-explainer"></div>
+          </div>
+          <button type="button" class="btn primary" id="btnAOpenPortal"></button>
+        </div>
+        <div class="grid-2" style="margin-bottom:12px;align-items:end">
+          <div>
+            <label class="chk-label" style="margin-bottom:4px">
+              <input type="checkbox" class="bs-toggle" id="aPortalPortEnabled">
+              <strong id="lblAPortalPortEnabled"></strong>
+            </label>
+            <div id="hlpAPortalPort" class="studio-explainer"></div>
+          </div>
+          <div class="field">
+            <label for="aPortalPort" id="lblAPortalPortNum"></label>
+            <input type="number" id="aPortalPort" min="1024" max="65535" step="1" value="7076">
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="aPortalTitle" id="lblAPortalName"></label>
+            <input type="text" id="aPortalTitle">
+          </div>
+          <div class="field">
+            <label for="aPortalWelcome" id="lblAPortalWelcome"></label>
+            <input type="text" id="aPortalWelcome" placeholder="">
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUBTAB 3: FRIENDS CONNECTION -->
+    <div id="aSubConnect" class="bs-page hidden">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div>
+            <h3 id="lblAConnTitle" style="margin:0;font-size:14.5px;color:var(--accent)"></h3>
+            <div id="hlpAConn" class="studio-explainer"></div>
+          </div>
+          <button type="button" class="btn primary" id="btnACopyFullGuide"></button>
+        </div>
+
+        <div class="bs-subtabs" style="margin-bottom:14px">
+          <button type="button" class="subtab active" data-cmode="porthole" id="aConnModePorthole"></button>
+          <button type="button" class="subtab" data-cmode="vpn" id="aConnModeVpn"></button>
+        </div>
+
+        <!-- PORTHOLE MODE -->
+        <div id="aConnPortholePane" class="bs-page">
+          <div id="aPortholeNote" class="ok-banner"></div>
+          <div class="grid-2">
+            <div class="card" style="background:var(--panel2)">
+              <h4 id="lblAPortholeShareTitle" style="margin:0 0 8px;font-size:13.5px;color:var(--ok)"></h4>
+              <table>
+                <thead>
+                  <tr><th id="thAPSharePort"></th><th id="thAPShareRole"></th></tr>
+                </thead>
+                <tbody id="aPortholeShareBody"></tbody>
+              </table>
+            </div>
+            <div class="card" style="background:var(--panel2)">
+              <h4 id="lblAPortholeBlockTitle" style="margin:0 0 8px;font-size:13.5px;color:var(--danger)"></h4>
+              <table>
+                <thead>
+                  <tr><th id="thAPBlockPort"></th><th id="thAPBlockRole"></th></tr>
+                </thead>
+                <tbody id="aPortholeBlockBody"></tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <strong id="lblAPortholePortal" style="font-size:13px;color:var(--accent)"></strong>
+              <button type="button" class="btn-sm" id="btnACopyPortholePortal"></button>
+            </div>
+            <pre class="code-block" id="aPortholePortalCode"></pre>
+          </div>
+          <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <strong id="lblAPortholeLaunch" style="font-size:13px;color:var(--accent)"></strong>
+              <button type="button" class="btn-sm" id="btnACopyPortholeLaunch"></button>
+            </div>
+            <pre class="code-block" id="aPortholeLaunchCode"></pre>
+          </div>
+        </div>
+
+        <!-- VPN / LAN MODE -->
+        <div id="aConnVpnPane" class="bs-page hidden">
+          <div class="field" style="max-width:420px;margin-bottom:4px">
+            <label for="aHostIp" id="lblAHostIp"></label>
+            <input type="text" id="aHostIp" placeholder="">
+          </div>
+          <div id="aDetectedIps" class="chip-row" style="margin-bottom:6px"></div>
+
+          <div class="bs-page">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                <strong id="lblAConnPortal" style="font-size:13px;color:var(--accent)"></strong>
+                <button type="button" class="btn-sm" id="btnACopyPortal"></button>
+              </div>
+              <pre class="code-block" id="aConnPortalCode"></pre>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                <strong id="lblAConnLaunch" style="font-size:13px;color:var(--accent)"></strong>
+                <button type="button" class="btn-sm" id="btnACopyLaunch"></button>
+              </div>
+              <pre class="code-block" id="aConnLaunchCode"></pre>
+            </div>
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                <strong id="lblAConnConf" style="font-size:13px;color:var(--accent)"></strong>
+                <button type="button" class="btn-sm" id="btnACopyConf"></button>
+              </div>
+              <pre class="code-block" id="aConnConfCode"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUBTAB 4: STASH TABS (ADMIN ONLY) -->
+    <div id="aSubStash" class="bs-page hidden">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <div>
+            <h3 id="lblAStashTargetTitle" style="margin:0;font-size:14.5px;color:var(--accent)"></h3>
+            <div id="hlpAStashTarget" class="studio-explainer"></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span id="aStashOnlineBadge" class="badge hidden"></span>
+            <button type="button" class="btn-sm" id="btnAStashRefresh"></button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label id="lblAStashAccount" for="aStashAccount" style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px"></label>
+            <select id="aStashAccount" style="width:100%"></select>
+          </div>
+          <div>
+            <label id="lblAStashLeague" for="aStashLeague" style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px"></label>
+            <select id="aStashLeague" style="width:100%"></select>
+          </div>
+        </div>
+        <div id="aStashTargetNote" class="warn-banner hidden" style="margin-top:10px"></div>
+      </div>
+
+      <div class="card">
+        <h3 id="lblAStashGrantTitle" class="studio-section-heading"></h3>
+        <div id="hlpAStashGrant" class="studio-explainer spaced"></div>
+
+        <div style="font-size:12px;color:var(--muted);font-weight:600;margin-bottom:6px" id="lblAStashQuickTitle"></div>
+        <div class="stash-quick-row">
+          <button type="button" class="btn-sm" id="btnAStashQuickQuad"></button>
+          <button type="button" class="btn-sm" id="btnAStashQuickPremium"></button>
+          <button type="button" class="btn-sm" id="btnAStashQuickNormal4"></button>
+          <button type="button" class="btn-sm" id="btnAStashQuickCurrency"></button>
+          <button type="button" class="btn-sm" id="btnAStashQuickMap"></button>
+        </div>
+
+        <div class="stash-form-grid">
+          <div>
+            <label id="lblAStashType" for="aStashType" style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px"></label>
+            <select id="aStashType" style="width:100%"></select>
+          </div>
+          <div>
+            <label id="lblAStashCount" for="aStashCount" style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px"></label>
+            <input type="number" id="aStashCount" min="1" max="20" value="1" style="width:100%">
+          </div>
+          <div>
+            <label id="lblAStashName" for="aStashName" style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px"></label>
+            <input type="text" id="aStashName" maxlength="48" placeholder="" style="width:100%">
+          </div>
+          <div>
+            <button type="button" class="btn primary" id="btnAStashGrant" style="width:100%"></button>
+          </div>
+        </div>
+
+        <div style="margin-top:12px">
+          <div id="lblAStashColor" style="font-size:12px;color:var(--muted);margin-bottom:6px"></div>
+          <div id="aStashColorChips" class="stash-color-row"></div>
+        </div>
+
+        <div id="aStashResultBanner" class="ok-banner hidden" style="margin-top:12px"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+          <h3 id="lblAStashListTitle" style="margin:0;font-size:14.5px;color:var(--accent)"></h3>
+          <div id="aStashSummaryBadges" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"></div>
+        </div>
+        <div id="aStashEmptyNote" class="studio-empty-note"></div>
+        <div id="aStashTableWrap" class="hidden" style="overflow-x:auto">
+          <table class="stat-table" style="width:100%">
+            <thead>
+              <tr>
+                <th style="width:48px" id="thAStashNum"></th>
+                <th style="width:44px" id="thAStashColor"></th>
+                <th id="thAStashName"></th>
+                <th id="thAStashType"></th>
+                <th style="width:140px;text-align:right" id="thAStashItems"></th>
+              </tr>
+            </thead>
+            <tbody id="aStashTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="panelCosmetics" data-page="cosmetics" class="bs-page hidden">
+    <div class="bs-page-header">
+      <div class="bs-page-header-top">
+        <div>
+          <h2 class="bs-page-title" id="lblCosmPageTitle"></h2>
+          <div class="bs-page-sub" id="lblCosmPageSub"></div>
+        </div>
+        <div class="bs-page-actions">
+          <div class="preset-bar" id="presetBarCosmetics"></div>
+          <button type="button" class="btn primary" id="btnSaveCosmetics"></button>
+          <button type="button" class="btn danger" id="btnResetCosmetics"></button>
+        </div>
+      </div>
+      <div class="bs-subtabs">
+        <button type="button" class="subtab active" data-csub="drops" id="cSubBtnDrops"></button>
+        <button type="button" class="subtab" data-csub="pets" id="cSubBtnPets"></button>
+        <button type="button" class="subtab" data-csub="collection" id="cSubBtnCollection"></button>
+      </div>
+    </div>
+
+    <!-- SUBTAB 1: COSMETIC DROPS -->
+    <div id="cosmSubDrops" class="bs-page">
+      <div class="card" id="cDropsCard">
+        <div class="cosm-card-head">
+          <div>
+            <h3 id="lblCDropsTitle" class="cosm-card-title"></h3>
+            <div id="hlpCDropsDesc" class="cosm-card-desc"></div>
+          </div>
+          <label class="chk-label cosm-master-toggle">
+            <input type="checkbox" class="bs-toggle" id="cDropsEnabled">
+            <span id="lblCDropsEnabled"></span>
+          </label>
+        </div>
+
+        <div id="cDropsCardBody" class="cosm-ctrl-body">
+          <div class="grid-3">
+            <div class="field">
+              <label id="lblCDropMode"></label>
+              <select id="cDropMode">
+                <option value="hybrid" id="optCDropHybrid"></option>
+                <option value="target" id="optCDropTarget"></option>
+                <option value="box" id="optCDropBox"></option>
+              </select>
+              <small id="hlpCDropMode"></small>
+            </div>
+            <div class="field" id="cPriceStrengthField">
+              <label id="lblCPriceStrength"></label>
+              <input type="number" min="0" max="5" step="0.01" id="cPriceStrength" value="1">
+              <small id="hlpCPriceStrength"></small>
+            </div>
+            <div class="field" id="cLeagueMultField">
+              <label id="lblCLeagueMult"></label>
+              <input type="number" min="0.05" max="50" step="0.01" id="cLeagueMult" value="3">
+              <small id="hlpCLeagueMult"></small>
+            </div>
+          </div>
+
+          <div class="cosm-flag-row">
+            <label class="chk-label"><input type="checkbox" id="cScaleIiq"><span id="lblCScaleIiq"></span></label>
+            <label class="chk-label"><input type="checkbox" id="cPriceWeights"><span id="lblCPriceWeights"></span></label>
+            <label class="chk-label"><input type="checkbox" id="cBoxHideouts"><span id="lblCBoxHideouts"></span></label>
+            <label class="chk-label"><input type="checkbox" id="cNoticeChat"><span id="lblCNoticeChat"></span></label>
+            <label class="chk-label"><input type="checkbox" id="cNoticeInGame"><span id="lblCNoticeInGame"></span></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Chances 1 in N grid -->
+      <div class="card cosm-ctrl-body" id="cChancesCard">
+        <div class="cosm-chances-head">
+          <div>
+            <h3 id="lblCChancesTitle" class="cosm-card-title cosm-card-title-mb"></h3>
+            <div id="hlpCChances" class="cosm-card-desc cosm-card-desc-mb"></div>
+          </div>
+          <div class="cosm-chances-legend" aria-hidden="true">
+            <span id="thCSrcType" class="cosm-leg-src"></span>
+            <span id="thCTargetOneIn" class="cosm-leg-pill"></span>
+            <span id="thCBoxOneIn" class="cosm-leg-pill"></span>
+          </div>
+        </div>
+        <div id="cChancesBody" class="cosm-chances-grid"></div>
+      </div>
+
+      <!-- First-Pet Boost -->
+      <div class="card cosm-ctrl-body" id="cFpbCard">
+        <div class="cosm-card-head">
+          <div>
+            <h3 id="lblCFirstPetTitle" class="cosm-card-title"></h3>
+            <div id="hlpCFirstPet" class="cosm-card-desc"></div>
+          </div>
+          <label class="chk-label cosm-master-toggle">
+            <input type="checkbox" class="bs-toggle" id="cFpbEnabled">
+            <span id="lblCFpbEnabled"></span>
+          </label>
+        </div>
+        <div class="grid-4 cosm-ctrl-body" id="cFpbFields">
+          <div class="field">
+            <label id="lblCFpbTarget"></label>
+            <input type="number" step="1" min="1" max="20" id="cFpbTarget" value="1">
+          </div>
+          <div class="field">
+            <label id="lblCFpbBoss"></label>
+            <input type="number" step="1" min="0" max="100000" id="cFpbBoss" value="15">
+          </div>
+          <div class="field">
+            <label id="lblCFpbRare"></label>
+            <input type="number" step="1" min="0" max="100000" id="cFpbRare" value="80">
+          </div>
+          <div class="field">
+            <label id="lblCFpbBox"></label>
+            <input type="number" step="1" min="0" max="100000" id="cFpbBox" value="20">
+          </div>
+        </div>
+      </div>
+
+      <!-- Copies & Ownership -->
+      <div class="card cosm-ctrl-body" id="cCopiesCard">
+        <h3 id="lblCCopiesTitle" class="cosm-card-title cosm-card-title-mb-lg"></h3>
+        <div class="grid-4">
+          <div class="field"><label id="lblCCopyDef"></label><input type="number" min="1" max="127" id="cCopyDef" value="1"></div>
+          <div class="field"><label id="lblCCopyPet"></label><input type="number" min="1" max="127" id="cCopyPet" value="2"></div>
+          <div class="field"><label id="lblCCopyWep"></label><input type="number" min="1" max="127" id="cCopyWep" value="2"></div>
+          <div class="field"><label id="lblCCopyInv"></label><input type="number" min="1" max="127" id="cCopyInv" value="5"></div>
+        </div>
+        <div class="grid-3 cosm-mt-10">
+          <div class="field"><label id="lblCDecMin"></label><input type="number" min="1" max="127" id="cDecMin" value="1"></div>
+          <div class="field"><label id="lblCDecMax"></label><input type="number" min="1" max="127" id="cDecMax" value="5"></div>
+          <div class="field"><label id="lblCCopyNonStack"></label><input type="number" min="1" max="127" id="cCopyNonStack" value="1"></div>
+        </div>
+        <div class="cosm-flag-row">
+          <label class="chk-label"><input type="checkbox" id="cLockBoughtHo"><span id="lblCLockBoughtHo"></span></label>
+          <label class="chk-label"><input type="checkbox" id="cLockFoundHo"><span id="lblCLockFoundHo"></span></label>
+          <label class="chk-label"><input type="checkbox" id="cLockDeco"><span id="lblCLockDeco"></span></label>
+          <label class="chk-label"><input type="checkbox" id="cKeepShop"><span id="lblCKeepShop"></span></label>
+          <label class="chk-label"><input type="checkbox" id="cAllowBoxes"><span id="lblCAllowBoxes"></span></label>
+        </div>
+        <div class="field cosm-mt-12">
+          <label id="lblCAlwaysOwned"></label>
+          <input type="text" id="cAlwaysOwned" placeholder="">
+          <small id="hlpCAlwaysOwned"></small>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUBTAB 2: PETS & AUTO-LOOT -->
+    <div id="cosmSubPets" class="bs-page hidden">
+      <div class="card" id="cPetsCard">
+        <div class="cosm-card-head">
+          <div>
+            <h3 id="lblCPetsTitle" class="cosm-card-title"></h3>
+            <div id="hlpCPetsDesc" class="cosm-card-desc"></div>
+          </div>
+          <label class="chk-label cosm-master-toggle">
+            <input type="checkbox" class="bs-toggle" id="cPetsEnabled">
+            <span id="lblCPetsEnabled"></span>
+          </label>
+        </div>
+
+        <div id="cPetsCardBody" class="cosm-ctrl-body">
+          <div class="grid-3">
+            <div class="field">
+              <label id="lblCProgMode"></label>
+              <select id="cProgMode">
+                <option value="tiered" id="optCProgTiered"></option>
+                <option value="free" id="optCProgFree"></option>
+              </select>
+            </div>
+            <div class="field">
+              <label id="lblCPickupMode"></label>
+              <select id="cPickupMode">
+                <option value="walk" id="optCPickupWalk"></option>
+                <option value="instant" id="optCPickupInstant"></option>
+              </select>
+            </div>
+            <div class="field cosm-ctrl-body" id="cThemBonusField">
+              <label id="lblCThematicBonus"></label>
+              <div class="field-inline cosm-bonus-inline">
+                <div class="cosm-bonus-pair">
+                  <label class="cosm-inline-lbl" for="cThemRangePct" id="lblCThemRangeShort"></label>
+                  <input type="number" min="0" max="200" step="0.1" id="cThemRangePct" value="25">
+                </div>
+                <div class="cosm-bonus-pair">
+                  <label class="cosm-inline-lbl" for="cThemSpeedPct" id="lblCThemSpeedShort"></label>
+                  <input type="number" min="0" max="300" step="0.1" id="cThemSpeedPct" value="35">
+                </div>
+              </div>
+              <small id="hlpCThematicBonus"></small>
+            </div>
+          </div>
+
+          <div class="cosm-flag-row">
+            <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cParallelDual"><span id="lblCParallelDual"></span></label>
+            <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cThematicOn"><span id="lblCThematicOn"></span></label>
+            <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cIgnoreScrolls"><span id="lblCIgnoreScrolls"></span></label>
+            <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cAllowPlayerInstant"><span id="lblCAllowPlayerInstant"></span></label>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tiered Table 0..4 -->
+      <div class="card cosm-ctrl-body" id="cTiersCard">
+        <h3 id="lblCTiersTitle" class="cosm-card-title cosm-card-title-mb"></h3>
+        <div id="hlpCTiers" class="cosm-card-desc cosm-card-desc-mb"></div>
+        <div id="cPetTierDist" class="pet-tier-dist" aria-live="polite"></div>
+        <div class="cosm-table-wrap">
+          <table class="loot-table cosm-tiers-table">
+            <thead>
+              <tr>
+                <th id="thCTier"></th>
+                <th id="thCMinVal"></th>
+                <th id="thCMinPets"></th>
+                <th id="thCRange"></th>
+                <th id="thCSpeed"></th>
+                <th id="thCInst"></th>
+                <th id="thCCats"></th>
+              </tr>
+            </thead>
+            <tbody id="cTiersBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Free Mode Card -->
+      <div class="card cosm-ctrl-body hidden" id="cFreeModeCard">
+        <h3 id="lblCFreeTitle" class="cosm-card-title cosm-card-title-mb-lg"></h3>
+        <div class="grid-3">
+          <div class="field"><label id="lblCFreeRange"></label><input type="number" min="5" max="120" id="cFreeRange" value="60"></div>
+          <div class="field"><label id="lblCFreeSpeed"></label><input type="number" min="0.25" max="10" step="0.01" id="cFreeSpeed" value="2.5"></div>
+          <div class="field cosm-center-field">
+            <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cFreeInstant"><span id="lblCFreeInstant"></span></label>
+          </div>
+        </div>
+        <div class="cosm-sub-label" id="lblCFreeCats"></div>
+        <div id="cFreeCatsGrid" class="cosm-free-cats"></div>
+      </div>
+    </div>
+
+    <!-- SUBTAB 3: ACCOUNT COLLECTION (ADMIN) -->
+    <div id="cosmSubCollection" class="bs-page hidden">
+      <div class="card">
+        <div class="cosm-acc-toolbar">
+          <div class="cosm-acc-select-group">
+            <label id="lblCAccSelect" for="cAccSelect" class="cosm-acc-label"></label>
+            <select id="cAccSelect"></select>
+            <button type="button" class="btn-sm" id="btnCRefreshAccs"></button>
+          </div>
+          <div class="cosm-acc-actions">
+            <button type="button" class="btn primary" id="btnCGrantAll"></button>
+            <button type="button" class="btn danger" id="btnCResetAcc"></button>
+          </div>
+        </div>
+
+        <div class="cosm-access-note" id="cAccessNote" role="status"></div>
+        <div id="cAccKpiGrid" class="calc-grid cosm-kpi-grid"></div>
+
+        <div class="cosm-col-filters">
+          <input type="text" id="cColSearch" class="search-box cosm-col-search" placeholder="">
+          <select id="cColFilter">
+            <option value="all" id="optCFiltAll"></option>
+            <option value="pets" id="optCFiltPets"></option>
+            <option value="owned" id="optCFiltOwned"></option>
+            <option value="missing" id="optCFiltMissing"></option>
+            <option value="hideouts" id="optCFiltHideouts"></option>
+          </select>
+          <select id="cColSource">
+            <option value="" id="optCSrcAll"></option>
+            <option value="bosses" id="optCSrcBosses"></option>
+            <option value="leagues" id="optCSrcLeagues"></option>
+            <option value="maps" id="optCSrcMaps"></option>
+          </select>
+          <select id="cColPetTier">
+            <option value="" id="optCPetTierAll"></option>
+            <option value="1" id="optCPetTier1"></option>
+            <option value="2" id="optCPetTier2"></option>
+            <option value="3" id="optCPetTier3"></option>
+            <option value="4" id="optCPetTier4"></option>
+          </select>
+          <span id="cColCountInfo" class="cosm-count-info"></span>
+        </div>
+
+        <div class="cosm-table-wrap">
+          <table class="awk-table cosm-col-table">
+            <thead>
+              <tr>
+                <th id="thCColName"></th>
+                <th id="thCColKind"></th>
+                <th id="thCColSource"></th>
+                <th id="thCColVal"></th>
+                <th id="thCColStatus"></th>
+                <th id="thCColAction" class="cosm-col-action-th"></th>
+              </tr>
+            </thead>
+            <tbody id="cColBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="panelCrafting" data-page="crafting" class="bs-page hidden">
+    <div class="bs-page-header">
+      <div class="bs-page-header-top">
+        <div>
+          <h2 class="bs-page-title" id="lblCraftPageTitle"></h2>
+          <div class="bs-page-sub" id="lblCraftPageSub"></div>
+        </div>
+        <div class="bs-page-actions">
+          <div class="preset-bar" id="presetBarCrafting"></div>
+          <button type="button" class="btn primary" id="btnSaveCraft"></button>
+          <button type="button" class="btn danger" id="btnResetCraft"></button>
+        </div>
+      </div>
+      <div class="bs-subtabs">
+        <button type="button" class="subtab active" data-csub="vaal" id="cSubVaal"></button>
+        <button type="button" class="subtab" data-csub="synthesis" id="cSubSynth"></button>
+        <button type="button" class="subtab" data-csub="pools" id="cSubPools"></button>
+        <button type="button" class="subtab" data-csub="bench" id="cSubBench"></button>
+        <button type="button" class="subtab" data-csub="simulator" id="cSubSim"></button>
+      </div>
+    </div>
+
+    <!-- SUB 1: VAAL CORRUPTIONS -->
+    <div id="craftSubVaal" class="bs-page">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+          <div>
+            <h3 id="lblCVaalTitle" style="margin:0;font-size:15px;color:var(--accent)"></h3>
+            <div id="hlpCVaalDesc" style="font-size:12px;color:var(--muted);margin-top:2px"></div>
+          </div>
+          <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
+            <label class="chk-label" style="font-weight:600">
+              <input type="checkbox" class="bs-toggle" id="cVaalEnabled">
+              <span id="lblCVaalEnabled"></span>
+            </label>
+            <label class="chk-label" id="cVaalDropsWrap">
+              <input type="checkbox" class="bs-toggle" id="cVaalDrops">
+              <span id="lblCVaalDrops"></span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2" id="cVaalWeightsGrid">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 id="lblCVaalEqTitle" style="margin:0;font-size:14px;color:var(--accent)"></h3>
+            <span id="cVaalEqNorm" class="badge"></span>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label id="lblCVEqNone"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqNone" value="25"></div>
+            <div class="field"><label id="lblCVEqWhite"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqWhite" value="25"></div>
+            <div class="field"><label id="lblCVEqImp"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqImp" value="25"></div>
+            <div class="field"><label id="lblCVEqBrick"></label><input type="number" step="0.01" min="0" max="10000" id="cVEqBrick" value="25"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 id="lblCVaalJwTitle" style="margin:0;font-size:14px;color:var(--accent)"></h3>
+            <span id="cVaalJwNorm" class="badge"></span>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label id="lblCVJwNone"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwNone" value="25"></div>
+            <div class="field"><label id="lblCVJwImp"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwImp" value="25"></div>
+            <div class="field"><label id="lblCVJwBrick"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwBrick" value="25"></div>
+            <div class="field"><label id="lblCVJwUniq"></label><input type="number" step="0.01" min="0" max="10000" id="cVJwUniq" value="25"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 id="lblCVaalGmTitle" style="margin:0;font-size:14px;color:var(--accent)"></h3>
+            <span id="cVaalGmNorm" class="badge"></span>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label id="lblCVGmNone"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmNone" value="25"></div>
+            <div class="field"><label id="lblCVGmLvl"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmLvl" value="25"></div>
+            <div class="field"><label id="lblCVGmQual"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmQual" value="25"></div>
+            <div class="field"><label id="lblCVGmVaal"></label><input type="number" step="0.01" min="0" max="10000" id="cVGmVaal" value="25"></div>
+            <div class="field"><label id="lblCVGmLvlUp"></label><input type="number" step="0.01" min="0" max="100" id="cVGmLvlUp" value="50"></div>
+            <div class="field"><label id="lblCVGmQualUp"></label><input type="number" step="0.01" min="0" max="100" id="cVGmQualUp" value="50"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 id="lblCVaalDcTitle" style="margin:0;font-size:14px;color:var(--accent)"></h3>
+            <span id="cVaalDcNorm" class="badge"></span>
+          </div>
+          <div class="grid-2">
+            <div class="field"><label id="lblCVDcTwo"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcTwo" value="25"></div>
+            <div class="field"><label id="lblCVDcWhite"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcWhite" value="25"></div>
+            <div class="field"><label id="lblCVDcRare"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcRare" value="25"></div>
+            <div class="field"><label id="lblCVDcDestroy"></label><input type="number" step="0.01" min="0" max="10000" id="cVDcDestroy" value="25"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+          <div>
+            <h3 id="lblCVaalPoolTitle" style="margin:0;font-size:15px;color:var(--accent)"></h3>
+            <div id="hlpCVaalPool" style="font-size:12px;color:var(--muted);margin-top:2px"></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn primary" id="btnVaalOpenInjector"></button>
+            <button type="button" class="btn" id="btnVaalQuickCharms"></button>
+            <button type="button" class="btn" id="btnVaalOpenNative"></button>
+          </div>
+        </div>
+        <h4 id="lblCVaalInjListTitle" style="margin:10px 0 6px;font-size:13px;color:var(--text)"></h4>
+        <div id="cVaalInjectedList"></div>
+        <h4 id="lblCVaalOvListTitle" style="margin:14px 0 6px;font-size:13px;color:var(--text)"></h4>
+        <div id="cVaalOverridesList"></div>
+      </div>
+    </div>
+
+    <!-- SUB 2: SYNTHESIS (1-3 IMPLICITS) -->
+    <div id="craftSubSynth" class="bs-page hidden">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px">
+          <div>
+            <h3 id="lblCSynthTitle" style="margin:0;font-size:15px;color:var(--accent)"></h3>
+            <div id="hlpCSynthDesc" style="font-size:12px;color:var(--muted);margin-top:2px"></div>
+          </div>
+          <label class="chk-label" style="font-weight:600">
+            <input type="checkbox" class="bs-toggle" id="cSynthEnabled">
+            <span id="lblCSynthEnabled"></span>
+          </label>
+        </div>
+
+        <div id="cSynthSettingsBody">
+          <div class="grid-3">
+            <div class="field">
+              <label id="lblCSynthMinLvl"></label>
+              <input type="number" min="1" max="100" step="1" id="cSynthMinAreaLvl" value="68">
+            </div>
+            <div class="field" id="cSynthUniqField">
+              <label id="lblCSynthUniq"></label>
+              <div class="field-inline">
+                <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cSynthAllowUniques"><span id="lblCSynthUniqOn"></span></label>
+                <input type="number" min="0" max="100" step="0.001" id="cSynthUniqueChancePct" value="1" style="max-width:90px">
+              </div>
+            </div>
+            <div class="field">
+              <label id="lblCSynthKeep"></label>
+              <label class="chk-label" style="margin-top:6px">
+                <input type="checkbox" class="bs-toggle" id="cSynthKeepAffixes" checked>
+                <span id="hlpCSynthKeep"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="grid-3" style="margin-top:12px">
+            <div class="field">
+              <label id="lblCSynthReroll"></label>
+              <label class="chk-label" style="margin-top:6px">
+                <input type="checkbox" class="bs-toggle" id="cSynthAllowReroll">
+                <span id="hlpCSynthReroll"></span>
+              </label>
+            </div>
+            <div class="field" id="cSynthRerollCurField">
+              <label id="lblCSynthRerollCur"></label>
+              <select id="cSynthRerollCur">
+                <option value="Metadata/Items/Currency/CurrencyRerollRare">Chaos Orb</option>
+                <option value="Metadata/Items/Currency/CurrencyUpgradeMagicToRare">Regal Orb</option>
+                <option value="Metadata/Items/Currency/CurrencyRemoveMod">Orb of Annulment</option>
+                <option value="Metadata/Items/Currency/CurrencyAddModToRare">Exalted Orb</option>
+                <option value="Metadata/Items/Currency/CurrencyModValues">Divine Orb</option>
+              </select>
+            </div>
+            <div class="field" id="cSynthRerollCostField">
+              <label id="lblCSynthRerollCost"></label>
+              <input type="number" min="1" max="1000" step="1" id="cSynthRerollCost" value="5">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2" id="cSynthRatesGrid">
+        <div class="card">
+          <h3 id="lblCSynthSrcTitle" style="margin:0 0 10px;font-size:14px;color:var(--accent)"></h3>
+          <div class="grid-2">
+            <div class="field"><label id="lblCSrcNormal"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcNormal" value="0.05"></div>
+            <div class="field"><label id="lblCSrcMagic"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcMagic" value="0.15"></div>
+            <div class="field"><label id="lblCSrcRare"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcRare" value="0.6"></div>
+            <div class="field"><label id="lblCSrcUnique"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcUnique" value="2"></div>
+            <div class="field"><label id="lblCSrcMapBoss"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcMapBoss" value="5"></div>
+            <div class="field"><label id="lblCSrcSynthBoss"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcSynthBoss" value="100"></div>
+            <div class="field"><label id="lblCSrcChest"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcChest" value="0.25"></div>
+            <div class="field"><label id="lblCSrcStrongbox"></label><input type="number" step="0.001" min="0" max="100" id="cSSrcStrongbox" value="1.5"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <h3 id="lblCSynthCntTitle" style="margin:0;font-size:14px;color:var(--accent)"></h3>
+            <span id="cSynthCntNorm" class="badge"></span>
+          </div>
+          <div class="grid-3">
+            <div class="field"><label id="lblCSCnt1"></label><input type="number" step="0.01" min="0" max="10000" id="cSCnt1" value="70"></div>
+            <div class="field"><label id="lblCSCnt2"></label><input type="number" step="0.01" min="0" max="10000" id="cSCnt2" value="25"></div>
+            <div class="field"><label id="lblCSCnt3"></label><input type="number" step="0.01" min="0" max="10000" id="cSCnt3" value="5"></div>
+          </div>
+          <div id="hlpCSynthCnt" style="font-size:12px;color:var(--muted);margin-top:10px"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+          <div>
+            <h3 id="lblCSynthPoolTitle" style="margin:0;font-size:15px;color:var(--accent)"></h3>
+            <div id="hlpCSynthPool" style="font-size:12px;color:var(--muted);margin-top:2px"></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="btn primary" id="btnSynthOpenInjector"></button>
+          </div>
+        </div>
+        <h4 id="lblCSynthInjListTitle" style="margin:8px 0 6px;font-size:13px;color:var(--text)"></h4>
+        <div id="cSynthInjectedList"></div>
+        <h4 id="lblCSynthOvListTitle" style="margin:14px 0 6px;font-size:13px;color:var(--text)"></h4>
+        <div id="cSynthOverridesList"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <h3 id="lblCSynthBrowseTitle" style="margin:0;font-size:15px;color:var(--accent)"></h3>
+          <span id="cSynthBrowseCount" class="badge craft-count-badge"></span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <input type="text" id="cSynthSearchInput" class="search-box" style="flex:1;min-width:220px;margin:0" placeholder="">
+          <select id="cSynthTagFilter" style="min-width:180px"></select>
+        </div>
+        <div id="cSynthNativeList"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
+          <button type="button" class="btn-sm" id="cSynthPrevPage">←</button>
+          <span id="cSynthPageInfo" style="font-size:12px;color:var(--muted)"></span>
+          <button type="button" class="btn-sm" id="cSynthNextPage">→</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUB 3: CRAFTING POOLS (INFLUENCES / ESSENCES / FOSSILS / AFFIXES) -->
+    <div id="craftSubPools" class="bs-page hidden">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px">
+          <div>
+            <h3 id="lblCPoolsTitle" style="margin:0;font-size:15px;color:var(--accent)"></h3>
+            <div id="hlpCPoolsDesc" style="font-size:12px;color:var(--muted);margin-top:2px"></div>
+          </div>
+          <label class="chk-label" style="font-weight:600">
+            <input type="checkbox" class="bs-toggle" id="cPoolsEnabled">
+            <span id="lblCPoolsEnabled"></span>
+          </label>
+        </div>
+
+        <div class="grid-4" id="cPoolsControlsGrid">
+          <div class="field">
+            <label id="lblCPoolsInfMult"></label>
+            <input type="number" step="0.001" min="0" max="100" id="cPoolsInfMult" value="1">
+          </div>
+          <div class="field">
+            <label id="lblCPoolsDelveMult"></label>
+            <input type="number" step="0.001" min="0" max="100" id="cPoolsDelveMult" value="1">
+          </div>
+          <div class="field">
+            <label id="lblCPoolsHighMult"></label>
+            <input type="number" step="0.001" min="0" max="100" id="cPoolsHighMult" value="1">
+          </div>
+          <div class="field">
+            <label id="lblCPoolsHighLvl"></label>
+            <input type="number" step="1" min="1" max="100" id="cPoolsHighLvl" value="72">
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+          <button type="button" class="btn-sm" id="btnPoolsPresetInf2"></button>
+          <button type="button" class="btn-sm" id="btnPoolsPresetT12"></button>
+          <button type="button" class="btn primary" id="btnPoolsOpenEditor"></button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 id="lblCPoolsRulesTitle" style="margin:0 0 8px;font-size:14px;color:var(--accent)"></h3>
+        <div id="cPoolsRulesList"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+          <h3 id="lblCPoolsBrowseTitle" style="margin:0;font-size:15px;color:var(--accent)"></h3>
+          <span id="cPoolsBrowseCount" class="badge craft-count-badge"></span>
+        </div>
+        <div class="filters" id="cPoolsSourceFilters"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <input type="text" id="cPoolsSearchInput" class="search-box" style="flex:1;min-width:220px;margin:0" placeholder="">
+          <select id="cPoolsTagFilter" style="min-width:180px"></select>
+        </div>
+        <div id="cPoolsBrowseList"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
+          <button type="button" class="btn-sm" id="cPoolsPrevPage">←</button>
+          <span id="cPoolsPageInfo" style="font-size:12px;color:var(--muted)"></span>
+          <button type="button" class="btn-sm" id="cPoolsNextPage">→</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUB 4: CRAFTING BENCH -->
+    <div id="craftSubBench" class="bs-page hidden">
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px">
+          <div>
+            <h3 id="lblCBenchTitle" style="margin:0;font-size:15px;color:var(--accent)"></h3>
+            <div id="hlpCBenchDesc" style="font-size:12px;color:var(--muted);margin-top:2px"></div>
+          </div>
+          <label class="chk-label" style="font-weight:600">
+            <input type="checkbox" class="bs-toggle" id="cBenchEnabled">
+            <span id="lblCBenchEnabled"></span>
+          </label>
+        </div>
+
+        <div class="grid-2" id="cBenchControlsGrid">
+          <div class="field">
+            <label id="lblCBenchUnlock"></label>
+            <label class="chk-label" style="margin-top:6px">
+              <input type="checkbox" class="bs-toggle" id="cBenchUnlockAll">
+              <span id="hlpCBenchUnlock"></span>
+            </label>
+          </div>
+          <div class="field">
+            <label id="lblCBenchMult"></label>
+            <input type="number" step="0.001" min="0.1" max="10" id="cBenchRollMult" value="1">
+            <small id="hlpCBenchMult"></small>
+          </div>
+        </div>
+
+        <div id="cBenchHonestNote" style="margin-top:12px;padding:10px 12px;border-radius:8px;border:1px solid var(--border-hi);background:var(--panel2);font-size:12px;color:var(--muted)"></div>
+      </div>
+
+      <div class="card">
+        <h3 id="lblCBenchOvTitle" style="margin:0 0 8px;font-size:14px;color:var(--accent)"></h3>
+        <div id="cBenchOverridesList"></div>
+      </div>
+
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <h3 id="lblCBenchBrowseTitle" style="margin:0;font-size:15px;color:var(--accent)"></h3>
+          <span id="cBenchBrowseCount" class="badge craft-count-badge"></span>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
+          <input type="text" id="cBenchSearchInput" class="search-box" style="flex:1;min-width:220px;margin:0" placeholder="">
+        </div>
+        <div id="cBenchNativeList"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">
+          <button type="button" class="btn-sm" id="cBenchPrevPage">←</button>
+          <span id="cBenchPageInfo" style="font-size:12px;color:var(--muted)"></span>
+          <button type="button" class="btn-sm" id="cBenchNextPage">→</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUB 5: DRY-RUN SIMULATOR -->
+    <div id="craftSubSim" class="bs-page hidden">
+      <div class="card">
+        <h3 id="lblCSimTitle" style="margin:0 0 10px;font-size:15px;color:var(--accent)"></h3>
+        <div class="craft-sim-grid" id="cSimFormGrid">
+          <div class="field">
+            <label id="lblCSimMode"></label>
+            <select id="cSimMode">
+              <option value="vaal" id="optCSimVaal"></option>
+              <option value="double_corrupt" id="optCSimDouble"></option>
+              <option value="synthesis" id="optCSimSynth"></option>
+              <option value="craft_roll" id="optCSimCraft"></option>
+            </select>
+          </div>
+          <div class="field">
+            <label id="lblCSimCat"></label>
+            <select id="cSimCategory"></select>
+          </div>
+          <div class="field hidden" id="cSimInfluenceWrap">
+            <label id="lblCSimInf"></label>
+            <select id="cSimInfluence">
+              <option value="none">None</option>
+              <option value="shaper">Shaper</option>
+              <option value="elder">Elder</option>
+              <option value="crusader">Crusader</option>
+              <option value="redeemer">Redeemer</option>
+              <option value="hunter">Hunter</option>
+              <option value="warlord">Warlord</option>
+            </select>
+          </div>
+          <div class="field">
+            <label id="lblCSimIlvl"></label>
+            <input type="number" min="1" max="100" step="1" id="cSimIlvl" value="84">
+          </div>
+          <div class="field">
+            <label id="lblCSimCount"></label>
+            <div class="field-inline">
+              <input type="number" min="10" max="5000" step="1" id="cSimCount" value="500">
+              <button type="button" class="btn-sm" data-csimcnt="100">100</button>
+              <button type="button" class="btn-sm" data-csimcnt="500">500</button>
+              <button type="button" class="btn-sm" data-csimcnt="2000">2000</button>
+            </div>
+          </div>
+        </div>
+        <div style="margin-top:12px;display:flex;justify-content:flex-end">
+          <button type="button" class="btn primary" id="btnRunCraftSim"></button>
+        </div>
+      </div>
+
+      <div id="cSimResults" class="card hidden"></div>
+    </div>
+  </section>
+
+  <section id="panelLeagues" data-page="leagues" class="bs-page hidden">
+    <div class="bs-page-header">
+      <div class="bs-page-header-top">
+        <div>
+          <div class="lg-title-row">
+            <h2 class="bs-page-title" id="lblLgPageTitle"></h2>
+            <span id="lgActiveBadge" class="badge"></span>
+          </div>
+          <div class="bs-page-sub" id="lblLgPageSub"></div>
+        </div>
+        <div class="bs-page-actions">
+          <div class="preset-bar" id="presetBarLeagues"></div>
+          <button type="button" class="btn primary" id="btnSaveLeagues"></button>
+          <button type="button" class="btn danger" id="btnResetLeagues"></button>
+        </div>
+      </div>
+      <div class="bs-subtabs" id="lgSubtabs">
+        <button type="button" class="subtab active" data-lgsub="maps_core" id="lgSubBtnMapsCore"></button>
+        <button type="button" class="subtab" data-lgsub="leagues" id="lgSubBtnLeagues"></button>
+        <button type="button" class="subtab" data-lgsub="endgame" id="lgSubBtnEndgame"></button>
+        <button type="button" class="subtab" data-lgsub="custom" id="lgSubBtnCustom"></button>
+      </div>
+    </div>
+
+    <div class="card lg-master-card">
+      <div class="lg-master-row">
+        <div>
+          <label class="chk-label lg-master-lbl">
+            <input type="checkbox" class="bs-toggle" id="lgEnabled">
+            <span id="lblLgEnabled"></span>
+          </label>
+          <div id="lgMasterHint" class="lg-master-hint"></div>
+        </div>
+        <div>
+          <label class="chk-label lg-nonatlas-lbl">
+            <input type="checkbox" class="bs-toggle" id="lgNonAtlas">
+            <span id="lblLgNonAtlas"></span>
+          </label>
+          <div id="hlpLgNonAtlas" class="lg-nonatlas-hint"></div>
+        </div>
+      </div>
+      <div class="lg-quick-row">
+        <span id="lblLgQuick" class="lg-quick-lbl"></span>
+        <button type="button" class="btn-sm" id="btnLgQuickCoop"></button>
+        <button type="button" class="btn-sm" id="btnLgQuickAbundance"></button>
+        <button type="button" class="btn-sm danger" id="btnLgQuickClear"></button>
+      </div>
+    </div>
+
+    <div class="card lg-filters" id="lgFilterBar">
+      <div class="lg-search-wrap">
+        <svg class="lg-search-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg>
+        <input type="search" id="lgLeagueFilter" class="lg-search" placeholder="">
+      </div>
+      <label class="chk-label lg-only-changed">
+        <input type="checkbox" class="bs-toggle" id="lgOnlyChanged">
+        <span id="lblLgOnlyChanged"></span>
+      </label>
+    </div>
+
+    <!-- SUB 1: MAPS & CORE ENCOUNTERS -->
+    <div id="lgSubMapsCore" class="bs-page">
+      <div id="lgMapsCoreGrid" class="lg-grid"></div>
+    </div>
+
+    <!-- SUB 2: MAP LEAGUES -->
+    <div id="lgSubLeagues" class="bs-page hidden">
+      <div id="lgLeaguesGrid" class="lg-grid"></div>
+    </div>
+
+    <!-- SUB 3: ENDGAME (DELVE / SETTLERS) -->
+    <div id="lgSubEndgame" class="bs-page hidden">
+      <div id="lgEndgameGrid" class="lg-grid"></div>
+      <div class="card lg-endgame-note">
+        <h3 id="lblLgEndgameNoteTitle" class="lg-endgame-title"></h3>
+        <div id="lblLgEndgameNoteBody" class="lg-endgame-body"></div>
+      </div>
+    </div>
+
+    <!-- SUB 4: CUSTOM MAP STATS -->
+    <div id="lgSubCustom" class="bs-page hidden">
+      <div class="card">
+        <h3 id="lblLgCustomTitle" class="lg-custom-title"></h3>
+        <div id="lblLgCustomSub" class="lg-custom-sub"></div>
+        <div class="lg-custom-add-row">
+          <input type="text" id="lgCustomSearch" class="search-box lg-custom-search" placeholder="">
+          <input type="number" min="-100000" max="100000" step="1" id="lgCustomVal" class="lg-custom-val" value="10" placeholder="">
+          <input type="text" id="lgCustomComment" class="lg-custom-comment" placeholder="">
+        </div>
+        <div id="lgCustomSearchResults" class="lg-custom-results"></div>
+      </div>
+
+      <div class="card">
+        <div id="lgCustomEmpty" class="lg-custom-empty"></div>
+        <table>
+          <thead>
+            <tr>
+              <th id="thLgCustomStat"></th>
+              <th id="thLgCustomVal"></th>
+              <th id="thLgCustomNote"></th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="lgCustomBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="panelDifficulty" data-page="difficulty" class="bs-page hidden">
+    <div class="bs-page-header">
+      <div class="bs-page-header-top">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h2 class="bs-page-title" id="lblDcPageTitle"></h2>
+            <span id="dcActiveBadge" class="badge"></span>
+          </div>
+          <div class="bs-page-sub" id="lblDcPageSub"></div>
+        </div>
+        <div class="bs-page-actions">
+          <div class="preset-bar" id="presetBarDifficulty"></div>
+          <button type="button" class="btn primary" id="btnSaveDifficulty"></button>
+          <button type="button" class="btn danger" id="btnResetDifficulty"></button>
+        </div>
+      </div>
+      <div class="bs-subtabs">
+      <button type="button" class="bs-subtab active" data-sub="monsters" id="dcSubBtnMonsters"></button>
+      <button type="button" class="bs-subtab" data-sub="private_league" id="dcSubBtnPrivate"></button>
+      </div>
+    </div>
+
+    <div id="dcPaneMonsters" class="bs-page"></div>
+    <div id="dcPanePrivate" class="bs-page hidden"></div>
+  </section>
+  <section id="panelChallenges" data-page="challenges" class="bs-page hidden">
+    <div class="bs-page-header">
+      <div class="bs-page-header-top">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <h2 class="bs-page-title" id="lblChPageTitle"></h2>
+            <span id="chActiveBadge" class="badge"></span>
+          </div>
+          <div class="bs-page-sub" id="lblChPageSub"></div>
+        </div>
+        <div class="bs-page-actions">
+          <div class="preset-bar hidden" id="presetBarChallenges"></div>
+          <div class="preset-bar" id="presetBarLadder"></div>
+          <button type="button" class="btn primary" id="btnSaveChallenges"></button>
+          <button type="button" class="btn danger" id="btnResetChallenges"></button>
+        </div>
+      </div>
+      <div class="bs-subtabs">
+      <button type="button" class="bs-subtab active" data-sub="ladder" id="chSubBtnLadder"></button>
+      <button type="button" class="bs-subtab" data-sub="builder" id="chSubBtnBuilder"></button>
+      <button type="button" class="bs-subtab" data-sub="milestones" id="chSubBtnMilestones"></button>
+      <button type="button" class="bs-subtab" data-sub="players" id="chSubBtnPlayers"></button>
+      <button type="button" class="bs-subtab" data-sub="stats" id="chSubBtnStats"></button>
+      </div>
+    </div>
+
+    <div id="chContent"></div>
+  </section>
+
+  <section id="groupCampaign" data-page="campaign" class="bs-page hidden">
+    <nav class="view-switch">
+      <button type="button" class="view-btn active" data-open="campaign" data-label="campaignGeneralTab" aria-controls="panelCampaign"></button>
+      <button type="button" class="view-btn" data-open="skipcampaign" data-label="tabSkipCampaign" aria-controls="panelSkipCampaign"></button>
+      <button type="button" class="view-btn" data-open="fastcampaign" data-label="tabFastCampaign" aria-controls="panelFastCampaign"></button>
+    </nav>
+    <div id="panelCampaign" class="bs-page" data-view="campaign">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <div class="studio-title-line">
+              <h2 class="bs-page-title" id="lblCampaignTitle"></h2>
+              <span id="campaignActiveBadge" class="badge"></span>
+            </div>
+            <div class="bs-page-sub" id="lblCampaignSub"></div>
+          </div>
+          <div class="bs-page-actions">
+            <div class="preset-bar" id="presetBarCampaign"></div>
+            <button type="button" class="btn primary" id="btnSaveCampaign"></button>
+            <button type="button" class="btn danger" id="btnResetCampaign"></button>
+          </div>
+        </div>
+        <div class="bs-subtabs">
+          <button type="button" class="bs-subtab active" data-sub="campaign" id="dcSubBtnCampaign"></button>
+          <button type="button" class="bs-subtab" data-sub="paragon" id="dcSubBtnParagon"></button>
+        </div>
+      </div>
+      <div id="dcPaneCampaign" class="bs-page"></div>
+      <div id="dcPaneParagon" class="bs-page hidden"></div>
+    </div>
+    <div id="panelSkipCampaign" class="bs-page hidden" data-view="skipcampaign">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <h2 class="bs-page-title" id="lblScPageTitle"></h2>
+            <div class="bs-page-sub" id="lblScPageSub"></div>
+          </div>
+          <div class="bs-page-actions">
+            <div class="preset-bar" id="presetBarSkipCampaign"></div>
+            <button type="button" class="btn primary" id="btnScSave"></button>
+            <button type="button" class="btn danger" id="btnScReset"></button>
+          </div>
+        </div>
+        <div id="scMetaBadges" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <h3 id="lblScSecGeneral" class="studio-section-heading"></h3>
+        <div class="grid-3 sc-settings">
+          <div class="field">
+            <label class="chk-label" style="margin-top:4px">
+              <input type="checkbox" class="bs-toggle" id="scEnabled">
+              <span id="lblScEnabled"></span>
+            </label>
+            <small id="hlpScEnabled"></small>
+          </div>
+          <div class="field">
+            <label id="lblScLevel" for="scTargetLevel"></label>
+            <input type="number" min="1" max="100" step="1" id="scTargetLevel" value="68">
+            <small id="hlpScLevel"></small>
+          </div>
+          <div class="field">
+            <label id="lblScGold" for="scStartingGold"></label>
+            <input type="number" min="0" max="2000000000" step="1" id="scStartingGold" value="1000000">
+            <small id="hlpScGold"></small>
+          </div>
+          <div class="field">
+            <label id="lblScRefund" for="scRefundPoints"></label>
+            <input type="number" min="0" max="500" step="1" id="scRefundPoints" value="20">
+            <small id="hlpScRefund"></small>
+          </div>
+          <div class="field">
+            <label id="lblScAscPts" for="scAscendancyPoints"></label>
+            <select id="scAscendancyPoints">
+              <option value="0"></option>
+              <option value="2"></option>
+              <option value="4"></option>
+              <option value="6" selected></option>
+              <option value="8"></option>
+            </select>
+            <small id="hlpScAscPts"></small>
+          </div>
+          <div class="field">
+            <label id="lblScBandit" for="scDefaultBandit"></label>
+            <select id="scDefaultBandit">
+              <option value="eramir" selected></option>
+              <option value="alira"></option>
+              <option value="kraityn"></option>
+              <option value="oak"></option>
+              <option value="none"></option>
+            </select>
+            <small id="hlpScBandit"></small>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 id="lblScSecRewards" class="studio-section-heading"></h3>
+        <div id="hlpScRewards" style="font-size:12.5px;color:var(--muted);margin-bottom:12px"></div>
+
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+          <span id="lblScQuickAdd" style="font-size:12px;color:var(--muted)"></span>
+          <div id="scQuickAddBar" class="sc-quick"></div>
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;margin-bottom:12px;position:relative">
+          <div style="flex:1;min-width:240px;position:relative">
+            <input type="text" id="scRewardTarget" style="width:100%" autocomplete="off" placeholder="">
+            <div id="scRewardSuggest" class="hidden sc-reward-suggest"></div>
+          </div>
+          <select id="scRewardKind" style="width:130px">
+            <option value="auto" selected></option>
+            <option value="currency"></option>
+            <option value="unique"></option>
+            <option value="item"></option>
+          </select>
+          <input type="number" id="scRewardAmount" min="1" max="100000" step="1" value="1" style="width:100px">
+          <button type="button" class="btn primary" id="btnScAddReward"></button>
+        </div>
+
+        <table class="tbl" style="width:100%">
+          <thead>
+            <tr>
+              <th id="thScIdx" style="width:36px">#</th>
+              <th id="thScTarget"></th>
+              <th id="thScKind" style="width:120px"></th>
+              <th id="thScAmount" style="width:110px"></th>
+              <th style="width:90px"></th>
+            </tr>
+          </thead>
+          <tbody id="scRewardsTbody"></tbody>
+        </table>
+      </div>
+    </div>
+    <div id="panelFastCampaign" class="bs-page hidden" data-view="fastcampaign">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <div class="studio-title-line">
+              <h2 class="bs-page-title" id="fcTitle"></h2>
+              <span id="fcStatus" class="badge" role="status"></span>
+            </div>
+            <div class="bs-page-sub" id="fcSub"></div>
+          </div>
+          <div class="bs-page-actions">
+            <div class="preset-bar preset-bar-hidden" id="presetBarFastCampaign"></div>
+            <button type="button" id="fcRefresh" class="btn"></button>
+            <button type="button" id="fcSave" class="btn primary" disabled></button>
+          </div>
+        </div>
+      </div>
+      <div class="studio-notice warning hidden" role="status" id="fcConflict"></div>
+      <div class="studio-feature-grid">
+        <div class="card">
+          <label class="chk-label studio-switch"><input type="checkbox" class="bs-toggle" id="fcEnabled"><span id="fcToggle"></span></label>
+          <div class="grid-2">
+            <div class="field">
+              <label for="fcXp" id="fcXpLabel"></label>
+              <input type="number" id="fcXp" min="1" max="100" step="1" value="5">
+              <small id="fcXpHint"></small>
+            </div>
+            <div class="field">
+              <label for="fcSpeed" id="fcSpeedLabel"></label>
+              <input type="number" id="fcSpeed" min="0" max="300" step="1" value="50">
+              <small id="fcSpeedHint"></small>
+            </div>
+          </div>
+          <div id="fcPreview" class="studio-notice" aria-live="polite"></div>
+        </div>
+        <div class="card">
+          <h3 id="fcChatTitle"></h3>
+          <dl class="studio-command-list">
+            <dt><code>/bs_fast [status|on|off]</code></dt><dd id="fcChatStatus"></dd>
+            <dt><code>/bs_fast_xp 5</code></dt><dd id="fcChatXp"></dd>
+            <dt><code>/bs_fast_speed 50</code></dt><dd id="fcChatSpeed"></dd>
+          </dl>
+          <div class="bs-page-sub" id="fcChatHint"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="panelBuilder" data-page="builder" class="bs-page hidden"></section>
+  <section id="panelCore" data-page="core" class="bs-page hidden"></section>
+
+  <section id="panelConsole" data-page="console" class="bs-page hidden">
+    <div class="bs-page-header">
+      <div class="bs-page-header-top">
+        <div>
+          <div class="con-title-line"><h2 class="bs-page-title" id="lblConTitle"></h2><span class="badge" id="conCount"></span></div>
+          <div class="bs-page-sub" id="lblConSub"></div>
+        </div>
+      </div>
+      <div class="con-toolbar">
+        <label class="con-field"><span id="lblConPlayer"></span>
+          <select id="conPlayer" aria-labelledby="lblConPlayer" class="con-select"></select>
+        </label>
+        <button type="button" class="btn" id="btnConRefresh"></button>
+        <label class="con-check"><input type="checkbox" id="conEcho" checked><span id="lblConEcho"></span></label>
+        <button type="button" class="btn danger" id="btnConClear"></button>
+      </div>
+      <div class="con-quick" id="conQuick"></div>
+    </div>
+
+    <div id="conPresence" class="con-presence hidden" role="status"></div>
+    <div class="con-terminal" id="conOutput" role="log" aria-live="polite"></div>
+
+    <div class="con-inputwrap">
+      <div class="con-hint" id="conHint"></div>
+      <div class="con-suggest hidden" id="conSuggest"></div>
+      <div class="con-inputrow">
+        <span class="con-prompt">&gt;</span>
+        <input type="text" id="conInput" maxlength="2048" aria-describedby="conHint" class="con-input" autocomplete="off" spellcheck="false">
+        <button type="button" class="btn primary" id="btnConSend"></button>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<!-- ADMIN LOGIN OVERLAY -->
+<div id="authOverlay" class="auth-overlay hidden">
+  <div class="auth-card">
+    <h2 id="authTitle"></h2>
+    <p id="authSub"></p>
+    <div id="authFormRow" style="display:flex;flex-direction:column;gap:10px">
+      <input type="password" id="authPassInput" autocomplete="current-password" placeholder="">
+      <div id="authErr" class="auth-err"></div>
+      <button type="button" class="btn primary" id="btnAuthSubmit"></button>
+    </div>
+    <div style="text-align:center;margin-top:4px">
+      <a href="/portal" id="authPortalLink" style="color:var(--accent2);font-size:12.5px;text-decoration:none"></a>
+    </div>
+  </div>
+</div>
+
+<!-- ADD MOD MODAL -->
+<div id="modModal" class="modal-backdrop hidden">
+  <div class="modal">
+    <div class="modal-hdr">
+      <h3 id="modModalTitle"></h3>
+      <button class="btn sm" id="btnCloseModModal">×</button>
+    </div>
+    <div class="modal-body">
+      <input id="modSearchInput" class="search-box" type="text" placeholder="">
+      <div class="filters" id="modCatFilters"></div>
+      <div id="modSearchList" class="modal-list"></div>
+    </div>
+    <div id="modModalFooter" class="modal-ftr hidden">
+      <div id="modPickDesc" class="mod-desc" style="margin-bottom:4px"></div>
+      <div id="modPickMeta" class="mod-id" style="margin-bottom:8px"></div>
+      <div id="modPickStats" class="mod-stats"></div>
+      <div class="actions" style="margin-top:10px;justify-content:flex-end">
+        <button class="btn primary" id="btnConfirmAddMod"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PRESET / LEAGUE PROFILES / IMPORT-EXPORT MODAL -->
+<div id="presetModal" class="modal-backdrop hidden">
+  <div class="modal" style="max-width:780px">
+    <div class="modal-hdr">
+      <h3 id="presetModalTitle"></h3>
+      <button class="btn sm" id="btnClosePresetModal">×</button>
+    </div>
+    <div class="modal-body" id="presetModalBody"></div>
+  </div>
+</div>
+
+<!-- CRAFTING MOD INJECTOR / POOL OVERRIDE MODAL -->
+<div id="craftModModal" class="modal-backdrop hidden">
+  <div class="modal" style="max-width:860px">
+    <div class="modal-hdr">
+      <h3 id="craftModModalTitle"></h3>
+      <button type="button" class="btn-sm" id="btnCloseCraftModModal">×</button>
+    </div>
+    <div class="modal-body">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+        <input id="cModSearchInput" class="search-box" type="text" style="flex:1;min-width:220px;margin:0" placeholder="">
+        <select id="cModTagFilter" style="min-width:160px"></select>
+      </div>
+      <div class="filters" id="cModSourceFilters"></div>
+      <div id="cModSearchInfo" style="font-size:12px;color:var(--muted);margin-bottom:6px"></div>
+      <div id="cModSearchList" class="modal-list" style="max-height:280px"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px">
+        <button type="button" class="btn-sm" id="cModPrevPage">←</button>
+        <span id="cModPageInfo" style="font-size:12px;color:var(--muted)"></span>
+        <button type="button" class="btn-sm" id="cModNextPage">→</button>
+      </div>
+    </div>
+    <div id="cModPickFooter" class="modal-ftr hidden">
+      <div id="cModPickDesc" class="mod-desc" style="margin-bottom:4px"></div>
+      <div id="cModPickMeta" class="mod-id" style="margin-bottom:8px"></div>
+      <div id="cModPickCategoriesBox" style="margin-bottom:8px">
+        <div id="lblCModPickCats" style="font-size:12px;color:var(--muted);margin-bottom:4px"></div>
+        <div id="cModPickCategories" style="display:flex;flex-wrap:wrap;gap:6px"></div>
+      </div>
+      <div id="cModPickPoolBox" class="hidden" style="margin-bottom:8px">
+        <div class="grid-3">
+          <div class="field">
+            <label id="lblCModPoolRem"></label>
+            <label class="chk-label" style="margin-top:6px"><input type="checkbox" class="bs-toggle" id="cModPoolRemove"><span id="hlpCModPoolRem"></span></label>
+          </div>
+          <div class="field">
+            <label id="lblCModPoolMult"></label>
+            <input type="number" step="0.001" min="0" max="100" id="cModPoolMult" value="1">
+          </div>
+          <div class="field">
+            <label id="lblCModPoolExtraTags"></label>
+            <input type="text" id="cModPoolExtraTags" placeholder="ring:500, ring_shaper:400">
+          </div>
+        </div>
+      </div>
+      <div class="grid-3" style="margin-bottom:8px">
+        <div class="field" id="cModPickWeightWrap"><label id="lblCModPickWeight"></label><input type="number" min="0" max="1000000" step="1" id="cModPickWeight" value="500"></div>
+        <div class="field" id="cModPickIlvlWrap"><label id="lblCModPickIlvl"></label><input type="number" min="1" max="100" step="1" id="cModPickIlvl" value="1"></div>
+        <div class="field craft-pick-stats-field"><label id="lblCModPickStatsTitle"></label><div id="cModPickStats" style="display:flex;flex-direction:column;gap:6px"></div></div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px">
+        <button type="button" class="btn primary" id="btnCraftModConfirm"></button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CHALLENGE / MILESTONE EDITOR MODAL -->
+<div id="chEditModal" class="modal-backdrop hidden">
+  <div class="modal" style="max-width:780px">
+    <div class="modal-hdr">
+      <h3 id="chModalTitle"></h3>
+      <button type="button" class="btn-sm" id="btnCloseChModal">×</button>
+    </div>
+    <div class="modal-body" id="chModalBody"></div>
+    <div class="modal-ftr" id="chModalFooter" style="display:flex;justify-content:flex-end;gap:8px">
+      <button type="button" class="btn" id="btnCancelChModal"></button>
+      <button type="button" class="btn primary" id="btnConfirmChModal"></button>
+    </div>
+  </div>
+</div>
+
+<div id="bsUnsavedBar" class="bs-unsaved-bar hidden" role="status" aria-live="polite">
+  <div class="bs-unsaved-info">
+    <span class="bs-unsaved-dot" aria-hidden="true"></span>
+    <span id="bsUnsavedText"></span>
+    <span id="bsUnsavedCount" class="bs-unsaved-count">0</span>
+  </div>
+  <div class="bs-unsaved-actions">
+    <button type="button" class="btn sm ghost" id="btnUnsavedDiscard"></button>
+    <button type="button" class="btn sm primary" id="btnUnsavedSave"></button>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script src="/js/ui-polish.js"></script>
+<script src="/js/app.js"></script>
+<script src="/js/navigation.js"></script>
+<script src="/js/tab-gems.js"></script>
+<script src="/js/tab-uniques.js"></script>
+<script src="/js/tab-idols.js"></script>
+<script src="/js/tab-affliction.js"></script>
+<script src="/js/tab-loot.js"></script>
+<script src="/js/tab-exciting.js"></script>
+<script src="/js/tab-loot-generator.js"></script>
+<script src="/js/tab-gamba.js"></script>
+<script src="/js/cosmetics-ru.js"></script>
+<script src="/js/tab-builder.js"></script>
+<script src="/js/tab-core.js"></script>
+<script src="/js/tab-cosmetics.js"></script>
+<script src="/js/tab-crafting.js"></script>
+<script src="/js/tab-leagues.js"></script>
+<script src="/js/tab-difficulty.js"></script>
+<script src="/js/tab-skipcampaign.js"></script>
+<script src="/js/tab-fastcampaign.js"></script>
+<script src="/js/character-stats.js"></script>
+<script src="/js/tab-challenges.js"></script>
+<script src="/js/tab-access.js"></script>
+<script src="/js/patchnotes.js"></script>
+<script src="/js/tab-console.js"></script>
+<script>initApp();</script>
+</body>
+</html>

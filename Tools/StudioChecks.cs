@@ -1,0 +1,3514 @@
+using System.Net.Http;
+using System.Text.Json;
+using GameServer.Core.Protocol.Instance;
+
+namespace BalanceStudio;
+
+// Compiled only by verify-mod.ps1, in a child process in an empty TEMP directory.
+internal static class StudioChecks
+{
+    static int _count;
+    static void Check(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+        _count++;
+    }
+
+    static void Statistics(Action<string> log)
+    {
+        Check(PlayerTelemetryService.Taken(10, 3) == 7 && PlayerTelemetryService.Taken(10, 10) == 0
+            && PlayerTelemetryService.Taken(1, 0) == 1, "Partial stack pickup");
+        var sample = new StudioCharacterStats();
+        sample.Kill("magic");
+        sample.Kill("map_boss");
+        sample.Die("Beach", "hit");
+        sample.Kill("rare");
+        Check(sample is { Streak: 1, BestStreak: 2, Kills: 3, Deaths: 1 }
+            && sample.KillTypes["map_boss"] == 1 && sample.DeathAreas["Beach"] == 1, "Death resets streak");
+        sample.Drop("unknown", 0);
+        sample.Drop("rare", 0.003);
+        sample.Drop("uncommon", 0.02);
+        sample.Drop("common", 5001);
+        Check(sample.Rarest == "rare" && sample.Uniques["T0"] == 1 && sample.Uniques["T1"] == 1 && sample.Uniques["?"] == 1, "Stock weight tiers");
+
+        using (var service = new PlayerTelemetryService(null!, log))
+        {
+            var start = DateTimeOffset.UtcNow.AddMinutes(-2);
+            service.Session("one", "Hero", start, true);
+            service.Session("ONE", "hero", start.AddSeconds(3), true);
+            service.Session("one", "Hero", start.AddSeconds(15), false);
+            service.Session("one", "Hero", start.AddSeconds(20), true);
+            service.Session("one", "Hero", start.AddSeconds(25), false);
+            service.Pickup("two", "Hero", "Chaos Orb", 7);
+            Parallel.For(0, 500, i =>
+            {
+                service.Pickup("one", "Hero", "Chaos Orb", 2);
+                if (i % 100 == 0) service.FlushIfDirty();
+            });
+            var snapshot = service.Snapshot("one", "Hero")!;
+            snapshot.Currency.Clear();
+            Check(snapshot.Seconds == 20 && snapshot.Sessions == 2 && snapshot.RecentSessions.SequenceEqual(new long[] {5,15}),
+                "Session transitions and total");
+        }
+        using var json = JsonDocument.Parse(File.ReadAllText(PlayerTelemetryService.StatsPath));
+        var row = json.RootElement.EnumerateObject().First().Value;
+        Check(row.GetProperty("streak").GetInt64() == 0 && !row.GetProperty("online").GetBoolean(), "Explicit zero/false");
+        using var restored = new PlayerTelemetryService(null!, log);
+        Check(restored.Snapshot("ONE", "Hero") is { Online: false, Streak: 0, Seconds: 20 } hero
+            && hero.Currency["Chaos Orb"] == 1000 && restored.Snapshot("two","Hero")!.Currency["Chaos Orb"] == 7
+            && restored.Snapshot("one","Other") == null, "Concurrent pickups, restart and isolation");
+        var uniqueDrop = new Item(1, [], 0);
+        Check(restored.TryMarkUniqueDropCounted(uniqueDrop) && !restored.TryMarkUniqueDropCounted(uniqueDrop),
+            "Unique drop telemetry deduplicates PrepareGroundItem + Ground.Add");
+        if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            CheckStatsHttp(restored).GetAwaiter().GetResult();
+        const string invalid = """{"one\nHero":{"name":"Hero"},"two":null}""";
+        File.WriteAllText(PlayerTelemetryService.StatsPath, invalid);
+        File.WriteAllText(PlayerTelemetryService.TelemetryFilePath, "{");
+        using var damaged = new PlayerTelemetryService(null!, _ => {});
+        Check(damaged.Characters().Length == 0, "No partial statistics on corrupt load");
+        damaged.Pickup("one", "Hero", "Chaos Orb", 1);
+        damaged.FlushIfDirty();
+        Check(File.ReadAllText(PlayerTelemetryService.StatsPath) == invalid &&
+            File.ReadAllText(PlayerTelemetryService.TelemetryFilePath) == "{", "Preserve corrupt files");
+    }
+
+    static async Task CheckStatsHttp(PlayerTelemetryService service)
+    {
+        using var listener = new System.Net.HttpListener();
+        string url = $"http://localhost:{Random.Shared.Next(30000, 48000)}/";
+        listener.Prefixes.Add(url);
+        listener.Start();
+        using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
+            { Timeout = TimeSpan.FromSeconds(5) };
+        var request = http.GetStringAsync(url + "api/character-stats?name=Hero&account=two");
+        var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+        await WebEditorServer.WriteStatsAsync(ctx, service, service.Snapshot);
+        var result = JsonSerializer.Deserialize<JsonElement>(await request);
+        var stats = result.GetProperty("stats");
+        Check(result.GetProperty("characters").GetArrayLength() == 2
+            && stats.GetProperty("currency").GetProperty("Chaos Orb").GetInt64() == 7
+            && !stats.GetProperty("online").GetBoolean() && stats.GetProperty("kills").GetInt64() == 0,
+            "Character statistics HTTP selection and defaults");
+    }
+
+    static void AccessAndConsole()
+    {
+        var access = new AccessControl(_ => { });
+        Check(AccessControl.ExtractCommandName(" /  BS_Fast on") == "bs_fast"
+            && AccessControl.ExtractCommandName("status") == "", "Chat and web parse the same command name");
+        access.Update(c => c with { CommandFirewallEnabled = true, FirewallMode = "whitelist", WhitelistCommands = ["/played", "PLAYED"] });
+        Check(access.Current.WhitelistCommands.Count == 1 && access.EvaluateCommand(null!, "/demo").Allowed, "Empty admins safety");
+        access.Update(c => c with { AdminAccounts = [" Alpha ", "Alpha"] });
+        Check(access.IsAdminAccount("alpha") && access.EvaluateCommand(null!, "/played").Allowed
+            && !access.EvaluateCommand(null!, "/demo").Allowed, "Admin and whitelist");
+        access.Update(c => c with { FirewallMode = "blacklist", BlacklistCommands = ["bs_"] });
+        Check(!access.EvaluateCommand(null!, "/bs_fast status").Allowed && access.EvaluateCommand(null!, "/pet").Allowed, "Command prefix");
+        string token = access.CreateSession();
+        Check(access.ValidateSession(token), "Web session");
+        access.RevokeSession(token);
+        Check(!access.ValidateSession(token), "Logout");
+        Check(StashAdminService.ResolveStashTarget("Test", "Test (Hardcore)") == ("Test (Hardcore)", "Hardcore")
+            && StashAdminService.ResolveStashTarget("Test", "Standard") == ("Test", "Standard"), "Stash target isolation");
+        var c = ConsoleCommandService.BuildInfo("demo", "/demo [on | off] (some text)", []);
+        Check(c.Subcommands.SequenceEqual(new[] { "on", "off" }) && c.Description == "some text", "Console arguments and help");
+        var console = new ConsoleCommandService(access, _ => { });
+        Check(console.ExecuteAsync(new() { Command = "/" }).GetAwaiter().GetResult().Code == "console_invalid",
+            "Empty console command rejected before player lookup");
+        Check(AccessConfig.DefaultWhitelist.Contains("wildwood", StringComparer.OrdinalIgnoreCase),
+            "Default whitelist includes /wildwood");
+    }
+
+    static void Monsters(BalanceStudioState state)
+    {
+        var m = new SpawnedMonster("dummy", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 101)
+            { ObjectId = 19, Hostile = true, Life = 42 };
+        var original = new MonsterDifficultyEngine.MonsterAppliedState();
+        MonsterDifficultyEngine.ScaleLife(m, original, 0.11);
+        MonsterDifficultyEngine.ScaleLife(m, original, 1);
+        Check(m.Life == 42 && m.MaxLife == 101, "Rounded monster HP is reversible");
+        m.MaxLife = 1_000_000_000;
+        m.Life = 100_000_000;
+        MonsterDifficultyEngine.ScaleLife(m, original, 20);
+        Check(m.MaxLife == int.MaxValue, "Large monster HP capped");
+        MonsterDifficultyEngine.ScaleLife(m, original, 1);
+        Check(m.MaxLife == 1_000_000_000 && m.Life == 100_000_000, "Capped HP restored");
+        m.MaxLife = 100;
+        m.Life = 75;
+        var area = new GameArea(321);
+        area.Monsters.Add(m.ObjectId, m);
+        using var settings = new SystemSettingsCoordinator(_ => { });
+        // Game's shield service needs the complete live skill and monster catalogs.
+        // Verify it is notified exactly once per HP change without loading user data.
+        var shields = new List<uint>();
+        using var engine = new MonsterDifficultyEngine(state, settings, _ => { }, (a, id, monster) => shields.Add(monster.MaxLife));
+        engine.Attach(area, null, null, false);
+        engine.Attach(area, null, null, false);
+        var active = new MonsterDifficultyConfig { Enabled = true, GlobalHpMultiplier = 2,
+            GlobalSpeedPct = 10, PrivateLeague = new() { Enabled = true, MonsterDamagePlusPct = 30, MonsterSpeedPlusPct = 15 } };
+        state.SetDifficultyConfig(new() { Monsters = active }, "difficulty");
+        area.Systems.Run(area);
+        Check(m.MaxLife == 200 && m.Life == 150 && area.Systems.All.Count == 1, "One area handler, scaled monster life");
+        Check(m.Effects.MovementPct == 25 && m.Effects[Stat.AttackAndCastSpeedPlusPct] == 25
+            && m.Effects[Stat.DamagePlusPct] == 30, "Monster stats read by game");
+        m.Life = 60;
+        state.SetDifficultyConfig(new(), "difficulty");
+        area.Systems.Run(area);
+        Check(m.MaxLife == 100 && m.Life == 30 && m.Effects.MovementPct == 0
+            && !m.TemporaryStats.ContainsKey(MonsterDifficultyEngine.TempStatsKey), "Turning difficulty off preserves damage");
+        state.SetDifficultyConfig(new() { Monsters = active }, "difficulty");
+        area.Step(2, .03);
+        engine.Dispose();
+        area.Step(3, .06);
+        Check(m.MaxLife == 100 && m.Life == 30 && m.Effects.MovementPct == 0 && area.Systems.All.Count == 0,
+            "Hot unload reverts monsters and removes area handler");
+        Check(shields.SequenceEqual(new uint[] { 200, 100, 200, 100 }), "One shield sync per health change");
+        state.SetDifficultyConfig(new(), "difficulty");
+    }
+
+    static void Settings()
+    {
+        var original = SystemSettings.Default.Values;
+        double xp = GameServer.Core.World.Progression.ExperienceMultiplier;
+        const string lo = "delve_reward_min_items", hi = "delve_reward_max_items", density = "monster_pack_density_multiplier";
+        try
+        {
+            var data = new Dictionary<string, double> { [lo] = 15, [hi] = 20, [density] = 2, ["experience_multiplier"] = 3 };
+            SystemSettings.Default.Replace(data);
+            GameServer.Core.World.Progression.ExperienceMultiplier = 7;
+            using var c = new SystemSettingsCoordinator(_ => { });
+            c.SetLayer("difficulty", multipliers: new Dictionary<string, double> { [density] = 2 });
+            c.SetLayer("leagues", new Dictionary<string, double> { [lo] = 40 },
+                new Dictionary<string, double> { [density] = 1.25, ["experience_multiplier"] = 2 });
+            Check(SystemSettings.Default.Get(hi) == 40 && SystemSettings.Default.Get(density) == 5
+                && GameServer.Core.World.Progression.ExperienceMultiplier == 6, "Layered density and experience");
+            c.SetLayer("leagues", new Dictionary<string, double> { [hi] = 10 });
+            Check(SystemSettings.Default.Get(lo) == 10 && SystemSettings.Default.Get(hi) == 10
+                && GameServer.Core.World.Progression.ExperienceMultiplier == 7, "Independent lower Delve cap and XP restore");
+            c.ClearLayer("leagues");
+            Check(SystemSettings.Default.Get(lo) == 15 && SystemSettings.Default.Get(hi) == 20
+                && SystemSettings.Default.Get(density) == 4, "Temporary bound restored, difficulty retained");
+            c.ClearLayer("difficulty");
+            data[density] = 3;
+            SystemSettings.Default.Replace(data);
+            c.SetLayer("difficulty", multipliers: new Dictionary<string, double> { [density] = 2 });
+            Check(SystemSettings.Default.Get(density) == 6, "Re-enabling uses the current server baseline");
+            c.ClearLayer("difficulty");
+            Check(SystemSettings.Default.Get(density) == 3, "Server baseline retained");
+        }
+        finally
+        {
+            SystemSettings.Default.Replace(original);
+            GameServer.Core.World.Progression.ExperienceMultiplier = xp;
+        }
+    }
+
+    static void Leagues()
+    {
+        foreach (var p in LeagueStatCatalog.Params)
+        {
+            var steps = (p.DefaultValue - p.Min) / p.Step;
+            if (p.DefaultValue < p.Min || p.DefaultValue > p.Max || Math.Abs(steps - Math.Round(steps)) > 1e-6)
+                throw new InvalidOperationException($"Invalid league default {p.Key}");
+        }
+        Check(LeagueStatCatalog.Params.Count == LeagueStatCatalog.ByKey.Count, "League default steps and unique keys");
+        Dictionary<uint, int> stats = new() { [Stat.MapRitualTributePlusPct] = 10 };
+        LeagueMechanicsEngine.ApplyMapStats(new()
+        {
+            Enabled = true,
+            Values = new() { ["ritual_tribute_map"] = 20, ["ritual_tribute_player"] = 50, ["shrine_extra_effects"] = 3 },
+            CustomMapStats = [new() { StatId = Stat.MapRitualTributePlusPct, Value = 4 }],
+        }, stats);
+        Check(stats[Stat.MapRitualTributePlusPct] == 84 && stats[Stat.MapShrinesHaveXAdditionalEffects] == 3,
+            "Map, character, Atlas and custom contributions stack");
+        var forest = new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Values = new() { ["wildwood_force"] = 1, ["wildwood_min_light"] = 15, ["wildwood_max_light"] = 25,
+                ["wildwood_wild"] = 10, ["wildwood_vivid"] = 20, ["wildwood_primal"] = 30,
+                ["faridun_ritual"] = 40, ["faridun_legion"] = 1 }
+        };
+        stats.Clear();
+        LeagueMechanicsEngine.ApplyMapStats(forest, stats);
+        Check(stats.Count == 5 && stats[Stat.MapAzmeriLeague] == 1 && stats[Stat.MapAzmeriFogMinRadiusPlusPct] == 15
+            && stats[Stat.MapAzmeriFogMaxRadiusPlusPct] == 25 && stats[Stat.MapRitualFaridunPctChanceFaridunReward] == 40
+            && stats[Stat.MapLegionFaridunReplaceMarakethFaction] == 1, "Wildwood and Faridun use Core map stats only");
+        var sheet = new StatSheet(null!);
+        LeagueMechanicsEngine.ApplyPlayerStats(forest, sheet);
+        Check(sheet.Added.Count == 3 && sheet.Added[Stat.AzmeriVoodooShamanWispsFoundPlusPct] == 10
+            && sheet.Added[Stat.AzmeriWardenWispsFoundPlusPct] == 20 && sheet.Added[Stat.AzmeriPrimalistWispsFoundPlusPct] == 30,
+            "Wisp colours route to the matching character stats");
+        var disabled = new StatSheet(null!);
+        LeagueMechanicsEngine.ApplyPlayerStats(forest with { Enabled = false }, disabled);
+        Check(disabled.Added.Count == 0, "No wisps bonus when disabled");
+        var veins = new LeagueMechanicsEngine.Veins(0, 100);
+        Check(veins.Check(0, 120) == 0 && veins.Check(1, 150) == 30 && veins.Check(1, 150) == 0
+            && veins.Check(3, 150) == 0 && veins.Check(7, 154) == 4, "Only new credited deposits, once per account");
+        const string initial = """{"Azurite":20,"Flares":5,"Upgrades":[1,2],"extra":true}""";
+        string? updated = LeagueMechanicsEngine.AddAzurite(initial, 30, out uint sum);
+        using var json = JsonDocument.Parse(updated!);
+        Check(sum == 50 && json.RootElement.GetProperty("Upgrades")[1].GetInt32() == 2
+            && json.RootElement.GetProperty("extra").GetBoolean(), "Preserving Delve equipment and other keys");
+        Check(LeagueMechanicsEngine.AddAzurite("""{"azurite":4294967294}""", 30, out uint high) is not null
+            && high == uint.MaxValue && LeagueMechanicsEngine.AddAzurite(initial, 0, out _) is null, "Azurite bound and zero");
+    }
+
+    static void Crafting()
+    {
+        var stock = new ModCatalog.Mod(1, "test", 1, "test", 1, ItemRolls.Prefix, 80, [])
+        {
+            SpawnWeights = [("ring", 10), ("default", 6)], GenerationWeights = [("ring", 50)]
+        };
+        HashSet<string> tags = ["ring", "default"];
+        var cfg = new CraftPoolsConfig { Enabled = true, HighTierWeightMultiplier = 2, InfluenceWeightMultiplier = 3 };
+        var rule = new CraftPoolRule { WeightMultiplier = 4, LevelOverride = 55, DomainOverride = 10 };
+        ModCatalog.Mod Change(CraftPoolRule r) => ModCatalogBridge.ApplyPoolRule(stock, cfg, r, "influence");
+        Check(Change(rule).WeightFor(tags) == 120 && Change(rule).Level == 55 && Change(rule).Domain == 10,
+            "Craft multipliers, level, domain, generation tags");
+        Check(Change(rule with { ExtraTagWeights = [new("ring", 0)] }).WeightFor(tags) == 0
+            && Change(rule with { ExtraTagWeights = [new("ring", 8)] }).WeightFor(tags) == 4,
+            "Extra tag weights override scaled weights, including zero");
+        Check(Change(rule with { RemoveFromPool = true }).WeightFor(tags) == 0
+            && ModCatalogBridge.ApplyPoolRule(stock, new(), rule, "influence").WeightFor(tags) == 5
+            && stock.WeightFor(tags) == 5, "Removed, inactive and stock pool isolation");
+        var rates = new SynthesisSourceChances { UniqueMobPct = 0, MapBossPct = 15, SynthesisBossPct = 93 };
+        Check(SynthesisEngine.MonsterChance(MonsterRarity.Unique, false, "Other", "Synthesis", rates) == 0
+            && SynthesisEngine.MonsterChance(MonsterRarity.Unique, true, "Other", "Synthesis", rates) == 93
+            && SynthesisEngine.MonsterChance(MonsterRarity.Unique, true, "Other", "Map", rates) == 15, "Synthesis boss scope");
+        var inv = new PlayerInventories();
+        var cursor = inv.Add(PlayerInventories.Cursor, 0, 0, new Item(1, [], 0) { Synthesised = true });
+        var changed = cursor.Item with { Quality = 20 };
+        inv.Add(PlayerInventories.MainInventory, 0, 0, new Item(2, [], 0) { StackSize = 6 });
+        Check(SynthesisEngine.TryReroll(inv, cursor, changed, 2, 7).Updated is null
+            && inv.Items(PlayerInventories.Cursor)[0] == cursor && inv.Count(PlayerInventories.MainInventory, 2) == 6, "Failed payment is isolated");
+        Check(SynthesisEngine.TryReroll(inv, cursor, changed, 2, 4).Updated?.Item == changed
+            && inv.Count(PlayerInventories.MainInventory, 2) == 2, "Reroll and payment");
+        Check(SynthesisEngine.TryReroll(inv, cursor, cursor.Item, 2, 2).Payment is null
+            && inv.Count(PlayerInventories.MainInventory, 2) == 2, "Stale cursor not charged");
+        var options = new SynthesisPoolCandidate[] { new(stock, 1, null, false), new(stock, 2, null, true) };
+        Check(SynthesisEngine.PickSynthesisImplicits(options, 3, new(1)).Count == 1,
+            "Synthesis reports the actual count of compatible implicits");
+        var stat = new ModCatalog.ModStat(1, -3, -1);
+        var baseMod = stock with { Stats = [stat] };
+        Check(ModCatalogBridge.ComputeEffectiveBenchRange(baseMod, 0, new() { Enabled = true, RollMultiplier = 2 }) == (-6, -2),
+            "Negative bench ranges");
+        Check(ModCatalogBridge.CreateSafeItemMod(baseMod, ModSection.Implicit, new(1),
+            [new(0, int.MinValue, int.MaxValue)]) is not null, "Full stat range roll");
+    }
+
+    static void Gamba(BalanceStudioState state)
+    {
+        var chance = new ChanceGambaConfig();
+        Check(Math.Abs(chance.BaseUniqueChancePct - OrbOfChanceUnique.ActiveBaseUniqueChance * 100) < 1e-7, "Live Orb of Chance baseline");
+        Check(Math.Abs((chance with { BaseUniqueChancePct = 10 }).Probability(0.203, 0.406) - 0.05) < 1e-9
+            && chance.Probability(0, 1) == 0, "Chance pool weight cap and empty base");
+        state.SetGambaItemWeight("chance", "Example", 0);
+        state.SetGambaItemWeight("stacked", "Card", 7);
+        state.UpdateGamba(g => g.WithForm(new() { Chance = new() { BaseUniqueChancePct = 2 } }));
+        var g = state.Current.Gamba;
+        Check(g.Chance.UniqueWeights["Example"] == 0 && g.StackedDeck.CardWeights["Card"] == 7
+            && Math.Abs(g.Chance.BaseUniqueChancePct - 2) < 1e-9, "Form preserves separately saved weights");
+        var preview = g.WithForm(new() { Chance = new() { UniqueWeights = new() { ["Example"] = 3 } } }, true);
+        Check(preview.Chance.UniqueWeights["Example"] == 3 && g.Chance.UniqueWeights["Example"] == 0, "Simulation weight patch isolated");
+    }
+
+    static void GemsAndUniques(BalanceStudioState state)
+    {
+        using var hooks = new GemBalanceHooks(state, new GemCatalogBridge());
+        hooks.Register("verify-gems");
+        var original = GameEvents.GemLevelStats.Revision;
+        Check(IdolSystemService.DropLevel(82, MonsterRarity.Magic) == 83
+            && IdolSystemService.DropLevel(82, MonsterRarity.Rare) == 84
+            && IdolSystemService.DropLevel(99, MonsterRarity.Unique) == 100, "Idol item level by rarity");
+        var idols = new IdolBalanceConfig { Enabled = true, DropRate = 100 };
+        Check(IdolSystemService.RollCount(idols, MonsterRarity.Unique, 1, new Random(11)) == 5
+            && IdolSystemService.RollCount(idols with { Enabled = false }, MonsterRarity.Unique, 1, new Random(11)) == 0
+            && IdolSystemService.RollCount(idols, MonsterRarity.Unique, 0, new Random(11)) == 0, "Idol cap, off and zero quantity");
+        state.SetGemOverride("Example", new() { DamagePct = 10, DamagePerLevelPct = 2 });
+        var values = new Dictionary<uint, int>();
+        GameEvents.RunGemLevelStats("Example", 6, values);
+        Check(GameEvents.GemLevelStats.Revision > original && values.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal) == 20,
+            "Gem edit invalidates live skills and applies scaling");
+        state.SetGemOverride("Example", new() { DamagePct = 7 });
+        values.Clear();
+        GameEvents.RunGemLevelStats("Example", 6, values);
+        Check(values.GetValueOrDefault(Stat.ActiveSkillDamagePlusPctFinal) == 7, "Replacing gem does not stack hooks");
+        state.ResetAllGems();
+        values.Clear();
+        GameEvents.RunGemLevelStats("Example", 6, values);
+        Check(values.Count == 0, "Gem reset removes effects");
+        values[1] = 100;
+        values[2] = 12;
+        values[3] = 11;
+        GemBalanceHooks.ApplyStatDelta([(1, 90), (2, 6), (3, 11)], [(1, 95), (2, 20)], values, new() { ["#2"] = 12 });
+        Check(values[1] == 105 && values[2] == 12 && values[3] == 0, "Quality delta respects exact overrides and disappearing stats");
+        Check(UniqueBalanceHooks.RequirementRoll(1, 22) == ("LevelRequirementOverrideUnique__1", 22)
+            && UniqueBalanceHooks.RequirementRoll(5, 2) == ("LevelRequirementOverrideUnique__5", 2), "Hidden level rolls");
+        state.SetGemOverride("Example", new() { StatOverrides = new() { [$"#{Stat.BaseCooldownCount}"] = 0 } });
+        values.Clear();
+        values[Stat.BaseCooldownCount] = 1;
+        GameEvents.RunGemLevelStats("Example", 20, values);
+        Check(values.GetValueOrDefault(Stat.SkillIgnoresCooldown) == 1
+            && values.GetValueOrDefault(Stat.VirtualSkillIgnoresCooldown) == 1
+            && values.GetValueOrDefault(Stat.VirtualTotalCooldownCount) == 0, "Zero base_cooldown_count sets SkillIgnoresCooldown");
+        state.SetGemOverride("Example", new() { StatOverrides = new() { [$"#{Stat.BaseCooldownCount}"] = 4 } });
+        values.Clear();
+        values[Stat.BaseCooldownCount] = 1;
+        GameEvents.RunGemLevelStats("Example", 20, values);
+        Check(values.GetValueOrDefault(Stat.BaseAddedCooldownCount) == 3, "Positive base_cooldown_count adds cooldown charges");
+        state.ResetAllGems();
+        Check(!UniqueBalancePresets.IsLowerIsBetter("local_armour_and_energy_shield_+%")
+            && !UniqueBalancePresets.IsLowerIsBetter("base_maximum_life")
+            && UniqueBalancePresets.IsLowerIsBetter("local_charges_used_+%")
+            && UniqueBalancePresets.IsLowerIsBetter("lose_x_mana_when_you_use_skill")
+            && UniqueBalancePresets.IsLowerIsBetter("local_chaos_damage_taken_per_minute_during_flask_effect")
+            && !UniqueBalancePresets.IsLowerIsBetter("enemy_damage_taken_+%"),
+            "IsLowerIsBetter distinguishes drawback stats from normal/enemy stats");
+        Check(UniqueBalancePresets.StatChangeDirection(180, 220, 245, 295, false) == "buff"
+            && UniqueBalancePresets.StatChangeDirection(180, 220, 150, 190, false) == "nerf"
+            && UniqueBalancePresets.StatChangeDirection(180, 220, 180, 220, false) == "unchanged"
+            && UniqueBalancePresets.StatChangeDirection(50, 100, 40, 120, false) == "neutral"
+            && UniqueBalancePresets.StatChangeDirection(-50, -30, -20, -10, false) == "buff"
+            && UniqueBalancePresets.StatChangeDirection(-50, -30, -70, -50, false) == "nerf"
+            && UniqueBalancePresets.StatChangeDirection(40, 60, 20, 30, true) == "buff"
+            && UniqueBalancePresets.StatChangeDirection(40, 60, 50, 70, true) == "nerf",
+            "StatChangeDirection handles buffs, nerfs, negative softening, and LowerIsBetter");
+    }
+
+    static void WaveOne(string repo)
+    {
+        const string owner = "wave-one-check", account = "WaveTester";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var layout = new AreaLayout(1, "Test", 50, 50, 1, 1, (_, _) => true, []);
+        Player Peer(string ip, string name)
+        {
+            var p = new Player(layout, 1, 1) { Instance = new(), LeagueModule = league };
+            p.Character.Account = name;
+            typeof(Connection).GetProperty("Session", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .SetValue(p.Connection, new Session(ip, null!, null!));
+            return p;
+        }
+
+        var local = Peer("127.0.0.1:18200", account);
+        var guest = Peer("192.168.1.5:32220", "Guest");
+        var admin = Peer("192.168.1.6:32220", "Boss");
+        var access = new AccessControl(Console.WriteLine);
+        string[] commands = ["bs_gem", "bs_unique", "bs_idol", "bs_idol_rescale", "bs_exciting", "bs_fast", "bs_fast_xp", "bs_fast_speed"];
+        access.Update(_ => new AccessConfig());
+        foreach (var cmd in commands)
+            Check(access.CanRunBalanceStudioCommand(local, cmd) && access.EvaluateCommand(local, "/" + cmd).Allowed
+                && !access.CanRunBalanceStudioCommand(guest, cmd) && !access.EvaluateCommand(guest, "/" + cmd).Allowed,
+                "Local-only default access for " + cmd);
+        Check(access.CanRunBalanceStudioCommand(Peer("[::ffff:127.0.0.1]:18200", account), "bs_fast", true)
+            && access.CanRunBalanceStudioCommand(Peer("[::1]:18200", account), "bs_unique")
+            && !access.CanRunBalanceStudioCommand(Peer("", account), "bs_unique")
+            && access.EvaluateCommand(guest, "/bs_claim").Allowed, "Loopback, unknown peer and public command");
+        access.Update(c => c with { AdminAccounts = ["boss"] });
+        Check(commands.All(cmd => access.CanRunBalanceStudioCommand(admin, cmd)
+            && !access.CanRunBalanceStudioCommand(local, cmd) && !access.CanRunBalanceStudioCommand(guest, cmd)),
+            "Explicit admins take precedence with firewall off");
+        access.Update(c => c with { CommandFirewallEnabled = true, AdminAccounts = [], AllowLockoutWithEmptyAdmins = true });
+        Check(!access.CanRunBalanceStudioCommand(local, "bs_gem"), "Explicit lockout respected");
+
+        var player = new Player(layout, 2, 2) { Instance = new(), LeagueModule = league };
+        Program.DriveByServer(player, "wave", new ServerDriven(EarnsProgress: true));
+        player.Character.Account = account;
+        player.Character.Name = "WaveHero";
+        var state = new BalanceStudioState(Console.WriteLine);
+        state.SetCosmeticsConfig(new() { Pets = new() { Enabled = false } });
+        using var cosmetics = new CosmeticsDropsEngine(state, Path.Combine(repo, "Mods/Binaries/balance-studio"), Console.WriteLine);
+        using var pets = new PetAutoLootEngine(state, cosmetics, null!, Console.WriteLine);
+        pets.TickAsync(player, .033).GetAwaiter().GetResult();
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 1000; i++) pets.TickAsync(player, .033).GetAwaiter().GetResult();
+        Check(GC.GetAllocatedBytesForCurrentThread() == start && pets.TryGetOnlinePlayer(account) is null,
+            "Disabled pet ticks allocate nothing and do not track online players");
+        int code = cosmetics.PickFrom(player, null, true, new Random(42), petsOnly: true);
+        Check(code > 0 && CosmeticsDropsEngine.IsPet(cosmetics.Cosmetics[code - 1]), "Indexed pet pool");
+        var pet = cosmetics.Cosmetics[code - 1];
+        Check(cosmetics.CountOwnedPets(account) == 0 && cosmetics.SaveOf(player).OwnedPetCount == 0
+            && cosmetics.AdminGrantCosmetic(account, pet.Hash) && cosmetics.CountOwnedPets(player) == 1
+            && cosmetics.AdminGrantCosmetic(account, pet.Hash) && cosmetics.CountOwnedPets(player) == 1
+            && cosmetics.AdminRevokeCosmetic(account, pet.Hash) && cosmetics.CountOwnedPets(player) == 0,
+            "Pet count cache tracks grants, duplicates and revocation");
+        var sourcePet = cosmetics.Pets.First(p => cosmetics.SourceOf(p) is not null && cosmetics.Droppable(p));
+        string source = cosmetics.SourceOf(sourcePet)!;
+        int fromSource = cosmetics.PickFrom(player, source, false, new Random(7), priced: true, petsOnly: true);
+        Check(fromSource > 0 && cosmetics.SourceOf(cosmetics.Cosmetics[fromSource - 1]) == source
+            && CosmeticsDropsEngine.IsPet(cosmetics.Cosmetics[fromSource - 1]), "Pet pool honors resolved source");
+        state.SetCosmeticsConfig(state.Current.Cosmetics with { Drops = cosmetics.Cfg with { AlwaysOwnedKinds = ["Pet"] } });
+        Check(cosmetics.PickFrom(player, null, false, new Random(7), petsOnly: true) == 0, "Drop pools follow config reloads");
+
+        var ground = player.Instance.Ground;
+        var drop = new WorldItemObject(1, 2, new Item(1, [], 0));
+        uint id = ground.Add(drop, player, shared: false);
+        var held = GroundAllocation.For(player, 60000, 17);
+        ground.Allocate(id, held);
+        try { PetAutoLootEngine.TakeAndSave(player, id, drop, () => throw new IOException("save failed")); }
+        catch (IOException) { }
+        Check(ReferenceEquals(ground.Get(id), drop) && ground.Origin(id) == (player, false)
+            && ground.AllocationOf(id) == held, "Failed pickup preserves id, origin and allocation");
+        Check(PetAutoLootEngine.TakeAndSave(player, id, drop, () => new(1, 0, 0, drop.Item)) != null
+            && ground.Get(id) is null, "Committed pickup leaves no ground copy");
+
+        state.SetChallengesConfig(new() { Enabled = true, AnnounceGlobally = false,
+            Challenges = [new() { Id = "kills", ConditionType = "kill_monsters", TargetValue = 2 }] });
+        var errors = new List<string>();
+        using var telemetry = new PlayerTelemetryService(null!, errors.Add);
+        using var challenges = new ChallengesEngine(state, telemetry, cosmetics, null!, errors.Add);
+        try
+        {
+            telemetry.Register(owner);
+            challenges.Register(owner);
+            var monster = new SpawnedMonster("dummy", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 101) { Hostile = true };
+            var kill = new KillContext(player, monster, "dummy", (1, 1));
+            void Kill() => GameEvents.RunKill(kill).GetAwaiter().GetResult();
+            string path = ChallengesEngine.ProgressFilePath;
+            var before = File.GetLastWriteTimeUtc(path);
+            Kill();
+            Check(challenges.Dirty && File.GetLastWriteTimeUtc(path) == before, "Kill only marks progress dirty: " + string.Join(", ", errors));
+            Kill();
+            challenges.FlushBackground();
+            Check(!challenges.Dirty && challenges.GetAccountSaveCopy(account).Challenges["kills"] is { Completed: true, Progress: 2 },
+                "Background flush persists completion");
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-1));
+            var saved = File.GetLastWriteTimeUtc(path);
+            Kill();
+            challenges.FlushBackground();
+            Check(!challenges.Dirty && File.GetLastWriteTimeUtc(path) == saved && telemetry.GetSnapshot(account)?.TotalKills == 3,
+                "Post-target kills never dirty or rewrite progress");
+
+            int continued = 0, logs = 0;
+            var guard = new HookGuard("test", _ => logs++);
+            using var broken = GameEvents.Kill.Add(owner, guard.Wrap<KillContext>(_ => throw new InvalidOperationException()));
+            using var tail = GameEvents.Kill.Add(owner, _ => continued++);
+            Kill();
+            Kill();
+            Check(continued == 2 && logs == 1, "Kill continues after error and throttles logging");
+            using var stats = GameEvents.PlayerStatSources.Add(owner, new HookGuard("test", _ => logs++)
+                .Stats((_, _) => throw new InvalidOperationException()));
+            using var after = GameEvents.PlayerStatSources.Add(owner, (_, input) => { input[2] = 42; return input; });
+            var values = GameEvents.WithPlayerStatSources(player, new() { [1] = 21 });
+            Check(values[1] == 21 && values[2] == 42 && logs == 2, "Stat sources survive a failed hook");
+
+            state.SetChallengesConfig(new() { Enabled = true, AnnounceGlobally = false,
+                Challenges = [new() { Id = "long", ConditionType = "kill_monsters", TargetValue = 100 }] });
+            Kill();
+            Check(challenges.Dirty, "New objective has pending progress");
+            GameEvents.RunCharacterAtRest(player).GetAwaiter().GetResult();
+            long SavedProgress() => JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(path))
+                .GetProperty(account).GetProperty("challenges").GetProperty("long").GetProperty("progress").GetInt64();
+            Check(!challenges.Dirty && SavedProgress() == 6, "Disconnect flushes pending progress");
+            Kill();
+            challenges.Dispose();
+            Check(!challenges.Dirty && SavedProgress() == 7, "Unload flushes pending progress");
+        }
+        finally { GameEventOwners.Release(owner, GameEventOwners.ModuleRank); }
+    }
+
+    static void WaveTwo()
+    {
+        const string owner = "wave-two-check", name = "WaveTwoHero", account = "WaveTwoAcc";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var layout = new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []);
+        var player = new Player(layout, 2, 2) { Instance = new(), LeagueModule = league };
+        Program.DriveByServer(player, "wave2", new ServerDriven(EarnsProgress: true));
+        player.Character.Account = account;
+        player.Character.Name = name;
+        player.Character.Id = Guid.NewGuid();
+        CharacterSaves.Write(name, new CharacterSaves.Save([]));
+        var state = new BalanceStudioState(Console.WriteLine);
+        var unique = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        var loot = new LootCatalogBridge(unique);
+        using var settings = new SystemSettingsCoordinator(Console.WriteLine);
+        using var campaign = new CampaignProgressionEngine(state, settings, Console.WriteLine);
+        using var skip = new SkipCampaignService(state, unique, campaign, Console.WriteLine);
+        state.SetSkipCampaignConfig(new() { Enabled = true });
+        Game.Ascendancies = new();
+        byte cls = (byte)Program.Skills.ClassFor(player.Character.ClassRow).IntegerId;
+        var choice = Game.Ascendancies.Choices(cls).First(c => c.Identity.Family == AscendancyFamily.Normal);
+        byte[] packet = [0, 0x39, (byte)choice.TableRow];
+        player.Character.QuestFlags.UnionWith(SkipCampaignService.ResolveBaseCampaignQuestFlags());
+        skip.Register(owner);
+        var intercept = GameEvents.Packet(InstanceWaypoints.AscendancyChosenId).For(league).Single();
+        Check(SkipCampaignService.HasAllCoreStoryFlags(Program.WorldOf(player))
+            && !intercept(player, packet).GetAwaiter().GetResult(), "Story completion alone cannot intercept 0x0039");
+        CharacterSaves.ChangeModuleData(name, SkipCampaignService.FinalizedCharacterDataKey, _ => "1");
+        Check(!intercept(player, packet).GetAwaiter().GetResult(), "A previous skip cannot authorize a new packet");
+        var id = player.Character.Id.Value;
+        var until = DateTimeOffset.UtcNow.AddMinutes(1);
+        Check(!skip.ArmSelector(player, Guid.NewGuid(), until) && !skip.ArmSelector(player, id, until.AddMinutes(-2)),
+            "Wrong GUID and expired selector fail closed");
+        Check(skip.ArmSelector(player, id, until) && skip.TakeSelection(player, packet) == choice
+            && !intercept(player, packet).GetAwaiter().GetResult(), "Only one reply to a skip selector");
+        skip.ArmSelector(player, id, until);
+        skip.HandleCommandAsync(player, ["ascend", "cancel"]).GetAwaiter().GetResult();
+        Check(!intercept(player, packet).GetAwaiter().GetResult(), "Explicit cancellation restores the core handler");
+        Check(skip.ArmSelector(player, id, until) && skip.TakeSelection(player, [0, 0x39, 255]) is null
+            && skip.TakeSelection(player, packet) is null, "Invalid selection cancels the selector");
+
+        var idols = new IdolCatalogBridge(unique.Formatter, unique);
+        using var hooks = new IdolBalanceHooks(state, idols, Console.WriteLine);
+        using var rescue = new IdolSystemService(state, idols, unique, hooks, Console.WriteLine);
+        var idolBase = Program.Items.Find("Metadata/Items/Relics/AtlasRelic1x1")!;
+        var disabled = new IdolBalanceConfig { Enabled = true };
+        foreach (var mod in idols.Mods) disabled.ModsById[mod.ModId] = new() { Disabled = true };
+        var rng = new Random(17);
+        var prefix = idols.Mods.First(m => m.GenerationType == 1);
+        var affix = Program.Items.Mods.ById(prefix.ModId)!.Roll(ModSection.Explicit, rng);
+        var idol = ItemCatalog.Create(idolBase) with { Rarity = ItemRarity.Magic, ItemLevel = 83, Mods = [affix] };
+        Check(hooks.FilterDisabledMods(idol, rng, disabled).Mods.Single() == affix, "Exhausted idol pool preserves the exact roll");
+        const byte legacy = IdolSystemService.LegacyLeceRow, atlas = IdolSystemService.IdolRow, main = PlayerInventories.MainInventory;
+        var full = new PlayerInventories();
+        var stranded = full.Add(legacy, 0, 0, idol);
+        foreach (byte row in new[] { atlas, main })
+            while (full.FreeCell(row, 1, 1, Game.ShapeOf) is { } cell) full.Add(row, cell.X, cell.Y, idol);
+        Check(rescue.RescueOne(player, full, stranded) is null && full.Items(legacy).Single() == stranded,
+            "Full destinations leave the legacy item untouched");
+        var inv = Game.ItemsOf(player);
+        var source = inv.Add(legacy, 0, 0, idol);
+        int writes = 0;
+        bool failed = false;
+        Saves.FailWrite = who => who == name && ++writes == 2;
+        try { rescue.RescueOne(player, inv, source); }
+        catch (IOException) { failed = true; }
+        finally { Saves.FailWrite = null; }
+        inv = Game.ItemsOf(player);
+        Check(failed && inv.Items(legacy).Single().Id == source.Id && inv.Items(atlas).Count == 0,
+            "A failed destination write rolls back the source removal in SQLite");
+        var original = inv.Items(legacy).Single();
+        Check(rescue.RescueOne(player, inv, original)?.Row == atlas && rescue.RescueOne(player, inv, original) is null
+            && inv.Items(legacy).Count == 0 && inv.Items(atlas).Count == 1, "Rescue succeeds once after rollback");
+
+        var ring = Program.Items.All.First(b => b.Name == "Shadowed Ring" && ItemCrafter.Craftable(Program.Items, b));
+        var ticket = new Delivery(Guid.NewGuid(), account, name, new(ring.Id, "rare", 84, 0, "", [], []), Processing: true);
+        const string queue = "data/mods/balance-studio-items.json";
+        string recovery = JsonSerializer.Serialize(new Library([], [ticket]));
+        File.WriteAllText(queue, recovery);
+        var builder = new ItemBuilder(unique, Console.WriteLine);
+        Check(!builder.Read().Pending.Single().Processing, "Legacy processing flag no longer blocks claim");
+        string Claim() => builder.Claim(player).GetAwaiter().GetResult();
+        failed = false;
+        writes = 0;
+        Saves.FailWrite = who => who == name && ++writes == 2;
+        try { Claim(); }
+        catch (IOException) { failed = true; }
+        finally { Saves.FailWrite = null; }
+        Check(failed && builder.Read().Pending.Single().Id == ticket.Id && Game.ItemsOf(player).Items(main).Count == 0,
+            "Receipt failure rolls back inventory and retains pending ticket");
+        Saves.PinSession(name, account, "Standard");
+        Check(Claim() == "delivered" && builder.Read().Pending.Count == 0 && Game.ItemsOf(player).Items(main).Count == 1,
+            "Pinned session recovers the interrupted claim");
+        // Discard the in-memory session without an exit flush and replay the pre-cleanup JSON.
+        PlayerInventories.Forget(name);
+        Saves.Open(Path.GetFullPath("data/qol-ladder-checks.db"));
+        Check(Game.ItemsOf(player).Items(main).Count == 1, "Inventory was durable before queue cleanup");
+        File.WriteAllText(queue, recovery);
+        Check(Claim() == "delivered" && Claim() == "empty" && Game.ItemsOf(player).Items(main).Count == 1,
+            "Replaying stale JSON after restart cannot duplicate the item");
+
+        try
+        {
+            using var drops = new LootBalanceHooks(state, loot, unique, Console.WriteLine);
+            state.SetDifficultyConfig(new() { Campaign = new() { Enabled = true, ActsLootQuantityMultiplier = 10 } });
+            state.SetLootConfig(new() { Chests = new() { ChestMultiplier = 20 } });
+            campaign.Register(owner);
+            drops.Register(owner);
+            int Open(int count)
+            {
+                var items = Enumerable.Range(0, count).Select(_ => new ItemDrops.Drop(idol, idolBase)).ToList();
+                GameEvents.RunChestDrops(player, "chest", "Betrayal", items);
+                return items.Count;
+            }
+            Check(Open(1) == 20 && Open(32) == 32 + LootBalanceHooks.MaxChestExtras, "Combined chest multiplier and event budget");
+            state.SetDifficultyConfig(new() { Campaign = new() { Enabled = true, ActsLootQuantityMultiplier = 2 } });
+            state.SetLootConfig(new() { Chests = new() { ChestMultiplier = 3 } });
+            Check(Open(3) == 18, "Moderate chest settings still multiply");
+            WaveTwoTwwt(state, owner, unique, loot);
+        }
+        finally { GameEventOwners.Release(owner, GameEventOwners.ModuleRank); }
+    }
+
+    static void WaveThree()
+    {
+        const string owner = "wave-three-check", name = "WaveThreeHero", account = "WaveThreeAcc", key = "bs.paragon.v1";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var layout = new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []);
+        var player = new Player(layout, 2, 2) { Instance = new(), LeagueModule = league };
+        Program.DriveByServer(player, "wave3", new ServerDriven(EarnsProgress: true));
+        player.Character.Account = account;
+        player.Character.Name = name;
+        player.Character.Id = Guid.NewGuid();
+        player.Pools = player.Pools with { Level = 100 };
+        CharacterSaves.Write(name, new CharacterSaves.Save([]));
+        var state = new BalanceStudioState(Console.WriteLine);
+        state.SetDifficultyConfig(new() { Paragon = new() { Enabled = true, BaseXpFor101 = 1_000_000,
+            XpGrowthFactor = 1, FlatLifePerLevel = 7, AnnounceLevelUp = false } });
+        using var settings = new SystemSettingsCoordinator(Console.WriteLine);
+        using var campaign = new CampaignProgressionEngine(state, settings, Console.WriteLine);
+        var monster = new SpawnedMonster("dummy", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 101) { Hostile = true };
+        var kill = new KillContext(player, monster, "dummy", (1, 1));
+        CampaignProgressionEngine.ParagonProgress Saved() =>
+            JsonSerializer.Deserialize<CampaignProgressionEngine.ParagonProgress>(CharacterSaves.ModuleData(name, key)!)!;
+        int Life() => GameEvents.WithPlayerStatSources(player, []).GetValueOrDefault(Stat.BaseMaximumLife);
+        try
+        {
+            campaign.Register(owner);
+            var onKill = GameEvents.Kill.Subscribers(player).Single(x => x.Owner == owner).Run;
+            var seed = new CampaignProgressionEngine.ParagonProgress(1, 994_000, 1_994_000);
+            CharacterSaves.ChangeModuleData(name, key, _ => JsonSerializer.Serialize(seed));
+            var cached = campaign.LoadParagon(player);
+            Check(cached == seed && Life() == 7 && ReferenceEquals(cached, campaign.LoadParagon(player)), "Parsed Paragon cache");
+            int writes = 0;
+            Saves.FailWrite = who => { if (who == name) writes++; return false; };
+            for (int i = 0; i < 10; i++) onKill(kill);
+            Check(writes == 0 && Saved() == seed && campaign.LoadParagon(player).Xp == 999_000, "Kills only dirty Paragon XP");
+            campaign.FlushParagon();
+            campaign.FlushParagon();
+            Check(writes == 1 && Saved().Xp == 999_000, "One background write per dirty batch");
+            onKill(kill);
+            var pending = campaign.LoadParagon(player);
+            GameEvents.RunCharacterAtRest(player).GetAwaiter().GetResult();
+            Check(Saved().Xp == 999_500 && writes == 2 && !ReferenceEquals(pending, campaign.LoadParagon(player)),
+                "Rest flushes XP and evicts the parsed state");
+            onKill(kill);
+            Check(Saved() is { Level: 2, Xp: 0, TotalXp: 2_000_000 } && Life() == 14
+                && kill.Afterwards.Count == 1, "Level saved before deferred passive grant and stats refreshed");
+            onKill(kill);
+            Saves.FailWrite = who => who == name;
+            campaign.FlushParagon();
+            Check(Saved().Xp == 0 && campaign.LoadParagon(player).Xp == 500, "Failed Paragon save keeps pending progress");
+            Saves.FailWrite = null;
+            campaign.Dispose();
+            Check(Saved() is { Level: 2, Xp: 500, TotalXp: 2_000_500 }, "Unload flushes XP");
+
+            var errors = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            using var telemetry = new PlayerTelemetryService(campaign, errors.Enqueue);
+            telemetry.Register(owner);
+            var record = GameEvents.Kill.Subscribers(player).Last(x => x.Owner == owner).Run;
+            var boss = new KillContext(player, new SpawnedMonster("boss", monster.Walk, 1, 1, 101)
+                { Hostile = true, Rarity = MonsterRarity.Unique }, "LeagueBreachBoss", (1, 1));
+            Parallel.For(0, 400, i =>
+            {
+                record(boss);
+                if (i % 40 == 0) telemetry.FlushIfDirty();
+            });
+            telemetry.FlushIfDirty();
+            using var json = JsonDocument.Parse(File.ReadAllText(PlayerTelemetryService.TelemetryFilePath));
+            var row = json.RootElement.GetProperty(account);
+            var iso = row.GetProperty("lastSeenUtc").GetString();
+            Check(errors.IsEmpty && row.GetProperty("totalKills").GetInt64() == 400
+                && row.GetProperty("bossKillsByKey").GetProperty("LeagueBreachBoss").GetInt64() == 400,
+                "Concurrent kills and telemetry flush preserve both counters");
+            using var restored = new PlayerTelemetryService(campaign, errors.Enqueue);
+            Check(DateTimeOffset.TryParseExact(iso, "O", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out _) && restored.GetSnapshot(account)?.LastSeenUtc == iso
+                && telemetry.GetSnapshot(account)?.LastSeenUtc == iso && !row.TryGetProperty("seenAt", out _),
+                "ISO round-trip in telemetry file and DTO");
+        }
+        finally
+        {
+            Saves.FailWrite = null;
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+        }
+
+        var unique = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        var catalog = new IdolCatalogBridge(unique.Formatter, unique);
+        using var hooks = new IdolBalanceHooks(state, catalog, Console.WriteLine);
+        var entry = catalog.Mods.First(m => m.GenerationType == 1 && m.Stats.Count == 1
+            && m.Stats[0].DefaultMax - m.Stats[0].DefaultMin >= 2);
+        var st = entry.Stats[0];
+        int span = st.DefaultMax - st.DefaultMin;
+        var item = ItemCatalog.Create(Program.Items.Find("Metadata/Items/Relics/AtlasRelic1x1")!) with
+        {
+            Rarity = ItemRarity.Magic, ContentData = new Dictionary<string,string> { ["other"] = "keep" },
+            Mods = [new ItemMod(ModSection.Explicit, entry.Hash, [st.DefaultMin + 1])]
+        };
+        var cfg = new IdolBalanceConfig { Enabled = true };
+        int min = st.DefaultMax + 10;
+        cfg.ModsById[entry.ModId] = new() { Ranges = [new(0, min, min + 2 * span)] };
+        var once = hooks.RescaleItemMods(item, cfg);
+        Check(once.Mods.Single().Values.Single() == min + 2 && ReferenceEquals(once, hooks.RescaleItemMods(once, cfg)),
+            "Idol rescale is a no-op on repeat");
+        var loaded = CharacterSaves.FromSaved(CharacterSaves.ToSaved(once), Program.Items);
+        Check(loaded.ContentData?["other"] == "keep" && ReferenceEquals(loaded, hooks.RescaleItemMods(loaded, cfg)),
+            "Idol range and unrelated metadata survive vanilla saves");
+        cfg.ModsById[entry.ModId] = new() { Ranges = [new(0, min, min + 3 * span)] };
+        Check(hooks.RescaleItemMods(loaded, cfg).Mods.Single().Values.Single() == min + 3,
+            "Changed idol config maps from the previous effective range");
+    }
+
+    static void WaveTwoTwwt(BalanceStudioState state, string owner, UniqueCatalogBridge unique, LootCatalogBridge loot)
+    {
+        string key = UniqueCatalogBridge.MakeKey(AfflictionEngine.TwwtName, AfflictionEngine.TwwtBase);
+        using var overlays = new UniqueBalanceHooks(state, unique, loot, Console.WriteLine);
+        overlays.Register(owner);
+        using var affliction = new AfflictionEngine(state, owner, overlays);
+        var on = new AfflictionConfig(true, TwwtDropWeight: 0.25, TwwtMinAreaLevel: 88, EnableCharms: false, ExcludeInertModifiers: false);
+        UniqueCatalog.Definition Jewel() => unique.Catalog.All.Single(d => d.Name == AfflictionEngine.TwwtName);
+        void Edit()
+        {
+            state.SetUniqueOverride(key, new() { RequiredLevel = 39 });
+            state.SetLootUniqueWeight(key, new() { GlobalFactor = 2 });
+            overlays.SyncAll();
+        }
+        state.UpdateAffliction(on);
+        affliction.Apply(false);
+        Edit();
+        var first = Jewel();
+        Check(!first.EncounterOnly && first.JewelLimit == 1 && first.MinDropLevel == 88
+            && first.Ranges!.Any(r => r.Min == 39 && r.Max == 39)
+            && unique.Catalog.OverlayWeight(first.Name, false) == .5
+            && unique.Catalog.OverlayWeight(first.Name, true) == .5, "TWWT combines edited ranges, eligibility and weights");
+        state.UpdateAffliction(new());
+        affliction.Apply(false);
+        Check(Jewel().Ranges!.Any(r => r.Min == 39), "Disabling Affliction retains unique edits");
+        Edit();
+        state.UpdateAffliction(on);
+        affliction.Apply(false);
+        Check(JsonSerializer.Serialize(first) == JsonSerializer.Serialize(Jewel())
+            && unique.Catalog.OverlayWeight(first.Name, false) == .5, "TWWT publication is independent of sync order");
+        state.UpdateAffliction(on with { TwwtMinAreaLevel = 91, TwwtDropWeight = .75 });
+        affliction.Apply(false);
+        overlays.SyncOne(key);
+        Check(Jewel().MinDropLevel == 91 && Jewel().Ranges!.Any(r => r.Min == 39)
+            && unique.Catalog.OverlayWeight(first.Name, false) == 1.5, "TWWT survives single-key refresh");
+        affliction.Apply(true);
+        Check(Jewel().MinDropLevel != 91 && Jewel().Ranges!.Any(r => r.Min == 39), "External Affliction suspends only its contribution");
+        affliction.Apply(false);
+        Check(Jewel().MinDropLevel == 91 && Jewel().Ranges!.Any(r => r.Min == 39), "TWWT resumes after external unload");
+    }
+
+    static void Challenges()
+    {
+        var cfg = BalanceStudioState.NormalizeChallenges(new()
+        {
+            Challenges = [
+                new() { Id = "running", Status = "active", Points = 3, Rewards = [new() { Type = "unique", Target = "key", Amount = 50 }] },
+                new() { Id = "past", Status = "archived", Points = 7 },
+                new() { Id = "invisible", Status = "hidden", Points = 11 }
+            ]
+        });
+        var save = new AccountChallengeSave();
+        foreach (var c in cfg.Challenges) save.Challenges[c.Id] = new ChallengeProgressEntry { Completed = true };
+        Check(ChallengesEngine.ComputeTotalsLocked(cfg, save) == (1, 3), "Archived and hidden objectives do not inflate active progress");
+        Check(cfg.Challenges[0].Rewards.Single().Amount == 20, "Unique reward limit matches delivery");
+        Check(BalanceStudioState.NormalizeLadder(new() { SnapshotMilestonesHours = [] }).SnapshotMilestonesHours.Count == 0,
+            "An intentionally empty schedule stays empty");
+        var inventory = new PlayerInventories();
+        var item = new Item(1, [], 0) { StackSize = 1 };
+        Check(inventory.TryReceive([item, item], _ => new(12, 5, "")) == null
+            && inventory.Items(PlayerInventories.MainInventory).Count == 0, "No partial delivery on inventory overflow");
+        Check(inventory.TryReceive([item, item], _ => new(1, 1, ""))?.Added.Count == 2, "Successful reward batch");
+    }
+
+    static void CoreStatus()
+    {
+        var service = new CoreStatusService("Agents", ["Ice Crown", "Blank Ring"]);
+        Check(service.Read().Files == 0, "Missing documents");
+        Directory.CreateDirectory("Agents/status");
+        Directory.CreateDirectory("Agents/roadmap");
+        Directory.CreateDirectory("Agents/docs/game");
+        const string file = "Agents/status/quests.md";
+        File.WriteAllText(file, "## Works (verified)\n- Acts 1–10\n  [Ice Crown](../docs/ghost-example.md) grants Frost Bolt and Pilot’s Guard\n- Dark Bargain (Summon Skeletons does not work yet)\n- Passive masteries work\n## Partly working\n- Labyrinth\n## Not working yet\n- Storm Call\n- !!!");
+        File.WriteAllText("Agents/roadmap/gems.md", "## Plan\n- Blank Ring and Extra Support");
+        File.WriteAllText("Agents/docs/game/loot-parity-checklist.md", "## League content\n| Legion | x | y \\| other | z | a | b | missing | - | - |");
+        var view = service.Read();
+        Check(service.Check(view, "Summon Skeletons").Warnings.First().Status == "missing", "Exception evidence matches verdict");
+        Check(ReferenceEquals(view, service.Read()) && view.Files == 3, "Cache reuse");
+        Check(view.Cards.Any(c => c.Name == "masteries" && c.Status == "works") &&
+            view.Cards.Any(c => c.Name == "loot:Legion" && c.Status == "missing"), "Independent readiness filters");
+        Check(view.Cards.Count(c => c.Category == "campaign") == 10 &&
+            view.Cards.Any(c => c.Name == "Legion" && c.Status == "missing"), "Acts and loot rows");
+        foreach (var (term, expected) in new[] { ("ice crown", "works"), ("Frost Bolt", "works"), ("Pilot", "works"),
+            ("Summon Skeletons", "broken"), ("storm call", "broken"), ("Labyrinth", "partial"), ("Blank Ring", "unverified_unique"),
+            ("Extra Support", "partial"), ("ghost example", "unknown"), ("Frost B", "unknown"), ("!!!", "unknown") })
+            Check(service.Check(view, term).Verdict == expected, "Verdict for " + term);
+        File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(-5));
+        Check(!ReferenceEquals(view, service.Read()), "Timestamp invalidation");
+        File.Delete(file);
+        Check(service.Read().Files == 2, "Document removed");
+    }
+
+    static async Task CheckDocuments(string root)
+    {
+        var service = new CoreStatusService(Path.Combine(root, "Agents"), ["Mageblood", "Paradoxica", "The Brine Crown"]);
+        var view = service.Read();
+        if (view.Files == 0) return;
+        string[] terms = ["mAgEbLoOd", "Paradoxica", "The Brine Crown", "Summon Skeletons", "Spark", "Spectral Throw",
+            "Elementalist", "Juggernaut", "Phrecia", "\u041c\u0430\u0433", "!!!"];
+        var reports = terms.Select(t => service.Check(view, t)).ToArray();
+        Check(view.Cards.DistinctBy(c => (c.Category,c.Name)).Count() == view.Cards.Length, "Duplicate cards");
+        Console.WriteLine($"[docs] {view.Files} files, {view.Cards.Length} cards. " +
+            string.Join(", ", reports.Select(r => r.Term + "=" + r.Verdict)));
+        Fixture("overview.json", view.Overview);
+        Fixture("build.json", new { view.UpdatedUtc, Results = reports });
+        if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") != "1") return;
+        using var listener = new System.Net.HttpListener();
+        var url = $"http://localhost:{Random.Shared.Next(30000, 48000)}/api/core-status/";
+        listener.Prefixes.Add(url);
+        listener.Start();
+        using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
+            { Timeout = TimeSpan.FromSeconds(5) };
+        foreach (var body in new[] { JsonSerializer.Serialize(terms), string.Join("\n", terms), "", "[]", "{}", "[42]" })
+        {
+            var task = http.PostAsync(url + "check-build", new System.Net.Http.StringContent(body));
+            var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+            Check(await WebEditorServer.TryHandleCoreStatusAsync(ctx, "POST", ctx.Request.Url!.AbsolutePath, service), "Build route");
+            using var response = await task;
+            bool valid = body.Length > 10;
+            Check((int)response.StatusCode == (valid ? 200 : 400), "Build request validation");
+            if (!valid) continue;
+            var rows = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync()).GetProperty("results");
+            Check(rows.EnumerateArray().Select(r => r.GetProperty("verdict").GetString()).SequenceEqual(reports.Select(r => r.Verdict)), "Build results");
+        }
+    }
+
+    static readonly string? fixtures = Environment.GetEnvironmentVariable("BS_WEB_FIXTURES") == "1"
+        ? Directory.CreateTempSubdirectory("bs-web-").FullName : null;
+
+    static void Fixture(string name, object value)
+    {
+        if (fixtures != null) File.WriteAllText(Path.Combine(fixtures, name), value as string ??
+            JsonSerializer.Serialize(value, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+    }
+
+    public static int Main(string[] args)
+    {
+        try
+        {
+            var cwd = new DirectoryInfo(Environment.CurrentDirectory);
+            if (!string.Equals(cwd.Parent?.FullName, Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), StringComparison.OrdinalIgnoreCase)
+                || !cwd.Name.StartsWith("balance-studio-verify-", StringComparison.Ordinal)
+                || !Guid.TryParseExact(cwd.Name["balance-studio-verify-".Length..], "N", out _)) throw new InvalidOperationException("Unsafe verification folder.");
+            if (args is [_, "--forest"])
+            {
+                Environment.SetEnvironmentVariable("Game_SQL_DIR", Path.Combine(args[0], "sql"));
+                GameServer.Core.ClientTables.LoadAll();
+                Program.Stats = new();
+                GameTables.Isolated(() => GameData.Open("data/world.db"));
+                WorldLoader.Load();
+                System.Reflection.Assembly.LoadFrom(Path.Combine(args[0], "Modules/Core/Content/Wildwood/bin/wildwood.dll"));
+                NativeForest(new BalanceStudioState(Console.WriteLine)).GetAwaiter().GetResult();
+                WildwoodBurrowIntegration(new BalanceStudioState(Console.WriteLine)).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count} native Wildwood checks passed.");
+                int beforeWave = _count;
+                WaveOne(args[0]);
+                Console.WriteLine($"[OK] {_count - beforeWave} Wave 1 checks passed.");
+                beforeWave = _count;
+                WaveTwo();
+                Console.WriteLine($"[OK] {_count - beforeWave} Wave 2 checks passed (plus ladder cache in SQLite suite).");
+                beforeWave = _count;
+                WaveThree();
+                Console.WriteLine($"[OK] {_count - beforeWave} Wave 3 checks passed (plus Fast Campaign in XP suite).");
+                return 0;
+            }
+            if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
+            var logs = new List<string>();
+            var state = new BalanceStudioState(logs.Add);
+            Check(!state.Current.AwakenedDropsEnabled && !JsonSerializer.Deserialize<AwakenedDropConfig>("{}")!.DropsEnabled
+                && !state.Current.Idols.Enabled && state.Current.Idols.IsEmpty && !state.Current.SkipCampaign.Enabled
+                && state.Current.SkipCampaign.IsDefault && !state.Current.Ladder.AutoSnapshotsEnabled
+                && state.Current.Ladder.Enabled && new AccessConfig() is { PortalPortEnabled: true, PortalPort: 7076, ListenExternal: false },
+                "Clean install keeps only read-only ladder and local portal enabled among these switches");
+            Fixture("defaults.json", state.Current);
+            Notes(state.Current, Path.Combine(args[0], "Mods/Binaries/balance-studio/Web"));
+            CoreStatus();
+            FilterChecks(Path.Combine(args[0],"Mods/Binaries/balance-studio/Web")).GetAwaiter().GetResult();
+            GuestCollection(Path.Combine(args[0], "Mods/Binaries/balance-studio"), state);
+            if (fixtures != null) Console.WriteLine("[fixtures] " + fixtures);
+            CheckDocuments(args[0]).GetAwaiter().GetResult();
+            GemsAndUniques(state);
+            Gamba(state);
+            Crafting();
+            Leagues();
+            Settings();
+            AccessAndConsole();
+            Monsters(state);
+            Campaign(state);
+            Statistics(logs.Add);
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+                CheckAfflictionHttp(state).GetAwaiter().GetResult();
+            CheckAwakened(state).GetAwaiter().GetResult();
+            System.Reflection.Assembly.LoadFrom(Path.Combine(args[0], "Modules/Core/Content/Wildwood/bin/wildwood.dll"));
+            Affliction(state);
+            ForestTrials();
+            Loot(state);
+            Presets();
+            Challenges();
+            PetTiers();
+            var after = new BalanceStudioState(logs.Add).Current;
+            Check(after.Affliction == state.Current.Affliction && !after.Affliction.EnableCharms
+                && !after.Affliction.CharmTwoModifiers && !after.Affliction.ExcludeInertModifiers
+                && after.Affliction.TwwtDropChance == 0, "Affliction false/zero restart");
+            Check(after.FastCampaign == state.Current.FastCampaign, "Fast Campaign JSON roundtrip");
+            Check(!after.SkipCampaign.Enabled && after.SkipCampaign.StartingGold == 0
+                && after.SkipCampaign.RefundPoints == 0 && after.SkipCampaign.AscendancyPoints == 0, "False/zero roundtrip");
+            Check(!after.AwakenedDropsEnabled, "Awakened master switch false restart");
+            Check(!after.Awakened.ForGem("Example").Enabled && after.Awakened.ForGem("Example").Weight == 0, "Disabled gem roundtrip");
+            Check(after.Loot.ItemWeights["test"] == 0 && after.Loot.Global.Quantity == 0, "Blocked drops roundtrip");
+            Check(after.Difficulty.Monsters.GlobalHpMultiplier == 2 && after.Difficulty.Campaign.ActsXpMultiplier == 3
+                && !after.Difficulty.Paragon.AnnounceLevelUp, "Scoped edits survived restart");
+            Check(logs.Count == 0, string.Join(Environment.NewLine, logs));
+            BuilderChecks(args[0]).GetAwaiter().GetResult();
+            Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
+            return 0;
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine("[FAIL] " + e);
+            return 1;
+        }
+    }
+
+    static void PetTiers()
+    {
+        double start = PetAutoLootEngine.LootSpeed(37, 4.5, 0);
+        double mid = PetAutoLootEngine.LootSpeed(37, 4.5, 0.09);
+        double top = PetAutoLootEngine.LootSpeed(37, 4.5, 0.18);
+        Check(start == 37 && start < mid && mid < top && top < 92.5
+            && PetAutoLootEngine.LootSpeed(37, 3, 1) < top, "Tier speed ramps without a launch spike");
+        Check(PetAutoLootEngine.LootSpeed(70, 4.5 * 1.35, 1) == 92.5
+            && PetAutoLootEngine.LootSpeed(110, 15, 1) == 110, "Cap bonuses without slowing a fast owner");
+        var left = new SpawnedPet(new GameServer.Core.World.WalkEstimator(10, 10, 37), 1);
+        var right = new SpawnedPet(new GameServer.Core.World.WalkEstimator(10, 20, 37), -1);
+        left.Walk.Order(47, 10, 0);
+        right.Walk.Order(47, 20, 0);
+        var here = left.Walk.Position(0.1);
+        left.Walk.SetSpeed(mid, 0.1);
+        Check(left.Walk.Position(0.1) == here && left.Walk.ArrivesAt < right.Walk.ArrivesAt
+            && PetAutoLootEngine.InspectOrder(left, 0.1, 0, 47, 10) == PetAutoLootEngine.OrderState.Walking,
+            "Native path remains continuous and the two slots move independently");
+        Check(PetAutoLootEngine.InspectOrder(left, 0.9, 0, 47, 10) == PetAutoLootEngine.OrderState.Reached
+            && PetAutoLootEngine.InspectOrder(right, 1.1, 0, 52, 20) == PetAutoLootEngine.OrderState.Interrupted,
+            "Arrival and short paths are distinct");
+        left.Target = (47, 10);
+        Check(PetAutoLootEngine.InspectOrder(left, 1, 0, 47, 10) == PetAutoLootEngine.OrderState.Interrupted
+            && !PetAutoLootEngine.NeedsReturn(left, 1, (150, 10)) && !PetAutoLootEngine.NeedsReturn(right, 1, (10, 20))
+            && PetAutoLootEngine.NeedsReturn(right, 1, (130, 20)), "Follow and local gates take priority over loot orders");
+        Check(PetAutoLootEngine.NeedsReturn(right, 0.2, (10, 20))
+            && !PetAutoLootEngine.NeedsReturn(right, 0.2, (60, 20)), "Cancel a vanished target only when the route diverges");
+        var solo = new SpawnedPet(new GameServer.Core.World.WalkEstimator(10, 20, 60, blockers: static () => [],
+            limit: GameServer.Core.World.ClientPathfinder.SearchLimit.Expansions1000), 1);
+        solo.Walk.Order(75, 20, 0);
+        int lastX = 10;
+        for (int frame = 1; frame <= 30; frame++)
+        {
+            double now = frame / 30d;
+            double speed = PetAutoLootEngine.LootSpeed(60, 3, now);
+            solo.Walk.SetSpeed(37 * (1 + Math.Round((speed / 37 - 1) * 100) / 100), now);
+            int x = solo.Walk.Position(now).X;
+            Check(x >= lastX && x - lastX <= 4, "Single pet T3 moves continuously at 30 Hz");
+            lastX = x;
+        }
+        Check(lastX == 75 && solo.Walk.ArrivesAt < 1, "A solo pet reaches a full tier 3 range in under one second at owner speed 60");
+        HashSet<uint> claimed = [1];
+        Dictionary<uint, double> retry = new() { [2] = 1 };
+        Check(!PetAutoLootEngine.CanDispatch(1, claimed, retry) && !PetAutoLootEngine.CanDispatch(2, claimed, retry)
+            && PetAutoLootEngine.CanDispatch(3, claimed, retry), "Second pet skips claimed and cooling-down drops");
+
+        var def = new PetAutoLootConfig { Enabled = true };
+        Check(PetAutoLootEngine.UsesInstantPickup(def, def.Tiers[4], null)
+            && !PetAutoLootEngine.UsesInstantPickup(def, def.Tiers[3], null)
+            && PetAutoLootEngine.UsesInstantPickup(def with { PickupMode = "instant" }, def.Tiers[1], false)
+            && !PetAutoLootEngine.UsesInstantPickup(def with { AllowPlayerInstantToggle = true }, def.Tiers[4], false),
+            "Instant mode and tier preferences bypass loot walks");
+        Check(PetAutoLootEngine.ComputePetTierForValue(0, def) == 1
+            && PetAutoLootEngine.ComputePetTierForValue(159, def) == 1
+            && PetAutoLootEngine.ComputePetTierForValue(160, def) == 2
+            && PetAutoLootEngine.ComputePetTierForValue(279, def) == 2
+            && PetAutoLootEngine.ComputePetTierForValue(280, def) == 3
+            && PetAutoLootEngine.ComputePetTierForValue(449, def) == 3
+            && PetAutoLootEngine.ComputePetTierForValue(450, def) == 4,
+            "Pet tier thresholds 1..4 by price");
+
+        var customTiers = PetAutoLootConfig.DefaultTiers().ToList();
+        customTiers[4] = customTiers[4] with { MinPetValue = 600 };
+        var customCfg = def with { Tiers = customTiers };
+        Check(PetAutoLootEngine.ComputePetTierForValue(500, customCfg) == 3
+            && PetAutoLootEngine.ComputePetTierForValue(600, customCfg) == 4,
+            "Pet tier respects custom threshold");
+
+        var petEntry = new CosmeticEntry { Name = "Breachlord Pet", Kind = "Pet", Value = 320 };
+        string unlockSuffix = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, def, 4, "Breach");
+        Check(unlockSuffix.Contains("Тир 3", StringComparison.Ordinal)
+            && unlockSuffix.Contains("Редкий", StringComparison.Ordinal)
+            && unlockSuffix.Contains("320", StringComparison.Ordinal)
+            && unlockSuffix.Contains("Петов: 4", StringComparison.Ordinal),
+            "Pet unlock chat suffix includes tier, rarity, price, and count");
+
+        var profByValue = new EffectivePetProfile(
+            1, 3, def.Tiers[3],
+            [new WornPetInfo(18, 123, "Breachlord Pet", 320, "breach", "Breach", 3)],
+            320, 2, 65, 3.0, false, true, true, [], ["breach"],
+            TierReasonKind: "value", TierMinPetValue: 280, TierMinOwnedPets: 8);
+        var ownedSample = new List<(string Name, int Value, int Tier, string? SourceLabel, bool Equipped)>
+        {
+            ("Uber Dragon", 500, 4, "Uber", false),
+            ("Breachlord Pet", 320, 3, "Breach", true),
+            ("Starter Cat", 50, 1, null, false),
+        };
+        string statusText = PetAutoLootEngine.BuildPetStatusText(profByValue, def, ownedSample);
+        Check(statusText.Contains("[T3] Breachlord Pet", StringComparison.Ordinal)
+            && statusText.Contains("Итог: Тир 3 (Редкий)", StringComparison.Ordinal)
+            && statusText.Contains("по цене пета (320 ≥ 280)", StringComparison.Ordinal)
+            && statusText.Contains("[T4] Uber Dragon", StringComparison.Ordinal),
+            "Pet status output shows personal tier, effective tier reason, and best pets");
+
+        string listT4 = PetAutoLootEngine.BuildPetListText(ownedSample, 4, allUnlockedByDropsOff: false);
+        Check(listT4.Contains("[T4] Uber Dragon", StringComparison.Ordinal)
+            && !listT4.Contains("Starter Cat", StringComparison.Ordinal),
+            "/pet list 4 filters strictly to Tier 4 pets");
+    }
+
+    static void Campaign(BalanceStudioState state)
+    {
+        Check(new[] { "1_1_1", "1_5_1", "2_6_1", "2_10_1", "1_SideArea7_3", "3_3_8_4" }
+            .All(CampaignProgressionEngine.IsActAreaId), "Story and act side areas");
+        Check(!new string?[] { null, "", "2_11_endgame_town", "MapWorldsBeach", "Delve_Main", "MapSideArea1_2",
+            "1_Labyrinth_AirlockClean", "HeistHub", "Programming_Lite" }.Any(CampaignProgressionEngine.IsActAreaId),
+            "No campaign penalties, loot or act XP in other content");
+        Check(SkipCampaignService.RetainExtraPoints(27, 0, 23, 5) == 5, "Preserve campaign and Paragon points");
+        Check(SkipCampaignService.RetainExtraPoints(9, 6, 18, 0) == 6, "Preserve allocated tree");
+        Check(SkipCampaignService.RetainExtraPoints(8, 0, 2, 0) == 6, "Limit imported-point replacement");
+        Check(CampaignProgressionEngine.AdjustPassiveBonus(7, 5, 0, 6) == (6, 4), "Defer withdrawal of spent points");
+        Check(CampaignProgressionEngine.AdjustPassiveBonus(6, 4, 0, 0) == (2, 0), "Preserve unrelated passive points");
+        Check(CampaignProgressionEngine.AdjustPassiveBonus(65534, 0, 10, 0) == (65535, 1), "Track only granted points");
+        Check(state.Current.FastCampaign == new FastCampaignConfig(false, 5, 50), "Fast defaults");
+        Check(new FastCampaignConfig(true, 0, 301).Normalized() == new FastCampaignConfig(true, 1, 300), "Fast bounds");
+        Check(CampaignProgressionEngine.ScaleKillXp(uint.MaxValue, 2, 100) == uint.MaxValue, "XP overflow");
+        Check(CampaignProgressionEngine.ScaleKillXp(10, 2.5, 5) == 125, "XP stacking");
+        using var settings = new SystemSettingsCoordinator(_ => { });
+        using var campaign = new CampaignProgressionEngine(state, settings, _ => { });
+        campaign.Register("studio-check");
+        int Speed()
+        {
+            var sheet = new StatSheet(null!);
+            foreach (var handler in GameEvents.Stats.All) handler(sheet);
+            return sheet.Added.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
+        }
+        uint Xp(string area = "1_1_2")
+        {
+            var player = new Player(new AreaLayout(1, area, 50, 50, 1, 1, (_, _) => true, []), 2, 2);
+            var gain = new ExperienceGain(player, new MonsterInfo("", "", 1, MonsterRarity.Normal, 0, 0), 10);
+            foreach (var handler in GameEvents.Experience.All) handler(gain);
+            return gain.Experience;
+        }
+        Check(Speed() == 0 && Xp() == 10, "Disabled hooks");
+        state.UpdateFastCampaign(f => f with { Enabled = true });
+        campaign.SyncFastCampaign();
+        campaign.SyncFastCampaign();
+        Check(Speed() == 50 && Xp() == 50, "Speed added exactly once");
+        Check(Xp("MapWorldsBeach") == 10, "Fast Campaign never boosts Atlas XP");
+        state.SetDifficultyConfig(new() { Campaign = new() { Enabled = true, ActsXpMultiplier = 3 } }, "campaign");
+        Check(Xp() == 150 && Xp("MapWorldsBeach") == 10, "Campaign XP bonuses stack only in acts");
+        state.SetDifficultyConfig(new(), "campaign");
+        state.UpdateFastCampaign(f => f with { Speed = 0 });
+        campaign.SyncFastCampaign();
+        Check(Speed() == 0 && !GameEvents.Stats.Any && Xp() == 50, "Remove speed while keeping XP");
+        state.UpdateFastCampaign(f => f with { Speed = 300, Experience = 100 });
+        campaign.SyncFastCampaign();
+        Check(Speed() == 300 && Xp() == 1000, "Maximum speed and XP");
+        state.UpdateFastCampaign(f => f with { Enabled = false });
+        campaign.SyncFastCampaign();
+        Check(Speed() == 0 && !GameEvents.Stats.Any && Xp() == 10, "Disable active speed and XP");
+        state.UpdateFastCampaign(f => f with { Speed = 0 });
+        state.SetDifficultyConfig(new() { Campaign = new() { Enabled = true, ActsXpMultiplier = 3 },
+            Paragon = new() { AnnounceLevelUp = false } }, "campaign");
+        state.SetDifficultyConfig(new() { Monsters = new() { Enabled = true, GlobalHpMultiplier = 2 } }, "difficulty");
+        Check(state.Current.Difficulty.Campaign.ActsXpMultiplier == 3, "Difficulty did not replace campaign");
+        state.SetDifficultyConfig(state.Current.Difficulty with { Monsters = new() }, "campaign");
+        Check(state.Current.Difficulty.Monsters.GlobalHpMultiplier == 2, "Campaign did not replace monsters");
+        state.SetSkipCampaignConfig(new() { Enabled = false, StartingGold = 0, RefundPoints = 0, AscendancyPoints = 0 });
+    }
+
+    static void Loot(BalanceStudioState state)
+    {
+        var saved = new LootBalanceConfig();
+        var draft = BalanceStudioState.NormalizeLoot(saved with
+        {
+            TierBoosts = new() { RareUniques = new(0.02, 3) },
+            UniqueWeights = new() { ["A"] = new() { GlobalFactor = 5, MonsterKillFactor = 0, MonsterRarity = "boss" } }
+        });
+        Check(LootPreviewCatalog.SameWeights(saved, new()) && !LootPreviewCatalog.SameWeights(saved, draft)
+            && !LootPreviewCatalog.SameWeights(saved, draft with { TierBoosts = saved.TierBoosts })
+            && !LootPreviewCatalog.SameWeights(saved, draft with { UniqueWeights = new() }), "Draft catalog separation");
+        Check(saved.UniqueWeights.Count == 0 && UniqueBalanceHooks.GlobalWeight("A", 0.01, saved) is null
+            && Math.Abs(UniqueBalanceHooks.GlobalWeight("A", 0.01, draft)!.Value - 0.15) < 1e-9
+            && UniqueBalanceHooks.GlobalWeight("A", 0, draft) is null, "Global and tier unique factors");
+        Check(new LootSimulationRequest { UniqueDrafts = draft.UniqueWeights }.Valid
+            && !LootSimulationRequest.ValidUnique(new() { ContainerFactor = -1 })
+            && !LootSimulationRequest.ValidUnique(new() { StrongboxFactor = 1000001 })
+            && !LootSimulationRequest.ValidUnique(new() { MonsterRarity = "bad" })
+            && !LootSimulationRequest.ValidUnique(null), "Source-specific weight input");
+        var pool = LootCatalogBridge.CurrencyPool(new System.Collections.Hashtable
+        {
+            ["mirror"] = new { Weight = 0.001, Enabled = true, DropLevel = 35 },
+            ["disabled"] = new { Weight = 1d, Enabled = false, DropLevel = 1 },
+            ["invalid"] = new { Weight = 1d, Enabled = true, DropLevel = 1 },
+        }, key => key != "invalid");
+        Check(pool.Count == 1 && pool["mirror"] == (0.001, 35), "Published weights replace all fallback rows");
+        Check(LootCatalogBridge.CurrencyPool(null, _ => true).Count == ItemDrops.Currency.Length, "Empty table uses the game fallback");
+        Check(new LootSimulationRequest().Valid && !new LootSimulationRequest { Rolls = 1001 }.Valid
+            && !new LootSimulationRequest { MapTier = 18 }.Valid && !new LootSimulationRequest { Source = "unknown" }.Valid,
+            "Loot request validation");
+        var source = LootSimulation.Profile("essence", 4);
+        var sc = new ExcitingScalingConfig { MonsterMultipliers = new() { ["rare"] = 2, ["essence"] = 3 }, RareAffixBonusPct = 25 };
+        Check(source.Exciting(sc) == 12, "Stacked smart chances");
+        sc.MonsterMultipliers["essence"] = 0;
+        Check(source.Exciting(sc) == 0, "Zero smart multiplier");
+        using var hooks = new LootBalanceHooks(state, null!, null!, _ => { });
+        var cfg = new LootBalanceConfig
+        {
+            Global = new() { Quantity = 2 },
+            MonsterProfiles = new() { ["rare"] = new() { Quantity = 3 }, ["essence"] = new() { Rarity = 2 } },
+            RareAffixScaling = new() { Enabled = true, MinAffixes = 2, IiqPerAffix = .25, DangerousMods = new() { ["haste"] = 2 } },
+            ItemWeights = new() { ["test"] = 0 },
+        };
+        var weights = new DropWeights();
+        var rates = hooks.Apply(cfg, source, weights, LootBalanceHooks.MatchDanger(cfg.RareAffixScaling, "MonsterHaste", ""));
+        Check(rates.Quantity == 18 && rates.Rarity == 4 && weights.Item("test") == 0, "Drop factors and exclusions");
+        var w = new UniqueSourceWeights { StrongboxFactor = 0, MonsterKillFactor = 0, MonsterRarity = "boss" };
+        Check(LootBalanceHooks.Blocked(w, DropContext.Strongbox()) && !LootBalanceHooks.Blocked(w, DropContext.Container())
+            && !LootBalanceHooks.Blocked(w, DropContext.MonsterKill(MonsterRarity.Unique))
+            && LootBalanceHooks.Blocked(w, DropContext.MonsterKill(MonsterRarity.Unique, true)), "Source-specific zero");
+        state.SetLootItemWeight("test", 0);
+        state.SetLootConfig(new() { Global = new() { Quantity = 0 } }, keepIndividualWeights: true);
+        Check(state.Current.Loot.ItemWeights["test"] == 0, "Preserve per-item edits");
+    }
+
+    // Optional loopback smoke test for machines that permit HttpListener in the isolated verification process.
+    static async Task CheckAfflictionHttp(BalanceStudioState state)
+    {
+        using var listener = new System.Net.HttpListener();
+        string url = $"http://localhost:{Random.Shared.Next(30000, 48000)}/api/affliction/";
+        listener.Prefixes.Add(url);
+        listener.Start();
+        using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
+            { Timeout = TimeSpan.FromSeconds(5) };
+        async Task<JsonElement> Request(string path, string? body, int expected, bool external = false)
+        {
+            var request = body is null ? http.GetAsync(url + path) :
+                http.PostAsync(url + path, new System.Net.Http.StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+            var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+            Check(await WebEditorServer.TryHandleAfflictionApiAsync(ctx, ctx.Request.HttpMethod,
+                ctx.Request.Url!.AbsolutePath, state, external), "Affliction API route");
+            using var response = await request;
+            Check((int)response.StatusCode == expected, "Affliction HTTP " + path);
+            return JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+        }
+        var saved = await Request("save", """{"enabled":true,"enableTWWT":false,"twwtDropChance":0,"huntress":false,"wildwoodCommand":true,"forestTrials":false,"forestOverride":false,"forestCampaign":true,"forestMinLevel":75,"forestChancePct":0,"forestCharmChancePct":100,"globalCharms":false}""", 200, true);
+        Check(saved.GetProperty("originalActive").GetBoolean(), "HTTP conflict");
+        Check(new BalanceStudioState(Console.WriteLine).Current.Affliction is
+            { Huntress: false, WildwoodCommand: true, ForestTrials: false, ForestOverride: false,
+              ForestCampaign: true, ForestMinLevel: 75, ForestChancePct: 0, ForestCharmChancePct: 100, GlobalCharms: false }, "Forest HTTP round trip");
+        foreach (string invalid in new[] { """{"forestMinLevel":0}""", """{"forestChancePct":101}""", """{"forestCharmChancePct":-1}""" })
+            await Request("save", invalid, 400);
+        await Request("save", """{"charmDropRate":2}""", 400);
+        await Request("save", "{", 400);
+        var config = (await Request("config", null, 200)).GetProperty("config");
+        Check(config.GetProperty("enabled").GetBoolean() && !config.GetProperty("enableTWWT").GetBoolean()
+            && config.GetProperty("twwtDropChance").GetDouble() == 0, "HTTP invalid save preserves config");
+        await Request("reset", "{}", 200);
+        Check(state.Current.Affliction == new AfflictionConfig()
+            && new BalanceStudioState(Console.WriteLine).Current.Affliction == new AfflictionConfig(), "HTTP reset on disk");
+    }
+
+    static async Task CheckAwakened(BalanceStudioState state)
+    {
+        const string legacy = "data/mods/balance-studio.json";
+        const string choices = """{"awakenedDropsEnabled":false,"unknown":1}""";
+        File.WriteAllText(legacy, """{"awakenedDropsEnabled":true}""");
+        Check(new BalanceStudioState(_ => {}).Current.AwakenedDropsEnabled, "Explicit legacy opt-in");
+        File.WriteAllText(legacy, choices);
+        File.WriteAllText(BalanceStudioState.AwakenedFilePath, """{"normalMavenChancePct":0}""");
+        var migrated = new BalanceStudioState(_ => {}).Current.Awakened;
+        Check(!migrated.DropsEnabled && migrated.NormalMavenChancePct == 0, "Legacy false with pre-switch config");
+        state.SetAwakenedConfig(migrated with { DropsEnabled = true });
+        Check(new BalanceStudioState(_ => {}).Current.AwakenedDropsEnabled && File.ReadAllText(legacy) == choices,
+            "Web choice supersedes legacy without touching Waypoint");
+        var gem = new GemDescriptor("a", 0, "A", "", 0, "", "", true, true, false, false, false, 5, 1, [], default!, default!, default!);
+        GemDescriptor[] pool = [gem, gem with { Name = "B" }];
+        string?[] Roll(AwakenedDropConfig cfg)
+        {
+            var rng = new Random(71);
+            return Enumerable.Range(0, 64).Select(_ => AwakenedDropHooks.Pick(pool, cfg, false, 100, rng)?.Name).ToArray();
+        }
+        var active = new AwakenedDropConfig { DropsEnabled = true };
+        var enabled = Roll(active);
+        Check(enabled.Distinct().Count() == 2 && enabled.SequenceEqual(Roll(active)), "Seeded Awakened pool");
+        Check(Roll(new() { DropsEnabled = false }).All(x => x == null) &&
+            Roll(active with { Gems = new() { ["B"] = new(true, 0) } }).All(x => x == "A"), "Disabled and zero weights");
+        Parallel.For(0, 10, i => {
+            if (state.SetAwakenedConfig(new() { NormalMavenChancePct = i }).NormalMavenChancePct != i)
+                throw new InvalidOperationException("Concurrent save returned a different revision");
+        });
+        state.SetAwakenedConfig(new() { DropsEnabled = false, Gems = new() { ["Example"] = new(false, 0) } });
+        if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") != "1") return;
+        using var listener = new System.Net.HttpListener();
+        var url = $"http://localhost:{Random.Shared.Next(30000, 48000)}/api/awakened/";
+        listener.Prefixes.Add(url);
+        listener.Start();
+        using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
+            { Timeout = TimeSpan.FromSeconds(5) };
+        foreach (var body in new[] { """{"dropsEnabled":true}""", """{"dropsEnabled":false,"gems":{"Example":{"enabled":false,"weight":0}}}""", "{", "null" })
+        {
+            var task = http.PostAsync(url + "save", new System.Net.Http.StringContent(body));
+            var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+            await WebEditorServer.SaveAwakenedAsync(ctx, state);
+            using var response = await task;
+            bool valid = body.EndsWith('}');
+            Check((int)response.StatusCode == (valid ? 200 : 400), "Awakened save HTTP");
+            if (valid) Check(JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync())
+                .GetProperty("config").GetProperty("dropsEnabled").GetBoolean() == body.Contains("true"), "Awakened response");
+        }
+        Check(!state.Current.AwakenedDropsEnabled, "Invalid save preserves disabled state");
+    }
+
+    static void ForestTrials()
+    {
+        var id = Guid.NewGuid();
+        var log = new ForestJournal();
+        Check(!log.Update(id, false, true, 83, 999).Changed && !log.Update(id, true, false).Changed,
+            "No credit for an offer or when trials are off");
+        Check(log.Update(id, true, true).Progress.Stage == 1 && !log.Update(id, true, true).Changed, "Choose once");
+        Check(!log.Update(id, true, true, 68, 40).Reward, "Partial wisps");
+        log = new ForestJournal();
+        Check(log.Read(id) == new ForestProgress(1, 40) && log.Read(Guid.NewGuid()).Stage == 0, "Per-character restart");
+        Check(!log.Update(id, true, false, 83, 500).Changed && log.Read(id).Wisps == 40, "Instant mode preserves trials");
+        Check(log.Update(id, true, true, 68, 60).Reward && log.Read(id).Stage == 2, "First charm");
+        Check(!log.Update(id, true, true, 77, 500).Changed && !log.Update(id, true, true, king: true).Changed, "No stage skip");
+        Check(log.Update(id, true, true, 78, 999).Reward && log.Read(id) == new ForestProgress(3), "Second charm only");
+        Check(!log.Update(id, true, true, 82, 100).Changed && log.Read(id).Advance(true, true, 83, 0, true).Stage == 4,
+            "King grants final trial only");
+        Check(log.Update(id, true, true, 83, 100).Reward && new ForestJournal().Read(id).Stage == 4
+            && !log.Update(id, true, true, king: true).Changed && !log.Update(id, true, true, 83, 100).Reward,
+            "T16 fallback and no duplicate rewards");
+        Check(DescendancyCatalog.BonusPoints(3) == 8, "Never lower the shared Wildwood budget");
+    }
+
+    static async Task NativeForest(BalanceStudioState state)
+    {
+        // BuilderChecks left isolated core tables and a disposable character in this TEMP directory.
+        Saves.Open(Path.GetFullPath("data/qol-ladder-checks.db"));
+        const string owner = "studio-checks.mentor";
+        Game.LoadSettingsData();
+        Game.LoadCampaignCombatAreas();
+        Game.Descendancies = new();
+        StationaryCollision.LoadStationaryCollisionData();
+        Program.SetGameLogic(new GameServer.Modules.Game.GameLogic());
+        var npc = Game.Npcs.Find(AfflictionEngine.HuntressId);
+        Check(npc is { Row: 622, Supported: true }, "Primal Huntress supported by NpcCatalog");
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var api = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(AfflictionEngine.ForestEvents)).First(t => t != null)!;
+        dynamic Context(string name, params object?[] args) => Activator.CreateInstance(api.GetNestedType(name)!, args)!;
+        Delegate Subscriber(string name)
+        {
+            dynamic hook = api.GetField(name)!.GetValue(null)!;
+            return ((IEnumerable<Delegate>)hook.For(league)).Single();
+        }
+        state.UpdateAffliction(new(true, EnableTWWT: false, ExcludeInertModifiers: false, ForestCharmChancePct: 0));
+        using var engine = new AfflictionEngine(state, owner);
+        engine.Apply(false);
+        var roll = Context("RollContext", null, 68, true, 8, false);
+        Subscriber("RollOverride").DynamicInvoke((object)roll);
+        Check(roll.Eligible && roll.OverrideChancePct == 25 && roll.ForceSpawn == null, "Early map eligibility");
+        var blocked = Context("RollContext", null, 75, true, 8, false);
+        blocked.ForceSpawn = false;
+        Subscriber("RollOverride").DynamicInvoke((object)blocked);
+        Check(!blocked.Eligible && blocked.OverrideChancePct == null, "Other forced rolls retain priority");
+        var coast = new AreaStatsRequest("FreshAlt", "Standard", AreaTransitionCatalog.HashOf("1_1_2")!.Value, null);
+        var campaign = Context("RollContext", coast, 2, false, 8, false);
+        Subscriber("RollOverride").DynamicInvoke((object)campaign);
+        Check(!campaign.Eligible, "Campaign requires an explicit opt-in");
+        var maps = state.Current.Affliction;
+        state.UpdateAffliction(maps with { ForestCampaign = true, ForestMinLevel = 2 });
+        engine.Apply(false);
+        Subscriber("RollOverride").DynamicInvoke((object)campaign);
+        Check(campaign.Eligible && campaign.OverrideChancePct == 25, "Coast can roll a campaign forest");
+        state.UpdateAffliction(maps);
+        engine.Apply(false);
+        byte[] rooms = [4, 6, 9, 10];
+        var plan = Context("RoomSelectionContext", null, 68, new Random(1), rooms, false);
+        Subscriber("RoomSelection").DynamicInvoke((object)plan);
+        Subscriber("RoomSelection").DynamicInvoke((object)plan);
+        Check(rooms.Count(r => r == 0) == 1, "Only one blue mentor clearing");
+        const string beach = "MapWorldsBeach";
+        uint seed = ServerLevels.PlayableSeed(beach, 4747, 68, null, 0, [(17645, [.. rooms, 0])]);
+        var level = ServerLevels.For(beach, seed, 68)!;
+        var records = (IEnumerable<dynamic>)((dynamic)level).Records;
+        var woods = records.Single(r => r.FeatureRow == "AzmeriWoods");
+        var room = ((IEnumerable<dynamic>)woods.Rooms).Single(r =>
+            ((string?)r.Room.Path)?.EndsWith("clearing_npc_primalist_01.arm", StringComparison.OrdinalIgnoreCase) == true);
+        (int X, int Y) center = (room.X * 23 + room.Width * 23 / 2, room.Y * 23 + room.Height * 23 / 2);
+        bool Walkable(int x, int y) => x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.Walk[y * level.Width + x] > 0;
+        var layout = new AreaLayout(AreaTransitionCatalog.HashOf(beach)!.Value, beach, level.Width, level.Height, 100, 100, Walkable, []) { Level = level };
+        var player = new Player(layout, 1, seed) { Instance = new(), PlayerLife = 100, LeagueModule = league };
+        Program.DriveByServer(player, "forest-check");
+        player.Character.Name = "FreshAlt";
+        var clearing = Context("ClearingContext", player, (byte)0, (string)room.Room.Path, 3, center, 68, new Random(2));
+        await (Task)Subscriber("ClearingPopulated").DynamicInvoke((object)clearing)!;
+        await (Task)Subscriber("ClearingPopulated").DynamicInvoke((object)clearing)!;
+        var spawned = player.Npcs.Single();
+        Check(!await GameEvents.AnyNpcTalk(player, spawned.Key + 1, spawned.Value), "Unrelated NPC is untouched");
+        Check(Walkable(spawned.Value.X, spawned.Value.Y), "Walkable NPC on a generated Beach map");
+        Check(clearing.Handled && spawned.Value.Npc.Id == AfflictionEngine.HuntressId, "Real Huntress at clearing");
+        Check(await GameEvents.AnyNpcTalk(player, spawned.Key, spawned.Value)
+            && player.Character.OfferedDescendancyRow == 3 && Game.CanSelectDescendancy(player, 3, out _)
+            && !Game.CanSelectDescendancy(player, 2, out _), "Click opens native Primalist selector without command");
+        var id = Guid.NewGuid();
+        player.Character.Id = id;
+        Game.SelectDescendancy(player, 3);
+        player.ArriveAt = (spawned.Value.X, spawned.Value.Y);
+        GameEvents.RunAreaHeader(player);
+        Check(player.ArriveAt == null, "Reload cannot strand a character in the sealed Wildwood");
+        player.ArriveAt = (1, 1);
+        GameEvents.RunAreaHeader(player);
+        Check(player.ArriveAt == (1, 1), "Normal portal arrival unchanged");
+        var saved = CharacterSaves.Load("FreshAlt");
+        Check(saved?.Descendancy == 3 && AfflictionEngine.PrimalistFlags.All(flag => saved.QuestFlags!.Contains(flag)),
+            "Native selection persists the row and all unlock flags");
+        Check(GameEvents.PlayerEntered.For(player).Count() == 2, "One forest and one entrance handler after reconfiguration");
+        await GameEvents.RunPlayerEntered(player);
+        var exit = (Func<Player, int, int, int, Task>)Subscriber("WispsDispersed");
+        await exit(player, 30, 50, 20);
+        await exit(player, 30, 50, 20);
+        var ground = player.Instance.Ground.All().Single();
+        Check(new ForestJournal().Read(id).Stage == 2 && Game.IsCharm(ground.Item.Item)
+            && ground.Item.Item.Rarity == ItemRarity.Magic && !player.Instance.Ground.Origin(ground.Id).Shared,
+            "One personal magic charm per completed trial, including a duplicate exit callback");
+
+        var highMap = new Player(layout with { Id = "MapWorldsVaalTemple" }, 2, 2)
+            { Instance = new(), PlayerLife = 100, LeagueModule = league };
+        Program.DriveByServer(highMap, "forest-endgame");
+        highMap.Character.Id = id;
+        highMap.Character.DescendancyRow = 3;
+        await exit(highMap, 100, 100, 100);
+        Check(new ForestJournal().Read(id).Stage == 3 && highMap.Instance.Ground.All().Count == 1, "Endgame trial");
+        var kill = new MonsterKill(highMap, new MonsterInfo(KingInMists.Boss3, "King", 83, MonsterRarity.Unique, 10, 10));
+        state.UpdateAffliction(maps with { ForestTrials = false, WildwoodCommand = true });
+        engine.Apply(false);
+        Check(!GameEvents.MonsterKilled.For(highMap).Any() && new ForestJournal().Read(id).Stage == 3
+            && DescendancyCatalog.BonusPoints(3) == 8, "Instant mode suspends King progress and keeps points");
+        state.UpdateAffliction(maps);
+        engine.Apply(false);
+        await GameEvents.RunMonsterKilled(kill);
+        await GameEvents.RunMonsterKilled(kill);
+        Check(new ForestJournal().Read(id).Stage == 4 && highMap.Instance.Ground.All().Count == 2,
+            "Only one final charm on King phase three");
+        Check(new BalanceStudioState(Console.WriteLine).Current.Affliction == maps, "Restore forest settings");
+        Check(AfflictionEngine.Entries(maps with { GlobalCharms = false }, false, null).Count == 0,
+            "Forest rewards and global charm pool can be enabled separately");
+    }
+
+    static async Task WildwoodBurrowIntegration(BalanceStudioState state)
+    {
+        Game.Monsters ??= new();
+        Game.LoadWornGrantedSkillsData();
+        var wildwoodAsm = AppDomain.CurrentDomain.GetAssemblies().First(a => a.GetName().Name == "wildwood");
+        var tablesType = wildwoodAsm.GetType("GameServer.Modules.Wildwood.WildwoodTables")!;
+        tablesType.GetMethod("LoadGameData")!.Invoke(null, null);
+
+        var settingsType = wildwoodAsm.GetType("GameServer.Modules.Wildwood.WildwoodSettings")!;
+        var defaultSettings = settingsType.GetField("Default")!.GetValue(null)!;
+        var funcSettingsType = typeof(Func<>).MakeGenericType(settingsType);
+        var settingsGetter = System.Linq.Expressions.Expression.Lambda(
+            funcSettingsType,
+            System.Linq.Expressions.Expression.Constant(defaultSettings, settingsType)).Compile();
+
+        var phenomenaType = wildwoodAsm.GetType("GameServer.Modules.Wildwood.WildwoodPhenomena")!;
+        var encounterType = wildwoodAsm.GetType("GameServer.Modules.Wildwood.WildwoodEncounter")!;
+        var phenomena = Activator.CreateInstance(phenomenaType)!;
+        var encounter = Activator.CreateInstance(encounterType, phenomena, settingsGetter)!;
+
+        const string wildwoodOwner = "studio-checks.burrow-wildwood";
+        const string afflictionOwner = "studio-checks.burrow-affliction";
+
+        var populatedM = encounterType.GetMethod("Populated")!;
+        var enteredM = encounterType.GetMethod("Entered")!;
+        var advanceM = encounterType.GetMethod("Advance")!;
+        var onUseM = encounterType.GetMethod("OnUse")!;
+        var leavingM = encounterType.GetMethod("Leaving")!;
+        var isInsideM = encounterType.GetMethod("IsInsideWildwood")!;
+        var readWispsM = encounterType.GetMethod("ReadWisps")!;
+        var liveOfM = encounterType.GetMethod("LiveOf", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var clearM = encounterType.GetMethod("Clear")!;
+
+        var wildwoodHandles = new List<IDisposable>
+        {
+            GameEvents.AreaPopulated.Add(wildwoodOwner, a => (Task)populatedM.Invoke(encounter, [a])!),
+            GameEvents.PlayerEntered.Add(wildwoodOwner, p => (Task)enteredM.Invoke(encounter, [p])!),
+            GameEvents.AreaTick.Add(wildwoodOwner, GameEvents.Always((p, s) => (Task)advanceM.Invoke(encounter, [p, s])!)),
+            GameEvents.ObjectUse.Add(wildwoodOwner, (p, u, r) => (Task<bool>)onUseM.Invoke(encounter, [p, u, r])!),
+            GameEvents.PlayerLeaving.Add(wildwoodOwner, (p, _) => (Task)leavingM.Invoke(encounter, [p])!),
+        };
+
+        var prevAffliction = state.Current.Affliction;
+        state.UpdateAffliction(new(true, EnableTWWT: false, ExcludeInertModifiers: false, Huntress: true, ForestOverride: true));
+        using var affliction = new AfflictionEngine(state, afflictionOwner);
+
+        try
+        {
+            affliction.Apply(false);
+            var entranceFix = affliction.EntranceFix ?? throw new InvalidOperationException("Missing Wildwood entrance hooks");
+
+            var league = new LeagueRuntime(
+                new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { wildwoodOwner, afflictionOwner });
+
+            var api = wildwoodAsm.GetType(AfflictionEngine.ForestEvents)!;
+            dynamic roomHook = api.GetField("RoomSelection")!.GetValue(null)!;
+            var roomSub = ((IEnumerable<Delegate>)roomHook.For(league)).Single();
+            byte[] rooms = [4, 6, 9, 10];
+            var plan = Activator.CreateInstance(api.GetNestedType("RoomSelectionContext")!, null, 83, new Random(1), rooms, false)!;
+            roomSub.DynamicInvoke(plan);
+            Check(rooms.Contains((byte)0), "RoomSelection injects Primalist clearing");
+
+            const string siege = "MapWorldsSiege";
+            uint seed = ServerLevels.PlayableSeed(siege, 1461692047, 83, null, 0, [(17645, [.. rooms, 0])]);
+            var level = ServerLevels.For(siege, seed, 83)!;
+            bool Walkable(int x, int y) => x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.Walk[y * level.Width + x] > 0;
+
+            (int X, int Y) spawn = level.Start is { } st ? (st.X, st.Y) : (-1, -1);
+            if (!Walkable(spawn.X, spawn.Y))
+            {
+                for (int y = 0; y < level.Height && spawn.X < 0; y += 4)
+                    for (int x = 0; x < level.Width; x += 4)
+                        if (Walkable(x, y) && !level.FeatureAreas.Any(f => x >= f.X0 && x < f.X1 && y >= f.Y0 && y < f.Y1))
+                        {
+                            spawn = (x, y);
+                            break;
+                        }
+            }
+            Check(Walkable(spawn.X, spawn.Y), "Siege map has walkable arrival cell");
+
+            var layout = new AreaLayout(AreaTransitionCatalog.HashOf(siege)!.Value, siege, level.Width, level.Height, spawn.X, spawn.Y, Walkable, [])
+            {
+                Level = level,
+            };
+            var burrowCharId = Guid.NewGuid();
+            CharacterSaves.Write("BurrowTester", new CharacterSaves.Save([]));
+            var player = new Player(layout, 1, seed)
+            {
+                Instance = new(),
+                PlayerLife = 100,
+                LeagueModule = league,
+            };
+            Program.DriveByServer(player, "wildwood-burrow-check");
+            player.Character.Name = "BurrowTester";
+            player.Character.Id = burrowCharId;
+            player.Character.WornCosmetics = [];
+            player.Connection.WorldOutput.Begin(1);
+            var prevArea = GameArea.Own(player.Area);
+            var prevLogic = Program.GameLogicOrNull;
+            Program.SetGameLogic(null!);
+
+            try
+            {
+            await GameEvents.RunAreaPopulated(new AreaPopulated(player, 83, AreaPopulation.PopulationSeed(layout.Hash, seed), []));
+            await GameEvents.RunPlayerEntered(player);
+
+            var objectsField = typeof(AreaObjectRecords).GetField("objects",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var recorded = (System.Collections.IDictionary)objectsField.GetValue(player.Area.Objects)!;
+
+            int CountMessage(uint entityId, ushort msgId)
+            {
+                if (!recorded.Contains(entityId)) return 0;
+                int hits = 0;
+                foreach (var rec in (System.Collections.IEnumerable)recorded[entityId]!)
+                {
+                    var bytes = ((AreaDelta.Record)rec).Bytes;
+                    if (bytes.Length >= 2 && System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(bytes) == msgId)
+                        hits++;
+                }
+                return hits;
+            }
+
+            uint entranceTypeHash = InstanceEntities.ObjectTypeHash("Metadata/Terrain/Leagues/Azmeri/WoodsEntrance");
+            uint transitionTypeHash = WildwoodEntranceFix.TransitionTypeHash;
+            var creates = player.Area.Objects.SnapshotCreates();
+
+            var burrowEntrance = creates.Single(c => c.TypeHash == entranceTypeHash);
+            var burrowTransition = creates.Single(c => c.TypeHash == transitionTypeHash);
+
+            int burrowX = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(burrowTransition.Blob.AsSpan(2, 4));
+            int burrowY = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(burrowTransition.Blob.AsSpan(6, 4));
+            Check(Walkable(burrowX, burrowY) && !layout.InFeatureArea(burrowX, burrowY),
+                "Twisted Burrow placed on walkable main-map cell outside AzmeriWoods");
+            Check((burrowTransition.Blob[0] & 0x02) == 0,
+                "Core WoodsEntranceTransition create blob reproduces unwoken flags=0x00");
+            Check(CountMessage(burrowTransition.Id, InstanceProtocol.EnterWakeZoneId) == 1,
+                "WildwoodEntranceFix wakes BurrowTransitionId with 0x01a9 once on PlayerEntered");
+
+            var cached = entranceFix.StateFor(player);
+            int scans = cached.Scans;
+            for (int i = 0; i < 60; i++) await entranceFix.WakePendingTransitionsAsync(player);
+            Check(ReferenceEquals(cached, entranceFix.StateFor(player)) && cached.Scans == scans && scans == 1
+                && CountMessage(burrowTransition.Id, InstanceProtocol.EnterWakeZoneId) == 1,
+                "Repeated WakePendingTransitionsAsync does not double-wake");
+
+            uint syntheticAwakeId = player.TakeObjectId();
+            var awakeBlob = new AreaTransitionObject(burrowX, burrowY, layout.Hash, Type: WildwoodEntranceFix.TransitionType)
+            {
+                Kind = 2,
+                TransitionState = 2,
+            }.Blob();
+            awakeBlob[0] |= 0x02;
+            player.Area.Objects.RecordSharedCreate(syntheticAwakeId,
+                InstanceEntities.CreateObject(syntheticAwakeId, transitionTypeHash, awakeBlob),
+                "synthetic already-awake transition");
+            await entranceFix.WakePendingTransitionsAsync(player);
+            Check(cached.Scans == scans + 1 && CountMessage(syntheticAwakeId, InstanceProtocol.EnterWakeZoneId) == 0,
+                "Already-awake create (flags & 0x02) is skipped with zero 0x01a9");
+
+            player.Walk.Teleport(burrowX, burrowY, Game.AreaTime(player));
+            var tickWork = GameEvents.AreaTickWork(player);
+            await GameEvents.RunAreaTick(tickWork, player, 0.05);
+
+            Check(CountMessage(burrowEntrance.Id, InstanceEntities.ComponentUpdateId) >= 1,
+                "BurrowEntranceId receives StateMachine open=1 (0x02bc) on approach");
+            Check(CountMessage(burrowEntrance.Id, InstanceEntities.BlockageUpdateId) >= 1,
+                "BurrowEntranceId receives TriggerableBlockage unblock (0x01c6) on approach");
+            Check(CountMessage(burrowTransition.Id, InstanceEntities.ComponentUpdateId) >= 1,
+                "BurrowTransitionId receives Transitionable=2 (0x02bc) on approach");
+
+            bool usedBurrow = await GameEvents.AnyObjectUse(player,
+                new InstanceTransfer.UseSkillOnObject(burrowTransition.Id, 0x0266, 1, 0x0408),
+                Game.AreaTime(player));
+            GameArea.Own(player.Area);
+            Check(usedBurrow && (bool)isInsideM.Invoke(encounter, [player])!,
+                "Interacting with Twisted Burrow enters Viridian Wildwood");
+
+            var insidePos = player.Walk.Position(Game.AreaTime(player));
+            Check(layout.InFeatureArea(insidePos.X, insidePos.Y) && Walkable(insidePos.X, insidePos.Y),
+                "Player teleported to walkable landing cell inside AzmeriWoods");
+
+            await GameEvents.RunAreaTick(tickWork, player, 0.05);
+            GameArea.Own(player.Area);
+            await entranceFix.WakePendingTransitionsAsync(player);
+            var exitTransitions = player.Area.Objects.SnapshotCreates()
+                .Where(c => c.TypeHash == transitionTypeHash && c.Id != burrowTransition.Id && c.Id != syntheticAwakeId)
+                .ToList();
+            Check(exitTransitions.Count == 1
+                && CountMessage(exitTransitions[0].Id, InstanceProtocol.EnterWakeZoneId) == 1,
+                "Return ExitTransitionId inside Wildwood is woken once with 0x01a9");
+
+            var huntress = player.Npcs.Single(kv => kv.Value.Npc.Id == AfflictionEngine.HuntressId);
+            Check(layout.InFeatureArea(huntress.Value.X, huntress.Value.Y) && Walkable(huntress.Value.X, huntress.Value.Y),
+                "Primal Huntress spawned on walkable cell inside AzmeriWoods");
+            Check(await GameEvents.AnyNpcTalk(player, huntress.Key, huntress.Value)
+                && player.Character.OfferedDescendancyRow == 3,
+                "Primal Huntress is clickable and offers Primalist ascendancy");
+
+            // Confirm Wildwood Primalist via 0x003a while inside AzmeriWoods: must NOT reload or kick out!
+            bool confirmTaken = await GameEvents.AnyPacket(player, InstanceWaypoints.DescendancyChosenId, [0x00, (byte)InstanceWaypoints.DescendancyChosenId, 3]);
+            Check(confirmTaken && player.Character.DescendancyRow == 3
+                && CharacterSaves.Load("BurrowTester")?.Descendancy == 3
+                && player.Character.OfferedDescendancyRow == 0
+                && new ForestJournal().Read(burrowCharId).Stage == 1
+                && !player.LeavingArea && player.PendingTransfer is null
+                && (bool)isInsideM.Invoke(encounter, [player])!,
+                "Confirming Wildwood Primalist inside AzmeriWoods saves class, credits stage 1, and keeps player inside the forest");
+
+            // Collect a wisp pickup while still inside AzmeriWoods to prove the run continues undisturbed.
+            var live = liveOfM.Invoke(encounter, [player])!;
+            var pickupsDict = (System.Collections.IEnumerable)live.GetType().GetField("Pickups")!.GetValue(live)!;
+            (int X, int Y)? wispCell = null;
+            foreach (var kv in pickupsDict)
+            {
+                dynamic pickup = kv.GetType().GetProperty("Value")!.GetValue(kv)!;
+                if ((int)pickup.Kind == 0) { wispCell = ((int)pickup.X, (int)pickup.Y); break; }
+            }
+            Check(wispCell is not null, "Wildwood interior spawned wisp pickups");
+            player.Walk.Teleport(wispCell!.Value.X, wispCell.Value.Y, Game.AreaTime(player));
+            await GameEvents.RunAreaTick(tickWork, player, 0.05);
+            var wispsInside = ((int Wild, int Vivid, int Primal))readWispsM.Invoke(encounter, [player])!;
+            Check(wispsInside.Wild + wispsInside.Vivid + wispsInside.Primal > 0
+                && (bool)isInsideM.Invoke(encounter, [player])!,
+                "Player continues collecting wisps inside AzmeriWoods after confirming Primalist");
+
+            // Exit through ExitTransitionId: wisps disperse into MapWisps and deferred soft reload triggers on the map.
+            player.Walk.Teleport(insidePos.X, insidePos.Y, Game.AreaTime(player));
+            bool usedExit = await GameEvents.AnyObjectUse(player,
+                new InstanceTransfer.UseSkillOnObject(exitTransitions[0].Id, 0x0266, 1, 0x0408),
+                Game.AreaTime(player));
+            var dispersed = MapWisps.DispersedFor(player.Instance);
+            Check(usedExit && !(bool)isInsideM.Invoke(encounter, [player])!
+                && dispersed is not null && dispersed[0] + dispersed[1] + dispersed[2] > 0
+                && player.LeavingArea && player.PendingTransfer is { } pt
+                && pt.Area == layout.Hash && pt.Instance == player.InstanceNumber
+                && pt.ArriveAt is { } arrive && !layout.InFeatureArea(arrive.X, arrive.Y),
+                "Exiting AzmeriWoods disperses wisps to MapWisps and triggers deferred passive-tree reload on the main map");
+            player.Closed = true;
+
+            // Scenario 2: double-talking to Huntress inside AzmeriWoods to leave Primalist also defers reload until exit.
+            clearM.Invoke(encounter, null);
+            CharacterSaves.Write("BurrowLeaver", new CharacterSaves.Save([])
+            {
+                Descendancy = 3,
+                QuestFlags = [.. AfflictionEngine.PrimalistFlags],
+            });
+            var leaver = new Player(layout, 2, seed)
+            {
+                Instance = new(),
+                PlayerLife = 100,
+                LeagueModule = league,
+            };
+            Program.DriveByServer(leaver, "wildwood-burrow-leave-check");
+            leaver.Character.Name = "BurrowLeaver";
+            leaver.Character.Id = Guid.NewGuid();
+            leaver.Character.WornCosmetics = [];
+            leaver.Character.DescendancyRow = 3;
+            foreach (var f in AfflictionEngine.PrimalistFlags) leaver.Character.QuestFlags.Add(f);
+            leaver.Connection.WorldOutput.Begin(1);
+            GameArea.Own(leaver.Area);
+
+            await GameEvents.RunAreaPopulated(new AreaPopulated(leaver, 83, AreaPopulation.PopulationSeed(layout.Hash, seed), []));
+            await GameEvents.RunPlayerEntered(leaver);
+            var leaverCreates = leaver.Area.Objects.SnapshotCreates();
+            var leaverBurrow = leaverCreates.Single(c => c.TypeHash == transitionTypeHash);
+            int lbX = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(leaverBurrow.Blob.AsSpan(2, 4));
+            int lbY = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(leaverBurrow.Blob.AsSpan(6, 4));
+            leaver.Walk.Teleport(lbX, lbY, Game.AreaTime(leaver));
+            var leaverTick = GameEvents.AreaTickWork(leaver);
+            await GameEvents.RunAreaTick(leaverTick, leaver, 0.05);
+            Check(await GameEvents.AnyObjectUse(leaver,
+                new InstanceTransfer.UseSkillOnObject(leaverBurrow.Id, 0x0266, 1, 0x0408),
+                Game.AreaTime(leaver)) && (bool)isInsideM.Invoke(encounter, [leaver])!,
+                "Second test player enters Viridian Wildwood");
+            GameArea.Own(leaver.Area);
+            var leaverLanding = leaver.Walk.Position(Game.AreaTime(leaver));
+            await GameEvents.RunAreaTick(leaverTick, leaver, 0.05);
+            GameArea.Own(leaver.Area);
+            var leaverExit = leaver.Area.Objects.SnapshotCreates()
+                .Single(c => c.TypeHash == transitionTypeHash && c.Id != leaverBurrow.Id);
+            var leaverHuntress = leaver.Npcs.Single(kv => kv.Value.Npc.Id == AfflictionEngine.HuntressId);
+
+            Check(await GameEvents.AnyNpcTalk(leaver, leaverHuntress.Key, leaverHuntress.Value)
+                && leaver.Character.DescendancyRow == 3 && !leaver.LeavingArea,
+                "First talk prompts confirmation without leaving Primalist or reloading");
+            Check(await GameEvents.AnyNpcTalk(leaver, leaverHuntress.Key, leaverHuntress.Value)
+                && leaver.Character.DescendancyRow == 0
+                && CharacterSaves.Load("BurrowLeaver")?.Descendancy == 0
+                && !leaver.LeavingArea && leaver.PendingTransfer is null
+                && (bool)isInsideM.Invoke(encounter, [leaver])!,
+                "Second talk leaves Primalist inside AzmeriWoods without interrupting the forest run");
+            leaver.Walk.Teleport(leaverLanding.X, leaverLanding.Y, Game.AreaTime(leaver));
+            Check(await GameEvents.AnyObjectUse(leaver,
+                new InstanceTransfer.UseSkillOnObject(leaverExit.Id, 0x0266, 1, 0x0408),
+                Game.AreaTime(leaver))
+                && !(bool)isInsideM.Invoke(encounter, [leaver])!
+                && leaver.LeavingArea && leaver.PendingTransfer is { } pt2
+                && pt2.ArriveAt is { } a2 && !layout.InFeatureArea(a2.X, a2.Y),
+                "Exiting AzmeriWoods after leaving Primalist triggers deferred passive-tree reload on the main map");
+            leaver.Closed = true;
+
+            // Scenario 3: /wildwood and /wildwood remove outside vs inside AzmeriWoods.
+            state.UpdateAffliction(state.Current.Affliction with { WildwoodCommand = true });
+            affliction.Apply(false);
+            CharacterSaves.Write("OutsideCmd", new CharacterSaves.Save([]));
+            var outside = new Player(layout, 3, seed)
+            {
+                Instance = new(),
+                PlayerLife = 100,
+                LeagueModule = league,
+            };
+            Program.DriveByServer(outside, "wildwood-cmd-outside");
+            outside.Character.Name = "OutsideCmd";
+            outside.Character.Id = Guid.NewGuid();
+            outside.Walk.Teleport(spawn.X, spawn.Y, Game.AreaTime(outside));
+            await affliction.Wildwood(outside, []);
+            Check(outside.Character.OfferedDescendancyRow == 3
+                && !await GameEvents.AnyPacket(outside, InstanceWaypoints.DescendancyChosenId, [0x00, (byte)InstanceWaypoints.DescendancyChosenId, 3]),
+                "/wildwood outside AzmeriWoods lets core 0x003a handle immediate reload");
+            CharacterSaves.SetDescendancy("OutsideCmd", 3);
+            outside.Character.DescendancyRow = 3;
+            foreach (var f in AfflictionEngine.PrimalistFlags) outside.Character.QuestFlags.Add(f);
+            await affliction.Wildwood(outside, ["remove"]);
+            Check(outside.Character.DescendancyRow == 0
+                && CharacterSaves.Load("OutsideCmd")?.Descendancy == 0
+                && outside.LeavingArea && outside.PendingTransfer is not null,
+                "/wildwood remove outside AzmeriWoods triggers immediate area reload");
+            outside.Closed = true;
+
+            CharacterSaves.Write("InsideCmd", new CharacterSaves.Save([])
+            {
+                Descendancy = 3,
+                QuestFlags = [.. AfflictionEngine.PrimalistFlags],
+            });
+            var insideCmd = new Player(layout, 4, seed)
+            {
+                Instance = new(),
+                PlayerLife = 100,
+                LeagueModule = league,
+            };
+            Program.DriveByServer(insideCmd, "wildwood-cmd-inside");
+            insideCmd.Character.Name = "InsideCmd";
+            insideCmd.Character.Id = Guid.NewGuid();
+            insideCmd.Character.DescendancyRow = 3;
+            foreach (var f in AfflictionEngine.PrimalistFlags) insideCmd.Character.QuestFlags.Add(f);
+            insideCmd.Walk.Teleport(insidePos.X, insidePos.Y, Game.AreaTime(insideCmd));
+            await affliction.Wildwood(insideCmd, ["remove"]);
+            Check(insideCmd.Character.DescendancyRow == 0
+                && CharacterSaves.Load("InsideCmd")?.Descendancy == 0
+                && !insideCmd.LeavingArea && insideCmd.PendingTransfer is null,
+                "/wildwood remove inside AzmeriWoods defers area reload");
+            insideCmd.Closed = true;
+            }
+            finally
+            {
+                if (prevLogic is not null) Program.SetGameLogic(prevLogic);
+                GameArea.Own(prevArea);
+            }
+        }
+        finally
+        {
+            clearM.Invoke(encounter, null);
+            foreach (var h in wildwoodHandles) h.Dispose();
+            state.UpdateAffliction(prevAffliction);
+            GameEventOwners.Release(wildwoodOwner, GameEventOwners.ModuleRank);
+            GameEventOwners.Release(afflictionOwner, GameEventOwners.ModRank);
+        }
+    }
+
+    static void Affliction(BalanceStudioState state)
+    {
+        Check(DescendancyCatalog.UnlockFlag(3) == AfflictionEngine.PrimalistFlags[0]
+            && DescendancyCatalog.WildwoodPoints == 8 && AfflictionEngine.PrimalistFlags.Distinct().Count() == 5,
+            "Primalist uses native Wildwood unlock and points");
+        Check(!AfflictionEngine.ConflictingOffer(3, 0, 0, false) && !AfflictionEngine.ConflictingOffer(3, 0, 3, false)
+            && AfflictionEngine.ConflictingOffer(3, 1, 0, false) && AfflictionEngine.ConflictingOffer(3, 2, 0, false)
+            && AfflictionEngine.ConflictingOffer(3, 0, 4, false) && AfflictionEngine.ConflictingOffer(3, 0, 0, true),
+            "Never overwrite Warden, Warlock or another pending selector");
+        ItemCatalog.BaseType jewelBase = new(0, AfflictionEngine.TwwtBase, "Jewel", 1, 1, 1, 0, [], 0);
+        ItemDrops.Drop Unique(uint id) => new(new Item(id, [], 0) { Rarity = ItemRarity.Unique }, jewelBase);
+        string? Name(Item i) => i.TypeHash switch { 1 => "The Light of Meaning", 2 => AfflictionEngine.TwwtName, _ => null };
+        List<ItemDrops.Drop> king = [Unique(1), Unique(2), Unique(3), Unique(2)];
+        var original = king[1];
+        AfflictionEngine.KeepKingReward(king, Name);
+        Check(king.Count == 3 && ReferenceEquals(original, king[1]) && king[2].Item.TypeHash == 3,
+            "The native King pair wins over an additional TWWT roll");
+        List<ItemDrops.Drop> other = [Unique(3), Unique(2), Unique(2)];
+        AfflictionEngine.KeepKingReward(other, Name);
+        Check(other.Count == 3, "Unrelated rewards are preserved");
+        var off = state.Current.Affliction;
+        var on = off with { Enabled = true };
+        Check(!off.Enabled && on.InRange && !on.Active(true) && on.Active(false), "Affliction activation");
+        Check(AfflictionEngine.Entries(on, true, null).Count == 0
+            && AfflictionEngine.Entries(off, false, null).Count == 0, "No duplicate Affliction drops");
+        var entries = AfflictionEngine.Entries(on, false, null);
+        Check(entries.Count == 4 && entries.All(e => e.Sources == (DropSourceMask.MonsterKill
+            | DropSourceMask.Container | DropSourceMask.Strongbox)), "Affliction sources");
+        Check(entries.Take(3).Select(e => e.ItemId).Distinct().Count() == 3
+            && entries.Take(3).All(e => e.Chance == on.CharmDropRate / 3 && e.MinAreaLevel == 1), "Independent charm rolls");
+        Check(entries[3].Chance == 0.0002 && entries[3].MinAreaLevel == 20, "TWWT floor");
+        var jewel = AfflictionEngine.Twwt(null, on with { TwwtMinAreaLevel = 70 });
+        Check(!jewel.EncounterOnly && jewel.JewelLimit == 1 && jewel.MinDropLevel == 70
+            && AfflictionEngine.Entries(on, false, jewel)[3].MinAreaLevel == 70, "TWWT pool and stock floor");
+        var pool = on with { EnableCharms = false, CharmTwoModifiers = false, ExcludeInertModifiers = false, TwwtDropChance = 0 };
+        Check(AfflictionEngine.Entries(pool, false, null).Count == 0 && !pool.Filter, "Pool only");
+        var req = new LootSimulationRequest { AfflictionDraft = on };
+        var saved = new AwakenedDropConfig { DropsEnabled = true };
+        Check(req.ResolveAwakened(saved) == saved &&
+            !(req with { AwakenedDraft = new() { DropsEnabled = false } }).ResolveAwakened(saved).DropsEnabled &&
+            saved.DropsEnabled, "Simulated switch respects draft without publishing it");
+        Check(req.Valid && req.ResolveAffliction(off, false) == on && req.ResolveAffliction(off, true) == off
+            && new LootSimulationRequest().ResolveAffliction(on, false) == on, "Simulation draft and conflict");
+        Check(!new LootSimulationRequest { AfflictionDraft = on with { CharmDropRate = 0 } }.Valid
+            && !(on with { TwwtDropWeight = double.NaN }).InRange, "Invalid Affliction rates");
+        int changes = 0;
+        state.AfflictionChanged += () => changes++;
+        state.UpdateAffliction(on);
+        state.UpdateAffliction(new());
+        Check(changes == 2 && state.Current.Affliction == off, "Affliction reset and refresh");
+        const string owner = "studio-checks.affliction";
+        using (var engine = new AfflictionEngine(state, owner))
+        {
+            int Drops() => DropPoolOverlays.Default.Snapshot.Count(row => row.Owner == owner);
+            engine.Apply(false);
+            Check(engine.EntranceFix is null && GameEventOwners.Count(owner) == 0, "No forest hooks on a clean start");
+            state.UpdateAffliction(on with { EnableTWWT = false, ExcludeInertModifiers = false });
+            engine.Apply(false);
+            engine.Apply(false);
+            Check(Drops() == 3 && GameEventOwners.Count(owner) == 15, "One drop set, four forest hooks, two entrance hooks, six player events, two loot hooks and one command");
+            engine.Apply(true);
+            Check(Drops() == 0 && GameEventOwners.Count(owner) == 0, "Conflict unregisters overlays, hooks and commands");
+            engine.Apply(false);
+            Check(Drops() == 3 && GameEventOwners.Count(owner) == 15, "Resume after external unload");
+        }
+        Check(!DropPoolOverlays.Default.Snapshot.Any(row => row.Owner == owner) && GameEventOwners.Count(owner) == 0, "Affliction disposal");
+        GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+        state.UpdateAffliction(pool);
+    }
+
+    static void Notes(BalanceSnapshot defaults, string webRoot)
+    {
+        var notes = new PatchNotes(true, "Test <script>", 7, webRoot);
+        notes.Build(defaults, new());
+        Check(notes.Sections.Count == 0 && notes.Text.Contains(notes.Empty), "Default notes are empty");
+        var accessDefaults = new AccessConfig();
+        int EditorCount(BalanceSnapshot snapshot) =>
+            JsonSerializer.SerializeToElement(notes.BuildAdminChanges(snapshot, accessDefaults)).GetProperty("TotalCount").GetInt32();
+        Check(EditorCount(defaults) == 0 && RevisionHistoryService.CountActiveEdits(defaults, accessDefaults) == 0,
+            "Clean install has zero editor and history changes");
+        foreach (var (section, snapshot) in new[]
+        {
+            ("awakened", defaults with { Awakened = new() { DropsEnabled = true } }),
+            ("idols", defaults with { Idols = new() { Enabled = true } }),
+            ("campaign", defaults with { SkipCampaign = new() { Enabled = true } }),
+            ("players", defaults with { Ladder = new() { AutoSnapshotsEnabled = true } })
+        })
+        {
+            Check(EditorCount(snapshot) == 1 && RevisionHistoryService.CountActiveEdits(snapshot, accessDefaults) == 1
+                && notes.Sections.Single().Id == section && notes.Sections.Single().Entries.Count == 1,
+                $"Single opt-in counted once in editor, history and patch notes: {section}");
+        }
+        var changed = defaults with
+        {
+            GemsByEffectId = new Dictionary<string, GemOverride> { ["Gem"] = new() { DamagePct = 15, SpeedPct = -3 } },
+            Awakened = new() { DropsEnabled = true },
+            FastCampaign = new(true, 10, 50),
+            Affliction = new(true, TwwtDropChance: 0),
+            Loot = new() { Global = new() { Quantity = 2 } },
+            Ladder = new() { Enabled = false, HideAccounts = ["hidden_player"] }
+        };
+        var access = new AccessConfig { CommandFirewallEnabled = true, AdminAccounts = ["private_admin"],
+            PasswordHash = "private_hash", FirewallMode = "blacklist" };
+        notes.Build(changed, access);
+        Check(notes.Sections.Select(g => g.Id).SequenceEqual(["gems", "awakened", "affliction", "loot", "fastcampaign", "players"]), "Public sections");
+        var entries = notes.Sections.SelectMany(g => g.Entries).ToList();
+        Check(entries.Any(e => e is { Before: "0%", After: "+15%", Kind: "buff" })
+            && entries.Any(e => e is { After: "-3%", Kind: "nerf" })
+            && entries.Any(e => e is { Before: "0.02%", After: "0%" })
+            && entries.Select(e => e.Kind).Distinct().Count() == 4, "Typed changes including zero");
+        Check(notes.Markdown.Contains("## Ускоренная кампания") && notes.Text.Contains("×5 → ×10")
+            && notes.Text.Contains("/bs_stats") && !notes.Text.Contains("private_") && !notes.Text.Contains("hidden_player"), "Markdown and plain export");
+        Check(notes.Sections.Single(g => g.Id == "awakened").Entries.Single().Kind == "new", "Single master change");
+        Fixture("ru.json", notes);
+        var html = notes.Html();
+        Fixture("notes.html", html);
+        Check(html.Contains("<style>") && html.Contains("◆") && html.Contains("&lt;script&gt;")
+            && !html.Contains("http") && IconCatalog.CachedIcon("../bad") == null, "Safe standalone HTML and icon fallback");
+        var en = new PatchNotes(false, "Test", 7, webRoot);
+        en.Build(changed, access);
+        Check(notes.Text.Contains("Охотница") && en.Text.Contains("Primal Huntress")
+            && notes.Text.Contains("8 очков сразу") && en.Text.Contains("8 points immediately")
+            && en.Text.Contains("68+ · 25%") && notes.Text.Contains("100+ огоньков"), "Native forest RU/EN notes");
+        Fixture("en.json", en);
+        Check(en.Markdown.Contains("## Fast Campaign") && en.Text.Contains("Off → On"), "English notes");
+        var item = new PatchNotes(true, "Gold", 9, webRoot);
+        item.Build(defaults with {
+            UniquesByKey = new Dictionary<string, UniqueOverride> { ["Goldrim"] = new() {
+                AddedExplicits = [new("StrengthUniqueBelt2", [new(0, 40, 50)])] } },
+            Loot = new() { UniqueWeights = new() { ["Goldrim"] = new() { GlobalFactor = 10 } } },
+            SkipCampaign = new() { StartingGold = 2000000 }
+        }, new());
+        Check(item.Sections.Single(x => x.Id == "uniques").Entries.Count == 2 &&
+            item.Text.Split("Goldrim").Length == 2 && item.Text.Contains("+(40–50) к силе") &&
+            item.Text.Contains("1 000 000") && item.Markdown.Contains("+900%") &&
+            !item.Html().Contains("StrengthUniqueBelt2"), "Grouped modifier, weight and gold");
+        var rules = new PatchNotes(false, "Rules", 10, webRoot);
+        rules.Build(defaults with {
+            Crafting = new() { Pools = new() { Rules = [new() { ModId = "StrengthUniqueBelt2",
+                WeightMultiplier = 3, Ranges = [new(0, 40, 50)] }] } },
+            GemsByEffectId = new Dictionary<string, GemOverride> { ["Spark"] = new() { BonusQuality = 10 } },
+            Awakened = new() { Gems = new() { ["Spark"] = new(false, 2) } },
+            Leagues = new() { CustomMapStats = [new() { StatKey = "damage_+%", Value = 21 }] }
+        }, new());
+        Check(rules.Text.Contains("+(40–50) to Strength") && rules.Text.Split("Spark").Length == 2 &&
+            rules.Text.Contains("+10%") && !rules.Text.Contains("StrengthUnique") && !rules.Text.Contains("Stat Id") &&
+            !rules.Text.Contains("Ranges") && !rules.Text.Contains("damage_"), "Craft, map and gem grouping");
+        var other = new PatchNotes(true, "Test", 8, webRoot);
+        other.Build(defaults with
+        {
+            Exciting = new() { WellRolled = new() { Enabled = true } },
+            Gamba = new() { Chance = new() { BaseUniqueChancePct = 2 } },
+            Leagues = new() { Enabled = true },
+            SkipCampaign = new() { StartingGold = 0 },
+            Challenges = new() { Enabled = !defaults.Challenges.Enabled },
+            Idols = new() { Enabled = true },
+            UniquesByKey = new Dictionary<string, UniqueOverride> { ["Unknown"] = new() { RequiredLevel = 20 } },
+            Crafting = new() { Bench = new() { UnlockAllRecipes = true } },
+            Cosmetics = new() { Drops = new() { Enabled = !defaults.Cosmetics.Drops.Enabled } },
+            Difficulty = new()
+            {
+                Monsters = new() { Profiles = new() { ["rare"] = new() { HpPct = 110 } } },
+                Campaign = new() { ActsXpMultiplier = 2 }
+            }
+        }, new());
+        Check(other.Sections.Select(g => g.Id).SequenceEqual(["uniques", "idols", "exciting", "gamba", "crafting", "leagues", "difficulty", "campaign", "cosmetics", "challenges"])
+            && other.Sections.Single(g => g.Id == "difficulty").Entries.Single() is { Before: "100%", After: "110%", Kind: "nerf" },
+            "Stock profiles and other public sections");
+        var extreme = new PatchNotes(true, "Extreme", 11, webRoot);
+        var exCfg = defaults with { Loot = new() { Global = new() { Quantity = 1_000_000 } } };
+        extreme.Build(exCfg, new());
+        Check(extreme.Text.Contains("×1 000 000") && !extreme.Text.Contains("99 999 900%"), "Extreme multiplier suppresses noisy +99 999 900%");
+        var adminChangesJson = JsonSerializer.SerializeToElement(extreme.BuildAdminChanges(exCfg, new()));
+        Check(adminChangesJson.GetProperty("TotalCount").GetInt32() >= 1
+            && adminChangesJson.GetProperty("TabCounts").GetProperty("loot").GetInt32() >= 1, "Admin changes groups loot overrides");
+
+        var regCfg = defaults with
+        {
+            Gamba = new()
+            {
+                Ancient = new() { UniqueWeights = new() { ["Goldrim"] = 5 } },
+                Voidborn = new() { UniqueWeights = new() { ["Headhunter"] = 2 } }
+            },
+            Crafting = new()
+            {
+                Bench = new() { UnlockAllRecipes = true },
+                Synthesis = new() { Enabled = true },
+                Vaal = new() { Enabled = true }
+            },
+            Idols = new() { UniqueDropChance = 0.05 },
+            Challenges = new()
+            {
+                Challenges = [new() { Id = "c1", TitleRu = "Первое убийство", TitleEn = "First Kill", Status = "active", Points = 5,
+                    ConditionType = "kill_monsters", TargetValue = 1,
+                    Rewards = [new() { Type = "item", Target = "Metadata/Items/Currency/CurrencyRerollRare", Amount = 1 }] }],
+                Milestones = [new() { Threshold = 5, TitleRu = "Веха 1", TitleEn = "Tier 1", Rewards = [new() { Type = "cosmetic", Target = "123", Amount = 1 }] }]
+            }
+        };
+        var regNotes = new PatchNotes(true, "Reg", 12, webRoot);
+        regNotes.Build(regCfg, new AccessConfig
+        {
+            CommandFirewallEnabled = true,
+            FirewallMode = "blacklist",
+            AdminAccounts = ["Admin"],
+            BlacklistCommands = ["pet", "wildwood"]
+        });
+        Check(!regNotes.Text.Contains("Metadata/Items/") && !regNotes.Text.Contains("{")
+            && regNotes.Text.Contains("/pet") && regNotes.Text.Contains("/wildwood") && !regNotes.Text.Contains("/petloot")
+            && regNotes.Text.Contains("5%"), "PatchNotes readable challenges, commands, and UniqueDropChance %");
+        var regAdmin = JsonSerializer.SerializeToElement(regNotes.BuildAdminChanges(regCfg, new()));
+        var regItems = regAdmin.GetProperty("Groups").EnumerateArray()
+            .SelectMany(g => g.GetProperty("Items").EnumerateArray()).ToList();
+        Check(regItems.Any(i => i.GetProperty("Tab").GetString() == "gamba" && i.GetProperty("Subtab").GetString() == "ancient")
+            && regItems.Any(i => i.GetProperty("Tab").GetString() == "gamba" && i.GetProperty("Subtab").GetString() == "voidborn")
+            && regItems.Any(i => i.GetProperty("Tab").GetString() == "crafting" && i.GetProperty("Subtab").GetString() == "bench")
+            && regItems.Any(i => i.GetProperty("Tab").GetString() == "crafting" && i.GetProperty("Subtab").GetString() == "synthesis")
+            && regItems.Any(i => i.GetProperty("Tab").GetString() == "crafting" && i.GetProperty("Subtab").GetString() == "vaal"),
+            "Admin changes routes gamba ancient/voidborn and crafting subtabs");
+        if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1") NotesHttp(en).GetAwaiter().GetResult();
+    }
+
+    static async Task NotesHttp(PatchNotes notes)
+    {
+        using var listener = new System.Net.HttpListener();
+        string url = $"http://localhost:{Random.Shared.Next(30000, 48000)}/api/portal/patchnotes/";
+        listener.Prefixes.Add(url);
+        listener.Start();
+        using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
+            { Timeout = TimeSpan.FromSeconds(5) };
+        foreach (string format in new[] { "json", "html", "md" })
+        {
+            var pending = http.GetAsync(url + "?format=" + format);
+            var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+            await WebEditorServer.SendNotesAsync(ctx, notes);
+            using var response = await pending;
+            string content = await response.Content.ReadAsStringAsync();
+            Check(response.IsSuccessStatusCode && (format == "json"
+                ? JsonSerializer.Deserialize<JsonElement>(content).GetProperty("text").GetString() == notes.Text
+                : response.Content.Headers.ContentDisposition?.FileName?.Contains("patchnotes." + format) == true
+                  && content == (format == "md" ? notes.Markdown : notes.Html())), "Patch export HTTP " + format);
+        }
+    }
+
+    static async Task FilterChecks(string web)
+    {
+        var html=File.ReadAllText(Path.Combine(web,"index.html"));
+        Check(html.Split("data-page=\"").Length==16 && html.Contains("tabBtnBuilder") && !html.Contains("tabBtnFilter")
+            && !html.Contains("tabBtnPatchnotes") && !html.Contains("panelPatchnotes"),"15 admin pages without filter or patchnotes");
+        var cfg=new LootBalanceConfig {ItemWeights=new(){["orb"]=.0001},UniqueWeights=new(){["belt"]=new(){GlobalFactor=.001}}};
+        FilterRow Orb(LootBalanceConfig c)=>LootFilterCatalog.Weighted("orb","Chaos Orb","Chaos Orb","currency",500,c);
+        FilterRow Belt(LootBalanceConfig c)=>LootFilterCatalog.Weighted("belt","Example","Heavy Belt","unique",10,c);
+        Check(LootFilterCatalog.BaseWeight(75,83)==1 && LootFilterCatalog.BaseWeight(60,83)==.20,"T16 base bands");
+        Check(Orb(cfg).Auto<Orb(new()).Auto && Orb(cfg).Weight==.05,"Currency adjustment");
+        Check(Belt(cfg).Auto<Belt(new()).Auto && Belt(cfg).Weight==.01,"Unique adjustment");
+        List<FilterRow> Rows()=>[Orb(cfg),Belt(cfg),new("scroll","Scroll of Wisdom","Scroll of Wisdom","currency",900,4),
+            ..new[]{"Mirror of Kalandra","Divine Orb","Orb of Transmutation","Chromatic Orb","Orb of Augmentation","Orb of Alchemy","Orb of Alteration","Portal Scroll"}
+                .Select(x=>new FilterRow(x,x,x,"currency",1,2)),new("ring","Iron Ring","Iron Ring","base",1,4)];
+        var drop=new FilterDrop("Chaos Orb","Stackable Currency","Normal",83,83,1,0,0,0,false,false,false,1,0);
+        Task<List<FilterDrop>> Sample(FilterRequest _) => Task.FromResult<List<FilterDrop>>([drop,drop with {BaseType="Scroll of Wisdom"}]);
+        foreach (var theme in Enumerable.Range(0,6))
+            foreach (var level in Enumerable.Range(0,7))
+            {
+                string result=new LootFilterEngine(new(){Theme=theme,Strictness=level},Rows()).Generate();
+                LootFilterEngine.Validate(result);
+                Check(result.Contains("BaseType == \"Chaos Orb\"") && result.Contains(FilterStyle.Themes[theme]),"Theme and strictness");
+            }
+        FilterRule hide=new("First",true,false,2,[new("Class","==","Stackable Currency"),new("AreaLevel",">=","80")]);
+        var show=hide with {Name="Second",Show=true};
+        JsonElement Match(params FilterRule[] rules)=>JsonSerializer.SerializeToElement(new LootFilterEngine(new(){Rules=rules},Rows()).Evaluate(drop));
+        var hit=Match(hide,show);
+        Check(!hit.GetProperty("Show").GetBoolean() && hit.GetProperty("Name").GetString()=="First","First hide wins");
+        Check(Match(hide with {Enabled=false},show).GetProperty("Name").GetString()=="Second","Disabled rule skipped");
+        string block=new LootFilterEngine(new(),Rows(),["currency"]).Generate(true);
+        string input="# Original\r\nShow\r\n    Class \"Currency\"\r\n    DisableDropSound\r\n";
+        string patched=LootFilterEngine.Patch(input,block);
+        Check(patched==block+input && LootFilterEngine.Patch(patched,block)==patched,"Patch preserves body");
+        string next=new LootFilterEngine(new(),Rows(),["unique"]).Generate(true);
+        Check(LootFilterEngine.Patch(patched,next)==next+input,"Replace priority block");
+        foreach (var bad in new[]{"Show\nHide","Show\n SetFontSize 46","Show\n SetTextColor 256 0 0","Hide\n BaseType \"oops","Show\n ItemLevel >> 3"})
+        {
+            try { LootFilterEngine.Validate(bad); Check(false,"Malformed filter"); }
+            catch(InvalidDataException){Check(true,"Rejected");}
+        }
+        var personal=new LootFilterConfig {Temporary=true,Overrides={["orb"]=1},Visibility={["currency:1"]=false}};
+        var personalText=new LootFilterEngine(personal,Rows()).Generate();
+        Check(personalText.Contains("currency:1 (manual)\nHide") && personalText.Contains(" Temp"),"Personal settings");
+        Check(LootFilterCatalog.Prepare(Rows(),new(){Balance=false}).All(r=>!r.Changed),"Ignore balance");
+        using var listener=new System.Net.HttpListener();
+        int port=Random.Shared.Next(32000,47000);
+        string url=$"http://localhost:{port}/";
+        listener.Prefixes.Add(url);
+        listener.Start();
+        using var http=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{UseProxy=false}){Timeout=TimeSpan.FromSeconds(8)};
+        foreach(var op in new[]{"save","reset","install","generate","simulate","patch"})
+        {
+            var task=http.PostAsync(url+"api/filter/"+op,new System.Net.Http.StringContent("{}",System.Text.Encoding.UTF8,"application/json"));
+            var ctx=await listener.GetContextAsync().WaitAsync(http.Timeout);
+            await WebEditorServer.ServeFilter(ctx,Rows,Sample);
+            using var res=await task;
+            string body=await res.Content.ReadAsStringAsync();
+            Check(op switch {
+                "generate"=>res.IsSuccessStatusCode && body.Contains("Chaos Orb"),
+                "simulate"=>res.IsSuccessStatusCode && body.Contains("\"show\":false"),
+                "patch"=>res.IsSuccessStatusCode && body.Contains("Priority Block"),
+                _=>(int)res.StatusCode==403
+            },"Guest /"+op);
+        }
+        if(Environment.GetEnvironmentVariable("BS_FILTER_BROWSER")=="1")
+            await BrowserCheck(web,port,Rows,Sample);
+    }
+
+    static async Task BrowserCheck(string web,int port,Func<List<FilterRow>> rows,Func<FilterRequest,Task<List<FilterDrop>>> sample)
+    {
+        using var server=new System.Net.HttpListener();
+        foreach(int p in new[]{port+1,port+2})server.Prefixes.Add($"http://localhost:{p}/");
+        server.Start();
+        using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node"){
+            ArgumentList={Path.Combine(web,"../Tools/verify-filter-browser.js"),(port+1).ToString()},UseShellExecute=false
+        })!;
+        var exit=process.WaitForExitAsync();
+        while(!exit.IsCompleted)
+        {
+            var pending=server.GetContextAsync();
+            if(await Task.WhenAny(pending,exit)==exit)break;
+            var ctx=await pending;
+            bool guest=ctx.Request.Url!.Port==port+2;
+            string path=ctx.Request.Url.AbsolutePath;
+            if(guest && path.StartsWith("/api/filter/"))
+            {
+                await WebEditorServer.ServeFilter(ctx,rows,sample);
+                continue;
+            }
+            string content=path=="/api/portal/summary"?"{\"portal\":{}}":"{}";
+            ctx.Response.ContentType="application/json";
+            if(path=="/")path=guest?"/portal.html":"/index.html";
+            if(System.Text.RegularExpressions.Regex.IsMatch(path,@"^/(js/)?[\w-]+\.(html|css|js)$") && File.Exists(Path.Combine(web,path[1..])))
+            {
+                content=File.ReadAllText(Path.Combine(web,path[1..]));
+                ctx.Response.ContentType=Path.GetExtension(path) switch {".html"=>"text/html",".css"=>"text/css",_=>"text/javascript"}+"; charset=utf-8";
+                // Keep unrelated startup requests off the isolated fixture.
+                content=content.Replace("initApp();</script>","checkAuthStatus=async()=>({authorized:true});loadGems=loadPresetsForScope=()=>{};initApp();</script>")
+                    .Replace("let activeTab = 'patchnotes'","let activeTab = 'filter'");
+            }
+            ctx.Response.Close(System.Text.Encoding.UTF8.GetBytes(content),false);
+        }
+        Check(process.ExitCode==0,"Chrome filter checks");
+    }
+
+    static void GuestCollection(string mod, BalanceStudioState state)
+    {
+        string portal = File.ReadAllText(Path.Combine(mod, "Web/js/portal.js"));
+        string tabs = portal[portal.IndexOf("function portalTabs(", StringComparison.Ordinal)..portal.IndexOf("function renderTabs(", StringComparison.Ordinal)];
+        Check(tabs.Split("['").Length == 7 && tabs.Contains("['labyrinth',") && tabs.Contains("['filter',") && tabs.Contains("['cosmetics', d.tabCosmetics]") &&
+            portal.Contains("let activeTab = 'patchnotes'") && portal.Contains("portalTabs(lang).map") &&
+            portal.Contains("event.code !== 'KeyK'"), "Guest navigation and Ctrl+K");
+        string server = File.ReadAllText(Path.Combine(mod, "Server/WebEditorServer.cs"));
+        string guest = server[server.IndexOf("async Task HandlePortalOnlyRequestAsync(", StringComparison.Ordinal)..server.IndexOf("async Task HandleRequestAsync(", StringComparison.Ordinal)];
+        int guard = guest.IndexOf("!string.Equals(method, \"GET\"", StringComparison.Ordinal);
+        Check(guard >= 0 && guest.IndexOf("/api/portal/cosmetics/accounts", StringComparison.Ordinal) > guard &&
+            guest.IndexOf("/api/portal/cosmetics/tracker", StringComparison.Ordinal) > guard &&
+            !guest.Contains("/api/cosmetics/") && !guest.Contains("TryHandleCosmeticsApiAsync") &&
+            !guest.Contains("/action") && !guest.Contains("/save") && !guest.Contains("/reset"), "Guest MTX GET only");
+
+        // Exercise legacy saves in the isolated verification directory.
+        Directory.CreateDirectory("fixture/studio/Data");
+        File.Copy(Path.Combine(mod, "Data/cosmetics.json"), "fixture/studio/Data/cosmetics.json");
+        using var engine = new CosmeticsDropsEngine(state, "fixture/studio", _ => { });
+        string legacy = "data/mods/cosmeticdrops/saves";
+        Directory.CreateDirectory(legacy);
+        File.WriteAllText(Path.Combine(legacy, "Guest.json"), """{"cosmetics":[123],"hideouts":[5]}""");
+        var saved = engine.ReadPortalCollection("Guest");
+        Check(saved.Cosmetics.Contains(123) && saved.Hideouts.Contains(5) &&
+            !File.Exists("data/mods/balance-studio-cosmetics/saves/Guest.json"), "Guest read does not migrate saves");
+        engine.ReadPortalCollection("Absent");
+        Check(!engine.ListSavedAccounts().Contains("Absent"), "No phantom guest accounts");
+    }
+
+    static async Task BuilderChecks(string root)
+    {
+        Directory.CreateDirectory("data");
+        foreach (var file in new[] { "game-files.zip", "world.db", "client.db" })
+            File.Copy(Path.Combine(root, "data", file), Path.Combine("data", file));
+        Environment.SetEnvironmentVariable("Game_SQL_DIR", Path.Combine(root, "sql"));
+        for (int tier = 1; tier <= 4; tier++)
+        {
+            var g = LabyrinthMap.Get(20802, tier);
+            Check(g.Rooms.Count(r => r.Izaro > 0) == 3, "Izaro arenas");
+            foreach (var route in new[] { g.Shortest, g.Shrines, g.Keys })
+            {
+                Check(route.Length > 0 && route[0] == 0 && g.Rooms[route[^1]].Izaro == 3, "Labyrinth path");
+                for (int i = 1; i < route.Length; i++)
+                {
+                    var a = g.Rooms[route[i-1]];
+                    Check(a.Links.Contains(route[i]), "Connected rooms");
+                    if (g.Edges.Any(e => e.From == a.Index && e.To == route[i] && e.Kind == "gold"))
+                        Check(route.Take(i).Any(j => g.Rooms[j].Slot == a.Slot && g.Rooms[j].Has("GoldKey")), "Key before door");
+                }
+            }
+            Check(g.Rooms.Where(r => r.Has("Hidden")).All(r => g.Shrines.Contains(r.Index)), "All shrines");
+            Check(g.Rooms.Where(r => r.Has("Argus") || r.Has("SilverKey") || r.Has("GoldKey")).All(r => g.Keys.Contains(r.Index)), "All keys");
+        }
+        GameServer.Core.ClientTables.LoadAll();
+        // Earlier synthetic checks may have initialized the stat table without client.db.
+        Program.Stats = new();
+        GameTables.Isolated(() => GameData.Open("data/world.db"));
+        WorldLoader.Load();
+        var unique = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        var builder = new ItemBuilder(unique, Console.WriteLine);
+        var ring = Program.Items.All.First(b => b.Name == "Shadowed Ring" && ItemCrafter.Craftable(Program.Items, b));
+        var lifeMod = Program.Rolls.Pool(ring, 100).Select(p => p.Mod)
+            .First(m => m.Stats.Count == 1 && m.Stats[0].Name == "base_maximum_life" && m.RangeAt(0) is { Min: <= 100, Max: >= 100 });
+        var optionsJson = JsonSerializer.SerializeToElement(builder.Options(ring.Id, [], null, 1), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var lifeOpt = optionsJson.GetProperty("options").EnumerateArray().First(o => o.GetProperty("id").GetString() == lifeMod.Id);
+        Check(lifeOpt.GetProperty("text").GetString()!.Contains("to maximum Life", StringComparison.Ordinal)
+            && lifeOpt.GetProperty("stats")[0].GetProperty("name").GetString() == "base_maximum_life", "Readable stat descriptions");
+        var previewJson = JsonSerializer.SerializeToElement(builder.Preview(new Design(ring.Id, "rare", 82, 0, "", [], [new(lifeMod.Id, "explicit", [100])])), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Check(previewJson.GetProperty("lines").EnumerateArray().Any(l => l.GetProperty("text").GetString() == "+100 to maximum Life"), "Exact roll tooltip");
+        var design = new Design(ring.Id, "rare", 84, 0, "", ["shaper"], []);
+        var entry = builder.Edit(Guid.Empty, "Ring", design).Single();
+        var saved = new ItemBuilder(unique, Console.WriteLine).Read().Items.Single();
+        Check(builder.Build(saved.Item) is { ItemLevel: 84, Rarity: ItemRarity.Rare, Influences: ItemInfluence.Shaper }, "Native item");
+        Check(builder.Edit(entry.Id, null, null).Length == 0, "Delete blueprint");
+        var changed = builder.Edit(Guid.Empty, "First", design).Single();
+        Check(builder.Edit(changed.Id, "Updated", design with { Quality = 0, ItemLevel = 88 }).Single().Item.ItemLevel == 88, "Update blueprint");
+
+        // Regression: Well-Rolled preserves fractured explicit mods even when implicit mods precede them
+        var fracRng = new Random(7);
+        var fracBase = Program.Rolls.Roll(ItemCatalog.Create(ring, random: fracRng) with { ItemLevel = 83, Rarity = ItemRarity.Rare }, ItemRarity.Rare, fracRng);
+        var fracItem = fracBase with { FracturedCount = 1 };
+        var firstExp = fracItem.Mods.First(m => m.Section == ModSection.Explicit);
+        var excEngine = new ExcitingEngine();
+        var (wrOut, _, _) = excEngine.ProcessItem(
+            new ExcitingCatalogs(Program.Items, Program.Rolls, new UniqueCatalog(Program.Items, implicitRolls: Program.Rolls), new ItemDrops(Program.Items, Program.Rolls)),
+            fracItem, new() { WellRolled = new() { Enabled = true } }, 1.0, fracRng, new ForcedExciting(null!, WellRolled: true));
+        Check(wrOut.Mods.Any(m => m.Section == ModSection.Explicit && m.Hash == firstExp.Hash),
+            "Well-Rolled preserves fractured explicit mod when implicits precede it");
+        Check(builder.Edit(Guid.Empty, "Copy", design).Length == 2, "Duplicate blueprint");
+        foreach (var row in builder.Read().Items) builder.Edit(row.Id, null, null);
+        Check(await builder.Give("TestAccount", "Offline", design) == "queued" &&
+            builder.Read().Pending.Single() is { Processing:false, Character:"Offline" }, "Offline queue");
+        var armour = Program.Items.All.First(b => b.Components.Contains("Quality") && ItemCrafter.Craftable(Program.Items,b)
+            && CurrencyEffects.SocketCapacity(ItemCatalog.Create(b), b) == 6);
+        var socketed = builder.Build(design with { Base = armour.Id, Sockets = "RGBW A R", Quality = 30 });
+        Check(socketed.Sockets.Count == 6 && socketed.Sockets[4].Colour == SocketColour.Abyss &&
+            socketed.Links is [4,1,1], "Sockets and link groups");
+        await ToolHttp(root, unique, builder);
+        await CheckWeakUniquesPreset(root, unique);
+        await QolChecks(root, unique);
+        await CheckWeakGemsPreset(root, unique);
+        GameData.Close();
+    }
+
+    sealed record UniquePresetRow(string Key, int ModIndex, string ModId, int StatIndex, string StatId,
+        int BaseMin, int BaseMax, int Min, int Max);
+
+    static async Task CheckWeakUniquesPreset(string root, UniqueCatalogBridge unique)
+    {
+        string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
+        string catalogPath = Path.Combine(mod, "Data/weak-unique-buffs.json");
+        var rows = JsonSerializer.Deserialize<UniquePresetRow[]>(File.ReadAllText(catalogPath),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var groups = rows.GroupBy(r => r.Key, StringComparer.OrdinalIgnoreCase).ToArray();
+        var badNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            // T0 (17)
+            "Bino's Kitchen Knife", "Bloodseeker", "Defiance of Destiny", "Divinarius", "Ephemeral Edge",
+            "Essentia Sanguis", "Headhunter", "Jiquani's Potential", "Kalandra's Touch", "Lioneye's Glare",
+            "Mageblood", "Marohi Erqi", "Rakiata's Dance", "Soul Taker", "The Squire", "Varunastra", "Voltaxic Rift",
+            // T1 (25)
+            "Abberath's Hooves", "Arakaali's Fang", "Cloak of Tawm'r Isley", "Dialla's Malefaction", "Eclipse Solaris",
+            "Garukhan's Flight", "Gruthkul's Pelt", "Kitava's Feast", "Light of Lunaris", "Malachai's Mark",
+            "Manastorm", "Martyr of Innocence", "Ralakesh's Impatience", "Ryslatha's Coil", "Shade of Solaris",
+            "Sin's Rebirth", "Soul Ascension", "The Brine Crown", "The Dark Seer", "Tidebreaker",
+            "Tukohama's Fortress", "Unholy Accomplice", "Wraithlord", "Yoke of Suffering", "Zerphi's Last Breath",
+            // Meta / Boss-chase
+            "Original Sin", "Nimis", "Ashes of the Stars", "Progenesis", "Aegis Aurora", "Rathpith Globe",
+            "Doryani's Prototype", "Crystallised Omniscience", "Tabula Rasa", "Bramblejack", "Death Rush",
+            "Asenath's Gentle Touch", "Pure Talent", "The Adorned", "Taste of Hate", "Oriath's End", "Olroth's Resolve"
+        };
+
+        var logs = new List<string>();
+        var preset = UniqueBalancePresets.Load(mod, unique, logs.Add);
+        Check(preset is { BuiltIn: true, Scope: "uniques", Data.Uniques: not null }
+            && preset.Id == UniqueBalancePresets.BuiltinId && !string.IsNullOrWhiteSpace(preset.NameEn)
+            && !string.IsNullOrWhiteSpace(preset.Name), "Weak uniques preset canonical metadata");
+        var overrides = preset!.Data.Uniques!;
+        Check(groups.Length >= 150 && groups.Length == overrides.Count,
+            $"Weak uniques catalog size / all items validated ({groups.Length} source, {overrides.Count} loaded): {string.Join("; ", logs.Take(4))}");
+        Check(rows.Select(r => (r.Key.ToUpperInvariant(), r.ModIndex, r.StatIndex)).Distinct().Count() == rows.Length,
+            "Weak uniques catalog has no duplicate stat slots");
+        Check(overrides.Values.Sum(x => x.ExplicitRanges.Count) == rows.Length,
+            "100% of source ranges survive validation");
+
+        var categories = new HashSet<string>();
+        int flasks = 0, jewels = 0;
+        var failures = new List<string>();
+        foreach (var group in groups)
+        {
+            var desc = unique.ByKey(group.Key);
+            if (desc is null || desc.Key != group.Key || badNames.Contains(desc.Name))
+            {
+                failures.Add($"Invalid or T0/T1/chase unique: {group.Key}");
+                continue;
+            }
+            categories.Add(desc.Category);
+            if (desc.Category == "flask") flasks++;
+            if (desc.Category == "jewel") jewels++;
+            var ov = overrides[group.Key];
+            if (ov.RequiredLevel is not null || ov.ImplicitRanges.Count > 0 || ov.AddedImplicits.Count > 0
+                || ov.AddedExplicits.Count > 0 || ov.DisabledImplicits.Count > 0 || ov.DisabledExplicits.Count > 0)
+                failures.Add($"Non-explicit-range override in {group.Key}");
+
+            foreach (var row in group.Where(r => r.StatId.Contains("_minimum_added_", StringComparison.Ordinal)))
+            {
+                string maxId = row.StatId.Replace("_minimum_added_", "_maximum_added_", StringComparison.Ordinal);
+                var max = group.SingleOrDefault(r => r.ModId == row.ModId && r.StatId == maxId);
+                if (max is null || row.Min > max.Min || row.Max > max.Max)
+                    failures.Add($"Unordered added damage pair: {row.Key} {row.ModId}");
+            }
+            foreach (var row in group)
+            {
+                var line = desc.StockExplicits.SingleOrDefault(m => m.Index == row.ModIndex);
+                var stat = line?.Stats.SingleOrDefault(s => s.StatIndex == row.StatIndex);
+                var stockMod = Program.Items.Mods.ById(row.ModId);
+                if (line?.ModId != row.ModId || stat is null || stat.StatId != row.StatId
+                    || stat.DefaultMin != row.BaseMin || stat.DefaultMax != row.BaseMax
+                    || stockMod is null || stockMod.RangeOverridden(row.StatIndex)
+                    || !UniqueBalancePresets.TryDescribeStat(row.StatId, out var label))
+                {
+                    failures.Add($"DB/stat mismatch: {row.Key} {row.ModId}[{row.StatIndex}]");
+                    continue;
+                }
+                bool okBuff = label.LowerIsBetter
+                    ? (row.BaseMin > 0 && row.Min >= 0 && row.Min <= row.BaseMin && row.Max <= row.BaseMax && (row.Min < row.BaseMin || row.Max < row.BaseMax))
+                    : (row.Min >= row.BaseMin && row.Max >= row.BaseMax && (row.Min > row.BaseMin || row.Max > row.BaseMax));
+                if (!okBuff || row.Min > row.Max || !ov.ExplicitRanges.Contains(new(row.ModIndex, row.StatIndex, row.Min, row.Max)))
+                    failures.Add($"Invalid buff range: {row.Key} {row.StatId} {row.BaseMin}..{row.BaseMax}->{row.Min}..{row.Max}");
+            }
+        }
+        double avgMods = (double)rows.Select(r => (r.Key, r.ModIndex)).Distinct().Count() / groups.Length;
+        Check(failures.Count == 0, $"All {groups.Length} weak uniques pass DB/T0-T1/buff validation (failures: {string.Join("; ", failures.Take(5))})");
+        Check(categories.Count >= 5 && flasks >= 8 && jewels >= 10 && avgMods >= 2.0,
+            $"Weak uniques breadth & multi-stat quality (cats={categories.Count}, flasks={flasks}, jewels={jewels}, avgMods={avgMods:0.00})");
+
+        // Negative fixtures: stale statId, nerf/reversed range, and Foulborn mod collision.
+        var valid = groups[1].ToArray();
+        var stale = groups[0].Select((r, i) => i == 0 ? r with { StatId = "__invalid_studio_fixture_stat__" } : r).ToArray();
+        var nerf = groups[2].Select((r, i) => i == 0 ? r with { Min = r.BaseMin - 1, Max = r.BaseMax - 1 } : r).ToArray();
+        var foulbornItem = groups.FirstOrDefault(g =>
+            GameDataCatalog.FoulbornMods.TryGetValue(UniqueCatalog.NameKey(unique.ByKey(g.Key)!.Name), out var fb)
+            && g.Any(r => fb.Any(p => p.Original == r.ModId || p.Foulborn == r.ModId)))?.ToArray();
+        string invalidMod = Path.GetFullPath("fixture/stale-weak-uniques");
+        Directory.CreateDirectory(Path.Combine(invalidMod, "Data"));
+        var badRows = valid.Concat(stale).Concat(nerf);
+        if (foulbornItem is not null) badRows = badRows.Concat(foulbornItem);
+        File.WriteAllText(Path.Combine(invalidMod, "Data/weak-unique-buffs.json"),
+            JsonSerializer.Serialize(badRows, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        var validated = UniqueBalancePresets.Load(invalidMod, unique, _ => { });
+        Check(validated?.Data.Uniques is { Count: 1 } safe && safe.ContainsKey(valid[0].Key)
+            && !safe.ContainsKey(stale[0].Key) && !safe.ContainsKey(nerf[0].Key),
+            "Stale, nerf, and Foulborn collisions reject only affected items");
+
+        var vanillaUniquePreset = UniqueBalancePresets.BuildVanillaUniquePreset();
+        Check(vanillaUniquePreset.BuiltIn && vanillaUniquePreset.Scope == "uniques"
+            && vanillaUniquePreset.Id == UniqueBalancePresets.VanillaUniquesPresetId
+            && vanillaUniquePreset.Data.Uniques is { Count: 0 }, "Vanilla uniques reset preset");
+
+        // Legacy balance-studio-unique-preset.json handling: corrupt/inactive ignored, active migrated once.
+        if (File.Exists(BalanceStudioState.LegacyUniquePresetFilePath))
+            File.Delete(BalanceStudioState.LegacyUniquePresetFilePath);
+        if (File.Exists(BalanceStudioState.UniquesFilePath))
+            File.Delete(BalanceStudioState.UniquesFilePath);
+
+        File.WriteAllText(BalanceStudioState.LegacyUniquePresetFilePath, "{bad json");
+        var corruptLegacyState = new BalanceStudioState(Console.WriteLine, preset);
+        Check(corruptLegacyState.Current.UniquesByKey.Count == 0, "Corrupt legacy unique-preset file ignored cleanly");
+
+        File.WriteAllText(BalanceStudioState.LegacyUniquePresetFilePath, """{"schemaVersion":1,"id":null}""");
+        var inactiveLegacyState = new BalanceStudioState(Console.WriteLine, preset);
+        Check(inactiveLegacyState.Current.UniquesByKey.Count == 0, "Inactive legacy unique-preset file ignored cleanly");
+
+        string legacyManualKey = groups[0].Key;
+        var seedState = new BalanceStudioState(Console.WriteLine, preset);
+        seedState.SetUniqueOverride(legacyManualKey, new() { RequiredLevel = 27 });
+        File.WriteAllText(BalanceStudioState.LegacyUniquePresetFilePath,
+            $$"""{"schemaVersion":1,"id":"{{UniqueBalancePresets.BuiltinId}}"}""");
+        var migratedState = new BalanceStudioState(Console.WriteLine, preset);
+        Check(!File.Exists(BalanceStudioState.LegacyUniquePresetFilePath)
+            && migratedState.Current.UniquesByKey.Count == groups.Length
+            && migratedState.Current.UniquesByKey[legacyManualKey] is { RequiredLevel: 27, ExplicitRanges.Count: 0 },
+            "Active legacy unique-preset file migrates into balance-studio-uniques.json while preserving manual edits");
+
+        var state = new BalanceStudioState(Console.WriteLine, preset);
+        state.ResetAllUniques();
+        string overlapping = groups[0].Key;
+        string[] manualKeys = [overlapping, .. unique.All.Where(d => !overrides.ContainsKey(d.Key)).Take(9).Select(d => d.Key)];
+        foreach (string key in manualKeys)
+            state.SetUniqueOverride(key, new() { RequiredLevel = 33 });
+
+        using (var hooks = new UniqueBalanceHooks(state, unique, new LootCatalogBridge(unique), Console.WriteLine))
+        {
+            var pm = new PresetManager(state, hooks, null!, null!, null!, null!, null!, null!, Console.WriteLine);
+            var listedUniques = pm.List("uniques");
+            Check(listedUniques.Any(p => p.Id == UniqueBalancePresets.BuiltinId)
+                && listedUniques.Any(p => p.Id == UniqueBalancePresets.VanillaUniquesPresetId),
+                "PresetManager.List('uniques') includes both built-in unique presets");
+
+            var appliedPreset = await pm.ApplyAsync(UniqueBalancePresets.BuiltinId);
+            Check(appliedPreset is not null && !File.Exists(BalanceStudioState.LegacyUniquePresetFilePath),
+                "Applying weak uniques preset writes directly to balance-studio-uniques.json without legacy file");
+            var applied = state.Current;
+            Check(applied.UniquesByKey.Count == groups.Length + 9
+                && applied.UniquesByKey[overlapping] is { RequiredLevel: 33, ExplicitRanges.Count: 0 },
+                "Existing manual unique wins while preset items are merged into config");
+
+            var bytesAfterFirst = File.ReadAllBytes(BalanceStudioState.UniquesFilePath);
+            await pm.ApplyAsync(UniqueBalancePresets.BuiltinId);
+            Check(File.ReadAllBytes(BalanceStudioState.UniquesFilePath).SequenceEqual(bytesAfterFirst),
+                "Reapplying weak uniques preset is idempotent");
+
+            var reloaded = new BalanceStudioState(Console.WriteLine, preset);
+            Check(reloaded.Current.UniquesByKey.Count == applied.UniquesByKey.Count,
+                "Applied unique preset entries survive reload");
+
+            // Combined overlay: preset buff + custom Loot.UniqueWeights on the same unique.
+            string lootPresetKey = groups.First(g => g.Key != overlapping).Key;
+            state.SetLootConfig(new LootBalanceConfig
+            {
+                UniqueWeights = new Dictionary<string, UniqueSourceWeights>(StringComparer.OrdinalIgnoreCase)
+                {
+                    [lootPresetKey] = new UniqueSourceWeights { GlobalFactor = 2.5 }
+                }
+            });
+            hooks.Register("studio-check-weak-uniques");
+
+            var lootDesc = unique.ByKey(lootPresetKey)!;
+            double? combinedWt = unique.Catalog.OverlayWeight(lootDesc.Name, hardMode: false);
+            Check(combinedWt is > 0, "Preset-buffed unique with custom drop weight keeps OverlayWeight");
+
+            int seeded = 0, rerolled = 0;
+            var itemFailures = new List<string>();
+            foreach (var group in groups.Skip(1))
+            {
+                var desc = unique.ByKey(group.Key)!;
+                var definition = unique.Catalog.Find(desc.Name, desc.BaseTypeId);
+                if (definition is null || !definition.Mods.SequenceEqual(desc.StockDefinition.Mods)
+                    || (definition with { Ranges = desc.StockDefinition.Ranges }) != desc.StockDefinition)
+                {
+                    itemFailures.Add($"Metadata drift: {group.Key}");
+                    continue;
+                }
+                var edited = group.Select(r => (r.ModId, r.StatIndex)).ToHashSet();
+                if ((desc.StockDefinition.Ranges ?? []).Where(r => r.Implicit || !edited.Contains((r.Mod, r.Stat)))
+                    .Any(r => definition.Ranges?.Contains(r) != true))
+                    itemFailures.Add($"Lost unchanged stock range: {group.Key}");
+
+                var item = unique.Catalog.Create(definition, new Random(++seeded));
+                if (item is null) { itemFailures.Add($"Create null: {group.Key}"); continue; }
+                var rolls = unique.Catalog.RollsOf(item);
+                var reroll = !item.Corrupted && !item.Mirrored
+                    ? Program.Rolls.Reforge(item, new Random(1000 + seeded), rolls) : null;
+                if (reroll is not null)
+                {
+                    rerolled++;
+                    if (!reroll.Mods.Select(m => (m.Section, m.Hash)).SequenceEqual(item.Mods.Select(m => (m.Section, m.Hash))))
+                        itemFailures.Add($"Reforge changed mod identity: {group.Key}");
+                }
+                foreach (var row in group)
+                {
+                    var modRow = Program.Items.Mods.ById(row.ModId)!;
+                    var roll = rolls?.Invoke(modRow, ModSection.Explicit, row.StatIndex);
+                    var values = item.Mods.SingleOrDefault(m => m.Section == ModSection.Explicit && m.Hash == modRow.Hash)?.Values;
+                    if (roll != (row.Min, row.Max) || values is null || row.StatIndex >= values.Count
+                        || values[row.StatIndex] < row.Min || values[row.StatIndex] > row.Max)
+                        itemFailures.Add($"Create range mismatch: {row.Key} {row.StatId}");
+                    if (reroll is not null)
+                    {
+                        var next = reroll.Mods.Single(m => m.Section == ModSection.Explicit && m.Hash == modRow.Hash).Values[row.StatIndex];
+                        if (next < row.Min || next > row.Max)
+                            itemFailures.Add($"Reroll range mismatch: {row.Key} {row.StatId}");
+                    }
+                }
+            }
+            Check(itemFailures.Count == 0 && rerolled > 0,
+                $"All {groups.Length - 1} preset uniques create & divine-reroll in exact ranges (rerolled={rerolled}, failures: {string.Join("; ", itemFailures.Take(5))})");
+
+            // Editing 1 stat on a multi-stat buffed unique preserves all other preset buffs on that unique.
+            var multiGroup = groups.Skip(1).First(g => g.Count() >= 2);
+            var multiOv = state.Current.UniquesByKey[multiGroup.Key];
+            var firstRange = multiOv.ExplicitRanges[0];
+            var tweakedRanges = new List<UniqueModRangeOverride>(multiOv.ExplicitRanges)
+            {
+                [0] = firstRange with { Max = firstRange.Max + 1 }
+            };
+            state.SetUniqueOverride(multiGroup.Key, multiOv with { ExplicitRanges = tweakedRanges });
+            hooks.SyncOne(multiGroup.Key);
+            var tweakedOv = state.Current.UniquesByKey[multiGroup.Key];
+            Check(tweakedOv.ExplicitRanges.Count == multiOv.ExplicitRanges.Count
+                && tweakedOv.ExplicitRanges[0].Max == firstRange.Max + 1
+                && tweakedOv.ExplicitRanges.Skip(1).SequenceEqual(multiOv.ExplicitRanges.Skip(1)),
+                "Editing 1 stat on a preset-buffed unique preserves all other preset buffs");
+            // Restore original preset range for the PatchNotes count check below.
+            state.SetUniqueOverride(multiGroup.Key, multiOv);
+            hooks.SyncOne(multiGroup.Key);
+
+            // User preset SaveFromCurrent("uniques" / "all") captures all active UniquesByKey.
+            var savedUserUniques = pm.SaveFromCurrent("uniques", "Capture Uniques");
+            var savedUserAll = pm.SaveFromCurrent("all", "Capture All");
+            Check(savedUserUniques.Data.Uniques is { Count: > 0 } && savedUserUniques.Data.Uniques.Count == state.Current.UniquesByKey.Count
+                && savedUserAll.Data.Uniques is { Count: > 0 } && savedUserAll.Data.Uniques.Count == state.Current.UniquesByKey.Count,
+                "User preset SaveFromCurrent captures active UniquesByKey");
+            pm.Delete(savedUserUniques.Id);
+            pm.Delete(savedUserAll.Id);
+
+            string web = Path.Combine(mod, "Web");
+            foreach (bool ru in new[] { true, false })
+            {
+                var notes = new PatchNotes(ru, "Test", state.Version, web);
+                notes.Build(state.Current, new AccessConfig(), new GemCatalogBridge(), unique);
+                var entries = notes.Sections.Single(s => s.Id == "uniques").Entries;
+                Check(!entries.Any(e => e.Label is "Пресет активен" or "Active preset"),
+                    $"Patchnotes omits overlay Active preset banner in {(ru ? "RU" : "EN")}");
+                var presetNames = groups.Skip(1).Select(g => unique.ByKey(g.Key)!.Name).ToHashSet(StringComparer.Ordinal);
+                Check(!entries.Any(e => presetNames.Contains(e.Entity) && e.Kind == "nerf"),
+                    $"Patchnotes has 0 nerfs for weak uniques in {(ru ? "RU" : "EN")}");
+                int missingPatch = groups.Skip(1).Count(g =>
+                {
+                    var desc = unique.ByKey(g.Key)!;
+                    return !entries.Any(e => e.Entity == desc.Name && e.Kind == "buff");
+                });
+                Check(missingPatch == 0, $"Patchnotes renders buff entries for all {groups.Length - 1} active preset uniques ({(ru ? "RU" : "EN")})");
+
+                var adminObj = JsonSerializer.SerializeToElement(
+                    notes.BuildAdminChanges(state.Current, new AccessConfig(), new GemCatalogBridge(), unique),
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var uGroup = adminObj.GetProperty("groups").EnumerateArray().Single(x => x.GetProperty("tab").GetString() == "uniques");
+                Check(uGroup.GetProperty("count").GetInt32() == state.Current.UniquesByKey.Count
+                    && !uGroup.GetProperty("items").EnumerateArray().Any(x => x.GetProperty("targetKey").GetString() == "__preset__"),
+                    $"Admin change navigator reports all {state.Current.UniquesByKey.Count} uniques consistently with Gems in {(ru ? "RU" : "EN")}");
+            }
+
+            state.SetLootConfig(new LootBalanceConfig());
+            string singleResetKey = groups[1].Key;
+            state.SetUniqueOverride(singleResetKey, null);
+            hooks.SyncOne(singleResetKey);
+            var stock = unique.ByKey(singleResetKey)!;
+            Check(unique.Catalog.Find(stock.Name, stock.BaseTypeId) == stock.StockDefinition,
+                "Single-unique reset restores stock definition");
+
+            var vanillaApplied = await pm.ApplyAsync(UniqueBalancePresets.VanillaUniquesPresetId);
+            Check(vanillaApplied is not null && state.Current.UniquesByKey.Count == 0,
+                "Applying vanilla uniques preset clears all unique overrides");
+            var checkStockKey = groups[2].Key;
+            var stock2 = unique.ByKey(checkStockKey)!;
+            Check(unique.Catalog.Find(stock2.Name, stock2.BaseTypeId) == stock2.StockDefinition,
+                "Vanilla uniques preset restores native stock definitions");
+        }
+        Check(new BalanceStudioState(Console.WriteLine, preset).Current.UniquesByKey.Count == 0,
+            "Cleared unique overrides remain empty after reload");
+    }
+
+    static async Task CheckWeakGemsPreset(string root, UniqueCatalogBridge unique)
+    {
+        var gemPresets = GemBalancePresets.BuildBuiltInGemPresets();
+        var weakPreset = gemPresets.Single(p => p.Id == GemBalancePresets.WeakGemsPresetId);
+        var vanillaPreset = gemPresets.Single(p => p.Id == GemBalancePresets.VanillaGemsPresetId);
+        Check(weakPreset.BuiltIn && weakPreset.Scope == "gems"
+            && weakPreset.Name == "Ребаланс слабых гемов (только баффы)"
+            && weakPreset.NameEn == "Weak Gems Rebalance (Buffs Only)"
+            && weakPreset.Data.Awakened is null
+            && weakPreset.Data.Gems is { Count: 177 }, "Weak gems preset metadata and 177-gem count");
+        Check(vanillaPreset.BuiltIn && vanillaPreset.Scope == "gems"
+            && vanillaPreset.Data.Gems is { Count: 0 }, "Vanilla gems reset preset");
+
+        var gemCatalog = new GemCatalogBridge();
+        var gems = weakPreset.Data.Gems!;
+        Check(!gems.ContainsKey("Hexblast"), "Preset must not overwrite user Hexblast override");
+
+        foreach (var (effectId, ov) in gems)
+        {
+            var desc = gemCatalog.ByEffectId(effectId);
+            Check(desc is not null, $"Missing gem in GemCatalogBridge: {effectId}");
+            Check(!desc!.IsAwakened && !desc.IsExceptional && !desc.IsVaal
+                && !desc.EffectId.Contains("Royale", StringComparison.OrdinalIgnoreCase)
+                && !desc.EffectId.Contains("PvP", StringComparison.OrdinalIgnoreCase)
+                && !desc.EffectId.Contains("Monster", StringComparison.OrdinalIgnoreCase),
+                $"Invalid non-player gem category in preset: {effectId}");
+            Check(ov.DamagePct >= 0 && ov.DamagePerLevelPct >= 0 && ov.SpeedPct is >= 0 and <= 20
+                && ov.FlatRadius >= 0 && ov.AoePct >= 0 && ov.EffectStrengthPct >= 0
+                && ov.BonusLevel >= 0 && ov.BonusQuality >= 0
+                && ov.DamagePct + 19 * ov.DamagePerLevelPct <= 70,
+                $"Invalid or out-of-bounds buff values for {effectId}");
+
+            foreach (var (statKey, statVal) in ov.StatOverrides)
+            {
+                uint? resolved = GemBalanceHooks.ResolveStatKey(statKey);
+                Check(resolved is uint rk && rk > 0 && rk <= Program.Stats.Names.Count,
+                    $"Unknown stat override key '{statKey}' on {effectId}");
+            }
+
+            foreach (int lvl in new[] { 1, 20 })
+            {
+                var before = gemCatalog.ReadBaseStats(desc.EffectRow, lvl);
+                var after = gemCatalog.ReadModifiedStats(desc, lvl, ov);
+                bool anyChanged = after.Any(kv => !before.TryGetValue(kv.Key, out int bv) || bv != kv.Value)
+                    || before.Any(kv => !after.TryGetValue(kv.Key, out int av) || av != kv.Value);
+                Check(anyChanged, $"Preset override produced no stat changes on {effectId} at level {lvl}");
+
+                if (desc.IsSupport && ov.EffectStrengthPct > 0)
+                {
+                    foreach (var (k, bv) in before)
+                    {
+                        Check(after.TryGetValue(k, out int av) && av >= bv,
+                            $"Support {effectId} stat '{k}' decreased from {bv} to {av} at level {lvl}");
+                    }
+                }
+                foreach (var (sk, _) in ov.StatOverrides)
+                {
+                    if (before.TryGetValue(sk, out int bv))
+                        Check(after.TryGetValue(sk, out int av) && av > bv,
+                            $"StatOverride '{sk}' on {effectId} at level {lvl} must be strictly > base {bv} (got {av})");
+                }
+            }
+        }
+
+        string webRoot = Path.Combine(root, "Mods/Binaries/balance-studio/Web");
+        var tempState = new BalanceStudioState(_ => { });
+        tempState.ReplaceAllGems(gems);
+        foreach (bool ru in new[] { true, false })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, webRoot);
+            notes.Build(tempState.Current, new AccessConfig(), gemCatalog, unique);
+            var gemSec = notes.Sections.Single(s => s.Id == "gems");
+            Check(gemSec.Entries.Count >= 177, $"PatchNotes ({(ru ? "RU" : "EN")}) gem entries >= 177");
+            int nerfCount = notes.Sections.SelectMany(s => s.Entries).Count(e => e.Kind == "nerf");
+            Check(nerfCount == 0, $"PatchNotes ({(ru ? "RU" : "EN")}) must have 0 nerfs, got {nerfCount}");
+
+            var adminJson = JsonSerializer.SerializeToElement(notes.BuildAdminChanges(tempState.Current, new AccessConfig(), gemCatalog, unique));
+            Check(adminJson.GetProperty("TabCounts").GetProperty("gems").GetInt32() == 177,
+                $"AdminChanges ({(ru ? "RU" : "EN")}) gems count == 177");
+        }
+
+        tempState.ResetAllGems();
+        tempState.SetAwakenedConfig(new AwakenedDropConfig { DropsEnabled = false });
+        var pm = new PresetManager(tempState, null!, null!, null!, null!, null!, null!, null!, _ => { });
+        var listed = pm.List("gems");
+        Check(listed.Any(p => p.Id == GemBalancePresets.WeakGemsPresetId)
+            && listed.Any(p => p.Id == GemBalancePresets.VanillaGemsPresetId),
+            "PresetManager.List('gems') includes both built-in gem presets");
+        var applied = await pm.ApplyAsync(GemBalancePresets.WeakGemsPresetId);
+        Check(applied is not null && tempState.Current.GemsByEffectId.Count == 177 && !tempState.Current.AwakenedDropsEnabled,
+            "Applying weak gems preset loads 177 gems and preserves Awakened config");
+        var reset = await pm.ApplyAsync(GemBalancePresets.VanillaGemsPresetId);
+        Check(reset is not null && tempState.Current.GemsByEffectId.Count == 0,
+            "Applying vanilla gems preset clears gem overrides");
+    }
+
+    static async Task ToolHttp(string root, UniqueCatalogBridge unique, ItemBuilder builder)
+    {
+        string mod = Path.Combine(root,"Mods/Binaries/balance-studio");
+        bool browser = Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1";
+        int port = Random.Shared.Next(32000,47000);
+        var ctor = typeof(WebEditorServer).GetConstructors().Single();
+        object? Argument(System.Reflection.ParameterInfo p) => p.Name switch
+        {
+            "port" => port, "modFolder" => mod, "uniqueCatalog" => unique,
+            "access" => new AccessControl(Console.WriteLine), "log" => (Action<string>)Console.WriteLine,
+            _ => null
+        };
+        using var editor = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Argument).ToArray());
+        editor.Builder = builder;
+        using var server = new System.Net.HttpListener();
+        foreach (int p in new[]{port,port+1}) server.Prefixes.Add($"http://localhost:{p}/");
+        server.Start();
+        using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler {UseProxy=false});
+        async Task<string> Request(bool guest, string path, int expected, bool post=false)
+        {
+            string url = $"http://localhost:{port+(guest?1:0)}/{path}";
+            var request = post ? http.PostAsync(url,new System.Net.Http.StringContent("{}")) : http.GetAsync(url);
+            var ctx = await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            await editor.CheckRequest(ctx,guest);
+            using var res = await request;
+            Check((int)res.StatusCode == expected, $"{path} expected {expected}, got {res.StatusCode}");
+            return await res.Content.ReadAsStringAsync();
+        }
+        string[] Files() => Directory.EnumerateFiles(".", "*", SearchOption.AllDirectories)
+            .Select(f => $"{f}:{File.GetLastWriteTimeUtc(f).Ticks}:{new FileInfo(f).Length}").Order().ToArray();
+        var before = Files();
+        foreach (string op in new[]{"catalog","options","preview","save","delete","give"})
+            foreach (bool post in new[]{false,true}) await Request(true, "api/builder/"+op, 403, post);
+        foreach (string file in new[]{"index.html","js/tab-builder.js","builder.css"}) await Request(true,file,403);
+        await Request(true,"api/labyrinth",403,true);
+        foreach (string tier in new[]{"normal","cruel","merciless","uber"})
+        {
+            var json = await Request(true,"api/labyrinth?difficulty="+tier+"&date=2026-12-14",200);
+            using var doc = JsonDocument.Parse(json);
+            Check(doc.RootElement.GetProperty("graph").GetProperty("shortest").GetArrayLength()>2,"GET route "+tier);
+        }
+        Check(before.SequenceEqual(Files()), "Guest requests do not change any fixture file");
+        await Request(false,"api/labyrinth",403);
+        await Request(false,"js/labyrinth.js",403);
+        Check(!(await Request(false,"portal",200)).Contains("labyrinth.js"),"No labyrinth on admin portal");
+        if (!browser) return;
+        using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node"){
+            ArgumentList={Path.Combine(mod,"Tools/verify-filter-browser.js"),port.ToString(),"tools"},UseShellExecute=false
+        })!;
+        var exit=process.WaitForExitAsync();
+        while(!exit.IsCompleted)
+        {
+            var pending=server.GetContextAsync();
+            if(await Task.WhenAny(pending,exit)==exit)break;
+            var ctx=await pending;
+            bool guest=ctx.Request.Url!.Port==port+1;
+            string path=ctx.Request.Url.AbsolutePath;
+            // Only unrelated landing-page services are replaced on the isolated host.
+            if (path is "/api/portal/summary" or "/api/portal/patchnotes" or "/api/gems" or "/api/presets" or "/api/changes")
+            {
+                ctx.Response.ContentType="application/json";
+                ctx.Response.Close(System.Text.Encoding.UTF8.GetBytes(path=="/api/portal/summary"?"{\"portal\":{}}":path=="/api/changes"?"{\"totalCount\":0,\"tabCounts\":{},\"groups\":[]}":"{}"),false);
+            }
+            else if (!guest && path=="/")
+            {
+                var html=File.ReadAllText(Path.Combine(mod,"Web/index.html")).Replace("initApp();</script>",
+                    "loadGems=loadPresetsForScope=()=>{};initApp();</script>");
+                ctx.Response.ContentType="text/html; charset=utf-8";
+                ctx.Response.Close(System.Text.Encoding.UTF8.GetBytes(html),false);
+            }
+            else await editor.CheckRequest(ctx,guest);
+        }
+        Check(process.ExitCode==0,"Chrome tools checks");
+    }
+
+    static void Presets()
+    {
+        bool Valid(string scope, PresetPayload data) => WebEditorServer.CheckImport(scope, data) is not null;
+        Check(Valid("affliction", new() { Affliction = new(true, TwwtDropChance: 0) })
+            && Valid("all", new() { Idols = new(), Affliction = new() })
+            && Valid("idols", new() { Idols = new() }), "Restored and legacy presets");
+        Check(!Valid("affliction", new() { Affliction = new(TwwtMinAreaLevel: 101) })
+            && !Valid("idols", new() { Affliction = new() }), "Reject invalid or mixed scopes");
+        Check(Valid("gems", new() { Awakened = new() { DropsEnabled = false } }), "Awakened preset");
+        Check(Valid("fastcampaign", new() { FastCampaign = new(true, 10, 0) }), "Fast preset import");
+        Check(!Valid("fastcampaign", new() { FastCampaign = new(true, 101, 50) }), "Reject invalid XP");
+        Check(Valid("skipcampaign", new() { SkipCampaign = new() }), "Skip preset import");
+        Check(Valid("campaign", new() { Campaign = new(), Paragon = new() }), "Campaign preset import");
+        Check(Valid("difficulty", new() { Monsters = new() }) && Valid("difficulty", new() { Difficulty = new() }), "New and legacy difficulty");
+        Check(!Valid("difficulty", new() { Monsters = new(), Campaign = new() }), "Prevent cross-section overwrite");
+        Check(Valid("all", new() { Difficulty = new(), FastCampaign = new(), SkipCampaign = new() }), "League profile import");
+    }
+
+    static async Task QolChecks(string root, UniqueCatalogBridge unique)
+    {
+        string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
+
+        // 0. Strict tab counts on admin (15) and guest (6)
+        string indexHtml = File.ReadAllText(Path.Combine(mod, "Web/index.html"));
+        string portalJs = File.ReadAllText(Path.Combine(mod, "Web/js/portal.js"));
+        int adminTabs = indexHtml.Split("data-page=\"").Length - 1;
+        Check(adminTabs == 15 && !indexHtml.Contains("tabBtnPatchnotes") && !indexHtml.Contains("panelPatchnotes"),
+            $"Admin portal must keep exactly 15 tabs without Patchnotes (got {adminTabs})");
+        string portalTabsFn = portalJs[portalJs.IndexOf("function portalTabs(", StringComparison.Ordinal)..portalJs.IndexOf("function renderTabs(", StringComparison.Ordinal)];
+        int guestTabs = portalTabsFn.Split("['").Length - 1;
+        Check(guestTabs == 6, $"Guest portal must keep exactly 6 tabs (got {guestTabs})");
+
+        // Clean isolated config & history inside the temporary verify folder
+        string modsDir = Path.Combine("data", "mods");
+        if (Directory.Exists(modsDir))
+        {
+            foreach (string f in Directory.GetFiles(modsDir, "balance-studio*.json")) File.Delete(f);
+            string histDir = Path.Combine(modsDir, "balance-studio-history");
+            if (Directory.Exists(histDir)) Directory.Delete(histDir, recursive: true);
+        }
+
+        // Copy real Agents doc markdown files into temp Agents/ for real CoreStatusService compatibility checks
+        if (Directory.Exists("Agents")) Directory.Delete("Agents", recursive: true);
+        Directory.CreateDirectory("Agents/status");
+        Directory.CreateDirectory("Agents/roadmap");
+        Directory.CreateDirectory("Agents/docs/game");
+        foreach (string f in Directory.GetFiles(Path.Combine(root, "Agents/status"), "*.md"))
+            File.Copy(f, Path.Combine("Agents/status", Path.GetFileName(f)), overwrite: true);
+        foreach (string f in Directory.GetFiles(Path.Combine(root, "Agents/roadmap"), "*.md"))
+            File.Copy(f, Path.Combine("Agents/roadmap", Path.GetFileName(f)), overwrite: true);
+        File.Copy(Path.Combine(root, "Agents/docs/game/loot-parity-checklist.md"), "Agents/docs/game/loot-parity-checklist.md", overwrite: true);
+
+        // Prepare isolated cosmetics fixture
+        Directory.CreateDirectory("fixture/qol/Data");
+        File.Copy(Path.Combine(mod, "Data/cosmetics.json"), "fixture/qol/Data/cosmetics.json", overwrite: true);
+        string cosSavesDir = Path.Combine("data", "mods", "balance-studio-cosmetics", "saves");
+        Directory.CreateDirectory(cosSavesDir);
+        File.WriteAllText(Path.Combine(cosSavesDir, "SmokeHero.json"), """{"cosmetics":[2800008412],"hideouts":[]}""");
+
+        // 1. Unit tests for RevisionHistoryService (20 limit, path traversal, restore + password preservation)
+        var unitState = new BalanceStudioState(Console.WriteLine);
+        var unitAccess = new AccessControl(Console.WriteLine);
+        unitAccess.SetPassword("Secret123!");
+        string revUnitDir = Path.Combine("data", "mods", "rev-unit-test");
+        var revUnit = new RevisionHistoryService(unitState, unitAccess, Console.WriteLine, revUnitDir);
+
+        for (int i = 1; i <= 25; i++)
+        {
+            unitState.SetLootConfig(new LootBalanceConfig { Global = new() { Quantity = i } });
+            revUnit.RecordSnapshot("loot", "save_" + i);
+        }
+        var unitList = revUnit.ListSummaries();
+        Check(unitList.Count == 20, $"Revision limit must stay capped at 20 (got {unitList.Count})");
+        Check(unitList[0].Reason == "save_25" && unitList[^1].Reason == "save_6", "Revisions ordered newest first and pruned oldest 5");
+
+        foreach (string badId in new[] { "../secret", "..\\secret", "sub/rev", "sub\\rev", "rev.json", "", "   ", new string('a', 85) })
+        {
+            Check(!revUnit.TryLoadRevision(badId, out _, out bool invalid) && invalid, $"Path traversal / bad revision id rejected: {badId}");
+        }
+        Check(!revUnit.TryLoadRevision("rev_missing_0001", out _, out bool missingInvalid) && !missingInvalid, "Missing valid id distinguishes not-found");
+
+        string targetId = unitList[^1].Id; // save_6 (Quantity = 6)
+        Check(revUnit.TryLoadRevision(targetId, out var loadedRev, out _) && loadedRev is not null, "Load saved revision");
+        revUnit.RestoreFilesToDisk(loadedRev!);
+        Check(Math.Abs(unitState.Current.Loot.Global.Quantity - 6.0) < 1e-6, "Revision files restored into state");
+        Check(unitAccess.Current.HasPassword && unitAccess.VerifyPassword("Secret123!"), "Revision restore never erases admin password hash");
+        Directory.Delete(revUnitDir, recursive: true);
+
+        // 2. AccessConfig & Permission checks for /bs_respec and /bs_respec_atlas + PatchNotes
+        Check(AccessControl.NormalizeRespecCommandAccess("OFF") == "off"
+            && AccessControl.NormalizeRespecCommandAccess("admins") == "admins"
+            && AccessControl.NormalizeRespecCommandAccess("ALL") == "all"
+            && AccessControl.NormalizeRespecCommandAccess("unexpected") == "off", "Normalize RespecCommandAccess");
+
+        var cfgOff = new AccessConfig { RespecCommandAccess = "off", AdminAccounts = ["Boss"] };
+        Check(!AccessControl.CanAccountRunRespecCommand(cfgOff, "Boss", out string rOff) && rOff == "respec_disabled", "Respec off denies even admin");
+
+        var cfgAdmins = new AccessConfig { RespecCommandAccess = "admins", AdminAccounts = ["Boss"] };
+        Check(AccessControl.CanAccountRunRespecCommand(cfgAdmins, "boss", out _)
+            && !AccessControl.CanAccountRunRespecCommand(cfgAdmins, "GuestPlayer", out string rAdm) && rAdm == "respec_admin_required"
+            && !AccessControl.CanAccountRunRespecCommand(cfgAdmins with { AdminAccounts = [] }, "Anyone", out _), "Respec admins mode");
+
+        var cfgAll = new AccessConfig { RespecCommandAccess = "all", CommandFirewallEnabled = true, FirewallMode = "whitelist", WhitelistCommands = ["played"], AdminAccounts = ["Boss"] };
+        Check(AccessControl.CanAccountRunRespecCommand(cfgAll, "GuestPlayer", out string rAll) && rAll == "respec_all", "Respec all bypasses firewall");
+
+        var pnRuOn = new PatchNotes(true, "Standard", 1, Path.Combine(mod, "Web"));
+        pnRuOn.Build(new BalanceStudioState(_ => { }).Current, cfgAll);
+        Check(pnRuOn.Text.Contains("/bs_respec, /bs_respec_atlas") && pnRuOn.Text.Contains("Все игроки"), "PatchNotes shows enabled respec commands");
+
+        var pnRuOff = new PatchNotes(true, "Standard", 1, Path.Combine(mod, "Web"));
+        pnRuOff.Build(new BalanceStudioState(_ => { }).Current, cfgOff);
+        Check(!pnRuOff.Text.Contains("/bs_respec"), "PatchNotes hides disabled respec commands");
+
+        // 3. MTX Utility classification checks
+        Check(CosmeticsDropsEngine.IsUtilityCatalogItem("Pet Upgrade Scroll", "Consumable")
+            && CosmeticsDropsEngine.IsUtilityCatalogItem("Upgrade Scroll S15", "Consumable")
+            && CosmeticsDropsEngine.IsUtilityCatalogItem("Pet Convert to Normal Scroll", "Pet")
+            && !CosmeticsDropsEngine.IsUtilityCatalogItem("Extra Gore", "Weapon Added Effect")
+            && !CosmeticsDropsEngine.IsUtilityCatalogItem("Demonic Fireworks Back Attachment", "Armour Attachment"),
+            "MTX utility item classification");
+
+        // 3b. Per-character Ladder isolation + /played (commands.played-seconds) parity test
+        if (Directory.Exists("sql")) Directory.Delete("sql", recursive: true);
+        void CopyDir(string src, string dst)
+        {
+            Directory.CreateDirectory(dst);
+            foreach (string f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), overwrite: true);
+            foreach (string d in Directory.GetDirectories(src)) CopyDir(d, Path.Combine(dst, Path.GetFileName(d)));
+        }
+        CopyDir(Path.Combine(root, "sql"), "sql");
+        string ladderDbPath = Path.GetFullPath(Path.Combine("data", "qol-ladder-checks.db"));
+        Directory.CreateDirectory("data");
+        Saves.Open(ladderDbPath);
+        try
+        {
+            object dbObj = typeof(Saves).GetProperty("Db")!.GetValue(null)!;
+            var cmdMethod = dbObj.GetType().GetMethod("Command",
+                System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
+                [typeof(string), typeof((string, object)[])])!;
+            void ExecSql(string sql)
+            {
+                using var cmd = (System.Data.Common.DbCommand)cmdMethod.Invoke(dbObj, [sql, Array.Empty<(string, object)>()])!;
+                cmd.ExecuteNonQuery();
+            }
+            string accId = Guid.NewGuid().ToString();
+            string created = DateTimeOffset.UtcNow.AddHours(-5).ToString("O");
+            string lastPlayed = DateTimeOffset.UtcNow.ToString("O");
+            ExecSql($"INSERT INTO accounts (id, name, account) VALUES ('{accId}', 'DualAcc', '{{}}')");
+            ExecSql($"INSERT INTO account_characters (id, account_id, name, class, level, league, area_id, created_utc, last_played_utc) VALUES ('{Guid.NewGuid()}', '{accId}', 'PlayedHero', 1, 88, 'Standard', '1_1_1', '{created}', '{lastPlayed}')");
+            ExecSql($"INSERT INTO account_characters (id, account_id, name, class, level, league, area_id, created_utc, last_played_utc) VALUES ('{Guid.NewGuid()}', '{accId}', 'FreshAlt', 3, 1, 'Standard', '1_1_1', '{lastPlayed}', '{lastPlayed}')");
+
+            CharacterSaves.Write("PlayedHero", new CharacterSaves.Save([]));
+            CharacterSaves.ChangeModuleData("PlayedHero", "commands.played-seconds", _ => "1769");
+            CharacterSaves.Write("FreshAlt", new CharacterSaves.Save([]));
+
+            using var telSvc = new PlayerTelemetryService(null!, Console.WriteLine);
+            telSvc.KillForCharacter("DualAcc", "PlayedHero", "normal");
+            telSvc.KillForCharacter("DualAcc", "PlayedHero", "map_boss");
+            telSvc.DieForCharacter("DualAcc", "PlayedHero", "0", "0");
+            telSvc.DieForCharacter("DualAcc", "PlayedHero", "Summit", "1");
+            telSvc.Pickup("DualAcc", "PlayedHero", "Mirror of Kalandra", 2);
+            var playedSnapStats = telSvc.Snapshot("DualAcc", "PlayedHero")!;
+            Check(playedSnapStats.DeathAreas.Count == 1 && playedSnapStats.DeathAreas["Summit"] == 1
+                && !playedSnapStats.DeathAreas.ContainsKey("0")
+                && playedSnapStats.DeathKinds["hit"] == 1 && playedSnapStats.DeathKinds["degen"] == 1
+                && playedSnapStats.Currency["Mirror of Kalandra"] == 2,
+                "Character stats sanitize '0' death area and normalize death kinds + Mirror pickup");
+
+            var ldState = new BalanceStudioState(Console.WriteLine);
+            using var ldCos = new CosmeticsDropsEngine(ldState, "fixture/qol", Console.WriteLine);
+            var ldChal = new ChallengesEngine(ldState, telSvc, ldCos, unique, Console.WriteLine);
+            var ldSnaps = new BuildSnapshotService(unique.Formatter, Console.WriteLine);
+            using var ldSvc = new LadderService(ldState, null!, telSvc, ldChal, ldSnaps, Console.WriteLine);
+
+            // Capture 1 snapshot ONLY for PlayedHero (FreshAlt stays 0)
+            var preRows = ldSvc.BuildAllRows(includeHidden: false);
+            var heroPre = preRows.Single(r => r.Name == "PlayedHero");
+            ExecSql("UPDATE account_characters SET level = 89 WHERE name = 'PlayedHero'");
+            preRows.Clear();
+            var parallel = await Task.WhenAll(Enumerable.Range(0, 8).Select(i =>
+                Task.Run(() => ldSvc.BuildAllRows(i % 2 == 0).Single(r => r.Name == "PlayedHero").Level)));
+            Check(heroPre.Level == 88 && parallel.All(level => level == 88),
+                "Wave 2 ladder shares one TTL snapshot across concurrent admin and public reads");
+            var ladderCfg = ldState.Current.Ladder;
+            ldState.SetLadderConfig(ladderCfg with { HideAccounts = ["DualAcc"] });
+            Check(ldSvc.BuildAllRows().Count == 0 && ldSvc.BuildAllRows(true).Count == 2,
+                "Wave 2 cached roster respects immediate visibility changes");
+            ldState.SetLadderConfig(ladderCfg with { AutoSnapshotsEnabled = true, SnapshotMilestonesHours = [new() { Id = "batch", Hours = 1 }] });
+            var resting = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 1, 1);
+            resting.Character.Name = "PlayedHero";
+            for (int i = 0; i < 8; i++) await ldSvc.OnCharacterAtRest(resting);
+            Check(SpinWait.SpinUntil(() => ldSnaps.HasCharacterSnapshot("batch", "PlayedHero"), 5000)
+                && ldSnaps.ListSnapshotsForCharacter("PlayedHero").Single().Level == 89
+                && !ldSnaps.HasCharacterSnapshot("batch", "FreshAlt"),
+                "Batched rest snapshots read fresh levels only for departing characters");
+            ldSnaps.DeleteGroup("batch");
+            ldState.SetLadderConfig(ladderCfg);
+            ExecSql("UPDATE account_characters SET level = 88 WHERE name = 'PlayedHero'");
+            ldSnaps.SaveGroupSnapshots("g_one", "HeroSnap", "HeroSnap", "manual", null, "", [LadderService.ToMetaInput(heroPre)], 10);
+
+            var rows = ldSvc.BuildAllRows(includeHidden: false);
+            var heroRow = rows.Single(r => r.Name == "PlayedHero");
+            var altRow = rows.Single(r => r.Name == "FreshAlt");
+            Check(heroRow.PlaytimeSeconds == 1769 && heroRow.TotalKills == 2 && heroRow.BossKills == 1 && heroRow.Deaths == 2 && heroRow.SnapshotCount == 1,
+                $"PlayedHero matches /played=1769 and own telemetry (got {heroRow.PlaytimeSeconds}s, {heroRow.TotalKills}k, {heroRow.Deaths}d, {heroRow.SnapshotCount}snaps)");
+            Check(altRow.PlaytimeSeconds == 0 && altRow.TotalKills == 0 && altRow.BossKills == 0 && altRow.Deaths == 0 && altRow.SnapshotCount == 0,
+                $"FreshAlt on same account stays strictly 0 (got {altRow.PlaytimeSeconds}s, {altRow.TotalKills}k, {altRow.Deaths}d, {altRow.SnapshotCount}snaps)");
+
+            var qRes = JsonSerializer.SerializeToElement(ldSvc.BuildLadderQueryResult(null, null, null, null, null));
+            var sumEl = qRes.GetProperty("Summary");
+            Check(sumEl.GetProperty("TotalKills").GetInt64() == 2
+                && sumEl.GetProperty("TotalDeaths").GetInt64() == 2
+                && sumEl.GetProperty("TotalSnapshotsCount").GetInt64() == 1,
+                "Ladder summary KPIs sum per-character stats honestly without duplicating across alts");
+        }
+        finally
+        {
+            if (Directory.Exists("sql")) Directory.Delete("sql", recursive: true);
+        }
+
+        // Reset clean state & access before live HTTP + Browser tests
+        if (File.Exists(AccessControl.AccessFilePath)) File.Delete(AccessControl.AccessFilePath);
+        foreach (string f in Directory.GetFiles(modsDir, "balance-studio*.json")) File.Delete(f);
+        string liveHistDir = Path.Combine(modsDir, "balance-studio-history");
+        if (Directory.Exists(liveHistDir)) Directory.Delete(liveHistDir, recursive: true);
+
+        var qolUniquePreset = UniqueBalancePresets.Load(mod, unique, Console.WriteLine)
+            ?? throw new InvalidOperationException("Weak uniques preset unavailable to QoL fixture");
+        var qolState = new BalanceStudioState(Console.WriteLine, qolUniquePreset);
+        using var qolUniqueHooks = new UniqueBalanceHooks(qolState, unique, new LootCatalogBridge(unique), Console.WriteLine);
+        qolUniqueHooks.Register("studio-check-qol-weak-uniques");
+        var qolPresets = new PresetManager(qolState, qolUniqueHooks, null!, null!, null!, null!, null!, null!, Console.WriteLine);
+        var qolAccess = new AccessControl(Console.WriteLine);
+        using var qolCosmetics = new CosmeticsDropsEngine(qolState, "fixture/qol", Console.WriteLine);
+        using var qolPetAuto = new PetAutoLootEngine(qolState, qolCosmetics, null!, Console.WriteLine);
+
+        int qPort = Random.Shared.Next(33000, 48000);
+        var ctor = typeof(WebEditorServer).GetConstructors().Single();
+        object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
+        {
+            "port" => qPort,
+            "modFolder" => mod,
+            "state" => qolState,
+            "access" => qolAccess,
+            "catalog" => new GemCatalogBridge(),
+            "uniqueHooks" => qolUniqueHooks,
+            "presets" => qolPresets,
+            "uniqueCatalog" => unique,
+            "cosmeticsDrops" => qolCosmetics,
+            "petAutoLoot" => qolPetAuto,
+            "log" => (Action<string>)Console.WriteLine,
+            _ => null
+        };
+        using var qolServer = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(QolArg).ToArray());
+
+        // Build deterministic PoB export code & Ladder fixtures for Chrome checks
+        var sampleBuild = new BuildSnapshot(
+            Name: "SmokeExile",
+            Account: "SmokeHero",
+            League: "Standard",
+            ClassName: "Marauder",
+            ClassId: 1,
+            AscendancyName: "Juggernaut",
+            Level: 94,
+            ParagonLevel: 0,
+            Experience: 2_800_000_000UL,
+            CapturedUtc: DateTime.UtcNow.ToString("O"),
+            SnapshotId: "live",
+            SnapshotLabel: "Live",
+            IsOnline: true,
+            Dead: false,
+            Hardcore: false,
+            AreaId: "1_1_1",
+            LastPlayedUtc: DateTime.UtcNow.ToString("O"),
+            LiveMaxLife: 5400,
+            LiveMaxEnergyShield: 1200,
+            LiveMaxMana: 650,
+            MainSkill: "Vaal Cleave",
+            Telemetry: new SnapshotTelemetry(1500, 12, 2, 0, 0, 45, 16, 120, 36000, 5, 12),
+            Equipment: [
+                new SnapshotItem("Weapon1", 1, 0, 0, "The Whispering Ice", "Vile Staff", "Staff", "Unique", 80, 20, false, false, 0, false, false, [], [], [], [], [], [], [], []),
+                new SnapshotItem("Belt", 1, 0, 0, "Mageblood", "Heavy Belt", "Belt", "Unique", 85, 20, false, false, 0, false, false, [], [], [], [], [], [], [], []),
+            ],
+            SkillGroups: [
+                new SnapshotSkillGroup("BodyArmour", 0, 6, "Vaal Cleave", [
+                    new SnapshotGem("Vaal Cleave", 20, 20, false, false, 0, 0, "Red"),
+                    new SnapshotGem("Multistrike Support", 20, 20, false, true, 0, 1, "Red"),
+                ]),
+            ],
+            Passives: new SnapshotPassiveTree(
+                AllocatedCount: 95,
+                Passives: [1],
+                ClusterPassives: [2],
+                MasteryEffects: new Dictionary<ushort, ushort> { [100] = 200 },
+                AscendancyName: "Juggernaut",
+                AscendancyNodes: [],
+                AscendancyNodeNames: [],
+                Keystones: [new SnapshotPassiveNode(1, "Resolute Technique", true, false, false)],
+                Notables: [],
+                ClusterCount: 1,
+                MasteryCount: 1,
+                Tattoos: new Dictionary<ushort, string>(),
+                PantheonMajor: "Brine King",
+                PantheonMinor: "Shakari",
+                AtlasPoints: 100,
+                AtlasAllocatedCount: 60));
+        var (pobCode, _) = PobExportService.GenerateCode(sampleBuild);
+
+        using var listener = new System.Net.HttpListener();
+        foreach (int p in new[] { qPort, qPort + 1 })
+            listener.Prefixes.Add($"http://localhost:{p}/");
+        listener.Start();
+
+        var cts = new CancellationTokenSource();
+        async Task HandleFixtureHttpAsync(System.Net.HttpListenerContext ctx)
+        {
+            bool guest = ctx.Request.Url!.Port == qPort + 1;
+            string path = ctx.Request.Url.AbsolutePath;
+
+            if (guest && !path.StartsWith("/api/core-status/", StringComparison.Ordinal) && !string.Equals(ctx.Request.HttpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+            {
+                await qolServer.CheckRequest(ctx, guest: true);
+                return;
+            }
+
+            if (path is "/api/portal/summary")
+            {
+                string summaryJson = """
+                {
+                  "portal": { "title": "LocalExile QoL", "welcome": "" },
+                  "counts": { "ladderEnabled": true, "gems": 1, "uniques": 1 },
+                  "gems": [ { "name": "Vaal Cleave", "override": { "damagePct": 25, "speedPct": 10, "bonusLevel": 1 } } ],
+                  "uniques": [ { "name": "The Whispering Ice", "requiredLevel": 28, "implicits": [], "explicits": [ { "kind": "modified", "before": "a", "after": "b" } ] } ],
+                  "awakened": { "enabled": true, "sources": [], "gems": [] },
+                  "idols": { "enabled": true, "dropRate": 1.0, "uniqueIdols": [] },
+                  "loot": { "uniqueWeights": [] }
+                }
+                """;
+                byte[] b = System.Text.Encoding.UTF8.GetBytes(summaryJson);
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "application/json; charset=utf-8";
+                ctx.Response.Close(b, false);
+                return;
+            }
+            if (path is "/api/portal/ladder" or "/api/ladder/state")
+            {
+                string json = path == "/api/portal/ladder"
+                    ? """
+                      {
+                        "enabled": true,
+                        "summary": { "totalCharacters": 1, "onlineCount": 1, "totalKills": 1500, "totalDeaths": 0, "snapshotGroupsCount": 0 },
+                        "leagues": ["Standard"],
+                        "classes": ["Marauder", "Juggernaut"],
+                        "characters": [
+                          { "rank": 1, "name": "SmokeExile", "account": "SmokeHero", "league": "Standard", "className": "Marauder", "ascendancyName": "Juggernaut", "level": 94, "paragonLevel": 0, "mainSkill": "Vaal Cleave", "totalKills": 1500, "deaths": 0, "playtimeSeconds": 36000, "challengesCompleted": 5, "challengesPoints": 12, "delveDepth": 120, "snapshotCount": 0, "isOnline": true, "dead": false }
+                        ]
+                      }
+                      """
+                    : """
+                      {
+                        "enabled": true,
+                        "config": { "enabled": true, "autoSnapshotsEnabled": false, "leagueStartUtc": "", "maxManualSnapshots": 20, "snapshotMilestonesHours": [], "hideAccounts": [] },
+                        "accounts": ["SmokeHero"],
+                        "leagues": ["Standard"],
+                        "snapshotGroups": [],
+                        "totalCharacters": 1,
+                        "onlineCount": 1,
+                        "topPreview": [
+                          { "rank": 1, "name": "SmokeExile", "account": "SmokeHero", "league": "Standard", "className": "Marauder", "ascendancyName": "Juggernaut", "level": 94, "paragonLevel": 0, "mainSkill": "Vaal Cleave", "totalKills": 1500, "deaths": 0, "snapshotCount": 0, "isOnline": true }
+                        ]
+                      }
+                      """;
+                byte[] b = System.Text.Encoding.UTF8.GetBytes(json);
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "application/json; charset=utf-8";
+                ctx.Response.Close(b, false);
+                return;
+            }
+            if (path is "/api/portal/ladder/character" or "/api/ladder/character")
+            {
+                string json = JsonSerializer.Serialize(new
+                {
+                    Enabled = true,
+                    Found = true,
+                    RequestedSnapshot = "live",
+                    Stats = new
+                    {
+                        Record = new
+                        {
+                            Name = "SmokeExile",
+                            Sessions = 2L,
+                            Seconds = 1769L,
+                            RecentSessions = new long[] { 1200, 569 },
+                            Online = true,
+                            Deaths = 1L,
+                            Streak = 500L,
+                            BestStreak = 1500L,
+                            Kills = 1500L,
+                            KillTypes = new Dictionary<string, long> { ["normal"] = 1200, ["magic"] = 250, ["rare"] = 45, ["map_boss"] = 5 },
+                            DeathAreas = new Dictionary<string, long> { ["Summit"] = 1 },
+                            DeathKinds = new Dictionary<string, long> { ["hit"] = 1 },
+                            Maps = new Dictionary<string, long> { ["Summit"] = 2 },
+                            Currency = new Dictionary<string, long> { ["Mirror of Kalandra"] = 2, ["Chromatic Orb"] = 4, ["Chaos Orb"] = 15 },
+                            Crafts = new Dictionary<string, long> { ["Orb of Alchemy"] = 3 },
+                            Uniques = new Dictionary<string, long> { ["T0"] = 1, ["T3+"] = 4 },
+                            Rarest = "Mageblood",
+                            RarestWeight = 0.00028,
+                        },
+                        CurrencyIcons = new Dictionary<string, string>(),
+                        RarestIcon = "",
+                        ChallengesEnabled = true,
+                        Completed = Array.Empty<object>(),
+                        MtxEnabled = false,
+                        Owned = 0,
+                        Total = 12,
+                    },
+                    Build = sampleBuild,
+                    AvailableSnapshots = Array.Empty<object>(),
+                }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                byte[] b = System.Text.Encoding.UTF8.GetBytes(json);
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "application/json; charset=utf-8";
+                ctx.Response.Close(b, false);
+                return;
+            }
+            if (path is "/api/portal/ladder/pob" or "/api/ladder/pob")
+            {
+                string json = JsonSerializer.Serialize(new { Ok = true, Code = pobCode }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                byte[] b = System.Text.Encoding.UTF8.GetBytes(json);
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "application/json; charset=utf-8";
+                ctx.Response.Close(b, false);
+                return;
+            }
+            if (path is "/api/challenges/state" or "/api/portal/challenges")
+            {
+                string json = path == "/api/challenges/state"
+                    ? """{"config":{"enabled":true,"challenges":[]},"accounts":["SmokeHero"],"milestones":[],"rotations":[]}"""
+                    : """{"enabled":true,"accounts":["SmokeHero"],"selectedAccount":"SmokeHero","totalActive":0,"totalPoints":0,"challenges":[],"milestones":[],"rotations":["Постоянные"],"activeRotation":"Постоянные"}""";
+                byte[] b = System.Text.Encoding.UTF8.GetBytes(json);
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "application/json; charset=utf-8";
+                ctx.Response.Close(b, false);
+                return;
+            }
+            if ((path == "/api/presets" && ctx.Request.QueryString["scope"] == "uniques")
+                || (path == "/api/portal/patchnotes" && (qolState.Current.UniquesByKey.Count > 0
+                    || ctx.Request.QueryString["fixture"] == "actual")))
+            {
+                await qolServer.CheckRequest(ctx, guest);
+                return;
+            }
+            if (path is "/api/gems" or "/api/presets" or "/api/portal/patchnotes")
+            {
+                string json = path == "/api/presets"
+                    ? """{"presets":[]}"""
+                    : path == "/api/gems"
+                        ? """{"version":1,"modifiedCount":0,"uniqueModifiedCount":0,"gems":[]}"""
+                        : """
+                          {
+                            "title": "LocalExile QoL · Патчноут v7",
+                            "league": "LocalExile QoL",
+                            "revision": 7,
+                            "text": "SmokeExile",
+                            "markdown": "# SmokeExile",
+                            "sections": [
+                              {
+                                "id": "gems",
+                                "title": "Skill Gem Changes",
+                                "symbol": "◆",
+                                "entries": [
+                                  { "label": "Damage", "before": "0%", "after": "+25%", "kind": "buff", "art": null, "entity": "Vaal Cleave", "delta": "" }
+                                ]
+                              },
+                              {
+                                "id": "loot",
+                                "title": "Drops and Loot Generator",
+                                "symbol": "⚖",
+                                "entries": [
+                                  { "label": "Global · Quantity", "before": "×1", "after": "×1 000 000", "kind": "buff", "art": null, "entity": "Global", "delta": "+99 999 900%" }
+                                ]
+                              }
+                            ],
+                            "icons": {}
+                          }
+                          """;
+                byte[] b = System.Text.Encoding.UTF8.GetBytes(json);
+                ctx.Response.StatusCode = 200;
+                ctx.Response.ContentType = "application/json; charset=utf-8";
+                ctx.Response.Close(b, false);
+                return;
+            }
+
+            await qolServer.CheckRequest(ctx, guest);
+        }
+
+        var serverTask = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                System.Net.HttpListenerContext ctx;
+                try { ctx = await listener.GetContextAsync().WaitAsync(cts.Token); }
+                catch (OperationCanceledException) { break; }
+                catch { break; }
+                _ = Task.Run(async () =>
+                {
+                    try { await HandleFixtureHttpAsync(ctx); }
+                    catch { try { ctx.Response.Abort(); } catch { } }
+                });
+            }
+        });
+
+        try
+        {
+            using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
+
+            // 4. Live HTTP tests: Guest 7076 strictly read-only + 403 on revisions & mutations
+            Check((int)(await http.GetAsync($"http://localhost:{qPort + 1}/api/revisions")).StatusCode == 403, "Guest GET /api/revisions must return 403");
+            Check((int)(await http.PostAsync($"http://localhost:{qPort + 1}/api/revisions/restore", new System.Net.Http.StringContent("{\"id\":\"x\"}"))).StatusCode == 403, "Guest POST /api/revisions/restore must return 403");
+            foreach (string mutPath in new[] { "api/access/save", "api/cosmetics/save", "api/loot/save", "api/gem/save", "api/presets/import" })
+            {
+                Check((int)(await http.PostAsync($"http://localhost:{qPort + 1}/{mutPath}", new System.Net.Http.StringContent("{}"))).StatusCode == 403, $"Guest POST /{mutPath} must return 403");
+            }
+            Check((int)(await http.PutAsync($"http://localhost:{qPort + 1}/api/portal/summary", new System.Net.Http.StringContent("{}"))).StatusCode == 403, "Guest PUT must return 403");
+
+            // 5. Live HTTP tests: MTX sorting on 7075 and 7076
+            using (var admMtxDoc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/cosmetics/account?name=SmokeHero&limit=80")))
+            {
+                var items = admMtxDoc.RootElement.GetProperty("items").EnumerateArray().ToArray();
+                Check(items.Length >= 50 && items.Take(50).All(x => !CosmeticsDropsEngine.IsUtilityCatalogItem(x.GetProperty("name").GetString(), x.GetProperty("kind").GetString())),
+                    "Admin /api/cosmetics/account puts utility scrolls at the end");
+            }
+            using (var admCosmCfg = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/cosmetics/config")))
+            {
+                var catEl = admCosmCfg.RootElement.GetProperty("catalog");
+                Check(catEl.GetProperty("petValues").GetArrayLength() >= 10
+                    && catEl.GetProperty("petTierCounts").GetArrayLength() == 4,
+                    "Admin /api/cosmetics/config exposes petValues and 4 petTierCounts");
+            }
+            using (var admPetsT4 = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/cosmetics/account?name=SmokeHero&filter=pets&petTier=4&limit=40")))
+            {
+                var items = admPetsT4.RootElement.GetProperty("items").EnumerateArray().ToArray();
+                Check(items.Length >= 1 && items.All(x => x.GetProperty("isPet").GetBoolean() && x.GetProperty("petTier").GetInt32() == 4 && x.GetProperty("petTierName").GetString() == "Uber"),
+                    "Admin /api/cosmetics/account petTier=4 filters strictly to Tier 4 pets");
+            }
+            using (var admMtxSearchDoc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/cosmetics/account?name=SmokeHero&limit=40&q=Upgrade+Scroll")))
+            {
+                Check(admMtxSearchDoc.RootElement.GetProperty("items").GetArrayLength() >= 1, "Admin MTX search still finds Upgrade Scroll");
+            }
+            using (var guestCollDoc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort + 1}/api/portal/cosmetics/tracker?view=collection&account=SmokeHero")))
+            {
+                var items = guestCollDoc.RootElement.GetProperty("items").EnumerateArray().ToArray();
+                var petTiers = guestCollDoc.RootElement.GetProperty("petTiers").EnumerateArray().ToArray();
+                int firstUtilityIdx = Array.FindIndex(items, x => CosmeticsDropsEngine.IsUtilityCatalogItem(x.GetProperty("name").GetString(), x.GetProperty("kind").GetString()));
+                int lastMainIdx = Array.FindLastIndex(items, x => !CosmeticsDropsEngine.IsUtilityCatalogItem(x.GetProperty("name").GetString(), x.GetProperty("kind").GetString()));
+                Check(firstUtilityIdx > 50 && firstUtilityIdx > lastMainIdx, "Guest collection puts all utility items strictly after main cosmetics and hideouts");
+                Check(petTiers.Length == 4 && items.Any(x => x.GetProperty("isPet").GetBoolean() && x.GetProperty("petTier").GetInt32() == 4 && x.GetProperty("value").GetInt32() >= 450),
+                    "Guest collection exposes petTiers 1..4 and petTier on pet items");
+            }
+            using (var guestPage1Doc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort + 1}/api/portal/cosmetics/tracker?account=SmokeHero&page=1")))
+            {
+                var items = guestPage1Doc.RootElement.GetProperty("items").EnumerateArray().ToArray();
+                Check(items.Length == 60 && items.All(x => !CosmeticsDropsEngine.IsUtilityCatalogItem(x.GetProperty("name").GetString(), x.GetProperty("kind").GetString())),
+                    "Guest paged MTX tracker page 1 excludes utility scrolls");
+            }
+
+            // 6. Live HTTP tests: Revisions record, path traversal 400, missing 404, restore + safety snapshot
+            using (var revInit = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/revisions")))
+            {
+                Check(revInit.RootElement.GetProperty("revisions").GetArrayLength() == 0, "Initially 0 revisions");
+            }
+            var saveAccRes = await http.PostAsync($"http://localhost:{qPort}/api/access/save",
+                new System.Net.Http.StringContent("{\"respecCommandAccess\":\"all\"}", System.Text.Encoding.UTF8, "application/json"));
+            Check((int)saveAccRes.StatusCode == 200 && qolAccess.Current.RespecCommandAccess == "all", "Save RespecCommandAccess = all via HTTP");
+
+            using var revAfterSave = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/revisions"));
+            var revArr = revAfterSave.RootElement.GetProperty("revisions").EnumerateArray().ToArray();
+            Check(revArr.Length == 2 && revArr[0].GetProperty("section").GetString() == "access" && revArr[1].GetProperty("reason").GetString() == "initial",
+                "Web save records baseline and new revision");
+
+            var badTravRes = await http.PostAsync($"http://localhost:{qPort}/api/revisions/restore",
+                new System.Net.Http.StringContent("{\"id\":\"../evil\"}", System.Text.Encoding.UTF8, "application/json"));
+            Check((int)badTravRes.StatusCode == 400, "HTTP restore rejects path traversal with 400");
+
+            var notFoundRes = await http.PostAsync($"http://localhost:{qPort}/api/revisions/restore",
+                new System.Net.Http.StringContent("{\"id\":\"rev_not_here_123\"}", System.Text.Encoding.UTF8, "application/json"));
+            Check((int)notFoundRes.StatusCode == 404, "HTTP restore rejects missing id with 404");
+
+            string baselineId = revArr[1].GetProperty("id").GetString()!;
+            var restoreRes = await http.PostAsync($"http://localhost:{qPort}/api/revisions/restore",
+                new System.Net.Http.StringContent(JsonSerializer.Serialize(new { id = baselineId }), System.Text.Encoding.UTF8, "application/json"));
+            Check((int)restoreRes.StatusCode == 200 && qolAccess.Current.RespecCommandAccess == "off", "HTTP restore reverts access config to baseline off");
+
+            using var revAfterRestore = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/revisions"));
+            var revRestArr = revAfterRestore.RootElement.GetProperty("revisions").EnumerateArray().ToArray();
+            Check(revRestArr.Length == 3 && revRestArr[0].GetProperty("isSafety").GetBoolean() && revRestArr[0].GetProperty("reason").GetString() == "safety_before_restore",
+                "HTTP restore creates safety revision at index 0");
+
+            // Exercise the real unique preset routes and unified config persistence on the disposable listener.
+            const string presetId = UniqueBalancePresets.BuiltinId;
+            const string vanillaPresetId = UniqueBalancePresets.VanillaUniquesPresetId;
+            string presetBody = JsonSerializer.Serialize(new { id = presetId });
+            string vanillaBody = JsonSerializer.Serialize(new { id = vanillaPresetId });
+            string expectedManualKey = qolUniquePreset.Data.Uniques!.Keys.First();
+            qolState.SetUniqueOverride(expectedManualKey, new() { RequiredLevel = 38 });
+            async Task<JsonElement> ReadPresetJson(HttpResponseMessage response)
+            {
+                using (response)
+                {
+                    Check(response.IsSuccessStatusCode, $"Unique preset HTTP {response.RequestMessage?.RequestUri}: {response.StatusCode}");
+                    using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+                    return doc.RootElement.Clone();
+                }
+            }
+            Task<HttpResponseMessage> PostPreset(string action, int port, string? body = null) => http.PostAsync(
+                $"http://localhost:{port}/api/presets/{action}", new System.Net.Http.StringContent(
+                    body ?? presetBody, System.Text.Encoding.UTF8, "application/json"));
+            var listed = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/presets?scope=uniques"));
+            var listedArr = listed.GetProperty("presets").EnumerateArray().ToArray();
+            var weakMeta = listedArr.Single(p => p.GetProperty("id").GetString() == presetId);
+            var vanillaMeta = listedArr.Single(p => p.GetProperty("id").GetString() == vanillaPresetId);
+            Check(weakMeta.GetProperty("builtIn").GetBoolean() && vanillaMeta.GetProperty("builtIn").GetBoolean()
+                && !weakMeta.TryGetProperty("overlay", out _) && !weakMeta.TryGetProperty("active", out _),
+                "Unique preset admin list exposes both built-in presets without overlay fields");
+            using (var denied = await PostPreset("apply", qPort + 1))
+                Check((int)denied.StatusCode == 403, "Guest unique preset apply is forbidden");
+            var exported = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/presets/export?id={presetId}"));
+            Check(exported.GetProperty("id").GetString() == presetId, "Built-in weak uniques preset exports cleanly (200)");
+            using (var badApply = await http.PostAsync($"http://localhost:{qPort}/api/presets/apply",
+                new System.Net.Http.StringContent("{bad", System.Text.Encoding.UTF8, "application/json")))
+                Check((int)badApply.StatusCode == 400, "Malformed JSON on /api/presets/apply returns 400");
+
+            var apply = await ReadPresetJson(await PostPreset("apply", qPort));
+            int totalBuffed = qolUniquePreset.Data.Uniques!.Count;
+            Check(apply.GetProperty("ok").GetBoolean() && !apply.TryGetProperty("overlayActive", out _)
+                && qolState.Current.UniquesByKey.Count == totalBuffed
+                && qolState.Current.UniquesByKey[expectedManualKey].RequiredLevel == 38,
+                "Unique preset HTTP apply writes directly to config and preserves existing manual edit");
+
+            // Check /api/unique detail payload exposes real buffed values directly + editing 1 stat preserves other buffs.
+            string presetItemKey = qolUniquePreset.Data.Uniques!.Keys.Skip(1).First(k => qolUniquePreset.Data.Uniques[k].ExplicitRanges.Count >= 2);
+            var detailActive = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/unique?key={Uri.EscapeDataString(presetItemKey)}"));
+            var detailMeta = detailActive.GetProperty("unique");
+            Check(detailMeta.GetProperty("modified").GetBoolean()
+                && !detailMeta.TryGetProperty("manualModified", out _)
+                && !detailMeta.TryGetProperty("presetApplied", out _)
+                && !detailActive.GetProperty("explicits").EnumerateArray().Any(l => l.TryGetProperty("presetDescription", out _)),
+                "Active preset unique detail exposes real values without overlay fields");
+
+            int stockReqLvl = detailMeta.GetProperty("defaultRequiredLevel").GetInt32();
+            Check(detailActive.GetProperty("origRequiredLevel").GetInt32() == stockReqLvl
+                && detailMeta.GetProperty("origRequiredLevel").GetInt32() == stockReqLvl,
+                "GET /api/unique exposes origRequiredLevel matching stock catalog");
+
+            var activeStats = detailActive.GetProperty("explicits").EnumerateArray()
+                .SelectMany(l => l.GetProperty("stats").EnumerateArray()).ToArray();
+            var changedStat = activeStats.First(s => s.GetProperty("min").GetInt32() != s.GetProperty("origMin").GetInt32()
+                || s.GetProperty("max").GetInt32() != s.GetProperty("origMax").GetInt32());
+            var untouchedStat = activeStats.FirstOrDefault(s => s.GetProperty("min").GetInt32() == s.GetProperty("origMin").GetInt32()
+                && s.GetProperty("max").GetInt32() == s.GetProperty("origMax").GetInt32());
+            Check(changedStat.GetProperty("direction").GetString() == "buff"
+                && detailActive.GetProperty("explicits").EnumerateArray().All(l => !string.IsNullOrEmpty(l.GetProperty("origDescription").GetString()))
+                && (untouchedStat.ValueKind == JsonValueKind.Undefined || untouchedStat.GetProperty("direction").GetString() == "unchanged"),
+                "GET /api/unique exposes origMin/origMax, origDescription, and accurate stat direction");
+
+            string? drawbackKey = qolUniquePreset.Data.Uniques!.Keys.FirstOrDefault(k =>
+            {
+                var d = unique.ByKey(k);
+                return d is not null && qolUniquePreset.Data.Uniques[k].ExplicitRanges.Any(r =>
+                    d.StockExplicits.FirstOrDefault(l => l.Index == r.ModIndex)?.Stats
+                        .FirstOrDefault(s => s.StatIndex == r.Stat) is { } st
+                    && UniqueBalancePresets.IsLowerIsBetter(st.StatId));
+            });
+            Check(drawbackKey is not null, "Weak unique preset includes at least one LowerIsBetter drawback stat");
+            if (drawbackKey is not null)
+            {
+                var drawbackDetail = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/unique?key={Uri.EscapeDataString(drawbackKey)}"));
+                var drawbackStat = drawbackDetail.GetProperty("explicits").EnumerateArray()
+                    .SelectMany(l => l.GetProperty("stats").EnumerateArray())
+                    .First(s => s.GetProperty("lowerIsBetter").GetBoolean()
+                        && (s.GetProperty("min").GetInt32() != s.GetProperty("origMin").GetInt32()
+                            || s.GetProperty("max").GetInt32() != s.GetProperty("origMax").GetInt32()));
+                Check(drawbackStat.GetProperty("direction").GetString() == "buff",
+                    "Reduced LowerIsBetter drawback stat reports direction=buff in /api/unique");
+            }
+
+            // Composite override: lowered req level, softened/edited stat, disabled mod, added explicit & implicit.
+            var compositeDesc = unique.ByKey(presetItemKey)!;
+            var firstModLine = compositeDesc.StockExplicits[0];
+            var firstModStat = firstModLine.Stats[0];
+            int secondExpIdx = compositeDesc.StockExplicits[1].Index;
+            string sampleAddModId = unique.SearchMods("maximum life", "normal", 1).First().ModId;
+            var compositeOv = new
+            {
+                requiredLevel = Math.Max(1, compositeDesc.DefaultRequiredLevel - 5),
+                disabledExplicits = new[] { secondExpIdx },
+                explicitRanges = new[] { new { modIndex = firstModLine.Index, stat = firstModStat.StatIndex, min = firstModStat.DefaultMin + 5, max = firstModStat.DefaultMax + 10 } },
+                addedImplicits = new[] { new { modId = sampleAddModId, ranges = Array.Empty<object>() } },
+                addedExplicits = new[] { new { modId = sampleAddModId, ranges = Array.Empty<object>() } }
+            };
+            var compositeSaved = await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/unique/save",
+                new System.Net.Http.StringContent(JsonSerializer.Serialize(new { key = presetItemKey, @override = compositeOv }),
+                    System.Text.Encoding.UTF8, "application/json")));
+            var compDetail = compositeSaved.GetProperty("detail");
+            var compExp0 = compDetail.GetProperty("explicits").EnumerateArray().First(l => l.GetProperty("index").GetInt32() == firstModLine.Index);
+            var compExp1 = compDetail.GetProperty("explicits").EnumerateArray().First(l => l.GetProperty("index").GetInt32() == secondExpIdx);
+            Check(compDetail.GetProperty("origRequiredLevel").GetInt32() == compositeDesc.DefaultRequiredLevel
+                && compDetail.GetProperty("requiredLevel").GetInt32() == Math.Max(1, compositeDesc.DefaultRequiredLevel - 5)
+                && compExp0.GetProperty("origDescription").GetString() == firstModLine.Description
+                && compExp0.GetProperty("stats")[0].GetProperty("origMin").GetInt32() == firstModStat.DefaultMin
+                && compExp0.GetProperty("stats")[0].GetProperty("min").GetInt32() == firstModStat.DefaultMin + 5
+                && compExp1.GetProperty("disabled").GetBoolean()
+                && compDetail.GetProperty("addedImplicits").GetArrayLength() == 1
+                && compDetail.GetProperty("addedExplicits").GetArrayLength() == 1,
+                "Composite /api/unique/save preserves stock orig* fields while reporting disabled and added mods");
+
+            // Restore presetItemKey to its preset state before continuing preset tests
+            var restorePresetOv = qolUniquePreset.Data.Uniques![presetItemKey];
+            await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/unique/save",
+                new System.Net.Http.StringContent(JsonSerializer.Serialize(new { key = presetItemKey, @override = restorePresetOv }),
+                    System.Text.Encoding.UTF8, "application/json")));
+
+            var targetOv = qolState.Current.UniquesByKey[presetItemKey];
+            var firstStat = targetOv.ExplicitRanges[0];
+            var editedRanges = targetOv.ExplicitRanges.Select((r, idx) => idx == 0 ? new { modIndex = r.ModIndex, stat = r.Stat, min = r.Min, max = r.Max + 1 } : new { modIndex = r.ModIndex, stat = r.Stat, min = r.Min, max = r.Max }).ToArray();
+            var saveSingleStat = await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/unique/save",
+                new System.Net.Http.StringContent(JsonSerializer.Serialize(new { key = presetItemKey, @override = new { explicitRanges = editedRanges } }),
+                    System.Text.Encoding.UTF8, "application/json")));
+            Check(saveSingleStat.GetProperty("modified").GetBoolean()
+                && qolState.Current.UniquesByKey[presetItemKey].ExplicitRanges.Count == targetOv.ExplicitRanges.Count
+                && qolState.Current.UniquesByKey[presetItemKey].ExplicitRanges[0].Max == firstStat.Max + 1
+                && qolState.Current.UniquesByKey[presetItemKey].ExplicitRanges.Skip(1).SequenceEqual(targetOv.ExplicitRanges.Skip(1)),
+                "HTTP /api/unique/save editing 1 stat preserves all other preset buffs on that item");
+
+            var resetSingle = await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/unique/reset",
+                new System.Net.Http.StringContent(JsonSerializer.Serialize(new { key = presetItemKey }),
+                    System.Text.Encoding.UTF8, "application/json")));
+            Check(!resetSingle.GetProperty("modified").GetBoolean()
+                && qolState.Current.UniquesByKey.Count == totalBuffed - 1,
+                "HTTP /api/unique/reset restores that single item to vanilla");
+
+            foreach (string lang in new[] { "ru", "en" })
+            {
+                var actualNotes = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort + 1}/api/portal/patchnotes?lang={lang}"));
+                var uniqueSection = actualNotes.GetProperty("sections").EnumerateArray().Single(s => s.GetProperty("id").GetString() == "uniques");
+                Check(!uniqueSection.GetProperty("entries").EnumerateArray().Any(e => e.GetProperty("label").GetString() is "Пресет активен" or "Active preset")
+                    && uniqueSection.GetProperty("entries").GetArrayLength() >= totalBuffed - 1,
+                    $"Guest actual API shows localized unique buffs without Active preset banner ({lang})");
+            }
+
+            // Revision restore rolls back applied preset and restores pre-preset manual state.
+            var revBeforeRestore = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/revisions"));
+            string prePresetRevId = revBeforeRestore.GetProperty("revisions").EnumerateArray()
+                .First(r => r.GetProperty("reason").GetString() is not ("preset_apply" or "save" or "reset")).GetProperty("id").GetString()!;
+            await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/revisions/restore",
+                new System.Net.Http.StringContent(JsonSerializer.Serialize(new { id = prePresetRevId }), System.Text.Encoding.UTF8, "application/json")));
+            Check(qolState.Current.UniquesByKey.Count <= 1, "HTTP revision restore rolls back applied unique preset");
+
+            // Re-establish manual edit + apply, then test vanilla reset preset.
+            qolState.SetUniqueOverride(expectedManualKey, new() { RequiredLevel = 38 });
+            await ReadPresetJson(await PostPreset("apply", qPort));
+            await ReadPresetJson(await PostPreset("apply", qPort, vanillaBody));
+            Check(qolState.Current.UniquesByKey.Count == 0,
+                "Vanilla unique preset HTTP apply clears all unique overrides");
+            var notesAfterClear = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort + 1}/api/portal/patchnotes?lang=en&fixture=actual"));
+            Check(!notesAfterClear.GetRawText().Contains("Active preset"), "Guest actual API has no unique preset after vanilla reset");
+
+            // The general change-navigator scenario below expects its own clean, access-only baseline.
+            qolState.SetUniqueOverride(expectedManualKey, null);
+            qolUniqueHooks.SyncOne(expectedManualKey);
+
+            // 7. Chrome headless CDP verification when BS_TOOLS_BROWSER=1
+            if (Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1")
+            {
+                // Wipe revisions so browser sees clean starting state and drives full workflow cleanly
+                foreach (string f in Directory.GetFiles(liveHistDir, "*.json")) File.Delete(f);
+                qolAccess.ResetToDefaults(keepPassword: false);
+
+                using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node")
+                {
+                    ArgumentList = { Path.Combine(mod, "Tools/verify-qol-browser.js"), qPort.ToString() },
+                    UseShellExecute = false
+                })!;
+                await proc.WaitForExitAsync();
+                Check(proc.ExitCode == 0, "Chrome QoL checks (1366x768 & 1920x1080, RU & EN)");
+            }
+        }
+        finally
+        {
+            cts.Cancel();
+            try { listener.Stop(); } catch { }
+            try { await serverTask; } catch { }
+        }
+    }
+}
+
+public sealed partial class WebEditorServer
+{
+    internal Task CheckRequest(System.Net.HttpListenerContext ctx, bool guest) =>
+        guest ? HandlePortalOnlyRequestAsync(ctx) : HandleRequestAsync(ctx);
+
+    internal static PresetPayload? CheckImport(string scope, PresetPayload data) =>
+        ParsePresetData(scope, JsonSerializer.SerializeToElement(data, JsonOptions));
+}

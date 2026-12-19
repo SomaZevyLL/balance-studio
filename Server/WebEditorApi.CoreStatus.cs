@@ -1,0 +1,56 @@
+using System.Net;
+using System.Text.Json;
+
+namespace BalanceStudio;
+
+public sealed partial class WebEditorServer
+{
+    readonly CoreStatusService _coreStatus;
+
+    Task<bool> TryHandleCoreStatusAsync(HttpListenerContext ctx, string method, string path) =>
+        TryHandleCoreStatusAsync(ctx, method, path, _coreStatus);
+
+    internal static async Task<bool> TryHandleCoreStatusAsync(HttpListenerContext ctx, string method, string path, CoreStatusService service)
+    {
+        if (method == "GET" && path == "/api/core-status/overview")
+        {
+            await WriteJsonAsync(ctx, 200, service.Read().Overview).ConfigureAwait(false);
+            return true;
+        }
+        if (method != "POST" || path != "/api/core-status/check-build") return false;
+
+        using var reader = new StreamReader(ctx.Request.InputStream);
+        var buffer = new char[8193];
+        int length = await reader.ReadBlockAsync(buffer.AsMemory()).ConfigureAwait(false);
+        if (length == buffer.Length)
+        {
+            await WriteJsonAsync(ctx, 413, new { Code = "too_large" }).ConfigureAwait(false);
+            return true;
+        }
+        var input = new string(buffer, 0, length).Trim();
+        string[] terms;
+        try
+        {
+            if (input.StartsWith('{') || input.StartsWith('[') || input.StartsWith('"'))
+            {
+                using var doc = JsonDocument.Parse(input);
+                var value = doc.RootElement;
+                if (value.ValueKind == JsonValueKind.Object && !value.TryGetProperty("terms", out value))
+                    throw new JsonException();
+                input = value.ValueKind == JsonValueKind.Array
+                    ? string.Join(",", value.EnumerateArray().Select(x => x.GetString())) : value.GetString() ?? "";
+            }
+            terms = input.Split([',', '\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (terms.Length is 0 or > 64 || terms.Any(t => t.Length > 120)) throw new JsonException();
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        {
+            await WriteJsonAsync(ctx, 400, new { Code = "invalid_terms" }).ConfigureAwait(false);
+            return true;
+        }
+        var snapshot = service.Read();
+        var results = terms.Select(term => service.Check(snapshot, term)).ToArray();
+        await WriteJsonAsync(ctx, 200, new { snapshot.UpdatedUtc, Results = results }).ConfigureAwait(false);
+        return true;
+    }
+}

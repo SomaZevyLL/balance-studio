@@ -1,0 +1,176 @@
+using System.Runtime.CompilerServices;
+using GameServer.Core.Protocol.Instance;
+
+namespace BalanceStudio;
+
+public sealed class ExcitingHooks : IDisposable
+{
+    readonly BalanceStudioState _state;
+    readonly ExcitingEngine _engine;
+    readonly Action<string> _log;
+    readonly ConditionalWeakTable<Item, object> _processed = new();
+    static readonly object Marker = new();
+    readonly ConditionalWeakTable<Player, ForcedExciting> _forced = new();
+
+    public ExcitingHooks(BalanceStudioState state, Action<string> log)
+    {
+        _state = state;
+        _engine = new ExcitingEngine();
+        _log = log;
+    }
+
+    SynthesisEngine? _synthesis;
+
+    public void Register(string ownerId, SynthesisEngine? synthesis = null)
+    {
+        _synthesis = synthesis;
+        GameEvents.Drops.Add(ownerId, OnDrops);
+        GameEvents.ChestDrops.Add(ownerId, OnChestDrops);
+        GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
+    }
+
+    public void SetForced(ForcedExciting forced)
+    {
+        lock (_forced) _forced.AddOrUpdate(forced.For, forced);
+    }
+
+    /// <summary>Marks an item as already processed so ExcitingEngine skips it (e.g. replaced Voidborn foil uniques).</summary>
+    public void MarkProcessed(Item item) => _processed.AddOrUpdate(item, Marker);
+
+    // 1) Monster kills — full SpawnedMonster context via DropRoll.AddTransform
+    void OnDrops(DropRoll roll)
+    {
+        var cfg = _state.Current.Exciting;
+        if (!cfg.AnyActive && !_forced.TryGetValue(roll.Player, out _)) return;
+
+        double mult = LootBalanceHooks.Classify(roll, out _).Exciting(cfg.Scaling);
+        var player = roll.Player;
+
+        roll.AddTransform(drops =>
+        {
+            var rng = Game.AreaRng(player);
+            for (int i = 0; i < drops.Count; i++)
+            {
+                var d = drops[i];
+                var updated = TryProcess(player, d.Item, cfg, mult, rng);
+                if (!ReferenceEquals(updated, d.Item))
+                    drops[i] = d with { Item = updated };
+            }
+        });
+    }
+
+    // 2) Chests, Strongboxes, Vaal Vessels
+    void OnChestDrops(Player player, string kind, string id, List<ItemDrops.Drop> drops)
+    {
+        var cfg = _state.Current.Exciting;
+        if (!cfg.AnyActive && !_forced.TryGetValue(player, out _)) return;
+
+        double mult = ChestMultiplier(cfg.Scaling, kind);
+        var rng = Game.AreaRng(player);
+        for (int i = 0; i < drops.Count; i++)
+        {
+            var d = drops[i];
+            var updated = TryProcess(player, d.Item, cfg, mult, rng);
+            if (!ReferenceEquals(updated, d.Item))
+                drops[i] = d with { Item = updated };
+        }
+    }
+
+    // 3) All other ground drops (league chests, Blight, Legion, Expedition chests, Delirium, Breach Genesis Tree)
+    Item OnGroundItemPreparing(Player player, Item item)
+    {
+        var cfg = _state.Current.Exciting;
+        if (!cfg.AnyActive && !_forced.TryGetValue(player, out _)) return item;
+        if (_processed.TryGetValue(item, out _)) return item;
+
+        return TryProcess(player, item, cfg, cfg.Scaling.LeagueDropMultiplier, Game.AreaRng(player));
+    }
+
+    Item TryProcess(Player player, Item item, ExcitingBalanceConfig cfg, double mult, Random rng)
+    {
+        if (_processed.TryGetValue(item, out _)) return item;
+        _processed.AddOrUpdate(item, Marker);
+
+        _forced.TryGetValue(player, out var forced);
+        var (changed, effects, isExciting) = _engine.ProcessItem(ExcitingCatalogs.For(player), item, cfg, mult, rng, forced);
+        if (ReferenceEquals(changed, item)) return item;
+
+        _processed.AddOrUpdate(changed, Marker);
+        // A changed record is still the same drop. Do not roll Synthesis again on landing.
+        if (_state.Current.Crafting.Synthesis.Enabled) _synthesis?.MarkProcessed(changed);
+        if (forced is not null)
+        {
+            lock (_forced)
+                if (_forced.TryGetValue(player, out var current) && ReferenceEquals(current, forced))
+                    _forced.Remove(player);
+        }
+
+        string baseName = Game.ItemsFor(player).ByHash(changed.TypeHash)?.Name ?? "item";
+        string summary = $"{changed.Rarity} {baseName}: {string.Join(", ", effects)}";
+        if (isExciting || forced is not null)
+        {
+            _log($"[exciting] {summary}");
+            if (cfg.Presentation.AnnounceChat)
+                _ = Program.PlayerOf(player).Tell($"* [Balance Studio] {summary}");
+        }
+        return changed;
+    }
+
+    internal static double ChestMultiplier(ExcitingScalingConfig sc, string kind) =>
+        kind is "strongbox" or "corrupted strongbox" ? sc.StrongboxMultiplier : sc.ChestMultiplier;
+
+    public string BuildChatSummary()
+    {
+        var cfg = _state.Current.Exciting;
+        if (!cfg.AnyActive)
+            return "[balance-studio] Exciting & Well-Rolled: OFF (vanilla). Use /bs_exciting next [wellrolled|fractured|alva|veiled|delve|implicit|empowered|extra|all].";
+
+        var parts = new List<string>();
+        if (cfg.WellRolled.IsActive)
+            parts.Add($"Well-Rolled(×{cfg.WellRolled.RerollCount}, cut {cfg.WellRolled.CutBottomTiersPct}%, ilvl {cfg.WellRolled.MinItemLevel}+)");
+        if (cfg.SpecialMods.Fractured.Enabled) parts.Add($"Fractured(1/{cfg.SpecialMods.Fractured.ChanceOneIn})");
+        if (cfg.SpecialMods.Alva.Enabled) parts.Add($"Alva(1/{cfg.SpecialMods.Alva.ChanceOneIn})");
+        if (cfg.SpecialMods.Veiled.Enabled) parts.Add($"Syndicate(1/{cfg.SpecialMods.Veiled.ChanceOneIn})");
+        if (cfg.SpecialMods.Delve.Enabled) parts.Add($"Delve(1/{cfg.SpecialMods.Delve.ChanceOneIn})");
+        if (cfg.Implicits.Enabled) parts.Add($"UniqueImplicits(1/{cfg.Implicits.ChanceOne}, {cfg.Implicits.Mode})");
+        if (cfg.Empowered.Enabled) parts.Add($"Empowered(1/{cfg.Empowered.ChanceOneIn}, +{cfg.Empowered.MinPct}-{cfg.Empowered.MaxPct}%)");
+        if (cfg.ExtraFractured.Enabled) parts.Add($"[EXP]ExtraFractured(1/{cfg.ExtraFractured.ChanceOneIn})");
+        return "[balance-studio] Exciting: " + string.Join("; ", parts);
+    }
+
+    public static void AppendPatchNotes(List<string> lines, BalanceSnapshot snap, bool ru)
+    {
+        var cfg = snap.Exciting;
+        if (cfg is null || !cfg.AnyActive) return;
+
+        lines.Add("");
+        lines.Add(ru ? "=== Необычные предметы и Умный лут ===" : "=== Exciting Items & Well-Rolled ===");
+
+        if (cfg.WellRolled.IsActive)
+        {
+            lines.Add(ru
+                ? $"• Умный лут (Well-Rolled): {cfg.WellRolled.RerollCount} переролл(ов), отсечение нижних {cfg.WellRolled.CutBottomTiersPct}% тиров (ilvl {cfg.WellRolled.MinItemLevel}+)"
+                : $"• Smart Loot (Well-Rolled): {cfg.WellRolled.RerollCount} reroll(s), cut bottom {cfg.WellRolled.CutBottomTiersPct}% tiers (ilvl {cfg.WellRolled.MinItemLevel}+)");
+        }
+
+        var sm = cfg.SpecialMods;
+        if (sm.Fractured.Enabled) lines.Add($"• {(ru ? "Раскол (3+3)" : "Fractured (3+3)")}: 1/{sm.Fractured.ChanceOneIn} (×{sm.Fractured.Count}, ilvl {sm.Fractured.MinItemLevel}+)");
+        if (sm.Alva.Enabled) lines.Add($"• {(ru ? "Свойства Альвы" : "Alva Temple Mods")}: 1/{sm.Alva.ChanceOneIn} (ilvl {sm.Alva.MinItemLevel}+)");
+        if (sm.Veiled.Enabled) lines.Add($"• {(ru ? "Свойства Синдиката" : "Syndicate Mods")}: 1/{sm.Veiled.ChanceOneIn} (ilvl {sm.Veiled.MinItemLevel}+)");
+        if (sm.Delve.Enabled) lines.Add($"• {(ru ? "Свойства Спуска" : "Delve Mods")}: 1/{sm.Delve.ChanceOneIn} (ilvl {sm.Delve.MinItemLevel}+)");
+
+        if (cfg.Implicits.Enabled)
+            lines.Add($"• {(ru ? "Уникальные имплициты" : "Unique Implicits")}: 1/{cfg.Implicits.ChanceOne} / 1/{cfg.Implicits.ChanceTwo} / 1/{cfg.Implicits.ChanceThree} ({cfg.Implicits.Mode})");
+        if (cfg.Empowered.Enabled)
+            lines.Add($"• {(ru ? "Усиленный мод" : "Empowered Mod")}: 1/{cfg.Empowered.ChanceOneIn} (+{cfg.Empowered.MinPct}–{cfg.Empowered.MaxPct}%)");
+        if (cfg.ExtraFractured.Enabled)
+            lines.Add($"• {(ru ? "[Экспериментально] Доп. расколотый мод (сверх 3+3)" : "[Experimental] Extra Fractured Mod (above 3+3)")}: 1/{cfg.ExtraFractured.ChanceOneIn}");
+    }
+
+    public void Dispose()
+    {
+        _engine.ClearCaches();
+        _processed.Clear();
+        _forced.Clear();
+    }
+}

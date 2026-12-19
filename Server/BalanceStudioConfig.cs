@@ -1,0 +1,2487 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace BalanceStudio;
+
+public sealed record ModChoices(bool WebEditorEnabled, int Port);
+
+public sealed record GemOverride
+{
+    public double DamagePct { get; init; }
+    public double DamagePerLevelPct { get; init; }
+    public double SpeedPct { get; init; }
+    public int FlatRadius { get; init; }
+    public double AoePct { get; init; }
+    public double EffectStrengthPct { get; init; }
+    public int BonusLevel { get; init; }
+    public int BonusQuality { get; init; }
+    public Dictionary<string, int> StatOverrides { get; init; } = new(StringComparer.Ordinal);
+
+    [JsonIgnore]
+    public bool IsEmpty =>
+        Math.Abs(DamagePct) < 1e-6
+        && Math.Abs(DamagePerLevelPct) < 1e-6
+        && Math.Abs(SpeedPct) < 1e-6
+        && FlatRadius == 0
+        && Math.Abs(AoePct) < 1e-6
+        && Math.Abs(EffectStrengthPct) < 1e-6
+        && BonusLevel == 0
+        && BonusQuality == 0
+        && (StatOverrides is null || StatOverrides.Count == 0);
+}
+
+public sealed record AwakenedGemEntry(bool Enabled = true, double Weight = 1.0);
+
+public sealed record AwakenedDropConfig
+{
+    public bool DropsEnabled { get; init; } = false;
+    public double Atlas10BossChancePct { get; init; } = 12.0;
+    public double EndgameInvitationChancePct { get; init; } = 25.0;
+    public double NormalMavenChancePct { get; init; } = 50.0;
+    public double UberMavenChancePct { get; init; } = 75.0;
+    public double ExceptionalUberMavenChancePct { get; init; } = 8.0;
+    public bool ExceptionalAllowNormalMaven { get; init; } = false;
+    public double ExceptionalNormalMavenChancePct { get; init; } = 2.0;
+    public bool RegularAtlasBossesEnabled { get; init; } = false;
+    public double RegularAtlasBossChancePct { get; init; } = 1.5;
+    public Dictionary<string, AwakenedGemEntry> Gems { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public AwakenedGemEntry ForGem(string name) =>
+        Gems.TryGetValue(name, out var e) ? e : new AwakenedGemEntry(true, 1.0);
+}
+
+public sealed record UniqueStatRange(int Stat, int Min, int Max);
+
+public sealed record UniqueModRangeOverride(int ModIndex, int Stat, int Min, int Max);
+
+public sealed record UniqueAddedMod(string ModId, List<UniqueStatRange> Ranges);
+
+public sealed record UniqueOverride
+{
+    public int? RequiredLevel { get; init; }
+    public List<int> DisabledImplicits { get; init; } = [];
+    public List<int> DisabledExplicits { get; init; } = [];
+    public List<UniqueModRangeOverride> ImplicitRanges { get; init; } = [];
+    public List<UniqueModRangeOverride> ExplicitRanges { get; init; } = [];
+    public List<UniqueAddedMod> AddedImplicits { get; init; } = [];
+    public List<UniqueAddedMod> AddedExplicits { get; init; } = [];
+
+    [JsonIgnore]
+    public bool IsEmpty =>
+        RequiredLevel is null
+        && (DisabledImplicits is null || DisabledImplicits.Count == 0)
+        && (DisabledExplicits is null || DisabledExplicits.Count == 0)
+        && (ImplicitRanges is null || ImplicitRanges.Count == 0)
+        && (ExplicitRanges is null || ExplicitRanges.Count == 0)
+        && (AddedImplicits is null || AddedImplicits.Count == 0)
+        && (AddedExplicits is null || AddedExplicits.Count == 0);
+}
+
+public sealed record IdolMapScalingConfig
+{
+    public bool Enabled { get; init; } = false;
+    public string Mode { get; init; } = "mods"; // "mods" | "size" | "cells" | "count"
+    public double FreeThreshold { get; init; } = 0.0;
+    public double Exponent { get; init; } = 0.7;
+
+    // Entry-ticket base penalty (applied once effectiveUnits > 0)
+    public double BaseLifePct { get; init; } = 0.0;
+    public double BaseDamagePct { get; init; } = 0.0;
+    public double BaseSpeedPct { get; init; } = 0.0;
+    public double BaseExtraValue { get; init; } = 0.0;
+
+    // Per-unit penalty * Pow(effectiveUnits, Exponent)
+    public double PerUnitLifePct { get; init; } = 0.0;
+    public double PerUnitDamagePct { get; init; } = 0.0;
+    public double PerUnitSpeedPct { get; init; } = 0.0;
+    public double PerUnitExtraValue { get; init; } = 0.0;
+
+    // Optional extra stat: "none" | "phys_dr" | "ele_res" | "crit" | "life_as_es"
+    public string ExtraStat { get; init; } = "none";
+
+    // Mode weights
+    public double UniqueModWeight { get; init; } = 4.0;
+    public double Weight1x1 { get; init; } = 1.0;
+    public double Weight2Cell { get; init; } = 1.6;
+    public double Weight3Cell { get; init; } = 2.1;
+    public double Weight2x2 { get; init; } = 2.5;
+    public double UniqueSizeBonus { get; init; } = 1.5;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        !Enabled
+        && string.Equals(Mode, "mods", StringComparison.OrdinalIgnoreCase)
+        && Math.Abs(FreeThreshold) < 1e-6
+        && Math.Abs(Exponent - 0.7) < 1e-6
+        && Math.Abs(BaseLifePct) < 1e-6
+        && Math.Abs(BaseDamagePct) < 1e-6
+        && Math.Abs(BaseSpeedPct) < 1e-6
+        && Math.Abs(BaseExtraValue) < 1e-6
+        && Math.Abs(PerUnitLifePct) < 1e-6
+        && Math.Abs(PerUnitDamagePct) < 1e-6
+        && Math.Abs(PerUnitSpeedPct) < 1e-6
+        && Math.Abs(PerUnitExtraValue) < 1e-6
+        && string.Equals(ExtraStat, "none", StringComparison.OrdinalIgnoreCase)
+        && Math.Abs(UniqueModWeight - 4.0) < 1e-6
+        && Math.Abs(Weight1x1 - 1.0) < 1e-6
+        && Math.Abs(Weight2Cell - 1.6) < 1e-6
+        && Math.Abs(Weight3Cell - 2.1) < 1e-6
+        && Math.Abs(Weight2x2 - 2.5) < 1e-6
+        && Math.Abs(UniqueSizeBonus - 1.5) < 1e-6;
+}
+
+public sealed record IdolModOverride
+{
+    public bool Disabled { get; init; }
+    public List<UniqueStatRange> Ranges { get; init; } = [];
+
+    [JsonIgnore]
+    public bool IsEmpty => !Disabled && (Ranges is null || Ranges.Count == 0);
+}
+
+public sealed record IdolBalanceConfig
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public bool Enabled { get; init; } = false;
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public bool EnableAtlasTree { get; init; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public double DropRate { get; init; } = 1.0;
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public double UniqueDropChance { get; init; } = 0.02; // 1 / 50
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public bool FaustusGambleEnabled { get; init; } = true;
+
+    public double GlobalRollScalePct { get; init; } = 100.0;
+    public IdolMapScalingConfig MapScaling { get; init; } = new();
+    public Dictionary<string, IdolModOverride> ModsById { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool IsEmpty =>
+        !Enabled
+        && EnableAtlasTree
+        && Math.Abs(DropRate - 1.0) < 1e-6
+        && Math.Abs(UniqueDropChance - 0.02) < 1e-6
+        && FaustusGambleEnabled
+        && Math.Abs(GlobalRollScalePct - 100.0) < 1e-6
+        && (MapScaling is null || MapScaling.IsDefault)
+        && (ModsById is null || ModsById.Count == 0);
+}
+
+public sealed record BalanceSnapshot(
+    IReadOnlyDictionary<string, GemOverride> GemsByEffectId,
+    AwakenedDropConfig Awakened,
+    IReadOnlyDictionary<string, UniqueOverride> UniquesByKey,
+    IdolBalanceConfig Idols,
+    LootBalanceConfig Loot,
+    ExcitingBalanceConfig Exciting,
+    GambaBalanceConfig Gamba,
+    CosmeticsPetsConfig Cosmetics,
+    CraftingPoolsConfig Crafting,
+    LeagueMechanicsConfig Leagues,
+    DifficultyCampaignConfig Difficulty,
+    ChallengesConfig Challenges,
+    LadderConfig Ladder,
+    SkipCampaignConfig SkipCampaign,
+    FastCampaignConfig FastCampaign, AfflictionConfig Affliction)
+{
+    public bool AwakenedDropsEnabled => Awakened.DropsEnabled;
+    public bool HasAnyGemOverrides => GemsByEffectId.Count > 0;
+    public bool HasAnyUniqueOverrides => UniquesByKey.Count > 0;
+    public bool HasAnyIdolOverrides => !Idols.IsEmpty;
+    public bool HasAnyLootOverrides => !Loot.IsEmpty;
+    public bool HasAnyExcitingOverrides => Exciting.AnyActive;
+    public bool HasAnyGambaOverrides => Gamba.AnyActive;
+    public bool HasAnyCosmeticsOverrides => Cosmetics.AnyActive;
+    public bool HasAnyCraftingOverrides => Crafting.AnyActive;
+    public bool HasAnyLeaguesOverrides => Leagues.AnyActive;
+    public bool HasAnyDifficultyOverrides => Difficulty.AnyActive;
+    public bool HasAnyChallengesOverrides => Challenges.AnyActive;
+    public bool HasAnyLadderOverrides => !Ladder.IsDefault;
+    public bool HasAnySkipCampaignOverrides => !SkipCampaign.IsDefault;
+}
+
+public sealed class BalanceStudioState
+{
+    public static readonly string GemsFilePath = Path.Combine("data", "mods", "balance-studio-gems.json");
+    public static readonly string AwakenedFilePath = Path.Combine("data", "mods", "balance-studio-awakened.json");
+    public static readonly string UniquesFilePath = Path.Combine("data", "mods", "balance-studio-uniques.json");
+    public static readonly string LegacyUniquePresetFilePath = Path.Combine("data", "mods", "balance-studio-unique-preset.json");
+    public static readonly string IdolsFilePath = Path.Combine("data", "mods", "balance-studio-idols.json");
+    public static readonly string LootFilePath = Path.Combine("data", "mods", "balance-studio-loot.json");
+    public static readonly string ExcitingFilePath = Path.Combine("data", "mods", "balance-studio-exciting.json");
+    public static readonly string GambaFilePath = Path.Combine("data", "mods", "balance-studio-gamba.json");
+    public static readonly string CosmeticsFilePath = Path.Combine("data", "mods", "balance-studio-cosmetics.json");
+    public static readonly string CraftingFilePath = Path.Combine("data", "mods", "balance-studio-crafting.json");
+    public static readonly string LeaguesFilePath = Path.Combine("data", "mods", "balance-studio-leagues.json");
+    public static readonly string DifficultyFilePath = Path.Combine("data", "mods", "balance-studio-difficulty.json");
+    public static readonly string ChallengesFilePath = Path.Combine("data", "mods", "balance-studio-challenges.json");
+    public static readonly string LadderFilePath = Path.Combine("data", "mods", "balance-studio-ladder.json");
+    public static readonly string AfflictionFilePath = Path.Combine("data", "mods", "balance-studio-affliction.json");
+    public static readonly string FastCampaignFilePath = Path.Combine("data", "mods", "balance-studio-fastcampaign.json");
+    public static readonly string SkipCampaignFilePath = Path.Combine("data", "mods", "balance-studio-skipcampaign.json");
+
+    static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+        // Explicit false and zero must survive a reload even when a record initializer is true or non-zero.
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    readonly object _saveLock = new();
+    readonly Action<string> _log;
+    BalanceSnapshot _snapshot;
+    long _version = 1;
+
+    public StoredPreset? WeakUniquesPreset { get; }
+
+    public BalanceStudioState(Action<string> log, StoredPreset? uniquePreset = null)
+    {
+        _log = log;
+        WeakUniquesPreset = uniquePreset?.Data.Uniques is { Count: > 0 } ? uniquePreset : null;
+        var gems = LoadGems();
+        var awakened = LoadAwakened();
+        var uniques = LoadUniques();
+        MigrateLegacyUniquePreset(uniques);
+        var idols = LoadIdols();
+        var loot = LoadLoot();
+        var exciting = LoadExciting();
+        var gamba = LoadGamba();
+        var cosmetics = LoadCosmetics();
+        var crafting = LoadCrafting();
+        var leagues = LoadLeagues();
+        var difficulty = LoadDifficulty();
+        var challenges = LoadChallenges();
+        var ladder = LoadLadder();
+        var skipCampaign = LoadSkipCampaign();
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction());
+    }
+
+    public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
+    public long Version => Volatile.Read(ref _version);
+
+    internal event Action? GemsChanged;
+
+    public void SetGemOverride(string effectId, GemOverride? entry)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var next = new Dictionary<string, GemOverride>(prev.GemsByEffectId, StringComparer.OrdinalIgnoreCase);
+            if (entry is null || entry.IsEmpty)
+                next.Remove(effectId);
+            else
+                next[effectId] = Normalize(entry);
+
+            SaveJson(GemsFilePath, next);
+            Volatile.Write(ref _snapshot, prev with { GemsByEffectId = next });
+            Interlocked.Increment(ref _version);
+            GemsChanged?.Invoke();
+        }
+    }
+
+    public void ResetAllGems()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var empty = new Dictionary<string, GemOverride>(StringComparer.OrdinalIgnoreCase);
+            SaveJson(GemsFilePath, empty);
+            Volatile.Write(ref _snapshot, prev with { GemsByEffectId = empty });
+            Interlocked.Increment(ref _version);
+            GemsChanged?.Invoke();
+        }
+    }
+
+    public void ReplaceAllGems(IReadOnlyDictionary<string, GemOverride>? gems)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var next = new Dictionary<string, GemOverride>(StringComparer.OrdinalIgnoreCase);
+            if (gems is not null)
+            {
+                foreach (var (k, v) in gems)
+                {
+                    if (string.IsNullOrWhiteSpace(k) || v is null) continue;
+                    var norm = Normalize(v);
+                    if (!norm.IsEmpty) next[k.Trim()] = norm;
+                }
+            }
+            SaveJson(GemsFilePath, next);
+            Volatile.Write(ref _snapshot, prev with { GemsByEffectId = next });
+            Interlocked.Increment(ref _version);
+            GemsChanged?.Invoke();
+        }
+    }
+
+    public void SetUniqueOverride(string key, UniqueOverride? entry)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var next = new Dictionary<string, UniqueOverride>(prev.UniquesByKey, StringComparer.OrdinalIgnoreCase);
+            var normalized = entry is null ? null : NormalizeUnique(entry);
+            if (normalized is null || normalized.IsEmpty)
+                next.Remove(key);
+            else
+                next[key] = normalized;
+            SaveJson(UniquesFilePath, next);
+            Volatile.Write(ref _snapshot, prev with { UniquesByKey = next });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetAllUniques()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var empty = new Dictionary<string, UniqueOverride>(StringComparer.OrdinalIgnoreCase);
+            SaveJson(UniquesFilePath, empty);
+            Volatile.Write(ref _snapshot, prev with { UniquesByKey = empty });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ReplaceAllUniques(IReadOnlyDictionary<string, UniqueOverride>? uniques)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var next = new Dictionary<string, UniqueOverride>(StringComparer.OrdinalIgnoreCase);
+            if (uniques is not null)
+            {
+                foreach (var (k, v) in uniques)
+                {
+                    if (string.IsNullOrWhiteSpace(k) || v is null) continue;
+                    var norm = NormalizeUnique(v);
+                    if (!norm.IsEmpty) next[k.Trim()] = norm;
+                }
+            }
+            SaveJson(UniquesFilePath, next);
+            Volatile.Write(ref _snapshot, prev with { UniquesByKey = next });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void MergeUniquesPreservingExisting(IReadOnlyDictionary<string, UniqueOverride>? uniques)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var next = new Dictionary<string, UniqueOverride>(prev.UniquesByKey, StringComparer.OrdinalIgnoreCase);
+            if (uniques is not null)
+            {
+                foreach (var (k, v) in uniques)
+                {
+                    if (string.IsNullOrWhiteSpace(k) || v is null) continue;
+                    string trimmed = k.Trim();
+                    if (next.ContainsKey(trimmed)) continue;
+                    var norm = NormalizeUnique(v);
+                    if (!norm.IsEmpty) next[trimmed] = norm;
+                }
+            }
+            SaveJson(UniquesFilePath, next);
+            Volatile.Write(ref _snapshot, prev with { UniquesByKey = next });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    sealed record LegacyUniquePresetActivation(int SchemaVersion, string? Id);
+
+    void MigrateLegacyUniquePreset(Dictionary<string, UniqueOverride> uniques)
+    {
+        if (!File.Exists(LegacyUniquePresetFilePath)) return;
+        LegacyUniquePresetActivation? settings;
+        try
+        {
+            settings = JsonSerializer.Deserialize<LegacyUniquePresetActivation>(File.ReadAllText(LegacyUniquePresetFilePath), JsonOptions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"ignoring legacy {LegacyUniquePresetFilePath}: {ex.Message}");
+            return;
+        }
+
+        if (settings is { SchemaVersion: 1 }
+            && WeakUniquesPreset is { Data.Uniques: { Count: > 0 } presetItems }
+            && string.Equals(settings.Id, WeakUniquesPreset.Id, StringComparison.Ordinal))
+        {
+            int migrated = 0;
+            foreach (var (k, v) in presetItems)
+            {
+                if (string.IsNullOrWhiteSpace(k) || v is null) continue;
+                string trimmed = k.Trim();
+                if (uniques.ContainsKey(trimmed)) continue;
+                var norm = NormalizeUnique(v);
+                if (!norm.IsEmpty)
+                {
+                    uniques[trimmed] = norm;
+                    migrated++;
+                }
+            }
+            SaveJson(UniquesFilePath, uniques);
+            try
+            {
+                File.Delete(LegacyUniquePresetFilePath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log($"failed to remove migrated {LegacyUniquePresetFilePath}: {ex.Message}");
+            }
+            _log($"migrated {migrated} legacy unique preset entries into {UniquesFilePath}");
+        }
+    }
+
+    internal static AwakenedDropConfig NormalizeAwakened(AwakenedDropConfig config)
+    {
+        var compactGems = new Dictionary<string, AwakenedGemEntry>(StringComparer.OrdinalIgnoreCase);
+        if (config.Gems is not null)
+        {
+            foreach (var (name, val) in config.Gems)
+            {
+                if (string.IsNullOrWhiteSpace(name) || val is null) continue;
+                double w = Math.Clamp(double.IsFinite(val.Weight) ? val.Weight : 1.0, 0.0, 100.0);
+                if (!val.Enabled || Math.Abs(w - 1.0) > 1e-6)
+                    compactGems[name] = new AwakenedGemEntry(val.Enabled, Math.Round(w, 3));
+            }
+        }
+
+        return new AwakenedDropConfig
+        {
+            DropsEnabled = config.DropsEnabled,
+            Atlas10BossChancePct = ClampPct(config.Atlas10BossChancePct),
+            EndgameInvitationChancePct = ClampPct(config.EndgameInvitationChancePct),
+            NormalMavenChancePct = ClampPct(config.NormalMavenChancePct),
+            UberMavenChancePct = ClampPct(config.UberMavenChancePct),
+            ExceptionalUberMavenChancePct = ClampPct(config.ExceptionalUberMavenChancePct),
+            ExceptionalAllowNormalMaven = config.ExceptionalAllowNormalMaven,
+            ExceptionalNormalMavenChancePct = ClampPct(config.ExceptionalNormalMavenChancePct),
+            RegularAtlasBossesEnabled = config.RegularAtlasBossesEnabled,
+            RegularAtlasBossChancePct = ClampPct(config.RegularAtlasBossChancePct),
+            Gems = compactGems,
+        };
+    }
+
+    public AwakenedDropConfig SetAwakenedConfig(AwakenedDropConfig config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeAwakened(config);
+            SaveJson(AwakenedFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Awakened = cleaned });
+            Interlocked.Increment(ref _version);
+            return cleaned;
+        }
+    }
+
+    public void SetIdolConfig(IdolBalanceConfig config, bool keepMods = false)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeIdols(keepMods ? config with { ModsById = prev.Idols.ModsById } : config);
+            SaveJson(IdolsFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Idols = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void SetIdolModOverride(string modId, IdolModOverride? entry)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cur = prev.Idols;
+            var nextMods = new Dictionary<string, IdolModOverride>(cur.ModsById, StringComparer.OrdinalIgnoreCase);
+            var norm = entry is null ? null : NormalizeIdolMod(entry);
+            if (norm is null || norm.IsEmpty)
+                nextMods.Remove(modId);
+            else
+                nextMods[modId] = norm;
+
+            var cleaned = NormalizeIdols(cur with { ModsById = nextMods });
+            SaveJson(IdolsFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Idols = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetAllIdols()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var fresh = new IdolBalanceConfig();
+            SaveJson(IdolsFilePath, fresh);
+            Volatile.Write(ref _snapshot, prev with { Idols = fresh });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void SetLootConfig(LootBalanceConfig config, bool keepIndividualWeights = false)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            // A row may have been saved while the settings form was in transit.
+            if (keepIndividualWeights)
+                config = config with { ItemWeights = prev.Loot.ItemWeights, UniqueWeights = prev.Loot.UniqueWeights };
+            var cleaned = NormalizeLoot(config);
+            SaveJson(LootFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void SetLootItemWeight(string itemId, double? factor)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cur = prev.Loot;
+            var nextItems = new Dictionary<string, double>(cur.ItemWeights, StringComparer.Ordinal);
+            if (factor is null || !double.IsFinite(factor.Value) || Math.Abs(factor.Value - 1.0) < 1e-6)
+                nextItems.Remove(itemId);
+            else
+                nextItems[itemId] = Math.Round(Math.Clamp(factor.Value, 0.0, 1_000_000.0), 4);
+
+            var cleaned = NormalizeLoot(cur with { ItemWeights = nextItems });
+            SaveJson(LootFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void SetLootUniqueWeight(string key, UniqueSourceWeights? entry)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cur = prev.Loot;
+            var nextUniques = new Dictionary<string, UniqueSourceWeights>(cur.UniqueWeights, StringComparer.OrdinalIgnoreCase);
+            var norm = entry is null ? null : NormalizeUniqueSource(entry);
+            if (norm is null || norm.IsEmpty)
+                nextUniques.Remove(key);
+            else
+                nextUniques[key] = norm;
+
+            var cleaned = NormalizeLoot(cur with { UniqueWeights = nextUniques });
+            SaveJson(LootFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetAllLoot()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var fresh = new LootBalanceConfig();
+            SaveJson(LootFilePath, fresh);
+            Volatile.Write(ref _snapshot, prev with { Loot = fresh });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    static double? ClampOptMult(double? v, double min, double max, int decimals = 4)
+    {
+        if (v is null || !double.IsFinite(v.Value)) return null;
+        double c = Math.Round(Math.Clamp(v.Value, min, max), decimals);
+        return Math.Abs(c - 1.0) < 1e-6 ? null : c;
+    }
+
+    static UniqueSourceWeights NormalizeUniqueSource(UniqueSourceWeights u)
+    {
+        string rarity = (u.MonsterRarity ?? "any").Trim().ToLowerInvariant() switch
+        {
+            "rare_up" or "unique_boss" or "boss" => u.MonsterRarity!.Trim().ToLowerInvariant(),
+            _ => "any",
+        };
+        return new UniqueSourceWeights
+        {
+            GlobalFactor = ClampOptMult(u.GlobalFactor, 0.0, 1_000_000.0),
+            MonsterKillFactor = ClampOptMult(u.MonsterKillFactor, 0.0, 1_000_000.0),
+            MonsterRarity = rarity,
+            StrongboxFactor = ClampOptMult(u.StrongboxFactor, 0.0, 1_000_000.0),
+            ContainerFactor = ClampOptMult(u.ContainerFactor, 0.0, 1_000_000.0),
+        };
+    }
+
+    internal static LootBalanceConfig NormalizeLoot(LootBalanceConfig? cfg)
+    {
+        cfg ??= new LootBalanceConfig();
+        var g = cfg.Global ?? new GlobalLootMultipliers();
+        var cleanGlobal = new GlobalLootMultipliers
+        {
+            Quantity = ClampNum(g.Quantity, 0, 1000, 3),
+            Rarity = ClampNum(g.Rarity, 0, 1000, 3),
+            Gold = ClampNum(g.Gold, 0, 1000, 3),
+            Maps = ClampNum(g.Maps, 0, 1000, 3),
+        };
+
+        var c = cfg.Categories ?? new CategoryLootWeights();
+        var cleanCats = new CategoryLootWeights
+        {
+            Currency = ClampNum(c.Currency, 0, 1000, 3),
+            Gems = ClampNum(c.Gems, 0, 1000, 3),
+            Flasks = ClampNum(c.Flasks, 0, 1000, 3),
+            Equipment = ClampNum(c.Equipment, 0, 1000, 3),
+            Cards = ClampNum(c.Cards, 0, 1000, 3),
+            Scarabs = ClampNum(c.Scarabs, 0, 1000, 3),
+        };
+
+        var cleanProfiles = new Dictionary<string, MonsterLootProfile>(StringComparer.OrdinalIgnoreCase);
+        if (cfg.MonsterProfiles is not null)
+        {
+            foreach (var (k, v) in cfg.MonsterProfiles)
+            {
+                if (string.IsNullOrWhiteSpace(k) || v is null) continue;
+                var np = new MonsterLootProfile
+                {
+                    Quantity = ClampNum(v.Quantity, 0, 1000, 3),
+                    Rarity = ClampNum(v.Rarity, 0, 1000, 3),
+                    Gold = ClampNum(v.Gold, 0, 1000, 3),
+                    Maps = ClampNum(v.Maps, 0, 1000, 3),
+                    Cards = ClampNum(v.Cards, 0, 1000, 3),
+                    Scarabs = ClampNum(v.Scarabs, 0, 1000, 3),
+                };
+                if (!np.IsDefault) cleanProfiles[k.Trim().ToLowerInvariant()] = np;
+            }
+        }
+
+        var aff = cfg.RareAffixScaling ?? new RareAffixScalingConfig();
+        var cleanDanger = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (aff.DangerousMods is not null)
+        {
+            foreach (var (k, v) in aff.DangerousMods)
+            {
+                if (string.IsNullOrWhiteSpace(k) || !double.IsFinite(v)) continue;
+                double m = ClampNum(v, 0.05, 100, 3);
+                if (Math.Abs(m - 1.0) > 1e-6) cleanDanger[k.Trim()] = m;
+            }
+        }
+        var cleanAffix = new RareAffixScalingConfig
+        {
+            Enabled = aff.Enabled,
+            MinAffixes = Math.Clamp(aff.MinAffixes, 0, 10),
+            IiqPerAffix = ClampNum(aff.IiqPerAffix, 0, 20, 3),
+            IirPerAffix = ClampNum(aff.IirPerAffix, 0, 20, 3),
+            GoldPerAffix = ClampNum(aff.GoldPerAffix, 0, 20, 3),
+            CardsPerAffix = ClampNum(aff.CardsPerAffix, 0, 20, 3),
+            ScarabsPerAffix = ClampNum(aff.ScarabsPerAffix, 0, 20, 3),
+            DangerousMods = cleanDanger,
+        };
+
+        var ch = cfg.Chests ?? new ChestLootConfig();
+        var cleanChests = new ChestLootConfig
+        {
+            ChestMultiplier = ClampNum(ch.ChestMultiplier, 0, 20, 3),
+            StrongboxMultiplier = ClampNum(ch.StrongboxMultiplier, 0, 20, 3),
+            VaalVesselMultiplier = ClampNum(ch.VaalVesselMultiplier, 0, 20, 3),
+        };
+
+        var tb = cfg.TierBoosts ?? new TierBoostConfig();
+        static TierBoostRule CleanRule(TierBoostRule? r, double defThresh, double maxThresh)
+        {
+            r ??= new TierBoostRule(defThresh, 1.0);
+            return new TierBoostRule(
+                ClampNum(r.MaxBaseWeight, 0, maxThresh, 6),
+                ClampNum(r.Multiplier, 0, 10000, 3));
+        }
+        var cleanTiers = new TierBoostConfig
+        {
+            RareCurrency = CleanRule(tb.RareCurrency, 5.0, 2000),
+            RareCards = CleanRule(tb.RareCards, 100.0, 100000),
+            RareScarabs = CleanRule(tb.RareScarabs, 100.0, 100000),
+            RareUniques = CleanRule(tb.RareUniques, 0.02, 1.0),
+        };
+
+        var cleanItems = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (cfg.ItemWeights is not null)
+        {
+            foreach (var (k, v) in cfg.ItemWeights)
+            {
+                if (string.IsNullOrWhiteSpace(k) || !double.IsFinite(v)) continue;
+                double f = Math.Round(Math.Clamp(v, 0.0, 1_000_000.0), 4);
+                if (Math.Abs(f - 1.0) > 1e-6) cleanItems[k.Trim()] = f;
+            }
+        }
+
+        var cleanUniques = new Dictionary<string, UniqueSourceWeights>(StringComparer.OrdinalIgnoreCase);
+        if (cfg.UniqueWeights is not null)
+        {
+            foreach (var (k, v) in cfg.UniqueWeights)
+            {
+                if (string.IsNullOrWhiteSpace(k) || v is null) continue;
+                var nu = NormalizeUniqueSource(v);
+                if (!nu.IsEmpty) cleanUniques[k.Trim()] = nu;
+            }
+        }
+
+        return new LootBalanceConfig
+        {
+            Global = cleanGlobal,
+            Categories = cleanCats,
+            MonsterProfiles = cleanProfiles,
+            RareAffixScaling = cleanAffix,
+            Chests = cleanChests,
+            TierBoosts = cleanTiers,
+            ItemWeights = cleanItems,
+            UniqueWeights = cleanUniques,
+        };
+    }
+
+    LootBalanceConfig LoadLoot()
+    {
+        if (!File.Exists(LootFilePath)) return new LootBalanceConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<LootBalanceConfig>(File.ReadAllText(LootFilePath), JsonOptions);
+            return NormalizeLoot(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {LootFilePath}: {ex.Message}");
+            return new LootBalanceConfig();
+        }
+    }
+
+    public void SetExcitingConfig(ExcitingBalanceConfig config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeExciting(config);
+            SaveJson(ExcitingFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Exciting = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetAllExciting()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var fresh = new ExcitingBalanceConfig();
+            SaveJson(ExcitingFilePath, fresh);
+            Volatile.Write(ref _snapshot, prev with { Exciting = fresh });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    internal static ExcitingBalanceConfig NormalizeExciting(ExcitingBalanceConfig? cfg)
+    {
+        cfg ??= new ExcitingBalanceConfig();
+        var wr = cfg.WellRolled ?? new WellRolledConfig();
+        var cleanWr = new WellRolledConfig
+        {
+            Enabled = wr.Enabled,
+            MinItemLevel = Math.Clamp(wr.MinItemLevel, 1, 100),
+            ApplyEquipment = wr.ApplyEquipment,
+            ApplyJewels = wr.ApplyJewels,
+            ApplyFlasks = wr.ApplyFlasks,
+            ApplyMagic = wr.ApplyMagic,
+            ApplyRare = wr.ApplyRare,
+            RerollCount = Math.Clamp(wr.RerollCount, 1, 10),
+            CutBottomTiersPct = Math.Clamp(wr.CutBottomTiersPct, 0, 85),
+        };
+
+        static SpecialModRule CleanSpec(SpecialModRule? r, int defChance, int defIlvl, bool allowCount2)
+        {
+            r ??= new SpecialModRule { ChanceOneIn = defChance, MinItemLevel = defIlvl };
+            return new SpecialModRule
+            {
+                Enabled = r.Enabled,
+                ChanceOneIn = Math.Clamp(r.ChanceOneIn, 1, 1_000_000),
+                MinItemLevel = Math.Clamp(r.MinItemLevel, 1, 100),
+                AllowMagic = r.AllowMagic,
+                AllowRare = r.AllowRare,
+                Count = allowCount2 ? Math.Clamp(r.Count, 1, 2) : 1,
+            };
+        }
+
+        var sm = cfg.SpecialMods ?? new SpecialModsConfig();
+        var cleanSm = new SpecialModsConfig
+        {
+            Fractured = CleanSpec(sm.Fractured, 50, 60, allowCount2: true),
+            Alva = CleanSpec(sm.Alva, 120, 68, allowCount2: false),
+            Veiled = CleanSpec(sm.Veiled, 100, 68, allowCount2: false),
+            Delve = CleanSpec(sm.Delve, 120, 68, allowCount2: false),
+        };
+
+        var imp = cfg.Implicits ?? new UniqueImplicitsConfig();
+        string mode = (imp.Mode ?? "thematic").Trim().ToLowerInvariant() switch
+        {
+            "wild" or "sanity" or "thematic" => imp.Mode!.Trim().ToLowerInvariant(),
+            _ => "thematic",
+        };
+        var cleanBlacklist = (imp.Blacklist ?? [.. UniqueImplicitsConfig.DefaultBlacklist])
+            .Where(s => !string.IsNullOrWhiteSpace(s))
+            .Select(s => s.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var cleanImp = new UniqueImplicitsConfig
+        {
+            Enabled = imp.Enabled,
+            ChanceOne = Math.Clamp(imp.ChanceOne, 1, 10_000_000),
+            ChanceTwo = Math.Clamp(imp.ChanceTwo, 1, 10_000_000),
+            ChanceThree = Math.Clamp(imp.ChanceThree, 1, 10_000_000),
+            Mode = mode,
+            RarityWeights = imp.RarityWeights,
+            AllowMagic = imp.AllowMagic,
+            AllowRare = imp.AllowRare,
+            AllowUnique = imp.AllowUnique,
+            Blacklist = cleanBlacklist,
+        };
+
+        var emp = cfg.Empowered ?? new EmpoweredModConfig();
+        int minPct = Math.Clamp(emp.MinPct, 1, 500);
+        int maxPct = Math.Clamp(emp.MaxPct, minPct, 500);
+        var cleanEmp = new EmpoweredModConfig
+        {
+            Enabled = emp.Enabled,
+            ChanceOneIn = Math.Clamp(emp.ChanceOneIn, 1, 10_000_000),
+            MinPct = minPct,
+            MaxPct = maxPct,
+            AllowMagic = emp.AllowMagic,
+            AllowRare = emp.AllowRare,
+            AllowUnique = emp.AllowUnique,
+        };
+
+        var ext = cfg.ExtraFractured ?? new ExtraFracturedExperimentalConfig();
+        var cleanExt = new ExtraFracturedExperimentalConfig
+        {
+            Enabled = ext.Enabled,
+            ChanceOneIn = Math.Clamp(ext.ChanceOneIn, 1, 10_000_000),
+            AllowMagic = ext.AllowMagic,
+            AllowRare = ext.AllowRare,
+            AllowUnique = ext.AllowUnique,
+            InfluencedMods = ext.InfluencedMods,
+        };
+
+        var pres = cfg.Presentation ?? new ExcitingPresentationConfig();
+        var cleanPres = new ExcitingPresentationConfig
+        {
+            MarkSynthesised = pres.MarkSynthesised,
+            AnnounceChat = pres.AnnounceChat,
+        };
+
+        var sc = cfg.Scaling ?? new ExcitingScalingConfig();
+        var cleanMon = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (sc.MonsterMultipliers is not null)
+        {
+            foreach (var (k, v) in sc.MonsterMultipliers)
+            {
+                if (string.IsNullOrWhiteSpace(k) || !double.IsFinite(v)) continue;
+                double m = ClampNum(v, 0, 100, 3);
+                if (Math.Abs(m - 1.0) > 1e-6) cleanMon[k.Trim().ToLowerInvariant()] = m;
+            }
+        }
+        var cleanSc = new ExcitingScalingConfig
+        {
+            MonsterMultipliers = cleanMon,
+            RareAffixBonusPct = ClampNum(sc.RareAffixBonusPct, 0, 500, 2),
+            ChestMultiplier = ClampNum(sc.ChestMultiplier, 0, 100, 3),
+            StrongboxMultiplier = ClampNum(sc.StrongboxMultiplier, 0, 100, 3),
+            LeagueDropMultiplier = ClampNum(sc.LeagueDropMultiplier, 0, 100, 3),
+            ScaleWellRolledWithDifficulty = sc.ScaleWellRolledWithDifficulty,
+        };
+
+        return new ExcitingBalanceConfig
+        {
+            WellRolled = cleanWr,
+            SpecialMods = cleanSm,
+            Implicits = cleanImp,
+            Empowered = cleanEmp,
+            ExtraFractured = cleanExt,
+            Presentation = cleanPres,
+            Scaling = cleanSc,
+        };
+    }
+
+    ExcitingBalanceConfig LoadExciting()
+    {
+        if (!File.Exists(ExcitingFilePath)) return new ExcitingBalanceConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<ExcitingBalanceConfig>(File.ReadAllText(ExcitingFilePath), JsonOptions);
+            return NormalizeExciting(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {ExcitingFilePath}: {ex.Message}");
+            return new ExcitingBalanceConfig();
+        }
+    }
+
+    public void SetGambaConfig(GambaBalanceConfig config) => UpdateGamba(_ => config);
+
+    internal void UpdateGamba(Func<GambaBalanceConfig, GambaBalanceConfig> update)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeGamba(update(prev.Gamba));
+            SaveJson(GambaFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Gamba = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void SetGambaItemWeight(string sub, string key, double? factor)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cur = prev.Gamba;
+            string cleanKey = key.Trim();
+            double? cleanVal = (factor is null || !double.IsFinite(factor.Value) || Math.Abs(factor.Value - 1.0) < 1e-6)
+                ? null
+                : Math.Round(Math.Clamp(factor.Value, 0.0, 1_000_000.0), 4);
+
+            GambaBalanceConfig updated = sub.ToLowerInvariant() switch
+            {
+                "chance" => cur with
+                {
+                    Chance = cur.Chance with
+                    {
+                        UniqueWeights = UpdateWeightMap(cur.Chance.UniqueWeights, UniqueCatalog.NameKey(cleanKey), cleanVal, StringComparer.OrdinalIgnoreCase),
+                    },
+                },
+                "ancient" => cur with
+                {
+                    Ancient = cur.Ancient with
+                    {
+                        UniqueWeights = UpdateWeightMap(cur.Ancient.UniqueWeights, UniqueCatalog.NameKey(cleanKey), cleanVal, StringComparer.OrdinalIgnoreCase),
+                    },
+                },
+                "voidborn" => cur with
+                {
+                    Voidborn = cur.Voidborn with
+                    {
+                        UniqueWeights = UpdateWeightMap(cur.Voidborn.UniqueWeights, cleanKey, cleanVal, StringComparer.OrdinalIgnoreCase),
+                    },
+                },
+                "stacked" => cur with
+                {
+                    StackedDeck = cur.StackedDeck with
+                    {
+                        CardWeights = UpdateWeightMap(cur.StackedDeck.CardWeights, cleanKey, cleanVal, StringComparer.Ordinal),
+                    },
+                },
+                _ => cur,
+            };
+
+            var cleaned = NormalizeGamba(updated);
+            SaveJson(GambaFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Gamba = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetAllGamba()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var fresh = new GambaBalanceConfig();
+            SaveJson(GambaFilePath, fresh);
+            Volatile.Write(ref _snapshot, prev with { Gamba = fresh });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    static Dictionary<string, double> UpdateWeightMap(Dictionary<string, double>? source, string key, double? val, StringComparer cmp)
+    {
+        var next = new Dictionary<string, double>(source ?? [], cmp);
+        if (val is null) next.Remove(key);
+        else next[key] = val.Value;
+        return next;
+    }
+
+    public static GambaBalanceConfig NormalizeGamba(GambaBalanceConfig? cfg)
+    {
+        cfg ??= new GambaBalanceConfig();
+
+        static TierBoostRule CleanRule(TierBoostRule? r, double defThresh, double maxThresh)
+        {
+            r ??= new TierBoostRule(defThresh, 1.0);
+            return new TierBoostRule(
+                ClampNum(r.MaxBaseWeight, 0, maxThresh, 6),
+                ClampNum(r.Multiplier, 0, 10000, 3));
+        }
+
+        static Dictionary<string, double> CleanMap(Dictionary<string, double>? src, StringComparer cmp, bool nameKey)
+        {
+            var res = new Dictionary<string, double>(cmp);
+            if (src is null) return res;
+            foreach (var (k, v) in src)
+            {
+                if (string.IsNullOrWhiteSpace(k) || !double.IsFinite(v)) continue;
+                double f = Math.Round(Math.Clamp(v, 0.0, 1_000_000.0), 4);
+                if (Math.Abs(f - 1.0) > 1e-6)
+                    res[nameKey ? UniqueCatalog.NameKey(k.Trim()) : k.Trim()] = f;
+            }
+            return res;
+        }
+
+        var ch = cfg.Chance ?? new ChanceGambaConfig();
+        var cleanChance = new ChanceGambaConfig
+        {
+            BaseUniqueChancePct = ClampNum(ch.BaseUniqueChancePct, 0, 100, 3),
+            UseLootWeights = ch.UseLootWeights,
+            RareUniques = CleanRule(ch.RareUniques, 0.02, 1.0),
+            UniqueWeights = CleanMap(ch.UniqueWeights, StringComparer.OrdinalIgnoreCase, nameKey: true),
+        };
+
+        var anc = cfg.Ancient ?? new AncientGambaConfig();
+        var cleanAncient = new AncientGambaConfig
+        {
+            UseLootWeights = anc.UseLootWeights,
+            RareUniques = CleanRule(anc.RareUniques, 0.02, 1.0),
+            UniqueWeights = CleanMap(anc.UniqueWeights, StringComparer.OrdinalIgnoreCase, nameKey: true),
+        };
+
+        var vb = cfg.Voidborn ?? new VoidbornGambaConfig();
+        var cleanVoidborn = new VoidbornGambaConfig
+        {
+            Enabled = vb.Enabled,
+            RareUniques = CleanRule(vb.RareUniques, 0.05, 100.0),
+            UniqueWeights = CleanMap(vb.UniqueWeights, StringComparer.OrdinalIgnoreCase, nameKey: false),
+        };
+
+        var sd = cfg.StackedDeck ?? new StackedDeckGambaConfig();
+        var cleanStacked = new StackedDeckGambaConfig
+        {
+            Enabled = sd.Enabled,
+            UseLootWeights = sd.UseLootWeights,
+            RareCards = CleanRule(sd.RareCards, 100.0, 100000.0),
+            CardWeights = CleanMap(sd.CardWeights, StringComparer.Ordinal, nameKey: false),
+        };
+
+        return new GambaBalanceConfig
+        {
+            Chance = cleanChance,
+            Ancient = cleanAncient,
+            Voidborn = cleanVoidborn,
+            StackedDeck = cleanStacked,
+        };
+    }
+
+    GambaBalanceConfig LoadGamba()
+    {
+        if (!File.Exists(GambaFilePath)) return new GambaBalanceConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<GambaBalanceConfig>(File.ReadAllText(GambaFilePath), JsonOptions);
+            return NormalizeGamba(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {GambaFilePath}: {ex.Message}");
+            return new GambaBalanceConfig();
+        }
+    }
+
+    public void SetCosmeticsConfig(CosmeticsPetsConfig config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeCosmetics(config);
+            SaveJson(CosmeticsFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Cosmetics = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetAllCosmetics()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var fresh = new CosmeticsPetsConfig();
+            SaveJson(CosmeticsFilePath, fresh);
+            Volatile.Write(ref _snapshot, prev with { Cosmetics = fresh });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public static CosmeticsPetsConfig NormalizeCosmetics(CosmeticsPetsConfig? cfg)
+    {
+        cfg ??= new CosmeticsPetsConfig();
+        var d = cfg.Drops ?? new CosmeticDropsConfig();
+        string dropMode = (d.Mode ?? "hybrid").Trim().ToLowerInvariant() switch
+        {
+            "target" or "box" or "hybrid" => d.Mode!.Trim().ToLowerInvariant(),
+            _ => "hybrid",
+        };
+        var fpb = d.FirstPetBoost ?? new FirstPetBoostConfig();
+        int decMin = Math.Clamp(d.DecorationsMin, 1, 127);
+        int decMax = Math.Clamp(Math.Max(d.DecorationsMax, decMin), 1, 127);
+
+        static List<string> CleanStrings(IEnumerable<string>? src) =>
+            (src ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        var cleanDrops = new CosmeticDropsConfig
+        {
+            Enabled = d.Enabled,
+            Mode = dropMode,
+            ScaleWithIiq = d.ScaleWithIiq,
+            TargetUberBoss = Math.Clamp(d.TargetUberBoss, 0, 1_000_000),
+            TargetPinnacle = Math.Clamp(d.TargetPinnacle, 0, 1_000_000),
+            TargetMapBoss = Math.Clamp(d.TargetMapBoss, 0, 1_000_000),
+            TargetUnique = Math.Clamp(d.TargetUnique, 0, 1_000_000),
+            TargetRare = Math.Clamp(d.TargetRare, 0, 1_000_000),
+            TargetMagic = Math.Clamp(d.TargetMagic, 0, 1_000_000),
+            TargetNormal = Math.Clamp(d.TargetNormal, 0, 1_000_000),
+            TargetStrongbox = Math.Clamp(d.TargetStrongbox, 0, 1_000_000),
+            LeagueMonsterMultiplier = ClampNum(d.LeagueMonsterMultiplier, 0.05, 50.0, 2),
+            TargetOnlyNew = d.TargetOnlyNew,
+            FallbackUnbuilt = d.FallbackUnbuilt,
+            TilesetForOtherMaps = d.TilesetForOtherMaps,
+            BoxUberBoss = Math.Clamp(d.BoxUberBoss, 0, 1_000_000),
+            BoxPinnacle = Math.Clamp(d.BoxPinnacle, 0, 1_000_000),
+            BoxMapBoss = Math.Clamp(d.BoxMapBoss, 0, 1_000_000),
+            BoxUnique = Math.Clamp(d.BoxUnique, 0, 1_000_000),
+            BoxRare = Math.Clamp(d.BoxRare, 0, 1_000_000),
+            BoxMagic = Math.Clamp(d.BoxMagic, 0, 1_000_000),
+            BoxNormal = Math.Clamp(d.BoxNormal, 0, 1_000_000),
+            BoxStrongbox = Math.Clamp(d.BoxStrongbox, 0, 1_000_000),
+            BoxOnlyNew = d.BoxOnlyNew,
+            BoxIncludeHideouts = d.BoxIncludeHideouts,
+            PriceWeights = d.PriceWeights,
+            PriceStrength = ClampNum(d.PriceStrength, 0.0, 5.0, 2),
+            FirstPetBoost = new FirstPetBoostConfig
+            {
+                Enabled = fpb.Enabled,
+                TargetPetCount = Math.Clamp(fpb.TargetPetCount, 1, 20),
+                BossChanceOneIn = Math.Clamp(fpb.BossChanceOneIn, 0, 100_000),
+                RareChanceOneIn = Math.Clamp(fpb.RareChanceOneIn, 0, 100_000),
+                StrongboxChanceOneIn = Math.Clamp(fpb.StrongboxChanceOneIn, 0, 100_000),
+            },
+            LockBoughtHideouts = d.LockBoughtHideouts,
+            LockFoundHideouts = d.LockFoundHideouts,
+            LockDecorations = d.LockDecorations,
+            AllowMysteryBoxes = d.AllowMysteryBoxes,
+            AllowUpgradeScrolls = d.AllowUpgradeScrolls,
+            AllowShopConsumables = d.AllowShopConsumables,
+            AllowFireworks = d.AllowFireworks,
+            AllowExpiredPets = d.AllowExpiredPets,
+            KeepShopGrants = d.KeepShopGrants,
+            ConsumableWeight = ClampNum(d.ConsumableWeight, 0.0, 5.0, 2),
+            PortraitWeight = ClampNum(d.PortraitWeight, 0.0, 5.0, 2),
+            CopiesDefault = Math.Clamp(d.CopiesDefault, 1, 127),
+            CopiesPet = Math.Clamp(d.CopiesPet, 1, 127),
+            CopiesWeaponEffect = Math.Clamp(d.CopiesWeaponEffect, 1, 127),
+            CopiesInvisible = Math.Clamp(d.CopiesInvisible, 1, 127),
+            CopiesNonStackable = Math.Clamp(d.CopiesNonStackable, 1, 127),
+            DecorationsMin = decMin,
+            DecorationsMax = decMax,
+            AlwaysOwned = CleanStrings(d.AlwaysOwned),
+            AlwaysOwnedKinds = d.AlwaysOwnedKinds is null ? ["Account"] : CleanStrings(d.AlwaysOwnedKinds),
+            NoticeChat = d.NoticeChat,
+            NoticeInGame = d.NoticeInGame,
+        };
+
+        var p = cfg.Pets ?? new PetAutoLootConfig();
+        string progMode = string.Equals(p.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase) ? "free" : "tiered";
+        string pickupMode = string.Equals(p.PickupMode, "instant", StringComparison.OrdinalIgnoreCase) ? "instant" : "walk";
+
+        static PetTierConfig CleanTier(PetTierConfig? t, int idx, PetTierConfig fallback)
+        {
+            t ??= fallback;
+            return new PetTierConfig
+            {
+                Tier = idx,
+                MinPetValue = Math.Clamp(t.MinPetValue, 0, 100_000),
+                MinOwnedPets = Math.Clamp(t.MinOwnedPets, 0, 1000),
+                Range = Math.Clamp(t.Range, 5, 120),
+                SpeedMultiplier = ClampNum(t.SpeedMultiplier, 0.25, 10.0, 2),
+                AllowInstant = t.AllowInstant,
+                Gold = t.Gold,
+                BasicCurrency = t.BasicCurrency,
+                Splinters = t.Splinters,
+                Essences = t.Essences,
+                DivinationCards = t.DivinationCards,
+                Scarabs = t.Scarabs,
+                Fragments = t.Fragments,
+                SpecialCurrency = t.SpecialCurrency,
+                Maps = t.Maps,
+                Uniques = t.Uniques,
+                RareJewels = t.RareJewels,
+            };
+        }
+
+        var defTiers = PetAutoLootConfig.DefaultTiers();
+        var rawTiers = p.Tiers ?? [];
+        var cleanTiers = new List<PetTierConfig>(5);
+        for (int i = 0; i < 5; i++)
+        {
+            var found = rawTiers.FirstOrDefault(x => x.Tier == i) ?? (i < rawTiers.Count ? rawTiers[i] : null);
+            cleanTiers.Add(CleanTier(found, i, defTiers[i]));
+        }
+
+        var defFree = new PetAutoLootConfig().FreeMode;
+        var cleanFree = CleanTier(p.FreeMode, 1, defFree);
+
+        var cleanPets = new PetAutoLootConfig
+        {
+            Enabled = p.Enabled,
+            ProgressionMode = progMode,
+            PickupMode = pickupMode,
+            AllowPlayerInstantToggle = p.AllowPlayerInstantToggle,
+            ParallelDualPets = p.ParallelDualPets,
+            IgnoreScrollsByDefault = p.IgnoreScrollsByDefault,
+            ThematicBonusEnabled = p.ThematicBonusEnabled,
+            ThematicRangeBonusPct = ClampNum(p.ThematicRangeBonusPct, 0, 200, 1),
+            ThematicSpeedBonusPct = ClampNum(p.ThematicSpeedBonusPct, 0, 300, 1),
+            FreeMode = cleanFree,
+            Tiers = cleanTiers,
+        };
+
+        return new CosmeticsPetsConfig { Drops = cleanDrops, Pets = cleanPets };
+    }
+
+    CosmeticsPetsConfig LoadCosmetics()
+    {
+        if (!File.Exists(CosmeticsFilePath)) return new CosmeticsPetsConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<CosmeticsPetsConfig>(File.ReadAllText(CosmeticsFilePath), JsonOptions);
+            return NormalizeCosmetics(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {CosmeticsFilePath}: {ex.Message}");
+            return new CosmeticsPetsConfig();
+        }
+    }
+
+    public void SetCraftingConfig(CraftingPoolsConfig config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeCrafting(config);
+            SaveJson(CraftingFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Crafting = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetAllCrafting()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var fresh = new CraftingPoolsConfig();
+            SaveJson(CraftingFilePath, fresh);
+            Volatile.Write(ref _snapshot, prev with { Crafting = fresh });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    static List<UniqueStatRange> CleanStatRanges(List<UniqueStatRange>? list)
+    {
+        if (list is null || list.Count == 0) return [];
+        return list
+            .Where(r => r.Stat >= 0)
+            .GroupBy(r => r.Stat)
+            .Select(g => g.Last())
+            .Select(r => new UniqueStatRange(r.Stat, Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max)))
+            .OrderBy(r => r.Stat)
+            .ToList();
+    }
+
+    static List<PoolModOverride> CleanPoolOverrides(List<PoolModOverride>? list)
+    {
+        var result = new List<PoolModOverride>();
+        if (list is null) return result;
+        var seen = new Dictionary<string, PoolModOverride>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in list)
+        {
+            if (item is null || string.IsNullOrWhiteSpace(item.ModId)) continue;
+            int? w = item.Weight is int rawW ? Math.Clamp(rawW, 0, 1_000_000) : null;
+            var ranges = CleanStatRanges(item.Ranges);
+            var clean = new PoolModOverride { ModId = item.ModId.Trim(), Weight = w, Ranges = ranges };
+            if (!clean.IsEmpty)
+                seen[clean.ModId] = clean;
+        }
+        result.AddRange(seen.Values);
+        return result;
+    }
+
+    static List<InjectedModRule> CleanInjectedMods(List<InjectedModRule>? list)
+    {
+        var result = new List<InjectedModRule>();
+        if (list is null) return result;
+        foreach (var r in list)
+        {
+            if (r is null || string.IsNullOrWhiteSpace(r.ModId)) continue;
+            var cats = (r.TargetCategories ?? [])
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Select(c => c.Trim().ToLowerInvariant())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (cats.Count == 0) cats.Add("jewel");
+            result.Add(new InjectedModRule
+            {
+                ModId = r.ModId.Trim(),
+                TargetCategories = cats,
+                Weight = Math.Clamp(r.Weight, 0, 1_000_000),
+                MinItemLevel = Math.Clamp(r.MinItemLevel, 1, 100),
+                Ranges = CleanStatRanges(r.Ranges),
+                Enabled = r.Enabled,
+            });
+        }
+        return result;
+    }
+
+    internal static CraftingPoolsConfig NormalizeCrafting(CraftingPoolsConfig? cfg)
+    {
+        cfg ??= new CraftingPoolsConfig();
+        var v = cfg.Vaal ?? new VaalCorruptionConfig();
+        var eq = v.Equipment ?? new VaalEquipmentWeights();
+        var jw = v.Jewels ?? new VaalJewelWeights();
+        var gm = v.Gems ?? new VaalGemWeights();
+        var dc = v.DoubleCorrupt ?? new DoubleCorruptWeights();
+
+        var cleanVaal = new VaalCorruptionConfig
+        {
+            Enabled = v.Enabled,
+            ApplyToCorruptedDrops = v.ApplyToCorruptedDrops,
+            Equipment = new VaalEquipmentWeights
+            {
+                NoChange = ClampNum(eq.NoChange, 0, 10000, 2),
+                WhiteSockets = ClampNum(eq.WhiteSockets, 0, 10000, 2),
+                Implicit = ClampNum(eq.Implicit, 0, 10000, 2),
+                BrickRare = ClampNum(eq.BrickRare, 0, 10000, 2),
+            },
+            Jewels = new VaalJewelWeights
+            {
+                NoChange = ClampNum(jw.NoChange, 0, 10000, 2),
+                Implicit = ClampNum(jw.Implicit, 0, 10000, 2),
+                BrickRare = ClampNum(jw.BrickRare, 0, 10000, 2),
+                VaalUnique = ClampNum(jw.VaalUnique, 0, 10000, 2),
+            },
+            Gems = new VaalGemWeights
+            {
+                NoChange = ClampNum(gm.NoChange, 0, 10000, 2),
+                LevelChange = ClampNum(gm.LevelChange, 0, 10000, 2),
+                QualityChange = ClampNum(gm.QualityChange, 0, 10000, 2),
+                VaalGem = ClampNum(gm.VaalGem, 0, 10000, 2),
+                LevelUpChancePct = ClampPct(gm.LevelUpChancePct),
+                QualityUpChancePct = ClampPct(gm.QualityUpChancePct),
+            },
+            DoubleCorrupt = new DoubleCorruptWeights
+            {
+                TwoImplicits = ClampNum(dc.TwoImplicits, 0, 10000, 2),
+                AllWhiteSockets = ClampNum(dc.AllWhiteSockets, 0, 10000, 2),
+                InfluencedRare = ClampNum(dc.InfluencedRare, 0, 10000, 2),
+                Destroy = ClampNum(dc.Destroy, 0, 10000, 2),
+            },
+            PoolOverrides = CleanPoolOverrides(v.PoolOverrides),
+            InjectedMods = CleanInjectedMods(v.InjectedMods),
+        };
+
+        var s = cfg.Synthesis ?? new SynthesisConfig();
+        var src = s.Sources ?? new SynthesisSourceChances();
+        string rerollCur = string.IsNullOrWhiteSpace(s.RerollCurrencyId)
+            ? "Metadata/Items/Currency/CurrencyRerollRare"
+            : s.RerollCurrencyId.Trim();
+
+        var cleanSynth = new SynthesisConfig
+        {
+            Enabled = s.Enabled,
+            MinAreaLevel = Math.Clamp(s.MinAreaLevel, 1, 100),
+            Sources = new SynthesisSourceChances
+            {
+                NormalMobPct = ClampNum(src.NormalMobPct, 0, 100, 3),
+                MagicMobPct = ClampNum(src.MagicMobPct, 0, 100, 3),
+                RareMobPct = ClampNum(src.RareMobPct, 0, 100, 3),
+                UniqueMobPct = ClampNum(src.UniqueMobPct, 0, 100, 3),
+                MapBossPct = ClampNum(src.MapBossPct, 0, 100, 3),
+                SynthesisBossPct = ClampNum(src.SynthesisBossPct, 0, 100, 3),
+                ChestPct = ClampNum(src.ChestPct, 0, 100, 3),
+                StrongboxPct = ClampNum(src.StrongboxPct, 0, 100, 3),
+            },
+            AllowOnUniques = s.AllowOnUniques,
+            UniqueChancePct = ClampNum(s.UniqueChancePct, 0, 100, 3),
+            Weight1Implicit = ClampNum(s.Weight1Implicit, 0, 10000, 2),
+            Weight2Implicits = ClampNum(s.Weight2Implicits, 0, 10000, 2),
+            Weight3Implicits = ClampNum(s.Weight3Implicits, 0, 10000, 2),
+            KeepRegularAffixes = s.KeepRegularAffixes,
+            AllowSynthRerollCommand = s.AllowSynthRerollCommand,
+            RerollCurrencyId = rerollCur,
+            RerollCurrencyCost = Math.Clamp(s.RerollCurrencyCost, 1, 1000),
+            PoolOverrides = CleanPoolOverrides(s.PoolOverrides),
+            InjectedMods = CleanInjectedMods(s.InjectedMods),
+        };
+
+        var p = cfg.Pools ?? new CraftPoolsConfig();
+        var cleanPoolRules = new List<CraftPoolRule>();
+        if (p.Rules is not null)
+        {
+            var seenRules = new Dictionary<string, CraftPoolRule>(StringComparer.OrdinalIgnoreCase);
+            foreach (var r in p.Rules)
+            {
+                if (r is null || string.IsNullOrWhiteSpace(r.ModId)) continue;
+                var extraTags = (r.ExtraTagWeights ?? [])
+                    .Where(tw => tw is not null && !string.IsNullOrWhiteSpace(tw.Tag))
+                    .GroupBy(tw => tw.Tag.Trim(), StringComparer.OrdinalIgnoreCase)
+                    .Select(g => g.Last())
+                    .Select(tw => new CraftTagWeight(tw.Tag.Trim().ToLowerInvariant(), Math.Clamp(tw.Weight, 0, 1_000_000)))
+                    .ToList();
+                var cleanRule = new CraftPoolRule
+                {
+                    ModId = r.ModId.Trim(),
+                    RemoveFromPool = r.RemoveFromPool,
+                    WeightMultiplier = ClampNum(r.WeightMultiplier, 0.0, 100.0, 3),
+                    ExtraTagWeights = extraTags,
+                    LevelOverride = r.LevelOverride is int lo ? Math.Clamp(lo, 1, 100) : null,
+                    DomainOverride = r.DomainOverride is int dom ? Math.Clamp(dom, 0, 64) : null,
+                    Ranges = CleanStatRanges(r.Ranges),
+                };
+                if (!cleanRule.IsEmpty)
+                    seenRules[cleanRule.ModId] = cleanRule;
+            }
+            cleanPoolRules.AddRange(seenRules.Values);
+        }
+        var cleanPools = new CraftPoolsConfig
+        {
+            Enabled = p.Enabled,
+            InfluenceWeightMultiplier = ClampNum(p.InfluenceWeightMultiplier, 0.0, 100.0, 3),
+            DelveWeightMultiplier = ClampNum(p.DelveWeightMultiplier, 0.0, 100.0, 3),
+            HighTierWeightMultiplier = ClampNum(p.HighTierWeightMultiplier, 0.0, 100.0, 3),
+            HighTierMinLevel = Math.Clamp(p.HighTierMinLevel, 1, 100),
+            Rules = cleanPoolRules,
+        };
+
+        var b = cfg.Bench ?? new BenchConfig();
+        var cleanBench = new BenchConfig
+        {
+            Enabled = b.Enabled,
+            UnlockAllRecipes = b.UnlockAllRecipes,
+            RollMultiplier = ClampNum(b.RollMultiplier, 0.1, 10.0, 3),
+            ModOverrides = CleanPoolOverrides(b.ModOverrides),
+        };
+
+        return new CraftingPoolsConfig
+        {
+            Vaal = cleanVaal,
+            Synthesis = cleanSynth,
+            Pools = cleanPools,
+            Bench = cleanBench,
+        };
+    }
+
+    CraftingPoolsConfig LoadCrafting()
+    {
+        if (!File.Exists(CraftingFilePath)) return new CraftingPoolsConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<CraftingPoolsConfig>(File.ReadAllText(CraftingFilePath), JsonOptions);
+            return NormalizeCrafting(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {CraftingFilePath}: {ex.Message}");
+            return new CraftingPoolsConfig();
+        }
+    }
+
+    static double ClampNum(double v, double min, double max, int decimals = 2) =>
+        Math.Round(Math.Clamp(double.IsFinite(v) ? v : min, min, max), decimals);
+
+    static IdolModOverride NormalizeIdolMod(IdolModOverride m)
+    {
+        var ranges = (m.Ranges ?? [])
+            .Where(r => r.Stat >= 0)
+            .GroupBy(r => r.Stat)
+            .Select(g => g.Last())
+            .Select(r => new UniqueStatRange(r.Stat, Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max)))
+            .OrderBy(r => r.Stat)
+            .ToList();
+        return new IdolModOverride { Disabled = m.Disabled, Ranges = ranges };
+    }
+
+    static IdolBalanceConfig NormalizeIdols(IdolBalanceConfig? cfg)
+    {
+        cfg ??= new IdolBalanceConfig();
+        var ms = cfg.MapScaling ?? new IdolMapScalingConfig();
+        string mode = (ms.Mode ?? "mods").Trim().ToLowerInvariant() switch
+        {
+            "mods" or "size" or "cells" or "count" => ms.Mode!.Trim().ToLowerInvariant(),
+            _ => "mods",
+        };
+        string extraStat = (ms.ExtraStat ?? "none").Trim().ToLowerInvariant() switch
+        {
+            "none" or "phys_dr" or "ele_res" or "crit" or "life_as_es" => ms.ExtraStat!.Trim().ToLowerInvariant(),
+            _ => "none",
+        };
+
+        var cleanMap = new IdolMapScalingConfig
+        {
+            Enabled = ms.Enabled,
+            Mode = mode,
+            FreeThreshold = ClampNum(ms.FreeThreshold, 0, 200),
+            Exponent = ClampNum(ms.Exponent, 0.25, 2.5, 2),
+            BaseLifePct = ClampNum(ms.BaseLifePct, 0, 2000),
+            BaseDamagePct = ClampNum(ms.BaseDamagePct, 0, 1000),
+            BaseSpeedPct = ClampNum(ms.BaseSpeedPct, 0, 500),
+            BaseExtraValue = ClampNum(ms.BaseExtraValue, 0, 500),
+            PerUnitLifePct = ClampNum(ms.PerUnitLifePct, 0, 500),
+            PerUnitDamagePct = ClampNum(ms.PerUnitDamagePct, 0, 200),
+            PerUnitSpeedPct = ClampNum(ms.PerUnitSpeedPct, 0, 100),
+            PerUnitExtraValue = ClampNum(ms.PerUnitExtraValue, 0, 100),
+            ExtraStat = extraStat,
+            UniqueModWeight = ClampNum(ms.UniqueModWeight, 0, 20),
+            Weight1x1 = ClampNum(ms.Weight1x1, 0, 20),
+            Weight2Cell = ClampNum(ms.Weight2Cell, 0, 20),
+            Weight3Cell = ClampNum(ms.Weight3Cell, 0, 20),
+            Weight2x2 = ClampNum(ms.Weight2x2, 0, 20),
+            UniqueSizeBonus = ClampNum(ms.UniqueSizeBonus, 0, 20),
+        };
+
+        var cleanMods = new Dictionary<string, IdolModOverride>(StringComparer.OrdinalIgnoreCase);
+        if (cfg.ModsById is not null)
+        {
+            foreach (var (k, v) in cfg.ModsById)
+            {
+                if (string.IsNullOrWhiteSpace(k) || v is null) continue;
+                var nm = NormalizeIdolMod(v);
+                if (!nm.IsEmpty) cleanMods[k.Trim()] = nm;
+            }
+        }
+
+        return new IdolBalanceConfig
+        {
+            Enabled = cfg.Enabled,
+            EnableAtlasTree = cfg.EnableAtlasTree,
+            DropRate = ClampNum(cfg.DropRate, 0.0, 100.0, 3),
+            UniqueDropChance = ClampNum(cfg.UniqueDropChance, 0.0, 1.0, 4),
+            FaustusGambleEnabled = cfg.FaustusGambleEnabled,
+            GlobalRollScalePct = ClampNum(cfg.GlobalRollScalePct, 1, 500, 1),
+            MapScaling = cleanMap,
+            ModsById = cleanMods,
+        };
+    }
+
+    IdolBalanceConfig LoadIdols()
+    {
+        if (!File.Exists(IdolsFilePath)) return new IdolBalanceConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<IdolBalanceConfig>(File.ReadAllText(IdolsFilePath), JsonOptions);
+            return NormalizeIdols(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {IdolsFilePath}: {ex.Message}");
+            return new IdolBalanceConfig();
+        }
+    }
+
+    static double ClampPct(double v) => Math.Round(Math.Clamp(double.IsFinite(v) ? v : 0.0, 0.0, 100.0), 2);
+
+    internal static GemOverride Normalize(GemOverride e)
+    {
+        var stats = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (e.StatOverrides is not null)
+            foreach (var (k, v) in e.StatOverrides)
+                if (!string.IsNullOrWhiteSpace(k))
+                    stats[k.Trim()] = v;
+
+        return new GemOverride
+        {
+            DamagePct = Math.Clamp(e.DamagePct, -95, 1000),
+            DamagePerLevelPct = Math.Clamp(e.DamagePerLevelPct, -50, 100),
+            SpeedPct = Math.Clamp(e.SpeedPct, -90, 500),
+            FlatRadius = Math.Clamp(e.FlatRadius, -50, 200),
+            AoePct = Math.Clamp(e.AoePct, -90, 1000),
+            EffectStrengthPct = Math.Clamp(e.EffectStrengthPct, -90, 500),
+            BonusLevel = Math.Clamp(e.BonusLevel, -10, 20),
+            BonusQuality = Math.Clamp(e.BonusQuality, -100, 200),
+            StatOverrides = stats,
+        };
+    }
+
+    static UniqueOverride NormalizeUnique(UniqueOverride u)
+    {
+        int? reqLvl = u.RequiredLevel is int lvl ? Math.Clamp(lvl, 1, 100) : null;
+        var disImp = (u.DisabledImplicits ?? []).Where(i => i >= 0).Distinct().OrderBy(i => i).ToList();
+        var disExp = (u.DisabledExplicits ?? []).Where(i => i >= 0).Distinct().OrderBy(i => i).ToList();
+        var impRanges = (u.ImplicitRanges ?? [])
+            .Where(r => r.ModIndex >= 0 && r.Stat >= 0)
+            .GroupBy(r => (r.ModIndex, r.Stat))
+            .Select(g => g.Last())
+            .Select(r => new UniqueModRangeOverride(r.ModIndex, r.Stat, Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max)))
+            .OrderBy(r => r.ModIndex).ThenBy(r => r.Stat)
+            .ToList();
+        var expRanges = (u.ExplicitRanges ?? [])
+            .Where(r => r.ModIndex >= 0 && r.Stat >= 0)
+            .GroupBy(r => (r.ModIndex, r.Stat))
+            .Select(g => g.Last())
+            .Select(r => new UniqueModRangeOverride(r.ModIndex, r.Stat, Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max)))
+            .OrderBy(r => r.ModIndex).ThenBy(r => r.Stat)
+            .ToList();
+
+        static List<UniqueAddedMod> CleanAdded(List<UniqueAddedMod>? list)
+        {
+            var res = new List<UniqueAddedMod>();
+            if (list is null) return res;
+            foreach (var m in list)
+            {
+                if (string.IsNullOrWhiteSpace(m.ModId)) continue;
+                var ranges = (m.Ranges ?? [])
+                    .Where(r => r.Stat >= 0)
+                    .GroupBy(r => r.Stat)
+                    .Select(g => g.Last())
+                    .Select(r => new UniqueStatRange(r.Stat, Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max)))
+                    .OrderBy(r => r.Stat)
+                    .ToList();
+                res.Add(new UniqueAddedMod(m.ModId.Trim(), ranges));
+            }
+            return res;
+        }
+
+        return new UniqueOverride
+        {
+            RequiredLevel = reqLvl,
+            DisabledImplicits = disImp,
+            DisabledExplicits = disExp,
+            ImplicitRanges = impRanges,
+            ExplicitRanges = expRanges,
+            AddedImplicits = CleanAdded(u.AddedImplicits),
+            AddedExplicits = CleanAdded(u.AddedExplicits),
+        };
+    }
+
+    Dictionary<string, UniqueOverride> LoadUniques()
+    {
+        var result = new Dictionary<string, UniqueOverride>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(UniquesFilePath)) return result;
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<Dictionary<string, UniqueOverride>>(File.ReadAllText(UniquesFilePath), JsonOptions);
+            if (loaded is not null)
+                foreach (var (k, v) in loaded)
+                    if (!string.IsNullOrWhiteSpace(k) && v is not null)
+                    {
+                        var norm = NormalizeUnique(v);
+                        if (!norm.IsEmpty) result[k] = norm;
+                    }
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {UniquesFilePath}: {ex.Message}");
+        }
+        return result;
+    }
+
+    Dictionary<string, GemOverride> LoadGems()
+    {
+        var result = new Dictionary<string, GemOverride>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(GemsFilePath)) return result;
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<Dictionary<string, GemOverride>>(File.ReadAllText(GemsFilePath), JsonOptions);
+            if (loaded is not null)
+                foreach (var (k, v) in loaded)
+                    if (!string.IsNullOrWhiteSpace(k) && v is not null && !v.IsEmpty)
+                        result[k] = Normalize(v);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {GemsFilePath}: {ex.Message}");
+        }
+        return result;
+    }
+
+    AwakenedDropConfig LoadAwakened()
+    {
+        var config = new AwakenedDropConfig();
+        if (File.Exists(AwakenedFilePath))
+        {
+            try
+            {
+                var json = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(AwakenedFilePath), JsonOptions);
+                config = NormalizeAwakened(json.Deserialize<AwakenedDropConfig>(JsonOptions) ?? new());
+                if (json.ValueKind == JsonValueKind.Object &&
+                    json.EnumerateObject().Any(p => p.Name.Equals("dropsEnabled", StringComparison.OrdinalIgnoreCase)))
+                    return config;
+            }
+            catch (Exception ex)
+            {
+                _log($"failed to load {AwakenedFilePath}: {ex.Message}");
+            }
+        }
+
+        // Respect an explicit legacy choice until the editor saves its own switch.
+        var legacy = Path.Combine("data", "mods", "balance-studio.json");
+        if (!File.Exists(legacy)) return config;
+        try
+        {
+            var json = JsonSerializer.Deserialize<JsonElement>(File.ReadAllText(legacy), JsonOptions);
+            if (json.ValueKind == JsonValueKind.Object)
+                foreach (var p in json.EnumerateObject())
+                    if (p.Name.Equals("awakenedDropsEnabled", StringComparison.OrdinalIgnoreCase)
+                        && p.Value.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                        return config with { DropsEnabled = p.Value.GetBoolean() };
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"failed to read legacy Awakened setting: {ex.Message}");
+        }
+        return config;
+    }
+
+    public void SetLeaguesConfig(LeagueMechanicsConfig config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeLeagues(config);
+            SaveJson(LeaguesFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Leagues = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetAllLeagues()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var fresh = new LeagueMechanicsConfig();
+            SaveJson(LeaguesFilePath, fresh);
+            Volatile.Write(ref _snapshot, prev with { Leagues = fresh });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    static LeagueMechanicsConfig NormalizeLeagues(LeagueMechanicsConfig? cfg)
+    {
+        cfg ??= new LeagueMechanicsConfig();
+        var cleanVals = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (cfg.Values is not null)
+        {
+            foreach (var (k, raw) in cfg.Values)
+            {
+                if (string.IsNullOrWhiteSpace(k) || !double.IsFinite(raw)) continue;
+                if (!LeagueStatCatalog.ByKey.TryGetValue(k.Trim(), out var desc)) continue;
+                double val = desc.ControlType == "toggle"
+                    ? (raw >= 0.5 ? 1.0 : 0.0)
+                    : Math.Round(Math.Clamp(raw, desc.Min, desc.Max), 3);
+                if (!LeagueStatCatalog.IsDefault(desc, val))
+                    cleanVals[desc.Key] = val;
+            }
+        }
+
+        // Keep delve_reward_min_items <= delve_reward_max_items when both are set (> 0).
+        if (cleanVals.TryGetValue("sys_delve_min_items", out double dMin) && dMin > 0
+            && cleanVals.TryGetValue("sys_delve_max_items", out double dMax) && dMax > 0
+            && dMin > dMax)
+        {
+            cleanVals["sys_delve_max_items"] = dMin;
+        }
+
+        var cleanCustom = new List<CustomMapStatEntry>();
+        var seenStatIds = new HashSet<uint>();
+        if (cfg.CustomMapStats is not null)
+        {
+            foreach (var item in cfg.CustomMapStats)
+            {
+                if (item is null || item.Value == 0) continue;
+                uint statId = item.StatId;
+                string statKey = (item.StatKey ?? "").Trim();
+                if (statId == 0 && statKey.Length > 0 && Program.Stats.Key(statKey) is uint resolved)
+                    statId = resolved;
+                if (statId == 0 || !StatCatalog.IsClientId(statId)) continue;
+                if (statKey.Length == 0)
+                    statKey = Program.Stats.Name(statId);
+                if (!seenStatIds.Add(statId)) continue;
+                int clampedVal = Math.Clamp(item.Value, -100_000, 100_000);
+                cleanCustom.Add(new CustomMapStatEntry
+                {
+                    StatId = statId,
+                    StatKey = statKey,
+                    Value = clampedVal,
+                    Comment = (item.Comment ?? "").Trim(),
+                });
+            }
+        }
+
+        return new LeagueMechanicsConfig
+        {
+            Enabled = cfg.Enabled,
+            ApplyToNonAtlasMaps = cfg.ApplyToNonAtlasMaps,
+            Values = cleanVals,
+            CustomMapStats = cleanCustom,
+        };
+    }
+
+    LeagueMechanicsConfig LoadLeagues()
+    {
+        if (!File.Exists(LeaguesFilePath)) return new LeagueMechanicsConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<LeagueMechanicsConfig>(File.ReadAllText(LeaguesFilePath), JsonOptions);
+            return NormalizeLeagues(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {LeaguesFilePath}: {ex.Message}");
+            return new LeagueMechanicsConfig();
+        }
+    }
+
+    // Both editors share the legacy file. Merge inside the save lock, never against a stale browser snapshot.
+    public void SetDifficultyConfig(DifficultyCampaignConfig cfg, string scope = "all")
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var next = scope switch
+            {
+                "difficulty" => prev.Difficulty with { Monsters = cfg.Monsters },
+                "campaign" => prev.Difficulty with { Campaign = cfg.Campaign, Paragon = cfg.Paragon },
+                "all" => cfg,
+                _ => throw new ArgumentException("Unknown difficulty section.", nameof(scope)),
+            };
+            var cleaned = NormalizeDifficulty(next);
+            SaveJson(DifficultyFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Difficulty = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    internal event Action? AfflictionChanged;
+    public void UpdateAffliction(AfflictionConfig cleaned)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            if (!cleaned.InRange) throw new ArgumentOutOfRangeException(nameof(cleaned));
+            SaveJson(AfflictionFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Affliction = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+        AfflictionChanged?.Invoke();
+    }
+
+    AfflictionConfig LoadAffliction()
+    {
+        if (!File.Exists(AfflictionFilePath)) return new();
+        try
+        {
+            return JsonSerializer.Deserialize<AfflictionConfig>(File.ReadAllText(AfflictionFilePath), JsonOptions) is { InRange: true } cfg ? cfg : new();
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {AfflictionFilePath}: {ex.Message}");
+            return new();
+        }
+    }
+
+    public void UpdateFastCampaign(Func<FastCampaignConfig, FastCampaignConfig> update)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = update(prev.FastCampaign).Normalized();
+            SaveJson(FastCampaignFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { FastCampaign = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    FastCampaignConfig LoadFastCampaign()
+    {
+        if (!File.Exists(FastCampaignFilePath)) return new();
+        try
+        {
+            return JsonSerializer.Deserialize<FastCampaignConfig>(File.ReadAllText(FastCampaignFilePath), JsonOptions)?.Normalized() ?? new();
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {FastCampaignFilePath}: {ex.Message}");
+            return new();
+        }
+    }
+
+    static DifficultyCampaignConfig NormalizeDifficulty(DifficultyCampaignConfig? cfg)
+    {
+        if (cfg is null) return new DifficultyCampaignConfig();
+
+        var mIn = cfg.Monsters ?? new MonsterDifficultyConfig();
+        var cleanProfiles = new Dictionary<string, MonsterCategoryProfile>(StringComparer.OrdinalIgnoreCase);
+        foreach (var catKey in MonsterDifficultyConfig.CategoryKeys)
+        {
+            var p = mIn.Profiles is not null && mIn.Profiles.TryGetValue(catKey, out var found) && found is not null
+                ? found
+                : new MonsterCategoryProfile();
+            var normP = new MonsterCategoryProfile
+            {
+                HpPct = Math.Round(Math.Clamp(double.IsFinite(p.HpPct) ? p.HpPct : 100.0, 10.0, 2000.0), 1),
+                DamagePct = Math.Round(Math.Clamp(double.IsFinite(p.DamagePct) ? p.DamagePct : 100.0, 10.0, 1000.0), 1),
+                AttackCastSpeedPct = Math.Clamp(p.AttackCastSpeedPct, -60, 150),
+                MoveSpeedPct = Math.Clamp(p.MoveSpeedPct, -60, 150),
+                AllEleResPct = Math.Clamp(p.AllEleResPct, -100, 75),
+                ChaosResPct = Math.Clamp(p.ChaosResPct, -100, 75),
+                CritChancePct = Math.Clamp(p.CritChancePct, 0, 500),
+                CritMultiPct = Math.Clamp(p.CritMultiPct, 0, 300),
+            };
+            if (!normP.IsDefault)
+                cleanProfiles[catKey] = normP;
+        }
+
+        var dIn = mIn.Density ?? new MonsterDensityConfig();
+        static double? ClampOptPct(double? v, double min = 0.0, double max = 100.0) =>
+            v is double d && double.IsFinite(d) ? Math.Round(Math.Clamp(d, min, max), 2) : null;
+
+        var cleanDensity = new MonsterDensityConfig
+        {
+            MapMagicExtraMods = Math.Clamp(dIn.MapMagicExtraMods, 0, 3),
+            MapRareExtraMods = Math.Clamp(dIn.MapRareExtraMods, 0, 4),
+            MapPackSizePlusPct = Math.Clamp(dIn.MapPackSizePlusPct, -50, 200),
+            MapExtraNormalPacks = Math.Clamp(dIn.MapExtraNormalPacks, 0, 30),
+            MapExtraMagicPacks = Math.Clamp(dIn.MapExtraMagicPacks, 0, 30),
+            MapExtraRarePacks = Math.Clamp(dIn.MapExtraRarePacks, 0, 30),
+            PackDensityMultiplier = Math.Round(Math.Clamp(double.IsFinite(dIn.PackDensityMultiplier) ? dIn.PackDensityMultiplier : 1.0, 0.2, 5.0), 2),
+            PackSizeMultiplier = Math.Round(Math.Clamp(double.IsFinite(dIn.PackSizeMultiplier) ? dIn.PackSizeMultiplier : 1.0, 0.2, 5.0), 2),
+            CampaignMagicPackChancePct = ClampOptPct(dIn.CampaignMagicPackChancePct),
+            CampaignRarePackChancePct = ClampOptPct(dIn.CampaignRarePackChancePct),
+            MapMagicPackChancePct = ClampOptPct(dIn.MapMagicPackChancePct),
+            MapRarePackChancePct = ClampOptPct(dIn.MapRarePackChancePct),
+        };
+
+        var plIn = mIn.PrivateLeague ?? new PrivateLeagueConfig();
+        var cleanPl = new PrivateLeagueConfig
+        {
+            Enabled = plIn.Enabled,
+            MonsterHpPlusPct = Math.Clamp(plIn.MonsterHpPlusPct, 0, 300),
+            MonsterDamagePlusPct = Math.Clamp(plIn.MonsterDamagePlusPct, 0, 200),
+            MonsterSpeedPlusPct = Math.Clamp(plIn.MonsterSpeedPlusPct, 0, 100),
+            PhysAsExtraFirePct = Math.Clamp(plIn.PhysAsExtraFirePct, 0, 150),
+            PhysAsExtraColdPct = Math.Clamp(plIn.PhysAsExtraColdPct, 0, 150),
+            PhysAsExtraLightningPct = Math.Clamp(plIn.PhysAsExtraLightningPct, 0, 150),
+            PhysAsExtraChaosPct = Math.Clamp(plIn.PhysAsExtraChaosPct, 0, 100),
+            MonsterCritChancePct = Math.Clamp(plIn.MonsterCritChancePct, 0, 400),
+            MonsterCritMultiPct = Math.Clamp(plIn.MonsterCritMultiPct, 0, 150),
+            MapExtraProjectiles = Math.Clamp(plIn.MapExtraProjectiles, 0, 4),
+            PlayerAllEleResPenaltyPct = Math.Clamp(plIn.PlayerAllEleResPenaltyPct, 0, 60),
+            PlayerChaosResPenaltyPct = Math.Clamp(plIn.PlayerChaosResPenaltyPct, 0, 60),
+            PlayerDamageTakenPlusPct = Math.Clamp(plIn.PlayerDamageTakenPlusPct, 0, 100),
+            PlayerRecoveryRateMinusPct = Math.Clamp(plIn.PlayerRecoveryRateMinusPct, 0, 80),
+            ShowInMapOverlay = plIn.ShowInMapOverlay,
+        };
+
+        var cleanMonsters = new MonsterDifficultyConfig
+        {
+            Enabled = mIn.Enabled,
+            GlobalHpMultiplier = Math.Round(Math.Clamp(double.IsFinite(mIn.GlobalHpMultiplier) ? mIn.GlobalHpMultiplier : 1.0, 0.2, 20.0), 2),
+            GlobalDamageMultiplier = Math.Round(Math.Clamp(double.IsFinite(mIn.GlobalDamageMultiplier) ? mIn.GlobalDamageMultiplier : 1.0, 0.2, 10.0), 2),
+            GlobalSpeedPct = Math.Clamp(mIn.GlobalSpeedPct, -50, 100),
+            Profiles = cleanProfiles,
+            Density = cleanDensity,
+            PrivateLeague = cleanPl,
+        };
+
+        var cIn = cfg.Campaign ?? new CampaignProgressionConfig();
+        string kitavaMode = (cIn.KitavaPenaltyMode ?? "vanilla").Trim().ToLowerInvariant();
+        if (kitavaMode is not ("vanilla" or "half" or "none" or "custom"))
+            kitavaMode = "vanilla";
+
+        var cleanCampaign = new CampaignProgressionConfig
+        {
+            Enabled = cIn.Enabled,
+            ActsXpMultiplier = Math.Round(Math.Clamp(double.IsFinite(cIn.ActsXpMultiplier) ? cIn.ActsXpMultiplier : 1.0, 0.1, 20.0), 2),
+            ActsLootQuantityMultiplier = Math.Round(Math.Clamp(double.IsFinite(cIn.ActsLootQuantityMultiplier) ? cIn.ActsLootQuantityMultiplier : 1.0, 0.1, 10.0), 2),
+            ActsLootRarityMultiplier = Math.Round(Math.Clamp(double.IsFinite(cIn.ActsLootRarityMultiplier) ? cIn.ActsLootRarityMultiplier : 1.0, 0.1, 10.0), 2),
+            KitavaPenaltyMode = kitavaMode,
+            KitavaCustomCompensationPct = Math.Clamp(cIn.KitavaCustomCompensationPct, 0, 60),
+            DeathPenaltyActsPct = ClampOptPct(cIn.DeathPenaltyActsPct, 0.0, 20.0),
+            DeathPenaltyMapsPct = ClampOptPct(cIn.DeathPenaltyMapsPct, 0.0, 20.0),
+            CampaignChestDensityMultiplier = Math.Round(Math.Clamp(double.IsFinite(cIn.CampaignChestDensityMultiplier) ? cIn.CampaignChestDensityMultiplier : 1.0, 0.2, 10.0), 2),
+            DisableCampaignDoors = cIn.DisableCampaignDoors,
+            DisableDropLevelPenalty = cIn.DisableDropLevelPenalty,
+            CampaignCardChancePct = ClampOptPct(cIn.CampaignCardChancePct, 0.0, 100.0),
+            CampaignMapDropMultiplier = Math.Round(Math.Clamp(double.IsFinite(cIn.CampaignMapDropMultiplier) ? cIn.CampaignMapDropMultiplier : 1.0, 0.1, 20.0), 2),
+            AutoUnlockCampaignWaypoints = cIn.AutoUnlockCampaignWaypoints,
+            NewCharacterStartingLevel = Math.Clamp(cIn.NewCharacterStartingLevel, 1, 100),
+            NewCharacterBonusRefundPoints = Math.Clamp(cIn.NewCharacterBonusRefundPoints, 0, 200),
+            BonusPassivesPerQuest = Math.Clamp(cIn.BonusPassivesPerQuest, 0, 3),
+            FlatBonusPassives = Math.Clamp(cIn.FlatBonusPassives, 0, 30),
+            FlatBonusRefundPoints = Math.Clamp(cIn.FlatBonusRefundPoints, 0, 200),
+            FlatBonusAtlasPoints = Math.Clamp(cIn.FlatBonusAtlasPoints, 0, 40),
+            AtlasObjectiveBonusPct = Math.Clamp(cIn.AtlasObjectiveBonusPct, 0, 100),
+        };
+
+        var pIn = cfg.Paragon ?? new ParagonConfig();
+        var cleanParagon = new ParagonConfig
+        {
+            Enabled = pIn.Enabled,
+            MaxLevel = Math.Clamp(pIn.MaxLevel, 100, 120),
+            BaseXpFor101 = Math.Clamp(pIn.BaseXpFor101, 1_000_000, 2_000_000_000),
+            XpGrowthFactor = Math.Round(Math.Clamp(double.IsFinite(pIn.XpGrowthFactor) ? pIn.XpGrowthFactor : 1.25, 1.0, 3.0), 3),
+            PassivePointsPerLevel = Math.Clamp(pIn.PassivePointsPerLevel, 0, 5),
+            FlatLifePerLevel = Math.Clamp(pIn.FlatLifePerLevel, 0, 100),
+            AllAttributesPerLevel = Math.Clamp(pIn.AllAttributesPerLevel, 0, 20),
+            IiqPctPerLevel = Math.Clamp(pIn.IiqPctPerLevel, 0, 10),
+            AnnounceLevelUp = pIn.AnnounceLevelUp,
+        };
+
+        return new DifficultyCampaignConfig
+        {
+            Monsters = cleanMonsters,
+            Campaign = cleanCampaign,
+            Paragon = cleanParagon,
+        };
+    }
+
+    DifficultyCampaignConfig LoadDifficulty()
+    {
+        if (!File.Exists(DifficultyFilePath)) return new DifficultyCampaignConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<DifficultyCampaignConfig>(File.ReadAllText(DifficultyFilePath), JsonOptions);
+            return NormalizeDifficulty(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {DifficultyFilePath}: {ex.Message}");
+            return new DifficultyCampaignConfig();
+        }
+    }
+
+    public void SetChallengesConfig(ChallengesConfig cfg)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeChallenges(cfg);
+            SaveJson(ChallengesFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Challenges = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetAllChallenges()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var fresh = new ChallengesConfig();
+            SaveJson(ChallengesFilePath, fresh);
+            Volatile.Write(ref _snapshot, prev with { Challenges = fresh });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public static ChallengesConfig NormalizeChallenges(ChallengesConfig? cfg)
+    {
+        if (cfg is null) return new ChallengesConfig();
+
+        static List<ChallengeReward> NormalizeRewards(List<ChallengeReward>? list)
+        {
+            var outList = new List<ChallengeReward>();
+            if (list is null) return outList;
+            foreach (var r in list)
+            {
+                if (r is null) continue;
+                string type = (r.Type ?? "currency").Trim().ToLowerInvariant();
+                if (!ChallengesConfig.ValidRewardTypes.Contains(type)) continue;
+                string target = (r.Target ?? "").Trim();
+                string label = (r.Label ?? "").Trim();
+                if (type != "gold" && target.Length == 0 && label.Length == 0) continue;
+                if (type == "gold" && label.Length == 0) label = "Gold";
+                if (label.Length == 0) label = target;
+                int amount = type switch
+                {
+                    "mtx" => 1,
+                    "gold" => Math.Clamp(r.Amount, 1, 100_000_000),
+                    "unique" => Math.Clamp(r.Amount, 1, 20),
+                    _ => Math.Clamp(r.Amount, 1, 10_000),
+                };
+                outList.Add(new ChallengeReward
+                {
+                    Type = type,
+                    Target = target,
+                    Label = label,
+                    Amount = amount,
+                });
+            }
+            return outList;
+        }
+
+        var cleanChallenges = new List<ChallengeDef>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (cfg.Challenges is not null)
+        {
+            int autoIdx = 1;
+            foreach (var c in cfg.Challenges)
+            {
+                if (c is null) continue;
+                string cid = (c.Id ?? "").Trim();
+                if (cid.Length == 0) cid = $"ch_{autoIdx}";
+                while (!seenIds.Add(cid)) cid = $"{cid}_{autoIdx++}";
+                autoIdx++;
+
+                string diff = (c.Difficulty ?? "easy").Trim().ToLowerInvariant();
+                if (!ChallengesConfig.ValidDifficulties.Contains(diff)) diff = "easy";
+
+                string status = (c.Status ?? "active").Trim().ToLowerInvariant();
+                if (!ChallengesConfig.ValidStatuses.Contains(status)) status = "active";
+
+                string cond = (c.ConditionType ?? "reach_level").Trim().ToLowerInvariant();
+                if (!ChallengesConfig.ValidConditionTypes.Contains(cond)) cond = "manual";
+
+                int pts = c.Points > 0 ? Math.Clamp(c.Points, 1, 100) : ChallengesConfig.DefaultPointsForDifficulty(diff);
+                long targetVal = Math.Clamp(c.TargetValue, 1, 1_000_000_000);
+                if (cond == "reach_level") targetVal = Math.Clamp(targetVal, 1, 100);
+                else if (cond == "reach_paragon") targetVal = Math.Clamp(targetVal, 101, 120);
+                else if (cond is "quest_flag" or "manual") targetVal = 1;
+
+                string titleRu = (c.TitleRu ?? "").Trim();
+                string titleEn = (c.TitleEn ?? "").Trim();
+                if (titleRu.Length == 0 && titleEn.Length == 0) titleRu = titleEn = cid;
+                else if (titleRu.Length == 0) titleRu = titleEn;
+                else if (titleEn.Length == 0) titleEn = titleRu;
+
+                cleanChallenges.Add(new ChallengeDef
+                {
+                    Id = cid,
+                    TitleRu = titleRu,
+                    TitleEn = titleEn,
+                    DescriptionRu = (c.DescriptionRu ?? "").Trim(),
+                    DescriptionEn = (c.DescriptionEn ?? "").Trim(),
+                    Difficulty = diff,
+                    Points = pts,
+                    Rotation = string.IsNullOrWhiteSpace(c.Rotation) ? "Постоянные" : c.Rotation.Trim(),
+                    Status = status,
+                    SortOrder = c.SortOrder,
+                    ConditionType = cond,
+                    TargetValue = targetVal,
+                    OptionalFilter = (c.OptionalFilter ?? "").Trim(),
+                    Rewards = NormalizeRewards(c.Rewards),
+                });
+            }
+        }
+
+        var cleanMilestones = new List<ChallengeMilestoneDef>();
+        var seenMsIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (cfg.Milestones is not null)
+        {
+            int msIdx = 1;
+            foreach (var m in cfg.Milestones)
+            {
+                if (m is null) continue;
+                string mid = (m.Id ?? "").Trim();
+                if (mid.Length == 0) mid = $"ms_{msIdx}";
+                while (!seenMsIds.Add(mid)) mid = $"{mid}_{msIdx++}";
+                msIdx++;
+
+                string metric = string.Equals(m.Metric, "points", StringComparison.OrdinalIgnoreCase) ? "points" : "completed";
+                string tRu = (m.TitleRu ?? "").Trim();
+                string tEn = (m.TitleEn ?? "").Trim();
+                if (tRu.Length == 0 && tEn.Length == 0) tRu = tEn = mid;
+                else if (tRu.Length == 0) tRu = tEn;
+                else if (tEn.Length == 0) tEn = tRu;
+
+                cleanMilestones.Add(new ChallengeMilestoneDef
+                {
+                    Id = mid,
+                    TitleRu = tRu,
+                    TitleEn = tEn,
+                    Metric = metric,
+                    Threshold = Math.Clamp(m.Threshold, 1, 10_000),
+                    Rewards = NormalizeRewards(m.Rewards),
+                });
+            }
+        }
+
+        return new ChallengesConfig
+        {
+            Enabled = cfg.Enabled,
+            AnnounceGlobally = cfg.AnnounceGlobally,
+            AutoGrantMtxOnComplete = cfg.AutoGrantMtxOnComplete,
+            ActiveRotation = (cfg.ActiveRotation ?? "").Trim(),
+            Challenges = cleanChallenges,
+            Milestones = cleanMilestones,
+        };
+    }
+
+    ChallengesConfig LoadChallenges()
+    {
+        if (!File.Exists(ChallengesFilePath)) return new ChallengesConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<ChallengesConfig>(File.ReadAllText(ChallengesFilePath), JsonOptions);
+            return NormalizeChallenges(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {ChallengesFilePath}: {ex.Message}");
+            return new ChallengesConfig();
+        }
+    }
+
+    public void SetLadderConfig(LadderConfig config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeLadder(config);
+            SaveJson(LadderFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { Ladder = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetAllLadder()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var fresh = new LadderConfig();
+            SaveJson(LadderFilePath, fresh);
+            Volatile.Write(ref _snapshot, prev with { Ladder = fresh });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    internal static LadderConfig NormalizeLadder(LadderConfig? cfg)
+    {
+        cfg ??= new LadderConfig();
+
+        string leagueStart = "";
+        if (!string.IsNullOrWhiteSpace(cfg.LeagueStartUtc)
+            && DateTimeOffset.TryParse(cfg.LeagueStartUtc.Trim(), out var parsedStart))
+        {
+            leagueStart = parsedStart.ToUniversalTime().ToString("O");
+        }
+
+        var milestones = new List<SnapshotMilestoneDef>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seenHours = new HashSet<int>();
+        var rawMilestones = cfg.SnapshotMilestonesHours ?? LadderConfig.DefaultMilestones();
+
+        foreach (var m in rawMilestones)
+        {
+            if (m is null) continue;
+            int hours = Math.Clamp(m.Hours, 1, 24 * 365);
+            if (!seenHours.Add(hours)) continue;
+
+            string id = (m.Id ?? "").Trim();
+            if (id.Length == 0)
+            {
+                id = hours % 168 == 0 ? $"week_{hours / 168}"
+                    : hours % 24 == 0 ? $"day_{hours / 24}"
+                    : $"h_{hours}";
+            }
+            string baseId = id;
+            int suffix = 2;
+            while (!seenIds.Add(id)) id = $"{baseId}_{suffix++}";
+
+            string labelRu = (m.LabelRu ?? "").Trim();
+            string labelEn = (m.LabelEn ?? "").Trim();
+            if (labelRu.Length == 0 && labelEn.Length == 0)
+            {
+                if (hours % 168 == 0) { labelRu = $"Неделя {hours / 168}"; labelEn = $"Week {hours / 168}"; }
+                else if (hours % 24 == 0) { labelRu = $"День {hours / 24}"; labelEn = $"Day {hours / 24}"; }
+                else { labelRu = $"{hours} ч"; labelEn = $"{hours}h"; }
+            }
+            else if (labelRu.Length == 0) labelRu = labelEn;
+            else if (labelEn.Length == 0) labelEn = labelRu;
+
+            milestones.Add(new SnapshotMilestoneDef
+            {
+                Id = id,
+                Hours = hours,
+                LabelRu = labelRu,
+                LabelEn = labelEn,
+            });
+        }
+
+        milestones.Sort((a, b) => a.Hours.CompareTo(b.Hours));
+
+        var hideAccounts = (cfg.HideAccounts ?? [])
+            .Where(a => !string.IsNullOrWhiteSpace(a))
+            .Select(a => a.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(a => a, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return new LadderConfig
+        {
+            Enabled = cfg.Enabled,
+            LeagueStartUtc = leagueStart,
+            AutoSnapshotsEnabled = cfg.AutoSnapshotsEnabled,
+            SnapshotMilestonesHours = milestones,
+            HideAccounts = hideAccounts,
+            MaxManualSnapshots = Math.Clamp(cfg.MaxManualSnapshots <= 0 ? 20 : cfg.MaxManualSnapshots, 1, 200),
+        };
+    }
+
+    LadderConfig LoadLadder()
+    {
+        if (!File.Exists(LadderFilePath)) return new LadderConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<LadderConfig>(File.ReadAllText(LadderFilePath), JsonOptions);
+            return NormalizeLadder(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {LadderFilePath}: {ex.Message}");
+            return new LadderConfig();
+        }
+    }
+
+    public void SetSkipCampaignConfig(SkipCampaignConfig config)
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var cleaned = NormalizeSkipCampaign(config);
+            SaveJson(SkipCampaignFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { SkipCampaign = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public void ResetSkipCampaign()
+    {
+        lock (_saveLock)
+        {
+            var prev = Current;
+            var fresh = new SkipCampaignConfig();
+            SaveJson(SkipCampaignFilePath, fresh);
+            Volatile.Write(ref _snapshot, prev with { SkipCampaign = fresh });
+            Interlocked.Increment(ref _version);
+        }
+    }
+
+    public static SkipCampaignConfig NormalizeSkipCampaign(SkipCampaignConfig? cfg)
+    {
+        cfg ??= new SkipCampaignConfig();
+
+        var rewards = new List<SkipCampaignRewardEntry>();
+        if (cfg.ExtraRewards is { Count: > 0 })
+        {
+            foreach (var r in cfg.ExtraRewards)
+            {
+                if (r is null || string.IsNullOrWhiteSpace(r.Target)) continue;
+                string target = r.Target.Trim();
+                if (target.Length > 200) target = target[..200];
+                string kind = SkipCampaignConfig.NormalizeRewardKind(r.Kind);
+                int amount = Math.Clamp(r.Amount <= 0 ? 1 : r.Amount, 1, 100_000);
+                rewards.Add(new SkipCampaignRewardEntry
+                {
+                    Target = target,
+                    Amount = amount,
+                    Kind = kind,
+                });
+                if (rewards.Count >= 100) break;
+            }
+        }
+
+        return new SkipCampaignConfig
+        {
+            Enabled = cfg.Enabled,
+            TargetLevel = Math.Clamp(cfg.TargetLevel, 1, 100),
+            StartingGold = Math.Clamp(cfg.StartingGold, 0, 2_000_000_000L),
+            RefundPoints = (ushort)Math.Clamp((int)cfg.RefundPoints, 0, 500),
+            AscendancyPoints = SkipCampaignConfig.NormalizeAscendancyPoints(cfg.AscendancyPoints),
+            DefaultBandit = SkipCampaignConfig.NormalizeBandit(cfg.DefaultBandit),
+            ExtraRewards = rewards,
+        };
+    }
+
+    SkipCampaignConfig LoadSkipCampaign()
+    {
+        if (!File.Exists(SkipCampaignFilePath)) return new SkipCampaignConfig();
+        try
+        {
+            var loaded = JsonSerializer.Deserialize<SkipCampaignConfig>(File.ReadAllText(SkipCampaignFilePath), JsonOptions);
+            return NormalizeSkipCampaign(loaded);
+        }
+        catch (Exception ex)
+        {
+            _log($"failed to load {SkipCampaignFilePath}: {ex.Message}");
+            return new SkipCampaignConfig();
+        }
+    }
+
+    public void ReloadAllFromDisk()
+    {
+        lock (_saveLock)
+        {
+            var next = new BalanceSnapshot(
+                LoadGems(),
+                LoadAwakened(),
+                LoadUniques(),
+                LoadIdols(),
+                LoadLoot(),
+                LoadExciting(),
+                LoadGamba(),
+                LoadCosmetics(),
+                LoadCrafting(),
+                LoadLeagues(),
+                LoadDifficulty(),
+                LoadChallenges(),
+                LoadLadder(),
+                LoadSkipCampaign(),
+                LoadFastCampaign(),
+                LoadAffliction());
+            Volatile.Write(ref _snapshot, next);
+            Interlocked.Increment(ref _version);
+        }
+        GemsChanged?.Invoke();
+        AfflictionChanged?.Invoke();
+    }
+
+    void SaveJson<T>(string path, T value) =>
+        BalanceJsonFile.Write(path, value, JsonOptions, _log);
+}
+
+internal sealed class BalanceSaveException(Exception inner)
+    : IOException("Could not save Balance Studio settings to disk.", inner);
+
+internal static class BalanceJsonFile
+{
+    public static void Write<T>(string path, T value, JsonSerializerOptions options, Action<string> log)
+    {
+        string tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                JsonSerializer.Serialize(stream, value, options);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            log($"failed to save {path}: {ex.Message}");
+            try { File.Delete(tmp); }
+            catch (Exception cleanup) { log($"failed to remove {tmp}: {cleanup.Message}"); }
+            throw new BalanceSaveException(ex);
+        }
+    }
+}
