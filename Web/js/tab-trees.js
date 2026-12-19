@@ -2,6 +2,14 @@
 
 const TREE_EDIT_I18N = {
   ru: {
+    copy: 'Копировать статы', paste: 'Вставить статы', copied: 'Статы скопированы', bulk: 'Массовые правки',
+    import: 'Импорт JSON', replace: 'Заменить', merge: 'Объединить', preview: 'Предпросмотр', apply: 'Применить',
+    affected: 'Затронуто', all: 'Все', type: 'Тип узла', branch: 'Ветка', query: 'Поиск или #ID',
+    stat: 'Фильтр statId', newStat: 'Новый statId', operation: 'Операция', multiply: 'Умножить', increment: 'Прибавить',
+    addStat: 'Добавить стат', clear: 'Обнулить', restore: 'Вернуть исходные', round: 'Округление',
+    nearest: 'До ближайшего', floor: 'Вниз', ceil: 'Вверх', invalid: 'Проверьте файл JSON', cancel: 'Закрыть',
+    scope: 'Без стартов, мастерств и служебных узлов. Пустые фильтры охватывают всё дерево.',
+    replaceNote: 'Замена удалит текущие правки обоих деревьев, которых нет в файле.',
     save: 'Сохранить', reset: 'Сбросить узел', resetEffect: 'Сбросить эффект', resetTree: 'Сбросить дерево',
     confirm: 'Сбросить все правки выбранного дерева?', include: 'Эффекты мастерства тоже будут сброшены.',
     zero: 'Обнулить характеристики узла', zeroEffect: 'Обнулить характеристики эффекта', remove: 'Удалить',
@@ -10,6 +18,14 @@ const TREE_EDIT_I18N = {
     saved: 'Изменения сохранены', cleared: 'Исходные значения восстановлены', pending: 'Сохранение…'
   },
   en: {
+    copy: 'Copy stats', paste: 'Paste stats', copied: 'Stats copied', bulk: 'Bulk Edit',
+    import: 'Import JSON', replace: 'Replace', merge: 'Merge', preview: 'Preview', apply: 'Apply',
+    affected: 'Affected', all: 'All', type: 'Node type', branch: 'Branch', query: 'Search or #ID',
+    stat: 'Filter by statId', newStat: 'New statId', operation: 'Operation', multiply: 'Multiply', increment: 'Add constant',
+    addStat: 'Add stat', clear: 'Zero', restore: 'Restore original', round: 'Rounding',
+    nearest: 'Nearest', floor: 'Floor', ceil: 'Ceil', invalid: 'Check the JSON file', cancel: 'Close',
+    scope: 'Excludes starts, masteries and service nodes. Empty filters match the entire tree.',
+    replaceNote: 'Replace removes existing edits to both trees that are missing from the file.',
     save: 'Save', reset: 'Reset node', resetEffect: 'Reset effect', resetTree: 'Reset tree',
     confirm: 'Reset all edits for the selected tree?', include: 'Mastery effects will also be reset.',
     zero: 'Zero node stats', zeroEffect: 'Zero effect stats', remove: 'Remove',
@@ -21,7 +37,7 @@ const TREE_EDIT_I18N = {
 
 const mountAdminTrees = (() => {
   const drafts = new Map();
-  let writing = false;
+  let writing = false, clipboard;
   let pendingSearch;
   async function write(button, path, body, key, refresh) {
     if (writing) return;
@@ -61,6 +77,150 @@ const mountAdminTrees = (() => {
     return button;
   }
 
+  function tools(bar, context, refresh, signal) {
+    const t = TREE_EDIT_I18N[lang], labels = TREE_I18N[lang];
+    bar.insertAdjacentHTML('afterbegin', `<button class="btn btn-sm tree-bulk">${t.bulk}</button>
+      <button class="btn btn-sm tree-import">${t.import}</button><input type="file" accept=".json,application/json" hidden>`);
+    const picker = bar.querySelector('input');
+    bar.querySelector('.tree-import').onclick = () => { picker.value = ''; picker.click(); };
+    picker.onchange = async () => {
+      if (!picker.files.length) return;
+      try {
+        const config = JSON.parse(await picker.files[0].text());
+        if (!config || Array.isArray(config) || typeof config !== 'object') throw Error();
+        if (!signal.aborted) open(config);
+      } catch { bsToast(t.invalid, 'err'); }
+    };
+    bar.querySelector('.tree-bulk').onclick = () => open();
+    function open(config) {
+      const { tree, graph, query, config: previous } = context();
+      if (!graph) return;
+      const path = config ? 'import' : 'bulk';
+      const modal = document.createElement('dialog');
+      modal.className = 'tree-dialog';
+      const field = (name, title, values) => `<label>${title}${values ? `<select name="${name}"></select>` :
+        `<input name="${name}" autocomplete="off">`}</label>`;
+      modal.innerHTML = `<h3>${t[path]}${config ? '' : ' · ' + labels[tree]}</h3>
+        <p>${config ? t.replaceNote : t.scope}</p>
+        <form>${config ? field('mode', t.import, true) :
+          field('kind', t.type, true) + field('branch', t.branch, true) + field('query', t.query) +
+          field('statId', t.stat) + field('operation', t.operation, true) + field('value', t.value) +
+          field('rounding', t.round, true) + field('addStatId', t.newStat)}</form>
+        <div class="tree-report" role="status"></div>
+        <div class="tree-actions">
+          <button class="btn">${t.cancel}</button>
+          <button class="btn tree-preview">${t.preview}</button>
+          <button class="btn primary tree-apply" disabled>${t.apply}</button>
+        </div>`;
+      bar.append(modal);
+      const form = modal.querySelector('form'), fields = form.elements, report = modal.querySelector('.tree-report');
+      const [close, preview, apply] = modal.querySelectorAll('button');
+      const options = (name, pairs) => {
+        for (const [value, text] of pairs) fields[name].add(new Option(text, value));
+      };
+      if (config) options('mode', [['merge', t.merge], ['replace', t.replace]]);
+      else {
+        options('kind', [['all', t.all], ...['normal','notable','keystone','ascendancy','descendancy']
+          .slice(0, tree === 'atlas' ? 3 : 5).map(k => [k, graph.labels[k][lang]])]);
+        options('branch', [['', t.all], ...graph.branches.map((b, i) => [i, b.name])]);
+        options('operation', [['multiply', t.multiply], ['add', t.increment], ['addStat', t.addStat], ['zero', t.clear], ['reset', t.restore]]);
+        options('rounding', [['nearest', t.nearest], ['floor', t.floor], ['ceil', t.ceil]]);
+        fields.query.value = query;
+        fields.value.type = 'number';
+        fields.value.step = 'any';
+        fields.value.value = '1.5';
+      }
+      let generation = 0, confirmed;
+      function invalidate(event) {
+        ++generation;
+        apply.disabled = true;
+        confirmed = null;
+        report.replaceChildren();
+        if (config) return;
+        const op = fields.operation.value;
+        fields.addStatId.parentElement.hidden = op !== 'addStat';
+        fields.rounding.parentElement.hidden = op !== 'multiply';
+        fields.value.parentElement.hidden = ['zero','reset'].includes(op);
+        fields.value.step = op === 'multiply' ? 'any' : '1';
+        if (event?.target === fields.operation && ['add','addStat'].includes(op) &&
+            !Number.isInteger(fields.value.valueAsNumber)) fields.value.value = 1;
+      }
+      form.oninput = form.onchange = invalidate;
+      form.onsubmit = e => { e.preventDefault(); preview.click(); };
+      invalidate();
+      function body() {
+        if (config) return { config, mode: fields.mode.value };
+        const { branch, query, statId, operation, kind, value, rounding, addStatId } = fields;
+        const r = { tree, kind: kind.value, query: query.value, statId: statId.value.trim() || null, operation: operation.value };
+        if (branch.value) {
+          const b = graph.branches[Number(branch.value)];
+          r[{ ascendancies: 'ascendancyKey', descendancies: 'descendancyKey', atlasGroups: 'atlasGroup' }[b.type]] = b.key;
+          r.groupId = b.groupId;
+        }
+        if (!value.parentElement.hidden) r.value = value.valueAsNumber;
+        if (r.operation === 'multiply') r.rounding = rounding.value;
+        if (r.operation === 'addStat') r.addStatId = addStatId.value.trim();
+        return r;
+      }
+      const post = (payload, dry) => apiRequest('/api/trees/' + path + '?lang=' + lang, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: dry ? signal : undefined,
+        body: JSON.stringify({ ...payload, preview: dry })
+      });
+      preview.onclick = async () => {
+        invalidate();
+        const token = generation, request = body();
+        if (request.value !== undefined && (!Number.isFinite(request.value) ||
+            request.operation !== 'multiply' && !Number.isInteger(request.value))) {
+          report.textContent = t.valid;
+          return;
+        }
+        preview.disabled = true;
+        const res = await post(request, true);
+        preview.disabled = false;
+        if (token !== generation || !modal.open) return;
+        if (!res.ok) { report.textContent = res.message || t.invalid; return; }
+        const { counts, examples, affectedCount, previewToken } = res.data;
+        const summary = document.createElement('strong');
+        summary.textContent = t.affected + ' · ' + affectedCount;
+        if (config) summary.textContent += ' — ' + [labels.character + ' ' + counts.characterNodes,
+          labels.emblem + ' ' + counts.masteryEffects, labels.atlas + ' ' + counts.atlasNodes].join(' · ');
+        report.append(summary);
+        const show = stats => [...new Set(stats.map(s => s.text))].join(' · ') || labels.none;
+        for (const example of examples) {
+          const row = document.createElement('p');
+          row.textContent = (example.section === 'mastery' ? labels.emblem : labels[example.section]) +
+            ' #' + example.id + ' · ' + show(example.before) + ' → ' + show(example.after);
+          report.append(row);
+        }
+        confirmed = { ...request, previewToken };
+        apply.disabled = !affectedCount;
+      };
+      apply.onclick = async () => {
+        if (!confirmed || writing) return;
+        writing = apply.disabled = preview.disabled = close.disabled = true;
+        try {
+          const result = await post(confirmed, false);
+          if (!result.ok) { invalidate(); report.textContent = result.message || t.invalid; return; }
+          for (const key of drafts.keys()) {
+            const [scope, type, id] = key.split('/');
+            const group = type === 'mastery' ? 'masteryEffects' : scope + 'Nodes';
+            if (JSON.stringify(previous[group][id]) !== JSON.stringify(result.data.config[group][id])) drafts.delete(key);
+          }
+          bsToast(t.saved + ' · ' + result.data.affectedCount, 'ok');
+          modal.close();
+          await refresh();
+        } finally {
+          writing = preview.disabled = close.disabled = false;
+        }
+      };
+      close.onclick = () => modal.close();
+      const dismiss = () => modal.close();
+      signal.addEventListener('abort', dismiss, { once: true });
+      modal.onclose = () => { signal.removeEventListener('abort', dismiss); modal.remove(); };
+      modal.showModal();
+    }
+  }
+
   function editor(host, { tree, item, before, edit, preview, refresh, signal }) {
     const t = TREE_EDIT_I18N[lang];
     const mastery = item.hash != null;
@@ -75,6 +235,8 @@ const mountAdminTrees = (() => {
     form.className = 'tree-editor';
     form.innerHTML = `<label><input type="checkbox"> ${mastery ? t.zeroEffect : t.zero}</label>
       <div class="tree-fields">
+        <div class="tree-quick">${[.5, 1.5, 2, 3, 5].map(x => `<button class="btn btn-sm" data-scale="${x}">×${x}</button>`).join('')}</div>
+        <div class="tree-quick"><button class="btn btn-sm tree-copy">${t.copy}</button><button class="btn btn-sm tree-paste">${t.paste}</button></div>
         <div class="tree-stats"></div>
         <div class="tree-add">
           <input type="search" placeholder="${t.search}" aria-label="${t.search}" autocomplete="off">
@@ -92,10 +254,43 @@ const mountAdminTrees = (() => {
     const [query, amount] = form.querySelectorAll('.tree-add input');
     const [save, undo] = form.querySelectorAll('.tree-actions button');
     const valid = v => Number.isInteger(v) && v >= -2147483648 && v <= 2147483647;
+    let previewTimer, generation = 0;
+    form.querySelector('.tree-copy').onclick = () => {
+      if (!draft.stats.length || draft.stats.some(s => !valid(s.value))) return bsToast(t.required, 'warn');
+      clipboard = structuredClone(draft.stats);
+      document.querySelectorAll('.tree-paste').forEach(b => b.disabled = false);
+      bsToast(t.copied, 'ok');
+    };
+    const paste = form.querySelector('.tree-paste');
+    paste.disabled = !clipboard;
+    paste.onclick = () => {
+      draft.stats = structuredClone(clipboard);
+      render();
+      update();
+    };
+    for (const button of form.querySelectorAll('[data-scale]')) button.onclick = () => {
+      const scaled = draft.stats.map(({ statId, value }) => ({
+        statId, value: value == null ? null : Math.sign(value) * Math.round(Math.abs(value) * Number(button.dataset.scale))
+      }));
+      if (!scaled.every(s => valid(s.value))) return bsToast(t.valid, 'warn');
+      draft.stats = scaled;
+      render();
+      update();
+    };
     function update() {
       drafts.set(key, draft);
       fields.hidden = draft.zeroed;
-      preview(draft.zeroed ? [] : draft.stats);
+      clearTimeout(previewTimer);
+      const token = ++generation;
+      if (draft.zeroed || !draft.stats.length) return preview([]);
+      if (!draft.stats.every(s => valid(s.value))) return preview(draft.stats);
+      previewTimer = setTimeout(async () => {
+        if (!form.isConnected || signal.aborted) return;
+        const res = await apiRequest('/api/trees/format?lang=' + lang, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft.stats), signal
+        }, () => token === generation && form.isConnected);
+        if (res.ok && token === generation) preview(res.data.stats);
+      }, 140);
     }
     function render() {
       rows.replaceChildren();
@@ -173,7 +368,7 @@ const mountAdminTrees = (() => {
     if (persist && tree) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'trees', tree);
     studioSignal.addEventListener('abort', () => clearTimeout(pendingSearch), { once: true });
     return mountTrees($('panelTrees'), {
-      tree, target, lang, storage: ADMIN_SUBTABS_KEY, signal: studioSignal, request: apiRequest, admin: { editor, reset }
+      tree, target, lang, storage: ADMIN_SUBTABS_KEY, signal: studioSignal, request: apiRequest, admin: { editor, reset, tools }
     });
   };
 })();

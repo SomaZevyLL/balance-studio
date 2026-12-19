@@ -19,6 +19,8 @@ internal sealed class PassiveTreesCatalogBridge
     {
         public required Dictionary<int, Node> ById { get; init; }
         public required Dictionary<uint, Effect> ByHash { get; init; }
+        public required int RawEdgeCount { get; init; }
+        public required int[][] Gates { get; init; }
         public required int[][] Edges { get; init; }
         public required byte[] Json { get; init; }
     }
@@ -31,7 +33,7 @@ internal sealed class PassiveTreesCatalogBridge
     internal Graph Atlas => _atlas.Value;
     readonly Dictionary<string, uint> _keys;
     readonly string[] _ids;
-    readonly StatDescriptionFormatter _formatter;
+    readonly ILookup<string, StatDescriptions.Description> _descriptions;
     readonly Lazy<Dictionary<string, string[]>> _templates;
 
     PassiveTreesCatalogBridge()
@@ -39,8 +41,12 @@ internal sealed class PassiveTreesCatalogBridge
         _ids = ClientTables.Table("Stats").Select(row => row.Text("Id")!).ToArray();
         _keys = _ids.Select((id, index) => (id, key: (uint)index + 1))
             .ToDictionary(s => s.id, s => s.key, StringComparer.Ordinal);
-        var descriptions = StatDescriptions.Load();
-        _formatter = new(descriptions);
+        string[] sources = ["atlas_stat_descriptions", "passive_skill_stat_descriptions",
+            "passive_skill_aura_stat_descriptions", "stat_descriptions"];
+        var descriptions = StatDescriptions.Parse(sources.SelectMany(name => ClientTables.TableOrEmpty(name))
+            .SelectMany(row => row.Text("block")!.Split('\n').Select(line => line.TrimEnd('\r'))));
+        _descriptions = descriptions.All.OrderByDescending(d => d.Stats.Count)
+            .SelectMany(d => d.Stats.Select(id => (id, d))).ToLookup(p => p.id, p => p.d, StringComparer.Ordinal);
         _templates = new(() => descriptions.All
             .SelectMany(d => d.Stats.SelectMany(id => d.Variants.Select(v => (id, v.Text))))
             .GroupBy(v => v.id, StringComparer.Ordinal)
@@ -74,18 +80,69 @@ internal sealed class PassiveTreesCatalogBridge
         return Hits().Take(Math.Clamp(limit, 1, 200)).ToArray();
     }
 
-    Stat[] ReadStats(ClientRow row, int slots)
+    static string Fallback(string id, int value)
     {
-        var indices = row.Ints("Stats");
-        var result = new Stat[Math.Min(indices.Length, slots)];
-        for (int i = 0; i < result.Length; i++)
+        string signed = value >= 0 ? "+" + value : value.ToString();
+        string percent = $"{Math.Abs((long)value)}% {(value < 0 ? "reduced" : "increased")}";
+        switch (id)
         {
-            string id = _ids[indices[i]];
-            int value = row.Int($"Stat{i + 1}Value");
-            result[i] = new(id, (uint)indices[i] + 1, value, _formatter.FormatSingleStat(id, value) ?? $"{id} {value}");
+            case "map_harvest_boss_encounter_chance_+%": return $"{percent} chance to encounter a Harvest Boss in Maps";
+            case "map_+%_increased_scarab_drops": return $"{percent} Scarab drops in Maps";
+            case "map_mod_effect_+%_for_non_unique_maps": return $"{percent} effect of modifiers on non-Unique Maps";
+            case "map_item_drop_quantity_+%": return $"{percent} quantity of Items found in Maps";
+            case "base_strength": return $"{signed} to Strength";
+            case "base_dexterity": return $"{signed} to Dexterity";
+            case "base_intelligence": return $"{signed} to Intelligence";
+            case "base_dexterity_and_intelligence": return $"{signed} to Dexterity and Intelligence";
+            case "base_strength_and_dexterity": return $"{signed} to Strength and Dexterity";
+            case "base_strength_and_intelligence": return $"{signed} to Strength and Intelligence";
+        }
+        string label = id.Replace("+%", "").Replace("%", "").Replace("_", " ").Replace("  ", " ").Trim();
+        if (label.Length == 0) return signed;
+        if (id.EndsWith("_scarab_more_likely_%", StringComparison.Ordinal) && id.StartsWith("map_", StringComparison.Ordinal))
+        {
+            string type = id[4..^"_scarab_more_likely_%".Length].Replace('_', ' ');
+            return $"Scarabs found in Maps are {Math.Abs((long)value)}% {(value < 0 ? "less" : "more")} likely to be {type} Scarabs";
+        }
+        return $"{char.ToUpperInvariant(label[0])}{label[1..]} · {(id.Contains("+%") ? signed : value.ToString())}{(id.Contains('%') ? "%" : "")}";
+    }
+
+    // Keep every slot and key intact for editing, including slots sharing one description.
+    internal Stat[] FormatStats(IReadOnlyList<PassiveStatEntry> entries)
+    {
+        var result = new Stat[entries.Count];
+        var slots = entries.Select((s, i) => (s.StatId, i)).ToLookup(p => p.StatId, p => p.i);
+        for (int i = 0; i < entries.Count; i++)
+        {
+            if (result[i] != null) continue;
+            var (id, value) = entries[i];
+            foreach (var desc in _descriptions[id])
+            {
+                int[] indices = desc.Stats.Select(key => key == id ? i : slots[key].FirstOrDefault(j => result[j] == null, -1)).ToArray();
+                // Missing flags in compound templates (e.g. always_freeze) have value zero.
+                // Prefer a complete template over one requiring absent stats.
+                if (indices.Contains(-1) && _descriptions[id].Any(d => d.Stats.All(slots.Contains))) continue;
+                var values = new Dictionary<string, (int, int)>();
+                foreach (int j in indices.Where(j => j >= 0)) values[entries[j].StatId] = (entries[j].Value, entries[j].Value);
+                string? text = StatDescriptionFormatter.RenderDescription(desc, values, strict: true);
+                if (string.IsNullOrWhiteSpace(text)) continue;
+                foreach (int j in indices)
+                {
+                    if (j < 0) continue;
+                    var entry = entries[j];
+                    result[j] = new(entry.StatId, _keys[entry.StatId], entry.Value, text);
+                }
+                break;
+            }
+            result[i] ??= new(id, _keys[id], value, Fallback(id, value));
         }
         return result;
     }
+
+    Stat[] ReadStats(ClientRow row, int slots) => FormatStats(row.Ints("Stats").Take(slots)
+        .Select((index, i) => new PassiveStatEntry(_ids[index], row.Int($"Stat{i + 1}Value"))).ToArray());
+
+    static bool Connectable(Node n) => !n.IsProxy && !n.IsJustIcon && !n.IsExpansion && n.MasteryGroup == null;
 
     static readonly int[] OrbitRadii = [0, 82, 162, 335, 493, 662, 846];
     static readonly int[] Orbit16 = [0, 30, 45, 60, 90, 120, 135, 150, 180, 210, 225, 240, 270, 300, 315, 330];
@@ -104,6 +161,7 @@ internal sealed class PassiveTreesCatalogBridge
         var asc = Branches("Ascendancy");
         var desc = Branches("Descendancy");
         var atlasGroups = Branches("AtlasPassiveSkillTreeGroupType");
+        var classes = ClientTables.Table("Characters");
         var skills = ClientTables.Table("PassiveSkills").ToDictionary(r => r.Int("PassiveSkillGraphId"));
         var members = ClientTables.Table("passive_graph_group_nodes").By("grp");
         var nodes = new Dictionary<int, Node>();
@@ -130,10 +188,11 @@ internal sealed class PassiveTreesCatalogBridge
                 int? mastery = row.IntOrNull("MasteryGroup");
                 string kind = row.Bool("IsAscendancyStartingNode") ? "ascendancyStart"
                     : row.Ints("Characters").Length > 0 || atlas && id == AtlasPassives.StartGraphId ? "classStart"
-                    : d.HasValue ? "descendancy" : a.HasValue ? "ascendancy"
                     : mastery.HasValue ? "mastery" : row.Bool("IsJewelSocket") ? "jewel"
                     : row.Bool("IsKeystone") ? "keystone" : row.Bool("IsNotable") ? "notable" : "normal";
-                nodes.Add(id, new(id, row.Text("Id")!, row.Text("Name") ?? "", kind, x, y, group.Index, orbit, slot,
+                string name = row.Ints("Characters") is [int classId, ..] ? classes[classId].Text("Name")! :
+                    kind == "classStart" && atlas ? "Atlas" : row.Text("Name") ?? "";
+                nodes.Add(id, new(id, row.Text("Id")!, name, kind, x, y, group.Index, orbit, slot,
                     row.Bool("IsJustIcon"), row.Bool("IsProxyPassive"), row.Bool("IsExpansion"), row.Bool("IsAtlasWormhole"),
                     a, a.HasValue ? asc[a.Value].Name : null, d, d.HasValue ? desc[d.Value].Name : null,
                     mastery, row.IntOrNull("AtlasGroup"), ReadStats(row, 5)));
@@ -141,6 +200,13 @@ internal sealed class PassiveTreesCatalogBridge
             }
             if (occupied.Count > 0) groups.Add(new(group.Index, gx, gy, [.. occupied]));
         }
+
+        // Atlas group metadata belongs to the decorative center of each cluster.
+        if (atlas)
+            foreach (var cluster in nodes.Values.GroupBy(n => n.GroupId))
+                if (cluster.FirstOrDefault(n => n.AtlasGroup.HasValue)?.AtlasGroup is int key)
+                    foreach (var n in cluster.Where(n => !n.AtlasGroup.HasValue))
+                        nodes[n.GraphId] = n with { AtlasGroup = key };
 
         var links = new SortedSet<(int, int)>();
         foreach (var row in ClientTables.Table("passive_graph_nodes").By("graph")[index])
@@ -150,7 +216,16 @@ internal sealed class PassiveTreesCatalogBridge
             foreach (int other in row.Ints("adjacent"))
                 if (other != id && nodes.ContainsKey(other)) links.Add((Math.Min(id, other), Math.Max(id, other)));
         }
-        int[][] edges = links.Select(pair => new[] { pair.Item1, pair.Item2 }).ToArray();
+        var edges = new List<int[]>();
+        var gates = new List<int[]>();
+        foreach (var (from, to) in links)
+        {
+            var a = nodes[from];
+            var b = nodes[to];
+            if (!Connectable(a) || !Connectable(b) || a.AscendancyKey != b.AscendancyKey ||
+                a.DescendancyKey != b.DescendancyKey) continue;
+            (a.IsAtlasWormhole && b.IsAtlasWormhole ? gates : edges).Add([from, to]);
+        }
         var masteryGroups = nodes.Values.Select(n => n.MasteryGroup).OfType<int>().ToHashSet();
         var membership = ClientTables.Table("PassiveSkillMasteryGroups").Where(g => masteryGroups.Contains(g.Index))
             .SelectMany(g => g.Ints("MasteryEffects").Select(row => (row, group: g.Index))).ToLookup(p => p.row, p => p.group);
@@ -163,7 +238,7 @@ internal sealed class PassiveTreesCatalogBridge
         var json = JsonSerializer.SerializeToUtf8Bytes(new
         {
             ok = true, tree, roots = graph.Ints("roots").Where(nodes.ContainsKey), orbits, orbitRadii = OrbitRadii,
-            nodes = nodes.Values, edges, groups, ascendancies = Used(asc, n => n.AscendancyKey),
+            nodes = nodes.Values, edges, gates, groups, ascendancies = Used(asc, n => n.AscendancyKey),
             descendancies = Used(desc, n => n.DescendancyKey), atlasGroups = Used(atlasGroups, n => n.AtlasGroup),
             masteryEffects = effects.Values,
             labels = new
@@ -177,6 +252,6 @@ internal sealed class PassiveTreesCatalogBridge
                 descendancy = new { ru = "Второе Восхождение", en = "Descendancy" }
             }
         }, JsonSerializerOptions.Web);
-        return new() { ById = nodes, ByHash = effects, Edges = edges, Json = json };
+        return new() { ById = nodes, ByHash = effects, RawEdgeCount = links.Count, Gates = [.. gates], Edges = [.. edges], Json = json };
     }
 }

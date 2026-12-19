@@ -766,7 +766,8 @@ async function apiRequest(url, options, isCurrent = () => true) {
   if (response?.ok && data != null && data.ok !== false) {
     const isPost = String(options?.method || 'GET').toUpperCase() === 'POST';
     const skip = !url || url.startsWith('/api/changes') || url.startsWith('/api/console') || url.startsWith('/api/auth')
-      || url.startsWith('/api/filter/') || url.startsWith('/api/builder') || url.startsWith('/api/loot/simulate') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview');
+      || url.startsWith('/api/filter/') || url.startsWith('/api/builder') || url.startsWith('/api/loot/simulate') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview')
+      || url.startsWith('/api/trees/format') || (url.startsWith('/api/trees/') && options?.signal);
     if (isPost && !skip) scheduleChangesRefresh();
     else if (studioChangesState === null && url === '/api/gems') scheduleChangesRefresh();
     return { ok: true, status, data };

@@ -68,7 +68,7 @@ public sealed class StatDescriptionFormatter
         return RenderDescription(desc, new() { [name] = (value, value) });
     }
 
-    static string? RenderDescription(StatDescriptions.Description desc, Dictionary<string, (int Min, int Max)> valuesByName)
+    internal static string? RenderDescription(StatDescriptions.Description desc, Dictionary<string, (int Min, int Max)> valuesByName, bool strict = false)
     {
         int n = desc.Stats.Count;
         var mins = new int[n];
@@ -82,7 +82,8 @@ public sealed class StatDescriptionFormatter
             }
         }
 
-        var variant = PickVariant(desc.Variants, mins, maxs);
+        var variant = strict ? desc.Variants.FirstOrDefault(v => MatchesAll(v.Conditions, mins))
+            : PickVariant(desc.Variants, mins, maxs);
         if (variant is null) return null;
 
         var dMins = new double[n];
@@ -194,6 +195,7 @@ public sealed class StatDescriptionFormatter
                 min /= 20.0; max /= 20.0; dp = Math.Max(dp, 1); break;
             case "divide_by_twenty_then_double_0dp":
                 min = Math.Floor(min / 20.0) * 2.0; max = Math.Floor(max / 20.0) * 2.0; break;
+            case "divide_by_100":
             case "divide_by_one_hundred":
             case "divide_by_one_hundred_2dp":
             case "divide_by_one_hundred_2dp_if_required":
@@ -212,7 +214,7 @@ public sealed class StatDescriptionFormatter
             case "per_minute_to_per_second_1dp":
             case "per_minute_to_per_second_2dp":
             case "per_minute_to_per_second_2dp_if_required":
-                min /= 60.0; max /= 60.0; dp = Math.Max(dp, 1); break;
+                min /= 60.0; max /= 60.0; dp = Math.Max(dp, handler.EndsWith("_1dp", StringComparison.Ordinal) ? 1 : 2); break;
             case "per_minute_to_per_second_0dp":
                 min = Math.Round(min / 60.0); max = Math.Round(max / 60.0); break;
             case "30%_of_value":

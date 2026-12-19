@@ -12,6 +12,8 @@ public sealed partial class WebEditorServer
         ["/api/trees/node/reset"] = ("trees", "node_reset"),
         ["/api/trees/mastery/save"] = ("trees", "mastery_save"),
         ["/api/trees/mastery/reset"] = ("trees", "mastery_reset"),
+        ["/api/trees/bulk"] = ("trees", "bulk"),
+        ["/api/trees/import"] = ("trees", "import"),
         ["/api/trees/reset"] = ("trees", "reset"),
         ["/api/gem/save"] = ("gems", "save"),
         ["/api/gem/reset"] = ("gems", "reset"),

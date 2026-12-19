@@ -3,12 +3,19 @@
 // Run inside StudioChecks' isolated HTTP fixture, with the normal QoL CDP error guards.
 module.exports = async function verifyTrees({ send, js, click, mouseClick, setVal, wait, until, hits, treeCalls, basePort }) {
   const assert = require('node:assert/strict');
-  const graph = await (await fetch('http://localhost:' + basePort + '/api/trees/graph?tree=character')).json();
+  async function capture(name) {
+    if (!process.env.BS_TREE_SCREENSHOTS) return;
+    await wait(380);
+    const { data } = await send('Page.captureScreenshot', { format: 'png' });
+    require('node:fs').writeFileSync(require('node:path').join(process.env.BS_TREE_SCREENSHOTS, name + '.png'), Buffer.from(data, 'base64'));
+  }
+  const graph = await (await fetch('http://127.0.0.2:' + basePort + '/api/trees/graph?tree=character')).json();
   const visible = graph.nodes.filter(n => !n.isJustIcon && !n.isProxy);
-  const node = visible.find(n => n.kind === 'normal' && n.vanillaStats.length);
+  const node = visible.find(n => n.kind === 'normal' && !n.isExpansion && n.vanillaStats.length === 1 && n.vanillaStats[0].value > 0);
+  const other = visible.find(n => n.kind === 'notable' && n.vanillaStats.length);
   const mastery = graph.nodes.find(n => n.kind === 'mastery' && graph.masteryEffects.some(e => e.groupIds.includes(n.masteryGroup)));
   assert(mastery, JSON.stringify(graph.nodes.find(n => n.kind === 'mastery')));
-  const atlas = await (await fetch('http://localhost:' + basePort + '/api/trees/graph?tree=atlas')).json();
+  const atlas = await (await fetch('http://127.0.0.2:' + basePort + '/api/trees/graph?tree=atlas')).json();
   const atlasNode = atlas.nodes.find(n => !n.isProxy && !n.isJustIcon && n.kind === 'normal' && n.vanillaStats.length);
   const ready = tree => until(`document.querySelector('[data-tree="${tree}"].active') && document.querySelector('.tree-message')?.hidden && document.querySelector('.tree-inspect h3')`, tree + ' graph');
   async function select(n) {
@@ -33,6 +40,17 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
   const preload = await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.wrongFrames = 0;
     let frame = 0;
+    window.treePaint = { gates: 0, active: 0 };
+    const curve = CanvasRenderingContext2D.prototype.quadraticCurveTo;
+    CanvasRenderingContext2D.prototype.quadraticCurveTo = function(...args) {
+      if (this.canvas.closest('.tree-map') && this.getLineDash().length) treePaint.gates++;
+      return curve.apply(this, args);
+    };
+    const append = Path2D.prototype.addPath;
+    Path2D.prototype.addPath = function(...args) {
+      if (document.querySelector('.tree-build button:not([hidden])')) treePaint.active++;
+      return append.apply(this, args);
+    };
     const observer = new MutationObserver(() => {
       if (frame) return;
       frame = requestAnimationFrame(() => {
@@ -64,6 +82,17 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       if (guest) await js(`document.body.dataset.density='${density}'`);
       assert.equal(graphCount(), count + 1);
       assert(await js("document.querySelector('.tree-tools select').options.length > 1"));
+      const inspectLayout = !guest && width === 1366 && lang === 'ru' && density === 'normal';
+      if (inspectLayout) await capture('atlas');
+      assert.equal(await js('treePaint.gates'), 0);
+      await select(atlas.nodes.find(n => n.graphId === atlas.gates[0][0]));
+      await until('treePaint.gates > 0', 'dashed wormhole path on selection');
+      await select(atlas.nodes.find(n => n.name === 'Heart of the Grove'));
+      assert(await js("document.querySelector('.tree-diff').innerText.includes('60%') && !document.querySelector('.tree-diff').innerText.includes('_')"));
+      if (!guest) {
+        await setVal('.tree-stats input', '78');
+        await until("document.querySelector('.tree-diff').innerText.includes('78%')", 'dynamic Harvest chance');
+      }
       await setVal('.tree-tools select', '0', 'change');
       await select(atlasNode);
       if (!guest) {
@@ -82,6 +111,11 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       await click('[data-tree="character"]');
       await ready('character');
       assert(await js("document.querySelectorAll('.tree-tools optgroup').length >= 2"));
+      if (inspectLayout) {
+        await capture('character');
+        await setVal('.tree-tools select', '0', 'change');
+        await capture('island');
+      }
       await select(node);
       await wait(380);
       const blank = await js("(() => { const r = document.querySelector('.tree-map canvas').getBoundingClientRect(); return { x:r.x+8, y:r.y+8 }; })()");
@@ -135,6 +169,66 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
         await ready('character');
         await until("document.querySelector('.tree-diff')?.innerText.includes('42')");
       }
+      await until("document.querySelector('.tree-build option[value*=PlayedHero]')");
+      const hero = await js("document.querySelector('.tree-build option[value*=PlayedHero]').value");
+      await setVal('.tree-build select', hero, 'change');
+      await until("document.querySelector('.tree-build button:not([hidden])')?.textContent.includes('1 / 3')", 'build overlap');
+      assert(await js('treePaint.active > 0'), 'active build path');
+      await click('.tree-build button');
+      assert.equal(await js("document.querySelector('.tree-find output').textContent"), '1/1');
+      await click('.tree-build button');
+      await js(`(async () => {
+        const original = HTMLAnchorElement.prototype.click, create = URL.createObjectURL;
+        let blob;
+        try {
+          URL.createObjectURL = b => { blob = b; return create(b); };
+          HTMLAnchorElement.prototype.click = function() { window.patchFile = this.download; };
+          document.querySelector('.tree-export').click();
+          window.patchText = await blob.text();
+        } finally { HTMLAnchorElement.prototype.click = original; URL.createObjectURL = create; }
+      })()`);
+      assert.equal(await js('patchFile'), 'balance-studio-trees.json');
+      assert.equal(await js(`JSON.parse(patchText).characterNodes[${node.graphId}].stats[0].value`), 42);
+      if (!guest) {
+        await click('.tree-copy');
+        await select(other);
+        await click('.tree-paste');
+        await click('[data-scale="2"]');
+        assert.equal(await js("document.querySelector('.tree-stats input').valueAsNumber"), 84);
+        await until("document.querySelector('.tree-diff')?.innerText.includes('84')", 'formatted preview');
+        await select(node);
+        await click('.tree-bulk');
+        await setVal('.tree-dialog [name=query]', '#' + node.graphId);
+        await setVal('.tree-dialog [name=value]', '2');
+        assert(await js("document.querySelector('.tree-apply').disabled"));
+        await click('.tree-preview');
+        await until("document.querySelector('.tree-apply:enabled') && document.querySelector('.tree-report').textContent.includes('84')", 'bulk preview');
+        if (lang === 'en') assert(!/[а-яё]/i.test(await js("document.querySelector('.tree-dialog').innerText")));
+        if (inspectLayout) await capture('bulk');
+        await setVal('.tree-dialog [name=value]', '2');
+        assert(await js("document.querySelector('.tree-apply').disabled"));
+        await click('.tree-preview');
+        await until("document.querySelector('.tree-apply:enabled')");
+        const scaled = await save('.tree-apply', 'bulk');
+        assert.equal(scaled.characterNodes[node.graphId].stats[0].value, 84);
+        await js(`(() => {
+          const transfer = new DataTransfer();
+          transfer.items.add(new File([patchText], patchFile, { type: 'application/json' }));
+          const picker = document.querySelector('.tree-files input');
+          picker.files = transfer.files;
+          picker.dispatchEvent(new Event('change'));
+        })()`);
+        await until("document.querySelector('.tree-dialog [name=mode]')");
+        await setVal('.tree-dialog [name=mode]', density === 'compact' ? 'replace' : 'merge', 'change');
+        await click('.tree-preview');
+        await until("document.querySelector('.tree-apply:enabled')");
+        const restored = await save('.tree-apply', 'import');
+        assert.equal(restored.characterNodes[node.graphId].stats[0].value, 42);
+      } else assert(!await js("document.querySelector('.tree-import,.tree-bulk')"));
+      await js("document.activeElement.blur(); document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', bubbles: true }))");
+      assert(!await js("document.querySelector('.tree-inspect .tree-meta')"));
+      await js("document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Slash', bubbles: true }))");
+      assert(await js("document.activeElement.matches('.tree-find input')"));
       assert.equal(graphCount(), count + 2, 'Cached trees across switches and writes');
       await click(guest ? '#pLangBtn' : '#langBtn');
       await ready('character');

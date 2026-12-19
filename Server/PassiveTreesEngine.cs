@@ -44,7 +44,8 @@ internal sealed class PassiveTreesEngine : IDisposable
             var character = Compile(config.CharacterNodes);
             var mastery = Compile(config.MasteryEffects);
             var atlas = Compile(config.AtlasNodes);
-            refresh = !Same(_last.CharacterNodes, config.CharacterNodes) || !Same(_last.MasteryEffects, config.MasteryEffects);
+            refresh = !Same(_last.CharacterNodes, config.CharacterNodes) || !Same(_last.MasteryEffects, config.MasteryEffects)
+                || !Same(_last.AtlasNodes, config.AtlasNodes);
             _last = config;
 
             // Each closure owns a new snapshot. The core keys its per-node caches by hook identity.

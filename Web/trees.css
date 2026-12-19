@@ -1,3 +1,4 @@
+:root { --tree-modified: color-mix(in srgb, var(--poe-gem) 72%, var(--white)); }
 /* Passive trees share the viewport between the map and a scrolling inspector. */
 main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
 #panelTrees .tree-view { height: max(430px, calc(100dvh - var(--bs-hdr-h, 96px) - 24px)); }
@@ -78,9 +79,56 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
   width: 10px;
   height: 10px;
   border-radius: var(--r-pill);
-  border: 2px solid var(--accent-hi);
+  border: 1px solid var(--muted);
 }
-.tree-key span + span::before { border: 2px dashed var(--danger-hi); }
+.tree-key span:nth-child(2)::before { border: 3px double var(--accent-hi); }
+.tree-key span:nth-child(3)::before {
+  border-radius: 0;
+  transform: rotate(45deg);
+  border-color: var(--poe-rare);
+  background: var(--poe-rare);
+  box-shadow: 0 0 7px var(--accent);
+}
+.tree-key span:nth-child(4)::before { border-color: var(--info); }
+.tree-key span:nth-child(5)::before { border: 2px solid var(--tree-modified); }
+.tree-key span:nth-child(6)::before { border: 2px dashed var(--danger-hi); }
+.tree-key span:nth-child(7)::before { background: var(--info); border-color: var(--info); }
+.tree-build, .tree-files, .tree-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+.tree-build { position: absolute; left: 12px; top: 12px; }
+.tree-build select { max-width: min(300px, 42vw); background-color: var(--surface-1); }
+.tree-build button[aria-pressed=true] { border-color: var(--info); color: var(--info); }
+.tree-files:not(:has(> button:not([hidden]))) { display: none; }
+.tree-files { margin-bottom: 12px; }
+.tree-files .btn, .tree-quick .btn { flex: 1; padding-inline: 6px; font-size: 12px; white-space: nowrap; }
+.tree-quick { margin-top: 8px; }
+.tree-side .tree-taken summary { color: var(--info); }
+.tree-stats span { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.tree-dialog {
+  width: min(610px, 92vw);
+  max-height: 88dvh;
+  padding: 20px;
+  color: var(--text);
+  background: var(--surface-1);
+  border: 1px solid var(--border-hi);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-modal);
+}
+.tree-dialog::backdrop { background: color-mix(in srgb, var(--surface-0) 76%, transparent); }
+.tree-dialog h3 { margin: 0; color: var(--accent-hi); }
+.tree-dialog form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.tree-dialog label, .tree-dialog p { font-size: 12px; color: var(--muted); }
+.tree-dialog input, .tree-dialog select { display: block; margin-top: 4px; width: 100%; }
+.tree-report:not(:empty) {
+  padding: 12px;
+  margin-top: 14px;
+  max-height: 24vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  background: var(--surface-0);
+  border-radius: var(--r-md);
+}
+.tree-report strong { color: var(--accent-hi); }
+.tree-report p { color: var(--text); margin: 8px 0 0; }
 .tree-tip { pointer-events: none; z-index: 1; padding: 12px; max-width: min(360px, 90%); white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5; }
 .tree-tip::first-line { color: var(--accent-hi); font-weight: 700; }
 .tree-message { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 14px; }
@@ -132,6 +180,9 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
 .tree-add input[type=search] { flex: 1; }
 .tree-actions { margin-top: 14px; flex-wrap: wrap; }
 .tree-actions .btn { flex: 1; white-space: nowrap; }
+@media (max-width: 1250px) {
+  .tree-key { max-width: calc(100% - 200px); flex-wrap: wrap; gap: 6px; }
+}
 @media (max-width: 900px) {
   .tree-body { grid-template-columns: 1fr; grid-template-rows: minmax(310px, 1fr) 300px; }
   .tree-view { min-height: 800px; }

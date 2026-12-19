@@ -179,6 +179,7 @@ async function main() {
               (p.request.method !== 'GET' || url.pathname === '/api/trees/stats/search'))
             errors.push('Guest mutation or stat search: ' + url);
           requestCounts.set(url.pathname, hits(url.pathname) + 1);
+          url.hostname = '127.0.0.2';
           url.port = String(basePort + Number(url.port) - 7075);
           if (url.pathname === '/api/gamba/config') {
             await respondJson(p.requestId, {
@@ -602,7 +603,7 @@ async function main() {
     await require('./verify-trees-browser.js')({ send, js, click, mouseClick, setVal, wait, until, hits, treeCalls, basePort });
     checkingTrees = false;
     requestCounts.clear();
-    const pobRes = await (await fetch('http://localhost:' + (basePort + 1) + '/api/portal/ladder/pob?name=SmokeExile')).json();
+    const pobRes = await (await fetch('http://127.0.0.2:' + (basePort + 1) + '/api/portal/ladder/pob?name=SmokeExile')).json();
     const pobCode = pobRes.code;
     assert(pobCode && pobCode.length > 40, 'Valid test PoB code must be served by fixture');
 

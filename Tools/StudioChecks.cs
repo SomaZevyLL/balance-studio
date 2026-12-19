@@ -3688,7 +3688,7 @@ internal static class StudioChecks
         using var engine = new PassiveTreesEngine(state, Console.WriteLine);
         async Task<JsonElement> Request(string route, object? body = null, int port = 7075, int status = 200)
         {
-            string url = $"http://localhost:{port}/api/trees/{route}";
+            string url = $"http://127.0.0.2:{port}/api/trees/{route}";
             using var response = body is null ? await http.GetAsync(url) : await http.PostAsync(url,
                 new StringContent(JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json"));
             string text = await response.Content.ReadAsStringAsync();
@@ -3747,6 +3747,80 @@ internal static class StudioChecks
         Check(state.Current.EffectiveTrees is { Count: 1, AtlasNodes.Count: 1 }, "Character reset includes mastery only");
         await Request("reset", new { tree = "all" });
         Check(state.Current.EffectiveTrees.IsEmpty, "All trees reset");
+        var catalog = PassiveTreesCatalogBridge.Shared;
+        var sample = catalog.Character.ById.Values.First(n => n.Kind == "normal" && !n.IsExpansion && !n.IsProxy &&
+            !n.IsJustIcon && n.VanillaStats is [{ Value: > 0 }]);
+        var map = catalog.Atlas.ById.Values.First(n => n.Kind == "normal" && !n.IsJustIcon);
+        var mastery = catalog.Character.ById.Values.First(n => n.MasteryGroup is int g && catalog.Character.ByHash[hash].GroupIds.Contains(g));
+        int neighbor = catalog.Character.Edges.First(e => e.Contains(sample.GraphId)).Single(id => id != sample.GraphId);
+        CharacterSaves.Write("PlayedHero", new CharacterSaves.Save([], Passives: [(ushort)sample.GraphId, (ushort)neighbor, (ushort)mastery.GraphId],
+            MasteryEffects: new() { [(ushort)mastery.GraphId] = (ushort)hash }, AtlasPassivePresets: [[], [(ushort)map.GraphId]]));
+        foreach (int port in new[] { 7075, 7076 })
+        {
+            var rows = (await Request("characters", port: port)).GetProperty("characters").EnumerateArray();
+            Check(rows.Any(r => r.GetProperty("name").GetString() == "PlayedHero" && r.EnumerateObject().Count() == 6), "Public character fields");
+            var overlay = await Request("character-overlay?account=DualAcc&name=PlayedHero", port: port);
+            Check(overlay.GetProperty("characterNodes").GetArrayLength() == 3 &&
+                overlay.GetProperty("masteryEffects")[0].GetUInt32() == hash &&
+                overlay.GetProperty("atlasNodes")[0].GetInt32() == map.GraphId, "Saved build and active Atlas preset");
+            await Request("character-overlay?account=Other&name=PlayedHero", port: port, status: 404);
+        }
+        var bulk = new { preview = true, tree = "character", kind = "normal", query = "#" + sample.GraphId,
+            operation = "multiply", value = 2m, rounding = "nearest", statId = sample.VanillaStats[0].StatId, previewToken = "" };
+        await Request("bulk", bulk, 7076, 403);
+        await Request("import", bulk, 7076, 403);
+        await Request("bulk", bulk with { preview = false }, status: 409);
+        async Task<JsonElement> Apply(string route, object request)
+        {
+            long beforeVersion = state.Version;
+            var top = editor.Revisions.ListSummaries().First().Id;
+            var dry = await Request(route, request);
+            Check(state.Version == beforeVersion && editor.Revisions.ListSummaries().First().Id == top &&
+                dry.GetProperty("affectedCount").GetInt32() > 0 && dry.GetProperty("examples").GetArrayLength() > 0,
+                "Preview does not write or record history");
+            var body = JsonSerializer.SerializeToNode(request)!;
+            body["preview"] = false;
+            body["previewToken"] = dry.GetProperty("previewToken").GetString();
+            var response = await Request(route, body);
+            var history = editor.Revisions.ListSummaries();
+            Check(state.Version == beforeVersion + 1 && history.First().Reason == route && history.Skip(1).First().Id == top &&
+                JsonElement.DeepEquals(response.GetProperty("config"), dry.GetProperty("config")), "Exactly one revision per apply");
+            return response;
+        }
+        var token = (await Request("bulk", bulk)).GetProperty("previewToken").GetString()!;
+        await Request("bulk", bulk with { preview = false, value = 3, previewToken = token }, status: 409);
+        await Request("bulk", bulk with { value = decimal.MaxValue }, status: 400);
+        var atlasTarget = catalog.Atlas.ById.Values.First(n => n.Kind == "notable" && n.AtlasGroup.HasValue && n.VanillaStats.Length > 0);
+        var filtered = await Request("bulk", new { preview = true, tree = "atlas", kind = "notable",
+            atlasGroup = atlasTarget.AtlasGroup, operation = "zero" });
+        Check(filtered.GetProperty("affectedCount").GetInt32() == catalog.Atlas.ById.Values.Count(n =>
+            n.Kind == "notable" && n.AtlasGroup == atlasTarget.AtlasGroup && n.VanillaStats.Length > 0 && !n.IsJustIcon && !n.IsProxy),
+            "Atlas center category inherited by local passives");
+        var scaled = await Apply("bulk", bulk);
+        await Request("bulk", bulk with { preview = false, previewToken = token }, status: 409);
+        Check(scaled.GetProperty("affectedCount").GetInt32() == 1 &&
+            state.Current.EffectiveTrees.CharacterNodes[sample.GraphId].Stats[0].Value == sample.VanillaStats[0].Value * 2, "Bulk scale");
+        await Apply("bulk", new { bulk.preview, bulk.tree, bulk.query, operation = "addStat", addStatId = "base_maximum_life", value = 15 });
+        Check(state.Current.EffectiveTrees.CharacterNodes[sample.GraphId].Stats.Last().Value == 15, "Bulk stat addition");
+        await Apply("bulk", bulk with { operation = "add", value = -1 });
+        await Apply("bulk", bulk with { operation = "zero" });
+        Check(state.Current.EffectiveTrees.CharacterNodes[sample.GraphId].Zeroed, "Bulk zero");
+        await Apply("bulk", bulk with { operation = "reset" });
+        Check(state.Current.EffectiveTrees.IsEmpty, "Bulk reset");
+        await Request("import", new { preview = true, mode = "replace", config = new { } }, status: 400);
+        await Request("import", new { preview = true, mode = "merge", config = new { unknown = 1 } }, status: 400);
+        var patch = new PassiveTreesConfig { MasteryEffects = new() { [hash] = new() { Zeroed = true } } };
+        var import = new { preview = true, mode = "replace", config = patch };
+        await Apply("import", import);
+        var overlayAfter = await Request("character-overlay?account=DualAcc&name=PlayedHero", port: 7076);
+        Check(overlayAfter.GetProperty("modifiedOverlapCount").GetInt32() == 1, "Mastery overlap");
+        await Apply("import", new { preview = true, mode = "merge", config = scaled.GetProperty("config") });
+        Check(state.Current.EffectiveTrees.Count == 2, "Merge keeps existing effects");
+        await Apply("import", import);
+        Check(state.Current.EffectiveTrees.Count == 1, "Replace removes omitted edits");
+        await Request("import", import with { config = new PassiveTreesConfig
+            { CharacterNodes = new() { [sample.GraphId] = new() { Stats = [new("invalid_stat_id", 5)] } } } }, status: 400);
+        await Request("reset", new { tree = "all" });
         Console.WriteLine("[OK] Passive trees HTTP 7075/7076, revisions, validation and guest restrictions.");
     }
 
@@ -3773,11 +3847,26 @@ internal static class StudioChecks
         var catalog = PassiveTreesCatalogBridge.Shared;
         var character = catalog.Character;
         var atlas = catalog.Atlas;
+        var legacyFormatter = StatDescriptionFormatter.Load();
+        Check(character.ById.Values.Any(n => n.AscendancyKey.HasValue && n.Kind == "notable") &&
+            character.ById.Values.Any(n => n.DescendancyKey.HasValue), "Branch keys independent of node kind");
+        string Describe(string statId, int value) => catalog.FormatStats([new(statId, value)]).Single().Text;
+        Check(Describe("base_maximum_life", 42) == "+42 to maximum Life" &&
+            Describe("base_chance_to_freeze_%", 75) == "75% chance to Freeze" &&
+            Describe("base_chance_to_freeze_%", 100) == "Always Freeze" &&
+            Describe("base_life_regeneration_rate_per_minute", 90).Contains("1.5 Life per second") &&
+            Describe("map_breach_splinters_drop_as_stones_permyriad", 125).Contains("1.25%"), "Signs, ranges and scaled values");
+        var pair = catalog.FormatStats([new("local_display_socketed_gems_maximum_added_fire_damage", 16),
+            new("local_display_socketed_gems_minimum_added_fire_damage", 7)]);
+        Check(pair.All(s => s.Text.Contains("7 to 16 Added Fire Damage")), "Compound description in reverse slot order");
+        var heart = atlas.ById.Values.Single(n => n.Name == "Heart of the Grove");
+        Check(heart.VanillaStats[0].Text.Contains("60%") && heart.VanillaStats[0].Text.Contains("Harvest Boss")
+            && heart.VanillaStats[1].Text.Contains("10%") && heart.VanillaStats[1].Text.Contains("Crop"), "Harvest descriptions");
         var passives = new PassiveTree();
         var maps = new AtlasPassives();
         Check(character.ById.Count > 2500 && atlas.ById.Count > 900 && character.ByHash.Count > 0 &&
             atlas.ByHash.Count == 0, "Separate real trees");
-        foreach (string kind in new[] { "normal", "notable", "keystone", "ascendancy", "descendancy", "mastery", "jewel", "classStart", "ascendancyStart" })
+        foreach (string kind in new[] { "normal", "notable", "keystone", "mastery", "jewel", "classStart", "ascendancyStart" })
             Check(character.ById.Values.Any(n => n.Kind == kind), "Character kind " + kind);
         foreach (var graph in new[] { character, atlas })
         {
@@ -3786,6 +3875,19 @@ internal static class StudioChecks
             Console.WriteLine($"[trees] {tree}: {graph.ById.Count} nodes, {graph.Edges.Length} edges, {graph.ByHash.Count} effects, {graph.Json.Length} bytes");
             Check(graph.Edges.All(e => e[0] < e[1] && graph.ById.ContainsKey(e[0]) && graph.ById.ContainsKey(e[1])) &&
                 graph.Edges.Select(e => (e[0], e[1])).Distinct().Count() == graph.Edges.Length, "Unique undirected edges");
+            var slots = graph.ById.Values.SelectMany(n => n.VanillaStats).Concat(graph.ByHash.Values.SelectMany(e => e.VanillaStats)).ToArray();
+            int raw = slots.Count(s => legacyFormatter.FormatSingleStat(s.StatId, s.Value) == null);
+            int now = slots.Count(s => s.Text.Contains('_'));
+            Console.WriteLine($"[trees] {tree} raw IDs {raw} -> {now} / {slots.Length}, links {graph.RawEdgeCount} -> {graph.Edges.Length}, gates {graph.Gates.Length}");
+            Check(now == 0, "No raw stat labels");
+            foreach (var edge in graph.Edges)
+            {
+                var a = graph.ById[edge[0]];
+                var b = graph.ById[edge[1]];
+                Check(a.AscendancyKey == b.AscendancyKey && a.DescendancyKey == b.DescendancyKey &&
+                    !(a.IsAtlasWormhole && b.IsAtlasWormhole) && new[] { a, b }.All(n => n.MasteryGroup == null &&
+                    !n.IsExpansion && !n.IsJustIcon && !n.IsProxy), "Only local regular edges");
+            }
             foreach (var node in graph.ById.Values)
             {
                 ushort id = checked((ushort)node.GraphId);
@@ -3797,7 +3899,8 @@ internal static class StudioChecks
             }
         }
         Check(atlas.Edges.All(edge => maps.Links[(ushort)edge[0]].Contains((ushort)edge[1])) &&
-            atlas.Edges.Length * 2 == maps.Links.Values.Sum(neighbours => neighbours.Count), "Atlas links match the core");
+            atlas.RawEdgeCount * 2 == maps.Links.Values.Sum(neighbours => neighbours.Count) &&
+            atlas.Gates.Length == 3 && atlas.Gates.All(e => e.All(id => atlas.ById[id].IsAtlasWormhole)), "Atlas links match the core");
         foreach (var e in character.ByHash.Values)
         {
             var effect = passives.FindEffect((int)e.Hash)!;
@@ -3811,7 +3914,12 @@ internal static class StudioChecks
         var history = new RevisionHistoryService(state, new AccessControl(Console.WriteLine), Console.WriteLine, "tree-history");
         state.ApplyProfile(vanilla, history);
         var nodes = new[] { "normal", "notable", "keystone", "ascendancy", "descendancy" }
-            .Select(kind => passives.Find((ushort)character.ById.Values.First(n => n.Kind == kind && n.VanillaStats.Length != 0).GraphId)!).ToArray();
+            .Select(kind => passives.Find((ushort)character.ById.Values.First(n => n.VanillaStats.Length != 0 && (kind switch
+            {
+                "ascendancy" => n.AscendancyKey.HasValue,
+                "descendancy" => n.DescendancyKey.HasValue,
+                _ => n.Kind == kind && n.AscendancyKey == null && n.DescendancyKey == null
+            })).GraphId)!).ToArray();
         var untouched = passives.Find((ushort)character.ById.Values.Last(n => n.Kind == "normal").GraphId)!;
         var map = maps.Find((ushort)atlas.ById.Values.First(n => n.VanillaStats.Length != 0).GraphId)!;
         var mastery = passives.FindEffect((int)character.ByHash.Values.First(e => e.VanillaStats.Length != 0).Hash)!;
@@ -6407,7 +6515,7 @@ internal static class StudioChecks
 
         using var listener = new System.Net.HttpListener();
         foreach (int p in new[] { qPort, qPort + 1 })
-            listener.Prefixes.Add($"http://localhost:{p}/");
+            listener.Prefixes.Add($"http://127.0.0.2:{p}/");
         listener.Start();
 
         var cts = new CancellationTokenSource();
@@ -6613,7 +6721,7 @@ internal static class StudioChecks
         {
             using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
 
-            string guestUrl = $"http://localhost:{qPort + 1}";
+            string guestUrl = $"http://127.0.0.2:{qPort + 1}";
             using var css = await http.GetAsync(guestUrl + "/patchnotes.css");
             var tag = css.Headers.ETag;
             Check(css.IsSuccessStatusCode && tag != null, "Static ETag");
@@ -6646,44 +6754,44 @@ internal static class StudioChecks
                 Fields = LootFilterEngine.Fields.Split() }));
             Measure("filter catalog", filterBytes);
             // 4. Live HTTP tests: Guest 7076 strictly read-only + 403 on revisions & mutations
-            Check((int)(await http.GetAsync($"http://localhost:{qPort + 1}/api/revisions")).StatusCode == 403, "Guest GET /api/revisions must return 403");
-            Check((int)(await http.PostAsync($"http://localhost:{qPort + 1}/api/revisions/restore", new System.Net.Http.StringContent("{\"id\":\"x\"}"))).StatusCode == 403, "Guest POST /api/revisions/restore must return 403");
+            Check((int)(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/revisions")).StatusCode == 403, "Guest GET /api/revisions must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/revisions/restore", new System.Net.Http.StringContent("{\"id\":\"x\"}"))).StatusCode == 403, "Guest POST /api/revisions/restore must return 403");
             foreach (string mutPath in new[] { "api/access/save", "api/cosmetics/save", "api/loot/save", "api/gem/save", "api/presets/import" })
             {
-                Check((int)(await http.PostAsync($"http://localhost:{qPort + 1}/{mutPath}", new System.Net.Http.StringContent("{}"))).StatusCode == 403, $"Guest POST /{mutPath} must return 403");
+                Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/{mutPath}", new System.Net.Http.StringContent("{}"))).StatusCode == 403, $"Guest POST /{mutPath} must return 403");
             }
-            Check((int)(await http.PutAsync($"http://localhost:{qPort + 1}/api/portal/summary", new System.Net.Http.StringContent("{}"))).StatusCode == 403, "Guest PUT must return 403");
+            Check((int)(await http.PutAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary", new System.Net.Http.StringContent("{}"))).StatusCode == 403, "Guest PUT must return 403");
 
             // 5. Live HTTP tests: Campaign QoL config returns ok:true, MTX sorting on 7075 and 7076
-            using (var qolDoc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/qol/config")))
+            using (var qolDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/qol/config")))
             {
                 Check(qolDoc.RootElement.TryGetProperty("ok", out var okProp) && okProp.GetBoolean(),
                     "GET /api/qol/config must return ok:true to prevent false request error toast");
             }
-            using (var admMtxDoc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/cosmetics/account?name=SmokeHero&limit=80")))
+            using (var admMtxDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/cosmetics/account?name=SmokeHero&limit=80")))
             {
                 var items = admMtxDoc.RootElement.GetProperty("items").EnumerateArray().ToArray();
                 Check(items.Length >= 50 && items.Take(50).All(x => !CosmeticsDropsEngine.IsUtilityCatalogItem(x.GetProperty("name").GetString(), x.GetProperty("kind").GetString())),
                     "Admin /api/cosmetics/account puts utility scrolls at the end");
             }
-            using (var admCosmCfg = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/cosmetics/config")))
+            using (var admCosmCfg = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/cosmetics/config")))
             {
                 var catEl = admCosmCfg.RootElement.GetProperty("catalog");
                 Check(catEl.GetProperty("petValues").GetArrayLength() >= 10
                     && catEl.GetProperty("petTierCounts").GetArrayLength() == 4,
                     "Admin /api/cosmetics/config exposes petValues and 4 petTierCounts");
             }
-            using (var admPetsT4 = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/cosmetics/account?name=SmokeHero&filter=pets&petTier=4&limit=40")))
+            using (var admPetsT4 = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/cosmetics/account?name=SmokeHero&filter=pets&petTier=4&limit=40")))
             {
                 var items = admPetsT4.RootElement.GetProperty("items").EnumerateArray().ToArray();
                 Check(items.Length >= 1 && items.All(x => x.GetProperty("isPet").GetBoolean() && x.GetProperty("petTier").GetInt32() == 4 && x.GetProperty("petTierName").GetString() == "Uber"),
                     "Admin /api/cosmetics/account petTier=4 filters strictly to Tier 4 pets");
             }
-            using (var admMtxSearchDoc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/cosmetics/account?name=SmokeHero&limit=40&q=Upgrade+Scroll")))
+            using (var admMtxSearchDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/cosmetics/account?name=SmokeHero&limit=40&q=Upgrade+Scroll")))
             {
                 Check(admMtxSearchDoc.RootElement.GetProperty("items").GetArrayLength() >= 1, "Admin MTX search still finds Upgrade Scroll");
             }
-            using (var guestCollDoc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort + 1}/api/portal/cosmetics/tracker?view=collection&account=SmokeHero")))
+            using (var guestCollDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/cosmetics/tracker?view=collection&account=SmokeHero")))
             {
                 var sourceConfig = qolState.Current.Cosmetics;
                 var collection = guestCollDoc.RootElement;
@@ -6713,7 +6821,7 @@ internal static class StudioChecks
                 Check(petTiers.Length == 4 && items.Any(x => x.GetProperty("isPet").GetBoolean() && x.GetProperty("petTier").GetInt32() == 4 && x.GetProperty("value").GetInt32() >= 450),
                     "Guest collection exposes petTiers 1..4 and petTier on pet items");
             }
-            using (var guestPage1Doc = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort + 1}/api/portal/cosmetics/tracker?account=SmokeHero&page=1")))
+            using (var guestPage1Doc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/cosmetics/tracker?account=SmokeHero&page=1")))
             {
                 var items = guestPage1Doc.RootElement.GetProperty("items").EnumerateArray().ToArray();
                 Check(items.Length == 60 && items.All(x => !CosmeticsDropsEngine.IsUtilityCatalogItem(x.GetProperty("name").GetString(), x.GetProperty("kind").GetString())),
@@ -6721,33 +6829,33 @@ internal static class StudioChecks
             }
 
             // 6. Live HTTP tests: Revisions record, path traversal 400, missing 404, restore + safety snapshot
-            using (var revInit = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/revisions")))
+            using (var revInit = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/revisions")))
             {
                 Check(revInit.RootElement.GetProperty("revisions").GetArrayLength() == 0, "Initially 0 revisions");
             }
-            var saveAccRes = await http.PostAsync($"http://localhost:{qPort}/api/access/save",
+            var saveAccRes = await http.PostAsync($"http://127.0.0.2:{qPort}/api/access/save",
                 new System.Net.Http.StringContent("{\"respecCommandAccess\":\"all\"}", System.Text.Encoding.UTF8, "application/json"));
             Check((int)saveAccRes.StatusCode == 200 && qolAccess.Current.RespecCommandAccess == "all", "Save RespecCommandAccess = all via HTTP");
 
-            using var revAfterSave = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/revisions"));
+            using var revAfterSave = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/revisions"));
             var revArr = revAfterSave.RootElement.GetProperty("revisions").EnumerateArray().ToArray();
             Check(revArr.Length == 2 && revArr[0].GetProperty("section").GetString() == "access" && revArr[1].GetProperty("reason").GetString() == "initial",
                 "Web save records baseline and new revision");
 
-            var badTravRes = await http.PostAsync($"http://localhost:{qPort}/api/revisions/restore",
+            var badTravRes = await http.PostAsync($"http://127.0.0.2:{qPort}/api/revisions/restore",
                 new System.Net.Http.StringContent("{\"id\":\"../evil\"}", System.Text.Encoding.UTF8, "application/json"));
             Check((int)badTravRes.StatusCode == 400, "HTTP restore rejects path traversal with 400");
 
-            var notFoundRes = await http.PostAsync($"http://localhost:{qPort}/api/revisions/restore",
+            var notFoundRes = await http.PostAsync($"http://127.0.0.2:{qPort}/api/revisions/restore",
                 new System.Net.Http.StringContent("{\"id\":\"rev_not_here_123\"}", System.Text.Encoding.UTF8, "application/json"));
             Check((int)notFoundRes.StatusCode == 404, "HTTP restore rejects missing id with 404");
 
             string baselineId = revArr[1].GetProperty("id").GetString()!;
-            var restoreRes = await http.PostAsync($"http://localhost:{qPort}/api/revisions/restore",
+            var restoreRes = await http.PostAsync($"http://127.0.0.2:{qPort}/api/revisions/restore",
                 new System.Net.Http.StringContent(JsonSerializer.Serialize(new { id = baselineId }), System.Text.Encoding.UTF8, "application/json"));
             Check((int)restoreRes.StatusCode == 200 && qolAccess.Current.RespecCommandAccess == "off", "HTTP restore reverts access config to baseline off");
 
-            using var revAfterRestore = JsonDocument.Parse(await http.GetStringAsync($"http://localhost:{qPort}/api/revisions"));
+            using var revAfterRestore = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/revisions"));
             var revRestArr = revAfterRestore.RootElement.GetProperty("revisions").EnumerateArray().ToArray();
             Check(revRestArr.Length == 3 && revRestArr[0].GetProperty("isSafety").GetBoolean() && revRestArr[0].GetProperty("reason").GetString() == "safety_before_restore",
                 "HTTP restore creates safety revision at index 0");
@@ -6773,9 +6881,9 @@ internal static class StudioChecks
                 }
             }
             Task<HttpResponseMessage> PostPreset(string action, int port, string? body = null) => http.PostAsync(
-                $"http://localhost:{port}/api/presets/{action}", new System.Net.Http.StringContent(
+                $"http://127.0.0.2:{port}/api/presets/{action}", new System.Net.Http.StringContent(
                     body ?? presetBody, System.Text.Encoding.UTF8, "application/json"));
-            var listed = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/presets?scope=uniques"));
+            var listed = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort}/api/presets?scope=uniques"));
             var listedArr = listed.GetProperty("presets").EnumerateArray().ToArray();
             var weakMeta = listedArr.Single(p => p.GetProperty("id").GetString() == presetId);
             var vanillaMeta = listedArr.Single(p => p.GetProperty("id").GetString() == vanillaPresetId);
@@ -6784,9 +6892,9 @@ internal static class StudioChecks
                 "Unique preset admin list exposes both built-in presets without overlay fields");
             using (var denied = await PostPreset("apply", qPort + 1))
                 Check((int)denied.StatusCode == 403, "Guest unique preset apply is forbidden");
-            var exported = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/presets/export?id={presetId}"));
+            var exported = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort}/api/presets/export?id={presetId}"));
             Check(exported.GetProperty("id").GetString() == presetId, "Built-in weak uniques preset exports cleanly (200)");
-            using (var badApply = await http.PostAsync($"http://localhost:{qPort}/api/presets/apply",
+            using (var badApply = await http.PostAsync($"http://127.0.0.2:{qPort}/api/presets/apply",
                 new System.Net.Http.StringContent("{bad", System.Text.Encoding.UTF8, "application/json")))
                 Check((int)badApply.StatusCode == 400, "Malformed JSON on /api/presets/apply returns 400");
 
@@ -6799,7 +6907,7 @@ internal static class StudioChecks
 
             // Check /api/unique detail payload exposes real buffed values directly + editing 1 stat preserves other buffs.
             string presetItemKey = qolUniquePreset.Data.Uniques!.Keys.Skip(1).First(k => qolUniquePreset.Data.Uniques[k].ExplicitRanges.Count >= 2);
-            var detailActive = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/unique?key={Uri.EscapeDataString(presetItemKey)}"));
+            var detailActive = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort}/api/unique?key={Uri.EscapeDataString(presetItemKey)}"));
             var detailMeta = detailActive.GetProperty("unique");
             Check(detailMeta.GetProperty("modified").GetBoolean()
                 && !detailMeta.TryGetProperty("manualModified", out _)
@@ -6834,7 +6942,7 @@ internal static class StudioChecks
             Check(drawbackKey is not null, "Weak unique preset includes at least one LowerIsBetter drawback stat");
             if (drawbackKey is not null)
             {
-                var drawbackDetail = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/unique?key={Uri.EscapeDataString(drawbackKey)}"));
+                var drawbackDetail = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort}/api/unique?key={Uri.EscapeDataString(drawbackKey)}"));
                 var drawbackStat = drawbackDetail.GetProperty("explicits").EnumerateArray()
                     .SelectMany(l => l.GetProperty("stats").EnumerateArray())
                     .First(s => s.GetProperty("lowerIsBetter").GetBoolean()
@@ -6858,7 +6966,7 @@ internal static class StudioChecks
                 addedImplicits = new[] { new { modId = sampleAddModId, ranges = Array.Empty<object>() } },
                 addedExplicits = new[] { new { modId = sampleAddModId, ranges = Array.Empty<object>() } }
             };
-            var compositeSaved = await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/unique/save",
+            var compositeSaved = await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/unique/save",
                 new System.Net.Http.StringContent(JsonSerializer.Serialize(new { key = presetItemKey, @override = compositeOv }),
                     System.Text.Encoding.UTF8, "application/json")));
             var compDetail = compositeSaved.GetProperty("detail");
@@ -6876,14 +6984,14 @@ internal static class StudioChecks
 
             // Restore presetItemKey to its preset state before continuing preset tests
             var restorePresetOv = qolUniquePreset.Data.Uniques![presetItemKey];
-            await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/unique/save",
+            await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/unique/save",
                 new System.Net.Http.StringContent(JsonSerializer.Serialize(new { key = presetItemKey, @override = restorePresetOv }),
                     System.Text.Encoding.UTF8, "application/json")));
 
             var targetOv = qolState.Current.UniquesByKey[presetItemKey];
             var firstStat = targetOv.ExplicitRanges[0];
             var editedRanges = targetOv.ExplicitRanges.Select((r, idx) => idx == 0 ? new { modIndex = r.ModIndex, stat = r.Stat, min = r.Min, max = r.Max + 1 } : new { modIndex = r.ModIndex, stat = r.Stat, min = r.Min, max = r.Max }).ToArray();
-            var saveSingleStat = await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/unique/save",
+            var saveSingleStat = await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/unique/save",
                 new System.Net.Http.StringContent(JsonSerializer.Serialize(new { key = presetItemKey, @override = new { explicitRanges = editedRanges } }),
                     System.Text.Encoding.UTF8, "application/json")));
             Check(saveSingleStat.GetProperty("modified").GetBoolean()
@@ -6892,7 +7000,7 @@ internal static class StudioChecks
                 && qolState.Current.UniquesByKey[presetItemKey].ExplicitRanges.Skip(1).SequenceEqual(targetOv.ExplicitRanges.Skip(1)),
                 "HTTP /api/unique/save editing 1 stat preserves all other preset buffs on that item");
 
-            var resetSingle = await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/unique/reset",
+            var resetSingle = await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/unique/reset",
                 new System.Net.Http.StringContent(JsonSerializer.Serialize(new { key = presetItemKey }),
                     System.Text.Encoding.UTF8, "application/json")));
             Check(!resetSingle.GetProperty("modified").GetBoolean()
@@ -6901,7 +7009,7 @@ internal static class StudioChecks
 
             foreach (string lang in new[] { "ru", "en" })
             {
-                var actualNotes = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort + 1}/api/portal/patchnotes?lang={lang}"));
+                var actualNotes = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/portal/patchnotes?lang={lang}"));
                 var currentNotes = qolServer.OnlineNotes(lang == "ru");
                 Check(!ReferenceEquals(cachedNotes, currentNotes) && ReferenceEquals(currentNotes, qolServer.OnlineNotes(lang == "ru")), "Patch cache invalidation and reuse");
                 Measure("patch legacy " + lang, JsonBytes(currentNotes.ExportCopy()));
@@ -6913,10 +7021,10 @@ internal static class StudioChecks
             }
 
             // Revision restore rolls back applied preset and restores pre-preset manual state.
-            var revBeforeRestore = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/revisions"));
+            var revBeforeRestore = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort}/api/revisions"));
             string prePresetRevId = revBeforeRestore.GetProperty("revisions").EnumerateArray()
                 .First(r => r.GetProperty("reason").GetString() is not ("preset_apply" or "save" or "reset")).GetProperty("id").GetString()!;
-            await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/revisions/restore",
+            await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/revisions/restore",
                 new System.Net.Http.StringContent(JsonSerializer.Serialize(new { id = prePresetRevId }), System.Text.Encoding.UTF8, "application/json")));
             Check(qolState.Current.UniquesByKey.Count <= 1, "HTTP revision restore rolls back applied unique preset");
 
@@ -6926,15 +7034,15 @@ internal static class StudioChecks
             await ReadPresetJson(await PostPreset("apply", qPort, vanillaBody));
             Check(qolState.Current.UniquesByKey.Count == 0,
                 "Vanilla unique preset HTTP apply clears all unique overrides");
-            var notesAfterClear = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort + 1}/api/portal/patchnotes?lang=en&fixture=actual"));
+            var notesAfterClear = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/portal/patchnotes?lang=en&fixture=actual"));
             Check(!notesAfterClear.GetRawText().Contains("Active preset"), "Guest actual API has no unique preset after vanilla reset");
 
             async Task<JsonElement> ProfilePost(string path, string id) =>
-                await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/{path}",
+                await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/{path}",
                     new System.Net.Http.StringContent(JsonSerializer.Serialize(new { id }), System.Text.Encoding.UTF8, "application/json")));
             async Task<string?> FilterVersion() => (await ReadPresetJson(await http.GetAsync(
-                $"http://localhost:{qPort}/api/filter/version"))).GetProperty("version").GetString();
-            using (var denied = await http.PostAsync($"http://localhost:{qPort + 1}/api/profiles/apply",
+                $"http://127.0.0.2:{qPort}/api/filter/version"))).GetProperty("version").GetString();
+            using (var denied = await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/profiles/apply",
                 new System.Net.Http.StringContent("""{"id":"turbo"}""")))
                 Check((int)denied.StatusCode == 403, "Guest cannot apply league profile");
             using (var denied = await PostPreset("save", qPort, """{"scope":"all","name":"x","overwriteId":"TURBO"}"""))
@@ -6952,7 +7060,7 @@ internal static class StudioChecks
             Check(safety.GetProperty("isSafety").GetBoolean() && oldVersion != turboVersion
                 && !ReferenceEquals(oldNotes, qolServer.OnlineNotes(false)), "Profile safety and cache refresh");
             qolState.ReloadAllFromDisk();
-            var catalog = (await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/profiles")))
+            var catalog = (await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort}/api/profiles")))
                 .GetProperty("profiles").EnumerateArray().ToArray();
             Check(catalog.Length == 5 && catalog.All(p => p.GetProperty("builtIn").GetBoolean())
                 && catalog.Single(p => p.GetProperty("matches").GetBoolean()).GetProperty("id").GetString() == "turbo",
@@ -6970,7 +7078,7 @@ internal static class StudioChecks
             Check(JsonElement.DeepEquals(original, JsonSerializer.SerializeToElement(qolState.Current)), "Exact profile rollback");
             Console.WriteLine("[OK] League profiles on 7075/7076, safety, cache refresh and rollback.");
 
-            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1" || Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1")
                 await PassiveTreesHttp(http, qolServer, qolState);
 
             // The general change-navigator scenario below expects its own clean, access-only baseline.

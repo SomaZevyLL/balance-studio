@@ -24,7 +24,13 @@ public sealed partial class WebEditorServer
 
     async Task<bool> TryHandlePublicTreesAsync(HttpListenerContext ctx, string method, string path)
     {
-        if (method != "GET" || path is not ("/api/trees/config" or "/api/trees/graph")) return false;
+        if (method != "GET") return false;
+        if (path is "/api/trees/characters" or "/api/trees/character-overlay")
+        {
+            await TreeCharactersAsync(ctx, path == "/api/trees/characters");
+            return true;
+        }
+        if (path is not ("/api/trees/config" or "/api/trees/graph")) return false;
         if (path == "/api/trees/graph")
         {
             var tree = ctx.Request.QueryString["tree"];
@@ -40,18 +46,84 @@ public sealed partial class WebEditorServer
         else
         {
             var config = _state.Current.EffectiveTrees;
-            var vanilla = new
-            {
-                characterNodes = config.CharacterNodes.Keys.ToDictionary(id => id,
-                    id => PassiveTreesCatalogBridge.Shared.Character.ById[id].VanillaStats),
-                masteryEffects = config.MasteryEffects.Keys.ToDictionary(hash => hash,
-                    hash => PassiveTreesCatalogBridge.Shared.Character.ByHash[hash].VanillaStats),
-                atlasNodes = config.AtlasNodes.Keys.ToDictionary(id => id,
-                    id => PassiveTreesCatalogBridge.Shared.Atlas.ById[id].VanillaStats)
-            };
-            await WriteJsonAsync(ctx, 200, new { ok = true, config, vanilla });
+            await WriteJsonAsync(ctx, 200, new { ok = true, config, vanilla = TreeVanilla(config), formatted = TreeFormatted(config) });
         }
         return true;
+    }
+
+    static object TreeVanilla(PassiveTreesConfig config)
+    {
+        var catalog = PassiveTreesCatalogBridge.Shared;
+        return new
+        {
+            characterNodes = config.CharacterNodes.Keys.ToDictionary(id => id, id => catalog.Character.ById[id].VanillaStats),
+            masteryEffects = config.MasteryEffects.Keys.ToDictionary(id => id, id => catalog.Character.ByHash[id].VanillaStats),
+            atlasNodes = config.AtlasNodes.Keys.ToDictionary(id => id, id => catalog.Atlas.ById[id].VanillaStats)
+        };
+    }
+
+    static object TreeFormatted(PassiveTreesConfig config)
+    {
+        var catalog = PassiveTreesCatalogBridge.Shared;
+        return new
+        {
+            characterNodes = config.CharacterNodes.ToDictionary(p => p.Key, p => catalog.FormatStats(p.Value.Stats)),
+            masteryEffects = config.MasteryEffects.ToDictionary(p => p.Key, p => catalog.FormatStats(p.Value.Stats)),
+            atlasNodes = config.AtlasNodes.ToDictionary(p => p.Key, p => catalog.FormatStats(p.Value.Stats))
+        };
+    }
+
+    async Task TreeCharactersAsync(HttpListenerContext ctx, bool list)
+    {
+        var rows = _ladderService.BuildAllRows();
+        if (list)
+        {
+            await WriteJsonAsync(ctx, 200, new
+            {
+                ok = true,
+                characters = rows.Select(r => new { r.Account, r.Name, r.League, r.Level, r.ClassName, r.AscendancyName })
+            });
+            return;
+        }
+        var query = ctx.Request.QueryString;
+        var row = rows.FirstOrDefault(r => r.Name.Equals(query["name"], StringComparison.OrdinalIgnoreCase) &&
+            r.Account.Equals(query["account"], StringComparison.OrdinalIgnoreCase));
+        if (row == null || CharacterSaves.Load(row.Name) is not { } save)
+        {
+            await TreeError(ctx, 404, "unknown_character", "Персонаж не найден", "Character not found");
+            return;
+        }
+
+        var catalog = PassiveTreesCatalogBridge.Shared;
+        var characterNodes = (save.Passives ?? []).Concat(save.MainAscendancy?.Allocated ?? [])
+            .Concat(save.DescendancyNodes ?? []).Select(id => (int)id).Where(catalog.Character.ById.ContainsKey).ToHashSet();
+        var masteryByNode = (save.MasteryEffects ?? []).Where(p => characterNodes.Contains(p.Key) &&
+            catalog.Character.ByHash.TryGetValue(p.Value, out var effect) &&
+            catalog.Character.ById[p.Key].MasteryGroup is int group && effect.GroupIds.Contains(group))
+            .ToDictionary(p => p.Key, p => p.Value);
+
+        // The shared league stash supersedes legacy character presets. Never combine different presets.
+        var data = Saves.LoadStash(AccountStash.Key(row.Account, row.League))?.ModuleData;
+        Game.SavedAccountAtlasPassives? shared = null;
+        if (data?.GetValueOrDefault(Game.AtlasPassivesKey) is { } json)
+        {
+            try { shared = JsonSerializer.Deserialize<Game.SavedAccountAtlasPassives>(json); }
+            catch (JsonException) { /* Fall back to the character save. */ }
+        }
+        var presets = shared?.Presets is { Count: > 0 } ? shared.Presets : save.AtlasPassivePresets ?? [];
+        string? active = (shared?.Presets is { Count: > 0 } ? data : save.ModuleData)?.GetValueOrDefault(Game.AtlasActiveKey);
+        if (!int.TryParse(active, out int index) || index < 0 || index >= presets.Count)
+            index = presets.FindIndex(p => p is { Count: > 0 });
+        var atlasNodes = (index < 0 ? [] : presets[index] ?? []).Select(id => (int)id)
+            .Where(catalog.Atlas.ById.ContainsKey).ToHashSet();
+        var config = _state.Current.EffectiveTrees;
+        int modifiedOverlapCount = characterNodes.Count(id => config.CharacterNodes.ContainsKey(id) ||
+            masteryByNode.TryGetValue((ushort)id, out ushort hash) && config.MasteryEffects.ContainsKey(hash))
+            + atlasNodes.Count(config.AtlasNodes.ContainsKey);
+        await WriteJsonAsync(ctx, 200, new
+        {
+            ok = true, characterNodes, masteryEffects = masteryByNode.Values.Distinct(), masteryByNode, atlasNodes, modifiedOverlapCount
+        });
     }
 
     async Task HandleTreesAdminAsync(HttpListenerContext ctx, string method, string path)
@@ -62,6 +134,11 @@ public sealed partial class WebEditorServer
             return;
         }
         var catalog = PassiveTreesCatalogBridge.Shared;
+        if (method == "POST" && path is "/api/trees/bulk" or "/api/trees/import" or "/api/trees/format")
+        {
+            await TreeBatchAsync(ctx, path);
+            return;
+        }
         if (method == "GET" && path == "/api/trees/stats/search")
         {
             var query = ctx.Request.QueryString;
