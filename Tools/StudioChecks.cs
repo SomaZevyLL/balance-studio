@@ -2847,6 +2847,55 @@ internal static class StudioChecks
     static void CheckLootFilterBaseTypes(string root, UniqueCatalogBridge unique)
     {
         var table = GameServer.Core.ClientTables.Table("BaseItemTypes");
+        var names = new Dictionary<string, string>();
+        for (int i = 0; i < table.Count; i++)
+            if (table[i].TextOrNull("Id") is string key && table[i].TextOrNull("Name") is string name)
+                names[key] = name;
+        Check(BuiltInLeagueProfiles.All.Select(p => p.Id).Distinct().Count() == 5, "League profile IDs");
+        foreach (var profile in BuiltInLeagueProfiles.All)
+        {
+            var snap = profile.Build();
+            bool stock = profile.Id == "vanilla";
+            Check((RevisionHistoryService.CountActiveEdits(snap) == 0) == stock, profile.Id + " edits");
+            var expected = new Dictionary<string, double>
+            {
+                ["Divine Orb"] = profile.Divine, ["Fracturing Orb"] = profile.Fracture,
+                ["Sacred Orb"] = profile.Fracture, ["Mirror of Kalandra"] = profile.Mirror,
+                ["Hinekora's Lock"] = profile.Mirror,
+            };
+            Check(snap.Loot.ItemWeights.Count == expected.Values.Count(v => v > 1)
+                && snap.Loot.ItemWeights.All(kv => names.TryGetValue(kv.Key, out var n)
+                    && expected.TryGetValue(n, out var factor) && factor == kv.Value), profile.Id + " currency IDs");
+            Check(snap.Loot.UniqueWeights.Count == 0 && snap.Loot.TierBoosts.RareUniques.Multiplier == profile.Rare
+                && !snap.Gamba.Chance.UseLootWeights && !snap.Gamba.Ancient.UseLootWeights
+                && snap.Gamba.Chance.UniqueWeights.Count + snap.Gamba.Ancient.UniqueWeights.Count + snap.Gamba.Voidborn.UniqueWeights.Count == 0
+                && snap.Gamba.Chance.BaseUniqueChancePct == profile.Chance
+                && snap.Gamba.Chance.RareUniques.Multiplier == profile.Gamble
+                && snap.Gamba.Ancient.RareUniques.Multiplier == profile.Gamble, profile.Id + " independent weights");
+            Check(snap.Loot.Global.Quantity == profile.IIQ && snap.Loot.Global.Rarity == profile.IIR
+                && snap.Loot.Global.Gold == profile.Gold && snap.Loot.Chests.ChestMultiplier == profile.Chest
+                && snap.Exciting.WellRolled.RerollCount == profile.Rolls
+                && snap.Affliction.InRange && snap.FastCampaign.InRange
+                && (stock || (snap.Affliction.ForestChancePct == profile.Forest && snap.Leagues.Values.Count == 3
+                    && snap.Leagues.Values.Values.All(v => v == profile.Wisps)
+                    && snap.FastCampaign.Experience == profile.Xp && snap.FastCampaign.Speed == profile.Speed
+                    && snap.Difficulty.Monsters.GlobalHpMultiplier == 1 + profile.Hp / 100d
+                    && snap.Difficulty.Monsters.GlobalDamageMultiplier == 1 + profile.Damage / 100d)), profile.Id + " normalized metrics");
+            Check(snap.Gamba.Voidborn.Enabled == (profile.Id is "turbo" or "sandbox")
+                && snap.Gamba.Voidborn.RareUniques.Multiplier == profile.Gamble
+                && (snap.Loot.MonsterProfiles.GetValueOrDefault("uber_boss")?.Quantity ?? 1) == profile.Uber
+                && (profile.Id != "sandbox" || (snap.Crafting.Pools is { Enabled: true, HighTierWeightMultiplier: 10 }
+                    && snap.Crafting.Synthesis is { Enabled: true, Weight1Implicit: 10, Weight2Implicits: 30, Weight3Implicits: 60 })),
+                profile.Id + " Voidborn, uber and crafting");
+            foreach (bool ru in new[] { true, false })
+            {
+                var notes = new PatchNotes(ru, "Test", 1, Path.Combine(root, "Mods/Binaries/balance-studio/Web"));
+                notes.Build(snap, new AccessConfig());
+                Check((notes.Sections.Count == 0) == stock && (stock || notes.Text.Contains("Gold") || ru)
+                    && (stock || notes.Text.Any(c => c is >= 'А' and <= 'я') == ru), profile.Id + " localized notes " + ru);
+            }
+        }
+        Console.WriteLine("[OK] League profiles, real currency IDs and localized notes.");
         var valid = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < table.Count; i++)
         {
@@ -4997,7 +5046,7 @@ internal static class StudioChecks
         using var ladderQ = new LadderService(qolState, campaignQ, telemetryQ,
             new ChallengesEngine(qolState, telemetryQ, qolCosmetics, unique, Console.WriteLine),
             new BuildSnapshotService(unique.Formatter, Console.WriteLine), Console.WriteLine);
-        int qPort = Random.Shared.Next(33000, 48000);
+        const int qPort = 7075;
         var ctor = typeof(WebEditorServer).GetConstructors().Single();
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
         {
@@ -5591,6 +5640,47 @@ internal static class StudioChecks
                 "Vanilla unique preset HTTP apply clears all unique overrides");
             var notesAfterClear = await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort + 1}/api/portal/patchnotes?lang=en&fixture=actual"));
             Check(!notesAfterClear.GetRawText().Contains("Active preset"), "Guest actual API has no unique preset after vanilla reset");
+
+            async Task<JsonElement> ProfilePost(string path, string id) =>
+                await ReadPresetJson(await http.PostAsync($"http://localhost:{qPort}/api/{path}",
+                    new System.Net.Http.StringContent(JsonSerializer.Serialize(new { id }), System.Text.Encoding.UTF8, "application/json")));
+            async Task<string?> FilterVersion() => (await ReadPresetJson(await http.GetAsync(
+                $"http://localhost:{qPort}/api/filter/version"))).GetProperty("version").GetString();
+            using (var denied = await http.PostAsync($"http://localhost:{qPort + 1}/api/profiles/apply",
+                new System.Net.Http.StringContent("""{"id":"turbo"}""")))
+                Check((int)denied.StatusCode == 403, "Guest cannot apply league profile");
+            using (var denied = await PostPreset("save", qPort, """{"scope":"all","name":"x","overwriteId":"TURBO"}"""))
+                Check((int)denied.StatusCode == 400, "Cannot overwrite league profile");
+            using (var denied = await PostPreset("delete", qPort, """{"id":"turbo"}"""))
+                Check((int)denied.StatusCode == 400, "Cannot delete league profile");
+
+            qolState.SetUniqueOverride(expectedManualKey, new() { RequiredLevel = 38 });
+            var original = JsonSerializer.SerializeToElement(qolState.Current);
+            var oldVersion = await FilterVersion();
+            var oldNotes = qolServer.OnlineNotes(false);
+            var appliedProfile = await ProfilePost("profiles/apply", "turbo");
+            var safety = appliedProfile.GetProperty("safetyRevision");
+            var turboVersion = await FilterVersion();
+            Check(safety.GetProperty("isSafety").GetBoolean() && oldVersion != turboVersion
+                && !ReferenceEquals(oldNotes, qolServer.OnlineNotes(false)), "Profile safety and cache refresh");
+            qolState.ReloadAllFromDisk();
+            var catalog = (await ReadPresetJson(await http.GetAsync($"http://localhost:{qPort}/api/profiles")))
+                .GetProperty("profiles").EnumerateArray().ToArray();
+            Check(catalog.Length == 5 && catalog.All(p => p.GetProperty("builtIn").GetBoolean())
+                && catalog.Single(p => p.GetProperty("matches").GetBoolean()).GetProperty("id").GetString() == "turbo",
+                "Persisted league profile matches");
+            foreach (string id in new[] { "ssf-plus", "endgame-challenge", "sandbox", "vanilla" })
+            {
+                await ProfilePost("profiles/apply", id);
+                qolState.ReloadAllFromDisk();
+                Check(JsonElement.DeepEquals(JsonSerializer.SerializeToElement(BuiltInLeagueProfiles.Find(id)!.Build()),
+                    JsonSerializer.SerializeToElement(qolState.Current)), id + " round trip");
+            }
+            Check(RevisionHistoryService.CountActiveEdits(qolState.Current) == 0 && await FilterVersion() != turboVersion,
+                "HTTP vanilla clears balance and invalidates filter");
+            await ProfilePost("revisions/restore", safety.GetProperty("id").GetString()!);
+            Check(JsonElement.DeepEquals(original, JsonSerializer.SerializeToElement(qolState.Current)), "Exact profile rollback");
+            Console.WriteLine("[OK] League profiles on 7075/7076, safety, cache refresh and rollback.");
 
             // The general change-navigator scenario below expects its own clean, access-only baseline.
             qolState.SetUniqueOverride(expectedManualKey, null);

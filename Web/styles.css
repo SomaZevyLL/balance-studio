@@ -6004,6 +6004,27 @@ body[data-density="compact"] #panelLeagues .lg-param {
   color: var(--muted);
   line-height: 1.45;
 }
+.lp-builtins {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 8px;
+}
+.lp-builtin {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border-hi);
+  border-radius: var(--r-md);
+  background: var(--surface-0);
+}
+.lp-builtin.is-current {
+  border-color: var(--accent);
+}
+.lp-builtin .lp-card-desc {
+  flex: 1;
+  line-height: 1.45;
+}
 .lp-create-card {
   display: flex;
   flex-direction: column;

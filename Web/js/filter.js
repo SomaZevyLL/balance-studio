@@ -504,6 +504,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
       } finally {busy=false;}
     }
     const timer=setInterval(refreshCatalog,1000);
+    document.addEventListener('bs-profile-applied',refreshCatalog,{signal});
     signal?.addEventListener('abort',()=>clearInterval(timer),{once:true});
     document.addEventListener('visibilitychange',refreshCatalog,{signal});
   });

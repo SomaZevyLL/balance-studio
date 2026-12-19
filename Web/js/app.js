@@ -136,6 +136,9 @@ const I18N = {
     pLeagueEmptyTitle: 'Сохранённых профилей лиги пока нет',
     pLeagueEmptySub: 'Создайте снимок текущих настроек выше или импортируйте готовый JSON-профиль.',
     pLeagueSavedTitle: 'Сохранённые профили',
+    pBuiltinTitle: 'Встроенные профили лиги',
+    pBuiltinMatch: 'Совпадает',
+    pBuiltinConfirm: name => `Применить «${name}» ко всем разделам баланса? Перед заменой текущая конфигурация автоматически сохранится в истории ревизий.`,
     pLeagueSections: n => `Разделов: ${n}`,
     pLeagueAllSections: 'Все разделы',
     pLeagueExportJson: 'JSON',
@@ -451,6 +454,9 @@ const I18N = {
     pLeagueEmptyTitle: 'No saved league profiles yet',
     pLeagueEmptySub: 'Save a snapshot of your current server settings above or import a JSON profile.',
     pLeagueSavedTitle: 'Saved Profiles',
+    pBuiltinTitle: 'Built-in League Profiles',
+    pBuiltinMatch: 'Matches',
+    pBuiltinConfirm: name => `Apply “${name}” to all balance sections? Your current configuration will be saved automatically in revision history before replacement.`,
     pLeagueSections: n => `Sections: ${n}`,
     pLeagueAllSections: 'All sections',
     pLeagueExportJson: 'JSON',
@@ -742,7 +748,7 @@ let studioSignal = bsView('gems');
 async function apiRequest(url, options, isCurrent = () => true) {
   // Header, authentication and initial gem data belong to the whole studio.
   const read = (options?.method || 'GET').toUpperCase() === 'GET';
-  const globalRead = /^\/api\/(?:auth|changes|gems|presets)(?:[/?]|$)/.test(url);
+  const globalRead = /^\/api\/(?:auth|changes|gems|presets|profiles)(?:[/?]|$)/.test(url);
   const signal = read ? options?.signal || (!globalRead && studioSignal) : null;
   if (signal) options = { ...options, signal };
   let response, data;
@@ -1548,8 +1554,11 @@ async function hydrateLeagueProfileSections(presets) {
   }));
 }
 
+let builtInProfiles = [];
+
 async function openLeagueProfilesModal() {
-  await loadPresetsForScope('all');
+  const [result] = await Promise.all([apiRequest('/api/profiles'), loadPresetsForScope('all')]);
+  builtInProfiles = result.ok ? result.data.profiles : [];
   renderLeagueProfilesModal();
   $('presetModal').classList.remove('hidden');
   hydrateLeagueProfileSections(presetsByScope.all || []);
@@ -1598,6 +1607,17 @@ function renderLeagueProfilesModal() {
         <span>${esc(t.pLeagueHlp)}</span>
         <span class="badge">${esc(t.pLeagueCurrentChanges(totalChanges))}</span>
       </div>
+      ${builtInProfiles.length ? `
+        <div class="lp-sec-hdr">${esc(t.pBuiltinTitle)}</div>
+        <div class="lp-builtins">${builtInProfiles.map(p => `
+          <div class="lp-builtin${p.matches ? ' is-current' : ''}">
+            <strong>${esc(presetDisplayName(p))}</strong>
+            <div class="lp-card-desc">${esc(presetDisplayDesc(p))}</div>
+            <div class="lp-card-actions">
+              <button type="button" class="btn sm primary" data-profile="${esc(p.id)}">${esc(t.pApply)}</button>
+              ${p.matches ? `<span class="badge-builtin">${esc(t.pBuiltinMatch)}</span>` : ''}
+            </div>
+          </div>`).join('')}</div>` : ''}
       <div class="lp-create-card">
         <div class="lp-create-hdr">
           <strong>${esc(t.pLeagueCreateTitle)}</strong>
@@ -1617,6 +1637,27 @@ function renderLeagueProfilesModal() {
     </div>`;
 
   const body = $('presetModalBody');
+  body.querySelectorAll('[data-profile]').forEach(btn => btn.onclick = async () => {
+    const profile = builtInProfiles.find(p => p.id === btn.dataset.profile);
+    if (!profile || !(await bsConfirm(T().pBuiltinConfirm(presetDisplayName(profile))))) return;
+    if (!(await studioNav.confirmPreset('all'))) return;
+    const buttons = body.querySelectorAll('button');
+    buttons.forEach(b => b.disabled = true);
+    try {
+      const result = await apiRequest('/api/profiles/apply', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: profile.id })
+      });
+      if (!result.ok) return;
+      closePresetModal();
+      document.dispatchEvent(new Event('bs-profile-applied'));
+      await Promise.all([reloadTabsAfterPreset('all'), refreshStudioChanges(),
+        typeof accessLoaded !== 'undefined' && accessLoaded ? loadRevisions() : null]);
+      toast(T().pToastApplied(presetDisplayName(profile)), 'ok');
+    } finally {
+      buttons.forEach(b => b.disabled = false);
+    }
+  });
   const createBtn = $('btnLpCreate');
   if (createBtn) {
     createBtn.onclick = async () => {

@@ -1550,7 +1550,7 @@ public sealed class BalanceStudioState
         return new IdolModOverride { Disabled = m.Disabled, Ranges = ranges };
     }
 
-    static IdolBalanceConfig NormalizeIdols(IdolBalanceConfig? cfg)
+    internal static IdolBalanceConfig NormalizeIdols(IdolBalanceConfig? cfg)
     {
         cfg ??= new IdolBalanceConfig();
         var ms = cfg.MapScaling ?? new IdolMapScalingConfig();
@@ -1805,7 +1805,7 @@ public sealed class BalanceStudioState
         }
     }
 
-    static LeagueMechanicsConfig NormalizeLeagues(LeagueMechanicsConfig? cfg)
+    internal static LeagueMechanicsConfig NormalizeLeagues(LeagueMechanicsConfig? cfg)
     {
         cfg ??= new LeagueMechanicsConfig();
         var cleanVals = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -1955,7 +1955,7 @@ public sealed class BalanceStudioState
         }
     }
 
-    static DifficultyCampaignConfig NormalizeDifficulty(DifficultyCampaignConfig? cfg)
+    internal static DifficultyCampaignConfig NormalizeDifficulty(DifficultyCampaignConfig? cfg)
     {
         if (cfg is null) return new DifficultyCampaignConfig();
 
@@ -2489,6 +2489,48 @@ public sealed class BalanceStudioState
             _log($"failed to load {ConvenienceFilePath}: {ex.Message}");
             return new ConvenienceConfig();
         }
+    }
+
+    internal object SaveLock => _saveLock;
+
+    internal RevisionSummary ApplyProfile(BalanceSnapshot next, RevisionHistoryService history)
+    {
+        RevisionSummary safety;
+        lock (_saveLock)
+        {
+            safety = history.RecordSnapshot("presets", "before_profile", isSafety: true);
+            try
+            {
+                SaveJson(GemsFilePath, next.GemsByEffectId);
+                SaveJson(AwakenedFilePath, next.Awakened);
+                SaveJson(UniquesFilePath, next.UniquesByKey);
+                SaveJson(IdolsFilePath, next.Idols);
+                SaveJson(LootFilePath, next.Loot);
+                SaveJson(ExcitingFilePath, next.Exciting);
+                SaveJson(GambaFilePath, next.Gamba);
+                SaveJson(CosmeticsFilePath, next.Cosmetics);
+                SaveJson(CraftingFilePath, next.Crafting);
+                SaveJson(LeaguesFilePath, next.Leagues);
+                SaveJson(DifficultyFilePath, next.Difficulty);
+                SaveJson(ChallengesFilePath, next.Challenges);
+                SaveJson(LadderFilePath, next.Ladder);
+                SaveJson(SkipCampaignFilePath, next.SkipCampaign);
+                SaveJson(FastCampaignFilePath, next.FastCampaign);
+                SaveJson(AfflictionFilePath, next.Affliction);
+                SaveJson(ConvenienceFilePath, next.EffectiveConvenience);
+            }
+            catch
+            {
+                if (history.TryLoadRevision(safety.Id, out var previous, out _))
+                    history.RestoreFilesToDisk(previous!, balanceOnly: true);
+                throw;
+            }
+            Volatile.Write(ref _snapshot, next);
+            Interlocked.Increment(ref _version);
+        }
+        GemsChanged?.Invoke();
+        AfflictionChanged?.Invoke();
+        return safety;
     }
 
     public void ReloadAllFromDisk()

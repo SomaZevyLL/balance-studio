@@ -7,6 +7,42 @@ public sealed partial class WebEditorServer
 {
     async Task<bool> TryHandlePresetsApiAsync(HttpListenerContext ctx, string method, string path)
     {
+        if (method == "GET" && path == "/api/profiles")
+        {
+            var current = JsonSerializer.SerializeToElement(_state.Current, JsonOptions);
+            var profiles = BuiltInLeagueProfiles.All.Select(p => new
+            {
+                p.Id, p.Name, p.NameEn, p.Description, p.DescriptionEn, p.BuiltIn,
+                Iiq = p.IIQ, Iir = p.IIR, p.Gold, p.Chest, p.Hp, p.Damage, p.Xp, p.Speed, Wildwood = p.Forest, p.Wisps,
+                p.Divine, p.Fracture, Sacred = p.Fracture, p.Mirror, HinekorasLock = p.Mirror,
+                p.Rare, p.Chance, p.Uber, p.Rolls, p.Gamble,
+                Matches = JsonElement.DeepEquals(current, JsonSerializer.SerializeToElement(p.Build(), JsonOptions)),
+            }).ToArray();
+            await WriteJsonAsync(ctx, 200, new { Profiles = profiles }).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "POST" && path == "/api/profiles/apply")
+        {
+            if (_port != 7075 || ctx.Request.LocalEndPoint?.Port != _port)
+            {
+                await WriteJsonAsync(ctx, 403, new { Error = "Только порт 7075 / Port 7075 only" }).ConfigureAwait(false);
+                return true;
+            }
+            PresetIdRequest? req;
+            try { req = await ReadJsonAsync<PresetIdRequest>(ctx).ConfigureAwait(false); }
+            catch (JsonException) { req = null; }
+            if (BuiltInLeagueProfiles.Find(req?.Id) is not { } profile)
+            {
+                await WriteJsonAsync(ctx, 400, new { Error = "Неизвестный профиль / Unknown profile" }).ConfigureAwait(false);
+                return true;
+            }
+            var safety = _state.ApplyProfile(profile.Build(), _revisions);
+            await SyncBalanceAsync().ConfigureAwait(false);
+            await WriteJsonAsync(ctx, 200, new { Ok = true, profile.Id, Version = _state.Version, SafetyRevision = safety }).ConfigureAwait(false);
+            return true;
+        }
+
         if (method == "GET" && path == "/api/presets")
         {
             string? scope = ctx.Request.QueryString["scope"];
@@ -46,6 +82,11 @@ public sealed partial class WebEditorServer
             if (req is null || string.IsNullOrWhiteSpace(req.Scope) || string.IsNullOrWhiteSpace(req.Name))
             {
                 await WriteJsonAsync(ctx, 400, new { Error = "Scope and Name are required" }).ConfigureAwait(false);
+                return true;
+            }
+            if (BuiltInLeagueProfiles.Find(req.OverwriteId) is not null)
+            {
+                await WriteJsonAsync(ctx, 400, new { Error = "Профиль защищён / Read-only profile" }).ConfigureAwait(false);
                 return true;
             }
             var saved = _presets.SaveFromCurrent(req.Scope, req.Name, req.OverwriteId, req.Description);

@@ -142,7 +142,7 @@ public sealed class PresetManager
         {
             if (!string.IsNullOrWhiteSpace(overwriteId))
             {
-                if (_builtIn.Any(p => p.Id.Equals(overwriteId, StringComparison.OrdinalIgnoreCase)))
+                if (BuiltInLeagueProfiles.Find(overwriteId) is not null || _builtIn.Any(p => p.Id.Equals(overwriteId, StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException("Built-in presets cannot be overwritten.");
 
                 int idx = _userPresets.FindIndex(p => p.Id.Equals(overwriteId, StringComparison.OrdinalIgnoreCase));
@@ -183,7 +183,7 @@ public sealed class PresetManager
         if (string.IsNullOrWhiteSpace(id)) return false;
         lock (_lock)
         {
-            if (_builtIn.Any(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
+            if (BuiltInLeagueProfiles.Find(id) is not null || _builtIn.Any(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase)))
                 return false;
             var next = new List<StoredPreset>(_userPresets);
             int removed = next.RemoveAll(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));

@@ -501,7 +501,7 @@ public sealed partial class WebEditorServer : IDisposable
             if (TryGetRevisionMutationMeta(method, path, out var revMeta))
             {
                 bool handledRevision = false;
-                var baselineFiles = _revisions.IsEmpty ? _revisions.CaptureFilesInMemory() : null;
+                var baselineFiles = path != "/api/profiles/apply" && _revisions.IsEmpty ? _revisions.CaptureFilesInMemory() : null;
                 int baselineEdits = baselineFiles is not null ? _revisions.CaptureCurrentActiveEditsCount() : 0;
                 BeforeSendResponse.Value = status =>
                 {

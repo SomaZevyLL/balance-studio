@@ -50,6 +50,7 @@ public sealed partial class WebEditorServer
         ["/api/ladder/reset"] = ("ladder", "reset"),
         ["/api/access/save"] = ("access", "save"),
         ["/api/access/reset"] = ("access", "reset"),
+        ["/api/profiles/apply"] = ("presets", "preset_apply"),
         ["/api/presets/apply"] = ("presets", "preset_apply"),
         ["/api/presets/import"] = ("presets", "preset_import"),
     };
@@ -61,6 +62,20 @@ public sealed partial class WebEditorServer
             return true;
         meta = default;
         return false;
+    }
+
+    async Task SyncBalanceAsync()
+    {
+        _uniqueHooks?.SyncAll();
+        _idolHooks?.SyncRanges();
+        _lootHooks?.SyncSourceOverlays();
+        _craftingEngine?.SyncAll();
+        _leaguesEngine?.SyncAll();
+        _monsterDifficultyEngine?.SyncAll();
+        _campaignEngine?.SyncAll();
+        _campaignEngine?.SyncFastCampaign();
+        if (_campaignEngine is not null)
+            await _campaignEngine.RefreshOnlinePlayersAsync(progression: true).ConfigureAwait(false);
     }
 
     async Task<bool> TryHandleRevisionsApiAsync(HttpListenerContext ctx, string method, string path)
@@ -100,16 +115,7 @@ public sealed partial class WebEditorServer
             var safety = _revisions.RecordSnapshot("system", "safety_before_restore", isSafety: true);
             _revisions.RestoreFilesToDisk(target!);
 
-            _uniqueHooks?.SyncAll();
-            _idolHooks?.SyncRanges();
-            _lootHooks?.SyncSourceOverlays();
-            _craftingEngine?.SyncAll();
-            _leaguesEngine?.SyncAll();
-            _monsterDifficultyEngine?.SyncAll();
-            _campaignEngine?.SyncAll();
-            _campaignEngine?.SyncFastCampaign();
-            if (_campaignEngine is not null)
-                await _campaignEngine.RefreshOnlinePlayersAsync(progression: true).ConfigureAwait(false);
+            await SyncBalanceAsync().ConfigureAwait(false);
 
             var curAcc = _access.Current;
             bool rebind = prevExternal != curAcc.ListenExternal

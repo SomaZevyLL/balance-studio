@@ -119,7 +119,7 @@ public sealed class RevisionHistoryService
         return candidate;
     }
 
-    public Dictionary<string, string?> CaptureFilesInMemory()
+    public Dictionary<string, string?> CaptureFilesInMemory(bool strict = false)
     {
         var files = new Dictionary<string, string?>(ManagedFiles.Length, StringComparer.Ordinal);
         foreach (var (key, relPath) in ManagedFiles)
@@ -138,6 +138,7 @@ public sealed class RevisionHistoryService
             }
             catch (Exception ex)
             {
+                if (strict) throw;
                 _log($"[revisions] failed to read {relPath}: {ex.Message}");
                 files[key] = null;
             }
@@ -249,7 +250,7 @@ public sealed class RevisionHistoryService
 
     public RevisionSummary RecordSnapshot(string section, string reason, bool isSafety = false)
     {
-        var files = CaptureFilesInMemory();
+        var files = CaptureFilesInMemory(strict: isSafety);
         int edits = CountActiveEdits(_state.Current, _access.Current);
         lock (_gate)
         {
@@ -339,8 +340,9 @@ public sealed class RevisionHistoryService
         }
     }
 
-    public void RestoreFilesToDisk(ConfigRevisionRecord record)
+    public void RestoreFilesToDisk(ConfigRevisionRecord record, bool balanceOnly = false)
     {
+        lock (_state.SaveLock)
         lock (_gate)
         {
             foreach (var (key, relPath) in ManagedFiles)
@@ -348,7 +350,7 @@ public sealed class RevisionHistoryService
                 bool hasValue = record.Files.TryGetValue(key, out string? content);
                 if (key == "access")
                 {
-                    _access.RestoreNonSecretFromJson(hasValue ? content : null);
+                    if (!balanceOnly) _access.RestoreNonSecretFromJson(hasValue ? content : null);
                     continue;
                 }
 
