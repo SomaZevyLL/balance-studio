@@ -423,9 +423,24 @@ public sealed partial class WebEditorServer
                     ? $"  – Самоцветы (веса): Ничего {v.Jewels.NoChange} / Имплисит {v.Jewels.Implicit} / Брик {v.Jewels.BrickRare} / Ваал-уник {v.Jewels.VaalUnique}"
                     : $"  – Jewels (weights): Nothing {v.Jewels.NoChange} / Implicit {v.Jewels.Implicit} / Brick {v.Jewels.BrickRare} / Vaal Unique {v.Jewels.VaalUnique}");
             if (!v.Gems.IsDefault)
-                lines.Add(ru
-                    ? $"  – Камни (веса): Ничего {v.Gems.NoChange} / ±Ур {v.Gems.LevelChange} (+1: {v.Gems.LevelUpChancePct}%) / ±Кач {v.Gems.QualityChange} (+: {v.Gems.QualityUpChancePct}%) / Ваал {v.Gems.VaalGem}"
-                    : $"  – Gems (weights): Nothing {v.Gems.NoChange} / ±Lvl {v.Gems.LevelChange} (+1: {v.Gems.LevelUpChancePct}%) / ±Qual {v.Gems.QualityChange} (+: {v.Gems.QualityUpChancePct}%) / Vaal {v.Gems.VaalGem}");
+            {
+                if (v.Gems.HasAnyGuarantee)
+                {
+                    var gParts = new List<string>(3);
+                    if (v.Gems.GuaranteeLevelPlusOne) gParts.Add(ru ? "+1 уровень" : "+1 level");
+                    if (v.Gems.GuaranteeQuality23) gParts.Add(ru ? "23% качества" : "23% quality");
+                    if (v.Gems.GuaranteeVaalGem) gParts.Add(ru ? "Vaal-версия" : "Vaal variant");
+                    lines.Add(ru
+                        ? $"  – Камни (гарантии): {string.Join(" + ", gParts)}"
+                        : $"  – Gems (guaranteed): {string.Join(" + ", gParts)}");
+                }
+                else
+                {
+                    lines.Add(ru
+                        ? $"  – Камни (веса): Ничего {v.Gems.NoChange} / ±Ур {v.Gems.LevelChange} (+1: {v.Gems.LevelUpChancePct}%) / ±Кач {v.Gems.QualityChange} (+: {v.Gems.QualityUpChancePct}%) / Ваал {v.Gems.VaalGem}"
+                        : $"  – Gems (weights): Nothing {v.Gems.NoChange} / ±Lvl {v.Gems.LevelChange} (+1: {v.Gems.LevelUpChancePct}%) / ±Qual {v.Gems.QualityChange} (+: {v.Gems.QualityUpChancePct}%) / Vaal {v.Gems.VaalGem}");
+                }
+            }
             if (!v.DoubleCorrupt.IsDefault)
                 lines.Add(ru
                     ? $"  – Двойной корапт (веса): 2 имплисита {v.DoubleCorrupt.TwoImplicits} / Все белые {v.DoubleCorrupt.AllWhiteSockets} / Рарка с влиянием {v.DoubleCorrupt.InfluencedRare} / Уничтожение {v.DoubleCorrupt.Destroy}"

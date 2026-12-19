@@ -294,6 +294,49 @@ internal static class StudioChecks
             "Negative bench ranges");
         Check(ModCatalogBridge.CreateSafeItemMod(baseMod, ModSection.Implicit, new(1),
             [new(0, int.MinValue, int.MaxValue)]) is not null, "Full stat range roll");
+
+        // Vaal gem corruption defaults, backward compatibility and normalization.
+        var defaultGems = new VaalGemWeights();
+        var defaultCrafting = new CraftingPoolsConfig();
+        Check(defaultGems.IsDefault && !defaultGems.HasAnyGuarantee
+            && defaultCrafting.IsDefault && !defaultCrafting.AnyActive,
+            "Vaal gem corruption defaults are neutral");
+        var webOpts = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var fromEmpty = JsonSerializer.Deserialize<VaalGemWeights>("{}", webOpts)!;
+        Check(fromEmpty.IsDefault && !fromEmpty.HasAnyGuarantee,
+            "Empty VaalGemWeights JSON preserves neutral defaults");
+        const string legacyGemsJson = """
+            {"noChange":0,"levelChange":100,"qualityChange":0,"vaalGem":0,"levelUpChancePct":100,"qualityUpChancePct":50}
+            """;
+        var fromLegacy = JsonSerializer.Deserialize<VaalGemWeights>(legacyGemsJson, webOpts)!;
+        Check(!fromLegacy.IsDefault && !fromLegacy.HasAnyGuarantee
+            && !fromLegacy.GuaranteeLevelPlusOne && !fromLegacy.GuaranteeQuality23 && !fromLegacy.GuaranteeVaalGem
+            && Math.Abs(fromLegacy.LevelChange - 100.0) < 1e-6 && Math.Abs(fromLegacy.LevelUpChancePct - 100.0) < 1e-6,
+            "Legacy VaalGemWeights JSON without guarantee flags deserializes cleanly");
+        var legacyVaalCfg = JsonSerializer.Deserialize<VaalCorruptionConfig>("""{"enabled":true,"gems":{"levelChange":80,"noChange":20}}""", webOpts)!;
+        Check(legacyVaalCfg.Enabled && !legacyVaalCfg.Gems.HasAnyGuarantee && !legacyVaalCfg.Gems.IsDefault,
+            "Legacy VaalCorruptionConfig JSON preserves weights with guarantees off");
+        var guaranteedAll = BalanceStudioState.NormalizeCrafting(new CraftingPoolsConfig
+        {
+            Vaal = new VaalCorruptionConfig
+            {
+                Enabled = true,
+                Gems = new VaalGemWeights
+                {
+                    NoChange = 0, LevelChange = 0, QualityChange = 0, VaalGem = 0,
+                    GuaranteeLevelPlusOne = true, GuaranteeQuality23 = true, GuaranteeVaalGem = true,
+                }
+            }
+        });
+        Check(guaranteedAll.Vaal.Gems is { HasAnyGuarantee: true, IsDefault: false, GuaranteeLevelPlusOne: true, GuaranteeQuality23: true, GuaranteeVaalGem: true },
+            "NormalizeCrafting preserves all Vaal gem guarantee flags even with zero weights");
+        string serializedGems = JsonSerializer.Serialize(guaranteedAll.Vaal.Gems, webOpts);
+        Check(serializedGems.Contains("\"guaranteeLevelPlusOne\":true", StringComparison.Ordinal)
+            && serializedGems.Contains("\"guaranteeQuality23\":true", StringComparison.Ordinal)
+            && serializedGems.Contains("\"guaranteeVaalGem\":true", StringComparison.Ordinal)
+            && !serializedGems.Contains("isDefault", StringComparison.OrdinalIgnoreCase)
+            && !serializedGems.Contains("hasAnyGuarantee", StringComparison.OrdinalIgnoreCase),
+            "Serialized VaalGemWeights exposes guarantee flags and hides computed properties");
     }
 
     static void Gamba(BalanceStudioState state)
@@ -2155,6 +2198,91 @@ internal static class StudioChecks
         Check(EditorCount(gambaOffSnap) == 0 && RevisionHistoryService.CountActiveEdits(gambaOffSnap, accessDefaults) == 0
             && notesEn.Sections.Count == 0,
             "Turning PriceByCharacterLevel back off clears count and patch notes");
+
+        // Vaal gem corruption edit counts, compatibility flag, and RU/EN patch notes.
+        var vaalOffGuar = defaults with
+        {
+            Crafting = new()
+            {
+                Vaal = new()
+                {
+                    Enabled = false,
+                    Gems = new() { GuaranteeLevelPlusOne = true },
+                }
+            }
+        };
+        Check(RevisionHistoryService.CountActiveEdits(vaalOffGuar, accessDefaults) == 0
+            && !StudioSubsystemState.FromSnapshot(vaalOffGuar).VaalGems,
+            "Disabled Vaal section keeps active edit count 0 and vaalGems compatibility flag false");
+        var vaalOnDefaultGems = defaults with { Crafting = new() { Vaal = new() { Enabled = true } } };
+        Check(RevisionHistoryService.CountActiveEdits(vaalOnDefaultGems, accessDefaults) == 1
+            && !StudioSubsystemState.FromSnapshot(vaalOnDefaultGems).VaalGems,
+            "Enabled Vaal with stock gem settings does not trigger vaalGems overlap");
+        foreach (var singleGuar in new VaalGemWeights[]
+        {
+            new() { GuaranteeLevelPlusOne = true },
+            new() { GuaranteeQuality23 = true },
+            new() { GuaranteeVaalGem = true },
+        })
+        {
+            var snapOne = defaults with { Crafting = new() { Vaal = new() { Enabled = true, Gems = singleGuar } } };
+            var subs = StudioSubsystemState.FromSnapshot(snapOne);
+            var compat = ModCompatibilityRegistry.Evaluate(["vaalgemmax"], subs);
+            Check(RevisionHistoryService.CountActiveEdits(snapOne, accessDefaults) == 1
+                && subs.VaalGems
+                && compat.Detected.Single().Severity == ModCompatibilityRegistry.Partial,
+                "Single Vaal gem guarantee activates count, vaalGems subsystem and compatibility warning");
+        }
+        var vaalOneRu = new PatchNotes(true, "Test", 9, webRoot);
+        var vaalOneSnap = defaults with { Crafting = new() { Vaal = new() { Enabled = true, Gems = new() { GuaranteeLevelPlusOne = true } } } };
+        vaalOneRu.Build(vaalOneSnap, accessDefaults);
+        var vaalOneEn = new PatchNotes(false, "Test", 9, webRoot);
+        vaalOneEn.Build(vaalOneSnap, accessDefaults);
+        var linesOneRu = new List<string>();
+        WebEditorServer.AppendCraftingPatchNotes(linesOneRu, vaalOneSnap, true);
+        var linesOneEn = new List<string>();
+        WebEditorServer.AppendCraftingPatchNotes(linesOneEn, vaalOneSnap, false);
+        Check(vaalOneRu.Text.Contains("Гарантированный +1 к уровню", StringComparison.Ordinal)
+            && vaalOneEn.Text.Contains("Guaranteed +1 level", StringComparison.Ordinal)
+            && linesOneRu.Any(l => l.Contains("+1 уровень", StringComparison.Ordinal))
+            && linesOneEn.Any(l => l.Contains("+1 level", StringComparison.Ordinal)),
+            "RU/EN patch notes render single Vaal gem guarantee");
+        var vaalAllSnap = defaults with
+        {
+            Crafting = new()
+            {
+                Vaal = new()
+                {
+                    Enabled = true,
+                    Gems = new() { GuaranteeLevelPlusOne = true, GuaranteeQuality23 = true, GuaranteeVaalGem = true },
+                }
+            }
+        };
+        var vaalAllRu = new PatchNotes(true, "Test", 10, webRoot);
+        vaalAllRu.Build(vaalAllSnap, accessDefaults);
+        var vaalAllEn = new PatchNotes(false, "Test", 10, webRoot);
+        vaalAllEn.Build(vaalAllSnap, accessDefaults);
+        var linesAllRu = new List<string>();
+        WebEditorServer.AppendCraftingPatchNotes(linesAllRu, vaalAllSnap, true);
+        var linesAllEn = new List<string>();
+        WebEditorServer.AppendCraftingPatchNotes(linesAllEn, vaalAllSnap, false);
+        var linesDefault = new List<string>();
+        WebEditorServer.AppendCraftingPatchNotes(linesDefault, defaults, true);
+        Check(vaalAllRu.Text.Contains("Гарантированный +1 к уровню", StringComparison.Ordinal)
+            && vaalAllRu.Text.Contains("Гарантированные 23% качества", StringComparison.Ordinal)
+            && vaalAllRu.Text.Contains("Гарантированная Vaal-версия", StringComparison.Ordinal)
+            && vaalAllEn.Text.Contains("Guaranteed +1 level", StringComparison.Ordinal)
+            && vaalAllEn.Text.Contains("Guaranteed 23% quality", StringComparison.Ordinal)
+            && vaalAllEn.Text.Contains("Guaranteed Vaal variant", StringComparison.Ordinal)
+            && linesAllRu.Any(l => l.Contains("+1 уровень + 23% качества + Vaal-версия", StringComparison.Ordinal))
+            && linesAllEn.Any(l => l.Contains("+1 level + 23% quality + Vaal variant", StringComparison.Ordinal))
+            && linesDefault.Count == 0,
+            "RU/EN patch notes render combined Vaal gem guarantees and stay empty on defaults");
+        var vaalResetSnap = defaults with { Crafting = new() };
+        vaalAllEn.Build(vaalResetSnap, accessDefaults);
+        Check(EditorCount(vaalResetSnap) == 0 && RevisionHistoryService.CountActiveEdits(vaalResetSnap, accessDefaults) == 0
+            && vaalAllEn.Sections.Count == 0,
+            "Resetting Vaal gem guarantees back to defaults clears counts and patch notes");
         var changed = defaults with
         {
             GemsByEffectId = new Dictionary<string, GemOverride> { ["Gem"] = new() { DamagePct = 15, SpeedPct = -3 } },
@@ -2801,7 +2929,151 @@ internal static class StudioChecks
         await QolChecks(root, unique);
         await CheckWeakGemsPreset(root, unique);
         CheckLootFilterBaseTypes(root, unique);
+        await CheckVaalGemCorruption();
         GameData.Close();
+    }
+
+    static async Task CheckVaalGemCorruption()
+    {
+        var items = Program.Items;
+        ItemCatalog.BaseType? FindVaalCapableGem()
+        {
+            var matches = items.All.Where(t =>
+                t.Supported
+                && items.Gem(t) is { MaxLevel: 20, IsVaal: false, IsSupport: false, IsExceptional: false, VaalBaseRow: int row } gem
+                && items.Row(row) is { Supported: true } vt
+                && items.Gem(vt) is { MaxLevel: > 0 } vg
+                && vg.Variants.Any(v => v.Creatable && v.Effect2 == gem.Variant(0).Effect)).ToList();
+            return matches.FirstOrDefault(t => string.Equals(t.Name, "Fireball", StringComparison.OrdinalIgnoreCase))
+                ?? matches.FirstOrDefault();
+        }
+        var vaalCapable = FindVaalCapableGem()
+            ?? throw new InvalidOperationException("No skill gem with a creatable Vaal variant found.");
+        var baseGem = items.Gem(vaalCapable)!;
+        var vaalType = items.Row(baseGem.VaalBaseRow!.Value)!;
+        var vaalGem = items.Gem(vaalType)!;
+
+        var exceptional = items.All.FirstOrDefault(t =>
+            t.Supported && items.Gem(t) is { MaxLevel: 3, IsSupport: true, IsVaal: false, VaalBaseRow: null, Variants.Count: > 0 }
+            && t.Name is "Empower Support" or "Enhance Support" or "Enlighten Support")
+            ?? items.All.First(t => t.Supported && items.Gem(t) is { MaxLevel: 3, IsSupport: true, IsVaal: false, VaalBaseRow: null, Variants.Count: > 0 });
+        var excGem = items.Gem(exceptional)!;
+
+        var noVaal = items.All.First(t =>
+            t.Supported && items.Gem(t) is { MaxLevel: 20, IsVaal: false, IsSupport: false, IsExceptional: false, VaalBaseRow: null, Variants.Count: > 0 });
+        var noVaalGem = items.Gem(noVaal)!;
+
+        Item MakeGem(ItemCatalog.BaseType t, ItemCatalog.GemType g, int level, byte quality) =>
+            ItemCatalog.Create(t) with
+            {
+                GemVariant = 0,
+                GemExperience = level > g.MaxLevel ? -1 : g.ExperienceFor(level),
+                Quality = quality,
+            };
+
+        var rng = new Random(12345);
+        // 1) Guarantee +1 level only (19->20, 20->21, 21->21; exceptional 3->4, 4->4).
+        var gLvl = new VaalGemWeights { GuaranteeLevelPlusOne = true };
+        var r19 = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 19, 10), gLvl, rng)!;
+        Check(r19.Corrupted && r19.TypeHash == vaalCapable.Hash && baseGem.Level(r19.GemExperience) == 20 && r19.Quality == 10,
+            "Guarantee +1 lifts level 19 gem to 20 without altering quality or base");
+        var r20 = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 15), gLvl, rng)!;
+        Check(r20.Corrupted && r20.TypeHash == vaalCapable.Hash && r20.GemExperience == -1 && baseGem.Level(r20.GemExperience) == 21 && r20.Quality == 15,
+            "Guarantee +1 lifts level 20 gem to 21 (exp -1)");
+        var r21 = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 21, 20), gLvl, rng)!;
+        Check(r21.Corrupted && r21.GemExperience == -1 && baseGem.Level(r21.GemExperience) == 21 && r21.Quality == 20,
+            "Guarantee +1 clamps already max+1 gem at level 21");
+        var e3 = VaalCorruptionEngine.CorruptGemCustom(items, exceptional, MakeGem(exceptional, excGem, 3, 20), gLvl, rng)!;
+        Check(e3.Corrupted && e3.TypeHash == exceptional.Hash && e3.GemExperience == -1 && excGem.Level(e3.GemExperience) == 4 && e3.Quality == 20,
+            "Guarantee +1 lifts exceptional gem from 3 to 4 (exp -1)");
+        var e4 = VaalCorruptionEngine.CorruptGemCustom(items, exceptional, MakeGem(exceptional, excGem, 4, 20), gLvl, rng)!;
+        Check(e4.Corrupted && e4.GemExperience == -1 && excGem.Level(e4.GemExperience) == 4,
+            "Guarantee +1 clamps already max+1 exceptional gem at level 4");
+
+        // 2) Guarantee 23% quality only (0->23, 23->23, 25->25 never lowered).
+        var gQual = new VaalGemWeights { GuaranteeQuality23 = true };
+        var q0 = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 0), gQual, rng)!;
+        Check(q0.Corrupted && q0.TypeHash == vaalCapable.Hash && baseGem.Level(q0.GemExperience) == 20 && q0.Quality == 23,
+            "Guarantee 23% lifts 0% quality gem to 23%");
+        var q23 = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 23), gQual, rng)!;
+        Check(q23.Corrupted && q23.Quality == 23,
+            "Guarantee 23% preserves existing 23% quality");
+        var q25 = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 25), gQual, rng)!;
+        Check(q25.Corrupted && q25.Quality == 25,
+            "Guarantee 23% never lowers quality above 23%");
+
+        // 3) Guarantee Vaal variant only.
+        var gVaal = new VaalGemWeights { GuaranteeVaalGem = true };
+        var v20 = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 20), gVaal, rng)!;
+        Check(v20.Corrupted && v20.TypeHash == vaalType.Hash && vaalGem.Level(v20.GemExperience) == 20 && v20.Quality == 20,
+            "Guarantee Vaal converts gem to Vaal variant preserving 20/20");
+
+        // 4) Combined 21/23 Vaal across multiple RNG seeds (deterministic).
+        var gAll = new VaalGemWeights { GuaranteeLevelPlusOne = true, GuaranteeQuality23 = true, GuaranteeVaalGem = true };
+        for (int seed = 0; seed < 10; seed++)
+        {
+            var rAll = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 12), gAll, new Random(seed))!;
+            Check(rAll.Corrupted && rAll.TypeHash == vaalType.Hash
+                && rAll.GemExperience == -1 && vaalGem.Level(rAll.GemExperience) == 21 && rAll.Quality == 23,
+                $"Combined guarantees produce 21/23 Vaal deterministically (seed {seed})");
+        }
+        var r18All = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 18, 5), gAll, rng)!;
+        Check(r18All.Corrupted && r18All.TypeHash == vaalType.Hash
+            && vaalGem.Level(r18All.GemExperience) == 19 && r18All.Quality == 23,
+            "Combined guarantees lift 18/5 gem to 19/23 Vaal");
+
+        // 5) Safe fallback on gem without Vaal variant (solo and combined).
+        var nvSolo = VaalCorruptionEngine.CorruptGemCustom(items, noVaal, MakeGem(noVaal, noVaalGem, 20, 15), gVaal, rng)!;
+        Check(nvSolo.Corrupted && nvSolo.TypeHash == noVaal.Hash && noVaalGem.Level(nvSolo.GemExperience) == 20 && nvSolo.Quality == 15,
+            "Guarantee Vaal safely leaves gem without Vaal variant on its base");
+        var nvAll = VaalCorruptionEngine.CorruptGemCustom(items, noVaal, MakeGem(noVaal, noVaalGem, 20, 10), gAll, rng)!;
+        Check(nvAll.Corrupted && nvAll.TypeHash == noVaal.Hash && nvAll.GemExperience == -1 && noVaalGem.Level(nvAll.GemExperience) == 21 && nvAll.Quality == 23,
+            "Combined guarantees safely apply 21/23 on gem without Vaal variant");
+
+        // 6) Weighted mode compatibility when all guarantees are false.
+        var wNo = new VaalGemWeights { NoChange = 100, LevelChange = 0, QualityChange = 0, VaalGem = 0 };
+        var rNo = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 10), wNo, rng)!;
+        Check(rNo.Corrupted && rNo.TypeHash == vaalCapable.Hash && baseGem.Level(rNo.GemExperience) == 20 && rNo.Quality == 10,
+            "Weighted NoChange leaves level, quality and base unchanged");
+        var wUp = new VaalGemWeights { NoChange = 0, LevelChange = 100, QualityChange = 0, VaalGem = 0, LevelUpChancePct = 100 };
+        var rUp = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 10), wUp, rng)!;
+        Check(rUp.Corrupted && baseGem.Level(rUp.GemExperience) == 21 && rUp.Quality == 10,
+            "Weighted LevelChange +100% lifts 20 to 21");
+        var wDown = wUp with { LevelUpChancePct = 0 };
+        var rDown = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 10), wDown, rng)!;
+        Check(rDown.Corrupted && baseGem.Level(rDown.GemExperience) == 19 && rDown.Quality == 10,
+            "Weighted LevelChange +0% drops 20 to 19");
+        var wQual = new VaalGemWeights { NoChange = 0, LevelChange = 0, QualityChange = 100, VaalGem = 0, QualityUpChancePct = 100 };
+        var rQual = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 10), wQual, rng)!;
+        Check(rQual.Corrupted && rQual.Quality is >= 11 and <= 20 && baseGem.Level(rQual.GemExperience) == 20,
+            "Weighted QualityChange +100% raises quality by 1..10");
+        var wVaal = new VaalGemWeights { NoChange = 0, LevelChange = 0, QualityChange = 0, VaalGem = 100 };
+        var rVaal = VaalCorruptionEngine.CorruptGemCustom(items, vaalCapable, MakeGem(vaalCapable, baseGem, 20, 10), wVaal, rng)!;
+        Check(rVaal.Corrupted && rVaal.TypeHash == vaalType.Hash && vaalGem.Level(rVaal.GemExperience) == 20 && rVaal.Quality == 10,
+            "Weighted VaalGem converts gem to Vaal variant");
+
+        // 7) Disabled custom Vaal leaves CurrencyUse untouched (vanilla path).
+        var offState = new BalanceStudioState(_ => { });
+        offState.ResetAllCrafting();
+        using var offEngine = new VaalCorruptionEngine(offState, null!, _ => { });
+        const string owner = "test:vaal-gems-off";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var layout = new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []);
+        var player = new Player(layout, 2, 2) { Instance = new(), LeagueModule = league };
+        try
+        {
+            offEngine.Register(owner);
+            var sub = GameEvents.CurrencyUse.Subscribers(player).Single(x => x.Owner == owner).Run;
+            var vaalOrb = items.Find(CurrencyEffects.VaalOrb)!;
+            var ctx = new CurrencyUseContext(player, ItemCatalog.Create(vaalOrb), MakeGem(vaalCapable, baseGem, 20, 10), rng);
+            await sub(ctx);
+            Check(ctx.Result is null, "Disabled custom Vaal leaves gem corruption to vanilla core");
+        }
+        finally
+        {
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+        }
     }
 
     sealed record UniquePresetRow(string Key, int ModIndex, string ModId, int StatIndex, string StatId,

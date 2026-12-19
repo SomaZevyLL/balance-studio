@@ -216,19 +216,40 @@ public sealed class VaalCorruptionEngine : IDisposable
         }
     }
 
-    Item? CorruptGemCustom(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, VaalGemWeights w, Random rng)
+    internal static Item? CorruptGemCustom(ItemCatalog catalog, ItemCatalog.BaseType type, Item item, VaalGemWeights w, Random rng)
     {
         if (catalog.Gem(type) is not { MaxLevel: > 0, Variants.Count: > 0 } gem) return null;
         var corrupted = item with { Corrupted = true };
-        int outcome = PickWeightedIndex([w.NoChange, w.LevelChange, w.QualityChange, w.VaalGem], rng);
         int level = gem.Level(item.GemExperience);
 
+        if (w.HasAnyGuarantee)
+        {
+            if (w.GuaranteeLevelPlusOne)
+            {
+                int next = Math.Max(1, Math.Min(gem.MaxLevel + 1, level + 1));
+                if (next != level)
+                {
+                    corrupted = corrupted with
+                    {
+                        GemExperience = next > gem.MaxLevel ? -1 : gem.ExperienceFor(next),
+                    };
+                    level = next;
+                }
+            }
+            if (w.GuaranteeQuality23)
+                corrupted = corrupted with { Quality = Math.Max(corrupted.Quality, (byte)23) };
+            if (w.GuaranteeVaalGem)
+                corrupted = TryConvertToVaalGem(catalog, gem, corrupted, level);
+            return corrupted;
+        }
+
+        int outcome = PickWeightedIndex([w.NoChange, w.LevelChange, w.QualityChange, w.VaalGem], rng);
         switch (outcome)
         {
             case 1:
             {
                 bool up = rng.NextDouble() * 100.0 < w.LevelUpChancePct;
-                int next = Math.Max(1, level + (up ? 1 : -1));
+                int next = Math.Max(1, Math.Min(gem.MaxLevel + 1, level + (up ? 1 : -1)));
                 return next == level
                     ? corrupted
                     : corrupted with { GemExperience = next > gem.MaxLevel ? -1 : gem.ExperienceFor(next) };
@@ -240,25 +261,34 @@ public sealed class VaalCorruptionEngine : IDisposable
                 return corrupted with { Quality = (byte)Math.Clamp(item.Quality + delta, 0, 23) };
             }
             case 3:
-            {
-                if (gem.VaalBaseRow is int row && catalog.Row(row) is { Supported: true } vaalType
-                    && catalog.Gem(vaalType) is { MaxLevel: > 0 } vaalGem
-                    && vaalGem.Variants.FirstOrDefault(v => v.Creatable && v.Effect2 == gem.Variant(item.GemVariant).Effect) is { } variant)
-                {
-                    return corrupted with
-                    {
-                        TypeHash = vaalType.Hash,
-                        Components = vaalType.Components,
-                        VisualIdentity = vaalType.VisualIdentity,
-                        GemVariant = variant.Index,
-                        GemExperience = vaalGem.Level(item.GemExperience) == level ? item.GemExperience : vaalGem.ExperienceFor(level),
-                    };
-                }
-                return corrupted;
-            }
+                return TryConvertToVaalGem(catalog, gem, corrupted, level);
             default:
                 return corrupted;
         }
+    }
+
+    static Item TryConvertToVaalGem(ItemCatalog catalog, ItemCatalog.GemType gem, Item corrupted, int level)
+    {
+        if (!gem.IsVaal
+            && gem.VaalBaseRow is int row && catalog.Row(row) is { Supported: true } vaalType
+            && catalog.Gem(vaalType) is { MaxLevel: > 0 } vaalGem
+            && vaalGem.Variants.FirstOrDefault(v => v.Creatable && v.Effect2 == gem.Variant(corrupted.GemVariant).Effect) is { } variant)
+        {
+            int vaalExp = vaalGem.Level(corrupted.GemExperience) == level
+                ? corrupted.GemExperience
+                : level > vaalGem.MaxLevel
+                    ? -1
+                    : vaalGem.ExperienceFor(level);
+            return corrupted with
+            {
+                TypeHash = vaalType.Hash,
+                Components = vaalType.Components,
+                VisualIdentity = vaalType.VisualIdentity,
+                GemVariant = variant.Index,
+                GemExperience = vaalExp,
+            };
+        }
+        return corrupted;
     }
 
     Item CorruptEquipmentCustom(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, VaalCorruptionConfig cfg, Random rng)

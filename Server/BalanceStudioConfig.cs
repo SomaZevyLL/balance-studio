@@ -1384,6 +1384,9 @@ public sealed class BalanceStudioState
                 VaalGem = ClampNum(gm.VaalGem, 0, 10000, 2),
                 LevelUpChancePct = ClampPct(gm.LevelUpChancePct),
                 QualityUpChancePct = ClampPct(gm.QualityUpChancePct),
+                GuaranteeLevelPlusOne = gm.GuaranteeLevelPlusOne,
+                GuaranteeQuality23 = gm.GuaranteeQuality23,
+                GuaranteeVaalGem = gm.GuaranteeVaalGem,
             },
             DoubleCorrupt = new DoubleCorruptWeights
             {

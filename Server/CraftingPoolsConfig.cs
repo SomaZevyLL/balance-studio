@@ -40,6 +40,13 @@ public sealed record VaalGemWeights
     public double VaalGem { get; init; } = 25.0;
     public double LevelUpChancePct { get; init; } = 50.0;
     public double QualityUpChancePct { get; init; } = 50.0;
+    public bool GuaranteeLevelPlusOne { get; init; } = false;
+    public bool GuaranteeQuality23 { get; init; } = false;
+    public bool GuaranteeVaalGem { get; init; } = false;
+
+    [JsonIgnore]
+    public bool HasAnyGuarantee =>
+        GuaranteeLevelPlusOne || GuaranteeQuality23 || GuaranteeVaalGem;
 
     [JsonIgnore]
     public bool IsDefault =>
@@ -48,7 +55,10 @@ public sealed record VaalGemWeights
         && Math.Abs(QualityChange - 25.0) < 1e-6
         && Math.Abs(VaalGem - 25.0) < 1e-6
         && Math.Abs(LevelUpChancePct - 50.0) < 1e-6
-        && Math.Abs(QualityUpChancePct - 50.0) < 1e-6;
+        && Math.Abs(QualityUpChancePct - 50.0) < 1e-6
+        && !GuaranteeLevelPlusOne
+        && !GuaranteeQuality23
+        && !GuaranteeVaalGem;
 }
 
 public sealed record DoubleCorruptWeights

@@ -40,6 +40,17 @@ const CRAFT_I18N = {
     gmTitle: 'Камни умений (Сфера Ваал)',
     gmNone: 'Ничего не происходит', gmLvl: 'Изменение уровня (±1)', gmQual: 'Изменение качества (±1..10%)', gmVaal: 'Ваал-версия камня',
     gmLvlUp: 'Шанс +1 уровня вместо -1 (%)', gmQualUp: 'Шанс +качества вместо -качества (%)',
+    gmGuarTitle: 'Гарантированные исходы',
+    gmPreset2123: '21/23 Vaal',
+    gmPresetWeights: 'По весам',
+    gmGuarLvl: '+1 к уровню (до макс.+1)',
+    gmGuarQual: '23% качества (без снижения)',
+    gmGuarVaal: 'Vaal-версия (если существует)',
+    gmGuarHintOff: 'Выключено: действует взвешенный ролл ниже.',
+    gmGuarHintOn: 'Включено: выбранные гарантии объединяются, веса ниже игнорируются. Камни без Vaal-версии остаются на своей базе.',
+    gmBadgeLvl: '+1 ур',
+    gmBadgeQual: '23% кач',
+    gmBadgeVaal: 'Vaal',
     dcTitle: 'Двойное осквернение на Алтаре',
     dcTwo: '2 ваал-имплисита', dcWhite: 'Все белые сокеты', dcRare: 'Редкий предмет с влиянием', dcDestroy: 'Уничтожение предмета (0 = выкл)',
     vaalPoolTitle: 'Пул свойств Ваал',
@@ -181,6 +192,17 @@ const CRAFT_I18N = {
     gmTitle: 'Skill Gems (Vaal Orb)',
     gmNone: 'No change', gmLvl: 'Level change (±1)', gmQual: 'Quality change (±1..10%)', gmVaal: 'Vaal gem variant',
     gmLvlUp: 'Chance of +1 level instead of -1 (%)', gmQualUp: 'Chance of +quality instead of -quality (%)',
+    gmGuarTitle: 'Guaranteed outcomes',
+    gmPreset2123: '21/23 Vaal',
+    gmPresetWeights: 'Weighted',
+    gmGuarLvl: '+1 level (up to max+1)',
+    gmGuarQual: '23% quality (never lowers)',
+    gmGuarVaal: 'Vaal variant (if available)',
+    gmGuarHintOff: 'Off: weighted roll below applies.',
+    gmGuarHintOn: 'On: selected guarantees combine and bypass the weights below. Gems without a Vaal variant keep their base.',
+    gmBadgeLvl: '+1 lvl',
+    gmBadgeQual: '23% qual',
+    gmBadgeVaal: 'Vaal',
     dcTitle: 'Double Corrupt (Locus of Corruption)',
     dcTwo: '2 Vaal implicits', dcWhite: 'All white sockets', dcRare: 'Influenced rare', dcDestroy: 'Destroy item (0 = never)',
     vaalPoolTitle: 'Custom Vaal Implicit Pool & Cross-Domain Injector',
@@ -327,6 +349,13 @@ function applyLangCrafting() {
   set('lblCVaalJwTitle', t.jwTitle);
   set('lblCVJwNone', t.jwNone); set('lblCVJwImp', t.jwImp); set('lblCVJwBrick', t.jwBrick); set('lblCVJwUniq', t.jwUniq);
   set('lblCVaalGmTitle', t.gmTitle);
+  set('lblCVGmGuarTitle', t.gmGuarTitle);
+  set('btnVGmPreset2123', t.gmPreset2123);
+  set('btnVGmPresetWeights', t.gmPresetWeights);
+  set('lblCVGmGuarLvl', t.gmGuarLvl);
+  set('lblCVGmGuarQual', t.gmGuarQual);
+  set('lblCVGmGuarVaal', t.gmGuarVaal);
+  set('hlpCVGmGuar', ($('cVGmGuarLvl')?.checked || $('cVGmGuarQual')?.checked || $('cVGmGuarVaal')?.checked) ? t.gmGuarHintOn : t.gmGuarHintOff);
   set('lblCVGmNone', t.gmNone); set('lblCVGmLvl', t.gmLvl); set('lblCVGmQual', t.gmQual); set('lblCVGmVaal', t.gmVaal);
   set('lblCVGmLvlUp', t.gmLvlUp); set('lblCVGmQualUp', t.gmQualUp);
   set('lblCVaalDcTitle', t.dcTitle);
@@ -475,6 +504,23 @@ function wireCraftingEvents() {
     const el = $(id);
     if (el) el.onchange = syncCraftingDisabledStates;
   });
+  const gemGuarIds = ['cVGmGuarLvl', 'cVGmGuarQual', 'cVGmGuarVaal'];
+  gemGuarIds.forEach(id => {
+    const el = $(id);
+    if (el) el.onchange = () => {
+      syncCraftingDisabledStates();
+      updateCraftNormBadges();
+      studioNav.refresh('crafting');
+    };
+  });
+  const setGemGuarantees = on => {
+    gemGuarIds.forEach(id => { const el = $(id); if (el) el.checked = on; });
+    syncCraftingDisabledStates();
+    updateCraftNormBadges();
+    studioNav.refresh('crafting');
+  };
+  if ($('btnVGmPreset2123')) $('btnVGmPreset2123').onclick = () => setGemGuarantees(true);
+  if ($('btnVGmPresetWeights')) $('btnVGmPresetWeights').onclick = () => setGemGuarantees(false);
   const modRemChk = $('cModPoolRemove');
   if (modRemChk) modRemChk.onchange = syncCraftModalPoolRemoveState;
 
@@ -642,6 +688,9 @@ function fillCraftingFormFromDraft() {
   $('cVGmVaal').value = v.gems.vaalGem;
   $('cVGmLvlUp').value = v.gems.levelUpChancePct;
   $('cVGmQualUp').value = v.gems.qualityUpChancePct;
+  $('cVGmGuarLvl').checked = !!v.gems.guaranteeLevelPlusOne;
+  $('cVGmGuarQual').checked = !!v.gems.guaranteeQuality23;
+  $('cVGmGuarVaal').checked = !!v.gems.guaranteeVaalGem;
 
   $('cVDcTwo').value = v.doubleCorrupt.twoImplicits;
   $('cVDcWhite').value = v.doubleCorrupt.allWhiteSockets;
@@ -703,6 +752,10 @@ function syncCraftingDisabledStates() {
   if ($('cVaalDrops')) $('cVaalDrops').disabled = !vaalOn;
   if ($('cVaalDropsWrap')) $('cVaalDropsWrap').classList.toggle('craft-is-off', !vaalOn);
   setCraftContainerEnabled('cVaalWeightsGrid', vaalOn);
+  const anyGemGuar = !!($('cVGmGuarLvl')?.checked || $('cVGmGuarQual')?.checked || $('cVGmGuarVaal')?.checked);
+  setCraftContainerEnabled('cVGmWeightsFields', vaalOn && !anyGemGuar);
+  if ($('btnVGmPresetWeights')) $('btnVGmPresetWeights').disabled = !vaalOn || !anyGemGuar;
+  if ($('hlpCVGmGuar')) $('hlpCVGmGuar').textContent = anyGemGuar ? CRAFT_T().gmGuarHintOn : CRAFT_T().gmGuarHintOff;
 
   const synthOn = !!$('cSynthEnabled')?.checked;
   setCraftContainerEnabled('cSynthSettingsBody', synthOn);
@@ -790,7 +843,10 @@ function readCraftingFormIntoDraft(report = true) {
     qualityChange: num('cVGmQual'),
     vaalGem: num('cVGmVaal'),
     levelUpChancePct: num('cVGmLvlUp'),
-    qualityUpChancePct: num('cVGmQualUp')
+    qualityUpChancePct: num('cVGmQualUp'),
+    guaranteeLevelPlusOne: $('cVGmGuarLvl').checked,
+    guaranteeQuality23: $('cVGmGuarQual').checked,
+    guaranteeVaalGem: $('cVGmGuarVaal').checked
   };
   draft.vaal.doubleCorrupt = {
     twoImplicits: num('cVDcTwo'),
@@ -833,8 +889,15 @@ function readCraftingFormIntoDraft(report = true) {
   draft.bench.unlockAllRecipes = $('cBenchUnlockAll').checked;
   draft.bench.rollMultiplier = num('cBenchRollMult');
   const v = draft.vaal, s = draft.synthesis;
-  const empty = (v.enabled && [v.equipment, v.jewels, v.gems, v.doubleCorrupt]
-    .some(set => Object.values(set).slice(0, 4).every(x => x === 0)))
+  const g = v.gems;
+  const anyGemGuar = !!(g.guaranteeLevelPlusOne || g.guaranteeQuality23 || g.guaranteeVaalGem);
+  const weightGroups = [
+    [v.equipment.noChange, v.equipment.whiteSockets, v.equipment.implicit, v.equipment.brickRare],
+    [v.jewels.noChange, v.jewels.implicit, v.jewels.brickRare, v.jewels.vaalUnique],
+    [v.doubleCorrupt.twoImplicits, v.doubleCorrupt.allWhiteSockets, v.doubleCorrupt.influencedRare, v.doubleCorrupt.destroy]
+  ];
+  if (!anyGemGuar) weightGroups.push([g.noChange, g.levelChange, g.qualityChange, g.vaalGem]);
+  const empty = (v.enabled && weightGroups.some(set => set.every(x => x === 0)))
     || (s.enabled && s.weight1Implicit + s.weight2Implicits + s.weight3Implicits === 0);
   if (empty) { if (report) toast(CRAFT_T().zeroGroup); return null; }
   return draft;
@@ -849,7 +912,18 @@ function updateCraftNormBadges() {
   };
   if ($('cVaalEqNorm')) $('cVaalEqNorm').textContent = fmtNorm(['cVEqNone', 'cVEqWhite', 'cVEqImp', 'cVEqBrick']);
   if ($('cVaalJwNorm')) $('cVaalJwNorm').textContent = fmtNorm(['cVJwNone', 'cVJwImp', 'cVJwBrick', 'cVJwUniq']);
-  if ($('cVaalGmNorm')) $('cVaalGmNorm').textContent = fmtNorm(['cVGmNone', 'cVGmLvl', 'cVGmQual', 'cVGmVaal']);
+  const gmBadge = $('cVaalGmNorm');
+  if (gmBadge) {
+    const t = CRAFT_T();
+    const parts = [];
+    if ($('cVGmGuarLvl')?.checked) parts.push(t.gmBadgeLvl);
+    if ($('cVGmGuarQual')?.checked) parts.push(t.gmBadgeQual);
+    if ($('cVGmGuarVaal')?.checked) parts.push(t.gmBadgeVaal);
+    gmBadge.classList.toggle('ok', parts.length > 0);
+    gmBadge.textContent = parts.length > 0
+      ? parts.join(' + ')
+      : fmtNorm(['cVGmNone', 'cVGmLvl', 'cVGmQual', 'cVGmVaal']);
+  }
   if ($('cVaalDcNorm')) $('cVaalDcNorm').textContent = fmtNorm(['cVDcTwo', 'cVDcWhite', 'cVDcRare', 'cVDcDestroy']);
   if ($('cSynthCntNorm')) $('cSynthCntNorm').textContent = fmtNorm(['cSCnt1', 'cSCnt2', 'cSCnt3']);
 }

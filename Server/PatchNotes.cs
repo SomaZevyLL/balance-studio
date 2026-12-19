@@ -786,6 +786,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "ForestCharmChancePct") return L("Шанс чарма на выходе", "Charm chance on exit");
         if (key == "GlobalCharms") return L("Глобальный дроп чармов", "Global charm drops");
         if (key == "PriceByCharacterLevel") return L("Цена гамбы по уровню текущего персонажа", "Gamble price by current character level");
+        if (key == "GuaranteeLevelPlusOne") return L("Гарантированный +1 к уровню", "Guaranteed +1 level");
+        if (key == "GuaranteeQuality23") return L("Гарантированные 23% качества", "Guaranteed 23% quality");
+        if (key == "GuaranteeVaalGem") return L("Гарантированная Vaal-версия", "Guaranteed Vaal variant");
         if (!ru) return key switch { "TitleEn" => "Title", "DescriptionEn" => "Description", _ => words };
         return key switch
         {
