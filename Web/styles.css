@@ -765,6 +765,30 @@ details.loot-accordion[open] .loot-acc-chev { transform: rotate(90deg); border-l
 .lvl-badge { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
 .lvl-badge.warn { border-color: rgba(229, 83, 75, .6); color: #f7b0ac; background: rgba(229, 83, 75, .12); }
 .src-badge { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--accent-bg); border: 1px solid rgba(212, 166, 87, .45); color: var(--accent); white-space: nowrap; }
+.card-src-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--border-hi);
+  color: var(--info);
+  vertical-align: middle;
+}
+.card-src-badge.is-boss {
+  background: var(--accent-bg);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.card-src-badge.is-league {
+  color: var(--text);
+}
 
 .lrow-sources { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 .lsrc-chances { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 11.5px; color: var(--muted); }

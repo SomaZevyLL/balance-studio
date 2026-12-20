@@ -209,7 +209,8 @@ const I18N = {
   lSrcHint: 'Вес источника заменяет общий вес для выбранного типа добычи. Общий ноль отключает уник для всех источников.',
   lZone: 'Уровень зоны:', lZoneHlp: 'Пересчитать шансы в пуле для выбранного уровня зоны (тира карт)',
   lNotInPool: lvl => `Не выпадает в зоне ур. ${lvl} (или вес = 0)`, lNotInPoolShort: 'вне пула',
-  lOneIn: n => `1 из ${n}`, lBreakdown: (b, t, i, e) => `база ${b} × тир ${t} × вес ${i} = ${Number((b * e).toPrecision(6))}`,
+  lOneIn: n => `1 из ${n}`, lBreakdown: (b, t, i, e) => `база ${fmtWeightVal(b)} × тир ${t} × вес ${i} = ${fmtWeightVal(b * e)}`,
+  cardScopeGlobal: 'Общий пул', cardScopeMap: 'Карты', cardScopeMapBoss: 'Карты / Босс', cardScopeBoss: 'Босс', cardScopeLeague: 'Лига', cardScopeCampaign: 'Кампания',
   lLvlWarn: (l, z) => `Минимальный уровень дропа ${l} выше уровня зоны ${z}`, lLvlOk: l => `Минимальный уровень дропа: ${l}`,
   lIndivEdits: 'Индивидуальных правок', lNoTiers: 'Тир-бусты выкл.', lTierChipTip: w => `Тир-буст для предметов с базовым весом ≤ ${w}`,
   lGGoldShort: 'Золото', lGMapsShort: 'Карты', lTierShortCurr: 'Валюта', lTierShortCard: 'Гад. карты', lTierShortScarab: 'Скарабы', lTierShortUniq: 'Уники',
@@ -527,7 +528,8 @@ const I18N = {
   lSrcHint: 'Source weights override the global weight for matching drops. A global zero disables the unique for all sources.',
   lZone: 'Area level:', lZoneHlp: 'Recalculate pool chances for the selected area level (map tier)',
   lNotInPool: lvl => `Not droppable at area level ${lvl} (or weight = 0)`, lNotInPoolShort: 'not in pool',
-  lOneIn: n => `1 in ${n}`, lBreakdown: (b, t, i, e) => `base ${b} × tier ${t} × weight ${i} = ${Number((b * e).toPrecision(6))}`,
+  lOneIn: n => `1 in ${n}`, lBreakdown: (b, t, i, e) => `base ${fmtWeightVal(b)} × tier ${t} × weight ${i} = ${fmtWeightVal(b * e)}`,
+  cardScopeGlobal: 'Global pool', cardScopeMap: 'Maps', cardScopeMapBoss: 'Maps / Boss', cardScopeBoss: 'Boss', cardScopeLeague: 'League', cardScopeCampaign: 'Campaign',
   lLvlWarn: (l, z) => `Min drop level ${l} is above area level ${z}`, lLvlOk: l => `Min drop level: ${l}`,
   lIndivEdits: 'Individual edits', lNoTiers: 'Tier boosts off', lTierChipTip: w => `Tier boost for items with base weight ≤ ${w}`,
   lGGoldShort: 'Gold', lGMapsShort: 'Maps', lTierShortCurr: 'Currency', lTierShortCard: 'Div cards', lTierShortScarab: 'Scarabs', lTierShortUniq: 'Uniques',
@@ -654,6 +656,32 @@ const T = () => I18N[lang];
 
 function esc(s) {
   return String(s).replace(/[&<>"']/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m]));
+}
+
+function fmtWeightVal(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n === 0) return '0';
+  const a = Math.abs(n);
+  if (a >= 1) return n.toFixed(4).replace(/\.?0+$/, '');
+  if (a >= 0.0001) return n.toFixed(6).replace(/\.?0+$/, '');
+  return n.toExponential(2);
+}
+
+function buildCardScopeBadgeHtml(scope, summary) {
+  if (!scope || scope === 'global') return '';
+  const t = T();
+  const labels = {
+    map: t.cardScopeMap,
+    map_boss: t.cardScopeMapBoss,
+    boss: t.cardScopeBoss,
+    league: t.cardScopeLeague,
+    campaign: t.cardScopeCampaign
+  };
+  const label = labels[scope];
+  if (!label) return '';
+  const tone = scope === 'boss' || scope === 'map_boss' ? ' is-boss' : scope === 'league' ? ' is-league' : '';
+  const text = summary ? `${label}: ${summary}` : label;
+  return `<span class="card-src-badge${tone}" title="${esc(text)}">${esc(text)}</span>`;
 }
 
 // ---- Item icons: /api/portal/icon proxy-cache with built-in SVG placeholders (never a broken image) ----

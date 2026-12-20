@@ -149,8 +149,17 @@ internal sealed class PassiveTreesCatalogBridge
     static readonly int[] Orbit40 = [0, 10, 20, 30, 40, 45, 50, 60, 70, 80, 90, 100, 110, 120, 130, 135, 140, 150, 160, 170,
         180, 190, 200, 210, 220, 225, 230, 240, 250, 260, 270, 280, 290, 300, 310, 315, 320, 330, 340, 350];
 
-    static Dictionary<int, Branch> Branches(string table) => ClientTables.Table(table).ToDictionary(r => r.Index,
-        r => new Branch(r.Index, r.Text("Id")!, table == "AtlasPassiveSkillTreeGroupType" ? r.Text("Id")! : r.Text("Name")!));
+    internal static string BranchName(string? name, string id)
+    {
+        if (!string.IsNullOrWhiteSpace(name)) return name.Trim();
+        return System.Text.RegularExpressions.Regex.Replace(id.Replace('_', ' '), "(?<=[a-z])(?=[A-Z])", " ").Trim();
+    }
+
+    static Dictionary<int, Branch> Branches(string table) => ClientTables.Table(table).ToDictionary(r => r.Index, r =>
+    {
+        string id = r.Text("Id")!;
+        return new Branch(r.Index, id, table == "AtlasPassiveSkillTreeGroupType" ? id : BranchName(r.Text("Name"), id));
+    });
 
     Graph Build(int index, string graphName, string tree)
     {

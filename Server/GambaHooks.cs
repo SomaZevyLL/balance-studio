@@ -7,7 +7,10 @@ public sealed class GambaHooks : IDisposable
 {
     const string VoidbornAreaId = "ClassicTreasury_Cosmic";
     const byte VoidbornItemLevel = 75;
-    const ushort CardDrawnFromDeckString = 8009;
+    // ClientStrings row 8009 SpecificDivinationCardHasBeenDrawnFromDeck; 0x0018 expects row + 1.
+    const ushort CardDrawnFromDeckString = 8009 + 1;
+
+    static bool DeckIsGroundFlag(byte flag) => (flag & Game.DeckOpenToGround) != 0;
 
     readonly BalanceStudioState _state;
     readonly GambaCatalogBridge _catalog;
@@ -554,14 +557,15 @@ public sealed class GambaHooks : IDisposable
                 || stashType.Id != Game.StackedDeck)
                 return false; // not a Stacked Deck -> let vanilla handle
 
-            if (stash.IsPublic(stashTab))
+            uint stashInvId = stash.InventoryOf(stashTab);
+            if (stash.IsTrade || stash.IsPublic(stashTab))
             {
-                await SendUseResultIfNeeded(player, use, sendResult, ok: false);
+                await SendUseResultIfNeeded(player, stashInvId, use.ItemId, sendResult, ok: false);
                 return true;
             }
 
-            bool ok = await UseStackedDeckFromStashCustomAsync(player, items, stash, stashTab, stashItem, stashType, use.Flag, snap);
-            await SendUseResultIfNeeded(player, use, sendResult, ok);
+            var (ok, leftId) = await UseStackedDeckFromStashCustomAsync(player, items, stash, stashTab, stashItem, stashType, use.Flag, snap);
+            await SendUseResultIfNeeded(player, stashInvId, ok ? leftId : use.ItemId, sendResult, ok);
             return true;
         }
 
@@ -584,33 +588,35 @@ public sealed class GambaHooks : IDisposable
         if (itemCatalog.ByHash(item.Item.TypeHash) is not { } type || type.Id != Game.StackedDeck)
             return false; // not a Stacked Deck -> let vanilla handle
 
-        bool invOk = await UseStackedDeckCustomAsync(player, items, r, item, type, use.Flag, snap);
-        await SendUseResultIfNeeded(player, use, sendResult, invOk);
+        uint rowInvId = PlayerInventories.InventoryId(r);
+        var (invOk, invLeftId) = await UseStackedDeckCustomAsync(player, items, r, item, type, use.Flag, snap);
+        await SendUseResultIfNeeded(player, rowInvId, invOk ? invLeftId : use.ItemId, sendResult, invOk);
         return true;
     }
 
-    static async Task SendUseResultIfNeeded(Player player, InstanceItems.UseItemRequest use, bool sendResult, bool ok)
+    static async Task SendUseResultIfNeeded(Player player, uint invId, uint? flashItemId, bool sendResult, bool ok)
     {
-        if (sendResult && !player.Closed && !player.LeavingArea)
-            await Program.Send(player, InstanceItems.ItemUseResult(use.InventoryId, use.ItemId, ok ? (byte)1 : (byte)0),
-                $"0x0174 item use result inv=0x{use.InventoryId:x} item=0x{use.ItemId:x} ok={(ok ? 1 : 0)}");
+        if (sendResult && !player.Closed && !player.LeavingArea && flashItemId is uint targetId)
+            await Program.Send(player, InstanceItems.ItemUseResult(invId, targetId, ok ? (byte)1 : (byte)0),
+                $"0x0174 item use result inv=0x{invId:x} item=0x{targetId:x} ok={(ok ? 1 : 0)}");
+    }
+
+    internal string? PickStackedCardId(BalanceSnapshot snap, Random rng)
+    {
+        var pool = GetStackedDeckPool(snap);
+        if (pool.Cards.Length == 0 || pool.TotalWeight <= 0) return null;
+        double pick = rng.NextDouble() * pool.TotalWeight;
+        int idx = BinarySearchCard(pool.Cards, pick);
+        return pool.Cards[idx].BaseTypeId;
     }
 
     Item? DrawCustomStackedCard(Player player, BalanceSnapshot snap)
     {
-        var pool = GetStackedDeckPool(snap);
+        if (PickStackedCardId(snap, Game.AreaRng(player)) is not { } cardId) return null;
         var catalog = Game.ItemsFor(player);
-        var rng = Game.AreaRng(player);
-
-        if (pool.Cards.Length > 0 && pool.TotalWeight > 0)
-        {
-            double pick = rng.NextDouble() * pool.TotalWeight;
-            int idx = BinarySearchCard(pool.Cards, pick);
-            if (catalog.Find(pool.Cards[idx].BaseTypeId) is { Supported: true } bt)
-                return ItemCatalog.Create(bt) with { StackSize = 1 };
-        }
-
-        return null;
+        return catalog.Find(cardId) is { Supported: true } bt
+            ? ItemCatalog.Create(bt) with { StackSize = 1 }
+            : null;
     }
 
     StackedDeckPoolCache GetStackedDeckPool(BalanceSnapshot snap)
@@ -652,24 +658,25 @@ public sealed class GambaHooks : IDisposable
         return lo;
     }
 
-    async Task<bool> UseStackedDeckCustomAsync(Player player, PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type, byte flag, BalanceSnapshot snap)
+    async Task<(bool Ok, uint? LeftId)> UseStackedDeckCustomAsync(Player player, PlayerInventories items, byte row, InventoryItem item, ItemCatalog.BaseType type, byte flag, BalanceSnapshot snap)
     {
-        if (flag == Game.DeckOpenToGround)
+        if (DeckIsGroundFlag(flag))
         {
-            if (Game.InTown(player)) return false;
-            if (DrawCustomStackedCard(player, snap) is not { } groundCard) return false;
-            if (Saves.Atomically(() => items.ConsumeOne(row, item.Id)) is not { } taken) return false;
+            if (Game.InTown(player) || !GameEvents.AllowsLoot(player)) return (false, null);
+            if (DrawCustomStackedCard(player, snap) is not { } groundCard) return (false, null);
+            if (Saves.Atomically(() => items.ConsumeOne(row, item.Id, freshId: true)) is not { } taken) return (false, null);
             uint invId = PlayerInventories.InventoryId(row);
             await Program.Send(player, InstanceItems.InventoryChange(invId, items.NextRevision(row), [item.Id],
                 taken.Left is { } left ? [left] : []), $"0x00bf inventory {invId}: {type.Name} consumed (gamba)");
             await Program.Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, invId, item.Id), $"0x0263 {type.Name} used");
             await DropDrawnCardAsync(player, groundCard);
-            return true;
+            await SendCardDrawnAsync(player, groundCard);
+            return (true, taken.Left?.Id);
         }
 
         bool allowCursor = flag != Game.DeckOpenToInventory;
         bool announce = flag == Game.DeckOpenToInventory;
-        if (DrawCustomStackedCard(player, snap) is not { } card) return false;
+        if (DrawCustomStackedCard(player, snap) is not { } card) return (false, null);
 
         var drawn = Saves.Atomically<
             (PlayerInventories.Consumption Taken, byte DestRow, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added)?>
@@ -677,7 +684,7 @@ public sealed class GambaHooks : IDisposable
         {
             bool toCursor = allowCursor && row != PlayerInventories.Cursor && items.Items(PlayerInventories.Cursor).Count == 0;
             if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, Game.ShapeOf)) return null;
-            if (items.ConsumeOne(row, item.Id) is not { } consumed) return null;
+            if (items.ConsumeOne(row, item.Id, freshId: true) is not { } consumed) return null;
             if (toCursor)
             {
                 var onCursor = items.Add(PlayerInventories.Cursor, 0, 0, card);
@@ -687,7 +694,7 @@ public sealed class GambaHooks : IDisposable
             return (consumed, PlayerInventories.MainInventory, [.. stacked.Changed.Select(i => i.Id)], [.. stacked.Changed, .. stacked.Added]);
         });
 
-        if (drawn is not { } result) return false;
+        if (drawn is not { } result) return (false, null);
 
         uint sourceInvId = PlayerInventories.InventoryId(row);
         if (result.DestRow == row)
@@ -714,39 +721,40 @@ public sealed class GambaHooks : IDisposable
         }
         await Program.Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, sourceInvId, item.Id), $"0x0263 {type.Name} used");
         if (announce) await SendCardDrawnAsync(player, card);
-        return true;
+        return (true, result.Taken.Left?.Id);
     }
 
-    async Task<bool> UseStackedDeckFromStashCustomAsync(Player player, PlayerInventories items, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type, byte flag, BalanceSnapshot snap)
+    async Task<(bool Ok, uint? LeftId)> UseStackedDeckFromStashCustomAsync(Player player, PlayerInventories items, AccountStash stash, int tab, InventoryItem item, ItemCatalog.BaseType type, byte flag, BalanceSnapshot snap)
     {
-        if (flag == Game.DeckOpenToGround)
+        if (DeckIsGroundFlag(flag))
         {
-            if (Game.InTown(player)) return false;
-            if (DrawCustomStackedCard(player, snap) is not { } groundCard) return false;
+            if (Game.InTown(player) || !GameEvents.AllowsLoot(player)) return (false, null);
+            if (DrawCustomStackedCard(player, snap) is not { } groundCard) return (false, null);
             var taken = Saves.Atomically<(bool Ok, InventoryItem? Left)>(() =>
             {
-                if (stash.IsPublic(tab)) return (false, null);
+                if (stash.IsTrade || stash.IsPublic(tab)) return (false, null);
                 if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == item.Id) is not { } now) return (false, null);
                 if (now.Item.StackSize <= 1) return (stash.Take(tab, item.Id) is not null, null);
-                return stash.Shrink(tab, item.Id, 1) is { } shrunk ? (true, shrunk) : (false, null);
+                return stash.Shrink(tab, item.Id, 1, freshId: true) is { } shrunk ? (true, shrunk) : (false, null);
             });
-            if (!taken.Ok) return false;
-            await Game.SendTabChange(player, stash, tab, [taken.Left?.Id ?? item.Id], taken.Left is { } rem ? [rem] : [],
+            if (!taken.Ok) return (false, null);
+            await Game.SendTabChange(player, stash, tab, [item.Id], taken.Left is { } rem ? [rem] : [],
                 taken.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied (gamba)" : $"0x00bf stash tab {tab}: {type.Name} now {taken.Left.Item.StackSize} (gamba)");
             await Program.Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
             await DropDrawnCardAsync(player, groundCard);
-            return true;
+            await SendCardDrawnAsync(player, groundCard);
+            return (true, taken.Left?.Id);
         }
 
         bool allowCursor = flag != Game.DeckOpenToInventory;
         bool announce = flag == Game.DeckOpenToInventory;
-        if (DrawCustomStackedCard(player, snap) is not { } card) return false;
+        if (DrawCustomStackedCard(player, snap) is not { } card) return (false, null);
 
         var drawn = Saves.Atomically<
             (InventoryItem? Left, byte DestRow, IReadOnlyList<uint> Removed, IReadOnlyList<InventoryItem> Added)?>
             (() =>
         {
-            if (stash.IsPublic(tab)) return null;
+            if (stash.IsTrade || stash.IsPublic(tab)) return null;
             if (stash.Inventory(tab).Items.FirstOrDefault(i => i.Id == item.Id) is not { } current) return null;
             bool toCursor = allowCursor && items.Items(PlayerInventories.Cursor).Count == 0;
             if (!toCursor && !items.Fits(PlayerInventories.MainInventory, card, Game.ShapeOf)) return null;
@@ -757,7 +765,7 @@ public sealed class GambaHooks : IDisposable
             }
             else
             {
-                if (stash.Shrink(tab, item.Id, 1) is not { } shrunk) return null;
+                if (stash.Shrink(tab, item.Id, 1, freshId: true) is not { } shrunk) return null;
                 left = shrunk;
             }
             if (toCursor)
@@ -769,9 +777,9 @@ public sealed class GambaHooks : IDisposable
             return (left, PlayerInventories.MainInventory, [.. stacked.Changed.Select(i => i.Id)], [.. stacked.Changed, .. stacked.Added]);
         });
 
-        if (drawn is not { } result) return false;
+        if (drawn is not { } result) return (false, null);
 
-        await Game.SendTabChange(player, stash, tab, [result.Left?.Id ?? item.Id],
+        await Game.SendTabChange(player, stash, tab, [item.Id],
             result.Left is { } remaining ? [remaining] : [],
             result.Left is null ? $"0x00bf stash tab {tab}: {type.Name} emptied (gamba)" : $"0x00bf stash tab {tab}: {type.Name} now {result.Left.Item.StackSize} (gamba)");
         uint destInvId = PlayerInventories.InventoryId(result.DestRow);
@@ -780,7 +788,7 @@ public sealed class GambaHooks : IDisposable
             $"0x00bf inventory {destInvId}: {type.Name} drew divination card (gamba)");
         await Program.Send(player, InstanceItems.ItemUsed(item.Item.TypeHash, stash.InventoryOf(tab), item.Id), $"0x0263 {type.Name} used");
         if (announce) await SendCardDrawnAsync(player, card);
-        return true;
+        return (true, result.Left?.Id);
     }
 
     static async Task SendCardDrawnAsync(Player player, Item card)

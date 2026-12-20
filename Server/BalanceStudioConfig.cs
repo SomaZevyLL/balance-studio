@@ -782,7 +782,7 @@ public sealed class BalanceStudioState
         {
             r ??= new TierBoostRule(defThresh, 1.0);
             return new TierBoostRule(
-                ClampNum(r.MaxBaseWeight, 0, maxThresh, 6),
+                ClampNum(r.MaxBaseWeight, 0, maxThresh, 9),
                 ClampNum(r.Multiplier, 0, 10000, 3));
         }
         var cleanTiers = new TierBoostConfig
@@ -1110,7 +1110,7 @@ public sealed class BalanceStudioState
         {
             r ??= new TierBoostRule(defThresh, 1.0);
             return new TierBoostRule(
-                ClampNum(r.MaxBaseWeight, 0, maxThresh, 6),
+                ClampNum(r.MaxBaseWeight, 0, maxThresh, 9),
                 ClampNum(r.Multiplier, 0, 10000, 3));
         }
 

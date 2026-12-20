@@ -230,7 +230,7 @@ function renderGambaTierChips() {
     { label: t.lTpVeryRare, val: 0.02 }, { label: t.lTpRare, val: 0.05 }, { label: t.gTpBroad, val: 0.2 }
   ]);
   make('gStackedTierChips', 'gStackedTierThresh', [
-    { label: t.lTpVeryRare, val: 0.001 }, { label: t.lTpRare, val: 0.005 }, { label: t.gTpUncommon, val: 0.02 }
+    { label: t.lTpT0, val: 0.00005 }, { label: t.lTpVeryRare, val: 0.0005 }, { label: t.lTpRare, val: 0.003 }
   ]);
   syncGambaDisabledStates();
 }
@@ -510,12 +510,12 @@ function renderGambaCatalogRows(sub, containerId, items) {
                   ${gambaRowIconHtml(sub, it)}
                   <div class="gamba-row-info">
                     <div class="gamba-row-name ${nameCls}">${esc(it.name)}</div>
-                    <div class="gamba-row-meta">${esc(fmtSub(it.sub))}</div>
+                    <div class="gamba-row-meta">${esc(fmtSub(it.sub))}${sub === 'stacked' && it.dropScope && it.dropScope !== 'global' ? ' ' + buildCardScopeBadgeHtml(it.dropScope, it.dropSourceSummary) : ''}</div>
                   </div>
                 </div>
               </td>
-              <td class="gamba-col-num">${it.baseWeight}</td>
-              <td class="gamba-col-num gamba-col-eff${it.modified ? ' is-mod' : ''}">${it.effectiveWeight}</td>
+              <td class="gamba-col-num" title="${esc(it.baseWeight)}">${esc(fmtWeightVal(it.baseWeight))}</td>
+              <td class="gamba-col-num gamba-col-eff${it.modified ? ' is-mod' : ''}" title="${esc(it.effectiveWeight)}">${esc(fmtWeightVal(it.effectiveWeight))}</td>
               <td class="gamba-col-presets">
                 <div class="gamba-presets-row">
                   ${chips.map(c => `<button type="button" class="qchip${it.modified && Math.abs(fVal - c) < 1e-6 ? ' active' : ''}" data-gf="${c}">${c === 0 ? '0' : '×' + c}</button>`).join('')}
@@ -755,7 +755,7 @@ function renderGambaSimResult(outId, sim, mode) {
                 <td>${r.hits}</td>
                 <td>${r.hitPct}%</td>
                 <td>${r.avgPerHit > 0 ? '~' + r.avgPerHit : '—'}</td>
-                <td class="gamba-sim-weight">${r.baseWeight} → ${r.effectiveWeight}</td>
+                <td class="gamba-sim-weight" title="${esc(r.baseWeight)} → ${esc(r.effectiveWeight)}">${esc(fmtWeightVal(r.baseWeight))} → ${esc(fmtWeightVal(r.effectiveWeight))}</td>
               </tr>`).join('')}
           </tbody>
         </table>

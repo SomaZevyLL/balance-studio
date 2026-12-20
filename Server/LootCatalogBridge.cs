@@ -5,7 +5,9 @@ public sealed record LootItemEntry(
     string Name,
     string Category, // "currency" | "card" | "scarab"
     double BaseWeight,
-    int DropLevel);
+    int DropLevel,
+    string? DropScope = null,
+    string? DropSourceSummary = null);
 
 public sealed record LootUniqueEntry(
     string Key,
@@ -77,6 +79,9 @@ public sealed partial class LootCatalogBridge
             id => items.Find(id) is { Supported: true } type && type.Id == id);
 
         // 1) Currency, Divination Cards, Scarabs
+        var disabledCardRows = DisabledCardRows();
+        var disabledCardIds = DisabledCardIds(data);
+        var cardSources = BuildCardSourceIndex(data);
         foreach (var bt in items.All)
         {
             if (!bt.Supported || string.IsNullOrWhiteSpace(bt.Name)) continue;
@@ -90,15 +95,17 @@ public sealed partial class LootCatalogBridge
             }
             else if (bt.Class == "DivinationCard")
             {
+                if (disabledCardRows.Contains(bt.Row) || disabledCardIds.Contains(bt.Id)) continue;
                 double w = stockDrops.PublishedCategoryWeight("card", bt.Id);
-                var entry = new LootItemEntry(bt.Id, bt.Name, "card", Math.Round(w, 4), bt.DropLevel);
+                var (scope, summary) = cardSources.Resolve(bt);
+                var entry = new LootItemEntry(bt.Id, bt.Name, "card", w, bt.DropLevel, scope, summary);
                 _items.Add(entry);
                 _itemsById[bt.Id] = entry;
             }
             else if (bt.Id.Contains("/Scarabs/", StringComparison.Ordinal))
             {
                 double w = stockDrops.PublishedCategoryWeight("scarab", bt.Id);
-                var entry = new LootItemEntry(bt.Id, bt.Name, "scarab", Math.Round(w, 4), bt.DropLevel);
+                var entry = new LootItemEntry(bt.Id, bt.Name, "scarab", w, bt.DropLevel);
                 _items.Add(entry);
                 _itemsById[bt.Id] = entry;
             }
@@ -131,6 +138,253 @@ public sealed partial class LootCatalogBridge
             _uniques.Add(entry);
             _uniquesByKey[u.Key] = entry;
         }
+    }
+
+    static HashSet<int> DisabledCardRows()
+    {
+        var result = new HashSet<int>();
+        if (GameServer.Core.ClientTables.TableOrNull("CurrencyItems") is not { } table) return result;
+        foreach (var row in table)
+            if (string.Equals(row.Text("Description"), "Disabled", StringComparison.OrdinalIgnoreCase)
+                && row.IntOrNull("BaseItemTypesKey") is int key)
+                result.Add(key);
+        return result;
+    }
+
+    static HashSet<string> DisabledCardIds(object dropData)
+    {
+        var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (dropData.GetType().GetProperty("ItemWeights")?.GetValue(dropData) is not System.Collections.IDictionary weights)
+            return result;
+        foreach (System.Collections.DictionaryEntry entry in weights)
+        {
+            if (entry.Value is not { } row) continue;
+            var t = row.GetType();
+            if (t.GetProperty("Category")?.GetValue(row) is string cat
+                && string.Equals(cat, "card", StringComparison.OrdinalIgnoreCase)
+                && t.GetProperty("Enabled")?.GetValue(row) is false
+                && t.GetProperty("ItemId")?.GetValue(row) is string id
+                && !string.IsNullOrWhiteSpace(id))
+                result.Add(id);
+        }
+        return result;
+    }
+
+    sealed class CardSourceIndex
+    {
+        readonly Dictionary<string, HashSet<string>> _maps = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, HashSet<string>> _campaign = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, HashSet<string>> _bosses = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, HashSet<string>> _leagues = new(StringComparer.OrdinalIgnoreCase);
+
+        static void Add(Dictionary<string, HashSet<string>> dict, string cardKey, string label)
+        {
+            if (string.IsNullOrWhiteSpace(cardKey) || string.IsNullOrWhiteSpace(label)) return;
+            if (!dict.TryGetValue(cardKey, out var set))
+                dict[cardKey] = set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            set.Add(label.Trim());
+        }
+
+        public void AddMap(string cardKey, string label) => Add(_maps, cardKey, label);
+        public void AddCampaign(string cardKey, string label) => Add(_campaign, cardKey, label);
+        public void AddBoss(string cardKey, string label) => Add(_bosses, cardKey, label);
+        public void AddLeague(string cardKey, string label) => Add(_leagues, cardKey, label);
+
+        HashSet<string> Merge(Dictionary<string, HashSet<string>> dict, ItemCatalog.BaseType bt)
+        {
+            var merged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (dict.TryGetValue(bt.Id, out var byId)) merged.UnionWith(byId);
+            if (dict.TryGetValue(bt.Name, out var byName)) merged.UnionWith(byName);
+            return merged;
+        }
+
+        static string FormatSummary(IEnumerable<string> names)
+        {
+            var list = names.Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            if (list.Count == 0) return "";
+            if (list.Count <= 3) return string.Join(", ", list);
+            return $"{string.Join(", ", list.Take(3))} +{list.Count - 3}";
+        }
+
+        public (string Scope, string? Summary) Resolve(ItemCatalog.BaseType bt)
+        {
+            var maps = Merge(_maps, bt);
+            var bosses = Merge(_bosses, bt);
+            var leagues = Merge(_leagues, bt);
+            var campaign = Merge(_campaign, bt);
+            bool hasBossTag = bt.Tags.Contains("boss_drop_card");
+
+            if (maps.Count > 0 && (bosses.Count > 0 || hasBossTag))
+            {
+                var combined = maps.Concat(bosses);
+                string sum = FormatSummary(combined);
+                return ("map_boss", sum.Length > 0 ? sum : null);
+            }
+            if (maps.Count > 0)
+            {
+                string sum = FormatSummary(maps);
+                return ("map", sum.Length > 0 ? sum : null);
+            }
+            if (bosses.Count > 0 || hasBossTag)
+            {
+                string sum = FormatSummary(bosses);
+                return ("boss", sum.Length > 0 ? sum : null);
+            }
+            if (leagues.Count > 0)
+            {
+                string sum = FormatSummary(leagues);
+                return ("league", sum.Length > 0 ? sum : null);
+            }
+            if (campaign.Count > 0)
+            {
+                string sum = FormatSummary(campaign);
+                return ("campaign", sum.Length > 0 ? sum : null);
+            }
+            return ("global", null);
+        }
+    }
+
+    static string CleanAreaLabel(string raw, Dictionary<string, string> worldAreaNames)
+    {
+        string label = worldAreaNames.TryGetValue(raw, out var named) && !string.IsNullOrWhiteSpace(named) ? named : raw;
+        const string mapSuffix = " Map";
+        if (label.EndsWith(mapSuffix, StringComparison.OrdinalIgnoreCase) && label.Length > mapSuffix.Length)
+            label = label[..^mapSuffix.Length];
+        return label.Trim();
+    }
+
+    static string CleanBossLabel(string bossId, Dictionary<string, string> bossNames)
+    {
+        if (bossNames.TryGetValue(bossId, out var named) && !string.IsNullOrWhiteSpace(named))
+            return named.Trim();
+        int slash = bossId.LastIndexOf('/');
+        string tail = slash >= 0 && slash + 1 < bossId.Length ? bossId[(slash + 1)..] : bossId;
+        return tail.Trim();
+    }
+
+    static CardSourceIndex BuildCardSourceIndex(object dropData)
+    {
+        var index = new CardSourceIndex();
+        var worldAreaNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (GameServer.Core.ClientTables.TableOrNull("WorldAreas") is { } areas)
+        {
+            foreach (var row in areas)
+            {
+                if (row.TextOrNull("Id") is { Length: > 0 } id && row.TextOrNull("Name") is { Length: > 0 } name)
+                    worldAreaNames.TryAdd(id, name);
+            }
+        }
+
+        var dt = dropData.GetType();
+        var bossNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (dt.GetProperty("Bosses")?.GetValue(dropData) is System.Collections.IDictionary bosses)
+        {
+            foreach (System.Collections.DictionaryEntry entry in bosses)
+            {
+                if (entry.Value is not { } row) continue;
+                var bt = row.GetType();
+                if (bt.GetProperty("BossId")?.GetValue(row) is string bid
+                    && bt.GetProperty("BossName")?.GetValue(row) is string bname
+                    && !string.IsNullOrWhiteSpace(bid) && !string.IsNullOrWhiteSpace(bname))
+                    bossNames.TryAdd(bid, bname);
+            }
+        }
+
+        if (dt.GetProperty("CardAreas")?.GetValue(dropData) is System.Collections.IDictionary cardAreas)
+        {
+            foreach (System.Collections.DictionaryEntry entry in cardAreas)
+            {
+                if (entry.Value is not { } row) continue;
+                var rt = row.GetType();
+                if (rt.GetProperty("CardId")?.GetValue(row) is not string cardId || string.IsNullOrWhiteSpace(cardId))
+                    continue;
+                int minTier = rt.GetProperty("MinMapTier")?.GetValue(row) is int mt ? mt : 0;
+                string areaName = rt.GetProperty("AreaName")?.GetValue(row) as string ?? "";
+                string areaId = rt.GetProperty("AreaId")?.GetValue(row) as string ?? "";
+                string label = !string.IsNullOrWhiteSpace(areaName)
+                    ? CleanAreaLabel(areaName, worldAreaNames)
+                    : CleanAreaLabel(areaId, worldAreaNames);
+                if (minTier == 0) index.AddCampaign(cardId, label);
+                else index.AddMap(cardId, label);
+            }
+        }
+
+        if (dt.GetProperty("CardSources")?.GetValue(dropData) is System.Collections.IDictionary cardSources)
+        {
+            foreach (System.Collections.DictionaryEntry entry in cardSources)
+            {
+                if (entry.Value is not { } row) continue;
+                var rt = row.GetType();
+                if (rt.GetProperty("CardId")?.GetValue(row) is not string cardId || string.IsNullOrWhiteSpace(cardId))
+                    continue;
+                string kind = rt.GetProperty("SourceKind")?.GetValue(row) as string ?? "";
+                string srcId = rt.GetProperty("SourceId")?.GetValue(row) as string ?? "";
+                if (kind.Equals("area", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(srcId))
+                {
+                    index.AddMap(cardId, CleanAreaLabel(srcId, worldAreaNames));
+                }
+                else if (kind.Equals("boss", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(srcId))
+                {
+                    index.AddBoss(cardId, CleanBossLabel(srcId, bossNames));
+                }
+                else if (kind.Equals("league", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrWhiteSpace(srcId))
+                {
+                    if (srcId.Equals("GlobalMaps", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (srcId.StartsWith("AreaCard:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string areaList = srcId["AreaCard:".Length..];
+                        foreach (var part in areaList.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                            index.AddMap(cardId, CleanAreaLabel(part, worldAreaNames));
+                    }
+                    else
+                    {
+                        index.AddLeague(cardId, srcId);
+                    }
+                }
+            }
+        }
+
+        if (dt.GetProperty("BossItems")?.GetValue(dropData) is System.Collections.IDictionary bossItems)
+        {
+            foreach (System.Collections.DictionaryEntry entry in bossItems)
+            {
+                if (entry.Value is not { } row) continue;
+                var rt = row.GetType();
+                string itemId = rt.GetProperty("ItemId")?.GetValue(row) as string ?? "";
+                string kind = rt.GetProperty("ItemKind")?.GetValue(row) as string ?? "";
+                string bossId = rt.GetProperty("BossId")?.GetValue(row) as string ?? "";
+                if (string.IsNullOrWhiteSpace(itemId)) continue;
+                if (kind.Equals("card", StringComparison.OrdinalIgnoreCase)
+                    || itemId.Contains("DivinationCard", StringComparison.OrdinalIgnoreCase))
+                    index.AddBoss(itemId, CleanBossLabel(bossId, bossNames));
+            }
+        }
+
+        if (dt.GetProperty("BossPoolsOrEmpty")?.GetValue(dropData) is System.Collections.IDictionary bossPools)
+        {
+            foreach (System.Collections.DictionaryEntry entry in bossPools)
+            {
+                if (entry.Value is not System.Collections.IEnumerable rows) continue;
+                foreach (var row in rows)
+                {
+                    if (row is null) continue;
+                    var rt = row.GetType();
+                    if (rt.GetProperty("Enabled")?.GetValue(row) is false) continue;
+                    string itemId = rt.GetProperty("ItemId")?.GetValue(row) as string ?? "";
+                    string kind = rt.GetProperty("ItemKind")?.GetValue(row) as string ?? "";
+                    string bossId = rt.GetProperty("BossId")?.GetValue(row) as string ?? "";
+                    if (string.IsNullOrWhiteSpace(itemId)) continue;
+                    if (kind.Equals("card", StringComparison.OrdinalIgnoreCase)
+                        || itemId.Contains("DivinationCard", StringComparison.OrdinalIgnoreCase))
+                        index.AddBoss(itemId, CleanBossLabel(bossId, bossNames));
+                }
+            }
+        }
+
+        return index;
     }
 
     public void AppendPatchNotes(List<string> lines, BalanceSnapshot snap, bool ru)

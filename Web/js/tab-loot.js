@@ -1591,7 +1591,7 @@ function renderTierPresets() {
   const t = T();
   const sets = [
     ['tierPresetsCurr', 'lTierCurrThresh', [[0.5, t.lTpT0], [5, t.lTpT01], [25, t.lTpRare]]],
-    ['tierPresetsCard', 'lTierCardThresh', [[25, t.lTpT0], [100, t.lTpVeryRare], [500, t.lTpRare]]],
+    ['tierPresetsCard', 'lTierCardThresh', [[0.00005, t.lTpT0], [0.0005, t.lTpVeryRare], [0.003, t.lTpRare]]],
     ['tierPresetsScarab', 'lTierScarabThresh', [[30, t.lTpT0], [100, t.lTpVeryRare], [300, t.lTpRare]]],
     ['tierPresetsUniq', 'lTierUniqThresh', [[0.003, t.lTpT0], [0.02, t.lTpT01], [0.08, t.lTpRare]]]
   ];
@@ -2060,8 +2060,9 @@ function renderLootCatalogList() {
                       <span class="loot-item-name ${catCls}">${esc(item.name)}</span>
                     </div>
                     <div class="loot-item-meta">
-                      <span class="loot-item-sub">${esc(t.lBaseWeight)}: <b>${item.baseWeight}</b></span>
+                      <span class="loot-item-sub">${esc(t.lBaseWeight)}: <b title="${esc(item.baseWeight)}">${esc(fmtWeightVal(item.baseWeight))}</b></span>
                       ${buildLvlBadgeHtml(c)}
+                      ${lootItemCat === 'card' ? buildCardScopeBadgeHtml(item.dropScope, item.dropSourceSummary) : ''}
                     </div>
                     ${showIds ? `<div class="mod-id">${esc(item.id)}</div>` : ''}
                   </div>

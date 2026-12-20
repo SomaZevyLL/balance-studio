@@ -2,6 +2,7 @@
 
 const TREE_I18N = {
   ru: {
+    semantic: 'Цвета категорий', socket: 'Гнездо', gate: 'Врата',
     overlay: 'Персонаж', off: 'Нет', overlap: 'Только затронутые у этого персонажа', build: 'Билд',
     export: 'Экспорт JSON', small: 'Малый', notable: 'Значимый', keystone: 'Ключевой', emblem: 'Мастерство',
     keys: '/ — поиск · F — вписать · [ ] — результаты · Esc — снять выбор',
@@ -17,6 +18,7 @@ const TREE_I18N = {
     mastery: 'Изменения эффекта мастерства действуют во всех группах, где он выбран.'
   },
   en: {
+    semantic: 'Semantic Colors', socket: 'Jewel Socket', gate: 'Gateway',
     overlay: 'Character Overlay', off: 'None', overlap: 'Only modified nodes in this build', build: 'Build',
     export: 'Export JSON', small: 'Small', notable: 'Notable', keystone: 'Keystone', emblem: 'Mastery',
     keys: '/ Search · F Fit · [ ] Results · Esc Clear selection',
@@ -53,6 +55,135 @@ const mountTrees = (() => {
     return { x: x + w / 2, y: y + h / 2, w: w + 240, h: h + 240 };
   }
 
+  // Reserve a title strip above each group, including at overview scale.
+  function layoutIslands(data, nodes, groups, islands) {
+    const main = bounds(nodes.filter(n => n.ascendancyKey == null && n.descendancyKey == null));
+    const gap = 360, header = 640;
+    for (const [type, field] of [['ascendancies', 'ascendancyKey'], ['descendancies', 'descendancyKey']]) {
+      for (const item of data[type]) {
+        const members = data.nodes.filter(n => n[field] === item.key);
+        const box = bounds(members);
+        const tone = type === 'ascendancies' ? 'asc' :
+          ['Warden', 'Warlock', 'Primalist'].includes(item.id) ? 'wild' : 'blood';
+        const name = item.name?.trim() || item.id;
+        const island = { type, key: item.key, name, box, tone, members };
+        islands.push(island);
+        for (const n of members) n.branch = name;
+      }
+    }
+    const asc = islands.filter(i => i.tone === 'asc');
+    const vertical = i => Math.abs(i.box.x - main.x) > Math.abs(i.box.y - main.y);
+    const sides = asc.filter(vertical);
+    const ends = asc.filter(i => !vertical(i));
+    const wild = islands.filter(i => i.tone === 'wild');
+    const blood = islands.filter(i => i.tone === 'blood');
+    const frameHeight = Math.max(...islands.map(i => i.box.h)) + 80;
+    const pitchY = frameHeight + header + gap;
+    const pitchX = Math.max(3480, ...asc.map(i => i.box.w + gap));
+    const left = main.x - main.w/2 - pitchX/2;
+    const right = main.x + main.w/2 + pitchX/2;
+    const top = main.y - main.h/2 - pitchY/2;
+    const bottom = main.y + main.h/2 + pitchY/2;
+    function place(island, x, y, pitch) {
+      const { box, members } = island;
+      const dx = x - box.x, dy = y + header/2 - box.y;
+      for (const n of members) { n.x += dx; n.y += dy; }
+      for (const id of new Set(members.map(n => n.groupId))) {
+        const g = groups.get(id);
+        g.x += dx;
+        g.y += dy;
+      }
+      box.x = x;
+      box.y = y + header/2;
+      island.slot = { x, y, w: pitch - gap, h: pitchY - gap, frameHeight };
+    }
+    for (const sign of [-1, 1]) {
+      const row = ends.filter(i => (i.box.y - main.y)*sign > 0).sort((a,b) => a.box.x - b.box.x);
+      row.forEach((i, j) => place(i, main.x + (j - (row.length-1)/2)*pitchX, sign < 0 ? top : bottom, pitchX));
+      const col = sides.filter(i => (i.box.x - main.x)*sign > 0).sort((a,b) => a.box.y - b.box.y);
+      col.forEach((i, j) => place(i, sign < 0 ? left : right, main.y + (j - (col.length-1)/2)*pitchY, pitchX));
+    }
+    const pitch = Math.max(4860, ...blood.map(i => i.box.w + gap));
+    const center = left - pitchX/2 - pitch - gap;
+    const rows = Math.ceil(blood.length/2);
+    const start = main.y - (wild.length + rows - 1)*pitchY/2;
+    wild.forEach((i, j) => place(i, center, start + j*pitchY, 2*pitch));
+    blood.forEach((i, j) => place(i, center + (j%2 - .5)*pitch, start + (wild.length + Math.floor(j/2))*pitchY + gap, pitch));
+    const slots = islands.map(i => i.slot);
+    return bounds(slots.flatMap(b => [{ x: b.x-b.w/2, y: b.y-b.h/2 }, { x: b.x+b.w/2, y: b.y+b.h/2 }]));
+  }
+
+  const attributes = { Strength: 'str', Dexterity: 'dex', Intelligence: 'int' };
+  const starts = { Marauder: ['str'], Ranger: ['dex'], Witch: ['int'], Duelist: ['str', 'dex'],
+    Templar: ['str', 'int'], Shadow: ['dex', 'int'], Scion: ['str', 'dex', 'int'] };
+  const categories = [
+    [/minion|totem|golem|spectre|zombie/i, 'minion'],
+    [/energy shield|mana|reserv/i, 'mana'],
+    [/\blife\b|regen|leech|recovery/i, 'life'],
+    [/armour|evasion|block|suppress|resist|fortif|defen/i, 'defence'],
+    [/\bfire\b|burning|ignite/i, 'fire'], [/cold|chill|freeze/i, 'cold'],
+    [/lightning|shock/i, 'lightning'], [/chaos|poison|wither/i, 'chaos'],
+    [/crit|physical|impale|bleed/i, 'physical']
+  ];
+  const mechanics = [
+    [/harvest|lifeforce|sacred grove/i, 'harvest', 'Harvest', 'Жатва'],
+    [/breach/i, 'breach', 'Breach', 'Разлом'], [/abyss/i, 'abyss', 'Abyss', 'Бездна'],
+    [/essence/i, 'essence', 'Essence', 'Сущности'], [/legion/i, 'legion', 'Legion', 'Легион'],
+    [/blight/i, 'blight', 'Blight', 'Скверна'], [/ritual/i, 'ritual', 'Ritual', 'Ритуал'],
+    [/delirium/i, 'delirium', 'Delirium', 'Делириум'], [/expedition/i, 'expedition', 'Expedition', 'Экспедиция'],
+    [/delve|sulphite/i, 'delve', 'Delve', 'Спуск'], [/heist|blueprint/i, 'heist', 'Heist', 'Кража'],
+    [/betrayal|syndicate/i, 'betrayal', 'Betrayal', 'Предательство'],
+    [/incursion|alva/i, 'incursion', 'Incursion', 'Вторжение'],
+    [/tangle|eater of worlds/i, 'eater', 'Eater of Worlds', 'Пожиратель миров'],
+    [/cleansingfire|searing exarch/i, 'exarch', 'Searing Exarch', 'Пламенный экзарх'],
+    [/maven/i, 'boss', 'Maven', 'Мейвен'], [/pinnacle|eldershaper|conqueror|^boss$/i, 'boss', 'Bosses', 'Боссы'],
+    [/kirac/i, 'maps', 'Kirac', 'Кирак'], [/scarab/i, 'maps', 'Scarabs', 'Скарабеи'],
+    [/shrine|domination/i, 'steel', 'Shrines', 'Святилища'], [/strongbox/i, 'steel', 'Strongboxes', 'Ларцы'],
+    [/map tier|map drop|maps found/i, 'maps', 'Maps', 'Карты']
+  ];
+  const classify = (rules, text) => rules.find(([pattern]) => pattern.test(text));
+  const statIds = n => n.vanillaStats.map(s => s.statId.replaceAll('_', ' ')).join(' ');
+
+  function characterTone(n) {
+    if (n.kind === 'normal' && n.vanillaStats.length === 1 && n.vanillaStats[0].value === 10)
+      return attributes[n.name];
+    if (n.kind !== 'notable' && n.kind !== 'mastery') return;
+    return (classify(categories, n.name) || classify(categories, statIds(n)))?.[1];
+  }
+
+  function atlasClusters(data, nodes, groups, branches) {
+    const clusters = [];
+    const types = new Map(data.atlasGroups.map(i => [i.key, i.name]));
+    const byGroup = new Map();
+    for (const n of nodes) {
+      if (!byGroup.has(n.groupId)) byGroup.set(n.groupId, []);
+      byGroup.get(n.groupId).push(n);
+    }
+    for (const [groupId, members] of byGroup) {
+      const group = types.get(members[0].atlasGroup);
+      const mechanic = group && classify(mechanics, group);
+      const votes = new Map();
+      for (const n of members) {
+        if (group) n.branch = group;
+        const rule = mechanic || classify(mechanics, n.name) || classify(mechanics, statIds(n));
+        if (!rule) continue;
+        n.tone = rule[1];
+        votes.set(rule, (votes.get(rule) || 0) + 1);
+      }
+      const winner = [...votes].sort((a,b) => b[1] - a[1])[0];
+      if (!winner || winner[1] < 3 || winner[1] <= members.length/2) continue;
+      const { x, y } = groups.get(groupId);
+      const radius = Math.max(...members.map(n => Math.hypot(n.x-x, n.y-y))) + 90;
+      clusters.push({ x, y, radius, rule: winner[0], count: members.length });
+    }
+    for (const { key, name } of data.atlasGroups) {
+      const entries = [...byGroup].filter(([, members]) => members[0].atlasGroup === key);
+      entries.forEach(([groupId, members], i) => branches.push({ type: 'atlasGroups', key, groupId,
+        name: entries.length > 1 ? name + ' · ' + (i+1) : name, box: bounds(members) }));
+    }
+    return clusters;
+  }
+
   function prepare(data) {
     const grid = new Map(), byId = new Map(), effects = new Map(), byHash = new Map();
     const groups = new Map(data.groups.map(g => [g.groupId, g]));
@@ -66,11 +197,16 @@ const mountTrees = (() => {
         decorations.push(n);
       } else nodes.push(n);
     }
+    const branches = [];
+    const atlas = data.tree === 'atlas';
+    const box = atlas ? bounds(nodes) : layoutIslands(data, nodes, groups, branches);
+    const clusters = atlas ? atlasClusters(data, nodes, groups, branches) : [];
     for (const e of data.masteryEffects) for (const id of e.groupIds) {
       if (!effects.has(id)) effects.set(id, []);
       effects.get(id).push(e);
     }
     for (const n of nodes) {
+      if (!atlas) n.tone = characterTone(n);
       byId.set(n.graphId, n);
       n.effects = n.kind === 'mastery' ? effects.get(n.masteryGroup) || [] : [];
       for (const e of n.effects) if (!byHash.has(e.hash)) byHash.set(e.hash, n);
@@ -99,23 +235,8 @@ const mountTrees = (() => {
       if (a && b) gates.push({ a, b });
     }
     for (const n of decorations) byId.set(n.graphId, n);
-    const branches = [];
-    for (const [type, field] of [['ascendancies', 'ascendancyKey'], ['descendancies', 'descendancyKey'], ['atlasGroups', 'atlasGroup']]) {
-      for (const item of data[type]) {
-        const members = nodes.filter(n => n[field] === item.key);
-        if (!members.length) continue;
-        const name = item.name || item.id;
-        const clusters = type === 'atlasGroups' ? [...new Set(members.map(n => n.groupId))] : [];
-        if (clusters.length > 1) {
-          clusters.forEach((groupId, i) => branches.push({
-            type, key: item.key, groupId, name: name + ' · ' + (i + 1), box: bounds(members.filter(n => n.groupId === groupId))
-          }));
-        } else branches.push({ type, key: item.key, name, box: bounds(members) });
-        for (const n of members) n.branch = name;
-      }
-    }
     nodes.sort((a, b) => radii[a.kind] - radii[b.kind]);
-    return { nodes, decorations, grid, paths, edges, gates, byId, byHash, branches, labels: data.labels, box: bounds(nodes) };
+    return { nodes, decorations, grid, paths, edges, gates, byId, byHash, branches, clusters, labels: data.labels, box };
   }
 
   async function loadGraph(tree, request, signal) {
@@ -136,25 +257,34 @@ const mountTrees = (() => {
     return entry.promise;
   }
 
-  function viewport(canvas, signal, onSelect, tooltip) {
+  function viewport(canvas, signal, onSelect, tooltip, lang, semantic) {
     const ctx = canvas.getContext('2d');
     const css = getComputedStyle(document.documentElement);
     const color = key => css.getPropertyValue('--' + key).trim();
     const gold = color('accent-hi'), blue = color('info'), red = color('danger-hi');
     const ink = color('surface-0'), line = color('border-hi'), pale = color('muted'), white = color('text');
-    const green = color('ok-hi'), modified = color('tree-modified'), bright = color('poe-rare');
-    const surface = color('surface-2');
-    let allocated = new Set(), activePath = new Path2D();
+    const modified = color('tree-modified'), bright = color('poe-rare'), surface = color('surface-2');
+    const palette = new Map();
+    function tint(key) {
+      if (!palette.has(key)) palette.set(key, color('tree-' + key));
+      return palette.get(key);
+    }
+    let allocated = new Set(), activePath = new Path2D(), mutedPath = new Path2D();
     let width, height, ratio, graph, camera, flight, frame, drag, hovered, selected;
     let changed = new Map(), matches = null;
     const fit = box => {
       // Leave the entire bottom row clear even when the legend wraps.
       const dock = Math.max(...[...canvas.parentElement.querySelectorAll('.tree-key,.tree-zoom')].map(el => el.offsetHeight)) + 16;
-      const top = box === graph?.box ? 16 : 52;
+      const top = 56;
       const z = Math.min(.65, Math.max(1, width - 32) / box.w, Math.max(1, height - top - dock) / box.h);
       return { x: box.x, y: box.y + (dock - top) / (2*z), z };
     };
-    const radius = n => n.isAtlasWormhole ? Math.max(3, 26 * camera.z) : Math.max(minimum[n.kind], radii[n.kind] * camera.z);
+    function radius(n) {
+      if (n.isAtlasWormhole) return Math.max(3.5, 29 * camera.z);
+      const min = n.ascendancyKey != null || n.descendancyKey != null
+        ? Math.min(minimum[n.kind], 100 * camera.z) : minimum[n.kind];
+      return Math.max(min, radii[n.kind] * camera.z);
+    }
     function invalidate() {
       if (!frame && graph && !signal.aborted) frame = requestAnimationFrame(draw);
     }
@@ -165,6 +295,16 @@ const mountTrees = (() => {
       ctx.lineWidth = weight;
       ctx.stroke();
     }
+    function glow(x, y, r, tone, opacity) {
+      const halo = ctx.createRadialGradient(x, y, 0, x, y, r);
+      halo.addColorStop(0, tone);
+      halo.addColorStop(1, 'transparent');
+      const alpha = ctx.globalAlpha;
+      ctx.globalAlpha *= opacity;
+      ctx.fillStyle = halo;
+      ctx.fillRect(x-r, y-r, 2*r, 2*r);
+      ctx.globalAlpha = alpha;
+    }
     function node(n) {
       const x = (n.x - camera.x) * camera.z + width / 2;
       const y = (n.y - camera.y) * camera.z + height / 2;
@@ -172,23 +312,29 @@ const mountTrees = (() => {
       if (x < -r-16 || x > width+r+16 || y < -r-16 || y > height+r+16) return;
       const k = n.kind, start = k.endsWith('Start'), match = matches?.has(n);
       const active = allocated.has(n.graphId);
-      const stroke = n.isAtlasWormhole ? green : k === 'mastery' || k === 'jewel' ? blue :
-        k === 'normal' ? pale : k === 'keystone' ? bright : gold;
-      ctx.globalAlpha = matches && !match && n !== selected && n !== hovered ? .22 : n.isExpansion ? .55 : 1;
-      if (match) ring(x, y, r + 3, white, 1.6);
-      if (k === 'keystone') {
-        const halo = ctx.createRadialGradient(x, y, r*.45, x, y, r*2.2);
-        halo.addColorStop(0, gold);
-        halo.addColorStop(1, 'transparent');
-        ctx.fillStyle = halo;
-        ctx.fillRect(x-r*2.2, y-r*2.2, r*4.4, r*4.4);
+      const core = semantic && n.tone && tint(n.tone);
+      const attrs = semantic && k === 'classStart' && starts[n.name];
+      let stroke = n.isAtlasWormhole ? tint('portal') : k === 'jewel' ? tint('socket') :
+        k === 'mastery' ? tint('mastery') : k === 'normal' ? core || pale : k === 'keystone' ? bright : gold;
+      if (attrs) {
+        stroke = ctx.createLinearGradient(x-r, y, x+r, y);
+        attrs.forEach((attr, i) => stroke.addColorStop(i / Math.max(1, attrs.length-1), tint(attr)));
       }
+      ctx.globalAlpha = matches && !match && n !== selected && n !== hovered ? .18 : n.isExpansion && k !== 'jewel' ? .55 : 1;
+      if (k === 'keystone') glow(x, y, r*2.2, gold, .85);
+      else if (k === 'mastery' || n.isAtlasWormhole) glow(x, y, r*1.7, stroke, .38);
       const weight = Math.max(1, Math.min(3, r / 6));
       ctx.lineWidth = weight;
       ctx.strokeStyle = stroke;
-      ctx.fillStyle = n.isAtlasWormhole ? surface : k === 'normal' && r < 2 ? pale : ink;
+      ctx.fillStyle = n.isAtlasWormhole ? surface : k === 'normal' ? core || (r < 2 ? pale : ink) : ink;
       ctx.beginPath();
-      if (k === 'jewel') ctx.rect(x-r*.8, y-r*.8, r*1.6, r*1.6);
+      if (n.isAtlasWormhole) {
+        ctx.moveTo(x, y-r);
+        ctx.lineTo(x+r, y);
+        ctx.lineTo(x, y+r);
+        ctx.lineTo(x-r, y);
+        ctx.closePath();
+      } else if (k === 'jewel') ctx.rect(x-r*.8, y-r*.8, r*1.6, r*1.6);
       else if (k === 'keystone') {
         for (let i = 0; i < 8; ++i) {
           const angle = circle * i / 8, d = r * (i % 2 ? .84 : 1);
@@ -203,13 +349,14 @@ const mountTrees = (() => {
       }
       ctx.stroke();
       ctx.shadowBlur = 0;
-      if (k === 'keystone' || start) {
+      if (n.isAtlasWormhole) ring(x, y, r*.46, stroke, weight);
+      else if (k === 'keystone' || start) {
         ring(x, y, r*.66, stroke, weight);
         ctx.beginPath();
         ctx.arc(x, y, r*.42, 0, circle);
-        ctx.fillStyle = k === 'keystone' ? bright : gold;
+        ctx.fillStyle = core || stroke;
         ctx.fill();
-        if (start && camera.z > .18) {
+        if (k === 'classStart' && camera.z > .18) {
           ctx.textAlign = 'center';
           ctx.font = 'bold 12px system-ui';
           ctx.strokeStyle = ink;
@@ -220,15 +367,23 @@ const mountTrees = (() => {
         }
       } else if (k === 'jewel') {
         ctx.strokeRect(x-r*.48, y-r*.48, r*.96, r*.96);
-      } else if (k === 'notable' || n.isAtlasWormhole) ring(x, y, r*.59, stroke, weight);
-      else if (k === 'mastery') {
-        ctx.fillStyle = stroke;
-        ctx.beginPath();
-        for (let i = 0; i < 8; i++) {
-          const a = i * circle / 8, d = r * (i % 2 ? .24 : .81);
-          ctx.lineTo(x + Math.cos(a)*d, y + Math.sin(a)*d);
+      } else if (k === 'notable' || k === 'mastery') {
+        if (core) {
+          ctx.fillStyle = core;
+          ctx.beginPath();
+          ctx.arc(x, y, r*.66, 0, circle);
+          ctx.fill();
+        } else if (k === 'notable' && r > 4) ring(x, y, r*.57, stroke, weight);
+        if (k === 'mastery') {
+          ring(x, y, r*1.2, stroke, .7);
+          ctx.fillStyle = stroke;
+          ctx.beginPath();
+          for (let i = 0; i < 8; i++) {
+            const a = i * circle / 8, d = r * (i % 2 ? .29 : .88);
+            ctx.lineTo(x + Math.cos(a)*d, y + Math.sin(a)*d);
+          }
+          ctx.fill();
         }
-        ctx.fill();
       }
       if (active) {
         ctx.shadowColor = blue;
@@ -251,34 +406,71 @@ const mountTrees = (() => {
           ctx.stroke();
         }
       }
+      if (match) ring(x, y, r + (changed.has(n) ? 8 : 4), white, 1.6);
       if (n === selected || n === hovered) {
         ctx.globalAlpha = 1;
-        ring(x, y, r + 9, white, n === selected ? 2.5 : 1);
+        ring(x, y, r + (match ? 11 : 9), white, n === selected ? 2.5 : 1);
       }
     }
     function islands() {
       ctx.textAlign = 'center';
-      ctx.font = '600 12px system-ui';
-      for (const { type, name, box } of graph.branches) {
-        if (type === 'atlasGroups') continue;
-        const x = width/2 + (box.x-camera.x)*camera.z, y = height/2 + (box.y-camera.y)*camera.z;
-        const w = box.w*camera.z, h = box.h*camera.z;
+      ctx.textBaseline = 'middle';
+      const z = camera.z, font = Math.min(14, 740*z, Math.max(10, 150*z));
+      ctx.font = '600 ' + font + 'px system-ui';
+      for (const { name, box, slot, tone } of graph.branches) {
+        if (!slot) continue;
+        const x = width/2 + (box.x-camera.x)*z, y = height/2 + (box.y-camera.y)*z;
+        const label = Math.min(ctx.measureText(name).width + 10, slot.w*z);
+        // At overview scale use equal frames. At close range wrap the nodes tightly.
+        const cap = tone === 'asc' ? 84 : 128;
+        const w = Math.max(box.w*z, label, Math.min(cap, slot.w*z));
+        const h = Math.max(box.h*z, Math.min(36, slot.frameHeight*z));
+        const band = Math.min(font + 5, 740*z);
+        const top = y - h/2 - band/2;
+        const accent = semantic ? tint(tone) : tone === 'asc' ? gold : blue;
         ctx.beginPath();
-        ctx.roundRect(x-w/2, y-h/2, w, h, Math.min(24, w/4, h/4));
-        ctx.fillStyle = surface;
-        ctx.globalAlpha = .55;
+        ctx.roundRect(x-w/2, top, w, h+band/2, Math.min(20, w/5, h/5));
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = .055;
         ctx.fill();
-        ctx.strokeStyle = type === 'ascendancies' ? gold : blue;
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = .56;
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.globalAlpha = 1;
-        if (w < ctx.measureText(name).width + 12 || h < 50) continue;
         ctx.fillStyle = ink;
-        const labelWidth = ctx.measureText(name).width + 12;
-        ctx.fillRect(x-labelWidth/2, y-h/2-9, labelWidth, 18);
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.fillText(name, x, y-h/2+4);
+        ctx.fillRect(x-label/2, top-band/2, label, band);
+        ctx.fillStyle = accent;
+        ctx.fillText(name, x, top, Math.max(1, label-6));
       }
+      ctx.textBaseline = 'alphabetic';
+    }
+    function atlasBackdrop() {
+      const z = camera.z, labels = [];
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '600 ' + Math.min(14, Math.max(10, 60*z)) + 'px system-ui';
+      for (const cluster of graph.clusters) {
+        const x = width/2 + (cluster.x-camera.x)*z, y = height/2 + (cluster.y-camera.y)*z;
+        const r = cluster.radius*z;
+        if (x < -r || x > width+r || y < -r || y > height+r) continue;
+        const [, key, en, ru] = cluster.rule;
+        const accent = tint(key);
+        glow(x, y, r, accent, matches ? .045 : .15);
+        if (matches || z < .1 || cluster.count < 4) continue;
+        const name = lang === 'ru' ? ru : en, half = ctx.measureText(name).width/2 + 4;
+        if (half > r || labels.some(l => Math.abs(x-l.x) < half+l.half && Math.abs(y-l.y) < 20)) continue;
+        if (graph.nodes.some(n => {
+          const reach = radius(n) + (changed.has(n) ? 8 : 3);
+          return Math.abs(n.x-cluster.x)*z < half+reach && Math.abs(n.y-cluster.y)*z < 9+reach;
+        })) continue;
+        labels.push({ x, y, half });
+        ctx.fillStyle = accent;
+        ctx.globalAlpha = .72;
+        ctx.fillText(name, x, y);
+        ctx.globalAlpha = 1;
+      }
+      ctx.textBaseline = 'alphabetic';
     }
     function draw(time) {
       frame = 0;
@@ -291,7 +483,8 @@ const mountTrees = (() => {
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      islands();
+      if (graph.clusters.length && semantic) atlasBackdrop();
+      else if (!graph.clusters.length) islands();
       ctx.save();
       ctx.translate(width/2, height/2);
       ctx.scale(camera.z, camera.z);
@@ -301,6 +494,9 @@ const mountTrees = (() => {
       ctx.stroke(graph.paths);
       ctx.strokeStyle = gold;
       ctx.lineWidth = Math.max(8, 2/camera.z);
+      ctx.globalAlpha = .1;
+      ctx.stroke(mutedPath);
+      ctx.globalAlpha = 1;
       ctx.stroke(activePath);
       for (const { a, b } of graph.gates) {
         if (![a,b].includes(selected) && ![a,b].includes(hovered)) continue;
@@ -410,14 +606,20 @@ const mountTrees = (() => {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         invalidate();
       },
-      overlay(ids) {
+      colors(enabled) { semantic = enabled; invalidate(); },
+      update(edits, hits, ids) {
+        changed = edits;
+        matches = hits;
         allocated = ids;
         activePath = new Path2D();
-        for (const { a, b, path } of graph.edges)
-          if (ids.has(a.graphId) && ids.has(b.graphId)) activePath.addPath(path);
+        mutedPath = new Path2D();
+        for (const { a, b, path } of graph.edges) {
+          if (!ids.has(a.graphId) || !ids.has(b.graphId)) continue;
+          const muted = hits && !hits.has(a) && !hits.has(b);
+          (muted ? mutedPath : activePath).addPath(path);
+        }
         invalidate();
       },
-      update(edits, hits) { changed = edits; matches = hits; invalidate(); },
       select(n, move) {
         selected = n;
         if (move && n) fly({ x: n.x, y: n.y, z: Math.max(.45, camera.z) });
@@ -430,6 +632,8 @@ const mountTrees = (() => {
 
   return function mount(host, { lang, tree, target, request, signal, storage, admin }) {
     const t = TREE_I18N[lang];
+    const semanticKey = admin ? 'bs_admin_trees_semantic' : 'bs_portal_trees_semantic';
+    let semantic = window.bsStorage.get(semanticKey) !== '0';
     tree = bsStorage.resolveSubtab(storage, 'trees', tree, ['character', 'atlas']);
     let graph, config, vanilla, formatted, overlay, selected, selectedHash, sequence = 0, results = [], cursor = -1;
     const changed = new Map(), index = new Map();
@@ -446,6 +650,7 @@ const mountTrees = (() => {
           <button class="btn ghost" title="${t.next}">›</button>
         </div>
         <select aria-label="${t.branch}"></select>
+        <button class="btn tree-semantic" aria-pressed="${semantic}">${t.semantic}</button>
         <button class="btn tree-only" aria-pressed="false">${t.only}</button>
       </div>
       <div class="tree-body">
@@ -463,7 +668,8 @@ const mountTrees = (() => {
             <button class="btn" title="${t.zoomIn}">+</button>
           </div>
           <div class="tree-key"><span>${t.small}</span><span>${t.notable}</span><span>${t.keystone}</span>
-            <span>${t.emblem}</span><span>${t.modified}</span><span>${t.zero}</span><span>${t.build}</span></div>
+            <span class="key-mastery">${t.emblem}</span><span class="key-jewel">${t.socket}</span><span class="key-gate">${t.gate}</span>
+            <span class="key-modified">${t.modified}</span><span class="key-zero">${t.zero}</span><span class="key-build">${t.build}</span></div>
         </div>
         <aside class="tree-side">
           <div class="tree-files"><button class="btn btn-sm tree-export" hidden>${t.export}</button></div>
@@ -477,7 +683,14 @@ const mountTrees = (() => {
     const input = find('.tree-find input'), branch = find('select'), only = find('.tree-only');
     const [prev, next] = host.querySelectorAll('.tree-find button');
     const [minus, fit, plus] = host.querySelectorAll('.tree-zoom button');
-    const view = viewport(canvas, signal, select, tooltip);
+    const view = viewport(canvas, signal, select, tooltip, lang, semantic);
+    const colors = find('.tree-semantic');
+    colors.onclick = () => {
+      semantic = !semantic;
+      colors.setAttribute('aria-pressed', String(semantic));
+      window.bsStorage.set(semanticKey, semantic ? '1' : '0');
+      view.colors(semantic);
+    };
     const kind = n => graph.labels[n.kind][lang];
     const bucket = item => item.hash != null ? 'masteryEffects' : tree + 'Nodes';
     const id = item => item.hash ?? item.graphId;
@@ -486,7 +699,7 @@ const mountTrees = (() => {
     const stats = item => formatted[bucket(item)][id(item)] ?? original(item);
     const roster = find('.tree-build select'), badge = find('.tree-build button'), download = find('.tree-export');
     const overlap = new Set();
-    let overlapOnly = false, buildRequest = 0;
+    let ids, overlapOnly = false, buildRequest = 0;
     download.onclick = () => {
       const link = document.createElement('a');
       link.href = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }));
@@ -495,7 +708,7 @@ const mountTrees = (() => {
       setTimeout(() => URL.revokeObjectURL(link.href), 1000);
     };
     function highlight() {
-      const ids = new Set(overlay?.[tree + 'Nodes']);
+      ids = new Set(overlay?.[tree + 'Nodes']);
       overlap.clear();
       for (const nodeId of ids) {
         const n = graph.byId.get(nodeId);
@@ -505,7 +718,6 @@ const mountTrees = (() => {
       badge.hidden = !overlay;
       badge.textContent = t.modified + ' ' + overlap.size + ' / ' + ids.size;
       badge.setAttribute('aria-pressed', String(overlapOnly));
-      view.overlay(ids);
     }
     badge.onclick = () => {
       if (!graph) return;
@@ -606,7 +818,7 @@ const mountTrees = (() => {
       cursor = -1;
       find('output').textContent = q || onlyChanged || overlapOnly ? results.length : '';
       prev.disabled = next.disabled = !results.length;
-      view.update(changed, q || onlyChanged || overlapOnly ? new Set(results) : null);
+      view.update(changed, q || onlyChanged || overlapOnly ? new Set(results) : null, ids);
     }
     function step(delta) {
       if (!results.length) return;
@@ -686,6 +898,8 @@ const mountTrees = (() => {
       message.textContent = t.loading;
       message.hidden = false;
       canvas.setAttribute('aria-label', t[key]);
+      find('.key-mastery').hidden = find('.key-jewel').hidden = key === 'atlas';
+      find('.key-gate').hidden = key !== 'atlas';
       for (const btn of host.querySelectorAll('[data-tree]')) {
         btn.classList.toggle('active', key === btn.dataset.tree);
         btn.setAttribute('aria-pressed', String(key === btn.dataset.tree));

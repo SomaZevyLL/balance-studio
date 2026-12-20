@@ -583,8 +583,8 @@ public sealed class GambaCatalogBridge
             hits,
             Math.Round(hits * 100.0 / rolls, 4),
             hits > 0 ? Math.Round((double)rolls / hits, 1) : 0.0,
-            Math.Round(baseMap.GetValueOrDefault(name), 6),
-            Math.Round(effMap.GetValueOrDefault(name), 6));
+            baseMap.GetValueOrDefault(name),
+            effMap.GetValueOrDefault(name));
 
         var topDrops = counts
             .OrderByDescending(kv => kv.Value)

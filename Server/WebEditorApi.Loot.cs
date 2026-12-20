@@ -331,7 +331,8 @@ public sealed partial class WebEditorServer
                     if (onlyMod && !mod) return false;
                     if (onlyDroppable && chances.Items.GetValueOrDefault(i.Id)?.InPool != true) return false;
                     if (q.Length > 0 && !i.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-                        && !i.Id.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        && !i.Id.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        && (string.IsNullOrEmpty(i.DropSourceSummary) || !i.DropSourceSummary.Contains(q, StringComparison.OrdinalIgnoreCase)))
                         return false;
                     return true;
                 });
@@ -356,6 +357,8 @@ public sealed partial class WebEditorServer
                         i.Category,
                         i.BaseWeight,
                         i.DropLevel,
+                        i.DropScope,
+                        i.DropSourceSummary,
                         Modified = hasOv,
                         Factor = hasOv ? factor : 1.0,
                         Chance = ch,

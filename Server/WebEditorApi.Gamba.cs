@@ -211,7 +211,8 @@ public sealed partial class WebEditorServer
                     if (onlyMod && !mod) return false;
                     if (q.Length > 0
                         && !c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
-                        && !c.Id.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        && !c.Id.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        && (string.IsNullOrEmpty(c.DropSourceSummary) || !c.DropSourceSummary.Contains(q, StringComparison.OrdinalIgnoreCase)))
                         return false;
                     return true;
                 });
@@ -235,7 +236,9 @@ public sealed partial class WebEditorServer
                         c.Name,
                         Sub = $"ilvl {c.DropLevel}+",
                         c.BaseWeight,
-                        EffectiveWeight = Math.Round(eff, 4),
+                        EffectiveWeight = eff,
+                        c.DropScope,
+                        c.DropSourceSummary,
                         Modified = hasOv,
                         Factor = hasOv ? factor : 1.0,
                     };

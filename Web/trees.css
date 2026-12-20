@@ -1,4 +1,42 @@
-:root { --tree-modified: color-mix(in srgb, var(--poe-gem) 72%, var(--white)); }
+:root {
+  --tree-modified: color-mix(in srgb, var(--poe-gem) 72%, var(--white));
+  --tree-asc: rgb(211 172 112);
+  --tree-wild: rgb(110 193 151);
+  --tree-blood: rgb(215 112 130);
+  --tree-str: rgb(199 96 88);
+  --tree-dex: rgb(106 176 117);
+  --tree-int: rgb(98 152 213);
+  --tree-life: rgb(208 91 106);
+  --tree-mana: rgb(102 165 225);
+  --tree-defence: rgb(125 170 157);
+  --tree-fire: rgb(218 140 69);
+  --tree-cold: rgb(145 213 230);
+  --tree-lightning: rgb(135 144 238);
+  --tree-chaos: rgb(178 128 211);
+  --tree-minion: rgb(78 188 166);
+  --tree-physical: rgb(194 139 94);
+  --tree-socket: rgb(212 233 249);
+  --tree-mastery: rgb(149 147 233);
+  --tree-portal: rgb(79 223 190);
+  --tree-harvest: rgb(71 193 153);
+  --tree-breach: rgb(159 114 214);
+  --tree-abyss: rgb(160 206 93);
+  --tree-essence: rgb(147 212 244);
+  --tree-legion: rgb(199 122 212);
+  --tree-blight: rgb(220 165 67);
+  --tree-ritual: rgb(200 81 89);
+  --tree-delirium: rgb(167 183 201);
+  --tree-expedition: rgb(205 124 84);
+  --tree-delve: rgb(69 154 210);
+  --tree-heist: rgb(190 160 93);
+  --tree-betrayal: rgb(139 170 104);
+  --tree-incursion: rgb(73 174 126);
+  --tree-eater: rgb(65 188 227);
+  --tree-exarch: rgb(229 106 54);
+  --tree-boss: rgb(216 104 157);
+  --tree-maps: rgb(200 169 113);
+  --tree-steel: rgb(137 162 185);
+}
 /* Passive trees share the viewport between the map and a scrolling inspector. */
 main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
 #panelTrees .tree-view { height: max(430px, calc(100dvh - var(--bs-hdr-h, 96px) - 24px)); }
@@ -33,9 +71,24 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
   border-color: var(--accent-border);
   background: var(--accent-soft);
 }
+.tree-tools .tree-semantic {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.tree-semantic::before {
+  content: "";
+  width: 22px;
+  height: 12px;
+  border-radius: var(--r-pill);
+  background: radial-gradient(circle at 6px center, var(--muted) 4px, transparent 5px) var(--border-hi);
+}
+.tree-semantic[aria-pressed=true]::before {
+  background: radial-gradient(circle at 16px center, var(--on-accent) 4px, transparent 5px) var(--accent-hi);
+}
 .tree-tools select { width: clamp(150px, 16vw, 300px); }
 .tree-find {
-  flex: 1 1 310px;
+  flex: 1 1 260px;
   min-width: 260px;
   gap: 2px;
   background: var(--surface-0);
@@ -70,7 +123,8 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
   box-shadow: var(--shadow-pop);
 }
 .tree-zoom { left: 12px; bottom: 12px; }
-.tree-key { right: 12px; bottom: 12px; padding: 9px; gap: 12px; color: var(--muted); font-size: 12px; pointer-events: none; }
+.tree-key { right: 12px; bottom: 12px; padding: 8px; gap: 10px; white-space: nowrap; color: var(--muted); font-size: 12px; pointer-events: none; }
+.tree-key span { display: inline-flex; align-items: center; line-height: 16px; }
 .tree-key span::before {
   content: "";
   display: inline-block;
@@ -89,10 +143,12 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
   background: var(--poe-rare);
   box-shadow: 0 0 7px var(--accent);
 }
-.tree-key span:nth-child(4)::before { border-color: var(--info); }
-.tree-key span:nth-child(5)::before { border: 2px solid var(--tree-modified); }
-.tree-key span:nth-child(6)::before { border: 2px dashed var(--danger-hi); }
-.tree-key span:nth-child(7)::before { background: var(--info); border-color: var(--info); }
+.tree-key .key-mastery::before { border-color: var(--tree-mastery); background: var(--tree-mastery); }
+.tree-key .key-jewel::before { border: 3px double var(--tree-socket); border-radius: 0; }
+.tree-key .key-gate::before { border: 2px solid var(--tree-portal); border-radius: 0; transform: rotate(45deg); }
+.tree-key .key-modified::before { border: 2px solid var(--tree-modified); }
+.tree-key .key-zero::before { border: 2px dashed var(--danger-hi); }
+.tree-key .key-build::before { background: var(--info); border-color: var(--info); }
 .tree-build, .tree-files, .tree-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .tree-build { position: absolute; left: 12px; top: 12px; }
 .tree-build select { max-width: min(300px, 42vw); background-color: var(--surface-1); }
@@ -180,6 +236,12 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
 .tree-add input[type=search] { flex: 1; }
 .tree-actions { margin-top: 14px; flex-wrap: wrap; }
 .tree-actions .btn { flex: 1; white-space: nowrap; }
+@media (max-width: 1480px) {
+  .tree-tools { gap: 6px; padding: 8px; }
+  .tree-tools .btn { padding-inline: 8px; }
+  .tree-tools select { width: 160px; }
+  .tree-key { font-size: 11px; gap: 7px; }
+}
 @media (max-width: 1250px) {
   .tree-key { max-width: calc(100% - 200px); flex-wrap: wrap; gap: 6px; }
 }

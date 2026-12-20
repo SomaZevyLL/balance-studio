@@ -1226,6 +1226,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 UniqueDropChecks(args[0], new UniqueCatalogBridge(StatDescriptionFormatter.Load()));
                 Console.WriteLine($"[OK] {_count - beforeWave} unique drop checks passed.");
+                beforeWave = _count;
+                DivinationCardsChecks(args[0], new UniqueCatalogBridge(StatDescriptionFormatter.Load()));
+                Console.WriteLine($"[OK] {_count - beforeWave} divination card checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -3850,6 +3853,22 @@ internal static class StudioChecks
         var legacyFormatter = StatDescriptionFormatter.Load();
         Check(character.ById.Values.Any(n => n.AscendancyKey.HasValue && n.Kind == "notable") &&
             character.ById.Values.Any(n => n.DescendancyKey.HasValue), "Branch keys independent of node kind");
+        Check(PassiveTreesCatalogBridge.BranchName(" ", "KingInTheMists") == "King In The Mists" &&
+            PassiveTreesCatalogBridge.BranchName(null, "Wildwood_Primalist") == "Wildwood Primalist", "Branch name fallback");
+        using (var document = JsonDocument.Parse(character.Json))
+        {
+            foreach (var (field, count) in new[] { ("ascendancies", 21), ("descendancies", 16) })
+            {
+                var branches = document.RootElement.GetProperty(field).EnumerateArray()
+                    .ToDictionary(b => b.GetProperty("key").GetInt32(), b => b.GetProperty("name").GetString());
+                Check(branches.Count == count && branches.Values.All(name => !string.IsNullOrWhiteSpace(name)) &&
+                    character.ById.Values.All(n =>
+                    {
+                        var key = field == "ascendancies" ? n.AscendancyKey : n.DescendancyKey;
+                        return key == null || branches[key.Value] == (field == "ascendancies" ? n.AscendancyName : n.DescendancyName);
+                    }), field + " have complete, consistent names");
+            }
+        }
         string Describe(string statId, int value) => catalog.FormatStats([new(statId, value)]).Single().Text;
         Check(Describe("base_maximum_life", 42) == "+42 to maximum Life" &&
             Describe("base_chance_to_freeze_%", 75) == "75% chance to Freeze" &&
@@ -4121,6 +4140,256 @@ internal static class StudioChecks
         SmartIdentifyChecks(root);
         ClassicHarvestChecks(root);
         GameData.Close();
+    }
+
+    static void DivinationCardsChecks(string root, UniqueCatalogBridge unique)
+    {
+        const string owner = "studio-checks.divcards";
+        var previous = (Game.Uniques, Game.Drops);
+        var state = new BalanceStudioState(Console.WriteLine);
+        var oldLoot = state.Current.Loot;
+        var oldGamba = state.Current.Gamba;
+        try
+        {
+            Game.Uniques = unique.Catalog;
+            Game.Drops = new(Program.Items, Program.Rolls, uniques: unique.Catalog);
+            var loot = new LootCatalogBridge(unique);
+            var gambaCatalog = new GambaCatalogBridge(loot);
+
+            // 1) Neutral start
+            var neutral = new BalanceSnapshot(new Dictionary<string, GemOverride>(), new(),
+                new Dictionary<string, UniqueOverride>(), new(), new(), new(), new(), new(),
+                new(), new(), new(), new(), new(), new(), new(), new());
+            Check(RevisionHistoryService.CountActiveEdits(neutral) == 0 && neutral.Loot.IsEmpty && neutral.Gamba.IsEmpty,
+                "DivCards neutral start has 0 active edits");
+
+            // 2) Full valid card catalog (456 = 470 BaseItemTypes - 14 disabled CurrencyItems)
+            var cards = loot.Items.Where(i => i.Category == "card").ToList();
+            Check(cards.Count == 456, $"Expected 456 valid divination cards, got {cards.Count}");
+            Check(cards.All(c => c.BaseWeight > 0), "All 456 valid divination cards must have positive BaseWeight");
+            foreach (string disabledName in new[] { "The Cartographer", "Magnum Opus", "Soul Quenched", "The Bargain" })
+                Check(cards.All(c => c.Name != disabledName), $"Disabled card excluded: {disabledName}");
+
+            // Key chase cards must all exist with positive unrounded BaseWeight
+            string[] chaseNames =
+            [
+                "The Apothecary", "House of Mirrors", "The Doctor", "The Demon", "The Fiend",
+                "Seven Years Bad Luck", "Unrequited Love", "The Price of Devotion", "The Insane Cat",
+                "The Sephirot", "Divine Beauty", "The Fortunate", "Brother's Gift"
+            ];
+            foreach (string cname in chaseNames)
+            {
+                var found = cards.SingleOrDefault(c => c.Name == cname);
+                Check(found is not null && found.BaseWeight > 0, $"Chase card present with positive BaseWeight: {cname}");
+            }
+
+            var apo = cards.Single(c => c.Name == "The Apothecary");
+            var hom = cards.Single(c => c.Name == "House of Mirrors");
+            var doc = cards.Single(c => c.Name == "The Doctor");
+            var insane = cards.Single(c => c.Name == "The Insane Cat");
+            Check(Math.Abs(apo.BaseWeight - 5.27944e-6) < 1e-10, $"The Apothecary exact weight preserved ({apo.BaseWeight})");
+            Check(apo.DropScope == "map"
+                && apo.DropSourceSummary is not null
+                && apo.DropSourceSummary.Contains("Crimson Temple", StringComparison.OrdinalIgnoreCase)
+                && apo.DropSourceSummary.Contains("Cage", StringComparison.OrdinalIgnoreCase),
+                $"The Apothecary source badge ({apo.DropScope}: {apo.DropSourceSummary})");
+
+            // 3) Level filter: area level 83 shows all 456; level 75 includes Apothecary (75) and excludes House of Mirrors (80)
+            var ch83 = loot.ComputeChances(new(), 83);
+            Check(ch83.Summary.Pools["divination"].Count == 456, $"Level 83 divination pool count == 456 (got {ch83.Summary.Pools["divination"].Count})");
+            foreach (var c in new[] { apo, hom, doc, insane })
+            {
+                var info = ch83.Items[c.Id];
+                Check(info.InPool && info.BaseChancePct > 0 && info.BaseOneInN > 0,
+                    $"Level 83 pool includes {c.Name} with valid chance");
+            }
+            var ch75 = loot.ComputeChances(new(), 75);
+            Check(ch75.Items[apo.Id].InPool && !ch75.Items[hom.Id].InPool,
+                "Level 75 includes The Apothecary (75) and excludes House of Mirrors (80)");
+
+            // 4) Stacked Deck catalog completeness
+            Check(gambaCatalog.StackedCards.Count == 456 && gambaCatalog.StackedCards.All(c => c.BaseWeight > 0),
+                $"Stacked Deck catalog has all 456 valid cards with positive BaseWeight (got {gambaCatalog.StackedCards.Count})");
+            Check(gambaCatalog.StackedCardById(apo.Id) is not null
+                && gambaCatalog.StackedCardById(hom.Id) is not null
+                && gambaCatalog.StackedCardById(doc.Id) is not null,
+                "Stacked Deck catalog contains The Apothecary, House of Mirrors, The Doctor");
+
+            // 5) Runtime map drop pool (ItemDrops.Card + LootBalanceHooks)
+            using var lootHooks = new LootBalanceHooks(state, loot, unique, Console.WriteLine);
+            var source = new LootBalanceHooks.Source(MonsterRarity.Normal);
+            var boostCfg = new LootBalanceConfig { ItemWeights = new() { [apo.Id] = 500_000 } };
+            var boostW = new DropWeights();
+            lootHooks.Apply(boostCfg, source, boostW);
+            var stockDrops = new ItemDrops(Program.Items, Program.Rolls, uniques: unique.Catalog);
+            int apoStockHits = 0, apoBoostHits = 0;
+            var rngStock = new Random(12345);
+            var rngBoost = new Random(12345);
+            for (int i = 0; i < 500; i++)
+            {
+                if (stockDrops.Card(rngStock, 83, "MapWorldsCrimsonTemple", 16, null, null)?.Type.Id == apo.Id) apoStockHits++;
+                if (stockDrops.Card(rngBoost, 83, "MapWorldsCrimsonTemple", 16, boostW, null)?.Type.Id == apo.Id) apoBoostHits++;
+            }
+            Check(apoBoostHits > 100 && apoBoostHits > apoStockHits,
+                $"Boosting The Apothecary 500000x raises Crimson Temple drops ({apoStockHits} -> {apoBoostHits} in 500)");
+
+            var lowW = new DropWeights();
+            lootHooks.Apply(new LootBalanceConfig { ItemWeights = new() { [apo.Id] = 0.01 } }, source, lowW);
+            Check(Math.Abs(lowW.Item(apo.Id) - 0.01) < 1e-9, "Lowering The Apothecary applies 0.01 factor");
+
+            var zeroCfg = new LootBalanceConfig { ItemWeights = new() { [apo.Id] = 0 } };
+            Check(lootHooks.IsItemBlocked(zeroCfg, apo.Id), "Zero weight marks The Apothecary as blocked");
+            var apoBt = Program.Items.Find(apo.Id)!;
+            var filteredList = new List<ItemDrops.Drop> { new(ItemCatalog.Create(apoBt), apoBt) };
+            lootHooks.FilterBlocked(filteredList, zeroCfg, DropContext.MonsterKill(MonsterRarity.Normal),
+                new ExcitingCatalogs(Program.Items, Program.Rolls, unique.Catalog, stockDrops), new Random(7));
+            Check(filteredList.Count == 0, "Zero weight filters The Apothecary out of drop list");
+
+            var tierW = new DropWeights();
+            lootHooks.Apply(new LootBalanceConfig { TierBoosts = new() { RareCards = new(0.00005, 50) } }, source, tierW);
+            Check(Math.Abs(tierW.Item(apo.Id) - 50) < 1e-9, "TierBoosts.RareCards applies to ultra-rare chase cards like The Apothecary");
+
+            // 6) Stacked Deck runtime (GambaHooks.PickStackedCardId) & 10,000-roll simulator
+            using var gambaHooks = new GambaHooks(state, gambaCatalog, null!, Console.WriteLine);
+            var gBoost = new GambaBalanceConfig
+            {
+                StackedDeck = new() { Enabled = true, UseLootWeights = false, CardWeights = new() { [apo.Id] = 500_000 } }
+            };
+            var simBoost = gambaCatalog.SimulateStackedDeck(gBoost, new(), apo.Id, 10_000);
+            Check(simBoost.PoolSize == 456 && simBoost.TargetHits > 500,
+                $"Stacked Deck custom 10k sim boost: pool={simBoost.PoolSize}, hits={simBoost.TargetHits}");
+            state.UpdateGamba(_ => gBoost);
+            var rngDraw = new Random(999);
+            int drawBoost = Enumerable.Range(0, 500).Count(_ => gambaHooks.PickStackedCardId(state.Current, rngDraw) == apo.Id);
+            Check(drawBoost > 50, $"Stacked Deck custom runtime draw hits boosted Apothecary ({drawBoost}/500)");
+
+            var gLow = new GambaBalanceConfig
+            {
+                StackedDeck = new() { Enabled = true, UseLootWeights = false, CardWeights = new() { [apo.Id] = 0.01 } }
+            };
+            Check(Math.Abs(gambaCatalog.EffectiveStackedCardWeight(apo, gLow.StackedDeck, new()) - apo.BaseWeight * 0.01) < 1e-12,
+                "Stacked Deck lower factor scales exact Apothecary weight");
+
+            var gZero = new GambaBalanceConfig
+            {
+                StackedDeck = new() { Enabled = true, UseLootWeights = false, CardWeights = new() { [apo.Id] = 0 } }
+            };
+            var simZero = gambaCatalog.SimulateStackedDeck(gZero, new(), apo.Id, 10_000);
+            Check(simZero.PoolSize == 455 && simZero.TargetHits == 0,
+                $"Stacked Deck custom zero excludes Apothecary (pool={simZero.PoolSize}, hits={simZero.TargetHits})");
+            state.UpdateGamba(_ => gZero);
+            var rngZero = new Random(999);
+            int drawZero = Enumerable.Range(0, 500).Count(_ => gambaHooks.PickStackedCardId(state.Current, rngZero) == apo.Id);
+            Check(drawZero == 0, "Stacked Deck custom runtime draw never picks disabled Apothecary");
+
+            // Synced with Loot weights mode
+            var gSync = new GambaBalanceConfig { StackedDeck = new() { Enabled = true, UseLootWeights = true } };
+            var simSyncBoost = gambaCatalog.SimulateStackedDeck(gSync, boostCfg, apo.Id, 10_000);
+            Check(simSyncBoost.PoolSize == 456 && simSyncBoost.TargetHits > 500,
+                $"Stacked Deck synced 10k sim boost: pool={simSyncBoost.PoolSize}, hits={simSyncBoost.TargetHits}");
+            state.SetLootConfig(boostCfg);
+            state.UpdateGamba(_ => gSync);
+            var rngSync = new Random(777);
+            int drawSync = Enumerable.Range(0, 500).Count(_ => gambaHooks.PickStackedCardId(state.Current, rngSync) == apo.Id);
+            Check(drawSync > 50, $"Stacked Deck synced runtime draw hits Apothecary ({drawSync}/500)");
+            var simSyncZero = gambaCatalog.SimulateStackedDeck(gSync, zeroCfg, apo.Id, 10_000);
+            Check(simSyncZero.PoolSize == 455 && simSyncZero.TargetHits == 0,
+                $"Stacked Deck synced zero excludes Apothecary (pool={simSyncZero.PoolSize}, hits={simSyncZero.TargetHits})");
+
+            // 7) S2-1 non-regression (160 unique->card links)
+            var links = loot.Uniques.SelectMany(u => loot.TargetCards(u.Key).Select(c => (u.Name, Card: c.Name))).ToArray();
+            Check(links.Length == 160
+                && links.Any(x => x.Name == "Mageblood" && x.Card == "The Apothecary")
+                && links.Any(x => x.Name == "Headhunter" && x.Card == "The Doctor"),
+                $"S2-1 target card links preserved (got {links.Length})");
+
+            // 8) S2-2 non-regression (Loot Filter Studio shifts The Apothecary)
+            var gems = new GemCatalogBridge();
+            using var mtx = new CosmeticsDropsEngine(state, Path.Combine(root, "Mods/Binaries/balance-studio"), Console.WriteLine);
+            var filterStock = LootFilterCatalog.Build(neutral, loot, gems, mtx).Single(r => r.Id == apo.Id);
+            Check(filterStock.StockTier == 0 && filterStock.Auto == 0 && !filterStock.Changed,
+                "S2-2 stock Apothecary filter row is T0 unchanged");
+            var filterOff = LootFilterCatalog.Build(neutral with { Loot = zeroCfg }, loot, gems, mtx).Single(r => r.Id == apo.Id);
+            Check(filterOff.Auto == FilterRow.Off && filterOff.Changed,
+                "S2-2 zero weight shifts Apothecary to Off (11)");
+            var filterShiftCfg = new LootBalanceConfig { ItemWeights = new() { [apo.Id] = 100_000 } };
+            var filterShift = LootFilterCatalog.Build(neutral with { Loot = filterShiftCfg }, loot, gems, mtx).Single(r => r.Id == apo.Id);
+            Check(filterShift.Auto > 0 && filterShift.Changed,
+                $"S2-2 boosted Apothecary shifts filter tier ({filterShift.StockTier} -> {filterShift.Auto})");
+            var filterIgnored = LootFilterCatalog.Prepare([filterShift], new() { Balance = false }).Single(r => r.Id == apo.Id);
+            Check(filterIgnored.Auto == 0 && !filterIgnored.Changed,
+                "S2-2 Balance=false restores stock Apothecary tier");
+
+            // 9) HTTP API checks
+            state.SetLootConfig(new());
+            state.UpdateGamba(_ => new());
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+                DivinationCardsHttp(root, state, unique, loot, lootHooks, gambaCatalog).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+            (Game.Uniques, Game.Drops) = previous;
+            state.SetLootConfig(oldLoot);
+            state.UpdateGamba(_ => oldGamba);
+        }
+    }
+
+    static async Task DivinationCardsHttp(string root, BalanceStudioState state, UniqueCatalogBridge unique,
+        LootCatalogBridge loot, LootBalanceHooks hooks, GambaCatalogBridge gambaCatalog)
+    {
+        int port = Random.Shared.Next(32000, 47000);
+        string prefix = $"http://localhost:{port}/";
+        string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
+        using var overlays = new UniqueBalanceHooks(state, unique, loot, Console.WriteLine);
+        using var cosmetics = new CosmeticsDropsEngine(state, mod, Console.WriteLine);
+        var ctor = typeof(WebEditorServer).GetConstructors().Single();
+        object? Argument(System.Reflection.ParameterInfo p) => p.Name switch
+        {
+            "port" => port, "modFolder" => mod, "state" => state, "catalog" => new GemCatalogBridge(),
+            "access" => new AccessControl(Console.WriteLine), "log" => (Action<string>)Console.WriteLine,
+            "uniqueCatalog" => unique, "uniqueHooks" => overlays, "lootCatalog" => loot,
+            "lootHooks" => hooks, "gambaCatalog" => gambaCatalog, "cosmeticsDrops" => cosmetics, _ => null
+        };
+        using var editor = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Argument).ToArray());
+        using var server = new System.Net.HttpListener();
+        server.Prefixes.Add(prefix);
+        server.Start();
+        using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false });
+        async Task<JsonElement> Get(string path)
+        {
+            var task = http.GetAsync(prefix + "api/" + path);
+            var ctx = await server.GetContextAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            await editor.CheckRequest(ctx, false);
+            using var res = await task;
+            var text = await res.Content.ReadAsStringAsync();
+            Check(res.IsSuccessStatusCode, $"{path} HTTP {res.StatusCode}: {text}");
+            return JsonSerializer.Deserialize<JsonElement>(text);
+        }
+
+        var lootAll = await Get("loot/catalog?cat=card&onlyDroppable=1&areaLevel=83&limit=10");
+        Check(lootAll.GetProperty("total").GetInt32() == 456, "HTTP /api/loot/catalog level 83 returns 456 cards");
+
+        var lootApo = await Get("loot/catalog?cat=card&q=Apo&onlyDroppable=1&areaLevel=83");
+        var apoRow = lootApo.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("name").GetString() == "The Apothecary");
+        Check(apoRow.GetProperty("baseWeight").GetDouble() > 0
+            && apoRow.GetProperty("chance").GetProperty("inPool").GetBoolean()
+            && apoRow.GetProperty("dropScope").GetString() == "map",
+            "HTTP /api/loot/catalog finds The Apothecary at level 83 with map scope");
+
+        var gambaAll = await Get("gamba/catalog?sub=stacked&limit=10");
+        Check(gambaAll.GetProperty("total").GetInt32() == 456, "HTTP /api/gamba/catalog stacked returns 456 cards");
+
+        var gambaApo = await Get("gamba/catalog?sub=stacked&q=Apo");
+        var gApoRow = gambaApo.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("name").GetString() == "The Apothecary");
+        Check(gApoRow.GetProperty("baseWeight").GetDouble() > 0 && gApoRow.GetProperty("effectiveWeight").GetDouble() > 0,
+            "HTTP /api/gamba/catalog stacked finds The Apothecary with unrounded weights");
+
+        var simOpts = await Get("gamba/sim-options");
+        var simCards = simOpts.GetProperty("stackedCards");
+        Check(simCards.GetArrayLength() == 456
+            && simCards.EnumerateArray().Any(x => x.GetProperty("name").GetString() == "The Apothecary"),
+            "HTTP /api/gamba/sim-options exposes all 456 stacked cards including The Apothecary");
     }
 
     static void UniqueDropChecks(string root, UniqueCatalogBridge unique)

@@ -41,6 +41,37 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
     window.wrongFrames = 0;
     let frame = 0;
     window.treePaint = { gates: 0, active: 0 };
+    const proto = CanvasRenderingContext2D.prototype;
+    const activePaths = new WeakSet();
+    for (const method of ['clearRect', 'roundRect', 'fillRect', 'fillText', 'stroke']) {
+      const original = proto[method];
+      proto[method] = function(...args) {
+        if (this.canvas.closest('.tree-map')) {
+          const [x,y,w,h] = args;
+          if (method === 'clearRect') Object.assign(treePaint, { boxes: [], names: [], paths: [], tones: [], labels: [] });
+          if (method === 'roundRect') treePaint.boxes.push({ x:x-.5, y:y-.5, right:x+w+.5, bottom:y+h+.5 });
+          if (method === 'fillRect' && treePaint.boxes.length > treePaint.names.length) {
+            const box = treePaint.boxes.at(-1);
+            box.y = Math.min(box.y, y);
+            box.x = Math.min(box.x, x);
+            box.right = Math.max(box.right, x+w);
+            box.bottom = Math.max(box.bottom, y+h);
+          }
+          if (method === 'fillText' && treePaint.boxes.length > treePaint.names.length) {
+            const box = treePaint.boxes.at(-1), metrics = this.measureText(x);
+            const half = Math.min(h, metrics.width)/2;
+            box.x = Math.min(box.x, y-half);
+            box.right = Math.max(box.right, y+half);
+            box.y = Math.min(box.y, w-metrics.actualBoundingBoxAscent);
+            box.bottom = Math.max(box.bottom, w+metrics.actualBoundingBoxDescent);
+            treePaint.names.push(x);
+            treePaint.tones.push(this.fillStyle);
+          } else if (method === 'fillText') treePaint.labels.push(x);
+          if (method === 'stroke' && activePaths.has(x)) treePaint.paths.push(this.globalAlpha);
+        }
+        return original.apply(this, args);
+      };
+    }
     const curve = CanvasRenderingContext2D.prototype.quadraticCurveTo;
     CanvasRenderingContext2D.prototype.quadraticCurveTo = function(...args) {
       if (this.canvas.closest('.tree-map') && this.getLineDash().length) treePaint.gates++;
@@ -48,7 +79,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
     };
     const append = Path2D.prototype.addPath;
     Path2D.prototype.addPath = function(...args) {
-      if (document.querySelector('.tree-build button:not([hidden])')) treePaint.active++;
+      if (document.querySelector('.tree-build button:not([hidden])')) { treePaint.active++; activePaths.add(this); }
       return append.apply(this, args);
     };
     const observer = new MutationObserver(() => {
@@ -62,6 +93,25 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       });
     });
     observer.observe(document, { subtree:true, childList:true, attributes:true });` });
+  const expected = [...graph.ascendancies, ...graph.descendancies].map(b => b.name).sort();
+  async function checkIslands() {
+    await until('treePaint.boxes?.length === ' + expected.length, 'island frames');
+    const { boxes, names } = await js('treePaint');
+    assert.deepEqual(names.slice().sort(), expected);
+    for (const [i, a] of boxes.entries()) for (const [j, b] of boxes.entries()) {
+      if (j <= i) continue;
+      assert(a.right < b.x || b.right < a.x || a.bottom < b.y || b.bottom < a.y,
+        names[i] + ' overlaps ' + names[j] + JSON.stringify({ a, b }));
+    }
+  }
+  async function checkFilteredBuild() {
+    await setVal('.tree-find input', '');
+    await until('treePaint.paths.includes(1)', 'visible build edges');
+    await click('.tree-only');
+    await until('treePaint.paths.length && treePaint.paths.every(a => a < .2)', 'muted build edges');
+    await click('.tree-only');
+    await until('treePaint.paths.includes(1)', 'restored build edges');
+  }
   for (const lang of ['ru', 'en']) for (const width of [1366, 1920]) for (const density of ['normal', 'compact']) {
     const height = width === 1366 ? 768 : 1080;
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -83,7 +133,13 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       assert.equal(graphCount(), count + 1);
       assert(await js("document.querySelector('.tree-tools select').options.length > 1"));
       const inspectLayout = !guest && width === 1366 && lang === 'ru' && density === 'normal';
-      if (inspectLayout) await capture('atlas');
+      if (inspectLayout) {
+        await capture('atlas');
+        const harvest = await js("Array.from(document.querySelectorAll('.tree-tools option')).find(o => o.textContent.startsWith('Harvest')).value");
+        await setVal('.tree-tools select', harvest, 'change');
+        await until("treePaint.labels.includes('Жатва')", 'Harvest cluster label');
+        await capture('harvest');
+      }
       assert.equal(await js('treePaint.gates'), 0);
       await select(atlas.nodes.find(n => n.graphId === atlas.gates[0][0]));
       await until('treePaint.gates > 0', 'dashed wormhole path on selection');
@@ -111,10 +167,24 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       await click('[data-tree="character"]');
       await ready('character');
       assert(await js("document.querySelectorAll('.tree-tools optgroup').length >= 2"));
+      await checkIslands();
+      if (inspectLayout) await capture('character');
+      assert.deepEqual(await js(`[...new Set(treePaint.tones)].map(t => treePaint.tones.filter(v => v === t).length).sort((a,b) => a-b)`), [3, 13, 21]);
+      await click('.tree-zoom button:first-child');
+      await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
+      await checkIslands();
+      const legend = await js(`(() => {
+        const key = document.querySelector('.tree-key').getBoundingClientRect();
+        const zoom = document.querySelector('.tree-zoom').getBoundingClientRect();
+        const rows = [...document.querySelectorAll('.tree-key span:not([hidden])')].map(s => s.offsetTop);
+        return { rows, gap: key.left - zoom.right, enabled: document.querySelector('.tree-semantic').getAttribute('aria-pressed') };
+      })()`);
+      assert.equal(legend.enabled, 'true');
+      assert(new Set(legend.rows).size === 1 && legend.gap > 0, JSON.stringify(legend));
       if (inspectLayout) {
-        await capture('character');
         await setVal('.tree-tools select', '0', 'change');
         await capture('island');
+        await checkIslands();
       }
       await select(node);
       await wait(380);
@@ -177,6 +247,10 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       await click('.tree-build button');
       assert.equal(await js("document.querySelector('.tree-find output').textContent"), '1/1');
       await click('.tree-build button');
+      await setVal('.tree-find input', '');
+      await click('.tree-only');
+      assert.equal(await js("document.querySelector('.tree-find output').textContent"), '1');
+      await click('.tree-only');
       await js(`(async () => {
         const original = HTMLAnchorElement.prototype.click, create = URL.createObjectURL;
         let blob;
@@ -233,25 +307,47 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       await click(guest ? '#pLangBtn' : '#langBtn');
       await ready('character');
       assert.equal(graphCount(), count + 2);
+      await click('.tree-semantic');
+      assert.equal(await js(`bsStorage.get('bs_${scope}_trees_semantic')`), '0');
       await js(`history.replaceState(null, '', '/'); bsStorage.setLang('${lang}');`);
       await send('Page.reload', { ignoreCache: true });
       await wait(220);
       await ready('character');
       assert.equal(await js('wrongFrames'), 0);
+      assert.equal(await js("document.querySelector('.tree-semantic').getAttribute('aria-pressed')"), 'false');
+      await checkIslands();
+      assert.equal(await js('new Set(treePaint.tones).size'), 2);
+      await click('.tree-semantic');
+      assert.equal(await js(`bsStorage.get('bs_${scope}_trees_semantic')`), '1');
       assert.equal(await js("bsStorage.getSubtab('bs_" + scope + "_subtabs','trees')"), 'character');
       if (guest) {
         await click('[data-ptab="patchnotes"]');
         await until(`document.querySelector('#pn-trees')?.innerText.includes('#${node.graphId}')`, 'tree patch notes');
       }
-      console.log('[Chrome trees]', scope, lang, width, density, 'OK');
+      console.log('[Chrome trees]', scope, lang, width, density, expected.length, 'islands, 0 overlaps, 0 wrong frames, OK');
     }
     await send('Page.navigate', { url: 'http://localhost:7075/?tab=trees&sub=character' });
+    await until("location.port === '7075' && document.querySelector('.tree-reset')");
     await ready('character');
+    await until("document.querySelector('.tree-build option[value*=PlayedHero]')");
+    await setVal('.tree-build select', await js("document.querySelector('.tree-build option[value*=PlayedHero]').value"), 'change');
+    await until("document.querySelector('.tree-build button:not([hidden])')?.textContent.includes('1 / 3')");
     await click('.tree-reset');
     await until(`document.querySelector('#bsConfirmDialog')?.open`);
     const config = await save('#bsConfirmOk', 'reset');
     assert.equal(Object.keys(config.characterNodes).length, 0);
+    await until("document.querySelector('.tree-build button:not([hidden])')?.textContent.includes('0 / 3')");
+    await checkFilteredBuild();
+    await send('Page.navigate', { url: 'http://localhost:7076/?tab=trees&sub=character' });
+    await until("location.port === '7076' && document.querySelector('.tree-build option[value*=PlayedHero]')");
+    await ready('character');
+    await setVal('.tree-build select', await js("document.querySelector('.tree-build option[value*=PlayedHero]').value"), 'change');
+    await until("document.querySelector('.tree-build button:not([hidden])')?.textContent.includes('0 / 3')");
+    await checkFilteredBuild();
   }
   await send('Page.removeScriptToEvaluateOnNewDocument', preload);
+  await send('Page.navigate', { url: 'http://localhost:7075/?tab=trees&sub=character' });
+  await until("location.port === '7075' && document.querySelector('.tree-reset')");
+  await ready('character');
   await js("bsStorage.set('bs_density', 'normal')");
 };
