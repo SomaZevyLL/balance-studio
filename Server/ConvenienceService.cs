@@ -194,6 +194,7 @@ public sealed class ConvenienceService : IDisposable
 
     readonly BalanceStudioState _state;
     readonly Action<string> _log;
+    readonly AutoLevelGemsEngine? _autoLevelGems;
     readonly List<IDisposable> _subs = [];
     readonly object _adapterLock = new();
     ConditionalWeakTable<Player, DoorTickState> _doorTicks = new();
@@ -206,10 +207,11 @@ public sealed class ConvenienceService : IDisposable
     bool _doorsWarned;
     int _disposed;
 
-    public ConvenienceService(BalanceStudioState state, Action<string> log)
+    public ConvenienceService(BalanceStudioState state, Action<string> log, AutoLevelGemsEngine? autoLevelGems = null)
     {
         _state = state;
         _log = log;
+        _autoLevelGems = autoLevelGems;
     }
 
     public bool ShroudWalkerAdapterAvailable => GetShroudAdapter().Available;
@@ -384,9 +386,12 @@ public sealed class ConvenienceService : IDisposable
 
     public void ApplyConfig(ConvenienceConfig config)
     {
+        bool wasAutoGems = _state.Current.EffectiveConvenience.AutoLevelGems;
         var saved = _state.SetConvenienceConfig(config);
         if (saved.SuppressShroudWalker)
             ClearOnlineShroudWalker();
+        if (saved.AutoLevelGems && !wasAutoGems)
+            _autoLevelGems?.MarkAllOnlineDirty();
     }
 
     public void ResetConfig() => _state.ResetConvenienceConfig();

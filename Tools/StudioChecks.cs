@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Text.Json;
+using GameServer.Core.Chat;
 using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
@@ -1229,6 +1230,12 @@ internal static class StudioChecks
                 beforeWave = _count;
                 DivinationCardsChecks(args[0], new UniqueCatalogBridge(StatDescriptionFormatter.Load()));
                 Console.WriteLine($"[OK] {_count - beforeWave} divination card checks passed.");
+                beforeWave = _count;
+                AutoLevelGemsChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} AutoLevelGems checks passed.");
+                beforeWave = _count;
+                ChatHubChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} ChatHub checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -5837,6 +5844,546 @@ internal static class StudioChecks
             $"ConvenienceService.Dispose releases all hooks ({beforeOwnerCount} -> {activeOwnerCount} -> {afterOwnerCount})");
     }
 
+    static async Task ChatHubChecks(string repoRoot)
+    {
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var jsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+        // 1. Neutral start, old/empty/null/clamped JSON compat, Vanilla profile, CountActiveEdits, SubsystemState, PatchNotes.
+        var defaultCfg = new ChatHubConfig();
+        var emptyCfg = ChatHubConfig.Normalize(JsonSerializer.Deserialize<ChatHubConfig>("{}", jsonOpts));
+        var oldCfg = ChatHubConfig.Normalize(JsonSerializer.Deserialize<ChatHubConfig>("""{"legacyField":123}""", jsonOpts));
+        var nullCfg = ChatHubConfig.Normalize(null);
+        var clampedCfg = ChatHubConfig.Normalize(new ChatHubConfig
+        {
+            Enabled = false,
+            DefaultGlobalChannel = -5,
+            DefaultTradeChannel = 50000,
+        });
+        Check(!defaultCfg.Enabled && defaultCfg.IsDefault && !defaultCfg.AnyActive
+            && !emptyCfg.Enabled && emptyCfg.IsDefault
+            && !oldCfg.Enabled && oldCfg.IsDefault
+            && !nullCfg.Enabled && nullCfg.IsDefault
+            && clampedCfg.DefaultGlobalChannel == 1 && clampedCfg.DefaultTradeChannel == 9999,
+            "ChatHubConfig neutral defaults, legacy/empty/null JSON, and channel clamping");
+
+        var vanillaSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+        Check(!vanillaSnap.EffectiveChatHub.Enabled,
+            "Vanilla built-in league profile resets ChatHub.Enabled to false");
+
+        var neutralSnap = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig(),
+            ChatHub: defaultCfg);
+        var disabledEditedSnap = neutralSnap with { ChatHub = new ChatHubConfig { Enabled = false, DefaultGlobalChannel = 77 } };
+        var activeSnap = neutralSnap with { ChatHub = new ChatHubConfig { Enabled = true, DefaultGlobalChannel = 5, DefaultTradeChannel = 2 } };
+        Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0
+            && RevisionHistoryService.CountActiveEdits(disabledEditedSnap) == 0
+            && RevisionHistoryService.CountActiveEdits(activeSnap) == 1,
+            "CountActiveEdits counts ChatHub only when Enabled == true");
+
+        var subOff = StudioSubsystemState.FromSnapshot(neutralSnap);
+        var subOn = StudioSubsystemState.FromSnapshot(activeSnap);
+        Check(!subOff.ChatHub && !subOff.IsActive("chatHub")
+            && subOn.ChatHub && subOn.IsActive("chatHub"),
+            "StudioSubsystemState tracks ChatHub activity");
+
+        var accessDefaults = new AccessConfig();
+        var offRu = new PatchNotes(true, "Test", 1, webRoot);
+        offRu.Build(neutralSnap, accessDefaults);
+        var offEn = new PatchNotes(false, "Test", 1, webRoot);
+        offEn.Build(neutralSnap, accessDefaults);
+        Check(!offRu.Text.Contains("Серверный чат-хаб", StringComparison.Ordinal)
+            && !offEn.Text.Contains("Server chat hub", StringComparison.Ordinal),
+            "Neutral PatchNotes omit ChatHub entry");
+
+        var onRu = new PatchNotes(true, "Test", 1, webRoot);
+        onRu.Build(activeSnap, accessDefaults);
+        var onEn = new PatchNotes(false, "Test", 1, webRoot);
+        onEn.Build(activeSnap, accessDefaults);
+        Check(onRu.Text.Contains("Серверный чат-хаб", StringComparison.Ordinal)
+            && onEn.Text.Contains("Server chat hub", StringComparison.Ordinal)
+            && !onEn.Text.Any(ch => ch is >= '\u0400' and <= '\u04FF'),
+            "Active PatchNotes emit RU and EN ChatHub entries (0 Cyrillic in EN)");
+
+        // Backup & restore chat config file around isolated service tests.
+        string chatPath = BalanceStudioState.ChatHubFilePath;
+        bool hadChatFile = File.Exists(chatPath);
+        string? prevChatContent = hadChatFile ? File.ReadAllText(chatPath) : null;
+        try
+        {
+            if (File.Exists(chatPath)) File.Delete(chatPath);
+            // Empty/whitespace file must load cleanly as neutral default.
+            Directory.CreateDirectory(Path.GetDirectoryName(chatPath)!);
+            File.WriteAllText(chatPath, "   ");
+            var state = new BalanceStudioState(_ => { });
+            Check(!state.Current.EffectiveChatHub.Enabled, "Whitespace chat JSON falls back to neutral default");
+
+            // 2. RevisionHistoryService capture + restore round-trip.
+            string histDir = Path.Combine(Path.GetTempPath(), "bs-chathub-hist-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var access = new AccessControl(_ => { });
+                var rev = new RevisionHistoryService(state, access, _ => { }, histDir);
+                state.SetChatHubConfig(new ChatHubConfig { Enabled = false });
+                var rOff = rev.RecordSnapshot("chathub", "save", isSafety: false);
+                state.SetChatHubConfig(new ChatHubConfig { Enabled = true, DefaultGlobalChannel = 9 });
+                Check(state.Current.EffectiveChatHub.Enabled && state.Current.EffectiveChatHub.DefaultGlobalChannel == 9,
+                    "ChatHub config saved and reloaded");
+                Check(rev.TryLoadRevision(rOff.Id, out var loadedRev, out _), "Load ChatHub revision");
+                rev.RestoreFilesToDisk(loadedRev!);
+                Check(!state.Current.EffectiveChatHub.Enabled, "Revision restore rolls back ChatHub config");
+            }
+            finally
+            {
+                if (Directory.Exists(histDir)) Directory.Delete(histDir, recursive: true);
+            }
+
+            // 3. Zero-allocation fast path on ClientMessage when no moderation filters are active.
+            const string owner = "__bs_chathub_check__";
+            var svc = new ChatHubService(state, _ => { });
+            try
+            {
+                svc.Register(owner);
+                Check(!svc.IsRunning && ChatRoutes.Current is null, "Neutral ChatHub does not register ChatRoutes.Use");
+
+                var dummyMsg = new ClientMessage(null!, "#hello world", []);
+                for (int i = 0; i < 5; i++)
+                    _ = svc.OnClientMessage(dummyMsg);
+                long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                bool taken = false;
+                for (int i = 0; i < 200; i++)
+                    taken |= svc.OnClientMessage(dummyMsg).Result;
+                long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+                Check(!taken && allocAfter == allocBefore,
+                    $"ClientMessage fast path must allocate 0 bytes (delta={allocAfter - allocBefore})");
+
+                // 4. Real TCP ChatWire round-trip with EN (0) and RU (4) clients.
+                svc.ApplyConfig(new ChatHubConfig
+                {
+                    Enabled = true,
+                    MergeLanguages = true,
+                    AutoJoinGlobal = true,
+                    DefaultGlobalChannel = 1,
+                    AutoJoinTrade = false,
+                    DefaultTradeChannel = 7,
+                    AutoJoinOnSay = true,
+                    AllowWhisperAcrossLanguages = true,
+                    BroadcastJoinNotice = true,
+                });
+                Check(svc.IsRunning && svc.BoundPort > 0 && ChatRoutes.Current == ("127.0.0.1", svc.BoundPort),
+                    "Enabled ChatHub binds loopback TCP port and registers ChatRoutes.Use");
+
+                static async Task<ChatFrame> WaitFrameAsync(System.Threading.Channels.ChannelReader<ChatFrame> reader, Func<ChatFrame, bool> match, string label)
+                {
+                    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    while (true)
+                    {
+                        var frame = await reader.ReadAsync(cts.Token);
+                        if (match(frame)) return frame;
+                    }
+                }
+
+                var enRx = System.Threading.Channels.Channel.CreateUnbounded<ChatFrame>();
+                var ruRx = System.Threading.Channels.Channel.CreateUnbounded<ChatFrame>();
+                using var enLink = await ChatLink.ConnectAsync("127.0.0.1", svc.BoundPort, "EnHero", f => { enRx.Writer.TryWrite(f); return Task.CompletedTask; }, _ => { }, CancellationToken.None);
+                using var ruLink = await ChatLink.ConnectAsync("127.0.0.1", svc.BoundPort, "RuHero", f => { ruRx.Writer.TryWrite(f); return Task.CompletedTask; }, _ => { }, CancellationToken.None);
+
+                enLink.Send(new ChatFrame(ChatFrame.Join, Kind: ChatChannelKind.Global, Channel: 1, Language: 0));
+                ruLink.Send(new ChatFrame(ChatFrame.Join, Kind: ChatChannelKind.Global, Channel: 1, Language: 4));
+                await Task.Delay(80);
+
+                // 4a. MergeLanguages = true preserves item links across EN (0) -> RU (4).
+                var linkItems = new[] { new ChatFrameItem(5, "encoded-item-payload-1") };
+                enLink.Send(new ChatFrame(ChatFrame.Say, Kind: ChatChannelKind.Global, Text: "WTS: _", Items: linkItems, Language: 0));
+                var enEcho = await WaitFrameAsync(enRx.Reader, f => f.Type == ChatFrame.Line && f.Kind == ChatChannelKind.Global, "EN global echo");
+                var ruGot = await WaitFrameAsync(ruRx.Reader, f => f.Type == ChatFrame.Line && f.Kind == ChatChannelKind.Global, "RU global receive");
+                Check(enEcho.Name == "EnHero" && ruGot.Name == "EnHero"
+                    && ruGot.Text == "WTS: _"
+                    && ruGot.Items is { Count: 1 } && ruGot.Items[0].At == 5 && ruGot.Items[0].Item == "encoded-item-payload-1",
+                    "MergeLanguages=true relays Global line with item link intact from EN to RU");
+
+                var status = svc.GetStatus();
+                Check(status.Running && status.ConnectedSessions == 2 && status.GlobalChannelUsers == 2 && status.MessagesRelayed >= 1,
+                    "ChatHub live status counters reflect connected sessions and relayed messages");
+
+                // 4b. AutoJoinOnSay: Trade without prior Join connects to default channel 7.
+                ruLink.Send(new ChatFrame(ChatFrame.Join, Kind: ChatChannelKind.Trade, Channel: 7, Language: 4));
+                await Task.Delay(60);
+                enLink.Send(new ChatFrame(ChatFrame.Say, Kind: ChatChannelKind.Trade, Text: "trade-autojoin", Language: 0));
+                var ruTrade = await WaitFrameAsync(ruRx.Reader, f => f.Type == ChatFrame.Line && f.Kind == ChatChannelKind.Trade && f.Text == "trade-autojoin", "RU trade auto-join");
+                Check(ruTrade.Name == "EnHero", "AutoJoinOnSay delivers Trade message to default channel without prior Join");
+
+                // 4c. Cross-language whisper preserves item link.
+                enLink.Send(new ChatFrame(ChatFrame.Whisper, Name: "RuHero", Text: "pst: _", Items: linkItems));
+                var ruWhisp = await WaitFrameAsync(ruRx.Reader, f => f.Type == ChatFrame.Whisper && f.Name == "EnHero", "RU whisper receive");
+                var enWhisped = await WaitFrameAsync(enRx.Reader, f => f.Type == ChatFrame.Whispered && f.Name == "RuHero", "EN whispered echo");
+                Check(ruWhisp.Items is { Count: 1 } && ruWhisp.Items[0].Item == "encoded-item-payload-1"
+                    && enWhisped.Items is { Count: 1 } && enWhisped.Items[0].Item == "encoded-item-payload-1",
+                    "Cross-language whisper relays item links to both target and sender");
+
+                // 4d. MergeLanguages = false isolates EN (0) and RU (4) Global rooms.
+                svc.ApplyConfig(state.Current.EffectiveChatHub with { MergeLanguages = false });
+                await Task.Delay(40);
+                enLink.Send(new ChatFrame(ChatFrame.Say, Kind: ChatChannelKind.Global, Text: "en-only-msg", Language: 0));
+                await WaitFrameAsync(enRx.Reader, f => f.Type == ChatFrame.Line && f.Text == "en-only-msg", "EN isolated echo");
+                using (var waitIso = new CancellationTokenSource(TimeSpan.FromMilliseconds(220)))
+                {
+                    bool leaked = false;
+                    try
+                    {
+                        while (true)
+                        {
+                            var f = await ruRx.Reader.ReadAsync(waitIso.Token);
+                            if (f.Type == ChatFrame.Line && f.Text == "en-only-msg") { leaked = true; break; }
+                        }
+                    }
+                    catch (OperationCanceledException) { }
+                    Check(!leaked, "MergeLanguages=false isolates EN and RU Global rooms");
+                }
+
+                // Restore MergeLanguages = true for moderation filter tests.
+                svc.ApplyConfig(state.Current.EffectiveChatHub with { MergeLanguages = true });
+                await Task.Delay(40);
+
+                // 4e. ChatModerationFilter: HardMute blocks everyone; ShadowMute echoes WITH items strictly to sender.
+                // Use a dedicated connection so the per-member rate-limit bucket starts full.
+                var modRx = System.Threading.Channels.Channel.CreateUnbounded<ChatFrame>();
+                using var modLink = await ChatLink.ConnectAsync("127.0.0.1", svc.BoundPort, "ModHero", f => { modRx.Writer.TryWrite(f); return Task.CompletedTask; }, _ => { }, CancellationToken.None);
+                modLink.Send(new ChatFrame(ChatFrame.Join, Kind: ChatChannelKind.Global, Channel: 1, Language: 0));
+                await Task.Delay(50);
+
+                using (svc.AddModerationFilter(ctx => ctx.Text.Contains("hardblock", StringComparison.Ordinal)
+                    ? ChatMessageVerdict.HardMute("muted")
+                    : ctx.Text.Contains("shadowblock", StringComparison.Ordinal)
+                        ? ChatMessageVerdict.ShadowMute()
+                        : ChatMessageVerdict.AllowVerdict))
+                {
+                    modLink.Send(new ChatFrame(ChatFrame.Say, Kind: ChatChannelKind.Global, Text: "hardblock _", Items: new[] { new ChatFrameItem(10, "itm-h") }));
+                    using (var waitHard = new CancellationTokenSource(TimeSpan.FromMilliseconds(220)))
+                    {
+                        bool anyReceived = false;
+                        try
+                        {
+                            while (true)
+                            {
+                                var f = await ruRx.Reader.ReadAsync(waitHard.Token);
+                                if (f.Text == "hardblock _") { anyReceived = true; break; }
+                            }
+                        }
+                        catch (OperationCanceledException) { }
+                        Check(!anyReceived, "HardMute blocks message delivery to peer");
+                    }
+
+                    modLink.Send(new ChatFrame(ChatFrame.Say, Kind: ChatChannelKind.Global, Text: "shadowblock _", Items: new[] { new ChatFrameItem(12, "itm-shadow") }));
+                    var senderShadow = await WaitFrameAsync(modRx.Reader, f => f.Type == ChatFrame.Line && f.Text == "shadowblock _", "Sender shadow echo");
+                    Check(senderShadow.Items is { Count: 1 } && senderShadow.Items[0].Item == "itm-shadow",
+                        "ShadowMute echoes Line WITH item links to sender");
+                    using (var waitShadow = new CancellationTokenSource(TimeSpan.FromMilliseconds(220)))
+                    {
+                        bool leakedToPeer = false;
+                        try
+                        {
+                            while (true)
+                            {
+                                var f = await ruRx.Reader.ReadAsync(waitShadow.Token);
+                                if (f.Text == "shadowblock _") { leakedToPeer = true; break; }
+                            }
+                        }
+                        catch (OperationCanceledException) { }
+                        Check(!leakedToPeer, "ShadowMute does NOT deliver message to other clients");
+                    }
+                }
+
+                // 5. BroadcastSystemLineAsync Salsa20 safety: distinct byte[] per recipient + 0x0017 with item link.
+                var sampleWire = new byte[] { 0x01, 0x02, 0x03, 0x04 };
+                var capturedPackets = new List<byte[]>();
+                int delivered = await ChatHubService.DeliverSystemLineAsync(
+                    "[Feed]: Found _",
+                    [new ChatLineItem(14, sampleWire)],
+                    ["r1", "r2"],
+                    (_, bytes, _) => { capturedPackets.Add(bytes); return Task.CompletedTask; });
+                Check(delivered == 2 && capturedPackets.Count == 2
+                    && !ReferenceEquals(capturedPackets[0], capturedPackets[1]),
+                    "DeliverSystemLineAsync builds a fresh byte[] instance for each recipient");
+                Check(capturedPackets[0][0] == 0x00 && capturedPackets[0][1] == InstanceChat.ChatLineId,
+                    "Broadcast packet header is S->C 0x0017");
+                byte origByte = capturedPackets[1][0];
+                capturedPackets[0][0] ^= 0xFF;
+                Check(capturedPackets[1][0] == origByte,
+                    "Mutating recipient 0 buffer (Salsa20 in-place) does not affect recipient 1");
+
+                // 6. Dynamic disable/re-enable and idempotent double Dispose().
+                svc.ApplyConfig(new ChatHubConfig { Enabled = false });
+                Check(!svc.IsRunning && svc.BoundPort == 0 && ChatRoutes.Current is null,
+                    "Disabling ChatHub stops TCP listener and clears ChatRoutes.Use");
+                svc.ApplyConfig(new ChatHubConfig { Enabled = true });
+                int secondPort = svc.BoundPort;
+                Check(svc.IsRunning && secondPort > 0 && ChatRoutes.Current == ("127.0.0.1", secondPort),
+                    "Re-enabling ChatHub binds a new TCP port and registers ChatRoutes.Use");
+            }
+            finally
+            {
+                svc.Dispose();
+                svc.Dispose();
+            }
+            Check(!svc.IsRunning && ChatRoutes.Current is null,
+                "Idempotent double Dispose() cleanly stops ChatHub and removes ChatRoutes.Use");
+        }
+        finally
+        {
+            if (hadChatFile && prevChatContent is not null) File.WriteAllText(chatPath, prevChatContent);
+            else if (File.Exists(chatPath)) File.Delete(chatPath);
+        }
+    }
+
+    static async Task AutoLevelGemsChecks(string repoRoot)
+    {
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var jsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+        // 1. Neutral start, legacy/empty/null JSON compat, Vanilla profile, CountActiveEdits, SubsystemState, PatchNotes.
+        var defaultCfg = new ConvenienceConfig();
+        var legacyJson = ConvenienceConfig.Normalize(JsonSerializer.Deserialize<ConvenienceConfig>(
+            """{"suppressShroudWalker":false,"autoOpenCampaignDoors":false}""", jsonOpts));
+        var emptyJson = ConvenienceConfig.Normalize(JsonSerializer.Deserialize<ConvenienceConfig>("{}", jsonOpts));
+        var nullJson = ConvenienceConfig.Normalize(null);
+        Check(!defaultCfg.AutoLevelGems && defaultCfg.IsDefault && defaultCfg.ActiveCount == 0
+            && !legacyJson.AutoLevelGems && legacyJson.IsDefault
+            && !emptyJson.AutoLevelGems && emptyJson.IsDefault
+            && !nullJson.AutoLevelGems && nullJson.IsDefault,
+            "AutoLevelGems defaults to false across default, legacy, empty, and null JSON");
+
+        var vanillaSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+        Check(!vanillaSnap.EffectiveConvenience.AutoLevelGems,
+            "Vanilla built-in league profile resets AutoLevelGems to false");
+
+        var neutralSnap = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig(),
+            Convenience: defaultCfg);
+        var autoGemsSnap = neutralSnap with { Convenience = new() { AutoLevelGems = true } };
+        Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0
+            && RevisionHistoryService.CountActiveEdits(autoGemsSnap) == 1,
+            "CountActiveEdits tracks AutoLevelGems toggle");
+
+        var subOff = StudioSubsystemState.FromSnapshot(neutralSnap);
+        var subOn = StudioSubsystemState.FromSnapshot(autoGemsSnap);
+        Check(!subOff.AutoLevelGems && !subOff.IsActive("autoLevelGems")
+            && subOn.AutoLevelGems && subOn.IsActive("autoLevelGems"),
+            "StudioSubsystemState tracks AutoLevelGems toggle");
+
+        var accessDefaults = new AccessConfig();
+        var offNotesRu = new PatchNotes(true, "Test", 1, webRoot);
+        offNotesRu.Build(neutralSnap, accessDefaults);
+        var offNotesEn = new PatchNotes(false, "Test", 1, webRoot);
+        offNotesEn.Build(neutralSnap, accessDefaults);
+        Check(!offNotesRu.Text.Contains("Автоповышение готовых камней", StringComparison.Ordinal)
+            && !offNotesEn.Text.Contains("Auto-level ready skill gems", StringComparison.Ordinal),
+            "Neutral PatchNotes omit AutoLevelGems entry");
+
+        var onNotesRu = new PatchNotes(true, "Test", 1, webRoot);
+        onNotesRu.Build(autoGemsSnap, accessDefaults);
+        var onNotesEn = new PatchNotes(false, "Test", 1, webRoot);
+        onNotesEn.Build(autoGemsSnap, accessDefaults);
+        Check(onNotesRu.Text.Contains("Автоповышение готовых камней", StringComparison.Ordinal)
+            && onNotesEn.Text.Contains("Auto-level ready skill gems", StringComparison.Ordinal)
+            && !onNotesEn.Text.Any(ch => ch is >= '\u0400' and <= '\u04FF'),
+            "Active PatchNotes emit RU and EN AutoLevelGems entries (0 Cyrillic in EN)");
+
+        // 2. Engine behavior with real Player, Item, Game.GemLevelUpReady, Game.NextGemLevel, and Game.LevelUpAllGems.
+        const string owner = "__bs_autolevel_gems_check__";
+        string charName = "AutoGemTest_" + Guid.NewGuid().ToString("N")[..8];
+        var qolPath = BalanceStudioState.ConvenienceFilePath;
+        bool hadQolFile = File.Exists(qolPath);
+        string? prevQolJson = hadQolFile ? File.ReadAllText(qolPath) : null;
+        var items = Program.Items;
+        var bodyBase = items.All.First(b =>
+            b.Supported
+            && b.Id.StartsWith("Metadata/Items/Armours/BodyArmours/", StringComparison.Ordinal)
+            && CurrencyEffects.SocketCapacity(ItemCatalog.Create(b), b) >= 3);
+
+        var gemCandidates = items.All
+            .Where(b => b.Supported && items.Gem(b) is { MaxLevel: >= 20, IsVaal: false, IsSupport: false, Thresholds.Count: >= 2 })
+            .Select(b => (Base: b, Type: items.Gem(b)!))
+            .Where(x =>
+            {
+                int effect = x.Type.Variant(0).Effect;
+                int req2 = effect >= 0 ? Program.Skills.PlayerLevelReq(effect, 2) : 0;
+                return req2 > 1 && req2 <= 20;
+            })
+            .ToList();
+        var primary = gemCandidates.FirstOrDefault(x => string.Equals(x.Base.Name, "Fireball", StringComparison.OrdinalIgnoreCase));
+        if (primary.Base is null) primary = gemCandidates[0];
+        var highReq = gemCandidates
+            .Where(x => !ReferenceEquals(x.Base, primary.Base) && x.Type.Thresholds.Count >= 10)
+            .Select(x => (x.Base, x.Type, Req: Program.Skills.PlayerLevelReq(x.Type.Variant(0).Effect, 10)))
+            .FirstOrDefault(x => x.Req > 40);
+
+        GameServer.Modules.Game.GameModule.LoadData();
+
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var layout = new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []);
+        var player = new Player(layout, 2, 2) { Instance = new(), LeagueModule = league };
+        Program.DriveByServer(player, "autogems", new ServerDriven(EarnsProgress: true));
+        player.Character.Account = "AutoGemAcc";
+        player.Character.Name = charName;
+        player.Character.Id = Guid.NewGuid();
+        player.Character.Experience = CharacterStats.ExperienceFor(1);
+        player.Pools = player.Pools with { Level = 1, Strength = 14, Dexterity = 14, Intelligence = 14 };
+        CharacterSaves.Write(charName, new CharacterSaves.Save([]));
+
+        var engineLogs = new List<string>();
+        var engineState = new BalanceStudioState(engineLogs.Add);
+        engineState.SetConvenienceConfig(new ConvenienceConfig { AutoLevelGems = false });
+        var engine = new AutoLevelGemsEngine(engineState, engineLogs.Add);
+        try
+        {
+            var inv = Game.ItemsOf(player);
+            var gemUnlocked = ItemCatalog.Create(primary.Base) with
+            {
+                GemVariant = 0,
+                GemFlags = 0,
+                GemExperience = primary.Type.ExperienceFor(2) - 1,
+            };
+            var gemLocked = ItemCatalog.Create(primary.Base) with
+            {
+                GemVariant = 0,
+                GemFlags = 4, // native LockGem bit
+                GemExperience = primary.Type.ExperienceFor(2) - 1,
+            };
+            var sockets = new List<ItemSocket>
+            {
+                new(SocketColour.Blue, gemUnlocked),
+                new(SocketColour.Blue, gemLocked),
+            };
+            bool hasHighReqGem = highReq.Base is not null;
+            if (hasHighReqGem)
+            {
+                var gemBlocked = ItemCatalog.Create(highReq.Base!) with
+                {
+                    GemVariant = 0,
+                    GemFlags = 0,
+                    GemExperience = highReq.Type!.ExperienceFor(10) - 1,
+                };
+                sockets.Add(new(SocketColour.Blue, gemBlocked));
+            }
+            var armour = ItemCatalog.Create(bodyBase) with
+            {
+                Sockets = sockets,
+                Links = [(byte)sockets.Count],
+            };
+            inv.Add(PlayerInventories.BodyArmour, 0, 0, armour);
+
+            int beforeOwnerCount = GameEventOwners.Count(owner);
+            engine.Register(owner);
+            int activeOwnerCount = GameEventOwners.Count(owner);
+            Check(beforeOwnerCount == 0 && activeOwnerCount >= 9,
+                $"AutoLevelGemsEngine registered expected hooks ({beforeOwnerCount} -> {activeOwnerCount})");
+
+            // 2a. Disabled: 0 level-ups, 0 allocations on hot path.
+            var dummyMonster = new SpawnedMonster("dummy", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 101) { Hostile = true };
+            var dummyKill = new KillContext(player, dummyMonster, "dummy", (1, 1));
+            await engine.TickAsync(player, 0.0);
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 1000; i++)
+            {
+                await engine.TickAsync(player, 1.0 + i);
+            }
+            long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+            Check(allocDelta == 0 && engine.ScanCount == 0 && engine.LevelUpAttempts == 0,
+                $"Disabled AutoLevelGems tick allocates 0 bytes and skips scans (alloc={allocDelta}, scans={engine.ScanCount})");
+            await GameEvents.RunKill(dummyKill);
+            await engine.TickAsync(player, 10.0);
+            Check(engine.ScanCount == 0 && engine.LevelUpAttempts == 0,
+                "Disabled AutoLevelGems ignores Kill triggers");
+
+            // 2b. Enabled at player level 1: gem is ready, requirements unmet -> 0 LevelUpAllGems calls, skip-cache blocks repeat scans.
+            engineState.SetConvenienceConfig(new ConvenienceConfig { AutoLevelGems = true });
+            Check(Game.GemLevelUpReady(player, gemUnlocked)
+                && Game.NextGemLevel(player, gemUnlocked, out _) is null,
+                "Ready gem is blocked by player level 1 requirement");
+
+            await GameEvents.RunKill(dummyKill);
+            await engine.TickAsync(player, 1.0);
+            Check(engine.ScanCount == 1 && engine.LevelUpAttempts == 0,
+                $"Unmet gem requirement scans once and skips LevelUpAllGems (scans={engine.ScanCount}, attempts={engine.LevelUpAttempts})");
+
+            await GameEvents.RunKill(dummyKill);
+            await engine.TickAsync(player, 2.0);
+            await GameEvents.RunKill(dummyKill);
+            await engine.TickAsync(player, 3.0);
+            Check(engine.ScanCount == 1 && engine.LevelUpAttempts == 0,
+                $"Skip-cache prevents repeated scans while requirements remain unmet (scans={engine.ScanCount})");
+
+            // InventoryChanged invalidates the skip-cache so newly equipped attribute gear re-scans immediately on next throttled tick.
+            await GameEvents.RunInventoryChanged(player, PlayerInventories.BodyArmour);
+            await engine.TickAsync(player, 3.9);
+            Check(engine.ScanCount == 2 && engine.LevelUpAttempts == 0,
+                $"InventoryChanged invalidates skip-cache and triggers re-scan (scans={engine.ScanCount})");
+
+            // 2c. Player level-up invalidates cache; throttle blocks +0.2s tick; +1.0s tick executes real Game.LevelUpAllGems.
+            int meetLevel = hasHighReqGem ? Math.Max(20, highReq.Req - 5) : 25;
+            player.Character.Experience = CharacterStats.ExperienceFor(meetLevel);
+            player.Pools = player.Pools with { Level = meetLevel, Strength = 200, Dexterity = 200, Intelligence = 200 };
+            await GameEvents.RunPlayerLevelUp(player, meetLevel);
+
+            await engine.TickAsync(player, 4.1);
+            Check(engine.LevelUpAttempts == 0,
+                "0.75s throttle skips check at +0.2s after previous scan");
+
+            await engine.TickAsync(player, 4.9);
+            Check(engineLogs.Count == 0,
+                $"AutoLevelGemsEngine logged unexpected error(s): {string.Join(" | ", engineLogs)}");
+            Check(engine.LevelUpAttempts == 1,
+                $"Throttled check at +1.0s invokes real Game.LevelUpAllGems once (attempts={engine.LevelUpAttempts})");
+
+            var updatedArmour = inv.Items(PlayerInventories.BodyArmour).Single().Item;
+            int lvlUnlocked = items.GemLevel(updatedArmour.Sockets[0].Gem!);
+            int lvlLocked = items.GemLevel(updatedArmour.Sockets[1].Gem!);
+            Check(lvlUnlocked == 2,
+                $"Unlocked ready gem leveled from 1 to 2 (got {lvlUnlocked})");
+            Check(lvlLocked == 1 && (updatedArmour.Sockets[1].Gem!.GemFlags & 4) != 0,
+                $"Locked gem (GemFlags |= 4) stayed at level 1 (got {lvlLocked})");
+            if (hasHighReqGem)
+            {
+                int lvlBlocked = items.GemLevel(updatedArmour.Sockets[2].Gem!);
+                Check(lvlBlocked == 9,
+                    $"High-requirement gem stayed at level 9 when requirements unmet (got {lvlBlocked})");
+            }
+
+            // 2d. Subsequent ticks do not spam LevelUpAllGems again.
+            await engine.TickAsync(player, 5.9);
+            await GameEvents.RunKill(dummyKill);
+            await engine.TickAsync(player, 6.9);
+            Check(engine.LevelUpAttempts == 1,
+                $"No repeat LevelUpAllGems calls after leveling completes (attempts={engine.LevelUpAttempts})");
+
+            // 2e. Idempotent Dispose cleans up all GameEvent owners.
+            engine.Dispose();
+            engine.Dispose();
+            int afterOwnerCount = GameEventOwners.Count(owner);
+            Check(afterOwnerCount == 0,
+                $"AutoLevelGemsEngine.Dispose releases all hooks ({activeOwnerCount} -> {afterOwnerCount})");
+        }
+        finally
+        {
+            engine.Dispose();
+            PlayerInventories.Forget(charName);
+            if (hadQolFile && prevQolJson is not null) File.WriteAllText(qolPath, prevQolJson);
+            else if (File.Exists(qolPath)) File.Delete(qolPath);
+        }
+    }
+
     static async Task CheckVaalGemCorruption()
     {
         var items = Program.Items;
@@ -6705,6 +7252,7 @@ internal static class StudioChecks
             new ChallengesEngine(qolState, telemetryQ, qolCosmetics, unique, Console.WriteLine),
             new BuildSnapshotService(unique.Formatter, Console.WriteLine), Console.WriteLine);
         using var qolConvenience = new ConvenienceService(qolState, Console.WriteLine);
+        using var qolChatHub = new ChatHubService(qolState, Console.WriteLine);
         const int qPort = 7075;
         var ctor = typeof(WebEditorServer).GetConstructors().Single();
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
@@ -6713,6 +7261,7 @@ internal static class StudioChecks
             "modFolder" => mod,
             "state" => qolState,
             "convenience" => qolConvenience,
+            "chatHub" => qolChatHub,
             "campaignEngine" => campaignQ,
             "ladderService" => ladderQ,
             "access" => qolAccess,
@@ -6799,7 +7348,7 @@ internal static class StudioChecks
                 return;
             }
 
-            if (path is "/api/portal/summary")
+            if (path is "/api/portal/summary" && ctx.Request.QueryString["fixture"] != "actual")
             {
                 string summaryJson = """
                 {
@@ -7034,8 +7583,9 @@ internal static class StudioChecks
             // 5. Live HTTP tests: Campaign QoL config returns ok:true, MTX sorting on 7075 and 7076
             using (var qolDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/qol/config")))
             {
-                Check(qolDoc.RootElement.TryGetProperty("ok", out var okProp) && okProp.GetBoolean(),
-                    "GET /api/qol/config must return ok:true to prevent false request error toast");
+                Check(qolDoc.RootElement.TryGetProperty("ok", out var okProp) && okProp.GetBoolean()
+                    && !qolDoc.RootElement.GetProperty("config").GetProperty("autoLevelGems").GetBoolean(),
+                    "GET /api/qol/config must return ok:true with autoLevelGems=false by default");
             }
             using (var admMtxDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/cosmetics/account?name=SmokeHero&limit=80")))
             {
@@ -7128,6 +7678,109 @@ internal static class StudioChecks
             var revRestArr = revAfterRestore.RootElement.GetProperty("revisions").EnumerateArray().ToArray();
             Check(revRestArr.Length == 3 && revRestArr[0].GetProperty("isSafety").GetBoolean() && revRestArr[0].GetProperty("reason").GetString() == "safety_before_restore",
                 "HTTP restore creates safety revision at index 0");
+
+            // 6b. Live HTTP tests: AutoLevelGems round-trip on 7075, read-only reflection & 403 on 7076.
+            using (var qolPostResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/qol/config",
+                new System.Net.Http.StringContent("""{"autoLevelGems":true}""", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)qolPostResp.StatusCode == 200, "Admin POST /api/qol/config must return 200");
+                using var qolPostDoc = JsonDocument.Parse(await qolPostResp.Content.ReadAsStringAsync());
+                Check(qolPostDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && qolPostDoc.RootElement.GetProperty("config").GetProperty("autoLevelGems").GetBoolean(),
+                    "Admin POST /api/qol/config must enable autoLevelGems and return ok:true");
+            }
+            using (var guestDiffDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/difficulty")))
+            {
+                Check(guestDiffDoc.RootElement.GetProperty("convenience").GetProperty("autoLevelGems").GetBoolean(),
+                    "Guest /api/portal/difficulty reflects autoLevelGems read-only");
+            }
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/qol/config",
+                new System.Net.Http.StringContent("{\"autoLevelGems\":false}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/qol/config must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/qol/save",
+                new System.Net.Http.StringContent("{\"autoLevelGems\":false}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/qol/save must return 403");
+            using (var qolResetResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/qol/reset",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)qolResetResp.StatusCode == 200, "Admin POST /api/qol/reset must return 200");
+                using var qolResetDoc = JsonDocument.Parse(await qolResetResp.Content.ReadAsStringAsync());
+                Check(qolResetDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && !qolResetDoc.RootElement.GetProperty("config").GetProperty("autoLevelGems").GetBoolean(),
+                    "Admin POST /api/qol/reset must restore autoLevelGems=false and return ok:true");
+            }
+
+            // 6c. Live HTTP tests: ChatHub round-trip on 7075, read-only summary reflection & 403 on 7076.
+            using (var chatGetResp = await http.GetAsync($"http://127.0.0.2:{qPort}/api/chat/config"))
+            {
+                Check((int)chatGetResp.StatusCode == 200, "Admin GET /api/chat/config must return 200");
+                using var chatGetDoc = JsonDocument.Parse(await chatGetResp.Content.ReadAsStringAsync());
+                Check(chatGetDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && !chatGetDoc.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean()
+                    && !chatGetDoc.RootElement.GetProperty("status").GetProperty("running").GetBoolean(),
+                    "Admin GET /api/chat/config neutral state");
+            }
+            using (var chatPostResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/chat/config",
+                new System.Net.Http.StringContent("""{"enabled":true,"mergeLanguages":true,"autoJoinGlobal":true,"defaultGlobalChannel":3,"autoJoinTrade":true,"defaultTradeChannel":2,"autoJoinOnSay":true,"allowWhisperAcrossLanguages":true,"broadcastJoinNotice":true}""",
+                    System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)chatPostResp.StatusCode == 200, "Admin POST /api/chat/config must return 200");
+                using var chatPostDoc = JsonDocument.Parse(await chatPostResp.Content.ReadAsStringAsync());
+                Check(chatPostDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && chatPostDoc.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean()
+                    && chatPostDoc.RootElement.GetProperty("status").GetProperty("running").GetBoolean()
+                    && chatPostDoc.RootElement.GetProperty("status").GetProperty("port").GetInt32() > 0,
+                    "Admin POST /api/chat/config starts hub and returns ok:true");
+            }
+            using (var guestSumDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary?fixture=actual")))
+            {
+                var chEl = guestSumDoc.RootElement.GetProperty("chatHub");
+                Check(chEl.ValueKind == JsonValueKind.Object
+                    && chEl.GetProperty("enabled").GetBoolean()
+                    && chEl.GetProperty("defaultGlobalChannel").GetInt32() == 3
+                    && !chEl.TryGetProperty("port", out _),
+                    "Guest /api/portal/summary reflects chatHub without exposing internal port");
+            }
+            using (var bcOkResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/chat/broadcast",
+                new System.Net.Http.StringContent("""{"message":"Server check announcement"}""", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)bcOkResp.StatusCode == 200, "Admin POST /api/chat/broadcast valid text must return 200");
+                using var bcOkDoc = JsonDocument.Parse(await bcOkResp.Content.ReadAsStringAsync());
+                Check(bcOkDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && bcOkDoc.RootElement.TryGetProperty("recipients", out _),
+                    "Admin POST /api/chat/broadcast returns ok:true and recipients");
+            }
+            using (var bcBadResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/chat/broadcast",
+                new System.Net.Http.StringContent("""{"message":"   "}""", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)bcBadResp.StatusCode == 400, "Admin POST /api/chat/broadcast blank text must return 400");
+            }
+            Check((int)(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/chat/config")).StatusCode == 403,
+                "Guest GET /api/chat/config must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/chat/config",
+                new System.Net.Http.StringContent("""{"enabled":false}""", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/chat/config must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/chat/broadcast",
+                new System.Net.Http.StringContent("""{"message":"hi"}""", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/chat/broadcast must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/chat/reset",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/chat/reset must return 403");
+            using (var chatResetResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/chat/reset",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)chatResetResp.StatusCode == 200, "Admin POST /api/chat/reset must return 200");
+                using var chatResetDoc = JsonDocument.Parse(await chatResetResp.Content.ReadAsStringAsync());
+                Check(chatResetDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && !chatResetDoc.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean()
+                    && !chatResetDoc.RootElement.GetProperty("status").GetProperty("running").GetBoolean(),
+                    "Admin POST /api/chat/reset disables hub and returns ok:true");
+            }
+            using (var guestSumOffDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary?fixture=actual")))
+            {
+                Check(guestSumOffDoc.RootElement.GetProperty("chatHub").ValueKind == JsonValueKind.Null,
+                    "Guest /api/portal/summary omits chatHub after reset");
+            }
 
             // Exercise the real unique preset routes and unified config persistence on the disposable listener.
             const string presetId = UniqueBalancePresets.BuiltinId;

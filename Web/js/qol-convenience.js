@@ -15,6 +15,8 @@ const QOL_CONV_I18N = {
     adLabel: 'Автооткрытие обычных дверей кампании (~30 клеток)',
     adHint: 'Открывает обычные двери, решётки и ломаемые барьеры в актах. Лабиринт, Испытания, боссы, Heist, Incursion и квестовые двери защищены.',
     adSmashables: 'Режим: только ломаемые барьеры',
+    algLabel: 'Автоповышение готовых камней',
+    algHint: 'Автоматически повышает уровень сокетированных камней, когда хватает опыта, уровня и характеристик. Чтобы остановить прокачку конкретного камня (например, CWDT или Precision), заблокируйте его в игре ПКМ по кнопке «+».',
     cmdsTitle: 'Чат-команды (для админов / локального владельца)',
     cmdRecipes: '/recipes_unlock [all] — рецепты верстака кампании (44) или все (130), на аккаунт + лигу',
     cmdShroud: '/shroud_walker [on|off] — переключить подавление украденного Shroud Walker',
@@ -24,7 +26,7 @@ const QOL_CONV_I18N = {
     toastSaved: 'Настройки удобства сохранены.',
     toastReset: 'Настройки удобства сброшены (ванильно).',
     toastErr: 'Не удалось сохранить настройки удобства.',
-    confirmReset: 'Сбросить переключатели удобства к ванильным значениям (оба ВЫКЛ)?',
+    confirmReset: 'Сбросить переключатели удобства к ванильным значениям (все ВЫКЛ)?',
   },
   en: {
     title: 'Convenience & QoL Commands',
@@ -39,6 +41,8 @@ const QOL_CONV_I18N = {
     adLabel: 'Auto-open ordinary campaign doors (~30 cells)',
     adHint: 'Opens ordinary doors, grates, and smashable barriers in campaign acts. Labyrinth, Trials, boss arenas, Heist, Incursion, and quest doors are excluded.',
     adSmashables: 'Mode: smashables only',
+    algLabel: 'Auto-Level Ready Gems',
+    algHint: 'Automatically levels up socketed gems once experience, character level, and attribute requirements are met. To hold a specific gem at its current level (e.g. CWDT or Precision), right-click its "+" button in-game to lock it.',
     cmdsTitle: 'Chat Commands (admins / local owner)',
     cmdRecipes: '/recipes_unlock [all] — unlock campaign bench recipes (44) or all (130), per account + league',
     cmdShroud: '/shroud_walker [on|off] — toggle stolen Shroud Walker suppression',
@@ -48,7 +52,7 @@ const QOL_CONV_I18N = {
     toastSaved: 'Convenience settings saved.',
     toastReset: 'Convenience settings reset to vanilla.',
     toastErr: 'Failed to save convenience settings.',
-    confirmReset: 'Reset convenience toggles back to vanilla defaults (both OFF)?',
+    confirmReset: 'Reset convenience toggles back to vanilla defaults (all OFF)?',
   },
 };
 
@@ -69,9 +73,10 @@ function renderQolConvenience() {
   const cfg = (qolConvenienceState && qolConvenienceState.config) || {
     suppressShroudWalker: false,
     autoOpenCampaignDoors: false,
+    autoLevelGems: false,
   };
   const meta = (qolConvenienceState && qolConvenienceState.meta) || {};
-  const activeCount = (cfg.suppressShroudWalker ? 1 : 0) + (cfg.autoOpenCampaignDoors ? 1 : 0);
+  const activeCount = (cfg.suppressShroudWalker ? 1 : 0) + (cfg.autoOpenCampaignDoors ? 1 : 0) + (cfg.autoLevelGems ? 1 : 0);
 
   const badge = $('qolConvBadge');
   if (badge) {
@@ -114,6 +119,13 @@ function renderQolConvenience() {
         </label>
         <div style="font-size:12px;color:var(--muted);margin:4px 0 0 28px">${esc(t.adHint)}</div>
       </div>
+      <div class="${cfg.autoLevelGems ? 'is-modified' : ''}" style="padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm, 6px)">
+        <label class="chk-label" style="margin:0">
+          <input type="checkbox" class="bs-toggle" id="qolAutoLevelGems" ${cfg.autoLevelGems ? 'checked' : ''}>
+          <span>${esc(t.algLabel)}</span>
+        </label>
+        <div style="font-size:12px;color:var(--muted);margin:4px 0 0 28px">${esc(t.algHint)}</div>
+      </div>
     </div>
     <div style="font-size:12px;color:var(--muted);border-top:1px solid var(--border);padding-top:8px">
       <div style="font-weight:600;color:var(--text);margin-bottom:4px">${esc(t.cmdsTitle)}</div>
@@ -144,6 +156,7 @@ function wireQolConvenienceEvents() {
       const payload = {
         suppressShroudWalker: !!($('qolSuppressShroudWalker')?.checked),
         autoOpenCampaignDoors: !!($('qolAutoOpenDoors')?.checked),
+        autoLevelGems: !!($('qolAutoLevelGems')?.checked),
       };
       const r = await apiRequest('/api/qol/save', {
         method: 'POST',

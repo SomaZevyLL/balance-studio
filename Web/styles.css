@@ -8451,3 +8451,82 @@ main > section[data-page] > .view-switch {
 .bs-editor-header {
   top: var(--bs-hdr-h, 96px);
 }
+
+/* === IN-GAME CHAT HUB CARD (TOKEN-ONLY) === */
+#chatHubCard .chat-hub-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+#chatHubCard .chat-hub-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+#chatHubCard .chat-hub-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+#chatHubCard .chat-hub-opt {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+#chatHubCard .chat-hub-opt-full {
+  grid-column: 1 / -1;
+}
+#chatHubCard .chat-hub-inline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#chatHubCard .chat-hub-chan {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+#chatHubCard .chat-hub-chan input {
+  width: 78px;
+  font-variant-numeric: tabular-nums;
+}
+#chatHubCard .chat-hub-broadcast {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#chatHubCard .chat-hub-broadcast-lbl {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+#chatHubCard .chat-hub-broadcast-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+#chatHubCard .chat-hub-broadcast-row input {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  #chatHubCard .chat-hub-kpis,
+  #chatHubCard .chat-hub-grid {
+    grid-template-columns: 1fr;
+  }
+}

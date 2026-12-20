@@ -26,6 +26,7 @@ public sealed record PresetPayload
     public ConvenienceConfig? Qol { get; init; }
     public ChallengesConfig? Challenges { get; init; }
     public LadderConfig? Ladder { get; init; }
+    public ChatHubConfig? ChatHub { get; init; }
 }
 
 public sealed record StoredPreset
@@ -291,6 +292,8 @@ public sealed class PresetManager
             _state.SetChallengesConfig(data.Challenges);
         if ((norm is "ladder" or "all") && data.Ladder is not null)
             _state.SetLadderConfig(data.Ladder);
+        if (norm is "all" && data.ChatHub is not null)
+            _state.SetChatHubConfig(data.ChatHub);
 
         if (syncUniques) _uniqueHooks.SyncAll();
         if (syncIdols) _idolHooks.SyncRanges();
@@ -377,6 +380,7 @@ public sealed class PresetManager
             Trees = snap.EffectiveTrees,
             Challenges = snap.Challenges,
             Ladder = snap.Ladder,
+            ChatHub = snap.EffectiveChatHub,
         },
         _ => new PresetPayload(),
     };

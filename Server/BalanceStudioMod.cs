@@ -31,7 +31,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     ChallengesEngine? _challengesEngine;
     LadderService? _ladderService;
     SkipCampaignService? _skipCampaign;
+    AutoLevelGemsEngine? _autoLevelGems;
     ConvenienceService? _convenience;
+    ChatHubService? _chatHub;
 
     public void Load(IModContext mod)
     {
@@ -169,9 +171,15 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _skipCampaign = new SkipCampaignService(state, uniqueCatalog, _campaignEngine, mod.Log);
         mod.Lifetime.Own(_skipCampaign);
         _skipCampaign.Register(id);
-        _convenience = new ConvenienceService(state, mod.Log);
+        _autoLevelGems = new AutoLevelGemsEngine(state, mod.Log);
+        mod.Lifetime.Own(_autoLevelGems);
+        _autoLevelGems.Register(id);
+        _convenience = new ConvenienceService(state, mod.Log, _autoLevelGems);
         mod.Lifetime.Own(_convenience);
         _convenience.Register(id, access);
+        _chatHub = new ChatHubService(state, mod.Log);
+        mod.Lifetime.Own(_chatHub);
+        _chatHub.Register(id);
         _accessHooks = new AccessHooks(access, mod.Log);
         mod.Lifetime.Own(_accessHooks);
         _accessHooks.Register(id);
@@ -193,7 +201,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         if (choices.WebEditorEnabled)
         {
-            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log);
+            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log);
             mod.Lifetime.Own(_server);
             _server.Builder = builder;
             _server.Start(mod.Lifetime.Stopping);
@@ -884,8 +892,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _server = null;
         _accessHooks?.Dispose();
         _accessHooks = null;
+        _chatHub?.Dispose();
+        _chatHub = null;
         _convenience?.Dispose();
         _convenience = null;
+        _autoLevelGems?.Dispose();
+        _autoLevelGems = null;
         _skipCampaign?.Dispose();
         _skipCampaign = null;
         _ladderService?.Dispose();

@@ -530,6 +530,28 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             AddAdmin("access", "access", "firewall", "respec", L("Команды сброса (/bs_respec)", "Respec commands (/bs_respec)"),
                 $"{L("Выкл", "Off")} → {afterLabel}", "buff");
         }
+        if (s.EffectiveChatHub is { Enabled: true } chatHub)
+        {
+            var chatParts = new List<string>(5);
+            if (chatHub.AutoJoinGlobal) chatParts.Add($"Global #{chatHub.DefaultGlobalChannel}");
+            if (chatHub.AutoJoinTrade) chatParts.Add($"Trade ${chatHub.DefaultTradeChannel}");
+            chatParts.Add(chatHub.MergeLanguages
+                ? L("общие языковые комнаты", "merged language rooms")
+                : L("раздельные языковые комнаты", "separate language rooms"));
+            if (chatHub.AutoJoinOnSay) chatParts.Add(L("автовход при сообщении", "auto-join on say"));
+            if (chatHub.AllowWhisperAcrossLanguages) chatParts.Add(L("межъязыковые шёпоты", "cross-language whispers"));
+            string chatAfter = string.Join(" · ", chatParts);
+            Sections[^1].Entries.Add(new(
+                L("Серверный чат-хаб", "Server chat hub"),
+                L("Выкл.", "Off"),
+                chatAfter,
+                "buff",
+                null,
+                L("Игровой чат (Global / Trade)", "In-Game Chat (Global / Trade)")));
+            AddAdmin("access", "access", "firewall", "chatHubCard",
+                L("Игровой чат (Global / Trade)", "In-Game Chat (Global / Trade)"),
+                $"{L("Выкл.", "Off")} → {chatAfter}", "buff");
+        }
         if (adminItems is not null)
         {
             if (s.Ladder.HideAccounts.Count > 0)
@@ -926,6 +948,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "ApplyToGamble") return L("Применять к гамбе", "Apply to Gamble");
         if (key == "SuppressShroudWalker") return L("Подавлять украденный Shroud Walker (телепорт и дым)", "Suppress stolen Shroud Walker (blink & smoke)");
         if (key == "AutoOpenCampaignDoors") return L("Автооткрытие обычных дверей кампании (~30 клеток)", "Auto-open ordinary campaign doors (~30 cells)");
+        if (key == "AutoLevelGems") return L("Автоповышение готовых камней умений", "Auto-level ready skill gems");
         if (!ru) return key switch { "TitleEn" => "Title", "DescriptionEn" => "Description", _ => words };
         return key switch
         {

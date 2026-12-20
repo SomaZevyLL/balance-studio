@@ -2226,6 +2226,119 @@
         </div>
       </div>
 
+      <div class="card" id="chatHubCard">
+        <div class="chat-hub-head">
+          <div>
+            <div class="u-row u-gap-10 u-wrap">
+              <h3 id="lblChatHubTitle" class="studio-section-heading" style="margin:0"></h3>
+              <span id="chatHubStatusBadge" class="badge"></span>
+            </div>
+            <div id="hlpChatHub" class="studio-explainer"></div>
+          </div>
+          <div class="u-row u-gap-6 u-wrap">
+            <button type="button" class="btn-sm" id="btnRefreshChatHub"></button>
+            <button type="button" class="btn-sm primary" id="btnSaveChatHub"></button>
+            <button type="button" class="btn-sm danger" id="btnResetChatHub"></button>
+          </div>
+        </div>
+
+        <div class="chat-hub-kpis" id="chatHubKpiRow">
+          <div class="kpi-tile">
+            <div class="kpi-lbl" id="lblChatKpiStatus"></div>
+            <div class="kpi-val" id="valChatKpiStatus"></div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-lbl" id="lblChatKpiSessions"></div>
+            <div class="kpi-val" id="valChatKpiSessions"></div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-lbl" id="lblChatKpiChannels"></div>
+            <div class="kpi-val" id="valChatKpiChannels"></div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-lbl" id="lblChatKpiRelayed"></div>
+            <div class="kpi-val" id="valChatKpiRelayed"></div>
+          </div>
+        </div>
+
+        <div class="chat-hub-grid">
+          <div class="chat-hub-opt">
+            <label class="chk-label">
+              <input type="checkbox" class="bs-toggle" id="chatHubEnabled">
+              <strong id="lblChatHubEnabled"></strong>
+            </label>
+            <div id="hlpChatHubEnabled" class="studio-explainer"></div>
+          </div>
+
+          <div class="chat-hub-opt">
+            <label class="chk-label">
+              <input type="checkbox" class="bs-toggle" id="chatHubMergeLanguages">
+              <span id="lblChatHubMergeLanguages"></span>
+            </label>
+            <div id="hlpChatHubMergeLanguages" class="studio-explainer"></div>
+          </div>
+
+          <div class="chat-hub-opt">
+            <div class="chat-hub-inline">
+              <label class="chk-label">
+                <input type="checkbox" class="bs-toggle" id="chatHubAutoJoinGlobal">
+                <span id="lblChatHubAutoJoinGlobal"></span>
+              </label>
+              <label class="chat-hub-chan" for="chatHubDefaultGlobalChannel">
+                <span id="lblChatHubDefaultGlobalChannel"></span>
+                <input type="number" id="chatHubDefaultGlobalChannel" class="input-sm" min="1" max="9999" step="1" value="1">
+              </label>
+            </div>
+          </div>
+
+          <div class="chat-hub-opt">
+            <div class="chat-hub-inline">
+              <label class="chk-label">
+                <input type="checkbox" class="bs-toggle" id="chatHubAutoJoinTrade">
+                <span id="lblChatHubAutoJoinTrade"></span>
+              </label>
+              <label class="chat-hub-chan" for="chatHubDefaultTradeChannel">
+                <span id="lblChatHubDefaultTradeChannel"></span>
+                <input type="number" id="chatHubDefaultTradeChannel" class="input-sm" min="1" max="9999" step="1" value="1">
+              </label>
+            </div>
+          </div>
+
+          <div class="chat-hub-opt">
+            <label class="chk-label">
+              <input type="checkbox" class="bs-toggle" id="chatHubAutoJoinOnSay">
+              <span id="lblChatHubAutoJoinOnSay"></span>
+            </label>
+            <div id="hlpChatHubAutoJoinOnSay" class="studio-explainer"></div>
+          </div>
+
+          <div class="chat-hub-opt">
+            <label class="chk-label">
+              <input type="checkbox" class="bs-toggle" id="chatHubAllowWhisperAcrossLanguages">
+              <span id="lblChatHubAllowWhisperAcross"></span>
+            </label>
+            <div id="hlpChatHubAllowWhisperAcross" class="studio-explainer"></div>
+          </div>
+
+          <div class="chat-hub-opt chat-hub-opt-full">
+            <label class="chk-label">
+              <input type="checkbox" class="bs-toggle" id="chatHubBroadcastJoinNotice">
+              <span id="lblChatHubBroadcastNotice"></span>
+            </label>
+            <div id="hlpChatHubBroadcastNotice" class="studio-explainer"></div>
+          </div>
+        </div>
+
+        <div class="chat-hub-broadcast">
+          <label for="chatHubBroadcastInput" id="lblChatBroadcast" class="chat-hub-broadcast-lbl"></label>
+          <div class="chat-hub-broadcast-row">
+            <input type="text" id="chatHubBroadcastInput" maxlength="512" placeholder="">
+            <button type="button" class="btn" id="btnSendChatBroadcast"></button>
+          </div>
+          <div id="chatHubBroadcastStatus" class="studio-explainer"></div>
+        </div>
+      </div>
+
       <div class="card" id="aRevisionsCard">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap">
           <h3 id="lblARevTitle" style="margin:0;font-size:14.5px;color:var(--accent)"></h3>
@@ -3857,6 +3970,7 @@
 <script src="/js/tab-fastcampaign.js"></script>
 <script src="/js/character-stats.js"></script>
 <script src="/js/tab-challenges.js"></script>
+<script src="/js/chat-hub.js"></script>
 <script src="/js/tab-access.js"></script>
 <script src="/js/patchnotes.js"></script>
 <script src="/js/tab-console.js"></script>

@@ -248,6 +248,7 @@ public sealed partial class WebEditorServer
             {
                 snap.EffectiveConvenience.SuppressShroudWalker,
                 snap.EffectiveConvenience.AutoOpenCampaignDoors,
+                snap.EffectiveConvenience.AutoLevelGems,
             },
             Monsters = cfg.Monsters.AnyActive ? new
             {
@@ -313,6 +314,9 @@ public sealed partial class WebEditorServer
         if (qol.AutoOpenCampaignDoors)
             lines.Add(ru ? "• Удобство: автооткрытие обычных дверей кампании (~30 клеток, /auto_doors)"
                          : "• Convenience: auto-open ordinary campaign doors (~30 cells, /auto_doors)");
+        if (qol.AutoLevelGems)
+            lines.Add(ru ? "• Удобство: автоповышение готовых камней умений (заблокированные ПКМ по «+» пропускаются)"
+                         : "• Convenience: auto-level ready skill gems (locked gems via right-click '+' are skipped)");
         if (!cfg.AnyActive) return;
 
         lines.Add("");

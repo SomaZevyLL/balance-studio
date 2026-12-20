@@ -185,10 +185,12 @@ public sealed record BalanceSnapshot(
     SkipCampaignConfig SkipCampaign,
     FastCampaignConfig FastCampaign, AfflictionConfig Affliction,
     ConvenienceConfig? Convenience = null,
-    PassiveTreesConfig? Trees = null)
+    PassiveTreesConfig? Trees = null,
+    ChatHubConfig? ChatHub = null)
 {
     [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
     public ConvenienceConfig EffectiveConvenience => Convenience ?? new ConvenienceConfig();
+    [JsonIgnore] public ChatHubConfig EffectiveChatHub => ChatHub ?? new ChatHubConfig();
     public bool AwakenedDropsEnabled => Awakened.DropsEnabled;
     public bool HasAnyGemOverrides => GemsByEffectId.Count > 0;
     public bool HasAnyUniqueOverrides => UniquesByKey.Count > 0;
@@ -204,6 +206,7 @@ public sealed record BalanceSnapshot(
     public bool HasAnyLadderOverrides => !Ladder.IsDefault;
     public bool HasAnySkipCampaignOverrides => !SkipCampaign.IsDefault;
     public bool HasAnyConvenienceOverrides => EffectiveConvenience.AnyActive;
+    public bool HasAnyChatHubOverrides => EffectiveChatHub.AnyActive;
 }
 
 public sealed class BalanceStudioState
@@ -227,6 +230,7 @@ public sealed class BalanceStudioState
     public static readonly string SkipCampaignFilePath = Path.Combine("data", "mods", "balance-studio-skipcampaign.json");
     public static readonly string TreesFilePath = Path.Combine("data", "mods", "balance-studio-trees.json");
     public static readonly string ConvenienceFilePath = Path.Combine("data", "mods", "balance-studio-qol.json");
+    public static readonly string ChatHubFilePath = Path.Combine("data", "mods", "balance-studio-chat.json");
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -265,7 +269,7 @@ public sealed class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -273,6 +277,7 @@ public sealed class BalanceStudioState
 
     internal event Action? GemsChanged;
     internal event Action? TreesChanged;
+    internal event Action? ChatHubChanged;
 
     public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
         PassiveTreesConfig.Normalize(config, strict: false);
@@ -2571,6 +2576,42 @@ public sealed class BalanceStudioState
         }
     }
 
+    public ChatHubConfig SetChatHubConfig(ChatHubConfig? config)
+    {
+        ChatHubConfig cleaned;
+        lock (_saveLock)
+        {
+            var prev = Current;
+            cleaned = ChatHubConfig.Normalize(config);
+            SaveJson(ChatHubFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { ChatHub = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+        ChatHubChanged?.Invoke();
+        return cleaned;
+    }
+
+    public void ResetChatHubConfig() => SetChatHubConfig(new ChatHubConfig());
+
+    public static ChatHubConfig NormalizeChatHub(ChatHubConfig? cfg) => ChatHubConfig.Normalize(cfg);
+
+    ChatHubConfig LoadChatHub()
+    {
+        if (!File.Exists(ChatHubFilePath)) return new ChatHubConfig();
+        try
+        {
+            string json = File.ReadAllText(ChatHubFilePath);
+            if (string.IsNullOrWhiteSpace(json)) return new ChatHubConfig();
+            var loaded = JsonSerializer.Deserialize<ChatHubConfig>(json, JsonOptions);
+            return NormalizeChatHub(loaded);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"failed to load {ChatHubFilePath}: {ex.Message}");
+            return new ChatHubConfig();
+        }
+    }
+
     internal object SaveLock => _saveLock;
 
     internal RevisionSummary ApplyProfile(BalanceSnapshot next, RevisionHistoryService history)
@@ -2600,6 +2641,7 @@ public sealed class BalanceStudioState
                 SaveJson(AfflictionFilePath, next.Affliction);
                 SaveJson(ConvenienceFilePath, next.EffectiveConvenience);
                 SaveJson(TreesFilePath, next.EffectiveTrees);
+                SaveJson(ChatHubFilePath, next.EffectiveChatHub);
             }
             catch
             {
@@ -2613,6 +2655,7 @@ public sealed class BalanceStudioState
         TreesChanged?.Invoke();
         GemsChanged?.Invoke();
         AfflictionChanged?.Invoke();
+        ChatHubChanged?.Invoke();
         return safety;
     }
 
@@ -2637,13 +2680,14 @@ public sealed class BalanceStudioState
                 LoadSkipCampaign(),
                 LoadFastCampaign(),
                 LoadAffliction(),
-                LoadConvenience(), LoadTrees());
+                LoadConvenience(), LoadTrees(), LoadChatHub());
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
         TreesChanged?.Invoke();
         GemsChanged?.Invoke();
         AfflictionChanged?.Invoke();
+        ChatHubChanged?.Invoke();
     }
 
     void SaveJson<T>(string path, T value) =>

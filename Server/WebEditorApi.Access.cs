@@ -743,6 +743,19 @@ public sealed partial class WebEditorServer
             },
             Leagues = BuildPortalLeaguesPayload(),
             Difficulty = BuildPortalDifficultyPayload(),
+            ChatHub = snap.EffectiveChatHub.Enabled ? new
+            {
+                snap.EffectiveChatHub.Enabled,
+                snap.EffectiveChatHub.MergeLanguages,
+                snap.EffectiveChatHub.AutoJoinGlobal,
+                snap.EffectiveChatHub.DefaultGlobalChannel,
+                snap.EffectiveChatHub.AutoJoinTrade,
+                snap.EffectiveChatHub.DefaultTradeChannel,
+                snap.EffectiveChatHub.AutoJoinOnSay,
+                snap.EffectiveChatHub.AllowWhisperAcrossLanguages,
+                snap.EffectiveChatHub.BroadcastJoinNotice,
+                Running = _chatHub?.IsRunning ?? false,
+            } : null,
         };
         if (snap.Trees is not { IsEmpty: false } trees) return summary;
         var result = JsonSerializer.SerializeToNode(summary, JsonOptions)!.AsObject();

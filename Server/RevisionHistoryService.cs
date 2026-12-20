@@ -54,6 +54,7 @@ public sealed class RevisionHistoryService
         ("skipcampaign", BalanceStudioState.SkipCampaignFilePath),
         ("qol", BalanceStudioState.ConvenienceFilePath),
         ("trees", BalanceStudioState.TreesFilePath),
+        ("chathub", BalanceStudioState.ChatHubFilePath),
         ("access", AccessControl.AccessFilePath),
     ];
 
@@ -237,6 +238,7 @@ public sealed class RevisionHistoryService
         if (snap.FastCampaign.Enabled) total++;
         total += snap.EffectiveConvenience.ActiveCount;
         if (snap.Affliction.Enabled) total++;
+        if (snap.EffectiveChatHub.Enabled) total++;
 
         if (access is not null)
         {

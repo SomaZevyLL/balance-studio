@@ -1499,6 +1499,8 @@ async function reloadTabsAfterPreset(scope, combined = false) {
     await loadDifficulty(combined ? 'all' : scope);
   if (typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && ['campaign', 'all'].includes(scope))
     await loadQolConvenience();
+  if (typeof chatHubLoaded !== 'undefined' && chatHubLoaded && scope === 'all')
+    await loadChatHub();
   if (skipCampaignLoaded && ['skipcampaign', 'all'].includes(scope)) await loadSkipCampaign();
   if (afflictionState && ['affliction', 'all'].includes(scope)) await loadAffliction(true);
   if (fastCampaignLoaded && ['fastcampaign', 'all'].includes(scope)) await loadFastCampaign(true);
@@ -1965,6 +1967,7 @@ function switchTab(tab, requestedView, opts = {}) {
   if (tab === 'access' && typeof loadAccess === 'function') {
     if (!accessLoaded) loadAccess();
     else if (typeof loadRevisions === 'function') loadRevisions();
+    if (typeof chatHubLoaded !== 'undefined' && !chatHubLoaded) loadChatHub();
   }
   if (tab === 'trees') {
     studioSignal = bsView('trees', true);
@@ -2074,6 +2077,7 @@ function applyLang() {
     if (difficultyLoaded) { syncDifficultyHints(); renderParagonPreview(); }
   }
   if (typeof applyLangQolConvenience === 'function') applyLangQolConvenience();
+  if (typeof applyLangChatHub === 'function') applyLangChatHub();
   lootGenerator.localize();
   applyLangFastCampaign();
   applyLangAffliction();
@@ -2140,6 +2144,7 @@ function initApp() {
     if (typeof wireSkipCampaignEvents === 'function') wireSkipCampaignEvents();
     if (typeof wireChallengesEvents === 'function') wireChallengesEvents();
     if (typeof wireAccessEvents === 'function') wireAccessEvents();
+    if (typeof wireChatHubEvents === 'function') wireChatHubEvents();
     if (typeof wireConsoleEvents === 'function') wireConsoleEvents();
     initialAdminRoute = resolveAdminRoute();
     preselectAdminRoute(initialAdminRoute);
