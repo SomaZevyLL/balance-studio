@@ -11,17 +11,62 @@ public sealed record AfflictionConfig(bool Enabled = false, bool EnableTWWT = tr
     bool CharmTwoModifiers = true, bool ExcludeInertModifiers = true,
     bool Huntress = true, bool WildwoodCommand = false, bool ForestTrials = true,
     bool ForestOverride = true, int ForestMinLevel = 68, int ForestChancePct = 25,
-    bool GlobalCharms = true, int ForestCharmChancePct = 25, bool ForestCampaign = false)
+    bool GlobalCharms = true, int ForestCharmChancePct = 25, bool ForestCampaign = false,
+    bool EnablePrimalist = true, bool EnableWarden = false, bool EnableWarlock = false,
+    bool AllowFreeClassSwitch = true, bool FixOathOfTheMajiBootsSpeed = true,
+    int RoomWeightPrimalist = 100, int RoomWeightWarden = 100, int RoomWeightWarlock = 100)
 {
     [JsonIgnore]
     public bool InRange => TwwtDropWeight is >= 0.0001 and <= 1000 && TwwtMinAreaLevel is >= 0 and <= 100
         && TwwtDropChance is >= 0 and <= 1 && CharmDropRate is >= 0 and <= 1 && CharmMinAreaLevel is >= 0 and <= 100
         && ForestMinLevel is >= 1 and <= 100 && ForestChancePct is >= 0 and <= 100
-        && ForestCharmChancePct is >= 0 and <= 100;
+        && ForestCharmChancePct is >= 0 and <= 100
+        && RoomWeightPrimalist is >= 0 and <= 1000
+        && RoomWeightWarden is >= 0 and <= 1000
+        && RoomWeightWarlock is >= 0 and <= 1000;
 
     public bool Active(bool external) => Enabled && !external;
     internal bool Filter => Enabled && ExcludeInertModifiers && (EnableCharms || EnableTWWT);
+
+    public bool IsClassEnabled(byte row) => Enabled && row switch
+    {
+        AfflictionEngine.WardenRowId => EnableWarden,
+        AfflictionEngine.WarlockRowId => EnableWarlock,
+        AfflictionEngine.PrimalistRowId => EnablePrimalist,
+        _ => false,
+    };
+
+    [JsonIgnore]
+    public int EnabledClassCount => !Enabled ? 0
+        : (EnablePrimalist ? 1 : 0) + (EnableWarden ? 1 : 0) + (EnableWarlock ? 1 : 0);
+
+    [JsonIgnore]
+    public bool EffectiveFreeClassSwitch => AllowFreeClassSwitch && EnabledClassCount >= 2;
+
+    [JsonIgnore]
+    public bool EffectiveOathBootsFix => Enabled && EnableWarden && FixOathOfTheMajiBootsSpeed;
+
+    public int RoomWeight(byte featureRoomRow) => featureRoomRow switch
+    {
+        0 => RoomWeightPrimalist,
+        1 => RoomWeightWarlock,
+        2 => RoomWeightWarden,
+        _ => 0,
+    };
 }
+
+internal sealed record WildwoodClassInfo(
+    byte Row,
+    string Key,
+    string NameRu,
+    string NameEn,
+    byte FeatureRoomRow,
+    int DustColor,
+    string NpcId,
+    string MentorNameRu,
+    string MentorNameEn,
+    string[] Flags,
+    string[] GrantedSkills);
 
 internal sealed partial class AfflictionEngine(BalanceStudioState state, string owner, UniqueBalanceHooks? uniqueHooks = null) : IDisposable
 {
@@ -30,7 +75,57 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
     AfflictionConfig? installed;
     internal WildwoodEntranceFix? EntranceFix { get; private set; }
     internal static bool External => Program.ServerMods.IsLoaded("afflictionrelics");
-    internal static object Status(AfflictionConfig config, bool external) => new { Ok = true, Config = config, OriginalActive = external };
+
+    internal static readonly object[] WildwoodClassesMeta =
+    [
+        new
+        {
+            Row = PrimalistRowId, Key = "primalist", NameRu = "Первобытник Дикого леса", NameEn = "Wildwood Primalist",
+            FeatureRoomRow = (byte)0, DustColor = 3, NpcId = HuntressId,
+            MentorRu = "Первобытная Охотница", MentorEn = "The Primal Huntress",
+            GrantedSkills = Array.Empty<string>(),
+        },
+        new
+        {
+            Row = WardenRowId, Key = "warden", NameRu = "Хранитель Маджи", NameEn = "Warden of the Maji",
+            FeatureRoomRow = (byte)2, DustColor = 2, NpcId = WardenNpcId,
+            MentorRu = "Хранитель Своей Чащи", MentorEn = "The Warden of Eaves",
+            GrantedSkills = new[] { "Barkskin" },
+        },
+        new
+        {
+            Row = WarlockRowId, Key = "warlock", NameRu = "Чернокнижник Туманов", NameEn = "Warlock of the Mists",
+            FeatureRoomRow = (byte)1, DustColor = 1, NpcId = WarlockNpcId,
+            MentorRu = "Нарушитель Клятв", MentorEn = "The Breaker of Oaths",
+            GrantedSkills = new[] { "Pacify", "PenanceMark", "Affliction", "Ravenous", "SummonDarkEffigy" },
+        },
+    ];
+
+    internal static readonly object[] WildwoodGrantedSkillsMeta =
+    [
+        new { Id = "Barkskin", ClassKey = "warden", NodeId = (ushort)8243, NodeName = "Wildwood Blessing" },
+        new { Id = "Pacify", ClassKey = "warlock", NodeId = (ushort)28601, NodeName = "Creeping Lobotomy" },
+        new { Id = "PenanceMark", ClassKey = "warlock", NodeId = (ushort)10538, NodeName = "Choir of the Damned" },
+        new { Id = "Affliction", ClassKey = "warlock", NodeId = (ushort)52417, NodeName = "Black Mass" },
+        new { Id = "Ravenous", ClassKey = "warlock", NodeId = (ushort)58281, NodeName = "Blood Hunt" },
+        new { Id = "SummonDarkEffigy", ClassKey = "warlock", NodeId = (ushort)45727, NodeName = "Soul Splitting" },
+    ];
+
+    internal static readonly object[] WildwoodUnusedNodesMeta =
+    [
+        new { Id = "AlternateAscendancyWardenBarkskin3", Name = "[DNT - UNUSED] Barkskin3", GraphId = (ushort)62286, ClassKey = "warden" },
+        new { Id = "AlternateAscendancyVoodooShamanBloodSpells1", Name = "[DNT - UNUSED] BloodSpells1", GraphId = (ushort)41200, ClassKey = "warlock" },
+    ];
+
+    internal static object Status(AfflictionConfig config, bool external) => new
+    {
+        Ok = true,
+        Config = config,
+        OriginalActive = external,
+        Classes = WildwoodClassesMeta,
+        GrantedSkills = WildwoodGrantedSkillsMeta,
+        UnusedNodes = WildwoodUnusedNodesMeta,
+    };
     internal static UniqueCatalog.Definition? Stock => GameDataCatalog.Uniques.FirstOrDefault(d => d.Name == TwwtName && d.BaseTypeId == TwwtBase);
     internal static IReadOnlyList<ModCatalog.Mod> OriginalMods { get; private set; } = [];
 
@@ -61,10 +156,77 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
     internal async Task Wildwood(Player player, string[] args)
     {
         if (!Ready(player)) return;
-        if (!state.Current.Affliction.Active(External) || !state.Current.Affliction.WildwoodCommand) await Report(player, args);
-        else if (args.Length == 0) await OfferWildwood(player, fromCommand: true);
-        else if (args.Length == 1 && args[0].Equals("remove", StringComparison.OrdinalIgnoreCase)) await LeaveWildwood(player, fromCommand: true);
-        else await Notify(player, "/wildwood [remove]", fromCommand: true);
+        var c = state.Current.Affliction;
+        if (!c.Active(External) || !c.WildwoodCommand)
+        {
+            await Report(player, args);
+            return;
+        }
+        if (args.Length == 0)
+        {
+            if (TrySoleEnabledClassRow(c, out byte soleRow))
+                await OfferWildwood(player, soleRow, fromCommand: true);
+            else if (c.EnabledClassCount == 0)
+                await Notify(player, "Ни одна ветка Wildwood не включена. / No Wildwood class is enabled.", fromCommand: true);
+            else
+                await Notify(player, FormatWildwoodCommandUsage(c), fromCommand: true);
+            return;
+        }
+        if (args.Length == 1 && args[0].Equals("remove", StringComparison.OrdinalIgnoreCase))
+        {
+            await LeaveWildwood(player, expectedRow: null, fromCommand: true);
+            return;
+        }
+        if (args.Length == 1 && TryParseWildwoodClassArg(args[0], out byte parsedRow))
+        {
+            await OfferWildwood(player, parsedRow, fromCommand: true);
+            return;
+        }
+        await Notify(player, FormatWildwoodCommandUsage(c), fromCommand: true);
+    }
+
+    static bool TrySoleEnabledClassRow(AfflictionConfig c, out byte row)
+    {
+        row = 0;
+        if (!c.Enabled || c.EnabledClassCount != 1) return false;
+        row = c.EnablePrimalist ? PrimalistRowId : c.EnableWarden ? WardenRowId : WarlockRowId;
+        return true;
+    }
+
+    static bool TryParseWildwoodClassArg(string arg, out byte row)
+    {
+        switch (arg.Trim().ToLowerInvariant())
+        {
+            case "warden":
+            case "maji":
+            case "1":
+                row = WardenRowId;
+                return true;
+            case "warlock":
+            case "shaman":
+            case "mists":
+            case "2":
+                row = WarlockRowId;
+                return true;
+            case "primalist":
+            case "huntress":
+            case "3":
+                row = PrimalistRowId;
+                return true;
+            default:
+                row = 0;
+                return false;
+        }
+    }
+
+    static string FormatWildwoodCommandUsage(AfflictionConfig c)
+    {
+        var opts = new List<string>(4);
+        if (c.EnablePrimalist) opts.Add("primalist");
+        if (c.EnableWarden) opts.Add("warden");
+        if (c.EnableWarlock) opts.Add("warlock");
+        opts.Add("remove");
+        return "/wildwood [" + string.Join("|", opts) + "]";
     }
 
     void Sync()
@@ -93,11 +255,13 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
                 {
                     handles.Add(GameEvents.Command(owner, "afflictionrelics", "/afflictionrelics", Report));
                     if (c.WildwoodCommand)
-                        handles.Add(GameEvents.Command(owner, "wildwood", "/wildwood [remove]", Wildwood));
+                        handles.Add(GameEvents.Command(owner, "wildwood", FormatWildwoodCommandUsage(c), Wildwood));
                     BindForest(c);
                     EntranceFix = new WildwoodEntranceFix(owner);
                     handles.Add(EntranceFix);
                     EntranceFix.Register();
+                    if (c.EffectiveOathBootsFix)
+                        handles.Add(GameEvents.PlayerStatSources.Add(owner, ApplyOathOfTheMajiBootsSpeed));
                     if (c.Filter)
                     {
                         OriginalMods = InertCharmMods(Program.Items.Mods);
@@ -184,95 +348,323 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
         "Metadata/Items/AnimalCharms/IntAnimalCharm", // Corvine Charm
     ];
 
+    public const byte WardenRowId = 1;
+    public const byte WarlockRowId = 2;
+    public const byte PrimalistRowId = 3;
+
+    public const string WardenNpcId = "Metadata/NPC/League/Azmeri/Warden";
+    public const string WarlockNpcId = "Metadata/NPC/League/Azmeri/VoodooShaman";
+    public const string OathOfTheMajiPassiveId = "AlternateAscendancyWardenPrimitivism1";
+
+    public static readonly string[] WardenFlags =
+        ["AzmeriAreWarden", "WardenPassivePoints1", "WardenPassivePoints2", "WardenPassivePoints3", "WardenPassivePoints4"];
+
+    public static readonly string[] WarlockFlags =
+        ["AzmeriAreVoodooShaman", "ShamanPassivePoints1", "ShamanPassivePoints2", "ShamanPassivePoints3", "ShamanPassivePoints4"];
+
     public static readonly string[] PrimalistFlags =
         ["AzmeriArePrimalist", "PrimalistPassivePoints1", "PrimalistPassivePoints2", "PrimalistPassivePoints3", "PrimalistPassivePoints4"];
 
-    static readonly string[] OtherWildwoodClassFlags = ["AzmeriAreWarden", "AzmeriAreVoodooShaman"];
+    public static readonly IReadOnlyDictionary<byte, string[]> WildwoodClassFlags = new Dictionary<byte, string[]>
+    {
+        [WardenRowId] = WardenFlags,
+        [WarlockRowId] = WarlockFlags,
+        [PrimalistRowId] = PrimalistFlags,
+    };
 
-    static byte PrimalistRow() =>
-        Game.Descendancies.Rows.FirstOrDefault(r => DescendancyCatalog.UnlockFlag(r.Index) == PrimalistFlags[0])?.Index
-        ?? throw new InvalidOperationException("the Descendancy data has no Wildwood Primalist row");
+    public static readonly string[] AllWildwoodClassFlagNames =
+        ["AzmeriAreWarden", "AzmeriAreVoodooShaman", "AzmeriArePrimalist"];
+
+    public static readonly string[] AllWildwoodFlags = [.. WardenFlags, .. WarlockFlags, .. PrimalistFlags];
+
+    static readonly string[] OtherFlagsForWarden = [.. WarlockFlags, .. PrimalistFlags];
+    static readonly string[] OtherFlagsForWarlock = [.. WardenFlags, .. PrimalistFlags];
+    static readonly string[] OtherFlagsForPrimalist = [.. WardenFlags, .. WarlockFlags];
+
+    static readonly string[] OtherClassFlagsForWarden = ["AzmeriAreVoodooShaman", "AzmeriArePrimalist"];
+    static readonly string[] OtherClassFlagsForWarlock = ["AzmeriAreWarden", "AzmeriArePrimalist"];
+    static readonly string[] OtherClassFlagsForPrimalist = ["AzmeriAreWarden", "AzmeriAreVoodooShaman"];
+
+    internal static readonly WildwoodClassInfo[] WildwoodClasses =
+    [
+        new(WardenRowId, "warden", "Хранитель Маджи", "Warden of the Maji", 2, 2, WardenNpcId,
+            "Хранитель Своей Чащи", "The Warden of Eaves", WardenFlags, ["Barkskin"]),
+        new(WarlockRowId, "warlock", "Чернокнижник Туманов", "Warlock of the Mists", 1, 1, WarlockNpcId,
+            "Нарушитель Клятв", "The Breaker of Oaths", WarlockFlags,
+            ["Pacify", "PenanceMark", "Affliction", "Ravenous", "SummonDarkEffigy"]),
+        new(PrimalistRowId, "primalist", "Первобытник Дикого леса", "Wildwood Primalist", 0, 3, HuntressId,
+            "Первобытная Охотница", "The Primal Huntress", PrimalistFlags, []),
+    ];
+
+    internal static WildwoodClassInfo? ClassInfo(byte row) => row switch
+    {
+        WardenRowId => WildwoodClasses[0],
+        WarlockRowId => WildwoodClasses[1],
+        PrimalistRowId => WildwoodClasses[2],
+        _ => null,
+    };
+
+    internal static WildwoodClassInfo? ClassInfoByRoom(byte featureRoomRow, int dustColor) => (featureRoomRow, dustColor) switch
+    {
+        (0, 3) => WildwoodClasses[2],
+        (1, 1) => WildwoodClasses[1],
+        (2, 2) => WildwoodClasses[0],
+        _ => null,
+    };
+
+    internal static WildwoodClassInfo? ClassInfoByNpc(string npcId)
+    {
+        for (int i = 0; i < WildwoodClasses.Length; i++)
+            if (string.Equals(WildwoodClasses[i].NpcId, npcId, StringComparison.Ordinal))
+                return WildwoodClasses[i];
+        return null;
+    }
+
+    internal static string[] OtherWildwoodFlags(byte row) => row switch
+    {
+        WardenRowId => OtherFlagsForWarden,
+        WarlockRowId => OtherFlagsForWarlock,
+        PrimalistRowId => OtherFlagsForPrimalist,
+        _ => AllWildwoodFlags,
+    };
+
+    static string[] OtherWildwoodClassFlagNames(byte row) => row switch
+    {
+        WardenRowId => OtherClassFlagsForWarden,
+        WarlockRowId => OtherClassFlagsForWarlock,
+        PrimalistRowId => OtherClassFlagsForPrimalist,
+        _ => AllWildwoodClassFlagNames,
+    };
+
+    internal static int ActiveWildwoodClassFlagCount(Player player)
+    {
+        int count = 0;
+        for (int i = 0; i < AllWildwoodClassFlagNames.Length; i++)
+            if (player.Character.HasQuestFlag(AllWildwoodClassFlagNames[i]))
+                count++;
+        return count;
+    }
+
+    internal static bool HasOnlyWildwoodClassFlag(Player player, byte row) =>
+        WildwoodClassFlags.TryGetValue(row, out var flags)
+        && ActiveWildwoodClassFlagCount(player) == 1
+        && player.Character.HasQuestFlag(flags[0]);
+
+    static byte ResolveWildwoodRow(byte expectedRow)
+    {
+        if (!WildwoodClassFlags.TryGetValue(expectedRow, out var flags))
+            throw new ArgumentOutOfRangeException(nameof(expectedRow), $"Not a Wildwood row: {expectedRow}");
+        return Game.Descendancies.Rows.FirstOrDefault(r => DescendancyCatalog.UnlockFlag(r.Index) == flags[0])?.Index
+            ?? throw new InvalidOperationException($"The Descendancy data has no Wildwood row for {flags[0]}");
+    }
 
     internal static bool ConflictingOffer(byte row, byte current, byte pending, bool otherFlag) =>
-        otherFlag || (current != row && DescendancyCatalog.IsWildwood(current)) || (pending != 0 && pending != row);
+        ConflictingOffer(row, current, pending, otherFlag, allowFreeSwitch: false);
 
-    static bool ConflictingOffer(Player player, byte row) =>
+    internal static bool ConflictingOffer(byte row, byte current, byte pending, bool otherFlag, bool allowFreeSwitch) =>
+        (pending != 0 && pending != row)
+        || (!allowFreeSwitch && (otherFlag || (current != row && DescendancyCatalog.IsWildwood(current))));
+
+    static bool ConflictingOffer(Player player, byte row, bool allowFreeSwitch) =>
         ConflictingOffer(row, player.Character.DescendancyRow,
             player.Character.OfferedDescendancyArea == player.Layout.Hash ? player.Character.OfferedDescendancyRow : (byte)0,
-            OtherWildwoodClassFlags.Any(player.Character.HasQuestFlag));
+            OtherWildwoodClassFlagNames(row).Any(player.Character.HasQuestFlag),
+            allowFreeSwitch);
+
+    internal static bool HasEquippedCharms(Player player)
+    {
+        var jewels = Game.ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+        if (jewels.Count == 0) return false;
+        var catalog = Game.ItemsFor(player);
+        for (int i = 0; i < jewels.Count; i++)
+        {
+            var item = jewels[i].Item;
+            if (Program.Items is not null && Game.IsCharm(item)) return true;
+            if (catalog is not null && catalog.ByHash(item.TypeHash) is { Class: CharmClass }) return true;
+        }
+        return false;
+    }
+
+    static int _oathInfoLoaded;
+    static ushort _oathNodeId;
+    static int _oathBootsSpeedPct;
+
+    internal static (ushort NodeId, int BootsSpeedPct) GetOathOfTheMajiInfo()
+    {
+        if (Volatile.Read(ref _oathInfoLoaded) != 0)
+            return (_oathNodeId, _oathBootsSpeedPct);
+        if (!ClientTables.Has("PassiveSkills"))
+            return (0, 0);
+        ushort nodeId = 0;
+        int speedPct = 0;
+        foreach (var r in ClientTables.Table("PassiveSkills"))
+        {
+            if (!string.Equals(r.Text("Id"), OathOfTheMajiPassiveId, StringComparison.Ordinal))
+                continue;
+            int gid = r.Int("PassiveSkillGraphId");
+            if (gid is > 0 and <= ushort.MaxValue)
+                nodeId = (ushort)gid;
+            var keys = r.Ints("Stats");
+            for (int i = 0; i < keys.Length && i < 5; i++)
+            {
+                if ((uint)keys[i] + 1 == Stat.MovementVelocityPlusPctWhileNoGemsInBoots)
+                {
+                    speedPct = r.Int($"Stat{i + 1}Value");
+                    break;
+                }
+            }
+            break;
+        }
+        _oathNodeId = nodeId;
+        _oathBootsSpeedPct = speedPct;
+        Volatile.Write(ref _oathInfoLoaded, 1);
+        return (nodeId, speedPct);
+    }
+
+    internal static bool HasWornBootsWithoutGems(Player player)
+    {
+        var equip = Game.ItemsOf(player).EquipmentSnapshot();
+        for (int i = 0; i < equip.Count; i++)
+        {
+            var (row, invItem) = equip[i];
+            if (row != PlayerInventories.Boots) continue;
+            if (Game.IsInactive(player, invItem.Id)) return false;
+            var sockets = invItem.Item.Sockets;
+            for (int s = 0; s < sockets.Count; s++)
+                if (sockets[s].Gem is not null) return false;
+            return true;
+        }
+        return false;
+    }
+
+    internal Dictionary<uint, int> ApplyOathOfTheMajiBootsSpeed(Player player, Dictionary<uint, int> sources)
+    {
+        var c = state.Current.Affliction;
+        if (!c.Enabled || !c.EnableWarden || !c.FixOathOfTheMajiBootsSpeed) return sources;
+        int bonus;
+        if (!sources.TryGetValue(Stat.MovementVelocityPlusPctWhileNoGemsInBoots, out bonus) || bonus == 0)
+        {
+            var (nodeId, defaultBonus) = GetOathOfTheMajiInfo();
+            if (nodeId == 0 || defaultBonus == 0 || !player.Character.DescendancyNodes.Contains(nodeId))
+                return sources;
+            bonus = defaultBonus;
+        }
+        if (!HasWornBootsWithoutGems(player)) return sources;
+        sources.TryGetValue(Stat.MovementVelocityPlusPct, out int currentMs);
+        sources[Stat.MovementVelocityPlusPct] = ActorScale.Saturate((long)currentMs + bonus);
+        return sources;
+    }
 
     static Task Notify(Player player, string text, bool fromCommand) =>
         fromCommand && player.Commands is { } cmd ? cmd.Reply(text) : Tell(player, text);
 
-    async Task OfferWildwood(Player player, bool fromCommand = false)
+    internal async Task<bool> OfferWildwood(Player player, byte targetRow = PrimalistRowId, bool fromCommand = false)
     {
-        byte row = PrimalistRow();
+        var c = state.Current.Affliction;
+        if (!c.Active(External) || !c.IsClassEnabled(targetRow) || ClassInfo(targetRow) is not { } info)
+        {
+            await Notify(player, "Эта ветка Wildwood отключена в настройках. / This Wildwood class is disabled in settings.", fromCommand);
+            return false;
+        }
+        byte row = ResolveWildwoodRow(targetRow);
         if (player.Character.DescendancyRow == row)
         {
-            await Notify(player, "Вы уже выбрали Primalist. / You are already a Wildwood Primalist.", fromCommand);
-            return;
+            await Notify(player, $"Вы уже выбрали {info.NameRu}. / You are already a {info.NameEn}.", fromCommand);
+            return false;
         }
         if (player.Character.DescendancyNodes.Count > 0)
         {
             string current = Game.Descendancies.Rows.FirstOrDefault(r => r.Index == player.Character.DescendancyRow)?.Name ?? "another class";
-            await Notify(player, $"Сначала верните пассивные очки. / Your second ascendancy layer is {current} with allocated passives: refund them first, " +
-                "then speak to the Huntress again.", fromCommand);
-            return;
+            await Notify(player, $"Сначала верните вложенные пассивные очки ({current}). / Your second ascendancy layer is {current} with allocated passives: refund them first, " +
+                "then speak to the mentor again.", fromCommand);
+            return false;
         }
-        if (ConflictingOffer(player, row))
+        if (player.Character.DescendancyRow == PrimalistRowId && HasEquippedCharms(player))
+        {
+            await Notify(player, "Сначала снимите надетые чармы из гнёзд Primalist. / Unequip all socketed Primalist charms first.", fromCommand);
+            return false;
+        }
+        bool allowFreeSwitch = c.EffectiveFreeClassSwitch;
+        if (ConflictingOffer(player, row, allowFreeSwitch))
         {
             await Notify(player, "Уже выбран другой класс леса или открыто другое предложение восхождения. / Another Wildwood class or ascendancy offer is active.", fromCommand);
-            return;
+            return false;
         }
         byte previous = player.Character.DescendancyRow;
-        await Game.SetQuestFlags(player, PrimalistFlags);
-        if (!Ready(player) || !state.Current.Affliction.Active(External) || player.Character.DescendancyRow != previous
-            || player.Character.DescendancyNodes.Count != 0 || ConflictingOffer(player, row)
-            || !PrimalistFlags.All(player.Character.HasQuestFlag)) return;
+        await Game.SetQuestFlags(player, OtherWildwoodFlags(row), on: false);
+        await Game.SetQuestFlags(player, info.Flags, on: true);
+        if (!Ready(player) || !state.Current.Affliction.Active(External) || !state.Current.Affliction.IsClassEnabled(row)
+            || player.Character.DescendancyRow != previous || player.Character.DescendancyNodes.Count != 0
+            || (previous == PrimalistRowId && HasEquippedCharms(player))
+            || !HasOnlyWildwoodClassFlag(player, row)
+            || !info.Flags.All(player.Character.HasQuestFlag))
+            return false;
         await Game.OpenDescendancySelector(player, row);
+        return true;
     }
 
-    async Task LeaveWildwood(Player player, bool fromCommand = false)
+    internal async Task<bool> LeaveWildwood(Player player, byte? expectedRow = null, bool fromCommand = false)
     {
-        byte row = PrimalistRow();
-        if (player.Character.DescendancyRow != row)
+        byte currentRow = player.Character.DescendancyRow;
+        byte targetRow = expectedRow ?? (DescendancyCatalog.IsWildwood(currentRow) ? currentRow : PrimalistRowId);
+        var info = ClassInfo(targetRow);
+        if (currentRow != targetRow || !DescendancyCatalog.IsWildwood(currentRow))
         {
-            if (!PrimalistFlags.All(player.Character.HasQuestFlag))
+            bool hasAnyFlag = expectedRow is { } er && WildwoodClassFlags.TryGetValue(er, out var erFlags)
+                ? erFlags.Any(player.Character.HasQuestFlag)
+                : AllWildwoodFlags.Any(player.Character.HasQuestFlag);
+            if (!hasAnyFlag)
             {
-                await Notify(player, "Класс не выбран. / You are not a Wildwood Primalist.", fromCommand);
-                return;
+                string labelRu = info?.NameRu ?? "Wildwood";
+                string labelEn = info?.NameEn ?? "a Wildwood class";
+                await Notify(player, $"Класс {labelRu} не выбран. / You are not a {labelEn}.", fromCommand);
+                return false;
             }
-            if (player.Character.OfferedDescendancyRow == row)
+            if (DescendancyCatalog.IsWildwood(player.Character.OfferedDescendancyRow)
+                && (expectedRow is null || player.Character.OfferedDescendancyRow == expectedRow))
             {
                 player.Character.OfferedDescendancyRow = 0;
                 player.Character.OfferedDescendancyArea = 0;
             }
-            await Game.SetQuestFlags(player, PrimalistFlags, on: false);
-            await Notify(player, "Доступ отменён, текущий класс сохранён. / Removed the Wildwood Primalist unlock. Your current class is unchanged.", fromCommand);
-            return;
+            var toClear = expectedRow is { } specific && WildwoodClassFlags.TryGetValue(specific, out var specificFlags)
+                ? specificFlags : AllWildwoodFlags;
+            await Game.SetQuestFlags(player, toClear, on: false);
+            await Notify(player, "Доступ к восхождению леса отменён, текущий класс сохранён. / Removed the Wildwood unlock. Your current class is unchanged.", fromCommand);
+            return true;
         }
         if (player.Character.DescendancyNodes.Count != 0)
         {
-            await Notify(player, "Снимите чармы и верните очки Primalist. / Unequip charms and refund Primalist passives first.", fromCommand);
-            return;
+            string msg = currentRow == PrimalistRowId
+                ? "Снимите чармы и верните очки Primalist. / Unequip charms and refund Primalist passives first."
+                : $"Сначала верните вложенные очки {info?.NameRu ?? "Wildwood"}. / Refund allocated {info?.NameEn ?? "Wildwood"} passives first.";
+            await Notify(player, msg, fromCommand);
+            return false;
+        }
+        if (currentRow == PrimalistRowId && HasEquippedCharms(player))
+        {
+            await Notify(player, "Сначала снимите надетые чармы из гнёзд Primalist. / Unequip all socketed Primalist charms first.", fromCommand);
+            return false;
         }
         byte beforeRow = player.Character.DescendancyRow;
         try { Game.SelectDescendancyForDevelopment(player, 0); }
         catch (PassiveProgressConflictException)
         {
             await Notify(player, "Дерево изменилось, переподключитесь. / Your passive tree changed in another connection. Reconnect before trying again.", fromCommand);
-            return;
+            return false;
         }
-        await Game.SetQuestFlags(player, PrimalistFlags, on: false);
+        await Game.SetQuestFlags(player, AllWildwoodFlags, on: false);
+        string leftRu = info?.NameRu ?? "Wildwood";
+        string leftEn = info?.NameEn ?? "Wildwood";
         bool deferInForest = !fromCommand || IsInWildwoodForest(player);
         if (deferInForest)
         {
-            MarkDeferredTreeReload(player, beforeRow, "balance-studio: Wildwood Primalist left");
-            await Notify(player, "Класс Wildwood Primalist снят! Продолжайте исследование леса — дерево пассивок обновится автоматически после выхода из леса. / Left Wildwood Primalist! Keep exploring the forest — your passive tree will refresh automatically after exiting the forest.", fromCommand);
-            return;
+            MarkDeferredTreeReload(player, beforeRow, $"balance-studio: {leftEn} left");
+            await Notify(player, $"Класс {leftRu} снят! Продолжайте исследование леса — дерево пассивок обновится автоматически после выхода из леса. / Left {leftEn}! Keep exploring the forest — your passive tree will refresh automatically after exiting the forest.", fromCommand);
+            return true;
         }
-        await Notify(player, "Класс снят, область перезагружается. / You left the Wildwood Primalist. Reloading the area.", fromCommand);
-        await Game.ChangeArea(player, Game.AscendancyReload(player), "balance-studio: Wildwood Primalist left");
+        await Notify(player, $"Класс {leftRu} снят, область перезагружается. / You left {leftEn}. Reloading the area.", fromCommand);
+        await Game.ChangeArea(player, Game.AscendancyReload(player), $"balance-studio: {leftEn} left");
+        return true;
     }
 
     public static UniqueCatalog.Definition Twwt(UniqueCatalog.Definition? stock, AfflictionConfig choices) =>

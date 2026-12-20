@@ -462,10 +462,11 @@ public sealed partial class WebEditorServer
             }).ToArray();
             return new
             {
+                Ok = true,
                 Gems = gemsOut, Awakened = new { Gems = awkGems }, Uniques = uniquesOut,
                 Idols = new { idolCfg.Enabled, idolCfg.DropRate, UniqueIdols = uniqueIdolsOut },
                 Loot = new { UniqueWeights = weights, BossTables = BossCatalog(snap.Loot, true) },
-                Affliction = new { Config = new { snap.Affliction.Enabled } }
+                Affliction = new { Config = new { snap.Affliction.Enabled, snap.Affliction.EnablePrimalist, snap.Affliction.EnableWarden, snap.Affliction.EnableWarlock } }
             };
         }
         bool idolSettingsChanged = idolCfg.Enabled || !idolCfg.EnableAtlasTree || !idolCfg.FaustusGambleEnabled

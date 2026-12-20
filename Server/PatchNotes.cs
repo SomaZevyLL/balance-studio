@@ -297,9 +297,41 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             string mode = aff.ForestTrials && aff.EnableCharms
                 ? L("8 очков сразу · испытания за чармы", "8 points immediately · charm trials")
                 : L("8 очков сразу", "8 points immediately");
-            string source = aff.Huntress ? L("Охотница", "Primal Huntress") : L("Без наставника", "No mentor");
-            if (aff.WildwoodCommand) source += " · /wildwood";
-            Sections[^1].Entries.Add(new("Wildwood Primalist", "—", $"{source} · {mode}", "new", null, ""));
+            string mentorState = aff.Huntress ? L("наставники в лесу", "forest mentors") : L("без наставников", "no mentors");
+            if (aff.WildwoodCommand) mentorState += " · /wildwood";
+            if (aff.EnablePrimalist)
+            {
+                string src = aff.Huntress ? L("Первобытная Охотница", "Primal Huntress") : L("Без наставника", "No mentor");
+                if (aff.WildwoodCommand) src += " · /wildwood";
+                Sections[^1].Entries.Add(new("Wildwood Primalist", "—", $"{src} · {mode}", "new", null, ""));
+            }
+            if (aff.EnableWarden)
+            {
+                string detail = aff.FixOathOfTheMajiBootsSpeed
+                    ? L("Barkskin · Oath of the Maji (+30% скорости бега без камней в сапогах)", "Barkskin · Oath of the Maji (+30% movement speed with no gems in boots)")
+                    : L("Barkskin · Oath of the Maji", "Barkskin · Oath of the Maji");
+                Sections[^1].Entries.Add(new("Warden of the Maji", "—", $"{mentorState} · {detail}", "new", null, ""));
+            }
+            if (aff.EnableWarlock)
+            {
+                Sections[^1].Entries.Add(new("Warlock of the Mists", "—",
+                    $"{mentorState} · Pacify · Penance Mark · Affliction · Ravenous · Dark Effigy", "new", null, ""));
+            }
+            if (aff.EffectiveFreeClassSwitch)
+            {
+                Sections[^1].Entries.Add(new(
+                    L("Свободная смена ветки Wildwood", "Free Wildwood class switching"), "—",
+                    L("У наставников леса при пустом дереве восхождения (без надетых чармов)", "At forest mentors with an empty descendancy tree (and no equipped charms)"),
+                    "neutral", null, ""));
+            }
+            if (aff.EnableWarden || aff.EnableWarlock)
+            {
+                Sections[^1].Entries.Add(new(
+                    L("Примечание о клиентских узлах [DNT - UNUSED]", "Client [DNT - UNUSED] nodes note"), "—",
+                    L("Узлы Barkskin3 (62286) и BloodSpells1 (41200) являются клиентскими заглушками без игрового эффекта — не тратьте на них очко.",
+                      "Nodes Barkskin3 (62286) and BloodSpells1 (41200) are client placeholders with no gameplay effect — do not spend a point on them."),
+                    "neutral", null, ""));
+            }
             if (aff.ForestOverride)
                 Sections[^1].Entries.Add(new(aff.ForestCampaign ? L("Лес в кампании и на картах", "Campaign and map Wildwood")
                     : L("Вход в лес на картах", "Wildwood on maps"), "—",
@@ -1052,8 +1084,16 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
     {
         string words = Words(key).Replace(" Pct", " (%)");
         if (key == "DropsEnabled") return L("Выпадение", "Drops");
-        if (key == "Huntress") return L("Охотница на синей поляне", "Primal Huntress in blue clearing");
+        if (key == "Huntress") return L("Наставники Wildwood на полянах леса", "Wildwood mentors in forest clearings");
         if (key == "WildwoodCommand") return L("Запасная команда /wildwood", "Fallback command /wildwood");
+        if (key == "EnablePrimalist") return L("Ветка Wildwood Primalist", "Wildwood Primalist branch");
+        if (key == "EnableWarden") return L("Ветка Warden of the Maji", "Warden of the Maji branch");
+        if (key == "EnableWarlock") return L("Ветка Warlock of the Mists", "Warlock of the Mists branch");
+        if (key == "AllowFreeClassSwitch") return L("Свободная смена ветки Wildwood", "Free Wildwood class switching");
+        if (key == "FixOathOfTheMajiBootsSpeed") return L("Фикс Oath of the Maji (+30% скорости бега без камней в сапогах)", "Fix Oath of the Maji (+30% movement speed with no gems in boots)");
+        if (key == "RoomWeightPrimalist") return L("Вес поляны Primalist", "Primalist clearing weight");
+        if (key == "RoomWeightWarden") return L("Вес поляны Warden", "Warden clearing weight");
+        if (key == "RoomWeightWarlock") return L("Вес поляны Warlock", "Warlock clearing weight");
         if (key == "ForestTrials") return L("Испытания за чармы", "Charm trials");
         if (key == "ForestOverride") return L("Настроить вход в лес", "Override Wildwood spawn");
         if (key == "ForestMinLevel") return L("Минимальный уровень области леса", "Minimum Wildwood area level");

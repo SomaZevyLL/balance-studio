@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
@@ -20,9 +21,16 @@ internal sealed record ForestProgress(int Stage = 0, int Wisps = 0)
 
     internal int Minimum => Stage switch { 2 => 78, 3 => 83, _ => 1 };
     internal int Target => Stage == 2 ? 300 : 100;
-    internal string Goal => Stage switch
+    internal string Goal => GoalFor(AfflictionEngine.PrimalistRowId);
+
+    internal string GoalFor(byte row) => Stage switch
     {
-        0 => "Найдите Охотницу и выберите Primalist. / Find the Huntress and choose Primalist.",
+        0 => row switch
+        {
+            AfflictionEngine.WardenRowId => "Найдите Хранителя Своей Чащи и выберите Warden of the Maji. / Find the Warden of Eaves and choose Warden of the Maji.",
+            AfflictionEngine.WarlockRowId => "Найдите Нарушителя Клятв и выберите Warlock of the Mists. / Find the Breaker of Oaths and choose Warlock of the Mists.",
+            _ => "Найдите Охотницу и выберите Primalist. / Find the Huntress and choose Primalist.",
+        },
         4 => "Охота завершена. / The hunt is complete.",
         _ => (Stage == 3 ? "Король в тумане или / King in the Mists or " : "") +
             $"огоньки на выходе / wisps at exit {Wisps}/{Target}" +
@@ -33,36 +41,60 @@ internal sealed record ForestProgress(int Stage = 0, int Wisps = 0)
 internal sealed class ForestJournal
 {
     readonly object gate = new();
-    readonly Dictionary<Guid, ForestProgress> records = [];
+    readonly Dictionary<(Guid Id, byte Row), ForestProgress> records = [];
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    static string PathFor(Guid id) => Path.Combine("data", "mods", "balance-studio-affliction", $"{id:N}.json");
 
-    internal ForestProgress Read(Guid id)
+    static string PathFor(Guid id, byte row) => row switch
     {
+        AfflictionEngine.WardenRowId => Path.Combine("data", "mods", "balance-studio-affliction", $"{id:N}-warden.json"),
+        AfflictionEngine.WarlockRowId => Path.Combine("data", "mods", "balance-studio-affliction", $"{id:N}-warlock.json"),
+        _ => Path.Combine("data", "mods", "balance-studio-affliction", $"{id:N}.json"),
+    };
+
+    internal ForestProgress Read(Guid id) => Read(id, AfflictionEngine.PrimalistRowId);
+
+    internal ForestProgress Read(Guid id, byte row)
+    {
+        byte normalizedRow = DescendancyCatalog.IsWildwood(row) ? row : AfflictionEngine.PrimalistRowId;
         lock (gate)
         {
-            if (records.TryGetValue(id, out var saved)) return saved;
-            string path = PathFor(id);
+            var key = (id, normalizedRow);
+            if (records.TryGetValue(key, out var saved)) return saved;
+            string path = PathFor(id, normalizedRow);
             if (!File.Exists(path)) return new();
             var progress = JsonSerializer.Deserialize<ForestProgress>(File.ReadAllText(path), Json);
             if (progress == null || progress.Stage is < 1 or > 4 || progress.Wisps < 0 || progress.Wisps >= progress.Target)
                 throw new InvalidDataException($"Invalid Affliction progress in {path}");
-            return records[id] = progress;
+            return records[key] = progress;
         }
     }
 
     internal (ForestProgress Progress, bool Changed, bool Reward) Update(Guid id, bool selected, bool trials,
+        int level = 0, int wisps = 0, bool king = false) =>
+        Update(id, AfflictionEngine.PrimalistRowId, selected, trials, level, wisps, king);
+
+    internal (ForestProgress Progress, bool Changed, bool Reward) Update(Guid id, byte row, bool selected, bool trials,
         int level = 0, int wisps = 0, bool king = false)
     {
+        byte normalizedRow = DescendancyCatalog.IsWildwood(row) ? row : AfflictionEngine.PrimalistRowId;
         lock (gate)
         {
-            var current = Read(id);
+            var current = Read(id, normalizedRow);
             var next = current.Advance(selected, trials, level, wisps, king);
             if (current == next) return (current, false, false);
-            BalanceJsonFile.Write(PathFor(id), next, Json, Console.WriteLine);
-            records[id] = next;
+            BalanceJsonFile.Write(PathFor(id, normalizedRow), next, Json, Console.WriteLine);
+            records[(id, normalizedRow)] = next;
             return (next, true, next.Stage > current.Stage && current.Stage > 0);
         }
+    }
+
+    internal List<byte> IncompleteEnabledRows(Guid id, AfflictionConfig c)
+    {
+        var incomplete = new List<byte>(3);
+        if (c.EnablePrimalist && Read(id, AfflictionEngine.PrimalistRowId).Stage < 4) incomplete.Add(AfflictionEngine.PrimalistRowId);
+        if (c.EnableWarden && Read(id, AfflictionEngine.WardenRowId).Stage < 4) incomplete.Add(AfflictionEngine.WardenRowId);
+        if (c.EnableWarlock && Read(id, AfflictionEngine.WarlockRowId).Stage < 4) incomplete.Add(AfflictionEngine.WarlockRowId);
+        return incomplete;
     }
 }
 
@@ -71,16 +103,18 @@ internal sealed partial class AfflictionEngine
     internal const string HuntressId = "Metadata/NPC/League/Azmeri/Primalist";
     internal const string ForestEvents = "GameServer.Modules.Wildwood.WildwoodEvents";
     readonly ForestJournal journal = new();
+    readonly ConcurrentDictionary<string, Guid> characterIds = new(StringComparer.OrdinalIgnoreCase);
+
     sealed class ForestVisit
     {
-        public (int X, int Y)? Mentor;
+        public readonly Dictionary<byte, (int X, int Y)> Mentors = [];
         public int Dispersed;
     }
     sealed class Conversation
     {
-        public volatile uint Id;
-        public bool Spawning;
-        public long ConfirmUntil;
+        public readonly Dictionary<byte, uint> MentorIds = [];
+        public readonly HashSet<byte> SpawningRows = [];
+        public readonly Dictionary<byte, long> ConfirmUntilByRow = [];
         public byte? ClientDescendancyRow;
         public string? PendingReloadReason;
         public double OutsideSeconds;
@@ -167,20 +201,32 @@ internal sealed partial class AfflictionEngine
         return null;
     }
 
-    async Task<bool> HandleDescendancyChosen(Player player, byte[] bytes)
+    internal async Task<bool> HandleDescendancyChosen(Player player, byte[] bytes)
     {
         if (bytes.Length < InstanceWaypoints.DescendancyChosenLength) return false;
-        if (!state.Current.Affliction.Active(External)) return false;
-        byte row = PrimalistRow();
-        if (bytes[2] != row || !IsInWildwoodForest(player)) return false;
+        var c = state.Current.Affliction;
+        if (!c.Active(External)) return false;
+        byte row = bytes[2];
+        if (!DescendancyCatalog.IsWildwood(row) || !c.IsClassEnabled(row) || !IsInWildwoodForest(player)) return false;
         if (!Ready(player)) return true;
 
+        byte beforeRow = player.Character.DescendancyRow;
+        if (beforeRow == PrimalistRowId && row != PrimalistRowId && HasEquippedCharms(player))
+        {
+            await Tell(player, "Сначала снимите надетые чармы из гнёзд Primalist. / Unequip all socketed Primalist charms first.");
+            return true;
+        }
+        if (ClassInfo(row) is not { } info) return false;
         if (!Game.CanSelectDescendancy(player, row, out string? reason))
         {
             Console.WriteLine($"[affliction] {player.Connection.Remote} 0x003a descendancy row {row} refused: {reason}");
             return true;
         }
-        byte beforeRow = player.Character.DescendancyRow;
+        if (ActiveWildwoodClassFlagCount(player) != 1 || !player.Character.HasQuestFlag(info.Flags[0]))
+        {
+            await Game.SetQuestFlags(player, OtherWildwoodFlags(row), on: false);
+            await Game.SetQuestFlags(player, info.Flags, on: true);
+        }
         try { Game.SelectDescendancy(player, row); }
         catch (Exception ex) when (ex is AscendancyRuleException or PassiveProgressConflictException)
         {
@@ -189,9 +235,9 @@ internal sealed partial class AfflictionEngine
         }
         player.Character.OfferedDescendancyRow = 0;
         player.Character.OfferedDescendancyArea = 0;
-        MarkDeferredTreeReload(player, beforeRow, "balance-studio: Wildwood Primalist chosen");
+        MarkDeferredTreeReload(player, beforeRow, $"balance-studio: {info.NameEn} chosen");
         await Progress(player);
-        await Tell(player, "Восхождение Wildwood Primalist активировано! Продолжайте исследование леса — ветка пассивок и 8 очков появятся автоматически после выхода из леса / перехода в следующую область. / Wildwood Primalist activated! Keep exploring the forest — the passive branch and 8 points will appear automatically after exiting the forest or changing areas.");
+        await Tell(player, $"Восхождение {info.NameRu} активировано! Продолжайте исследование леса — ветка пассивок и 8 очков появятся автоматически после выхода из леса / перехода в следующую область. / {info.NameEn} activated! Keep exploring the forest — the passive branch and 8 points will appear automatically after exiting the forest or changing areas.");
         return true;
     }
 
@@ -283,69 +329,177 @@ internal sealed partial class AfflictionEngine
         if (roll.Eligible) roll.OverrideChancePct = c.ForestChancePct;
     }
 
-    static void ChooseRoom(dynamic plan)
+    internal static byte? SelectMentorRoom(byte[] rooms, Random rng, AfflictionConfig c, IReadOnlyCollection<byte>? incompleteRows = null)
     {
+        if (rooms.Length != 4 || !c.Enabled || !c.Huntress) return null;
+        Span<(byte Room, byte ClassRow, int Weight)> eligible = stackalloc (byte, byte, int)[3];
+        int count = 0;
+        if (c.EnablePrimalist && c.RoomWeightPrimalist > 0)
+            eligible[count++] = (0, PrimalistRowId, c.RoomWeightPrimalist);
+        if (c.EnableWarlock && c.RoomWeightWarlock > 0)
+            eligible[count++] = (1, WarlockRowId, c.RoomWeightWarlock);
+        if (c.EnableWarden && c.RoomWeightWarden > 0)
+            eligible[count++] = (2, WardenRowId, c.RoomWeightWarden);
+        if (count == 0) return null;
+
+        for (int i = 0; i < rooms.Length; i++)
+        {
+            for (int e = 0; e < count; e++)
+                if (rooms[i] == eligible[e].Room)
+                    return eligible[e].Room;
+        }
+
+        int priorityWeight = 0;
+        if (incompleteRows is { Count: > 0 })
+        {
+            for (int e = 0; e < count; e++)
+                if (incompleteRows.Contains(eligible[e].ClassRow))
+                    priorityWeight += eligible[e].Weight;
+        }
+
+        int totalWeight = priorityWeight;
+        bool usePriority = priorityWeight > 0;
+        if (!usePriority)
+        {
+            for (int e = 0; e < count; e++)
+                totalWeight += eligible[e].Weight;
+        }
+        if (totalWeight <= 0) return null;
+
+        int roll = rng.Next(totalWeight);
+        byte chosen = eligible[0].Room;
+        for (int e = 0; e < count; e++)
+        {
+            if (usePriority && !incompleteRows!.Contains(eligible[e].ClassRow)) continue;
+            if (roll < eligible[e].Weight)
+            {
+                chosen = eligible[e].Room;
+                break;
+            }
+            roll -= eligible[e].Weight;
+        }
+
+        rooms[rng.Next(rooms.Length)] = chosen;
+        return chosen;
+    }
+
+    void ChooseRoom(dynamic plan)
+    {
+        var c = state.Current.Affliction;
+        if (!c.Enabled || !c.Huntress) return;
         byte[] rooms = plan.Rooms;
-        if (rooms.Length == 4 && !rooms.Contains((byte)0))
-            rooms[plan.Rng.Next(rooms.Length)] = 0; // AzmeriFeatureRooms: blue Primalist clearing
+        Random rng = plan.Rng;
+        IReadOnlyCollection<byte>? incomplete = null;
+        if (c.EnabledClassCount >= 2 && plan.Request is AreaStatsRequest req && !string.IsNullOrEmpty(req.Character)
+            && characterIds.TryGetValue(req.Character, out Guid charId))
+        {
+            incomplete = journal.IncompleteEnabledRows(charId, c);
+        }
+        SelectMentorRoom(rooms, rng, c, incomplete);
     }
 
     async Task Populate(dynamic clearing)
     {
-        if (clearing.Handled || clearing.FeatureRoomRow != 0 || clearing.DustColor != 3) return;
+        if (clearing.Handled) return;
+        byte roomRow = clearing.FeatureRoomRow;
+        int dustColor = clearing.DustColor;
+        var info = ClassInfoByRoom(roomRow, dustColor);
+        var c = state.Current.Affliction;
+        if (info is null || !c.Active(External) || !c.Huntress || !c.IsClassEnabled(info.Row)) return;
         Player player = clearing.Player;
         (int X, int Y) center = clearing.Center;
         var visit = visits.GetOrCreateValue(player.Instance);
         var at = player.Layout.Near(center);
         if (!player.Layout.WalkableFor(at.X, at.Y, 0)) return;
-        visit.Mentor = at;
-        await SpawnMentor(player, visit);
+        lock (visit.Mentors) visit.Mentors[info.Row] = at;
+        await SpawnMentor(player, visit, info.Row);
         clearing.Handled = true;
         foreach (var peer in player.Instance.InGamePlayers())
-            if (peer != player) await SpawnMentor(peer, visit);
+            if (peer != player) await SpawnMentor(peer, visit, info.Row);
     }
 
-    async Task SpawnMentor(Player player, ForestVisit visit)
+    async Task SpawnMentor(Player player, ForestVisit visit, byte row)
     {
-        if (visit.Mentor is not { } at || visit.Dispersed != 0 || player.Closed || player.LeavingArea
-            || Game.Npcs.Find(HuntressId) is not { Supported: true, Id: HuntressId } npc) return;
+        if (visit.Dispersed != 0 || player.Closed || player.LeavingArea) return;
+        if (ClassInfo(row) is not { } info || !state.Current.Affliction.IsClassEnabled(row)) return;
+        (int X, int Y) at;
+        lock (visit.Mentors)
+        {
+            if (!visit.Mentors.TryGetValue(row, out at)) return;
+        }
+        if (Game.Npcs.Find(info.NpcId) is not { Supported: true } npc
+            || !string.Equals(npc.Id, info.NpcId, StringComparison.Ordinal)) return;
         var talk = conversations.GetOrCreateValue(player);
         lock (talk)
         {
-            if (talk.Id != 0 || talk.Spawning) return;
-            talk.Spawning = true;
+            if (talk.MentorIds.ContainsKey(row) || !talk.SpawningRows.Add(row)) return;
         }
-        try { talk.Id = await Game.SpawnNpc(player, npc, at.X, at.Y, 0f); }
-        finally { lock (talk) talk.Spawning = false; }
+        try
+        {
+            uint spawnedId = await Game.SpawnNpc(player, npc, at.X, at.Y, 0f);
+            lock (talk) talk.MentorIds[row] = spawnedId;
+        }
+        finally { lock (talk) talk.SpawningRows.Remove(row); }
     }
 
     async Task Entered(Player player)
     {
-        if (state.Current.Affliction.Huntress && player.Instance != null && visits.TryGetValue(player.Instance, out var visit))
-            await SpawnMentor(player, visit);
-        if (player.Character.DescendancyRow == 3) await Progress(player);
+        if (player.Character.Id is Guid id && !string.IsNullOrEmpty(player.Character.Name))
+            characterIds[player.Character.Name] = id;
+        var c = state.Current.Affliction;
+        if (c.Huntress && player.Instance != null && visits.TryGetValue(player.Instance, out var visit))
+        {
+            byte[] rows;
+            lock (visit.Mentors) rows = [.. visit.Mentors.Keys];
+            for (int i = 0; i < rows.Length; i++)
+                await SpawnMentor(player, visit, rows[i]);
+        }
+        if (DescendancyCatalog.IsWildwood(player.Character.DescendancyRow) && c.IsClassEnabled(player.Character.DescendancyRow))
+            await Progress(player);
     }
 
     async Task<bool> Talk(Player player, uint id, SpawnedNpc npc)
     {
-        if (npc.Npc.Id != HuntressId || !conversations.TryGetValue(player, out var talk) || talk.Id != id) return false;
-        if (!Ready(player) || state.Current.Affliction is not { Enabled: true, Huntress: true } || External) return true;
+        if (ClassInfoByNpc(npc.Npc.Id) is not { } info) return false;
+        if (!conversations.TryGetValue(player, out var talk)) return false;
+        bool matched;
+        lock (talk) matched = talk.MentorIds.TryGetValue(info.Row, out uint expectedId) && expectedId == id;
+        if (!matched) return false;
+
+        var c = state.Current.Affliction;
+        if (!Ready(player) || !c.Active(External) || !c.Huntress || !c.IsClassEnabled(info.Row)) return true;
         player.TalkingTo = 0;
         player.InNpcTalk = false;
-        byte row = PrimalistRow();
-        if (player.Character.DescendancyRow != row) await OfferWildwood(player, fromCommand: false);
-        else if (player.Character.DescendancyNodes.Count != 0)
-            await Tell(player, "Для выхода снимите чармы и верните очки. / To leave, remove charms and refund passives.");
-        else if (Environment.TickCount64 < talk.ConfirmUntil)
+        byte row = ResolveWildwoodRow(info.Row);
+        if (player.Character.DescendancyRow != row)
         {
-            talk.ConfirmUntil = 0;
-            await LeaveWildwood(player, fromCommand: false);
+            await OfferWildwood(player, row, fromCommand: false);
+            return true;
         }
+        if (player.Character.DescendancyNodes.Count != 0)
+        {
+            string msg = row == PrimalistRowId
+                ? "Для выхода снимите чармы и верните очки. / To leave, remove charms and refund passives."
+                : $"Для выхода верните вложенные очки {info.NameRu}. / To leave, refund your allocated {info.NameEn} passives.";
+            await Tell(player, msg);
+            return true;
+        }
+        if (row == PrimalistRowId && HasEquippedCharms(player))
+        {
+            await Tell(player, "Для выхода снимите чармы из гнёзд Primalist. / To leave, unequip all socketed Primalist charms.");
+            return true;
+        }
+        bool confirmed;
+        lock (talk)
+        {
+            confirmed = talk.ConfirmUntilByRow.TryGetValue(row, out long until) && Environment.TickCount64 < until;
+            if (confirmed) talk.ConfirmUntilByRow.Remove(row);
+            else talk.ConfirmUntilByRow[row] = Environment.TickCount64 + 10000;
+        }
+        if (confirmed)
+            await LeaveWildwood(player, expectedRow: row, fromCommand: false);
         else
-        {
-            talk.ConfirmUntil = Environment.TickCount64 + 10000;
-            await Tell(player, "Чтобы покинуть Primalist, поговорите со мной ещё раз за 10 с. / Talk again within 10s to leave Primalist.");
-        }
+            await Tell(player, $"Чтобы покинуть {info.NameRu}, поговорите со мной ещё раз за 10 с. / Talk again within 10s to leave {info.NameEn}.");
         return true;
     }
 
@@ -357,13 +511,24 @@ internal sealed partial class AfflictionEngine
 
     string TrialStatus(Player p, AfflictionConfig c)
     {
-        if (p.Character.DescendancyRow != 3) return c.Huntress ? new ForestProgress().Goal
-            : c.WildwoodCommand ? "/wildwood" : "Выбор выключен / Selection disabled";
-        if (!c.ForestTrials || !c.EnableCharms) return "8 очков сразу · испытания выключены / 8 points · trials off";
-        if (p.Character.Id is not Guid id) return "Нет ID персонажа / Missing character ID";
-        var progress = journal.Read(id);
-        if (progress.Stage == 0) return "8 очков сразу · испытания со следующего входа / 8 points · trials start on next entry";
-        return $"8 очков / points · Охота / Hunt {progress.Stage}/4 · {progress.Goal}";
+        byte row = p.Character.DescendancyRow;
+        if (!DescendancyCatalog.IsWildwood(row))
+        {
+            if (c.Huntress)
+            {
+                if (TrySoleEnabledClassRow(c, out byte soleRow)) return new ForestProgress().GoalFor(soleRow);
+                return c.EnabledClassCount > 0
+                    ? "Найдите наставника в лесу и выберите ветку Wildwood. / Find a Wildwood mentor in the forest to choose a class."
+                    : "Все ветки Wildwood выключены / All Wildwood classes disabled";
+            }
+            return c.WildwoodCommand ? FormatWildwoodCommandUsage(c) : "Выбор выключен / Selection disabled";
+        }
+        string classLabel = ClassInfo(row)?.NameEn ?? "Wildwood";
+        if (!c.ForestTrials || !c.EnableCharms) return $"{classLabel} · 8 очков сразу · испытания выключены / 8 points · trials off";
+        if (p.Character.Id is not Guid id) return $"{classLabel} · Нет ID персонажа / Missing character ID";
+        var progress = journal.Read(id, row);
+        if (progress.Stage == 0) return $"{classLabel} · 8 очков сразу · испытания со следующего входа / 8 points · trials start on next entry";
+        return $"{classLabel} · 8 очков / points · Охота / Hunt {progress.Stage}/4 · {progress.GoalFor(row)}";
     }
 
     async Task Dispersed(Player p, int wild, int vivid, int primal)
@@ -388,13 +553,16 @@ internal sealed partial class AfflictionEngine
     async Task Progress(Player p, int wisps = 0, bool king = false)
     {
         var c = state.Current.Affliction;
-        bool selected = p.Character.DescendancyRow == 3;
+        byte row = p.Character.DescendancyRow;
+        bool selected = DescendancyCatalog.IsWildwood(row) && c.IsClassEnabled(row);
         bool trials = c.ForestTrials && c.EnableCharms;
         if (!selected || !trials || p.Character.Id is not Guid id || !Ready(p)
             || !c.Active(External) || !GameEvents.AllowsLoot(p)) return;
-        var result = journal.Update(id, selected, trials);
+        if (!string.IsNullOrEmpty(p.Character.Name))
+            characterIds[p.Character.Name] = id;
+        var result = journal.Update(id, row, selected, trials);
         bool started = result.Changed;
-        if (king || wisps > 0) result = journal.Update(id, selected, trials, AreaLevel(p), wisps, king);
+        if (king || wisps > 0) result = journal.Update(id, row, selected, trials, AreaLevel(p), wisps, king);
         if (!result.Changed && !started) return;
         if (result.Reward) await DropCharm(p, c);
         await Tell(p, TrialStatus(p, c));

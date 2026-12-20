@@ -1249,6 +1249,9 @@ internal static class StudioChecks
                 CurrencyExchangeChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} CurrencyExchange checks passed.");
                 BreachTreeChecks(args[0]);
+                beforeWave = _count;
+                WildwoodAllClassesChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} WildwoodAllClasses checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -2177,12 +2180,17 @@ internal static class StudioChecks
             Check((int)response.StatusCode == expected, "Affliction HTTP " + path);
             return JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
         }
-        var saved = await Request("save", """{"enabled":true,"enableTWWT":false,"twwtDropChance":0,"huntress":false,"wildwoodCommand":true,"forestTrials":false,"forestOverride":false,"forestCampaign":true,"forestMinLevel":75,"forestChancePct":0,"forestCharmChancePct":100,"globalCharms":false}""", 200, true);
-        Check(saved.GetProperty("originalActive").GetBoolean(), "HTTP conflict");
+        var saved = await Request("save", """{"enabled":true,"enableTWWT":false,"twwtDropChance":0,"huntress":false,"wildwoodCommand":true,"forestTrials":false,"forestOverride":false,"forestCampaign":true,"forestMinLevel":75,"forestChancePct":0,"forestCharmChancePct":100,"globalCharms":false,"enablePrimalist":true,"enableWarden":true,"enableWarlock":true,"allowFreeClassSwitch":true,"fixOathOfTheMajiBootsSpeed":true,"roomWeightPrimalist":120,"roomWeightWarden":150,"roomWeightWarlock":80}""", 200, true);
+        Check(saved.GetProperty("ok").GetBoolean() && saved.GetProperty("originalActive").GetBoolean()
+            && saved.GetProperty("classes").GetArrayLength() == 3
+            && saved.GetProperty("grantedSkills").GetArrayLength() == 6
+            && saved.GetProperty("unusedNodes").GetArrayLength() == 2, "HTTP conflict and Wildwood metadata");
         Check(new BalanceStudioState(Console.WriteLine).Current.Affliction is
             { Huntress: false, WildwoodCommand: true, ForestTrials: false, ForestOverride: false,
-              ForestCampaign: true, ForestMinLevel: 75, ForestChancePct: 0, ForestCharmChancePct: 100, GlobalCharms: false }, "Forest HTTP round trip");
-        foreach (string invalid in new[] { """{"forestMinLevel":0}""", """{"forestChancePct":101}""", """{"forestCharmChancePct":-1}""" })
+              ForestCampaign: true, ForestMinLevel: 75, ForestChancePct: 0, ForestCharmChancePct: 100, GlobalCharms: false,
+              EnablePrimalist: true, EnableWarden: true, EnableWarlock: true, AllowFreeClassSwitch: true,
+              FixOathOfTheMajiBootsSpeed: true, RoomWeightPrimalist: 120, RoomWeightWarden: 150, RoomWeightWarlock: 80 }, "Forest HTTP round trip");
+        foreach (string invalid in new[] { """{"forestMinLevel":0}""", """{"forestChancePct":101}""", """{"forestCharmChancePct":-1}""", """{"roomWeightWarden":-1}""", """{"roomWeightWarlock":1001}""" })
             await Request("save", invalid, 400);
         await Request("save", """{"charmDropRate":2}""", 400);
         await Request("save", "{", 400);
@@ -10356,6 +10364,437 @@ internal static class StudioChecks
         {
             if (hadFxFile && prevFxContent is not null) File.WriteAllText(fxPath, prevFxContent);
             else if (File.Exists(fxPath)) File.Delete(fxPath);
+        }
+    }
+
+    static async Task WildwoodAllClassesChecks(string repoRoot)
+    {
+        var webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var jsonOpt = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+
+        // 1. Neutral start, legacy JSON backward compatibility, Vanilla profile, and range guards.
+        var stock = new AfflictionConfig();
+        Check(!stock.Enabled && !stock.EnableWarden && !stock.EnableWarlock && stock.EnablePrimalist
+            && stock.AllowFreeClassSwitch && stock.FixOathOfTheMajiBootsSpeed
+            && stock.RoomWeightPrimalist == 100 && stock.RoomWeightWarden == 100 && stock.RoomWeightWarlock == 100
+            && !stock.EffectiveOathBootsFix && !stock.EffectiveFreeClassSwitch && stock.EnabledClassCount == 0,
+            "Wildwood stock defaults keep all branches inactive until Enabled");
+
+        var legacyJson = JsonSerializer.Deserialize<AfflictionConfig>("""{"enabled":true,"huntress":true}""", jsonOpt)!;
+        Check(legacyJson.Enabled && legacyJson.EnablePrimalist && !legacyJson.EnableWarden && !legacyJson.EnableWarlock
+            && legacyJson.EnabledClassCount == 1 && !legacyJson.EffectiveFreeClassSwitch && !legacyJson.EffectiveOathBootsFix,
+            "Legacy Primalist-only JSON preserves exact single-branch behavior");
+
+        var vanillaSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+        Check(!vanillaSnap.Affliction.Enabled && !vanillaSnap.Affliction.EnableWarden && !vanillaSnap.Affliction.EnableWarlock
+            && RevisionHistoryService.CountActiveEdits(vanillaSnap, new AccessConfig()) == 0,
+            "Vanilla profile resets Wildwood to stock with 0 active edits");
+
+        var dormantAll = vanillaSnap with
+        {
+            Affliction = new AfflictionConfig(Enabled: false, EnablePrimalist: true, EnableWarden: true, EnableWarlock: true),
+        };
+        Check(RevisionHistoryService.CountActiveEdits(dormantAll, new AccessConfig()) == 0,
+            "Disabled Affliction with Warden/Warlock flags still reports 0 active edits");
+        var dormantNotes = new PatchNotes(true, "Neutral", 1, webRoot);
+        dormantNotes.Build(dormantAll, new AccessConfig());
+        Check(dormantNotes.Sections.Count == 0, "Disabled Affliction produces empty PatchNotes");
+
+        Check(!(stock with { RoomWeightPrimalist = -1 }).InRange
+            && !(stock with { RoomWeightWarden = 1001 }).InRange
+            && !(stock with { RoomWeightWarlock = -5 }).InRange,
+            "Wildwood clearing room weights reject out-of-range values");
+
+        // 2. Verify exact QuestFlags (3021..3023, 3008..3019), AzmeriFeatureRooms (0/1/2), NPCs (621..623), and 6 granted skills in client.db.
+        var qfRows = new Dictionary<string, int>(StringComparer.Ordinal);
+        int qfIdx = 0;
+        foreach (var r in GameServer.Core.ClientTables.Table("QuestFlags"))
+        {
+            if (r.Text("Id") is { Length: > 0 } qid) qfRows[qid] = qfIdx;
+            qfIdx++;
+        }
+        Check(qfRows["AzmeriAreWarden"] == 3021 && qfRows["AzmeriAreVoodooShaman"] == 3022 && qfRows["AzmeriArePrimalist"] == 3023
+            && qfRows["WardenPassivePoints1"] == 3008 && qfRows["WardenPassivePoints4"] == 3011
+            && qfRows["ShamanPassivePoints1"] == 3012 && qfRows["ShamanPassivePoints4"] == 3015
+            && qfRows["PrimalistPassivePoints1"] == 3016 && qfRows["PrimalistPassivePoints4"] == 3019,
+            "All 15 Azmeri QuestFlags match client.db row indices");
+
+        Check(AfflictionEngine.WildwoodClassFlags[1].SequenceEqual(AfflictionEngine.WardenFlags)
+            && AfflictionEngine.WildwoodClassFlags[2].SequenceEqual(AfflictionEngine.WarlockFlags)
+            && AfflictionEngine.WildwoodClassFlags[3].SequenceEqual(AfflictionEngine.PrimalistFlags)
+            && DescendancyCatalog.UnlockFlag(1) == "AzmeriAreWarden"
+            && DescendancyCatalog.UnlockFlag(2) == "AzmeriAreVoodooShaman"
+            && DescendancyCatalog.UnlockFlag(3) == "AzmeriArePrimalist",
+            "WildwoodClassFlags map matches DescendancyCatalog rows 1..3");
+
+        var roomsTable = GameServer.Core.ClientTables.Table("AzmeriFeatureRooms");
+        Check(roomsTable[0].Int("__col0") == 3 && (roomsTable[0].TextOrNull("__col2") ?? "").Contains("clearing_npc_primalist_01.arm", StringComparison.OrdinalIgnoreCase)
+            && roomsTable[1].Int("__col0") == 1 && (roomsTable[1].TextOrNull("__col2") ?? "").Contains("clearing_npc_shaman_01.arm", StringComparison.OrdinalIgnoreCase)
+            && roomsTable[2].Int("__col0") == 2 && (roomsTable[2].TextOrNull("__col2") ?? "").Contains("clearing_npc_warden_01.arm", StringComparison.OrdinalIgnoreCase),
+            "AzmeriFeatureRooms rows 0/1/2 match Primal/Wild/Vivid mentor clearings");
+
+        Check(Game.Npcs.Find(AfflictionEngine.WardenNpcId) is { Row: 621, Supported: true }
+            && Game.Npcs.Find(AfflictionEngine.HuntressId) is { Row: 622, Supported: true }
+            && Game.Npcs.Find(AfflictionEngine.WarlockNpcId) is { Row: 623, Supported: true },
+            "All 3 Wildwood mentor NPCs (621/622/623) are supported in NpcCatalog");
+
+        var skillsTable = GameServer.Core.ClientTables.Table("PassiveSkills");
+        var grantedNodeIds = new HashSet<int>();
+        foreach (var r in skillsTable)
+        {
+            if (r.IntOrNull("DescendancyKey") is 1 or 2 && r.IntOrNull("GrantedEffectsPerLevel") is int)
+                grantedNodeIds.Add(r.Int("PassiveSkillGraphId"));
+        }
+        Check(new[] { 8243, 28601, 10538, 52417, 58281, 45727 }.All(grantedNodeIds.Contains),
+            "All 6 Wildwood granted skill passive nodes exist in PassiveSkills");
+
+        // 3. RoomSelection tests: single-branch isolation, 3-branch distribution, and unfinished journal priority.
+        var onlyWarden = new AfflictionConfig(Enabled: true, EnablePrimalist: false, EnableWarden: true, EnableWarlock: false);
+        var onlyWarlock = new AfflictionConfig(Enabled: true, EnablePrimalist: false, EnableWarden: false, EnableWarlock: true);
+        var onlyPrimalist = new AfflictionConfig(Enabled: true, EnablePrimalist: true, EnableWarden: false, EnableWarlock: false);
+        var allThree = new AfflictionConfig(Enabled: true, EnablePrimalist: true, EnableWarden: true, EnableWarlock: true);
+
+        byte[] rWarden = [4, 6, 9, 10];
+        AfflictionEngine.SelectMentorRoom(rWarden, new Random(1), onlyWarden);
+        Check(rWarden.Count(r => r == 2) == 1 && !rWarden.Contains((byte)0) && !rWarden.Contains((byte)1),
+            "Only Warden enabled always injects room 2");
+
+        byte[] rWarlock = [4, 6, 9, 10];
+        AfflictionEngine.SelectMentorRoom(rWarlock, new Random(1), onlyWarlock);
+        Check(rWarlock.Count(r => r == 1) == 1 && !rWarlock.Contains((byte)0) && !rWarlock.Contains((byte)2),
+            "Only Warlock enabled always injects room 1");
+
+        byte[] rPrimal = [4, 6, 9, 10];
+        AfflictionEngine.SelectMentorRoom(rPrimal, new Random(1), onlyPrimalist);
+        Check(rPrimal.Count(r => r == 0) == 1 && !rPrimal.Contains((byte)1) && !rPrimal.Contains((byte)2),
+            "Only Primalist enabled always injects room 0");
+
+        var seenRooms = new HashSet<byte>();
+        for (int seed = 1; seed <= 60; seed++)
+        {
+            byte[] arr = [4, 6, 9, 10];
+            var picked = AfflictionEngine.SelectMentorRoom(arr, new Random(seed), allThree);
+            if (picked is byte b) seenRooms.Add(b);
+        }
+        Check(seenRooms.SetEquals([0, 1, 2]), "All 3 enabled classes distribute across rooms 0, 1, and 2");
+
+        var priorityPicked = new HashSet<byte>();
+        for (int seed = 1; seed <= 30; seed++)
+        {
+            byte[] arr = [4, 6, 9, 10];
+            var picked = AfflictionEngine.SelectMentorRoom(arr, new Random(seed), allThree, [AfflictionEngine.WardenRowId]);
+            if (picked is byte b) priorityPicked.Add(b);
+        }
+        Check(priorityPicked.SetEquals([2]), "RoomSelection prioritizes unfinished Wildwood journal tracks");
+
+        // 4. Clean class switch Primalist -> Warden -> Warlock -> Primalist + strict single AzmeriAre* flag + 0x003a rows 1/2/3 + mentor Populate/Talk.
+        var state = new BalanceStudioState(Console.WriteLine);
+        var prevAff = state.Current.Affliction;
+        const string owner = "studio-checks.wildwood-all";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var api = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(AfflictionEngine.ForestEvents)).First(t => t != null)!;
+        dynamic Ctx(string name, params object?[] args) => Activator.CreateInstance(api.GetNestedType(name)!, args)!;
+        Delegate Sub(string name)
+        {
+            dynamic hook = api.GetField(name)!.GetValue(null)!;
+            return ((IEnumerable<Delegate>)hook.For(league)).Single();
+        }
+
+        state.UpdateAffliction(allThree with { EnableTWWT = false, ExcludeInertModifiers = false, ForestCharmChancePct = 0, WildwoodCommand = true });
+        using var engine = new AfflictionEngine(state, owner);
+        try
+        {
+            engine.Apply(false);
+
+            const string beach = "MapWorldsBeach";
+            byte[] testRooms = [0, 1, 2, 4];
+            uint seed = ServerLevels.PlayableSeed(beach, 4747, 68, null, 0, [(17645, [.. testRooms, 0])]);
+            var level = ServerLevels.For(beach, seed, 68)!;
+            var records = (IEnumerable<dynamic>)((dynamic)level).Records;
+            var woods = records.Single(r => r.FeatureRow == "AzmeriWoods");
+            (int X, int Y) RoomCenter(string suffix)
+            {
+                var room = ((IEnumerable<dynamic>)woods.Rooms).First(r =>
+                    ((string?)r.Room.Path)?.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) == true);
+                return (room.X * 23 + room.Width * 23 / 2, room.Y * 23 + room.Height * 23 / 2);
+            }
+            bool Walkable(int x, int y) => x >= 0 && y >= 0 && x < level.Width && y < level.Height && level.Walk[y * level.Width + x] > 0;
+            var primCenter = RoomCenter("clearing_npc_primalist_01.arm");
+            var wardenCenter = RoomCenter("clearing_npc_warden_01.arm");
+            var warlockCenter = RoomCenter("clearing_npc_shaman_01.arm");
+
+            var layout = new AreaLayout(AreaTransitionCatalog.HashOf(beach)!.Value, beach, level.Width, level.Height, primCenter.X, primCenter.Y, Walkable, []) { Level = level };
+            const string charName = "WildwoodSwitchHero";
+            CharacterSaves.Write(charName, new CharacterSaves.Save([]));
+            var player = new Player(layout, 1, seed) { Instance = new(), PlayerLife = 100, LeagueModule = league };
+            Program.DriveByServer(player, "wildwood-all-switch");
+            player.Character.Name = charName;
+            player.Character.Id = Guid.NewGuid();
+            player.Walk.Teleport(primCenter.X, primCenter.Y, Game.AreaTime(player));
+            Check(AfflictionEngine.IsInWildwoodForest(player), "Switch test player positioned inside AzmeriWoods");
+
+            // Populate all 3 mentor clearings and verify all 3 NPCs spawn.
+            var clearPrim = Ctx("ClearingContext", player, (byte)0, "clearing_npc_primalist_01.arm", 3, primCenter, 68, new Random(1));
+            var clearWarden = Ctx("ClearingContext", player, (byte)2, "clearing_npc_warden_01.arm", 2, wardenCenter, 68, new Random(2));
+            var clearWarlock = Ctx("ClearingContext", player, (byte)1, "clearing_npc_shaman_01.arm", 1, warlockCenter, 68, new Random(3));
+            await (Task)Sub("ClearingPopulated").DynamicInvoke((object)clearPrim)!;
+            await (Task)Sub("ClearingPopulated").DynamicInvoke((object)clearWarden)!;
+            await (Task)Sub("ClearingPopulated").DynamicInvoke((object)clearWarlock)!;
+            Check(clearPrim.Handled && clearWarden.Handled && clearWarlock.Handled && player.Npcs.Count == 3,
+                "All 3 mentor clearings populate Huntress, Warden, and VoodooShaman");
+
+            byte[] Packet3A(byte row) => [0x00, 0x3a, row];
+            var npcPrim = player.Npcs.Single(kv => kv.Value.Npc.Id == AfflictionEngine.HuntressId);
+            var npcWarden = player.Npcs.Single(kv => kv.Value.Npc.Id == AfflictionEngine.WardenNpcId);
+            var npcWarlock = player.Npcs.Single(kv => kv.Value.Npc.Id == AfflictionEngine.WarlockNpcId);
+
+            // Step A: Select Primalist via Huntress Talk + 0x003a row 3.
+            Check(await GameEvents.AnyNpcTalk(player, npcPrim.Key, npcPrim.Value)
+                && player.Character.OfferedDescendancyRow == 3
+                && AfflictionEngine.HasOnlyWildwoodClassFlag(player, 3)
+                && AfflictionEngine.PrimalistFlags.All(player.Character.HasQuestFlag),
+                "Huntress opens Primalist offer with strictly 1 AzmeriAre* flag");
+            Check(await engine.HandleDescendancyChosen(player, Packet3A(3))
+                && player.Character.DescendancyRow == 3
+                && AfflictionEngine.ActiveWildwoodClassFlagCount(player) == 1,
+                "0x003a row 3 activates Primalist");
+
+            // Refusal 1: Non-empty DescendancyNodes blocks switching to Warden.
+            player.Character.DescendancyNodes.Add(5024);
+            Check(!await engine.OfferWildwood(player, 1)
+                && player.Character.DescendancyRow == 3
+                && AfflictionEngine.HasOnlyWildwoodClassFlag(player, 3),
+                "Non-empty DescendancyNodes refuses switch without mutating flags");
+            player.Character.DescendancyNodes.Clear();
+
+            // Refusal 2: Equipped charm in PassiveJewels blocks switching out of Primalist.
+            var charmBase = Program.Items.Find(AfflictionEngine.CharmBases[0])!;
+            var equippedCharm = Game.ItemsOf(player).Add(PlayerInventories.PassiveJewels, 57, 0, ItemCatalog.Create(charmBase));
+            Check(AfflictionEngine.HasEquippedCharms(player)
+                && !await engine.OfferWildwood(player, 1)
+                && player.Character.DescendancyRow == 3
+                && AfflictionEngine.HasOnlyWildwoodClassFlag(player, 3),
+                "Equipped Primalist charm refuses switch without mutating flags");
+            Game.ItemsOf(player).Remove(PlayerInventories.PassiveJewels, equippedCharm.Id);
+            Check(!AfflictionEngine.HasEquippedCharms(player), "Removing charm clears guard");
+
+            // Step B: Switch Primalist -> Warden via Warden NPC Talk + 0x003a row 1.
+            Check(await GameEvents.AnyNpcTalk(player, npcWarden.Key, npcWarden.Value)
+                && player.Character.OfferedDescendancyRow == 1
+                && AfflictionEngine.ActiveWildwoodClassFlagCount(player) == 1
+                && AfflictionEngine.HasOnlyWildwoodClassFlag(player, 1)
+                && AfflictionEngine.WardenFlags.All(player.Character.HasQuestFlag)
+                && AfflictionEngine.PrimalistFlags.All(f => !player.Character.HasQuestFlag(f))
+                && AfflictionEngine.WarlockFlags.All(f => !player.Character.HasQuestFlag(f)),
+                "Switch Primalist -> Warden clears old 5 flags and sets strictly 1 AzmeriAreWarden + 4 points flags");
+            Check(await engine.HandleDescendancyChosen(player, Packet3A(1))
+                && player.Character.DescendancyRow == 1
+                && AfflictionEngine.ActiveWildwoodClassFlagCount(player) == 1,
+                "0x003a row 1 activates Warden of the Maji");
+
+            // Step C: Switch Warden -> Warlock via VoodooShaman NPC Talk + 0x003a row 2.
+            Check(await GameEvents.AnyNpcTalk(player, npcWarlock.Key, npcWarlock.Value)
+                && player.Character.OfferedDescendancyRow == 2
+                && AfflictionEngine.ActiveWildwoodClassFlagCount(player) == 1
+                && AfflictionEngine.HasOnlyWildwoodClassFlag(player, 2)
+                && AfflictionEngine.WarlockFlags.All(player.Character.HasQuestFlag)
+                && AfflictionEngine.WardenFlags.All(f => !player.Character.HasQuestFlag(f))
+                && AfflictionEngine.PrimalistFlags.All(f => !player.Character.HasQuestFlag(f)),
+                "Switch Warden -> Warlock clears Warden 5 flags and sets strictly 1 AzmeriAreVoodooShaman + 4 points flags");
+            Check(await engine.HandleDescendancyChosen(player, Packet3A(2))
+                && player.Character.DescendancyRow == 2
+                && AfflictionEngine.ActiveWildwoodClassFlagCount(player) == 1,
+                "0x003a row 2 activates Warlock of the Mists");
+
+            // Step D: Switch Warlock -> Primalist via Huntress NPC Talk + 0x003a row 3.
+            Check(await GameEvents.AnyNpcTalk(player, npcPrim.Key, npcPrim.Value)
+                && player.Character.OfferedDescendancyRow == 3
+                && AfflictionEngine.ActiveWildwoodClassFlagCount(player) == 1
+                && AfflictionEngine.HasOnlyWildwoodClassFlag(player, 3)
+                && AfflictionEngine.PrimalistFlags.All(player.Character.HasQuestFlag)
+                && AfflictionEngine.WarlockFlags.All(f => !player.Character.HasQuestFlag(f)),
+                "Switch Warlock -> Primalist clears Warlock 5 flags and sets strictly 1 AzmeriArePrimalist + 4 points flags");
+            Check(await engine.HandleDescendancyChosen(player, Packet3A(3))
+                && player.Character.DescendancyRow == 3
+                && AfflictionEngine.ActiveWildwoodClassFlagCount(player) == 1,
+                "0x003a row 3 completes full Primalist -> Warden -> Warlock -> Primalist cycle");
+
+            // ForestJournal tracks all 3 branches independently while keeping legacy Primalist storage.
+            var jId = Guid.NewGuid();
+            var j = new ForestJournal();
+            Check(j.Update(jId, 1, true, true).Progress.Stage == 1
+                && j.Update(jId, 2, true, true).Progress.Stage == 1
+                && j.Update(jId, 3, true, true).Progress.Stage == 1
+                && j.Update(jId, 1, true, true, 68, 100).Reward
+                && j.Read(jId, 1).Stage == 2 && j.Read(jId, 2).Stage == 1 && j.Read(jId, 3).Stage == 1
+                && j.Read(jId).Stage == 1,
+                "ForestJournal tracks Warden, Warlock, and Primalist progress independently");
+
+            // 5. Oath of the Maji boots movement speed fix (+30% MS when wearing active boots with 0 gems; 0-alloc when off).
+            var (oathNodeId, oathBonus) = AfflictionEngine.GetOathOfTheMajiInfo();
+            Check(oathNodeId == 5220 && oathBonus == 30,
+                $"Oath of the Maji loaded dynamically from client.db (node={oathNodeId}, bonus={oathBonus})");
+
+            var bootsBase = Program.Items.All.First(t => t.Supported && t.Class == "Boots");
+            var gemBase = Program.Items.All.First(t => t.Supported && t.Class == "Active Skill Gem");
+            var emptyBoots = ItemCatalog.Create(bootsBase) with { Sockets = [new ItemSocket(SocketColour.Green), new ItemSocket(SocketColour.Red)] };
+            var gemmedBoots = ItemCatalog.Create(bootsBase) with { Sockets = [new ItemSocket(SocketColour.Green, ItemCatalog.Create(gemBase))] };
+
+            player.Character.DescendancyRow = 1;
+            player.Character.DescendancyNodes.Add(oathNodeId);
+            var statSources = new Dictionary<uint, int>
+            {
+                [Stat.MovementVelocityPlusPct] = 10,
+                [Stat.MovementVelocityPlusPctWhileNoGemsInBoots] = oathBonus,
+            };
+
+            // No boots worn -> no bonus (matches core EquipmentSlotHasNoGems).
+            engine.ApplyOathOfTheMajiBootsSpeed(player, statSources);
+            Check(statSources[Stat.MovementVelocityPlusPct] == 10,
+                "Oath of the Maji does not grant speed when boots slot is empty (core parity)");
+
+            // Active boots with 0 socketed gems -> adds +30% MovementVelocityPlusPct.
+            var wornEmpty = Game.ItemsOf(player).Add(PlayerInventories.Boots, 0, 0, emptyBoots);
+            _ = Game.ItemsOf(player).EquipmentSnapshot(); // warm snapshot cache
+            engine.ApplyOathOfTheMajiBootsSpeed(player, statSources);
+            Check(statSources[Stat.MovementVelocityPlusPct] == 40,
+                "Oath of the Maji grants +30% movement speed with 0 gems in worn boots");
+
+            // Active boots with a socketed gem -> bonus NOT added.
+            Game.ItemsOf(player).Remove(PlayerInventories.Boots, wornEmpty.Id);
+            var wornGemmed = Game.ItemsOf(player).Add(PlayerInventories.Boots, 0, 0, gemmedBoots);
+            statSources[Stat.MovementVelocityPlusPct] = 10;
+            engine.ApplyOathOfTheMajiBootsSpeed(player, statSources);
+            Check(statSources[Stat.MovementVelocityPlusPct] == 10,
+                "Oath of the Maji does not grant speed when boots have a socketed gem");
+            Game.ItemsOf(player).Remove(PlayerInventories.Boots, wornGemmed.Id);
+
+            // Re-equip empty boots and verify FixOathOfTheMajiBootsSpeed == false suppresses bonus.
+            var wornEmpty2 = Game.ItemsOf(player).Add(PlayerInventories.Boots, 0, 0, emptyBoots);
+            state.UpdateAffliction(allThree with { FixOathOfTheMajiBootsSpeed = false });
+            engine.Apply(false);
+            statSources[Stat.MovementVelocityPlusPct] = 10;
+            engine.ApplyOathOfTheMajiBootsSpeed(player, statSources);
+            Check(statSources[Stat.MovementVelocityPlusPct] == 10,
+                "FixOathOfTheMajiBootsSpeed=false disables boots movement speed fix");
+
+            // EnableWarden == false -> 0 bytes allocated on PlayerStatSources handler.
+            state.UpdateAffliction(allThree with { EnableWarden = false });
+            engine.Apply(false);
+            // Warm up call once before measuring exact allocations.
+            engine.ApplyOathOfTheMajiBootsSpeed(player, statSources);
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 64; i++)
+                engine.ApplyOathOfTheMajiBootsSpeed(player, statSources);
+            long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+            Check(allocAfter - allocBefore == 0 && statSources[Stat.MovementVelocityPlusPct] == 10,
+                $"EnableWarden=false executes O(1) early exit with 0 bytes allocated (allocated={allocAfter - allocBefore})");
+            Game.ItemsOf(player).Remove(PlayerInventories.Boots, wornEmpty2.Id);
+            player.Character.DescendancyNodes.Clear();
+
+            // 6. PatchNotes RU/EN (0 Cyrillic in EN), CountActiveEdits, RevisionHistoryService rollback, and 7075/7076 HTTP.
+            var activeAllSnap = vanillaSnap with { Affliction = allThree };
+            Check(RevisionHistoryService.CountActiveEdits(activeAllSnap, new AccessConfig()) == 3,
+                "CountActiveEdits reflects all 3 enabled Wildwood classes");
+            var pnRu = new PatchNotes(true, "Standard", 2, webRoot);
+            pnRu.Build(activeAllSnap, new AccessConfig());
+            var pnEn = new PatchNotes(false, "Standard", 2, webRoot);
+            pnEn.Build(activeAllSnap, new AccessConfig());
+            Check(pnRu.Text.Contains("Warden of the Maji", StringComparison.Ordinal)
+                && pnRu.Text.Contains("Warlock of the Mists", StringComparison.Ordinal)
+                && pnRu.Text.Contains("Barkskin3", StringComparison.Ordinal)
+                && pnRu.Text.Contains("BloodSpells1", StringComparison.Ordinal)
+                && pnEn.Text.Contains("Warden of the Maji", StringComparison.Ordinal)
+                && pnEn.Text.Contains("Warlock of the Mists", StringComparison.Ordinal)
+                && pnEn.Text.Contains("Barkskin3", StringComparison.Ordinal)
+                && pnEn.Text.Contains("BloodSpells1", StringComparison.Ordinal)
+                && !System.Text.RegularExpressions.Regex.IsMatch(pnEn.Text, @"[А-Яа-яЁё]"),
+                "PatchNotes RU/EN render all 3 Wildwood classes and honest DNT note with 0 Cyrillic in EN");
+
+            // Revision rollback check.
+            var revDir = Path.Combine(Path.GetTempPath(), "bs-wildwood-rev-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var accessCtrl = new AccessControl(Console.WriteLine);
+                var revSvc = new RevisionHistoryService(state, accessCtrl, Console.WriteLine, revDir);
+                state.UpdateAffliction(stock);
+                var baseRev = revSvc.RecordSnapshot("affliction", "before-all-classes");
+                state.UpdateAffliction(allThree);
+                Check(state.Current.Affliction.EnableWarden && state.Current.Affliction.EnableWarlock,
+                    "All 3 classes saved before rollback");
+                Check(revSvc.TryLoadRevision(baseRev.Id, out var loadedRev, out bool invalidRevId)
+                    && !invalidRevId && loadedRev is not null,
+                    "Revision snapshot loads cleanly for rollback");
+                revSvc.RestoreFilesToDisk(loadedRev!, balanceOnly: true);
+                Check(!state.Current.Affliction.Enabled && !state.Current.Affliction.EnableWarden && !state.Current.Affliction.EnableWarlock,
+                    "Revision rollback restores stock Affliction config");
+            }
+            finally
+            {
+                if (Directory.Exists(revDir)) Directory.Delete(revDir, recursive: true);
+            }
+
+            // Portal 7076 read-only guard: POST /api/affliction/save returns 403 on portal listener, GET /api/portal/summary returns ok:true.
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                state.UpdateAffliction(allThree);
+                var acc = new AccessControl(Console.WriteLine);
+                var statFmt = StatDescriptionFormatter.Load();
+                var uBridge = new UniqueCatalogBridge(statFmt);
+                var lBridge = new LootCatalogBridge(uBridge);
+                var iBridge = new IdolCatalogBridge(statFmt, uBridge);
+                var gBridge = new GemCatalogBridge();
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                {
+                    "port" => 0,
+                    "modFolder" => Path.Combine(repoRoot, "Mods/Binaries/balance-studio"),
+                    "state" => state,
+                    "access" => acc,
+                    "catalog" => gBridge,
+                    "uniqueCatalog" => uBridge,
+                    "idolCatalog" => iBridge,
+                    "lootCatalog" => lBridge,
+                    "log" => (Action<string>)Console.WriteLine,
+                    _ => null,
+                };
+                using var webSrv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                using var listener = new System.Net.HttpListener();
+                string baseUrl = $"http://localhost:{Random.Shared.Next(30000, 48000)}/";
+                listener.Prefixes.Add(baseUrl);
+                listener.Start();
+                using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
+                    { Timeout = TimeSpan.FromSeconds(5) };
+
+                // Portal GET /api/portal/summary?view=compatibility returns 200 with ok:true and all 3 Wildwood class flags.
+                var getTask = http.GetAsync(baseUrl + "api/portal/summary?view=compatibility");
+                var getCtx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+                await webSrv.CheckRequest(getCtx, guest: true);
+                using var getRes = await getTask;
+                var getJson = JsonSerializer.Deserialize<JsonElement>(await getRes.Content.ReadAsStringAsync());
+                Check((int)getRes.StatusCode == 200
+                    && getJson.GetProperty("ok").GetBoolean()
+                    && getJson.GetProperty("affliction").GetProperty("config").GetProperty("enableWarden").GetBoolean()
+                    && getJson.GetProperty("affliction").GetProperty("config").GetProperty("enableWarlock").GetBoolean(),
+                    "Portal GET /api/portal/summary exposes Wildwood classes with ok:true");
+
+                // Portal POST /api/affliction/save returns 403.
+                var postTask = http.PostAsync(baseUrl + "api/affliction/save",
+                    new System.Net.Http.StringContent("""{"enabled":false}""", System.Text.Encoding.UTF8, "application/json"));
+                var postCtx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+                await webSrv.CheckRequest(postCtx, guest: true);
+                using var postRes = await postTask;
+                Check((int)postRes.StatusCode == 403, "Portal 7076 rejects POST /api/affliction/save with 403");
+            }
+        }
+        finally
+        {
+            engine.Dispose();
+            engine.Dispose(); // idempotent Dispose
+            Check(GameEventOwners.Count(owner) == 0, "WildwoodAllClasses idempotent Dispose cleans up all hooks");
+            state.UpdateAffliction(prevAff);
+            GameEventOwners.Release(owner, GameEventOwners.ModRank);
         }
     }
 }

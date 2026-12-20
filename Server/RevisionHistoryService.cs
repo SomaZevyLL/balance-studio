@@ -240,7 +240,7 @@ public sealed class RevisionHistoryService
         if (snap.HasAnySkipCampaignOverrides) total++;
         if (snap.FastCampaign.Enabled) total++;
         total += snap.EffectiveConvenience.ActiveCount;
-        if (snap.Affliction.Enabled) total++;
+        if (snap.Affliction.Enabled) total += Math.Max(1, snap.Affliction.EnabledClassCount);
         if (snap.EffectiveChatHub.Enabled) total++;
         if (snap.EffectiveDropFeed.Enabled) total++;
         if (snap.EffectiveDeathRecap.Enabled) total++;

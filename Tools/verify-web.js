@@ -202,8 +202,10 @@ for (const locale of ['ru', 'en']) {
   check(warning.hidden && status.textContent === dictionaries.AFF_I18N[locale].on, 'Resume ' + locale);
 }
 const form = affContext.readAffliction();
-check(Object.keys(form).length === 19 && form.huntress === false && form.forestChancePct === 0 && form.charmDropRate === .002 && form.twwtDropChance === 0 &&
-  form.enableTWWT === false && form.charmTwoModifiers === false, 'Affliction units and false/zero');
+check(Object.keys(form).length === 27 && form.huntress === false && form.forestChancePct === 0 && form.charmDropRate === .002 && form.twwtDropChance === 0 &&
+  form.enableTWWT === false && form.charmTwoModifiers === false && form.enablePrimalist === false && form.enableWarden === false &&
+  form.enableWarlock === false && form.allowFreeClassSwitch === false && form.fixOathOfTheMajiBootsSpeed === false &&
+  form.roomWeightPrimalist === 0 && form.roomWeightWarden === 0 && form.roomWeightWarlock === 0, 'Affliction units and false/zero');
 for (const key of values(html, /data-aff="([^"]+)"/g)) check(dictionaries.AFF_I18N.ru[key], 'Missing Affliction label ' + key);
 const simulation = vm.runInNewContext(generator.replace('return { wire, localize, update,', 'return { payload, wire, localize, update,') +
   '\nlootGenerator', {

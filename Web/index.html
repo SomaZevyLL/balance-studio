@@ -582,7 +582,42 @@
         <div class="bs-page-sub" data-aff="forest"></div>
         <div role="alert" id="affConflict" class="hidden" data-aff="conflict"></div>
       </div>
-      <div class="card aff-options"><label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="enabled"><span data-aff="enabled"></span></label><label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="excludeInertModifiers"><span data-aff="excludeInertModifiers"></span></label></div>
+      <div class="card aff-options">
+        <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-enabled" name="enabled"><span data-aff="enabled"></span></label>
+        <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-excludeInertModifiers" name="excludeInertModifiers"><span data-aff="excludeInertModifiers"></span></label>
+        <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-allowFreeClassSwitch" name="allowFreeClassSwitch"><span data-aff="allowFreeClassSwitch"></span></label>
+      </div>
+      <div class="aff-classes-grid">
+        <div class="card aff-class-card" id="affCardPrimalist">
+          <div class="aff-class-head">
+            <h3>Wildwood Primalist</h3>
+            <span class="aff-class-badge" data-aff="primalistBadge"></span>
+          </div>
+          <p class="bs-page-sub" data-aff="primalistDesc"></p>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-enablePrimalist" name="enablePrimalist"><span data-aff="enablePrimalist"></span></label>
+          <div class="field"><label for="aff-roomWeightPrimalist" data-aff="roomWeightPrimalist"></label><input type="number" id="aff-roomWeightPrimalist" name="roomWeightPrimalist" min="0" max="1000" step="1"></div>
+        </div>
+        <div class="card aff-class-card" id="affCardWarden">
+          <div class="aff-class-head">
+            <h3>Warden of the Maji</h3>
+            <span class="aff-class-badge" data-aff="wardenBadge"></span>
+          </div>
+          <p class="bs-page-sub" data-aff="wardenDesc"></p>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-enableWarden" name="enableWarden"><span data-aff="enableWarden"></span></label>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-fixOathOfTheMajiBootsSpeed" name="fixOathOfTheMajiBootsSpeed"><span data-aff="fixOathOfTheMajiBootsSpeed"></span></label>
+          <div class="field"><label for="aff-roomWeightWarden" data-aff="roomWeightWarden"></label><input type="number" id="aff-roomWeightWarden" name="roomWeightWarden" min="0" max="1000" step="1"></div>
+        </div>
+        <div class="card aff-class-card" id="affCardWarlock">
+          <div class="aff-class-head">
+            <h3>Warlock of the Mists</h3>
+            <span class="aff-class-badge" data-aff="warlockBadge"></span>
+          </div>
+          <p class="bs-page-sub" data-aff="warlockDesc"></p>
+          <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-enableWarlock" name="enableWarlock"><span data-aff="enableWarlock"></span></label>
+          <div class="field"><label for="aff-roomWeightWarlock" data-aff="roomWeightWarlock"></label><input type="number" id="aff-roomWeightWarlock" name="roomWeightWarlock" min="0" max="1000" step="1"></div>
+        </div>
+      </div>
+      <div class="aff-dnt-note" id="affDntNote" data-aff="dntNote"></div>
       <div class="grid-2">
         <div class="card">
           <h3 data-aff="entry"></h3>

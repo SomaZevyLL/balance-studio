@@ -4444,7 +4444,12 @@ main :is(.bs-page, .grid-2, .grid-3, .grid-4, .field) { min-width: 0; }
 #panelAffliction .aff-options { display: flex; flex-wrap: wrap; gap: 12px 28px; }
 #panelAffliction .aff-toggle { display: flex; align-items: center; gap: 9px; cursor: pointer; }
 #panelAffliction .bs-page-sub { line-height: 1.5; margin: 0; }
-#affConflict { color: #ffca81; border-left: 3px solid currentColor; padding: 8px 12px; background: #efa43912; }
+#panelAffliction .aff-classes-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+#panelAffliction .aff-class-card { border-color: var(--border); background: var(--surface-1); }
+#panelAffliction .aff-class-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+#panelAffliction .aff-class-badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+#panelAffliction .aff-dnt-note { font-size: 12.5px; line-height: 1.45; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 8px; padding: 8px 12px; }
+#affConflict { color: var(--accent-hi); border-left: 3px solid currentColor; padding: 8px 12px; background: var(--accent-soft); }
 #panelAffliction h3 { margin: 0; }
 @media (min-width: 960px) {
   #panelAffliction .field {
