@@ -186,11 +186,13 @@ public sealed record BalanceSnapshot(
     FastCampaignConfig FastCampaign, AfflictionConfig Affliction,
     ConvenienceConfig? Convenience = null,
     PassiveTreesConfig? Trees = null,
-    ChatHubConfig? ChatHub = null)
+    ChatHubConfig? ChatHub = null,
+    DropFeedConfig? DropFeed = null)
 {
     [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
     public ConvenienceConfig EffectiveConvenience => Convenience ?? new ConvenienceConfig();
     [JsonIgnore] public ChatHubConfig EffectiveChatHub => ChatHub ?? new ChatHubConfig();
+    [JsonIgnore] public DropFeedConfig EffectiveDropFeed => DropFeed ?? new DropFeedConfig();
     public bool AwakenedDropsEnabled => Awakened.DropsEnabled;
     public bool HasAnyGemOverrides => GemsByEffectId.Count > 0;
     public bool HasAnyUniqueOverrides => UniquesByKey.Count > 0;
@@ -207,6 +209,7 @@ public sealed record BalanceSnapshot(
     public bool HasAnySkipCampaignOverrides => !SkipCampaign.IsDefault;
     public bool HasAnyConvenienceOverrides => EffectiveConvenience.AnyActive;
     public bool HasAnyChatHubOverrides => EffectiveChatHub.AnyActive;
+    public bool HasAnyDropFeedOverrides => EffectiveDropFeed.AnyActive;
 }
 
 public sealed class BalanceStudioState
@@ -231,6 +234,7 @@ public sealed class BalanceStudioState
     public static readonly string TreesFilePath = Path.Combine("data", "mods", "balance-studio-trees.json");
     public static readonly string ConvenienceFilePath = Path.Combine("data", "mods", "balance-studio-qol.json");
     public static readonly string ChatHubFilePath = Path.Combine("data", "mods", "balance-studio-chat.json");
+    public static readonly string DropFeedConfigFilePath = Path.Combine("data", "mods", "balance-studio-drop-feed-config.json");
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -269,7 +273,7 @@ public sealed class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -278,6 +282,7 @@ public sealed class BalanceStudioState
     internal event Action? GemsChanged;
     internal event Action? TreesChanged;
     internal event Action? ChatHubChanged;
+    internal event Action? DropFeedChanged;
 
     public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
         PassiveTreesConfig.Normalize(config, strict: false);
@@ -2612,6 +2617,42 @@ public sealed class BalanceStudioState
         }
     }
 
+    public DropFeedConfig SetDropFeedConfig(DropFeedConfig? config)
+    {
+        DropFeedConfig cleaned;
+        lock (_saveLock)
+        {
+            var prev = Current;
+            cleaned = DropFeedConfig.Normalize(config);
+            SaveJson(DropFeedConfigFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { DropFeed = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+        DropFeedChanged?.Invoke();
+        return cleaned;
+    }
+
+    public void ResetDropFeedConfig() => SetDropFeedConfig(new DropFeedConfig());
+
+    public static DropFeedConfig NormalizeDropFeed(DropFeedConfig? cfg) => DropFeedConfig.Normalize(cfg);
+
+    DropFeedConfig LoadDropFeed()
+    {
+        if (!File.Exists(DropFeedConfigFilePath)) return new DropFeedConfig();
+        try
+        {
+            string json = File.ReadAllText(DropFeedConfigFilePath);
+            if (string.IsNullOrWhiteSpace(json)) return new DropFeedConfig();
+            var loaded = JsonSerializer.Deserialize<DropFeedConfig>(json, JsonOptions);
+            return NormalizeDropFeed(loaded);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"failed to load {DropFeedConfigFilePath}: {ex.Message}");
+            return new DropFeedConfig();
+        }
+    }
+
     internal object SaveLock => _saveLock;
 
     internal RevisionSummary ApplyProfile(BalanceSnapshot next, RevisionHistoryService history)
@@ -2642,6 +2683,7 @@ public sealed class BalanceStudioState
                 SaveJson(ConvenienceFilePath, next.EffectiveConvenience);
                 SaveJson(TreesFilePath, next.EffectiveTrees);
                 SaveJson(ChatHubFilePath, next.EffectiveChatHub);
+                SaveJson(DropFeedConfigFilePath, next.EffectiveDropFeed);
             }
             catch
             {
@@ -2656,6 +2698,7 @@ public sealed class BalanceStudioState
         GemsChanged?.Invoke();
         AfflictionChanged?.Invoke();
         ChatHubChanged?.Invoke();
+        DropFeedChanged?.Invoke();
         return safety;
     }
 
@@ -2680,7 +2723,7 @@ public sealed class BalanceStudioState
                 LoadSkipCampaign(),
                 LoadFastCampaign(),
                 LoadAffliction(),
-                LoadConvenience(), LoadTrees(), LoadChatHub());
+                LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed());
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
@@ -2688,6 +2731,7 @@ public sealed class BalanceStudioState
         GemsChanged?.Invoke();
         AfflictionChanged?.Invoke();
         ChatHubChanged?.Invoke();
+        DropFeedChanged?.Invoke();
     }
 
     void SaveJson<T>(string path, T value) =>

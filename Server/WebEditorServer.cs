@@ -23,6 +23,7 @@ public sealed partial class WebEditorServer : IDisposable
     readonly SkipCampaignService _skipCampaign;
     readonly ConvenienceService _convenience;
     readonly ChatHubService? _chatHub;
+    readonly DropFeedService? _dropFeed;
     readonly GemCatalogBridge _catalog;
     readonly UniqueCatalogBridge _uniqueCatalog;
     readonly UniqueBalanceHooks _uniqueHooks;
@@ -73,6 +74,7 @@ public sealed partial class WebEditorServer : IDisposable
         SkipCampaignService skipCampaign,
         ConvenienceService convenience,
         ChatHubService? chatHub,
+        DropFeedService? dropFeed,
         GemCatalogBridge catalog,
         UniqueCatalogBridge uniqueCatalog,
         UniqueBalanceHooks uniqueHooks,
@@ -106,6 +108,7 @@ public sealed partial class WebEditorServer : IDisposable
         _skipCampaign = skipCampaign;
         _convenience = convenience;
         _chatHub = chatHub;
+        _dropFeed = dropFeed;
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
         _coreStatus = new("Agents", uniqueCatalog.All.Select(u => u.Name));
@@ -375,7 +378,7 @@ public sealed partial class WebEditorServer : IDisposable
             {
                 if (await TryServeStaticAsync(ctx, "/portal.html").ConfigureAwait(false)) return;
             }
-            else if (path is "/js/labyrinth.js" or "/labyrinth.css" or "/filter.css" or "/js/filter.js" or "/patchnotes.css" or "/styles.css" or "/js/character-stats.js" or "/js/patchnotes.js" or "/trees.css" or "/js/trees-canvas.js" or "/js/portal.js" or "/js/tab-core.js" or "/js/cosmetics-ru.js" or "/js/ui-polish.js")
+            else if (path is "/js/labyrinth.js" or "/labyrinth.css" or "/filter.css" or "/js/filter.js" or "/patchnotes.css" or "/styles.css" or "/js/character-stats.js" or "/js/patchnotes.js" or "/trees.css" or "/js/trees-canvas.js" or "/js/portal.js" or "/js/tab-core.js" or "/js/cosmetics-ru.js" or "/js/ui-polish.js" or "/js/drop-feed-portal.js")
             {
                 if (await TryServeStaticAsync(ctx, path).ConfigureAwait(false)) return;
             }
@@ -440,6 +443,11 @@ public sealed partial class WebEditorServer : IDisposable
             {
                 var (status, payload) = BuildPortalLadderPobPayload(ctx);
                 await WriteJsonAsync(ctx, status, payload).ConfigureAwait(false);
+                return;
+            }
+            else if (path == "/api/portal/drop-feed")
+            {
+                await WriteJsonAsync(ctx, 200, BuildPortalDropFeedPayload(ctx)).ConfigureAwait(false);
                 return;
             }
 
@@ -580,6 +588,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleSkipCampaignApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleConvenienceApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleChatApiAsync(ctx, method, path).ConfigureAwait(false)) return;
+        if (await TryHandleDropFeedApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleChallengesApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleLadderApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleConsoleApiAsync(ctx, method, path).ConfigureAwait(false)) return;

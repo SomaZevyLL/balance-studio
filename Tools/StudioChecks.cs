@@ -1236,6 +1236,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 ChatHubChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} ChatHub checks passed.");
+                beforeWave = _count;
+                DropFeedChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} DropFeed checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -3668,7 +3671,7 @@ internal static class StudioChecks
     {
         string portal = File.ReadAllText(Path.Combine(mod, "Web/js/portal.js"));
         string tabs = portal[portal.IndexOf("function portalTabs(", StringComparison.Ordinal)..portal.IndexOf("function renderTabs(", StringComparison.Ordinal)];
-        Check(tabs.Split("['").Length - 1 == 7 && tabs.Contains("['trees',") && tabs.Contains("['labyrinth',") && tabs.Contains("['filter',") && tabs.Contains("['cosmetics', d.tabCosmetics]") &&
+        Check(tabs.Split("['").Length - 1 == 8 && tabs.Contains("['trees',") && tabs.Contains("['labyrinth',") && tabs.Contains("['filter',") && tabs.Contains("['cosmetics', d.tabCosmetics]") && tabs.Contains("['dropfeed', d.tabDropFeed]") &&
             portal.Contains("let activeTab = 'patchnotes'") && portal.Contains("portalTabs(lang).map") &&
             portal.Contains("event.code !== 'KeyK'"), "Guest navigation and Ctrl+K");
         string server = File.ReadAllText(Path.Combine(mod, "Server/WebEditorServer.cs"));
@@ -6141,6 +6144,342 @@ internal static class StudioChecks
         }
     }
 
+    static async Task DropFeedChecks(string repoRoot)
+    {
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var jsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+        // 1. Neutral start, old/empty/null/clamped JSON compat, Vanilla profile, CountActiveEdits, SubsystemState, PatchNotes.
+        var defaultCfg = new DropFeedConfig();
+        var emptyCfg = DropFeedConfig.Normalize(JsonSerializer.Deserialize<DropFeedConfig>("{}", jsonOpts));
+        var oldCfg = DropFeedConfig.Normalize(JsonSerializer.Deserialize<DropFeedConfig>("""{"legacyField":42,"includeCurrencyAllowlist":null,"includeCardAllowlist":null,"includeScarabAllowlist":null}""", jsonOpts));
+        var nullCfg = DropFeedConfig.Normalize(null);
+        var clampedCfg = DropFeedConfig.Normalize(new DropFeedConfig
+        {
+            Enabled = false,
+            MaxHistoryEntries = 10,
+            MaxUniqueTier = 99,
+            IncludeCurrencyAllowlist = ["  Divine Orb  ", "divine orb", "", "   ", "Mirror of Kalandra"],
+        });
+        var clampedHigh = DropFeedConfig.Normalize(new DropFeedConfig { MaxHistoryEntries = 9999, MaxUniqueTier = -5 });
+        Check(!defaultCfg.Enabled && defaultCfg.IsDefault && !defaultCfg.AnyActive
+            && !emptyCfg.Enabled && emptyCfg.IsDefault
+            && !oldCfg.Enabled && oldCfg.IsDefault && oldCfg.IncludeCurrencyAllowlist.Count > 0 && oldCfg.IncludeCardAllowlist.Count > 0
+            && !nullCfg.Enabled && nullCfg.IsDefault
+            && clampedCfg.MaxHistoryEntries == 50 && clampedCfg.MaxUniqueTier == 6
+            && clampedCfg.IncludeCurrencyAllowlist.Count == 2
+            && clampedHigh.MaxHistoryEntries == 500 && clampedHigh.MaxUniqueTier == 0,
+            "DropFeedConfig neutral defaults, legacy/empty/null JSON, dedup, and range clamping");
+
+        var vanillaSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+        Check(!vanillaSnap.EffectiveDropFeed.Enabled,
+            "Vanilla built-in league profile resets DropFeed.Enabled to false");
+
+        var neutralSnap = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig(),
+            DropFeed: defaultCfg);
+        var disabledEditedSnap = neutralSnap with { DropFeed = new DropFeedConfig { Enabled = false, MaxUniqueTier = 4, MaxHistoryEntries = 120 } };
+        var activeSnap = neutralSnap with { DropFeed = new DropFeedConfig { Enabled = true, MaxUniqueTier = 2 } };
+        Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0
+            && RevisionHistoryService.CountActiveEdits(disabledEditedSnap) == 0
+            && RevisionHistoryService.CountActiveEdits(activeSnap) == 1,
+            "CountActiveEdits counts DropFeed only when Enabled == true");
+
+        var subOff = StudioSubsystemState.FromSnapshot(neutralSnap);
+        var subOn = StudioSubsystemState.FromSnapshot(activeSnap);
+        Check(!subOff.DropFeed && !subOff.IsActive("dropFeed")
+            && subOn.DropFeed && subOn.IsActive("dropFeed"),
+            "StudioSubsystemState tracks DropFeed activity");
+
+        var accessDefaults = new AccessConfig();
+        var offRu = new PatchNotes(true, "Test", 1, webRoot);
+        offRu.Build(neutralSnap, accessDefaults);
+        var offEn = new PatchNotes(false, "Test", 1, webRoot);
+        offEn.Build(neutralSnap, accessDefaults);
+        Check(!offRu.Text.Contains("Объявления редкого дропа", StringComparison.Ordinal)
+            && !offEn.Text.Contains("Rare drop announcements", StringComparison.Ordinal),
+            "Neutral PatchNotes omit DropFeed entry");
+
+        var onRu = new PatchNotes(true, "Test", 1, webRoot);
+        onRu.Build(activeSnap, accessDefaults);
+        var onEn = new PatchNotes(false, "Test", 1, webRoot);
+        onEn.Build(activeSnap, accessDefaults);
+        Check(onRu.Text.Contains("Объявления редкого дропа", StringComparison.Ordinal)
+            && onEn.Text.Contains("Rare drop announcements", StringComparison.Ordinal)
+            && !onEn.Text.Any(ch => ch is >= '\u0400' and <= '\u04FF'),
+            "Active PatchNotes emit RU and EN DropFeed entries (0 Cyrillic in EN)");
+
+        // 2. Isolated service tests: zero-alloc fast path, real Item classification, dedup, suppression, 0x0017 links, shadow-ban, persistence.
+        string cfgPath = BalanceStudioState.DropFeedConfigFilePath;
+        bool hadCfg = File.Exists(cfgPath);
+        string? prevCfg = hadCfg ? File.ReadAllText(cfgPath) : null;
+        string tempHistoryPath = Path.Combine(Path.GetTempPath(), $"bs-dropfeed-hist-{Guid.NewGuid():N}.json");
+        try
+        {
+            if (File.Exists(cfgPath)) File.Delete(cfgPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(cfgPath)!);
+            File.WriteAllText(cfgPath, "   ");
+            var state = new BalanceStudioState(_ => { });
+            Check(!state.Current.EffectiveDropFeed.Enabled, "Whitespace DropFeed config JSON falls back to neutral default");
+
+            // Revision capture + restore round-trip (config only, never drop log).
+            string histDir = Path.Combine(Path.GetTempPath(), "bs-dropfeed-rev-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var access = new AccessControl(_ => { });
+                var rev = new RevisionHistoryService(state, access, _ => { }, histDir);
+                state.SetDropFeedConfig(new DropFeedConfig { Enabled = false });
+                var rOff = rev.RecordSnapshot("dropfeed", "save", isSafety: false);
+                state.SetDropFeedConfig(new DropFeedConfig { Enabled = true, MaxUniqueTier = 3 });
+                Check(state.Current.EffectiveDropFeed.Enabled && state.Current.EffectiveDropFeed.MaxUniqueTier == 3,
+                    "DropFeedConfig saved and updated");
+                Check(rev.TryLoadRevision(rOff.Id, out var loadedRev, out _), "Load DropFeed revision");
+                rev.RestoreFilesToDisk(loadedRev!);
+                Check(!state.Current.EffectiveDropFeed.Enabled, "Revision restore rolls back DropFeedConfig");
+            }
+            finally
+            {
+                if (Directory.Exists(histDir)) Directory.Delete(histDir, recursive: true);
+            }
+
+            GameServer.Modules.Game.GameModule.LoadData();
+            var formatter = StatDescriptionFormatter.Load();
+            var uniqueCatalog = new UniqueCatalogBridge(formatter);
+            var lootCatalog = new LootCatalogBridge(uniqueCatalog);
+            var gemCatalog = new GemCatalogBridge();
+
+            var items = Program.Items;
+            var layout = new AreaLayout(1, "MapWorldsStrand", 50, 50, 1, 1, (_, _) => true, []);
+            var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { "__bs_dropfeed_check__" });
+            var player = new Player(layout, 2, 2) { Instance = new(), LeagueModule = league };
+            Program.DriveByServer(player, "dropfeed", new ServerDriven(EarnsProgress: true));
+            player.Character.Account = "DropAcc";
+            player.Character.Name = "Dark_Exile";
+            player.Character.League = "Standard";
+
+            var otherPlayer = new Player(layout, 4, 4) { Instance = player.Instance, LeagueModule = league };
+            Program.DriveByServer(otherPlayer, "dropfeed_other", new ServerDriven(EarnsProgress: true));
+            otherPlayer.Character.Account = "CleanAcc";
+            otherPlayer.Character.Name = "OtherHero";
+            otherPlayer.Character.League = "Standard";
+
+            // Pick real items from live catalogs.
+            var t0OrT1Desc = uniqueCatalog.All.First(u =>
+            {
+                double w = lootCatalog.StockUniqueWeight(u.Name);
+                int? ti = LootCatalogBridge.TierIndex(w);
+                return !u.StockDefinition.EncounterOnly && ti is >= 0 and <= 1;
+            });
+            var t5Desc = uniqueCatalog.All.First(u =>
+            {
+                double w = lootCatalog.StockUniqueWeight(u.Name);
+                int? ti = LootCatalogBridge.TierIndex(w);
+                return !u.StockDefinition.EncounterOnly && ti is >= 4;
+            });
+            var bossDesc = uniqueCatalog.All.First(u => u.StockDefinition.EncounterOnly);
+            var rng = new Random(1337);
+            var t0Item = uniqueCatalog.CreateUniqueItem(t0OrT1Desc, rng)! with { Identified = false };
+            var t5Item = uniqueCatalog.CreateUniqueItem(t5Desc, rng)!;
+            var bossItem = uniqueCatalog.CreateUniqueItem(bossDesc, rng)!;
+            var foilItem = uniqueCatalog.CreateUniqueItem(t5Desc, rng)! with { RelicStyle = 1 };
+
+            var divineBt = items.All.First(b => b.Supported && string.Equals(b.Name, "Divine Orb", StringComparison.OrdinalIgnoreCase));
+            var wisdomBt = items.All.First(b => b.Supported && string.Equals(b.Name, "Scroll of Wisdom", StringComparison.OrdinalIgnoreCase));
+            var cardBt = items.All.First(b => b.Supported && string.Equals(b.Name, "The Apothecary", StringComparison.OrdinalIgnoreCase));
+            var bodyBt = items.All.First(b => b.Supported && b.Id.StartsWith("Metadata/Items/Armours/BodyArmours/", StringComparison.Ordinal));
+
+            var divineItem = ItemCatalog.Create(divineBt) with { StackSize = 2 };
+            var wisdomItem = ItemCatalog.Create(wisdomBt);
+            var cardItem = ItemCatalog.Create(cardBt);
+            var sixLinkItem = ItemCatalog.Create(bodyBt) with
+            {
+                Sockets =
+                [
+                    new ItemSocket(SocketColour.Red), new ItemSocket(SocketColour.Red), new ItemSocket(SocketColour.Green),
+                    new ItemSocket(SocketColour.Green), new ItemSocket(SocketColour.Blue), new ItemSocket(SocketColour.Blue),
+                ],
+                Links = [6],
+            };
+            var awkGemDesc = gemCatalog.Awakened.First();
+            var awkGemItem = gemCatalog.CreateGemItem(awkGemDesc, 1, 0);
+
+            using var chatHub = new ChatHubService(state, _ => { });
+            var svc = new DropFeedService(state, lootCatalog, uniqueCatalog, gemCatalog, chatHub, _ => { }, tempHistoryPath);
+            var queuedChat = new List<(string Text, IReadOnlyList<ChatLineItem>? Items, Func<Player, bool>? Filter)>();
+            svc.ChatDispatchHook = (text, links, filter) => queuedChat.Add((text, links, filter));
+            try
+            {
+                svc.Register("__bs_dropfeed_check__");
+
+                // 2a. Zero-allocation O(1) fast path when Enabled == false.
+                var dummyGround = new WorldItemObject(1, 1, t0Item);
+                for (int i = 0; i < 5; i++)
+                    _ = svc.OnGroundItemClaiming(player, dummyGround);
+                long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                bool claimed = false;
+                for (int i = 0; i < 200; i++)
+                    claimed |= svc.OnGroundItemClaiming(player, dummyGround);
+                long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+                Check(!claimed && allocAfter == allocBefore && svc.QueryAdmin().Entries.Count == 0,
+                    $"Disabled DropFeed GroundItemClaiming must allocate 0 bytes and return false (delta={allocAfter - allocBefore})");
+
+                // 2b. Enable DropFeed and verify classification, dedup, suppression, and PlayerDropped.
+                svc.ApplyConfig(new DropFeedConfig
+                {
+                    Enabled = true,
+                    AnnounceInChat = true,
+                    ShowOnPortal = true,
+                    MaxHistoryEntries = 50,
+                    IncludeUniques = true,
+                    MaxUniqueTier = 1,
+                    IncludeBossUniques = true,
+                    IncludeSixLinks = true,
+                    IncludeAwakenedAndFoil = true,
+                    RevealUnidentifiedUniqueName = true,
+                });
+
+                // PlayerDropped = true must be ignored.
+                var playerDroppedGround = new WorldItemObject(1, 1, divineItem) { PlayerDropped = true };
+                Check(!svc.OnGroundItemClaiming(player, playerDroppedGround) && svc.QueryAdmin().Entries.Count == 0,
+                    "PlayerDropped ground item is ignored by DropFeed");
+
+                // Inside DropFeedSuppressionScope, spawns must be ignored.
+                using (DropFeedService.Suppress())
+                {
+                    Check(DropFeedService.IsSuppressed, "DropFeedSuppressionScope sets IsSuppressed");
+                    Check(!svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, divineItem)),
+                        "Suppressed GroundItemClaiming returns false");
+                }
+                Check(!DropFeedService.IsSuppressed && svc.QueryAdmin().Entries.Count == 0,
+                    "Admin spawn suppression prevents DropFeed recording");
+
+                // T0/T1 unidentified unique passes and does NOT mutate item.Identified; dedups on second call.
+                Check(!t0Item.Identified, "Test unique starts unidentified");
+                var t0Ground = new WorldItemObject(1, 1, t0Item);
+                Check(!svc.OnGroundItemClaiming(player, t0Ground), "GroundItemClaiming returns false (observe-only)");
+                Check(!svc.OnGroundItemClaiming(player, t0Ground), "Duplicate GroundItemClaiming returns false");
+                Check(!t0Item.Identified, "DropFeed never mutates item.Identified on ground unique");
+                Check(svc.QueryAdmin().Entries.Count == 1 && svc.QueryAdmin().Entries[0].Category == "unique",
+                    "Duplicate GroundItemClaiming on same Item records strictly 1 entry");
+
+                // Verify native 0x0017 chat link format (character name contains '_' -> markAt must hit placeholder '_').
+                Check(queuedChat.Count == 1, "Unidentified unique queued 1 chat announcement");
+                var (chatText, chatItems, chatFilter) = queuedChat[0];
+                Check(chatFilter is null
+                    && chatItems is { Count: 1 }
+                    && chatItems[0].Wire.Length > 2
+                    && chatItems[0].At < (uint)chatText.Length
+                    && chatText[(int)chatItems[0].At] == '_'
+                    && chatItems[0].At > (uint)chatText.IndexOf("Dark_Exile", StringComparison.Ordinal) + 10
+                    && chatText.Contains(t0OrT1Desc.Name, StringComparison.Ordinal),
+                    "0x0017 chat announcement puts markAt strictly on item placeholder '_' and reveals name when enabled");
+                byte[] wirePacket = InstanceChat.ChatLine(chatText, sender: "", flags: InstanceChat.SystemBypassFlag, items: chatItems);
+                Check(wirePacket.Length > chatItems![0].Wire.Length && wirePacket[0] == 0x00 && wirePacket[1] == InstanceChat.ChatLineId,
+                    "InstanceChat.ChatLine serializes valid S->C 0x0017 packet with native ChatLineItem");
+
+                // RevealUnidentifiedUniqueName = false hides unique name in chat text while keeping valid link.
+                var (noSpoilerText, noSpoilerAt, noSpoilerLink) = DropFeedService.BuildChatLine(
+                    "Dark_Exile", "Strand", t0Item, t0OrT1Desc.Name, revealUnidentifiedUniqueName: false);
+                Check(!noSpoilerText.Contains(t0OrT1Desc.Name, StringComparison.Ordinal)
+                    && noSpoilerLink is not null && noSpoilerLink.Wire.Length > 2
+                    && noSpoilerText[(int)noSpoilerAt] == '_',
+                    "RevealUnidentifiedUniqueName=false hides unique name while preserving spoiler-free link");
+
+                // T5 common unique is filtered out at MaxUniqueTier=1; Wisdom scroll is filtered out.
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, t5Item));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, wisdomItem));
+                Check(svc.QueryAdmin().Entries.Count == 1,
+                    "T5 unique (above MaxUniqueTier=1) and non-allowlisted currency are filtered out");
+
+                // Boss unique, 6-link, currency allowlist, card allowlist, Awakened gem, and Foil all pass.
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, bossItem));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, sixLinkItem));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, divineItem));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, cardItem));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, awkGemItem));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, foilItem));
+                var allAfter = svc.QueryAdmin().Entries;
+                var cats = allAfter.Select(e => e.Category).ToHashSet(StringComparer.Ordinal);
+                Check(allAfter.Count == 7
+                    && cats.Contains("unique")
+                    && cats.Contains("boss_unique")
+                    && cats.Contains("six_link")
+                    && cats.Contains("currency")
+                    && cats.Contains("card")
+                    && cats.Contains("awakened_foil"),
+                    $"All expected categories matched (count={allAfter.Count}, cats={string.Join(",", cats)})");
+
+                // 2c. Shadow-ban predicate: dynamically hides even historical entries on portal, keeps on admin, restricts chat to self.
+                bool shadowActive = false;
+                svc.IsAccountShadowBanned = acc => shadowActive && string.Equals(acc, "DropAcc", StringComparison.OrdinalIgnoreCase);
+                Check(svc.QueryPortal().Entries.Count == 7, "Before shadow-ban, portal sees all 7 entries");
+                shadowActive = true;
+                var portalWhileBanned = svc.QueryPortal();
+                var adminWhileBanned = svc.QueryAdmin();
+                Check(portalWhileBanned.Entries.Count == 0
+                    && adminWhileBanned.Entries.Count == 7
+                    && adminWhileBanned.Entries.All(e => e.ShadowBanned),
+                    "Dynamic shadow-ban hides historical drops on portal while keeping them tagged on admin");
+
+                // New drop while shadow-banned routes chat strictly to the shadow-banned player.
+                queuedChat.Clear();
+                var freshDivine = ItemCatalog.Create(divineBt);
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, freshDivine));
+                Check(queuedChat.Count == 1
+                    && queuedChat[0].Filter is { } sbFilter
+                    && sbFilter(player)
+                    && !sbFilter(otherPlayer),
+                    "Shadow-banned chat announcement delivers only to the shadow-banned player");
+
+                // Clean player drop appears on portal even while DropAcc is shadow-banned.
+                var cleanDivine = ItemCatalog.Create(divineBt);
+                svc.OnGroundItemClaiming(otherPlayer, new WorldItemObject(1, 1, cleanDivine));
+                Check(svc.QueryPortal().Entries.Count == 1
+                    && svc.QueryPortal().Entries[0].Character == "OtherHero",
+                    "Non-shadow-banned player drops remain visible on portal");
+
+                // 2d. MaxHistoryEntries ring-buffer cap (50) + atomic save/reload + version increment + Clear.
+                shadowActive = false;
+                long verBeforeBulk = svc.Version;
+                for (int i = 0; i < 60; i++)
+                    svc.OnGroundItemClaiming(otherPlayer, new WorldItemObject(1, 1, ItemCatalog.Create(divineBt)));
+                Check(svc.QueryAdmin().Entries.Count == 50 && svc.Version >= verBeforeBulk + 60,
+                    "Ring buffer enforces MaxHistoryEntries=50 and monotonically increments Version");
+
+                svc.FlushIfDirty();
+                Check(File.Exists(tempHistoryPath), "DropFeed history file persisted atomically to disk");
+                long persistedVersion = svc.Version;
+                using (var reloaded = new DropFeedService(state, lootCatalog, uniqueCatalog, gemCatalog, null, _ => { }, tempHistoryPath))
+                {
+                    Check(reloaded.QueryAdmin().Entries.Count == 50 && reloaded.Version == persistedVersion,
+                        "Reloaded DropFeedService restores persisted entries and version");
+                }
+
+                long clearedVer = svc.Clear();
+                Check(clearedVer > persistedVersion && svc.QueryAdmin().Entries.Count == 0,
+                    "Clear() empties history and increments Version");
+            }
+            finally
+            {
+                svc.Dispose();
+                svc.Dispose(); // Idempotent double Dispose
+            }
+        }
+        finally
+        {
+            if (hadCfg && prevCfg is not null) File.WriteAllText(cfgPath, prevCfg);
+            else if (File.Exists(cfgPath)) File.Delete(cfgPath);
+            if (File.Exists(tempHistoryPath)) File.Delete(tempHistoryPath);
+        }
+        await Task.CompletedTask;
+    }
+
     static async Task AutoLevelGemsChecks(string repoRoot)
     {
         string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
@@ -7037,7 +7376,7 @@ internal static class StudioChecks
             $"Admin portal must keep exactly 16 tabs without Patchnotes (got {adminTabs})");
         string portalTabsFn = portalJs[portalJs.IndexOf("function portalTabs(", StringComparison.Ordinal)..portalJs.IndexOf("function renderTabs(", StringComparison.Ordinal)];
         int guestTabs = portalTabsFn.Split("['").Length - 1;
-        Check(guestTabs == 7, $"Guest portal must keep exactly 7 tabs (got {guestTabs})");
+        Check(guestTabs == 8, $"Guest portal must keep exactly 8 tabs (got {guestTabs})");
 
         // Clean isolated config & history inside the temporary verify folder
         string modsDir = Path.Combine("data", "mods");
@@ -7253,6 +7592,10 @@ internal static class StudioChecks
             new BuildSnapshotService(unique.Formatter, Console.WriteLine), Console.WriteLine);
         using var qolConvenience = new ConvenienceService(qolState, Console.WriteLine);
         using var qolChatHub = new ChatHubService(qolState, Console.WriteLine);
+        var qolGemCatalog = new GemCatalogBridge();
+        var qolLootCatalog = new LootCatalogBridge(unique);
+        string qolDropFeedHistPath = Path.Combine(modsDir, "balance-studio-drop-feed.json");
+        using var qolDropFeed = new DropFeedService(qolState, qolLootCatalog, unique, qolGemCatalog, qolChatHub, Console.WriteLine, qolDropFeedHistPath);
         const int qPort = 7075;
         var ctor = typeof(WebEditorServer).GetConstructors().Single();
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
@@ -7262,13 +7605,14 @@ internal static class StudioChecks
             "state" => qolState,
             "convenience" => qolConvenience,
             "chatHub" => qolChatHub,
+            "dropFeed" => qolDropFeed,
             "campaignEngine" => campaignQ,
             "ladderService" => ladderQ,
             "access" => qolAccess,
-            "catalog" => new GemCatalogBridge(),
+            "catalog" => qolGemCatalog,
             "uniqueHooks" => qolUniqueHooks,
             "idolCatalog" => new IdolCatalogBridge(unique.Formatter, unique),
-            "lootCatalog" => new LootCatalogBridge(unique),
+            "lootCatalog" => qolLootCatalog,
             "presets" => qolPresets,
             "uniqueCatalog" => unique,
             "cosmeticsDrops" => qolCosmetics,
@@ -7780,6 +8124,122 @@ internal static class StudioChecks
             {
                 Check(guestSumOffDoc.RootElement.GetProperty("chatHub").ValueKind == JsonValueKind.Null,
                     "Guest /api/portal/summary omits chatHub after reset");
+            }
+
+            // 6d. Live HTTP tests: DropFeed config/entries/clear/reset on 7075, 403 on 7076, portal polling & shadow-ban filter.
+            using (var dfGetResp = await http.GetAsync($"http://127.0.0.2:{qPort}/api/drop-feed/config"))
+            {
+                Check((int)dfGetResp.StatusCode == 200, "Admin GET /api/drop-feed/config must return 200");
+                using var dfGetDoc = JsonDocument.Parse(await dfGetResp.Content.ReadAsStringAsync());
+                Check(dfGetDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && !dfGetDoc.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean()
+                    && dfGetDoc.RootElement.GetProperty("catalog").GetProperty("currencies").GetArrayLength() > 0,
+                    "Admin GET /api/drop-feed/config returns ok:true, neutral disabled state, and catalog");
+            }
+            using (var dfPostResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/drop-feed/config",
+                new System.Net.Http.StringContent("""{"enabled":true,"announceInChat":false,"showOnPortal":true,"maxHistoryEntries":120,"includeUniques":true,"maxUniqueTier":1,"includeBossUniques":true,"includeSixLinks":true,"includeAwakenedAndFoil":true,"includeCurrencyAllowlist":["Divine Orb"],"includeCardAllowlist":["The Apothecary"],"includeScarabAllowlist":[],"revealUnidentifiedUniqueName":true}""",
+                    System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)dfPostResp.StatusCode == 200, "Admin POST /api/drop-feed/config must return 200");
+                using var dfPostDoc = JsonDocument.Parse(await dfPostResp.Content.ReadAsStringAsync());
+                Check(dfPostDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && dfPostDoc.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean()
+                    && dfPostDoc.RootElement.GetProperty("config").GetProperty("maxHistoryEntries").GetInt32() == 120,
+                    "Admin POST /api/drop-feed/config enables DropFeed and returns ok:true");
+            }
+            using (var guestDfSumDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary?fixture=actual")))
+            {
+                var dfSum = guestDfSumDoc.RootElement.GetProperty("dropFeed");
+                Check(dfSum.ValueKind == JsonValueKind.Object
+                    && dfSum.GetProperty("enabled").GetBoolean()
+                    && dfSum.GetProperty("showOnPortal").GetBoolean(),
+                    "Guest /api/portal/summary includes dropFeed summary when enabled");
+            }
+            // Feed 1 visible drop + 1 shadow-banned drop and check admin vs portal projections & sinceVersion polling.
+            {
+                var dfLayout = new AreaLayout(1, "MapWorldsStrand", 50, 50, 1, 1, (_, _) => true, []);
+                var dfVisPlayer = new Player(dfLayout, 1, 1) { Instance = new() };
+                dfVisPlayer.Character.Account = "PublicAcc";
+                dfVisPlayer.Character.Name = "PublicHero";
+                dfVisPlayer.Character.League = "Standard";
+                var dfSbPlayer = new Player(dfLayout, 2, 2) { Instance = dfVisPlayer.Instance };
+                dfSbPlayer.Character.Account = "ShadowAcc";
+                dfSbPlayer.Character.Name = "ShadowHero";
+                dfSbPlayer.Character.League = "Standard";
+                qolDropFeed.IsAccountShadowBanned = acc => string.Equals(acc, "ShadowAcc", StringComparison.OrdinalIgnoreCase);
+                var divBase = Program.Items.All.First(b => b.Supported && string.Equals(b.Name, "Divine Orb", StringComparison.OrdinalIgnoreCase));
+                qolDropFeed.OnGroundItemClaiming(dfVisPlayer, new WorldItemObject(1, 1, ItemCatalog.Create(divBase)));
+                qolDropFeed.OnGroundItemClaiming(dfSbPlayer, new WorldItemObject(2, 2, ItemCatalog.Create(divBase)));
+            }
+            using (var admEntriesDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/drop-feed/entries")))
+            {
+                var arr = admEntriesDoc.RootElement.GetProperty("entries").EnumerateArray().ToArray();
+                Check(admEntriesDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && admEntriesDoc.RootElement.GetProperty("changed").GetBoolean()
+                    && arr.Length == 2
+                    && arr.Count(e => e.GetProperty("shadowBanned").GetBoolean()) == 1,
+                    "Admin GET /api/drop-feed/entries returns ok:true with both entries and shadowBanned flag");
+            }
+            long portalDfVersion;
+            using (var guestDfDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/drop-feed")))
+            {
+                var rootEl = guestDfDoc.RootElement;
+                portalDfVersion = rootEl.GetProperty("version").GetInt64();
+                var arr = rootEl.GetProperty("entries").EnumerateArray().ToArray();
+                Check(rootEl.GetProperty("ok").GetBoolean()
+                    && rootEl.GetProperty("enabled").GetBoolean()
+                    && rootEl.GetProperty("showOnPortal").GetBoolean()
+                    && rootEl.GetProperty("changed").GetBoolean()
+                    && arr.Length == 1
+                    && arr[0].GetProperty("character").GetString() == "PublicHero"
+                    && !arr[0].TryGetProperty("account", out _)
+                    && !arr[0].TryGetProperty("shadowBanned", out _),
+                    "Guest GET /api/portal/drop-feed excludes shadow-banned entries and omits private fields");
+            }
+            using (var guestDfUnchangedDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/drop-feed?sinceVersion={portalDfVersion}")))
+            {
+                var rootEl = guestDfUnchangedDoc.RootElement;
+                Check(rootEl.GetProperty("ok").GetBoolean()
+                    && !rootEl.GetProperty("changed").GetBoolean()
+                    && rootEl.GetProperty("entries").GetArrayLength() == 0,
+                    "Guest GET /api/portal/drop-feed?sinceVersion=current returns changed:false and empty entries");
+            }
+            Check((int)(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/drop-feed/config")).StatusCode == 403,
+                "Guest GET /api/drop-feed/config must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/drop-feed/config",
+                new System.Net.Http.StringContent("""{"enabled":false}""", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/drop-feed/config must return 403");
+            Check((int)(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/drop-feed/entries")).StatusCode == 403,
+                "Guest GET /api/drop-feed/entries must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/drop-feed/clear",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/drop-feed/clear must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/drop-feed/reset",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/drop-feed/reset must return 403");
+            using (var dfClearResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/drop-feed/clear",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)dfClearResp.StatusCode == 200, "Admin POST /api/drop-feed/clear must return 200");
+                using var dfClearDoc = JsonDocument.Parse(await dfClearResp.Content.ReadAsStringAsync());
+                Check(dfClearDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && dfClearDoc.RootElement.GetProperty("version").GetInt64() > portalDfVersion,
+                    "Admin POST /api/drop-feed/clear clears history and increments version");
+            }
+            using (var dfResetResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/drop-feed/reset",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)dfResetResp.StatusCode == 200, "Admin POST /api/drop-feed/reset must return 200");
+                using var dfResetDoc = JsonDocument.Parse(await dfResetResp.Content.ReadAsStringAsync());
+                Check(dfResetDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && !dfResetDoc.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean(),
+                    "Admin POST /api/drop-feed/reset restores neutral disabled state");
+            }
+            qolDropFeed.IsAccountShadowBanned = null;
+            using (var guestDfSumOffDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary?fixture=actual")))
+            {
+                Check(guestDfSumOffDoc.RootElement.GetProperty("dropFeed").ValueKind == JsonValueKind.Null,
+                    "Guest /api/portal/summary omits dropFeed after reset");
             }
 
             // Exercise the real unique preset routes and unified config persistence on the disposable listener.

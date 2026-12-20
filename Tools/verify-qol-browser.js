@@ -1554,10 +1554,10 @@ async function main() {
           source: `if (window === top && location.hostname === 'localhost') { localStorage.removeItem('bs_lang'); localStorage.setItem('bs_portal_lang', '${lang}'); localStorage.removeItem('bs_portal_tab'); localStorage.removeItem('bs_portal_subtabs'); }`
         });
         await send('Page.navigate', { url: 'http://localhost:7076/' });
-        await until(`document.querySelectorAll('[data-ptab]').length === 7`, 'guest 7 tabs');
+        await until(`document.querySelectorAll('[data-ptab]').length === 8`, 'guest 8 tabs');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: gId });
 
-        assert.equal(await js(`document.querySelectorAll('[data-ptab]').length`), 7);
+        assert.equal(await js(`document.querySelectorAll('[data-ptab]').length`), 8);
 
         // 2a-pn) Guest Patch Notes journal redesign (compact hero + summary line, sticky filter bar, 2-col feed + TOC, no KPIs/duplicate badges/accordions)
         await until(`document.querySelector('.pn-journal') !== null && document.querySelectorAll('.pn-entry').length === 2`, 'guest patchnotes journal layout');
@@ -1872,6 +1872,13 @@ async function main() {
         })()`);
         assert(contentMeta.selectCount === 2 && contentMeta.allSelectsOk, 'Content readiness <select> elements must not be vertically clipped: ' + JSON.stringify(contentMeta));
         assert(!contentMeta.hasMojibake && !contentMeta.hasRawMdPath, 'Content readiness must not contain Â§ or raw .md# paths');
+
+        // 2g) Guest 8th tab (Drop Feed) mounts cleanly with 0 errors and no horizontal overflow
+        await click('[data-ptab="dropfeed"]');
+        await until(`document.querySelector('.portal-dropfeed .df-portal-card') !== null && document.querySelector('[data-dfp-body] .df-empty, [data-dfp-body] .df-list') !== null`, 'guest dropfeed tab renders');
+        assert(await js(`document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Guest dropfeed horizontal overflow check ' + lang + ' ' + width);
+        await click('[data-ptab="patchnotes"]');
+        await until(`document.querySelector('.pn-journal') !== null`, 'guest returned to patchnotes after dropfeed');
 
         assert(await js(`document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Guest horizontal overflow check ' + lang + ' ' + width);
         console.log('[Chrome QoL]', lang, width + 'x' + height, 'OK');

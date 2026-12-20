@@ -54,6 +54,8 @@ public sealed partial class WebEditorServer
         ["/api/qol/reset"] = ("campaign", "reset"),
         ["/api/chat/config"] = ("chathub", "save"),
         ["/api/chat/reset"] = ("chathub", "reset"),
+        ["/api/drop-feed/config"] = ("dropfeed", "save"),
+        ["/api/drop-feed/reset"] = ("dropfeed", "reset"),
         ["/api/challenges/save"] = ("challenges", "save"),
         ["/api/challenges/reset"] = ("challenges", "reset"),
         ["/api/ladder/save"] = ("ladder", "save"),
@@ -85,6 +87,7 @@ public sealed partial class WebEditorServer
         _campaignEngine?.SyncAll();
         _campaignEngine?.SyncFastCampaign();
         _chatHub?.SyncFromState();
+        _dropFeed?.SyncFromState();
         if (_campaignEngine is not null)
             await _campaignEngine.RefreshOnlinePlayersAsync(progression: true).ConfigureAwait(false);
     }

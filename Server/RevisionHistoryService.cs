@@ -55,6 +55,7 @@ public sealed class RevisionHistoryService
         ("qol", BalanceStudioState.ConvenienceFilePath),
         ("trees", BalanceStudioState.TreesFilePath),
         ("chathub", BalanceStudioState.ChatHubFilePath),
+        ("dropfeed", BalanceStudioState.DropFeedConfigFilePath),
         ("access", AccessControl.AccessFilePath),
     ];
 
@@ -239,6 +240,7 @@ public sealed class RevisionHistoryService
         total += snap.EffectiveConvenience.ActiveCount;
         if (snap.Affliction.Enabled) total++;
         if (snap.EffectiveChatHub.Enabled) total++;
+        if (snap.EffectiveDropFeed.Enabled) total++;
 
         if (access is not null)
         {

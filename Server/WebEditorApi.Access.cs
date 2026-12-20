@@ -141,6 +141,12 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "GET" && path == "/api/portal/drop-feed")
+        {
+            await WriteJsonAsync(ctx, 200, BuildPortalDropFeedPayload(ctx)).ConfigureAwait(false);
+            return true;
+        }
+
         return false;
     }
 
@@ -340,7 +346,11 @@ public sealed partial class WebEditorServer
             return new
             {
                 Portal = new { Title = acc.PortalTitle, Welcome = acc.PortalWelcome },
-                Counts = new { LadderEnabled = snap.Ladder.Enabled }
+                Counts = new
+                {
+                    LadderEnabled = snap.Ladder.Enabled,
+                    DropFeedEnabled = snap.EffectiveDropFeed.Enabled && snap.EffectiveDropFeed.ShowOnPortal,
+                }
             };
 
         // 1. Gems (only modified)
@@ -605,6 +615,8 @@ public sealed partial class WebEditorServer
                 Ladder = ladderChars,
                 LadderOnline = ladderOnline,
                 LadderEnabled = snap.Ladder.Enabled,
+                DropFeedEnabled = snap.EffectiveDropFeed.Enabled && snap.EffectiveDropFeed.ShowOnPortal,
+                DropFeed = snap.EffectiveDropFeed.Enabled ? (_dropFeed?.GetStats(publicOnly: true).TotalEntries ?? 0) : 0,
             },
             Gems = gemsOut,
             Awakened = new
@@ -755,6 +767,21 @@ public sealed partial class WebEditorServer
                 snap.EffectiveChatHub.AllowWhisperAcrossLanguages,
                 snap.EffectiveChatHub.BroadcastJoinNotice,
                 Running = _chatHub?.IsRunning ?? false,
+            } : null,
+            DropFeed = snap.EffectiveDropFeed.Enabled ? new
+            {
+                snap.EffectiveDropFeed.Enabled,
+                snap.EffectiveDropFeed.AnnounceInChat,
+                snap.EffectiveDropFeed.ShowOnPortal,
+                snap.EffectiveDropFeed.IncludeUniques,
+                snap.EffectiveDropFeed.MaxUniqueTier,
+                snap.EffectiveDropFeed.IncludeBossUniques,
+                snap.EffectiveDropFeed.IncludeSixLinks,
+                snap.EffectiveDropFeed.IncludeAwakenedAndFoil,
+                CurrencyCount = snap.EffectiveDropFeed.IncludeCurrencyAllowlist.Count,
+                CardCount = snap.EffectiveDropFeed.IncludeCardAllowlist.Count,
+                ScarabCount = snap.EffectiveDropFeed.IncludeScarabAllowlist.Count,
+                TotalEntries = _dropFeed?.GetStats(publicOnly: true).TotalEntries ?? 0,
             } : null,
         };
         if (snap.Trees is not { IsEmpty: false } trees) return summary;

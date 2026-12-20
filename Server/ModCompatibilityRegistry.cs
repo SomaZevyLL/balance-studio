@@ -20,7 +20,8 @@ public sealed record StudioSubsystemState(
     bool ClassicHarvest = false,
     bool PassiveTrees = false,
     bool AutoLevelGems = false,
-    bool ChatHub = false)
+    bool ChatHub = false,
+    bool DropFeed = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         LootWeights: !snap.Loot.IsEmpty,
@@ -42,7 +43,8 @@ public sealed record StudioSubsystemState(
         ClassicHarvest: snap.Crafting.ClassicHarvest?.Enabled ?? false,
         PassiveTrees: snap.Trees is { IsEmpty: false },
         AutoLevelGems: snap.EffectiveConvenience.AutoLevelGems,
-        ChatHub: snap.EffectiveChatHub.Enabled);
+        ChatHub: snap.EffectiveChatHub.Enabled,
+        DropFeed: snap.EffectiveDropFeed.Enabled);
 
     public bool IsActive(string key) => key switch
     {
@@ -66,6 +68,7 @@ public sealed record StudioSubsystemState(
         "passiveTrees" => PassiveTrees,
         "autoLevelGems" => AutoLevelGems,
         "chatHub" => ChatHub,
+        "dropFeed" => DropFeed,
         _ => false,
     };
 }

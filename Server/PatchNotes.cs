@@ -552,6 +552,30 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 L("Игровой чат (Global / Trade)", "In-Game Chat (Global / Trade)"),
                 $"{L("Выкл.", "Off")} → {chatAfter}", "buff");
         }
+        if (s.EffectiveDropFeed is { Enabled: true } dropFeed)
+        {
+            var dfParts = new List<string>(8);
+            if (dropFeed.AnnounceInChat) dfParts.Add(L("чат игры", "in-game chat"));
+            if (dropFeed.ShowOnPortal) dfParts.Add(L("портал", "portal"));
+            if (dropFeed.IncludeUniques) dfParts.Add(L($"уники T0–T{dropFeed.MaxUniqueTier}", $"uniques T0-T{dropFeed.MaxUniqueTier}"));
+            if (dropFeed.IncludeBossUniques) dfParts.Add(L("босс-уники", "boss uniques"));
+            if (dropFeed.IncludeSixLinks) dfParts.Add("6L");
+            if (dropFeed.IncludeAwakenedAndFoil) dfParts.Add(L("Awakened / Foil", "Awakened / Foil"));
+            if (dropFeed.IncludeCurrencyAllowlist.Count > 0) dfParts.Add(L($"валюта ({dropFeed.IncludeCurrencyAllowlist.Count})", $"currency ({dropFeed.IncludeCurrencyAllowlist.Count})"));
+            if (dropFeed.IncludeCardAllowlist.Count > 0) dfParts.Add(L($"карты ({dropFeed.IncludeCardAllowlist.Count})", $"cards ({dropFeed.IncludeCardAllowlist.Count})"));
+            if (dropFeed.IncludeScarabAllowlist.Count > 0) dfParts.Add(L($"скарабеи ({dropFeed.IncludeScarabAllowlist.Count})", $"scarabs ({dropFeed.IncludeScarabAllowlist.Count})"));
+            string dfAfter = dfParts.Count > 0 ? string.Join(" · ", dfParts) : L("Вкл.", "On");
+            Sections[^1].Entries.Add(new(
+                L("Объявления редкого дропа", "Rare drop announcements"),
+                L("Выкл.", "Off"),
+                dfAfter,
+                "buff",
+                null,
+                L("Лента дропа", "Drop Feed")));
+            AddAdmin("challenges", "challenges", "dropfeed", "chSubBtnDropFeed",
+                L("Лента дропа", "Drop Feed"),
+                $"{L("Выкл.", "Off")} → {dfAfter}", "buff");
+        }
         if (adminItems is not null)
         {
             if (s.Ladder.HideAccounts.Count > 0)

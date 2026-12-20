@@ -34,6 +34,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     AutoLevelGemsEngine? _autoLevelGems;
     ConvenienceService? _convenience;
     ChatHubService? _chatHub;
+    DropFeedService? _dropFeed;
 
     public void Load(IModContext mod)
     {
@@ -184,6 +185,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_accessHooks);
         _accessHooks.Register(id);
 
+        // Subscribe to GameEvents.GroundItemClaiming strictly LAST (after loot, anti-clutter, affix-tier-window,
+        // smart-identify, and telemetry hooks) so DropFeed observes final surviving drops without mutating items.
+        _dropFeed = new DropFeedService(state, lootCatalog, uniqueCatalog, catalog, _chatHub, mod.Log);
+        mod.Lifetime.Own(_dropFeed);
+        _dropFeed.Register(id);
+
         _campaignEngine.RegisterFastCommands(id, access);
         RegisterCommands(id, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, choices);
 
@@ -201,7 +208,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         if (choices.WebEditorEnabled)
         {
-            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log);
+            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log);
             mod.Lifetime.Own(_server);
             _server.Builder = builder;
             _server.Start(mod.Lifetime.Stopping);
@@ -257,7 +264,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             var item = catalog.CreateGemItem(chosen, level, quality);
             var pos = player.Layout.Near(Program.PlayerOf(player).Position);
             var ground = new WorldItemObject(pos.X, pos.Y, item);
-            uint objId = player.Instance.Ground.Add(ground, player);
+            uint objId;
+            using (DropFeedService.Suppress())
+                objId = player.Instance.Ground.Add(ground, player);
             await Game.SendGroundItem(player, objId, ground, $"/bs_gem {chosen.Name}", justDropped: true);
 
             string extra = matches.Count > 1 ? $" (+{matches.Count - 1} other matches)" : "";
@@ -299,7 +308,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
             var pos = player.Layout.Near(Program.PlayerOf(player).Position);
             var ground = new WorldItemObject(pos.X, pos.Y, item);
-            uint objId = player.Instance.Ground.Add(ground, player);
+            uint objId;
+            using (DropFeedService.Suppress())
+                objId = player.Instance.Ground.Add(ground, player);
             await Game.SendGroundItem(player, objId, ground, $"/bs_unique {chosen.Name}", justDropped: true);
             await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {chosen.Name} ({chosen.BaseName})");
         });
@@ -317,7 +328,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
             var pos = player.Layout.Near(Program.PlayerOf(player).Position);
             var ground = new WorldItemObject(pos.X, pos.Y, item);
-            uint objId = player.Instance.Ground.Add(ground, player);
+            uint objId;
+            using (DropFeedService.Suppress())
+                objId = player.Instance.Ground.Add(ground, player);
             await Game.SendGroundItem(player, objId, ground, $"/bs_idol {label}", justDropped: true);
             await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {label}");
         });
@@ -890,6 +903,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     {
         _server?.Dispose();
         _server = null;
+        _dropFeed?.Dispose();
+        _dropFeed = null;
         _accessHooks?.Dispose();
         _accessHooks = null;
         _chatHub?.Dispose();

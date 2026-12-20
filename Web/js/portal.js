@@ -21,6 +21,7 @@
       tabDifficulty: 'Сложность', tabCampaign: 'Кампания', tabCore: 'Совместимость', cDefault: 'Доступно по умолчанию', cProgress: 'Прогресс коллекции',
       tabChallenges: 'Достижения',
       tabLadder: 'Ладдер',
+      tabDropFeed: 'Лента дропа',
       ldDisabled: 'Ладдер сейчас отключён на сервере.',
       ldKpiPlayers: 'Персонажей',
       ldKpiOnline: 'Онлайн сейчас',
@@ -270,6 +271,7 @@
       tabDifficulty: 'Difficulty', tabCampaign: 'Campaign', tabCore: 'Compatibility', cDefault: 'Available by default', cProgress: 'Collection progress',
       tabChallenges: 'Challenges',
       tabLadder: 'Ladder',
+      tabDropFeed: 'Drop Feed',
       ldDisabled: 'Ladder is currently disabled on this server.',
       ldKpiPlayers: 'Characters',
       ldKpiOnline: 'Online Now',
@@ -600,6 +602,7 @@
       ['filter', language === 'ru' ? 'Фильтр лута' : 'Loot Filter'],
       ...typeof labyrinthMap === 'function' ? [['labyrinth', language === 'ru' ? 'Карта лабиринта' : 'Labyrinth Map']] : [],
       ['trees', language === 'ru' ? 'Деревья' : 'Trees'],
+      ['dropfeed', d.tabDropFeed],
     ];
   }
 
@@ -703,7 +706,7 @@
   function viewRequest(tab, signal) {
     async function request(url, options = {}) {
       const read = (options.method || 'GET').toUpperCase() === 'GET';
-      const cacheable = read && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder');
+      const cacheable = read && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder') && !url.startsWith('/api/portal/drop-feed');
       async function load() {
         try {
           const collection = url.startsWith('/api/portal/cosmetics/tracker?view=collection');
@@ -769,6 +772,8 @@
     if (activeTab === 'cosmetics') return mountCollection(request, signal);
     if (activeTab === 'patchnotes') return patchNotes.mount($('pContent'), lang, true, showToast, request, null, signal);
     if (activeTab === 'core') return corePanel($('pContent'), lang, request, signal);
+    if (activeTab === 'dropfeed' && typeof mountDropFeedPortal === 'function')
+      return mountDropFeedPortal($('pContent'), { lang, request, signal, esc, ico, tr });
     let html = '';
     if (activeTab === 'challenges') html = renderChallengesPortal();
     else if (activeTab === 'ladder') html = renderLadderPortal();
