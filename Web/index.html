@@ -58,7 +58,7 @@
 
 <dialog id="studioJump" aria-labelledby="jumpTitle">
   <div class="jump-head"><strong id="jumpTitle"></strong><button class="btn" id="jumpClose">Esc</button></div>
-  <input id="jumpQuery" type="text" autocomplete="off" autofocus role="combobox" aria-controls="jumpList" aria-expanded="true" aria-autocomplete="list">
+  <input id="jumpQuery" type="text" maxlength="160" autocomplete="off" autofocus role="combobox" aria-controls="jumpList" aria-expanded="true" aria-autocomplete="list">
   <div id="jumpList" role="listbox"></div>
   <div class="jump-foot"><span id="jumpKeys"></span><output id="jumpHealth"></output></div>
 </dialog>
@@ -3959,6 +3959,7 @@
 <script src="/js/filter.js"></script>
 <script src="/js/app.js"></script>
 <script src="/js/tab-trees.js"></script>
+<script src="/js/quick-search.js"></script>
 <script src="/js/navigation.js"></script>
 <script src="/js/tab-gems.js"></script>
 <script src="/js/tab-uniques.js"></script>

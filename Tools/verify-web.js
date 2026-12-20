@@ -70,6 +70,82 @@ for (const [file, body] of scripts) {
     if (dict.ru && dict.en) compareTranslations(m[1], dict.ru, dict.en);
   }
 }
+// Exercise the same catalog and ranking functions as the browser, without loading game data.
+const searchContext = {
+  ...dictionaries, leaguesData: null, lang: 'ru', $: () => null,
+  MutationObserver: class { observe() {} takeRecords() { return []; } },
+  document: {
+    querySelector: () => null,
+    querySelectorAll: selector => selector === '#studioHeader .tab'
+      ? [...html.matchAll(/data-tab="(\w+)" id="(\w+)"/g)].map(([,tab,id]) => ({ id, dataset: { tab } })) : []
+  }
+};
+const jump = vm.runInNewContext(scripts.get('js/quick-search.js') + '\nquickSearch', searchContext);
+// Every dictionary referenced by quick-search.js must be globally reachable in a real browser (top-level or window.X).
+{
+  const qsDicts = scripts.get('js/quick-search.js').match(/for \(const dict of \[([\s\S]*?)\]\)/)?.[1]?.split(',').map(s => s.trim()).filter(Boolean) || [];
+  check(qsDicts.length >= 20, 'quick-search.js translateLabels dictionary list');
+  const globalCtx = vm.createContext({ window: {}, console });
+  for (const [file, body] of scripts) {
+    // Verify top-level declarations without executing DOM wiring by tracking declarations outside IIFEs or window.<name> exports.
+    for (const name of qsDicts) {
+      if (body.includes('window.' + name + ' = ' + name)) globalCtx.window[name] = true;
+    }
+  }
+  const topLevelDecls = new Set();
+  for (const [, body] of scripts) {
+    let depth = 0;
+    for (const line of body.split(/\r?\n/)) {
+      const m = line.match(/^(?:const|let|var)\s+(\w+)\b/);
+      if (m && depth === 0) topLevelDecls.add(m[1]);
+      const stripped = line.replace(/\/\/.*$/, '').replace(/'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"/g, '');
+      for (const ch of stripped) { if (ch === '{') depth++; else if (ch === '}') depth--; }
+    }
+  }
+  for (const name of qsDicts) {
+    check(topLevelDecls.has(name) || globalCtx.window[name], 'quick-search.js dictionary not globally exposed: ' + name);
+  }
+}
+const groupSource = read('../Server/LeagueStatCatalog.cs');
+const seenTargets = new Set();
+for (const [route,selector,ru,en,dr,de] of jump.catalog) {
+  compareTranslations('Search ' + selector, [ru,dr], [en,de]);
+  check(!seenTargets.has(selector), 'Duplicate destination ' + selector);
+  seenTargets.add(selector);
+  const [tab,view,sub,tree] = route.split('/');
+  const page = route === '!' ? html.split('<main')[0] : html.split('data-page="' + tab + '"')[1]?.split('data-page=')[0];
+  check(page && (!view || page.includes('data-view="' + view + '"')) &&
+    (!sub || page.includes('id="' + sub + '"')) && (!tree || source.includes('data-tree="' + tree + '"')), 'Search route ' + route);
+  const group = selector.match(/^\[data-lg-group=(\w+)\]$/);
+  if (group) {
+    const category = {lgSubBtnMapsCore:'maps_core', lgSubBtnLeagues:'leagues', lgSubBtnEndgame:'endgame'}[sub];
+    check(groupSource.includes('new("' + group[1] + '", "' + category + '"') &&
+      scripts.get('js/tab-leagues.js').includes('data-lg-group='), 'League destination ' + selector);
+  } else if (selector.startsWith('#')) {
+    const id = selector.slice(1);
+    check(page?.includes('id="' + id + '"') || dynamic.has(id) || source.includes("dcSliderField('" + id + "'"), 'Search destination ' + selector);
+  } else {
+    const file = { trees: 'trees-canvas', core: 'tab-core', builder: 'tab-builder' }[tab];
+    const token = selector.slice(1).replace(']', '').replace(/=(\w+)/, '="$1"');
+    check((scripts.get('js/' + file + '.js') + scripts.get('js/tab-trees.js')).includes(token), 'Dynamic search destination ' + selector);
+  }
+}
+for (const language of ['ru','en']) {
+  searchContext.lang = language;
+  const items = jump.build();
+  check(jump.results(items, 'ufv,f')[0]?.item.tab === 'gamba', 'Gamba layout');
+  check(items.filter(x => x.kind === 'tab').length === 16, 'Search tab count');
+  for (const [q,target] of Object.entries({
+    pity:'#bossEditor', gbnb:'#bossEditor', 'зшен':'#bossEditor', 'босс гарант':'#bossEditor',
+    'автокамни':'#qolAutoLevelGems', fdnjrfvyb:'#qolAutoLevelGems', 'камни авто':'#qolAutoLevelGems',
+    xfn:'#chatHubCard', 'валюта стак':'#lootFullStackCard', 'жатва':'#cHarvestEnabled', 'рфкмуые':'#cHarvestEnabled',
+    'crfhf,t':'#tierCardScarab', 'cvernb':'#drEnabled', cvthnb:'#drEnabled', 'lthmdz':'[data-tree=character]',
+    lthtdmz:'[data-tree=character]', lhjg:'#lootGlobalCard', ken:'#lootGlobalCard', rfvyb:'#gemSearch'
+  })) {
+    const first = jump.results(items,q)[0]?.item.selector;
+    check(first === target, 'Search ' + language + ' ' + q + ' returned ' + first + ', expected ' + target);
+  }
+}
 // Catalog keys are English in the data file. Check the Russian translation for every live type and source.
 const cosmetics = JSON.parse(fs.readFileSync(path.join(web, '..', 'Data', 'cosmetics.json'), 'utf8').replace(/^\uFEFF/, ''));
 const catalogRu = vm.runInNewContext('(' + scripts.get('js/cosmetics-ru.js')
@@ -187,11 +263,11 @@ for (const language of ['ru','en']) {
   check(menu[5][1] === (language === 'ru' ? 'Карта лабиринта' : 'Labyrinth Map') &&
     dictionaries.I18N[language].tabBuilder === (language === 'ru' ? 'Конструктор предметов' : 'Item Builder') &&
     !source.includes('/api/labyrinth') && !portal.includes('/api/builder') && !read('portal.html').includes('tab-builder') &&
-    read('portal.html').includes('/js/labyrinth.js') && scripts.get('js/navigation.js').includes('items = tabs().map'),
+    read('portal.html').includes('/js/labyrinth.js') && scripts.get('js/quick-search.js').includes("querySelectorAll('#studioHeader .tab')"),
     'Separated tools and Ctrl+K ' + language);
   check(menu[4][1] === (language === 'ru' ? 'Фильтр лута' : 'Loot Filter') &&
     html.includes('/js/filter.js') && source.includes("filterStudio($('panelLootFilter')") && read('portal.html').includes('/js/filter.js') &&
-    scripts.get('js/navigation.js').includes('items = tabs().map') && portal.includes("activeTab === 'filter'"), 'Filter Ctrl+K ' + language);
+    scripts.get('js/quick-search.js').includes("querySelectorAll('#studioHeader .tab')") && portal.includes("activeTab === 'filter'"), 'Filter Ctrl+K ' + language);
   check(menu[3][1] === (language === 'ru' ? 'Косметика и питомцы' : 'Cosmetics & Pets') &&
     portal.includes('const targets = portalTabs(lang).map') && portal.includes("id === 'cosmetics' ? ' MTX'") &&
     portal.includes("activeTab === 'cosmetics') return mountCollection(request, signal)"), 'Guest MTX shortcut ' + language);
@@ -235,7 +311,7 @@ if (shortcut) {
 check((source.match(/\bfetch\s*\(/g) || []).length === 1, 'All studio requests must use apiRequest');
 check(!/<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i.test(html), 'Unexpected external dependency');
 {
-  check(scripts.get('js/navigation.js').includes('/bs_stats'), 'Global stats shortcut');
+  check(scripts.get('js/quick-search.js').includes('/bs_stats'), 'Global stats shortcut');
   check(ids.has('chSubBtnStats') && html.includes('data-sub="stats"'), 'Statistics subtab');
   check(read('portal.html').includes('/js/character-stats.js') &&
     read('js/portal.js').includes('characterStatsHtml(ladderInspectData.stats'), 'Guest statistics');
@@ -461,7 +537,7 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   check(okCtx.window.bsStorage.getSubtab('bs_admin_subtabs', 'trees') === 'atlas' &&
     okCtx.window.bsStorage.getSubtab('bs_portal_subtabs', 'trees') === 'character', 'Separate tree routes');
   check(trees.includes('data-sub="breach"') && trees.includes('data-tree="breach"') &&
-    scripts.get('js/tab-trees.js').includes("'breach/save'") && scripts.get('js/navigation.js').includes("'breach'"),
+    scripts.get('js/tab-trees.js').includes("'breach/save'") && scripts.get('js/quick-search.js').includes('trees///breach'),
     'Breach shares tree navigation and editor');
   for (const tree of ['atlas', 'breach']) for (const [query, hash] of [['?tab=trees&sub=' + tree, ''], ['', '#trees/' + tree]]) {
     const route = makeStorageCtx(okStore, query, hash).ctx.window.bsStorage.parseUrlRoute();

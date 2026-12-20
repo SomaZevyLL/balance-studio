@@ -1073,6 +1073,7 @@ function wireCosmeticsEvents() {
   };
 }
 
+window.COSM_I18N = COSM_I18N;
 window.loadCosmetics = loadCosmetics;
 window.applyLangCosmetics = applyLangCosmetics;
 window.wireCosmeticsEvents = wireCosmeticsEvents;

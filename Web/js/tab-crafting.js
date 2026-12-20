@@ -1781,6 +1781,7 @@ function renderCraftSimResults(data) {
     </div>`;
 }
 
+window.CRAFT_I18N = CRAFT_I18N;
 window.loadCrafting = loadCrafting;
 window.applyLangCrafting = applyLangCrafting;
 window.wireCraftingEvents = wireCraftingEvents;

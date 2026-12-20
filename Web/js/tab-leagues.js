@@ -317,7 +317,7 @@ function renderLeaguesSubtabCards(subtab, containerId, applyFilter) {
       </div>`;
     }).join('');
 
-    cardsHtml.push(`<section class="card lg-card${changedCount ? ' is-changed' : ''}">
+    cardsHtml.push(`<section data-lg-group="${esc(grp.id)}" class="card lg-card${changedCount ? ' is-changed' : ''}">
       <div class="lg-card-heading">
         <div class="lg-card-head-main">
           <span class="lg-group-ico" aria-hidden="true">${leagueGroupIcon(grp.id)}</span>

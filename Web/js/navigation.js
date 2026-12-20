@@ -28,7 +28,6 @@ const studioNav = (() => {
   const active = () => document.querySelector('#studioHeader .tab.active');
   const tr = (ru, en) => lang === 'ru' ? ru : en;
   const draft = () => tr('Не сохранено', 'Unsaved');
-  let items = [], matches = [], index = 0;
 
   const views = () => [...document.querySelectorAll('.view-btn')];
   const currentView = () => document.querySelector('main > section:not(.hidden) .view-btn.active')?.dataset.open || active()?.dataset.tab;
@@ -279,9 +278,9 @@ const studioNav = (() => {
       label(button);
     }
     tabs().forEach(label);
-    $('studioFindLabel').textContent = tr('Быстрый переход', 'Quick jump');
+    $('studioFindLabel').textContent = tr('Поиск функций и настроек…', 'Search features & settings…');
     $('jumpTitle').textContent = $('studioFindLabel').textContent;
-    $('jumpQuery').placeholder = tr('Вкладка или раздел текущей страницы…', 'Tab or section on this page…');
+    $('jumpQuery').placeholder = tr('Например, автокамни, пити или чат', 'Try auto gems, pity or chat');
     $('jumpQuery').setAttribute('aria-label', $('jumpQuery').placeholder);
     $('jumpKeys').textContent = tr('↑ ↓ выбор · Enter открыть', '↑ ↓ select · Enter open');
     $('langBtn').title = tr('Переключить на английский', 'Switch to Russian');
@@ -308,110 +307,8 @@ const studioNav = (() => {
 
   function open() {
     if ($('studioJump').open || document.querySelector('.modal-backdrop:not(.hidden), .auth-overlay:not(.hidden)')) return;
-    const page = document.querySelector('main > section:not(.hidden)');
-    items = tabs().map(button => {
-      const key = button.id.replace('tabBtn', 'tab');
-      return {
-        title: tabText(button),
-        alias: key === 'tabCore'
-          ? [CORE_I18N.ru.title, CORE_I18N.en.title, CORE_I18N.ru.content, CORE_I18N.en.content].join(' ')
-          : I18N[lang === 'ru' ? 'en' : 'ru'][key],
-        hint: button.classList.contains('has-draft') ? draft()
-          : button === active() ? tr('Открыта', 'Current') : tr('Вкладка', 'Tab'),
-        action: () => { button.focus({ preventScroll: true }); button.click(); }
-      };
-    });
-    for (const button of views()) {
-      const group = button.closest('section').dataset.page;
-      const parent = tabs().find(b => b.dataset.tab === group);
-      const other = I18N[lang === 'ru' ? 'en' : 'ru'];
-      items.push({
-        title: button.textContent,
-        alias: [button.dataset.open === 'affliction' ? 'wildwood charms чармы TWWT That Which Was Taken afflictionrelics' : '', other[button.dataset.label], tabText(parent), other[parent.id.replace('tabBtn', 'tab')]].join(' '),
-        hint: button.classList.contains('has-draft') ? draft() : tabText(parent),
-        action() { button.click(); button.focus({ preventScroll: true }); }
-      });
-    }
-    for (const tree of ['character', 'atlas', 'breach']) {
-      items.push({
-        title: TREE_I18N[lang][tree], hint: T().tabTrees,
-        alias: TREE_I18N[lang === 'ru' ? 'en' : 'ru'][tree],
-        action: () => switchTab('trees', undefined, { tree })
-      });
-    }
-    for (const key of ['Ladder', 'Stats']) {
-      const button = $('chSubBtn' + key);
-      items.push({
-        title: chT()['sub' + key],
-        alias: CH_T[lang === 'ru' ? 'en' : 'ru']['sub' + key] + (key === 'Stats' ? ' /bs_stats' : ''),
-        hint: tabText($('tabBtnChallenges')),
-        action() { switchTab('challenges'); button.click(); }
-      });
-    }
-    for (const el of page.querySelectorAll('.bs-subtabs button:not(#chSubBtnStats):not(#chSubBtnLadder), button.subtab, h3, h4, [data-lgkey]')) {
-      const title = el.getAttribute('aria-label') || el.innerText.trim();
-      if (!el.offsetWidth || !title) continue;
-      const sub = el.matches('button');
-      items.push({
-        title, hint: active().textContent,
-        action() {
-          if (sub) { el.click(); window.scrollTo(0, 0); }
-          else {
-            if (!el.matches('input')) el.tabIndex = -1;
-            window.scrollBy(0, el.getBoundingClientRect().top - $('studioHeader').offsetHeight - 22);
-          }
-          el.focus({ preventScroll: true });
-        }
-      });
-    }
-    $('jumpQuery').value = '';
     health();
-    $('studioJump').showModal();
-    filter();
-  }
-
-  function select(next) {
-    const list = $('jumpList');
-    list.children[index]?.setAttribute('aria-selected', 'false');
-    index = next;
-    const option = list.children[index];
-    option.setAttribute('aria-selected', 'true');
-    option.scrollIntoView({ block: 'nearest' });
-    $('jumpQuery').setAttribute('aria-activedescendant', option.id);
-  }
-
-  function filter() {
-    const words = $('jumpQuery').value.toLowerCase().trim().split(/\s+/);
-    matches = items.filter(item => {
-      const text = [item.title, item.alias, item.hint === draft() ? item.hint : ''].join(' ').toLowerCase();
-      return words.every(word => text.includes(word));
-    });
-    const list = $('jumpList');
-    list.replaceChildren();
-    $('jumpQuery').removeAttribute('aria-activedescendant');
-    if (!matches.length) {
-      list.textContent = tr('Ничего не найдено', 'No matches');
-      return;
-    }
-    matches.forEach((item, i) => {
-      const row = document.createElement('div');
-      row.id = 'jumpOption' + i;
-      row.setAttribute('role', 'option');
-      row.textContent = item.title;
-      const hint = document.createElement('small');
-      hint.textContent = item.hint;
-      row.append(hint);
-      row.onclick = () => choose(i);
-      list.append(row);
-    });
-    select(0);
-  }
-
-  function choose(i) {
-    const item = matches[i];
-    if (!item) return;
-    $('studioJump').close();
-    item.action();
+    quickSearch.open();
   }
 
   function init() {
@@ -419,22 +316,13 @@ const studioNav = (() => {
     performance.setResourceTimingBufferSize?.(2000);
     $('studioFind').onclick = open;
     $('jumpClose').onclick = () => $('studioJump').close();
-    $('studioJump').onclose = () => {
-      if ($('studioJump').open) return;
-      matches = [];
-      items = [];
-      $('jumpList').replaceChildren();
-    };
-    $('jumpQuery').oninput = filter;
-    $('jumpQuery').onkeydown = e => {
-      if (e.isComposing || !matches.length) return;
-      if (e.key === 'Enter') { e.preventDefault(); choose(index); }
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        e.preventDefault();
-        select((index + (e.key === 'ArrowUp' ? -1 : 1) + matches.length) % matches.length);
-      }
-    };
     document.addEventListener('keydown', e => {
+      if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.defaultPrevented &&
+          !e.target.closest?.('input,textarea,select,[contenteditable]') && active()?.dataset.tab !== 'trees' &&
+          !document.querySelector('dialog[open]')) {
+        e.preventDefault();
+        open();
+      }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyK') {
         e.preventDefault();
         open();

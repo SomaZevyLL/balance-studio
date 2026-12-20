@@ -1946,6 +1946,60 @@ async function main() {
         await until("!document.querySelector('#bossEditor [data-enable]').checked && !document.querySelector('#bossList [aria-pressed=true] .mod-tag')", 'reset boss');
         await click('#lSubCategories');
         await until("document.querySelector('#lootSubBosses.hidden')");
+        // Run after the editing scenarios so navigation cannot alter their saved defaults.
+        const openJump = async () => {
+          await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: 'KeyK', key: 'k', modifiers: 2 });
+          await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'KeyK', key: 'k' });
+          await until("document.querySelector('#studioJump[open] #jumpList [role=option]')", 'Ctrl+K results');
+          assert(await js("document.querySelector('#jumpList').innerText.includes(" +
+            JSON.stringify(lang === 'ru' ? 'Популярные функции' : 'Popular Features') + ")"), 'Popular features');
+        };
+        const enterJump = async (query, expected) => {
+          await setVal('#jumpQuery', query);
+          await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13 });
+          await send('Input.dispatchKeyEvent', { type: 'keyUp', code: 'Enter', key: 'Enter', windowsVirtualKeyCode: 13 });
+          await until("!document.querySelector('#studioJump').open && " + expected, 'Jump to ' + query);
+        };
+        for (const density of ['Normal','Compact']) {
+          await click('#btnDensity' + density);
+          await click('#tabBtnGems');
+          await openJump();
+          const coverage = await js(`(() => {
+            const items = quickSearch.build();
+            const invalid = quickSearch.catalog.filter(([route,selector]) => {
+              const [tab,view,sub] = route.split('/');
+              const target = document.querySelector(selector);
+              if (tab === '!') return !target || typeof target.click !== 'function';
+              const page = document.querySelector('[data-page="' + tab + '"]');
+              if (!page || (sub && !page.contains(document.getElementById(sub)))) return true;
+              const scope = view ? page.querySelector('[data-view="' + view + '"]') : page;
+              // Lazy selectors are checked against their renderers in verify-web.
+              return !scope || (target && !scope.contains(target));
+            });
+            return { invalid, catalog: quickSearch.catalog.length, dom: items.filter(i => i.kind === 'dom').length,
+              sections: items.filter(i => i.kind === 'tab').length };
+          })()`);
+          assert.deepEqual(coverage.invalid, []);
+          assert.equal(coverage.sections, 16);
+          assert(coverage.dom > 0);
+          console.log('[Chrome Search]', lang, width, density, JSON.stringify(coverage));
+          for (const [query,pattern] of [['автокамни',/Автоповышение|Auto-Level/], ['pity',/Pity/],
+              ['gbnb',/Pity/], ['xfn',/Игровой чат|Game chat/], ['жатва',/Классический крафт|Classic Harvest/]]) {
+            await setVal('#jumpQuery', query);
+            assert.match(await js("document.querySelector('#jumpList [aria-selected=true]').innerText"), pattern, query);
+            if (lang === 'en') assert(!await js("/[а-яё]/i.test(document.querySelector('#jumpList').innerText)"), query);
+          }
+          await enterJump('gbnb', "document.querySelector('#tabBtnLoot.active') && document.querySelector('#lSubBosses.active') && document.querySelector('#bossEditor.bs-search-highlight')?.offsetWidth > 0");
+          await openJump();
+          await enterJump('xfn', "document.querySelector('#tabBtnAccess.active') && document.querySelector('#aSubBtnFirewall.active') && document.querySelector('#chatHubCard.bs-search-highlight')?.offsetWidth > 0");
+          await openJump();
+          await enterJump('автокамни', "document.querySelector('#tabBtnCampaign.active') && document.querySelector('#dcSubBtnCampaign.active') && document.querySelector('#qolAutoLevelGems.bs-search-highlight')?.offsetWidth > 0");
+          await openJump();
+          await click('#jumpList .jump-group button');
+          assert.equal(await js("window.bsStorage.get('bs_admin_search_recent')"), null);
+          await click('#jumpClose');
+        }
+        await click('#btnDensityNormal');
         console.log('[Chrome BossLoot]', lang, width + 'x' + height, 'normal/compact OK');
         console.log('[Chrome QoL]', lang, width + 'x' + height, 'OK');
       }
