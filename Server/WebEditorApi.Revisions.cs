@@ -8,6 +8,7 @@ public sealed partial class WebEditorServer
 
     static readonly Dictionary<string, (string Section, string Reason)> ConfigMutationRoutes = new(StringComparer.Ordinal)
     {
+        ["/api/trees/breach/save"] = ("trees", "breach_save"),
         ["/api/trees/node/save"] = ("trees", "node_save"),
         ["/api/trees/node/reset"] = ("trees", "node_reset"),
         ["/api/trees/mastery/save"] = ("trees", "mastery_save"),

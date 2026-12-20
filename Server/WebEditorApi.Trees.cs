@@ -34,19 +34,33 @@ public sealed partial class WebEditorServer
         if (path == "/api/trees/graph")
         {
             var tree = ctx.Request.QueryString["tree"];
-            if (tree is not ("character" or "atlas"))
+            if (tree is not ("character" or "atlas" or "breach"))
             {
-                await TreeError(ctx, 400, "invalid_tree", "Укажите дерево персонажа или Атласа", "Specify character or atlas");
+                await TreeError(ctx, 400, "invalid_tree", "Укажите дерево персонажа, Атласа или Брича", "Specify character, atlas or breach");
                 return true;
             }
             var catalog = PassiveTreesCatalogBridge.Shared;
-            var graph = tree == "character" ? catalog.Character : catalog.Atlas;
+            var graph = catalog.For(tree);
             await WriteResponseAsync(ctx, 200, "application/json; charset=utf-8", graph.Json);
         }
         else
         {
             var config = _state.Current.EffectiveTrees;
-            await WriteJsonAsync(ctx, 200, new { ok = true, config, vanilla = TreeVanilla(config), formatted = TreeFormatted(config) });
+            var breach = config.Breach;
+            var graph = PassiveTreesCatalogBridge.Shared.Breach;
+            var vanilla = TreeVanilla(config);
+            await WriteJsonAsync(ctx, 200, new
+            {
+                ok = true, config, vanilla, formatted = TreeFormatted(config),
+                breach = new
+                {
+                    breachConfig = breach, breachNodes = breach.NodeOverrides,
+                    breachVanilla = breach.NodeOverrides.Keys.ToDictionary(id => id, id => graph.ById[id].VanillaStats),
+                    enablers = PassiveTreesCatalogBridge.Shared.Enablers, breachBranches = graph.Branches, activeEdits = breach.Count,
+                    serverClamps = new { luckyRolls = 5, divineRolls = 10, mutationChance = .95,
+                        mutatedCurrency = .65, luckySockets = 80, itemLevel = 86 }
+                }
+            });
         }
         return true;
     }
@@ -56,6 +70,7 @@ public sealed partial class WebEditorServer
         var catalog = PassiveTreesCatalogBridge.Shared;
         return new
         {
+            breachNodes = config.Breach.NodeOverrides.Keys.ToDictionary(id => id, id => catalog.Breach.ById[id].VanillaStats),
             characterNodes = config.CharacterNodes.Keys.ToDictionary(id => id, id => catalog.Character.ById[id].VanillaStats),
             masteryEffects = config.MasteryEffects.Keys.ToDictionary(id => id, id => catalog.Character.ByHash[id].VanillaStats),
             atlasNodes = config.AtlasNodes.Keys.ToDictionary(id => id, id => catalog.Atlas.ById[id].VanillaStats)
@@ -67,6 +82,11 @@ public sealed partial class WebEditorServer
         var catalog = PassiveTreesCatalogBridge.Shared;
         return new
         {
+            breachNodes = catalog.Breach.ById.Values
+                .Where(n => config.Breach.GlobalNodePowerMultiplier != 1 || config.Breach.NodeOverrides.ContainsKey(n.GraphId))
+                .ToDictionary(n => n.GraphId, n => catalog.FormatStats(config.Breach.NodeOverrides.TryGetValue(n.GraphId, out var edit)
+                    ? edit.Stats : n.VanillaStats.Select(s => new PassiveStatEntry(s.StatId,
+                        BreachTreeConfig.Scale(s.Key, s.Value, config.Breach.GlobalNodePowerMultiplier))).ToList())),
             characterNodes = config.CharacterNodes.ToDictionary(p => p.Key, p => catalog.FormatStats(p.Value.Stats)),
             masteryEffects = config.MasteryEffects.ToDictionary(p => p.Key, p => catalog.FormatStats(p.Value.Stats)),
             atlasNodes = config.AtlasNodes.ToDictionary(p => p.Key, p => catalog.FormatStats(p.Value.Stats))
@@ -146,6 +166,20 @@ public sealed partial class WebEditorServer
             await WriteJsonAsync(ctx, 200, new { ok = true, stats = catalog.SearchStats(query["q"], limit) });
             return;
         }
+        if (method == "POST" && path == "/api/trees/breach/save")
+        {
+            BreachTreeConfig? settings;
+            try { settings = await ReadJsonAsync<BreachTreeConfig>(ctx); }
+            catch (JsonException) { settings = null; }
+            if (settings == null || settings.BranchPointCaps?.Keys.Any(k => k is < 0 or > 3) == true)
+            {
+                await TreeError(ctx, 400, "invalid_breach", "Проверьте настройки Брича", "Check Breach settings");
+                return;
+            }
+            _state.UpdateTrees(c => c with { Breach = settings with { NodeOverrides = c.Breach.NodeOverrides } });
+            await WriteJsonAsync(ctx, 200, new { ok = true, version = _state.Version, config = _state.Current.EffectiveTrees });
+            return;
+        }
         if (method != "POST" || path is not ("/api/trees/node/save" or "/api/trees/node/reset" or
             "/api/trees/mastery/save" or "/api/trees/mastery/reset" or "/api/trees/reset"))
         {
@@ -158,7 +192,7 @@ public sealed partial class WebEditorServer
         catch (JsonException) { request = null; }
         bool mastery = path.StartsWith("/api/trees/mastery/", StringComparison.Ordinal);
         bool clear = path == "/api/trees/reset";
-        if (request is null || !mastery && request.Tree is not ("character" or "atlas") && !(clear && request.Tree == "all"))
+        if (request is null || !mastery && request.Tree is not ("character" or "atlas" or "breach") && !(clear && request.Tree == "all"))
         {
             await TreeError(ctx, 400, "invalid_request", "Проверьте JSON и тип дерева", "Check JSON and tree type");
             return;
@@ -167,7 +201,7 @@ public sealed partial class WebEditorServer
         int id = request.GraphId ?? -1;
         uint hash = request.Hash ?? uint.MaxValue;
         if (!clear && (mastery ? !catalog.Character.ByHash.ContainsKey(hash) :
-            !(atlas ? catalog.Atlas : catalog.Character).ById.ContainsKey(id)))
+            !catalog.For(request.Tree!).ById.ContainsKey(id)))
         {
             await TreeError(ctx, 400, "unknown_target", "Неизвестный узел или эффект", "Unknown node or effect");
             return;
@@ -202,10 +236,13 @@ public sealed partial class WebEditorServer
             if (clear) return request.Tree switch
             {
                 "all" => new(),
+                "breach" => config with { Breach = new() },
                 "character" => config with { CharacterNodes = [], MasteryEffects = [] },
                 _ => config with { AtlasNodes = [] }
             };
             if (mastery) return config with { MasteryEffects = Change(config.MasteryEffects, hash) };
+            if (request.Tree == "breach")
+                return config with { Breach = config.Breach with { NodeOverrides = Change(config.Breach.NodeOverrides, id) } };
             return atlas ? config with { AtlasNodes = Change(config.AtlasNodes, id) }
                 : config with { CharacterNodes = Change(config.CharacterNodes, id) };
         });

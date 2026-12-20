@@ -1118,7 +1118,7 @@ function highlightTargetElement(el) {
 async function navigateToChange(item) {
   closeChangeNavigator();
   if (item.tab === 'trees') {
-    switchTab('trees', undefined, { tree: item.view === 'atlas' ? 'atlas' : 'character', target: item });
+    switchTab('trees', undefined, { tree: ['atlas', 'breach'].includes(item.view) ? item.view : 'character', target: item.targetKey ? item : undefined });
     return;
   }
   const targetView = item.view || item.tab;

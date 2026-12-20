@@ -16,6 +16,9 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
   const mastery = graph.nodes.find(n => n.kind === 'mastery' && graph.masteryEffects.some(e => e.groupIds.includes(n.masteryGroup)));
   assert(mastery, JSON.stringify(graph.nodes.find(n => n.kind === 'mastery')));
   const atlas = await (await fetch('http://127.0.0.2:' + basePort + '/api/trees/graph?tree=atlas')).json();
+  const breach = await (await fetch('http://127.0.0.2:' + basePort + '/api/trees/graph?tree=breach')).json();
+  assert.equal(breach.nodes.length, 98);
+  const breachNode = breach.nodes.find(n => n.vanillaStats.length === 1 && n.vanillaStats[0].value > 1);
   const atlasNode = atlas.nodes.find(n => !n.isProxy && !n.isJustIcon && n.kind === 'normal' && n.vanillaStats.length);
   const ready = tree => until(`document.querySelector('[data-tree="${tree}"].active') && document.querySelector('.tree-message')?.hidden && document.querySelector('.tree-inspect h3')`, tree + ' graph');
   async function select(n) {
@@ -89,15 +92,18 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
         if (!document.documentElement?.classList.contains('bs-booting') &&
             (document.querySelector('#groupGems')?.offsetHeight || document.querySelector('[data-ptab="patchnotes"].active')?.offsetHeight))
           wrongFrames++;
+        if ((location.hash === '#trees/breach' || location.search.includes('sub=breach')) &&
+            !document.documentElement?.classList.contains('bs-booting') &&
+            document.querySelector('[data-tree].active:not([data-tree=breach])')?.offsetHeight) wrongFrames++;
         if (document.querySelector('.tree-inspect h3')) observer.disconnect();
       });
     });
     observer.observe(document, { subtree:true, childList:true, attributes:true });` });
   const expected = [...graph.ascendancies, ...graph.descendancies].map(b => b.name).sort();
-  async function checkIslands() {
-    await until('treePaint.boxes?.length === ' + expected.length, 'island frames');
+  async function checkIslands(labels = expected) {
+    await until('treePaint.boxes?.length === ' + labels.length, 'island frames');
     const { boxes, names } = await js('treePaint');
-    assert.deepEqual(names.slice().sort(), expected);
+    assert.deepEqual(names.slice().sort(), labels);
     for (const [i, a] of boxes.entries()) for (const [j, b] of boxes.entries()) {
       if (j <= i) continue;
       assert(a.right < b.x || b.right < a.x || a.bottom < b.y || b.bottom < a.y,
@@ -320,6 +326,36 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       await click('.tree-semantic');
       assert.equal(await js(`bsStorage.get('bs_${scope}_trees_semantic')`), '1');
       assert.equal(await js("bsStorage.getSubtab('bs_" + scope + "_subtabs','trees')"), 'character');
+      await click('[data-sub="breach"][data-tree]');
+      await ready('breach');
+      assert.equal(await js("bsStorage.getSubtab('bs_" + scope + "_subtabs','trees')"), 'breach');
+      const labels = await js('TREE_I18N.' + lang + '.branchNames.slice().sort()');
+      await checkIslands(labels);
+      await js(`bsStorage.setSubtab('bs_${scope}_subtabs', 'trees', 'atlas');
+        history.replaceState(null, '', '${density === 'compact' ? '?tab=trees&sub=breach' : '#trees/breach'}')`);
+      await send('Page.reload', { ignoreCache: true });
+      await wait(230);
+      await ready('breach');
+      if (guest) await js(`document.body.dataset.density='${density}'`);
+      await checkIslands(labels);
+      assert.equal(await js('wrongFrames'), 0);
+      assert.equal(await js('new Set(treePaint.tones).size'), 4);
+      assert.equal(await js("document.querySelector('.tree-tools select').options.length"), 5);
+      await select(breachNode);
+      await until("document.querySelector('.tree-diff')");
+      assert.equal(await js("!!document.querySelector('.tree-editor')"), !guest);
+      await click('.tree-breach summary');
+      assert.equal(await js("document.querySelectorAll('.tree-breach input').length"), guest ? 0 : 10);
+      if (lang === 'en') assert(!/[а-яё]/i.test(await js("document.querySelector('.tree-view').innerText")));
+      if (!guest) {
+        await setVal('.tree-breach [name=cap0]', '39');
+        const adjusted = await save('.breach-save button', 'breach/save');
+        assert.equal(adjusted.breach.branchPointCaps[0], 39);
+        await until("document.querySelector('.tree-breach summary').innerText.includes('39')");
+        await setVal('.tree-breach [name=cap0]', '16');
+        await save('.breach-save button', 'breach/save');
+      }
+      console.log('[Chrome Breach]', scope, lang, width, density, '4 frames, 0 overlaps, 0 wrong frames');
       if (guest) {
         await click('[data-ptab="patchnotes"]');
         await until(`document.querySelector('#pn-trees')?.innerText.includes('#${node.graphId}')`, 'tree patch notes');

@@ -1671,6 +1671,7 @@
     list.replaceChildren();
     const alternate = new Map(portalTabs(lang === 'ru' ? 'en' : 'ru'));
     const targets = portalTabs(lang).map(([id, label]) => [id, label, alternate.get(id) + (id === 'cosmetics' ? ' MTX' : '')]);
+    targets.push(['breach', TREE_I18N[lang].breach + ' · ' + new Map(portalTabs(lang)).get('trees'), 'брич breach genesis']);
     targets.push(['check', CORE_I18N[lang].check, CORE_I18N.ru.check + ' ' + CORE_I18N.en.check],
       ['content', CORE_I18N[lang].content, CORE_I18N.ru.content + ' ' + CORE_I18N.en.content]);
     if (data.counts?.ladderEnabled !== false)
@@ -1687,7 +1688,11 @@
         const core = key === 'check' || key === 'content';
         const nextTab = core ? 'core' : (key === 'challenges' && data.counts?.ladderEnabled !== false ? 'ladder' : key);
         if (core && typeof corePanel !== 'undefined' && typeof corePanel.setView === 'function') corePanel.setView(key, true);
-        selectPortalTab(nextTab, { force: true });
+        if (key === 'breach') {
+          treeRoute = key;
+          bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'trees', key);
+          selectPortalTab('trees', { force: true, renew: true });
+        } else selectPortalTab(nextTab, { force: true, renew: nextTab === 'trees' });
         if (core) document.querySelector('[data-core="' + key + '"]')?.click();
         if (key === 'check') document.querySelector('.core-panel input')?.focus();
         window.scrollTo(0, 0);

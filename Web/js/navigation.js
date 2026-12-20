@@ -332,7 +332,7 @@ const studioNav = (() => {
         action() { button.click(); button.focus({ preventScroll: true }); }
       });
     }
-    for (const tree of ['character', 'atlas']) {
+    for (const tree of ['character', 'atlas', 'breach']) {
       items.push({
         title: TREE_I18N[lang][tree], hint: T().tabTrees,
         alias: TREE_I18N[lang === 'ru' ? 'en' : 'ru'][tree],

@@ -2,6 +2,14 @@
 
 const TREE_I18N = {
   ru: {
+    breach: 'Брич', breachBranches: 'Ветки Брича', branchNames: ['Снаряжение', 'Валюта', 'Уники', 'Разное'],
+    breachSettings: 'Настройки Брича', points: 'Очки', nodeCount: 'узлов', power: 'Сила узлов', rewards: 'Награды',
+    enabled: 'Включено', enabler: 'Переключатель', lockout: 'Блокировка', protected: 'Защита от множителя',
+    rewardFields: ['Мин. аффиксов', 'Макс. тир', 'Доп. Divine', 'Редкий → уник, %', 'Foulborn, %'],
+    breachNote: 'Сервер применяет изменения сразу. Подсказки клиента остаются исходными. Тюнинг действует на награды, выпавшие на землю при открытом дереве. У Grasping Coffer остаётся 20% Foulborn.',
+    powerNote: 'Множитель пропускает переключатели, блокировки и узлы с ручной правкой.',
+    limits: 'Пределы ядра', chances: 'мутация / валюта', sockets: 'гнёзда',
+    rewardNote: '0 отключает лимит. Аффиксы ограничены базой предмета. Foulborn −1 оставляет исходный шанс, 0 отключает мутации.',
     semantic: 'Цвета категорий', socket: 'Гнездо', gate: 'Врата',
     overlay: 'Персонаж', off: 'Нет', overlap: 'Только затронутые у этого персонажа', build: 'Билд',
     export: 'Экспорт JSON', small: 'Малый', notable: 'Значимый', keystone: 'Ключевой', emblem: 'Мастерство',
@@ -18,6 +26,14 @@ const TREE_I18N = {
     mastery: 'Изменения эффекта мастерства действуют во всех группах, где он выбран.'
   },
   en: {
+    breach: 'Breach', breachBranches: 'Breach branches', branchNames: ['Equipment', 'Currency', 'Uniques', 'Misc'],
+    breachSettings: 'Breach settings', points: 'Points', nodeCount: 'nodes', power: 'Node power', rewards: 'Rewards',
+    enabled: 'Enabled', enabler: 'Enabler', lockout: 'Lockout', protected: 'Protected from scaling',
+    rewardFields: ['Min affixes', 'Max tier', 'Extra Divine rolls', 'Rare → unique, %', 'Foulborn, %'],
+    breachNote: 'Changes apply immediately on the server. Client tooltips stay vanilla. Tuning affects ground rewards while the tree is open. Grasping Coffer keeps its 20% Foulborn chance.',
+    powerNote: 'Scaling skips enablers, lockouts and manually edited nodes.',
+    limits: 'Server limits', chances: 'mutation / currency', sockets: 'sockets',
+    rewardNote: '0 disables the limit. Affixes depend on the base. Foulborn −1 keeps the original chance, 0 disables mutations.',
     semantic: 'Semantic Colors', socket: 'Jewel Socket', gate: 'Gateway',
     overlay: 'Character Overlay', off: 'None', overlap: 'Only modified nodes in this build', build: 'Build',
     export: 'Export JSON', small: 'Small', notable: 'Notable', keystone: 'Keystone', emblem: 'Mastery',
@@ -184,6 +200,34 @@ const mountTrees = (() => {
     return clusters;
   }
 
+  // Translate whole branches together with their orbit centers. The two largest occupy the upper row.
+  function layoutBreach(data, nodes, groups, branches) {
+    const gap = 360;
+    const parts = data.breachBranches.map(({ index }) => {
+      const members = nodes.filter(n => n.breachBranch === index);
+      return { members, box: bounds(members), tone: ['steel', 'blight', 'breach', 'harvest'][index] };
+    });
+    let top = 0, width = 0;
+    for (const row of [[0, 2], [1, 3]]) {
+      const height = Math.max(...row.map(i => parts[i].box.h));
+      const span = row.reduce((sum, i) => sum + parts[i].box.w, gap);
+      width = Math.max(width, span);
+      let left = -span / 2;
+      for (const key of row) {
+        const { members, box, tone } = parts[key];
+        const x = left + box.w/2, y = top + height/2;
+        const dx = x - box.x, dy = y - box.y;
+        for (const g of new Set(members.map(n => groups.get(n.groupId)))) { g.x += dx; g.y += dy; }
+        for (const n of members) { n.x += dx; n.y += dy; n.tone = tone; }
+        branches[key] = { type: 'breachBranches', key, tone, box: { ...box, x, y },
+          slot: { w: box.w, frameHeight: box.h } };
+        left += box.w + gap;
+      }
+      top += height + gap;
+    }
+    return { x: 0, y: (top - gap)/2, w: width, h: top };
+  }
+
   function prepare(data) {
     const grid = new Map(), byId = new Map(), effects = new Map(), byHash = new Map();
     const groups = new Map(data.groups.map(g => [g.groupId, g]));
@@ -199,14 +243,15 @@ const mountTrees = (() => {
     }
     const branches = [];
     const atlas = data.tree === 'atlas';
-    const box = atlas ? bounds(nodes) : layoutIslands(data, nodes, groups, branches);
+    const breach = data.tree === 'breach';
+    const box = breach ? layoutBreach(data, nodes, groups, branches) : atlas ? bounds(nodes) : layoutIslands(data, nodes, groups, branches);
     const clusters = atlas ? atlasClusters(data, nodes, groups, branches) : [];
     for (const e of data.masteryEffects) for (const id of e.groupIds) {
       if (!effects.has(id)) effects.set(id, []);
       effects.get(id).push(e);
     }
     for (const n of nodes) {
-      if (!atlas) n.tone = characterTone(n);
+      if (!atlas && !breach) n.tone = characterTone(n);
       byId.set(n.graphId, n);
       n.effects = n.kind === 'mastery' ? effects.get(n.masteryGroup) || [] : [];
       for (const e of n.effects) if (!byHash.has(e.hash)) byHash.set(e.hash, n);
@@ -275,7 +320,7 @@ const mountTrees = (() => {
     const fit = box => {
       // Leave the entire bottom row clear even when the legend wraps.
       const dock = Math.max(...[...canvas.parentElement.querySelectorAll('.tree-key,.tree-zoom')].map(el => el.offsetHeight)) + 16;
-      const top = 56;
+      const top = graph?.branches[0]?.type === 'breachBranches' ? 22 : 56;
       const z = Math.min(.65, Math.max(1, width - 32) / box.w, Math.max(1, height - top - dock) / box.h);
       return { x: box.x, y: box.y + (dock - top) / (2*z), z };
     };
@@ -520,7 +565,7 @@ const mountTrees = (() => {
       ratio = window.devicePixelRatio || 1;
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
-      if (graph && !camera) camera = fit(graph.box);
+      if (graph && (!camera || graph.branches[0]?.type === 'breachBranches' && !selected && !flight)) camera = fit(graph.box);
       invalidate();
     }
     const observer = new ResizeObserver(resize);
@@ -634,7 +679,7 @@ const mountTrees = (() => {
     const t = TREE_I18N[lang];
     const semanticKey = admin ? 'bs_admin_trees_semantic' : 'bs_portal_trees_semantic';
     let semantic = window.bsStorage.get(semanticKey) !== '0';
-    tree = bsStorage.resolveSubtab(storage, 'trees', tree, ['character', 'atlas']);
+    tree = bsStorage.resolveSubtab(storage, 'trees', tree, ['character', 'atlas', 'breach']);
     let graph, config, vanilla, formatted, overlay, selected, selectedHash, sequence = 0, results = [], cursor = -1;
     const changed = new Map(), index = new Map();
     host.innerHTML = `<div class="tree-view">
@@ -642,6 +687,7 @@ const mountTrees = (() => {
         <div class="tree-switch">
           <button class="btn" data-tree="character">${t.character}</button>
           <button class="btn" data-tree="atlas">${t.atlas}</button>
+          <button class="btn" data-tree="breach" data-sub="breach">${t.breach}</button>
         </div>
         <div class="tree-find">
           <input type="search" placeholder="${t.search}" aria-label="${t.search}">
@@ -653,6 +699,7 @@ const mountTrees = (() => {
         <button class="btn tree-semantic" aria-pressed="${semantic}">${t.semantic}</button>
         <button class="btn tree-only" aria-pressed="false">${t.only}</button>
       </div>
+      <details class="tree-breach" hidden></details>
       <div class="tree-body">
         <div class="tree-map">
           <canvas aria-label="${t[tree]}"></canvas>
@@ -694,7 +741,7 @@ const mountTrees = (() => {
     const kind = n => graph.labels[n.kind][lang];
     const bucket = item => item.hash != null ? 'masteryEffects' : tree + 'Nodes';
     const id = item => item.hash ?? item.graphId;
-    const edit = item => config[bucket(item)][id(item)];
+    const edit = item => (tree === 'breach' ? config.breach.nodeOverrides : config[bucket(item)])[id(item)];
     const original = item => vanilla[bucket(item)][id(item)] || item.vanillaStats;
     const stats = item => formatted[bucket(item)][id(item)] ?? original(item);
     const roster = find('.tree-build select'), badge = find('.tree-build button'), download = find('.tree-export');
@@ -774,7 +821,17 @@ const mountTrees = (() => {
       const before = original(item);
       const preview = values => compare(diff, before, values);
       preview(stats(item));
-      admin?.editor(host, { tree, item, before, edit: edit(item), preview, refresh, signal });
+      if (tree === 'breach') {
+        const protectedStats = [...before, ...stats(item)].filter(s => s.isBooleanEnabler || s.isLockoutStat);
+        for (const s of new Map(protectedStats.map(s => [s.statId, s])).values()) {
+          const note = document.createElement('p');
+          note.className = 'tree-meta';
+          note.textContent = t.protected + ' · ' + (s.isBooleanEnabler ? t.enabler : t.lockout) + ' · ' + s.text;
+          host.append(note);
+        }
+      }
+      admin?.editor(host, { tree, item, before: tree === 'breach' && !edit(item) ? stats(item) : before,
+        edit: edit(item), preview, refresh, signal, enablers: breachData.enablers });
     }
     function inspect() {
       const n = selected;
@@ -785,7 +842,7 @@ const mountTrees = (() => {
       }
       inspector.innerHTML = `<div class="tree-meta">${state(n)}</div><h3>${escape(title(n))}</h3>
         ${status(n) ? `<span class="badge">${status(n)}</span>` : ''}
-        <p>${t.note}</p>`;
+        <p>${tree === 'breach' ? t.breachNote : t.note}</p>`;
       if (!n.effects.length || edit(n)) inspectItem(inspector, n);
       if (!n.effects.length) return;
       inspector.insertAdjacentHTML('beforeend', `<p class="tree-meta">${t.mastery}</p>`);
@@ -827,17 +884,45 @@ const mountTrees = (() => {
       const n = results[cursor];
       select(n, true, overlapOnly && tree === 'character' ? overlay.masteryByNode[n.graphId] : undefined);
     }
+    const panel = find('.tree-breach');
+    let breachData;
+    function renderBreach() {
+      const { branchPointCaps: caps, globalNodePowerMultiplier: power, rewardTuning: rewards } = config.breach;
+      const { breachBranches, serverClamps: limits } = breachData;
+      const fields = ['rareMinAffixes', 'rareMaxAffixTier', 'extraDivineRerolls', 'rareToUniqueUpgradeChancePct', 'foulbornChanceOverridePct'];
+      const chips = breachBranches.map(b => t.branchNames[b.index] + ' ' + b.vanillaCap +
+        (caps[b.index] == null ? '' : ' → ' + caps[b.index]));
+      chips.push(t.power + ' ×' + power);
+      if (rewards.enabled) {
+        chips.push(t.rewards + ' · ' + t.enabled);
+        fields.forEach((key, i) => {
+          if (rewards[key] !== (i === 4 ? -1 : 0)) chips.push(t.rewardFields[i] + ' ' + rewards[key]);
+        });
+      }
+      panel.hidden = false;
+      panel.innerHTML = `<summary><strong>${admin ? t.breachSettings : t.breach}</strong>
+        ${chips.map(c => `<span>${escape(c)}</span>`).join('')}</summary>
+        <div class="breach-content"><p>${t.breachNote}</p><p>${t.powerNote} ${t.limits} · Lucky ${limits.luckyRolls}
+        · Divine ${limits.divineRolls} · ${t.chances} ${limits.mutationChance*100}% / ${limits.mutatedCurrency*100}%
+        · ${t.sockets} ${limits.luckySockets} · ilvl ${limits.itemLevel}</p></div>`;
+      admin?.settings(panel.lastElementChild, config.breach, breachBranches, fields, refresh);
+    }
+
     function update() {
       highlight();
-      download.hidden = !admin && !Object.values(config).some(v => Object.keys(v).length);
+      if (tree === 'breach' && panel.hidden) renderBreach();
+      download.hidden = !admin && !breachData.activeEdits &&
+        ![config.characterNodes, config.masteryEffects, config.atlasNodes].some(v => Object.keys(v).length);
       changed.clear();
       index.clear();
       const entries = [];
       for (const n of graph.nodes) {
         const items = [n, ...n.effects];
         const mods = items.map(edit).filter(Boolean);
+        if (tree === 'breach' && !mods.length && stats(n).some((s, i) => s.value !== n.vanillaStats[i].value))
+          changed.set(n, false);
         if (mods.length) changed.set(n, mods.some(m => m.zeroed));
-        if (edit(n)) entries.push([n, title(n) + ' · #' + n.graphId]);
+        if (edit(n) || tree === 'breach' && changed.has(n)) entries.push([n, title(n) + ' · #' + n.graphId]);
         const text = items.flatMap(it => [it.id, id(it), ...[...it.vanillaStats, ...stats(it)].map(s => s.statId + ' ' + statText(s) + ' ' + s.value)]);
         index.set(n, [title(n), kind(n), n.branch, ...text].join(' ').toLowerCase());
       }
@@ -874,8 +959,9 @@ const mountTrees = (() => {
       const res = await request('/api/trees/config', { signal, cache: 'no-store' });
       if (signal.aborted || token !== sequence) return;
       if (!res.ok || !res.data?.ok) return failure();
-      ({ config, vanilla, formatted } = res.data);
+      ({ config, vanilla, formatted, breach: breachData } = res.data);
       if (!graph) return load(current);
+      if (current === 'breach') renderBreach();
       const scroll = side.scrollTop;
       selectedHash = hash;
       update();
@@ -898,7 +984,11 @@ const mountTrees = (() => {
       message.textContent = t.loading;
       message.hidden = false;
       canvas.setAttribute('aria-label', t[key]);
-      find('.key-mastery').hidden = find('.key-jewel').hidden = key === 'atlas';
+      panel.hidden = true;
+      panel.open = false;
+      find('.tree-build').hidden = find('.key-build').hidden = key === 'breach';
+      if (key === 'breach') overlapOnly = false;
+      find('.key-mastery').hidden = find('.key-jewel').hidden = key !== 'character';
       find('.key-gate').hidden = key !== 'atlas';
       for (const btn of host.querySelectorAll('[data-tree]')) {
         btn.classList.toggle('active', key === btn.dataset.tree);
@@ -913,8 +1003,12 @@ const mountTrees = (() => {
           request('/api/trees/config', { signal, cache: 'no-store' })]);
         if (signal.aborted || token !== sequence) return;
         if (!res.ok || !res.data?.ok) return failure();
-        ({ config, vanilla, formatted } = res.data);
+        ({ config, vanilla, formatted, breach: breachData } = res.data);
         graph = g;
+        if (key === 'breach') {
+          for (const b of graph.branches) b.name = t.branchNames[b.key];
+          for (const n of graph.nodes) n.branch = t.branchNames[n.breachBranch];
+        }
       } catch {
         if (!signal.aborted && token === sequence) failure();
         return;
@@ -932,7 +1026,7 @@ const mountTrees = (() => {
       });
       view.show(graph);
       update();
-      if (jump) {
+      if (jump?.targetKey) {
         const hash = jump.view === 'mastery' ? +jump.targetKey : undefined;
         select(hash == null ? graph.byId.get(+jump.targetKey) : graph.byHash.get(hash), true, hash);
       }

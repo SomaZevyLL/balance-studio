@@ -250,3 +250,33 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
   .tree-view { min-height: 800px; }
   .tree-key { display: none; }
 }
+
+.tree-breach {
+  flex: none;
+  max-height: 48%;
+  overflow-y: auto;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+.tree-breach summary { padding: 9px 14px; cursor: pointer; color: var(--accent-hi); }
+.tree-breach summary span { display: inline-block; padding-inline: 12px; color: var(--text); }
+.tree-breach summary span + span { border-left: 1px solid var(--border-hi); }
+.breach-content { padding: 0 14px 12px; }
+.breach-content p { color: var(--muted); margin: 4px 0; line-height: 1.4; }
+.breach-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0;
+  margin: 10px 0;
+  border: 0;
+}
+.breach-grid:disabled { opacity: .6; }
+.breach-grid label { display: grid; gap: 4px; color: var(--text); }
+.breach-grid :is(input, select) { width: 100%; }
+.breach-save, .breach-rewards { display: flex; align-items: center; gap: 10px; }
+.breach-save { justify-content: space-between; }
+@media (max-width: 940px) {
+  .breach-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

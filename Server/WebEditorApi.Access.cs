@@ -817,7 +817,7 @@ public sealed partial class WebEditorServer
         result["trees"] = JsonSerializer.SerializeToNode(new
         {
             characterNodes = trees.CharacterNodes.Count, masteryEffects = trees.MasteryEffects.Count,
-            atlasNodes = trees.AtlasNodes.Count
+            atlasNodes = trees.AtlasNodes.Count, breach = trees.Breach.Count, breachNodes = trees.Breach.NodeOverrides.Count
         });
         return result;
     }

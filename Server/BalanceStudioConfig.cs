@@ -190,6 +190,7 @@ public sealed record BalanceSnapshot(
     DropFeedConfig? DropFeed = null,
     DeathRecapConfig? DeathRecap = null)
 {
+    [JsonIgnore] public BreachTreeConfig EffectiveBreachTree => Trees?.Breach ?? new();
     [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
     public ConvenienceConfig EffectiveConvenience => Convenience ?? new ConvenienceConfig();
     [JsonIgnore] public ChatHubConfig EffectiveChatHub => ChatHub ?? new ChatHubConfig();

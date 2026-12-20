@@ -8,7 +8,7 @@ namespace BalanceStudio;
 public sealed partial class WebEditorServer
 {
     sealed record TreeBatch(bool Preview, string? PreviewToken, string? Tree, string? Kind, int? AscendancyKey,
-        int? DescendancyKey, int? AtlasGroup, int? GroupId, string? Query, string? StatId, string? Operation,
+        int? DescendancyKey, int? AtlasGroup, int? BreachBranch, int? GroupId, string? Query, string? StatId, string? Operation,
         decimal? Value, string? Rounding, string? AddStatId, string? Mode, PassiveTreesConfig? Config);
 
     sealed class TreeValidation(string ru, string en) : Exception(en)
@@ -52,8 +52,22 @@ public sealed partial class WebEditorServer
             return result;
         }
         var catalog = PassiveTreesCatalogBridge.Shared;
+        var breach = patch.Breach ?? new();
+        var caps = new Dictionary<int, int>(breach.BranchPointCaps ?? []);
+        if (request.Mode == "merge")
+        {
+            foreach (var (key, cap) in current.Breach.BranchPointCaps) caps.TryAdd(key, cap);
+            breach = breach with
+            {
+                GlobalNodePowerMultiplier = breach.GlobalNodePowerMultiplier == 1
+                    ? current.Breach.GlobalNodePowerMultiplier : breach.GlobalNodePowerMultiplier,
+                RewardTuning = breach.RewardTuning is { Enabled: true } ? breach.RewardTuning : current.Breach.RewardTuning
+            };
+        }
         return new()
         {
+            Breach = (breach with { BranchPointCaps = caps }).Normalize(
+                Combine(current.Breach.NodeOverrides, breach.NodeOverrides ?? [], catalog.Breach.ById.ContainsKey)),
             CharacterNodes = Combine(current.CharacterNodes, patch.CharacterNodes, catalog.Character.ById.ContainsKey),
             AtlasNodes = Combine(current.AtlasNodes, patch.AtlasNodes, catalog.Atlas.ById.ContainsKey),
             MasteryEffects = Combine(current.MasteryEffects, patch.MasteryEffects, catalog.Character.ByHash.ContainsKey)
@@ -64,7 +78,8 @@ public sealed partial class WebEditorServer
     {
         var catalog = PassiveTreesCatalogBridge.Shared;
         bool atlas = r.Tree == "atlas";
-        if (r.Tree is not ("atlas" or "character") ||
+        bool breach = r.Tree == "breach";
+        if (r.Tree is not ("atlas" or "character" or "breach") ||
             r.Kind is not (null or "all" or "normal" or "notable" or "keystone" or "ascendancy" or "descendancy") ||
             r.Operation is not ("multiply" or "add" or "addStat" or "zero" or "reset") ||
             r.Rounding is not (null or "nearest" or "floor" or "ceil") ||
@@ -73,8 +88,8 @@ public sealed partial class WebEditorServer
             throw new TreeValidation("Проверьте фильтры, операцию и число", "Check filters, operation and value");
         if (r.StatId != null) CheckTreeStats([new(r.StatId, 0)]);
         if (r.Operation == "addStat") CheckTreeStats([new(r.AddStatId ?? "", 0)]);
-        var graph = atlas ? catalog.Atlas : catalog.Character;
-        var edits = new Dictionary<int, PassiveNodeOverride>(atlas ? current.AtlasNodes : current.CharacterNodes);
+        var graph = catalog.For(r.Tree);
+        var edits = new Dictionary<int, PassiveNodeOverride>(breach ? current.Breach.NodeOverrides : atlas ? current.AtlasNodes : current.CharacterNodes);
         string q = r.Query?.Trim() ?? "";
         bool Match(string text) => text.Contains(q, StringComparison.OrdinalIgnoreCase);
         int Adjust(int value)
@@ -97,7 +112,7 @@ public sealed partial class WebEditorServer
                 "descendancy" => n.DescendancyKey.HasValue,
                 _ => n.Kind == r.Kind
             };
-            if (!kind || r.AscendancyKey != null && n.AscendancyKey != r.AscendancyKey ||
+            if (!kind || r.BreachBranch != null && n.BreachBranch != r.BreachBranch || r.AscendancyKey != null && n.AscendancyKey != r.AscendancyKey ||
                 r.DescendancyKey != null && n.DescendancyKey != r.DescendancyKey ||
                 r.AtlasGroup != null && n.AtlasGroup != r.AtlasGroup || r.GroupId != null && n.GroupId != r.GroupId) continue;
 
@@ -113,16 +128,20 @@ public sealed partial class WebEditorServer
             if (r.Operation == "reset") edits.Remove(id);
             else if (r.Operation == "zero")
             {
-                if (stats.Count > 0) edits[id] = new() { Zeroed = true };
+                var keep = breach ? stats.Where(catalog.Protected).ToList() : [];
+                if (keep.Count < stats.Count) edits[id] = new() { Zeroed = keep.Count == 0, Stats = keep };
             }
             else
             {
+                if (breach && r.Operation == "addStat" && (catalog.Protected(new(r.AddStatId!, checked((int)r.Value!.Value))) ||
+                    stats.Any(s => s.StatId == r.AddStatId && catalog.Protected(s)))) continue;
                 List<PassiveStatEntry> next = r.Operation == "addStat"
                     ? [.. stats, new(r.AddStatId!, checked((int)r.Value!.Value))]
-                    : stats.Select(s => Target(s) ? s with { Value = Adjust(s.Value) } : s).ToList();
+                    : stats.Select(s => Target(s) && !(breach && catalog.Protected(s)) ? s with { Value = Adjust(s.Value) } : s).ToList();
                 if (!next.SequenceEqual(stats)) edits[id] = new() { Stats = next };
             }
         }
+        if (breach) return current with { Breach = current.Breach with { NodeOverrides = edits } };
         return atlas ? current with { AtlasNodes = edits } : current with { CharacterNodes = edits };
     }
 
@@ -172,6 +191,11 @@ public sealed partial class WebEditorServer
                     });
                 }
             }
+            Count(current.Breach.NodeOverrides, next.Breach.NodeOverrides, k => catalog.Breach.ById[k].VanillaStats, "breach");
+            if (current.Breach.GlobalNodePowerMultiplier != next.Breach.GlobalNodePowerMultiplier ||
+                current.Breach.RewardTuning != next.Breach.RewardTuning ||
+                !current.Breach.BranchPointCaps.OrderBy(p => p.Key).SequenceEqual(next.Breach.BranchPointCaps.OrderBy(p => p.Key)))
+                affectedCount++;
             Count(current.CharacterNodes, next.CharacterNodes, k => catalog.Character.ById[k].VanillaStats, "character");
             Count(current.MasteryEffects, next.MasteryEffects, k => catalog.Character.ByHash[k].VanillaStats, "mastery");
             Count(current.AtlasNodes, next.AtlasNodes, k => catalog.Atlas.ById[k].VanillaStats, "atlas");
@@ -189,7 +213,7 @@ public sealed partial class WebEditorServer
             {
                 ok = true, affectedCount, examples, previewToken, config = next, vanilla = TreeVanilla(next),
                 counts = new { characterNodes = counts.CharacterNodes.Count, masteryEffects = counts.MasteryEffects.Count,
-                    atlasNodes = counts.AtlasNodes.Count }
+                    breachNodes = counts.Breach?.NodeOverrides?.Count ?? 0, atlasNodes = counts.AtlasNodes.Count }
             });
         }
         catch (StaleTreePreview)

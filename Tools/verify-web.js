@@ -460,9 +460,12 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
     okCtx.window.bsStorage.setSubtab(key, 'trees', tree);
   check(okCtx.window.bsStorage.getSubtab('bs_admin_subtabs', 'trees') === 'atlas' &&
     okCtx.window.bsStorage.getSubtab('bs_portal_subtabs', 'trees') === 'character', 'Separate tree routes');
-  for (const [query, hash] of [['?tab=trees&sub=atlas', ''], ['', '#trees/atlas']]) {
+  check(trees.includes('data-sub="breach"') && trees.includes('data-tree="breach"') &&
+    scripts.get('js/tab-trees.js').includes("'breach/save'") && scripts.get('js/navigation.js').includes("'breach'"),
+    'Breach shares tree navigation and editor');
+  for (const tree of ['atlas', 'breach']) for (const [query, hash] of [['?tab=trees&sub=' + tree, ''], ['', '#trees/' + tree]]) {
     const route = makeStorageCtx(okStore, query, hash).ctx.window.bsStorage.parseUrlRoute();
-    check(route.tab === 'trees' && (route.sub || route.hashRest[0]) === 'atlas', 'Trees URL ' + query + hash);
+    check(route.tab === 'trees' && (route.sub || route.hashRest[0]) === tree, 'Trees URL ' + query + hash);
   }
   const qRoute = okCtx.window.bsStorage.parseUrlRoute();
   check(qRoute.hasUrlTab && qRoute.tab === 'loot' && qRoute.sub === 'items', 'Query route takes priority over hash');

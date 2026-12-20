@@ -272,6 +272,7 @@ try {
         throw "No .js files found in $jsDir"
     }
 
+    $jsFiles += Get-Item -LiteralPath (Join-Path $ScriptDir 'verify-trees-browser.js')
     $jsFailed = 0
     foreach ($js in $jsFiles) {
         $nodeOut = & node --check $js.FullName 2>&1

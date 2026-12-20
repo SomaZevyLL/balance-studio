@@ -146,6 +146,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         _affixTierWindow = new AffixTierWindowEngine(state, mod.Log);
         mod.Lifetime.Own(_affixTierWindow);
+        mod.Lifetime.Own(new BreachTreeEngine(state, id, _affixTierWindow, mod.Log));
         _affixTierWindow.Register(id);
 
         // Register AFTER loot, exciting, and affix-tier-window hooks so final rolled mods are evaluated untouched.

@@ -9,7 +9,7 @@ const TREE_EDIT_I18N = {
     addStat: 'Добавить стат', clear: 'Обнулить', restore: 'Вернуть исходные', round: 'Округление',
     nearest: 'До ближайшего', floor: 'Вниз', ceil: 'Вверх', invalid: 'Проверьте файл JSON', cancel: 'Закрыть',
     scope: 'Без стартов, мастерств и служебных узлов. Пустые фильтры охватывают всё дерево.',
-    replaceNote: 'Замена удалит текущие правки обоих деревьев, которых нет в файле.',
+    replaceNote: 'Замена удалит текущие правки всех деревьев, которых нет в файле.',
     save: 'Сохранить', reset: 'Сбросить узел', resetEffect: 'Сбросить эффект', resetTree: 'Сбросить дерево',
     confirm: 'Сбросить все правки выбранного дерева?', include: 'Эффекты мастерства тоже будут сброшены.',
     zero: 'Обнулить характеристики узла', zeroEffect: 'Обнулить характеристики эффекта', remove: 'Удалить',
@@ -25,7 +25,7 @@ const TREE_EDIT_I18N = {
     addStat: 'Add stat', clear: 'Zero', restore: 'Restore original', round: 'Rounding',
     nearest: 'Nearest', floor: 'Floor', ceil: 'Ceil', invalid: 'Check the JSON file', cancel: 'Close',
     scope: 'Excludes starts, masteries and service nodes. Empty filters match the entire tree.',
-    replaceNote: 'Replace removes existing edits to both trees that are missing from the file.',
+    replaceNote: 'Replace removes existing edits to all trees that are missing from the file.',
     save: 'Save', reset: 'Reset node', resetEffect: 'Reset effect', resetTree: 'Reset tree',
     confirm: 'Reset all edits for the selected tree?', include: 'Mastery effects will also be reset.',
     zero: 'Zero node stats', zeroEffect: 'Zero effect stats', remove: 'Remove',
@@ -121,7 +121,7 @@ const mountAdminTrees = (() => {
       if (config) options('mode', [['merge', t.merge], ['replace', t.replace]]);
       else {
         options('kind', [['all', t.all], ...['normal','notable','keystone','ascendancy','descendancy']
-          .slice(0, tree === 'atlas' ? 3 : 5).map(k => [k, graph.labels[k][lang]])]);
+          .slice(0, tree === 'character' ? 5 : 3).map(k => [k, graph.labels[k][lang]])]);
         options('branch', [['', t.all], ...graph.branches.map((b, i) => [i, b.name])]);
         options('operation', [['multiply', t.multiply], ['add', t.increment], ['addStat', t.addStat], ['zero', t.clear], ['reset', t.restore]]);
         options('rounding', [['nearest', t.nearest], ['floor', t.floor], ['ceil', t.ceil]]);
@@ -154,7 +154,7 @@ const mountAdminTrees = (() => {
         const r = { tree, kind: kind.value, query: query.value, statId: statId.value.trim() || null, operation: operation.value };
         if (branch.value) {
           const b = graph.branches[Number(branch.value)];
-          r[{ ascendancies: 'ascendancyKey', descendancies: 'descendancyKey', atlasGroups: 'atlasGroup' }[b.type]] = b.key;
+          r[{ ascendancies: 'ascendancyKey', descendancies: 'descendancyKey', atlasGroups: 'atlasGroup', breachBranches: 'breachBranch' }[b.type]] = b.key;
           r.groupId = b.groupId;
         }
         if (!value.parentElement.hidden) r.value = value.valueAsNumber;
@@ -183,7 +183,7 @@ const mountAdminTrees = (() => {
         const summary = document.createElement('strong');
         summary.textContent = t.affected + ' · ' + affectedCount;
         if (config) summary.textContent += ' — ' + [labels.character + ' ' + counts.characterNodes,
-          labels.emblem + ' ' + counts.masteryEffects, labels.atlas + ' ' + counts.atlasNodes].join(' · ');
+          labels.emblem + ' ' + counts.masteryEffects, labels.atlas + ' ' + counts.atlasNodes, labels.breach + ' ' + counts.breachNodes].join(' · ');
         report.append(summary);
         const show = stats => [...new Set(stats.map(s => s.text))].join(' · ') || labels.none;
         for (const example of examples) {
@@ -204,7 +204,8 @@ const mountAdminTrees = (() => {
           for (const key of drafts.keys()) {
             const [scope, type, id] = key.split('/');
             const group = type === 'mastery' ? 'masteryEffects' : scope + 'Nodes';
-            if (JSON.stringify(previous[group][id]) !== JSON.stringify(result.data.config[group][id])) drafts.delete(key);
+            const editAt = cfg => (scope === 'breach' ? cfg.breach.nodeOverrides : cfg[group])[id];
+            if (JSON.stringify(editAt(previous)) !== JSON.stringify(editAt(result.data.config))) drafts.delete(key);
           }
           bsToast(t.saved + ' · ' + result.data.affectedCount, 'ok');
           modal.close();
@@ -221,8 +222,41 @@ const mountAdminTrees = (() => {
     }
   }
 
-  function editor(host, { tree, item, before, edit, preview, refresh, signal }) {
+  function settings(host, config, branches, fields, refresh) {
+    const t = TREE_I18N[lang], edit = TREE_EDIT_I18N[lang];
+    const form = document.createElement('form');
+    const rewards = config.rewardTuning;
+    const input = (key, label, value, min, max, step = 1) =>
+      `<label>${label}<input type="number" name="${key}" min="${min}" max="${max}" step="${step}" value="${value}" required></label>`;
+    form.innerHTML = `<div class="breach-grid">
+      ${branches.map(b => input('cap' + b.index, t.points + ' · ' + t.branchNames[b.index] + ' · ' + b.nodeCount + ' ' + t.nodeCount,
+        config.branchPointCaps[b.index] ?? b.vanillaCap, 0, b.nodeCount)).join('')}
+      ${input('power', t.power + ' ×', config.globalNodePowerMultiplier, .1, 10, 'any')}</div>
+      <label class="breach-rewards"><input type="checkbox" class="bs-toggle" name="enabled" ${rewards.enabled ? 'checked' : ''}> ${t.rewards}</label>
+      <fieldset class="breach-grid">
+        <label>${t.rewardFields[0]}<select name="${fields[0]}">${[0,4,5,6].map(v =>
+          `<option value="${v}" ${v === rewards[fields[0]] ? 'selected' : ''}>${v || t.off}</option>`).join('')}</select></label>
+        ${fields.slice(1).map((k,i) => input(k, t.rewardFields[i+1], rewards[k], i === 3 ? -1 : 0,
+          i < 2 ? 10 : 100, i < 2 ? 1 : 'any')).join('')}
+      </fieldset><div class="breach-save"><p>${t.rewardNote}</p><button class="btn primary">${edit.save}</button></div>`;
+    host.append(form);
+    const controls = form.elements;
+    const sync = () => { form.querySelector('fieldset').disabled = !controls.enabled.checked; };
+    controls.enabled.onchange = sync;
+    sync();
+    form.onsubmit = e => {
+      e.preventDefault();
+      const rewardTuning = { enabled: controls.enabled.checked };
+      for (const key of fields) rewardTuning[key] = Number(controls[key].value);
+      const body = { branchPointCaps: {}, globalNodePowerMultiplier: controls.power.valueAsNumber, rewardTuning };
+      for (const b of branches) body.branchPointCaps[b.index] = controls['cap' + b.index].valueAsNumber;
+      write(form.querySelector('button'), 'breach/save', body, 'breach/settings', refresh);
+    };
+  }
+
+  function editor(host, { tree, item, before, edit, preview, refresh, signal, enablers }) {
     const t = TREE_EDIT_I18N[lang];
+    const protectedStat = (id, value) => tree === 'breach' && (enablers.includes(id) || value <= -100);
     const mastery = item.hash != null;
     const type = mastery ? 'mastery' : 'node';
     const target = mastery ? { hash: item.hash } : { tree, graphId: item.graphId };
@@ -270,7 +304,7 @@ const mountAdminTrees = (() => {
     };
     for (const button of form.querySelectorAll('[data-scale]')) button.onclick = () => {
       const scaled = draft.stats.map(({ statId, value }) => ({
-        statId, value: value == null ? null : Math.sign(value) * Math.round(Math.abs(value) * Number(button.dataset.scale))
+        statId, value: value == null || protectedStat(statId, value) ? value : Math.sign(value) * Math.round(Math.abs(value) * Number(button.dataset.scale))
       }));
       if (!scaled.every(s => valid(s.value))) return bsToast(t.valid, 'warn');
       draft.stats = scaled;
@@ -368,7 +402,7 @@ const mountAdminTrees = (() => {
     if (persist && tree) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'trees', tree);
     studioSignal.addEventListener('abort', () => clearTimeout(pendingSearch), { once: true });
     return mountTrees($('panelTrees'), {
-      tree, target, lang, storage: ADMIN_SUBTABS_KEY, signal: studioSignal, request: apiRequest, admin: { editor, reset, tools }
+      tree, target, lang, storage: ADMIN_SUBTABS_KEY, signal: studioSignal, request: apiRequest, admin: { editor, reset, tools, settings }
     });
   };
 })();

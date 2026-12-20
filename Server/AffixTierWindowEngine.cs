@@ -96,6 +96,24 @@ public sealed class AffixTierWindowEngine : IDisposable
         return TryApplyDrop(player, item, cfg, Game.AreaRng(player));
     }
 
+    // Called by the preceding tree handler. Resolve both tier limits once, before lucky rolls.
+    internal Item ApplyTreeDrop(ItemCatalog catalog, ItemRolls rolls, Item item, BreachRewardTuning tuning, Random rng)
+    {
+        var cfg = _state.Current.Exciting.AffixTierWindow;
+        bool global = IsSourceEnabled(cfg, AffixTierSource.Drops) && item.ItemLevel >= cfg.MinItemLevel;
+        if (tuning.RareMaxAffixTier > 0)
+        {
+            int max = global ? Math.Min(cfg.MaxTier, tuning.RareMaxAffixTier) : tuning.RareMaxAffixTier;
+            cfg = new() { Enabled = true, MinItemLevel = 1, MinTier = global ? Math.Min(cfg.MinTier, max) : 1, MaxTier = max };
+        }
+        if (!_processed.TryGetValue(item, out _))
+            item = ApplyToItem(catalog, rolls, item, cfg, AffixTierSource.Drops, rng);
+        if (tuning.ExtraDivineRerolls > 0)
+            item = BreachTreeEngine.Lucky(item, catalog.Mods, rolls, tuning.ExtraDivineRerolls, rng);
+        _processed.AddOrUpdate(item, SeenMarker);
+        return item;
+    }
+
     Item TryApplyDrop(Player player, Item item, AffixTierWindowConfig cfg, Random rng)
     {
         if (_processed.TryGetValue(item, out _)) return item;

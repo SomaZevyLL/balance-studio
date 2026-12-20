@@ -1242,6 +1242,7 @@ internal static class StudioChecks
                 beforeWave = _count;
                 DeathRecapChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} DeathRecap checks passed.");
+                BreachTreeChecks(args[0]);
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -3837,7 +3838,192 @@ internal static class StudioChecks
         await Request("import", import with { config = new PassiveTreesConfig
             { CharacterNodes = new() { [sample.GraphId] = new() { Stats = [new("invalid_stat_id", 5)] } } } }, status: 400);
         await Request("reset", new { tree = "all" });
+        foreach (int port in new[] { 7075, 7076 })
+        {
+            Check((await Request("graph?tree=breach", port: port)).GetProperty("nodes").GetArrayLength() == 98 &&
+                (await Request("config", port: port)).GetProperty("breach").GetProperty("breachBranches").GetArrayLength() == 4,
+                "Public Breach graph/config");
+        }
+        var breach = new { tree = "breach", graphId = catalog.Breach.ById.Keys.First(), zeroed = true };
+        var settings = new { globalNodePowerMultiplier = 2, branchPointCaps = new Dictionary<int, int> { [1] = 11 } };
+        foreach (var route in new[] { "node/save", "node/reset", "reset", "bulk", "import", "breach/save" })
+            await Request(route, breach, 7076, 403);
+        await Request("breach/save", settings);
+        Check(editor.Revisions.ListSummaries().First().Reason == "breach_save" &&
+            Summary().GetProperty("trees").GetProperty("breach").GetInt32() == 2, "Breach revision and summary");
+        await Request("node/save", breach);
+        Check(state.Current.EffectiveBreachTree.NodeOverrides[breach.graphId].Zeroed, "Breach node save");
+        await Request("node/reset", breach);
+        Check(state.Current.EffectiveBreachTree.NodeOverrides.Count == 0, "Breach node reset");
+        await Apply("bulk", new { preview = true, tree = "breach", operation = "multiply", value = 2 });
+        var activeBreach = state.Current.EffectiveBreachTree;
+        foreach (var (key, value) in activeBreach.NodeOverrides)
+            foreach (var stat in catalog.Breach.ById[key].VanillaStats.Where(s => s.IsBooleanEnabler || s.IsLockoutStat))
+                Check(value.Stats.Contains(new(stat.StatId, stat.Value)), "Protected Breach bulk stats");
+        await Request("reset", breach);
+        Check(state.Current.EffectiveTrees.IsEmpty, "Reset Breach");
+        await Apply("import", new { preview = true, mode = "replace", config = new { breach = activeBreach } });
+        Check(state.Current.EffectiveBreachTree.Count == activeBreach.Count, "Breach import");
+        await Request("reset", new { tree = "all" });
+        Check(state.Current.EffectiveTrees.IsEmpty, "All includes Breach");
+        Console.WriteLine("[OK] Breach HTTP graph, config, revisions, node, bulk, import, reset and 403.");
         Console.WriteLine("[OK] Passive trees HTTP 7075/7076, revisions, validation and guest restrictions.");
+    }
+
+    static void BreachTreeChecks(string root)
+    {
+        int start = _count;
+        var vanilla = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+        var state = new BalanceStudioState(Console.WriteLine);
+        var history = new RevisionHistoryService(state, new AccessControl(Console.WriteLine), Console.WriteLine, "breach-history");
+        state.ApplyProfile(vanilla, history);
+        foreach (var json in new[] { "null", "{}", """{"breach":null}""",
+            """{"breach":{"branchPointCaps":null,"nodeOverrides":null,"rewardTuning":null}}""" })
+        {
+            var cfg = BalanceStudioState.NormalizeTrees(JsonSerializer.Deserialize<PassiveTreesConfig>(json, JsonSerializerOptions.Web));
+            Check(cfg.Breach.IsEmpty && cfg.IsEmpty && !cfg.Breach.RewardTuning.Enabled, "Breach legacy and null");
+        }
+        var clamped = BalanceStudioState.NormalizeTrees(JsonSerializer.Deserialize<PassiveTreesConfig>(
+            """{"breach":{"branchPointCaps":{"0":80,"1":-4,"9":7},"globalNodePowerMultiplier":20,"rewardTuning":{"rareMinAffixes":2,"rareMaxAffixTier":30,"extraDivineRerolls":40,"rareToUniqueUpgradeChancePct":999,"foulbornChanceOverridePct":-2}}}""",
+            JsonSerializerOptions.Web)).Breach;
+        Check(clamped.BranchPointCaps.Count == 2 && clamped.BranchPointCaps[0] == 39 && clamped.BranchPointCaps[1] == 0 &&
+            clamped.GlobalNodePowerMultiplier == 10 && clamped.RewardTuning is { RareMinAffixes: 4, RareMaxAffixTier: 10,
+                ExtraDivineRerolls: 10, RareToUniqueUpgradeChancePct: 100, FoulbornChanceOverridePct: -1 }, "Breach clamps");
+        var notes = new PatchNotes(false, "Test", 1, "");
+        notes.Build(vanilla, new());
+        Check(vanilla.EffectiveBreachTree.IsEmpty && notes.Sections.Count == 0 && RevisionHistoryService.CountActiveEdits(vanilla) == 0,
+            "Breach neutral profile");
+        var graph = PassiveTreesCatalogBridge.Shared.Breach;
+        Check(graph.ById.Count == 98 && graph.Branches.Select(b => b.NodeCount).SequenceEqual([39,11,40,8]) &&
+            graph.Edges.All(e => graph.ById[e[0]].BreachBranch == graph.ById[e[1]].BreachBranch) &&
+            graph.Branches.Select(b => graph.Edges.Count(e => graph.ById[e[0]].BreachBranch == b.Index)).SequenceEqual([37,10,38,7]),
+            "Breach graph and edges");
+        var api = System.Reflection.Assembly.LoadFrom(Path.Combine(root, "Modules/Core/Content/Breach/bin/breach.dll"))
+            .GetType("GameServer.Modules.Breach.BreachGenesisTree")!;
+        api.GetMethod("LoadGameData")!.Invoke(null, null);
+        object Node(int id) => api.GetMethod("FindNode")!.Invoke(null, [(ushort)id])!;
+        foreach (var n in graph.ById.Values)
+        {
+            var node = Node(n.GraphId);
+            var values = (IReadOnlyList<(uint, int)>)node.GetType().GetProperty("Stats")!.GetValue(node)!;
+            Check(double.IsFinite(n.X) && double.IsFinite(n.Y) && values.SequenceEqual(n.VanillaStats.Select(s => (s.Key, s.Value))) &&
+                n.VanillaStats.All(s => !s.Text.Contains('_') && GameServer.Core.ClientTables.Table("Stats")[(int)s.Key - 1].Text("Id") == s.StatId),
+                $"Breach position, description and index + 1 #{n.GraphId}");
+        }
+        const string owner = "breach-check";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string> { owner });
+        var player = new Player(new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+            { Instance = new(), LeagueModule = league, ModuleWindow = "breach-tree" };
+        var baseType = Program.Items.All.First(b => b.Name == "Iron Ring" && ItemCrafter.Craftable(Program.Items, b));
+        var rare = ItemCatalog.Create(baseType) with { ItemLevel = 84, Rarity = ItemRarity.Rare, Identified = true };
+        var points = api.GetProperty("PointsHook")!;
+        var nodes = api.GetProperty("NodeStatsHook")!;
+        Func<int, int, int, (int, int)> previous = (_, earned, cap) => (earned, cap);
+        points.SetValue(null, previous);
+        using var tiers = new AffixTierWindowEngine(state, Console.WriteLine);
+        using var engine = new BreachTreeEngine(state, owner, tiers, Console.WriteLine);
+        tiers.Register(owner);
+        engine.Bind(api);
+        Func<int, int, int, (int, int)> Points() => (Func<int, int, int, (int, int)>)points.GetValue(null)!;
+        var sample = graph.ById.Values.First(n => n.VanillaStats is [{ Value: > 1 }]);
+        var probe = Node(sample.GraphId);
+        IReadOnlyList<(uint, int)>? Stats() => (IReadOnlyList<(uint, int)>?)((Delegate)nodes.GetValue(null)!).DynamicInvoke(probe);
+        Check(Stats() == null && Points()(0, 3, 16) == (3, 16) && ReferenceEquals(engine.Prepare(player, rare), rare), "Neutral hooks");
+        long allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++) engine.Prepare(player, rare);
+        Check(GC.GetAllocatedBytesForCurrentThread() == allocated, "Breach disabled zero allocations");
+        void Save(BreachTreeConfig c) => state.SetPassiveTreesConfig(new() { Breach = c });
+        var config = new BreachTreeConfig { BranchPointCaps = graph.Branches.ToDictionary(b => b.Index, b => b.NodeCount),
+            GlobalNodePowerMultiplier = 2, RewardTuning = new() { Enabled = true, RareMinAffixes = 6, RareMaxAffixTier = 1, ExtraDivineRerolls = 2 } };
+        Save(config);
+        foreach (var branch in graph.Branches)
+        {
+            int cap = branch.VanillaCap, max = branch.NodeCount;
+            Check(Points()(branch.Index, cap, cap) == (max, max) && Points()(branch.Index, 0, cap) == (max - cap, max),
+                "Breach cap independent of earned");
+        }
+        Check(RevisionHistoryService.CountActiveEdits(state.Current) == 6 && StudioSubsystemState.FromSnapshot(state.Current).BreachTree,
+            "Breach count and compatibility");
+        foreach (bool ru in new[] { false, true })
+        {
+            var patch = new PatchNotes(ru, "Test", 1, "");
+            patch.Build(state.Current, new());
+            Check(patch.Text.Contains("Foulborn") && patch.Text.Contains("Grasping Coffer") &&
+                patch.Text.Any(c => c is >= 'А' and <= 'я') == ru, "Breach localized notes");
+        }
+        var presets = new PresetManager(state, null!, null!, null!, null!, null!, null!, null!, Console.WriteLine);
+        var exported = presets.SaveFromCurrent("trees", "Breach test");
+        Check(WebEditorServer.CheckImport("trees", exported.Data)?.Trees?.Breach.Count == 6, "Breach tree preset");
+        var revision = history.RecordSnapshot("trees", "breach_save");
+        state.ApplyProfile(vanilla, history);
+        Check(Stats() == null && Points()(0, 1, 16) == (1, 16), "Vanilla removes Breach effects");
+        Check(history.TryLoadRevision(revision.Id, out var saved, out _), "Breach revision");
+        history.RestoreFilesToDisk(saved!);
+        Check(Stats()![0].Item2 == sample.VanillaStats[0].Value * 2 && Points()(0, 16, 16) == (39, 39), "Breach rollback");
+        engine.Bind(null);
+        Check(ReferenceEquals(previous, points.GetValue(null)) && nodes.GetValue(null) == null, "Breach unload");
+        engine.Bind(api);
+        uint[] flags = [22036,22033,22052,21979,21978,21984,21990,21986,22221];
+        foreach (double factor in new[] { 2.0, .5 })
+        {
+            Save(config with { GlobalNodePowerMultiplier = factor });
+            var vector = flags.Select(k => (k, 1)).Append((21992u, -100)).ToArray();
+            Check(engine.Resolve(0, vector)!.SequenceEqual(vector) && engine.Resolve(0, [(21992u, 50)])![0].Value == factor * 50,
+                "Nine Boolean stats, lockout and positive mutation");
+        }
+        Save(config with { BranchPointCaps = new() { [0] = 2 }, NodeOverrides = new()
+            { [sample.GraphId] = new() { Stats = [new(sample.VanillaStats[0].StatId, 37)] } } });
+        Check(Points()(0, 1, 16) == (1, 2) && Points()(0, 16, 16) == (2, 2) && Stats()![0].Item2 == 37, "Lower cap and override");
+        Save(config with { NodeOverrides = new() { [sample.GraphId] = new() { Zeroed = true } } });
+        Check(Stats()!.Count == 0, "Breach zeroed");
+        player.ModuleWindow = null;
+        Check(ReferenceEquals(engine.Prepare(player, rare), rare), "Outside Breach");
+        allocated = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++) engine.Prepare(player, rare);
+        Check(GC.GetAllocatedBytesForCurrentThread() == allocated, "Outside Breach zero allocations");
+        player.ModuleWindow = "breach-tree";
+        state.SetExcitingConfig(new() { AffixTierWindow = new() { Enabled = true, MinTier = 3, MaxTier = 5 } });
+        var originalSettings = SystemSettings.Default.Values;
+        Item reward;
+        try
+        {
+            SystemSettings.Default.Replace(new Dictionary<string, double>(originalSettings)
+                { ["rare_max_prefixes"] = 3, ["rare_max_suffixes"] = 3 });
+            reward = GameEvents.PrepareGroundItem(player, rare);
+        }
+        finally { SystemSettings.Default.Replace(originalSettings); }
+        var pool = Program.Rolls.Pool(baseType, reward);
+        Check(reward.Mods.Count(m => m.Section == ModSection.Explicit) == 6 &&
+            reward.Mods.Where(m => m.Section == ModSection.Explicit).All(m =>
+                AffixTierWindowEngine.TierOfMod(pool, Program.Items.Mods.ByHash(m.Hash)!) == 1), "Tree tier window once, six affixes");
+        var rng = new Random(123);
+        var uniques = Game.UniquesFor(player);
+        var previousDrops = Game.Drops;
+        try
+        {
+            Game.Drops = new(Program.Items, Program.Rolls, uniques: uniques);
+            Save(new() { RewardTuning = new() { Enabled = true, RareToUniqueUpgradeChancePct = 100 } });
+            var upgraded = engine.Prepare(player, rare);
+            Check(upgraded.Rarity == ItemRarity.Unique && upgraded.TypeHash == rare.TypeHash && upgraded.ItemLevel == rare.ItemLevel,
+                "Breach eligible same-base unique");
+        }
+        finally { Game.Drops = previousDrops; }
+        var eligible = uniques.All.Where(d => GameDataCatalog.FoulbornMods.ContainsKey(UniqueCatalog.NameKey(d.Name)))
+            .Select(d => uniques.Create(d, rng)).OfType<Item>().First(i => !i.Corrupted && !i.Foulborn &&
+                MutatedUniqueCatalog.FoulbornSlots(i, uniques.NameOf(i)!, Program.Items.Mods).Count > 0 &&
+                AffixTierWindowEngine.IsEligibleBase(Program.Items.ByHash(i.TypeHash)!, i));
+        Save(new() { RewardTuning = new() { Enabled = true, FoulbornChanceOverridePct = 100 } });
+        var mutated = engine.Prepare(player, eligible);
+        Save(new() { RewardTuning = new() { Enabled = true, FoulbornChanceOverridePct = 0 } });
+        var restored = engine.Prepare(player, mutated);
+        Check(mutated.Foulborn && !restored.Foulborn && restored.Mods.Select(m => m.Hash).SequenceEqual(eligible.Mods.Select(m => m.Hash)),
+            "Foulborn 100 and 0 recover original modifiers");
+        engine.Dispose();
+        engine.Dispose();
+        Check(ReferenceEquals(points.GetValue(null), previous) && nodes.GetValue(null) == null, "Breach hook disposal");
+        points.SetValue(null, null);
+        state.ApplyProfile(vanilla, history);
+        Console.WriteLine($"[OK] {_count - start} BreachTreeChecks, 98 nodes, 92 edges, 0 raw IDs, 0 disabled bytes.");
     }
 
     static async Task PassiveTreesChecks()

@@ -5,7 +5,12 @@ namespace BalanceStudio;
 
 internal sealed class PassiveTreesCatalogBridge
 {
-    internal sealed record Stat(string StatId, uint Key, int Value, string Text);
+    internal sealed record Stat(string StatId, uint Key, int Value, string Text)
+    {
+        public bool IsBooleanEnabler => BreachTreeConfig.Boolean(Key);
+        public bool IsLockoutStat => BreachTreeConfig.Lockout(Value);
+    }
+    internal sealed record BreachBranch(int Index, string Id, string Name, int VanillaCap, int NodeCount);
     internal sealed record SearchHit(string StatId, uint Key, string Text);
     internal sealed record Branch(int Key, string Id, string Name);
     internal sealed record Group(int GroupId, double X, double Y, int[] Orbits);
@@ -13,7 +18,7 @@ internal sealed class PassiveTreesCatalogBridge
     internal sealed record Node(int GraphId, string Id, string Name, string Kind, double X, double Y,
         int GroupId, int Orbit, int OrbitIndex, bool IsJustIcon, bool IsProxy, bool IsExpansion, bool IsAtlasWormhole,
         int? AscendancyKey, string? AscendancyName, int? DescendancyKey, string? DescendancyName,
-        int? MasteryGroup, int? AtlasGroup, Stat[] VanillaStats);
+        int? MasteryGroup, int? AtlasGroup, Stat[] VanillaStats, int? BreachBranch = null);
 
     internal sealed class Graph
     {
@@ -22,6 +27,7 @@ internal sealed class PassiveTreesCatalogBridge
         public required int RawEdgeCount { get; init; }
         public required int[][] Gates { get; init; }
         public required int[][] Edges { get; init; }
+        public BreachBranch[] Branches { get; init; } = [];
         public required byte[] Json { get; init; }
     }
 
@@ -29,6 +35,11 @@ internal sealed class PassiveTreesCatalogBridge
     internal static PassiveTreesCatalogBridge Shared => Instance.Value;
     readonly Lazy<Graph> _character;
     readonly Lazy<Graph> _atlas;
+    readonly Lazy<Graph> _breach;
+    internal Graph Breach => _breach.Value;
+    internal Graph For(string tree) => tree switch { "breach" => Breach, "atlas" => Atlas, _ => Character };
+    internal string[] Enablers { get; }
+    internal bool Protected(PassiveStatEntry s) => BreachTreeConfig.Boolean(_keys[s.StatId]) || BreachTreeConfig.Lockout(s.Value);
     internal Graph Character => _character.Value;
     internal Graph Atlas => _atlas.Value;
     readonly Dictionary<string, uint> _keys;
@@ -41,6 +52,7 @@ internal sealed class PassiveTreesCatalogBridge
         _ids = ClientTables.Table("Stats").Select(row => row.Text("Id")!).ToArray();
         _keys = _ids.Select((id, index) => (id, key: (uint)index + 1))
             .ToDictionary(s => s.id, s => s.key, StringComparer.Ordinal);
+        Enablers = _keys.Where(p => BreachTreeConfig.Boolean(p.Value)).Select(p => p.Key).ToArray();
         string[] sources = ["atlas_stat_descriptions", "passive_skill_stat_descriptions",
             "passive_skill_aura_stat_descriptions", "stat_descriptions"];
         var descriptions = StatDescriptions.Parse(sources.SelectMany(name => ClientTables.TableOrEmpty(name))
@@ -53,6 +65,8 @@ internal sealed class PassiveTreesCatalogBridge
             .ToDictionary(g => g.Key, g => g.Select(v => v.Text).Distinct().ToArray(), StringComparer.Ordinal));
         _character = new(() => Build(0, "normal", "character"));
         _atlas = new(() => Build(2, "atlas", "atlas"));
+        _breach = new(() => Build(ClientTables.Table("passive_graphs").Single(r => r.Text("graph") == "brequel").Index,
+            "brequel", "breach"));
     }
 
     internal bool ValidStat(PassiveStatEntry? stat) => stat?.StatId is { Length: > 0 } id && _keys.ContainsKey(id);
@@ -163,7 +177,7 @@ internal sealed class PassiveTreesCatalogBridge
 
     Graph Build(int index, string graphName, string tree)
     {
-        bool atlas = index == 2;
+        bool atlas = index == 2, breach = tree == "breach";
         var graph = ClientTables.Table("passive_graphs")[index];
         if (graph.Text("graph") != graphName) throw new InvalidDataException("Неверный граф / Unexpected graph");
         int[] orbits = graph.Ints("orbits");
@@ -185,7 +199,9 @@ internal sealed class PassiveTreesCatalogBridge
                 if (id is <= 0 or > ushort.MaxValue || orbit < 0 || orbit >= orbits.Length ||
                     orbit >= OrbitRadii.Length || slot < 0 || slot >= orbits[orbit]) continue;
                 var row = skills[id];
-                if (!atlas && row.Bool("IsAnointmentOnly")) continue;
+                if (breach && (row.IntOrNull("BrequelSubTree") == null || row.Bool("IsBrequelStartingNode")
+                    || row.Bool("IsBrequelWomb") || row.Bool("IsMultipleChoiceOption"))) continue;
+                if (!atlas && !breach && row.Bool("IsAnointmentOnly")) continue;
                 double angle = Math.PI / 180 * (orbits[orbit] switch
                 {
                     16 => Orbit16[slot], 40 => Orbit40[slot], _ => 360.0 * slot / orbits[orbit]
@@ -204,7 +220,7 @@ internal sealed class PassiveTreesCatalogBridge
                 nodes.Add(id, new(id, row.Text("Id")!, name, kind, x, y, group.Index, orbit, slot,
                     row.Bool("IsJustIcon"), row.Bool("IsProxyPassive"), row.Bool("IsExpansion"), row.Bool("IsAtlasWormhole"),
                     a, a.HasValue ? asc[a.Value].Name : null, d, d.HasValue ? desc[d.Value].Name : null,
-                    mastery, row.IntOrNull("AtlasGroup"), ReadStats(row, 5)));
+                    mastery, row.IntOrNull("AtlasGroup"), ReadStats(row, 5), breach ? row.Int("BrequelSubTree") : null));
                 occupied.Add(orbit);
             }
             if (occupied.Count > 0) groups.Add(new(group.Index, gx, gy, [.. occupied]));
@@ -244,9 +260,12 @@ internal sealed class PassiveTreesCatalogBridge
         Branch[] Used(Dictionary<int, Branch> source, Func<Node, int?> key) =>
             nodes.Values.Select(key).OfType<int>().Distinct().Order().Select(k => source[k]).ToArray();
 
+        BreachBranch[] breachBranches = breach ? ClientTables.Table("BrequelPassiveSubTrees").OrderBy(r => r.Index)
+            .Select(r => new BreachBranch(r.Index, r.Text("Id")!, ClientTables.Table("BrequelFruitRewardTypes")[r.Index].Text("Name")!,
+                BreachTreeConfig.VanillaCaps[r.Index], nodes.Values.Count(n => n.BreachBranch == r.Index))).ToArray() : [];
         var json = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            ok = true, tree, roots = graph.Ints("roots").Where(nodes.ContainsKey), orbits, orbitRadii = OrbitRadii,
+            ok = true, tree, breachBranches, roots = graph.Ints("roots").Where(nodes.ContainsKey), orbits, orbitRadii = OrbitRadii,
             nodes = nodes.Values, edges, gates, groups, ascendancies = Used(asc, n => n.AscendancyKey),
             descendancies = Used(desc, n => n.DescendancyKey), atlasGroups = Used(atlasGroups, n => n.AtlasGroup),
             masteryEffects = effects.Values,
@@ -261,6 +280,6 @@ internal sealed class PassiveTreesCatalogBridge
                 descendancy = new { ru = "Второе Восхождение", en = "Descendancy" }
             }
         }, JsonSerializerOptions.Web);
-        return new() { ById = nodes, ByHash = effects, RawEdgeCount = links.Count, Gates = [.. gates], Edges = [.. edges], Json = json };
+        return new() { Branches = breachBranches, ById = nodes, ByHash = effects, RawEdgeCount = links.Count, Gates = [.. gates], Edges = [.. edges], Json = json };
     }
 }

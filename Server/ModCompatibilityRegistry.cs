@@ -23,7 +23,8 @@ public sealed record StudioSubsystemState(
     bool ChatHub = false,
     bool DropFeed = false,
     bool DeathRecap = false,
-    bool BossLootTables = false)
+    bool BossLootTables = false,
+    bool BreachTree = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         BossLootTables: snap.Loot.BossTables.Count > 0,
@@ -44,6 +45,7 @@ public sealed record StudioSubsystemState(
         AntiClutterMerge: snap.Loot.AntiClutter?.MergeSmallCurrency ?? false,
         SmartIdentify: snap.Loot.SmartIdentify?.Enabled ?? false,
         ClassicHarvest: snap.Crafting.ClassicHarvest?.Enabled ?? false,
+        BreachTree: snap.Trees?.Breach is { IsEmpty: false },
         PassiveTrees: snap.Trees is { IsEmpty: false },
         AutoLevelGems: snap.EffectiveConvenience.AutoLevelGems,
         ChatHub: snap.EffectiveChatHub.Enabled,
@@ -71,6 +73,7 @@ public sealed record StudioSubsystemState(
         "smartIdentify" => SmartIdentify,
         "classicHarvest" => ClassicHarvest,
         "passiveTrees" => PassiveTrees,
+        "breachTree" => BreachTree,
         "autoLevelGems" => AutoLevelGems,
         "chatHub" => ChatHub,
         "dropFeed" => DropFeed,

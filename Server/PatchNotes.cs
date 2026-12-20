@@ -404,6 +404,39 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 AddAdmin("trees", tree, "", key, entity, $"{before} → {after}", "neutral");
             }
 
+            if (trees.Breach is { IsEmpty: false } breach)
+            {
+                string label = L("Брич", "Breach");
+                void Setting(string field, string before, string after)
+                {
+                    Sections[^1].Entries.Add(new(field, before, after, "neutral", null, label));
+                    AddAdmin("trees", "breach", "", "", label + " · " + field, $"{before} → {after}", "neutral");
+                }
+                string[] branches = ru ? ["Снаряжение", "Валюта", "Уники", "Разное"] : ["Equipment", "Currency", "Uniques", "Misc"];
+                foreach (var (key, cap) in breach.BranchPointCaps.OrderBy(p => p.Key))
+                    Setting(branches[key] + L(" · очки", " · points"), BreachTreeConfig.VanillaCaps[key].ToString(), cap.ToString());
+                if (breach.GlobalNodePowerMultiplier != 1)
+                    Setting(L("Сила узлов", "Node power"), "×1", $"×{breach.GlobalNodePowerMultiplier}");
+                foreach (var (id, edit) in breach.NodeOverrides.OrderBy(p => p.Key))
+                {
+                    var node = catalog.Breach.ById[id];
+                    AddTree("breach", label, id.ToString(), node.Name, node.VanillaStats, edit);
+                }
+                if (breach.RewardTuning is { Enabled: true } r)
+                {
+                    var fields = new List<string>();
+                    if (r.RareMinAffixes > 0) fields.Add(L("Аффиксов от ", "Min affixes ") + r.RareMinAffixes);
+                    if (r.RareMaxAffixTier > 0) fields.Add($"T1–T{r.RareMaxAffixTier}");
+                    if (r.ExtraDivineRerolls > 0) fields.Add($"Divine +{r.ExtraDivineRerolls}");
+                    if (r.RareToUniqueUpgradeChancePct > 0) fields.Add(L("Уник ", "Unique ") + r.RareToUniqueUpgradeChancePct + "%");
+                    if (r.FoulbornChanceOverridePct >= 0) fields.Add($"Foulborn {r.FoulbornChanceOverridePct}%");
+                    Setting(L("Награды на земле", "Ground rewards"), L("Выкл", "Off"),
+                        fields.Count > 0 ? string.Join(", ", fields) : L("Вкл", "On"));
+                }
+                Sections[^1].Entries.Add(new(L("Ограничения", "Scope"), "", L(
+                    "Подсказки клиента остаются ванильными. Foulborn меняется только для наград дерева, у Grasping Coffer остаётся 20%.",
+                    "Client tooltips stay vanilla. Foulborn only affects tree rewards. Grasping Coffer stays at 20%."), "neutral", null, label));
+            }
             foreach (var (id, edit) in trees.CharacterNodes.OrderBy(p => p.Key))
             {
                 var node = catalog.Character.ById[id];
