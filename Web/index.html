@@ -1786,6 +1786,7 @@
         <button class="subtab" data-gsub="ancient" id="gSubAncient"></button>
         <button class="subtab" data-gsub="voidborn" id="gSubVoidborn"></button>
         <button class="subtab" data-gsub="stacked" id="gSubStacked"></button>
+        <button class="subtab" data-gsub="faustus" id="gSubFaustus"></button>
       </div>
     </div>
 
@@ -2127,6 +2128,124 @@
           </label>
         </div>
         <div id="gStackedList" class="gamba-table-wrap"></div>
+      </div>
+    </div>
+
+    <!-- SUB 5: FAUSTUS CURRENCY EXCHANGE (SSF ALLOWLIST) -->
+    <div id="gambaSubFaustus" class="bs-page hidden">
+      <div class="card" id="faustusSettingsCard">
+        <div class="faustus-head">
+          <div>
+            <div class="faustus-title-row">
+              <h3 id="lblFaustusTitle" class="studio-section-heading"></h3>
+              <span id="faustusStatusBadge" class="faustus-status muted"></span>
+            </div>
+            <div id="lblFaustusSub" class="gamba-card-sub"></div>
+          </div>
+          <div class="faustus-actions">
+            <button type="button" class="btn-sm primary" id="btnSaveFaustus"></button>
+            <button type="button" class="btn-sm danger" id="btnResetFaustus"></button>
+          </div>
+        </div>
+
+        <div class="faustus-toggles">
+          <div class="faustus-toggle-row">
+            <label class="chk-label gamba-chk-strong">
+              <input type="checkbox" class="bs-toggle" id="faustusEnabled">
+              <span id="lblFaustusEnabled"></span>
+            </label>
+            <div id="hlpFaustusEnabled" class="gamba-card-sub"></div>
+          </div>
+          <div class="faustus-toggle-row">
+            <label class="chk-label">
+              <input type="checkbox" class="bs-toggle" id="faustusStrictAllowlist" checked>
+              <span id="lblFaustusStrict"></span>
+            </label>
+            <div id="hlpFaustusStrict" class="gamba-card-sub"></div>
+          </div>
+          <div class="faustus-toggle-row">
+            <label class="chk-label">
+              <input type="checkbox" class="bs-toggle" id="faustusNotifyChat" checked>
+              <span id="lblFaustusNotifyChat"></span>
+            </label>
+            <div id="hlpFaustusNotifyChat" class="gamba-card-sub"></div>
+          </div>
+        </div>
+
+        <div id="faustusEconomyBody" class="faustus-num-grid">
+          <div class="field">
+            <label for="faustusGoldFee" id="lblFaustusGoldFee"></label>
+            <input type="number" id="faustusGoldFee" min="0" max="10" step="0.1" value="1">
+            <div id="hlpFaustusGoldFee" class="field-hint"></div>
+          </div>
+          <div class="field">
+            <label for="faustusOrderSlots" id="lblFaustusOrderSlots"></label>
+            <input type="number" id="faustusOrderSlots" min="0" max="20" step="1" value="0">
+            <div id="hlpFaustusOrderSlots" class="field-hint"></div>
+          </div>
+          <div class="field">
+            <label for="faustusSpreadScale" id="lblFaustusSpread"></label>
+            <input type="number" id="faustusSpreadScale" min="0" max="5" step="0.1" value="1">
+            <div id="hlpFaustusSpread" class="field-hint"></div>
+          </div>
+          <div class="field">
+            <label for="faustusVolumeShare" id="lblFaustusVolume"></label>
+            <input type="number" id="faustusVolumeShare" min="0.1" max="10" step="0.1" value="1">
+            <div id="hlpFaustusVolume" class="field-hint"></div>
+          </div>
+          <div class="field">
+            <label for="faustusMaxQty" id="lblFaustusMaxQty"></label>
+            <input type="number" id="faustusMaxQty" min="0" max="50000" step="10" value="0">
+            <div id="hlpFaustusMaxQty" class="field-hint"></div>
+          </div>
+          <div class="field">
+            <label for="faustusMaxPerDay" id="lblFaustusMaxPerDay"></label>
+            <input type="number" id="faustusMaxPerDay" min="0" max="500" step="1" value="0">
+            <div id="hlpFaustusMaxPerDay" class="field-hint"></div>
+          </div>
+        </div>
+
+        <div id="faustusInfoBanner" class="faustus-info-banner">
+          <strong id="lblFaustusInfoTitle"></strong>
+          <span id="lblFaustusInfoText"></span>
+        </div>
+      </div>
+
+      <div class="card" id="faustusAllowlistCard">
+        <div class="faustus-allow-head">
+          <div>
+            <h3 id="lblFaustusAllowlistTitle" class="studio-section-heading"></h3>
+            <div id="lblFaustusAllowlistSub" class="gamba-card-sub"></div>
+          </div>
+          <div class="faustus-mode-switch">
+            <button type="button" class="subtab active" id="faustusModeWant"></button>
+            <button type="button" class="subtab" id="faustusModePay"></button>
+          </div>
+        </div>
+
+        <div id="faustusPayHint" class="faustus-pay-hint"></div>
+
+        <div class="faustus-preset-row">
+          <span id="lblFaustusPresets" class="faustus-preset-lbl"></span>
+          <div id="faustusPresetBar" class="faustus-preset-chips"></div>
+        </div>
+
+        <div class="faustus-toolbar">
+          <input id="faustusSearch" class="search-box faustus-search" type="text" placeholder="">
+          <select id="faustusCategory" class="faustus-cat-select"></select>
+          <label class="chk-label">
+            <input type="checkbox" id="faustusOnlySelected">
+            <span id="lblFaustusOnlySelected"></span>
+          </label>
+          <div class="faustus-bulk-btns">
+            <button type="button" class="btn btn-sm" id="btnFaustusSelectCat"></button>
+            <button type="button" class="btn btn-sm" id="btnFaustusDeselectCat"></button>
+            <button type="button" class="btn btn-sm danger" id="btnFaustusClearList"></button>
+          </div>
+        </div>
+
+        <div id="faustusFilterSummary" class="faustus-summary"></div>
+        <div id="faustusItemsList" class="faustus-items-grid"></div>
       </div>
     </div>
   </section>
@@ -4229,6 +4348,7 @@
 <script src="/js/tab-exciting.js"></script>
 <script src="/js/tab-loot-generator.js"></script>
 <script src="/js/tab-gamba.js"></script>
+<script src="/js/faustus-exchange.js"></script>
 <script src="/js/cosmetics-ru.js"></script>
 <script src="/js/tab-builder.js"></script>
 <script src="/js/tab-core.js"></script>

@@ -275,7 +275,7 @@ const I18N = {
     gPriceByCharLevelTitle: 'Гамба у торговцев (золото)',
     gPriceByCharLevel: 'Цена гамбы по уровню текущего персонажа',
     gPriceByCharLevelHlp: 'Убирает ванильный пол цены min(макс. уровень в лиге − 20, 68) для базовых предложений Фаустуса и других торговцев; кастомные предложения не затрагиваются.',
-    gSubChance: 'Сфера удачи', gSubAncient: 'Древняя сфера', gSubVoidborn: 'Ключ реликвария', gSubStacked: 'Набор карт',
+    gSubChance: 'Сфера удачи', gSubAncient: 'Древняя сфера', gSubVoidborn: 'Ключ реликвария', gSubStacked: 'Набор карт', gSubFaustus: 'Биржа Фаустуса',
     gChanceTitle: 'Сфера удачи',
     gChanceDesc: 'Управляет шансом превратить обычный предмет в уникальный и весами уников (совместимо с Замком Хинекоры).',
     gChanceBasePct: 'Базовый шанс уника (%)', gChanceBasePctHlp: (base, cap) => `На сервере ${base}%. Итоговый шанс равен базовому шансу × min(1, сумма весов / ${cap}).`,
@@ -594,7 +594,7 @@ const I18N = {
     gPriceByCharLevelTitle: 'Vendor Gambling (Gold)',
     gPriceByCharLevel: 'Gamble price by current character level',
     gPriceByCharLevelHlp: 'Removes the vanilla league price floor min(highest league level − 20, 68) for core offers at Faustus and other gamblers; custom offers are untouched.',
-    gSubChance: 'Orb of Chance', gSubAncient: 'Ancient Orb', gSubVoidborn: 'Voidborn Reliquary Key', gSubStacked: 'Stacked Deck',
+    gSubChance: 'Orb of Chance', gSubAncient: 'Ancient Orb', gSubVoidborn: 'Voidborn Reliquary Key', gSubStacked: 'Stacked Deck', gSubFaustus: 'Faustus Exchange',
     gChanceTitle: 'Orb of Chance',
     gChanceDesc: 'Controls base chance to upgrade a Normal item into a Unique and per-unique weights (Hinekora\'s Lock compatible).',
     gChanceBasePct: 'Base unique chance (%)', gChanceBasePctHlp: (base, cap) => `Server default ${base}%. Effective chance is the base chance × min(1, total weight / ${cap}).`,
@@ -1492,6 +1492,7 @@ async function reloadTabsAfterPreset(scope, combined = false) {
   }
   if (scope === 'gamba' || scope === 'all') {
     if (typeof gambaLoaded !== 'undefined' && gambaLoaded) await loadGamba();
+    if (typeof faustusLoaded !== 'undefined' && faustusLoaded && typeof loadFaustusExchange === 'function') await loadFaustusExchange();
   }
   if (scope === 'cosmetics' || scope === 'all') {
     if (typeof cosmeticsLoaded !== 'undefined' && cosmeticsLoaded) await loadCosmetics();
@@ -2151,6 +2152,7 @@ function initApp() {
     if (typeof wireLootEvents === 'function') wireLootEvents();
     if (typeof wireExcitingEvents === 'function') wireExcitingEvents();
     if (typeof wireGambaEvents === 'function') wireGambaEvents();
+    if (typeof wireFaustusExchangeEvents === 'function') wireFaustusExchangeEvents();
     if (typeof wireCosmeticsEvents === 'function') wireCosmeticsEvents();
     if (typeof wireCraftingEvents === 'function') wireCraftingEvents();
     if (typeof wireLeaguesEvents === 'function') wireLeaguesEvents();

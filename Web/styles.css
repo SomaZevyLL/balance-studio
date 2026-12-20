@@ -9322,3 +9322,37 @@ main > section[data-page] > .view-switch {
 @media (max-width: 1100px) {
   #panelConsole .mod-stat-row { grid-template-columns: 1fr 84px 84px auto; }
 }
+
+/* Faustus Currency Exchange (subtab inside #panelGamba) */
+#panelGamba .faustus-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+#panelGamba .faustus-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#panelGamba .faustus-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+#panelGamba .faustus-status { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); }
+#panelGamba .faustus-status.ok { color: var(--ok-hi); background: var(--ok-soft); border-color: var(--ok-border); }
+#panelGamba .faustus-status.warn { color: var(--accent-hi); background: var(--accent-soft); border-color: var(--accent-border); }
+#panelGamba .faustus-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+#panelGamba .faustus-toggle-row { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--border); }
+#panelGamba .faustus-num-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 12px; }
+#panelGamba .faustus-num-grid .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#panelGamba .faustus-num-grid .field label { font-size: 12px; font-weight: 600; color: var(--text); }
+#panelGamba .faustus-num-grid .field-hint { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+#panelGamba .faustus-info-banner { padding: 9px 12px; border-radius: var(--r-md); background: var(--info-soft); border: 1px solid var(--border-hi); font-size: 12px; color: var(--text); line-height: 1.45; display: flex; flex-wrap: wrap; gap: 6px; }
+#panelGamba .faustus-allow-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+#panelGamba .faustus-mode-switch { display: flex; gap: 6px; flex-wrap: wrap; }
+#panelGamba .faustus-pay-hint { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+#panelGamba .faustus-preset-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+#panelGamba .faustus-preset-lbl { font-size: 12px; font-weight: 600; color: var(--muted); }
+#panelGamba .faustus-preset-chips { display: flex; gap: 6px; flex-wrap: wrap; }
+#panelGamba .faustus-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+#panelGamba .faustus-search { flex: 1 1 220px; min-width: 180px; }
+#panelGamba .faustus-cat-select { min-width: 180px; max-width: 260px; }
+#panelGamba .faustus-bulk-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+#panelGamba .faustus-summary { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+#panelGamba .faustus-items-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px; max-height: 460px; min-height: 0; overflow-y: auto; padding-right: 4px; }
+#panelGamba .faustus-item-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--border); cursor: pointer; min-width: 0; transition: border-color 0.12s ease, background 0.12s ease; }
+#panelGamba .faustus-item-row:hover { border-color: var(--border-hi); }
+#panelGamba .faustus-item-row.is-selected { border-color: var(--accent-border); background: var(--accent-soft); }
+#panelGamba .faustus-item-ico { width: 24px; height: 24px; flex: 0 0 24px; object-fit: contain; display: inline-flex; align-items: center; justify-content: center; }
+#panelGamba .faustus-item-info { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+#panelGamba .faustus-item-name { font-size: 12.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#panelGamba .faustus-item-meta { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

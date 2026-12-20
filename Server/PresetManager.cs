@@ -29,6 +29,7 @@ public sealed record PresetPayload
     public ChatHubConfig? ChatHub { get; init; }
     public DropFeedConfig? DropFeed { get; init; }
     public DeathRecapConfig? DeathRecap { get; init; }
+    public CurrencyExchangeConfig? CurrencyExchange { get; init; }
 }
 
 public sealed record StoredPreset
@@ -252,6 +253,8 @@ public sealed class PresetManager
             _state.SetExcitingConfig(data.Exciting);
         if ((norm is "gamba" or "all") && data.Gamba is not null)
             _state.SetGambaConfig(data.Gamba);
+        if ((norm is "gamba" or "all") && data.CurrencyExchange is not null)
+            _state.SetCurrencyExchangeConfig(data.CurrencyExchange);
         if ((norm is "cosmetics" or "all") && data.Cosmetics is not null)
             _state.SetCosmeticsConfig(data.Cosmetics);
         if ((norm is "crafting" or "all") && data.Crafting is not null)
@@ -340,6 +343,7 @@ public sealed class PresetManager
         "gamba" => new PresetPayload
         {
             Gamba = snap.Gamba,
+            CurrencyExchange = snap.EffectiveCurrencyExchange,
         },
         "cosmetics" => new PresetPayload
         {
@@ -389,6 +393,7 @@ public sealed class PresetManager
             ChatHub = snap.EffectiveChatHub,
             DropFeed = snap.EffectiveDropFeed,
             DeathRecap = snap.EffectiveDeathRecap,
+            CurrencyExchange = snap.EffectiveCurrencyExchange,
         },
         _ => new PresetPayload(),
     };

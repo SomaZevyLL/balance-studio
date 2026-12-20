@@ -24,7 +24,8 @@ public sealed record StudioSubsystemState(
     bool DropFeed = false,
     bool DeathRecap = false,
     bool BossLootTables = false,
-    bool BreachTree = false)
+    bool BreachTree = false,
+    bool CurrencyExchange = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         BossLootTables: snap.Loot.BossTables.Count > 0,
@@ -50,7 +51,8 @@ public sealed record StudioSubsystemState(
         AutoLevelGems: snap.EffectiveConvenience.AutoLevelGems,
         ChatHub: snap.EffectiveChatHub.Enabled,
         DropFeed: snap.EffectiveDropFeed.Enabled,
-        DeathRecap: snap.EffectiveDeathRecap.Enabled);
+        DeathRecap: snap.EffectiveDeathRecap.Enabled,
+        CurrencyExchange: snap.EffectiveCurrencyExchange.Enabled);
 
     public bool IsActive(string key) => key switch
     {
@@ -78,6 +80,7 @@ public sealed record StudioSubsystemState(
         "chatHub" => ChatHub,
         "dropFeed" => DropFeed,
         "deathRecap" => DeathRecap,
+        "currencyExchange" => CurrencyExchange,
         _ => false,
     };
 }
@@ -163,22 +166,22 @@ internal static class ModCompatibilityRegistry
             Category: "economy",
             ActiveSeverity: Partial,
             InactiveSeverity: Info,
-            ActiveRu: "Возможен перекос паритета цен из-за кастомных весов лута или конфликт по data/currency-exchange-rates.json с liveeconomy.",
-            ActiveEn: "Market price parity may shift due to custom loot weights, or data/currency-exchange-rates.json may conflict with liveeconomy.",
-            InactiveRu: "Веса лута не изменены. Учтите общий файл data/currency-exchange-rates.json при работе с liveeconomy.",
-            InactiveEn: "Loot weights are stock. Account for the shared data/currency-exchange-rates.json file if running with liveeconomy.",
-            Subsystems: ["lootWeights"],
+            ActiveRu: "Баланс лута и правила Биржи Фаустуса (белый список, комиссия в золоте, слоты) работают поверх курсов без перезаписи data/currency-exchange-rates.json; учтите общий файл курсов с liveeconomy.",
+            ActiveEn: "Custom loot weights and Faustus Exchange rules (allowlist, gold fee, order slots) layer cleanly without overwriting data/currency-exchange-rates.json; account for the shared rates file with liveeconomy.",
+            InactiveRu: "Веса лута и Биржа Фаустуса не изменены. Учтите общий файл data/currency-exchange-rates.json при работе с liveeconomy.",
+            InactiveEn: "Loot weights and Faustus Exchange rules are stock. Account for the shared data/currency-exchange-rates.json file if running with liveeconomy.",
+            Subsystems: ["lootWeights", "currencyExchange"],
             PeerMods: ["liveeconomy"]),
         new(
             ModId: "liveeconomy",
             Category: "economy",
             ActiveSeverity: Partial,
             InactiveSeverity: Info,
-            ActiveRu: "Курсы могут зависеть от кастомных весов лута или конфликтовать с le-trade-bridge по файлу data/currency-exchange-rates.json.",
-            ActiveEn: "Rates may be affected by custom loot weights or conflict with le-trade-bridge over data/currency-exchange-rates.json.",
-            InactiveRu: "Веса лута не изменены. Учтите общий файл data/currency-exchange-rates.json при работе с le-trade-bridge.",
-            InactiveEn: "Loot weights are stock. Account for the shared data/currency-exchange-rates.json file if running with le-trade-bridge.",
-            Subsystems: ["lootWeights"],
+            ActiveRu: "Balance Studio НЕ перезаписывает data/currency-exchange-rates.json, однако правила Биржи Фаустуса (белый список, комиссия, слоты) и кастомные веса лута ограничивают или меняют параметры обмена поверх живых курсов; учтите общий файл с le-trade-bridge.",
+            ActiveEn: "Balance Studio does NOT overwrite data/currency-exchange-rates.json, but active Faustus Exchange rules (allowlist, gold fee, slots) and custom loot weights filter or tune trades on top of live rates; account for the shared file with le-trade-bridge.",
+            InactiveRu: "Веса лута и Биржа Фаустуса не изменены. Учтите общий файл data/currency-exchange-rates.json при работе с le-trade-bridge.",
+            InactiveEn: "Loot weights and Faustus Exchange rules are stock. Account for the shared data/currency-exchange-rates.json file if running with le-trade-bridge.",
+            Subsystems: ["lootWeights", "currencyExchange"],
             PeerMods: ["le-trade-bridge"]),
         new(
             ModId: "hightieraffixes",

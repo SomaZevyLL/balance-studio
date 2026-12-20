@@ -42,6 +42,7 @@ const quickSearch = (() => {
     ["gamba//gSubAncient", "#gAncientUseLoot", "Древняя сфера", "Ancient Orb", "Связать веса с настройками лута", "Use loot weights for rerolls", "аншент"],
     ["gamba//gSubVoidborn", "#gVoidbornEnabled", "Ключ пустоты", "Voidborn Reliquary Key", "Настроить веса наград", "Adjust reward weights", "войдборн"],
     ["gamba//gSubStacked", "#gStackedEnabled", "Наборы гадальных карт", "Stacked Decks", "Настроить шансы карт из колод", "Tune card odds from decks", "деки стаки"],
+    ["gamba//gSubFaustus", "#faustusEnabled", "Биржа Фаустуса (SSF)", "Faustus Currency Exchange (SSF)", "Строгий белый список валют, комиссия в золоте, слоты и лимиты ордеров", "Strict currency allowlist, gold fee multiplier, order slots and limits", "фаустус биржа обмен валюты faustus currency exchange allowlist ssf комиссия"],
     ["cosmetics//cSubBtnDrops", "#cDropsEnabled", "Выдача косметики", "Cosmetic drops", "Включить получение косметических эффектов", "Enable cosmetic rewards", "mtx мтх скины"],
     ["cosmetics//cSubBtnPets", "#cPetsEnabled", "Питомцы", "Pets", "Настроить награды и тиры питомцев", "Set pet rewards and tiers", "петы /pet"],
     ["cosmetics//cSubBtnCollection", "#cColSearch", "Трекер коллекции", "Collection tracker", "Поиск открытой и недостающей косметики", "Find owned and missing cosmetics", "mtx"],
@@ -197,7 +198,7 @@ const quickSearch = (() => {
   function translateLabels() {
     const labels = new Map();
     for (const dict of [I18N, AFF_I18N, QOL_CONV_I18N, DROP_FEED_I18N, ACCESS_I18N, CHAT_HUB_I18N,
-      DEATH_RECAP_I18N, CON_T, CH_T, CORE_I18N, COSM_I18N, CRAFT_I18N, DC_I18N, EXC_UI_I18N,
+      DEATH_RECAP_I18N, FAUSTUS_I18N, CON_T, CH_T, CORE_I18N, COSM_I18N, CRAFT_I18N, DC_I18N, EXC_UI_I18N,
       LEAGUES_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, fastCampaignLabels]) {
       for (const key of Object.keys(dict.ru)) {
         const pair = [dict.ru[key], dict.en[key]];

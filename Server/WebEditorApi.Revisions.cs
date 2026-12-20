@@ -38,6 +38,8 @@ public sealed partial class WebEditorServer
         ["/api/gamba/reset"] = ("gamba", "reset"),
         ["/api/gamba/item/save"] = ("gamba", "item_save"),
         ["/api/gamba/copy-from-loot"] = ("gamba", "copy_from_loot"),
+        ["/api/faustus/save"] = ("gamba", "faustus_save"),
+        ["/api/faustus/reset"] = ("gamba", "faustus_reset"),
         ["/api/cosmetics/save"] = ("cosmetics", "save"),
         ["/api/cosmetics/reset"] = ("cosmetics", "reset"),
         ["/api/crafting/save"] = ("crafting", "save"),
@@ -94,6 +96,7 @@ public sealed partial class WebEditorServer
         _chatHub?.SyncFromState();
         _dropFeed?.SyncFromState();
         _deathRecap?.SyncFromState();
+        _currencyExchange?.SyncFromState();
         if (_campaignEngine is not null)
             await _campaignEngine.RefreshOnlinePlayersAsync(progression: true).ConfigureAwait(false);
     }

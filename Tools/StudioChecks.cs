@@ -1245,6 +1245,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 ModerationChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} Moderation checks passed.");
+                beforeWave = _count;
+                CurrencyExchangeChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} CurrencyExchange checks passed.");
                 BreachTreeChecks(args[0]);
                 return 0;
             }
@@ -9758,6 +9761,90 @@ internal static class StudioChecks
                 Console.WriteLine("[OK] Moderation HTTP 7075/7076 isolation and portal shadow-ban hiding verified.");
             }
 
+            // Faustus Currency Exchange HTTP checks (7075 admin + 7076 read-only guest portal)
+            {
+                string fxPath = BalanceStudioState.CurrencyExchangeFilePath;
+                bool hadFxFile = File.Exists(fxPath);
+                string? prevFxContent = hadFxFile ? File.ReadAllText(fxPath) : null;
+                try
+                {
+                    using (var admCatDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/faustus/catalog")))
+                    {
+                        var r = admCatDoc.RootElement;
+                        Check(r.GetProperty("ok").GetBoolean()
+                            && r.GetProperty("totalItems").GetInt32() > 500
+                            && r.GetProperty("categories").GetArrayLength() >= 10
+                            && r.GetProperty("presets").GetArrayLength() >= 3
+                            && !r.GetProperty("config").GetProperty("enabled").GetBoolean(),
+                            "Admin GET /api/faustus/catalog returns ok:true with real CurrencyExchange.dat catalog");
+                    }
+                    using (var guestCatDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/faustus/catalog")))
+                    {
+                        var r = guestCatDoc.RootElement;
+                        Check(r.GetProperty("ok").GetBoolean()
+                            && r.GetProperty("totalItems").GetInt32() > 500,
+                            "Guest GET /api/faustus/catalog returns ok:true on 7076");
+                    }
+                    using (var badResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/faustus/save",
+                        new System.Net.Http.StringContent("{bad", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)badResp.StatusCode == 400, "Admin POST /api/faustus/save rejects malformed JSON with 400");
+                    }
+                    using (var saveResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/faustus/save",
+                        new System.Net.Http.StringContent(
+                            """{"enabled":true,"strictAllowlist":true,"allowedItemIds":["Metadata/Items/Currency/CurrencyRerollRare","Metadata/Items/Currency/CurrencyModValues"],"allowedPayItemIds":["Metadata/Items/Currency/CurrencyRerollRare"],"goldFeeMultiplier":2.5,"orderSlots":14,"spreadScale":0.8,"volumeShare":1.5,"maxOrdersPerDayPerAccount":25,"maxQuantityPerOrder":500,"notifyReasonInChat":true}""",
+                            System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)saveResp.StatusCode == 200, "Admin POST /api/faustus/save returns 200");
+                        using var saveDoc = JsonDocument.Parse(await saveResp.Content.ReadAsStringAsync());
+                        var cfgEl = saveDoc.RootElement.GetProperty("config");
+                        Check(saveDoc.RootElement.GetProperty("ok").GetBoolean()
+                            && cfgEl.GetProperty("enabled").GetBoolean()
+                            && cfgEl.GetProperty("allowedItemIds").GetArrayLength() == 2
+                            && cfgEl.GetProperty("orderSlots").GetInt32() == 14
+                            && Math.Abs(cfgEl.GetProperty("goldFeeMultiplier").GetDouble() - 2.5) < 1e-6,
+                            "Admin POST /api/faustus/save persists normalized SSF Faustus config");
+                    }
+                    using (var guestSumOn = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary?fixture=actual")))
+                    {
+                        var fxEl = guestSumOn.RootElement.GetProperty("currencyExchange");
+                        Check(fxEl.ValueKind == JsonValueKind.Object
+                            && fxEl.GetProperty("enabled").GetBoolean()
+                            && fxEl.GetProperty("strictAllowlist").GetBoolean()
+                            && fxEl.GetProperty("allowedCount").GetInt32() == 2
+                            && fxEl.GetProperty("allowedPayCount").GetInt32() == 1,
+                            "Guest /api/portal/summary includes read-only currencyExchange summary when enabled");
+                    }
+                    Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/faustus/save",
+                        new System.Net.Http.StringContent("""{"enabled":false}""", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                        "Guest POST /api/faustus/save must return 403");
+                    Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/faustus/reset",
+                        new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                        "Guest POST /api/faustus/reset must return 403");
+                    using (var resetResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/faustus/reset",
+                        new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)resetResp.StatusCode == 200, "Admin POST /api/faustus/reset returns 200");
+                        using var resetDoc = JsonDocument.Parse(await resetResp.Content.ReadAsStringAsync());
+                        Check(resetDoc.RootElement.GetProperty("ok").GetBoolean()
+                            && !resetDoc.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean(),
+                            "Admin POST /api/faustus/reset restores neutral disabled state");
+                    }
+                    using (var guestSumOff = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary?fixture=actual")))
+                    {
+                        Check(guestSumOff.RootElement.GetProperty("currencyExchange").ValueKind == JsonValueKind.Null,
+                            "Guest /api/portal/summary omits currencyExchange after reset");
+                    }
+                    Console.WriteLine("[OK] Faustus Currency Exchange HTTP 7075/7076 checks verified.");
+                }
+                finally
+                {
+                    if (hadFxFile && prevFxContent is not null) File.WriteAllText(fxPath, prevFxContent);
+                    else if (File.Exists(fxPath)) File.Delete(fxPath);
+                    qolState.ReloadAllFromDisk();
+                }
+            }
+
             // The general change-navigator scenario below expects its own clean, access-only baseline.
             qolState.SetUniqueOverride(expectedManualKey, null);
             qolUniqueHooks.SyncOne(expectedManualKey);
@@ -9783,6 +9870,492 @@ internal static class StudioChecks
             cts.Cancel();
             try { listener.Stop(); } catch { }
             try { await serverTask; } catch { }
+        }
+    }
+
+    static async Task CurrencyExchangeChecks(string repoRoot)
+    {
+        var jsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+
+        // 1. Neutral start, legacy/empty/null JSON, NaN/Infinity & clamping, deduplication.
+        var defaultCfg = new CurrencyExchangeConfig();
+        var emptyCfg = CurrencyExchangeConfig.Normalize(JsonSerializer.Deserialize<CurrencyExchangeConfig>("{}", jsonOpts));
+        var legacyCfg = CurrencyExchangeConfig.Normalize(JsonSerializer.Deserialize<CurrencyExchangeConfig>("""{"legacyKey":123}""", jsonOpts));
+        var nullCfg = CurrencyExchangeConfig.Normalize(null);
+        var clampedCfg = CurrencyExchangeConfig.Normalize(new CurrencyExchangeConfig
+        {
+            Enabled = true,
+            StrictAllowlist = true,
+            AllowedItemIds = ["  Metadata/Items/Currency/CurrencyRerollRare  ", "", "metadata/items/currency/currencyrerollrare", "Metadata/Items/Currency/CurrencyModValues"],
+            AllowedPayItemIds = ["Metadata/Items/Currency/CurrencyRerollRare", "   "],
+            GoldFeeMultiplier = double.NaN,
+            OrderSlots = 999,
+            SpreadScale = double.PositiveInfinity,
+            VolumeShare = 0.001,
+            MaxOrdersPerDayPerAccount = 9999,
+            MaxQuantityPerOrder = 999_999,
+            NotifyReasonInChat = false,
+        });
+        var lowClampedCfg = CurrencyExchangeConfig.Normalize(new CurrencyExchangeConfig
+        {
+            GoldFeeMultiplier = -5.0,
+            OrderSlots = -3,
+            SpreadScale = -1.0,
+            VolumeShare = 99.0,
+            MaxOrdersPerDayPerAccount = -10,
+            MaxQuantityPerOrder = -50,
+        });
+
+        Check(!defaultCfg.Enabled && defaultCfg.StrictAllowlist && defaultCfg.IsDefault && !defaultCfg.AnyActive
+            && !emptyCfg.Enabled && emptyCfg.IsDefault
+            && !legacyCfg.Enabled && legacyCfg.IsDefault
+            && !nullCfg.Enabled && nullCfg.IsDefault
+            && clampedCfg.AllowedItemIds.Count == 2 && clampedCfg.AllowedPayItemIds.Count == 1
+            && Math.Abs(clampedCfg.GoldFeeMultiplier - 1.0) < 1e-6
+            && clampedCfg.OrderSlots == CurrencyExchangeConfig.MaxOrderSlots
+            && Math.Abs(clampedCfg.SpreadScale - 1.0) < 1e-6
+            && Math.Abs(clampedCfg.VolumeShare - CurrencyExchangeConfig.MinVolumeShare) < 1e-6
+            && clampedCfg.MaxOrdersPerDayPerAccount == CurrencyExchangeConfig.MaxOrdersPerDay
+            && clampedCfg.MaxQuantityPerOrder == CurrencyExchangeConfig.MaxQuantityPerOrderLimit
+            && Math.Abs(lowClampedCfg.GoldFeeMultiplier - 0.0) < 1e-6
+            && lowClampedCfg.OrderSlots == 0
+            && Math.Abs(lowClampedCfg.SpreadScale - 0.0) < 1e-6
+            && Math.Abs(lowClampedCfg.VolumeShare - CurrencyExchangeConfig.MaxVolumeShare) < 1e-6
+            && lowClampedCfg.MaxOrdersPerDayPerAccount == 0
+            && lowClampedCfg.MaxQuantityPerOrder == 0,
+            "CurrencyExchangeConfig neutral defaults, legacy/empty/null JSON, NaN/Inf filtering, deduplication, and clamping");
+
+        // 2. Vanilla league profile resets Enabled = false, CountActiveEdits, ModCompatibilityRegistry, PatchNotes RU/EN.
+        var vanillaSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+        Check(!vanillaSnap.EffectiveCurrencyExchange.Enabled,
+            "Vanilla built-in league profile resets CurrencyExchange.Enabled to false");
+
+        var disabledFilledSnap = vanillaSnap with
+        {
+            CurrencyExchange = new CurrencyExchangeConfig
+            {
+                Enabled = false,
+                AllowedItemIds = ["Metadata/Items/Currency/CurrencyRerollRare"],
+                GoldFeeMultiplier = 3.0,
+                OrderSlots = 15,
+            },
+        };
+        var activeSnap = vanillaSnap with
+        {
+            CurrencyExchange = new CurrencyExchangeConfig
+            {
+                Enabled = true,
+                StrictAllowlist = true,
+                AllowedItemIds = ["Metadata/Items/Currency/CurrencyRerollRare", "Metadata/Items/Currency/CurrencyModValues"],
+                AllowedPayItemIds = ["Metadata/Items/Currency/CurrencyRerollRare"],
+                GoldFeeMultiplier = 2.0,
+                OrderSlots = 12,
+                SpreadScale = 1.5,
+                VolumeShare = 2.0,
+                MaxQuantityPerOrder = 1000,
+                MaxOrdersPerDayPerAccount = 20,
+            },
+        };
+        int baseEdits = RevisionHistoryService.CountActiveEdits(vanillaSnap);
+        Check(RevisionHistoryService.CountActiveEdits(disabledFilledSnap) == baseEdits
+            && RevisionHistoryService.CountActiveEdits(activeSnap) == baseEdits + 1,
+            "CountActiveEdits counts CurrencyExchange only when Enabled == true");
+
+        var subOff = StudioSubsystemState.FromSnapshot(disabledFilledSnap);
+        var subOn = StudioSubsystemState.FromSnapshot(activeSnap);
+        Check(!subOff.CurrencyExchange && !subOff.IsActive("currencyExchange")
+            && subOn.CurrencyExchange && subOn.IsActive("currencyExchange"),
+            "StudioSubsystemState tracks CurrencyExchange activity");
+
+        var compatOff = ModCompatibilityRegistry.Evaluate(["liveeconomy"], subOff);
+        var compatOn = ModCompatibilityRegistry.Evaluate(["liveeconomy"], subOn);
+        Check(compatOff.Detected.Length == 1 && compatOff.Detected[0].Severity == ModCompatibilityRegistry.Info
+            && compatOn.Detected.Length == 1 && compatOn.Detected[0].Severity == ModCompatibilityRegistry.Partial
+            && compatOn.Detected[0].SubsystemActive,
+            "ModCompatibilityRegistry evaluates liveeconomy against CurrencyExchange subsystem");
+
+        var accessDefaults = new AccessConfig();
+        var offRu = new PatchNotes(true, "Test", 1, webRoot);
+        offRu.Build(disabledFilledSnap, accessDefaults);
+        var offEn = new PatchNotes(false, "Test", 1, webRoot);
+        offEn.Build(disabledFilledSnap, accessDefaults);
+        Check(!offRu.Text.Contains("Биржа Фаустуса", StringComparison.Ordinal)
+            && !offEn.Text.Contains("Faustus Currency Exchange", StringComparison.Ordinal),
+            "Neutral/disabled PatchNotes omit Faustus Currency Exchange");
+
+        var onRu = new PatchNotes(true, "Test", 1, webRoot);
+        onRu.Build(activeSnap, accessDefaults);
+        var onEn = new PatchNotes(false, "Test", 1, webRoot);
+        onEn.Build(activeSnap, accessDefaults);
+        Check(onRu.Text.Contains("Биржа Фаустуса", StringComparison.Ordinal)
+            && onEn.Text.Contains("Faustus Currency Exchange", StringComparison.Ordinal)
+            && !onEn.Text.Any(ch => ch is >= '\u0400' and <= '\u04FF'),
+            "Active PatchNotes emit RU and EN Faustus entries (0 Cyrillic in EN)");
+
+        // 3. Load real CurrencyExchange.dat catalog from client.db.
+        var catalog = new CurrencyExchangeCatalogBridge();
+        Check(catalog.Items.Count > 500 && catalog.Categories.Count >= 10 && catalog.Presets.Count >= 3,
+            $"CurrencyExchangeCatalogBridge loaded {catalog.Items.Count} items across {catalog.Categories.Count} categories");
+        bool hasChaos = catalog.ById.TryGetValue("Metadata/Items/Currency/CurrencyRerollRare", out var chaos);
+        bool hasDivine = catalog.ById.TryGetValue("Metadata/Items/Currency/CurrencyModValues", out var divine);
+        bool hasExalted = catalog.ById.TryGetValue("Metadata/Items/Currency/CurrencyAddModToRare", out var exalted);
+        bool hasVaal = catalog.ById.TryGetValue("Metadata/Items/Currency/CurrencyCorrupt", out var vaal);
+        Check(hasChaos && hasDivine && hasExalted && hasVaal
+            && chaos!.Hash != 0 && divine!.Hash != 0 && exalted!.Hash != 0 && vaal!.Hash != 0
+            && catalog.ByHash[chaos.Hash].Id == chaos.Id
+            && catalog.HashById[divine.Id] == divine.Hash,
+            "CurrencyExchangeCatalogBridge resolves Chaos, Divine, Exalted, and Vaal with O(1) hash/id parity");
+
+        // 4. Isolated config file, revision restore, zero-alloc fast path, packet interception, promotion & hot-reload, ExchangeRateStore & Quantities.
+        string fxPath = BalanceStudioState.CurrencyExchangeFilePath;
+        bool hadFxFile = File.Exists(fxPath);
+        string? prevFxContent = hadFxFile ? File.ReadAllText(fxPath) : null;
+        try
+        {
+            if (File.Exists(fxPath)) File.Delete(fxPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(fxPath)!);
+            File.WriteAllText(fxPath, "   ");
+            var state = new BalanceStudioState(_ => { });
+            Check(!state.Current.EffectiveCurrencyExchange.Enabled, "Whitespace faustus JSON falls back to neutral default");
+
+            // Revision capture + restore round-trip.
+            string histDir = Path.Combine(Path.GetTempPath(), "bs-faustus-hist-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var access = new AccessControl(_ => { });
+                var rev = new RevisionHistoryService(state, access, _ => { }, histDir);
+                state.SetCurrencyExchangeConfig(new CurrencyExchangeConfig { Enabled = false });
+                var rOff = rev.RecordSnapshot("gamba", "faustus_save", isSafety: false);
+                state.SetCurrencyExchangeConfig(new CurrencyExchangeConfig
+                {
+                    Enabled = true,
+                    AllowedItemIds = [chaos!.Id, divine!.Id],
+                    GoldFeeMultiplier = 2.5,
+                    OrderSlots = 14,
+                });
+                Check(state.Current.EffectiveCurrencyExchange.Enabled && state.Current.EffectiveCurrencyExchange.OrderSlots == 14,
+                    "CurrencyExchange config saved and updated in state");
+                Check(rev.TryLoadRevision(rOff.Id, out var loadedRev, out _), "Load CurrencyExchange revision");
+                rev.RestoreFilesToDisk(loadedRev!);
+                Check(!state.Current.EffectiveCurrencyExchange.Enabled, "Revision restore rolls back CurrencyExchange config");
+            }
+            finally
+            {
+                if (Directory.Exists(histDir)) Directory.Delete(histDir, recursive: true);
+            }
+
+            // Build wire packet helpers matching InstanceCurrencyExchange format.
+            static byte[] MakeU32Packet(ushort opcode, uint val) =>
+                new GameServer.Core.Protocol.Login.LoginWriter().U16(opcode).U32(val).ToArray();
+            static byte[] MakeMarketPacket(uint a, uint b) =>
+                new GameServer.Core.Protocol.Login.LoginWriter().U16(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestMarketId).U32(Math.Min(a, b)).U32(Math.Max(a, b)).ToArray();
+            static byte[] MakePlacePacket(uint want, uint have, uint wantCount, uint haveCount) =>
+                new GameServer.Core.Protocol.Login.LoginWriter().U16(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId).U32(want).U32(have).U32(wantCount).U32(haveCount).ToArray();
+
+            static uint[] ReadPartnersResponse(byte[] pkt)
+            {
+                ushort op = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(pkt.AsSpan(0, 2));
+                Check(op == GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PartnersId, $"Expected 0x2f2, got 0x{op:x4}");
+                int pos = 6;
+                uint count = ReadCompactUInt(pkt, ref pos);
+                var list = new uint[count];
+                for (int i = 0; i < count; i++)
+                {
+                    list[i] = System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(pkt.AsSpan(pos, 4));
+                    pos += 4;
+                }
+                return list;
+            }
+            static uint ReadCompactUInt(byte[] pkt, ref int pos)
+            {
+                byte b = pkt[pos++];
+                if ((b & 0x80) == 0) return b;
+                if ((b & 0x40) == 0) return (uint)(((b & 0x3F) << 8) | pkt[pos++]);
+                if ((b & 0x20) == 0) return (uint)(((b & 0x1F) << 16) | (pkt[pos++] << 8) | pkt[pos++]);
+                return (uint)(((b & 0x0F) << 24) | (pkt[pos++] << 16) | (pkt[pos++] << 8) | pkt[pos++]);
+            }
+            static ushort ReadErrorResponse(byte[] pkt)
+            {
+                ushort op = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(pkt.AsSpan(0, 2));
+                Check(op == GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.ErrorId, $"Expected 0x2f9, got 0x{op:x4}");
+                return System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(pkt.AsSpan(2, 2));
+            }
+            static (int LowLevels, int HighLevels) ReadMarketResponse(byte[] pkt)
+            {
+                ushort op = System.Buffers.Binary.BinaryPrimitives.ReadUInt16BigEndian(pkt.AsSpan(0, 2));
+                Check(op == GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.MarketId, $"Expected 0x2f4, got 0x{op:x4}");
+                int pos = 10;
+                uint lowN = ReadCompactUInt(pkt, ref pos);
+                pos += (int)lowN * 12;
+                uint highN = ReadCompactUInt(pkt, ref pos);
+                return ((int)lowN, (int)highN);
+            }
+
+            var sentPackets = new List<byte[]>();
+            var sentTells = new List<string>();
+            DateTime fakeNow = new(2026, 12, 20, 10, 0, 0, DateTimeKind.Utc);
+            string currentAccount = "SsfTesterA";
+
+            const string modOwner = "__bs_faustus_check__";
+            const string simModuleOwner = "__sim_currency_module__";
+
+            // Simulate CurrencyExchangeModule already registered before our engine.
+            using var simPartners = GameEvents.Packet(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestPartnersId)
+                .Add(simModuleOwner, (_, _) => Task.FromResult(true));
+            using var simMarket = GameEvents.Packet(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestMarketId)
+                .Add(simModuleOwner, (_, _) => Task.FromResult(true));
+            using var simPlace = GameEvents.Packet(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId)
+                .Add(simModuleOwner, (_, _) => Task.FromResult(true));
+
+            static string? FirstSubscriberOwner(ushort opcode)
+            {
+                var ev = GameEvents.Packet(opcode);
+                var field = typeof(GameEvent<Func<Player, byte[], Task<bool>>>).GetField("_subscribers",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var val = field?.GetValue(ev);
+                if (val is null) return null;
+                var len = (int)val.GetType().GetProperty("Length")!.GetValue(val)!;
+                if (len == 0) return null;
+                var elem = val.GetType().GetProperty("Item")!.GetValue(val, [0]);
+                return elem?.GetType().GetProperty("Owner")?.GetValue(elem) as string;
+            }
+            static bool HasSubscriberOwner(ushort opcode, string owner)
+            {
+                var ev = GameEvents.Packet(opcode);
+                var field = typeof(GameEvent<Func<Player, byte[], Task<bool>>>).GetField("_subscribers",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                var val = field?.GetValue(ev);
+                if (val is null) return false;
+                var len = (int)val.GetType().GetProperty("Length")!.GetValue(val)!;
+                var idx = val.GetType().GetProperty("Item")!;
+                for (int i = 0; i < len; i++)
+                {
+                    var elem = idx.GetValue(val, [i]);
+                    if (string.Equals(elem?.GetType().GetProperty("Owner")?.GetValue(elem) as string, owner, StringComparison.Ordinal))
+                        return true;
+                }
+                return false;
+            }
+
+            var engine = new CurrencyExchangeEngine(
+                state,
+                catalog,
+                _ => { },
+                sendPacket: (_, data, _) => { sentPackets.Add(data); return Task.CompletedTask; },
+                tellPlayer: (_, text) => { sentTells.Add(text); return Task.CompletedTask; },
+                utcNow: () => fakeNow,
+                accountKeyResolver: _ => currentAccount);
+
+            try
+            {
+                engine.Register(modOwner);
+
+                // Verify 0x2e8 is NEVER subscribed or blocked, while 0x2f1/0x2f0/0x2ea are promoted to index 0.
+                Check(!HasSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestOrdersId, modOwner),
+                    "C->S 0x2e8 (RequestOrdersId) is NEVER intercepted or blocked");
+                Check(FirstSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestPartnersId) == modOwner
+                    && FirstSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestMarketId) == modOwner
+                    && FirstSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId) == modOwner,
+                    "PromoteOwnSubscriberToFront places Balance Studio at index 0 for 0x2f1, 0x2f0, and 0x2ea");
+
+                // Simulate hot-reload: a new subscriber inserted ahead/alongside bumps Revision.
+                using (var reloadedSub = GameEvents.Packet(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId)
+                    .Add("core_reloaded_module", (_, _) => Task.FromResult(true)))
+                {
+                    // Force it ahead of modOwner via reflection or verify EnsurePromotedIfNeeded restores index 0.
+                    var evPlace = GameEvents.Packet(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId);
+                    var subField = typeof(GameEvent<Func<Player, byte[], Task<bool>>>).GetField("_subscribers",
+                        System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                    var arr = subField.GetValue(evPlace)!;
+                    int arrLen = (int)arr.GetType().GetProperty("Length")!.GetValue(arr)!;
+                    var lastElem = arr.GetType().GetProperty("Item")!.GetValue(arr, [arrLen - 1])!;
+                    var moved = arr.GetType().GetMethod("RemoveAt", [typeof(int)])!.Invoke(arr, [arrLen - 1]);
+                    moved = moved!.GetType().GetMethod("Insert", [typeof(int), lastElem.GetType()])!.Invoke(moved, [0, lastElem]);
+                    subField.SetValue(evPlace, moved);
+                    Check(FirstSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId) == "core_reloaded_module",
+                        "Simulated hot-reload displaced Balance Studio from index 0");
+
+                    engine.EnsurePromotedIfNeeded();
+                    Check(FirstSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId) == modOwner,
+                        "Hot-reload revision guard re-promotes Balance Studio back to index 0");
+                }
+
+                // Zero-alloc check when disabled (Enabled == false).
+                byte[] pktPartnersChaos = MakeU32Packet(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestPartnersId, chaos!.Hash);
+                byte[] pktMarketCD = MakeMarketPacket(chaos.Hash, divine!.Hash);
+                byte[] pktPlaceCD = MakePlacePacket(chaos.Hash, divine.Hash, 10, 1);
+
+                for (int i = 0; i < 5; i++)
+                {
+                    _ = engine.OnRequestPartnersPacket(null!, pktPartnersChaos).Result;
+                    _ = engine.OnRequestMarketPacket(null!, pktMarketCD).Result;
+                    _ = engine.OnPlaceOrderPacket(null!, pktPlaceCD).Result;
+                }
+                long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                bool anyTaken = false;
+                for (int i = 0; i < 200; i++)
+                {
+                    anyTaken |= engine.OnRequestPartnersPacket(null!, pktPartnersChaos).Result;
+                    anyTaken |= engine.OnRequestMarketPacket(null!, pktMarketCD).Result;
+                    anyTaken |= engine.OnPlaceOrderPacket(null!, pktPlaceCD).Result;
+                }
+                long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+                Check(!anyTaken && allocAfter == allocBefore && sentPackets.Count == 0
+                    && !engine.HasActiveExchangeOptions && !engine.HasActiveGoldFeeOverride
+                    && !Quantities.Active("currency_exchange_gold_fee")
+                    && ExchangeRateStore.Options.OrderSlots == 10 && Math.Abs(ExchangeRateStore.Options.GoldFee - 1.0) < 1e-6,
+                    $"Disabled CurrencyExchangeEngine allocates 0 bytes (delta={allocAfter - allocBefore}) and registers no ExchangeRateStore/Quantities");
+
+                // Empty allowlist with StrictAllowlist == true: trading closed cleanly with 0 crashes/hangs.
+                engine.ApplyConfig(new CurrencyExchangeConfig { Enabled = true, StrictAllowlist = true, AllowedItemIds = [] });
+                sentPackets.Clear(); sentTells.Clear();
+                Check(await engine.OnRequestPartnersPacket(null!, pktPartnersChaos) && sentPackets.Count == 1
+                    && ReadPartnersResponse(sentPackets[0]).Length == 0,
+                    "Empty strict allowlist returns 0x2f2 with empty partner array");
+                sentPackets.Clear();
+                Check(await engine.OnRequestMarketPacket(null!, pktMarketCD) && sentPackets.Count == 1
+                    && ReadMarketResponse(sentPackets[0]) == (0, 0),
+                    "Empty strict allowlist returns 0x2f4 with empty market book");
+                sentPackets.Clear(); sentTells.Clear();
+                Check(await engine.OnPlaceOrderPacket(null!, pktPlaceCD) && sentPackets.Count == 1
+                    && ReadErrorResponse(sentPackets[0]) == GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.ErrorMarketDisabled
+                    && sentTells.Count == 1,
+                    "Empty strict allowlist rejects 0x2ea with 0x2f9 ErrorMarketDisabled (608) and chat notice");
+
+                // Allowlist [Chaos, Divine, Exalted]: test 0x2f1, 0x2f0, 0x2ea.
+                engine.ApplyConfig(new CurrencyExchangeConfig
+                {
+                    Enabled = true,
+                    StrictAllowlist = true,
+                    AllowedItemIds = [chaos.Id, divine.Id, exalted!.Id],
+                    MaxQuantityPerOrder = 100,
+                    MaxOrdersPerDayPerAccount = 2,
+                    NotifyReasonInChat = true,
+                });
+
+                sentPackets.Clear();
+                byte[] pktPartnersVaal = MakeU32Packet(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestPartnersId, vaal!.Hash);
+                Check(await engine.OnRequestPartnersPacket(null!, pktPartnersVaal) && sentPackets.Count == 1
+                    && ReadPartnersResponse(sentPackets[0]).Length == 0,
+                    "0x2f1 for disallowed item (Vaal) returns empty 0x2f2 and consumes packet");
+
+                sentPackets.Clear();
+                Check(await engine.OnRequestPartnersPacket(null!, pktPartnersChaos) && sentPackets.Count == 1,
+                    "0x2f1 for allowed item (Chaos) returns filtered 0x2f2");
+                var chaosPartners = ReadPartnersResponse(sentPackets[0]);
+                Check(chaosPartners.Length == 2 && chaosPartners.Contains(divine.Hash) && chaosPartners.Contains(exalted.Hash) && !chaosPartners.Contains(chaos.Hash),
+                    "0x2f2 partners for Chaos is strictly subset of AllowedItemIds excluding self");
+
+                sentPackets.Clear();
+                Check(await engine.OnRequestMarketPacket(null!, MakeMarketPacket(chaos.Hash, vaal.Hash))
+                    && sentPackets.Count == 1 && ReadMarketResponse(sentPackets[0]) == (0, 0),
+                    "0x2f0 for disallowed pair returns empty 0x2f4");
+                sentPackets.Clear();
+                Check(!await engine.OnRequestMarketPacket(null!, pktMarketCD) && sentPackets.Count == 0,
+                    "0x2f0 for allowed pair returns false (passes to CurrencyExchangeModule)");
+
+                // 0x2ea disallowed pair -> 608
+                sentPackets.Clear(); sentTells.Clear();
+                Check(await engine.OnPlaceOrderPacket(null!, MakePlacePacket(vaal.Hash, chaos.Hash, 10, 5))
+                    && ReadErrorResponse(sentPackets[0]) == GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.ErrorMarketDisabled,
+                    "0x2ea disallowed pair returns 0x2f9 Error(608)");
+
+                // 0x2ea exceeds MaxQuantityPerOrder (100) -> 604
+                sentPackets.Clear(); sentTells.Clear();
+                Check(await engine.OnPlaceOrderPacket(null!, MakePlacePacket(chaos.Hash, divine.Hash, 101, 1))
+                    && ReadErrorResponse(sentPackets[0]) == GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.ErrorInvalidRequest
+                    && sentTells.Count == 1,
+                    "0x2ea exceeding MaxQuantityPerOrder returns 0x2f9 Error(604)");
+
+                // 0x2ea daily order limit (2/day per account UTC) -> 1st & 2nd pass (false), 3rd returns 612, another account passes, next UTC day passes.
+                sentPackets.Clear(); sentTells.Clear();
+                Check(!await engine.OnPlaceOrderPacket(null!, MakePlacePacket(chaos.Hash, divine.Hash, 50, 1))
+                    && !await engine.OnPlaceOrderPacket(null!, MakePlacePacket(chaos.Hash, divine.Hash, 40, 1))
+                    && sentPackets.Count == 0,
+                    "0x2ea within limits passes through (false) to CurrencyExchangeModule");
+                Check(await engine.OnPlaceOrderPacket(null!, MakePlacePacket(chaos.Hash, divine.Hash, 10, 1))
+                    && sentPackets.Count == 1
+                    && ReadErrorResponse(sentPackets[0]) == GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.ErrorTooManyOrders
+                    && sentTells.Count == 1,
+                    "0x2ea exceeding MaxOrdersPerDayPerAccount returns 0x2f9 Error(612)");
+
+                currentAccount = "SsfTesterB";
+                sentPackets.Clear();
+                Check(!await engine.OnPlaceOrderPacket(null!, MakePlacePacket(chaos.Hash, divine.Hash, 10, 1)) && sentPackets.Count == 0,
+                    "Daily order quota is isolated per account");
+
+                currentAccount = "SsfTesterA";
+                fakeNow = fakeNow.AddDays(1);
+                sentPackets.Clear();
+                Check(!await engine.OnPlaceOrderPacket(null!, MakePlacePacket(chaos.Hash, divine.Hash, 10, 1)) && sentPackets.Count == 0,
+                    "Daily order quota resets on next UTC day");
+
+                // AllowedPayItemIds (directional: buy Exalted/Vaal using only Chaos/Divine).
+                engine.ClearDailyQuotas();
+                engine.ApplyConfig(new CurrencyExchangeConfig
+                {
+                    Enabled = true,
+                    StrictAllowlist = true,
+                    AllowedItemIds = [exalted.Id, vaal.Id],
+                    AllowedPayItemIds = [chaos.Id, divine.Id],
+                });
+                sentPackets.Clear();
+                Check(!await engine.OnPlaceOrderPacket(null!, MakePlacePacket(exalted.Hash, chaos.Hash, 2, 30)) && sentPackets.Count == 0,
+                    "Directional AllowedPayItemIds allows buying Exalted with Chaos");
+                Check(await engine.OnPlaceOrderPacket(null!, MakePlacePacket(chaos.Hash, exalted.Hash, 30, 2))
+                    && sentPackets.Count == 1
+                    && ReadErrorResponse(sentPackets[0]) == GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.ErrorMarketDisabled,
+                    "Directional AllowedPayItemIds blocks buying Chaos with Exalted");
+                sentPackets.Clear();
+                Check(await engine.OnRequestPartnersPacket(null!, MakeU32Packet(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestPartnersId, exalted.Hash))
+                    && ReadPartnersResponse(sentPackets[0]).OrderBy(x => x).SequenceEqual(new[] { chaos.Hash, divine.Hash }.OrderBy(x => x)),
+                    "0x2f1 for Want-only item returns only AllowedPayItemIds");
+
+                // ExchangeRateStore.Use and Quantities.SetScoped("currency_exchange_gold_fee").
+                engine.ApplyConfig(new CurrencyExchangeConfig
+                {
+                    Enabled = true,
+                    StrictAllowlist = false,
+                    GoldFeeMultiplier = 2.5,
+                    OrderSlots = 15,
+                    SpreadScale = 0.5,
+                    VolumeShare = 2.0,
+                });
+                var opt = ExchangeRateStore.Options;
+                string[] feeInputs = ["base_fee", "gold_fee", "items_per_gold"];
+                double feeNormal = Quantities.OfDouble("currency_exchange_gold_fee", 15, feeInputs, [15, 2.5, 0]);
+                double feeIpg = Quantities.OfDouble("currency_exchange_gold_fee", 1000, feeInputs, [1000, 2.5, 1]);
+                Check(engine.HasActiveExchangeOptions && engine.HasActiveGoldFeeOverride
+                    && opt.OrderSlots == 15
+                    && Math.Abs(opt.GoldFee - 2.5) < 1e-6
+                    && Math.Abs(opt.SpreadScale - 0.5) < 1e-6
+                    && Math.Abs(opt.VolumeShare - 0.2) < 1e-6
+                    && Quantities.Active("currency_exchange_gold_fee")
+                    && Math.Abs(feeNormal - 38.0) < 1e-6
+                    && Math.Abs(feeIpg - 400.0) < 1e-6,
+                    $"ExchangeRateStore.Use and Quantities currency_exchange_gold_fee apply cleanly (normal={feeNormal}, ipg={feeIpg})");
+            }
+            finally
+            {
+                engine.Dispose();
+                engine.Dispose(); // Idempotent Dispose check
+            }
+
+            // Verify complete cleanup after Dispose().
+            Check(!engine.HasActiveExchangeOptions && !engine.HasActiveGoldFeeOverride
+                && !Quantities.Active("currency_exchange_gold_fee")
+                && ExchangeRateStore.Options.OrderSlots == 10
+                && Math.Abs(ExchangeRateStore.Options.GoldFee - 1.0) < 1e-6
+                && !HasSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestPartnersId, modOwner)
+                && !HasSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.RequestMarketId, modOwner)
+                && !HasSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId, modOwner),
+                "Idempotent Dispose removes all packet hooks, ExchangeRateStore.Use, and Quantities overrides");
+        }
+        finally
+        {
+            if (hadFxFile && prevFxContent is not null) File.WriteAllText(fxPath, prevFxContent);
+            else if (File.Exists(fxPath)) File.Delete(fxPath);
         }
     }
 }

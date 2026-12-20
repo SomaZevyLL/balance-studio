@@ -38,7 +38,8 @@ const GAMBA_SUB_META = {
   chance: { id: 'gSubChance', art: 'Art/2DItems/Currency/CurrencyUpgradeRandomly', kind: 'currency' },
   ancient: { id: 'gSubAncient', art: 'Art/2DItems/Currency/AncientOrb', kind: 'currency' },
   voidborn: { id: 'gSubVoidborn', art: 'Art/2DItems/Maps/CosmicCoreSupporterVaultKey', kind: 'key' },
-  stacked: { id: 'gSubStacked', art: 'Art/2DItems/Divination/Deck', kind: 'cards' }
+  stacked: { id: 'gSubStacked', art: 'Art/2DItems/Divination/Deck', kind: 'cards' },
+  faustus: { id: 'gSubFaustus', art: 'Art/2DItems/Currency/CurrencyRerollRare', kind: 'currency' }
 };
 
 let gambaUniqueArtMap = null;
@@ -111,6 +112,8 @@ function applyLangGamba() {
   renderGambaSubTabLabel('ancient', t.gSubAncient);
   renderGambaSubTabLabel('voidborn', t.gSubVoidborn);
   renderGambaSubTabLabel('stacked', t.gSubStacked);
+  renderGambaSubTabLabel('faustus', t.gSubFaustus);
+  if (typeof applyLangFaustusExchange === 'function') applyLangFaustusExchange();
 
   // Chance
   $('lblGChanceTitle').textContent = t.gChanceTitle;
@@ -195,7 +198,7 @@ function applyLangGamba() {
   if (gambaSimOptions) updateChanceTargetSelect();
   if (gambaLoaded) {
     refreshGambaTierPreviews();
-    loadGambaCatalog(gambaSubTab);
+    if (gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
     syncGambaDisabledStates();
     Object.keys(GAMBA_SIM_OUT_IDS).forEach(m => {
       if (gambaLastSim[m]) renderGambaSimResult(GAMBA_SIM_OUT_IDS[m], gambaLastSim[m], m);
@@ -268,7 +271,12 @@ function switchGambaSubTab(sub, opts = {}) {
   $('gambaSubAncient').classList.toggle('hidden', valid !== 'ancient');
   $('gambaSubVoidborn').classList.toggle('hidden', valid !== 'voidborn');
   $('gambaSubStacked').classList.toggle('hidden', valid !== 'stacked');
-  if (gambaLoaded && !opts.skipLoad) loadGambaCatalog(valid);
+  $('gambaSubFaustus').classList.toggle('hidden', valid !== 'faustus');
+  if (valid === 'faustus') {
+    if (!opts.skipLoad && typeof ensureFaustusExchangeLoaded === 'function') ensureFaustusExchangeLoaded();
+  } else if (gambaLoaded && !opts.skipLoad) {
+    loadGambaCatalog(valid);
+  }
 }
 
 async function loadGamba() {
@@ -292,7 +300,11 @@ async function loadGamba() {
   renderGambaTierChips();
   refreshGambaTierPreviews();
   ensureGambaUniqueArtMap();
-  loadGambaCatalog(gambaSubTab);
+  if (gambaSubTab === 'faustus') {
+    if (typeof ensureFaustusExchangeLoaded === 'function') ensureFaustusExchangeLoaded();
+  } else {
+    loadGambaCatalog(gambaSubTab);
+  }
 }
 
 function fillGambaForm(cfg) {
@@ -390,7 +402,7 @@ async function saveGamba() {
   gambaConfig = data.config || {};
   fillGambaForm(gambaConfig);
   studioNav.baseline('gamba', collectGambaForm);
-  loadGambaCatalog(gambaSubTab);
+  if (gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
   toast(T().gToastSaved);
 }
 
@@ -399,7 +411,7 @@ async function discardGamba() {
   clearGambaDrafts();
   fillGambaForm(gambaConfig);
   studioNav.baseline('gamba', collectGambaForm);
-  loadGambaCatalog(gambaSubTab);
+  if (gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
 }
 
 async function resetGamba() {
@@ -412,7 +424,7 @@ async function resetGamba() {
   fillGambaForm(gambaConfig);
   studioNav.baseline('gamba', collectGambaForm);
   refreshGambaTierPreviews();
-  loadGambaCatalog(gambaSubTab);
+  if (gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
   toast(T().gToastReset);
 }
 

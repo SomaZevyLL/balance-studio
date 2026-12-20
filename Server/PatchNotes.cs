@@ -376,6 +376,40 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         Compare(new ExcitingBalanceConfig(), s.Exciting);
         Group("gamba", L("Азартные игры", "Gambling"), "⚄");
         Compare(new GambaBalanceConfig(), s.Gamba);
+        if (s.EffectiveCurrencyExchange is { Enabled: true } fx)
+        {
+            string fxEntity = L("Биржа Фаустуса", "Faustus Currency Exchange");
+            var fxParts = new List<string>(8);
+            if (fx.StrictAllowlist)
+            {
+                fxParts.Add(fx.AllowedItemIds.Count > 0
+                    ? L($"белый список: {fx.AllowedItemIds.Count} поз.", $"allowlist: {fx.AllowedItemIds.Count} items")
+                    : L("торговля закрыта (0 поз.)", "trading closed (0 items)"));
+                if (fx.AllowedPayItemIds.Count > 0)
+                    fxParts.Add(L($"оплата: {fx.AllowedPayItemIds.Count} валют", $"pay with: {fx.AllowedPayItemIds.Count} currencies"));
+            }
+            else
+            {
+                fxParts.Add(L("все пары открыты", "all pairs open"));
+            }
+            if (Math.Abs(fx.GoldFeeMultiplier - 1.0) > 1e-6)
+                fxParts.Add(L($"комиссия золота ×{Number(fx.GoldFeeMultiplier)}", $"gold fee ×{Number(fx.GoldFeeMultiplier)}"));
+            if (fx.OrderSlots > 0)
+                fxParts.Add(L($"слоты: {fx.OrderSlots}", $"slots: {fx.OrderSlots}"));
+            if (Math.Abs(fx.SpreadScale - 1.0) > 1e-6)
+                fxParts.Add(L($"спред ×{Number(fx.SpreadScale)}", $"spread ×{Number(fx.SpreadScale)}"));
+            if (Math.Abs(fx.VolumeShare - 1.0) > 1e-6)
+                fxParts.Add(L($"объём ×{Number(fx.VolumeShare)}", $"volume ×{Number(fx.VolumeShare)}"));
+            if (fx.MaxQuantityPerOrder > 0)
+                fxParts.Add(L($"макс. объём ордера: {Number(fx.MaxQuantityPerOrder)}", $"max qty/order: {Number(fx.MaxQuantityPerOrder)}"));
+            if (fx.MaxOrdersPerDayPerAccount > 0)
+                fxParts.Add(L($"лимит ордеров/сутки: {fx.MaxOrdersPerDayPerAccount}", $"max orders/day: {fx.MaxOrdersPerDayPerAccount}"));
+
+            string fxAfter = string.Join(" · ", fxParts);
+            string fxLbl = L("Правила SSF-биржи", "SSF exchange rules");
+            Sections[^1].Entries.Add(new(fxLbl, L("Ваниль", "Stock"), fxAfter, "new", null, fxEntity));
+            AddAdmin("gamba", "gamba", "faustus", "faustusEnabled", $"{fxEntity} · {fxLbl}", fxAfter, "new");
+        }
         if (s.Trees is { IsEmpty: false } trees)
         {
             var catalog = PassiveTreesCatalogBridge.Shared;

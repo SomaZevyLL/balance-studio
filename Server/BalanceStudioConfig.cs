@@ -188,7 +188,8 @@ public sealed record BalanceSnapshot(
     PassiveTreesConfig? Trees = null,
     ChatHubConfig? ChatHub = null,
     DropFeedConfig? DropFeed = null,
-    DeathRecapConfig? DeathRecap = null)
+    DeathRecapConfig? DeathRecap = null,
+    CurrencyExchangeConfig? CurrencyExchange = null)
 {
     [JsonIgnore] public BreachTreeConfig EffectiveBreachTree => Trees?.Breach ?? new();
     [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
@@ -196,6 +197,7 @@ public sealed record BalanceSnapshot(
     [JsonIgnore] public ChatHubConfig EffectiveChatHub => ChatHub ?? new ChatHubConfig();
     [JsonIgnore] public DropFeedConfig EffectiveDropFeed => DropFeed ?? new DropFeedConfig();
     [JsonIgnore] public DeathRecapConfig EffectiveDeathRecap => DeathRecap ?? new DeathRecapConfig();
+    [JsonIgnore] public CurrencyExchangeConfig EffectiveCurrencyExchange => CurrencyExchange ?? new CurrencyExchangeConfig();
     public bool AwakenedDropsEnabled => Awakened.DropsEnabled;
     public bool HasAnyGemOverrides => GemsByEffectId.Count > 0;
     public bool HasAnyUniqueOverrides => UniquesByKey.Count > 0;
@@ -214,6 +216,7 @@ public sealed record BalanceSnapshot(
     public bool HasAnyChatHubOverrides => EffectiveChatHub.AnyActive;
     public bool HasAnyDropFeedOverrides => EffectiveDropFeed.AnyActive;
     public bool HasAnyDeathRecapOverrides => EffectiveDeathRecap.AnyActive;
+    public bool HasAnyCurrencyExchangeOverrides => EffectiveCurrencyExchange.AnyActive;
 }
 
 public sealed class BalanceStudioState
@@ -240,6 +243,7 @@ public sealed class BalanceStudioState
     public static readonly string ChatHubFilePath = Path.Combine("data", "mods", "balance-studio-chat.json");
     public static readonly string DropFeedConfigFilePath = Path.Combine("data", "mods", "balance-studio-drop-feed-config.json");
     public static readonly string DeathRecapConfigFilePath = Path.Combine("data", "mods", "balance-studio-death-recap-config.json");
+    public static readonly string CurrencyExchangeFilePath = Path.Combine("data", "mods", "balance-studio-faustus.json");
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -278,7 +282,7 @@ public sealed class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -289,6 +293,7 @@ public sealed class BalanceStudioState
     internal event Action? ChatHubChanged;
     internal event Action? DropFeedChanged;
     internal event Action? DeathRecapChanged;
+    internal event Action? CurrencyExchangeChanged;
 
     public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
         PassiveTreesConfig.Normalize(config, strict: false);
@@ -2709,6 +2714,43 @@ public sealed class BalanceStudioState
         }
     }
 
+    public CurrencyExchangeConfig SetCurrencyExchangeConfig(CurrencyExchangeConfig? config)
+    {
+        CurrencyExchangeConfig cleaned;
+        lock (_saveLock)
+        {
+            var prev = Current;
+            cleaned = CurrencyExchangeConfig.Normalize(config);
+            SaveJson(CurrencyExchangeFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { CurrencyExchange = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+        CurrencyExchangeChanged?.Invoke();
+        return cleaned;
+    }
+
+    public void ResetCurrencyExchangeConfig() => SetCurrencyExchangeConfig(new CurrencyExchangeConfig());
+
+    public static CurrencyExchangeConfig NormalizeCurrencyExchange(CurrencyExchangeConfig? cfg) =>
+        CurrencyExchangeConfig.Normalize(cfg);
+
+    CurrencyExchangeConfig LoadCurrencyExchange()
+    {
+        if (!File.Exists(CurrencyExchangeFilePath)) return new CurrencyExchangeConfig();
+        try
+        {
+            string json = File.ReadAllText(CurrencyExchangeFilePath);
+            if (string.IsNullOrWhiteSpace(json)) return new CurrencyExchangeConfig();
+            var loaded = JsonSerializer.Deserialize<CurrencyExchangeConfig>(json, JsonOptions);
+            return NormalizeCurrencyExchange(loaded);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"failed to load {CurrencyExchangeFilePath}: {ex.Message}");
+            return new CurrencyExchangeConfig();
+        }
+    }
+
     internal object SaveLock => _saveLock;
 
     internal RevisionSummary ApplyProfile(BalanceSnapshot next, RevisionHistoryService history)
@@ -2741,6 +2783,7 @@ public sealed class BalanceStudioState
                 SaveJson(ChatHubFilePath, next.EffectiveChatHub);
                 SaveJson(DropFeedConfigFilePath, next.EffectiveDropFeed);
                 SaveJson(DeathRecapConfigFilePath, next.EffectiveDeathRecap);
+                SaveJson(CurrencyExchangeFilePath, next.EffectiveCurrencyExchange);
             }
             catch
             {
@@ -2757,6 +2800,7 @@ public sealed class BalanceStudioState
         ChatHubChanged?.Invoke();
         DropFeedChanged?.Invoke();
         DeathRecapChanged?.Invoke();
+        CurrencyExchangeChanged?.Invoke();
         return safety;
     }
 
@@ -2781,7 +2825,7 @@ public sealed class BalanceStudioState
                 LoadSkipCampaign(),
                 LoadFastCampaign(),
                 LoadAffliction(),
-                LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap());
+                LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange());
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
@@ -2791,6 +2835,7 @@ public sealed class BalanceStudioState
         ChatHubChanged?.Invoke();
         DropFeedChanged?.Invoke();
         DeathRecapChanged?.Invoke();
+        CurrencyExchangeChanged?.Invoke();
     }
 
     void SaveJson<T>(string path, T value) =>

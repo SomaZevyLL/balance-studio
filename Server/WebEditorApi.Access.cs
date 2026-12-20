@@ -159,6 +159,12 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "GET" && path == "/api/faustus/catalog")
+        {
+            await WriteJsonAsync(ctx, 200, BuildFaustusCatalogPayload()).ConfigureAwait(false);
+            return true;
+        }
+
         return false;
     }
 
@@ -592,7 +598,35 @@ public sealed partial class WebEditorServer
             + (!gamba.Chance.IsDefault ? 1 : 0)
             + (!gamba.Ancient.IsDefault ? 1 : 0)
             + (gamba.Voidborn.IsActive ? 1 : 0)
-            + (gamba.StackedDeck.IsActive ? 1 : 0);
+            + (gamba.StackedDeck.IsActive ? 1 : 0)
+            + (snap.EffectiveCurrencyExchange.Enabled ? 1 : 0);
+
+        var fxCfg = snap.EffectiveCurrencyExchange;
+        object? currencyExchangeSummary = fxCfg.Enabled
+            ? new
+            {
+                fxCfg.Enabled,
+                fxCfg.StrictAllowlist,
+                AllowedCount = fxCfg.AllowedItemIds.Count,
+                AllowedPayCount = fxCfg.AllowedPayItemIds.Count,
+                fxCfg.GoldFeeMultiplier,
+                OrderSlots = fxCfg.OrderSlots > 0 ? fxCfg.OrderSlots : CurrencyExchangeConfig.VanillaOrderSlots,
+                fxCfg.SpreadScale,
+                fxCfg.VolumeShare,
+                fxCfg.MaxOrdersPerDayPerAccount,
+                fxCfg.MaxQuantityPerOrder,
+                AllowedItems = fxCfg.AllowedItemIds.Select(id =>
+                {
+                    var item = EffectiveCurrencyExchangeCatalog.ById.GetValueOrDefault(id);
+                    return new { Id = id, Name = item?.Name ?? id, Category = item?.CategoryName ?? "" };
+                }).ToList(),
+                AllowedPayItems = fxCfg.AllowedPayItemIds.Select(id =>
+                {
+                    var item = EffectiveCurrencyExchangeCatalog.ById.GetValueOrDefault(id);
+                    return new { Id = id, Name = item?.Name ?? id, Category = item?.CategoryName ?? "" };
+                }).ToList(),
+            }
+            : null;
 
         var (ladderChars, ladderOnline) = _ladderService.GetPortalQuickCounts();
 
@@ -715,7 +749,9 @@ public sealed partial class WebEditorServer
                     RareCards = gamba.StackedDeck.RareCards.IsActive ? gamba.StackedDeck.RareCards : null,
                     Weights = gambaStackedWeights,
                 } : null,
+                CurrencyExchange = currencyExchangeSummary,
             },
+            CurrencyExchange = currencyExchangeSummary,
             Cosmetics = new
             {
                 HasChanges = snap.Cosmetics.AnyActive,

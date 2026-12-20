@@ -823,7 +823,7 @@ async function main() {
           const nameEl = document.querySelector('#gChanceList .gamba-row-name');
           const poeUniq = getComputedStyle(document.documentElement).getPropertyValue('--poe-unique').trim();
           return {
-            subIconsOk: subs.length === 4 && subs.every(w => w >= 18 && w <= 24),
+            subIconsOk: subs.length === 5 && subs.every(w => w >= 18 && w <= 24),
             twoColTop: c0 && c1 && Math.abs(c0.top - c1.top) <= 2,
             wrapMaxH: parseFloat(getComputedStyle(wrap).maxHeight) || 0,
             stickyTh: th ? getComputedStyle(th).position : '',
@@ -833,13 +833,15 @@ async function main() {
             poeUniqSet: !!poeUniq
           };
         })()`);
-        assert(gambaMeta.subIconsOk && gambaMeta.twoColTop, 'Gamba must have 4 subtab icons and 2-column top grid: ' + JSON.stringify(gambaMeta));
+        assert(gambaMeta.subIconsOk && gambaMeta.twoColTop, 'Gamba must have 5 subtab icons and 2-column top grid: ' + JSON.stringify(gambaMeta));
         assert(gambaMeta.wrapMaxH > 0 && gambaMeta.wrapMaxH <= 560 && gambaMeta.stickyTh === 'sticky', 'Gamba table must be scrollable with sticky header: ' + JSON.stringify(gambaMeta));
         assert.deepEqual(gambaMeta.icoSize, [32, 32], 'Gamba row icon frame must be 32x32');
         assert.equal(gambaMeta.primaryCount, 1, 'Gamba must have only 1 primary save button');
         assert(gambaMeta.nameHasUniqueCls && gambaMeta.poeUniqSet, 'Gamba uniques must use --poe-unique styling');
         await click('#gSubStacked');
         await until(`document.querySelectorAll('#gStackedList .gamba-table tbody tr').length >= 5 && document.querySelector('#gStackedList .gamba-row-name.is-card') !== null`, 'gamba stacked deck table renders');
+        await click('#gSubFaustus');
+        await until(`!document.querySelector('#gambaSubFaustus').classList.contains('hidden') && document.querySelectorAll('#faustusItemsList .faustus-item-row').length >= 10 && document.querySelectorAll('#faustusPresetBar [data-fpreset]').length >= 3`, 'gamba faustus exchange subtab renders');
         await click('#gSubChance');
 
         // 1e) Leagues compaction: inline rows (~44px), 28x28 group icons, filter bar, Only Changed, badge sync

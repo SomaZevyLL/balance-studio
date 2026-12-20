@@ -26,6 +26,8 @@ public sealed partial class WebEditorServer : IDisposable
     readonly DropFeedService? _dropFeed;
     readonly DeathRecapService? _deathRecap;
     readonly ModerationService? _moderation;
+    CurrencyExchangeCatalogBridge? _currencyExchangeCatalog;
+    readonly CurrencyExchangeEngine? _currencyExchange;
     readonly GemCatalogBridge _catalog;
     readonly UniqueCatalogBridge _uniqueCatalog;
     readonly UniqueBalanceHooks _uniqueHooks;
@@ -102,7 +104,9 @@ public sealed partial class WebEditorServer : IDisposable
         ConsoleCommandService console,
         PresetManager presets,
         Action<string> log,
-        ModerationService? moderation = null)
+        ModerationService? moderation = null,
+        CurrencyExchangeCatalogBridge? currencyExchangeCatalog = null,
+        CurrencyExchangeEngine? currencyExchange = null)
     {
         _port = port;
         _webRoot = Path.GetFullPath(Path.Combine(modFolder, "Web"));
@@ -115,6 +119,8 @@ public sealed partial class WebEditorServer : IDisposable
         _dropFeed = dropFeed;
         _deathRecap = deathRecap;
         _moderation = moderation;
+        _currencyExchangeCatalog = currencyExchangeCatalog;
+        _currencyExchange = currencyExchange;
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
         _coreStatus = new("Agents", uniqueCatalog.All.Select(u => u.Name));
@@ -467,6 +473,11 @@ public sealed partial class WebEditorServer : IDisposable
                 await WriteJsonAsync(ctx, 200, BuildPortalDeathsPayload(ctx)).ConfigureAwait(false);
                 return;
             }
+            else if (path == "/api/faustus/catalog")
+            {
+                await WriteJsonAsync(ctx, 200, BuildFaustusCatalogPayload()).ConfigureAwait(false);
+                return;
+            }
 
             await WriteJsonAsync(ctx, 403, new { Error = "Forbidden on read-only guest portal port" }).ConfigureAwait(false);
         }
@@ -598,6 +609,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleLootApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleExcitingApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleGambaApiAsync(ctx, method, path).ConfigureAwait(false)) return;
+        if (await TryHandleCurrencyExchangeApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleCosmeticsApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleCraftingApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleLeaguesApiAsync(ctx, method, path).ConfigureAwait(false)) return;

@@ -37,6 +37,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     DropFeedService? _dropFeed;
     DeathRecapService? _deathRecap;
     ModerationService? _moderation;
+    CurrencyExchangeEngine? _currencyExchange;
 
     public void Load(IModContext mod)
     {
@@ -50,6 +51,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         var idolCatalog = new IdolCatalogBridge(formatter, uniqueCatalog);
         var lootCatalog = new LootCatalogBridge(uniqueCatalog);
         var gambaCatalog = new GambaCatalogBridge(lootCatalog);
+        var currencyExchangeCatalog = new CurrencyExchangeCatalogBridge();
         var uniquePreset = UniqueBalancePresets.Load(mod.Folder, uniqueCatalog, mod.Log);
         var state = new BalanceStudioState(mod.Log, uniquePreset);
 
@@ -205,6 +207,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_moderation);
         _moderation.Register(id);
 
+        _currencyExchange = new CurrencyExchangeEngine(state, currencyExchangeCatalog, mod.Log);
+        mod.Lifetime.Own(_currencyExchange);
+        _currencyExchange.Register(id);
+
         _campaignEngine.RegisterFastCommands(id, access);
         RegisterCommands(id, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, choices);
 
@@ -222,7 +228,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         if (choices.WebEditorEnabled)
         {
-            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation);
+            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation, currencyExchangeCatalog, _currencyExchange);
             mod.Lifetime.Own(_server);
             _server.Builder = builder;
             _server.Start(mod.Lifetime.Stopping);
