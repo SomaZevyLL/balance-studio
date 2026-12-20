@@ -87,7 +87,7 @@ async function main(){
          const change=(q,value,event='input')=>js(`(()=>{const n=document.querySelector(${JSON.stringify(q)});n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('${event}',{bubbles:true}));})()`);
          const exists=q=>until('!!document.querySelector('+JSON.stringify(q)+')');
          const query=guest?(lang==='ru'?'Labyrinth Map':'Карта лабиринта'):(lang==='ru'?'Item Builder':'Конструктор предметов');
-         assert.equal(await js("document.querySelectorAll('[data-ptab]').length"),guest?8:0);
+         assert.equal(await js("document.querySelectorAll('[data-ptab]').length"),guest?9:0);
          assert.equal(await js("document.querySelectorAll('[data-tab]').length"),guest?0:16);
          assert(await js(guest?"typeof itemBuilder==='undefined'":"typeof labyrinthMap==='undefined'"));
          await js("document.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,code:'KeyK',key:'k',ctrlKey:true}))");
@@ -157,7 +157,7 @@ async function main(){
          console.log('[Chrome] admin',site,lang,width,'OK');
          continue;
        }
-       assert.equal(await js("document.querySelectorAll('[data-ptab]').length"),8);
+       assert.equal(await js("document.querySelectorAll('[data-ptab]').length"),9);
        await js(`document.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,code:'KeyK',key:'k',ctrlKey:true}))`);
        await until(`document.querySelector('#studioJump').open`);
        await js(`document.getElementById('jumpQuery').value='${lang==='ru'?'Loot Filter':'Фильтр лута'}';document.getElementById('jumpQuery').dispatchEvent(new Event('input'))`);

@@ -576,6 +576,27 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 L("Лента дропа", "Drop Feed"),
                 $"{L("Выкл.", "Off")} → {dfAfter}", "buff");
         }
+        if (s.EffectiveDeathRecap is { Enabled: true } deathRecap)
+        {
+            var drParts = new List<string>(5);
+            string winFmt = deathRecap.WindowSeconds.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+            drParts.Add(L($"окно {winFmt} с", $"window {winFmt}s"));
+            if (deathRecap.ShowOnPortal) drParts.Add(L("портал", "portal"));
+            if (deathRecap.MaskAccountNames) drParts.Add(L("маскировка аккаунтов", "masked accounts"));
+            if (deathRecap.MaskCharacterNames) drParts.Add(L("маскировка персонажей", "masked characters"));
+            drParts.Add(L($"история до {deathRecap.MaxHistoryEntries}", $"history up to {deathRecap.MaxHistoryEntries}"));
+            string drAfter = string.Join(" · ", drParts);
+            Sections[^1].Entries.Add(new(
+                L("Разбор смертей персонажей", "Character death recap"),
+                L("Выкл.", "Off"),
+                drAfter,
+                "buff",
+                null,
+                L("Разбор смертей", "Death Recap")));
+            AddAdmin("challenges", "challenges", "deathrecap", "chSubBtnDeathRecap",
+                L("Разбор смертей", "Death Recap"),
+                $"{L("Выкл.", "Off")} → {drAfter}", "buff");
+        }
         if (adminItems is not null)
         {
             if (s.Ladder.HideAccounts.Count > 0)

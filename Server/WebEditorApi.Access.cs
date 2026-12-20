@@ -147,6 +147,12 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "GET" && path == "/api/portal/deaths")
+        {
+            await WriteJsonAsync(ctx, 200, BuildPortalDeathsPayload(ctx)).ConfigureAwait(false);
+            return true;
+        }
+
         return false;
     }
 
@@ -617,6 +623,8 @@ public sealed partial class WebEditorServer
                 LadderEnabled = snap.Ladder.Enabled,
                 DropFeedEnabled = snap.EffectiveDropFeed.Enabled && snap.EffectiveDropFeed.ShowOnPortal,
                 DropFeed = snap.EffectiveDropFeed.Enabled ? (_dropFeed?.GetStats(publicOnly: true).TotalEntries ?? 0) : 0,
+                DeathRecapEnabled = snap.EffectiveDeathRecap.Enabled && snap.EffectiveDeathRecap.ShowOnPortal,
+                DeathRecap = snap.EffectiveDeathRecap.Enabled ? (_deathRecap?.GetStats(publicOnly: true).TotalEntries ?? 0) : 0,
             },
             Gems = gemsOut,
             Awakened = new
@@ -782,6 +790,16 @@ public sealed partial class WebEditorServer
                 CardCount = snap.EffectiveDropFeed.IncludeCardAllowlist.Count,
                 ScarabCount = snap.EffectiveDropFeed.IncludeScarabAllowlist.Count,
                 TotalEntries = _dropFeed?.GetStats(publicOnly: true).TotalEntries ?? 0,
+            } : null,
+            DeathRecap = snap.EffectiveDeathRecap.Enabled ? new
+            {
+                snap.EffectiveDeathRecap.Enabled,
+                snap.EffectiveDeathRecap.ShowOnPortal,
+                snap.EffectiveDeathRecap.MaskAccountNames,
+                snap.EffectiveDeathRecap.MaskCharacterNames,
+                snap.EffectiveDeathRecap.WindowSeconds,
+                snap.EffectiveDeathRecap.MaxHistoryEntries,
+                TotalEntries = _deathRecap?.GetStats(publicOnly: true).TotalEntries ?? 0,
             } : null,
         };
         if (snap.Trees is not { IsEmpty: false } trees) return summary;

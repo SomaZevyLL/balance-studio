@@ -21,7 +21,8 @@ public sealed record StudioSubsystemState(
     bool PassiveTrees = false,
     bool AutoLevelGems = false,
     bool ChatHub = false,
-    bool DropFeed = false)
+    bool DropFeed = false,
+    bool DeathRecap = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         LootWeights: !snap.Loot.IsEmpty,
@@ -44,7 +45,8 @@ public sealed record StudioSubsystemState(
         PassiveTrees: snap.Trees is { IsEmpty: false },
         AutoLevelGems: snap.EffectiveConvenience.AutoLevelGems,
         ChatHub: snap.EffectiveChatHub.Enabled,
-        DropFeed: snap.EffectiveDropFeed.Enabled);
+        DropFeed: snap.EffectiveDropFeed.Enabled,
+        DeathRecap: snap.EffectiveDeathRecap.Enabled);
 
     public bool IsActive(string key) => key switch
     {
@@ -69,6 +71,7 @@ public sealed record StudioSubsystemState(
         "autoLevelGems" => AutoLevelGems,
         "chatHub" => ChatHub,
         "dropFeed" => DropFeed,
+        "deathRecap" => DeathRecap,
         _ => false,
     };
 }

@@ -35,7 +35,7 @@ const views = { idols: ['idols','affliction'], gems: ['gems','awakened'], loot: 
 views.loot.push('filter');
 exact(values(html, /<button\b[^>]*\bdata-tab="([^"]+)"/g), pages, 'header');
 exact(values(html, /<section\b[^>]*\bdata-page="([^"]+)"/g), pages, 'pages');
-const jsFiles = fs.readdirSync(path.join(web, 'js')).filter(name => name.endsWith('.js') && !['portal.js','labyrinth.js','drop-feed-portal.js'].includes(name));
+const jsFiles = fs.readdirSync(path.join(web, 'js')).filter(name => name.endsWith('.js') && !['portal.js','labyrinth.js','drop-feed-portal.js','death-recap-portal.js'].includes(name));
 exact(files, jsFiles.map(name => 'js/' + name), 'script imports');
 const scripts = new Map(files.map(file => [file, read(file)]));
 const source = [...scripts.values()].join('\n');
@@ -91,7 +91,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','DROP_FEED_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -171,11 +171,15 @@ for (const language of ['ru','en']) {
   const menu = vm.runInNewContext(tabs + '\nportalTabs(language)', {
     language, labyrinthMap:()=>{}, data:{}, PT:pt, patchI18N:dictionaries.patchI18N
   });
-  check(menu.map(x => x[0]).join() === 'patchnotes,core,challenges,cosmetics,filter,labyrinth,trees,dropfeed', 'Eight guest tabs');
+  check(menu.map(x => x[0]).join() === 'patchnotes,core,challenges,cosmetics,filter,labyrinth,trees,dropfeed,deaths', 'Nine guest tabs');
   check(menu[7][1] === (language === 'ru' ? 'Лента дропа' : 'Drop Feed') &&
     read('portal.html').includes('/js/drop-feed-portal.js') &&
     portal.includes("!url.startsWith('/api/portal/drop-feed')") &&
     ids.has('chSubBtnDropFeed') && html.includes('data-sub="dropfeed"'), 'Drop Feed admin subtab and 8th guest tab ' + language);
+  check(menu[8][1] === (language === 'ru' ? 'Разбор смертей' : 'Death Recap') &&
+    read('portal.html').includes('/js/death-recap-portal.js') &&
+    portal.includes("!url.startsWith('/api/portal/deaths')") &&
+    ids.has('chSubBtnDeathRecap') && html.includes('data-sub="deathrecap"'), 'Death Recap admin subtab and 9th guest tab ' + language);
   check(menu[2][1] === (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements') &&
     dictionaries.I18N[language].tabChallenges === (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements') &&
     !html.includes('tabBtnPatchnotes') && !html.includes('panelPatchnotes') &&
@@ -203,6 +207,13 @@ check(Boolean(dfpMatch), 'drop-feed-portal.js missing DFP_I18N');
 if (dfpMatch) {
   const dfpDict = vm.runInNewContext('(' + dfpMatch[1] + ')');
   compareTranslations('dropFeedPortal', dfpDict.ru, dfpDict.en);
+}
+const drpBody = read('js/death-recap-portal.js');
+const drpMatch = drpBody.match(/const DRP_I18N = (\{[\s\S]*?^  \});/m);
+check(Boolean(drpMatch), 'death-recap-portal.js missing DRP_I18N');
+if (drpMatch) {
+  const drpDict = vm.runInNewContext('(' + drpMatch[1] + ')');
+  compareTranslations('deathRecapPortal', drpDict.ru, drpDict.en);
 }
 for (const k of values(portal, /\bd\.(\w+)/g)) check(k in pt.en, 'Missing portal key ' + k);
 // Exercise the actual handler with physical keys on both layouts, including modifier guards.
@@ -491,6 +502,6 @@ if (failures.length) {
   failures.forEach(msg => console.log('[FAIL] ' + msg));
   process.exitCode = 1;
 } else {
-  console.log('[OK] 16 admin tabs, 8 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
+  console.log('[OK] 16 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
     translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K.');
 }

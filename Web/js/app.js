@@ -1507,6 +1507,7 @@ async function reloadTabsAfterPreset(scope, combined = false) {
   if (scope === 'challenges' || scope === 'all') {
     if (typeof challengesLoaded !== 'undefined' && challengesLoaded) await loadChallenges();
     if (typeof dropFeedLoaded !== 'undefined' && dropFeedLoaded) await loadDropFeedAdmin();
+    if (typeof deathRecapLoaded !== 'undefined' && deathRecapLoaded) await loadDeathRecapAdmin();
   }
 }
 
@@ -1898,7 +1899,7 @@ function activateAdminRouteAfterAuth() {
   loadGems();
   if (!(route.tab === 'gems' && route.view === 'awakened')) loadPresetsForScope('gems');
   switchTab(route.tab, route.view, { tree: route.sub, skipPersist: route.fromUrl, force: true });
-  if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'ladder' || chSubTab === 'dropfeed') && typeof renderChallenges === 'function') {
+  if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'ladder' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') {
     renderChallenges();
   }
 }
@@ -1965,9 +1966,10 @@ function switchTab(tab, requestedView, opts = {}) {
   if (tab === 'skipcampaign' && !skipCampaignLoaded) loadView(tab, loadSkipCampaign);
   if (tab === 'fastcampaign') loadView(tab, () => loadFastCampaign(false));
   if (tab !== 'challenges' && typeof stopDropFeedAdminPolling === 'function') stopDropFeedAdminPolling();
+  if (tab !== 'challenges' && typeof stopDeathRecapAdminPolling === 'function') stopDeathRecapAdminPolling();
   if (tab === 'challenges') {
     if (typeof challengesLoaded !== 'undefined' && !challengesLoaded) loadView(tab, () => Promise.all([loadChallenges(), loadPresetsForScope('ladder')]));
-    if (typeof chSubTab === 'string' && chSubTab === 'dropfeed' && typeof renderChallenges === 'function') renderChallenges();
+    if (typeof chSubTab === 'string' && (chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') renderChallenges();
   }
   if (tab === 'access' && typeof loadAccess === 'function') {
     if (!accessLoaded) loadAccess();

@@ -1,0 +1,665 @@
+// ===== DEATH RECAP ADMIN SUBTAB (7075) =====
+let deathRecapLoaded = false;
+let deathRecapState = null;       // { config, stats, recapVersion }
+let deathRecapEntries = [];       // DeathRecapEntry[]
+let deathRecapLeagues = [];       // string[]
+let deathRecapTotalCount = 0;
+let deathRecapDirty = false;
+let deathRecapLastVersion = 0;
+let deathRecapFilterLeague = '';
+let deathRecapFilterQuery = '';
+let deathRecapExpandedIds = new Set();
+let deathRecapPollTimer = null;
+let deathRecapSearchTimer = null;
+let deathRecapVisBound = false;
+const drConfigRequest = latestRequest();
+const drEntriesRequest = latestRequest();
+
+const DEATH_RECAP_I18N = {
+  ru: {
+    badgeOn: 'Разбор включён',
+    badgeOff: 'Выключено',
+    settingsTitle: 'Настройки разбора смертей (Death Recap)',
+    settingsSub: 'Фиксирует последние секунды перед смертью персонажа в zero-alloc буфере: удары, DoT (коалесинг 250 мс), дебаффы и срез защит. Конфиг пишется в историю ревизий отдельно от журнала смертей.',
+    enabled: 'Включить разбор смертей',
+    enabledHint: 'При отключении все боевые хуки выходят за O(1) с 0 байт аллокаций.',
+    showOnPortal: 'Показывать вкладку «Разбор смертей» на гостевом портале 7076',
+    maskAccounts: 'Скрывать имена аккаунтов на портале 7076',
+    maskChars: 'Маскировать имена персонажей на портале 7076 (приватный режим)',
+    windowSec: 'Окно таймлайна до смерти, сек (3–30)',
+    maxHistory: 'Лимит записей в журнале (50–500)',
+    kpiStored: 'В журнале',
+    kpiHardcore: 'Hardcore',
+    kpiPortal: 'Портал 7076',
+    kpiWindow: 'Окно',
+    on: 'Вкл.',
+    off: 'Выкл.',
+    secUnit: s => `${s} с`,
+    logTitle: 'Журнал смертей персонажей',
+    pollHint: 'Автообновление каждые 4 с при открытой вкладке',
+    allLeagues: 'Все лиги',
+    searchPh: 'Поиск по персонажу, аккаунту, убийце или зоне...',
+    refresh: 'Обновить',
+    clearLog: 'Очистить журнал',
+    confirmClear: 'Очистить весь сохранённый журнал смертей? Настройки сохранятся.',
+    confirmReset: 'Сбросить настройки разбора смертей в нейтральное состояние (выкл.)? Журнал на диске не удалится.',
+    toastSaved: 'Настройки разбора смертей сохранены.',
+    toastReset: 'Настройки разбора смертей сброшены (выкл.).',
+    toastCleared: 'Журнал смертей очищен.',
+    toastErr: err => `Ошибка разбора смертей: ${err}`,
+    unsavedHint: 'Есть несохранённые изменения — нажмите «Сохранить» справа вверху.',
+    emptyOff: 'Разбор смертей сейчас выключен. Включите тумблер выше и сохраните настройки, чтобы записывать смерти персонажей.',
+    emptyNone: 'Пока нет записанных смертей.',
+    emptyFiltered: 'Нет записей, подходящих под выбранные фильтры.',
+    shadowBannedBadge: 'Shadow-banned',
+    hcBadge: 'HC',
+    critBadge: 'CRIT',
+    blockedBadge: 'BLOCK',
+    lvlShort: lvl => `ур. ${lvl}`,
+    areaLvlShort: lvl => `зона ${lvl}`,
+    totalDmgLbl: n => `${n} урона`,
+    killingBlow: 'Убийственный удар',
+    breakdownTitle: 'Разбивка урона по типам',
+    debuffsTitle: 'Активные дебаффы и проклятия в момент смерти',
+    noDebuffs: 'Дебаффы не зафиксированы',
+    defencesTitle: 'Защиты персонажа',
+    timelineTitle: 'Таймлайн последних секунд',
+    thTime: 'Время',
+    thKind: 'Тип',
+    thSource: 'Источник / Скилл',
+    thDamage: 'Урон',
+    thVitals: 'HP / ES',
+    kindHit: 'Удар',
+    kindDot: 'DoT',
+    kindSelf: 'Self',
+    ticksSuffix: n => `×${n} тик.`,
+    monsterModsTitle: 'Моды монстра',
+    dmgPhys: 'Физ.',
+    dmgFire: 'Огонь',
+    dmgCold: 'Холод',
+    dmgLight: 'Молния',
+    dmgChaos: 'Хаос',
+    defLife: 'HP',
+    defEs: 'ES',
+    defWard: 'Ward',
+    defArmour: 'Броня',
+    defEvasion: 'Уклон.',
+    defRes: 'Резисты',
+    defSupp: 'Подавл.',
+    defBlock: 'Блок',
+    detailsToggle: open => open ? 'Свернуть' : 'Разбор',
+    saveBtn: 'Сохранить',
+    resetBtn: 'Сбросить',
+    rarities: { Normal: 'Обычный', Magic: 'Магический', Rare: 'Редкий', Unique: 'Уникальный' },
+  },
+  en: {
+    badgeOn: 'Recap enabled',
+    badgeOff: 'Disabled',
+    settingsTitle: 'Death Recap Settings',
+    settingsSub: 'Records the final seconds before character death in a zero-alloc ring buffer: hits, coalesced DoT (250ms buckets), active debuffs, and defences snapshot. Config revisions are tracked separately from the death log.',
+    enabled: 'Enable Death Recap',
+    enabledHint: 'When disabled, all combat hooks exit in O(1) with 0 bytes allocated.',
+    showOnPortal: 'Show Death Recap tab on guest portal 7076',
+    maskAccounts: 'Mask account names on guest portal 7076',
+    maskChars: 'Mask character names on guest portal 7076 (private mode)',
+    windowSec: 'Timeline window before death, sec (3-30)',
+    maxHistory: 'Max stored death entries (50-500)',
+    kpiStored: 'Stored Deaths',
+    kpiHardcore: 'Hardcore',
+    kpiPortal: 'Portal 7076',
+    kpiWindow: 'Window',
+    on: 'On',
+    off: 'Off',
+    secUnit: s => `${s}s`,
+    logTitle: 'Character Death Log',
+    pollHint: 'Auto-refreshes every 4s while tab is visible',
+    allLeagues: 'All leagues',
+    searchPh: 'Search character, account, killer, or area...',
+    refresh: 'Refresh',
+    clearLog: 'Clear log',
+    confirmClear: 'Clear all recorded death recap entries? Settings will be preserved.',
+    confirmReset: 'Reset death recap settings to neutral defaults (disabled)? Saved log on disk is preserved.',
+    toastSaved: 'Death recap settings saved.',
+    toastReset: 'Death recap settings reset (disabled).',
+    toastCleared: 'Death recap log cleared.',
+    toastErr: err => `Death recap error: ${err}`,
+    unsavedHint: 'Unsaved changes — click "Save" in the top-right.',
+    emptyOff: 'Death recap is currently disabled. Enable the toggle above and click Save to start recording character deaths.',
+    emptyNone: 'No character deaths recorded yet.',
+    emptyFiltered: 'No death records match the active filters.',
+    shadowBannedBadge: 'Shadow-banned',
+    hcBadge: 'HC',
+    critBadge: 'CRIT',
+    blockedBadge: 'BLOCK',
+    lvlShort: lvl => `lvl ${lvl}`,
+    areaLvlShort: lvl => `area ${lvl}`,
+    totalDmgLbl: n => `${n} dmg`,
+    killingBlow: 'Killing Blow',
+    breakdownTitle: 'Damage Breakdown by Type',
+    debuffsTitle: 'Active Debuffs & Curses at Death',
+    noDebuffs: 'No active debuffs recorded',
+    defencesTitle: 'Character Defences',
+    timelineTitle: 'Final Seconds Timeline',
+    thTime: 'Time',
+    thKind: 'Type',
+    thSource: 'Source / Skill',
+    thDamage: 'Damage',
+    thVitals: 'HP / ES',
+    kindHit: 'Hit',
+    kindDot: 'DoT',
+    kindSelf: 'Self',
+    ticksSuffix: n => `×${n} ticks`,
+    monsterModsTitle: 'Monster Mods',
+    dmgPhys: 'Phys',
+    dmgFire: 'Fire',
+    dmgCold: 'Cold',
+    dmgLight: 'Light',
+    dmgChaos: 'Chaos',
+    defLife: 'Life',
+    defEs: 'ES',
+    defWard: 'Ward',
+    defArmour: 'Armour',
+    defEvasion: 'Evasion',
+    defRes: 'Resists',
+    defSupp: 'Suppress',
+    defBlock: 'Block',
+    detailsToggle: open => open ? 'Collapse' : 'Details',
+    saveBtn: 'Save',
+    resetBtn: 'Reset',
+    rarities: { Normal: 'Normal', Magic: 'Magic', Rare: 'Rare', Unique: 'Unique' },
+  },
+};
+
+function drT() {
+  return DEATH_RECAP_I18N[lang] || DEATH_RECAP_I18N.ru;
+}
+
+function defaultDeathRecapConfig() {
+  return {
+    enabled: false,
+    showOnPortal: true,
+    maskAccountNames: true,
+    maskCharacterNames: false,
+    windowSeconds: 8.0,
+    maxHistoryEntries: 200,
+  };
+}
+
+function isDeathRecapAdminActive() {
+  const panel = $('panelChallenges');
+  return typeof chSubTab === 'string'
+    && chSubTab === 'deathrecap'
+    && panel
+    && !panel.classList.contains('hidden');
+}
+
+function stopDeathRecapAdminPolling() {
+  if (deathRecapPollTimer) {
+    clearInterval(deathRecapPollTimer);
+    deathRecapPollTimer = null;
+  }
+  if (deathRecapSearchTimer) {
+    clearTimeout(deathRecapSearchTimer);
+    deathRecapSearchTimer = null;
+  }
+}
+
+function startDeathRecapAdminPolling() {
+  stopDeathRecapAdminPolling();
+  if (!deathRecapVisBound) {
+    deathRecapVisBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && isDeathRecapAdminActive()) {
+        loadDeathRecapEntries(true);
+      }
+    });
+  }
+  deathRecapPollTimer = setInterval(() => {
+    if (!isDeathRecapAdminActive()) {
+      stopDeathRecapAdminPolling();
+      return;
+    }
+    if (document.visibilityState !== 'visible') return;
+    loadDeathRecapEntries(true);
+  }, 4000);
+}
+
+async function loadDeathRecapAdmin() {
+  const r = await apiRequest('/api/death-recap/config', { cache: 'no-store' }, drConfigRequest.begin());
+  if (!r || !r.ok) return;
+  deathRecapState = r.data;
+  deathRecapLoaded = true;
+  deathRecapDirty = false;
+  deathRecapLastVersion = 0;
+  if (isDeathRecapAdminActive()) {
+    renderDeathRecapAdmin();
+    await loadDeathRecapEntries(false);
+    startDeathRecapAdminPolling();
+  }
+}
+
+async function loadDeathRecapEntries(incremental) {
+  const params = new URLSearchParams();
+  if (incremental && deathRecapLastVersion > 0)
+    params.set('sinceVersion', String(deathRecapLastVersion));
+  if (deathRecapFilterLeague) params.set('league', deathRecapFilterLeague);
+  if (deathRecapFilterQuery.trim()) params.set('q', deathRecapFilterQuery.trim());
+
+  const qs = params.toString();
+  const r = await apiRequest('/api/death-recap/entries' + (qs ? '?' + qs : ''), { cache: 'no-store' }, drEntriesRequest.begin());
+  if (!r || !r.ok || !r.data) return;
+
+  deathRecapLastVersion = Number(r.data.version || deathRecapLastVersion || 1);
+  if (typeof r.data.totalCount === 'number')
+    deathRecapTotalCount = r.data.totalCount;
+
+  if (r.data.changed === false) return;
+
+  deathRecapEntries = Array.isArray(r.data.entries) ? r.data.entries : [];
+  if (Array.isArray(r.data.leagues))
+    deathRecapLeagues = r.data.leagues;
+
+  if (isDeathRecapAdminActive()) {
+    updateDeathRecapListDom();
+  }
+}
+
+function mountDeathRecapAdmin(root) {
+  if (!root) return;
+  if (!deathRecapState) {
+    root.innerHTML = `<div class="card studio-empty-note standalone">${lang === 'ru' ? 'Загрузка…' : 'Loading…'}</div>`;
+    loadDeathRecapAdmin();
+    return;
+  }
+  renderDeathRecapAdmin();
+  loadDeathRecapEntries(false);
+  startDeathRecapAdminPolling();
+}
+
+function formatDeathRecapTime(iso) {
+  if (!iso) return '—';
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return esc(iso);
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return lang === 'ru' ? `${diffSec} с назад` : `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return lang === 'ru' ? `${diffMin} мин назад` : `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return lang === 'ru' ? `${diffHr} ч назад` : `${diffHr}h ago`;
+  return new Date(ts).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+}
+
+function renderDeathBreakdownBar(b, t) {
+  const segs = [
+    { key: 'phys', cls: 'dr-seg-phys', lbl: t.dmgPhys, val: Number(b?.physical || 0), pct: Number(b?.physicalPct || 0) },
+    { key: 'fire', cls: 'dr-seg-fire', lbl: t.dmgFire, val: Number(b?.fire || 0), pct: Number(b?.firePct || 0) },
+    { key: 'cold', cls: 'dr-seg-cold', lbl: t.dmgCold, val: Number(b?.cold || 0), pct: Number(b?.coldPct || 0) },
+    { key: 'light', cls: 'dr-seg-light', lbl: t.dmgLight, val: Number(b?.lightning || 0), pct: Number(b?.lightningPct || 0) },
+    { key: 'chaos', cls: 'dr-seg-chaos', lbl: t.dmgChaos, val: Number(b?.chaos || 0), pct: Number(b?.chaosPct || 0) },
+  ];
+  const barHtml = segs
+    .filter(s => s.pct > 0)
+    .map(s => `<span class="dr-bar-seg ${s.cls}" style="width:${Math.max(2, s.pct)}%" title="${esc(s.lbl)}: ${s.val} (${s.pct}%)"></span>`)
+    .join('');
+  const legendHtml = segs
+    .filter(s => s.val > 0)
+    .map(s => `<span class="dr-leg-item"><i class="dr-dot ${s.cls}"></i>${esc(s.lbl)}: <strong>${s.val}</strong> (${s.pct}%)</span>`)
+    .join('');
+  return `<div class="dr-bar">${barHtml || '<span class="dr-bar-empty"></span>'}</div>
+    <div class="dr-legend">${legendHtml || '<span class="dr-muted">—</span>'}</div>`;
+}
+
+function renderDeathCardDetail(e, t) {
+  const kb = e.killingBlow || {};
+  const def = e.defences || {};
+  const debuffs = Array.isArray(e.activeDebuffs) ? e.activeDebuffs : [];
+  const mods = Array.isArray(kb.mods) ? kb.mods : [];
+  const timeline = Array.isArray(e.timeline) ? e.timeline : [];
+
+  const debuffsHtml = debuffs.length > 0
+    ? debuffs.map(d => `<span class="dr-pill dr-pill-debuff">${esc(d)}</span>`).join('')
+    : `<span class="dr-muted">${esc(t.noDebuffs)}</span>`;
+
+  const modsHtml = mods.length > 0
+    ? `<div class="dr-detail-block"><div class="dr-block-title">${esc(t.monsterModsTitle)}</div><div class="dr-pills">${mods.map(m => `<span class="dr-pill dr-pill-mod">${esc(m)}</span>`).join('')}</div></div>`
+    : '';
+
+  const rowsHtml = timeline.map(ev => {
+    const kindLbl = ev.kind === 'dot' ? t.kindDot : ev.kind === 'self' ? t.kindSelf : t.kindHit;
+    const flags = [];
+    if (ev.crit) flags.push(`<span class="dr-tag dr-tag-crit">${esc(t.critBadge)}</span>`);
+    if (ev.blocked) flags.push(`<span class="dr-tag">${esc(t.blockedBadge)}</span>`);
+    if (ev.ticks > 1) flags.push(`<span class="dr-tag">${esc(t.ticksSuffix(ev.ticks))}</span>`);
+    const skillSub = ev.skillName ? ` <span class="dr-muted">· ${esc(ev.skillName)}</span>` : '';
+    const dmgParts = [];
+    if (ev.physical > 0) dmgParts.push(`<span class="dr-c-phys">${ev.physical}</span>`);
+    if (ev.fire > 0) dmgParts.push(`<span class="dr-c-fire">${ev.fire}</span>`);
+    if (ev.cold > 0) dmgParts.push(`<span class="dr-c-cold">${ev.cold}</span>`);
+    if (ev.lightning > 0) dmgParts.push(`<span class="dr-c-light">${ev.lightning}</span>`);
+    if (ev.chaos > 0) dmgParts.push(`<span class="dr-c-chaos">${ev.chaos}</span>`);
+    const offsetStr = Number(ev.offsetSeconds || 0).toFixed(2) + 's';
+    return `<tr class="dr-tl-row dr-tl-${esc(ev.kind || 'hit')}">
+      <td class="dr-mono">${esc(offsetStr)}</td>
+      <td><span class="dr-kind-badge dr-kind-${esc(ev.kind || 'hit')}">${esc(kindLbl)}</span></td>
+      <td><strong>${esc(ev.source || '')}</strong>${skillSub} ${flags.join('')}</td>
+      <td class="dr-mono"><strong>${Number(ev.damage || 0)}</strong>${dmgParts.length ? ` <span class="dr-tl-split">(${dmgParts.join('/')})</span>` : ''}</td>
+      <td class="dr-mono">${Number(ev.lifeAfter || 0)} / ${Number(ev.esAfter || 0)}</td>
+    </tr>`;
+  }).join('');
+
+  return `<div class="dr-detail">
+    <div class="dr-detail-grid">
+      <div class="dr-detail-block">
+        <div class="dr-block-title">${esc(t.breakdownTitle)}</div>
+        ${renderDeathBreakdownBar(e.breakdown, t)}
+      </div>
+      <div class="dr-detail-block">
+        <div class="dr-block-title">${esc(t.defencesTitle)}</div>
+        <div class="dr-def-grid">
+          <span>${esc(t.defLife)}: <strong>${Number(def.maxLife || 0)}</strong></span>
+          <span>${esc(t.defEs)}: <strong>${Number(def.maxEs || 0)}</strong>${def.maxWard > 0 ? ` · ${esc(t.defWard)}: <strong>${Number(def.maxWard)}</strong>` : ''}</span>
+          <span>${esc(t.defArmour)}: <strong>${Number(def.armour || 0)}</strong></span>
+          <span>${esc(t.defEvasion)}: <strong>${Number(def.evasion || 0)}</strong></span>
+          <span>${esc(t.defRes)}: <strong class="dr-c-fire">${Number(def.fireRes || 0)}%</strong> / <strong class="dr-c-cold">${Number(def.coldRes || 0)}%</strong> / <strong class="dr-c-light">${Number(def.lightningRes || 0)}%</strong> / <strong class="dr-c-chaos">${Number(def.chaosRes || 0)}%</strong></span>
+          <span>${esc(t.defSupp)}: <strong>${Number(def.spellSuppression || 0)}%</strong> · ${esc(t.defBlock)}: <strong>${Number(def.attackBlock || 0)}% / ${Number(def.spellBlock || 0)}%</strong></span>
+        </div>
+      </div>
+    </div>
+    <div class="dr-detail-block">
+      <div class="dr-block-title">${esc(t.debuffsTitle)}</div>
+      <div class="dr-pills">${debuffsHtml}</div>
+    </div>
+    ${modsHtml}
+    <div class="dr-detail-block">
+      <div class="dr-block-title">${esc(t.timelineTitle)} (${timeline.length})</div>
+      <div class="dr-tl-wrap">
+        <table class="dr-tl-table">
+          <thead><tr><th>${esc(t.thTime)}</th><th>${esc(t.thKind)}</th><th>${esc(t.thSource)}</th><th>${esc(t.thDamage)}</th><th>${esc(t.thVitals)}</th></tr></thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderDeathRecapRows(entries, cfg, t) {
+  if (!entries || entries.length === 0) {
+    const hasFilter = !!(deathRecapFilterLeague || deathRecapFilterQuery.trim());
+    const msg = !cfg.enabled && deathRecapTotalCount === 0
+      ? t.emptyOff
+      : hasFilter ? t.emptyFiltered : t.emptyNone;
+    return `<div class="dr-empty">${esc(msg)}</div>`;
+  }
+
+  return `<div class="dr-list">${entries.map(e => {
+    const kb = e.killingBlow || {};
+    const open = deathRecapExpandedIds.has(e.id);
+    const rarKey = kb.rarity || '';
+    const rarLbl = (t.rarities && t.rarities[rarKey]) || rarKey;
+    const tags = [];
+    if (e.hardcore) tags.push(`<span class="dr-tag dr-tag-hc">${esc(t.hcBadge)}</span>`);
+    if (kb.crit) tags.push(`<span class="dr-tag dr-tag-crit">${esc(t.critBadge)}</span>`);
+    if (rarLbl) tags.push(`<span class="dr-tag dr-rar-${esc(rarKey.toLowerCase())}">${esc(rarLbl)}</span>`);
+    if (e.shadowBanned) tags.push(`<span class="dr-tag dr-tag-shadow">${esc(t.shadowBannedBadge)}</span>`);
+    const accPart = e.account ? ` <span class="dr-acc">(${esc(e.account)})</span>` : '';
+    const skillPart = kb.skillName ? ` — ${esc(kb.skillName)}` : '';
+    return `<div class="dr-card${e.shadowBanned ? ' is-shadow' : ''}${open ? ' is-open' : ''}">
+      <div class="dr-card-head" data-dr-toggle="${esc(e.id)}">
+        <div class="dr-card-main">
+          <div class="dr-card-top">
+            <strong class="dr-char">${esc(e.character || 'Exile')}${accPart}</strong>
+            <span class="dr-muted">${esc(e.className || 'Exile')} · ${esc(t.lvlShort(e.characterLevel || 1))}</span>
+            <span class="dr-tags">${tags.join('')}</span>
+          </div>
+          <div class="dr-card-meta">
+            <span class="dr-killer">${esc(t.killingBlow)}: <strong>${esc(kb.name || '')}</strong>${skillPart}</span>
+            <span class="dr-sep">·</span>
+            <span>${esc(e.areaName || 'Wraeclast')} (${esc(t.areaLvlShort(e.areaLevel || 1))})</span>
+            <span class="dr-sep">·</span>
+            <span>${esc(e.league || 'Standard')}</span>
+            <span class="dr-sep">·</span>
+            <span class="dr-mono">${esc(t.totalDmgLbl(Number(e.totalDamageTaken || 0)))}</span>
+          </div>
+        </div>
+        <div class="dr-card-right">
+          <span class="dr-time" title="${esc(e.timestampUtc || '')}">${formatDeathRecapTime(e.timestampUtc)}</span>
+          <button type="button" class="btn sm" data-dr-toggle="${esc(e.id)}">${esc(t.detailsToggle(open))}</button>
+        </div>
+      </div>
+      ${open ? renderDeathCardDetail(e, t) : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+
+function updateDeathRecapListDom() {
+  const t = drT();
+  const cfg = (deathRecapState && deathRecapState.config) || defaultDeathRecapConfig();
+  const listHost = $('drEntriesHost');
+  if (listHost) listHost.innerHTML = renderDeathRecapRows(deathRecapEntries, cfg, t);
+  const kpiStored = $('drKpiStoredVal');
+  if (kpiStored) kpiStored.textContent = String(deathRecapTotalCount || deathRecapEntries.length || 0);
+  const kpiHc = $('drKpiHcVal');
+  if (kpiHc) kpiHc.textContent = String(deathRecapEntries.filter(x => x.hardcore).length);
+  const lgSel = $('drFilterLeague');
+  if (lgSel) {
+    const prev = deathRecapFilterLeague;
+    lgSel.innerHTML = `<option value="">${esc(t.allLeagues)}</option>`
+      + deathRecapLeagues.map(lg => `<option value="${esc(lg)}"${lg === prev ? ' selected' : ''}>${esc(lg)}</option>`).join('');
+    lgSel.value = prev;
+  }
+  wireDeathRecapListEvents();
+}
+
+function wireDeathRecapListEvents() {
+  const host = $('drEntriesHost');
+  if (!host) return;
+  host.querySelectorAll('[data-dr-toggle]').forEach(el => {
+    el.onclick = ev => {
+      ev.stopPropagation();
+      const id = el.dataset.drToggle;
+      if (!id) return;
+      if (deathRecapExpandedIds.has(id)) deathRecapExpandedIds.delete(id);
+      else deathRecapExpandedIds.add(id);
+      updateDeathRecapListDom();
+    };
+  });
+}
+
+function renderDeathRecapAdmin() {
+  const root = $('chContent');
+  if (!root || chSubTab !== 'deathrecap') return;
+  const t = drT();
+  const cfg = (deathRecapState && deathRecapState.config) || defaultDeathRecapConfig();
+
+  const badge = $('chActiveBadge');
+  if (badge) {
+    badge.textContent = cfg.enabled ? t.badgeOn : t.badgeOff;
+    badge.className = 'badge' + (cfg.enabled ? ' ok' : '');
+  }
+  const subBtn = $('chSubBtnDeathRecap');
+  if (subBtn) subBtn.classList.toggle('has-draft', deathRecapDirty);
+
+  const lgOptions = `<option value="">${esc(t.allLeagues)}</option>`
+    + deathRecapLeagues.map(lg => `<option value="${esc(lg)}"${deathRecapFilterLeague === lg ? ' selected' : ''}>${esc(lg)}</option>`).join('');
+
+  const dirtyBanner = deathRecapDirty
+    ? `<div class="studio-notice warning ch-unsaved">${esc(t.unsavedHint)}</div>`
+    : '';
+
+  root.innerHTML = `${dirtyBanner}
+    <div class="card dr-settings-card${cfg.enabled ? ' is-modified' : ''}" id="deathRecapPanel">
+      <div class="df-head">
+        <div>
+          <h3 class="df-title">${esc(t.settingsTitle)}</h3>
+          <div class="df-sub">${esc(t.settingsSub)}</div>
+        </div>
+        <div class="df-head-actions">
+          <button type="button" class="btn sm primary" id="btnDrSaveInline">${esc(t.saveBtn)}</button>
+          <button type="button" class="btn sm danger" id="btnDrResetInline">${esc(t.resetBtn)}</button>
+        </div>
+      </div>
+
+      <div class="df-kpis">
+        <div class="kpi-tile"><span class="kpi-lbl">${esc(t.kpiStored)}</span><strong class="kpi-val" id="drKpiStoredVal">${Number(deathRecapTotalCount || deathRecapState?.stats?.totalEntries || 0)}</strong></div>
+        <div class="kpi-tile"><span class="kpi-lbl">${esc(t.kpiHardcore)}</span><strong class="kpi-val" id="drKpiHcVal">${Number(deathRecapState?.stats?.hardcoreDeaths || 0)}</strong></div>
+        <div class="kpi-tile"><span class="kpi-lbl">${esc(t.kpiPortal)}</span><strong class="kpi-val">${esc(cfg.enabled && cfg.showOnPortal ? t.on : t.off)}</strong></div>
+        <div class="kpi-tile"><span class="kpi-lbl">${esc(t.kpiWindow)}</span><strong class="kpi-val">${esc(t.secUnit(Number(cfg.windowSeconds || 8)))}</strong></div>
+      </div>
+
+      <div class="df-toggles-grid">
+        <label class="chk-label df-chk">
+          <input type="checkbox" class="bs-toggle" id="drEnabled"${cfg.enabled ? ' checked' : ''}>
+          <span><strong>${esc(t.enabled)}</strong><small>${esc(t.enabledHint)}</small></span>
+        </label>
+        <label class="chk-label df-chk">
+          <input type="checkbox" class="bs-toggle" id="drShowOnPortal"${cfg.showOnPortal ? ' checked' : ''}>
+          <span>${esc(t.showOnPortal)}</span>
+        </label>
+        <label class="chk-label df-chk">
+          <input type="checkbox" class="bs-toggle" id="drMaskAccounts"${cfg.maskAccountNames ? ' checked' : ''}>
+          <span>${esc(t.maskAccounts)}</span>
+        </label>
+        <label class="chk-label df-chk">
+          <input type="checkbox" class="bs-toggle" id="drMaskChars"${cfg.maskCharacterNames ? ' checked' : ''}>
+          <span>${esc(t.maskChars)}</span>
+        </label>
+      </div>
+
+      <div class="df-params-row">
+        <label class="field-lbl">
+          <span>${esc(t.windowSec)}</span>
+          <input type="number" class="input-sm" id="drWindowSec" min="3" max="30" step="0.5" value="${Number(cfg.windowSeconds || 8)}">
+        </label>
+        <label class="field-lbl">
+          <span>${esc(t.maxHistory)}</span>
+          <input type="number" class="input-sm" id="drMaxHistory" min="50" max="500" step="10" value="${Number(cfg.maxHistoryEntries || 200)}">
+        </label>
+      </div>
+    </div>
+
+    <div class="card dr-log-card">
+      <div class="df-head">
+        <div>
+          <h3 class="df-title">${esc(t.logTitle)}</h3>
+          <div class="df-sub">${esc(t.pollHint)}</div>
+        </div>
+        <div class="df-head-actions">
+          <button type="button" class="btn sm" id="btnDrRefresh">${esc(t.refresh)}</button>
+          <button type="button" class="btn sm danger" id="btnDrClear">${esc(t.clearLog)}</button>
+        </div>
+      </div>
+      <div class="df-toolbar">
+        <select class="input-sm" id="drFilterLeague" aria-label="${esc(t.allLeagues)}">${lgOptions}</select>
+        <input type="search" class="input-sm df-search" id="drFilterSearch" placeholder="${esc(t.searchPh)}" value="${esc(deathRecapFilterQuery)}">
+      </div>
+      <div id="drEntriesHost">${renderDeathRecapRows(deathRecapEntries, cfg, t)}</div>
+    </div>`;
+
+  wireDeathRecapAdminEvents();
+}
+
+function readDeathRecapFormConfig() {
+  const prev = (deathRecapState && deathRecapState.config) || defaultDeathRecapConfig();
+  const winRaw = parseFloat($('drWindowSec')?.value);
+  const maxRaw = parseInt($('drMaxHistory')?.value, 10);
+  return {
+    ...prev,
+    enabled: !!$('drEnabled')?.checked,
+    showOnPortal: !!$('drShowOnPortal')?.checked,
+    maskAccountNames: !!$('drMaskAccounts')?.checked,
+    maskCharacterNames: !!$('drMaskChars')?.checked,
+    windowSeconds: Number.isFinite(winRaw) ? Math.min(30, Math.max(3, Math.round(winRaw * 10) / 10)) : prev.windowSeconds,
+    maxHistoryEntries: Number.isFinite(maxRaw) ? Math.min(500, Math.max(50, maxRaw)) : prev.maxHistoryEntries,
+  };
+}
+
+function markDeathRecapDirty() {
+  if (!deathRecapState) deathRecapState = { config: defaultDeathRecapConfig() };
+  deathRecapState.config = readDeathRecapFormConfig();
+  deathRecapDirty = true;
+  if (typeof studioNav !== 'undefined') studioNav.markDirty('challenges');
+  const subBtn = $('chSubBtnDeathRecap');
+  if (subBtn) subBtn.classList.add('has-draft');
+}
+
+function wireDeathRecapAdminEvents() {
+  ['drEnabled', 'drShowOnPortal', 'drMaskAccounts', 'drMaskChars', 'drWindowSec', 'drMaxHistory'].forEach(id => {
+    const el = $(id);
+    if (el) el.onchange = () => markDeathRecapDirty();
+  });
+
+  if ($('btnDrSaveInline')) $('btnDrSaveInline').onclick = () => saveDeathRecapConfig();
+  if ($('btnDrResetInline')) $('btnDrResetInline').onclick = () => resetDeathRecapConfig();
+  if ($('btnDrRefresh')) $('btnDrRefresh').onclick = () => { deathRecapLastVersion = 0; loadDeathRecapEntries(false); };
+  if ($('btnDrClear')) $('btnDrClear').onclick = () => clearDeathRecapLog();
+
+  if ($('drFilterLeague')) $('drFilterLeague').onchange = e => {
+    deathRecapFilterLeague = e.target.value;
+    deathRecapLastVersion = 0;
+    loadDeathRecapEntries(false);
+  };
+  if ($('drFilterSearch')) $('drFilterSearch').oninput = e => {
+    deathRecapFilterQuery = e.target.value;
+    clearTimeout(deathRecapSearchTimer);
+    deathRecapSearchTimer = setTimeout(() => {
+      deathRecapLastVersion = 0;
+      loadDeathRecapEntries(false);
+    }, 220);
+  };
+
+  wireDeathRecapListEvents();
+}
+
+async function saveDeathRecapConfig() {
+  const t = drT();
+  const payload = readDeathRecapFormConfig();
+  const r = await apiRequest('/api/death-recap/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!r || !r.ok || !r.data || r.data.ok !== true) {
+    bsToast(t.toastErr(r?.data?.error || 'HTTP error'), 'error');
+    return;
+  }
+  deathRecapState = r.data;
+  deathRecapDirty = false;
+  if (typeof studioNav !== 'undefined') studioNav.clearDirty('challenges');
+  bsToast(t.toastSaved, 'ok');
+  renderDeathRecapAdmin();
+  deathRecapLastVersion = 0;
+  await loadDeathRecapEntries(false);
+}
+
+async function resetDeathRecapConfig() {
+  const t = drT();
+  const ok = await bsConfirm(t.confirmReset);
+  if (!ok) return;
+  const r = await apiRequest('/api/death-recap/reset', { method: 'POST' });
+  if (!r || !r.ok || !r.data || r.data.ok !== true) {
+    bsToast(t.toastErr(r?.data?.error || 'HTTP error'), 'error');
+    return;
+  }
+  deathRecapState = r.data;
+  deathRecapDirty = false;
+  if (typeof studioNav !== 'undefined') studioNav.clearDirty('challenges');
+  bsToast(t.toastReset, 'ok');
+  renderDeathRecapAdmin();
+}
+
+async function clearDeathRecapLog() {
+  const t = drT();
+  const ok = await bsConfirm(t.confirmClear);
+  if (!ok) return;
+  const r = await apiRequest('/api/death-recap/clear', { method: 'POST' });
+  if (!r || !r.ok || !r.data || r.data.ok !== true) {
+    bsToast(t.toastErr(r?.data?.error || 'HTTP error'), 'error');
+    return;
+  }
+  deathRecapEntries = [];
+  deathRecapTotalCount = 0;
+  deathRecapExpandedIds.clear();
+  deathRecapLastVersion = Number(r.data.version || 0);
+  bsToast(t.toastCleared, 'ok');
+  updateDeathRecapListDom();
+}

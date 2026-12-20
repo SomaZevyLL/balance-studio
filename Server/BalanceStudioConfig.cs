@@ -187,12 +187,14 @@ public sealed record BalanceSnapshot(
     ConvenienceConfig? Convenience = null,
     PassiveTreesConfig? Trees = null,
     ChatHubConfig? ChatHub = null,
-    DropFeedConfig? DropFeed = null)
+    DropFeedConfig? DropFeed = null,
+    DeathRecapConfig? DeathRecap = null)
 {
     [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
     public ConvenienceConfig EffectiveConvenience => Convenience ?? new ConvenienceConfig();
     [JsonIgnore] public ChatHubConfig EffectiveChatHub => ChatHub ?? new ChatHubConfig();
     [JsonIgnore] public DropFeedConfig EffectiveDropFeed => DropFeed ?? new DropFeedConfig();
+    [JsonIgnore] public DeathRecapConfig EffectiveDeathRecap => DeathRecap ?? new DeathRecapConfig();
     public bool AwakenedDropsEnabled => Awakened.DropsEnabled;
     public bool HasAnyGemOverrides => GemsByEffectId.Count > 0;
     public bool HasAnyUniqueOverrides => UniquesByKey.Count > 0;
@@ -210,6 +212,7 @@ public sealed record BalanceSnapshot(
     public bool HasAnyConvenienceOverrides => EffectiveConvenience.AnyActive;
     public bool HasAnyChatHubOverrides => EffectiveChatHub.AnyActive;
     public bool HasAnyDropFeedOverrides => EffectiveDropFeed.AnyActive;
+    public bool HasAnyDeathRecapOverrides => EffectiveDeathRecap.AnyActive;
 }
 
 public sealed class BalanceStudioState
@@ -235,6 +238,7 @@ public sealed class BalanceStudioState
     public static readonly string ConvenienceFilePath = Path.Combine("data", "mods", "balance-studio-qol.json");
     public static readonly string ChatHubFilePath = Path.Combine("data", "mods", "balance-studio-chat.json");
     public static readonly string DropFeedConfigFilePath = Path.Combine("data", "mods", "balance-studio-drop-feed-config.json");
+    public static readonly string DeathRecapConfigFilePath = Path.Combine("data", "mods", "balance-studio-death-recap-config.json");
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -273,7 +277,7 @@ public sealed class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -283,6 +287,7 @@ public sealed class BalanceStudioState
     internal event Action? TreesChanged;
     internal event Action? ChatHubChanged;
     internal event Action? DropFeedChanged;
+    internal event Action? DeathRecapChanged;
 
     public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
         PassiveTreesConfig.Normalize(config, strict: false);
@@ -2653,6 +2658,42 @@ public sealed class BalanceStudioState
         }
     }
 
+    public DeathRecapConfig SetDeathRecapConfig(DeathRecapConfig? config)
+    {
+        DeathRecapConfig cleaned;
+        lock (_saveLock)
+        {
+            var prev = Current;
+            cleaned = DeathRecapConfig.Normalize(config);
+            SaveJson(DeathRecapConfigFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { DeathRecap = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+        DeathRecapChanged?.Invoke();
+        return cleaned;
+    }
+
+    public void ResetDeathRecapConfig() => SetDeathRecapConfig(new DeathRecapConfig());
+
+    public static DeathRecapConfig NormalizeDeathRecap(DeathRecapConfig? cfg) => DeathRecapConfig.Normalize(cfg);
+
+    DeathRecapConfig LoadDeathRecap()
+    {
+        if (!File.Exists(DeathRecapConfigFilePath)) return new DeathRecapConfig();
+        try
+        {
+            string json = File.ReadAllText(DeathRecapConfigFilePath);
+            if (string.IsNullOrWhiteSpace(json)) return new DeathRecapConfig();
+            var loaded = JsonSerializer.Deserialize<DeathRecapConfig>(json, JsonOptions);
+            return NormalizeDeathRecap(loaded);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"failed to load {DeathRecapConfigFilePath}: {ex.Message}");
+            return new DeathRecapConfig();
+        }
+    }
+
     internal object SaveLock => _saveLock;
 
     internal RevisionSummary ApplyProfile(BalanceSnapshot next, RevisionHistoryService history)
@@ -2684,6 +2725,7 @@ public sealed class BalanceStudioState
                 SaveJson(TreesFilePath, next.EffectiveTrees);
                 SaveJson(ChatHubFilePath, next.EffectiveChatHub);
                 SaveJson(DropFeedConfigFilePath, next.EffectiveDropFeed);
+                SaveJson(DeathRecapConfigFilePath, next.EffectiveDeathRecap);
             }
             catch
             {
@@ -2699,6 +2741,7 @@ public sealed class BalanceStudioState
         AfflictionChanged?.Invoke();
         ChatHubChanged?.Invoke();
         DropFeedChanged?.Invoke();
+        DeathRecapChanged?.Invoke();
         return safety;
     }
 
@@ -2723,7 +2766,7 @@ public sealed class BalanceStudioState
                 LoadSkipCampaign(),
                 LoadFastCampaign(),
                 LoadAffliction(),
-                LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed());
+                LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap());
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
@@ -2732,6 +2775,7 @@ public sealed class BalanceStudioState
         AfflictionChanged?.Invoke();
         ChatHubChanged?.Invoke();
         DropFeedChanged?.Invoke();
+        DeathRecapChanged?.Invoke();
     }
 
     void SaveJson<T>(string path, T value) =>

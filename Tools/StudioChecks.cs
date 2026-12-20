@@ -1239,6 +1239,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 DropFeedChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} DropFeed checks passed.");
+                beforeWave = _count;
+                DeathRecapChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} DeathRecap checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -3671,7 +3674,7 @@ internal static class StudioChecks
     {
         string portal = File.ReadAllText(Path.Combine(mod, "Web/js/portal.js"));
         string tabs = portal[portal.IndexOf("function portalTabs(", StringComparison.Ordinal)..portal.IndexOf("function renderTabs(", StringComparison.Ordinal)];
-        Check(tabs.Split("['").Length - 1 == 8 && tabs.Contains("['trees',") && tabs.Contains("['labyrinth',") && tabs.Contains("['filter',") && tabs.Contains("['cosmetics', d.tabCosmetics]") && tabs.Contains("['dropfeed', d.tabDropFeed]") &&
+        Check(tabs.Split("['").Length - 1 == 9 && tabs.Contains("['trees',") && tabs.Contains("['labyrinth',") && tabs.Contains("['filter',") && tabs.Contains("['cosmetics', d.tabCosmetics]") && tabs.Contains("['dropfeed', d.tabDropFeed]") && tabs.Contains("['deaths', d.tabDeaths]") &&
             portal.Contains("let activeTab = 'patchnotes'") && portal.Contains("portalTabs(lang).map") &&
             portal.Contains("event.code !== 'KeyK'"), "Guest navigation and Ctrl+K");
         string server = File.ReadAllText(Path.Combine(mod, "Server/WebEditorServer.cs"));
@@ -6480,6 +6483,343 @@ internal static class StudioChecks
         await Task.CompletedTask;
     }
 
+    static async Task DeathRecapChecks(string repoRoot)
+    {
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var jsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+
+        // 1. Neutral start, legacy/empty/null/NaN/Infinity/clamped JSON compat, Vanilla profile, CountActiveEdits, SubsystemState, PatchNotes.
+        var defaultCfg = new DeathRecapConfig();
+        var emptyCfg = DeathRecapConfig.Normalize(JsonSerializer.Deserialize<DeathRecapConfig>("{}", jsonOpts));
+        var oldCfg = DeathRecapConfig.Normalize(JsonSerializer.Deserialize<DeathRecapConfig>("""{"legacyField":99}""", jsonOpts));
+        var nullCfg = DeathRecapConfig.Normalize(null);
+        var lowClamp = DeathRecapConfig.Normalize(new DeathRecapConfig
+        {
+            Enabled = false,
+            WindowSeconds = 0.5,
+            MaxHistoryEntries = 10,
+        });
+        var highClamp = DeathRecapConfig.Normalize(new DeathRecapConfig
+        {
+            WindowSeconds = 120.0,
+            MaxHistoryEntries = 9999,
+        });
+        var nonFinite = DeathRecapConfig.Normalize(new DeathRecapConfig
+        {
+            WindowSeconds = double.NaN,
+        });
+        var posInf = DeathRecapConfig.Normalize(new DeathRecapConfig
+        {
+            WindowSeconds = double.PositiveInfinity,
+        });
+        Check(!defaultCfg.Enabled && defaultCfg.IsDefault && !defaultCfg.AnyActive
+            && defaultCfg.ShowOnPortal && defaultCfg.MaskAccountNames && !defaultCfg.MaskCharacterNames
+            && !emptyCfg.Enabled && emptyCfg.IsDefault
+            && !oldCfg.Enabled && oldCfg.IsDefault
+            && !nullCfg.Enabled && nullCfg.IsDefault
+            && Math.Abs(lowClamp.WindowSeconds - 3.0) < 1e-6 && lowClamp.MaxHistoryEntries == 50
+            && Math.Abs(highClamp.WindowSeconds - 30.0) < 1e-6 && highClamp.MaxHistoryEntries == 500
+            && Math.Abs(nonFinite.WindowSeconds - 8.0) < 1e-6
+            && Math.Abs(posInf.WindowSeconds - 8.0) < 1e-6,
+            "DeathRecapConfig neutral defaults, legacy/empty/null/non-finite JSON, and range clamping");
+
+        var vanillaSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+        Check(!vanillaSnap.EffectiveDeathRecap.Enabled,
+            "Vanilla built-in league profile resets DeathRecap.Enabled to false");
+
+        var neutralSnap = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig(),
+            DeathRecap: defaultCfg);
+        var disabledEditedSnap = neutralSnap with { DeathRecap = new DeathRecapConfig { Enabled = false, WindowSeconds = 15.0, MaxHistoryEntries = 100 } };
+        var activeSnap = neutralSnap with { DeathRecap = new DeathRecapConfig { Enabled = true, WindowSeconds = 12.0, MaskCharacterNames = true } };
+        Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0
+            && RevisionHistoryService.CountActiveEdits(disabledEditedSnap) == 0
+            && RevisionHistoryService.CountActiveEdits(activeSnap) == 1,
+            "CountActiveEdits counts DeathRecap only when Enabled == true");
+
+        var subOff = StudioSubsystemState.FromSnapshot(neutralSnap);
+        var subOn = StudioSubsystemState.FromSnapshot(activeSnap);
+        Check(!subOff.DeathRecap && !subOff.IsActive("deathRecap")
+            && subOn.DeathRecap && subOn.IsActive("deathRecap"),
+            "StudioSubsystemState tracks DeathRecap activity");
+
+        var accessDefaults = new AccessConfig();
+        var offRu = new PatchNotes(true, "Test", 1, webRoot);
+        offRu.Build(neutralSnap, accessDefaults);
+        var offEn = new PatchNotes(false, "Test", 1, webRoot);
+        offEn.Build(neutralSnap, accessDefaults);
+        Check(!offRu.Text.Contains("Разбор смертей персонажей", StringComparison.Ordinal)
+            && !offEn.Text.Contains("Character death recap", StringComparison.Ordinal),
+            "Neutral PatchNotes omit DeathRecap entry");
+
+        var onRu = new PatchNotes(true, "Test", 1, webRoot);
+        onRu.Build(activeSnap, accessDefaults);
+        var onEn = new PatchNotes(false, "Test", 1, webRoot);
+        onEn.Build(activeSnap, accessDefaults);
+        Check(onRu.Text.Contains("Разбор смертей персонажей", StringComparison.Ordinal)
+            && onEn.Text.Contains("Character death recap", StringComparison.Ordinal)
+            && !onEn.Text.Any(ch => ch is >= '\u0400' and <= '\u04FF'),
+            "Active PatchNotes emit RU and EN DeathRecap entries (0 Cyrillic in EN)");
+
+        // 2. Isolated service tests: zero-alloc disabled path, ring buffer + 250ms DoT coalescing,
+        // HitReceived+MonsterHitTaken+LastCritTakenAt, pre-ClearDeathDebuffs buff snapshot, self-damage,
+        // shadow-ban + masking, cap, persistence, Clear, and idempotent Dispose.
+        string cfgPath = BalanceStudioState.DeathRecapConfigFilePath;
+        bool hadCfg = File.Exists(cfgPath);
+        string? prevCfg = hadCfg ? File.ReadAllText(cfgPath) : null;
+        string tempHistoryPath = Path.Combine(Path.GetTempPath(), $"bs-deathrecap-hist-{Guid.NewGuid():N}.json");
+        try
+        {
+            if (File.Exists(cfgPath)) File.Delete(cfgPath);
+            Directory.CreateDirectory(Path.GetDirectoryName(cfgPath)!);
+            File.WriteAllText(cfgPath, "   ");
+            var state = new BalanceStudioState(_ => { });
+            Check(!state.Current.EffectiveDeathRecap.Enabled, "Whitespace DeathRecap config JSON falls back to neutral default");
+
+            // Revision capture + restore round-trip (config only, never death log).
+            string histDir = Path.Combine(Path.GetTempPath(), "bs-deathrecap-rev-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var access = new AccessControl(_ => { });
+                var rev = new RevisionHistoryService(state, access, _ => { }, histDir);
+                state.SetDeathRecapConfig(new DeathRecapConfig { Enabled = false });
+                var rOff = rev.RecordSnapshot("deathrecap", "save", isSafety: false);
+                state.SetDeathRecapConfig(new DeathRecapConfig { Enabled = true, WindowSeconds = 14.0 });
+                Check(state.Current.EffectiveDeathRecap.Enabled && Math.Abs(state.Current.EffectiveDeathRecap.WindowSeconds - 14.0) < 1e-6,
+                    "DeathRecapConfig saved and updated");
+                Check(rev.TryLoadRevision(rOff.Id, out var loadedRev, out _), "Load DeathRecap revision");
+                rev.RestoreFilesToDisk(loadedRev!);
+                Check(!state.Current.EffectiveDeathRecap.Enabled, "Revision restore rolls back DeathRecapConfig");
+            }
+            finally
+            {
+                if (Directory.Exists(histDir)) Directory.Delete(histDir, recursive: true);
+            }
+
+            var layout = new AreaLayout(1, "MapWorldsStrand", 50, 50, 1, 1, (_, _) => true, []);
+            var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Hardcore", "Standard", true, false),
+                new HashSet<string> { "__bs_deathrecap_check__" });
+            var player = new Player(layout, 2, 2) { Instance = new(), LeagueModule = league };
+            Program.DriveByServer(player, "deathrecap", new ServerDriven(EarnsProgress: true));
+            player.Character.Account = "RecapAcc";
+            player.Character.Name = "GlassCannon";
+            player.Character.League = "Hardcore";
+            player.Character.Hardcore = true;
+            player.Pools = player.Pools with
+            {
+                Level = 92,
+                Life = 4200,
+                EnergyShield = 800,
+                Armour = 15000,
+                Evasion = 12000,
+                FireResistance = 75,
+                ColdResistance = 75,
+                LightningResistance = 75,
+                ChaosResistance = -30,
+                SpellSuppressionChance = 100,
+            };
+            player.PlayerLife = 4200;
+
+            var monster = new SpawnedMonster("Maven's Champion", new GameServer.Core.World.PlayerWalk(10, 10, 2), 10, 2, 50000)
+            {
+                ObjectId = 777,
+                Level = 84,
+                Rarity = MonsterRarity.Rare,
+            };
+            var slamAttack = new MonsterAttack(42, 1.5, 10, GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 1000, 1000))
+            {
+                Spell = true,
+            };
+
+            var svc = new DeathRecapService(state, _ => { }, tempHistoryPath);
+            using var testBuffOverlay = BuffRows.RegisterOverlay("__bs_deathrecap_check__",
+                new BuffRows.Row(9901, "curse_vulnerability", false, false, [], 0, 1, false) { CancelOnDeath = true });
+            try
+            {
+                svc.Register("__bs_deathrecap_check__");
+
+                // 2a. Zero-allocation O(1) fast path across all 4 hooks when Enabled == false.
+                var sampleHit = new MonsterHitTaken(
+                    player, monster.ObjectId, monster,
+                    GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 500, 500),
+                    GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 250, 250),
+                    250, false, 10.0);
+                var deathCtx = new PlayerDiedContext(player, 0, 1, true, 0);
+
+                for (int i = 0; i < 4; i++)
+                {
+                    svc.OnHitReceived(player, monster, slamAttack, false);
+                    svc.OnMonsterHitTaken(sampleHit);
+                    svc.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Fire, 50, 10.1);
+                    _ = svc.OnPlayerDeath(deathCtx);
+                }
+                long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 200; i++)
+                {
+                    svc.OnHitReceived(player, monster, slamAttack, false);
+                    svc.OnMonsterHitTaken(sampleHit);
+                    svc.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Fire, 50, 10.1);
+                    _ = svc.OnPlayerDeath(deathCtx);
+                }
+                long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+                Check(allocAfter == allocBefore && svc.QueryAdmin().Entries.Count == 0,
+                    $"Disabled DeathRecap hooks must allocate 0 bytes and record nothing (delta={allocAfter - allocBefore})");
+
+                // 2b. Enable DeathRecap: verify DoT 250ms coalescing (50 Fire ticks in 1s <= 5 buckets, does NOT evict prior big hit),
+                // HitReceived + MonsterHitTaken + LastCritTakenAt, elemental breakdown, AND pre-ClearDeathDebuffs buff snapshot!
+                svc.ApplyConfig(new DeathRecapConfig
+                {
+                    Enabled = true,
+                    ShowOnPortal = true,
+                    MaskAccountNames = true,
+                    MaskCharacterNames = false,
+                    WindowSeconds = 8.0,
+                    MaxHistoryEntries = 50,
+                });
+
+                // Apply an active debuff row on player.Area.Buffs BEFORE lethal hit.
+                bool buffSet = player.Area.Buffs.TrySet(player.Id, BuffRows.Spec(9901, monster.ObjectId, null, seconds: 10));
+                Check(buffSet && player.Area.Buffs.HasRow(player.Id, 9901),
+                    $"Test buff 9901 must be active on player.Area.Buffs (set={buffSet}, hasRow={player.Area.Buffs.HasRow(player.Id, 9901)}, of9901={BuffRows.Of(9901)?.Id})");
+
+                // Big initial non-lethal hit at t=100.0s.
+                player.PlayerLife = 2200;
+                var bigHitPacket = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 1200, 1200)
+                    .Add(GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Cold, 800, 800));
+                svc.OnHitReceived(player, monster, slamAttack, false);
+                svc.OnMonsterHitTaken(new MonsterHitTaken(player, monster.ObjectId, monster, bigHitPacket, bigHitPacket, 2000, false, 100.0));
+
+                // 50 rapid Fire DoT ticks across [100.05, 101.03] (1.0 second) -> must coalesce into <= 5 buckets!
+                for (int i = 0; i < 50; i++)
+                {
+                    double t = 100.05 + i * 0.02;
+                    svc.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Fire, 20, t);
+                }
+
+                var ring = svc.TryGetRing(player);
+                Check(ring is not null && ring.Count <= 6 && ring.Count >= 5,
+                    $"50 rapid DoT ticks within 1s must coalesce into <=5 buckets plus 1 big hit (ring.Count={ring?.Count})");
+
+                // Lethal crit hit at t=101.5s drops PlayerLife to 0 -> triggers zero-alloc pre-ClearDeathDebuffs snapshot!
+                player.PlayerLife = 0;
+                player.LastCritTakenAt = 101.5;
+                var lethalPacket = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Lightning, 1500, 1500)
+                    .Add(GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Chaos, 500, 500));
+                svc.OnHitReceived(player, monster, slamAttack, false);
+                svc.OnMonsterHitTaken(new MonsterHitTaken(player, monster.ObjectId, monster, lethalPacket, lethalPacket, 2000, false, 101.5));
+                Check(ring is not null && ring.HasLethalSnapshot && ring.CapturedBuffCount > 0,
+                    $"Lethal hit must preserve pre-death buff snapshot even after PlayerLife=0 retires combat (hasSnap={ring?.HasLethalSnapshot}, buffCount={ring?.CapturedBuffCount})");
+
+                // Simulate ClearDeathDebuffs + InvalidateIncomingHits BEFORE GameEvents.PlayerDeath fires!
+                player.Area.Buffs.ClearAll(player.Id);
+                player.ElementalAilments.Clear();
+                player.IncomingAilments.Clear();
+                player.LastCritTakenAt = double.NegativeInfinity;
+
+                await svc.OnPlayerDeath(new PlayerDiedContext(player, 0, 1, true, 0));
+
+                var entries = svc.QueryAdmin().Entries;
+                Check(entries.Count == 1, "Recorded 1 death entry");
+                var death1 = entries[0];
+                Check(death1.KillingBlow.SourceKind == "monster"
+                    && death1.KillingBlow.Name == "Maven's Champion"
+                    && death1.KillingBlow.Rarity == "Rare"
+                    && death1.KillingBlow.Level == 84
+                    && death1.KillingBlow.AttackStyle == "Spell"
+                    && death1.KillingBlow.Crit
+                    && death1.KillingBlow.Damage == 2000,
+                    "Killing blow links HitReceived + MonsterHitTaken + LastCritTakenAt == now");
+
+                Check(death1.Breakdown.Physical == 1200
+                    && death1.Breakdown.Cold == 800
+                    && death1.Breakdown.Fire == 1000
+                    && death1.Breakdown.Lightning == 1500
+                    && death1.Breakdown.Chaos == 500
+                    && death1.Breakdown.Total == 5000
+                    && Math.Abs(death1.Breakdown.LightningPct - 30.0) < 0.2,
+                    "Damage breakdown sums Phys/Fire/Cold/Light/Chaos accurately across hits and coalesced DoT");
+
+                Check(death1.Timeline.Count <= 7 && death1.Timeline[0].Kind == "hit" && death1.Timeline[0].Damage == 2000,
+                    "Big hit at start of window survived 50 coalesced DoT ticks");
+
+                Check(death1.ActiveDebuffs.Any(d => d.Contains("Vulnerability", StringComparison.OrdinalIgnoreCase)),
+                    $"Pre-ClearDeathDebuffs snapshot preserved active player buff despite ClearAll before PlayerDeath (debuffs={string.Join(",", death1.ActiveDebuffs)})");
+
+                Check(death1.Defences.MaxLife == 4200 && death1.Defences.Armour == 15000 && death1.Defences.ChaosRes == -30,
+                    "Character defences snapshot captured accurately");
+
+                // 2c. Self-damage scenario: PlayerDeath with no MonsterHitTaken / no DoT -> "Self-damage / Reflect / Mechanics".
+                player.PlayerLife = 0;
+                await svc.OnPlayerDeath(new PlayerDiedContext(player, 0, 2, true, 0));
+                var selfDeath = svc.QueryAdmin().Entries[0];
+                Check(selfDeath.KillingBlow.SourceKind == "self"
+                    && selfDeath.KillingBlow.Name == DeathRecapService.SelfDamageSourceLabel,
+                    "Death without MonsterHitTaken or DoT is labeled Self-damage / Reflect / Mechanics");
+
+                // 2d. Shadow-ban & name masking on portal projection.
+                bool shadowActive = false;
+                svc.IsAccountShadowBanned = acc => shadowActive && string.Equals(acc, "RecapAcc", StringComparison.OrdinalIgnoreCase);
+
+                // MaskAccountNames=true (default), MaskCharacterNames=false
+                var pubDefault = svc.QueryPortal().Entries;
+                Check(pubDefault.Count == 2 && pubDefault[0].Account is null && pubDefault[0].Character == "GlassCannon",
+                    "Portal masks account names by default while preserving character name");
+
+                // MaskCharacterNames=true masks character name and blocks unmasked search leak
+                svc.ApplyConfig(new DeathRecapConfig { Enabled = true, ShowOnPortal = true, MaskAccountNames = true, MaskCharacterNames = true, MaxHistoryEntries = 50 });
+                var pubMasked = svc.QueryPortal().Entries;
+                var pubSearchReal = svc.QueryPortal(character: "GlassCannon").Entries;
+                Check(pubMasked.Count == 2 && pubMasked[0].Character.StartsWith("Exile #", StringComparison.Ordinal)
+                    && pubMasked[0].Character == pubMasked[1].Character
+                    && pubSearchReal.Count == 0,
+                    "MaskCharacterNames deterministically masks character name and prevents unmasked filter leak");
+
+                // Dynamic shadow-ban hides historical deaths on portal while tagging shadowBanned=true on admin.
+                shadowActive = true;
+                svc.BumpVersion();
+                var portalSb = svc.QueryPortal();
+                var adminSb = svc.QueryAdmin();
+                Check(portalSb.Entries.Count == 0 && adminSb.Entries.Count == 2 && adminSb.Entries.All(e => e.ShadowBanned),
+                    "Dynamic shadow-ban hides historical deaths on portal while keeping them tagged on admin");
+
+                // 2e. MaxHistoryEntries cap (50), atomic save/reload, Clear, idempotent double Dispose.
+                shadowActive = false;
+                for (int i = 0; i < 55; i++)
+                    await svc.OnPlayerDeath(new PlayerDiedContext(player, 0, i + 3, false, 0));
+                Check(svc.QueryAdmin().Entries.Count == 50, "Ring log enforces MaxHistoryEntries=50");
+
+                svc.FlushIfDirty();
+                Check(File.Exists(tempHistoryPath), "DeathRecap history file persisted atomically to disk");
+                long savedVer = svc.Version;
+                using (var reloaded = new DeathRecapService(state, _ => { }, tempHistoryPath))
+                {
+                    Check(reloaded.QueryAdmin().Entries.Count == 50 && reloaded.Version == savedVer,
+                        "Reloaded DeathRecapService restores persisted entries and version");
+                }
+
+                long clearedVer = svc.Clear();
+                Check(clearedVer > savedVer && svc.QueryAdmin().Entries.Count == 0,
+                    "Clear() empties death log and increments Version");
+            }
+            finally
+            {
+                svc.Dispose();
+                svc.Dispose(); // Idempotent double Dispose
+            }
+        }
+        finally
+        {
+            if (hadCfg && prevCfg is not null) File.WriteAllText(cfgPath, prevCfg);
+            else if (File.Exists(cfgPath)) File.Delete(cfgPath);
+            if (File.Exists(tempHistoryPath)) File.Delete(tempHistoryPath);
+        }
+    }
+
     static async Task AutoLevelGemsChecks(string repoRoot)
     {
         string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
@@ -7376,7 +7716,7 @@ internal static class StudioChecks
             $"Admin portal must keep exactly 16 tabs without Patchnotes (got {adminTabs})");
         string portalTabsFn = portalJs[portalJs.IndexOf("function portalTabs(", StringComparison.Ordinal)..portalJs.IndexOf("function renderTabs(", StringComparison.Ordinal)];
         int guestTabs = portalTabsFn.Split("['").Length - 1;
-        Check(guestTabs == 8, $"Guest portal must keep exactly 8 tabs (got {guestTabs})");
+        Check(guestTabs == 9, $"Guest portal must keep exactly 9 tabs (got {guestTabs})");
 
         // Clean isolated config & history inside the temporary verify folder
         string modsDir = Path.Combine("data", "mods");
@@ -7596,6 +7936,8 @@ internal static class StudioChecks
         var qolLootCatalog = new LootCatalogBridge(unique);
         string qolDropFeedHistPath = Path.Combine(modsDir, "balance-studio-drop-feed.json");
         using var qolDropFeed = new DropFeedService(qolState, qolLootCatalog, unique, qolGemCatalog, qolChatHub, Console.WriteLine, qolDropFeedHistPath);
+        string qolDeathRecapHistPath = Path.Combine(modsDir, "balance-studio-death-recap.json");
+        using var qolDeathRecap = new DeathRecapService(qolState, Console.WriteLine, qolDeathRecapHistPath);
         const int qPort = 7075;
         var ctor = typeof(WebEditorServer).GetConstructors().Single();
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
@@ -7606,6 +7948,7 @@ internal static class StudioChecks
             "convenience" => qolConvenience,
             "chatHub" => qolChatHub,
             "dropFeed" => qolDropFeed,
+            "deathRecap" => qolDeathRecap,
             "campaignEngine" => campaignQ,
             "ladderService" => ladderQ,
             "access" => qolAccess,
@@ -8240,6 +8583,119 @@ internal static class StudioChecks
             {
                 Check(guestDfSumOffDoc.RootElement.GetProperty("dropFeed").ValueKind == JsonValueKind.Null,
                     "Guest /api/portal/summary omits dropFeed after reset");
+            }
+
+            // 6e. Live HTTP tests: DeathRecap config/entries/clear/reset on 7075, 403 on 7076, portal polling, masking & shadow-ban.
+            using (var drGetResp = await http.GetAsync($"http://127.0.0.2:{qPort}/api/death-recap/config"))
+            {
+                Check((int)drGetResp.StatusCode == 200, "Admin GET /api/death-recap/config must return 200");
+                using var drGetDoc = JsonDocument.Parse(await drGetResp.Content.ReadAsStringAsync());
+                Check(drGetDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && !drGetDoc.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean(),
+                    "Admin GET /api/death-recap/config returns ok:true and neutral disabled state");
+            }
+            using (var drPostResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/death-recap/config",
+                new System.Net.Http.StringContent("""{"enabled":true,"showOnPortal":true,"maskAccountNames":true,"maskCharacterNames":true,"windowSeconds":10.0,"maxHistoryEntries":120}""",
+                    System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)drPostResp.StatusCode == 200, "Admin POST /api/death-recap/config must return 200");
+                using var drPostDoc = JsonDocument.Parse(await drPostResp.Content.ReadAsStringAsync());
+                Check(drPostDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && drPostDoc.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean()
+                    && drPostDoc.RootElement.GetProperty("config").GetProperty("maxHistoryEntries").GetInt32() == 120,
+                    "Admin POST /api/death-recap/config enables DeathRecap and returns ok:true");
+            }
+            using (var guestDrSumDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary?fixture=actual")))
+            {
+                var drSum = guestDrSumDoc.RootElement.GetProperty("deathRecap");
+                Check(drSum.ValueKind == JsonValueKind.Object
+                    && drSum.GetProperty("enabled").GetBoolean()
+                    && drSum.GetProperty("showOnPortal").GetBoolean(),
+                    "Guest /api/portal/summary includes deathRecap summary when enabled");
+            }
+            {
+                var drLayout = new AreaLayout(1, "MapWorldsStrand", 50, 50, 1, 1, (_, _) => true, []);
+                var drVisPlayer = new Player(drLayout, 1, 1) { Instance = new() };
+                drVisPlayer.Character.Account = "PublicDrAcc";
+                drVisPlayer.Character.Name = "PublicSlayer";
+                drVisPlayer.Character.League = "Standard";
+                var drSbPlayer = new Player(drLayout, 2, 2) { Instance = drVisPlayer.Instance };
+                drSbPlayer.Character.Account = "ShadowDrAcc";
+                drSbPlayer.Character.Name = "ShadowSlayer";
+                drSbPlayer.Character.League = "Standard";
+                qolDeathRecap.IsAccountShadowBanned = acc => string.Equals(acc, "ShadowDrAcc", StringComparison.OrdinalIgnoreCase);
+                await qolDeathRecap.OnPlayerDeath(new PlayerDiedContext(drVisPlayer, 0, 1, false, 0));
+                await qolDeathRecap.OnPlayerDeath(new PlayerDiedContext(drSbPlayer, 0, 1, false, 0));
+            }
+            using (var admDrEntriesDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/death-recap/entries")))
+            {
+                var arr = admDrEntriesDoc.RootElement.GetProperty("entries").EnumerateArray().ToArray();
+                Check(admDrEntriesDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && admDrEntriesDoc.RootElement.GetProperty("changed").GetBoolean()
+                    && arr.Length == 2
+                    && arr.Count(e => e.GetProperty("shadowBanned").GetBoolean()) == 1,
+                    "Admin GET /api/death-recap/entries returns ok:true with both entries and shadowBanned flag");
+            }
+            long portalDrVersion;
+            using (var guestDrDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/deaths")))
+            {
+                var rootEl = guestDrDoc.RootElement;
+                portalDrVersion = rootEl.GetProperty("version").GetInt64();
+                var arr = rootEl.GetProperty("entries").EnumerateArray().ToArray();
+                Check(rootEl.GetProperty("ok").GetBoolean()
+                    && rootEl.GetProperty("enabled").GetBoolean()
+                    && rootEl.GetProperty("showOnPortal").GetBoolean()
+                    && rootEl.GetProperty("changed").GetBoolean()
+                    && arr.Length == 1
+                    && arr[0].GetProperty("character").GetString()!.StartsWith("Exile #", StringComparison.Ordinal)
+                    && !arr[0].TryGetProperty("account", out _)
+                    && !arr[0].TryGetProperty("shadowBanned", out _),
+                    "Guest GET /api/portal/deaths hides shadow-banned entries, masks account/character, and omits private fields");
+            }
+            using (var guestDrUnchangedDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/deaths?sinceVersion={portalDrVersion}")))
+            {
+                var rootEl = guestDrUnchangedDoc.RootElement;
+                Check(rootEl.GetProperty("ok").GetBoolean()
+                    && !rootEl.GetProperty("changed").GetBoolean()
+                    && rootEl.GetProperty("entries").GetArrayLength() == 0,
+                    "Guest GET /api/portal/deaths?sinceVersion=current returns changed:false and empty entries");
+            }
+            Check((int)(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/death-recap/config")).StatusCode == 403,
+                "Guest GET /api/death-recap/config must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/death-recap/config",
+                new System.Net.Http.StringContent("""{"enabled":false}""", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/death-recap/config must return 403");
+            Check((int)(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/death-recap/entries")).StatusCode == 403,
+                "Guest GET /api/death-recap/entries must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/death-recap/clear",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/death-recap/clear must return 403");
+            Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/death-recap/reset",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
+                "Guest POST /api/death-recap/reset must return 403");
+            using (var drClearResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/death-recap/clear",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)drClearResp.StatusCode == 200, "Admin POST /api/death-recap/clear must return 200");
+                using var drClearDoc = JsonDocument.Parse(await drClearResp.Content.ReadAsStringAsync());
+                Check(drClearDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && drClearDoc.RootElement.GetProperty("version").GetInt64() > portalDrVersion,
+                    "Admin POST /api/death-recap/clear clears death log and increments version");
+            }
+            using (var drResetResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/death-recap/reset",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)drResetResp.StatusCode == 200, "Admin POST /api/death-recap/reset must return 200");
+                using var drResetDoc = JsonDocument.Parse(await drResetResp.Content.ReadAsStringAsync());
+                Check(drResetDoc.RootElement.GetProperty("ok").GetBoolean()
+                    && !drResetDoc.RootElement.GetProperty("config").GetProperty("enabled").GetBoolean(),
+                    "Admin POST /api/death-recap/reset restores neutral disabled state");
+            }
+            qolDeathRecap.IsAccountShadowBanned = null;
+            using (var guestDrSumOffDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary?fixture=actual")))
+            {
+                Check(guestDrSumOffDoc.RootElement.GetProperty("deathRecap").ValueKind == JsonValueKind.Null,
+                    "Guest /api/portal/summary omits deathRecap after reset");
             }
 
             // Exercise the real unique preset routes and unified config persistence on the disposable listener.

@@ -56,6 +56,7 @@ public sealed class RevisionHistoryService
         ("trees", BalanceStudioState.TreesFilePath),
         ("chathub", BalanceStudioState.ChatHubFilePath),
         ("dropfeed", BalanceStudioState.DropFeedConfigFilePath),
+        ("deathrecap", BalanceStudioState.DeathRecapConfigFilePath),
         ("access", AccessControl.AccessFilePath),
     ];
 
@@ -241,6 +242,7 @@ public sealed class RevisionHistoryService
         if (snap.Affliction.Enabled) total++;
         if (snap.EffectiveChatHub.Enabled) total++;
         if (snap.EffectiveDropFeed.Enabled) total++;
+        if (snap.EffectiveDeathRecap.Enabled) total++;
 
         if (access is not null)
         {

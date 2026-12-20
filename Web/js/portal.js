@@ -22,6 +22,7 @@
       tabChallenges: 'Достижения',
       tabLadder: 'Ладдер',
       tabDropFeed: 'Лента дропа',
+      tabDeaths: 'Разбор смертей',
       ldDisabled: 'Ладдер сейчас отключён на сервере.',
       ldKpiPlayers: 'Персонажей',
       ldKpiOnline: 'Онлайн сейчас',
@@ -272,6 +273,7 @@
       tabChallenges: 'Challenges',
       tabLadder: 'Ladder',
       tabDropFeed: 'Drop Feed',
+      tabDeaths: 'Death Recap',
       ldDisabled: 'Ladder is currently disabled on this server.',
       ldKpiPlayers: 'Characters',
       ldKpiOnline: 'Online Now',
@@ -603,6 +605,7 @@
       ...typeof labyrinthMap === 'function' ? [['labyrinth', language === 'ru' ? 'Карта лабиринта' : 'Labyrinth Map']] : [],
       ['trees', language === 'ru' ? 'Деревья' : 'Trees'],
       ['dropfeed', d.tabDropFeed],
+      ['deaths', d.tabDeaths],
     ];
   }
 
@@ -706,7 +709,7 @@
   function viewRequest(tab, signal) {
     async function request(url, options = {}) {
       const read = (options.method || 'GET').toUpperCase() === 'GET';
-      const cacheable = read && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder') && !url.startsWith('/api/portal/drop-feed');
+      const cacheable = read && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder') && !url.startsWith('/api/portal/drop-feed') && !url.startsWith('/api/portal/deaths');
       async function load() {
         try {
           const collection = url.startsWith('/api/portal/cosmetics/tracker?view=collection');
@@ -774,6 +777,8 @@
     if (activeTab === 'core') return corePanel($('pContent'), lang, request, signal);
     if (activeTab === 'dropfeed' && typeof mountDropFeedPortal === 'function')
       return mountDropFeedPortal($('pContent'), { lang, request, signal, esc, ico, tr });
+    if (activeTab === 'deaths' && typeof mountDeathRecapPortal === 'function')
+      return mountDeathRecapPortal($('pContent'), { lang, request, signal, esc, ico, tr });
     let html = '';
     if (activeTab === 'challenges') html = renderChallengesPortal();
     else if (activeTab === 'ladder') html = renderLadderPortal();

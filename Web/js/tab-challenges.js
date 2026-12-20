@@ -34,6 +34,7 @@ const CH_T = {
     subPlayers: 'Прогресс игроков',
     subStats: 'Статистика персонажа',
     subDropFeed: 'Лента дропа',
+    subDeathRecap: 'Разбор смертей',
     subLadder: 'Ладдер',
     ldEnabledLbl: 'Показывать ладдер и сборки персонажей на гостевом портале',
     ldAutoSnapLbl: 'Создавать снимки по расписанию от начала лиги',
@@ -168,6 +169,7 @@ const CH_T = {
     subPlayers: 'Player Progress',
     subStats: 'Character statistics',
     subDropFeed: 'Drop Feed',
+    subDeathRecap: 'Death Recap',
     subLadder: 'Ladder',
     ldEnabledLbl: 'Enable Ladder and Build Inspector on Guest Portal',
     ldAutoSnapLbl: 'Automatic Time Machine (scheduled snapshots by hours since league start)',
@@ -363,12 +365,13 @@ function applyLangChallenges() {
   if ($('chSubBtnPlayers')) $('chSubBtnPlayers').textContent = t.subPlayers;
   $('chSubBtnStats').textContent = t.subStats;
   if ($('chSubBtnDropFeed')) $('chSubBtnDropFeed').textContent = t.subDropFeed;
+  if ($('chSubBtnDeathRecap')) $('chSubBtnDeathRecap').textContent = t.subDeathRecap;
   if ($('chSubBtnLadder')) $('chSubBtnLadder').textContent = t.subLadder;
   if ($('btnCancelChModal')) $('btnCancelChModal').textContent = t.cancel;
   $('btnCloseChModal').setAttribute('aria-label', t.cancel);
   $('btnCloseChModal').title = t.cancel;
   if ($('btnConfirmChModal')) $('btnConfirmChModal').textContent = t.apply;
-  if (challengesLoaded || ladderLoaded || chSubTab === 'stats' || chSubTab === 'dropfeed') renderChallenges();
+  if (challengesLoaded || ladderLoaded || chSubTab === 'stats' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') renderChallenges();
   if (chModalContext) { syncChModalFieldsToDraft(); renderChModalBody(); }
 }
 
@@ -376,6 +379,8 @@ function switchChallengesSub(sub, opts = {}) {
   const valid = document.querySelector(`#panelChallenges [data-sub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'ladder';
   if (chSubTab === 'dropfeed' && valid !== 'dropfeed' && typeof stopDropFeedAdminPolling === 'function')
     stopDropFeedAdminPolling();
+  if (chSubTab === 'deathrecap' && valid !== 'deathrecap' && typeof stopDeathRecapAdminPolling === 'function')
+    stopDeathRecapAdminPolling();
   chSubTab = valid;
   if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'challenges', valid);
   document.querySelectorAll('#panelChallenges .bs-subtab').forEach(b => b.classList.toggle('active', b.dataset.sub === chSubTab));
@@ -383,17 +388,19 @@ function switchChallengesSub(sub, opts = {}) {
 }
 
 function wireChallengesEvents() {
-  if ($('btnSaveChallenges')) $('btnSaveChallenges').onclick = () => chSubTab === 'ladder' ? saveLadderConfig() : chSubTab === 'dropfeed' ? saveDropFeedConfig() : saveChallenges();
-  if ($('btnResetChallenges')) $('btnResetChallenges').onclick = () => chSubTab === 'ladder' ? resetLadderConfig() : chSubTab === 'dropfeed' ? resetDropFeedConfig() : resetChallenges();
+  if ($('btnSaveChallenges')) $('btnSaveChallenges').onclick = () => chSubTab === 'ladder' ? saveLadderConfig() : chSubTab === 'dropfeed' ? saveDropFeedConfig() : chSubTab === 'deathrecap' ? saveDeathRecapConfig() : saveChallenges();
+  if ($('btnResetChallenges')) $('btnResetChallenges').onclick = () => chSubTab === 'ladder' ? resetLadderConfig() : chSubTab === 'dropfeed' ? resetDropFeedConfig() : chSubTab === 'deathrecap' ? resetDeathRecapConfig() : resetChallenges();
   studioNav.register('challenges', {
     save: async () => {
       if (chSubTab === 'ladder') await saveLadderConfig();
       else if (chSubTab === 'dropfeed') await saveDropFeedConfig();
+      else if (chSubTab === 'deathrecap') await saveDeathRecapConfig();
       else if (chSubTab === 'builder' || chSubTab === 'milestones') await saveChallenges();
     },
     discard: async () => {
       if (chSubTab === 'ladder') await loadLadderState();
       else if (chSubTab === 'dropfeed') await loadDropFeedAdmin();
+      else if (chSubTab === 'deathrecap') await loadDeathRecapAdmin();
       else if (chSubTab === 'builder' || chSubTab === 'milestones') await loadChallenges();
     }
   });
@@ -552,15 +559,18 @@ function renderChallenges() {
   root.dataset.section = chSubTab;
   const stats = chSubTab === 'stats';
   const dropfeed = chSubTab === 'dropfeed';
+  const deathrecap = chSubTab === 'deathrecap';
   for (const el of [$('btnSaveChallenges'), $('btnResetChallenges'), $('chActiveBadge')])
     el.classList.toggle('hidden', stats);
-  $('presetBarChallenges').classList.toggle('hidden', ladder || stats || dropfeed);
+  $('presetBarChallenges').classList.toggle('hidden', ladder || stats || dropfeed || deathrecap);
   $('presetBarLadder').classList.toggle('hidden', !ladder);
   $('chSubBtnLadder').classList.toggle('has-draft', ladderDirty);
   $('chSubBtnBuilder').classList.toggle('has-draft', chDirty);
   if ($('chSubBtnDropFeed')) $('chSubBtnDropFeed').classList.toggle('has-draft', typeof dropFeedDirty !== 'undefined' && dropFeedDirty);
+  if ($('chSubBtnDeathRecap')) $('chSubBtnDeathRecap').classList.toggle('has-draft', typeof deathRecapDirty !== 'undefined' && deathRecapDirty);
   if (stats) return loadCharacterStats(root);
   if (dropfeed) return typeof mountDropFeedAdmin === 'function' ? mountDropFeedAdmin(root) : null;
+  if (deathrecap) return typeof mountDeathRecapAdmin === 'function' ? mountDeathRecapAdmin(root) : null;
   if (ladder) {
     const badge = $('chActiveBadge');
     const enabled = ladderState?.config?.enabled;

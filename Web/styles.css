@@ -8839,3 +8839,308 @@ main > section[data-page] > .view-switch {
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== Death Recap (7075 subtab + 7076 portal tab) ===== */
+#panelChallenges .dr-settings-card,
+#panelChallenges .dr-log-card,
+.portal-deathrecap .dr-portal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dr-empty {
+  padding: 20px;
+  text-align: center;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 13px;
+}
+.dr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.dr-card {
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  transition: border-color 0.15s ease;
+}
+.dr-card.is-open {
+  border-color: var(--accent-border);
+}
+.dr-card.is-shadow {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+.dr-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.dr-card-head:hover {
+  background: var(--surface-hover);
+}
+.dr-card-main {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dr-card-top,
+.dr-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dr-card-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+.dr-char {
+  color: var(--text);
+  font-size: 13.5px;
+}
+.dr-acc {
+  color: var(--text-dim);
+  font-weight: 400;
+}
+.dr-muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+.dr-sep {
+  color: var(--text-dim);
+}
+.dr-killer {
+  color: var(--text);
+}
+.dr-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.dr-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-hi);
+  background: var(--surface-1);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+.dr-tag-hc {
+  color: var(--danger-hi);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  font-weight: 700;
+}
+.dr-tag-crit {
+  color: var(--accent-hi);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  font-weight: 700;
+}
+.dr-tag-shadow {
+  color: var(--danger-hi);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  font-weight: 600;
+}
+.dr-rar-normal { color: var(--poe-normal); }
+.dr-rar-magic { color: var(--poe-magic); }
+.dr-rar-rare { color: var(--poe-rare); }
+.dr-rar-unique { color: var(--poe-unique); }
+.dr-card-right {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dr-time {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.dr-detail {
+  padding: 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.dr-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.dr-detail-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.dr-block-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.dr-bar {
+  display: flex;
+  height: 10px;
+  border-radius: var(--r-pill);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.dr-bar-seg {
+  height: 100%;
+  min-width: 2px;
+}
+.dr-bar-empty {
+  width: 100%;
+  background: var(--surface-2);
+}
+.dr-seg-phys { background: var(--poe-normal); }
+.dr-seg-fire { background: var(--str); }
+.dr-seg-cold { background: var(--info); }
+.dr-seg-light { background: var(--poe-rare); }
+.dr-seg-chaos { background: var(--poe-abyss); }
+.dr-c-phys { color: var(--poe-normal); }
+.dr-c-fire { color: var(--str); }
+.dr-c-cold { color: var(--info); }
+.dr-c-light { color: var(--poe-rare); }
+.dr-c-chaos { color: var(--poe-abyss); }
+.dr-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  font-size: 12px;
+  color: var(--text);
+}
+.dr-leg-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.dr-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--r-pill);
+}
+.dr-def-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 10px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.dr-def-grid strong {
+  color: var(--text);
+}
+.dr-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dr-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  font-size: 11.5px;
+  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.dr-pill-debuff {
+  color: var(--danger-hi);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+.dr-pill-mod {
+  color: var(--poe-rare);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.dr-tl-wrap {
+  max-height: 280px;
+  overflow-y: auto;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+}
+.dr-tl-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.dr-tl-table th,
+.dr-tl-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: middle;
+}
+.dr-tl-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 11px;
+}
+.dr-tl-table tr:last-child td {
+  border-bottom: none;
+}
+.dr-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dr-tl-split {
+  font-size: 11px;
+  color: var(--muted);
+}
+.dr-kind-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: var(--r-sm);
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.dr-kind-dot {
+  color: var(--poe-unique);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.dr-kind-self {
+  color: var(--poe-abyss);
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+}
+@media (max-width: 900px) {
+  .dr-detail-grid,
+  .dr-def-grid {
+    grid-template-columns: 1fr;
+  }
+}
