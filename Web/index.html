@@ -357,6 +357,7 @@
     <nav class="view-switch">
       <button type="button" class="view-btn active" data-open="idols" data-label="restoredIdols" aria-controls="panelIdols"></button>
       <button type="button" class="view-btn" data-open="affliction" data-label="tabAffliction" aria-controls="panelAffliction"></button>
+      <button type="button" class="view-btn" data-open="cadiro" data-label="tabCadiro" aria-controls="panelCadiro"></button>
     </nav>
     <div id="panelIdols" class="bs-page" data-view="idols">
     <div class="bs-page-header">
@@ -658,6 +659,172 @@
           <div class="field"><label for="aff-charmDropRate" data-aff="charmDropRate"></label><input type="number" id="aff-charmDropRate" name="charmDropRate" min="0" max="100" step="any"></div>
           <div class="field"><label for="aff-charmMinAreaLevel" data-aff="charmMinAreaLevel"></label><input type="number" id="aff-charmMinAreaLevel" name="charmMinAreaLevel" min="0" max="100" step="1"></div>
           <label class="aff-toggle"><input class="bs-toggle" type="checkbox" name="charmTwoModifiers"><span data-aff="charmTwoModifiers"></span></label>
+        </div>
+      </div>
+    </div>
+    <div id="panelCadiro" class="bs-page hidden" data-view="cadiro">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <h2 class="bs-page-title"><span data-cf-i18n="title"></span> <span id="cfStatus" class="cf-status" role="status"></span></h2>
+            <div class="bs-page-sub" data-cf-i18n="sub"></div>
+          </div>
+          <div class="bs-page-actions">
+            <div class="preset-bar" id="presetBarCadiro"></div>
+            <button type="button" class="btn" id="cfRefresh" data-cf-i18n="refresh"></button>
+            <button type="button" class="btn danger" id="cfReset" data-cf-i18n="reset" disabled></button>
+            <button type="button" class="btn primary" id="cfSave" data-cf-i18n="save" disabled></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2 cf-top-grid">
+        <div class="card cf-card">
+          <h3 class="cf-card-title" data-cf-i18n="cadiroCardTitle"></h3>
+          <label class="aff-toggle cf-master-toggle">
+            <input class="bs-toggle" type="checkbox" id="cfCadiroEnabled">
+            <span data-cf-i18n="cadiroEnabled"></span>
+          </label>
+          <p class="bs-page-sub" data-cf-i18n="cadiroEnabledHint"></p>
+          <div class="cf-num-grid">
+            <div class="field">
+              <label for="cfMapSpawnChancePct" data-cf-i18n="spawnChance"></label>
+              <input type="number" id="cfMapSpawnChancePct" min="0" max="100" step="any" value="25">
+            </div>
+            <div class="field">
+              <label for="cfOffersPerSpawn" data-cf-i18n="offersPerSpawn"></label>
+              <input type="number" id="cfOffersPerSpawn" min="1" max="3" step="1" value="1">
+            </div>
+            <div class="field">
+              <label for="cfPriceMultiplier" data-cf-i18n="priceMult"></label>
+              <input type="number" id="cfPriceMultiplier" min="0.05" max="20" step="any" value="1">
+            </div>
+          </div>
+          <label class="aff-toggle">
+            <input class="bs-toggle" type="checkbox" id="cfSpawnGuards" checked>
+            <span data-cf-i18n="spawnGuards"></span>
+          </label>
+
+          <div class="cf-divider"></div>
+          <div class="cf-sub-head" data-cf-i18n="chestsTitle"></div>
+          <label class="aff-toggle">
+            <input class="bs-toggle" type="checkbox" id="cfGoldChestsEnabled">
+            <span data-cf-i18n="chestsEnabled"></span>
+          </label>
+          <p class="bs-page-sub" data-cf-i18n="chestsHint"></p>
+          <div id="cfGoldChestsFields" class="cf-num-grid is-muted">
+            <div class="field">
+              <label for="cfGoldChestsMin" data-cf-i18n="chestsMin"></label>
+              <input type="number" id="cfGoldChestsMin" min="1" max="4" step="1" value="1">
+            </div>
+            <div class="field">
+              <label for="cfGoldChestsMax" data-cf-i18n="chestsMax"></label>
+              <input type="number" id="cfGoldChestsMax" min="1" max="4" step="1" value="3">
+            </div>
+            <div class="field">
+              <label for="cfGoldChestDropMultiplier" data-cf-i18n="chestsMult"></label>
+              <input type="number" id="cfGoldChestDropMultiplier" min="0.1" max="20" step="any" value="1">
+            </div>
+          </div>
+        </div>
+
+        <div class="card cf-card">
+          <h3 class="cf-card-title" data-cf-i18n="catCardTitle"></h3>
+          <p class="bs-page-sub" data-cf-i18n="catCardHint"></p>
+          <div class="cf-cat-bar" aria-hidden="true">
+            <span id="cfCatBarFated" class="cf-seg-fated"></span>
+            <span id="cfCatBarRegular" class="cf-seg-regular"></span>
+            <span id="cfCatBarCurrency" class="cf-seg-currency"></span>
+          </div>
+          <div class="cf-cat-list">
+            <div class="cf-cat-row">
+              <label for="cfWeightFated" data-cf-i18n="wFated"></label>
+              <input type="number" class="input-sm" id="cfWeightFated" min="0" max="10000" step="any" value="35">
+              <span class="cf-pct-pill cf-pill-fated" id="cfPctFated">0%</span>
+            </div>
+            <div class="cf-cat-row">
+              <label for="cfWeightRegular" data-cf-i18n="wRegular"></label>
+              <input type="number" class="input-sm" id="cfWeightRegular" min="0" max="10000" step="any" value="45">
+              <span class="cf-pct-pill cf-pill-regular" id="cfPctRegular">0%</span>
+            </div>
+            <div class="cf-cat-row">
+              <label for="cfWeightCurrency" data-cf-i18n="wCurrency"></label>
+              <input type="number" class="input-sm" id="cfWeightCurrency" min="0" max="10000" step="any" value="20">
+              <span class="cf-pct-pill cf-pill-currency" id="cfPctCurrency">0%</span>
+            </div>
+          </div>
+
+          <div class="cf-divider"></div>
+          <div class="cf-sub-head" data-cf-i18n="tiersTitle"></div>
+          <p class="bs-page-sub" data-cf-i18n="tiersHint"></p>
+          <div class="cf-tiers-wrap">
+            <table class="tbl cf-table" id="cfTiersTable">
+              <thead>
+                <tr>
+                  <th data-cf-i18n="thTier"></th>
+                  <th class="cf-num" data-cf-i18n="thPool"></th>
+                  <th data-cf-i18n="thWeight"></th>
+                  <th class="cf-num" data-cf-i18n="thChance"></th>
+                  <th data-cf-i18n="thBaseGold"></th>
+                  <th class="cf-num" data-cf-i18n="thEffGold"></th>
+                </tr>
+              </thead>
+              <tbody id="cfTiersBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card cf-card">
+        <div class="cf-fated-head">
+          <div>
+            <h3 class="cf-card-title" data-cf-i18n="fatedCardTitle"></h3>
+            <p class="bs-page-sub" data-cf-i18n="fatedSoleSourceHint"></p>
+          </div>
+          <label class="aff-toggle cf-master-toggle">
+            <input class="bs-toggle" type="checkbox" id="cfFatedEnabled">
+            <span data-cf-i18n="fatedEnabled"></span>
+          </label>
+        </div>
+
+        <div id="cfFatedNeedsCadiro" class="cf-warn-banner hidden" role="alert" data-cf-i18n="fatedNeedsCadiro"></div>
+
+        <div class="cf-kpis">
+          <div class="kpi-tile"><span class="kpi-lbl" data-cf-i18n="kpiFatedTotal"></span><span class="kpi-val" id="cfKpiFatedTotal">0</span></div>
+          <div class="kpi-tile"><span class="kpi-lbl" data-cf-i18n="kpiFatedEnabled"></span><span class="kpi-val" id="cfKpiFatedEnabled">0</span></div>
+          <div class="kpi-tile"><span class="kpi-lbl" data-cf-i18n="kpiRegularTotal"></span><span class="kpi-val" id="cfKpiRegularTotal">0</span></div>
+          <div class="kpi-tile"><span class="kpi-lbl" data-cf-i18n="kpiCurrencyTotal"></span><span class="kpi-val" id="cfKpiCurrencyTotal">0</span></div>
+        </div>
+
+        <div class="cf-toolbar">
+          <input type="text" class="cf-search" id="cfFatedSearch">
+          <select id="cfFatedFilter" class="cf-filter">
+            <option value="all"></option>
+            <option value="enabled"></option>
+            <option value="disabled"></option>
+            <option value="modified"></option>
+          </select>
+          <div class="cf-bulk-btns">
+            <button type="button" class="btn sm" id="cfFatedEnableAll" data-cf-i18n="btnEnableAll"></button>
+            <button type="button" class="btn sm" id="cfFatedDisableAll" data-cf-i18n="btnDisableAll"></button>
+            <button type="button" class="btn sm danger" id="cfFatedResetAll" data-cf-i18n="btnResetOverrides"></button>
+          </div>
+        </div>
+
+        <div class="cf-fated-table-wrap">
+          <table class="tbl cf-table">
+            <thead>
+              <tr>
+                <th data-cf-i18n="thFatedItem"></th>
+                <th data-cf-i18n="thFatedBase"></th>
+                <th data-cf-i18n="thFatedWeight"></th>
+                <th class="cf-num" data-cf-i18n="thFatedChance"></th>
+                <th data-cf-i18n="thFatedPrice"></th>
+                <th class="cf-num" data-cf-i18n="thFatedEff"></th>
+              </tr>
+            </thead>
+            <tbody id="cfFatedBody"></tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -4524,6 +4691,7 @@
 <script src="/js/tab-uniques.js"></script>
 <script src="/js/tab-idols.js"></script>
 <script src="/js/tab-affliction.js"></script>
+<script src="/js/tab-cadiro.js"></script>
 <script src="/js/loot-bosses.js"></script>
 <script src="/js/tab-loot.js"></script>
 <script src="/js/tab-exciting.js"></script>

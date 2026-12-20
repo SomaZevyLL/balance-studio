@@ -190,7 +190,8 @@ public sealed record BalanceSnapshot(
     DropFeedConfig? DropFeed = null,
     DeathRecapConfig? DeathRecap = null,
     CurrencyExchangeConfig? CurrencyExchange = null,
-    LabEnchantOrbConfig? LabEnchantOrb = null)
+    LabEnchantOrbConfig? LabEnchantOrb = null,
+    CadiroFatedConfig? CadiroFated = null)
 {
     [JsonIgnore] public BreachTreeConfig EffectiveBreachTree => Trees?.Breach ?? new();
     [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
@@ -200,6 +201,7 @@ public sealed record BalanceSnapshot(
     [JsonIgnore] public DeathRecapConfig EffectiveDeathRecap => DeathRecap ?? new DeathRecapConfig();
     [JsonIgnore] public CurrencyExchangeConfig EffectiveCurrencyExchange => CurrencyExchange ?? new CurrencyExchangeConfig();
     [JsonIgnore] public LabEnchantOrbConfig EffectiveLabEnchantOrb => LabEnchantOrb ?? new LabEnchantOrbConfig();
+    [JsonIgnore] public CadiroFatedConfig EffectiveCadiroFated => CadiroFated ?? CadiroFatedConfig.Default;
     public bool AwakenedDropsEnabled => Awakened.DropsEnabled;
     public bool HasAnyGemOverrides => GemsByEffectId.Count > 0;
     public bool HasAnyUniqueOverrides => UniquesByKey.Count > 0;
@@ -220,6 +222,7 @@ public sealed record BalanceSnapshot(
     public bool HasAnyDeathRecapOverrides => EffectiveDeathRecap.AnyActive;
     public bool HasAnyCurrencyExchangeOverrides => EffectiveCurrencyExchange.AnyActive;
     public bool HasAnyLabEnchantOrbOverrides => EffectiveLabEnchantOrb.AnyActive;
+    public bool HasAnyCadiroFatedOverrides => EffectiveCadiroFated.HasGameplayEffect;
 }
 
 public sealed class BalanceStudioState
@@ -248,6 +251,7 @@ public sealed class BalanceStudioState
     public static readonly string DeathRecapConfigFilePath = Path.Combine("data", "mods", "balance-studio-death-recap-config.json");
     public static readonly string CurrencyExchangeFilePath = Path.Combine("data", "mods", "balance-studio-faustus.json");
     public static readonly string LabEnchantOrbFilePath = Path.Combine("data", "mods", "balance-studio-lab-enchant-orb.json");
+    public static readonly string CadiroFatedFilePath = Path.Combine("data", "mods", "balance-studio-cadiro-fated.json");
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -286,7 +290,7 @@ public sealed class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -299,6 +303,7 @@ public sealed class BalanceStudioState
     internal event Action? DeathRecapChanged;
     internal event Action? CurrencyExchangeChanged;
     internal event Action? LabEnchantOrbChanged;
+    internal event Action? CadiroFatedChanged;
 
     public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
         PassiveTreesConfig.Normalize(config, strict: false);
@@ -2793,6 +2798,43 @@ public sealed class BalanceStudioState
         }
     }
 
+    public CadiroFatedConfig SetCadiroFatedConfig(CadiroFatedConfig? config)
+    {
+        CadiroFatedConfig cleaned;
+        lock (_saveLock)
+        {
+            var prev = Current;
+            cleaned = CadiroFatedConfig.Normalize(config);
+            SaveJson(CadiroFatedFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { CadiroFated = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+        CadiroFatedChanged?.Invoke();
+        return cleaned;
+    }
+
+    public void ResetCadiroFatedConfig() => SetCadiroFatedConfig(new CadiroFatedConfig());
+
+    public static CadiroFatedConfig NormalizeCadiroFated(CadiroFatedConfig? cfg) =>
+        CadiroFatedConfig.Normalize(cfg);
+
+    CadiroFatedConfig LoadCadiroFated()
+    {
+        if (!File.Exists(CadiroFatedFilePath)) return new CadiroFatedConfig();
+        try
+        {
+            string json = File.ReadAllText(CadiroFatedFilePath);
+            if (string.IsNullOrWhiteSpace(json)) return new CadiroFatedConfig();
+            var loaded = JsonSerializer.Deserialize<CadiroFatedConfig>(json, JsonOptions);
+            return NormalizeCadiroFated(loaded);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"failed to load {CadiroFatedFilePath}: {ex.Message}");
+            return new CadiroFatedConfig();
+        }
+    }
+
     internal object SaveLock => _saveLock;
 
     internal RevisionSummary ApplyProfile(BalanceSnapshot next, RevisionHistoryService history)
@@ -2827,6 +2869,7 @@ public sealed class BalanceStudioState
                 SaveJson(DeathRecapConfigFilePath, next.EffectiveDeathRecap);
                 SaveJson(CurrencyExchangeFilePath, next.EffectiveCurrencyExchange);
                 SaveJson(LabEnchantOrbFilePath, next.EffectiveLabEnchantOrb);
+                SaveJson(CadiroFatedFilePath, next.EffectiveCadiroFated);
             }
             catch
             {
@@ -2845,6 +2888,7 @@ public sealed class BalanceStudioState
         DeathRecapChanged?.Invoke();
         CurrencyExchangeChanged?.Invoke();
         LabEnchantOrbChanged?.Invoke();
+        CadiroFatedChanged?.Invoke();
         return safety;
     }
 
@@ -2869,7 +2913,7 @@ public sealed class BalanceStudioState
                 LoadSkipCampaign(),
                 LoadFastCampaign(),
                 LoadAffliction(),
-                LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb());
+                LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated());
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
@@ -2881,6 +2925,7 @@ public sealed class BalanceStudioState
         DeathRecapChanged?.Invoke();
         CurrencyExchangeChanged?.Invoke();
         LabEnchantOrbChanged?.Invoke();
+        CadiroFatedChanged?.Invoke();
     }
 
     void SaveJson<T>(string path, T value) =>

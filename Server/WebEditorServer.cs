@@ -30,6 +30,8 @@ public sealed partial class WebEditorServer : IDisposable
     readonly CurrencyExchangeEngine? _currencyExchange;
     LabEnchantCatalogBridge? _labEnchantCatalog;
     readonly LabEnchantOrbEngine? _labEnchantOrb;
+    CadiroFatedCatalogBridge? _cadiroFatedCatalog;
+    readonly CadiroFatedEngine? _cadiroFated;
     readonly GemCatalogBridge _catalog;
     readonly UniqueCatalogBridge _uniqueCatalog;
     readonly UniqueBalanceHooks _uniqueHooks;
@@ -110,7 +112,9 @@ public sealed partial class WebEditorServer : IDisposable
         CurrencyExchangeCatalogBridge? currencyExchangeCatalog = null,
         CurrencyExchangeEngine? currencyExchange = null,
         LabEnchantCatalogBridge? labEnchantCatalog = null,
-        LabEnchantOrbEngine? labEnchantOrb = null)
+        LabEnchantOrbEngine? labEnchantOrb = null,
+        CadiroFatedCatalogBridge? cadiroFatedCatalog = null,
+        CadiroFatedEngine? cadiroFated = null)
     {
         _port = port;
         _webRoot = Path.GetFullPath(Path.Combine(modFolder, "Web"));
@@ -127,6 +131,8 @@ public sealed partial class WebEditorServer : IDisposable
         _currencyExchange = currencyExchange;
         _labEnchantCatalog = labEnchantCatalog;
         _labEnchantOrb = labEnchantOrb;
+        _cadiroFatedCatalog = cadiroFatedCatalog;
+        _cadiroFated = cadiroFated;
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
         _coreStatus = new("Agents", uniqueCatalog.All.Select(u => u.Name));
@@ -494,6 +500,11 @@ public sealed partial class WebEditorServer : IDisposable
                 await WriteJsonAsync(ctx, 200, BuildLabEnchantOrbPoolPayload(ctx)).ConfigureAwait(false);
                 return;
             }
+            else if (path == "/api/restored/cadiro-fated/config")
+            {
+                await WriteJsonAsync(ctx, 200, BuildCadiroFatedConfigPayload()).ConfigureAwait(false);
+                return;
+            }
 
             await WriteJsonAsync(ctx, 403, new { Error = "Forbidden on read-only guest portal port" }).ConfigureAwait(false);
         }
@@ -620,6 +631,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleUniquesApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (path.StartsWith("/api/affliction/", StringComparison.Ordinal)
             && await TryHandleAfflictionApiAsync(ctx, method, path, _state, AfflictionEngine.External).ConfigureAwait(false)) return;
+        if (await TryHandleCadiroFatedApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleIdolsApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (path.StartsWith("/api/loot/bosses/", StringComparison.Ordinal)) { await BossLootApi(ctx, method, path); return; }
         if (await TryHandleLootApiAsync(ctx, method, path).ConfigureAwait(false)) return;

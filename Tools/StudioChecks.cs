@@ -1255,6 +1255,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 LabEnchantOrbChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} LabEnchantOrb checks passed.");
+                beforeWave = _count;
+                CadiroFatedChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} CadiroFated checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -11258,6 +11261,395 @@ internal static class StudioChecks
                 && !DropPoolOverlays.Default.Snapshot.Any(e => e.Owner == owner),
                 "LabEnchantOrb idempotent Dispose cleans up all event subscriptions and drop overlays");
             state.SetLabEnchantOrbConfig(prevCfg);
+            GameEventOwners.Release(owner, GameEventOwners.ModRank);
+        }
+    }
+
+    static async Task CadiroFatedChecks(string repoRoot)
+    {
+        var state = new BalanceStudioState(Console.WriteLine);
+        var prevCfg = state.Current.EffectiveCadiroFated;
+        var formatter = StatDescriptionFormatter.Load();
+        var uBridge = new UniqueCatalogBridge(formatter);
+        var lBridge = new LootCatalogBridge(uBridge);
+        var uniqueCatalog = new UniqueCatalog(Program.Items);
+        var catalog = new CadiroFatedCatalogBridge(lBridge, Program.Items, uniqueCatalog);
+        var engine = new CadiroFatedEngine(state, catalog, Console.WriteLine);
+        const string owner = "studio-check-cadiro-fated";
+
+        try
+        {
+            // 1. Neutral defaults, null/empty JSON, NaN/Inf clamping, Vanilla profile reset.
+            var stock = new CadiroFatedConfig();
+            Check(!stock.CadiroEnabled && !stock.FatedUniquesEnabled && stock.IsDefault && !stock.HasGameplayEffect
+                && Math.Abs(stock.MapSpawnChancePct - 25.0) < 1e-6 && stock.OffersPerSpawn == 1
+                && stock.SpawnGuards && !stock.PerandusGoldChestsEnabled && stock.GoldChestsMin == 1 && stock.GoldChestsMax == 3
+                && Math.Abs(stock.GoldChestDropMultiplier - 1.0) < 1e-6 && Math.Abs(stock.PriceMultiplier - 1.0) < 1e-6,
+                "CadiroFatedConfig neutral defaults match specification");
+
+            var fromEmpty = CadiroFatedConfig.Normalize(JsonSerializer.Deserialize<CadiroFatedConfig>("{}"));
+            var fromNull = CadiroFatedConfig.Normalize(null);
+            Check(!fromEmpty.CadiroEnabled && !fromEmpty.FatedUniquesEnabled && fromEmpty.IsDefault
+                && !fromNull.CadiroEnabled && !fromNull.FatedUniquesEnabled && fromNull.IsDefault,
+                "Empty and null CadiroFated JSON normalize cleanly to neutral defaults");
+
+            var clamped = CadiroFatedConfig.Normalize(new CadiroFatedConfig
+            {
+                CadiroEnabled = true,
+                FatedUniquesEnabled = true,
+                MapSpawnChancePct = double.NaN,
+                OffersPerSpawn = 99,
+                GoldChestsMin = 4,
+                GoldChestsMax = 1,
+                GoldChestDropMultiplier = double.PositiveInfinity,
+                PriceMultiplier = -5.0,
+                CategoryWeightFated = double.NegativeInfinity,
+                CategoryWeightRegularUnique = 99_999.0,
+                CategoryWeightCurrency = -10.0,
+                TierWeights = new Dictionary<string, double> { ["t0"] = double.NaN, ["T1"] = 50_000.0, ["bad"] = 10.0 },
+                TierGoldPrices = new Dictionary<string, int> { ["T0"] = 999_999_999, ["T5"] = -100 },
+                FatedItemOverrides = new Dictionary<string, FatedItemRule>
+                {
+                    ["asenaths-chant"] = new FatedItemRule { Weight = double.NaN, GoldPrice = -50 },
+                    ["kaoms-way"] = new FatedItemRule { Weight = 50_000, GoldPrice = 999_999_999 },
+                },
+            });
+            Check(Math.Abs(clamped.MapSpawnChancePct - 25.0) < 1e-6
+                && clamped.OffersPerSpawn == 3
+                && clamped.GoldChestsMin == 1 && clamped.GoldChestsMax == 4
+                && Math.Abs(clamped.GoldChestDropMultiplier - 1.0) < 1e-6
+                && Math.Abs(clamped.PriceMultiplier - CadiroFatedConfig.MinPriceMultiplier) < 1e-6
+                && Math.Abs(clamped.CategoryWeightFated - 35.0) < 1e-6
+                && Math.Abs(clamped.CategoryWeightRegularUnique - CadiroFatedConfig.MaxWeight) < 1e-6
+                && Math.Abs(clamped.CategoryWeightCurrency) < 1e-6
+                && Math.Abs(clamped.GetTierWeight("T0") - CadiroFatedConfig.DefaultTierWeights["T0"]) < 1e-6
+                && Math.Abs(clamped.GetTierWeight("T1") - CadiroFatedConfig.MaxWeight) < 1e-6
+                && clamped.GetTierGoldPrice("T0") == CadiroFatedConfig.MaxGoldPrice
+                && clamped.GetTierGoldPrice("T5") == 0
+                && Math.Abs(clamped.FatedItemOverrides["asenaths-chant"].Weight - 100.0) < 1e-6
+                && clamped.FatedItemOverrides["asenaths-chant"].GoldPrice == 0
+                && Math.Abs(clamped.FatedItemOverrides["kaoms-way"].Weight - CadiroFatedConfig.MaxWeight) < 1e-6
+                && clamped.FatedItemOverrides["kaoms-way"].GoldPrice == CadiroFatedConfig.MaxGoldPrice,
+                "CadiroFatedConfig normalization filters NaN/Inf, orders bounds, and clamps all fields");
+
+            var vanillaSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+            Check(!vanillaSnap.EffectiveCadiroFated.CadiroEnabled && !vanillaSnap.EffectiveCadiroFated.FatedUniquesEnabled,
+                "Vanilla profile resets both CadiroEnabled and FatedUniquesEnabled to false");
+
+            // 2. Real catalog validation against live client.db & world.db.
+            Check(catalog.CadiroNpcAvailable, "Cadiro Perandus NPC exists in client.db");
+            Check(catalog.GoldCurrencyAvailable && catalog.GoldTypeHash != 0, "Regular 3.29 Gold currency exists in ItemCatalog");
+            Check(catalog.FatedUniques.Count >= 47, $"Catalog loaded {catalog.FatedUniques.Count} valid retired Fated Uniques (>= 47)");
+            Check(catalog.GuardMonsterIds.Count > 0, $"Catalog loaded {catalog.GuardMonsterIds.Count} real Perandus guard monster varieties");
+            Check(catalog.GoldChestIds.Count > 0, $"Catalog loaded {catalog.GoldChestIds.Count} real serializable proxy chest types");
+            Check(catalog.CurrencyOffers.Count >= 10, $"Catalog loaded {catalog.CurrencyOffers.Count} real currency offer entries");
+            var tierCounts = catalog.RegularTierCounts();
+            Check(tierCounts.Values.Sum() >= 100, $"Catalog loaded {tierCounts.Values.Sum()} regular world-drop uniques across T0-T5");
+
+            // Verify every Fated Unique actually materializes with non-empty modifiers.
+            var matRng = new Random(7711);
+            int brokenFated = 0;
+            foreach (var entry in catalog.FatedUniques)
+            {
+                var item = uniqueCatalog.Create(entry.Definition, matRng);
+                if (item is null || item.Rarity != ItemRarity.Unique || item.Mods.Count == 0)
+                    brokenFated++;
+            }
+            Check(brokenFated == 0, "100% of catalog Fated Uniques materialize into valid Items with non-empty mods");
+
+            // 3. Map eligibility filtering.
+            Check(CadiroFatedEngine.IsEligibleMapAreaId("MapWorldsStrand", true), "Standard Atlas map is eligible for Cadiro");
+            Check(!CadiroFatedEngine.IsEligibleMapAreaId("1_1_town", false), "Town area is excluded");
+            Check(!CadiroFatedEngine.IsEligibleMapAreaId("HideoutCoastal", true), "Hideout is excluded");
+            Check(!CadiroFatedEngine.IsEligibleMapAreaId("MapWorldsShapersRealm", true), "Shaper arena is excluded");
+            Check(!CadiroFatedEngine.IsEligibleMapAreaId("MapWorldsElderArena", true), "Elder arena is excluded");
+            Check(!CadiroFatedEngine.IsEligibleMapAreaId("MapWorldsMavenArena", true), "Maven arena is excluded");
+            Check(!CadiroFatedEngine.IsEligibleMapAreaId("MapAtlasEncounter_Perandus", true), "Atlas Perandus anomaly is excluded");
+            Check(!CadiroFatedEngine.IsEligibleMapAreaId("EndGame_Labyrinth_boss_3", true), "Labyrinth is excluded");
+
+            // 4. Independent toggles + zero-alloc early exit when CadiroEnabled == false (even if FatedUniquesEnabled == true).
+            engine.Register(owner);
+            state.SetCadiroFatedConfig(new CadiroFatedConfig { CadiroEnabled = false, FatedUniquesEnabled = true });
+            var mapLayout = new AreaLayout(1, "MapWorldsStrand", 80, 80, 10, 10, (_, _) => true, []);
+            var dummyPlayer = new Player(mapLayout, 10, 99100) { Instance = new(), PlayerLife = 100 };
+            var dummyArea = new AreaPopulated(dummyPlayer, 80, 555123, []);
+            var dummyNpc = new SpawnedNpc(Game.Npcs.Find(CadiroFatedCatalogBridge.CadiroNpcId)!, 12, 12);
+            var dummyUse = new InstanceTransfer.UseSkillOnObject(1234, 0x0266, 1, 0x0408);
+
+            // Warm up once, then assert 0-byte allocation on disabled hot paths.
+            byte[] dummyBuyBytes = [0x00, 0x88];
+            _ = engine.OnAreaPopulated(dummyArea);
+            _ = engine.OnNpcTalk(dummyPlayer, 1, dummyNpc);
+            _ = engine.OnBuyPacket(dummyPlayer, dummyBuyBytes);
+            _ = engine.OnObjectUse(dummyPlayer, dummyUse, 0.0);
+
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 64; i++)
+            {
+                Check(engine.OnAreaPopulated(dummyArea).IsCompletedSuccessfully, "Disabled OnAreaPopulated returns completed task");
+                Check(!engine.OnNpcTalk(dummyPlayer, 1, dummyNpc).Result, "Disabled OnNpcTalk returns false");
+                Check(!engine.OnBuyPacket(dummyPlayer, dummyBuyBytes).Result, "Disabled OnBuyPacket returns false");
+                Check(!engine.OnObjectUse(dummyPlayer, dummyUse, 0.0).Result, "Disabled OnObjectUse returns false");
+            }
+            long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+            Check(allocAfter == allocBefore, $"Zero-alloc disabled hot paths when CadiroEnabled=false even with FatedUniquesEnabled=true (alloc={allocAfter - allocBefore})");
+
+            // 5. Offer generation, category weight redistribution, Fated weight=0 exclusion, PriceMultiplier, and no duplicates.
+            var cadiroOnlyCfg = new CadiroFatedConfig
+            {
+                CadiroEnabled = true,
+                FatedUniquesEnabled = false,
+                OffersPerSpawn = 3,
+                CategoryWeightFated = 90.0,
+                CategoryWeightRegularUnique = 50.0,
+                CategoryWeightCurrency = 50.0,
+            };
+            var (fPctOff, rPctOff, cPctOff) = CadiroFatedConfig.ComputeCategoryChances(cadiroOnlyCfg, true, true, true);
+            Check(fPctOff == 0.0 && Math.Abs(rPctOff - 50.0) < 0.01 && Math.Abs(cPctOff - 50.0) < 0.01,
+                "When FatedUniquesEnabled=false, Fated chance is 0% and weights redistribute cleanly");
+
+            var rollRng = new Random(8801);
+            for (int i = 0; i < 30; i++)
+            {
+                var offers = engine.GenerateOffers(cadiroOnlyCfg, 83, Program.Items, uniqueCatalog, rollRng);
+                Check(offers.Count == 3 && offers.All(o => o.Category != CadiroOfferCategory.FatedUnique)
+                    && offers.Select(o => o.UniqueKey).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 3,
+                    "Cadiro without Fated generates 3 distinct non-Fated offers");
+            }
+
+            // Force 100% Fated with only 1 enabled Fated unique and custom Gold price + 2x multiplier.
+            var soleFated = catalog.FatedUniques[0];
+            var fatedOverrides = new Dictionary<string, FatedItemRule>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in catalog.FatedUniques)
+                fatedOverrides[f.Id] = f.Id == soleFated.Id
+                    ? new FatedItemRule { Weight = 500.0, GoldPrice = 7_500 }
+                    : new FatedItemRule { Weight = 0.0 };
+            var fatedForcedCfg = new CadiroFatedConfig
+            {
+                CadiroEnabled = true,
+                FatedUniquesEnabled = true,
+                OffersPerSpawn = 1,
+                PriceMultiplier = 2.0,
+                CategoryWeightFated = 100.0,
+                CategoryWeightRegularUnique = 0.0,
+                CategoryWeightCurrency = 0.0,
+                FatedItemOverrides = fatedOverrides,
+            };
+            var forcedOffers = engine.GenerateOffers(fatedForcedCfg, 83, Program.Items, uniqueCatalog, new Random(8802));
+            Check(forcedOffers.Count == 1
+                && forcedOffers[0].Category == CadiroOfferCategory.FatedUnique
+                && forcedOffers[0].DisplayName == soleFated.Name
+                && forcedOffers[0].GoldPrice == 15_000
+                && forcedOffers[0].Item.Identified
+                && forcedOffers[0].Item.ItemLevel == 83,
+                "Fated override weight=0 excludes others and custom GoldPrice * PriceMultiplier is applied accurately");
+
+            // Private chat item link check (S->C 0x0017 wire payload).
+            var (chatText, chatLink) = CadiroFatedEngine.BuildOfferChatLine(forcedOffers[0]);
+            Check(chatLink is not null && chatLink.Wire.Length > 0
+                && chatText[(int)chatLink.At] == GameServer.Core.Chat.ChatWire.ItemMark,
+                "BuildOfferChatLine creates valid S->C 0x0017 clickable item link at exact offset");
+
+            // 6. Atomic Gold purchase checks: insufficient gold, full inventory, success, double-buy race.
+            var purchaseState = new CadiroFatedEngine.CadiroInstanceState
+            {
+                Spawned = true,
+                AreaLevel = 83,
+                Offers = forcedOffers,
+            };
+            var testInv = new PlayerInventories();
+            var testStash = AccountStash.For("cadiro-test-acc-" + Guid.NewGuid().ToString("N") + "|Standard", Program.Items);
+            if (testStash.Gold > 0) testStash.TrySpendGold(testStash.Gold);
+            testStash.AddGold(10_000); // Need 15,000 -> missing 5,000
+
+            var poorRes = CadiroFatedEngine.TryPurchaseOffer(purchaseState, 0, testInv, testStash, Game.ShapeOf);
+            Check(poorRes.Status == CadiroPurchaseStatus.InsufficientGold && poorRes.MissingGold == 5_000
+                && testStash.Gold == 10_000 && !forcedOffers[0].Purchased,
+                "Insufficient Gold refuses purchase with exact missing amount and 0 Gold spent");
+
+            // Fill main inventory completely with 1x1 items to test InventoryFull refusal.
+            testStash.AddGold(20_000); // Now 30,000 Gold (enough!)
+            var fillerType = Program.Items.ById("Metadata/Items/Rings/Ring1")!;
+            var fillerIds = new List<uint>();
+            for (byte x = 0; x < 12; x++)
+                for (byte y = 0; y < 5; y++)
+                    fillerIds.Add(testInv.Add(PlayerInventories.MainInventory, x, y, ItemCatalog.Create(fillerType)).Id);
+            var fullRes = CadiroFatedEngine.TryPurchaseOffer(purchaseState, 0, testInv, testStash, Game.ShapeOf);
+            Check(fullRes.Status == CadiroPurchaseStatus.InventoryFull && testStash.Gold == 30_000 && !forcedOffers[0].Purchased,
+                "Full inventory refuses purchase with 0 Gold spent and offer still available");
+
+            // Clear inventory and buy successfully.
+            foreach (uint fid in fillerIds) testInv.Remove(PlayerInventories.MainInventory, fid);
+            var okRes = CadiroFatedEngine.TryPurchaseOffer(purchaseState, 0, testInv, testStash, Game.ShapeOf);
+            Check(okRes.Status == CadiroPurchaseStatus.Success && okRes.GoldSpent == 15_000
+                && okRes.RemainingGold == 15_000 && testStash.Gold == 15_000
+                && forcedOffers[0].Purchased && testInv.Items(PlayerInventories.MainInventory).Count == 1,
+                "Successful Cadiro purchase atomically deducts exact Gold and places item in main inventory");
+
+            // Double-click / co-op race -> must be refused without spending more Gold.
+            var dupRes = CadiroFatedEngine.TryPurchaseOffer(purchaseState, 0, testInv, testStash, Game.ShapeOf);
+            Check(dupRes.Status == CadiroPurchaseStatus.AlreadyPurchased && testStash.Gold == 15_000,
+                "Second purchase attempt on same offer is rejected with 0 extra Gold spent");
+
+            // 7. PatchNotes RU/EN, CountActiveEdits, ModCompatibilityRegistry, Revision rollback.
+            string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+            var neutralSnap = vanillaSnap with { CadiroFated = new CadiroFatedConfig() };
+            var fatedOnlySnap = vanillaSnap with { CadiroFated = new CadiroFatedConfig { CadiroEnabled = false, FatedUniquesEnabled = true } };
+            var activeSnap = vanillaSnap with
+            {
+                CadiroFated = new CadiroFatedConfig
+                {
+                    CadiroEnabled = true,
+                    FatedUniquesEnabled = true,
+                    PerandusGoldChestsEnabled = true,
+                    MapSpawnChancePct = 40.0,
+                    OffersPerSpawn = 2,
+                    PriceMultiplier = 1.25,
+                },
+            };
+
+            Check(RevisionHistoryService.CountActiveEdits(neutralSnap, new AccessConfig()) == 0,
+                "CountActiveEdits is 0 when CadiroEnabled=false and FatedUniquesEnabled=false");
+            Check(RevisionHistoryService.CountActiveEdits(fatedOnlySnap, new AccessConfig()) == 0,
+                "CountActiveEdits is 0 when CadiroEnabled=false even if FatedUniquesEnabled=true");
+            Check(RevisionHistoryService.CountActiveEdits(activeSnap, new AccessConfig()) >= 3,
+                "CountActiveEdits counts active Cadiro + Fated + Gold Chests edits");
+
+            var subNeutral = StudioSubsystemState.FromSnapshot(neutralSnap);
+            var subActive = StudioSubsystemState.FromSnapshot(activeSnap);
+            Check(!subNeutral.CadiroFated && !subNeutral.IsActive("cadiroFated")
+                && subActive.CadiroFated && subActive.IsActive("cadiroFated"),
+                "StudioSubsystemState tracks CadiroFated accurately");
+
+            var pnNeutral = new PatchNotes(true, "Standard", 2, webRoot);
+            pnNeutral.Build(neutralSnap, new AccessConfig());
+            Check(pnNeutral.Sections.Count == 0, "Neutral CadiroFated emits 0 PatchNotes sections");
+
+            var pnFatedOnly = new PatchNotes(true, "Standard", 2, webRoot);
+            pnFatedOnly.Build(fatedOnlySnap, new AccessConfig());
+            Check(pnFatedOnly.Sections.Count == 0, "FatedUniquesEnabled=true with CadiroEnabled=false emits 0 PatchNotes sections");
+
+            var pnRu = new PatchNotes(true, "Standard", 2, webRoot);
+            pnRu.Build(activeSnap, new AccessConfig());
+            var pnEn = new PatchNotes(false, "Standard", 2, webRoot);
+            pnEn.Build(activeSnap, new AccessConfig());
+            Check(pnRu.Text.Contains("Кадиро Перандус", StringComparison.Ordinal)
+                && pnEn.Text.Contains("Cadiro Perandus", StringComparison.Ordinal)
+                && !System.Text.RegularExpressions.Regex.IsMatch(pnEn.Text, @"[А-Яа-яЁё]"),
+                "PatchNotes RU/EN describe Cadiro & Fated with 0 Cyrillic in EN");
+
+            var revDir = Path.Combine(Path.GetTempPath(), "bs-cadiro-rev-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var accessCtrl = new AccessControl(Console.WriteLine);
+                var revSvc = new RevisionHistoryService(state, accessCtrl, Console.WriteLine, revDir);
+                state.SetCadiroFatedConfig(stock);
+                var baseRev = revSvc.RecordSnapshot("cadiro", "before-enable");
+                state.SetCadiroFatedConfig(activeSnap.EffectiveCadiroFated);
+                Check(state.Current.EffectiveCadiroFated.CadiroEnabled && state.Current.EffectiveCadiroFated.FatedUniquesEnabled,
+                    "CadiroFated enabled before revision rollback");
+                Check(revSvc.TryLoadRevision(baseRev.Id, out var loadedRev, out bool invalidId) && !invalidId && loadedRev is not null,
+                    "CadiroFated revision loads cleanly");
+                revSvc.RestoreFilesToDisk(loadedRev!, balanceOnly: true);
+                Check(!state.Current.EffectiveCadiroFated.CadiroEnabled && !state.Current.EffectiveCadiroFated.FatedUniquesEnabled,
+                    "Revision rollback restores neutral off CadiroFated state");
+            }
+            finally
+            {
+                if (Directory.Exists(revDir)) Directory.Delete(revDir, recursive: true);
+            }
+
+            // 8. HTTP API checks (7075 admin + 7076 read-only portal).
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                var acc = new AccessControl(Console.WriteLine);
+                var iBridge = new IdolCatalogBridge(formatter, uBridge);
+                var gBridge = new GemCatalogBridge();
+                var gambaBridge = new GambaCatalogBridge(lBridge);
+                var modBridge = new ModCatalogBridge(formatter, Console.WriteLine);
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                {
+                    "port" => 0,
+                    "modFolder" => Path.Combine(repoRoot, "Mods/Binaries/balance-studio"),
+                    "state" => state,
+                    "access" => acc,
+                    "catalog" => gBridge,
+                    "uniqueCatalog" => uBridge,
+                    "idolCatalog" => iBridge,
+                    "lootCatalog" => lBridge,
+                    "gambaCatalog" => gambaBridge,
+                    "modBridge" => modBridge,
+                    "cadiroFatedCatalog" => catalog,
+                    "cadiroFated" => engine,
+                    "log" => (Action<string>)Console.WriteLine,
+                    _ => null,
+                };
+                using var webSrv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                using var listener = new System.Net.HttpListener();
+                string baseUrl = $"http://localhost:{Random.Shared.Next(30000, 48000)}/";
+                listener.Prefixes.Add(baseUrl);
+                listener.Start();
+                using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
+                    { Timeout = TimeSpan.FromSeconds(5) };
+
+                async Task<(int Status, JsonElement Json)> SendAsync(HttpMethod method, string rel, bool guest, string? body = null)
+                {
+                    using var req = new HttpRequestMessage(method, baseUrl + rel.TrimStart('/'));
+                    if (body is not null)
+                        req.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+                    var respTask = http.SendAsync(req);
+                    var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+                    await webSrv.CheckRequest(ctx, guest);
+                    using var resp = await respTask;
+                    string text = await resp.Content.ReadAsStringAsync();
+                    return ((int)resp.StatusCode, JsonSerializer.Deserialize<JsonElement>(text));
+                }
+
+                var (st1, j1) = await SendAsync(HttpMethod.Get, "/api/restored/cadiro-fated/config", guest: false);
+                Check(st1 == 200 && j1.GetProperty("ok").GetBoolean()
+                    && j1.GetProperty("fatedItems").GetArrayLength() >= 47
+                    && j1.GetProperty("tiers").GetArrayLength() == 6,
+                    "Admin GET /api/restored/cadiro-fated/config returns 200 ok:true with Fated catalog and T0-T5 tiers");
+
+                var (st1g, j1g) = await SendAsync(HttpMethod.Get, "/api/restored/cadiro-fated/config", guest: true);
+                Check(st1g == 200 && j1g.GetProperty("ok").GetBoolean(),
+                    "Portal 7076 GET /api/restored/cadiro-fated/config returns 200 ok:true");
+
+                var (stPost, jPost) = await SendAsync(HttpMethod.Post, "/api/restored/cadiro-fated/config", guest: false,
+                    """{"cadiroEnabled":true,"fatedUniquesEnabled":true,"mapSpawnChancePct":35,"offersPerSpawn":2,"spawnGuards":true,"perandusGoldChestsEnabled":true,"goldChestsMin":1,"goldChestsMax":3,"goldChestDropMultiplier":1.5,"priceMultiplier":1.2,"categoryWeightFated":40,"categoryWeightRegularUnique":40,"categoryWeightCurrency":20}""");
+                Check(stPost == 200 && jPost.GetProperty("ok").GetBoolean()
+                    && jPost.GetProperty("config").GetProperty("cadiroEnabled").GetBoolean()
+                    && jPost.GetProperty("config").GetProperty("fatedUniquesEnabled").GetBoolean()
+                    && Math.Abs(jPost.GetProperty("categoryChances").GetProperty("fatedPct").GetDouble() - 40.0) < 0.01,
+                    "Admin POST /api/restored/cadiro-fated/config saves and returns computed percentages");
+
+                var (stSum, jSum) = await SendAsync(HttpMethod.Get, "/api/portal/summary", guest: true);
+                Check(stSum == 200 && jSum.TryGetProperty("cadiroFated", out var cfSumEl)
+                    && cfSumEl.ValueKind == JsonValueKind.Object
+                    && cfSumEl.GetProperty("cadiroEnabled").GetBoolean(),
+                    $"Portal /api/portal/summary includes compact cadiroFated summary when enabled (status={stSum}, body={jSum.GetRawText()[..Math.Min(220, jSum.GetRawText().Length)]})");
+
+                var (stPostG, _) = await SendAsync(HttpMethod.Post, "/api/restored/cadiro-fated/config", guest: true, """{"cadiroEnabled":false}""");
+                Check(stPostG == 403, "Portal 7076 rejects POST /api/restored/cadiro-fated/config with 403");
+
+                var (stResetG, _) = await SendAsync(HttpMethod.Post, "/api/restored/cadiro-fated/reset", guest: true);
+                Check(stResetG == 403, "Portal 7076 rejects POST /api/restored/cadiro-fated/reset with 403");
+
+                var (stReset, jReset) = await SendAsync(HttpMethod.Post, "/api/restored/cadiro-fated/reset", guest: false);
+                Check(stReset == 200 && jReset.GetProperty("ok").GetBoolean()
+                    && !jReset.GetProperty("config").GetProperty("cadiroEnabled").GetBoolean()
+                    && !jReset.GetProperty("config").GetProperty("fatedUniquesEnabled").GetBoolean(),
+                    "Admin POST /api/restored/cadiro-fated/reset resets both toggles to neutral off");
+            }
+        }
+        finally
+        {
+            engine.Dispose();
+            engine.Dispose();
+            Check(GameEventOwners.Count(owner) == 0,
+                "CadiroFated idempotent Dispose removes all GameEvents subscriptions");
+            state.SetCadiroFatedConfig(prevCfg);
             GameEventOwners.Release(owner, GameEventOwners.ModRank);
         }
     }

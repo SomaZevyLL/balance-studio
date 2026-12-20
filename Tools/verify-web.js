@@ -23,7 +23,7 @@ const overview = read('../README.md');
 exact(Object.keys(settings), ['webEditorEnabled','port'], 'Waypoint');
 check(manifest.compatibleClientVersions.includes('0.9.1-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
 check(manifest.author === 'SomaZevyLL' && settings.webEditorEnabled.default === true && settings.port.default === 7075, 'Release author and local editor defaults');
-for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled']) {
+for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled', 'cfFatedEnabled']) {
   const input = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0];
   check(input && !/\bchecked\b/i.test(input), id + ' must start unchecked');
 }
@@ -31,7 +31,7 @@ for (const term of ['SomaZevyLL', 'https://github.com/SomaZevyLL/balance-studio'
   check(overview.includes(term), 'Overview missing ' + term);
 check(ids.has('aDropsEnabled') && read('js/tab-gems.js').includes("dropsEnabled: $('aDropsEnabled').checked"), 'Awakened switch');
 const pages = ['gems','uniques','idols','loot','gamba','cosmetics','crafting','leagues','difficulty','campaign','challenges','access','core','console','builder','trees'];
-const views = { idols: ['idols','affliction'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['campaign','skipcampaign','fastcampaign'] };
+const views = { idols: ['idols','affliction','cadiro'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['campaign','skipcampaign','fastcampaign'] };
 views.loot.push('filter');
 exact(values(html, /<button\b[^>]*\bdata-tab="([^"]+)"/g), pages, 'header');
 exact(values(html, /<section\b[^>]*\bdata-page="([^"]+)"/g), pages, 'pages');
@@ -167,7 +167,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -207,6 +207,7 @@ check(Object.keys(form).length === 27 && form.huntress === false && form.forestC
   form.enableWarlock === false && form.allowFreeClassSwitch === false && form.fixOathOfTheMajiBootsSpeed === false &&
   form.roomWeightPrimalist === 0 && form.roomWeightWarden === 0 && form.roomWeightWarlock === 0, 'Affliction units and false/zero');
 for (const key of values(html, /data-aff="([^"]+)"/g)) check(dictionaries.AFF_I18N.ru[key], 'Missing Affliction label ' + key);
+for (const key of values(html, /data-cf-i18n="([^"]+)"/g)) check(dictionaries.CADIRO_I18N.ru[key], 'Missing Cadiro label ' + key);
 const simulation = vm.runInNewContext(generator.replace('return { wire, localize, update,', 'return { payload, wire, localize, update,') +
   '\nlootGenerator', {
     latestRequest: () => ({}), lootLoaded: false, excitingLoaded: false,

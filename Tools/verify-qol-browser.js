@@ -52,7 +52,7 @@ async function main() {
     let mockPresetSeq = 0;
     let savedPosts = [];
     let mockLootConfig, mockLootItems, mockLootUniques, mockExcitingConfig, mockGambaConfig;
-    let mockAfflictionConfig, mockFastCampaignConfig, mockCraftingConfig, mockIdolConfig;
+    let mockAfflictionConfig, mockCadiroConfig, mockFastCampaignConfig, mockCraftingConfig, mockIdolConfig;
     let mockLeaguesConfig, mockDifficultyConfig, mockAwakenedConfig, mockLadderConfig;
     const resetStatefulMocks = () => {
       savedPosts = [];
@@ -124,6 +124,14 @@ async function main() {
         enabled: false, enableTWWT: true, twwtDropWeight: 0.0605, twwtDropChance: 0.02, twwtMinAreaLevel: 80,
         enableCharms: true, charmDropRate: 0.001, charmMinAreaLevel: 68, charmTwoModifiers: true, excludeInertModifiers: true,
         huntress: true, wildwoodCommand: false, forestTrials: true, forestOverride: true, forestCampaign: false, forestMinLevel: 68, forestChancePct: 25, globalCharms: true, forestCharmChancePct: 25
+      };
+      mockCadiroConfig = {
+        cadiroEnabled: false, mapSpawnChancePct: 25, offersPerSpawn: 1, spawnGuards: true,
+        perandusGoldChestsEnabled: false, goldChestsMin: 1, goldChestsMax: 3, goldChestDropMultiplier: 1,
+        priceMultiplier: 1, categoryWeightFated: 35, categoryWeightRegularUnique: 45, categoryWeightCurrency: 20,
+        tierWeights: { T0: 1.5, T1: 6, T2: 18, T3: 32, T4: 28, T5: 14.5 },
+        tierGoldPrices: { T0: 250000, T1: 85000, T2: 30000, T3: 12000, T4: 5000, T5: 2500 },
+        fatedUniquesEnabled: false, fatedItemOverrides: {}
       };
       mockFastCampaignConfig = { enabled: false, experience: 5, speed: 50 };
       mockCraftingConfig = {
@@ -345,6 +353,46 @@ async function main() {
             mockAfflictionConfig = JSON.parse(p.request.postData || '{}');
             savedPosts.push({ path: url.pathname, body: mockAfflictionConfig });
             await respondJson(p.requestId, { ok: true, originalActive: false, config: mockAfflictionConfig });
+            return;
+          }
+          if (url.pathname === '/api/restored/cadiro-fated/config') {
+            if (p.request.method === 'POST') {
+              const body = JSON.parse(p.request.postData || '{}');
+              savedPosts.push({ path: url.pathname, body });
+              mockCadiroConfig = { ...mockCadiroConfig, ...body };
+            }
+            const cfg = mockCadiroConfig;
+            await respondJson(p.requestId, {
+              ok: true,
+              config: cfg,
+              categoryChances: { fatedPct: cfg.fatedUniquesEnabled ? 35 : 0, regularUniquePct: 45, currencyPct: 20 },
+              tiers: ['T0','T1','T2','T3','T4','T5'].map(t => ({ tier: t, weight: cfg.tierWeights[t], chancePct: 16.6, baseGoldPrice: cfg.tierGoldPrices[t], effectiveGoldPrice: cfg.tierGoldPrices[t], poolCount: 25 })),
+              fatedItems: [
+                { id: 'asenaths-chant', name: "Asenath's Chant", baseUniqueName: "Asenath's Mark", baseTypeId: 'Metadata/Items/Armours/Helmets/HelmetInt2', baseTypeName: 'Iron Circlet', requiredLevel: 8, defaultWeight: 100, effectiveWeight: 100, effectiveChancePct: 50, defaultGoldPrice: 38000, overrideGoldPrice: null, baseGoldPrice: 38000, effectiveGoldPrice: 38000, enabled: true },
+                { id: 'kaoms-way', name: "Kaom's Way", baseUniqueName: "Kaom's Sign", baseTypeId: 'Metadata/Items/Rings/Ring2', baseTypeName: 'Coral Ring', requiredLevel: 1, defaultWeight: 100, effectiveWeight: 100, effectiveChancePct: 50, defaultGoldPrice: 42000, overrideGoldPrice: null, baseGoldPrice: 42000, effectiveGoldPrice: 42000, enabled: true }
+              ],
+              catalog: { fatedTotalCount: 2, fatedEnabledCount: 2, regularUniqueCount: 150, currencyOfferCount: 17, guardVarietyCount: 6, goldChestTypeCount: 2, cadiroNpcAvailable: true, goldCurrencyAvailable: true }
+            });
+            return;
+          }
+          if (url.pathname === '/api/restored/cadiro-fated/reset') {
+            mockCadiroConfig = {
+              cadiroEnabled: false, mapSpawnChancePct: 25, offersPerSpawn: 1, spawnGuards: true,
+              perandusGoldChestsEnabled: false, goldChestsMin: 1, goldChestsMax: 3, goldChestDropMultiplier: 1,
+              priceMultiplier: 1, categoryWeightFated: 35, categoryWeightRegularUnique: 45, categoryWeightCurrency: 20,
+              tierWeights: { T0: 1.5, T1: 6, T2: 18, T3: 32, T4: 28, T5: 14.5 },
+              tierGoldPrices: { T0: 250000, T1: 85000, T2: 30000, T3: 12000, T4: 5000, T5: 2500 },
+              fatedUniquesEnabled: false, fatedItemOverrides: {}
+            };
+            savedPosts.push({ path: url.pathname, body: {} });
+            await respondJson(p.requestId, {
+              ok: true,
+              config: mockCadiroConfig,
+              categoryChances: { fatedPct: 0, regularUniquePct: 69.23, currencyPct: 30.77 },
+              tiers: ['T0','T1','T2','T3','T4','T5'].map(t => ({ tier: t, weight: 10, chancePct: 16.6, baseGoldPrice: 10000, effectiveGoldPrice: 10000, poolCount: 25 })),
+              fatedItems: [],
+              catalog: { fatedTotalCount: 0, fatedEnabledCount: 0, regularUniqueCount: 150, currencyOfferCount: 17, guardVarietyCount: 6, goldChestTypeCount: 2, cadiroNpcAvailable: true, goldCurrencyAvailable: true }
+            });
             return;
           }
           if (url.pathname === '/api/fastcampaign/config') {
@@ -1246,6 +1294,18 @@ async function main() {
         assert(mockAfflictionConfig.forestCampaign && !mockAfflictionConfig.forestTrials &&
           mockAfflictionConfig.forestMinLevel === 68 && mockAfflictionConfig.forestChancePct === 25 &&
           mockAfflictionConfig.forestCharmChancePct === 25, 'Forest settings saved in native units');
+
+        await click('#groupRestored .view-btn[data-open="cadiro"]');
+        await until(`!document.querySelector('#panelCadiro').classList.contains('hidden') && cadiroLoaded`, 'cadiro loaded');
+        assert(await js(`!document.querySelector('#cfCadiroEnabled').checked && !document.querySelector('#cfFatedEnabled').checked`), 'Cadiro and Fated start disabled');
+        await click('#cfFatedEnabled');
+        await until(`!document.querySelector('#cfFatedNeedsCadiro').classList.contains('hidden')`, 'Fated-without-Cadiro hint shown');
+        await click('#cfCadiroEnabled');
+        await until(`document.querySelector('#cfFatedNeedsCadiro').classList.contains('hidden')`, 'Hint hides when Cadiro enabled');
+        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'cadiro shows unsaved bar');
+        await click('#btnUnsavedSave');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'cadiro saved via bottom bar');
+        assert(savedPosts.some(x => x.path === '/api/restored/cadiro-fated/config' && x.body.cadiroEnabled && x.body.fatedUniquesEnabled), 'Cadiro & Fated saved');
 
         await click('#tabBtnDifficulty');
         await until(`!document.querySelector('#panelDifficulty').classList.contains('hidden') && difficultyLoaded`, 'difficulty loaded');

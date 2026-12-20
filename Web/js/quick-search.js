@@ -17,6 +17,11 @@ const quickSearch = (() => {
     ["idols/affliction", "#aff-enableWarlock", "Чернокнижник Туманов (Warlock of the Mists)", "Warlock of the Mists", "Pacify, Penance Mark, Affliction, Ravenous, Dark Effigy и магия крови", "Pacify, Penance Mark, Affliction, Ravenous, Dark Effigy and blood magic", "warlock mists чернокнижник туманов pacify penance mark affliction ravenous dark effigy shaman"],
     ["idols/affliction", "#aff-twwtDropChance", "То, что было отнято", "That Which Was Taken", "Задать шанс выпадения самоцвета", "Set the unique jewel drop chance", "twwt"],
     ["idols/affliction", "#aff-charmDropRate", "Выпадение чармов", "Charm drops", "Изменить частоту выпадения амулетов леса", "Tune the Wildwood charm drop rate", "талисманы"],
+    ["idols/cadiro", "#cfCadiroEnabled", "Кадиро Перандус (за золото)", "Cadiro Perandus (Gold)", "Торговец Кадиро в картах за обычное золото 3.29", "Cadiro Perandus map merchant for regular 3.29 Gold", "кадиро перандус cadiro perandus золото gold торговец"],
+    ["idols/cadiro", "#cfFatedEnabled", "Fated-уники (через Кадиро)", "Fated Uniques (Cadiro-only)", "Восстановление отключённых Fated-уников в ассортименте Кадиро", "Restore retired Fated Uniques exclusively via Cadiro offers", "fated уники судьбы кадиро asenath kaom tempest"],
+    ["idols/cadiro", "#cfGoldChestsEnabled", "Сундуки Перандуса (золото)", "Perandus Gold Chests", "Опциональные сундуки с обычным золотом на картах с Кадиро", "Optional Perandus chests dropping regular Gold in maps", "сундуки перандус золото chest"],
+    ["idols/cadiro", "#cfTiersTable", "Тиры уников Кадиро (T0–T5)", "Cadiro unique tiers (T0-T5)", "Веса и базовые цены обычных уников у Кадиро по тирам", "Weights and Gold prices for regular uniques at Cadiro", "тиры кадиро цены золото"],
+    ["idols/cadiro", "#cfFatedSearch", "Каталог Fated-уников", "Fated Uniques catalog", "Настройка весов и цен в золоте каждого Fated-уника", "Configure individual weight and Gold price per Fated Unique", "каталог fated вес цена"],
     ["loot/loot/lSubBosses", "#bossEditor", "Дроп-таблицы боссов и Pity", "Boss drops and Pity", "Гарант награды после серии неудач", "Set up Bad Luck Protection for boss rewards", "пити pity гарант босс боссы шейпер древний сирус мейвен убер shaper elder sirus maven uber"],
     ["loot/loot/lSubCategories", "#lootGlobalCard", "Веса дропа", "Drop weights", "Общие множители добычи", "Adjust global loot multipliers", "дроп лут loot"],
     ["loot/loot/lSubCategories", "#lootKindsCard", "Категории добычи", "Loot categories", "Настроить частоту выпадения по типам", "Change drop rates by item type", "веса"],
@@ -201,7 +206,7 @@ const quickSearch = (() => {
 
   function translateLabels() {
     const labels = new Map();
-    for (const dict of [I18N, AFF_I18N, QOL_CONV_I18N, DROP_FEED_I18N, ACCESS_I18N, CHAT_HUB_I18N,
+    for (const dict of [I18N, AFF_I18N, CADIRO_I18N, QOL_CONV_I18N, DROP_FEED_I18N, ACCESS_I18N, CHAT_HUB_I18N,
       DEATH_RECAP_I18N, FAUSTUS_I18N, CON_T, CH_T, CORE_I18N, COSM_I18N, CRAFT_I18N, DC_I18N, EXC_UI_I18N,
       LEAGUES_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, fastCampaignLabels]) {
       for (const key of Object.keys(dict.ru)) {

@@ -177,6 +177,12 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "GET" && path == "/api/restored/cadiro-fated/config")
+        {
+            await WriteJsonAsync(ctx, 200, BuildCadiroFatedConfigPayload()).ConfigureAwait(false);
+            return true;
+        }
+
         return false;
     }
 
@@ -641,7 +647,7 @@ public sealed partial class WebEditorServer
             }
             : null;
 
-        var (ladderChars, ladderOnline) = _ladderService.GetPortalQuickCounts();
+        var (ladderChars, ladderOnline) = _ladderService?.GetPortalQuickCounts() ?? (0, 0);
 
         var summary = new
         {
@@ -657,7 +663,7 @@ public sealed partial class WebEditorServer
                 Gems = gemsOut.Count,
                 Awakened = awkChangeCount,
                 Uniques = uniquesOut.Count,
-                Idols = idolChangeCount + (idolSettingsChanged ? 1 : 0) + (snap.Affliction.Enabled || externalRelics ? 1 : 0),
+                Idols = idolChangeCount + (idolSettingsChanged ? 1 : 0) + (snap.Affliction.Enabled || externalRelics ? 1 : 0) + (snap.EffectiveCadiroFated.CadiroEnabled ? 1 : 0),
                 Loot = lootChangeCount,
                 Exciting = excChangeCount,
                 Gamba = gambaChangeCount,
@@ -670,7 +676,7 @@ public sealed partial class WebEditorServer
                 Leagues = CountActiveLeagueGroups(snap.Leagues),
                 Difficulty = CountActiveDifficultyRules(new() { Monsters = snap.Difficulty.Monsters }),
                 Campaign = CountActiveDifficultyRules(new() { Campaign = snap.Difficulty.Campaign, Paragon = snap.Difficulty.Paragon })
-                    + (snap.FastCampaign.Enabled || _campaignEngine.OriginalFastCampaignActive ? 1 : 0)
+                    + (snap.FastCampaign.Enabled || _campaignEngine?.OriginalFastCampaignActive == true ? 1 : 0)
                     + (snap.SkipCampaign.Enabled ? 1 : 0),
                 Challenges = snap.Challenges.Enabled ? snap.Challenges.Challenges.Count(c => c.Status == "active") : 0,
                 Ladder = ladderChars,
@@ -853,6 +859,18 @@ public sealed partial class WebEditorServer
                 snap.EffectiveLabEnchantOrb.LabChestDropChancePct,
                 snap.EffectiveLabEnchantOrb.GlobalDropChancePct,
                 TotalPoolCount = EffectiveLabEnchantCatalog.All.Count,
+            } : null,
+            CadiroFated = snap.EffectiveCadiroFated.CadiroEnabled ? new
+            {
+                snap.EffectiveCadiroFated.CadiroEnabled,
+                snap.EffectiveCadiroFated.FatedUniquesEnabled,
+                snap.EffectiveCadiroFated.MapSpawnChancePct,
+                snap.EffectiveCadiroFated.OffersPerSpawn,
+                snap.EffectiveCadiroFated.SpawnGuards,
+                snap.EffectiveCadiroFated.PerandusGoldChestsEnabled,
+                snap.EffectiveCadiroFated.PriceMultiplier,
+                FatedTotalCount = EffectiveCadiroFatedCatalog.FatedUniques.Count,
+                FatedEnabledCount = EffectiveCadiroFatedCatalog.FatedUniques.Count(e => EffectiveCadiroFatedCatalog.EffectiveFatedWeight(snap.EffectiveCadiroFated, e) > 0.0),
             } : null,
             Leagues = BuildPortalLeaguesPayload(),
             Difficulty = BuildPortalDifficultyPayload(),

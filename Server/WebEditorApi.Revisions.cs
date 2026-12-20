@@ -52,6 +52,8 @@ public sealed partial class WebEditorServer
         ["/api/difficulty/reset"] = ("difficulty", "reset"),
         ["/api/affliction/save"] = ("affliction", "save"),
         ["/api/affliction/reset"] = ("affliction", "reset"),
+        ["/api/restored/cadiro-fated/config"] = ("cadiro", "save"),
+        ["/api/restored/cadiro-fated/reset"] = ("cadiro", "reset"),
         ["/api/fastcampaign/save"] = ("fastcampaign", "save"),
         ["/api/fastcampaign/reset"] = ("fastcampaign", "reset"),
         ["/api/skipcampaign/save"] = ("skipcampaign", "save"),

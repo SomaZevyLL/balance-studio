@@ -59,6 +59,7 @@ public sealed class RevisionHistoryService
         ("deathrecap", BalanceStudioState.DeathRecapConfigFilePath),
         ("faustus", BalanceStudioState.CurrencyExchangeFilePath),
         ("laborb", BalanceStudioState.LabEnchantOrbFilePath),
+        ("cadiro", BalanceStudioState.CadiroFatedFilePath),
         ("access", AccessControl.AccessFilePath),
     ];
 
@@ -247,6 +248,12 @@ public sealed class RevisionHistoryService
         if (snap.EffectiveDeathRecap.Enabled) total++;
         if (snap.EffectiveCurrencyExchange.Enabled) total++;
         if (snap.EffectiveLabEnchantOrb.Enabled) total++;
+        if (snap.EffectiveCadiroFated.CadiroEnabled)
+        {
+            total++;
+            if (snap.EffectiveCadiroFated.FatedUniquesEnabled) total++;
+            if (snap.EffectiveCadiroFated.PerandusGoldChestsEnabled) total++;
+        }
 
         if (access is not null)
         {

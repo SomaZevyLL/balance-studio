@@ -242,7 +242,7 @@ public sealed partial class WebEditorServer
             MonsterCount = CountActiveDifficultyRules(new() { Monsters = cfg.Monsters }),
             CampaignCount = CountActiveDifficultyRules(new() { Campaign = cfg.Campaign, Paragon = cfg.Paragon }),
             FastCampaign = new { snap.FastCampaign.Enabled, snap.FastCampaign.Speed, snap.FastCampaign.Experience,
-                OriginalActive = _campaignEngine.OriginalFastCampaignActive },
+                OriginalActive = _campaignEngine?.OriginalFastCampaignActive == true },
             SkipCampaign = new { snap.SkipCampaign.Enabled, snap.SkipCampaign.TargetLevel },
             Convenience = new
             {

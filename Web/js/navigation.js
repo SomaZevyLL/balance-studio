@@ -9,6 +9,7 @@ const studioNav = (() => {
     gems: () => currentGemDetail && collectOverride(false),
     uniques: () => currentUniqueState && collectUniqueOverride(),
     affliction: () => readAffliction(),
+    cadiro: () => readCadiroConfig(),
     idols: () => collectIdolConfig(),
     awakened: () => Array.from($('panelAwakened').querySelectorAll('input'), el => el.type === 'checkbox' ? el.checked : el.value),
     loot: () => collectLootConfig(),

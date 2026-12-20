@@ -1,7 +1,7 @@
 // ===== SHARED I18N, HELPERS, PRESET BAR & APP ROUTER =====
 const I18N = {
   ru: {
-    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Консоль', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Реликвии Affliction', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Гамба', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'Кампания',
+    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Консоль', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Реликвии Affliction', tabCadiro: 'Кадиро и Fated-уники', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Гамба', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'Кампания',
     gemEditorTab: 'Редактор гемов', lootWeightsTab: 'Веса и дроп', tabLootGenerator: 'Генератор лута', lootFilterTab: 'Фильтр лута',
     campaignGeneralTab: 'Общие настройки', tabSkipCampaign: 'Пропуск кампании', tabFastCampaign: 'Ускоренная кампания', tabChallenges: 'Ладдер и достижения', tabAccess: 'Доступ и сервер',
     gemsPageTitle: 'Редактор камней умений и поддержки', gemsPageSub: 'Изменения применяются на лету без перезапуска сервера. В игре: /bs_gem <имя> [ур] [кач].',
@@ -320,7 +320,7 @@ const I18N = {
     chgNavFilterPh: 'Фильтр по названию или разделу...', chgNavClose: 'Закрыть', modBadgeLbl: 'Изменено'
   },
   en: {
-    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Console', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Affliction Relics', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Gamba', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'Campaign',
+    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Console', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Affliction Relics', tabCadiro: 'Cadiro & Fated', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Gamba', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'Campaign',
     gemEditorTab: 'Gem Editor', lootWeightsTab: 'Weights & Drops', tabLootGenerator: 'Loot Generator', lootFilterTab: 'Loot Filter',
     campaignGeneralTab: 'General Settings', tabSkipCampaign: 'Skip Campaign', tabFastCampaign: 'Fast Campaign', tabChallenges: 'Ladder & Achievements', tabAccess: 'Access & Server',
     gemsPageTitle: 'Skill & Support Gem Editor', gemsPageSub: 'Changes apply live without restarting the server. In-game: /bs_gem <name> [lvl] [qual].',
@@ -1267,6 +1267,7 @@ function renderPresetBarForScope(scope) {
     uniques: ['presetBarUniques'],
     idols: ['presetBarIdols'],
     affliction: ['presetBarAffliction'],
+    cadiro: ['presetBarCadiro'],
     loot: ['presetBarLoot'],
     exciting: ['presetBarExciting'],
     gamba: ['presetBarGamba'],
@@ -1512,6 +1513,7 @@ async function reloadTabsAfterPreset(scope, combined = false) {
     await loadChatHub();
   if (skipCampaignLoaded && ['skipcampaign', 'all'].includes(scope)) await loadSkipCampaign();
   if (afflictionState && ['affliction', 'all'].includes(scope)) await loadAffliction(true);
+  if (typeof cadiroLoaded !== 'undefined' && cadiroLoaded && ['cadiro', 'all'].includes(scope)) await loadCadiroFated(true);
   if (fastCampaignLoaded && ['fastcampaign', 'all'].includes(scope)) await loadFastCampaign(true);
   if (scope === 'challenges' || scope === 'all') {
     if (typeof challengesLoaded !== 'undefined' && challengesLoaded) await loadChallenges();
@@ -1954,6 +1956,7 @@ function switchTab(tab, requestedView, opts = {}) {
     else refreshUniqueDrop();
   }
   if (tab === 'affliction') loadView(tab, loadAffliction);
+  if (tab === 'cadiro') loadView(tab, loadCadiroFated);
   if (tab === 'idols' && !idolsLoaded) loadView(tab, loadIdols);
   if (tab === 'loot' && !lootLoaded) loadView(tab, loadLoot);
   else if (tab === 'loot' && lootActiveSub === 'bosses') bossEditor.load();
@@ -2083,7 +2086,7 @@ function applyLang() {
   $('btnCopyPatchHdr').textContent = t.copyPatch;
   $('btnLeagueProfiles').textContent = t.pLeagueBtn;
   refreshStudioChanges();
-  ['gems', 'uniques', 'idols', 'affliction', 'loot', 'exciting', 'gamba', 'cosmetics', 'crafting', 'leagues', 'difficulty', 'campaign', 'skipcampaign', 'fastcampaign', 'challenges', 'ladder'].forEach(renderPresetBarForScope);
+  ['gems', 'uniques', 'idols', 'affliction', 'cadiro', 'loot', 'exciting', 'gamba', 'cosmetics', 'crafting', 'leagues', 'difficulty', 'campaign', 'skipcampaign', 'fastcampaign', 'challenges', 'ladder'].forEach(renderPresetBarForScope);
   applyLangGems();
   localizePanel('panelUniques', applyLangUniques);
   localizePanel('panelIdols', applyLangIdols);
@@ -2102,6 +2105,7 @@ function applyLang() {
   lootGenerator.localize();
   applyLangFastCampaign();
   applyLangAffliction();
+  if (typeof applyLangCadiro === 'function') applyLangCadiro();
 
   if (typeof applyLangSkipCampaign === 'function') localizePanel('panelSkipCampaign', applyLangSkipCampaign);
   if (typeof applyLangChallenges === 'function') localizePanel('panelChallenges', applyLangChallenges);
@@ -2163,6 +2167,7 @@ function initApp() {
     lootGenerator.wire();
     wireFastCampaignEvents();
     wireAfflictionEvents();
+    if (typeof wireCadiroEvents === 'function') wireCadiroEvents();
 
     if (typeof wireSkipCampaignEvents === 'function') wireSkipCampaignEvents();
     if (typeof wireChallengesEvents === 'function') wireChallengesEvents();

@@ -31,6 +31,7 @@ public sealed record PresetPayload
     public DeathRecapConfig? DeathRecap { get; init; }
     public CurrencyExchangeConfig? CurrencyExchange { get; init; }
     public LabEnchantOrbConfig? LabEnchantOrb { get; init; }
+    public CadiroFatedConfig? CadiroFated { get; init; }
 }
 
 public sealed record StoredPreset
@@ -52,7 +53,7 @@ public sealed class PresetManager
 
     public static readonly HashSet<string> ValidScopes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "gems", "uniques", "idols", "loot", "exciting", "gamba", "cosmetics", "crafting", "leagues", "difficulty", "campaign", "skipcampaign", "affliction", "fastcampaign", "challenges", "ladder", "trees", "all",
+        "gems", "uniques", "idols", "loot", "exciting", "gamba", "cosmetics", "crafting", "leagues", "difficulty", "campaign", "skipcampaign", "affliction", "cadiro", "fastcampaign", "challenges", "ladder", "trees", "all",
     };
 
     static readonly JsonSerializerOptions JsonOptions = new()
@@ -289,6 +290,7 @@ public sealed class PresetManager
         if ((norm is "skipcampaign" or "all") && data.SkipCampaign is not null)
             _state.SetSkipCampaignConfig(data.SkipCampaign);
         if ((norm is "affliction" or "all") && data.Affliction is not null) _state.UpdateAffliction(data.Affliction);
+        if ((norm is "cadiro" or "all") && data.CadiroFated is not null) _state.SetCadiroFatedConfig(data.CadiroFated);
         if ((norm is "fastcampaign" or "all") && data.FastCampaign is not null)
         {
             _state.UpdateFastCampaign(_ => data.FastCampaign);
@@ -348,6 +350,7 @@ public sealed class PresetManager
             Gamba = snap.Gamba,
             CurrencyExchange = snap.EffectiveCurrencyExchange,
             LabEnchantOrb = snap.EffectiveLabEnchantOrb,
+            CadiroFated = snap.EffectiveCadiroFated,
         },
         "cosmetics" => new PresetPayload
         {
@@ -366,6 +369,7 @@ public sealed class PresetManager
         "campaign" => new PresetPayload { Campaign = snap.Difficulty.Campaign, Paragon = snap.Difficulty.Paragon, Qol = snap.EffectiveConvenience },
         "skipcampaign" => new PresetPayload { SkipCampaign = snap.SkipCampaign },
         "affliction" => new PresetPayload { Affliction = snap.Affliction },
+        "cadiro" => new PresetPayload { CadiroFated = snap.EffectiveCadiroFated },
         "fastcampaign" => new PresetPayload { FastCampaign = snap.FastCampaign },
         "challenges" => new PresetPayload
         {
@@ -400,6 +404,7 @@ public sealed class PresetManager
             DeathRecap = snap.EffectiveDeathRecap,
             CurrencyExchange = snap.EffectiveCurrencyExchange,
             LabEnchantOrb = snap.EffectiveLabEnchantOrb,
+            CadiroFated = snap.EffectiveCadiroFated,
         },
         _ => new PresetPayload(),
     };

@@ -340,6 +340,49 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 Sections[^1].Entries.Add(new(L("Чарм за 100+ огоньков", "Charm for 100+ wisps"), "—",
                     $"{aff.ForestCharmChancePct}%", "neutral", null, ""));
         }
+        Group("cadiro", L("Восстановленный контент · Кадиро Перандус и Fated-уники", "Restored Content · Cadiro Perandus & Fated Uniques"), "◈");
+        if (s.EffectiveCadiroFated is { CadiroEnabled: true } cf)
+        {
+            string cfEntity = L("Кадиро Перандус", "Cadiro Perandus");
+            var (fatedPct, regularPct, currencyPct) = CadiroFatedConfig.ComputeCategoryChances(
+                cf, hasActiveFated: true, hasActiveRegular: true, hasActiveCurrency: true);
+            var summaryParts = new List<string>(8)
+            {
+                L($"шанс в картах: {Number(cf.MapSpawnChancePct)}%", $"map spawn chance: {Number(cf.MapSpawnChancePct)}%"),
+                L($"предложений: {cf.OffersPerSpawn}", $"offers: {cf.OffersPerSpawn}"),
+                L($"цены в золоте: ×{Number(cf.PriceMultiplier)}", $"Gold prices: ×{Number(cf.PriceMultiplier)}"),
+                cf.SpawnGuards ? L("стража Перандуса: да", "Perandus guards: on") : L("стража Перандуса: нет", "Perandus guards: off"),
+            };
+            if (cf.PerandusGoldChestsEnabled)
+                summaryParts.Add(L($"сундуки с золотом: {cf.GoldChestsMin}–{cf.GoldChestsMax} (×{Number(cf.GoldChestDropMultiplier)})", $"Gold chests: {cf.GoldChestsMin}-{cf.GoldChestsMax} (×{Number(cf.GoldChestDropMultiplier)})"));
+            string cfAfter = string.Join(" · ", summaryParts);
+            string cfLbl = L("Торговец в картах за золото", "Map dealer for Gold");
+            Sections[^1].Entries.Add(new(cfLbl, L("Выкл.", "Off"), cfAfter, "new", null, cfEntity));
+            AddAdmin("idols", "cadiro", "", "cfCadiroEnabled", $"{cfEntity} · {cfLbl}", cfAfter, "new");
+
+            string poolAfter = cf.FatedUniquesEnabled
+                ? L($"Fated-уники {Number(fatedPct)}% · Обычные уники {Number(regularPct)}% · Валюта {Number(currencyPct)}%",
+                    $"Fated Uniques {Number(fatedPct)}% · Regular Uniques {Number(regularPct)}% · Currency {Number(currencyPct)}%")
+                : L($"Обычные уники {Number(regularPct)}% · Валюта {Number(currencyPct)}% (Fated выкл.)",
+                    $"Regular Uniques {Number(regularPct)}% · Currency {Number(currencyPct)}% (Fated off)");
+            string poolLbl = L("Ассортимент предложений", "Offer pool breakdown");
+            Sections[^1].Entries.Add(new(poolLbl, "—", poolAfter, "neutral", null, cfEntity));
+            AddAdmin("idols", "cadiro", "", "cfFatedEnabled", $"{cfEntity} · {poolLbl}", poolAfter, "neutral");
+
+            if (cf.FatedUniquesEnabled)
+            {
+                int disabledFated = cf.FatedItemOverrides.Values.Count(r => r.Weight <= 0.0);
+                int customFated = cf.FatedItemOverrides.Count;
+                string fatedAfter = customFated > 0
+                    ? L($"строго через Кадиро · переопределений: {customFated} (выкл.: {disabledFated})",
+                        $"Cadiro-only · custom overrides: {customFated} (disabled: {disabledFated})")
+                    : L("строго через Кадиро · все активны с базовыми весами и ценами в золоте",
+                        "Cadiro-only · all active with default weights and Gold prices");
+                string fatedLbl = L("Пул Fated-уников", "Fated Uniques pool");
+                Sections[^1].Entries.Add(new(fatedLbl, L("Выкл.", "Off"), fatedAfter, "new", null, cfEntity));
+                AddAdmin("idols", "cadiro", "", "cfFatedEnabled", $"{cfEntity} · {fatedLbl}", fatedAfter, "new");
+            }
+        }
         Group("loot", L("Награды и генератор лута", "Drops and Loot Generator"), "⚖");
         Compare(new LootBalanceConfig(), s.Loot with { BossTables = new(), AntiClutter = new LootAntiClutterConfig(), SmartIdentify = new SmartIdentifyConfig() });
         foreach (var (bossKey, rule) in s.Loot.BossTables)
@@ -1023,6 +1066,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         {
             if (sectionId == "awakened") return ("gems", "awakened", "");
             if (sectionId == "affliction") return ("idols", "affliction", "");
+            if (sectionId == "cadiro") return ("idols", "cadiro", "");
             if (sectionId == "loot")
             {
                 if (snap.Loot.ItemWeights.ContainsKey(key)) return ("loot", "loot", "items");

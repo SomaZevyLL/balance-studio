@@ -9390,3 +9390,54 @@ main > section[data-page] > .view-switch {
 #craftSubLabOrb .lab-orb-empty { text-align: center; color: var(--muted); padding: 16px; }
 #craftSubLabOrb .lab-orb-pager { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
 #craftSubLabOrb .lab-orb-page-info { font-size: 12px; color: var(--muted); }
+
+/* Cadiro Perandus & Fated Uniques (subview inside #groupRestored) */
+#panelCadiro .cf-status { display: inline-flex; align-items: center; margin-left: 8px; font-size: 11.5px; font-weight: 600; padding: 2px 9px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); vertical-align: middle; }
+#panelCadiro .cf-status.ok { color: var(--ok-hi); background: var(--ok-soft); border-color: var(--ok-border); }
+#panelCadiro .cf-status.warn { color: var(--accent-hi); background: var(--accent-soft); border-color: var(--accent-border); }
+#panelCadiro .cf-top-grid { align-items: start; }
+#panelCadiro .cf-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+#panelCadiro .cf-card-title { margin: 0; font-size: 14.5px; color: var(--accent); }
+#panelCadiro .cf-sub-head { font-size: 13px; font-weight: 600; color: var(--text); }
+#panelCadiro .cf-master-toggle { font-weight: 600; }
+#panelCadiro .cf-divider { height: 1px; background: var(--border); margin: 4px 0; }
+#panelCadiro .cf-num-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+#panelCadiro .cf-num-grid.is-muted { opacity: 0.58; }
+#panelCadiro .cf-cat-bar { display: flex; height: 8px; width: 100%; border-radius: var(--r-pill); overflow: hidden; background: var(--surface-2); border: 1px solid var(--border); }
+#panelCadiro .cf-seg-fated { background: var(--poe-unique); transition: width 0.15s ease; }
+#panelCadiro .cf-seg-regular { background: var(--accent); transition: width 0.15s ease; }
+#panelCadiro .cf-seg-currency { background: var(--info); transition: width 0.15s ease; }
+#panelCadiro .cf-cat-list { display: flex; flex-direction: column; gap: 8px; }
+#panelCadiro .cf-cat-row { display: grid; grid-template-columns: 1fr 110px 68px; gap: 8px; align-items: center; }
+#panelCadiro .cf-cat-row label { font-size: 12.5px; color: var(--text); }
+#panelCadiro .cf-pct-pill { display: inline-flex; justify-content: center; padding: 3px 7px; border-radius: var(--r-pill); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); }
+#panelCadiro .cf-pill-fated { border-color: var(--accent-border); color: var(--poe-unique); }
+#panelCadiro .cf-pill-regular { border-color: var(--accent-border); color: var(--accent-hi); }
+#panelCadiro .cf-pill-currency { border-color: var(--border-hi); color: var(--info); }
+#panelCadiro .cf-tiers-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+#panelCadiro .cf-table { width: 100%; border-collapse: collapse; }
+#panelCadiro .cf-table th, #panelCadiro .cf-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 12.5px; }
+#panelCadiro .cf-table thead th { position: sticky; top: 0; background: var(--surface-2); z-index: 1; text-align: left; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+#panelCadiro .cf-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#panelCadiro .cf-tier-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 30px; padding: 2px 6px; border-radius: var(--r-sm); font-size: 11.5px; font-weight: 700; background: var(--surface-2); border: 1px solid var(--border-hi); color: var(--accent-hi); }
+#panelCadiro .cf-tier-t0 { color: var(--poe-unique); border-color: var(--accent-border); background: var(--accent-soft); }
+#panelCadiro .cf-tier-t1 { color: var(--accent-hi); border-color: var(--accent-border); }
+#panelCadiro .cf-tier-input { width: 92px; }
+#panelCadiro .cf-gold-val { color: var(--accent-hi); font-weight: 600; }
+#panelCadiro .cf-fated-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+#panelCadiro .cf-warn-banner { padding: 9px 12px; border-radius: var(--r-md); background: var(--accent-soft); border: 1px solid var(--accent-border); color: var(--accent-hi); font-size: 12.5px; font-weight: 600; }
+#panelCadiro .cf-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+#panelCadiro .cf-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#panelCadiro .cf-search { flex: 1 1 240px; min-width: 190px; }
+#panelCadiro .cf-filter { min-width: 170px; }
+#panelCadiro .cf-bulk-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
+#panelCadiro .cf-fated-table-wrap { max-height: 460px; min-height: 0; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--r-md); }
+#panelCadiro .cf-item-name { font-weight: 600; color: var(--poe-unique); }
+#panelCadiro .cf-item-base { font-weight: 500; color: var(--text); }
+#panelCadiro .cf-item-meta { font-size: 11px; color: var(--muted); }
+#panelCadiro .cf-fated-w { width: 84px; }
+#panelCadiro .cf-fated-p { width: 124px; }
+#panelCadiro .cf-row-reset { margin-left: 6px; padding: 0 7px; }
+#panelCadiro .cf-row-off { opacity: 0.55; }
+#panelCadiro .cf-row-mod { background: var(--accent-soft); }
+#panelCadiro .cf-empty { text-align: center; color: var(--muted); padding: 18px; }
