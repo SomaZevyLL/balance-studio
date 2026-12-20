@@ -207,6 +207,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _deathRecap.Register(id);
 
         var moderationStore = new ModerationStore(mod.Log);
+        _lootHooks.BossLoot.Moderation = moderationStore;
+        // Apply chest quantity moderation after the single chest roll.
+        _labEnchantOrb = new LabEnchantOrbEngine(state, labEnchantCatalog, mod.Log) { Moderation = moderationStore };
+        mod.Lifetime.Own(_labEnchantOrb);
+        _labEnchantOrb.Register(id);
+
         _moderation = new ModerationService(moderationStore, access, _chatHub, _dropFeed, _deathRecap, _ladderService, mod.Log);
         mod.Lifetime.Own(_moderation);
         _moderation.Register(id);
@@ -214,10 +220,6 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _currencyExchange = new CurrencyExchangeEngine(state, currencyExchangeCatalog, mod.Log);
         mod.Lifetime.Own(_currencyExchange);
         _currencyExchange.Register(id);
-
-        _labEnchantOrb = new LabEnchantOrbEngine(state, labEnchantCatalog, mod.Log);
-        mod.Lifetime.Own(_labEnchantOrb);
-        _labEnchantOrb.Register(id);
 
         _cadiroFated = new CadiroFatedEngine(state, cadiroFatedCatalog, mod.Log);
         mod.Lifetime.Own(_cadiroFated);

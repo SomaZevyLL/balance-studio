@@ -131,7 +131,8 @@ public sealed class CadiroFatedEngine : IDisposable
         public byte AreaLevel;
         public List<CadiroOffer> Offers = [];
         internal readonly Dictionary<uint, CadiroGoldChest> ChestsById = [];
-        internal readonly Dictionary<Player, uint> NpcIdByPlayer = [];
+        internal sealed record Npc(uint Id);
+        internal readonly ConditionalWeakTable<Player, Npc> NpcIdByPlayer = new();
         internal readonly Dictionary<Player, PlayerWindow> OpenWindows = [];
         public bool Spawned;
     }
@@ -169,7 +170,7 @@ public sealed class CadiroFatedEngine : IDisposable
         _playerEnteredSub ??= GameEvents.PlayerEntered.Add(id, OnPlayerEntered);
         _npcTalkSub ??= GameEvents.NpcTalk.Add(id, OnNpcTalk);
         _npcClosingSub ??= GameEvents.NpcDialogueClosing.Add(id, OnDialogueClosing);
-        _playerLeavingSub ??= GameEvents.PlayerLeaving.Add(id, (p, _) => OnDialogueClosing(p));
+        _playerLeavingSub ??= GameEvents.PlayerLeaving.Add(id, (p, _) => OnLeaving(p));
         _playerDiedSub ??= GameEvents.PlayerDied.Add(id, (p, _) => OnDialogueClosing(p));
         _buyPacketSub ??= GameEvents.Packet(InstanceNpcs.BuyId).Add(id, OnBuyPacket);
         _ctrlBuyPacketSub ??= GameEvents.Packet(InstanceNpcs.CtrlBuyId).Add(id, OnCtrlBuyPacket);
@@ -244,9 +245,16 @@ public sealed class CadiroFatedEngine : IDisposable
             return FalseTask;
         bool isOurs;
         lock (st.Gate)
-            isOurs = st.NpcIdByPlayer.TryGetValue(player, out uint expected) && expected == npcId;
+            isOurs = st.NpcIdByPlayer.TryGetValue(player, out var expected) && expected.Id == npcId;
         if (!isOurs) return FalseTask;
         return OpenCadiroDialogueAsync(player, st, npcId);
+    }
+
+    internal Task OnLeaving(Player player)
+    {
+        if (player.Instance is { } instance && _instances.TryGetValue(instance, out var st))
+            lock (st.Gate) st.NpcIdByPlayer.Remove(player);
+        return OnDialogueClosing(player);
     }
 
     internal Task OnDialogueClosing(Player player)
@@ -349,13 +357,13 @@ public sealed class CadiroFatedEngine : IDisposable
         int cx, cy;
         lock (st.Gate)
         {
-            if (st.Offers.Count == 0 || st.NpcIdByPlayer.ContainsKey(player)) return;
+            if (st.Offers.Count == 0 || st.NpcIdByPlayer.TryGetValue(player, out _)) return;
             cx = st.CadiroX;
             cy = st.CadiroY;
         }
         if (Game.Npcs.Find(CadiroFatedCatalogBridge.CadiroNpcId) is not { Supported: true } npc) return;
         uint npcId = await Game.SpawnNpc(player, npc, cx, cy, 0f).ConfigureAwait(false);
-        lock (st.Gate) st.NpcIdByPlayer[player] = npcId;
+        lock (st.Gate) st.NpcIdByPlayer.AddOrUpdate(player, new(npcId));
     }
 
     async Task SpawnPerandusGuardsAsync(Player player, int cx, int cy, byte level, Random rng)
@@ -970,7 +978,7 @@ public sealed class CadiroFatedEngine : IDisposable
             st.CadiroY = at.Y;
             st.AreaLevel = level;
             st.Offers = offers;
-            st.NpcIdByPlayer[player] = npcId;
+            st.NpcIdByPlayer.AddOrUpdate(player, new(npcId));
             st.OpenWindows.Remove(player);
         }
 
@@ -1018,12 +1026,16 @@ public sealed class CadiroFatedEngine : IDisposable
         var at = player.Layout.Near(here);
         if (!player.Layout.WalkableFor(at.X, at.Y, 0)) at = here;
         var ground = new WorldItemObject(at.X, at.Y, item);
-        uint objId = instance.Ground.Add(ground, player, shared: false);
+        uint objId;
         using (DropFeedService.Suppress())
+            objId = instance.Ground.Add(ground, player, shared: false);
+        if (objId == 0)
         {
-            await Game.SendGroundItem(player, objId, ground, $"/bs_fated {chosen.Name}", justDropped: true)
-                .ConfigureAwait(false);
+            await TellAsync(player, "Не удалось выдать предмет. / Item delivery failed.").ConfigureAwait(false);
+            return;
         }
+        await Game.SendGroundItem(player, objId, ground, $"/bs_fated {chosen.Name}", justDropped: true)
+            .ConfigureAwait(false);
         await TellAsync(player, $"Выдан Fated-уник: {chosen.Name} (база: {chosen.BaseUniqueName}). / Dropped Fated Unique: {chosen.Name} (base: {chosen.BaseUniqueName}).")
             .ConfigureAwait(false);
     }

@@ -75,6 +75,12 @@ public sealed partial class WebEditorServer
         ["/api/access/reset"] = ("access", "reset"),
         ["/api/profiles/apply"] = ("presets", "preset_apply"),
         ["/api/presets/apply"] = ("presets", "preset_apply"),
+        ["/api/loot/fullstack/save"] = ("loot", "fullstack_save"),
+        ["/api/loot/fullstack/reset"] = ("loot", "fullstack_reset"),
+        ["/api/loot/anticlutter/save"] = ("loot", "anticlutter_save"),
+        ["/api/loot/anticlutter/reset"] = ("loot", "anticlutter_reset"),
+        ["/api/loot/smartid/save"] = ("loot", "smartid_save"),
+        ["/api/loot/smartid/reset"] = ("loot", "smartid_reset"),
         ["/api/presets/import"] = ("presets", "preset_import"),
     };
 
@@ -97,11 +103,6 @@ public sealed partial class WebEditorServer
         _monsterDifficultyEngine?.SyncAll();
         _campaignEngine?.SyncAll();
         _campaignEngine?.SyncFastCampaign();
-        _chatHub?.SyncFromState();
-        _dropFeed?.SyncFromState();
-        _deathRecap?.SyncFromState();
-        _currencyExchange?.SyncFromState();
-        _labEnchantOrb?.SyncFromState();
         if (_campaignEngine is not null)
             await _campaignEngine.RefreshOnlinePlayersAsync(progression: true).ConfigureAwait(false);
     }
@@ -140,9 +141,7 @@ public sealed partial class WebEditorServer
             bool prevPortalEnabled = _access.Current.PortalPortEnabled;
             int prevPortalPort = _access.Current.PortalPort;
 
-            var safety = _revisions.RecordSnapshot("system", "safety_before_restore", isSafety: true);
-            _revisions.RestoreFilesToDisk(target!);
-
+            var safety = _revisions.RestoreWithSafety(target!);
             await SyncBalanceAsync().ConfigureAwait(false);
 
             var curAcc = _access.Current;

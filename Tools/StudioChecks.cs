@@ -1231,6 +1231,9 @@ internal static class StudioChecks
                 DivinationCardsChecks(args[0], new UniqueCatalogBridge(StatDescriptionFormatter.Load()));
                 Console.WriteLine($"[OK] {_count - beforeWave} divination card checks passed.");
                 beforeWave = _count;
+                RewardReceiptChecks().GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} challenge receipt checks passed.");
+                beforeWave = _count;
                 AutoLevelGemsChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} AutoLevelGems checks passed.");
                 beforeWave = _count;
@@ -4660,7 +4663,21 @@ internal static class StudioChecks
         DropRoll Roll(uint id) => new(player, new MonsterInfo(boss.BossKey, "Shaper", 83, MonsterRarity.Unique, 1, 1) { ObjectId = id });
         using var hooks = new LootBalanceHooks(state, loot, unique, Console.WriteLine);
         var engine = hooks.BossLoot;
+        using var exciting = new ExcitingHooks(state, Console.WriteLine);
+        using var synthesis = new SynthesisEngine(state, null!, Console.WriteLine);
+        using var affixes = new AffixTierWindowEngine(state, Console.WriteLine);
         var empty = Roll(1);
+        void Neutral()
+        {
+            exciting.OnDrops(empty);
+            synthesis.OnDrops(empty);
+            affixes.OnDrops(empty);
+        }
+        for (int i = 0; i < 1000; i++) Neutral();
+        long bytesBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++) Neutral();
+        long bytes = GC.GetAllocatedBytesForCurrentThread() - bytesBefore;
+        Check(bytes == 0, $"Neutral Exciting, Synthesis and AffixTierWindow allocated {bytes} bytes");
         engine.OnDrops(empty);
         long start = GC.GetAllocatedBytesForCurrentThread();
         for (int i = 0; i < 10000; i++) engine.OnDrops(empty);
@@ -4675,9 +4692,9 @@ internal static class StudioChecks
             List<ItemDrops.Drop> list = [new(original, Program.Items.ByHash(original.TypeHash)!)];
             roll.ApplyTransforms(list);
             hooks.FilterBlocked(list, state.Current.Loot, DropContext.MonsterKill(MonsterRarity.Unique, true), ExcitingCatalogs.For(player), new Random(7));
-            Check(list.Count == 1 && unique.Catalog.NameOf(list[0].Item) == target && BossLootEngine.Owns(list[0].Item)
-                && hooks.OnGroundItemPreparing(player, list[0].Item).Rarity == ItemRarity.Unique, "Boss reroll bypasses unique weights");
+            Check(list.All(d => unique.Catalog.NameOf(d.Item) != target), "Explicit zero blocks forced unique");
         }
+        state.SetLootConfig(snap.Loot);
         var bonus = boss.Normal.Single(p => p.Group == "independent").Rows.First(x => x.ItemKind == "currency");
         List<ItemDrops.Drop> independent = [];
         foreach (double chance in new[] { 1d, 1d, 0d })
@@ -4716,8 +4733,14 @@ internal static class StudioChecks
         Check(engine.Pity.Snapshot() is [{ DryKills: 1 }, { DryKills: 1 }], "Duplicate and corpse guards");
         Peer(3);
         Check(Kill(5, preview: true).Count == 0 && engine.Pity.Snapshot().Length == 2, "Preview at threshold");
+        var sanctions = new ModerationStore(Console.WriteLine, "data/mods/pity-check.json");
+        engine.Moderation = sanctions;
+        sanctions.UpsertShadowBan("Boss1", 1, 1, 1, 1, true, false, "test", null);
+        Check(Kill(55).Count == 0 && engine.Pity.Snapshot() is [{ DryKills: 1 }, { DryKills: 1 }],
+            "Suppressed pity preserves the party streak");
+        sanctions.RemoveShadowBan("Boss1");
         var award = Kill(5);
-        Check(award.Count == 1 && unique.Catalog.NameOf(award[0].Item) == target && BossLootEngine.Owns(award[0].Item)
+        Check(award.Count == 1 && unique.Catalog.NameOf(award[0].Item) == target
             && engine.Pity.Snapshot().Length == 0 && Kill(5).Count == 0, "One party pity and reset");
         Kill(6);
         var natural = Roll(7);
@@ -4732,6 +4755,15 @@ internal static class StudioChecks
         using var reload = new BossPityStore(Console.WriteLine);
         Check(reload.Snapshot().Length == 3 && state.Version == version, "Separate pity persistence, no edits");
         reload.Reset(null);
+        foreach (var invalid in new[] { "   ", "null" })
+        {
+            File.WriteAllText(BossPityStore.FilePath, invalid);
+            using var damaged = new BossPityStore(_ => { });
+            damaged.Award([new("acc", "Standard", "boss", false, "item")], false);
+            Check(!damaged.Available && damaged.Snapshot().Length == 0 && File.ReadAllText(BossPityStore.FilePath) == invalid,
+                "Pity protects empty and null history");
+        }
+        File.WriteAllText(BossPityStore.FilePath, "[]");
         state.ResetAllLoot();
         Console.WriteLine("[OK] BossLootChecks, 0 B neutral, reroll, guards, persistence.");
     }
@@ -6724,6 +6756,26 @@ internal static class StudioChecks
                 Check(!svc.OnGroundItemClaiming(player, playerDroppedGround) && svc.QueryAdmin().Entries.Count == 0,
                     "PlayerDropped ground item is ignored by DropFeed");
 
+                var fatedCatalog = new CadiroFatedCatalogBridge(lootCatalog, items, new UniqueCatalog(items));
+                using (var fated = new CadiroFatedEngine(state, fatedCatalog, Console.WriteLine))
+                using (var observer = new PlayerTelemetryService(null!, Console.WriteLine))
+                {
+                    observer.Register("__bs_dropfeed_check__");
+                    long beforeUnique = observer.GetSnapshot("DropAcc")?.UniqueDrops ?? 0;
+                    bool sawSuppressed = false;
+                    using var observe = GameEvents.GroundItemClaiming.Add("__bs_dropfeed_check__", (_, ground) =>
+                    {
+                        if (ground.Item.Rarity == ItemRarity.Unique) sawSuppressed = DropFeedService.IsSuppressed;
+                        return false;
+                    });
+                    var delivery = fated.SpawnFatedUniqueAtPlayerAsync(player, fatedCatalog.FatedUniques[0].Name);
+                    Check(!DropFeedService.IsSuppressed, "Fated release on original thread before asynchronous continuation");
+                    await Task.Yield();
+                    await delivery;
+                    Check(sawSuppressed && !DropFeedService.IsSuppressed && svc.QueryAdmin().Entries.Count == 0
+                        && (observer.GetSnapshot("DropAcc")?.UniqueDrops ?? 0) == beforeUnique,
+                        "Fated drop excluded from feed and telemetry through real Ground.Add");
+                }
                 // Inside DropFeedSuppressionScope, spawns must be ignored.
                 using (DropFeedService.Suppress())
                 {
@@ -6821,6 +6873,19 @@ internal static class StudioChecks
 
                 // 2d. MaxHistoryEntries ring-buffer cap (50) + atomic save/reload + version increment + Clear.
                 shadowActive = false;
+                queuedChat.Clear();
+                svc.IsChatRestricted = _ => true;
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(divineBt)));
+                Check(queuedChat.Single().Filter is { } own && own(player) && !own(otherPlayer)
+                    && svc.QueryPortal().Entries.Any(x => x.Character == "Dark_Exile"),
+                    "Private announcements do not require hiding portal entries");
+                svc.IsChatRestricted = null;
+                svc.IsAccountShadowBanned = _ => throw new IOException();
+                Check(svc.QueryPortal().Entries.Count == 0 && svc.QueryAdmin().Entries.Count != 0, "Drop visibility fails closed");
+                svc.IsAccountShadowBanned = null;
+                long oldFeedVersion = svc.Version;
+                svc.ApplyConfig(state.Current.EffectiveDropFeed with { RevealUnidentifiedUniqueName = !state.Current.EffectiveDropFeed.RevealUnidentifiedUniqueName });
+                Check(svc.Version > oldFeedVersion && svc.QueryPortal(oldFeedVersion).Changed, "Reveal policy invalidates feed");
                 long verBeforeBulk = svc.Version;
                 for (int i = 0; i < 60; i++)
                     svc.OnGroundItemClaiming(otherPlayer, new WorldItemObject(1, 1, ItemCatalog.Create(divineBt)));
@@ -7161,6 +7226,12 @@ internal static class StudioChecks
 
                 // 2e. MaxHistoryEntries cap (50), atomic save/reload, Clear, idempotent double Dispose.
                 shadowActive = false;
+                svc.IsAccountShadowBanned = _ => throw new IOException();
+                Check(svc.QueryPortal().Entries.Count == 0 && svc.QueryAdmin().Entries.Count > 0, "Death visibility fails closed");
+                svc.IsAccountShadowBanned = null;
+                long oldDeathVersion = svc.Version;
+                svc.ApplyConfig(state.Current.EffectiveDeathRecap with { MaskAccountNames = !state.Current.EffectiveDeathRecap.MaskAccountNames });
+                Check(svc.Version > oldDeathVersion && svc.QueryPortal(oldDeathVersion).Changed, "Mask policy invalidates recap");
                 for (int i = 0; i < 55; i++)
                     await svc.OnPlayerDeath(new PlayerDiedContext(player, 0, i + 3, false, 0));
                 Check(svc.QueryAdmin().Entries.Count == 50, "Ring log enforces MaxHistoryEntries=50");
@@ -7236,13 +7307,37 @@ internal static class StudioChecks
             // 2. Active rules + 100% invisibility from CountActiveEdits, PatchNotes, RevisionHistoryService, Vanilla profile
             var state = new BalanceStudioState(_ => { });
             var access = new AccessControl(_ => { });
+            Check(emptyStore.Damaged && corruptStore.Damaged && nullStore.Damaged, "Invalid moderation stores are protected");
+            string damaged = File.ReadAllText(modFile);
+            try { nullStore.UpsertMute("x", "hard", "test", null); throw new Exception("damaged write"); }
+            catch (BalanceSaveException) { }
+            Check(damaged == File.ReadAllText(modFile) && !nullStore.HasActiveMutes, "Preserve invalid moderation source");
+            File.Delete(modFile);
             var store = new ModerationStore(_ => { }, modFile);
             store.UpsertBan("BadAcc", "::ffff:192.168.1.50", "RMT test", 60, "admin");
+            int notices = 0;
+            store.Changed += _ => notices++;
+            using (File.Open(modFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                try { store.UpsertMute("Denied", "hard", "test", null); throw new Exception("write succeeded"); }
+                catch (BalanceSaveException) { }
+            }
+            Check(notices == 0 && !store.HasActiveMutes && store.GetSnapshot().Mutes.Count == 0
+                && new ModerationStore(Console.WriteLine, modFile).HasActiveBans, "Failed replace never publishes moderation");
             store.UpsertMute("MuteAcc", "hard", "spam", 60);
             store.UpsertShadowBan("ShadowAcc", 0.15, 0.15, 0.15, 0.25, true, true, "bot", null);
             store.UpsertAccountBuff("BuffAcc", [new(Stat.BaseMaximumLife, 500), new(Stat.BaseMovementVelocityPlusPct, 20)], 2.0, 1.5, 1.5, "event");
 
             var neutralSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+            var english = new PatchNotes(false, "Standard", 1, webRoot);
+            english.Build(neutralSnap with { Challenges = BalanceStudioState.NormalizeChallenges(new()
+            {
+                Enabled = true, Challenges = [new() { Id = "testabc", TitleRu = "Испытание", TitleEn = "", Status = "active" }]
+            }) }, new());
+            Check(english.Text.Contains("testabc") && !english.Text.Any(c => c is >= (char)0x400 and <= (char)0x52f),
+                "English notes use ID for untranslated challenges");
+            var smartOnly = StudioSubsystemState.FromSnapshot(neutralSnap with { Loot = new() { SmartIdentify = new() { Enabled = true } } });
+            Check(smartOnly.SmartIdentify && !smartOnly.LootWeights, "Smart Identify has no weight conflict");
             Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0,
                 "Active moderation rules contribute 0 to CountActiveEdits");
 
@@ -7368,6 +7463,8 @@ internal static class StudioChecks
             _ = modSvc.OnChatModeration(new ChatMessageContext("MutedHero", "MutedAcc", TypedChannel.Global, 1, "seed", false, null));
 
             // PlayerIgnored matches BOTH account name and character name, and never self-ignores viewer
+            Check(modSvc.OnChatModeration(new ChatMessageContext("MutedAcc", "CleanAcc", TypedChannel.Global, 1, "hello", false, null))
+                == ChatMessageVerdict.AllowVerdict, "Known account wins over a matching muted account name");
             var viewerPlayer = new Player(layout, 2, 2);
             viewerPlayer.Character.Account = "ViewerAcc";
             var selfMutedPlayer = new Player(layout, 2, 2);
@@ -7548,12 +7645,48 @@ internal static class StudioChecks
                     Check(!badConfirm.Ok && File.Exists(legacyFile),
                         "DeleteCharacterAsync refuses deletion when confirmName mismatches");
 
-                    // Exact confirmName succeeds, writes JSON backup, moves legacy save, deletes DB row
+                    using (var timeoutSvc = new ModerationService(liveStore, access, null, null, null, null,
+                        Console.WriteLine, backupsDir, legacySavesDir, () => isoDb) { EndWait = TimeSpan.FromMilliseconds(300) })
+                    {
+                        var leaving = new Player(layout, 0, 9919);
+                        Program.DriveByServer(leaving, "del-session");
+                        leaving.Character.Name = "DoomedExile";
+                        leaving.Character.Account = "DelAcc";
+                        Program.InGame[leaving] = 0;
+                        try
+                        {
+                            var deleting = timeoutSvc.DeleteCharacterAsync("DelAcc", "DoomedExile", "DoomedExile");
+                            var reentry = new Player(layout, 0, 9918);
+                            reentry.Character.Name = "DoomedExile";
+                            Check(timeoutSvc.OnBeforeEnterMessages(reentry).Any(), "Entry denied during character deletion");
+                            Check(!(await deleting).Ok && File.Exists(legacyFile), "Timeout waiting for session save aborts deletion");
+                        }
+                        finally
+                        {
+                            leaving.Connection.Ended.TrySetResult();
+                            Program.InGame.TryRemove(leaving, out _);
+                        }
+                    }
+                    ExecIso("INSERT INTO character_saves (name, has_inventories, experience) VALUES ('DoomedExile',0,12345)");
+                    ExecIso("ALTER TABLE character_saves RENAME TO unreadable_saves");
+                    var blockedDel = await delSvc.DeleteCharacterAsync("DelAcc", "DoomedExile", "DoomedExile");
+                    Check(!blockedDel.Ok && File.Exists(legacyFile), "Unreadable character save aborts deletion");
+                    ExecIso("ALTER TABLE unreadable_saves RENAME TO character_saves");
+                    ExecIso("CREATE TRIGGER deny_delete BEFORE DELETE ON account_characters BEGIN SELECT RAISE(ABORT,'denied'); END");
+                    var failedDel = await delSvc.DeleteCharacterAsync("DelAcc", "DoomedExile", "DoomedExile");
+                    Check(!failedDel.Ok && File.Exists(failedDel.BackupPath), "Database failure preserves backup");
+                    ExecIso("DROP TRIGGER deny_delete");
                     var goodDel = await delSvc.DeleteCharacterAsync("DelAcc", "DoomedExile", "DoomedExile");
                     Check(goodDel.Ok && goodDel.LegacyMoved && !string.IsNullOrWhiteSpace(goodDel.BackupPath)
                         && File.Exists(goodDel.BackupPath) && !File.Exists(legacyFile),
                         $"DeleteCharacterAsync backs up JSON, moves legacy save, and deletes character (err={goodDel.Error})");
 
+                    var copyText = File.ReadAllText(goodDel.BackupPath);
+                    ModerationService.VerifyBackup(goodDel.BackupPath, Guid.Parse(delCharId), copyText);
+                    Check(failedDel.BackupPath != goodDel.BackupPath && File.Exists(failedDel.BackupPath)
+                        && copyText.Contains("12345"), "Distinct verified backups retain experience");
+                    try { ModerationService.VerifyBackup(goodDel.BackupPath, Guid.Empty, copyText); throw new Exception("guid mismatch"); }
+                    catch (InvalidDataException) { }
                     using var verifyCmd = (System.Data.Common.DbCommand)cmdMethod.Invoke(isoDb, ["SELECT count(*) FROM account_characters WHERE name = 'DoomedExile'", Array.Empty<(string, object)>()])!;
                     long remaining = Convert.ToInt64(verifyCmd.ExecuteScalar());
                     Check(remaining == 0, "Deleted character row removed atomically from account_characters");
@@ -7574,6 +7707,68 @@ internal static class StudioChecks
             else if (File.Exists(chatPath)) File.Delete(chatPath);
             try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
         }
+    }
+
+    static async Task RewardReceiptChecks()
+    {
+        var ldState = new BalanceStudioState(Console.WriteLine);
+        using var ldCos = new CosmeticsDropsEngine(ldState, "fixture/qol", Console.WriteLine);
+        using var telSvc = new PlayerTelemetryService(null!, Console.WriteLine);
+        var unique = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        object dbObj = typeof(Saves).GetProperty("Db")!.GetValue(null)!;
+        var cmdMethod = dbObj.GetType().GetMethod("Command", [typeof(string), typeof((string, object)[])])!;
+        void ExecSql(string sql)
+        {
+            using var cmd = (System.Data.Common.DbCommand)cmdMethod.Invoke(dbObj, [sql, Array.Empty<(string, object)>()])!;
+            cmd.ExecuteNonQuery();
+        }
+        var originalChallenges = ldState.Current.Challenges;
+        ldState.SetChallengesConfig(new()
+        {
+            Enabled = true, ActiveRotation = "test", AnnounceGlobally = false,
+            Challenges = [new() { Id = "receipt", ConditionType = "manual", Status = "active",
+                Rewards = [new() { Type = "gold", Amount = 17 }] }]
+        });
+        var claimant = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+        {
+            Instance = new(), LeagueModule = new LeagueRuntime(
+                new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string>())
+        };
+        Program.DriveByServer(claimant, "rewards", new ServerDriven(EarnsProgress: true));
+        claimant.Character.Account = "DualAcc";
+        claimant.Character.Name = "PlayedHero";
+        claimant.Character.League = "Standard";
+        claimant.Connection.PlayerSent = true;
+        uint Gold() => Game.PersonalStashOf(claimant).Gold;
+        uint initialGold = Gold();
+        using (var rewards = new ChallengesEngine(ldState, telSvc, ldCos, unique, Console.WriteLine))
+        {
+            Check(rewards.AdminSetChallengeState("DualAcc", "receipt", true), "Prepare gold claim");
+            Check(rewards.ComputeCompletionPercentages(ldState.Current.Challenges, ["Visible"])["receipt"] == 0,
+                "Hidden completion excluded from public percentages");
+            ExecSql("CREATE TRIGGER deny_receipt BEFORE INSERT ON stash_module_data BEGIN SELECT RAISE(ABORT,'deny receipt'); END");
+            bool rejected = false;
+            try { await rewards.ClaimRewardsAsync(claimant); }
+            catch (Exception ex) when (ex.ToString().Contains("deny receipt")) { rejected = true; }
+            ExecSql("DROP TRIGGER deny_receipt");
+            Check(rejected && Gold() == initialGold && !rewards.GetAccountSaveCopy("DualAcc").Challenges["receipt"].Claimed,
+                "Database rollback reverses reward and receipt");
+            using (File.Open(ChallengesEngine.ProgressFilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                var message = await rewards.ClaimRewardsAsync(claimant);
+                Check(!message.Contains("Получено наград: 1") && Gold() == initialGold + 17,
+                    "Committed grant with rejected JSON is not reported as fully saved");
+                using var restart = new ChallengesEngine(ldState, telSvc, ldCos, unique, Console.WriteLine);
+                await restart.ClaimRewardsAsync(claimant);
+                Check(Gold() == initialGold + 17, "Restart with unwritable progress cannot duplicate gold");
+            }
+            using var recovered = new ChallengesEngine(ldState, telSvc, ldCos, unique, Console.WriteLine);
+            await recovered.ClaimRewardsAsync(claimant);
+            Check(Gold() == initialGold + 17 && recovered.GetAccountSaveCopy("DualAcc").Challenges["receipt"].Claimed,
+                "After restart the receipt repairs progress without a second reward");
+            await rewards.ClaimRewardsAsync(claimant);
+        }
+        ldState.SetChallengesConfig(originalChallenges);
     }
 
     static async Task AutoLevelGemsChecks(string repoRoot)
@@ -7656,8 +7851,8 @@ internal static class StudioChecks
                 return req2 > 1 && req2 <= 20;
             })
             .ToList();
-        var primary = gemCandidates.FirstOrDefault(x => string.Equals(x.Base.Name, "Fireball", StringComparison.OrdinalIgnoreCase));
-        if (primary.Base is null) primary = gemCandidates[0];
+        var primary = gemCandidates.First(x => Program.Skills.PlayerLevelReq(x.Type.Variant(0).Effect, 2) >= 12
+            && x.Type.StrengthPercent + x.Type.DexterityPercent + x.Type.IntelligencePercent >= 90);
         var highReq = gemCandidates
             .Where(x => !ReferenceEquals(x.Base, primary.Base) && x.Type.Thresholds.Count >= 10)
             .Select(x => (x.Base, x.Type, Req: Program.Skills.PlayerLevelReq(x.Type.Variant(0).Effect, 10)))
@@ -7766,17 +7961,29 @@ internal static class StudioChecks
             Check(engine.ScanCount == 2 && engine.LevelUpAttempts == 0,
                 $"InventoryChanged invalidates skip-cache and triggers re-scan (scans={engine.ScanCount})");
 
+            SourceRevisionClock.Bump();
+            await GameEvents.RunKill(dummyKill);
+            await engine.TickAsync(player, 4.8);
+            Check(engine.ScanCount == 3 && engine.LevelUpAttempts == 0, "Stat source revision invalidates blocked gem cache");
             // 2c. Player level-up invalidates cache; throttle blocks +0.2s tick; +1.0s tick executes real Game.LevelUpAllGems.
             int meetLevel = hasHighReqGem ? Math.Max(20, highReq.Req - 5) : 25;
             player.Character.Experience = CharacterStats.ExperienceFor(meetLevel);
-            player.Pools = player.Pools with { Level = meetLevel, Strength = 200, Dexterity = 200, Intelligence = 200 };
+            player.Pools = player.Pools with { Level = meetLevel, Strength = 0, Dexterity = 0, Intelligence = 0 };
             await GameEvents.RunPlayerLevelUp(player, meetLevel);
 
-            await engine.TickAsync(player, 4.1);
+            await engine.TickAsync(player, 5.0);
             Check(engine.LevelUpAttempts == 0,
                 "0.75s throttle skips check at +0.2s after previous scan");
 
-            await engine.TickAsync(player, 4.9);
+            await engine.TickAsync(player, 5.8);
+            Check(engine.LevelUpAttempts == 0 && Game.NextGemLevel(player, gemUnlocked, out _) == null,
+                "Level met but gem still blocked by attributes");
+            using var bonus = GameEvents.RequirementAttribute.Add(owner, (subject, _, _) =>
+                ReferenceEquals(subject, player) ? 200 : null);
+            await GameEvents.RunKill(dummyKill);
+            await engine.TickAsync(player, 6.8);
+            Check(player.Pools.Level == meetLevel && engine.LevelUpAttempts == 1,
+                "Stat bonus unlocks real gem without level, passive count or inventory change");
             Check(engineLogs.Count == 0,
                 $"AutoLevelGemsEngine logged unexpected error(s): {string.Join(" | ", engineLogs)}");
             Check(engine.LevelUpAttempts == 1,
@@ -7797,12 +8004,13 @@ internal static class StudioChecks
             }
 
             // 2d. Subsequent ticks do not spam LevelUpAllGems again.
-            await engine.TickAsync(player, 5.9);
+            await engine.TickAsync(player, 7.9);
             await GameEvents.RunKill(dummyKill);
-            await engine.TickAsync(player, 6.9);
+            await engine.TickAsync(player, 8.9);
             Check(engine.LevelUpAttempts == 1,
                 $"No repeat LevelUpAllGems calls after leveling completes (attempts={engine.LevelUpAttempts})");
 
+            bonus.Dispose();
             // 2e. Idempotent Dispose cleans up all GameEvent owners.
             engine.Dispose();
             engine.Dispose();
@@ -8528,6 +8736,60 @@ internal static class StudioChecks
         revUnit.RestoreFilesToDisk(loadedRev!);
         Check(Math.Abs(unitState.Current.Loot.Global.Quantity - 6.0) < 1e-6, "Revision files restored into state");
         Check(unitAccess.Current.HasPassword && unitAccess.VerifyPassword("Secret123!"), "Revision restore never erases admin password hash");
+        var accessPath = AccessControl.AccessFilePath;
+        var session = unitAccess.CreateSession();
+        using (File.Open(accessPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            try { unitAccess.SetPassword("failed"); throw new Exception("password replaced"); } catch (BalanceSaveException) { }
+            try { unitAccess.ResetToDefaults(false); throw new Exception("reset succeeded"); } catch (BalanceSaveException) { }
+        }
+        Check(unitAccess.ValidateSession(session) && unitAccess.VerifyPassword("Secret123!")
+            && new AccessControl(Console.WriteLine).VerifyPassword("Secret123!"), "Password and session survive denied replace");
+        var accessRaw = File.ReadAllText(accessPath);
+        File.WriteAllText(accessPath, """{"passwordHash":"secret-marker","passwordSalt":"salt-marker","portalPort":[]}""");
+        try { revUnit.RecordSnapshot("access", "bad"); throw new Exception("invalid access accepted"); } catch (JsonException) { }
+        File.WriteAllText(accessPath, accessRaw);
+        Check(Directory.GetFiles(revUnitDir).All(f => !File.ReadAllText(f).Contains("passwordHash", StringComparison.OrdinalIgnoreCase)
+            && !File.ReadAllText(f).Contains("passwordSalt", StringComparison.OrdinalIgnoreCase)), "History contains no access secrets");
+        string cadiroPath = BalanceStudioState.CadiroFatedFilePath;
+        File.WriteAllText(cadiroPath, "{}");
+        var legacy = new ConfigRevisionRecord { Files = new() { ["loot"] = loadedRev!.Files["loot"] } };
+        revUnit.RestoreWithSafety(legacy);
+        Check(File.Exists(cadiroPath), "Legacy missing key leaves Cadiro intact");
+        unitState.SetLootConfig(new() { Global = new() { Quantity = 3 } });
+        legacy.Files["cadiro"] = null;
+        using (File.Open(cadiroPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            try { revUnit.RestoreWithSafety(legacy); throw new Exception("partial restore"); } catch (BalanceSaveException) { }
+        }
+        Check(unitState.Current.Loot.Global.Quantity == 3 && new BalanceStudioState(Console.WriteLine).Current.Loot.Global.Quantity == 3,
+            "Late restore failure rolls back disk and memory");
+        revUnit.RestoreWithSafety(legacy);
+        Check(!File.Exists(cadiroPath), "Explicit null removes only named section");
+        var batches = new PresetManager(unitState, null!, null!, null!, null!, null!, null!, null!, Console.WriteLine);
+        string craftPath = BalanceStudioState.CraftingFilePath;
+        if (!File.Exists(craftPath)) File.WriteAllText(craftPath, "{}");
+        var beforeBatch = unitState.Current;
+        var beforeLoot = File.ReadAllText(BalanceStudioState.LootFilePath);
+        using (File.Open(craftPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            try
+            {
+                await batches.ApplyPayloadAsync("all", new() { Loot = new() { Global = new() { Quantity = 7 } },
+                    Crafting = new() { ClassicHarvest = new() { Enabled = true } } });
+                throw new Exception("Batch unexpectedly succeeded");
+            }
+            catch (BalanceSaveException) { }
+        }
+        Check(ReferenceEquals(unitState.Current, beforeBatch) && File.ReadAllText(BalanceStudioState.LootFilePath) == beforeLoot,
+            "Preset failure on later section rolls back disk without publishing a partial snapshot");
+        int refreshCount = 0;
+        unitState.ConvenienceChanged += () => refreshCount++;
+        await batches.ApplyPayloadAsync("campaign", new() { Qol = new() { AutoLevelGems = true } });
+        Check(refreshCount == 1 && unitState.Current.EffectiveConvenience.AutoLevelGems,
+            "QoL preset sends one refresh");
+        revUnit.RestoreWithSafety(loadedRev!);
+        Check(refreshCount == 2, "Revision sends one QoL refresh");
         Directory.Delete(revUnitDir, recursive: true);
 
         // 2. AccessConfig & Permission checks for /bs_respec and /bs_respec_atlas + PatchNotes
@@ -8612,7 +8874,7 @@ internal static class StudioChecks
 
             var ldState = new BalanceStudioState(Console.WriteLine);
             using var ldCos = new CosmeticsDropsEngine(ldState, "fixture/qol", Console.WriteLine);
-            var ldChal = new ChallengesEngine(ldState, telSvc, ldCos, unique, Console.WriteLine);
+            using var ldChal = new ChallengesEngine(ldState, telSvc, ldCos, unique, Console.WriteLine);
             var ldSnaps = new BuildSnapshotService(unique.Formatter, Console.WriteLine);
             using var ldSvc = new LadderService(ldState, null!, telSvc, ldChal, ldSnaps, Console.WriteLine);
             Check(ldSvc.BuilderTargets().Where(t => t.Account == "DualAcc").Select(t => t.Name).Order()
@@ -8640,6 +8902,11 @@ internal static class StudioChecks
                 && !ldSnaps.HasCharacterSnapshot("batch", "FreshAlt"),
                 "Batched rest snapshots read fresh levels only for departing characters");
             ldSnaps.DeleteGroup("batch");
+            var captures = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ =>
+                Task.Run(() => ldSvc.CaptureManualSnapshotNow("same label", null))));
+            Check(captures[0].GroupId != captures[1].GroupId && captures.All(c => c.SavedCount > 0),
+                "Parallel manual snapshots have distinct groups");
+            foreach (var cap in captures) ldSnaps.DeleteGroup(cap.GroupId);
             ldState.SetLadderConfig(ladderCfg);
             ExecSql("UPDATE account_characters SET level = 88 WHERE name = 'PlayedHero'");
             ldSnaps.SaveGroupSnapshots("g_one", "HeroSnap", "HeroSnap", "manual", null, "", [LadderService.ToMetaInput(heroPre)], 10);
@@ -8746,6 +9013,34 @@ internal static class StudioChecks
             _ => null
         };
         using var qolServer = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(QolArg).ToArray());
+
+        if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+        {
+            static int LoopbackPort()
+            {
+                using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                probe.Start();
+                return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+            }
+            int adminPort = LoopbackPort(), guestPort = LoopbackPort();
+            while (guestPort == adminPort) guestPort = LoopbackPort();
+            using var listeners = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(p =>
+                p.Name == "port" ? adminPort : QolArg(p)).ToArray());
+            listeners.ApplyListenerMode(false, true, guestPort);
+            using var live = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(15) };
+            string adminUrl = $"http://localhost:{adminPort}/api/";
+            string guestUrl = $"http://localhost:{guestPort}/api/";
+            using var adminGet = await live.GetAsync(adminUrl + "auth/status");
+            Check(adminGet.IsSuccessStatusCode && JsonSerializer.Deserialize<JsonElement>(await adminGet.Content.ReadAsStringAsync())
+                .GetProperty("ok").GetBoolean(), "Admin listener status contract");
+            using var forbidden = await live.PostAsync(guestUrl + "loot/smartid/reset", new StringContent("{}"));
+            Check((int)forbidden.StatusCode == 403, "Guest listener refuses writes");
+            using var checkBuild = await live.PostAsync(guestUrl + "core-status/check-build", new StringContent("Spark"));
+            Check((int)checkBuild.StatusCode == 200, "Public build calculation remains enabled");
+            using var oversized = await live.PostAsync(adminUrl + "auth/login", new ByteArrayContent(new byte[8388609]));
+            Check((int)oversized.StatusCode == 413, "Admin JSON byte ceiling");
+            Console.WriteLine("[OK] Both production listeners, byte ceiling, public calculation and guest write rejection.");
+        }
 
         // Build deterministic PoB export code & Ladder fixtures for Chrome checks
         var sampleBuild = new BuildSnapshot(
@@ -9149,6 +9444,40 @@ internal static class StudioChecks
             Check(revRestArr.Length == 3 && revRestArr[0].GetProperty("isSafety").GetBoolean() && revRestArr[0].GetProperty("reason").GetString() == "safety_before_restore",
                 "HTTP restore creates safety revision at index 0");
 
+            async Task<JsonElement> SendConfig(string route, string body, int expected = 200)
+            {
+                using var response = await http.PostAsync($"http://127.0.0.2:{qPort}/api/{route}",
+                    new System.Net.Http.StringContent(body, System.Text.Encoding.UTF8, "application/json"));
+                string text = await response.Content.ReadAsStringAsync();
+                Check((int)response.StatusCode == expected, $"{route} returned {response.StatusCode}");
+                var result = JsonSerializer.Deserialize<JsonElement>(text);
+                Check(result.GetProperty("ok").GetBoolean() == (expected == 200), route + " ok flag");
+                return result;
+            }
+            foreach (var scope in new[] { "gamba", "crafting", "campaign", "cadiro" })
+            {
+                var saved = await SendConfig("presets/save", JsonSerializer.Serialize(new { scope, name = scope }));
+                string? id = saved.GetProperty("preset").GetProperty("id").GetString();
+                string export = await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/presets/export?id={id}");
+                await SendConfig("presets/import", export);
+                Check(qolServer.Revisions.ListSummaries().Count == 3, "Library import leaves history alone");
+            }
+            foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
+                foreach (string action in new[] { "save", "reset" })
+                {
+                    await SendConfig($"loot/{section}/{action}", "{}");
+                    Check(qolServer.Revisions.ListSummaries()[0].Reason == section + "_" + action, "Dedicated loot revision");
+                }
+            using (File.Open(AccessControl.AccessFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read))
+                await SendConfig("access/password", """{"newPassword":"denied"}""", 500);
+            qolModStore.RecordAudit("test", "fixture", "");
+            using (File.Open(qolModFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+                await SendConfig("moderation/shadow-ban", """{"account":"Denied"}""", 500);
+            Check(!qolModStore.HasActiveShadowBans && !qolAccess.Current.HasPassword, "HTTP replacement failures preserve effective rules");
+            int cachedAccounts = qolCosmetics.CachedAccounts;
+            foreach (var suffix in new[] { "", "&view=collection" })
+                await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/cosmetics/tracker?account=NoSuchAccount{suffix}");
+            Check(qolCosmetics.CachedAccounts == cachedAccounts, "Guest tracker cannot create cosmetic profiles");
             // 6b. Live HTTP tests: AutoLevelGems round-trip on 7075, read-only reflection & 403 on 7076.
             using (var qolPostResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/qol/config",
                 new System.Net.Http.StringContent("""{"autoLevelGems":true}""", System.Text.Encoding.UTF8, "application/json")))
@@ -10190,7 +10519,18 @@ internal static class StudioChecks
                     Check(FirstSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId) == "core_reloaded_module",
                         "Simulated hot-reload displaced Balance Studio from index 0");
 
-                    engine.EnsurePromotedIfNeeded();
+                    var extra = new IDisposable[32];
+                    Parallel.For(0, extra.Length, i =>
+                    {
+                        extra[i] = evPlace.Add("parallel-" + i, (_, _) => Task.FromResult(false));
+                        engine.EnsurePromotedIfNeeded();
+                    });
+                    for (int i = 0; i < extra.Length; i++)
+                    {
+                        Check(HasSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId,
+                            "parallel-" + i), "Concurrent subscriber remains registered");
+                        extra[i].Dispose();
+                    }
                     Check(FirstSubscriberOwner(GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.PlaceOrderId) == modOwner,
                         "Hot-reload revision guard re-promotes Balance Studio back to index 0");
                 }
@@ -10287,7 +10627,23 @@ internal static class StudioChecks
                 Check(!await engine.OnPlaceOrderPacket(null!, MakePlacePacket(chaos.Hash, divine.Hash, 50, 1))
                     && !await engine.OnPlaceOrderPacket(null!, MakePlacePacket(chaos.Hash, divine.Hash, 40, 1))
                     && sentPackets.Count == 0,
-                    "0x2ea within limits passes through (false) to CurrencyExchangeModule");
+                    "Invalid session cannot consume order quota");
+                Check(engine.GetDailyOrderCount(currentAccount) == 0, "No accepted orders on invalid session");
+                var orderPlayer = new Player(new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []), 0, 2)
+                {
+                    Instance = new(),
+                    LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                        new HashSet<string> { modOwner })
+                };
+                Program.DriveByServer(orderPlayer, "order-check");
+                orderPlayer.Character.Name = "OrderCheck";
+                orderPlayer.Character.Account = currentAccount;
+                orderPlayer.Character.League = "Standard";
+                Check(await engine.OnPlaceOrderPacket(orderPlayer, MakePlacePacket(chaos.Hash, divine.Hash, 30, 1))
+                    && engine.GetDailyOrderCount(currentAccount) == 0, "Unchanged order book releases reserved quota");
+                var day = DateOnly.FromDateTime(fakeNow);
+                Check(engine.TryReserve(currentAccount, day, 2, out _) && engine.TryReserve(currentAccount, day, 2, out _),
+                    "Reserve two slots for competing orders");
                 Check(await engine.OnPlaceOrderPacket(null!, MakePlacePacket(chaos.Hash, divine.Hash, 10, 1))
                     && sentPackets.Count == 1
                     && ReadErrorResponse(sentPackets[0]) == GameServer.Core.Protocol.Instance.InstanceCurrencyExchange.ErrorTooManyOrders
@@ -11127,11 +11483,17 @@ internal static class StudioChecks
             GameEvents.RunChestDrops(player, "chest", "Metadata/Chests/Labyrinth/LabyrinthCurrency1", labChestDrops);
             Check(labChestDrops.Count == 1, "Lab chest hook does not duplicate orb already present in drops");
 
-            // DropPoolOverlays registered when enabled+chests and removed on disable/dispose.
-            Check(DropPoolOverlays.Default.Snapshot.Any(e => e.Owner == owner && e.Entry.ItemId == LabEnchantCatalogBridge.OrbBaseTypeId),
-                "DropPoolOverlays registers Izaro treasure container overlay when DropFromLabChests is enabled");
+            Check(!DropPoolOverlays.Default.Snapshot.Any(e => e.Owner == owner && e.Entry.ItemId == LabEnchantCatalogBridge.OrbBaseTypeId),
+                "ChestDrops owns the only orb roll including chamber chests");
 
             // 8. PatchNotes RU/EN (0 Cyrillic in EN), CountActiveEdits, StudioSubsystemState, Revision rollback.
+            var labRules = new ModerationStore(Console.WriteLine, "data/mods/lab-check.json");
+            engine.Moderation = labRules;
+            labRules.UpsertShadowBan(player.Character.Account!, 0, 1, 1, 1, false, false, "test", null);
+            labChestDrops.Clear();
+            GameEvents.RunChestDrops(player, "chest", "Metadata/Chests/Labyrinth/LabyrinthCurrency1", labChestDrops);
+            Check(labChestDrops.Count == 0, "Zero quantity excludes guaranteed Lab Orb");
+            engine.Moderation = null;
             var activeSnap = vanillaSnap with { LabEnchantOrb = enabledCfg with { AllowCorrupted = true, EquippedSkillBiasMultiplier = 10.0, GlobalDropChancePct = 2.5 } };
             Check(RevisionHistoryService.CountActiveEdits(activeSnap, new AccessConfig()) == 1
                 && StudioSubsystemState.FromSnapshot(activeSnap).LabEnchantOrb
@@ -11206,7 +11568,7 @@ internal static class StudioChecks
                 {
                     using var req = new HttpRequestMessage(method, baseUrl + rel.TrimStart('/'));
                     if (body is not null)
-                        req.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+                        req.Content = new System.Net.Http.StringContent(body, System.Text.Encoding.UTF8, "application/json");
                     var respTask = http.SendAsync(req);
                     var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
                     await webSrv.CheckRequest(ctx, guest);
@@ -11597,7 +11959,7 @@ internal static class StudioChecks
                 {
                     using var req = new HttpRequestMessage(method, baseUrl + rel.TrimStart('/'));
                     if (body is not null)
-                        req.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+                        req.Content = new System.Net.Http.StringContent(body, System.Text.Encoding.UTF8, "application/json");
                     var respTask = http.SendAsync(req);
                     var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
                     await webSrv.CheckRequest(ctx, guest);

@@ -28,13 +28,7 @@ internal sealed class ItemBuilder(UniqueCatalogBridge uniques, Action<string> lo
         }
     }
 
-    static void Write(Library library)
-    {
-        Directory.CreateDirectory("data/mods");
-        string tmp = FileName + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(library));
-        File.Move(tmp, FileName, true);
-    }
+    void Write(Library library) => BalanceJsonFile.Write(FileName, library, JsonSerializerOptions.Default, log);
 
     internal Blueprint[] Edit(Guid id, string? label, Design? design)
     {
@@ -187,8 +181,8 @@ internal sealed class ItemBuilder(UniqueCatalogBridge uniques, Action<string> lo
     {
         // Nested Atomically joins the caller. A return from it would not imply a commit.
         // The script host does not reference GameServer.Storage directly.
-        object db = typeof(Saves).GetProperty("Db")!.GetValue(null)!;
-        if ((bool)db.GetType().GetProperty("InAtomic")!.GetValue(db)!) return "queued";
+        object? db = typeof(Saves).GetProperty("Db")?.GetValue(null);
+        if (db?.GetType().GetProperty("InAtomic")?.GetValue(db) is not false) return "queued";
 
         var ticket = Read().Pending.FirstOrDefault(t => (id == null || t.Id == id) && Matches(player, t));
         if (ticket is null) return id == null ? "empty" : "queued";

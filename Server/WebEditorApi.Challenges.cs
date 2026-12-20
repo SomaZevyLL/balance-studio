@@ -339,7 +339,7 @@ public sealed partial class WebEditorServer
 
         var snap = !string.IsNullOrEmpty(selectedAccount) ? _telemetryService.GetSnapshot(selectedAccount) : null;
         var save = !string.IsNullOrEmpty(selectedAccount) ? _challengesEngine.GetAccountSaveCopy(selectedAccount) : null;
-        var rates = _challengesEngine.ComputeCompletionPercentages(cfg);
+        var rates = _challengesEngine.ComputeCompletionPercentages(cfg, accounts);
 
         var activeChallenges = visibleChallenges.Where(c => c.Status == "active").ToList();
         int totalActive = activeChallenges.Count;

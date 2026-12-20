@@ -38,7 +38,7 @@ public sealed partial class WebEditorServer
 
         using var reader = new StreamReader(ctx.Request.InputStream);
         var buffer = new char[8193];
-        int length = await reader.ReadBlockAsync(buffer.AsMemory()).ConfigureAwait(false);
+        int length = await reader.ReadBlockAsync(buffer.AsMemory(), RequestToken.Value).ConfigureAwait(false);
         if (length == buffer.Length)
         {
             await WriteJsonAsync(ctx, 413, new { Code = "too_large" }).ConfigureAwait(false);

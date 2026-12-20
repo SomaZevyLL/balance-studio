@@ -12,6 +12,10 @@ internal sealed record AdminChangeItem(string Tab, string View, string Subtab, s
 
 internal sealed class PatchNotes(bool ru, string league, long revision, string webRoot)
 {
+    internal static string EnglishLabel(string? text, string fallback) =>
+        !string.IsNullOrWhiteSpace(text) && !text.Any(c => c is >= (char)0x400 and <= (char)0x52f)
+            ? text : fallback.Any(c => c is >= (char)0x400 and <= (char)0x52f) ? "Challenge" : fallback;
+
     public string Title => $"{league} · {L("Патчноут", "Patch Notes")} v{revision}";
     public string League => league;
     public long Revision => revision;
@@ -688,7 +692,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         {
             string title = ru
                 ? (string.IsNullOrWhiteSpace(ch.TitleRu) ? ch.TitleEn : ch.TitleRu)
-                : (string.IsNullOrWhiteSpace(ch.TitleEn) ? ch.TitleRu : ch.TitleEn);
+                : EnglishLabel(ch.TitleEn, ch.Id);
             if (string.IsNullOrWhiteSpace(title)) title = ch.Id;
             string cond = FormatChallengeCondition(ch);
             string rew = FormatChallengeRewards(ch.Rewards);
@@ -701,7 +705,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         {
             string title = ru
                 ? (string.IsNullOrWhiteSpace(ms.TitleRu) ? ms.TitleEn : ms.TitleRu)
-                : (string.IsNullOrWhiteSpace(ms.TitleEn) ? ms.TitleRu : ms.TitleEn);
+                : EnglishLabel(ms.TitleEn, ms.Id);
             if (string.IsNullOrWhiteSpace(title)) title = ms.Id;
             string metric = string.Equals(ms.Metric, "points", StringComparison.OrdinalIgnoreCase)
                 ? L($"{Number(ms.Threshold)} очк.", $"{Number(ms.Threshold)} pts")
@@ -1640,7 +1644,7 @@ public sealed partial class WebEditorServer
     Task WriteAdminChangesAsync(HttpListenerContext ctx, bool ru)
     {
         var access = _access.Current;
-        var notes = new PatchNotes(ru, string.IsNullOrWhiteSpace(access.PortalTitle) ? "LocalExile" : access.PortalTitle, _state.Version, _webRoot);
+        var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), _state.Version, _webRoot);
         var payload = notes.BuildAdminChanges(_state.Current, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
         return WriteJsonAsync(ctx, 200, payload);
     }
@@ -1658,7 +1662,7 @@ public sealed partial class WebEditorServer
             if (patchCache.TryGetValue(ru, out var hit) && ReferenceEquals(state, hit.State)
                 && ReferenceEquals(access, hit.Access) && hit.External == external && hit.Notes.Revision == revision)
                 return hit.Notes;
-            var notes = new PatchNotes(ru, string.IsNullOrWhiteSpace(access.PortalTitle) ? "LocalExile" : access.PortalTitle, revision, _webRoot);
+            var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), revision, _webRoot);
             notes.Build(state, access, _catalog, _uniqueCatalog, _lootCatalog, _idolCatalog);
             patchCache[ru] = (state, access, external, notes);
             return notes;

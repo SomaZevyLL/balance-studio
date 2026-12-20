@@ -222,7 +222,7 @@ public sealed class BuildSnapshotService
     readonly object _indexLock = new();
     readonly object _wordsLock = new();
     readonly ConcurrentDictionary<string, (DateTimeOffset CapturedAt, BuildSnapshot Build)> _liveCache = new(StringComparer.OrdinalIgnoreCase);
-    readonly ConcurrentDictionary<string, string> _mainSkillCache = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<string, (DateTimeOffset CapturedAt, (string Account, string Skill) Value)> _mainSkillCache = new(StringComparer.OrdinalIgnoreCase);
 
     Dictionary<uint, string>? _wordsByHash;
     SnapshotIndex _index = new();
@@ -232,14 +232,47 @@ public sealed class BuildSnapshotService
         _formatter = formatter;
         _log = log;
         LoadIndex();
-        SeedMainSkillsFromIndex();
     }
 
-    public string? TryGetCachedMainSkill(string charName) =>
-        _mainSkillCache.TryGetValue(charName, out var skill) && !string.IsNullOrEmpty(skill) ? skill : null;
+    const int CacheLimit = 512;
+    long _nextSweep;
+    static readonly TimeSpan SkillTtl = TimeSpan.FromMinutes(10);
+
+    void TrimCaches()
+    {
+        long now = Environment.TickCount64;
+        long due = Volatile.Read(ref _nextSweep);
+        if (now < due && _liveCache.Count < CacheLimit && _mainSkillCache.Count < CacheLimit) return;
+        if (Interlocked.CompareExchange(ref _nextSweep, now + 15000, due) != due) return;
+        Trim(_liveCache, LiveCacheTtl);
+        Trim(_mainSkillCache, SkillTtl);
+
+        static void Trim<T>(ConcurrentDictionary<string, (DateTimeOffset CapturedAt, T Value)> cache, TimeSpan ttl)
+        {
+            var cutoff = DateTimeOffset.UtcNow - ttl;
+            int excess = cache.Count - CacheLimit + 1;
+            foreach (var row in cache.OrderBy(x => x.Value.CapturedAt))
+            {
+                if (excess <= 0 && row.Value.CapturedAt > cutoff) break;
+                if (cache.TryRemove(row)) excess--;
+            }
+        }
+    }
+
+    internal void Forget(string name)
+    {
+        _liveCache.TryRemove(name, out _);
+        _mainSkillCache.TryRemove(name, out _);
+    }
+
+    public string? TryGetCachedMainSkill(string charName, string account) =>
+        _mainSkillCache.TryGetValue(charName, out var row)
+            && row.Value.Account.Equals(account, StringComparison.OrdinalIgnoreCase)
+            && DateTimeOffset.UtcNow - row.CapturedAt < SkillTtl ? row.Value.Skill : null;
 
     public BuildSnapshot? GetLiveBuildCached(CharacterMetaInput meta, bool forceRefresh = false)
     {
+        TrimCaches();
         if (!forceRefresh
             && _liveCache.TryGetValue(meta.Name, out var cached)
             && meta.Account.Equals(cached.Build.Account, StringComparison.OrdinalIgnoreCase)
@@ -252,8 +285,6 @@ public sealed class BuildSnapshotService
         if (built is not null)
         {
             _liveCache[meta.Name] = (DateTimeOffset.UtcNow, built);
-            if (!string.IsNullOrEmpty(built.MainSkill))
-                _mainSkillCache[meta.Name] = built.MainSkill;
         }
         return built;
     }
@@ -320,8 +351,10 @@ public sealed class BuildSnapshotService
         }
 
         string mainSkill = DetectMainSkill(skillGroups);
+        TrimCaches();
         if (!string.IsNullOrEmpty(mainSkill))
-            _mainSkillCache[meta.Name] = mainSkill;
+            _mainSkillCache[meta.Name] = (DateTimeOffset.UtcNow, (meta.Account, mainSkill));
+        else _mainSkillCache.TryRemove(meta.Name, out _);
 
         var passives = ExtractPassives(save, meta.AscendancyName);
 
@@ -974,21 +1007,6 @@ public sealed class BuildSnapshotService
         }
     }
 
-    void SeedMainSkillsFromIndex()
-    {
-        lock (_indexLock)
-        {
-            foreach (var g in _index.Groups.OrderBy(x => x.CapturedUtc, StringComparer.Ordinal))
-            {
-                foreach (var (name, cref) in g.Characters)
-                {
-                    if (!string.IsNullOrWhiteSpace(cref.MainSkill))
-                        _mainSkillCache[name] = cref.MainSkill;
-                }
-            }
-        }
-    }
-
     void SaveIndexLocked()
     {
         try
@@ -1006,9 +1024,13 @@ public sealed class BuildSnapshotService
     {
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        string tmp = path + ".tmp";
-        File.WriteAllText(tmp, content, Encoding.UTF8);
-        File.Move(tmp, path, overwrite: true);
+        string tmp = path + ".tmp." + Guid.NewGuid().ToString("N");
+        try
+        {
+            File.WriteAllText(tmp, content, Encoding.UTF8);
+            File.Move(tmp, path, overwrite: true);
+        }
+        finally { File.Delete(tmp); }
     }
 
     public static string SanitizeSegment(string raw)

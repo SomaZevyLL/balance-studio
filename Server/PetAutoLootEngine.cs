@@ -198,27 +198,10 @@ public sealed class PetAutoLootEngine : IDisposable
     public void SavePrefs(Player player, AccountPetPrefs prefs)
     {
         string account = CosmeticsDropsEngine.AccountOf(player);
-        try
-        {
-            Directory.CreateDirectory(_prefsFolder);
-            string file = PrefsFile(account);
-            string tmp = file + ".tmp";
-            lock (prefs)
-            {
-                File.WriteAllText(tmp, JsonSerializer.Serialize(prefs, PrefsJsonOptions));
-                File.Move(tmp, file, overwrite: true);
-            }
-            if (_states.TryGetValue(player, out var st))
-                st.CachedProfile = null;
-            Interlocked.Increment(ref _prefsVersion);
-        }
-        catch (Exception ex)
-        {
-            _log($"[pets] failed to save prefs for '{account}': {ex.Message}");
-        }
+        lock (prefs) BalanceJsonFile.Write(PrefsFile(account), prefs, PrefsJsonOptions, _log);
+        if (_states.TryGetValue(player, out var st)) st.CachedProfile = null;
+        Interlocked.Increment(ref _prefsVersion);
     }
-
-    // ---- Profile & Tier Resolution ------------------------------------------------------------
 
     public EffectivePetProfile GetProfile(Player player)
     {
@@ -420,11 +403,11 @@ public sealed class PetAutoLootEngine : IDisposable
     }
 
     /// <summary>Returns detailed tier summary for an account (live worn pets if online, else best owned pet + owned count).</summary>
-    public (int Tier, bool IsOnline, PetTierConfig TierConfig, IReadOnlyList<string> WornPetNames, List<string> UnlockedCategories) GetAccountTierSummary(string account)
+    public (int Tier, bool IsOnline, PetTierConfig TierConfig, IReadOnlyList<string> WornPetNames, List<string> UnlockedCategories) GetAccountTierSummary(string account, AccountCosmeticSave? snapshot = null)
     {
         var cfg = Cfg;
         var tiers = cfg.Tiers is { Count: >= 5 } ? cfg.Tiers : PetAutoLootConfig.DefaultTiers();
-        if (TryGetOnlinePlayer(account) is { } livePlayer)
+        if (snapshot == null && TryGetOnlinePlayer(account) is { } livePlayer)
         {
             var prof = GetProfile(livePlayer);
             return (
@@ -435,11 +418,11 @@ public sealed class PetAutoLootEngine : IDisposable
                 ListEnabledCategories(prof.TierConfig));
         }
 
-        int tierIdx = EstimateTierForAccount(account);
+        int tierIdx = EstimateTierForAccount(account, snapshot);
         PetTierConfig tierCfg = string.Equals(cfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase) && tierIdx >= 1
             ? cfg.FreeMode
             : tiers[Math.Clamp(tierIdx, 0, tiers.Count - 1)];
-        return (tierIdx, false, tierCfg, [], ListEnabledCategories(tierCfg));
+        return (tierIdx, snapshot != null && TryGetOnlinePlayer(account) != null, tierCfg, [], ListEnabledCategories(tierCfg));
     }
 
     public static List<string> ListEnabledCategories(PetTierConfig t)
@@ -460,18 +443,18 @@ public sealed class PetAutoLootEngine : IDisposable
     }
 
     /// <summary>Computes account's theoretical tier based solely on owned pets (for Admin UI / Portal summary).</summary>
-    public int EstimateTierForAccount(string account)
+    public int EstimateTierForAccount(string account, AccountCosmeticSave? snapshot = null)
     {
         var cfg = Cfg;
         if (!cfg.Enabled) return 0;
         var tiers = cfg.Tiers is { Count: >= 5 } ? cfg.Tiers : PetAutoLootConfig.DefaultTiers();
         // Offline estimates cannot use a saved collection while all MTX are available.
         if (!_state.Current.Cosmetics.Drops.Enabled) return 0;
-        int ownedPets = _drops.CountOwnedPets(account);
+        int ownedPets = _drops.CountOwnedPets(account, snapshot);
         if (ownedPets == 0) return 0;
 
         int maxOwnedValue = 0;
-        var save = _drops.SaveOfAccount(account);
+        var save = snapshot ?? _drops.SaveOfAccount(account);
         lock (save)
         {
             foreach (var c in _drops.Pets)

@@ -70,7 +70,15 @@ public sealed partial class WebEditorServer
                 await WriteJsonAsync(ctx, 400, new { Error = "Invalid payload" }).ConfigureAwait(false);
                 return true;
             }
-            _state.SetLootConfig(req, keepIndividualWeights: true);
+            lock (_state.SaveLock)
+            {
+                var current = _state.Current.Loot;
+                _state.SetLootConfig(req with
+                {
+                    FullStackDrops = current.FullStackDrops, AntiClutter = current.AntiClutter,
+                    SmartIdentify = current.SmartIdentify,
+                }, keepIndividualWeights: true);
+            }
             _uniqueHooks.SyncAll();
             _lootHooks.SyncSourceOverlays();
             await WriteJsonAsync(ctx, 200, new

@@ -51,7 +51,6 @@ public sealed partial class WebEditorServer
             }
 
             var saved = _state.SetCurrencyExchangeConfig(req);
-            _currencyExchange?.SyncFromState();
             await WriteJsonAsync(ctx, 200, new
             {
                 Ok = true,
@@ -64,7 +63,6 @@ public sealed partial class WebEditorServer
         if (method == "POST" && path == "/api/faustus/reset")
         {
             _state.ResetCurrencyExchangeConfig();
-            _currencyExchange?.SyncFromState();
             await WriteJsonAsync(ctx, 200, new
             {
                 Ok = true,

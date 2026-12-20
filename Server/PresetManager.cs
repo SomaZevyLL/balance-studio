@@ -56,6 +56,20 @@ public sealed class PresetManager
         "gems", "uniques", "idols", "loot", "exciting", "gamba", "cosmetics", "crafting", "leagues", "difficulty", "campaign", "skipcampaign", "affliction", "cadiro", "fastcampaign", "challenges", "ladder", "trees", "all",
     };
 
+    internal static bool Allows(string scope, string field) =>
+        scope == "all" || field.Equals(scope, StringComparison.OrdinalIgnoreCase)
+        || (scope, field.ToLowerInvariant()) is ("gems", "awakened") or ("difficulty", "monsters")
+            or ("campaign", "paragon" or "qol") or ("gamba", "currencyexchange")
+            or ("crafting", "labenchantorb") or ("cadiro", "cadirofated");
+
+    static PresetPayload Project(string scope, PresetPayload data)
+    {
+        var result = new PresetPayload();
+        foreach (var field in typeof(PresetPayload).GetProperties())
+            if (Allows(scope, field.Name)) field.SetValue(result, field.GetValue(data));
+        return result;
+    }
+
     static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -143,6 +157,7 @@ public sealed class PresetManager
     {
         string normScope = NormalizeScope(scope);
         string cleanName = string.IsNullOrWhiteSpace(name) ? "Preset" : name.Trim();
+        payload = Project(normScope, payload);
         string now = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd HH:mm");
 
         lock (_lock)
@@ -226,88 +241,93 @@ public sealed class PresetManager
         bool syncLeagues = false;
         bool syncDifficulty = false, syncCampaign = false, syncFast = false;
 
-        if ((norm is "trees" or "all") && data.Trees is not null)
-            _state.SetPassiveTreesConfig(data.Trees);
+        data = Project(norm, data);
+        _state.ApplyBatch(candidate =>
+        {
+            if (data.Trees is not null)
+                candidate.SetPassiveTreesConfig(data.Trees);
 
-        // A legacy profile may predate individual sections. Only explicit sections replace state.
-        if (norm is "gems" or "all")
-        {
-            if (data.Gems is not null) _state.ReplaceAllGems(data.Gems);
-            if (data.Awakened is not null) _state.SetAwakenedConfig(data.Awakened);
-        }
-        if ((norm is "uniques" or "all") && data.Uniques is not null)
-        {
-            _state.ReplaceAllUniques(data.Uniques);
-            syncUniques = true;
-        }
-        if ((norm is "idols" or "all") && data.Idols is not null)
-        {
-            _state.SetIdolConfig(data.Idols);
-            syncIdols = true;
-        }
-        if ((norm is "loot" or "all") && data.Loot is not null)
-        {
-            _state.SetLootConfig(data.Loot);
-            syncUniques = true;
-            syncLoot = true;
-        }
-        if ((norm is "exciting" or "all") && data.Exciting is not null)
-            _state.SetExcitingConfig(data.Exciting);
-        if ((norm is "gamba" or "all") && data.Gamba is not null)
-            _state.SetGambaConfig(data.Gamba);
-        if ((norm is "gamba" or "all") && data.CurrencyExchange is not null)
-            _state.SetCurrencyExchangeConfig(data.CurrencyExchange);
-        if ((norm is "cosmetics" or "all") && data.Cosmetics is not null)
-            _state.SetCosmeticsConfig(data.Cosmetics);
-        if ((norm is "crafting" or "all") && data.Crafting is not null)
-        {
-            _state.SetCraftingConfig(data.Crafting);
-            syncCrafting = true;
-        }
-        if ((norm is "crafting" or "all") && data.LabEnchantOrb is not null)
-            _state.SetLabEnchantOrbConfig(data.LabEnchantOrb);
-        if ((norm is "leagues" or "all") && data.Leagues is not null)
-        {
-            _state.SetLeaguesConfig(data.Leagues);
-            syncLeagues = true;
-        }
-        if ((norm is "difficulty" or "all") && data.Difficulty is not null)
-        {
-            // Preserve both halves of exports from the old combined editor.
-            _state.SetDifficultyConfig(data.Difficulty);
-            syncDifficulty = syncCampaign = true;
-        }
-        if ((norm is "difficulty" or "all") && data.Monsters is not null)
-        {
-            _state.SetDifficultyConfig(new() { Monsters = data.Monsters }, "difficulty");
-            syncDifficulty = true;
-        }
-        if ((norm is "campaign" or "all") && data.Campaign is not null)
-        {
-            _state.SetDifficultyConfig(new() { Campaign = data.Campaign, Paragon = data.Paragon ?? new() }, "campaign");
-            syncCampaign = true;
-        }
-        if ((norm is "skipcampaign" or "all") && data.SkipCampaign is not null)
-            _state.SetSkipCampaignConfig(data.SkipCampaign);
-        if ((norm is "affliction" or "all") && data.Affliction is not null) _state.UpdateAffliction(data.Affliction);
-        if ((norm is "cadiro" or "all") && data.CadiroFated is not null) _state.SetCadiroFatedConfig(data.CadiroFated);
-        if ((norm is "fastcampaign" or "all") && data.FastCampaign is not null)
-        {
-            _state.UpdateFastCampaign(_ => data.FastCampaign);
-            syncFast = true;
-        }
-        if ((norm is "campaign" or "all") && data.Qol is not null)
-            _state.SetConvenienceConfig(data.Qol);
-        if ((norm is "challenges" or "all") && data.Challenges is not null)
-            _state.SetChallengesConfig(data.Challenges);
-        if ((norm is "ladder" or "all") && data.Ladder is not null)
-            _state.SetLadderConfig(data.Ladder);
-        if (norm is "all" && data.ChatHub is not null)
-            _state.SetChatHubConfig(data.ChatHub);
-        if (norm is "all" && data.DropFeed is not null)
-            _state.SetDropFeedConfig(data.DropFeed);
-        if (norm is "all" && data.DeathRecap is not null)
-            _state.SetDeathRecapConfig(data.DeathRecap);
+            // A legacy profile may predate individual sections. Only explicit sections replace state.
+            if (norm is "gems" or "all")
+            {
+                if (data.Gems is not null) candidate.ReplaceAllGems(data.Gems);
+                if (data.Awakened is not null) candidate.SetAwakenedConfig(data.Awakened);
+            }
+            if (data.Uniques is not null)
+            {
+                candidate.ReplaceAllUniques(data.Uniques);
+                syncUniques = true;
+            }
+            if (data.Idols is not null)
+            {
+                candidate.SetIdolConfig(data.Idols);
+                syncIdols = true;
+            }
+            if (data.Loot is not null)
+            {
+                candidate.SetLootConfig(data.Loot);
+                syncUniques = true;
+                syncLoot = true;
+            }
+            if (data.Exciting is not null)
+                candidate.SetExcitingConfig(data.Exciting);
+            if (data.Gamba is not null)
+                candidate.SetGambaConfig(data.Gamba);
+            if (data.CurrencyExchange is not null)
+                candidate.SetCurrencyExchangeConfig(data.CurrencyExchange);
+            if (data.Cosmetics is not null)
+                candidate.SetCosmeticsConfig(data.Cosmetics);
+            if (data.Crafting is not null)
+            {
+                candidate.SetCraftingConfig(data.Crafting);
+                syncCrafting = true;
+            }
+            if (data.LabEnchantOrb is not null)
+                candidate.SetLabEnchantOrbConfig(data.LabEnchantOrb);
+            if (data.Leagues is not null)
+            {
+                candidate.SetLeaguesConfig(data.Leagues);
+                syncLeagues = true;
+            }
+            if (data.Difficulty is not null)
+            {
+                // Preserve both halves of exports from the old combined editor.
+                candidate.SetDifficultyConfig(data.Difficulty);
+                syncDifficulty = syncCampaign = true;
+            }
+            if (data.Monsters is not null)
+            {
+                candidate.SetDifficultyConfig(new() { Monsters = data.Monsters }, "difficulty");
+                syncDifficulty = true;
+            }
+            if (data.Campaign is not null)
+            {
+                candidate.SetDifficultyConfig(new() { Campaign = data.Campaign, Paragon = data.Paragon ?? new() }, "campaign");
+                syncCampaign = true;
+            }
+            if (data.SkipCampaign is not null)
+                candidate.SetSkipCampaignConfig(data.SkipCampaign);
+            if (data.Affliction is not null) candidate.UpdateAffliction(data.Affliction);
+            if (data.CadiroFated is not null) candidate.SetCadiroFatedConfig(data.CadiroFated);
+            if (data.FastCampaign is not null)
+            {
+                candidate.UpdateFastCampaign(_ => data.FastCampaign);
+                syncFast = true;
+            }
+            if (data.Qol is not null)
+                candidate.SetConvenienceConfig(data.Qol);
+            if (data.Challenges is not null)
+                candidate.SetChallengesConfig(data.Challenges);
+            if (data.Ladder is not null)
+                candidate.SetLadderConfig(data.Ladder);
+            if (data.ChatHub is not null)
+                candidate.SetChatHubConfig(data.ChatHub);
+            if (data.DropFeed is not null)
+                candidate.SetDropFeedConfig(data.DropFeed);
+            if (data.DeathRecap is not null)
+                candidate.SetDeathRecapConfig(data.DeathRecap);
+
+        });
 
         if (syncUniques) _uniqueHooks.SyncAll();
         if (syncIdols) _idolHooks.SyncRanges();
@@ -321,65 +341,11 @@ public sealed class PresetManager
             await _campaignEngine.RefreshOnlinePlayersAsync(progression: syncCampaign).ConfigureAwait(false);
     }
 
-    static PresetPayload CapturePayload(string scope, BalanceSnapshot snap) => scope switch
-    {
-        "gems" => new PresetPayload
-        {
-            Gems = new Dictionary<string, GemOverride>(snap.GemsByEffectId, StringComparer.OrdinalIgnoreCase),
-            Awakened = snap.Awakened,
-        },
-        "uniques" => new PresetPayload
-        {
-            Uniques = new Dictionary<string, UniqueOverride>(snap.UniquesByKey, StringComparer.OrdinalIgnoreCase),
-        },
-        "idols" => new PresetPayload
-        {
-            Idols = snap.Idols,
-        },
-        "loot" => new PresetPayload
-        {
-            Loot = snap.Loot,
-        },
-        "exciting" => new PresetPayload
-        {
-            Exciting = snap.Exciting,
-        },
-        "trees" => new PresetPayload { Trees = snap.EffectiveTrees },
-        "gamba" => new PresetPayload
-        {
-            Gamba = snap.Gamba,
-            CurrencyExchange = snap.EffectiveCurrencyExchange,
-            LabEnchantOrb = snap.EffectiveLabEnchantOrb,
-            CadiroFated = snap.EffectiveCadiroFated,
-        },
-        "cosmetics" => new PresetPayload
-        {
-            Cosmetics = snap.Cosmetics,
-        },
-        "crafting" => new PresetPayload
-        {
-            Crafting = snap.Crafting,
-            LabEnchantOrb = snap.EffectiveLabEnchantOrb,
-        },
-        "leagues" => new PresetPayload
-        {
-            Leagues = snap.Leagues,
-        },
-        "difficulty" => new PresetPayload { Monsters = snap.Difficulty.Monsters },
-        "campaign" => new PresetPayload { Campaign = snap.Difficulty.Campaign, Paragon = snap.Difficulty.Paragon, Qol = snap.EffectiveConvenience },
-        "skipcampaign" => new PresetPayload { SkipCampaign = snap.SkipCampaign },
-        "affliction" => new PresetPayload { Affliction = snap.Affliction },
-        "cadiro" => new PresetPayload { CadiroFated = snap.EffectiveCadiroFated },
-        "fastcampaign" => new PresetPayload { FastCampaign = snap.FastCampaign },
-        "challenges" => new PresetPayload
-        {
-            Challenges = snap.Challenges,
-        },
-        "ladder" => new PresetPayload
-        {
-            Ladder = snap.Ladder,
-        },
-        "all" => new PresetPayload
+    static PresetPayload CapturePayload(string scope, BalanceSnapshot snap) =>
+        Project(scope, scope == "difficulty" ? new PresetPayload { Monsters = snap.Difficulty.Monsters }
+            : scope == "campaign" ? new PresetPayload { Campaign = snap.Difficulty.Campaign,
+                Paragon = snap.Difficulty.Paragon, Qol = snap.EffectiveConvenience }
+            : new PresetPayload
         {
             Gems = new Dictionary<string, GemOverride>(snap.GemsByEffectId, StringComparer.OrdinalIgnoreCase),
             Awakened = snap.Awakened,
@@ -405,9 +371,7 @@ public sealed class PresetManager
             CurrencyExchange = snap.EffectiveCurrencyExchange,
             LabEnchantOrb = snap.EffectiveLabEnchantOrb,
             CadiroFated = snap.EffectiveCadiroFated,
-        },
-        _ => new PresetPayload(),
-    };
+        });
 
     static string NormalizeScope(string? scope)
     {
@@ -424,20 +388,23 @@ public sealed class PresetManager
         return ValidScopes.Contains(s) ? s : null;
     }
 
+    bool _damaged;
     List<StoredPreset> LoadUserPresets()
     {
-        if (!File.Exists(PresetsFilePath)) return [];
         try
         {
             var list = JsonSerializer.Deserialize<List<StoredPreset>>(File.ReadAllText(PresetsFilePath), JsonOptions);
-            if (list is null) return [];
+            if (list is null) throw new JsonException();
             return list
                 .Where(p => p is not null && !p.BuiltIn && !string.IsNullOrWhiteSpace(p.Id) && ValidScopes.Contains(p.Scope))
-                .Select(p => p with { BuiltIn = false, Scope = p.Scope.Trim().ToLowerInvariant(), Data = p.Data ?? new PresetPayload() })
+                .Select(p => p with { BuiltIn = false, Scope = p.Scope.Trim().ToLowerInvariant(), Data = Project(p.Scope.Trim().ToLowerInvariant(), p.Data ?? new PresetPayload()) })
                 .ToList();
         }
+        catch (FileNotFoundException) { return []; }
+        catch (DirectoryNotFoundException) { return []; }
         catch (Exception ex)
         {
+            _damaged = true;
             _log($"failed to load {PresetsFilePath}: {ex.Message}");
             return [];
         }
@@ -445,6 +412,7 @@ public sealed class PresetManager
 
     void SaveUserPresetsLocked(List<StoredPreset> next)
     {
+        if (_damaged) throw new BalanceSaveException(new InvalidDataException());
         BalanceJsonFile.Write(PresetsFilePath, next, JsonOptions, _log);
         _userPresets = next;
     }

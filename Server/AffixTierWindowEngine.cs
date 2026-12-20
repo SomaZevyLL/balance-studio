@@ -44,12 +44,17 @@ public sealed class AffixTierWindowEngine : IDisposable
     }
 
     // 1) Monster kill drops (runs after LootBalanceHooks & ExcitingHooks transforms; disjoint from FullStackDropsEngine)
-    void OnDrops(DropRoll roll)
+    internal void OnDrops(DropRoll roll)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         var cfg = _state.Current.Exciting.AffixTierWindow;
         if (!cfg.Enabled || !cfg.ApplyToDrops) return;
 
+        AttachTransform(roll);
+    }
+
+    void AttachTransform(DropRoll roll)
+    {
         var player = roll.Player;
         roll.AddTransform(drops =>
         {

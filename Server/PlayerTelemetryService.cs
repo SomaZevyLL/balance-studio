@@ -424,7 +424,7 @@ public sealed partial class PlayerTelemetryService : IDisposable
     Item OnGroundItemPreparing(Player player, Item item)
     {
         if (Volatile.Read(ref _disposed) != 0) return item;
-        if (!player.EarnsProgress) return item;
+        if (DropFeedService.IsSuppressed || !player.EarnsProgress) return item;
         if (item.Rarity != ItemRarity.Unique) return item;
         if (!TryMarkUniqueDropCounted(item)) return item;
         string name = Game.Uniques.DefinitionOf(item)?.Name ?? "";

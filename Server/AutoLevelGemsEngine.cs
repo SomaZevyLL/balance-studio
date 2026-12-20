@@ -19,6 +19,8 @@ public sealed class AutoLevelGemsEngine : IDisposable
         public int LastBlockedStateVersion;
         public long LastBlockedMutations;
         public long LastBlockedChanges;
+        public long LastBlockedSources;
+        public (int Strength, int Dexterity, int Intelligence, bool Ignore) LastAttributes;
         public int LastBlockedPassivesCount;
         public Func<uint, Item, bool>? ReadyPredicate;
     }
@@ -165,7 +167,12 @@ public sealed class AutoLevelGemsEngine : IDisposable
         long mutations = items.Mutations;
         long changes = items.Changes;
         int passivesCount = player.Character.Passives.Count;
+        long sources = SourceRevisionClock.Value;
+        var attributes = (player.Pools.Strength, player.Pools.Dexterity, player.Pools.Intelligence,
+            player.Pools.IgnoreAttributeRequirements);
         if (st.SkipUntilStateChanges
+            && sources == st.LastBlockedSources
+            && st.LastAttributes == attributes
             && level == st.LastBlockedLevel
             && stateVer == st.LastBlockedStateVersion
             && mutations == st.LastBlockedMutations
@@ -178,6 +185,8 @@ public sealed class AutoLevelGemsEngine : IDisposable
 
         if (!HasEligibleReadyGem(player, items, st))
         {
+            st.LastBlockedSources = sources;
+            st.LastAttributes = attributes;
             st.LastBlockedLevel = level;
             st.LastBlockedStateVersion = stateVer;
             st.LastBlockedMutations = mutations;

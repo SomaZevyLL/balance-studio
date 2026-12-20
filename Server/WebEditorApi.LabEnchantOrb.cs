@@ -87,7 +87,6 @@ public sealed partial class WebEditorServer
                 return true;
             }
             _state.SetLabEnchantOrbConfig(req);
-            _labEnchantOrb?.SyncFromState();
             await WriteJsonAsync(ctx, 200, BuildLabEnchantOrbConfigPayload()).ConfigureAwait(false);
             return true;
         }
@@ -95,7 +94,6 @@ public sealed partial class WebEditorServer
         if (method == "POST" && path == "/api/crafting/lab-orb/reset")
         {
             _state.ResetLabEnchantOrbConfig();
-            _labEnchantOrb?.SyncFromState();
             await WriteJsonAsync(ctx, 200, BuildLabEnchantOrbConfigPayload()).ConfigureAwait(false);
             return true;
         }

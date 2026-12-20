@@ -134,6 +134,14 @@ public sealed class ModerationStore
     readonly object _gate = new();
 
     ModerationState _state = new();
+    ModerationState _committed = new();
+    public bool Damaged { get; private set; }
+
+    static ModerationState Copy(ModerationState state) => new()
+    {
+        Bans = [.. state.Bans], Mutes = [.. state.Mutes], ShadowBans = [.. state.ShadowBans],
+        AccountBuffs = [.. state.AccountBuffs], AuditLog = [.. state.AuditLog],
+    };
     volatile RuntimeIndex _index = RuntimeIndex.Empty;
 
     public event Action<bool>? Changed;
@@ -813,8 +821,8 @@ public sealed class ModerationStore
 
     void RebuildAndSaveLocked()
     {
-        RebuildIndexLocked();
         SaveToDiskLocked();
+        RebuildIndexLocked();
     }
 
     void LoadFromDisk()
@@ -823,32 +831,21 @@ public sealed class ModerationStore
         {
             try
             {
-                if (!File.Exists(_filePath))
-                {
-                    _state = new ModerationState();
-                    _index = RuntimeIndex.Empty;
-                    return;
-                }
-
-                string raw = File.ReadAllText(_filePath);
-                if (string.IsNullOrWhiteSpace(raw))
-                {
-                    _state = new ModerationState();
-                    _index = RuntimeIndex.Empty;
-                    return;
-                }
-
-                var parsed = JsonSerializer.Deserialize<ModerationState>(raw, JsonOptions);
+                var parsed = JsonSerializer.Deserialize<ModerationState>(File.ReadAllText(_filePath), JsonOptions)
+                    ?? throw new JsonException();
+                if (parsed.Bans is null || parsed.Mutes is null || parsed.ShadowBans is null
+                    || parsed.AccountBuffs is null || parsed.AuditLog is null) throw new JsonException();
                 _state = NormalizeState(parsed);
-                bool pruned = PruneExpiredLocked(DateTime.UtcNow.Ticks, out _);
+                PruneExpiredLocked(DateTime.UtcNow.Ticks, out _);
+                _committed = Copy(_state);
                 RebuildIndexLocked();
-                if (pruned) SaveToDiskLocked();
             }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
             catch (Exception ex)
             {
-                _log($"[moderation] failed to load {_filePath}, using empty moderation state: {ex.Message}");
-                _state = new ModerationState();
-                _index = RuntimeIndex.Empty;
+                Damaged = true;
+                _log($"[moderation] restore {_filePath} before enabling writes or public access: {ex.GetType().Name}");
             }
         }
     }
@@ -857,18 +854,15 @@ public sealed class ModerationStore
     {
         try
         {
-            string? dir = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
-            string json = JsonSerializer.Serialize(_state, JsonOptions);
-            string tmp = $"{_filePath}.tmp.{Guid.NewGuid():N}";
-            File.WriteAllText(tmp, json);
-            File.Move(tmp, _filePath, overwrite: true);
+            if (Damaged) throw new BalanceSaveException(new InvalidDataException("Moderation history needs recovery."));
+            var candidate = Copy(_state);
+            BalanceJsonFile.Write(_filePath, candidate, JsonOptions, _log);
+            _committed = candidate;
         }
-        catch (Exception ex)
+        catch
         {
-            _log($"[moderation] failed to save {_filePath}: {ex.Message}");
+            _state = Copy(_committed);
+            throw;
         }
     }
 

@@ -683,9 +683,9 @@ public sealed partial class WebEditorServer
                 LadderOnline = ladderOnline,
                 LadderEnabled = snap.Ladder.Enabled,
                 DropFeedEnabled = snap.EffectiveDropFeed.Enabled && snap.EffectiveDropFeed.ShowOnPortal,
-                DropFeed = snap.EffectiveDropFeed.Enabled ? (_dropFeed?.GetStats(publicOnly: true).TotalEntries ?? 0) : 0,
+                DropFeed = snap.EffectiveDropFeed.Enabled && snap.EffectiveDropFeed.ShowOnPortal ? (_dropFeed?.GetStats(publicOnly: true).TotalEntries ?? 0) : 0,
                 DeathRecapEnabled = snap.EffectiveDeathRecap.Enabled && snap.EffectiveDeathRecap.ShowOnPortal,
-                DeathRecap = snap.EffectiveDeathRecap.Enabled ? (_deathRecap?.GetStats(publicOnly: true).TotalEntries ?? 0) : 0,
+                DeathRecap = snap.EffectiveDeathRecap.Enabled && snap.EffectiveDeathRecap.ShowOnPortal ? (_deathRecap?.GetStats(publicOnly: true).TotalEntries ?? 0) : 0,
             },
             Gems = gemsOut,
             Awakened = new
@@ -887,7 +887,7 @@ public sealed partial class WebEditorServer
                 snap.EffectiveChatHub.BroadcastJoinNotice,
                 Running = _chatHub?.IsRunning ?? false,
             } : null,
-            DropFeed = snap.EffectiveDropFeed.Enabled ? new
+            DropFeed = snap.EffectiveDropFeed.Enabled && snap.EffectiveDropFeed.ShowOnPortal ? new
             {
                 snap.EffectiveDropFeed.Enabled,
                 snap.EffectiveDropFeed.AnnounceInChat,
@@ -902,7 +902,7 @@ public sealed partial class WebEditorServer
                 ScarabCount = snap.EffectiveDropFeed.IncludeScarabAllowlist.Count,
                 TotalEntries = _dropFeed?.GetStats(publicOnly: true).TotalEntries ?? 0,
             } : null,
-            DeathRecap = snap.EffectiveDeathRecap.Enabled ? new
+            DeathRecap = snap.EffectiveDeathRecap.Enabled && snap.EffectiveDeathRecap.ShowOnPortal ? new
             {
                 snap.EffectiveDeathRecap.Enabled,
                 snap.EffectiveDeathRecap.ShowOnPortal,

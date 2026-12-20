@@ -90,6 +90,12 @@ public sealed class LadderService : IDisposable
     /// </summary>
     public Func<string, bool>? IsAccountShadowBanned { get; set; }
 
+    internal void ForgetCharacter(string name)
+    {
+        _snapshots.Forget(name);
+        InvalidateCache();
+    }
+
     public void InvalidateCache()
     {
         lock (_rowsLock)
@@ -362,7 +368,7 @@ public sealed class LadderService : IDisposable
             int delveDepth = charStats?.MaxDelveDepth ?? 0;
             long playtimeSeconds = _telemetry.GetEffectivePlayedSeconds(db.Account, db.Name, db.PlayedSeconds, isOnline);
 
-            string mainSkill = _snapshots.TryGetCachedMainSkill(db.Name) ?? "";
+            string mainSkill = _snapshots.TryGetCachedMainSkill(db.Name, db.Account) ?? "";
 
             rows.Add(new LadderCharacterRow(
                 Rank: 0,
@@ -548,7 +554,7 @@ public sealed class LadderService : IDisposable
             : label.Trim();
         if (cleanLabel.Length > 64) cleanLabel = cleanLabel[..64];
 
-        string groupId = $"manual_{DateTimeOffset.UtcNow:yyyyMMdd_HHmmss}_{BuildSnapshotService.SanitizeSegment(cleanLabel)}";
+        string groupId = $"manual_{Guid.NewGuid():N}";
         var metas = SnapshotRows(null).Select(ToMetaInput).ToList();
 
         return _snapshots.SaveGroupSnapshots(

@@ -364,10 +364,11 @@ public sealed class DeathRecapService : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         var cfg = _state.Current.EffectiveDeathRecap;
-        _config = cfg;
         bool trimmed = false;
         lock (_gate)
         {
+            _config = cfg;
+            Interlocked.Increment(ref _version);
             int limit = cfg.MaxHistoryEntries;
             while (_entries.Count > limit)
             {
@@ -376,7 +377,6 @@ public sealed class DeathRecapService : IDisposable
             }
             if (trimmed)
             {
-                Interlocked.Increment(ref _version);
                 _dirty = true;
             }
         }
@@ -1181,10 +1181,11 @@ public sealed class DeathRecapService : IDisposable
                 Leagues: []);
         }
 
-        var cfg = _config;
+        DeathRecapConfig cfg;
         List<DeathRecapEntry> snapshot;
         lock (_gate)
         {
+            cfg = _config;
             version = Interlocked.Read(ref _version);
             snapshot = [.. _entries];
         }
@@ -1292,7 +1293,7 @@ public sealed class DeathRecapService : IDisposable
         var check = IsAccountShadowBanned;
         if (check is null) return false;
         try { return check(account); }
-        catch { return false; }
+        catch { return true; }
     }
 
     bool IsEntryShadowBanned(DeathRecapEntry entry) =>
@@ -1747,11 +1748,15 @@ public sealed class DeathRecapService : IDisposable
         catch (ObjectDisposedException) { }
     }
 
+    bool _damaged;
+    int _retries;
+    internal bool Unsaved => _dirty || _damaged;
+
     public void FlushIfDirty()
     {
         lock (_saveLock)
         {
-            if (!_dirty) return;
+            if (!_dirty || _damaged) return;
             List<DeathRecapEntry> copy;
             long ver;
             lock (_gate)
@@ -1764,10 +1769,12 @@ public sealed class DeathRecapService : IDisposable
             try
             {
                 BalanceJsonFile.Write(_historyFilePath, new PersistedDeathRecap(1, ver, copy), JsonOptions, _log);
+                _retries = 0;
             }
             catch (Exception ex)
             {
                 _dirty = true;
+                if (++_retries <= 3) ScheduleFlush();
                 _log($"[death-recap] failed to persist {_historyFilePath}: {ex.Message}");
             }
         }
@@ -1775,13 +1782,12 @@ public sealed class DeathRecapService : IDisposable
 
     void LoadHistoryFromDisk()
     {
-        if (!File.Exists(_historyFilePath)) return;
         try
         {
             string json = File.ReadAllText(_historyFilePath);
-            if (string.IsNullOrWhiteSpace(json)) return;
+            if (string.IsNullOrWhiteSpace(json)) throw new JsonException();
             var persisted = JsonSerializer.Deserialize<PersistedDeathRecap>(json, JsonOptions);
-            if (persisted?.Entries is not { Count: > 0 } loaded) return;
+            if (persisted?.Entries is not { } loaded) throw new JsonException();
 
             int limit = _state.Current.EffectiveDeathRecap.MaxHistoryEntries;
             lock (_gate)
@@ -1798,8 +1804,11 @@ public sealed class DeathRecapService : IDisposable
                     Interlocked.Exchange(ref _version, persisted.Version);
             }
         }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
+            _damaged = true;
             _log($"[death-recap] failed to load {_historyFilePath}: {ex.Message}");
         }
     }

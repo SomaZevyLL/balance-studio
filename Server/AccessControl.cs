@@ -82,20 +82,8 @@ public sealed class AccessControl
         lock (_saveLock)
         {
             var prev = _current;
-            AccessConfig parsed;
-            if (string.IsNullOrWhiteSpace(rawJson))
-            {
-                parsed = new AccessConfig();
-            }
-            else
-            {
-                try { parsed = JsonSerializer.Deserialize<AccessConfig>(rawJson, JsonOptions) ?? new AccessConfig(); }
-                catch (Exception ex)
-                {
-                    _log($"failed to parse restored access config: {ex.Message}");
-                    parsed = new AccessConfig();
-                }
-            }
+            var parsed = rawJson is null ? new AccessConfig()
+                : JsonSerializer.Deserialize<AccessConfig>(rawJson, JsonOptions) ?? throw new JsonException();
 
             if (prev.HasPassword)
             {
@@ -536,21 +524,10 @@ public sealed class AccessControl
         }
     }
 
-    void SaveAtomic(AccessConfig cfg)
-    {
-        try
-        {
-            string? dir = Path.GetDirectoryName(AccessFilePath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            string tmp = AccessFilePath + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(cfg, JsonOptions));
-            File.Move(tmp, AccessFilePath, overwrite: true);
-        }
-        catch (Exception ex)
-        {
-            _log($"failed to save {AccessFilePath}: {ex.Message}");
-        }
-    }
+    internal object SaveLock => _saveLock;
+
+    void SaveAtomic(AccessConfig cfg) =>
+        BalanceJsonFile.Write(AccessFilePath, cfg, JsonOptions, _log);
 
     static AccessConfig Normalize(AccessConfig? raw)
     {

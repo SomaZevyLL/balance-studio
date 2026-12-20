@@ -418,22 +418,10 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
     public void WriteAccount(string account, AccountCosmeticSave save)
     {
-        try
-        {
-            Directory.CreateDirectory(_savesFolder);
-            string file = SaveFile(account);
-            string tmp = file + ".tmp";
-            lock (save)
-            {
-                File.WriteAllText(tmp, JsonSerializer.Serialize(save, SaveJsonOptions));
-                File.Move(tmp, file, overwrite: true);
-            }
-        }
-        catch (Exception ex)
-        {
-            _log($"[cosmetics] failed to write save for '{account}': {ex.Message}");
-        }
+        lock (save) BalanceJsonFile.Write(SaveFile(account), save, SaveJsonOptions, _log);
     }
+
+    internal int CachedAccounts => _saves.Count;
 
     public IReadOnlyList<string> ListSavedAccounts()
     {
@@ -456,9 +444,9 @@ public sealed class CosmeticsDropsEngine : IDisposable
         return [.. set.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)];
     }
 
-    public int CountOwnedPets(string account)
+    public int CountOwnedPets(string account, AccountCosmeticSave? snapshot = null)
     {
-        var save = SaveOfAccount(account);
+        var save = snapshot ?? SaveOfAccount(account);
         lock (save)
         {
             if (save.OwnedPetCount is int cached) return cached;
@@ -472,10 +460,10 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
     public int CountOwnedPets(Player player) => CountOwnedPets(AccountOf(player));
 
-    public (int OwnedCosmetics, int TotalCosmetics, int OwnedHideouts, int TotalHideouts, int OwnedPets, int TotalPets) GetAccountStats(string account)
+    public (int OwnedCosmetics, int TotalCosmetics, int OwnedHideouts, int TotalHideouts, int OwnedPets, int TotalPets) GetAccountStats(string account, AccountCosmeticSave? snapshot = null)
     {
         var d = Cfg;
-        var save = SaveOfAccount(account);
+        var save = snapshot ?? SaveOfAccount(account);
         lock (save)
         {
             int totalC = 0, ownedC = 0, totalP = 0, ownedP = 0;

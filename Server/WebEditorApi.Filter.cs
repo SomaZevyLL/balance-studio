@@ -60,6 +60,7 @@ public sealed partial class WebEditorServer
             var stock = LootFilterCatalog.Prepare(rows, cfg with { Balance = false });
             return JsonSerializer.SerializeToUtf8Bytes(new
             {
+                Ok = true,
                 Version, Config = cfg, Rows = prepared, ShiftCount = prepared.Count(r => r.TierShifted), StockRefs = StockRefs(prepared, stock),
                 FilterStyle.Themes, FilterStyle.Colors, FilterStyle.Shapes,
                 Palettes = Enumerable.Range(0, 6).Select(FilterStyle.Palette), Fields = LootFilterEngine.Fields.Split()
@@ -109,7 +110,7 @@ public sealed partial class WebEditorServer
                 var responseData = ResponseFor(catalog());
                 if (op == "version")
                 {
-                    await WriteJsonAsync(ctx, 200, new { responseData.Version });
+                    await WriteJsonAsync(ctx, 200, new { Ok = true, responseData.Version });
                     return;
                 }
                 string tag = $"W/\"{responseData.Version}\"";
@@ -133,16 +134,16 @@ public sealed partial class WebEditorServer
             switch (op)
             {
                 case "simulate":
-                    response=new {Items=(await simulate(req)).Take(250).Select(engine.Evaluate).ToArray()};
+                    response=new {Ok=true,Items=(await simulate(req)).Take(250).Select(engine.Evaluate).ToArray()};
                     break;
                 case "patch":
                     string block=engine.Generate(true);
-                    response=new {Block=block,Text=req.Input==""?"":LootFilterEngine.Patch(req.Input,block)};
+                    response=new {Ok=true,Block=block,Text=req.Input==""?"":LootFilterEngine.Patch(req.Input,block)};
                     break;
-                case "generate": response=new {Text=engine.Generate()}; break;
+                case "generate": response=new {Ok=true,Text=engine.Generate()}; break;
                 case "evaluate":
                     if (req.Items is not {Length: >0 and <=250}) throw new InvalidDataException();
-                    response=new {Items=req.Items.Select(engine.Evaluate).ToArray()};
+                    response=new {Ok=true,Items=req.Items.Select(engine.Evaluate).ToArray()};
                     break;
                 default: throw new InvalidDataException();
             }

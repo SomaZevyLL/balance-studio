@@ -31,7 +31,7 @@ public sealed record StudioSubsystemState(
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         BossLootTables: snap.Loot.BossTables.Count > 0,
-        LootWeights: !(snap.Loot with { BossTables = new() }).IsEmpty,
+        LootWeights: !(snap.Loot with { BossTables = new(), FullStackDrops = new(), AntiClutter = new(), SmartIdentify = new() }).IsEmpty,
         Exciting: snap.Exciting.AnyActive,
         WellRolled: snap.Exciting.WellRolled.IsActive,
         Cosmetics: snap.Cosmetics.Drops?.Enabled ?? false,

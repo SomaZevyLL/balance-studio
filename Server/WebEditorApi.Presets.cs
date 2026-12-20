@@ -216,9 +216,16 @@ public sealed partial class WebEditorServer
             var field = sections.FirstOrDefault(p => p.Name.Equals(section.Name, StringComparison.OrdinalIgnoreCase));
             if (field is null || !seen.Add(field.Name) || section.Value.ValueKind != JsonValueKind.Object)
                 return null;
-            if (target != "all" && !field.Name.Equals(target, StringComparison.OrdinalIgnoreCase)
-                && (target, field.Name) is not (("gems", "awakened") or ("difficulty", "monsters") or ("campaign", "paragon")))
+            if (!PresetManager.Allows(target, field.Name))
+            {
+                // Earlier gamba exports also included two unrelated sections.
+                if (target == "gamba" && field.Name is "labEnchantOrb" or "cadiroFated")
+                {
+                    payload = payload! with { LabEnchantOrb = null, CadiroFated = null };
+                    continue;
+                }
                 return null;
+            }
 
             // Empty override maps are valid exports. Config objects must contain a recognized setting.
             if (field.Name is "gems" or "uniques")
@@ -239,6 +246,7 @@ public sealed partial class WebEditorServer
         if (payload?.Affliction is { InRange: false }) return null;
         if (payload?.FastCampaign is { InRange: false }) return null;
         return seen.Count > 0 && (target == "all" || seen.Contains(target)
+            || target == "cadiro" && seen.Contains("cadiroFated")
             || target == "gems" && seen.Contains("awakened")
             || target == "difficulty" && seen.Contains("monsters")) ? payload : null;
     }

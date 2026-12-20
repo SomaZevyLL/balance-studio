@@ -91,7 +91,7 @@ public sealed class ModerationService : IDisposable
     {
         WriteIndented = true,
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
     };
 
     static readonly ModerationStatCatalogItem[] BuiltInStatCatalog =
@@ -125,6 +125,7 @@ public sealed class ModerationService : IDisposable
         new("resists_neg25", "-25% Все сопротивления", "-25% All Resists", [new(Stat.BaseResistAllElementsPct, -25), new(Stat.BaseChaosDamageResistancePct, -25)]),
     ];
 
+    readonly ConcurrentDictionary<string, byte> _deleting = new(StringComparer.OrdinalIgnoreCase);
     readonly ModerationStore _store;
     readonly AccessControl _access;
     readonly ChatHubService? _chatHub;
@@ -199,7 +200,11 @@ public sealed class ModerationService : IDisposable
         _statSourcesSub = GameEvents.PlayerStatSources.Add(ownerId, OnPlayerStatSources);
         SyncChatModerationFilter();
 
-        if (_dropFeed is not null) _dropFeed.IsAccountShadowBanned = _shadowPredicate;
+        if (_dropFeed is not null)
+        {
+            _dropFeed.IsAccountShadowBanned = _shadowPredicate;
+            _dropFeed.IsChatRestricted = IsAccountShadowBanned;
+        }
         if (_deathRecap is not null) _deathRecap.IsAccountShadowBanned = _shadowPredicate;
         if (_ladderService is not null) _ladderService.IsAccountShadowBanned = _shadowPredicate;
 
@@ -232,6 +237,7 @@ public sealed class ModerationService : IDisposable
         if (_dropFeed is not null && ReferenceEquals(_dropFeed.IsAccountShadowBanned, _shadowPredicate))
         {
             _dropFeed.IsAccountShadowBanned = null;
+            _dropFeed.IsChatRestricted = null;
             _dropFeed.BumpVersion();
         }
         if (_deathRecap is not null && ReferenceEquals(_deathRecap.IsAccountShadowBanned, _shadowPredicate))
@@ -286,7 +292,7 @@ public sealed class ModerationService : IDisposable
         Volatile.Read(ref _disposed) == 0 && _store.TryGetActiveShadowBan(account, out _);
 
     public bool IsAccountHiddenFromPortal(string? account) =>
-        Volatile.Read(ref _disposed) == 0 && _store.IsAccountHiddenFromPortal(account);
+        _store.Damaged || Volatile.Read(ref _disposed) != 0 || _store.IsAccountHiddenFromPortal(account);
 
     // ---- 1. Online + Offline Player Discovery -------------------------------------------------
 
@@ -628,6 +634,8 @@ public sealed class ModerationService : IDisposable
     /// </summary>
     public IEnumerable<(string Log, byte[] Message)> OnBeforeEnterMessages(Player player)
     {
+        if (_store.Damaged || (player.Character?.Name is string name && _deleting.ContainsKey(name)))
+            return OnBeforeEnterBannedSlow(player, new("maintenance", "", "", "Temporary maintenance", "", null, "server"));
         if (Volatile.Read(ref _disposed) != 0 || !_store.HasActiveBans)
             return Array.Empty<(string Log, byte[] Message)>();
 
@@ -701,7 +709,7 @@ public sealed class ModerationService : IDisposable
         if (!string.IsNullOrWhiteSpace(context.SenderName) && !string.IsNullOrWhiteSpace(context.AccountName))
             _charToAccount[context.SenderName.Trim()] = context.AccountName.Trim();
 
-        if (!TryResolveMuteForSender(context.AccountName ?? context.Player?.Character?.Account, context.SenderName, out var mute))
+        if (!TryResolveMuteForSender(string.IsNullOrWhiteSpace(context.AccountName) ? context.Player?.Character?.Account : context.AccountName, context.SenderName, out var mute))
             return ChatMessageVerdict.AllowVerdict;
 
         if (string.Equals(mute.Mode, "shadow", StringComparison.OrdinalIgnoreCase))
@@ -719,7 +727,7 @@ public sealed class ModerationService : IDisposable
         if (Volatile.Read(ref _disposed) != 0 || !_store.HasActiveMutes || string.IsNullOrEmpty(sender))
             return false;
 
-        if (!TryResolveMuteForSender(accountHint: sender, senderName: sender, out var mute))
+        if (!TryResolveMuteForSender(accountHint: null, senderName: sender, out var mute))
             return false;
 
         string? viewerAccount = viewer.Character?.Account;
@@ -731,8 +739,8 @@ public sealed class ModerationService : IDisposable
 
     bool TryResolveMuteForSender(string? accountHint, string? senderName, out ModerationMuteRecord mute)
     {
-        if (!string.IsNullOrEmpty(accountHint) && _store.TryGetActiveMute(accountHint, out mute))
-            return true;
+        if (!string.IsNullOrWhiteSpace(accountHint))
+            return _store.TryGetActiveMute(accountHint.Trim(), out mute);
 
         if (!string.IsNullOrEmpty(senderName))
         {
@@ -919,6 +927,7 @@ public sealed class ModerationService : IDisposable
         if (Volatile.Read(ref _disposed) != 0 || string.IsNullOrWhiteSpace(account))
             return 0;
 
+        SourceRevisionClock.Bump();
         int refreshed = 0;
         foreach (var player in FindOnlinePlayers(account, character: null, ip: null))
         {
@@ -938,6 +947,8 @@ public sealed class ModerationService : IDisposable
     }
 
     // ---- 7. Safe Character Deletion (Kick + JSON Backup + ForgetXP + SqliteAccountStore) ------
+
+    internal TimeSpan EndWait { get; init; } = TimeSpan.FromSeconds(10);
 
     public async Task<ModerationDeleteCharacterResult> DeleteCharacterAsync(string? account, string? character, string? confirmName)
     {
@@ -965,69 +976,91 @@ public sealed class ModerationService : IDisposable
         if (!Guid.TryParse(row.Id, out Guid charGuid))
             return new ModerationDeleteCharacterResult(false, row.Account, row.Character, false, "", false, $"Invalid character id '{row.Id}'.");
 
-        // 1) Kick character if currently online (strictly off AreaFrames).
-        var onlineTargets = FindOnlinePlayers(account: null, character: row.Character, ip: null);
-        bool wasOnline = onlineTargets.Count > 0;
-        foreach (var p in onlineTargets)
-            await KickPlayerCoreAsync(p, "Character deleted by server administrator.", logoutSession: true).ConfigureAwait(false);
-
-        // 2) JSON backup via CharacterSaves.Load before deleting from DB.
-        Directory.CreateDirectory(_deletedBackupsDir);
-        string timestamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
-        string safeAcc = SanitizeFileName(row.Account);
-        string safeChar = SanitizeFileName(row.Character);
-        string backupPath = Path.Combine(_deletedBackupsDir, $"{safeAcc}_{safeChar}_{timestamp}.json");
-
-        CharacterSaves.Save? loadedSave = null;
-        if (!_usesCustomSavesDb && Saves.IsOpen)
-        {
-            try { loadedSave = CharacterSaves.Load(row.Character); }
-            catch (Exception ex) { _log($"[moderation] CharacterSaves.Load warning for {row.Character}: {ex.Message}"); }
-        }
-        else
-        {
-            loadedSave = TryLoadSaveFromCustomDb(db, row.Character);
-        }
-
-        var envelope = new
-        {
-            Account = row.Account,
-            Character = row.Character,
-            CharacterId = charGuid,
-            League = row.League,
-            Class = row.ClassName,
-            Level = row.Level,
-            DeletedUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
-            Save = loadedSave,
-        };
-
-        string backupJson = JsonSerializer.Serialize(envelope, BackupJsonOptions);
-        string tmpBackup = $"{backupPath}.tmp.{Guid.NewGuid():N}";
-        File.WriteAllText(tmpBackup, backupJson);
-        File.Move(tmpBackup, backupPath, overwrite: true);
-
-        // 3) Forget unsaved experience in memory.
-        CharacterSaves.ForgetExperience(row.Character);
-
-        // 4) Atomic deletion via SqliteAccountStore.DeleteCharacter(charGuid) on Saves.Db.
+        if (_store.Damaged)
+            return new(false, row.Account, row.Character, false, "", false, "Moderation history unavailable.");
+        if (!_deleting.TryAdd(row.Character, 0))
+            return new(false, row.Account, row.Character, false, "", false, "Deletion already in progress.");
+        bool wasOnline = false;
+        string backupPath = "";
         try
         {
-            InvokeDeleteCharacterOnDb(db, charGuid, row.Character);
+            foreach (var player in Program.InGame.Keys.Where(p =>
+                string.Equals(p.Character?.Name, row.Character, StringComparison.OrdinalIgnoreCase)).ToArray())
+            {
+                wasOnline = true;
+                if (player.Ticket != 0) await TryLogoutAuthSessionAsync(player.Ticket).ConfigureAwait(false);
+                await Program.EndAsync(player, "Character deletion").WaitAsync(EndWait).ConfigureAwait(false);
+            }
+
+            var loadedSave = _usesCustomSavesDb ? LoadSaveFromCustomDb(db, row.Character) : CharacterSaves.Load(row.Character);
+            if (loadedSave is null)
+            {
+                bool absent = false;
+                QueryDb(db, "SELECT COUNT(*) FROM character_saves WHERE name = $name AND deleted_utc IS NULL",
+                    [("$name", row.Character)], r => absent = r.GetInt64(0) == 0);
+                if (!absent) throw new InvalidDataException("Character save could not be read.");
+            }
+
+            Directory.CreateDirectory(_deletedBackupsDir);
+            string timestamp = $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}";
+            string safeAcc = SanitizeFileName(row.Account);
+            string safeChar = SanitizeFileName(row.Character);
+            backupPath = Path.Combine(_deletedBackupsDir, $"{safeAcc}_{safeChar}_{timestamp}.json");
+            var envelope = new
+            {
+                Account = row.Account,
+                Character = row.Character,
+                CharacterId = charGuid,
+                League = row.League,
+                Class = row.ClassName,
+                Level = row.Level,
+                DeletedUtc = DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                Save = loadedSave,
+            };
+
+            string backupJson = JsonSerializer.Serialize(envelope, BackupJsonOptions);
+            using (var stream = new FileStream(backupPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(System.Text.Encoding.UTF8.GetBytes(backupJson));
+                stream.Flush(true);
+            }
+            VerifyBackup(backupPath, charGuid, backupJson);
+            if (FindDbCharacter(db, row.Character)?.Id != row.Id || Program.InGame.Keys.Any(p =>
+                string.Equals(p.Character?.Name, row.Character, StringComparison.OrdinalIgnoreCase)
+                && !p.Connection.Ended.Task.IsCompletedSuccessfully))
+                throw new InvalidOperationException("Character or session changed during backup.");
+
+            InvokeDeleteCharacterOnDb(db, charGuid);
+            bool gone = false;
+            QueryDb(db, "SELECT COUNT(*) FROM account_characters WHERE id = $id", [("$id", row.Id)],
+                r => gone = r.GetInt64(0) == 0);
+            if (!gone) throw new InvalidOperationException("Character deletion not confirmed.");
+            CharacterSaves.ForgetExperience(row.Character);
+            bool legacyMoved = TryMoveLegacySave(row.Character, safeAcc, safeChar, timestamp);
+            _charToAccount.TryRemove(row.Character, out _);
+            try { _ladderService?.ForgetCharacter(row.Character); } catch { }
+            try { _store.RecordAudit("delete_character", $"{row.Account}/{row.Character}", $"wasOnline={wasOnline} backup={Path.GetFileName(backupPath)} legacyMoved={legacyMoved}"); }
+            catch (BalanceSaveException) { _log("[moderation] Character deleted, audit entry could not be saved."); }
+            return new ModerationDeleteCharacterResult(true, row.Account, row.Character, wasOnline, backupPath, legacyMoved);
         }
         catch (Exception ex)
         {
-            return new ModerationDeleteCharacterResult(false, row.Account, row.Character, wasOnline, backupPath, false, $"Database deletion failed: {ex.Message}");
+            _log($"[moderation] deletion failed: {ex.GetBaseException().Message}");
+            return new(false, row.Account, row.Character, wasOnline, backupPath, false, "Character deletion failed.");
         }
+        finally { _deleting.TryRemove(row.Character, out _); }
+    }
 
-        // 5) Move legacy JSON save data/saves/<safe>.json into backup directory if present.
-        bool legacyMoved = TryMoveLegacySave(row.Character, safeAcc, safeChar, timestamp);
-
-        // 6) Invalidate ladder 45s cache + remove character mapping + audit log.
-        _charToAccount.TryRemove(row.Character, out _);
-        try { _ladderService?.InvalidateCache(); } catch { }
-        _store.RecordAudit("delete_character", $"{row.Account}/{row.Character}", $"wasOnline={wasOnline} backup={Path.GetFileName(backupPath)} legacyMoved={legacyMoved}");
-
-        return new ModerationDeleteCharacterResult(true, row.Account, row.Character, wasOnline, backupPath, legacyMoved);
+    internal static void VerifyBackup(string path, Guid expected, string json)
+    {
+        string actual = File.ReadAllText(path);
+        var copy = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(actual, BackupJsonOptions)!;
+        var fields = new Dictionary<string, JsonElement>(copy, StringComparer.OrdinalIgnoreCase);
+        if (actual != json || fields["CharacterId"].GetGuid() != expected)
+            throw new InvalidDataException("Character backup mismatch.");
+        if (fields["Save"].ValueKind != JsonValueKind.Null &&
+            fields["Save"].Deserialize<CharacterSaves.Save>(BackupJsonOptions) == null)
+            throw new InvalidDataException("Unreadable character backup.");
     }
 
     public List<DeletedCharacterBackupInfo> ListDeletedBackups(int maxCount = 30)
@@ -1154,49 +1187,19 @@ public sealed class ModerationService : IDisposable
         return found;
     }
 
-    static CharacterSaves.Save? TryLoadSaveFromCustomDb(object db, string charName)
+    static CharacterSaves.Save? LoadSaveFromCustomDb(object db, string charName)
     {
-        try
-        {
-            var saveRowsType = typeof(Saves).Assembly.GetType("SaveRows");
-            var loadMethod = saveRowsType?.GetMethod("LoadCharacter", BindingFlags.Public | BindingFlags.Static, [db.GetType(), typeof(string)]);
-            if (loadMethod is not null)
-                return (CharacterSaves.Save?)loadMethod.Invoke(null, [db, charName]);
-        }
-        catch { }
-        return null;
+        var load = typeof(SaveRows).GetMethod("LoadCharacter", [db.GetType(), typeof(string)])
+            ?? throw new MissingMethodException("SaveRows.LoadCharacter");
+        return (CharacterSaves.Save?)load.Invoke(null, [db, charName]);
     }
 
-    static void InvokeDeleteCharacterOnDb(object db, Guid charGuid, string charName)
+    static void InvokeDeleteCharacterOnDb(object db, Guid charGuid)
     {
-        var dbType = db.GetType();
-        var storeType = dbType.Assembly.GetType("GameServer.Storage.SqliteAccountStore");
-        if (storeType is not null)
-        {
-            var ctor = storeType.GetConstructor([dbType]);
-            var deleteMethod = storeType.GetMethod("DeleteCharacter", BindingFlags.Public | BindingFlags.Instance, [typeof(Guid)]);
-            if (ctor is not null && deleteMethod is not null)
-            {
-                object store = ctor.Invoke([db]);
-                deleteMethod.Invoke(store, [charGuid]);
-                return;
-            }
-        }
-
-        // Fallback atomic delete via SaveDatabase.Atomically + Command + SetAside
-        var atomMethod = dbType.GetMethod("Atomically", BindingFlags.Public | BindingFlags.Instance, [typeof(Action)]);
-        var cmdMethod = dbType.GetMethod("Command", BindingFlags.Public | BindingFlags.Instance, [typeof(string), typeof((string, object)[])]);
-        var setAsideMethod = dbType.GetMethod("SetAside", BindingFlags.Public | BindingFlags.Instance, [typeof(string)]);
-        if (atomMethod is null || cmdMethod is null)
-            throw new InvalidOperationException("SaveDatabase reflection methods not found.");
-
-        Action work = () =>
-        {
-            using var cmd = (DbCommand?)cmdMethod.Invoke(db, ["DELETE FROM account_characters WHERE id = $v", new (string, object)[] { ("$v", charGuid.ToString()) }]);
-            cmd?.ExecuteNonQuery();
-            setAsideMethod?.Invoke(db, [charName]);
-        };
-        atomMethod.Invoke(db, [work]);
+        var type = db.GetType().Assembly.GetType("GameServer.Storage.SqliteAccountStore", true)!;
+        var store = Activator.CreateInstance(type, [db]) ?? throw new MissingMethodException();
+        var delete = type.GetMethod("DeleteCharacter", [typeof(Guid)]) ?? throw new MissingMethodException();
+        delete.Invoke(store, [charGuid]);
     }
 
     static void QueryDb(object db, string sql, (string Name, object Value)[] parameters, Action<DbDataReader> onRow)

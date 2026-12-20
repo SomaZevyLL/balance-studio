@@ -274,6 +274,7 @@ public sealed class BalanceStudioState
     public BalanceStudioState(Action<string> log, StoredPreset? uniquePreset = null)
     {
         _log = log;
+        RevisionHistoryService.Recover(log);
         WeakUniquesPreset = uniquePreset?.Data.Uniques is { Count: > 0 } ? uniquePreset : null;
         var gems = LoadGems();
         var awakened = LoadAwakened();
@@ -302,8 +303,7 @@ public sealed class BalanceStudioState
     internal event Action? DropFeedChanged;
     internal event Action? DeathRecapChanged;
     internal event Action? CurrencyExchangeChanged;
-    internal event Action? LabEnchantOrbChanged;
-    internal event Action? CadiroFatedChanged;
+    internal event Action? ConvenienceChanged;
 
     public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
         PassiveTreesConfig.Normalize(config, strict: false);
@@ -2317,7 +2317,7 @@ public sealed class BalanceStudioState
                 string titleEn = (c.TitleEn ?? "").Trim();
                 if (titleRu.Length == 0 && titleEn.Length == 0) titleRu = titleEn = cid;
                 else if (titleRu.Length == 0) titleRu = titleEn;
-                else if (titleEn.Length == 0) titleEn = titleRu;
+                else if (titleEn.Length == 0) titleEn = cid;
 
                 cleanChallenges.Add(new ChallengeDef
                 {
@@ -2357,7 +2357,7 @@ public sealed class BalanceStudioState
                 string tEn = (m.TitleEn ?? "").Trim();
                 if (tRu.Length == 0 && tEn.Length == 0) tRu = tEn = mid;
                 else if (tRu.Length == 0) tRu = tEn;
-                else if (tEn.Length == 0) tEn = tRu;
+                else if (tEn.Length == 0) tEn = mid;
 
                 cleanMilestones.Add(new ChallengeMilestoneDef
                 {
@@ -2586,15 +2586,15 @@ public sealed class BalanceStudioState
 
     public ConvenienceConfig SetConvenienceConfig(ConvenienceConfig? config)
     {
+        var cleaned = ConvenienceConfig.Normalize(config);
         lock (_saveLock)
         {
-            var prev = Current;
-            var cleaned = ConvenienceConfig.Normalize(config);
             SaveJson(ConvenienceFilePath, cleaned);
-            Volatile.Write(ref _snapshot, prev with { Convenience = cleaned });
+            Volatile.Write(ref _snapshot, Current with { Convenience = cleaned });
             Interlocked.Increment(ref _version);
-            return cleaned;
         }
+        ConvenienceChanged?.Invoke();
+        return cleaned;
     }
 
     public void ResetConvenienceConfig() => SetConvenienceConfig(new ConvenienceConfig());
@@ -2772,7 +2772,6 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { LabEnchantOrb = cleaned });
             Interlocked.Increment(ref _version);
         }
-        LabEnchantOrbChanged?.Invoke();
         return cleaned;
     }
 
@@ -2809,7 +2808,6 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { CadiroFated = cleaned });
             Interlocked.Increment(ref _version);
         }
-        CadiroFatedChanged?.Invoke();
         return cleaned;
     }
 
@@ -2880,6 +2878,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
+        ConvenienceChanged?.Invoke();
         TreesChanged?.Invoke();
         GemsChanged?.Invoke();
         AfflictionChanged?.Invoke();
@@ -2887,8 +2886,6 @@ public sealed class BalanceStudioState
         DropFeedChanged?.Invoke();
         DeathRecapChanged?.Invoke();
         CurrencyExchangeChanged?.Invoke();
-        LabEnchantOrbChanged?.Invoke();
-        CadiroFatedChanged?.Invoke();
         return safety;
     }
 
@@ -2917,6 +2914,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
+        ConvenienceChanged?.Invoke();
         TreesChanged?.Invoke();
         GemsChanged?.Invoke();
         AfflictionChanged?.Invoke();
@@ -2924,12 +2922,45 @@ public sealed class BalanceStudioState
         DropFeedChanged?.Invoke();
         DeathRecapChanged?.Invoke();
         CurrencyExchangeChanged?.Invoke();
-        LabEnchantOrbChanged?.Invoke();
-        CadiroFatedChanged?.Invoke();
     }
 
-    void SaveJson<T>(string path, T value) =>
-        BalanceJsonFile.Write(path, value, JsonOptions, _log);
+    readonly Dictionary<string, string?>? _pending;
+
+    BalanceStudioState(BalanceSnapshot initial, Action<string> log)
+    {
+        _snapshot = initial;
+        _log = log;
+        _pending = new();
+    }
+
+    internal void ApplyBatch(Action<BalanceStudioState> configure)
+    {
+        Dictionary<string, string?> files;
+        lock (_saveLock)
+        {
+            var candidate = new BalanceStudioState(Current, _log);
+            configure(candidate);
+            files = candidate._pending!;
+            if (files.Count == 0) return;
+            RevisionHistoryService.CommitFiles(files, _log);
+            Volatile.Write(ref _snapshot, candidate.Current);
+            Interlocked.Increment(ref _version);
+        }
+        if (files.ContainsKey(ConvenienceFilePath)) ConvenienceChanged?.Invoke();
+        if (files.ContainsKey(TreesFilePath)) TreesChanged?.Invoke();
+        if (files.ContainsKey(GemsFilePath)) GemsChanged?.Invoke();
+        if (files.ContainsKey(AfflictionFilePath)) AfflictionChanged?.Invoke();
+        if (files.ContainsKey(ChatHubFilePath)) ChatHubChanged?.Invoke();
+        if (files.ContainsKey(DropFeedConfigFilePath)) DropFeedChanged?.Invoke();
+        if (files.ContainsKey(DeathRecapConfigFilePath)) DeathRecapChanged?.Invoke();
+        if (files.ContainsKey(CurrencyExchangeFilePath)) CurrencyExchangeChanged?.Invoke();
+    }
+
+    void SaveJson<T>(string path, T value)
+    {
+        if (_pending != null) _pending[path] = JsonSerializer.Serialize(value, JsonOptions);
+        else BalanceJsonFile.Write(path, value, JsonOptions, _log);
+    }
 }
 
 internal sealed class BalanceSaveException(Exception inner)
@@ -2939,7 +2970,7 @@ internal static class BalanceJsonFile
 {
     public static void Write<T>(string path, T value, JsonSerializerOptions options, Action<string> log)
     {
-        string tmp = $"{path}.{Guid.NewGuid():N}.tmp";
+        string tmp = $"{path}.tmp.{Guid.NewGuid():N}";
         try
         {
             var dir = Path.GetDirectoryName(path);

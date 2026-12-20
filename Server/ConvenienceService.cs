@@ -212,6 +212,7 @@ public sealed class ConvenienceService : IDisposable
         _state = state;
         _log = log;
         _autoLevelGems = autoLevelGems;
+        _state.ConvenienceChanged += RefreshConvenience;
     }
 
     public bool ShroudWalkerAdapterAvailable => GetShroudAdapter().Available;
@@ -384,14 +385,13 @@ public sealed class ConvenienceService : IDisposable
             }));
     }
 
-    public void ApplyConfig(ConvenienceConfig config)
+    public void ApplyConfig(ConvenienceConfig config) => _state.SetConvenienceConfig(config);
+
+    void RefreshConvenience()
     {
-        bool wasAutoGems = _state.Current.EffectiveConvenience.AutoLevelGems;
-        var saved = _state.SetConvenienceConfig(config);
-        if (saved.SuppressShroudWalker)
-            ClearOnlineShroudWalker();
-        if (saved.AutoLevelGems && !wasAutoGems)
-            _autoLevelGems?.MarkAllOnlineDirty();
+        var saved = _state.Current.EffectiveConvenience;
+        if (saved.SuppressShroudWalker) ClearOnlineShroudWalker();
+        if (saved.AutoLevelGems) _autoLevelGems?.MarkAllOnlineDirty();
     }
 
     public void ResetConfig() => _state.ResetConvenienceConfig();
@@ -1034,6 +1034,7 @@ public sealed class ConvenienceService : IDisposable
 
     public void Dispose()
     {
+        _state.ConvenienceChanged -= RefreshConvenience;
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         foreach (var sub in _subs)
         {

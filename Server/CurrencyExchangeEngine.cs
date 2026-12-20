@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.Reflection;
+using GameServer.Core.Trade;
 using GameServer.Core.Protocol.Instance;
 using Wire = GameServer.Core.Protocol.Instance.InstanceCurrencyExchange;
 
@@ -125,6 +125,9 @@ public sealed class CurrencyExchangeEngine : IDisposable
     readonly Func<Player?, string> _accountKeyResolver;
     readonly object _gate = new();
     readonly object _quotaLock = new();
+    readonly AsyncLocal<Player?> _forwarding = new();
+    DateOnly _quotaDay;
+    IDisposable? _entered;
     readonly Dictionary<string, (DateOnly DayUtc, int Count)> _dailyOrdersByAccount = new(StringComparer.OrdinalIgnoreCase);
 
     CompiledRules _rules = CompiledRules.Disabled;
@@ -175,6 +178,11 @@ public sealed class CurrencyExchangeEngine : IDisposable
             _marketSub = GameEvents.Packet(Wire.RequestMarketId).Add(ownerId, OnRequestMarketPacket);
             _placeSub = GameEvents.Packet(Wire.PlaceOrderId).Add(ownerId, OnPlaceOrderPacket);
 
+            _entered = GameEvents.PlayerEntered.Add(ownerId, player =>
+            {
+                EnsurePromotedIfNeeded();
+                return Task.CompletedTask;
+            });
             Program.ServerModules.Reloaded += OnServerModulesReloaded;
             _state.CurrencyExchangeChanged += OnConfigChanged;
 
@@ -239,65 +247,9 @@ public sealed class CurrencyExchangeEngine : IDisposable
         var evMarket = GameEvents.Packet(Wire.RequestMarketId);
         var evPlace = GameEvents.Packet(Wire.PlaceOrderId);
 
-        PromoteOwnSubscriberToFront(evPartners, _ownerId);
-        PromoteOwnSubscriberToFront(evMarket, _ownerId);
-        PromoteOwnSubscriberToFront(evPlace, _ownerId);
-
-        Volatile.Write(ref _revPartners, evPartners.Revision);
-        Volatile.Write(ref _revMarket, evMarket.Revision);
-        Volatile.Write(ref _revPlace, evPlace.Revision);
-    }
-
-    // Ensures our 0x2f1/0x2f0/0x2ea handlers see client requests before CurrencyExchangeModule (ModuleRank = 1)
-    // while preserving original Owner, Rank, and Id for AppliesTo, Dispose, and Release.
-    void PromoteOwnSubscriberToFront<T>(GameEvent<T> gameEvent, string ownerId) where T : Delegate
-    {
-        try
-        {
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            var field = typeof(GameEvent<T>).GetField("_subscribers", flags);
-            if (field is null) return;
-
-            var value = field.GetValue(gameEvent);
-            if (value is null) return;
-
-            var arrType = value.GetType();
-            var lenProp = arrType.GetProperty("Length");
-            if (lenProp is null || (int)lenProp.GetValue(value)! < 2) return;
-
-            int len = (int)lenProp.GetValue(value)!;
-            var indexer = arrType.GetProperty("Item");
-            if (indexer is null) return;
-
-            object? targetSub = null;
-            int targetIdx = -1;
-            for (int i = 0; i < len; i++)
-            {
-                var elem = indexer.GetValue(value, [i]);
-                if (elem is null) continue;
-                var ownerProp = elem.GetType().GetProperty("Owner");
-                var ownerVal = ownerProp?.GetValue(elem) as string;
-                if (string.Equals(ownerVal, ownerId, StringComparison.Ordinal))
-                {
-                    targetSub = elem;
-                    targetIdx = i;
-                }
-            }
-
-            if (targetSub is null || targetIdx <= 0) return;
-
-            var removeAt = arrType.GetMethod("RemoveAt", [typeof(int)]);
-            var insert = arrType.GetMethod("Insert", [typeof(int), targetSub.GetType()]);
-            if (removeAt is null || insert is null) return;
-
-            var updated = removeAt.Invoke(value, [targetIdx]);
-            updated = insert.Invoke(updated, [0, targetSub]);
-            field.SetValue(gameEvent, updated);
-        }
-        catch (Exception ex)
-        {
-            _log($"[faustus-exchange] could not promote packet handler ordering: {ex.Message}");
-        }
+        Volatile.Write(ref _revPartners, PacketPriority.Ensure(evPartners, _ownerId, OnRequestPartnersPacket, _log));
+        Volatile.Write(ref _revMarket, PacketPriority.Ensure(evMarket, _ownerId, OnRequestMarketPacket, _log));
+        Volatile.Write(ref _revPlace, PacketPriority.Ensure(evPlace, _ownerId, OnPlaceOrderPacket, _log));
     }
 
     void ApplyConfigLocked(CurrencyExchangeConfig cfg)
@@ -456,7 +408,8 @@ public sealed class CurrencyExchangeEngine : IDisposable
         if (Volatile.Read(ref _disposed) != 0) return FalseTask;
         var rules = Volatile.Read(ref _rules);
         if (!rules.Enabled) return FalseTask;
-        return HandlePlaceOrderAsync(player, bytes, rules);
+        if (player is not null && ReferenceEquals(_forwarding.Value, player)) return FalseTask;
+        return HandlePlaceOrderAsync(player!, bytes, rules);
     }
 
     async Task<bool> HandlePlaceOrderAsync(Player player, byte[] bytes, CompiledRules rules)
@@ -494,7 +447,8 @@ public sealed class CurrencyExchangeEngine : IDisposable
             if (validShape)
             {
                 string accountKey = _accountKeyResolver(player);
-                if (!TryConsumeDailyQuota(accountKey, rules.MaxOrdersPerDayPerAccount, out int usedToday))
+                var day = DateOnly.FromDateTime(_utcNow());
+                if (!TryReserve(accountKey, day, rules.MaxOrdersPerDayPerAccount, out int usedToday))
                 {
                     await _sendPacket(player, Wire.Error(Wire.ErrorTooManyOrders),
                         "0x02f9 SSF Currency Exchange daily order limit reached").ConfigureAwait(false);
@@ -502,41 +456,52 @@ public sealed class CurrencyExchangeEngine : IDisposable
                         await _tellPlayer(player, $"Currency Exchange: daily order limit reached ({usedToday}/{rules.MaxOrdersPerDayPerAccount} UTC).").ConfigureAwait(false);
                     return true;
                 }
+                // Forward through Gateway's normal owner/league checks exactly once. Only
+                // a committed order advances NextId, including an immediately filled order.
+                bool accepted = false;
+                try
+                {
+                    if (player is null) return false;
+                    var data = Program.WorldOf(player).AccountData;
+                    uint before = ExchangeBook.Parse(data.Get("currency-exchange")).NextId;
+                    _forwarding.Value = player;
+                    await GameEvents.AnyPacket(player, Wire.PlaceOrderId, bytes).ConfigureAwait(false);
+                    accepted = ExchangeBook.Parse(data.Get("currency-exchange")).NextId != before;
+                    return true;
+                }
+                finally
+                {
+                    _forwarding.Value = null;
+                    if (!accepted) ReleaseReservation(accountKey, day);
+                }
             }
         }
 
         return false;
     }
 
-    internal bool TryConsumeDailyQuota(string accountKey, int dailyLimit, out int currentCount)
+    void ReleaseReservation(string account, DateOnly day)
     {
-        DateOnly today = DateOnly.FromDateTime(_utcNow());
         lock (_quotaLock)
         {
-            if (_dailyOrdersByAccount.TryGetValue(accountKey, out var entry) && entry.DayUtc == today)
-            {
-                if (entry.Count >= dailyLimit)
-                {
-                    currentCount = entry.Count;
-                    return false;
-                }
-                currentCount = entry.Count + 1;
-                _dailyOrdersByAccount[accountKey] = (today, currentCount);
-                return true;
-            }
+            if (!_dailyOrdersByAccount.TryGetValue(account, out var row) || row.DayUtc != day) return;
+            if (row.Count <= 1) _dailyOrdersByAccount.Remove(account);
+            else _dailyOrdersByAccount[account] = (day, row.Count - 1);
+        }
+    }
 
-            // Prune stale days lazily if the map grew large.
-            if (_dailyOrdersByAccount.Count > 512)
+    internal bool TryReserve(string accountKey, DateOnly today, int dailyLimit, out int currentCount)
+    {
+        lock (_quotaLock)
+        {
+            if (_quotaDay != today)
             {
-                var stale = new List<string>();
-                foreach (var (k, v) in _dailyOrdersByAccount)
-                    if (v.DayUtc != today) stale.Add(k);
-                foreach (string k in stale)
-                    _dailyOrdersByAccount.Remove(k);
+                _dailyOrdersByAccount.Clear();
+                _quotaDay = today;
             }
-
-            currentCount = 1;
-            _dailyOrdersByAccount[accountKey] = (today, 1);
+            currentCount = _dailyOrdersByAccount.GetValueOrDefault(accountKey).Count;
+            if (currentCount >= dailyLimit) return false;
+            _dailyOrdersByAccount[accountKey] = (today, ++currentCount);
             return true;
         }
     }
@@ -579,6 +544,7 @@ public sealed class CurrencyExchangeEngine : IDisposable
             }
 
             Volatile.Write(ref _rules, CompiledRules.Disabled);
+            Interlocked.Exchange(ref _entered, null)?.Dispose();
             Interlocked.Exchange(ref _partnersSub, null)?.Dispose();
             Interlocked.Exchange(ref _marketSub, null)?.Dispose();
             Interlocked.Exchange(ref _placeSub, null)?.Dispose();

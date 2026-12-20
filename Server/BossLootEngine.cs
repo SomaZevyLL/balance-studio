@@ -4,18 +4,21 @@ using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
 
-internal sealed class BossLootEngine(BalanceStudioState state, Action<string> log) : IDisposable
+internal sealed class BossLootEngine(BalanceStudioState state, Action<string> log, LootBalanceHooks loot) : IDisposable
 {
-    static readonly ConditionalWeakTable<Item, object> Issued = new();
-    static readonly object Marker = new();
+    internal ModerationStore? Moderation { get; set; }
     readonly ConditionalWeakTable<InstanceState, HashSet<uint>> _kills = new();
     readonly Lazy<BossPityStore> _store = new(() => new(log));
     internal BossPityStore Pity => _store.Value;
     IDisposable? _subscription;
     int _disposed;
 
-    internal static bool Owns(Item item) => Issued.TryGetValue(item, out _);
-    internal void Register(string owner) => _subscription ??= GameEvents.Drops.Add(owner, OnDrops);
+    internal void Register(string owner)
+    {
+        if (Materialize?.GetParameters().Length != 4 || Escort?.GetParameters().Length != 1)
+            log("[boss] Incompatible native reward or escort API.");
+        _subscription ??= GameEvents.Drops.Add(owner, OnDrops);
+    }
 
     public void Dispose()
     {
@@ -49,7 +52,7 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
     }
 
     // These methods belong to the loaded server version. Storage row types aren't script references.
-    static readonly MethodInfo Materialize = typeof(ItemDrops).GetMethod("MaterializeBossRow", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    static readonly MethodInfo? Materialize = typeof(ItemDrops).GetMethod("MaterializeBossRow", BindingFlags.NonPublic | BindingFlags.Instance)!;
     static readonly MethodInfo? Escort = typeof(Game).Assembly.GetType("ElderFight")?.GetMethod("ShaperSurvived",
         BindingFlags.Static | BindingFlags.NonPublic);
 
@@ -71,7 +74,8 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
             "VaalSaucerBoss" => level >= 80 && player.Layout.Id == boss.AreaId,
             _ => false
         };
-        bool Allowed(BossRow row) => (row.ItemKind != "unique" || uniqueGate)
+        bool Allowed(BossRow row) => roll.Quantity > 0 && loot.AllowsBossRow(row)
+            && (row.ItemKind != "unique" || uniqueGate && !(Moderation?.TryGetActiveShadowBan(player.Character?.Account, out var ban) == true && ban.SuppressUniqueDrops))
             && (!escort || row.ItemId != "Watcher's Eye" || monster != null && Escort?.Invoke(null, [monster]) is true)
             && (row.ItemKind == "unique" || roll.AllowsBossReward(row.ItemId));
 
@@ -88,7 +92,7 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
                 return new(piece with { ItemLevel = ilvl, Identified = false }, fragment);
             }
             if (row.Native != null)
-                return (ItemDrops.Drop?)Materialize.Invoke(cats.Drops, [row.Native, ilvl, rng, uber]);
+                return (ItemDrops.Drop?)Materialize?.Invoke(cats.Drops, [row.Native, ilvl, rng, uber]);
             if (row.ItemKind == "unique")
             {
                 if (cats.Uniques.Find(row.ItemId) is not { } def) return null;
@@ -105,13 +109,12 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
         bool Give(List<ItemDrops.Drop> drops, BossPool pool, BossRow row, int index = -1)
         {
             if (!Allowed(row) || Create(pool, row) is not { } drop || !roll.AllowsBossReward(drop.Type.Id)) return false;
-            Issued.GetValue(drop.Item, static _ => Marker);
             if (index < 0) drops.Add(drop);
             else drops[index] = drop;
             if (king && row.ItemId == "The Light of Meaning"
+                && Allowed(new("That Which Was Taken", "unique", "", 1))
                 && Create(pool, new("That Which Was Taken", "unique", "", 1)) is { } paired)
             {
-                Issued.GetValue(paired.Item, static _ => Marker);
                 drops.Add(paired);
             }
             return true;
@@ -158,7 +161,7 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
                         else if (!Give(drops, pool, next, i)) continue;
                         if (king && old == "The Light of Meaning")
                         {
-                            int paired = drops.FindIndex(d => Id(d) == "That Which Was Taken" && !Owns(d.Item));
+                            int paired = drops.FindIndex(d => Id(d) == "That Which Was Taken");
                             if (paired >= 0) { drops.RemoveAt(paired); if (paired < i) i--; }
                         }
                         if (pool == primary || !pool.Weighted) break;
@@ -191,7 +194,7 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
                         if (Id(drops[i]) != row.ItemId) continue;
                         slots--;
                         if (want == 0) drops.RemoveAt(i);
-                        else { Issued.GetValue(drops[i].Item, static _ => Marker); want--; }
+                        else want--;
                     }
                     while (want-- > 0) Give(drops, pool, row);
                 }
@@ -206,7 +209,7 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
         List<ItemDrops.Drop>? placed = null;
         roll.AddPlacing(drops =>
         {
-            if (!claimed || monster?.CorpseLooted == true || !Allowed(target) || _disposed != 0) return;
+            if (!claimed || monster?.CorpseLooted == true || !Allowed(target) || _disposed != 0 || !Pity.Available) return;
             var seen = _kills.GetOrCreateValue(player.Instance);
             lock (seen) if (!seen.Add(roll.Monster.ObjectId)) return;
             party = player.Instance.PlayersSnapshot.Append(player).Where(p => !string.IsNullOrWhiteSpace(p.Character?.Account))
@@ -221,7 +224,7 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
         });
         roll.OnAward(() =>
         {
-            if (placed != null && party != null && _disposed == 0)
+            if (placed != null && party != null && _disposed == 0 && Allowed(target))
                 Pity.Award(party, placed.Any(d => Id(d) == target.ItemId));
         });
     }

@@ -186,6 +186,7 @@ public sealed class DropFeedService : IDisposable
     /// hidden from public/portal queries (including historical drops), and in-game chat announcements
     /// are routed strictly to the shadow-banned player.
     /// </summary>
+    public Func<string, bool>? IsChatRestricted { get; set; }
     public Func<string, bool>? IsAccountShadowBanned { get; set; }
 
     internal Action<string, IReadOnlyList<ChatLineItem>?, Func<Player, bool>?>? ChatDispatchHook { get; set; }
@@ -232,10 +233,11 @@ public sealed class DropFeedService : IDisposable
     {
         if (Volatile.Read(ref _disposed) != 0) return;
         var cfg = _state.Current.EffectiveDropFeed;
-        _rules = new CompiledRuleSet(cfg);
         bool trimmed = false;
         lock (_gate)
         {
+            _rules = new CompiledRuleSet(cfg);
+            Interlocked.Increment(ref _version);
             int limit = cfg.MaxHistoryEntries;
             while (_entries.Count > limit)
             {
@@ -244,7 +246,6 @@ public sealed class DropFeedService : IDisposable
             }
             if (trimmed)
             {
-                Interlocked.Increment(ref _version);
                 _dirty = true;
             }
         }
@@ -342,7 +343,10 @@ public sealed class DropFeedService : IDisposable
         {
             var (text, _, link) = BuildChatLine(character, areaName, item, match.UniqueName, rules.Config.RevealUnidentifiedUniqueName);
             IReadOnlyList<ChatLineItem>? links = link is not null ? [link] : null;
-            Func<Player, bool>? recipientFilter = shadowBanned
+            bool restrict;
+            try { restrict = IsChatRestricted?.Invoke(account) ?? shadowBanned; }
+            catch { restrict = true; }
+            Func<Player, bool>? recipientFilter = restrict
                 ? recipient => ReferenceEquals(recipient, player)
                     || (!string.IsNullOrWhiteSpace(account)
                         && string.Equals(recipient.Character?.Account?.Trim(), account, StringComparison.OrdinalIgnoreCase))
@@ -582,7 +586,7 @@ public sealed class DropFeedService : IDisposable
         var predicate = IsAccountShadowBanned;
         if (predicate is null) return false;
         try { return predicate(account.Trim()); }
-        catch { return false; }
+        catch { return true; }
     }
 
     bool IsEntryShadowBanned(DropFeedEntry entry) =>
@@ -638,10 +642,14 @@ public sealed class DropFeedService : IDisposable
         if (sinceVersion is long sv && sv == version)
             return new DropFeedQueryResult<PublicDropFeedEntry>(version, false, [], 0, []);
 
-        var cfg = _state.Current.EffectiveDropFeed;
+        DropFeedConfig cfg;
         List<DropFeedEntry> snapshot;
         lock (_gate)
+        {
+            version = Interlocked.Read(ref _version);
+            cfg = _rules.Config;
             snapshot = [.. _entries];
+        }
 
         var leagues = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var filtered = new List<PublicDropFeedEntry>(snapshot.Count);
@@ -778,11 +786,15 @@ public sealed class DropFeedService : IDisposable
         catch (ObjectDisposedException) { }
     }
 
+    bool _damaged;
+    int _retries;
+    internal bool Unsaved => _dirty || _damaged;
+
     public void FlushIfDirty()
     {
         lock (_saveLock)
         {
-            if (!_dirty) return;
+            if (!_dirty || _damaged) return;
             List<DropFeedEntry> copy;
             long ver;
             lock (_gate)
@@ -795,10 +807,12 @@ public sealed class DropFeedService : IDisposable
             try
             {
                 BalanceJsonFile.Write(_historyFilePath, new PersistedDropFeed(1, ver, copy), JsonOptions, _log);
+                _retries = 0;
             }
             catch (Exception ex)
             {
                 _dirty = true;
+                if (++_retries <= 3) ScheduleFlush();
                 _log($"[drop-feed] failed to persist {_historyFilePath}: {ex.Message}");
             }
         }
@@ -806,13 +820,12 @@ public sealed class DropFeedService : IDisposable
 
     void LoadHistoryFromDisk()
     {
-        if (!File.Exists(_historyFilePath)) return;
         try
         {
             string json = File.ReadAllText(_historyFilePath);
-            if (string.IsNullOrWhiteSpace(json)) return;
+            if (string.IsNullOrWhiteSpace(json)) throw new JsonException();
             var persisted = JsonSerializer.Deserialize<PersistedDropFeed>(json, JsonOptions);
-            if (persisted?.Entries is not { Count: > 0 } loaded) return;
+            if (persisted?.Entries is not { } loaded) throw new JsonException();
 
             int limit = _state.Current.EffectiveDropFeed.MaxHistoryEntries;
             lock (_gate)
@@ -829,8 +842,11 @@ public sealed class DropFeedService : IDisposable
                     Interlocked.Exchange(ref _version, persisted.Version);
             }
         }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
+            _damaged = true;
             _log($"[drop-feed] failed to load {_historyFilePath}: {ex.Message}");
         }
     }

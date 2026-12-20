@@ -632,6 +632,8 @@ public sealed class ClassicHarvestEngine : IDisposable
         return pool[^1].Mod;
     }
 
+    string? _packetOwner;
+
     public void Register(string ownerId)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
@@ -639,63 +641,19 @@ public sealed class ClassicHarvestEngine : IDisposable
         var packetEvent = GameEvents.Packet(InstanceHarvest.CraftId);
         var packetSub = packetEvent.Add(ownerId, OnHarvestCraftPacketAsync);
         _subs.Add(packetSub);
-        PromoteOwnSubscriberToFront(packetEvent, ownerId);
+        _packetOwner = ownerId;
+        Program.ServerModules.Reloaded += OnReloaded;
+        PacketPriority.Ensure(packetEvent, ownerId, OnHarvestCraftPacketAsync, _log);
 
         _subs.Add(GameEvents.Command(ownerId, "harvest",
             "/harvest [aug|remove|remadd <tag> | keep_prefixes | keep_suffixes | status | help] — classic Harvest crafting (Horticrafting slot or cursor)",
             HandleHarvestCommandAsync));
     }
 
-    // Ensures our 0x274 handler sees Augment* requests before HarvestModule while keeping
-    // our original Owner, Rank, and Id intact for AppliesTo, Dispose, and Release.
-    void PromoteOwnSubscriberToFront<T>(GameEvent<T> gameEvent, string ownerId) where T : Delegate
+    void OnReloaded(IReadOnlyList<string> _)
     {
-        try
-        {
-            const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-            var field = typeof(GameEvent<T>).GetField("_subscribers", flags);
-            if (field is null) return;
-
-            var value = field.GetValue(gameEvent);
-            if (value is null) return;
-
-            var arrType = value.GetType();
-            var lenProp = arrType.GetProperty("Length");
-            if (lenProp is null || (int)lenProp.GetValue(value)! < 2) return;
-
-            int len = (int)lenProp.GetValue(value)!;
-            var indexer = arrType.GetProperty("Item");
-            if (indexer is null) return;
-
-            object? targetSub = null;
-            int targetIdx = -1;
-            for (int i = 0; i < len; i++)
-            {
-                var elem = indexer.GetValue(value, [i]);
-                if (elem is null) continue;
-                var ownerProp = elem.GetType().GetProperty("Owner");
-                var ownerVal = ownerProp?.GetValue(elem) as string;
-                if (string.Equals(ownerVal, ownerId, StringComparison.Ordinal))
-                {
-                    targetSub = elem;
-                    targetIdx = i;
-                }
-            }
-
-            if (targetSub is null || targetIdx <= 0) return;
-
-            var removeAt = arrType.GetMethod("RemoveAt", [typeof(int)]);
-            var insert = arrType.GetMethod("Insert", [typeof(int), targetSub.GetType()]);
-            if (removeAt is null || insert is null) return;
-
-            var updated = removeAt.Invoke(value, [targetIdx]);
-            updated = insert.Invoke(updated, [0, targetSub]);
-            field.SetValue(gameEvent, updated);
-        }
-        catch (Exception ex)
-        {
-            _log($"[classic-harvest] could not promote 0x274 handler ordering: {ex.Message}");
-        }
+        if (_disposed == 0 && _packetOwner is { } owner)
+            PacketPriority.Ensure(GameEvents.Packet(InstanceHarvest.CraftId), owner, OnHarvestCraftPacketAsync, _log);
     }
 
     async Task<bool> OnHarvestCraftPacketAsync(Player player, byte[] bytes)
@@ -935,6 +893,7 @@ public sealed class ClassicHarvestEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        Program.ServerModules.Reloaded -= OnReloaded;
         for (int i = 0; i < _subs.Count; i++)
         {
             try { _subs[i].Dispose(); }

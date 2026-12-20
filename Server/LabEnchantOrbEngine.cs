@@ -40,14 +40,11 @@ public sealed class LabEnchantOrbEngine : IDisposable
     readonly Action<string> _log;
     readonly uint _orbTypeHash;
     readonly ConditionalWeakTable<InstanceState, HashSet<uint>> _seenKills = new();
-    readonly object _overlayGate = new();
 
-    string? _ownerId;
     IDisposable? _currencyUseSub;
     IDisposable? _mirroredCurrencyUseSub;
     IDisposable? _dropsSub;
     IDisposable? _chestDropsSub;
-    IDisposable? _chestOverlay;
     int _disposed;
 
     public LabEnchantOrbEngine(BalanceStudioState state, LabEnchantCatalogBridge catalog, Action<string> log)
@@ -63,55 +60,17 @@ public sealed class LabEnchantOrbEngine : IDisposable
     public void Register(string ownerId)
     {
         if (_disposed != 0) return;
-        _ownerId = ownerId;
         _currencyUseSub ??= GameEvents.CurrencyUse.Add(ownerId, OnCurrencyUse);
         _mirroredCurrencyUseSub ??= GameEvents.MirroredCurrencyUse.Add(ownerId, OnMirroredCurrencyUse);
         _dropsSub ??= GameEvents.Drops.Add(ownerId, OnDrops);
         _chestDropsSub ??= GameEvents.ChestDrops.Add(ownerId, OnChestDrops);
-        _state.LabEnchantOrbChanged -= SyncFromState;
-        _state.LabEnchantOrbChanged += SyncFromState;
-        SyncFromState();
     }
 
-    public void SyncFromState()
-    {
-        lock (_overlayGate)
-        {
-            _chestOverlay?.Dispose();
-            _chestOverlay = null;
-            if (_disposed != 0 || string.IsNullOrWhiteSpace(_ownerId)) return;
-
-            var cfg = _state.Current.EffectiveLabEnchantOrb;
-            if (!cfg.Enabled || !cfg.DropFromLabChests || cfg.LabChestDropChancePct <= 0) return;
-            if (!_catalog.OrbExists || _catalog.ChamberAreaIds.Count == 0) return;
-
-            double chance = Math.Clamp(cfg.LabChestDropChancePct / 100.0, 0.0, 1.0);
-            if (chance <= 0) return;
-
-            try
-            {
-                _chestOverlay = DropPoolOverlays.Register(_ownerId, new DropPoolEntry(
-                    DropPoolCategory.General,
-                    LabEnchantCatalogBridge.OrbBaseTypeId,
-                    0)
-                {
-                    Sources = DropSourceMask.Container,
-                    Chance = chance,
-                    AreaTags = _catalog.ChamberAreaIds,
-                    StackSize = 1,
-                });
-            }
-            catch (Exception ex)
-            {
-                _log($"[lab-orb] failed to register chest overlay: {ex.Message}");
-            }
-        }
-    }
+    internal ModerationStore? Moderation { get; set; }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-        _state.LabEnchantOrbChanged -= SyncFromState;
         _currencyUseSub?.Dispose();
         _currencyUseSub = null;
         _mirroredCurrencyUseSub?.Dispose();
@@ -120,14 +79,8 @@ public sealed class LabEnchantOrbEngine : IDisposable
         _dropsSub = null;
         _chestDropsSub?.Dispose();
         _chestDropsSub = null;
-        lock (_overlayGate)
-        {
-            _chestOverlay?.Dispose();
-            _chestOverlay = null;
-        }
     }
 
-    // Zero-allocation fast path when disabled or when any other currency is used.
     internal Task OnCurrencyUse(CurrencyUseContext ctx)
     {
         if (_disposed != 0) return Task.CompletedTask;
@@ -396,7 +349,9 @@ public sealed class LabEnchantOrbEngine : IDisposable
         // Inject strictly in AddPlacing (never during award:false preview) with per-(Instance, ObjectId) dedup against Warcry corpse-loot.
         roll.AddPlacing(drops =>
         {
-            if (_disposed != 0 || roll.Cancel || monster?.CorpseLooted == true) return;
+            if (_disposed != 0 || roll.Cancel || roll.Quantity <= 0 || monster?.CorpseLooted == true) return;
+            if (Moderation?.TryGetActiveShadowBan(player.Character?.Account, out var ban) == true
+                && (ban.DropQuantityMult <= 0 || ban.DropQuantityMult < 1 && rng.NextDouble() >= ban.DropQuantityMult)) return;
             if (roll.Monster.ObjectId != 0 && player.Instance is { } inst)
             {
                 var seen = _seenKills.GetOrCreateValue(inst);
@@ -416,6 +371,7 @@ public sealed class LabEnchantOrbEngine : IDisposable
         if (_disposed != 0) return;
         var cfg = _state.Current.EffectiveLabEnchantOrb;
         if (!cfg.Enabled || !cfg.DropFromLabChests || cfg.LabChestDropChancePct <= 0) return;
+        if (Moderation?.TryGetActiveShadowBan(player.Character?.Account, out var ban) == true && ban.DropQuantityMult <= 0) return;
         HandleChestDrops(player, id, drops, cfg);
     }
 
@@ -427,7 +383,6 @@ public sealed class LabEnchantOrbEngine : IDisposable
             || (LabyrinthDay.DifficultyOf(areaId) is not null && chestId.Contains("Labyrinth", StringComparison.OrdinalIgnoreCase));
         if (!isLabChest) return;
 
-        // Avoid double-drop if DropPoolOverlays already rolled an orb in this container.
         for (int i = 0; i < drops.Count; i++)
         {
             if (drops[i].Item.TypeHash == _orbTypeHash) return;

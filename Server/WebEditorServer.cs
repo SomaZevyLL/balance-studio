@@ -72,6 +72,12 @@ public sealed partial class WebEditorServer : IDisposable
     string? _portalFallbackError;
     int _portalBoundPort;
     int _disposed;
+    readonly SemaphoreSlim _mutationGate = new(1, 1);
+    readonly HashSet<Task> _active = [];
+    readonly CancellationTokenSource _shutdown = new();
+    static readonly AsyncLocal<CancellationToken> RequestToken = new();
+    sealed class BodyTooLargeException : IOException;
+    const int MaxBodyBytes = 8 * 1024 * 1024;
 
     public WebEditorServer(
         int port,
@@ -351,6 +357,7 @@ public sealed partial class WebEditorServer : IDisposable
 
     async Task AcceptLoopAsync(HttpListener listener, bool isPortalOnly, CancellationToken stopping)
     {
+        var slots = new SemaphoreSlim(16, 16);
         while (!stopping.IsCancellationRequested
             && Volatile.Read(ref _disposed) == 0
             && ReferenceEquals(isPortalOnly ? _portalListener : _listener, listener))
@@ -369,7 +376,33 @@ public sealed partial class WebEditorServer : IDisposable
                 break;
             }
 
-            _ = Task.Run(() => isPortalOnly ? HandlePortalOnlyRequestAsync(ctx) : HandleRequestAsync(ctx), CancellationToken.None);
+            lock (_active)
+            {
+                if (_disposed != 0 || !slots.Wait(0))
+                {
+                    try { ctx.Response.StatusCode = 503; ctx.Response.Close(); } catch { }
+                    continue;
+                }
+                var task = Task.Run(async () =>
+                {
+                    using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping, _shutdown.Token);
+                    timeout.CancelAfter(TimeSpan.FromSeconds(45));
+                    RequestToken.Value = timeout.Token;
+                    using var abort = timeout.Token.Register(() => { try { ctx.Response.Abort(); } catch { } });
+                    try
+                    {
+                        if (isPortalOnly) await HandlePortalOnlyRequestAsync(ctx).ConfigureAwait(false);
+                        else await HandleRequestAsync(ctx).ConfigureAwait(false);
+                    }
+                    finally { slots.Release(); }
+                });
+                _active.Add(task);
+                _ = task.ContinueWith(t =>
+                {
+                    lock (_active) _active.Remove(t);
+                    if (t.Exception != null) _log($"HTTP handler failed: {t.Exception.GetBaseException().GetType().Name}");
+                }, TaskScheduler.Default);
+            }
         }
     }
 
@@ -384,6 +417,11 @@ public sealed partial class WebEditorServer : IDisposable
             string method = ctx.Request.HttpMethod;
             string path = ctx.Request.Url?.AbsolutePath ?? "/";
 
+            if (_moderation?.Store.Damaged == true)
+            {
+                await WriteJsonAsync(ctx, 503, new { Ok = false, Code = "maintenance" });
+                return;
+            }
             if (await TryHandleCoreStatusAsync(ctx, method, path).ConfigureAwait(false)) return;
             if (path.StartsWith("/api/filter/", StringComparison.Ordinal)) { await FilterApi(ctx); return; }
             if (path.StartsWith("/api/trees/", StringComparison.Ordinal))
@@ -508,13 +546,18 @@ public sealed partial class WebEditorServer : IDisposable
 
             await WriteJsonAsync(ctx, 403, new { Error = "Forbidden on read-only guest portal port" }).ConfigureAwait(false);
         }
+        catch (BodyTooLargeException)
+        {
+            try { await WriteJsonAsync(ctx, 413, new { Ok = false, Code = "too_large" }); } catch { }
+        }
         catch (Exception ex) when (ctx.Request.Url?.AbsolutePath.StartsWith("/api/trees/", StringComparison.Ordinal) == true)
         {
             try { await TreeFailure(ctx, ex); } catch { }
         }
         catch (Exception ex)
         {
-            try { await WriteJsonAsync(ctx, 500, new { Error = ex.Message }).ConfigureAwait(false); }
+            _log($"Portal request failed: {ex.GetType().Name}");
+            try { await WriteJsonAsync(ctx, 500, new { Ok = false, Code = "portal_failed" }).ConfigureAwait(false); }
             catch { }
         }
     }
@@ -543,6 +586,11 @@ public sealed partial class WebEditorServer : IDisposable
             // Shared stateless filter endpoint for the editor and /portal.
             if (path.StartsWith("/api/filter/", StringComparison.Ordinal)) { await FilterApi(ctx); return; }
 
+            if (_moderation?.Store.Damaged == true && path.StartsWith("/api/portal/", StringComparison.Ordinal))
+            {
+                await WriteJsonAsync(ctx, 503, new { Ok = false, Code = "maintenance" });
+                return;
+            }
             // Public auth & guest portal endpoints (no password required)
             if (await TryHandlePublicAccessAndPortalApiAsync(ctx, method, path).ConfigureAwait(false))
                 return;
@@ -573,28 +621,38 @@ public sealed partial class WebEditorServer : IDisposable
                 return;
             }
 
-            if (TryGetRevisionMutationMeta(method, path, out var revMeta))
-            {
-                bool handledRevision = false;
-                var baselineFiles = path != "/api/profiles/apply" && _revisions.IsEmpty ? _revisions.CaptureFilesInMemory() : null;
-                int baselineEdits = baselineFiles is not null ? _revisions.CaptureCurrentActiveEditsCount() : 0;
-                BeforeSendResponse.Value = status =>
-                {
-                    if (handledRevision || status is < 200 or >= 300) return;
-                    handledRevision = true;
-                    if (baselineFiles is not null)
-                        _revisions.RecordBaselineIfEmpty(baselineFiles, baselineEdits);
-                    _revisions.RecordSnapshot(revMeta.Section, revMeta.Reason, isSafety: false);
-                };
-            }
+            bool mutation = TryGetRevisionMutationMeta(method, path, out var revMeta);
+            bool serialize = mutation || path == "/api/revisions/restore";
+            if (serialize) await _mutationGate.WaitAsync(RequestToken.Value).ConfigureAwait(false);
             try
             {
+                if (mutation)
+                {
+                    long before = _state.Version;
+                    bool handledRevision = false;
+                    var baselineFiles = path != "/api/profiles/apply" && _revisions.IsEmpty ? _revisions.CaptureFilesInMemory() : null;
+                    int baselineEdits = baselineFiles is not null ? _revisions.CaptureCurrentActiveEditsCount() : 0;
+                    BeforeSendResponse.Value = status =>
+                    {
+                        if (handledRevision || status is < 200 or >= 300 ||
+                            (path == "/api/presets/import" && _state.Version == before)) return;
+                        handledRevision = true;
+                        if (baselineFiles is not null)
+                            _revisions.RecordBaselineIfEmpty(baselineFiles, baselineEdits);
+                        _revisions.RecordSnapshot(revMeta.Section, revMeta.Reason, isSafety: false);
+                    };
+                }
                 await DispatchAdminApiAsync(ctx, method, path).ConfigureAwait(false);
             }
             finally
             {
                 BeforeSendResponse.Value = null;
+                if (serialize) _mutationGate.Release();
             }
+        }
+        catch (BodyTooLargeException)
+        {
+            try { await WriteJsonAsync(ctx, 413, new { Ok = false, Code = "too_large" }); } catch { }
         }
         catch (Exception ex) when (ctx.Request.Url?.AbsolutePath.StartsWith("/api/trees/", StringComparison.Ordinal) == true)
         {
@@ -744,7 +802,8 @@ public sealed partial class WebEditorServer : IDisposable
             return false;
 
         string full = Path.GetFullPath(Path.Combine(_webRoot, rel.Replace('/', Path.DirectorySeparatorChar)));
-        if (!full.StartsWith(_webRoot, StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+        var relative = Path.GetRelativePath(_webRoot, full);
+        if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal) || !File.Exists(full))
             return false;
 
         string contentType = Path.GetExtension(full).ToLowerInvariant() switch
@@ -793,12 +852,22 @@ public sealed partial class WebEditorServer : IDisposable
 
     static async Task<T?> ReadJsonAsync<T>(HttpListenerContext ctx)
     {
-        using var reader = new StreamReader(ctx.Request.InputStream, Encoding.UTF8);
-        string body = await reader.ReadToEndAsync().ConfigureAwait(false);
-        return string.IsNullOrWhiteSpace(body) ? default : JsonSerializer.Deserialize<T>(body, JsonOptions);
+        if (ctx.Request.ContentLength64 > MaxBodyBytes) throw new BodyTooLargeException();
+        using var body = new MemoryStream();
+        var buffer = System.Buffers.ArrayPool<byte>.Shared.Rent(16384);
+        try
+        {
+            int count;
+            while ((count = await ctx.Request.InputStream.ReadAsync(buffer.AsMemory(), RequestToken.Value).ConfigureAwait(false)) > 0)
+            {
+                if (body.Length + count > MaxBodyBytes) throw new BodyTooLargeException();
+                body.Write(buffer, 0, count);
+            }
+            return body.Length == 0 ? default : JsonSerializer.Deserialize<T>(body.GetBuffer().AsSpan(0, (int)body.Length), JsonOptions);
+        }
+        finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
-    /// <summary>GET /api/portal/icon?art=Art/2DItems/... — whitelist-validated PNG from the local disk cache (CDN-filled).</summary>
     static async Task WriteIconAsync(HttpListenerContext ctx)
     {
         var (status, png) = await IconCatalog.GetPngAsync(ctx.Request.QueryString["art"]).ConfigureAwait(false);
@@ -816,8 +885,30 @@ public sealed partial class WebEditorServer : IDisposable
         ctx.Response.Close();
     }
 
-    static Task WriteJsonAsync<T>(HttpListenerContext ctx, int status, T payload) =>
-        WriteResponseAsync(ctx, status, "application/json; charset=utf-8", JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions));
+    static Task WriteJsonAsync<T>(HttpListenerContext ctx, int status, T payload)
+    {
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions);
+        return WriteResponseAsync(ctx, status, "application/json; charset=utf-8", WithResultFlag(bytes, status is >= 200 and < 300));
+    }
+
+    static byte[] WithResultFlag(byte[] bytes, bool success)
+    {
+        if (bytes.Length < 2 || bytes[0] != '{') return bytes;
+        var reader = new Utf8JsonReader(bytes);
+        reader.Read();
+        while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+        {
+            if (reader.ValueTextEquals("ok"u8)) return bytes;
+            reader.Read();
+            reader.Skip();
+        }
+        ReadOnlySpan<byte> flag = success ? "{\"ok\":true,"u8 : "{\"ok\":false,"u8;
+        if (bytes.Length == 2) flag = flag[..^1];
+        var result = new byte[flag.Length + bytes.Length - 1];
+        flag.CopyTo(result);
+        bytes.AsSpan(1).CopyTo(result.AsSpan(flag.Length));
+        return result;
+    }
 
     static Task WriteResponseAsync(HttpListenerContext ctx, int status, string contentType, string body) =>
         WriteResponseAsync(ctx, status, contentType, Encoding.UTF8.GetBytes(body));
@@ -856,6 +947,7 @@ public sealed partial class WebEditorServer : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _shutdown.Cancel();
         var listener = Interlocked.Exchange(ref _listener, null);
         if (listener is not null)
         {
@@ -868,5 +960,11 @@ public sealed partial class WebEditorServer : IDisposable
             try { portal.Stop(); } catch { }
             try { portal.Close(); } catch { }
         }
+        Task[] pending;
+        lock (_active) pending = [.. _active];
+        try { Task.WhenAll(pending).GetAwaiter().GetResult(); }
+        catch (Exception ex) { _log($"HTTP shutdown: {ex.GetType().Name}"); }
+        _shutdown.Dispose();
+        _mutationGate.Dispose();
     }
 }

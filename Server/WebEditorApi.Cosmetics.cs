@@ -487,7 +487,8 @@ public sealed partial class WebEditorServer
         }
 
         string requestedAccount = (ctx.Request.QueryString["account"] ?? "").Trim();
-        string account = _moderation?.IsAccountHiddenFromPortal(requestedAccount) == true ? "" : requestedAccount;
+        string account = GatherPortalCosmeticAccounts().FirstOrDefault(a =>
+            string.Equals(a, requestedAccount, StringComparison.OrdinalIgnoreCase)) ?? "";
         string filter = (ctx.Request.QueryString["filter"] ?? "all").Trim().ToLowerInvariant();
         string sourceFilter = (ctx.Request.QueryString["source"] ?? "").Trim().ToLowerInvariant();
         string q = (ctx.Request.QueryString["q"] ?? "").Trim();
@@ -498,12 +499,12 @@ public sealed partial class WebEditorServer
         var d = _state.Current.Cosmetics.Drops;
         var p = _state.Current.Cosmetics.Pets;
         bool hasAccount = !string.IsNullOrWhiteSpace(account);
-        var save = hasAccount ? _cosmeticsDrops.SaveOfAccount(account) : new AccountCosmeticSave();
+        var save = _cosmeticsDrops.ReadPortalCollection(account);
         (int OwnedCosmetics, int TotalCosmetics, int OwnedHideouts, int TotalHideouts, int OwnedPets, int TotalPets) stats = hasAccount
-            ? _cosmeticsDrops.GetAccountStats(account)
+            ? _cosmeticsDrops.GetAccountStats(account, save)
             : (0, _cosmeticsDrops.Cosmetics.Count(c => !_cosmeticsDrops.Free(c, d)), 0, _cosmeticsDrops.Hideouts.Count(h => _cosmeticsDrops.Locked(h, d)), 0, _cosmeticsDrops.Cosmetics.Count(CosmeticsDropsEngine.IsPet));
         (int Tier, bool IsOnline, PetTierConfig TierConfig, IReadOnlyList<string> WornPetNames, List<string> UnlockedCategories) tierSummary = hasAccount
-            ? _petAutoLoot.GetAccountTierSummary(account)
+            ? _petAutoLoot.GetAccountTierSummary(account, save)
             : (0, false, (p.Tiers is { Count: >= 5 } ? p.Tiers[0] : PetAutoLootConfig.DefaultTiers()[0]), (IReadOnlyList<string>)[], new List<string>());
 
         // Source progress counts

@@ -15,6 +15,7 @@ public sealed record RevisionSummary(
 
 public sealed record ConfigRevisionRecord
 {
+    public int SchemaVersion { get; init; }
     public string Id { get; init; } = "";
     public string CreatedUtc { get; init; } = "";
     public long Sequence { get; init; }
@@ -31,6 +32,7 @@ public sealed record ConfigRevisionRecord
 /// </summary>
 public sealed class RevisionHistoryService
 {
+    const int CurrentSchema = 1;
     public const int MaxRevisions = 20;
     public static readonly string DefaultHistoryDir = Path.Combine("data", "mods", "balance-studio-history");
 
@@ -128,49 +130,36 @@ public sealed class RevisionHistoryService
 
     public Dictionary<string, string?> CaptureFilesInMemory(bool strict = false)
     {
-        var files = new Dictionary<string, string?>(ManagedFiles.Length, StringComparer.Ordinal);
-        foreach (var (key, relPath) in ManagedFiles)
+        lock (_state.SaveLock)
+        lock (_access.SaveLock)
         {
-            try
+            var files = new Dictionary<string, string?>(ManagedFiles.Length, StringComparer.Ordinal);
+            foreach (var (key, path) in ManagedFiles)
             {
-                if (!File.Exists(relPath))
-                {
-                    files[key] = null;
-                    continue;
-                }
-                string raw = File.ReadAllText(relPath, Encoding.UTF8);
-                if (key == "access")
-                    raw = StripAccessSecrets(raw);
-                files[key] = raw;
+                string? raw = ReadOptional(path);
+                files[key] = key == "access" && raw != null ? StripAccessSecrets(raw) : raw;
             }
-            catch (Exception ex)
-            {
-                if (strict) throw;
-                _log($"[revisions] failed to read {relPath}: {ex.Message}");
-                files[key] = null;
-            }
+            return files;
         }
-        return files;
+    }
+
+    static string? ReadOptional(string path)
+    {
+        try { return File.ReadAllText(path, new UTF8Encoding(false, true)); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
     }
 
     static string StripAccessSecrets(string raw)
     {
-        try
+        var cfg = JsonSerializer.Deserialize<AccessConfig>(raw, JsonOptions) ?? throw new JsonException();
+        return JsonSerializer.Serialize(new
         {
-            var cfg = JsonSerializer.Deserialize<AccessConfig>(raw, JsonOptions);
-            if (cfg is null) return raw;
-            var clean = cfg with
-            {
-                PasswordHash = "",
-                PasswordSalt = "",
-                PasswordIterations = 100_000,
-            };
-            return JsonSerializer.Serialize(clean, JsonOptions);
-        }
-        catch
-        {
-            return raw;
-        }
+            cfg.CommandFirewallEnabled, cfg.AllowLockoutWithEmptyAdmins, cfg.FirewallMode,
+            cfg.AdminAccounts, cfg.WhitelistCommands, cfg.BlacklistCommands,
+            cfg.BypassPasswordOnLocalhost, cfg.ListenExternal, cfg.PortalPortEnabled, cfg.PortalPort,
+            cfg.PortalTitle, cfg.PortalWelcome, cfg.PublicHostHint, cfg.RespecCommandAccess,
+        }, JsonOptions);
     }
 
     public int CaptureCurrentActiveEditsCount() =>
@@ -279,10 +268,12 @@ public sealed class RevisionHistoryService
 
     public RevisionSummary RecordSnapshot(string section, string reason, bool isSafety = false)
     {
-        var files = CaptureFilesInMemory(strict: isSafety);
-        int edits = CountActiveEdits(_state.Current, _access.Current);
+        lock (_state.SaveLock)
+        lock (_access.SaveLock)
         lock (_gate)
         {
+            var files = CaptureFilesInMemory();
+            int edits = CountActiveEdits(_state.Current, _access.Current);
             return WriteRecordLocked(files, section, reason, edits, isSafety);
         }
     }
@@ -299,8 +290,11 @@ public sealed class RevisionHistoryService
         if (id.Length > 76)
             id = id[..76];
 
+        files = new(files, StringComparer.Ordinal);
+        if (files.GetValueOrDefault("access") is string access) files["access"] = StripAccessSecrets(access);
         var rec = new ConfigRevisionRecord
         {
+            SchemaVersion = CurrentSchema,
             Id = id,
             CreatedUtc = now.ToString("O"),
             Sequence = seq,
@@ -313,10 +307,7 @@ public sealed class RevisionHistoryService
 
         string path = ResolveRevisionPath(id)
             ?? throw new InvalidOperationException($"Generated invalid revision id '{id}'.");
-        string tmp = path + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(rec, JsonOptions), Encoding.UTF8);
-        File.Move(tmp, path, overwrite: true);
-
+        BalanceJsonFile.Write(path, rec, JsonOptions, _log);
         PruneExcessLocked();
         return ToSummary(rec);
     }
@@ -369,45 +360,153 @@ public sealed class RevisionHistoryService
         }
     }
 
+    public RevisionSummary RestoreWithSafety(ConfigRevisionRecord target)
+    {
+        lock (_state.SaveLock)
+        lock (_access.SaveLock)
+        lock (_gate)
+        {
+            Validate(target);
+            var safety = RecordSnapshot("system", "safety_before_restore", isSafety: true);
+            RestoreFilesToDisk(target);
+            return safety;
+        }
+    }
+
+    static void Validate(ConfigRevisionRecord record)
+    {
+        if (record.SchemaVersion is < 0 or > CurrentSchema || record.Files is not { Count: > 0 }
+            || !ManagedFiles.Any(f => record.Files.ContainsKey(f.Key))
+            || (record.SchemaVersion == CurrentSchema && ManagedFiles.Any(f => !record.Files.ContainsKey(f.Key))))
+            throw new InvalidDataException("Invalid or incomplete revision.");
+    }
+
     public void RestoreFilesToDisk(ConfigRevisionRecord record, bool balanceOnly = false)
     {
         lock (_state.SaveLock)
+        lock (_access.SaveLock)
         lock (_gate)
         {
-            foreach (var (key, relPath) in ManagedFiles)
+            Validate(record);
+            var changes = new Dictionary<string, string?>();
+            foreach (var (key, path) in ManagedFiles)
             {
-                bool hasValue = record.Files.TryGetValue(key, out string? content);
-                if (key == "access")
+                // Schema 0 predates some sections. Only an explicit null requests removal.
+                if (!record.Files.TryGetValue(key, out var value) || (balanceOnly && key == "access")) continue;
+                if (value != null)
                 {
-                    if (!balanceOnly) _access.RestoreNonSecretFromJson(hasValue ? content : null);
-                    continue;
-                }
-
-                try
-                {
-                    if (!hasValue || content is null)
-                    {
-                        if (File.Exists(relPath))
-                            File.Delete(relPath);
-                    }
+                    if (key == "access") value = StripAccessSecrets(value);
                     else
                     {
-                        string? dir = Path.GetDirectoryName(relPath);
-                        if (!string.IsNullOrEmpty(dir))
-                            Directory.CreateDirectory(dir);
-                        string tmp = $"{relPath}.{Guid.NewGuid():N}.tmp";
-                        File.WriteAllText(tmp, content, Encoding.UTF8);
-                        File.Move(tmp, relPath, overwrite: true);
+                        using var doc = JsonDocument.Parse(value, new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+                        if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
                     }
                 }
-                catch (Exception ex)
+                changes[path] = value;
+            }
+            try { CommitFiles(changes, _log, _access); }
+            finally { _state.ReloadAllFromDisk(); }
+        }
+    }
+
+    static readonly string Journal = Path.Combine("data", "mods", "balance-studio.pending");
+    static readonly object DiskGate = new();
+
+    internal static void Recover(Action<string> log)
+    {
+        lock (DiskGate)
+        {
+            if (ReadOptional(Journal) is not string pending) return;
+            var original = JsonSerializer.Deserialize<Dictionary<string, string?>>(pending, JsonOptions)
+                ?? throw new InvalidDataException("Invalid pending configuration.");
+            Rollback(original, log, null);
+            File.Delete(Journal);
+        }
+    }
+
+    static void Rollback(Dictionary<string, string?> original, Action<string> log, AccessControl? access)
+    {
+        var errors = new List<Exception>();
+        foreach (var (key, path) in ManagedFiles)
+        {
+            if (!original.TryGetValue(key, out var value)) continue;
+            try
+            {
+                var current = ReadOptional(path);
+                if (key == "access" && current != null) current = StripAccessSecrets(current);
+                if (current == value) continue;
+                if (key == "access") (access ?? new AccessControl(log)).RestoreNonSecretFromJson(value);
+                else if (value == null) File.Delete(path);
+                else
                 {
-                    _log($"[revisions] failed to restore {relPath}: {ex.Message}");
-                    throw;
+                    string tmp = Stage(path, value);
+                    try { File.Move(tmp, path, true); }
+                    finally { File.Delete(tmp); }
                 }
             }
+            catch (Exception ex) { errors.Add(ex); }
+        }
+        if (errors.Count != 0) throw new AggregateException(errors);
+    }
 
-            _state.ReloadAllFromDisk();
+    static string Stage(string path, string value)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string tmp = $"{path}.tmp.{Guid.NewGuid():N}";
+        try
+        {
+            using var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            stream.Write(Encoding.UTF8.GetBytes(value));
+            stream.Flush(true);
+            return tmp;
+        }
+        catch { File.Delete(tmp); throw; }
+    }
+
+    internal static void CommitFiles(Dictionary<string, string?> changes, Action<string> log, AccessControl? access = null)
+    {
+        lock (DiskGate)
+        {
+            var original = new Dictionary<string, string?>();
+            var staged = new Dictionary<string, string?>();
+            bool armed = false;
+            try
+            {
+                if (ReadOptional(Journal) != null) throw new IOException("Pending configuration recovery required.");
+                foreach (var (key, path) in ManagedFiles)
+                {
+                    if (!changes.TryGetValue(path, out var value)) continue;
+                    var old = ReadOptional(path);
+                    if (key == "access" && old != null) old = StripAccessSecrets(old);
+                    if (old == value) continue;
+                    original[key] = old;
+                    if (key != "access") staged[path] = value == null ? null : Stage(path, value);
+                }
+                if (original.Count == 0) return;
+                BalanceJsonFile.Write(Journal, original, JsonOptions, log);
+                armed = true;
+                foreach (var (path, tmp) in staged)
+                {
+                    if (tmp == null) File.Delete(path);
+                    else File.Move(tmp, path, true);
+                }
+                if (original.ContainsKey("access")) access!.RestoreNonSecretFromJson(changes[AccessControl.AccessFilePath]);
+                File.Delete(Journal);
+            }
+            catch (Exception ex)
+            {
+                if (armed)
+                {
+                    Rollback(original, log, access);
+                    File.Delete(Journal);
+                }
+                throw new BalanceSaveException(ex);
+            }
+            finally
+            {
+                foreach (var tmp in staged.Values)
+                    if (tmp != null) try { File.Delete(tmp); } catch (IOException) { log("Could not remove staged configuration."); }
+            }
         }
     }
 

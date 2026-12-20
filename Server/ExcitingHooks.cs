@@ -38,11 +38,16 @@ public sealed class ExcitingHooks : IDisposable
     public void MarkProcessed(Item item) => _processed.AddOrUpdate(item, Marker);
 
     // 1) Monster kills — full SpawnedMonster context via DropRoll.AddTransform
-    void OnDrops(DropRoll roll)
+    internal void OnDrops(DropRoll roll)
     {
         var cfg = _state.Current.Exciting;
         if (!cfg.AnyActive && !_forced.TryGetValue(roll.Player, out _)) return;
 
+        AttachTransform(roll, cfg);
+    }
+
+    void AttachTransform(DropRoll roll, ExcitingBalanceConfig cfg)
+    {
         double mult = LootBalanceHooks.Classify(roll, out _).Exciting(cfg.Scaling);
         var player = roll.Player;
 

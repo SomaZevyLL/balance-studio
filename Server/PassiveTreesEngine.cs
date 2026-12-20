@@ -49,15 +49,18 @@ internal sealed class PassiveTreesEngine : IDisposable
             _last = config;
 
             // Each closure owns a new snapshot. The core keys its per-node caches by hook identity.
-            PassiveTree.StatsHook = _character = (node, stats) =>
-                !_disposed && character.Count != 0 && character.TryGetValue(node.GraphId, out var replacement)
-                    ? replacement : _prevCharacterHook?.Invoke(node, stats);
-            PassiveTree.MasteryStatsHook = _mastery = (effect, stats) =>
-                !_disposed && mastery.Count != 0 && mastery.TryGetValue(effect.Hash, out var replacement)
-                    ? replacement : _prevMasteryHook?.Invoke(effect, stats);
-            AtlasPassives.StatsHook = _atlas = (node, stats) =>
-                !_disposed && atlas.Count != 0 && atlas.TryGetValue(node.GraphId, out var replacement)
-                    ? replacement : _prevAtlasHook?.Invoke(node, stats);
+            if (ReferenceEquals(PassiveTree.StatsHook, _character ?? _prevCharacterHook))
+                PassiveTree.StatsHook = _character = (node, stats) =>
+                    !_disposed && character.Count != 0 && character.TryGetValue(node.GraphId, out var replacement)
+                        ? replacement : _prevCharacterHook?.Invoke(node, stats);
+            if (ReferenceEquals(PassiveTree.MasteryStatsHook, _mastery ?? _prevMasteryHook))
+                PassiveTree.MasteryStatsHook = _mastery = (effect, stats) =>
+                    !_disposed && mastery.Count != 0 && mastery.TryGetValue(effect.Hash, out var replacement)
+                        ? replacement : _prevMasteryHook?.Invoke(effect, stats);
+            if (ReferenceEquals(AtlasPassives.StatsHook, _atlas ?? _prevAtlasHook))
+                AtlasPassives.StatsHook = _atlas = (node, stats) =>
+                    !_disposed && atlas.Count != 0 && atlas.TryGetValue(node.GraphId, out var replacement)
+                        ? replacement : _prevAtlasHook?.Invoke(node, stats);
         }
         if (refresh) _ = RefreshOnlinePlayers();
     }

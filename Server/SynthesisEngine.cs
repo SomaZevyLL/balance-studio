@@ -51,11 +51,16 @@ public sealed class SynthesisEngine : IDisposable
         return mapLvl > 0 ? mapLvl : layoutLvl > 0 ? layoutLvl : fallback;
     }
 
-    void OnDrops(DropRoll roll)
+    internal void OnDrops(DropRoll roll)
     {
         var cfg = _state.Current.Crafting.Synthesis;
         if (!cfg.Enabled) return;
 
+        AttachTransform(roll, cfg);
+    }
+
+    void AttachTransform(DropRoll roll, SynthesisConfig cfg)
+    {
         int areaLevel = ResolveAreaLevel(roll.Player, roll.Monster.Level);
         if (areaLevel < cfg.MinAreaLevel) return;
 

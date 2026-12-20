@@ -9,6 +9,7 @@ internal sealed class BossPityStore : IDisposable
 {
     internal static readonly string FilePath = Path.Combine("data", "mods", "balance-studio-boss-pity.json");
     readonly object _gate = new();
+    readonly object _writeGate = new();
     readonly Dictionary<BossPityKey, int> _counts = new();
     readonly Action<string> _log;
     readonly Timer _timer;
@@ -18,14 +19,14 @@ internal sealed class BossPityStore : IDisposable
     {
         _log = log;
         _timer = new Timer(_ => Flush());
-        if (!File.Exists(FilePath)) return;
         try
         {
             string text = File.ReadAllText(FilePath);
-            if (string.IsNullOrWhiteSpace(text)) return;
-            foreach (var row in JsonSerializer.Deserialize<BossPityCounter[]>(text) ?? [])
+            foreach (var row in JsonSerializer.Deserialize<BossPityCounter[]>(text) ?? throw new JsonException())
                 if (row is { Key: not null, DryKills: > 0 }) _counts[row.Key] = Math.Min(500, row.DryKills);
         }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
         catch (Exception ex)
         {
             _damaged = true;
@@ -38,6 +39,8 @@ internal sealed class BossPityStore : IDisposable
         lock (_gate) return _counts.Select(x => new BossPityCounter(x.Key, x.Value)).ToArray();
     }
 
+    internal bool Available => !_damaged;
+
     internal int Highest(BossPityKey[] party)
     {
         lock (_gate) return party.Max(k => _counts.GetValueOrDefault(k));
@@ -47,7 +50,7 @@ internal sealed class BossPityStore : IDisposable
     {
         lock (_gate)
         {
-            if (_disposed) return;
+            if (_disposed || _damaged) return;
             bool changed = false;
             foreach (var key in party)
             {
@@ -74,27 +77,29 @@ internal sealed class BossPityStore : IDisposable
             if (key == null) _counts.Clear();
             else _counts.Remove(key);
             _dirty = true;
-            Flush();
         }
+        Flush();
     }
 
     void Flush()
     {
-        lock (_gate)
+        lock (_writeGate)
         {
-            if (!_dirty || _damaged) return;
-            try
+            BossPityCounter[] copy;
+            lock (_gate)
             {
-                Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-                string tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, JsonSerializer.Serialize(Snapshot()));
-                File.Move(tmp, FilePath, overwrite: true);
+                if (!_dirty || _damaged) return;
+                copy = Snapshot();
                 _dirty = false;
             }
-            catch (Exception ex)
+            try { BalanceJsonFile.Write(FilePath, copy, JsonSerializerOptions.Default, _log); }
+            catch (BalanceSaveException)
             {
-                _log($"Cannot save {FilePath}. {ex.Message}");
-                if (!_disposed) _timer.Change(5000, Timeout.Infinite);
+                lock (_gate)
+                {
+                    _dirty = true;
+                    if (!_disposed) _timer.Change(5000, Timeout.Infinite);
+                }
             }
         }
     }
@@ -106,7 +111,7 @@ internal sealed class BossPityStore : IDisposable
             if (_disposed) return;
             _disposed = true;
             _timer.Dispose();
-            Flush();
         }
+        Flush();
     }
 }

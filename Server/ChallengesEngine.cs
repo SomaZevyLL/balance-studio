@@ -371,6 +371,16 @@ public sealed class ChallengesEngine : IDisposable
         }
     }
 
+    internal static string ReceiptKey(string rotation, bool milestone, string id) =>
+        $"bs.challenge.{rotation.Length}.{rotation}.{(milestone ? "m" : "c")}.{id}".ToLowerInvariant();
+
+    internal static void RecordReceipt(AccountStash ledger, string receipt, string character, string account, string? league)
+    {
+        if (!ledger.ChangeModuleData(receipt, old => old is null ? "1" : null))
+            throw new InvalidOperationException("Challenge receipt unavailable.");
+        Saves.FlushSession(character, account, league);
+    }
+
     public async Task<string> ClaimRewardsAsync(Player player)
     {
         var cfg = _state.Current.Challenges;
@@ -406,6 +416,9 @@ public sealed class ChallengesEngine : IDisposable
         if (pending.Count == 0)
             return "[Достижения] Нет неполученных наград. Введите /challenges чтобы проверить прогресс.";
 
+        object? db = typeof(Saves).GetProperty("Db")?.GetValue(null);
+        if (_damaged || db?.GetType().GetProperty("InAtomic")?.GetValue(db) is not false)
+            return "[Достижения] Выдача временно недоступна. / Claim temporarily unavailable.";
         var catalog = Program.Items;
         var inv = PlayerInventories.For(charName, catalog);
         var rng = Game.AreaRng(player);
@@ -496,6 +509,8 @@ public sealed class ChallengesEngine : IDisposable
             // Serialise competing /claim requests before changing the inventory. TryReceive
             // plans the whole batch including occupied cells, offered items and full stacks.
             var batch = itemsToDeliver.Select(x => x.Item).ToArray();
+            string receipt = ReceiptKey(cfg.ActiveRotation, entry.IsMilestone, entry.Id);
+            ChallengeProgressEntry? committed = null;
             Saves.Atomically(() =>
             {
                 lock (_lock)
@@ -503,12 +518,19 @@ public sealed class ChallengesEngine : IDisposable
                     var save = GetOrCreateSaveLocked(account);
                     var dict = entry.IsMilestone ? save.Milestones : save.Challenges;
                     if (!dict.TryGetValue(entry.Id, out var prog) || !prog.Completed || prog.Claimed) return;
+                    var ledger = AccountStash.For(account, catalog);
+                    if (ledger.ModuleData(receipt) == "1")
+                    {
+                        committed = prog;
+                        return;
+                    }
                     if (player.Closed || player.LeavingArea || Game.HardcoreProgressBlocked(player)
                         || entryGold > uint.MaxValue - stash.Gold) { failed++; return; }
                     if (mtxToGrant.Count > 0 && !prog.MtxAutoGranted)
                     {
                         if (batch.Length > 0 && !inv.CanExchange(batch, Game.ShapeOf)) { skippedForSpace++; return; }
                         var granted = CompleteRewardsLocked(account, prog, entry.Rewards, true);
+                        prog.Claimed = false;
                         if (!prog.MtxAutoGranted) { failed++; return; }
                         unlocked.AddRange(granted);
                     }
@@ -527,12 +549,24 @@ public sealed class ChallengesEngine : IDisposable
                         stash.AddGold(entryGold);
                         totalGoldGranted += entryGold;
                     }
-                    prog.Claimed = true;
-                    SaveToDiskLocked();
-                    claimedEntries++;
-                    grantedSummary.AddRange(itemsToDeliver.Select(x => x.Label));
+                    RecordReceipt(ledger, receipt, charName, account, player.Character.League);
+                    committed = prog;
                 }
             });
+            if (committed is null) continue;
+            lock (_lock)
+            {
+                if (committed.Claimed) continue;
+                committed.Claimed = true;
+                if (!WriteRevision(_saves, ++_revision))
+                {
+                    committed.Claimed = false;
+                    failed++;
+                    continue;
+                }
+                claimedEntries++;
+                grantedSummary.AddRange(itemsToDeliver.Select(x => x.Label));
+            }
         }
 
         await _cosmeticsDrops.NotifyCollectionAsync(player, unlocked).ConfigureAwait(false);
@@ -763,9 +797,9 @@ public sealed class ChallengesEngine : IDisposable
         return (Math.Min(progress, ch.TargetValue), false, false, "", "");
     }
 
-    public Dictionary<string, double> ComputeCompletionPercentages(ChallengesConfig cfg)
+    public Dictionary<string, double> ComputeCompletionPercentages(ChallengesConfig cfg, IReadOnlyList<string>? visible = null)
     {
-        var accounts = ListKnownAccounts();
+        var accounts = visible ?? ListKnownAccounts();
         int totalAccounts = accounts.Count;
         var result = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         if (totalAccounts == 0)
@@ -873,14 +907,14 @@ public sealed class ChallengesEngine : IDisposable
 
     // ---- Persistence --------------------------------------------------------------------------
 
+    bool _damaged;
     void LoadFromDisk()
     {
-        if (!File.Exists(ProgressFilePath)) return;
         try
         {
             var loaded = JsonSerializer.Deserialize<Dictionary<string, AccountChallengeSave>>(
                 File.ReadAllText(ProgressFilePath), JsonOptions);
-            if (loaded is null) return;
+            if (loaded is null) throw new JsonException();
             lock (_lock)
             {
                 foreach (var (k, v) in loaded)
@@ -893,8 +927,11 @@ public sealed class ChallengesEngine : IDisposable
                 }
             }
         }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
         catch (Exception ex)
         {
+            _damaged = true;
             _log($"[challenges] failed to load {ProgressFilePath}: {ex.Message}");
         }
     }
@@ -927,20 +964,23 @@ public sealed class ChallengesEngine : IDisposable
     // Claim and admin edits are synchronous. An older timer snapshot must never undo them.
     void SaveToDiskLocked() => WriteRevision(_saves, ++_revision);
 
-    void WriteRevision(Dictionary<string, AccountChallengeSave> saves, long revision)
+    bool WriteRevision(Dictionary<string, AccountChallengeSave> saves, long revision)
     {
         try
         {
             lock (_writeGate)
             {
-                if (revision <= _savedRevision) return;
+                if (_damaged) return false;
+                if (revision <= _savedRevision) return true;
                 BalanceJsonFile.Write(ProgressFilePath, saves, JsonOptions, _log);
                 Volatile.Write(ref _savedRevision, revision);
+                return true;
             }
         }
         catch (Exception ex)
         {
             _log($"[challenges] failed to save {ProgressFilePath}: {ex.Message}");
+            return false;
         }
     }
 }

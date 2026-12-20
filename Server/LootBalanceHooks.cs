@@ -29,7 +29,7 @@ public sealed class LootBalanceHooks : IDisposable
         Action<string> log)
     {
         _state = state;
-        BossLoot = new(state, log);
+        BossLoot = new(state, log, this);
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
         _log = log;
@@ -265,6 +265,24 @@ public sealed class LootBalanceHooks : IDisposable
 
     internal bool IsItemBlocked(LootBalanceConfig cfg, string id) => BlockedItem(cfg, id);
 
+    // Explicit zeroes veto natural, forced and guaranteed drops, including copies.
+    internal bool AllowsBossRow(BossRow row)
+    {
+        var cfg = _state.Current.Loot;
+        if (row.ItemKind != "unique") return !BlockedItem(cfg, row.ItemId);
+        var def = _catalog.Uniques.FirstOrDefault(x => x.Name == row.ItemId);
+        if (def == null) return true;
+        return !BlockedItem(cfg, def.BaseTypeId) && !BlockedUnique(cfg, def.Name, def.BaseTypeId,
+            DropContext.MonsterKill(MonsterRarity.Unique, true));
+    }
+
+    bool BlockedUnique(LootBalanceConfig cfg, string name, string baseId, DropContext? ctx)
+    {
+        var weights = cfg.UniqueWeights.GetValueOrDefault(UniqueCatalogBridge.MakeKey(name, baseId));
+        return weights?.GlobalFactor == 0 || (weights != null && ctx is { } source && Blocked(weights, source))
+            || LootCatalogBridge.TierMult("unique", _catalog.StockUniqueWeight(name), cfg.TierBoosts) == 0;
+    }
+
     bool BlockedItem(LootBalanceConfig cfg, string id) =>
         cfg.ItemWeights.TryGetValue(id, out double factor) && factor == 0 ||
         HasBlockedItemTier(cfg.TierBoosts) && _catalog.ItemById(id) is { } entry
@@ -274,7 +292,7 @@ public sealed class LootBalanceHooks : IDisposable
     bool OnGroundItemClaiming(Player player, WorldItemObject ground)
     {
         var cfg = _state.Current.Loot;
-        return !ground.PlayerDropped && Blocks(cfg).Items && !BossLootEngine.Owns(ground.Item)
+        return !ground.PlayerDropped && Blocks(cfg).Items
             && Game.ItemsFor(player).ByHash(ground.Item.TypeHash) is { } type && BlockedItem(cfg, type.Id);
     }
 
@@ -287,12 +305,8 @@ public sealed class LootBalanceHooks : IDisposable
 
     Item PrepareUnique(Item item, LootBalanceConfig cfg, DropContext? ctx, ExcitingCatalogs catalogs, Random rng)
     {
-        if (BossLootEngine.Owns(item)) return item;
         if (catalogs.Uniques.DefinitionOf(item) is not { } def) return item;
-        var weights = cfg.UniqueWeights.GetValueOrDefault(UniqueCatalogBridge.MakeKey(def.Name, def.BaseTypeId));
-        bool blocked = weights?.GlobalFactor == 0 || (weights != null && ctx is { } source && Blocked(weights, source))
-            || LootCatalogBridge.TierMult("unique", _catalog.StockUniqueWeight(def.Name), cfg.TierBoosts) == 0;
-        if (!blocked) return item;
+        if (!BlockedUnique(cfg, def.Name, def.BaseTypeId, ctx)) return item;
         // Use the actual dropped base, including the tier of map keys. Start from fresh implicits.
         if (catalogs.Items.ByHash(item.TypeHash) is not { } type) return item;
         var (sockets, links) = catalogs.Items.DropSockets(type, item.ItemLevel, rng);
@@ -307,7 +321,6 @@ public sealed class LootBalanceHooks : IDisposable
         for (int i = list.Count - 1; i >= 0; i--)
         {
             var d = list[i];
-            if (BossLootEngine.Owns(d.Item)) continue;
             if (blocks.Items && BlockedItem(cfg, d.Type.Id))
             {
                 list.RemoveAt(i);
