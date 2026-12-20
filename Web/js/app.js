@@ -1499,6 +1499,7 @@ async function reloadTabsAfterPreset(scope, combined = false) {
   }
   if (scope === 'crafting' || scope === 'all') {
     if (typeof craftingLoaded !== 'undefined' && craftingLoaded) await loadCrafting();
+    if (typeof labOrbLoaded !== 'undefined' && labOrbLoaded && typeof loadLabEnchantOrb === 'function') await loadLabEnchantOrb();
   }
   if (scope === 'leagues' || scope === 'all') {
     if (typeof leaguesLoaded !== 'undefined' && leaguesLoaded) await loadLeagues();
@@ -2155,6 +2156,7 @@ function initApp() {
     if (typeof wireFaustusExchangeEvents === 'function') wireFaustusExchangeEvents();
     if (typeof wireCosmeticsEvents === 'function') wireCosmeticsEvents();
     if (typeof wireCraftingEvents === 'function') wireCraftingEvents();
+    if (typeof wireLabEnchantOrbEvents === 'function') wireLabEnchantOrbEvents();
     if (typeof wireLeaguesEvents === 'function') wireLeaguesEvents();
     if (typeof wireDifficultyEvents === 'function') wireDifficultyEvents();
     if (typeof wireQolConvenienceEvents === 'function') wireQolConvenienceEvents();

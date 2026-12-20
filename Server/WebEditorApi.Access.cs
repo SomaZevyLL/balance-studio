@@ -165,6 +165,18 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "GET" && path == "/api/crafting/lab-orb/config")
+        {
+            await WriteJsonAsync(ctx, 200, BuildLabEnchantOrbConfigPayload()).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "GET" && path == "/api/crafting/lab-orb/pool")
+        {
+            await WriteJsonAsync(ctx, 200, BuildLabEnchantOrbPoolPayload(ctx)).ConfigureAwait(false);
+            return true;
+        }
+
         return false;
     }
 
@@ -781,7 +793,7 @@ public sealed partial class WebEditorServer
             },
             Crafting = new
             {
-                HasChanges = snap.Crafting.AnyActive,
+                HasChanges = snap.Crafting.AnyActive || snap.EffectiveLabEnchantOrb.Enabled,
                 Vaal = snap.Crafting.Vaal.Enabled ? new
                 {
                     snap.Crafting.Vaal.ApplyToCorruptedDrops,
@@ -806,7 +818,42 @@ public sealed partial class WebEditorServer
                     PoolOverridesCount = snap.Crafting.Synthesis.PoolOverrides.Count,
                     InjectedModsCount = snap.Crafting.Synthesis.InjectedMods.Count(x => x.Enabled),
                 } : null,
+                LabEnchantOrb = snap.EffectiveLabEnchantOrb.Enabled ? new
+                {
+                    snap.EffectiveLabEnchantOrb.Enabled,
+                    snap.EffectiveLabEnchantOrb.AllowHelmet,
+                    snap.EffectiveLabEnchantOrb.AllowGloves,
+                    snap.EffectiveLabEnchantOrb.AllowBoots,
+                    snap.EffectiveLabEnchantOrb.AllowBelt,
+                    snap.EffectiveLabEnchantOrb.AllowCorrupted,
+                    snap.EffectiveLabEnchantOrb.TierMode,
+                    snap.EffectiveLabEnchantOrb.PreventRepeatCurrentEnchant,
+                    snap.EffectiveLabEnchantOrb.EquippedSkillBiasMultiplier,
+                    snap.EffectiveLabEnchantOrb.DropFromLabBosses,
+                    snap.EffectiveLabEnchantOrb.LabBossDropChancePct,
+                    snap.EffectiveLabEnchantOrb.DropFromLabChests,
+                    snap.EffectiveLabEnchantOrb.LabChestDropChancePct,
+                    snap.EffectiveLabEnchantOrb.GlobalDropChancePct,
+                    TotalPoolCount = EffectiveLabEnchantCatalog.All.Count,
+                } : null,
             },
+            LabEnchantOrb = snap.EffectiveLabEnchantOrb.Enabled ? new
+            {
+                snap.EffectiveLabEnchantOrb.Enabled,
+                snap.EffectiveLabEnchantOrb.AllowHelmet,
+                snap.EffectiveLabEnchantOrb.AllowGloves,
+                snap.EffectiveLabEnchantOrb.AllowBoots,
+                snap.EffectiveLabEnchantOrb.AllowBelt,
+                snap.EffectiveLabEnchantOrb.AllowCorrupted,
+                snap.EffectiveLabEnchantOrb.TierMode,
+                snap.EffectiveLabEnchantOrb.EquippedSkillBiasMultiplier,
+                snap.EffectiveLabEnchantOrb.DropFromLabBosses,
+                snap.EffectiveLabEnchantOrb.LabBossDropChancePct,
+                snap.EffectiveLabEnchantOrb.DropFromLabChests,
+                snap.EffectiveLabEnchantOrb.LabChestDropChancePct,
+                snap.EffectiveLabEnchantOrb.GlobalDropChancePct,
+                TotalPoolCount = EffectiveLabEnchantCatalog.All.Count,
+            } : null,
             Leagues = BuildPortalLeaguesPayload(),
             Difficulty = BuildPortalDifficultyPayload(),
             ChatHub = snap.EffectiveChatHub.Enabled ? new

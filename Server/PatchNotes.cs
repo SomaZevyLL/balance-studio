@@ -537,6 +537,43 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, chEntity));
             AddAdmin("crafting", "crafting", "bench", "ClassicHarvest", $"{chEntity} · {lbl}", after, "new");
         }
+        if (s.EffectiveLabEnchantOrb is { Enabled: true } labOrb)
+        {
+            string loEntity = L("Сфера энчанта Лабиринта", "Labyrinth Enchant Orb");
+            var slots = new List<string>(4);
+            if (labOrb.AllowHelmet) slots.Add(L("шлем", "helmet"));
+            if (labOrb.AllowGloves) slots.Add(L("перчатки", "gloves"));
+            if (labOrb.AllowBoots) slots.Add(L("ботинки", "boots"));
+            if (labOrb.AllowBelt) slots.Add(L("пояс", "belt"));
+            string slotText = slots.Count > 0 ? string.Join(", ", slots) : L("нет", "none");
+            string tierText = LabEnchantOrbConfig.NormalizeTierMode(labOrb.TierMode) switch
+            {
+                LabEnchantOrbConfig.TierNormal => L("Normal", "Normal"),
+                LabEnchantOrbConfig.TierCruel => L("Cruel", "Cruel"),
+                LabEnchantOrbConfig.TierMerciless => L("Merciless", "Merciless"),
+                LabEnchantOrbConfig.TierAll => L("все тиры", "all tiers"),
+                _ => L("Eternal", "Eternal"),
+            };
+            var parts = new List<string>(8)
+            {
+                $"{L("слоты", "slots")}: {slotText}",
+                $"{L("тир", "tier")}: {tierText}",
+            };
+            if (labOrb.AllowCorrupted)
+                parts.Add(L("осквернённые: да", "corrupted: allowed"));
+            if (labOrb.EquippedSkillBiasMultiplier > 1.0 + 1e-6)
+                parts.Add(L($"приоритет камней: ×{Number(labOrb.EquippedSkillBiasMultiplier)}", $"equipped skill bias: ×{Number(labOrb.EquippedSkillBiasMultiplier)}"));
+            if (labOrb.DropFromLabBosses && labOrb.LabBossDropChancePct > 0)
+                parts.Add(L($"Изаро: {Number(labOrb.LabBossDropChancePct)}%", $"Izaro: {Number(labOrb.LabBossDropChancePct)}%"));
+            if (labOrb.DropFromLabChests && labOrb.LabChestDropChancePct > 0)
+                parts.Add(L($"сундуки Лаб: {Number(labOrb.LabChestDropChancePct)}%", $"Lab chests: {Number(labOrb.LabChestDropChancePct)}%"));
+            if (labOrb.GlobalDropChancePct > 0)
+                parts.Add(L($"боссы карт: {Number(labOrb.GlobalDropChancePct)}%", $"map bosses: {Number(labOrb.GlobalDropChancePct)}%"));
+            string loAfter = string.Join(" · ", parts);
+            string loLbl = L("Зачарование экипировки сферой", "Equipment orb enchanting");
+            Sections[^1].Entries.Add(new(loLbl, L("Выкл.", "Off"), loAfter, "new", null, loEntity));
+            AddAdmin("crafting", "crafting", "laborb", "labOrbEnabled", $"{loEntity} · {loLbl}", loAfter, "new");
+        }
         Group("leagues", L("Лиговые механики", "League Mechanics"), "✵");
         Compare(new LeagueMechanicsConfig(), s.Leagues);
         Group("difficulty", L("Баланс монстров", "Monster Balance"), "☠");

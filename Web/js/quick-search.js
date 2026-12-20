@@ -64,6 +64,7 @@ const quickSearch = (() => {
     ["crafting//cSubBench", "#cBenchUnlockAll", "Рецепты верстака", "Bench recipes", "Разблокировать все рецепты", "Unlock all crafting recipes", "/recipes_unlock разблокировка"],
     ["crafting//cSubBench", "#cHarvestEnabled", "Классический крафт Жатвы", "Classic Harvest Crafting", "Добавлять и удалять моды за жизненную силу", "Augment, remove or keep prefixes and suffixes for Lifeforce", "жатва harvest харвест /harvest keep prefixes suffixes"],
     ["crafting//cSubBench", "#cHarvestKeepPreSuf", "Сохранение префиксов и суффиксов", "Keep prefixes or suffixes", "Защитить часть свойств при перековке", "Protect modifiers when reforging", "жатва harvest"],
+    ["crafting//cSubLabOrb", "#labOrbEnabled", "Сфера энчанта Лабиринта", "Labyrinth Enchant Orb", "Зачарование шлема, перчаток, ботинок и пояса + дроп с Изаро и сундуков", "Enchant helmet, gloves, boots and belt + Izaro and Lab chest drops", "лаб лабиринт энчант зачарование сфера lab enchant labyrinth orb divine font изаро izaro"],
     ["crafting//cSubSim", "#cSimMode", "Симулятор крафта", "Crafting simulator", "Проверить вероятности без расхода валюты", "Test odds without spending currency", "симуляция"],
     ["leagues//lgSubBtnCustom", "#lgCustomSearch", "Свои свойства карт", "Custom map stats", "Добавить параметр по имени или ID", "Find a stat by name or ID", "статы"],
     ["difficulty//dcSubBtnMonsters", "#dcGlobalHp", "Здоровье монстров", "Monster health", "Множитель запаса жизни врагов", "Scale enemy life", "хп hp"],

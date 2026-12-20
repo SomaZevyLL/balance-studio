@@ -25,7 +25,8 @@ public sealed record StudioSubsystemState(
     bool DeathRecap = false,
     bool BossLootTables = false,
     bool BreachTree = false,
-    bool CurrencyExchange = false)
+    bool CurrencyExchange = false,
+    bool LabEnchantOrb = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         BossLootTables: snap.Loot.BossTables.Count > 0,
@@ -52,7 +53,8 @@ public sealed record StudioSubsystemState(
         ChatHub: snap.EffectiveChatHub.Enabled,
         DropFeed: snap.EffectiveDropFeed.Enabled,
         DeathRecap: snap.EffectiveDeathRecap.Enabled,
-        CurrencyExchange: snap.EffectiveCurrencyExchange.Enabled);
+        CurrencyExchange: snap.EffectiveCurrencyExchange.Enabled,
+        LabEnchantOrb: snap.EffectiveLabEnchantOrb.Enabled);
 
     public bool IsActive(string key) => key switch
     {
@@ -81,6 +83,7 @@ public sealed record StudioSubsystemState(
         "dropFeed" => DropFeed,
         "deathRecap" => DeathRecap,
         "currencyExchange" => CurrencyExchange,
+        "labEnchantOrb" => LabEnchantOrb,
         _ => false,
     };
 }

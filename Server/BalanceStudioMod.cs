@@ -38,6 +38,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     DeathRecapService? _deathRecap;
     ModerationService? _moderation;
     CurrencyExchangeEngine? _currencyExchange;
+    LabEnchantOrbEngine? _labEnchantOrb;
 
     public void Load(IModContext mod)
     {
@@ -52,6 +53,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         var lootCatalog = new LootCatalogBridge(uniqueCatalog);
         var gambaCatalog = new GambaCatalogBridge(lootCatalog);
         var currencyExchangeCatalog = new CurrencyExchangeCatalogBridge();
+        var labEnchantCatalog = new LabEnchantCatalogBridge(formatter);
         var uniquePreset = UniqueBalancePresets.Load(mod.Folder, uniqueCatalog, mod.Log);
         var state = new BalanceStudioState(mod.Log, uniquePreset);
 
@@ -211,8 +213,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_currencyExchange);
         _currencyExchange.Register(id);
 
+        _labEnchantOrb = new LabEnchantOrbEngine(state, labEnchantCatalog, mod.Log);
+        mod.Lifetime.Own(_labEnchantOrb);
+        _labEnchantOrb.Register(id);
+
         _campaignEngine.RegisterFastCommands(id, access);
-        RegisterCommands(id, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, choices);
+        RegisterCommands(id, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, state, labEnchantCatalog, choices);
 
         var builder = new ItemBuilder(uniqueCatalog, mod.Log);
         GameEvents.Command(id, "bs_claim", "/bs_claim — получить предмет / claim an item", async (player, _) =>
@@ -228,7 +234,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         if (choices.WebEditorEnabled)
         {
-            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation, currencyExchangeCatalog, _currencyExchange);
+            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation, currencyExchangeCatalog, _currencyExchange, labEnchantCatalog, _labEnchantOrb);
             mod.Lifetime.Own(_server);
             _server.Builder = builder;
             _server.Start(mod.Lifetime.Stopping);
@@ -245,7 +251,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         return false;
     }
 
-    static void RegisterCommands(string ownerId, AccessControl access, StashAdminService stashAdmin, SkipCampaignService skipCampaign, GemCatalogBridge catalog, UniqueCatalogBridge uniqueCatalog, IdolCatalogBridge idolCatalog, IdolBalanceHooks idolHooks, IdolSystemService idolSystem, LootBalanceHooks lootHooks, ExcitingHooks excitingHooks, GambaHooks gambaHooks, CosmeticsDropsEngine cosmeticsDrops, PetAutoLootEngine petAutoLoot, SynthesisEngine synthEngine, CampaignProgressionEngine campaignEngine, ChallengesEngine challengesEngine, ModChoices choices)
+    static void RegisterCommands(string ownerId, AccessControl access, StashAdminService stashAdmin, SkipCampaignService skipCampaign, GemCatalogBridge catalog, UniqueCatalogBridge uniqueCatalog, IdolCatalogBridge idolCatalog, IdolBalanceHooks idolHooks, IdolSystemService idolSystem, LootBalanceHooks lootHooks, ExcitingHooks excitingHooks, GambaHooks gambaHooks, CosmeticsDropsEngine cosmeticsDrops, PetAutoLootEngine petAutoLoot, SynthesisEngine synthEngine, CampaignProgressionEngine campaignEngine, ChallengesEngine challengesEngine, BalanceStudioState state, LabEnchantCatalogBridge labEnchantCatalog, ModChoices choices)
     {
         GameEvents.Command(ownerId, "bs_gem", "/bs_gem <part of name> [level] [quality] — drop any gem (including Awakened)", async (player, args) =>
         {
@@ -417,6 +423,30 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                 ? $"[balance-studio] Web editor: http://localhost:{choices.Port}/ (portal: /portal)"
                 : "[balance-studio] Web editor is disabled in settings.";
             await Program.PlayerOf(player).Tell(msg);
+        });
+
+        GameEvents.Command(ownerId, "bs_lab_orb", "/bs_lab_orb [count 1-9] — drop Labyrinth Enchant Orb(s) for testing", async (player, args) =>
+        {
+            if (!await RequireAdminAsync(access, player, "bs_lab_orb")) return;
+            var orbType = Game.ItemsFor(player).Find(LabEnchantCatalogBridge.OrbBaseTypeId) ?? labEnchantCatalog.OrbBaseType;
+            if (orbType is not { Supported: true })
+            {
+                await Program.PlayerOf(player).Tell("[balance-studio] CurrencyLabyrinthEnchant base type not found in ItemCatalog.");
+                return;
+            }
+            int maxStack = Math.Max(1, (int)orbType.MaxStack);
+            int count = args.Length > 0 && int.TryParse(args[0], out int n) ? Math.Clamp(n, 1, maxStack) : 1;
+            var item = ItemCatalog.Create(orbType) with { StackSize = (ushort)count };
+            var pos = player.Layout.Near(Program.PlayerOf(player).Position);
+            var ground = new WorldItemObject(pos.X, pos.Y, item);
+            uint objId;
+            using (DropFeedService.Suppress())
+                objId = player.Instance.Ground.Add(ground, player);
+            await Game.SendGroundItem(player, objId, ground, $"/bs_lab_orb x{count}", justDropped: true);
+            string statusNote = state.Current.EffectiveLabEnchantOrb.Enabled
+                ? ""
+                : " (Внимание: Сфера Лабиринта сейчас выключена в админке / Note: Lab Enchant Orb is currently disabled in admin UI)";
+            await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {count}x {orbType.Name} (CurrencyLabyrinthEnchant). Right-click -> Left-click on Helmet/Gloves/Boots/Belt in inventory/stash.{statusNote}");
         });
 
         GameEvents.Command(ownerId, "bs_admins", "/bs_admins — show command firewall status and admin account list (admins only)", async (player, _) =>
@@ -923,6 +953,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     {
         _server?.Dispose();
         _server = null;
+        _labEnchantOrb?.Dispose();
+        _labEnchantOrb = null;
+        _currencyExchange?.Dispose();
+        _currencyExchange = null;
         _moderation?.Dispose();
         _moderation = null;
         _deathRecap?.Dispose();

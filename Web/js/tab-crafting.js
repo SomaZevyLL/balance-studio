@@ -28,6 +28,7 @@ const CRAFT_I18N = {
     subSynth: 'Синтез (1–3 имплисита)',
     subPools: 'Пулы крафта (Влияния / Эссенции / Делв)',
     subBench: 'Станок крафта',
+    subLabOrb: 'Сфера Лабиринта',
     subSim: 'Симулятор',
     vaalTitle: 'Сфера Ваал и Алтарь осквернения',
     vaalDesc: 'Собственные веса исходов для Сферы Ваал и Алтаря. Поддерживается предпросмотр с Замком Хинекоры. По умолчанию выключено.',
@@ -194,6 +195,7 @@ const CRAFT_I18N = {
     subSynth: 'Synthesis (1–3 Implicits)',
     subPools: 'Crafting Pools (Influences / Essences / Delve)',
     subBench: 'Crafting Bench',
+    subLabOrb: 'Lab Enchant Orb',
     subSim: 'Simulator (Dry-Run)',
     vaalTitle: 'Custom Corruptions (Vaal Orb & Double Corrupt)',
     vaalDesc: 'Intercepts Vaal Orb and Altar of Corruption before vanilla logic (supports Hinekora\'s Lock preview). Off by default.',
@@ -366,7 +368,9 @@ function applyLangCrafting() {
   set('cSubSynth', t.subSynth);
   set('cSubPools', t.subPools);
   set('cSubBench', t.subBench);
+  set('cSubLabOrb', t.subLabOrb);
   set('cSubSim', t.subSim);
+  if (typeof applyLangLabEnchantOrb === 'function') applyLangLabEnchantOrb();
 
   set('lblCVaalTitle', t.vaalTitle);
   set('hlpCVaalDesc', t.vaalDesc);
@@ -513,7 +517,9 @@ function switchCraftingSub(sub, opts = {}) {
   $('craftSubSynth').classList.toggle('hidden', valid !== 'synthesis');
   $('craftSubPools').classList.toggle('hidden', valid !== 'pools');
   $('craftSubBench').classList.toggle('hidden', valid !== 'bench');
+  $('craftSubLabOrb').classList.toggle('hidden', valid !== 'laborb');
   $('craftSubSim').classList.toggle('hidden', valid !== 'simulator');
+  if (valid === 'laborb' && !opts.skipLoad && typeof loadLabEnchantOrb === 'function') loadLabEnchantOrb();
   if (opts.skipLoad || !craftingLoaded) return;
   if (valid === 'synthesis') loadSynthNativeList();
   if (valid === 'pools') { renderPoolsSourcePills(); loadPoolsBrowseList(); }

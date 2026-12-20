@@ -44,6 +44,8 @@ public sealed partial class WebEditorServer
         ["/api/cosmetics/reset"] = ("cosmetics", "reset"),
         ["/api/crafting/save"] = ("crafting", "save"),
         ["/api/crafting/reset"] = ("crafting", "reset"),
+        ["/api/crafting/lab-orb/config"] = ("laborb", "save"),
+        ["/api/crafting/lab-orb/reset"] = ("laborb", "reset"),
         ["/api/leagues/save"] = ("leagues", "save"),
         ["/api/leagues/reset"] = ("leagues", "reset"),
         ["/api/difficulty/save"] = ("difficulty", "save"),
@@ -97,6 +99,7 @@ public sealed partial class WebEditorServer
         _dropFeed?.SyncFromState();
         _deathRecap?.SyncFromState();
         _currencyExchange?.SyncFromState();
+        _labEnchantOrb?.SyncFromState();
         if (_campaignEngine is not null)
             await _campaignEngine.RefreshOnlinePlayersAsync(progression: true).ConfigureAwait(false);
     }

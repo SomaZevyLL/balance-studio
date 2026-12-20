@@ -28,6 +28,8 @@ public sealed partial class WebEditorServer : IDisposable
     readonly ModerationService? _moderation;
     CurrencyExchangeCatalogBridge? _currencyExchangeCatalog;
     readonly CurrencyExchangeEngine? _currencyExchange;
+    LabEnchantCatalogBridge? _labEnchantCatalog;
+    readonly LabEnchantOrbEngine? _labEnchantOrb;
     readonly GemCatalogBridge _catalog;
     readonly UniqueCatalogBridge _uniqueCatalog;
     readonly UniqueBalanceHooks _uniqueHooks;
@@ -106,7 +108,9 @@ public sealed partial class WebEditorServer : IDisposable
         Action<string> log,
         ModerationService? moderation = null,
         CurrencyExchangeCatalogBridge? currencyExchangeCatalog = null,
-        CurrencyExchangeEngine? currencyExchange = null)
+        CurrencyExchangeEngine? currencyExchange = null,
+        LabEnchantCatalogBridge? labEnchantCatalog = null,
+        LabEnchantOrbEngine? labEnchantOrb = null)
     {
         _port = port;
         _webRoot = Path.GetFullPath(Path.Combine(modFolder, "Web"));
@@ -121,6 +125,8 @@ public sealed partial class WebEditorServer : IDisposable
         _moderation = moderation;
         _currencyExchangeCatalog = currencyExchangeCatalog;
         _currencyExchange = currencyExchange;
+        _labEnchantCatalog = labEnchantCatalog;
+        _labEnchantOrb = labEnchantOrb;
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
         _coreStatus = new("Agents", uniqueCatalog.All.Select(u => u.Name));
@@ -478,6 +484,16 @@ public sealed partial class WebEditorServer : IDisposable
                 await WriteJsonAsync(ctx, 200, BuildFaustusCatalogPayload()).ConfigureAwait(false);
                 return;
             }
+            else if (path == "/api/crafting/lab-orb/config")
+            {
+                await WriteJsonAsync(ctx, 200, BuildLabEnchantOrbConfigPayload()).ConfigureAwait(false);
+                return;
+            }
+            else if (path == "/api/crafting/lab-orb/pool")
+            {
+                await WriteJsonAsync(ctx, 200, BuildLabEnchantOrbPoolPayload(ctx)).ConfigureAwait(false);
+                return;
+            }
 
             await WriteJsonAsync(ctx, 403, new { Error = "Forbidden on read-only guest portal port" }).ConfigureAwait(false);
         }
@@ -612,6 +628,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleCurrencyExchangeApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleCosmeticsApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleCraftingApiAsync(ctx, method, path).ConfigureAwait(false)) return;
+        if (await TryHandleLabEnchantOrbApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleLeaguesApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleDifficultyApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleFastCampaignApiAsync(ctx, method, path).ConfigureAwait(false)) return;

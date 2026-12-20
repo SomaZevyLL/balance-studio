@@ -30,6 +30,7 @@ public sealed record PresetPayload
     public DropFeedConfig? DropFeed { get; init; }
     public DeathRecapConfig? DeathRecap { get; init; }
     public CurrencyExchangeConfig? CurrencyExchange { get; init; }
+    public LabEnchantOrbConfig? LabEnchantOrb { get; init; }
 }
 
 public sealed record StoredPreset
@@ -262,6 +263,8 @@ public sealed class PresetManager
             _state.SetCraftingConfig(data.Crafting);
             syncCrafting = true;
         }
+        if ((norm is "crafting" or "all") && data.LabEnchantOrb is not null)
+            _state.SetLabEnchantOrbConfig(data.LabEnchantOrb);
         if ((norm is "leagues" or "all") && data.Leagues is not null)
         {
             _state.SetLeaguesConfig(data.Leagues);
@@ -344,6 +347,7 @@ public sealed class PresetManager
         {
             Gamba = snap.Gamba,
             CurrencyExchange = snap.EffectiveCurrencyExchange,
+            LabEnchantOrb = snap.EffectiveLabEnchantOrb,
         },
         "cosmetics" => new PresetPayload
         {
@@ -352,6 +356,7 @@ public sealed class PresetManager
         "crafting" => new PresetPayload
         {
             Crafting = snap.Crafting,
+            LabEnchantOrb = snap.EffectiveLabEnchantOrb,
         },
         "leagues" => new PresetPayload
         {
@@ -394,6 +399,7 @@ public sealed class PresetManager
             DropFeed = snap.EffectiveDropFeed,
             DeathRecap = snap.EffectiveDeathRecap,
             CurrencyExchange = snap.EffectiveCurrencyExchange,
+            LabEnchantOrb = snap.EffectiveLabEnchantOrb,
         },
         _ => new PresetPayload(),
     };

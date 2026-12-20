@@ -58,6 +58,7 @@ public sealed class RevisionHistoryService
         ("dropfeed", BalanceStudioState.DropFeedConfigFilePath),
         ("deathrecap", BalanceStudioState.DeathRecapConfigFilePath),
         ("faustus", BalanceStudioState.CurrencyExchangeFilePath),
+        ("laborb", BalanceStudioState.LabEnchantOrbFilePath),
         ("access", AccessControl.AccessFilePath),
     ];
 
@@ -245,6 +246,7 @@ public sealed class RevisionHistoryService
         if (snap.EffectiveDropFeed.Enabled) total++;
         if (snap.EffectiveDeathRecap.Enabled) total++;
         if (snap.EffectiveCurrencyExchange.Enabled) total++;
+        if (snap.EffectiveLabEnchantOrb.Enabled) total++;
 
         if (access is not null)
         {

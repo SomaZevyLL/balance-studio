@@ -1252,6 +1252,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 WildwoodAllClassesChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} WildwoodAllClasses checks passed.");
+                beforeWave = _count;
+                LabEnchantOrbChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} LabEnchantOrb checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -10794,6 +10797,467 @@ internal static class StudioChecks
             engine.Dispose(); // idempotent Dispose
             Check(GameEventOwners.Count(owner) == 0, "WildwoodAllClasses idempotent Dispose cleans up all hooks");
             state.UpdateAffliction(prevAff);
+            GameEventOwners.Release(owner, GameEventOwners.ModRank);
+        }
+    }
+
+    static async Task LabEnchantOrbChecks(string repoRoot)
+    {
+        var state = new BalanceStudioState(Console.WriteLine);
+        var prevCfg = state.Current.EffectiveLabEnchantOrb;
+        const string owner = "__bs_lab_orb_check__";
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        var formatter = StatDescriptionFormatter.Load();
+        var catalog = new LabEnchantCatalogBridge(formatter, Program.Items);
+        var engine = new LabEnchantOrbEngine(state, catalog, Console.WriteLine);
+
+        try
+        {
+            // 1. Neutral start, Vanilla reset, JSON normalization (legacy/empty/null/NaN/Inf/bounds).
+            var stock = new LabEnchantOrbConfig();
+            Check(!stock.Enabled && stock.IsDefault && !stock.AnyActive
+                && stock.AllowHelmet && stock.AllowGloves && stock.AllowBoots && stock.AllowBelt
+                && !stock.AllowCorrupted && stock.TierMode == "eternal" && stock.PreventRepeatCurrentEnchant
+                && Math.Abs(stock.EquippedSkillBiasMultiplier - 1.0) < 1e-6
+                && stock.DropFromLabBosses && Math.Abs(stock.LabBossDropChancePct - 100.0) < 1e-6
+                && stock.DropFromLabChests && Math.Abs(stock.LabChestDropChancePct - 20.0) < 1e-6
+                && Math.Abs(stock.GlobalDropChancePct) < 1e-6 && stock.AnnounceRollInChat,
+                "LabEnchantOrb default config is neutral and matches spec defaults");
+
+            var fromEmpty = LabEnchantOrbConfig.Normalize(JsonSerializer.Deserialize<LabEnchantOrbConfig>("{}"));
+            var fromNull = LabEnchantOrbConfig.Normalize(null);
+            Check(!fromEmpty.Enabled && fromEmpty.IsDefault && !fromNull.Enabled && fromNull.IsDefault,
+                "Empty and null LabEnchantOrb JSON normalize safely to neutral defaults");
+
+            var clamped = LabEnchantOrbConfig.Normalize(new LabEnchantOrbConfig
+            {
+                Enabled = true,
+                TierMode = "INVALID_TIER",
+                EquippedSkillBiasMultiplier = double.NaN,
+                LabBossDropChancePct = 999.0,
+                LabChestDropChancePct = -50.0,
+                GlobalDropChancePct = double.PositiveInfinity,
+            });
+            Check(clamped.TierMode == "eternal"
+                && Math.Abs(clamped.EquippedSkillBiasMultiplier - 1.0) < 1e-6
+                && Math.Abs(clamped.LabBossDropChancePct - 100.0) < 1e-6
+                && Math.Abs(clamped.LabChestDropChancePct) < 1e-6
+                && Math.Abs(clamped.GlobalDropChancePct) < 1e-6,
+                "LabEnchantOrb normalization filters NaN/Inf, clamps bounds, and defaults invalid TierMode");
+
+            var clampedBiasHigh = LabEnchantOrbConfig.Normalize(new LabEnchantOrbConfig { EquippedSkillBiasMultiplier = 500.0 });
+            var clampedBiasLow = LabEnchantOrbConfig.Normalize(new LabEnchantOrbConfig { EquippedSkillBiasMultiplier = 0.2 });
+            Check(Math.Abs(clampedBiasHigh.EquippedSkillBiasMultiplier - 100.0) < 1e-6
+                && Math.Abs(clampedBiasLow.EquippedSkillBiasMultiplier - 1.0) < 1e-6,
+                "EquippedSkillBiasMultiplier clamps cleanly to [1.0, 100.0]");
+
+            var vanillaSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+            Check(!vanillaSnap.EffectiveLabEnchantOrb.Enabled
+                && RevisionHistoryService.CountActiveEdits(vanillaSnap, new AccessConfig()) == 0
+                && !StudioSubsystemState.FromSnapshot(vanillaSnap).LabEnchantOrb,
+                "Vanilla profile keeps LabEnchantOrb disabled with 0 active edits");
+
+            var pnEmptyRu = new PatchNotes(true, "Standard", 2, webRoot);
+            pnEmptyRu.Build(vanillaSnap, new AccessConfig());
+            Check(pnEmptyRu.Sections.Count == 0, "Neutral start produces empty PatchNotes");
+
+            // 2. Real client.db catalog loading (4 slots x tiers + CurrencyLabyrinthEnchant base).
+            Check(catalog.OrbExists && catalog.OrbBaseType is { Supported: true } && catalog.OrbTypeHash != 0
+                && catalog.OrbBaseType.Id == LabEnchantCatalogBridge.OrbBaseTypeId,
+                "CurrencyLabyrinthEnchant base type exists in ItemCatalog");
+
+            var helmetAll = catalog.GetPool(LabEnchantSlot.Helmet, "all");
+            var glovesAll = catalog.GetPool(LabEnchantSlot.Gloves, "all");
+            var bootsAll = catalog.GetPool(LabEnchantSlot.Boots, "all");
+            var beltAll = catalog.GetPool(LabEnchantSlot.Belt, "all");
+            Check(helmetAll.Count >= 1200 && catalog.GetPool(LabEnchantSlot.Helmet, "merciless").Count > 500
+                && catalog.GetPool(LabEnchantSlot.Helmet, "eternal").Count > 600,
+                $"Helmet Lab enchant pool loaded ({helmetAll.Count})");
+            Check(glovesAll.Count == 60
+                && catalog.GetPool(LabEnchantSlot.Gloves, "normal").Count == 15
+                && catalog.GetPool(LabEnchantSlot.Gloves, "cruel").Count == 15
+                && catalog.GetPool(LabEnchantSlot.Gloves, "merciless").Count == 15
+                && catalog.GetPool(LabEnchantSlot.Gloves, "eternal").Count == 15,
+                $"Gloves Lab enchant pool loaded across all 4 tiers ({glovesAll.Count})");
+            Check(bootsAll.Count == 48
+                && catalog.GetPool(LabEnchantSlot.Boots, "cruel").Count == 16
+                && catalog.GetPool(LabEnchantSlot.Boots, "merciless").Count == 16
+                && catalog.GetPool(LabEnchantSlot.Boots, "eternal").Count == 16,
+                $"Boots Lab enchant pool loaded across Cruel/Merciless/Eternal ({bootsAll.Count})");
+            Check(beltAll.Count == 15 && catalog.GetPool(LabEnchantSlot.Belt, "eternal").Count == 15,
+                $"Belt Lab enchant pool loaded at Eternal L83 ({beltAll.Count})");
+            Check(catalog.SkillMatchedHelmetCount >= 900
+                && catalog.All.All(e => !string.IsNullOrWhiteSpace(e.Description)),
+                $"Helmet skill links ({catalog.SkillMatchedHelmetCount}) and formatted descriptions present");
+
+            // 3. Register engine and verify 0-byte allocation hot paths when disabled and on non-target currency.
+            state.SetLabEnchantOrbConfig(stock);
+            engine.Register(owner);
+
+            string chamberArea = catalog.ChamberAreaIds.FirstOrDefault() ?? "EndGame_Labyrinth_boss_1_end";
+            var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { owner });
+            var layout = new AreaLayout(1, chamberArea, 50, 50, 10, 10, (_, _) => true, []);
+            var player = new Player(layout, 10, 12345) { Instance = new(), PlayerLife = 100, LeagueModule = league };
+            player.Character.Account = "LabTestAcc";
+            player.Character.Name = "LabTestHero";
+
+            var orbItem = ItemCatalog.Create(catalog.OrbBaseType!) with { StackSize = 5 };
+            var chaosType = Program.Items.Find("Metadata/Items/Currency/CurrencyRerollRare")!;
+            var chaosItem = ItemCatalog.Create(chaosType);
+            var helmetType = Program.Items.All.First(t => t.Supported && !t.Unmodifiable && t.Class == "Helmet");
+            var glovesType = Program.Items.All.First(t => t.Supported && !t.Unmodifiable && t.Class == "Gloves");
+            var bootsType = Program.Items.All.First(t => t.Supported && !t.Unmodifiable && t.Class == "Boots");
+            var beltType = Program.Items.All.First(t => t.Supported && !t.Unmodifiable && t.Class == "Belt");
+            var ringType = Program.Items.All.First(t => t.Supported && !t.Unmodifiable && t.Class == "Ring");
+            var weaponType = Program.Items.All.First(t => t.Supported && !t.Unmodifiable && t.Class == "One Hand Sword");
+
+            var helmetItem = ItemCatalog.Create(helmetType);
+            var useCtxOff = new CurrencyUseContext(player, orbItem, helmetItem, new Random(1), preview: true);
+            var mirrorCtxOff = new CurrencyUseContext(player, orbItem, helmetItem with { Mirrored = true }, new Random(1), preview: true);
+            var izaroInfo = new MonsterInfo(IzaroFights.Varieties[0], "Izaro", 83, MonsterRarity.Unique, 10, 10) { ObjectId = 7001 };
+            var dropRollOff = new DropRoll(player, izaroInfo);
+            var chestDropsList = new List<ItemDrops.Drop>();
+
+            // Warmup JIT
+            _ = engine.OnCurrencyUse(useCtxOff);
+            _ = engine.OnMirroredCurrencyUse(mirrorCtxOff);
+            engine.OnDrops(dropRollOff);
+            engine.OnChestDrops(player, "chest", "Metadata/Chests/Labyrinth/LabyrinthCurrency1", chestDropsList);
+
+            long allocBeforeOff = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 64; i++)
+            {
+                _ = engine.OnCurrencyUse(useCtxOff);
+                _ = engine.OnMirroredCurrencyUse(mirrorCtxOff);
+                engine.OnDrops(dropRollOff);
+                engine.OnChestDrops(player, "chest", "Metadata/Chests/Labyrinth/LabyrinthCurrency1", chestDropsList);
+            }
+            long allocAfterOff = GC.GetAllocatedBytesForCurrentThread();
+            Check(allocAfterOff - allocBeforeOff == 0 && useCtxOff.Result is null && chestDropsList.Count == 0,
+                $"Disabled LabEnchantOrb hooks allocate 0 bytes (allocated={allocAfterOff - allocBeforeOff})");
+
+            // Enabled, non-target currency (Chaos Orb) -> 0 bytes allocated on CurrencyUse and MirroredCurrencyUse.
+            var enabledCfg = new LabEnchantOrbConfig
+            {
+                Enabled = true,
+                AllowHelmet = true,
+                AllowGloves = true,
+                AllowBoots = true,
+                AllowBelt = true,
+                AllowCorrupted = false,
+                TierMode = "eternal",
+                PreventRepeatCurrentEnchant = true,
+                EquippedSkillBiasMultiplier = 1.0,
+                DropFromLabBosses = true,
+                LabBossDropChancePct = 100.0,
+                DropFromLabChests = true,
+                LabChestDropChancePct = 100.0,
+                GlobalDropChancePct = 0.0,
+                AnnounceRollInChat = false,
+            };
+            state.SetLabEnchantOrbConfig(enabledCfg);
+            var nonTargetCtx = new CurrencyUseContext(player, chaosItem, helmetItem, new Random(2), preview: true);
+            var nonTargetMirrorCtx = new CurrencyUseContext(player, chaosItem, helmetItem with { Mirrored = true }, new Random(2), preview: true);
+            _ = engine.OnCurrencyUse(nonTargetCtx);
+            _ = engine.OnMirroredCurrencyUse(nonTargetMirrorCtx);
+            long allocBeforeOther = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 64; i++)
+            {
+                _ = engine.OnCurrencyUse(nonTargetCtx);
+                _ = engine.OnMirroredCurrencyUse(nonTargetMirrorCtx);
+            }
+            long allocAfterOther = GC.GetAllocatedBytesForCurrentThread();
+            Check(allocAfterOther - allocBeforeOther == 0 && nonTargetCtx.Result is null && nonTargetMirrorCtx.Refusal is null,
+                $"Non-target currency on CurrencyUse allocates 0 bytes (allocated={allocAfterOther - allocBeforeOther})");
+
+            // 4. Applying orb on real items across all 4 slots + stack consumption + RefusedOnWorn + preservation + PreventRepeat.
+            Check(Game.RefusedOnWorn(player, orbItem, new ItemMoves.Spot(null, PlayerInventories.Helmet, 1))
+                && !Game.RefusedOnWorn(player, orbItem, new ItemMoves.Spot(null, PlayerInventories.MainInventory, 1)),
+                "RefusedOnWorn blocks CurrencyLabyrinthEnchant on worn gear and allows inventory/stash");
+
+            var inv = Game.ItemsOf(player);
+            var orbStack = inv.Add(PlayerInventories.MainInventory, 0, 0, orbItem);
+            Check(orbStack.Item.StackSize == 5, "Initial orb stack has 5 orbs");
+
+            var sampleImplicitMod = Program.Items.Mods.All.First(m => m.GenerationType == 3 && m.Stats.Count > 0).Roll(ModSection.Implicit, new Random(10));
+            var sampleExplicitMod = Program.Items.Mods.All.First(m => m.GenerationType == 1 && m.Stats.Count > 0).Roll(ModSection.Explicit, new Random(11));
+            var sampleNonLabEnchant = Program.Items.Mods.All.First(m => m.GenerationType == 19 && m.Stats.Count > 0).Roll(ModSection.Enchant, new Random(12));
+
+            foreach (var (slotBase, expectedSlot) in new[]
+            {
+                (helmetType, LabEnchantSlot.Helmet),
+                (glovesType, LabEnchantSlot.Gloves),
+                (bootsType, LabEnchantSlot.Boots),
+                (beltType, LabEnchantSlot.Belt),
+            })
+            {
+                var target = ItemCatalog.Create(slotBase) with
+                {
+                    Quality = 17,
+                    Sockets = [new ItemSocket(SocketColour.Red), new ItemSocket(SocketColour.Green)],
+                    Mods = [sampleNonLabEnchant, sampleImplicitMod, sampleExplicitMod],
+                };
+                var ctx = new CurrencyUseContext(player, orbStack.Item, target, new Random(100 + (int)expectedSlot), preview: true);
+                bool claimed = await GameEvents.RunCurrencyUse(ctx);
+                Check(claimed && ctx.Result is not null && ctx.Refusal is null,
+                    $"CurrencyUse applies Lab enchant to {expectedSlot}");
+
+                var result1 = ctx.Result!;
+                var labEnchants1 = result1.Mods.Where(m => m.Section == ModSection.Enchant && catalog.IsLabyrinthEnchantHash(m.Hash)).ToList();
+                Check(labEnchants1.Count == 1
+                    && catalog.ByHash(labEnchants1[0].Hash)?.Slot == expectedSlot
+                    && result1.Mods.Any(m => m.Section == ModSection.Implicit && m.Hash == sampleImplicitMod.Hash)
+                    && result1.Mods.Any(m => m.Section == ModSection.Explicit && m.Hash == sampleExplicitMod.Hash)
+                    && result1.Mods.Any(m => m.Section == ModSection.Enchant && m.Hash == sampleNonLabEnchant.Hash)
+                    && result1.Quality == 17 && result1.Sockets.Count == 2,
+                    $"{expectedSlot} receives 1 valid Lab enchant while preserving implicit, explicit, non-Lab enchant, sockets, and quality");
+
+                // Re-apply orb on already enchanted item -> replaces old Lab enchant (still strictly 1) and does not repeat.
+                var ctx2 = new CurrencyUseContext(player, orbStack.Item, result1, new Random(200 + (int)expectedSlot), preview: true);
+                bool claimed2 = await GameEvents.RunCurrencyUse(ctx2);
+                Check(claimed2 && ctx2.Result is not null, $"Re-applying orb on {expectedSlot} succeeds");
+                var labEnchants2 = ctx2.Result!.Mods.Where(m => m.Section == ModSection.Enchant && catalog.IsLabyrinthEnchantHash(m.Hash)).ToList();
+                Check(labEnchants2.Count == 1 && labEnchants2[0].Hash != labEnchants1[0].Hash,
+                    $"{expectedSlot} re-enchant replaces old Lab enchant without duplicating or repeating");
+            }
+
+            // Stack consumption of 1 orb from inventory stack.
+            var consumed = inv.ConsumeOne(PlayerInventories.MainInventory, orbStack.Id);
+            Check(consumed is { Left.Item.StackSize: 4 }, "Consuming 1 orb decrements stack from 5 to 4");
+            inv.Remove(PlayerInventories.MainInventory, orbStack.Id);
+
+            // 5. Refusals: wrong slots (Ring, Sword), disabled slot, Mirrored, Corrupted off/on.
+            var ringCtx = new CurrencyUseContext(player, orbItem, ItemCatalog.Create(ringType), new Random(301), preview: true);
+            Check(await GameEvents.RunCurrencyUse(ringCtx) && ringCtx.Result is null && ringCtx.Refusal == "wrong_slot",
+                "Ring is refused without applying enchant");
+
+            var swordCtx = new CurrencyUseContext(player, orbItem, ItemCatalog.Create(weaponType), new Random(302), preview: true);
+            Check(await GameEvents.RunCurrencyUse(swordCtx) && swordCtx.Result is null && swordCtx.Refusal == "wrong_slot",
+                "Weapon is refused without applying enchant");
+
+            state.SetLabEnchantOrbConfig(enabledCfg with { AllowBelt = false });
+            var beltDisCtx = new CurrencyUseContext(player, orbItem, ItemCatalog.Create(beltType), new Random(303), preview: true);
+            Check(await GameEvents.RunCurrencyUse(beltDisCtx) && beltDisCtx.Result is null && beltDisCtx.Refusal == "slot_disabled",
+                "Disabled slot (AllowBelt=false) refuses Belt");
+
+            var mirroredCtx = new CurrencyUseContext(player, orbItem, ItemCatalog.Create(helmetType) with { Mirrored = true }, new Random(304), preview: true);
+            Check(await GameEvents.RunMirroredCurrencyUse(mirroredCtx) && mirroredCtx.Result is null
+                && mirroredCtx.Refusal == "mirrored" && mirroredCtx.ErrorCode == InstanceItems.ItemErrorItemMirrored,
+                "Mirrored item is always refused via MirroredCurrencyUse");
+
+            state.SetLabEnchantOrbConfig(enabledCfg with { AllowCorrupted = false });
+            var corruptOffCtx = new CurrencyUseContext(player, orbItem, ItemCatalog.Create(helmetType) with { Corrupted = true }, new Random(305), preview: true);
+            Check(await GameEvents.RunCurrencyUse(corruptOffCtx) && corruptOffCtx.Result is null
+                && corruptOffCtx.Refusal == "corrupted" && corruptOffCtx.ErrorCode == InstanceItems.ItemErrorTargetCorrupted,
+                "Corrupted item refused when AllowCorrupted == false");
+
+            state.SetLabEnchantOrbConfig(enabledCfg with { AllowCorrupted = true });
+            var corruptOnCtx = new CurrencyUseContext(player, orbItem, ItemCatalog.Create(helmetType) with { Corrupted = true }, new Random(306), preview: true);
+            Check(await GameEvents.RunCurrencyUse(corruptOnCtx) && corruptOnCtx.Result is { Corrupted: true },
+                "Corrupted item allowed when AllowCorrupted == true and remains Corrupted");
+            Check(!engine.TryApplyEnchant(Program.Items, ItemCatalog.Create(helmetType) with { Mirrored = true },
+                enabledCfg with { AllowCorrupted = true }, new Random(307)).Ok,
+                "Mirrored item stays refused even when AllowCorrupted == true");
+
+            // 6. Statistical check of EquippedSkillBiasMultiplier (1x vs 50x with socketed Arc gem).
+            var arcGem = Program.Items.FindGem("Arc") ?? Program.Items.FindGem("Ball Lightning") ?? Program.Items.FindGem("Fireball");
+            Check(arcGem is not null, "Found real active skill gem for EquippedSkillBiasMultiplier test");
+            var bodyType = Program.Items.All.First(t => t.Supported && t.Class == "Body Armour");
+            var wornBody = inv.Add(PlayerInventories.BodyArmour, 0, 0, ItemCatalog.Create(bodyType) with
+            {
+                Sockets = [new ItemSocket(SocketColour.Blue, ItemCatalog.Create(arcGem!.Value.Type))],
+            });
+            var equippedKeys = engine.CollectEquippedSkillKeys(player, Program.Items);
+            Check(equippedKeys.Count > 0, "CollectEquippedSkillKeys extracts keys from socketed active gem");
+
+            var baseHelmet = ItemCatalog.Create(helmetType);
+            int hitsBase = 0, hitsBiased = 0;
+            const int trials = 800;
+            var rngBase = new Random(4201);
+            var rngBias = new Random(4201);
+            var cfgBase = enabledCfg with { EquippedSkillBiasMultiplier = 1.0 };
+            var cfgBias = enabledCfg with { EquippedSkillBiasMultiplier = 50.0 };
+            for (int i = 0; i < trials; i++)
+            {
+                var r1 = engine.TryApplyEnchant(Program.Items, baseHelmet, cfgBase, rngBase, equippedKeys);
+                if (r1.Chosen is not null && r1.Chosen.SkillKeys.Any(equippedKeys.Contains)) hitsBase++;
+                var r2 = engine.TryApplyEnchant(Program.Items, baseHelmet, cfgBias, rngBias, equippedKeys);
+                if (r2.Chosen is not null && r2.Chosen.SkillKeys.Any(equippedKeys.Contains)) hitsBiased++;
+            }
+            Check(hitsBiased > hitsBase * 5 && hitsBiased >= 40,
+                $"EquippedSkillBiasMultiplier=50x significantly increases matching helmet enchants (base={hitsBase}/{trials}, biased={hitsBiased}/{trials})");
+            inv.Remove(PlayerInventories.BodyArmour, wornBody.Id);
+
+            // 7. Boss / Chest drops + award:false preview guard + Warcry corpse-loot dedup.
+            state.SetLabEnchantOrbConfig(enabledCfg with { DropFromLabBosses = true, LabBossDropChancePct = 100.0, DropFromLabChests = true, LabChestDropChancePct = 100.0 });
+            var izaroFinalRoll = GameEvents.RunDrops(player, izaroInfo);
+            Check(izaroFinalRoll is not null, "GameEvents.RunDrops returns DropRoll for final Izaro");
+            var previewDrops = new List<ItemDrops.Drop>();
+            izaroFinalRoll!.ApplyTransforms(previewDrops);
+            Check(previewDrops.Count == 0, "Izaro orb drop does NOT trigger on award:false preview (AddTransform only)");
+
+            var placedDrops1 = new List<ItemDrops.Drop>();
+            izaroFinalRoll!.ApplyPlacing(placedDrops1);
+            Check(placedDrops1.Count == 1 && placedDrops1[0].Item.TypeHash == catalog.OrbTypeHash,
+                "Final Izaro drops CurrencyLabyrinthEnchant in AddPlacing");
+
+            // Warcry corpse-loot replay with same ObjectId on same Instance -> dedup blocks second orb!
+            var izaroReplayRoll = GameEvents.RunDrops(player, izaroInfo);
+            var placedDrops2 = new List<ItemDrops.Drop>();
+            izaroReplayRoll!.ApplyPlacing(placedDrops2);
+            Check(placedDrops2.Count == 0, "Warcry corpse-loot replay with same ObjectId is deduplicated");
+
+            // Non-chamber area Izaro -> does not drop.
+            var midLabLayout = new AreaLayout(2, "EndGame_Labyrinth_boss_1", 50, 50, 10, 10, (_, _) => true, []);
+            var midPlayer = new Player(midLabLayout, 11, 12346) { Instance = new(), PlayerLife = 100, LeagueModule = league };
+            var midRoll = GameEvents.RunDrops(midPlayer, izaroInfo with { ObjectId = 7002 });
+            var midDrops = new List<ItemDrops.Drop>();
+            midRoll?.ApplyPlacing(midDrops);
+            Check(midDrops.Count == 0, "Non-final Izaro phase does not drop Lab Enchant Orb");
+
+            // Labyrinth chest drop + no double drop if already present.
+            var labChestDrops = new List<ItemDrops.Drop>();
+            GameEvents.RunChestDrops(player, "chest", "Metadata/Chests/Labyrinth/LabyrinthCurrency1", labChestDrops);
+            Check(labChestDrops.Count == 1 && labChestDrops[0].Item.TypeHash == catalog.OrbTypeHash,
+                "Lab chest drops CurrencyLabyrinthEnchant at 100%");
+            GameEvents.RunChestDrops(player, "chest", "Metadata/Chests/Labyrinth/LabyrinthCurrency1", labChestDrops);
+            Check(labChestDrops.Count == 1, "Lab chest hook does not duplicate orb already present in drops");
+
+            // DropPoolOverlays registered when enabled+chests and removed on disable/dispose.
+            Check(DropPoolOverlays.Default.Snapshot.Any(e => e.Owner == owner && e.Entry.ItemId == LabEnchantCatalogBridge.OrbBaseTypeId),
+                "DropPoolOverlays registers Izaro treasure container overlay when DropFromLabChests is enabled");
+
+            // 8. PatchNotes RU/EN (0 Cyrillic in EN), CountActiveEdits, StudioSubsystemState, Revision rollback.
+            var activeSnap = vanillaSnap with { LabEnchantOrb = enabledCfg with { AllowCorrupted = true, EquippedSkillBiasMultiplier = 10.0, GlobalDropChancePct = 2.5 } };
+            Check(RevisionHistoryService.CountActiveEdits(activeSnap, new AccessConfig()) == 1
+                && StudioSubsystemState.FromSnapshot(activeSnap).LabEnchantOrb
+                && StudioSubsystemState.FromSnapshot(activeSnap).IsActive("labEnchantOrb"),
+                "CountActiveEdits and StudioSubsystemState reflect active LabEnchantOrb");
+
+            var pnRu = new PatchNotes(true, "Standard", 2, webRoot);
+            pnRu.Build(activeSnap, new AccessConfig());
+            var pnEn = new PatchNotes(false, "Standard", 2, webRoot);
+            pnEn.Build(activeSnap, new AccessConfig());
+            Check(pnRu.Text.Contains("Сфера энчанта Лабиринта", StringComparison.Ordinal)
+                && pnEn.Text.Contains("Labyrinth Enchant Orb", StringComparison.Ordinal)
+                && !System.Text.RegularExpressions.Regex.IsMatch(pnEn.Text, @"[А-Яа-яЁё]"),
+                "PatchNotes RU/EN describe LabEnchantOrb with 0 Cyrillic in EN");
+
+            var revDir = Path.Combine(Path.GetTempPath(), "bs-laborb-rev-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var accessCtrl = new AccessControl(Console.WriteLine);
+                var revSvc = new RevisionHistoryService(state, accessCtrl, Console.WriteLine, revDir);
+                state.SetLabEnchantOrbConfig(stock);
+                var baseRev = revSvc.RecordSnapshot("laborb", "before-enable");
+                state.SetLabEnchantOrbConfig(enabledCfg);
+                Check(state.Current.EffectiveLabEnchantOrb.Enabled, "LabEnchantOrb enabled before revision rollback");
+                Check(revSvc.TryLoadRevision(baseRev.Id, out var loadedRev, out bool invalidId) && !invalidId && loadedRev is not null,
+                    "LabEnchantOrb revision loads cleanly");
+                revSvc.RestoreFilesToDisk(loadedRev!, balanceOnly: true);
+                Check(!state.Current.EffectiveLabEnchantOrb.Enabled, "Revision rollback restores disabled LabEnchantOrb");
+            }
+            finally
+            {
+                if (Directory.Exists(revDir)) Directory.Delete(revDir, recursive: true);
+            }
+
+            // 9. HTTP API checks (7075 + 7076).
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                var acc = new AccessControl(Console.WriteLine);
+                var uBridge = new UniqueCatalogBridge(formatter);
+                var lBridge = new LootCatalogBridge(uBridge);
+                var iBridge = new IdolCatalogBridge(formatter, uBridge);
+                var gBridge = new GemCatalogBridge();
+                var gambaBridge = new GambaCatalogBridge(lBridge);
+                var modBridge = new ModCatalogBridge(formatter, Console.WriteLine);
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                {
+                    "port" => 0,
+                    "modFolder" => Path.Combine(repoRoot, "Mods/Binaries/balance-studio"),
+                    "state" => state,
+                    "access" => acc,
+                    "catalog" => gBridge,
+                    "uniqueCatalog" => uBridge,
+                    "idolCatalog" => iBridge,
+                    "lootCatalog" => lBridge,
+                    "gambaCatalog" => gambaBridge,
+                    "modBridge" => modBridge,
+                    "labEnchantCatalog" => catalog,
+                    "labEnchantOrb" => engine,
+                    "log" => (Action<string>)Console.WriteLine,
+                    _ => null,
+                };
+                using var webSrv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                using var listener = new System.Net.HttpListener();
+                string baseUrl = $"http://localhost:{Random.Shared.Next(30000, 48000)}/";
+                listener.Prefixes.Add(baseUrl);
+                listener.Start();
+                using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
+                    { Timeout = TimeSpan.FromSeconds(5) };
+
+                async Task<(int Status, JsonElement Json)> SendAsync(HttpMethod method, string rel, bool guest, string? body = null)
+                {
+                    using var req = new HttpRequestMessage(method, baseUrl + rel.TrimStart('/'));
+                    if (body is not null)
+                        req.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+                    var respTask = http.SendAsync(req);
+                    var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+                    await webSrv.CheckRequest(ctx, guest);
+                    using var resp = await respTask;
+                    string text = await resp.Content.ReadAsStringAsync();
+                    return ((int)resp.StatusCode, JsonSerializer.Deserialize<JsonElement>(text));
+                }
+
+                var (st1, j1) = await SendAsync(HttpMethod.Get, "/api/crafting/lab-orb/config", guest: false);
+                Check(st1 == 200 && j1.GetProperty("ok").GetBoolean()
+                    && j1.GetProperty("catalog").GetProperty("baseTypeExists").GetBoolean()
+                    && j1.GetProperty("catalog").GetProperty("totalEnchants").GetInt32() >= 1400,
+                    "Admin GET /api/crafting/lab-orb/config returns 200 ok:true with real catalog stats");
+
+                var (st1g, j1g) = await SendAsync(HttpMethod.Get, "/api/crafting/lab-orb/config", guest: true);
+                Check(st1g == 200 && j1g.GetProperty("ok").GetBoolean(),
+                    "Portal 7076 GET /api/crafting/lab-orb/config returns 200 ok:true");
+
+                var (stPool, jPool) = await SendAsync(HttpMethod.Get, "/api/crafting/lab-orb/pool?slot=helmet&tier=eternal&q=Ball", guest: false);
+                Check(stPool == 200 && jPool.GetProperty("ok").GetBoolean() && jPool.GetProperty("total").GetInt32() > 0,
+                    "Admin GET /api/crafting/lab-orb/pool returns filtered helmet enchants");
+
+                var (stPoolG, jPoolG) = await SendAsync(HttpMethod.Get, "/api/crafting/lab-orb/pool?slot=belt&tier=eternal", guest: true);
+                Check(stPoolG == 200 && jPoolG.GetProperty("ok").GetBoolean() && jPoolG.GetProperty("total").GetInt32() == 15,
+                    "Portal 7076 GET /api/crafting/lab-orb/pool returns 15 belt enchants");
+
+                var (stPost, jPost) = await SendAsync(HttpMethod.Post, "/api/crafting/lab-orb/config", guest: false,
+                    """{"enabled":true,"allowHelmet":true,"allowGloves":true,"allowBoots":true,"allowBelt":true,"allowCorrupted":true,"tierMode":"eternal","equippedSkillBiasMultiplier":12.5,"dropFromLabBosses":true,"labBossDropChancePct":80,"dropFromLabChests":true,"labChestDropChancePct":25,"globalDropChancePct":1.5,"announceRollInChat":true}""");
+                Check(stPost == 200 && jPost.GetProperty("ok").GetBoolean()
+                    && jPost.GetProperty("config").GetProperty("enabled").GetBoolean()
+                    && jPost.GetProperty("config").GetProperty("allowCorrupted").GetBoolean()
+                    && Math.Abs(jPost.GetProperty("config").GetProperty("equippedSkillBiasMultiplier").GetDouble() - 12.5) < 1e-6,
+                    "Admin POST /api/crafting/lab-orb/config saves and returns normalized config");
+
+                var (stPostG, _) = await SendAsync(HttpMethod.Post, "/api/crafting/lab-orb/config", guest: true, """{"enabled":false}""");
+                Check(stPostG == 403, "Portal 7076 rejects POST /api/crafting/lab-orb/config with 403");
+
+                var (stResetG, _) = await SendAsync(HttpMethod.Post, "/api/crafting/lab-orb/reset", guest: true);
+                Check(stResetG == 403, "Portal 7076 rejects POST /api/crafting/lab-orb/reset with 403");
+
+                var (stReset, jReset) = await SendAsync(HttpMethod.Post, "/api/crafting/lab-orb/reset", guest: false);
+                Check(stReset == 200 && jReset.GetProperty("ok").GetBoolean()
+                    && !jReset.GetProperty("config").GetProperty("enabled").GetBoolean(),
+                    "Admin POST /api/crafting/lab-orb/reset resets LabEnchantOrb to neutral off");
+            }
+        }
+        finally
+        {
+            engine.Dispose();
+            engine.Dispose(); // idempotent Dispose
+            Check(GameEventOwners.Count(owner) == 0
+                && !DropPoolOverlays.Default.Snapshot.Any(e => e.Owner == owner),
+                "LabEnchantOrb idempotent Dispose cleans up all event subscriptions and drop overlays");
+            state.SetLabEnchantOrbConfig(prevCfg);
             GameEventOwners.Release(owner, GameEventOwners.ModRank);
         }
     }

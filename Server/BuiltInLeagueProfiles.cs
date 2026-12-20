@@ -61,7 +61,7 @@ internal static class BuiltInLeagueProfiles
                     GlobalHpMultiplier = 1 + Hp / 100d, GlobalDamageMultiplier = 1 + Damage / 100d } }),
                 NormalizeChallenges(new()), NormalizeLadder(new()), NormalizeSkipCampaign(new()),
                 active ? new FastCampaignConfig(true, Xp, Speed).Normalized() : new(),
-                active ? new(Enabled: true, ForestChancePct: Forest, EnablePrimalist: true, EnableWarden: true, EnableWarlock: true) : new(), NormalizeConvenience(new()), Trees: new(), ChatHub: new ChatHubConfig(), DropFeed: new DropFeedConfig(), DeathRecap: new DeathRecapConfig(), CurrencyExchange: new CurrencyExchangeConfig());
+                active ? new(Enabled: true, ForestChancePct: Forest, EnablePrimalist: true, EnableWarden: true, EnableWarlock: true) : new(), NormalizeConvenience(new()), Trees: new(), ChatHub: new ChatHubConfig(), DropFeed: new DropFeedConfig(), DeathRecap: new DeathRecapConfig(), CurrencyExchange: new CurrencyExchangeConfig(), LabEnchantOrb: new LabEnchantOrbConfig());
         }
     }
 

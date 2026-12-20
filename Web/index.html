@@ -3096,6 +3096,7 @@
         <button type="button" class="subtab" data-csub="synthesis" id="cSubSynth"></button>
         <button type="button" class="subtab" data-csub="pools" id="cSubPools"></button>
         <button type="button" class="subtab" data-csub="bench" id="cSubBench"></button>
+        <button type="button" class="subtab" data-csub="laborb" id="cSubLabOrb"></button>
         <button type="button" class="subtab" data-csub="simulator" id="cSubSim"></button>
       </div>
     </div>
@@ -3518,7 +3519,152 @@
       </div>
     </div>
 
-    <!-- SUB 5: DRY-RUN SIMULATOR -->
+    <!-- SUB 5: LABYRINTH ENCHANT ORB -->
+    <div id="craftSubLabOrb" class="bs-page hidden">
+      <div class="card">
+        <div class="lab-orb-head">
+          <div>
+            <div class="lab-orb-title-row">
+              <h3 id="lblLabOrbTitle" class="lab-orb-title"></h3>
+              <span id="labOrbStatusBadge" class="badge"></span>
+            </div>
+            <div id="hlpLabOrbDesc" class="lab-orb-sub"></div>
+          </div>
+          <div class="lab-orb-actions">
+            <label class="chk-label lab-orb-master-toggle">
+              <input type="checkbox" class="bs-toggle" id="labOrbEnabled">
+              <span id="lblLabOrbEnabled"></span>
+            </label>
+            <button type="button" class="btn primary" id="btnLabOrbSave"></button>
+            <button type="button" class="btn danger" id="btnLabOrbReset"></button>
+          </div>
+        </div>
+
+        <div id="labOrbSettingsBody" class="lab-orb-body">
+          <div class="lab-orb-section-title" id="lblLabOrbSlotsTitle"></div>
+          <div class="lab-orb-slots-row">
+            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowHelmet" checked><span id="lblLabOrbAllowHelmet"></span></label>
+            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowGloves" checked><span id="lblLabOrbAllowGloves"></span></label>
+            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowBoots" checked><span id="lblLabOrbAllowBoots"></span></label>
+            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowBelt" checked><span id="lblLabOrbAllowBelt"></span></label>
+          </div>
+
+          <div class="grid-2 lab-orb-grid">
+            <div class="lab-orb-box">
+              <h4 id="lblLabOrbRulesTitle" class="lab-orb-box-title"></h4>
+              <div class="field">
+                <label id="lblLabOrbTierMode" for="labOrbTierMode"></label>
+                <select id="labOrbTierMode">
+                  <option value="eternal" id="optLabOrbTierEternal"></option>
+                  <option value="merciless" id="optLabOrbTierMerciless"></option>
+                  <option value="cruel" id="optLabOrbTierCruel"></option>
+                  <option value="normal" id="optLabOrbTierNormal"></option>
+                  <option value="all" id="optLabOrbTierAll"></option>
+                </select>
+              </div>
+              <div class="field">
+                <label id="lblLabOrbSkillBias" for="labOrbSkillBias"></label>
+                <input type="number" id="labOrbSkillBias" min="1" max="100" step="0.5" value="1">
+                <small id="hlpLabOrbSkillBias"></small>
+              </div>
+              <div class="lab-orb-checks">
+                <label class="chk-label">
+                  <input type="checkbox" class="bs-toggle" id="labOrbAllowCorrupted">
+                  <span id="lblLabOrbAllowCorrupted"></span>
+                </label>
+                <small id="hlpLabOrbAllowCorrupted" class="lab-orb-check-hlp"></small>
+                <label class="chk-label">
+                  <input type="checkbox" class="bs-toggle" id="labOrbPreventRepeat" checked>
+                  <span id="lblLabOrbPreventRepeat"></span>
+                </label>
+                <small id="hlpLabOrbPreventRepeat" class="lab-orb-check-hlp"></small>
+                <label class="chk-label">
+                  <input type="checkbox" class="bs-toggle" id="labOrbAnnounceChat" checked>
+                  <span id="lblLabOrbAnnounceChat"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="lab-orb-box">
+              <h4 id="lblLabOrbDropsTitle" class="lab-orb-box-title"></h4>
+              <div class="field">
+                <label class="chk-label">
+                  <input type="checkbox" class="bs-toggle" id="labOrbDropBosses" checked>
+                  <span id="lblLabOrbDropBosses"></span>
+                </label>
+              </div>
+              <div class="field">
+                <label id="lblLabOrbBossChancePct" for="labOrbBossChancePct"></label>
+                <input type="number" id="labOrbBossChancePct" min="0" max="100" step="0.5" value="100">
+              </div>
+              <div class="field">
+                <label class="chk-label">
+                  <input type="checkbox" class="bs-toggle" id="labOrbDropChests" checked>
+                  <span id="lblLabOrbDropChests"></span>
+                </label>
+              </div>
+              <div class="field">
+                <label id="lblLabOrbChestChancePct" for="labOrbChestChancePct"></label>
+                <input type="number" id="labOrbChestChancePct" min="0" max="100" step="0.5" value="20">
+              </div>
+              <div class="field">
+                <label id="lblLabOrbGlobalChancePct" for="labOrbGlobalChancePct"></label>
+                <input type="number" id="labOrbGlobalChancePct" min="0" max="100" step="0.1" value="0">
+                <small id="hlpLabOrbGlobalChancePct"></small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="labOrbHonestNote" class="lab-orb-note"></div>
+      </div>
+
+      <div class="card">
+        <div class="lab-orb-pool-head">
+          <h3 id="lblLabOrbPoolTitle" class="lab-orb-title"></h3>
+          <span id="labOrbPoolCount" class="badge craft-count-badge"></span>
+        </div>
+        <div id="labOrbCatalogKpis" class="lab-orb-kpis"></div>
+        <div class="lab-orb-pool-toolbar">
+          <select id="labOrbPoolSlot">
+            <option value="helmet" id="optLabOrbPoolSlotHelmet"></option>
+            <option value="gloves" id="optLabOrbPoolSlotGloves"></option>
+            <option value="boots" id="optLabOrbPoolSlotBoots"></option>
+            <option value="belt" id="optLabOrbPoolSlotBelt"></option>
+            <option value="all" id="optLabOrbPoolSlotAll"></option>
+          </select>
+          <select id="labOrbPoolTier">
+            <option value="eternal" id="optLabOrbPoolTierEternal"></option>
+            <option value="merciless" id="optLabOrbPoolTierMerciless"></option>
+            <option value="cruel" id="optLabOrbPoolTierCruel"></option>
+            <option value="normal" id="optLabOrbPoolTierNormal"></option>
+            <option value="all" id="optLabOrbPoolTierAll"></option>
+          </select>
+          <input type="text" id="labOrbPoolSearch" class="search-box lab-orb-search" placeholder="">
+        </div>
+        <div class="lab-orb-table-wrap">
+          <table class="awk-table">
+            <thead>
+              <tr>
+                <th id="thLabOrbDesc"></th>
+                <th id="thLabOrbSlot"></th>
+                <th id="thLabOrbTier"></th>
+                <th id="thLabOrbLevel" class="lab-orb-num"></th>
+                <th id="thLabOrbWeight" class="lab-orb-num"></th>
+              </tr>
+            </thead>
+            <tbody id="labOrbPoolBody"></tbody>
+          </table>
+        </div>
+        <div class="lab-orb-pager">
+          <button type="button" class="btn-sm" id="labOrbPoolPrev">←</button>
+          <span id="labOrbPoolPageInfo" class="lab-orb-page-info"></span>
+          <button type="button" class="btn-sm" id="labOrbPoolNext">→</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SUB 6: DRY-RUN SIMULATOR -->
     <div id="craftSubSim" class="bs-page hidden">
       <div class="card">
         <h3 id="lblCSimTitle" style="margin:0 0 10px;font-size:15px;color:var(--accent)"></h3>
@@ -4389,6 +4535,7 @@
 <script src="/js/tab-core.js"></script>
 <script src="/js/tab-cosmetics.js"></script>
 <script src="/js/tab-crafting.js"></script>
+<script src="/js/lab-enchant-orb.js"></script>
 <script src="/js/tab-leagues.js"></script>
 <script src="/js/tab-difficulty.js"></script>
 <script src="/js/qol-convenience.js"></script>
