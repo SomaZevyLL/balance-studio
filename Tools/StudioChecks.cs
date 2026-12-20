@@ -1242,6 +1242,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 DeathRecapChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} DeathRecap checks passed.");
+                beforeWave = _count;
+                ModerationChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} Moderation checks passed.");
                 BreachTreeChecks(args[0]);
                 return 0;
             }
@@ -7172,6 +7175,390 @@ internal static class StudioChecks
         }
     }
 
+    static async Task ModerationChecks(string repoRoot)
+    {
+        string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
+        string tempRoot = Path.Combine(Path.GetTempPath(), $"bs-moderation-check-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempRoot);
+        string modFile = Path.Combine(tempRoot, "balance-studio-moderation.json");
+        string backupsDir = Path.Combine(tempRoot, "deleted-characters");
+        string legacySavesDir = Path.Combine(tempRoot, "legacy-saves");
+        string histDir = Path.Combine(tempRoot, "history");
+        string dropFeedPath = Path.Combine(tempRoot, "drop-feed.json");
+        string deathRecapPath = Path.Combine(tempRoot, "death-recap.json");
+        string chatPath = BalanceStudioState.ChatHubFilePath;
+        bool hadChatFile = File.Exists(chatPath);
+        string? prevChat = hadChatFile ? File.ReadAllText(chatPath) : null;
+
+        try
+        {
+            // 1. Corrupt / whitespace / empty JSON tolerance + IPv4 normalization
+            File.WriteAllText(modFile, "   ");
+            var emptyStore = new ModerationStore(_ => { }, modFile);
+            Check(!emptyStore.HasActiveBans && !emptyStore.HasActiveMutes && !emptyStore.HasActiveShadowBans
+                && !emptyStore.HasAccountBuffs && !emptyStore.HasAnyDropOrXpRules,
+                "Empty/whitespace moderation JSON starts neutral with zero active rules");
+
+            File.WriteAllText(modFile, "{not-valid-json");
+            var corruptStore = new ModerationStore(_ => { }, modFile);
+            Check(!corruptStore.HasActiveBans && corruptStore.GetSnapshot().Bans.Count == 0,
+                "Corrupt moderation JSON falls back cleanly to empty state");
+
+            File.WriteAllText(modFile, """{"bans":null,"mutes":null,"shadowBans":null,"accountBuffs":null,"auditLog":null}""");
+            var nullStore = new ModerationStore(_ => { }, modFile);
+            Check(!nullStore.HasActiveBans && nullStore.GetSnapshot().AuditLog.Count == 0,
+                "Null moderation collections normalize safely");
+
+            Check(ModerationStore.NormalizeIp("::ffff:192.168.1.50") == "192.168.1.50"
+                && ModerationStore.NormalizeIp("[::ffff:192.168.1.50]:54321") == "192.168.1.50"
+                && ModerationStore.NormalizeIp("192.168.1.50:12345") == "192.168.1.50"
+                && ModerationStore.NormalizeIp("::1") == "::1"
+                && ModerationStore.NormalizeIp("not-an-ip") == "",
+                "NormalizeIp maps dual-stack IPv6 ::ffff:x.x.x.x to IPv4 and rejects invalid strings");
+
+            // 2. Active rules + 100% invisibility from CountActiveEdits, PatchNotes, RevisionHistoryService, Vanilla profile
+            var state = new BalanceStudioState(_ => { });
+            var access = new AccessControl(_ => { });
+            var store = new ModerationStore(_ => { }, modFile);
+            store.UpsertBan("BadAcc", "::ffff:192.168.1.50", "RMT test", 60, "admin");
+            store.UpsertMute("MuteAcc", "hard", "spam", 60);
+            store.UpsertShadowBan("ShadowAcc", 0.15, 0.15, 0.15, 0.25, true, true, "bot", null);
+            store.UpsertAccountBuff("BuffAcc", [new(Stat.BaseMaximumLife, 500), new(Stat.BaseMovementVelocityPlusPct, 20)], 2.0, 1.5, 1.5, "event");
+
+            var neutralSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+            Check(RevisionHistoryService.CountActiveEdits(neutralSnap) == 0,
+                "Active moderation rules contribute 0 to CountActiveEdits");
+
+            var pnRu = new PatchNotes(true, "Test", 1, webRoot);
+            pnRu.Build(neutralSnap, new AccessConfig());
+            var pnEn = new PatchNotes(false, "Test", 1, webRoot);
+            pnEn.Build(neutralSnap, new AccessConfig());
+            Check(!pnRu.Text.Contains("BadAcc", StringComparison.OrdinalIgnoreCase)
+                && !pnRu.Text.Contains("ShadowAcc", StringComparison.OrdinalIgnoreCase)
+                && !pnRu.Text.Contains("модерац", StringComparison.OrdinalIgnoreCase)
+                && !pnEn.Text.Contains("BadAcc", StringComparison.OrdinalIgnoreCase)
+                && !pnEn.Text.Contains("ShadowAcc", StringComparison.OrdinalIgnoreCase)
+                && !pnEn.Text.Contains("moderation", StringComparison.OrdinalIgnoreCase),
+                "PatchNotes RU/EN remain 100% blind to active moderation rules");
+
+            var revSvc = new RevisionHistoryService(state, access, _ => { }, histDir);
+            var captured = revSvc.CaptureFilesInMemory();
+            Check(!captured.ContainsKey("moderation") && captured.Values.All(v => v is null || !v.Contains("BadAcc", StringComparison.Ordinal)),
+                "RevisionHistoryService never captures balance-studio-moderation.json");
+
+            // Vanilla profile apply must not touch moderation file
+            Check(File.Exists(modFile), "Moderation file exists on disk");
+            string modJsonBeforeVanilla = File.ReadAllText(modFile);
+            var vanillaSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+            state.ApplyProfile(vanillaSnap, revSvc);
+            Check(File.ReadAllText(modFile) == modJsonBeforeVanilla,
+                "Applying Vanilla balance profile leaves moderation file untouched");
+
+            // 3. Zero-allocation hot paths when no moderation rules are active
+            string emptyModFile = Path.Combine(tempRoot, "empty-mod.json");
+            var zeroStore = new ModerationStore(_ => { }, emptyModFile);
+            using var zeroSvc = new ModerationService(zeroStore, access, null, null, null, null, _ => { }, backupsDir, legacySavesDir);
+            zeroSvc.Register("__bs_mod_zero__");
+
+            var layout = new AreaLayout(1, "1_1_1", 50, 50, 1, 1, (_, _) => true, []);
+            var zeroPlayer = new Player(layout, 2, 2);
+            zeroPlayer.Character.Account = "CleanAcc";
+            zeroPlayer.Character.Name = "CleanHero";
+            var monInfo = new MonsterInfo("TestMob", "Test Mob", 10, MonsterRarity.Normal, 0, 0);
+            var statDict = new Dictionary<uint, int> { [Stat.BaseMaximumLife] = 100 };
+            var dropRoll = new DropRoll(zeroPlayer, monInfo);
+            var xpGain = new ExperienceGain(zeroPlayer, monInfo, 1000);
+
+            // Warmup JIT
+            _ = zeroSvc.OnBeforeEnterMessages(zeroPlayer);
+            _ = zeroSvc.OnPlayerStatSources(zeroPlayer, statDict);
+            zeroSvc.OnDrops(dropRoll);
+            zeroSvc.OnExperience(xpGain);
+
+            long a0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 64; i++)
+            {
+                _ = zeroSvc.OnBeforeEnterMessages(zeroPlayer);
+                _ = zeroSvc.OnPlayerStatSources(zeroPlayer, statDict);
+                zeroSvc.OnDrops(dropRoll);
+                zeroSvc.OnExperience(xpGain);
+            }
+            long allocEmpty = GC.GetAllocatedBytesForCurrentThread() - a0;
+            Check(allocEmpty == 0, $"Empty moderation hot paths must allocate 0 bytes (allocated {allocEmpty} B)");
+            zeroSvc.Dispose();
+            zeroSvc.Dispose(); // Idempotent double Dispose
+
+            // 4. Full service tests: Ban + IPv4 normalization + expiry, ChatHub Hard/Shadow Mute + PlayerIgnored,
+            //    ShadowBan Drops/XP + DropFeed/DeathRecap/Ladder hiding, AccountBuffs PlayerStatSources (0-alloc miss)
+            var uniqueCatalog = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+            var lootCatalog = new LootCatalogBridge(uniqueCatalog);
+            var gemCatalog = new GemCatalogBridge();
+            using var chatHub = new ChatHubService(state, _ => { });
+            chatHub.Register("__bs_mod_chat__");
+            state.SetChatHubConfig(new ChatHubConfig { Enabled = true, MergeLanguages = true });
+            state.SetDropFeedConfig(new DropFeedConfig { Enabled = true, AnnounceInChat = false, MaxUniqueTier = 3, MaxHistoryEntries = 50 });
+            state.SetDeathRecapConfig(new DeathRecapConfig { Enabled = true, ShowOnPortal = true, MaskAccountNames = false, MaxHistoryEntries = 50 });
+
+            using var dropFeed = new DropFeedService(state, lootCatalog, uniqueCatalog, gemCatalog, chatHub, _ => { }, dropFeedPath);
+            using var deathRecap = new DeathRecapService(state, _ => { }, deathRecapPath);
+
+            var liveStore = new ModerationStore(_ => { }, Path.Combine(tempRoot, "live-mod.json"));
+            using var modSvc = new ModerationService(liveStore, access, chatHub, dropFeed, deathRecap, null, _ => { }, backupsDir, legacySavesDir);
+            modSvc.Register("__bs_mod_live__");
+
+            // 4a. Ban + dual-stack IPv6 normalization + expired ban bypass
+            await modSvc.BanAsync(null, "::ffff:192.168.1.50", "Dual-stack IP ban", 60, "admin");
+            var ipBannedPlayer = new Player(layout, 2, 2);
+            ipBannedPlayer.Character.Account = "OtherAcc";
+            ipBannedPlayer.Character.Name = "OtherHero";
+            var sessionProp = typeof(Connection).GetProperty("Session", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var sessionCtor = sessionProp.PropertyType.GetConstructors(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .First(c => c.GetParameters().Length >= 1 && c.GetParameters()[0].ParameterType == typeof(string));
+            var ctorArgs = new object?[sessionCtor.GetParameters().Length];
+            ctorArgs[0] = "192.168.1.50:49152";
+            sessionProp.SetValue(ipBannedPlayer.Connection, sessionCtor.Invoke(ctorArgs));
+            var enterMsgs = modSvc.OnBeforeEnterMessages(ipBannedPlayer).ToList();
+            Check(enterMsgs.Count == 1
+                && enterMsgs[0].Message.Length >= 4
+                && enterMsgs[0].Message[0] == 0x00 && enterMsgs[0].Message[1] == InstanceProtocol.DisconnectId
+                && enterMsgs[0].Message[2] == 0x00 && enterMsgs[0].Message[3] == InstanceProtocol.DisconnectErrorCode,
+                "BeforeEnterMessages returns S->C 0x0026 Disconnect(0x0d, reason) for normalized IPv4 match");
+
+            // Write an already-expired ban directly to file and reload to verify expiry bypass
+            string expiredFile = Path.Combine(tempRoot, "expired-mod.json");
+            File.WriteAllText(expiredFile, JsonSerializer.Serialize(new ModerationState
+            {
+                Bans = [new("exp1", "ExpiredAcc", "", "old ban", DateTime.UtcNow.AddHours(-2).ToString("O"), DateTime.UtcNow.AddMinutes(-5).ToString("O"), "admin")]
+            }, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+            var expStore = new ModerationStore(_ => { }, expiredFile);
+            using var expSvc = new ModerationService(expStore, access, null, null, null, null, _ => { });
+            var expPlayer = new Player(layout, 2, 2);
+            expPlayer.Character.Account = "ExpiredAcc";
+            Check(!expSvc.OnBeforeEnterMessages(expPlayer).Any(),
+                "Expired ban is skipped on BeforeEnterMessages");
+
+            // 4b. ChatHub HardMute & ShadowMute (with item links preserved) + GameEvents.PlayerIgnored (account & char)
+            var peerRx = System.Threading.Channels.Channel.CreateUnbounded<ChatFrame>();
+            var senderRx = System.Threading.Channels.Channel.CreateUnbounded<ChatFrame>();
+            using var peerLink = await ChatLink.ConnectAsync("127.0.0.1", chatHub.BoundPort, "PeerHero", f => { peerRx.Writer.TryWrite(f); return Task.CompletedTask; }, _ => { }, CancellationToken.None);
+            using var mutedLink = await ChatLink.ConnectAsync("127.0.0.1", chatHub.BoundPort, "MutedHero", f => { senderRx.Writer.TryWrite(f); return Task.CompletedTask; }, _ => { }, CancellationToken.None);
+            peerLink.Send(new ChatFrame(ChatFrame.Join, Kind: ChatChannelKind.Global, Channel: 1, Language: 0));
+            mutedLink.Send(new ChatFrame(ChatFrame.Join, Kind: ChatChannelKind.Global, Channel: 1, Language: 0));
+            await Task.Delay(60);
+
+            // Seed character->account mapping via online/filter context
+            modSvc.Mute("MutedAcc", "hard", "no spam", 60);
+            _ = modSvc.OnChatModeration(new ChatMessageContext("MutedHero", "MutedAcc", TypedChannel.Global, 1, "seed", false, null));
+
+            // PlayerIgnored matches BOTH account name and character name, and never self-ignores viewer
+            var viewerPlayer = new Player(layout, 2, 2);
+            viewerPlayer.Character.Account = "ViewerAcc";
+            var selfMutedPlayer = new Player(layout, 2, 2);
+            selfMutedPlayer.Character.Account = "MutedAcc";
+            Check(modSvc.OnPlayerIgnored(viewerPlayer, "MutedAcc")
+                && modSvc.OnPlayerIgnored(viewerPlayer, "MutedHero")
+                && !modSvc.OnPlayerIgnored(selfMutedPlayer, "MutedHero")
+                && !modSvc.OnPlayerIgnored(viewerPlayer, "CleanHero"),
+                "PlayerIgnored matches both muted account name and character name without self-ignoring");
+
+            // HardMute over real ChatHub TCP link blocks delivery to peer
+            var testItems = new[] { new ChatFrameItem(5, "encoded-link-mod") };
+            mutedLink.Send(new ChatFrame(ChatFrame.Say, Kind: ChatChannelKind.Global, Text: "hard _", Items: testItems));
+            using (var ctsHard = new CancellationTokenSource(TimeSpan.FromMilliseconds(220)))
+            {
+                bool peerSawHard = false;
+                try
+                {
+                    while (true)
+                    {
+                        var f = await peerRx.Reader.ReadAsync(ctsHard.Token);
+                        if (f.Text == "hard _") { peerSawHard = true; break; }
+                    }
+                }
+                catch (OperationCanceledException) { }
+                Check(!peerSawHard, "Moderation HardMute blocks Global chat delivery via ChatHubService");
+            }
+
+            // ShadowMute echoes Line WITH item links strictly to sender and hides from peer
+            modSvc.Mute("MutedAcc", "shadow", "silent", 60);
+            mutedLink.Send(new ChatFrame(ChatFrame.Say, Kind: ChatChannelKind.Global, Text: "shad _", Items: testItems));
+            ChatFrame? shadowEcho = null;
+            using (var ctsEcho = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
+            {
+                while (true)
+                {
+                    var f = await senderRx.Reader.ReadAsync(ctsEcho.Token);
+                    if (f.Type == ChatFrame.Line && f.Text == "shad _") { shadowEcho = f; break; }
+                }
+            }
+            Check(shadowEcho is not null && shadowEcho.Items is { Count: 1 } && shadowEcho.Items[0].Item == "encoded-link-mod",
+                "Moderation ShadowMute echoes Line WITH item links to sender");
+            using (var ctsPeer = new CancellationTokenSource(TimeSpan.FromMilliseconds(220)))
+            {
+                bool peerSawShadow = false;
+                try
+                {
+                    while (true)
+                    {
+                        var f = await peerRx.Reader.ReadAsync(ctsPeer.Token);
+                        if (f.Text == "shad _") { peerSawShadow = true; break; }
+                    }
+                }
+                catch (OperationCanceledException) { }
+                Check(!peerSawShadow, "Moderation ShadowMute hides Global message from peers");
+            }
+            modSvc.Unmute("MutedAcc");
+
+            // 4c. ShadowBan: silent cut on Drops + Experience + dynamic portal hiding in DropFeed & DeathRecap
+            var shadowPlayer = new Player(layout, 2, 2);
+            shadowPlayer.Character.Account = "ShadowAcc";
+            shadowPlayer.Character.Name = "ShadowHero";
+            shadowPlayer.Character.League = "Standard";
+            var normalPlayer = new Player(layout, 4, 4);
+            normalPlayer.Character.Account = "NormalAcc";
+            normalPlayer.Character.Name = "NormalHero";
+            normalPlayer.Character.League = "Standard";
+
+            // Record historical DropFeed + DeathRecap entries BEFORE shadow-banning so we verify dynamic hide + unhide
+            var divineBt = Program.Items.All.First(b => b.Supported && string.Equals(b.Name, "Divine Orb", StringComparison.OrdinalIgnoreCase));
+            dropFeed.OnGroundItemClaiming(shadowPlayer, new WorldItemObject(1, 1, ItemCatalog.Create(divineBt)));
+            dropFeed.OnGroundItemClaiming(normalPlayer, new WorldItemObject(2, 2, ItemCatalog.Create(divineBt)));
+            shadowPlayer.PlayerLife = 0;
+            await deathRecap.OnPlayerDeath(new PlayerDiedContext(shadowPlayer, 0, 1, false, 0));
+            Check(dropFeed.QueryPortal().Entries.Count == 2 && deathRecap.QueryPortal().Entries.Count == 1,
+                "Before shadow-ban, historical DropFeed & DeathRecap entries are visible on portal");
+
+            long dfVerBeforeBan = dropFeed.Version;
+            long drVerBeforeBan = deathRecap.Version;
+            modSvc.ShadowBan("ShadowAcc", 0.2, 0.25, 0.1, 0.3, true, true, "botter", null);
+            Check(dropFeed.Version > dfVerBeforeBan && deathRecap.Version > drVerBeforeBan,
+                "ShadowBan immediately bumps DropFeed and DeathRecap versions");
+
+            var sbRoll = new DropRoll(shadowPlayer, monInfo);
+            modSvc.OnDrops(sbRoll);
+            Check(Math.Abs(sbRoll.Quantity - 0.2) < 1e-6
+                && Math.Abs(sbRoll.Rarity - 0.25) < 1e-6
+                && Math.Abs(sbRoll.Gold - 0.1) < 1e-6
+                && sbRoll.HasTransforms,
+                "ShadowBan silently scales DropRoll Quantity/Rarity/Gold and registers unique suppression transform");
+
+            var sbXp = new ExperienceGain(shadowPlayer, monInfo, 1000);
+            modSvc.OnExperience(sbXp);
+            Check(sbXp.Experience == 300, $"ShadowBan scales Experience silently (expected 300, got {sbXp.Experience})");
+
+            Check(dropFeed.QueryPortal().Entries.Count == 1 && dropFeed.QueryPortal().Entries[0].Character == "NormalHero"
+                && dropFeed.QueryAdmin().Entries.Count == 2 && dropFeed.QueryAdmin().Entries.Any(e => e.Account == "ShadowAcc" && e.ShadowBanned),
+                "ShadowBan dynamically hides historical account entries in DropFeedService.QueryPortal while keeping them tagged on admin");
+
+            Check(deathRecap.QueryPortal().Entries.Count == 0
+                && deathRecap.QueryAdmin().Entries.Count == 1 && deathRecap.QueryAdmin().Entries[0].ShadowBanned,
+                "ShadowBan dynamically hides historical account entries in DeathRecapService.QueryPortal while keeping them tagged on admin");
+
+            long dfVerBeforeUnban = dropFeed.Version;
+            long drVerBeforeUnban = deathRecap.Version;
+            modSvc.ShadowUnban("ShadowAcc");
+            Check(dropFeed.Version > dfVerBeforeUnban && deathRecap.Version > drVerBeforeUnban
+                && dropFeed.QueryPortal().Entries.Count == 2 && deathRecap.QueryPortal().Entries.Count == 1,
+                "ShadowUnban bumps DropFeed/DeathRecap versions and restores portal visibility immediately");
+
+            // 4d. Personal Account Buffs: PlayerStatSources modifies target + 0-alloc miss for others
+            await modSvc.SaveAccountBuffsAsync("BuffAcc", [new(Stat.BaseMaximumLife, 1000), new(Stat.BaseMovementVelocityPlusPct, 20)], 1.5, 2.0, 2.0, "vip");
+            var buffPlayer = new Player(layout, 2, 2);
+            buffPlayer.Character.Account = "BuffAcc";
+            var buffStats = new Dictionary<uint, int> { [Stat.BaseMaximumLife] = 500 };
+            modSvc.OnPlayerStatSources(buffPlayer, buffStats);
+            Check(buffStats[Stat.BaseMaximumLife] == 1500 && buffStats[Stat.BaseMovementVelocityPlusPct] == 20,
+                "Personal account buffs add stats via PlayerStatSources");
+
+            var buffXp = new ExperienceGain(buffPlayer, monInfo, 1000);
+            modSvc.OnExperience(buffXp);
+            var buffDrop = new DropRoll(buffPlayer, monInfo);
+            modSvc.OnDrops(buffDrop);
+            Check(buffXp.Experience == 1500 && Math.Abs(buffDrop.Quantity - 2.0) < 1e-6 && Math.Abs(buffDrop.Rarity - 2.0) < 1e-6,
+                "Personal account buffs apply XP and Drop Quantity/Rarity multipliers");
+
+            // Warmup & verify 0-byte allocation on PlayerStatSources for non-buffed player while buffs exist
+            var otherStats = new Dictionary<uint, int> { [Stat.BaseMaximumLife] = 500 };
+            _ = modSvc.OnPlayerStatSources(zeroPlayer, otherStats);
+            long b0 = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 64; i++)
+                _ = modSvc.OnPlayerStatSources(zeroPlayer, otherStats);
+            long allocNonBuffed = GC.GetAllocatedBytesForCurrentThread() - b0;
+            Check(allocNonBuffed == 0 && otherStats[Stat.BaseMaximumLife] == 500,
+                $"Non-buffed player incurs 0 B allocation on PlayerStatSources (got {allocNonBuffed} B)");
+
+            // 4e. Safe Character Deletion on isolated SQLite DB + Ladder shadow-ban hiding
+            string dbDir = Path.Combine(tempRoot, "db");
+            Directory.CreateDirectory(dbDir);
+            string sqlTmp = Path.Combine(tempRoot, "sql");
+            void CopySqlDir(string src, string dst)
+            {
+                Directory.CreateDirectory(dst);
+                foreach (string f in Directory.GetFiles(src)) File.Copy(f, Path.Combine(dst, Path.GetFileName(f)), overwrite: true);
+                foreach (string d in Directory.GetDirectories(src)) CopySqlDir(d, Path.Combine(dst, Path.GetFileName(d)));
+            }
+            CopySqlDir(Path.Combine(repoRoot, "sql"), sqlTmp);
+            string? prevSqlEnv = Environment.GetEnvironmentVariable("Game_SQL_DIR");
+            Environment.SetEnvironmentVariable("Game_SQL_DIR", sqlTmp);
+            try
+            {
+                string isoDbPath = Path.Combine(dbDir, "mod-delete-check.db");
+                var saveDbType = typeof(Saves).GetProperty("Db", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!.PropertyType;
+                object isoDb = Activator.CreateInstance(saveDbType, [isoDbPath, null])!;
+                try
+                {
+                    var cmdMethod = saveDbType.GetMethod("Command", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
+                        [typeof(string), typeof((string, object)[])])!;
+                    void ExecIso(string sql)
+                    {
+                        using var cmd = (System.Data.Common.DbCommand)cmdMethod.Invoke(isoDb, [sql, Array.Empty<(string, object)>()])!;
+                        cmd.ExecuteNonQuery();
+                    }
+                    string delAccId = Guid.NewGuid().ToString();
+                    string delCharId = Guid.NewGuid().ToString();
+                    string nowIso = DateTime.UtcNow.ToString("O");
+                    ExecIso($"INSERT INTO accounts (id, name, account) VALUES ('{delAccId}', 'DelAcc', '{{}}')");
+                    ExecIso($"INSERT INTO account_characters (id, account_id, name, class, level, league, area_id, created_utc, last_played_utc) VALUES ('{delCharId}', '{delAccId}', 'DoomedExile', 1, 72, 'Standard', '1_1_1', '{nowIso}', '{nowIso}')");
+
+                    Directory.CreateDirectory(legacySavesDir);
+                    string legacyFile = Path.Combine(legacySavesDir, "DoomedExile.json");
+                    File.WriteAllText(legacyFile, """{"experience":12345}""");
+
+                    using var delSvc = new ModerationService(liveStore, access, null, null, null, null, _ => { }, backupsDir, legacySavesDir, () => isoDb);
+
+                    // Reject mismatched confirmName
+                    var badConfirm = await delSvc.DeleteCharacterAsync("DelAcc", "DoomedExile", "WrongName");
+                    Check(!badConfirm.Ok && File.Exists(legacyFile),
+                        "DeleteCharacterAsync refuses deletion when confirmName mismatches");
+
+                    // Exact confirmName succeeds, writes JSON backup, moves legacy save, deletes DB row
+                    var goodDel = await delSvc.DeleteCharacterAsync("DelAcc", "DoomedExile", "DoomedExile");
+                    Check(goodDel.Ok && goodDel.LegacyMoved && !string.IsNullOrWhiteSpace(goodDel.BackupPath)
+                        && File.Exists(goodDel.BackupPath) && !File.Exists(legacyFile),
+                        $"DeleteCharacterAsync backs up JSON, moves legacy save, and deletes character (err={goodDel.Error})");
+
+                    using var verifyCmd = (System.Data.Common.DbCommand)cmdMethod.Invoke(isoDb, ["SELECT count(*) FROM account_characters WHERE name = 'DoomedExile'", Array.Empty<(string, object)>()])!;
+                    long remaining = Convert.ToInt64(verifyCmd.ExecuteScalar());
+                    Check(remaining == 0, "Deleted character row removed atomically from account_characters");
+                }
+                finally
+                {
+                    if (isoDb is IDisposable disp) disp.Dispose();
+                }
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable("Game_SQL_DIR", prevSqlEnv);
+            }
+        }
+        finally
+        {
+            if (hadChatFile && prevChat is not null) File.WriteAllText(chatPath, prevChat);
+            else if (File.Exists(chatPath)) File.Delete(chatPath);
+            try { if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
     static async Task AutoLevelGemsChecks(string repoRoot)
     {
         string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
@@ -8254,6 +8641,22 @@ internal static class StudioChecks
                 && sumEl.GetProperty("TotalDeaths").GetInt64() == 2
                 && sumEl.GetProperty("TotalSnapshotsCount").GetInt64() == 1,
                 "Ladder summary KPIs sum per-character stats honestly without duplicating across alts");
+
+            // Shadow-ban hides DualAcc from public ladder immediately (invalidating 45s cache) while keeping admin visibility
+            string ldModFile = Path.Combine("data", "mods", "ladder-mod-check.json");
+            var ldModStore = new ModerationStore(Console.WriteLine, ldModFile);
+            using (var ldModSvc = new ModerationService(ldModStore, unitAccess, null, null, null, ldSvc, Console.WriteLine))
+            {
+                ldModSvc.Register("studio-check-ladder-shadow");
+                ldModSvc.ShadowBan("DualAcc", 0.15, 0.15, 0.15, 0.25, true, true, "ladder hide", null);
+                Check(ldSvc.BuildAllRows(includeHidden: false, includeShadowBanned: false).Count == 0
+                    && ldSvc.BuildAllRows(includeHidden: false, includeShadowBanned: true).Count == 2,
+                    "ShadowBan hides account from public LadderService while keeping admin visibility");
+                ldModSvc.ShadowUnban("DualAcc");
+                Check(ldSvc.BuildAllRows(includeHidden: false, includeShadowBanned: false).Count == 2,
+                    "ShadowUnban restores public LadderService visibility immediately");
+            }
+            if (File.Exists(ldModFile)) File.Delete(ldModFile);
         }
         finally
         {
@@ -8279,8 +8682,9 @@ internal static class StudioChecks
         using var settingsQ = new SystemSettingsCoordinator(Console.WriteLine);
         using var campaignQ = new CampaignProgressionEngine(qolState, settingsQ, Console.WriteLine);
         using var telemetryQ = new PlayerTelemetryService(campaignQ, Console.WriteLine);
+        using var challengesQ = new ChallengesEngine(qolState, telemetryQ, qolCosmetics, unique, Console.WriteLine);
         using var ladderQ = new LadderService(qolState, campaignQ, telemetryQ,
-            new ChallengesEngine(qolState, telemetryQ, qolCosmetics, unique, Console.WriteLine),
+            challengesQ,
             new BuildSnapshotService(unique.Formatter, Console.WriteLine), Console.WriteLine);
         using var qolConvenience = new ConvenienceService(qolState, Console.WriteLine);
         using var qolChatHub = new ChatHubService(qolState, Console.WriteLine);
@@ -8291,6 +8695,10 @@ internal static class StudioChecks
         using var qolDropFeed = new DropFeedService(qolState, qolLootCatalog, unique, qolGemCatalog, qolChatHub, Console.WriteLine, qolDropFeedHistPath);
         string qolDeathRecapHistPath = Path.Combine(modsDir, "balance-studio-death-recap.json");
         using var qolDeathRecap = new DeathRecapService(qolState, Console.WriteLine, qolDeathRecapHistPath);
+        string qolModFile = Path.Combine(modsDir, "balance-studio-moderation.json");
+        var qolModStore = new ModerationStore(Console.WriteLine, qolModFile);
+        using var qolModeration = new ModerationService(qolModStore, qolAccess, qolChatHub, qolDropFeed, qolDeathRecap, ladderQ, Console.WriteLine);
+        qolModeration.Register("studio-check-qol-moderation");
         const int qPort = 7075;
         var ctor = typeof(WebEditorServer).GetConstructors().Single();
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
@@ -8302,7 +8710,10 @@ internal static class StudioChecks
             "chatHub" => qolChatHub,
             "dropFeed" => qolDropFeed,
             "deathRecap" => qolDeathRecap,
+            "moderation" => qolModeration,
             "campaignEngine" => campaignQ,
+            "telemetryService" => telemetryQ,
+            "challengesEngine" => challengesQ,
             "ladderService" => ladderQ,
             "access" => qolAccess,
             "catalog" => qolGemCatalog,
@@ -8498,7 +8909,8 @@ internal static class StudioChecks
                 ctx.Response.Close(b, false);
                 return;
             }
-            if (path is "/api/challenges/state" or "/api/portal/challenges")
+            if (path is "/api/challenges/state" or "/api/portal/challenges"
+                && ctx.Request.QueryString["fixture"] != "actual")
             {
                 string json = path == "/api/challenges/state"
                     ? """{"config":{"enabled":true,"challenges":[]},"accounts":["SmokeHero"],"milestones":[],"rotations":[]}"""
@@ -9274,6 +9686,76 @@ internal static class StudioChecks
             {
                 await BossLootHttp(http, qolServer, qolState);
                 await PassiveTreesHttp(http, qolServer, qolState);
+
+                // Moderation HTTP isolation (7075 ok:true vs 7076 strict 403 + portal shadow-ban filtering + invisible summary)
+                using var modGetAdmin = await http.GetAsync($"http://127.0.0.2:{qPort}/api/moderation/overview");
+                var modGetJson = await ReadPresetJson(modGetAdmin);
+                Check(modGetAdmin.IsSuccessStatusCode && modGetJson.GetProperty("ok").GetBoolean(),
+                    "Admin GET /api/moderation/overview returns 200 with ok:true");
+
+                foreach (string mPath in new[] { "/api/moderation/overview", "/api/moderation/ban", "/api/moderation/kick", "/api/moderation/mute", "/api/moderation/shadow-ban", "/api/moderation/buffs/save", "/api/moderation/character/delete" })
+                {
+                    using var guestGet = await http.GetAsync($"http://127.0.0.2:{qPort + 1}{mPath}");
+                    Check((int)guestGet.StatusCode == 403, $"Guest 7076 GET {mPath} strictly returns 403 (got {(int)guestGet.StatusCode})");
+                    using var guestPost = await http.PostAsync($"http://127.0.0.2:{qPort + 1}{mPath}",
+                        new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+                    Check((int)guestPost.StatusCode == 403, $"Guest 7076 POST {mPath} strictly returns 403 (got {(int)guestPost.StatusCode})");
+                }
+
+                // Apply ban, mute, shadow-ban on SmokeHero and personal buffs via 7075 HTTP
+                var banRes = await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/moderation/ban",
+                    new System.Net.Http.StringContent("""{"account":"HttpBanAcc","ip":"::ffff:10.0.0.7","reason":"http test","durationMinutes":30}""", System.Text.Encoding.UTF8, "application/json")));
+                Check(banRes.GetProperty("ok").GetBoolean() && banRes.GetProperty("ban").GetProperty("ip").GetString() == "10.0.0.7",
+                    "Admin POST /api/moderation/ban normalizes IPv4 and returns ok:true");
+
+                var muteRes = await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/moderation/mute",
+                    new System.Net.Http.StringContent("""{"account":"HttpMuteAcc","mode":"shadow","reason":"quiet","durationMinutes":30}""", System.Text.Encoding.UTF8, "application/json")));
+                Check(muteRes.GetProperty("ok").GetBoolean(), "Admin POST /api/moderation/mute returns ok:true");
+
+                var buffRes = await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/moderation/buffs/save",
+                    new System.Net.Http.StringContent("""{"account":"HttpBuffAcc","statMods":[{"statId":180,"value":20}],"xpMult":1.5,"dropQuantityMult":1.2,"dropRarityMult":1.2,"note":"http"}""", System.Text.Encoding.UTF8, "application/json")));
+                Check(buffRes.GetProperty("ok").GetBoolean(), "Admin POST /api/moderation/buffs/save returns ok:true");
+
+                var sbRes = await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/moderation/shadow-ban",
+                    new System.Net.Http.StringContent("""{"account":"SmokeHero","dropQuantityMult":0.15,"dropRarityMult":0.15,"goldMult":0.15,"xpMult":0.25,"suppressUniqueDrops":true,"hideFromPublicPortal":true,"reason":"http sb"}""", System.Text.Encoding.UTF8, "application/json")));
+                Check(sbRes.GetProperty("ok").GetBoolean(), "Admin POST /api/moderation/shadow-ban returns ok:true");
+
+                // Portal summary must not mention moderation at all
+                string portalSummaryRaw = await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/summary");
+                Check(!portalSummaryRaw.Contains("moderation", StringComparison.OrdinalIgnoreCase)
+                    && !portalSummaryRaw.Contains("shadowBan", StringComparison.OrdinalIgnoreCase)
+                    && !portalSummaryRaw.Contains("HttpBanAcc", StringComparison.OrdinalIgnoreCase),
+                    "Guest /api/portal/summary contains zero moderation mentions");
+
+                // Shadow-banned SmokeHero is hidden on 7076 cosmetics accounts & tracker, but visible on 7075 admin
+                var portalCosmAccs = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/portal/cosmetics/accounts"));
+                bool smokeInPortalCosm = portalCosmAccs.GetProperty("accounts").EnumerateArray().Any(e => string.Equals(e.GetString(), "SmokeHero", StringComparison.OrdinalIgnoreCase));
+                var adminCosmAccs = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort}/api/cosmetics/accounts"));
+                bool smokeInAdminCosm = adminCosmAccs.GetProperty("accounts").EnumerateArray().Any(e => string.Equals(e.GetString(), "SmokeHero", StringComparison.OrdinalIgnoreCase));
+                var portalCosmTracker = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/portal/cosmetics/tracker?view=collection&account=SmokeHero"));
+                Check(!smokeInPortalCosm && smokeInAdminCosm && string.IsNullOrEmpty(portalCosmTracker.GetProperty("account").GetString()),
+                    "Shadow-banned account hidden in 7076 cosmetics/accounts & tracker while visible on 7075");
+
+                // Shadow-banned SmokeHero is hidden on 7076 challenges when enabled (real WebEditorServer endpoint)
+                var prevChalCfg = qolState.Current.Challenges;
+                qolState.SetChallengesConfig(prevChalCfg with { Enabled = true });
+                var portalChal = await ReadPresetJson(await http.GetAsync($"http://127.0.0.2:{qPort + 1}/api/portal/challenges?fixture=actual&account=SmokeHero"));
+                bool smokeInPortalChal = portalChal.GetProperty("accounts").EnumerateArray().Any(e => string.Equals(e.GetString(), "SmokeHero", StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(portalChal.GetProperty("selectedAccount").GetString(), "SmokeHero", StringComparison.OrdinalIgnoreCase);
+                qolState.SetChallengesConfig(prevChalCfg);
+                Check(!smokeInPortalChal, "Shadow-banned account hidden in 7076 /api/portal/challenges");
+
+                // Clean up HTTP moderation test mutations before browser checks
+                await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/moderation/unban",
+                    new System.Net.Http.StringContent("""{"account":"HttpBanAcc"}""", System.Text.Encoding.UTF8, "application/json")));
+                await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/moderation/unmute",
+                    new System.Net.Http.StringContent("""{"account":"HttpMuteAcc"}""", System.Text.Encoding.UTF8, "application/json")));
+                await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/moderation/buffs/clear",
+                    new System.Net.Http.StringContent("""{"account":"HttpBuffAcc"}""", System.Text.Encoding.UTF8, "application/json")));
+                await ReadPresetJson(await http.PostAsync($"http://127.0.0.2:{qPort}/api/moderation/shadow-unban",
+                    new System.Net.Http.StringContent("""{"account":"SmokeHero"}""", System.Text.Encoding.UTF8, "application/json")));
+                if (File.Exists(qolModFile)) File.Delete(qolModFile);
+                Console.WriteLine("[OK] Moderation HTTP 7075/7076 isolation and portal shadow-ban hiding verified.");
             }
 
             // The general change-navigator scenario below expects its own clean, access-only baseline.

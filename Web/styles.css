@@ -9242,3 +9242,83 @@ main > section[data-page] > .view-switch {
   #lootSubBosses .boss-sidebar { max-height: 230px; }
   #bossEditor .boss-body { max-height: 70dvh; }
 }
+
+
+/* === MODERATION PANEL (TOKEN-ONLY, SCOPED TO #panelConsole) === */
+#panelConsole .con-pane { display: flex; flex-direction: column; gap: 12px; }
+#panelConsole .mod-pane { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+#panelConsole .mod-top-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+#panelConsole .mod-kpis { display: flex; gap: 8px; flex-wrap: wrap; }
+#panelConsole .mod-top-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#panelConsole .mod-manual-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#panelConsole .mod-inline-lbl { font-size: 12px; color: var(--muted); }
+#panelConsole .mod-split { align-items: start; min-height: 0; }
+#panelConsole .mod-list-col { display: flex; flex-direction: column; gap: 8px; max-height: clamp(360px, 72dvh, 840px); min-height: 0; overflow: hidden; }
+#panelConsole .mod-filter-bar { display: flex; gap: 6px; flex-wrap: wrap; }
+#panelConsole .mod-account-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; padding-right: 2px; }
+#panelConsole .mod-acc-row { display: flex; flex-direction: column; gap: 4px; width: 100%; text-align: left; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-md); padding: 8px 10px; cursor: pointer; transition: border-color var(--dur-fast), background var(--dur-fast); }
+#panelConsole .mod-acc-row:hover { border-color: var(--border-hi); background: var(--surface-hover); }
+#panelConsole .mod-acc-row.active { border-color: var(--accent-border); background: var(--accent-soft); }
+#panelConsole .mod-acc-top { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13px; }
+#panelConsole .mod-acc-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#panelConsole .mod-acc-count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; padding: 1px 6px; border-radius: var(--r-pill); background: var(--surface-0); border: 1px solid var(--border); }
+#panelConsole .mod-acc-meta { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#panelConsole .mod-dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--text-dim); flex: 0 0 auto; }
+#panelConsole .mod-dot.on { background: var(--ok); }
+#panelConsole .mod-badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+#panelConsole .mod-badge { display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: var(--r-pill); border: 1px solid var(--border-hi); background: var(--surface-0); color: var(--muted); }
+#panelConsole .mod-badge.danger { color: var(--danger-hi); background: var(--danger-soft); border-color: var(--danger-border); }
+#panelConsole .mod-badge.warn { color: var(--accent-hi); background: var(--accent-soft); border-color: var(--accent-border); }
+#panelConsole .mod-badge.shadow { color: var(--info); background: var(--info-soft); border-color: var(--border-hi); }
+#panelConsole .mod-badge.ok { color: var(--ok-hi); background: var(--ok-soft); border-color: var(--ok-border); }
+#panelConsole .mod-detail-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#panelConsole .mod-detail-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#panelConsole .mod-empty { color: var(--muted); font-size: 13px; padding: 16px; text-align: center; }
+#panelConsole .mod-sel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+#panelConsole .mod-sel-title { margin: 0; font-size: 16px; color: var(--text); }
+#panelConsole .mod-sel-meta { display: flex; gap: 6px; flex-wrap: wrap; }
+#panelConsole .mod-pill { font-size: 11.5px; padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); }
+#panelConsole .mod-pill.ok { color: var(--ok-hi); background: var(--ok-soft); border-color: var(--ok-border); }
+#panelConsole .mod-subhead { font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; margin: 10px 0 6px; }
+#panelConsole .mod-subhead-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+#panelConsole .mod-char-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#panelConsole .mod-char-chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: var(--r-md); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 12px; cursor: pointer; }
+#panelConsole .mod-char-chip:hover { border-color: var(--border-hi); }
+#panelConsole .mod-char-chip.active { border-color: var(--accent-border); background: var(--accent-soft); }
+#panelConsole .mod-active-sanctions { display: flex; flex-direction: column; gap: 6px; }
+#panelConsole .mod-sanc-pill { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-radius: var(--r-md); font-size: 12px; border: 1px solid var(--border); background: var(--surface-2); }
+#panelConsole .mod-sanc-pill.danger { background: var(--danger-soft); border-color: var(--danger-border); color: var(--text); }
+#panelConsole .mod-sanc-pill.warn { background: var(--accent-soft); border-color: var(--accent-border); color: var(--text); }
+#panelConsole .mod-sanc-pill.shadow { background: var(--info-soft); border-color: var(--border-hi); color: var(--text); }
+#panelConsole .mod-sanc-pill.ok { background: var(--ok-soft); border-color: var(--ok-border); color: var(--text); }
+#panelConsole .mod-action-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+#panelConsole .mod-action-card h4 { margin: 0 0 2px; font-size: 14px; color: var(--text); }
+#panelConsole .mod-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#panelConsole .mod-field label { font-size: 12px; color: var(--muted); }
+#panelConsole .mod-check { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text); cursor: pointer; }
+#panelConsole .mod-dur-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#panelConsole .mod-dur-row input { width: 88px; }
+#panelConsole .mod-dur-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+#panelConsole .mod-btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+#panelConsole .mod-bans-list { display: flex; flex-direction: column; gap: 5px; max-height: 160px; overflow-y: auto; }
+#panelConsole .mod-ban-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--border); font-size: 12px; }
+#panelConsole .mod-ban-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+#panelConsole .mod-ban-reason { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#panelConsole .mod-preset-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+#panelConsole .mod-stat-rows { display: flex; flex-direction: column; gap: 6px; }
+#panelConsole .mod-stat-row { display: grid; grid-template-columns: minmax(180px, 1fr) 96px 96px auto; gap: 6px; align-items: center; }
+#panelConsole .mod-danger-card { border-color: var(--danger-border); }
+#panelConsole .mod-warn-box { padding: 8px 10px; border-radius: var(--r-md); background: var(--danger-soft); border: 1px solid var(--danger-border); font-size: 12px; color: var(--text); }
+#panelConsole .mod-backup-notice { padding: 6px 10px; border-radius: var(--r-sm); background: var(--ok-soft); border: 1px solid var(--ok-border); font-size: 11.5px; color: var(--ok-hi); word-break: break-all; }
+#panelConsole .mod-backups-list { display: flex; flex-direction: column; gap: 4px; max-height: 140px; overflow-y: auto; }
+#panelConsole .mod-backup-row { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; padding: 4px 6px; border-radius: var(--r-sm); background: var(--surface-2); border: 1px solid var(--border); }
+#panelConsole .mod-audit-card summary { cursor: pointer; font-weight: 600; font-size: 13.5px; color: var(--text); }
+#panelConsole .mod-audit-wrap { margin-top: 10px; max-height: 260px; overflow: auto; }
+#panelConsole .mod-audit-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+#panelConsole .mod-audit-table th, #panelConsole .mod-audit-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+#panelConsole .mod-audit-table th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--surface-1); }
+#panelConsole .mod-muted { font-size: 12px; color: var(--muted); }
+#panelConsole .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+@media (max-width: 1100px) {
+  #panelConsole .mod-stat-row { grid-template-columns: 1fr 84px 84px auto; }
+}

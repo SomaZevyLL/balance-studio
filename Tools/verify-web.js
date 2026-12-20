@@ -166,7 +166,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
     compareTranslations('simulation.' + key, pair[0], pair[1]);
   }
 }
-for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
+for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
                     'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
@@ -577,6 +577,13 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   }
   check(filterCss.includes('.lf-icon-grid') && filterCss.includes('.lf-drop[data-beam]::before') && filterCss.includes('overflow: hidden'), 'filter.css missing beam containment and icon grid');
   check(polishJs.includes('window.bsFinishBoot') && polishJs.includes('window.syncStudioHeaderHeight'), 'ui-polish.js must expose bsFinishBoot and syncStudioHeaderHeight');
+  check(ids.has('conSubBtnConsole') && ids.has('conSubBtnModeration') && ids.has('conPaneModeration')
+    && scripts.has('js/moderation.js') && scripts.get('js/app.js').includes('switchConsoleSub'),
+    'Moderation UI subtab inside #panelConsole');
+  check(!rawGuestHtml.includes('moderation') && !portal.includes('/api/moderation') && !portal.includes('moderation.js'),
+    'Guest portal 7076 must contain zero moderation UI or endpoints');
+  const modCssIdx = stylesCss.indexOf('/* === MODERATION PANEL (TOKEN-ONLY, SCOPED TO #panelConsole) === */');
+  check(modCssIdx > 0 && !/#[0-9a-fA-F]{3,8}\b/.test(stylesCss.slice(modCssIdx)), 'Moderation CSS must use only :root tokens');
 }
 if (failures.length) {
   failures.forEach(msg => console.log('[FAIL] ' + msg));

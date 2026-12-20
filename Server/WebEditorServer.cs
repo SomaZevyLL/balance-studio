@@ -25,6 +25,7 @@ public sealed partial class WebEditorServer : IDisposable
     readonly ChatHubService? _chatHub;
     readonly DropFeedService? _dropFeed;
     readonly DeathRecapService? _deathRecap;
+    readonly ModerationService? _moderation;
     readonly GemCatalogBridge _catalog;
     readonly UniqueCatalogBridge _uniqueCatalog;
     readonly UniqueBalanceHooks _uniqueHooks;
@@ -100,7 +101,8 @@ public sealed partial class WebEditorServer : IDisposable
         LadderService ladderService,
         ConsoleCommandService console,
         PresetManager presets,
-        Action<string> log)
+        Action<string> log,
+        ModerationService? moderation = null)
     {
         _port = port;
         _webRoot = Path.GetFullPath(Path.Combine(modFolder, "Web"));
@@ -112,6 +114,7 @@ public sealed partial class WebEditorServer : IDisposable
         _chatHub = chatHub;
         _dropFeed = dropFeed;
         _deathRecap = deathRecap;
+        _moderation = moderation;
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
         _coreStatus = new("Agents", uniqueCatalog.All.Select(u => u.Name));
@@ -608,6 +611,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleChallengesApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleLadderApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleConsoleApiAsync(ctx, method, path).ConfigureAwait(false)) return;
+        if (await TryHandleModerationApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandlePresetsApiAsync(ctx, method, path).ConfigureAwait(false)) return;
 
         await WriteJsonAsync(ctx, 404, new { Error = "Not found" }).ConfigureAwait(false);

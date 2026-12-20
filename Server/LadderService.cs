@@ -84,6 +84,30 @@ public sealed class LadderService : IDisposable
 
     public BuildSnapshotService Snapshots => _snapshots;
 
+    /// <summary>
+    /// Optional moderation predicate returning true when an account is shadow-banned and must be
+    /// hidden from public guest-portal ladder views and snapshots (while remaining visible on admin 7075).
+    /// </summary>
+    public Func<string, bool>? IsAccountShadowBanned { get; set; }
+
+    public void InvalidateCache()
+    {
+        lock (_rowsLock)
+        {
+            _cachedRows = null;
+            _expiresAt = 0;
+        }
+    }
+
+    bool IsShadowHidden(string? account)
+    {
+        if (string.IsNullOrWhiteSpace(account)) return false;
+        var check = IsAccountShadowBanned;
+        if (check is null) return false;
+        try { return check(account.Trim()); }
+        catch { return false; }
+    }
+
     public void Register(string ownerId)
     {
         GameEvents.CharacterAtRest.Add(ownerId, OnCharacterAtRest);
@@ -244,7 +268,7 @@ public sealed class LadderService : IDisposable
         return earliest ?? DateTimeOffset.UtcNow;
     }
 
-    public List<LadderCharacterRow> BuildAllRows(bool includeHidden = false)
+    public List<LadderCharacterRow> BuildAllRows(bool includeHidden = false, bool includeShadowBanned = false)
     {
         List<LadderCharacterRow> cached;
         lock (_rowsLock)
@@ -263,6 +287,7 @@ public sealed class LadderService : IDisposable
         foreach (var row in cached)
         {
             if (!includeHidden && hidden.Contains(row.Account)) continue;
+            if (!includeShadowBanned && IsShadowHidden(row.Account)) continue;
             var snapshots = _snapshots.ListSnapshotsForCharacter(row.Name);
             rows.Add(row with { SnapshotCount = snapshots.Count, SnapshotLabels = snapshots.Select(s => s.Label).ToList() });
         }
@@ -476,14 +501,14 @@ public sealed class LadderService : IDisposable
         };
     }
 
-    public (BuildSnapshot? Build, List<CharacterSnapshotChoice> AvailableSnapshots) GetCharacterBuild(string charName, string? snapshotId)
+    public (BuildSnapshot? Build, List<CharacterSnapshotChoice> AvailableSnapshots) GetCharacterBuild(string charName, string? snapshotId, bool includeShadowBanned = false)
     {
         if (string.IsNullOrWhiteSpace(charName))
             return (null, []);
 
         if (!_state.Current.Ladder.Enabled) return (null, []);
         string cleanName = charName.Trim();
-        var row = BuildAllRows(includeHidden: false).FirstOrDefault(r =>
+        var row = BuildAllRows(includeHidden: false, includeShadowBanned: includeShadowBanned).FirstOrDefault(r =>
             r.Name.Equals(cleanName, StringComparison.OrdinalIgnoreCase));
         if (row is null) return (null, []);
 
@@ -506,7 +531,7 @@ public sealed class LadderService : IDisposable
 
     public List<string> ListAllAccountsForAdmin()
     {
-        var all = BuildAllRows(includeHidden: true);
+        var all = BuildAllRows(includeHidden: true, includeShadowBanned: true);
         return all.Select(r => r.Account)
             .Where(a => !string.IsNullOrWhiteSpace(a))
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -542,7 +567,7 @@ public sealed class LadderService : IDisposable
     {
         var rows = ReadRoster(names);
         var hidden = new HashSet<string>(_state.Current.Ladder.HideAccounts ?? [], StringComparer.OrdinalIgnoreCase);
-        rows.RemoveAll(row => hidden.Contains(row.Account));
+        rows.RemoveAll(row => hidden.Contains(row.Account) || IsShadowHidden(row.Account));
         return rows;
     }
 

@@ -2,6 +2,7 @@
 let consoleLoaded = false;
 let conMetaVersion = 0;
 let conRunning = false;
+let conActiveSub = 'console';
 
 function conSyncSend() {
   const button = $('btnConSend');
@@ -258,13 +259,62 @@ const CT = () => CON_T[lang] || CON_T.en;
 
 function conSelectedPlayer() { return $('conPlayer') ? $('conPlayer').value : ''; }
 
-async function loadConsole(force) {
+function switchConsoleSub(sub, opts = {}) {
+  const next = sub === 'moderation' ? 'moderation' : 'console';
+  conActiveSub = next;
+  if ($('conSubBtnConsole')) {
+    $('conSubBtnConsole').classList.toggle('active', next === 'console');
+    $('conSubBtnConsole').setAttribute('aria-selected', next === 'console' ? 'true' : 'false');
+  }
+  if ($('conSubBtnModeration')) {
+    $('conSubBtnModeration').classList.toggle('active', next === 'moderation');
+    $('conSubBtnModeration').setAttribute('aria-selected', next === 'moderation' ? 'true' : 'false');
+  }
+  if ($('conToolbarWrap')) $('conToolbarWrap').classList.toggle('hidden', next !== 'console');
+  if ($('conPaneConsole')) $('conPaneConsole').classList.toggle('hidden', next !== 'console');
+  if ($('conPaneModeration')) $('conPaneModeration').classList.toggle('hidden', next !== 'moderation');
+  if ($('conCount')) $('conCount').classList.toggle('hidden', next !== 'console');
+  if (opts.persist !== false && typeof bsStorage !== 'undefined') {
+    bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'console', next);
+  }
+  applyLangConsoleHeader();
+  if (!opts.skipLoad) {
+    if (next === 'moderation') {
+      if (typeof loadModeration === 'function') loadModeration();
+    } else {
+      loadConsoleSub();
+    }
+  }
+}
+
+function applyLangConsoleHeader() {
+  const t = CT();
+  if (!$('lblConTitle')) return;
+  if (conActiveSub === 'moderation' && typeof MOD_I18N !== 'undefined') {
+    const mt = MOD_I18N[lang] || MOD_I18N.en;
+    $('lblConTitle').textContent = mt.subTitle;
+    $('lblConSub').textContent = mt.subDesc;
+  } else {
+    $('lblConTitle').textContent = t.title;
+    $('lblConSub').textContent = t.sub;
+  }
+}
+
+async function loadConsoleSub() {
   $('conInput').focus();
   await conReloadMeta();
   if (!$('conOutput').children.length) {
     conAppendInfo(CT().welcome);
     $('conOutput').lastElementChild.id = 'conWelcome';
   }
+}
+
+async function loadConsole(force) {
+  if (conActiveSub === 'moderation') {
+    if (typeof loadModeration === 'function') await loadModeration(force);
+    return;
+  }
+  await loadConsoleSub();
 }
 
 async function conReloadMeta() {
@@ -589,6 +639,9 @@ async function conExecute() {
 function wireConsoleEvents() {
   const input = $('conInput');
   if (!input) return;
+  if ($('conSubBtnConsole')) $('conSubBtnConsole').onclick = () => switchConsoleSub('console');
+  if ($('conSubBtnModeration')) $('conSubBtnModeration').onclick = () => switchConsoleSub('moderation');
+  if (typeof wireModerationEvents === 'function') wireModerationEvents();
   conLoadHistory();
   $('conEcho').checked = (typeof bsStorage !== 'undefined' ? bsStorage.get(CON_ECHO_KEY) : '1') !== '0';
   $('conEcho').onchange = () => { if (typeof bsStorage !== 'undefined') bsStorage.set(CON_ECHO_KEY, $('conEcho').checked ? '1' : '0'); };
@@ -667,8 +720,7 @@ function wireConsoleEvents() {
 function applyLangConsole() {
   const t = CT();
   if (!$('lblConTitle')) return;
-  $('lblConTitle').textContent = t.title;
-  $('lblConSub').textContent = t.sub;
+  applyLangConsoleHeader();
   $('lblConPlayer').textContent = t.player;
   $('btnConRefresh').textContent = t.refresh;
   $('lblConEcho').textContent = t.echo;
@@ -680,4 +732,5 @@ function applyLangConsole() {
   conSyncSend();
   if (conSuggOpen) conUpdateSuggestions();
   else conUpdateHint();
+  if (typeof applyLangModeration === 'function') applyLangModeration();
 }

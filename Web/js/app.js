@@ -1885,6 +1885,10 @@ function restoreAdminSubtabs(route, skipLoad = false) {
     const val = pick(explicitFor('core'), getSaved('core'), s => ['check', 'content', 'mods'].includes(s), 'check');
     corePanel.setView(val, false);
   }
+  if (typeof switchConsoleSub === 'function') {
+    const val = pick(explicitFor('console'), getSaved('console'), s => ['console', 'moderation'].includes(s), 'console');
+    switchConsoleSub(val, optsFor('console'));
+  }
 }
 
 function preselectAdminRoute(route) {

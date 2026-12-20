@@ -307,6 +307,11 @@ public sealed partial class WebEditorServer
         return [.. set.OrderBy(x => x, StringComparer.OrdinalIgnoreCase)];
     }
 
+    List<string> GatherPortalCosmeticAccounts() =>
+        GatherAllCosmeticAccounts()
+            .Where(a => !(_moderation?.IsAccountHiddenFromPortal(a) == true))
+            .ToList();
+
     // ---- Public Read-Only Portal Cosmetics APIs (GET only, safe for isolated port 7076) -------
 
     object BuildPortalCosmeticsAccountsPayload()
@@ -327,7 +332,7 @@ public sealed partial class WebEditorServer
 
         return new
         {
-            Accounts = GatherAllCosmeticAccounts(),
+            Accounts = GatherPortalCosmeticAccounts(),
             Rules = new
             {
                 DropsEnabled = d.Enabled,
@@ -378,7 +383,7 @@ public sealed partial class WebEditorServer
             var state = _state.Current;
             var config = state.Cosmetics;
             var pCfg = config.Pets;
-            string selected = GatherAllCosmeticAccounts().FirstOrDefault(a =>
+            string selected = GatherPortalCosmeticAccounts().FirstOrDefault(a =>
                 string.Equals(a, ctx.Request.QueryString["account"], StringComparison.OrdinalIgnoreCase)) ?? "";
             var collection = _cosmeticsDrops.ReadPortalCollection(selected);
             var petTiers = (pCfg.Tiers is { Count: >= 5 } ? pCfg.Tiers : PetAutoLootConfig.DefaultTiers())
@@ -481,7 +486,8 @@ public sealed partial class WebEditorServer
             };
         }
 
-        string account = (ctx.Request.QueryString["account"] ?? "").Trim();
+        string requestedAccount = (ctx.Request.QueryString["account"] ?? "").Trim();
+        string account = _moderation?.IsAccountHiddenFromPortal(requestedAccount) == true ? "" : requestedAccount;
         string filter = (ctx.Request.QueryString["filter"] ?? "all").Trim().ToLowerInvariant();
         string sourceFilter = (ctx.Request.QueryString["source"] ?? "").Trim().ToLowerInvariant();
         string q = (ctx.Request.QueryString["q"] ?? "").Trim();

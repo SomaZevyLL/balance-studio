@@ -36,6 +36,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     ChatHubService? _chatHub;
     DropFeedService? _dropFeed;
     DeathRecapService? _deathRecap;
+    ModerationService? _moderation;
 
     public void Load(IModContext mod)
     {
@@ -199,6 +200,11 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_deathRecap);
         _deathRecap.Register(id);
 
+        var moderationStore = new ModerationStore(mod.Log);
+        _moderation = new ModerationService(moderationStore, access, _chatHub, _dropFeed, _deathRecap, _ladderService, mod.Log);
+        mod.Lifetime.Own(_moderation);
+        _moderation.Register(id);
+
         _campaignEngine.RegisterFastCommands(id, access);
         RegisterCommands(id, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, choices);
 
@@ -216,7 +222,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         if (choices.WebEditorEnabled)
         {
-            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log);
+            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation);
             mod.Lifetime.Own(_server);
             _server.Builder = builder;
             _server.Start(mod.Lifetime.Stopping);
@@ -911,6 +917,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     {
         _server?.Dispose();
         _server = null;
+        _moderation?.Dispose();
+        _moderation = null;
         _deathRecap?.Dispose();
         _deathRecap = null;
         _dropFeed?.Dispose();

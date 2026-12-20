@@ -23,14 +23,14 @@ public sealed partial class WebEditorServer
 
         if (method == "GET" && path == "/api/ladder/character")
         {
-            var (status, payload) = BuildPortalLadderCharacterPayload(ctx);
+            var (status, payload) = BuildPortalLadderCharacterPayload(ctx, includeShadowBanned: true);
             await WriteJsonAsync(ctx, status, payload).ConfigureAwait(false);
             return true;
         }
 
         if (method == "GET" && path == "/api/ladder/pob")
         {
-            var (status, payload) = BuildPortalLadderPobPayload(ctx);
+            var (status, payload) = BuildPortalLadderPobPayload(ctx, includeShadowBanned: true);
             await WriteJsonAsync(ctx, status, payload).ConfigureAwait(false);
             return true;
         }
@@ -92,7 +92,7 @@ public sealed partial class WebEditorServer
     object BuildLadderAdminStatePayload()
     {
         var cfg = _state.Current.Ladder;
-        var allRows = _ladderService.BuildAllRows(includeHidden: false);
+        var allRows = _ladderService.BuildAllRows(includeHidden: false, includeShadowBanned: true);
         var effectiveStart = _ladderService.GetEffectiveLeagueStartUtc(allRows);
         var topPreview = allRows
             .OrderByDescending(r => r.EffectiveLevel)
@@ -228,7 +228,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    (int Status, object Payload) BuildPortalLadderCharacterPayload(HttpListenerContext ctx)
+    (int Status, object Payload) BuildPortalLadderCharacterPayload(HttpListenerContext ctx, bool includeShadowBanned = false)
     {
         if (!_state.Current.Ladder.Enabled)
             return (200, new { Enabled = false, Found = false });
@@ -238,7 +238,7 @@ public sealed partial class WebEditorServer
         if (name.Length == 0)
             return (400, new { Error = "Query parameter 'name' is required" });
 
-        var (build, available) = _ladderService.GetCharacterBuild(name, snapshot);
+        var (build, available) = _ladderService.GetCharacterBuild(name, snapshot, includeShadowBanned: includeShadowBanned);
         if (build is null)
             return (404, new { Enabled = true, Found = false, Error = "Character or snapshot not found" });
 
@@ -270,7 +270,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    (int Status, object Payload) BuildPortalLadderPobPayload(HttpListenerContext ctx)
+    (int Status, object Payload) BuildPortalLadderPobPayload(HttpListenerContext ctx, bool includeShadowBanned = false)
     {
         if (!_state.Current.Ladder.Enabled)
             return (403, new { Error = "Ladder is currently disabled" });
@@ -280,7 +280,7 @@ public sealed partial class WebEditorServer
         if (name.Length == 0)
             return (400, new { Error = "Query parameter 'name' is required" });
 
-        var (build, _) = _ladderService.GetCharacterBuild(name, snapshot);
+        var (build, _) = _ladderService.GetCharacterBuild(name, snapshot, includeShadowBanned: includeShadowBanned);
         if (build is null)
             return (404, new { Error = "Character or snapshot not found" });
 

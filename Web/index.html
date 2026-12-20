@@ -3791,28 +3791,287 @@
           <div class="bs-page-sub" id="lblConSub"></div>
         </div>
       </div>
-      <div class="con-toolbar">
-        <label class="con-field"><span id="lblConPlayer"></span>
-          <select id="conPlayer" aria-labelledby="lblConPlayer" class="con-select"></select>
-        </label>
-        <button type="button" class="btn" id="btnConRefresh"></button>
-        <label class="con-check"><input type="checkbox" id="conEcho" checked><span id="lblConEcho"></span></label>
-        <button type="button" class="btn danger" id="btnConClear"></button>
+      <div class="bs-subtabs" id="conSubtabs" role="tablist">
+        <button type="button" class="subtab active" id="conSubBtnConsole" data-consub="console" role="tab" aria-selected="true"></button>
+        <button type="button" class="subtab" id="conSubBtnModeration" data-consub="moderation" role="tab" aria-selected="false"></button>
       </div>
-      <div class="con-quick" id="conQuick"></div>
+      <div id="conToolbarWrap">
+        <div class="con-toolbar">
+          <label class="con-field"><span id="lblConPlayer"></span>
+            <select id="conPlayer" aria-labelledby="lblConPlayer" class="con-select"></select>
+          </label>
+          <button type="button" class="btn" id="btnConRefresh"></button>
+          <label class="con-check"><input type="checkbox" id="conEcho" checked><span id="lblConEcho"></span></label>
+          <button type="button" class="btn danger" id="btnConClear"></button>
+        </div>
+        <div class="con-quick" id="conQuick"></div>
+      </div>
     </div>
 
-    <div id="conPresence" class="con-presence hidden" role="status"></div>
-    <div class="con-terminal" id="conOutput" role="log" aria-live="polite"></div>
+    <div id="conPaneConsole" class="con-pane">
+      <div id="conPresence" class="con-presence hidden" role="status"></div>
+      <div class="con-terminal" id="conOutput" role="log" aria-live="polite"></div>
 
-    <div class="con-inputwrap">
-      <div class="con-hint" id="conHint"></div>
-      <div class="con-suggest hidden" id="conSuggest"></div>
-      <div class="con-inputrow">
-        <span class="con-prompt">&gt;</span>
-        <input type="text" id="conInput" maxlength="2048" aria-describedby="conHint" class="con-input" autocomplete="off" spellcheck="false">
-        <button type="button" class="btn primary" id="btnConSend"></button>
+      <div class="con-inputwrap">
+        <div class="con-hint" id="conHint"></div>
+        <div class="con-suggest hidden" id="conSuggest"></div>
+        <div class="con-inputrow">
+          <span class="con-prompt">&gt;</span>
+          <input type="text" id="conInput" maxlength="2048" aria-describedby="conHint" class="con-input" autocomplete="off" spellcheck="false">
+          <button type="button" class="btn primary" id="btnConSend"></button>
+        </div>
       </div>
+    </div>
+
+    <div id="conPaneModeration" class="mod-pane hidden">
+      <div class="mod-top-bar">
+        <div class="mod-kpis">
+          <div class="kpi-tile"><span class="kpi-label" id="lblModKpiOnline"></span><strong class="kpi-val" id="modKpiOnlineVal">0</strong></div>
+          <div class="kpi-tile"><span class="kpi-label" id="lblModKpiAccounts"></span><strong class="kpi-val" id="modKpiAccountsVal">0</strong></div>
+          <div class="kpi-tile"><span class="kpi-label" id="lblModKpiSanctions"></span><strong class="kpi-val" id="modKpiSanctionsVal">0</strong></div>
+        </div>
+        <div class="mod-top-actions">
+          <div class="mod-manual-row">
+            <label class="mod-inline-lbl" for="modManualTarget" id="lblModManualTarget"></label>
+            <input type="text" id="modManualTarget" class="input-sm" autocomplete="off">
+            <button type="button" class="btn sm" id="btnModManualTarget"></button>
+          </div>
+          <button type="button" class="btn" id="btnModRefresh"></button>
+        </div>
+      </div>
+
+      <div class="bs-split mod-split">
+        <div class="card mod-list-col">
+          <div class="mod-filter-bar">
+            <button type="button" class="pill active" id="modFilterAll"></button>
+            <button type="button" class="pill" id="modFilterOnline"></button>
+            <button type="button" class="pill" id="modFilterSanctioned"></button>
+          </div>
+          <input type="search" id="modSearch" class="input" autocomplete="off">
+          <div id="modAccountList" class="mod-account-list"></div>
+        </div>
+
+        <div class="mod-detail-col">
+          <div id="modDetailEmpty" class="card mod-empty"></div>
+          <div id="modDetailBody" class="mod-detail-body hidden">
+            <div class="card mod-sel-card">
+              <div class="mod-sel-head">
+                <h3 id="modSelTitle" class="mod-sel-title"></h3>
+                <div id="modSelMeta" class="mod-sel-meta"></div>
+              </div>
+              <div class="mod-subhead" id="lblModCharsHeading"></div>
+              <div id="modCharChips" class="mod-char-chips"></div>
+              <div class="mod-subhead" id="lblModSanctionsHeading"></div>
+              <div id="modActiveSanctions" class="mod-active-sanctions"></div>
+            </div>
+
+            <div class="grid-2 mod-cards-grid">
+              <div class="card mod-action-card">
+                <h4 id="lblModKickTitle"></h4>
+                <div class="mod-field">
+                  <label for="modKickChar" id="lblModKickChar"></label>
+                  <select id="modKickChar" class="input"></select>
+                </div>
+                <div id="modKickOfflineHint" class="mod-muted hidden"></div>
+                <div class="mod-field">
+                  <label for="modKickReason" id="lblModKickReason"></label>
+                  <input type="text" id="modKickReason" class="input" maxlength="240">
+                </div>
+                <label class="mod-check"><input type="checkbox" id="modKickLogout" checked><span id="lblModKickLogout"></span></label>
+                <div class="mod-btn-row">
+                  <button type="button" class="btn danger" id="btnModKick"></button>
+                </div>
+              </div>
+
+              <div class="card mod-action-card">
+                <h4 id="lblModBanTitle"></h4>
+                <div class="grid-2">
+                  <div class="mod-field">
+                    <label for="modBanAccount" id="lblModBanAccount"></label>
+                    <input type="text" id="modBanAccount" class="input" maxlength="128">
+                  </div>
+                  <div class="mod-field">
+                    <label for="modBanIp" id="lblModBanIp"></label>
+                    <input type="text" id="modBanIp" class="input" maxlength="64">
+                  </div>
+                </div>
+                <div class="mod-field">
+                  <label for="modBanDuration" id="lblModBanDuration"></label>
+                  <div class="mod-dur-row">
+                    <input type="number" id="modBanDuration" class="input-sm" min="0" step="1" value="0">
+                    <div class="mod-dur-chips" id="modBanDurChips">
+                      <button type="button" class="con-chip" data-dur="15"></button>
+                      <button type="button" class="con-chip" data-dur="60"></button>
+                      <button type="button" class="con-chip" data-dur="1440"></button>
+                      <button type="button" class="con-chip" data-dur="10080"></button>
+                      <button type="button" class="con-chip" data-dur="0"></button>
+                    </div>
+                  </div>
+                </div>
+                <div class="mod-field">
+                  <label for="modBanReason" id="lblModBanReason"></label>
+                  <input type="text" id="modBanReason" class="input" maxlength="240">
+                </div>
+                <div class="mod-btn-row">
+                  <button type="button" class="btn danger" id="btnModBan"></button>
+                </div>
+                <div class="mod-subhead" id="lblModActiveBans"></div>
+                <div id="modActiveBansList" class="mod-bans-list"></div>
+              </div>
+
+              <div class="card mod-action-card">
+                <h4 id="lblModMuteTitle"></h4>
+                <div class="mod-field">
+                  <label for="modMuteMode" id="lblModMuteMode"></label>
+                  <select id="modMuteMode" class="input">
+                    <option value="hard" id="optModMuteHard"></option>
+                    <option value="shadow" id="optModMuteShadow"></option>
+                  </select>
+                </div>
+                <div class="mod-field">
+                  <label for="modMuteDuration" id="lblModMuteDuration"></label>
+                  <div class="mod-dur-row">
+                    <input type="number" id="modMuteDuration" class="input-sm" min="0" step="1" value="60">
+                    <div class="mod-dur-chips" id="modMuteDurChips">
+                      <button type="button" class="con-chip" data-dur="15"></button>
+                      <button type="button" class="con-chip" data-dur="60"></button>
+                      <button type="button" class="con-chip" data-dur="1440"></button>
+                      <button type="button" class="con-chip" data-dur="10080"></button>
+                      <button type="button" class="con-chip" data-dur="0"></button>
+                    </div>
+                  </div>
+                </div>
+                <div class="mod-field">
+                  <label for="modMuteReason" id="lblModMuteReason"></label>
+                  <input type="text" id="modMuteReason" class="input" maxlength="240">
+                </div>
+                <div class="mod-btn-row">
+                  <button type="button" class="btn primary" id="btnModMute"></button>
+                  <button type="button" class="btn" id="btnModUnmute"></button>
+                </div>
+              </div>
+
+              <div class="card mod-action-card">
+                <h4 id="lblModShadowTitle"></h4>
+                <div class="mod-muted" id="lblModShadowDesc"></div>
+                <div class="grid-2">
+                  <div class="mod-field">
+                    <label for="modShadowQty" id="lblModShadowQty"></label>
+                    <input type="number" id="modShadowQty" class="input-sm" min="0" max="1" step="0.05" value="0.15">
+                  </div>
+                  <div class="mod-field">
+                    <label for="modShadowRar" id="lblModShadowRar"></label>
+                    <input type="number" id="modShadowRar" class="input-sm" min="0" max="1" step="0.05" value="0.15">
+                  </div>
+                  <div class="mod-field">
+                    <label for="modShadowGold" id="lblModShadowGold"></label>
+                    <input type="number" id="modShadowGold" class="input-sm" min="0" max="1" step="0.05" value="0.15">
+                  </div>
+                  <div class="mod-field">
+                    <label for="modShadowXp" id="lblModShadowXp"></label>
+                    <input type="number" id="modShadowXp" class="input-sm" min="0" max="1" step="0.05" value="0.25">
+                  </div>
+                </div>
+                <label class="mod-check"><input type="checkbox" id="modShadowNoUniq" checked><span id="lblModShadowNoUniq"></span></label>
+                <label class="mod-check"><input type="checkbox" id="modShadowHidePortal" checked><span id="lblModShadowHidePortal"></span></label>
+                <div class="mod-field">
+                  <label for="modShadowDuration" id="lblModShadowDuration"></label>
+                  <div class="mod-dur-row">
+                    <input type="number" id="modShadowDuration" class="input-sm" min="0" step="1" value="0">
+                    <div class="mod-dur-chips" id="modShadowDurChips">
+                      <button type="button" class="con-chip" data-dur="15"></button>
+                      <button type="button" class="con-chip" data-dur="60"></button>
+                      <button type="button" class="con-chip" data-dur="1440"></button>
+                      <button type="button" class="con-chip" data-dur="10080"></button>
+                      <button type="button" class="con-chip" data-dur="0"></button>
+                    </div>
+                  </div>
+                </div>
+                <div class="mod-field">
+                  <label for="modShadowReason" id="lblModShadowReason"></label>
+                  <input type="text" id="modShadowReason" class="input" maxlength="240">
+                </div>
+                <div class="mod-btn-row">
+                  <button type="button" class="btn primary" id="btnModShadowApply"></button>
+                  <button type="button" class="btn" id="btnModShadowClear"></button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card mod-action-card">
+              <h4 id="lblModBuffsTitle"></h4>
+              <div class="mod-muted" id="lblModBuffsDesc"></div>
+              <div class="grid-4">
+                <div class="mod-field">
+                  <label for="modBuffXp" id="lblModBuffXp"></label>
+                  <input type="number" id="modBuffXp" class="input-sm" min="0.05" max="20" step="0.05" value="1">
+                </div>
+                <div class="mod-field">
+                  <label for="modBuffQty" id="lblModBuffQty"></label>
+                  <input type="number" id="modBuffQty" class="input-sm" min="0.05" max="20" step="0.05" value="1">
+                </div>
+                <div class="mod-field">
+                  <label for="modBuffRar" id="lblModBuffRar"></label>
+                  <input type="number" id="modBuffRar" class="input-sm" min="0.05" max="20" step="0.05" value="1">
+                </div>
+                <div class="mod-field">
+                  <label for="modBuffNote" id="lblModBuffNote"></label>
+                  <input type="text" id="modBuffNote" class="input-sm" maxlength="240">
+                </div>
+              </div>
+              <div class="mod-subhead" id="lblModBuffPresets"></div>
+              <div id="modBuffPresetChips" class="mod-preset-chips"></div>
+              <div class="mod-subhead-row">
+                <span class="mod-subhead" id="lblModBuffStats"></span>
+                <button type="button" class="btn sm" id="btnModBuffAddStat"></button>
+              </div>
+              <div id="modBuffRows" class="mod-stat-rows"></div>
+              <div class="mod-btn-row">
+                <button type="button" class="btn primary" id="btnModBuffSave"></button>
+                <button type="button" class="btn" id="btnModBuffClear"></button>
+              </div>
+            </div>
+
+            <div class="card mod-action-card mod-danger-card">
+              <h4 id="lblModDelTitle"></h4>
+              <div class="mod-warn-box" id="lblModDelWarn"></div>
+              <div class="grid-2">
+                <div class="mod-field">
+                  <label for="modDelChar" id="lblModDelChar"></label>
+                  <select id="modDelChar" class="input"></select>
+                </div>
+                <div class="mod-field">
+                  <label for="modDelConfirm" id="lblModDelConfirm"></label>
+                  <input type="text" id="modDelConfirm" class="input" autocomplete="off">
+                </div>
+              </div>
+              <div id="modDelBackupNotice" class="mod-backup-notice mono hidden"></div>
+              <div class="mod-btn-row">
+                <button type="button" class="btn danger" id="btnModDelChar" disabled></button>
+              </div>
+              <div class="mod-subhead" id="lblModDelBackups"></div>
+              <div id="modDelBackupsList" class="mod-backups-list"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <details id="modAuditDetails" class="card mod-audit-card">
+        <summary id="lblModAuditTitle"></summary>
+        <div class="mod-audit-wrap">
+          <table class="mod-audit-table">
+            <thead>
+              <tr>
+                <th id="thModAuditTime"></th>
+                <th id="thModAuditAction"></th>
+                <th id="thModAuditTarget"></th>
+                <th id="thModAuditDetails"></th>
+              </tr>
+            </thead>
+            <tbody id="modAuditBody"></tbody>
+          </table>
+        </div>
+      </details>
     </div>
   </section>
 
@@ -3987,6 +4246,7 @@
 <script src="/js/chat-hub.js"></script>
 <script src="/js/tab-access.js"></script>
 <script src="/js/patchnotes.js"></script>
+<script src="/js/moderation.js"></script>
 <script src="/js/tab-console.js"></script>
 <script>initApp();</script>
 </body>
