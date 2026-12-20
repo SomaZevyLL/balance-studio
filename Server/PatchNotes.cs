@@ -309,7 +309,30 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     $"{aff.ForestCharmChancePct}%", "neutral", null, ""));
         }
         Group("loot", L("Награды и генератор лута", "Drops and Loot Generator"), "⚖");
-        Compare(new LootBalanceConfig(), s.Loot with { AntiClutter = new LootAntiClutterConfig(), SmartIdentify = new SmartIdentifyConfig() });
+        Compare(new LootBalanceConfig(), s.Loot with { BossTables = new(), AntiClutter = new LootAntiClutterConfig(), SmartIdentify = new SmartIdentifyConfig() });
+        foreach (var (bossKey, rule) in s.Loot.BossTables)
+        {
+            bool uber = bossKey.EndsWith("|uber", StringComparison.Ordinal);
+            if (!BossLootCatalogBridge.Current.Bosses.TryGetValue(bossKey.Split('|')[0], out var boss)) continue;
+            string entity = $"{boss.DisplayName} · {(uber ? "Uber" : "Normal")}";
+            void BossChange(string label, string before, string after)
+            {
+                Sections[^1].Entries.Add(new(label, before, after, "neutral", null, entity));
+                AddAdmin("loot", "loot", "bosses", bossKey, $"{entity} · {label}", after, "neutral");
+            }
+            foreach (var pool in boss.Pools(uber))
+            foreach (var x in pool.Chances(rule))
+            {
+                if (!rule.ItemWeightOverrides.ContainsKey(x.Row.RowKey)) continue;
+                BossChange(x.Row.Name, $"{x.Row.Weight:G5} ({x.Before:0.####}%)", $"{x.Row.Value(rule, pool.Weighted):G5} ({x.After:0.####}%)");
+            }
+            if (rule.PityEnabled && boss.Pools(uber).SelectMany(p => p.Rows).FirstOrDefault(r => r.ItemId == rule.PityTargetItem) is { } target)
+            {
+                string mode = rule.PityMode == "ramp" ? L("Рост до 100%", "Ramp to 100%") : L("Гарантия", "Guarantee");
+                BossChange(L("Защита от невезения", "Bad luck protection") + " · " + target.Name,
+                    L("Выкл.", "Off"), $"{mode} · {rule.PityDryKillsThreshold} {L("уб.", "kills")}");
+            }
+        }
         if (s.Loot.AntiClutter is { IsEmpty: false } ac)
         {
             string acEntity = L("Анти-клаттер лута", "Loot Anti-Clutter");

@@ -588,7 +588,7 @@ public sealed class BalanceStudioState
             var prev = Current;
             // A row may have been saved while the settings form was in transit.
             if (keepIndividualWeights)
-                config = config with { ItemWeights = prev.Loot.ItemWeights, UniqueWeights = prev.Loot.UniqueWeights };
+                config = config with { ItemWeights = prev.Loot.ItemWeights, UniqueWeights = prev.Loot.UniqueWeights, BossTables = prev.Loot.BossTables };
             var cleaned = NormalizeLoot(config);
             SaveJson(LootFilePath, cleaned);
             Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
@@ -677,6 +677,19 @@ public sealed class BalanceStudioState
             SaveJson(LootFilePath, cleaned);
             Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
             Interlocked.Increment(ref _version);
+        }
+    }
+
+    internal void SetBossTable(string? key, BossTableRule? rule)
+    {
+        lock (_saveLock)
+        {
+            var loot = Current.Loot;
+            var tables = new Dictionary<string, BossTableRule>(loot.BossTables);
+            if (key == null) tables.Clear();
+            else if (rule == null) tables.Remove(key);
+            else tables[key] = rule;
+            SetLootConfig(loot with { BossTables = tables });
         }
     }
 
@@ -840,6 +853,7 @@ public sealed class BalanceStudioState
             TierBoosts = cleanTiers,
             ItemWeights = cleanItems,
             UniqueWeights = cleanUniques,
+            BossTables = BossTableRule.Normalize(cfg.BossTables),
             FullStackDrops = FullStackDropsConfig.Normalize(cfg.FullStackDrops),
             AntiClutter = LootAntiClutterConfig.Normalize(cfg.AntiClutter),
             SmartIdentify = SmartIdentifyConfig.Normalize(cfg.SmartIdentify),

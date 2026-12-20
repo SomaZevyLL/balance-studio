@@ -4405,6 +4405,171 @@ internal static class StudioChecks
             "HTTP /api/gamba/sim-options exposes all 456 stacked cards including The Apothecary");
     }
 
+    static void BossLootChecks(BalanceStudioState state, UniqueCatalogBridge unique, LootCatalogBridge loot, BalanceSnapshot neutral, string web)
+    {
+        var catalog = BossLootCatalogBridge.Current;
+        var bosses = catalog.Bosses.Values.ToArray();
+        Console.WriteLine($"[BossLoot] registry={bosses.Length}, tables={bosses.Count(b => b.Normal.Length + b.Uber.Length > 0)}, normal={bosses.Sum(b => b.Normal.Length)}, uber={bosses.Sum(b => b.Uber.Length)}");
+        foreach (string id in new[] { "TheShaperBoss", "TheElder", "TheElderUber", "AtlasExile5", "MavenBrainBoss", "CleansingBoss",
+            "ConsumeBoss", "SynthesisVenariusBoss", "SynthesisVenariusBossStandalone", "Atziri", "Atziri2", "VoodooKingBoss", "AngerBoss", "BenevolenceBoss" })
+        {
+            var b = bosses.Single(x => x.ShortId == id);
+            Check((id == "Atziri2" || b.Normal.Length > 0) && (id is "TheElder" or "VoodooKingBoss" or "AngerBoss" or "BenevolenceBoss" || b.SupportsUber), "Pools " + id);
+        }
+        foreach (var pool in bosses.SelectMany(b => b.Normal.Concat(b.Uber)).Where(p => p.Weighted))
+            Check(Math.Abs(pool.Chances(new()).Sum(x => x.Before) - 100) < 1e-6, "Normalized pool " + pool.Group);
+        Check(catalog.Sources("Dying Sun")!.Any(x => !x.IsUber && x.BossName == "The Shaper"), "Reverse index");
+        foreach (var json in new[] { "null", "{}", """{"BossTables":null}""", """{"BossTables":{"x":null}}""" })
+            Check(BalanceStudioState.NormalizeLoot(JsonSerializer.Deserialize<LootBalanceConfig>(json)).IsEmpty, "Legacy loot JSON");
+        Check(BuiltInLeagueProfiles.Find("vanilla")!.Build().Loot.IsEmpty && RevisionHistoryService.CountActiveEdits(neutral) == 0, "Neutral boss rules");
+        var boss = bosses.Single(b => b.ShortId == "TheShaperBoss");
+        string key = BossTableRule.Key(boss.BossKey, false);
+        var poolRows = boss.Normal.Single(p => p.Group == "guaranteed_unique").Rows;
+        const string target = "Dying Sun";
+        var rule = new BossTableRule { ItemWeightOverrides = poolRows.ToDictionary(x => x.ItemId, x => x.ItemId == target ? 100d : 0),
+            PityEnabled = true, PityTargetItem = target, PityDryKillsThreshold = 2 };
+        var snap = neutral with { Loot = new() { BossTables = new() { [key] = rule } } };
+        Check(RevisionHistoryService.CountActiveEdits(snap) == 1 && StudioSubsystemState.FromSnapshot(snap).BossLootTables, "Active boss edit");
+        foreach (bool ru in new[] { true, false })
+        {
+            var notes = new PatchNotes(ru, "Test", 1, web);
+            notes.Build(neutral, new());
+            Check(notes.Sections.Count == 0, "No boss notes by default");
+            notes.Build(snap, new());
+            Check(notes.Text.Contains(target) && notes.Text.Contains(ru ? "Гарантия" : "Guarantee")
+                && (ru || !notes.Text.Any(c => c is >= 'А' and <= 'я')), "Localized boss notes");
+        }
+        var instance = new InstanceState();
+        Player Peer(uint id)
+        {
+            var p = new Player(new AreaLayout(1, "MapAtlasShapersRealm", 50, 50, 1, 1, (_, _) => true, []), id, 2)
+                { Instance = instance, LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false), new HashSet<string>()) };
+            p.Character.Account = "Boss" + id;
+            p.Character.League = "Standard";
+            instance.AddPlayer(p);
+            return p;
+        }
+        var player = Peer(1);
+        Peer(2);
+        DropRoll Roll(uint id) => new(player, new MonsterInfo(boss.BossKey, "Shaper", 83, MonsterRarity.Unique, 1, 1) { ObjectId = id });
+        using var hooks = new LootBalanceHooks(state, loot, unique, Console.WriteLine);
+        var engine = hooks.BossLoot;
+        var empty = Roll(1);
+        engine.OnDrops(empty);
+        long start = GC.GetAllocatedBytesForCurrentThread();
+        for (int i = 0; i < 10000; i++) engine.OnDrops(empty);
+        Check(GC.GetAllocatedBytesForCurrentThread() == start, "Neutral boss hook allocated");
+        var blocked = loot.Uniques.First(x => x.Name == target);
+        state.SetLootConfig(snap.Loot with { UniqueWeights = new() { [blocked.Key] = new() { GlobalFactor = 0 } } });
+        var original = unique.Catalog.Create("Shaper's Touch", new Random(1))!;
+        for (int i = 0; i < 40; i++)
+        {
+            var roll = Roll(2);
+            engine.OnDrops(roll);
+            List<ItemDrops.Drop> list = [new(original, Program.Items.ByHash(original.TypeHash)!)];
+            roll.ApplyTransforms(list);
+            hooks.FilterBlocked(list, state.Current.Loot, DropContext.MonsterKill(MonsterRarity.Unique, true), ExcitingCatalogs.For(player), new Random(7));
+            Check(list.Count == 1 && unique.Catalog.NameOf(list[0].Item) == target && BossLootEngine.Owns(list[0].Item)
+                && hooks.OnGroundItemPreparing(player, list[0].Item).Rarity == ItemRarity.Unique, "Boss reroll bypasses unique weights");
+        }
+        var bonus = boss.Normal.Single(p => p.Group == "independent").Rows.First(x => x.ItemKind == "currency");
+        List<ItemDrops.Drop> independent = [];
+        foreach (double chance in new[] { 1d, 1d, 0d })
+        {
+            state.SetBossTable(key, new() { ItemWeightOverrides = new() { [bonus.ItemId] = chance } });
+            var roll = Roll(10);
+            engine.OnDrops(roll);
+            roll.ApplyTransforms(independent);
+            Check(independent.Count == chance, "Independent roll reconciles existing drops");
+        }
+        var atziri = bosses.Single(b => b.ShortId == "Atziri");
+        var optional = atziri.Normal.Single(p => p.Group == "optional_fragment");
+        var fragments = new BossTableRule { ItemWeightOverrides = optional.Rows.ToDictionary(x => x.RowKey, x => 1d) };
+        var fragmentRoll = Roll(11);
+        engine.Attach(fragmentRoll, atziri, false, fragments, null, false);
+        fragmentRoll.ApplyTransforms(independent);
+        Check(independent.Count == 1 && independent[0].Type.Id == optional.Rows[0].ItemId
+            && optional.Chances(fragments).Sum(x => x.After) == 100, "Optional fragments share one roll");
+        var pityRule = rule with { ItemWeightOverrides = new() };
+        state.SetBossTable(key, pityRule);
+        long version = state.Version;
+        List<ItemDrops.Drop> Kill(uint id, bool preview = false, bool corpse = false)
+        {
+            var roll = Roll(id);
+            if (corpse) engine.Attach(roll, boss, false, pityRule, new SpawnedMonster("dummy", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 101) { CorpseLooted = true }, false);
+            else engine.OnDrops(roll);
+            List<ItemDrops.Drop> drops = [];
+            roll.ApplyTransforms(drops);
+            if (!preview) { roll.ApplyPlacing(drops); roll.Award(); roll.Award(); }
+            return drops;
+        }
+        Check(Kill(3, preview: true).Count == 0 && engine.Pity.Snapshot().Length == 0, "Preview no side effects");
+        Kill(3);
+        Kill(3);
+        Kill(4, corpse: true);
+        Check(engine.Pity.Snapshot() is [{ DryKills: 1 }, { DryKills: 1 }], "Duplicate and corpse guards");
+        Peer(3);
+        Check(Kill(5, preview: true).Count == 0 && engine.Pity.Snapshot().Length == 2, "Preview at threshold");
+        var award = Kill(5);
+        Check(award.Count == 1 && unique.Catalog.NameOf(award[0].Item) == target && BossLootEngine.Owns(award[0].Item)
+            && engine.Pity.Snapshot().Length == 0 && Kill(5).Count == 0, "One party pity and reset");
+        Kill(6);
+        var natural = Roll(7);
+        engine.OnDrops(natural);
+        natural.ApplyTransforms(award);
+        natural.ApplyPlacing(award);
+        natural.Award();
+        Check(award.Count == 1 && engine.Pity.Snapshot().Length == 0, "Natural target resets the whole party");
+        Kill(8);
+        engine.Dispose();
+        engine.Dispose();
+        using var reload = new BossPityStore(Console.WriteLine);
+        Check(reload.Snapshot().Length == 3 && state.Version == version, "Separate pity persistence, no edits");
+        reload.Reset(null);
+        state.ResetAllLoot();
+        Console.WriteLine("[OK] BossLootChecks, 0 B neutral, reroll, guards, persistence.");
+    }
+
+    static async Task BossLootHttp(HttpClient http, WebEditorServer editor, BalanceStudioState state)
+    {
+        async Task<JsonElement> Request(string path, object? body = null, int port = 7075, int status = 200)
+        {
+            string url = $"http://127.0.0.2:{port}/api/loot/bosses/{path}";
+            using var response = body == null ? await http.GetAsync(url) : await http.PostAsync(url,
+                new StringContent(JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json"));
+            string text = await response.Content.ReadAsStringAsync();
+            Check((int)response.StatusCode == status, $"Boss {path} HTTP {response.StatusCode} {text[..Math.Min(120, text.Length)]}");
+            if (status != 200) return default;
+            var json = JsonSerializer.Deserialize<JsonElement>(text);
+            Check(json.GetProperty("ok").GetBoolean(), "Boss API " + path);
+            return json;
+        }
+        var data = await Request("catalog");
+        var shaper = data.GetProperty("bosses").EnumerateArray().Single(b => b.GetProperty("bossKey").GetString()!.EndsWith("/TheShaperBoss", StringComparison.Ordinal));
+        var item = new { bossKey = shaper.GetProperty("bossKey").GetString(), isUber = false };
+        var save = new { item.bossKey, item.isUber, rule = new BossTableRule { PityEnabled = true, PityTargetItem = "Dying Sun", PityDryKillsThreshold = 700, ItemWeightOverrides = new() { ["Voidwalker"] = 0 } } };
+        await Request("save", save with { rule = save.rule with { PityTargetItem = "unknown" } }, status:400);
+        await Request("save", save);
+        var revision = editor.Revisions.ListSummaries().First();
+        Check(revision.Reason == "boss_save" && state.Current.Loot.BossTables.Single().Value.PityDryKillsThreshold == 500, "Boss revision and clamp");
+        Check((await Request("catalog", port:7076)).GetRawText().Contains("\"modified\":true") &&
+            JsonSerializer.Serialize(editor.BuildPortalSummary(null)).Contains("Dying Sun"), "Public boss changes");
+        var summary = await http.GetStringAsync("http://127.0.0.2:7076/api/portal/summary?fixture=actual");
+        Check(summary.Contains("Dying Sun") && !summary.Contains("dryKills"), "Public summary has no counters");
+        await Request("pity");
+        await Request("pity/reset", new { all = true });
+        Check(editor.Revisions.ListSummaries().First().Id == revision.Id, "No pity revisions");
+        await Request("pity", port:7076, status:403);
+        foreach (string route in new[] { "save", "reset", "pity/reset" }) await Request(route, save, 7076, 403);
+        await Request("reset", item);
+        Check(state.Current.Loot.BossTables.Count == 0, "Boss reset");
+        using var restored = await http.PostAsync("http://127.0.0.2:7075/api/revisions/restore",
+            new StringContent(JsonSerializer.Serialize(new { id = revision.Id }), System.Text.Encoding.UTF8, "application/json"));
+        Check(restored.IsSuccessStatusCode && state.Current.Loot.BossTables.Count == 1, "Boss rollback");
+        await Request("reset", new { all = true });
+        Console.WriteLine("[OK] Boss loot HTTP 7075/7076, private counters and rollback.");
+    }
+
     static void UniqueDropChecks(string root, UniqueCatalogBridge unique)
     {
         const string owner = "studio-checks.tiers";
@@ -4436,6 +4601,7 @@ internal static class StudioChecks
         try
         {
             state.ResetAllLoot();
+            BossLootChecks(state, unique, loot, neutral, web);
             Check(RevisionHistoryService.CountActiveEdits(neutral) == 0 && state.Current.Loot.IsEmpty
                 && !LootCatalogBridge.TryTierFactor(0, "T1", out _) && !LootCatalogBridge.TryTierFactor(1, "T7", out _),
                 "Stock and unavailable tiers");
@@ -7934,6 +8100,7 @@ internal static class StudioChecks
         using var qolChatHub = new ChatHubService(qolState, Console.WriteLine);
         var qolGemCatalog = new GemCatalogBridge();
         var qolLootCatalog = new LootCatalogBridge(unique);
+        using var qolLootHooks = new LootBalanceHooks(qolState, qolLootCatalog, unique, Console.WriteLine);
         string qolDropFeedHistPath = Path.Combine(modsDir, "balance-studio-drop-feed.json");
         using var qolDropFeed = new DropFeedService(qolState, qolLootCatalog, unique, qolGemCatalog, qolChatHub, Console.WriteLine, qolDropFeedHistPath);
         string qolDeathRecapHistPath = Path.Combine(modsDir, "balance-studio-death-recap.json");
@@ -7956,6 +8123,7 @@ internal static class StudioChecks
             "uniqueHooks" => qolUniqueHooks,
             "idolCatalog" => new IdolCatalogBridge(unique.Formatter, unique),
             "lootCatalog" => qolLootCatalog,
+            "lootHooks" => qolLootHooks,
             "presets" => qolPresets,
             "uniqueCatalog" => unique,
             "cosmeticsDrops" => qolCosmetics,
@@ -8156,7 +8324,7 @@ internal static class StudioChecks
                 return;
             }
             if ((path == "/api/presets" && ctx.Request.QueryString["scope"] == "uniques")
-                || (path == "/api/portal/patchnotes" && (!qolState.Current.EffectiveTrees.IsEmpty || qolState.Current.UniquesByKey.Count > 0
+                || (path == "/api/portal/patchnotes" && (!qolState.Current.EffectiveTrees.IsEmpty || qolState.Current.UniquesByKey.Count > 0 || qolState.Current.Loot.BossTables.Count > 0
                     || ctx.Request.QueryString["fixture"] == "actual")))
             {
                 await qolServer.CheckRequest(ctx, guest);
@@ -8917,7 +9085,10 @@ internal static class StudioChecks
             Console.WriteLine("[OK] League profiles on 7075/7076, safety, cache refresh and rollback.");
 
             if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1" || Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1")
+            {
+                await BossLootHttp(http, qolServer, qolState);
                 await PassiveTreesHttp(http, qolServer, qolState);
+            }
 
             // The general change-navigator scenario below expects its own clean, access-only baseline.
             qolState.SetUniqueOverride(expectedManualKey, null);

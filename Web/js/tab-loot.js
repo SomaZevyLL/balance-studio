@@ -549,6 +549,7 @@ function applyLangLoot() {
   $('lSubCategories').textContent = ltu.subGlobal;
   $('lSubMonsters').textContent = ltu.subMonsters;
   $('lSubItems').textContent = ltu.subItems;
+  bossEditor.localize();
 
   // Sub 1
   $('lblLootCalcTitle').textContent = ltu.liveTitle;
@@ -720,6 +721,7 @@ async function loadLoot() {
   if (data.profileKeys) lootProfileKeys = data.profileKeys;
   if (data.counts) lootCounts = data.counts;
   lootLoaded = true;
+  if (lootActiveSub === 'bosses') bossEditor.load();
   fillLootInputs(lootConfig);
   studioNav.baseline('loot');
   renderLootItemCatPills();
@@ -1932,7 +1934,7 @@ function renderLootCatalogList() {
                     <div class="loot-item-info">
                       <div class="loot-item-title-line">
                         <span class="loot-item-name is-unique">${esc(u.name)}</span>
-                        <span class="loot-item-sub">${esc(u.baseName)}${u.encounterOnly ? ' · boss/encounter' : ''}</span>
+                        <span class="loot-item-sub">${esc(u.baseName)}${bossEditor.badge(u.bossSources)}</span>
                       </div>
                       <div class="loot-item-meta">
                         ${buildLvlBadgeHtml(c)}
@@ -2184,7 +2186,10 @@ function switchLootSub(sub, resetScroll = false, opts = {}) {
   $('lootSubCategories').classList.toggle('hidden', valid !== 'categories');
   $('lootSubMonsters').classList.toggle('hidden', valid !== 'monsters');
   $('lootSubItems').classList.toggle('hidden', valid !== 'items');
-  $('lootLiveSummaryCard')?.classList.toggle('hidden', valid === 'items');
+  $('lootLiveSummaryCard')?.classList.toggle('hidden', valid === 'items' || valid === 'bosses');
+  for (const id of ['btnSaveLoot', 'btnResetLoot']) $(id).classList.toggle('hidden', valid === 'bosses');
+  $('lootSubBosses').classList.toggle('hidden', valid !== 'bosses');
+  if (!opts.skipLoad && valid === 'bosses' && studioNav.currentView() === 'loot') bossEditor.load();
   if (resetScroll) {
     studioNav.positions.set('loot', 0);
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -2443,6 +2448,7 @@ function wireLootEvents() {
       }]);
     }
 
+    if (bossEditor.dirty && !await bossEditor.saveDrafts()) return;
     const payload = collectLootConfig();
     const res = await apiRequest('/api/loot/save', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2478,6 +2484,7 @@ function wireLootEvents() {
 
   async function discardLoot() {
     if (!lootConfig) return;
+    bossEditor.discard();
     lootItemDrafts.clear();
     lootUniqueDrafts.clear();
     fillLootInputs(lootConfig);
@@ -2492,6 +2499,7 @@ function wireLootEvents() {
     const res = await apiRequest('/api/loot/reset', { method: 'POST' });
     if (res.ok) {
       const data = res.data;
+      bossEditor.discard();
       lootItemDrafts.clear();
       lootUniqueDrafts.clear();
       lootConfig = data.config || {};

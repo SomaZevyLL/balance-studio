@@ -997,7 +997,7 @@ async function main() {
             hdrNotClipped: pageHdr.top >= studioHdr.bottom - 1
           };
         })()`);
-        assert.deepEqual(lootOrderAndHdr.ids, ['lSubCategories', 'lSubMonsters', 'lSubItems'], 'Loot subtab order mismatch');
+        assert.deepEqual(lootOrderAndHdr.ids, ['lSubCategories', 'lSubMonsters', 'lSubBosses', 'lSubItems'], 'Loot subtab order mismatch');
         assert(lootOrderAndHdr.firstActive && lootOrderAndHdr.catsVisible && lootOrderAndHdr.monstersHidden && lootOrderAndHdr.hdrNotClipped, 'Loot Global Multipliers must open first without header clipping: ' + JSON.stringify(lootOrderAndHdr));
         assert.equal(lootOrderAndHdr.firstText, lang === 'ru' ? 'Общие множители' : 'Global Multipliers', 'First Loot subtab label mismatch');
 
@@ -1886,6 +1886,67 @@ async function main() {
         await until(`document.querySelector('.pn-journal') !== null`, 'guest returned to patchnotes after deaths');
 
         assert(await js(`document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Guest horizontal overflow check ' + lang + ' ' + width);
+        // Real boss API, independent of the ordinary loot catalog fixtures.
+        const bossUrl = 'http://localhost:7075/?tab=loot&view=loot&sub=bosses';
+        const bossReady = "document.querySelector('#bossEditor [data-target] option[value=\"Dying Sun\"]') && document.querySelector('#lSubBosses.active')";
+        const { identifier: bossPreload } = await send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `if (window === top && location.port === '7075') {
+            window.bossFlash = false;
+            const observeBoss = () => {
+              if (document.documentElement && !document.documentElement.classList.contains('bs-booting') &&
+                  document.querySelector('#groupGems')?.getClientRects().length) window.bossFlash = true;
+            };
+            new MutationObserver(observeBoss).observe(document, { subtree: true, childList: true, attributes: true });
+            requestAnimationFrame(function frame() { observeBoss(); requestAnimationFrame(frame); });
+          }`
+        });
+        await send('Page.navigate', { url: bossUrl });
+        await until(bossReady, 'direct boss route');
+        await setVal('#bossSearch', 'TheShaperBoss');
+        await until("document.querySelector('#bossList button')?.innerText.includes('The Shaper')");
+        await click('#bossList button');
+        for (const density of ['Normal', 'Compact']) {
+          await click('#btnDensity' + density);
+          await click('#bossEditor [data-mode="1"]');
+          await until("document.querySelector('#bossEditor [data-target] option[value=\"Starforge\"]')");
+          await click('#bossEditor [data-mode="0"]');
+          await until(bossReady);
+          assert(await js("document.documentElement.scrollWidth <= innerWidth + 1 && document.querySelector('#bossEditor').clientHeight > 150"), 'Boss layout ' + density);
+          await js("document.querySelector('#bossEditor .boss-body').scrollTop = 100");
+          await click('#bossEditor [data-zero]');
+          assert.equal(await js("document.querySelector('#bossEditor [data-after]').textContent"), '0%');
+          await click('#bossEditor [data-stock]');
+          if (lang === 'en') assert(!await js("/[а-яё]/i.test(document.querySelector('#lootSubBosses').innerText)"), 'Boss localization');
+        }
+        await click('#btnDensityNormal');
+        await click('#langBtn');
+        await click('#langBtn');
+        await click('#bossEditor summary');
+        await until("document.querySelector('#bossEditor [data-counter]')", 'private counters');
+        await click('#bossEditor [data-enable]');
+        await setVal('#bossEditor [data-target]', 'Dying Sun');
+        await setVal('#bossEditor [data-limit]', '17');
+        await click('#bossEditor [data-save]');
+        await until("document.querySelector('#bossList [aria-pressed=true] .mod-tag')", 'saved boss');
+        await js('window.bossFlash = true');
+        await send('Page.reload', { ignoreCache: false });
+        await until(bossReady + " && !window.bossFlash && document.querySelector('#bossEditor [data-limit]').value === '17'", 'boss reload without flash');
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: bossPreload });
+        await send('Page.navigate', { url: 'http://localhost:7076/?tab=patchnotes' });
+        await until("document.querySelector('.pn')?.innerText.includes('Dying Sun')", 'guest boss notes');
+        for (const density of ['normal', 'compact']) {
+          await js("document.body.dataset.density = " + JSON.stringify(density));
+          assert(await js("document.documentElement.scrollWidth <= innerWidth + 1 && !document.querySelector('[data-counter]')"), 'Guest notes ' + density);
+        }
+        await send('Page.navigate', { url: bossUrl });
+        await until(bossReady, 'admin boss reset');
+        await click('#bossEditor [data-reset]');
+        await until("document.querySelector('#bsConfirmDialog')?.open");
+        await js("document.querySelector('#bsConfirmDialog').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))");
+        await until("!document.querySelector('#bossEditor [data-enable]').checked && !document.querySelector('#bossList [aria-pressed=true] .mod-tag')", 'reset boss');
+        await click('#lSubCategories');
+        await until("document.querySelector('#lootSubBosses.hidden')");
+        console.log('[Chrome BossLoot]', lang, width + 'x' + height, 'normal/compact OK');
         console.log('[Chrome QoL]', lang, width + 'x' + height, 'OK');
       }
     }

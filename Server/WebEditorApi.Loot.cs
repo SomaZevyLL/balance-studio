@@ -313,6 +313,7 @@ public sealed partial class WebEditorServer
                         u.ItemClass,
                         u.BaseWeight,
                         u.EncounterOnly,
+                        BossSources = u.EncounterOnly ? BossLootCatalogBridge.Current.Sources(u.Name) : null,
                         Modified = w is not null && !w.IsEmpty,
                         Weights = w ?? new UniqueSourceWeights(),
                         Chance = ch,

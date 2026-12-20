@@ -79,6 +79,12 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "GET" && path == "/api/loot/bosses/catalog")
+        {
+            await WriteBossCatalog(ctx);
+            return true;
+        }
+
         if (method == "GET" && path == "/api/portal/summary")
         {
             await WriteJsonAsync(ctx, 200, BuildPortalSummary(ctx.Request.QueryString["view"])).ConfigureAwait(false);
@@ -452,7 +458,7 @@ public sealed partial class WebEditorServer
             {
                 Gems = gemsOut, Awakened = new { Gems = awkGems }, Uniques = uniquesOut,
                 Idols = new { idolCfg.Enabled, idolCfg.DropRate, UniqueIdols = uniqueIdolsOut },
-                Loot = new { UniqueWeights = weights },
+                Loot = new { UniqueWeights = weights, BossTables = BossCatalog(snap.Loot, true) },
                 Affliction = new { Config = new { snap.Affliction.Enabled } }
             };
         }
@@ -533,6 +539,7 @@ public sealed partial class WebEditorServer
             + (loot.AntiClutter?.ActiveCount ?? 0)
             + (loot.SmartIdentify?.ActiveCount ?? 0)
             + lootItemWeightsOut.Count
+            + loot.BossTables.Count
             + lootUniqueWeightsOut.Count;
 
         // 6. Exciting & Well-Rolled
@@ -591,6 +598,7 @@ public sealed partial class WebEditorServer
 
         var summary = new
         {
+            Ok = true,
             Portal = new
             {
                 Title = acc.PortalTitle,
@@ -659,6 +667,7 @@ public sealed partial class WebEditorServer
                 AntiClutter = !(loot.AntiClutter?.IsEmpty ?? true) ? loot.AntiClutter : null,
                 SmartIdentify = !(loot.SmartIdentify?.IsEmpty ?? true) ? loot.SmartIdentify : null,
                 ItemWeights = lootItemWeightsOut,
+                BossTables = BossCatalog(loot, changedOnly: true),
                 UniqueWeights = lootUniqueWeightsOut,
             },
             Exciting = new

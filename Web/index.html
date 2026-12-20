@@ -651,10 +651,18 @@
         <div class="bs-subtabs">
           <button type="button" class="subtab active" data-lsub="categories" id="lSubCategories"></button>
           <button type="button" class="subtab" data-lsub="monsters" id="lSubMonsters"></button>
+          <button type="button" class="subtab" data-lsub="bosses" id="lSubBosses"></button>
           <button type="button" class="subtab" data-lsub="items" id="lSubItems"></button>
         </div>
       </div>
 
+      <div id="lootSubBosses" class="hidden">
+        <div class="card boss-sidebar">
+          <input id="bossSearch" type="search" autocomplete="off">
+          <div id="bossList"></div>
+        </div>
+        <div class="card" id="bossEditor"></div>
+      </div>
       <div class="card loot-live-summary" id="lootLiveSummaryCard">
         <div class="loot-live-head">
           <span id="lblLootCalcTitle" class="loot-live-title"></span>
@@ -3956,6 +3964,7 @@
 <script src="/js/tab-uniques.js"></script>
 <script src="/js/tab-idols.js"></script>
 <script src="/js/tab-affliction.js"></script>
+<script src="/js/loot-bosses.js"></script>
 <script src="/js/tab-loot.js"></script>
 <script src="/js/tab-exciting.js"></script>
 <script src="/js/tab-loot-generator.js"></script>

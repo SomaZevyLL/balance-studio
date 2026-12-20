@@ -190,7 +190,7 @@ public sealed class RevisionHistoryService
             int fullStackEdits = snap.Loot.FullStackDrops?.ActiveRuleCount ?? 0;
             int antiClutterEdits = snap.Loot.AntiClutter?.ActiveCount ?? 0;
             int smartIdEdits = snap.Loot.SmartIdentify?.ActiveCount ?? 0;
-            int lootSpecific = lootItems + fullStackEdits + antiClutterEdits + smartIdEdits;
+            int lootSpecific = snap.Loot.BossTables.Count + lootItems + fullStackEdits + antiClutterEdits + smartIdEdits;
             total += lootSpecific > 0 ? lootSpecific : 1;
         }
 

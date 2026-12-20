@@ -24,6 +24,8 @@ public sealed partial class WebEditorServer
         ["/api/idols/mod/save"] = ("idols", "mod_save"),
         ["/api/idols/mod/reset"] = ("idols", "mod_reset"),
         ["/api/idols/reset"] = ("idols", "reset"),
+        ["/api/loot/bosses/save"] = ("loot", "boss_save"),
+        ["/api/loot/bosses/reset"] = ("loot", "boss_reset"),
         ["/api/loot/save"] = ("loot", "save"),
         ["/api/loot/reset"] = ("loot", "reset"),
         ["/api/loot/item/save"] = ("loot", "item_save"),

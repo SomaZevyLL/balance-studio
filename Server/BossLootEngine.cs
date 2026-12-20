@@ -1,0 +1,228 @@
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using GameServer.Core.Protocol.Instance;
+
+namespace BalanceStudio;
+
+internal sealed class BossLootEngine(BalanceStudioState state, Action<string> log) : IDisposable
+{
+    static readonly ConditionalWeakTable<Item, object> Issued = new();
+    static readonly object Marker = new();
+    readonly ConditionalWeakTable<InstanceState, HashSet<uint>> _kills = new();
+    readonly Lazy<BossPityStore> _store = new(() => new(log));
+    internal BossPityStore Pity => _store.Value;
+    IDisposable? _subscription;
+    int _disposed;
+
+    internal static bool Owns(Item item) => Issued.TryGetValue(item, out _);
+    internal void Register(string owner) => _subscription ??= GameEvents.Drops.Add(owner, OnDrops);
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _subscription?.Dispose();
+        if (_store.IsValueCreated) Pity.Dispose();
+    }
+
+    internal void OnDrops(DropRoll roll)
+    {
+        var rules = state.Current.Loot.BossTables;
+        if (rules.Count == 0 || _disposed != 0 || roll.Monster.Rarity != MonsterRarity.Unique) return;
+        string id = roll.Monster.VarietyId;
+        if (id == KingInMists.Boss3) id = id[..^1];
+        if (id.StartsWith("Metadata/Monsters/AtlasMemory/", StringComparison.Ordinal))
+            id = id.Replace("GAUNTLET_", "").Replace("GAUNTLET", "");
+        if (!BossLootCatalogBridge.Current.Bosses.TryGetValue(id, out var boss)) return;
+        var player = roll.Player;
+        var run = Game.MapRunOf(player);
+        string area = player.Layout.Id;
+        int level = LabyrinthDay.AreaLevel(area, player.Seed) is > 0 and var lab ? lab : roll.Monster.Level;
+        bool uber = boss.ShortId is "MavenBrainBoss" or "CleansingBoss" or "ConsumeBoss" or "TheElderUber"
+            ? run is { Area.Level: >= 85 } && run.Area.Id == area && boss.AreaId == area
+            : level >= 85 || area == "MapAtziri2";
+        if (!rules.TryGetValue(BossTableRule.Key(id, uber), out var rule)) return;
+        SpawnedMonster? monster = null;
+        player.Area?.Monsters.TryGetValue(roll.Monster.ObjectId, out monster);
+        bool feared = area == "MavenHub" && MapBossFights.Current.InvitationOf(run?.ItemRow ?? 0)?.Id == "Void5"
+            && (id == MapBossFights.WalkingSirus || boss.ShortId.StartsWith("BenevolenceBoss", StringComparison.Ordinal));
+        Attach(roll, boss, uber, rule, monster, feared);
+    }
+
+    // These methods belong to the loaded server version. Storage row types aren't script references.
+    static readonly MethodInfo Materialize = typeof(ItemDrops).GetMethod("MaterializeBossRow", BindingFlags.NonPublic | BindingFlags.Instance)!;
+    static readonly MethodInfo? Escort = typeof(Game).Assembly.GetType("ElderFight")?.GetMethod("ShaperSurvived",
+        BindingFlags.Static | BindingFlags.NonPublic);
+
+    internal void Attach(DropRoll roll, BossEntry boss, bool uber, BossTableRule rule, SpawnedMonster? monster, bool feared)
+    {
+        var pools = boss.Pools(uber);
+        var player = roll.Player;
+        var cats = ExcitingCatalogs.For(player);
+        var rng = Game.AreaRng(player);
+        int level = roll.Monster.Level;
+        bool king = boss.ShortId == "VoodooKingBoss";
+        bool claimed = false, uniqueGate = false;
+        bool escort = boss.ShortId == "TheElder" && player.Layout.Id == "MapWorldsElderArena";
+        bool AspectEligible() => boss.ShortId switch
+        {
+            "Atziri2" => player.Layout.Id == "MapAtziri2",
+            "DemonBoss3Map" => player.Layout.Id == "MapWorldsVaalTemple",
+            "VaalCityBoss" => level >= 80 && player.Layout.Id is "Delve_Main" or "DelveBossVaal",
+            "VaalSaucerBoss" => level >= 80 && player.Layout.Id == boss.AreaId,
+            _ => false
+        };
+        bool Allowed(BossRow row) => (row.ItemKind != "unique" || uniqueGate)
+            && (!escort || row.ItemId != "Watcher's Eye" || monster != null && Escort?.Invoke(null, [monster]) is true)
+            && (row.ItemKind == "unique" || roll.AllowsBossReward(row.ItemId));
+
+        string? Id(ItemDrops.Drop d) => d.Item.Rarity == ItemRarity.Unique ? cats.Uniques.NameOf(d.Item) : d.Type.Id;
+
+        ItemDrops.Drop? Create(BossPool pool, BossRow row)
+        {
+            int bonus = ItemDrops.ItemLevelBonus(MonsterRarity.Unique);
+            byte ilvl = (byte)Math.Clamp(level + (pool.Group.EndsWith("_fragment", StringComparison.Ordinal) ? 0 : bonus), 1, 100);
+            if (pool.Group == "vaal_aspect")
+            {
+                if (cats.Uniques.Create(row.ItemId, rng) is not { } piece ||
+                    cats.Items.ByHash(piece.TypeHash) is not { Class: "UniqueFragment" } fragment) return null;
+                return new(piece with { ItemLevel = ilvl, Identified = false }, fragment);
+            }
+            if (row.Native != null)
+                return (ItemDrops.Drop?)Materialize.Invoke(cats.Drops, [row.Native, ilvl, rng, uber]);
+            if (row.ItemKind == "unique")
+            {
+                if (cats.Uniques.Find(row.ItemId) is not { } def) return null;
+                if (uber && ForbiddenJewels.Is(row.ItemId)) def = def with { CreationVariant = "Uber" };
+                ilvl = (byte)Math.Clamp(level + (king ? 0 : def.EncounterItemLevelBonus ?? bonus), 1, 100);
+                var item = king ? cats.Uniques.Create(row.ItemId, rng) : cats.Uniques.Create(def with { ItemLevel = ilvl }, rng);
+                if (item == null || cats.Items.ByHash(item.TypeHash) is not { } type) return null;
+                return new(item with { Identified = false, ItemLevel = ilvl }, type);
+            }
+            if (cats.Items.Find(row.ItemId) is not { Supported: true } basic || basic.Components.Contains("UltimatumTrial")) return null;
+            return new(ItemCatalog.Create(basic) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, basic);
+        }
+
+        bool Give(List<ItemDrops.Drop> drops, BossPool pool, BossRow row, int index = -1)
+        {
+            if (!Allowed(row) || Create(pool, row) is not { } drop || !roll.AllowsBossReward(drop.Type.Id)) return false;
+            Issued.GetValue(drop.Item, static _ => Marker);
+            if (index < 0) drops.Add(drop);
+            else drops[index] = drop;
+            if (king && row.ItemId == "The Light of Meaning"
+                && Create(pool, new("That Which Was Taken", "unique", "", 1)) is { } paired)
+            {
+                Issued.GetValue(paired.Item, static _ => Marker);
+                drops.Add(paired);
+            }
+            return true;
+        }
+
+        roll.AddTransform(drops =>
+        {
+            if (roll.Cancel && !king) return;
+            var primary = pools.FirstOrDefault(p => p.Group.EndsWith("_unique", StringComparison.Ordinal));
+            bool present = primary != null && drops.Any(d =>
+            {
+                string? id = Id(d);
+                return primary.Rows.Any(x => x.ItemId == id);
+            });
+            // Only a native primary prize proves that the final Sirus phase paid out.
+            claimed = boss.BossKey != MapBossFights.WalkingSirus || player.Layout.Id != "AtlasExilesBoss5" || present;
+            if (!claimed) return;
+            uniqueGate = !feared || present;
+            HashSet<string>? repeated = null;
+            foreach (var pool in pools)
+            {
+                if (!pool.Rows.Any(r => rule.ItemWeightOverrides.ContainsKey(r.RowKey))) continue;
+                if (pool.Group == "vaal_aspect" && !AspectEligible()) continue;
+                if (pool.Weighted || pool.Group == "optional_fragment")
+                {
+                    var eligible = pool.Rows.Where(r => Allowed(r) && (r.ItemKind != "currency" || pool != primary
+                        || cats.Items.Find(r.ItemId) is { Supported: true } type && type.DropLevel <= level)).ToArray();
+                    double total = pool.Weighted ? eligible.Sum(r => r.Value(rule, true)) : 1;
+                    BossRow? Pick()
+                    {
+                        double pick = rng.NextDouble() * total;
+                        foreach (var r in eligible)
+                            if ((pick -= r.Value(rule, pool.Weighted)) < 0) return r;
+                        return null;
+                    }
+                    bool found = false;
+                    for (int i = drops.Count - 1; i >= 0; i--)
+                    {
+                        string? old = Id(drops[i]);
+                        if (!eligible.Any(r => r.ItemId == old)) continue;
+                        found = true;
+                        var next = Pick();
+                        if (next == null) drops.RemoveAt(i);
+                        else if (!Give(drops, pool, next, i)) continue;
+                        if (king && old == "The Light of Meaning")
+                        {
+                            int paired = drops.FindIndex(d => Id(d) == "That Which Was Taken" && !Owns(d.Item));
+                            if (paired >= 0) { drops.RemoveAt(paired); if (paired < i) i--; }
+                        }
+                        if (pool == primary || !pool.Weighted) break;
+                    }
+                    if (!pool.Weighted && !found && Pick() is { } extra) Give(drops, pool, extra);
+                    continue;
+                }
+                foreach (var row in pool.Rows)
+                {
+                    if (!rule.ItemWeightOverrides.ContainsKey(row.RowKey) || !Allowed(row)) continue;
+                    // Normal and Uber may both roll the same base. Reconcile their slots together.
+                    if (row.RowKey != row.ItemId)
+                    {
+                        if (!(repeated ??= new()).Add(row.ItemId)) continue;
+                        var copies = pools.SelectMany(p => p.Rows).Where(r => r.ItemId == row.ItemId).ToArray();
+                        int remove = copies.Length;
+                        for (int i = drops.Count - 1; i >= 0 && remove > 0; i--)
+                            if (Id(drops[i]) == row.ItemId) { drops.RemoveAt(i); remove--; }
+                        foreach (var copy in copies)
+                            if (rng.NextDouble() < copy.Value(rule, false)) Give(drops, pool, copy);
+                        continue;
+                    }
+                    double p = row.Value(rule, false);
+                    double scale = pool.Group == "area_quantity" && !uber
+                        ? Game.LootModifiersOf(player, monster, level, (roll.Monster.X, roll.Monster.Y)).AreaQuantityFactor : 1;
+                    int slots = (int)Math.Ceiling(scale * row.Weight);
+                    int want = (int)Math.Floor(p * scale + rng.NextDouble());
+                    for (int i = drops.Count - 1; i >= 0 && slots > 0; i--)
+                    {
+                        if (Id(drops[i]) != row.ItemId) continue;
+                        slots--;
+                        if (want == 0) drops.RemoveAt(i);
+                        else { Issued.GetValue(drops[i].Item, static _ => Marker); want--; }
+                    }
+                    while (want-- > 0) Give(drops, pool, row);
+                }
+            }
+        });
+
+        if (!rule.PityEnabled || roll.Monster.ObjectId == 0 || monster?.CorpseLooted == true) return;
+        var targetPool = pools.FirstOrDefault(p => p.Rows.Any(r => r.ItemId == rule.PityTargetItem));
+        if (targetPool == null || targetPool.Group == "vaal_aspect" && !AspectEligible()) return;
+        var target = targetPool.Rows.First(r => r.ItemId == rule.PityTargetItem);
+        BossPityKey[]? party = null;
+        List<ItemDrops.Drop>? placed = null;
+        roll.AddPlacing(drops =>
+        {
+            if (!claimed || monster?.CorpseLooted == true || !Allowed(target) || _disposed != 0) return;
+            var seen = _kills.GetOrCreateValue(player.Instance);
+            lock (seen) if (!seen.Add(roll.Monster.ObjectId)) return;
+            party = player.Instance.PlayersSnapshot.Append(player).Where(p => !string.IsNullOrWhiteSpace(p.Character?.Account))
+                .Select(p => new BossPityKey(p.Character!.Account!.Trim().ToLowerInvariant(), p.Character.League ?? "",
+                    boss.BossKey, uber, target.ItemId)).Distinct().ToArray();
+            if (party.Length == 0) return;
+            placed = drops;
+            if (drops.Any(d => Id(d) == target.ItemId)) return;
+            int attempt = Pity.Highest(party) + 1;
+            if (attempt >= rule.PityDryKillsThreshold || rule.PityMode == "ramp" && rng.NextDouble() < (double)attempt / rule.PityDryKillsThreshold)
+                Give(drops, targetPool, target);
+        });
+        roll.OnAward(() =>
+        {
+            if (placed != null && party != null && _disposed == 0)
+                Pity.Award(party, placed.Any(d => Id(d) == target.ItemId));
+        });
+    }
+}

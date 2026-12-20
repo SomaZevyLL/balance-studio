@@ -92,6 +92,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_gambaHooks);
         _gambaHooks.Register(id);
         // Check the final foil replacement before further ground processing.
+        mod.Lifetime.Own(_lootHooks.BossLoot);
+        _lootHooks.BossLoot.Register(id);
         _lootHooks.Register(id);
 
         _cosmeticsDrops = new CosmeticsDropsEngine(state, mod.Folder, mod.Log);

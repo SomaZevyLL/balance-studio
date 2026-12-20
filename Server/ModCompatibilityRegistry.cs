@@ -22,10 +22,12 @@ public sealed record StudioSubsystemState(
     bool AutoLevelGems = false,
     bool ChatHub = false,
     bool DropFeed = false,
-    bool DeathRecap = false)
+    bool DeathRecap = false,
+    bool BossLootTables = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
-        LootWeights: !snap.Loot.IsEmpty,
+        BossLootTables: snap.Loot.BossTables.Count > 0,
+        LootWeights: !(snap.Loot with { BossTables = new() }).IsEmpty,
         Exciting: snap.Exciting.AnyActive,
         WellRolled: snap.Exciting.WellRolled.IsActive,
         Cosmetics: snap.Cosmetics.Drops?.Enabled ?? false,
@@ -51,6 +53,7 @@ public sealed record StudioSubsystemState(
     public bool IsActive(string key) => key switch
     {
         "lootWeights" => LootWeights,
+        "bossLootTables" => BossLootTables,
         "exciting" => Exciting,
         "wellRolled" => WellRolled,
         "cosmetics" => Cosmetics,

@@ -358,7 +358,7 @@ function renderUniqueList() {
         ${bsIco(u.iconArt, 'unique', 'bs-ico-unique')}
         <div class="u-item-text">
           <div class="u-name" style="font-size:13px">${esc(u.name)}</div>
-          <div class="u-base">${esc(u.baseName)}</div>
+          <div class="u-base">${esc(u.baseName)}${bossEditor.badge(u.bossSources)}</div>
         </div>
       </div>
       <div class="u-item-badges">
@@ -427,7 +427,7 @@ function renderUniqueDrop(drop) {
   const off = drop.globalFactor === 0 || drop.tierMult === 0;
   const active = off ? 'off' : drop.globalFactor === 1 ? 'orig' : drop.tier;
   const fmt = n => Number(n.toPrecision(6)).toLocaleString(lang, {maximumSignificantDigits: 6});
-  $('uDropTitle').textContent = t.uDropTitle;
+  $('uDropTitle').innerHTML = esc(t.uDropTitle) + bossEditor.badge(currentUniqueState?.unique?.bossSources);
   $('uDropSummary').textContent = (drop.baseTier || '—') + ' (' + fmt(drop.baseWeight) + ') → '
     + (off ? t.uDropRare : (drop.tier || '—') + ' (' + fmt(drop.effectiveWeight) + ')')
     + (drop.tierMult !== 1 ? ' · ' + t.lTierShortUniq + ' ×' + fmt(drop.tierMult) : '');

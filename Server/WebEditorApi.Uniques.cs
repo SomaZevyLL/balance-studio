@@ -17,6 +17,7 @@ public sealed partial class WebEditorServer
                 u.BaseName,
                 u.ItemClass,
                 u.Category,
+                BossSources = u.StockDefinition.EncounterOnly ? BossLootCatalogBridge.Current.Sources(u.Name) : null,
                 u.DefaultRequiredLevel,
                 Modified = snap.UniquesByKey.ContainsKey(u.Key),
             }).ToList();
@@ -242,6 +243,7 @@ public sealed partial class WebEditorServer
                 desc.BaseName,
                 desc.ItemClass,
                 desc.Category,
+                BossSources = desc.StockDefinition.EncounterOnly ? BossLootCatalogBridge.Current.Sources(desc.Name) : null,
                 desc.DefaultRequiredLevel,
                 OrigRequiredLevel = desc.DefaultRequiredLevel,
                 Modified = snap.UniquesByKey.ContainsKey(desc.Key),

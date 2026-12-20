@@ -720,6 +720,7 @@ function bsIco(art, kind = 'item', cls = '') {
 // Classic tab scripts share this JSON client. Keep window.fetch untouched.
 function apiErrorMessage(status, body) {
   const messagesByCode = {
+    invalid_boss: ['Проверьте предмет, веса и режим защиты.', 'Check the item, weights and protection mode.'],
     portal_range: ['Порт должен быть от 1024 до 65535.', 'Port must be between 1024 and 65535.'],
     portal_conflict: ['Гостевому порталу нужен отдельный порт.', 'The guest portal needs a separate port.'],
     stash_color: ['Укажите цвет вкладки в формате #RRGGBB.', 'Use #RRGGBB for the stash tab color.'],
@@ -1157,6 +1158,12 @@ async function navigateToChange(item) {
     return;
   }
   if (item.tab === 'loot' && targetView === 'loot') {
+    if (item.subtab === 'bosses') {
+      switchLootSub('bosses', true, { skipLoad: true });
+      await bossEditor.focus(item.targetKey);
+      highlightTargetElement($('bossEditor'));
+      return;
+    }
     if (item.subtab && typeof switchLootSub === 'function') switchLootSub(item.subtab);
     await new Promise(r => requestAnimationFrame(r));
     let el = document.querySelector(`[data-li-id="${CSS.escape(item.targetKey)}"]`)
@@ -1943,6 +1950,7 @@ function switchTab(tab, requestedView, opts = {}) {
   if (tab === 'affliction') loadView(tab, loadAffliction);
   if (tab === 'idols' && !idolsLoaded) loadView(tab, loadIdols);
   if (tab === 'loot' && !lootLoaded) loadView(tab, loadLoot);
+  else if (tab === 'loot' && lootActiveSub === 'bosses') bossEditor.load();
   else if (tab === 'loot') fetchLootCatalog();
   if (tab === 'exciting' && !excitingLoaded) loadView(tab, loadExciting);
   if (tab === 'filter') filterStudio($('panelLootFilter'), lang, apiRequest, studioSignal);

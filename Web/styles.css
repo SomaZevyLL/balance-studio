@@ -9144,3 +9144,78 @@ main > section[data-page] > .view-switch {
     grid-template-columns: 1fr;
   }
 }
+
+/* Loot · boss tables */
+#lootSubBosses {
+  display: grid;
+  grid-template-columns: clamp(230px, 23vw, 340px) minmax(0, 1fr);
+  gap: 12px;
+  height: clamp(410px, calc(100dvh - var(--bs-hdr-h) - 225px), 900px);
+}
+#lootSubBosses > .card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  gap: 12px;
+  padding: 12px;
+}
+#bossList, #bossEditor .boss-body {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+#bossList button {
+  display: block;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-ctrl);
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  cursor: pointer;
+}
+#bossList small { display: block; margin-top: 4px; color: var(--muted); overflow-wrap: anywhere; }
+#bossList .mod-tag { float: right; margin-left: 4px; }
+#bossList button:hover { background: var(--surface-hover); }
+#bossList button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: var(--surface-2); }
+#bossEditor .boss-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#bossEditor .boss-head strong { flex: 1 1 145px; font-size: 16px; }
+#bossEditor .boss-pity {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-card);
+}
+#bossEditor label { display: grid; align-content: center; gap: 5px; font-size: 12px; }
+#bossEditor label:first-child { display: flex; align-items: center; font-weight: 600; }
+#bossEditor label :is(select, input[type=number]) { width: 100%; min-width: 0; }
+#bossEditor details { padding: 10px 0; overflow-x: auto; }
+#bossEditor summary { color: var(--accent); cursor: pointer; margin-bottom: 6px; }
+#bossEditor p { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+#bossEditor table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+#bossEditor :is(td, th) { padding: 6px; text-align: right; border-bottom: 1px solid var(--border); }
+#bossEditor :is(td, th):first-child { text-align: left; overflow-wrap: anywhere; }
+#bossEditor td:last-child { white-space: nowrap; }
+#bossEditor th { font-size: 12px; color: var(--muted); }
+#bossEditor th[colspan] { background: var(--surface-2); color: var(--text); text-align: left; }
+#bossEditor td input { width: 100px; text-align: right; }
+#bossEditor input:invalid { border-color: var(--danger); }
+#bossEditor .changed [data-after], #bossEditor .changed input { color: var(--accent); }
+:is(#panelUniques, #panelLoot) .boss-source {
+  display: inline-block;
+  margin-inline-start: 4px;
+  font-size: 11px;
+  color: var(--info);
+  cursor: help;
+}
+@media (max-width: 920px) {
+  #lootSubBosses { height: auto; grid-template-columns: minmax(0, 1fr); }
+  #lootSubBosses .boss-sidebar { max-height: 230px; }
+  #bossEditor .boss-body { max-height: 70dvh; }
+}

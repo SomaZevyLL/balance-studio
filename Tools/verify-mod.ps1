@@ -344,6 +344,10 @@ try {
         $hasErrors = $true
         Write-Fail "Missing loot filter view."
     }
+    if (([regex]::Matches($cleanHtml, 'data-lsub="bosses"')).Count -ne 1 -or $cleanHtml -notmatch 'id="lootSubBosses"') {
+        $hasErrors = $true
+        Write-Fail "Expected one boss subtab in Loot."
+    }
     $expectedSections = 16
     if ($openCount -ne $expectedSections -or $closeCount -ne $expectedSections) {
         $hasErrors = $true

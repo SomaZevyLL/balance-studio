@@ -151,6 +151,7 @@ public sealed record LootBalanceConfig
     /// <summary>Per-item weight multiplier for Currency, Divination Cards and Scarabs (BaseItemTypes.Id -> factor in [0, 1_000_000]).</summary>
     public Dictionary<string, double> ItemWeights { get; init; } = new(StringComparer.Ordinal);
     /// <summary>Per-unique weight multipliers by UniqueCatalogBridge.MakeKey(name, baseTypeId).</summary>
+    public Dictionary<string, BossTableRule> BossTables { get; init; } = new();
     public Dictionary<string, UniqueSourceWeights> UniqueWeights { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>Optional Full Stack Drops rules (all groups off by default).</summary>
     public FullStackDropsConfig FullStackDrops { get; init; } = new();
@@ -168,6 +169,7 @@ public sealed record LootBalanceConfig
         && (Chests is null || Chests.IsDefault)
         && (TierBoosts is null || TierBoosts.IsDefault)
         && (ItemWeights is null || ItemWeights.Count == 0)
+        && (BossTables is null || BossTables.Count == 0)
         && (UniqueWeights is null || UniqueWeights.Count == 0)
         && (FullStackDrops is null || FullStackDrops.IsEmpty)
         && (AntiClutter is null || AntiClutter.IsEmpty)

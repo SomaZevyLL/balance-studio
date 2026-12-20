@@ -348,6 +348,7 @@ check(lootSection.includes('class="subtab active" data-lsub="categories" id="lSu
 check(lootSection.includes('id="lootTiersCard"') && (lootSection.match(/class="loot-tier-cell"/g) || []).length === 4, '#lootTiersCard must contain 4 .loot-tier-cell blocks');
 check(lootSection.includes('class="loot-cat-seg" id="lootItemCatFilters"'), '#lootItemCatFilters must use .loot-cat-seg');
 check(lootSection.includes('class="bs-toggle" id="lootOnlyDroppable"') && lootSection.includes('class="bs-toggle" id="lootOnlyModified"') && lootSection.includes('class="bs-toggle" id="lootShowIds"'), 'Loot items subbar toggles must use .bs-toggle');
+check(lootSection.includes('data-lsub="bosses"') && lootSection.includes('id="lootSubBosses"') && scripts.has('js/loot-bosses.js'), 'Missing boss loot editor');
 const lootJs = scripts.get('js/tab-loot.js');
 check(lootJs.includes("let lootActiveSub = 'categories'") && lootJs.includes('Общие множители') && lootJs.includes('Global Multipliers'), 'tab-loot.js must default to categories (Global Multipliers)');
 check(lootJs.includes('loot-slider') && !lootJs.includes('QUICK_MULTS') && !lootJs.includes('lm-chips'), 'tab-loot.js must use loot-slider instead of 7-button QUICK_MULTS micro-chips');

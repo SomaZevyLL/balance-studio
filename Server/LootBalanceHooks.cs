@@ -13,6 +13,7 @@ public sealed class LootBalanceHooks : IDisposable
         "LeagueSyndicate", "LeagueBetrayal", "LeagueHeist", "LeagueAffliction",
     ];
 
+    internal BossLootEngine BossLoot { get; }
     readonly BalanceStudioState _state;
     readonly LootCatalogBridge _catalog;
     readonly UniqueCatalogBridge _uniqueCatalog;
@@ -28,6 +29,7 @@ public sealed class LootBalanceHooks : IDisposable
         Action<string> log)
     {
         _state = state;
+        BossLoot = new(state, log);
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
         _log = log;
@@ -86,7 +88,7 @@ public sealed class LootBalanceHooks : IDisposable
 
         foreach (var (key, u) in cfg.UniqueWeights)
         {
-            if (u.GlobalFactor == 0 || _uniqueCatalog.ByKey(key) is not { } desc) continue;
+            if (u.GlobalFactor == 0 || _uniqueCatalog.ByKey(key) is not { } desc || desc.StockDefinition.EncounterOnly) continue;
             AddSourceWeights(_catalog.StockUniqueWeight(desc.Name), false);
             AddSourceWeights(_catalog.StockRuthlessUniqueWeight(desc.Name), true);
 
@@ -272,7 +274,7 @@ public sealed class LootBalanceHooks : IDisposable
     bool OnGroundItemClaiming(Player player, WorldItemObject ground)
     {
         var cfg = _state.Current.Loot;
-        return !ground.PlayerDropped && Blocks(cfg).Items
+        return !ground.PlayerDropped && Blocks(cfg).Items && !BossLootEngine.Owns(ground.Item)
             && Game.ItemsFor(player).ByHash(ground.Item.TypeHash) is { } type && BlockedItem(cfg, type.Id);
     }
 
@@ -285,6 +287,7 @@ public sealed class LootBalanceHooks : IDisposable
 
     Item PrepareUnique(Item item, LootBalanceConfig cfg, DropContext? ctx, ExcitingCatalogs catalogs, Random rng)
     {
+        if (BossLootEngine.Owns(item)) return item;
         if (catalogs.Uniques.DefinitionOf(item) is not { } def) return item;
         var weights = cfg.UniqueWeights.GetValueOrDefault(UniqueCatalogBridge.MakeKey(def.Name, def.BaseTypeId));
         bool blocked = weights?.GlobalFactor == 0 || (weights != null && ctx is { } source && Blocked(weights, source))
@@ -304,6 +307,7 @@ public sealed class LootBalanceHooks : IDisposable
         for (int i = list.Count - 1; i >= 0; i--)
         {
             var d = list[i];
+            if (BossLootEngine.Owns(d.Item)) continue;
             if (blocks.Items && BlockedItem(cfg, d.Type.Id))
             {
                 list.RemoveAt(i);
@@ -529,6 +533,7 @@ public sealed class LootBalanceHooks : IDisposable
 
     public void Dispose()
     {
+        BossLoot.Dispose();
         lock (_overlayLock)
         {
             _dropPoolOverlayHandle?.Dispose();

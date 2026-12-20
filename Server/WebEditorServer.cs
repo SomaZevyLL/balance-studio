@@ -376,6 +376,12 @@ public sealed partial class WebEditorServer : IDisposable
                 return;
             }
 
+            if (path.StartsWith("/api/loot/bosses/", StringComparison.Ordinal))
+            {
+                if (path == "/api/loot/bosses/catalog") await WriteBossCatalog(ctx);
+                else await WriteJsonAsync(ctx, 403, new { Ok = false, Error = "Forbidden" });
+                return;
+            }
             if (path == "/api/labyrinth") { await ServeLabyrinth(ctx); return; }
             if (path is "/" or "/portal" or "/portal/")
             {
@@ -585,6 +591,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (path.StartsWith("/api/affliction/", StringComparison.Ordinal)
             && await TryHandleAfflictionApiAsync(ctx, method, path, _state, AfflictionEngine.External).ConfigureAwait(false)) return;
         if (await TryHandleIdolsApiAsync(ctx, method, path).ConfigureAwait(false)) return;
+        if (path.StartsWith("/api/loot/bosses/", StringComparison.Ordinal)) { await BossLootApi(ctx, method, path); return; }
         if (await TryHandleLootApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleExcitingApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleGambaApiAsync(ctx, method, path).ConfigureAwait(false)) return;

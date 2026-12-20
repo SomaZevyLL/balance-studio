@@ -109,7 +109,7 @@ const studioNav = (() => {
         if (changedHere(tab)) count += 1;
       }
     }
-    if (tab === 'loot') count += lootItemDrafts.size + lootUniqueDrafts.size;
+    if (tab === 'loot') count += lootItemDrafts.size + lootUniqueDrafts.size + bossEditor.dirty;
     if (tab === 'gamba') count += Object.values(gambaRowDrafts).reduce((n, m) => n + m.size, 0);
     if (tab === 'idols') count += idolModDrafts.size;
     return count;
@@ -221,7 +221,7 @@ const studioNav = (() => {
 
   function dirty(tab) {
     if (tab === 'challenges') return chDirty || ladderDirty;
-    if (tab === 'loot' && (lootItemDrafts.size || lootUniqueDrafts.size)) return true;
+    if (tab === 'loot' && (lootItemDrafts.size || lootUniqueDrafts.size || bossEditor.dirty)) return true;
     if (tab === 'gamba' && Object.values(gambaRowDrafts).some(m => m.size)) return true;
     if (tab === 'idols' && idolModDrafts.size) return true;
     return !!suspended.get(tab)?.size || changedHere(tab);
