@@ -100,7 +100,7 @@ const LOOT_UI_I18N = {
     fsReset: 'Сбросить стаки',
     quickJumpLbl: 'Быстрый переход:',
     quickJumpStacks: 'Стаки',
-    quickJumpMerge: 'Объединение',
+    quickJumpMerge: 'Очистка и слияние',
     quickJumpIdentify: 'Опознавание',
     advExceptionsBtn: 'Исключения',
     advWeightsBtn: 'Изменить веса',
@@ -142,10 +142,10 @@ const LOOT_UI_I18N = {
     fsGrpHint_gold: 'Ограничение 1–65 535 (ushort), режимы fixed или random задают итог',
     fsGrp_azurite: 'Азурит (Delve)',
     fsGrpHint_azurite: 'Прирост при сборе осколков Delve (fixed с шансом или random min–max)',
-    acTitle: 'Анти-клаттер лута',
+    acTitle: 'Очистка и слияние лута',
     acHelp: 'Меньше мусора на земле и выше FPS: слияние мелкой валюты в редкие стопки и удаление скрытого лут-фильтром дропа (по умолчанию выключено).',
-    acSave: 'Сохранить объединение',
-    acReset: 'Сбросить объединение',
+    acSave: 'Сохранить очистку',
+    acReset: 'Сбросить очистку',
     acMergeEnabled: 'Слияние мелкой валюты и свитков',
     acMergeHelp: 'Накапливает единицы в рамках области и выдаёт одну стопку кратностью M (EV = 1.0, без потери и разгона, кламп до MaxStack). Дорогая валюта не затрагивается.',
     acMergeFactor: 'Кратность (2–20)',
@@ -159,9 +159,9 @@ const LOOT_UI_I18N = {
     acUseBalance: 'Учитывать изменённые веса дропа',
     acStrictOpt: ['S0 · Показывать всё', 'S1 · Мягкий', 'S2 · Обычный', 'S3 · Строгий', 'S4 · Очень строгий', 'S5 · Убер-строгий', 'S6 · Макс. строгий'],
     acNote: 'Предохранители: при выключении обеих опций поведение полностью ванильное. Рекомендуется оставлять «С уровня зоны» = 68+ для удаления, чтобы в 1–10 актах не удалялась базовая экипировка. НИКОГДА не удаляются (даже на S6): выброшенные игроком предметы, квестовые предметы и контракты, золото, ключи лабиринта/лиг, 6-линк, зеркальные, расколотые, синтезированные, уникальные предметы (если не конвертированы в редкие весами дропа), качественные/прокачанные/особые камни и всё со статусом Show. Дорогая валюта (Chaos, Exalted, Divine, Annul, Regal, Vaal, Mirror, Lock, Fracturing, Sacred и их осколки) никогда не сливается. Если для предмета активно правило Full Stack Drops, слияние его пропускает.',
-    acSaved: 'Настройки анти-клаттера сохранены!',
-    acResetDone: 'Настройки анти-клаттера сброшены в ваниль.',
-    acResetConfirm: 'Сбросить настройки анти-клаттера лута в ваниль?',
+    acSaved: 'Настройки очистки и слияния лута сохранены!',
+    acResetDone: 'Настройки очистки и слияния лута сброшены в ваниль.',
+    acResetConfirm: 'Сбросить настройки очистки и слияния лута в ваниль?',
     siTitle: 'Умное опознавание дропа',
     siHelp: 'Опознаёт на земле только магические и редкие предметы, которые по весам статов лучше экипировки персонажа (по умолчанию выключено).',
     siSave: 'Сохранить опознавание',
@@ -195,7 +195,7 @@ const LOOT_UI_I18N = {
     siW_crit: 'Крит',
     siW_gemLevels: '+ур. камней',
     siW_rarity: 'Редкость (IIR)',
-    siNote: 'Предохранители: при выключении поведение строго ванильное. Предмет не перероллится (меняется только флаг опознанности). Валюта, карты, камни, флаконы, самоцветы, квестовые, уникальные и выброшенные игроком предметы пропускаются, как и предметы, заблокированные весами лута или скрытые активным удалением анти-клаттера. Несовместимые классы (например, 2H при надетом щите или колчан без лука) пропускаются.',
+    siNote: 'Предохранители: при выключении поведение строго ванильное. Предмет не перероллится (меняется только флаг опознанности). Валюта, карты, камни, флаконы, самоцветы, квестовые, уникальные и выброшенные игроком предметы пропускаются, как и предметы, заблокированные весами лута или скрытые активной очисткой и слиянием лута. Несовместимые классы (например, 2H при надетом щите или колчан без лука) пропускаются.',
     siSaved: 'Настройки умного опознавания сохранены!',
     siResetDone: 'Настройки умного опознавания сброшены в ваниль.',
     siResetConfirm: 'Сбросить настройки умного опознавания дропа в ваниль?',
@@ -245,7 +245,7 @@ const LOOT_UI_I18N = {
     fsReset: 'Reset Stacks',
     quickJumpLbl: 'Quick jump:',
     quickJumpStacks: 'Stacks',
-    quickJumpMerge: 'Merging',
+    quickJumpMerge: 'Cleanup & Merging',
     quickJumpIdentify: 'Smart Identify',
     advExceptionsBtn: 'Exceptions',
     advWeightsBtn: 'Edit weights',
@@ -287,10 +287,10 @@ const LOOT_UI_I18N = {
     fsGrpHint_gold: 'Clamped to 1–65,535 (ushort); fixed/random sets the resulting pile',
     fsGrp_azurite: 'Azurite (Delve)',
     fsGrpHint_azurite: 'Delve shard pickup gain (fixed with chance or random min–max)',
-    acTitle: 'Loot Anti-Clutter',
+    acTitle: 'Loot Cleanup & Merging',
     acHelp: 'Less ground clutter and higher FPS: merge small currency into larger stacks and delete filter-hidden drops before spawn (both off by default).',
-    acSave: 'Save Merging',
-    acReset: 'Reset Merging',
+    acSave: 'Save Cleanup',
+    acReset: 'Reset Cleanup',
     acMergeEnabled: 'Merge small currency & scrolls',
     acMergeHelp: 'Buffers units per area and emits one stack at multiple M (EV = 1.0, zero loss or inflation, clamped to MaxStack). High-value currency is never touched.',
     acMergeFactor: 'Merge factor (2–20)',
@@ -304,9 +304,9 @@ const LOOT_UI_I18N = {
     acUseBalance: 'Use modified drop weights',
     acStrictOpt: ['S0 · Show All', 'S1 · Soft', 'S2 · Regular', 'S3 · Strict', 'S4 · Very Strict', 'S5 · Uber Strict', 'S6 · Max Strict'],
     acNote: 'Safety guards: when both options are off, behavior is strictly vanilla. Keep min area level at 68+ for deletion so early Acts 1–10 gear is never removed. NEVER deleted (even at S6): player-dropped items, quest items and quest contracts, gold, labyrinth/league keys, 6-links, mirrored, fractured, synthesised, unique items (unless already converted to rare by drop weights), quality/leveled/special gems, and any item matching Show. High-value currency (Chaos, Exalted, Divine, Annul, Regal, Vaal, Mirror, Lock, Fracturing, Sacred, and their shards) is never merged. Active Full Stack Drops rules take priority and skip merging.',
-    acSaved: 'Loot Anti-Clutter settings saved!',
-    acResetDone: 'Loot Anti-Clutter settings reset to vanilla.',
-    acResetConfirm: 'Reset all Loot Anti-Clutter settings to vanilla?',
+    acSaved: 'Loot Cleanup & Merging settings saved!',
+    acResetDone: 'Loot Cleanup & Merging settings reset to vanilla.',
+    acResetConfirm: 'Reset all Loot Cleanup & Merging settings to vanilla?',
     siTitle: 'Smart Drop Identification',
     siHelp: 'Automatically identifies only magic/rare ground drops that beat the character’s equipped item in the matching slot by stat weights (off by default).',
     siSave: 'Save Smart ID',
@@ -340,7 +340,7 @@ const LOOT_UI_I18N = {
     siW_crit: 'Crit',
     siW_gemLevels: 'Gem Levels',
     siW_rarity: 'Rarity (IIR)',
-    siNote: 'Safety guards: strictly vanilla when disabled. Never rerolls modifiers (only sets the identified flag). Currency, maps, gems, flasks, jewels, quest items, uniques, player-dropped items, loot-blocked items, and drops marked for deletion by anti-clutter are skipped. Incompatible classes (e.g. 2H weapon with a shield or quiver without a bow) are skipped cleanly.',
+    siNote: 'Safety guards: strictly vanilla when disabled. Never rerolls modifiers (only sets the identified flag). Currency, maps, gems, flasks, jewels, quest items, uniques, player-dropped items, loot-blocked items, and drops marked for deletion by Loot Cleanup & Merging are skipped. Incompatible classes (e.g. 2H weapon with a shield or quiver without a bow) are skipped cleanly.',
     siSaved: 'Smart Drop Identification settings saved!',
     siResetDone: 'Smart Drop Identification settings reset to vanilla.',
     siResetConfirm: 'Reset all Smart Drop Identification settings to vanilla?',
@@ -727,10 +727,20 @@ function applyLangLoot() {
         b.title = ltu.resetParam;
         b.setAttribute('aria-label', ltu.resetParam);
       });
+      $(id).querySelectorAll('[data-lrow-over]').forEach(badge => {
+        const inp = $(badge.dataset.lrowOver);
+        const rng = $(id).querySelector(`[data-lrange="${CSS.escape(badge.dataset.lrowOver)}"]`);
+        const v = Number(inp?.value);
+        const max = Number(rng?.max || 5);
+        const over = Number.isFinite(v) && v > max + 1e-6;
+        badge.hidden = !over;
+        badge.textContent = over ? ltu.overRangeBadge(v) : '';
+      });
     }
     renderLootQuickDangerChips();
     renderLootDangerMods();
     renderTierPresets();
+    updateTierHighlights();
     renderTierPreview();
     renderLootCalculator();
     updateLootCardBadges();
@@ -1319,13 +1329,13 @@ function wireMultFieldGroup(container) {
       const rst = container.querySelector(`[data-lrow-reset="${CSS.escape(inp.id)}"]`);
       if (rst) rst.hidden = !isMod;
       const rng = container.querySelector(`[data-lrange="${CSS.escape(inp.id)}"]`);
-      if (rng && Number.isFinite(v)) {
+      const overBadge = container.querySelector(`[data-lrow-over="${CSS.escape(inp.id)}"]`);
+      if (rng) {
         const min = Number(rng.min || 0);
         const max = Number(rng.max || 5);
-        const over = v > max + 1e-6;
-        rng.value = String(Math.max(min, Math.min(max, v)));
+        const over = Number.isFinite(v) && v > max + 1e-6;
+        if (Number.isFinite(v)) rng.value = String(Math.max(min, Math.min(max, v)));
         rng.classList.toggle('is-over-max', over);
-        const overBadge = container.querySelector(`[data-lrow-over="${CSS.escape(inp.id)}"]`);
         if (overBadge) {
           overBadge.hidden = !over;
           overBadge.textContent = over ? LTU().overRangeBadge(v) : '';
@@ -1689,13 +1699,13 @@ function updateTierHighlights() {
     if (isMod) modCount++;
     $(cardId)?.classList.toggle('is-modified', isMod);
     const rng = document.querySelector(`[data-tier-range="${multId}"]`);
-    if (rng && !isNaN(v)) {
+    const overBadge = document.querySelector(`[data-tier-over="${multId}"]`);
+    if (rng) {
       const min = Number(rng.min || 0);
       const max = Number(rng.max || 10);
-      const over = v > max + 1e-6;
-      rng.value = String(Math.max(min, Math.min(max, v)));
+      const over = Number.isFinite(v) && v > max + 1e-6;
+      if (Number.isFinite(v)) rng.value = String(Math.max(min, Math.min(max, v)));
       rng.classList.toggle('is-over-max', over);
-      const overBadge = document.querySelector(`[data-tier-over="${multId}"]`);
       if (overBadge) {
         overBadge.hidden = !over;
         overBadge.textContent = over ? LTU().overRangeBadge(v) : '';

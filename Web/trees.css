@@ -3,18 +3,32 @@
   --tree-asc: rgb(211 172 112);
   --tree-wild: rgb(110 193 151);
   --tree-blood: rgb(215 112 130);
-  --tree-str: rgb(199 96 88);
-  --tree-dex: rgb(106 176 117);
-  --tree-int: rgb(98 152 213);
-  --tree-life: rgb(208 91 106);
-  --tree-mana: rgb(102 165 225);
+  --tree-str: rgb(206 94 82);
+  --tree-dex: rgb(92 184 118);
+  --tree-int: rgb(88 148 220);
+  --tree-life: rgb(214 78 96);
+  --tree-mana: rgb(74 142 232);
+  --tree-es: rgb(118 208 232);
+  --tree-armour: rgb(198 118 82);
+  --tree-evasion: rgb(86 196 128);
+  --tree-resist: rgb(186 154 108);
   --tree-defence: rgb(125 170 157);
-  --tree-fire: rgb(218 140 69);
-  --tree-cold: rgb(145 213 230);
-  --tree-lightning: rgb(135 144 238);
-  --tree-chaos: rgb(178 128 211);
-  --tree-minion: rgb(78 188 166);
-  --tree-physical: rgb(194 139 94);
+  --tree-fire: rgb(228 116 62);
+  --tree-cold: rgb(122 204 236);
+  --tree-lightning: rgb(226 196 86);
+  --tree-elemental: rgb(222 152 84);
+  --tree-chaos: rgb(164 106 198);
+  --tree-bleed: rgb(188 76 102);
+  --tree-physical: rgb(168 180 198);
+  --tree-attack: rgb(192 152 114);
+  --tree-crit: rgb(226 182 96);
+  --tree-spell: rgb(122 134 226);
+  --tree-minion: rgb(74 196 174);
+  --tree-totem: rgb(204 148 86);
+  --tree-trap: rgb(122 192 146);
+  --tree-flask: rgb(138 198 92);
+  --tree-charge: rgb(198 122 188);
+  --tree-cluster: rgb(184 196 226);
   --tree-socket: rgb(212 233 249);
   --tree-mastery: rgb(149 147 233);
   --tree-portal: rgb(79 223 190);
@@ -145,6 +159,7 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
 }
 .tree-key .key-mastery::before { border-color: var(--tree-mastery); background: var(--tree-mastery); }
 .tree-key .key-jewel::before { border: 3px double var(--tree-socket); border-radius: 0; }
+.tree-key .key-womb::before { border: 2px solid var(--tree-breach); background: color-mix(in srgb, var(--tree-breach) 42%, var(--surface-0)); box-shadow: 0 0 6px var(--tree-breach); transform: rotate(45deg); border-radius: 2px; }
 .tree-key .key-gate::before { border: 2px solid var(--tree-portal); border-radius: 0; transform: rotate(45deg); }
 .tree-key .key-modified::before { border: 2px solid var(--tree-modified); }
 .tree-key .key-zero::before { border: 2px dashed var(--danger-hi); }

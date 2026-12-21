@@ -2085,9 +2085,9 @@ internal static class StudioChecks
         Check(ruLootSec is not null && ruLootSec.Entries.Count == 2
             && enLootSec is not null && enLootSec.Entries.Count == 2
             && enLootSec.Entries.All(e => !(e.Label + e.Entity + e.After).Any(ch => ch is >= '\u0400' and <= '\u04FF'))
-            && ruLootSec.Entries.Any(e => e.Entity.Contains("Анти-клаттер", StringComparison.OrdinalIgnoreCase))
-            && enLootSec.Entries.Any(e => e.Entity.Contains("Loot Anti-Clutter", StringComparison.OrdinalIgnoreCase)),
-            "PatchNotes emit localized RU/EN Anti-Clutter entries with zero Cyrillic in EN");
+            && ruLootSec.Entries.Any(e => e.Entity.Contains("Очистка и слияние лута", StringComparison.OrdinalIgnoreCase))
+            && enLootSec.Entries.Any(e => e.Entity.Contains("Loot Cleanup & Merging", StringComparison.OrdinalIgnoreCase)),
+            "PatchNotes emit localized RU/EN Loot Cleanup & Merging entries with zero Cyrillic in EN");
 
         var compatOff = ModCompatibilityRegistry.Evaluate(["fullstackdrops"], StudioSubsystemState.FromSnapshot(neutralSnap));
         var compatDelOnly = ModCompatibilityRegistry.Evaluate(["fullstackdrops"], StudioSubsystemState.FromSnapshot(

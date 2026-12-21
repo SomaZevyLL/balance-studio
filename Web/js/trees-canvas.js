@@ -10,7 +10,10 @@ const TREE_I18N = {
     powerNote: 'Множитель пропускает переключатели, блокировки и узлы с ручной правкой.',
     limits: 'Пределы ядра', chances: 'мутация / валюта', sockets: 'гнёзда',
     rewardNote: '0 отключает лимит. Аффиксы ограничены базой предмета. Foulborn −1 оставляет исходный шанс, 0 отключает мутации.',
-    semantic: 'Цвета категорий', socket: 'Гнездо', gate: 'Врата',
+    semantic: 'Цвета категорий', socket: 'Гнездо', gate: 'Врата', womb: 'Корень',
+    breachStartNote: 'Корневой узел ветки Дерева Генезиса. Соединяется с фиолетовым сокетом (Womb) и задаёт основание ветки.',
+    breachWombNote: 'Фиолетовый сокет ветки (Womb) Дерева Генезиса. В игре сюда помещается Wombgift. Изменяются очки ветки и 98 пассивных узлов.',
+    breachOptionNote: 'Бесплатный вариант выбора (MultipleChoiceOption) вокруг ключевого узла ветки. Показан для цельной карты дерева; редактируются 98 платных узлов.',
     overlay: 'Персонаж', off: 'Нет', overlap: 'Только затронутые у этого персонажа', build: 'Билд',
     export: 'Экспорт JSON', small: 'Малый', notable: 'Значимый', keystone: 'Ключевой', emblem: 'Мастерство',
     keys: '/ — поиск · F — вписать · [ ] — результаты · Esc — снять выбор',
@@ -34,7 +37,10 @@ const TREE_I18N = {
     powerNote: 'Scaling skips enablers, lockouts and manually edited nodes.',
     limits: 'Server limits', chances: 'mutation / currency', sockets: 'sockets',
     rewardNote: '0 disables the limit. Affixes depend on the base. Foulborn −1 keeps the original chance, 0 disables mutations.',
-    semantic: 'Semantic Colors', socket: 'Jewel Socket', gate: 'Gateway',
+    semantic: 'Semantic Colors', socket: 'Jewel Socket', gate: 'Gateway', womb: 'Root',
+    breachStartNote: 'Root anchor for this Genesis Tree branch. Connects directly into its purple Womb socket.',
+    breachWombNote: 'Purple Genesis Tree Womb socket. Holds the matching Wombgift in-game. Tune branch points and the 98 passive nodes.',
+    breachOptionNote: 'Free multiple-choice option petal around a branch choice notable. Shown for full tree fidelity; edit the 98 point-costing nodes.',
     overlay: 'Character Overlay', off: 'None', overlap: 'Only modified nodes in this build', build: 'Build',
     export: 'Export JSON', small: 'Small', notable: 'Notable', keystone: 'Keystone', emblem: 'Mastery',
     keys: '/ Search · F Fit · [ ] Results · Esc Clear selection',
@@ -55,8 +61,17 @@ const mountTrees = (() => {
   const graphs = new Map();
   const cell = 240;
   const radii = { normal: 15, notable: 27, keystone: 43, mastery: 29, jewel: 25,
-    classStart: 34, ascendancyStart: 33 };
-  const minimum = { normal: 1, notable: 2.2, keystone: 4.6, mastery: 2, jewel: 2, classStart: 3, ascendancyStart: 3 };
+    classStart: 34, ascendancyStart: 33, breachStart: 38, breachWomb: 58, breachOption: 16 };
+  const minimum = { normal: 1, notable: 2.2, keystone: 4.6, mastery: 2, jewel: 2,
+    classStart: 3, ascendancyStart: 3, breachStart: 5.5, breachWomb: 9, breachOption: 3 };
+  const breachMinimum = { normal: 3.4, notable: 5.2, breachStart: 6, breachWomb: 10, breachOption: 3.2 };
+  const breachAnchors = [
+    { x: -1240, y: -2370 }, // 0 Equipment (top-left canopy)
+    { x: 980, y: 155 },     // 1 Currency (bottom-right)
+    { x: 1280, y: -2150 },  // 2 Uniques (top-right canopy)
+    { x: -1330, y: 735 }    // 3 Misc (bottom-left root)
+  ];
+  const breachTones = ['steel', 'blight', 'breach', 'harvest'];
   const circle = 2 * Math.PI;
   const title = n => n.name || n.id || '#' + n.graphId;
   const statText = s => s.text || s.statId.replaceAll('_', ' ') + ' ' + (s.value ?? '…');
@@ -133,13 +148,32 @@ const mountTrees = (() => {
   const starts = { Marauder: ['str'], Ranger: ['dex'], Witch: ['int'], Duelist: ['str', 'dex'],
     Templar: ['str', 'int'], Shadow: ['dex', 'int'], Scion: ['str', 'dex', 'int'] };
   const categories = [
-    [/minion|totem|golem|spectre|zombie/i, 'minion'],
-    [/energy shield|mana|reserv/i, 'mana'],
-    [/\blife\b|regen|leech|recovery/i, 'life'],
-    [/armour|evasion|block|suppress|resist|fortif|defen/i, 'defence'],
-    [/\bfire\b|burning|ignite/i, 'fire'], [/cold|chill|freeze/i, 'cold'],
-    [/lightning|shock/i, 'lightning'], [/chaos|poison|wither/i, 'chaos'],
-    [/crit|physical|impale|bleed/i, 'physical']
+    [/\b(minion|spectre|zombie|golem|skeleton|raging spirit|summon|offering)\b/i, 'minion'],
+    [/\b(totem|totems|brand|brands|ballista)\b/i, 'totem'],
+    [/\b(trap|traps|mine|mines|detonat|saboteur)\b/i, 'trap'],
+    [/\b(flask|flasks|tincture|tinctures)\b/i, 'flask'],
+    [/(frenzy charge|power charge|endurance charge|charges? gained|maximum.*charge|charge duration)/i, 'charge'],
+    [/(energy shield|\bward\b|es recharge|recharge rate)/i, 'es'],
+    [/(\bmana\b|reserv|arcane surge|mana cost)/i, 'mana'],
+    [/(\blife\b|life regeneration|regeneration rate|life leech|recovery rate|recoup)/i, 'life'],
+    [/(bleed|bleeding|impale|corrupting blood|rupture)/i, 'bleed'],
+    [/(chaos|poison|wither|blight|bane|contagion|despair)/i, 'chaos'],
+    [/(\bfire\b|burn|burning|ignite|scorch|molten|\bash\b|pyre)/i, 'fire'],
+    [/(\bcold\b|chill|freeze|brittle|frost|\bice\b|shatter)/i, 'cold'],
+    [/(lightning|shock|\bsap\b|electrocut|storm|tempest)/i, 'lightning'],
+    [/(critical|\bcrit\b)/i, 'crit'],
+    [/(armour|physical damage reduction|block|fortif|shield defen|guard skill|stun threshold|stun avoidance)/i, 'armour'],
+    [/(evasion|suppression|suppress|movement velocity|movement speed|phasing|elusive|blind|dodge|attack speed)/i, 'evasion'],
+    [/(all elements|resist)/i, 'resist'],
+    [/(\belemental\b|penetration|prismatic|exposure)/i, 'elemental'],
+    [/(cast speed|\bspell\b|spells|arcane|channeling|curse|\bhex\b|\bmark\b|marked|\baura\b|non-curse|area of effect)/i, 'spell'],
+    [/(physical|melee|axe|sword|mace|claw|dagger|staff|stave|two handed|one handed|slam|strike|retaliation|warcry|rage|knockback)/i, 'physical'],
+    [/(bow|arrow|quiver|projectile|accuracy|attack|dual wield|wand|weapon|damage over time|ailment|duration|banner|stance|link|leech)/i, 'attack'],
+    [/(wisp|wildwood)/i, 'wild'],
+    [/(bloodline)/i, 'blood'],
+    [/(strength|all attributes)/i, 'str'],
+    [/(dexterity)/i, 'dex'],
+    [/(intelligence)/i, 'int']
   ];
   const mechanics = [
     [/anarchy|rogue exile/i, 'physical', 'Rogue Exiles', 'Изгнанники'],
@@ -178,10 +212,10 @@ const mountTrees = (() => {
   const statIds = n => n.vanillaStats.map(s => s.statId.replaceAll('_', ' ')).join(' ');
 
   function characterTone(n) {
+    if (n.kind === 'jewel') return n.isExpansion ? 'cluster' : 'socket';
     if (n.kind === 'normal' && n.vanillaStats.length === 1 && n.vanillaStats[0].value === 10)
-      return attributes[n.name];
-    if (n.kind !== 'notable' && n.kind !== 'mastery') return;
-    return (classify(categories, n.name) || classify(categories, statIds(n)))?.[1];
+      return attributes[n.name] || classify(categories, statIds(n))?.[1];
+    return (classify(categories, statIds(n)) || classify(categories, n.name))?.[1];
   }
 
   function atlasClusters(data, nodes, groups, branches) {
@@ -225,40 +259,39 @@ const mountTrees = (() => {
   }
 
 
-  // Translate whole branches together with their orbit centers. The two largest occupy the upper row.
-  function layoutBreach(data, nodes, groups, branches) {
-    const gap = 360;
-    const parts = data.breachBranches.map(({ index }) => {
-      const members = nodes.filter(n => n.breachBranch === index);
-      return { members, box: bounds(members), tone: ['steel', 'blight', 'breach', 'harvest'][index] };
-    });
-    let top = 0, width = 0;
-    for (const row of [[0, 2], [1, 3]]) {
-      const height = Math.max(...row.map(i => parts[i].box.h));
-      const span = row.reduce((sum, i) => sum + parts[i].box.w, gap);
-      width = Math.max(width, span);
-      let left = -span / 2;
-      for (const key of row) {
-        const { members, box, tone } = parts[key];
-        const x = left + box.w/2, y = top + height/2;
-        const dx = x - box.x, dy = y - box.y;
-        for (const g of new Set(members.map(n => groups.get(n.groupId)))) { g.x += dx; g.y += dy; }
-        for (const n of members) { n.x += dx; n.y += dy; n.tone = tone; }
-        branches[key] = { type: 'breachBranches', key, tone, box: { ...box, x, y },
-          slot: { w: box.w, frameHeight: box.h } };
-        left += box.w + gap;
-      }
-      top += height + gap;
+  // Use authentic Genesis Tree coordinates from client.db (0 crossings, 4 root->womb trunks).
+  function layoutBreach(data, nodes, scaffold, branches) {
+    const all = [...nodes, ...scaffold];
+    for (const { index } of data.breachBranches) {
+      const members = all.filter(n => n.breachBranch === index);
+      const tone = breachTones[index];
+      for (const n of members) n.tone = tone;
+      const anchor = breachAnchors[index] || bounds(members);
+      branches[index] = {
+        type: 'breachBranches',
+        key: index,
+        tone,
+        anchor,
+        box: bounds(members),
+        womb: scaffold.find(n => n.breachBranch === index && n.kind === 'breachWomb') || null,
+        start: scaffold.find(n => n.breachBranch === index && n.kind === 'breachStart') || null
+      };
     }
-    return { x: 0, y: (top - gap)/2, w: width, h: top };
+    const padPts = breachAnchors.flatMap(p => [
+      { x: p.x - 280, y: p.y - 130 },
+      { x: p.x + 280, y: p.y + 130 }
+    ]);
+    const raw = bounds([...all, ...padPts]);
+    return { x: raw.x, y: raw.y, w: raw.w - 40, h: raw.h - 40 };
   }
 
   function prepare(data) {
-    const grid = new Map(), byId = new Map(), effects = new Map(), byHash = new Map();
+    const grid = new Map(), scaffoldGrid = new Map(), byId = new Map(), scaffoldById = new Map(), effects = new Map(), byHash = new Map();
     const groups = new Map(data.groups.map(g => [g.groupId, g]));
     // Mastery centers also carry isJustIcon, but own selectable effects.
     const nodes = [];
     const decorations = [];
+    const scaffold = (data.breachScaffoldNodes || []).map(n => ({ ...n, scaffold: true, effects: [] }));
     for (const n of data.nodes) {
       const hidden = n.isProxy || (n.isJustIcon && !(n.kind === 'mastery' && n.masteryGroup != null));
       if (hidden) {
@@ -269,7 +302,7 @@ const mountTrees = (() => {
     const branches = [];
     const atlas = data.tree === 'atlas';
     const breach = data.tree === 'breach';
-    const box = breach ? layoutBreach(data, nodes, groups, branches) : atlas ? bounds(nodes) : layoutIslands(data, nodes, groups, branches);
+    const box = breach ? layoutBreach(data, nodes, scaffold, branches) : atlas ? bounds(nodes) : layoutIslands(data, nodes, groups, branches);
     const clusters = atlas ? atlasClusters(data, nodes, groups, branches) : [];
     for (const e of data.masteryEffects) for (const id of e.groupIds) {
       if (!effects.has(id)) effects.set(id, []);
@@ -284,7 +317,22 @@ const mountTrees = (() => {
       if (!grid.has(key)) grid.set(key, []);
       grid.get(key).push(n);
     }
+    for (const n of scaffold) {
+      scaffoldById.set(n.graphId, n);
+      const key = cellKey(Math.floor(n.x / cell), Math.floor(n.y / cell));
+      if (!scaffoldGrid.has(key)) scaffoldGrid.set(key, []);
+      scaffoldGrid.get(key).push(n);
+    }
     const paths = new Path2D(), edges = [], gates = [];
+    const branchPaths = breach ? breachTones.map(() => new Path2D()) : null;
+    const trunkPaths = breach ? new Path2D() : null;
+    const petalPaths = breach ? new Path2D() : null;
+    const tonePaths = !atlas && !breach ? new Map() : null;
+    const addToneEdge = (tone, path) => {
+      if (!tonePaths.has(tone)) tonePaths.set(tone, new Path2D());
+      tonePaths.get(tone).addPath(path);
+    };
+    const allEdges = [];
     for (const [from, to] of data.edges) {
       const a = byId.get(from), b = byId.get(to);
       if (!a || !b) continue;
@@ -298,7 +346,30 @@ const mountTrees = (() => {
         path.arc(g.x, g.y, data.orbitRadii[a.orbit], start, start + delta, delta < 0);
       } else path.lineTo(b.x, b.y);
       paths.addPath(path);
-      edges.push({ a, b, path });
+      if (breach && a.breachBranch != null) branchPaths[a.breachBranch].addPath(path);
+      if (tonePaths && a.tone && a.tone === b.tone && a.kind !== 'classStart' && b.kind !== 'classStart')
+        addToneEdge(a.tone, path);
+      const edge = { a, b, path };
+      edges.push(edge);
+      allEdges.push(edge);
+    }
+    if (breach) {
+      for (const [from, to] of data.breachScaffoldEdges || []) {
+        const a = byId.get(from) || scaffoldById.get(from);
+        const b = byId.get(to) || scaffoldById.get(to);
+        if (!a || !b) continue;
+        const path = new Path2D();
+        path.moveTo(a.x, a.y);
+        path.lineTo(b.x, b.y);
+        const isTrunk = (a.kind === 'breachStart' && b.kind === 'breachWomb') || (b.kind === 'breachStart' && a.kind === 'breachWomb');
+        const isPetal = a.kind === 'breachOption' || b.kind === 'breachOption';
+        if (isTrunk) trunkPaths.addPath(path);
+        else if (isPetal) petalPaths.addPath(path);
+        else paths.addPath(path);
+        const br = a.kind === 'breachWomb' ? a.breachBranch : b.kind === 'breachWomb' ? b.breachBranch : (a.breachBranch ?? b.breachBranch);
+        if (!isPetal && br != null) branchPaths[br].addPath(path);
+        allEdges.push({ a, b, path });
+      }
     }
     for (const [from, to] of data.gates) {
       const a = byId.get(from), b = byId.get(to);
@@ -306,7 +377,11 @@ const mountTrees = (() => {
     }
     for (const n of decorations) byId.set(n.graphId, n);
     nodes.sort((a, b) => radii[a.kind] - radii[b.kind]);
-    return { nodes, decorations, grid, paths, edges, gates, byId, byHash, branches, clusters, labels: data.labels, box };
+    scaffold.sort((a, b) => radii[a.kind] - radii[b.kind]);
+    return {
+      nodes, scaffold, decorations, grid, scaffoldGrid, paths, branchPaths, trunkPaths, petalPaths, tonePaths,
+      edges, allEdges, gates, byId, scaffoldById, byHash, branches, clusters, labels: data.labels, box, breach
+    };
   }
 
   async function loadGraph(tree, request, signal) {
@@ -334,26 +409,30 @@ const mountTrees = (() => {
     const gold = color('accent-hi'), blue = color('info'), red = color('danger-hi');
     const ink = color('surface-0'), line = color('border-hi'), pale = color('muted'), white = color('text');
     const modified = color('tree-modified'), bright = color('poe-rare'), surface = color('surface-2');
+    const breachPurple = color('tree-breach');
     const palette = new Map();
     function tint(key) {
       if (!palette.has(key)) palette.set(key, color('tree-' + key));
       return palette.get(key);
     }
     let allocated = new Set(), activePath = new Path2D(), mutedPath = new Path2D();
-    let width, height, ratio, graph, camera, flight, frame, drag, hovered, selected;
+    let width, height, ratio, graph, camera, flight, frame, drag, hovered, selected, fitted = true;
     let changed = new Map(), matches = null;
+    const dockHeight = () => Math.max(...[...canvas.parentElement.querySelectorAll('.tree-key,.tree-zoom')].map(el => el.offsetHeight)) + 16;
     const fit = box => {
       // Leave the entire bottom row clear even when the legend wraps.
-      const dock = Math.max(...[...canvas.parentElement.querySelectorAll('.tree-key,.tree-zoom')].map(el => el.offsetHeight)) + 16;
-      const top = graph?.branches[0]?.type === 'breachBranches' ? 22 : 56;
-      const z = Math.min(.65, Math.max(1, width - 32) / box.w, Math.max(1, height - top - dock) / box.h);
+      const dock = dockHeight();
+      const top = graph?.breach ? 24 : 56;
+      const z = Math.min(.65, Math.max(1, width - 36) / box.w, Math.max(1, height - top - dock) / box.h);
       return { x: box.x, y: box.y + (dock - top) / (2*z), z };
     };
     function radius(n) {
       if (n.isAtlasWormhole) return Math.max(3.5, 29 * camera.z);
+      if (graph?.breach && breachMinimum[n.kind]) return Math.max(breachMinimum[n.kind], radii[n.kind] * camera.z);
       const min = n.ascendancyKey != null || n.descendancyKey != null
         ? Math.min(minimum[n.kind], 100 * camera.z) : minimum[n.kind];
-      return Math.max(min, radii[n.kind] * camera.z);
+      const base = n.kind === 'normal' && semantic && !graph?.clusters.length && !graph?.breach ? Math.max(1.8, min) : min;
+      return Math.max(base, radii[n.kind] * camera.z);
     }
     function invalidate() {
       if (!frame && graph && !signal.aborted) frame = requestAnimationFrame(draw);
@@ -384,25 +463,47 @@ const mountTrees = (() => {
       const active = allocated.has(n.graphId);
       const core = semantic && n.tone && tint(n.tone);
       const attrs = semantic && k === 'classStart' && starts[n.name];
-      let stroke = n.isAtlasWormhole ? tint('portal') : k === 'jewel' ? tint('socket') :
-        k === 'mastery' ? tint('mastery') : k === 'normal' ? core || pale : k === 'keystone' ? bright : gold;
+      const isNegativeOption = k === 'breachOption' && n.vanillaStats.some(s => s.value < 0);
+      let stroke = n.isAtlasWormhole ? tint('portal')
+        : k === 'breachWomb' || k === 'breachStart' ? breachPurple
+        : k === 'breachOption' ? (isNegativeOption ? red : core || gold)
+        : k === 'jewel' ? (core || tint('socket'))
+        : k === 'mastery' ? (core || tint('mastery'))
+        : k === 'normal' ? (core || pale)
+        : k === 'keystone' ? bright
+        : (core || gold);
       if (attrs) {
         stroke = ctx.createLinearGradient(x-r, y, x+r, y);
         attrs.forEach((attr, i) => stroke.addColorStop(i / Math.max(1, attrs.length-1), tint(attr)));
       }
-      ctx.globalAlpha = matches && !match && n !== selected && n !== hovered ? .18 : n.isExpansion && k !== 'jewel' ? .55 : 1;
-      if (k === 'keystone') glow(x, y, r*2.2, gold, .85);
-      else if (k === 'mastery' || n.isAtlasWormhole) glow(x, y, r*1.7, stroke, .38);
-      const weight = Math.max(1, Math.min(3, r / 6));
+      const dimmed = matches && !match && n !== selected && n !== hovered;
+      ctx.globalAlpha = dimmed ? .18 : k === 'breachOption' ? .9 : n.isExpansion && k !== 'jewel' ? .62 : 1;
+      if (k === 'breachWomb') glow(x, y, r * 2.6, breachPurple, .78);
+      else if (k === 'breachStart') glow(x, y, r * 2.1, breachPurple, .6);
+      else if (k === 'keystone') glow(x, y, r * 2.2, core || gold, .78);
+      else if (k === 'mastery' || n.isAtlasWormhole) glow(x, y, r * 1.7, stroke, .42);
+      else if (k === 'notable' && core && r >= 4) glow(x, y, r * 1.65, core, .26);
+      const weight = k === 'breachWomb' ? Math.max(1.8, Math.min(3.2, r / 4.5)) : Math.max(1, Math.min(3, r / 6));
       ctx.lineWidth = weight;
       ctx.strokeStyle = stroke;
-      ctx.fillStyle = n.isAtlasWormhole ? surface : k === 'normal' ? core || (r < 2 ? pale : ink) : ink;
+      ctx.fillStyle = n.isAtlasWormhole ? surface
+        : k === 'breachWomb' ? ink
+        : k === 'breachStart' ? ink
+        : k === 'breachOption' ? ink
+        : k === 'normal' ? (core || (r < 2 ? pale : ink))
+        : ink;
       ctx.beginPath();
-      if (n.isAtlasWormhole) {
+      if (n.isAtlasWormhole || k === 'breachOption') {
         ctx.moveTo(x, y-r);
         ctx.lineTo(x+r, y);
         ctx.lineTo(x, y+r);
         ctx.lineTo(x-r, y);
+        ctx.closePath();
+      } else if (k === 'breachWomb') {
+        for (let i = 0; i < 8; ++i) {
+          const angle = circle * i / 8 - Math.PI / 8;
+          ctx.lineTo(x + Math.cos(angle) * r, y + Math.sin(angle) * r);
+        }
         ctx.closePath();
       } else if (k === 'jewel') ctx.rect(x-r*.8, y-r*.8, r*1.6, r*1.6);
       else if (k === 'keystone') {
@@ -413,17 +514,43 @@ const mountTrees = (() => {
         ctx.closePath();
       } else ctx.arc(x, y, r, 0, circle);
       ctx.fill();
-      if (k === 'keystone' || k === 'notable' && r >= 3) {
-        ctx.shadowColor = stroke;
-        ctx.shadowBlur = k === 'keystone' ? 14 : 5;
+      if (k === 'keystone' || k === 'breachWomb' || k === 'breachStart' || k === 'notable' && r >= 3) {
+        ctx.shadowColor = k === 'breachWomb' || k === 'breachStart' ? breachPurple : stroke;
+        ctx.shadowBlur = k === 'keystone' || k === 'breachWomb' ? 14 : k === 'breachStart' ? 9 : 5;
+      }
+      if (k === 'normal' && core && r >= 2.6) {
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1;
       }
       ctx.stroke();
       ctx.shadowBlur = 0;
       if (n.isAtlasWormhole) ring(x, y, r*.46, stroke, weight);
-      else if (k === 'keystone' || start) {
-        ring(x, y, r*.66, stroke, weight);
+      else if (k === 'breachWomb') {
+        ring(x, y, r*.7, core || breachPurple, Math.max(1.2, weight * .85));
+        ctx.beginPath();
+        const dr = r * .42;
+        ctx.moveTo(x, y - dr);
+        ctx.lineTo(x + dr, y);
+        ctx.lineTo(x, y + dr);
+        ctx.lineTo(x - dr, y);
+        ctx.closePath();
+        ctx.fillStyle = core || breachPurple;
+        ctx.fill();
+      } else if (k === 'breachStart') {
+        ring(x, y, r*.62, core || breachPurple, Math.max(1, weight * .7));
+        ctx.beginPath();
+        ctx.arc(x, y, r*.36, 0, circle);
+        ctx.fillStyle = breachPurple;
+        ctx.fill();
+      } else if (k === 'breachOption') {
         ctx.beginPath();
         ctx.arc(x, y, r*.42, 0, circle);
+        ctx.fillStyle = isNegativeOption ? red : core || gold;
+        ctx.fill();
+      } else if (k === 'keystone' || start) {
+        ring(x, y, r*.66, stroke, weight);
+        ctx.beginPath();
+        ctx.arc(x, y, r*.44, 0, circle);
         ctx.fillStyle = core || stroke;
         ctx.fill();
         if (k === 'classStart' && camera.z > .18) {
@@ -437,15 +564,22 @@ const mountTrees = (() => {
         }
       } else if (k === 'jewel') {
         ctx.strokeRect(x-r*.48, y-r*.48, r*.96, r*.96);
+        if (core && r >= 4) {
+          ctx.fillStyle = core;
+          ctx.globalAlpha *= .35;
+          ctx.fillRect(x-r*.48, y-r*.48, r*.96, r*.96);
+          ctx.globalAlpha = dimmed ? .18 : 1;
+        }
       } else if (k === 'notable' || k === 'mastery') {
         if (core) {
           ctx.fillStyle = core;
           ctx.beginPath();
-          ctx.arc(x, y, r*.66, 0, circle);
+          ctx.arc(x, y, r * (k === 'notable' ? .68 : .62), 0, circle);
           ctx.fill();
+          if (k === 'notable' && r > 4.5) ring(x, y, r * .68, ink, 1);
         } else if (k === 'notable' && r > 4) ring(x, y, r*.57, stroke, weight);
         if (k === 'mastery') {
-          ring(x, y, r*1.2, stroke, .7);
+          ring(x, y, r*1.2, stroke, .75);
           ctx.fillStyle = stroke;
           ctx.beginPath();
           for (let i = 0; i < 8; i++) {
@@ -456,17 +590,20 @@ const mountTrees = (() => {
         }
       }
       if (active) {
+        ring(x, y, r + 2, ink, 4);
         ctx.shadowColor = blue;
         ctx.shadowBlur = 8;
-        ring(x, y, r + 1.5, blue, 2.5);
+        ring(x, y, r + 2, blue, 2.4);
         ctx.shadowBlur = 0;
       }
       if (changed.has(n) && (!matches || match || n === selected || n === hovered)) {
         const zero = changed.get(n);
-        ctx.shadowColor = zero ? red : modified;
+        const edge = zero ? red : modified;
+        ring(x, y, r + 5.5, ink, 4.4);
+        ctx.shadowColor = edge;
         ctx.shadowBlur = 7;
         if (zero) ctx.setLineDash([4, 3]);
-        ring(x, y, r + 5, zero ? red : modified, 2.5);
+        ring(x, y, r + 5.5, edge, 2.6);
         ctx.setLineDash([]);
         ctx.shadowBlur = 0;
         if (zero) {
@@ -476,13 +613,66 @@ const mountTrees = (() => {
           ctx.stroke();
         }
       }
-      if (match) ring(x, y, r + (changed.has(n) ? 8 : 4), white, 1.6);
+      if (match) ring(x, y, r + (changed.has(n) ? 8.5 : 4.5), white, 1.6);
       if (n === selected || n === hovered) {
         ctx.globalAlpha = 1;
-        ring(x, y, r + (match ? 11 : 9), white, n === selected ? 2.5 : 1);
+        if (n === selected) ring(x, y, r + (match ? 11.5 : 9), ink, 4.2);
+        ring(x, y, r + (match ? 11.5 : 9), white, n === selected ? 2.6 : 1.2);
       }
     }
+    function breachLabels() {
+      const z = camera.z, dock = dockHeight();
+      for (const { womb, tone, box } of graph.branches) {
+        const accent = semantic ? tint(tone) : breachPurple;
+        if (womb) {
+          const wx = width/2 + (womb.x - camera.x) * z, wy = height/2 + (womb.y - camera.y) * z;
+          glow(wx, wy, Math.max(44, 240 * z), breachPurple, .22);
+        }
+        const bx = width/2 + (box.x - camera.x) * z, by = height/2 + (box.y - camera.y) * z;
+        glow(bx, by, Math.max(90, Math.max(box.w, box.h) * .48 * z), accent, .085);
+      }
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const font = Math.min(14, Math.max(11, 86 * z));
+      ctx.font = '600 ' + font + 'px system-ui';
+      const pillH = Math.round(font + 11);
+      for (const { name, anchor, tone, womb } of graph.branches) {
+        const accent = semantic ? tint(tone) : gold;
+        const w = Math.ceil(ctx.measureText(name).width + 20);
+        let cx = width/2 + (anchor.x - camera.x) * z;
+        let cy = height/2 + (anchor.y - camera.y) * z;
+        cx = Math.max(w/2 + 8, Math.min(width - w/2 - 8, cx));
+        cy = Math.max(pillH/2 + 8, Math.min(height - dock - pillH/2 - 4, cy));
+        if (womb) {
+          const wx = width/2 + (womb.x - camera.x) * z, wy = height/2 + (womb.y - camera.y) * z;
+          ctx.strokeStyle = accent;
+          ctx.globalAlpha = .24;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(wx, wy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        ctx.beginPath();
+        ctx.roundRect(cx - w/2, cy - pillH/2, w, pillH, pillH/2);
+        ctx.globalAlpha = .92;
+        ctx.fillStyle = ink;
+        ctx.fill();
+        ctx.globalAlpha = .68;
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = accent;
+        ctx.fillText(name, cx, cy, Math.max(1, w - 8));
+      }
+      ctx.restore();
+    }
     function islands() {
+      if (graph.breach) return breachLabels();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       const z = camera.z, font = Math.min(14, 740*z, Math.max(10, 150*z));
@@ -627,8 +817,52 @@ const mountTrees = (() => {
       ctx.scale(camera.z, camera.z);
       ctx.translate(-camera.x, -camera.y);
       ctx.strokeStyle = line;
-      ctx.lineWidth = Math.max(5, 1/camera.z);
-      ctx.stroke(graph.paths);
+      ctx.lineWidth = graph.breach ? Math.max(10, 2/camera.z) : Math.max(5, 1/camera.z);
+      if (graph.breach) {
+        ctx.strokeStyle = breachPurple;
+        ctx.globalAlpha = .28;
+        ctx.lineWidth = Math.max(26, 6/camera.z);
+        ctx.stroke(graph.trunkPaths);
+        ctx.strokeStyle = line;
+        ctx.globalAlpha = .68;
+        ctx.lineWidth = Math.max(7, 1.4/camera.z);
+        ctx.stroke(graph.petalPaths);
+        ctx.lineWidth = Math.max(11, 2.2/camera.z);
+        ctx.stroke(graph.paths);
+        if (semantic) {
+          ctx.globalAlpha = .7;
+          ctx.lineWidth = Math.max(9, 1.8/camera.z);
+          graph.branchPaths.forEach((p, i) => {
+            ctx.strokeStyle = tint(breachTones[i]);
+            ctx.stroke(p);
+          });
+        }
+        ctx.strokeStyle = breachPurple;
+        ctx.globalAlpha = .95;
+        ctx.lineWidth = Math.max(13, 2.8/camera.z);
+        ctx.stroke(graph.trunkPaths);
+        ctx.globalAlpha = 1;
+      } else {
+        ctx.stroke(graph.paths);
+        if (semantic && graph.tonePaths) {
+          ctx.globalAlpha = .42;
+          ctx.lineWidth = Math.max(7, 1.4/camera.z);
+          for (const [tone, p] of graph.tonePaths) {
+            ctx.strokeStyle = tint(tone);
+            ctx.stroke(p);
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+      if (selected || hovered) {
+        const focusNode = hovered || selected;
+        ctx.strokeStyle = white;
+        ctx.globalAlpha = .72;
+        ctx.lineWidth = Math.max(10, 2/camera.z);
+        for (const e of graph.allEdges)
+          if (e.a === focusNode || e.b === focusNode) ctx.stroke(e.path);
+        ctx.globalAlpha = 1;
+      }
       ctx.strokeStyle = gold;
       ctx.lineWidth = Math.max(8, 2/camera.z);
       ctx.globalAlpha = .1;
@@ -647,6 +881,7 @@ const mountTrees = (() => {
       }
       ctx.restore();
       if (labels) drawAtlasLabels(labels);
+      for (const n of graph.scaffold) if (n !== selected && n !== hovered) node(n);
       for (const n of graph.nodes) if (n !== selected && n !== hovered) node(n);
       if (selected) node(selected);
       if (hovered && hovered !== selected) node(hovered);
@@ -658,7 +893,7 @@ const mountTrees = (() => {
       ratio = window.devicePixelRatio || 1;
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
-      if (graph && (!camera || graph.branches[0]?.type === 'breachBranches' && !selected && !flight)) camera = fit(graph.box);
+      if (graph && (!camera || graph.breach && fitted && !selected && !flight)) camera = fit(graph.box);
       invalidate();
     }
     const observer = new ResizeObserver(resize);
@@ -670,27 +905,39 @@ const mountTrees = (() => {
       cancelAnimationFrame(frame);
     }, { once: true });
 
+    function canvasPoint(e) {
+      const r = canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
     function hit(px, py) {
+      if (!graph || !camera || !width || !height) return null;
       const x = camera.x + (px-width/2)/camera.z, y = camera.y + (py-height/2)/camera.z;
       let nearest = null, best = Infinity;
-      const reach = Math.max(56, 7/camera.z);
-      for (let i = Math.floor((x-reach)/cell); i <= Math.floor((x+reach)/cell); i++)
-        for (let j = Math.floor((y-reach)/cell); j <= Math.floor((y+reach)/cell); j++)
-          for (const n of graph.grid.get(cellKey(i, j)) || []) {
-            const distance = Math.hypot(x-n.x, y-n.y) * camera.z;
-            if (distance < best && distance <= Math.max(6, radius(n)+2)) {
-              best = distance;
-              nearest = n;
+      const reach = Math.max(80, 16/camera.z);
+      const minCellX = Math.floor((x-reach)/cell), maxCellX = Math.floor((x+reach)/cell);
+      const minCellY = Math.floor((y-reach)/cell), maxCellY = Math.floor((y+reach)/cell);
+      const probe = (grid, tieBias = 0) => {
+        for (let i = minCellX; i <= maxCellX; i++)
+          for (let j = minCellY; j <= maxCellY; j++)
+            for (const n of grid.get(cellKey(i, j)) || []) {
+              const distance = Math.hypot(x-n.x, y-n.y) * camera.z;
+              const limit = Math.max(11, radius(n)+5);
+              if (distance <= limit && distance + tieBias < best) {
+                best = distance + tieBias;
+                nearest = n;
+              }
             }
-          }
+      };
+      probe(graph.grid, 0);
+      if (graph.scaffoldGrid.size) probe(graph.scaffoldGrid, 0.5);
       return nearest;
     }
-    function hover(n, e) {
+    function hover(n, pt) {
       if (hovered !== n) {
         hovered = n;
         invalidate();
       }
-      tooltip(n, e);
+      tooltip(n, pt);
     }
     function fly(to) {
       hover(null);
@@ -702,6 +949,7 @@ const mountTrees = (() => {
     }
     function zoom(factor, x = width/2, y = height/2) {
       if (!graph) return;
+      fitted = false;
       flight = null;
       hover(null);
       const z = Math.max(fit(graph.box).z*.75, Math.min(1.6, camera.z * factor));
@@ -712,20 +960,25 @@ const mountTrees = (() => {
     }
     canvas.onwheel = e => {
       e.preventDefault();
-      zoom(Math.exp(-e.deltaY * .0016), e.offsetX, e.offsetY);
+      const pt = canvasPoint(e);
+      zoom(Math.exp(-e.deltaY * .0016), pt.x, pt.y);
     };
     canvas.onpointerdown = e => {
       if (!graph || e.button !== 0) return;
       flight = null;
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
       drag = { x: e.clientX, y: e.clientY, start: { ...camera } };
       hover(null);
     };
     canvas.onpointermove = e => {
       if (!graph) return;
-      if (!drag) return hover(hit(e.offsetX, e.offsetY), e);
+      const pt = canvasPoint(e);
+      if (!drag) return hover(hit(pt.x, pt.y), pt);
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (Math.hypot(dx, dy) > 3) drag.moved = true;
+      if (Math.hypot(dx, dy) > 4) {
+        drag.moved = true;
+        fitted = false;
+      }
       camera.x = drag.start.x - dx / camera.z;
       camera.y = drag.start.y - dy / camera.z;
       invalidate();
@@ -733,13 +986,17 @@ const mountTrees = (() => {
     canvas.onpointerleave = () => hover(null);
     canvas.onpointercancel = () => { drag = null; };
     canvas.onpointerup = e => {
-      if (drag && !drag.moved) onSelect(hit(e.offsetX, e.offsetY));
+      if (drag && !drag.moved) {
+        const pt = canvasPoint(e);
+        onSelect(hit(pt.x, pt.y));
+      }
       drag = null;
     };
     return {
       show(g) {
         graph = g;
         drag = selected = hovered = flight = null;
+        fitted = true;
         camera = g && fit(g.box);
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         invalidate();
@@ -760,10 +1017,22 @@ const mountTrees = (() => {
       },
       select(n, move) {
         selected = n;
-        if (move && n) fly({ x: n.x, y: n.y, z: Math.max(.45, camera.z) });
+        if (move && n) {
+          fitted = false;
+          fly({ x: n.x, y: n.y, z: Math.max(.45, camera.z) });
+        }
         invalidate();
       },
-      focus(box) { if (graph) fly(fit(box || graph.box)); },
+      focus(box) {
+        if (!graph) return;
+        fitted = !box;
+        fly(fit(box || graph.box));
+      },
+      screenPoint(n) {
+        if (!camera || !n) return null;
+        const r = canvas.getBoundingClientRect();
+        return { x: r.left + width/2 + (n.x - camera.x) * camera.z, y: r.top + height/2 + (n.y - camera.y) * camera.z };
+      },
       zoom
     };
   }
@@ -808,7 +1077,7 @@ const mountTrees = (() => {
             <button class="btn" title="${t.zoomIn}">+</button>
           </div>
           <div class="tree-key"><span>${t.small}</span><span>${t.notable}</span><span>${t.keystone}</span>
-            <span class="key-mastery">${t.emblem}</span><span class="key-jewel">${t.socket}</span><span class="key-gate">${t.gate}</span>
+            <span class="key-mastery">${t.emblem}</span><span class="key-jewel">${t.socket}</span><span class="key-womb">${t.womb}</span><span class="key-gate">${t.gate}</span>
             <span class="key-modified">${t.modified}</span><span class="key-zero">${t.zero}</span><span class="key-build">${t.build}</span></div>
         </div>
         <aside class="tree-side">
@@ -834,9 +1103,9 @@ const mountTrees = (() => {
     const kind = n => graph.labels[n.kind][lang];
     const bucket = item => item.hash != null ? 'masteryEffects' : tree + 'Nodes';
     const id = item => item.hash ?? item.graphId;
-    const edit = item => (tree === 'breach' ? config.breach.nodeOverrides : config[bucket(item)])[id(item)];
-    const original = item => vanilla[bucket(item)][id(item)] || item.vanillaStats;
-    const stats = item => formatted[bucket(item)][id(item)] ?? original(item);
+    const edit = item => item.scaffold ? null : (tree === 'breach' ? config.breach.nodeOverrides : config[bucket(item)])[id(item)];
+    const original = item => item.scaffold ? item.vanillaStats : (vanilla[bucket(item)][id(item)] || item.vanillaStats);
+    const stats = item => item.scaffold ? item.vanillaStats : (formatted[bucket(item)][id(item)] ?? original(item));
     const roster = find('.tree-build select'), badge = find('.tree-build button'), download = find('.tree-export');
     const overlap = new Set();
     let ids, overlapOnly = false, buildRequest = 0;
@@ -889,15 +1158,15 @@ const mountTrees = (() => {
     const status = n => changed.has(n) ? changed.get(n) ? t.zero : t.modified : '';
     const state = n => `${kind(n)} · #${n.graphId}${n.branch ? ' · ' + escape(n.branch) : ''}`;
     let onlyChanged = false;
-    function tooltip(n, e) {
-      tip.hidden = !n;
-      if (!n) return;
+    function tooltip(n, pt) {
+      tip.hidden = !n || !pt;
+      if (!n || !pt) return;
       const summary = (n.effects.length ? n.effects : [n]).flatMap(item =>
         lines(stats(item)));
       tip.textContent = [title(n), [kind(n), '#' + n.graphId, status(n)].filter(Boolean).join(' · '),
         ...summary.slice(0, 3)].join('\n');
-      tip.style.left = Math.max(0, e.offsetX + tip.offsetWidth + 18 > canvas.clientWidth ? e.offsetX - tip.offsetWidth - 12 : e.offsetX + 14) + 'px';
-      tip.style.top = Math.max(0, Math.min(e.offsetY + 14, canvas.clientHeight - tip.offsetHeight - 4)) + 'px';
+      tip.style.left = Math.max(4, pt.x + tip.offsetWidth + 18 > canvas.clientWidth ? pt.x - tip.offsetWidth - 12 : pt.x + 14) + 'px';
+      tip.style.top = Math.max(4, Math.min(pt.y + 14, canvas.clientHeight - tip.offsetHeight - 4)) + 'px';
     }
     function compare(host, before, after) {
       const show = (values, other) => lines(values).map(text => {
@@ -935,7 +1204,16 @@ const mountTrees = (() => {
       }
       inspector.innerHTML = `<div class="tree-meta">${state(n)}</div><h3>${escape(title(n))}</h3>
         ${status(n) ? `<span class="badge">${status(n)}</span>` : ''}
-        <p>${tree === 'breach' ? t.breachNote : t.note}</p>`;
+        <p>${n.scaffold ? t[n.kind + 'Note'] || t.breachNote : tree === 'breach' ? t.breachNote : t.note}</p>`;
+      if (n.scaffold) {
+        if (n.vanillaStats.length) {
+          const box = document.createElement('div');
+          box.className = 'tree-diff';
+          compare(box, n.vanillaStats, n.vanillaStats);
+          inspector.append(box);
+        }
+        return;
+      }
       if (!n.effects.length || edit(n)) inspectItem(inspector, n);
       if (!n.effects.length) return;
       inspector.insertAdjacentHTML('beforeend', `<p class="tree-meta">${t.mastery}</p>`);
@@ -1013,7 +1291,7 @@ const mountTrees = (() => {
       for (const n of graph.nodes) {
         const items = [n, ...n.effects];
         const mods = items.map(edit).filter(Boolean);
-        if (tree === 'breach' && !mods.length && stats(n).some((s, i) => s.value !== n.vanillaStats[i].value))
+        if (tree === 'breach' && !mods.length && stats(n).some((s, i) => s.value !== n.vanillaStats[i]?.value))
           changed.set(n, false);
         if (mods.length) changed.set(n, mods.some(m => m.zeroed));
         if (edit(n) || tree === 'breach' && changed.has(n)) entries.push([n, title(n) + ' · #' + n.graphId]);
@@ -1083,6 +1361,7 @@ const mountTrees = (() => {
       find('.tree-build').hidden = find('.key-build').hidden = key === 'breach';
       if (key === 'breach') overlapOnly = false;
       find('.key-mastery').hidden = find('.key-jewel').hidden = key !== 'character';
+      find('.key-womb').hidden = key !== 'breach';
       find('.key-gate').hidden = key !== 'atlas';
       for (const btn of host.querySelectorAll('[data-tree]')) {
         btn.classList.toggle('active', key === btn.dataset.tree);
@@ -1111,6 +1390,7 @@ const mountTrees = (() => {
         if (key === 'breach') {
           for (const b of graph.branches) b.name = t.branchNames[b.key];
           for (const n of graph.nodes) n.branch = t.branchNames[n.breachBranch];
+          for (const n of graph.scaffold) n.branch = t.branchNames[n.breachBranch];
         }
       } catch {
         if (!signal.aborted && token === sequence) failure();

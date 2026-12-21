@@ -9566,6 +9566,24 @@ main > section[data-page] > .view-switch {
   white-space: nowrap;
   font-size: 11px;
 }
+.loot-over-range[hidden],
+[data-lrow-over][hidden],
+[data-tier-over][hidden] {
+  display: none !important;
+}
+.loot-over-range:empty,
+[data-lrow-over]:empty,
+[data-tier-over]:empty {
+  display: none;
+}
+#groupLoot .loot-param-ctrl-slider > .loot-over-range,
+#groupLoot .loot-tier-mult-ctrl > .loot-over-range {
+  order: 10;
+  grid-column: 1 / -1;
+  justify-self: end;
+  width: fit-content;
+  margin-top: 2px;
+}
 #groupLoot .loot-slider.is-over-max,
 #groupLoot .loot-tier-slider.is-over-max {
   accent-color: var(--accent-hi);

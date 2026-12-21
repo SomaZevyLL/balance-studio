@@ -414,7 +414,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         }
         if (s.Loot.AntiClutter is { IsEmpty: false } ac)
         {
-            string acEntity = L("Анти-клаттер лута", "Loot Anti-Clutter");
+            string acEntity = L("Очистка и слияние лута", "Loot Cleanup & Merging");
             if (ac.MergeSmallCurrency)
             {
                 var scope = new List<string>(2);

@@ -11,6 +11,8 @@ internal sealed class PassiveTreesCatalogBridge
         public bool IsLockoutStat => BreachTreeConfig.Lockout(Value);
     }
     internal sealed record BreachBranch(int Index, string Id, string Name, int VanillaCap, int NodeCount);
+    internal sealed record ScaffoldNode(int GraphId, string Id, string Name, string Kind, double X, double Y,
+        int BreachBranch, Stat[] VanillaStats);
     internal sealed record SearchHit(string StatId, uint Key, string Text);
     internal sealed record Branch(int Key, string Id, string Name);
     internal sealed record Group(int GroupId, double X, double Y, int[] Orbits);
@@ -188,6 +190,7 @@ internal sealed class PassiveTreesCatalogBridge
         var skills = ClientTables.Table("PassiveSkills").ToDictionary(r => r.Int("PassiveSkillGraphId"));
         var members = ClientTables.Table("passive_graph_group_nodes").By("grp");
         var nodes = new Dictionary<int, Node>();
+        var scaffold = new Dictionary<int, ScaffoldNode>();
         var groups = new List<Group>();
         foreach (var group in ClientTables.Table("passive_graph_groups").By("graph")[index])
         {
@@ -199,15 +202,26 @@ internal sealed class PassiveTreesCatalogBridge
                 if (id is <= 0 or > ushort.MaxValue || orbit < 0 || orbit >= orbits.Length ||
                     orbit >= OrbitRadii.Length || slot < 0 || slot >= orbits[orbit]) continue;
                 var row = skills[id];
-                if (breach && (row.IntOrNull("BrequelSubTree") == null || row.Bool("IsBrequelStartingNode")
-                    || row.Bool("IsBrequelWomb") || row.Bool("IsMultipleChoiceOption"))) continue;
-                if (!atlas && !breach && row.Bool("IsAnointmentOnly")) continue;
                 double angle = Math.PI / 180 * (orbits[orbit] switch
                 {
                     16 => Orbit16[slot], 40 => Orbit40[slot], _ => 360.0 * slot / orbits[orbit]
                 });
                 double x = gx + Math.Sin(angle) * OrbitRadii[orbit], y = gy - Math.Cos(angle) * OrbitRadii[orbit];
                 if (!double.IsFinite(x) || !double.IsFinite(y)) throw new InvalidDataException("Ошибка координат / Invalid coordinates");
+                if (breach && (row.IntOrNull("BrequelSubTree") == null || row.Bool("IsBrequelStartingNode")
+                    || row.Bool("IsBrequelWomb") || row.Bool("IsMultipleChoiceOption")))
+                {
+                    if (row.IntOrNull("BrequelSubTree") is int sub)
+                    {
+                        bool isStart = row.Bool("IsBrequelStartingNode");
+                        bool isWomb = row.Bool("IsBrequelWomb");
+                        string skind = isStart ? "breachStart" : isWomb ? "breachWomb" : "breachOption";
+                        scaffold[id] = new(id, row.Text("Id")!, row.Text("Name") ?? "", skind, x, y, sub,
+                            isStart || isWomb ? [] : ReadStats(row, 5));
+                    }
+                    continue;
+                }
+                if (!atlas && !breach && row.Bool("IsAnointmentOnly")) continue;
                 int? a = row.IntOrNull("AscendancyKey"), d = row.IntOrNull("DescendancyKey");
                 if (d is not > 0) d = null;
                 int? mastery = row.IntOrNull("MasteryGroup");
@@ -234,13 +248,32 @@ internal sealed class PassiveTreesCatalogBridge
                         nodes[n.GraphId] = n with { AtlasGroup = key };
 
         var links = new SortedSet<(int, int)>();
+        var scaffoldLinks = new SortedSet<(int, int)>();
         foreach (var row in ClientTables.Table("passive_graph_nodes").By("graph")[index])
         {
             int id = row.Int("id");
-            if (!nodes.ContainsKey(id)) continue;
+            bool inMain = nodes.ContainsKey(id), inScaffold = scaffold.ContainsKey(id);
+            if (!inMain && !inScaffold) continue;
             foreach (int other in row.Ints("adjacent"))
-                if (other != id && nodes.ContainsKey(other)) links.Add((Math.Min(id, other), Math.Max(id, other)));
+            {
+                if (other == id) continue;
+                bool otherMain = nodes.ContainsKey(other), otherScaffold = scaffold.ContainsKey(other);
+                if (inMain && otherMain) links.Add((Math.Min(id, other), Math.Max(id, other)));
+                else if (breach && (inMain || inScaffold) && (otherMain || otherScaffold))
+                    scaffoldLinks.Add((Math.Min(id, other), Math.Max(id, other)));
+            }
         }
+        // client.db swaps BrequelSubTree on start nodes 42956 (Misc womb) and 47967 (Uniques womb).
+        // Align each root node with the branch of its directly connected womb socket.
+        if (breach)
+            foreach (var (from, to) in scaffoldLinks)
+                if (scaffold.TryGetValue(from, out var sa) && scaffold.TryGetValue(to, out var sb))
+                {
+                    if (sa.Kind == "breachStart" && sb.Kind == "breachWomb")
+                        scaffold[from] = sa with { BreachBranch = sb.BreachBranch };
+                    else if (sb.Kind == "breachStart" && sa.Kind == "breachWomb")
+                        scaffold[to] = sb with { BreachBranch = sa.BreachBranch };
+                }
         var edges = new List<int[]>();
         var gates = new List<int[]>();
         foreach (var (from, to) in links)
@@ -251,6 +284,7 @@ internal sealed class PassiveTreesCatalogBridge
                 a.DescendancyKey != b.DescendancyKey) continue;
             (a.IsAtlasWormhole && b.IsAtlasWormhole ? gates : edges).Add([from, to]);
         }
+        var breachScaffoldEdges = scaffoldLinks.Select(p => new[] { p.Item1, p.Item2 }).ToArray();
         var masteryGroups = nodes.Values.Select(n => n.MasteryGroup).OfType<int>().ToHashSet();
         var membership = ClientTables.Table("PassiveSkillMasteryGroups").Where(g => masteryGroups.Contains(g.Index))
             .SelectMany(g => g.Ints("MasteryEffects").Select(row => (row, group: g.Index))).ToLookup(p => p.row, p => p.group);
@@ -267,6 +301,8 @@ internal sealed class PassiveTreesCatalogBridge
         {
             ok = true, tree, breachBranches, roots = graph.Ints("roots").Where(nodes.ContainsKey), orbits, orbitRadii = OrbitRadii,
             nodes = nodes.Values, edges, gates, groups, ascendancies = Used(asc, n => n.AscendancyKey),
+            breachScaffoldNodes = breach ? scaffold.Values.ToArray() : [],
+            breachScaffoldEdges = breach ? breachScaffoldEdges : [],
             descendancies = Used(desc, n => n.DescendancyKey), atlasGroups = Used(atlasGroups, n => n.AtlasGroup),
             masteryEffects = effects.Values,
             labels = new
@@ -276,6 +312,9 @@ internal sealed class PassiveTreesCatalogBridge
                 jewel = new { ru = "Гнездо самоцвета", en = "Jewel socket" },
                 classStart = new { ru = "Начало дерева", en = "Tree start" },
                 ascendancyStart = new { ru = "Начало Восхождения", en = "Ascendancy start" },
+                breachStart = new { ru = "Корень ветки", en = "Branch root" },
+                breachWomb = new { ru = "Сокет ветки (Womb)", en = "Branch womb socket" },
+                breachOption = new { ru = "Вариант выбора", en = "Choice option" },
                 ascendancy = new { ru = "Восхождение", en = "Ascendancy" },
                 descendancy = new { ru = "Второе Восхождение", en = "Descendancy" }
             }

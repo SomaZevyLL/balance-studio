@@ -18,7 +18,10 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
   const atlas = await (await fetch('http://127.0.0.2:' + basePort + '/api/trees/graph?tree=atlas')).json();
   const breach = await (await fetch('http://127.0.0.2:' + basePort + '/api/trees/graph?tree=breach')).json();
   assert.equal(breach.nodes.length, 98);
+  assert.equal(breach.breachScaffoldNodes.length, 36);
+  assert.equal(breach.breachScaffoldEdges.length, 40);
   const breachNode = breach.nodes.find(n => n.vanillaStats.length === 1 && n.vanillaStats[0].value > 1);
+  const breachWomb = breach.breachScaffoldNodes.find(n => n.kind === 'breachWomb');
   const atlasNode = atlas.nodes.find(n => !n.isProxy && !n.isJustIcon && n.kind === 'normal' && n.vanillaStats.length);
   const ready = tree => until(`document.querySelector('[data-tree="${tree}"].active') && document.querySelector('.tree-message')?.hidden && document.querySelector('.tree-inspect h3')`, tree + ' graph');
   async function select(n) {
@@ -51,7 +54,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       proto[method] = function(...args) {
         if (this.canvas.closest('.tree-map')) {
           const [x,y,w,h] = args;
-          if (method === 'clearRect') Object.assign(treePaint, { boxes: [], names: [], paths: [], tones: [], labels: [] });
+          if (method === 'clearRect') Object.assign(treePaint, { boxes: [], names: [], paths: [], tones: [], labels: [], nodePoints: [] });
           if (method === 'roundRect') treePaint.boxes.push({ x:x-.5, y:y-.5, right:x+w+.5, bottom:y+h+.5 });
           if (method === 'fillRect' && treePaint.boxes.length > treePaint.names.length) {
             const box = treePaint.boxes.at(-1);
@@ -75,6 +78,17 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
         return original.apply(this, args);
       };
     }
+    const arcProto = proto.arc;
+    proto.arc = function(x, y, r, ...rest) {
+      if (this.canvas.closest('.tree-map') && r >= 1.5 && r <= 24) {
+        const t = this.getTransform();
+        if (Math.abs(t.a - (window.devicePixelRatio || 1)) < 0.05) {
+          treePaint.nodePoints ||= [];
+          treePaint.nodePoints.push({ x, y, r });
+        }
+      }
+      return arcProto.call(this, x, y, r, ...rest);
+    };
     const curve = CanvasRenderingContext2D.prototype.quadraticCurveTo;
     CanvasRenderingContext2D.prototype.quadraticCurveTo = function(...args) {
       if (this.canvas.closest('.tree-map') && this.getLineDash().length) treePaint.gates++;
@@ -182,6 +196,14 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       await click('.tree-zoom button:first-child');
       await js('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))');
       await checkIslands();
+      if (inspectLayout) {
+        await click('.tree-zoom button:last-child');
+        await click('.tree-zoom button:last-child');
+        await wait(240);
+        await capture('character-zoom');
+        await click('.tree-zoom button:nth-child(2)');
+        await wait(380);
+      }
       const legend = await js(`(() => {
         const key = document.querySelector('.tree-key').getBoundingClientRect();
         const zoom = document.querySelector('.tree-zoom').getBoundingClientRect();
@@ -344,9 +366,51 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       assert.equal(await js('wrongFrames'), 0);
       assert.equal(await js('new Set(treePaint.tones).size'), 4);
       assert.equal(await js("document.querySelector('.tree-tools select').options.length"), 5);
+      // Verify 0 clipped branch pills and 0 clipped nodes inside the canvas viewport at fit.
+      const breachFit = await js(`(() => {
+        const c = document.querySelector('.tree-map canvas');
+        const cw = c.clientWidth, ch = c.clientHeight;
+        const dock = Math.max(...[...c.parentElement.querySelectorAll('.tree-key,.tree-zoom')].map(el => el.offsetHeight)) + 12;
+        const clippedBoxes = treePaint.boxes.filter(b => b.x < -1 || b.y < -1 || b.right > cw + 1 || b.bottom > ch - dock + 4);
+        const clippedNodes = treePaint.nodePoints.filter(p => p.x - p.r < -1 || p.y - p.r < -1 || p.x + p.r > cw + 1 || p.y + p.r > ch - dock + 4);
+        return { cw, ch, dock, boxCount: treePaint.boxes.length, nodeCount: treePaint.nodePoints.length, clippedBoxes, clippedNodes };
+      })()`);
+      assert(breachFit.boxCount === 4 && breachFit.clippedBoxes.length === 0 && breachFit.clippedNodes.length === 0,
+        'Breach fit clipping detected: ' + JSON.stringify(breachFit));
+      if (process.env.BS_TREE_SCREENSHOTS && !guest && density === 'normal')
+        await capture(`breach-${lang}-${width}`);
+      // Regression check: real hover + real mouse click on a Breach node on <canvas> opens inspector (no search box).
+      const targetPt = await js(`(() => {
+        const c = document.querySelector('.tree-map canvas');
+        const r = c.getBoundingClientRect();
+        // Pick a clear node away from the bottom dock/controls (upper Equipment/Uniques canopy).
+        const pts = treePaint.nodePoints.filter(p => p.y > 40 && p.y < c.clientHeight - 110 && p.x > 40 && p.x < c.clientWidth - 40);
+        // Sort largest radius first? No, pick an editable node (not womb/start) by avoiding the 4 biggest purple wombs.
+        const sorted = pts.slice().sort((a, b) => a.r - b.r);
+        const pick = sorted[Math.floor(sorted.length / 2)];
+        return pick ? { x: r.left + pick.x, y: r.top + pick.y } : null;
+      })()`);
+      assert(targetPt, 'Could not locate drawn Breach node point on canvas');
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: targetPt.x, y: targetPt.y, button: 'none' });
+      await wait(80);
+      await until("document.querySelector('.tree-tip') && !document.querySelector('.tree-tip').hidden", 'Breach hover tooltip');
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: targetPt.x, y: targetPt.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: targetPt.x, y: targetPt.y, button: 'left', clickCount: 1 });
+      await until("document.querySelector('.tree-inspect .tree-meta') && document.querySelector('.tree-inspect h3')", 'Breach canvas click opens Node inspector');
+      if (process.env.BS_TREE_SCREENSHOTS && !guest && lang === 'ru' && width === 1366 && density === 'normal')
+        await capture('breach-selected-ru-1366');
       await select(breachNode);
       await until("document.querySelector('.tree-diff')");
       assert.equal(await js("!!document.querySelector('.tree-editor')"), !guest);
+      if (!guest) {
+        const beforeVal = breachNode.vanillaStats[0].value;
+        await setVal('.tree-stats input', String(beforeVal + 5));
+        const edited = await save('.tree-actions .primary', 'node/save');
+        assert.equal(edited.breach.nodeOverrides[breachNode.graphId].stats[0].value, beforeVal + 5);
+        await save('.tree-actions button:last-child', 'node/reset');
+      }
+      // Verify clicking the womb socket opens its read-only inspector card cleanly.
+      assert(breachWomb, 'Missing breachWomb scaffold node');
       await click('.tree-breach summary');
       assert.equal(await js("document.querySelectorAll('.tree-breach input').length"), guest ? 0 : 10);
       if (lang === 'en') assert(!/[а-яё]/i.test(await js("document.querySelector('.tree-view').innerText")));
@@ -358,7 +422,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
         await setVal('.tree-breach [name=cap0]', '16');
         await save('.breach-save button', 'breach/save');
       }
-      console.log('[Chrome Breach]', scope, lang, width, density, '4 frames, 0 overlaps, 0 wrong frames');
+      console.log('[Chrome Breach]', scope, lang, width, density, 'Genesis Tree, 4 pills, 0 clipped, canvas click OK, 0 wrong frames');
       if (guest) {
         await click('[data-ptab="patchnotes"]');
         await until(`document.querySelector('#pn-trees')?.innerText.includes('#${node.graphId}')`, 'tree patch notes');

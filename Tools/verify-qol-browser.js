@@ -1183,8 +1183,29 @@ async function main() {
         assert(lootGlobalMeta.tiersCardCount === 1 && lootGlobalMeta.tierCells === 4 && lootGlobalMeta.tier2x2 && lootGlobalMeta.tierCountBadges === 4 && lootGlobalMeta.tierPresetsOk && lootGlobalMeta.tierInpsOk && !lootGlobalMeta.overflow, 'Loot Tiers must render 1 unified card with 2x2 dense grid: ' + JSON.stringify(lootGlobalMeta));
         assert.deepEqual(lootGlobalMeta.tiersIcoSize, [28, 28], 'Loot Tiers card icon must be 28x28');
 
+        const overHiddenCheck = await js(`(() => {
+          const lrowBadges = [...document.querySelectorAll('#lootSubCategories [data-lrow-over]')];
+          const tierBadges = [...document.querySelectorAll('#lootSubCategories [data-tier-over]')];
+          const bases = [...document.querySelectorAll('#lootSubCategories .loot-param-base')];
+          return {
+            lrowCount: lrowBadges.length,
+            tierCount: tierBadges.length,
+            lrowAllZero: lrowBadges.every(b => b.hidden && b.textContent === '' && b.offsetWidth === 0),
+            tierAllZero: tierBadges.every(b => b.hidden && b.textContent === '' && b.offsetWidth === 0),
+            basesUntruncated: bases.length >= 14 && bases.every(el => el.scrollWidth <= el.clientWidth + 1)
+          };
+        })()`);
+        assert(overHiddenCheck.lrowCount >= 10 && overHiddenCheck.tierCount === 4 && overHiddenCheck.lrowAllZero && overHiddenCheck.tierAllZero && overHiddenCheck.basesUntruncated, 'In-scale [data-lrow-over]/[data-tier-over] must have offsetWidth === 0 and Base 1x must not truncate: ' + JSON.stringify(overHiddenCheck));
+
         await setVal('#lGQty', '2', 'input');
         await until(`document.querySelector('#lootCalcGrid .loot-live-col.is-normal .val.boosted')?.innerText === '×2.00' && !document.querySelector('#btnResetLootGlobal').disabled`, 'editing global IIQ updates live summary and enables group reset');
+        const modRowAlign = await js(`(() => {
+          const inp = document.querySelector('#lGQty').getBoundingClientRect();
+          const rst = document.querySelector('[data-lrow-reset="lGQty"]').getBoundingClientRect();
+          const badge = document.querySelector('[data-lrow-over="lGQty"]');
+          return { sameLine: Math.abs((inp.top + inp.bottom) / 2 - (rst.top + rst.bottom) / 2) <= 4, badgeW: badge.offsetWidth, badgeHidden: badge.hidden };
+        })()`);
+        assert(modRowAlign.sameLine && modRowAlign.badgeW === 0 && modRowAlign.badgeHidden, 'Modified in-scale #lGQty reset button must stay inline with input and keep badge hidden: ' + JSON.stringify(modRowAlign));
         await click('#btnResetLootGlobal');
         await until(`document.querySelector('#lootCalcGrid .loot-live-col.is-normal .val')?.innerText === '×1.00' && document.querySelector('#btnResetLootGlobal').disabled`, 'global group reset restores IIQ to 1.00');
 
@@ -1319,10 +1340,31 @@ async function main() {
         await click('#btnSaveSmartId');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && !document.querySelector('#lSiEnabled').checked`, 'Smart Identify restored to off');
 
+        await setVal('#lGQty', '20', 'input');
+        const lrowOverOn = await js(`(() => {
+          const b = document.querySelector('[data-lrow-over="lGQty"]');
+          const inp = document.querySelector('#lGQty').getBoundingClientRect();
+          const rst = document.querySelector('[data-lrow-reset="lGQty"]').getBoundingClientRect();
+          const base = document.querySelector('#fld_lGQty .loot-param-base');
+          return { hidden: b.hidden, w: b.offsetWidth, text: b.textContent, sameLine: Math.abs((inp.top + inp.bottom) / 2 - (rst.top + rst.bottom) / 2) <= 4, baseOk: !!base && base.scrollWidth <= base.clientWidth + 1 };
+        })()`);
+        assert(!lrowOverOn.hidden && lrowOverOn.w > 0 && lrowOverOn.text.includes('20') && lrowOverOn.sameLine && lrowOverOn.baseOk, 'Global multiplier 20 shows above-scale badge without breaking row: ' + JSON.stringify(lrowOverOn));
+        await setVal('#lGQty', '1', 'input');
+        const lrowOverOff = await js(`(() => { const b = document.querySelector('[data-lrow-over="lGQty"]'); return { hidden: b.hidden, w: b.offsetWidth, text: b.textContent }; })()`);
+        assert(lrowOverOff.hidden && lrowOverOff.w === 0 && lrowOverOff.text === '', 'Global multiplier 1 hides above-scale badge with offsetWidth === 0: ' + JSON.stringify(lrowOverOff));
+
         await setVal('#lTierCurrMult', '20', 'input');
-        assert.equal(await js(`document.querySelector('[data-tier-over="lTierCurrMult"]')?.hidden`), false, 'Tier multiplier 20 shows explicit above-scale badge');
+        const tierOverOn = await js(`(() => {
+          const b = document.querySelector('[data-tier-over="lTierCurrMult"]');
+          const inp = document.querySelector('#lTierCurrMult').getBoundingClientRect();
+          const rst = document.querySelector('[data-tier-reset="curr"]').getBoundingClientRect();
+          const base = document.querySelector('#tierCardCurr .loot-param-base');
+          return { hidden: b.hidden, w: b.offsetWidth, text: b.textContent, sameLine: Math.abs((inp.top + inp.bottom) / 2 - (rst.top + rst.bottom) / 2) <= 4, baseOk: !!base && base.scrollWidth <= base.clientWidth + 1 };
+        })()`);
+        assert(!tierOverOn.hidden && tierOverOn.w > 0 && tierOverOn.text.includes('20') && tierOverOn.sameLine && tierOverOn.baseOk, 'Tier multiplier 20 shows explicit above-scale badge without breaking row: ' + JSON.stringify(tierOverOn));
         await setVal('#lTierCurrMult', '1', 'input');
-        assert.equal(await js(`document.querySelector('[data-tier-over="lTierCurrMult"]')?.hidden`), true, 'Tier multiplier 1 hides above-scale badge');
+        const tierOverOff = await js(`(() => { const b = document.querySelector('[data-tier-over="lTierCurrMult"]'); return { hidden: b.hidden, w: b.offsetWidth, text: b.textContent }; })()`);
+        assert(tierOverOff.hidden && tierOverOff.w === 0 && tierOverOff.text === '', 'Tier multiplier 1 hides above-scale badge with offsetWidth === 0: ' + JSON.stringify(tierOverOff));
 
         await setVal('#lGQty', '1.5', 'input');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'unsaved bar appears on loot multiplier edit');
