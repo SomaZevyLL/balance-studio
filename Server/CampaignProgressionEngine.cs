@@ -145,8 +145,10 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         var camp = snapshot.Difficulty.Campaign;
         var fast = snapshot.FastCampaign;
         double acts = camp.Enabled ? camp.ActsXpMultiplier : 1;
-        int multiplier = fast.Enabled && fast.Experience > 1 && !OriginalFastCampaignActive ? fast.Experience : 1;
-        if ((acts != 1 || multiplier != 1) && IsCampaignArea(gain.Player))
+        int multiplier = fast.Enabled && fast.Experience > 1 && !OriginalFastCampaignActive
+            && InFastCampaignArea(gain.Player) ? fast.Experience : 1;
+        if (acts != 1 && !IsCampaignArea(gain.Player)) acts = 1;
+        if (acts != 1 || multiplier != 1)
             gain.Experience = ScaleKillXp(gain.Experience, acts, multiplier);
     }
 
@@ -172,7 +174,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         // 0) Fast Campaign movement speed must live in PlayerStatSources:
         //    PlayerStatStep.ClassAttributes overwrites Stat.MovementVelocityPlusPct from pools built off Sources.
         var fast = snapshot.FastCampaign;
-        if (fast.Enabled && fast.Speed > 0 && !OriginalFastCampaignActive)
+        if (fast.Enabled && fast.Speed > 0 && !OriginalFastCampaignActive && InFastCampaignArea(player))
         {
             sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate(
                 (long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + fast.Speed);
@@ -257,6 +259,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
     async Task OnPlayerEntered(Player player)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        await RefreshFastCampaignAreaAsync(player).ConfigureAwait(false);
         await SyncPlayerProgressionAsync(player, grantWaypoints: true).ConfigureAwait(false);
     }
 

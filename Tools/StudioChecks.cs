@@ -892,6 +892,45 @@ internal static class StudioChecks
             {
                 liveCampaign.Register(liveOwner);
                 var hero = new Player(layout, 2, 2) { Instance = new(), LeagueModule = liveLeague };
+                int combatCount = 0;
+                foreach (var areaRow in GameServer.Core.ClientTables.Table("WorldAreas"))
+                {
+                    string id = areaRow.Text("Id") ?? "";
+                    int act = areaRow.IntOrNull("Act") ?? 0;
+                    bool expected = act is >= 1 and <= 10
+                        && id.StartsWith($"{(act <= 5 ? 1 : 2)}_{act}_", StringComparison.Ordinal)
+                        && !areaRow.Bool("IsTown") && !areaRow.Bool("IsHideout") && !areaRow.Bool("IsMapArea")
+                        && !areaRow.Bool("IsUniqueMapArea") && !areaRow.Bool("IsLabyrinthArea")
+                        && !areaRow.Bool("IsLabyrinthBossArea") && !areaRow.Bool("IsLabyrinthAirlock") && !areaRow.Bool("IsVaalArea");
+                    Check(CampaignProgressionEngine.IsFastCampaignActCombatArea(id) == expected, $"WorldAreas: {id}");
+                    if (expected) combatCount++;
+                }
+                Check(combatCount == 145, $"Fast Campaign combat areas: {combatCount}");
+
+                var runner = new Player(layout, 2, 2) { Instance = new(), LeagueModule = liveLeague };
+                void Visit(string id, int speed)
+                {
+                    runner.Use(layout with { Id = id });
+                    long revision = SourceRevisionClock.Value;
+                    liveCampaign.RefreshFastCampaignAreaAsync(runner).GetAwaiter().GetResult();
+                    Check(SourceRevisionClock.Value == revision, "Area changes must not invalidate other players");
+                    var stats = Game.CharacterStatSources(runner, level: 1).Stats;
+                    Check(stats.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) == speed, $"Live speed in {id}");
+                }
+                liveCampaign.UpdateFastCampaignAsync(_ => new(true, 5, 50)).GetAwaiter().GetResult();
+                Visit("1_1_1", 50);
+                Visit("1_1_town", 0);
+                liveCampaign.UpdateFastCampaignAsync(f => f with { Speed = 60 }).GetAwaiter().GetResult();
+                Visit("1_1_town", 0);
+                Visit("2_10_6", 60);
+                liveCampaign.UpdateFastCampaignAsync(f => f with { Speed = 70 }).GetAwaiter().GetResult();
+                Visit("2_10_6", 70);
+                Visit("Hideout4_3", 0);
+                Visit("2_11_endgame_town", 0);
+                Visit("MapWorldsBeach", 0);
+                Visit("1_5_8", 70);
+                liveCampaign.UpdateFastCampaignAsync(_ => new()).GetAwaiter().GetResult();
+                Visit("1_5_8", 0);
                 hero.Character.QuestFlags.Add("a5q6-CompletedBoss");
                 var mapHero = new Player(new AreaLayout(2, "MapWorldsBeach", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
                     { Instance = new(), LeagueModule = liveLeague };
@@ -1509,9 +1548,9 @@ internal static class StudioChecks
             campaign.Register(owner);
             Player MakePlayer(string area = "1_1_2") =>
                 new(new AreaLayout(1, area, 50, 50, 1, 1, (_, _) => true, []), 2, 2) { LeagueModule = league };
-            int Speed()
+            int Speed(string area = "1_1_2")
             {
-                var p = MakePlayer();
+                var p = MakePlayer(area);
                 var sources = GameEvents.WithPlayerStatSources(p, []);
                 int raw = sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
                 int effective = Game.PassiveBonus(sources, default, default).MovementVelocityPct;
@@ -1540,7 +1579,16 @@ internal static class StudioChecks
             campaign.SyncFastCampaign();
             Check(SourceRevisionClock.Value > rev0 && !GameEvents.Stats.Any && Speed() == 50 && Xp() == 50,
                 "Speed added once via PlayerStatSources with SourceRevisionClock bump");
-            Check(Xp("MapWorldsBeach") == 10, "Fast Campaign never boosts Atlas XP");
+            Check(!CampaignProgressionEngine.IsFastCampaignActCombatArea(null), "No layout");
+            foreach (string id in new[] { "1_1_1", "1_2_14_3", "1_3_18_2", "1_4_5_2", "1_5_8", "2_6_15",
+                "2_7_5_map", "2_8_7_1_", "2_9_10_2", "2_10_5", "2_10_6" })
+                Check(Speed(id) == 50 && Xp(id) == 50, $"Fast Campaign enabled in {id}");
+            foreach (string id in Enumerable.Range(1, 10).Select(a => $"{(a <= 5 ? 1 : 2)}_{a}_town").Concat(new[]
+                { "G1", "1_1_unknown", "1_1_999", "Hideout4_3", "GuildHideout__", "2_11_town", "2_11_endgame_town",
+                  "2_11_lab", "MapWorldsBeach", "MapWorldsStrandUnique", "MapWorldsShapersRealm", "Menagerie_Hub",
+                  "KalguuranSettlersLeague", "HeistHub", "Delve_Hub", "SanctumFoyer_Fellshrine", "1_Labyrinth_AirlockClean",
+                  "1_Labyrinth_boss_1", "1_SideArea1_1", "3_3_8_4" }))
+                Check(Speed(id) == 0 && Xp(id) == 10, $"Fast Campaign excluded in {id}");
             state.SetDifficultyConfig(new()
             {
                 Campaign = new()
@@ -1558,6 +1606,7 @@ internal static class StudioChecks
                 }
             }, "campaign");
             campaign.SyncAll();
+            Check(Xp("1_SideArea1_1") == 30 && Speed("1_SideArea1_1") == 0, "Independent general campaign XP");
             Check(Xp() == 150 && Xp("MapWorldsBeach") == 10, "Campaign XP bonuses stack only in acts");
             Check(!SystemSettings.Default.CampaignDoorsEnabled
                 && !SystemSettings.Default.DropPenaltyEnabled

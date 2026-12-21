@@ -4,29 +4,29 @@ let fastCampaignState = null;
 const fastCampaignRequest = latestRequest();
 const fastCampaignLabels = {
   ru: {
-    fcSub: 'Опыт за убийства умножается только в кампании, с учётом её общего бонуса. Бонус скорости действует во всех зонах.',
+    fcSub: 'Опыт за убийства и скорость повышаются только в боевых локациях актов 1–10. В городах, убежищах, эпилоге и на картах оба бонуса автоматически снимаются.',
     fcRefresh: 'Обновить статус', fcSave: 'Сохранить и применить', fcToggle: 'Включить ускорение',
     fcXpLabel: 'Опыт за убийства (×)', fcXpHint: 'От 1 до 100. По умолчанию ×5. Действует в актах 1–10 (с учётом штрафа за разницу уровней).',
-    fcSpeedLabel: 'Скорость передвижения (+%)', fcSpeedHint: 'От 0 до 300. Применяется сразу в текущей зоне и во всех локациях; 0 снимает бонус.',
+    fcSpeedLabel: 'Скорость передвижения (+%)', fcSpeedHint: 'До 300%. Только в боевых локациях актов 1–10. При выходе бонус снимается автоматически. 0 отключает бонус.',
     fcConflict: 'Активен оригинальный fastcampaign. Ускорение Balance Studio приостановлено, чтобы опыт и скорость не удваивались. Сохранённые значения вступят в силу после отключения оригинала.',
     fcChatTitle: 'Команды в игре', fcChatStatus: 'Проверить статус, включить или выключить ускорение.',
     fcChatXp: 'Установить множитель опыта за убийство.', fcChatSpeed: 'Установить бонус скорости в процентах.',
     fcChatHint: 'Команды сохраняют настройки на сервере. Они подчиняются правилам доступа Balance Studio.',
-    on: 'Ускорение активно', off: 'Ускорение выключено', blocked: 'Приостановлено',
-    preview: (xp, speed) => `После применения · опыт ×${xp} · скорость +${speed}%`,
+    on: 'Ускорение включено', off: 'Ускорение выключено', blocked: 'Приостановлено',
+    preview: (xp, speed) => `После применения в боевых зонах актов 1–10 · опыт ×${xp} · скорость +${speed}%`,
     saved: 'Настройки ускорения сохранены.', draft: 'Сервер изменился. Ваш черновик сохранён в форме.'
   },
   en: {
-    fcSub: 'The kill XP multiplier applies only in campaign areas and stacks with the campaign XP bonus. Movement speed applies in all areas.',
+    fcSub: 'Kill XP and movement speed increase only in combat areas of Acts 1–10. Both bonuses turn off automatically in towns, hideouts, the epilogue and maps.',
     fcRefresh: 'Refresh status', fcSave: 'Save & Apply', fcToggle: 'Enable Fast Campaign',
     fcXpLabel: 'Kill experience (×)', fcXpHint: '1 to 100. Default ×5. Applies in Acts 1–10 (after PoE level-difference penalty).',
-    fcSpeedLabel: 'Movement speed (+%)', fcSpeedHint: '0 to 300. Applies immediately in the current zone and all areas; 0 removes the bonus.',
+    fcSpeedLabel: 'Movement speed (+%)', fcSpeedHint: 'Up to 300%. Only in combat areas of Acts 1–10. The bonus ends automatically when you leave. Set to 0 to disable it.',
     fcConflict: 'The original fastcampaign mod is active. Balance Studio pauses its bonuses to avoid stacking XP and speed twice. Saved settings take effect when the original mod is disabled.',
     fcChatTitle: 'In-game commands', fcChatStatus: 'Show status or turn Fast Campaign on or off.',
     fcChatXp: 'Set the kill XP multiplier.', fcChatSpeed: 'Set the movement speed bonus as a percentage.',
     fcChatHint: 'Commands save settings on the server and follow Balance Studio access rules.',
-    on: 'Active', off: 'Disabled', blocked: 'Paused',
-    preview: (xp, speed) => `After applying · XP ×${xp} · speed +${speed}%`,
+    on: 'Enabled', off: 'Disabled', blocked: 'Paused',
+    preview: (xp, speed) => `After applying in Acts 1–10 combat areas · XP ×${xp} · speed +${speed}%`,
     saved: 'Fast Campaign settings saved.', draft: 'Server settings changed. Your draft is still in the form.'
   }
 };

@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Runtime.CompilerServices;
 using System.Net;
 using System.Text.Json.Serialization;
 
@@ -17,6 +19,59 @@ public sealed record FastCampaignConfig(bool Enabled = false, int Experience = 5
 
 public sealed partial class CampaignProgressionEngine
 {
+    // WorldAreas (3.29.3c/d), grouped by act. Unknown layouts must stay off.
+    // WaveThree checks this list against the loaded client table, including its flags.
+    static readonly FrozenSet<string> ActCombatIds = new string[]
+    {
+        "1_1_1", "1_1_2", "1_1_2a", "1_1_3", "1_1_3a", "1_1_4_0", "1_1_4_1", "1_1_5",
+        "1_1_6", "1_1_7_1", "1_1_7_2", "1_1_8", "1_1_9", "1_1_9a", "1_1_11_1", "1_1_11_2",
+        "1_2_1", "1_2_2", "1_2_2a", "1_2_3", "1_2_5_1", "1_2_5_2", "1_2_6_1", "1_2_6_2",
+        "1_2_4", "1_2_7", "1_2_8", "1_2_9", "1_2_10", "1_2_11", "1_2_12", "1_2_13",
+        "1_2_14_2", "1_2_14_3", "1_2_15",
+        "1_3_1", "1_3_2", "1_3_3_1", "1_3_5", "1_3_6", "1_3_7", "1_3_8_1", "1_3_8_2",
+        "1_3_9", "1_3_10_1", "1_3_13", "1_3_14_1", "1_3_14_2", "1_3_15", "1_3_17_1", "1_3_17_2",
+        "1_3_18_1", "1_3_18_2",
+        "1_4_1", "1_4_2", "1_4_3_1", "1_4_3_2", "1_4_3_3", "1_4_4_1", "1_4_4_3", "1_4_5_1",
+        "1_4_5_2", "1_4_6_1", "1_4_6_2", "1_4_6_3", "1_4_7",
+        "1_5_1", "1_5_2", "1_5_3", "1_5_3b", "1_5_4", "1_5_4b", "1_5_5", "1_5_6",
+        "1_5_7", "1_5_8",
+        "2_6_1", "2_6_2", "2_6_3", "2_6_4", "2_6_5", "2_6_6", "2_6_7_1", "2_6_7_2",
+        "2_6_8", "2_6_9", "2_6_10", "2_6_11", "2_6_12", "2_6_13", "2_6_14", "2_6_15",
+        "2_7_1", "2_7_2", "2_7_3", "2_7_4", "2_7_5_1", "2_7_5_2", "2_7_5_map", "2_7_6",
+        "2_7_7", "2_7_8", "2_7_9", "2_7_10", "2_7_11", "2_7_12_1", "2_7_12_2",
+        "2_8_1", "2_8_2_1", "2_8_2_2", "2_8_3", "2_8_4", "2_8_5", "2_8_6", "2_8_7_1_",
+        "2_8_7_2", "2_8_8", "2_8_9", "2_8_10", "2_8_11", "2_8_12_1", "2_8_12_2", "2_8_13",
+        "2_8_14",
+        "2_9_1", "2_9_2", "2_9_3", "2_9_4", "2_9_5", "2_9_6", "2_9_7", "2_9_8",
+        "2_9_9", "2_9_SubareaRefinery", "2_9_10_1", "2_9_10_2",
+        "2_10_1", "2_10_2", "2_10_3", "2_10_4", "2_10_5", "2_10_6", "2_10_7", "2_10_8",
+        "2_10_9",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    internal static bool IsFastCampaignActCombatArea(string? id) =>
+        id is not null && ActCombatIds.Contains(id);
+
+    static bool InFastCampaignArea(Player player) =>
+        IsFastCampaignActCombatArea(player.Layout?.Id) && Game.MapRunOf(player) is null;
+
+    sealed class EntryState { public bool InCombat; }
+    readonly ConditionalWeakTable<Player, EntryState> _entries = new();
+
+    // EquipmentStatSources caches the inputs BEFORE WithPlayerStatSources.
+    // Only the player's frame graph needs dirtying when a layout is reused.
+    internal async Task RefreshFastCampaignAreaAsync(Player player)
+    {
+        bool combat = InFastCampaignArea(player);
+        var entry = _entries.GetOrCreateValue(player);
+        if (entry.InCombat == combat) return;
+        entry.InCombat = combat;
+        var fast = _state.Current.FastCampaign;
+        if (!fast.Enabled || fast.Speed <= 0 || OriginalFastCampaignActive) return;
+        Game.InvalidatePlayerStatSources(player);
+        if (!player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+            await Game.SendPlayerStatSnapshot(player, () => Game.PlayerStatsOffFrames(player), null).ConfigureAwait(false);
+    }
+
     readonly object _speedLock = new();
     string _ownerId = "";
     bool _speedStateInitialized;
@@ -113,7 +168,9 @@ public sealed partial class CampaignProgressionEngine
 
                 var cfg = _state.Current.FastCampaign;
                 string status = !cfg.Enabled ? "выкл. / off" : OriginalFastCampaignActive
-                    ? "приостановлено / paused (fastcampaign)" : "вкл. / on";
+                    ? "приостановлено / paused (fastcampaign)"
+                    : !InFastCampaignArea(player) ? "вне боевых зон актов 1–10 / outside Act 1–10 combat areas"
+                    : cfg.Experience == 1 && cfg.Speed == 0 ? "без бонусов / no bonuses" : "действует здесь / active here";
                 await who.Tell($"[Balance Studio] {status} · XP ×{cfg.Experience} · скорость / speed +{cfg.Speed}%"
                     + "\n/bs_fast on|off · /bs_fast_xp 1–100 · /bs_fast_speed 0–300 · /skipcampaign status");
             });

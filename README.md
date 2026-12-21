@@ -2,7 +2,12 @@
 
 Редактор баланса для **LocalExile 0.9.1-beta** с веб-панелью и гостевым порталом на русском и английском языках.
 
-**Версия 1.3.1** · Автор **SomaZevyLL** · [Репозиторий на GitHub](https://github.com/SomaZevyLL/balance-studio)
+**Версия 1.3.2** · Автор **SomaZevyLL** · [Репозиторий на GitHub](https://github.com/SomaZevyLL/balance-studio)
+
+> [!IMPORTANT]
+> **Requirements.** Use a recent LocalExile build from `main` (commit `36df93568` or later). Tested on `v0.9.1-beta-1142` (`36df93568`). Older tagged `v0.9.1-beta` builds lack the required `SourceRevisionClock` and `DropRoll.Context` APIs.
+>
+> **Совместимость.** Требуется свежая сборка LocalExile из `main`, начиная с `36df93568`. Проверено на `v0.9.1-beta-1142` (`36df93568`). В старых сборках с тегом `v0.9.1-beta` отсутствуют необходимые API `SourceRevisionClock` и `DropRoll.Context`.
 
 ## Нейтральный старт
 

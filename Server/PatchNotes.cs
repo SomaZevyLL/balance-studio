@@ -637,7 +637,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         Compare(new SkipCampaignConfig(), s.SkipCampaign, L("Пропуск кампании", "Skip Campaign"));
         if (s.EffectiveConvenience.AnyActive)
             Compare(new ConvenienceConfig(), s.EffectiveConvenience, L("Удобство кампании", "Campaign Convenience"));
-        Group("fastcampaign", L("Ускоренная кампания", "Fast Campaign"), "»");
+        Group("fastcampaign", L("Ускоренная кампания · только боевые зоны актов 1–10", "Fast Campaign · Acts 1–10 combat areas only"), "»");
         Compare(new FastCampaignConfig(), s.FastCampaign);
         Group("cosmetics", L("MTX и питомцы", "MTX and Pets"), "✥");
         Compare(new CosmeticsPetsConfig(), s.Cosmetics);
