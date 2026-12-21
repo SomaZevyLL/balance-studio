@@ -77,7 +77,7 @@ public sealed class FullStackDropsEngine : IDisposable
     internal Item OnGroundItemPreparing(Player player, Item item)
     {
         var cfg = _state.Current.Loot.FullStackDrops;
-        if (cfg is null || cfg.IsEmpty) return item;
+        if (cfg is null || !cfg.Enabled || cfg.IsEmpty) return item;
 
         if (_seenItems.TryGetValue(item, out _))
             return item;
@@ -313,7 +313,8 @@ public sealed class FullStackDropsEngine : IDisposable
     async Task TickDelveAzuriteAsync(Player player, double _)
     {
         if (player.Closed || player.LeavingArea) return;
-        var rule = _state.Current.Loot.FullStackDrops?.Azurite;
+        var fsCfg = _state.Current.Loot.FullStackDrops;
+        var rule = fsCfg is { Enabled: true } ? fsCfg.Azurite : null;
         if (rule is null || !rule.IsActive)
         {
             if (_azuriteStates.TryGetValue(player, out var inactive))

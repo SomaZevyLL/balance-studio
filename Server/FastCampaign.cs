@@ -19,7 +19,9 @@ public sealed partial class CampaignProgressionEngine
 {
     readonly object _speedLock = new();
     string _ownerId = "";
-    IDisposable? _speedHook;
+    bool _speedStateInitialized;
+    bool _lastFastSpeedActive;
+    int _lastFastSpeedValue;
     long _originalRevision = -1;
     bool _originalLoaded;
 
@@ -29,7 +31,7 @@ public sealed partial class CampaignProgressionEngine
     {
         get
         {
-            long revision = GameEvents.Experience.Revision + GameEvents.Stats.Revision;
+            long revision = GameEvents.Experience.Revision + GameEvents.Stats.Revision + GameEvents.PlayerStatSources.Revision;
             if (Volatile.Read(ref _originalRevision) != revision)
             {
                 _originalLoaded = Program.ServerMods.IsLoaded("fastcampaign");
@@ -48,21 +50,23 @@ public sealed partial class CampaignProgressionEngine
         {
             if (Volatile.Read(ref _disposed) != 0) return;
             var cfg = _state.Current.FastCampaign;
-            if (cfg.Enabled && cfg.Speed > 0)
-                _speedHook ??= GameEvents.Stats.Add(_ownerId, AddMovementSpeed);
-            else
+            bool active = cfg.Enabled && cfg.Speed > 0;
+            int speed = active ? cfg.Speed : 0;
+            if (!_speedStateInitialized)
             {
-                _speedHook?.Dispose();
-                _speedHook = null;
+                _speedStateInitialized = true;
+                _lastFastSpeedActive = active;
+                _lastFastSpeedValue = speed;
+                if (active) SourceRevisionClock.Bump();
+                return;
+            }
+            if (_lastFastSpeedActive != active || _lastFastSpeedValue != speed)
+            {
+                _lastFastSpeedActive = active;
+                _lastFastSpeedValue = speed;
+                SourceRevisionClock.Bump();
             }
         }
-    }
-
-    void AddMovementSpeed(StatSheet sheet)
-    {
-        var cfg = _state.Current.FastCampaign;
-        if (Volatile.Read(ref _disposed) == 0 && cfg.Enabled && cfg.Speed > 0 && !OriginalFastCampaignActive)
-            sheet.Add(Stat.BaseMovementVelocityPlusPct, cfg.Speed);
     }
 
     public async Task UpdateFastCampaignAsync(Func<FastCampaignConfig, FastCampaignConfig> update)

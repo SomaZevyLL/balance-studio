@@ -876,13 +876,46 @@ public sealed class BalanceStudioState
         };
     }
 
+    internal static LootBalanceConfig ParseLootJson(string json)
+    {
+        var loaded = JsonSerializer.Deserialize<LootBalanceConfig>(json, JsonOptions);
+        var normalized = NormalizeLoot(loaded);
+        if (normalized.FullStackDrops is { Enabled: false, HasAnyActiveRules: true })
+        {
+            bool hasExplicitEnabled = false;
+            using (var doc = JsonDocument.Parse(json))
+            {
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in doc.RootElement.EnumerateObject())
+                    {
+                        if (!prop.Name.Equals("fullStackDrops", StringComparison.OrdinalIgnoreCase)
+                            || prop.Value.ValueKind != JsonValueKind.Object)
+                            continue;
+                        foreach (var fsProp in prop.Value.EnumerateObject())
+                        {
+                            if (fsProp.Name.Equals("enabled", StringComparison.OrdinalIgnoreCase))
+                            {
+                                hasExplicitEnabled = true;
+                                break;
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+            if (!hasExplicitEnabled)
+                normalized = normalized with { FullStackDrops = normalized.FullStackDrops with { Enabled = true } };
+        }
+        return normalized;
+    }
+
     LootBalanceConfig LoadLoot()
     {
         if (!File.Exists(LootFilePath)) return new LootBalanceConfig();
         try
         {
-            var loaded = JsonSerializer.Deserialize<LootBalanceConfig>(File.ReadAllText(LootFilePath), JsonOptions);
-            return NormalizeLoot(loaded);
+            return ParseLootJson(File.ReadAllText(LootFilePath));
         }
         catch (Exception ex)
         {

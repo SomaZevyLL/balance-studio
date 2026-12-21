@@ -6,8 +6,8 @@ const fastCampaignLabels = {
   ru: {
     fcSub: 'Опыт за убийства умножается только в кампании, с учётом её общего бонуса. Бонус скорости действует во всех зонах.',
     fcRefresh: 'Обновить статус', fcSave: 'Сохранить и применить', fcToggle: 'Включить ускорение',
-    fcXpLabel: 'Опыт за убийства (×)', fcXpHint: 'От 1 до 100. По умолчанию ×5.',
-    fcSpeedLabel: 'Скорость передвижения (+%)', fcSpeedHint: 'От 0 до 300. Ноль снимает бонус в текущей зоне.',
+    fcXpLabel: 'Опыт за убийства (×)', fcXpHint: 'От 1 до 100. По умолчанию ×5. Действует в актах 1–10 (с учётом штрафа за разницу уровней).',
+    fcSpeedLabel: 'Скорость передвижения (+%)', fcSpeedHint: 'От 0 до 300. Применяется сразу в текущей зоне и во всех локациях; 0 снимает бонус.',
     fcConflict: 'Активен оригинальный fastcampaign. Ускорение Balance Studio приостановлено, чтобы опыт и скорость не удваивались. Сохранённые значения вступят в силу после отключения оригинала.',
     fcChatTitle: 'Команды в игре', fcChatStatus: 'Проверить статус, включить или выключить ускорение.',
     fcChatXp: 'Установить множитель опыта за убийство.', fcChatSpeed: 'Установить бонус скорости в процентах.',
@@ -19,8 +19,8 @@ const fastCampaignLabels = {
   en: {
     fcSub: 'The kill XP multiplier applies only in campaign areas and stacks with the campaign XP bonus. Movement speed applies in all areas.',
     fcRefresh: 'Refresh status', fcSave: 'Save & Apply', fcToggle: 'Enable Fast Campaign',
-    fcXpLabel: 'Kill experience (×)', fcXpHint: '1 to 100. Default ×5.',
-    fcSpeedLabel: 'Movement speed (+%)', fcSpeedHint: '0 to 300. Zero removes the bonus in the current area.',
+    fcXpLabel: 'Kill experience (×)', fcXpHint: '1 to 100. Default ×5. Applies in Acts 1–10 (after PoE level-difference penalty).',
+    fcSpeedLabel: 'Movement speed (+%)', fcSpeedHint: '0 to 300. Applies immediately in the current zone and all areas; 0 removes the bonus.',
     fcConflict: 'The original fastcampaign mod is active. Balance Studio pauses its bonuses to avoid stacking XP and speed twice. Saved settings take effect when the original mod is disabled.',
     fcChatTitle: 'In-game commands', fcChatStatus: 'Show status or turn Fast Campaign on or off.',
     fcChatXp: 'Set the kill XP multiplier.', fcChatSpeed: 'Set the movement speed bonus as a percentage.',
@@ -104,6 +104,7 @@ async function saveFastCampaign() {
 
 function wireFastCampaignEvents() {
   $('panelFastCampaign').addEventListener('input', renderFastCampaign);
+  $('panelFastCampaign').addEventListener('change', renderFastCampaign);
   $('fcRefresh').onclick = () => loadFastCampaign();
   $('fcSave').onclick = saveFastCampaign;
   studioNav.register('fastcampaign', {

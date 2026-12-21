@@ -842,9 +842,6 @@ function switchExcSub(sub, resetScroll = false, opts = {}) {
   if (resetScroll) {
     studioNav.positions.set('exciting', 0);
     window.scrollTo({ top: 0, behavior: 'auto' });
-    requestAnimationFrame(() => {
-      if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: 'auto' });
-    });
   }
 }
 

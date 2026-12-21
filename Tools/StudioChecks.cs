@@ -171,21 +171,36 @@ internal static class StudioChecks
     {
         var original = SystemSettings.Default.Values;
         double xp = GameServer.Core.World.Progression.ExperienceMultiplier;
+        int origPassives = GameServer.Core.World.Progression.PassivePointsPerLevel;
+        int origMaxLvl = GameServer.Core.World.Progression.MaxLevel;
         const string lo = "delve_reward_min_items", hi = "delve_reward_max_items", density = "monster_pack_density_multiplier";
         try
         {
-            var data = new Dictionary<string, double> { [lo] = 15, [hi] = 20, [density] = 2, ["experience_multiplier"] = 3 };
+            var data = new Dictionary<string, double>
+            {
+                [lo] = 15, [hi] = 20, [density] = 2, ["experience_multiplier"] = 3,
+                ["passive_points_per_level"] = 1, ["max_level"] = 100,
+            };
             SystemSettings.Default.Replace(data);
             GameServer.Core.World.Progression.ExperienceMultiplier = 7;
+            GameServer.Core.World.Progression.PassivePointsPerLevel = 1;
+            GameServer.Core.World.Progression.MaxLevel = 100;
             using var c = new SystemSettingsCoordinator(_ => { });
             c.SetLayer("difficulty", multipliers: new Dictionary<string, double> { [density] = 2 });
-            c.SetLayer("leagues", new Dictionary<string, double> { [lo] = 40 },
+            c.SetLayer("leagues", new Dictionary<string, double>
+                {
+                    [lo] = 40, ["passive_points_per_level"] = 2, ["max_level"] = 90,
+                },
                 new Dictionary<string, double> { [density] = 1.25, ["experience_multiplier"] = 2 });
             Check(SystemSettings.Default.Get(hi) == 40 && SystemSettings.Default.Get(density) == 5
-                && GameServer.Core.World.Progression.ExperienceMultiplier == 6, "Layered density and experience");
+                && GameServer.Core.World.Progression.ExperienceMultiplier == 6
+                && GameServer.Core.World.Progression.PassivePointsPerLevel == 2
+                && GameServer.Core.World.Progression.MaxLevel == 90, "Layered density, experience, passive points and max level");
             c.SetLayer("leagues", new Dictionary<string, double> { [hi] = 10 });
             Check(SystemSettings.Default.Get(lo) == 10 && SystemSettings.Default.Get(hi) == 10
-                && GameServer.Core.World.Progression.ExperienceMultiplier == 7, "Independent lower Delve cap and XP restore");
+                && GameServer.Core.World.Progression.ExperienceMultiplier == 7
+                && GameServer.Core.World.Progression.PassivePointsPerLevel == 1
+                && GameServer.Core.World.Progression.MaxLevel == 100, "Independent lower Delve cap and Progression restores");
             c.ClearLayer("leagues");
             Check(SystemSettings.Default.Get(lo) == 15 && SystemSettings.Default.Get(hi) == 20
                 && SystemSettings.Default.Get(density) == 4, "Temporary bound restored, difficulty retained");
@@ -201,6 +216,8 @@ internal static class StudioChecks
         {
             SystemSettings.Default.Replace(original);
             GameServer.Core.World.Progression.ExperienceMultiplier = xp;
+            GameServer.Core.World.Progression.PassivePointsPerLevel = origPassives;
+            GameServer.Core.World.Progression.MaxLevel = origMaxLvl;
         }
     }
 
@@ -866,6 +883,38 @@ internal static class StudioChecks
             Check(legacy.LastSeenUtc == "2025-01-02T03:04:05Z" && snapshot.LastSeenUtc == iso
                 && (legacy with { SeenAt = DateTimeOffset.UnixEpoch }).LastSeenUtc == DateTimeOffset.UnixEpoch.ToString("O"),
                 "Telemetry keeps the original timestamp text until a new observation overrides it");
+            // Live Game/ClientTables verification for Kitava compensation and map death penalty.
+            using var liveCampaign = new CampaignProgressionEngine(state, settings, Console.WriteLine);
+            const string liveOwner = "wave-three-campaign";
+            var liveLeague = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { liveOwner });
+            try
+            {
+                liveCampaign.Register(liveOwner);
+                var hero = new Player(layout, 2, 2) { Instance = new(), LeagueModule = liveLeague };
+                hero.Character.QuestFlags.Add("a5q6-CompletedBoss");
+                var mapHero = new Player(new AreaLayout(2, "MapWorldsBeach", 50, 50, 1, 1, (_, _) => true, []), 2, 2)
+                    { Instance = new(), LeagueModule = liveLeague };
+                state.SetDifficultyConfig(new()
+                {
+                    Campaign = new() { Enabled = true, KitavaPenaltyMode = "none", DeathPenaltyActsPct = 2, DeathPenaltyMapsPct = 4 },
+                }, "campaign");
+                var kitSources = GameEvents.WithPlayerStatSources(hero, []);
+                decimal mapPct = 10m;
+                foreach (var h in GameEvents.DeathPenaltyPct.For(mapHero))
+                    mapPct = h(mapHero, mapPct).GetAwaiter().GetResult();
+                Check(kitSources.GetValueOrDefault(Stat.BaseResistAllElementsPct) == 30
+                    && kitSources.GetValueOrDefault(Stat.BaseChaosDamageResistancePct) == 30
+                    && (!ServerLevels.IsMapArea("MapWorldsBeach") || mapPct == 4m),
+                    $"Live Kitava compensation and map death penalty (ele={kitSources.GetValueOrDefault(Stat.BaseResistAllElementsPct)}, chaos={kitSources.GetValueOrDefault(Stat.BaseChaosDamageResistancePct)}, mapPct={mapPct})");
+                state.SetDifficultyConfig(new(), "campaign");
+                Check(GameEvents.WithPlayerStatSources(hero, []).GetValueOrDefault(Stat.BaseResistAllElementsPct) == 0,
+                    "Disabling campaign removes live Kitava compensation");
+            }
+            finally
+            {
+                GameEventOwners.Release(liveOwner, GameEventOwners.ModuleRank);
+            }
         }
         finally
         {
@@ -1443,40 +1492,117 @@ internal static class StudioChecks
         Check(new FastCampaignConfig(true, 0, 301).Normalized() == new FastCampaignConfig(true, 1, 300), "Fast bounds");
         Check(CampaignProgressionEngine.ScaleKillXp(uint.MaxValue, 2, 100) == uint.MaxValue, "XP overflow");
         Check(CampaignProgressionEngine.ScaleKillXp(10, 2.5, 5) == 125, "XP stacking");
-        using var settings = new SystemSettingsCoordinator(_ => { });
-        using var campaign = new CampaignProgressionEngine(state, settings, _ => { });
-        campaign.Register("studio-check");
-        int Speed()
+        const string owner = "studio-check";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var origSys = SystemSettings.Default.Values;
+        try
         {
-            var sheet = new StatSheet(null!);
-            foreach (var handler in GameEvents.Stats.All) handler(sheet);
-            return sheet.Added.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
+            SystemSettings.Default.Replace(new Dictionary<string, double>(origSys, StringComparer.OrdinalIgnoreCase)
+            {
+                ["campaign_doors_enabled"] = 1.0,
+                ["drop_penalty_enabled"] = 1.0,
+                ["campaign_chest_density_multiplier"] = 1.0,
+            });
+            using var settings = new SystemSettingsCoordinator(_ => { });
+            using var campaign = new CampaignProgressionEngine(state, settings, _ => { });
+            campaign.Register(owner);
+            Player MakePlayer(string area = "1_1_2") =>
+                new(new AreaLayout(1, area, 50, 50, 1, 1, (_, _) => true, []), 2, 2) { LeagueModule = league };
+            int Speed()
+            {
+                var p = MakePlayer();
+                var sources = GameEvents.WithPlayerStatSources(p, []);
+                int raw = sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct);
+                int effective = Game.PassiveBonus(sources, default, default).MovementVelocityPct;
+                Check(raw == effective, $"Movement velocity flows from PlayerStatSources into PassiveBonus ({raw} vs {effective})");
+                return effective;
+            }
+            uint Xp(string area = "1_1_2")
+            {
+                var p = MakePlayer(area);
+                var gain = new ExperienceGain(p, new MonsterInfo("", "", 1, MonsterRarity.Normal, 0, 0), 10);
+                foreach (var handler in GameEvents.Experience.For(p)) handler(gain);
+                return gain.Experience;
+            }
+            decimal DeathPenalty(string area = "1_1_2")
+            {
+                var p = MakePlayer(area);
+                decimal pct = 10m;
+                foreach (var handler in GameEvents.DeathPenaltyPct.For(p))
+                    pct = handler(p, pct).GetAwaiter().GetResult();
+                return pct;
+            }
+            Check(Speed() == 0 && !GameEvents.Stats.Any && Xp() == 10, "Disabled hooks (not on dead GameEvents.Stats)");
+            long rev0 = SourceRevisionClock.Value;
+            state.UpdateFastCampaign(f => f with { Enabled = true });
+            campaign.SyncFastCampaign();
+            campaign.SyncFastCampaign();
+            Check(SourceRevisionClock.Value > rev0 && !GameEvents.Stats.Any && Speed() == 50 && Xp() == 50,
+                "Speed added once via PlayerStatSources with SourceRevisionClock bump");
+            Check(Xp("MapWorldsBeach") == 10, "Fast Campaign never boosts Atlas XP");
+            state.SetDifficultyConfig(new()
+            {
+                Campaign = new()
+                {
+                    Enabled = true,
+                    ActsXpMultiplier = 3,
+                    ActsLootQuantityMultiplier = 2,
+                    ActsLootRarityMultiplier = 1.5,
+                    KitavaPenaltyMode = "none",
+                    DeathPenaltyActsPct = 2,
+                    DeathPenaltyMapsPct = 4,
+                    DisableCampaignDoors = true,
+                    DisableDropLevelPenalty = true,
+                    CampaignChestDensityMultiplier = 2.5,
+                }
+            }, "campaign");
+            campaign.SyncAll();
+            Check(Xp() == 150 && Xp("MapWorldsBeach") == 10, "Campaign XP bonuses stack only in acts");
+            Check(!SystemSettings.Default.CampaignDoorsEnabled
+                && !SystemSettings.Default.DropPenaltyEnabled
+                && Math.Abs(SystemSettings.Default.Get("campaign_chest_density_multiplier") - 2.5) < 1e-6,
+                "Campaign general settings push doors, drop penalty, and chest density to SystemSettings");
+            Check(DeathPenalty("1_1_2") == 2m
+                && (!ServerLevels.IsMapArea("MapWorldsBeach") || DeathPenalty("MapWorldsBeach") == 4m),
+                $"Campaign death penalty overrides apply separately for acts and maps (acts={DeathPenalty("1_1_2")}, mapFlag={ServerLevels.IsMapArea("MapWorldsBeach")}, maps={DeathPenalty("MapWorldsBeach")})");
+            var actDrops = new DropRoll(MakePlayer("1_1_2"), new MonsterInfo("", "", 1, MonsterRarity.Normal, 0, 0));
+            var mapDrops = new DropRoll(MakePlayer("MapWorldsBeach"), new MonsterInfo("", "", 1, MonsterRarity.Normal, 0, 0));
+            foreach (var h in GameEvents.Drops.All) { h(actDrops); h(mapDrops); }
+            Check(Math.Abs(actDrops.Quantity - 2.0) < 1e-6 && Math.Abs(actDrops.Rarity - 1.5) < 1e-6
+                && Math.Abs(mapDrops.Quantity - 1.0) < 1e-6 && Math.Abs(mapDrops.Rarity - 1.0) < 1e-6,
+                "Campaign IIQ/IIR apply only in acts");
+            var kitavaHero = MakePlayer("2_6_1");
+            kitavaHero.Character.QuestFlags.Add("a5q6-CompletedBoss");
+            // Game..cctor initializes projectile definitions and requires WorldLoader (--forest mode);
+            // Kitava resistance compensation is exercised in WaveThree() where ClientTables/Game are live.
+            long revRefresh = SourceRevisionClock.Value;
+            campaign.RefreshOnlinePlayersAsync(progression: false).GetAwaiter().GetResult();
+            Check(SourceRevisionClock.Value > revRefresh, "RefreshOnlinePlayersAsync bumps SourceRevisionClock");
+
+            state.SetDifficultyConfig(new(), "campaign");
+            campaign.SyncAll();
+            Check(SystemSettings.Default.CampaignDoorsEnabled
+                && SystemSettings.Default.DropPenaltyEnabled
+                && Math.Abs(SystemSettings.Default.Get("campaign_chest_density_multiplier") - 1.0) < 1e-6
+                && DeathPenalty("1_1_2") == 10m,
+                "Disabling campaign restores doors, drop penalty, chest density, and death penalty");
+            state.UpdateFastCampaign(f => f with { Speed = 0 });
+            campaign.SyncFastCampaign();
+            Check(Speed() == 0 && !GameEvents.Stats.Any && Xp() == 50, "Remove speed while keeping XP");
+            long revMax = SourceRevisionClock.Value;
+            state.UpdateFastCampaign(f => f with { Speed = 300, Experience = 100 });
+            campaign.SyncFastCampaign();
+            Check(SourceRevisionClock.Value > revMax && Speed() == 300 && Xp() == 1000, "Maximum speed and XP");
+            state.UpdateFastCampaign(f => f with { Enabled = false });
+            campaign.SyncFastCampaign();
+            Check(Speed() == 0 && !GameEvents.Stats.Any && Xp() == 10, "Disable active speed and XP");
         }
-        uint Xp(string area = "1_1_2")
+        finally
         {
-            var player = new Player(new AreaLayout(1, area, 50, 50, 1, 1, (_, _) => true, []), 2, 2);
-            var gain = new ExperienceGain(player, new MonsterInfo("", "", 1, MonsterRarity.Normal, 0, 0), 10);
-            foreach (var handler in GameEvents.Experience.All) handler(gain);
-            return gain.Experience;
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+            SystemSettings.Default.Replace(origSys);
         }
-        Check(Speed() == 0 && Xp() == 10, "Disabled hooks");
-        state.UpdateFastCampaign(f => f with { Enabled = true });
-        campaign.SyncFastCampaign();
-        campaign.SyncFastCampaign();
-        Check(Speed() == 50 && Xp() == 50, "Speed added exactly once");
-        Check(Xp("MapWorldsBeach") == 10, "Fast Campaign never boosts Atlas XP");
-        state.SetDifficultyConfig(new() { Campaign = new() { Enabled = true, ActsXpMultiplier = 3 } }, "campaign");
-        Check(Xp() == 150 && Xp("MapWorldsBeach") == 10, "Campaign XP bonuses stack only in acts");
-        state.SetDifficultyConfig(new(), "campaign");
-        state.UpdateFastCampaign(f => f with { Speed = 0 });
-        campaign.SyncFastCampaign();
-        Check(Speed() == 0 && !GameEvents.Stats.Any && Xp() == 50, "Remove speed while keeping XP");
-        state.UpdateFastCampaign(f => f with { Speed = 300, Experience = 100 });
-        campaign.SyncFastCampaign();
-        Check(Speed() == 300 && Xp() == 1000, "Maximum speed and XP");
-        state.UpdateFastCampaign(f => f with { Enabled = false });
-        campaign.SyncFastCampaign();
-        Check(Speed() == 0 && !GameEvents.Stats.Any && Xp() == 10, "Disable active speed and XP");
         state.UpdateFastCampaign(f => f with { Speed = 0 });
         state.SetDifficultyConfig(new() { Campaign = new() { Enabled = true, ActsXpMultiplier = 3 },
             Paragon = new() { AnnounceLevelUp = false } }, "campaign");
@@ -1569,6 +1695,7 @@ internal static class StudioChecks
         // 3. Excluded items: flasks, quest items, non-stackables.
         var allFullCfg = new FullStackDropsConfig
         {
+            Enabled = true,
             Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull },
             DivCards = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull },
             Fragments = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull },
@@ -1576,6 +1703,21 @@ internal static class StudioChecks
             Gold = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 5000 },
             Azurite = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 500 },
         };
+        var disabledWithRules = allFullCfg with { Enabled = false };
+        var legacyActiveLoot = BalanceStudioState.ParseLootJson(
+            """{"fullStackDrops":{"currency":{"chancePct":100,"mode":"full"}}}""");
+        var explicitOffLoot = BalanceStudioState.ParseLootJson(
+            """{"fullStackDrops":{"enabled":false,"currency":{"chancePct":100,"mode":"full"}}}""");
+        var disabledSnap = neutralSnap with { Loot = new LootBalanceConfig { FullStackDrops = disabledWithRules } };
+        Check(disabledWithRules.HasAnyActiveRules && disabledWithRules.IsEmpty
+            && disabledWithRules.ActiveRuleCount == 0
+            && FullStackDropsEngine.ComputeStack(wisdom, 1, disabledWithRules, new Random(1)) == 1
+            && !StudioSubsystemState.FromSnapshot(disabledSnap).FullStackDrops
+            && RevisionHistoryService.CountActiveEdits(disabledSnap) == 0
+            && legacyActiveLoot.FullStackDrops.Enabled && !legacyActiveLoot.FullStackDrops.IsEmpty
+            && !explicitOffLoot.FullStackDrops.Enabled && explicitOffLoot.FullStackDrops.IsEmpty
+            && explicitOffLoot.FullStackDrops.Currency.ChancePct == 100,
+            "FullStackDrops master toggle suppresses rules while off and migrates legacy active JSON");
         var rng = new Random(42);
         Check(FullStackDropsEngine.ClassifyItemGroup(lifeFlask) is null
             && FullStackDropsEngine.ClassifyItemGroup(utilFlask) is null
@@ -1603,6 +1745,7 @@ internal static class StudioChecks
 
         var fixedCfg = new FullStackDropsConfig
         {
+            Enabled = true,
             Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 5 },
             DivCards = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 50 },
         };
@@ -1613,6 +1756,7 @@ internal static class StudioChecks
 
         var randomEveryCfg = new FullStackDropsConfig
         {
+            Enabled = true,
             Currency = new() { ChancePct = 0, Mode = FullStackDropsConfig.ModeRandom, MinCount = 3, MaxCount = 7 },
             Gold = new() { ChancePct = 0, Mode = FullStackDropsConfig.ModeRandom, MinCount = 200, MaxCount = 350 },
             Azurite = new() { ChancePct = 0, Mode = FullStackDropsConfig.ModeRandom, MinCount = 150, MaxCount = 250 },
@@ -1629,10 +1773,12 @@ internal static class StudioChecks
         // 5. Gold hard clamp at 65535 (unnormalized + normalized, fixed + random).
         var rawOverGoldFixed = new FullStackDropsConfig
         {
+            Enabled = true,
             Gold = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 100000 },
         };
         var rawOverGoldRandom = new FullStackDropsConfig
         {
+            Enabled = true,
             Gold = new() { Mode = FullStackDropsConfig.ModeRandom, MinCount = 100000, MaxCount = 150000 },
         };
         var normOverGoldFixed = FullStackDropsConfig.Normalize(rawOverGoldFixed);
@@ -1728,8 +1874,13 @@ internal static class StudioChecks
         var neutralNotesEn = new PatchNotes(false, "Test", 1, webRoot);
         neutralNotesRu.Build(neutralSnap, new AccessConfig());
         neutralNotesEn.Build(neutralSnap, new AccessConfig());
-        Check(neutralNotesRu.Sections.Count == 0 && neutralNotesEn.Sections.Count == 0,
-            "PatchNotes stay empty when FullStackDrops is vanilla");
+        var disabledNotesRu = new PatchNotes(true, "Test", 1, webRoot);
+        var disabledNotesEn = new PatchNotes(false, "Test", 1, webRoot);
+        disabledNotesRu.Build(disabledSnap, new AccessConfig());
+        disabledNotesEn.Build(disabledSnap, new AccessConfig());
+        Check(neutralNotesRu.Sections.Count == 0 && neutralNotesEn.Sections.Count == 0
+            && disabledNotesRu.Sections.Count == 0 && disabledNotesEn.Sections.Count == 0,
+            "PatchNotes stay empty when FullStackDrops is vanilla or disabled with saved rules");
 
         var activeNotesRu = new PatchNotes(true, "Test", 2, webRoot);
         var activeNotesEn = new PatchNotes(false, "Test", 2, webRoot);
@@ -1756,12 +1907,17 @@ internal static class StudioChecks
         {
             state.SetFullStackDropsConfig(ovCfg);
             var reloaded = new BalanceStudioState(_ => { });
-            Check(!reloaded.Current.Loot.FullStackDrops.IsEmpty
+            Check(reloaded.Current.Loot.FullStackDrops.Enabled && !reloaded.Current.Loot.FullStackDrops.IsEmpty
                 && reloaded.Current.Loot.FullStackDrops.Overrides["Scroll of Wisdom"] == "0"
                 && reloaded.Current.Loot.FullStackDrops.Gold.FixedCount == 5000,
                 "FullStackDrops persists and reloads via balance-studio-loot.json");
+            state.SetFullStackDropsConfig(ovCfg with { Enabled = false });
+            var reloadedOff = new BalanceStudioState(_ => { });
+            Check(!reloadedOff.Current.Loot.FullStackDrops.Enabled && reloadedOff.Current.Loot.FullStackDrops.IsEmpty
+                && reloadedOff.Current.Loot.FullStackDrops.Gold.FixedCount == 5000,
+                "Disabling FullStackDrops preserves saved rules while remaining inactive after reload");
             state.ResetAllLoot();
-            Check(state.Current.Loot.FullStackDrops.IsEmpty, "ResetAllLoot restores neutral FullStackDrops");
+            Check(state.Current.Loot.FullStackDrops.IsEmpty && !state.Current.Loot.FullStackDrops.Enabled, "ResetAllLoot restores neutral FullStackDrops");
         }
         finally
         {
@@ -1942,23 +2098,26 @@ internal static class StudioChecks
             && !o1.Suppress && o1.EmitStack == 40 && op1 == 60,
             $"Accumulator clamps emitted stacks to MaxStack without losing remainder (k1={k1}/{kp1}, k2={k2}/{kp2}, k3={k3}/{kp3}, o1={o1}/{op1})");
 
-        var fsCurrOn = new FullStackDropsConfig { Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull } };
+        var fsCurrOn = new FullStackDropsConfig { Enabled = true, Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull } };
         var fsWisdomZero = new FullStackDropsConfig
         {
+            Enabled = true,
             Currency = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFull },
             Overrides = new(StringComparer.OrdinalIgnoreCase) { ["Scroll of Wisdom"] = "0" },
         };
         var fsPortalFixed = new FullStackDropsConfig
         {
+            Enabled = true,
             Overrides = new(StringComparer.OrdinalIgnoreCase) { ["Portal Scroll"] = "100 fixed 10" },
         };
         Check(!LootAntiClutterEngine.HasActiveFullStackRule(wisdom, new FullStackDropsConfig())
+            && !LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsCurrOn with { Enabled = false })
             && LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsCurrOn)
             && !LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsWisdomZero)
             && LootAntiClutterEngine.HasActiveFullStackRule(portal, fsCurrOn)
             && LootAntiClutterEngine.HasActiveFullStackRule(portal, fsPortalFixed)
             && !LootAntiClutterEngine.HasActiveFullStackRule(wisdom, fsPortalFixed),
-            "FullStackDrops rules take priority over anti-clutter merging unless explicitly excluded with 0");
+            "FullStackDrops rules take priority over anti-clutter merging unless disabled or explicitly excluded with 0");
 
         // 5. Filter-hidden drop deletion, strictness levels, S2-2 balance weights, and hard safety guards.
         var validSet = new HashSet<string>(StringComparer.Ordinal)

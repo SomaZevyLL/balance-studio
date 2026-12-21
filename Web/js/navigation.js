@@ -305,10 +305,7 @@ const studioNav = (() => {
   function activate(tab, previous, resetScroll = false) {
     [...tabs(), ...views()].forEach(label);
     const targetY = (resetScroll || previous === tab) ? 0 : (positions.get(tab) || 0);
-    window.scrollTo(0, targetY);
-    if (targetY === 0) {
-      requestAnimationFrame(() => { if (window.scrollY > 0) window.scrollTo(0, 0); });
-    }
+    window.scrollTo({ top: targetY, behavior: 'auto' });
     syncUnsavedBar();
   }
 

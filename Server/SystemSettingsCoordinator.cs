@@ -22,6 +22,10 @@ public sealed class SystemSettingsCoordinator : IDisposable
     readonly Dictionary<string, LayerContribution> _layers = new(StringComparer.OrdinalIgnoreCase);
     bool _progressionCaptured;
     double _origProgressionXpMult = 1.0;
+    bool _passivePtsCaptured;
+    int _origPassivePointsPerLevel = 1;
+    bool _maxLevelCaptured;
+    int _origMaxLevel = Progression.MaxLevelCeiling;
     bool _appliedAny;
     int _disposed;
 
@@ -102,10 +106,22 @@ public sealed class SystemSettingsCoordinator : IDisposable
             touched.UnionWith(layer.Multipliers.Keys);
         }
         bool xpTouched = touched.Contains("experience_multiplier");
+        bool passivePtsTouched = touched.Contains("passive_points_per_level");
+        bool maxLevelTouched = touched.Contains("max_level");
         if (xpTouched && !_progressionCaptured)
         {
             _origProgressionXpMult = Progression.ExperienceMultiplier;
             _progressionCaptured = true;
+        }
+        if (passivePtsTouched && !_passivePtsCaptured)
+        {
+            _origPassivePointsPerLevel = Progression.PassivePointsPerLevel;
+            _passivePtsCaptured = true;
+        }
+        if (maxLevelTouched && !_maxLevelCaptured)
+        {
+            _origMaxLevel = Progression.MaxLevel;
+            _maxLevelCaptured = true;
         }
         foreach (var key in touched) CaptureOriginalLocked(current, key);
 
@@ -150,6 +166,10 @@ public sealed class SystemSettingsCoordinator : IDisposable
             next["monster_pack_size_multiplier"] = Math.Clamp(ps, 0.0, 50.0);
         if (touched.Contains("experience_multiplier") && next.TryGetValue("experience_multiplier", out double xp))
             next["experience_multiplier"] = Math.Clamp(xp, 0.0, 1000.0);
+        if (passivePtsTouched && next.TryGetValue("passive_points_per_level", out double pp))
+            next["passive_points_per_level"] = Math.Clamp(Math.Round(pp, MidpointRounding.AwayFromZero), 1.0, 100.0);
+        if (maxLevelTouched && next.TryGetValue("max_level", out double ml))
+            next["max_level"] = Math.Clamp(Math.Round(ml, MidpointRounding.AwayFromZero), 1.0, Progression.MaxLevelCeiling);
         if (touched.Contains("campaign_chest_density_multiplier") && next.TryGetValue("campaign_chest_density_multiplier", out double cd))
             next["campaign_chest_density_multiplier"] = Math.Clamp(cd, 0.0, 100.0);
         if (touched.Contains("drop_campaign_map_chance_multiplier") && next.TryGetValue("drop_campaign_map_chance_multiplier", out double cm))
@@ -173,6 +193,18 @@ public sealed class SystemSettingsCoordinator : IDisposable
         {
             Progression.ExperienceMultiplier = _origProgressionXpMult;
             _progressionCaptured = false;
+        }
+        if (passivePtsTouched) Progression.PassivePointsPerLevel = SystemSettings.Default.PassivePointsPerLevel;
+        else if (_passivePtsCaptured)
+        {
+            Progression.PassivePointsPerLevel = _origPassivePointsPerLevel;
+            _passivePtsCaptured = false;
+        }
+        if (maxLevelTouched) Progression.MaxLevel = SystemSettings.Default.MaxLevel;
+        else if (_maxLevelCaptured)
+        {
+            Progression.MaxLevel = _origMaxLevel;
+            _maxLevelCaptured = false;
         }
         foreach (var key in _originals.Keys.Where(k => !touched.Contains(k)).ToArray()) _originals.Remove(key);
 
@@ -208,6 +240,10 @@ public sealed class SystemSettingsCoordinator : IDisposable
             SystemSettings.Default.Replace(next);
             if (_progressionCaptured)
                 Progression.ExperienceMultiplier = _origProgressionXpMult;
+            if (_passivePtsCaptured)
+                Progression.PassivePointsPerLevel = _origPassivePointsPerLevel;
+            if (_maxLevelCaptured)
+                Progression.MaxLevel = _origMaxLevel;
         }
         catch (Exception ex)
         {
@@ -218,6 +254,8 @@ public sealed class SystemSettingsCoordinator : IDisposable
             _appliedAny = false;
             _originals.Clear();
             _progressionCaptured = false;
+            _passivePtsCaptured = false;
+            _maxLevelCaptured = false;
         }
     }
 

@@ -65,6 +65,7 @@ public sealed record FullStackDropsConfig
         GroupAzurite,
     ];
 
+    public bool Enabled { get; init; } = false;
     public FullStackGroupRule Currency { get; init; } = new();
     public FullStackGroupRule DivCards { get; init; } = new();
     public FullStackGroupRule Fragments { get; init; } = new();
@@ -74,26 +75,30 @@ public sealed record FullStackDropsConfig
     public Dictionary<string, string> Overrides { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
     [JsonIgnore]
-    public bool IsEmpty =>
-        (Currency is null || !Currency.IsActive)
-        && (DivCards is null || !DivCards.IsActive)
-        && (Fragments is null || !Fragments.IsActive)
-        && (MapFragments is null || !MapFragments.IsActive)
-        && (Gold is null || !Gold.IsActive)
-        && (Azurite is null || !Azurite.IsActive)
-        && (Overrides is null || Overrides.Count == 0);
+    public bool HasAnyActiveRules =>
+        Currency?.IsActive == true
+        || DivCards?.IsActive == true
+        || Fragments?.IsActive == true
+        || MapFragments?.IsActive == true
+        || Gold?.IsActive == true
+        || Azurite?.IsActive == true
+        || (Overrides is { Count: > 0 });
+
+    [JsonIgnore]
+    public bool IsEmpty => !Enabled || !HasAnyActiveRules;
 
     [JsonIgnore]
     public int ActiveGroupCount =>
-        (Currency?.IsActive == true ? 1 : 0)
-        + (DivCards?.IsActive == true ? 1 : 0)
-        + (Fragments?.IsActive == true ? 1 : 0)
-        + (MapFragments?.IsActive == true ? 1 : 0)
-        + (Gold?.IsActive == true ? 1 : 0)
-        + (Azurite?.IsActive == true ? 1 : 0);
+        !Enabled ? 0
+        : (Currency?.IsActive == true ? 1 : 0)
+            + (DivCards?.IsActive == true ? 1 : 0)
+            + (Fragments?.IsActive == true ? 1 : 0)
+            + (MapFragments?.IsActive == true ? 1 : 0)
+            + (Gold?.IsActive == true ? 1 : 0)
+            + (Azurite?.IsActive == true ? 1 : 0);
 
     [JsonIgnore]
-    public int ActiveRuleCount => ActiveGroupCount + (Overrides?.Count ?? 0);
+    public int ActiveRuleCount => !Enabled ? 0 : ActiveGroupCount + (Overrides?.Count ?? 0);
 
     public FullStackGroupRule? RuleForGroup(string? groupKey) => groupKey switch
     {
@@ -239,6 +244,7 @@ public sealed record FullStackDropsConfig
 
         return new FullStackDropsConfig
         {
+            Enabled = cfg.Enabled,
             Currency = NormalizeRule(cfg.Currency, GroupCurrency),
             DivCards = NormalizeRule(cfg.DivCards, GroupDivCards),
             Fragments = NormalizeRule(cfg.Fragments, GroupFragments),

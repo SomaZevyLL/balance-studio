@@ -101,6 +101,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
     public async Task RefreshOnlinePlayersAsync(bool progression = true)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        SourceRevisionClock.Bump();
         foreach (var player in Program.InGame.Keys.ToList())
         {
             if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent)
@@ -112,7 +113,6 @@ public sealed partial class CampaignProgressionEngine : IDisposable
                 if (progression)
                     await SyncPlayerProgressionAsync(player, grantWaypoints: false).ConfigureAwait(false);
                 Game.InvalidatePlayerStatSources(player);
-                Game.MarkPlayerStats(player, PlayerStatStep.Subscribers);
                 await Game.SendPlayerStatSnapshot(player, () => Game.PlayerStatsOffFrames(player), null).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
@@ -166,7 +166,17 @@ public sealed partial class CampaignProgressionEngine : IDisposable
     Dictionary<uint, int> OnPlayerStatSources(Player player, Dictionary<uint, int> sources)
     {
         if (Volatile.Read(ref _disposed) != 0) return sources;
-        var diff = _state.Current.Difficulty;
+        var snapshot = _state.Current;
+        var diff = snapshot.Difficulty;
+
+        // 0) Fast Campaign movement speed must live in PlayerStatSources:
+        //    PlayerStatStep.ClassAttributes overwrites Stat.MovementVelocityPlusPct from pools built off Sources.
+        var fast = snapshot.FastCampaign;
+        if (fast.Enabled && fast.Speed > 0 && !OriginalFastCampaignActive)
+        {
+            sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate(
+                (long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct) + fast.Speed);
+        }
 
         // Resolve save-backed progress before applying any changes to the caller's dictionary.
         var pg = diff.Paragon;
@@ -522,6 +532,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
             ctx.Later(async () =>
             {
                 await SyncCharacterPassivePointsAsync(player).ConfigureAwait(false);
+                SourceRevisionClock.Bump();
                 Game.InvalidatePlayerStatSources(player);
                 await Game.SendPlayerStatSnapshot(player, () => Game.PlayerStatsOffFrames(player), null).ConfigureAwait(false);
                 if (announce)
@@ -688,7 +699,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _paragonTimer?.Dispose();
         FlushParagon();
-        lock (_speedLock) _speedHook?.Dispose();
+        SourceRevisionClock.Bump();
         _startingRefunds.Clear();
         _settingsCoordinator.ClearLayer("campaign");
     }

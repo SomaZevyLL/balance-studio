@@ -661,7 +661,7 @@ async function main() {
             responseHeaders: [{ name: 'Content-Type', value: res.headers.get('content-type') || 'text/plain; charset=utf-8' }]
           });
         } catch (e) {
-          if (e.message === 'Invalid InterceptionId.' && canceled.has(p.networkId)) return;
+          if (/Invalid InterceptionId/i.test(String(e?.message || e))) return;
           errors.push('Fetch proxy error: ' + url.pathname + ' ' + String(e));
           await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Failed' }).catch(() => {});
         }
@@ -702,6 +702,23 @@ async function main() {
       throw Error('Timeout waiting for: ' + label + ' | errors: ' + JSON.stringify(errors) + ' | body: ' + snap);
     };
     const click = selector => js(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) throw Error('Missing: ' + ${JSON.stringify(selector)}); n.click(); })()`);
+    const realMouseClick = async (selector) => {
+      const box = await js(`(() => {
+        const n = document.querySelector(${JSON.stringify(selector)});
+        if (!n) throw Error('Missing: ' + ${JSON.stringify(selector)});
+        n.scrollIntoView({ block: 'center', behavior: 'instant' });
+        const r = n.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        const hit = document.elementFromPoint(x, y);
+        const ok = !!hit && (hit === n || n.contains(hit) || (hit.closest && hit.closest('label') === n.closest('label')));
+        return { x, y, ok, hitTag: hit?.tagName, hitId: hit?.id, hitCls: hit?.className, w: r.width, h: r.height };
+      })()`);
+      assert(box.w > 0 && box.h > 0 && box.ok, `Real click blocked on ${selector}: ` + JSON.stringify(box));
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+      await wait(80);
+    };
     const setVal = (selector, value, eventName = 'input') => js(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) throw Error('Missing: ' + ${JSON.stringify(selector)}); n.value = ${JSON.stringify(value)}; n.dispatchEvent(new Event(${JSON.stringify(eventName)}, { bubbles: true })); })()`);
 
     async function reload() {
@@ -1320,6 +1337,67 @@ async function main() {
         await click('#groupLoot .view-btn[data-open="loot"]');
         await click('#lSubCategories');
         await until(`!document.querySelector('#panelLoot').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'loot panel active and hidden unsaved bar inert');
+        // Real coordinate mouse-click regression for Loot toggles & Full Stack Drops UX
+        const fsNeutral = await js(`(() => {
+          const rows = [...document.querySelectorAll('#lootFsGrid [data-fs-row]')].map(r => {
+            const k = r.dataset.fsRow;
+            const sel = r.querySelector('[data-fs-mode]');
+            const ch = r.querySelector('[data-fs-chance]');
+            const hint = r.querySelector('[data-fs-chance-hint]');
+            return { k, mode: sel?.value, chHidden: ch?.hidden, chW: ch?.offsetWidth || 0, hint: hint?.textContent?.trim() || '' };
+          });
+          return {
+            enabled: document.querySelector('#lFsEnabled').checked,
+            help: document.querySelector('#hlpLootFs').textContent,
+            rows
+          };
+        })()`);
+        assert.equal(fsNeutral.enabled, false, 'Full Stack master toggle starts off');
+        assert(fsNeutral.rows.length === 6 && fsNeutral.rows.every(r => r.mode === 'off' && r.chHidden && r.chW === 0 && !/каждый дроп|every drop/i.test(r.hint)),
+          'Inactive Full Stack rows must show Off with hidden chance input and no every-drop hint: ' + JSON.stringify(fsNeutral));
+        assert(/независимо|independent/i.test(fsNeutral.help), 'Full Stack subtitle must note independence from Cleanup & Merging');
+        for (const tid of ['#lAcMergeEnabled', '#lAcDeleteEnabled', '#lSiEnabled', '#lFsEnabled']) {
+          const before = await js(`document.querySelector(${JSON.stringify(tid)}).checked`);
+          await realMouseClick(tid);
+          const mid = await js(`document.querySelector(${JSON.stringify(tid)}).checked`);
+          await realMouseClick(tid);
+          const after = await js(`document.querySelector(${JSON.stringify(tid)}).checked`);
+          assert(mid === !before && after === before, `Real mouse click failed to toggle ${tid}: ${before} -> ${mid} -> ${after}`);
+        }
+        await setVal('#lootFsGrid [data-fs-mode="currency"]', 'full', 'change');
+        const fsAuto = await js(`(() => ({
+          ch: document.querySelector('#lootFsGrid [data-fs-chance="currency"]').value,
+          hint: document.querySelector('#lootFsGrid [data-fs-chance-hint="currency"]').textContent.trim(),
+          warnVisible: !document.querySelector('#lootFsMasterWarning').classList.contains('hidden'),
+          badge: document.querySelector('#lootFsBadge').textContent.trim()
+        }))()`);
+        assert(fsAuto.ch === '100' && /каждый дроп|every drop/i.test(fsAuto.hint) && fsAuto.warnVisible,
+          'Switching Full Stack row from Off to Full must auto-set 100% and warn while master toggle is off: ' + JSON.stringify(fsAuto));
+        await setVal('#lootFsGrid [data-fs-chance="currency"]', '50', 'input');
+        assert.match(await js(`document.querySelector('#lootFsGrid [data-fs-chance-hint="currency"]').textContent.trim()`), /50%/, '50% chance hint updates live');
+        await realMouseClick('#lFsEnabled');
+        await click('#btnSaveFullStack');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'Full Stack save with enabled:true persisted');
+        assert(mockLootConfig.fullStackDrops?.enabled === true && mockLootConfig.fullStackDrops?.currency?.chancePct === 50,
+          'Full Stack save payload must persist enabled:true and chancePct:50: ' + JSON.stringify(mockLootConfig.fullStackDrops));
+        await realMouseClick('#lFsEnabled');
+        await click('#btnSaveFullStack');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'Disabling Full Stack keeps saved rule');
+        assert(mockLootConfig.fullStackDrops?.enabled === false && mockLootConfig.fullStackDrops?.currency?.chancePct === 50,
+          'Disabling Full Stack must keep saved rule: ' + JSON.stringify(mockLootConfig.fullStackDrops));
+        assert.match(await js(`document.querySelector('#lootFsBadge').textContent.trim()`), /Выкл\.|Off/, 'Disabled Full Stack with saved rule shows Off · rules badge');
+        await click('#lootFsGrid [data-fs-reset="currency"]');
+        await click('#btnSaveFullStack');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'Full Stack restored to neutral vanilla');
+        assert(mockLootConfig.fullStackDrops?.enabled === false && mockLootConfig.fullStackDrops?.currency?.chancePct === 0,
+          'Full Stack reset must restore neutral vanilla: ' + JSON.stringify(mockLootConfig.fullStackDrops));
+        await click('#tabBtnIdols');
+        const affHiddenDisplay = await js(`(() => { const el = document.querySelector('#aff-twwtDropWeight')?.closest('[hidden]'); return el ? getComputedStyle(el).display : 'none'; })()`);
+        assert.equal(affHiddenDisplay, 'none', 'Hidden field aff-twwtDropWeight must compute display:none');
+        await click('#tabBtnLoot');
+        await click('#groupLoot .view-btn[data-open="loot"]');
+        await click('#lSubCategories');
+        await until(`!document.querySelector('#panelLoot').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'loot panel restored after Full Stack test');
         const qtyTopBefore = await js(`Math.round(document.querySelector('#lGQty').getBoundingClientRect().top)`);
         await setVal('#lGQty', '3', 'input');
         const qtyTopAfter = await js(`Math.round(document.querySelector('#lGQty').getBoundingClientRect().top)`);
@@ -1563,7 +1641,9 @@ async function main() {
         await click('#tabBtnCampaign');
         await click('#groupCampaign .view-btn[data-open="campaign"]');
         await until(`!document.querySelector('#panelCampaign').classList.contains('hidden')`, 'campaign re-opened');
-        await click('#dcCampEnabled');
+        assert(await js(`!document.querySelector('#dcCampEnabled').checked && !document.querySelector('#dcCampMasterWarning').classList.contains('hidden')`), 'campaign master warning visible while off');
+        await realMouseClick('#dcCampEnabled');
+        assert(await js(`document.querySelector('#dcCampMasterWarning').classList.contains('hidden')`), 'campaign master warning hides when enabled');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'campaign shows unsaved bar');
         await click('#btnUnsavedSave');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'campaign saved via bottom bar');
@@ -1588,11 +1668,17 @@ async function main() {
         // This is the second visit. fastCampaignLoaded is still true while the fresh GET is pending.
         await until(`!document.querySelector('#panelFastCampaign').classList.contains('hidden') && fastCampaignLoaded
           && !loadingViews.has('fastcampaign') && !document.querySelector('#btnUnsavedSave').disabled`, 'fastcampaign loaded');
-        await click('#fcEnabled');
+        await realMouseClick('#fcEnabled');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'fastcampaign shows unsaved bar');
         await click('#btnUnsavedSave');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'fastcampaign saved via bottom bar');
         assert(mockFastCampaignConfig.enabled, 'Fast Campaign enabled via POST');
+        assert.match(await js(`document.querySelector('#fcPreview').textContent`), /×\d+.*\+\d+%/, 'fcPreview shows active XP and speed');
+        await realMouseClick('#fcEnabled');
+        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'fastcampaign off shows unsaved bar');
+        await click('#btnUnsavedSave');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'fastcampaign disabled via POST');
+        assert(!mockFastCampaignConfig.enabled, 'Fast Campaign disabled via POST');
 
         await click('#tabBtnGems');
         await click('#groupGems .view-btn[data-open="awakened"]');

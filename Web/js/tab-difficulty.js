@@ -63,6 +63,8 @@ const DC_I18N = {
     plOverlayOn: 'Показывать активные модификаторы Приватной лиги в Tab-оверлее карты',
     cMasterTitle: 'Прогрессия актов 1–10',
     cMasterOn: 'Включить настройки кампании и бонусных очков',
+    cWarnMaster: 'Настройки ниже не действуют, пока выключен главный переключатель кампании выше.',
+    cEnableNow: 'Включить сейчас',
     cRatesTitle: 'Опыт, добыча, штраф Китавы и штраф при смерти',
     cActsXp: 'Множитель опыта в актах (×)',
     cActsIiq: 'Множитель количества лута в актах (IIQ ×)',
@@ -76,14 +78,14 @@ const DC_I18N = {
     cDeathActs: 'Штраф XP при смерти в актах, % (пусто — по умолчанию, 0 — без штрафа)',
     cDeathMaps: 'Штраф XP при смерти на картах, % (пусто — по умолчанию, 0 — без штрафа)',
     cComfortTitle: 'Комфорт кампании и новые персонажи',
-    cChestDens: 'Плотность сундуков в актах (×)',
+    cChestDens: 'Плотность сундуков в актах (×) — новая зона',
     cCardPct: 'Шанс гадальных карт в актах % (пусто=0.5)',
     cMapMult: 'Множитель дропа карт в актах (×)',
-    cNoDoors: 'Отключить двери в актах',
+    cNoDoors: 'Отключить двери в актах (нужна новая зона)',
     cNoDropPen: 'Отключить штраф дропа за высокий уровень в актах',
-    cAutoWp: 'Открывать путевые точки актов и Площади претендентов при входе',
-    cStartLvl: 'Стартовый уровень новых персонажей (1–100)',
-    cStartRefund: 'Очки сброса для новых персонажей',
+    cAutoWp: 'Открывать путевые точки актов и Площади претендентов при входе (нужна смена зоны / перезаход)',
+    cStartLvl: 'Стартовый уровень новых персонажей (1–100, только новые)',
+    cStartRefund: 'Очки сброса для новых персонажей (только новые)',
     cPointsTitle: 'Дополнительные очки пассивных умений и Атласа',
     cQuestBonus: 'Доп. очки за задания с наградой в виде пассивных умений (0–3)',
     cQuestCount: n => `В базе найдено сюжетных квестов с наградой пассивками: ${n}`,
@@ -168,6 +170,8 @@ const DC_I18N = {
     plOverlayOn: 'Show active Private League modifiers in Tab map overlay',
     cMasterTitle: 'Campaign (Acts 1–10) & Bonus Skill Points',
     cMasterOn: 'Enable campaign & bonus skill points rules',
+    cWarnMaster: 'Settings below have no effect until the campaign master toggle above is enabled.',
+    cEnableNow: 'Enable now',
     cRatesTitle: 'Experience, Loot, Kitava Penalty & Death Penalty',
     cActsXp: 'Acts XP Multiplier (×)',
     cActsIiq: 'Acts Loot Quantity Multiplier (IIQ ×)',
@@ -181,14 +185,14 @@ const DC_I18N = {
     cDeathActs: 'Death XP Penalty in Acts % (blank=vanilla, 0=none)',
     cDeathMaps: 'Death XP Penalty in Maps % (blank=vanilla, 0=none)',
     cComfortTitle: 'Campaign Comfort & New Characters',
-    cChestDens: 'Acts Chest Density Multiplier (×)',
+    cChestDens: 'Acts Chest Density Multiplier (×) — new zone',
     cCardPct: 'Acts Divination Card Chance % (blank=0.5)',
     cMapMult: 'Acts Map Drop Multiplier (×)',
-    cNoDoors: 'Disable campaign doors',
+    cNoDoors: 'Disable campaign doors (requires new zone)',
     cNoDropPen: 'Disable high-level drop penalty in Acts',
-    cAutoWp: 'Auto-unlock all campaign waypoints on login',
-    cStartLvl: 'New Character Starting Level (1–100)',
-    cStartRefund: 'New Character Bonus Refund Points',
+    cAutoWp: 'Auto-unlock all campaign waypoints on login (requires zone change / relog)',
+    cStartLvl: 'New Character Starting Level (1–100, new chars only)',
+    cStartRefund: 'New Character Bonus Refund Points (new chars only)',
     cPointsTitle: 'Bonus Character Passive Points & Atlas Points',
     cQuestBonus: 'Extra passives per campaign passive-point quest (+0..3)',
     cQuestCount: n => `Campaign passive-reward quests detected: ${n}`,
@@ -477,6 +481,9 @@ function renderDifficultyAll(scope = 'all') {
           <span>${esc(t.cMasterOn)}</span>
         </label>
       </div>
+      <div id="dcCampMasterWarning" class="studio-notice warning" style="margin-top:10px">${esc(t.cWarnMaster)}
+        <button class="btn-sm" type="button" id="dcEnableCampMaster">${esc(t.cEnableNow)}</button>
+      </div>
     </div>
 
     <div class="card">
@@ -627,12 +634,18 @@ function renderDifficultyAll(scope = 'all') {
   }
   $('dcKitavaMode').onchange = syncDifficultyHints;
   $('dcMonstersEnabled').onchange = syncDifficultyHints;
+  $('dcCampEnabled').onchange = syncDifficultyHints;
   $('dcEnableMaster').onclick = () => {
     switchDifficultySubtab('monsters');
     const master = $('dcMonstersEnabled');
     if (!master.checked) master.click();
     master.focus({ preventScroll: true });
     master.scrollIntoView({ block: 'center' });
+  };
+  $('dcEnableCampMaster').onclick = () => {
+    const master = $('dcCampEnabled');
+    if (!master.checked) master.click();
+    master.focus({ preventScroll: true });
   };
   syncDifficultyHints();
   renderParagonPreview();
@@ -641,6 +654,8 @@ function renderDifficultyAll(scope = 'all') {
 function syncDifficultyHints() {
   if (!difficultyLoaded) return;
   $('dcMasterWarning').classList.toggle('hidden', $('dcMonstersEnabled').checked);
+  const campWarn = $('dcCampMasterWarning');
+  if (campWarn && $('dcCampEnabled')) campWarn.classList.toggle('hidden', $('dcCampEnabled').checked);
   const custom = $('dcKitavaCustom');
   custom.disabled = $('dcKitavaMode').value !== 'custom';
   if (custom.disabled && !validNumbers([custom], false)) custom.value = difficultyState.config.campaign.kitavaCustomCompensationPct ?? 0;

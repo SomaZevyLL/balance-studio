@@ -388,7 +388,13 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             }
         }
         Group("loot", L("Награды и генератор лута", "Drops and Loot Generator"), "⚖");
-        Compare(new LootBalanceConfig(), s.Loot with { BossTables = new(), AntiClutter = new LootAntiClutterConfig(), SmartIdentify = new SmartIdentifyConfig() });
+        Compare(new LootBalanceConfig(), s.Loot with
+        {
+            BossTables = new(),
+            FullStackDrops = s.Loot.FullStackDrops is { IsEmpty: false } fs ? fs : new FullStackDropsConfig(),
+            AntiClutter = new LootAntiClutterConfig(),
+            SmartIdentify = new SmartIdentifyConfig(),
+        });
         foreach (var (bossKey, rule) in s.Loot.BossTables)
         {
             bool uber = bossKey.EndsWith("|uber", StringComparison.Ordinal);

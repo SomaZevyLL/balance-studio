@@ -1203,27 +1203,38 @@
               <button type="button" class="btn sm loot-card-base-btn" id="btnResetFullStack" disabled></button>
             </div>
           </div>
-          <div class="loot-fs-hdr" id="lootFsHdr">
-            <span id="lblLootFsColGroup"></span>
-            <span id="lblLootFsColMode"></span>
-            <span id="lblLootFsColChance"></span>
-            <span id="lblLootFsColAmount"></span>
-            <span></span>
+          <div class="loot-fs-master-bar" id="lootFsMasterBar">
+            <label class="chk-label loot-fs-master-toggle">
+              <input type="checkbox" class="bs-toggle" id="lFsEnabled">
+              <span id="lblLFsEnabled"></span>
+            </label>
+            <span class="loot-rule-hint" id="hlpLFsEnabled"></span>
           </div>
-          <div class="loot-fs-list" id="lootFsGrid"></div>
-          <div class="loot-fs-ov">
-            <div class="loot-fs-ov-head">
-              <strong id="lblLootFsOvTitle"></strong>
-              <button type="button" class="btn sm bs-collapse-btn" id="btnToggleFsOv" data-bs-collapse="lootFsOvBody" aria-expanded="false" aria-controls="lootFsOvBody"></button>
+          <div class="studio-notice warning hidden" role="status" id="lootFsMasterWarning"></div>
+          <div class="studio-notice hidden" role="status" id="lootFsEmptyHint"></div>
+          <div class="loot-fs-body is-off" id="lootFsBody">
+            <div class="loot-fs-hdr" id="lootFsHdr">
+              <span id="lblLootFsColGroup"></span>
+              <span id="lblLootFsColMode"></span>
+              <span id="lblLootFsColChance"></span>
+              <span id="lblLootFsColAmount"></span>
+              <span></span>
             </div>
-            <div id="lootFsOvBody" class="bs-collapse-body hidden">
-              <div id="hlpLootFsOv" class="loot-rule-hint u-mb-6"></div>
-              <div class="loot-fs-ov-add">
-                <input type="text" class="input-sm" id="lFsOvName" placeholder="">
-                <input type="text" class="input-sm" id="lFsOvRule" placeholder="">
-                <button type="button" class="btn sm" id="btnAddFsOv"></button>
+            <div class="loot-fs-list" id="lootFsGrid"></div>
+            <div class="loot-fs-ov">
+              <div class="loot-fs-ov-head">
+                <strong id="lblLootFsOvTitle"></strong>
+                <button type="button" class="btn sm bs-collapse-btn" id="btnToggleFsOv" data-bs-collapse="lootFsOvBody" aria-expanded="false" aria-controls="lootFsOvBody"></button>
               </div>
-              <div id="lFsOvList" class="danger-mod-list"></div>
+              <div id="lootFsOvBody" class="bs-collapse-body hidden">
+                <div id="hlpLootFsOv" class="loot-rule-hint u-mb-6"></div>
+                <div class="loot-fs-ov-add">
+                  <input type="text" class="input-sm" id="lFsOvName" placeholder="">
+                  <input type="text" class="input-sm" id="lFsOvRule" placeholder="">
+                  <button type="button" class="btn sm" id="btnAddFsOv"></button>
+                </div>
+                <div id="lFsOvList" class="danger-mod-list"></div>
+              </div>
             </div>
           </div>
           <div class="loot-card-note" id="lootFsNote">

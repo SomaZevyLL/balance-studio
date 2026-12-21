@@ -200,6 +200,7 @@ input[type="checkbox"].bs-toggle {
   height: 20px;
   border-radius: 999px;
   position: relative;
+  flex-shrink: 0;
   background: var(--surface-raised);
   border: 1px solid var(--border-hi);
 }
@@ -213,6 +214,7 @@ input[type="checkbox"].bs-toggle::after {
   border-radius: 50%;
   border: none;
   background: var(--muted);
+  pointer-events: none;
   transform: none;
   transition: transform .18s ease, background .18s ease;
 }
@@ -3452,7 +3454,7 @@ main .preset-bar.no-presets select { border-color: transparent; color: var(--mut
 .lg-rule-number input { width: 84px; text-align: right; font-size: 13px; }
 .lg-rule-number span { min-width: 14px; }
 .lg-rule-number button { width: 28px; padding: 0; }
-.lg-rule-number button[hidden] { display: inline-flex; visibility: hidden; }
+.lg-rule-number button[hidden] { display: inline-flex !important; visibility: hidden; }
 .lg-rule-scale { margin: 3px 0 4px; }
 .lg-rule-scale input { flex: 1; min-width: 0; margin: 0; accent-color: var(--accent); }
 .lg-toggle .bs-toggle { flex-shrink: 0; }
@@ -5759,7 +5761,7 @@ body[data-density="compact"] .lg-param { padding: 6px 9px; }
   padding: 0;
 }
 #panelLeagues .lg-reset-btn[hidden] {
-  display: inline-flex;
+  display: inline-flex !important;
   visibility: hidden;
 }
 #panelLeagues .lg-endgame-note {
@@ -6540,10 +6542,68 @@ body[data-density="compact"] #panelLeagues .lg-param {
 }
 
 /* Full Stack Drops compact block */
+#lootFullStackCard,
+#lootAntiClutterCard,
+#lootSmartIdCard {
+  scroll-margin-top: calc(var(--bs-hdr-h, 96px) + 52px);
+}
 #groupLoot .loot-fullstack-card {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+#groupLoot .loot-fs-master-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 9px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-0);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+#groupLoot .loot-fs-master-bar.is-modified {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+#groupLoot .loot-fs-master-toggle {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text);
+}
+#groupLoot .loot-fs-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: opacity 0.15s ease;
+}
+#groupLoot .loot-fs-body.is-off {
+  opacity: 0.6;
+}
+#groupLoot .loot-fs-chance-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  align-items: stretch;
+  min-width: 0;
+}
+#groupLoot .loot-fs-chance-hint {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--muted);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#groupLoot .loot-fs-chance-hint.is-every {
+  color: var(--accent-hi);
+}
+#groupLoot .loot-fs-chance-hint.is-pct {
+  color: var(--text);
+}
+#groupLoot .loot-fs-chance-hint.is-off {
+  color: var(--muted);
 }
 #groupLoot .loot-fs-hdr,
 #groupLoot .loot-fs-row {
@@ -6559,6 +6619,9 @@ body[data-density="compact"] #panelLeagues .lg-param {
   color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.03em;
+}
+#groupLoot .loot-fs-hdr > :nth-child(3) {
+  text-align: center;
 }
 #groupLoot .loot-fs-list {
   display: flex;
@@ -7089,7 +7152,7 @@ body[data-density="compact"] #panelLeagues .lg-param {
   flex-shrink: 0;
 }
 #groupLoot .loot-row-reset[hidden] {
-  display: inline-flex;
+  display: inline-flex !important;
   visibility: hidden;
 }
 
@@ -9571,7 +9634,8 @@ main > section[data-page] > .view-switch {
 }
 .loot-over-range[hidden],
 [data-lrow-over][hidden],
-[data-tier-over][hidden] {
+[data-tier-over][hidden],
+[hidden] {
   display: none !important;
 }
 .loot-over-range:empty,
