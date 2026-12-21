@@ -39,6 +39,21 @@ const studioNav = (() => {
     refresh(tab);
   }
 
+  function patchBaseline(tab, patch) {
+    if (!saved.has(tab)) {
+      if (readers[tab]) baseline(tab);
+      return;
+    }
+    try {
+      const base = JSON.parse(saved.get(tab));
+      if (base && typeof base === 'object' && patch && typeof patch === 'object') {
+        Object.assign(base, JSON.parse(JSON.stringify(patch)));
+        saved.set(tab, JSON.stringify(base));
+      }
+    } catch {}
+    refresh(tab);
+  }
+
   const suspended = new Map();
   const changedHere = tab => saved.has(tab) && saved.get(tab) !== JSON.stringify(readers[tab]());
 
@@ -92,12 +107,16 @@ const studioNav = (() => {
 
   function dirtyCount(tab) {
     if (tab === 'challenges') {
+      const dfDirty = typeof dropFeedDirty !== 'undefined' && dropFeedDirty;
+      const drDirty = typeof deathRecapDirty !== 'undefined' && deathRecapDirty;
       if (typeof chSubTab === 'string') {
         if (chSubTab === 'ladder') return ladderDirty ? 1 : 0;
         if (chSubTab === 'builder' || chSubTab === 'milestones') return chDirty ? 1 : 0;
+        if (chSubTab === 'dropfeed') return dfDirty ? 1 : 0;
+        if (chSubTab === 'deathrecap') return drDirty ? 1 : 0;
         return 0;
       }
-      return (chDirty ? 1 : 0) + (ladderDirty ? 1 : 0);
+      return (chDirty ? 1 : 0) + (ladderDirty ? 1 : 0) + (dfDirty ? 1 : 0) + (drDirty ? 1 : 0);
     }
     let count = suspended.get(tab)?.size || 0;
     if (saved.has(tab) && readers[tab]) {
@@ -115,17 +134,33 @@ const studioNav = (() => {
     return count;
   }
 
+  function setUnsavedBarHidden(bar, isHidden) {
+    if (isHidden && typeof bar.contains === 'function' && bar.contains(document.activeElement)) {
+      document.activeElement?.blur?.();
+    }
+    bar.classList.toggle('hidden', isHidden);
+    bar.inert = isHidden;
+    if (isHidden) {
+      bar.setAttribute('inert', '');
+      bar.setAttribute('aria-hidden', 'true');
+    } else {
+      bar.removeAttribute('inert');
+      bar.removeAttribute('aria-hidden');
+    }
+  }
+
   function syncUnsavedBar() {
     const bar = $('bsUnsavedBar');
     if (!bar) return;
     const view = currentView();
-    if (!view || (view === 'challenges' && typeof chSubTab === 'string' && !['ladder', 'builder', 'milestones'].includes(chSubTab))) {
-      bar.classList.add('hidden');
+    if (!view || (view === 'gamba' && gambaSubTab === 'faustus') ||
+        (view === 'challenges' && typeof chSubTab === 'string' && !['ladder', 'builder', 'milestones', 'dropfeed', 'deathrecap'].includes(chSubTab))) {
+      setUnsavedBarHidden(bar, true);
       return;
     }
     const isDirtyHere = view === 'challenges' ? dirtyCount('challenges') > 0 : dirty(view);
     const count = isDirtyHere ? Math.max(1, dirtyCount(view)) : 0;
-    bar.classList.toggle('hidden', count === 0);
+    setUnsavedBarHidden(bar, count === 0);
     $('bsUnsavedCount').textContent = String(count);
   }
 
@@ -220,7 +255,11 @@ const studioNav = (() => {
   }
 
   function dirty(tab) {
-    if (tab === 'challenges') return chDirty || ladderDirty;
+    if (tab === 'challenges') {
+      return chDirty || ladderDirty
+        || (typeof dropFeedDirty !== 'undefined' && dropFeedDirty)
+        || (typeof deathRecapDirty !== 'undefined' && deathRecapDirty);
+    }
     if (tab === 'loot' && (lootItemDrafts.size || lootUniqueDrafts.size || bossEditor.dirty)) return true;
     if (tab === 'gamba' && Object.values(gambaRowDrafts).some(m => m.size)) return true;
     if (tab === 'idols' && idolModDrafts.size) return true;
@@ -241,6 +280,8 @@ const studioNav = (() => {
       $('chSubBtnLadder').classList.toggle('has-draft', ladderDirty);
       $('chSubBtnBuilder').classList.toggle('has-draft', chDirty);
       $('chSubBtnMilestones')?.classList.toggle('has-draft', chDirty);
+      $('chSubBtnDropFeed')?.classList.toggle('has-draft', typeof dropFeedDirty !== 'undefined' && dropFeedDirty);
+      $('chSubBtnDeathRecap')?.classList.toggle('has-draft', typeof deathRecapDirty !== 'undefined' && deathRecapDirty);
     }
     if (sub) {
       sub.classList.toggle('has-draft', changed);
@@ -279,8 +320,8 @@ const studioNav = (() => {
       label(button);
     }
     tabs().forEach(label);
-    $('studioFindLabel').textContent = tr('Поиск функций и настроек…', 'Search features & settings…');
-    $('jumpTitle').textContent = $('studioFindLabel').textContent;
+    $('studioFindLabel').textContent = tr('Поиск', 'Search');
+    $('jumpTitle').textContent = tr('Поиск функций и настроек', 'Search features & settings');
     $('jumpQuery').placeholder = tr('Например, автокамни, пити или чат', 'Try auto gems, pity or chat');
     $('jumpQuery').setAttribute('aria-label', $('jumpQuery').placeholder);
     $('jumpKeys').textContent = tr('↑ ↓ выбор · Enter открыть', '↑ ↓ select · Enter open');
@@ -352,5 +393,5 @@ const studioNav = (() => {
       'Applying this preset will replace unsaved changes. Continue?'));
   }
 
-  return { register, editor, dirty, dirtyCount, syncUnsavedBar, discard, save, currentView, confirmPreset, init, positions, activate, localize, baseline, refresh };
+  return { register, editor, dirty, dirtyCount, syncUnsavedBar, discard, save, currentView, confirmPreset, init, positions, activate, localize, baseline, patchBaseline, refresh };
 })();

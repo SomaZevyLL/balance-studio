@@ -5,13 +5,13 @@ const CORE_I18N = {
     hint: 'Английские названия через запятую или с новой строки. До 64 компонентов по 120 символов.',
     run: 'Проверить билд', search: 'Найти', updated: 'Документы обновлены', loading: 'Загрузка…', retry: 'Обновить',
     clear: 'Очистить',
-    pobTitle: 'Проверка по коду Path of Building (100% офлайн)',
-    pobHint: 'Вставьте экспорт-код PoB (base64 + zlib) или XML-текст билда — распаковка идёт локально в браузере.',
-    pobPh: 'Вставьте base64-код PoB или <PathOfBuilding> XML...',
+    pobTitle: 'Проверка по коду Path of Building',
+    pobHint: 'Вставьте код экспорта PoB или XML. Проверка выполняется на вашем сервере.',
+    pobPh: 'Вставьте код экспорта PoB или <PathOfBuilding> XML...',
     pobRun: 'Проверить билд',
-    pobEmpty: 'Вставьте экспорт-код PoB или XML-текст билда.',
-    pobLinkHint: 'Обнаружена ссылка pobb.in — портал работает 100% офлайн и не обращается к интернету. Скопируйте сам экспорт-код из Path of Building (Export → Share → Copy Code) и вставьте его сюда.',
-    pobUrlHint: 'Портал работает 100% офлайн и не загружает внешние ссылки. Скопируйте сам экспорт-код из Path of Building и вставьте его сюда.',
+    pobEmpty: 'Вставьте код экспорта PoB или XML-текст билда.',
+    pobLinkHint: 'Обнаружена ссылка pobb.in — портал не обращается к внешним сайтам. Скопируйте сам код экспорта из Path of Building (Export → Share → Copy Code) и вставьте его сюда.',
+    pobUrlHint: 'Портал не загружает внешние ссылки. Скопируйте сам код экспорта из Path of Building и вставьте его сюда.',
     pobTooLarge: 'Код PoB или XML превышает допустимый размер (лимит 256 КБ кода / 4 МБ XML).',
     pobInvalid: 'Не удалось распознать код PoB: проверьте, что вставлен полный base64-код или корректный XML.',
     pobNoTerms: 'В коде PoB не найдено ни одного класса, камня или уника для проверки.',
@@ -28,6 +28,7 @@ const CORE_I18N = {
     unverified_unique: 'Уник не подтверждён', all: 'Все статусы', categories: 'Все категории', act: 'Акт', details: 'Заметки и известные проблемы',
     quotes: 'Цитаты', showing: n => `Показано: ${n}`, termsLabel: 'Список компонентов',
     mods: 'Моды',
+    modsChecked: n => n ? 'Проверено ' + n + ' ' + ({ one: 'мод', few: 'мода' }[new Intl.PluralRules('ru').select(n)] || 'модов') : 'Нет модов для проверки',
     modsClean: 'Конфликтов с загруженными модами не обнаружено.',
     modsDetectedTitle: 'Загруженные моды из базы совместимости',
     modsRegistryTitle: 'Справочник модов сообщества',
@@ -58,13 +59,13 @@ const CORE_I18N = {
     hint: 'Separate English names with commas or new lines. Up to 64 components, 120 characters each.',
     run: 'Check build', search: 'Search', updated: 'Documents updated', loading: 'Loading…', retry: 'Refresh',
     clear: 'Clear',
-    pobTitle: 'Path of Building Code Check (100% offline)',
-    pobHint: 'Paste a PoB export code (base64 + zlib) or build XML — decoded locally in your browser.',
-    pobPh: 'Paste PoB base64 export code or <PathOfBuilding> XML...',
+    pobTitle: 'Path of Building Code Check',
+    pobHint: 'Paste a PoB export code or XML. Your server checks the build.',
+    pobPh: 'Paste PoB export code or <PathOfBuilding> XML...',
     pobRun: 'Check build',
     pobEmpty: 'Paste a PoB export code or build XML first.',
-    pobLinkHint: 'Detected a pobb.in link — this portal works 100% offline with no internet access. Copy the raw export code from Path of Building (Export → Share → Copy Code) and paste it here.',
-    pobUrlHint: 'This portal works 100% offline and cannot fetch external URLs. Copy the raw export code from Path of Building and paste it here.',
+    pobLinkHint: 'Detected a pobb.in link — this portal makes no external internet requests. Copy the raw export code from Path of Building (Export → Share → Copy Code) and paste it here.',
+    pobUrlHint: 'This portal does not fetch external URLs. Copy the raw export code from Path of Building and paste it here.',
     pobTooLarge: 'PoB code or XML exceeds the allowed size limit (256 KB code / 4 MB XML).',
     pobInvalid: 'Could not decode PoB code: verify the full base64 string or valid XML was pasted.',
     pobNoTerms: 'No class, skill gems, or uniques were found in the PoB build.',
@@ -81,6 +82,7 @@ const CORE_I18N = {
     unverified_unique: 'Unverified unique', all: 'All statuses', categories: 'All categories', act: 'Act', details: 'Notes and known issues',
     quotes: 'Excerpts', showing: n => `Showing: ${n}`, termsLabel: 'Component list',
     mods: 'Mods',
+    modsChecked: n => n ? n + (n === 1 ? ' mod checked' : ' mods checked') : 'No mods to check',
     modsClean: 'No conflicts detected among loaded mods.',
     modsDetectedTitle: 'Loaded mods in compatibility database',
     modsRegistryTitle: 'Community mod reference',
@@ -876,7 +878,8 @@ const corePanel = (() => {
       modsSummaryEl.classList.remove('hidden');
       const detected = modsReport.detected || [];
       const registry = modsReport.registry || [];
-      if (modsReport.conflictCount === 0 && modsReport.partialCount === 0) {
+      add(modsSummaryEl, 'span', d.modsChecked(detected.length), 'core-sum-pill');
+      if (detected.length && modsReport.conflictCount === 0 && modsReport.partialCount === 0) {
         add(modsSummaryEl, 'span', d.modsClean, 'core-sum-pill core-mod-clean');
       } else {
         for (const [sev, cnt, stateKey] of [

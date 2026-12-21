@@ -20,7 +20,6 @@
       <button type="button" id="hdrModified" class="badge bs-chg-btn" aria-expanded="false" aria-controls="changeNavPopover">0</button>
       <div id="changeNavPopover" class="bs-chg-popover hidden" role="dialog" aria-label="Change Navigator"></div>
     </div>
-    <span id="hdrAwk" class="badge">Awakened</span>
   </div>
   <div class="tabs">
     <button class="tab" data-tab="gems" id="tabBtnGems"></button>
@@ -30,7 +29,6 @@
     <button class="tab" data-tab="gamba" id="tabBtnGamba"></button>
     <button class="tab" data-tab="cosmetics" id="tabBtnCosmetics"></button>
     <button class="tab" data-tab="trees" id="tabBtnTrees"></button>
-    <button class="tab" data-tab="builder" id="tabBtnBuilder"></button>
     <button class="tab" data-tab="crafting" id="tabBtnCrafting"></button>
     <button class="tab" data-tab="leagues" id="tabBtnLeagues"></button>
     <button class="tab" data-tab="difficulty" id="tabBtnDifficulty"></button>
@@ -185,6 +183,7 @@
             <div class="bs-page-sub" id="lblAwkPageSub"></div>
           </div>
           <div class="bs-page-actions">
+            <span id="hdrAwk" class="badge">Awakened</span>
             <div class="preset-bar" id="presetBarAwakened"></div>
             <button class="btn primary" id="btnSaveAwk"></button>
           </div>
@@ -358,6 +357,7 @@
       <button type="button" class="view-btn active" data-open="idols" data-label="restoredIdols" aria-controls="panelIdols"></button>
       <button type="button" class="view-btn" data-open="affliction" data-label="tabAffliction" aria-controls="panelAffliction"></button>
       <button type="button" class="view-btn" data-open="cadiro" data-label="tabCadiro" aria-controls="panelCadiro"></button>
+      <button type="button" class="view-btn" data-open="laborb" id="cSubLabOrb" data-label="tabLabOrb" aria-controls="craftSubLabOrb"></button>
     </nav>
     <div id="panelIdols" class="bs-page" data-view="idols">
     <div class="bs-page-header">
@@ -524,7 +524,6 @@
           <button type="button" class="btn sm" data-gscale="60">60%</button>
           <button type="button" class="btn sm" data-gscale="75">75%</button>
           <button type="button" class="btn sm" data-gscale="100">100%</button>
-          <button type="button" class="btn primary sm" id="btnSaveIdolScale"></button>
         </div>
       </div>
 
@@ -596,7 +595,6 @@
           </div>
           <p class="bs-page-sub" data-aff="primalistDesc"></p>
           <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-enablePrimalist" name="enablePrimalist"><span data-aff="enablePrimalist"></span></label>
-          <div class="field"><label for="aff-roomWeightPrimalist" data-aff="roomWeightPrimalist"></label><input type="number" id="aff-roomWeightPrimalist" name="roomWeightPrimalist" min="0" max="1000" step="1"></div>
         </div>
         <div class="card aff-class-card" id="affCardWarden">
           <div class="aff-class-head">
@@ -606,7 +604,6 @@
           <p class="bs-page-sub" data-aff="wardenDesc"></p>
           <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-enableWarden" name="enableWarden"><span data-aff="enableWarden"></span></label>
           <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-fixOathOfTheMajiBootsSpeed" name="fixOathOfTheMajiBootsSpeed"><span data-aff="fixOathOfTheMajiBootsSpeed"></span></label>
-          <div class="field"><label for="aff-roomWeightWarden" data-aff="roomWeightWarden"></label><input type="number" id="aff-roomWeightWarden" name="roomWeightWarden" min="0" max="1000" step="1"></div>
         </div>
         <div class="card aff-class-card" id="affCardWarlock">
           <div class="aff-class-head">
@@ -615,9 +612,16 @@
           </div>
           <p class="bs-page-sub" data-aff="warlockDesc"></p>
           <label class="aff-toggle"><input class="bs-toggle" type="checkbox" id="aff-enableWarlock" name="enableWarlock"><span data-aff="enableWarlock"></span></label>
-          <div class="field"><label for="aff-roomWeightWarlock" data-aff="roomWeightWarlock"></label><input type="number" id="aff-roomWeightWarlock" name="roomWeightWarlock" min="0" max="1000" step="1"></div>
         </div>
       </div>
+      <details class="card aff-weights">
+        <summary><span data-aff="roomWeights"></span><output id="affRoomShares"></output></summary>
+        <div class="grid-3">
+          <div class="field"><label for="aff-roomWeightPrimalist" data-aff="roomWeightPrimalist"></label><input type="number" id="aff-roomWeightPrimalist" name="roomWeightPrimalist" min="0" max="1000" step="1"></div>
+          <div class="field"><label for="aff-roomWeightWarden" data-aff="roomWeightWarden"></label><input type="number" id="aff-roomWeightWarden" name="roomWeightWarden" min="0" max="1000" step="1"></div>
+          <div class="field"><label for="aff-roomWeightWarlock" data-aff="roomWeightWarlock"></label><input type="number" id="aff-roomWeightWarlock" name="roomWeightWarlock" min="0" max="1000" step="1"></div>
+        </div>
+      </details>
       <div class="aff-dnt-note" id="affDntNote" data-aff="dntNote"></div>
       <div class="grid-2">
         <div class="card">
@@ -704,28 +708,6 @@
             <input class="bs-toggle" type="checkbox" id="cfSpawnGuards" checked>
             <span data-cf-i18n="spawnGuards"></span>
           </label>
-
-          <div class="cf-divider"></div>
-          <div class="cf-sub-head" data-cf-i18n="chestsTitle"></div>
-          <label class="aff-toggle">
-            <input class="bs-toggle" type="checkbox" id="cfGoldChestsEnabled">
-            <span data-cf-i18n="chestsEnabled"></span>
-          </label>
-          <p class="bs-page-sub" data-cf-i18n="chestsHint"></p>
-          <div id="cfGoldChestsFields" class="cf-num-grid is-muted">
-            <div class="field">
-              <label for="cfGoldChestsMin" data-cf-i18n="chestsMin"></label>
-              <input type="number" id="cfGoldChestsMin" min="1" max="4" step="1" value="1">
-            </div>
-            <div class="field">
-              <label for="cfGoldChestsMax" data-cf-i18n="chestsMax"></label>
-              <input type="number" id="cfGoldChestsMax" min="1" max="4" step="1" value="3">
-            </div>
-            <div class="field">
-              <label for="cfGoldChestDropMultiplier" data-cf-i18n="chestsMult"></label>
-              <input type="number" id="cfGoldChestDropMultiplier" min="0.1" max="20" step="any" value="1">
-            </div>
-          </div>
         </div>
 
         <div class="card cf-card">
@@ -755,24 +737,51 @@
           </div>
 
           <div class="cf-divider"></div>
-          <div class="cf-sub-head" data-cf-i18n="tiersTitle"></div>
-          <p class="bs-page-sub" data-cf-i18n="tiersHint"></p>
-          <div class="cf-tiers-wrap">
-            <table class="tbl cf-table" id="cfTiersTable">
-              <thead>
-                <tr>
-                  <th data-cf-i18n="thTier"></th>
-                  <th class="cf-num" data-cf-i18n="thPool"></th>
-                  <th data-cf-i18n="thWeight"></th>
-                  <th class="cf-num" data-cf-i18n="thChance"></th>
-                  <th data-cf-i18n="thBaseGold"></th>
-                  <th class="cf-num" data-cf-i18n="thEffGold"></th>
-                </tr>
-              </thead>
-              <tbody id="cfTiersBody"></tbody>
-            </table>
-          </div>
+          <details class="bs-adv-details" id="cfTiersDetails">
+            <summary class="cf-sub-head bs-adv-summary"><span data-cf-i18n="tiersTitle"></span></summary>
+            <p class="bs-page-sub" data-cf-i18n="tiersHint"></p>
+            <div class="cf-tiers-wrap">
+              <table class="tbl cf-table" id="cfTiersTable">
+                <thead>
+                  <tr>
+                    <th data-cf-i18n="thTier"></th>
+                    <th class="cf-num" data-cf-i18n="thPool"></th>
+                    <th data-cf-i18n="thWeight"></th>
+                    <th class="cf-num" data-cf-i18n="thChance"></th>
+                    <th data-cf-i18n="thBaseGold"></th>
+                    <th class="cf-num" data-cf-i18n="thEffGold"></th>
+                  </tr>
+                </thead>
+                <tbody id="cfTiersBody"></tbody>
+              </table>
+            </div>
+          </details>
         </div>
+      </div>
+
+      <div class="card grid-2 cf-chests">
+        <div class="cf-card">
+          <h3 class="cf-card-title" data-cf-i18n="chestsTitle"></h3>
+          <label class="aff-toggle">
+            <input class="bs-toggle" type="checkbox" id="cfGoldChestsEnabled">
+            <span data-cf-i18n="chestsEnabled"></span>
+          </label>
+          <p class="bs-page-sub" data-cf-i18n="chestsHint"></p>
+        </div>
+          <div id="cfGoldChestsFields" class="cf-num-grid is-muted">
+            <div class="field">
+              <label for="cfGoldChestsMin" data-cf-i18n="chestsMin"></label>
+              <input type="number" id="cfGoldChestsMin" min="1" max="4" step="1" value="1">
+            </div>
+            <div class="field">
+              <label for="cfGoldChestsMax" data-cf-i18n="chestsMax"></label>
+              <input type="number" id="cfGoldChestsMax" min="1" max="4" step="1" value="3">
+            </div>
+            <div class="field">
+              <label for="cfGoldChestDropMultiplier" data-cf-i18n="chestsMult"></label>
+              <input type="number" id="cfGoldChestDropMultiplier" min="0.1" max="20" step="any" value="1">
+            </div>
+          </div>
       </div>
 
       <div class="card cf-card">
@@ -828,6 +837,151 @@
         </div>
       </div>
     </div>
+
+    <!-- LABYRINTH ENCHANT ORB -->
+    <div id="craftSubLabOrb" data-view="laborb" class="bs-page hidden">
+      <div class="card">
+        <div class="lab-orb-head">
+          <div>
+            <div class="lab-orb-title-row">
+              <h3 id="lblLabOrbTitle" class="lab-orb-title"></h3>
+              <span id="labOrbStatusBadge" class="badge"></span>
+            </div>
+            <div id="hlpLabOrbDesc" class="lab-orb-sub"></div>
+          </div>
+          <div class="lab-orb-actions">
+            <label class="chk-label lab-orb-master-toggle">
+              <input type="checkbox" class="bs-toggle" id="labOrbEnabled">
+              <span id="lblLabOrbEnabled"></span>
+            </label>
+            <button type="button" class="btn primary" id="btnLabOrbSave"></button>
+            <button type="button" class="btn danger" id="btnLabOrbReset"></button>
+          </div>
+        </div>
+
+        <div id="labOrbSettingsBody" class="lab-orb-body">
+          <div class="lab-orb-section-title" id="lblLabOrbSlotsTitle"></div>
+          <div class="lab-orb-slots-row">
+            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowHelmet" checked><span id="lblLabOrbAllowHelmet"></span></label>
+            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowGloves" checked><span id="lblLabOrbAllowGloves"></span></label>
+            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowBoots" checked><span id="lblLabOrbAllowBoots"></span></label>
+            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowBelt" checked><span id="lblLabOrbAllowBelt"></span></label>
+          </div>
+
+          <div class="grid-2 lab-orb-grid">
+            <div class="lab-orb-box">
+              <h4 id="lblLabOrbRulesTitle" class="lab-orb-box-title"></h4>
+              <div class="field">
+                <label id="lblLabOrbTierMode" for="labOrbTierMode"></label>
+                <select id="labOrbTierMode">
+                  <option value="eternal" id="optLabOrbTierEternal"></option>
+                  <option value="merciless" id="optLabOrbTierMerciless"></option>
+                  <option value="cruel" id="optLabOrbTierCruel"></option>
+                  <option value="normal" id="optLabOrbTierNormal"></option>
+                  <option value="all" id="optLabOrbTierAll"></option>
+                </select>
+              </div>
+              <div class="field">
+                <label id="lblLabOrbSkillBias" for="labOrbSkillBias"></label>
+                <input type="number" id="labOrbSkillBias" min="1" max="100" step="0.5" value="1">
+                <small id="hlpLabOrbSkillBias"></small>
+              </div>
+              <div class="lab-orb-checks">
+                <label class="chk-label">
+                  <input type="checkbox" class="bs-toggle" id="labOrbAllowCorrupted">
+                  <span id="lblLabOrbAllowCorrupted"></span>
+                </label>
+                <small id="hlpLabOrbAllowCorrupted" class="lab-orb-check-hlp"></small>
+                <label class="chk-label">
+                  <input type="checkbox" class="bs-toggle" id="labOrbPreventRepeat" checked>
+                  <span id="lblLabOrbPreventRepeat"></span>
+                </label>
+                <small id="hlpLabOrbPreventRepeat" class="lab-orb-check-hlp"></small>
+                <label class="chk-label">
+                  <input type="checkbox" class="bs-toggle" id="labOrbAnnounceChat" checked>
+                  <span id="lblLabOrbAnnounceChat"></span>
+                </label>
+              </div>
+            </div>
+
+            <div class="lab-orb-box">
+              <h4 id="lblLabOrbDropsTitle" class="lab-orb-box-title"></h4>
+              <div class="field">
+                <label class="chk-label">
+                  <input type="checkbox" class="bs-toggle" id="labOrbDropBosses" checked>
+                  <span id="lblLabOrbDropBosses"></span>
+                </label>
+              </div>
+              <div class="field">
+                <label id="lblLabOrbBossChancePct" for="labOrbBossChancePct"></label>
+                <input type="number" id="labOrbBossChancePct" min="0" max="100" step="0.5" value="100">
+              </div>
+              <div class="field">
+                <label class="chk-label">
+                  <input type="checkbox" class="bs-toggle" id="labOrbDropChests" checked>
+                  <span id="lblLabOrbDropChests"></span>
+                </label>
+              </div>
+              <div class="field">
+                <label id="lblLabOrbChestChancePct" for="labOrbChestChancePct"></label>
+                <input type="number" id="labOrbChestChancePct" min="0" max="100" step="0.5" value="20">
+              </div>
+              <div class="field">
+                <label id="lblLabOrbGlobalChancePct" for="labOrbGlobalChancePct"></label>
+                <input type="number" id="labOrbGlobalChancePct" min="0" max="100" step="0.1" value="0">
+                <small id="hlpLabOrbGlobalChancePct"></small>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="labOrbHonestNote" class="lab-orb-note"></div>
+      </div>
+
+      <div class="card">
+        <div class="lab-orb-pool-head">
+          <h3 id="lblLabOrbPoolTitle" class="lab-orb-title"></h3>
+          <span id="labOrbPoolCount" class="badge craft-count-badge"></span>
+        </div>
+        <div id="labOrbCatalogKpis" class="lab-orb-kpis"></div>
+        <div class="lab-orb-pool-toolbar">
+          <select id="labOrbPoolSlot">
+            <option value="helmet" id="optLabOrbPoolSlotHelmet"></option>
+            <option value="gloves" id="optLabOrbPoolSlotGloves"></option>
+            <option value="boots" id="optLabOrbPoolSlotBoots"></option>
+            <option value="belt" id="optLabOrbPoolSlotBelt"></option>
+            <option value="all" id="optLabOrbPoolSlotAll"></option>
+          </select>
+          <select id="labOrbPoolTier">
+            <option value="eternal" id="optLabOrbPoolTierEternal"></option>
+            <option value="merciless" id="optLabOrbPoolTierMerciless"></option>
+            <option value="cruel" id="optLabOrbPoolTierCruel"></option>
+            <option value="normal" id="optLabOrbPoolTierNormal"></option>
+            <option value="all" id="optLabOrbPoolTierAll"></option>
+          </select>
+          <input type="text" id="labOrbPoolSearch" class="search-box lab-orb-search" placeholder="">
+        </div>
+        <div class="lab-orb-table-wrap">
+          <table class="awk-table">
+            <thead>
+              <tr>
+                <th id="thLabOrbDesc"></th>
+                <th id="thLabOrbSlot"></th>
+                <th id="thLabOrbTier"></th>
+                <th id="thLabOrbLevel" class="lab-orb-num"></th>
+                <th id="thLabOrbWeight" class="lab-orb-num"></th>
+              </tr>
+            </thead>
+            <tbody id="labOrbPoolBody"></tbody>
+          </table>
+        </div>
+        <div class="lab-orb-pager">
+          <button type="button" class="btn-sm" id="labOrbPoolPrev">←</button>
+          <span id="labOrbPoolPageInfo" class="lab-orb-page-info"></span>
+          <button type="button" class="btn-sm" id="labOrbPoolNext">→</button>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section id="groupLoot" data-page="loot" class="bs-page hidden">
@@ -875,6 +1029,12 @@
 
       <!-- SUB 1: GLOBAL MULTIPLIERS & TIERS -->
       <div id="lootSubCategories" class="bs-page">
+        <div class="bs-anchor-bar" id="lootQuickAnchors">
+          <span class="bs-anchor-lbl" id="lblLootQuickJump"></span>
+          <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpLootStacks" data-scroll-to="lootFullStackCard"></button>
+          <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpLootMerge" data-scroll-to="lootAntiClutterCard"></button>
+          <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpLootIdentify" data-scroll-to="lootSmartIdCard"></button>
+        </div>
         <div class="loot-cat-top-grid">
           <div class="card loot-card" id="lootGlobalCard">
             <div class="loot-card-heading">
@@ -940,6 +1100,7 @@
                   <label class="lt-field-lbl" for="lTierCurrMult" data-tier-lbl="mult"></label>
                   <input type="range" class="loot-tier-slider" data-tier-range="lTierCurrMult" min="0" max="10" step="0.1" value="1" aria-label="Rare currency multiplier">
                   <input type="number" class="loot-tier-inp" min="0" max="10000" step="0.001" id="lTierCurrMult" value="1">
+                  <span class="badge loot-over-range" data-tier-over="lTierCurrMult" hidden></span>
                   <span class="loot-param-base" data-tier-base></span>
                   <button type="button" class="btn sm loot-row-reset" data-tier-reset="curr" hidden>↺</button>
                 </div>
@@ -965,6 +1126,7 @@
                   <label class="lt-field-lbl" for="lTierCardMult" data-tier-lbl="mult"></label>
                   <input type="range" class="loot-tier-slider" data-tier-range="lTierCardMult" min="0" max="10" step="0.1" value="1" aria-label="Rare cards multiplier">
                   <input type="number" class="loot-tier-inp" min="0" max="10000" step="0.001" id="lTierCardMult" value="1">
+                  <span class="badge loot-over-range" data-tier-over="lTierCardMult" hidden></span>
                   <span class="loot-param-base" data-tier-base></span>
                   <button type="button" class="btn sm loot-row-reset" data-tier-reset="card" hidden>↺</button>
                 </div>
@@ -990,6 +1152,7 @@
                   <label class="lt-field-lbl" for="lTierScarabMult" data-tier-lbl="mult"></label>
                   <input type="range" class="loot-tier-slider" data-tier-range="lTierScarabMult" min="0" max="10" step="0.1" value="1" aria-label="Rare scarabs multiplier">
                   <input type="number" class="loot-tier-inp" min="0" max="10000" step="0.001" id="lTierScarabMult" value="1">
+                  <span class="badge loot-over-range" data-tier-over="lTierScarabMult" hidden></span>
                   <span class="loot-param-base" data-tier-base></span>
                   <button type="button" class="btn sm loot-row-reset" data-tier-reset="scarab" hidden>↺</button>
                 </div>
@@ -1015,6 +1178,7 @@
                   <label class="lt-field-lbl" for="lTierUniqMult" data-tier-lbl="mult"></label>
                   <input type="range" class="loot-tier-slider" data-tier-range="lTierUniqMult" min="0" max="10" step="0.1" value="1" aria-label="Rare uniques multiplier">
                   <input type="number" class="loot-tier-inp" min="0" max="10000" step="0.001" id="lTierUniqMult" value="1">
+                  <span class="badge loot-over-range" data-tier-over="lTierUniqMult" hidden></span>
                   <span class="loot-param-base" data-tier-base></span>
                   <button type="button" class="btn sm loot-row-reset" data-tier-reset="uniq" hidden>↺</button>
                 </div>
@@ -1050,14 +1214,17 @@
           <div class="loot-fs-ov">
             <div class="loot-fs-ov-head">
               <strong id="lblLootFsOvTitle"></strong>
-              <span id="hlpLootFsOv" class="loot-rule-hint"></span>
+              <button type="button" class="btn sm bs-collapse-btn" id="btnToggleFsOv" data-bs-collapse="lootFsOvBody" aria-expanded="false" aria-controls="lootFsOvBody"></button>
             </div>
-            <div class="loot-fs-ov-add">
-              <input type="text" class="input-sm" id="lFsOvName" placeholder="">
-              <input type="text" class="input-sm" id="lFsOvRule" placeholder="">
-              <button type="button" class="btn sm" id="btnAddFsOv"></button>
+            <div id="lootFsOvBody" class="bs-collapse-body hidden">
+              <div id="hlpLootFsOv" class="loot-rule-hint u-mb-6"></div>
+              <div class="loot-fs-ov-add">
+                <input type="text" class="input-sm" id="lFsOvName" placeholder="">
+                <input type="text" class="input-sm" id="lFsOvRule" placeholder="">
+                <button type="button" class="btn sm" id="btnAddFsOv"></button>
+              </div>
+              <div id="lFsOvList" class="danger-mod-list"></div>
             </div>
-            <div id="lFsOvList" class="danger-mod-list"></div>
           </div>
           <div class="loot-card-note" id="lootFsNote">
             <div class="loot-card-note-body" id="hlpLootFsNote"></div>
@@ -1205,9 +1372,12 @@
             </div>
             <div class="loot-si-weights-hdr">
               <span id="lblLSiWeightsTitle"></span>
-              <span class="loot-rule-hint" id="hlpLSiWeights"></span>
+              <button type="button" class="btn sm bs-collapse-btn" id="btnToggleSiWeights" data-bs-collapse="lootSiWeightsBody" aria-expanded="false" aria-controls="lootSiWeightsBody"></button>
             </div>
-            <div class="loot-si-weights-grid" id="lootSiWeightsGrid"></div>
+            <div id="lootSiWeightsBody" class="bs-collapse-body hidden">
+              <div class="loot-rule-hint u-mb-6" id="hlpLSiWeights"></div>
+              <div class="loot-si-weights-grid" id="lootSiWeightsGrid"></div>
+            </div>
           </div>
           <div class="loot-card-note" id="lootSiNote">
             <div class="loot-card-note-body" id="hlpLootSiNote"></div>
@@ -1323,15 +1493,20 @@
                 <div class="loot-danger-title" id="lblLDangerTitle"></div>
                 <div class="loot-rule-hint loot-danger-sub" id="hlpLDanger"></div>
                 <div id="lQuickDangerChips" class="quick-danger-row"></div>
-                <div class="loot-danger-add-row">
-                  <input type="text" id="lDangerPattern" class="loot-danger-pat" placeholder="">
-                  <label class="loot-danger-mult-wrap" for="lDangerMult">
-                    <span id="lblLDangerMult">IIQ/IIR ×</span>
-                    <input type="number" class="input-sm" min="0.05" max="100" step="0.001" id="lDangerMult" value="1.25">
-                  </label>
-                  <button type="button" class="btn sm" id="btnAddDangerMod"></button>
+                <div class="u-mt-8">
+                  <button type="button" class="btn sm bs-collapse-btn" id="btnToggleDangerOv" data-bs-collapse="lootDangerOvBody" aria-expanded="false" aria-controls="lootDangerOvBody"></button>
                 </div>
-                <div id="lDangerList" class="danger-mod-list"></div>
+                <div id="lootDangerOvBody" class="bs-collapse-body hidden u-mt-8">
+                  <div class="loot-danger-add-row">
+                    <input type="text" id="lDangerPattern" class="loot-danger-pat" placeholder="">
+                    <label class="loot-danger-mult-wrap" for="lDangerMult">
+                      <span id="lblLDangerMult">IIQ/IIR ×</span>
+                      <input type="number" class="input-sm" min="0.05" max="100" step="0.001" id="lDangerMult" value="1.25">
+                    </label>
+                    <button type="button" class="btn sm" id="btnAddDangerMod"></button>
+                  </div>
+                  <div id="lDangerList" class="danger-mod-list"></div>
+                </div>
               </div>
             </div>
           </div>
@@ -2474,6 +2649,11 @@
 
     <!-- SUBTAB 1: ADMINS & COMMANDS -->
     <div id="aSubFirewall" class="bs-page">
+      <div class="bs-anchor-bar" id="accessQuickAnchors">
+        <span class="bs-anchor-lbl" id="lblAccessQuickJump"></span>
+        <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpAccessChat" data-scroll-to="chatHubCard"></button>
+        <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpAccessHistory" data-scroll-to="aRevisionsCard"></button>
+      </div>
       <div class="card">
         <h3 id="lblAFwTitle" class="studio-section-heading"></h3>
         <label class="chk-label" style="margin-bottom:6px">
@@ -2483,10 +2663,13 @@
         <div id="hlpAFw" class="studio-explainer"></div>
         <div id="aEmptyAdminsWarnBox" class="warn-banner hidden" style="margin-top:10px">
           <div id="aEmptyAdminsWarnText"></div>
-          <label class="chk-label" style="margin-top:8px">
-            <input type="checkbox" id="aAllowEmptyAdmins">
-            <span id="lblAAllowEmpty"></span>
-          </label>
+          <details class="bs-exceptions">
+            <summary id="lblAExceptions"></summary>
+            <label class="chk-label" style="margin-top:8px">
+              <input type="checkbox" id="aAllowEmptyAdmins">
+              <span id="lblAAllowEmpty"></span>
+            </label>
+          </details>
         </div>
         <div class="field" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
           <label for="aRespecAccess" id="lblARespecAccess" style="font-weight:600;color:var(--accent)"></label>
@@ -2797,7 +2980,7 @@
               </table>
             </div>
             <div class="card" style="background:var(--panel2)">
-              <h4 id="lblAPortholeBlockTitle" style="margin:0 0 8px;font-size:13.5px;color:var(--danger)"></h4>
+              <h4 id="lblAPortholeBlockTitle" style="margin:0 0 8px;font-size:13.5px;color:var(--danger-hi)"></h4>
               <table>
                 <thead>
                   <tr><th id="thAPBlockPort"></th><th id="thAPBlockRole"></th></tr>
@@ -3263,7 +3446,6 @@
         <button type="button" class="subtab" data-csub="synthesis" id="cSubSynth"></button>
         <button type="button" class="subtab" data-csub="pools" id="cSubPools"></button>
         <button type="button" class="subtab" data-csub="bench" id="cSubBench"></button>
-        <button type="button" class="subtab" data-csub="laborb" id="cSubLabOrb"></button>
         <button type="button" class="subtab" data-csub="simulator" id="cSubSim"></button>
       </div>
     </div>
@@ -3653,7 +3835,7 @@
                 <span id="cHarvestCostBadge" class="badge craft-count-badge">×1.0</span>
               </div>
               <div class="craft-harvest-cost-ctrl">
-                <input type="range" id="cHarvestCostMultRange" min="0.1" max="10" step="0.1" value="1" class="craft-harvest-slider">
+                <input type="range" id="cHarvestCostMultRange" min="0.1" max="10" step="0.05" value="1" class="craft-harvest-slider">
                 <input type="number" id="cHarvestCostMult" min="0.1" max="10" step="0.05" value="1" class="craft-harvest-num">
               </div>
               <small id="hlpCHarvestCostMult"></small>
@@ -3686,152 +3868,7 @@
       </div>
     </div>
 
-    <!-- SUB 5: LABYRINTH ENCHANT ORB -->
-    <div id="craftSubLabOrb" class="bs-page hidden">
-      <div class="card">
-        <div class="lab-orb-head">
-          <div>
-            <div class="lab-orb-title-row">
-              <h3 id="lblLabOrbTitle" class="lab-orb-title"></h3>
-              <span id="labOrbStatusBadge" class="badge"></span>
-            </div>
-            <div id="hlpLabOrbDesc" class="lab-orb-sub"></div>
-          </div>
-          <div class="lab-orb-actions">
-            <label class="chk-label lab-orb-master-toggle">
-              <input type="checkbox" class="bs-toggle" id="labOrbEnabled">
-              <span id="lblLabOrbEnabled"></span>
-            </label>
-            <button type="button" class="btn primary" id="btnLabOrbSave"></button>
-            <button type="button" class="btn danger" id="btnLabOrbReset"></button>
-          </div>
-        </div>
-
-        <div id="labOrbSettingsBody" class="lab-orb-body">
-          <div class="lab-orb-section-title" id="lblLabOrbSlotsTitle"></div>
-          <div class="lab-orb-slots-row">
-            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowHelmet" checked><span id="lblLabOrbAllowHelmet"></span></label>
-            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowGloves" checked><span id="lblLabOrbAllowGloves"></span></label>
-            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowBoots" checked><span id="lblLabOrbAllowBoots"></span></label>
-            <label class="chk-label lab-orb-slot-chip"><input type="checkbox" class="bs-toggle" id="labOrbAllowBelt" checked><span id="lblLabOrbAllowBelt"></span></label>
-          </div>
-
-          <div class="grid-2 lab-orb-grid">
-            <div class="lab-orb-box">
-              <h4 id="lblLabOrbRulesTitle" class="lab-orb-box-title"></h4>
-              <div class="field">
-                <label id="lblLabOrbTierMode" for="labOrbTierMode"></label>
-                <select id="labOrbTierMode">
-                  <option value="eternal" id="optLabOrbTierEternal"></option>
-                  <option value="merciless" id="optLabOrbTierMerciless"></option>
-                  <option value="cruel" id="optLabOrbTierCruel"></option>
-                  <option value="normal" id="optLabOrbTierNormal"></option>
-                  <option value="all" id="optLabOrbTierAll"></option>
-                </select>
-              </div>
-              <div class="field">
-                <label id="lblLabOrbSkillBias" for="labOrbSkillBias"></label>
-                <input type="number" id="labOrbSkillBias" min="1" max="100" step="0.5" value="1">
-                <small id="hlpLabOrbSkillBias"></small>
-              </div>
-              <div class="lab-orb-checks">
-                <label class="chk-label">
-                  <input type="checkbox" class="bs-toggle" id="labOrbAllowCorrupted">
-                  <span id="lblLabOrbAllowCorrupted"></span>
-                </label>
-                <small id="hlpLabOrbAllowCorrupted" class="lab-orb-check-hlp"></small>
-                <label class="chk-label">
-                  <input type="checkbox" class="bs-toggle" id="labOrbPreventRepeat" checked>
-                  <span id="lblLabOrbPreventRepeat"></span>
-                </label>
-                <small id="hlpLabOrbPreventRepeat" class="lab-orb-check-hlp"></small>
-                <label class="chk-label">
-                  <input type="checkbox" class="bs-toggle" id="labOrbAnnounceChat" checked>
-                  <span id="lblLabOrbAnnounceChat"></span>
-                </label>
-              </div>
-            </div>
-
-            <div class="lab-orb-box">
-              <h4 id="lblLabOrbDropsTitle" class="lab-orb-box-title"></h4>
-              <div class="field">
-                <label class="chk-label">
-                  <input type="checkbox" class="bs-toggle" id="labOrbDropBosses" checked>
-                  <span id="lblLabOrbDropBosses"></span>
-                </label>
-              </div>
-              <div class="field">
-                <label id="lblLabOrbBossChancePct" for="labOrbBossChancePct"></label>
-                <input type="number" id="labOrbBossChancePct" min="0" max="100" step="0.5" value="100">
-              </div>
-              <div class="field">
-                <label class="chk-label">
-                  <input type="checkbox" class="bs-toggle" id="labOrbDropChests" checked>
-                  <span id="lblLabOrbDropChests"></span>
-                </label>
-              </div>
-              <div class="field">
-                <label id="lblLabOrbChestChancePct" for="labOrbChestChancePct"></label>
-                <input type="number" id="labOrbChestChancePct" min="0" max="100" step="0.5" value="20">
-              </div>
-              <div class="field">
-                <label id="lblLabOrbGlobalChancePct" for="labOrbGlobalChancePct"></label>
-                <input type="number" id="labOrbGlobalChancePct" min="0" max="100" step="0.1" value="0">
-                <small id="hlpLabOrbGlobalChancePct"></small>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div id="labOrbHonestNote" class="lab-orb-note"></div>
-      </div>
-
-      <div class="card">
-        <div class="lab-orb-pool-head">
-          <h3 id="lblLabOrbPoolTitle" class="lab-orb-title"></h3>
-          <span id="labOrbPoolCount" class="badge craft-count-badge"></span>
-        </div>
-        <div id="labOrbCatalogKpis" class="lab-orb-kpis"></div>
-        <div class="lab-orb-pool-toolbar">
-          <select id="labOrbPoolSlot">
-            <option value="helmet" id="optLabOrbPoolSlotHelmet"></option>
-            <option value="gloves" id="optLabOrbPoolSlotGloves"></option>
-            <option value="boots" id="optLabOrbPoolSlotBoots"></option>
-            <option value="belt" id="optLabOrbPoolSlotBelt"></option>
-            <option value="all" id="optLabOrbPoolSlotAll"></option>
-          </select>
-          <select id="labOrbPoolTier">
-            <option value="eternal" id="optLabOrbPoolTierEternal"></option>
-            <option value="merciless" id="optLabOrbPoolTierMerciless"></option>
-            <option value="cruel" id="optLabOrbPoolTierCruel"></option>
-            <option value="normal" id="optLabOrbPoolTierNormal"></option>
-            <option value="all" id="optLabOrbPoolTierAll"></option>
-          </select>
-          <input type="text" id="labOrbPoolSearch" class="search-box lab-orb-search" placeholder="">
-        </div>
-        <div class="lab-orb-table-wrap">
-          <table class="awk-table">
-            <thead>
-              <tr>
-                <th id="thLabOrbDesc"></th>
-                <th id="thLabOrbSlot"></th>
-                <th id="thLabOrbTier"></th>
-                <th id="thLabOrbLevel" class="lab-orb-num"></th>
-                <th id="thLabOrbWeight" class="lab-orb-num"></th>
-              </tr>
-            </thead>
-            <tbody id="labOrbPoolBody"></tbody>
-          </table>
-        </div>
-        <div class="lab-orb-pager">
-          <button type="button" class="btn-sm" id="labOrbPoolPrev">←</button>
-          <span id="labOrbPoolPageInfo" class="lab-orb-page-info"></span>
-          <button type="button" class="btn-sm" id="labOrbPoolNext">→</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- SUB 6: DRY-RUN SIMULATOR -->
+    <!-- SUB 5: DRY-RUN SIMULATOR -->
     <div id="craftSubSim" class="bs-page hidden">
       <div class="card">
         <h3 id="lblCSimTitle" style="margin:0 0 10px;font-size:15px;color:var(--accent)"></h3>
@@ -4247,7 +4284,6 @@
     </div>
   </section>
 
-  <section id="panelBuilder" data-page="builder" class="bs-page hidden"></section>
   <section id="panelCore" data-page="core" class="bs-page hidden"></section>
 
   <section id="panelConsole" data-page="console" class="bs-page hidden">
@@ -4259,8 +4295,9 @@
         </div>
       </div>
       <div class="bs-subtabs" id="conSubtabs" role="tablist">
-        <button type="button" class="subtab active" id="conSubBtnConsole" data-consub="console" role="tab" aria-selected="true"></button>
-        <button type="button" class="subtab" id="conSubBtnModeration" data-consub="moderation" role="tab" aria-selected="false"></button>
+        <button type="button" class="subtab active" id="conSubBtnConsole" data-consub="console" aria-controls="conPaneConsole" role="tab" aria-selected="true"></button>
+        <button type="button" class="subtab" id="conSubBtnModeration" data-consub="moderation" aria-controls="conPaneModeration" role="tab" aria-selected="false"></button>
+        <button type="button" class="subtab" id="conSubBtnBuilder" data-consub="builder" role="tab" aria-controls="panelBuilder" aria-selected="false"></button>
       </div>
       <div id="conToolbarWrap">
         <div class="con-toolbar">
@@ -4540,6 +4577,7 @@
         </div>
       </details>
     </div>
+    <div id="panelBuilder" class="bs-page hidden" role="tabpanel" aria-labelledby="conSubBtnBuilder"></div>
   </section>
 
   <section id="panelTrees" aria-labelledby="tabBtnTrees" data-page="trees" class="bs-page hidden"></section>
@@ -4585,15 +4623,15 @@
 </div>
 
 <!-- PRESET / LEAGUE PROFILES / IMPORT-EXPORT MODAL -->
-<div id="presetModal" class="modal-backdrop hidden">
+<dialog id="presetModal" class="modal-backdrop hidden" aria-labelledby="presetModalTitle">
   <div class="modal" style="max-width:780px">
     <div class="modal-hdr">
       <h3 id="presetModalTitle"></h3>
-      <button class="btn sm" id="btnClosePresetModal">×</button>
+      <button type="button" class="btn sm" id="btnClosePresetModal">×</button>
     </div>
     <div class="modal-body" id="presetModalBody"></div>
   </div>
-</div>
+</dialog>
 
 <!-- CRAFTING MOD INJECTOR / POOL OVERRIDE MODAL -->
 <div id="craftModModal" class="modal-backdrop hidden">
@@ -4666,7 +4704,7 @@
   </div>
 </div>
 
-<div id="bsUnsavedBar" class="bs-unsaved-bar hidden" role="status" aria-live="polite">
+<div id="bsUnsavedBar" class="bs-unsaved-bar hidden" inert aria-hidden="true" role="status" aria-live="polite">
   <div class="bs-unsaved-info">
     <span class="bs-unsaved-dot" aria-hidden="true"></span>
     <span id="bsUnsavedText"></span>

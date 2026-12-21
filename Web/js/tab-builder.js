@@ -126,9 +126,12 @@ const itemBuilder = (() => {
         <input type="text" maxlength="120" data-label placeholder="${tr('Название шаблона','Template name')}">
         <div class="ib-row"><button class="btn" data-save>${tr('Сохранить в библиотеку','Save to library')}</button>
           <button class="btn" data-copy>${tr('Копия','Duplicate')}</button></div>
-        <select data-target>${targetOptions()}</select>
-        <button class="btn sm" data-reload>${tr('Обновить персонажей и библиотеку','Refresh characters and library')}</button>
-        <button class="btn primary" data-give>${tr('Выдать персонажу','Give to character')}</button>
+        <div class="ib-delivery">
+          <h3>${tr('Получатель','Recipient')}</h3>
+          <select data-target aria-label="${tr('Персонаж','Character')}">${targetOptions()}</select>
+          <button class="btn sm" data-reload>${tr('Обновить персонажей и библиотеку','Refresh characters and library')}</button>
+          <button class="btn primary" data-give>${tr('Выдать персонажу','Give to character')}</button>
+        </div>
         <output role="status"></output>
         <h3>${tr('Библиотека','Library')}</h3><div class="ib-library"></div>
       </div>
@@ -210,9 +213,15 @@ const itemBuilder = (() => {
     };
     const fresh = (base,unique='')=>({base,unique,rarity:unique?'unique':'rare',itemLevel:84,quality:0,states:[],mods:[],sockets:'',free:false,seed:Math.floor(Math.random()*2147483647)});
     function actions() {
+      const imp = find('[data-import]');
+      if (imp) imp.hidden = !item;
       find('[data-save]').disabled=busy||pending||!item;
       find('[data-copy]').disabled=busy||pending||!current;
-      find('[data-give]').disabled=busy||pending||!item||!find('[data-target]').value;
+      const targetSel = find('[data-target]');
+      const giveBtn = find('[data-give]');
+      giveBtn.disabled=busy||pending||!item||!targetSel.value;
+      const targetName = targetSel.value ? (targetSel.selectedOptions?.[0]?.textContent || '').split('·')[0].trim() : '';
+      giveBtn.textContent = targetName ? `${tr('Выдать: ','Give to ')}${targetName}` : tr('Выдать персонажу','Give to character');
     }
     async function load(next,initial=false,entry=null,importLines=null) {
       const version=++revision;
@@ -548,6 +557,7 @@ const itemBuilder = (() => {
           <button type="button" class="btn sm primary" data-qs-import>${importTitle}</button>
         </div>
       </div>`;
+      actions();
     }
     find('[data-import]').onclick=()=>{find('dialog').showModal();find('textarea').focus();};
     find('[data-cancel]').onclick=()=>find('dialog').close();

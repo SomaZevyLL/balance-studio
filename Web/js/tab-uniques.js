@@ -444,6 +444,10 @@ function renderUniqueDrop(drop) {
     button.onclick = () => saveUniqueDrop(id);
     row.append(button);
   }
+  const notice = document.createElement('small');
+  notice.className = 'u-drop-notice';
+  notice.textContent = lang === 'ru' ? 'Меняет дроп сразу' : 'Applies immediately';
+  row.append(notice);
   $('uDropHint').textContent = (drop.baseWeight > 0 ? '' : t.uDropNoBase + ' ') + t.uDropHint;
   $('uDropSyncRow').classList.toggle('hidden', !drop.cards.length);
   $('uDropSync').disabled = !drop.cards.length;

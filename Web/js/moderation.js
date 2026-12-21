@@ -1,8 +1,8 @@
 // ===== SUBTAB: PLAYERS & MODERATION (Admin 7075 only) =====
 const MOD_I18N = {
   ru: {
-    subConsole: 'Консоль',
-    subModeration: 'Игроки и модерация',
+    subConsole: 'Команды',
+    subModeration: 'Модерация',
     subTitle: 'Управление игроками и модерация',
     subDesc: 'Кик, бан по аккаунту/IP, мут и шадоу-мут, тихий шадоу-бан, персональные баффы и безопасное удаление персонажей. Изменения изолированы от патчноутов и портала 7076.',
     refresh: 'Обновить',
@@ -135,8 +135,8 @@ const MOD_I18N = {
     },
   },
   en: {
-    subConsole: 'Console',
-    subModeration: 'Players & Moderation',
+    subConsole: 'Commands',
+    subModeration: 'Moderation',
     subTitle: 'Players & Moderation',
     subDesc: 'Kick, account/IP bans, hard & shadow mutes, silent shadow-bans, live personal buffs, and safe character deletion. Strictly isolated from Patch Notes and guest portal 7076.',
     refresh: 'Refresh',

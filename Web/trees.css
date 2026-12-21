@@ -40,7 +40,7 @@
 /* Passive trees share the viewport between the map and a scrolling inspector. */
 main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
 #panelTrees .tree-view { height: max(430px, calc(100dvh - var(--bs-hdr-h, 96px) - 24px)); }
-.portal-shell:has(.tree-view) { height: 100dvh; min-height: 640px; max-width: none; }
+.portal-shell:has(.tree-view) { height: 100dvh; min-height: 640px; }
 #pContent:has(.tree-view) { flex: 1; min-height: 0; }
 .tree-view {
   display: flex;

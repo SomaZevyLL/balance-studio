@@ -100,7 +100,7 @@ const ACCESS_I18N = {
     netExternalHlp: 'Нужно, чтобы друзья могли открывать портал /portal по вашему VPN/LAN IP. При нехватке прав Windows безопасно откатится на localhost.',
     netStatusLocal: p => `Админка (только этот ПК): ${p}`,
     netStatusExt: p => `Админка (открыта в сеть): ${p}`,
-    portalStatusOn: p => `Гостевой портал (строго read-only): ${p}`,
+    portalStatusOn: p => `Гостевой портал (только просмотр): ${p}`,
     portalStatusOff: 'Изолированный порт Гостевого портала выключен.',
     portalStatusErr: err => `Порт Гостевого портала: ошибка (${err})`,
     netFallbackWarn: err => `Не удалось открыть внешний порт (${err}). Веб-сервер работает на localhost. Выполните команду в PowerShell от имени администратора и сохраните снова:`,
@@ -130,7 +130,7 @@ const ACCESS_I18N = {
     connModeVpn: 'VPN / LAN (Radmin / ZeroTier / Tailscale)',
     portholeNote: 'Для Porthole можно оставить стандартный адрес 127.0.0.1 в Config/localexile.conf.',
     portholeShareTitle: 'Какие порты открыть для друзей в Porthole',
-    portholeBlockTitle: 'Какие порты НИКОГДА не шарить',
+    portholeBlockTitle: 'Не открывайте эти порты',
     thPort: 'Порт TCP', thRole: 'Назначение',
     portholePortalTitle: '1. Ссылка на Гостевой портал для друзей',
     portholeLaunchTitle: '2. Запуск клиента из папки проекта',
@@ -142,8 +142,12 @@ const ACCESS_I18N = {
     connConfTitle: '3. Что прописать у ХОСТА в Config/localexile.conf и открыть в брандмауэре',
     btnCopyGuide: 'Скопировать полную памятку для друзей',
     toastPortConflict: 'Порт Гостевого портала не может совпадать с портом админки!',
-    toastSaved: 'Настройки доступа сохранены!',
+    toastSaved: 'Настройки доступа сохранены и применены!',
+    toastRebinding: 'Настройки сохранены. Переподключаем веб-сервер…',
     toastReset: 'Настройки доступа сброшены по умолчанию.',
+    quickJumpLbl: 'Быстрый переход:',
+    quickJumpChat: 'Чат',
+    quickJumpHistory: 'История',
     toastPassSaved: 'Пароль администратора обновлён!',
     toastPassCleared: 'Пароль администратора снят.',
     toastPassMismatch: 'Пароли не совпадают (мин. 4 символа).',
@@ -267,7 +271,7 @@ const ACCESS_I18N = {
     netExternalHlp: 'Required so friends can open /portal via your VPN/LAN IP. Safely falls back to localhost if Windows URL ACL permission is missing.',
     netStatusLocal: p => `Admin editor (this PC only): ${p}`,
     netStatusExt: p => `Admin editor (network enabled): ${p}`,
-    portalStatusOn: p => `Guest Portal (strict read-only): ${p}`,
+    portalStatusOn: p => `Guest Portal (view only): ${p}`,
     portalStatusOff: 'Isolated Guest Portal port is disabled.',
     portalStatusErr: err => `Guest Portal port error: ${err}`,
     netFallbackWarn: err => `External bind failed (${err}). Fell back to localhost safely. Run this command in an Administrator PowerShell and save again:`,
@@ -297,7 +301,7 @@ const ACCESS_I18N = {
     connModeVpn: 'VPN / LAN (Radmin / ZeroTier / Tailscale)',
     portholeNote: 'In Porthole mode you can keep Config/localexile.conf on default 127.0.0.1 — no IP edits needed!',
     portholeShareTitle: 'Ports to SHARE with friends in Porthole',
-    portholeBlockTitle: 'Ports to NEVER share',
+    portholeBlockTitle: 'Keep these ports private',
     thPort: 'TCP Port', thRole: 'Purpose',
     portholePortalTitle: '1. Guest Changelog Portal link for friends',
     portholeLaunchTitle: '2. Launch the client from the project folder',
@@ -309,8 +313,12 @@ const ACCESS_I18N = {
     connConfTitle: '3. Host Config/localexile.conf settings & required TCP ports',
     btnCopyGuide: 'Copy full friends guide',
     toastPortConflict: 'Guest Portal port cannot match Admin port!',
-    toastSaved: 'Access settings saved!',
+    toastSaved: 'Access settings saved and applied!',
+    toastRebinding: 'Settings saved. Reconnecting web server…',
     toastReset: 'Access settings reset to defaults.',
+    quickJumpLbl: 'Quick jump:',
+    quickJumpChat: 'Chat',
+    quickJumpHistory: 'History',
     toastPassSaved: 'Admin password updated!',
     toastPassCleared: 'Admin password removed.',
     toastPassMismatch: 'Passwords do not match (min 4 chars).',
@@ -852,19 +860,33 @@ async function saveAccess() {
   if (!r.ok) return;
   if (JSON.stringify(accessDraft) === snapshot) setAccessConfig(r.data);
   else accessData = r.data;
-  if (r.data.rebinding) setTimeout(() => loadAccess(true), 350);
-  else if (!r.data.config?.bypassPasswordOnLocalhost && r.data.config?.hasPassword) updateAuthUI(await checkAuthStatus());
+  if (r.data.rebinding) {
+    toast(AT().toastRebinding, 'info');
+    setTimeout(async () => {
+      await loadAccess(true);
+      toast(AT().toastSaved, 'ok');
+    }, 350);
+  } else {
+    if (!r.data.config?.bypassPasswordOnLocalhost && r.data.config?.hasPassword) updateAuthUI(await checkAuthStatus());
+    toast(AT().toastSaved);
+  }
   loadRevisions();
-  toast(AT().toastSaved);
 }
 
 async function resetAccess() {
   const r = await apiRequest('/api/access/reset', { method: 'POST' });
   if (!r.ok) return;
   setAccessConfig(r.data);
-  if (r.data.rebinding) setTimeout(() => loadAccess(true), 350);
+  if (r.data.rebinding) {
+    toast(AT().toastRebinding, 'info');
+    setTimeout(async () => {
+      await loadAccess(true);
+      toast(AT().toastReset, 'ok');
+    }, 350);
+  } else {
+    toast(AT().toastReset);
+  }
   loadRevisions();
-  toast(AT().toastReset);
 }
 
 function applyLangAccess() {
@@ -878,11 +900,15 @@ function applyLangAccess() {
   $('aSubBtnWeb').textContent = t.subWeb;
   $('aSubBtnConnect').textContent = t.subConnect;
   $('aSubBtnStash').textContent = t.subStash;
+  if ($('lblAccessQuickJump')) $('lblAccessQuickJump').textContent = t.quickJumpLbl;
+  if ($('btnJumpAccessChat')) $('btnJumpAccessChat').textContent = t.quickJumpChat;
+  if ($('btnJumpAccessHistory')) $('btnJumpAccessHistory').textContent = t.quickJumpHistory;
 
   $('lblAFwTitle').textContent = t.fwTitle;
   $('lblAFwEnabled').textContent = t.fwEnabled;
   $('hlpAFw').textContent = t.fwHlp;
   $('aEmptyAdminsWarnText').textContent = t.fwEmptyWarn;
+  $('lblAExceptions').textContent = lang === 'ru' ? 'Исключения' : 'Exceptions';
   $('lblAAllowEmpty').textContent = t.fwAllowEmpty;
   $('lblARespecAccess').textContent = t.respecTitle;
   $('optARespecOff').textContent = t.respecOff;
@@ -1253,7 +1279,7 @@ function renderStashTable() {
     const tdCol = document.createElement('td');
     const dot = document.createElement('span');
     dot.className = 'stash-color-dot';
-    dot.style.background = tab.colorHex || '#7c5436';
+    dot.style.background = tab.colorHex || 'var(--poe-unique-edge)';
     dot.title = tab.colorHex || '';
     tdCol.appendChild(dot);
 

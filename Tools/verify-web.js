@@ -30,9 +30,11 @@ for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled'
 for (const term of ['SomaZevyLL', 'https://github.com/SomaZevyLL/balance-studio', '2026_11_18_192952_idol_uniques.sql', '## ', '7075', '7076', '38', 'Ctrl+K', '/bs_stats', '/wildwood', '/bs_fast', '/bs_affliction', '/synth_reroll', '/pet', 'world.db', 'Discord'])
   check(overview.includes(term), 'Overview missing ' + term);
 check(ids.has('aDropsEnabled') && read('js/tab-gems.js').includes("dropsEnabled: $('aDropsEnabled').checked"), 'Awakened switch');
-const pages = ['gems','uniques','idols','loot','gamba','cosmetics','crafting','leagues','difficulty','campaign','challenges','access','core','console','builder','trees'];
-const views = { idols: ['idols','affliction','cadiro'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['campaign','skipcampaign','fastcampaign'] };
+const pages = ['gems','uniques','idols','loot','gamba','cosmetics','crafting','leagues','difficulty','campaign','challenges','access','core','console','trees'];
+const views = { idols: ['idols','affliction','cadiro','laborb'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['campaign','skipcampaign','fastcampaign'] };
 views.loot.push('filter');
+exact(values(html, /data-consub="([^"]+)"/g), ['console','moderation','builder'], 'Admin sub-tabs');
+check(html.includes('id="craftSubLabOrb" data-view="laborb"') && !html.includes('data-csub="laborb"'), 'Restored orb');
 exact(values(html, /<button\b[^>]*\bdata-tab="([^"]+)"/g), pages, 'header');
 exact(values(html, /<section\b[^>]*\bdata-page="([^"]+)"/g), pages, 'pages');
 const jsFiles = fs.readdirSync(path.join(web, 'js')).filter(name => name.endsWith('.js') && !['portal.js','labyrinth.js','drop-feed-portal.js','death-recap-portal.js'].includes(name));
@@ -125,7 +127,7 @@ for (const [route,selector,ru,en,dr,de] of jump.catalog) {
     const id = selector.slice(1);
     check(page?.includes('id="' + id + '"') || dynamic.has(id) || source.includes("dcSliderField('" + id + "'"), 'Search destination ' + selector);
   } else {
-    const file = { trees: 'trees-canvas', core: 'tab-core', builder: 'tab-builder' }[tab];
+    const file = { trees: 'trees-canvas', core: 'tab-core', console: 'tab-builder' }[tab];
     const token = selector.slice(1).replace(']', '').replace(/=(\w+)/, '="$1"');
     check((scripts.get('js/' + file + '.js') + scripts.get('js/tab-trees.js')).includes(token), 'Dynamic search destination ' + selector);
   }
@@ -134,8 +136,9 @@ for (const language of ['ru','en']) {
   searchContext.lang = language;
   const items = jump.build();
   check(jump.results(items, 'ufv,f')[0]?.item.tab === 'gamba', 'Gamba layout');
-  check(items.filter(x => x.kind === 'tab').length === 16, 'Search tab count');
+  check(items.filter(x => x.kind === 'tab').length === 15, 'Search tab count');
   for (const [q,target] of Object.entries({
+    'сфера лабиринта':'#labOrbEnabled', 'item builder':'[data-search]', 'конструктор предметов':'[data-search]',
     pity:'#bossEditor', gbnb:'#bossEditor', 'зшен':'#bossEditor', 'босс гарант':'#bossEditor',
     'автокамни':'#qolAutoLevelGems', fdnjrfvyb:'#qolAutoLevelGems', 'камни авто':'#qolAutoLevelGems',
     xfn:'#chatHubCard', 'валюта стак':'#lootFullStackCard', 'жатва':'#cHarvestEnabled', 'рфкмуые':'#cHarvestEnabled',
@@ -262,7 +265,7 @@ for (const language of ['ru','en']) {
   check(menu[2][1] === (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements') &&
     dictionaries.I18N[language].tabChallenges === (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements') &&
     !html.includes('tabBtnPatchnotes') && !html.includes('panelPatchnotes') &&
-    read('js/tab-challenges.js').includes("let chSubTab = 'ladder'"), 'Ladder first and 16 admin tabs ' + language);
+    read('js/tab-challenges.js').includes("let chSubTab = 'ladder'"), 'Ladder first and 15 admin tabs ' + language);
   check(menu[5][1] === (language === 'ru' ? 'Карта лабиринта' : 'Labyrinth Map') &&
     dictionaries.I18N[language].tabBuilder === (language === 'ru' ? 'Конструктор предметов' : 'Item Builder') &&
     !source.includes('/api/labyrinth') && !portal.includes('/api/builder') && !read('portal.html').includes('tab-builder') &&
@@ -388,6 +391,10 @@ for (const cssName of fs.readdirSync(web).filter(n => n.endsWith('.css'))) {
   check(!/Georgia|Times New Roman|(?<![-\w])serif\b/i.test(cssBody), 'Forbidden serif font in ' + cssName);
 }
 const stylesCss = read('styles.css');
+for (const name of fs.readdirSync(web).filter(f => f.endsWith('.css'))) {
+  const rules = read(name).replace(/:root\s*\{[^}]*\}/g, '');
+  check(!/#[0-9a-f]{3,8}\b/i.test(rules), 'Color outside :root in ' + name);
+}
 for (const token of ['--surface-0:', '--surface-1:', '--surface-2:', '--r-lg:', '--r-md:', '--r-sm:', '--highlight-top:', '--shadow-card:', '--poe-unique:', 'tabular-nums', 'text-wrap: balance']) {
   check(stylesCss.includes(token), 'styles.css missing design system token/rule: ' + token);
 }
@@ -587,11 +594,130 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
     'Guest portal 7076 must contain zero moderation UI or endpoints');
   const modCssIdx = stylesCss.indexOf('/* === MODERATION PANEL (TOKEN-ONLY, SCOPED TO #panelConsole) === */');
   check(modCssIdx > 0 && !/#[0-9a-fA-F]{3,8}\b/.test(stylesCss.slice(modCssIdx)), 'Moderation CSS must use only :root tokens');
+
+  // Release frontend polish & UX regression guards
+  const navJs = scripts.get('js/navigation.js');
+  const labOrbJs = scripts.get('js/lab-enchant-orb.js');
+  const dfJs = scripts.get('js/drop-feed.js');
+  const drJs = scripts.get('js/death-recap.js');
+  const idolsJs = scripts.get('js/tab-idols.js');
+  const craftJs = scripts.get('js/tab-crafting.js');
+
+  // 1) Partial loot section save/reset preserves unrelated drafts
+  check(navJs.includes('function patchBaseline') && navJs.includes('patchBaseline,'), 'navigation.js must expose studioNav.patchBaseline');
+  check(lootJs.includes("studioNav.patchBaseline('loot'") && lootJs.includes('commitLootSectionBaseline'), 'tab-loot.js must patch section baselines without overwriting unrelated loot drafts');
+  {
+    let mockLootState = { global: { quantity: 1 }, smartIdentify: { enabled: false }, fullStackDrops: { chance: 0 } };
+    const navCtx = vm.createContext({
+      lang: 'ru',
+      lootItemDrafts: new Map(), lootUniqueDrafts: new Map(), bossEditor: { dirty: 0 },
+      gambaRowDrafts: {}, idolModDrafts: new Map(),
+      collectLootConfig: () => mockLootState,
+      document: { querySelectorAll: () => [], querySelector: () => ({ dataset: { tab: 'loot' } }) },
+      $: id => id === 'bsUnsavedBar' ? { classList: { toggle() {} }, setAttribute() {}, removeAttribute() {}, contains: () => false } : { textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {} },
+      window: { scrollTo() {} },
+      requestAnimationFrame: () => 0, cancelAnimationFrame() {},
+      performance: {}
+    });
+    vm.runInContext(navJs, navCtx);
+    vm.runInContext("studioNav.baseline('loot')", navCtx);
+    mockLootState = { global: { quantity: 2 }, smartIdentify: { enabled: true }, fullStackDrops: { chance: 0 } };
+    check(vm.runInContext("studioNav.dirtyCount('loot')", navCtx) === 2, 'Two edited loot sections must produce dirtyCount 2');
+    vm.runInContext("studioNav.patchBaseline('loot', { smartIdentify: { enabled: true } })", navCtx);
+    check(vm.runInContext("studioNav.dirtyCount('loot')", navCtx) === 1, 'Saving Smart Identify must preserve remaining Global Multiplier draft count = 1');
+    vm.runInContext("studioNav.patchBaseline('loot', { fullStackDrops: { chance: 0 } })", navCtx);
+    check(vm.runInContext("studioNav.dirtyCount('loot')", navCtx) === 1, 'Saving unchanged Full Stack Drops must not reset Global Multiplier draft count');
+  }
+
+  // 2) Labyrinth Enchant Orb pool loader uses latestRequest.begin + schedule + retry state
+  check(!labOrbJs.includes('labOrbPoolRequests.run(') && labOrbJs.includes('labOrbPoolRequests.begin()') &&
+    labOrbJs.includes('labOrbPoolRequests.schedule(') && labOrbJs.includes('data-lab-orb-retry') &&
+    labOrbJs.includes('data-lab-orb-state="error"') && labOrbJs.includes('data-lab-orb-state="empty"'),
+    'lab-enchant-orb.js must use latestRequest.begin/schedule and distinguish error retry vs empty states');
+
+  // 3) Filter Studio separates visibility state and next action
+  check(filterJs.includes("visActionBtn.dataset.visAction=show?'hide':'show'") &&
+    filterJs.includes("show?t('Скрыть','Hide'):t('Показать','Show')") &&
+    filterJs.includes('b.dataset.inspectorVis=String(curShow)'),
+    'filter.js must separate current visibility state in inspector from next action label in row');
+
+  // 4) URL hash synchronization & split search targets
+  check(polishJs.includes('writeUrlHash(') && polishJs.includes('onSubtabChange('), 'ui-polish.js must expose writeUrlHash and onSubtabChange');
+  check(appJs.includes('syncAdminUrl(') && appJs.includes("addEventListener('popstate'") &&
+    portal.includes('syncPortalUrl(') && portal.includes("addEventListener('popstate'"),
+    'Admin and guest portals must synchronize URL hashes and handle popstate without duplicate history pushes');
+  check(portal.includes("else if (url.tab === 'challenges')") && portal.includes("else target = 'challenges';"),
+    'Direct #challenges route on guest portal must open challenges view');
+  for (const [langCode, queries] of [
+    ['ru', [['фаустус', '#faustusEnabled'], ['ревизии', '#aRevisionsCard'], ['ревизия', '#aRevisionsCard'], ['атлас', '[data-tree=atlas]'], ['смерти', '#drEnabled']]],
+    ['en', [['faustus', '#faustusEnabled'], ['revisions', '#aRevisionsCard'], ['atlas', '[data-tree=atlas]'], ['deaths', '#drEnabled']]]
+  ]) {
+    searchContext.lang = langCode;
+    const built = jump.build();
+    for (const [q, expectedSel] of queries) {
+      const topHit = jump.results(built, q)[0]?.item.selector;
+      check(topHit === expectedSel, `Search (${langCode}) "${q}" top hit must be ${expectedSel}, got ${topHit}`);
+    }
+  }
+
+  // 5) Guest portal initial failure recovery
+  check(portal.includes('id="btnPortalRetry"') && portal.includes('data-portal-retry="1"') &&
+    !portal.includes("if (!data) return;\n    $('jumpQuery')"),
+    'portal.js must render retry button on summary failure and keep quick navigation accessible');
+
+  // 6) Hidden unsaved bar inertness & modal dialog focus management
+  check(rawAdminHtml.includes('<dialog id="presetModal"') &&
+    /<div id="bsUnsavedBar"[^>]*\binert\b/.test(rawAdminHtml) &&
+    stylesCss.includes('visibility: hidden;') && navJs.includes('bar.inert = isHidden') &&
+    appJs.includes('dlg.showModal()') && appJs.includes('presetModalInitiator'),
+    'Hidden #bsUnsavedBar must be inert/visibility:hidden and #presetModal must be a focus-restoring <dialog>');
+
+  // 7) Duplicate controls removed, #hdrAwk moved to #panelAwakened, Harvest 0.05 step, tier over-range, anchors & contrast
+  const headerHtml = rawAdminHtml.split('</header>')[0];
+  const awkHtml = rawAdminHtml.split('id="panelAwakened"')[1]?.split('</section>')[0] || '';
+  check(!headerHtml.includes('id="hdrAwk"') && awkHtml.includes('id="hdrAwk"'), '#hdrAwk must live in #panelAwakened instead of global #studioHeader');
+  for (const removedId of ['btnSaveIdolScale', 'btnDfSaveInline', 'btnDfResetInline', 'btnDrSaveInline', 'btnDrResetInline']) {
+    check(!ids.has(removedId) && !dfJs.includes(removedId) && !drJs.includes(removedId) && !idolsJs.includes(removedId),
+      'Duplicate button #' + removedId + ' must be removed');
+  }
+  check(builderJs.includes('if (imp) imp.hidden = !item;'), 'tab-builder.js must hide secondary [data-import] while empty quickstart is shown');
+  check(ids.has('lootQuickAnchors') && ids.has('accessQuickAnchors') && appJs.includes('btnLpJumpHistory'),
+    'Quick anchor navigation for Stacks/Merging/Identify and Chat/History must exist');
+  check(rawAdminHtml.includes('id="cHarvestCostMultRange" min="0.1" max="10" step="0.05"') && craftJs.includes('Math.round(clamped * 20) / 20'),
+    'Harvest cost slider and input must share 0.05 step precision');
+  check(rawAdminHtml.includes('data-tier-over="lTierCurrMult"') && lootJs.includes('overRangeBadge'),
+    'Loot tier multipliers must display explicit above-scale indicator when exceeding slider max');
+  check(!stylesCss.includes('margin: -16px -16px 14px') && stylesCss.includes('#lootGlobalCard #hlpLCatGlobal') &&
+    rawAdminHtml.includes('id="lblAPortholeBlockTitle" style="margin:0 0 8px;font-size:13.5px;color:var(--danger-hi)"'),
+    'Editor header must avoid negative margin overflow, global hint must reserve 2 lines, and Porthole block title must use --danger-hi');
+
+  // WCAG AA >= 4.5:1 contrast verification for :root tokens on --surface-1 and --surface-2
+  {
+    const tokenHex = name => stylesCss.match(new RegExp(name + ':\\s*(#[0-9a-fA-F]{6})'))?.[1] || '';
+    const relLum = hex => {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+        .map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (fg, bg) => {
+      const l1 = relLum(fg), l2 = relLum(bg);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    };
+    const s1 = tokenHex('--surface-1'), s2 = tokenHex('--surface-2'), dim = tokenHex('--text-dim'), dHi = tokenHex('--danger-hi');
+    check(s1 && s2 && dim && dHi && contrast(dim, s1) >= 4.5 && contrast(dim, s2) >= 4.5 && contrast(dHi, s2) >= 4.5,
+      `:root contrast tokens must meet >= 4.5:1 (dim/s1=${s1 && dim ? contrast(dim, s1).toFixed(2) : 0}, dim/s2=${s2 && dim ? contrast(dim, s2).toFixed(2) : 0}, danger-hi/s2=${s2 && dHi ? contrast(dHi, s2).toFixed(2) : 0})`);
+  }
+
+  // Copywriting cleanliness: zero internal DB/compression/allocation jargon in user-facing dictionaries
+  const allDictJson = JSON.stringify(dictionaries) + JSON.stringify(pt);
+  for (const banned of ['client.db', 'zero-alloc', 'base64 + zlib', 'строго read-only', 'strict read-only', 'CurrencyLabyrinthEnchant']) {
+    check(!allDictJson.includes(banned), 'User-facing UI text must not contain technical jargon: ' + banned);
+  }
 }
 if (failures.length) {
   failures.forEach(msg => console.log('[FAIL] ' + msg));
   process.exitCode = 1;
 } else {
-  console.log('[OK] 16 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
+  console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
     translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K.');
 }

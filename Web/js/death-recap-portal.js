@@ -27,6 +27,7 @@
       noDebuffs: 'Дебаффы не зафиксированы',
       defencesTitle: 'Защиты персонажа',
       timelineTitle: 'Таймлайн последних секунд',
+      noTimeline: 'Подробности удара не записаны.',
       thTime: 'Время',
       thKind: 'Тип',
       thSource: 'Источник / Скилл',
@@ -79,6 +80,7 @@
       noDebuffs: 'No active debuffs recorded',
       defencesTitle: 'Character Defences',
       timelineTitle: 'Final Seconds Timeline',
+      noTimeline: 'Hit details were not recorded.',
       thTime: 'Time',
       thKind: 'Type',
       thSource: 'Source / Skill',
@@ -203,12 +205,12 @@
       ${modsHtml}
       <div class="dr-detail-block">
         <div class="dr-block-title">${esc(d.timelineTitle)} (${timeline.length})</div>
-        <div class="dr-tl-wrap">
+        ${timeline.length > 0 ? `<div class="dr-tl-wrap">
           <table class="dr-tl-table">
             <thead><tr><th>${esc(d.thTime)}</th><th>${esc(d.thKind)}</th><th>${esc(d.thSource)}</th><th>${esc(d.thDamage)}</th><th>${esc(d.thVitals)}</th></tr></thead>
             <tbody>${rowsHtml}</tbody>
           </table>
-        </div>
+        </div>` : `<div class="dr-muted">${esc(d.noTimeline)}</div>`}
       </div>
     </div>`;
   }

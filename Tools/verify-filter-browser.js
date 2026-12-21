@@ -14,11 +14,12 @@ async function main(){
    const targets=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
    const ws=new WebSocket(targets.find(t=>t.type==='page').webSocketDebuggerUrl);
    await new Promise(resolve=>ws.onopen=resolve);
-   const pending=new Map(),errors=[],downloads=[];
+   const pending=new Map(),errors=[],downloads=[],canceled=new Set();
    let seq=0;
    ws.onmessage=e=>{
      const {id,method,params:p,result,error}=JSON.parse(e.data);
      if(id){pending.get(id)?.(result,error);pending.delete(id);return;}
+     if(method==='Network.loadingFailed' && p.canceled) canceled.add(p.requestId);
      if(method==='Network.loadingFailed'&&!p.canceled)errors.push(p.errorText);
      if(method==='Runtime.exceptionThrown')errors.push(p.exceptionDetails.exception?.description||p.exceptionDetails.text);
      if(method==='Runtime.consoleAPICalled'&&p.type==='error')errors.push(p.args[0]?.value);
@@ -49,8 +50,10 @@ async function main(){
          await send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:res.status,body,
            responseHeaders:[{name:'Content-Type',value:res.headers.get('content-type')||'text/plain'}]});
        }catch(e){
-         errors.push(String(e));
-         await send('Fetch.failRequest',{requestId:p.requestId,errorReason:'Failed'});
+         // Chrome invalidates an interception when the page cancels the original request.
+         if(e.message==='Invalid InterceptionId.' && canceled.has(p.networkId))return;
+         errors.push(url.pathname+' '+String(e));
+         await send('Fetch.failRequest',{requestId:p.requestId,errorReason:'Failed'}).catch(()=>{});
        }
      };
      await send('Fetch.enable',{patterns:[{urlPattern:'http*'}]});
@@ -81,14 +84,14 @@ async function main(){
        const {identifier}=await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(window===top && location.hostname==='localhost'){localStorage.setItem('bs_lang','${lang}');localStorage.removeItem('bs_portal_lang');localStorage.removeItem('bs_admin_tab');localStorage.removeItem('bs_admin_subtabs');localStorage.removeItem('bs_portal_tab');localStorage.removeItem('bs_portal_subtabs');}`});
        await send('Page.navigate',{url:`http://localhost:${site}/`});
        await wait(250);
-       await until(guest?`document.querySelector('[data-ptab="filter"]')!==null`:`document.querySelectorAll('button[data-tab]').length===16`);
+       await until(guest?`document.querySelector('[data-ptab="filter"]')!==null`:`document.querySelectorAll('button[data-tab]').length===15`);
        await send('Page.removeScriptToEvaluateOnNewDocument',{identifier});
        if(process.argv[3]==='tools'){
          const change=(q,value,event='input')=>js(`(()=>{const n=document.querySelector(${JSON.stringify(q)});n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('${event}',{bubbles:true}));})()`);
          const exists=q=>until('!!document.querySelector('+JSON.stringify(q)+')');
          const query=guest?(lang==='ru'?'Labyrinth Map':'Карта лабиринта'):(lang==='ru'?'Item Builder':'Конструктор предметов');
          assert.equal(await js("document.querySelectorAll('[data-ptab]').length"),guest?9:0);
-         assert.equal(await js("document.querySelectorAll('[data-tab]').length"),guest?0:16);
+         assert.equal(await js("document.querySelectorAll('[data-tab]').length"),guest?0:15);
          assert(await js(guest?"typeof itemBuilder==='undefined'":"typeof labyrinthMap==='undefined'"));
          await js("document.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,code:'KeyK',key:'k',ctrlKey:true}))");
          await until("document.querySelector('#studioJump').open");
@@ -113,7 +116,8 @@ async function main(){
              }
            }
          }else{
-           await exists('.ib-bases button');
+           await exists('#panelConsole #panelBuilder .ib-bases button');
+           assert(await js("location.hash === '#console/builder' && !!document.querySelector('#conSubBtnBuilder.active')"));
            const initial = await js("document.querySelectorAll('#panelBuilder *').length");
            console.log('[UI-1] Server catalog DOM', initial);
            assert(initial < 1500);
@@ -165,9 +169,16 @@ async function main(){
        await click('#jumpList > :first-child');
        const exists=q=>until("!!document.querySelector("+JSON.stringify(q)+")");
        await exists('.lf-entry');
+       const shell = () => js(`['#pHeader','#pTabs','#pReadOnlyBadge','#pFind','#pLangBtn'].map(q=>{
+         const {x,y,width,height}=document.querySelector(q).getBoundingClientRect();
+         return [x,y,width,height];
+       })`);
+       const geometry = await shell();
+       assert(geometry.every(([, ,w,h])=>w>0 && h>0), 'Portal header must remain visible in filter');
        await checkWeights(lang,base);
        const filterHits = await js("performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/filter/catalog')).length");
        await click('[data-ptab="core"]');
+       assert.deepEqual(await shell(),geometry,'Portal header must not shift when leaving filter');
        await click('[data-ptab="filter"]');
        await exists('.lf-entry');
        assert(await js("performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/filter/catalog')).length") > filterHits);
@@ -192,9 +203,14 @@ async function main(){
        await exists('.lf-members select');
        assert.equal(await js("document.querySelectorAll('.lf-inspector input[type=color]').length"),3);
        await change('.lf-members select','3','change');
+       assert.equal(await js("document.querySelector('.lf-selected button:last-child')?.dataset.visAction"), 'hide', 'Visible tier action button must offer Hide');
+       assert.equal(await js("document.querySelector('.lf-inspector [data-inspector-vis]')?.dataset.inspectorVis"), 'true', 'Inspector must display visible=true before hiding');
        await click('.lf-selected button:last-child');
        await exists('.lf-selected .lf-off');
+       assert.equal(await js("document.querySelector('.lf-selected .lf-off')?.dataset.visAction"), 'show', 'Hidden tier action button must offer Show');
+       assert.equal(await js("document.querySelector('.lf-inspector [data-inspector-vis]')?.dataset.inspectorVis"), 'false', 'Inspector must display visible=false after hiding');
        await click('.lf-selected .lf-off');
+       assert.equal(await js("document.querySelector('.lf-inspector [data-inspector-vis]')?.dataset.inspectorVis"), 'true', 'Inspector must display visible=true after re-showing');
        await change('.lf-nav input','');
        await click('.lf-entry:nth-child(5)');
        assert(await js("['.lf','.lf-top','.lf-body','.lf-inspector','body'].every(q=>{const n=document.querySelector(q);return n.scrollWidth<=n.clientWidth+1}) && new Set([...document.querySelector('.lf-grid').children].map(n=>n.offsetTop)).size===1"));
@@ -283,9 +299,10 @@ async function main(){
    }finally{console.log(errors.slice(0,5));}
  }finally{
    for(const [file,buf] of screens)fs.writeFileSync(path.join(process.env.BS_SCREEN_DIR,file),buf);
-   if(send)await send('Browser.close').catch(()=>{});
+   if(send)await Promise.race([send('Browser.close').catch(()=>{}),wait(1500)]);
    await wait(700);
    if(chrome.exitCode===null)chrome.kill();
  }
 }
+process.exitCode=1;
 main().then(()=>process.exit(0),e=>{console.error(e);process.exit(1);});

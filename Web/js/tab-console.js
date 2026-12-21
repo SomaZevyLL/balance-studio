@@ -217,7 +217,7 @@ function conDescription(cmd) {
 
 const CON_T = {
   ru: {
-    title: 'Консоль',
+    title: 'Админка',
     sub: 'Серверные чат-команды от имени онлайн-персонажа. Tab — подставить, ↑/↓ — выбор или история, Esc — закрыть, Enter — выполнить.',
     player: 'Персонаж',
     refresh: 'Обновить',
@@ -236,7 +236,7 @@ const CON_T = {
     hintUnknown: 'Неизвестная команда',
   },
   en: {
-    title: 'Console',
+    title: 'Admin',
     sub: 'Server chat commands as an online character. Tab — accept, ↑/↓ — pick or history, Esc — close, Enter — run.',
     player: 'Character',
     refresh: 'Refresh',
@@ -260,16 +260,15 @@ const CT = () => CON_T[lang] || CON_T.en;
 function conSelectedPlayer() { return $('conPlayer') ? $('conPlayer').value : ''; }
 
 function switchConsoleSub(sub, opts = {}) {
-  const next = sub === 'moderation' ? 'moderation' : 'console';
+  const next = ['moderation', 'builder'].includes(sub) ? sub : 'console';
+  const changed = next !== conActiveSub;
   conActiveSub = next;
-  if ($('conSubBtnConsole')) {
-    $('conSubBtnConsole').classList.toggle('active', next === 'console');
-    $('conSubBtnConsole').setAttribute('aria-selected', next === 'console' ? 'true' : 'false');
-  }
-  if ($('conSubBtnModeration')) {
-    $('conSubBtnModeration').classList.toggle('active', next === 'moderation');
-    $('conSubBtnModeration').setAttribute('aria-selected', next === 'moderation' ? 'true' : 'false');
-  }
+  document.querySelectorAll('#conSubtabs [data-consub]').forEach(button => {
+    const active = button.dataset.consub === next;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  $('panelBuilder').classList.toggle('hidden', next !== 'builder');
   if ($('conToolbarWrap')) $('conToolbarWrap').classList.toggle('hidden', next !== 'console');
   if ($('conPaneConsole')) $('conPaneConsole').classList.toggle('hidden', next !== 'console');
   if ($('conPaneModeration')) $('conPaneModeration').classList.toggle('hidden', next !== 'moderation');
@@ -278,26 +277,17 @@ function switchConsoleSub(sub, opts = {}) {
     bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'console', next);
   }
   applyLangConsoleHeader();
-  if (!opts.skipLoad) {
-    if (next === 'moderation') {
-      if (typeof loadModeration === 'function') loadModeration();
-    } else {
-      loadConsoleSub();
-    }
+  if (!opts.skipLoad && changed) {
+    studioSignal = bsView(next);
+    loadConsole();
   }
 }
 
 function applyLangConsoleHeader() {
   const t = CT();
-  if (!$('lblConTitle')) return;
-  if (conActiveSub === 'moderation' && typeof MOD_I18N !== 'undefined') {
-    const mt = MOD_I18N[lang] || MOD_I18N.en;
-    $('lblConTitle').textContent = mt.subTitle;
-    $('lblConSub').textContent = mt.subDesc;
-  } else {
-    $('lblConTitle').textContent = t.title;
-    $('lblConSub').textContent = t.sub;
-  }
+  $('lblConTitle').textContent = t.title;
+  $('lblConSub').textContent = conActiveSub === 'moderation' ? MOD_I18N[lang].subDesc :
+    conActiveSub === 'builder' ? T().tabBuilder : t.sub;
 }
 
 async function loadConsoleSub() {
@@ -310,6 +300,7 @@ async function loadConsoleSub() {
 }
 
 async function loadConsole(force) {
+  if (conActiveSub === 'builder') return itemBuilder($('panelBuilder'), lang, studioSignal);
   if (conActiveSub === 'moderation') {
     if (typeof loadModeration === 'function') await loadModeration(force);
     return;
@@ -639,8 +630,9 @@ async function conExecute() {
 function wireConsoleEvents() {
   const input = $('conInput');
   if (!input) return;
-  if ($('conSubBtnConsole')) $('conSubBtnConsole').onclick = () => switchConsoleSub('console');
-  if ($('conSubBtnModeration')) $('conSubBtnModeration').onclick = () => switchConsoleSub('moderation');
+  document.querySelectorAll('#conSubtabs [data-consub]').forEach(button => {
+    button.onclick = () => switchConsoleSub(button.dataset.consub);
+  });
   if (typeof wireModerationEvents === 'function') wireModerationEvents();
   conLoadHistory();
   $('conEcho').checked = (typeof bsStorage !== 'undefined' ? bsStorage.get(CON_ECHO_KEY) : '1') !== '0';

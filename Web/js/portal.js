@@ -2,7 +2,7 @@
 (function () {
   const PT = {
     ru: {
-      readOnly: 'Только чтение · Портал изменений',
+      readOnly: 'Гостевой портал · Только просмотр',
       copyPatch: 'Скопировать текстовый патчноут',
       copied: 'Скопировано в буфер обмена!',
       copyRule: 'Скопировать правило',
@@ -28,7 +28,7 @@
       ldKpiOnline: 'Онлайн сейчас',
       ldKpiKills: 'Всего убийств',
       ldKpiDeaths: 'Всего смертей',
-      ldKpiSnaps: 'Снапшотов',
+      ldKpiSnaps: 'Снимки',
       ldAllLeagues: 'Все лиги',
       ldAllClasses: 'Все классы / восхождения',
       ldSearchPh: 'Поиск по персонажу, аккаунту или скиллу...',
@@ -75,6 +75,7 @@
       ldPantheon: 'Пантеон',
       ldAtlas: 'Атлас',
       ldClose: 'Закрыть',
+      ldEmpty: 'В ладдере пока нет персонажей.',
       ldNoChars: 'Персонажи по выбранным фильтрам не найдены.',
       ldLoadingChar: 'Загрузка билда персонажа...',
       ldSlotNames: {
@@ -131,6 +132,8 @@
       crDropsToo: 'Применяется и к осквернённым дропам',
       loading: 'Загрузка изменений сервера...',
       loadErr: 'Не удалось загрузить данные портала.',
+      loadRetry: 'Повторить',
+      loadOfflineHint: label => `Сервер временно недоступен. Выбранный раздел «${label}» откроется сразу после восстановления ответа.`,
       lvl: 'Ур.',
       disabled: 'Отключён',
       added: 'Добавлено',
@@ -226,7 +229,7 @@
         divination_cards: 'Гад. карты', scarabs: 'Скарабы', fragments: 'Фрагменты',
         special_currency: 'Фоссилы/Масла/Кат.', maps: 'Карты', uniques: 'Уники', rare_jewels: 'Редк. самоцветы'
       },
-      cAccLabel: 'Ваш аккаунт:', cAccRefresh: 'Обновить', cNoAccs: '— нет аккаунтов —',
+      cAccLabel: 'Учётная запись:', cAccRefresh: 'Обновить', cNoAccs: '— нет аккаунтов —',
       cAllShort: 'Все', cTotalShort: 'всего',
       cKpiCosm: 'Косметика', cKpiHo: 'Убежища', cKpiPets: 'Питомцы', cKpiTier: 'Тир автосбора',
       cOnlineBadge: 'Онлайн', cCollectionBadge: 'По коллекции',
@@ -253,7 +256,7 @@
       cPetRangeSpeed: (r, s, inst) => `Радиус ${r} · ×${s}${inst ? ' · мгнов.' : ''}`,
     },
     en: {
-      readOnly: 'Read-only · Server Changelog Portal',
+      readOnly: 'Guest Portal · View only',
       copyPatch: 'Copy text patchnotes',
       copied: 'Copied to clipboard!',
       copyRule: 'Copy filter rule',
@@ -326,6 +329,7 @@
       ldPantheon: 'Pantheon',
       ldAtlas: 'Atlas',
       ldClose: 'Close',
+      ldEmpty: 'No characters on the ladder yet.',
       ldNoChars: 'No characters match the selected filters.',
       ldLoadingChar: 'Loading character build...',
       ldSlotNames: {
@@ -382,6 +386,8 @@
       crDropsToo: 'Also applies to corrupted drops',
       loading: 'Loading server changes...',
       loadErr: 'Failed to load portal data.',
+      loadRetry: 'Retry',
+      loadOfflineHint: label => `Server is temporarily unavailable. Selected section “${label}” will open as soon as the connection recovers.`,
       lvl: 'Lvl',
       disabled: 'Disabled',
       added: 'Added',
@@ -477,7 +483,7 @@
         divination_cards: 'Div. Cards', scarabs: 'Scarabs', fragments: 'Fragments',
         special_currency: 'Fossils/Oils/Cat.', maps: 'Maps', uniques: 'Uniques', rare_jewels: 'Rare Jewels'
       },
-      cAccLabel: 'Your account:', cAccRefresh: 'Refresh', cNoAccs: '— no accounts —',
+      cAccLabel: 'Account:', cAccRefresh: 'Refresh', cNoAccs: '— no accounts —',
       cAllShort: 'All', cTotalShort: 'total',
       cKpiCosm: 'Cosmetics', cKpiHo: 'Hideouts', cKpiPets: 'Pets', cKpiTier: 'Auto-Loot Tier',
       cOnlineBadge: 'Online', cCollectionBadge: 'Collection est.',
@@ -634,12 +640,57 @@
     }
   }
 
-  function resolvePortalRoute(fallbackTab = 'patchnotes') {
+  let portalLoading = false;
+  let portalLoadFailed = false;
+  let portalHistoryNavigating = false;
+
+  function portalTabDisplayLabel(tabId) {
+    const d = t();
+    if (tabId === 'ladder') return d.tabLadder;
+    if (tabId === 'challenges') return d.tabChallenges;
+    return new Map(portalTabs(lang)).get(tabId) || tabId;
+  }
+
+  function renderPortalErrorState() {
+    const d = t();
+    const host = $('pContent');
+    if (!host) return;
+    const hint = d.loadOfflineHint(portalTabDisplayLabel(activeTab));
+    host.innerHTML = `<div class="portal-empty portal-error-state" data-portal-state="error" role="alert">
+      <div><strong>${esc(d.loadErr)}</strong></div>
+      <div class="u-muted u-sm u-mt-8">${esc(hint)}</div>
+      <div class="u-mt-12"><button type="button" class="btn primary" id="btnPortalRetry" data-portal-retry="1">${esc(d.loadRetry)}</button></div>
+    </div>`;
+    const btn = $('btnPortalRetry');
+    if (btn) btn.onclick = () => loadPortal();
+  }
+
+  function computePortalCanonicalHash() {
+    const getSaved = k => typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(PORTAL_SUBTABS_KEY, k) : null;
+    if (activeTab === 'ladder') return 'ladder';
+    if (activeTab === 'challenges') return 'challenges';
+    if (activeTab === 'trees') {
+      const trKey = treeRoute || getSaved('trees') || $('pContent')?.querySelector('[data-tree].active')?.dataset.tree || '';
+      return trKey ? `trees/${trKey}` : 'trees';
+    }
+    if (activeTab === 'core') {
+      const cKey = getSaved('core') || $('pContent')?.querySelector('[data-core].active')?.dataset.core || '';
+      return cKey && cKey !== 'check' ? `core/${cKey}` : 'core';
+    }
+    return activeTab || 'patchnotes';
+  }
+
+  function syncPortalUrl(replace = false) {
+    if (typeof bsStorage === 'undefined' || typeof bsStorage.writeUrlHash !== 'function') return;
+    bsStorage.writeUrlHash(computePortalCanonicalHash(), replace);
+  }
+
+  function resolvePortalRoute(fallbackTab = 'patchnotes', overrideHash) {
     const validTop = new Set(portalTabs(lang).map(([id]) => id));
-    const fallback = validTop.has(fallbackTab) ? fallbackTab : 'patchnotes';
+    const fallback = (fallbackTab === 'ladder' || validTop.has(fallbackTab)) ? fallbackTab : 'patchnotes';
     const ladderOn = data?.counts?.ladderEnabled !== false;
     const savedSub = name => typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(PORTAL_SUBTABS_KEY, name) : null;
-    const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : { hasUrlTab: false, hashRest: [] };
+    const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute(overrideHash) : { hasUrlTab: false, hashRest: [] };
     let target = fallback;
     let explicitSub = '';
     let fromUrl = false;
@@ -650,10 +701,8 @@
       if (url.tab === 'ladder') {
         target = ladderOn ? 'ladder' : 'challenges';
       } else if (url.tab === 'challenges') {
-        const sub = explicitSub || savedSub('challenges');
-        if (sub === 'ladder' && ladderOn) target = 'ladder';
-        else if (sub === 'challenges') target = 'challenges';
-        else target = ladderOn ? 'ladder' : 'challenges';
+        if (explicitSub === 'ladder') target = ladderOn ? 'ladder' : 'challenges';
+        else target = 'challenges';
       } else if (validTop.has(url.tab)) {
         target = url.tab;
       } else {
@@ -698,9 +747,19 @@
         bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'challenges', resolved);
       }
     }
-    if (activeTab === resolved && !opts.force) return;
+    const changed = activeTab !== resolved;
     activeTab = resolved;
+    if (!opts.fromHistory && !portalHistoryNavigating) {
+      syncPortalUrl(false);
+    }
     if (!opts.skipTabs) renderTabs();
+    if (!data) {
+      if (portalLoadFailed && !portalLoading) {
+        loadPortal();
+      }
+      return;
+    }
+    if (!changed && !opts.force) return;
     renderContent(!!opts.renew);
   }
 
@@ -773,7 +832,12 @@
     if (activeTab === 'labyrinth') return labyrinthMap($('pContent'), lang, request, signal);
     if (activeTab === 'filter') return filterStudio($('pContent'), lang, request, signal);
     if (activeTab === 'cosmetics') return mountCollection(request, signal);
-    if (activeTab === 'patchnotes') return patchNotes.mount($('pContent'), lang, true, showToast, request, null, signal);
+    if (activeTab === 'patchnotes') {
+      const links = [[data.counts?.ladderEnabled === false ? 'challenges' : 'ladder',
+        data.counts?.ladderEnabled === false ? t().tabChallenges : t().tabLadder], ['trees', tr('Деревья', 'Trees')]];
+      return patchNotes.mount($('pContent'), lang, true, showToast, request, null, signal,
+        links.map(([tab, label]) => ({ label, open: () => selectPortalTab(tab) })));
+    }
     if (activeTab === 'core') return corePanel($('pContent'), lang, request, signal);
     if (activeTab === 'dropfeed' && typeof mountDropFeedPortal === 'function')
       return mountDropFeedPortal($('pContent'), { lang, request, signal, esc, ico, tr });
@@ -983,6 +1047,7 @@
       };
       function draw() {
         const pages = Math.max(1, Math.ceil(matches.length / size));
+        results.querySelector('.mtx-pager').classList.toggle('hidden', pages <= 1);
         prev.disabled = page === 1;
         next.disabled = page === pages;
         results.querySelector('[aria-live]').textContent = d.cPageInfo(page, pages, matches.length);
@@ -1441,7 +1506,7 @@
     ];
 
     const rowsHtml = chars.length === 0
-      ? `<div class="portal-empty">${esc(d.ldNoChars)}</div>`
+      ? `<div class="portal-empty">${esc(!leagues.length && !classes.length || !(ladderQuery || ladderLeague || ladderClass) ? d.ldEmpty : d.ldNoChars)}</div>`
       : `<div class="ld-table-wrap"><table class="ld-table">
           <thead><tr>
             <th>${esc(d.ldThRank)}</th>
@@ -1471,7 +1536,7 @@
               </td>
               <td class="ld-col-class">${esc(c.ascendancyName || c.className)}${c.ascendancyName ? `<div class="ld-sub">${esc(c.className)}</div>` : ''}</td>
               <td>${lvlHtml}</td>
-              <td class="ld-col-skill"><span class="bs-ico-row ld-skill-row">${c.mainSkill ? ico(c.mainSkillIcon, 'gem', 'bs-ico-gem sm') : ''}<span class="ld-skill-name">${esc(c.mainSkill || '—')}</span></span></td>
+              <td class="ld-col-skill"><span class="bs-ico-row ld-skill-row">${c.mainSkill ? ico(c.mainSkillIcon, 'gem', 'bs-ico-gem sm') : ''}<span class="ld-skill-name"${c.mainSkill ? ` title="${esc(c.mainSkill)}" tabindex="0"` : ''}>${esc(c.mainSkill || '—')}</span></span></td>
               <td>${Number(c.totalKills || 0).toLocaleString()}</td>
               <td>${Number(c.deaths || 0).toLocaleString()}</td>
               <td>${esc(csFormatPlaytime(c.playtimeSeconds, lang))}</td>
@@ -1645,17 +1710,27 @@
   }
 
   async function loadPortal() {
+    if (portalLoading) return;
+    portalLoading = true;
     $('pContent').innerHTML = `<div class="portal-empty">${esc(t().loading)}</div>`;
     try {
       const r = await fetch('/api/portal/summary?view=header', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       data = await r.json();
+      portalLoadFailed = false;
+      $('pTabs')?.removeAttribute('data-portal-offline');
       applyStaticLabels();
       activeTab = resolvePortalRoute(activeTab);
+      syncPortalUrl(true);
       renderTabs();
       renderContent();
     } catch {
-      $('pContent').innerHTML = `<div class="portal-empty">${esc(t().loadErr)}</div>`;
+      portalLoadFailed = true;
+      $('pTabs')?.setAttribute('data-portal-offline', 'true');
+      renderTabs();
+      renderPortalErrorState();
+    } finally {
+      portalLoading = false;
     }
   }
 
@@ -1665,18 +1740,47 @@
     $('pFind').click();
   });
 
+  let portalJumpOpener = null;
+  let portalJumpChosen = false;
+
   function filterTabs() {
     const query = $('jumpQuery').value.trim().toLowerCase().split(/\s+/);
     const list = $('jumpList');
     list.replaceChildren();
+    const d = t();
+    const ladderOn = data?.counts?.ladderEnabled !== false;
     const alternate = new Map(portalTabs(lang === 'ru' ? 'en' : 'ru'));
-    const targets = portalTabs(lang).map(([id, label]) => [id, label, alternate.get(id) + (id === 'cosmetics' ? ' MTX' : '')]);
-    targets.push(['breach', TREE_I18N[lang].breach + ' · ' + new Map(portalTabs(lang)).get('trees'), 'брич breach genesis']);
-    targets.push(['check', CORE_I18N[lang].check, CORE_I18N.ru.check + ' ' + CORE_I18N.en.check],
-      ['content', CORE_I18N[lang].content, CORE_I18N.ru.content + ' ' + CORE_I18N.en.content]);
-    if (data.counts?.ladderEnabled !== false)
-      targets.push(['ladder', t().tabLadder + ' · ' + tr('Статистика персонажа', 'Character statistics'),
-        'ладдер статистика персонажа ladder character statistics /bs_stats']);
+    const extraAliases = {
+      patchnotes: ' патчноут патчноуты изменения обновления баланс patch notes changelog updates',
+      core: ' совместимость ядро билд pob моды compatibility build check',
+      cosmetics: ' косметика питомцы убежища скины коллекция pets hideouts collection',
+      filter: ' фильтр лута лутфильтр строгость правила loot filter strictness',
+      labyrinth: ' лабиринт карта маршрут изаро аргус святыни ключи labyrinth lab map izaro argus',
+      trees: ' деревья пассивки дерево trees passives',
+      dropfeed: ' лента дропа редкий дроп находки выпадения drop feed drops finds',
+      deaths: ' разбор смертей смерти смерть гибель урон рип death recap deaths death damage rip',
+    };
+    const targets = portalTabs(lang).map(([id, label]) => [
+      id,
+      id === 'challenges' && ladderOn ? d.tabChallenges : label,
+      (id === 'challenges' && ladderOn
+        ? 'достижения челленджи испытания ачивки вехи прогресс achievements challenges milestones progress'
+        : alternate.get(id)) + (id === 'cosmetics' ? ' MTX' : '') + (extraAliases[id] || '')
+    ]);
+    const treesLabel = new Map(portalTabs(lang)).get('trees');
+    targets.push(
+      ['character', TREE_I18N[lang].character + ' · ' + treesLabel, 'дерево персонажа пассивки восхождение мастерства character passive tree ascendancy masteries'],
+      ['atlas', TREE_I18N[lang].atlas + ' · ' + treesLabel, 'дерево атласа атлас карты atlas passive tree maps'],
+      ['breach', TREE_I18N[lang].breach + ' · ' + treesLabel, 'дерево брича брич разлом breach genesis foulborn']
+    );
+    targets.push(
+      ['check', CORE_I18N[lang].check, CORE_I18N.ru.check + ' ' + CORE_I18N.en.check + ' pob билд сборка'],
+      ['content', CORE_I18N[lang].content, CORE_I18N.ru.content + ' ' + CORE_I18N.en.content + ' готовность механики'],
+      ['mods', CORE_I18N[lang].mods, CORE_I18N.ru.mods + ' ' + CORE_I18N.en.mods + ' моды конфликты совместимость mods conflicts']
+    );
+    if (ladderOn)
+      targets.push(['ladder', d.tabLadder + ' · ' + tr('Статистика персонажа', 'Character statistics'),
+        'ладдер рейтинг топ персонажи статистика персонажа ladder leaderboard character statistics /bs_stats']);
     for (const [key, label, alias] of targets) {
       const text = [key, label, alias].join(' ').toLowerCase();
       if (!query.every(word => text.includes(word))) continue;
@@ -1684,11 +1788,13 @@
       button.className = 'btn';
       button.textContent = label;
       button.onclick = () => {
+        portalJumpChosen = true;
         $('studioJump').close();
-        const core = key === 'check' || key === 'content';
-        const nextTab = core ? 'core' : (key === 'challenges' && data.counts?.ladderEnabled !== false ? 'ladder' : key);
+        const core = key === 'check' || key === 'content' || key === 'mods';
+        const isTree = key === 'character' || key === 'atlas' || key === 'breach';
+        const nextTab = core ? 'core' : (isTree ? 'trees' : key);
         if (core && typeof corePanel !== 'undefined' && typeof corePanel.setView === 'function') corePanel.setView(key, true);
-        if (key === 'breach') {
+        if (isTree) {
           treeRoute = key;
           bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'trees', key);
           selectPortalTab('trees', { force: true, renew: true });
@@ -1703,15 +1809,28 @@
     list.scrollTop = 0;
   }
   $('pFind').onclick = () => {
-    if (!data) return;
+    portalJumpOpener = document.activeElement instanceof HTMLElement ? document.activeElement : $('pFind');
+    portalJumpChosen = false;
     $('jumpQuery').value = '';
     filterTabs();
     $('studioJump').showModal();
     $('jumpQuery').focus();
   };
   $('jumpClose').onclick = () => $('studioJump').close();
+  $('studioJump').addEventListener('close', () => {
+    const back = portalJumpOpener;
+    portalJumpOpener = null;
+    if (!portalJumpChosen && back && back.isConnected && typeof back.focus === 'function') {
+      try { back.focus({ preventScroll: true }); } catch {}
+    }
+  });
   $('jumpQuery').oninput = filterTabs;
   $('studioJump').onkeydown = event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      $('studioJump').close();
+      return;
+    }
     const first = $('jumpList').firstElementChild;
     if (event.key === 'Enter' && event.target === $('jumpQuery')) first?.click();
     if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
@@ -1721,12 +1840,39 @@
     else (current?.previousElementSibling || $('jumpList').lastElementChild)?.focus();
   };
 
-  window.addEventListener('hashchange', () => {
-    if (!data) return;
-    const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : null;
+  if (typeof bsStorage !== 'undefined' && typeof bsStorage.onSubtabChange === 'function') {
+    bsStorage.onSubtabChange(PORTAL_SUBTABS_KEY, name => {
+      if (portalHistoryNavigating || name === 'challenges') return;
+      if ((name === 'trees' && activeTab === 'trees') || (name === 'core' && activeTab === 'core')) {
+        syncPortalUrl(false);
+      }
+    });
+  }
+
+  let lastPortalHistoryKey = '';
+  function applyPortalHistoryNavigation(overrideHash) {
+    const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute(overrideHash) : null;
     if (!url?.hasUrlTab) return;
-    const next = resolvePortalRoute('patchnotes');
-    selectPortalTab(next, { skipPersist: true, force: next === 'core' || next === 'trees', renew: next === 'trees' });
+    const routeKey = `${url.tab}/${url.view}/${url.sub}/${(url.hashRest || []).join('/')}`;
+    if (routeKey === lastPortalHistoryKey) return;
+    lastPortalHistoryKey = routeKey;
+    queueMicrotask(() => { lastPortalHistoryKey = ''; });
+    portalHistoryNavigating = true;
+    try {
+      const next = resolvePortalRoute('patchnotes', overrideHash);
+      selectPortalTab(next, { skipPersist: false, fromHistory: true, force: next === 'core' || next === 'trees', renew: next === 'trees' });
+    } finally {
+      portalHistoryNavigating = false;
+    }
+  }
+
+  window.addEventListener('popstate', e => {
+    const stateHash = e.state?.bsHash ?? window.location.hash;
+    applyPortalHistoryNavigation(stateHash);
+  });
+
+  window.addEventListener('hashchange', () => {
+    applyPortalHistoryNavigation(undefined);
   });
 
   $('pLangBtn').onclick = () => {
@@ -1734,11 +1880,13 @@
     if (typeof bsStorage !== 'undefined') bsStorage.setLang(lang);
     applyStaticLabels();
     renderTabs();
-    renderContent(true);
+    if (!data && portalLoadFailed) renderPortalErrorState();
+    else renderContent(true);
   };
 
   try {
     activeTab = resolvePortalRoute(activeTab);
+    syncPortalUrl(true);
     applyStaticLabels();
     renderTabs();
   } finally {

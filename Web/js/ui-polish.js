@@ -34,6 +34,7 @@ const UI_POLISH_I18N = {
 };
 
 (() => {
+  const subtabHooks = Object.create(null);
   const safeStorage = {
     get(key) {
       try { return window.localStorage.getItem(key); } catch { return null; }
@@ -81,18 +82,46 @@ const UI_POLISH_I18N = {
       if (value == null || value === '') delete map[name];
       else map[name] = String(value);
       try { window.localStorage.setItem(mapKey, JSON.stringify(map)); } catch {}
+      if (typeof subtabHooks[mapKey] === 'function') {
+        try { subtabHooks[mapKey](name, value); } catch {}
+      }
     },
-    parseUrlRoute() {
-      let qTab = '', qView = '', qSub = '';
+    onSubtabChange(mapKey, fn) {
+      if (mapKey) subtabHooks[mapKey] = fn;
+    },
+    writeUrlHash(hash, replace = false, canonical = false) {
       try {
-        const params = new URLSearchParams(window.location.search || '');
-        qTab = (params.get('tab') || '').trim().toLowerCase();
-        qView = (params.get('view') || '').trim().toLowerCase();
-        qSub = (params.get('sub') || params.get('subtab') || '').trim();
+        const clean = String(hash || '').replace(/^#+/, '');
+        const targetHash = clean ? '#' + clean : '';
+        const loc = window.location;
+        if (!loc || !window.history) return;
+        const curHash = loc.hash || '';
+        const hasQueryRoute = /(?:^\?|&)(?:tab|view|sub|subtab)=/i.test(loc.search || '');
+        const remainingSearch = hasQueryRoute ? '' : (loc.search || '');
+        const fullNext = (loc.pathname || '/') + remainingSearch + targetHash;
+        if (replace) {
+          const keepCurrent = (loc.pathname || '/') + (loc.search || '') + curHash;
+          window.history.replaceState({ bsHash: targetHash }, '', canonical ? fullNext : keepCurrent);
+          return;
+        }
+        if (curHash === targetHash && !hasQueryRoute) return;
+        window.history.pushState({ bsHash: targetHash }, '', fullNext);
       } catch {}
+    },
+    parseUrlRoute(overrideHash) {
+      let qTab = '', qView = '', qSub = '';
+      if (overrideHash === undefined) {
+        try {
+          const params = new URLSearchParams(window.location.search || '');
+          qTab = (params.get('tab') || '').trim().toLowerCase();
+          qView = (params.get('view') || '').trim().toLowerCase();
+          qSub = (params.get('sub') || params.get('subtab') || '').trim();
+        } catch {}
+      }
       let hParts = [], hTab = '', hView = '', hSub = '';
       try {
-        const rawHash = (window.location.hash || '').replace(/^#/, '').trim();
+        const hashSource = overrideHash !== undefined ? String(overrideHash || '') : (window.location.hash || '');
+        const rawHash = hashSource.replace(/^#/, '').trim();
         if (rawHash) {
           if (/(?:^|&)(?:tab|view|sub|subtab)=/i.test(rawHash)) {
             const hp = new URLSearchParams(rawHash);
@@ -166,8 +195,10 @@ const UI_POLISH_I18N = {
       stack.className = 'bs-toast-stack';
       stack.setAttribute('aria-live', 'polite');
       stack.setAttribute('aria-atomic', 'false');
+      try { if ('popover' in stack) stack.setAttribute('popover', 'manual'); } catch {}
       document.body.appendChild(stack);
     }
+    try { if (typeof stack.showPopover === 'function') { stack.hidePopover?.(); stack.showPopover(); } } catch {}
     return stack;
   }
 
@@ -273,11 +304,12 @@ const UI_POLISH_I18N = {
         resolve(value);
       };
 
-      const onCancel = e => { e.preventDefault(); finish(false); };
+      const onCancel = e => { e.preventDefault(); e.stopPropagation(); finish(false); };
       const onBackdrop = e => { if (e.target === dlg) finish(false); };
       const onKey = e => {
         if (e.key === 'Escape') {
           e.preventDefault();
+          e.stopPropagation();
           finish(false);
           return;
         }
@@ -540,8 +572,40 @@ const UI_POLISH_I18N = {
         new ResizeObserver(() => window.syncStudioHeaderHeight()).observe(hdr);
       }
       window.addEventListener?.('resize', window.syncStudioHeaderHeight);
+    } else if (document.body) {
+      document.body.dataset.density = 'normal';
     }
     window.localizeUiPolish();
+    document.addEventListener('click', e => {
+      const collapseBtn = e.target?.closest?.('[data-bs-collapse]');
+      if (collapseBtn) {
+        const id = collapseBtn.getAttribute('data-bs-collapse');
+        const body = id ? document.getElementById(id) : null;
+        if (body) {
+          const willOpen = body.classList.contains('hidden');
+          body.classList.toggle('hidden', !willOpen);
+          collapseBtn.setAttribute('aria-expanded', String(willOpen));
+        }
+        return;
+      }
+      const jumpBtn = e.target?.closest?.('[data-scroll-to]');
+      if (jumpBtn) {
+        const targetId = jumpBtn.getAttribute('data-scroll-to');
+        const target = targetId ? document.getElementById(targetId) : null;
+        if (target) {
+          for (let cur = target; cur; cur = cur.parentElement) {
+            if (cur.tagName === 'DETAILS') cur.open = true;
+            if (cur.classList?.contains('bs-collapse-body') && cur.classList.contains('hidden')) {
+              cur.classList.remove('hidden');
+              if (cur.id) document.querySelector(`[data-bs-collapse="${cur.id}"]`)?.setAttribute('aria-expanded', 'true');
+            }
+          }
+          target.scrollIntoView?.({ behavior: reducedMotion() ? 'auto' : 'smooth', block: 'start' });
+          target.classList?.add('bs-search-highlight');
+          setTimeout(() => target.classList?.remove('bs-search-highlight'), 1800);
+        }
+      }
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initPolish);

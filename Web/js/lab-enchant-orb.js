@@ -1,8 +1,8 @@
-// ===== LABYRINTH ENCHANT ORB (NATIVE CurrencyLabyrinthEnchant + POOL EXPLORER) =====
+// ===== LABYRINTH ENCHANT ORB (POOL EXPLORER) =====
 const LAB_ORB_I18N = {
   ru: {
-    title: 'Сфера энчанта Лабиринта',
-    desc: 'Нативное применение CurrencyLabyrinthEnchant (ПКМ → ЛКМ) по шлему, перчаткам, ботинкам или поясу + настройка дропа с Изаро, сундуков Лабиринта и боссов карт. По умолчанию выключено.',
+    title: 'Сфера зачарования Лабиринта',
+    desc: 'Применение сферы (ПКМ → ЛКМ) по шлему, перчаткам, ботинкам или поясу, а также настройка выпадения с Изаро, сундуков Лабиринта и боссов карт. По умолчанию выключено.',
     enabled: 'Включить Сферу энчанта Лабиринта',
     save: 'Сохранить сферу',
     reset: 'Сбросить сферу',
@@ -12,19 +12,19 @@ const LAB_ORB_I18N = {
     statusOff: 'Выкл. (ваниль)',
     statusOn: 'Активна',
     slotsTitle: 'Разрешённые слоты экипировки',
-    allowHelmet: 'Шлем (Helmet)',
-    allowGloves: 'Перчатки (Gloves)',
-    allowBoots: 'Ботинки (Boots)',
-    allowBelt: 'Пояс (Belt)',
+    allowHelmet: 'Шлем',
+    allowGloves: 'Перчатки',
+    allowBoots: 'Ботинки',
+    allowBelt: 'Пояс',
     rulesTitle: 'Правила ролла и применения',
     tierMode: 'Тир пула Лабиринта',
-    tierEternal: 'Eternal / Uber Lab (максимальный тир)',
-    tierMerciless: 'Merciless Lab',
-    tierCruel: 'Cruel Lab',
-    tierNormal: 'Normal Lab',
+    tierEternal: 'Вечный Лабиринт (максимальный тир)',
+    tierMerciless: 'Безжалостный Лабиринт',
+    tierCruel: 'Жестокий Лабиринт',
+    tierNormal: 'Обычный Лабиринт',
     tierAll: 'Все тиры вместе',
-    allowCorrupted: 'Разрешить осквернённые (Corrupted) предметы',
-    allowCorruptedHlp: 'Отражённые (Mirrored) предметы всегда запрещены.',
+    allowCorrupted: 'Разрешить осквернённые предметы',
+    allowCorruptedHlp: 'Отражённые предметы всегда запрещены.',
     preventRepeat: 'Не повторять текущий энчант',
     preventRepeatHlp: 'Исключает ровно тот же мод, который уже стоит на предмете (если в пуле > 1 варианта).',
     announceChat: 'Писать выпавший энчант в чат игроку',
@@ -37,8 +37,8 @@ const LAB_ORB_I18N = {
     chestChance: 'Шанс из сундуков (%)',
     globalChance: 'Глобальный шанс с боссов карт / эндгейма (%)',
     globalChanceHlp: '0% = только Лабиринт. Значение > 0 добавляет шанс выпадения с уникальных боссов 68+.',
-    honestNote: 'Применяйте сферу ПКМ → ЛКМ по предмету в инвентаре или сундуке (надетые вещи защищены штатной проверкой RefusedOnWorn; отражённые предметы всегда отклоняются). Существующий Лаб-энчант заменяется без изменения implicit/explicit-модов, сокетов и качества. Админ-команда для теста: /bs_lab_orb [1–9].',
-    poolTitle: 'Обозреватель пула энчантов (client.db)',
+    honestNote: 'Применяйте сферу ПКМ → ЛКМ по предмету в инвентаре или тайнике (надетые вещи необходимо предварительно снять; отражённые предметы всегда отклоняются). Существующее зачарование Лабиринта заменяется без изменения собственных и добавленных свойств, гнёзд и качества. Команда для проверки: /bs_lab_orb [1–9].',
+    poolTitle: 'Зачарования Лабиринта',
     poolSearchPh: 'Поиск по описанию, ID мода или имени умения...',
     slotAll: 'Все слоты',
     slotHelmet: 'Шлем',
@@ -46,27 +46,29 @@ const LAB_ORB_I18N = {
     slotBoots: 'Ботинки',
     slotBelt: 'Пояс',
     tierFilterAll: 'Все тиры',
-    tierShortNormal: 'Normal',
-    tierShortCruel: 'Cruel',
-    tierShortMerciless: 'Merciless',
-    tierShortEternal: 'Eternal',
-    thDesc: 'Описание энчанта / ID',
+    tierShortNormal: 'Обычный',
+    tierShortCruel: 'Жестокий',
+    tierShortMerciless: 'Безжалостный',
+    tierShortEternal: 'Вечный',
+    thDesc: 'Описание зачарования / ID',
     thSlot: 'Слот',
     thTier: 'Тир',
     thLevel: 'Ур.',
     thWeight: 'Вес',
-    kpiTotal: 'Всего энчантов',
+    kpiTotal: 'Всего зачарований',
     kpiBase: 'База валюты',
     kpiBaseOk: 'Найдена',
     kpiBaseMissing: 'Не найдена',
     countFound: n => `Найдено: ${n}`,
     pageInfo: (p, total) => `Стр. ${p} / ${total}`,
-    emptyPool: 'Энчанты по текущему фильтру не найдены.',
-    loading: 'Загрузка пула энчантов из client.db...',
+    emptyPool: 'Зачарования по текущему фильтру не найдены.',
+    loading: 'Загружаем список…',
+    errorPool: 'Не удалось загрузить список зачарований.',
+    retry: 'Повторить',
   },
   en: {
     title: 'Labyrinth Enchant Orb',
-    desc: 'Native CurrencyLabyrinthEnchant application (right-click -> left-click) on helmet, gloves, boots, or belt + configurable drops from Izaro, Lab treasure chests, and map bosses. Off by default.',
+    desc: 'Apply the orb (right-click -> left-click) to a helmet, gloves, boots, or belt, with configurable drops from Izaro, Labyrinth treasure chests, and map bosses. Off by default.',
     enabled: 'Enable Labyrinth Enchant Orb',
     save: 'Save Orb',
     reset: 'Reset Orb',
@@ -101,8 +103,8 @@ const LAB_ORB_I18N = {
     chestChance: 'Lab chest drop chance (%)',
     globalChance: 'Global map / endgame boss drop chance (%)',
     globalChanceHlp: '0% = Labyrinth only. Values > 0 add a drop chance on level 68+ unique bosses.',
-    honestNote: 'Apply the orb via right-click -> left-click on an item in inventory or stash (equipped gear is refused by RefusedOnWorn; mirrored items are always blocked). Replaces only the existing Lab enchant without touching implicits, explicits, sockets, or quality. Admin test command: /bs_lab_orb [1-9].',
-    poolTitle: 'Enchant Pool Explorer (client.db)',
+    honestNote: 'Apply the orb via right-click -> left-click on an item in inventory or stash (unequip worn gear first; mirrored items are always refused). Replaces only the existing Labyrinth enchantment without touching implicits, explicits, sockets, or quality. Admin test command: /bs_lab_orb [1-9].',
+    poolTitle: 'Labyrinth enchantments',
     poolSearchPh: 'Search by description, mod ID, or skill name...',
     slotAll: 'All slots',
     slotHelmet: 'Helmet',
@@ -114,31 +116,35 @@ const LAB_ORB_I18N = {
     tierShortCruel: 'Cruel',
     tierShortMerciless: 'Merciless',
     tierShortEternal: 'Eternal',
-    thDesc: 'Enchant Description / ID',
+    thDesc: 'Enchantment Description / ID',
     thSlot: 'Slot',
     thTier: 'Tier',
     thLevel: 'Lvl',
     thWeight: 'Weight',
-    kpiTotal: 'Total Enchants',
+    kpiTotal: 'Total Enchantments',
     kpiBase: 'Currency Base',
     kpiBaseOk: 'Ready',
     kpiBaseMissing: 'Missing',
     countFound: n => `Found: ${n}`,
     pageInfo: (p, total) => `Page ${p} / ${total}`,
-    emptyPool: 'No enchants match the current filter.',
-    loading: 'Loading enchant pool from client.db...',
+    emptyPool: 'No enchantments match the current filter.',
+    loading: 'Loading enchantments…',
+    errorPool: 'Failed to load the enchantments list.',
+    retry: 'Retry',
   },
 };
 
 var labOrbLoaded = false;
 (() => {
-  let labOrbLoading = false;
+  let labOrbLoading = null;
   let labOrbConfig = null;
   let labOrbCatalog = null;
   let labOrbPoolPage = 1;
   let labOrbPoolTotal = 0;
   const labOrbPoolPageSize = 40;
   const labOrbPoolRequests = latestRequest();
+  let labOrbPoolAbort = null;
+  let labOrbPoolFailed = false;
 
   function LOT() {
     return LAB_ORB_I18N[lang] || LAB_ORB_I18N.ru;
@@ -255,19 +261,55 @@ var labOrbLoaded = false;
       </div>`;
   }
 
+  function renderLabOrbPoolError(detail) {
+    const tbody = $('labOrbPoolBody');
+    if (!tbody) return;
+    const t = LOT();
+    labOrbPoolFailed = true;
+    const msg = detail ? `${t.errorPool} (${detail})` : t.errorPool;
+    tbody.innerHTML = `<tr data-lab-orb-state="error"><td colspan="5" class="lab-orb-empty"><div>${esc(msg)}</div><div class="u-mt-8"><button type="button" class="btn sm" data-lab-orb-retry="1">${esc(t.retry)}</button></div></td></tr>`;
+    const retryBtn = tbody.querySelector('[data-lab-orb-retry]');
+    if (retryBtn) {
+      retryBtn.onclick = () => {
+        if (!labOrbLoaded) loadLabEnchantOrb();
+        else loadLabOrbPool(false);
+      };
+    }
+  }
+
+  function nextLabOrbPoolSignal() {
+    if (labOrbPoolAbort) labOrbPoolAbort.abort();
+    const ctrl = new AbortController();
+    labOrbPoolAbort = ctrl;
+    const viewSig = typeof bsView === 'function' ? bsView('laborb') : null;
+    if (viewSig) {
+      if (viewSig.aborted) ctrl.abort();
+      else viewSig.addEventListener('abort', () => ctrl.abort(), { once: true });
+    }
+    return ctrl.signal;
+  }
+
   async function loadLabOrbPool(resetPage = false) {
+    if (studioNav.currentView() !== 'laborb') return;
     if (resetPage) labOrbPoolPage = 1;
     const tbody = $('labOrbPoolBody');
     const t = LOT();
-    if (tbody && !labOrbPoolTotal) {
-      tbody.innerHTML = `<tr><td colspan="5" class="lab-orb-empty">${esc(t.loading)}</td></tr>`;
+    if (tbody && (!labOrbPoolTotal || labOrbPoolFailed)) {
+      tbody.innerHTML = `<tr data-lab-orb-state="loading"><td colspan="5" class="lab-orb-empty">${esc(t.loading)}</td></tr>`;
     }
     const slot = $('labOrbPoolSlot')?.value || 'helmet';
     const tier = $('labOrbPoolTier')?.value || 'eternal';
     const q = $('labOrbPoolSearch')?.value || '';
     const url = `/api/crafting/lab-orb/pool?slot=${encodeURIComponent(slot)}&tier=${encodeURIComponent(tier)}&q=${encodeURIComponent(q)}&page=${labOrbPoolPage}&pageSize=${labOrbPoolPageSize}`;
-    const res = await labOrbPoolRequests.run(signal => apiRequest(url, { signal }));
-    if (!res || !res.ok) return;
+    const isCurrent = labOrbPoolRequests.begin();
+    const signal = nextLabOrbPoolSignal();
+    const res = await apiRequest(url, { signal });
+    if (!isCurrent() || signal.aborted) return;
+    if (!res || !res.ok) {
+      renderLabOrbPoolError(res?.message || (res?.status ? `HTTP ${res.status}` : ''));
+      return;
+    }
+    labOrbPoolFailed = false;
     const data = res.data || {};
     labOrbPoolTotal = data.total || 0;
     const items = data.items || [];
@@ -279,7 +321,7 @@ var labOrbLoaded = false;
 
     if (!tbody) return;
     if (items.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" class="lab-orb-empty">${esc(t.emptyPool)}</td></tr>`;
+      tbody.innerHTML = `<tr data-lab-orb-state="empty"><td colspan="5" class="lab-orb-empty">${esc(t.emptyPool)}</td></tr>`;
       return;
     }
     tbody.innerHTML = items.map(item => `
@@ -299,11 +341,20 @@ var labOrbLoaded = false;
   }
 
   async function loadLabEnchantOrb() {
-    if (labOrbLoading) return;
-    labOrbLoading = true;
+    const viewSig = bsView('laborb');
+    if (labOrbLoading === viewSig) return;
+    labOrbLoading = viewSig;
+    const tbody = $('labOrbPoolBody');
+    if (tbody && (!labOrbLoaded || labOrbPoolFailed)) {
+      tbody.innerHTML = `<tr data-lab-orb-state="loading"><td colspan="5" class="lab-orb-empty">${esc(LOT().loading)}</td></tr>`;
+    }
     try {
-      const res = await apiRequest('/api/crafting/lab-orb/config', { signal: bsView('crafting') });
-      if (!res.ok) return;
+      const res = await apiRequest('/api/crafting/lab-orb/config', { signal: viewSig });
+      if (viewSig?.aborted) return;
+      if (!res || !res.ok) {
+        renderLabOrbPoolError(res?.message || (res?.status ? `HTTP ${res.status}` : ''));
+        return;
+      }
       labOrbConfig = res.data?.config || {};
       labOrbCatalog = res.data?.catalog || null;
       labOrbLoaded = true;
@@ -311,7 +362,7 @@ var labOrbLoaded = false;
       renderLabOrbCatalogKpis();
       await loadLabOrbPool(false);
     } finally {
-      labOrbLoading = false;
+      if (labOrbLoading === viewSig) labOrbLoading = null;
     }
   }
 
@@ -404,12 +455,13 @@ var labOrbLoaded = false;
     set('thLabOrbWeight', t.thWeight);
     updateLabOrbStatusBadge();
     renderLabOrbCatalogKpis();
-    if (labOrbLoaded && $('craftSubLabOrb') && !$('craftSubLabOrb').classList.contains('hidden')) {
+    if (labOrbLoaded && studioNav.currentView() === 'laborb') {
       loadLabOrbPool(false);
+    } else if (labOrbPoolFailed && studioNav.currentView() === 'laborb') {
+      renderLabOrbPoolError('');
     }
   }
 
-  let poolSearchTimer = null;
   function wireLabEnchantOrbEvents() {
     const bind = (id, ev, fn) => { const el = $(id); if (el) el[ev] = fn; };
     bind('btnLabOrbSave', 'onclick', saveLabEnchantOrb);
@@ -420,8 +472,8 @@ var labOrbLoaded = false;
     bind('labOrbPoolSlot', 'onchange', () => loadLabOrbPool(true));
     bind('labOrbPoolTier', 'onchange', () => loadLabOrbPool(true));
     bind('labOrbPoolSearch', 'oninput', () => {
-      clearTimeout(poolSearchTimer);
-      poolSearchTimer = setTimeout(() => loadLabOrbPool(true), 180);
+      if (labOrbPoolAbort) labOrbPoolAbort.abort();
+      labOrbPoolRequests.schedule(() => loadLabOrbPool(true), 180);
     });
     bind('labOrbPoolPrev', 'onclick', () => {
       if (labOrbPoolPage > 1) {

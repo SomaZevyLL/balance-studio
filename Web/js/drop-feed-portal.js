@@ -12,7 +12,8 @@
       loading: 'Загрузка ленты дропа...',
       loadErr: 'Не удалось загрузить ленту дропа.',
       disabled: 'Лента редкого дропа сейчас выключена на сервере или скрыта для портала.',
-      empty: 'Пока нет записанных редких находок.',
+      updated: 'Обновлено',
+      empty: 'Редких находок пока нет. Они появятся здесь автоматически, когда игрокам выпадут подходящие предметы.',
       emptyFiltered: 'Нет находок по выбранным фильтрам.',
       totalLbl: n => `Показано: ${n}`,
       unidentifiedTag: 'Неопозн.',
@@ -40,7 +41,8 @@
       loading: 'Loading drop feed...',
       loadErr: 'Failed to load drop feed.',
       disabled: 'Rare drop feed is currently disabled on this server or hidden from the guest portal.',
-      empty: 'No rare drops recorded yet.',
+      updated: 'Updated',
+      empty: 'No rare drops yet. Qualifying items will appear here automatically as players find them.',
       emptyFiltered: 'No drops match the active filters.',
       totalLbl: n => `Showing: ${n}`,
       unidentifiedTag: 'Unid',
@@ -144,7 +146,8 @@
 
     function renderBody() {
       const visibleOnPortal = state.enabled && state.showOnPortal;
-      liveEl.classList.toggle('hidden', !visibleOnPortal);
+      liveEl.classList.toggle('hidden', !state.loaded || state.error);
+      liveEl.classList.toggle('ok', visibleOnPortal);
       countEl.textContent = visibleOnPortal ? d.totalLbl(state.entries.length) : '';
       countEl.classList.toggle('hidden', !visibleOnPortal || !state.loaded);
 
@@ -227,12 +230,14 @@
           }
           return;
         }
+        liveEl.textContent = (res.data.enabled === false || res.data.showOnPortal === false ? '' : d.liveBadge + ' · ') + d.updated + ' ' + new Date().toLocaleTimeString(lang, { hour12: false });
+        const first = !state.loaded || state.error;
         state.error = false;
         state.loaded = true;
         state.enabled = res.data.enabled !== false;
         state.showOnPortal = res.data.showOnPortal !== false;
         state.lastVersion = Number(res.data.version || state.lastVersion || 1);
-        if (res.data.changed === false) return;
+        if (!first && res.data.changed === false) return;
         state.entries = Array.isArray(res.data.entries) ? res.data.entries : [];
         if (Array.isArray(res.data.leagues)) state.leagues = res.data.leagues;
         renderBody();

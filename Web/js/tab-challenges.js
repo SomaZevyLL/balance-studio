@@ -558,10 +558,30 @@ function renderChallenges() {
   const ladder = chSubTab === 'ladder';
   root.dataset.section = chSubTab;
   const stats = chSubTab === 'stats';
+  const players = chSubTab === 'players';
   const dropfeed = chSubTab === 'dropfeed';
   const deathrecap = chSubTab === 'deathrecap';
-  for (const el of [$('btnSaveChallenges'), $('btnResetChallenges'), $('chActiveBadge')])
-    el.classList.toggle('hidden', stats);
+  const hideActions = stats || players;
+  for (const el of [$('btnSaveChallenges'), $('btnResetChallenges')]) {
+    if (el) el.classList.toggle('hidden', hideActions);
+  }
+  if ($('chActiveBadge')) $('chActiveBadge').classList.toggle('hidden', stats || dropfeed || deathrecap);
+  if ($('btnSaveChallenges') && $('btnResetChallenges')) {
+    const ru = lang === 'ru';
+    if (ladder) {
+      $('btnSaveChallenges').textContent = ru ? 'Сохранить ладдер' : 'Save Ladder';
+      $('btnResetChallenges').textContent = ru ? 'Сбросить ладдер' : 'Reset Ladder';
+    } else if (dropfeed) {
+      $('btnSaveChallenges').textContent = ru ? 'Сохранить ленту дропа' : 'Save Drop Feed';
+      $('btnResetChallenges').textContent = ru ? 'Сбросить правила ленты' : 'Reset Drop Feed Rules';
+    } else if (deathrecap) {
+      $('btnSaveChallenges').textContent = ru ? 'Сохранить разбор смертей' : 'Save Death Recap';
+      $('btnResetChallenges').textContent = ru ? 'Сбросить правила разбора' : 'Reset Death Recap Rules';
+    } else {
+      $('btnSaveChallenges').textContent = t.save;
+      $('btnResetChallenges').textContent = t.reset;
+    }
+  }
   $('presetBarChallenges').classList.toggle('hidden', ladder || stats || dropfeed || deathrecap);
   $('presetBarLadder').classList.toggle('hidden', !ladder);
   $('chSubBtnLadder').classList.toggle('has-draft', ladderDirty);

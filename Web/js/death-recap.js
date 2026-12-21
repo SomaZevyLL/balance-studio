@@ -20,9 +20,9 @@ const DEATH_RECAP_I18N = {
     badgeOn: 'Разбор включён',
     badgeOff: 'Выключено',
     settingsTitle: 'Настройки разбора смертей (Death Recap)',
-    settingsSub: 'Фиксирует последние секунды перед смертью персонажа в zero-alloc буфере: удары, DoT (коалесинг 250 мс), дебаффы и срез защит. Конфиг пишется в историю ревизий отдельно от журнала смертей.',
+    settingsSub: 'Записывать удары, постепенный урон и эффекты перед смертью персонажа. Настройки сохраняются в истории ревизий отдельно от журнала.',
     enabled: 'Включить разбор смертей',
-    enabledHint: 'При отключении все боевые хуки выходят за O(1) с 0 байт аллокаций.',
+    enabledHint: 'Когда выключено, запись событий боя полностью неактивна и не нагружает сервер.',
     showOnPortal: 'Показывать вкладку «Разбор смертей» на гостевом портале 7076',
     maskAccounts: 'Скрывать имена аккаунтов на портале 7076',
     maskChars: 'Маскировать имена персонажей на портале 7076 (приватный режим)',
@@ -96,9 +96,9 @@ const DEATH_RECAP_I18N = {
     badgeOn: 'Recap enabled',
     badgeOff: 'Disabled',
     settingsTitle: 'Death Recap Settings',
-    settingsSub: 'Records the final seconds before character death in a zero-alloc ring buffer: hits, coalesced DoT (250ms buckets), active debuffs, and defences snapshot. Config revisions are tracked separately from the death log.',
+    settingsSub: 'Record hits, damage over time and effects before character death. Settings are tracked in revision history separately from the death log.',
     enabled: 'Enable Death Recap',
-    enabledHint: 'When disabled, all combat hooks exit in O(1) with 0 bytes allocated.',
+    enabledHint: 'When disabled, combat recording stays completely inactive with zero runtime overhead.',
     showOnPortal: 'Show Death Recap tab on guest portal 7076',
     maskAccounts: 'Mask account names on guest portal 7076',
     maskChars: 'Mask character names on guest portal 7076 (private mode)',
@@ -493,10 +493,6 @@ function renderDeathRecapAdmin() {
           <h3 class="df-title">${esc(t.settingsTitle)}</h3>
           <div class="df-sub">${esc(t.settingsSub)}</div>
         </div>
-        <div class="df-head-actions">
-          <button type="button" class="btn sm primary" id="btnDrSaveInline">${esc(t.saveBtn)}</button>
-          <button type="button" class="btn sm danger" id="btnDrResetInline">${esc(t.resetBtn)}</button>
-        </div>
       </div>
 
       <div class="df-kpis">
@@ -577,7 +573,7 @@ function markDeathRecapDirty() {
   if (!deathRecapState) deathRecapState = { config: defaultDeathRecapConfig() };
   deathRecapState.config = readDeathRecapFormConfig();
   deathRecapDirty = true;
-  if (typeof studioNav !== 'undefined') studioNav.markDirty('challenges');
+  if (typeof studioNav !== 'undefined') studioNav.refresh('challenges');
   const subBtn = $('chSubBtnDeathRecap');
   if (subBtn) subBtn.classList.add('has-draft');
 }
@@ -588,8 +584,6 @@ function wireDeathRecapAdminEvents() {
     if (el) el.onchange = () => markDeathRecapDirty();
   });
 
-  if ($('btnDrSaveInline')) $('btnDrSaveInline').onclick = () => saveDeathRecapConfig();
-  if ($('btnDrResetInline')) $('btnDrResetInline').onclick = () => resetDeathRecapConfig();
   if ($('btnDrRefresh')) $('btnDrRefresh').onclick = () => { deathRecapLastVersion = 0; loadDeathRecapEntries(false); };
   if ($('btnDrClear')) $('btnDrClear').onclick = () => clearDeathRecapLog();
 

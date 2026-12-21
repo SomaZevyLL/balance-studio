@@ -3540,8 +3540,8 @@ internal static class StudioChecks
     static async Task FilterChecks(string web)
     {
         var html=File.ReadAllText(Path.Combine(web,"index.html"));
-        Check(html.Split("data-page=\"").Length - 1 == 16 && html.Contains("tabBtnTrees") && html.Contains("tabBtnBuilder") && html.Contains("panelLootFilter")
-            && !html.Contains("tabBtnPatchnotes") && !html.Contains("panelPatchnotes"),"16 admin pages with nested loot filter");
+        Check(html.Split("data-page=\"").Length - 1 == 15 && html.Contains("tabBtnTrees") && html.Contains("conSubBtnBuilder") && html.Contains("panelLootFilter")
+            && !html.Contains("tabBtnPatchnotes") && !html.Contains("panelPatchnotes"),"15 admin pages with nested loot filter");
         foreach (var category in new[] { "unique", "currency", "card", "scarab" })
         {
             FilterRow Weighted(double factor) => LootFilterCatalog.Weighted("id", "Item", "Item", category, category=="unique" ? .42 : 50,
@@ -8672,12 +8672,12 @@ internal static class StudioChecks
     {
         string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
 
-        // 0. Strict tab counts on admin (16) and guest (7)
+        // 0. Strict tab counts on admin (15) and guest (9)
         string indexHtml = File.ReadAllText(Path.Combine(mod, "Web/index.html"));
         string portalJs = File.ReadAllText(Path.Combine(mod, "Web/js/portal.js"));
         int adminTabs = indexHtml.Split("data-page=\"").Length - 1;
-        Check(adminTabs == 16 && !indexHtml.Contains("tabBtnPatchnotes") && !indexHtml.Contains("panelPatchnotes"),
-            $"Admin portal must keep exactly 16 tabs without Patchnotes (got {adminTabs})");
+        Check(adminTabs == 15 && !indexHtml.Contains("tabBtnPatchnotes") && !indexHtml.Contains("panelPatchnotes"),
+            $"Admin portal must keep exactly 15 tabs without Patchnotes (got {adminTabs})");
         string portalTabsFn = portalJs[portalJs.IndexOf("function portalTabs(", StringComparison.Ordinal)..portalJs.IndexOf("function renderTabs(", StringComparison.Ordinal)];
         int guestTabs = portalTabsFn.Split("['").Length - 1;
         Check(guestTabs == 9, $"Guest portal must keep exactly 9 tabs (got {guestTabs})");

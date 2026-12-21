@@ -427,7 +427,9 @@ function renderDifficultyAll(scope = 'all') {
           <span>${esc(t.plOn)}</span>
         </label>
       </div>
-      <div id="dcMasterWarning" class="studio-notice warning">${esc(t.plWarnMaster)}</div>
+      <div id="dcMasterWarning" class="studio-notice warning">${esc(t.plWarnMaster)}
+        <button class="btn-sm" type="button" id="dcEnableMaster">${lang === 'ru' ? 'Перейти и включить' : 'Go and enable'}</button>
+      </div>
     </div>
 
     <div class="card">
@@ -625,6 +627,13 @@ function renderDifficultyAll(scope = 'all') {
   }
   $('dcKitavaMode').onchange = syncDifficultyHints;
   $('dcMonstersEnabled').onchange = syncDifficultyHints;
+  $('dcEnableMaster').onclick = () => {
+    switchDifficultySubtab('monsters');
+    const master = $('dcMonstersEnabled');
+    if (!master.checked) master.click();
+    master.focus({ preventScroll: true });
+    master.scrollIntoView({ block: 'center' });
+  };
   syncDifficultyHints();
   renderParagonPreview();
 }

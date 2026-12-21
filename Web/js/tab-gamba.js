@@ -101,7 +101,7 @@ function gambaRowIconHtml(sub, item) {
 
 function applyLangGamba() {
   const t = T();
-  $('lblGambaPageTitle').textContent = t.gPageTitle;
+  $('lblGambaPageTitle').textContent = t.tabGamba;
   $('lblGambaPageSub').textContent = t.gPageSub;
   $('btnSaveGamba').textContent = t.gSave;
   $('btnResetGamba').textContent = t.gReset;
@@ -265,6 +265,9 @@ function syncGambaDisabledStates() {
 function switchGambaSubTab(sub, opts = {}) {
   const valid = document.querySelector(`[data-gsub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'chance';
   gambaSubTab = valid;
+  $('btnSaveGamba').closest('.bs-page-actions').classList.toggle('hidden', valid === 'faustus');
+  $('gPriceByCharacterLevel').closest('.gamba-vendor-card').classList.toggle('hidden', valid === 'faustus');
+  $('lblGambaPageSub').classList.toggle('hidden', valid === 'faustus');
   if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'gamba', valid);
   document.querySelectorAll('[data-gsub]').forEach(b => b.classList.toggle('active', b.dataset.gsub === valid));
   $('gambaSubChance').classList.toggle('hidden', valid !== 'chance');
@@ -272,6 +275,7 @@ function switchGambaSubTab(sub, opts = {}) {
   $('gambaSubVoidborn').classList.toggle('hidden', valid !== 'voidborn');
   $('gambaSubStacked').classList.toggle('hidden', valid !== 'stacked');
   $('gambaSubFaustus').classList.toggle('hidden', valid !== 'faustus');
+  studioNav.syncUnsavedBar();
   if (valid === 'faustus') {
     if (!opts.skipLoad && typeof ensureFaustusExchangeLoaded === 'function') ensureFaustusExchangeLoaded();
   } else if (gambaLoaded && !opts.skipLoad) {

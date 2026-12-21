@@ -96,8 +96,16 @@ const LOOT_UI_I18N = {
     globalCmdHint: 'Проверка активных множителей в игре: /bs_loot_info',
     fsTitle: 'Полные стаки при дропе',
     fsHelp: 'Шанс выпадения полным стаком, фиксом или диапазоном по группам (по умолчанию всё выключено).',
-    fsSave: 'Сохранить',
-    fsReset: 'Сбросить',
+    fsSave: 'Сохранить стаки',
+    fsReset: 'Сбросить стаки',
+    quickJumpLbl: 'Быстрый переход:',
+    quickJumpStacks: 'Стаки',
+    quickJumpMerge: 'Объединение',
+    quickJumpIdentify: 'Опознавание',
+    advExceptionsBtn: 'Исключения',
+    advWeightsBtn: 'Изменить веса',
+    advProfilesBtn: (n, mod) => mod > 0 ? `Поля группы (${n}) · Правок: ${mod}` : `Поля группы (${n})`,
+    overRangeBadge: v => `выше шкалы · ×${v}`,
     fsColGroup: 'Группа',
     fsColMode: 'Режим',
     fsColChance: 'Шанс %',
@@ -136,8 +144,8 @@ const LOOT_UI_I18N = {
     fsGrpHint_azurite: 'Прирост при сборе осколков Delve (fixed с шансом или random min–max)',
     acTitle: 'Анти-клаттер лута',
     acHelp: 'Меньше мусора на земле и выше FPS: слияние мелкой валюты в редкие стопки и удаление скрытого лут-фильтром дропа (по умолчанию выключено).',
-    acSave: 'Сохранить',
-    acReset: 'Сбросить',
+    acSave: 'Сохранить объединение',
+    acReset: 'Сбросить объединение',
     acMergeEnabled: 'Слияние мелкой валюты и свитков',
     acMergeHelp: 'Накапливает единицы в рамках области и выдаёт одну стопку кратностью M (EV = 1.0, без потери и разгона, кламп до MaxStack). Дорогая валюта не затрагивается.',
     acMergeFactor: 'Кратность (2–20)',
@@ -156,8 +164,8 @@ const LOOT_UI_I18N = {
     acResetConfirm: 'Сбросить настройки анти-клаттера лута в ваниль?',
     siTitle: 'Умное опознавание дропа',
     siHelp: 'Опознаёт на земле только магические и редкие предметы, которые по весам статов лучше экипировки персонажа (по умолчанию выключено).',
-    siSave: 'Сохранить',
-    siReset: 'Сбросить',
+    siSave: 'Сохранить опознавание',
+    siReset: 'Сбросить опознавание',
     siEnabled: 'Включить умное опознавание',
     siEnabledHelp: 'Сравнивает готовый предмет после всех перероллов с надетым в соответствующий слот (для колец и дуал-вилда — со слабейшим в паре).',
     siMinLvl: 'С уровня зоны (0–100)',
@@ -190,7 +198,8 @@ const LOOT_UI_I18N = {
     siNote: 'Предохранители: при выключении поведение строго ванильное. Предмет не перероллится (меняется только флаг опознанности). Валюта, карты, камни, флаконы, самоцветы, квестовые, уникальные и выброшенные игроком предметы пропускаются, как и предметы, заблокированные весами лута или скрытые активным удалением анти-клаттера. Несовместимые классы (например, 2H при надетом щите или колчан без лука) пропускаются.',
     siSaved: 'Настройки умного опознавания сохранены!',
     siResetDone: 'Настройки умного опознавания сброшены в ваниль.',
-    siResetConfirm: 'Сбросить настройки умного опознавания дропа в ваниль?'
+    siResetConfirm: 'Сбросить настройки умного опознавания дропа в ваниль?',
+    unsavedRemain: n => `Ещё не сохранено на вкладке «Лут»: ${n}.`
   },
   en: {
     subGlobal: 'Global Multipliers',
@@ -232,8 +241,16 @@ const LOOT_UI_I18N = {
     globalCmdHint: 'Check active multipliers in-game: /bs_loot_info',
     fsTitle: 'Full Stack Drops',
     fsHelp: 'Chance to drop full stacks, a fixed count, or a random range per group (all off by default).',
-    fsSave: 'Save',
-    fsReset: 'Reset',
+    fsSave: 'Save Stacks',
+    fsReset: 'Reset Stacks',
+    quickJumpLbl: 'Quick jump:',
+    quickJumpStacks: 'Stacks',
+    quickJumpMerge: 'Merging',
+    quickJumpIdentify: 'Smart Identify',
+    advExceptionsBtn: 'Exceptions',
+    advWeightsBtn: 'Edit weights',
+    advProfilesBtn: (n, mod) => mod > 0 ? `Group fields (${n}) · Edits: ${mod}` : `Group fields (${n})`,
+    overRangeBadge: v => `above scale · ×${v}`,
     fsColGroup: 'Group',
     fsColMode: 'Mode',
     fsColChance: 'Chance %',
@@ -272,8 +289,8 @@ const LOOT_UI_I18N = {
     fsGrpHint_azurite: 'Delve shard pickup gain (fixed with chance or random min–max)',
     acTitle: 'Loot Anti-Clutter',
     acHelp: 'Less ground clutter and higher FPS: merge small currency into larger stacks and delete filter-hidden drops before spawn (both off by default).',
-    acSave: 'Save',
-    acReset: 'Reset',
+    acSave: 'Save Merging',
+    acReset: 'Reset Merging',
     acMergeEnabled: 'Merge small currency & scrolls',
     acMergeHelp: 'Buffers units per area and emits one stack at multiple M (EV = 1.0, zero loss or inflation, clamped to MaxStack). High-value currency is never touched.',
     acMergeFactor: 'Merge factor (2–20)',
@@ -292,8 +309,8 @@ const LOOT_UI_I18N = {
     acResetConfirm: 'Reset all Loot Anti-Clutter settings to vanilla?',
     siTitle: 'Smart Drop Identification',
     siHelp: 'Automatically identifies only magic/rare ground drops that beat the character’s equipped item in the matching slot by stat weights (off by default).',
-    siSave: 'Save',
-    siReset: 'Reset',
+    siSave: 'Save Smart ID',
+    siReset: 'Reset Smart ID',
     siEnabled: 'Enable smart identification',
     siEnabledHelp: 'Compares the final rolled drop against the equipped slot (for rings and dual-wielding, compares against the weaker item in the pair).',
     siMinLvl: 'Min area level (0–100)',
@@ -326,7 +343,8 @@ const LOOT_UI_I18N = {
     siNote: 'Safety guards: strictly vanilla when disabled. Never rerolls modifiers (only sets the identified flag). Currency, maps, gems, flasks, jewels, quest items, uniques, player-dropped items, loot-blocked items, and drops marked for deletion by anti-clutter are skipped. Incompatible classes (e.g. 2H weapon with a shield or quiver without a bow) are skipped cleanly.',
     siSaved: 'Smart Drop Identification settings saved!',
     siResetDone: 'Smart Drop Identification settings reset to vanilla.',
-    siResetConfirm: 'Reset all Smart Drop Identification settings to vanilla?'
+    siResetConfirm: 'Reset all Smart Drop Identification settings to vanilla?',
+    unsavedRemain: n => `Still unsaved in Loot: ${n}.`
   }
 };
 
@@ -589,6 +607,13 @@ function applyLangLoot() {
   });
 
   // Sub 1 (Global Multipliers & Tiers)
+  if ($('lblLootQuickJump')) $('lblLootQuickJump').textContent = ltu.quickJumpLbl;
+  if ($('btnJumpLootStacks')) $('btnJumpLootStacks').textContent = ltu.quickJumpStacks;
+  if ($('btnJumpLootMerge')) $('btnJumpLootMerge').textContent = ltu.quickJumpMerge;
+  if ($('btnJumpLootIdentify')) $('btnJumpLootIdentify').textContent = ltu.quickJumpIdentify;
+  if ($('btnToggleFsOv')) $('btnToggleFsOv').textContent = ltu.advExceptionsBtn;
+  if ($('btnToggleSiWeights')) $('btnToggleSiWeights').textContent = ltu.advWeightsBtn;
+  if ($('btnToggleDangerOv')) $('btnToggleDangerOv').textContent = ltu.advExceptionsBtn;
   $('lblLCatGlobalTitle').textContent = t.lCatGlobalTitle;
   $('hlpLCatGlobal').textContent = t.lCatGlobalHlp;
   $('lblLCatKindsTitle').textContent = t.lCatKindsTitle;
@@ -683,6 +708,7 @@ function applyLangLoot() {
         const lbl = row.querySelector('.loot-prof-name');
         if (lbl) lbl.textContent = t[PROFILE_LABEL_MAP[key]] || key;
       });
+      updateLootProfileGroupHeader(grp.id);
     });
     for (const id of ['lootGlobalGrid', 'lootKindsGrid', 'lootChestsGrid']) {
       $(id).querySelectorAll('label[for]').forEach(label => {
@@ -769,16 +795,19 @@ function fillLootInputs(cfg) {
 
 function buildLootSliderRowHtml(id, label, help, val, max = 100, sliderMax = 5) {
   const ltu = LTU();
-  const isMod = Math.abs(val - 1.0) > 1e-6;
-  const clamped = Math.max(0, Math.min(sliderMax, Number.isFinite(Number(val)) ? Number(val) : 1));
+  const numVal = Number.isFinite(Number(val)) ? Number(val) : 1;
+  const isMod = Math.abs(numVal - 1.0) > 1e-6;
+  const isOver = numVal > sliderMax + 1e-6;
+  const clamped = Math.max(0, Math.min(sliderMax, numVal));
   return `<div class="loot-param-row ${isMod ? 'is-modified' : ''}" id="fld_${id}">
     <div class="loot-param-info">
       <label for="${id}" class="loot-param-lbl" title="${esc(label)}">${esc(label)}</label>
       ${help ? `<div class="loot-rule-hint" title="${esc(help)}">${esc(help)}</div>` : ''}
     </div>
     <div class="loot-param-ctrl loot-param-ctrl-slider">
-      <input type="range" class="loot-slider" data-lrange="${id}" min="0" max="${sliderMax}" step="0.1" value="${clamped}" aria-label="${esc(label)}">
+      <input type="range" class="loot-slider${isOver ? ' is-over-max' : ''}" data-lrange="${id}" min="0" max="${sliderMax}" step="0.1" value="${clamped}" aria-label="${esc(label)}">
       <input type="number" step="0.001" min="0" max="${max}" id="${id}" value="${val}" class="loot-mult-inp">
+      <span class="badge loot-over-range" data-lrow-over="${id}" ${isOver ? '' : 'hidden'}>${isOver ? esc(ltu.overRangeBadge(numVal)) : ''}</span>
       <span class="loot-param-base">${esc(ltu.baseVal('1×'))}</span>
       <button type="button" class="btn sm loot-row-reset" data-lrow-reset="${id}" title="${esc(ltu.resetParam)}" aria-label="${esc(ltu.resetParam)}" ${isMod ? '' : 'hidden'}>↺</button>
     </div>
@@ -1293,7 +1322,14 @@ function wireMultFieldGroup(container) {
       if (rng && Number.isFinite(v)) {
         const min = Number(rng.min || 0);
         const max = Number(rng.max || 5);
+        const over = v > max + 1e-6;
         rng.value = String(Math.max(min, Math.min(max, v)));
+        rng.classList.toggle('is-over-max', over);
+        const overBadge = container.querySelector(`[data-lrow-over="${CSS.escape(inp.id)}"]`);
+        if (overBadge) {
+          overBadge.hidden = !over;
+          overBadge.textContent = over ? LTU().overRangeBadge(v) : '';
+        }
       }
       renderLootCalculator();
       updateLootCardBadges();
@@ -1371,6 +1407,10 @@ function updateLootProfileGroupHeader(grpId) {
     btn.disabled = modRows === 0;
     btn.textContent = modRows > 0 ? `${ltu.editsN(modRows)} · ${ltu.baseBtn}` : ltu.baseBtn;
   }
+  const toggleBtn = card.querySelector(`[data-bs-collapse="lootProfBody_${grpId}"]`);
+  if (toggleBtn) {
+    toggleBtn.textContent = ltu.advProfilesBtn(grp.keys.length, modRows);
+  }
 }
 
 function renderLootProfiles() {
@@ -1378,26 +1418,32 @@ function renderLootProfiles() {
   const ltu = LTU();
   const profiles = (lootConfig && lootConfig.monsterProfiles) || {};
 
-  PROFILE_GROUPS.forEach(grp => {
+  PROFILE_GROUPS.forEach((grp, grpIdx) => {
     const card = $(grp.cardId);
     if (!card) return;
+    const prevBody = card.querySelector(`#lootProfBody_${grp.id}`);
+    const wasOpen = prevBody ? !prevBody.classList.contains('hidden') : null;
+    let modCount = 0;
     const rowsHtml = grp.keys.map(key => {
       const p = profiles[key] || { quantity: 1, rarity: 1, gold: 1, maps: 1, cards: 1, scarabs: 1 };
       const isMod = Math.abs((p.quantity ?? 1) - 1) > 1e-6 || Math.abs((p.rarity ?? 1) - 1) > 1e-6
         || Math.abs((p.gold ?? 1) - 1) > 1e-6 || Math.abs((p.maps ?? 1) - 1) > 1e-6
         || Math.abs((p.cards ?? 1) - 1) > 1e-6 || Math.abs((p.scarabs ?? 1) - 1) > 1e-6;
+      if (isMod) modCount++;
       const label = t[PROFILE_LABEL_MAP[key]] || key;
       return `<div class="loot-prof-row ${isMod ? 'is-modified' : ''}" data-lp-row="${esc(key)}">
         <span class="loot-prof-name" title="${esc(label)}">${esc(label)}</span>
         <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="quantity" value="${p.quantity ?? 1}" aria-label="${esc(label + ' IIQ')}">
         <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="rarity" value="${p.rarity ?? 1}" aria-label="${esc(label + ' IIR')}">
         <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="gold" value="${p.gold ?? 1}" aria-label="${esc(label + ' Gold')}">
-        <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="maps" value="${p.maps ?? 1}" aria-label="${esc(label + ' Maps')}">
+        <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="maps" value="${p.gold != null || p.maps != null ? (p.maps ?? 1) : 1}" aria-label="${esc(label + ' Maps')}">
         <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="cards" value="${p.cards ?? 1}" aria-label="${esc(label + ' Cards')}">
         <input type="number" class="input-sm" step="0.001" min="0" max="1000" data-lp="${esc(key)}" data-field="scarabs" value="${p.scarabs ?? 1}" aria-label="${esc(label + ' Scarabs')}">
         <button type="button" class="btn sm loot-row-reset" data-lp-reset="${esc(key)}" title="1.0" aria-label="${esc(ltu.resetParam + ' · ' + label)}" ${isMod ? '' : 'hidden'}>↺</button>
       </div>`;
     }).join('');
+    const startOpen = wasOpen !== null ? wasOpen : (grpIdx === 0 || modCount > 0);
+    const bodyId = `lootProfBody_${grp.id}`;
 
     card.innerHTML = `
       <div class="loot-card-heading">
@@ -1405,19 +1451,24 @@ function renderLootProfiles() {
           <span class="loot-group-ico" aria-hidden="true">${LOOT_SVG[grp.icon] || LOOT_SVG.base}</span>
           <h3>${esc(t[grp.titleKey])}</h3>
         </div>
-        <button type="button" class="btn sm loot-card-base-btn" data-lp-group-reset="${grp.id}" title="${esc(ltu.resetGroupTip)}" disabled>${esc(ltu.baseBtn)}</button>
+        <div class="u-row u-gap-6">
+          <button type="button" class="btn sm bs-collapse-btn" data-bs-collapse="${bodyId}" aria-expanded="${startOpen}" aria-controls="${bodyId}">${esc(ltu.advProfilesBtn(grp.keys.length, modCount))}</button>
+          <button type="button" class="btn sm loot-card-base-btn" data-lp-group-reset="${grp.id}" title="${esc(ltu.resetGroupTip)}" disabled>${esc(ltu.baseBtn)}</button>
+        </div>
       </div>
-      <div class="loot-prof-hdr">
-        <span></span>
-        <span>${esc(ltu.colIiq)}</span>
-        <span>${esc(ltu.colIir)}</span>
-        <span>${esc(ltu.colGold)}</span>
-        <span>${esc(ltu.colMaps)}</span>
-        <span>${esc(ltu.colCards)}</span>
-        <span>${esc(ltu.colScarabs)}</span>
-        <span></span>
+      <div id="${bodyId}" class="bs-collapse-body${startOpen ? '' : ' hidden'}">
+        <div class="loot-prof-hdr">
+          <span></span>
+          <span>${esc(ltu.colIiq)}</span>
+          <span>${esc(ltu.colIir)}</span>
+          <span>${esc(ltu.colGold)}</span>
+          <span>${esc(ltu.colMaps)}</span>
+          <span>${esc(ltu.colCards)}</span>
+          <span>${esc(ltu.colScarabs)}</span>
+          <span></span>
+        </div>
+        <div class="loot-param-list">${rowsHtml}</div>
       </div>
-      <div class="loot-param-list">${rowsHtml}</div>
     `;
     updateLootProfileGroupHeader(grp.id);
   });
@@ -1641,7 +1692,14 @@ function updateTierHighlights() {
     if (rng && !isNaN(v)) {
       const min = Number(rng.min || 0);
       const max = Number(rng.max || 10);
+      const over = v > max + 1e-6;
       rng.value = String(Math.max(min, Math.min(max, v)));
+      rng.classList.toggle('is-over-max', over);
+      const overBadge = document.querySelector(`[data-tier-over="${multId}"]`);
+      if (overBadge) {
+        overBadge.hidden = !over;
+        overBadge.textContent = over ? LTU().overRangeBadge(v) : '';
+      }
     }
     const rst = document.querySelector(`[data-tier-reset="${resetKey}"]`);
     if (rst) rst.hidden = !isMod;
@@ -2306,6 +2364,30 @@ function wireLootEvents() {
       if (e.key === 'Enter') $('btnAddFsOv').click();
     });
   });
+  function applyFullStackInputs(fs = {}) {
+    lootFsOverrides = { ...(fs.overrides || {}) };
+    renderFullStackGrid(fs);
+    renderFullStackOverrides();
+  }
+
+  function commitLootSectionBaseline(sectionKey, payloadSent, serverSaved, applyFn, collectFn, baseToastMsg) {
+    const liveAfter = collectFn();
+    const editedInFlight = payloadSent != null && JSON.stringify(liveAfter) !== JSON.stringify(payloadSent);
+    applyFn(serverSaved);
+    const confirmedSection = collectFn();
+    if (editedInFlight) {
+      applyFn(liveAfter);
+    }
+    lootConfig = { ...(lootConfig || {}), [sectionKey]: confirmedSection };
+    if (typeof studioNav?.patchBaseline === 'function') {
+      studioNav.patchBaseline('loot', { [sectionKey]: confirmedSection });
+    } else {
+      studioNav.refresh('loot');
+    }
+    const rem = typeof studioNav?.dirtyCount === 'function' ? studioNav.dirtyCount('loot') : 0;
+    toast(rem > 0 ? `${baseToastMsg} ${LTU().unsavedRemain(rem)}` : baseToastMsg);
+  }
+
   $('btnSaveFullStack').onclick = async () => {
     const fields = $('lootFsGrid').querySelectorAll('input[type="number"]:not([hidden])');
     if (!validNumbers(fields)) return;
@@ -2316,24 +2398,15 @@ function wireLootEvents() {
     });
     if (!res.ok) return;
     const saved = res.data?.fullStackDrops || payload;
-    lootConfig = { ...(lootConfig || {}), fullStackDrops: saved };
-    lootFsOverrides = { ...(saved.overrides || {}) };
-    renderFullStackGrid(saved);
-    renderFullStackOverrides();
-    studioNav.baseline('loot');
-    toast(LTU().fsSaved);
+    commitLootSectionBaseline('fullStackDrops', payload, saved, applyFullStackInputs, collectFullStackConfig, LTU().fsSaved);
   };
   $('btnResetFullStack').onclick = async () => {
     if (!(await bsConfirm(LTU().fsResetConfirm))) return;
+    const before = collectFullStackConfig();
     const res = await apiRequest('/api/loot/fullstack/reset', { method: 'POST' });
     if (!res.ok) return;
     const saved = res.data?.fullStackDrops || {};
-    lootConfig = { ...(lootConfig || {}), fullStackDrops: saved };
-    lootFsOverrides = {};
-    renderFullStackGrid(saved);
-    renderFullStackOverrides();
-    studioNav.baseline('loot');
-    toast(LTU().fsResetDone);
+    commitLootSectionBaseline('fullStackDrops', before, saved, applyFullStackInputs, collectFullStackConfig, LTU().fsResetDone);
   };
 
   ['lAcMergeEnabled', 'lAcMergeScrolls', 'lAcMergeBasic', 'lAcDeleteEnabled', 'lAcStrictness', 'lAcUseBalance'].forEach(id => {
@@ -2352,20 +2425,15 @@ function wireLootEvents() {
     });
     if (!res.ok) return;
     const saved = res.data?.antiClutter || payload;
-    lootConfig = { ...(lootConfig || {}), antiClutter: saved };
-    fillAntiClutterInputs(saved);
-    studioNav.baseline('loot');
-    toast(LTU().acSaved);
+    commitLootSectionBaseline('antiClutter', payload, saved, fillAntiClutterInputs, collectAntiClutterConfig, LTU().acSaved);
   };
   $('btnResetAntiClutter').onclick = async () => {
     if (!(await bsConfirm(LTU().acResetConfirm))) return;
+    const before = collectAntiClutterConfig();
     const res = await apiRequest('/api/loot/anticlutter/reset', { method: 'POST' });
     if (!res.ok) return;
     const saved = res.data?.antiClutter || {};
-    lootConfig = { ...(lootConfig || {}), antiClutter: saved };
-    fillAntiClutterInputs(saved);
-    studioNav.baseline('loot');
-    toast(LTU().acResetDone);
+    commitLootSectionBaseline('antiClutter', before, saved, fillAntiClutterInputs, collectAntiClutterConfig, LTU().acResetDone);
   };
 
   renderSmartIdentifyWeights(LOOT_SI_PRESETS.balanced);
@@ -2386,20 +2454,15 @@ function wireLootEvents() {
     });
     if (!res.ok) return;
     const saved = res.data?.smartIdentify || payload;
-    lootConfig = { ...(lootConfig || {}), smartIdentify: saved };
-    fillSmartIdentifyInputs(saved);
-    studioNav.baseline('loot');
-    toast(LTU().siSaved);
+    commitLootSectionBaseline('smartIdentify', payload, saved, fillSmartIdentifyInputs, collectSmartIdentifyConfig, LTU().siSaved);
   };
   $('btnResetSmartId').onclick = async () => {
     if (!(await bsConfirm(LTU().siResetConfirm))) return;
+    const before = collectSmartIdentifyConfig();
     const res = await apiRequest('/api/loot/smartid/reset', { method: 'POST' });
     if (!res.ok) return;
     const saved = res.data?.smartIdentify || {};
-    lootConfig = { ...(lootConfig || {}), smartIdentify: saved };
-    fillSmartIdentifyInputs(saved);
-    studioNav.baseline('loot');
-    toast(LTU().siResetDone);
+    commitLootSectionBaseline('smartIdentify', before, saved, fillSmartIdentifyInputs, collectSmartIdentifyConfig, LTU().siResetDone);
   };
 
   function parseLootDraftNum(raw, allowEmpty = false) {

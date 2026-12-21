@@ -138,10 +138,13 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       if (guest) await js(`document.body.dataset.density='${density}'`);
       assert.equal(graphCount(), count + 1);
       assert(await js("document.querySelector('.tree-tools select').options.length > 1"));
+      await until(`new Set(treePaint.labels).size >= 37 &&
+        Array.from(document.querySelectorAll('.tree-tools optgroup option'))
+          .every(o => treePaint.labels.includes(o.textContent.split(' · ')[0]))`, 'Atlas overview labels in ' + lang);
       const inspectLayout = !guest && width === 1366 && lang === 'ru' && density === 'normal';
       if (inspectLayout) {
         await capture('atlas');
-        const harvest = await js("Array.from(document.querySelectorAll('.tree-tools option')).find(o => o.textContent.startsWith('Harvest')).value");
+        const harvest = await js("Array.from(document.querySelectorAll('.tree-tools option')).find(o => o.textContent.startsWith('Жатва')).value");
         await setVal('.tree-tools select', harvest, 'change');
         await until("treePaint.labels.includes('Жатва')", 'Harvest cluster label');
         await capture('harvest');

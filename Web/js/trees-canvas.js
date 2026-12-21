@@ -142,6 +142,23 @@ const mountTrees = (() => {
     [/crit|physical|impale|bleed/i, 'physical']
   ];
   const mechanics = [
+    [/anarchy|rogue exile/i, 'physical', 'Rogue Exiles', 'Изгнанники'],
+    [/bestiary|einhar/i, 'life', 'Bestiary', 'Бестиарий'],
+    [/beyond/i, 'fire', 'Beyond', 'Иномирье'],
+    [/ultimatum/i, 'ritual', 'Ultimatum', 'Ультиматум'],
+    [/labyrinth/i, 'maps', 'Labyrinth', 'Лабиринт'],
+    [/synthesis/i, 'mana', 'Synthesis', 'Синтез'],
+    [/torment/i, 'harvest', 'Torment', 'Мучения'],
+    [/vaal/i, 'blood', 'Vaal', 'Ваал'],
+    [/kalguur|settlers/i, 'maps', 'Kalguur', 'Калгуур'],
+    [/memory/i, 'mastery', 'Memories', 'Воспоминания'],
+    [/mercenar/i, 'steel', 'Mercenaries', 'Наёмники'],
+    [/divination/i, 'essence', 'Divination Cards', 'Гадальные карты'],
+    [/elder.?shaper/i, 'boss', 'Elder & Shaper', 'Древний и Создатель'],
+    [/conqueror/i, 'boss', 'Conquerors', 'Завоеватели'],
+    [/item quantity/i, 'maps', 'Item Quantity', 'Количество предметов'],
+    [/monsterdamage/i, 'physical', 'Monster Damage', 'Урон монстров'],
+    [/monsterlife/i, 'life', 'Monster Life', 'Жизнь монстров'],
     [/harvest|lifeforce|sacred grove/i, 'harvest', 'Harvest', 'Жатва'],
     [/breach/i, 'breach', 'Breach', 'Разлом'], [/abyss/i, 'abyss', 'Abyss', 'Бездна'],
     [/essence/i, 'essence', 'Essence', 'Сущности'], [/legion/i, 'legion', 'Legion', 'Легион'],
@@ -151,8 +168,8 @@ const mountTrees = (() => {
     [/betrayal|syndicate/i, 'betrayal', 'Betrayal', 'Предательство'],
     [/incursion|alva/i, 'incursion', 'Incursion', 'Вторжение'],
     [/tangle|eater of worlds/i, 'eater', 'Eater of Worlds', 'Пожиратель миров'],
-    [/cleansingfire|searing exarch/i, 'exarch', 'Searing Exarch', 'Пламенный экзарх'],
-    [/maven/i, 'boss', 'Maven', 'Мейвен'], [/pinnacle|eldershaper|conqueror|^boss$/i, 'boss', 'Bosses', 'Боссы'],
+    [/cleansing.?fire|searing exarch/i, 'exarch', 'Searing Exarch', 'Пламенный экзарх'],
+    [/maven/i, 'boss', 'Maven', 'Мейвен'], [/pinnacle|^boss$/i, 'boss', 'Bosses', 'Боссы'],
     [/kirac/i, 'maps', 'Kirac', 'Кирак'], [/scarab/i, 'maps', 'Scarabs', 'Скарабеи'],
     [/shrine|domination/i, 'steel', 'Shrines', 'Святилища'], [/strongbox/i, 'steel', 'Strongboxes', 'Ларцы'],
     [/map tier|map drop|maps found/i, 'maps', 'Maps', 'Карты']
@@ -169,36 +186,44 @@ const mountTrees = (() => {
 
   function atlasClusters(data, nodes, groups, branches) {
     const clusters = [];
-    const types = new Map(data.atlasGroups.map(i => [i.key, i.name]));
+    const types = new Map(data.atlasGroups.map(g => [g.key, g.id || g.name]));
     const byGroup = new Map();
     for (const n of nodes) {
       if (!byGroup.has(n.groupId)) byGroup.set(n.groupId, []);
       byGroup.get(n.groupId).push(n);
     }
+    const byRule = new Map();
     for (const [groupId, members] of byGroup) {
-      const group = types.get(members[0].atlasGroup);
-      const mechanic = group && classify(mechanics, group);
+      // Single travel nodes and the start are not mechanic clusters.
+      if (members.length < 2 || members.some(n => n.kind === 'classStart')) continue;
+      const type = types.get(members.find(n => n.atlasGroup != null)?.atlasGroup);
       const votes = new Map();
       for (const n of members) {
-        if (group) n.branch = group;
-        const rule = mechanic || classify(mechanics, n.name) || classify(mechanics, statIds(n));
-        if (!rule) continue;
-        n.tone = rule[1];
-        votes.set(rule, (votes.get(rule) || 0) + 1);
+        const hint = classify(mechanics, (n.id || '').replaceAll('_', ' ')) ||
+          classify(mechanics, n.name) || classify(mechanics, statIds(n));
+        if (hint) votes.set(hint, (votes.get(hint) || 0) + (n.kind === 'keystone' ? 3 : 1));
       }
-      const winner = [...votes].sort((a,b) => b[1] - a[1])[0];
-      if (!winner || winner[1] < 3 || winner[1] <= members.length/2) continue;
+      const rule = (type && classify(mechanics, type)) || [...votes].sort((a,b) => b[1] - a[1])[0]?.[0];
+      if (!rule) continue;
+      for (const n of members) n.tone = rule[1];
       const { x, y } = groups.get(groupId);
       const radius = Math.max(...members.map(n => Math.hypot(n.x-x, n.y-y))) + 90;
-      clusters.push({ x, y, radius, rule: winner[0], count: members.length });
+      const cluster = { x, y, radius, rule, members, groupId };
+      clusters.push(cluster);
+      if (!byRule.has(rule)) byRule.set(rule, []);
+      byRule.get(rule).push(cluster);
     }
-    for (const { key, name } of data.atlasGroups) {
-      const entries = [...byGroup].filter(([, members]) => members[0].atlasGroup === key);
-      entries.forEach(([groupId, members], i) => branches.push({ type: 'atlasGroups', key, groupId,
-        name: entries.length > 1 ? name + ' · ' + (i+1) : name, box: bounds(members) }));
+    for (const entries of byRule.values()) {
+      entries.sort((a,b) => b.members.length - a.members.length);
+      entries.forEach((c, i) => {
+        c.rank = i;
+        branches.push({ type: 'atlasGroups', cluster: c, groupId: c.groupId,
+          suffix: entries.length > 1 ? ' · ' + (i+1) : '', box: bounds(c.members) });
+      });
     }
-    return clusters;
+    return clusters.sort((a,b) => a.rank - b.rank || b.members.length - a.members.length);
   }
+
 
   // Translate whole branches together with their orbit centers. The two largest occupy the upper row.
   function layoutBreach(data, nodes, groups, branches) {
@@ -490,32 +515,99 @@ const mountTrees = (() => {
       }
       ctx.textBaseline = 'alphabetic';
     }
-    function atlasBackdrop() {
-      const z = camera.z, labels = [];
+    // Bucket obstacles by screen row so each candidate checks only nearby nodes and labels.
+    function atlasLabels() {
+      const z = camera.z, labels = [], rows = new Map();
+      const sx = n => width/2 + (n.x-camera.x)*z;
+      const sy = n => height/2 + (n.y-camera.y)*z;
+      const reserve = (x, y, w, h) => {
+        const box = { x, y, w, h };
+        for (let i = Math.floor((y-h-8)/20); i <= Math.floor((y+h+8)/20); i++) {
+          if (!rows.has(i)) rows.set(i, []);
+          rows.get(i).push(box);
+        }
+      };
+      for (const n of graph.nodes) {
+        const r = radius(n) + (changed.has(n) || n === selected ? 7 : 2);
+        if (sx(n) < -r || sx(n) > width+r || sy(n) < -r || sy(n) > height+r) continue;
+        reserve(sx(n), sy(n), r, r);
+      }
+      for (const control of canvas.parentElement.querySelectorAll('.tree-key,.tree-zoom,.tree-build')) {
+        const w = control.offsetWidth/2, h = control.offsetHeight/2;
+        if (w && h) reserve(control.offsetLeft+w, control.offsetTop+h, w+4, h+4);
+      }
+      ctx.font = '600 ' + Math.min(14, Math.max(11, 65*z)) + 'px system-ui';
+      const seen = new Map(), pending = new Map();
+      for (const c of graph.clusters) {
+        const x = sx(c), y = sy(c), r = c.radius*z;
+        if (x < -r || x > width+r || y < -r || y > height+r) continue;
+        const accent = semantic ? tint(c.rule[1]) : pale;
+        if (semantic) glow(x, y, r, accent, matches ? .045 : .15);
+        if (matches && !c.members.some(n => matches.has(n))) continue;
+        const half = ctx.measureText(c.name).width/2 + 4;
+        // Coalesce repeated names in dense overview regions. Zooming separates them.
+        const peers = seen.get(c.rule) || [];
+        if (peers.some(p => Math.hypot(p.x-x,p.y-y) < Math.max(68, half*2))) continue;
+        const place = (cx, cy) => {
+          if (cx < half || cx > width-half || cy < 10 || cy > height-10) return false;
+          if (rows.get(Math.floor(cy/20))?.some(b => Math.abs(cx-b.x) < half+b.w && Math.abs(cy-b.y) < 8+b.h)) return false;
+          reserve(cx, cy, half+2, 11);
+          peers.push({x,y});
+          seen.set(c.rule, peers);
+          labels.push({ x, y, cx, cy, half, name: c.name, accent });
+          return true;
+        };
+        if (place(x,y)) continue;
+        // Try the gaps inside the wheel first, then positions just outside the rim.
+        for (let d = 12; d <= Math.max(r+30, peers.length ? 42 : 78); d += 6) {
+          if (place(x,y-d) || place(x,y+d) || place(x-half-d,y) || place(x+half+d,y) ||
+              place(x-half*.7,y-d) || place(x+half*.7,y-d) ||
+              place(x-half*.7,y+d) || place(x+half*.7,y+d)) break;
+        }
+        if (!seen.has(c.rule)) {
+          // Prefer an outer occurrence for a callout if the inner spokes are crowded.
+          const prev = pending.get(c.rule);
+          if (!prev || Math.abs(x-width/2) > Math.abs(prev.x-width/2))
+            pending.set(c.rule, { x, y, half, place });
+        }
+      }
+      for (const [rule, { x, y, half, place }] of pending) {
+        if (seen.has(rule)) continue;
+        const dir = x < width/2 ? -1 : 1;
+        // Route the nearest available caption out into the margins of the overview.
+        for (let dx = 0; dx < Math.min(420, width/2); dx += 12) {
+          const cx = x + dir*(dx+half);
+          if (place(cx,y)) break;
+          for (let dy = 20; dy <= Math.min(120, dx+40); dy += 20) {
+            if (place(cx,y-dy) || place(cx,y+dy)) break;
+          }
+          if (seen.has(rule)) break;
+        }
+      }
+      return labels;
+    }
+    function drawAtlasLabels(labels) {
+      ctx.save();
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = '600 ' + Math.min(14, Math.max(10, 60*z)) + 'px system-ui';
-      for (const cluster of graph.clusters) {
-        const x = width/2 + (cluster.x-camera.x)*z, y = height/2 + (cluster.y-camera.y)*z;
-        const r = cluster.radius*z;
-        if (x < -r || x > width+r || y < -r || y > height+r) continue;
-        const [, key, en, ru] = cluster.rule;
-        const accent = tint(key);
-        glow(x, y, r, accent, matches ? .045 : .15);
-        if (matches || z < .1 || cluster.count < 4) continue;
-        const name = lang === 'ru' ? ru : en, half = ctx.measureText(name).width/2 + 4;
-        if (half > r || labels.some(l => Math.abs(x-l.x) < half+l.half && Math.abs(y-l.y) < 20)) continue;
-        if (graph.nodes.some(n => {
-          const reach = radius(n) + (changed.has(n) ? 8 : 3);
-          return Math.abs(n.x-cluster.x)*z < half+reach && Math.abs(n.y-cluster.y)*z < 9+reach;
-        })) continue;
-        labels.push({ x, y, half });
-        ctx.fillStyle = accent;
-        ctx.globalAlpha = .72;
-        ctx.fillText(name, x, y);
-        ctx.globalAlpha = 1;
+      ctx.lineWidth = 1;
+      ctx.globalAlpha = .46;
+      for (const { x, y, cx, cy, half, accent } of labels) {
+        if (cx === x && cy === y) continue;
+        ctx.strokeStyle = accent;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(Math.max(cx-half, Math.min(cx+half, x)), cy);
+        ctx.stroke();
       }
-      ctx.textBaseline = 'alphabetic';
+      ctx.globalAlpha = 1;
+      for (const { cx, cy, half, name, accent } of labels) {
+        ctx.fillStyle = ink;
+        ctx.fillRect(cx-half, cy-8, 2*half, 16);
+        ctx.fillStyle = accent;
+        ctx.fillText(name, cx, cy);
+      }
+      ctx.restore();
     }
     function draw(time) {
       frame = 0;
@@ -528,8 +620,8 @@ const mountTrees = (() => {
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
       ctx.clearRect(0, 0, width, height);
-      if (graph.clusters.length && semantic) atlasBackdrop();
-      else if (!graph.clusters.length) islands();
+      const labels = graph.clusters.length ? atlasLabels() : null;
+      if (!labels) islands();
       ctx.save();
       ctx.translate(width/2, height/2);
       ctx.scale(camera.z, camera.z);
@@ -554,6 +646,7 @@ const mountTrees = (() => {
         ctx.stroke();
       }
       ctx.restore();
+      if (labels) drawAtlasLabels(labels);
       for (const n of graph.nodes) if (n !== selected && n !== hovered) node(n);
       if (selected) node(selected);
       if (hovered && hovered !== selected) node(hovered);
@@ -902,9 +995,10 @@ const mountTrees = (() => {
       panel.hidden = false;
       panel.innerHTML = `<summary><strong>${admin ? t.breachSettings : t.breach}</strong>
         ${chips.map(c => `<span>${escape(c)}</span>`).join('')}</summary>
-        <div class="breach-content"><p>${t.breachNote}</p><p>${t.powerNote} ${t.limits} · Lucky ${limits.luckyRolls}
+        <div class="breach-content"><p>${t.breachNote}</p><p>${t.powerNote}</p>
+          <details><summary>${t.limits}</summary><p>Lucky ${limits.luckyRolls}
         · Divine ${limits.divineRolls} · ${t.chances} ${limits.mutationChance*100}% / ${limits.mutatedCurrency*100}%
-        · ${t.sockets} ${limits.luckySockets} · ilvl ${limits.itemLevel}</p></div>`;
+        · ${t.sockets} ${limits.luckySockets} · ilvl ${limits.itemLevel}</p></details></div>`;
       admin?.settings(panel.lastElementChild, config.breach, breachBranches, fields, refresh);
     }
 
@@ -1005,6 +1099,15 @@ const mountTrees = (() => {
         if (!res.ok || !res.data?.ok) return failure();
         ({ config, vanilla, formatted, breach: breachData } = res.data);
         graph = g;
+        if (key === 'atlas') {
+          for (const b of graph.branches) {
+            const c = b.cluster;
+            c.name = c.rule[lang === 'ru' ? 3 : 2];
+            b.name = c.name + b.suffix;
+            for (const n of c.members) n.branch = c.name;
+          }
+          graph.branches.sort((a,b) => a.name.localeCompare(b.name, lang, { numeric: true }));
+        }
         if (key === 'breach') {
           for (const b of graph.branches) b.name = t.branchNames[b.key];
           for (const n of graph.nodes) n.branch = t.branchNames[n.breachBranch];

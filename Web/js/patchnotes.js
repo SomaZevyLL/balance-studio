@@ -25,7 +25,7 @@ const patchI18N = {
     download: 'Скачать',
     matched: 'Найдено',
     searchPh: 'Поиск по предмету, камню или параметру…',
-    emptyTitle: 'Базовый баланс LocalExile',
+    emptyTitle: 'Сервер использует базовые правила',
     emptySub: 'Отличий от стандартных параметров сервера сейчас нет. Все предметы, камни, дроп и лиговые механики работают по базовым правилам.',
     sumChanges: 'правок',
     sumBuffs: 'баффов',
@@ -61,7 +61,7 @@ const patchI18N = {
     download: 'Download',
     matched: 'Matched',
     searchPh: 'Search item, gem or parameter…',
-    emptyTitle: 'Default LocalExile Balance',
+    emptyTitle: 'The server uses default rules',
     emptySub: 'There are currently no active overrides compared with default server settings. Items, gems, drops and mechanics run at vanilla baseline.',
     sumChanges: 'changes',
     sumBuffs: 'buffs',
@@ -448,7 +448,7 @@ const patchNotes = (() => {
     }
   }
 
-  async function mount(root, language, guest, notify, request = apiRequest, snapshot = null, signal) {
+  async function mount(root, language, guest, notify, request = apiRequest, snapshot = null, signal, shortcuts = []) {
     const t = patchI18N[language] || patchI18N.ru;
     const endpoint = url(guest, language);
     const toast = (msg, tone) => {
@@ -478,7 +478,8 @@ const patchNotes = (() => {
         ? ''
         : `<button type="button" class="btn pn-refresh-btn" data-refresh title="${escape(t.refresh)}" aria-label="${escape(t.refresh)}"><span aria-hidden="true">↻</span> <span>${escape(t.refresh)}</span></button>`;
 
-      const exportHtml = `
+      const empty = guest && !doc.sections.some(section => section.entries?.length);
+      const exportHtml = empty ? '' : `
         <div class="pn-export-wrap">
           <button type="button" class="btn primary pn-export-btn" data-export-toggle aria-expanded="false">${escape(t.exportBtn)}</button>
           <div class="pn-export-menu hidden">
@@ -490,7 +491,7 @@ const patchNotes = (() => {
 
       const searchIcon = '<svg class="pn-search-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4 4" stroke-linecap="round"/></svg>';
 
-      const workspaceHtml = doc.sections.length === 0
+      const workspaceHtml = empty || doc.sections.length === 0
         ? `<div class="pn-empty-box"><h3>${escape(t.emptyTitle)}</h3><p>${escape(doc.empty || t.emptySub)}</p></div>`
         : `<div class="pn-toolbar">
             <div class="pn-search-wrap">
@@ -515,7 +516,7 @@ const patchNotes = (() => {
         <div class="pn-hero">
           <div class="pn-hero-main">
             <h1 class="pn-hero-title">${escape(doc.title)}</h1>
-            ${summaryLine(doc, t)}
+            ${empty ? '' : summaryLine(doc, t)}
           </div>
           <div class="pn-hero-actions">${exportHtml}${refreshBtnHtml}</div>
         </div>
@@ -561,9 +562,22 @@ const patchNotes = (() => {
         };
       });
       if (!snapshot && page.querySelector('[data-refresh]')) {
-        page.querySelector('[data-refresh]').onclick = request.refresh || (() => mount(root, language, guest, notify, request, null, signal));
+        page.querySelector('[data-refresh]').onclick = request.refresh || (() => mount(root, language, guest, notify, request, null, signal, shortcuts));
       }
 
+      if (empty) {
+        const actions = document.createElement('div');
+        actions.className = 'bs-page-actions';
+        for (const { label, open } of shortcuts) {
+          const button = document.createElement('button');
+          button.className = 'btn';
+          button.textContent = label;
+          button.onclick = open;
+          actions.append(button);
+        }
+        page.querySelector('.pn-empty-box').append(actions);
+        return;
+      }
       if (doc.sections.length === 0) return;
 
       let activeKind = '';
@@ -768,7 +782,7 @@ const patchNotes = (() => {
       const retry = document.createElement('button');
       retry.className = 'btn';
       retry.textContent = t.refresh;
-      retry.onclick = () => mount(root, language, guest, notify, request, null, signal);
+      retry.onclick = () => mount(root, language, guest, notify, request, null, signal, shortcuts);
       page.append(retry);
     }
   }

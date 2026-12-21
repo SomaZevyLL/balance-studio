@@ -1,5 +1,7 @@
 .ib { display:grid; grid-template-columns:minmax(225px,23fr) minmax(460px,45fr) minmax(315px,32fr); gap:12px; font-size:13px; }
-.ib .card { display:flex; flex-direction:column; gap:10px; min-width:0; height:clamp(555px,calc(100vh - 170px),1050px); overflow:auto; box-shadow:var(--shadow-card); }
+.ib .card { display:flex; flex-direction:column; gap:10px; min-width:0; height:clamp(440px,calc(100dvh - var(--bs-hdr-h) - 175px),1050px); overflow:auto; box-shadow:var(--shadow-card); }
+.ib [data-import][hidden] { display:none; }
+.ib-delivery { display:grid; gap:8px; border-top:1px solid var(--border); padding-top:12px; margin-top:4px; }
 .ib .card > * { flex-shrink:0; }
 .ib h3 { margin:0; font-size:16px; color:var(--accent); }
 .ib small { display:block; color:var(--muted); font-size:12px; margin-top:3px; }

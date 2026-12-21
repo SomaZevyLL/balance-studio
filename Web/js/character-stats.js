@@ -15,43 +15,43 @@ function csFormatPlaytime(seconds, language) {
 }
 
 function csCurrGlyph(tint) {
-  return `<svg viewBox="0 0 24 24" fill="none" stroke="${tint}" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.2" fill="${tint}18"/><circle cx="12" cy="12" r="4.2"/><path d="M12 3.8v2.4M12 17.8v2.4M3.8 12h2.4M17.8 12h2.4"/></svg>`;
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="${tint}" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.2" fill="${tint}" fill-opacity=".094"/><circle cx="12" cy="12" r="4.2"/><path d="M12 3.8v2.4M12 17.8v2.4M3.8 12h2.4M17.8 12h2.4"/></svg>`;
 }
 
 const CS_CURRENCIES = [
-  ['Mirror of Kalandra', 'Зеркало Каландры', 'mirror', '#f3cf68'],
-  ['Divine Orb', 'Божественная сфера', 'rare', '#f0ca75'],
-  ['Exalted Orb', 'Сфера возвышения', 'rare', '#dfa550'],
-  ['Chaos Orb', 'Сфера хаоса', 'rare', '#d4a657'],
-  ['Sacred Orb', 'Священная сфера', 'mid', '#e5ba73'],
-  ['Veiled Orb', 'Завуалированная сфера', 'mid', '#b794f4'],
-  ['Fracturing Orb', 'Сфера раскола', 'mid', '#79c0ff'],
-  ['Orb of Dominance', 'Сфера господства', 'mid', '#7ee787'],
-  ["Awakener's Orb", 'Сфера Пробудителя', 'mid', '#ffa657'],
-  ['Orb of Annulment', 'Сфера отмены', 'mid', '#c9d1d9'],
-  ['Ancient Orb', 'Древняя сфера', 'mid', '#9bb4d4'],
-  ["Harbinger's Orb", 'Сфера Предвестника', 'mid', '#79c0ff'],
-  ['Mirror Shard', 'Осколок зеркала', 'mirror', '#f3cf68'],
-  ['Regal Orb', 'Сфера царей', 'common', '#d8b065'],
-  ['Orb of Alchemy', 'Сфера алхимии', 'common', '#d6b267'],
-  ['Vaal Orb', 'Сфера ваал', 'common', '#ef7b7b'],
-  ['Orb of Scouring', 'Сфера очищения', 'common', '#b5bec9'],
-  ['Orb of Regret', 'Сфера раскаяния', 'common', '#9cb8d4'],
-  ['Blessed Orb', 'Благодатная сфера', 'common', '#d4b886'],
-  ["Gemcutter's Prism", 'Призма камнереза', 'common', '#8fd189'],
-  ['Orb of Fusing', 'Сфера соединения', 'common', '#c4bdb2'],
-  ["Jeweller's Orb", 'Сфера златокузнеца', 'common', '#b5b8c2'],
-  ['Chromatic Orb', 'Цветная сфера', 'common', '#8cc2e8'],
-  ['Orb of Chance', 'Сфера удачи', 'common', '#c4a678'],
-  ['Orb of Alteration', 'Сфера перемен', 'common', '#8faedb'],
-  ['Orb of Augmentation', 'Сфера усиления', 'common', '#7ca0cc'],
-  ['Orb of Transmutation', 'Сфера превращения', 'common', '#759ec7'],
-  ["Cartographer's Chisel", 'Резец картографа', 'common', '#a6aeb8'],
-  ["Glassblower's Bauble", 'Стекольная масса', 'common', '#9ec9cc'],
-  ["Blacksmith's Whetstone", 'Точильный камень', 'common', '#969da8'],
-  ["Armourer's Scrap", 'Деталь доспеха', 'common', '#9096a0'],
-  ['Scroll of Wisdom', 'Свиток мудрости', 'common', '#c2b086'],
-  ['Portal Scroll', 'Свиток портала', 'common', '#82b6d9'],
+  ['Mirror of Kalandra', 'Зеркало Каландры', 'mirror', 'var(--poe-gold)'],
+  ['Divine Orb', 'Божественная сфера', 'rare', 'var(--poe-gold)'],
+  ['Exalted Orb', 'Сфера возвышения', 'rare', 'var(--accent)'],
+  ['Chaos Orb', 'Сфера хаоса', 'rare', 'var(--accent)'],
+  ['Sacred Orb', 'Священная сфера', 'mid', 'var(--accent-hi)'],
+  ['Veiled Orb', 'Завуалированная сфера', 'mid', 'var(--poe-abyss)'],
+  ['Fracturing Orb', 'Сфера раскола', 'mid', 'var(--info)'],
+  ['Orb of Dominance', 'Сфера господства', 'mid', 'var(--ok-hi)'],
+  ["Awakener's Orb", 'Сфера Пробудителя', 'mid', 'var(--poe-unique)'],
+  ['Orb of Annulment', 'Сфера отмены', 'mid', 'var(--white)'],
+  ['Ancient Orb', 'Древняя сфера', 'mid', 'var(--int)'],
+  ["Harbinger's Orb", 'Сфера Предвестника', 'mid', 'var(--info)'],
+  ['Mirror Shard', 'Осколок зеркала', 'mirror', 'var(--poe-gold)'],
+  ['Regal Orb', 'Сфера царей', 'common', 'var(--accent)'],
+  ['Orb of Alchemy', 'Сфера алхимии', 'common', 'var(--accent-hi)'],
+  ['Vaal Orb', 'Сфера ваал', 'common', 'var(--danger-hi)'],
+  ['Orb of Scouring', 'Сфера очищения', 'common', 'var(--text-secondary)'],
+  ['Orb of Regret', 'Сфера раскаяния', 'common', 'var(--int)'],
+  ['Blessed Orb', 'Благодатная сфера', 'common', 'var(--poe-currency)'],
+  ["Gemcutter's Prism", 'Призма камнереза', 'common', 'var(--ok-hi)'],
+  ['Orb of Fusing', 'Сфера соединения', 'common', 'var(--poe-currency)'],
+  ["Jeweller's Orb", 'Сфера златокузнеца', 'common', 'var(--text-secondary)'],
+  ['Chromatic Orb', 'Цветная сфера', 'common', 'var(--info)'],
+  ['Orb of Chance', 'Сфера удачи', 'common', 'var(--poe-currency)'],
+  ['Orb of Alteration', 'Сфера перемен', 'common', 'var(--int)'],
+  ['Orb of Augmentation', 'Сфера усиления', 'common', 'var(--int)'],
+  ['Orb of Transmutation', 'Сфера превращения', 'common', 'var(--int)'],
+  ["Cartographer's Chisel", 'Резец картографа', 'common', 'var(--muted)'],
+  ["Glassblower's Bauble", 'Стекольная масса', 'common', 'var(--poe-gem)'],
+  ["Blacksmith's Whetstone", 'Точильный камень', 'common', 'var(--muted)'],
+  ["Armourer's Scrap", 'Деталь доспеха', 'common', 'var(--text-dim)'],
+  ['Scroll of Wisdom', 'Свиток мудрости', 'common', 'var(--poe-currency)'],
+  ['Portal Scroll', 'Свиток портала', 'common', 'var(--info)'],
 ];
 
 const CS_CORE_CURRENCIES = [
@@ -84,7 +84,7 @@ function characterStatsHtml(stats, language, escape, opts) {
       main: ru ? (m?.ru || key) : key,
       sub: ru && m?.ru && m.ru !== key ? key : '',
       tier: m?.tier || 'common',
-      tint: m?.tint || '#9fb0c8',
+      tint: m?.tint || 'var(--muted)',
       order: m?.order ?? 999,
     };
   };
@@ -183,14 +183,14 @@ function characterStatsHtml(stats, language, escape, opts) {
 
   // Kills by type: PoE rarity colors + stacked distribution bar
   const killDefs = [
-    ['normal', tr('Обычные', 'Normal'), 'kill-normal', '#c8cdd6'],
-    ['magic', tr('Магические', 'Magic'), 'kill-magic', '#79a8ff'],
-    ['rare', tr('Редкие', 'Rare'), 'kill-rare', '#f0d16b'],
-    ['unique', tr('Уникальные', 'Unique'), 'kill-unique', '#df7c38'],
-    ['map_boss', tr('Боссы зон и карт', 'Area & map bosses'), 'kill-boss', '#e6a03c'],
-    ['league_boss', tr('Боссы лиг', 'League bosses'), 'kill-league', '#b984f5'],
-    ['pinnacle', tr('Вершинные', 'Pinnacle'), 'kill-pinnacle', '#ff8070'],
-    ['uber', tr('Убер', 'Uber'), 'kill-uber', '#ff4d4d'],
+    ['normal', tr('Обычные', 'Normal'), 'kill-normal', 'var(--poe-normal)'],
+    ['magic', tr('Магические', 'Magic'), 'kill-magic', 'var(--info)'],
+    ['rare', tr('Редкие', 'Rare'), 'kill-rare', 'var(--poe-rare)'],
+    ['unique', tr('Уникальные', 'Unique'), 'kill-unique', 'var(--poe-unique)'],
+    ['map_boss', tr('Боссы зон и карт', 'Area & map bosses'), 'kill-boss', 'var(--accent)'],
+    ['league_boss', tr('Боссы лиг', 'League bosses'), 'kill-league', 'var(--poe-abyss)'],
+    ['pinnacle', tr('Вершинные', 'Pinnacle'), 'kill-pinnacle', 'var(--danger-hi)'],
+    ['uber', tr('Убер', 'Uber'), 'kill-uber', 'var(--danger)'],
   ];
   const ktTotal = Math.max(0, killDefs.reduce((acc, [k]) => acc + Number((s.killTypes || {})[k] || 0), 0));
   const killBarHtml = ktTotal > 0
@@ -217,7 +217,7 @@ function characterStatsHtml(stats, language, escape, opts) {
   const rarestName = String(s.rarest || '').trim();
   const rarestIcon = stats.rarestIcon && /^data:image\/png;base64,[a-z0-9+/=]+$/i.test(stats.rarestIcon)
     ? `<img class="cs-rarest-img" src="${stats.rarestIcon}" alt="">`
-    : `<span class="cs-rarest-svg"><svg viewBox="0 0 24 24" fill="none" stroke="#e89a4d" stroke-width="1.6"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg></span>`;
+    : `<span class="cs-rarest-svg"><svg viewBox="0 0 24 24" fill="none" stroke="var(--poe-unique)" stroke-width="1.6"><path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/></svg></span>`;
   const rarestCard = `<div class="cs-rarest-card ${rarestName ? 'has-rarest' : ''}">
     <div class="cs-rarest-left">
       <div class="cs-rarest-frame">${rarestIcon}</div>
@@ -232,7 +232,7 @@ function characterStatsHtml(stats, language, escape, opts) {
     </div>
   </div>`;
   const uniqTierDefs = [
-    ['T0', '#f3cf68'], ['T1', '#e89a4d'], ['T2', '#79c0ff'], ['T3+', '#9fb0c8'], ['?', '#6e7b8f'],
+    ['T0', 'var(--poe-gold)'], ['T1', 'var(--poe-unique)'], ['T2', 'var(--info)'], ['T3+', 'var(--muted)'], ['?', 'var(--text-dim)'],
   ];
   const uniqGridHtml = `<div class="cs-tier-grid">${uniqTierDefs.map(([tier, col]) => {
     const cnt = Number((s.uniques || {})[tier] || 0);
@@ -593,7 +593,7 @@ function bsCharacterModalHtml(opts) {
     <div class="portal-card">
       <div class="portal-card-hdr">
         <div class="portal-card-title">${escape(tr('Дерево пассивных умений и Атлас', 'Passive Tree & Atlas'))}</div>
-        <span class="badge">${escape(tr(`Узлов: ${ps.allocatedCount || 0} · Кластер: ${ps.clusterCount || 0} · Мастери: ${ps.masteryCount || 0}`, `Nodes: ${ps.allocatedCount || 0} · Cluster: ${ps.clusterCount || 0} · Mastery: ${ps.masteryCount || 0}`))}</span>
+        <span class="badge">${escape(tr(`Узлов: ${ps.allocatedCount || 0} · Кластер: ${ps.clusterCount || 0} · Мастерства: ${ps.masteryCount || 0}`, `Nodes: ${ps.allocatedCount || 0} · Cluster: ${ps.clusterCount || 0} · Masteries: ${ps.masteryCount || 0}`))}</span>
       </div>
       <div style="display:flex;flex-direction:column;gap:10px">
         ${(ps.ascendancyNodeNames || []).length ? `<div><div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">${escape(tr('Восхождение', 'Ascendancy'))}: ${escape(ps.ascendancyName || '')}</div><div class="ld-passive-pills">${ps.ascendancyNodeNames.map(n => `<span class="ld-passive-pill asc">${escape(n)}</span>`).join('')}</div></div>` : ''}

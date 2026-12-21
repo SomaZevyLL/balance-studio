@@ -15,6 +15,7 @@ const AFF_I18N = {
     "enableWarlock": "Включить Warlock of the Mists",
     "allowFreeClassSwitch": "Свободная смена между включёнными ветками у наставников",
     "fixOathOfTheMajiBootsSpeed": "Фикс Oath of the Maji (+30% скорости бега при 0 камней в сапогах)",
+    "roomWeights": "Веса полян Дикого леса",
     "roomWeightPrimalist": "Вес поляны Охотницы (0–1000)",
     "roomWeightWarden": "Вес поляны Хранителя (0–1000)",
     "roomWeightWarlock": "Вес поляны Нарушителя Клятв (0–1000)",
@@ -25,7 +26,7 @@ const AFF_I18N = {
     "wardenDesc": "Настойки, Barkskin, Oath of the Maji · Хранитель Своей Чащи.",
     "warlockDesc": "Pacify, Penance Mark, Affliction, Ravenous, Dark Effigy, магия крови · Нарушитель Клятв.",
     "dntNote": "Примечание: клиентские узлы [DNT - UNUSED] Barkskin3 (62286) и [DNT - UNUSED] BloodSpells1 (41200) являются заглушками без игрового эффекта — не тратьте на них очко восхождения.",
-    "title": "Реликвии Affliction и восхождения леса",
+    "title": "Дикий лес и чармы",
     "save": "Сохранить",
     "reset": "Сбросить",
     "refresh": "Обновить",
@@ -71,6 +72,7 @@ const AFF_I18N = {
     "enableWarlock": "Enable Warlock of the Mists",
     "allowFreeClassSwitch": "Free switching between enabled classes at forest mentors",
     "fixOathOfTheMajiBootsSpeed": "Fix Oath of the Maji (+30% movement speed with 0 gems in boots)",
+    "roomWeights": "Wildwood clearing weights",
     "roomWeightPrimalist": "Primalist clearing weight (0-1000)",
     "roomWeightWarden": "Warden clearing weight (0-1000)",
     "roomWeightWarlock": "Warlock clearing weight (0-1000)",
@@ -81,7 +83,7 @@ const AFF_I18N = {
     "wardenDesc": "Tinctures, Barkskin, Oath of the Maji · The Warden of Eaves.",
     "warlockDesc": "Pacify, Penance Mark, Affliction, Ravenous, Dark Effigy, blood magic · The Breaker of Oaths.",
     "dntNote": "Note: client nodes [DNT - UNUSED] Barkskin3 (62286) and [DNT - UNUSED] BloodSpells1 (41200) are placeholders with no gameplay effect — do not spend an ascendancy point on them.",
-    "title": "Affliction Relics & Wildwood Ascendancies",
+    "title": "Wildwood & Charms",
     "save": "Save",
     "reset": "Reset",
     "refresh": "Refresh",
@@ -142,6 +144,14 @@ function readAffliction() {
 }
 
 function updateAfflictionHighlights() {
+  const rooms = ['Primalist', 'Warden', 'Warlock'];
+  const names = lang === 'ru' ? ['Охотница', 'Хранитель', 'Нарушитель Клятв'] : rooms;
+  const weights = rooms.map(key => $('aff-enable' + key).checked
+    ? Math.min(1000, Math.max(0, $('aff-roomWeight' + key).valueAsNumber || 0)) : 0);
+  const total = weights.reduce((sum, w) => sum + w, 0);
+  const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1 });
+  $('affRoomShares').textContent = weights.map((w, i) =>
+    names[i] + ' ' + percent.format(total ? w / total : 0)).join(' · ');
   for (const el of affFields()) {
     const def = AFF_DEFAULTS[el.name];
     let mod = false;

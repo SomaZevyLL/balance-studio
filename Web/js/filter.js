@@ -77,15 +77,18 @@ window.filterStudio=async (host,lang,request,signal)=>{
     }
     const storage='bs.filter.profiles.v2';
     const subKey=document.getElementById('studioHeader')?'bs_admin_subtabs':'bs_portal_subtabs';
-    const fresh=()=>({name:'My filter',config:structuredClone(data.config)});
+    const fresh=()=>({name:t('Мой фильтр','My filter'),config:structuredClone(data.config)});
     let state;
-    try { state=JSON.parse(localStorage.getItem(storage)); } catch {}
+    try { state=JSON.parse(window.bsStorage.get(storage)); } catch {}
     if(!state?.profiles?.[state.index]) state={index:0,profiles:[fresh()]};
+    for(const p of state.profiles){
+      if(!p.customName && ['My filter','Мой фильтр'].includes(p.name))p.name=t('Мой фильтр','My filter');
+    }
     let cfg,rows,focus='',group='currency',query='',tool='',mode='map',act=1,alt=false,drops=[],original='',revision=0,editingName=false;
     const patchGroups=['unique','currency','card','scarab','affliction','awakened','mtx'];
     const selected=new Set(patchGroups);
     const sharedTiers=new Map();
-    const names=['S','A','B','C','D','E+','E-'].map(x=>x+' Tier').concat(['Supplies 1','Supplies 2','Supplies 3','Supplies 4',t('Скрытые','Hidden')]);
+    const names=['S','A','B','C','D','E+','E-'].map(x=>x+' Tier').concat([1,2,3,4].map(n=>t('Запасы ','Supplies ')+n),[t('Скрытые','Hidden')]);
     const groups={
       currency:t('Валюта','Currency'),unique:t('Уники','Uniques'),card:t('Гадальные карты','Divination cards'),
       vendor:t('Рецепты · 6 гнёзд','Vendor recipes · 6 sockets'),gold:t('Золото','Gold'),league:t('Текущая лига','Current league'),
@@ -120,7 +123,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
       if(!root.isConnected||!workspace.isConnected)return;
       const rect=workspace.getBoundingClientRect();
       if(rect.width<=0&&!workspace.offsetParent)return;
-      const pad=document.getElementById('studioHeader')?14:12;
+      const pad=document.getElementById('studioHeader')?14:16;
       const h=Math.max(360,Math.floor(window.innerHeight-rect.top-pad));
       root.style.setProperty('--lf-grid-h',h+'px');
     }
@@ -139,8 +142,8 @@ window.filterStudio=async (host,lang,request,signal)=>{
       window.addEventListener('resize',syncGridHeight);
     }
     function save(){
-      try {localStorage.setItem(storage,JSON.stringify(state));}
-      catch {status.textContent=t('Не удалось сохранить в браузере','Browser storage unavailable');}
+      if(!window.bsStorage.set(storage,JSON.stringify(state)))
+        status.textContent=t('Не удалось сохранить в браузере','Browser storage unavailable');
     }
     function load(i,keepTool=false){
       state.index=i;cfg=draft=profile().config;cfg.balance??=data.config.balance;focus=original='';if(!keepTool)tool='';editingName=false;drops=[];render();
@@ -166,7 +169,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
       renameBtn.title=renameBtn.ariaLabel=t('Переименовать профиль','Rename profile');
       let nameInput=null;
       if(editingName){
-        nameInput=input('text',profile().name,v=>{profile().name=v;choose.selectedOptions[0].text=v;save();},{maxLength:64,placeholder:t('Имя фильтра','Filter name')});
+        nameInput=input('text',profile().name,v=>{profile().name=v;profile().customName=true;choose.selectedOptions[0].text=v;save();},{maxLength:64,placeholder:t('Имя фильтра','Filter name')});
         nameInput.className='lf-rename-input';
         nameInput.onkeydown=e=>{if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();editingName=false;toolbar();}};
       }
@@ -180,7 +183,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
       const actions=row(choose,renameBtn,nameInput,newBtn,dupBtn,delBtn,button(t('Импорт фильтра','Import filter'),patch,'lf-import'),
         indexed(data.themes,cfg.theme,v=>{cfg.theme=v;render();}),
         button(t('Показать код','View code'),()=>call('generate',{},d=>modal(el('pre','',d.text))),'lf-code'),
-        button(t('Скачать .filter','Download .filter'),()=>call('generate',{},d=>download(d.text,(profile().name.trim()||'My filter')+'.filter')),'lf-primary'));
+        button(t('Скачать .filter','Download .filter'),()=>call('generate',{},d=>download(d.text,(profile().name.trim()||t('Мой фильтр','My filter'))+'.filter')),'lf-primary'));
       const toggle=input('checkbox',cfg.balance,v=>{cfg.balance=v;focus='';drops=[];render();});
       toggle.className='bs-toggle lf-weights';
       const counter=el('b','lf-count',String(cfg.balance?data.shiftCount:0));
@@ -188,7 +191,8 @@ window.filterStudio=async (host,lang,request,signal)=>{
       top.replaceChildren(actions,row(el('div','lf-levels',...levels.map((x,i)=>button(x,()=>{cfg.strictness=i;render();},cfg.strictness===i?'lf-active':''))),
         note(hint[cfg.strictness]),label(t('Только временные лучи','Temporary beams only'),input('checkbox',cfg.temporary,v=>{cfg.temporary=v;render();})),
         label(t('Учитывать изменённые веса дропа','Reflect custom drop weights'),toggle)),
-        row(note(t('Только уники, валюта, гадальные карты и скарабеи.','Only uniques, currency, divination cards and scarabs.')),
+        row(note(t('Настройки фильтра хранятся в этом браузере. Сервер не изменится.','Filter profiles are stored in this browser. The server is not changed.')),
+          note(t('Только уники, валюта, гадальные карты и скарабеи.','Only uniques, currency, divination cards and scarabs.')),
           button(t('Сдвиги тиров','Tier shifts'),()=>navigate('balance'),'lf-shifts'),counter));
     }
     function navigate(g,view=''){
@@ -252,10 +256,17 @@ window.filterStudio=async (host,lang,request,signal)=>{
           const id=key(g,i),pick=()=>{focus=id;inspector.scrollTop=0;center();},show=visible(g,i);
           const shifted=list.find(r=>r.tierShifted);
           const isEmpty=list.length===0;
+          const lockedHidden=list.length>0&&list.every(r=>r.auto===11);
+          const visActionBtn=lockedHidden?null:button(show?t('Скрыть','Hide'):t('Показать','Show'),ev=>{ev.stopPropagation();cfg.visibility[id]=!show;save();center();},show?'lf-on':'lf-off');
+          if(visActionBtn){
+            visActionBtn.dataset.visState=String(show);
+            visActionBtn.dataset.visAction=show?'hide':'show';
+            visActionBtn.title=show?t('Сейчас: виден в фильтре — нажмите, чтобы скрыть','Currently visible — click to hide'):t('Сейчас: скрыт фильтром — нажмите, чтобы показать','Currently hidden — click to show');
+          }
           const line=el('div','lf-entry'+(focus===id?' lf-selected':'')+(isEmpty?' lf-entry-empty':''),
-            plate(isEmpty?t('Пустой тир','Empty tier'):(shifted||list[0])?.base||'—',style(g,i),pick,false,isEmpty?'lf-empty-plate':''),
+            plate(isEmpty?t('Пустой тир','Empty tier'):(shifted||list[0])?.base||'—',style(g,i),pick,!show,isEmpty?'lf-empty-plate':''),
             el('strong','',g==='default'?groups.default:names[i],badge(shifted)),note(String(list.length)),
-            list.length&&list.every(r=>r.auto===11)?note(t('Скрыто','Hidden')):button(show?t('Показать','Show'):t('Скрыть','Hide'),ev=>{ev.stopPropagation();cfg.visibility[id]=!show;save();center();},show?'lf-on':'lf-off'));
+            lockedHidden?note(t('Скрыто','Hidden')):visActionBtn);
           line.onclick=pick;body.append(line);entries.push({id,line});
         });
       }
@@ -297,8 +308,15 @@ window.filterStudio=async (host,lang,request,signal)=>{
       const picker=(k,name)=>label(name,row(input('color','#'+s[k].slice(0,3).map(x=>x.toString(16).padStart(2,'0')).join(''),v=>{
         s[k]=[...v.slice(1).match(/../g).map(x=>parseInt(x,16)),s[k][3]];update();
       }),input('range',s[k][3],v=>{s[k][3]=v;update();},{min:0,max:255,title:'Alpha'})));
+      const lockedInspectorHidden=!rule&&list.length>0&&list.every(r=>r.auto===11);
+      const curShow=rule?!!rule.show:visible(g,tier);
+      const inspectorVisNode=lockedInspectorHidden?note(t('Скрыто','Hidden')):rule?select([true,false],curShow,v=>{rule.show=v;save();center();},[t('Виден','Shown'),t('Скрыт','Hidden')]):(()=>{
+        const b=el('span','lf-vis-badge '+(curShow?'is-shown':'is-hidden'),curShow?t('Виден','Shown'):t('Скрыт','Hidden'));
+        b.dataset.inspectorVis=String(curShow);
+        return b;
+      })();
       inspector.replaceChildren(el('h3','',(rule?.name||groups[g])+' · '+names[tier]),preview,
-        row(!rule&&list.length&&list.every(r=>r.auto===11)?note(t('Скрыто','Hidden')):select([true,false],rule?.show??visible(g,tier),v=>{if(rule)rule.show=v;else cfg.visibility[focus]=v;save();center();},[t('Показать','Show'),t('Скрыть','Hide')]),
+        row(inspectorVisNode,
         button(t('Стиль темы','Theme style'),()=>{if(rule)delete rule.style;else delete cfg.looks[focus];render();})),
 
         row(picker('text',t('Текст','Text')),picker('border',t('Рамка','Border')),picker('background',t('Фон','Background')),
@@ -343,7 +361,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
         if(subset.length>count)members.append(button(t('Ещё','More'),()=>{count+=60;showMembers(term);}));
       }
       showMembers();
-      const custom=input('text','',()=>{},{placeholder:'BaseType',maxLength:300});
+      const custom=input('text','',()=>{},{placeholder:t('Тип базы','Base type'),maxLength:300});
       if(g!=='default')inspector.append(row(custom,button('+',()=>{
         const name=custom.value.trim();if(!name)return;
         const existing=rows.filter(r=>r.group===g&&r.base===name);
@@ -492,7 +510,7 @@ window.filterStudio=async (host,lang,request,signal)=>{
           const opts=bool?['True','False']:c.field==='Rarity'?['Normal','Magic','Rare','Unique']:null;
           block.append(row(select(data.fields,c.field,v=>{
             c.field=v;c.op='==';c.value=v==='Rarity'?'Normal':['Corrupted','FracturedItem','SynthesisedItem'].includes(v)?'True':v==='Class'?'Rings':v==='BaseType'?'Chaos Orb':'1';render();
-          }),select(bool||str?['==']:['==','>=','<='],c.op,v=>c.op=v),
+          },data.fields.map(key=>key==='BaseType'?t('Тип базы','Base type'):key)),select(bool||str?['==']:['==','>=','<='],c.op,v=>c.op=v),
           opts?select(opts,c.value,v=>c.value=v):input(str?'text':'number',c.value,v=>c.value=String(v)),
           r.conditions.length>1?button('×',()=>{r.conditions.splice(j,1);render();}):null));
         });

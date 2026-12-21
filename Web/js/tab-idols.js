@@ -59,7 +59,6 @@ function applyLangIdols() {
   $('lblIdolModsTitle').textContent = t.iModsTitle;
   $('hlpIdolCommands').textContent = t.iHlpCmd;
   $('lblIdolGlobalScale').textContent = t.iGlobalScale;
-  $('btnSaveIdolScale').textContent = t.iSaveScale;
   $('idolModSearch').placeholder = t.iModSearchPh;
   $('lblIdolOnlyModified').textContent = t.onlyMod;
   $('lblIdolSideFilter').textContent = t.iSideLbl;
@@ -473,23 +472,24 @@ function wireIdolsEvents() {
   });
 
   ['iSysEnabled','iMapEnabled','iMapMode','iFreeThreshold','iExponent','iUniqueModWeight','iW1x1','iW2Cell','iW3Cell','iW2x2','iUniqueSizeBonus',
-   'iBaseLife','iBaseDmg','iBaseSpd','iBaseExtra','iPerLife','iPerDmg','iPerSpd','iPerExtra','iExtraStat']
+   'iBaseLife','iBaseDmg','iBaseSpd','iBaseExtra','iPerLife','iPerDmg','iPerSpd','iPerExtra','iExtraStat','iGlobalScalePct']
     .forEach(id => {
       const el = $(id);
-      el.addEventListener('input', () => { updateIdolModeVisibility(); renderIdolPreview(); });
-      el.addEventListener('change', () => { updateIdolModeVisibility(); renderIdolPreview(); });
+      el.addEventListener('input', () => { updateIdolModeVisibility(); renderIdolPreview(); studioNav.refresh('idols'); });
+      el.addEventListener('change', () => { updateIdolModeVisibility(); renderIdolPreview(); studioNav.refresh('idols'); });
     });
 
   document.querySelectorAll('[data-exp]').forEach(b => b.onclick = () => {
     $('iExponent').value = b.dataset.exp;
     renderIdolPreview();
+    studioNav.refresh('idols');
   });
   document.querySelectorAll('[data-gscale]').forEach(b => b.onclick = () => {
     $('iGlobalScalePct').value = b.dataset.gscale;
+    studioNav.refresh('idols');
   });
 
   $('btnSaveIdolConfig').onclick = saveIdolConfig;
-  $('btnSaveIdolScale').onclick = saveIdolConfig;
   studioNav.register('idols', { save: saveIdolConfig, discard: discardIdols });
   $('btnResetAllIdols').onclick = async () => {
     if (!(await bsConfirm(lang === 'ru' ? 'Сбросить все настройки Идолов в оригинал?' : 'Reset all Idol settings to vanilla?'))) return;

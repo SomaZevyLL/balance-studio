@@ -10,13 +10,13 @@ const labyrinthMap = (() => {
     const routes = {shortest:tr('Кратчайший путь к Изаро','Shortest path to Izaro'),
       shrines:tr('Тёмные святыни','Darkshrines'), keys:tr('Все ключи и Аргус','All keys and Argus')};
     const icons = {
-      start:['▶','#88d9ff','Вход','Entrance'], boss:['☠','#ff8984','Изаро','Izaro'],
-      Hidden:['♜','#66dc9f','Тёмная святыня','Darkshrine'], Argus:['♞','#ff8984','Аргус','Argus'],
-      GoldKey:['⚿','#ffbe54','Золотой ключ','Golden key'], GoldDoor:['▥','#ffbe54','Золотая дверь','Golden door'],
-      SilverKey:['⚿','#d2daea','Серебряный ключ','Silver key'], SilverDoorReward:['▣','#d2daea','Серебряная дверь и тайник','Silver door and cache'],
-      SecretPassage:['⇄','#59d4dc','Тайный проход','Secret passage'], Trinket:['♢','#ffbe54','Забытый реликварий','Forgotten reliquary'],
-      Gauntlet:['♨','#b4a5ff','Коридор ловушек','Gauntlet'], Puzzle:['✦','#b4a5ff','Головоломка','Puzzle'],
-      Payload:['◈','#b4a5ff','Сопровождение','Escort']
+      start:['▶','var(--info)','Вход','Entrance'], boss:['☠','var(--danger-hi)','Изаро','Izaro'],
+      Hidden:['♜','var(--ok-hi)','Тёмная святыня','Darkshrine'], Argus:['♞','var(--danger-hi)','Аргус','Argus'],
+      GoldKey:['⚿','var(--accent-hi)','Золотой ключ','Golden key'], GoldDoor:['▥','var(--accent-hi)','Золотая дверь','Golden door'],
+      SilverKey:['⚿','var(--text)','Серебряный ключ','Silver key'], SilverDoorReward:['▣','var(--text)','Серебряная дверь и тайник','Silver door and cache'],
+      SecretPassage:['⇄','var(--poe-gem)','Тайный проход','Secret passage'], Trinket:['♢','var(--accent-hi)','Забытый реликварий','Forgotten reliquary'],
+      Gauntlet:['♨','var(--poe-magic)','Коридор ловушек','Gauntlet'], Puzzle:['✦','var(--poe-magic)','Головоломка','Puzzle'],
+      Payload:['◈','var(--poe-magic)','Сопровождение','Escort']
     };
     const mechanics = {ChronoStatues:['Статуи времени','Chrono statues'],ToggleStatues:['Переключаемые статуи','Toggle statues'],
       Portals:['Порталы защитников','Portals'],Gargoyles:['Горгульи','Gargoyles'],Lieutenants:['Лейтенанты','Lieutenants'],
@@ -53,20 +53,21 @@ const labyrinthMap = (() => {
       const line = e => {
         const [x,y]=xy(rooms[e.from]), [u,v]=xy(rooms[e.to]);
         const active = path.some((n,i)=> (n===e.from && path[i+1]===e.to)||(n===e.to && path[i+1]===e.from));
-        const color = e.kind==='gold'?'#ffbe54':e.kind==='secret'?'#59d4dc':active?'#94a8ff':'#434d64';
+        const color = e.kind==='gold'?'var(--accent-hi)':e.kind==='secret'?'var(--poe-gem)':active?'var(--info)':'var(--border-hi)';
         return `<path class="${active?'lm-route':''}" stroke="${color}" stroke-width="${active?5:2.5}" fill="none"
           d="M ${x} ${y} ${e.kind==='secret'?`Q ${(x+u)/2} ${(y+v)/2-45}`:'L'} ${u} ${v}" ${e.kind==='secret'?'stroke-dasharray="7 6"':''}/>`;
       };
       find('.lm-chart').innerHTML=`<svg viewBox="0 0 1070 380" role="group" aria-label="${tiers[tier]}">
-        <path stroke="#354055" stroke-dasharray="4 7" d="M354 18V362M714 18V362"/>
+        <path stroke="var(--border-hi)" stroke-dasharray="4 7" d="M354 18V362M714 18V362"/>
         ${edges.map(line).join('')}${rooms.map(r=>{
-          const list=marks(r), color=r.izaro?'#ff8984':path.includes(r.index)?'#a4b6ff':'#8490a7';
+          const list=marks(r), color=r.izaro?'var(--danger-hi)':path.includes(r.index)?'var(--info)':'var(--muted)';
           return `<g transform="translate(${xy(r)})" tabindex="0" role="button" data-room="${r.index}">
             <title>${r.index+1} · ${safe(r.name)} · ${summary(r)}</title>
-            <circle r="20" stroke="${color}" stroke-width="2.5" fill="${path.includes(r.index)?'#283359':'#151923'}"/>
-            <text y="6" fill="white">${r.index+1}</text>${list.map((k,i)=>`<text x="${(i-(list.length-1)/2)*23}" y="-27" fill="${icons[k][1]}" font-size="23">${icons[k][0]}</text>`).join('')}</g>`;
+            <circle r="20" stroke="${color}" stroke-width="2.5" fill="${path.includes(r.index)?'var(--surface-2)':'var(--surface-1)'}"/>
+            <text y="6" fill="var(--white)">${r.index+1}</text>${list.map((k,i)=>`<text x="${(i-(list.length-1)/2)*23}" y="-27" fill="${icons[k][1]}" font-size="23">${icons[k][0]}</text>`).join('')}</g>`;
         }).join('')}</svg><div>${path.length?path.map(i=>i+1).join(' → '):tr('Путь недоступен','Route unavailable')}</div>`;
-      find('aside').innerHTML=`<small>${tr('Сид','Seed')} ${info.seed} · ${tr('Сброс через','Reset in')} <time></time> UTC</small>
+      find('aside').innerHTML=`<small>${tr('Сброс через','Reset in')} <time></time> UTC</small>
+        <details><summary>${tr('Подробности','Details')}</summary><small>${tr('Сид','Seed')} ${info.seed}</small></details>
         <div class="lm-detail"></div><h3>${label('boss')}</h3>
         ${rooms.filter(r=>r.izaro).map(r=>`<p>${r.izaro} (#${r.index+1}) · ${summary(r)}</p>`).join('')}
         <small>${tr('Финал даёт 1 ключ от сокровищницы плюс бонусы святынь.','Final reward is 1 Treasure Key plus shrine bonuses.')}</small>`;

@@ -7,7 +7,7 @@ const quickSearch = (() => {
     ["uniques", "#uniqueSearch", "Редактор уников", "Unique editor", "Выбрать предмет и изменить его свойства", "Pick an item and edit its modifiers", "уникальные предметы uniques implicit explicit"],
     ["uniques", "#uDrop", "Тиры уников", "Unique tiers", "T0–T6, запрет дропа и синхронизация гадальных карт", "Set T0–T6, Never drop and sync target divination cards", "тиры т0 t1 t2 t3 t4 t5 вес синхронизация целевые карты"],
     ["uniques", "#uReqLvl", "Уровень для экипировки", "Required level", "Изменить требования уникального предмета", "Change the level needed to equip a unique", "требования"],
-    ["idols/idols/iSubScaling", "#iSysEnabled", "Идолы", "Idols", "Включить идолы, дроп и торговлю у Фаустуса", "Enable idols, drops and Faustus trading", "идол атлас"],
+    ["idols/idols/iSubScaling", "#iSysEnabled", "Идолы", "Idols", "Включить идолы, дроп и торговлю у Фаустуса", "Enable idols, drops and Faustus trading", "идол фрекия phrecia idols"],
     ["idols/idols/iSubScaling", "#iMapEnabled", "Сложность карт с идолами", "Idol map scaling", "Настроить влияние размера и числа идолов", "Scale monsters by idol size and count", "скейлинг"],
     ["idols/idols/iSubMods", "#idolModSearch", "Моды идолов", "Idol modifiers", "Найти и изменить свойства идолов", "Find and edit idol stats", "аффиксы"],
     ["idols/idols/iSubUniques", "#idolUniqueSearch", "Уникальные идолы", "Unique idols", "Посмотреть доступные уникальные идолы", "Browse unique idols", "уники"],
@@ -44,7 +44,7 @@ const quickSearch = (() => {
     ["loot/exciting/eSubScaling", "#excSubScaling", "Масштабирование лута", "Loot scaling", "Настроить рост наград", "Adjust reward scaling", "скейлинг"],
     ["loot/lootgenerator", "#panelLootGenerator", "Генератор лута", "Loot generator", "Смоделировать выпадение предметов", "Simulate item drops", "симулятор"],
     ["loot/filter", "#panelLootFilter", "Студия лут-фильтра", "Loot Filter Studio", "Генератор фильтра с учётом изменённых весов и сдвига тиров", "Generate a filter with adjusted weights and tier shifts", "фильтр лута лутфильтр lootfilter"],
-    ["gamba", "#gPriceByCharacterLevel", "Цена гамбы", "Gambling price", "Считать стоимость по уровню текущего персонажа", "Use current character level for pricing", "гамба гвеннен фаустус gwennen faustus"],
+    ["gamba//gSubChance", "#gPriceByCharacterLevel", "Цена гамбы", "Gambling price", "Считать стоимость по уровню текущего персонажа", "Use current character level for pricing", "гамба гвеннен торговцы gwennen"],
     ["gamba//gSubChance", "#gChanceBasePct", "Шанс получить уник", "Chance Orb", "Настроить превращение базы в уник", "Tune base-to-unique chances", "гамба шансы"],
     ["gamba//gSubChance", "#btnGChanceSimRun", "Симулятор гамбы", "Gambling simulator", "Проверить результат 10 000 попыток", "Simulate 10 000 attempts", "10000"],
     ["gamba//gSubAncient", "#gAncientUseLoot", "Древняя сфера", "Ancient Orb", "Связать веса с настройками лута", "Use loot weights for rerolls", "аншент"],
@@ -58,10 +58,10 @@ const quickSearch = (() => {
     ["trees///character", ".tree-bulk", "Массовые правки дерева", "Bulk tree edits", "Менять сразу несколько узлов", "Edit multiple nodes together", "массовое"],
     ["trees///character", ".tree-build", "Оверлей персонажа", "Character overlay", "Показать распределённые очки", "Show allocated passives", "билд"],
     ["trees///character", ".tree-semantic", "Цвета категорий", "Category colors", "Подсветить группы узлов", "Color nodes by category", "цвет"],
-    ["trees///atlas", "[data-tree=atlas]", "Дерево Атласа", "Atlas tree", "Изменить пассивки карт", "Edit map passives", "атлас"],
+    ["trees///atlas", "[data-tree=atlas]", "Дерево Атласа", "Atlas tree", "Изменить пассивки карт", "Edit map passives", "атлас дерево атласа карты atlas passive tree maps"],
     ["trees///breach", ".tree-breach", "Дерево Брича", "Breach Genesis Tree", "Очки веток, множитель нодов и награды Foulborn", "Branch points, node multiplier and Foulborn rewards", "брич разлом genesis"],
-    ["builder", "[data-search]", "Создание предмета", "Create custom item", "Найти базу и добавить моды", "Choose a base and add modifiers", "базы конструктор кастом"],
-    ["builder", "[data-give]", "Выдача предмета", "Give item", "Выбрать получателя готового предмета", "Select a character for the finished item", "выдать"],
+    ["console//conSubBtnBuilder", "[data-search]", "Конструктор предметов", "Item Builder", "Найти базу и добавить моды", "Choose a base and add modifiers", "базы конструктор кастом"],
+    ["console//conSubBtnBuilder", "[data-give]", "Выдача предмета", "Give item", "Выбрать получателя готового предмета", "Select a character for the finished item", "выдать"],
     ["crafting//cSubVaal", "#cVaalEnabled", "Коррапт предметов", "Item corruption", "Настроить исходы сферы Ваал", "Tune Vaal Orb outcomes", "осквернение"],
     ["crafting//cSubVaal", "#btnVGmPreset2123", "Ваал-коррапт камней", "Vaal gem corruption", "Гарантии +1 уровня, 23% качества и ваал-версии", "Guarantee +1 level, 23% quality and Vaal conversion", "камни гемы 21/23 ваал коррапт"],
     ["crafting//cSubSynth", "#cSynthEnabled", "Синтез предметов", "Item synthesis", "Синтезированные свойства и переброс", "Adjust synthesized implicits and rerolls", "синтез /synth_reroll"],
@@ -69,7 +69,7 @@ const quickSearch = (() => {
     ["crafting//cSubBench", "#cBenchUnlockAll", "Рецепты верстака", "Bench recipes", "Разблокировать все рецепты", "Unlock all crafting recipes", "/recipes_unlock разблокировка"],
     ["crafting//cSubBench", "#cHarvestEnabled", "Классический крафт Жатвы", "Classic Harvest Crafting", "Добавлять и удалять моды за жизненную силу", "Augment, remove or keep prefixes and suffixes for Lifeforce", "жатва harvest харвест /harvest keep prefixes suffixes"],
     ["crafting//cSubBench", "#cHarvestKeepPreSuf", "Сохранение префиксов и суффиксов", "Keep prefixes or suffixes", "Защитить часть свойств при перековке", "Protect modifiers when reforging", "жатва harvest"],
-    ["crafting//cSubLabOrb", "#labOrbEnabled", "Сфера энчанта Лабиринта", "Labyrinth Enchant Orb", "Зачарование шлема, перчаток, ботинок и пояса + дроп с Изаро и сундуков", "Enchant helmet, gloves, boots and belt + Izaro and Lab chest drops", "лаб лабиринт энчант зачарование сфера lab enchant labyrinth orb divine font изаро izaro"],
+    ["idols/laborb", "#labOrbEnabled", "Сфера Лабиринта", "Labyrinth Enchant Orb", "Зачарование шлема, перчаток, ботинок и пояса + дроп с Изаро и сундуков", "Enchant helmet, gloves, boots and belt + Izaro and Lab chest drops", "лаб лабиринт энчант зачарование сфера lab enchant labyrinth orb divine font изаро izaro"],
     ["crafting//cSubSim", "#cSimMode", "Симулятор крафта", "Crafting simulator", "Проверить вероятности без расхода валюты", "Test odds without spending currency", "симуляция"],
     ["leagues//lgSubBtnCustom", "#lgCustomSearch", "Свои свойства карт", "Custom map stats", "Добавить параметр по имени или ID", "Find a stat by name or ID", "статы"],
     ["difficulty//dcSubBtnMonsters", "#dcGlobalHp", "Здоровье монстров", "Monster health", "Множитель запаса жизни врагов", "Scale enemy life", "хп hp"],
@@ -92,14 +92,14 @@ const quickSearch = (() => {
     ["challenges//chSubBtnPlayers", "#chSubBtnPlayers", "Прогресс игроков", "Player progress", "Проверить выполнение испытаний", "Review challenge completion", "игроки"],
     ["challenges//chSubBtnStats", "#chSubBtnStats", "Статистика игроков", "Player statistics", "Посмотреть показатели персонажей", "Inspect character stats", "/bs_stats"],
     ["challenges//chSubBtnDropFeed", "#dfEnabled", "Лента редкого дропа", "Drop Feed", "Объявления в чат с линками и настройкой тиров", "Announce rare drops with item links and tier filters", "дропфид линки"],
-    ["challenges//chSubBtnDeathRecap", "#drEnabled", "Разбор смертей", "Death Recap", "Таймлайн урона и дебаффы перед смертью", "Inspect damage timeline and debuffs before death", "смерти смукти смерть"],
+    ["challenges//chSubBtnDeathRecap", "#drEnabled", "Разбор смертей", "Death Recap", "Таймлайн урона и дебаффы перед смертью", "Inspect damage timeline and debuffs before death", "смерти смукти смерть гибель урон рип deaths death recap rip"],
     ["access//aSubBtnFirewall", "#aFirewallEnabled", "Фаервол команд", "Command firewall", "Управлять правами и списком администраторов", "Manage permissions and administrators", "фаервол доступ"],
     ["access//aSubBtnFirewall", "#chatHubCard", "Игровой чат", "Game chat", "Общие каналы Global и Trade", "Manage Global and Trade channels", "чат chat chathub торговля"],
     ["access//aSubBtnFirewall", "#chatHubMergeLanguages", "Объединение языков чата", "Merge chat languages", "Объединить каналы RU и EN", "Share channels across RU and EN", "chathub"],
     ["access//aSubBtnFirewall", "#chatHubAutoJoinGlobal", "Автовход в Global", "Auto-join Global", "Подключать к общему каналу", "Join global chat on login", "чат"],
     ["access//aSubBtnFirewall", "#chatHubAutoJoinTrade", "Автовход в Trade", "Auto-join Trade", "Подключать к торговому каналу", "Join trade chat on login", "чат"],
     ["access//aSubBtnFirewall", "#chatHubBroadcastInput", "Системное объявление", "System broadcast", "Написать всем игрокам", "Send a server-wide message", "анонс чат"],
-    ["access//aSubBtnFirewall", "#aRevisionsCard", "История ревизий", "Revision history", "Откатить сохранённые изменения", "Roll back saved changes", "откат rollback"],
+    ["access//aSubBtnFirewall", "#aRevisionsCard", "История ревизий", "Revision history", "Откатить сохранённые изменения", "Roll back saved changes", "ревизии ревизия история откат журнал изменений revisions revision history rollback"],
     ["access//aSubBtnWeb", "#aNewPassword", "Пароль администратора", "Admin password", "Защитить доступ к панели", "Protect admin access", "пароль"],
     ["access//aSubBtnWeb", "#aPortalPortEnabled", "Гостевой портал 7076", "Guest portal 7076", "Настроить режим доступа, порт и приветствие", "Configure access, port and welcome message", "гости режимы"],
     ["access//aSubBtnConnect", "#aSubConnect", "Подключение игроков", "Player connections", "Подготовить инструкции подключения", "Prepare connection instructions", "vpn porthole"],
@@ -107,7 +107,7 @@ const quickSearch = (() => {
     ["core", "[data-core=mods]", "Конфликты модов", "Mod conflicts", "Проверить совместимость модификаций", "Check mod compatibility", "совместимость"],
     ["core", "[data-core=check]", "Проверка билда", "Build check", "Проверить сборку персонажа", "Check a character build", "pob"],
     ["core", "[data-core=content]", "Готовность контента", "Content readiness", "Посмотреть поддержку механик", "Review supported mechanics", "реестр"],
-    ["console", "#conInput", "Серверная консоль", "Server console", "Ввести команду для выбранного игрока", "Enter a command for a player", "команды commands сброс квестов вейпоинтов quest_preset waypoints"],
+    ["console//conSubBtnConsole", "#conInput", "Команды", "Commands", "Ввести команду для выбранного игрока", "Enter a command for a player", "команды commands сброс квестов вейпоинтов quest_preset waypoints"],
     ["loot/exciting/eSubExciting", "#eExpEnabled", "Превышение лимита 3+3", "Exceed the 3+3 cap", "Разрешить дополнительные свойства", "Allow extra modifiers", "лимит"],
     ["loot/exciting/eSubExciting", "#eEmpEnabled", "Усиленный модификатор", "Empowered modifier", "Увеличить значение одного свойства", "Boost one modifier", "усиление"],
     ["loot/exciting/eSubExciting", "#excCardPres", "Уведомления о луте", "Loot notifications", "Отображение особых предметов и оповещения", "Set special item and chat alerts", "оповещения"],
@@ -170,10 +170,9 @@ const quickSearch = (() => {
     uniques: ['Свойства и тиры уникальных предметов', 'Edit unique modifiers and tiers'],
     idols: ['Идолы, лес и чармы', 'Configure idols, Wildwood and charms'],
     loot: ['Веса, боссы, генератор и фильтр', 'Tune weights, bosses, generator and filter'],
-    gamba: ['Шансы, цены и симуляция', 'Explore gambling odds, prices and simulations'],
+    gamba: ['Гамба и биржа Фаустуса', 'Gamba and Faustus exchange'],
     cosmetics: ['Эффекты, питомцы и коллекция', 'Manage effects, pets and collections'],
     trees: ['Пассивки, Атлас и Брич', 'Edit passive, Atlas and Breach trees'],
-    builder: ['Собрать и выдать предмет', 'Design and grant items'],
     crafting: ['Ваал, синтез, Жатва и верстак', 'Adjust corruption, synthesis, Harvest and bench'],
     leagues: ['Встречи и награды на картах', 'Tune map encounters and rewards'],
     difficulty: ['Монстры, карты и приватные лиги', 'Scale monsters, maps and private leagues'],
@@ -181,7 +180,7 @@ const quickSearch = (() => {
     challenges: ['Рейтинг, испытания, дроп и смерти', 'Browse rankings, challenges, drops and deaths'],
     access: ['Права, чат, портал и история', 'Manage permissions, chat, portal and history'],
     core: ['Проверить билды, контент и моды', 'Check builds, content and mods'],
-    console: ['Выполнить серверные команды', 'Run server commands']
+    console: ['Команды, модерация и конструктор предметов', 'Commands, moderation and item builder']
   };
   const recentKey = 'bs_admin_search_recent';
   const popular = ['#qolAutoLevelGems', '#bossEditor', '#scEnabled', '#lootFullStackCard',
@@ -417,10 +416,11 @@ const quickSearch = (() => {
     if (matches.length) highlight(0);
   }
 
-  let previous, timer;
+  let previous, timer, jumpOpener = null, jumpChosen = false;
   function choose(i) {
     const item = matches[i];
     if (!item) return;
+    jumpChosen = true;
     $('studioJump').close();
     const keys = [item.key, ...recent().filter(k => k !== item.key)];
     window.bsStorage.set(recentKey, JSON.stringify(keys.slice(0,6)));
@@ -428,9 +428,9 @@ const quickSearch = (() => {
     previous?.classList.remove('bs-search-highlight');
     clearTimeout(timer);
     if (item.kind === 'action') return select(item.selector).click();
-    switchTab(item.tab, item.view, { tree: item.tree });
-    if (item.kind === 'tab') return select(item.selector).focus({ preventScroll: true });
     const button = item.sub && $(item.sub);
+    switchTab(item.tab, item.view, { tree: item.tree, consoleSub: button?.dataset?.consub });
+    if (item.kind === 'tab') return select(item.selector).focus({ preventScroll: true });
     if (button && !button.classList.contains('active')) button.click();
     if (item.node?.closest('#aConnVpnPane')) $('aConnModeVpn').click();
     if (item.node?.closest('#aConnPortholePane')) $('aConnModePorthole').click();
@@ -448,7 +448,13 @@ const quickSearch = (() => {
       if (!item.selector && !node?.isConnected) node = build().find(entry => entry.key === item.key)?.node;
       if (node?.matches('button[data-core],button[data-cmode],button.sub-tab:not([id]),button[data-sub]:not([id])') &&
           !node.classList.contains('active')) node.click();
-      for (let el = node; el; el = el.parentElement) if (el.matches('details')) el.open = true;
+      for (let el = node; el; el = el.parentElement) {
+        if (el.matches('details')) el.open = true;
+        if (el.classList?.contains('bs-collapse-body') && el.classList.contains('hidden')) {
+          el.classList.remove('hidden');
+          if (el.id) document.querySelector(`[data-bs-collapse="${CSS.escape(el.id)}"]`)?.setAttribute('aria-expanded', 'true');
+        }
+      }
       if (item.selector.startsWith('#qol') && !qolConvenienceLoaded && performance.now() < end)
         return requestAnimationFrame(reveal);
       if (!node?.getClientRects().length) {
@@ -467,6 +473,8 @@ const quickSearch = (() => {
 
   function open() {
     const input = $('jumpQuery'), dialog = $('studioJump'), items = build();
+    jumpOpener = document.activeElement instanceof HTMLElement ? document.activeElement : $('studioFind');
+    jumpChosen = false;
     input.value = '';
     dialog.showModal();
     input.focus();
@@ -487,6 +495,11 @@ const quickSearch = (() => {
       matches = [];
       input.oninput = input.onkeydown = null;
       $('jumpList').replaceChildren();
+      const back = jumpOpener;
+      jumpOpener = null;
+      if (!jumpChosen && back && back.isConnected && typeof back.focus === 'function') {
+        try { back.focus({ preventScroll: true }); } catch {}
+      }
     };
   }
 

@@ -17,6 +17,7 @@ async function main() {
 
   let send;
   const errors = [];
+  const canceled = new Set();
   try {
     const portFile = path.join(profile, 'DevToolsActivePort');
     for (let i = 0; i < 120 && !fs.existsSync(portFile); i++) await wait(100);
@@ -51,6 +52,9 @@ async function main() {
     let mockAllPresets = [];
     let mockPresetSeq = 0;
     let savedPosts = [];
+    let failNextLabOrbPool503 = false;
+    let failNextPortalSummary503 = false;
+    let allowExpected503Url = '';
     let mockLootConfig, mockLootItems, mockLootUniques, mockExcitingConfig, mockGambaConfig;
     let mockAfflictionConfig, mockCadiroConfig, mockFastCampaignConfig, mockCraftingConfig, mockIdolConfig;
     let mockLeaguesConfig, mockDifficultyConfig, mockAwakenedConfig, mockLadderConfig;
@@ -166,6 +170,7 @@ async function main() {
       responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }]
     });
 
+    let pageLoaded;
     ws.onmessage = async event => {
       const msg = JSON.parse(event.data);
       const { id, method, params: p, result, error } = msg;
@@ -174,6 +179,7 @@ async function main() {
         pending.delete(id);
         return;
       }
+      if (method === 'Page.loadEventFired') pageLoaded?.();
       if (method === 'Fetch.requestPaused') {
         const url = new URL(p.request.url);
         try {
@@ -420,6 +426,67 @@ async function main() {
             await respondJson(p.requestId, { ok: true, version: 2, config: mockLootConfig });
             return;
           }
+          if (url.pathname === '/api/loot/smartid/save') {
+            const body = JSON.parse(p.request.postData || '{}');
+            mockLootConfig.smartIdentify = body;
+            savedPosts.push({ path: url.pathname, body });
+            await respondJson(p.requestId, { ok: true, smartIdentify: body });
+            return;
+          }
+          if (url.pathname === '/api/loot/anticlutter/save') {
+            const body = JSON.parse(p.request.postData || '{}');
+            mockLootConfig.antiClutter = body;
+            savedPosts.push({ path: url.pathname, body });
+            await respondJson(p.requestId, { ok: true, antiClutter: body });
+            return;
+          }
+          if (url.pathname === '/api/loot/fullstack/save') {
+            const body = JSON.parse(p.request.postData || '{}');
+            mockLootConfig.fullStackDrops = body;
+            savedPosts.push({ path: url.pathname, body });
+            await respondJson(p.requestId, { ok: true, fullStackDrops: body });
+            return;
+          }
+          if (url.pathname === '/api/crafting/lab-orb/config') {
+            await respondJson(p.requestId, {
+              ok: true,
+              config: { enabled: false, allowHelmet: true, allowGloves: true, allowBoots: true, allowBelt: true, tierMode: 'eternal' },
+              catalog: {
+                totalEnchants: 3, baseTypeExists: true,
+                slots: [{ slot: 'helmet', total: 2, normal: 0, cruel: 0, merciless: 1, eternal: 1 }, { slot: 'boots', total: 1, normal: 0, cruel: 0, merciless: 0, eternal: 1 }]
+              }
+            });
+            return;
+          }
+          if (url.pathname === '/api/crafting/lab-orb/pool') {
+            savedPosts.push({ path: url.pathname, slot: url.searchParams.get('slot') || '', q: url.searchParams.get('q') || '' });
+            if (failNextLabOrbPool503) {
+              await send('Fetch.fulfillRequest', {
+                requestId: p.requestId,
+                responseCode: 503,
+                body: Buffer.from(JSON.stringify({ ok: false, error: 'Temporary pool outage' })).toString('base64'),
+                responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }]
+              });
+              return;
+            }
+            const slot = url.searchParams.get('slot') || 'helmet';
+            const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+            const allItems = [
+              { modId: 'EnchantmentLightningArrow1', description: 'Lightning Arrow fires 2 additional Arrows', skillDisplayName: 'Lightning Arrow', slotKey: 'helmet', tier: 'eternal', level: 75, weight: 100 },
+              { modId: 'EnchantmentMovementSpeed2', description: '10% increased Movement Speed if you have not been Hit Recently', skillDisplayName: '', slotKey: 'boots', tier: 'eternal', level: 75, weight: 100 }
+            ].filter(it => (slot === 'all' || it.slotKey === slot) && (!q || it.description.toLowerCase().includes(q)));
+            await respondJson(p.requestId, { ok: true, total: allItems.length, items: allItems });
+            return;
+          }
+          if (url.pathname === '/api/portal/summary' && failNextPortalSummary503) {
+            await send('Fetch.fulfillRequest', {
+              requestId: p.requestId,
+              responseCode: 503,
+              body: Buffer.from(JSON.stringify({ ok: false, error: 'Temporary summary outage' })).toString('base64'),
+              responseHeaders: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }]
+            });
+            return;
+          }
           if (url.pathname === '/api/loot/item/save') {
             const body = JSON.parse(p.request.postData || '{}');
             savedPosts.push({ path: url.pathname, body });
@@ -542,6 +609,10 @@ async function main() {
             await respondJson(p.requestId, { ok: true, state: { config: mockLeaguesConfig, groups: [], params: [] } });
             return;
           }
+          if (url.pathname === '/api/console/meta') {
+            await respondJson(p.requestId, { selectedPlayer: null, onlinePlayers: [], commands: [] });
+            return;
+          }
           if (url.pathname === '/api/loot/simulate') {
             await respondJson(p.requestId, {
               ok: true, version: 1, seed: 424242, rolls: 50, source: 'rare',
@@ -590,15 +661,20 @@ async function main() {
             responseHeaders: [{ name: 'Content-Type', value: res.headers.get('content-type') || 'text/plain; charset=utf-8' }]
           });
         } catch (e) {
-          errors.push('Fetch proxy error: ' + String(e));
+          if (e.message === 'Invalid InterceptionId.' && canceled.has(p.networkId)) return;
+          errors.push('Fetch proxy error: ' + url.pathname + ' ' + String(e));
           await send('Fetch.failRequest', { requestId: p.requestId, errorReason: 'Failed' }).catch(() => {});
         }
         return;
       }
+      if (method === 'Network.loadingFailed' && p.canceled) canceled.add(p.requestId);
       if (method === 'Network.loadingFailed' && !p.canceled) errors.push('NetworkFailed: ' + p.errorText);
       if (method === 'Runtime.exceptionThrown') errors.push('JSException: ' + (p.exceptionDetails.exception?.description || p.exceptionDetails.text));
       if (method === 'Runtime.consoleAPICalled' && p.type === 'error') errors.push('ConsoleError: ' + (p.args?.[0]?.value || 'error'));
-      if (method === 'Network.responseReceived' && p.response.status >= 400) errors.push('HTTP_' + p.response.status + ' ' + p.response.url);
+      if (method === 'Network.responseReceived' && p.response.status >= 400 &&
+          (!allowExpected503Url || p.response.status !== 503 || !p.response.url.includes(allowExpected503Url))) {
+        errors.push('HTTP_' + p.response.status + ' ' + p.response.url);
+      }
       if (method === 'Network.requestWillBeSent' && /^https?:/.test(p.request.url) && new URL(p.request.url).hostname !== 'localhost') {
         errors.push('ExternalURL: ' + p.request.url);
       }
@@ -628,6 +704,20 @@ async function main() {
     const click = selector => js(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) throw Error('Missing: ' + ${JSON.stringify(selector)}); n.click(); })()`);
     const setVal = (selector, value, eventName = 'input') => js(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) throw Error('Missing: ' + ${JSON.stringify(selector)}); n.value = ${JSON.stringify(value)}; n.dispatchEvent(new Event(${JSON.stringify(eventName)}, { bubbles: true })); })()`);
 
+    async function reload() {
+      // Page.reload acknowledges the command before the new document exists.
+      const loaded = new Promise(resolve => { pageLoaded = resolve; });
+      let timer;
+      try {
+        await send('Page.reload', { ignoreCache: false });
+        await Promise.race([loaded, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Error('Missing load event after reload')), 15000);
+        })]);
+      } finally {
+        clearTimeout(timer);
+        pageLoaded = null;
+      }
+    }
     async function mouseClick(selector) {
       const point = await js(`(() => {
         const button = document.querySelector(${JSON.stringify(selector)});
@@ -667,11 +757,11 @@ async function main() {
           source: `if (window === top && location.hostname === 'localhost') { localStorage.setItem('bs_lang', '${lang}'); localStorage.removeItem('bs_portal_lang'); localStorage.removeItem('bs_admin_tab'); localStorage.removeItem('bs_admin_subtabs'); localStorage.removeItem('bs_portal_tab'); localStorage.removeItem('bs_portal_subtabs'); }`
         });
         await send('Page.navigate', { url: 'http://localhost:7075/' });
-        await until(`document.querySelectorAll('button[data-tab]').length === 16`, 'admin 16 tabs');
+        await until(`document.querySelectorAll('button[data-tab]').length === 15`, 'admin 15 tabs');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
 
-        assert.equal(await js(`document.querySelectorAll('button[data-tab]').length`), 16);
-        assert.equal(await js(`document.querySelectorAll('main > section[data-page]').length`), 16);
+        assert.equal(await js(`document.querySelectorAll('button[data-tab]').length`), 15);
+        assert.equal(await js(`document.querySelectorAll('main > section[data-page]').length`), 15);
         assert.equal(await js(`document.querySelector('#tabBtnPatchnotes')`), null, 'Patchnotes tab must be removed from 7075');
 
         // 1.0) Single-row #studioHeader & compact Presets popover
@@ -688,10 +778,10 @@ async function main() {
           };
         })()`);
         assert(hdrMeta.hdrHeight <= 102, 'Header must stay compact (<= 102px): ' + JSON.stringify(hdrMeta));
-        assert(hdrMeta.topSpread <= 2, 'All 16 header tabs must stay on 1 row: ' + JSON.stringify(hdrMeta));
+        assert(hdrMeta.topSpread <= 2, 'All 15 header tabs must stay on 1 row: ' + JSON.stringify(hdrMeta));
         assert(hdrMeta.tabsScrollW <= hdrMeta.tabsClientW + 1, 'Header tabs must not overflow horizontally: ' + JSON.stringify(hdrMeta));
 
-        // 1.0b) Stress test: all 16 tabs with 3-digit badges must still fit on 1 row with zero overlap
+        // 1.0b) Stress test: all 15 tabs with 3-digit badges must still fit on 1 row with zero overlap
         const badgeStress = await js(`(() => {
           const hdr = document.querySelector('#studioHeader');
           const tabsWrap = hdr.querySelector('.tabs');
@@ -721,10 +811,10 @@ async function main() {
           injected.forEach(b => b.remove());
           return res;
         })()`);
-        assert(badgeStress.hdrHeight <= 102, 'Header with 16 3-digit badges must stay <= 102px: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.topSpread <= 2, 'All 16 tabs with 3-digit badges must stay on 1 row: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.tabsScrollW <= badgeStress.tabsClientW + 1, '16 tabs with 3-digit badges must not overflow: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.overlap <= 1, 'Header with 16 3-digit badges must not overlap .bs-page-header: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.hdrHeight <= 102, 'Header with 15 3-digit badges must stay <= 102px: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.topSpread <= 2, 'All 15 tabs with 3-digit badges must stay on 1 row: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.tabsScrollW <= badgeStress.tabsClientW + 1, '15 tabs with 3-digit badges must not overflow: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.overlap <= 1, 'Header with 15 3-digit badges must not overlap .bs-page-header: ' + JSON.stringify(badgeStress));
 
         await until(`!!document.querySelector('#presetBarGems .preset-trigger') && !!document.querySelector('#presetBarFastCampaign [data-psel="fastcampaign"]')`, 'preset bars rendered');
         const presetStart = await js(`(() => ({
@@ -890,6 +980,9 @@ async function main() {
         await until(`document.querySelectorAll('#gStackedList .gamba-table tbody tr').length >= 5 && document.querySelector('#gStackedList .gamba-row-name.is-card') !== null`, 'gamba stacked deck table renders');
         await click('#gSubFaustus');
         await until(`!document.querySelector('#gambaSubFaustus').classList.contains('hidden') && document.querySelectorAll('#faustusItemsList .faustus-item-row').length >= 10 && document.querySelectorAll('#faustusPresetBar [data-fpreset]').length >= 3`, 'gamba faustus exchange subtab renders');
+        assert(await js(`document.querySelector('#btnSaveFaustus').offsetWidth > 0 &&
+          ['btnSaveGamba','btnResetGamba','gPriceByCharacterLevel'].every(id => !document.getElementById(id).offsetWidth)`),
+          'Exchange must only show its own actions');
         await click('#gSubChance');
 
         // 1e) Leagues compaction: inline rows (~44px), 28x28 group icons, filter bar, Only Changed, badge sync
@@ -942,7 +1035,8 @@ async function main() {
         const uniqIconSize = await js(`(() => { const r = document.querySelector('#uEdIcon')?.getBoundingClientRect(); return r ? [Math.round(r.width), Math.round(r.height)] : [0, 0]; })()`);
         assert.deepEqual(uniqIconSize, [36, 36], 'Uniques editor header icon must be 36x36');
 
-        await click('#tabBtnBuilder');
+        await click('#tabBtnConsole');
+        await click('#conSubBtnBuilder');
         await until(`!document.querySelector('#panelBuilder').classList.contains('hidden') && document.querySelectorAll('#panelBuilder .ib-qs-btn').length === 3`, 'builder renders 3 quickstart presets');
         const initialDOM = await js("document.querySelectorAll('#panelBuilder *').length");
         console.log('[UI-1] Builder DOM', initialDOM);
@@ -965,9 +1059,9 @@ async function main() {
           } finally { window.fetch = original; }
         })()`);
         assert.deepEqual(lifetimes, [[true,false,false,false],[false,true,true,true]], 'Only obsolete reads are cancelled');
-        await rapidClicks('#tabBtnBuilder','#tabBtnGems','#tabBtnGems.active');
-        await click('#tabBtnBuilder');
-        await click('#tabBtnBuilder');
+        await rapidClicks('#tabBtnConsole','#tabBtnGems','#tabBtnGems.active');
+        await click('#tabBtnConsole');
+        await click('#tabBtnConsole');
         await until("!!document.querySelector('.ib-qs-btn')");
         assert.equal(hits('/api/builder/catalog') - catalogHits, 0, 'Builder reuses catalog');
         const builderMeta = await js(`(() => {
@@ -1200,14 +1294,97 @@ async function main() {
 
         assert(await js(`document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Admin horizontal overflow check ' + lang + ' ' + width);
 
-        // 1g) E2E Save Verification for Loot Items & Sources + Floating #bsUnsavedBar across all editable views
+        // 1g) E2E Save Verification for Loot Items & Sources + Partial Section Save Isolation + Zero-Shift
         await click('#tabBtnLoot');
         await click('#groupLoot .view-btn[data-open="loot"]');
-        await until(`!document.querySelector('#panelLoot').classList.contains('hidden')`, 'loot panel active');
+        await click('#lSubCategories');
+        await until(`!document.querySelector('#panelLoot').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'loot panel active and hidden unsaved bar inert');
+        const qtyTopBefore = await js(`Math.round(document.querySelector('#lGQty').getBoundingClientRect().top)`);
+        await setVal('#lGQty', '3', 'input');
+        const qtyTopAfter = await js(`Math.round(document.querySelector('#lGQty').getBoundingClientRect().top)`);
+        assert(Math.abs(qtyTopAfter - qtyTopBefore) <= 1, `Editing #lGQty must not shift layout vertically (${qtyTopBefore} -> ${qtyTopAfter})`);
+        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === false && document.querySelector('#bsUnsavedCount').textContent === '1'`, 'unsaved bar active with count 1');
+        await click('#lSiEnabled');
+        await until(`document.querySelector('#bsUnsavedCount').textContent === '2'`, 'unsaved bar count reaches 2 after toggling Smart Identify');
+        await click('#btnSaveSmartId');
+        await until(`document.querySelector('#bsUnsavedCount').textContent === '1' && !document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'saving Smart Identify keeps #lGQty draft dirty (count 1)');
+        assert.equal(await js(`document.querySelector('#lGQty').value`), '3', '#lGQty draft value preserved after partial Smart Identify save');
+        await click('#btnSaveFullStack');
+        await until(`document.querySelector('#bsUnsavedCount').textContent === '1' && !document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'saving unchanged Full Stack Drops keeps #lGQty draft dirty (count 1)');
+        await click('#btnUnsavedDiscard');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'discard hides and inerts unsaved bar');
+        assert.equal(await js(`Number(document.querySelector('#lGQty').value)`), 1, 'discard reverts unsaved #lGQty to 1');
+        assert.equal(await js(`document.querySelector('#lSiEnabled').checked`), true, 'discard preserves already-saved #lSiEnabled');
+        await click('#lSiEnabled');
+        await click('#btnSaveSmartId');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && !document.querySelector('#lSiEnabled').checked`, 'Smart Identify restored to off');
+
+        await setVal('#lTierCurrMult', '20', 'input');
+        assert.equal(await js(`document.querySelector('[data-tier-over="lTierCurrMult"]')?.hidden`), false, 'Tier multiplier 20 shows explicit above-scale badge');
+        await setVal('#lTierCurrMult', '1', 'input');
+        assert.equal(await js(`document.querySelector('[data-tier-over="lTierCurrMult"]')?.hidden`), true, 'Tier multiplier 1 hides above-scale badge');
+
         await setVal('#lGQty', '1.5', 'input');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'unsaved bar appears on loot multiplier edit');
         await click('#btnUnsavedSave');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && Number(document.querySelector('#lGQty').value) === 1.5`, 'unsaved bar saves loot config');
+
+        // Verify #studioFindLabel no-truncation, #presetModal dialog focus return, #uniqueEditorCard no overflow, Harvest 0.05 sync, and Lab Enchant Orb pool + 503 retry
+        assert(await js(`(() => { const el = document.querySelector('#studioFindLabel'); return !!el && el.scrollWidth <= el.clientWidth + 1; })()`), '#studioFindLabel must not truncate at ' + width);
+        await js(`document.querySelector('#btnLeagueProfiles').focus()`);
+        await click('#btnLeagueProfiles');
+        await until(`document.querySelector('#presetModal')?.open === true && document.querySelector('#presetModal').contains(document.activeElement)`, '#presetModal opens as top-layer dialog and moves focus inside');
+        await js(`document.querySelector('#presetModal').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+        await until(`document.querySelector('#presetModal').classList.contains('hidden') && document.activeElement?.id === 'btnLeagueProfiles'`, 'Esc closes #presetModal and restores focus to #btnLeagueProfiles');
+
+        await click('#tabBtnUniques');
+        await until(`!document.querySelector('#uniqueEditor').classList.contains('hidden')`, 'unique editor visible');
+        for (const dMode of ['Normal', 'Compact']) {
+          await click('#btnDensity' + dMode);
+          assert(await js(`(() => { const c = document.querySelector('#uniqueEditorCard'); const s = document.querySelector('#panelUniques'); return c.scrollWidth <= c.clientWidth + 1 && s.scrollWidth <= s.clientWidth + 1; })()`), 'No uniqueEditorCard overflow in ' + dMode);
+        }
+        await click('#btnDensityNormal');
+
+        await click('#tabBtnCrafting');
+        await until(`!document.querySelector('#panelCrafting').classList.contains('hidden') && craftingLoaded`, 'crafting loaded for Harvest & Lab Orb checks');
+        await click('#cSubBench');
+        await setVal('#cHarvestCostMult', '1.15', 'input');
+        assert.equal(await js(`document.querySelector('#cHarvestCostMultRange').value`), '1.15', 'Harvest slider syncs 1.15 with 0.05 step');
+        assert.equal(await js(`document.querySelector('#cHarvestCostBadge').textContent`), '×1.15', 'Harvest badge displays ×1.15');
+        await setVal('#cHarvestCostMult', '1', 'input');
+
+        await click('#tabBtnIdols');
+        await click('#groupRestored #cSubLabOrb');
+        await until(`document.querySelectorAll('#labOrbPoolBody tr .lab-orb-desc').length === 1`, 'Labyrinth Enchant Orb pool loads initial helmet enchantments');
+        assert(await js(`location.hash === '#idols/laborb' && !!document.querySelector('#groupRestored [data-open=laborb].active') &&
+          !document.querySelector('#panelCrafting').offsetWidth && document.querySelector('#btnLabOrbReset').offsetWidth > 0`),
+          'Orb must be separate from crafting controls');
+        failNextLabOrbPool503 = true;
+        allowExpected503Url = '/api/crafting/lab-orb/pool';
+        await setVal('#labOrbPoolSlot', 'boots', 'change');
+        await until(`document.querySelector('#labOrbPoolBody tr[data-lab-orb-state="error"] [data-lab-orb-retry]') !== null`, 'Lab Orb pool 503 renders retry state');
+        failNextLabOrbPool503 = false;
+        allowExpected503Url = '';
+        await click('#labOrbPoolBody [data-lab-orb-retry]');
+        await until(`document.querySelector('#labOrbPoolBody .lab-orb-desc')?.textContent.includes('Movement Speed')`, 'Lab Orb pool retry recovers after 503');
+        await setVal('#labOrbPoolSlot', 'all', 'change');
+        await setVal('#labOrbPoolSearch', 'zzz_no_match', 'input');
+        await until(`document.querySelector('#labOrbPoolBody tr[data-lab-orb-state="empty"]') !== null && !document.querySelector('#labOrbPoolBody [data-lab-orb-retry]')`, 'Lab Orb empty search renders distinct empty state without retry');
+        await setVal('#labOrbPoolSearch', '', 'input');
+        await setVal('#labOrbPoolSlot', 'helmet', 'change');
+        await until(`document.querySelectorAll('#labOrbPoolBody tr .lab-orb-desc').length === 1`, 'Lab Orb pool restored to helmet');
+
+        // Admin URL hash sync on navigation + F5 reload
+        await send('Page.navigate', { url: 'http://localhost:7075/#loot' });
+        await until(`!document.querySelector('#groupLoot').classList.contains('hidden')`, 'admin opened at #loot');
+        await click('#tabBtnConsole');
+        await click('#conSubBtnConsole');
+        await until(`document.querySelector('#panelConsole:not(.hidden) #conSubBtnConsole.active') && location.hash === '#console'`, 'clicking Console updates URL hash to #console');
+        await reload();
+        await until(`document.querySelector('#panelConsole:not(.hidden) #conSubBtnConsole.active') && location.hash === '#console'`, 'F5 after switching #loot -> Console keeps Console open');
+        await click('#tabBtnLoot');
+        await click('#groupLoot .view-btn[data-open="loot"]');
+        await until(`!document.querySelector('#panelLoot').classList.contains('hidden')`, 'returned to loot for catalog checks');
 
         await click('#lSubItems');
         await click('#lootItemCatFilters button[data-licat="currency"]');
@@ -1297,6 +1474,9 @@ async function main() {
 
         await click('#groupRestored .view-btn[data-open="cadiro"]');
         await until(`!document.querySelector('#panelCadiro').classList.contains('hidden') && cadiroLoaded`, 'cadiro loaded');
+        assert(await js(`[...document.querySelectorAll('#panelCadiro .cf-num-grid')].every(grid =>
+          new Set([...grid.querySelectorAll('input')].map(el => el.getBoundingClientRect().top)).size === 1)`),
+          'Both Cadiro input rows must be aligned');
         assert(await js(`!document.querySelector('#cfCadiroEnabled').checked && !document.querySelector('#cfFatedEnabled').checked`), 'Cadiro and Fated start disabled');
         await click('#cfFatedEnabled');
         await until(`!document.querySelector('#cfFatedNeedsCadiro').classList.contains('hidden')`, 'Fated-without-Cadiro hint shown');
@@ -1604,7 +1784,7 @@ async function main() {
             }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
           }`
         });
-        await send('Page.reload', { ignoreCache: false });
+        await send('Page.navigate', { url: 'http://localhost:7075/' });
         await until(`document.querySelector('#panelFastCampaign') && !document.querySelector('#panelFastCampaign').classList.contains('hidden') && !document.documentElement.classList.contains('bs-booting')`, 'admin F5 restores campaign/fastcampaign');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: aFlashId });
         const aFlash = await js(`window.__bsAdminFlash`);
@@ -1744,7 +1924,7 @@ async function main() {
             }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
           }`
         });
-        await send('Page.reload', { ignoreCache: false });
+        await send('Page.navigate', { url: 'http://localhost:7076/' });
         await until(`document.querySelector('[data-ptab="filter"].active') !== null`, 'guest F5 restores filter tab');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: pFlashId });
         const pFlash = await js(`window.__bsFlash`);
@@ -1947,6 +2127,45 @@ async function main() {
         await click('[data-ptab="patchnotes"]');
         await until(`document.querySelector('.pn-journal') !== null`, 'guest returned to patchnotes after deaths');
 
+        // 2i) Guest URL hash sync (#trees/breach -> Deaths -> F5 -> Back), split Ctrl+K achievements vs ladder, and 503 -> 200 recovery without F5
+        await send('Page.navigate', { url: 'http://localhost:7076/#trees/breach' });
+        await until(`document.querySelector('[data-tree="breach"].active') !== null && document.querySelector('.tree-message')?.hidden === true`, 'guest direct #trees/breach opens Breach tree');
+        await click('[data-ptab="deaths"]');
+        await until(`document.querySelector('.portal-deathrecap') !== null && location.hash === '#deaths' && document.querySelector('[data-drp-body] .dr-empty, [data-drp-body] .dr-list') !== null`, 'guest clicking Deaths updates URL hash to #deaths');
+        await reload();
+        await until(`document.querySelector('.portal-deathrecap') !== null && location.hash === '#deaths' && document.querySelector('[data-drp-body] .dr-empty, [data-drp-body] .dr-list') !== null`, 'guest F5 after #trees/breach -> Deaths stays on Deaths');
+        await js(`history.back()`);
+        await until(`document.querySelector('[data-tree="breach"].active') !== null && location.hash === '#trees/breach' && document.querySelector('.tree-message')?.hidden === true`, 'guest Back returns to #trees/breach');
+
+        await click('#pFind');
+        await until(`document.querySelector('#studioJump')?.open === true`, 'guest Ctrl+K dialog opens');
+        await setVal('#jumpQuery', lang === 'ru' ? 'достижения' : 'achievements', 'input');
+        await until(`document.querySelector('#jumpList button') !== null`, 'guest search matches achievements');
+        await click('#jumpList button');
+        await until(`document.querySelector('[data-player-view="challenges"].active') !== null && location.hash === '#challenges' &&
+          document.querySelector('#pChAccSelect')?.value === 'SmokeHero' && !document.querySelector('#pLdSearchInput') &&
+          document.querySelector('#pContent .portal-empty')?.textContent.trim()`, 'guest Ctrl+K achievements opens challenges view instead of ladder');
+
+        failNextPortalSummary503 = true;
+        allowExpected503Url = '/api/portal/summary';
+        const pre503Hits = hits('/api/portal/summary');
+        await send('Page.navigate', { url: 'http://localhost:7076/?offline=1#patchnotes' });
+        await until(`document.querySelector('#btnPortalRetry') !== null`, 'guest 503 summary renders #btnPortalRetry');
+        for (let i = 0; i < 40 && hits('/api/portal/summary') <= pre503Hits; i++) await wait(50);
+        const mid503Hits = hits('/api/portal/summary');
+        assert(mid503Hits > pre503Hits, 'guest offline load called /api/portal/summary');
+        await click('[data-ptab="filter"]');
+        await until(`location.hash === '#filter' && document.querySelector('[data-ptab="filter"].active') !== null && document.querySelector('#btnPortalRetry') !== null`, 'guest selects Filter tab while offline and keeps retry button');
+        for (let i = 0; i < 40 && hits('/api/portal/summary') <= mid503Hits; i++) await wait(50);
+        await until(`document.querySelector('#btnPortalRetry') !== null`, 'guest retry button remains visible after offline tab click');
+        failNextPortalSummary503 = false;
+        allowExpected503Url = '';
+        await click('#btnPortalRetry');
+        await until(`document.querySelector('.lf-entry') !== null && location.hash === '#filter'`, 'guest recovers from 503 -> 200 into selected Filter tab without F5');
+        await js(`history.replaceState(null, '', '/#filter')`);
+        await click('[data-ptab="patchnotes"]');
+        await until(`document.querySelector('.pn-journal') !== null`, 'guest returned to patchnotes after 503 recovery');
+
         assert(await js(`document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Guest horizontal overflow check ' + lang + ' ' + width);
         // Real boss API, independent of the ordinary loot catalog fixtures.
         const bossUrl = 'http://localhost:7075/?tab=loot&view=loot&sub=bosses';
@@ -1991,7 +2210,7 @@ async function main() {
         await click('#bossEditor [data-save]');
         await until("document.querySelector('#bossList [aria-pressed=true] .mod-tag')", 'saved boss');
         await js('window.bossFlash = true');
-        await send('Page.reload', { ignoreCache: false });
+        await reload();
         await until(bossReady + " && !window.bossFlash && document.querySelector('#bossEditor [data-limit]').value === '17'", 'boss reload without flash');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: bossPreload });
         await send('Page.navigate', { url: 'http://localhost:7076/?tab=patchnotes' });
@@ -2042,7 +2261,7 @@ async function main() {
               sections: items.filter(i => i.kind === 'tab').length };
           })()`);
           assert.deepEqual(coverage.invalid, []);
-          assert.equal(coverage.sections, 16);
+          assert.equal(coverage.sections, 15);
           assert(coverage.dom > 0);
           console.log('[Chrome Search]', lang, width, density, JSON.stringify(coverage));
           for (const [query,pattern] of [['автокамни',/Автоповышение|Auto-Level/], ['pity',/Pity/],
@@ -2070,7 +2289,7 @@ async function main() {
     assert.equal(errors.length, 0, 'Unexpected Chrome errors: ' + errors.join('; '));
     console.log('[Chrome QoL] ALL PASSED: 0 console errors, 0 HTTP errors, 0 external requests');
   } finally {
-    if (send) await send('Browser.close').catch(() => {});
+    if (send) await Promise.race([send('Browser.close').catch(() => {}), wait(1500)]);
     if (chrome.exitCode === null) {
       await Promise.race([
         new Promise(resolve => chrome.once('exit', resolve)),
@@ -2088,4 +2307,6 @@ async function main() {
   }
 }
 
+// A closed DevTools socket can leave an unresolved command with no active handles.
+process.exitCode = 1;
 main().then(() => process.exit(0), e => { console.error(e); process.exit(1); });

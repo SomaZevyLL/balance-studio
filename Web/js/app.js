@@ -1,7 +1,7 @@
 // ===== SHARED I18N, HELPERS, PRESET BAR & APP ROUTER =====
 const I18N = {
   ru: {
-    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Консоль', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Реликвии Affliction', tabCadiro: 'Кадиро и Fated-уники', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Гамба', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'Кампания',
+    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Админка', tabLabOrb: 'Сфера Лабиринта', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Дикий лес и чармы', tabCadiro: 'Кадиро и Fated-уники', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Экономика', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'Кампания',
     gemEditorTab: 'Редактор гемов', lootWeightsTab: 'Веса и дроп', tabLootGenerator: 'Генератор лута', lootFilterTab: 'Фильтр лута',
     campaignGeneralTab: 'Общие настройки', tabSkipCampaign: 'Пропуск кампании', tabFastCampaign: 'Ускоренная кампания', tabChallenges: 'Ладдер и достижения', tabAccess: 'Доступ и сервер',
     gemsPageTitle: 'Редактор камней умений и поддержки', gemsPageSub: 'Изменения применяются на лету без перезапуска сервера. В игре: /bs_gem <имя> [ур] [кач].',
@@ -29,7 +29,7 @@ const I18N = {
     aoe: 'Плоский радиус (+N) и AoE (%)', hlpAoe: 'Слева: +N к базовому радиусу; справа: % области действия',
     effectPct: 'Сила поддержки, ауры или проклятия (%)', hlpEffectPct: 'Масштабирует числовые параметры поддержки и силу аур и проклятий.',
     bonusLvlQual: 'Бонус уровня (+N) и качества (+%)', hlpBonusLvlQual: 'Для саппортов: +ур/+кач поддерживаемых гемов; для активных: дельта статов',
-    apply: 'Применить', resetGem: 'Сбросить гем в оригинал', copyPatch: 'Патчноут · Discord',
+    apply: 'Применить', resetGem: 'Сбросить гем в оригинал', copyPatch: 'Скопировать патчноут',
     previewTitle: 'Предпросмотр «Было → Стало»', noChanges: 'Без изменений (ваниль)',
     exactStats: 'Точные характеристики гема', addStat: 'Добавить стат',
     thStatKey: 'Ключ характеристики', thStatBase: 'База', thStatOverride: 'Переопределение',
@@ -126,8 +126,9 @@ const I18N = {
     presetError: 'Не удалось выполнить операцию с пресетом.',
     presetRefreshError: 'Не удалось обновить данные после операции с пресетом.',
     connectionError: 'Нет ответа сервера. Проверьте состояние перед повтором.',
-    pLeagueTitle: 'Профили лиги (снимок всех вкладок)',
+    pLeagueTitle: 'Профиль баланса · без настроек доступа',
     pLeagueHlp: 'Профиль включает сохранённые настройки баланса, косметики, крафта, лиг, сложности, кампании (включая пропуск и ускорение), достижений и ладдера. Настройки доступа сохраняются отдельно.',
+    pLeagueHistoryBtn: 'История и откат',
     pLeagueCreateTitle: 'Создать профиль из текущих настроек',
     pLeagueNamePh: 'Название профиля (напр. Лига 3.29 — Хардкор)',
     pLeagueDescPh: 'Краткое описание (необязательно)',
@@ -273,8 +274,8 @@ const I18N = {
     gPageSub: 'Настройка шансов и отдельных весов для Сферы удачи, Древней сферы, Ключа реликвария и Наборов гадальных карт + симулятор на 10 000 попыток. В игре: /bs_gamba_info.',
     gSave: 'Сохранить настройки', gReset: 'Сбросить в ваниль',
     gPriceByCharLevelTitle: 'Гамба у торговцев (золото)',
-    gPriceByCharLevel: 'Цена гамбы по уровню текущего персонажа',
-    gPriceByCharLevelHlp: 'Убирает ванильный пол цены min(макс. уровень в лиге − 20, 68) для базовых предложений Фаустуса и других торговцев; кастомные предложения не затрагиваются.',
+    gPriceByCharLevel: 'Цена зависит от уровня этого персонажа',
+    gPriceByCharLevelHlp: 'Рассчитывает стоимость предложений у Фаустуса и других торговцев по уровню текущего персонажа без минимального порога лиги.',
     gSubChance: 'Сфера удачи', gSubAncient: 'Древняя сфера', gSubVoidborn: 'Ключ реликвария', gSubStacked: 'Набор карт', gSubFaustus: 'Биржа Фаустуса',
     gChanceTitle: 'Сфера удачи',
     gChanceDesc: 'Управляет шансом превратить обычный предмет в уникальный и весами уников (совместимо с Замком Хинекоры).',
@@ -320,7 +321,7 @@ const I18N = {
     chgNavFilterPh: 'Фильтр по названию или разделу...', chgNavClose: 'Закрыть', modBadgeLbl: 'Изменено'
   },
   en: {
-    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Console', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Affliction Relics', tabCadiro: 'Cadiro & Fated', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Gamba', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'Campaign',
+    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Admin', tabLabOrb: 'Labyrinth Enchant Orb', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Wildwood & Charms', tabCadiro: 'Cadiro & Fated', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Economy', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'Campaign',
     gemEditorTab: 'Gem Editor', lootWeightsTab: 'Weights & Drops', tabLootGenerator: 'Loot Generator', lootFilterTab: 'Loot Filter',
     campaignGeneralTab: 'General Settings', tabSkipCampaign: 'Skip Campaign', tabFastCampaign: 'Fast Campaign', tabChallenges: 'Ladder & Achievements', tabAccess: 'Access & Server',
     gemsPageTitle: 'Skill & Support Gem Editor', gemsPageSub: 'Changes apply live without restarting the server. In-game: /bs_gem <name> [lvl] [qual].',
@@ -348,7 +349,7 @@ const I18N = {
     aoe: 'Flat Radius (+N) & AoE (%)', hlpAoe: 'Left: +N base radius; right: % area of effect',
     effectPct: 'Support / Aura / Curse Effect (%)', hlpEffectPct: 'Scales numeric support stats and adds aura/curse effect',
     bonusLvlQual: 'Bonus Level (+N) & Quality (+%)', hlpBonusLvlQual: 'Supports: +lvl/+qual to supported gems; actives: level/quality stat delta',
-    apply: 'Apply', resetGem: 'Reset to Vanilla', copyPatch: 'Patch Notes · Discord',
+    apply: 'Apply', resetGem: 'Reset to Vanilla', copyPatch: 'Copy Patch Notes',
     previewTitle: 'Live Preview (Before → After)', noChanges: 'No changes (vanilla)',
     exactStats: 'Exact Gem Stats (SkillCatalog.EffectStats)', addStat: 'Add Stat',
     thStatKey: 'Stat (Stats.dat)', thStatBase: 'Base', thStatOverride: 'Override',
@@ -445,8 +446,9 @@ const I18N = {
     presetError: 'The preset operation failed.',
     presetRefreshError: 'Could not refresh data after the preset operation.',
     connectionError: 'No server response. Check the current state before retrying.',
-    pLeagueTitle: 'League Profiles (Full Snapshot)',
+    pLeagueTitle: 'Balance profile · excludes access settings',
     pLeagueHlp: 'Profiles include saved balance, cosmetics, crafting, league, difficulty, campaign (including Skip and Fast Campaign), challenge and ladder settings. Access settings are saved separately.',
+    pLeagueHistoryBtn: 'History & rollback',
     pLeagueCreateTitle: 'Create Profile from Current Settings',
     pLeagueNamePh: 'Profile name (e.g. League 3.29 — Hardcore)',
     pLeagueDescPh: 'Short description (optional)',
@@ -592,8 +594,8 @@ const I18N = {
     gPageSub: 'Tune chances & independent weights for Orb of Chance, Ancient Orb, Voidborn Reliquary Key & Stacked Deck + built-in 10,000-roll simulator. In-game: /bs_gamba_info.',
     gSave: 'Save Settings', gReset: 'Reset to Vanilla',
     gPriceByCharLevelTitle: 'Vendor Gambling (Gold)',
-    gPriceByCharLevel: 'Gamble price by current character level',
-    gPriceByCharLevelHlp: 'Removes the vanilla league price floor min(highest league level − 20, 68) for core offers at Faustus and other gamblers; custom offers are untouched.',
+    gPriceByCharLevel: 'Use this character’s level for pricing',
+    gPriceByCharLevelHlp: 'Calculates core vendor gamble prices at Faustus and other merchants from the active character’s level instead of the league-wide floor.',
     gSubChance: 'Orb of Chance', gSubAncient: 'Ancient Orb', gSubVoidborn: 'Voidborn Reliquary Key', gSubStacked: 'Stacked Deck', gSubFaustus: 'Faustus Exchange',
     gChanceTitle: 'Orb of Chance',
     gChanceDesc: 'Controls base chance to upgrade a Normal item into a Unique and per-unique weights (Hinekora\'s Lock compatible).',
@@ -1500,7 +1502,7 @@ async function reloadTabsAfterPreset(scope, combined = false) {
   }
   if (scope === 'crafting' || scope === 'all') {
     if (typeof craftingLoaded !== 'undefined' && craftingLoaded) await loadCrafting();
-    if (typeof labOrbLoaded !== 'undefined' && labOrbLoaded && typeof loadLabEnchantOrb === 'function') await loadLabEnchantOrb();
+    if (studioNav.currentView() === 'laborb') await loadLabEnchantOrb();
   }
   if (scope === 'leagues' || scope === 'all') {
     if (typeof leaguesLoaded !== 'undefined' && leaguesLoaded) await loadLeagues();
@@ -1522,8 +1524,39 @@ async function reloadTabsAfterPreset(scope, combined = false) {
   }
 }
 
+let presetModalInitiator = null;
+
+function showPresetModalDialog(focusSelector) {
+  const dlg = $('presetModal');
+  if (!dlg) return;
+  if (dlg.classList.contains('hidden')) {
+    presetModalInitiator = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  dlg.classList.remove('hidden');
+  if (typeof dlg.showModal === 'function' && !dlg.open) {
+    try { dlg.showModal(); } catch {}
+  }
+  const target = (focusSelector && dlg.querySelector(focusSelector))
+    || dlg.querySelector('#lpNewName, #presetImportJson, button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')
+    || $('btnClosePresetModal');
+  if (target && typeof target.focus === 'function') {
+    try { target.focus({ preventScroll: true }); } catch {}
+  }
+}
+
 function closePresetModal() {
-  $('presetModal').classList.add('hidden');
+  const dlg = $('presetModal');
+  if (!dlg) return;
+  const wasOpen = !dlg.classList.contains('hidden') || !!dlg.open;
+  dlg.classList.add('hidden');
+  if (typeof dlg.close === 'function' && dlg.open) {
+    try { dlg.close(); } catch {}
+  }
+  const back = presetModalInitiator;
+  presetModalInitiator = null;
+  if (wasOpen && back && back.isConnected && typeof back.focus === 'function') {
+    try { back.focus({ preventScroll: true }); } catch {}
+  }
 }
 
 async function openPresetIoModal(scope) {
@@ -1544,7 +1577,7 @@ async function openPresetIoModal(scope) {
         <button type="button" class="btn primary" id="btnDoImportPreset">${esc(t.pImportBtn)}</button>
       </div>
     </div>`;
-  $('presetModal').classList.remove('hidden');
+  showPresetModalDialog('#presetImportJson');
 
   if (exportable && $('btnDoExportPreset')) {
     $('btnDoExportPreset').onclick = async () => {
@@ -1606,10 +1639,12 @@ async function hydrateLeagueProfileSections(presets) {
 let builtInProfiles = [];
 
 async function openLeagueProfilesModal() {
+  const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : $('btnLeagueProfiles');
+  if ($('presetModal')?.classList.contains('hidden')) presetModalInitiator = trigger;
   const [result] = await Promise.all([apiRequest('/api/profiles'), loadPresetsForScope('all')]);
   builtInProfiles = result.ok ? result.data.profiles : [];
   renderLeagueProfilesModal();
-  $('presetModal').classList.remove('hidden');
+  showPresetModalDialog('#lpNewName');
   hydrateLeagueProfileSections(presetsByScope.all || []);
 }
 
@@ -1654,7 +1689,10 @@ function renderLeagueProfilesModal() {
     <div class="lp-modal" id="presetBarAllModal">
       <div class="lp-head-note">
         <span>${esc(t.pLeagueHlp)}</span>
-        <span class="badge">${esc(t.pLeagueCurrentChanges(totalChanges))}</span>
+        <div class="u-row u-gap-6 u-wrap">
+          <span class="badge">${esc(t.pLeagueCurrentChanges(totalChanges))}</span>
+          <button type="button" class="btn sm ghost" id="btnLpJumpHistory">${esc(t.pLeagueHistoryBtn)}</button>
+        </div>
       </div>
       ${builtInProfiles.length ? `
         <div class="lp-sec-hdr">${esc(t.pBuiltinTitle)}</div>
@@ -1727,6 +1765,21 @@ function renderLeagueProfilesModal() {
     };
   }
   if ($('btnLpIo')) $('btnLpIo').onclick = () => openPresetIoModal('all');
+  if ($('btnLpJumpHistory')) {
+    $('btnLpJumpHistory').onclick = () => {
+      closePresetModal();
+      switchTab('access');
+      if (typeof switchAccessSub === 'function') switchAccessSub('firewall');
+      requestAnimationFrame(() => {
+        const rev = $('aRevisionsCard');
+        if (rev) {
+          rev.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          rev.classList.add('bs-search-highlight');
+          setTimeout(() => rev.classList.remove('bs-search-highlight'), 1800);
+        }
+      });
+    };
+  }
   body.querySelectorAll('[data-lp-apply]').forEach(btn => btn.onclick = () => {
     selectedPresetByScope.all = btn.dataset.lpApply;
     applySelectedPreset('all');
@@ -1762,8 +1815,9 @@ const ADMIN_TAB_KEY = 'bs_admin_tab';
 const ADMIN_SUBTABS_KEY = 'bs_admin_subtabs';
 let adminRouteActivated = false;
 let initialAdminRoute = null;
+let adminHistoryNavigating = false;
 
-function resolveAdminRoute() {
+function resolveAdminRoute(overrideHash) {
   const pages = [...document.querySelectorAll('main > section[data-page]')];
   const pageMap = new Map(pages.map(p => [p.dataset.page, p]));
   const viewToPage = new Map();
@@ -1772,7 +1826,7 @@ function resolveAdminRoute() {
       if (v.dataset.view) viewToPage.set(v.dataset.view, p.dataset.page);
     }
   }
-  const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : { hasUrlTab: false, hashRest: [] };
+  const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute(overrideHash) : { hasUrlTab: false, hashRest: [] };
   let tab = '';
   let view = '';
   let sub = '';
@@ -1780,6 +1834,9 @@ function resolveAdminRoute() {
 
   if (url.hasUrlTab) {
     fromUrl = true;
+    if (url.tab === 'builder') return { tab: 'console', view: 'console', sub: 'builder', fromUrl, legacy: true };
+    if (url.tab === 'crafting' && (url.sub || url.view || url.hashRest[0]) === 'laborb')
+      return { tab: 'idols', view: 'laborb', sub: '', fromUrl, legacy: true };
     if (pageMap.has(url.tab)) {
       tab = url.tab;
       const pageEl = pageMap.get(tab);
@@ -1802,6 +1859,9 @@ function resolveAdminRoute() {
     }
   } else {
     const savedTab = typeof bsStorage !== 'undefined' ? bsStorage.get(ADMIN_TAB_KEY) : null;
+    if (savedTab === 'builder') return { tab: 'console', view: 'console', sub: 'builder', fromUrl: false };
+    if (savedTab === 'crafting' && bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'crafting') === 'laborb')
+      return { tab: 'idols', view: 'laborb', sub: '', fromUrl: false };
     if (savedTab && pageMap.has(savedTab)) tab = savedTab;
     else if (savedTab && viewToPage.has(savedTab)) { tab = viewToPage.get(savedTab); view = savedTab; }
     else tab = pageMap.has('gems') ? 'gems' : (pages[0]?.dataset.page || 'gems');
@@ -1890,8 +1950,9 @@ function restoreAdminSubtabs(route, skipLoad = false) {
     corePanel.setView(val, false);
   }
   if (typeof switchConsoleSub === 'function') {
-    const val = pick(explicitFor('console'), getSaved('console'), s => ['console', 'moderation'].includes(s), 'console');
-    switchConsoleSub(val, optsFor('console'));
+    const requested = target.tab === 'console' ? target.sub || (target.fromUrl ? 'console' : '') : '';
+    const val = pick(requested, getSaved('console'), s => ['console', 'moderation', 'builder'].includes(s), 'console');
+    switchConsoleSub(val, { persist: false, skipLoad: true });
   }
 }
 
@@ -1907,13 +1968,72 @@ function preselectAdminRoute(route) {
   restoreAdminSubtabs(route, true);
 }
 
+function computeAdminCanonicalHash() {
+  const activeBtn = document.querySelector('#studioHeader .tab.active');
+  const tab = activeBtn?.dataset.tab || 'gems';
+  const page = document.querySelector(`main > section[data-page="${CSS.escape(tab)}"]`);
+  const view = page?.querySelector('.view-btn.active')?.dataset.open || tab;
+  const getSaved = k => typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(ADMIN_SUBTABS_KEY, k) : null;
+  let sub = '';
+  if (tab === 'trees') {
+    sub = getSaved('trees') || $('panelTrees')?.querySelector('[data-tree].active')?.dataset.tree || '';
+  } else if (tab === 'idols' && view === 'idols') {
+    sub = document.querySelector('#panelIdols [data-isub].active')?.dataset.isub || getSaved('idols') || '';
+    if (sub === 'scaling') sub = '';
+  } else if (tab === 'loot' && view === 'loot') {
+    sub = typeof lootActiveSub === 'string' ? lootActiveSub : (getSaved('loot') || '');
+    if (sub === 'categories') sub = '';
+  } else if (tab === 'loot' && view === 'exciting') {
+    sub = document.querySelector('#panelExciting [data-esub].active')?.dataset.esub || getSaved('exciting') || '';
+    if (sub === 'wellrolled') sub = '';
+  } else if (tab === 'gamba') {
+    sub = typeof gambaSubTab === 'string' ? gambaSubTab : (getSaved('gamba') || '');
+    if (sub === 'chance') sub = '';
+  } else if (tab === 'cosmetics') {
+    sub = document.querySelector('#panelCosmetics [data-csub].active')?.dataset.csub || getSaved('cosmetics') || '';
+    if (sub === 'drops') sub = '';
+  } else if (tab === 'crafting') {
+    sub = document.querySelector('#panelCrafting [data-csub].active')?.dataset.csub || getSaved('crafting') || '';
+    if (sub === 'vaal') sub = '';
+  } else if (tab === 'leagues') {
+    sub = document.querySelector('#lgSubtabs [data-lgsub].active')?.dataset.lgsub || getSaved('leagues') || '';
+    if (sub === 'maps_core') sub = '';
+  } else if (tab === 'difficulty') {
+    sub = getSaved('difficulty') || '';
+    if (sub === 'monsters') sub = '';
+  } else if (tab === 'campaign' && view === 'campaign') {
+    sub = getSaved('campaign') || '';
+    if (sub === 'campaign') sub = '';
+  } else if (tab === 'challenges') {
+    sub = typeof chSubTab === 'string' ? chSubTab : (getSaved('challenges') || '');
+    if (sub === 'ladder') sub = '';
+  } else if (tab === 'access') {
+    sub = document.querySelector('#panelAccess > .bs-page-header [data-asub].active')?.dataset.asub || getSaved('access') || '';
+    if (sub === 'firewall') sub = '';
+  } else if (tab === 'core') {
+    sub = getSaved('core') || document.querySelector('#panelCore [data-core].active')?.dataset.core || '';
+    if (sub === 'check') sub = '';
+  } else if (tab === 'console') {
+    sub = document.querySelector('#conSubtabs [data-consub].active')?.dataset.consub || getSaved('console') || '';
+    if (sub === 'console') sub = '';
+  }
+  if (view && view !== tab) return sub ? `${tab}/${view}/${sub}` : `${tab}/${view}`;
+  return sub ? `${tab}/${sub}` : tab;
+}
+
+function syncAdminUrl(replace = false, canonical = false) {
+  if (typeof bsStorage === 'undefined' || typeof bsStorage.writeUrlHash !== 'function') return;
+  bsStorage.writeUrlHash(computeAdminCanonicalHash(), replace, canonical);
+}
+
 function activateAdminRouteAfterAuth() {
   if (adminRouteActivated) return;
   adminRouteActivated = true;
   const route = initialAdminRoute || resolveAdminRoute();
   loadGems();
   if (!(route.tab === 'gems' && route.view === 'awakened')) loadPresetsForScope('gems');
-  switchTab(route.tab, route.view, { tree: route.sub, skipPersist: route.fromUrl, force: true });
+  switchTab(route.tab, route.view, { tree: route.sub, skipPersist: route.fromUrl, fromHistory: true, force: true });
+  syncAdminUrl(true, route.legacy);
   if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'ladder' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') {
     renderChallenges();
   }
@@ -1931,21 +2051,26 @@ function switchTab(tab, requestedView, opts = {}) {
   pages.forEach(p => p.classList.toggle('hidden', p !== page));
   const validRequested = requestedView && page.querySelector(`[data-view="${CSS.escape(requestedView)}"]`) ? requestedView : '';
   const view = validRequested || page.querySelector('.view-btn.active')?.dataset.open || tab;
+  page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === view));
+  page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== view));
+  // Resolve a direct jump before starting any requests for the previous subtab.
+  if (tab === 'console' && opts.consoleSub) switchConsoleSub(opts.consoleSub, { skipLoad: true });
   if (!opts.skipPersist && typeof bsStorage !== 'undefined') {
     bsStorage.set(ADMIN_TAB_KEY, tab);
     if (page.querySelector('.view-btn')) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab, view);
   }
-  const nextSignal = bsView(view);
+  if (adminRouteActivated && !opts.fromHistory && !adminHistoryNavigating) {
+    syncAdminUrl(false);
+  }
+  const nextSignal = bsView(view === 'console' ? conActiveSub : view);
   if (studioSignal !== nextSignal) {
     studioSignal = nextSignal;
     loadingViews.clear();
-  } else if (samePage && !opts.force && (tab === 'builder' || tab === 'core' || (tab === 'trees' && !opts.tree && !opts.target) || view === 'filter')) {
+  } else if (samePage && !opts.force && ((tab === 'console' && conActiveSub === 'builder') || tab === 'core' || (tab === 'trees' && !opts.tree && !opts.target) || view === 'filter')) {
     return;
   }
   const resetGroupScroll = !!validRequested || ['gems', 'idols', 'loot', 'campaign'].includes(tab);
   if (resetGroupScroll) studioNav.positions.set(view, 0);
-  page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === view));
-  page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== view));
   studioNav.activate(view, previous, resetGroupScroll);
   tab = view;
   if (tab === 'awakened' && !awkData) loadView(tab, loadAwakened, 'gems');
@@ -1997,7 +2122,7 @@ function switchTab(tab, requestedView, opts = {}) {
     studioSignal = bsView('trees', true);
     mountAdminTrees(opts.tree, opts.target, !opts.skipPersist);
   }
-  if (tab === 'builder') itemBuilder(page, lang, studioSignal);
+  if (tab === 'laborb') loadView(tab, loadLabEnchantOrb, null);
   if (tab === 'core') corePanel($('panelCore'), lang, apiRequest, studioSignal);
   if (tab === 'console' && typeof loadConsole === 'function') loadConsole();
 }
@@ -2014,6 +2139,12 @@ function validNumbers(inputs, report = true, optional = () => false) {
       const label = input.closest('.field')?.querySelector('label')?.textContent || input.dataset.stat || input.id;
       toast((label ? label + ' — ' : '') + (lang === 'ru' ? 'Введите число ' : 'Enter a number ') + range + step, 'warn');
       input.closest('details')?.setAttribute('open', '');
+      for (let cur = input; cur; cur = cur.parentElement) {
+        if (cur.classList?.contains('bs-collapse-body') && cur.classList.contains('hidden')) {
+          cur.classList.remove('hidden');
+          if (cur.id) document.querySelector(`[data-bs-collapse="${CSS.escape(cur.id)}"]`)?.setAttribute('aria-expanded', 'true');
+        }
+      }
       input.focus();
     }
     return false;
@@ -2070,8 +2201,8 @@ function applyLang() {
     studioSignal = bsView('trees', true);
     mountAdminTrees($('panelTrees').querySelector('[data-tree].active')?.dataset.tree);
   }
-  setTabButtonText($('tabBtnBuilder'), t.tabBuilder);
-  if (adminRouteActivated && !$('panelBuilder').classList.contains('hidden')) {
+  $('conSubBtnBuilder').textContent = t.tabBuilder;
+  if (adminRouteActivated && studioNav.currentView() === 'console' && conActiveSub === 'builder') {
     studioSignal = bsView('builder', true);
     itemBuilder($('panelBuilder'), lang, studioSignal);
   }
@@ -2105,6 +2236,7 @@ function applyLang() {
   lootGenerator.localize();
   applyLangFastCampaign();
   applyLangAffliction();
+  applyLangLabEnchantOrb();
   if (typeof applyLangCadiro === 'function') applyLangCadiro();
 
   if (typeof applyLangSkipCampaign === 'function') localizePanel('panelSkipCampaign', applyLangSkipCampaign);
@@ -2137,7 +2269,10 @@ function initApp() {
     });
     document.addEventListener('keydown', e => {
       if (e.key === 'Escape' && !$('changeNavPopover').classList.contains('hidden')) closeChangeNavigator();
-      if (e.key === 'Escape' && !$('presetModal').classList.contains('hidden')) closePresetModal();
+      if (e.key === 'Escape' && !$('bsConfirmDialog')?.open && !$('presetModal').classList.contains('hidden')) {
+        e.preventDefault();
+        closePresetModal();
+      }
       if (e.key === 'Escape') {
         const openPop = document.querySelector('.preset-bar.preset-pop-wrap.is-open');
         if (openPop) {
@@ -2150,6 +2285,13 @@ function initApp() {
     $('btnLeagueProfiles').onclick = openLeagueProfilesModal;
     $('btnClosePresetModal').onclick = closePresetModal;
     $('presetModal').onclick = e => { if (e.target === $('presetModal')) closePresetModal(); };
+    $('presetModal').addEventListener('cancel', e => {
+      e.preventDefault();
+      if (!$('bsConfirmDialog')?.open) closePresetModal();
+    });
+    $('presetModal').addEventListener('close', () => {
+      if (!$('presetModal').classList.contains('hidden')) closePresetModal();
+    });
 
     wireGemsEvents();
     wireUniquesEvents();
@@ -2178,13 +2320,37 @@ function initApp() {
     preselectAdminRoute(initialAdminRoute);
     applyLang();
     if (typeof syncStudioHeaderHeight === 'function') syncStudioHeaderHeight();
-    window.addEventListener('hashchange', () => {
+    if (typeof bsStorage !== 'undefined' && typeof bsStorage.onSubtabChange === 'function') {
+      bsStorage.onSubtabChange(ADMIN_SUBTABS_KEY, name => {
+        if (!adminRouteActivated || adminHistoryNavigating || String(name || '').startsWith('view:')) return;
+        syncAdminUrl(false);
+      });
+    }
+    let lastAdminHistoryKey = '';
+    const applyAdminHistoryNavigation = overrideHash => {
       if (!adminRouteActivated) return;
-      const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute() : null;
+      const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute(overrideHash) : null;
       if (!url?.hasUrlTab) return;
-      const route = resolveAdminRoute();
-      restoreAdminSubtabs(route, false);
-      switchTab(route.tab, route.view, { tree: route.sub, skipPersist: true, force: route.tab === 'core' });
+      const routeKey = `${url.tab}/${url.view}/${url.sub}/${(url.hashRest || []).join('/')}`;
+      if (routeKey === lastAdminHistoryKey) return;
+      lastAdminHistoryKey = routeKey;
+      queueMicrotask(() => { lastAdminHistoryKey = ''; });
+      adminHistoryNavigating = true;
+      try {
+        const route = resolveAdminRoute(overrideHash);
+        restoreAdminSubtabs(route, false);
+        switchTab(route.tab, route.view, { tree: route.sub, skipPersist: false, fromHistory: true, force: route.tab === 'core' || route.tab === 'trees' });
+        if (route.legacy) syncAdminUrl(true, true);
+      } finally {
+        adminHistoryNavigating = false;
+      }
+    };
+    window.addEventListener('popstate', e => {
+      const stateHash = e.state?.bsHash ?? window.location.hash;
+      applyAdminHistoryNavigation(stateHash);
+    });
+    window.addEventListener('hashchange', () => {
+      applyAdminHistoryNavigation(undefined);
     });
   } finally {
     if (typeof bsFinishBoot === 'function') bsFinishBoot();

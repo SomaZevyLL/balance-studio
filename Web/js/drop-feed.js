@@ -432,10 +432,6 @@ function renderDropFeedAdmin() {
           <h3 class="df-title">${esc(t.settingsTitle)}</h3>
           <div class="df-sub">${esc(t.settingsSub)}</div>
         </div>
-        <div class="df-head-actions">
-          <button type="button" class="btn sm primary" id="btnDfSaveInline">${esc(t.saveBtn)}</button>
-          <button type="button" class="btn sm danger" id="btnDfResetInline">${esc(t.resetBtn)}</button>
-        </div>
       </div>
 
       <div class="df-kpis">
@@ -623,8 +619,6 @@ function bindDropFeedAdminEvents() {
     };
   });
 
-  if ($('btnDfSaveInline')) $('btnDfSaveInline').onclick = () => saveDropFeedConfig();
-  if ($('btnDfResetInline')) $('btnDfResetInline').onclick = () => resetDropFeedConfig();
   if ($('btnDfRefresh')) $('btnDfRefresh').onclick = () => { dropFeedLastVersion = 0; loadDropFeedEntries(false); };
   if ($('btnDfClear')) $('btnDfClear').onclick = () => clearDropFeedHistory();
 

@@ -27,8 +27,7 @@ const CRAFT_I18N = {
     subVaal: 'Осквернение (Ваал)',
     subSynth: 'Синтез (1–3 имплисита)',
     subPools: 'Пулы крафта (Влияния / Эссенции / Делв)',
-    subBench: 'Станок крафта',
-    subLabOrb: 'Сфера Лабиринта',
+    subBench: 'Станок и Жатва',
     subSim: 'Симулятор',
     vaalTitle: 'Сфера Ваал и Алтарь осквернения',
     vaalDesc: 'Собственные веса исходов для Сферы Ваал и Алтаря. Поддерживается предпросмотр с Замком Хинекоры. По умолчанию выключено.',
@@ -194,8 +193,7 @@ const CRAFT_I18N = {
     subVaal: 'Vaal Corruptions',
     subSynth: 'Synthesis (1–3 Implicits)',
     subPools: 'Crafting Pools (Influences / Essences / Delve)',
-    subBench: 'Crafting Bench',
-    subLabOrb: 'Lab Enchant Orb',
+    subBench: 'Bench & Harvest',
     subSim: 'Simulator (Dry-Run)',
     vaalTitle: 'Custom Corruptions (Vaal Orb & Double Corrupt)',
     vaalDesc: 'Intercepts Vaal Orb and Altar of Corruption before vanilla logic (supports Hinekora\'s Lock preview). Off by default.',
@@ -368,9 +366,7 @@ function applyLangCrafting() {
   set('cSubSynth', t.subSynth);
   set('cSubPools', t.subPools);
   set('cSubBench', t.subBench);
-  set('cSubLabOrb', t.subLabOrb);
   set('cSubSim', t.subSim);
-  if (typeof applyLangLabEnchantOrb === 'function') applyLangLabEnchantOrb();
 
   set('lblCVaalTitle', t.vaalTitle);
   set('hlpCVaalDesc', t.vaalDesc);
@@ -517,9 +513,7 @@ function switchCraftingSub(sub, opts = {}) {
   $('craftSubSynth').classList.toggle('hidden', valid !== 'synthesis');
   $('craftSubPools').classList.toggle('hidden', valid !== 'pools');
   $('craftSubBench').classList.toggle('hidden', valid !== 'bench');
-  $('craftSubLabOrb').classList.toggle('hidden', valid !== 'laborb');
   $('craftSubSim').classList.toggle('hidden', valid !== 'simulator');
-  if (valid === 'laborb' && !opts.skipLoad && typeof loadLabEnchantOrb === 'function') loadLabEnchantOrb();
   if (opts.skipLoad || !craftingLoaded) return;
   if (valid === 'synthesis') loadSynthNativeList();
   if (valid === 'pools') { renderPoolsSourcePills(); loadPoolsBrowseList(); }
@@ -564,22 +558,30 @@ function wireCraftingEvents() {
   });
   const harvestCostNum = $('cHarvestCostMult');
   const harvestCostRange = $('cHarvestCostMultRange');
+  const formatHarvestMult = v => {
+    const clamped = Math.min(10, Math.max(0.1, v));
+    const rounded = Math.round(clamped * 100) / 100;
+    return Number.isInteger(rounded) ? rounded.toFixed(1) : String(rounded);
+  };
   const updateHarvestCostBadge = v => {
     const n = Number.isFinite(v) ? Math.min(10, Math.max(0.1, v)) : 1;
-    if ($('cHarvestCostBadge')) $('cHarvestCostBadge').textContent = `×${n.toFixed(n % 1 === 0 ? 1 : 2)}`;
+    if ($('cHarvestCostBadge')) $('cHarvestCostBadge').textContent = `×${formatHarvestMult(n)}`;
   };
   if (harvestCostRange && harvestCostNum) {
     harvestCostRange.oninput = () => {
-      const v = parseFloat(harvestCostRange.value);
-      harvestCostNum.value = Number.isFinite(v) ? String(v) : '1';
-      updateHarvestCostBadge(v);
+      const raw = parseFloat(harvestCostRange.value);
+      const snapped = Number.isFinite(raw) ? Math.round(Math.min(10, Math.max(0.1, raw)) * 20) / 20 : 1;
+      harvestCostRange.value = String(snapped);
+      harvestCostNum.value = String(snapped);
+      updateHarvestCostBadge(snapped);
       studioNav.refresh('crafting');
     };
     harvestCostNum.oninput = () => {
       const v = parseFloat(harvestCostNum.value);
       if (Number.isFinite(v)) {
-        harvestCostRange.value = String(Math.min(10, Math.max(0.1, v)));
-        updateHarvestCostBadge(v);
+        const clamped = Math.min(10, Math.max(0.1, v));
+        harvestCostRange.value = String(Math.round(clamped * 20) / 20);
+        updateHarvestCostBadge(clamped);
       }
       studioNav.refresh('crafting');
     };
@@ -836,9 +838,13 @@ function fillCraftingFormFromDraft() {
   $('cHarvestKeepPreSuf').checked = ch.enableKeepPrefixesSuffixes !== false;
   $('cHarvestAllowInfluenced').checked = !!ch.allowInfluencedItems;
   $('cHarvestRespectMetamods').checked = ch.respectMetamods !== false;
-  $('cHarvestCostMult').value = String(chMult);
-  $('cHarvestCostMultRange').value = String(chMult);
-  if ($('cHarvestCostBadge')) $('cHarvestCostBadge').textContent = `×${chMult.toFixed(chMult % 1 === 0 ? 1 : 2)}`;
+  const chSnapped = Math.round(chMult * 20) / 20;
+  $('cHarvestCostMult').value = String(Math.round(chMult * 100) / 100);
+  $('cHarvestCostMultRange').value = String(chSnapped);
+  if ($('cHarvestCostBadge')) {
+    const r = Math.round(chMult * 100) / 100;
+    $('cHarvestCostBadge').textContent = `×${Number.isInteger(r) ? r.toFixed(1) : String(r)}`;
+  }
 
   syncCraftingDisabledStates();
   syncCraftSimGridMode();
