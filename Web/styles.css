@@ -6431,6 +6431,9 @@ body[data-density="compact"] #panelLeagues .lg-param {
   display: flex;
   flex-direction: column;
 }
+#lootGlobalCard > #lootGlobalGrid {
+  margin-bottom: 10px;
+}
 #groupLoot .loot-card-note {
   margin-top: auto;
   padding: 9px 12px;

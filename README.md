@@ -2,7 +2,7 @@
 
 Редактор баланса для **LocalExile 0.9.1-beta** с веб-панелью и гостевым порталом на русском и английском языках.
 
-**Версия 1.0.1** · Автор **SomaZevyLL** · [Репозиторий на GitHub](https://github.com/SomaZevyLL/balance-studio)
+**Версия 1.3.0** · Автор **SomaZevyLL** · [Репозиторий на GitHub](https://github.com/SomaZevyLL/balance-studio)
 
 ## Нейтральный старт
 
