@@ -970,6 +970,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                         case "Values" when LeagueStatCatalog.ByKey.TryGetValue(key, out var param):
                             old = JsonSerializer.SerializeToElement(param.DefaultValue);
                             name = L(param.NameRu, param.NameEn);
+                            if (LeagueMechanicsEngine.IsCount(param.StatId))
+                                name += L(" · только подтверждённые встречи на обычных картах", " · confirmed encounters on regular maps only");
                             var group = LeagueStatCatalog.Groups.FirstOrDefault(x => x.Id == param.GroupId);
                             if (group != null) card = L(group.NameRu, group.NameEn);
                             unit = param.Unit switch { "×" => "Multiplier", "%" => "Pct", _ => key };

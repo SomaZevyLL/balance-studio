@@ -755,6 +755,25 @@ async function main() {
       assert(ok, 'Second physical click lost: ' + first + ' -> ' + second);
       console.log('[UI-1]', first, second, ok);
     }
+    if (process.env.BS_LEAGUE_SHOTS) {
+      for (const lang of ['ru', 'en']) for (const width of [1366, 1920]) for (const density of ['normal', 'compact']) {
+        await send('Emulation.setDeviceMetricsOverride', { width, height: width === 1366 ? 768 : 1080, deviceScaleFactor: 1, mobile: false });
+        const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `localStorage.setItem('bs_lang', '${lang}'); localStorage.setItem('bs_density', '${density}'); localStorage.setItem('bs_admin_tab', 'loot');`
+        });
+        await send('Page.navigate', { url: `http://localhost:7075/?tab=leagues&check=${lang}-${width}-${density}` });
+        await wait(250);
+        const ready = `(document.body?.dataset.density || 'normal') === '${density}' && window.bsStorage?.getLang() === '${lang}' && document.querySelector('#panelLeagues:not(.hidden) .lg-card') !== null`;
+        await until(ready, 'league direct link');
+        await send('Page.reload', { ignoreCache: true });
+        await wait(500);
+        await until(ready, 'league reload');
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
+        if (lang === 'en') assert.doesNotMatch(await js("document.querySelector('#panelLeagues').innerText"), /[А-Яа-яЁё]/);
+        const shot = await send('Page.captureScreenshot', { format: 'png' });
+        fs.writeFileSync(path.join(process.env.BS_LEAGUE_SHOTS, [lang, width, density].join('-') + '.png'), Buffer.from(shot.data, 'base64'));
+      }
+    }
     await require('./verify-trees-browser.js')({ send, js, click, mouseClick, setVal, wait, until, hits, treeCalls, basePort });
     checkingTrees = false;
     requestCounts.clear();

@@ -232,6 +232,18 @@ try {
     }
     Push-Location -LiteralPath $TempDir
     try {
+        if ($env:BS_RELEASE_ZIP) {
+            $unpacked = Join-Path $TempDir 'release'
+            Expand-Archive -LiteralPath $env:BS_RELEASE_ZIP -DestinationPath $unpacked
+            $expected = @(Get-ChildItem -LiteralPath (Join-Path $ModDir 'Server') -Filter '*.cs' -File)
+            $actual = @(Get-ChildItem -LiteralPath $unpacked -Filter '*.cs' -File)
+            if (!$expected.Count -or $expected.Count -ne $actual.Count) { throw 'Wrong script count in ZIP' }
+            foreach ($file in $expected) {
+                if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash (Join-Path $unpacked $file.Name)).Hash) { throw $file.Name }
+            }
+            & dotnet exec --runtimeconfig $runtimeConfig $driver $unpacked $refPath (Join-Path $ScriptDir 'StudioChecks.cs')
+            if ($LASTEXITCODE -ne 0) { throw "Release ZIP Roslyn compilation failed." }
+        }
         & dotnet exec --runtimeconfig $runtimeConfig $driver $ModDir $refPath (Join-Path $ScriptDir 'StudioChecks.cs')
         if ($LASTEXITCODE -ne 0) { throw "Gateway Roslyn compilation failed." }
         $checkDll = Join-Path $TempDir 'StudioChecks.dll'

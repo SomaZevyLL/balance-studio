@@ -1,13 +1,20 @@
-# Balance Studio
+# Balance Studio v1.3.3
 
-Редактор баланса для **LocalExile 0.9.1-beta** с веб-панелью и гостевым порталом на русском и английском языках.
+**Waypoint → LocalExile → Source, main (36df93568+)** · [SomaZevyLL](https://github.com/SomaZevyLL/balance-studio)
 
-**Версия 1.3.2** · Автор **SomaZevyLL** · [Репозиторий на GitHub](https://github.com/SomaZevyLL/balance-studio)
+**EN** Tested against `36df93568`. Release `0.9.1-beta` lacks required APIs. If compilation reports missing `SourceRevisionClock` or `DropRoll.Context`, check your installation and switch to Source, main.
 
-> [!IMPORTANT]
-> **Requirements.** Use a recent LocalExile build from `main` (commit `36df93568` or later). Tested on `v0.9.1-beta-1142` (`36df93568`). Older tagged `v0.9.1-beta` builds lack the required `SourceRevisionClock` and `DropRoll.Context` APIs.
->
-> **Совместимость.** Требуется свежая сборка LocalExile из `main`, начиная с `36df93568`. Проверено на `v0.9.1-beta-1142` (`36df93568`). В старых сборках с тегом `v0.9.1-beta` отсутствуют необходимые API `SourceRevisionClock` и `DropRoll.Context`.
+**RU** Проверено на `36df93568`. В Release `0.9.1-beta` нет нужных API. При ошибках `SourceRevisionClock` или `DropRoll.Context` проверьте тип установки и переключитесь на Source, main.
+
+## Installation & first launch / Установка и запуск
+
+1. **Waypoint** (recommended / рекомендуется) → Mods → Browse → Balance Studio.
+2. **Manual / Вручную** · Alternatively, extract only `balance-studio-1.3.3-manual.zip` into an empty `Mods/Binaries/balance-studio/`. Check for `mod.json` directly inside and scripts in `Server/`. Keep Game and Cosmetics enabled. Do not mix ZIPs.
+   Вместо Waypoint распакуйте только `balance-studio-1.3.3-manual.zip` в пустую папку `Mods/Binaries/balance-studio/`. Проверьте `mod.json` в корне и `.cs` в `Server/`. Нужны Game и Cosmetics. Не смешивайте архивы.
+
+**Required / Обязательно** · Stop server → Leagues → Refresh → enable Balance Studio in your league → Save → Start server. Без включения мода в лиге [localhost:7075](http://localhost:7075/) не откроется. The editor requires the mod enabled in your league.
+
+**FAQ** · Passive, Atlas and Breach edits are server-side. Client tooltips stay unchanged. Check [the guest portal](http://localhost:7076/). Правки деревьев действуют на сервере. Текст клиента остаётся прежним, изменения видны на гостевом портале.
 
 ## Нейтральный старт
 
@@ -15,12 +22,6 @@
 
 - [Веб-редактор · localhost:7075](http://localhost:7075/) — выберите механику, включите её и сохраните изменения. **Ctrl+K** открывает поиск по разделам.
 - [Гостевой портал · localhost:7076](http://localhost:7076/) — только чтение. Гости видят опубликованные изменения, ладдер и билды без доступа к редактированию.
-
-## Установка через Waypoint
-
-1. Поместите папку мода в `Mods/Binaries/balance-studio/`. Файл `mod.json` должен находиться прямо в ней. Перед первым запуском сделайте резервную копию `data/`.
-2. В Waypoint подключите `balance-studio` к нужной лиге. Для работы нужны модули `Game` и `Cosmetics`. Запустите или перезапустите сервер.
-3. Откройте редактор. В Waypoint параметр **Web editor** включён по умолчанию, **Web editor port** задаёт порт панели. В разделе **Доступ** можно настроить пароль, права на команды и гостевой порт. По умолчанию обе панели доступны только локально.
 
 ## Возможности
 

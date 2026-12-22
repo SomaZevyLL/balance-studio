@@ -11,7 +11,7 @@ public sealed partial class LeagueMechanicsEngine
     // random shrine stat and does not award Azurite for the vein chance stat.
     async Task OnShrineGranted(Player player, ushort buff, IReadOnlyList<(uint Key, int Value)> _, double seconds)
     {
-        if (!_state.Current.Leagues.AnyActive || player.Closed || seconds <= 0) return;
+        if (!_state.Current.Leagues.AnyActive || player.Closed || seconds <= 0 || !Eligible(player)) return;
         int count = Math.Clamp(Game.MapModsOf(player)?.Get(Stat.MapShrinesHaveXAdditionalEffects) ?? 0, 0, 5);
         if (count == 0) return;
         var source = ShrineCatalog.Standard.FirstOrDefault(s => s.BuffRow == buff);
@@ -82,7 +82,7 @@ public sealed partial class LeagueMechanicsEngine
     // ore substitution, a full tank, an old deposit or a second character on the account.
     Func<Player, double, Task>? WatchSulphite(Player player)
     {
-        if (!_state.Current.Leagues.AnyActive || player.Instance is not { } area
+        if (!_state.Current.Leagues.AnyActive || !Eligible(player) || player.Instance is not { } area
             || Game.MapModsOf(player) is not { } mods) return null;
         int chance = Math.Clamp(mods.Get(Stat.MapSulphiteVeinsAlsoGrantSameAmountOfAzuriteChancePct), 0, 100);
         if (chance == 0 || Mined(area) == 7) return null;

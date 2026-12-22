@@ -230,6 +230,19 @@ internal static class StudioChecks
                 throw new InvalidOperationException($"Invalid league default {p.Key}");
         }
         Check(LeagueStatCatalog.Params.Count == LeagueStatCatalog.ByKey.Count, "League default steps and unique keys");
+        foreach (var param in LeagueStatCatalog.Params.Where(p => LeagueMechanicsEngine.IsCount(p.StatId)))
+        {
+            var bonus = new LeagueMechanicsConfig { Enabled = true, Values = new() { [param.Key] = 2 } };
+            var counts = new Dictionary<uint, int>();
+            LeagueMechanicsEngine.ApplyMapStats(bonus, counts);
+            Check(counts.Count == 0, param.Key + " cannot start a missing encounter");
+            counts[param.StatId] = 1;
+            LeagueMechanicsEngine.ApplyMapStats(bonus with { Enabled = false }, counts);
+            LeagueMechanicsEngine.ApplyMapStats(bonus with { Values = new() { [param.Key] = 0 } }, counts);
+            Check(counts[param.StatId] == 1, param.Key + " neutral");
+            LeagueMechanicsEngine.ApplyMapStats(bonus, counts);
+            Check(counts[param.StatId] == 3, param.Key + " adds to an explicit stat");
+        }
         Dictionary<uint, int> stats = new() { [Stat.MapRitualTributePlusPct] = 10 };
         LeagueMechanicsEngine.ApplyMapStats(new()
         {
@@ -801,6 +814,134 @@ internal static class StudioChecks
         finally { GameEventOwners.Release(owner, GameEventOwners.ModuleRank); }
     }
 
+    sealed class ExileLog : GameServer.Modding.IModuleContext
+    {
+        public int Attempts;
+        public void Log(string message)
+        {
+            // Place logs after each SpawnMonster call. The isolated player has no live area frame.
+            if (message.Contains(": Rogue Exile ") && message.Contains(", wild")) Attempts++;
+        }
+        public GameServer.Modding.ModManifest Manifest => throw new NotSupportedException();
+        public GameServer.Modding.IModuleLifetime Lifetime => throw new NotSupportedException();
+        public string Folder => throw new NotSupportedException();
+        public T Settings<T>() => throw new NotSupportedException();
+        public void SaveSettings<T>(T settings) => throw new NotSupportedException();
+        public void ProvideLeagueRules(Func<GameServer.Modding.LeagueRules> rules) => throw new NotSupportedException();
+    }
+
+    static void LeagueSpawns(string root)
+    {
+        const string hero = "StudioAtlasCheck";
+        var devices = Game.MapDevices = MapDevice.Load("data", row => Program.Items.Row(row)?.Hash, Program.Items);
+        var atlas = devices.Atlas!;
+        CharacterSaves.Write(hero, new CharacterSaves.Save([]));
+        atlas.Select(hero, atlas.Find("MapWorldsCrystalOre")!);
+        var key = Program.Items.All.First(b => b.Hash == atlas.KeyOfTier(16));
+        var opening = devices.Check([new MapDevice.Slot(key.Hash, MapDevice.MapKeyClass, key.Name, key.Row, [], 0)],
+            hero, Program.Items.Mods, out string why) ?? throw new InvalidOperationException(why);
+        var area = opening.Area;
+        Check(area is { Id: "MapWorldsCrystalOre", Level: 83 } && LeagueMechanicsEngine.Eligible(new(hero, area, opening.Mods), area.Hash16, devices),
+            $"Actual T16 Atlas key opens eligible Crystal Ore ({area})");
+        var tree = new AtlasPassives();
+        var twice = tree.Find(60117)!;
+        var breach = tree.Nodes.Where(n => n.Stats.Any(s => s.Key == Stat.MapChanceForAreaPctToContainBreach && s.Value > 0)).ToArray();
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Allflame", "Allflame", false, false), new HashSet<string>());
+        const System.Reflection.BindingFlags hidden = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static;
+        typeof(MapStrongboxes).GetMethod("LoadGameData", hidden)!.Invoke(null, null);
+        Type Content(string folder, string dll, string name) => System.Reflection.Assembly.LoadFrom(
+            Path.Combine(root, "Modules/Core/Content", folder, "bin", dll + ".dll")).GetType("GameServer.Modules." + folder + "." + name, true)!;
+        var unstable = Content("Breach", "breach", "BreachEncounter").GetMethod("UnstableBreaches")!;
+        var pits = Content("Abyss", "abyss", "AbyssEncounter").GetMethod("PitCount", [typeof(IReadOnlyDictionary<uint, int>), typeof(bool), typeof(Random)])!;
+        var ore = Content("Settlers", "settlers", "MapOres.MapOreEncounter").GetMethod("DesiredDepositCount", hidden)!;
+        var rngType = LeagueMechanicsEngine.Terrain.Info.Assembly.GetType("GameServer.Data.Terrain.Generation.LevelRandom")!;
+        object Rng() => Activator.CreateInstance(rngType, 42u, false)!;
+        var cfg = new LeagueMechanicsConfig { Enabled = true, Values = new() { ["sb_extra"] = 20, ["breach_extra"] = 10 } };
+        Player Spawn(MapDevice.MapArea a, AtlasPassives.Node[] nodes, MapMods mods, LeagueMechanicsConfig config)
+        {
+            var run = new MapDevice.Run(hero, a, mods) { Atlas = a.UsesAtlas };
+            var player = new Player(new AreaLayout(a.Hash16, a.Id, 800, 800, 1, 1, (_, _) => true, []), 1, 42)
+                { Instance = new(), LeagueModule = league };
+            player.Instance.OpenedWith(run);
+            player.Instance.AreaStats(() =>
+            {
+                var stats = Game.ComposeMapAreaStats(mods, a.Tier, AtlasStats.Compose(nodes), nodes.Select(AtlasStats.Family).ToHashSet(), 0);
+                LeagueMechanicsEngine.ApplyArea(config, new(hero, "Allflame", a.Hash16, run), stats, devices);
+                return stats;
+            });
+            return player;
+        }
+        int Exiles(Player player)
+        {
+            var log = new ExileLog();
+            var place = Content("Anarchy", "anarchy", "AnarchyModule").GetMethod("Place", hidden)!;
+            ((Task)place.Invoke(null, [log, new AreaPopulated(player, 83, 42, [])])!).GetAwaiter().GetResult();
+            return log.Attempts;
+        }
+        var both = Spawn(area, [twice, .. breach], opening.Mods, cfg);
+        var kept = both.Instance.KeptAreaStats!;
+        var info = LeagueMechanicsEngine.Terrain.Load(area, false, kept);
+        var boxes = MapStrongboxes.Count(both, 83);
+        Check(kept.GetValueOrDefault(Stat.MapNumExtraStrongboxes) == 21 && boxes.Count >= 21, $"Twice Tempted +20 {boxes}");
+        Check(kept.GetValueOrDefault(Stat.MapOnlyBreachHives) == 0 && LeagueMechanicsEngine.Terrain.Guaranteed(info, LeagueChances.Breach)
+            && kept.GetValueOrDefault(Stat.MapContainsAdditionalUnstableBreaches) == 10
+            && (int)unstable.Invoke(null, [info, Rng()])! == 11, $"Guaranteed Breach +10, Atlas adds {kept.GetValueOrDefault(Stat.MapChanceForAreaPctToContainBreach)}");
+        var empty = Spawn(area, [], opening.Mods, cfg).Instance.KeptAreaStats!;
+        var hives = Spawn(area, [.. breach, tree.Nodes.Single(n => n.Name == "Dimensional Foothold")], opening.Mods, cfg);
+        Check(hives.Instance.KeptAreaStats!.GetValueOrDefault(Stat.MapContainsAdditionalUnstableBreaches) == 0,
+            "Dimensional Foothold preserves Hive encounters");
+        var low = Spawn(area, [breach[0]], opening.Mods, cfg);
+        Check(low.Instance.KeptAreaStats!.GetValueOrDefault(Stat.MapContainsAdditionalUnstableBreaches) == 0,
+            "Partial Breach chance cannot create an unstable encounter");
+        Check(empty.GetValueOrDefault(Stat.MapNumExtraStrongboxes) == 0 && empty.GetValueOrDefault(Stat.MapContainsAdditionalUnstableBreaches) == 0,
+            "No forced Ambush or Breach");
+        var boss = GameServer.Core.ClientTables.Table("WorldAreas").First(r => r.Text("Name") == "Seething Chyme");
+        var arena = new MapDevice.MapArea((ushort)boss.Int("HASH16"), boss.Text("Id")!, "Seething Chyme", 16);
+        var excluded = Spawn(arena, [twice, .. breach], opening.Mods, cfg).Instance.KeptAreaStats!;
+        Check(excluded.GetValueOrDefault(Stat.MapNumExtraStrongboxes) == 1 && excluded.GetValueOrDefault(Stat.MapContainsAdditionalUnstableBreaches) == 0,
+            "Seething Chyme receives no studio counts");
+        foreach (var p in LeagueStatCatalog.Params.Where(p => LeagueMechanicsEngine.IsCount(p.StatId)))
+        {
+            var mods = opening.Mods.WithFragmentStat(p.StatId, 1);
+            var player = Spawn(area, [], mods, cfg with { Values = new() { [p.Key] = 2 } });
+            var stats = player.Instance.KeptAreaStats!;
+            var terrain = LeagueMechanicsEngine.Terrain.Load(area, false, stats);
+            int count = p.StatId switch
+            {
+                Stat.MapNumExtraStrongboxes => MapStrongboxes.Count(player, 83).Count,
+                Stat.MapNumExtraShrines => (int)LeagueMechanicsEngine.Terrain.Features.GetMethod("LeagueCount")!.Invoke(null, [terrain, Rng(), LeagueChances.Shrine])!,
+                Stat.MapSpawnExtraTormentSpirits => (int)typeof(MapTorment).GetMethod("Count", hidden)!.Invoke(null, [player, (byte)83])!,
+                Stat.MapSpawnExtraExiles => Exiles(player),
+                Stat.MapExtraMonoliths => MapEssences.Count(player),
+                Stat.MapNumExtraHarbingers => MapHarbinger.Count(player, 83).Normal,
+                Stat.MapContainsAdditionalUnstableBreaches => (int)unstable.Invoke(null, [terrain, Rng()])!,
+                Stat.MapNumExtraAbysses => (int)pits.Invoke(null, [stats, false, null])!,
+                Stat.MapContainsXAdditionalVillageOres => (int)ore.Invoke(null, [new AreaPopulated(player, 83, 42, []), stats,
+                    ore.GetParameters()[2].ParameterType.GetMethod("From")!.Invoke(null, [stats]), true])!,
+                _ => throw new InvalidOperationException(p.Key)
+            };
+            Check(stats.GetValueOrDefault(p.StatId) == 3 && count >= 3, $"{p.Key} fragment + Studio -> {count}");
+            var chance = GameServer.Core.ClientTables.Table("CoreLeagues").First(r => r.Index == (p.StatId switch
+            {
+                Stat.MapNumExtraStrongboxes => LeagueChances.Ambush,
+                Stat.MapNumExtraShrines => LeagueChances.Shrine,
+                Stat.MapSpawnExtraTormentSpirits => LeagueChances.Torment,
+                Stat.MapSpawnExtraExiles => LeagueChances.Anarchy,
+                Stat.MapExtraMonoliths => LeagueChances.Essence,
+                Stat.MapNumExtraHarbingers => LeagueChances.Harbinger,
+                Stat.MapContainsAdditionalUnstableBreaches => LeagueChances.Breach,
+                Stat.MapNumExtraAbysses => LeagueChances.Abyss,
+                Stat.MapContainsXAdditionalVillageOres => LeagueChances.Settlers,
+                _ => throw new InvalidOperationException(p.Key)
+            }));
+            var guaranteed = opening.Mods.WithFragmentStat((uint)chance.Int("LeagueChanceStat") + 1, 100);
+            var bonus = cfg with { Values = new() { [p.Key] = 2 } };
+            Check(Spawn(area, [], guaranteed, bonus).Instance.KeptAreaStats!.GetValueOrDefault(p.StatId) == 2, p.Key + " guaranteed chance");
+            Check(Spawn(area, [], opening.Mods, bonus).Instance.KeptAreaStats!.GetValueOrDefault(p.StatId) == 0, p.Key + " random only");
+        }
+        Console.WriteLine($"[OK] Crystal Ore T16: {boxes}, 11 unstable breaches, nine league counters and Seething Chyme");
+    }
+
     static void WaveThree()
     {
         const string owner = "wave-three-check", name = "WaveThreeHero", account = "WaveThreeAcc", key = "bs.paragon.v1";
@@ -1292,6 +1433,12 @@ internal static class StudioChecks
             if (!string.Equals(cwd.Parent?.FullName, Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), StringComparison.OrdinalIgnoreCase)
                 || !cwd.Name.StartsWith("balance-studio-verify-", StringComparison.Ordinal)
                 || !Guid.TryParseExact(cwd.Name["balance-studio-verify-".Length..], "N", out _)) throw new InvalidOperationException("Unsafe verification folder.");
+            string sandboxMods = Path.GetFullPath(Path.Combine("data", "mods"));
+            if (!sandboxMods.StartsWith(cwd.FullName + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || Directory.Exists("data") && new DirectoryInfo("data").LinkTarget != null
+                || Directory.Exists(sandboxMods) && new DirectoryInfo(sandboxMods).LinkTarget != null)
+                throw new InvalidOperationException("Unsafe test data directory");
+            Console.WriteLine($"[sandbox] Test config directory {sandboxMods}");
             if (args is [_, "--forest"])
             {
                 Environment.SetEnvironmentVariable("Game_SQL_DIR", Path.Combine(args[0], "sql"));
@@ -1300,6 +1447,31 @@ internal static class StudioChecks
                 GameTables.Isolated(() => GameData.Open("data/world.db"));
                 WorldLoader.Load();
                 System.Reflection.Assembly.LoadFrom(Path.Combine(args[0], "Modules/Core/Content/Wildwood/bin/wildwood.dll"));
+                var devices = MapDevice.Load("data", row => (uint)(row + 1));
+                int ordinary = 0, excluded = 0;
+                foreach (var row in GameServer.Core.ClientTables.Table("WorldAreas"))
+                {
+                    string id = row.Text("Id") ?? "";
+                    var area = new MapDevice.MapArea((ushort)row.Int("HASH16"), id, row.Text("Name") ?? "", 16)
+                    { IsMapArea = row.Bool("IsMapArea"), IsUniqueMapArea = row.Bool("IsUniqueMapArea") };
+                    var map = new MapDevice.Run("test", area, MapMods.None);
+                    bool allowed = LeagueMechanicsEngine.Eligible(map, area.Hash16, devices);
+                    if (id == "MapWorldsBeach")
+                    {
+                        Check(allowed, "Beach is eligible");
+                        ordinary++;
+                        foreach (uint boss in new[] { Stat.MapContainsCitadel, Stat.MapElderBossVariation })
+                            Check(!LeagueMechanicsEngine.Eligible(map with { Mods = new MapMods(new Dictionary<uint,int> { [boss] = 1 }) }, area.Hash16, devices), "Occupied Beach");
+                    }
+                    if (!area.IsMapArea || area.IsUniqueMapArea || id.Contains("Invitation") || id.Contains("PrimordialBoss")
+                        || id is "MapWorldsChimera" or "MapWorldsPhoenix" or "MapWorldsMinotaur" or "MapWorldsHydra"
+                        || id.Contains("Maven") || id.Contains("ShapersRealm") || id.Contains("ElderArena") || id.Contains("AtlasExilesBoss"))
+                    {
+                        Check(!allowed, "Excluded WorldAreas row " + id);
+                        if (area.Name == "Seething Chyme") excluded++;
+                    }
+                }
+                Check(ordinary > 0 && excluded > 0, "Beach and Seething Chyme present");
                 NativeForest(new BalanceStudioState(Console.WriteLine)).GetAwaiter().GetResult();
                 WildwoodBurrowIntegration(new BalanceStudioState(Console.WriteLine)).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count} native Wildwood checks passed.");
@@ -1310,6 +1482,7 @@ internal static class StudioChecks
                 WaveTwo();
                 Console.WriteLine($"[OK] {_count - beforeWave} Wave 2 checks passed (plus ladder cache in SQLite suite).");
                 beforeWave = _count;
+                LeagueSpawns(args[0]);
                 WaveThree();
                 Console.WriteLine($"[OK] {_count - beforeWave} Wave 3 checks passed (plus Fast Campaign in XP suite).");
                 beforeWave = _count;

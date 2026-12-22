@@ -11,7 +11,7 @@ let leaguesStatSearchResults = [];
 const LEAGUES_I18N = {
   ru: {
     pageTitle: 'Лиговые механики',
-    pageSub: 'Шансы встреч, плотность монстров и награды на картах, в Спуске и Калгууре.',
+    pageSub: 'Свойства карт не действуют на босс-аренах. +N учитывает только подтверждённые встречи до случайного броска. Глобальные множители действуют везде.',
     btnSave: 'Сохранить настройки',
     btnReset: 'Вернуть исходные настройки',
     server: 'Сервер',
@@ -60,7 +60,7 @@ const LEAGUES_I18N = {
   },
   en: {
     pageTitle: 'League Mechanics',
-    pageSub: 'Encounter chances, monster density and rewards in maps, Delve and Kingsmarch.',
+    pageSub: 'Map modifiers exclude boss arenas. +N requires a confirmed encounter before random rolls. Global multipliers apply everywhere.',
     btnSave: 'Save Settings',
     btnReset: 'Restore defaults',
     server: 'Server',

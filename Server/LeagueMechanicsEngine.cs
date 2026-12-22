@@ -32,45 +32,145 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
 
     public void Register(string ownerId)
     {
-        GameHooks.MapAtlas.Add(ownerId, OnMapAtlas);
-        GameEvents.MapOpening.Add(ownerId, OnMapOpening);
+        GameHooks.AreaStatsComposed.Add(ownerId, OnAreaStats);
         GameEvents.Stats.Add(ownerId, OnPlayerStats);
         GameEvents.ShrineBuffGranted.Add(ownerId, OnShrineGranted);
         GameEvents.AreaTick.Add(ownerId, WatchSulphite);
         SyncAll();
     }
 
-    void OnMapAtlas(string? league, MapDevice.Run map, IReadOnlyList<AtlasPassives.Node> nodes, Dictionary<uint, int> atlas)
+    internal static bool Eligible(MapDevice.Run? map, ushort area, MapDevice devices)
     {
-        var cfg = _state.Current.Leagues;
-        if (!cfg.AnyActive) return;
-        ApplyMapStats(cfg, atlas);
+        // MapDevice.Check creates generic Atlas key layouts with Level only. Read the WorldAreas flag by ID.
+        if (map is null || area != map.Area.Hash16 || !ServerLevels.IsMapArea(map.Area.Id) || map.Area.IsUniqueMapArea
+            || devices.Atlas?.ByHash16(area) is { RequiresSpecificItem: true }
+            || !devices.IsRandomLeagueMapArea(area)) return false;
+        string id = map.Area.Id;
+        if (id.StartsWith("MapWorlds", StringComparison.Ordinal)) id = id[9..];
+        else if (id.StartsWith("MapAtlas", StringComparison.Ordinal)) id = id[8..];
+        else return false;
+        return id is not ("Minotaur" or "Chimera" or "Phoenix" or "Hydra")
+            && map.Mods.Get(Stat.MapElderBossVariation) == 0 && map.Mods.Get(Stat.MapContainsCitadel) == 0
+            && map.Mods.Get(Stat.MapContainsTheElderslayers) == 0 && map.Mods.Get(Stat.MapBossReplacedWithAtziri) == 0;
     }
 
-    void OnMapOpening(MapOpening request)
+    static bool Eligible(Player player) =>
+        Eligible(Game.MapRunOf(player), player.Layout.Hash, Game.MapDevices);
+
+    void OnAreaStats(AreaStatsRequest request, Dictionary<uint, int> stats)
+        => ApplyArea(_state.Current.Leagues, request, stats, Game.MapDevices);
+
+    internal static void ApplyArea(LeagueMechanicsConfig cfg, AreaStatsRequest request, Dictionary<uint, int> stats, MapDevice devices)
     {
-        if (request.Campaign || request.Opening is not { } opening || opening.Area.UsesAtlas) return;
-        var cfg = _state.Current.Leagues;
-        if (!cfg.AnyActive || !cfg.ApplyToNonAtlasMaps) return;
+        if (!cfg.AnyActive || request.Map is not { } map || (!map.Atlas && !cfg.ApplyToNonAtlasMaps)
+            || !Eligible(map, request.Area, devices)) return;
+        ApplyMapStats(cfg, stats, request);
+    }
 
-        var add = new Dictionary<uint, int>();
-        ApplyMapStats(cfg, add);
-        if (add.Count == 0) return;
+    // These are encounter counts, unlike rewards or monsters inside an existing encounter.
+    // The final playable seed is not known at AreaStatsComposed. Never guess a later roll.
+    internal static bool IsCount(uint id) => id is Stat.MapNumExtraStrongboxes or Stat.MapNumExtraShrines
+        or Stat.MapSpawnExtraExiles or Stat.MapSpawnExtraTormentSpirits or Stat.MapExtraMonoliths
+        or Stat.MapContainsAdditionalUnstableBreaches or Stat.MapNumExtraHarbingers
+        or Stat.MapNumExtraAbysses or Stat.MapContainsXAdditionalVillageOres;
 
-        var merged = new Dictionary<uint, int>(add.Count);
-        foreach (var (statId, delta) in add)
+    static bool HasBase(Dictionary<uint, int> stats, uint id)
+    {
+        bool Has(uint key) => stats.GetValueOrDefault(key) > 0;
+        if (Has(id)) return true;
+        return id switch
         {
-            if (delta == 0) continue;
-            int existing = opening.Mods.Fragments.GetValueOrDefault(statId);
-            merged[statId] = (int)Math.Clamp((long)existing + delta, int.MinValue, int.MaxValue);
+            Stat.MapNumExtraStrongboxes => Has(Stat.MapLeaguestoneOverrideBaseNumStrongboxes),
+            Stat.MapNumExtraShrines => Has(Stat.MapLeaguestoneOverrideBaseNumShrines)
+                || Has(Stat.MapNumExtraResonatingShrines) || Has(Stat.MapNumExtraGloomShrines)
+                || Has(Stat.MapNumExtraApparitionShrines) || Has(Stat.MapNumExtraEvolvingShrines),
+            Stat.MapSpawnExtraExiles => Has(Stat.MapHiddenSpawnExtraExiles) || Has(Stat.MapLeaguestoneAdditionalRogueExiles)
+                || stats.GetValueOrDefault(Stat.MapAdditionalRogueExileChancePct) >= 100
+                || stats.GetValueOrDefault(Stat.MapSpawnExilePerAreaPct) >= 100,
+            Stat.MapSpawnExtraTormentSpirits => Has(Stat.MapHiddenSpawnExtraTormentSpirits)
+                || Has(Stat.MapLeaguestoneOverrideBaseNumTormentedSpirits),
+            Stat.MapExtraMonoliths => Has(Stat.MapLeaguestoneAdditionalMonoliths)
+                || Has(Stat.MapLeaguestoneOverrideBaseNumMonoliths),
+            Stat.MapNumExtraAbysses => Has(Stat.MapContainsAbyssDepths),
+            _ => false
+        };
+    }
+
+    // The script host does not reference GameServer.Data. Use the generator's own
+    // CoreLeagues references, exclusions and rounding without consuming any RNG.
+    internal static class Terrain
+    {
+        internal static readonly Type Info = Type.GetType("GameServer.Data.Terrain.Generation.AreaInfo, GameServer.Data", true)!;
+        internal static readonly Type Features = Info.Assembly.GetType("GameServer.Data.Terrain.Generation.ExtraTerrainFeatures", true)!;
+        static readonly Type Pack = Info.Assembly.GetType("GameServer.Data.Ggpk.GamePack", true)!;
+        static readonly MethodInfo Structure = Features.GetMethod("LeagueStruct")!;
+        static readonly PropertyInfo Base = Structure.ReturnType.GetProperty("Base")!;
+        static readonly PropertyInfo First = Structure.ReturnType.GetProperty("C0")!;
+        static readonly PropertyInfo Bonus = Structure.ReturnType.GetProperty("C2")!;
+
+        internal static object Load(MapDevice.MapArea area, bool hard, IReadOnlyDictionary<uint, int> stats)
+        {
+            var read = Pack.GetMethod("TryRead")!.CreateDelegate<Func<string, byte[]?>>(Pack.GetProperty("Default")!.GetValue(null));
+            var info = Info.GetMethod("Load")!.Invoke(null, [read, area.Id, area.Level])!;
+            Info.GetProperty("HardMode")!.SetValue(info, hard);
+            Info.GetProperty("Stats")!.SetValue(info, stats.ToDictionary(p => (int)p.Key, p => p.Value));
+            return info;
         }
-        if (merged.Count > 0)
-            request.Opening = opening with { Mods = opening.Mods.WithFragmentStats(merged) };
+
+        internal static bool Guaranteed(object info, int row)
+        {
+            var roll = Structure.Invoke(null, [info, row])!;
+            return (int)Base.GetValue(roll)! > 0 || (int)First.GetValue(roll)! >= 100 || (int)Bonus.GetValue(roll)! >= 100;
+        }
+    }
+
+    // A 99 on a percentile draw succeeds only for a guaranteed encounter.
+    sealed class LastPercentile : Random
+    {
+        public override int Next(int maxValue) => Math.Max(0, maxValue - 1);
+    }
+
+    static bool Guaranteed(MapDevice.MapArea area, bool hard, Dictionary<uint, int> stats, uint id, ref object? info)
+    {
+        int S(uint key) => stats.GetValueOrDefault(key);
+        if (id == Stat.MapSpawnExtraExiles)
+            return S(Stat.MapNoExiles) == 0 && (HasBase(stats, id) || S(Stat.MapLeaguestoneOverrideBaseNumRogueExiles) > 0
+                || S(Stat.MapContainsXAdditionalExceptionalRogueExiles) > 0 || S(Stat.MapContainsXRogueGiants) > 0
+                || S(Stat.MapSpawnManyExilesChancePct) >= 100 && S(Stat.MapSpawnManyExilesNum) > 0
+                || S(Stat.MapDisableRogueExilesFromChance) == 0 && LeagueChances.Current.Count(area.Id, LeagueChances.Anarchy,
+                    new LastPercentile(), hard, S(Stat.MapLeagueBaseChancePlusPctFinal),
+                    S(Stat.MapLeagueContentAdditionalChancePct) + S(Stat.MapRogueExileChancePct)) > 0);
+        if (id == Stat.MapNumExtraAbysses)
+        {
+            if (HasBase(stats, id) || S(Stat.MapSpawnAbysses) > 0) return true;
+            var abyss = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "abyss");
+            return abyss?.GetType("GameServer.Modules.Abyss.AbyssEncounter")?.GetMethod("Rolled")?
+                .Invoke(null, [stats, area.Id, new LastPercentile(), null, hard]) is true;
+        }
+        if (id == Stat.MapContainsAdditionalUnstableBreaches && (S(Stat.MapContainsBreachHive) > 0
+            || S(Stat.MapOnlyUnstableBreaches) == 0 && (S(Stat.MapOnlyBreachHives) > 0 || S(Stat.MapFirstBrequelEncounter) > 0))) return false;
+        if (HasBase(stats, id)) return true;
+        if (id == Stat.MapNumExtraHarbingers && (S(Stat.MapSpawnHarbingers) > 0 || S(Stat.MapContainsXAdditionalUberHarbingers) > 0)) return true;
+        if (id == Stat.MapContainsXAdditionalVillageOres && (S(Stat.MapSpawnSettlersOre) > 0
+            || S(Stat.MapReliquaryMustCompleteSettlersOre) > 0 || S(Stat.ProspectingAstrolabeEnabledMap) > 0)) return true;
+        int row = id switch
+        {
+            Stat.MapNumExtraStrongboxes => LeagueChances.Ambush,
+            Stat.MapNumExtraShrines => LeagueChances.Shrine,
+            Stat.MapSpawnExtraTormentSpirits => LeagueChances.Torment,
+            Stat.MapExtraMonoliths => LeagueChances.Essence,
+            Stat.MapContainsAdditionalUnstableBreaches => LeagueChances.Breach,
+            Stat.MapNumExtraHarbingers => LeagueChances.Harbinger,
+            Stat.MapContainsXAdditionalVillageOres => LeagueChances.Settlers,
+            _ => throw new ArgumentOutOfRangeException(nameof(id))
+        };
+        info ??= Terrain.Load(area, hard, stats);
+        return Terrain.Guaranteed(info, row);
     }
 
     void OnPlayerStats(StatSheet sheet)
     {
-        ApplyPlayerStats(_state.Current.Leagues, sheet);
+        if (_state.Current.Leagues.AnyActive && Eligible(sheet.Player)) ApplyPlayerStats(_state.Current.Leagues, sheet);
     }
 
     internal static void ApplyPlayerStats(LeagueMechanicsConfig cfg, StatSheet sheet)
@@ -88,8 +188,19 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
         }
     }
 
-    internal static void ApplyMapStats(LeagueMechanicsConfig cfg, Dictionary<uint, int> target)
+    internal static void ApplyMapStats(LeagueMechanicsConfig cfg, Dictionary<uint, int> target, AreaStatsRequest? request = null)
     {
+        if (!cfg.AnyActive) return;
+        // Resolve all chance/force modifiers first, regardless of JSON property order.
+        List<(uint Id, int Delta)>? counts = null;
+        void Add(uint id, int delta) =>
+            target[id] = (int)Math.Clamp((long)target.GetValueOrDefault(id) + delta, int.MinValue, int.MaxValue);
+        void Queue(uint id, int delta)
+        {
+            if (delta == 0) return;
+            if (IsCount(id)) (counts ??= []).Add((id, delta));
+            else Add(id, delta);
+        }
         if (cfg.Values is { Count: > 0 })
         {
             foreach (var (key, val) in cfg.Values)
@@ -104,19 +215,20 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
                 int delta = desc.ControlType == "toggle"
                     ? (val >= 0.5 ? 1 : 0)
                     : (int)Math.Round(val, MidpointRounding.AwayFromZero);
-                if (delta == 0) continue;
-                target[id] = (int)Math.Clamp((long)target.GetValueOrDefault(id) + delta, int.MinValue, int.MaxValue);
+                Queue(id, delta);
             }
         }
 
         if (cfg.CustomMapStats is { Count: > 0 })
         {
             foreach (var entry in cfg.CustomMapStats)
-            {
-                if (entry.StatId == 0 || entry.Value == 0) continue;
-                target[entry.StatId] = (int)Math.Clamp((long)target.GetValueOrDefault(entry.StatId) + entry.Value, int.MinValue, int.MaxValue);
-            }
+                if (entry.StatId != 0) Queue(entry.StatId, entry.Value);
         }
+        if (counts is null) return;
+        object? info = null;
+        foreach (var (id, delta) in counts)
+            if (request?.Map is { } map ? Guaranteed(map.Area, request.HardMode, target, id, ref info) : HasBase(target, id))
+                Add(id, delta);
     }
 
     public void SyncAll()
