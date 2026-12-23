@@ -1,16 +1,16 @@
-# Balance Studio v1.3.3
+# Balance Studio v1.3.4
 
-**Waypoint → LocalExile → Source, main (36df93568+)** · [SomaZevyLL](https://github.com/SomaZevyLL/balance-studio)
+**Waypoint → LocalExile → Source, main (e7fd7541c+)** · [SomaZevyLL](https://github.com/SomaZevyLL/balance-studio)
 
-**EN** Tested against `36df93568`. Release `0.9.1-beta` lacks required APIs. If compilation reports missing `SourceRevisionClock` or `DropRoll.Context`, check your installation and switch to Source, main.
+**EN** Tested against `e7fd7541c` (adds `#2549` hooks: `CurrencyMore`, `AreaQuantityRarity`, `TierPicksHook`, `GroundItemViewCellsHook`, `SkillCatalog.CooldownHook`). Release `0.9.1-beta` lacks required APIs. If compilation reports missing `SourceRevisionClock` or `DropRoll.Context`, check your installation and switch to Source, main.
 
-**RU** Проверено на `36df93568`. В Release `0.9.1-beta` нет нужных API. При ошибках `SourceRevisionClock` или `DropRoll.Context` проверьте тип установки и переключитесь на Source, main.
+**RU** Проверено на `e7fd7541c` (включая хуки `#2549`: `CurrencyMore`, `AreaQuantityRarity`, `TierPicksHook`, `GroundItemViewCellsHook`, `SkillCatalog.CooldownHook`). В Release `0.9.1-beta` нет нужных API. При ошибках `SourceRevisionClock` или `DropRoll.Context` проверьте тип установки и переключитесь на Source, main.
 
 ## Installation & first launch / Установка и запуск
 
 1. **Waypoint** (recommended / рекомендуется) → Mods → Browse → Balance Studio.
-2. **Manual / Вручную** · Alternatively, extract only `balance-studio-1.3.3-manual.zip` into an empty `Mods/Binaries/balance-studio/`. Check for `mod.json` directly inside and scripts in `Server/`. Keep Game and Cosmetics enabled. Do not mix ZIPs.
-   Вместо Waypoint распакуйте только `balance-studio-1.3.3-manual.zip` в пустую папку `Mods/Binaries/balance-studio/`. Проверьте `mod.json` в корне и `.cs` в `Server/`. Нужны Game и Cosmetics. Не смешивайте архивы.
+2. **Manual / Вручную** · Alternatively, extract only `balance-studio-1.3.4-manual.zip` into an empty `Mods/Binaries/balance-studio/`. Check for `mod.json` directly inside and scripts in `Server/`. Keep Game and Cosmetics enabled. Do not mix ZIPs.
+   Вместо Waypoint распакуйте только `balance-studio-1.3.4-manual.zip` в пустую папку `Mods/Binaries/balance-studio/`. Проверьте `mod.json` в корне и `.cs` в `Server/`. Нужны Game и Cosmetics. Не смешивайте архивы.
 
 **Required / Обязательно** · Stop server → Leagues → Refresh → enable Balance Studio in your league → Save → Start server. Без включения мода в лиге [localhost:7075](http://localhost:7075/) не откроется. The editor requires the mod enabled in your league.
 

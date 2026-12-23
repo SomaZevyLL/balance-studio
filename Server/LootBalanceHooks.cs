@@ -18,31 +18,113 @@ public sealed class LootBalanceHooks : IDisposable
     readonly LootCatalogBridge _catalog;
     readonly UniqueCatalogBridge _uniqueCatalog;
     readonly Action<string> _log;
+    readonly SystemSettingsCoordinator? _settingsCoordinator;
     readonly object _overlayLock = new();
+    readonly List<IDisposable> _subs = [];
     IDisposable? _dropPoolOverlayHandle;
+    Func<ItemDrops.TieredPick, double, double>? _tierPicksDelegate;
+    bool _registered;
+    int _disposed;
     string _ownerId = "";
 
     public LootBalanceHooks(
         BalanceStudioState state,
         LootCatalogBridge catalog,
         UniqueCatalogBridge uniqueCatalog,
-        Action<string> log)
+        Action<string> log,
+        SystemSettingsCoordinator? settingsCoordinator = null)
     {
         _state = state;
         BossLoot = new(state, log, this);
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
         _log = log;
+        _settingsCoordinator = settingsCoordinator;
+        _state.LootChanged += OnLootStateChanged;
     }
 
     public void Register(string ownerId)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         _ownerId = ownerId;
-        GameEvents.Drops.Add(ownerId, OnDrops);
-        GameEvents.ChestDrops.Add(ownerId, OnChestDrops);
-        GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
-        GameEvents.GroundItemClaiming.Add(ownerId, OnGroundItemClaiming);
+        _registered = true;
+        _subs.Add(GameEvents.Drops.Add(ownerId, OnDrops));
+        _subs.Add(GameEvents.ChestDrops.Add(ownerId, OnChestDrops));
+        _subs.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
+        _subs.Add(GameEvents.GroundItemClaiming.Add(ownerId, OnGroundItemClaiming));
+        _subs.Add(GameHooks.AreaQuantityRarity.Add(ownerId, OnAreaQuantityRarity));
+        SyncAllHooks();
+    }
+
+    void OnLootStateChanged()
+    {
+        if (Volatile.Read(ref _disposed) != 0 || !_registered) return;
+        SyncAllHooks();
+    }
+
+    public void SyncAllHooks()
+    {
+        SyncSystemSettings();
+        SyncTierPicksHook();
         SyncSourceOverlays();
+    }
+
+    public void SyncSystemSettings()
+    {
+        if (_settingsCoordinator is null || Volatile.Read(ref _disposed) != 0) return;
+        var cat = _state.Current.Loot.Categories;
+        var mults = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (Math.Abs(cat.Currency - 1.0) > 1e-6) mults["drop_multiplier_currency"] = cat.Currency;
+        if (Math.Abs(cat.Gems - 1.0) > 1e-6) mults["drop_multiplier_gems"] = cat.Gems;
+        if (Math.Abs(cat.Flasks - 1.0) > 1e-6) mults["drop_multiplier_flasks"] = cat.Flasks;
+        if (Math.Abs(cat.Equipment - 1.0) > 1e-6) mults["drop_multiplier_equipment"] = cat.Equipment;
+        if (mults.Count == 0)
+            _settingsCoordinator.ClearLayer("loot");
+        else
+            _settingsCoordinator.SetLayer("loot", overrides: null, multipliers: mults);
+    }
+
+    public void SyncTierPicksHook()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        var tp = _state.Current.Loot.TierPicks;
+        if (tp is null || tp.IsDefault)
+        {
+            if (_tierPicksDelegate is not null && ReferenceEquals(ItemDrops.TierPicksHook, _tierPicksDelegate))
+                ItemDrops.TierPicksHook = null;
+            _tierPicksDelegate = null;
+            return;
+        }
+        _tierPicksDelegate ??= ComputeTierPicks;
+        ItemDrops.TierPicksHook = _tierPicksDelegate;
+    }
+
+    internal double ComputeTierPicks(ItemDrops.TieredPick pick, double rarityFactor)
+    {
+        var tp = _state.Current.Loot.TierPicks;
+        return ComputeTierPicksFor(tp, pick, rarityFactor);
+    }
+
+    internal static double ComputeTierPicksFor(IirTierPicksConfig? tp, ItemDrops.TieredPick pick, double rarityFactor)
+    {
+        if (tp is null || tp.IsDefault || !double.IsFinite(rarityFactor)) return 1.0;
+        double strength = pick switch
+        {
+            ItemDrops.TieredPick.Currency => tp.CurrencyStrength,
+            ItemDrops.TieredPick.Card => tp.CardStrength,
+            ItemDrops.TieredPick.Unique => tp.UniqueStrength,
+            _ => 0.0,
+        };
+        if (strength <= 1e-6) return 1.0;
+        double bonusIir = Math.Max(0.0, rarityFactor - 1.0);
+        return Math.Clamp(1.0 + bonusIir * strength, 1.0, 100.0);
+    }
+
+    (int Iiq, int Iir) OnAreaQuantityRarity(Player player, (int Iiq, int Iir) area)
+    {
+        var g = _state.Current.Loot.Global;
+        if (g.AreaIiqBonusPct == 0 && g.AreaIirBonusPct == 0) return area;
+        return (area.Iiq + g.AreaIiqBonusPct, area.Iir + g.AreaIirBonusPct);
     }
 
     /// <summary>
@@ -194,12 +276,50 @@ public sealed class LootBalanceHooks : IDisposable
         drops.Gold *= rates.Gold;
         drops.MapRelated *= rates.Maps;
 
-        // Boss tables bypass the ordinary picker. Apply explicit exclusions to the final drop list too.
-        if (Blocks(cfg).Any)
+        // Boss tables bypass the ordinary picker. Apply independent multipliers, flask sub-pool rates, and explicit exclusions.
+        var ind = EffectiveIndependent(cfg);
+        bool hasPostInd = ind.HasNonCurrencyPostRollScaling;
+        bool hasBlocks = Blocks(cfg).Any;
+        bool hasFlaskSub = cfg.Categories.HasFlaskSubFilter;
+        if (hasPostInd || hasBlocks || hasFlaskSub)
         {
             var ctx = drops.Context ?? DropContext.MonsterKill(source.Rarity, source.IsBoss);
-            drops.AddTransform(list => FilterBlocked(list, cfg, ctx, ExcitingCatalogs.For(drops.Player), Game.AreaRng(drops.Player)));
+            string areaId = drops.Player.Layout.Id;
+            int areaLevel = Math.Clamp(
+                drops.Monster.Level > 0 ? drops.Monster.Level : (Game.MapRunOf(drops.Player)?.Area.Level ?? ServerLevels.AreaLevel(areaId)),
+                1, 100);
+            int itemLevel = Math.Clamp(areaLevel + ItemDrops.ItemLevelBonus(source.Rarity), 1, 100);
+            bool inMap = ServerLevels.IsMapArea(areaId) || areaLevel >= 68;
+            double effRarity = drops.Rarity;
+            var baseChances = ItemDrops.RarityChances(source.Rarity);
+            drops.AddTransform(list =>
+            {
+                var rng = Game.AreaRng(drops.Player);
+                var catalogs = ExcitingCatalogs.For(drops.Player);
+                if (hasPostInd)
+                    ApplyIndependentMultipliers(list, ind, catalogs.Drops, catalogs.Uniques,
+                        areaLevel, itemLevel, inMap, increasedRarity: 0, rarityMultiplier: effRarity,
+                        baseChances: baseChances, ctx: ctx, weights: drops.Weights, rng: rng,
+                        applyCurrency: false, applyCardsAndScarabs: false);
+                if (hasFlaskSub) FilterFlaskSubPools(list, cfg.Categories, rng);
+                if (hasBlocks) FilterBlocked(list, cfg, ctx, catalogs, rng);
+            });
         }
+    }
+
+    internal static IndependentLootMultipliers EffectiveIndependent(LootBalanceConfig cfg)
+    {
+        var ind = cfg.IndependentMultipliers ?? new IndependentLootMultipliers();
+        var g = cfg.Global ?? new GlobalLootMultipliers();
+        var c = cfg.Categories ?? new CategoryLootWeights();
+        double cur = Math.Abs(ind.Currency - 1.0) > 1e-6 ? ind.Currency : g.CurrencyMore;
+        double cards = Math.Abs(ind.DivinationCards - 1.0) > 1e-6 ? ind.DivinationCards : c.Cards;
+        double scarabs = Math.Abs(ind.Scarabs - 1.0) > 1e-6 ? ind.Scarabs : c.Scarabs;
+        if (Math.Abs(cur - ind.Currency) < 1e-6
+            && Math.Abs(cards - ind.DivinationCards) < 1e-6
+            && Math.Abs(scarabs - ind.Scarabs) < 1e-6)
+            return ind;
+        return ind with { Currency = cur, DivinationCards = cards, Scarabs = scarabs };
     }
 
     internal Rates Apply(LootBalanceConfig cfg, Source source, DropWeights w, double danger = 1, bool preview = false)
@@ -207,12 +327,28 @@ public sealed class LootBalanceHooks : IDisposable
         var g = cfg.Global;
         double quantity = g.Quantity, rarity = g.Rarity, gold = g.Gold, maps = g.Maps;
         var cat = cfg.Categories;
-        w.Currency *= cat.Currency;
-        w.Gems *= cat.Gems;
-        w.Flasks *= cat.Flasks;
-        w.Equipment *= cat.Equipment;
-        w.Cards *= cat.Cards;
-        w.Scarabs *= cat.Scarabs;
+        var ind = EffectiveIndependent(cfg);
+        bool syncedToSystemSettings = _settingsCoordinator is not null && _registered;
+        if (!syncedToSystemSettings)
+        {
+            w.Currency *= cat.Currency;
+            w.Gems *= cat.Gems;
+            w.Flasks *= cat.Flasks;
+            w.Equipment *= cat.Equipment;
+        }
+        else if (preview)
+        {
+            // SystemSettings.Default already applies the saved category multipliers in RollOne; adjust by ratio for draft previews.
+            var savedCat = _state.Current.Loot.Categories;
+            static double Ratio(double desired, double active) => active > 1e-9 ? desired / active : desired;
+            w.Currency *= Ratio(cat.Currency, savedCat.Currency);
+            w.Gems *= Ratio(cat.Gems, savedCat.Gems);
+            w.Flasks *= Ratio(cat.Flasks, savedCat.Flasks);
+            w.Equipment *= Ratio(cat.Equipment, savedCat.Equipment);
+        }
+        w.Cards *= ind.DivinationCards;
+        w.Scarabs *= ind.Scarabs;
+        w.CurrencyMore *= ind.Currency;
         if (cfg.MonsterProfiles.Count > 0)
         {
             for (int i = 0; i < 6; i++)
@@ -430,6 +566,284 @@ public sealed class LootBalanceHooks : IDisposable
         _ => cfg.ChestMultiplier,
     };
 
+    internal static bool IsRecoveryFlaskClass(string cls) =>
+        cls is "LifeFlask" or "ManaFlask" or "HybridFlask";
+
+    internal static bool IsUtilityFlaskClass(string cls) =>
+        cls is "UtilityFlask" or "UtilityFlaskCritical";
+
+    internal static bool IsTinctureClass(string cls) =>
+        cls == "Tincture";
+
+    internal static bool IsAnyFlaskOrTinctureClass(string cls) =>
+        IsRecoveryFlaskClass(cls) || IsUtilityFlaskClass(cls) || IsTinctureClass(cls);
+
+    internal static bool IsGemClass(string cls) =>
+        cls is "Active Skill Gem" or "Support Skill Gem" or "ActiveSkillGem" or "SupportSkillGem";
+
+    internal static bool IsEquipmentClass(string cls) =>
+        ItemDrops.EquipmentClasses.Contains(cls) || cls is "Jewel" or "AbyssJewel";
+
+    internal const int MaxExtraIndependentPerCategory = 48;
+    internal const int MaxExtraIndependentUniques = 24;
+
+    static bool IsScalableUnique(ItemDrops.Drop drop, UniqueCatalog? uniques)
+    {
+        if (drop.Item.Rarity != ItemRarity.Unique) return false;
+        if (drop.Type.Class is "Map" or "MapKey" or "QuestItem") return false;
+        if (uniques?.DefinitionOf(drop.Item) is { EncounterOnly: true }) return false;
+        return true;
+    }
+
+    static int RollIndependentExtras(double mult, Random rng)
+    {
+        double extra = mult - 1.0;
+        if (extra <= 1e-9) return 0;
+        int whole = (int)Math.Floor(extra);
+        double frac = extra - whole;
+        return whole + (frac > 1e-9 && rng.NextDouble() < frac ? 1 : 0);
+    }
+
+    /// <summary>
+    /// Applies independent category multipliers (&lt;1.0 thins only that category; &gt;1.0 adds independent rolls of only that category)
+    /// without altering the drop counts of any other category.
+    /// </summary>
+    internal static void ApplyIndependentMultipliers(
+        List<ItemDrops.Drop> list,
+        IndependentLootMultipliers ind,
+        ItemDrops drops,
+        UniqueCatalog? uniques,
+        int areaLevel,
+        int itemLevel,
+        bool inMap,
+        int increasedRarity,
+        double rarityMultiplier,
+        ItemDrops.Chances baseChances,
+        DropContext ctx,
+        DropWeights? weights,
+        Random rng,
+        bool applyCurrency,
+        bool applyCardsAndScarabs)
+    {
+        if (list.Count == 0 || ind.IsDefault) return;
+        bool scaleCur = applyCurrency && Math.Abs(ind.Currency - 1.0) > 1e-6;
+        bool scaleUniq = Math.Abs(ind.Uniques - 1.0) > 1e-6;
+        bool scaleGem = Math.Abs(ind.Gems - 1.0) > 1e-6;
+        bool scaleFlk = Math.Abs(ind.Flasks - 1.0) > 1e-6;
+        bool scaleEq = Math.Abs(ind.Equipment - 1.0) > 1e-6;
+        bool scaleCard = applyCardsAndScarabs && Math.Abs(ind.DivinationCards - 1.0) > 1e-6;
+        bool scaleScb = applyCardsAndScarabs && Math.Abs(ind.Scarabs - 1.0) > 1e-6;
+        if (!scaleCur && !scaleUniq && !scaleGem && !scaleFlk && !scaleEq && !scaleCard && !scaleScb) return;
+
+        int extraCur = 0, extraUniq = 0, extraGem = 0, extraFlk = 0, extraEq = 0, extraCard = 0, extraScb = 0;
+
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            var d = list[i];
+            string cls = d.Type.Class;
+            if (cls == "QuestItem") continue;
+
+            if (d.Item.Rarity == ItemRarity.Unique)
+            {
+                if (scaleUniq && IsScalableUnique(d, uniques))
+                {
+                    if (ind.Uniques < 1.0)
+                    {
+                        if (ind.Uniques <= 0 || rng.NextDouble() >= ind.Uniques) list.RemoveAt(i);
+                    }
+                    else
+                    {
+                        extraUniq = Math.Min(MaxExtraIndependentUniques, extraUniq + RollIndependentExtras(ind.Uniques, rng));
+                    }
+                }
+                continue;
+            }
+
+            if (cls == "StackableCurrency")
+            {
+                if (scaleCur)
+                {
+                    if (ind.Currency < 1.0)
+                    {
+                        if (ind.Currency <= 0 || rng.NextDouble() >= ind.Currency) list.RemoveAt(i);
+                    }
+                    else
+                    {
+                        extraCur = Math.Min(MaxExtraIndependentPerCategory, extraCur + RollIndependentExtras(ind.Currency, rng));
+                    }
+                }
+                continue;
+            }
+
+            if (cls == "DivinationCard")
+            {
+                if (scaleCard)
+                {
+                    if (ind.DivinationCards < 1.0)
+                    {
+                        if (ind.DivinationCards <= 0 || rng.NextDouble() >= ind.DivinationCards) list.RemoveAt(i);
+                    }
+                    else
+                    {
+                        extraCard = Math.Min(MaxExtraIndependentPerCategory, extraCard + RollIndependentExtras(ind.DivinationCards, rng));
+                    }
+                }
+                continue;
+            }
+
+            if (cls == "MapFragment" && d.Type.Id.Contains("/Scarabs/", StringComparison.Ordinal))
+            {
+                if (scaleScb)
+                {
+                    if (ind.Scarabs < 1.0)
+                    {
+                        if (ind.Scarabs <= 0 || rng.NextDouble() >= ind.Scarabs) list.RemoveAt(i);
+                    }
+                    else
+                    {
+                        extraScb = Math.Min(MaxExtraIndependentPerCategory, extraScb + RollIndependentExtras(ind.Scarabs, rng));
+                    }
+                }
+                continue;
+            }
+
+            if (IsGemClass(cls))
+            {
+                if (scaleGem)
+                {
+                    if (ind.Gems < 1.0)
+                    {
+                        if (ind.Gems <= 0 || rng.NextDouble() >= ind.Gems) list.RemoveAt(i);
+                    }
+                    else
+                    {
+                        extraGem = Math.Min(MaxExtraIndependentPerCategory, extraGem + RollIndependentExtras(ind.Gems, rng));
+                    }
+                }
+                continue;
+            }
+
+            if (IsAnyFlaskOrTinctureClass(cls))
+            {
+                if (scaleFlk)
+                {
+                    if (ind.Flasks < 1.0)
+                    {
+                        if (ind.Flasks <= 0 || rng.NextDouble() >= ind.Flasks) list.RemoveAt(i);
+                    }
+                    else
+                    {
+                        extraFlk = Math.Min(MaxExtraIndependentPerCategory, extraFlk + RollIndependentExtras(ind.Flasks, rng));
+                    }
+                }
+                continue;
+            }
+
+            if (IsEquipmentClass(cls))
+            {
+                if (scaleEq)
+                {
+                    if (ind.Equipment < 1.0)
+                    {
+                        if (ind.Equipment <= 0 || rng.NextDouble() >= ind.Equipment) list.RemoveAt(i);
+                    }
+                    else
+                    {
+                        extraEq = Math.Min(MaxExtraIndependentPerCategory, extraEq + RollIndependentExtras(ind.Equipment, rng));
+                    }
+                }
+            }
+        }
+
+        int clampedLevel = Math.Clamp(areaLevel, 1, 100);
+        int clampedIlvl = Math.Clamp(itemLevel, 1, 100);
+
+        for (int k = 0; k < extraCur; k++)
+            if (drops.CurrencyDrop(clampedLevel, rng, weights, ctx) is { } extra)
+                list.Add(extra);
+
+        for (int k = 0; k < extraUniq; k++)
+            if (drops.UniqueDrop(clampedLevel, rng, acceptsBase: null, itemLevel: clampedIlvl, inMap: inMap, context: ctx) is { } extra)
+                list.Add(extra);
+
+        for (int k = 0; k < extraGem; k++)
+            if (drops.GemDrop(clampedLevel, rng, supportsOnly: false, context: ctx) is { } extra)
+                list.Add(extra);
+
+        if (extraFlk > 0)
+        {
+            var nonUniqueChances = baseChances with { Unique = 0 };
+            var flkCtx = clampedIlvl != clampedLevel
+                ? ctx with { AdjustItemLevel = (_, _) => clampedIlvl }
+                : ctx;
+            var rolled = drops.Container(clampedLevel, extraFlk, increasedRarity, rng,
+                accepts: static t => IsAnyFlaskOrTinctureClass(t.Class),
+                context: flkCtx, out int regular, rarityMultiplier: rarityMultiplier,
+                uniqueMultiplier: 1.0, baseChances: nonUniqueChances);
+            for (int k = 0; k < regular; k++) list.Add(rolled[k]);
+        }
+
+        if (extraEq > 0)
+        {
+            var nonUniqueChances = baseChances with { Unique = 0 };
+            var eqCtx = clampedIlvl != clampedLevel
+                ? ctx with { AdjustItemLevel = (_, _) => clampedIlvl }
+                : ctx;
+            var rolled = drops.Container(clampedLevel, extraEq, increasedRarity, rng,
+                accepts: static t => IsEquipmentClass(t.Class),
+                context: eqCtx, out int regular, rarityMultiplier: rarityMultiplier,
+                uniqueMultiplier: 1.0, baseChances: nonUniqueChances);
+            for (int k = 0; k < regular; k++) list.Add(rolled[k]);
+        }
+
+        for (int k = 0; k < extraCard; k++)
+            if (drops.Card(rng, clampedLevel, ctx.AreaId, inMap ? 1 : 0, weights, ctx) is { } extra)
+                list.Add(extra);
+
+        for (int k = 0; k < extraScb; k++)
+            if (drops.Scarab(rng, clampedLevel, null, weights, ctx) is { } extra)
+                list.Add(extra with { Item = extra.Item with { ItemLevel = (byte)clampedLevel } });
+    }
+
+    DropWeights? BuildItemWeightsOnly(LootBalanceConfig cfg)
+    {
+        var tb = cfg.TierBoosts;
+        bool hasTier = tb.RareCurrency.IsActive || tb.RareCards.IsActive || tb.RareScarabs.IsActive;
+        if (!hasTier && cfg.ItemWeights.Count == 0) return null;
+        var w = new DropWeights();
+        if (hasTier)
+        {
+            foreach (var (id, mult) in GetTierMults(tb))
+                if (mult > 0) w.Items[id] = w.Item(id) * mult;
+        }
+        bool blockedTier = HasBlockedItemTier(tb);
+        foreach (var (id, factor) in cfg.ItemWeights)
+            if (factor > 0 && (!blockedTier || !BlockedItem(cfg, id))) w.Items[id] = w.Item(id) * factor;
+        return w;
+    }
+
+    internal static void FilterFlaskSubPools(List<ItemDrops.Drop> list, CategoryLootWeights cat, Random rng)
+    {
+        if (list.Count == 0) return;
+        bool blockAllFlasks = cat.Flasks <= 0;
+        if (!blockAllFlasks && !cat.HasFlaskSubFilter) return;
+        for (int i = list.Count - 1; i >= 0; i--)
+        {
+            string cls = list[i].Type.Class;
+            if (!IsAnyFlaskOrTinctureClass(cls)) continue;
+            if (blockAllFlasks)
+            {
+                list.RemoveAt(i);
+                continue;
+            }
+            double keep = IsRecoveryFlaskClass(cls) ? cat.RecoveryFlasks
+                : IsUtilityFlaskClass(cls) ? cat.UtilityFlasks
+                : cat.Tinctures;
+            if (keep <= 0 || (keep < 1.0 - 1e-6 && rng.NextDouble() >= keep))
+                list.RemoveAt(i);
+        }
+    }
+
     void OnChestDrops(Player player, string kind, string id, List<ItemDrops.Drop> drops)
     {
         if (drops.Count == 0) return;
@@ -439,11 +853,28 @@ public sealed class LootBalanceHooks : IDisposable
         double acts = campaign.Enabled && campaign.ActsLootQuantityMultiplier != 1 && CampaignProgressionEngine.IsCampaignArea(player)
             ? campaign.ActsLootQuantityMultiplier : 1;
         double chest = ChestMultiplier(cfg.Chests, kind);
-        if (chest != 1 || acts != 1) ScaleChest(drops, chest, acts, Game.AreaRng(player));
+        var rng = Game.AreaRng(player);
+        if (chest != 1 || acts != 1) ScaleChest(drops, chest, acts, rng);
+        var ctx = kind is "strongbox" or "corrupted strongbox" ? DropContext.Strongbox() : DropContext.Container();
+        var ind = EffectiveIndependent(cfg);
+        if (!ind.IsDefault)
+        {
+            var catalogs = ExcitingCatalogs.For(player);
+            string areaId = player.Layout.Id;
+            int areaLevel = Math.Clamp(Game.MapRunOf(player)?.Area.Level ?? ServerLevels.AreaLevel(areaId), 1, 100);
+            bool inMap = ServerLevels.IsMapArea(areaId) || areaLevel >= 68;
+            ApplyIndependentMultipliers(drops, ind, catalogs.Drops, catalogs.Uniques,
+                areaLevel, areaLevel, inMap, increasedRarity: 0, rarityMultiplier: 1.0,
+                baseChances: ItemDrops.RarityChances(MonsterRarity.Rare), ctx: ctx,
+                weights: BuildItemWeightsOnly(cfg), rng: rng,
+                applyCurrency: true, applyCardsAndScarabs: true);
+        }
+        // Apply flask category zero (covers Chemist's Strongboxes) and flask sub-pool keep rates to chests/containers too.
+        if (cfg.Categories.Flasks <= 0 || cfg.Categories.HasFlaskSubFilter)
+            FilterFlaskSubPools(drops, cfg.Categories, rng);
         // Disabled slots must consume the same share of the extra-copy budget.
         if (Blocks(cfg).Any)
-            FilterBlocked(drops, cfg, kind is "strongbox" or "corrupted strongbox"
-                ? DropContext.Strongbox() : DropContext.Container(), ExcitingCatalogs.For(player), Game.AreaRng(player));
+            FilterBlocked(drops, cfg, ctx, ExcitingCatalogs.For(player), rng);
     }
 
     internal const int MaxChestExtras = 64;
@@ -523,9 +954,50 @@ public sealed class LootBalanceHooks : IDisposable
 
         var parts = new List<string>();
         if (!cfg.Global.IsDefault)
-            parts.Add($"Global(IIQ×{cfg.Global.Quantity:0.##}, IIR×{cfg.Global.Rarity:0.##}, Gold×{cfg.Global.Gold:0.##}, Maps×{cfg.Global.Maps:0.##})");
+        {
+            var gParts = new List<string>
+            {
+                $"IIQ×{cfg.Global.Quantity:0.##}",
+                $"IIR×{cfg.Global.Rarity:0.##}",
+                $"Gold×{cfg.Global.Gold:0.##}",
+                $"Maps×{cfg.Global.Maps:0.##}",
+            };
+            if (cfg.Global.AreaIiqBonusPct != 0) gParts.Add($"AreaIIQ{cfg.Global.AreaIiqBonusPct:+#;-#;0}%");
+            if (cfg.Global.AreaIirBonusPct != 0) gParts.Add($"AreaIIR{cfg.Global.AreaIirBonusPct:+#;-#;0}%");
+            parts.Add($"Global({string.Join(", ", gParts)})");
+        }
+        var ind = EffectiveIndependent(cfg);
+        if (!ind.IsDefault)
+        {
+            var iParts = new List<string>();
+            if (Math.Abs(ind.Currency - 1.0) > 1e-6) iParts.Add($"Cur×{ind.Currency:0.##}");
+            if (Math.Abs(ind.Uniques - 1.0) > 1e-6) iParts.Add($"Uniq×{ind.Uniques:0.##}");
+            if (Math.Abs(ind.Gems - 1.0) > 1e-6) iParts.Add($"Gem×{ind.Gems:0.##}");
+            if (Math.Abs(ind.Flasks - 1.0) > 1e-6) iParts.Add($"Flk×{ind.Flasks:0.##}");
+            if (Math.Abs(ind.Equipment - 1.0) > 1e-6) iParts.Add($"Eq×{ind.Equipment:0.##}");
+            if (Math.Abs(ind.DivinationCards - 1.0) > 1e-6) iParts.Add($"Card×{ind.DivinationCards:0.##}");
+            if (Math.Abs(ind.Scarabs - 1.0) > 1e-6) iParts.Add($"Scb×{ind.Scarabs:0.##}");
+            if (iParts.Count > 0) parts.Add($"Indep({string.Join(", ", iParts)})");
+        }
         if (!cfg.Categories.IsDefault)
-            parts.Add($"Cat(Cur×{cfg.Categories.Currency:0.##}, Gem×{cfg.Categories.Gems:0.##}, Flk×{cfg.Categories.Flasks:0.##}, Eq×{cfg.Categories.Equipment:0.##}, Card×{cfg.Categories.Cards:0.##}, Scb×{cfg.Categories.Scarabs:0.##})");
+        {
+            var cParts = new List<string>();
+            if (Math.Abs(cfg.Categories.Currency - 1.0) > 1e-6
+                || Math.Abs(cfg.Categories.Gems - 1.0) > 1e-6
+                || Math.Abs(cfg.Categories.Flasks - 1.0) > 1e-6
+                || Math.Abs(cfg.Categories.Equipment - 1.0) > 1e-6)
+            {
+                cParts.Add($"Cur×{cfg.Categories.Currency:0.##}");
+                cParts.Add($"Gem×{cfg.Categories.Gems:0.##}");
+                cParts.Add($"Flk×{cfg.Categories.Flasks:0.##}");
+                cParts.Add($"Eq×{cfg.Categories.Equipment:0.##}");
+            }
+            if (cfg.Categories.HasFlaskSubFilter)
+                cParts.Add($"Sub(Rec×{cfg.Categories.RecoveryFlasks:0.##},Util×{cfg.Categories.UtilityFlasks:0.##},Tinc×{cfg.Categories.Tinctures:0.##})");
+            if (cParts.Count > 0) parts.Add($"Pool({string.Join(", ", cParts)})");
+        }
+        if (cfg.TierPicks is { IsDefault: false } tp)
+            parts.Add($"TierPicks(Cur={tp.CurrencyStrength:0.##},Card={tp.CardStrength:0.##},Uniq={tp.UniqueStrength:0.##})");
         if (cfg.MonsterProfiles.Count > 0)
             parts.Add($"MonsterProfiles={cfg.MonsterProfiles.Count}");
         if (cfg.RareAffixScaling.Enabled)
@@ -546,6 +1018,18 @@ public sealed class LootBalanceHooks : IDisposable
 
     public void Dispose()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _state.LootChanged -= OnLootStateChanged;
+        _registered = false;
+        foreach (var sub in _subs)
+        {
+            try { sub.Dispose(); } catch { }
+        }
+        _subs.Clear();
+        if (_tierPicksDelegate is not null && ReferenceEquals(ItemDrops.TierPicksHook, _tierPicksDelegate))
+            ItemDrops.TierPicksHook = null;
+        _tierPicksDelegate = null;
+        _settingsCoordinator?.ClearLayer("loot");
         BossLoot.Dispose();
         lock (_overlayLock)
         {

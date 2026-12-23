@@ -6,7 +6,20 @@ using System.Text.RegularExpressions;
 
 namespace BalanceStudio;
 
-internal sealed record PatchEntry(string Label, string Before, string After, string Kind, string? Art, string Entity, string Delta = "");
+internal sealed record PatchEntry(
+    string Label,
+    string Before,
+    string After,
+    string Kind,
+    string? Art,
+    string Entity,
+    string Delta = "",
+    string ChangeType = "changed",
+    string SubgroupId = "",
+    string SubgroupTitle = "",
+    string NodeKind = "",
+    string Badge = "",
+    string SubMeta = "");
 internal sealed record PatchSection(string Id, string Title, string Symbol, List<PatchEntry> Entries);
 internal sealed record AdminChangeItem(string Tab, string View, string Subtab, string TargetKey, string Title, string Detail, string Kind);
 
@@ -99,26 +112,91 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             int gemBeforeCount = gemSection.Entries.Count;
             var g = gems?.ByEffectId(key);
             var name = g?.Name ?? Words(key);
-            var art = g == null ? null : IconCatalog.ForGem(g.Name, g.BaseItemId);
-            Compare(new GemOverride(), value with { StatOverrides = new() }, name, art);
+            var art = g == null ? null : IconCatalog.NormalizeArt(IconCatalog.ForGem(g.Name, g.BaseItemId));
+            string gemBadge = g is null ? "" : g.IsAwakened ? L("Пробуждённый", "Awakened")
+                : g.IsExceptional ? L("Особый", "Exceptional")
+                : g.IsSupport ? L("Поддержка", "Support")
+                : g.IsTransfigured ? L("Преображённый", "Transfigured")
+                : L("Умение", "Skill");
+
+            var coarse = value with
+            {
+                StatOverrides = new(),
+                CostMultiplierPct = null,
+                CooldownMs = null,
+                CastTimeMs = null,
+            };
+            Compare(new GemOverride(), coarse, name, art);
+            // Attach gem badge to entries emitted by Compare
+            for (int idx = gemBeforeCount; idx < gemSection.Entries.Count; idx++)
+            {
+                var curEntry = gemSection.Entries[idx];
+                if (string.IsNullOrEmpty(curEntry.Badge) && gemBadge.Length > 0)
+                    gemSection.Entries[idx] = curEntry with { Badge = gemBadge };
+            }
+
+            int inspectLvl = g is not null ? (g.MaxLevel >= 20 ? 20 : g.MaxLevel) : 20;
+            if (value.CostMultiplierPct is int cm)
+            {
+                int? stockCm = g is not null ? gems!.SupportCostMultiplier(g.EffectRow, inspectLvl) : null;
+                string beforeCm = stockCm is int bcm ? $"{bcm}%" : L("Ваниль", "Vanilla");
+                string kindCm = stockCm is int bcm2 ? (cm < bcm2 ? "buff" : cm > bcm2 ? "nerf" : "neutral") : "neutral";
+                string deltaCm = stockCm is int bcm3 && bcm3 != cm ? $"{(cm - bcm3 > 0 ? "+" : "")}{cm - bcm3}%" : "";
+                gemSection.Entries.Add(new(L("Множитель маны поддержки", "Support cost multiplier"),
+                    beforeCm, $"{cm}%", kindCm, art, name, deltaCm, "changed", "", "", "", gemBadge));
+            }
+            if (value.CooldownMs is int cd)
+            {
+                int stockCd = 0;
+                if (g is not null)
+                {
+                    stockCd = GemBalanceHooks.RunWithoutOverrides(() => Program.Skills.CooldownMs(g.EffectRow, inspectLvl));
+                    if (stockCd <= 0 && gems!.SecondaryEffectRow(g.EffectRow) is int secRow)
+                        stockCd = GemBalanceHooks.RunWithoutOverrides(() => Program.Skills.CooldownMs(secRow, inspectLvl));
+                }
+                string beforeCd = stockCd > 0 ? $"{stockCd}{L(" мс", " ms")}" : L("Ваниль", "Vanilla");
+                string kindCd = stockCd > 0 ? (cd < stockCd ? "buff" : cd > stockCd ? "nerf" : "neutral") : "neutral";
+                string deltaCd = stockCd > 0 && stockCd != cd ? $"{(cd - stockCd > 0 ? "+" : "")}{cd - stockCd}{L(" мс", " ms")}" : "";
+                gemSection.Entries.Add(new(L("Базовый кулдаун", "Base cooldown"),
+                    beforeCd, $"{cd}{L(" мс", " ms")}", kindCd, art, name, deltaCd, "changed", "", "", "", gemBadge));
+            }
+            if (value.CastTimeMs is int ct)
+            {
+                int stockCt = g is not null ? Program.Skills.CastTimeMs(g.EffectRow) : 0;
+                string beforeCt = stockCt > 0 ? $"{stockCt}{L(" мс", " ms")}" : L("Ваниль", "Vanilla");
+                string kindCt = stockCt > 0 ? (ct < stockCt ? "buff" : ct > stockCt ? "nerf" : "neutral") : "neutral";
+                string deltaCt = stockCt > 0 && stockCt != ct ? $"{(ct - stockCt > 0 ? "+" : "")}{ct - stockCt}{L(" мс", " ms")}" : "";
+                gemSection.Entries.Add(new(L("Базовое время сотворения", "Base cast time"),
+                    beforeCt, $"{ct}{L(" мс", " ms")}", kindCt, art, name, deltaCt, "changed", "", "", "", gemBadge));
+            }
+
             if (value.StatOverrides.Count > 0)
             {
-                var stockStats = g == null ? null : gems!.ReadBaseStats(g.EffectRow, 1);
+                var stockStats = g == null ? null : gems!.ReadBaseStats(g.EffectRow, inspectLvl);
                 foreach (var (id, amount) in value.StatOverrides.OrderBy(x => x.Key, StringComparer.Ordinal))
                 {
                     var stat = g != null && GemBalanceHooks.ResolveStatKey(id) is uint k ? Program.Stats.Name(k) ?? id : id;
-                    var before = stockStats?.TryGetValue(stat, out var v) == true ? JsonSerializer.SerializeToElement(v) : default;
-                    if (uniques?.Formatter.FormatSingleStat(stat, amount) is { Length: > 0 } formatted &&
-                        (!ru || Stat(stat) == Words(stat.Replace("_+%", "").Replace("_%", ""))))
-                    {
-                        var old = before.ValueKind == JsonValueKind.Number
-                            ? uniques.Formatter.FormatSingleStat(stat, before.GetInt32()) ?? Number(before.GetInt32()) : "—";
-                        if (old != formatted)
-                            gemSection.Entries.Add(new(L("Свойство (ур. 1)", "Stat (level 1)"), old, formatted,
-                                old == "—" ? "new" : "neutral", IconCatalog.NormalizeArt(art), name));
-                        continue;
-                    }
-                    Walk(before, JsonSerializer.SerializeToElement(amount), Stat(stat) + L(" (ур. 1)", " (level 1)"), stat, art, name);
+                    int bv = 0;
+                    bool hasBefore = stockStats is not null && stockStats.TryGetValue(stat, out bv);
+                    string labelTxt = StatTextCatalog.Label(stat, ru);
+                    string beforeTxt = hasBefore ? StatTextCatalog.FormatValue(stat, bv, ru) : "—";
+                    string afterTxt = StatTextCatalog.FormatValue(stat, amount, ru);
+                    if (hasBefore && bv == amount) continue;
+                    string statKind = StatTextCatalog.ClassifyStatDelta(stat, hasBefore ? bv : null, amount);
+                    string statDelta = hasBefore ? StatTextCatalog.FormatDelta(stat, bv, amount, ru) : "";
+                    gemSection.Entries.Add(new(
+                        labelTxt,
+                        beforeTxt,
+                        afterTxt,
+                        statKind,
+                        art,
+                        name,
+                        statDelta,
+                        hasBefore ? "changed" : "added",
+                        "",
+                        "",
+                        "",
+                        gemBadge));
                 }
             }
             if (adminItems is not null)
@@ -442,6 +520,13 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, acEntity));
                 AddAdmin("loot", "loot", "categories", "AntiClutter", $"{acEntity} · {lbl}", after, "new");
             }
+            if (ac.GroundItemViewCells > 0)
+            {
+                string after = $"{ac.GroundItemViewCells} {L("кл.", "cells")}";
+                string lbl = L("Дальность видимости лута на земле", "Ground Item View Radius");
+                Sections[^1].Entries.Add(new(lbl, L("Ваниль", "Vanilla"), after, "changed", null, acEntity));
+                AddAdmin("loot", "loot", "categories", "AntiClutter", $"{acEntity} · {lbl}", after, "changed");
+            }
         }
         if (s.Loot.SmartIdentify is { Enabled: true } si)
         {
@@ -499,47 +584,202 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         {
             var catalog = PassiveTreesCatalogBridge.Shared;
             Group("trees", L("Деревья пассивных умений", "Passive trees"), "✦");
-            string StatsText(IEnumerable<PassiveStatEntry> stats)
+
+            string NodeKindCode(string kind, bool isAscendancy, string tree)
             {
-                string FormatStat(PassiveStatEntry stat)
-                {
-                    if (UniqueBalancePresets.TryDescribeStat(stat.StatId, out var label))
-                        return L(label.Ru, label.En) + " " + UniqueBalancePresets.FormatStatRange(stat.Value, stat.Value, label, ru);
-                    // Keep the exact identifier and raw value for stats without a localized unit.
-                    return $"{stat.StatId} {stat.Value}";
-                }
-                string text = string.Join(", ", stats.Select(FormatStat));
-                return text.Length == 0 ? L("Нет характеристик", "No stats") : text;
+                if (isAscendancy) return "ascendancy";
+                if (tree == "breach") return "breach";
+                if (kind == "keystone") return "keystone";
+                if (kind == "notable") return "notable";
+                if (kind == "mastery") return "mastery";
+                return tree == "atlas" ? "atlas" : "small";
             }
 
-            void AddTree(string tree, string label, string key, string name, PassiveTreesCatalogBridge.Stat[] vanilla,
+            string NodeKindLabel(string kind) => kind switch
+            {
+                "keystone" => L("Ключевой", "Keystone"),
+                "notable" => L("Значимый", "Notable"),
+                "mastery" => L("Мастерство", "Mastery"),
+                "jewel" => L("Самоцвет", "Jewel socket"),
+                _ => L("Малый", "Small"),
+            };
+
+            void AddTreeNodeDiff(
+                string adminTree,
+                string key,
+                string nodeName,
+                string subgroupId,
+                string subgroupTitle,
+                string nodeKind,
+                string badge,
+                PassiveTreesCatalogBridge.Stat[] vanilla,
                 PassiveNodeOverride edit)
             {
-                string entity = $"{label} #{key} {name}".TrimEnd();
-                string before = StatsText(vanilla.Select(stat => new PassiveStatEntry(stat.StatId, stat.Value)));
-                string after = StatsText(edit.Zeroed ? [] : edit.Stats);
-                string field = L("Характеристики", "Stats");
-                Sections[^1].Entries.Add(new(field, before, after, "neutral", null, entity));
-                AddAdmin("trees", tree, "", key, entity, $"{before} → {after}", "neutral");
+                string entity = string.IsNullOrWhiteSpace(nodeName) ? $"#{key}" : nodeName.Trim();
+                string subMeta = $"#{key}";
+                var afterStats = edit.Zeroed ? (IReadOnlyList<PassiveStatEntry>)[] : edit.Stats;
+
+                // Pair stats by (StatId, occurrence index) so unchanged stats are never duplicated.
+                static List<(string StatId, int Occ, int Value)> IndexStats(IEnumerable<(string StatId, int Value)> items)
+                {
+                    var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+                    var list = new List<(string, int, int)>();
+                    foreach (var (id, val) in items)
+                    {
+                        int occ = counts.GetValueOrDefault(id);
+                        counts[id] = occ + 1;
+                        list.Add((id, occ, val));
+                    }
+                    return list;
+                }
+
+                var beforeIndexed = IndexStats(vanilla.Select(st => (st.StatId, st.Value)));
+                var afterIndexed = IndexStats(afterStats.Select(st => (st.StatId, st.Value)));
+                var afterLookup = afterIndexed.ToDictionary(x => (x.StatId, x.Occ), x => x.Value);
+                var matchedAfter = new HashSet<(string, int)>();
+                int startCount = Sections[^1].Entries.Count;
+
+                foreach (var (statId, occ, oldVal) in beforeIndexed)
+                {
+                    string lbl = StatTextCatalog.Label(statId, ru);
+                    string oldStr = StatTextCatalog.FormatValue(statId, oldVal, ru);
+                    if (afterLookup.TryGetValue((statId, occ), out int newVal))
+                    {
+                        matchedAfter.Add((statId, occ));
+                        if (newVal == oldVal) continue; // Skip unchanged stats!
+                        string newStr = StatTextCatalog.FormatValue(statId, newVal, ru);
+                        string kind = StatTextCatalog.ClassifyStatDelta(statId, oldVal, newVal);
+                        string delta = StatTextCatalog.FormatDelta(statId, oldVal, newVal, ru);
+                        Sections[^1].Entries.Add(new(lbl, oldStr, newStr, kind, null, entity, delta,
+                            "changed", subgroupId, subgroupTitle, nodeKind, badge, subMeta));
+                    }
+                    else
+                    {
+                        string kind = StatTextCatalog.ClassifyStatDelta(statId, oldVal, null);
+                        Sections[^1].Entries.Add(new(lbl, oldStr, L("Удалено", "Removed"), kind, null, entity, "",
+                            "removed", subgroupId, subgroupTitle, nodeKind, badge, subMeta));
+                    }
+                }
+
+                foreach (var (statId, occ, newVal) in afterIndexed)
+                {
+                    if (matchedAfter.Contains((statId, occ))) continue;
+                    string lbl = StatTextCatalog.Label(statId, ru);
+                    string newStr = StatTextCatalog.FormatValue(statId, newVal, ru);
+                    string kind = StatTextCatalog.ClassifyStatDelta(statId, null, newVal);
+                    Sections[^1].Entries.Add(new(lbl, "—", newStr, kind, null, entity, "",
+                        "added", subgroupId, subgroupTitle, nodeKind, badge, subMeta));
+                }
+
+                // Edge case: node was zeroed or explicitly saved with empty vanilla/after
+                if (Sections[^1].Entries.Count == startCount && edit.Zeroed)
+                {
+                    Sections[^1].Entries.Add(new(L("Эффект узла", "Node effect"), L("Активен", "Active"),
+                        L("Обнулён", "Zeroed"), "nerf", null, entity, "",
+                        "removed", subgroupId, subgroupTitle, nodeKind, badge, subMeta));
+                }
+
+                if (adminItems is not null && Sections[^1].Entries.Count > startCount)
+                {
+                    var emitted = Sections[^1].Entries.Skip(startCount).ToList();
+                    string detail = string.Join("; ", emitted.Take(3).Select(e =>
+                        e.ChangeType == "added" ? $"+{e.Label}: {e.After}"
+                        : e.ChangeType == "removed" ? $"−{e.Label}: {e.Before}"
+                        : $"{e.Label}: {e.Before} → {e.After}"));
+                    string overallKind = emitted.Any(e => e.Kind == "buff") && !emitted.Any(e => e.Kind == "nerf") ? "buff"
+                        : emitted.Any(e => e.Kind == "nerf") && !emitted.Any(e => e.Kind == "buff") ? "nerf"
+                        : emitted.FirstOrDefault()?.Kind ?? "neutral";
+                    string adminTitle = badge.Length > 0 ? $"{badge} · {entity} {subMeta}" : $"{entity} {subMeta}";
+                    AddAdmin("trees", adminTree, "", key, adminTitle, detail, overallKind);
+                }
             }
 
+            // 1) Ascendancies & Descendancies (grouped by Ascendancy class!)
+            var ascNodes = trees.CharacterNodes
+                .Where(p => catalog.Character.ById.TryGetValue(p.Key, out var n)
+                    && (!string.IsNullOrWhiteSpace(n.AscendancyName) || !string.IsNullOrWhiteSpace(n.DescendancyName)))
+                .Select(p => (p.Key, Edit: p.Value, Node: catalog.Character.ById[p.Key]))
+                .OrderBy(x => x.Node.AscendancyName ?? x.Node.DescendancyName ?? "", StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Node.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Key)
+                .ToList();
+
+            foreach (var (id, edit, node) in ascNodes)
+            {
+                string ascName = !string.IsNullOrWhiteSpace(node.AscendancyName)
+                    ? node.AscendancyName!
+                    : node.DescendancyName!;
+                bool isDesc = string.IsNullOrWhiteSpace(node.AscendancyName);
+                string subId = $"asc:{ascName}";
+                string subTitle = isDesc
+                    ? L($"Второе Восхождение · {ascName}", $"Descendancy · {ascName}")
+                    : L($"Восхождение · {ascName}", $"Ascendancy · {ascName}");
+                string badge = $"{ascName} · {NodeKindLabel(node.Kind)}";
+                AddTreeNodeDiff("character", id.ToString(), node.Name, subId, subTitle,
+                    NodeKindCode(node.Kind, isAscendancy: true, "character"), badge, node.VanillaStats, edit);
+            }
+
+            // 2) Main Passive Skill Tree (non-ascendancy character nodes + masteries)
+            string charSubId = "tree:character";
+            string charSubTitle = L("Дерево пассивных умений", "Passive Skill Tree");
+            var regularCharNodes = trees.CharacterNodes
+                .Where(p => catalog.Character.ById.TryGetValue(p.Key, out var n)
+                    && string.IsNullOrWhiteSpace(n.AscendancyName) && string.IsNullOrWhiteSpace(n.DescendancyName))
+                .Select(p => (p.Key, Edit: p.Value, Node: catalog.Character.ById[p.Key]))
+                .OrderBy(x => x.Node.Kind == "keystone" ? 0 : x.Node.Kind == "notable" ? 1 : 2)
+                .ThenBy(x => x.Node.Name, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Key);
+
+            foreach (var (id, edit, node) in regularCharNodes)
+            {
+                AddTreeNodeDiff("character", id.ToString(), node.Name, charSubId, charSubTitle,
+                    NodeKindCode(node.Kind, isAscendancy: false, "character"), NodeKindLabel(node.Kind), node.VanillaStats, edit);
+            }
+
+            foreach (var (hash, edit) in trees.MasteryEffects.OrderBy(p => p.Key))
+            {
+                if (!catalog.Character.ByHash.TryGetValue(hash, out var effect)) continue;
+                string mName = Words(effect.Id);
+                AddTreeNodeDiff("mastery", hash.ToString(), mName, charSubId, charSubTitle,
+                    "mastery", L("Мастерство", "Mastery"), effect.VanillaStats, edit);
+            }
+
+            // 3) Atlas Passive Tree
+            string atlasSubId = "tree:atlas";
+            string atlasSubTitle = L("Древо Атласа", "Atlas Passive Tree");
+            foreach (var (id, edit) in trees.AtlasNodes.OrderBy(p => p.Key))
+            {
+                if (!catalog.Atlas.ById.TryGetValue(id, out var node)) continue;
+                string badge = $"{L("Атлас", "Atlas")} · {NodeKindLabel(node.Kind)}";
+                AddTreeNodeDiff("atlas", id.ToString(), node.Name, atlasSubId, atlasSubTitle,
+                    NodeKindCode(node.Kind, isAscendancy: false, "atlas"), badge, node.VanillaStats, edit);
+            }
+
+            // 4) Breach Genesis Tree
             if (trees.Breach is { IsEmpty: false } breach)
             {
-                string label = L("Брич", "Breach");
-                void Setting(string field, string before, string after)
+                string breachSubId = "tree:breach";
+                string breachSubTitle = L("Древо Брича", "Breach Genesis Tree");
+                string label = L("Древо Брича", "Breach Tree");
+                void Setting(string field, string before, string after, string kind = "neutral")
                 {
-                    Sections[^1].Entries.Add(new(field, before, after, "neutral", null, label));
-                    AddAdmin("trees", "breach", "", "", label + " · " + field, $"{before} → {after}", "neutral");
+                    Sections[^1].Entries.Add(new(field, before, after, kind, null, label, "",
+                        "changed", breachSubId, breachSubTitle, "breach", L("Брич", "Breach")));
+                    AddAdmin("trees", "breach", "", "", label + " · " + field, $"{before} → {after}", kind);
                 }
                 string[] branches = ru ? ["Снаряжение", "Валюта", "Уники", "Разное"] : ["Equipment", "Currency", "Uniques", "Misc"];
                 foreach (var (key, cap) in breach.BranchPointCaps.OrderBy(p => p.Key))
-                    Setting(branches[key] + L(" · очки", " · points"), BreachTreeConfig.VanillaCaps[key].ToString(), cap.ToString());
+                    Setting(branches[key] + L(" · очки", " · points"), BreachTreeConfig.VanillaCaps[key].ToString(), cap.ToString(),
+                        cap > BreachTreeConfig.VanillaCaps[key] ? "buff" : cap < BreachTreeConfig.VanillaCaps[key] ? "nerf" : "neutral");
                 if (breach.GlobalNodePowerMultiplier != 1)
-                    Setting(L("Сила узлов", "Node power"), "×1", $"×{breach.GlobalNodePowerMultiplier}");
+                    Setting(L("Сила узлов", "Node power"), "×1", $"×{breach.GlobalNodePowerMultiplier}",
+                        breach.GlobalNodePowerMultiplier > 1 ? "buff" : "nerf");
                 foreach (var (id, edit) in breach.NodeOverrides.OrderBy(p => p.Key))
                 {
-                    var node = catalog.Breach.ById[id];
-                    AddTree("breach", label, id.ToString(), node.Name, node.VanillaStats, edit);
+                    if (!catalog.Breach.ById.TryGetValue(id, out var node)) continue;
+                    string badge = $"{L("Брич", "Breach")} · {NodeKindLabel(node.Kind)}";
+                    AddTreeNodeDiff("breach", id.ToString(), node.Name, breachSubId, breachSubTitle,
+                        "breach", badge, node.VanillaStats, edit);
                 }
                 if (breach.RewardTuning is { Enabled: true } r)
                 {
@@ -550,26 +790,12 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     if (r.RareToUniqueUpgradeChancePct > 0) fields.Add(L("Уник ", "Unique ") + r.RareToUniqueUpgradeChancePct + "%");
                     if (r.FoulbornChanceOverridePct >= 0) fields.Add($"Foulborn {r.FoulbornChanceOverridePct}%");
                     Setting(L("Награды на земле", "Ground rewards"), L("Выкл", "Off"),
-                        fields.Count > 0 ? string.Join(", ", fields) : L("Вкл", "On"));
+                        fields.Count > 0 ? string.Join(", ", fields) : L("Вкл", "On"), "new");
                 }
-                Sections[^1].Entries.Add(new(L("Ограничения", "Scope"), "", L(
+                Sections[^1].Entries.Add(new(L("Ограничения", "Scope"), "—", L(
                     "Подсказки клиента остаются ванильными. Foulborn меняется только для наград дерева, у Grasping Coffer остаётся 20%.",
-                    "Client tooltips stay vanilla. Foulborn only affects tree rewards. Grasping Coffer stays at 20%."), "neutral", null, label));
-            }
-            foreach (var (id, edit) in trees.CharacterNodes.OrderBy(p => p.Key))
-            {
-                var node = catalog.Character.ById[id];
-                AddTree("character", L("Персонаж", "Character"), id.ToString(), node.Name, node.VanillaStats, edit);
-            }
-            foreach (var (hash, edit) in trees.MasteryEffects.OrderBy(p => p.Key))
-            {
-                var effect = catalog.Character.ByHash[hash];
-                AddTree("mastery", L("Мастерство", "Mastery"), hash.ToString(), effect.Id, effect.VanillaStats, edit);
-            }
-            foreach (var (id, edit) in trees.AtlasNodes.OrderBy(p => p.Key))
-            {
-                var node = catalog.Atlas.ById[id];
-                AddTree("atlas", L("Атлас", "Atlas"), id.ToString(), node.Name, node.VanillaStats, edit);
+                    "Client tooltips stay vanilla. Foulborn only affects tree rewards. Grasping Coffer stays at 20%."),
+                    "neutral", null, label, "", "changed", breachSubId, breachSubTitle, "breach", L("Брич", "Breach")));
             }
         }
         Group("crafting", L("Изменения крафта", "Crafting Changes"), "⚒");
@@ -630,13 +856,145 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         Group("leagues", L("Лиговые механики", "League Mechanics"), "✵");
         Compare(new LeagueMechanicsConfig(), s.Leagues);
         Group("difficulty", L("Баланс монстров", "Monster Balance"), "☠");
-        Compare(new MonsterDifficultyConfig(), s.Difficulty.Monsters);
+        var diffSection = Sections[^1];
+        var diffMon = s.Difficulty.Monsters;
+        Compare(new MonsterDifficultyConfig(), diffMon with
+        {
+            AreaLevelRules = [],
+            BossOverrides = new(StringComparer.OrdinalIgnoreCase),
+            LeagueMechanics = new(StringComparer.OrdinalIgnoreCase),
+            PrivateLeague = null,
+        });
+        if (diffMon.Enabled)
+        {
+            string DiffPolarity(double before, double after) =>
+                after > before ? "nerf" : after < before ? "buff" : "neutral";
+            string SignedPct(int v) => (v > 0 ? "+" : "") + v + "%";
+
+            void EmitStatLine(string subtab, string targetKey, string entity, string label, string before, string after, string kind, string badge = "")
+            {
+                diffSection.Entries.Add(new(label, before, after, kind, null, entity, "", "changed", "", "", "", badge));
+                AddAdmin("difficulty", "difficulty", subtab, targetKey, $"{entity} · {label}", $"{before} → {after}", kind);
+            }
+
+            if (diffMon.AreaLevelRules is { Count: > 0 })
+            {
+                foreach (var r in diffMon.AreaLevelRules)
+                {
+                    if (r is null || r.IsDefault) continue;
+                    string cleanLabel = ru ? r.Label : EnglishLabel(r.Label, "");
+                    string entity = cleanLabel.Length > 0
+                        ? $"{L("Уровень локации", "Area Level")} {r.MinLevel}–{r.MaxLevel} ({cleanLabel})"
+                        : $"{L("Уровень локации", "Area Level")} {r.MinLevel}–{r.MaxLevel}";
+                    if (Math.Abs(r.HpPct - 100.0) > 1e-6)
+                        EmitStatLine("levels", r.Id, entity, L("Здоровье", "Life"), "100%", $"{Number(r.HpPct)}%", DiffPolarity(100.0, r.HpPct));
+                    if (Math.Abs(r.DamagePct - 100.0) > 1e-6)
+                        EmitStatLine("levels", r.Id, entity, L("Урон", "Damage"), "100%", $"{Number(r.DamagePct)}%", DiffPolarity(100.0, r.DamagePct));
+                    if (r.SpeedPct != 0)
+                        EmitStatLine("levels", r.Id, entity, L("Скорость", "Speed"), "0%", SignedPct(r.SpeedPct), DiffPolarity(0, r.SpeedPct));
+                    if (r.AllEleResPct != 0)
+                        EmitStatLine("levels", r.Id, entity, L("Сопротивления стихиям", "Elemental Resistances"), "0%", SignedPct(r.AllEleResPct), DiffPolarity(0, r.AllEleResPct));
+                    if (r.ChaosResPct != 0)
+                        EmitStatLine("levels", r.Id, entity, L("Сопротивление хаосу", "Chaos Resistance"), "0%", SignedPct(r.ChaosResPct), DiffPolarity(0, r.ChaosResPct));
+                    if (r.CritChancePct != 0)
+                        EmitStatLine("levels", r.Id, entity, L("Шанс критического удара", "Critical Strike Chance"), "0%", SignedPct(r.CritChancePct), DiffPolarity(0, r.CritChancePct));
+                    if (r.CritMultiPct != 0)
+                        EmitStatLine("levels", r.Id, entity, L("Множитель критического удара", "Critical Strike Multiplier"), "0%", SignedPct(r.CritMultiPct), DiffPolarity(0, r.CritMultiPct));
+                }
+            }
+
+            if (diffMon.BossOverrides is { Count: > 0 })
+            {
+                var bossCat = DifficultyBossCatalog.Shared;
+                foreach (var (bossKey, b) in diffMon.BossOverrides.OrderBy(p => p.Key, StringComparer.OrdinalIgnoreCase))
+                {
+                    if (b is null || b.IsDefault) continue;
+                    var meta = bossCat.ByKey(bossKey);
+                    string entity = meta is not null
+                        ? L(meta.NameRu, meta.NameEn)
+                        : EnglishLabel(Words(bossKey.StartsWith("mv:", StringComparison.OrdinalIgnoreCase) ? bossKey[3..] : bossKey), "Boss");
+                    string badge = meta?.IsUber == true ? L("Убер-босс", "Uber Boss")
+                        : meta?.Category switch
+                        {
+                            "pinnacle" => L("Вершинный босс", "Pinnacle Boss"),
+                            "guardian" => L("Хранитель", "Guardian"),
+                            "league" => L("Лиговый босс", "League Boss"),
+                            "act" => L("Босс акта", "Act Boss"),
+                            _ => L("Босс", "Boss"),
+                        };
+                    if (b.IsReplaceCategory)
+                    {
+                        EmitStatLine("bosses", bossKey, entity, L("Режим профиля", "Profile mode"),
+                            L("Умножение с категорией", "Multiply with category"),
+                            L("Замена профиля категории", "Replace category profile"), "neutral", badge);
+                    }
+                    if (Math.Abs(b.HpPct - 100.0) > 1e-6)
+                        EmitStatLine("bosses", bossKey, entity, L("Здоровье", "Life"), "100%", $"{Number(b.HpPct)}%", DiffPolarity(100.0, b.HpPct), badge);
+                    if (Math.Abs(b.DamagePct - 100.0) > 1e-6)
+                        EmitStatLine("bosses", bossKey, entity, L("Урон", "Damage"), "100%", $"{Number(b.DamagePct)}%", DiffPolarity(100.0, b.DamagePct), badge);
+                    if (b.AttackCastSpeedPct != 0)
+                        EmitStatLine("bosses", bossKey, entity, L("Скорость атаки и сотворения чар", "Attack & Cast Speed"), "0%", SignedPct(b.AttackCastSpeedPct), DiffPolarity(0, b.AttackCastSpeedPct), badge);
+                    if (b.MoveSpeedPct != 0)
+                        EmitStatLine("bosses", bossKey, entity, L("Скорость передвижения", "Movement Speed"), "0%", SignedPct(b.MoveSpeedPct), DiffPolarity(0, b.MoveSpeedPct), badge);
+                    if (b.AllEleResPct != 0)
+                        EmitStatLine("bosses", bossKey, entity, L("Сопротивления стихиям", "Elemental Resistances"), "0%", SignedPct(b.AllEleResPct), DiffPolarity(0, b.AllEleResPct), badge);
+                    if (b.ChaosResPct != 0)
+                        EmitStatLine("bosses", bossKey, entity, L("Сопротивление хаосу", "Chaos Resistance"), "0%", SignedPct(b.ChaosResPct), DiffPolarity(0, b.ChaosResPct), badge);
+                    if (b.CritChancePct != 0)
+                        EmitStatLine("bosses", bossKey, entity, L("Шанс критического удара", "Critical Strike Chance"), "0%", SignedPct(b.CritChancePct), DiffPolarity(0, b.CritChancePct), badge);
+                    if (b.CritMultiPct != 0)
+                        EmitStatLine("bosses", bossKey, entity, L("Множитель критического удара", "Critical Strike Multiplier"), "0%", SignedPct(b.CritMultiPct), DiffPolarity(0, b.CritMultiPct), badge);
+                    if (b.PhysAsExtraFirePct != 0)
+                        EmitStatLine("bosses", bossKey, entity, L("Физ. урон как доп. огонь", "Phys as Extra Fire"), "0%", SignedPct(b.PhysAsExtraFirePct), DiffPolarity(0, b.PhysAsExtraFirePct), badge);
+                    if (b.PhysAsExtraColdPct != 0)
+                        EmitStatLine("bosses", bossKey, entity, L("Физ. урон как доп. холод", "Phys as Extra Cold"), "0%", SignedPct(b.PhysAsExtraColdPct), DiffPolarity(0, b.PhysAsExtraColdPct), badge);
+                    if (b.PhysAsExtraLightningPct != 0)
+                        EmitStatLine("bosses", bossKey, entity, L("Физ. урон как доп. молния", "Phys as Extra Lightning"), "0%", SignedPct(b.PhysAsExtraLightningPct), DiffPolarity(0, b.PhysAsExtraLightningPct), badge);
+                    if (b.PhysAsExtraChaosPct != 0)
+                        EmitStatLine("bosses", bossKey, entity, L("Физ. урон как доп. хаос", "Phys as Extra Chaos"), "0%", SignedPct(b.PhysAsExtraChaosPct), DiffPolarity(0, b.PhysAsExtraChaosPct), badge);
+                }
+            }
+
+            if (diffMon.LeagueMechanics is { Count: > 0 })
+            {
+                foreach (var meta in DifficultyLeagueDetector.Mechanics)
+                {
+                    if (!diffMon.LeagueMechanics.TryGetValue(meta.Key, out var lp) || lp is null || lp.IsDefault) continue;
+                    string entity = L(meta.NameRu, meta.NameEn);
+                    string badge = L("Лиговая механика", "League Mechanic");
+                    if (Math.Abs(lp.HpPct - 100.0) > 1e-6)
+                        EmitStatLine("leagues", meta.Key, entity, L("Здоровье", "Life"), "100%", $"{Number(lp.HpPct)}%", DiffPolarity(100.0, lp.HpPct), badge);
+                    if (Math.Abs(lp.DamagePct - 100.0) > 1e-6)
+                        EmitStatLine("leagues", meta.Key, entity, L("Урон", "Damage"), "100%", $"{Number(lp.DamagePct)}%", DiffPolarity(100.0, lp.DamagePct), badge);
+                    if (lp.SpeedPct != 0)
+                        EmitStatLine("leagues", meta.Key, entity, L("Скорость", "Speed"), "0%", SignedPct(lp.SpeedPct), DiffPolarity(0, lp.SpeedPct), badge);
+                    if (lp.AllEleResPct != 0)
+                        EmitStatLine("leagues", meta.Key, entity, L("Сопротивления стихиям", "Elemental Resistances"), "0%", SignedPct(lp.AllEleResPct), DiffPolarity(0, lp.AllEleResPct), badge);
+                    if (lp.ChaosResPct != 0)
+                        EmitStatLine("leagues", meta.Key, entity, L("Сопротивление хаосу", "Chaos Resistance"), "0%", SignedPct(lp.ChaosResPct), DiffPolarity(0, lp.ChaosResPct), badge);
+                    if (lp.CritChancePct != 0)
+                        EmitStatLine("leagues", meta.Key, entity, L("Шанс критического удара", "Critical Strike Chance"), "0%", SignedPct(lp.CritChancePct), DiffPolarity(0, lp.CritChancePct), badge);
+                    if (lp.CritMultiPct != 0)
+                        EmitStatLine("leagues", meta.Key, entity, L("Множитель критического удара", "Critical Strike Multiplier"), "0%", SignedPct(lp.CritMultiPct), DiffPolarity(0, lp.CritMultiPct), badge);
+                }
+            }
+        }
         Group("campaign", L("Кампания и развитие", "Campaign and Progression"), "⚑");
         Compare(new CampaignProgressionConfig(), s.Difficulty.Campaign);
         Compare(new ParagonConfig(), s.Difficulty.Paragon, "Paragon");
         Compare(new SkipCampaignConfig(), s.SkipCampaign, L("Пропуск кампании", "Skip Campaign"));
         if (s.EffectiveConvenience.AnyActive)
-            Compare(new ConvenienceConfig(), s.EffectiveConvenience, L("Удобство кампании", "Campaign Convenience"));
+        {
+            var convEff = s.EffectiveConvenience.AutoLevelGems
+                ? s.EffectiveConvenience
+                : s.EffectiveConvenience with
+                {
+                    AutoLevelProtectCwdtLinks = true,
+                    AutoLevelDelaySeconds = 0,
+                    AutoLevelDefaultCaps = new(StringComparer.OrdinalIgnoreCase),
+                };
+            Compare(new ConvenienceConfig(), convEff, L("Удобство кампании", "Campaign Convenience"));
+        }
         Group("fastcampaign", L("Ускоренная кампания · только боевые зоны актов 1–10", "Fast Campaign · Acts 1–10 combat areas only"), "»");
         Compare(new FastCampaignConfig(), s.FastCampaign);
         Group("cosmetics", L("MTX и питомцы", "MTX and Pets"), "✥");
@@ -1119,7 +1477,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     : "loot";
                 return ("leagues", "leagues", sub);
             }
-            if (sectionId == "difficulty") return ("difficulty", "difficulty", "");
+            if (sectionId == "difficulty") return ("difficulty", "difficulty", "base");
             if (sectionId == "campaign") return entity.Contains("Пропуск") || entity.Contains("Skip Campaign") ? ("campaign", "skipcampaign", "") : ("campaign", "campaign", "");
             if (sectionId == "fastcampaign") return ("campaign", "fastcampaign", "");
             if (sectionId == "challenges") return ("challenges", "challenges", "builder");
@@ -1136,15 +1494,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
     static string Number(double n) => n.ToString("#,0.############", System.Globalization.CultureInfo.InvariantCulture).Replace(',', ' ');
     static string Range(int lo, int hi) => lo == hi ? Number(lo) : $"({Number(lo)}–{Number(hi)})";
     static string Words(string key) => Regex.Replace(key.Split('/')[^1].Replace('_', ' '), "(?<=[a-z])(?=[A-Z])", " ").Trim();
-    string Stat(string key) => key switch
-    {
-        "base_mana_cost" or "mana_cost" => L("Затраты маны", "Mana cost"),
-        "base_cast_speed_+%" => L("Скорость сотворения чар", "Cast speed"),
-        "damage_+%" => L("Урон", "Damage"),
-        "base_skill_effect_duration" => L("Длительность эффекта", "Effect duration"),
-        _ => string.IsNullOrEmpty(key) || int.TryParse(key.TrimStart('#'), out _) ? L("Характеристика", "Stat") :
-            Words(key.Replace("_+%", "").Replace("_%", ""))
-    };
+    string Stat(string key) => StatTextCatalog.Label(key, ru);
 
     string Show(JsonElement v) => v.ValueKind switch
     {
@@ -1162,9 +1512,11 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             return "nerf";
         if (a.ValueKind == JsonValueKind.Undefined || (a.ValueKind == JsonValueKind.False && field is "Enabled" or "DropsEnabled")) return "new";
         if (a.ValueKind != JsonValueKind.Number || b.ValueKind != JsonValueKind.Number) return "neutral";
-        bool inverse = field.Contains("mana_cost") || field is "RequiredLevel" or "RerollCurrencyCost" or "TwwtMinAreaLevel" or "CharmMinAreaLevel"
+        bool inverse = (field.Contains("mana_cost") && !field.Contains("mana_cost_-%"))
+            || field is "RequiredLevel" or "RerollCurrencyCost" or "TwwtMinAreaLevel" or "CharmMinAreaLevel"
+                or "ManaCostPct" or "CostMultiplierPct" or "CooldownMs" or "CastTimeMs"
             || field.EndsWith("OneIn", StringComparison.Ordinal)
-            || (section == "difficulty" && Regex.IsMatch(field, "Hp|Damage|Speed|Res|Crit|Penalty|Recovery|Life|PhysAs"));
+            || (section == "difficulty" && Regex.IsMatch(field, "Hp|Damage|Speed|Res|Crit|Penalty|Recovery|Life|PhysAs|Projectiles"));
         if (field is "MaxBaseWeight" or "MinAffixes" or "Stat" or "ModIndex") return "neutral";
         if (section == "uniques" && (field.EndsWith("Factor") || field == "WeightMultiplier"))
             return b.GetDouble() > a.GetDouble() ? "buff" : "nerf";
@@ -1217,16 +1569,38 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "SuppressShroudWalker") return L("Подавлять украденный Shroud Walker (телепорт и дым)", "Suppress stolen Shroud Walker (blink & smoke)");
         if (key == "AutoOpenCampaignDoors") return L("Автооткрытие обычных дверей кампании (~30 клеток)", "Auto-open ordinary campaign doors (~30 cells)");
         if (key == "AutoLevelGems") return L("Автоповышение готовых камней умений", "Auto-level ready skill gems");
+        if (key == "AutoLevelProtectCwdtLinks") return L("Защита связок CWDT при автоповышении камней", "Protect CWDT-linked gems during auto-level");
+        if (key == "AutoLevelDelaySeconds") return L("Задержка перед автоповышением камней (сек)", "Auto-level gem delay (sec)");
+        if (key == "AutoLevelDefaultCaps") return L("Серверные лимиты уровней камней по умолчанию", "Default server gem level caps");
+        if (key == "IndependentMultipliers") return L("Независимые множители категорий", "Independent Category Multipliers");
+        if (key == "Uniques") return L("Уникальные предметы", "Unique Items");
+        if (key == "DivinationCards") return L("Гадальные карты", "Divination Cards");
+        if (key == "CurrencyMore") return L("Больше валюты (More Currency)", "More Currency");
+        if (key == "AreaIiqBonusPct") return L("Бонус IIQ области (%)", "Area IIQ Bonus (%)");
+        if (key == "AreaIirBonusPct") return L("Бонус IIR области (%)", "Area IIR Bonus (%)");
+        if (key == "RecoveryFlasks") return L("Флаконы здоровья/маны (доля)", "Recovery Flasks (keep rate)");
+        if (key == "UtilityFlasks") return L("Вспомогательные флаконы (доля)", "Utility Flasks (keep rate)");
+        if (key == "Tinctures") return L("Настойки (доля)", "Tinctures (keep rate)");
+        if (key == "TierPicks") return L("Влияние IIR на тиры дропа", "IIR Tier Upgrades");
+        if (key == "CurrencyStrength") return L("Сила IIR для тира валюты", "Currency IIR tier scale");
+        if (key == "CardStrength") return L("Сила IIR для тира карт", "Divination Card IIR tier scale");
+        if (key == "UniqueStrength") return L("Сила IIR для тира уников", "Unique IIR tier scale");
+        if (key == "FixAct4GrandArena") return L("Фикс софтлока Акта 4: The Grand Arena → Daresso", "Act 4 softlock fix: The Grand Arena → Daresso");
+        if (key == "FixAct4AscentPortal") return L("Фикс софтлока Акта 4: The Ascent → Oriath Portal (Акт 5)", "Act 4 softlock fix: The Ascent → Oriath Portal (Act 5)");
         if (!ru) return key switch { "TitleEn" => "Title", "DescriptionEn" => "Description", _ => words };
         return key switch
         {
             "normal" => "Обычные монстры", "rare" => "Редкие монстры", "magic" => "Магические монстры",
             "unique" => "Уникальные монстры", "map_boss" => "Боссы карт", "pinnacle_boss" => "Высшие боссы",
-            "uber_boss" => "Убер-боссы", "rogue_exile" => "Изгнанники",
+            "uber_boss" => "Убер-боссы", "league_boss" => "Лиговые боссы", "rogue_exile" => "Изгнанники",
             "Enabled" => "Активно", "Disabled" => "Отключено", "Mode" => "Режим", "Weight" => "Вес",
             "DamagePct" => "Урон (%)", "DamagePerLevelPct" => "Урон за уровень (%)", "SpeedPct" => "Скорость (%)",
             "FlatRadius" => "Радиус", "AoePct" => "Область действия (%)", "EffectStrengthPct" => "Сила эффекта (%)",
-            "BonusLevel" => "Бонус уровня", "BonusQuality" => "Бонус качества", "StatOverrides" => "Характеристики",
+            "BonusLevel" => "Бонус уровня", "BonusQuality" => "Бонус качества", "QualityEffectPct" => "Масштаб эффекта качества (%)",
+            "CostMultiplierPct" => "Множитель маны поддержки (%)", "ManaCostPct" => "Затраты маны (%)",
+            "CooldownMs" => "Базовый кулдаун (мс)", "CooldownSpeedPct" => "Скорость перезарядки (%)",
+            "CastTimeMs" => "Время сотворения (мс)", "BaseCritBonusPct" => "Базовый шанс крита (%)",
+            "StatOverrides" => "Характеристики",
             "RequiredLevel" => "Требуемый уровень", "DisabledExplicits" => "Отключённые явные свойства",
             "DisabledImplicits" => "Отключённые собственные свойства", "ExplicitRanges" => "Диапазоны явных свойств",
             "ImplicitRanges" => "Диапазоны собственных свойств", "AddedExplicits" => "Добавленные явные свойства",
@@ -1247,6 +1621,10 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "UnlockAllRecipes" => "Открыть все рецепты", "RollMultiplier" => "Множитель значений", "Values" => "Значения",
             "Drops" => "Выпадение", "Pets" => "Питомцы", "PickupMode" => "Режим подбора", "ProgressionMode" => "Развитие",
             "GlobalHpMultiplier" => "Множитель здоровья", "GlobalDamageMultiplier" => "Множитель урона", "GlobalSpeedPct" => "Скорость (%)",
+            "GlobalCritChancePct" => "Глобальный шанс крита (%)", "GlobalCritMultiPct" => "Глобальный множитель крита (%)",
+            "PlayerPenalties" => "Усложнения для игроков", "AllEleResPenaltyPct" => "Штраф к сопротивлениям стихиям (%)",
+            "ChaosResPenaltyPct" => "Штраф к сопротивлению хаосу (%)", "DamageTakenPlusPct" => "Получаемый игроком урон (%)",
+            "RecoveryRateMinusPct" => "Штраф к восстановлению (%)",
             "Density" => "Плотность", "Profiles" => "Профили", "PrivateLeague" => "Частная лига", "HpPct" => "Здоровье (%)",
             "ActsXpMultiplier" => "Множитель опыта в актах", "ActsLootQuantityMultiplier" => "Количество добычи в актах",
             "ActsLootRarityMultiplier" => "Редкость добычи в актах", "MaxLevel" => "Максимальный уровень",
@@ -1416,9 +1794,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "LevelChange" => "Изменение уровня",
             "LevelOverride" => "Замена уровня",
             "LevelUpChancePct" => "Шанс повышения уровня (%)",
-            "LockBoughtHideouts" => "Блокировка купленных убежищ",
+            "LockBoughtHideouts" => "Требовать выбивание платных убежищ",
             "LockDecorations" => "Блокировка украшений",
-            "LockFoundHideouts" => "Блокировка найденных убежищ",
+            "LockFoundHideouts" => "Находимые убежища в дропе",
             "MagicMobPct" => "Магические монстры (%)",
             "MapBossPct" => "Боссы карт (%)",
             "MapExtraMagicPacks" => "Дополнительные магические группы",
@@ -1611,21 +1989,55 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         foreach (var group in Sections)
         {
             sb.AppendLine().Append(md ? "## " : "").AppendLine(group.Title);
-            foreach (var card in group.Entries.GroupBy(e => e.Entity))
+            bool hasSubgroups = group.Entries.Any(e => !string.IsNullOrEmpty(e.SubgroupTitle));
+            if (hasSubgroups)
             {
-                sb.Append(md ? "### " : "").AppendLine(Safe(card.Key));
+                foreach (var sub in group.Entries.GroupBy(e => e.SubgroupTitle))
+                {
+                    if (!string.IsNullOrEmpty(sub.Key))
+                        sb.AppendLine().Append(md ? "### " : "[ ").Append(Safe(sub.Key)).AppendLine(md ? "" : " ]");
+                    AppendCards(sub, md ? "#### " : "");
+                }
+            }
+            else
+            {
+                AppendCards(group.Entries, md ? "### " : "");
+            }
+        }
+        return sb.ToString();
+
+        void AppendCards(IEnumerable<PatchEntry> entries, string cardPrefix)
+        {
+            foreach (var card in entries.GroupBy(e => (e.Entity, e.Badge, e.SubMeta)))
+            {
+                sb.Append(cardPrefix).Append(Safe(card.Key.Entity));
+                if (!string.IsNullOrEmpty(card.Key.Badge))
+                    sb.Append(" [").Append(Safe(card.Key.Badge)).Append(']');
+                if (!string.IsNullOrEmpty(card.Key.SubMeta))
+                    sb.Append(' ').Append(Safe(card.Key.SubMeta));
+                sb.AppendLine();
                 foreach (var e in card)
                 {
-                    sb.Append(md ? "- **" : "• ").Append(Kind(e.Kind)).Append(md ? "** · " : " · ")
-                        .Append(Safe(e.Label)).Append(": ");
-                    if (e.Before != "—") sb.Append(Safe(e.Before)).Append(" → ");
-                    sb.Append(Safe(e.After));
-                    if (e.Delta.Length > 0) sb.Append(" (").Append(e.Delta).Append(')');
+                    sb.Append(md ? "- **" : "• ").Append(Kind(e.Kind)).Append(md ? "** · " : " · ");
+                    if (e.ChangeType == "added")
+                    {
+                        sb.Append("+ ").Append(Safe(e.Label)).Append(": ").Append(Safe(e.After));
+                    }
+                    else if (e.ChangeType == "removed")
+                    {
+                        sb.Append("− ").Append(Safe(e.Label)).Append(": ").Append(Safe(e.Before));
+                    }
+                    else
+                    {
+                        sb.Append(Safe(e.Label)).Append(": ");
+                        if (e.Before != "—") sb.Append(Safe(e.Before)).Append(" → ");
+                        sb.Append(Safe(e.After));
+                        if (e.Delta.Length > 0) sb.Append(" (").Append(e.Delta).Append(')');
+                    }
                     sb.AppendLine();
                 }
             }
         }
-        return sb.ToString();
     }
 
     internal string Html()

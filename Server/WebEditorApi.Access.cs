@@ -552,6 +552,7 @@ public sealed partial class WebEditorServer
         int lootChangeCount =
             (!loot.Global.IsDefault ? 1 : 0)
             + (!loot.Categories.IsDefault ? 1 : 0)
+            + (!loot.IndependentMultipliers.IsDefault ? 1 : 0)
             + lootProfilesOut.Count
             + (loot.RareAffixScaling.Enabled ? 1 : 0)
             + (loot.RareAffixScaling.DangerousMods?.Count ?? 0)
@@ -712,6 +713,7 @@ public sealed partial class WebEditorServer
                 Scenarios = lootScenarios,
                 Global = !loot.Global.IsDefault ? loot.Global : null,
                 Categories = !loot.Categories.IsDefault ? loot.Categories : null,
+                IndependentMultipliers = !loot.IndependentMultipliers.IsDefault ? loot.IndependentMultipliers : null,
                 Profiles = lootProfilesOut,
                 RareAffixes = loot.RareAffixScaling.Enabled || (loot.RareAffixScaling.DangerousMods?.Count ?? 0) > 0 ? loot.RareAffixScaling : null,
                 Chests = !loot.Chests.IsDefault ? loot.Chests : null,
@@ -1069,8 +1071,9 @@ public sealed partial class WebEditorServer
             double iir = loot.Global.Rarity * p.Rarity * (1.0 + extraAff * loot.RareAffixScaling.IirPerAffix / 100.0);
             double gold = loot.Global.Gold * p.Gold * (1.0 + extraAff * loot.RareAffixScaling.GoldPerAffix / 100.0);
             double maps = loot.Global.Maps * p.Maps;
-            double cards = loot.Categories.Cards * p.Cards * (1.0 + extraAff * loot.RareAffixScaling.CardsPerAffix / 100.0);
-            double scarabs = loot.Categories.Scarabs * p.Scarabs * (1.0 + extraAff * loot.RareAffixScaling.ScarabsPerAffix / 100.0);
+            var ind = LootBalanceHooks.EffectiveIndependent(loot);
+            double cards = ind.DivinationCards * p.Cards * (1.0 + extraAff * loot.RareAffixScaling.CardsPerAffix / 100.0);
+            double scarabs = ind.Scarabs * p.Scarabs * (1.0 + extraAff * loot.RareAffixScaling.ScarabsPerAffix / 100.0);
             result.Add(new
             {
                 d.Key,

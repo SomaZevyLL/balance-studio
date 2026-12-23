@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
@@ -32,6 +33,13 @@ public sealed class CosmeticsDropsEngine : IDisposable
 {
     public const int HideoutCode = 1_000_000;
     const uint LocalShopIds = 0x100000;
+    const string CoreAccountHideoutKey = "game.account-hideout.v1";
+
+    sealed class HideoutWatchState
+    {
+        public double NextCheckAt;
+        public int LastUnlockedCount = -1;
+    }
 
     static readonly string[] PinnacleBossMarkers =
     [
@@ -63,8 +71,16 @@ public sealed class CosmeticsDropsEngine : IDisposable
     readonly HashSet<uint> _nonStackable = [];
     readonly List<HideoutEntry> _hideouts = [];
     readonly Dictionary<int, HideoutEntry> _hideoutByRow = [];
+    readonly Dictionary<uint, int> _hideoutRowByMtxHash = [];
+    readonly Dictionary<int, uint> _hideoutMtxHashByRow = [];
+    readonly Dictionary<int, string> _hideoutAreaByRow = [];
+    readonly Dictionary<string, int> _hideoutRowByArea = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<int> _mtxHideoutRows = [];
     readonly Dictionary<string, string> _areaNames = new(StringComparer.Ordinal);
     readonly ConcurrentDictionary<string, AccountCosmeticSave> _saves = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConditionalWeakTable<Player, HideoutWatchState> _hideoutWatch = new();
+    readonly List<IDisposable> _handles = [];
+    int _disposed;
 
     public event Action<string>? AccountCollectionChanged;
 
@@ -76,6 +92,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
         _legacySavesFolder = Path.GetFullPath(Path.Combine("data", "mods", "cosmeticdrops", "saves"));
         Directory.CreateDirectory(_savesFolder);
 
+        LoadHideoutMetadata();
         LoadCatalog(Path.Combine(modFolder, "Data", "cosmetics.json"));
         LoadFreeUncatalogued();
         LoadOtherMods(modFolder);
@@ -95,18 +112,84 @@ public sealed class CosmeticsDropsEngine : IDisposable
     public IReadOnlyList<HideoutEntry> Hideouts => _hideouts;
     public IReadOnlyDictionary<uint, CosmeticEntry> ByHash => _byHash;
     public IReadOnlyDictionary<int, HideoutEntry> HideoutByRow => _hideoutByRow;
+    public IReadOnlyDictionary<uint, int> HideoutRowByMtxHash => _hideoutRowByMtxHash;
+    public IReadOnlyDictionary<int, uint> HideoutMtxHashByRow => _hideoutMtxHashByRow;
+
+    public bool IsMtxHideoutRow(int row) => _mtxHideoutRows.Contains(row) || HideoutCatalog.IsMtx(row);
+
+    public string? AreaIdOfHideoutRow(int row) =>
+        _hideoutAreaByRow.TryGetValue(row, out var area)
+            ? area
+            : HideoutCatalog.Hideouts?.FirstOrDefault(h => h.Row == row)?.AreaId;
 
     public void Register(string ownerId)
     {
-        GameEvents.OwnedCosmetics.Add(ownerId, OwnedCosmetics);
-        GameEvents.OwnedHideouts.Add(ownerId, OwnedHideouts);
-        GameEvents.Drops.Add(ownerId, OnDrops);
-        GameEvents.ChestDrops.Add(ownerId, OnChestDrops);
+        if (Volatile.Read(ref _disposed) != 0) return;
+        _handles.Add(GameEvents.OwnedCosmetics.Add(ownerId, OwnedCosmetics));
+        _handles.Add(GameEvents.OwnedHideouts.Add(ownerId, OwnedHideouts));
+        _handles.Add(GameEvents.Drops.Add(ownerId, OnDrops));
+        _handles.Add(GameEvents.ChestDrops.Add(ownerId, OnChestDrops));
+        _handles.Add(GameEvents.PlayerEntered.Add(ownerId, OnPlayerEnteredAsync));
+        _handles.Add(GameEvents.AreaTick.Add(ownerId, BindHideoutWatch));
     }
 
-    public void Dispose() { }
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        foreach (var h in _handles) h.Dispose();
+        _handles.Clear();
+    }
 
     // ---- Catalog Loading ----------------------------------------------------------------------
+
+    void LoadHideoutMetadata()
+    {
+        _hideoutRowByMtxHash.Clear();
+        _hideoutMtxHashByRow.Clear();
+        _hideoutAreaByRow.Clear();
+        _hideoutRowByArea.Clear();
+        _mtxHideoutRows.Clear();
+
+        var areas = ClientTables.TableOrNull("WorldAreas");
+        var mtxTypes = ClientTables.TableOrNull("MtxTypes");
+        if (ClientTables.TableOrNull("Hideouts") is { } hideouts)
+        {
+            foreach (var row in hideouts)
+            {
+                if (row.IntOrNull("HideoutArea") is int ha && areas is not null && ha >= 0 && ha < areas.Count
+                    && areas[ha].TextOrNull("Id") is { Length: > 0 } areaId)
+                {
+                    _hideoutAreaByRow[row.Index] = areaId;
+                    _hideoutRowByArea.TryAdd(areaId, row.Index);
+                }
+                if (row.IntOrNull("UnlockMtx") is int mtxIdx)
+                {
+                    _mtxHideoutRows.Add(row.Index);
+                    if (mtxTypes is not null && mtxIdx >= 0 && mtxIdx < mtxTypes.Count)
+                    {
+                        uint hash = mtxTypes[mtxIdx].UInt("HASH32");
+                        if (hash != 0)
+                        {
+                            _hideoutRowByMtxHash.TryAdd(hash, row.Index);
+                            _hideoutMtxHashByRow.TryAdd(row.Index, hash);
+                        }
+                    }
+                }
+            }
+        }
+        if (HideoutCatalog.Hideouts is { Count: > 0 } catalogHideouts)
+        {
+            foreach (var h in catalogHideouts)
+            {
+                if (!string.IsNullOrWhiteSpace(h.AreaId))
+                {
+                    _hideoutAreaByRow.TryAdd(h.Row, h.AreaId);
+                    _hideoutRowByArea.TryAdd(h.AreaId, h.Row);
+                }
+                if (HideoutCatalog.IsMtx(h.Row)) _mtxHideoutRows.Add(h.Row);
+            }
+        }
+    }
 
     void LoadCatalog(string file)
     {
@@ -130,10 +213,14 @@ public sealed class CosmeticsDropsEngine : IDisposable
             }
             foreach (var e in root.GetProperty("cosmetics").EnumerateArray())
             {
+                uint hash = e.GetProperty("hash").GetUInt32();
+                // Hideout unlock MTX records (e.g. Wildfire Clearing Hideout) are governed exclusively by
+                // the unified hideouts catalog so they never leak as free "Account" cosmetics in M -> ACCOUNT.
+                if (_hideoutRowByMtxHash.ContainsKey(hash)) continue;
                 var c = new CosmeticEntry
                 {
                     Index = _cosmetics.Count,
-                    Hash = e.GetProperty("hash").GetUInt32(),
+                    Hash = hash,
                     Name = e.GetProperty("name").GetString() ?? "",
                     Kind = e.GetProperty("kind").GetString() ?? "",
                     Set = e.TryGetProperty("set", out var st) ? st.GetString() ?? "" : "",
@@ -182,7 +269,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 foreach (var e in doc.RootElement.GetProperty("cosmetics").EnumerateArray())
                 {
                     uint hash = e.GetProperty("hash").GetUInt32();
-                    if (_byHash.ContainsKey(hash)) continue;
+                    if (_byHash.ContainsKey(hash) || _hideoutRowByMtxHash.ContainsKey(hash)) continue;
                     if (known.Count > 0 && !known.Contains(hash)) continue;
                     var c = new CosmeticEntry
                     {
@@ -218,7 +305,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 if (hash == 0) continue;
                 if (hasPerInstance && row.BoolOrNull("__col17") == true)
                     _nonStackable.Add(hash);
-                if (_byHash.ContainsKey(hash)) continue;
+                if (_byHash.ContainsKey(hash) || _hideoutRowByMtxHash.ContainsKey(hash)) continue;
                 string name = row.TextOrNull("Name") ?? "";
                 if (name.StartsWith("[DNT", StringComparison.OrdinalIgnoreCase)
                     || name.Contains("[UNUSED", StringComparison.OrdinalIgnoreCase)) continue;
@@ -357,19 +444,30 @@ public sealed class CosmeticsDropsEngine : IDisposable
     internal AccountCosmeticSave ReadPortalCollection(string account)
     {
         if (account.Length == 0) return new();
+        AccountCosmeticSave copy;
         if (_saves.TryGetValue(account, out var live))
         {
             lock (live)
-                return new() { Cosmetics = [.. live.Cosmetics], Hideouts = [.. live.Hideouts] };
+                copy = new() { Cosmetics = [.. live.Cosmetics], Hideouts = [.. live.Hideouts] };
         }
-        string file = SaveFile(account);
-        if (!File.Exists(file)) file = LegacySaveFile(account);
-        if (!File.Exists(file)) return new();
-        var saved = JsonSerializer.Deserialize<AccountCosmeticSave>(File.ReadAllText(file), SaveJsonOptions)
-            ?? throw new InvalidDataException("Invalid collection");
-        saved.Cosmetics ??= [];
-        saved.Hideouts ??= [];
-        return saved;
+        else
+        {
+            string file = SaveFile(account);
+            if (!File.Exists(file)) file = LegacySaveFile(account);
+            if (!File.Exists(file)) copy = new();
+            else
+            {
+                var saved = JsonSerializer.Deserialize<AccountCosmeticSave>(File.ReadAllText(file), SaveJsonOptions)
+                    ?? throw new InvalidDataException("Invalid collection");
+                saved.Cosmetics ??= [];
+                saved.Hideouts ??= [];
+                copy = saved;
+            }
+        }
+        foreach (int row in ReadCoreUnlockedHideoutRows(account))
+            if (_hideoutByRow.ContainsKey(row))
+                copy.Hideouts.Add(row);
+        return copy;
     }
 
     public AccountCosmeticSave SaveOfAccount(string account)
@@ -460,10 +558,252 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
     public int CountOwnedPets(Player player) => CountOwnedPets(AccountOf(player));
 
+    public bool IsHideoutFree(HideoutEntry h, CosmeticDropsConfig? cfg = null)
+    {
+        var d = cfg ?? Cfg;
+        // Only shop/MTX hideouts become free when LockBoughtHideouts is OFF.
+        // Discoverable (non-MTX) hideouts always require in-game discovery or admin grant in core.
+        return IsMtxHideoutRow(h.Row) && !d.LockBoughtHideouts;
+    }
+
+    public HashSet<int> ReadCoreUnlockedHideoutRows(string account)
+    {
+        var rows = new HashSet<int>();
+        if (string.IsNullOrWhiteSpace(account)) return rows;
+        try
+        {
+            foreach (var p in Program.InGame.Keys)
+            {
+                if (p.Closed || !string.Equals(p.Character?.Account, account, StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (string areaId in Game.AccountUnlockedHideouts(p))
+                    if (_hideoutRowByArea.TryGetValue(areaId, out int row))
+                        rows.Add(row);
+                return rows;
+            }
+            if (!Saves.IsOpen) return rows;
+            string? text = Saves.LoadStash(account)?.ModuleData?.GetValueOrDefault(CoreAccountHideoutKey);
+            if (string.IsNullOrWhiteSpace(text)) return rows;
+            var profile = JsonSerializer.Deserialize<Game.AccountHideoutProfile>(text);
+            if (profile is null) return rows;
+            if (profile.UnlockedAreas is not null)
+            {
+                foreach (string areaId in profile.UnlockedAreas)
+                    if (!string.IsNullOrWhiteSpace(areaId) && _hideoutRowByArea.TryGetValue(areaId, out int row))
+                        rows.Add(row);
+            }
+            else if (!string.IsNullOrWhiteSpace(profile.Area))
+            {
+                string fallback = HideoutCatalog.ByAreaId(profile.Area) is { } h && !HideoutCatalog.IsMtx(h.Row)
+                    ? profile.Area
+                    : HideoutCatalog.DefaultArea;
+                if (_hideoutRowByArea.TryGetValue(fallback, out int row))
+                    rows.Add(row);
+            }
+        }
+        catch { }
+        return rows;
+    }
+
+    public bool IsHideoutOwnedLocked(string account, HideoutEntry h, AccountCosmeticSave save, CosmeticDropsConfig? cfg = null, HashSet<int>? coreRows = null)
+    {
+        var d = cfg ?? Cfg;
+        if (IsMtxHideoutRow(h.Row))
+            return !d.LockBoughtHideouts || save.Hideouts.Contains(h.Row);
+        return save.Hideouts.Contains(h.Row) || (coreRows ?? ReadCoreUnlockedHideoutRows(account)).Contains(h.Row);
+    }
+
+    bool IsMtxHideoutOwnedLocked(int row, AccountCosmeticSave save, CosmeticDropsConfig d) =>
+        !d.Enabled || !d.LockBoughtHideouts || save.Hideouts.Contains(row);
+
+    void SetCoreAccountHideoutUnlocked(string account, string areaId, bool unlocked)
+    {
+        if (string.IsNullOrWhiteSpace(account) || string.IsNullOrWhiteSpace(areaId)) return;
+        try
+        {
+            if (unlocked)
+            {
+                foreach (var p in Program.InGame.Keys)
+                {
+                    if (!p.Closed && string.Equals(p.Character?.Account, account, StringComparison.OrdinalIgnoreCase))
+                    {
+                        Game.UnlockAccountHideout(p, areaId);
+                        return;
+                    }
+                }
+            }
+            if (!Saves.IsOpen) return;
+            Saves.Atomically(() =>
+            {
+                var stash = AccountStash.For(account, Program.Items);
+                stash.ChangeModuleData(CoreAccountHideoutKey, text =>
+                {
+                    if (text is null)
+                    {
+                        if (!unlocked) return null;
+                        var initial = new List<string>();
+                        if (!string.Equals(areaId, HideoutCatalog.DefaultArea, StringComparison.OrdinalIgnoreCase))
+                            initial.Add(HideoutCatalog.DefaultArea);
+                        initial.Add(areaId);
+                        return JsonSerializer.Serialize(new Game.AccountHideoutProfile(
+                            HideoutCatalog.DefaultArea, account, [], [], UnlockedAreas: initial));
+                    }
+                    var profile = JsonSerializer.Deserialize<Game.AccountHideoutProfile>(text)
+                        ?? new Game.AccountHideoutProfile(HideoutCatalog.DefaultArea, account, [], [], UnlockedAreas: []);
+                    var list = profile.UnlockedAreas is null ? [] : new List<string>(profile.UnlockedAreas);
+                    if (profile.UnlockedAreas is null && !string.IsNullOrWhiteSpace(profile.Area))
+                    {
+                        if (HideoutCatalog.ByAreaId(profile.Area) is { } cur && !HideoutCatalog.IsMtx(cur.Row))
+                            list.Add(profile.Area);
+                        else
+                            list.Add(HideoutCatalog.DefaultArea);
+                    }
+                    if (unlocked)
+                    {
+                        if (list.Any(a => string.Equals(a, areaId, StringComparison.OrdinalIgnoreCase))) return text;
+                        list.Add(areaId);
+                    }
+                    else
+                    {
+                        if (list.RemoveAll(a => string.Equals(a, areaId, StringComparison.OrdinalIgnoreCase)) == 0)
+                            return text;
+                    }
+                    return JsonSerializer.Serialize(profile with { UnlockedAreas = list });
+                });
+            });
+        }
+        catch (Exception ex)
+        {
+            _log($"[cosmetics] core hideout sync failed for '{account}' ({areaId}): {ex.Message}");
+        }
+    }
+
+    internal bool ReconcilePlayerHideouts(Player player, AccountCosmeticSave save)
+    {
+        string account = AccountOf(player);
+        HashSet<string> coreAreas;
+        try { coreAreas = Game.AccountUnlockedHideouts(player); }
+        catch { return false; }
+
+        bool saveChanged = false;
+        List<string>? missingInCore = null;
+        lock (save)
+        {
+            // Forward sync: non-MTX hideouts granted/dropped in Balance Studio must also be unlocked in Core so Helena lists & accepts them.
+            foreach (int row in save.Hideouts)
+            {
+                if (IsMtxHideoutRow(row)) continue;
+                if (AreaIdOfHideoutRow(row) is { Length: > 0 } areaId && !coreAreas.Contains(areaId))
+                    (missingInCore ??= []).Add(areaId);
+            }
+            // Reverse sync: discoverable hideouts legitimately cleared in-game are always honored and reflected in Balance Studio.
+            foreach (string areaId in coreAreas)
+            {
+                if (_hideoutRowByArea.TryGetValue(areaId, out int row) && _hideoutByRow.ContainsKey(row))
+                {
+                    if (save.Hideouts.Add(row))
+                        saveChanged = true;
+                }
+            }
+        }
+        if (missingInCore is not null)
+        {
+            foreach (string areaId in missingInCore)
+            {
+                try { Game.UnlockAccountHideout(player, areaId); }
+                catch { }
+            }
+        }
+        if (saveChanged)
+        {
+            WriteAccount(account, save);
+            AccountCollectionChanged?.Invoke(account);
+        }
+        return saveChanged || missingInCore is not null;
+    }
+
+    static bool IsDiscoverableHideoutArea(string? areaId) =>
+        !string.IsNullOrWhiteSpace(areaId)
+        && (HideoutCatalog.ClaimForSpawnArea(areaId) is not null
+            || HideoutCatalog.ClaimForClaimArea(areaId) is not null
+            || string.Equals(areaId, "2_11_lab", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(areaId, "MapWorldsShapersRealm", StringComparison.OrdinalIgnoreCase));
+
+    async Task OnPlayerEnteredAsync(Player player)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        try
+        {
+            var save = SaveOf(player);
+            bool changed = ReconcilePlayerHideouts(player, save);
+            var watch = _hideoutWatch.GetOrCreateValue(player);
+            watch.LastUnlockedCount = Game.AccountUnlockedHideouts(player).Count;
+            watch.NextCheckAt = 0;
+            if (changed)
+                await SendPlayerHideoutListsAsync(player, "balance-studio: reconciled hideouts").ConfigureAwait(false);
+        }
+        catch { }
+    }
+
+    Func<Player, double, Task>? BindHideoutWatch(Player player)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || !IsDiscoverableHideoutArea(player.Layout?.Id))
+            return null;
+        var watch = _hideoutWatch.GetOrCreateValue(player);
+        try { watch.LastUnlockedCount = Game.AccountUnlockedHideouts(player).Count; }
+        catch { watch.LastUnlockedCount = -1; }
+        watch.NextCheckAt = 0;
+        return async (p, now) =>
+        {
+            if (Volatile.Read(ref _disposed) != 0 || p.Closed || p.LeavingArea || !p.Connection.PlayerSent) return;
+            if (now < watch.NextCheckAt) return;
+            watch.NextCheckAt = now + 1.0;
+            int currentCount;
+            try { currentCount = Game.AccountUnlockedHideouts(p).Count; }
+            catch { return; }
+            if (watch.LastUnlockedCount >= 0 && currentCount <= watch.LastUnlockedCount) return;
+            watch.LastUnlockedCount = currentCount;
+            var save = SaveOf(p);
+            ReconcilePlayerHideouts(p, save);
+            // Core's UnlockHideoutForPlayer sends 0x01f6 only; push 0x01f5 so Helena immediately displays the newly unlocked hideout.
+            await SendPlayerHideoutListsAsync(p, "balance-studio: hideout discovered").ConfigureAwait(false);
+        };
+    }
+
+    async Task SendPlayerHideoutListsAsync(Player player, string reason, uint? upsertMtxHash = null, bool noticeInGame = false)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        byte[] selectable = GameEvents.HideoutsOwnedBy(player, Game.AccountSelectableHideoutRows(player));
+        await Program.Send(player, InstanceMicrotransactions.Hideouts(selectable), reason).ConfigureAwait(false);
+        int[] campaign = Game.AccountCampaignHideoutRows(player);
+        await Program.Send(player, InstanceMicrotransactions.HideoutUnlocks(campaign), reason).ConfigureAwait(false);
+        if (upsertMtxHash is uint hash && hash != 0 && Game.Mtx.ByHash(hash) is { } rec)
+            await Program.Send(player, InstanceMicrotransactions.RecordUpsert(rec, false, false, noticeInGame), reason).ConfigureAwait(false);
+    }
+
+    internal void PushHideoutsToOnlineAccount(string account, uint? upsertMtxHash = null, bool noticeInGame = false)
+    {
+        if (string.IsNullOrWhiteSpace(account)) return;
+        foreach (var player in Program.InGame.Keys)
+        {
+            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) continue;
+            if (!string.Equals(AccountOf(player), account, StringComparison.OrdinalIgnoreCase)) continue;
+            var frames = player.Frames;
+            if (frames is null || !frames.Running) continue;
+            var target = player;
+            _ = frames.Run(async () =>
+            {
+                if (Volatile.Read(ref _disposed) != 0 || target.Closed || target.LeavingArea || !target.Connection.PlayerSent
+                    || !ReferenceEquals(frames, target.Frames) || frames.Area is not { Owned: true }) return;
+                await SendPlayerHideoutListsAsync(target, "balance-studio: hideouts updated", upsertMtxHash, noticeInGame).ConfigureAwait(false);
+            });
+        }
+    }
+
     public (int OwnedCosmetics, int TotalCosmetics, int OwnedHideouts, int TotalHideouts, int OwnedPets, int TotalPets) GetAccountStats(string account, AccountCosmeticSave? snapshot = null)
     {
         var d = Cfg;
         var save = snapshot ?? SaveOfAccount(account);
+        var coreRows = ReadCoreUnlockedHideoutRows(account);
         lock (save)
         {
             int totalC = 0, ownedC = 0, totalP = 0, ownedP = 0;
@@ -480,15 +820,15 @@ public sealed class CosmeticsDropsEngine : IDisposable
                     if (save.Cosmetics.Contains(c.Hash)) ownedC++;
                 }
             }
-            int totalH = _hideouts.Count(h => Locked(h, d));
-            int ownedH = _hideouts.Count(h => Locked(h, d) && save.Hideouts.Contains(h.Row));
+            int totalH = _hideouts.Count(h => !IsHideoutFree(h, d));
+            int ownedH = _hideouts.Count(h => !IsHideoutFree(h, d) && IsHideoutOwnedLocked(account, h, save, d, coreRows));
             return (ownedC, totalC, ownedH, totalH, ownedP, totalP);
         }
     }
 
     // ---- Ownership Hooks ----------------------------------------------------------------------
 
-    IReadOnlyList<InstanceMicrotransactions.Record> OwnedCosmetics(Player player, IReadOnlyList<InstanceMicrotransactions.Record> all)
+    internal IReadOnlyList<InstanceMicrotransactions.Record> OwnedCosmetics(Player player, IReadOnlyList<InstanceMicrotransactions.Record> all)
     {
         var d = Cfg;
         if (!d.Enabled || _cosmetics.Count == 0 || !player.HasClient) return all;
@@ -502,6 +842,14 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 if (r.Id >= LocalShopIds && r.Id < GameEvents.ModCosmeticIds)
                 {
                     if (d.KeepShopGrants) owned.Add(r);
+                    continue;
+                }
+                // All shop/MTX hideouts (including the 11 Account-category ones like Wildfire Clearing Hideout)
+                // follow the exact same ownership rule as Helena so M -> ACCOUNT never shows phantom locked hideouts.
+                if (_hideoutRowByMtxHash.TryGetValue(r.MtxTypeHash, out int hideoutRow))
+                {
+                    if (IsMtxHideoutOwnedLocked(hideoutRow, save, d))
+                        owned.Add(r);
                     continue;
                 }
                 if (!_byHash.TryGetValue(r.MtxTypeHash, out var c))
@@ -521,13 +869,40 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
     static uint CopyId(CosmeticEntry c, int k) => GameEvents.ModCosmeticIds + (uint)c.Index * 128 + (uint)k;
 
-    IReadOnlyList<byte> OwnedHideouts(Player player, IReadOnlyList<byte> rows)
+    internal IReadOnlyList<byte> OwnedHideouts(Player player, IReadOnlyList<byte> rows)
     {
         var d = Cfg;
         if (!d.Enabled) return rows;
         var save = SaveOf(player);
+        ReconcilePlayerHideouts(player, save);
+
+        var result = new List<byte>(rows.Count + 4);
+        var seen = new HashSet<byte>();
         lock (save)
-            return [.. rows.Where(r => !_hideoutByRow.TryGetValue(r, out var h) || !Locked(h, d) || save.Hideouts.Contains(r))];
+        {
+            foreach (byte r in rows)
+            {
+                if (IsMtxHideoutRow(r))
+                {
+                    if (!IsMtxHideoutOwnedLocked(r, save, d)) continue;
+                }
+                // Non-MTX rows in `rows` were already unlocked in Core (acts/maps/admin grant) — never eat them.
+                if (seen.Add(r)) result.Add(r);
+            }
+            // If a non-MTX hideout in save.Hideouts was just reconciled into Core on this first call,
+            // include it immediately so Helena displays it without waiting for a second request.
+            if (Game.HasUnlockedAnyHideout(player))
+            {
+                foreach (int r in save.Hideouts)
+                {
+                    if (r is < 0 or > byte.MaxValue || IsMtxHideoutRow(r)) continue;
+                    byte b = (byte)r;
+                    if (seen.Add(b)) result.Add(b);
+                }
+            }
+        }
+        result.Sort();
+        return result;
     }
 
     // ---- Live Unlocking -----------------------------------------------------------------------
@@ -594,9 +969,15 @@ public sealed class CosmeticsDropsEngine : IDisposable
             WriteAccount(account, save);
             AccountCollectionChanged?.Invoke(account);
         }
-        if (HideoutCatalog.Hideouts.FirstOrDefault(x => x.Row == h.Row) is { } ch && !HideoutCatalog.IsMtx(h.Row))
-            await Game.UnlockHideoutForPlayer(player, ch.AreaId, $"balance-studio: {how}");
-        await Program.Send(player, InstanceMicrotransactions.Hideouts(GameEvents.HideoutsOwnedBy(player, Game.AccountSelectableHideoutRows(player))), $"balance-studio: unlocked {h.Name}");
+        if (!IsMtxHideoutRow(h.Row) && AreaIdOfHideoutRow(h.Row) is { Length: > 0 } areaId)
+        {
+            if (player.Connection.PlayerSent && !player.Closed && !player.LeavingArea)
+                await Game.UnlockHideoutForPlayer(player, areaId, $"balance-studio: {how}").ConfigureAwait(false);
+            else
+                Game.UnlockAccountHideout(player, areaId);
+        }
+        uint? mtxHash = _hideoutMtxHashByRow.TryGetValue(h.Row, out uint mh) ? mh : null;
+        await SendPlayerHideoutListsAsync(player, $"balance-studio: unlocked {h.Name}", mtxHash, d.NoticeInGame).ConfigureAwait(false);
         if (d.NoticeChat)
             await Program.PlayerOf(player).Tell($"* {(fresh ? $"Hideout unlocked: {h.Name}" : $"Already owned: {h.Name}")} (Hideout - {how})");
     }
@@ -693,6 +1074,10 @@ public sealed class CosmeticsDropsEngine : IDisposable
         var save = SaveOfAccount(account);
         lock (save) save.Hideouts.Add(row);
         WriteAccount(account, save);
+        if (!IsMtxHideoutRow(row) && AreaIdOfHideoutRow(row) is { Length: > 0 } areaId)
+            SetCoreAccountHideoutUnlocked(account, areaId, unlocked: true);
+        uint? mtxHash = _hideoutMtxHashByRow.TryGetValue(row, out uint mh) ? mh : null;
+        PushHideoutsToOnlineAccount(account, mtxHash, noticeInGame: Cfg.NoticeInGame);
         AccountCollectionChanged?.Invoke(account);
         return true;
     }
@@ -702,12 +1087,21 @@ public sealed class CosmeticsDropsEngine : IDisposable
         var save = SaveOfAccount(account);
         bool removed;
         lock (save) removed = save.Hideouts.Remove(row);
-        if (removed)
+        bool coreRevoked = false;
+        if (!IsMtxHideoutRow(row) && AreaIdOfHideoutRow(row) is { Length: > 0 } areaId
+            && !string.Equals(areaId, HideoutCatalog.DefaultArea, StringComparison.OrdinalIgnoreCase))
         {
-            WriteAccount(account, save);
+            coreRevoked = ReadCoreUnlockedHideoutRows(account).Contains(row);
+            if (coreRevoked)
+                SetCoreAccountHideoutUnlocked(account, areaId, unlocked: false);
+        }
+        if (removed || coreRevoked)
+        {
+            if (removed) WriteAccount(account, save);
+            PushHideoutsToOnlineAccount(account);
             AccountCollectionChanged?.Invoke(account);
         }
-        return removed;
+        return removed || coreRevoked;
     }
 
     public void AdminGrantAll(string account)
@@ -720,6 +1114,10 @@ public sealed class CosmeticsDropsEngine : IDisposable
             foreach (var h in _hideouts) save.Hideouts.Add(h.Row);
         }
         WriteAccount(account, save);
+        foreach (var h in _hideouts)
+            if (!IsMtxHideoutRow(h.Row) && AreaIdOfHideoutRow(h.Row) is { Length: > 0 } areaId)
+                SetCoreAccountHideoutUnlocked(account, areaId, unlocked: true);
+        PushHideoutsToOnlineAccount(account);
         AccountCollectionChanged?.Invoke(account);
     }
 
@@ -734,6 +1132,11 @@ public sealed class CosmeticsDropsEngine : IDisposable
             save.Counts.Clear();
         }
         WriteAccount(account, save);
+        foreach (var h in _hideouts)
+            if (!IsMtxHideoutRow(h.Row) && AreaIdOfHideoutRow(h.Row) is { Length: > 0 } areaId
+                && !string.Equals(areaId, HideoutCatalog.DefaultArea, StringComparison.OrdinalIgnoreCase))
+                SetCoreAccountHideoutUnlocked(account, areaId, unlocked: false);
+        PushHideoutsToOnlineAccount(account);
         AccountCollectionChanged?.Invoke(account);
     }
 
@@ -868,12 +1271,14 @@ public sealed class CosmeticsDropsEngine : IDisposable
         if (pool is null) return 0;
         var entries = petsOnly ? pool.Pets : pool.All;
         var save = SaveOf(player);
+        var coreRows = ReadCoreUnlockedHideoutRows(AccountOf(player));
         int cap = d.DecorationsMin >= 100 ? Math.Min(127, d.DecorationsMin) : 127;
         int Weight(Choice c)
         {
             if (c.Code >= HideoutCode)
             {
-                if (!hideouts || (onlyNew && save.Hideouts.Contains(c.Code - HideoutCode))) return 0;
+                int row = c.Code - HideoutCode;
+                if (!hideouts || (onlyNew && (save.Hideouts.Contains(row) || (!IsMtxHideoutRow(row) && coreRows.Contains(row))))) return 0;
             }
             else if (onlyNew && save.Cosmetics.Contains(c.Hash)
                 && (!c.Decoration || Math.Max(save.Counts.GetValueOrDefault(c.Hash), d.DecorationsMin) >= cap))

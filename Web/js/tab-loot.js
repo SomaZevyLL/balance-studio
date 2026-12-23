@@ -7,6 +7,7 @@ let lootProfileKeys = [
   'rogue_exile', 'essence', 'tormented', 'league'
 ];
 let lootCounts = { currency: 0, card: 0, scarab: 0, unique: 0 };
+let lootBaseWeights = { currency: 40, gems: 4, flasks: 8, equipment: 48 };
 let lootActiveSub = 'categories';
 let lootItemCat = 'currency';
 let lootCatalogItems = [];
@@ -64,12 +65,35 @@ const LOOT_UI_I18N = {
     lGRarHlp: 'Общий множитель редкости предметов (IIR) для убийств монстров',
     lGGoldHlp: 'Количество выпадающего золота с монстров',
     lGMapsHlp: 'Частота выпадения карт Атласа и побочных зон',
-    lKCurrHlp: 'Валюта, сферы, осколки и катализаторы',
-    lKGemsHlp: 'Камни умений и камни поддержки',
-    lKFlasksHlp: 'Обычные, магические и особые флаконы',
-    lKEquipHlp: 'Броня, оружие и бижутерия всех редкостей',
-    lKCardsHlp: 'Гадальные карты в пуле локации',
-    lKScarabsHlp: 'Скарабы для устройства картоходца',
+    lGAreaIiqHlp: 'Прямой бонус IIQ локации для монстров, сундуков, ларцов, золота и карт',
+    lGAreaIirHlp: 'Прямой бонус IIR локации для монстров, сундуков и ларцов',
+    lKCurrHlp: 'Вес валюты в базовом пуле (монстры, сундуки и ларцы)',
+    lKGemsHlp: 'Вес камней умений и поддержки в базовом пуле',
+    lKFlasksHlp: 'Вес флаконов и настоек в базовом пуле (0 = отключить)',
+    lKEquipHlp: 'Вес экипировки в базовом пуле (броня, оружие, бижутерия)',
+    lIndCurrHlp: 'Независимый множитель валюты для монстров и сундуков (0 = отключить)',
+    lIndUniqHlp: 'Случайные уники (монстры и сундуки) без раздувания шмота; 0 = выкл. (эксклюзивы боссов и квесты не трогаются)',
+    lIndGemsHlp: 'Независимый множитель камней умений и поддержки (монстры и сундуки)',
+    lIndFlasksHlp: 'Обычные и магические флаконы/настойки (не влияет на валюту, шмот и уники)',
+    lIndEquipHlp: 'Только обычная, магическая и редкая экипировка (уники и остальной лут не затрагиваются)',
+    lIndCardsHlp: 'Независимый ролл гадальных карт в локации и на картах',
+    lIndScarabsHlp: 'Независимый ролл скарабеев на картах Атласа',
+    lKFRecHlp: 'Сохранение флаконов здоровья, маны и гибридных (55% пула флаконов)',
+    lKFUtilHlp: 'Сохранение вспомогательных флаконов (35% пула флаконов)',
+    lKFTincHlp: 'Сохранение настоек (10% пула флаконов)',
+    flaskSubTitle: 'Подпулы флаконов (сохранение 0–1)',
+    flaskSubHelp: 'Отдельно урезает флаконы здоровья/маны, не снижая вспомогательные флаконы и остальной лут.',
+    flaskSubNoteBody: 'Сохранение применяется к обычным и магическим флаконам (и настойкам) и не затрагивает уникальные флаконы. 0 = отключить, 1.0 = ваниль.',
+    kindsFormulaBody: 'Веса нормируются по сумме (база 40/4/8/48). На редких/уникальных монстрах валюта и камни сохраняют 20% роллов, поэтому снижение Экипировки растит долю Флаконов.',
+    indepNoteBody: 'Изменение одного ползунка не влияет на остальные 6 категорий. 0 = отключить, 1.0 = ваниль.',
+    shareFmt: (nPct, vPct, rPct) => `Доля ${nPct}% · Редк. ${rPct}%`,
+    flaskSubShare: (effPct, subPct) => `${effPct}% дропа · ${subPct}% пула`,
+    tierPicksTitle: 'Влияние IIR на тиры дропа',
+    tierPicksHelp: '0 = ваниль (IIR не влияет на тир). При 1.0 каждые +100% IIR дают +1 дополнительный ролл с выбором самого редкого результата.',
+    tpCurrLbl: 'Валюта (сила IIR)',
+    tpCardLbl: 'Гад. карты (сила IIR)',
+    tpUniqLbl: 'Уники (сила IIR)',
+    acViewCells: 'Дальность видимости лута (кл., 0 = ваниль)',
     tiersFormulaHint: 'Порог базового веса (≤) × Множитель — быстрое усиление редких тиров без ручного перебора',
     tierThreshLbl: 'Порог ≤',
     tierMultLbl: 'Множитель ×',
@@ -167,7 +191,7 @@ const LOOT_UI_I18N = {
     acDeleteMinLvl: 'С уровня зоны (0–100)',
     acUseBalance: 'Учитывать изменённые веса дропа',
     acStrictOpt: ['S0 · Показывать всё', 'S1 · Мягкий', 'S2 · Обычный', 'S3 · Строгий', 'S4 · Очень строгий', 'S5 · Убер-строгий', 'S6 · Макс. строгий'],
-    acNote: 'Предохранители: при выключении обеих опций поведение полностью ванильное. Рекомендуется оставлять «С уровня зоны» = 68+ для удаления, чтобы в 1–10 актах не удалялась базовая экипировка. НИКОГДА не удаляются (даже на S6): выброшенные игроком предметы, квестовые предметы и контракты, золото, ключи лабиринта/лиг, 6-линк, зеркальные, расколотые, синтезированные, уникальные предметы (если не конвертированы в редкие весами дропа), качественные/прокачанные/особые камни и всё со статусом Show. Дорогая валюта (Chaos, Exalted, Divine, Annul, Regal, Vaal, Mirror, Lock, Fracturing, Sacred и их осколки) никогда не сливается. Если для предмета активно правило Full Stack Drops, слияние его пропускает.',
+    acNote: 'Предохранители: при выключении опций поведение полностью ванильное. Рекомендуется оставлять «С уровня зоны» = 68+ для удаления, чтобы в 1–10 актах не удалялась базовая экипировка. Обычные и магические флаконы относятся к тиру T4 встроенного фильтра и начинают удаляться со строгости S4+ (или при явном Hide-правиле); уникальные флаконы защищены как уники. НИКОГДА не удаляются (даже на S6): выброшенные игроком предметы, квестовые предметы и контракты, золото, ключи лабиринта/лиг, 6-линк, зеркальные, расколотые, синтезированные, уникальные предметы (если не конвертированы в редкие весами дропа), качественные/прокачанные/особые камни и всё со статусом Show. Дорогая валюта (Chaos, Exalted, Divine, Annul, Regal, Vaal, Mirror, Lock, Fracturing, Sacred и их осколки) никогда не сливается. Если для предмета активно правило Full Stack Drops, слияние его пропускает.',
     acSaved: 'Настройки очистки и слияния лута сохранены!',
     acResetDone: 'Настройки очистки и слияния лута сброшены в ваниль.',
     acResetConfirm: 'Сбросить настройки очистки и слияния лута в ваниль?',
@@ -218,12 +242,35 @@ const LOOT_UI_I18N = {
     lGRarHlp: 'Global item rarity (IIR) multiplier for monster kills',
     lGGoldHlp: 'Amount of gold dropped by monsters',
     lGMapsHlp: 'Drop rate of Atlas and side-area maps',
-    lKCurrHlp: 'Orbs, shards, fossils, essences and catalysts',
-    lKGemsHlp: 'Active skill and support gems',
-    lKFlasksHlp: 'Life, mana, hybrid and utility flasks',
-    lKEquipHlp: 'Armour, weapons and jewellery of all rarities',
-    lKCardsHlp: 'Divination cards in the area drop pool',
-    lKScarabsHlp: 'Scarabs for the map device',
+    lGAreaIiqHlp: 'Flat Area IIQ% bonus for monsters, chests, strongboxes, gold & maps',
+    lGAreaIirHlp: 'Flat Area IIR% bonus for monsters, chests & strongboxes',
+    lKCurrHlp: 'Currency weight in the base pool (monsters, chests & strongboxes)',
+    lKGemsHlp: 'Skill & support gem weight in the base pool',
+    lKFlasksHlp: 'Flask & tincture weight in the base pool (0 = off)',
+    lKEquipHlp: 'Equipment weight in the base pool (armour, weapons & jewellery)',
+    lIndCurrHlp: 'Independent currency multiplier for monsters & chests (0 = disable)',
+    lIndUniqHlp: 'Random uniques (monsters & chests) without inflating gear; 0 = off (boss-exclusive & quest drops untouched)',
+    lIndGemsHlp: 'Independent skill & support gem multiplier (monsters & chests)',
+    lIndFlasksHlp: 'Non-unique flasks & tinctures only (leaves currency, gear & uniques intact)',
+    lIndEquipHlp: 'Normal, magic & rare equipment only (uniques and all other loot stay untouched)',
+    lIndCardsHlp: 'Separate divination card drop roll in areas & maps',
+    lIndScarabsHlp: 'Separate scarab drop roll in Atlas maps',
+    lKFRecHlp: 'Keep rate for Life, Mana & Hybrid flasks (55% of flask pool)',
+    lKFUtilHlp: 'Keep rate for Utility flasks (35% of flask pool)',
+    lKFTincHlp: 'Keep rate for Tinctures (10% of flask pool)',
+    flaskSubTitle: 'Flask Sub-Pools (Keep Rate 0–1)',
+    flaskSubHelp: 'Trim Recovery (Life/Mana) flasks separately while keeping Utility flasks and other loot intact.',
+    flaskSubNoteBody: 'Keep rate applies to normal and magic flasks (and tinctures) and does not affect unique flasks. 0 = disable, 1.0 = vanilla.',
+    kindsFormulaBody: 'Normalized by weight sum (base 40/4/8/48). On Rare & Unique kills Currency & Gems keep 20% of rolls, so lowering Equipment raises Flask share.',
+    indepNoteBody: 'Changing one slider never alters the other 6 categories. 0 = disable, 1.0 = vanilla.',
+    shareFmt: (nPct, vPct, rPct) => `Share ${nPct}% · Rare ${rPct}%`,
+    flaskSubShare: (effPct, subPct) => `${effPct}% drop · ${subPct}% pool`,
+    tierPicksTitle: 'IIR Tier Upgrades',
+    tierPicksHelp: '0 = vanilla (IIR does not upgrade tiers). At 1.0, each +100% IIR adds +1 extra pick keeping the rarest outcome.',
+    tpCurrLbl: 'Currency (IIR scale)',
+    tpCardLbl: 'Div Cards (IIR scale)',
+    tpUniqLbl: 'Uniques (IIR scale)',
+    acViewCells: 'Ground item view radius (cells, 0 = vanilla)',
     tiersFormulaHint: 'Base weight threshold (≤) × Multiplier — boost rare tiers without editing items one by one',
     tierThreshLbl: 'Threshold ≤',
     tierMultLbl: 'Multiplier ×',
@@ -321,7 +368,7 @@ const LOOT_UI_I18N = {
     acDeleteMinLvl: 'Min area level (0–100)',
     acUseBalance: 'Use modified drop weights',
     acStrictOpt: ['S0 · Show All', 'S1 · Soft', 'S2 · Regular', 'S3 · Strict', 'S4 · Very Strict', 'S5 · Uber Strict', 'S6 · Max Strict'],
-    acNote: 'Safety guards: when both options are off, behavior is strictly vanilla. Keep min area level at 68+ for deletion so early Acts 1–10 gear is never removed. NEVER deleted (even at S6): player-dropped items, quest items and quest contracts, gold, labyrinth/league keys, 6-links, mirrored, fractured, synthesised, unique items (unless already converted to rare by drop weights), quality/leveled/special gems, and any item matching Show. High-value currency (Chaos, Exalted, Divine, Annul, Regal, Vaal, Mirror, Lock, Fracturing, Sacred, and their shards) is never merged. Active Full Stack Drops rules take priority and skip merging.',
+    acNote: 'Safety guards: when options are off, behavior is strictly vanilla. Keep min area level at 68+ for deletion so early Acts 1–10 gear is never removed. Non-unique flasks are tier T4 in the built-in filter and begin getting deleted at Strictness S4+ (or with an explicit Hide rule); unique flasks stay protected as uniques. NEVER deleted (even at S6): player-dropped items, quest items and quest contracts, gold, labyrinth/league keys, 6-links, mirrored, fractured, synthesised, unique items (unless already converted to rare by drop weights), quality/leveled/special gems, and any item matching Show. High-value currency (Chaos, Exalted, Divine, Annul, Regal, Vaal, Mirror, Lock, Fracturing, Sacred, and their shards) is never merged. Active Full Stack Drops rules take priority and skip merging.',
     acSaved: 'Loot Cleanup & Merging settings saved!',
     acResetDone: 'Loot Cleanup & Merging settings reset to vanilla.',
     acResetConfirm: 'Reset all Loot Cleanup & Merging settings to vanilla?',
@@ -377,6 +424,8 @@ const LOOT_SVG = {
   chests: lootSvg('<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M3 12h18M7 8V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v2"/><circle cx="12" cy="14" r="1.5"/>'),
   global: lootSvg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>'),
   kinds: lootSvg('<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="13" width="7" height="7" rx="1.5"/><rect x="14" y="13" width="7" height="7" rx="1.5"/>'),
+  indep: lootSvg('<line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2"/>'),
+  flask: lootSvg('<path d="M9 3h6M10 3v5l-4.5 8a2.5 2.5 0 0 0 2.2 3.7h8.6a2.5 2.5 0 0 0 2.2-3.7L14 8V3"/><path d="M7.5 14h9"/>'),
   tiers: lootSvg('<polygon points="12 3 21 8.5 12 14 3 8.5"/><polyline points="3 13.5 12 19 21 13.5"/><polyline points="3 17.5 12 22 21 17.5"/>'),
   currency: lootSvg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'),
   card: lootSvg('<rect x="6" y="4" width="12" height="16" rx="2"/><path d="M9.5 9h5M9.5 12.5h5M9.5 16h3"/>'),
@@ -572,6 +621,7 @@ const POPULAR_DANGER_MODS = [
 
 const lootItemDrafts = new Map();
 const lootUniqueDrafts = new Map();
+const lootEarlyToggleEdits = new Map();
 
 function applyLangLoot() {
   const t = T();
@@ -592,7 +642,6 @@ function applyLangLoot() {
   $('lblLootCalcFormula').textContent = ltu.liveFormula;
   $('lblLootProfilesTitle').textContent = t.lProfilesTitle;
   $('hlpLootProfiles').textContent = t.lProfilesHlp;
-  $('lblLootGlobalFormulaTitle').textContent = ltu.globalFormulaTitle;
   $('hlpLootGlobalFormula').textContent = ltu.globalFormulaBody;
   $('hlpLootGlobalCmd').textContent = ltu.globalCmdHint;
 
@@ -636,6 +685,19 @@ function applyLangLoot() {
   $('hlpLCatGlobal').textContent = t.lCatGlobalHlp;
   $('lblLCatKindsTitle').textContent = t.lCatKindsTitle;
   $('hlpLCatKinds').textContent = t.lCatKindsHlp;
+  if ($('lblLCatIndepTitle')) $('lblLCatIndepTitle').textContent = t.lCatIndepTitle;
+  if ($('hlpLCatIndep')) $('hlpLCatIndep').textContent = t.lCatIndepHlp;
+  if ($('hlpLootIndepNote')) $('hlpLootIndepNote').textContent = ltu.indepNoteBody;
+  if ($('lblLootFlaskSubTitle')) $('lblLootFlaskSubTitle').textContent = ltu.flaskSubTitle;
+  if ($('hlpLootFlaskSub')) $('hlpLootFlaskSub').textContent = ltu.flaskSubHelp;
+  if ($('hlpLootFlaskSubNote')) $('hlpLootFlaskSubNote').textContent = ltu.flaskSubNoteBody;
+  if ($('hlpLootKindsFormula')) $('hlpLootKindsFormula').textContent = ltu.kindsFormulaBody;
+  if ($('lblLootTierPicksTitle')) $('lblLootTierPicksTitle').textContent = ltu.tierPicksTitle;
+  if ($('hlpLootTierPicks')) $('hlpLootTierPicks').textContent = ltu.tierPicksHelp;
+  if ($('lblLTpCurr')) $('lblLTpCurr').textContent = ltu.tpCurrLbl;
+  if ($('lblLTpCard')) $('lblLTpCard').textContent = ltu.tpCardLbl;
+  if ($('lblLTpUniq')) $('lblLTpUniq').textContent = ltu.tpUniqLbl;
+  if ($('lblLAcViewCells')) $('lblLAcViewCells').textContent = ltu.acViewCells;
   $('lblLTiersTitle').textContent = t.lTiersTitle;
   $('hlpLTiers').textContent = ltu.tiersFormulaHint;
   $('lblLTierRareCurr').textContent = t.lTierRareCurr;
@@ -732,7 +794,8 @@ function applyLangLoot() {
       });
       updateLootProfileGroupHeader(grp.id);
     });
-    for (const id of ['lootGlobalGrid', 'lootKindsGrid', 'lootChestsGrid']) {
+    for (const id of ['lootGlobalGrid', 'lootKindsGrid', 'lootIndepGrid', 'lootFlaskSubGrid', 'lootChestsGrid']) {
+      if (!$(id)) continue;
       $(id).querySelectorAll('label[for]').forEach(label => {
         const key = label.htmlFor;
         label.textContent = t[key];
@@ -744,7 +807,10 @@ function applyLangLoot() {
           help.title = helpText;
         }
       });
-      $(id).querySelectorAll('.loot-param-base').forEach(b => { b.textContent = ltu.baseVal('1×'); });
+      $(id).querySelectorAll('.loot-param-base').forEach(b => {
+        const baseStr = b.dataset.baseLbl || '1×';
+        b.textContent = ltu.baseVal(baseStr);
+      });
       $(id).querySelectorAll('.loot-row-reset').forEach(b => {
         b.title = ltu.resetParam;
         b.setAttribute('aria-label', ltu.resetParam);
@@ -759,6 +825,7 @@ function applyLangLoot() {
         badge.textContent = over ? ltu.overRangeBadge(v) : '';
       });
     }
+    updateLootCategoryShares();
     renderLootQuickDangerChips();
     renderLootDangerMods();
     renderTierPresets();
@@ -778,10 +845,22 @@ async function loadLoot() {
   lootConfig = data.config || {};
   if (data.profileKeys) lootProfileKeys = data.profileKeys;
   if (data.counts) lootCounts = data.counts;
+  if (data.baseWeights) lootBaseWeights = data.baseWeights;
   lootLoaded = true;
   if (lootActiveSub === 'bosses') bossEditor.load();
   fillLootInputs(lootConfig);
   studioNav.baseline('loot');
+  if (lootEarlyToggleEdits.size > 0) {
+    for (const [id, checked] of lootEarlyToggleEdits.entries()) {
+      const el = $(id);
+      if (el) el.checked = checked;
+    }
+    lootEarlyToggleEdits.clear();
+    updateFullStackCardState();
+    updateAntiClutterCardState();
+    updateSmartIdentifyCardState();
+    studioNav.refresh('loot');
+  }
   renderLootItemCatPills();
   await Promise.all([fetchLootCatalog(), fetchTierPreview()]);
 }
@@ -810,6 +889,10 @@ function fillLootInputs(cfg) {
   $('lTierScarabMult').value = tb.rareScarabs?.multiplier ?? 1;
   $('lTierUniqThresh').value = tb.rareUniques?.maxBaseWeight ?? 0.02;
   $('lTierUniqMult').value = tb.rareUniques?.multiplier ?? 1;
+  const tp = cfg.tierPicks || {};
+  if ($('lTpCurr')) $('lTpCurr').value = tp.currencyStrength ?? 0;
+  if ($('lTpCard')) $('lTpCard').value = tp.cardStrength ?? 0;
+  if ($('lTpUniq')) $('lTpUniq').value = tp.uniqueStrength ?? 0;
 
   renderLootProfiles();
   renderLootQuickDangerChips();
@@ -826,25 +909,72 @@ function fillLootInputs(cfg) {
   updateLootCardBadges();
 }
 
-function buildLootSliderRowHtml(id, label, help, val, max = 100, sliderMax = 5) {
+function buildLootSliderRowHtml(id, label, help, val, max = 100, sliderMax = 5, opts = {}) {
   const ltu = LTU();
-  const numVal = Number.isFinite(Number(val)) ? Number(val) : 1;
-  const isMod = Math.abs(numVal - 1.0) > 1e-6;
+  const minVal = opts.min ?? 0;
+  const defVal = opts.def ?? 1;
+  const stepVal = opts.step ?? 0.1;
+  const inpStep = opts.inpStep ?? 0.001;
+  const baseLbl = opts.baseLbl ?? '1×';
+  const numVal = Number.isFinite(Number(val)) ? Number(val) : defVal;
+  const isMod = Math.abs(numVal - defVal) > 1e-6;
   const isOver = numVal > sliderMax + 1e-6;
-  const clamped = Math.max(0, Math.min(sliderMax, numVal));
+  const clamped = Math.max(minVal, Math.min(sliderMax, numVal));
+  const shareSlot = opts.shareKey ? `<span class="loot-cat-share" data-cat-share="${esc(opts.shareKey)}"></span>` : '';
   return `<div class="loot-param-row ${isMod ? 'is-modified' : ''}" id="fld_${id}">
     <div class="loot-param-info">
-      <label for="${id}" class="loot-param-lbl" title="${esc(label)}">${esc(label)}</label>
+      <div class="loot-param-head">
+        <label for="${id}" class="loot-param-lbl" title="${esc(label)}">${esc(label)}</label>
+        ${shareSlot}
+      </div>
       ${help ? `<div class="loot-rule-hint" title="${esc(help)}">${esc(help)}</div>` : ''}
     </div>
     <div class="loot-param-ctrl loot-param-ctrl-slider">
-      <input type="range" class="loot-slider${isOver ? ' is-over-max' : ''}" data-lrange="${id}" min="0" max="${sliderMax}" step="0.1" value="${clamped}" aria-label="${esc(label)}">
-      <input type="number" step="0.001" min="0" max="${max}" id="${id}" value="${val}" class="loot-mult-inp">
+      <input type="range" class="loot-slider${isOver ? ' is-over-max' : ''}" data-lrange="${id}" min="${minVal}" max="${sliderMax}" step="${stepVal}" value="${clamped}" aria-label="${esc(label)}">
+      <input type="number" step="${inpStep}" min="${minVal}" max="${max}" id="${id}" value="${numVal}" data-ldef="${defVal}" class="loot-mult-inp">
       <span class="badge loot-over-range" data-lrow-over="${id}" ${isOver ? '' : 'hidden'}>${isOver ? esc(ltu.overRangeBadge(numVal)) : ''}</span>
-      <span class="loot-param-base">${esc(ltu.baseVal('1×'))}</span>
-      <button type="button" class="btn sm loot-row-reset" data-lrow-reset="${id}" title="${esc(ltu.resetParam)}" aria-label="${esc(ltu.resetParam)}" ${isMod ? '' : 'hidden'}>↺</button>
+      <span class="loot-param-base" data-base-lbl="${esc(baseLbl)}">${esc(ltu.baseVal(baseLbl))}</span>
+      <button type="button" class="btn sm loot-row-reset" data-lrow-reset="${id}" data-ldef="${defVal}" title="${esc(ltu.resetParam)}" aria-label="${esc(ltu.resetParam)}" ${isMod ? '' : 'hidden'}>↺</button>
     </div>
   </div>`;
+}
+
+function updateLootCategoryShares() {
+  const ltu = LTU();
+  const num = (id, def = 1) => {
+    const v = Number($(id)?.value);
+    return Number.isFinite(v) && v >= 0 ? v : def;
+  };
+  const bw = lootBaseWeights || { currency: 40, gems: 4, flasks: 8, equipment: 48 };
+  const cCur = num('lKCurr', 1), cGem = num('lKGems', 1), cFlk = num('lKFlasks', 1), cEq = num('lKEquip', 1);
+  const fRec = Math.min(1, num('lKFRec', 1)), fUtil = Math.min(1, num('lKFUtil', 1)), fTinc = Math.min(1, num('lKFTinc', 1));
+  const vTot = bw.currency + bw.gems + bw.flasks + bw.equipment;
+  const wCur = bw.currency * cCur, wGem = bw.gems * cGem, wFlk = bw.flasks * cFlk, wEq = bw.equipment * cEq;
+  const tot = wCur + wGem + wFlk + wEq;
+  // Rare/Unique monster effective surviving shares (Currency & Gems have 0.2 noRarityShare; Flasks & Equipment 1.0)
+  const rCur = wCur * 0.2, rGem = wGem * 0.2, rFlk = wFlk, rEq = wEq;
+  const rTot = rCur + rGem + rFlk + rEq;
+  const pct = (a, b) => b > 0 ? ((a / b) * 100).toFixed(1) : '0.0';
+  const set = (key, txt, tone = '') => {
+    const el = document.querySelector(`[data-cat-share="${key}"]`);
+    if (!el) return;
+    el.textContent = txt;
+    el.className = 'loot-cat-share' + (tone ? ' ' + tone : '');
+  };
+  const toneOf = (n, v) => n > v + 0.25 ? 'is-up' : (n < v - 0.25 ? 'is-down' : '');
+  const nCur = Number(pct(wCur, tot)), vCur = Number(pct(bw.currency, vTot));
+  const nGem = Number(pct(wGem, tot)), vGem = Number(pct(bw.gems, vTot));
+  const nFlk = Number(pct(wFlk, tot)), vFlk = Number(pct(bw.flasks, vTot));
+  const nEq = Number(pct(wEq, tot)), vEq = Number(pct(bw.equipment, vTot));
+  set('currency', ltu.shareFmt(nCur.toFixed(1), vCur.toFixed(1), pct(rCur, rTot)), toneOf(nCur, vCur));
+  set('gems', ltu.shareFmt(nGem.toFixed(1), vGem.toFixed(1), pct(rGem, rTot)), toneOf(nGem, vGem));
+  set('flasks', ltu.shareFmt(nFlk.toFixed(1), vFlk.toFixed(1), pct(rFlk, rTot)), toneOf(nFlk, vFlk));
+  set('equipment', ltu.shareFmt(nEq.toFixed(1), vEq.toFixed(1), pct(rEq, rTot)), toneOf(nEq, vEq));
+  // Flask sub-pools (55% Recovery, 35% Utility, 10% Tincture)
+  const subSum = 55 * fRec + 35 * fUtil + 10 * fTinc;
+  set('fRec', ltu.flaskSubShare((nFlk * 0.55 * fRec).toFixed(1), pct(55 * fRec, subSum)), fRec < 1 - 1e-6 ? 'is-down' : '');
+  set('fUtil', ltu.flaskSubShare((nFlk * 0.35 * fUtil).toFixed(1), pct(35 * fUtil, subSum)), fUtil < 1 - 1e-6 ? 'is-down' : '');
+  set('fTinc', ltu.flaskSubShare((nFlk * 0.10 * fTinc).toFixed(1), pct(10 * fTinc, subSum)), fTinc < 1 - 1e-6 ? 'is-down' : '');
 }
 
 function updateLootCardBadges() {
@@ -900,15 +1030,20 @@ function updateLootCardBadges() {
     const btn = $(btnId);
     if (!btn) return;
     const modCount = ids.filter(id => {
-      const v = Number($(id)?.value ?? 1);
-      return !isNaN(v) && Math.abs(v - 1.0) > 1e-6;
+      const el = $(id);
+      const def = Number(el?.dataset.ldef ?? 1);
+      const v = Number(el?.value ?? def);
+      return !isNaN(v) && Math.abs(v - def) > 1e-6;
     }).length;
     btn.disabled = modCount === 0;
     btn.textContent = modCount > 0 ? `${ltu.editsN(modCount)} · ${ltu.baseBtn}` : ltu.baseBtn;
     btn.title = ltu.resetGroupTip;
   };
-  syncGroupBtn('btnResetLootGlobal', ['lGQty', 'lGRar', 'lGGold', 'lGMaps']);
-  syncGroupBtn('btnResetLootKinds', ['lKCurr', 'lKGems', 'lKFlasks', 'lKEquip', 'lKCards', 'lKScarabs']);
+  syncGroupBtn('btnResetLootGlobal', ['lGQty', 'lGRar', 'lGGold', 'lGMaps', 'lGAreaIiq', 'lGAreaIir']);
+  syncGroupBtn('btnResetLootKinds', ['lKCurr', 'lKGems', 'lKFlasks', 'lKEquip']);
+  syncGroupBtn('btnResetLootIndep', ['lIndCurr', 'lIndUniq', 'lIndGems', 'lIndFlasks', 'lIndEquip', 'lIndCards', 'lIndScarabs']);
+  syncGroupBtn('btnResetLootFlaskSub', ['lKFRec', 'lKFUtil', 'lKFTinc']);
+  updateLootCategoryShares();
   updateFullStackCardState();
   updateAntiClutterCardState();
   updateSmartIdentifyCardState();
@@ -924,6 +1059,7 @@ function fillAntiClutterInputs(ac = {}) {
   $('lAcStrictness').value = String(Number.isFinite(Number(ac.filterStrictness)) ? Math.max(0, Math.min(6, Math.round(Number(ac.filterStrictness)))) : 2);
   $('lAcUseBalance').checked = ac.useBalanceFilterWeights !== false;
   $('lAcDeleteMinLvl').value = Number.isFinite(Number(ac.deleteMinAreaLevel)) ? Math.max(0, Math.min(100, Math.round(Number(ac.deleteMinAreaLevel)))) : 68;
+  if ($('lAcViewCells')) $('lAcViewCells').value = Number.isFinite(Number(ac.groundItemViewCells)) ? Math.max(0, Math.min(300, Math.round(Number(ac.groundItemViewCells)))) : 0;
   updateAntiClutterCardState();
 }
 
@@ -941,7 +1077,8 @@ function collectAntiClutterConfig() {
     deleteFilterHidden: !!$('lAcDeleteEnabled')?.checked,
     filterStrictness: numOr('lAcStrictness', 2, 0, 6),
     useBalanceFilterWeights: $('lAcUseBalance')?.checked !== false,
-    deleteMinAreaLevel: numOr('lAcDeleteMinLvl', 68, 0, 100)
+    deleteMinAreaLevel: numOr('lAcDeleteMinLvl', 68, 0, 100),
+    groundItemViewCells: numOr('lAcViewCells', 0, 0, 300)
   };
 }
 
@@ -950,7 +1087,8 @@ function updateAntiClutterCardState() {
   if (!card) return;
   const mergeOn = !!$('lAcMergeEnabled')?.checked;
   const deleteOn = !!$('lAcDeleteEnabled')?.checked;
-  const active = (mergeOn ? 1 : 0) + (deleteOn ? 1 : 0);
+  const viewOn = Number($('lAcViewCells')?.value ?? 0) > 0;
+  const active = (mergeOn ? 1 : 0) + (deleteOn ? 1 : 0) + (viewOn ? 1 : 0);
   $('lootAcMergePanel')?.classList.toggle('is-off', !mergeOn);
   $('lootAcMergePanel')?.classList.toggle('is-modified', mergeOn);
   $('lootAcDeletePanel')?.classList.toggle('is-off', !deleteOn);
@@ -1431,9 +1569,10 @@ function updateFullStackCardState() {
 
 function wireMultFieldGroup(container) {
   container.querySelectorAll('input[type="number"]').forEach(inp => {
+    const defVal = Number(inp.dataset.ldef ?? 1);
     const sync = () => {
       const v = Number(inp.value);
-      const isMod = !isNaN(v) && Math.abs(v - 1.0) > 1e-6;
+      const isMod = !isNaN(v) && Math.abs(v - defVal) > 1e-6;
       const fld = $('fld_' + inp.id);
       if (fld) fld.classList.toggle('is-modified', isMod);
       const rst = container.querySelector(`[data-lrow-reset="${CSS.escape(inp.id)}"]`);
@@ -1468,7 +1607,7 @@ function wireMultFieldGroup(container) {
     btn.onclick = () => {
       const inp = $(btn.dataset.lrowReset);
       if (!inp) return;
-      inp.value = '1';
+      inp.value = String(btn.dataset.ldef ?? inp.dataset.ldef ?? '1');
       inp.dispatchEvent(new Event('input', { bubbles: true }));
     };
   });
@@ -1491,26 +1630,58 @@ function renderLootGlobalAndKinds() {
   const ltu = LTU();
   const g = (lootConfig && lootConfig.global) || {};
   const c = (lootConfig && lootConfig.categories) || {};
+  const rawInd = (lootConfig && lootConfig.independentMultipliers) || {};
+  const indCur = rawInd.currency !== undefined && Math.abs(rawInd.currency - 1) > 1e-6
+    ? rawInd.currency : (g.currencyMore ?? rawInd.currency ?? 1);
+  const indCards = rawInd.divinationCards !== undefined && Math.abs(rawInd.divinationCards - 1) > 1e-6
+    ? rawInd.divinationCards : (c.cards ?? rawInd.divinationCards ?? 1);
+  const indScarabs = rawInd.scarabs !== undefined && Math.abs(rawInd.scarabs - 1) > 1e-6
+    ? rawInd.scarabs : (c.scarabs ?? rawInd.scarabs ?? 1);
 
   const gEl = $('lootGlobalGrid');
   gEl.innerHTML = [
     buildLootSliderRowHtml('lGQty', t.lGQty, ltu.lGQtyHlp, g.quantity ?? 1, 100, 5),
     buildLootSliderRowHtml('lGRar', t.lGRar, ltu.lGRarHlp, g.rarity ?? 1, 100, 5),
     buildLootSliderRowHtml('lGGold', t.lGGold, ltu.lGGoldHlp, g.gold ?? 1, 100, 5),
-    buildLootSliderRowHtml('lGMaps', t.lGMaps, ltu.lGMapsHlp, g.maps ?? 1, 100, 5)
+    buildLootSliderRowHtml('lGMaps', t.lGMaps, ltu.lGMapsHlp, g.maps ?? 1, 100, 5),
+    buildLootSliderRowHtml('lGAreaIiq', t.lGAreaIiq, ltu.lGAreaIiqHlp, g.areaIiqBonusPct ?? 0, 500, 200, { min: -90, def: 0, step: 5, inpStep: 1, baseLbl: '0%' }),
+    buildLootSliderRowHtml('lGAreaIir', t.lGAreaIir, ltu.lGAreaIirHlp, g.areaIirBonusPct ?? 0, 1000, 300, { min: -90, def: 0, step: 10, inpStep: 1, baseLbl: '0%' })
   ].join('');
   wireMultFieldGroup(gEl);
 
   const kEl = $('lootKindsGrid');
   kEl.innerHTML = [
-    buildLootSliderRowHtml('lKCurr', t.lKCurr, ltu.lKCurrHlp, c.currency ?? 1, 100, 5),
-    buildLootSliderRowHtml('lKGems', t.lKGems, ltu.lKGemsHlp, c.gems ?? 1, 100, 5),
-    buildLootSliderRowHtml('lKFlasks', t.lKFlasks, ltu.lKFlasksHlp, c.flasks ?? 1, 100, 5),
-    buildLootSliderRowHtml('lKEquip', t.lKEquip, ltu.lKEquipHlp, c.equipment ?? 1, 100, 5),
-    buildLootSliderRowHtml('lKCards', t.lKCards, ltu.lKCardsHlp, c.cards ?? 1, 100, 5),
-    buildLootSliderRowHtml('lKScarabs', t.lKScarabs, ltu.lKScarabsHlp, c.scarabs ?? 1, 100, 5)
+    buildLootSliderRowHtml('lKCurr', t.lKCurr, ltu.lKCurrHlp, c.currency ?? 1, 100, 5, { shareKey: 'currency' }),
+    buildLootSliderRowHtml('lKGems', t.lKGems, ltu.lKGemsHlp, c.gems ?? 1, 100, 5, { shareKey: 'gems' }),
+    buildLootSliderRowHtml('lKFlasks', t.lKFlasks, ltu.lKFlasksHlp, c.flasks ?? 1, 100, 5, { shareKey: 'flasks' }),
+    buildLootSliderRowHtml('lKEquip', t.lKEquip, ltu.lKEquipHlp, c.equipment ?? 1, 100, 5, { shareKey: 'equipment' })
   ].join('');
   wireMultFieldGroup(kEl);
+
+  const iEl = $('lootIndepGrid');
+  if (iEl) {
+    const indOpts = { step: 0.05, inpStep: 0.01 };
+    iEl.innerHTML = [
+      buildLootSliderRowHtml('lIndCurr', t.lIndCurr, ltu.lIndCurrHlp, indCur, 10, 10, indOpts),
+      buildLootSliderRowHtml('lIndUniq', t.lIndUniq, ltu.lIndUniqHlp, rawInd.uniques ?? 1, 10, 10, indOpts),
+      buildLootSliderRowHtml('lIndGems', t.lIndGems, ltu.lIndGemsHlp, rawInd.gems ?? 1, 10, 10, indOpts),
+      buildLootSliderRowHtml('lIndFlasks', t.lIndFlasks, ltu.lIndFlasksHlp, rawInd.flasks ?? 1, 10, 10, indOpts),
+      buildLootSliderRowHtml('lIndEquip', t.lIndEquip, ltu.lIndEquipHlp, rawInd.equipment ?? 1, 10, 10, indOpts),
+      buildLootSliderRowHtml('lIndCards', t.lIndCards, ltu.lIndCardsHlp, indCards, 10, 10, indOpts),
+      buildLootSliderRowHtml('lIndScarabs', t.lIndScarabs, ltu.lIndScarabsHlp, indScarabs, 10, 10, indOpts)
+    ].join('');
+    wireMultFieldGroup(iEl);
+  }
+
+  const fEl = $('lootFlaskSubGrid');
+  if (fEl) {
+    fEl.innerHTML = [
+      buildLootSliderRowHtml('lKFRec', t.lKFRec, ltu.lKFRecHlp, c.recoveryFlasks ?? 1, 1, 1, { step: 0.05, inpStep: 0.05, shareKey: 'fRec' }),
+      buildLootSliderRowHtml('lKFUtil', t.lKFUtil, ltu.lKFUtilHlp, c.utilityFlasks ?? 1, 1, 1, { step: 0.05, inpStep: 0.05, shareKey: 'fUtil' }),
+      buildLootSliderRowHtml('lKFTinc', t.lKFTinc, ltu.lKFTincHlp, c.tinctures ?? 1, 1, 1, { step: 0.05, inpStep: 0.05, shareKey: 'fTinc' })
+    ].join('');
+    wireMultFieldGroup(fEl);
+  }
   updateLootCardBadges();
 }
 
@@ -1665,6 +1836,7 @@ function renderLootCalculator() {
 
   const effAff = aff.enabled ? Math.max(0, 4 - (aff.minAffixes || 0)) : 0;
 
+  const indScb = cfg.independentMultipliers?.scarabs ?? c.scarabs ?? 1;
   const scenarios = [
     {
       title: t.lCalcNormal,
@@ -1672,7 +1844,7 @@ function renderLootCalculator() {
       iiq: g.quantity * pNorm.quantity,
       iir: g.rarity * pNorm.rarity,
       maps: g.maps * pNorm.maps,
-      scarabs: c.scarabs * pNorm.scarabs
+      scarabs: indScb * pNorm.scarabs
     },
     {
       title: t.lCalcRare4,
@@ -1680,7 +1852,7 @@ function renderLootCalculator() {
       iiq: g.quantity * pRare.quantity * (1 + effAff * aff.iiqPerAffix),
       iir: g.rarity * pRare.rarity * (1 + effAff * aff.iirPerAffix),
       maps: g.maps * pRare.maps,
-      scarabs: c.scarabs * pRare.scarabs * (1 + effAff * aff.scarabsPerAffix)
+      scarabs: indScb * pRare.scarabs * (1 + effAff * aff.scarabsPerAffix)
     },
     {
       title: t.lCalcMapBoss,
@@ -1688,7 +1860,7 @@ function renderLootCalculator() {
       iiq: g.quantity * pUniq.quantity * pMapBoss.quantity,
       iir: g.rarity * pUniq.rarity * pMapBoss.rarity,
       maps: g.maps * pUniq.maps * pMapBoss.maps,
-      scarabs: c.scarabs * pUniq.scarabs * pMapBoss.scarabs
+      scarabs: indScb * pUniq.scarabs * pMapBoss.scarabs
     },
     {
       title: t.lCalcUber,
@@ -1696,7 +1868,7 @@ function renderLootCalculator() {
       iiq: g.quantity * pUniq.quantity * pUber.quantity,
       iir: g.rarity * pUniq.rarity * pUber.rarity,
       maps: g.maps * pUniq.maps * pUber.maps,
-      scarabs: c.scarabs * pUniq.scarabs * pUber.scarabs
+      scarabs: indScb * pUniq.scarabs * pUber.scarabs
     }
   ];
 
@@ -1824,6 +1996,8 @@ function updateTierHighlights() {
     const rst = document.querySelector(`[data-tier-reset="${resetKey}"]`);
     if (rst) rst.hidden = !isMod;
   });
+  const tpMod = ['lTpCurr', 'lTpCard', 'lTpUniq'].filter(id => Number($(id)?.value ?? 0) > 1e-6).length;
+  modCount += tpMod;
   const tiersCard = $('lootTiersCard');
   if (tiersCard) tiersCard.classList.toggle('is-changed', modCount > 0);
   const tiersBadge = $('lootTiersBadge');
@@ -1894,15 +2068,30 @@ function collectLootConfig() {
       quantity: numOr('lGQty', 1),
       rarity: numOr('lGRar', 1),
       gold: numOr('lGGold', 1),
-      maps: numOr('lGMaps', 1)
+      maps: numOr('lGMaps', 1),
+      currencyMore: 1,
+      areaIiqBonusPct: Math.round(numOr('lGAreaIiq', 0)),
+      areaIirBonusPct: Math.round(numOr('lGAreaIir', 0))
     },
     categories: {
       currency: numOr('lKCurr', 1),
       gems: numOr('lKGems', 1),
       flasks: numOr('lKFlasks', 1),
       equipment: numOr('lKEquip', 1),
-      cards: numOr('lKCards', 1),
-      scarabs: numOr('lKScarabs', 1)
+      cards: 1,
+      scarabs: 1,
+      recoveryFlasks: numOr('lKFRec', 1),
+      utilityFlasks: numOr('lKFUtil', 1),
+      tinctures: numOr('lKFTinc', 1)
+    },
+    independentMultipliers: {
+      currency: numOr('lIndCurr', 1),
+      uniques: numOr('lIndUniq', 1),
+      gems: numOr('lIndGems', 1),
+      flasks: numOr('lIndFlasks', 1),
+      equipment: numOr('lIndEquip', 1),
+      divinationCards: numOr('lIndCards', 1),
+      scarabs: numOr('lIndScarabs', 1)
     },
     monsterProfiles,
     rareAffixScaling: {
@@ -1926,6 +2115,11 @@ function collectLootConfig() {
       rareCards: { maxBaseWeight: numOr('lTierCardThresh', 100), multiplier: numOr('lTierCardMult', 1) },
       rareScarabs: { maxBaseWeight: numOr('lTierScarabThresh', 100), multiplier: numOr('lTierScarabMult', 1) },
       rareUniques: { maxBaseWeight: numOr('lTierUniqThresh', 0.02), multiplier: numOr('lTierUniqMult', 1) }
+    },
+    tierPicks: {
+      currencyStrength: numOr('lTpCurr', 0),
+      cardStrength: numOr('lTpCard', 0),
+      uniqueStrength: numOr('lTpUniq', 0)
     },
     fullStackDrops: collectFullStackConfig(),
     antiClutter: collectAntiClutterConfig(),
@@ -2408,18 +2602,19 @@ function wireLootEvents() {
     };
   });
 
-  $('btnResetLootGlobal').onclick = () => {
-    ['lGQty', 'lGRar', 'lGGold', 'lGMaps'].forEach(id => {
+  const resetGroupIds = ids => {
+    ids.forEach(id => {
       const inp = $(id);
-      if (inp) { inp.value = '1'; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (inp) { inp.value = String(inp.dataset.ldef ?? '1'); inp.dispatchEvent(new Event('input', { bubbles: true })); }
     });
   };
-  $('btnResetLootKinds').onclick = () => {
-    ['lKCurr', 'lKGems', 'lKFlasks', 'lKEquip', 'lKCards', 'lKScarabs'].forEach(id => {
-      const inp = $(id);
-      if (inp) { inp.value = '1'; inp.dispatchEvent(new Event('input', { bubbles: true })); }
-    });
-  };
+  $('btnResetLootGlobal').onclick = () => resetGroupIds(['lGQty', 'lGRar', 'lGGold', 'lGMaps', 'lGAreaIiq', 'lGAreaIir']);
+  $('btnResetLootKinds').onclick = () => resetGroupIds(['lKCurr', 'lKGems', 'lKFlasks', 'lKEquip']);
+  if ($('btnResetLootIndep')) $('btnResetLootIndep').onclick = () => resetGroupIds(['lIndCurr', 'lIndUniq', 'lIndGems', 'lIndFlasks', 'lIndEquip', 'lIndCards', 'lIndScarabs']);
+  if ($('btnResetLootFlaskSub')) $('btnResetLootFlaskSub').onclick = () => resetGroupIds(['lKFRec', 'lKFUtil', 'lKFTinc']);
+  ['lTpCurr', 'lTpCard', 'lTpUniq'].forEach(id => {
+    $(id)?.addEventListener('input', updateTierHighlights);
+  });
 
   ['lTierCurrThresh', 'lTierCardThresh', 'lTierScarabThresh', 'lTierUniqThresh',
    'lTierCurrMult', 'lTierCardMult', 'lTierScarabMult', 'lTierUniqMult']
@@ -2506,7 +2701,10 @@ function wireLootEvents() {
     toast(rem > 0 ? `${baseToastMsg} ${LTU().unsavedRemain(rem)}` : baseToastMsg);
   }
 
-  $('lFsEnabled')?.addEventListener('change', updateFullStackCardState);
+  $('lFsEnabled')?.addEventListener('change', () => {
+    if (!lootLoaded) lootEarlyToggleEdits.set('lFsEnabled', !!$('lFsEnabled').checked);
+    updateFullStackCardState();
+  });
   $('btnSaveFullStack').onclick = async () => {
     const fields = $('lootFsGrid').querySelectorAll('input[type="number"]:not([hidden])');
     if (!validNumbers(fields)) return;
@@ -2529,10 +2727,14 @@ function wireLootEvents() {
   };
 
   ['lAcMergeEnabled', 'lAcMergeScrolls', 'lAcMergeBasic', 'lAcDeleteEnabled', 'lAcStrictness', 'lAcUseBalance'].forEach(id => {
-    $(id).addEventListener('change', updateAntiClutterCardState);
+    $(id).addEventListener('change', () => {
+      if (!lootLoaded && (id === 'lAcMergeEnabled' || id === 'lAcDeleteEnabled'))
+        lootEarlyToggleEdits.set(id, !!$(id).checked);
+      updateAntiClutterCardState();
+    });
   });
-  ['lAcMergeFactor', 'lAcMergeMinLvl', 'lAcDeleteMinLvl'].forEach(id => {
-    $(id).addEventListener('input', updateAntiClutterCardState);
+  ['lAcMergeFactor', 'lAcMergeMinLvl', 'lAcDeleteMinLvl', 'lAcViewCells'].forEach(id => {
+    $(id)?.addEventListener('input', updateAntiClutterCardState);
   });
   $('btnSaveAntiClutter').onclick = async () => {
     const fields = $('lootAntiClutterCard').querySelectorAll('input[type="number"]');
@@ -2558,7 +2760,11 @@ function wireLootEvents() {
   renderSmartIdentifyWeights(LOOT_SI_PRESETS.balanced);
   renderSmartIdentifyPresets();
   ['lSiEnabled', 'lSiRare', 'lSiMagic', 'lSiEmptySlot', 'lSiCompareUnique'].forEach(id => {
-    $(id)?.addEventListener('change', updateSmartIdentifyCardState);
+    $(id)?.addEventListener('change', () => {
+      if (!lootLoaded && id === 'lSiEnabled')
+        lootEarlyToggleEdits.set(id, !!$(id).checked);
+      updateSmartIdentifyCardState();
+    });
   });
   ['lSiMinLvl', 'lSiMinUpgrade'].forEach(id => {
     $(id)?.addEventListener('input', updateSmartIdentifyCardState);
@@ -2592,7 +2798,7 @@ function wireLootEvents() {
   }
 
   async function saveLoot() {
-    const fields = document.querySelectorAll('#lootSubMonsters input[type="number"]:not(#lDangerMult), #lootSubCategories input[type="number"]');
+    const fields = document.querySelectorAll('#lootSubMonsters input[type="number"]:not(#lDangerMult):not([hidden]), #lootSubCategories input[type="number"]:not([hidden])');
     if (!validNumbers(fields)) return;
 
     const pendingItems = [];
@@ -2632,6 +2838,23 @@ function wireLootEvents() {
 
     if (bossEditor.dirty && !await bossEditor.saveDrafts()) return;
     const payload = collectLootConfig();
+    // Persist dirty dedicated loot sections before /api/loot/save, because /api/loot/save
+    // preserves server-side FullStackDrops/AntiClutter/SmartIdentify for backwards compatibility.
+    const sectionSpecs = [
+      ['fullStackDrops', '/api/loot/fullstack/save'],
+      ['antiClutter', '/api/loot/anticlutter/save'],
+      ['smartIdentify', '/api/loot/smartid/save']
+    ];
+    for (const [secKey, url] of sectionSpecs) {
+      const curSaved = lootConfig?.[secKey];
+      if (!curSaved || JSON.stringify(payload[secKey]) !== JSON.stringify(curSaved)) {
+        const sr = await apiRequest(url, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload[secKey])
+        });
+        if (!sr.ok) return;
+      }
+    }
     const res = await apiRequest('/api/loot/save', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)

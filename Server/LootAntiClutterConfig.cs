@@ -17,6 +17,9 @@ public sealed record LootAntiClutterConfig
     public const int DefaultMergeMinAreaLevel = 1;
     public const int DefaultDeleteMinAreaLevel = 68;
 
+    public const int MinGroundViewCells = 20;
+    public const int MaxGroundViewCells = 300;
+
     // Block 1: merge small currency & scrolls into fewer, larger stacks (EV = 1.0).
     public bool MergeSmallCurrency { get; init; } = false;
     public int MergeFactor { get; init; } = DefaultMergeFactor;
@@ -30,15 +33,21 @@ public sealed record LootAntiClutterConfig
     public bool UseBalanceFilterWeights { get; init; } = true;
     public int DeleteMinAreaLevel { get; init; } = DefaultDeleteMinAreaLevel;
 
-    [JsonIgnore]
-    public bool IsEmpty => !MergeSmallCurrency && !DeleteFilterHidden;
+    // Block 3: optional ground item label visibility radius in cells (0 = vanilla default, 20..300 via Game.GroundItemViewCellsHook).
+    public int GroundItemViewCells { get; init; } = 0;
 
     [JsonIgnore]
-    public int ActiveCount => (MergeSmallCurrency ? 1 : 0) + (DeleteFilterHidden ? 1 : 0);
+    public bool IsEmpty => !MergeSmallCurrency && !DeleteFilterHidden && GroundItemViewCells == 0;
+
+    [JsonIgnore]
+    public int ActiveCount => (MergeSmallCurrency ? 1 : 0) + (DeleteFilterHidden ? 1 : 0) + (GroundItemViewCells > 0 ? 1 : 0);
 
     public static LootAntiClutterConfig Normalize(LootAntiClutterConfig? cfg)
     {
         if (cfg is null) return new LootAntiClutterConfig();
+        int viewCells = cfg.GroundItemViewCells <= 0
+            ? 0
+            : Math.Clamp(cfg.GroundItemViewCells, MinGroundViewCells, MaxGroundViewCells);
         return new LootAntiClutterConfig
         {
             MergeSmallCurrency = cfg.MergeSmallCurrency,
@@ -50,6 +59,7 @@ public sealed record LootAntiClutterConfig
             FilterStrictness = Math.Clamp(cfg.FilterStrictness, MinStrictness, MaxStrictness),
             UseBalanceFilterWeights = cfg.UseBalanceFilterWeights,
             DeleteMinAreaLevel = Math.Clamp(cfg.DeleteMinAreaLevel, MinAreaLevelLimit, MaxAreaLevelLimit),
+            GroundItemViewCells = viewCells,
         };
     }
 }

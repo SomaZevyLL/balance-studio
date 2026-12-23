@@ -14,6 +14,9 @@ internal sealed class PassiveTreesEngine : IDisposable
     Func<PassiveTree.Node, Stats, Stats?>? _character;
     Func<PassiveTree.MasteryEffect, Stats, Stats?>? _mastery;
     Func<AtlasPassives.Node, Stats, Stats?>? _atlas;
+    volatile Dictionary<int, Stats> _characterMap = [];
+    volatile Dictionary<uint, Stats> _masteryMap = [];
+    volatile Dictionary<int, Stats> _atlasMap = [];
     PassiveTreesConfig _last = new();
 
     internal PassiveTreesEngine(BalanceStudioState state, Action<string> log)
@@ -44,23 +47,39 @@ internal sealed class PassiveTreesEngine : IDisposable
             var character = Compile(config.CharacterNodes);
             var mastery = Compile(config.MasteryEffects);
             var atlas = Compile(config.AtlasNodes);
+            _characterMap = character;
+            _masteryMap = mastery;
+            _atlasMap = atlas;
             refresh = !Same(_last.CharacterNodes, config.CharacterNodes) || !Same(_last.MasteryEffects, config.MasteryEffects)
                 || !Same(_last.AtlasNodes, config.AtlasNodes);
             _last = config;
 
-            // Each closure owns a new snapshot. The core keys its per-node caches by hook identity.
+            // Each closure creates a new delegate identity so the core invalidates its per-node caches,
+            // while reading the volatile maps keeps wrapped hooks up to date if another mod chains on top.
             if (ReferenceEquals(PassiveTree.StatsHook, _character ?? _prevCharacterHook))
                 PassiveTree.StatsHook = _character = (node, stats) =>
-                    !_disposed && character.Count != 0 && character.TryGetValue(node.GraphId, out var replacement)
+                {
+                    if (_disposed) return _prevCharacterHook?.Invoke(node, stats);
+                    var map = _characterMap;
+                    return map.Count != 0 && map.TryGetValue(node.GraphId, out var replacement)
                         ? replacement : _prevCharacterHook?.Invoke(node, stats);
+                };
             if (ReferenceEquals(PassiveTree.MasteryStatsHook, _mastery ?? _prevMasteryHook))
                 PassiveTree.MasteryStatsHook = _mastery = (effect, stats) =>
-                    !_disposed && mastery.Count != 0 && mastery.TryGetValue(effect.Hash, out var replacement)
+                {
+                    if (_disposed) return _prevMasteryHook?.Invoke(effect, stats);
+                    var map = _masteryMap;
+                    return map.Count != 0 && map.TryGetValue(effect.Hash, out var replacement)
                         ? replacement : _prevMasteryHook?.Invoke(effect, stats);
+                };
             if (ReferenceEquals(AtlasPassives.StatsHook, _atlas ?? _prevAtlasHook))
                 AtlasPassives.StatsHook = _atlas = (node, stats) =>
-                    !_disposed && atlas.Count != 0 && atlas.TryGetValue(node.GraphId, out var replacement)
+                {
+                    if (_disposed) return _prevAtlasHook?.Invoke(node, stats);
+                    var map = _atlasMap;
+                    return map.Count != 0 && map.TryGetValue(node.GraphId, out var replacement)
                         ? replacement : _prevAtlasHook?.Invoke(node, stats);
+                };
         }
         if (refresh) _ = RefreshOnlinePlayers();
     }

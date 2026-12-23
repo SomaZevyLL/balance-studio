@@ -24,7 +24,7 @@ const patchI18N = {
     resetFilters: 'Сбросить фильтры',
     download: 'Скачать',
     matched: 'Найдено',
-    searchPh: 'Поиск по предмету, камню или параметру…',
+    searchPh: 'Поиск по предмету, камню, узлу или классу…',
     emptyTitle: 'Сервер использует базовые правила',
     emptySub: 'Отличий от стандартных параметров сервера сейчас нет. Все предметы, камни, дроп и лиговые механики работают по базовым правилам.',
     sumChanges: 'правок',
@@ -60,7 +60,7 @@ const patchI18N = {
     resetFilters: 'Clear filters',
     download: 'Download',
     matched: 'Matched',
-    searchPh: 'Search item, gem or parameter…',
+    searchPh: 'Search item, gem, passive node or class…',
     emptyTitle: 'The server uses default rules',
     emptySub: 'There are currently no active overrides compared with default server settings. Items, gems, drops and mechanics run at vanilla baseline.',
     sumChanges: 'changes',
@@ -103,6 +103,16 @@ const patchNotes = (() => {
     sparkle: svg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 3.5v3M17 5h3"/>'),
     idol: svg('<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M10 7h4M10 11h4M10 15h4"/>'),
     wisp: svg('<path d="M12 3c3 3.5 5 6 5 9.5a5 5 0 1 1-10 0C7 9 9 6.5 12 3z"/><circle cx="12" cy="13" r="1.5"/>'),
+
+    // Passive Tree & Ascendancy Node Kinds
+    ascendancy: svg('<path d="M4 17l2-9 6 4 6-4 2 9z"/><path d="M6 20h12"/><circle cx="12" cy="6" r="1.6"/>'),
+    keystone: svg('<polygon points="12 2 21 12 12 22 3 12"/><polygon points="12 7 16.5 12 12 17 7.5 12"/>'),
+    notable: svg('<polygon points="8 3 16 3 21 8 21 16 16 21 8 21 3 16 3 8"/><circle cx="12" cy="12" r="3.2"/>'),
+    mastery: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/>'),
+    small_node: svg('<circle cx="12" cy="12" r="4.5"/><path d="M12 3v4.5M12 16.5V21M3 12h4.5M16.5 12H21"/>'),
+    atlas_tree: svg('<circle cx="12" cy="12" r="8.5"/><polygon points="12 5 14.2 9.8 19 12 14.2 14.2 12 19 9.8 14.2 5 12 9.8 9.8"/>'),
+    breach_tree: svg('<path d="M12 3v4M12 17v4M4.5 7.5l3.5 2M16 14.5l3.5 2M19.5 7.5l-3.5 2M8 14.5l-3.5 2"/><circle cx="12" cy="12" r="4"/>'),
+    sec_trees: svg('<circle cx="12" cy="5" r="2.5"/><circle cx="6" cy="17" r="2.5"/><circle cx="18" cy="17" r="2.5"/><path d="M12 7.5V12M12 12L7.5 15M12 12l4.5 3"/>'),
 
     // League mechanics
     breach: svg('<path d="M12 3v4M12 17v4M4.5 7.5l3.5 2M16 14.5l3.5 2M19.5 7.5l-3.5 2M8 14.5l-3.5 2"/><circle cx="12" cy="12" r="4"/>'),
@@ -152,6 +162,7 @@ const patchNotes = (() => {
     loot: 'sec_loot',
     exciting: 'sparkle',
     gamba: 'dice',
+    trees: 'sec_trees',
     crafting: 'anvil',
     leagues: 'sec_leagues',
     difficulty: 'monsters',
@@ -162,7 +173,6 @@ const patchNotes = (() => {
     players: 'terminal',
   };
 
-  // Verified Art/2DItems paths from client.db for well-known currencies / gamba items when e.art is omitted
   const KNOWN_CURRENCY_ART = [
     [/mirror of kalandra|зеркал[оа]\s+каландр/i, 'Art/2DItems/Currency/CurrencyDuplicate'],
     [/mirror shard|осколок\s+зеркал/i, 'Art/2DItems/Currency/MirrorShard'],
@@ -200,6 +210,15 @@ const patchNotes = (() => {
   }
 
   function resolveEntrySvgKey(sectionId, entityName, rows) {
+    const nodeKind = rows.map(r => r.nodeKind).find(Boolean) || '';
+    if (nodeKind === 'ascendancy') return 'ascendancy';
+    if (nodeKind === 'keystone') return 'keystone';
+    if (nodeKind === 'notable') return 'notable';
+    if (nodeKind === 'mastery') return 'mastery';
+    if (nodeKind === 'small') return 'small_node';
+    if (nodeKind === 'atlas') return 'atlas_tree';
+    if (nodeKind === 'breach') return 'breach_tree';
+
     const text = `${entityName || ''} ${rows.map(r => r.label || '').join(' ')}`.toLowerCase();
     if (sectionId === 'gems') return 'gem';
     if (sectionId === 'awakened') return 'awakened';
@@ -207,6 +226,7 @@ const patchNotes = (() => {
     if (sectionId === 'idols') return 'idol';
     if (sectionId === 'affliction') return 'wisp';
     if (sectionId === 'cadiro') return 'currency';
+    if (sectionId === 'trees') return 'sec_trees';
     if (sectionId === 'gamba') {
       if (/stacked|колод|deck|карт/.test(text)) return 'cards';
       if (/voidborn|реликвар/.test(text)) return 'chest';
@@ -274,7 +294,6 @@ const patchNotes = (() => {
   function formatDeltaDisplay(before, after, delta) {
     const d = String(delta || '').trim();
     if (!d) return '';
-    // Keep +900% intact for exact 10x assertions; condense absurd multi-million percent multipliers.
     if (/^[+-]\d[\d\s]*(\.\d+)?%$/.test(d)) {
       const numeric = Math.abs(Number(d.replace(/[^\d.]/g, '')));
       if (numeric >= 10000 && String(before).replace(/\s+/g, '') === '×1') return '';
@@ -283,6 +302,13 @@ const patchNotes = (() => {
   }
 
   function rarityClass(sectionId, entityName, rows) {
+    const nodeKind = rows.map(r => r.nodeKind).find(Boolean) || '';
+    if (nodeKind === 'ascendancy') return 'pn-rar-ascendancy';
+    if (nodeKind === 'keystone') return 'pn-rar-keystone';
+    if (nodeKind === 'notable' || nodeKind === 'mastery') return 'pn-rar-notable';
+    if (nodeKind === 'atlas' || nodeKind === 'breach') return 'pn-rar-tree-special';
+    if (nodeKind === 'small') return 'pn-rar-small';
+
     const art = rows.map(e => String(e.art || '')).find(Boolean) || '';
     if (sectionId === 'uniques' || /unique|relic/i.test(art)) return 'pn-rar-unique';
     if (sectionId === 'gems' || sectionId === 'awakened' || /gems?\//i.test(art)) return 'pn-rar-gem';
@@ -308,14 +334,31 @@ const patchNotes = (() => {
 
   const PAGE_SIZE = 50;
   const indexed = new WeakMap();
+
+  function slugId(secId, subId) {
+    return 'pn-sub-' + String(secId + '-' + subId).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  }
+
   function groupSection(g) {
     const entities = new Map();
+    const subgroups = new Map();
     for (const e of g.entries) {
-      const key = e.entity || g.title;
-      if (!entities.has(key)) entities.set(key, []);
-      entities.get(key).push(e);
+      const subId = e.subgroupId || '';
+      const subTitle = e.subgroupTitle || '';
+      const entityName = e.entity || g.title;
+      const meta = e.subMeta || '';
+      const key = `${subId}\u0000${entityName}\u0000${meta}`;
+      if (!entities.has(key)) {
+        entities.set(key, { name: entityName, subId, subTitle, badge: e.badge || '', subMeta: meta, rows: [] });
+      }
+      entities.get(key).rows.push(e);
+      if (subId) {
+        if (!subgroups.has(subId)) subgroups.set(subId, { id: subId, domId: slugId(g.id, subId), title: subTitle || subId, count: 0 });
+        subgroups.get(subId).count++;
+      }
     }
-    return { ...g, entities:[...entities], count:g.entries.length };
+    const entityList = [...entities.values()].map(item => [item.name, item.rows, item]);
+    return { ...g, entities: entityList, subgroups: [...subgroups.values()], count: g.entries.length };
   }
 
   function indexDocument(doc) {
@@ -323,7 +366,7 @@ const patchNotes = (() => {
     const groups = doc.sections.map(groupSection);
     const search = new Map();
     for (const g of groups) for (const e of g.entries) {
-      search.set(e, `${g.title} ${e.entity || ''} ${e.label || ''} ${e.before || ''} ${e.after || ''}`.toLowerCase());
+      search.set(e, `${g.title} ${e.subgroupTitle || ''} ${e.badge || ''} ${e.entity || ''} ${e.subMeta || ''} ${e.label || ''} ${e.before || ''} ${e.after || ''}`.toLowerCase());
     }
     const index = { groups, search };
     indexed.set(doc, index);
@@ -334,12 +377,20 @@ const patchNotes = (() => {
     return groups.map(g => {
       let count = 0;
       const entities = [];
-      for (const [name, rows] of g.entities) {
+      const subgroups = new Map();
+      for (const [name, rows, meta] of g.entities) {
         const subset = rows.filter(match);
-        if (subset.length) entities.push([name, subset]);
-        count += subset.length;
+        if (subset.length) {
+          entities.push([name, subset, meta]);
+          count += subset.length;
+          if (meta?.subId) {
+            if (!subgroups.has(meta.subId))
+              subgroups.set(meta.subId, { id: meta.subId, domId: slugId(g.id, meta.subId), title: meta.subTitle || meta.subId, count: 0 });
+            subgroups.get(meta.subId).count += subset.length;
+          }
+        }
       }
-      return { ...g, entities, count };
+      return { ...g, entities, subgroups: [...subgroups.values()], count };
     }).filter(g => g.count);
   }
 
@@ -349,6 +400,22 @@ const patchNotes = (() => {
       const deltaText = formatDeltaDisplay(e.before, e.after, e.delta);
       const tagText = deltaText || t[tone];
       const extraCls = extra ? ' pn-change-extra' : '';
+      const ct = e.changeType || (e.before === '—' ? 'added' : 'changed');
+
+      if (ct === 'added') {
+        return `<div class="pn-change pn-${tone} pn-ct-added${extraCls}">
+          <span class="pn-op pn-op-add" aria-hidden="true">+</span>
+          <span class="pn-row-lbl">${escape(e.label)}</span>
+          <span class="pn-diff"><strong>${escape(e.after)}</strong> <span class="pn-tag pn-tag-${tone}">${escape(tagText)}</span></span>
+        </div>`;
+      }
+      if (ct === 'removed') {
+        return `<div class="pn-change pn-${tone} pn-ct-removed${extraCls}">
+          <span class="pn-op pn-op-rem" aria-hidden="true">−</span>
+          <span class="pn-row-lbl">${escape(e.label)}</span>
+          <span class="pn-diff"><del class="pn-del-rem">${escape(e.before)}</del> <span class="pn-arr" aria-hidden="true">→</span> <strong>${escape(e.after)}</strong> <span class="pn-tag pn-tag-${tone}">${escape(tagText)}</span></span>
+        </div>`;
+      }
       return `<div class="pn-change pn-${tone}${extraCls}">
         <span class="pn-row-lbl">${escape(e.label)}</span>
         <span class="pn-diff">${e.before === '—' ? '' : '<del>' + escape(e.before) + '</del> <span class="pn-arr" aria-hidden="true">→</span> '}<strong>${escape(e.after)}</strong> <span class="pn-tag pn-tag-${tone}">${escape(tagText)}</span></span>
@@ -356,8 +423,27 @@ const patchNotes = (() => {
     }).join('');
   }
 
-  function entriesHtml(doc, g, entities, t, liveIcons) {
-    return entities.map(([name, rows]) => {
+  function entriesHtml(doc, g, entities, t, liveIcons, lastSubRef = null) {
+    const out = [];
+    for (const [name, rows, meta] of entities) {
+      const subId = meta?.subId || '';
+      const subTitle = meta?.subTitle || '';
+      if (subId && (!lastSubRef || lastSubRef.current !== subId)) {
+        if (lastSubRef) lastSubRef.current = subId;
+        const subMeta = (g.subgroups || []).find(s => s.id === subId);
+        const domId = subMeta?.domId || slugId(g.id, subId);
+        const subCnt = subMeta?.count ?? rows.length;
+        const subIco = subId.startsWith('asc:') ? PN_SVG.ascendancy
+          : subId === 'tree:atlas' ? PN_SVG.atlas_tree
+          : subId === 'tree:breach' ? PN_SVG.breach_tree
+          : PN_SVG.sec_trees;
+        out.push(`<div class="pn-subgroup-head" id="${escape(domId)}" data-pn-sub="${escape(domId)}">
+          <span class="pn-subgroup-ico" aria-hidden="true">${subIco}</span>
+          <span class="pn-subgroup-title">${escape(subTitle || subId)}</span>
+          <span class="pn-subgroup-cnt">${subCnt}</span>
+        </div>`);
+      }
+
       const rawArt = rows.map(e => e.art).find(Boolean) || resolveKnownArt(g.id, name);
       const data = rawArt && doc.icons?.[rawArt];
       const svgKey = resolveEntrySvgKey(g.id, name, rows);
@@ -374,21 +460,28 @@ const patchNotes = (() => {
       const entryTone = resolveEntryTone(tones);
       const rarCls = rarityClass(g.id, name, rows);
       const extraCount = rows.length > COLLAPSE_LIMIT ? rows.length - COLLAPSE_LIMIT : 0;
+      const badgeText = meta?.badge || rows.map(r => r.badge).find(Boolean) || '';
+      const subMetaText = meta?.subMeta || rows.map(r => r.subMeta).find(Boolean) || '';
 
       const rowsHtml = changes(rows.slice(0, COLLAPSE_LIMIT), t);
       const moreBtn = extraCount > 0
         ? `<button type="button" class="pn-more-btn" data-pn-more="${extraCount}" aria-expanded="false">${escape(t.showMoreTpl.replace('{n}', String(extraCount)))}</button>`
         : '';
 
-      return `<article class="pn-entry ${rarCls} pn-tone-${entryTone}">
+      out.push(`<article class="pn-entry ${rarCls} pn-tone-${entryTone}">
         <span class="pn-icon">${icon}</span>
         <div class="pn-entry-body">
-          <h3 class="pn-entity-name">${escape(name)}</h3>
+          <div class="pn-entity-head">
+            <h3 class="pn-entity-name">${escape(name)}</h3>
+            ${badgeText ? `<span class="pn-entity-badge">${escape(badgeText)}</span>` : ''}
+            ${subMetaText ? `<span class="pn-entity-meta">${escape(subMetaText)}</span>` : ''}
+          </div>
           <div class="pn-changes">${rowsHtml}</div>
           ${moreBtn}
         </div>
-      </article>`;
-    }).join('');
+      </article>`);
+    }
+    return out.join('');
   }
 
   function sectionHtml(g, body) {
@@ -406,7 +499,7 @@ const patchNotes = (() => {
 
   function cards(doc, groups, t, liveIcons = false) {
     return groups.map(groupSection).map(g =>
-      sectionHtml(g, entriesHtml(doc, g, g.entities, t, liveIcons))).join('');
+      sectionHtml(g, entriesHtml(doc, g, g.entities, t, liveIcons, { current: '' }))).join('');
   }
 
   function summaryLine(doc, t) {
@@ -543,7 +636,7 @@ const patchNotes = (() => {
           }
           if (expWrap && !expWrap.contains(e.target)) closeMenu();
         };
-        document.addEventListener('click', onDocClick, {signal});
+        document.addEventListener('click', onDocClick, { signal });
       }
       page.querySelectorAll('[data-copy]').forEach(btn => {
         btn.onclick = async () => {
@@ -589,7 +682,7 @@ const patchNotes = (() => {
       signal?.addEventListener('abort', () => {
         clearTimeout(searchTimer);
         sectionObserver?.disconnect();
-      }, {once:true});
+      }, { once: true });
 
       const searchEl = page.querySelector('[data-pn-search]');
       const kindsHost = page.querySelector('[data-pn-kinds]');
@@ -615,18 +708,22 @@ const patchNotes = (() => {
         button.className = 'btn';
         button.dataset.pnNext = '';
         section.append(button);
+        let renderedEntities = 0;
+        const lastSubRef = { current: '' };
         function append(limit = PAGE_SIZE) {
           if (!page.isConnected || signal?.aborted) return;
-          const start = list.childElementCount;
-          const batch = group.entities.slice(start, start + limit);
-          list.insertAdjacentHTML('beforeend', entriesHtml(doc, group, batch, t, !snapshot));
-          const remaining = group.entities.length - list.childElementCount;
-          if (remaining) button.textContent = t.showMoreTpl.replace('{n}', Math.min(remaining, PAGE_SIZE));
+          const batch = group.entities.slice(renderedEntities, renderedEntities + limit);
+          if (batch.length) {
+            list.insertAdjacentHTML('beforeend', entriesHtml(doc, group, batch, t, !snapshot, lastSubRef));
+            renderedEntities += batch.length;
+          }
+          const remaining = group.entities.length - renderedEntities;
+          if (remaining > 0) button.textContent = t.showMoreTpl.replace('{n}', Math.min(remaining, PAGE_SIZE));
           else button.remove();
         }
         button.onclick = () => append();
         expand.set(section, () => {
-          if (list.childElementCount < group.entities.length) append(group.entities.length);
+          if (renderedEntities < group.entities.length) append(group.entities.length);
         });
         append(initial);
       }
@@ -672,9 +769,9 @@ const patchNotes = (() => {
         if (q !== previousQuery) {
           previousQuery = q;
           searchMatched = q ? filterGroups(index.groups, e => index.search.get(e).includes(q)) : index.groups;
-          const counts = {buff:0, nerf:0, new:0, neutral:0};
+          const counts = { buff: 0, nerf: 0, new: 0, neutral: 0 };
           let total = 0;
-          for (const g of searchMatched) for (const [,rows] of g.entities) for (const e of rows) {
+          for (const g of searchMatched) for (const [, rows] of g.entities) for (const e of rows) {
             counts[kinds.includes(e.kind) ? e.kind : 'neutral']++;
             total++;
           }
@@ -700,12 +797,23 @@ const patchNotes = (() => {
         matchEl.textContent = `${t.matched}: ${shownCount}`;
 
         tocWrap.classList.toggle('hidden', filteredGroups.length === 0);
-        navHost.innerHTML = filteredGroups.map(g =>
-          `<button type="button" class="pn-toc-link" data-pn-toc="${escape(g.id)}">
-            <span class="pn-toc-name">${escape(g.title)}</span>
-            <span class="pn-toc-cnt">${g.count}</span>
-          </button>`
-        ).join('');
+        navHost.innerHTML = filteredGroups.map(g => {
+          const subsHtml = (g.subgroups && g.subgroups.length > 0)
+            ? `<div class="pn-toc-subs">${g.subgroups.map(sub =>
+                `<button type="button" class="pn-toc-sublink" data-pn-toc-sec="${escape(g.id)}" data-pn-toc-sub="${escape(sub.domId)}">
+                  <span class="pn-toc-name">${escape(sub.title)}</span>
+                  <span class="pn-toc-cnt">${sub.count}</span>
+                </button>`).join('')}</div>`
+            : '';
+          return `<div class="pn-toc-group">
+            <button type="button" class="pn-toc-link" data-pn-toc="${escape(g.id)}">
+              <span class="pn-toc-name">${escape(g.title)}</span>
+              <span class="pn-toc-cnt">${g.count}</span>
+            </button>
+            ${subsHtml}
+          </div>`;
+        }).join('');
+
         navHost.querySelectorAll('[data-pn-toc]').forEach(btn => {
           btn.onclick = () => {
             const id = btn.dataset.pnToc;
@@ -713,6 +821,17 @@ const patchNotes = (() => {
             const target = page.querySelector('#pn-' + CSS.escape(id));
             expand.get(target)?.();
             target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          };
+        });
+        navHost.querySelectorAll('[data-pn-toc-sub]').forEach(btn => {
+          btn.onclick = () => {
+            const secId = btn.dataset.pnTocSec;
+            const subDomId = btn.dataset.pnTocSub;
+            setActiveToc(secId);
+            const secEl = page.querySelector('#pn-' + CSS.escape(secId));
+            expand.get(secEl)?.();
+            const target = page.querySelector('#' + CSS.escape(subDomId));
+            (target || secEl)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
           };
         });
 
@@ -752,7 +871,9 @@ const patchNotes = (() => {
           const next = !expanded;
           if (next && !entry.querySelector('.pn-change-extra')) {
             const list = entry.parentElement;
-            const [, rows] = sectionEntries.get(list)[Array.prototype.indexOf.call(list.children, entry)];
+            const articles = [...list.querySelectorAll(':scope > .pn-entry')];
+            const idx = articles.indexOf(entry);
+            const [, rows] = sectionEntries.get(list)[idx];
             entry.querySelector('.pn-changes').insertAdjacentHTML('beforeend', changes(rows.slice(COLLAPSE_LIMIT), t, true));
           }
           entry.querySelectorAll('.pn-change-extra').forEach(row => row.classList.toggle('hidden', !next));

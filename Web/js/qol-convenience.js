@@ -1,5 +1,15 @@
 let qolConvenienceLoaded = false;
 let qolConvenienceState = null;
+let qolGemCapsDraft = {};
+
+const QOL_GEM_CAP_PRESETS = [
+  { name: 'Cast when Damage Taken Support', cap: 1 },
+  { name: 'Cast when Damage Taken Support', cap: 5 },
+  { name: 'Precision', cap: 1 },
+  { name: 'Clarity', cap: 1 },
+  { name: 'Vitality', cap: 1 },
+  { name: 'Arcane Surge Support', cap: 1 },
+];
 
 const QOL_CONV_I18N = {
   ru: {
@@ -16,8 +26,26 @@ const QOL_CONV_I18N = {
     adHint: 'Открывает обычные двери, решётки и ломаемые барьеры в актах. Лабиринт, Испытания, боссы, Heist, Incursion и квестовые двери защищены.',
     adSmashables: 'Режим: только ломаемые барьеры',
     algLabel: 'Автоповышение готовых камней',
-    algHint: 'Автоматически повышает уровень сокетированных камней, когда хватает опыта, уровня и характеристик. Чтобы остановить прокачку конкретного камня (например, CWDT или Precision), заблокируйте его в игре ПКМ по кнопке «+».',
-    cmdsTitle: 'Чат-команды (для админов / локального владельца)',
+    algHint: 'Автоматически повышает уровень сокетированных камней, когда хватает опыта, уровня и характеристик. Личные лимиты в игре (без прав GM): /bs_gemcap cwdt 5, /bs_gemcap <имя|#> stop|off, /bs_gemcap pause|resume. Уважает ПКМ-блок и автозащиту связок CWDT.',
+    algCwdtLabel: 'Не повышать камни выше лимита связанного CWDT',
+    algCwdtHint: 'Если активный камень слинкован с Cast when Damage Taken Support, автоповышение остановит его до превышения максимального требуемого уровня этого CWDT.',
+    algDelayLabel: 'Задержка перед автоповышением (сек, 0–30)',
+    algDelayHint: '0 — сразу. Задайте 3–10 сек, если хотите успевать нажать ПКМ по «+» вручную.',
+    algCapsTitle: 'Серверные лимиты уровней по умолчанию (Гем → макс. уровень)',
+    algCapsHint: 'Применяются заранее ко всем персонажам. Личный /bs_gemcap игрока всегда имеет приоритет.',
+    algCapsNamePh: 'Имя камня (напр. Cast when Damage Taken Support)',
+    algCapsLvlPh: 'Ур.',
+    algCapsAdd: 'Добавить',
+    algCapsEmpty: 'Серверных лимитов нет — все камни качаются до максимума (если нет /bs_gemcap или связки CWDT).',
+    algCapsBadInput: 'Укажите название камня и максимальный уровень от 1 до 30.',
+    a4Title: 'Исправления софтлоков кампании (Акт 4)',
+    a4Hint: 'Отключаемые серверные фиксы для двух проблемных переходов 4-го акта (по умолчанию выключены). Не требуют прав GM и не ломают квестовые флаги.',
+    a4GrandArenaLabel: 'The Grand Arena → Daresso (1_4_5_2)',
+    a4GrandArenaHint: 'Убирает лишний квестовый гейт с дверей арен и входа к Daresso (AreaTransitionToggleableReverse), делая их сразу кликабельными.',
+    a4AscentLabel: 'The Ascent → Oriath Portal (Акт 5, 1_4_7)',
+    a4AscentHint: 'После активации рычага Resonator сразу переспавнивает кликабельный Oriath Portal в The Slave Pens (1_5_1) без перезахода в локацию.',
+    cmdsTitle: 'Чат-команды',
+    cmdGemCap: '/bs_gemcap [list|<гем|#> <макс|stop|off>|pause|resume] — лимиты уровня камней для каждого игрока (алиас /bs_gemlock, /bs_autolevel)',
     cmdRecipes: '/recipes_unlock [all] — рецепты верстака кампании (44) или все (130), на аккаунт + лигу',
     cmdShroud: '/shroud_walker [on|off] — переключить подавление украденного Shroud Walker',
     cmdDoors: '/auto_doors [on|off] — переключить автооткрытие обычных дверей кампании',
@@ -42,8 +70,26 @@ const QOL_CONV_I18N = {
     adHint: 'Opens ordinary doors, grates, and smashable barriers in campaign acts. Labyrinth, Trials, boss arenas, Heist, Incursion, and quest doors are excluded.',
     adSmashables: 'Mode: smashables only',
     algLabel: 'Auto-Level Ready Gems',
-    algHint: 'Automatically levels up socketed gems once experience, character level, and attribute requirements are met. To hold a specific gem at its current level (e.g. CWDT or Precision), right-click its "+" button in-game to lock it.',
-    cmdsTitle: 'Chat Commands (admins / local owner)',
+    algHint: 'Automatically levels up socketed gems once experience, character level, and attribute requirements are met. Personal in-game caps (no GM needed): /bs_gemcap cwdt 5, /bs_gemcap <name|#> stop|off, /bs_gemcap pause|resume. Respects right-click locks and CWDT link protection.',
+    algCwdtLabel: 'Protect gems linked to CWDT from over-leveling',
+    algCwdtHint: 'When an active gem is linked with Cast when Damage Taken Support, auto-leveling stops before its next level exceeds that CWDT requirement cap.',
+    algDelayLabel: 'Delay before auto-leveling (sec, 0–30)',
+    algDelayHint: '0 = instant. Set 3–10 sec if you want time to right-click "+" manually.',
+    algCapsTitle: 'Default server gem level caps (Gem → max level)',
+    algCapsHint: 'Applied proactively to all characters. A player’s personal /bs_gemcap always takes priority.',
+    algCapsNamePh: 'Gem name (e.g. Cast when Damage Taken Support)',
+    algCapsLvlPh: 'Lv.',
+    algCapsAdd: 'Add',
+    algCapsEmpty: 'No server default caps — gems level to max unless capped by /bs_gemcap or a linked CWDT.',
+    algCapsBadInput: 'Enter a gem name and a max level between 1 and 30.',
+    a4Title: 'Campaign softlock fixes (Act 4)',
+    a4Hint: 'Optional server-side fixes for two Act 4 campaign transition softlocks (off by default). Requires no GM privileges and keeps quest flags intact.',
+    a4GrandArenaLabel: 'The Grand Arena → Daresso (1_4_5_2)',
+    a4GrandArenaHint: 'Removes the extra quest gate on AreaTransitionToggleableReverse doors so arena doors and the entrance to Daresso are clickable.',
+    a4AscentLabel: 'The Ascent → Oriath Portal (Act 5, 1_4_7)',
+    a4AscentHint: 'Live-respawns the clickable Oriath Portal to The Slave Pens (1_5_1) immediately after pulling the Resonator lever without re-entering the area.',
+    cmdsTitle: 'Chat Commands',
+    cmdGemCap: '/bs_gemcap [list|<gem|#> <max|stop|off>|pause|resume] — per-character gem level caps for any player (aliases: /bs_gemlock, /bs_autolevel)',
     cmdRecipes: '/recipes_unlock [all] — unlock campaign bench recipes (44) or all (130), per account + league',
     cmdShroud: '/shroud_walker [on|off] — toggle stolen Shroud Walker suppression',
     cmdDoors: '/auto_doors [on|off] — toggle auto-opening ordinary campaign doors',
@@ -62,8 +108,53 @@ async function loadQolConvenience() {
   const r = await apiRequest('/api/qol/config', { cache: 'no-store' });
   if (!r || !r.ok) return;
   qolConvenienceState = r.data;
+  qolGemCapsDraft = { ...((r.data && r.data.config && r.data.config.autoLevelDefaultCaps) || {}) };
   qolConvenienceLoaded = true;
   renderQolConvenience();
+}
+
+function renderQolGemCapsList() {
+  const host = $('qolGemCapsList');
+  if (!host) return;
+  const t = qolT();
+  const keys = Object.keys(qolGemCapsDraft);
+  if (keys.length === 0) {
+    host.innerHTML = `<span class="loot-danger-empty">${esc(t.algCapsEmpty)}</span>`;
+    return;
+  }
+  host.innerHTML = keys.map(name => `
+    <span class="danger-chip">
+      <span>${esc(name)}</span>
+      <strong class="loot-danger-val">≤ ${esc(qolGemCapsDraft[name])}</strong>
+      <button type="button" data-del-gemcap="${esc(name)}" aria-label="Remove">×</button>
+    </span>`).join('');
+  host.querySelectorAll('[data-del-gemcap]').forEach(btn => {
+    btn.onclick = () => {
+      delete qolGemCapsDraft[btn.dataset.delGemcap];
+      renderQolGemCapsList();
+      renderQolGemCapPresets();
+    };
+  });
+}
+
+function renderQolGemCapPresets() {
+  const host = $('qolGemCapPresets');
+  if (!host) return;
+  host.innerHTML = QOL_GEM_CAP_PRESETS.map(p => {
+    const active = Number(qolGemCapsDraft[p.name]) === p.cap;
+    const shortName = p.name.replace(' Support', '');
+    return `<button type="button" class="qchip ${active ? 'active' : ''}" data-preset-gem="${esc(p.name)}" data-preset-cap="${p.cap}">+ ${esc(shortName)} ≤ ${p.cap}</button>`;
+  }).join('');
+  host.querySelectorAll('[data-preset-gem]').forEach(btn => {
+    btn.onclick = () => {
+      const name = btn.dataset.presetGem;
+      const cap = Number(btn.dataset.presetCap);
+      if (Number(qolGemCapsDraft[name]) === cap) delete qolGemCapsDraft[name];
+      else qolGemCapsDraft[name] = cap;
+      renderQolGemCapsList();
+      renderQolGemCapPresets();
+    };
+  });
 }
 
 function renderQolConvenience() {
@@ -74,9 +165,24 @@ function renderQolConvenience() {
     suppressShroudWalker: false,
     autoOpenCampaignDoors: false,
     autoLevelGems: false,
+    autoLevelProtectCwdtLinks: true,
+    autoLevelDelaySeconds: 0,
+    autoLevelDefaultCaps: {},
+    fixAct4GrandArena: false,
+    fixAct4AscentPortal: false,
   };
   const meta = (qolConvenienceState && qolConvenienceState.meta) || {};
-  const activeCount = (cfg.suppressShroudWalker ? 1 : 0) + (cfg.autoOpenCampaignDoors ? 1 : 0) + (cfg.autoLevelGems ? 1 : 0);
+  const activeCount = (cfg.suppressShroudWalker ? 1 : 0)
+    + (cfg.autoOpenCampaignDoors ? 1 : 0)
+    + (cfg.autoLevelGems ? 1 : 0)
+    + (cfg.fixAct4GrandArena ? 1 : 0)
+    + (cfg.fixAct4AscentPortal ? 1 : 0);
+  const act4Any = !!(cfg.fixAct4GrandArena || cfg.fixAct4AscentPortal);
+  const act4Both = !!(cfg.fixAct4GrandArena && cfg.fixAct4AscentPortal);
+  const protectCwdt = cfg.autoLevelProtectCwdtLinks !== false;
+  const delaySec = Number.isFinite(Number(cfg.autoLevelDelaySeconds))
+    ? Math.max(0, Math.min(30, Math.round(Number(cfg.autoLevelDelaySeconds))))
+    : 0;
 
   const badge = $('qolConvBadge');
   if (badge) {
@@ -119,17 +225,66 @@ function renderQolConvenience() {
         </label>
         <div style="font-size:12px;color:var(--muted);margin:4px 0 0 28px">${esc(t.adHint)}</div>
       </div>
-      <div class="${cfg.autoLevelGems ? 'is-modified' : ''}" style="padding:8px 10px;border:1px solid var(--border);border-radius:var(--radius-sm, 6px)">
-        <label class="chk-label" style="margin:0">
+      <div class="${cfg.autoLevelGems ? 'is-modified' : ''}" id="qolAutoLevelBox" style="padding:10px 12px;border:1px solid ${cfg.autoLevelGems ? 'var(--accent-border)' : 'var(--border)'};border-radius:var(--radius-sm, 6px);background:${cfg.autoLevelGems ? 'var(--accent-soft)' : 'var(--surface-0)'}">
+        <label class="chk-label" style="margin:0;font-weight:600">
           <input type="checkbox" class="bs-toggle" id="qolAutoLevelGems" ${cfg.autoLevelGems ? 'checked' : ''}>
           <span>${esc(t.algLabel)}</span>
         </label>
-        <div style="font-size:12px;color:var(--muted);margin:4px 0 0 28px">${esc(t.algHint)}</div>
+        <div style="font-size:12px;color:var(--muted);margin:4px 0 8px 44px">${esc(t.algHint)}</div>
+        <div id="qolAutoLevelSub" style="display:flex;flex-direction:column;gap:8px;margin-left:18px;padding-left:12px;border-left:2px solid var(--border-hi);opacity:${cfg.autoLevelGems ? '1' : '0.72'}">
+          <div>
+            <label class="chk-label" style="margin:0">
+              <input type="checkbox" class="bs-toggle" id="qolAutoLevelProtectCwdt" ${protectCwdt ? 'checked' : ''}>
+              <span>${esc(t.algCwdtLabel)}</span>
+            </label>
+            <div style="font-size:12px;color:var(--muted);margin:3px 0 0 44px">${esc(t.algCwdtHint)}</div>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <label for="qolAutoLevelDelay" style="font-size:12.5px;color:var(--text);margin:0">${esc(t.algDelayLabel)}</label>
+            <input type="number" class="input-sm" id="qolAutoLevelDelay" min="0" max="30" step="1" value="${delaySec}" style="width:72px;text-align:center">
+            <span style="font-size:11.5px;color:var(--muted)">${esc(t.algDelayHint)}</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;border-top:1px dashed var(--border)">
+            <div style="font-size:12px;font-weight:600;color:var(--accent)">${esc(t.algCapsTitle)}</div>
+            <div style="font-size:11.5px;color:var(--muted)">${esc(t.algCapsHint)}</div>
+            <div id="qolGemCapPresets" class="chip-row" style="margin-top:0"></div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+              <input type="text" class="input-sm" id="qolGemCapName" placeholder="${esc(t.algCapsNamePh)}" style="flex:1 1 220px;min-width:160px">
+              <input type="number" class="input-sm" id="qolGemCapMax" min="1" max="30" step="1" value="5" placeholder="${esc(t.algCapsLvlPh)}" style="width:68px;text-align:center" aria-label="${esc(t.algCapsLvlPh)}">
+              <button type="button" class="btn sm" id="btnAddQolGemCap">${esc(t.algCapsAdd)}</button>
+            </div>
+            <div id="qolGemCapsList" class="danger-mod-list"></div>
+          </div>
+        </div>
+      </div>
+      <div class="${act4Any ? 'is-modified' : ''}" id="qolAct4SoftlockBox" style="padding:10px 12px;border:1px solid ${act4Any ? 'var(--accent-border)' : 'var(--border)'};border-radius:var(--radius-sm, 6px);background:${act4Any ? 'var(--accent-soft)' : 'var(--surface-0)'}">
+        <label class="chk-label" style="margin:0;font-weight:600">
+          <input type="checkbox" class="bs-toggle" id="qolFixAct4Softlocks" ${act4Any ? 'checked' : ''}>
+          <span>${esc(t.a4Title)}</span>
+        </label>
+        <div style="font-size:12px;color:var(--muted);margin:4px 0 8px 44px">${esc(t.a4Hint)}</div>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-left:18px;padding-left:12px;border-left:2px solid var(--border-hi)">
+          <div>
+            <label class="chk-label" style="margin:0">
+              <input type="checkbox" class="bs-toggle" id="qolFixAct4GrandArena" ${cfg.fixAct4GrandArena ? 'checked' : ''}>
+              <span>${esc(t.a4GrandArenaLabel)}</span>
+            </label>
+            <div style="font-size:12px;color:var(--muted);margin:3px 0 0 44px">${esc(t.a4GrandArenaHint)}</div>
+          </div>
+          <div>
+            <label class="chk-label" style="margin:0">
+              <input type="checkbox" class="bs-toggle" id="qolFixAct4AscentPortal" ${cfg.fixAct4AscentPortal ? 'checked' : ''}>
+              <span>${esc(t.a4AscentLabel)}</span>
+            </label>
+            <div style="font-size:12px;color:var(--muted);margin:3px 0 0 44px">${esc(t.a4AscentHint)}</div>
+          </div>
+        </div>
       </div>
     </div>
     <div style="font-size:12px;color:var(--muted);border-top:1px solid var(--border);padding-top:8px">
       <div style="font-weight:600;color:var(--text);margin-bottom:4px">${esc(t.cmdsTitle)}</div>
       <div style="display:flex;flex-direction:column;gap:3px;font-family:var(--mono, monospace)">
+        <div>${esc(t.cmdGemCap)}</div>
         <div>${esc(t.cmdRecipes)}</div>
         <div>${esc(t.cmdShroud)}</div>
         <div>${esc(t.cmdDoors)}</div>
@@ -138,6 +293,55 @@ function renderQolConvenience() {
       </div>
     </div>
   `;
+
+  renderQolGemCapPresets();
+  renderQolGemCapsList();
+
+  const algToggle = $('qolAutoLevelGems');
+  const algSub = $('qolAutoLevelSub');
+  if (algToggle && algSub) {
+    algToggle.onchange = () => {
+      algSub.style.opacity = algToggle.checked ? '1' : '0.72';
+    };
+  }
+  const addCap = () => {
+    const name = String($('qolGemCapName')?.value || '').trim();
+    const maxLvl = $('qolGemCapMax')?.valueAsNumber;
+    if (!name || !Number.isInteger(maxLvl) || maxLvl < 1 || maxLvl > 30) {
+      toast(qolT().algCapsBadInput, 'warn');
+      return;
+    }
+    qolGemCapsDraft[name] = maxLvl;
+    if ($('qolGemCapName')) $('qolGemCapName').value = '';
+    renderQolGemCapsList();
+    renderQolGemCapPresets();
+  };
+  if ($('btnAddQolGemCap')) $('btnAddQolGemCap').onclick = addCap;
+  ['qolGemCapName', 'qolGemCapMax'].forEach(id => {
+    $(id)?.addEventListener('keydown', e => {
+      if (e.key === 'Enter') addCap();
+    });
+  });
+
+  const master = $('qolFixAct4Softlocks');
+  const subGa = $('qolFixAct4GrandArena');
+  const subAsc = $('qolFixAct4AscentPortal');
+  const syncAct4Master = () => {
+    if (!master || !subGa || !subAsc) return;
+    master.checked = subGa.checked || subAsc.checked;
+    master.indeterminate = subGa.checked !== subAsc.checked;
+  };
+  if (master) {
+    master.indeterminate = act4Any && !act4Both;
+    master.onchange = () => {
+      const next = !!master.checked;
+      master.indeterminate = false;
+      if (subGa) subGa.checked = next;
+      if (subAsc) subAsc.checked = next;
+    };
+  }
+  if (subGa) subGa.onchange = syncAct4Master;
+  if (subAsc) subAsc.onchange = syncAct4Master;
 }
 
 function applyLangQolConvenience() {
@@ -153,10 +357,17 @@ function wireQolConvenienceEvents() {
   const btnSave = $('btnSaveQolConv');
   if (btnSave) {
     btnSave.onclick = async () => {
+      const delayRaw = $('qolAutoLevelDelay')?.valueAsNumber;
+      const delaySec = Number.isFinite(delayRaw) ? Math.max(0, Math.min(30, Math.round(delayRaw))) : 0;
       const payload = {
         suppressShroudWalker: !!($('qolSuppressShroudWalker')?.checked),
         autoOpenCampaignDoors: !!($('qolAutoOpenDoors')?.checked),
         autoLevelGems: !!($('qolAutoLevelGems')?.checked),
+        autoLevelProtectCwdtLinks: $('qolAutoLevelProtectCwdt')?.checked !== false,
+        autoLevelDelaySeconds: delaySec,
+        autoLevelDefaultCaps: { ...qolGemCapsDraft },
+        fixAct4GrandArena: !!($('qolFixAct4GrandArena')?.checked),
+        fixAct4AscentPortal: !!($('qolFixAct4AscentPortal')?.checked),
       };
       const r = await apiRequest('/api/qol/save', {
         method: 'POST',
@@ -168,6 +379,7 @@ function wireQolConvenienceEvents() {
         return;
       }
       qolConvenienceState = r.data;
+      qolGemCapsDraft = { ...((r.data && r.data.config && r.data.config.autoLevelDefaultCaps) || {}) };
       qolConvenienceLoaded = true;
       renderQolConvenience();
       if (typeof loadRevisions === 'function') loadRevisions();
@@ -184,6 +396,7 @@ function wireQolConvenienceEvents() {
         return;
       }
       qolConvenienceState = r.data;
+      qolGemCapsDraft = {};
       qolConvenienceLoaded = true;
       renderQolConvenience();
       if (typeof loadRevisions === 'function') loadRevisions();

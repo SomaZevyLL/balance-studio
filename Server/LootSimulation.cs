@@ -177,7 +177,8 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
         {
             RawPlayerIiqPct = chest ? 0 : req.PlayerQuantity,
             RawPlayerIirPct = chest ? 0 : req.PlayerRarity,
-            AreaIiqPct = req.AreaQuantity, AreaIirPct = req.AreaRarity,
+            AreaIiqPct = req.AreaQuantity + cfg.Global.AreaIiqBonusPct,
+            AreaIirPct = req.AreaRarity + cfg.Global.AreaIirBonusPct,
         };
         double qtyFactor = rates.Quantity * (chest ? 1 : actsQuantity);
         double quantity = rules.ItemDropMultiplier * qtyFactor * loot.MonsterQuantityWithPartyFactor;
@@ -200,12 +201,15 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
         if (preview.Build(hooks, catalog, snapshot.Loot, cfg, snapshot.Affliction, relics, external) is not { } catalogs)
             return new { Ok = false, Code = "simulation_catalog" };
         var drops = catalogs.Drops;
+        var ind = LootBalanceHooks.EffectiveIndependent(cfg);
         var synth = snapshot.Crafting.Synthesis;
         double synthChance = chest
             ? (strongbox ? synth.Sources.StrongboxPct : synth.Sources.ChestPct)
             : SynthesisEngine.MonsterChance(source.Rarity, source.Boss == "map_boss", bossId ?? "", area ?? "", synth.Sources);
         var summary = new Summary();
         var batch = new List<ItemDrops.Drop>();
+        int simItemLevel = chest ? level : Math.Clamp(level + ItemDrops.ItemLevelBonus(source.Rarity), 1, 100);
+        var simBaseChances = ItemDrops.RarityChances(chest ? MonsterRarity.Rare : source.Rarity);
         for (int n = 0; n < req.Rolls; n++)
         {
             if (sw.Elapsed.TotalSeconds > 10) return TooLarge();
@@ -218,6 +222,14 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
             {
                 LootBalanceHooks.ScaleChest(batch, chestFactor, actsQuantity, rng);
             }
+            if (!ind.IsDefault)
+                LootBalanceHooks.ApplyIndependentMultipliers(batch, ind, drops, catalogs.Uniques,
+                    level, simItemLevel, inMap: tier > 0 || level >= 68, increasedRarity: iir,
+                    rarityMultiplier: rarity, baseChances: simBaseChances, ctx: ctx,
+                    weights: chest ? null : weights, rng: rng,
+                    applyCurrency: chest, applyCardsAndScarabs: chest);
+            if (cfg.Categories.Flasks <= 0 || cfg.Categories.HasFlaskSubFilter)
+                LootBalanceHooks.FilterFlaskSubPools(batch, cfg.Categories, rng);
             hooks.FilterBlocked(batch, cfg, ctx, catalogs, rng);
             if (summary.Stacks + batch.Count > MaxDrops) return TooLarge();
             if (batch.Count > 0) summary.Hits++;
@@ -256,6 +268,7 @@ internal sealed class LootSimulation(LootBalanceHooks hooks, LootCatalogBridge c
                 Quantity = quantity * chestFactor * (chest ? actsQuantity : 1), Rarity = rarity, Iir = iir,
                 Smart = smartFactor, SmartEnabled = smart.AnyActive, Danger = danger, Maps = mapFactor,
                 Cards = weights.Cards, Scarabs = weights.Scarabs, Gold = gold,
+                IndependentMultipliers = ind,
                 Penalty = strongbox ? 1 : ItemDrops.DropPenaltyMultiplier(req.CharacterLevel, level),
             },
             Summary = new { summary.Stacks, summary.Hits, summary.Currency, summary.Gold, summary.Uniques, summary.Enhanced,

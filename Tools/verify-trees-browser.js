@@ -12,7 +12,8 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
   const graph = await (await fetch('http://127.0.0.2:' + basePort + '/api/trees/graph?tree=character')).json();
   const visible = graph.nodes.filter(n => !n.isJustIcon && !n.isProxy);
   const node = visible.find(n => n.kind === 'normal' && !n.isExpansion && n.vanillaStats.length === 1 && n.vanillaStats[0].value > 0);
-  const other = visible.find(n => n.kind === 'notable' && n.vanillaStats.length);
+  const other = visible.find(n => n.graphId === 58921) || visible.find(n => n.kind === 'notable' && n.ascendancyKey == null && n.descendancyKey == null && n.vanillaStats.length >= 3) || visible.find(n => n.kind === 'notable' && n.vanillaStats.length);
+  const ascNotable = visible.find(n => n.graphId === 8419) || visible.find(n => n.kind === 'notable' && n.ascendancyKey != null && n.vanillaStats.length);
   const mastery = graph.nodes.find(n => n.kind === 'mastery' && graph.masteryEffects.some(e => e.groupIds.includes(n.masteryGroup)));
   assert(mastery, JSON.stringify(graph.nodes.find(n => n.kind === 'mastery')));
   const atlas = await (await fetch('http://127.0.0.2:' + basePort + '/api/trees/graph?tree=atlas')).json();
@@ -34,8 +35,9 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
     await click(selector);
     for (let i = 0; i < 120; ++i) {
       const calls = treeCalls.slice(start);
-      const post = calls.find(c => c.path === '/api/trees/' + path);
-      if (post && calls.at(-1).path === '/api/trees/config') {
+      const postIdx = calls.findIndex(c => c.path === '/api/trees/' + path);
+      const post = postIdx >= 0 ? calls[postIdx] : null;
+      if (post && calls.slice(postIdx + 1).some(c => c.path === '/api/trees/config')) {
         await wait(100);
         return post.config;
       }
@@ -234,15 +236,72 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       if (guest) {
         assert(!await js(`!!document.querySelector('.tree-editor,.tree-reset')`));
         assert(await js(`document.querySelector('.tree-list button') && document.querySelector('.tree-diff').innerText.includes('42')`));
+        // Hover selected modified small node on guest portal 7076 -> tooltip highlights modified stat green
+        const gCenter = await js(`(() => { const r = document.querySelector('.tree-map canvas').getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 }; })()`);
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: gCenter.x, y: gCenter.y, button: 'none' });
+        await until("document.querySelector('.tree-tip') && !document.querySelector('.tree-tip').hidden && document.querySelector('.tree-tip .tree-tip-delta')", 'guest portal green tooltip delta');
       } else {
         const primary = '.tree-actions .primary', reset = '.tree-actions button:last-child';
+        const hoverSelectedTip = async label => {
+          await wait(380);
+          const center = await js(`(() => { const r = document.querySelector('.tree-map canvas').getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 }; })()`);
+          await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: center.x + 1, y: center.y + 1, button: 'none' });
+          await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: center.x, y: center.y, button: 'none' });
+          await until("document.querySelector('.tree-tip') && !document.querySelector('.tree-tip').hidden", label);
+          return js(`(() => ({
+            text: document.querySelector('.tree-tip').innerText,
+            deltas: [...document.querySelectorAll('.tree-tip .tree-tip-delta')].map(e => e.textContent),
+            removed: [...document.querySelectorAll('.tree-tip .tree-tip-removed')].map(e => e.textContent),
+            status: document.querySelector('.tree-tip .tree-tip-status')?.textContent || '',
+            badge: document.querySelector('.tree-inspect .badge')?.textContent || ''
+          }))()`);
+        };
+        // Regular notable (e.g. #58921 Disciple of the Slaughter with 3 vanilla stats): add 4th stat, save, verify badge + ring + green 4th line in tooltip + red strikethrough on zero
+        await select(other);
         await setVal('.tree-add input[type=number]', '42');
         await setVal('.tree-add input[type=search]', 'base_maximum_life');
         await until(`document.querySelector('.tree-options button')?.textContent.includes('base_maximum_life')`);
         await click('.tree-options button');
+        assert(await js("!document.querySelector('.tree-draft-note')?.hidden"), 'unsaved draft note visible before save');
         let cfg = await save(primary, 'node/save');
+        assert.equal(cfg.characterNodes[other.graphId].stats.at(-1).value, 42);
+        const notableTip = await hoverSelectedTip('notable hover tooltip');
+        assert(notableTip.badge.length > 0 && notableTip.status.length > 0, 'Notable must display Modified badge & tooltip status: ' + JSON.stringify(notableTip));
+        assert(notableTip.deltas.some(d => d.includes('42')), 'Notable tooltip must show 4th added stat in green (.tree-tip-delta): ' + JSON.stringify(notableTip));
+        if (inspectLayout) await capture('notable-tooltip');
+        await click('.tree-editor input[type=checkbox]');
+        cfg = await save(primary, 'node/save');
+        assert(cfg.characterNodes[other.graphId].zeroed);
+        const zeroTip = await hoverSelectedTip('zeroed notable hover tooltip');
+        assert(zeroTip.removed.length >= 1, 'Zeroed notable tooltip must highlight removed stats (.tree-tip-removed): ' + JSON.stringify(zeroTip));
+        cfg = await save(reset, 'node/reset');
+        assert(!cfg.characterNodes[other.graphId]);
+
+        // Ascendancy notable (e.g. #8419 Determined Survivor): add stat, save, verify green tooltip delta, reset
+        if (ascNotable) {
+          await select(ascNotable);
+          await setVal('.tree-add input[type=number]', '40');
+          await setVal('.tree-add input[type=search]', 'base_maximum_life');
+          await until(`document.querySelector('.tree-options button')?.textContent.includes('base_maximum_life')`);
+          await click('.tree-options button');
+          cfg = await save(primary, 'node/save');
+          assert.equal(cfg.characterNodes[ascNotable.graphId].stats.at(-1).value, 40);
+          const ascTip = await hoverSelectedTip('ascendancy notable hover tooltip');
+          assert(ascTip.deltas.some(d => d.includes('40')), 'Ascendancy tooltip must show added stat in green (.tree-tip-delta): ' + JSON.stringify(ascTip));
+          cfg = await save(reset, 'node/reset');
+          assert(!cfg.characterNodes[ascNotable.graphId]);
+        }
+
+        await select(node);
+        await setVal('.tree-add input[type=number]', '42');
+        await setVal('.tree-add input[type=search]', 'base_maximum_life');
+        await until(`document.querySelector('.tree-options button')?.textContent.includes('base_maximum_life')`);
+        await click('.tree-options button');
+        cfg = await save(primary, 'node/save');
         assert.equal(cfg.characterNodes[node.graphId].stats.at(-1).value, 42);
         await until(`document.querySelector('#tabBtnTrees .tab-mod-badge')?.innerText === '1'`);
+        const smallTip = await hoverSelectedTip('small node hover tooltip');
+        assert(smallTip.deltas.some(d => d.includes('42')), 'Small node tooltip must show added stat in green (.tree-tip-delta): ' + JSON.stringify(smallTip));
         await click('.tree-editor input[type=checkbox]');
         cfg = await save(primary, 'node/save');
         assert(cfg.characterNodes[node.graphId].zeroed && !cfg.characterNodes[node.graphId].stats.length);

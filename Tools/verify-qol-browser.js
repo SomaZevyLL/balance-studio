@@ -30,6 +30,13 @@ async function main() {
     const pending = new Map();
     let seq = 0;
     const basePort = Number(process.argv[2]);
+    const lootBossShotsDir = (process.env.BS_LOOT_BOSS_SHOTS_DIR || '').trim();
+    if (lootBossShotsDir) fs.mkdirSync(lootBossShotsDir, { recursive: true });
+    const saveLootBossShot = async name => {
+      if (!lootBossShotsDir) return;
+      const shot = await send('Page.captureScreenshot', { format: 'png' });
+      fs.writeFileSync(path.join(lootBossShotsDir, name), Buffer.from(shot.data, 'base64'));
+    };
     const TRANSPARENT_PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
     const gambaMockItems = Array.from({ length: 15 }, (_, i) => ({
       key: `UniqueItem${i + 1}`,
@@ -66,8 +73,9 @@ async function main() {
         it.effectiveWeight = it.baseWeight;
       }
       mockLootConfig = {
-        global: { quantity: 1, rarity: 1, gold: 1, maps: 1 },
-        categories: { currency: 1, gems: 1, flasks: 1, equipment: 1, cards: 1, scarabs: 1 },
+        global: { quantity: 1, rarity: 1, gold: 1, maps: 1, currencyMore: 1, areaIiqBonusPct: 0, areaIirBonusPct: 0 },
+        categories: { currency: 1, gems: 1, flasks: 1, equipment: 1, cards: 1, scarabs: 1, recoveryFlasks: 1, utilityFlasks: 1, tinctures: 1 },
+        independentMultipliers: { currency: 1, uniques: 1, gems: 1, flasks: 1, equipment: 1, divinationCards: 1, scarabs: 1 },
         monsterProfiles: {},
         rareAffixScaling: { enabled: false, minAffixes: 0, iiqPerAffix: 0, iirPerAffix: 0, goldPerAffix: 0, cardsPerAffix: 0, scarabsPerAffix: 0, dangerousMods: {} },
         chests: { chestMultiplier: 1, strongboxMultiplier: 1, vaalVesselMultiplier: 1 },
@@ -150,7 +158,7 @@ async function main() {
       };
       mockLeaguesConfig = { enabled: false, applyToNonAtlasMaps: false, values: {}, customMapStats: [] };
       mockDifficultyConfig = {
-        monsters: { enabled: false, globalHpMultiplier: 1, globalDamageMultiplier: 1, globalSpeedPct: 0, mapBossHpMultiplier: 1, pinnacleHpMultiplier: 1, uberHpMultiplier: 1, privateLeague: { enabled: false, monsterLifePlusPct: 0, monsterDamagePlusPct: 0, monsterSpeedPlusPct: 0 } },
+        monsters: { enabled: false, globalHpMultiplier: 1, globalDamageMultiplier: 1, globalSpeedPct: 0, globalCritChancePct: 0, globalCritMultiPct: 0, physAsExtraFirePct: 0, physAsExtraColdPct: 0, physAsExtraLightningPct: 0, physAsExtraChaosPct: 0, mapExtraProjectiles: 0, showInMapOverlay: true, playerPenalties: { allEleResPenaltyPct: 0, chaosResPenaltyPct: 0, damageTakenPlusPct: 0, recoveryRateMinusPct: 0 }, profiles: {}, density: {}, areaLevelRules: [], bossOverrides: {}, leagueMechanics: {} },
         campaign: { actsXpMultiplier: 1, actsLootMultiplier: 1, actsMonsterHpMultiplier: 1, actsDeathPenaltyPct: 0, mapsDeathPenaltyPct: 10, startLevel: 1, startRefundPoints: 0, bonusPassivesPerQuest: 0, flatBonusPassives: 0, flatBonusRefunds: 0, flatBonusAtlas: 0, atlasObjBonusPct: 0 },
         paragon: { enabled: false, maxLevel: 120, baseXp: 1000000, growthFactor: 1.25, passivesPerLevel: 1, flatLifePerLevel: 10, allAttributesPerLevel: 2, iiqPctPerLevel: 1, announceLevelUp: true }
       };
@@ -163,6 +171,7 @@ async function main() {
     let checkingTrees = true;
     const hits = path => requestCounts.get(path) || 0;
     let useRealUniquesApi = false;
+    let useRealDifficultyApi = false;
     const respondJson = (requestId, payload, status = 200) => send('Fetch.fulfillRequest', {
       requestId,
       responseCode: status,
@@ -421,8 +430,15 @@ async function main() {
             return;
           }
           if (url.pathname === '/api/loot/save') {
-            mockLootConfig = JSON.parse(p.request.postData || '{}');
-            savedPosts.push({ path: url.pathname, body: mockLootConfig });
+            const incoming = JSON.parse(p.request.postData || '{}');
+            // Match WebEditorApi.Loot.cs: /api/loot/save preserves dedicated section configs.
+            mockLootConfig = {
+              ...incoming,
+              fullStackDrops: mockLootConfig.fullStackDrops,
+              antiClutter: mockLootConfig.antiClutter,
+              smartIdentify: mockLootConfig.smartIdentify
+            };
+            savedPosts.push({ path: url.pathname, body: incoming });
             await respondJson(p.requestId, { ok: true, version: 2, config: mockLootConfig });
             return;
           }
@@ -563,18 +579,22 @@ async function main() {
             await respondJson(p.requestId, { total: 0, items: [] });
             return;
           }
-          if (url.pathname === '/api/difficulty/state') {
-            await respondJson(p.requestId, { scopedSave: true, config: mockDifficultyConfig });
+          if (!useRealDifficultyApi && url.pathname === '/api/difficulty/state') {
+            await respondJson(p.requestId, { ok: true, scopedSave: true, config: mockDifficultyConfig, categories: [], areaLevelPresets: [], bossCategories: [], bossCatalogTotal: 0, configuredBossesMeta: {}, leagueMechanicsMeta: [], quickPresets: [] });
             return;
           }
-          if (url.pathname === '/api/difficulty/save') {
+          if (!useRealDifficultyApi && url.pathname === '/api/difficulty/bosses/search') {
+            await respondJson(p.requestId, { ok: true, total: 0, bosses: [] });
+            return;
+          }
+          if (!useRealDifficultyApi && url.pathname === '/api/difficulty/save') {
             const scope = url.searchParams.get('scope') || 'all';
             const body = JSON.parse(p.request.postData || '{}');
             if (scope !== 'campaign' && body.monsters) mockDifficultyConfig.monsters = body.monsters;
             if (scope !== 'difficulty' && body.campaign) mockDifficultyConfig.campaign = body.campaign;
             if (scope !== 'difficulty' && body.paragon) mockDifficultyConfig.paragon = body.paragon;
             savedPosts.push({ path: url.pathname + '?scope=' + scope, body });
-            await respondJson(p.requestId, { ok: true, state: { scopedSave: true, config: mockDifficultyConfig } });
+            await respondJson(p.requestId, { ok: true, state: { ok: true, scopedSave: true, config: mockDifficultyConfig, categories: [], areaLevelPresets: [], bossCategories: [], bossCatalogTotal: 0, configuredBossesMeta: {}, leagueMechanicsMeta: [], quickPresets: [] } });
             return;
           }
           if (url.pathname === '/api/idols/catalog') {
@@ -1184,8 +1204,12 @@ async function main() {
         const lootGlobalMeta = await js(`(() => {
           const calcStrip = document.querySelector('#lootCalcGrid');
           const cols = [...document.querySelectorAll('#lootCalcGrid .loot-live-col')];
+          const leftCol = document.querySelector('#lootCatColLeft').getBoundingClientRect();
+          const rightCol = document.querySelector('#lootCatColRight').getBoundingClientRect();
           const gRect = document.querySelector('#lootGlobalCard').getBoundingClientRect();
+          const iRect = document.querySelector('#lootIndepCard').getBoundingClientRect();
           const kRect = document.querySelector('#lootKindsCard').getBoundingClientRect();
+          const fRect = document.querySelector('#lootFlaskSubCard').getBoundingClientRect();
           const sliders = [...document.querySelectorAll('#lootSubCategories .loot-slider')];
           const numInps = [...document.querySelectorAll('#lootSubCategories .loot-mult-inp')];
           const hints = [...document.querySelectorAll('#lootSubCategories .loot-param-info .loot-rule-hint')];
@@ -1193,17 +1217,30 @@ async function main() {
           const tierCells = [...document.querySelectorAll('#lootTiersCard .loot-tier-cell')];
           const tierPresets = [...document.querySelectorAll('#lootTiersCard .loot-tier-presets .qchip')];
           const tierInps = [...document.querySelectorAll('#lootTiersCard .loot-tier-inp')];
+          const panelText = document.querySelector('#panelLoot')?.innerText || '';
           return {
             calcVisible: !document.querySelector('#lootLiveSummaryCard').classList.contains('hidden'),
             calcAboveCards: calcStrip.getBoundingClientRect().bottom <= gRect.top + 2,
             calcOneRow: cols.length === 4 && cols.every(c => Math.abs(c.getBoundingClientRect().top - cols[0].getBoundingClientRect().top) <= 2),
             calcH: Math.round(calcStrip.getBoundingClientRect().height),
-            twoColTop: Math.abs(gRect.top - kRect.top) <= 2,
-            twoColEqualH: Math.abs(gRect.height - kRect.height) <= 2,
-            microChips: document.querySelectorAll('#lootGlobalGrid .lm-chips, #lootKindsGrid .lm-chips, #lootGlobalGrid .qchip, #lootKindsGrid .qchip').length,
+            twoColTop: Math.abs(gRect.top - iRect.top) <= 2 && Math.abs(leftCol.top - rightCol.top) <= 2,
+            leftColH: Math.round(leftCol.height),
+            rightColH: Math.round(rightCol.height),
+            colDiffH: Math.round(Math.abs(leftCol.height - rightCol.height)),
+            bottomDiffH: Math.round(Math.abs(kRect.bottom - fRect.bottom)),
+            flaskNoteOk: Boolean(document.querySelector('#hlpLootFlaskSubNote')?.innerText.trim().length > 10),
+            cards2x2: kRect.top >= gRect.bottom - 1 && fRect.top >= iRect.bottom - 1 && Math.abs(gRect.left - kRect.left) <= 2 && Math.abs(iRect.left - fRect.left) <= 2,
+            microChips: document.querySelectorAll('#lootGlobalGrid .lm-chips, #lootKindsGrid .lm-chips, #lootIndepGrid .lm-chips, #lootGlobalGrid .qchip, #lootKindsGrid .qchip, #lootIndepGrid .qchip').length,
             sliderCount: sliders.length,
-            inpsOk: numInps.length === 10 && numInps.every(i => { const h = Math.round(i.getBoundingClientRect().height); return h >= 30 && h <= 36; }),
-            hintsOk: hints.length === 10 && hints.every(h => h.innerText.trim().length > 0),
+            inpsOk: numInps.length === 20 && numInps.every(i => { const h = Math.round(i.getBoundingClientRect().height); return h >= 30 && h <= 36; }),
+            hintsOk: hints.length === 20 && hints.every(h => h.innerText.trim().length > 0),
+            catSharesCount: document.querySelectorAll('#lootKindsCard [data-cat-share], #lootFlaskSubCard [data-cat-share]').length,
+            indepRows: document.querySelectorAll('#lootIndepGrid .loot-param-row').length,
+            globalRows: document.querySelectorAll('#lootGlobalGrid .loot-param-row').length,
+            kindsRows: document.querySelectorAll('#lootKindsGrid .loot-param-row').length,
+            flaskSubRows: document.querySelectorAll('#lootFlaskSubGrid .loot-param-row').length,
+            hasRawCSharpNames: /DropWeights\.|GameHooks\.|ItemDrops\.|TierPicksHook|GroundItemViewCellsHook/.test(panelText),
+            tierPicksOk: ['#lTpCurr', '#lTpCard', '#lTpUniq'].every(sel => !!document.querySelector(sel)),
             tiersCardCount: document.querySelectorAll('#lootSubCategories .loot-tiers-card').length,
             tiersIcoSize: tiersIco ? [Math.round(tiersIco.width), Math.round(tiersIco.height)] : [0, 0],
             tierCells: tierCells.length,
@@ -1214,8 +1251,16 @@ async function main() {
             overflow: document.documentElement.scrollWidth > window.innerWidth + 1
           };
         })()`);
+        console.log('[Chrome Loot 2x2]', lang, width + 'x' + height, `leftCol=${lootGlobalMeta.leftColH}px rightCol=${lootGlobalMeta.rightColH}px diff=${lootGlobalMeta.colDiffH}px bottomDiff=${lootGlobalMeta.bottomDiffH}px`);
         assert(lootGlobalMeta.calcVisible && lootGlobalMeta.calcAboveCards && lootGlobalMeta.calcOneRow && lootGlobalMeta.calcH <= 120, 'Loot Global live summary must sit compactly above cards: ' + JSON.stringify(lootGlobalMeta));
-        assert(lootGlobalMeta.twoColTop && lootGlobalMeta.twoColEqualH && lootGlobalMeta.microChips === 0 && lootGlobalMeta.sliderCount === 10 && lootGlobalMeta.inpsOk && lootGlobalMeta.hintsOk, 'Loot Global/Kinds must use 2-col equal-height Leagues-style slider rows without 7-button micro-chips: ' + JSON.stringify(lootGlobalMeta));
+        assert(lootGlobalMeta.twoColTop && lootGlobalMeta.cards2x2 && lootGlobalMeta.colDiffH <= 6 && lootGlobalMeta.bottomDiffH <= 6 && lootGlobalMeta.flaskNoteOk && lootGlobalMeta.microChips === 0 && lootGlobalMeta.sliderCount === 20 && lootGlobalMeta.inpsOk && lootGlobalMeta.hintsOk && lootGlobalMeta.catSharesCount === 7 && lootGlobalMeta.globalRows === 6 && lootGlobalMeta.kindsRows === 4 && lootGlobalMeta.indepRows === 7 && lootGlobalMeta.flaskSubRows === 3 && !lootGlobalMeta.hasRawCSharpNames && lootGlobalMeta.tierPicksOk, 'Loot Categories must render balanced equal-height 2x2 cards (diff<=6px) with Flask note and 0 raw C# names: ' + JSON.stringify(lootGlobalMeta));
+        if (lootBossShotsDir) {
+          await js(`document.querySelector('#lootKindsCard')?.scrollIntoView({ block: 'end' })`);
+          await wait(120);
+          await saveLootBossShot(`loot-global-${lang}-${width}.png`);
+          await js(`window.scrollTo(0, 0)`);
+          await wait(80);
+        }
         assert(lootGlobalMeta.tiersCardCount === 1 && lootGlobalMeta.tierCells === 4 && lootGlobalMeta.tier2x2 && lootGlobalMeta.tierCountBadges === 4 && lootGlobalMeta.tierPresetsOk && lootGlobalMeta.tierInpsOk && !lootGlobalMeta.overflow, 'Loot Tiers must render 1 unified card with 2x2 dense grid: ' + JSON.stringify(lootGlobalMeta));
         assert.deepEqual(lootGlobalMeta.tiersIcoSize, [28, 28], 'Loot Tiers card icon must be 28x28');
 
@@ -1244,6 +1289,29 @@ async function main() {
         assert(modRowAlign.sameLine && modRowAlign.badgeW === 0 && modRowAlign.badgeHidden, 'Modified in-scale #lGQty reset button must stay inline with input and keep badge hidden: ' + JSON.stringify(modRowAlign));
         await click('#btnResetLootGlobal');
         await until(`document.querySelector('#lootCalcGrid .loot-live-col.is-normal .val')?.innerText === '×1.00' && document.querySelector('#btnResetLootGlobal').disabled`, 'global group reset restores IIQ to 1.00');
+
+        // Independent multipliers + live pool share % calculation + 0 EN Cyrillic + optional screenshot
+        await setVal('#lIndUniq', '3', 'input');
+        await setVal('#lIndFlasks', '0.3', 'input');
+        await until(`!document.querySelector('#btnResetLootIndep').disabled && document.querySelector('#btnResetLootIndep').innerText.includes('2')`, 'editing independent multipliers enables card reset with edit count 2');
+        await setVal('#lKFlasks', '0.3', 'input');
+        await setVal('#lKEquip', '0.5', 'input');
+        await until(`document.querySelector('[data-cat-share="flasks"]')?.innerText.includes('3.4%') && document.querySelector('[data-cat-share="flasks"]')?.innerText.includes('6.8%')`, 'category share text updates live for Flasks=0.3 & Equipment=0.5');
+        if (lang === 'en') {
+          const lootSubText = await js(`document.querySelector('#lootSubCategories').innerText`);
+          assert.doesNotMatch(lootSubText, /[А-Яа-яЁё]/, 'Loot Categories EN must contain 0 Cyrillic');
+        }
+        if (process.env.BS_WAVE3_SHOTS) {
+          fs.mkdirSync(process.env.BS_WAVE3_SHOTS, { recursive: true });
+          await js(`document.querySelector('#lootGlobalCard')?.scrollIntoView({ block: 'start', behavior: 'instant' })`);
+          await wait(120);
+          const shotLoot = await send('Page.captureScreenshot', { format: 'png' });
+          fs.writeFileSync(path.join(process.env.BS_WAVE3_SHOTS, `loot-${lang}-${width}.png`), Buffer.from(shotLoot.data, 'base64'));
+        }
+        await click('#btnResetLootIndep');
+        await until(`document.querySelector('#lIndUniq').value === '1' && document.querySelector('#btnResetLootIndep').disabled`, 'indep group reset restores defaults');
+        await click('#btnResetLootKinds');
+        await until(`document.querySelector('[data-cat-share="flasks"]')?.innerText.includes('8.0%') && document.querySelector('#btnResetLootKinds').disabled`, 'kinds group reset restores vanilla 8.0% flask share');
 
         await js(`window.scrollTo(0, 260)`);
         await click('#lSubMonsters');
@@ -1436,6 +1504,32 @@ async function main() {
         await click('#lSiEnabled');
         await click('#btnSaveSmartId');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && !document.querySelector('#lSiEnabled').checked`, 'Smart Identify restored to off');
+
+        // Regression test: all 4 Loot toggles stay ON across pause, dedicated saves, Ctrl+F5 reload, and top Save
+        const lootToggleIds = ['#lFsEnabled', '#lAcMergeEnabled', '#lAcDeleteEnabled', '#lSiEnabled'];
+        for (const tid of lootToggleIds) {
+          await realMouseClick(tid);
+        }
+        await wait(900);
+        const stayedOn = await js(`(${JSON.stringify(lootToggleIds)}).every(sel => document.querySelector(sel)?.checked === true)`);
+        assert.equal(stayedOn, true, 'All 4 Loot toggles must stay ON after click + pause without bouncing back');
+        await click('#btnSaveFullStack');
+        await click('#btnSaveAntiClutter');
+        await click('#btnSaveSmartId');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'All 4 Loot toggles saved via section buttons');
+        await send('Page.reload', { ignoreCache: true });
+        await until(`typeof lootLoaded !== 'undefined' && lootLoaded && !document.querySelector('#panelLoot').classList.contains('hidden')`, 'Loot panel reloaded after Ctrl+F5');
+        const persistedAfterReload = await js(`(${JSON.stringify(lootToggleIds)}).map(sel => [sel, document.querySelector(sel)?.checked])`);
+        assert(persistedAfterReload.every(([, v]) => v === true),
+          'All 4 Loot toggles must remain ON after reload: ' + JSON.stringify(persistedAfterReload));
+        // Toggle all 4 back OFF and save via main #btnSaveLoot (must not bounce back to ON!)
+        for (const tid of lootToggleIds) {
+          await realMouseClick(tid);
+        }
+        await click('#btnSaveLoot');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'Main #btnSaveLoot persists dirty dedicated loot toggles');
+        const allOffAfterMainSave = await js(`(${JSON.stringify(lootToggleIds)}).every(sel => document.querySelector(sel)?.checked === false)`);
+        assert.equal(allOffAfterMainSave, true, 'All 4 Loot toggles must persist cleanly via #btnSaveLoot without snapping back');
 
         await setVal('#lGQty', '20', 'input');
         const lrowOverOn = await js(`(() => {
@@ -1637,6 +1731,19 @@ async function main() {
         await click('#groupCampaign .view-btn[data-open="campaign"]');
         await until(`!document.querySelector('#panelCampaign').classList.contains('hidden')`, 'campaign loaded');
         assert.equal(await js(`document.querySelectorAll('.bs-toast[data-tone="err"]').length`), 0, 'Campaign tab must not emit error toasts');
+        // Wave 3: Auto-Level Gems controls (CWDT guard, delay, server default caps) + 0 EN Cyrillic + optional screenshot
+        await until(`!!document.querySelector('#qolAutoLevelProtectCwdt') && !!document.querySelector('#qolAutoLevelDelay') && !!document.querySelector('#qolGemCapName') && !!document.querySelector('#btnAddQolGemCap')`, 'Wave 3 Auto-Level Gems controls rendered');
+        if (lang === 'en') {
+          const qolText = await js(`document.querySelector('#qolConvenienceCard').innerText`);
+          assert.doesNotMatch(qolText, /[А-Яа-яЁё]/, 'QoL Convenience EN must contain 0 Cyrillic');
+        }
+        if (process.env.BS_WAVE3_SHOTS) {
+          fs.mkdirSync(process.env.BS_WAVE3_SHOTS, { recursive: true });
+          await js(`document.querySelector('#qolAutoLevelBox')?.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+          await wait(120);
+          const shotQol = await send('Page.captureScreenshot', { format: 'png' });
+          fs.writeFileSync(path.join(process.env.BS_WAVE3_SHOTS, `qol-${lang}-${width}.png`), Buffer.from(shotQol.data, 'base64'));
+        }
         // Verify all 4 grouped tabs keep .view-switch below #studioHeader in normal and compact density
         for (const density of ['normal', 'compact']) {
           await js(`document.querySelector(${JSON.stringify(density === 'compact' ? '#btnDensityCompact' : '#btnDensityNormal')}).click()`);
@@ -1915,6 +2022,157 @@ async function main() {
           'Vanilla unique preset clears all unique overrides and tab badge');
         useRealUniquesApi = false;
 
+        // 1y) Difficulty Overhaul (real backend catalog: 4 unified subtabs, Live Summary, Area Levels, Bosses, 26 League Mechanics)
+        useRealDifficultyApi = true;
+        try {
+          const diffShotsDir = (process.env.BS_DIFF_SHOTS || '').trim();
+          if (diffShotsDir) fs.mkdirSync(diffShotsDir, { recursive: true });
+          const saveDiffShot = async name => {
+            if (!diffShotsDir) return;
+            await js('window.scrollTo(0, 0)');
+            await wait(120);
+            const shot = await send('Page.captureScreenshot', { format: 'png' });
+            fs.writeFileSync(path.join(diffShotsDir, name), Buffer.from(shot.data, 'base64'));
+          };
+          const assertDiffClean = async label => {
+            const metrics = await js(`(() => {
+              const docOv = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+              const panel = document.querySelector('#panelDifficulty');
+              const txt = panel ? panel.innerText : '';
+              const cyr = txt.match(/[\\u0400-\\u04FF]+/g) || [];
+              return { docOv, cyrCount: cyr.length, cyrSample: cyr.slice(0, 8) };
+            })()`);
+            assert(metrics.docOv <= 1, `${label} (${lang} ${width}x${height}) horizontal overflow=${metrics.docOv}`);
+            if (lang === 'en') {
+              assert.equal(metrics.cyrCount, 0, `${label} EN must have 0 Cyrillic, got: ${metrics.cyrSample.join(', ')}`);
+            }
+          };
+
+          await click('#tabBtnDifficulty');
+          await js(`(async () => { dcBossSearchLoaded = false; dcBossSearchResults = []; await loadDifficulty('difficulty'); })()`);
+          await until(`!document.querySelector('#panelDifficulty').classList.contains('hidden') && (difficultyState?.leagueMechanicsMeta?.length === 26) && (difficultyState?.bossCatalogTotal >= 100)`, 'real difficulty catalog loaded');
+          const subKeys = await js(`[...document.querySelectorAll('#panelDifficulty .bs-subtab')].map(b => b.dataset.sub)`);
+          assert.deepEqual(subKeys, ['base', 'levels', 'bosses', 'leagues'], 'Difficulty must have exactly 4 unified subtabs');
+
+          // Subtab 1: Base & Penalties + preset + Live Summary + balanced 2-col layout
+          await click('#dcSubBtnBase');
+          await click('[data-dc-preset="hardcore15"]');
+          await wait(100);
+          const baseCheck = await js(`(() => {
+            const cols = [...document.querySelectorAll('#dcPaneBase .dc-grid-2 > .dc-col')];
+            const leftH = cols[0] ? Math.round(cols[0].getBoundingClientRect().height) : 0;
+            const rightH = cols[1] ? Math.round(cols[1].getBoundingClientRect().height) : 0;
+            const hDiff = cols.length === 2 ? Math.abs(leftH - rightH) : -1;
+            const liveCols = document.querySelectorAll('#dcLiveStrip .dc-live-col').length;
+            const liveTxt = document.querySelector('#dcLiveStrip')?.innerText || '';
+            const catRows = document.querySelectorAll('#dcCatTableBody tr').length;
+            return { leftH, rightH, hDiff, liveCols, hasMult: liveTxt.includes('×1.5'), catRows };
+          })()`);
+          console.log(`[Chrome Diff 2-col] ${lang} ${width}x${height} left=${baseCheck.leftH}px right=${baseCheck.rightH}px diff=${baseCheck.hDiff}px`);
+          assert(baseCheck.liveCols === 4 && baseCheck.hasMult && baseCheck.catRows === 7, 'Base Live Summary & 7 category rows: ' + JSON.stringify(baseCheck));
+          assert(baseCheck.hDiff >= 0 && baseCheck.hDiff <= 24, `Base 2-col layout must be balanced (hDiff=${baseCheck.hDiff}px at ${width}x${height})`);
+          await assertDiffClean('difficulty-base');
+          await saveDiffShot(`diff-base-${lang}-${width}.png`);
+
+          // Subtab 2: Area Level Rules (preset tiers + custom overlap)
+          await click('#dcSubBtnLevels');
+          await wait(80);
+          await click('[data-dc-lvl-preset="acts_1_5"]');
+          await click('[data-dc-lvl-preset="red_maps"]');
+          await click('[data-dc-lvl-preset="endgame_t17"]');
+          await click('#btnDcAddCustomLvl');
+          await js(`(() => {
+            const rows = document.querySelectorAll('#dcLvlTableBody tr');
+            const setInp = (row, sel, val) => { const el = row?.querySelector(sel); if (el) { el.value = String(val); el.dispatchEvent(new Event('input', { bubbles: true })); } };
+            setInp(rows[0], '.dc-lvl-hp', 85);
+            setInp(rows[1], '.dc-lvl-hp', 140);
+            setInp(rows[1], '.dc-lvl-dmg', 120);
+            setInp(rows[2], '.dc-lvl-hp', 180);
+            setInp(rows[2], '.dc-lvl-spd', 15);
+            setInp(rows[3], '.dc-lvl-min', 80);
+            setInp(rows[3], '.dc-lvl-max', 100);
+            setInp(rows[3], '.dc-lvl-hp', 210);
+          })()`);
+          await wait(80);
+          const lvlCheck = await js(`({
+            rows: document.querySelectorAll('#dcLvlTableBody tr').length,
+            segs: document.querySelectorAll('#dcPaneLevels .dc-lvl-seg').length,
+            overlaps: document.querySelectorAll('#dcPaneLevels .badge.warn').length,
+          })`);
+          assert(lvlCheck.rows === 4 && lvlCheck.segs === 4 && lvlCheck.overlaps >= 2, 'Area level rows, coverage track, and overlap badges: ' + JSON.stringify(lvlCheck));
+          await assertDiffClean('difficulty-levels');
+          await saveDiffShot(`diff-levels-${lang}-${width}.png`);
+
+          // Subtab 3: Specific Bosses (live search + add multi-phase bosses + mode toggle)
+          await click('#dcSubBtnBosses');
+          await until(`document.querySelectorAll('#dcBossSearchList .dc-boss-pick-row').length >= 10`, 'boss catalog search populated');
+          await js(`(() => {
+            const inp = document.getElementById('dcBossSearchInput');
+            inp.value = 'Sirus';
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          await until(`document.querySelector('[data-dc-boss-add="pinnacle:sirus"]') !== null`, 'Sirus search hit');
+          await click('[data-dc-boss-add="pinnacle:sirus"]');
+          await js(`(() => {
+            const inp = document.getElementById('dcBossSearchInput');
+            inp.value = 'Maven';
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          await until(`document.querySelector('[data-dc-boss-add="pinnacle:maven"]') !== null`, 'Maven search hit');
+          await click('[data-dc-boss-add="pinnacle:maven"]');
+          await js(`(() => {
+            const sirusCard = document.querySelector('.dc-boss-card[data-dc-boss-key="pinnacle:sirus"]');
+            const sel = sirusCard?.querySelector('.dc-boss-mode');
+            if (sel) { sel.value = 'replace_category'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+            const sHp = sirusCard?.querySelector('.dc-b-hp');
+            if (sHp) { sHp.value = '220'; sHp.dispatchEvent(new Event('input', { bubbles: true })); }
+            const mavenCard = document.querySelector('.dc-boss-card[data-dc-boss-key="pinnacle:maven"]');
+            const mHp = mavenCard?.querySelector('.dc-b-hp');
+            if (mHp) { mHp.value = '175'; mHp.dispatchEvent(new Event('input', { bubbles: true })); }
+            const inp = document.getElementById('dcBossSearchInput');
+            inp.value = '';
+            inp.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`);
+          await until(`document.querySelectorAll('#dcBossSearchList .dc-boss-pick-row').length >= 10`, 'boss catalog reset');
+          const bossCardsCount = await js(`document.querySelectorAll('#dcBossConfiguredList .dc-boss-card').length`);
+          assert.equal(bossCardsCount, 2, 'Two configured boss cards rendered');
+          await assertDiffClean('difficulty-bosses');
+          await saveDiffShot(`diff-bosses-${lang}-${width}.png`);
+
+          // Subtab 4: League Mechanics (26 confirmed mechanics, zero unconfirmed, edit & badge)
+          await click('#dcSubBtnLeagues');
+          await wait(80);
+          await js(`(() => {
+            const setLg = (key, hp, spd) => {
+              const card = document.querySelector('.dc-lg-card[data-dc-lg-key="' + key + '"]');
+              const iHp = card?.querySelector('.dc-l-hp');
+              const iSp = card?.querySelector('.dc-l-spd');
+              if (iHp) { iHp.value = String(hp); iHp.dispatchEvent(new Event('input', { bubbles: true })); }
+              if (iSp) { iSp.value = String(spd); iSp.dispatchEvent(new Event('input', { bubbles: true })); }
+            };
+            setLg('breach', 140, 10);
+            setLg('delirium', 160, 15);
+          })()`);
+          await wait(80);
+          const lgCheck = await js(`({
+            total: document.querySelectorAll('#dcLeagueCardsGrid .dc-lg-card').length,
+            modCards: document.querySelectorAll('#dcLeagueCardsGrid .dc-lg-card.is-modified').length,
+            hasRitual: !!document.querySelector('.dc-lg-card[data-dc-lg-key="ritual"]'),
+            hasShrine: !!document.querySelector('.dc-lg-card[data-dc-lg-key="shrine"]'),
+          })`);
+          assert(lgCheck.total === 26 && lgCheck.modCards === 2 && !lgCheck.hasRitual && !lgCheck.hasShrine,
+            'League mechanics grid must show exactly 26 confirmed mechanics and 2 modified: ' + JSON.stringify(lgCheck));
+          await assertDiffClean('difficulty-leagues');
+          await saveDiffShot(`diff-leagues-${lang}-${width}.png`);
+
+          // Cleanly discard test draft so unsaved bar hides before 1z
+          await click('#dcSubBtnBase');
+          await js(`loadDifficulty('difficulty')`);
+          await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'difficulty test draft discarded cleanly');
+        } finally {
+          useRealDifficultyApi = false;
+        }
+
         // 1z) F5 zero-flash check on 7075 (saved campaign/fastcampaign must never flash Gems)
         const { identifier: aFlashId } = await send('Page.addScriptToEvaluateOnNewDocument', {
           source: `if (window === top && location.hostname === 'localhost') {
@@ -1974,10 +2232,15 @@ async function main() {
           })(),
           secHeadBg: getComputedStyle(document.querySelector('.pn-sec-head')).backgroundColor,
           dotCount: document.querySelectorAll('.pn-change-dot').length,
-          diffRightGap: (() => {
+          diffLeftGap: (() => {
+            const lbl = document.querySelector('.pn-change .pn-row-lbl')?.getBoundingClientRect();
+            const d = document.querySelector('.pn-change .pn-diff')?.getBoundingClientRect();
+            return lbl && d ? Math.round(d.left - lbl.right) : 999;
+          })(),
+          diffNotRightSquished: (() => {
             const r = document.querySelector('.pn-change')?.getBoundingClientRect();
-            const d = document.querySelector('.pn-diff')?.getBoundingClientRect();
-            return r && d ? Math.round(Math.abs(r.right - d.right)) : 999;
+            const lbl = document.querySelector('.pn-change .pn-row-lbl')?.getBoundingClientRect();
+            return r && lbl ? Math.round(lbl.left - r.left) : 999;
           })(),
           segLeftBefore: document.querySelector('.pn-kind-seg')?.getBoundingClientRect().left || 0,
           hasGemRar: !!document.querySelector('.pn-entry.pn-rar-gem'),
@@ -1994,7 +2257,8 @@ async function main() {
         assert(pnMeta.tocFeedGap <= 44, 'TOC must sit tightly next to feed without 250px gap: ' + pnMeta.tocFeedGap);
         assert.equal(pnMeta.secHeadBg, 'rgba(0, 0, 0, 0)', 'Section header must not have a heavy dark box background');
         assert.equal(pnMeta.dotCount, 0, 'Change rows must not render duplicate colored dots');
-        assert(pnMeta.diffRightGap <= 2, 'Diff block must align to right edge of change row: ' + pnMeta.diffRightGap);
+        assert(pnMeta.diffNotRightSquished <= 24 && pnMeta.diffLeftGap >= 0 && pnMeta.diffLeftGap <= 40,
+          'Diff block must be left-aligned right beside its stat label (lblOffset=' + pnMeta.diffNotRightSquished + ', gap=' + pnMeta.diffLeftGap + ')');
         assert(pnMeta.hasGemRar && pnMeta.hasMechRar, 'PoE rarity classes must be applied');
         assert.deepEqual(pnMeta.iconSize, [36, 36], 'Patchnotes icon must reserve 36x36');
         assert.equal(pnMeta.dupBadges, 0, 'Entries must not duplicate Buff/Бафф badge');
@@ -2330,13 +2594,68 @@ async function main() {
         });
         await send('Page.navigate', { url: bossUrl });
         await until(bossReady, 'direct boss route');
+        // Verify Bosses UI redesign: category/quick filter chips, grouped list, zero raw tech IDs in visible subtitles, segmented Normal|Uber, expressive pool headers
+        const bossUiMeta = await js(`(() => {
+          const listEl = document.querySelector('#bossList');
+          const listText = listEl?.innerText || '';
+          const catChips = [...document.querySelectorAll('#bossCatChips .boss-chip')];
+          const quickChips = [...document.querySelectorAll('#bossQuickChips .boss-chip')];
+          const groupHeads = [...document.querySelectorAll('#bossList .boss-group-head')];
+          const rows = [...document.querySelectorAll('#bossList button.boss-row')];
+          const trialmasters = rows.filter(r => r.querySelector('.boss-row-name')?.textContent.trim() === 'The Trialmaster')
+            .map(r => r.querySelector('.boss-row-sub')?.textContent.trim() || '');
+          const poolHeads = [...document.querySelectorAll('#bossEditor tr.boss-pool-head')];
+          const poolSummaries = [...document.querySelectorAll('#bossEditor .boss-pool-summary')].map(e => e.textContent.trim());
+          const poolTypes = [...document.querySelectorAll('#bossEditor .boss-pool-type')].map(e => e.textContent.trim());
+          const segBtns = [...document.querySelectorAll('#bossEditor .boss-mode-seg .boss-mode-btn')];
+          const rawLeak = /ElderGuardian\\d|DoomBoss_|VoodooKingBoss|FragmentOfIgnorance__|TrialMasterBossStandalone|SynthesisSoulstealerGuardian|AtlasExile\\d/.test(listText);
+          const allHaveTitle = rows.length > 50 && rows.every(r => (r.getAttribute('title') || '').includes('/'));
+          return {
+            catCount: catChips.length,
+            quickCount: quickChips.length,
+            groupCount: groupHeads.length,
+            rowCount: rows.length,
+            rawLeak,
+            allHaveTitle,
+            trialmastersDistinct: trialmasters.length === 2 && trialmasters[0] !== trialmasters[1] && trialmasters.every(Boolean),
+            segCount: segBtns.length,
+            normalActive: Boolean(document.querySelector('#bossEditor .boss-mode-btn[data-mode="0"].is-active')),
+            poolHeadCount: poolHeads.length,
+            poolSummariesOk: poolSummaries.length === poolHeads.length && poolSummaries.every(Boolean),
+            poolTypesOk: poolTypes.length === poolHeads.length && poolTypes.every(Boolean)
+          };
+        })()`);
+        assert(bossUiMeta.catCount >= 4 && bossUiMeta.quickCount === 2 && bossUiMeta.groupCount >= 3 && !bossUiMeta.rawLeak && bossUiMeta.allHaveTitle && bossUiMeta.trialmastersDistinct && bossUiMeta.segCount === 2 && bossUiMeta.normalActive && bossUiMeta.poolHeadCount >= 2 && bossUiMeta.poolSummariesOk && bossUiMeta.poolTypesOk,
+          'Bosses UI must show category/quick filters, grouped rows, zero raw tech IDs, distinct Trialmaster labels, Normal|Uber seg, and pool headers: ' + JSON.stringify(bossUiMeta));
+        if (lootBossShotsDir) {
+          await js(`window.scrollTo(0, 0)`);
+          await wait(120);
+          await saveLootBossShot(`loot-bosses-shaper-normal-${lang}-${width}.png`);
+        }
+        // Test category filter chips & Has Uber quick filter
+        await click('#bossCatChips [data-boss-cat="pinnacle"]');
+        const pinnacleCount = await js(`document.querySelectorAll('#bossList button.boss-row').length`);
+        assert(pinnacleCount > 0 && pinnacleCount < bossUiMeta.rowCount, 'Pinnacle category filter must narrow list: ' + pinnacleCount);
+        await click('#bossQuickChips [data-boss-quick="uber"]');
+        const pinnacleUberCount = await js(`document.querySelectorAll('#bossList button.boss-row').length`);
+        assert(pinnacleUberCount > 0 && pinnacleUberCount <= pinnacleCount, 'Has Uber filter must narrow Pinnacle list: ' + pinnacleUberCount);
+        await click('#bossQuickChips [data-boss-quick="uber"]');
+        await click('#bossCatChips [data-boss-cat="all"]');
+        await until(`document.querySelectorAll('#bossList button.boss-row').length === ${bossUiMeta.rowCount}`, 'boss list restored after filter chips');
+
         await setVal('#bossSearch', 'TheShaperBoss');
         await until("document.querySelector('#bossList button')?.innerText.includes('The Shaper')");
         await click('#bossList button');
+        await setVal('#bossSearch', '');
+        await until(`document.querySelectorAll('#bossList .boss-group-head').length >= 3`, 'boss groups visible after clearing search');
         for (const density of ['Normal', 'Compact']) {
           await click('#btnDensity' + density);
           await click('#bossEditor [data-mode="1"]');
-          await until("document.querySelector('#bossEditor [data-target] option[value=\"Starforge\"]')");
+          await until("document.querySelector('#bossEditor [data-target] option[value=\"Starforge\"]') && document.querySelector('#bossEditor.is-uber-mode') && document.querySelector('#bossEditor .boss-mode-btn[data-mode=\"1\"].is-active')");
+          if (density === 'Normal' && lootBossShotsDir) {
+            await wait(120);
+            await saveLootBossShot(`loot-bosses-shaper-uber-${lang}-${width}.png`);
+          }
           await click('#bossEditor [data-mode="0"]');
           await until(bossReady);
           assert(await js("document.documentElement.scrollWidth <= innerWidth + 1 && document.querySelector('#bossEditor').clientHeight > 150"), 'Boss layout ' + density);

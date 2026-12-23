@@ -2,6 +2,9 @@
 const I18N = {
   ru: {
     tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Админка', tabLabOrb: 'Сфера Лабиринта', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Дикий лес и чармы', tabCadiro: 'Кадиро и Fated-уники', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Экономика', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'Кампания',
+    clientTooltipNotice: 'Изменения применяются сервером, но клиент игры всегда показывает исходные описания. Актуальные значения и патчноут игроки видят на Гостевом портале (:7076).',
+    clientTooltipHide: 'Свернуть',
+    clientTooltipShow: 'О подсказках в игре (:7076)',
     gemEditorTab: 'Редактор гемов', lootWeightsTab: 'Веса и дроп', tabLootGenerator: 'Генератор лута', lootFilterTab: 'Фильтр лута',
     campaignGeneralTab: 'Общие настройки', tabSkipCampaign: 'Пропуск кампании', tabFastCampaign: 'Ускоренная кампания', tabChallenges: 'Ладдер и достижения', tabAccess: 'Доступ и сервер',
     gemsPageTitle: 'Редактор камней умений и поддержки', gemsPageSub: 'Изменения применяются на лету без перезапуска сервера. В игре: /bs_gem <имя> [ур] [кач].',
@@ -19,20 +22,45 @@ const I18N = {
     gemListEmpty: 'Ничего не найдено по текущим фильтрам.',
     gemListCount: (shown, total) => shown < total ? `Показано ${shown} из ${total} (уточните поиск)` : `Найдено: ${total}`,
     bonusLvlPh: '+Ур', bonusQualPh: '+Кач%',
-    customStatKeyPh: 'stat_id (напр. number_of_additional_projectiles)',
+    customStatKeyPh: 'Поиск характеристики (напр. Numb, снаряды, перезарядка, мана)...',
     clearStatTitle: 'Убрать переопределение',
     empty: 'Выберите гем в списке слева. Здесь можно изменить его параметры и сравнить значения по уровням.',
     modified: 'Изменён', vanilla: 'Оригинал',
-    dmgPct: 'Общий урон (%)', hlpDmgPct: 'Добавляет active_skill_damage_+%_final (0 = без изменений)',
+    gemCoreSec: 'Основные параметры и стоимость',
+    gemInspectLvl: lvl => `База на ур. ${lvl}`,
+    gemQualitySec: 'Качество гема (эффект за 1% / 20%)',
+    gemQualityHint: 'Отображаются родные бонусы качества этого камня',
+    gemQualityNone: 'У этого камня нет отдельных бонусов качества.',
+    gemQualityPer1: 'За 1%', gemQualityAt20: 'При 20%', gemQualityScaled: 'Итого при 20%',
+    gemQualEffectPct: 'Масштаб эффекта качества (%)',
+    hlpGemQualEffectPct: '0 = база, +100 = удваивает бонус качества (работает для активных и саппортов)',
+    gemCostMult: 'Множитель маны поддержки (%)',
+    hlpGemCostMult: 'Пусто = ваниль. Например, 100 = ×1.0, 250 = ×2.5 (влияет на ману, жизнь, ЭЩ и резервацию)',
+    gemManaCostPct: 'Изменение затрат маны (%)',
+    hlpGemManaCostPct: 'Отрицательное снижает стоимость (напр. −50 = вдвое дешевле), 0 = без изменений',
+    gemCooldown: 'Базовый кулдаун (мс) и перезарядка (%)',
+    hlpGemCooldown: 'Слева: свой базовый кулдаун в мс (пусто = ваниль); справа: скорость перезарядки (%)',
+    gemCooldownMsPh: 'мс (ваниль)', gemCooldownSpdPh: '+% КД',
+    gemCastCrit: 'Время каста (мс) и базовый крит (+%)',
+    hlpGemCastCrit: 'Слева: базовое время сотворения чар (пусто = ваниль); справа: доп. % базового шанса крита',
+    gemCastMsPh: 'мс (ваниль)', gemCritPh: '+% крит',
+    gemSupportModsTitle: 'Ключевые модификаторы поддержки (урон и триггеры)',
+    gemSpecMana: 'Манакост', gemSpecLife: 'Затраты ХП', gemSpecEs: 'Затраты ЭЩ', gemSpecRage: 'Свирепость',
+    gemSpecReserve: 'Резервация', gemSpecCostMult: 'Множ. маны', gemSpecCooldown: 'Кулдаун',
+    gemSpecUses: 'Зарядов', gemSpecCast: 'Время каста', gemSpecCrit: 'Баз. крит',
+    gemSpecDmgEff: 'Эфф. урона', gemSpecBaseMult: 'Баз. множ.', gemSpecAtkSpd: 'Скор. атаки',
+    gemStatAcEmpty: 'Подходящих характеристик не найдено',
+    gemStatAcGemTag: 'Гем',
+    dmgPct: 'Общий урон (%)', hlpDmgPct: 'Добавляет множитель урона умения (0 = без изменений)',
     dmgPerLvl: 'Прирост урона за уровень (%)', hlpDmgPerLvl: 'Доп. % урона за каждый уровень выше 1-го',
-    speedPct: 'Скорость атаки / каста (%)', hlpSpeedPct: 'attack_and_cast_speed_+% — при сильных правках возможен рассинхрон анимации клиента',
+    speedPct: 'Скорость атаки / каста (%)', hlpSpeedPct: 'Скорость атаки и сотворения — при сильных правках возможен рассинхрон анимации',
     aoe: 'Плоский радиус (+N) и AoE (%)', hlpAoe: 'Слева: +N к базовому радиусу; справа: % области действия',
     effectPct: 'Сила поддержки, ауры или проклятия (%)', hlpEffectPct: 'Масштабирует числовые параметры поддержки и силу аур и проклятий.',
     bonusLvlQual: 'Бонус уровня (+N) и качества (+%)', hlpBonusLvlQual: 'Для саппортов: +ур/+кач поддерживаемых гемов; для активных: дельта статов',
     apply: 'Применить', resetGem: 'Сбросить гем в оригинал', copyPatch: 'Скопировать патчноут',
     previewTitle: 'Предпросмотр «Было → Стало»', noChanges: 'Без изменений (ваниль)',
-    exactStats: 'Точные характеристики гема', addStat: 'Добавить стат',
-    thStatKey: 'Ключ характеристики', thStatBase: 'База', thStatOverride: 'Переопределение',
+    exactStats: 'Точные характеристики и статы поддержки', addStat: 'Добавить стат',
+    thStatKey: 'Характеристика', thStatBase: 'База', thStatOverride: 'Переопределение',
     awkSources: 'Шансы выпадения пробуждённых камней (%)', saveAwk: 'Сохранить настройки',
     awkMaster: 'Выпадение пробуждённых камней',
     atlas10: 'Приглашение Мейвен на 10 боссов', hlpAtlas10: 'Только финальное приглашение Атласа, без сюжетных боёв.',
@@ -180,8 +208,10 @@ const I18N = {
     lVaalQty: 'Сосуды Ваал', lVaalQtyHlp: 'Финальные сундуки в побочных зонах Ваал',
     lCatGlobalTitle: 'Глобальные множители добычи',
     lCatGlobalHlp: 'Общие множители для убийств монстров перемножаются с множителями профилей.',
-    lCatKindsTitle: 'Соотношение категорий предметов',
-    lCatKindsHlp: 'Меняет, как часто среди добычи выпадают валюта, камни, флаконы, экипировка, гадальные карты и скарабы.',
+    lCatKindsTitle: 'Соотношение весов пула',
+    lCatKindsHlp: 'Перераспределяет доли внутри базового пула 40/4/8/48; используйте независимые множители справа, если не хотите менять пропорции.',
+    lCatIndepTitle: 'Независимые множители категорий',
+    lCatIndepHlp: 'Усиливают или урезают дроп только выбранной категории (0–10×), не влияя на остальной лут.',
     lTiersTitle: 'Быстрые множители по редким тирам',
     lTiersHlp: 'Ускоряют настройку редких предметов без ручного перебора. Слева — порог базового веса (≤), справа — множитель (1.0 = без изменений).',
     lTierRareCurr: 'Редкая валюта',
@@ -221,7 +251,10 @@ const I18N = {
     lToastSaved: 'Настройки лута сохранены и применены!', lToastReset: 'Все настройки лута сброшены в ваниль.',
     lToastGlobalApplied: 'Глобальный вес применён ко всем источникам уника!',
     lGQty: 'Количество предметов (IIQ)', lGRar: 'Редкость предметов (IIR)', lGGold: 'Золото', lGMaps: 'Шанс выпадения карт',
-    lKCurr: 'Валюта', lKGems: 'Камни умений', lKFlasks: 'Флаконы', lKEquip: 'Экипировка', lKCards: 'Гадальные карты', lKScarabs: 'Скарабы',
+    lGAreaIiq: 'Бонус IIQ области (%)', lGAreaIir: 'Бонус IIR области (%)',
+    lKCurr: 'Валюта', lKGems: 'Камни умений', lKFlasks: 'Флаконы', lKEquip: 'Экипировка', lKCards: 'Гадальные карты', lKScarabs: 'Скарабеи',
+    lIndCurr: 'Валюта', lIndUniq: 'Уникальные предметы', lIndGems: 'Камни умений', lIndFlasks: 'Флаконы', lIndEquip: 'Экипировка (без уников)', lIndCards: 'Гадальные карты', lIndScarabs: 'Скарабеи',
+    lKFRec: 'Флаконы здоровья/маны', lKFUtil: 'Вспомогательные флаконы', lKFTinc: 'Настойки',
     lStatusVanilla: 'Ваниль', lStatusOff: 'Выкл.', lStatusActive: 'Активно', lStatusActiveN: n => `Активно (${n})`,
     pmNormal: 'Обычные', pmMagic: 'Магические', pmRare: 'Редкие', pmUnique: 'Уникальные',
     pmMapBoss: 'Босс карты', pmPinnacle: 'Вершинный босс', pmUber: 'Убер-босс (85+)',
@@ -322,6 +355,9 @@ const I18N = {
   },
   en: {
     tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Admin', tabLabOrb: 'Labyrinth Enchant Orb', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Wildwood & Charms', tabCadiro: 'Cadiro & Fated', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Economy', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'Campaign',
+    clientTooltipNotice: 'Changes are applied server-side; the game client always displays original tooltips. Use the Guest Portal (:7076) to view live changes and patch notes.',
+    clientTooltipHide: 'Hide',
+    clientTooltipShow: 'About in-game tooltips (:7076)',
     gemEditorTab: 'Gem Editor', lootWeightsTab: 'Weights & Drops', tabLootGenerator: 'Loot Generator', lootFilterTab: 'Loot Filter',
     campaignGeneralTab: 'General Settings', tabSkipCampaign: 'Skip Campaign', tabFastCampaign: 'Fast Campaign', tabChallenges: 'Ladder & Achievements', tabAccess: 'Access & Server',
     gemsPageTitle: 'Skill & Support Gem Editor', gemsPageSub: 'Changes apply live without restarting the server. In-game: /bs_gem <name> [lvl] [qual].',
@@ -339,20 +375,45 @@ const I18N = {
     gemListEmpty: 'No gems match the current filters.',
     gemListCount: (shown, total) => shown < total ? `Showing ${shown} of ${total} (refine search)` : `Showing: ${total}`,
     bonusLvlPh: '+Lvl', bonusQualPh: '+Qual%',
-    customStatKeyPh: 'stat_id (e.g. number_of_additional_projectiles)',
+    customStatKeyPh: 'Search stat (e.g. Numb, projectiles, cooldown, mana)...',
     clearStatTitle: 'Clear override',
     empty: 'Choose a gem on the left to edit its stats and compare levels.',
     modified: 'Modified', vanilla: 'Vanilla',
-    dmgPct: 'General Damage (%)', hlpDmgPct: 'Adds active_skill_damage_+%_final (0 = unchanged)',
+    gemCoreSec: 'Core Parameters & Costs',
+    gemInspectLvl: lvl => `Baseline at lvl ${lvl}`,
+    gemQualitySec: 'Gem Quality (effect per 1% / 20%)',
+    gemQualityHint: 'Native quality bonuses of this gem',
+    gemQualityNone: 'This gem has no native quality bonuses.',
+    gemQualityPer1: 'Per 1%', gemQualityAt20: 'At 20%', gemQualityScaled: 'Final at 20%',
+    gemQualEffectPct: 'Quality Effect Scale (%)',
+    hlpGemQualEffectPct: '0 = baseline, +100 = doubles quality bonus (works on active & support gems)',
+    gemCostMult: 'Support Cost Multiplier (%)',
+    hlpGemCostMult: 'Empty = vanilla. Example: 100 = ×1.0, 250 = ×2.5 (applies to mana, life, ES and reservation)',
+    gemManaCostPct: 'Mana Cost Change (%)',
+    hlpGemManaCostPct: 'Negative reduces cost (e.g. −50 = half cost), 0 = unchanged',
+    gemCooldown: 'Base Cooldown (ms) & Recovery (%)',
+    hlpGemCooldown: 'Left: custom base cooldown in ms (empty = vanilla); right: cooldown recovery rate (%)',
+    gemCooldownMsPh: 'ms (vanilla)', gemCooldownSpdPh: '+% CDR',
+    gemCastCrit: 'Cast Time (ms) & Base Crit (+%)',
+    hlpGemCastCrit: 'Left: base spell cast time override (empty = vanilla); right: added base crit chance (%)',
+    gemCastMsPh: 'ms (vanilla)', gemCritPh: '+% crit',
+    gemSupportModsTitle: 'Key Support Modifiers (Damage & Triggers)',
+    gemSpecMana: 'Mana cost', gemSpecLife: 'Life cost', gemSpecEs: 'ES cost', gemSpecRage: 'Rage',
+    gemSpecReserve: 'Reservation', gemSpecCostMult: 'Cost mult', gemSpecCooldown: 'Cooldown',
+    gemSpecUses: 'Uses', gemSpecCast: 'Cast time', gemSpecCrit: 'Base crit',
+    gemSpecDmgEff: 'Dmg eff.', gemSpecBaseMult: 'Base mult', gemSpecAtkSpd: 'Atk speed',
+    gemStatAcEmpty: 'No matching stats found',
+    gemStatAcGemTag: 'Gem',
+    dmgPct: 'General Damage (%)', hlpDmgPct: 'Adds a final skill damage multiplier (0 = unchanged)',
     dmgPerLvl: 'Damage Scaling per Level (%)', hlpDmgPerLvl: 'Extra % damage per level above 1',
-    speedPct: 'Attack / Cast Speed (%)', hlpSpeedPct: 'attack_and_cast_speed_+% — extreme values may cause minor client animation desync',
+    speedPct: 'Attack / Cast Speed (%)', hlpSpeedPct: 'Attack and cast speed — extreme values may cause minor animation desync',
     aoe: 'Flat Radius (+N) & AoE (%)', hlpAoe: 'Left: +N base radius; right: % area of effect',
     effectPct: 'Support / Aura / Curse Effect (%)', hlpEffectPct: 'Scales numeric support stats and adds aura/curse effect',
     bonusLvlQual: 'Bonus Level (+N) & Quality (+%)', hlpBonusLvlQual: 'Supports: +lvl/+qual to supported gems; actives: level/quality stat delta',
     apply: 'Apply', resetGem: 'Reset to Vanilla', copyPatch: 'Copy Patch Notes',
     previewTitle: 'Live Preview (Before → After)', noChanges: 'No changes (vanilla)',
-    exactStats: 'Exact Gem Stats (SkillCatalog.EffectStats)', addStat: 'Add Stat',
-    thStatKey: 'Stat (Stats.dat)', thStatBase: 'Base', thStatOverride: 'Override',
+    exactStats: 'Exact Stats & Support Modifiers', addStat: 'Add Stat',
+    thStatKey: 'Stat', thStatBase: 'Base', thStatOverride: 'Override',
     awkSources: 'Awakened Gem Drop Chances by Source (%)', saveAwk: 'Save Awakened Settings',
     awkMaster: 'Awakened gem drops',
     atlas10: '10-Boss Maven Invitation (Atlas5)', hlpAtlas10: '10-boss Atlas invitation only (excludes story Atlas1..4)',
@@ -500,8 +561,10 @@ const I18N = {
     lVaalQty: 'Vaal Vessels', lVaalQtyHlp: 'Vaal side area final vessels',
     lCatGlobalTitle: 'Global Kill Multipliers',
     lCatGlobalHlp: 'Base multiplier applied to all monster kills before difficulty profiles.',
-    lCatKindsTitle: 'Item Category Balance',
-    lCatKindsHlp: 'Controls relative drop shares for Currency, Skill Gems, Flasks, Equipment, Divination Cards & Scarabs.',
+    lCatKindsTitle: 'Pool Weight Ratio',
+    lCatKindsHlp: 'Redistributes shares inside the base 40/4/8/48 pool; use independent multipliers on the right to keep proportions unchanged.',
+    lCatIndepTitle: 'Independent Category Multipliers',
+    lCatIndepHlp: 'Boost or trim drops of only the chosen category (0–10×) without affecting other loot.',
     lTiersTitle: 'Quick Rare Tier Multipliers',
     lTiersHlp: 'Boost rare tiers without editing hundreds of items. Left: base weight threshold (≤), right: multiplier (1.0 = off).',
     lTierRareCurr: 'Rare Currency',
@@ -541,7 +604,10 @@ const I18N = {
     lToastSaved: 'Loot settings saved & applied live!', lToastReset: 'All loot settings reset to vanilla.',
     lToastGlobalApplied: 'Global weight applied to all sources for this unique!',
     lGQty: 'Item Quantity (IIQ)', lGRar: 'Item Rarity (IIR)', lGGold: 'Gold', lGMaps: 'Map Drop Chance',
+    lGAreaIiq: 'Area IIQ Bonus (%)', lGAreaIir: 'Area IIR Bonus (%)',
     lKCurr: 'Currency', lKGems: 'Skill Gems', lKFlasks: 'Flasks', lKEquip: 'Equipment', lKCards: 'Divination Cards', lKScarabs: 'Scarabs',
+    lIndCurr: 'Currency', lIndUniq: 'Unique Items', lIndGems: 'Skill Gems', lIndFlasks: 'Flasks', lIndEquip: 'Equipment (non-unique)', lIndCards: 'Divination Cards', lIndScarabs: 'Scarabs',
+    lKFRec: 'Recovery Flasks (Life/Mana)', lKFUtil: 'Utility Flasks', lKFTinc: 'Tinctures',
     lStatusVanilla: 'Vanilla', lStatusOff: 'Off', lStatusActive: 'Active', lStatusActiveN: n => `Active (${n})`,
     pmNormal: 'Normal', pmMagic: 'Magic', pmRare: 'Rare', pmUnique: 'Unique',
     pmMapBoss: 'Map Boss', pmPinnacle: 'Pinnacle Boss', pmUber: 'Uber Boss (85+)',
@@ -1218,8 +1284,12 @@ async function navigateToChange(item) {
     return;
   }
   if (item.tab === 'difficulty' || item.tab === 'campaign') {
+    if (item.tab === 'difficulty' && item.subtab && typeof switchDifficultySubtab === 'function') {
+      switchDifficultySubtab(item.subtab);
+      await new Promise(r => requestAnimationFrame(r));
+    }
     const host = document.querySelector('main > section:not(.hidden)');
-    const el = host?.querySelector('.field.is-modified, .modified-row, .is-modified, .card');
+    const el = host?.querySelector('.field.is-modified, .modified-row, .dc-boss-card, .dc-lvl-row.is-modified, .dc-lg-card.is-modified, .is-modified, .card');
     highlightTargetElement(el);
     return;
   }
@@ -1928,7 +1998,8 @@ function restoreAdminSubtabs(route, skipLoad = false) {
     switchLeaguesSub(val, optsFor('leagues'));
   }
   if (typeof switchDifficultySubtab === 'function') {
-    const dVal = pick(explicitFor('difficulty'), getSaved('difficulty'), s => ['monsters', 'private_league'].includes(s), 'monsters');
+    const normDiffSub = s => (s === 'monsters' || s === 'private_league') ? 'base' : s;
+    const dVal = pick(normDiffSub(explicitFor('difficulty')), normDiffSub(getSaved('difficulty')), s => ['base', 'levels', 'bosses', 'leagues'].includes(s), 'base');
     const cVal = pick(explicitFor('campaign', 'campaign'), getSaved('campaign'), s => ['campaign', 'paragon'].includes(s), 'campaign');
     switchDifficultySubtab(dVal, false);
     switchDifficultySubtab(cVal, false);
@@ -2000,7 +2071,7 @@ function computeAdminCanonicalHash() {
     if (sub === 'maps_core') sub = '';
   } else if (tab === 'difficulty') {
     sub = getSaved('difficulty') || '';
-    if (sub === 'monsters') sub = '';
+    if (sub === 'base' || sub === 'monsters' || sub === 'private_league') sub = '';
   } else if (tab === 'campaign' && view === 'campaign') {
     sub = getSaved('campaign') || '';
     if (sub === 'campaign') sub = '';
@@ -2039,6 +2110,28 @@ function activateAdminRouteAfterAuth() {
   }
 }
 
+const CLIENT_TOOLTIP_NOTICE_KEY = 'bs_client_notice_collapsed';
+const CLIENT_TOOLTIP_NOTICE_TABS = new Set(['gems', 'uniques', 'idols', 'loot', 'gamba', 'trees', 'crafting', 'leagues', 'difficulty', 'campaign']);
+
+function syncClientTooltipNotice(activeTab) {
+  const bar = $('bsClientTooltipNotice');
+  if (!bar) return;
+  const tab = activeTab || document.querySelector('#studioHeader .tab.active')?.dataset.tab || '';
+  const visible = CLIENT_TOOLTIP_NOTICE_TABS.has(tab);
+  bar.classList.toggle('hidden', !visible);
+  if (!visible) return;
+  const collapsed = typeof bsStorage !== 'undefined' && bsStorage.get(CLIENT_TOOLTIP_NOTICE_KEY) === '1';
+  bar.classList.toggle('is-collapsed', collapsed);
+  const t = T();
+  const txt = $('bsClientTooltipNoticeText');
+  const btn = $('btnToggleClientTooltipNotice');
+  if (txt) txt.textContent = t.clientTooltipNotice;
+  if (btn) {
+    btn.textContent = collapsed ? t.clientTooltipShow : t.clientTooltipHide;
+    btn.setAttribute('aria-expanded', String(!collapsed));
+  }
+}
+
 function switchTab(tab, requestedView, opts = {}) {
   closeAllPresetPopovers();
   const previous = studioNav.currentView();
@@ -2049,6 +2142,7 @@ function switchTab(tab, requestedView, opts = {}) {
   if (previous && !samePage) studioNav.positions.set(previous, window.scrollY);
   document.querySelectorAll('#studioHeader .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   pages.forEach(p => p.classList.toggle('hidden', p !== page));
+  syncClientTooltipNotice(tab);
   const validRequested = requestedView && page.querySelector(`[data-view="${CSS.escape(requestedView)}"]`) ? requestedView : '';
   const view = validRequested || page.querySelector('.view-btn.active')?.dataset.open || tab;
   page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === view));
@@ -2216,6 +2310,7 @@ function applyLang() {
   if (typeof localizeUiPolish === 'function') localizeUiPolish();
   $('btnCopyPatchHdr').textContent = t.copyPatch;
   $('btnLeagueProfiles').textContent = t.pLeagueBtn;
+  syncClientTooltipNotice();
   refreshStudioChanges();
   ['gems', 'uniques', 'idols', 'affliction', 'cadiro', 'loot', 'exciting', 'gamba', 'cosmetics', 'crafting', 'leagues', 'difficulty', 'campaign', 'skipcampaign', 'fastcampaign', 'challenges', 'ladder'].forEach(renderPresetBarForScope);
   applyLangGems();
@@ -2262,6 +2357,13 @@ function initApp() {
     };
     $('btnCopyPatchHdr').onclick = copyPatchNotes;
     $('hdrModified').onclick = toggleChangeNavigator;
+    if ($('btnToggleClientTooltipNotice')) {
+      $('btnToggleClientTooltipNotice').onclick = () => {
+        const next = !(typeof bsStorage !== 'undefined' && bsStorage.get(CLIENT_TOOLTIP_NOTICE_KEY) === '1');
+        if (typeof bsStorage !== 'undefined') bsStorage.set(CLIENT_TOOLTIP_NOTICE_KEY, next ? '1' : '0');
+        syncClientTooltipNotice();
+      };
+    }
     document.addEventListener('click', e => {
       const wrap = $('hdrModified').closest('.bs-chg-wrap');
       if (wrap && !wrap.contains(e.target) && !$('changeNavPopover').classList.contains('hidden')) closeChangeNavigator();

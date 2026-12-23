@@ -63,13 +63,22 @@ public sealed record GlobalLootMultipliers
     public double Rarity { get; init; } = 1.0;
     public double Gold { get; init; } = 1.0;
     public double Maps { get; init; } = 1.0;
+    /// <summary>Independent multiplier on currency drop count via DropWeights.CurrencyMore (1.0 = vanilla).</summary>
+    public double CurrencyMore { get; init; } = 1.0;
+    /// <summary>Flat bonus to Area IIQ% via GameHooks.AreaQuantityRarity (0 = vanilla; applies to monsters, chests, strongboxes, gold &amp; maps).</summary>
+    public int AreaIiqBonusPct { get; init; } = 0;
+    /// <summary>Flat bonus to Area IIR% via GameHooks.AreaQuantityRarity (0 = vanilla; applies to monsters, chests &amp; strongboxes).</summary>
+    public int AreaIirBonusPct { get; init; } = 0;
 
     [JsonIgnore]
     public bool IsDefault =>
         Math.Abs(Quantity - 1.0) < 1e-6
         && Math.Abs(Rarity - 1.0) < 1e-6
         && Math.Abs(Gold - 1.0) < 1e-6
-        && Math.Abs(Maps - 1.0) < 1e-6;
+        && Math.Abs(Maps - 1.0) < 1e-6
+        && Math.Abs(CurrencyMore - 1.0) < 1e-6
+        && AreaIiqBonusPct == 0
+        && AreaIirBonusPct == 0;
 }
 
 public sealed record CategoryLootWeights
@@ -80,6 +89,18 @@ public sealed record CategoryLootWeights
     public double Equipment { get; init; } = 1.0;
     public double Cards { get; init; } = 1.0;
     public double Scarabs { get; init; } = 1.0;
+    /// <summary>Post-roll keep rate for Recovery flasks (Life/Mana/Hybrid, 0..1; 1.0 = vanilla).</summary>
+    public double RecoveryFlasks { get; init; } = 1.0;
+    /// <summary>Post-roll keep rate for Utility flasks (0..1; 1.0 = vanilla).</summary>
+    public double UtilityFlasks { get; init; } = 1.0;
+    /// <summary>Post-roll keep rate for Tinctures (0..1; 1.0 = vanilla).</summary>
+    public double Tinctures { get; init; } = 1.0;
+
+    [JsonIgnore]
+    public bool HasFlaskSubFilter =>
+        RecoveryFlasks < 1.0 - 1e-6
+        || UtilityFlasks < 1.0 - 1e-6
+        || Tinctures < 1.0 - 1e-6;
 
     [JsonIgnore]
     public bool IsDefault =>
@@ -88,7 +109,51 @@ public sealed record CategoryLootWeights
         && Math.Abs(Flasks - 1.0) < 1e-6
         && Math.Abs(Equipment - 1.0) < 1e-6
         && Math.Abs(Cards - 1.0) < 1e-6
+        && Math.Abs(Scarabs - 1.0) < 1e-6
+        && !HasFlaskSubFilter;
+}
+
+/// <summary>Independent drop-count multipliers (0..10, 1.0 = vanilla) per category without shifting other categories.</summary>
+public sealed record IndependentLootMultipliers
+{
+    public double Currency { get; init; } = 1.0;
+    public double Uniques { get; init; } = 1.0;
+    public double Gems { get; init; } = 1.0;
+    public double Flasks { get; init; } = 1.0;
+    public double Equipment { get; init; } = 1.0;
+    public double DivinationCards { get; init; } = 1.0;
+    public double Scarabs { get; init; } = 1.0;
+
+    [JsonIgnore]
+    public bool HasNonCurrencyPostRollScaling =>
+        Math.Abs(Uniques - 1.0) > 1e-6
+        || Math.Abs(Gems - 1.0) > 1e-6
+        || Math.Abs(Flasks - 1.0) > 1e-6
+        || Math.Abs(Equipment - 1.0) > 1e-6;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        Math.Abs(Currency - 1.0) < 1e-6
+        && Math.Abs(Uniques - 1.0) < 1e-6
+        && Math.Abs(Gems - 1.0) < 1e-6
+        && Math.Abs(Flasks - 1.0) < 1e-6
+        && Math.Abs(Equipment - 1.0) < 1e-6
+        && Math.Abs(DivinationCards - 1.0) < 1e-6
         && Math.Abs(Scarabs - 1.0) < 1e-6;
+}
+
+/// <summary>Optional IIR-driven tier upgrades via ItemDrops.TierPicksHook (0 = vanilla disabled; picks = 1 + max(0, rarityFactor - 1) * strength).</summary>
+public sealed record IirTierPicksConfig
+{
+    public double CurrencyStrength { get; init; } = 0.0;
+    public double CardStrength { get; init; } = 0.0;
+    public double UniqueStrength { get; init; } = 0.0;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        CurrencyStrength <= 1e-6
+        && CardStrength <= 1e-6
+        && UniqueStrength <= 1e-6;
 }
 
 public sealed record TierBoostRule(double MaxBaseWeight, double Multiplier = 1.0)
@@ -144,10 +209,13 @@ public sealed record LootBalanceConfig
 
     public GlobalLootMultipliers Global { get; init; } = new();
     public CategoryLootWeights Categories { get; init; } = new();
+    public IndependentLootMultipliers IndependentMultipliers { get; init; } = new();
     public Dictionary<string, MonsterLootProfile> MonsterProfiles { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public RareAffixScalingConfig RareAffixScaling { get; init; } = new();
     public ChestLootConfig Chests { get; init; } = new();
     public TierBoostConfig TierBoosts { get; init; } = new();
+    /// <summary>Optional IIR-driven tier picks via ItemDrops.TierPicksHook (all 0 = vanilla off).</summary>
+    public IirTierPicksConfig TierPicks { get; init; } = new();
     /// <summary>Per-item weight multiplier for Currency, Divination Cards and Scarabs (BaseItemTypes.Id -> factor in [0, 1_000_000]).</summary>
     public Dictionary<string, double> ItemWeights { get; init; } = new(StringComparer.Ordinal);
     /// <summary>Per-unique weight multipliers by UniqueCatalogBridge.MakeKey(name, baseTypeId).</summary>
@@ -164,10 +232,12 @@ public sealed record LootBalanceConfig
     public bool IsEmpty =>
         (Global is null || Global.IsDefault)
         && (Categories is null || Categories.IsDefault)
+        && (IndependentMultipliers is null || IndependentMultipliers.IsDefault)
         && (MonsterProfiles is null || MonsterProfiles.Count == 0)
         && (RareAffixScaling is null || RareAffixScaling.IsDefault)
         && (Chests is null || Chests.IsDefault)
         && (TierBoosts is null || TierBoosts.IsDefault)
+        && (TierPicks is null || TierPicks.IsDefault)
         && (ItemWeights is null || ItemWeights.Count == 0)
         && (BossTables is null || BossTables.Count == 0)
         && (UniqueWeights is null || UniqueWeights.Count == 0)

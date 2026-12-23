@@ -32,6 +32,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     LadderService? _ladderService;
     SkipCampaignService? _skipCampaign;
     AutoLevelGemsEngine? _autoLevelGems;
+    Act4SoftlockFixEngine? _act4SoftlockFix;
     ConvenienceService? _convenience;
     ChatHubService? _chatHub;
     DropFeedService? _dropFeed;
@@ -84,7 +85,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_idolSystem);
         _idolSystem.Register(id);
 
-        _lootHooks = new LootBalanceHooks(state, lootCatalog, uniqueCatalog, mod.Log);
+        _settingsCoordinator = new SystemSettingsCoordinator(mod.Log);
+        mod.Lifetime.Own(_settingsCoordinator);
+
+        _lootHooks = new LootBalanceHooks(state, lootCatalog, uniqueCatalog, mod.Log, _settingsCoordinator);
         mod.Lifetime.Own(_lootHooks);
 
         _fullStackDrops = new FullStackDropsEngine(state, mod.Log);
@@ -133,9 +137,6 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _synthEngine = new SynthesisEngine(state, _modBridge, mod.Log);
         mod.Lifetime.Own(_synthEngine);
 
-        _settingsCoordinator = new SystemSettingsCoordinator(mod.Log);
-        mod.Lifetime.Own(_settingsCoordinator);
-
         _leaguesEngine = new LeagueMechanicsEngine(state, _settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_leaguesEngine);
         _leaguesEngine.Register(id);
@@ -183,9 +184,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _skipCampaign = new SkipCampaignService(state, uniqueCatalog, _campaignEngine, mod.Log);
         mod.Lifetime.Own(_skipCampaign);
         _skipCampaign.Register(id);
-        _autoLevelGems = new AutoLevelGemsEngine(state, mod.Log);
+        _autoLevelGems = new AutoLevelGemsEngine(state, mod.Log, gemCatalog: catalog);
         mod.Lifetime.Own(_autoLevelGems);
         _autoLevelGems.Register(id);
+        _act4SoftlockFix = new Act4SoftlockFixEngine(state, mod.Log);
+        mod.Lifetime.Own(_act4SoftlockFix);
+        _act4SoftlockFix.Register(id);
         _convenience = new ConvenienceService(state, mod.Log, _autoLevelGems);
         mod.Lifetime.Own(_convenience);
         _convenience.Register(id, access);
@@ -591,11 +595,17 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                                 : "";
                             await who.Tell($"{c.Name} ({c.Kind}){petTag}: {src}{(owned ? ", owned" : "")}");
                         }
+                        var coreHideoutRows = cosmeticsDrops.ReadCoreUnlockedHideoutRows(account);
                         foreach (var h in hh)
                         {
                             bool owned;
-                            lock (save) owned = save.Hideouts.Contains(h.Row);
-                            string src = d.Enabled && cosmeticsDrops.Locked(h, d) ? cosmeticsDrops.SourceById(cosmeticsDrops.ResolveSource(h.Source, d))?.Label ?? "random/box" : "always owned";
+                            lock (save) owned = cosmeticsDrops.IsHideoutOwnedLocked(account, h, save, d, coreHideoutRows);
+                            bool free = cosmeticsDrops.IsHideoutFree(h, d);
+                            string src = !d.Enabled && cosmeticsDrops.IsMtxHideoutRow(h.Row) || free
+                                ? "always owned"
+                                : cosmeticsDrops.Locked(h, d)
+                                    ? cosmeticsDrops.SourceById(cosmeticsDrops.ResolveSource(h.Source, d))?.Label ?? "random/box"
+                                    : "in-game discovery";
                             await who.Tell($"{h.Name} (Hideout): {src}{(owned ? ", owned" : "")}");
                         }
                         return;

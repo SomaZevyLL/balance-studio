@@ -200,8 +200,16 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
 }
 .tree-report strong { color: var(--accent-hi); }
 .tree-report p { color: var(--text); margin: 8px 0 0; }
-.tree-tip { pointer-events: none; z-index: 1; padding: 12px; max-width: min(360px, 90%); white-space: pre-line; overflow-wrap: anywhere; line-height: 1.5; }
-.tree-tip::first-line { color: var(--accent-hi); font-weight: 700; }
+.tree-tip { pointer-events: none; z-index: 1; padding: 12px; max-width: min(360px, 90%); overflow-wrap: anywhere; line-height: 1.45; }
+.tree-tip-title { color: var(--accent-hi); font-weight: 700; margin-bottom: 2px; }
+.tree-tip-meta { color: var(--muted); font-size: 11.5px; margin-bottom: 6px; }
+.tree-tip-status.is-mod { color: var(--ok-hi); font-weight: 600; }
+.tree-tip-status.is-zero { color: var(--danger-hi); font-weight: 600; }
+.tree-tip-stat { color: var(--text); font-size: 12.5px; }
+.tree-tip-stat.tree-tip-delta { color: var(--ok-hi); }
+.tree-tip-stat.tree-tip-removed { color: var(--danger-hi); text-decoration: line-through; opacity: .82; }
+.tree-tip-more { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+.tree-draft-note { margin-top: 10px; padding: 6px 8px; border-radius: var(--r-md); border: 1px solid var(--accent-border); background: var(--accent-soft); color: var(--accent-hi); font-size: 12px; }
 .tree-message { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 14px; }
 .tree-side { min-height: 0; overflow-y: auto; padding: 16px; line-height: 1.5; overflow-wrap: anywhere; scrollbar-gutter: stable; }
 .tree-side h3 { margin: 4px 0 10px; font-size: 18px; color: var(--accent-hi); }

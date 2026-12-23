@@ -59,11 +59,131 @@ public sealed record MonsterDensityConfig
         && MapRarePackChancePct is null;
 }
 
+/// <summary>
+/// Player-side difficulty penalties (formerly under Private League; synced with C character sheet).
+/// </summary>
+public sealed record PlayerPenaltyConfig
+{
+    public int AllEleResPenaltyPct { get; init; } = 0;
+    public int ChaosResPenaltyPct { get; init; } = 0;
+    public int DamageTakenPlusPct { get; init; } = 0;
+    public int RecoveryRateMinusPct { get; init; } = 0;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        AllEleResPenaltyPct == 0
+        && ChaosResPenaltyPct == 0
+        && DamageTakenPlusPct == 0
+        && RecoveryRateMinusPct == 0;
+}
+
+/// <summary>
+/// Ordered area-level range rule (1..100). On overlapping ranges, the first active (non-default)
+/// matching rule from top to bottom applies.
+/// </summary>
+public sealed record AreaLevelDifficultyRule
+{
+    public string Id { get; init; } = "";
+    public string Label { get; init; } = "";
+    public int MinLevel { get; init; } = 1;
+    public int MaxLevel { get; init; } = 100;
+    public double HpPct { get; init; } = 100.0;
+    public double DamagePct { get; init; } = 100.0;
+    public int SpeedPct { get; init; } = 0;
+    public int AllEleResPct { get; init; } = 0;
+    public int ChaosResPct { get; init; } = 0;
+    public int CritChancePct { get; init; } = 0;
+    public int CritMultiPct { get; init; } = 0;
+
+    public bool Matches(int areaLevel) => areaLevel >= MinLevel && areaLevel <= MaxLevel;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        Math.Abs(HpPct - 100.0) < 1e-6
+        && Math.Abs(DamagePct - 100.0) < 1e-6
+        && SpeedPct == 0
+        && AllEleResPct == 0
+        && ChaosResPct == 0
+        && CritChancePct == 0
+        && CritMultiPct == 0;
+}
+
+/// <summary>
+/// Targeted override for a specific logical boss (including all phases of multi-phase encounters).
+/// Mode "multiply" stacks with global + category; "replace_category" replaces the category profile
+/// while keeping global, area-level, and league multipliers.
+/// </summary>
+public sealed record BossDifficultyOverride
+{
+    public const string ModeMultiply = "multiply";
+    public const string ModeReplaceCategory = "replace_category";
+
+    public string Mode { get; init; } = ModeMultiply;
+    public double HpPct { get; init; } = 100.0;
+    public double DamagePct { get; init; } = 100.0;
+    public int AttackCastSpeedPct { get; init; } = 0;
+    public int MoveSpeedPct { get; init; } = 0;
+    public int AllEleResPct { get; init; } = 0;
+    public int ChaosResPct { get; init; } = 0;
+    public int CritChancePct { get; init; } = 0;
+    public int CritMultiPct { get; init; } = 0;
+    public int PhysAsExtraFirePct { get; init; } = 0;
+    public int PhysAsExtraColdPct { get; init; } = 0;
+    public int PhysAsExtraLightningPct { get; init; } = 0;
+    public int PhysAsExtraChaosPct { get; init; } = 0;
+
+    [JsonIgnore]
+    public bool IsReplaceCategory =>
+        string.Equals(Mode, ModeReplaceCategory, StringComparison.OrdinalIgnoreCase);
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        !IsReplaceCategory
+        && Math.Abs(HpPct - 100.0) < 1e-6
+        && Math.Abs(DamagePct - 100.0) < 1e-6
+        && AttackCastSpeedPct == 0
+        && MoveSpeedPct == 0
+        && AllEleResPct == 0
+        && ChaosResPct == 0
+        && CritChancePct == 0
+        && CritMultiPct == 0
+        && PhysAsExtraFirePct == 0
+        && PhysAsExtraColdPct == 0
+        && PhysAsExtraLightningPct == 0
+        && PhysAsExtraChaosPct == 0;
+}
+
+/// <summary>
+/// Difficulty override for monsters belonging to a specific confirmed league mechanic.
+/// </summary>
+public sealed record LeagueMechanicDifficultyProfile
+{
+    public double HpPct { get; init; } = 100.0;
+    public double DamagePct { get; init; } = 100.0;
+    public int SpeedPct { get; init; } = 0;
+    public int AllEleResPct { get; init; } = 0;
+    public int ChaosResPct { get; init; } = 0;
+    public int CritChancePct { get; init; } = 0;
+    public int CritMultiPct { get; init; } = 0;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        Math.Abs(HpPct - 100.0) < 1e-6
+        && Math.Abs(DamagePct - 100.0) < 1e-6
+        && SpeedPct == 0
+        && AllEleResPct == 0
+        && ChaosResPct == 0
+        && CritChancePct == 0
+        && CritMultiPct == 0;
+}
+
+/// <summary>
+/// Legacy Private League config kept strictly for backwards-compatible deserialization and automatic
+/// one-time migration into the unified MonsterDifficultyConfig without double-counting.
+/// </summary>
 public sealed record PrivateLeagueConfig
 {
     public bool Enabled { get; init; } = false;
-
-    // Monster buffs (applied via SetTemporaryStats -> Acts & Maps, never duplicated in AreaStats)
     public int MonsterHpPlusPct { get; init; } = 0;
     public int MonsterDamagePlusPct { get; init; } = 0;
     public int MonsterSpeedPlusPct { get; init; } = 0;
@@ -73,17 +193,11 @@ public sealed record PrivateLeagueConfig
     public int PhysAsExtraChaosPct { get; init; } = 0;
     public int MonsterCritChancePct { get; init; } = 0;
     public int MonsterCritMultiPct { get; init; } = 0;
-
-    // Maps only (AreaStats: map_monsters_additional_number_of_projecitles)
     public int MapExtraProjectiles { get; init; } = 0;
-
-    // Player debuffs (GameEvents.PlayerStatSources -> visible in C character sheet)
     public int PlayerAllEleResPenaltyPct { get; init; } = 0;
     public int PlayerChaosResPenaltyPct { get; init; } = 0;
     public int PlayerDamageTakenPlusPct { get; init; } = 0;
     public int PlayerRecoveryRateMinusPct { get; init; } = 0;
-
-    // Display active Private League modifiers in Tab map overlay (InstanceEvents.AreaDisplayStats)
     public bool ShowInMapOverlay { get; init; } = true;
 
     [JsonIgnore]
@@ -122,31 +236,98 @@ public sealed record MonsterDifficultyConfig
 
     public bool Enabled { get; init; } = false;
 
-    // Quick global difficulty sliders
+    // Unified global monster multipliers & combat modifiers
     public double GlobalHpMultiplier { get; init; } = 1.0;
     public double GlobalDamageMultiplier { get; init; } = 1.0;
     public int GlobalSpeedPct { get; init; } = 0;
+    public int GlobalCritChancePct { get; init; } = 0;
+    public int GlobalCritMultiPct { get; init; } = 0;
+
+    // Additional monster damage & projectiles (previously under Private League)
+    public int PhysAsExtraFirePct { get; init; } = 0;
+    public int PhysAsExtraColdPct { get; init; } = 0;
+    public int PhysAsExtraLightningPct { get; init; } = 0;
+    public int PhysAsExtraChaosPct { get; init; } = 0;
+    public int MapExtraProjectiles { get; init; } = 0;
+
+    // Player-side penalties + Tab map overlay toggle
+    public PlayerPenaltyConfig PlayerPenalties { get; init; } = new();
+    public bool ShowInMapOverlay { get; init; } = true;
 
     public Dictionary<string, MonsterCategoryProfile> Profiles { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public MonsterDensityConfig Density { get; init; } = new();
-    public PrivateLeagueConfig PrivateLeague { get; init; } = new();
+
+    // 3.1 Area level range rules (1..100, ordered)
+    public List<AreaLevelDifficultyRule> AreaLevelRules { get; init; } = [];
+
+    // 3.2 Targeted per-boss overrides (keyed by canonical BossKey or VarietyId)
+    public Dictionary<string, BossDifficultyOverride> BossOverrides { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // 3.3 Confirmed league mechanic overrides (keyed by DifficultyLeagueDetector key)
+    public Dictionary<string, LeagueMechanicDifficultyProfile> LeagueMechanics { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // Legacy Private League block — migrated into unified fields on load/save, then cleared to null
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrivateLeagueConfig? PrivateLeague { get; init; }
 
     public MonsterCategoryProfile ProfileFor(string key) =>
         Profiles is not null && Profiles.TryGetValue(key, out var p) && p is not null ? p : new MonsterCategoryProfile();
+
+    public AreaLevelDifficultyRule? AreaLevelRuleFor(int areaLevel)
+    {
+        if (AreaLevelRules is null || AreaLevelRules.Count == 0) return null;
+        int lvl = Math.Clamp(areaLevel, 1, 100);
+        for (int i = 0; i < AreaLevelRules.Count; i++)
+        {
+            var r = AreaLevelRules[i];
+            if (r is not null && !r.IsDefault && r.Matches(lvl))
+                return r;
+        }
+        return null;
+    }
 
     [JsonIgnore]
     public bool HasNonDefaultProfiles =>
         Profiles is not null && Profiles.Values.Any(p => p is not null && !p.IsDefault);
 
     [JsonIgnore]
-    public bool AnyActive =>
-        Enabled && (
-            Math.Abs(GlobalHpMultiplier - 1.0) > 1e-6
-            || Math.Abs(GlobalDamageMultiplier - 1.0) > 1e-6
-            || GlobalSpeedPct != 0
-            || HasNonDefaultProfiles
-            || !Density.IsDefault
-            || PrivateLeague.AnyActive);
+    public bool HasActiveAreaLevelRules =>
+        AreaLevelRules is not null && AreaLevelRules.Any(r => r is not null && !r.IsDefault);
+
+    [JsonIgnore]
+    public bool HasActiveBossOverrides =>
+        BossOverrides is not null && BossOverrides.Values.Any(b => b is not null && !b.IsDefault);
+
+    [JsonIgnore]
+    public bool HasActiveLeagueOverrides =>
+        LeagueMechanics is not null && LeagueMechanics.Values.Any(l => l is not null && !l.IsDefault);
+
+    [JsonIgnore]
+    public bool HasExtraMonsterModifiers =>
+        GlobalCritChancePct != 0
+        || GlobalCritMultiPct != 0
+        || PhysAsExtraFirePct != 0
+        || PhysAsExtraColdPct != 0
+        || PhysAsExtraLightningPct != 0
+        || PhysAsExtraChaosPct != 0
+        || MapExtraProjectiles != 0;
+
+    [JsonIgnore]
+    public bool HasAnyEffect =>
+        Math.Abs(GlobalHpMultiplier - 1.0) > 1e-6
+        || Math.Abs(GlobalDamageMultiplier - 1.0) > 1e-6
+        || GlobalSpeedPct != 0
+        || HasExtraMonsterModifiers
+        || (PlayerPenalties is not null && !PlayerPenalties.IsDefault)
+        || HasNonDefaultProfiles
+        || (Density is not null && !Density.IsDefault)
+        || HasActiveAreaLevelRules
+        || HasActiveBossOverrides
+        || HasActiveLeagueOverrides
+        || (PrivateLeague?.AnyActive == true);
+
+    [JsonIgnore]
+    public bool AnyActive => Enabled && HasAnyEffect;
 }
 
 public sealed record CampaignProgressionConfig

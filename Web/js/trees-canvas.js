@@ -416,7 +416,7 @@ const mountTrees = (() => {
       return palette.get(key);
     }
     let allocated = new Set(), activePath = new Path2D(), mutedPath = new Path2D();
-    let width, height, ratio, graph, camera, flight, frame, drag, hovered, selected, fitted = true;
+    let width, height, ratio, graph, camera, flight, frame, drag, hovered, hoveredPt, selected, fitted = true;
     let changed = new Map(), matches = null;
     const dockHeight = () => Math.max(...[...canvas.parentElement.querySelectorAll('.tree-key,.tree-zoom')].map(el => el.offsetHeight)) + 16;
     const fit = box => {
@@ -937,6 +937,7 @@ const mountTrees = (() => {
         hovered = n;
         invalidate();
       }
+      hoveredPt = n && pt ? pt : null;
       tooltip(n, pt);
     }
     function fly(to) {
@@ -1013,6 +1014,7 @@ const mountTrees = (() => {
           const muted = hits && !hits.has(a) && !hits.has(b);
           (muted ? mutedPath : activePath).addPath(path);
         }
+        if (hovered && hoveredPt) tooltip(hovered, hoveredPt);
         invalidate();
       },
       select(n, move) {
@@ -1158,13 +1160,50 @@ const mountTrees = (() => {
     const status = n => changed.has(n) ? changed.get(n) ? t.zero : t.modified : '';
     const state = n => `${kind(n)} · #${n.graphId}${n.branch ? ' · ' + escape(n.branch) : ''}`;
     let onlyChanged = false;
+    function diffTooltipEntries(item) {
+      const before = original(item);
+      const after = stats(item);
+      const itemEdit = edit(item);
+      const out = [];
+      const afterIds = new Set(after.map(s => s.statId));
+      for (const text of lines(after)) {
+        const same = after.filter(s => statText(s) === text).every(s =>
+          before.some(v => s.statId === v.statId && s.value === v.value && statText(v) === text));
+        out.push({ text, cls: same ? 'tree-tip-stat' : 'tree-tip-stat tree-tip-delta' });
+      }
+      for (const text of lines(before)) {
+        const removed = itemEdit?.zeroed || before.filter(s => statText(s) === text).some(s => !afterIds.has(s.statId));
+        if (removed) out.push({ text, cls: 'tree-tip-stat tree-tip-removed' });
+      }
+      if (!out.length && itemEdit?.zeroed) {
+        out.push({ text: t.zero, cls: 'tree-tip-stat tree-tip-removed' });
+      }
+      return out;
+    }
     function tooltip(n, pt) {
       tip.hidden = !n || !pt;
       if (!n || !pt) return;
-      const summary = (n.effects.length ? n.effects : [n]).flatMap(item =>
-        lines(stats(item)));
-      tip.textContent = [title(n), [kind(n), '#' + n.graphId, status(n)].filter(Boolean).join(' · '),
-        ...summary.slice(0, 3)].join('\n');
+      const st = status(n);
+      const isZero = changed.has(n) && !!changed.get(n);
+      let entries;
+      if (n.effects.length) {
+        const editedEffects = n.effects.filter(e => edit(e));
+        const modLines = editedEffects.flatMap(diffTooltipEntries);
+        const baseLines = n.effects.filter(e => !edit(e)).flatMap(e =>
+          lines(stats(e)).map(text => ({ text, cls: 'tree-tip-stat' })));
+        entries = [...modLines, ...baseLines.slice(0, Math.max(0, 4 - modLines.length))];
+      } else {
+        entries = diffTooltipEntries(n);
+      }
+      const cap = 14;
+      const visibleEntries = entries.slice(0, cap);
+      const moreCount = entries.length - visibleEntries.length;
+      tip.innerHTML = `<div class="tree-tip-title">${escape(title(n))}</div>` +
+        `<div class="tree-tip-meta"><span>${escape(kind(n))} · #${n.graphId}</span>` +
+        (st ? ` · <span class="tree-tip-status ${isZero ? 'is-zero' : 'is-mod'}">${escape(st)}</span>` : '') +
+        `</div>` +
+        visibleEntries.map(e => `<div class="${e.cls}">${escape(e.text)}</div>`).join('') +
+        (moreCount > 0 ? `<div class="tree-tip-more">+${moreCount}</div>` : '');
       tip.style.left = Math.max(4, pt.x + tip.offsetWidth + 18 > canvas.clientWidth ? pt.x - tip.offsetWidth - 12 : pt.x + 14) + 'px';
       tip.style.top = Math.max(4, Math.min(pt.y + 14, canvas.clientHeight - tip.offsetHeight - 4)) + 'px';
     }

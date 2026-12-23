@@ -6,8 +6,13 @@ using GameServer.Core.World;
 namespace BalanceStudio;
 
 /// <summary>
-/// Module A: Monster & Boss difficulty scaling (7 categories), map/act pack density & extra mods,
-/// and Private League / Gauntlet builder (monster temporary stats + player stat debuffs + map overlay).
+/// Unified Monster & Boss difficulty engine:
+/// - Global multipliers + extra elemental/chaos damage + map extra projectiles
+/// - 7 monster & boss category profiles
+/// - Area-level range rules (1..100, using exact SpawnedMonster.Level = real AreaLevel)
+/// - Targeted per-boss overrides (all phases of multi-phase bosses + Normal vs Uber separation)
+/// - Confirmed league-mechanic overrides (verified against LocalExile e7fd7541c)
+/// - Pack density & extra modifiers + player penalties + Tab map overlay
 /// </summary>
 public sealed class MonsterDifficultyEngine : IDisposable
 {
@@ -17,20 +22,48 @@ public sealed class MonsterDifficultyEngine : IDisposable
     static readonly string[] LeagueBossMarkers =
     [
         "Metadata/Monsters/League",
+        "Metadata/Monsters/Breach/",
+        "Metadata/Monsters/BreachBoss",
+        "Metadata/Monsters/LegionLeague/",
+        "Metadata/Monsters/AbyssTwoLeague/",
+        "Metadata/Monsters/ReligiousTemplar/AbyssLichBoss",
+        "Metadata/Monsters/FaridunLeague/",
+        "Metadata/Monsters/Labyrinth/",
         "LeagueBreach", "LeagueLegion", "LeagueHarvest", "LeagueDelirium",
         "LeagueBlight", "LeagueExpedition", "LeagueAbyss", "LeagueBeyond",
         "LeagueHarbinger", "LeagueRitual", "LeagueUltimatum", "LeagueSettlers",
-        "LeagueSanctum", "LeagueDeepwater", "LeagueIncursion", "LeagueBestiary",
-        "LeagueSyndicate", "LeagueBetrayal", "LeagueHeist", "LeagueAffliction",
-        "LeagueSynthesis", "LeagueDelve", "Azmeri/KingInTheMists",
+        "LeagueKalguur", "LeagueSanctum", "LeagueDeepwater", "LeagueIncursion",
+        "LeagueBestiary", "LeagueSyndicate", "LeagueBetrayal", "LeagueHeist",
+        "LeagueAffliction", "LeagueSynthesis", "LeagueDelve", "Azmeri/VoodooKingBoss",
     ];
 
     static readonly string[] PinnacleFallbackMarkers =
     [
-        "MavenBrainBoss", "AtlasBosses/TheShaper", "AtlasBosses/TheElder",
-        "AtlasExiles/Orion", "AtlasBosses/CleansingBoss", "AtlasBosses/TangleBoss",
-        "Atziri/Atziri", "AtlasBosses/Incarnation",
+        "MavenBrainBoss", "MavenBoss/TheMaven",
+        "AtlasBosses/TheShaper", "AtlasBosses/TheElder",
+        "AtlasExiles/AtlasExile5",
+        "AtlasInvaders/CleansingMonsters/CleansingBoss",
+        "AtlasInvaders/ConsumeMonsters/ConsumeBoss",
+        "AtlasInvaders/DoomMonsters/DoomBoss",
+        "AtlasInvaders/BlackStarMonsters/BlackStarBoss",
+        "AtlasMemory/AngerBoss", "AtlasMemory/BenevolenceBoss", "AtlasMemory/IgnoranceBoss",
+        "LeagueSynthesis/SynthesisVenariusBoss",
+        "Atziri/Atziri",
     ];
+
+    internal readonly record struct ResolvedMonsterStats(
+        double HpFactor,
+        int DamagePlusPct,
+        int AttackCastSpeedPct,
+        int MoveSpeedPct,
+        int AllEleResPct,
+        int ChaosResPct,
+        int CritChancePct,
+        int CritMultiPct,
+        int PhysAsExtraFirePct,
+        int PhysAsExtraColdPct,
+        int PhysAsExtraLightningPct,
+        int PhysAsExtraChaosPct);
 
     sealed class AreaScanState
     {
@@ -40,11 +73,15 @@ public sealed class MonsterDifficultyEngine : IDisposable
         public bool Applied;
         public HashSet<string>? AreaBossVarieties;
         public bool IsUberArea;
+        public DifficultyLeagueDetector.AreaLeagueCache LeagueCache = null!;
+        public double LastDynamicLeagueCheckTime = -1;
     }
 
     internal sealed class MonsterAppliedState
     {
         public MonsterDifficultyConfig? Config;
+        public ulong LeagueMask;
+        public byte LastLevel;
         public double AppliedHpFactor = 1.0;
         public uint OriginalMax, LastMax, LastLife;
         public double HealthFraction;
@@ -133,19 +170,106 @@ public sealed class MonsterDifficultyEngine : IDisposable
         if (Volatile.Read(ref _disposed) != 0) return;
 
         string areaId = player.Layout?.Id ?? "";
-        Attach(area, player.Instance, GetAreaBossVarieties(areaId), IsUberAreaOrMap(player, areaId));
+        ushort areaHash = player.Layout?.Hash ?? 0;
+        Attach(area, player.Instance, GetAreaBossVarieties(areaId), IsUberAreaOrMap(player, areaId), areaId, areaHash, player.Layout);
     }
 
-    internal void Attach(GameArea area, InstanceState? instance, HashSet<string>? bosses, bool uber)
+    internal void Attach(GameArea area, InstanceState? instance, HashSet<string>? bosses, bool uber,
+        string areaId = "", ushort areaHash = 0, AreaLayout? layout = null)
     {
         lock (_areaStates)
         {
             if (Volatile.Read(ref _disposed) != 0 || _areaStates.TryGetValue(area, out _)) return;
-            var scan = new AreaScanState { Instance = instance, AreaBossVarieties = bosses, IsUberArea = uber };
+            var scan = new AreaScanState
+            {
+                Instance = instance,
+                AreaBossVarieties = bosses,
+                IsUberArea = uber,
+                LeagueCache = new DifficultyLeagueDetector.AreaLeagueCache(areaId, areaHash, instance, layout),
+            };
             _areaStates.Add(area, scan);
             var guard = new HookGuard("difficulty.AreaPhase.Stats", _log);
             area.Systems.Add(SystemName, AreaPhase.Stats, guard.Wrap<GameArea>(a => TickAreaMonsters(a, scan)), order: 15, source: this);
         }
+    }
+
+    internal static ResolvedMonsterStats ComputeEffectiveStats(
+        MonsterDifficultyConfig cfg,
+        string category,
+        int areaLevel,
+        BossDifficultyOverride? bossOv,
+        ulong leagueMask)
+    {
+        bool replaceCat = bossOv is { IsReplaceCategory: true };
+        var profile = replaceCat ? new MonsterCategoryProfile() : cfg.ProfileFor(category);
+        var lvlRule = cfg.AreaLevelRuleFor(areaLevel);
+
+        double leagueHp = 1.0, leagueDmg = 1.0;
+        int leagueSpd = 0, leagueEleRes = 0, leagueChaosRes = 0, leagueCritC = 0, leagueCritM = 0;
+        if (leagueMask != 0 && cfg.LeagueMechanics is { Count: > 0 } leagues)
+        {
+            var metas = DifficultyLeagueDetector.Mechanics;
+            for (int i = 0; i < metas.Length; i++)
+            {
+                if ((leagueMask & (1UL << metas[i].BitIndex)) == 0) continue;
+                if (!leagues.TryGetValue(metas[i].Key, out var lp) || lp is null || lp.IsDefault) continue;
+                leagueHp *= lp.HpPct / 100.0;
+                leagueDmg *= lp.DamagePct / 100.0;
+                leagueSpd += lp.SpeedPct;
+                leagueEleRes += lp.AllEleResPct;
+                leagueChaosRes += lp.ChaosResPct;
+                leagueCritC += lp.CritChancePct;
+                leagueCritM += lp.CritMultiPct;
+            }
+        }
+
+        double bossHp = bossOv is not null ? bossOv.HpPct / 100.0 : 1.0;
+        double bossDmg = bossOv is not null ? bossOv.DamagePct / 100.0 : 1.0;
+
+        // Unified multiplicative HP & Damage: Global * (Category or replaced by Boss) * AreaLevel * League * Boss
+        double targetHpFactor = cfg.GlobalHpMultiplier
+            * (profile.HpPct / 100.0)
+            * (lvlRule is not null ? lvlRule.HpPct / 100.0 : 1.0)
+            * leagueHp
+            * bossHp;
+        targetHpFactor = Math.Clamp(double.IsFinite(targetHpFactor) ? targetHpFactor : 1.0, 0.1, 50.0);
+
+        double dmgFactor = cfg.GlobalDamageMultiplier
+            * (profile.DamagePct / 100.0)
+            * (lvlRule is not null ? lvlRule.DamagePct / 100.0 : 1.0)
+            * leagueDmg
+            * bossDmg;
+        dmgFactor = Math.Clamp(double.IsFinite(dmgFactor) ? dmgFactor : 1.0, 0.1, 50.0);
+        int damagePlusPct = (int)Math.Round((dmgFactor - 1.0) * 100.0);
+
+        int atkCastSpeedPct = Math.Clamp(
+            cfg.GlobalSpeedPct + profile.AttackCastSpeedPct + (lvlRule?.SpeedPct ?? 0) + leagueSpd + (bossOv?.AttackCastSpeedPct ?? 0),
+            -80, 300);
+        int moveSpeedPct = Math.Clamp(
+            cfg.GlobalSpeedPct + profile.MoveSpeedPct + (lvlRule?.SpeedPct ?? 0) + leagueSpd + (bossOv?.MoveSpeedPct ?? 0),
+            -80, 300);
+        int allEleResPct = Math.Clamp(
+            profile.AllEleResPct + (lvlRule?.AllEleResPct ?? 0) + leagueEleRes + (bossOv?.AllEleResPct ?? 0),
+            -150, 90);
+        int chaosResPct = Math.Clamp(
+            profile.ChaosResPct + (lvlRule?.ChaosResPct ?? 0) + leagueChaosRes + (bossOv?.ChaosResPct ?? 0),
+            -150, 90);
+        int critChancePct = Math.Clamp(
+            cfg.GlobalCritChancePct + profile.CritChancePct + (lvlRule?.CritChancePct ?? 0) + leagueCritC + (bossOv?.CritChancePct ?? 0),
+            0, 1000);
+        int critMultiPct = Math.Clamp(
+            cfg.GlobalCritMultiPct + profile.CritMultiPct + (lvlRule?.CritMultiPct ?? 0) + leagueCritM + (bossOv?.CritMultiPct ?? 0),
+            0, 500);
+
+        int extraFire = Math.Clamp(cfg.PhysAsExtraFirePct + (bossOv?.PhysAsExtraFirePct ?? 0), 0, 250);
+        int extraCold = Math.Clamp(cfg.PhysAsExtraColdPct + (bossOv?.PhysAsExtraColdPct ?? 0), 0, 250);
+        int extraLight = Math.Clamp(cfg.PhysAsExtraLightningPct + (bossOv?.PhysAsExtraLightningPct ?? 0), 0, 250);
+        int extraChaos = Math.Clamp(cfg.PhysAsExtraChaosPct + (bossOv?.PhysAsExtraChaosPct ?? 0), 0, 200);
+
+        return new ResolvedMonsterStats(
+            targetHpFactor, damagePlusPct, atkCastSpeedPct, moveSpeedPct,
+            allEleResPct, chaosResPct, critChancePct, critMultiPct,
+            extraFire, extraCold, extraLight, extraChaos);
     }
 
     void TickAreaMonsters(GameArea area, AreaScanState scan)
@@ -153,13 +277,23 @@ public sealed class MonsterDifficultyEngine : IDisposable
         if (Volatile.Read(ref _disposed) != 0) return;
         var cfg = _state.Current.Difficulty.Monsters;
         int monstersVer = area.MonstersVersion;
-        if (scan.LastMonstersVersion == monstersVer && ReferenceEquals(scan.LastConfig, cfg)) return;
         bool active = cfg.AnyActive;
+        var instance = scan.Instance;
+
+        ulong activeLeagueMask = active ? DifficultyLeagueDetector.ActiveMaskOf(cfg) : 0;
+        bool csChanged = activeLeagueMask != 0 && scan.LeagueCache.RefreshContentState(instance, activeLeagueMask);
+        bool dynamicDue = activeLeagueMask != 0
+            && DifficultyLeagueDetector.NeedsDynamicCheck(activeLeagueMask)
+            && (scan.LastDynamicLeagueCheckTime < 0 || area.Time - scan.LastDynamicLeagueCheckTime >= 0.25 || area.Time < scan.LastDynamicLeagueCheckTime);
+
+        if (scan.LastMonstersVersion == monstersVer && ReferenceEquals(scan.LastConfig, cfg) && !csChanged && !dynamicDue)
+            return;
+
         scan.LastMonstersVersion = monstersVer;
         scan.LastConfig = cfg;
+        if (dynamicDue) scan.LastDynamicLeagueCheckTime = area.Time;
         if (!active && !scan.Applied) return;
         scan.Applied = active;
-        var instance = scan.Instance;
 
         foreach (var (id, m) in area.Monsters)
         {
@@ -171,53 +305,35 @@ public sealed class MonsterDifficultyEngine : IDisposable
                 RevertMonster(area, instance, id, m);
                 continue;
             }
+
+            ulong leagueMask = activeLeagueMask != 0
+                ? DifficultyLeagueDetector.EvaluateMask(area, instance, scan.LeagueCache, id, m, activeLeagueMask)
+                : 0;
+
             var applied = _monsterStates.GetValue(m, static _ => new MonsterAppliedState());
-            if (ReferenceEquals(applied.Config, cfg)) continue;
+            if (ReferenceEquals(applied.Config, cfg) && applied.LeagueMask == leagueMask && applied.LastLevel == m.Level)
+                continue;
 
-            string category = ClassifyMonster(m, scan);
-            var profile = cfg.ProfileFor(category);
-            var pl = cfg.PrivateLeague;
-            bool plActive = pl.Enabled;
-
-            // Total HP factor = global * category * privateLeague
-            double targetHpFactor = cfg.GlobalHpMultiplier * (profile.HpPct / 100.0);
-            if (plActive && pl.MonsterHpPlusPct != 0)
-                targetHpFactor *= 1.0 + pl.MonsterHpPlusPct / 100.0;
-            targetHpFactor = Math.Clamp(targetHpFactor, 0.1, 50.0);
-
-            // Damage +% (multiplicative composition expressed as damage_+%)
-            double dmgFactor = cfg.GlobalDamageMultiplier * (profile.DamagePct / 100.0);
-            if (plActive && pl.MonsterDamagePlusPct != 0)
-                dmgFactor *= 1.0 + pl.MonsterDamagePlusPct / 100.0;
-            int damagePlusPct = (int)Math.Round((dmgFactor - 1.0) * 100.0);
-
-            int atkCastSpeedPct = cfg.GlobalSpeedPct + profile.AttackCastSpeedPct + (plActive ? pl.MonsterSpeedPlusPct : 0);
-            int moveSpeedPct = cfg.GlobalSpeedPct + profile.MoveSpeedPct + (plActive ? pl.MonsterSpeedPlusPct : 0);
-            int allEleResPct = profile.AllEleResPct;
-            int chaosResPct = profile.ChaosResPct;
-            int critChancePct = profile.CritChancePct + (plActive ? pl.MonsterCritChancePct : 0);
-            int critMultiPct = profile.CritMultiPct + (plActive ? pl.MonsterCritMultiPct : 0);
-
-            int extraFire = plActive ? pl.PhysAsExtraFirePct : 0;
-            int extraCold = plActive ? pl.PhysAsExtraColdPct : 0;
-            int extraLight = plActive ? pl.PhysAsExtraLightningPct : 0;
-            int extraChaos = plActive ? pl.PhysAsExtraChaosPct : 0;
+            bool isUber = IsUberMonster(m, scan);
+            string category = ClassifyMonster(m, scan, isUber);
+            var bossOv = ResolveBossOverride(cfg, m, isUber);
+            int areaLevel = Math.Clamp((int)m.Level, 1, 100);
+            var resolved = ComputeEffectiveStats(cfg, category, areaLevel, bossOv, leagueMask);
 
             var tempStats = new Dictionary<uint, int>();
-            if (damagePlusPct != 0) tempStats[Stat.DamagePlusPct] = damagePlusPct;
-            if (atkCastSpeedPct != 0) tempStats[Stat.AttackAndCastSpeedPlusPct] = atkCastSpeedPct;
+            if (resolved.DamagePlusPct != 0) tempStats[Stat.DamagePlusPct] = resolved.DamagePlusPct;
+            if (resolved.AttackCastSpeedPct != 0) tempStats[Stat.AttackAndCastSpeedPlusPct] = resolved.AttackCastSpeedPct;
             // MonsterModEffects.MovementPct reads BaseMovementVelocityPlusPct.
             // The game combines it with slow, freeze and other temporary modifiers.
-            moveSpeedPct = Math.Clamp(moveSpeedPct, -80, 300);
-            if (moveSpeedPct != 0) tempStats[Stat.BaseMovementVelocityPlusPct] = moveSpeedPct;
-            if (allEleResPct != 0) tempStats[Stat.BaseResistAllElementsPct] = allEleResPct;
-            if (chaosResPct != 0) tempStats[Stat.BaseChaosDamageResistancePct] = chaosResPct;
-            if (critChancePct != 0) tempStats[Stat.CriticalStrikeChancePlusPct] = critChancePct;
-            if (critMultiPct != 0) tempStats[Stat.BaseCriticalStrikeMultiplierPlus] = critMultiPct;
-            if (extraFire != 0) tempStats[Stat.PhysicalDamagePctToAddAsFire] = extraFire;
-            if (extraCold != 0) tempStats[Stat.PhysicalDamagePctToAddAsCold] = extraCold;
-            if (extraLight != 0) tempStats[Stat.PhysicalDamagePctToAddAsLightning] = extraLight;
-            if (extraChaos != 0) tempStats[Stat.PhysicalDamagePctToAddAsChaos] = extraChaos;
+            if (resolved.MoveSpeedPct != 0) tempStats[Stat.BaseMovementVelocityPlusPct] = resolved.MoveSpeedPct;
+            if (resolved.AllEleResPct != 0) tempStats[Stat.BaseResistAllElementsPct] = resolved.AllEleResPct;
+            if (resolved.ChaosResPct != 0) tempStats[Stat.BaseChaosDamageResistancePct] = resolved.ChaosResPct;
+            if (resolved.CritChancePct != 0) tempStats[Stat.CriticalStrikeChancePlusPct] = resolved.CritChancePct;
+            if (resolved.CritMultiPct != 0) tempStats[Stat.BaseCriticalStrikeMultiplierPlus] = resolved.CritMultiPct;
+            if (resolved.PhysAsExtraFirePct != 0) tempStats[Stat.PhysicalDamagePctToAddAsFire] = resolved.PhysAsExtraFirePct;
+            if (resolved.PhysAsExtraColdPct != 0) tempStats[Stat.PhysicalDamagePctToAddAsCold] = resolved.PhysAsExtraColdPct;
+            if (resolved.PhysAsExtraLightningPct != 0) tempStats[Stat.PhysicalDamagePctToAddAsLightning] = resolved.PhysAsExtraLightningPct;
+            if (resolved.PhysAsExtraChaosPct != 0) tempStats[Stat.PhysicalDamagePctToAddAsChaos] = resolved.PhysAsExtraChaosPct;
 
             if (tempStats.Count > 0)
             {
@@ -230,9 +346,33 @@ public sealed class MonsterDifficultyEngine : IDisposable
                 applied.HasTempStats = false;
             }
 
-            SyncMonster(area, instance, id, m, applied, targetHpFactor, moveSpeedPct);
+            SyncMonster(area, instance, id, m, applied, resolved.HpFactor, resolved.MoveSpeedPct);
             applied.Config = cfg;
+            applied.LeagueMask = leagueMask;
+            applied.LastLevel = m.Level;
         }
+    }
+
+    static BossDifficultyOverride? ResolveBossOverride(MonsterDifficultyConfig cfg, SpawnedMonster m, bool isUber)
+    {
+        if (cfg.BossOverrides is null || cfg.BossOverrides.Count == 0) return null;
+        string vid = m.Variety?.Id ?? "";
+        if (vid.Length == 0) return null;
+
+        if (DifficultyBossCatalog.Shared.Resolve(vid, isUber) is { } entry
+            && cfg.BossOverrides.TryGetValue(entry.Key, out var byCanonical)
+            && byCanonical is not null && !byCanonical.IsDefault)
+        {
+            return byCanonical;
+        }
+
+        if (cfg.BossOverrides.TryGetValue("mv:" + vid, out var byMv) && byMv is not null && !byMv.IsDefault)
+            return byMv;
+
+        if (cfg.BossOverrides.TryGetValue(vid, out var byRaw) && byRaw is not null && !byRaw.IsDefault)
+            return byRaw;
+
+        return null;
     }
 
     void RevertMonster(GameArea area, InstanceState? instance, uint id, SpawnedMonster m)
@@ -313,33 +453,57 @@ public sealed class MonsterDifficultyEngine : IDisposable
         };
     }
 
-    static string ClassifyMonster(SpawnedMonster m, AreaScanState scan)
+    static bool IsPinnacleVariety(SpawnedMonster m, string varietyId) =>
+        BossMods.Has(m.Variety, BossMods.PinnacleAtlasBoss)
+        || MatchesAny(varietyId, PinnacleFallbackMarkers);
+
+    static bool IsUberMonster(SpawnedMonster m, AreaScanState scan)
+    {
+        string vid = m.Variety?.Id ?? "";
+        if (vid.EndsWith("UBER", StringComparison.OrdinalIgnoreCase)
+            || vid.Contains("UBERGAUNTLET", StringComparison.OrdinalIgnoreCase)
+            || vid.Contains("GAUNTLETUBER", StringComparison.OrdinalIgnoreCase)
+            || vid.Equals("Metadata/Monsters/Atziri/Atziri2", StringComparison.OrdinalIgnoreCase)
+            || vid.Equals("Metadata/Monsters/Atziri/AtziriMirror2", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (scan.IsUberArea) return true;
+        return IsPinnacleVariety(m, vid) && m.Level >= 85;
+    }
+
+    static string ClassifyMonster(SpawnedMonster m, AreaScanState scan, bool isUber)
     {
         string varietyId = m.Variety?.Id ?? "";
 
         // 6) Uber Boss & 5) Pinnacle Boss
-        bool isPinnacle = BossMods.Has(m.Variety, BossMods.PinnacleAtlasBoss)
-            || MatchesAny(varietyId, PinnacleFallbackMarkers);
-        if (isPinnacle)
-        {
-            bool isUber = scan.IsUberArea
-                || m.Level >= 85
-                || varietyId.Contains("Uber", StringComparison.OrdinalIgnoreCase);
+        if (IsPinnacleVariety(m, varietyId))
             return isUber ? "uber_boss" : "pinnacle_boss";
-        }
 
-        // 7) League Boss (Unique with Metadata/Monsters/League* or league markers)
-        if (m.Rarity == MonsterRarity.Unique && MatchesAny(varietyId, LeagueBossMarkers))
+        // 7) League Boss (Unique with league boss variety markers, excluding T17 *MapBoss)
+        if (m.Rarity == MonsterRarity.Unique
+            && !varietyId.EndsWith("MapBoss", StringComparison.OrdinalIgnoreCase)
+            && !varietyId.EndsWith("Map", StringComparison.OrdinalIgnoreCase)
+            && MatchesAny(varietyId, LeagueBossMarkers))
             return "league_boss";
 
-        // 4) Map Boss (Unique + MapRun/MapArea + BossBarShown / WorldAreas.Bosses / Act or Quest Boss)
+        // 4) Map Boss / Act Boss / Guardian & League Boss fallback via verified Boss Catalog
         if (m.Rarity == MonsterRarity.Unique)
         {
+            var catEntry = DifficultyBossCatalog.Shared.Resolve(varietyId, isUber);
+            if (catEntry is not null)
+            {
+                if (catEntry.Category == "pinnacle")
+                    return (isUber || catEntry.IsUber) ? "uber_boss" : "pinnacle_boss";
+                if (catEntry.Category == "league")
+                    return "league_boss";
+                return "map_boss";
+            }
+
             bool isAreaBoss = m.BossBarShown || m.Variety?.BossHealthBar == true
                 || (m.ObjectId != 0 && scan.Instance?.HasState($"destructivePlay.boss.{m.ObjectId}") == true)
                 || (scan.AreaBossVarieties is not null && scan.AreaBossVarieties.Contains(varietyId))
                 || BossMods.IsActBoss(m.Variety)
-                || BossMods.IsQuestBoss(m.Variety);
+                || BossMods.IsQuestBoss(m.Variety)
+                || BossKits.IsAtlasGuardianOrConqueror(m.Variety);
 
             if (isAreaBoss)
                 return "map_boss";
@@ -364,23 +528,31 @@ public sealed class MonsterDifficultyEngine : IDisposable
         return false;
     }
 
+    /// <summary>
+    /// Exact Uber Pinnacle encounter check matching LocalExile e7fd7541c AtlasModule.IsUberBossRun:
+    /// - MapAtziri2 (Lv 80) and *_Uber Incarnation arenas
+    /// - MapDevice.Run Area.Level >= 85 or Uber Fragment ItemRow (4179..4185, 5354..5356)
+    /// - UberBossKeyImplicit stat (MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone &lt; 0)
+    /// Note: MapWorldsElderArenaUber at Lv 84 without UberBossKeyImplicit is Normal Uber Elder, NOT Uber Uber Elder.
+    /// </summary>
     static bool IsUberAreaOrMap(Player player, string areaId)
     {
-        if (areaId is "MapAtziri2" or "MapWorldsElderArenaUber")
+        if (areaId.Equals("MapAtziri2", StringComparison.OrdinalIgnoreCase)
+            || areaId.EndsWith("_Uber", StringComparison.OrdinalIgnoreCase))
             return true;
+
         var mapRun = Game.MapRunOf(player);
-        if (mapRun is not null && mapRun.Area.Level >= 85)
-            return true;
+        if (mapRun is not null)
+        {
+            if (mapRun.Area.Level >= 85) return true;
+            if (mapRun.ItemRow is (>= 4179 and <= 4185) or (>= 5354 and <= 5356)) return true;
+            if (mapRun.Mods.Get(Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone) < 0) return true;
+        }
+
         if (player.Instance?.KeptAreaStats is { Count: > 0 } kept)
         {
-            foreach (var (statId, val) in kept)
-            {
-                if (val <= 0) continue;
-                string name = Program.Stats.Name(statId);
-                if (name.Contains("uber_boss", StringComparison.OrdinalIgnoreCase)
-                    || name.Contains("map_uber_", StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
+            if (kept.GetValueOrDefault(Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone) < 0)
+                return true;
         }
         return false;
     }
@@ -437,10 +609,10 @@ public sealed class MonsterDifficultyEngine : IDisposable
 
     /// <summary>
     /// Map-only AreaStats: extra magic/rare monster modifiers, map pack size, extra packs,
-    /// and Private League extra monster projectiles (maps only).
-    /// NEVER duplicates Private League monster HP/damage/speed/extra-ele here (those use SetTemporaryStats).
+    /// and extra monster projectiles (maps only).
+    /// NEVER duplicates monster HP/damage/speed/extra-ele here (those use SetTemporaryStats).
     /// </summary>
-    IReadOnlyDictionary<uint, int>? OnAreaStats(AreaStatsRequest request)
+    internal IReadOnlyDictionary<uint, int>? OnAreaStats(AreaStatsRequest request)
     {
         if (Volatile.Read(ref _disposed) != 0) return null;
         if (request.Map is null) return null;
@@ -449,7 +621,6 @@ public sealed class MonsterDifficultyEngine : IDisposable
         if (!cfg.Enabled) return null;
 
         var d = cfg.Density;
-        var pl = cfg.PrivateLeague;
         Dictionary<uint, int>? stats = null;
         void Add(uint id, int val)
         {
@@ -465,57 +636,72 @@ public sealed class MonsterDifficultyEngine : IDisposable
         Add(Stat.MapContainsXAdditionalMagicPacks, d.MapExtraMagicPacks);
         Add(Stat.MapContainsXAdditionalRarePacks, d.MapExtraRarePacks);
 
-        if (pl.Enabled && pl.MapExtraProjectiles > 0)
-            Add(Stat.MapMonstersAdditionalNumberOfProjecitles, pl.MapExtraProjectiles);
+        if (cfg.MapExtraProjectiles > 0)
+            Add(Stat.MapMonstersAdditionalNumberOfProjecitles, cfg.MapExtraProjectiles);
 
         return stats;
     }
 
     /// <summary>
-    /// Display-only Tab map overlay stats for active Private League rules (does not affect combat math).
+    /// Display-only Tab map overlay stats for active unified difficulty rules (strictly visual, no combat math).
     /// </summary>
-    IReadOnlyDictionary<uint, int>? OnAreaDisplayStats(AreaStatsRequest request)
+    internal IReadOnlyDictionary<uint, int>? OnAreaDisplayStats(AreaStatsRequest request)
     {
         if (Volatile.Read(ref _disposed) != 0) return null;
         var cfg = _state.Current.Difficulty.Monsters;
-        if (!cfg.Enabled) return null;
-        var pl = cfg.PrivateLeague;
-        if (!pl.AnyActive || !pl.ShowInMapOverlay) return null;
+        if (!cfg.AnyActive || !cfg.ShowInMapOverlay) return null;
 
         var display = new Dictionary<uint, int>();
-        if (pl.MonsterHpPlusPct > 0)
-            display[Stat.MapMonstersLifePlusPct] = pl.MonsterHpPlusPct;
-        if (pl.MonsterDamagePlusPct > 0)
-            display[Stat.MapMonstersDamagePlusPct] = pl.MonsterDamagePlusPct;
-        if (pl.MonsterSpeedPlusPct > 0)
-            display[Stat.MapMonsterAttackCastAndMovementSpeedPlusPct] = pl.MonsterSpeedPlusPct;
-        if (pl.MonsterCritChancePct > 0)
-            display[Stat.MapMonstersCriticalStrikeChancePlusPct] = pl.MonsterCritChancePct;
-        if (request.Map is not null && pl.MapExtraProjectiles > 0)
-            display[Stat.MapMonstersAdditionalNumberOfProjecitles] = pl.MapExtraProjectiles;
+        int hpPct = (int)Math.Round((cfg.GlobalHpMultiplier - 1.0) * 100.0);
+        int dmgPct = (int)Math.Round((cfg.GlobalDamageMultiplier - 1.0) * 100.0);
+        if (hpPct != 0)
+            display[Stat.MapMonstersLifePlusPct] = hpPct;
+        if (dmgPct != 0)
+            display[Stat.MapMonstersDamagePlusPct] = dmgPct;
+        if (cfg.GlobalSpeedPct != 0)
+            display[Stat.MapMonsterAttackCastAndMovementSpeedPlusPct] = cfg.GlobalSpeedPct;
+        if (cfg.GlobalCritChancePct > 0)
+            display[Stat.MapMonstersCriticalStrikeChancePlusPct] = cfg.GlobalCritChancePct;
+        if (cfg.GlobalCritMultiPct > 0)
+            display[Stat.MapMonstersCriticalStrikeMultiplierPlus] = cfg.GlobalCritMultiPct;
+        if (cfg.PhysAsExtraFirePct > 0)
+            display[Stat.MapMonstersPctPhysicalDamageToAddAsFire] = cfg.PhysAsExtraFirePct;
+        if (cfg.PhysAsExtraColdPct > 0)
+            display[Stat.MapMonstersPctPhysicalDamageToAddAsCold] = cfg.PhysAsExtraColdPct;
+        if (cfg.PhysAsExtraLightningPct > 0)
+            display[Stat.MapMonstersPctPhysicalDamageToAddAsLightning] = cfg.PhysAsExtraLightningPct;
+        if (cfg.PhysAsExtraChaosPct > 0)
+            display[Stat.MapMonstersPctPhysicalDamageToAddAsChaos] = cfg.PhysAsExtraChaosPct;
+        if (request.Map is not null && cfg.MapExtraProjectiles > 0)
+            display[Stat.MapMonstersAdditionalNumberOfProjecitles] = cfg.MapExtraProjectiles;
+        if (cfg.PlayerPenalties.RecoveryRateMinusPct > 0)
+            display[Stat.MapPlayerLifeAndEsRecoverySpeedPlusPctFinal] = -cfg.PlayerPenalties.RecoveryRateMinusPct;
+        if (cfg.PlayerPenalties.AllEleResPenaltyPct > 0
+            && cfg.PlayerPenalties.AllEleResPenaltyPct == cfg.PlayerPenalties.ChaosResPenaltyPct)
+            display[Stat.MapPlayersResistAllPct] = -cfg.PlayerPenalties.AllEleResPenaltyPct;
 
         return display.Count > 0 ? display : null;
     }
 
     /// <summary>
-    /// Private League player debuffs (synced with C character sheet via PlayerStatSources).
+    /// Unified player difficulty penalties (synced with C character sheet via PlayerStatSources).
     /// </summary>
-    Dictionary<uint, int> OnPlayerStatSources(Player player, Dictionary<uint, int> sources)
+    internal Dictionary<uint, int> OnPlayerStatSources(Player player, Dictionary<uint, int> sources)
     {
         if (Volatile.Read(ref _disposed) != 0) return sources;
         var cfg = _state.Current.Difficulty.Monsters;
         if (!cfg.Enabled) return sources;
-        var pl = cfg.PrivateLeague;
-        if (!pl.Enabled) return sources;
+        var pp = cfg.PlayerPenalties;
+        if (pp is null || pp.IsDefault) return sources;
 
-        if (pl.PlayerAllEleResPenaltyPct > 0)
-            sources[Stat.BaseResistAllElementsPct] = sources.GetValueOrDefault(Stat.BaseResistAllElementsPct) - pl.PlayerAllEleResPenaltyPct;
-        if (pl.PlayerChaosResPenaltyPct > 0)
-            sources[Stat.BaseChaosDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseChaosDamageResistancePct) - pl.PlayerChaosResPenaltyPct;
-        if (pl.PlayerDamageTakenPlusPct > 0)
-            sources[Stat.BaseDamageTakenPlusPct] = sources.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + pl.PlayerDamageTakenPlusPct;
-        if (pl.PlayerRecoveryRateMinusPct > 0)
-            sources[Stat.LifeRecoveryRatePlusPct] = sources.GetValueOrDefault(Stat.LifeRecoveryRatePlusPct) - pl.PlayerRecoveryRateMinusPct;
+        if (pp.AllEleResPenaltyPct > 0)
+            sources[Stat.BaseResistAllElementsPct] = sources.GetValueOrDefault(Stat.BaseResistAllElementsPct) - pp.AllEleResPenaltyPct;
+        if (pp.ChaosResPenaltyPct > 0)
+            sources[Stat.BaseChaosDamageResistancePct] = sources.GetValueOrDefault(Stat.BaseChaosDamageResistancePct) - pp.ChaosResPenaltyPct;
+        if (pp.DamageTakenPlusPct > 0)
+            sources[Stat.BaseDamageTakenPlusPct] = sources.GetValueOrDefault(Stat.BaseDamageTakenPlusPct) + pp.DamageTakenPlusPct;
+        if (pp.RecoveryRateMinusPct > 0)
+            sources[Stat.LifeRecoveryRatePlusPct] = sources.GetValueOrDefault(Stat.LifeRecoveryRatePlusPct) - pp.RecoveryRateMinusPct;
 
         return sources;
     }

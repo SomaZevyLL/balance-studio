@@ -374,6 +374,24 @@ check(!/<(?:script|link)\b[^>]+(?:src|href)=["']https?:/i.test(html), 'Unexpecte
   check(patch.url(true,'en') === '/api/portal/patchnotes?lang=en' && patch.url(false,'ru') === '/api/patchnotes?lang=ru'
     && body.includes("['md', 'html']") && body.includes('format=') && guestHtml.includes('/js/patchnotes.js')
     && portal.includes('patchNotes.mount('), 'Guest and admin patch downloads');
+
+  // Wave 2 regression guards: PatchNotes tree subgroups, node icons, left-aligned diff & Gem Editor autocomplete/core params
+  const treeGroup = {
+    id: 'trees', title: 'Passive trees', symbol: '✦',
+    entries: [
+      { entity: 'War of Attrition', label: 'Critical strike multiplier', before: '—', after: '+12%', kind: 'buff', changeType: 'added', subgroupId: 'asc:Gladiator', subgroupTitle: 'Ascendancy · Gladiator', nodeKind: 'ascendancy', badge: 'Gladiator · Notable', subMeta: '#758' },
+      { entity: 'Chaos Inoculation', label: 'Maximum energy shield', before: '+10%', after: '+25%', kind: 'buff', changeType: 'changed', delta: '+15%', subgroupId: 'tree:character', subgroupTitle: 'Passive Skill Tree', nodeKind: 'keystone', badge: 'Keystone', subMeta: '#11455' }
+    ]
+  };
+  const treeHtml = patch.cards({}, [treeGroup], dictionaries.patchI18N.en);
+  check(treeHtml.includes('pn-subgroup-head') && treeHtml.includes('Ascendancy · Gladiator')
+    && treeHtml.includes('pn-rar-ascendancy') && treeHtml.includes('pn-rar-keystone')
+    && treeHtml.includes('pn-entity-badge') && treeHtml.includes('pn-ct-added') && treeHtml.includes('pn-op-add'),
+    'PatchNotes renders tree subgroups, Ascendancy/Keystone icons, badges, and added/changed line diffs');
+  const gemsJs = scripts.get('js/tab-gems.js');
+  check(ids.has('gemStatSuggest') && ids.has('fCostMult') && ids.has('fCooldownMs') && ids.has('fQualEffectPct') && ids.has('gemQualityList')
+    && gemsJs.includes('/api/gems/stats/search') && gemsJs.includes('pickGemStatSuggest') && gemsJs.includes('renderGemQuality'),
+    'Gem editor includes stat autocomplete dropdown, core parameter inputs, and gem quality block');
 }
 // Design system regression guards
 check(fs.existsSync(path.join(web, 'DESIGN_SYSTEM.md')), 'Missing DESIGN_SYSTEM.md');
@@ -497,7 +515,7 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   check(portal.includes("PORTAL_TAB_KEY = 'bs_portal_tab'") && portal.includes("PORTAL_SUBTABS_KEY = 'bs_portal_subtabs'") && portal.includes('bsStorage.setLang(lang)'), 'portal.js must persist portal tabs/subtabs and unified bs_lang');
   check(core.includes("document.getElementById('studioHeader') ? 'bs_admin_subtabs' : 'bs_portal_subtabs'") && core.includes('mount.setView'), 'tab-core.js must separate admin and portal subtab keys');
   check(scripts.get('js/tab-crafting.js').includes('window.switchCraftingSub = switchCraftingSub') && scripts.get('js/tab-cosmetics.js').includes('window.switchCosmSubtab = switchCosmSubtab'), 'IIFE tabs must expose subtab switchers');
-  check(scripts.get('js/tab-difficulty.js').includes("switchDifficultySubtab('monsters', false)") && scripts.get('js/tab-difficulty.js').includes("switchDifficultySubtab('campaign', false)"), 'wireDifficultyEvents must not overwrite saved subtabs');
+  check(scripts.get('js/tab-difficulty.js').includes("switchDifficultySubtab('base', false)") && scripts.get('js/tab-difficulty.js').includes("switchDifficultySubtab('campaign', false)"), 'wireDifficultyEvents must not overwrite saved subtabs');
   check(scripts.get('js/filter.js').includes("'filterGroup'") && scripts.get('js/filter.js').includes("'filterTool'"), 'filter.js must persist active group/tool');
   check(scripts.get('js/tab-access.js').includes('activateAdminRouteAfterAuth'), 'doLogin must restore saved admin route after auth');
 
@@ -713,6 +731,38 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   for (const banned of ['client.db', 'zero-alloc', 'base64 + zlib', 'строго read-only', 'strict read-only', 'CurrencyLabyrinthEnchant']) {
     check(!allDictJson.includes(banned), 'User-facing UI text must not contain technical jargon: ' + banned);
   }
+
+  // Difficulty Overhaul regression guards (4 unified subtabs, no duplicate Private League subtab, live summary, boss search, token-only CSS)
+  const diffSection = html.split('id="panelDifficulty"')[1]?.split('</section>')[0] || '';
+  exact(values(diffSection, /data-sub="([^"]+)"/g), ['base', 'levels', 'bosses', 'leagues'], 'Difficulty subtabs');
+  check(!ids.has('dcSubBtnPrivate') && !ids.has('dcPanePrivate') && !ids.has('dcSubBtnMonsters') && !ids.has('dcPaneMonsters'),
+    'Legacy duplicate Private League / Monsters difficulty subtabs must be removed');
+  const diffJs = scripts.get('js/tab-difficulty.js');
+  check(diffJs.includes('dcLiveStrip') && diffJs.includes('/api/difficulty/bosses/search') && diffJs.includes('areaLevelRules') && diffJs.includes('bossOverrides') && diffJs.includes('leagueMechanics'),
+    'tab-difficulty.js must include Live Summary, boss catalog search, area-level rules, boss overrides, and league mechanics');
+  const diffCssIdx = stylesCss.indexOf('/* === DIFFICULTY OVERHAUL (TOKEN-ONLY, SCOPED TO #panelDifficulty) === */');
+  check(diffCssIdx > 0 && !/#[0-9a-fA-F]{3,8}\b/.test(stylesCss.slice(diffCssIdx)), 'Difficulty Overhaul CSS must use only :root tokens');
+
+  // Atlas client-tooltip notice + Cosmetics Drops redesign regression guards
+  check(ids.has('bsClientTooltipNotice') && ids.has('bsClientTooltipNoticeText') && ids.has('btnToggleClientTooltipNotice')
+    && appJs.includes('CLIENT_TOOLTIP_NOTICE_TABS') && appJs.includes('syncClientTooltipNotice')
+    && dictionaries.I18N.ru.clientTooltipNotice.includes(':7076') && dictionaries.I18N.en.clientTooltipNotice.includes(':7076'),
+    'Compact RU/EN client-tooltip notice must be wired for server-side tabs');
+  check(ids.has('cHideoutsRulesCard') && ids.has('cChancesCard') && ids.has('hlpCChancesDiff')
+    && cosmJs.includes('formatOneInPct') && cosmJs.includes('cosm-live-pct') && ids.has('pctCFpbBoss')
+    && catalogRu.srcLabelMap['In-game discovery'] === 'Находка в игре',
+    'Cosmetics Drops redesign must include dedicated Hideouts card, live % pills, aligned chances columns, and localized In-game discovery');
+
+  // Loot Global 2x2 column alignment + Bosses UI redesign regression guards
+  const bossesJs = scripts.get('js/loot-bosses.js');
+  check(ids.has('lootFlaskSubNote') && ids.has('hlpLootFlaskSubNote') && lootJs.includes('flaskSubNoteBody')
+    && stylesCss.includes('#groupLoot .loot-cat-top-grid > .loot-cat-col > .loot-card:last-child'),
+    'Loot Global Multipliers must include Flask Sub-Pools note and equal-height stretched columns');
+  check(ids.has('bossFilters') && ids.has('bossCatChips') && ids.has('bossQuickChips')
+    && Boolean(dictionaries.BOSS_LOOT_I18N)
+    && bossesJs.includes('boss-mode-seg') && bossesJs.includes('boss-pool-head') && bossesJs.includes('boss-pool-summary')
+    && stylesCss.includes('#bossEditor .boss-mode-seg') && stylesCss.includes('#bossEditor tr.boss-pool-head th'),
+    'Bosses UI must include category/quick filter chips, localized BOSS_LOOT_I18N, segmented Normal/Uber switcher, and expressive pool headers');
 }
 if (failures.length) {
   failures.forEach(msg => console.log('[FAIL] ' + msg));

@@ -48,6 +48,7 @@ public sealed partial class WebEditorServer
             var cfg = _state.Current.Loot;
             await WriteJsonAsync(ctx, 200, new
             {
+                Ok = true,
                 Version = _state.Version,
                 ProfileKeys = LootBalanceConfig.ProfileKeys,
                 Config = cfg,
@@ -57,6 +58,13 @@ public sealed partial class WebEditorServer
                     Card = _lootCatalog.Items.Count(i => i.Category == "card"),
                     Scarab = _lootCatalog.Items.Count(i => i.Category == "scarab"),
                     Unique = _lootCatalog.Uniques.Count,
+                },
+                BaseWeights = new
+                {
+                    Currency = SystemSettings.Default.DropWeightCurrency,
+                    Gems = SystemSettings.Default.DropWeightGems,
+                    Flasks = SystemSettings.Default.DropWeightFlasks,
+                    Equipment = SystemSettings.Default.DropWeightEquipment,
                 },
             }).ConfigureAwait(false);
             return true;

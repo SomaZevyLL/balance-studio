@@ -15,7 +15,8 @@ const TREE_EDIT_I18N = {
     zero: 'Обнулить характеристики узла', zeroEffect: 'Обнулить характеристики эффекта', remove: 'Удалить',
     search: 'Найти характеристику', value: 'Значение', add: 'Добавить', empty: 'Ничего не найдено',
     valid: 'Укажите целое число от −2147483648 до 2147483647.', required: 'Добавьте характеристику или включите обнуление.',
-    saved: 'Изменения сохранены', cleared: 'Исходные значения восстановлены', pending: 'Сохранение…'
+    saved: 'Изменения сохранены', cleared: 'Исходные значения восстановлены', pending: 'Сохранение…',
+    unsavedHint: 'Есть несохранённые правки — нажмите «Сохранить», чтобы применить к дереву.'
   },
   en: {
     copy: 'Copy stats', paste: 'Paste stats', copied: 'Stats copied', bulk: 'Bulk Edit',
@@ -31,7 +32,8 @@ const TREE_EDIT_I18N = {
     zero: 'Zero node stats', zeroEffect: 'Zero effect stats', remove: 'Remove',
     search: 'Find a stat', value: 'Value', add: 'Add', empty: 'No results',
     valid: 'Enter an integer from −2147483648 to 2147483647.', required: 'Add a stat or select zero stats.',
-    saved: 'Changes saved', cleared: 'Original values restored', pending: 'Saving…'
+    saved: 'Changes saved', cleared: 'Original values restored', pending: 'Saving…',
+    unsavedHint: 'Unsaved changes — click "Save" to apply to the tree.'
   }
 };
 
@@ -278,6 +280,7 @@ const mountAdminTrees = (() => {
         </div>
         <div class="tree-options" hidden></div>
       </div>
+      <div class="tree-draft-note" hidden>${t.unsavedHint}</div>
       <div class="tree-actions">
         <button class="btn primary">${t.save}</button>
         <button class="btn">${mastery ? t.resetEffect : t.reset}</button>
@@ -285,9 +288,23 @@ const mountAdminTrees = (() => {
     host.append(form);
     const zero = form.querySelector('[type=checkbox]'), fields = form.querySelector('.tree-fields');
     const rows = form.querySelector('.tree-stats'), options = form.querySelector('.tree-options');
+    const draftNote = form.querySelector('.tree-draft-note');
     const [query, amount] = form.querySelectorAll('.tree-add input');
     const [save, undo] = form.querySelectorAll('.tree-actions button');
     const valid = v => Number.isInteger(v) && v >= -2147483648 && v <= 2147483647;
+    const savedState = {
+      zeroed: !!edit?.zeroed,
+      stats: (edit && !edit.zeroed ? edit.stats : before).map(({ statId, value }) => ({ statId, value }))
+    };
+    const isDraftDirty = () => {
+      if (draft.zeroed !== savedState.zeroed) return true;
+      if (draft.zeroed) return false;
+      if (draft.stats.length !== savedState.stats.length) return true;
+      return draft.stats.some((s, i) => s.statId !== savedState.stats[i].statId || s.value !== savedState.stats[i].value);
+    };
+    const syncDraftNote = () => {
+      if (draftNote) draftNote.hidden = !isDraftDirty();
+    };
     let previewTimer, generation = 0;
     form.querySelector('.tree-copy').onclick = () => {
       if (!draft.stats.length || draft.stats.some(s => !valid(s.value))) return bsToast(t.required, 'warn');
@@ -312,7 +329,9 @@ const mountAdminTrees = (() => {
       update();
     };
     function update() {
-      drafts.set(key, draft);
+      if (isDraftDirty()) drafts.set(key, draft);
+      else drafts.delete(key);
+      syncDraftNote();
       fields.hidden = draft.zeroed;
       clearTimeout(previewTimer);
       const token = ++generation;
@@ -335,10 +354,12 @@ const mountAdminTrees = (() => {
         const input = row.querySelector('input');
         input.setAttribute('aria-label', stat.statId);
         input.value = stat.value ?? '';
-        input.oninput = () => {
+        const syncInput = () => {
           stat.value = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
           update();
         };
+        input.oninput = syncInput;
+        input.onchange = syncInput;
         row.lastChild.onclick = () => {
           draft.stats.splice(draft.stats.indexOf(stat), 1);
           render();
@@ -350,6 +371,7 @@ const mountAdminTrees = (() => {
     zero.checked = fields.hidden = draft.zeroed;
     zero.onchange = () => { draft.zeroed = zero.checked; update(); };
     render();
+    syncDraftNote();
     if (drafts.has(key)) update();
 
     let timer, sequence = 0;
@@ -390,6 +412,10 @@ const mountAdminTrees = (() => {
       }, 240);
     };
     save.onclick = () => {
+      const inputs = rows.querySelectorAll('input[type=number]');
+      inputs.forEach((inp, idx) => {
+        if (draft.stats[idx]) draft.stats[idx].value = Number.isFinite(inp.valueAsNumber) ? inp.valueAsNumber : null;
+      });
       const { zeroed, stats } = draft;
       if (!zeroed && !stats.length) return bsToast(t.required, 'warn');
       if (!zeroed && !stats.every(s => valid(s.value))) return bsToast(t.valid, 'warn');

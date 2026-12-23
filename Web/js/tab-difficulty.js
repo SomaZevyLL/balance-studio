@@ -1,66 +1,147 @@
-// ===== TAB 12: DIFFICULTY & CAMPAIGN =====
+// ===== TAB 12: DIFFICULTY (UNIFIED) & CAMPAIGN =====
 let difficultyLoaded = false;
-let difficultyState = null; // { config, activeCount, categories, passiveQuests, quickPresets }
+let difficultyState = null; // { config, activeCount, monsterCount, campaignCount, categories, areaLevelPresets, bossCategories, configuredBossesMeta, leagueMechanicsMeta, passiveQuests, quickPresets }
+let dcDraft = null;         // Mutable draft of config.monsters across all 4 Difficulty subtabs
+let dcBossMetaCache = new Map(); // bossKey -> { key, category, nameRu, nameEn, subtitleRu, subtitleEn, isUber, isMultiPhase, phaseCount }
+let dcBossSearchCategory = 'all';
+let dcBossSearchQuery = '';
+let dcBossSearchResults = [];
+let dcBossSearchLoading = false;
+let dcBossSearchLoaded = false;
+let dcBossSearchTimer = null;
+let dcLeagueFilterGroup = 'all';
+let dcLeagueSearchQuery = '';
+let dcActiveSubtab = 'base';
 const difficultyRequest = latestRequest();
+const dcBossSearchRequest = latestRequest();
+
+const DC_SVG = {
+  global: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l8 4v6c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V7l8-4z"/><path d="M12 8v8M8 12h8"/></svg>',
+  extra: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M13 2L4 14h7l-1 8 10-12h-7l0-8z"/></svg>',
+  player: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0114 0"/><path d="M17 5l4 4M21 5l-4 4"/></svg>',
+  density: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="7" r="2.5"/><circle cx="7" cy="17" r="2.5"/><circle cx="17" cy="17" r="2.5"/><circle cx="12" cy="12" r="2.5"/></svg>',
+  profiles: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="18" r="2" fill="currentColor"/></svg>',
+  levels: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 19h16M6 16v-4M10 16V9M14 16V6M18 16V4"/></svg>',
+  bosses: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 17l2-9 5 4 5-4 2 9H5z"/><path d="M7 20h10"/></svg>',
+  leagues: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
+};
 
 const DC_I18N = {
   ru: {
     pageTitle: 'Сложность монстров и боссов',
-    pageSub: 'Здоровье, урон и плотность групп монстров. Правила приватной лиги дополняют основные множители.',
+    pageSub: 'Общие множители, усложнения игроков, уровни локаций, конкретные боссы и лиги.',
     save: 'Сохранить и применить',
     reset: 'Сбросить настройки',
-    subMonsters: 'Монстры и боссы',
-    subPrivate: 'Приватная лига',
+    subBase: 'База и усложнения',
+    subLevels: 'По уровню локации',
+    subBosses: 'Конкретные боссы',
+    subLeagues: 'Лиговые механики',
     subCampaign: 'Акты и очки умений',
     subParagon: 'Парагон (101–120)',
-    mMasterTitle: 'Параметры монстров',
-    mMasterOn: 'Включить настройку сложности монстров',
-    mMasterHint: 'Действует в актах, на картах, в Спуске и на аренах боссов. По умолчанию выключено.',
-    mQuickPresets: 'Шаблоны для черновика',
-    mGlobalTitle: 'Общие множители для всех категорий',
+    mMasterTitle: 'Единая сложность монстров',
+    mMasterOn: 'Включить настройку сложности',
+    mMasterHint: 'Действует в актах, на картах, в T17, Спуске, Краже, Святилище и на аренах боссов. По умолчанию выключено.',
+    mMasterOffBadge: 'Выключено (ваниль)',
+    mMasterOnBadge: 'Активно',
+    mQuickPresets: 'Пресеты:',
+    liveTitle: 'Живой итог',
+    liveFormula: 'Глобальные × Категория × Уровень локации × Лига × Босс',
+    liveNormal: 'Обычный монстр',
+    liveRare: 'Редкий монстр',
+    liveMapBoss: 'Босс карты',
+    livePinnacle: 'Вершинный босс',
+    liveHp: 'ХП',
+    liveDmg: 'Урон',
+    liveSpd: 'Скор.',
+    mGlobalTitle: 'Общие множители монстров',
+    mGlobalSub: 'Применяются ко всем врагам во всех зонах',
     mGlobalHp: 'Глобальный множитель ХП (×)',
     mGlobalDmg: 'Глобальный множитель урона (×)',
     mGlobalSpd: 'Глобальная скорость (+%)',
-    mCatTitle: 'Профили монстров и боссов',
-    mCatHint: 'Базовые здоровье и урон равны 100 %. Для скорости, сопротивлений и критических ударов исходная надбавка равна 0 %.',
-    thCat: 'Категория', thHp: 'ХП %', thDmg: 'Урон %', thAtkSpd: 'Ск. ат/к %', thMs: 'Бег %', thEleRes: 'Стих. рез %', thChaosRes: 'Хаос рез %', thCritC: 'Крит шанс %', thCritM: 'Крит множ %',
-    mDensTitle: 'Свойства монстров и плотность групп',
-    mDensMapsSub: 'Только карты',
-    mDensGlobalSub: 'Все зоны и акты · сочетается с настройками лиг',
-    mMapMagicMods: 'Доп. модов на Магических (+0..3)',
-    mMapRareMods: 'Доп. модов на Редких (+0..4)',
-    mMapPackSize: 'Размер групп на картах (+%)',
-    mMapExtraNorm: 'Доп. обычных групп на карте',
-    mMapExtraMag: 'Доп. магических групп на карте',
-    mMapExtraRare: 'Доп. редких групп на карте',
-    mPackDensMult: 'Множитель плотности групп (×)',
-    mPackSizeMult: 'Множитель размера групп (×)',
-    mCampMagPct: 'Шанс магической группы в актах, % (пусто=12)',
-    mCampRarePct: 'Шанс редкой группы в актах, % (пусто=6)',
-    mMapMagPct: 'Шанс магической группы на картах, % (пусто=20)',
-    mMapRarePct: 'Шанс редкой группы на картах, % (пусто=30)',
-    plTitle: 'Конструктор Приватной лиги / Gauntlet',
-    plOn: 'Включить модификаторы Приватной лиги',
-    plHint: 'Временные бонусы действуют в зонах с включёнными настройками сложности. Повторный вход не удваивает бонусы.',
-    plWarnMaster: 'Включите настройку сложности в разделе «Монстры и боссы», чтобы применить правила приватной лиги.',
-    plMonTitle: 'Усиления монстров (все зоны)',
-    plMonHp: '+% ХП монстров',
-    plMonDmg: '+% урона монстров',
-    plMonSpd: '+% скорости атаки / каста / бега',
+    mGlobalCritC: 'Глобальный шанс крита (+%)',
+    mGlobalCritM: 'Глобальный множитель крита (+%)',
+    mExtraTitle: 'Дополнительный урон и снаряды монстров',
+    mExtraSub: 'Стихийный и хаос-урон от физы (все зоны) + снаряды (только карты)',
     plFire: '+% физ. урона как Огонь',
     plCold: '+% физ. урона как Холод',
     plLight: '+% физ. урона как Молния',
     plChaos: '+% физ. урона как Хаос',
-    plCritC: '+% шанса крита монстров',
-    plCritM: '+% множителя крита монстров',
     plProj: 'Доп. снаряды монстров (+0..4)',
-    plMapsOnly: 'Только на картах',
-    plPlayerTitle: 'Усложнения для игроков (отображаются в окне персонажа C)',
+    plMapsOnly: 'Только карты',
+    plPlayerTitle: 'Усложнения для игроков',
+    plPlayerSub: 'Синхронизируются с окном персонажа (C) и Tab-оверлеем карты',
     plElePen: '-% ко всем стихийным резистам',
     plChaosPen: '-% к сопротивлению хаосу',
     plDmgTaken: '+% получаемого игроком урона',
     plRecMinus: '-% скорости восстановления здоровья',
-    plOverlayOn: 'Показывать активные модификаторы Приватной лиги в Tab-оверлее карты',
+    plOverlayOn: 'Показывать активные правила сложности в Tab-оверлее карты',
+    mCatTitle: 'Профили категорий монстров и боссов',
+    mCatHint: 'Базовые здоровье и урон равны 100%. Скорость, сопротивления и криты стартуют с 0%.',
+    mCatResetAll: 'Базовые',
+    mCatResetRow: 'Сбросить категорию',
+    thCat: 'Категория', thHp: 'ХП %', thDmg: 'Урон %', thAtkSpd: 'Ск. ат/к %', thMs: 'Бег %', thEleRes: 'Стих. рез %', thChaosRes: 'Хаос рез %', thCritC: 'Крит ш. %', thCritM: 'Крит м. %', thActions: '',
+    mDensTitle: 'Моды монстров и плотность групп',
+    mDensSub: 'Настройка количества аффиксов, размера и редкости групп',
+    mDensMapsSub: 'Только карты',
+    mDensGlobalSub: 'Все зоны и акты',
+    mMapMagicMods: 'Доп. модов у Магических',
+    mMapRareMods: 'Доп. модов у Редких',
+    mMapPackSize: 'Размер групп на картах (+%)',
+    mMapExtraNorm: 'Доп. обычных групп',
+    mMapExtraMag: 'Доп. магических групп',
+    mMapExtraRare: 'Доп. редких групп',
+    mPackDensMult: 'Плотность групп (×)',
+    mPackSizeMult: 'Размер групп (×)',
+    mCampMagPct: 'Шанс магич. · Акты (%)',
+    mCampRarePct: 'Шанс редк. · Акты (%)',
+    mMapMagPct: 'Шанс магич. · Карты (%)',
+    mMapRarePct: 'Шанс редк. · Карты (%)',
+    mDefaultHint: v => `по умолч. ${v}%`,
+    lvlTitle: 'Сложность по уровню локации (1–100)',
+    lvlSub: 'Масштабирует монстров по точному уровню зоны (акты, карты, T17, Спуск, Кража, Святилище, арены боссов).',
+    lvlOverlapRule: 'Правило перекрытия: если диапазоны пересекаются, применяется первое сверху активное (изменённое) правило. Меняйте приоритет кнопками ↑ / ↓.',
+    lvlQuickTiers: 'Готовые тиры:',
+    lvlAddCustom: '+ Добавить свой диапазон',
+    lvlResetAll: 'Очистить всё',
+    lvlCoverageLbl: 'Покрытие уровней 1–100:',
+    lvlEmpty: 'Диапазоны уровней ещё не добавлены. Выберите готовый тир выше или нажмите «+ Добавить свой диапазон».',
+    lvlColOrder: '#', lvlColName: 'Название', lvlColMin: 'От', lvlColMax: 'До', lvlColSpd: 'Скор. %',
+    lvlOverlapWarn: 'Перекрытие',
+    lvlCustomName: (a, b) => `Диапазон ${a}–${b}`,
+    lvlUp: 'Выше', lvlDown: 'Ниже', lvlResetRow: 'Сбросить значения', lvlDeleteRow: 'Удалить диапазон',
+    bossTitle: 'Точечная настройка конкретных боссов',
+    bossSub: 'Настройте отдельных боссов из базы игры. Для многофазных боссов (Сирус, Мейвен, Китава, Катарина, Лиция и др.) правка автоматически действует на все фазы боя.',
+    bossSearchPh: 'Поиск босса по имени или локации (Сирус, Мейвен, Дарессо, Китава...)...',
+    bossCatAll: 'Все',
+    bossCatalogCount: n => `В каталоге: ${n}`,
+    bossAdd: '+ Добавить',
+    bossAdded: 'Добавлен',
+    bossUberBadge: 'УБЕР',
+    bossMultiPhase: 'Многофазный',
+    bossNoSearchHits: 'По вашему запросу боссы не найдены.',
+    bossLoading: 'Поиск боссов...',
+    bossConfiguredTitle: 'Настроенные боссы',
+    bossEmpty: 'По умолчанию список пуст — все боссы используют глобальные множители и профили категорий. Найдите нужного босса выше и нажмите «+ Добавить».',
+    bossModeLbl: 'Режим расчёта:',
+    bossModeMultiply: 'Умножать на общую сложность',
+    bossModeReplace: 'Заменить базовый профиль категории',
+    bossExtraFire: '+Огонь %', bossExtraCold: '+Холод %', bossExtraLight: '+Молния %', bossExtraChaos: '+Хаос %',
+    bossResetOne: 'Сбросить', bossRemoveOne: 'Убрать',
+    lgTitle: 'Сложность конкретных лиговых механик',
+    lgSub: 'Показаны только механики с подтверждённым серверным распознаванием монстров. Нейтральные строки (100% / 0%) не влияют на монстров.',
+    lgSearchPh: 'Поиск лиговой механики...',
+    lgGrpAll: 'Все',
+    lgGrpMap: 'Встречи на картах',
+    lgGrpEndgame: 'Эндгейм-режимы',
+    lgGrpMod: 'Только изменённые',
+    lgResetAll: 'Базовые',
+    lgResetOne: 'Базовые',
+    lgModBadge: 'ИЗМ',
+    lgEmptyFiltered: 'Нет механик по выбранному фильтру.',
+    lgActiveCount: (m, tot) => `Изменено: ${m} из ${tot}`,
+    modTag: 'ИЗМ',
+    baseTag: 'База',
+    basePrefix: 'База',
     cMasterTitle: 'Прогрессия актов 1–10',
     cMasterOn: 'Включить настройки кампании и бонусных очков',
     cWarnMaster: 'Настройки ниже не действуют, пока выключен главный переключатель кампании выше.',
@@ -79,7 +160,7 @@ const DC_I18N = {
     cDeathMaps: 'Штраф XP при смерти на картах, % (пусто — по умолчанию, 0 — без штрафа)',
     cComfortTitle: 'Комфорт кампании и новые персонажи',
     cChestDens: 'Плотность сундуков в актах (×) — новая зона',
-    cCardPct: 'Шанс гадальных карт в актах % (пусто=0.5)',
+    cCardPct: 'Шанс гадальных карт в актах % (по умолч. 0.5)',
     cMapMult: 'Множитель дропа карт в актах (×)',
     cNoDoors: 'Отключить двери в актах (нужна новая зона)',
     cNoDropPen: 'Отключить штраф дропа за высокий уровень в актах',
@@ -109,65 +190,123 @@ const DC_I18N = {
     toastSaved: 'Настройки раздела применены.',
     toastReset: 'Возвращены стандартные настройки раздела.',
     toastPresetLoaded: name => `Пресет «${name}» загружен в форму. Нажмите «Сохранить и применить».`,
-    confirmReset: 'Вернуть стандартные настройки монстров и приватной лиги?',
+    confirmReset: 'Вернуть стандартные настройки сложности (база, уровни локаций, боссы и лиги)?',
   },
   en: {
     pageTitle: 'Monster & Boss Difficulty',
-    pageSub: 'Adjust life, damage and pack density. Private league modifiers stack with the base multipliers.',
+    pageSub: 'Global multipliers, player penalties, area-level ranges, specific bosses, and league mechanics.',
     save: 'Save & Apply',
     reset: 'Reset to Vanilla',
-    subMonsters: 'Monsters & Bosses',
-    subPrivate: 'Private League',
+    subBase: 'Base & Penalties',
+    subLevels: 'By Area Level',
+    subBosses: 'Specific Bosses',
+    subLeagues: 'League Mechanics',
     subCampaign: 'Campaign & Skill Points',
     subParagon: 'Paragon (101–120)',
-    mMasterTitle: 'Monster & Boss Difficulty and Density',
-    mMasterOn: 'Enable monster difficulty & density rules',
-    mMasterHint: 'Disabled by default (100% vanilla). Applies across all areas: acts, maps, Delve, and boss arenas.',
-    mQuickPresets: 'Draft templates',
-    mGlobalTitle: 'Global Difficulty (multiplies with category profiles)',
+    mMasterTitle: 'Unified Monster Difficulty',
+    mMasterOn: 'Enable difficulty settings',
+    mMasterHint: 'Applies across acts, maps, T17, Delve, Heist, Sanctum, and boss arenas. Disabled by default.',
+    mMasterOffBadge: 'Disabled (vanilla)',
+    mMasterOnBadge: 'Active',
+    mQuickPresets: 'Presets:',
+    liveTitle: 'Live Summary',
+    liveFormula: 'Global × Category × Area Level × League × Boss',
+    liveNormal: 'Normal Monster',
+    liveRare: 'Rare Monster',
+    liveMapBoss: 'Map Boss',
+    livePinnacle: 'Pinnacle Boss',
+    liveHp: 'HP',
+    liveDmg: 'Dmg',
+    liveSpd: 'Spd',
+    mGlobalTitle: 'Global Monster Multipliers',
+    mGlobalSub: 'Applies to all hostile enemies in every zone',
     mGlobalHp: 'Global HP Multiplier (×)',
     mGlobalDmg: 'Global Damage Multiplier (×)',
     mGlobalSpd: 'Global Speed (+%)',
-    mCatTitle: '7 Monster & Boss Category Profiles',
-    mCatHint: 'Base life and damage are 100%. Speed, resistances and critical bonuses start at 0%.',
-    thCat: 'Category', thHp: 'HP %', thDmg: 'Dmg %', thAtkSpd: 'Atk/Cast %', thMs: 'Move %', thEleRes: 'Ele Res %', thChaosRes: 'Chaos Res %', thCritC: 'Crit %', thCritM: 'Crit Multi %',
-    mDensTitle: 'Extra Monster Modifiers & Pack Density',
-    mDensMapsSub: 'Maps only',
-    mDensGlobalSub: 'All areas and acts · stacks with League Mechanics',
-    mMapMagicMods: 'Extra mods on Magic monsters (+0..3)',
-    mMapRareMods: 'Extra mods on Rare monsters (+0..4)',
-    mMapPackSize: 'Map Pack Size (+%)',
-    mMapExtraNorm: 'Extra Normal packs in maps',
-    mMapExtraMag: 'Extra Magic packs in maps',
-    mMapExtraRare: 'Extra Rare packs in maps',
-    mPackDensMult: 'Pack Density Multiplier (×)',
-    mPackSizeMult: 'Pack Size Multiplier (×)',
-    mCampMagPct: 'Acts Magic pack chance % (blank=12)',
-    mCampRarePct: 'Acts Rare pack chance % (blank=6)',
-    mMapMagPct: 'Maps Magic pack chance % (blank=20)',
-    mMapRarePct: 'Maps Rare pack chance % (blank=30)',
-    plTitle: 'Private League / Gauntlet Builder',
-    plOn: 'Enable Private League modifiers',
-    plHint: 'Applies across all zones (Acts & Maps) via monster temporary stats without double-counting. Requires monster difficulty to be enabled.',
-    plWarnMaster: 'Enable difficulty in Monsters & Bosses to apply these private league rules.',
-    plMonTitle: 'Monster Buffs (all zones)',
-    plMonHp: '+% Monster HP',
-    plMonDmg: '+% Monster Damage',
-    plMonSpd: '+% Attack / Cast / Move Speed',
+    mGlobalCritC: 'Global Crit Chance (+%)',
+    mGlobalCritM: 'Global Crit Multiplier (+%)',
+    mExtraTitle: 'Extra Monster Damage & Projectiles',
+    mExtraSub: 'Extra elemental & chaos damage (all zones) + projectiles (maps only)',
     plFire: '+% Phys as Extra Fire',
     plCold: '+% Phys as Extra Cold',
     plLight: '+% Phys as Extra Lightning',
     plChaos: '+% Phys as Extra Chaos',
-    plCritC: '+% Monster Crit Chance',
-    plCritM: '+% Monster Crit Multiplier',
     plProj: 'Additional Monster Projectiles (+0..4)',
     plMapsOnly: 'Maps only',
-    plPlayerTitle: 'Player Penalties (synced to C character sheet)',
+    plPlayerTitle: 'Player Penalties',
+    plPlayerSub: 'Synced to the character sheet (C) and Tab map overlay',
     plElePen: '-% All Elemental Resistances',
     plChaosPen: '-% Chaos Resistance',
     plDmgTaken: '+% Player Damage Taken',
     plRecMinus: '-% Life Recovery Rate',
-    plOverlayOn: 'Show active Private League modifiers in Tab map overlay',
+    plOverlayOn: 'Show active difficulty rules in Tab map overlay',
+    mCatTitle: 'Monster & Boss Category Profiles',
+    mCatHint: 'Base life and damage are 100%. Speed, resistances and crit bonuses start at 0%.',
+    mCatResetAll: 'Defaults',
+    mCatResetRow: 'Reset category',
+    thCat: 'Category', thHp: 'HP %', thDmg: 'Dmg %', thAtkSpd: 'Atk/Cast %', thMs: 'Move %', thEleRes: 'Ele Res %', thChaosRes: 'Chaos Res %', thCritC: 'Crit %', thCritM: 'Crit M %', thActions: '',
+    mDensTitle: 'Monster Modifiers & Pack Density',
+    mDensSub: 'Extra affixes, pack size, and magic/rare pack frequency',
+    mDensMapsSub: 'Maps only',
+    mDensGlobalSub: 'All zones & acts',
+    mMapMagicMods: 'Extra Magic mods',
+    mMapRareMods: 'Extra Rare mods',
+    mMapPackSize: 'Map Pack Size (+%)',
+    mMapExtraNorm: 'Extra Normal packs',
+    mMapExtraMag: 'Extra Magic packs',
+    mMapExtraRare: 'Extra Rare packs',
+    mPackDensMult: 'Pack Density (×)',
+    mPackSizeMult: 'Pack Size (×)',
+    mCampMagPct: 'Magic pack · Acts (%)',
+    mCampRarePct: 'Rare pack · Acts (%)',
+    mMapMagPct: 'Magic pack · Maps (%)',
+    mMapRarePct: 'Rare pack · Maps (%)',
+    mDefaultHint: v => `default ${v}%`,
+    lvlTitle: 'Difficulty by Area Level (1–100)',
+    lvlSub: 'Scales monsters by exact area level across acts, maps, T17, Delve, Heist, Sanctum, and boss arenas.',
+    lvlOverlapRule: 'Overlap rule: when ranges overlap, the first active (modified) rule from top to bottom applies. Reorder priority with ↑ / ↓.',
+    lvlQuickTiers: 'Preset tiers:',
+    lvlAddCustom: '+ Add Custom Range',
+    lvlResetAll: 'Clear all',
+    lvlCoverageLbl: 'Level 1–100 coverage:',
+    lvlEmpty: 'No area-level ranges configured yet. Pick a preset tier above or click "+ Add Custom Range".',
+    lvlColOrder: '#', lvlColName: 'Label', lvlColMin: 'Min', lvlColMax: 'Max', lvlColSpd: 'Spd %',
+    lvlOverlapWarn: 'Overlap',
+    lvlCustomName: (a, b) => `Range ${a}–${b}`,
+    lvlUp: 'Move up', lvlDown: 'Move down', lvlResetRow: 'Reset values', lvlDeleteRow: 'Remove range',
+    bossTitle: 'Specific Boss Overrides',
+    bossSub: 'Tune individual bosses from the game catalog. Multi-phase encounters (Sirus, Maven, Kitava, Catarina, Lycia, etc.) automatically scale across every phase.',
+    bossSearchPh: 'Search boss by name or area (Sirus, Maven, Daresso, Kitava...)...',
+    bossCatAll: 'All',
+    bossCatalogCount: n => `Catalog: ${n}`,
+    bossAdd: '+ Add',
+    bossAdded: 'Added',
+    bossUberBadge: 'UBER',
+    bossMultiPhase: 'Multi-phase',
+    bossNoSearchHits: 'No bosses matched your query.',
+    bossLoading: 'Searching bosses...',
+    bossConfiguredTitle: 'Configured Bosses',
+    bossEmpty: 'Empty by default — all bosses use global multipliers and category profiles. Search above and click "+ Add" to customize a boss.',
+    bossModeLbl: 'Scaling mode:',
+    bossModeMultiply: 'Multiply with overall difficulty',
+    bossModeReplace: 'Replace base category profile',
+    bossExtraFire: '+Fire %', bossExtraCold: '+Cold %', bossExtraLight: '+Light %', bossExtraChaos: '+Chaos %',
+    bossResetOne: 'Reset', bossRemoveOne: 'Remove',
+    lgTitle: 'League Mechanic Difficulty',
+    lgSub: 'Only mechanics with confirmed server-side monster detection are listed. Neutral entries (100% / 0%) have zero effect.',
+    lgSearchPh: 'Search league mechanic...',
+    lgGrpAll: 'All',
+    lgGrpMap: 'Map Encounters',
+    lgGrpEndgame: 'Endgame Modes',
+    lgGrpMod: 'Modified Only',
+    lgResetAll: 'Defaults',
+    lgResetOne: 'Defaults',
+    lgModBadge: 'MOD',
+    lgEmptyFiltered: 'No mechanics match the active filter.',
+    lgActiveCount: (m, tot) => `Modified: ${m} of ${tot}`,
+    modTag: 'MOD',
+    baseTag: 'Base',
+    basePrefix: 'Vanilla',
     cMasterTitle: 'Campaign (Acts 1–10) & Bonus Skill Points',
     cMasterOn: 'Enable campaign & bonus skill points rules',
     cWarnMaster: 'Settings below have no effect until the campaign master toggle above is enabled.',
@@ -186,7 +325,7 @@ const DC_I18N = {
     cDeathMaps: 'Death XP Penalty in Maps % (blank=vanilla, 0=none)',
     cComfortTitle: 'Campaign Comfort & New Characters',
     cChestDens: 'Acts Chest Density Multiplier (×) — new zone',
-    cCardPct: 'Acts Divination Card Chance % (blank=0.5)',
+    cCardPct: 'Acts Divination Card Chance % (default 0.5)',
     cMapMult: 'Acts Map Drop Multiplier (×)',
     cNoDoors: 'Disable campaign doors (requires new zone)',
     cNoDropPen: 'Disable high-level drop penalty in Acts',
@@ -216,7 +355,7 @@ const DC_I18N = {
     toastSaved: 'Section settings applied.',
     toastReset: 'Section defaults restored.',
     toastPresetLoaded: name => `Preset "${name}" loaded into form. Click "Save & Apply" to activate.`,
-    confirmReset: 'Restore monster and private league defaults?',
+    confirmReset: 'Restore default difficulty settings (base, area levels, bosses, and leagues)?',
   },
 };
 
@@ -226,6 +365,89 @@ function dcFormatXp(n) {
   return new Intl.NumberFormat(lang === 'ru' ? 'ru-RU' : 'en-US', {
     notation: n >= 1000 ? 'compact' : 'standard', maximumFractionDigits: 2
   }).format(n);
+}
+
+function dcEnsureDraft(raw) {
+  const m = raw ? structuredClone(raw) : {};
+  m.enabled = !!m.enabled;
+  m.globalHpMultiplier = Number.isFinite(m.globalHpMultiplier) ? m.globalHpMultiplier : 1;
+  m.globalDamageMultiplier = Number.isFinite(m.globalDamageMultiplier) ? m.globalDamageMultiplier : 1;
+  m.globalSpeedPct = Number.isFinite(m.globalSpeedPct) ? m.globalSpeedPct : 0;
+  m.globalCritChancePct = Number.isFinite(m.globalCritChancePct) ? m.globalCritChancePct : 0;
+  m.globalCritMultiPct = Number.isFinite(m.globalCritMultiPct) ? m.globalCritMultiPct : 0;
+  m.physAsExtraFirePct = Number.isFinite(m.physAsExtraFirePct) ? m.physAsExtraFirePct : 0;
+  m.physAsExtraColdPct = Number.isFinite(m.physAsExtraColdPct) ? m.physAsExtraColdPct : 0;
+  m.physAsExtraLightningPct = Number.isFinite(m.physAsExtraLightningPct) ? m.physAsExtraLightningPct : 0;
+  m.physAsExtraChaosPct = Number.isFinite(m.physAsExtraChaosPct) ? m.physAsExtraChaosPct : 0;
+  m.mapExtraProjectiles = Number.isFinite(m.mapExtraProjectiles) ? m.mapExtraProjectiles : 0;
+  m.showInMapOverlay = m.showInMapOverlay !== false;
+  m.playerPenalties = Object.assign({
+    allEleResPenaltyPct: 0,
+    chaosResPenaltyPct: 0,
+    damageTakenPlusPct: 0,
+    recoveryRateMinusPct: 0,
+  }, m.playerPenalties || {});
+  m.profiles = m.profiles || {};
+  m.density = Object.assign({
+    mapMagicExtraMods: 0, mapRareExtraMods: 0, mapPackSizePlusPct: 0,
+    mapExtraNormalPacks: 0, mapExtraMagicPacks: 0, mapExtraRarePacks: 0,
+    packDensityMultiplier: 1, packSizeMultiplier: 1,
+    campaignMagicPackChancePct: null, campaignRarePackChancePct: null,
+    mapMagicPackChancePct: null, mapRarePackChancePct: null,
+  }, m.density || {});
+  m.areaLevelRules = Array.isArray(m.areaLevelRules) ? m.areaLevelRules : [];
+  m.bossOverrides = m.bossOverrides || {};
+  m.leagueMechanics = m.leagueMechanics || {};
+  return m;
+}
+
+function dcDefaultProfile() {
+  return { hpPct: 100, damagePct: 100, attackCastSpeedPct: 0, moveSpeedPct: 0, allEleResPct: 0, chaosResPct: 0, critChancePct: 0, critMultiPct: 0 };
+}
+
+function dcDefaultBossOverride() {
+  return {
+    mode: 'multiply', hpPct: 100, damagePct: 100, attackCastSpeedPct: 0, moveSpeedPct: 0,
+    allEleResPct: 0, chaosResPct: 0, critChancePct: 0, critMultiPct: 0,
+    physAsExtraFirePct: 0, physAsExtraColdPct: 0, physAsExtraLightningPct: 0, physAsExtraChaosPct: 0,
+  };
+}
+
+function dcDefaultLeagueProfile() {
+  return { hpPct: 100, damagePct: 100, speedPct: 0, allEleResPct: 0, chaosResPct: 0, critChancePct: 0, critMultiPct: 0 };
+}
+
+function dcIsProfileModified(p) {
+  if (!p) return false;
+  return Math.abs((p.hpPct ?? 100) - 100) > 1e-6 || Math.abs((p.damagePct ?? 100) - 100) > 1e-6
+    || (p.attackCastSpeedPct ?? 0) !== 0 || (p.moveSpeedPct ?? 0) !== 0
+    || (p.allEleResPct ?? 0) !== 0 || (p.chaosResPct ?? 0) !== 0
+    || (p.critChancePct ?? 0) !== 0 || (p.critMultiPct ?? 0) !== 0;
+}
+
+function dcIsLevelRuleModified(r) {
+  if (!r) return false;
+  return Math.abs((r.hpPct ?? 100) - 100) > 1e-6 || Math.abs((r.damagePct ?? 100) - 100) > 1e-6
+    || (r.speedPct ?? 0) !== 0 || (r.allEleResPct ?? 0) !== 0 || (r.chaosResPct ?? 0) !== 0
+    || (r.critChancePct ?? 0) !== 0 || (r.critMultiPct ?? 0) !== 0;
+}
+
+function dcIsBossModified(b) {
+  if (!b) return false;
+  return b.mode === 'replace_category'
+    || Math.abs((b.hpPct ?? 100) - 100) > 1e-6 || Math.abs((b.damagePct ?? 100) - 100) > 1e-6
+    || (b.attackCastSpeedPct ?? 0) !== 0 || (b.moveSpeedPct ?? 0) !== 0
+    || (b.allEleResPct ?? 0) !== 0 || (b.chaosResPct ?? 0) !== 0
+    || (b.critChancePct ?? 0) !== 0 || (b.critMultiPct ?? 0) !== 0
+    || (b.physAsExtraFirePct ?? 0) !== 0 || (b.physAsExtraColdPct ?? 0) !== 0
+    || (b.physAsExtraLightningPct ?? 0) !== 0 || (b.physAsExtraChaosPct ?? 0) !== 0;
+}
+
+function dcIsLeagueModified(lp) {
+  if (!lp) return false;
+  return Math.abs((lp.hpPct ?? 100) - 100) > 1e-6 || Math.abs((lp.damagePct ?? 100) - 100) > 1e-6
+    || (lp.speedPct ?? 0) !== 0 || (lp.allEleResPct ?? 0) !== 0 || (lp.chaosResPct ?? 0) !== 0
+    || (lp.critChancePct ?? 0) !== 0 || (lp.critMultiPct ?? 0) !== 0;
 }
 
 async function loadDifficulty(scope = 'all') {
@@ -238,22 +460,41 @@ async function loadDifficulty(scope = 'all') {
 function acceptDifficulty(data, scope) {
   difficultyState = data;
   difficultyLoaded = true;
+  if (scope !== 'campaign' || !dcDraft) {
+    dcDraft = dcEnsureDraft(data?.config?.monsters);
+  }
+  if (data?.configuredBossesMeta) {
+    for (const [k, meta] of Object.entries(data.configuredBossesMeta)) {
+      dcBossMetaCache.set(k, meta);
+    }
+  }
   renderDifficultyAll(scope);
   if (scope !== 'campaign') studioNav.baseline('difficulty');
   if (scope !== 'difficulty') studioNav.baseline('campaign');
+  if (dcActiveSubtab === 'bosses' && !dcBossSearchLoaded) {
+    fetchDifficultyBossSearch();
+  }
 }
 
 function switchDifficultySubtab(sub, persist = true) {
-  const valid = ['monsters', 'private_league', 'campaign', 'paragon'].includes(sub) ? sub : 'monsters';
+  const mapped = (sub === 'monsters' || sub === 'private_league') ? 'base' : sub;
+  const valid = ['base', 'levels', 'bosses', 'leagues', 'campaign', 'paragon'].includes(mapped) ? mapped : 'base';
   const campaign = valid === 'campaign' || valid === 'paragon';
+  if (!campaign) dcActiveSubtab = valid;
   if (persist && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', campaign ? 'campaign' : 'difficulty', valid);
   const root = $(campaign ? 'panelCampaign' : 'panelDifficulty');
-  root.querySelectorAll('.bs-subtab').forEach(button => {
-    const selected = button.dataset.sub === valid;
-    button.classList.toggle('active', selected);
-    button.setAttribute('aria-pressed', selected);
-    $(button.getAttribute('aria-controls')).classList.toggle('hidden', !selected);
-  });
+  if (root) {
+    root.querySelectorAll('.bs-subtab').forEach(button => {
+      const selected = button.dataset.sub === valid;
+      button.classList.toggle('active', selected);
+      button.setAttribute('aria-pressed', String(selected));
+      const pane = $(button.getAttribute('aria-controls'));
+      if (pane) pane.classList.toggle('hidden', !selected);
+    });
+  }
+  if (!campaign && valid === 'bosses' && difficultyLoaded && !dcBossSearchLoaded) {
+    fetchDifficultyBossSearch();
+  }
   if (campaign && typeof setQolConvenienceVisible === 'function')
     setQolConvenienceVisible(valid === 'campaign');
 }
@@ -271,37 +512,116 @@ function applyLangDifficulty() {
   setTxt('lblDcPageSub', t.pageSub);
   setTxt('btnSaveDifficulty', t.save);
   setTxt('btnResetDifficulty', t.reset);
-  setTxt('dcSubBtnMonsters', t.subMonsters);
-  setTxt('dcSubBtnPrivate', t.subPrivate);
+  setTxt('dcSubBtnBase', t.subBase);
+  setTxt('dcSubBtnLevels', t.subLevels);
+  setTxt('dcSubBtnBosses', t.subBosses);
+  setTxt('dcSubBtnLeagues', t.subLeagues);
   setTxt('dcSubBtnCampaign', t.subCampaign);
   setTxt('dcSubBtnParagon', t.subParagon);
   if (difficultyLoaded) renderDifficultyAll();
 }
 
-function renderDifficultyAll(scope = 'all') {
-  if (!difficultyState) return;
-  const cfg = difficultyState.config || {};
-  const m = cfg.monsters || {};
+function dcSliderField(id, labelHtml, val, baseVal, min, max, step, unit = '%') {
+  const v = val ?? baseVal;
+  const isBase = Math.abs(Number(v) - Number(baseVal)) < 1e-6;
+  const baseTxt = `${dcT().basePrefix}: ${baseVal}${unit}`;
+  const numStep = Number.isInteger(step) ? 1 : 0.01;
+  return `<div class="field dc-slider-field ${isBase ? '' : 'is-modified'}">
+    <div class="dc-slider-label">
+      <label for="${id}"><span class="dc-lbl-text">${labelHtml}</span><span class="mod-tag dc-mod-pill${isBase ? ' hidden' : ''}">${esc(dcT().modTag)}</span></label>
+      <button type="button" class="bs-base-hint ${isBase ? 'is-base' : ''}" data-dc-reset="${id}" data-dc-base="${baseVal}" title="${esc(baseTxt)}">${esc(baseTxt)}</button>
+    </div>
+    <div class="dc-slider-ctrl">
+      <input type="range" data-dc-range="${id}" min="${min}" max="${max}" step="${step}" value="${v}">
+      <input type="number" step="${numStep}" min="${min}" max="${max}" id="${id}" value="${v}">
+    </div>
+  </div>`;
+}
+
+function dcComputeArchetypePreview(catKey) {
+  const m = dcDraft || dcEnsureDraft(null);
+  if (!m.enabled) return { hp: 1, dmg: 1, spd: 0, off: true };
+  const prof = (m.profiles && m.profiles[catKey]) || dcDefaultProfile();
+  const hp = Math.max(0.1, Math.min(50, (Number(m.globalHpMultiplier) || 1) * ((Number(prof.hpPct ?? 100)) / 100)));
+  const dmg = Math.max(0.1, Math.min(50, (Number(m.globalDamageMultiplier) || 1) * ((Number(prof.damagePct ?? 100)) / 100)));
+  const spd = Math.max(-80, Math.min(300, Math.round((Number(m.globalSpeedPct) || 0) + (Number(prof.attackCastSpeedPct) || 0))));
+  return { hp, dmg, spd, off: false };
+}
+
+function dcFmtMult(x) {
+  return '×' + (Math.round(x * 100) / 100).toFixed(2).replace(/\.?0+$/, m => m.startsWith('.') ? '' : m);
+}
+
+function dcFmtSignedPct(v) {
+  return (v > 0 ? '+' : '') + v + '%';
+}
+
+function dcValClass(val, neutral, harderUp = true) {
+  if (Math.abs(val - neutral) < 1e-6) return '';
+  const harder = harderUp ? val > neutral : val < neutral;
+  return harder ? 'harder' : 'easier';
+}
+
+function updateDcLiveSummary() {
+  const host = $('dcLiveStrip');
+  if (!host || !dcDraft) return;
+  const t = dcT();
+  const badge = $('dcMasterStatusBadge');
+  if (badge) {
+    badge.textContent = dcDraft.enabled ? t.mMasterOnBadge : t.mMasterOffBadge;
+    badge.className = 'badge' + (dcDraft.enabled ? ' ok' : '');
+  }
+  const archetypes = [
+    ['normal', t.liveNormal, 'is-normal'],
+    ['rare', t.liveRare, 'is-rare'],
+    ['map_boss', t.liveMapBoss, 'is-boss'],
+    ['pinnacle_boss', t.livePinnacle, 'is-uber'],
+  ];
+  host.innerHTML = archetypes.map(([key, title, cls]) => {
+    const r = dcComputeArchetypePreview(key);
+    return `<div class="dc-live-col ${cls}${r.off ? ' is-off' : ''}">
+      <div class="dc-live-col-hdr"><span class="dc-live-dot"></span><h4>${esc(title)}</h4></div>
+      <div class="dc-live-metrics">
+        <div class="dc-live-kv"><span>${esc(t.liveHp)}</span><span class="val ${dcValClass(r.hp, 1)}">${esc(dcFmtMult(r.hp))}</span></div>
+        <div class="dc-live-kv"><span>${esc(t.liveDmg)}</span><span class="val ${dcValClass(r.dmg, 1)}">${esc(dcFmtMult(r.dmg))}</span></div>
+        <div class="dc-live-kv"><span>${esc(t.liveSpd)}</span><span class="val ${dcValClass(r.spd, 0)}">${esc(dcFmtSignedPct(r.spd))}</span></div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function updateDcSubtabCounts() {
+  if (!dcDraft) return;
+  const t = dcT();
+  const lvlCnt = (dcDraft.areaLevelRules || []).filter(dcIsLevelRuleModified).length;
+  const bossCnt = Object.values(dcDraft.bossOverrides || {}).filter(dcIsBossModified).length;
+  const lgCnt = Object.values(dcDraft.leagueMechanics || {}).filter(dcIsLeagueModified).length;
+  const setSub = (id, label, cnt) => {
+    const el = $(id);
+    if (!el) return;
+    el.innerHTML = esc(label) + (cnt > 0 ? ` <span class="dc-sub-cnt">${cnt}</span>` : '');
+  };
+  setSub('dcSubBtnBase', t.subBase, 0);
+  setSub('dcSubBtnLevels', t.subLevels, lvlCnt);
+  setSub('dcSubBtnBosses', t.subBosses, bossCnt);
+  setSub('dcSubBtnLeagues', t.subLeagues, lgCnt);
+}
+
+function renderDifficultyBasePane() {
+  const pane = $('dcPaneBase');
+  if (!pane || !difficultyState || !dcDraft) return;
+  const m = dcDraft;
   const d = m.density || {};
-  const pl = m.privateLeague || {};
-  const c = cfg.campaign || {};
-  const pg = cfg.paragon || {};
+  const pp = m.playerPenalties || {};
   const t = dcT();
 
-  for (const [id, cnt] of [['dcActiveBadge', difficultyState.monsterCount], ['campaignActiveBadge', difficultyState.campaignCount]]) {
-    const badge = $(id);
-    badge.textContent = (lang === 'en' ? 'Active rules · ' : 'Активных правил · ') + (cnt ?? '—');
-    badge.className = 'badge' + (cnt > 0 ? ' ok' : '');
-  }
-
-  // ---- Subtab 1: Monsters & Bosses ----
   const presetsHtml = (difficultyState.quickPresets || []).map(p => `
     <button type="button" class="btn-sm" data-dc-preset="${esc(p.id)}" title="${esc(lang === 'en' ? p.descEn : p.descRu)}">
       ${esc(lang === 'en' ? p.nameEn : p.nameRu)}
     </button>`).join('');
 
   const catRows = (difficultyState.categories || []).map(cat => {
-    const prof = (m.profiles && m.profiles[cat.key]) || {};
+    const prof = (m.profiles && m.profiles[cat.key]) || dcDefaultProfile();
     const hp = prof.hpPct ?? 100;
     const dmg = prof.damagePct ?? 100;
     const atkSpd = prof.attackCastSpeedPct ?? 0;
@@ -310,72 +630,159 @@ function renderDifficultyAll(scope = 'all') {
     const chaosRes = prof.chaosResPct ?? 0;
     const critC = prof.critChancePct ?? 0;
     const critM = prof.critMultiPct ?? 0;
-    const isCatMod = hp !== 100 || dmg !== 100 || atkSpd !== 0 || ms !== 0 || eleRes !== 0 || chaosRes !== 0 || critC !== 0 || critM !== 0;
+    const isMod = dcIsProfileModified(prof);
     return `
-      <tr class="${isCatMod ? 'modified-row' : ''}" data-dc-cat="${esc(cat.key)}">
+      <tr class="${isMod ? 'modified-row' : ''}" data-dc-cat="${esc(cat.key)}">
         <td>
-          <strong>${esc(lang === 'en' ? cat.nameEn : cat.nameRu)}</strong>${isCatMod ? ` <span class="mod-tag">${lang === 'en' ? 'MOD' : 'ИЗМ'}</span>` : ''}
+          <strong>${esc(lang === 'en' ? cat.nameEn : cat.nameRu)}</strong>${isMod ? ` <span class="mod-tag">${esc(t.modTag)}</span>` : ''}
           <div class="dc-description">${esc(lang === 'en' ? cat.descEn : cat.descRu)}</div>
         </td>
-        <td><input type="number" step="0.01" min="10" max="2000" class="dc-cat-hp" value="${hp}" style="width:74px"></td>
-        <td><input type="number" step="0.01" min="10" max="1000" class="dc-cat-dmg" value="${dmg}" style="width:74px"></td>
-        <td><input type="number" step="1" min="-60" max="150" class="dc-cat-atkspd" value="${atkSpd}" style="width:68px"></td>
-        <td><input type="number" step="1" min="-60" max="150" class="dc-cat-ms" value="${ms}" style="width:68px"></td>
-        <td><input type="number" step="1" min="-100" max="75" class="dc-cat-eleres" value="${eleRes}" style="width:68px"></td>
-        <td><input type="number" step="1" min="-100" max="75" class="dc-cat-chaosres" value="${chaosRes}" style="width:68px"></td>
-        <td><input type="number" step="1" min="0" max="500" class="dc-cat-critc" value="${critC}" style="width:68px"></td>
-        <td><input type="number" step="1" min="0" max="300" class="dc-cat-critm" value="${critM}" style="width:68px"></td>
+        <td><input type="number" step="0.1" min="10" max="2000" class="dc-cat-hp" value="${hp}"></td>
+        <td><input type="number" step="0.1" min="10" max="1000" class="dc-cat-dmg" value="${dmg}"></td>
+        <td><input type="number" step="1" min="-60" max="150" class="dc-cat-atkspd" value="${atkSpd}"></td>
+        <td><input type="number" step="1" min="-60" max="150" class="dc-cat-ms" value="${ms}"></td>
+        <td><input type="number" step="1" min="-100" max="75" class="dc-cat-eleres" value="${eleRes}"></td>
+        <td><input type="number" step="1" min="-100" max="75" class="dc-cat-chaosres" value="${chaosRes}"></td>
+        <td><input type="number" step="1" min="0" max="500" class="dc-cat-critc" value="${critC}"></td>
+        <td><input type="number" step="1" min="0" max="300" class="dc-cat-critm" value="${critM}"></td>
+        <td class="dc-row-act"><button type="button" class="btn-sm ghost" data-dc-cat-reset="${esc(cat.key)}" title="${esc(t.mCatResetRow)}" ${isMod ? '' : 'disabled'}>↺</button></td>
       </tr>`;
   }).join('');
 
-  const basePrefix = lang === 'en' ? 'Vanilla' : 'База';
-  const dcSliderField = (id, labelHtml, val, baseVal, min, max, step, unit = '%') => {
-    const v = val ?? baseVal;
-    const isBase = Math.abs(Number(v) - Number(baseVal)) < 1e-6;
-    const baseTxt = `${basePrefix}: ${baseVal}${unit}`;
-    return `<div class="field ${isBase ? '' : 'is-modified'}">
-      <div class="dc-slider-label">
-        <label for="${id}">${labelHtml}${isBase ? '' : ` <span class="mod-tag">${lang === 'en' ? 'MOD' : 'ИЗМ'}</span>`}</label>
-        <button type="button" class="bs-base-hint ${isBase ? 'is-base' : ''}" data-dc-reset="${id}" data-dc-base="${baseVal}" title="${esc(baseTxt)}">${esc(baseTxt)}</button>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px">
-        <input type="range" style="flex:1;min-width:80px" data-dc-range="${id}" min="${min}" max="${max}" step="${step}" value="${v}">
-        <input type="number" step="${step}" min="${min}" max="${max}" id="${id}" value="${v}" style="width:76px;text-align:right">
-      </div>
-    </div>`;
-  };
+  const anyCatMod = (difficultyState.categories || []).some(c => dcIsProfileModified(m.profiles?.[c.key]));
 
-  if (scope !== 'campaign') $('dcPaneMonsters').innerHTML = `
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-        <div>
-          <h3 style="margin:0 0 4px;font-size:15px">${esc(t.mMasterTitle)}</h3>
-          <div style="font-size:12px;color:var(--muted)">${esc(t.mMasterHint)}</div>
+  pane.innerHTML = `
+    <div class="card dc-master-card">
+      <div class="dc-master-top">
+        <div class="dc-master-info">
+          <div class="dc-master-title-row">
+            <h3 class="dc-card-h">${esc(t.mMasterTitle)}</h3>
+            <span id="dcMasterStatusBadge" class="badge ${m.enabled ? 'ok' : ''}">${esc(m.enabled ? t.mMasterOnBadge : t.mMasterOffBadge)}</span>
+          </div>
+          <div class="dc-muted-line">${esc(t.mMasterHint)}</div>
         </div>
-        <label class="chk-label" style="font-weight:600">
-          <input type="checkbox" class="bs-toggle" id="dcMonstersEnabled" ${m.enabled ? 'checked' : ''}>
-          <span>${esc(t.mMasterOn)}</span>
-        </label>
+        <div class="dc-master-right">
+          <div class="dc-presets-row">
+            <span class="dc-presets-lbl">${esc(t.mQuickPresets)}</span>
+            ${presetsHtml}
+          </div>
+          <label class="chk-label dc-master-toggle">
+            <input type="checkbox" class="bs-toggle" id="dcMonstersEnabled" ${m.enabled ? 'checked' : ''}>
+            <span>${esc(t.mMasterOn)}</span>
+          </label>
+        </div>
       </div>
-      <div style="margin-top:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <span style="font-size:12px;color:var(--muted)">${esc(t.mQuickPresets)}</span>
-        ${presetsHtml}
+      <div class="dc-live-summary">
+        <div class="dc-live-head">
+          <span class="dc-live-title">${esc(t.liveTitle)}</span>
+          <span class="dc-live-formula">${esc(t.liveFormula)}</span>
+        </div>
+        <div class="dc-live-strip" id="dcLiveStrip"></div>
       </div>
     </div>
 
-    <div class="card">
-      <h3 style="margin:0 0 10px;font-size:14.5px;color:var(--accent)">${esc(t.mGlobalTitle)}</h3>
-      <div class="grid-3">
-        ${dcSliderField('dcGlobalHp', esc(t.mGlobalHp), m.globalHpMultiplier, 1, 0.2, 20, 0.01, '×')}
-        ${dcSliderField('dcGlobalDmg', esc(t.mGlobalDmg), m.globalDamageMultiplier, 1, 0.2, 10, 0.01, '×')}
-        ${dcSliderField('dcGlobalSpd', esc(t.mGlobalSpd), m.globalSpeedPct, 0, -50, 100, 1, '%')}
+    <div class="dc-grid-2">
+      <div class="dc-col">
+        <div class="card dc-card">
+          <div class="dc-card-head">
+            <span class="dc-group-ico" aria-hidden="true">${DC_SVG.global}</span>
+            <div>
+              <h3>${esc(t.mGlobalTitle)}</h3>
+              <div class="dc-muted-line">${esc(t.mGlobalSub)}</div>
+            </div>
+          </div>
+          <div class="dc-sliders-stack">
+            ${dcSliderField('dcGlobalHp', esc(t.mGlobalHp), m.globalHpMultiplier, 1, 0.2, 20, 0.05, '×')}
+            ${dcSliderField('dcGlobalDmg', esc(t.mGlobalDmg), m.globalDamageMultiplier, 1, 0.2, 10, 0.05, '×')}
+            ${dcSliderField('dcGlobalSpd', esc(t.mGlobalSpd), m.globalSpeedPct, 0, -50, 100, 1, '%')}
+            ${dcSliderField('dcGlobalCritC', esc(t.mGlobalCritC), m.globalCritChancePct, 0, 0, 500, 5, '%')}
+            ${dcSliderField('dcGlobalCritM', esc(t.mGlobalCritM), m.globalCritMultiPct, 0, 0, 300, 5, '%')}
+          </div>
+        </div>
+
+        <div class="card dc-card">
+          <div class="dc-card-head">
+            <span class="dc-group-ico" aria-hidden="true">${DC_SVG.player}</span>
+            <div>
+              <h3>${esc(t.plPlayerTitle)}</h3>
+              <div class="dc-muted-line">${esc(t.plPlayerSub)}</div>
+            </div>
+          </div>
+          <div class="dc-sliders-stack">
+            ${dcSliderField('dcPlayerElePen', esc(t.plElePen), pp.allEleResPenaltyPct, 0, 0, 60, 1, '%')}
+            ${dcSliderField('dcPlayerChaosPen', esc(t.plChaosPen), pp.chaosResPenaltyPct, 0, 0, 60, 1, '%')}
+            ${dcSliderField('dcPlayerDmgTaken', esc(t.plDmgTaken), pp.damageTakenPlusPct, 0, 0, 100, 1, '%')}
+            ${dcSliderField('dcPlayerRecMinus', esc(t.plRecMinus), pp.recoveryRateMinusPct, 0, 0, 80, 1, '%')}
+          </div>
+          <div class="dc-overlay-row">
+            <label class="chk-label">
+              <input type="checkbox" class="bs-toggle" id="dcShowOverlay" ${m.showInMapOverlay !== false ? 'checked' : ''}>
+              <span>${esc(t.plOverlayOn)}</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="dc-col">
+        <div class="card dc-card">
+          <div class="dc-card-head">
+            <span class="dc-group-ico" aria-hidden="true">${DC_SVG.extra}</span>
+            <div>
+              <h3>${esc(t.mExtraTitle)}</h3>
+              <div class="dc-muted-line">${esc(t.mExtraSub)}</div>
+            </div>
+          </div>
+          <div class="dc-sliders-stack">
+            ${dcSliderField('dcExtraFire', esc(t.plFire), m.physAsExtraFirePct, 0, 0, 150, 5, '%')}
+            ${dcSliderField('dcExtraCold', esc(t.plCold), m.physAsExtraColdPct, 0, 0, 150, 5, '%')}
+            ${dcSliderField('dcExtraLight', esc(t.plLight), m.physAsExtraLightningPct, 0, 0, 150, 5, '%')}
+            ${dcSliderField('dcExtraChaos', esc(t.plChaos), m.physAsExtraChaosPct, 0, 0, 100, 5, '%')}
+            ${dcSliderField('dcMapExtraProj', `${esc(t.plProj)} <span class="badge dc-inline-badge">${esc(t.plMapsOnly)}</span>`, m.mapExtraProjectiles, 0, 0, 4, 1, '')}
+          </div>
+        </div>
+
+        <div class="card dc-card">
+          <div class="dc-card-head">
+            <span class="dc-group-ico" aria-hidden="true">${DC_SVG.density}</span>
+            <div>
+              <h3>${esc(t.mDensTitle)}</h3>
+              <div class="dc-muted-line">${esc(t.mDensSub)}</div>
+            </div>
+          </div>
+          <div class="dc-sub-kicker">${esc(t.mDensMapsSub)}</div>
+          <div class="dc-dens-grid">
+            <div class="field"><label for="dcMapMagicMods">${esc(t.mMapMagicMods)}</label><input type="number" step="1" min="0" max="3" id="dcMapMagicMods" value="${d.mapMagicExtraMods ?? 0}"></div>
+            <div class="field"><label for="dcMapRareMods">${esc(t.mMapRareMods)}</label><input type="number" step="1" min="0" max="4" id="dcMapRareMods" value="${d.mapRareExtraMods ?? 0}"></div>
+            <div class="field"><label for="dcMapPackSize">${esc(t.mMapPackSize)}</label><input type="number" step="1" min="-50" max="200" id="dcMapPackSize" value="${d.mapPackSizePlusPct ?? 0}"></div>
+            <div class="field"><label for="dcMapExtraNorm">${esc(t.mMapExtraNorm)}</label><input type="number" step="1" min="0" max="30" id="dcMapExtraNorm" value="${d.mapExtraNormalPacks ?? 0}"></div>
+            <div class="field"><label for="dcMapExtraMag">${esc(t.mMapExtraMag)}</label><input type="number" step="1" min="0" max="30" id="dcMapExtraMag" value="${d.mapExtraMagicPacks ?? 0}"></div>
+            <div class="field"><label for="dcMapExtraRare">${esc(t.mMapExtraRare)}</label><input type="number" step="1" min="0" max="30" id="dcMapExtraRare" value="${d.mapExtraRarePacks ?? 0}"></div>
+          </div>
+          <div class="dc-sub-kicker dc-kicker-gap">${esc(t.mDensGlobalSub)}</div>
+          <div class="dc-dens-grid">
+            <div class="field"><label for="dcPackDensMult">${esc(t.mPackDensMult)}</label><input type="number" step="0.01" min="0.2" max="5" id="dcPackDensMult" value="${d.packDensityMultiplier ?? 1}"></div>
+            <div class="field"><label for="dcPackSizeMult">${esc(t.mPackSizeMult)}</label><input type="number" step="0.01" min="0.2" max="5" id="dcPackSizeMult" value="${d.packSizeMultiplier ?? 1}"></div>
+            <div class="field"><label for="dcCampMagPct">${esc(t.mCampMagPct)}</label><input type="number" step="0.01" min="0" max="100" id="dcCampMagPct" value="${d.campaignMagicPackChancePct ?? ''}" placeholder="12"><small>${esc(t.mDefaultHint(12))}</small></div>
+            <div class="field"><label for="dcCampRarePct">${esc(t.mCampRarePct)}</label><input type="number" step="0.01" min="0" max="100" id="dcCampRarePct" value="${d.campaignRarePackChancePct ?? ''}" placeholder="6"><small>${esc(t.mDefaultHint(6))}</small></div>
+            <div class="field"><label for="dcMapMagPct">${esc(t.mMapMagPct)}</label><input type="number" step="0.01" min="0" max="100" id="dcMapMagPct" value="${d.mapMagicPackChancePct ?? ''}" placeholder="20"><small>${esc(t.mDefaultHint(20))}</small></div>
+            <div class="field"><label for="dcMapRarePct">${esc(t.mMapRarePct)}</label><input type="number" step="0.01" min="0" max="100" id="dcMapRarePct" value="${d.mapRarePackChancePct ?? ''}" placeholder="30"><small>${esc(t.mDefaultHint(30))}</small></div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <div class="card">
-      <h3 style="margin:0 0 4px;font-size:14.5px;color:var(--accent)">${esc(t.mCatTitle)}</h3>
-      <div style="font-size:12px;color:var(--muted);margin-bottom:10px">${esc(t.mCatHint)}</div>
-      <div style="overflow-x:auto">
+    <div class="card dc-card">
+      <div class="dc-card-head dc-card-head-between">
+        <div class="dc-card-head-main">
+          <span class="dc-group-ico" aria-hidden="true">${DC_SVG.profiles}</span>
+          <div>
+            <h3>${esc(t.mCatTitle)}</h3>
+            <div class="dc-muted-line">${esc(t.mCatHint)}</div>
+          </div>
+        </div>
+        <button type="button" class="btn-sm" id="btnDcResetCats" ${anyCatMod ? '' : 'disabled'}>${esc(t.mCatResetAll)}</button>
+      </div>
+      <div class="dc-table-scroll">
         <table class="dc-profiles">
           <thead>
             <tr>
@@ -388,88 +795,884 @@ function renderDifficultyAll(scope = 'all') {
               <th>${esc(t.thChaosRes)}</th>
               <th>${esc(t.thCritC)}</th>
               <th>${esc(t.thCritM)}</th>
+              <th>${esc(t.thActions)}</th>
             </tr>
           </thead>
           <tbody id="dcCatTableBody">${catRows}</tbody>
         </table>
       </div>
     </div>
-
-    <div class="card">
-      <h3 style="margin:0 0 10px;font-size:14.5px;color:var(--accent)">${esc(t.mDensTitle)}</h3>
-      <div style="font-size:12px;color:var(--accent2);font-weight:600;margin-bottom:8px">${esc(t.mDensMapsSub)}</div>
-      <div class="grid-3" style="margin-bottom:14px">
-        <div class="field"><label>${esc(t.mMapMagicMods)}</label><input type="number" step="1" min="0" max="3" id="dcMapMagicMods" value="${d.mapMagicExtraMods ?? 0}"></div>
-        <div class="field"><label>${esc(t.mMapRareMods)}</label><input type="number" step="1" min="0" max="4" id="dcMapRareMods" value="${d.mapRareExtraMods ?? 0}"></div>
-        <div class="field"><label>${esc(t.mMapPackSize)}</label><input type="number" step="1" min="-50" max="200" id="dcMapPackSize" value="${d.mapPackSizePlusPct ?? 0}"></div>
-        <div class="field"><label>${esc(t.mMapExtraNorm)}</label><input type="number" step="1" min="0" max="30" id="dcMapExtraNorm" value="${d.mapExtraNormalPacks ?? 0}"></div>
-        <div class="field"><label>${esc(t.mMapExtraMag)}</label><input type="number" step="1" min="0" max="30" id="dcMapExtraMag" value="${d.mapExtraMagicPacks ?? 0}"></div>
-        <div class="field"><label>${esc(t.mMapExtraRare)}</label><input type="number" step="1" min="0" max="30" id="dcMapExtraRare" value="${d.mapExtraRarePacks ?? 0}"></div>
-      </div>
-      <div style="font-size:12px;color:var(--accent2);font-weight:600;margin-bottom:8px">${esc(t.mDensGlobalSub)}</div>
-      <div class="grid-3">
-        <div class="field"><label>${esc(t.mPackDensMult)}</label><input type="number" step="0.01" min="0.2" max="5" id="dcPackDensMult" value="${d.packDensityMultiplier ?? 1}"></div>
-        <div class="field"><label>${esc(t.mPackSizeMult)}</label><input type="number" step="0.01" min="0.2" max="5" id="dcPackSizeMult" value="${d.packSizeMultiplier ?? 1}"></div>
-        <div class="field"><label>${esc(t.mCampMagPct)}</label><input type="number" step="0.01" min="0" max="100" id="dcCampMagPct" value="${d.campaignMagicPackChancePct ?? ''}" placeholder="12"></div>
-        <div class="field"><label>${esc(t.mCampRarePct)}</label><input type="number" step="0.01" min="0" max="100" id="dcCampRarePct" value="${d.campaignRarePackChancePct ?? ''}" placeholder="6"></div>
-        <div class="field"><label>${esc(t.mMapMagPct)}</label><input type="number" step="0.01" min="0" max="100" id="dcMapMagPct" value="${d.mapMagicPackChancePct ?? ''}" placeholder="20"></div>
-        <div class="field"><label>${esc(t.mMapRarePct)}</label><input type="number" step="0.01" min="0" max="100" id="dcMapRarePct" value="${d.mapRarePackChancePct ?? ''}" placeholder="30"></div>
-      </div>
-    </div>
   `;
 
-  // ---- Subtab 2: Private League ----
-  if (scope !== 'campaign') $('dcPanePrivate').innerHTML = `
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-        <div>
-          <h3 style="margin:0 0 4px;font-size:15px">${esc(t.plTitle)}</h3>
-          <div style="font-size:12px;color:var(--muted)">${esc(t.plHint)}</div>
+  updateDcLiveSummary();
+  wireDcBasePaneEvents();
+}
+
+function wireDcBasePaneEvents() {
+  const pane = $('dcPaneBase');
+  if (!pane || !dcDraft) return;
+  const m = dcDraft;
+  const markDirty = () => {
+    updateDcLiveSummary();
+    updateDcSubtabCounts();
+    studioNav.refresh('difficulty');
+  };
+
+  $('dcMonstersEnabled').onchange = e => {
+    m.enabled = !!e.target.checked;
+    markDirty();
+  };
+  $('dcShowOverlay').onchange = e => {
+    m.showInMapOverlay = !!e.target.checked;
+    markDirty();
+  };
+
+  pane.querySelectorAll('[data-dc-preset]').forEach(btn => {
+    btn.onclick = () => {
+      const pid = btn.dataset.dcPreset;
+      const preset = (difficultyState.quickPresets || []).find(p => p.id === pid);
+      if (!preset) return;
+      dcDraft = dcEnsureDraft(preset.config.monsters);
+      renderDifficultyBasePane();
+      renderDifficultyLevelsPane();
+      renderDifficultyBossesPane();
+      renderDifficultyLeaguesPane();
+      updateDcSubtabCounts();
+      studioNav.refresh('difficulty');
+      toast(dcT().toastPresetLoaded(lang === 'en' ? preset.nameEn : preset.nameRu));
+    };
+  });
+
+  const sliderBindMap = {
+    dcGlobalHp: v => { m.globalHpMultiplier = v; },
+    dcGlobalDmg: v => { m.globalDamageMultiplier = v; },
+    dcGlobalSpd: v => { m.globalSpeedPct = Math.round(v); },
+    dcGlobalCritC: v => { m.globalCritChancePct = Math.round(v); },
+    dcGlobalCritM: v => { m.globalCritMultiPct = Math.round(v); },
+    dcExtraFire: v => { m.physAsExtraFirePct = Math.round(v); },
+    dcExtraCold: v => { m.physAsExtraColdPct = Math.round(v); },
+    dcExtraLight: v => { m.physAsExtraLightningPct = Math.round(v); },
+    dcExtraChaos: v => { m.physAsExtraChaosPct = Math.round(v); },
+    dcMapExtraProj: v => { m.mapExtraProjectiles = Math.round(v); },
+    dcPlayerElePen: v => { m.playerPenalties.allEleResPenaltyPct = Math.round(v); },
+    dcPlayerChaosPen: v => { m.playerPenalties.chaosResPenaltyPct = Math.round(v); },
+    dcPlayerDmgTaken: v => { m.playerPenalties.damageTakenPlusPct = Math.round(v); },
+    dcPlayerRecMinus: v => { m.playerPenalties.recoveryRateMinusPct = Math.round(v); },
+  };
+
+  pane.querySelectorAll('[data-dc-range]').forEach(rng => {
+    const id = rng.dataset.dcRange;
+    const inp = $(id);
+    const chip = pane.querySelector(`[data-dc-reset="${id}"]`);
+    const field = inp?.closest('.field');
+    const baseVal = Number(chip?.dataset.dcBase ?? 0);
+    const apply = raw => {
+      const val = Number(raw);
+      if (!Number.isFinite(val)) return;
+      if (sliderBindMap[id]) sliderBindMap[id](val);
+      const isBase = Math.abs(val - baseVal) < 1e-6;
+      if (chip) chip.classList.toggle('is-base', isBase);
+      if (field) field.classList.toggle('is-modified', !isBase);
+      const pill = field?.querySelector('.dc-mod-pill');
+      if (pill) pill.classList.toggle('hidden', isBase);
+      markDirty();
+    };
+    rng.setAttribute('aria-label', field?.querySelector('label')?.textContent || id);
+    rng.oninput = () => { if (inp) inp.value = rng.value; apply(rng.value); };
+    if (inp) inp.oninput = () => { if (Number.isFinite(inp.valueAsNumber)) { rng.value = inp.value; apply(inp.valueAsNumber); } };
+    if (chip) chip.onclick = () => {
+      if (inp) inp.value = baseVal;
+      rng.value = baseVal;
+      apply(baseVal);
+    };
+  });
+
+  const densBindings = [
+    ['dcMapMagicMods', v => { m.density.mapMagicExtraMods = Math.round(v); }, false],
+    ['dcMapRareMods', v => { m.density.mapRareExtraMods = Math.round(v); }, false],
+    ['dcMapPackSize', v => { m.density.mapPackSizePlusPct = Math.round(v); }, false],
+    ['dcMapExtraNorm', v => { m.density.mapExtraNormalPacks = Math.round(v); }, false],
+    ['dcMapExtraMag', v => { m.density.mapExtraMagicPacks = Math.round(v); }, false],
+    ['dcMapExtraRare', v => { m.density.mapExtraRarePacks = Math.round(v); }, false],
+    ['dcPackDensMult', v => { m.density.packDensityMultiplier = v; }, false],
+    ['dcPackSizeMult', v => { m.density.packSizeMultiplier = v; }, false],
+    ['dcCampMagPct', v => { m.density.campaignMagicPackChancePct = v; }, true],
+    ['dcCampRarePct', v => { m.density.campaignRarePackChancePct = v; }, true],
+    ['dcMapMagPct', v => { m.density.mapMagicPackChancePct = v; }, true],
+    ['dcMapRarePct', v => { m.density.mapRarePackChancePct = v; }, true],
+  ];
+  for (const [id, setter, opt] of densBindings) {
+    const el = $(id);
+    if (!el) continue;
+    el.oninput = () => {
+      if (opt && el.value === '') { setter(null); markDirty(); return; }
+      if (Number.isFinite(el.valueAsNumber)) { setter(el.valueAsNumber); markDirty(); }
+    };
+  }
+
+  const tbody = $('dcCatTableBody');
+  if (tbody) {
+    const headers = tbody.closest('table').tHead.rows[0].cells;
+    for (const row of tbody.rows) {
+      const key = row.dataset.dcCat;
+      const name = row.cells[0].querySelector('strong')?.textContent || key;
+      const inputs = row.querySelectorAll('input');
+      inputs.forEach((input, idx) => {
+        input.setAttribute('aria-label', name + ' · ' + headers[idx + 1].textContent);
+        input.oninput = () => {
+          const prof = {
+            hpPct: row.querySelector('.dc-cat-hp').valueAsNumber,
+            damagePct: row.querySelector('.dc-cat-dmg').valueAsNumber,
+            attackCastSpeedPct: Math.round(row.querySelector('.dc-cat-atkspd').valueAsNumber || 0),
+            moveSpeedPct: Math.round(row.querySelector('.dc-cat-ms').valueAsNumber || 0),
+            allEleResPct: Math.round(row.querySelector('.dc-cat-eleres').valueAsNumber || 0),
+            chaosResPct: Math.round(row.querySelector('.dc-cat-chaosres').valueAsNumber || 0),
+            critChancePct: Math.round(row.querySelector('.dc-cat-critc').valueAsNumber || 0),
+            critMultiPct: Math.round(row.querySelector('.dc-cat-critm').valueAsNumber || 0),
+          };
+          if (!Number.isFinite(prof.hpPct) || !Number.isFinite(prof.damagePct)) return;
+          const isMod = dcIsProfileModified(prof);
+          if (isMod) m.profiles[key] = prof;
+          else delete m.profiles[key];
+          row.classList.toggle('modified-row', isMod);
+          const rst = row.querySelector('[data-dc-cat-reset]');
+          if (rst) rst.disabled = !isMod;
+          const rstAll = $('btnDcResetCats');
+          if (rstAll) rstAll.disabled = !Object.values(m.profiles).some(dcIsProfileModified);
+          markDirty();
+        };
+      });
+      const resetBtn = row.querySelector('[data-dc-cat-reset]');
+      if (resetBtn) {
+        resetBtn.onclick = () => {
+          delete m.profiles[key];
+          renderDifficultyBasePane();
+          studioNav.refresh('difficulty');
+        };
+      }
+    }
+  }
+  const rstAllBtn = $('btnDcResetCats');
+  if (rstAllBtn) {
+    rstAllBtn.onclick = () => {
+      m.profiles = {};
+      renderDifficultyBasePane();
+      studioNav.refresh('difficulty');
+    };
+  }
+}
+
+// ---- Subtab 2: Area Level Rules ----
+function dcComputeLevelOverlaps(rules) {
+  const overlaps = new Set();
+  for (let i = 0; i < rules.length; i++) {
+    const a = rules[i];
+    if (!dcIsLevelRuleModified(a)) continue;
+    for (let j = i + 1; j < rules.length; j++) {
+      const b = rules[j];
+      if (!dcIsLevelRuleModified(b)) continue;
+      if (a.minLevel <= b.maxLevel && b.minLevel <= a.maxLevel) {
+        overlaps.add(i);
+        overlaps.add(j);
+      }
+    }
+  }
+  return overlaps;
+}
+
+function renderDifficultyLevelsPane() {
+  const pane = $('dcPaneLevels');
+  if (!pane || !difficultyState || !dcDraft) return;
+  const t = dcT();
+  const rules = dcDraft.areaLevelRules || [];
+  const presets = difficultyState.areaLevelPresets || [];
+  const overlaps = dcComputeLevelOverlaps(rules);
+
+  const presetBtns = presets.map(p => {
+    const exists = rules.some(r => r.minLevel === p.minLevel && r.maxLevel === p.maxLevel);
+    const lbl = `${lang === 'en' ? p.nameEn : p.nameRu} (${p.minLevel}–${p.maxLevel})`;
+    return `<button type="button" class="btn-sm ${exists ? 'is-added' : ''}" data-dc-lvl-preset="${esc(p.id)}">${exists ? '✓ ' : '+ '}${esc(lbl)}</button>`;
+  }).join('');
+
+  // Coverage track 1..100
+  const trackSegs = rules.map((r, idx) => {
+    const leftPct = Math.max(0, Math.min(99, (r.minLevel - 1)));
+    const widthPct = Math.max(1, Math.min(100 - leftPct, r.maxLevel - r.minLevel + 1));
+    const isMod = dcIsLevelRuleModified(r);
+    const cls = isMod ? (r.hpPct > 100 || r.damagePct > 100 || r.speedPct > 0 ? 'is-harder' : 'is-easier') : 'is-neutral';
+    return `<span class="dc-lvl-seg ${cls}" style="left:${leftPct}%;width:${widthPct}%" title="#${idx + 1} ${esc(r.label || t.lvlCustomName(r.minLevel, r.maxLevel))} (${r.minLevel}–${r.maxLevel})"></span>`;
+  }).join('');
+
+  const rowsHtml = rules.length === 0
+    ? `<div class="dc-empty-plate">${esc(t.lvlEmpty)}</div>`
+    : `<div class="dc-table-scroll"><table class="dc-lvl-table">
+        <thead><tr>
+          <th>${esc(t.lvlColOrder)}</th>
+          <th>${esc(t.lvlColName)}</th>
+          <th>${esc(t.lvlColMin)}</th>
+          <th>${esc(t.lvlColMax)}</th>
+          <th>${esc(t.thHp)}</th>
+          <th>${esc(t.thDmg)}</th>
+          <th>${esc(t.lvlColSpd)}</th>
+          <th>${esc(t.thEleRes)}</th>
+          <th>${esc(t.thChaosRes)}</th>
+          <th>${esc(t.thCritC)}</th>
+          <th>${esc(t.thCritM)}</th>
+          <th></th>
+        </tr></thead>
+        <tbody id="dcLvlTableBody">
+          ${rules.map((r, i) => {
+            const isMod = dcIsLevelRuleModified(r);
+            const hasOv = overlaps.has(i);
+            return `<tr class="dc-lvl-row ${isMod ? 'is-modified' : ''}" data-dc-lvl-idx="${i}">
+              <td class="dc-lvl-order">
+                <div class="dc-order-btns">
+                  <button type="button" class="btn-sm ghost" data-dc-lvl-up="${i}" title="${esc(t.lvlUp)}" ${i === 0 ? 'disabled' : ''}>↑</button>
+                  <span class="dc-ord-num">#${i + 1}</span>
+                  <button type="button" class="btn-sm ghost" data-dc-lvl-dn="${i}" title="${esc(t.lvlDown)}" ${i === rules.length - 1 ? 'disabled' : ''}>↓</button>
+                </div>
+              </td>
+              <td class="dc-lvl-name-cell">
+                <div class="dc-lvl-name-wrap">
+                  <input type="text" class="dc-lvl-label" value="${esc(r.label || '')}" placeholder="${esc(t.lvlCustomName(r.minLevel, r.maxLevel))}">
+                  ${isMod ? `<span class="mod-tag">${esc(t.modTag)}</span>` : `<span class="badge">${esc(t.baseTag)}</span>`}
+                  ${hasOv ? `<span class="badge warn" title="${esc(t.lvlOverlapRule)}">${esc(t.lvlOverlapWarn)}</span>` : ''}
+                </div>
+              </td>
+              <td><input type="number" step="1" min="1" max="100" class="dc-lvl-min" value="${r.minLevel}"></td>
+              <td><input type="number" step="1" min="1" max="100" class="dc-lvl-max" value="${r.maxLevel}"></td>
+              <td><input type="number" step="0.1" min="10" max="2000" class="dc-lvl-hp" value="${r.hpPct ?? 100}"></td>
+              <td><input type="number" step="0.1" min="10" max="1000" class="dc-lvl-dmg" value="${r.damagePct ?? 100}"></td>
+              <td><input type="number" step="1" min="-60" max="150" class="dc-lvl-spd" value="${r.speedPct ?? 0}"></td>
+              <td><input type="number" step="1" min="-100" max="75" class="dc-lvl-ele" value="${r.allEleResPct ?? 0}"></td>
+              <td><input type="number" step="1" min="-100" max="75" class="dc-lvl-chaos" value="${r.chaosResPct ?? 0}"></td>
+              <td><input type="number" step="1" min="0" max="500" class="dc-lvl-critc" value="${r.critChancePct ?? 0}"></td>
+              <td><input type="number" step="1" min="0" max="300" class="dc-lvl-critm" value="${r.critMultiPct ?? 0}"></td>
+              <td class="dc-row-act">
+                <button type="button" class="btn-sm ghost" data-dc-lvl-rst="${i}" title="${esc(t.lvlResetRow)}" ${isMod ? '' : 'disabled'}>↺</button>
+                <button type="button" class="btn-sm ghost danger" data-dc-lvl-del="${i}" title="${esc(t.lvlDeleteRow)}">✕</button>
+              </td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>`;
+
+  pane.innerHTML = `
+    <div class="card dc-card">
+      <div class="dc-card-head dc-card-head-between">
+        <div class="dc-card-head-main">
+          <span class="dc-group-ico" aria-hidden="true">${DC_SVG.levels}</span>
+          <div>
+            <h3>${esc(t.lvlTitle)}</h3>
+            <div class="dc-muted-line">${esc(t.lvlSub)}</div>
+          </div>
         </div>
-        <label class="chk-label" style="font-weight:600">
-          <input type="checkbox" class="bs-toggle" id="dcPlEnabled" ${pl.enabled ? 'checked' : ''}>
-          <span>${esc(t.plOn)}</span>
-        </label>
+        <div class="dc-head-actions">
+          <button type="button" class="btn-sm primary" id="btnDcAddCustomLvl">${esc(t.lvlAddCustom)}</button>
+          <button type="button" class="btn-sm" id="btnDcClearLvls" ${rules.length ? '' : 'disabled'}>${esc(t.lvlResetAll)}</button>
+        </div>
       </div>
-      <div id="dcMasterWarning" class="studio-notice warning">${esc(t.plWarnMaster)}
-        <button class="btn-sm" type="button" id="dcEnableMaster">${lang === 'ru' ? 'Перейти и включить' : 'Go and enable'}</button>
+
+      <div class="dc-lvl-presets-bar">
+        <span class="dc-presets-lbl">${esc(t.lvlQuickTiers)}</span>
+        <div class="dc-preset-chips">${presetBtns}</div>
       </div>
+
+      <div class="dc-lvl-coverage">
+        <div class="dc-lvl-cov-head">
+          <span>${esc(t.lvlCoverageLbl)}</span>
+          <span class="dc-lvl-ticks"><span>1</span><span>45</span><span>68</span><span>78</span><span>84</span><span>100</span></span>
+        </div>
+        <div class="dc-lvl-track">${trackSegs}</div>
+      </div>
+
+      <div class="dc-rule-callout">${esc(t.lvlOverlapRule)}</div>
     </div>
 
-    <div class="card">
-      <h3 style="margin:0 0 10px;font-size:14.5px;color:var(--accent)">${esc(t.plMonTitle)}</h3>
-      <div class="grid-3">
-        ${dcSliderField('dcPlHp', esc(t.plMonHp), pl.monsterHpPlusPct, 0, 0, 300, 1, '%')}
-        ${dcSliderField('dcPlDmg', esc(t.plMonDmg), pl.monsterDamagePlusPct, 0, 0, 200, 1, '%')}
-        ${dcSliderField('dcPlSpd', esc(t.plMonSpd), pl.monsterSpeedPlusPct, 0, 0, 100, 1, '%')}
-        ${dcSliderField('dcPlFire', esc(t.plFire), pl.physAsExtraFirePct, 0, 0, 150, 1, '%')}
-        ${dcSliderField('dcPlCold', esc(t.plCold), pl.physAsExtraColdPct, 0, 0, 150, 1, '%')}
-        ${dcSliderField('dcPlLight', esc(t.plLight), pl.physAsExtraLightningPct, 0, 0, 150, 1, '%')}
-        ${dcSliderField('dcPlChaos', esc(t.plChaos), pl.physAsExtraChaosPct, 0, 0, 100, 1, '%')}
-        ${dcSliderField('dcPlCritC', esc(t.plCritC), pl.monsterCritChancePct, 0, 0, 400, 1, '%')}
-        ${dcSliderField('dcPlCritM', esc(t.plCritM), pl.monsterCritMultiPct, 0, 0, 150, 1, '%')}
-        ${dcSliderField('dcPlProj', `${esc(t.plProj)} <span class="badge" style="margin-left:4px">${esc(t.plMapsOnly)}</span>`, pl.mapExtraProjectiles, 0, 0, 4, 1, '')}
-      </div>
-    </div>
-
-    <div class="card">
-      <h3 style="margin:0 0 10px;font-size:14.5px;color:var(--accent)">${esc(t.plPlayerTitle)}</h3>
-      <div class="grid-3">
-        ${dcSliderField('dcPlElePen', esc(t.plElePen), pl.playerAllEleResPenaltyPct, 0, 0, 60, 1, '%')}
-        ${dcSliderField('dcPlChaosPen', esc(t.plChaosPen), pl.playerChaosResPenaltyPct, 0, 0, 60, 1, '%')}
-        ${dcSliderField('dcPlDmgTaken', esc(t.plDmgTaken), pl.playerDamageTakenPlusPct, 0, 0, 100, 1, '%')}
-        ${dcSliderField('dcPlRecMinus', esc(t.plRecMinus), pl.playerRecoveryRateMinusPct, 0, 0, 80, 1, '%')}
-      </div>
-      <div style="margin-top:12px">
-        <label class="chk-label">
-          <input type="checkbox" class="bs-toggle" id="dcPlShowOverlay" ${pl.showInMapOverlay !== false ? 'checked' : ''}>
-          <span>${esc(t.plOverlayOn)}</span>
-        </label>
-      </div>
+    <div class="card dc-card">
+      ${rowsHtml}
     </div>
   `;
 
-  // ---- Subtab 3: Campaign & Skill Points ----
+  wireDcLevelsPaneEvents();
+}
+
+function wireDcLevelsPaneEvents() {
+  const pane = $('dcPaneLevels');
+  if (!pane || !dcDraft) return;
+  const rules = dcDraft.areaLevelRules;
+  const presets = difficultyState.areaLevelPresets || [];
+  const refresh = () => {
+    renderDifficultyLevelsPane();
+    updateDcSubtabCounts();
+    studioNav.refresh('difficulty');
+  };
+
+  pane.querySelectorAll('[data-dc-lvl-preset]').forEach(btn => {
+    btn.onclick = () => {
+      const p = presets.find(x => x.id === btn.dataset.dcLvlPreset);
+      if (!p) return;
+      if (rules.length >= 32) return;
+      rules.push({
+        id: `${p.id}_${Date.now().toString(36)}`,
+        label: lang === 'en' ? p.nameEn : p.nameRu,
+        minLevel: p.minLevel,
+        maxLevel: p.maxLevel,
+        hpPct: 100, damagePct: 100, speedPct: 0,
+        allEleResPct: 0, chaosResPct: 0, critChancePct: 0, critMultiPct: 0,
+      });
+      refresh();
+    };
+  });
+
+  const addBtn = $('btnDcAddCustomLvl');
+  if (addBtn) addBtn.onclick = () => {
+    if (rules.length >= 32) return;
+    rules.push({
+      id: `custom_${Date.now().toString(36)}`,
+      label: dcT().lvlCustomName(68, 83),
+      minLevel: 68, maxLevel: 83,
+      hpPct: 100, damagePct: 100, speedPct: 0,
+      allEleResPct: 0, chaosResPct: 0, critChancePct: 0, critMultiPct: 0,
+    });
+    refresh();
+  };
+
+  const clrBtn = $('btnDcClearLvls');
+  if (clrBtn) clrBtn.onclick = () => {
+    dcDraft.areaLevelRules = [];
+    refresh();
+  };
+
+  pane.querySelectorAll('[data-dc-lvl-up]').forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.dcLvlUp);
+      if (i > 0) { [rules[i - 1], rules[i]] = [rules[i], rules[i - 1]]; refresh(); }
+    };
+  });
+  pane.querySelectorAll('[data-dc-lvl-dn]').forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.dcLvlDn);
+      if (i < rules.length - 1) { [rules[i], rules[i + 1]] = [rules[i + 1], rules[i]]; refresh(); }
+    };
+  });
+  pane.querySelectorAll('[data-dc-lvl-rst]').forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.dcLvlRst);
+      if (!rules[i]) return;
+      Object.assign(rules[i], { hpPct: 100, damagePct: 100, speedPct: 0, allEleResPct: 0, chaosResPct: 0, critChancePct: 0, critMultiPct: 0 });
+      refresh();
+    };
+  });
+  pane.querySelectorAll('[data-dc-lvl-del]').forEach(btn => {
+    btn.onclick = () => {
+      const i = Number(btn.dataset.dcLvlDel);
+      rules.splice(i, 1);
+      refresh();
+    };
+  });
+
+  const updateLvlTrackLive = () => {
+    const t = dcT();
+    const overlaps = dcComputeLevelOverlaps(rules);
+    const track = pane.querySelector('.dc-lvl-track');
+    if (track) {
+      track.innerHTML = rules.map((r, idx) => {
+        const leftPct = Math.max(0, Math.min(99, (r.minLevel - 1)));
+        const widthPct = Math.max(1, Math.min(100 - leftPct, r.maxLevel - r.minLevel + 1));
+        const isMod = dcIsLevelRuleModified(r);
+        const cls = isMod ? (r.hpPct > 100 || r.damagePct > 100 || r.speedPct > 0 ? 'is-harder' : 'is-easier') : 'is-neutral';
+        return `<span class="dc-lvl-seg ${cls}" style="left:${leftPct}%;width:${widthPct}%" title="#${idx + 1} ${esc(r.label || t.lvlCustomName(r.minLevel, r.maxLevel))} (${r.minLevel}–${r.maxLevel})"></span>`;
+      }).join('');
+    }
+    pane.querySelectorAll('#dcLvlTableBody tr[data-dc-lvl-idx]').forEach(row => {
+      const idx = Number(row.dataset.dcLvlIdx);
+      const item = rules[idx];
+      if (!item) return;
+      const isMod = dcIsLevelRuleModified(item);
+      row.classList.toggle('is-modified', isMod);
+      const wrap = row.querySelector('.dc-lvl-name-wrap');
+      if (wrap) {
+        wrap.querySelectorAll('.mod-tag, .badge').forEach(b => b.remove());
+        wrap.insertAdjacentHTML('beforeend',
+          (isMod ? `<span class="mod-tag">${esc(t.modTag)}</span>` : `<span class="badge">${esc(t.baseTag)}</span>`)
+          + (overlaps.has(idx) ? `<span class="badge warn" title="${esc(t.lvlOverlapRule)}">${esc(t.lvlOverlapWarn)}</span>` : ''));
+      }
+      const rst = row.querySelector('[data-dc-lvl-rst]');
+      if (rst) rst.disabled = !isMod;
+    });
+  };
+
+  pane.querySelectorAll('#dcLvlTableBody tr[data-dc-lvl-idx]').forEach(tr => {
+    const i = Number(tr.dataset.dcLvlIdx);
+    const r = rules[i];
+    if (!r) return;
+    const bindText = (sel, key) => {
+      const el = tr.querySelector(sel);
+      if (el) el.oninput = () => { r[key] = el.value; studioNav.refresh('difficulty'); };
+    };
+    const bindNum = (sel, key, isInt = true, rerender = false) => {
+      const el = tr.querySelector(sel);
+      if (!el) return;
+      el.oninput = () => {
+        if (!Number.isFinite(el.valueAsNumber)) return;
+        r[key] = isInt ? Math.round(el.valueAsNumber) : el.valueAsNumber;
+        updateLvlTrackLive();
+        updateDcSubtabCounts();
+        studioNav.refresh('difficulty');
+      };
+      if (rerender) el.onchange = () => refresh();
+    };
+    bindText('.dc-lvl-label', 'label');
+    bindNum('.dc-lvl-min', 'minLevel', true, true);
+    bindNum('.dc-lvl-max', 'maxLevel', true, true);
+    bindNum('.dc-lvl-hp', 'hpPct', false, false);
+    bindNum('.dc-lvl-dmg', 'damagePct', false, false);
+    bindNum('.dc-lvl-spd', 'speedPct', true, false);
+    bindNum('.dc-lvl-ele', 'allEleResPct', true, false);
+    bindNum('.dc-lvl-chaos', 'chaosResPct', true, false);
+    bindNum('.dc-lvl-critc', 'critChancePct', true, false);
+    bindNum('.dc-lvl-critm', 'critMultiPct', true, false);
+  });
+}
+
+// ---- Subtab 3: Specific Bosses ----
+async function fetchDifficultyBossSearch() {
+  const token = dcBossSearchRequest.begin();
+  dcBossSearchLoading = true;
+  renderDcBossSearchResults();
+  const params = new URLSearchParams({
+    q: dcBossSearchQuery,
+    category: dcBossSearchCategory,
+    limit: '60',
+  });
+  const r = await apiRequest('/api/difficulty/bosses/search?' + params.toString(), { cache: 'no-store' }, token);
+  if (!token()) return;
+  dcBossSearchLoading = false;
+  dcBossSearchLoaded = true;
+  if (r.ok && Array.isArray(r.data?.bosses)) {
+    dcBossSearchResults = r.data.bosses;
+    for (const b of dcBossSearchResults) dcBossMetaCache.set(b.key, b);
+  }
+  renderDcBossSearchResults();
+}
+
+function dcBossCategoryLabel(catKey) {
+  const found = (difficultyState?.bossCategories || []).find(c => c.key === catKey);
+  if (found) return lang === 'en' ? found.nameEn : found.nameRu;
+  return catKey;
+}
+
+function renderDcBossSearchResults() {
+  const host = $('dcBossSearchList');
+  if (!host) return;
+  const t = dcT();
+  if (dcBossSearchLoading && !dcBossSearchResults.length) {
+    host.innerHTML = `<div class="dc-empty-plate compact">${esc(t.bossLoading)}</div>`;
+    return;
+  }
+  if (!dcBossSearchResults.length) {
+    host.innerHTML = `<div class="dc-empty-plate compact">${esc(t.bossNoSearchHits)}</div>`;
+    return;
+  }
+  const overrides = dcDraft?.bossOverrides || {};
+  host.innerHTML = dcBossSearchResults.map(b => {
+    const added = Object.prototype.hasOwnProperty.call(overrides, b.key);
+    const name = lang === 'en' ? b.nameEn : b.nameRu;
+    const sub = lang === 'en' ? b.subtitleEn : b.subtitleRu;
+    return `<div class="dc-boss-pick-row ${added ? 'is-added' : ''}">
+      <div class="dc-boss-pick-info">
+        <div class="dc-boss-pick-title">
+          <strong>${esc(name)}</strong>
+          <span class="badge">${esc(dcBossCategoryLabel(b.category))}</span>
+          ${b.isUber ? `<span class="badge danger">${esc(t.bossUberBadge)}</span>` : ''}
+          ${b.isMultiPhase ? `<span class="badge info">${esc(t.bossMultiPhase)}</span>` : ''}
+        </div>
+        ${sub ? `<div class="dc-boss-pick-sub">${esc(sub)}</div>` : ''}
+      </div>
+      <button type="button" class="btn-sm ${added ? '' : 'primary'}" data-dc-boss-add="${esc(b.key)}" ${added ? 'disabled' : ''}>
+        ${esc(added ? t.bossAdded : t.bossAdd)}
+      </button>
+    </div>`;
+  }).join('');
+
+  host.querySelectorAll('[data-dc-boss-add]').forEach(btn => {
+    btn.onclick = () => {
+      const key = btn.dataset.dcBossAdd;
+      if (!dcDraft.bossOverrides[key]) {
+        // Default newly added boss with +25% HP? No — neutral 100% ready to edit, OR keep in draft until removed!
+        dcDraft.bossOverrides[key] = dcDefaultBossOverride();
+        renderDcBossConfiguredList();
+        renderDcBossSearchResults();
+        updateDcSubtabCounts();
+        studioNav.refresh('difficulty');
+      }
+    };
+  });
+}
+
+function renderDcBossConfiguredList() {
+  const host = $('dcBossConfiguredList');
+  if (!host || !dcDraft) return;
+  const t = dcT();
+  const entries = Object.entries(dcDraft.bossOverrides || {});
+  const cntBadge = $('dcBossConfiguredCount');
+  if (cntBadge) cntBadge.textContent = String(entries.length);
+
+  if (entries.length === 0) {
+    host.innerHTML = `<div class="dc-empty-plate">${esc(t.bossEmpty)}</div>`;
+    return;
+  }
+
+  host.innerHTML = entries.map(([key, b]) => {
+    const meta = dcBossMetaCache.get(key);
+    const name = meta ? (lang === 'en' ? meta.nameEn : meta.nameRu) : key;
+    const sub = meta ? (lang === 'en' ? meta.subtitleEn : meta.subtitleRu) : '';
+    const isMod = dcIsBossModified(b);
+    return `<div class="dc-boss-card ${isMod ? 'is-modified' : ''}" data-dc-boss-key="${esc(key)}">
+      <div class="dc-boss-card-head">
+        <div class="dc-boss-card-title">
+          <strong>${esc(name)}</strong>
+          ${meta ? `<span class="badge">${esc(dcBossCategoryLabel(meta.category))}</span>` : ''}
+          ${meta?.isUber ? `<span class="badge danger">${esc(t.bossUberBadge)}</span>` : ''}
+          ${meta?.isMultiPhase ? `<span class="badge info">${esc(t.bossMultiPhase)}</span>` : ''}
+          ${isMod ? `<span class="mod-tag">${esc(t.modTag)}</span>` : `<span class="badge">${esc(t.baseTag)}</span>`}
+          ${sub ? `<div class="dc-boss-pick-sub">${esc(sub)}</div>` : ''}
+        </div>
+        <div class="dc-boss-card-ctrl">
+          <label class="dc-boss-mode-lbl">
+            <span>${esc(t.bossModeLbl)}</span>
+            <select class="dc-boss-mode">
+              <option value="multiply" ${b.mode !== 'replace_category' ? 'selected' : ''}>${esc(t.bossModeMultiply)}</option>
+              <option value="replace_category" ${b.mode === 'replace_category' ? 'selected' : ''}>${esc(t.bossModeReplace)}</option>
+            </select>
+          </label>
+          <button type="button" class="btn-sm ghost" data-dc-boss-rst="${esc(key)}" title="${esc(t.bossResetOne)}" ${isMod ? '' : 'disabled'}>↺</button>
+          <button type="button" class="btn-sm ghost danger" data-dc-boss-del="${esc(key)}" title="${esc(t.bossRemoveOne)}">✕</button>
+        </div>
+      </div>
+      <div class="dc-boss-params-grid">
+        <div class="dc-mini-field"><label>${esc(t.thHp)}</label><input type="number" step="0.1" min="10" max="2000" class="dc-b-hp" value="${b.hpPct ?? 100}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thDmg)}</label><input type="number" step="0.1" min="10" max="1000" class="dc-b-dmg" value="${b.damagePct ?? 100}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thAtkSpd)}</label><input type="number" step="1" min="-60" max="150" class="dc-b-atk" value="${b.attackCastSpeedPct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thMs)}</label><input type="number" step="1" min="-60" max="150" class="dc-b-ms" value="${b.moveSpeedPct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thEleRes)}</label><input type="number" step="1" min="-100" max="75" class="dc-b-ele" value="${b.allEleResPct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thChaosRes)}</label><input type="number" step="1" min="-100" max="75" class="dc-b-chaos" value="${b.chaosResPct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thCritC)}</label><input type="number" step="1" min="0" max="500" class="dc-b-critc" value="${b.critChancePct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thCritM)}</label><input type="number" step="1" min="0" max="300" class="dc-b-critm" value="${b.critMultiPct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.bossExtraFire)}</label><input type="number" step="1" min="0" max="150" class="dc-b-fire" value="${b.physAsExtraFirePct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.bossExtraCold)}</label><input type="number" step="1" min="0" max="150" class="dc-b-cold" value="${b.physAsExtraColdPct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.bossExtraLight)}</label><input type="number" step="1" min="0" max="150" class="dc-b-light" value="${b.physAsExtraLightningPct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.bossExtraChaos)}</label><input type="number" step="1" min="0" max="100" class="dc-b-exchaos" value="${b.physAsExtraChaosPct ?? 0}"></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  host.querySelectorAll('.dc-boss-card').forEach(card => {
+    const key = card.dataset.dcBossKey;
+    const b = dcDraft.bossOverrides[key];
+    if (!b) return;
+    const sync = () => {
+      const isMod = dcIsBossModified(b);
+      card.classList.toggle('is-modified', isMod);
+      const statusBadge = card.querySelector('.dc-boss-card-title > .mod-tag, .dc-boss-card-title > .badge:last-of-type');
+      if (statusBadge && (statusBadge.classList.contains('mod-tag') || statusBadge.textContent === dcT().baseTag || statusBadge.textContent === dcT().modTag)) {
+        statusBadge.className = isMod ? 'mod-tag' : 'badge';
+        statusBadge.textContent = isMod ? dcT().modTag : dcT().baseTag;
+      }
+      const rst = card.querySelector('[data-dc-boss-rst]');
+      if (rst) rst.disabled = !isMod;
+      updateDcSubtabCounts();
+      studioNav.refresh('difficulty');
+    };
+    const modeSel = card.querySelector('.dc-boss-mode');
+    if (modeSel) modeSel.onchange = () => { b.mode = modeSel.value; sync(); };
+    const bindings = [
+      ['.dc-b-hp', 'hpPct', false], ['.dc-b-dmg', 'damagePct', false],
+      ['.dc-b-atk', 'attackCastSpeedPct', true], ['.dc-b-ms', 'moveSpeedPct', true],
+      ['.dc-b-ele', 'allEleResPct', true], ['.dc-b-chaos', 'chaosResPct', true],
+      ['.dc-b-critc', 'critChancePct', true], ['.dc-b-critm', 'critMultiPct', true],
+      ['.dc-b-fire', 'physAsExtraFirePct', true], ['.dc-b-cold', 'physAsExtraColdPct', true],
+      ['.dc-b-light', 'physAsExtraLightningPct', true], ['.dc-b-exchaos', 'physAsExtraChaosPct', true],
+    ];
+    for (const [sel, prop, isInt] of bindings) {
+      const inp = card.querySelector(sel);
+      if (inp) inp.oninput = () => {
+        if (!Number.isFinite(inp.valueAsNumber)) return;
+        b[prop] = isInt ? Math.round(inp.valueAsNumber) : inp.valueAsNumber;
+        sync();
+      };
+    }
+    const rstBtn = card.querySelector('[data-dc-boss-rst]');
+    if (rstBtn) rstBtn.onclick = () => {
+      dcDraft.bossOverrides[key] = dcDefaultBossOverride();
+      renderDcBossConfiguredList();
+      updateDcSubtabCounts();
+      studioNav.refresh('difficulty');
+    };
+    const delBtn = card.querySelector('[data-dc-boss-del]');
+    if (delBtn) delBtn.onclick = () => {
+      delete dcDraft.bossOverrides[key];
+      renderDcBossConfiguredList();
+      renderDcBossSearchResults();
+      updateDcSubtabCounts();
+      studioNav.refresh('difficulty');
+    };
+  });
+}
+
+function renderDifficultyBossesPane() {
+  const pane = $('dcPaneBosses');
+  if (!pane || !difficultyState || !dcDraft) return;
+  const t = dcT();
+  const cats = [{ key: 'all', nameRu: t.bossCatAll, nameEn: t.bossCatAll }, ...(difficultyState.bossCategories || [])];
+  const catPills = cats.map(c => `
+    <button type="button" class="dc-seg-btn ${dcBossSearchCategory === c.key ? 'active' : ''}" data-dc-boss-cat="${esc(c.key)}">
+      ${esc(lang === 'en' ? c.nameEn : c.nameRu)}
+    </button>`).join('');
+
+  pane.innerHTML = `
+    <div class="card dc-card">
+      <div class="dc-card-head dc-card-head-between">
+        <div class="dc-card-head-main">
+          <span class="dc-group-ico" aria-hidden="true">${DC_SVG.bosses}</span>
+          <div>
+            <h3>${esc(t.bossTitle)}</h3>
+            <div class="dc-muted-line">${esc(t.bossSub)}</div>
+          </div>
+        </div>
+        <span class="badge">${esc(t.bossCatalogCount(difficultyState.bossCatalogTotal || 0))}</span>
+      </div>
+
+      <div class="dc-boss-toolbar">
+        <input type="search" id="dcBossSearchInput" class="dc-search-input" value="${esc(dcBossSearchQuery)}" placeholder="${esc(t.bossSearchPh)}">
+        <div class="dc-seg-group">${catPills}</div>
+      </div>
+
+      <div class="dc-boss-search-list" id="dcBossSearchList"></div>
+    </div>
+
+    <div class="card dc-card">
+      <div class="dc-card-head dc-card-head-between">
+        <div class="dc-card-head-main">
+          <h3>${esc(t.bossConfiguredTitle)}</h3>
+          <span class="badge" id="dcBossConfiguredCount">${Object.keys(dcDraft.bossOverrides || {}).length}</span>
+        </div>
+      </div>
+      <div class="dc-boss-configured-list" id="dcBossConfiguredList"></div>
+    </div>
+  `;
+
+  const searchInp = $('dcBossSearchInput');
+  if (searchInp) {
+    searchInp.oninput = () => {
+      dcBossSearchQuery = searchInp.value;
+      clearTimeout(dcBossSearchTimer);
+      dcBossSearchTimer = setTimeout(() => fetchDifficultyBossSearch(), 180);
+    };
+  }
+  pane.querySelectorAll('[data-dc-boss-cat]').forEach(btn => {
+    btn.onclick = () => {
+      dcBossSearchCategory = btn.dataset.dcBossCat;
+      pane.querySelectorAll('[data-dc-boss-cat]').forEach(b => b.classList.toggle('active', b === btn));
+      fetchDifficultyBossSearch();
+    };
+  });
+
+  renderDcBossSearchResults();
+  renderDcBossConfiguredList();
+}
+
+// ---- Subtab 4: League Mechanics ----
+function renderDifficultyLeaguesPane() {
+  const pane = $('dcPaneLeagues');
+  if (!pane || !difficultyState || !dcDraft) return;
+  const t = dcT();
+  const metas = difficultyState.leagueMechanicsMeta || [];
+  const leagues = dcDraft.leagueMechanics || {};
+  const modCount = metas.filter(m => dcIsLeagueModified(leagues[m.key])).length;
+
+  const groupBtns = [
+    ['all', t.lgGrpAll],
+    ['map', t.lgGrpMap],
+    ['endgame', t.lgGrpEndgame],
+    ['modified', t.lgGrpMod],
+  ].map(([k, lbl]) => `
+    <button type="button" class="dc-seg-btn ${dcLeagueFilterGroup === k ? 'active' : ''}" data-dc-lg-grp="${k}">${esc(lbl)}</button>`).join('');
+
+  pane.innerHTML = `
+    <div class="card dc-card">
+      <div class="dc-card-head dc-card-head-between">
+        <div class="dc-card-head-main">
+          <span class="dc-group-ico" aria-hidden="true">${DC_SVG.leagues}</span>
+          <div>
+            <h3>${esc(t.lgTitle)}</h3>
+            <div class="dc-muted-line">${esc(t.lgSub)}</div>
+          </div>
+        </div>
+        <div class="dc-head-actions">
+          <span class="badge ${modCount > 0 ? 'ok' : ''}" id="dcLeagueModBadge">${esc(t.lgActiveCount(modCount, metas.length))}</span>
+          <button type="button" class="btn-sm" id="btnDcResetLeagues" ${modCount > 0 ? '' : 'disabled'}>${esc(t.lgResetAll)}</button>
+        </div>
+      </div>
+
+      <div class="dc-boss-toolbar">
+        <input type="search" id="dcLeagueSearchInput" class="dc-search-input" value="${esc(dcLeagueSearchQuery)}" placeholder="${esc(t.lgSearchPh)}">
+        <div class="dc-seg-group">${groupBtns}</div>
+      </div>
+    </div>
+
+    <div class="dc-lg-grid" id="dcLeagueCardsGrid"></div>
+  `;
+
+  const searchInp = $('dcLeagueSearchInput');
+  if (searchInp) {
+    searchInp.oninput = () => {
+      dcLeagueSearchQuery = searchInp.value;
+      renderDcLeagueCardsGrid();
+    };
+  }
+  pane.querySelectorAll('[data-dc-lg-grp]').forEach(btn => {
+    btn.onclick = () => {
+      dcLeagueFilterGroup = btn.dataset.dcLgGrp;
+      pane.querySelectorAll('[data-dc-lg-grp]').forEach(b => b.classList.toggle('active', b === btn));
+      renderDcLeagueCardsGrid();
+    };
+  });
+  const rstAll = $('btnDcResetLeagues');
+  if (rstAll) rstAll.onclick = () => {
+    dcDraft.leagueMechanics = {};
+    renderDifficultyLeaguesPane();
+    updateDcSubtabCounts();
+    studioNav.refresh('difficulty');
+  };
+
+  renderDcLeagueCardsGrid();
+}
+
+function renderDcLeagueCardsGrid() {
+  const grid = $('dcLeagueCardsGrid');
+  if (!grid || !difficultyState || !dcDraft) return;
+  const t = dcT();
+  const metas = difficultyState.leagueMechanicsMeta || [];
+  const leagues = dcDraft.leagueMechanics || {};
+  const q = dcLeagueSearchQuery.trim().toLowerCase();
+
+  const filtered = metas.filter(meta => {
+    const isMod = dcIsLeagueModified(leagues[meta.key]);
+    if (dcLeagueFilterGroup === 'modified' && !isMod) return false;
+    if ((dcLeagueFilterGroup === 'map' || dcLeagueFilterGroup === 'endgame') && meta.group !== dcLeagueFilterGroup) return false;
+    if (q) {
+      const hay = `${meta.nameRu} ${meta.nameEn} ${meta.descRu} ${meta.descEn} ${meta.key}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    grid.innerHTML = `<div class="card dc-empty-plate dc-lg-span-all">${esc(t.lgEmptyFiltered)}</div>`;
+    return;
+  }
+
+  grid.innerHTML = filtered.map(meta => {
+    const lp = leagues[meta.key] || dcDefaultLeagueProfile();
+    const isMod = dcIsLeagueModified(lp);
+    const title = lang === 'en' ? meta.nameEn : meta.nameRu;
+    const desc = lang === 'en' ? meta.descEn : meta.descRu;
+    return `<div class="card dc-lg-card ${isMod ? 'is-modified' : ''}" data-dc-lg-key="${esc(meta.key)}">
+      <div class="dc-lg-card-head">
+        <div class="dc-lg-card-title">
+          <strong>${esc(title)}</strong>${isMod ? ` <span class="mod-tag">${esc(t.lgModBadge)}</span>` : ''}
+          <div class="dc-lg-card-desc">${esc(desc)}</div>
+        </div>
+        <button type="button" class="btn-sm ghost" data-dc-lg-rst="${esc(meta.key)}" ${isMod ? '' : 'disabled'}>${esc(t.lgResetOne)}</button>
+      </div>
+      <div class="dc-lg-params-grid">
+        <div class="dc-mini-field"><label>${esc(t.thHp)}</label><input type="number" step="0.1" min="10" max="2000" class="dc-l-hp" value="${lp.hpPct ?? 100}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thDmg)}</label><input type="number" step="0.1" min="10" max="1000" class="dc-l-dmg" value="${lp.damagePct ?? 100}"></div>
+        <div class="dc-mini-field"><label>${esc(t.lvlColSpd)}</label><input type="number" step="1" min="-60" max="150" class="dc-l-spd" value="${lp.speedPct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thEleRes)}</label><input type="number" step="1" min="-100" max="75" class="dc-l-ele" value="${lp.allEleResPct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thChaosRes)}</label><input type="number" step="1" min="-100" max="75" class="dc-l-chaos" value="${lp.chaosResPct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thCritC)}</label><input type="number" step="1" min="0" max="500" class="dc-l-critc" value="${lp.critChancePct ?? 0}"></div>
+        <div class="dc-mini-field"><label>${esc(t.thCritM)}</label><input type="number" step="1" min="0" max="300" class="dc-l-critm" value="${lp.critMultiPct ?? 0}"></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  grid.querySelectorAll('.dc-lg-card').forEach(card => {
+    const key = card.dataset.dcLgKey;
+    const sync = () => {
+      const lp = {
+        hpPct: card.querySelector('.dc-l-hp').valueAsNumber,
+        damagePct: card.querySelector('.dc-l-dmg').valueAsNumber,
+        speedPct: Math.round(card.querySelector('.dc-l-spd').valueAsNumber || 0),
+        allEleResPct: Math.round(card.querySelector('.dc-l-ele').valueAsNumber || 0),
+        chaosResPct: Math.round(card.querySelector('.dc-l-chaos').valueAsNumber || 0),
+        critChancePct: Math.round(card.querySelector('.dc-l-critc').valueAsNumber || 0),
+        critMultiPct: Math.round(card.querySelector('.dc-l-critm').valueAsNumber || 0),
+      };
+      if (!Number.isFinite(lp.hpPct) || !Number.isFinite(lp.damagePct)) return;
+      const isMod = dcIsLeagueModified(lp);
+      if (isMod) dcDraft.leagueMechanics[key] = lp;
+      else delete dcDraft.leagueMechanics[key];
+      card.classList.toggle('is-modified', isMod);
+      const titleBox = card.querySelector('.dc-lg-card-title');
+      if (titleBox) {
+        let pill = titleBox.querySelector('.mod-tag');
+        if (isMod && !pill) {
+          titleBox.querySelector('strong')?.insertAdjacentHTML('afterend', ` <span class="mod-tag">${esc(dcT().lgModBadge)}</span>`);
+        } else if (!isMod && pill) {
+          pill.remove();
+        }
+      }
+      const rst = card.querySelector('[data-dc-lg-rst]');
+      if (rst) rst.disabled = !isMod;
+      const modCount = metas.filter(m => dcIsLeagueModified(dcDraft.leagueMechanics[m.key])).length;
+      const badge = $('dcLeagueModBadge');
+      if (badge) {
+        badge.textContent = dcT().lgActiveCount(modCount, metas.length);
+        badge.className = 'badge' + (modCount > 0 ? ' ok' : '');
+      }
+      const rstAll = $('btnDcResetLeagues');
+      if (rstAll) rstAll.disabled = modCount === 0;
+      updateDcSubtabCounts();
+      studioNav.refresh('difficulty');
+    };
+    card.querySelectorAll('input').forEach(inp => { inp.oninput = sync; });
+    const rstBtn = card.querySelector('[data-dc-lg-rst]');
+    if (rstBtn) rstBtn.onclick = () => {
+      delete dcDraft.leagueMechanics[key];
+      renderDifficultyLeaguesPane();
+      updateDcSubtabCounts();
+      studioNav.refresh('difficulty');
+    };
+  });
+}
+
+function renderDifficultyAll(scope = 'all') {
+  if (!difficultyState) return;
+  const cfg = difficultyState.config || {};
+  const c = cfg.campaign || {};
+  const pg = cfg.paragon || {};
+  const t = dcT();
+
+  for (const [id, cnt] of [['dcActiveBadge', difficultyState.monsterCount], ['campaignActiveBadge', difficultyState.campaignCount]]) {
+    const badge = $(id);
+    if (!badge) continue;
+    badge.textContent = (lang === 'en' ? 'Active rules · ' : 'Активных правил · ') + (cnt ?? '—');
+    badge.className = 'badge' + (cnt > 0 ? ' ok' : '');
+  }
+
+  if (scope !== 'campaign') {
+    if (!dcDraft) dcDraft = dcEnsureDraft(cfg.monsters);
+    renderDifficultyBasePane();
+    renderDifficultyLevelsPane();
+    renderDifficultyBossesPane();
+    renderDifficultyLeaguesPane();
+    updateDcSubtabCounts();
+  }
+
+  // ---- Campaign & Skill Points ----
   const questCount = (difficultyState.passiveQuests || []).length;
   const kitMode = (c.kitavaPenaltyMode || 'vanilla').toLowerCase();
   if (scope !== 'difficulty') $('dcPaneCampaign').innerHTML = `
@@ -541,7 +1744,7 @@ function renderDifficultyAll(scope = 'all') {
     </div>
   `;
 
-  // ---- Subtab 4: Paragon 101-120 ----
+  // ---- Paragon 101-120 ----
   if (scope !== 'difficulty') $('dcPaneParagon').innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
@@ -589,82 +1792,38 @@ function renderDifficultyAll(scope = 'all') {
     </div>
   `;
 
-  // Wire dynamic quick preset buttons & Paragon live curve preview
-  document.querySelectorAll('#dcPaneMonsters [data-dc-preset]').forEach(btn => {
-    btn.onclick = () => {
-      const pid = btn.dataset.dcPreset;
-      const preset = (difficultyState.quickPresets || []).find(p => p.id === pid);
-      if (!preset) return;
-      difficultyState.config.monsters = structuredClone(preset.config.monsters);
-      renderDifficultyAll('difficulty');
-      studioNav.refresh('difficulty');
-      toast(dcT().toastPresetLoaded(lang === 'en' ? preset.nameEn : preset.nameRu));
+  if (scope !== 'difficulty') {
+    ['dcPgMaxLvl', 'dcPgBaseXp', 'dcPgGrowth', 'dcPgPtsPerLvl'].forEach(id => {
+      const el = $(id);
+      if (el) el.oninput = renderParagonPreview;
+    });
+    for (const field of document.querySelectorAll('#panelCampaign .field')) {
+      const label = field.querySelector(':scope > label:not(.chk-label)');
+      const control = field.querySelector('input[type=number], select');
+      if (!label || !control?.id) continue;
+      label.htmlFor = control.id;
+    }
+    if ($('dcKitavaMode')) $('dcKitavaMode').onchange = syncDifficultyHints;
+    if ($('dcCampEnabled')) $('dcCampEnabled').onchange = syncDifficultyHints;
+    if ($('dcEnableCampMaster')) $('dcEnableCampMaster').onclick = () => {
+      const master = $('dcCampEnabled');
+      if (!master.checked) master.click();
+      master.focus({ preventScroll: true });
     };
-  });
-
-  ['dcPgMaxLvl', 'dcPgBaseXp', 'dcPgGrowth', 'dcPgPtsPerLvl'].forEach(id => {
-    const el = $(id);
-    if (el) el.oninput = renderParagonPreview;
-  });
-  document.querySelectorAll('[data-dc-range]').forEach(rng => {
-    const id = rng.dataset.dcRange;
-    const inp = $(id);
-    const chip = document.querySelector(`[data-dc-reset="${id}"]`);
-    const baseVal = Number(chip?.dataset.dcBase ?? 0);
-    const syncChip = v => { if (chip) chip.classList.toggle('is-base', Math.abs(Number(v) - baseVal) < 1e-6); };
-    rng.oninput = () => { if (inp) inp.value = rng.value; syncChip(rng.value); };
-    if (inp) inp.oninput = () => { rng.value = inp.value; syncChip(inp.value); };
-    if (chip) chip.onclick = () => {
-      if (inp) inp.value = baseVal;
-      rng.value = baseVal;
-      syncChip(baseVal);
-    };
-  });
-  for (const row of $('dcCatTableBody').rows) {
-    const name = row.cells[0].querySelector('strong')?.textContent || row.cells[0].innerText.split('\n')[0];
-    const headers = row.closest('table').tHead.rows[0].cells;
-    row.querySelectorAll('input').forEach((input, index) =>
-      input.setAttribute('aria-label', name + ' · ' + headers[index + 1].textContent));
+    syncDifficultyHints();
+    renderParagonPreview();
   }
-  for (const field of document.querySelectorAll('#panelDifficulty .field, #panelCampaign .field')) {
-    const label = field.querySelector(':scope > label:not(.chk-label)');
-    const control = field.querySelector('input[type=number], select');
-    if (!label || !control?.id) continue;
-    label.htmlFor = control.id;
-  }
-  $('dcKitavaMode').onchange = syncDifficultyHints;
-  $('dcMonstersEnabled').onchange = syncDifficultyHints;
-  $('dcCampEnabled').onchange = syncDifficultyHints;
-  $('dcEnableMaster').onclick = () => {
-    switchDifficultySubtab('monsters');
-    const master = $('dcMonstersEnabled');
-    if (!master.checked) master.click();
-    master.focus({ preventScroll: true });
-    master.scrollIntoView({ block: 'center' });
-  };
-  $('dcEnableCampMaster').onclick = () => {
-    const master = $('dcCampEnabled');
-    if (!master.checked) master.click();
-    master.focus({ preventScroll: true });
-  };
-  syncDifficultyHints();
-  renderParagonPreview();
 }
 
 function syncDifficultyHints() {
   if (!difficultyLoaded) return;
-  $('dcMasterWarning').classList.toggle('hidden', $('dcMonstersEnabled').checked);
   const campWarn = $('dcCampMasterWarning');
   if (campWarn && $('dcCampEnabled')) campWarn.classList.toggle('hidden', $('dcCampEnabled').checked);
   const custom = $('dcKitavaCustom');
-  custom.disabled = $('dcKitavaMode').value !== 'custom';
-  if (custom.disabled && !validNumbers([custom], false)) custom.value = difficultyState.config.campaign.kitavaCustomCompensationPct ?? 0;
-  document.querySelectorAll('[data-dc-range]').forEach(range => {
-    const input = $(range.dataset.dcRange);
-    const chip = document.querySelector(`[data-dc-reset="${input.id}"]`);
-    if (chip) chip.classList.toggle('is-base', input.valueAsNumber === Number(chip.dataset.dcBase));
-    range.setAttribute('aria-label', input.closest('.field').querySelector('label').textContent);
-  });
+  if (custom && $('dcKitavaMode')) {
+    custom.disabled = $('dcKitavaMode').value !== 'custom';
+    if (custom.disabled && !validNumbers([custom], false)) custom.value = difficultyState.config.campaign.kitavaCustomCompensationPct ?? 0;
+  }
 }
 
 function renderParagonPreview() {
@@ -693,63 +1852,44 @@ function renderParagonPreview() {
 }
 
 function collectDifficultyForm() {
-  const num = id => $(id).valueAsNumber;
-  const optNum = id => $(id).value === '' ? null : num(id);
+  const num = id => $(id)?.valueAsNumber;
+  const optNum = id => !$(id) || $(id).value === '' ? null : num(id);
 
-  const profiles = {};
-  document.querySelectorAll('#dcCatTableBody tr[data-dc-cat]').forEach(tr => {
-    const key = tr.dataset.dcCat;
-    profiles[key] = {
-      hpPct: tr.querySelector('.dc-cat-hp').valueAsNumber,
-      damagePct: tr.querySelector('.dc-cat-dmg').valueAsNumber,
-      attackCastSpeedPct: tr.querySelector('.dc-cat-atkspd').valueAsNumber,
-      moveSpeedPct: tr.querySelector('.dc-cat-ms').valueAsNumber,
-      allEleResPct: tr.querySelector('.dc-cat-eleres').valueAsNumber,
-      chaosResPct: tr.querySelector('.dc-cat-chaosres').valueAsNumber,
-      critChancePct: tr.querySelector('.dc-cat-critc').valueAsNumber,
-      critMultiPct: tr.querySelector('.dc-cat-critm').valueAsNumber,
-    };
-  });
+  const m = dcDraft ? structuredClone(dcDraft) : dcEnsureDraft(null);
+  // Strip neutral-only boss/league entries before saving/diffing so adding & leaving neutral doesn't bloat config.
+  const cleanBosses = {};
+  for (const [k, v] of Object.entries(m.bossOverrides || {})) {
+    if (dcIsBossModified(v)) cleanBosses[k] = v;
+  }
+  const cleanLeagues = {};
+  for (const [k, v] of Object.entries(m.leagueMechanics || {})) {
+    if (dcIsLeagueModified(v)) cleanLeagues[k] = v;
+  }
+  const cleanProfiles = {};
+  for (const [k, v] of Object.entries(m.profiles || {})) {
+    if (dcIsProfileModified(v)) cleanProfiles[k] = v;
+  }
 
   return {
     monsters: {
-      enabled: !!$('dcMonstersEnabled')?.checked,
-      globalHpMultiplier: num('dcGlobalHp'),
-      globalDamageMultiplier: num('dcGlobalDmg'),
-      globalSpeedPct: num('dcGlobalSpd'),
-      profiles,
-      density: {
-        mapMagicExtraMods: num('dcMapMagicMods'),
-        mapRareExtraMods: num('dcMapRareMods'),
-        mapPackSizePlusPct: num('dcMapPackSize'),
-        mapExtraNormalPacks: num('dcMapExtraNorm'),
-        mapExtraMagicPacks: num('dcMapExtraMag'),
-        mapExtraRarePacks: num('dcMapExtraRare'),
-        packDensityMultiplier: num('dcPackDensMult'),
-        packSizeMultiplier: num('dcPackSizeMult'),
-        campaignMagicPackChancePct: optNum('dcCampMagPct'),
-        campaignRarePackChancePct: optNum('dcCampRarePct'),
-        mapMagicPackChancePct: optNum('dcMapMagPct'),
-        mapRarePackChancePct: optNum('dcMapRarePct'),
-      },
-      privateLeague: {
-        enabled: !!$('dcPlEnabled')?.checked,
-        monsterHpPlusPct: num('dcPlHp'),
-        monsterDamagePlusPct: num('dcPlDmg'),
-        monsterSpeedPlusPct: num('dcPlSpd'),
-        physAsExtraFirePct: num('dcPlFire'),
-        physAsExtraColdPct: num('dcPlCold'),
-        physAsExtraLightningPct: num('dcPlLight'),
-        physAsExtraChaosPct: num('dcPlChaos'),
-        monsterCritChancePct: num('dcPlCritC'),
-        monsterCritMultiPct: num('dcPlCritM'),
-        mapExtraProjectiles: num('dcPlProj'),
-        playerAllEleResPenaltyPct: num('dcPlElePen'),
-        playerChaosResPenaltyPct: num('dcPlChaosPen'),
-        playerDamageTakenPlusPct: num('dcPlDmgTaken'),
-        playerRecoveryRateMinusPct: num('dcPlRecMinus'),
-        showInMapOverlay: !!$('dcPlShowOverlay')?.checked,
-      },
+      enabled: !!m.enabled,
+      globalHpMultiplier: m.globalHpMultiplier,
+      globalDamageMultiplier: m.globalDamageMultiplier,
+      globalSpeedPct: m.globalSpeedPct,
+      globalCritChancePct: m.globalCritChancePct,
+      globalCritMultiPct: m.globalCritMultiPct,
+      physAsExtraFirePct: m.physAsExtraFirePct,
+      physAsExtraColdPct: m.physAsExtraColdPct,
+      physAsExtraLightningPct: m.physAsExtraLightningPct,
+      physAsExtraChaosPct: m.physAsExtraChaosPct,
+      mapExtraProjectiles: m.mapExtraProjectiles,
+      playerPenalties: m.playerPenalties,
+      showInMapOverlay: !!m.showInMapOverlay,
+      profiles: cleanProfiles,
+      density: m.density,
+      areaLevelRules: m.areaLevelRules || [],
+      bossOverrides: cleanBosses,
+      leagueMechanics: cleanLeagues,
     },
     campaign: {
       enabled: !!$('dcCampEnabled')?.checked,
@@ -821,12 +1961,19 @@ async function saveDifficulty(scope, reset = false) {
 }
 
 function wireDifficultyEvents() {
-  const panes = { monsters: 'dcPaneMonsters', private_league: 'dcPanePrivate', campaign: 'dcPaneCampaign', paragon: 'dcPaneParagon' };
+  const panes = {
+    base: 'dcPaneBase',
+    levels: 'dcPaneLevels',
+    bosses: 'dcPaneBosses',
+    leagues: 'dcPaneLeagues',
+    campaign: 'dcPaneCampaign',
+    paragon: 'dcPaneParagon',
+  };
   document.querySelectorAll('#panelDifficulty .bs-subtab, #panelCampaign .bs-subtab').forEach(btn => {
     btn.setAttribute('aria-controls', panes[btn.dataset.sub]);
     btn.onclick = () => switchDifficultySubtab(btn.dataset.sub);
   });
-  switchDifficultySubtab('monsters', false);
+  switchDifficultySubtab('base', false);
   switchDifficultySubtab('campaign', false);
   for (const suffix of ['Difficulty', 'Campaign']) {
     const scope = suffix.toLowerCase();

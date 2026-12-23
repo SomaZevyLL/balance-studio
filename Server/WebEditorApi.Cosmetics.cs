@@ -170,10 +170,11 @@ public sealed partial class WebEditorServer
 
                 if (petTierFilter is null && filter is "all" or "owned" or "missing" or "hideouts")
                 {
+                    var coreRows = _cosmeticsDrops.ReadCoreUnlockedHideoutRows(account);
                     foreach (var h in _cosmeticsDrops.Hideouts)
                     {
-                        bool locked = _cosmeticsDrops.Locked(h, d);
-                        bool owned = !locked || save.Hideouts.Contains(h.Row);
+                        bool free = _cosmeticsDrops.IsHideoutFree(h, d);
+                        bool owned = _cosmeticsDrops.IsHideoutOwnedLocked(account, h, save, d, coreRows);
                         if (filter == "owned" && !owned) continue;
                         if (filter == "missing" && owned) continue;
 
@@ -185,6 +186,13 @@ public sealed partial class WebEditorServer
                             && !h.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                             && !srcLabel.Contains(q, StringComparison.OrdinalIgnoreCase))
                             continue;
+
+                        bool inDropPool = _cosmeticsDrops.Locked(h, d);
+                        string effectiveSourceLabel = free
+                            ? "Always owned"
+                            : !inDropPool && !_cosmeticsDrops.IsMtxHideoutRow(h.Row)
+                                ? "In-game discovery"
+                                : (srcLabel.Length > 0 ? srcLabel : "Random / Box");
 
                         totalMatched++;
                         if (items.Count < limit)
@@ -198,11 +206,11 @@ public sealed partial class WebEditorServer
                                 Kind = "Hideout",
                                 h.Value,
                                 Source = srcId ?? "",
-                                SourceLabel = !locked ? "Always owned" : (srcLabel.Length > 0 ? srcLabel : "Random / Box"),
-                                // Admin actions and filters use saved progress even when MTX is open to everyone.
+                                SourceLabel = effectiveSourceLabel,
+                                // Admin actions and filters use saved + core hideout progress.
                                 Owned = owned,
-                                Available = !d.Enabled || owned,
-                                Free = !locked,
+                                Available = (!d.Enabled && _cosmeticsDrops.IsMtxHideoutRow(h.Row)) || owned,
+                                Free = free,
                                 IsPet = false,
                                 PetTier = 0,
                                 PetTierName = "",
@@ -430,7 +438,13 @@ public sealed partial class WebEditorServer
             {
                 string? srcId = _cosmeticsDrops.ResolveSource(h.Source, config.Drops);
                 string srcLabel = _cosmeticsDrops.SourceById(srcId)?.Label ?? (srcId ?? "");
-                bool free = !_cosmeticsDrops.Locked(h, config.Drops);
+                bool free = _cosmeticsDrops.IsHideoutFree(h, config.Drops);
+                bool inDropPool = _cosmeticsDrops.Locked(h, config.Drops);
+                string effectiveSourceLabel = free
+                    ? "Always owned"
+                    : !inDropPool && !_cosmeticsDrops.IsMtxHideoutRow(h.Row)
+                        ? "In-game discovery"
+                        : (srcLabel.Length > 0 ? srcLabel : "Random / Box");
                 return new
                 {
                     h.Name,
@@ -442,7 +456,7 @@ public sealed partial class WebEditorServer
                     PetTier = 0,
                     PetTierName = "",
                     Source = srcId ?? "",
-                    SourceLabel = free ? "Always owned" : (srcLabel.Length > 0 ? srcLabel : "Random / Box"),
+                    SourceLabel = effectiveSourceLabel,
                     ThematicLeague = (string?)null,
                 };
             }
@@ -502,7 +516,7 @@ public sealed partial class WebEditorServer
         var save = _cosmeticsDrops.ReadPortalCollection(account);
         (int OwnedCosmetics, int TotalCosmetics, int OwnedHideouts, int TotalHideouts, int OwnedPets, int TotalPets) stats = hasAccount
             ? _cosmeticsDrops.GetAccountStats(account, save)
-            : (0, _cosmeticsDrops.Cosmetics.Count(c => !_cosmeticsDrops.Free(c, d)), 0, _cosmeticsDrops.Hideouts.Count(h => _cosmeticsDrops.Locked(h, d)), 0, _cosmeticsDrops.Cosmetics.Count(CosmeticsDropsEngine.IsPet));
+            : (0, _cosmeticsDrops.Cosmetics.Count(c => !_cosmeticsDrops.Free(c, d)), 0, _cosmeticsDrops.Hideouts.Count(h => !_cosmeticsDrops.IsHideoutFree(h, d)), 0, _cosmeticsDrops.Cosmetics.Count(CosmeticsDropsEngine.IsPet));
         (int Tier, bool IsOnline, PetTierConfig TierConfig, IReadOnlyList<string> WornPetNames, List<string> UnlockedCategories) tierSummary = hasAccount
             ? _petAutoLoot.GetAccountTierSummary(account, save)
             : (0, false, (p.Tiers is { Count: >= 5 } ? p.Tiers[0] : PetAutoLootConfig.DefaultTiers()[0]), (IReadOnlyList<string>)[], new List<string>());
@@ -569,13 +583,15 @@ public sealed partial class WebEditorServer
                 else allMatched.Add(dto);
             }
 
+            var coreRows = hasAccount ? _cosmeticsDrops.ReadCoreUnlockedHideoutRows(account) : [];
             foreach (var h in _cosmeticsDrops.Hideouts)
             {
-                bool locked = _cosmeticsDrops.Locked(h, d);
-                bool owned = !locked || (hasAccount && save.Hideouts.Contains(h.Row));
+                bool free = _cosmeticsDrops.IsHideoutFree(h, d);
+                bool inDropPool = _cosmeticsDrops.Locked(h, d);
+                bool owned = free || (hasAccount && _cosmeticsDrops.IsHideoutOwnedLocked(account, h, save, d, coreRows));
                 string? srcId = _cosmeticsDrops.ResolveSource(h.Source, d);
 
-                if (locked && !string.IsNullOrWhiteSpace(srcId))
+                if (inDropPool && !string.IsNullOrWhiteSpace(srcId))
                 {
                     srcTotal[srcId] = srcTotal.GetValueOrDefault(srcId) + 1;
                     if (owned) srcOwned[srcId] = srcOwned.GetValueOrDefault(srcId) + 1;
@@ -594,6 +610,12 @@ public sealed partial class WebEditorServer
                     && !srcLabel.Contains(q, StringComparison.OrdinalIgnoreCase))
                     continue;
 
+                string effectiveSourceLabel = free
+                    ? "Always owned"
+                    : !inDropPool && !_cosmeticsDrops.IsMtxHideoutRow(h.Row)
+                        ? "In-game discovery"
+                        : (srcLabel.Length > 0 ? srcLabel : "Random / Box");
+
                 allMatched.Add(new
                 {
                     Type = "hideout",
@@ -601,9 +623,9 @@ public sealed partial class WebEditorServer
                     Kind = "Hideout",
                     h.Value,
                     Source = srcId ?? "",
-                    SourceLabel = !locked ? "Always owned" : (srcLabel.Length > 0 ? srcLabel : "Random / Box"),
+                    SourceLabel = effectiveSourceLabel,
                     Owned = owned,
-                    Free = !locked,
+                    Free = free,
                     IsPet = false,
                     PetTier = 0,
                     ThematicLeague = (string?)null,

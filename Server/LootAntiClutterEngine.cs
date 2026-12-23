@@ -120,6 +120,8 @@ public sealed class LootAntiClutterEngine : IDisposable
     CachedEvaluator? _cachedEvaluator;
     Dictionary<string, int>? _mapTierCache;
     ItemCatalog? _mapTierCatalog;
+    Func<Player, int, int>? _groundViewDelegate;
+    bool _registered;
     int _disposed;
 
     internal LootAntiClutterEngine(
@@ -138,13 +140,41 @@ public sealed class LootAntiClutterEngine : IDisposable
         _cosmeticsDrops = cosmeticsDrops;
         _log = log;
         _filterConfigProvider = filterConfigProvider;
+        _state.LootChanged += OnLootChanged;
     }
 
     public void Register(string ownerId)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
+        _registered = true;
         _subscriptions.Add(GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing));
         _subscriptions.Add(GameEvents.GroundItemClaiming.Add(ownerId, OnGroundItemClaiming));
+        SyncGroundViewHook();
+    }
+
+    void OnLootChanged()
+    {
+        if (Volatile.Read(ref _disposed) != 0 || !_registered) return;
+        SyncGroundViewHook();
+    }
+
+    public void SyncGroundViewHook()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        int cells = _state.Current.Loot.AntiClutter?.GroundItemViewCells ?? 0;
+        if (cells <= 0)
+        {
+            if (_groundViewDelegate is not null && ReferenceEquals(Game.GroundItemViewCellsHook, _groundViewDelegate))
+                Game.GroundItemViewCellsHook = null;
+            _groundViewDelegate = null;
+            return;
+        }
+        _groundViewDelegate ??= (_, fallback) =>
+        {
+            int cur = _state.Current.Loot.AntiClutter?.GroundItemViewCells ?? 0;
+            return cur > 0 ? cur : fallback;
+        };
+        Game.GroundItemViewCellsHook = _groundViewDelegate;
     }
 
     internal static bool IsEligibleForMerge(ItemCatalog.BaseType type, LootAntiClutterConfig cfg)
@@ -485,6 +515,11 @@ public sealed class LootAntiClutterEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _state.LootChanged -= OnLootChanged;
+        _registered = false;
+        if (_groundViewDelegate is not null && ReferenceEquals(Game.GroundItemViewCellsHook, _groundViewDelegate))
+            Game.GroundItemViewCellsHook = null;
+        _groundViewDelegate = null;
         foreach (var sub in _subscriptions)
         {
             try { sub.Dispose(); }

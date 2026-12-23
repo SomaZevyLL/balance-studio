@@ -27,7 +27,8 @@ public sealed record StudioSubsystemState(
     bool BreachTree = false,
     bool CurrencyExchange = false,
     bool LabEnchantOrb = false,
-    bool CadiroFated = false)
+    bool CadiroFated = false,
+    bool Act4SoftlockFixes = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         BossLootTables: snap.Loot.BossTables.Count > 0,
@@ -56,7 +57,8 @@ public sealed record StudioSubsystemState(
         DeathRecap: snap.EffectiveDeathRecap.Enabled,
         CurrencyExchange: snap.EffectiveCurrencyExchange.Enabled,
         LabEnchantOrb: snap.EffectiveLabEnchantOrb.Enabled,
-        CadiroFated: snap.EffectiveCadiroFated.CadiroEnabled);
+        CadiroFated: snap.EffectiveCadiroFated.CadiroEnabled,
+        Act4SoftlockFixes: snap.EffectiveConvenience.FixAct4GrandArena || snap.EffectiveConvenience.FixAct4AscentPortal);
 
     public bool IsActive(string key) => key switch
     {
@@ -87,6 +89,7 @@ public sealed record StudioSubsystemState(
         "currencyExchange" => CurrencyExchange,
         "labEnchantOrb" => LabEnchantOrb,
         "cadiroFated" => CadiroFated,
+        "act4SoftlockFixes" => Act4SoftlockFixes,
         _ => false,
     };
 }

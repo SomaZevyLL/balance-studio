@@ -39,13 +39,15 @@ const COSM_I18N = {
     boxHideouts: 'Включать убежища в случайный дроп',
     noticeChat: 'Анонс в чат при разблокировке',
     noticeInGame: 'Всплывающее уведомление в игре',
-    chancesTitle: 'Шансы выпадения «1 из N» (0 = отключено)',
-    chancesHlp: 'Чем меньше N, тем выше шанс (например, 4 = 25% базовый шанс до учёта IIQ).',
+    chancesTitle: 'Шансы выпадения («1 из N» + процент)',
+    chancesHlp: 'Чем меньше N, тем выше базовый шанс до учёта IIQ. Значение 0 отключает источник.',
+    chancesDiff: 'Таргет — тематический пул босса/лиги · Случайный — общий каталог.',
     thSrcType: 'Источник / Редкость',
     thTargetOneIn: 'Таргет-фарм (1 из N)',
     thBoxOneIn: 'Случайный дроп (1 из N)',
     chanceTargetShort: 'Таргет',
     chanceBoxShort: 'Случайный',
+    chanceOneInPrefix: '1 из',
     chanceOff: 'выкл.',
     rowUber: 'Убер-босс (85+)',
     rowPinnacle: 'Пиннакл-босс',
@@ -55,14 +57,18 @@ const COSM_I18N = {
     rowMagic: 'Магический монстр',
     rowNormal: 'Обычный монстр',
     rowStrongbox: 'Ларец',
-    fpbTitle: 'Буст первого питомца (синергия с автосбором)',
-    fpbDesc: 'Повышенный шанс получить случайного питомца, пока у игрока нет стартового пета для автосбора.',
-    fpbEnabled: 'Включить буст первого питомца',
+    hoRulesTitle: 'Правила убежищ (ХО) и стартовый доступ',
+    hoRulesDesc: 'Единые правила для Хелены, окна косметики (M) и коллекции на сайте.',
+    hoHelenaNote: 'Убежища из актов и карт всегда открываются при зачистке их локации и сразу появляются у Хелены. Платные убежища при включённой блокировке скрыты и у Хелены, и в окне косметики (M) до выпадения или выдачи админом.',
+    fpbTitle: 'Буст первого питомца',
+    fpbDesc: 'Повышенный шанс получить стартового питомца для автосбора.',
+    fpbEnabled: 'Включить буст',
     fpbTarget: 'Целевое число питомцев',
     fpbBoss: 'С боссов (1 из N)',
     fpbRare: 'С редких мобов (1 из N)',
     fpbBox: 'Из ларцов (1 из N)',
-    copiesTitle: 'Копии за разблокировку и правила владения',
+    copiesTitle: 'Копии за разблокировку',
+    copiesDesc: 'Сколько экземпляров выдаётся в коллекцию за одну разблокировку.',
     copyDef: 'Обычная косметика',
     copyPet: 'Питомцы (2 слота)',
     copyWep: 'Эффекты оружия',
@@ -70,11 +76,11 @@ const COSM_I18N = {
     decMin: 'Декорации: мин. шт.',
     decMax: 'Декорации: макс. шт.',
     copyNonStack: 'Стат-трекеры (нестак.)',
-    lockBoughtHo: 'Блокировать платные убежища',
-    lockFoundHo: 'Блокировать находимые убежища',
-    lockDeco: 'Блокировать декорации убежища',
+    lockBoughtHo: 'Требовать выбивание платных ХО',
+    lockFoundHo: 'Добавлять находимые ХО в дроп с монстров',
+    lockDeco: 'Блокировать декорации убежищ',
     keepShop: 'Сохранять выдачи офлайн-магазина',
-    allowBoxes: 'Разрешить выпадение загадочных коробок',
+    allowBoxes: 'Загадочные коробки в дропе',
     alwaysOwned: 'Всегда открытая косметика (через запятую)',
     alwaysOwnedPh: 'Например: Invisible Buff Effect, Wrangler Pet',
     alwaysOwnedHlp: 'Точные названия из каталога, которые будут доступны всем игрокам сразу.',
@@ -212,13 +218,15 @@ const COSM_I18N = {
     boxHideouts: 'Include hideouts in random drops',
     noticeChat: 'Announce unlocks in chat',
     noticeInGame: 'In-game unlock toast popup',
-    chancesTitle: 'Drop Chances "1 in N" (0 = disabled)',
-    chancesHlp: 'Lower N means higher chance (e.g. 4 = 25% base chance before IIQ).',
+    chancesTitle: 'Drop Chances ("1 in N" + live %)',
+    chancesHlp: 'Lower N means higher base chance before IIQ. Set 0 to disable a source.',
+    chancesDiff: 'Target — boss/league thematic pool · Random — global catalog.',
     thSrcType: 'Source / Rarity',
     thTargetOneIn: 'Target Farm (1 in N)',
     thBoxOneIn: 'Random Drop (1 in N)',
     chanceTargetShort: 'Target',
     chanceBoxShort: 'Random',
+    chanceOneInPrefix: '1 in',
     chanceOff: 'off',
     rowUber: 'Uber Boss (85+)',
     rowPinnacle: 'Pinnacle Boss',
@@ -228,14 +236,18 @@ const COSM_I18N = {
     rowMagic: 'Magic Monster',
     rowNormal: 'Normal Monster',
     rowStrongbox: 'Strongbox',
-    fpbTitle: 'First-Pet Boost (Auto-Loot Synergy)',
-    fpbDesc: 'Boosted chance to unlock a random pet while the account has fewer than the target number of pets.',
-    fpbEnabled: 'Enable First-Pet Boost',
+    hoRulesTitle: 'Hideout Rules & Starter Access',
+    hoRulesDesc: 'Unified access across Helena, the in-game Microtransactions window (M), and the web collection.',
+    hoHelenaNote: 'Act and map hideouts always unlock when you clear their location and immediately appear at Helena. Locked shop hideouts stay hidden both at Helena and in M until dropped or granted.',
+    fpbTitle: 'First-Pet Boost',
+    fpbDesc: 'Boosted chance to unlock a starter pet for auto-loot.',
+    fpbEnabled: 'Enable boost',
     fpbTarget: 'Target starter pets',
     fpbBoss: 'From Bosses (1 in N)',
     fpbRare: 'From Rares (1 in N)',
     fpbBox: 'From Strongboxes (1 in N)',
-    copiesTitle: 'Copies per Unlock & Ownership Rules',
+    copiesTitle: 'Copies per Unlock',
+    copiesDesc: 'How many copies are granted per cosmetic unlock.',
     copyDef: 'Standard cosmetics',
     copyPet: 'Pets (2 slots)',
     copyWep: 'Weapon effects',
@@ -243,8 +255,8 @@ const COSM_I18N = {
     decMin: 'Decorations: min qty',
     decMax: 'Decorations: max qty',
     copyNonStack: 'Stat-trackers (non-stack)',
-    lockBoughtHo: 'Lock bought hideouts',
-    lockFoundHo: 'Lock found hideouts',
+    lockBoughtHo: 'Require drops for shop hideouts',
+    lockFoundHo: 'Include discoverable hideouts in monster drops',
     lockDeco: 'Lock hideout decorations',
     keepShop: 'Keep offline shop grants',
     allowBoxes: 'Allow Mystery Boxes in drops',
@@ -403,11 +415,11 @@ function applyLangCosmetics() {
     lblCLeagueMult: ct.leagueMult, hlpCLeagueMult: ct.leagueMultHlp,
     lblCScaleIiq: ct.scaleIiq, lblCPriceWeights: ct.priceWeights, lblCBoxHideouts: ct.boxHideouts,
     lblCNoticeChat: ct.noticeChat, lblCNoticeInGame: ct.noticeInGame,
-    lblCChancesTitle: ct.chancesTitle, hlpCChances: ct.chancesHlp,
-    thCSrcType: ct.thSrcType, thCTargetOneIn: ct.thTargetOneIn, thCBoxOneIn: ct.thBoxOneIn,
+    lblCChancesTitle: ct.chancesTitle, hlpCChances: ct.chancesHlp, hlpCChancesDiff: ct.chancesDiff,
+    lblCHoRulesTitle: ct.hoRulesTitle, hlpCHoRulesDesc: ct.hoRulesDesc, hlpCHoHelenaNote: ct.hoHelenaNote,
     lblCFirstPetTitle: ct.fpbTitle, hlpCFirstPet: ct.fpbDesc, lblCFpbEnabled: ct.fpbEnabled,
     lblCFpbTarget: ct.fpbTarget, lblCFpbBoss: ct.fpbBoss, lblCFpbRare: ct.fpbRare, lblCFpbBox: ct.fpbBox,
-    lblCCopiesTitle: ct.copiesTitle, lblCCopyDef: ct.copyDef, lblCCopyPet: ct.copyPet,
+    lblCCopiesTitle: ct.copiesTitle, hlpCCopiesDesc: ct.copiesDesc, lblCCopyDef: ct.copyDef, lblCCopyPet: ct.copyPet,
     lblCCopyWep: ct.copyWep, lblCCopyInv: ct.copyInv, lblCDecMin: ct.decMin, lblCDecMax: ct.decMax,
     lblCCopyNonStack: ct.copyNonStack, lblCLockBoughtHo: ct.lockBoughtHo, lblCLockFoundHo: ct.lockFoundHo,
     lblCLockDeco: ct.lockDeco, lblCKeepShop: ct.keepShop, lblCAllowBoxes: ct.allowBoxes,
@@ -449,6 +461,7 @@ function applyLangCosmetics() {
   if (!cosmAccounts || cosmAccounts.length === 0) populateAccountsDropdown();
   if (cosmConfig) {
     renderCosmChancesTable();
+    updateFpbChancePcts();
     renderCosmTiersTable();
     renderCosmFreeCats();
     renderPetTierDistribution();
@@ -530,6 +543,7 @@ function populateCosmeticsForm() {
 
   updateProgModeVisibility();
   renderCosmChancesTable();
+  updateFpbChancePcts();
   renderCosmTiersTable();
   renderCosmFreeCats();
   syncCosmDisabledStates();
@@ -557,22 +571,20 @@ function syncCosmDisabledStates() {
 
     setContainerControlsEnabled($('cDropsCardBody'), dropsOn);
     setContainerControlsEnabled($('cChancesCard'), dropsOn);
+    setContainerControlsEnabled($('cHideoutsRulesCard'), dropsOn);
     setContainerControlsEnabled($('cFpbCard'), dropsOn);
     setContainerControlsEnabled($('cCopiesCard'), dropsOn);
 
     const isTargetOnly = mode === 'target';
     const isBoxOnly = mode === 'box';
 
-    if ($('thCTargetOneIn')) $('thCTargetOneIn').classList.toggle('cosm-col-off', dropsOn && isBoxOnly);
-    if ($('thCBoxOneIn')) $('thCBoxOneIn').classList.toggle('cosm-col-off', dropsOn && isTargetOnly);
-
     document.querySelectorAll('#cChancesBody [data-cdrop^="target"]').forEach(inp => {
       if (dropsOn && isBoxOnly) inp.disabled = true;
-      if (inp.parentElement) inp.parentElement.classList.toggle('cosm-col-off', dropsOn && isBoxOnly);
+      inp.closest('.cosm-chance-field')?.classList.toggle('cosm-col-off', dropsOn && isBoxOnly);
     });
     document.querySelectorAll('#cChancesBody [data-cdrop^="box"]').forEach(inp => {
       if (dropsOn && isTargetOnly) inp.disabled = true;
-      if (inp.parentElement) inp.parentElement.classList.toggle('cosm-col-off', dropsOn && isTargetOnly);
+      inp.closest('.cosm-chance-field')?.classList.toggle('cosm-col-off', dropsOn && isTargetOnly);
     });
 
     if (dropsOn) {
@@ -580,7 +592,9 @@ function syncCosmDisabledStates() {
       if ($('cLeagueMult')) $('cLeagueMult').disabled = isBoxOnly;
 
       if ($('cBoxHideouts')) $('cBoxHideouts').disabled = isTargetOnly;
+      if ($('cBoxHideoutsWrap')) $('cBoxHideoutsWrap').classList.toggle('cosm-col-off', isTargetOnly);
       if ($('cPriceWeights')) $('cPriceWeights').disabled = isTargetOnly;
+      if ($('cPriceWeightsWrap')) $('cPriceWeightsWrap').classList.toggle('cosm-col-off', isTargetOnly);
 
       const priceStrengthOff = isTargetOnly || !priceWeightsOn;
       if ($('cPriceStrengthField')) $('cPriceStrengthField').classList.toggle('cosm-is-off', priceStrengthOff);
@@ -590,6 +604,8 @@ function syncCosmDisabledStates() {
     } else {
       if ($('cLeagueMultField')) $('cLeagueMultField').classList.remove('cosm-is-off');
       if ($('cPriceStrengthField')) $('cPriceStrengthField').classList.remove('cosm-is-off');
+      if ($('cBoxHideoutsWrap')) $('cBoxHideoutsWrap').classList.remove('cosm-col-off');
+      if ($('cPriceWeightsWrap')) $('cPriceWeightsWrap').classList.remove('cosm-col-off');
       if ($('cFpbFields')) $('cFpbFields').classList.remove('cosm-is-off');
     }
   }
@@ -631,10 +647,53 @@ function updateProgModeVisibility() {
   $('cFreeModeCard').classList.toggle('hidden', !isFree);
 }
 
+function formatOneInPct(val, offLabel) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return offLabel;
+  const pct = 100 / n;
+  if (pct >= 10) return pct.toFixed(pct % 1 === 0 ? 0 : 1) + '%';
+  if (pct >= 1) return pct.toFixed(1) + '%';
+  if (pct >= 0.05) return pct.toFixed(2) + '%';
+  if (pct >= 0.001) return pct.toFixed(3) + '%';
+  return '<0.001%';
+}
+
+function updateFpbChancePcts() {
+  const ct = COSM_T();
+  const pairs = [
+    ['cFpbBoss', 'pctCFpbBoss'],
+    ['cFpbRare', 'pctCFpbRare'],
+    ['cFpbBox', 'pctCFpbBox']
+  ];
+  for (const [inpId, pctId] of pairs) {
+    const inp = $(inpId);
+    const out = $(pctId);
+    if (!inp || !out) continue;
+    const n = inp.valueAsNumber;
+    out.textContent = formatOneInPct(n, ct.chanceOff);
+    out.classList.toggle('is-off', !Number.isFinite(n) || n <= 0);
+  }
+}
+
 function renderCosmChancesTable() {
   if (!cosmConfig) return;
   const ct = COSM_T();
   const d = cosmConfig.drops || {};
+  const renderField = (rowKey, field, shortLbl, fullLbl, val) => {
+    const pct = formatOneInPct(val, ct.chanceOff);
+    const offCls = !Number.isFinite(Number(val)) || Number(val) <= 0 ? ' is-off' : '';
+    return `
+      <label class="cosm-chance-field">
+        <span class="cosm-chance-col-hdr">
+          <span>${esc(shortLbl)}</span>
+          <span class="cosm-live-pct${offCls}" data-cdrop-pct="${field}">${esc(pct)}</span>
+        </span>
+        <span class="cosm-chance-input-wrap">
+          <span class="cosm-one-in-pfx">${esc(ct.chanceOneInPrefix)}</span>
+          <input type="number" class="input-sm cosm-chance-num" min="0" max="1000000" data-cdrop="${field}" value="${val}" aria-label="${esc(ct[rowKey] + ' — ' + fullLbl)}">
+        </span>
+      </label>`;
+  };
   $('cChancesBody').innerHTML = CHANCE_ROWS.map(r => {
     const tVal = d[r.tField] ?? 0;
     const bVal = d[r.bField] ?? 0;
@@ -645,14 +704,8 @@ function renderCosmChancesTable() {
           <strong class="cosm-chance-name">${esc(ct[r.key])}</strong>
         </div>
         <div class="cosm-chance-inputs">
-          <label class="cosm-chance-field">
-            <span>${esc(ct.chanceTargetShort)}</span>
-            <input type="number" class="input-sm cosm-chance-num" min="0" max="1000000" data-cdrop="${r.tField}" value="${tVal}" aria-label="${esc(ct[r.key] + ' — ' + ct.thTargetOneIn)}">
-          </label>
-          <label class="cosm-chance-field">
-            <span>${esc(ct.chanceBoxShort)}</span>
-            <input type="number" class="input-sm cosm-chance-num" min="0" max="1000000" data-cdrop="${r.bField}" value="${bVal}" aria-label="${esc(ct[r.key] + ' — ' + ct.thBoxOneIn)}">
-          </label>
+          ${renderField(r.key, r.tField, ct.chanceTargetShort, ct.thTargetOneIn, tVal)}
+          ${renderField(r.key, r.bField, ct.chanceBoxShort, ct.thBoxOneIn, bVal)}
         </div>
       </div>`;
   }).join('');
@@ -1066,6 +1119,18 @@ function wireCosmeticsEvents() {
   if ($('cColPetTier')) $('cColPetTier').onchange = loadAccountCollection;
   $('cTiersBody')?.addEventListener('input', e => {
     if (e.target.matches('[data-tfield="minPetValue"]')) renderPetTierDistribution();
+  });
+  $('cChancesBody')?.addEventListener('input', e => {
+    if (!e.target.matches('[data-cdrop]')) return;
+    const field = e.target.dataset.cdrop;
+    const out = document.querySelector(`#cChancesBody [data-cdrop-pct="${CSS.escape(field)}"]`);
+    if (!out) return;
+    const n = e.target.valueAsNumber;
+    out.textContent = formatOneInPct(n, COSM_T().chanceOff);
+    out.classList.toggle('is-off', !Number.isFinite(n) || n <= 0);
+  });
+  ['cFpbBoss', 'cFpbRare', 'cFpbBox'].forEach(id => {
+    $(id)?.addEventListener('input', updateFpbChancePcts);
   });
   $('cColSearch').oninput = () => {
     clearCollection();

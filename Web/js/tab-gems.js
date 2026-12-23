@@ -8,6 +8,9 @@ let filterColour = 'all';
 let filterCat = 'all';
 const gemRequest = latestRequest();
 const gemPreview = latestRequest();
+const gemStatAcReq = latestRequest();
+let gemStatAcItems = [];
+let gemStatAcIdx = -1;
 
 function lockGemEditor(locked) {
   $('gemEditor').inert = locked;
@@ -37,6 +40,22 @@ function applyLangGems() {
   $('gemSearch').placeholder = t.searchPh;
   $('lblOnlyModified').textContent = t.onlyMod;
   renderEditorEmpty($('gemEmpty'), 'gem', t.chooseGem, t.empty);
+  $('lblGemCoreSec').textContent = t.gemCoreSec;
+  $('lblGemQualitySec').textContent = t.gemQualitySec;
+  $('lblGemQualityHint').textContent = t.gemQualityHint;
+  $('lblQualEffectPct').textContent = t.gemQualEffectPct;
+  $('hlpQualEffectPct').textContent = t.hlpGemQualEffectPct;
+  $('lblCostMult').textContent = t.gemCostMult;
+  $('hlpCostMult').textContent = t.hlpGemCostMult;
+  $('lblManaCostPct').textContent = t.gemManaCostPct;
+  $('hlpManaCostPct').textContent = t.hlpGemManaCostPct;
+  $('lblCooldown').textContent = t.gemCooldown;
+  $('hlpCooldown').textContent = t.hlpGemCooldown;
+  $('fCooldownSpeedPct').placeholder = t.gemCooldownSpdPh;
+  $('lblCastCrit').textContent = t.gemCastCrit;
+  $('hlpCastCrit').textContent = t.hlpGemCastCrit;
+  $('fBaseCritPct').placeholder = t.gemCritPh;
+  $('lblGemSupportMods').textContent = t.gemSupportModsTitle;
   $('lblDmgPct').textContent = t.dmgPct; $('hlpDmgPct').textContent = t.hlpDmgPct;
   $('lblDmgPerLvl').textContent = t.dmgPerLvl; $('hlpDmgPerLvl').textContent = t.hlpDmgPerLvl;
   $('lblSpeedPct').textContent = t.speedPct; $('hlpSpeedPct').textContent = t.hlpSpeedPct;
@@ -74,8 +93,11 @@ function applyLangGems() {
   renderGemList();
   if (currentGemDetail) {
     renderGemHeading(currentGemDetail);
+    renderGemCoreInfo(currentGemDetail);
+    renderGemQuality(currentGemDetail);
+    renderSupportQuickMods(currentGemDetail);
+    renderExactStats(currentGemDetail.baseStats || {}, currentGemDetail.statItems || []);
     renderPreview(currentGemDetail.preview || []);
-    $('exactStatsBody').querySelectorAll('[data-clr]').forEach(btn => btn.title = t.clearStatTitle);
   }
   if (awkData) $('awkBody').querySelectorAll('tr').forEach((row, i) => {
     const g = awkData.gems[i];
@@ -102,6 +124,17 @@ function renderFilterPills() {
 function gemTagLabel(value) { return T().gemTag[value] || value; }
 function hasGemName(gem) { return Boolean(gem.name?.trim() && !/^[.\s…]+$/.test(gem.name)); }
 function gemDisplayName(gem) { return hasGemName(gem) ? gem.name : gem.effectId; }
+
+function humanizeGemStatFallback(key) {
+  return String(key || '')
+    .replace(/_?\+%_final$/, ' (more)')
+    .replace(/_?\+%$/, ' (%)')
+    .replace(/_?-%$/, ' (reduced %)')
+    .replace(/_?%$/, ' (%)')
+    .replace(/_/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 function renderTagSelect() {
   const sel = $('tagFilter');
@@ -172,6 +205,7 @@ async function selectGem(effectId, force = false) {
     if (selectedId === effectId || $('btnApply').disabled) return;
     gemEdits.park(selectedId, { detail: currentGemDetail, stats: currentStatOverrides });
   }
+  closeGemStatSuggest();
   const current = gemRequest.begin();
   gemPreview.cancel();
   selectedId = effectId;
@@ -208,7 +242,11 @@ function updateGemFieldHighlights() {
   const editor = $('gemEditor');
   if (!editor) return;
   editor.querySelectorAll('.grid-2 .field').forEach(field => {
-    const hasChange = [...field.querySelectorAll('input[type="number"]')].some(inp => inp.valueAsNumber !== 0);
+    const hasChange = [...field.querySelectorAll('input[type="number"]')].some(inp => {
+      if (inp.id === 'fCostMult' || inp.id === 'fCooldownMs' || inp.id === 'fCastTimeMs')
+        return inp.value.trim() !== '';
+      return inp.value !== '' && inp.valueAsNumber !== 0;
+    });
     field.classList.toggle('is-modified', hasChange);
   });
 }
@@ -217,16 +255,169 @@ function renderGemHeading(d) {
   const t = T();
   $('gemEmpty').classList.add('hidden');
   $('gemEditor').classList.remove('hidden');
+  const iconEl = $('edGemIcon');
+  if (iconEl) iconEl.innerHTML = bsIco(d.gem.iconArt, 'gem', 'bs-ico-gem md');
   $('edName').textContent = gemDisplayName(d.gem);
   $('edMeta').textContent = `${d.gem.effectId} · ${t.maxLvl} ${d.gem.maxLevel} · ${(d.gem.tags || []).map(gemTagLabel).join(', ')}`;
   const isMod = allGems.find(x => x.effectId === d.gem.effectId)?.modified;
   $('edStatus').textContent = isMod ? t.modified : t.vanilla;
   $('edStatus').className = 'badge ' + (isMod ? 'ok' : '');
+  const insp = $('lblGemInspectBadge');
+  if (insp) insp.textContent = t.gemInspectLvl(d.inspectLevel || d.gem.maxLevel || 20);
+}
+
+function renderGemCoreInfo(d) {
+  const t = T();
+  const p = d.parameters || {};
+  const isRu = lang === 'ru';
+
+  const notesEl = $('gemCoreNotes');
+  const notes = d.notes || [];
+  if (notesEl) {
+    if (notes.length > 0) {
+      notesEl.classList.remove('hidden');
+      notesEl.innerHTML = notes.map(n => `<div class="gem-note-item">${esc(isRu ? n.ru : n.en)}</div>`).join('');
+    } else {
+      notesEl.classList.add('hidden');
+      notesEl.innerHTML = '';
+    }
+  }
+
+  const chips = [];
+  if (d.gem.isSupport && p.costMultiplier != null)
+    chips.push([t.gemSpecCostMult, `${p.costMultiplier}%`]);
+  if (p.manaFlat > 0 || p.manaPercent > 0)
+    chips.push([t.gemSpecMana, p.manaPercent > 0 ? `${p.manaPercent}%` : `${p.manaFlat}`]);
+  if (p.lifeFlat > 0 || p.lifePercent > 0)
+    chips.push([t.gemSpecLife, p.lifePercent > 0 ? `${p.lifePercent}%` : `${p.lifeFlat}`]);
+  if (p.esCost > 0) chips.push([t.gemSpecEs, `${p.esCost}`]);
+  if (p.rageCost > 0) chips.push([t.gemSpecRage, `${p.rageCost}`]);
+  if (p.reservationManaPct > 0 || p.reservationManaFlat > 0)
+    chips.push([t.gemSpecReserve, p.reservationManaPct > 0 ? `${p.reservationManaPct}%` : `${p.reservationManaFlat}`]);
+  else if (p.reservationLifePct > 0 || p.reservationLifeFlat > 0)
+    chips.push([t.gemSpecReserve, p.reservationLifePct > 0 ? `${p.reservationLifePct}% HP` : `${p.reservationLifeFlat} HP`]);
+  if (p.cooldownMs > 0)
+    chips.push([t.gemSpecCooldown, `${p.cooldownMs} ${isRu ? 'мс' : 'ms'}${p.cooldownUses > 1 ? ` (${p.cooldownUses}×)` : ''}`]);
+  if (p.castTimeMs > 0 && !d.gem.isSupport)
+    chips.push([t.gemSpecCast, `${(p.castTimeMs / 1000).toFixed(2)} ${isRu ? 'с' : 's'} (${p.castTimeMs} ${isRu ? 'мс' : 'ms'})`]);
+  if (p.spellCritPct != null) chips.push([t.gemSpecCrit, `${p.spellCritPct}%`]);
+  else if (p.attackCritPct != null) chips.push([t.gemSpecCrit, `${p.attackCritPct}%`]);
+  if (p.damageEffectivenessPct != null) chips.push([t.gemSpecDmgEff, `${p.damageEffectivenessPct}%`]);
+  if (p.baseMultiplierPct != null) chips.push([t.gemSpecBaseMult, `${p.baseMultiplierPct}%`]);
+  if (p.attackSpeedMultiplierPct != null) chips.push([t.gemSpecAtkSpd, `${p.attackSpeedMultiplierPct}%`]);
+
+  const strip = $('gemBaseSpecs');
+  if (strip) {
+    strip.innerHTML = chips.map(([lbl, val]) =>
+      `<div class="gem-spec-chip"><span class="gem-spec-lbl">${esc(lbl)}</span><strong class="gem-spec-val">${esc(val)}</strong></div>`
+    ).join('');
+    strip.classList.toggle('hidden', chips.length === 0);
+  }
+
+  // Contextualize optional numeric inputs
+  const costField = $('fldCostMult');
+  if (costField) costField.classList.toggle('hidden', !d.gem.isSupport);
+  $('fCostMult').placeholder = p.costMultiplier != null ? `${p.costMultiplier}%` : '100%';
+
+  const cdMsInp = $('fCooldownMs');
+  const hasNativeCd = (p.cooldownMs || 0) > 0;
+  cdMsInp.disabled = !hasNativeCd || p.cooldownHookAvailable === false;
+  cdMsInp.placeholder = hasNativeCd ? `${p.cooldownMs} ${isRu ? 'мс' : 'ms'}` : t.gemCooldownMsPh;
+
+  const castInp = $('fCastTimeMs');
+  const hasCast = !d.gem.isSupport && (p.castTimeMs || 0) > 0;
+  castInp.disabled = !hasCast;
+  castInp.placeholder = hasCast ? `${p.castTimeMs} ${isRu ? 'мс' : 'ms'}` : t.gemCastMsPh;
+}
+
+function renderGemQuality(d) {
+  const t = T();
+  const host = $('gemQualityList');
+  if (!host) return;
+  const qList = d.qualityStats || [];
+  if (qList.length === 0) {
+    host.innerHTML = `<div class="gem-qual-empty">${esc(t.gemQualityNone)}</div>`;
+    return;
+  }
+  const scalePct = Number($('fQualEffectPct')?.valueAsNumber || 0);
+  const factor = Math.max(0, (100 + (Number.isFinite(scalePct) ? scalePct : 0)) / 100);
+  const isRu = lang === 'ru';
+  host.innerHTML = qList.map(q => {
+    const label = isRu ? q.labelRu : q.labelEn;
+    const per1 = q.at1 >= 0 ? `+${q.at1}` : String(q.at1);
+    const val20 = isRu ? q.value20Ru : q.value20En;
+    const scaled20 = Math.trunc((q.permille * 20 * factor) / 1000);
+    const showScaled = Math.abs(scalePct) > 1e-6 && scaled20 !== q.at20;
+    const scaledTxt = scaled20 >= 0 ? `+${scaled20}` : String(scaled20);
+    return `<div class="gem-qual-row" title="${esc(q.key)}">
+      <div class="gem-qual-main">
+        <span class="gem-qual-lbl">${esc(label)}</span>
+        <span class="gem-stat-raw">${esc(q.key)}</span>
+      </div>
+      <div class="gem-qual-vals">
+        <span class="gem-qual-pill">${esc(t.gemQualityPer1)}: <strong>${esc(per1)}</strong></span>
+        <span class="gem-qual-pill">${esc(t.gemQualityAt20)}: <strong>${esc(val20)}</strong></span>
+        ${showScaled ? `<span class="gem-qual-pill is-scaled">${esc(t.gemQualityScaled)}: <strong>${esc(scaledTxt)}</strong></span>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function renderSupportQuickMods(d) {
+  const box = $('gemSupportModsBox');
+  const host = $('gemSupportModsList');
+  if (!box || !host) return;
+  const items = (d.statItems || []).filter(x => x.isSupportHighlight);
+  if (items.length === 0) {
+    box.classList.add('hidden');
+    host.innerHTML = '';
+    return;
+  }
+  box.classList.remove('hidden');
+  const isRu = lang === 'ru';
+  host.innerHTML = items.map(item => {
+    const k = item.key;
+    const label = isRu ? item.labelRu : item.labelEn;
+    const bv = item.baseValue ?? '—';
+    const hasOv = k in currentStatOverrides;
+    const ovVal = hasOv ? currentStatOverrides[k] : '';
+    return `<div class="gem-sup-mod-row ${hasOv ? 'is-modified' : ''}">
+      <div class="gem-sup-mod-info">
+        <span class="gem-sup-mod-lbl">${esc(label)}</span>
+        <span class="gem-stat-raw">${esc(k)}</span>
+      </div>
+      <div class="gem-sup-mod-ctrl">
+        <span class="gem-sup-base">${esc(isRu ? item.baseFormattedRu : item.baseFormattedEn)}</span>
+        <input type="number" min="-2147483648" max="2147483647" step="1" class="input-sm" data-quick-stat="${esc(k)}" value="${ovVal}" placeholder="${bv}">
+      </div>
+    </div>`;
+  }).join('');
+
+  host.querySelectorAll('input[data-quick-stat]').forEach(inp => {
+    inp.oninput = () => {
+      const k = inp.dataset.quickStat;
+      if (inp.value === '' && !inp.validity.badInput) {
+        delete currentStatOverrides[k];
+      } else {
+        currentStatOverrides[k] = inp.valueAsNumber;
+      }
+      inp.closest('.gem-sup-mod-row')?.classList.toggle('is-modified', k in currentStatOverrides);
+      renderExactStats(currentGemDetail?.baseStats || {}, currentGemDetail?.statItems || []);
+      schedulePreview();
+    };
+  });
 }
 
 function renderGemEditor(d) {
   renderGemHeading(d);
-  const ov = d.override;
+  const ov = d.override || {};
+  $('fCostMult').value = ov.costMultiplierPct != null ? ov.costMultiplierPct : '';
+  $('fManaCostPct').value = ov.manaCostPct ?? 0;
+  $('fCooldownMs').value = ov.cooldownMs != null ? ov.cooldownMs : '';
+  $('fCooldownSpeedPct').value = ov.cooldownSpeedPct ?? 0;
+  $('fCastTimeMs').value = ov.castTimeMs != null ? ov.castTimeMs : '';
+  $('fBaseCritPct').value = ov.baseCritBonusPct ?? 0;
+  $('fQualEffectPct').value = ov.qualityEffectPct ?? 0;
   $('fDmgPct').value = ov.damagePct ?? 0;
   $('fDmgPerLvl').value = ov.damagePerLevelPct ?? 0;
   $('fSpeedPct').value = ov.speedPct ?? 0;
@@ -236,30 +427,45 @@ function renderGemEditor(d) {
   $('fBonusLvl').value = ov.bonusLevel ?? 0;
   $('fBonusQual').value = ov.bonusQuality ?? 0;
 
+  renderGemCoreInfo(d);
+  renderGemQuality(d);
+  renderSupportQuickMods(d);
   updateGemFieldHighlights();
-  renderExactStats(d.baseStats || {});
+  renderExactStats(d.baseStats || {}, d.statItems || []);
   renderPreview(d.preview || []);
 }
 
-function renderExactStats(baseStats) {
+function renderExactStats(baseStats, statItems = []) {
   const t = T();
+  const isRu = lang === 'ru';
+  const metaByKey = new Map((statItems || []).map(x => [x.key, x]));
   const keys = [...new Set([...Object.keys(baseStats), ...Object.keys(currentStatOverrides)])].sort();
   $('exactStatsBody').innerHTML = keys.map(k => {
+    const meta = metaByKey.get(k);
+    const label = meta ? (isRu ? meta.labelRu : meta.labelEn) : humanizeGemStatFallback(k);
     const bv = k in baseStats ? baseStats[k] : '—';
+    const basePretty = meta ? (isRu ? meta.baseFormattedRu : meta.baseFormattedEn) : bv;
+    const caveat = meta ? (isRu ? meta.caveatRu : meta.caveatEn) : '';
     const hasOv = k in currentStatOverrides;
     const ovVal = hasOv ? currentStatOverrides[k] : '';
     return `<tr class="${hasOv ? 'gems-stat-mod' : ''}">
-      <td class="stat-key">${esc(k)}</td>
-      <td>${bv}</td>
-      <td><input type="number" min="-2147483648" max="2147483647" step="1" class="input-sm" style="width:100px" data-stat="${esc(k)}" value="${ovVal}" placeholder="${bv}"></td>
-      <td class="gems-stat-act">${hasOv ? `<button class="btn sm danger" data-clr="${esc(k)}" title="${esc(t.clearStatTitle)}">×</button>` : ''}</td>
+      <td>
+        <div class="gem-stat-cell">
+          <span class="gem-stat-human">${esc(label)}${caveat ? ` <span class="hint-icon" title="${esc(caveat)}">i</span>` : ''}</span>
+          <span class="gem-stat-raw">${esc(k)}</span>
+        </div>
+      </td>
+      <td class="gem-stat-base-col" title="${esc(String(bv))}">${esc(String(basePretty))}</td>
+      <td><input type="number" min="-2147483648" max="2147483647" step="1" class="input-sm" style="width:104px" data-stat="${esc(k)}" value="${ovVal}" placeholder="${bv}"></td>
+      <td class="gems-stat-act">${hasOv ? `<button type="button" class="btn sm danger" data-clr="${esc(k)}" title="${esc(t.clearStatTitle)}">×</button>` : ''}</td>
     </tr>`;
   }).join('');
 
   const bindClear = (btn) => {
     btn.onclick = () => {
       delete currentStatOverrides[btn.dataset.clr];
-      renderExactStats(baseStats);
+      renderExactStats(baseStats, currentGemDetail?.statItems || []);
+      renderSupportQuickMods(currentGemDetail || {});
       schedulePreview();
     };
   };
@@ -278,6 +484,7 @@ function renderExactStats(baseStats) {
         if (tr) tr.classList.add('gems-stat-mod');
         if (actCell && !actCell.querySelector('button[data-clr]')) {
           const btn = document.createElement('button');
+          btn.type = 'button';
           btn.className = 'btn sm danger';
           btn.dataset.clr = k;
           btn.title = T().clearStatTitle;
@@ -286,16 +493,35 @@ function renderExactStats(baseStats) {
           actCell.appendChild(btn);
         }
       }
+      const quickInp = $('gemSupportModsList')?.querySelector(`input[data-quick-stat="${CSS.escape(k)}"]`);
+      if (quickInp) {
+        quickInp.value = k in currentStatOverrides ? currentStatOverrides[k] : '';
+        quickInp.closest('.gem-sup-mod-row')?.classList.toggle('is-modified', k in currentStatOverrides);
+      }
       schedulePreview();
     };
   });
   $('exactStatsBody').querySelectorAll('button[data-clr]').forEach(bindClear);
 }
 
+function parseOptionalInt(id) {
+  const el = $(id);
+  if (!el || el.disabled || el.value.trim() === '') return null;
+  return Number.isFinite(el.valueAsNumber) ? Math.round(el.valueAsNumber) : null;
+}
+
 function collectOverride(report = true) {
   const fields = $('gemEditor').querySelectorAll('input[type="number"]:not(#customStatVal)');
-  if (!validNumbers(fields, report, el => el.hasAttribute('data-stat'))) return null;
+  const optionalIds = new Set(['fCostMult', 'fCooldownMs', 'fCastTimeMs']);
+  if (!validNumbers(fields, report, el => el.hasAttribute('data-stat') || el.hasAttribute('data-quick-stat') || optionalIds.has(el.id))) return null;
   return {
+    costMultiplierPct: parseOptionalInt('fCostMult'),
+    manaCostPct: $('fManaCostPct').valueAsNumber,
+    cooldownMs: parseOptionalInt('fCooldownMs'),
+    cooldownSpeedPct: $('fCooldownSpeedPct').valueAsNumber,
+    castTimeMs: parseOptionalInt('fCastTimeMs'),
+    baseCritBonusPct: $('fBaseCritPct').valueAsNumber,
+    qualityEffectPct: $('fQualEffectPct').valueAsNumber,
     damagePct: $('fDmgPct').valueAsNumber,
     damagePerLevelPct: $('fDmgPerLvl').valueAsNumber,
     speedPct: $('fSpeedPct').valueAsNumber,
@@ -321,6 +547,7 @@ function schedulePreview() {
     }, current);
     if (current() && res.ok && currentGemDetail?.gem.effectId === effectId) {
       currentGemDetail.preview = res.data.preview || [];
+      if (Array.isArray(res.data.statItems)) currentGemDetail.statItems = res.data.statItems;
       renderPreview(currentGemDetail.preview);
     }
   }, 150);
@@ -328,14 +555,101 @@ function schedulePreview() {
 
 function renderPreview(preview) {
   const t = T();
+  const isRu = lang === 'ru';
   $('previewGrid').innerHTML = preview.map(p => {
-    const rows = (p.changed || []).map(c =>
-      `<div class="gems-preview-row">
-        <span class="stat-key">${esc(c.stat)}</span>
-        <span><span class="delta-before">${c.before ?? '—'}</span> → <span class="delta-after">${c.after ?? '—'}</span></span>
-      </div>`).join('');
-    return `<div class="preview-box"><h4>${t.lvl} ${p.level}</h4>${rows || `<div style="font-size:12px;color:var(--muted)">${t.noChanges}</div>`}</div>`;
+    const rows = (p.changed || []).map(c => {
+      const label = (isRu ? c.labelRu : c.labelEn) || humanizeGemStatFallback(c.stat);
+      const beforeTxt = (isRu ? c.beforeTextRu : c.beforeTextEn) ?? (c.before ?? '—');
+      const afterTxt = (isRu ? c.afterTextRu : c.afterTextEn) ?? (c.after ?? '—');
+      const toneCls = c.kind === 'buff' ? 'is-buff' : c.kind === 'nerf' ? 'is-nerf' : '';
+      return `<div class="gems-preview-row" title="${esc(c.stat)}">
+        <span class="gem-prev-lbl">
+          <span class="gem-prev-name">${esc(label)}</span>
+          <span class="gem-stat-raw">${esc(c.stat)}</span>
+        </span>
+        <span class="gem-prev-vals ${toneCls}"><span class="delta-before">${esc(String(beforeTxt))}</span> → <span class="delta-after">${esc(String(afterTxt))}</span></span>
+      </div>`;
+    }).join('');
+    return `<div class="preview-box"><h4>${t.lvl} ${p.level}</h4>${rows || `<div class="gem-prev-none">${t.noChanges}</div>`}</div>`;
   }).join('');
+}
+
+// ===== Gem Stat Autocomplete =====
+function closeGemStatSuggest() {
+  const box = $('gemStatSuggest');
+  const inp = $('customStatKey');
+  if (box) box.classList.add('hidden');
+  if (inp) inp.setAttribute('aria-expanded', 'false');
+  gemStatAcIdx = -1;
+}
+
+function renderGemStatSuggest(items) {
+  const box = $('gemStatSuggest');
+  const inp = $('customStatKey');
+  if (!box || !inp) return;
+  gemStatAcItems = items || [];
+  gemStatAcIdx = gemStatAcItems.length > 0 ? 0 : -1;
+  const t = T();
+  const isRu = lang === 'ru';
+  if (gemStatAcItems.length === 0) {
+    box.innerHTML = `<div class="gem-ac-empty">${esc(t.gemStatAcEmpty)}</div>`;
+  } else {
+    box.innerHTML = gemStatAcItems.map((item, i) => {
+      const label = isRu ? item.labelRu : item.labelEn;
+      return `<button type="button" class="gem-ac-item ${i === gemStatAcIdx ? 'is-active' : ''}" role="option" aria-selected="${i === gemStatAcIdx}" data-ac-idx="${i}">
+        <span class="gem-ac-top">
+          <span class="gem-ac-lbl">${esc(label)}</span>
+          <span class="gem-ac-badges">
+            ${item.unitHint ? `<span class="gem-ac-unit">${esc(item.unitHint)}</span>` : ''}
+            ${item.isGemStat ? `<span class="gem-ac-gem">${esc(t.gemStatAcGemTag)}</span>` : ''}
+          </span>
+        </span>
+        <span class="gem-ac-key">${esc(item.key)}</span>
+      </button>`;
+    }).join('');
+    box.querySelectorAll('.gem-ac-item').forEach(btn => {
+      btn.onmousedown = e => {
+        e.preventDefault();
+        pickGemStatSuggest(Number(btn.dataset.acIdx));
+      };
+    });
+  }
+  box.classList.remove('hidden');
+  inp.setAttribute('aria-expanded', 'true');
+}
+
+function pickGemStatSuggest(index) {
+  const item = gemStatAcItems[index];
+  if (!item) return;
+  $('customStatKey').value = item.key;
+  closeGemStatSuggest();
+  $('customStatVal').focus();
+  $('customStatVal').select();
+}
+
+function moveGemStatSuggest(delta) {
+  if (!gemStatAcItems.length) return;
+  gemStatAcIdx = (gemStatAcIdx + delta + gemStatAcItems.length) % gemStatAcItems.length;
+  const box = $('gemStatSuggest');
+  if (!box) return;
+  box.querySelectorAll('.gem-ac-item').forEach((el, i) => {
+    const active = i === gemStatAcIdx;
+    el.classList.toggle('is-active', active);
+    el.setAttribute('aria-selected', String(active));
+    if (active) el.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function queryGemStatSuggest(immediate = false) {
+  const q = $('customStatKey').value.trim();
+  const run = async () => {
+    const current = gemStatAcReq.begin();
+    const res = await apiRequest(`/api/gems/stats/search?q=${encodeURIComponent(q)}&lang=${encodeURIComponent(lang)}&limit=25`, undefined, current);
+    if (!current() || !res.ok) return;
+    renderGemStatSuggest(res.data.stats || []);
+  };
+  if (immediate) run();
+  else gemStatAcReq.schedule(run, 100);
 }
 
 async function loadGems() {
@@ -446,6 +760,7 @@ async function saveGem(reset) {
     }
     currentGemDetail.override = data.override;
     currentGemDetail.preview = data.preview || [];
+    if (Array.isArray(data.statItems)) currentGemDetail.statItems = data.statItems;
     currentStatOverrides = { ...(data.override.statOverrides || {}) };
     renderGemEditor(currentGemDetail);
     studioNav.baseline('gems');
@@ -518,8 +833,36 @@ function wireGemsEvents() {
   $('tagFilter').onchange = renderGemList;
   $('onlyModified').onchange = renderGemList;
 
-  ['fDmgPct','fDmgPerLvl','fSpeedPct','fFlatRadius','fAoePct','fEffectPct','fBonusLvl','fBonusQual']
-    .forEach(id => $(id).oninput = () => { updateGemFieldHighlights(); schedulePreview(); });
+  ['fCostMult','fManaCostPct','fCooldownMs','fCooldownSpeedPct','fCastTimeMs','fBaseCritPct',
+   'fQualEffectPct','fDmgPct','fDmgPerLvl','fSpeedPct','fFlatRadius','fAoePct','fEffectPct','fBonusLvl','fBonusQual']
+    .forEach(id => $(id).oninput = () => {
+      updateGemFieldHighlights();
+      if (id === 'fQualEffectPct' && currentGemDetail) renderGemQuality(currentGemDetail);
+      schedulePreview();
+    });
+
+  const keyInp = $('customStatKey');
+  keyInp.onfocus = () => queryGemStatSuggest(true);
+  keyInp.oninput = () => queryGemStatSuggest(false);
+  keyInp.onkeydown = e => {
+    const box = $('gemStatSuggest');
+    const isOpen = box && !box.classList.contains('hidden');
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isOpen) queryGemStatSuggest(true);
+      else moveGemStatSuggest(1);
+    } else if (e.key === 'ArrowUp' && isOpen) {
+      e.preventDefault();
+      moveGemStatSuggest(-1);
+    } else if (e.key === 'Enter' && isOpen && gemStatAcIdx >= 0 && gemStatAcItems[gemStatAcIdx]) {
+      e.preventDefault();
+      pickGemStatSuggest(gemStatAcIdx);
+    } else if (e.key === 'Escape' && isOpen) {
+      e.preventDefault();
+      closeGemStatSuggest();
+    }
+  };
+  keyInp.onblur = () => setTimeout(closeGemStatSuggest, 120);
 
   $('btnAddStat').onclick = () => {
     const k = $('customStatKey').value.trim();
@@ -527,7 +870,9 @@ function wireGemsEvents() {
     const v = $('customStatVal').valueAsNumber;
     currentStatOverrides[k] = v;
     $('customStatKey').value = '';
-    renderExactStats(currentGemDetail?.baseStats || {});
+    closeGemStatSuggest();
+    renderExactStats(currentGemDetail?.baseStats || {}, currentGemDetail?.statItems || []);
+    renderSupportQuickMods(currentGemDetail || {});
     schedulePreview();
   };
 

@@ -10,7 +10,7 @@ namespace BalanceStudio;
 /// </summary>
 public sealed class SystemSettingsCoordinator : IDisposable
 {
-    static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign"];
+    static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign", "loot"];
 
     sealed record LayerContribution(
         Dictionary<string, double> Overrides,
@@ -174,6 +174,11 @@ public sealed class SystemSettingsCoordinator : IDisposable
             next["campaign_chest_density_multiplier"] = Math.Clamp(cd, 0.0, 100.0);
         if (touched.Contains("drop_campaign_map_chance_multiplier") && next.TryGetValue("drop_campaign_map_chance_multiplier", out double cm))
             next["drop_campaign_map_chance_multiplier"] = Math.Clamp(cm, 0.0, 100.0);
+        foreach (string key in touched)
+        {
+            if (key.StartsWith("drop_multiplier_", StringComparison.OrdinalIgnoreCase) && next.TryGetValue(key, out double dm))
+                next[key] = Math.Clamp(dm, 0.0, 100.0);
+        }
 
         const string minKey = "delve_reward_min_items", maxKey = "delve_reward_max_items";
         if ((touched.Contains(minKey) || touched.Contains(maxKey))

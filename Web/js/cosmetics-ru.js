@@ -56,6 +56,7 @@ const COSM_CATALOG_RU = {
   },
   srcLabelMap: {
     'Always owned': 'Всегда открыто',
+    'In-game discovery': 'Находка в игре',
     'Random / Box': 'Случайный дроп / ларец'
   },
   itemKindMap: {

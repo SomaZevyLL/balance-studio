@@ -1,3 +1,4 @@
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
@@ -24,6 +25,31 @@ public sealed record GemDescriptor(
 
 public sealed record AwakenedHint(string Ru, string En);
 
+public sealed record GemQualityStat(uint StatKey, string StatId, int Permille);
+
+public sealed record GemParametersSnapshot(
+    int Level,
+    int? CostMultiplier,
+    int ManaFlat,
+    int ManaPercent,
+    int LifeFlat,
+    int LifePercent,
+    int EsCost,
+    int RageCost,
+    int ReservationManaFlat,
+    double ReservationManaPct,
+    int ReservationLifeFlat,
+    double ReservationLifePct,
+    int CooldownMs,
+    int CooldownUses,
+    int CastTimeMs,
+    double? SpellCritPct,
+    double? AttackCritPct,
+    double? DamageEffectivenessPct,
+    double? BaseMultiplierPct,
+    int? AttackSpeedMultiplierPct,
+    bool CooldownHookAvailable);
+
 public sealed class GemCatalogBridge
 {
     static readonly Dictionary<string, AwakenedHint> KnownAwakenedHints = new(StringComparer.OrdinalIgnoreCase)
@@ -45,18 +71,207 @@ public sealed class GemCatalogBridge
     readonly List<GemDescriptor> _all = [];
     readonly Dictionary<string, GemDescriptor> _byEffectId = new(StringComparer.OrdinalIgnoreCase);
     readonly List<GemDescriptor> _awakened = [];
+    readonly Dictionary<int, GemQualityStat[]> _qualityStats = new();
+    readonly Dictionary<int, (int Level, int CostMultiplier)[]> _costMultipliersByEffect = new();
+    readonly Dictionary<int, int> _secondaryByPrimaryRow = new();
+    readonly Dictionary<string, string> _primaryBySecondaryEffectId = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, string> _secondaryEffectIdByPrimary = new(StringComparer.OrdinalIgnoreCase);
 
     public GemCatalogBridge()
     {
         Build();
+        LoadAuxiliaryTables();
     }
 
     public IReadOnlyList<GemDescriptor> All => _all;
     public IReadOnlyList<GemDescriptor> Awakened => _awakened;
     public GemDescriptor? ByEffectId(string effectId) => _byEffectId.GetValueOrDefault(effectId);
 
+    public int? SecondaryEffectRow(int primaryEffectRow) =>
+        _secondaryByPrimaryRow.TryGetValue(primaryEffectRow, out int sec) ? sec : null;
+
+    public string? SecondaryEffectId(string primaryEffectId) =>
+        _secondaryEffectIdByPrimary.TryGetValue(primaryEffectId, out var sec) ? sec : null;
+
+    public string? PrimaryEffectIdForSecondary(string secondaryEffectId) =>
+        _primaryBySecondaryEffectId.TryGetValue(secondaryEffectId, out var pri) ? pri : null;
+
+    public IReadOnlyList<GemQualityStat> QualityStatsFor(int effectRow)
+    {
+        var primary = _qualityStats.TryGetValue(effectRow, out var list) ? list : [];
+        if (_secondaryByPrimaryRow.TryGetValue(effectRow, out int secRow)
+            && _qualityStats.TryGetValue(secRow, out var secList) && secList.Length > 0)
+        {
+            if (primary.Length == 0) return secList;
+            var merged = new List<GemQualityStat>(primary.Length + secList.Length);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var q in primary)
+                if (seen.Add(q.StatId)) merged.Add(q);
+            foreach (var q in secList)
+                if (seen.Add(q.StatId)) merged.Add(q);
+            return merged;
+        }
+        return primary;
+    }
+
+    public IReadOnlyList<GemQualityStat> DirectQualityStatsFor(int effectRow) =>
+        _qualityStats.TryGetValue(effectRow, out var list) ? list : [];
+
+    public int? SupportCostMultiplier(int effectRow, int level)
+    {
+        if (!_costMultipliersByEffect.TryGetValue(effectRow, out var rows) || rows.Length == 0) return null;
+        int bestIdx = 0;
+        int bestDiff = Math.Abs(rows[0].Level - level);
+        for (int i = 1; i < rows.Length; i++)
+        {
+            if (rows[i].Level == level) return rows[i].CostMultiplier;
+            int diff = Math.Abs(rows[i].Level - level);
+            if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
+        }
+        return rows[bestIdx].CostMultiplier;
+    }
+
+    public GemParametersSnapshot ReadParameters(GemDescriptor desc, int level)
+    {
+        var skills = Program.Skills;
+        var (manaFlat, manaPct, lifeFlat, lifePct) = skills.BaseResourceCosts(desc.EffectRow, level);
+        int rageCost = skills.BaseRageCost(desc.EffectRow, level);
+        var baseRaw = ReadBaseStats(desc.EffectRow, level, 0);
+        int esCost = baseRaw.GetValueOrDefault("base_es_cost");
+        if (esCost <= 0) esCost = baseRaw.GetValueOrDefault("es_cost");
+
+        var res = skills.Reservation(desc.EffectRow, level);
+        int resManaFlat = res?.ManaFlat ?? 0;
+        double resManaPct = res is not null && res.Value.ManaPercent > 0 ? Math.Round(res.Value.ManaPercent / 100.0, 2) : 0;
+        int resLifeFlat = res?.LifeFlat ?? 0;
+        double resLifePct = res is not null && res.Value.LifePercent > 0 ? Math.Round(res.Value.LifePercent / 100.0, 2) : 0;
+
+        int cooldownMs = GemBalanceHooks.RunWithoutOverrides(() => skills.CooldownMs(desc.EffectRow, level));
+        int cooldownUses = skills.CooldownUses(desc.EffectRow, level);
+        int? secRow = SecondaryEffectRow(desc.EffectRow);
+        if (cooldownMs <= 0 && secRow is int sr)
+        {
+            cooldownMs = GemBalanceHooks.RunWithoutOverrides(() => skills.CooldownMs(sr, level));
+            if (cooldownUses <= 0) cooldownUses = skills.CooldownUses(sr, level);
+        }
+        int castTimeMs = skills.CastTimeMs(desc.EffectRow);
+        double? spellCrit = skills.SpellCritChance(desc.EffectRow, level) is int sc && sc > 0 ? Math.Round(sc / 100.0, 2) : null;
+        double? attackCrit = skills.AttackCritChance(desc.EffectRow, level) is int ac && ac > 0 ? Math.Round(ac / 100.0, 2) : null;
+
+        double? dmgEff = null;
+        double? baseMult = null;
+        if (!desc.IsSupport)
+        {
+            var (bm, added) = skills.DamageCoefficients(desc.EffectRow, level);
+            int rawEff = skills.DamageEffectiveness(desc.EffectRow, level);
+            if (rawEff > 0) dmgEff = Math.Round(rawEff / 100.0, 1);
+            else if (added > 0 && added != 10000) dmgEff = Math.Round(added / 100.0, 1);
+            if (bm > 0 && (skills.IsAttack(desc.EffectRow) || bm != 10000))
+                baseMult = Math.Round(bm / 100.0, 1);
+        }
+
+        int? atkSpdMult = null;
+        int rawAtkSpd = skills.AttackSpeedMultiplier(desc.EffectRow, level);
+        if (!desc.IsSupport && skills.IsAttack(desc.EffectRow))
+            atkSpdMult = 100 + rawAtkSpd;
+
+        int? costMult = desc.IsSupport
+            ? SupportCostMultiplier(desc.EffectRow, level) ?? (secRow is int srCm ? SupportCostMultiplier(srCm, level) : null)
+            : null;
+
+        return new GemParametersSnapshot(
+            level,
+            costMult,
+            manaFlat,
+            manaPct,
+            lifeFlat,
+            lifePct,
+            esCost,
+            rageCost,
+            resManaFlat,
+            resManaPct,
+            resLifeFlat,
+            resLifePct,
+            cooldownMs,
+            cooldownUses,
+            castTimeMs,
+            spellCrit,
+            attackCrit,
+            dmgEff,
+            baseMult,
+            atkSpdMult,
+            GemBalanceHooks.IsCooldownHookAvailable);
+    }
+
     public static AwakenedHint? HintFor(string gemName) =>
         KnownAwakenedHints.TryGetValue(gemName, out var h) ? h : null;
+
+    void LoadAuxiliaryTables()
+    {
+        var statNames = Program.Stats?.Names;
+        if (ClientTables.TableOrNull("GrantedEffectQualityStats") is { } qualTable && statNames is not null)
+        {
+            foreach (var r in qualTable)
+            {
+                int effectRow = r.IntOrNull("GrantedEffectsKey") ?? -1;
+                if (effectRow < 0 || _qualityStats.ContainsKey(effectRow)) continue;
+                int[] keys = r.Ints("StatsKeys");
+                int[] vals = r.Ints("StatsValuesPermille");
+                int len = Math.Min(keys.Length, vals.Length);
+                if (len <= 0) continue;
+                var list = new List<GemQualityStat>(len);
+                for (int i = 0; i < len; i++)
+                {
+                    int statRow = keys[i];
+                    if (statRow < 0 || statRow >= statNames.Count) continue;
+                    string statId = statNames[statRow];
+                    if (string.IsNullOrEmpty(statId)) continue;
+                    list.Add(new((uint)statRow + 1, statId, vals[i]));
+                }
+                if (list.Count > 0) _qualityStats[effectRow] = [.. list];
+            }
+        }
+
+        if (ClientTables.TableOrNull("GrantedEffectsPerLevel") is { } geplTable)
+        {
+            var grouped = new Dictionary<int, List<(int Level, int CostMultiplier)>>();
+            foreach (var r in geplTable)
+            {
+                int effectRow = r.IntOrNull("GrantedEffect") ?? -1;
+                if (effectRow < 0) continue;
+                int level = r.IntOrNull("Level") ?? 1;
+                int costMult = r.IntOrNull("CostMultiplier") ?? 100;
+                if (!grouped.TryGetValue(effectRow, out var list))
+                    grouped[effectRow] = list = [];
+                list.Add((level, costMult));
+            }
+            foreach (var (effectRow, list) in grouped)
+                _costMultipliersByEffect[effectRow] = [.. list];
+        }
+
+        // Link dual-effect support gems (e.g. SupportCastOnCriticalStrike -> SupportCastOnCritTriggered,
+        // SupportCastWhileChannelling -> SupportCastWhileChannellingTriggered, SupportHextouch -> SupportCurseOnHitCurse)
+        // so cooldowns, quality stats, support damage, and hooks apply seamlessly to both halves.
+        var skills = Program.Skills;
+        if (skills is not null && ClientTables.TableOrNull("GemEffects") is { } gemEffects)
+        {
+            foreach (var r in gemEffects)
+            {
+                int primaryRow = r.IntOrNull("GrantedEffect") ?? -1;
+                int secondaryRow = r.IntOrNull("GrantedEffect2") ?? -1;
+                if (primaryRow < 0 || secondaryRow < 0 || primaryRow == secondaryRow) continue;
+                string? priId = skills.EffectId(primaryRow);
+                string? secId = skills.EffectId(secondaryRow);
+                if (string.IsNullOrWhiteSpace(priId) || string.IsNullOrWhiteSpace(secId)) continue;
+                if (!_byEffectId.TryGetValue(priId, out var priDesc) || !priDesc.IsSupport) continue;
+                // Skip if secondary is itself a standalone editable gem in the catalog
+                if (_byEffectId.ContainsKey(secId)) continue;
+                _secondaryByPrimaryRow.TryAdd(primaryRow, secondaryRow);
+                _secondaryEffectIdByPrimary.TryAdd(priId, secId);
+                _primaryBySecondaryEffectId.TryAdd(secId, priId);
+            }
+        }
+    }
 
     void Build()
     {
@@ -195,6 +410,16 @@ public sealed class GemCatalogBridge
             if (string.IsNullOrEmpty(name)) name = $"#{key}";
             map[name] = val;
         }
+        if (_secondaryByPrimaryRow.TryGetValue(effectRow, out int secRow))
+        {
+            var secRaw = GemBalanceHooks.RunWithoutOverrides(() => Program.Skills.EffectStats(secRow, level, quality));
+            foreach (var (key, val) in secRaw)
+            {
+                string name = Program.Stats.Name(key);
+                if (string.IsNullOrEmpty(name)) name = $"#{key}";
+                map.TryAdd(name, val);
+            }
+        }
         return map;
     }
 
@@ -203,10 +428,17 @@ public sealed class GemCatalogBridge
         var raw = GemBalanceHooks.RunWithoutOverrides(() => Program.Skills.EffectStats(desc.EffectRow, level, quality));
         var dict = new Dictionary<uint, int>(raw.Count + 8);
         foreach (var (k, v) in raw) dict[k] = v;
+        if (_secondaryByPrimaryRow.TryGetValue(desc.EffectRow, out int secRow))
+        {
+            var secRaw = GemBalanceHooks.RunWithoutOverrides(() => Program.Skills.EffectStats(secRow, level, quality));
+            foreach (var (k, v) in secRaw) dict.TryAdd(k, v);
+        }
         if (ov is not null && !ov.IsEmpty)
         {
             GemBalanceHooks.ApplyToEffectStats(desc, level, ov, dict);
             if (!desc.IsSupport) GemBalanceHooks.ApplyActiveQuality(desc.EffectRow, level, quality, ov, dict);
+            if (quality > 0 && Math.Abs(ov.QualityEffectPct) > 1e-6)
+                GemBalanceHooks.ApplyQualityScale(QualityStatsFor(desc.EffectRow), quality, ov.QualityEffectPct, dict, ov.StatOverrides);
         }
 
         var map = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -241,10 +473,17 @@ public sealed class GemCatalogBridge
                 if (Math.Abs(ov.EffectStrengthPct) > 1e-6) parts.Add(ru ? $"Сила эффекта {FmtPct(ov.EffectStrengthPct)}" : $"Effect {FmtPct(ov.EffectStrengthPct)}");
                 if (ov.BonusLevel != 0) parts.Add(ru ? $"Уровень {FmtSigned(ov.BonusLevel)}" : $"Level {FmtSigned(ov.BonusLevel)}");
                 if (ov.BonusQuality != 0) parts.Add(ru ? $"Качество {FmtSigned(ov.BonusQuality)}%" : $"Quality {FmtSigned(ov.BonusQuality)}%");
+                if (Math.Abs(ov.QualityEffectPct) > 1e-6) parts.Add(ru ? $"Эффект качества {FmtPct(ov.QualityEffectPct)}" : $"Quality effect {FmtPct(ov.QualityEffectPct)}");
+                if (ov.CostMultiplierPct is int cm) parts.Add(ru ? $"Множитель маны {cm}%" : $"Cost multiplier {cm}%");
+                if (Math.Abs(ov.ManaCostPct) > 1e-6) parts.Add(ru ? $"Затраты маны {FmtPct(ov.ManaCostPct)}" : $"Mana cost {FmtPct(ov.ManaCostPct)}");
+                if (ov.CooldownMs is int cd) parts.Add(ru ? $"Кулдаун {cd} мс" : $"Cooldown {cd} ms");
+                if (Math.Abs(ov.CooldownSpeedPct) > 1e-6) parts.Add(ru ? $"Перезарядка {FmtPct(ov.CooldownSpeedPct)}" : $"Cooldown recovery {FmtPct(ov.CooldownSpeedPct)}");
+                if (ov.CastTimeMs is int ct) parts.Add(ru ? $"Время каста {ct} мс" : $"Cast time {ct} ms");
+                if (Math.Abs(ov.BaseCritBonusPct) > 1e-6) parts.Add(ru ? $"Баз. крит {FmtPct(ov.BaseCritBonusPct)}" : $"Base crit {FmtPct(ov.BaseCritBonusPct)}");
                 if (ov.StatOverrides.Count > 0)
                 {
                     foreach (var (sk, sv) in ov.StatOverrides)
-                        parts.Add($"{sk}={sv}");
+                        parts.Add($"{StatTextCatalog.Label(sk, ru)}: {StatTextCatalog.FormatValue(sk, sv, ru)}");
                 }
                 if (parts.Count > 0)
                     lines.Add($"• {name}: {string.Join(", ", parts)}");

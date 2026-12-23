@@ -15,6 +15,13 @@ public sealed record GemOverride
     public double EffectStrengthPct { get; init; }
     public int BonusLevel { get; init; }
     public int BonusQuality { get; init; }
+    public double QualityEffectPct { get; init; }
+    public int? CostMultiplierPct { get; init; }
+    public double ManaCostPct { get; init; }
+    public int? CooldownMs { get; init; }
+    public double CooldownSpeedPct { get; init; }
+    public int? CastTimeMs { get; init; }
+    public double BaseCritBonusPct { get; init; }
     public Dictionary<string, int> StatOverrides { get; init; } = new(StringComparer.Ordinal);
 
     [JsonIgnore]
@@ -27,6 +34,13 @@ public sealed record GemOverride
         && Math.Abs(EffectStrengthPct) < 1e-6
         && BonusLevel == 0
         && BonusQuality == 0
+        && Math.Abs(QualityEffectPct) < 1e-6
+        && CostMultiplierPct is null
+        && Math.Abs(ManaCostPct) < 1e-6
+        && CooldownMs is null
+        && Math.Abs(CooldownSpeedPct) < 1e-6
+        && CastTimeMs is null
+        && Math.Abs(BaseCritBonusPct) < 1e-6
         && (StatOverrides is null || StatOverrides.Count == 0);
 }
 
@@ -304,6 +318,7 @@ public sealed class BalanceStudioState
     internal event Action? DeathRecapChanged;
     internal event Action? CurrencyExchangeChanged;
     internal event Action? ConvenienceChanged;
+    internal event Action? LootChanged;
 
     public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
         PassiveTreesConfig.Normalize(config, strict: false);
@@ -610,6 +625,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
             Interlocked.Increment(ref _version);
         }
+        LootChanged?.Invoke();
     }
 
     public void SetLootItemWeight(string itemId, double? factor)
@@ -629,6 +645,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
             Interlocked.Increment(ref _version);
         }
+        LootChanged?.Invoke();
     }
 
     public void SetLootUniqueWeight(string key, UniqueSourceWeights? entry, IReadOnlyList<LootItemEntry>? cards = null)
@@ -658,6 +675,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
             Interlocked.Increment(ref _version);
         }
+        LootChanged?.Invoke();
     }
 
     public void SetFullStackDropsConfig(FullStackDropsConfig config)
@@ -670,6 +688,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
             Interlocked.Increment(ref _version);
         }
+        LootChanged?.Invoke();
     }
 
     public void SetLootAntiClutterConfig(LootAntiClutterConfig config)
@@ -682,6 +701,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
             Interlocked.Increment(ref _version);
         }
+        LootChanged?.Invoke();
     }
 
     public void SetSmartIdentifyConfig(SmartIdentifyConfig config)
@@ -694,6 +714,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Loot = cleaned });
             Interlocked.Increment(ref _version);
         }
+        LootChanged?.Invoke();
     }
 
     internal void SetBossTable(string? key, BossTableRule? rule)
@@ -719,6 +740,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Loot = fresh });
             Interlocked.Increment(ref _version);
         }
+        LootChanged?.Invoke();
     }
 
     static double? ClampOptMult(double? v, double min, double max, int decimals = 4)
@@ -751,24 +773,58 @@ public sealed class BalanceStudioState
     internal static LootBalanceConfig NormalizeLoot(LootBalanceConfig? cfg)
     {
         cfg ??= new LootBalanceConfig();
+        static double ClampIndMult(double v, double max = 10.0) =>
+            Math.Round(Math.Clamp(double.IsFinite(v) ? v : 1.0, 0.0, max), 3);
+
         var g = cfg.Global ?? new GlobalLootMultipliers();
+        var c = cfg.Categories ?? new CategoryLootWeights();
+        var rawInd = cfg.IndependentMultipliers ?? new IndependentLootMultipliers();
+
+        // Backwards compatibility: migrate legacy Global.CurrencyMore, Categories.Cards and Categories.Scarabs
+        // into IndependentMultipliers when the new block keeps default 1.0.
+        double rawCur = Math.Abs(rawInd.Currency - 1.0) > 1e-6
+            ? rawInd.Currency
+            : (double.IsFinite(g.CurrencyMore) && Math.Abs(g.CurrencyMore - 1.0) > 1e-6 ? g.CurrencyMore : 1.0);
+        double rawCards = Math.Abs(rawInd.DivinationCards - 1.0) > 1e-6
+            ? rawInd.DivinationCards
+            : (double.IsFinite(c.Cards) && Math.Abs(c.Cards - 1.0) > 1e-6 ? c.Cards : 1.0);
+        double rawScarabs = Math.Abs(rawInd.Scarabs - 1.0) > 1e-6
+            ? rawInd.Scarabs
+            : (double.IsFinite(c.Scarabs) && Math.Abs(c.Scarabs - 1.0) > 1e-6 ? c.Scarabs : 1.0);
+
+        var cleanInd = new IndependentLootMultipliers
+        {
+            Currency = ClampIndMult(rawCur, 10.0),
+            Uniques = ClampIndMult(rawInd.Uniques, 10.0),
+            Gems = ClampIndMult(rawInd.Gems, 10.0),
+            Flasks = ClampIndMult(rawInd.Flasks, 10.0),
+            Equipment = ClampIndMult(rawInd.Equipment, 10.0),
+            DivinationCards = ClampIndMult(rawCards, 10.0),
+            Scarabs = ClampIndMult(rawScarabs, 10.0),
+        };
+
         var cleanGlobal = new GlobalLootMultipliers
         {
             Quantity = ClampNum(g.Quantity, 0, 1000, 3),
             Rarity = ClampNum(g.Rarity, 0, 1000, 3),
             Gold = ClampNum(g.Gold, 0, 1000, 3),
             Maps = ClampNum(g.Maps, 0, 1000, 3),
+            CurrencyMore = 1.0,
+            AreaIiqBonusPct = Math.Clamp(g.AreaIiqBonusPct, -90, 500),
+            AreaIirBonusPct = Math.Clamp(g.AreaIirBonusPct, -90, 1000),
         };
 
-        var c = cfg.Categories ?? new CategoryLootWeights();
         var cleanCats = new CategoryLootWeights
         {
-            Currency = ClampNum(c.Currency, 0, 1000, 3),
-            Gems = ClampNum(c.Gems, 0, 1000, 3),
-            Flasks = ClampNum(c.Flasks, 0, 1000, 3),
-            Equipment = ClampNum(c.Equipment, 0, 1000, 3),
-            Cards = ClampNum(c.Cards, 0, 1000, 3),
-            Scarabs = ClampNum(c.Scarabs, 0, 1000, 3),
+            Currency = ClampNum(c.Currency, 0, 100, 3),
+            Gems = ClampNum(c.Gems, 0, 100, 3),
+            Flasks = ClampNum(c.Flasks, 0, 100, 3),
+            Equipment = ClampNum(c.Equipment, 0, 100, 3),
+            Cards = 1.0,
+            Scarabs = 1.0,
+            RecoveryFlasks = ClampNum(c.RecoveryFlasks, 0, 1, 3),
+            UtilityFlasks = ClampNum(c.UtilityFlasks, 0, 1, 3),
+            Tinctures = ClampNum(c.Tinctures, 0, 1, 3),
         };
 
         var cleanProfiles = new Dictionary<string, MonsterLootProfile>(StringComparer.OrdinalIgnoreCase);
@@ -837,6 +893,14 @@ public sealed class BalanceStudioState
             RareUniques = CleanRule(tb.RareUniques, 0.02, 1.0),
         };
 
+        var tp = cfg.TierPicks ?? new IirTierPicksConfig();
+        var cleanTierPicks = new IirTierPicksConfig
+        {
+            CurrencyStrength = ClampNum(tp.CurrencyStrength, 0, 5, 3),
+            CardStrength = ClampNum(tp.CardStrength, 0, 5, 3),
+            UniqueStrength = ClampNum(tp.UniqueStrength, 0, 5, 3),
+        };
+
         var cleanItems = new Dictionary<string, double>(StringComparer.Ordinal);
         if (cfg.ItemWeights is not null)
         {
@@ -863,10 +927,12 @@ public sealed class BalanceStudioState
         {
             Global = cleanGlobal,
             Categories = cleanCats,
+            IndependentMultipliers = cleanInd,
             MonsterProfiles = cleanProfiles,
             RareAffixScaling = cleanAffix,
             Chests = cleanChests,
             TierBoosts = cleanTiers,
+            TierPicks = cleanTierPicks,
             ItemWeights = cleanItems,
             UniqueWeights = cleanUniques,
             BossTables = BossTableRule.Normalize(cfg.BossTables),
@@ -1789,6 +1855,9 @@ public sealed class BalanceStudioState
 
     internal static GemOverride Normalize(GemOverride e)
     {
+        static double Finite(double v, double lo, double hi) =>
+            double.IsFinite(v) ? Math.Clamp(v, lo, hi) : 0.0;
+
         var stats = new Dictionary<string, int>(StringComparer.Ordinal);
         if (e.StatOverrides is not null)
             foreach (var (k, v) in e.StatOverrides)
@@ -1797,14 +1866,21 @@ public sealed class BalanceStudioState
 
         return new GemOverride
         {
-            DamagePct = Math.Clamp(e.DamagePct, -95, 1000),
-            DamagePerLevelPct = Math.Clamp(e.DamagePerLevelPct, -50, 100),
-            SpeedPct = Math.Clamp(e.SpeedPct, -90, 500),
+            DamagePct = Finite(e.DamagePct, -95, 1000),
+            DamagePerLevelPct = Finite(e.DamagePerLevelPct, -50, 100),
+            SpeedPct = Finite(e.SpeedPct, -90, 500),
             FlatRadius = Math.Clamp(e.FlatRadius, -50, 200),
-            AoePct = Math.Clamp(e.AoePct, -90, 1000),
-            EffectStrengthPct = Math.Clamp(e.EffectStrengthPct, -90, 500),
+            AoePct = Finite(e.AoePct, -90, 1000),
+            EffectStrengthPct = Finite(e.EffectStrengthPct, -90, 500),
             BonusLevel = Math.Clamp(e.BonusLevel, -10, 20),
             BonusQuality = Math.Clamp(e.BonusQuality, -100, 200),
+            QualityEffectPct = Finite(e.QualityEffectPct, -100, 500),
+            CostMultiplierPct = e.CostMultiplierPct is int cm ? Math.Clamp(cm, 0, 500) : null,
+            ManaCostPct = Finite(e.ManaCostPct, -100, 500),
+            CooldownMs = e.CooldownMs is int cd ? Math.Clamp(cd, 1, 60_000) : null,
+            CooldownSpeedPct = Finite(e.CooldownSpeedPct, -90, 1000),
+            CastTimeMs = e.CastTimeMs is int ct ? Math.Clamp(ct, 50, 10_000) : null,
+            BaseCritBonusPct = Finite(e.BaseCritBonusPct, -20, 100),
             StatOverrides = stats,
         };
     }
@@ -2159,36 +2235,169 @@ public sealed class BalanceStudioState
             MapRarePackChancePct = ClampOptPct(dIn.MapRarePackChancePct),
         };
 
-        var plIn = mIn.PrivateLeague ?? new PrivateLeagueConfig();
-        var cleanPl = new PrivateLeagueConfig
+        var plIn = mIn.PrivateLeague;
+        bool migrateLegacyPl = plIn is { Enabled: true } && plIn.HasAnyEffect;
+
+        double rawGlobalHp = double.IsFinite(mIn.GlobalHpMultiplier) ? mIn.GlobalHpMultiplier : 1.0;
+        double rawGlobalDmg = double.IsFinite(mIn.GlobalDamageMultiplier) ? mIn.GlobalDamageMultiplier : 1.0;
+        int rawGlobalSpeed = mIn.GlobalSpeedPct;
+        int rawGlobalCritC = mIn.GlobalCritChancePct;
+        int rawGlobalCritM = mIn.GlobalCritMultiPct;
+        int rawExtraFire = mIn.PhysAsExtraFirePct;
+        int rawExtraCold = mIn.PhysAsExtraColdPct;
+        int rawExtraLight = mIn.PhysAsExtraLightningPct;
+        int rawExtraChaos = mIn.PhysAsExtraChaosPct;
+        int rawMapProj = mIn.MapExtraProjectiles;
+        bool showOverlay = mIn.ShowInMapOverlay;
+        var ppIn = mIn.PlayerPenalties ?? new PlayerPenaltyConfig();
+        int rawElePen = ppIn.AllEleResPenaltyPct;
+        int rawChaosPen = ppIn.ChaosResPenaltyPct;
+        int rawDmgTaken = ppIn.DamageTakenPlusPct;
+        int rawRecMinus = ppIn.RecoveryRateMinusPct;
+
+        // One-time lossless migration from legacy PrivateLeague block (without double-counting).
+        if (migrateLegacyPl && plIn is not null)
         {
-            Enabled = plIn.Enabled,
-            MonsterHpPlusPct = Math.Clamp(plIn.MonsterHpPlusPct, 0, 300),
-            MonsterDamagePlusPct = Math.Clamp(plIn.MonsterDamagePlusPct, 0, 200),
-            MonsterSpeedPlusPct = Math.Clamp(plIn.MonsterSpeedPlusPct, 0, 100),
-            PhysAsExtraFirePct = Math.Clamp(plIn.PhysAsExtraFirePct, 0, 150),
-            PhysAsExtraColdPct = Math.Clamp(plIn.PhysAsExtraColdPct, 0, 150),
-            PhysAsExtraLightningPct = Math.Clamp(plIn.PhysAsExtraLightningPct, 0, 150),
-            PhysAsExtraChaosPct = Math.Clamp(plIn.PhysAsExtraChaosPct, 0, 100),
-            MonsterCritChancePct = Math.Clamp(plIn.MonsterCritChancePct, 0, 400),
-            MonsterCritMultiPct = Math.Clamp(plIn.MonsterCritMultiPct, 0, 150),
-            MapExtraProjectiles = Math.Clamp(plIn.MapExtraProjectiles, 0, 4),
-            PlayerAllEleResPenaltyPct = Math.Clamp(plIn.PlayerAllEleResPenaltyPct, 0, 60),
-            PlayerChaosResPenaltyPct = Math.Clamp(plIn.PlayerChaosResPenaltyPct, 0, 60),
-            PlayerDamageTakenPlusPct = Math.Clamp(plIn.PlayerDamageTakenPlusPct, 0, 100),
-            PlayerRecoveryRateMinusPct = Math.Clamp(plIn.PlayerRecoveryRateMinusPct, 0, 80),
-            ShowInMapOverlay = plIn.ShowInMapOverlay,
+            if (plIn.MonsterHpPlusPct > 0)
+                rawGlobalHp *= 1.0 + Math.Clamp(plIn.MonsterHpPlusPct, 0, 300) / 100.0;
+            if (plIn.MonsterDamagePlusPct > 0)
+                rawGlobalDmg *= 1.0 + Math.Clamp(plIn.MonsterDamagePlusPct, 0, 200) / 100.0;
+            rawGlobalSpeed += Math.Clamp(plIn.MonsterSpeedPlusPct, 0, 100);
+            rawGlobalCritC += Math.Clamp(plIn.MonsterCritChancePct, 0, 400);
+            rawGlobalCritM += Math.Clamp(plIn.MonsterCritMultiPct, 0, 150);
+            if (rawExtraFire == 0) rawExtraFire = plIn.PhysAsExtraFirePct;
+            if (rawExtraCold == 0) rawExtraCold = plIn.PhysAsExtraColdPct;
+            if (rawExtraLight == 0) rawExtraLight = plIn.PhysAsExtraLightningPct;
+            if (rawExtraChaos == 0) rawExtraChaos = plIn.PhysAsExtraChaosPct;
+            if (rawMapProj == 0) rawMapProj = plIn.MapExtraProjectiles;
+            if (rawElePen == 0) rawElePen = plIn.PlayerAllEleResPenaltyPct;
+            if (rawChaosPen == 0) rawChaosPen = plIn.PlayerChaosResPenaltyPct;
+            if (rawDmgTaken == 0) rawDmgTaken = plIn.PlayerDamageTakenPlusPct;
+            if (rawRecMinus == 0) rawRecMinus = plIn.PlayerRecoveryRateMinusPct;
+            if (!plIn.ShowInMapOverlay) showOverlay = false;
+        }
+
+        var cleanPenalties = new PlayerPenaltyConfig
+        {
+            AllEleResPenaltyPct = Math.Clamp(rawElePen, 0, 60),
+            ChaosResPenaltyPct = Math.Clamp(rawChaosPen, 0, 60),
+            DamageTakenPlusPct = Math.Clamp(rawDmgTaken, 0, 100),
+            RecoveryRateMinusPct = Math.Clamp(rawRecMinus, 0, 80),
         };
+
+        var cleanAreaRules = new List<AreaLevelDifficultyRule>();
+        var seenRuleIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (mIn.AreaLevelRules is { Count: > 0 })
+        {
+            int idx = 1;
+            foreach (var r in mIn.AreaLevelRules)
+            {
+                if (r is null) continue;
+                int minL = Math.Clamp(r.MinLevel, 1, 100);
+                int maxL = Math.Clamp(r.MaxLevel, 1, 100);
+                if (minL > maxL) (minL, maxL) = (maxL, minL);
+                string rid = (r.Id ?? "").Trim();
+                if (rid.Length == 0) rid = $"lvl_{minL}_{maxL}_{idx}";
+                while (!seenRuleIds.Add(rid)) rid = $"lvl_{minL}_{maxL}_{++idx}";
+                idx++;
+                string label = (r.Label ?? "").Trim();
+                if (label.Length > 80) label = label[..80];
+
+                cleanAreaRules.Add(new AreaLevelDifficultyRule
+                {
+                    Id = rid,
+                    Label = label,
+                    MinLevel = minL,
+                    MaxLevel = maxL,
+                    HpPct = Math.Round(Math.Clamp(double.IsFinite(r.HpPct) ? r.HpPct : 100.0, 10.0, 2000.0), 1),
+                    DamagePct = Math.Round(Math.Clamp(double.IsFinite(r.DamagePct) ? r.DamagePct : 100.0, 10.0, 1000.0), 1),
+                    SpeedPct = Math.Clamp(r.SpeedPct, -60, 150),
+                    AllEleResPct = Math.Clamp(r.AllEleResPct, -100, 75),
+                    ChaosResPct = Math.Clamp(r.ChaosResPct, -100, 75),
+                    CritChancePct = Math.Clamp(r.CritChancePct, 0, 500),
+                    CritMultiPct = Math.Clamp(r.CritMultiPct, 0, 300),
+                });
+                if (cleanAreaRules.Count >= 32) break;
+            }
+        }
+
+        var cleanBosses = new Dictionary<string, BossDifficultyOverride>(StringComparer.OrdinalIgnoreCase);
+        if (mIn.BossOverrides is { Count: > 0 })
+        {
+            foreach (var (rawKey, b) in mIn.BossOverrides)
+            {
+                if (string.IsNullOrWhiteSpace(rawKey) || b is null) continue;
+                string key = rawKey.Trim();
+                if (key.Length > 200) continue;
+                string mode = string.Equals(b.Mode, BossDifficultyOverride.ModeReplaceCategory, StringComparison.OrdinalIgnoreCase)
+                    ? BossDifficultyOverride.ModeReplaceCategory
+                    : BossDifficultyOverride.ModeMultiply;
+                var normB = new BossDifficultyOverride
+                {
+                    Mode = mode,
+                    HpPct = Math.Round(Math.Clamp(double.IsFinite(b.HpPct) ? b.HpPct : 100.0, 10.0, 2000.0), 1),
+                    DamagePct = Math.Round(Math.Clamp(double.IsFinite(b.DamagePct) ? b.DamagePct : 100.0, 10.0, 1000.0), 1),
+                    AttackCastSpeedPct = Math.Clamp(b.AttackCastSpeedPct, -60, 150),
+                    MoveSpeedPct = Math.Clamp(b.MoveSpeedPct, -60, 150),
+                    AllEleResPct = Math.Clamp(b.AllEleResPct, -100, 75),
+                    ChaosResPct = Math.Clamp(b.ChaosResPct, -100, 75),
+                    CritChancePct = Math.Clamp(b.CritChancePct, 0, 500),
+                    CritMultiPct = Math.Clamp(b.CritMultiPct, 0, 300),
+                    PhysAsExtraFirePct = Math.Clamp(b.PhysAsExtraFirePct, 0, 150),
+                    PhysAsExtraColdPct = Math.Clamp(b.PhysAsExtraColdPct, 0, 150),
+                    PhysAsExtraLightningPct = Math.Clamp(b.PhysAsExtraLightningPct, 0, 150),
+                    PhysAsExtraChaosPct = Math.Clamp(b.PhysAsExtraChaosPct, 0, 100),
+                };
+                if (!normB.IsDefault)
+                    cleanBosses[key] = normB;
+                if (cleanBosses.Count >= 200) break;
+            }
+        }
+
+        var cleanLeagues = new Dictionary<string, LeagueMechanicDifficultyProfile>(StringComparer.OrdinalIgnoreCase);
+        if (mIn.LeagueMechanics is { Count: > 0 })
+        {
+            foreach (var (rawKey, lp) in mIn.LeagueMechanics)
+            {
+                if (string.IsNullOrWhiteSpace(rawKey) || lp is null) continue;
+                string key = rawKey.Trim().ToLowerInvariant();
+                if (!DifficultyLeagueDetector.ValidKeys.Contains(key)) continue;
+                var normL = new LeagueMechanicDifficultyProfile
+                {
+                    HpPct = Math.Round(Math.Clamp(double.IsFinite(lp.HpPct) ? lp.HpPct : 100.0, 10.0, 2000.0), 1),
+                    DamagePct = Math.Round(Math.Clamp(double.IsFinite(lp.DamagePct) ? lp.DamagePct : 100.0, 10.0, 1000.0), 1),
+                    SpeedPct = Math.Clamp(lp.SpeedPct, -60, 150),
+                    AllEleResPct = Math.Clamp(lp.AllEleResPct, -100, 75),
+                    ChaosResPct = Math.Clamp(lp.ChaosResPct, -100, 75),
+                    CritChancePct = Math.Clamp(lp.CritChancePct, 0, 500),
+                    CritMultiPct = Math.Clamp(lp.CritMultiPct, 0, 300),
+                };
+                if (!normL.IsDefault)
+                    cleanLeagues[key] = normL;
+            }
+        }
 
         var cleanMonsters = new MonsterDifficultyConfig
         {
             Enabled = mIn.Enabled,
-            GlobalHpMultiplier = Math.Round(Math.Clamp(double.IsFinite(mIn.GlobalHpMultiplier) ? mIn.GlobalHpMultiplier : 1.0, 0.2, 20.0), 2),
-            GlobalDamageMultiplier = Math.Round(Math.Clamp(double.IsFinite(mIn.GlobalDamageMultiplier) ? mIn.GlobalDamageMultiplier : 1.0, 0.2, 10.0), 2),
-            GlobalSpeedPct = Math.Clamp(mIn.GlobalSpeedPct, -50, 100),
+            GlobalHpMultiplier = Math.Round(Math.Clamp(rawGlobalHp, 0.2, 20.0), 2),
+            GlobalDamageMultiplier = Math.Round(Math.Clamp(rawGlobalDmg, 0.2, 10.0), 2),
+            GlobalSpeedPct = Math.Clamp(rawGlobalSpeed, -50, 100),
+            GlobalCritChancePct = Math.Clamp(rawGlobalCritC, 0, 500),
+            GlobalCritMultiPct = Math.Clamp(rawGlobalCritM, 0, 300),
+            PhysAsExtraFirePct = Math.Clamp(rawExtraFire, 0, 150),
+            PhysAsExtraColdPct = Math.Clamp(rawExtraCold, 0, 150),
+            PhysAsExtraLightningPct = Math.Clamp(rawExtraLight, 0, 150),
+            PhysAsExtraChaosPct = Math.Clamp(rawExtraChaos, 0, 100),
+            MapExtraProjectiles = Math.Clamp(rawMapProj, 0, 4),
+            PlayerPenalties = cleanPenalties,
+            ShowInMapOverlay = showOverlay,
             Profiles = cleanProfiles,
             Density = cleanDensity,
-            PrivateLeague = cleanPl,
+            AreaLevelRules = cleanAreaRules,
+            BossOverrides = cleanBosses,
+            LeagueMechanics = cleanLeagues,
+            PrivateLeague = null,
         };
 
         var cIn = cfg.Campaign ?? new CampaignProgressionConfig();
@@ -2980,6 +3189,7 @@ public sealed class BalanceStudioState
             Interlocked.Increment(ref _version);
         }
         if (files.ContainsKey(ConvenienceFilePath)) ConvenienceChanged?.Invoke();
+        if (files.ContainsKey(LootFilePath)) LootChanged?.Invoke();
         if (files.ContainsKey(TreesFilePath)) TreesChanged?.Invoke();
         if (files.ContainsKey(GemsFilePath)) GemsChanged?.Invoke();
         if (files.ContainsKey(AfflictionFilePath)) AfflictionChanged?.Invoke();

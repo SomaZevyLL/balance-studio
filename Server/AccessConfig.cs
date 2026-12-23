@@ -37,6 +37,9 @@ public sealed record AccessConfig
         "challenges",
         "bs_stats",
         "bs_affliction",
+        "bs_gemcap",
+        "bs_gemlock",
+        "bs_autolevel",
         "skipcampaign",
     ];
 
