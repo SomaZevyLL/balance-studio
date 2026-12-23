@@ -228,8 +228,9 @@ public sealed class IdolBalanceHooks : IDisposable
         // Sum identified idols from the native 4x5 Atlas side panel (row 62).
         foreach (var slot in inv.Items(VanillaPanelRow))
         {
-            if (slot.Item.Identified && IdolCatalogBridge.IsIdolItem(slot.Item))
-                activeIdols.Add(slot.Item);
+            if (!slot.Item.Identified || !IdolCatalogBridge.IsIdolItem(slot.Item)) continue;
+            if (!cfg.EnableUniqueIdols && slot.Item.Rarity == ItemRarity.Unique) continue;
+            activeIdols.Add(slot.Item);
         }
 
         if (activeIdols.Count == 0) return;

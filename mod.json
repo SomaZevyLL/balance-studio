@@ -3,7 +3,7 @@
   "name": "Balance Studio",
   "description": "Live balance editor and read-only guest portal for gems, loot, crafting, progression, restored content and league statistics. RU / EN.",
   "author": "SomaZevyLL",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "kind": "script",
   "leagues": "listed",
   "depends": [

@@ -44,6 +44,8 @@ const QOL_CONV_I18N = {
     a4GrandArenaHint: 'Убирает лишний квестовый гейт с дверей арен и входа к Daresso (AreaTransitionToggleableReverse), делая их сразу кликабельными.',
     a4AscentLabel: 'The Ascent → Oriath Portal (Акт 5, 1_4_7)',
     a4AscentHint: 'После активации рычага Resonator сразу переспавнивает кликабельный Oriath Portal в The Slave Pens (1_5_1) без перезахода в локацию.',
+    mapTierLabel: 'Восстановить базовый дроп карт тиром выше (+1 / +2 без нодов Атласа)',
+    mapTierHint: 'Фикс ядра LocalExile (e7fd7541c): при 0 нодов Атласа на тир и 0 Voidstones базовый дроп карт никогда не роллит выше текущего тира. Включение возвращает натуральный прогресс PoE на T1–T15: обыч. +0, магич./редк. 25% на +1, уник./босс 35% на +1 и 15% на +2 (не выше T16, без дублирования бонусов Voidstones).',
     cmdsTitle: 'Чат-команды',
     cmdGemCap: '/bs_gemcap [list|<гем|#> <макс|stop|off>|pause|resume] — лимиты уровня камней для каждого игрока (алиас /bs_gemlock, /bs_autolevel)',
     cmdRecipes: '/recipes_unlock [all] — рецепты верстака кампании (44) или все (130), на аккаунт + лигу',
@@ -88,6 +90,8 @@ const QOL_CONV_I18N = {
     a4GrandArenaHint: 'Removes the extra quest gate on AreaTransitionToggleableReverse doors so arena doors and the entrance to Daresso are clickable.',
     a4AscentLabel: 'The Ascent → Oriath Portal (Act 5, 1_4_7)',
     a4AscentHint: 'Live-respawns the clickable Oriath Portal to The Slave Pens (1_5_1) immediately after pulling the Resonator lever without re-entering the area.',
+    mapTierLabel: 'Restore natural higher-tier map drops (+1 / +2 without Atlas nodes)',
+    mapTierHint: 'Core LocalExile (e7fd7541c) fix: with 0 Atlas tier-upgrade nodes and 0 Voidstones, base map drops never roll above the current map tier. Enabling restores natural PoE progression on T1–T15: Normal +0, Magic/Rare 25% +1, Unique/Boss 35% +1 and 15% +2 (capped at T16, never double-upgrading Voidstones).',
     cmdsTitle: 'Chat Commands',
     cmdGemCap: '/bs_gemcap [list|<gem|#> <max|stop|off>|pause|resume] — per-character gem level caps for any player (aliases: /bs_gemlock, /bs_autolevel)',
     cmdRecipes: '/recipes_unlock [all] — unlock campaign bench recipes (44) or all (130), per account + league',
@@ -170,13 +174,15 @@ function renderQolConvenience() {
     autoLevelDefaultCaps: {},
     fixAct4GrandArena: false,
     fixAct4AscentPortal: false,
+    fixNaturalMapTierDrops: false,
   };
   const meta = (qolConvenienceState && qolConvenienceState.meta) || {};
   const activeCount = (cfg.suppressShroudWalker ? 1 : 0)
     + (cfg.autoOpenCampaignDoors ? 1 : 0)
     + (cfg.autoLevelGems ? 1 : 0)
     + (cfg.fixAct4GrandArena ? 1 : 0)
-    + (cfg.fixAct4AscentPortal ? 1 : 0);
+    + (cfg.fixAct4AscentPortal ? 1 : 0)
+    + (cfg.fixNaturalMapTierDrops ? 1 : 0);
   const act4Any = !!(cfg.fixAct4GrandArena || cfg.fixAct4AscentPortal);
   const act4Both = !!(cfg.fixAct4GrandArena && cfg.fixAct4AscentPortal);
   const protectCwdt = cfg.autoLevelProtectCwdtLinks !== false;
@@ -280,6 +286,13 @@ function renderQolConvenience() {
           </div>
         </div>
       </div>
+      <div class="${cfg.fixNaturalMapTierDrops ? 'is-modified' : ''}" style="padding:8px 10px;border:1px solid ${cfg.fixNaturalMapTierDrops ? 'var(--accent-border)' : 'var(--border)'};border-radius:var(--radius-sm, 6px);background:${cfg.fixNaturalMapTierDrops ? 'var(--accent-soft)' : 'var(--surface-0)'}">
+        <label class="chk-label" style="margin:0">
+          <input type="checkbox" class="bs-toggle" id="qolFixNaturalMapTierDrops" ${cfg.fixNaturalMapTierDrops ? 'checked' : ''}>
+          <span>${esc(t.mapTierLabel)}</span>
+        </label>
+        <div style="font-size:12px;color:var(--muted);margin:4px 0 0 28px">${esc(t.mapTierHint)}</div>
+      </div>
     </div>
     <div style="font-size:12px;color:var(--muted);border-top:1px solid var(--border);padding-top:8px">
       <div style="font-weight:600;color:var(--text);margin-bottom:4px">${esc(t.cmdsTitle)}</div>
@@ -368,6 +381,7 @@ function wireQolConvenienceEvents() {
         autoLevelDefaultCaps: { ...qolGemCapsDraft },
         fixAct4GrandArena: !!($('qolFixAct4GrandArena')?.checked),
         fixAct4AscentPortal: !!($('qolFixAct4AscentPortal')?.checked),
+        fixNaturalMapTierDrops: !!($('qolFixNaturalMapTierDrops')?.checked),
       };
       const r = await apiRequest('/api/qol/save', {
         method: 'POST',

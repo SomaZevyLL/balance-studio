@@ -17,19 +17,40 @@ public sealed class IdolSystemService : IDisposable
     const string AtlasRelicClass = "AtlasRelic";
     const string FaustusNpcId = "Metadata/NPC/League/Kalguur/VillageFaustus";
 
-    sealed record IdolBaseSpec(string BaseId, string GambleId, string Tag, int DropWeight, double DefaultGoldMult);
+    sealed record IdolBaseSpec(string BaseId, string GambleId, string Tag, int BaseMinAreaLevel, int DropWeight, double DefaultGoldMult);
 
+    // Legacy of Phrecia base area-level thresholds (matching client.db BaseItemTypes.DropLevel):
+    // Minor (1x1), Noble (2x1), Kamasan (1x2) -> 68+; Burial (3x1), Totemic (1x3) -> 75+; Conqueror (2x2) -> 81+.
     static readonly IdolBaseSpec[] BaseSpecs =
     [
-        new("Metadata/Items/Relics/AtlasRelic1x1", "Metadata/Items/Relics/AtlasRelic1x1Gamble", "atlas_relic_small", 40, 1.2),
-        new("Metadata/Items/Relics/AtlasRelic1x2", "Metadata/Items/Relics/AtlasRelic1x2Gamble", "atlas_relic_medium", 15, 1.6),
-        new("Metadata/Items/Relics/AtlasRelic2x1", "Metadata/Items/Relics/AtlasRelic2x1Gamble", "atlas_relic_medium", 15, 1.6),
-        new("Metadata/Items/Relics/AtlasRelic1x3", "Metadata/Items/Relics/AtlasRelic1x3Gamble", "atlas_relic_large", 10, 2.0),
-        new("Metadata/Items/Relics/AtlasRelic3x1", "Metadata/Items/Relics/AtlasRelic3x1Gamble", "atlas_relic_large", 10, 2.0),
-        new("Metadata/Items/Relics/AtlasRelic2x2", "Metadata/Items/Relics/AtlasRelic2x2Gamble", "atlas_relic_very_large", 10, 2.5),
+        new("Metadata/Items/Relics/AtlasRelic1x1", "Metadata/Items/Relics/AtlasRelic1x1Gamble", "atlas_relic_small", 68, 40, 1.2),
+        new("Metadata/Items/Relics/AtlasRelic1x2", "Metadata/Items/Relics/AtlasRelic1x2Gamble", "atlas_relic_medium", 68, 15, 1.6),
+        new("Metadata/Items/Relics/AtlasRelic2x1", "Metadata/Items/Relics/AtlasRelic2x1Gamble", "atlas_relic_medium", 68, 15, 1.6),
+        new("Metadata/Items/Relics/AtlasRelic1x3", "Metadata/Items/Relics/AtlasRelic1x3Gamble", "atlas_relic_large", 75, 10, 2.0),
+        new("Metadata/Items/Relics/AtlasRelic3x1", "Metadata/Items/Relics/AtlasRelic3x1Gamble", "atlas_relic_large", 75, 10, 2.0),
+        new("Metadata/Items/Relics/AtlasRelic2x2", "Metadata/Items/Relics/AtlasRelic2x2Gamble", "atlas_relic_very_large", 81, 10, 2.5),
     ];
 
-    static readonly int TotalDropWeight = BaseSpecs.Sum(s => s.DropWeight);
+    internal static int EffectiveBaseMinAreaLevel(int baseMinAreaLevel, IdolBalanceConfig cfg)
+    {
+        int minLevel = Math.Clamp(cfg.MinDropAreaLevel, 1, 100);
+        if (minLevel < 68)
+            return Math.Max(1, baseMinAreaLevel + (minLevel - 68));
+        return Math.Max(minLevel, baseMinAreaLevel);
+    }
+
+    /// <summary>
+    /// Rolls explicit modifiers strictly by Legacy of Phrecia / Jewel affix rules (dependent on rarity, never base size):
+    /// - Magic: 1-2 explicit mods (max 1 prefix + 1 suffix).
+    /// - Rare: 3-4 explicit mods (65% 3 / 35% 4, strictly max 2 prefixes + 2 suffixes).
+    /// </summary>
+    internal static Item RollIdolAffixes(Item raw, ItemRarity rarity, Random rng)
+    {
+        (int Count, int MaxEach) shape = rarity == ItemRarity.Rare
+            ? (rng.Next(20) < 13 ? 3 : 4, 2)
+            : (rng.Next(1, 3), 1);
+        return Program.Rolls.Roll(raw, rarity, rng, shape: shape);
+    }
 
     readonly BalanceStudioState _state;
     readonly IdolCatalogBridge _idolCatalog;
@@ -40,6 +61,8 @@ public sealed class IdolSystemService : IDisposable
     readonly Dictionary<uint, (string Name, int Limit)> _uniqueLimitsByHash = [];
     readonly Dictionary<uint, HashSet<string>> _statToAtlasFamilies = [];
     readonly Dictionary<string, double> _tagGoldMultipliers = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<string> _nightmareAreaIds = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<ushort> _nightmareAreaHashes = [];
 
     int _disposed;
 
@@ -59,7 +82,11 @@ public sealed class IdolSystemService : IDisposable
         LoadUniqueLimits();
         LoadAtlasFamilyStats();
         LoadGoldMultipliers();
+        LoadNightmareMapAreas();
     }
+
+    public IReadOnlySet<string> NightmareAreaIds => _nightmareAreaIds;
+    public IReadOnlySet<ushort> NightmareAreaHashes => _nightmareAreaHashes;
 
     public void Register(string ownerId)
     {
@@ -162,6 +189,89 @@ public sealed class IdolSystemService : IDisposable
         }
     }
 
+    /// <summary>
+    /// Loads Tier 17 Nightmare Map WorldAreas directly from client.db's AtlasNode table using
+    /// the exact rule from LocalExile's AtlasProgress (<c>__col36 &amp;&amp; !__col29</c>, fallback
+    /// <c>IsNormalMap &amp;&amp; RequiresSpecificItem &amp;&amp; maxAreaLevel &gt;= 84</c>).
+    /// In 3.29.3c this resolves to: Sanctuary, Citadel, Fortress, Abomination, Ziggurat.
+    /// </summary>
+    void LoadNightmareMapAreas()
+    {
+        try
+        {
+            if (!ClientTables.Has("AtlasNode") || !ClientTables.Has("WorldAreas")) return;
+            var atlasNodes = ClientTables.Table("AtlasNode");
+            var worldAreas = ClientTables.Table("WorldAreas");
+
+            void AddAreaRow(int areaRow)
+            {
+                if (areaRow < 0 || areaRow >= worldAreas.Count) return;
+                var wa = worldAreas[areaRow];
+                if (wa.TextOrNull("Id") is { Length: > 0 } id)
+                    _nightmareAreaIds.Add(id);
+                if (wa.IntOrNull("HASH16") is int h && h > 0 && h <= ushort.MaxValue)
+                    _nightmareAreaHashes.Add((ushort)h);
+            }
+
+            foreach (var row in atlasNodes)
+            {
+                int? a1 = row.IntOrNull("Area1");
+                int? a2 = row.IntOrNull("Area2");
+                int maxLevel = 0;
+                if (a1 is int r1 && r1 >= 0 && r1 < worldAreas.Count)
+                    maxLevel = Math.Max(maxLevel, worldAreas[r1].IntOrNull("AreaLevel") ?? 0);
+                if (a2 is int r2 && r2 >= 0 && r2 < worldAreas.Count)
+                    maxLevel = Math.Max(maxLevel, worldAreas[r2].IntOrNull("AreaLevel") ?? 0);
+
+                bool isNormal = row.BoolOrNull("IsNormalMap") == true;
+                bool requiresSpecific = row.BoolOrNull("RequiresSpecificItem") == true;
+                bool isNormalBonus = row.BoolOrNull("__col29") ?? (isNormal && !requiresSpecific);
+                bool isNightmare = row.BoolOrNull("__col36") is bool col36
+                    ? col36 && !isNormalBonus
+                    : isNormal && requiresSpecific && maxLevel >= 84;
+
+                if (!isNightmare) continue;
+                if (a1 is int validA1) AddAreaRow(validA1);
+                if (a2 is int validA2) AddAreaRow(validA2);
+            }
+        }
+        catch (Exception ex)
+        {
+            _log($"IdolSystemService: failed to load Nightmare map areas: {ex.Message}");
+        }
+    }
+
+    internal bool IsNightmareArea(MapDevice.MapArea? area) =>
+        area is not null
+        && ((!string.IsNullOrEmpty(area.Id) && _nightmareAreaIds.Contains(area.Id))
+            || (area.Hash16 != 0 && _nightmareAreaHashes.Contains(area.Hash16)));
+
+    internal bool IsNightmareRun(MapDevice.Run? run) =>
+        run is { Atlas: true } && IsNightmareArea(run.Area);
+
+    internal bool CanDropInContext(IdolBalanceConfig cfg, MapDevice.Run? run, int areaLevel)
+    {
+        if (!cfg.Enabled || cfg.DropRate <= 0) return false;
+        int minLevel = Math.Clamp(cfg.MinDropAreaLevel, 1, 100);
+        if (areaLevel < minLevel) return false;
+
+        if (cfg.DropOnlyInNightmareMaps)
+            return IsNightmareRun(run);
+
+        if (minLevel >= 68)
+            return run is { Atlas: true };
+
+        // Below 68, allow Idol drops in any qualifying zone (campaign acts, side areas, and maps).
+        return true;
+    }
+
+    static int EffectiveAreaLevel(MapDevice.Run? run, Player player, int monsterLevel)
+    {
+        if (run is { Area.Level: > 0 }) return run.Area.Level;
+        int areaLvl = ServerLevels.AreaLevel(player.Layout.Id);
+        return areaLvl > 0 ? areaLvl : monsterLevel;
+    }
+
     // ---- Row 62 native 4x5 storage hooks ----
 
     static bool IsAtlasRelic(Item item)
@@ -246,7 +356,7 @@ public sealed class IdolSystemService : IDisposable
         request.Opening = opening with { Mods = nextMods };
     }
 
-    (int IdolCount, Dictionary<uint, int> Stats, HashSet<string> Families) CollectRow62IdolStats(Player player, IdolBalanceConfig cfg)
+    internal (int IdolCount, Dictionary<uint, int> Stats, HashSet<string> Families) CollectRow62IdolStats(Player player, IdolBalanceConfig cfg)
     {
         var stats = new Dictionary<uint, int>();
         var families = new HashSet<string>(StringComparer.Ordinal);
@@ -256,9 +366,11 @@ public sealed class IdolSystemService : IDisposable
         {
             var item = slot.Item;
             if (!item.Identified || !IsAtlasRelic(item)) continue;
-            idolCount++;
 
             bool isUnique = item.Rarity == ItemRarity.Unique;
+            if (isUnique && !cfg.EnableUniqueIdols) continue;
+            idolCount++;
+
             foreach (var itemMod in item.Mods)
             {
                 if (!isUnique && itemMod.Section == ModSection.Explicit)
@@ -319,13 +431,14 @@ public sealed class IdolSystemService : IDisposable
         if (!cfg.Enabled || cfg.DropRate <= 0) return;
 
         var run = Game.MapRunOf(roll.Player);
-        if (run is null || !run.Atlas) return;
+        int areaLevel = EffectiveAreaLevel(run, roll.Player, roll.Monster.Level);
+        if (!CanDropInContext(cfg, run, areaLevel)) return;
 
         var rng = Game.AreaRng(roll.Player);
         int drops = RollCount(cfg, roll.Monster.Rarity, roll.Quantity, rng);
         int ilvl = DropLevel(roll.Monster.Level, roll.Monster.Rarity);
         for (int i = 0; i < drops; i++)
-            if (RollDroppedIdol(ilvl, roll.Rarity, cfg, rng) is { } idol)
+            if (RollDroppedIdol(ilvl, roll.Rarity, cfg, rng, areaLevel) is { } idol)
                 roll.Made.Add(idol);
     }
 
@@ -358,18 +471,25 @@ public sealed class IdolSystemService : IDisposable
     }
 
     internal Item? RollDroppedIdol(int itemLevel, double rarityMult, IdolBalanceConfig cfg, Random rng)
+        => RollDroppedIdol(itemLevel, rarityMult, cfg, rng, areaLevel: itemLevel);
+
+    internal Item? RollDroppedIdol(int itemLevel, double rarityMult, IdolBalanceConfig cfg, Random rng, int areaLevel)
     {
-        if (cfg.UniqueDropChance > 0
+        int effectiveIlvl = Math.Clamp(Math.Max(68, itemLevel), 68, 100);
+
+        if (cfg.EnableUniqueIdols
+            && cfg.UniqueDropChance > 0
             && _idolCatalog.UniqueIdols.Count > 0
             && rng.NextDouble() < cfg.UniqueDropChance)
         {
             var picked = _idolCatalog.UniqueIdols[rng.Next(_idolCatalog.UniqueIdols.Count)];
             var uniqueItem = _uniqueCatalog.CreateUniqueItem(picked, rng);
             if (uniqueItem is not null)
-                return uniqueItem with { ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100), Identified = false };
+                return uniqueItem with { ItemLevel = (byte)effectiveIlvl, Identified = false };
         }
 
-        var spec = PickRandomBase(rng);
+        var spec = PickRandomBase(areaLevel, cfg, rng);
+        if (spec is null) return null;
         var bt = Program.Items.ById(spec.BaseId);
         if (bt is null) return null;
 
@@ -378,24 +498,34 @@ public sealed class IdolSystemService : IDisposable
 
         var raw = ItemCatalog.Create(bt, random: rng) with
         {
-            ItemLevel = (byte)Math.Clamp(itemLevel, 1, 100),
+            ItemLevel = (byte)effectiveIlvl,
             Rarity = rarity,
             Identified = false,
         };
-        var rolled = Program.Rolls.Roll(raw, rarity, rng) with { Identified = false };
+        var rolled = RollIdolAffixes(raw, rarity, rng) with { Identified = false };
         return _idolHooks.FilterDisabledMods(rolled, rng, cfg);
     }
 
-    static IdolBaseSpec PickRandomBase(Random rng)
+    static IdolBaseSpec? PickRandomBase(int areaLevel, IdolBalanceConfig cfg, Random rng)
     {
-        int r = rng.Next(TotalDropWeight);
-        int acc = 0;
-        foreach (var spec in BaseSpecs)
+        int totalWeight = 0;
+        for (int i = 0; i < BaseSpecs.Length; i++)
         {
+            if (areaLevel >= EffectiveBaseMinAreaLevel(BaseSpecs[i].BaseMinAreaLevel, cfg))
+                totalWeight += BaseSpecs[i].DropWeight;
+        }
+        if (totalWeight <= 0) return null;
+
+        int r = rng.Next(totalWeight);
+        int acc = 0;
+        for (int i = 0; i < BaseSpecs.Length; i++)
+        {
+            var spec = BaseSpecs[i];
+            if (areaLevel < EffectiveBaseMinAreaLevel(spec.BaseMinAreaLevel, cfg)) continue;
             acc += spec.DropWeight;
             if (r < acc) return spec;
         }
-        return BaseSpecs[0];
+        return null;
     }
 
     // ---- Faustus Black Market gamble tab ----
@@ -427,13 +557,16 @@ public sealed class IdolSystemService : IDisposable
         }
     }
 
-    Item? RollGambledIdol(ItemCatalog.BaseType target, int characterLevel, Random rng)
+    internal Item? RollGambledIdol(ItemCatalog.BaseType target, int characterLevel, Random rng)
+        => RollGambledIdol(target, characterLevel, rng, _state.Current.Idols);
+
+    internal Item? RollGambledIdol(ItemCatalog.BaseType target, int characterLevel, Random rng, IdolBalanceConfig cfg)
     {
-        var cfg = _state.Current.Idols;
         int ilvl = Math.Clamp(Math.Max(68, characterLevel), 68, 84);
 
         // Unique Idols are all Minor Idol (1x1) bases
-        if (string.Equals(target.Id, "Metadata/Items/Relics/AtlasRelic1x1", StringComparison.OrdinalIgnoreCase)
+        if (cfg.EnableUniqueIdols
+            && string.Equals(target.Id, "Metadata/Items/Relics/AtlasRelic1x1", StringComparison.OrdinalIgnoreCase)
             && cfg.UniqueDropChance > 0
             && _idolCatalog.UniqueIdols.Count > 0
             && rng.NextDouble() < cfg.UniqueDropChance)
@@ -451,7 +584,7 @@ public sealed class IdolSystemService : IDisposable
             Rarity = rarity,
             Identified = true,
         };
-        var rolled = Program.Rolls.Roll(raw, rarity, rng) with { Identified = true };
+        var rolled = RollIdolAffixes(raw, rarity, rng) with { Identified = true };
         return _idolHooks.FilterDisabledMods(rolled, rng, cfg);
     }
 
@@ -517,9 +650,14 @@ public sealed class IdolSystemService : IDisposable
 
         string stateStr = cfg.Enabled ? "ON" : "OFF";
         string atlasStr = cfg.EnableAtlasTree ? "Atlas tree kept beside Idols" : "Atlas tree replaced by Idols";
-        string uniqueOdds = cfg.UniqueDropChance > 0 ? $"1/{Math.Max(1, (int)Math.Round(1.0 / cfg.UniqueDropChance))}" : "0%";
+        string uniqueOdds = !cfg.EnableUniqueIdols
+            ? "OFF"
+            : cfg.UniqueDropChance > 0 ? $"1/{Math.Max(1, (int)Math.Round(1.0 / cfg.UniqueDropChance))}" : "0%";
+        string dropGate = cfg.DropOnlyInNightmareMaps
+            ? $" | Drop gate: Nightmare maps only, lvl {cfg.MinDropAreaLevel}+"
+            : $" | Min area lvl: {cfg.MinDropAreaLevel}+";
         await who.Tell(
-            $"[Idols] System: {stateStr} ({atlasStr}) | Drop rate: x{cfg.DropRate:0.##} (unique {uniqueOdds}) | Faustus: {(cfg.FaustusGambleEnabled ? "ON" : "OFF")}\n"
+            $"[Idols] System: {stateStr} ({atlasStr}) | Drop rate: x{cfg.DropRate:0.##} (unique {uniqueOdds}){dropGate} | Faustus: {(cfg.FaustusGambleEnabled ? "ON" : "OFF")}\n"
             + $"[Idols] Atlas 4x5 panel (row 62): {totalIdols} Idol(s) ({occupiedCells}/20 cells), {identifiedIdols} identified, {stats.Count} active map stat(s)"
             + (families.Count > 0 ? $", families: {string.Join(", ", families.Order())}" : ""));
 

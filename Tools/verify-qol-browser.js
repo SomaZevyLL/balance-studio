@@ -153,8 +153,8 @@ async function main() {
         bench: { enabled: false, unlockAllRecipes: false, rollMultiplier: 1, modOverrides: [] }
       };
       mockIdolConfig = {
-        enabled: false, enableAtlasTree: true, faustusGambleEnabled: true, dropRate: 1, uniqueDropChance: 0.02, globalRollScalePct: 100,
-        mapScaling: { enabled: false, mode: 'mods', freeThreshold: 0, exponent: 0.7, uniqueModWeight: 4, w1x1: 1, w2Cell: 1.6, w3Cell: 2.1, w2x2: 2.5, uniqueSizeBonus: 1.5, baseLifePct: 0, baseDamagePct: 0, baseSpeedPct: 0, baseExtraValue: 0, perUnitLifePct: 0, perUnitDamagePct: 0, perUnitSpeedPct: 0, perUnitExtraValue: 0, extraStatKind: 'none' }
+        enabled: false, enableAtlasTree: true, faustusGambleEnabled: true, enableUniqueIdols: true, dropOnlyInNightmareMaps: false, minDropAreaLevel: 68, dropRate: 0.2, uniqueDropChance: 0.005, globalRollScalePct: 100,
+        mapScaling: { enabled: false, mode: 'mods', freeThreshold: 0, exponent: 0.7, uniqueModWeight: 4, w1x1: 1, w2Cell: 1.6, w3Cell: 2.1, w2x2: 2.5, uniqueSizeBonus: 1.5, baseLifePct: 0, baseDamagePct: 0, baseSpeedPct: 0, baseExtraValue: 0, perUnitLifePct: 0, perUnitDamagePct: 0, perUnitSpeedPct: 0, perUnitExtraValue: 0, extraStat: 'none' }
       };
       mockLeaguesConfig = { enabled: false, applyToNonAtlasMaps: false, values: {}, customMapStats: [] };
       mockDifficultyConfig = {
@@ -1688,10 +1688,76 @@ async function main() {
         assert(await js(`!document.querySelector('#iSysEnabled').checked`), 'iSysEnabled starts off');
         await click('#iSysEnabled');
         await setVal('#iSysDropRate', '2', 'input');
+        await setVal('#iSysMinLevel', '80', 'input');
+        await click('#iSysNightmareOnly');
+        await click('#iSysUniqueIdols');
+        await until(`document.querySelector('#iSysUniqueChancePct').disabled === true`, 'unique chance disabled when EnableUniqueIdols is off');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'idols shows unsaved bar');
         await click('#btnUnsavedSave');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'idols saved via bottom bar');
-        assert(mockIdolConfig.enabled, 'Idols opt-in persisted');
+        assert(mockIdolConfig.enabled && mockIdolConfig.minDropAreaLevel === 80 && mockIdolConfig.dropOnlyInNightmareMaps === true && mockIdolConfig.enableUniqueIdols === false, 'Idols new settings persisted');
+
+        // Idol map scaling visual contract: 3-col matrix, sliders, preset chips, row reset, no clipped #iExtraStat on 1366x768 & 1920x1080 (RU/EN)
+        await click('#iSubScaling');
+        await until(`!document.querySelector('#idolSubScaling').classList.contains('hidden')`, 'idol scaling subtab visible');
+        assert(await js(`document.querySelectorAll('#idolSubScaling .idol-matrix-table thead th').length === 3 &&
+          !document.querySelector('#thIMatType') &&
+          [...document.querySelectorAll('#idolSubScaling .idol-matrix-table tbody tr')].every(tr => tr.querySelectorAll('td').length === 3) &&
+          Boolean(document.querySelector('#iFreeThresholdRange') && document.querySelector('#iExponentRange') && document.querySelector('#iUniqueModWeightRange'))`),
+          'Idol scaling matrix must have strictly 3 columns without empty Type/note column and sliders for scaling params');
+        await setVal('#iFreeThresholdRange', '5', 'input');
+        await click('#btnExpHard');
+        await setVal('#iBaseLife', '25', 'input');
+        await setVal('#iExtraStat', 'crit', 'change');
+        assert(await js(`document.querySelector('#iFreeThreshold').value === '5' &&
+          document.querySelector('#iExponent').value === '1.4' &&
+          document.querySelector('#btnExpHard').classList.contains('active') &&
+          !document.querySelector('#btnExpSoft').classList.contains('active') &&
+          document.querySelector('#idolCtrlFreeThreshold').classList.contains('is-modified') &&
+          document.querySelector('#idolCtrlExponent').classList.contains('is-modified') &&
+          document.querySelector('[data-imat-row="life"]').classList.contains('is-modified') &&
+          !document.querySelector('[data-imat-reset="life"]').hidden &&
+          document.querySelector('[data-imat-row="extra"]').classList.contains('is-modified') &&
+          !document.querySelector('[data-imat-reset="extra"]').hidden`),
+          'Idol scaling sliders, exponent chips, and modified row highlighting must stay synchronized');
+        await click('[data-imat-reset="life"]');
+        await click('[data-imat-reset="extra"]');
+        assert(await js(`document.querySelector('#iBaseLife').value === '0' &&
+          document.querySelector('#iExtraStat').value === 'none' &&
+          !document.querySelector('[data-imat-row="life"]').classList.contains('is-modified') &&
+          document.querySelector('[data-imat-reset="life"]').hidden &&
+          !document.querySelector('[data-imat-row="extra"]').classList.contains('is-modified') &&
+          document.querySelector('[data-imat-reset="extra"]').hidden`),
+          'Idol scaling row reset buttons must clear row values and modified state');
+        await setVal('#iFreeThresholdRange', '0', 'input');
+        await click('#btnExpSoft');
+        const prevLangIdols = await js(`typeof lang === 'string' ? lang : 'ru'`);
+        for (const [vw, vh] of [[1366, 768], [1920, 1080]]) {
+          await send('Emulation.setDeviceMetricsOverride', { width: vw, height: vh, deviceScaleFactor: 1, mobile: false });
+          for (const lc of ['ru', 'en']) {
+            await js(`if (lang !== '${lc}') $('langBtn').click(); true;`);
+            const metrics = await js(`(() => {
+              const sel = document.querySelector('#iExtraStat');
+              const cs = getComputedStyle(sel);
+              const cv = document.createElement('canvas').getContext('2d');
+              cv.font = cs.font || (cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily);
+              const padX = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+              const maxOpt = Math.max(...[...sel.options].map(o => cv.measureText(o.textContent).width));
+              const rect = sel.getBoundingClientRect();
+              const cardHeights = [...document.querySelectorAll('#idolScalingParams > .idol-ctrl-box:not(.hidden)')].map(c => c.getBoundingClientRect().height);
+              const maxH = Math.max(...cardHeights), minH = Math.min(...cardHeights);
+              const cyr = /[\\u0400-\\u04FF]/.test(document.querySelector('#idolSubScaling').innerText || '');
+              const overflow = document.documentElement.scrollWidth > window.innerWidth + 1;
+              return { selW: rect.width, needW: maxOpt + padX + 20, maxH, minH, cyr, overflow };
+            })()`);
+            assert(metrics.selW >= metrics.needW, `#iExtraStat clipped at ${vw}x${vh} (${lc}): width=${metrics.selW}, need=${metrics.needW.toFixed(1)}`);
+            assert(metrics.maxH - metrics.minH <= 2, `Idol scaling top cards height mismatch at ${vw}x${vh} (${lc}): ${metrics.minH}..${metrics.maxH}`);
+            assert(!metrics.overflow, `Horizontal overflow in idol scaling at ${vw}x${vh} (${lc})`);
+            if (lc === 'en') assert(!metrics.cyr, `Cyrillic leaked in EN #idolSubScaling at ${vw}x${vh}`);
+          }
+        }
+        await js(`if (lang !== '${prevLangIdols}') $('langBtn').click(); true;`);
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
 
         await click('#groupRestored .view-btn[data-open="affliction"]');
         await until(`!document.querySelector('#panelAffliction').classList.contains('hidden') && afflictionState`, 'affliction loaded');

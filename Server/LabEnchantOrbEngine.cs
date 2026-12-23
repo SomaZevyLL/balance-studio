@@ -141,14 +141,27 @@ public sealed class LabEnchantOrbEngine : IDisposable
 
     static async Task NotifyRefusalAsync(Player player, string reason)
     {
+        bool ru = InGameText.IsRu;
         string message = reason switch
         {
-            "mirrored" => "[Lab Enchant] Нельзя зачаровать отражённый предмет. / Cannot enchant a mirrored item.",
-            "corrupted" => "[Lab Enchant] Осквернённые предметы отключены в настройках Сферы Лабиринта. / Corrupted items are disabled in Lab Enchant Orb settings.",
-            "slot_disabled" => "[Lab Enchant] Этот слот экипировки отключён в настройках Сферы Лабиринта. / This equipment slot is disabled in Lab Enchant Orb settings.",
-            "wrong_slot" => "[Lab Enchant] Сфера применяется только к шлему, перчаткам, ботинкам или поясу (в инвентаре/сундуке). / Orb applies only to Helmet, Gloves, Boots, or Belt (in inventory/stash).",
-            "empty_pool" => "[Lab Enchant] Для этого слота и тира нет доступных энчантов. / No enchants available for this slot and tier.",
-            _ => "[Lab Enchant] Нельзя применить Сферу Лабиринта к этому предмету. / Cannot apply Lab Enchant Orb to this item.",
+            "mirrored" => InGameText.L(ru,
+                "[Lab Enchant] Нельзя зачаровать отражённый предмет.",
+                "[Lab Enchant] Cannot enchant a mirrored item."),
+            "corrupted" => InGameText.L(ru,
+                "[Lab Enchant] Осквернённые предметы отключены в настройках Сферы Лабиринта.",
+                "[Lab Enchant] Corrupted items are disabled in Lab Enchant Orb settings."),
+            "slot_disabled" => InGameText.L(ru,
+                "[Lab Enchant] Этот слот экипировки отключён в настройках Сферы Лабиринта.",
+                "[Lab Enchant] This equipment slot is disabled in Lab Enchant Orb settings."),
+            "wrong_slot" => InGameText.L(ru,
+                "[Lab Enchant] Сфера применяется только к шлему, перчаткам, ботинкам или поясу (в инвентаре/сундуке).",
+                "[Lab Enchant] Orb applies only to Helmet, Gloves, Boots, or Belt (in inventory/stash)."),
+            "empty_pool" => InGameText.L(ru,
+                "[Lab Enchant] Для этого слота и тира нет доступных энчантов.",
+                "[Lab Enchant] No enchants available for this slot and tier."),
+            _ => InGameText.L(ru,
+                "[Lab Enchant] Нельзя применить Сферу Лабиринта к этому предмету.",
+                "[Lab Enchant] Cannot apply Lab Enchant Orb to this item."),
         };
         try
         {

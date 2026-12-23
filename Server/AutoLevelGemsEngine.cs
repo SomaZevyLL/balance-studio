@@ -133,7 +133,7 @@ public sealed class AutoLevelGemsEngine : IDisposable
         _subs.Add(GameEvents.CharacterAtRest.Add(ownerId, OnCharacterAtRest));
 
         _subs.Add(GameEvents.Command(ownerId, "bs_gemcap",
-            "/bs_gemcap [list|<gem|#> <max|stop|off>|pause|resume] — лимит уровня камней для автоповышения / gem auto-level cap",
+            "/bs_gemcap [list|<gem|#> <max|stop|off>|pause|resume] — gem auto-level cap",
             async (player, args) =>
             {
                 string reply = ExecuteGemCapCommand(player, args);
@@ -141,7 +141,7 @@ public sealed class AutoLevelGemsEngine : IDisposable
             }));
 
         _subs.Add(GameEvents.Command(ownerId, "bs_gemlock",
-            "/bs_gemlock [list|<gem|#> <max|stop|off>|pause|resume] — алиас /bs_gemcap / alias for /bs_gemcap",
+            "/bs_gemlock [list|<gem|#> <max|stop|off>|pause|resume] — alias for /bs_gemcap",
             async (player, args) =>
             {
                 string reply = ExecuteGemCapCommand(player, args);
@@ -149,7 +149,7 @@ public sealed class AutoLevelGemsEngine : IDisposable
             }));
 
         _subs.Add(GameEvents.Command(ownerId, "bs_autolevel",
-            "/bs_autolevel [on|off|pause|resume|status] — личная пауза автоповышения камней / personal auto-level pause",
+            "/bs_autolevel [on|off|pause|resume|status] — personal auto-level pause",
             async (player, args) =>
             {
                 string reply = ExecuteAutoLevelCommand(player, args);
@@ -348,7 +348,9 @@ public sealed class AutoLevelGemsEngine : IDisposable
     {
         bool serverOn = _state.Current.EffectiveConvenience.AutoLevelGems;
         bool paused = IsCharacterPaused(player);
-        return $"[balance-studio] Автоповышение камней: сервер={(serverOn ? "ВКЛ" : "ВЫКЛ")}, персонаж={(paused ? "ПАУЗА" : "АКТИВНО")}. Команды: /bs_autolevel on|off, /bs_gemcap list / Auto-level gems: server={(serverOn ? "ON" : "OFF")}, character={(paused ? "PAUSED" : "ACTIVE")}. Commands: /bs_autolevel on|off, /bs_gemcap list";
+        return InGameText.L(
+            $"[balance-studio] Автоповышение камней: сервер={(serverOn ? "ВКЛ" : "ВЫКЛ")}, персонаж={(paused ? "ПАУЗА" : "АКТИВНО")}. Команды: /bs_autolevel on|off, /bs_gemcap list",
+            $"[balance-studio] Auto-level gems: server={(serverOn ? "ON" : "OFF")}, character={(paused ? "PAUSED" : "ACTIVE")}. Commands: /bs_autolevel on|off, /bs_gemcap list");
     }
 
     string SetCharacterPaused(Player player, bool paused)
@@ -358,7 +360,10 @@ public sealed class AutoLevelGemsEngine : IDisposable
         {
             if (!_profiles.TryGetValue(key, out var prof))
             {
-                if (!paused) return "[balance-studio] Автоповышение для персонажа уже активно. / Auto-level is already active for this character.";
+                if (!paused)
+                    return InGameText.L(
+                        "[balance-studio] Автоповышение для персонажа уже активно.",
+                        "[balance-studio] Auto-level is already active for this character.");
                 prof = new CharacterGemCapProfile();
                 _profiles[key] = prof;
             }
@@ -369,8 +374,12 @@ public sealed class AutoLevelGemsEngine : IDisposable
         }
         MarkDirty(player, invalidateCache: true);
         return paused
-            ? "[balance-studio] Автоповышение камней поставлено на паузу для этого персонажа (/bs_gemcap resume — возобновить). / Gem auto-leveling paused for this character (/bs_gemcap resume to resume)."
-            : "[balance-studio] Автоповышение камней возобновлено для этого персонажа. / Gem auto-leveling resumed for this character.";
+            ? InGameText.L(
+                "[balance-studio] Автоповышение камней поставлено на паузу для этого персонажа (/bs_gemcap resume — возобновить).",
+                "[balance-studio] Gem auto-leveling paused for this character (/bs_gemcap resume to resume).")
+            : InGameText.L(
+                "[balance-studio] Автоповышение камней возобновлено для этого персонажа.",
+                "[balance-studio] Gem auto-leveling resumed for this character.");
     }
 
     public string ExecuteGemCapCommand(Player player, string[] args)
@@ -411,7 +420,9 @@ public sealed class AutoLevelGemsEngine : IDisposable
         if (ambiguous is { Count: > 1 })
         {
             var sb = new StringBuilder();
-            sb.Append($"[balance-studio] Найдено несколько камней по «{queryRaw}» — уточните имя или #индекс / Multiple gems match \"{queryRaw}\" — specify name or #index:");
+            sb.Append(InGameText.L(
+                $"[balance-studio] Найдено несколько камней по «{queryRaw}» — уточните имя или #индекс:",
+                $"[balance-studio] Multiple gems match \"{queryRaw}\" — specify name or #index:"));
             for (int i = 0; i < ambiguous.Count; i++)
                 sb.Append($" #{ambiguous[i].Index} {ambiguous[i].Name} (Lv.{ambiguous[i].Level})");
             return sb.ToString();
@@ -419,28 +430,39 @@ public sealed class AutoLevelGemsEngine : IDisposable
 
         if (resolvedName is null)
         {
-            return $"[balance-studio] Камень «{queryRaw}» не найден. Используйте /bs_gemcap list чтобы увидеть #индексы. / Gem \"{queryRaw}\" not found. Use /bs_gemcap list to see #indices.";
+            return InGameText.L(
+                $"[balance-studio] Камень «{queryRaw}» не найден. Используйте /bs_gemcap list чтобы увидеть #индексы.",
+                $"[balance-studio] Gem \"{queryRaw}\" not found. Use /bs_gemcap list to see #indices.");
         }
 
         if (isStop)
         {
             if (resolvedLevel is null)
-                return $"[balance-studio] Камень «{resolvedName}» сейчас не вставлен — укажите явный макс. уровень (например: /bs_gemcap \"{resolvedName}\" 5). / Gem \"{resolvedName}\" is not socketed — specify an explicit max level (e.g. /bs_gemcap \"{resolvedName}\" 5).";
+                return InGameText.L(
+                    $"[balance-studio] Камень «{resolvedName}» сейчас не вставлен — укажите явный макс. уровень (например: /bs_gemcap \"{resolvedName}\" 5).",
+                    $"[balance-studio] Gem \"{resolvedName}\" is not socketed — specify an explicit max level (e.g. /bs_gemcap \"{resolvedName}\" 5).");
             int stopLevel = Math.Clamp(resolvedLevel.Value, ConvenienceConfig.MinGemCapLevel, ConvenienceConfig.MaxGemCapLevel);
             SetPersonalCap(player, resolvedName, stopLevel);
-            return $"[balance-studio] {resolvedName}: зафиксирован на текущем уровне {stopLevel} (автоповышение остановлено). / {resolvedName}: locked at current level {stopLevel} (auto-level stopped).";
+            return InGameText.L(
+                $"[balance-studio] {resolvedName}: зафиксирован на текущем уровне {stopLevel} (автоповышение остановлено).",
+                $"[balance-studio] {resolvedName}: locked at current level {stopLevel} (auto-level stopped).");
         }
 
         if (isOff)
         {
             ClearPersonalCap(player, resolvedName);
-            return $"[balance-studio] {resolvedName}: ограничение уровня снято. / {resolvedName}: level cap removed.";
+            return InGameText.L(
+                $"[balance-studio] {resolvedName}: ограничение уровня снято.",
+                $"[balance-studio] {resolvedName}: level cap removed.");
         }
 
         int capLevel = parsedLevel!.Value;
         SetPersonalCap(player, resolvedName, capLevel);
-        string curInfo = resolvedLevel is int cl ? $" (сейчас Lv.{cl} / now Lv.{cl})" : "";
-        return $"[balance-studio] {resolvedName}: макс. уровень установлен на {capLevel}{curInfo}. / {resolvedName}: max level set to {capLevel}{curInfo}.";
+        bool ru = InGameText.IsRu;
+        string curInfo = resolvedLevel is int cl ? InGameText.L(ru, $" (сейчас Lv.{cl})", $" (now Lv.{cl})") : "";
+        return InGameText.L(ru,
+            $"[balance-studio] {resolvedName}: макс. уровень установлен на {capLevel}{curInfo}.",
+            $"[balance-studio] {resolvedName}: max level set to {capLevel}{curInfo}.");
     }
 
     string ClearAllCharacterCaps(Player player)
@@ -453,7 +475,9 @@ public sealed class AutoLevelGemsEngine : IDisposable
             SaveCapsLocked();
         }
         MarkDirty(player, invalidateCache: true);
-        return "[balance-studio] Все личные лимиты камней и пауза сброшены для этого персонажа. / All personal gem caps and pause cleared for this character.";
+        return InGameText.L(
+            "[balance-studio] Все личные лимиты камней и пауза сброшены для этого персонажа.",
+            "[balance-studio] All personal gem caps and pause cleared for this character.");
     }
 
     public void SetPersonalCap(Player player, string gemName, int maxLevel)
@@ -558,17 +582,20 @@ public sealed class AutoLevelGemsEngine : IDisposable
 
     string BuildGemListReply(Player player)
     {
+        bool ru = InGameText.IsRu;
         var cfg = _state.Current.EffectiveConvenience;
         var personal = SnapshotProfile(player);
         var gems = ListSocketedGems(player);
         var sb = new StringBuilder();
-        sb.Append($"[balance-studio] Автоповышение={(cfg.AutoLevelGems ? "ВКЛ" : "ВЫКЛ")}");
-        if (personal?.Paused == true) sb.Append(" [ПАУЗА/PAUSED]");
+        sb.Append(InGameText.L(ru,
+            $"[balance-studio] Автоповышение={(cfg.AutoLevelGems ? "ВКЛ" : "ВЫКЛ")}",
+            $"[balance-studio] Auto-level={(cfg.AutoLevelGems ? "ON" : "OFF")}"));
+        if (personal?.Paused == true) sb.Append(InGameText.L(ru, " [ПАУЗА]", " [PAUSED]"));
         if (cfg.AutoLevelDelaySeconds > 0) sb.Append($" [delay {cfg.AutoLevelDelaySeconds}s]");
         if (cfg.AutoLevelProtectCwdtLinks) sb.Append(" [CWDT-guard]");
         if (gems.Count == 0)
         {
-            sb.Append(" | Сокетированных камней нет / No socketed gems.");
+            sb.Append(InGameText.L(ru, " | Сокетированных камней нет.", " | No socketed gems."));
         }
         else
         {
@@ -578,7 +605,7 @@ public sealed class AutoLevelGemsEngine : IDisposable
                 if (i > 0) sb.Append("; ");
                 var g = gems[i];
                 sb.Append($"#{g.Index} {g.Name} Lv.{g.Level}");
-                if (g.ManuallyLocked) sb.Append(" [PKM-lock]");
+                if (g.ManuallyLocked) sb.Append(" [RMB-lock]");
                 if (g.EffectiveCap is int cap)
                     sb.Append(g.CapFromPersonal ? $" [cap:{cap}]" : $" [srv-cap:{cap}]");
                 if (g.BlockedByCwdt && g.CwdtMaxReqLevel is int req)
@@ -589,8 +616,9 @@ public sealed class AutoLevelGemsEngine : IDisposable
         return sb.ToString();
     }
 
-    static string BuildUsageReply() =>
-        "[balance-studio] Использование / Usage: /bs_gemcap list | /bs_gemcap <name|#> <1-30|stop|off> | /bs_gemcap pause|resume|reset (напр. / e.g. /bs_gemcap cwdt 5, /bs_gemcap 3 stop)";
+    static string BuildUsageReply() => InGameText.L(
+        "[balance-studio] Использование: /bs_gemcap list | /bs_gemcap <name|#> <1-30|stop|off> | /bs_gemcap pause|resume|reset (напр. /bs_gemcap cwdt 5, /bs_gemcap 3 stop)",
+        "[balance-studio] Usage: /bs_gemcap list | /bs_gemcap <name|#> <1-30|stop|off> | /bs_gemcap pause|resume|reset (e.g. /bs_gemcap cwdt 5, /bs_gemcap 3 stop)");
 
     void LoadCapsFromDisk()
     {

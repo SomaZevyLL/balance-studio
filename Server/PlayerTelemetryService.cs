@@ -163,8 +163,11 @@ public sealed partial class PlayerTelemetryService : IDisposable
         {
             var who = Program.PlayerOf(player);
             var s = Snapshot(AccountOf(player), args.FirstOrDefault() ?? who.Character);
-            await who.Tell(s is null ? "Нет данных / No statistics" :
-                $"{s.Name} · {s.Seconds / 3600}h {s.Seconds / 60 % 60}m · Входы/Sessions {s.Sessions} · Убийства/Kills {s.Kills} · Смерти/Deaths {s.Deaths} · Серия/Streak {s.Streak}/{s.BestStreak} · Карты/Maps {s.Maps.Values.Sum()}");
+            await who.Tell(s is null
+                ? InGameText.L("Нет данных.", "No statistics.")
+                : InGameText.L(
+                    $"{s.Name} · {s.Seconds / 3600}ч {s.Seconds / 60 % 60}м · Входы {s.Sessions} · Убийства {s.Kills} · Смерти {s.Deaths} · Серия {s.Streak}/{s.BestStreak} · Карты {s.Maps.Values.Sum()}",
+                    $"{s.Name} · {s.Seconds / 3600}h {s.Seconds / 60 % 60}m · Sessions {s.Sessions} · Kills {s.Kills} · Deaths {s.Deaths} · Streak {s.Streak}/{s.BestStreak} · Maps {s.Maps.Values.Sum()}"));
         });
         GameEvents.Kill.Add(ownerId, new HookGuard("telemetry.Kill", _log).Wrap<KillContext>(OnKill));
         GameEvents.PlayerDeath.Add(ownerId, OnPlayerDeath);

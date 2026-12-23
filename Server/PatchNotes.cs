@@ -1100,6 +1100,18 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             AddAdmin("access", "access", "firewall", "respec", L("Команды сброса (/bs_respec)", "Respec commands (/bs_respec)"),
                 $"{L("Выкл", "Off")} → {afterLabel}", "buff");
         }
+        if (InGameText.Normalize(access.InGameLanguage) == "ru")
+        {
+            Sections[^1].Entries.Add(new(
+                L("Язык игрового чата мода", "Mod in-game chat language"),
+                "English",
+                L("Русский", "Russian"),
+                "neutral",
+                null,
+                L("Игровые команды", "In-Game Commands")));
+            AddAdmin("access", "access", "firewall", "ingame-lang", L("Язык игрового чата", "In-game chat language"),
+                $"English → {L("Русский", "Russian")}", "neutral");
+        }
         if (s.EffectiveChatHub is { Enabled: true } chatHub)
         {
             var chatParts = new List<string>(5);
@@ -1510,10 +1522,14 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
     {
         if (section == "awakened" && a.ValueKind == JsonValueKind.True && b.ValueKind == JsonValueKind.False)
             return "nerf";
+        if (section == "idols" && field == "EnableUniqueIdols")
+            return b.ValueKind == JsonValueKind.False ? "nerf" : "buff";
+        if (section == "idols" && field == "DropOnlyInNightmareMaps")
+            return b.ValueKind == JsonValueKind.True ? "nerf" : "neutral";
         if (a.ValueKind == JsonValueKind.Undefined || (a.ValueKind == JsonValueKind.False && field is "Enabled" or "DropsEnabled")) return "new";
         if (a.ValueKind != JsonValueKind.Number || b.ValueKind != JsonValueKind.Number) return "neutral";
         bool inverse = (field.Contains("mana_cost") && !field.Contains("mana_cost_-%"))
-            || field is "RequiredLevel" or "RerollCurrencyCost" or "TwwtMinAreaLevel" or "CharmMinAreaLevel"
+            || field is "RequiredLevel" or "RerollCurrencyCost" or "TwwtMinAreaLevel" or "CharmMinAreaLevel" or "MinDropAreaLevel"
                 or "ManaCostPct" or "CostMultiplierPct" or "CooldownMs" or "CastTimeMs"
             || field.EndsWith("OneIn", StringComparison.Ordinal)
             || (section == "difficulty" && Regex.IsMatch(field, "Hp|Damage|Speed|Res|Crit|Penalty|Recovery|Life|PhysAs|Projectiles"));
@@ -1539,6 +1555,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "RoomWeightPrimalist") return L("Вес поляны Primalist", "Primalist clearing weight");
         if (key == "RoomWeightWarden") return L("Вес поляны Warden", "Warden clearing weight");
         if (key == "RoomWeightWarlock") return L("Вес поляны Warlock", "Warlock clearing weight");
+        if (key == "MinDropAreaLevel") return L("Мин. уровень локации для дропа", "Min drop area level");
+        if (key == "DropOnlyInNightmareMaps") return L("Только с Nightmare-карт", "Nightmare maps only");
+        if (key == "EnableUniqueIdols") return L("Уникальные Идолы", "Unique Idols");
         if (key == "ForestTrials") return L("Испытания за чармы", "Charm trials");
         if (key == "ForestOverride") return L("Настроить вход в лес", "Override Wildwood spawn");
         if (key == "ForestMinLevel") return L("Минимальный уровень области леса", "Minimum Wildwood area level");
@@ -1587,6 +1606,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "UniqueStrength") return L("Сила IIR для тира уников", "Unique IIR tier scale");
         if (key == "FixAct4GrandArena") return L("Фикс софтлока Акта 4: The Grand Arena → Daresso", "Act 4 softlock fix: The Grand Arena → Daresso");
         if (key == "FixAct4AscentPortal") return L("Фикс софтлока Акта 4: The Ascent → Oriath Portal (Акт 5)", "Act 4 softlock fix: The Ascent → Oriath Portal (Act 5)");
+        if (key == "FixNaturalMapTierDrops") return L("Фикс дропа карт тиром выше (+1/+2 без нодов Атласа)", "Higher-tier map drop fix (+1/+2 without Atlas nodes)");
         if (!ru) return key switch { "TitleEn" => "Title", "DescriptionEn" => "Description", _ => words };
         return key switch
         {

@@ -439,6 +439,7 @@ public sealed partial class WebEditorServer
                 snap.EffectiveConvenience.AutoLevelGems,
                 snap.EffectiveConvenience.FixAct4GrandArena,
                 snap.EffectiveConvenience.FixAct4AscentPortal,
+                snap.EffectiveConvenience.FixNaturalMapTierDrops,
             },
             Monsters = cfg.Monsters.AnyActive ? new
             {
@@ -524,6 +525,9 @@ public sealed partial class WebEditorServer
         if (qol.FixAct4AscentPortal)
             lines.Add(ru ? "• Кампания (Акт 4): фикс софтлока The Ascent — Oriath Portal в Акт 5 появляется сразу после рычага Resonator"
                          : "• Campaign (Act 4): The Ascent softlock fix — Oriath Portal to Act 5 appears immediately after pulling the Resonator lever");
+        if (qol.FixNaturalMapTierDrops)
+            lines.Add(ru ? "• Атлас: восстановлен базовый дроп карт тиром выше (+1 с магич./редк., +1/+2 с боссов) на T1–T15 при 0 нодов Атласа и 0 Voidstones"
+                         : "• Atlas: restored natural higher-tier map drops (+1 from Magic/Rare, +1/+2 from Unique/Boss) on T1–T15 maps with 0 Atlas tier nodes and 0 Voidstones");
         if (!cfg.AnyActive) return;
 
         lines.Add("");

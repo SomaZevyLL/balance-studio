@@ -979,21 +979,26 @@ public sealed class PetAutoLootEngine : IDisposable
 
     public static string BuildPetUnlockChatSuffix(CosmeticEntry pet, PetAutoLootConfig petsCfg, int ownedPetsCount, string? sourceLabel)
     {
+        bool ru = InGameText.IsRu;
         int tier = ComputePetTierForValue(pet.Value, petsCfg);
-        string tierName = PetTierName(tier, russian: true);
+        string tierName = PetTierName(tier, russian: ru);
         var tiers = petsCfg.Tiers is { Count: >= 5 } ? petsCfg.Tiers : PetAutoLootConfig.DefaultTiers();
         bool isFree = string.Equals(petsCfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase);
         var tierCfg = isFree ? petsCfg.FreeMode : tiers[Math.Clamp(tier, 1, 4)];
-        string cats = FormatTierCategories(tierCfg, russian: true);
+        string cats = FormatTierCategories(tierCfg, russian: ru);
         string srcPart = string.IsNullOrWhiteSpace(sourceLabel) ? "" : $" · {sourceLabel}";
         string nextMilestone = "";
         if (!isFree)
         {
             var nextTier = tiers.Skip(2).FirstOrDefault(t => t.MinOwnedPets > ownedPetsCount);
             if (nextTier is not null)
-                nextMilestone = $" (до Тира {nextTier.Tier} по коллекции: {ownedPetsCount}/{nextTier.MinOwnedPets})";
+                nextMilestone = InGameText.L(ru,
+                    $" (до Тира {nextTier.Tier} по коллекции: {ownedPetsCount}/{nextTier.MinOwnedPets})",
+                    $" (to Tier {nextTier.Tier} by collection: {ownedPetsCount}/{nextTier.MinOwnedPets})");
         }
-        return $"[Тир {tier} · {tierName} · цена {pet.Value}{srcPart}] · Автосбор: {cats} · Петов: {ownedPetsCount}{nextMilestone}";
+        return InGameText.L(ru,
+            $"[Тир {tier} · {tierName} · цена {pet.Value}{srcPart}] · Автосбор: {cats} · Петов: {ownedPetsCount}{nextMilestone}",
+            $"[Tier {tier} · {tierName} · price {pet.Value}{srcPart}] · Auto-loot: {cats} · Pets: {ownedPetsCount}{nextMilestone}");
     }
 
     public static string BuildPetStatusText(
@@ -1001,19 +1006,22 @@ public sealed class PetAutoLootEngine : IDisposable
         PetAutoLootConfig cfg,
         IReadOnlyList<(string Name, int Value, int Tier, string? SourceLabel, bool Equipped)>? ownedPets = null)
     {
+        bool ru = InGameText.IsRu;
         string petsStr = prof.WornPets.Count == 0
-            ? "нет (питомец не надет)"
+            ? InGameText.L(ru, "нет (питомец не надет)", "none (no pet equipped)")
             : string.Join(", ", prof.WornPets.Select(p =>
-                $"[T{p.PersonalTier}] {p.Name} (цена {p.Value}{(p.SourceLabel is not null ? $", {p.SourceLabel}" : "")})"));
+                InGameText.L(ru,
+                    $"[T{p.PersonalTier}] {p.Name} (цена {p.Value}{(p.SourceLabel is not null ? $", {p.SourceLabel}" : "")})",
+                    $"[T{p.PersonalTier}] {p.Name} (price {p.Value}{(p.SourceLabel is not null ? $", {p.SourceLabel}" : "")})")));
 
         string reasonStr = prof.TierReasonKind switch
         {
-            "none" => "питомец не надет",
-            "free" => "свободный режим (любой надетый пет)",
-            "value" => $"по цене пета ({prof.MaxPetValue} ≥ {prof.TierMinPetValue})",
-            "owned" => $"по коллекции ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets} петов)",
-            "both" => $"по цене пета ({prof.MaxPetValue} ≥ {prof.TierMinPetValue}) и коллекции ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets})",
-            _ => "базовый тир за надетого пета",
+            "none" => InGameText.L(ru, "питомец не надет", "no pet equipped"),
+            "free" => InGameText.L(ru, "свободный режим (любой надетый пет)", "free mode (any equipped pet)"),
+            "value" => InGameText.L(ru, $"по цене пета ({prof.MaxPetValue} ≥ {prof.TierMinPetValue})", $"by pet value ({prof.MaxPetValue} ≥ {prof.TierMinPetValue})"),
+            "owned" => InGameText.L(ru, $"по коллекции ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets} петов)", $"by collection ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets} pets)"),
+            "both" => InGameText.L(ru, $"по цене пета ({prof.MaxPetValue} ≥ {prof.TierMinPetValue}) и коллекции ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets})", $"by pet value ({prof.MaxPetValue} ≥ {prof.TierMinPetValue}) and collection ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets})"),
+            _ => InGameText.L(ru, "базовый тир за надетого пета", "base tier for equipped pet"),
         };
 
         string nextHint = "";
@@ -1022,10 +1030,10 @@ public sealed class PetAutoLootEngine : IDisposable
             var tiers = cfg.Tiers is { Count: >= 5 } ? cfg.Tiers : PetAutoLootConfig.DefaultTiers();
             var next = tiers[prof.Tier + 1];
             var reqs = new List<string>(2);
-            if (next.MinPetValue > 0) reqs.Add($"пет ценой ≥ {next.MinPetValue}");
-            if (next.MinOwnedPets > 0) reqs.Add($"коллекция ≥ {next.MinOwnedPets} петов (сейчас {prof.OwnedPetsCount})");
+            if (next.MinPetValue > 0) reqs.Add(InGameText.L(ru, $"пет ценой ≥ {next.MinPetValue}", $"pet value ≥ {next.MinPetValue}"));
+            if (next.MinOwnedPets > 0) reqs.Add(InGameText.L(ru, $"коллекция ≥ {next.MinOwnedPets} петов (сейчас {prof.OwnedPetsCount})", $"collection ≥ {next.MinOwnedPets} pets (now {prof.OwnedPetsCount})"));
             if (reqs.Count > 0)
-                nextHint = $" | До Тира {next.Tier}: " + string.Join(" или ", reqs);
+                nextHint = InGameText.L(ru, $" | До Тира {next.Tier}: " + string.Join(" или ", reqs), $" | To Tier {next.Tier}: " + string.Join(" or ", reqs));
         }
 
         var activeCats = new List<string>();
@@ -1051,11 +1059,13 @@ public sealed class PetAutoLootEngine : IDisposable
             ? $"+{cfg.ThematicRangeBonusPct}% range / +{cfg.ThematicSpeedBonusPct}% speed ({string.Join(", ", prof.ThematicSources)})"
             : "none";
 
-        string tierTitle = prof.Tier == 0 ? "Тир 0 (Нет пета)" : $"Тир {prof.Tier} ({PetTierName(prof.Tier, true)})";
+        string tierTitle = prof.Tier == 0
+            ? InGameText.L(ru, "Тир 0 (Нет пета)", "Tier 0 (No pet)")
+            : InGameText.L(ru, $"Тир {prof.Tier} ({PetTierName(prof.Tier, true)})", $"Tier {prof.Tier} ({PetTierName(prof.Tier, false)})");
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"Pet Auto-Loot: server={(cfg.Enabled ? "ON" : "OFF")}, yours={(prof.PlayerEnabled ? "ON" : "PAUSED")}");
-        sb.AppendLine($"Надеты: {petsStr}");
-        sb.AppendLine($"Итог: {tierTitle} — {reasonStr}{nextHint}");
+        sb.AppendLine(InGameText.L(ru, $"Надеты: {petsStr}", $"Equipped: {petsStr}"));
+        sb.AppendLine(InGameText.L(ru, $"Итог: {tierTitle} — {reasonStr}{nextHint}", $"Tier: {tierTitle} — {reasonStr}{nextHint}"));
         sb.AppendLine($"Range: {prof.EffectiveRange} | Loot speed setting: x{prof.EffectiveSpeed:0.##} | Mode: {(prof.InstantPickup ? "instant" : "walk")} | Scrolls: {(prof.IgnoreScrolls ? "ignored" : "pickup")} | Thematic: {thematic}");
         sb.Append($"Categories: {(activeCats.Count == 0 ? "none" : string.Join(", ", activeCats))}");
 
@@ -1066,9 +1076,11 @@ public sealed class PetAutoLootEngine : IDisposable
                 .ThenByDescending(x => x.Value)
                 .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
                 .Take(5)
-                .Select(x => $"[T{x.Tier}] {x.Name} ({x.Value}{(x.Equipped ? ", надет" : "")})");
+                .Select(x => $"[T{x.Tier}] {x.Name} ({x.Value}{(x.Equipped ? InGameText.L(ru, ", надет", ", equipped") : "")})");
             sb.AppendLine();
-            sb.Append($"Лучшие петы ({ownedPets.Count} шт., /pet list [1-4]): {string.Join(", ", top)}");
+            sb.Append(InGameText.L(ru,
+                $"Лучшие петы ({ownedPets.Count} шт., /pet list [1-4]): {string.Join(", ", top)}",
+                $"Top pets ({ownedPets.Count} total, /pet list [1-4]): {string.Join(", ", top)}"));
         }
         return sb.ToString();
     }
@@ -1078,6 +1090,7 @@ public sealed class PetAutoLootEngine : IDisposable
         int? filterTier,
         bool allUnlockedByDropsOff)
     {
+        bool ru = InGameText.IsRu;
         var counts = new int[5];
         foreach (var p in pets)
             if (p.Tier is >= 1 and <= 4) counts[p.Tier]++;
@@ -1089,19 +1102,31 @@ public sealed class PetAutoLootEngine : IDisposable
             .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        string scope = allUnlockedByDropsOff ? "все доступны (дроп выкл.)" : $"открыто {pets.Count}";
-        string header = $"Питомцы ({scope}): [T4]: {counts[4]} · [T3]: {counts[3]} · [T2]: {counts[2]} · [T1]: {counts[1]}";
+        string scope = allUnlockedByDropsOff
+            ? InGameText.L(ru, "все доступны (дроп выкл.)", "all unlocked (drops off)")
+            : InGameText.L(ru, $"открыто {pets.Count}", $"{pets.Count} unlocked");
+        string header = InGameText.L(ru,
+            $"Питомцы ({scope}): [T4]: {counts[4]} · [T3]: {counts[3]} · [T2]: {counts[2]} · [T1]: {counts[1]}",
+            $"Pets ({scope}): [T4]: {counts[4]} · [T3]: {counts[3]} · [T2]: {counts[2]} · [T1]: {counts[1]}");
         if (filtered.Count == 0)
-            return header + "\nНет питомцев" + (filterTier is int ft ? $" в Тире {ft}." : ".");
+            return header + "\n" + InGameText.L(ru,
+                "Нет питомцев" + (filterTier is int ft ? $" в Тире {ft}." : "."),
+                "No pets" + (filterTier is int ft2 ? $" in Tier {ft2}." : "."));
 
         const int maxLines = 15;
         var lines = filtered.Take(maxLines).Select(p =>
         {
             string src = string.IsNullOrWhiteSpace(p.SourceLabel) ? "" : $", {p.SourceLabel}";
-            string eq = p.Equipped ? " [надет]" : "";
-            return $"  [T{p.Tier}] {p.Name} (цена {p.Value}{src}){eq}";
+            string eq = p.Equipped ? InGameText.L(ru, " [надет]", " [equipped]") : "";
+            return InGameText.L(ru,
+                $"  [T{p.Tier}] {p.Name} (цена {p.Value}{src}){eq}",
+                $"  [T{p.Tier}] {p.Name} (price {p.Value}{src}){eq}");
         });
-        string more = filtered.Count > maxLines ? $"\n  ... (+{filtered.Count - maxLines} ещё; используйте /pet list <1-4>)" : "";
+        string more = filtered.Count > maxLines
+            ? InGameText.L(ru,
+                $"\n  ... (+{filtered.Count - maxLines} ещё; используйте /pet list <1-4>)",
+                $"\n  ... (+{filtered.Count - maxLines} more; use /pet list <1-4>)")
+            : "";
         return header + "\n" + string.Join("\n", lines) + more;
     }
 }

@@ -30,6 +30,9 @@ public sealed partial class WebEditorServer
                 DropRate = req.DropRate ?? cur.DropRate,
                 UniqueDropChance = req.UniqueDropChance ?? cur.UniqueDropChance,
                 FaustusGambleEnabled = req.FaustusGambleEnabled ?? cur.FaustusGambleEnabled,
+                MinDropAreaLevel = req.MinDropAreaLevel ?? cur.MinDropAreaLevel,
+                DropOnlyInNightmareMaps = req.DropOnlyInNightmareMaps ?? cur.DropOnlyInNightmareMaps,
+                EnableUniqueIdols = req.EnableUniqueIdols ?? cur.EnableUniqueIdols,
                 GlobalRollScalePct = req.GlobalRollScalePct ?? cur.GlobalRollScalePct,
                 MapScaling = req.MapScaling ?? cur.MapScaling,
             };
@@ -119,6 +122,8 @@ public sealed partial class WebEditorServer
             {
                 st.StatIndex,
                 st.StatId,
+                LabelRu = IdolCatalogBridge.FormatStatLabel(st.StatId, ru: true),
+                LabelEn = IdolCatalogBridge.FormatStatLabel(st.StatId, ru: false),
                 st.DefaultMin,
                 st.DefaultMax,
                 st.IsBinary,
@@ -150,9 +155,9 @@ public sealed partial class WebEditorServer
         var mods = _idolCatalog.Mods.Select(m => BuildIdolModPayload(m, cfg)).ToList();
         var uniqueIdols = _idolCatalog.UniqueIdols.Select(u =>
         {
-            string preview = u.StockExplicits.Count > 0
-                ? string.Join(" · ", u.StockExplicits.Take(2).Select(e => e.Description))
-                : u.BaseName;
+            var linesRu = IdolCatalogBridge.FormatUniqueLines(u, ru: true);
+            var linesEn = IdolCatalogBridge.FormatUniqueLines(u, ru: false);
+            string preview = linesEn.Count > 0 ? string.Join(" · ", linesEn.Take(2)) : u.BaseName;
             return new
             {
                 IconArt = IconCatalog.ForUnique(u.Name, u.BaseTypeId, u.BaseName),
@@ -161,6 +166,8 @@ public sealed partial class WebEditorServer
                 u.BaseName,
                 Modified = snap.UniquesByKey.ContainsKey(u.Key),
                 Preview = preview,
+                LinesRu = linesRu,
+                LinesEn = linesEn,
             };
         }).ToList();
 
@@ -172,6 +179,7 @@ public sealed partial class WebEditorServer
             Mods = mods,
             UniqueIdols = uniqueIdols,
             ModifiedModCount = cfg.ModsById.Count,
+            NightmareMaps = new[] { "Sanctuary", "Citadel", "Fortress", "Abomination", "Ziggurat" },
         };
     }
 
@@ -181,6 +189,9 @@ public sealed partial class WebEditorServer
         double? DropRate,
         double? UniqueDropChance,
         bool? FaustusGambleEnabled,
+        int? MinDropAreaLevel,
+        bool? DropOnlyInNightmareMaps,
+        bool? EnableUniqueIdols,
         double? GlobalRollScalePct,
         IdolMapScalingConfig? MapScaling);
     sealed record IdolModSaveRequest(string ModId, IdolModOverride? Override);

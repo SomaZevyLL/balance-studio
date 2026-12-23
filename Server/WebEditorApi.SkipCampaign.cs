@@ -76,7 +76,8 @@ public sealed partial class WebEditorServer
         if (method == "GET" && path == "/api/skipcampaign/search-items")
         {
             string q = ctx.Request.QueryString["q"] ?? "";
-            var items = _skipCampaign.SearchRewardCandidates(q, 25);
+            bool ru = !string.Equals(ctx.Request.QueryString["lang"], "en", StringComparison.OrdinalIgnoreCase);
+            var items = _skipCampaign.SearchRewardCandidates(q, 25, ru);
             await WriteJsonAsync(ctx, 200, new { Items = items }).ConfigureAwait(false);
             return true;
         }

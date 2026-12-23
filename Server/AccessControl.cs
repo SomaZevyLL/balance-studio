@@ -574,6 +574,7 @@ public sealed class AccessControl
             PasswordSalt = cfg.PasswordSalt ?? "",
             PasswordIterations = cfg.PasswordIterations is >= 10_000 and <= 1_000_000 ? cfg.PasswordIterations : 100_000,
             RespecCommandAccess = NormalizeRespecCommandAccess(cfg.RespecCommandAccess),
+            InGameLanguage = InGameText.Normalize(cfg.InGameLanguage),
         };
     }
 }

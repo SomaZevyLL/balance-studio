@@ -165,6 +165,12 @@ public sealed record IdolBalanceConfig
     public double UniqueDropChance { get; init; } = 0.005;
     [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public bool FaustusGambleEnabled { get; init; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public int MinDropAreaLevel { get; init; } = 68;
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public bool DropOnlyInNightmareMaps { get; init; } = false;
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public bool EnableUniqueIdols { get; init; } = true;
 
     public double GlobalRollScalePct { get; init; } = 100.0;
     public IdolMapScalingConfig MapScaling { get; init; } = new();
@@ -177,6 +183,9 @@ public sealed record IdolBalanceConfig
         && Math.Abs(DropRate - 0.2) < 1e-6
         && Math.Abs(UniqueDropChance - 0.005) < 1e-6
         && FaustusGambleEnabled
+        && MinDropAreaLevel == 68
+        && !DropOnlyInNightmareMaps
+        && EnableUniqueIdols
         && Math.Abs(GlobalRollScalePct - 100.0) < 1e-6
         && (MapScaling is null || MapScaling.IsDefault)
         && (ModsById is null || ModsById.Count == 0);
@@ -1830,6 +1839,9 @@ public sealed class BalanceStudioState
             DropRate = ClampNum(cfg.DropRate, 0.0, 100.0, 3),
             UniqueDropChance = ClampNum(cfg.UniqueDropChance, 0.0, 1.0, 4),
             FaustusGambleEnabled = cfg.FaustusGambleEnabled,
+            MinDropAreaLevel = Math.Clamp(cfg.MinDropAreaLevel, 1, 100),
+            DropOnlyInNightmareMaps = cfg.DropOnlyInNightmareMaps,
+            EnableUniqueIdols = cfg.EnableUniqueIdols,
             GlobalRollScalePct = ClampNum(cfg.GlobalRollScalePct, 1, 500, 1),
             MapScaling = cleanMap,
             ModsById = cleanMods,

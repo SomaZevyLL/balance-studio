@@ -34,8 +34,11 @@ public sealed record ConvenienceConfig
     /// <summary>Act 4 softlock fix: live-respawn Oriath Portal in The Ascent (1_4_7) immediately after pulling the Resonator lever.</summary>
     public bool FixAct4AscentPortal { get; init; } = false;
 
+    /// <summary>Restore natural PoE +1 (Magic/Rare) and +1/+2 (Unique/Map Boss) higher-tier map drops on Atlas maps T1–T15 when 0 Atlas tier nodes / 0 Voidstones are active.</summary>
+    public bool FixNaturalMapTierDrops { get; init; } = false;
+
     [JsonIgnore]
-    public bool AnyActive => SuppressShroudWalker || AutoOpenCampaignDoors || AutoLevelGems || FixAct4GrandArena || FixAct4AscentPortal;
+    public bool AnyActive => SuppressShroudWalker || AutoOpenCampaignDoors || AutoLevelGems || FixAct4GrandArena || FixAct4AscentPortal || FixNaturalMapTierDrops;
 
     [JsonIgnore]
     public int ActiveCount =>
@@ -43,7 +46,8 @@ public sealed record ConvenienceConfig
         + (AutoOpenCampaignDoors ? 1 : 0)
         + (AutoLevelGems ? 1 : 0)
         + (FixAct4GrandArena ? 1 : 0)
-        + (FixAct4AscentPortal ? 1 : 0);
+        + (FixAct4AscentPortal ? 1 : 0)
+        + (FixNaturalMapTierDrops ? 1 : 0);
 
     [JsonIgnore]
     public bool IsDefault => !AnyActive;
@@ -74,6 +78,7 @@ public sealed record ConvenienceConfig
         AutoLevelDefaultCaps = NormalizeCaps(cfg?.AutoLevelDefaultCaps),
         FixAct4GrandArena = cfg?.FixAct4GrandArena ?? false,
         FixAct4AscentPortal = cfg?.FixAct4AscentPortal ?? false,
+        FixNaturalMapTierDrops = cfg?.FixNaturalMapTierDrops ?? false,
     };
 
     public ConvenienceConfig Normalized() => Normalize(this);

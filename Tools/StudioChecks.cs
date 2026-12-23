@@ -765,6 +765,68 @@ internal static class StudioChecks
         Check(rescue.RescueOne(player, inv, original)?.Row == atlas && rescue.RescueOne(player, inv, original) is null
             && inv.Items(legacy).Count == 0 && inv.Items(atlas).Count == 1, "Rescue succeeds once after rollback");
 
+        // Nightmare map detection against real e7fd7541c AtlasNode / WorldAreas tables.
+        string[] expectedNightmares = ["MapWorldsSanctuary", "MapWorldsCitadel", "MapWorldsFortress", "MapWorldsAbomination", "MapWorldsZiggurat"];
+        Check(expectedNightmares.All(id => rescue.NightmareAreaIds.Contains(id))
+            && rescue.NightmareAreaIds.Count == 5
+            && !rescue.NightmareAreaIds.Contains("MapWorldsShapersRealm")
+            && !rescue.NightmareAreaIds.Contains("AtlasExilesBoss5"),
+            "Nightmare maps match the exact 5 Tier 17 AtlasNode areas");
+
+        // MinDropAreaLevel and DropOnlyInNightmareMaps gates.
+        var t16Run = new MapDevice.Run(name, new MapDevice.MapArea(14512, "MapWorldsChimera", "Pit of the Chimera", 16) { Level = 83, IsMapArea = true }, MapMods.None) { Atlas = true };
+        var t14Run = new MapDevice.Run(name, new MapDevice.MapArea(100, "MapWorldsDunes", "Dunes", 14) { Level = 75, IsMapArea = true }, MapMods.None) { Atlas = true };
+        var nmRun = new MapDevice.Run(name, new MapDevice.MapArea(45622, "MapWorldsSanctuary", "Sanctuary", 17) { Level = 84, IsMapArea = true }, MapMods.None) { Atlas = true };
+        var minLvlCfg = new IdolBalanceConfig { Enabled = true, DropRate = 1, MinDropAreaLevel = 80 };
+        Check(!rescue.CanDropInContext(minLvlCfg, t14Run, 75)
+            && rescue.CanDropInContext(minLvlCfg, t16Run with { Area = t16Run.Area with { Level = 80 } }, 80)
+            && rescue.CanDropInContext(minLvlCfg, t16Run, 83)
+            && !rescue.CanDropInContext(new IdolBalanceConfig { Enabled = true, DropRate = 1, MinDropAreaLevel = 68 }, null, 68)
+            && rescue.CanDropInContext(new IdolBalanceConfig { Enabled = true, DropRate = 1, MinDropAreaLevel = 45 }, null, 45)
+            && !rescue.CanDropInContext(new IdolBalanceConfig { Enabled = true, DropRate = 1, MinDropAreaLevel = 45 }, null, 44),
+            "Idol MinDropAreaLevel gate (68+ Atlas-only, <68 allows campaign)");
+        var nmOnlyCfg = new IdolBalanceConfig { Enabled = true, DropRate = 1, DropOnlyInNightmareMaps = true, MinDropAreaLevel = 68 };
+        Check(!rescue.CanDropInContext(nmOnlyCfg, t16Run, 83)
+            && !rescue.CanDropInContext(nmOnlyCfg, null, 84)
+            && rescue.CanDropInContext(nmOnlyCfg, nmRun, 84)
+            && !rescue.CanDropInContext(nmOnlyCfg with { MinDropAreaLevel = 85 }, nmRun, 84),
+            "Idol DropOnlyInNightmareMaps gate with MinDropAreaLevel");
+
+        // EnableUniqueIdols = false blocks drop, Faustus gamble, and placed row 62 unique idols.
+        var noUniqCfg = new IdolBalanceConfig { Enabled = true, DropRate = 1, UniqueDropChance = 1.0, EnableUniqueIdols = false };
+        var yesUniqCfg = noUniqCfg with { EnableUniqueIdols = true };
+        var dropNoU = rescue.RollDroppedIdol(83, 1.0, noUniqCfg, new Random(19));
+        var dropYesU = rescue.RollDroppedIdol(83, 1.0, yesUniqCfg, new Random(19));
+        var gambleNoU = rescue.RollGambledIdol(idolBase, 83, new Random(23), noUniqCfg);
+        var gambleYesU = rescue.RollGambledIdol(idolBase, 83, new Random(23), yesUniqCfg);
+        Check(dropNoU is not null && dropNoU.Rarity != ItemRarity.Unique
+            && dropYesU is not null && dropYesU.Rarity == ItemRarity.Unique
+            && gambleNoU is not null && gambleNoU.Rarity != ItemRarity.Unique
+            && gambleYesU is not null && gambleYesU.Rarity == ItemRarity.Unique,
+            "EnableUniqueIdols blocks or allows drops and Faustus 1x1 gambles");
+        // Verify placed unique idol is ignored when EnableUniqueIdols = false.
+        var uniqueIdolItem = dropYesU! with { Identified = true };
+        var freeU = inv.FreeCell(atlas, 1, 1, Game.ShapeOf)!.Value;
+        var addedU = inv.Add(atlas, freeU.X, freeU.Y, uniqueIdolItem);
+        var statsOff = rescue.CollectRow62IdolStats(player, noUniqCfg);
+        var statsOn = rescue.CollectRow62IdolStats(player, yesUniqCfg);
+        inv.Remove(atlas, addedU.Id);
+        Check(statsOn.IdolCount == statsOff.IdolCount + 1,
+            "EnableUniqueIdols = false ignores already-placed unique idols in row 62");
+
+        // Human-readable bilingual unique idol lines: no '|' concatenation, 0 Cyrillic in EN.
+        Check(idols.UniqueIdols.Count == 41, $"Expected 41 unique idols, got {idols.UniqueIdols.Count}");
+        var cyrillicRx = new System.Text.RegularExpressions.Regex(@"[\u0400-\u052F]");
+        foreach (var u in idols.UniqueIdols)
+        {
+            var ruLines = IdolCatalogBridge.FormatUniqueLines(u, ru: true);
+            var enLines = IdolCatalogBridge.FormatUniqueLines(u, ru: false);
+            Check(ruLines.Count > 0 && enLines.Count > 0
+                && ruLines.All(l => !l.Contains('|'))
+                && enLines.All(l => !l.Contains('|') && !cyrillicRx.IsMatch(l)),
+                $"Unique idol {u.Name} formatted cleanly in RU/EN");
+        }
+
         var ring = Program.Items.All.First(b => b.Name == "Shadowed Ring" && ItemCrafter.Craftable(Program.Items, b));
         var ticket = new Delivery(Guid.NewGuid(), account, name, new(ring.Id, "rare", 84, 0, "", [], []), Processing: true);
         const string queue = "data/mods/balance-studio-items.json";
@@ -1540,6 +1602,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 HideoutsSyncChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} HideoutsSync checks passed.");
+                beforeWave = _count;
+                V135IdolsSkipMapTierChecks(args[0]);
+                Console.WriteLine($"[OK] {_count - beforeWave} V135IdolsSkipMapTier checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -1675,11 +1740,12 @@ internal static class StudioChecks
 
         var petEntry = new CosmeticEntry { Name = "Breachlord Pet", Kind = "Pet", Value = 320 };
         string unlockSuffix = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, def, 4, "Breach");
-        Check(unlockSuffix.Contains("Тир 3", StringComparison.Ordinal)
-            && unlockSuffix.Contains("Редкий", StringComparison.Ordinal)
+        Check(unlockSuffix.Contains("Tier 3", StringComparison.Ordinal)
+            && unlockSuffix.Contains("Rare", StringComparison.Ordinal)
             && unlockSuffix.Contains("320", StringComparison.Ordinal)
-            && unlockSuffix.Contains("Петов: 4", StringComparison.Ordinal),
-            "Pet unlock chat suffix includes tier, rarity, price, and count");
+            && unlockSuffix.Contains("Pets: 4", StringComparison.Ordinal)
+            && !HasCyrillic(unlockSuffix),
+            "Pet unlock chat suffix defaults to English with tier, rarity, price, and count");
 
         var profByValue = new EffectivePetProfile(
             1, 3, def.Tiers[3],
@@ -1694,10 +1760,23 @@ internal static class StudioChecks
         };
         string statusText = PetAutoLootEngine.BuildPetStatusText(profByValue, def, ownedSample);
         Check(statusText.Contains("[T3] Breachlord Pet", StringComparison.Ordinal)
-            && statusText.Contains("Итог: Тир 3 (Редкий)", StringComparison.Ordinal)
-            && statusText.Contains("по цене пета (320 ≥ 280)", StringComparison.Ordinal)
-            && statusText.Contains("[T4] Uber Dragon", StringComparison.Ordinal),
-            "Pet status output shows personal tier, effective tier reason, and best pets");
+            && statusText.Contains("Tier: Tier 3 (Rare)", StringComparison.Ordinal)
+            && statusText.Contains("by pet value (320 ≥ 280)", StringComparison.Ordinal)
+            && statusText.Contains("[T4] Uber Dragon", StringComparison.Ordinal)
+            && !HasCyrillic(statusText),
+            "Pet status output defaults to English with personal tier, effective tier reason, and best pets");
+
+        using (InGameText.BindProvider(() => "ru"))
+        {
+            string unlockRu = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, def, 4, "Breach");
+            string statusRu = PetAutoLootEngine.BuildPetStatusText(profByValue, def, ownedSample);
+            Check(unlockRu.Contains("Тир 3", StringComparison.Ordinal)
+                && unlockRu.Contains("Редкий", StringComparison.Ordinal)
+                && unlockRu.Contains("Петов: 4", StringComparison.Ordinal)
+                && statusRu.Contains("Итог: Тир 3 (Редкий)", StringComparison.Ordinal)
+                && statusRu.Contains("по цене пета (320 ≥ 280)", StringComparison.Ordinal),
+                "Pet chat messages switch cleanly to Russian when inGameLanguage=ru");
+        }
 
         string listT4 = PetAutoLootEngine.BuildPetListText(ownedSample, 4, allUnlockedByDropsOff: false);
         Check(listT4.Contains("[T4] Uber Dragon", StringComparison.Ordinal)
@@ -3243,7 +3322,7 @@ internal static class StudioChecks
             && RoundTrip(JsonSerializer.Deserialize<AfflictionConfig>("""{"enabled":true,"twwtDropChance":0.0002,"charmDropRate":0.002}""", json)!)
                 is { Enabled: true, TwwtDropChance: .0002, CharmDropRate: .002 }
             && RoundTrip(JsonSerializer.Deserialize<IdolBalanceConfig>("""{"dropRate":1,"uniqueDropChance":0.02}""", json)!)
-                is { DropRate: 1, UniqueDropChance: .02 }, "Restored defaults and legacy JSON");
+                is { DropRate: 1, UniqueDropChance: .02, MinDropAreaLevel: 68, DropOnlyInNightmareMaps: false, EnableUniqueIdols: true }, "Restored defaults and legacy JSON");
         var pool = on with { EnableCharms = false, CharmTwoModifiers = false, ExcludeInertModifiers = false, TwwtDropChance = 0 };
         Check(AfflictionEngine.Chances(pool, MonsterRarity.Unique, true, 83) == (0d, 0d) && !pool.Filter, "Zero chance");
         var req = new LootSimulationRequest { AfflictionDraft = on };
@@ -3528,6 +3607,20 @@ internal static class StudioChecks
         Check(!regNotes.Text.Contains("Metadata/Items/") && !regNotes.Text.Contains("{")
             && regNotes.Text.Contains("/pet") && regNotes.Text.Contains("/wildwood") && !regNotes.Text.Contains("/petloot")
             && regNotes.Text.Contains("5%"), "PatchNotes readable challenges, commands, and UniqueDropChance %");
+
+        var idolFlagCfg = defaults with
+        {
+            Idols = new() { Enabled = true, MinDropAreaLevel = 80, DropOnlyInNightmareMaps = true, EnableUniqueIdols = false }
+        };
+        var idolFlagRu = new PatchNotes(true, "IdolFlags", 13, webRoot);
+        idolFlagRu.Build(idolFlagCfg, new());
+        var idolFlagEn = new PatchNotes(false, "IdolFlags", 13, webRoot);
+        idolFlagEn.Build(idolFlagCfg, new());
+        var idolCyr = new System.Text.RegularExpressions.Regex(@"[\u0400-\u052F]");
+        Check(idolFlagRu.Text.Contains("80") && idolFlagRu.Text.Contains("Nightmare") && idolFlagRu.Text.Contains("Уникальные Идолы")
+            && idolFlagEn.Text.Contains("80") && idolFlagEn.Text.Contains("Nightmare") && idolFlagEn.Text.Contains("Unique Idols")
+            && !idolCyr.IsMatch(idolFlagEn.Text),
+            "PatchNotes renders Idol MinDropAreaLevel, DropOnlyInNightmareMaps, EnableUniqueIdols in RU/EN with 0 Cyrillic in EN");
         var regAdmin = JsonSerializer.SerializeToElement(regNotes.BuildAdminChanges(regCfg, new()));
         var regItems = regAdmin.GetProperty("Groups").EnumerateArray()
             .SelectMany(g => g.GetProperty("Items").EnumerateArray()).ToList();
@@ -8184,7 +8277,9 @@ internal static class StudioChecks
             using (File.Open(ChallengesEngine.ProgressFilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
                 var message = await rewards.ClaimRewardsAsync(claimant);
-                Check(!message.Contains("Получено наград: 1") && Gold() == initialGold + 17,
+                Check(!message.Contains("Claimed 1 reward", StringComparison.Ordinal)
+                    && !message.Contains("Получено наград: 1", StringComparison.Ordinal)
+                    && Gold() == initialGold + 17,
                     "Committed grant with rejected JSON is not reported as fully saved");
                 using var restart = new ChallengesEngine(ldState, telSvc, ldCos, unique, Console.WriteLine);
                 await restart.ClaimRewardsAsync(claimant);
@@ -14372,6 +14467,482 @@ internal static class StudioChecks
             GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
         }
     }
+
+    static void V135IdolsSkipMapTierChecks(string repo)
+    {
+        var cyrillicRx = new System.Text.RegularExpressions.Regex(@"[\u0400-\u052F]");
+        var state = new BalanceStudioState(_ => { });
+        var formatter = StatDescriptionFormatter.Load();
+        var unique = new UniqueCatalogBridge(formatter);
+        var idols = new IdolCatalogBridge(formatter, unique);
+        using var idolHooks = new IdolBalanceHooks(state, idols, _ => { });
+        using var idolSys = new IdolSystemService(state, idols, unique, idolHooks, _ => { });
+
+        // ===== 1. Legacy of Phrecia Idols: affix limits (Magic 1-2 1P/1S; Rare 3-4 2P/2S), size pools, area-level thresholds =====
+        static (int Total, int Prefixes, int Suffixes) CountAffixes(Item item)
+        {
+            int total = 0, pre = 0, suf = 0;
+            foreach (var m in item.Mods)
+            {
+                if (m.Section != ModSection.Explicit) continue;
+                total++;
+                var def = Program.Items.Mods.ByHash(m.Hash);
+                if (def?.GenerationType == 1) pre++;
+                else if (def?.GenerationType == 2) suf++;
+            }
+            return (total, pre, suf);
+        }
+
+        string[] allBaseIds =
+        [
+            "Metadata/Items/Relics/AtlasRelic1x1",
+            "Metadata/Items/Relics/AtlasRelic1x2",
+            "Metadata/Items/Relics/AtlasRelic2x1",
+            "Metadata/Items/Relics/AtlasRelic1x3",
+            "Metadata/Items/Relics/AtlasRelic3x1",
+            "Metadata/Items/Relics/AtlasRelic2x2",
+        ];
+
+        var rng = new Random(13501);
+        int rareCount = 0, magicCount = 0, rare3 = 0, rare4 = 0;
+        var dropCfg = new IdolBalanceConfig { Enabled = true, DropRate = 1.0, MinDropAreaLevel = 68, EnableUniqueIdols = false };
+
+        // 1a. Verify every base via Faustus gamble, direct RollIdolAffixes, and /bs_idol CreateTestIdol
+        foreach (string baseId in allBaseIds)
+        {
+            var bt = Program.Items.ById(baseId);
+            Check(bt is not null, $"Idol base exists: {baseId}");
+            for (int i = 0; i < 60; i++)
+            {
+                var gambled = idolSys.RollGambledIdol(bt!, 83, rng, dropCfg);
+                Check(gambled is not null && gambled.Rarity is ItemRarity.Magic or ItemRarity.Rare,
+                    $"Faustus gamble produced Magic/Rare for {bt!.Name}");
+                var (tot, pre, suf) = CountAffixes(gambled!);
+                if (gambled!.Rarity == ItemRarity.Rare)
+                {
+                    rareCount++;
+                    if (tot == 3) rare3++;
+                    else if (tot == 4) rare4++;
+                    Check(tot is >= 3 and <= 4 && pre <= 2 && suf <= 2,
+                        $"Rare {bt.Name} (Faustus) affix cap violated: total={tot}, P={pre}, S={suf}");
+                }
+                else
+                {
+                    magicCount++;
+                    Check(tot is >= 1 and <= 2 && pre <= 1 && suf <= 1,
+                        $"Magic {bt.Name} (Faustus) affix cap violated: total={tot}, P={pre}, S={suf}");
+                }
+
+                // Every explicit mod must belong strictly to this base's size tag pool
+                foreach (var m in gambled.Mods)
+                {
+                    if (m.Section != ModSection.Explicit) continue;
+                    var modDef = Program.Items.Mods.ByHash(m.Hash);
+                    Check(modDef is not null && modDef.Domain == IdolCatalogBridge.IdolModDomain && modDef.WeightFor(bt.Tags) > 0,
+                        $"Idol {bt.Name} rolled out-of-pool mod {modDef?.Id ?? m.Hash.ToString()}");
+                }
+            }
+
+            // /bs_idol path (CreateTestIdol)
+            for (int i = 0; i < 20; i++)
+            {
+                var (_, testItem) = idols.CreateTestIdol(bt!.Name, rng, idolHooks.FilterDisabledMods);
+                Check(testItem is not null && testItem.Rarity == ItemRarity.Rare, $"/bs_idol creates Rare {bt.Name}");
+                var (tot, pre, suf) = CountAffixes(testItem!);
+                Check(tot is >= 3 and <= 4 && pre <= 2 && suf <= 2,
+                    $"Rare {bt.Name} (/bs_idol) affix cap violated: total={tot}, P={pre}, S={suf}");
+                foreach (var m in testItem!.Mods)
+                {
+                    if (m.Section != ModSection.Explicit) continue;
+                    var modDef = Program.Items.Mods.ByHash(m.Hash);
+                    Check(modDef is not null && modDef.WeightFor(bt.Tags) > 0,
+                        $"/bs_idol {bt.Name} rolled out-of-pool mod {modDef?.Id ?? m.Hash.ToString()}");
+                }
+            }
+        }
+        Check(rareCount > 100 && magicCount > 40 && rare3 > 0 && rare4 > 0,
+            $"Observed full Magic/Rare Idol distribution (rare={rareCount} [3:{rare3},4:{rare4}], magic={magicCount})");
+
+        // 1b. Monster drop path (RollDroppedIdol) + Phrecia area-level base thresholds (68 / 75 / 81)
+        var dropped70 = new Dictionary<string, int>(StringComparer.Ordinal);
+        var dropped76 = new Dictionary<string, int>(StringComparer.Ordinal);
+        var dropped81 = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (int i = 0; i < 500; i++)
+        {
+            var d70 = idolSys.RollDroppedIdol(70, 1.0, dropCfg, rng, areaLevel: 70);
+            var d76 = idolSys.RollDroppedIdol(76, 1.0, dropCfg, rng, areaLevel: 76);
+            var d81 = idolSys.RollDroppedIdol(81, 1.0, dropCfg, rng, areaLevel: 81);
+            Check(d70 is not null && d76 is not null && d81 is not null, "Idol drops non-null at 70/76/81");
+            foreach (var (d, map) in new[] { (d70!, dropped70), (d76!, dropped76), (d81!, dropped81) })
+            {
+                var bt = Program.Items.ByHash(d.TypeHash)!;
+                map[bt.Id] = map.GetValueOrDefault(bt.Id) + 1;
+                var (tot, pre, suf) = CountAffixes(d);
+                if (d.Rarity == ItemRarity.Rare)
+                    Check(tot is >= 3 and <= 4 && pre <= 2 && suf <= 2,
+                        $"Dropped Rare {bt.Name} violated 3-4 / 2P2S cap: total={tot}, P={pre}, S={suf}");
+                else
+                    Check(tot is >= 1 and <= 2 && pre <= 1 && suf <= 1,
+                        $"Dropped Magic {bt.Name} violated 1-2 / 1P1S cap: total={tot}, P={pre}, S={suf}");
+                foreach (var m in d.Mods)
+                {
+                    if (m.Section != ModSection.Explicit) continue;
+                    var modDef = Program.Items.Mods.ByHash(m.Hash);
+                    Check(modDef is not null && modDef.WeightFor(bt.Tags) > 0,
+                        $"Dropped {bt.Name} rolled out-of-pool mod {modDef?.Id ?? m.Hash.ToString()}");
+                }
+            }
+        }
+        Check(dropped70.GetValueOrDefault("Metadata/Items/Relics/AtlasRelic1x1") > 0
+            && dropped70.GetValueOrDefault("Metadata/Items/Relics/AtlasRelic1x2") > 0
+            && dropped70.GetValueOrDefault("Metadata/Items/Relics/AtlasRelic2x1") > 0
+            && dropped70.GetValueOrDefault("Metadata/Items/Relics/AtlasRelic1x3") == 0
+            && dropped70.GetValueOrDefault("Metadata/Items/Relics/AtlasRelic3x1") == 0
+            && dropped70.GetValueOrDefault("Metadata/Items/Relics/AtlasRelic2x2") == 0,
+            "Area lvl 70 (MinDropAreaLevel=68) drops only Minor/Kamasan/Noble (0 Burial/Totemic/Conqueror)");
+        Check((dropped76.GetValueOrDefault("Metadata/Items/Relics/AtlasRelic1x3") + dropped76.GetValueOrDefault("Metadata/Items/Relics/AtlasRelic3x1")) > 0
+            && dropped76.GetValueOrDefault("Metadata/Items/Relics/AtlasRelic2x2") == 0,
+            "Area lvl 76 drops Burial/Totemic and 0 Conqueror");
+        Check(allBaseIds.All(id => dropped81.GetValueOrDefault(id) > 0),
+            "Area lvl 81+ drops all 6 Idol bases including Conqueror (2x2)");
+
+        // Shifted thresholds when MinDropAreaLevel < 68 (45 -> 45 / 52 / 58) and >= 84 (all 6 at 84)
+        var shiftedCfg = dropCfg with { MinDropAreaLevel = 45 };
+        Check(IdolSystemService.EffectiveBaseMinAreaLevel(68, shiftedCfg) == 45
+            && IdolSystemService.EffectiveBaseMinAreaLevel(75, shiftedCfg) == 52
+            && IdolSystemService.EffectiveBaseMinAreaLevel(81, shiftedCfg) == 58,
+            "MinDropAreaLevel=45 shifts Phrecia base thresholds to 45/52/58");
+        var lvl45Drop = idolSys.RollDroppedIdol(45, 1.0, shiftedCfg, rng, areaLevel: 45);
+        Check(lvl45Drop is not null && lvl45Drop.Mods.Any(m => m.Section == ModSection.Explicit),
+            "Idol dropped at shifted MinDropAreaLevel=45 still rolls Domain 37 affixes");
+        var lvl84Cfg = dropCfg with { MinDropAreaLevel = 84 };
+        Check(IdolSystemService.EffectiveBaseMinAreaLevel(68, lvl84Cfg) == 84
+            && IdolSystemService.EffectiveBaseMinAreaLevel(75, lvl84Cfg) == 84
+            && IdolSystemService.EffectiveBaseMinAreaLevel(81, lvl84Cfg) == 84,
+            "MinDropAreaLevel=84 unlocks all 6 bases immediately at 84");
+
+        // 1c. Verify Program.Rolls.Roll directly respects UseJewelAffixCaps("AtlasRelic") (protects any caller/recombinator)
+        var relicCapOwner = new ModuleLifetime("test:v135-idol-caps");
+        using (ItemRolls.UseJewelAffixCaps(relicCapOwner, "AtlasRelic"))
+        {
+            var minorBt = Program.Items.ById("Metadata/Items/Relics/AtlasRelic1x1")!;
+            for (int i = 0; i < 60; i++)
+            {
+                var whiteMinor = ItemCatalog.Create(minorBt) with { ItemLevel = 83, Rarity = ItemRarity.Normal };
+                var rolledRare = Program.Rolls.Roll(whiteMinor, ItemRarity.Rare, rng);
+                var (rTot, rPre, rSuf) = CountAffixes(rolledRare);
+                Check(rolledRare.Rarity == ItemRarity.Rare && rTot is >= 3 and <= 4 && rPre <= 2 && rSuf <= 2,
+                    $"Program.Rolls.Roll Rare Minor Idol violated 3-4 / 2P2S cap: total={rTot}, P={rPre}, S={rSuf}");
+
+                var rolledMagic = Program.Rolls.Roll(whiteMinor, ItemRarity.Magic, rng);
+                var (mTot, mPre, mSuf) = CountAffixes(rolledMagic);
+                Check(rolledMagic.Rarity == ItemRarity.Magic && mTot is >= 1 and <= 2 && mPre <= 1 && mSuf <= 1,
+                    $"Program.Rolls.Roll Magic Minor Idol violated 1-2 / 1P1S cap: total={mTot}, P={mPre}, S={mSuf}");
+            }
+        }
+
+        // ===== 2. In-game localization (skipcampaign + chat commands: 0 Cyrillic by default/en, RU when explicit) & Pyrolyzed compatibility =====
+        var defaultAccess = new AccessConfig();
+        Check(defaultAccess.InGameLanguage == "en"
+            && InGameText.Normalize(null) == "en"
+            && InGameText.Normalize("") == "en"
+            && InGameText.Normalize("en") == "en"
+            && InGameText.Normalize("RU") == "ru",
+            "AccessConfig.InGameLanguage defaults to 'en' and normalizes cleanly");
+
+        var settingsCoord = new SystemSettingsCoordinator(_ => { });
+        using var campaignEng = new CampaignProgressionEngine(state, settingsCoord, _ => { });
+        using var skipSvc = new SkipCampaignService(state, unique, campaignEng, _ => { });
+        var dummyAsc = Game.Ascendancies.Choices(1).Where(d => d.Identity.Family == AscendancyFamily.Normal).ToList();
+
+        // Check default (unbound) and explicit "en" -> strictly 0 Cyrillic
+        foreach (string? mode in new string?[] { null, "en" })
+        {
+            using var scope = mode is null ? null : InGameText.BindProvider(() => mode);
+            Check(!InGameText.IsRu, $"InGameText.IsRu is false for mode={mode ?? "<default>"}");
+
+            string[] enTexts =
+            [
+                skipSvc.FormatStatusText(new SkipCampaignConfig(), false, dummyAsc, InGameText.IsRu),
+                SkipCampaignService.FormatDisabledText(InGameText.IsRu),
+                SkipCampaignService.FormatUsageText(InGameText.IsRu),
+                SkipCampaignService.FormatBanditLabel("eramir"),
+                SkipCampaignService.FormatBanditLabel("alira"),
+                SkipCampaignService.FormatBanditLabel("kraityn"),
+                SkipCampaignService.FormatBanditLabel("oak"),
+                SkipCampaignService.FormatBanditLabel("none"),
+                PetAutoLootEngine.BuildPetListText([], null, true),
+                PetAutoLootEngine.BuildPetStatusText(
+                    new EffectivePetProfile(0, 0, new PetTierConfig(), [], 0, 0, 20, 1.0, false, true, true, [], []),
+                    new PetAutoLootConfig(), []),
+            ];
+            foreach (string text in enTexts)
+                Check(!cyrillicRx.IsMatch(text), $"Unexpected Cyrillic in default/en in-game text: {text}");
+        }
+
+        // Check explicit "ru" -> produces Russian text
+        using (InGameText.BindProvider(() => "ru"))
+        {
+            Check(InGameText.IsRu, "InGameText.IsRu is true when explicitly set to 'ru'");
+            string ruStatus = skipSvc.FormatStatusText(new SkipCampaignConfig(), false, dummyAsc, InGameText.IsRu);
+            string ruDisabled = SkipCampaignService.FormatDisabledText(InGameText.IsRu);
+            string ruBandit = SkipCampaignService.FormatBanditLabel("eramir");
+            Check(cyrillicRx.IsMatch(ruStatus) && cyrillicRx.IsMatch(ruDisabled) && cyrillicRx.IsMatch(ruBandit),
+                "Explicit 'ru' produces Russian skipcampaign output");
+        }
+
+        // Pyrolyzed compatibility entry (Info when AtlasTree stock, Conflict when AtlasTree edited, 0 Cyrillic in EN)
+        var cleanSnap = new BalanceSnapshot(
+            new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+            new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+            new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+            new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+            new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+            new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
+        var subsOff = StudioSubsystemState.FromSnapshot(cleanSnap);
+        var subsAtlas = subsOff with { AtlasTree = true, PassiveTrees = true };
+        var repOff = ModCompatibilityRegistry.Evaluate(["pyrolyzed"], subsOff);
+        var repOn = ModCompatibilityRegistry.Evaluate(["Pyrolyzed"], subsAtlas);
+        var pyroOff = repOff.Detected.FirstOrDefault(f => f.ModId == "pyrolyzed");
+        var pyroOn = repOn.Detected.FirstOrDefault(f => f.ModId == "pyrolyzed");
+        Check(pyroOff is not null && pyroOff.Severity == ModCompatibilityRegistry.Info
+            && pyroOn is not null && pyroOn.Severity == ModCompatibilityRegistry.Conflict
+            && pyroOn.MessageEn.Contains("AtlasPassives.StatsHook", StringComparison.Ordinal)
+            && !cyrillicRx.IsMatch(pyroOff.MessageEn) && !cyrillicRx.IsMatch(pyroOn.MessageEn),
+            "Pyrolyzed compatibility entry auto-detects case-insensitively, escalates to conflict on AtlasTree edits, and has 0 Cyrillic in EN");
+
+        // ===== 3. Higher-tier (+1 / +2) map drop audit & NaturalMapTierDropsEngine integration test =====
+        var defaultConv = new ConvenienceConfig();
+        Check(!defaultConv.FixNaturalMapTierDrops && defaultConv.IsDefault && defaultConv.ActiveCount == 0,
+            "FixNaturalMapTierDrops defaults to false (neutral clean install)");
+        Check(RevisionHistoryService.CountActiveEdits(cleanSnap, new AccessConfig()) == 0,
+            "Clean install with default InGameLanguage and FixNaturalMapTierDrops has 0 active edits");
+
+        var atlas = Game.MapDevices.Atlas!;
+        var coreDrops = new ItemDrops(Program.Items, Program.Rolls, "data", hardMode: false, maps: atlas);
+        var mapRng = new Random(13599);
+
+        // 3a. Prove vanilla core LocalExile e7fd7541c drops 0% T2 / 0% T3 on T1 map when voidstones=0 and tierUpgradePermillage=0
+        int baseT1Magic = 0, baseT2Magic = 0, baseT1Rare = 0, baseT2Rare = 0, baseT1Boss = 0, baseT2Boss = 0, baseT3Boss = 0;
+        for (int i = 0; i < 1000; i++)
+        {
+            if (coreDrops.Map(68, MonsterRarity.Magic, mapTier: 1, mapRng, voidstones: 0, chanceFactor: 1000, tierUpgradePermillage: 0) is { } dm)
+            {
+                int t = atlas.TierOf(dm.Type.Hash) ?? 0;
+                if (t == 1) baseT1Magic++; else if (t == 2) baseT2Magic++;
+            }
+            if (coreDrops.Map(68, MonsterRarity.Rare, mapTier: 1, mapRng, voidstones: 0, chanceFactor: 1000, tierUpgradePermillage: 0) is { } dr)
+            {
+                int t = atlas.TierOf(dr.Type.Hash) ?? 0;
+                if (t == 1) baseT1Rare++; else if (t == 2) baseT2Rare++;
+            }
+            if (coreDrops.Map(68, MonsterRarity.Unique, mapTier: 1, mapRng, voidstones: 0, chanceFactor: 1000, tierUpgradePermillage: 0) is { } db)
+            {
+                int t = atlas.TierOf(db.Type.Hash) ?? 0;
+                if (t == 1) baseT1Boss++; else if (t == 2) baseT2Boss++; else if (t == 3) baseT3Boss++;
+            }
+        }
+        Check(baseT1Magic == 1000 && baseT2Magic == 0
+            && baseT1Rare == 1000 && baseT2Rare == 0
+            && baseT1Boss == 1000 && baseT2Boss == 0 && baseT3Boss == 0,
+            $"Core e7fd7541c baseline T1 with 0 Atlas nodes drops strictly T1 only (Magic T2={baseT2Magic}, Rare T2={baseT2Rare}, Boss T2={baseT2Boss}/T3={baseT3Boss})");
+
+        // Helper: strictly verify both tier and base identity (TypeHash, Row, Id, Components, VisualIdentity)
+        // for any promoted MapKey drop, ensuring nothing remains stuck on the source tier's base or icon.
+        string? CheckPromotedMapBase(ItemDrops.Drop promoted, int sourceTier, int expectedTier)
+        {
+            if (atlas.KeyOfTier(sourceTier) is not uint srcHash || Program.Items.ByHash(srcHash) is not { } srcType)
+                return $"missing source base for T{sourceTier}";
+            if (atlas.KeyOfTier(expectedTier) is not uint dstHash || Program.Items.ByHash(dstHash) is not { } dstType)
+                return $"missing target base for T{expectedTier}";
+            string expectedId = $"Metadata/Items/Maps/MapKeyTier{expectedTier}";
+            if (dstType.Id != expectedId)
+                return $"expected catalog id {expectedId}, got {dstType.Id}";
+            if (atlas.TierOf(promoted.Type.Hash) != expectedTier || atlas.TierOf(promoted.Item.TypeHash) != expectedTier)
+                return $"tier mismatch: typeTier={atlas.TierOf(promoted.Type.Hash)}, itemTier={atlas.TierOf(promoted.Item.TypeHash)}, expected={expectedTier}";
+            if (promoted.Type.Hash != dstType.Hash || promoted.Type.Hash == srcType.Hash)
+                return $"Drop.Type.Hash mismatch: got {promoted.Type.Hash}, expected {dstType.Hash} (src {srcType.Hash})";
+            if (promoted.Type.Row != dstType.Row || promoted.Type.Row == srcType.Row)
+                return $"Drop.Type.Row mismatch: got {promoted.Type.Row}, expected {dstType.Row} (src {srcType.Row})";
+            if (promoted.Type.Id != dstType.Id || promoted.Type.Id == srcType.Id)
+                return $"Drop.Type.Id mismatch: got {promoted.Type.Id}, expected {dstType.Id} (src {srcType.Id})";
+            if (promoted.Item.TypeHash != dstType.Hash || promoted.Item.TypeHash == srcType.Hash)
+                return $"Item.TypeHash mismatch: got {promoted.Item.TypeHash}, expected {dstType.Hash} (src {srcType.Hash})";
+            if (promoted.Item.VisualIdentity != dstType.VisualIdentity || promoted.Item.VisualIdentity == srcType.VisualIdentity)
+                return $"Item.VisualIdentity mismatch: got {promoted.Item.VisualIdentity}, expected {dstType.VisualIdentity} (src {srcType.VisualIdentity})";
+            if (!promoted.Item.Components.SequenceEqual(dstType.Components))
+                return $"Item.Components mismatch for T{expectedTier}";
+            return null;
+        }
+
+        // 3b. With NaturalMapTierDropsEngine transform active on real ItemDrops.Map output:
+        // Normal -> 0% T2/T3; Magic/Rare -> ~25% T2, 0% T3; Unique/Boss -> ~35% T2 + ~15% T3
+        int fixNormalT2 = 0, fixMagicT2 = 0, fixMagicT3 = 0, fixRareT2 = 0, fixRareT3 = 0, fixBossT1 = 0, fixBossT2 = 0, fixBossT3 = 0;
+        string? t1BaseMismatch = null;
+        for (int i = 0; i < 1000; i++)
+        {
+            var dn = coreDrops.Map(68, MonsterRarity.Normal, mapTier: 1, mapRng, voidstones: 0, chanceFactor: 1000, tierUpgradePermillage: 0)!;
+            var listN = new List<ItemDrops.Drop> { dn };
+            NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listN, MonsterRarity.Normal, 1, atlas, Program.Items, mapRng);
+            if ((atlas.TierOf(listN[0].Type.Hash) ?? 0) > 1) fixNormalT2++;
+
+            var dm = coreDrops.Map(68, MonsterRarity.Magic, mapTier: 1, mapRng, voidstones: 0, chanceFactor: 1000, tierUpgradePermillage: 0)!;
+            var listM = new List<ItemDrops.Drop> { dm };
+            NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listM, MonsterRarity.Magic, 1, atlas, Program.Items, mapRng);
+            int tm = atlas.TierOf(listM[0].Type.Hash) ?? 0;
+            if (tm == 2) { fixMagicT2++; t1BaseMismatch ??= CheckPromotedMapBase(listM[0], 1, 2); }
+            else if (tm >= 3) fixMagicT3++;
+
+            var dr = coreDrops.Map(68, MonsterRarity.Rare, mapTier: 1, mapRng, voidstones: 0, chanceFactor: 1000, tierUpgradePermillage: 0)!;
+            var listR = new List<ItemDrops.Drop> { dr };
+            NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listR, MonsterRarity.Rare, 1, atlas, Program.Items, mapRng);
+            int tr = atlas.TierOf(listR[0].Type.Hash) ?? 0;
+            if (tr == 2) { fixRareT2++; t1BaseMismatch ??= CheckPromotedMapBase(listR[0], 1, 2); }
+            else if (tr >= 3) fixRareT3++;
+
+            var db = coreDrops.Map(68, MonsterRarity.Unique, mapTier: 1, mapRng, voidstones: 0, chanceFactor: 1000, tierUpgradePermillage: 0)!;
+            var listB = new List<ItemDrops.Drop> { db };
+            NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listB, MonsterRarity.Unique, 1, atlas, Program.Items, mapRng);
+            int tb = atlas.TierOf(listB[0].Type.Hash) ?? 0;
+            if (tb == 1) fixBossT1++;
+            else if (tb == 2) { fixBossT2++; t1BaseMismatch ??= CheckPromotedMapBase(listB[0], 1, 2); }
+            else if (tb == 3) { fixBossT3++; t1BaseMismatch ??= CheckPromotedMapBase(listB[0], 1, 3); }
+        }
+        Console.WriteLine($"[INFO] MapTierAudit T1 (N=1000 each, 0 Atlas nodes, 0 Voidstones): BEFORE Magic T2={baseT2Magic}, Rare T2={baseT2Rare}, Boss T2={baseT2Boss}/T3={baseT3Boss} | AFTER Normal T2+={fixNormalT2}, Magic T2={fixMagicT2}/T3={fixMagicT3}, Rare T2={fixRareT2}/T3={fixRareT3}, Boss T1={fixBossT1}/T2={fixBossT2}/T3={fixBossT3}");
+        Check(fixNormalT2 == 0
+            && fixMagicT2 is >= 180 and <= 320 && fixMagicT3 == 0
+            && fixRareT2 is >= 180 and <= 320 && fixRareT3 == 0
+            && fixBossT2 is >= 270 and <= 430 && fixBossT3 is >= 90 and <= 220,
+            "NaturalMapTierDropsEngine restores PoE +1 (Magic/Rare) and +1/+2 (Unique/Boss) drops on T1 with 0 Atlas nodes");
+        Check(t1BaseMismatch is null,
+            $"Every T1->T2/T3 promoted map swaps Type/Row/Id/TypeHash/VisualIdentity/Components cleanly ({t1BaseMismatch ?? "ok"})");
+
+        // 3b-ii. Regression test for T4 (Gardens, areaLevel 71) -> T5 (+1) / T6 (+2):
+        // verify BOTH tier and base identity/icon (MapKeyTier5/6, VisualIdentity != MapKeyTier4).
+        int t4NormalT5 = 0, t4MagicT5 = 0, t4MagicT6 = 0, t4RareT5 = 0, t4RareT6 = 0, t4BossT5 = 0, t4BossT6 = 0;
+        string? t4BaseMismatch = null;
+        for (int i = 0; i < 1000; i++)
+        {
+            var dn4 = coreDrops.MapAtTier(4, 71, MonsterRarity.Normal, mapRng, 0, false)!;
+            var listN4 = new List<ItemDrops.Drop> { dn4 };
+            NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listN4, MonsterRarity.Normal, 4, atlas, Program.Items, mapRng);
+            if ((atlas.TierOf(listN4[0].Type.Hash) ?? 0) > 4) t4NormalT5++;
+
+            var dm4 = coreDrops.MapAtTier(4, 71, MonsterRarity.Magic, mapRng, 0, false)!;
+            var listM4 = new List<ItemDrops.Drop> { dm4 };
+            NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listM4, MonsterRarity.Magic, 4, atlas, Program.Items, mapRng);
+            int tm4 = atlas.TierOf(listM4[0].Type.Hash) ?? 0;
+            if (tm4 == 5) { t4MagicT5++; t4BaseMismatch ??= CheckPromotedMapBase(listM4[0], 4, 5); }
+            else if (tm4 >= 6) t4MagicT6++;
+
+            var dr4 = coreDrops.MapAtTier(4, 71, MonsterRarity.Rare, mapRng, 0, false)!;
+            var listR4 = new List<ItemDrops.Drop> { dr4 };
+            NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listR4, MonsterRarity.Rare, 4, atlas, Program.Items, mapRng);
+            int tr4 = atlas.TierOf(listR4[0].Type.Hash) ?? 0;
+            if (tr4 == 5) { t4RareT5++; t4BaseMismatch ??= CheckPromotedMapBase(listR4[0], 4, 5); }
+            else if (tr4 >= 6) t4RareT6++;
+
+            var db4 = coreDrops.MapAtTier(4, 71, MonsterRarity.Unique, mapRng, 0, false)!;
+            var listB4 = new List<ItemDrops.Drop> { db4 };
+            NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listB4, MonsterRarity.Unique, 4, atlas, Program.Items, mapRng);
+            int tb4 = atlas.TierOf(listB4[0].Type.Hash) ?? 0;
+            if (tb4 == 5) { t4BossT5++; t4BaseMismatch ??= CheckPromotedMapBase(listB4[0], 4, 5); }
+            else if (tb4 == 6) { t4BossT6++; t4BaseMismatch ??= CheckPromotedMapBase(listB4[0], 4, 6); }
+        }
+        Check(t4NormalT5 == 0
+            && t4MagicT5 is >= 180 and <= 320 && t4MagicT6 == 0
+            && t4RareT5 is >= 180 and <= 320 && t4RareT6 == 0
+            && t4BossT5 is >= 270 and <= 430 && t4BossT6 is >= 90 and <= 220,
+            $"NaturalMapTierDropsEngine promotes T4 maps to T5/T6 within bounds (Magic T5={t4MagicT5}, Rare T5={t4RareT5}, Boss T5={t4BossT5}/T6={t4BossT6})");
+        Check(t4BaseMismatch is null,
+            $"Every T4->T5/T6 promoted map swaps Type/Row/Id/TypeHash/VisualIdentity/Components cleanly ({t4BaseMismatch ?? "ok"})");
+
+        // Verify rare/corrupted T4 map preserves rarity, mods, quality, item level, identified & corrupted flags on T5/T6 promotion,
+        // and unique-art MapKey keeps its custom VisualIdentity when promoted.
+        var t4Type = Program.Items.ByHash(atlas.KeyOfTier(4)!.Value)!;
+        var sampleRareT4 = coreDrops.MapAtTier(4, 71, MonsterRarity.Rare, new Random(777), 0, corruptEightMods: true)!;
+        sampleRareT4 = sampleRareT4 with { Item = sampleRareT4.Item with { Quality = 17 } };
+        bool sawPreservedT5 = false, sawPreservedT6 = false;
+        string? preserveMismatch = null;
+        for (int i = 0; i < 400 && (!sawPreservedT5 || !sawPreservedT6); i++)
+        {
+            var listP = new List<ItemDrops.Drop> { sampleRareT4 };
+            int p = NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listP, MonsterRarity.Unique, 4, atlas, Program.Items, mapRng);
+            if (p == 0) continue;
+            var got = listP[0];
+            int gt = atlas.TierOf(got.Type.Hash) ?? 0;
+            if (gt == 5) sawPreservedT5 = true;
+            else if (gt == 6) sawPreservedT6 = true;
+            preserveMismatch ??= CheckPromotedMapBase(got, 4, gt);
+            if (got.Item.Rarity != sampleRareT4.Item.Rarity
+                || got.Item.ItemLevel != sampleRareT4.Item.ItemLevel
+                || got.Item.Quality != sampleRareT4.Item.Quality
+                || got.Item.Corrupted != sampleRareT4.Item.Corrupted
+                || got.Item.Identified != sampleRareT4.Item.Identified
+                || !got.Item.Mods.SequenceEqual(sampleRareT4.Item.Mods))
+            {
+                preserveMismatch ??= $"metadata/mods changed on T4->T{gt} promotion";
+            }
+        }
+        Check(sawPreservedT5 && sawPreservedT6 && preserveMismatch is null,
+            $"Promoted rare corrupted T4 map preserves Rarity/ItemLevel/Quality/Corrupted/Identified/Mods on T5 and T6 ({preserveMismatch ?? "ok"})");
+
+        ushort customUniqueVisual = t4Type.VisualIdentity == 12345 ? (ushort)12346 : (ushort)12345;
+        var customArtMap = new ItemDrops.Drop(
+            sampleRareT4.Item with { Rarity = ItemRarity.Unique, VisualIdentity = customUniqueVisual },
+            t4Type);
+        bool sawCustomArtUpgrade = false;
+        for (int i = 0; i < 200 && !sawCustomArtUpgrade; i++)
+        {
+            var listU = new List<ItemDrops.Drop> { customArtMap };
+            if (NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listU, MonsterRarity.Unique, 4, atlas, Program.Items, mapRng) > 0)
+            {
+                var upU = listU[0];
+                int upTier = atlas.TierOf(upU.Type.Hash) ?? 0;
+                Check(upU.Item.VisualIdentity == customUniqueVisual && upU.Type.Id == $"Metadata/Items/Maps/MapKeyTier{upTier}",
+                    $"Unique-art MapKey retains custom VisualIdentity when promoted to T{upTier}");
+                sawCustomArtUpgrade = true;
+            }
+        }
+        Check(sawCustomArtUpgrade, "Unique-art MapKey promotion scenario executed");
+
+        // 3c. Verify T15 boss clamps at T16 (never T17) and already-upgraded maps are never double-upgraded
+        string? t15BaseMismatch = null;
+        for (int i = 0; i < 200; i++)
+        {
+            var d15 = coreDrops.MapAtTier(15, 82, MonsterRarity.Unique, mapRng, 0, false)!;
+            var list15 = new List<ItemDrops.Drop> { d15 };
+            int prom15 = NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(list15, MonsterRarity.Unique, 15, atlas, Program.Items, mapRng);
+            int t15 = atlas.TierOf(list15[0].Type.Hash) ?? 0;
+            Check(t15 is 15 or 16, $"T15 boss promotion clamped to T15/T16 (got T{t15})");
+            if (prom15 > 0) t15BaseMismatch ??= CheckPromotedMapBase(list15[0], 15, 16);
+
+            // Already upgraded T2 on a T1 map -> must NOT double-upgrade to T3
+            var alreadyT2 = coreDrops.MapAtTier(2, 68, MonsterRarity.Unique, mapRng, 0, false)!;
+            var listAlready = new List<ItemDrops.Drop> { alreadyT2 };
+            int prom = NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listAlready, MonsterRarity.Unique, 1, atlas, Program.Items, mapRng);
+            Check(prom == 0 && (atlas.TierOf(listAlready[0].Type.Hash) ?? 0) == 2,
+                "Already-upgraded map drop (T2 on T1) is never double-upgraded");
+        }
+        Check(t15BaseMismatch is null, $"T15->T16 promoted maps match MapKeyTier16 base & icon ({t15BaseMismatch ?? "ok"})");
+
+        // Verify ConvenienceConfig JSON normalization and PatchNotes (RU/EN, 0 Cyrillic in EN)
+        var parsedConv = ConvenienceConfig.Normalize(JsonSerializer.Deserialize<ConvenienceConfig>("{}"));
+        Check(!parsedConv.FixNaturalMapTierDrops, "Empty ConvenienceConfig JSON keeps FixNaturalMapTierDrops=false");
+        var activeConvSnap = cleanSnap with { Convenience = new ConvenienceConfig { FixNaturalMapTierDrops = true } };
+        Check(RevisionHistoryService.CountActiveEdits(activeConvSnap) == 1,
+            "FixNaturalMapTierDrops counts as 1 active edit when enabled");
+        var pnEn = new PatchNotes(false, "Standard", 1, "");
+        pnEn.Build(activeConvSnap, new AccessConfig());
+        var pnRu = new PatchNotes(true, "Standard", 1, "");
+        pnRu.Build(activeConvSnap, new AccessConfig());
+        Check(pnEn.Sections.Count > 0 && pnRu.Sections.Count > 0
+            && !cyrillicRx.IsMatch(pnEn.Text),
+            "PatchNotes renders FixNaturalMapTierDrops cleanly in RU/EN with 0 Cyrillic in EN");
+    }
+
+    static bool HasCyrillic(string? text) =>
+        !string.IsNullOrEmpty(text) && System.Text.RegularExpressions.Regex.IsMatch(text, @"[\u0400-\u04FF]");
 }
 
 public sealed partial class WebEditorServer

@@ -144,11 +144,15 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
 
     Task Report(Player player, string[] args)
     {
+        bool ru = InGameText.IsRu;
         var c = state.Current.Affliction;
         bool external = External;
-        string text = external ? "Загружен afflictionrelics, встроенная логика приостановлена / External afflictionrelics loaded, Studio paused"
-            : !c.Enabled ? "Выкл. / Off"
-            : $"TWWT · Босс карты / Map boss {(c.EnableTWWT ? c.TwwtDropChance : 0):P2}, Чарм · Редкий / Charm · Rare {(c.EnableCharms && c.GlobalCharms ? c.CharmDropRate : 0):P3}";
+        string text = external
+            ? InGameText.L(ru, "Загружен afflictionrelics, встроенная логика приостановлена", "External afflictionrelics loaded, Studio paused")
+            : !c.Enabled ? InGameText.L(ru, "Выкл.", "Off")
+            : InGameText.L(ru,
+                $"TWWT · Босс карты {(c.EnableTWWT ? c.TwwtDropChance : 0):P2}, Чарм · Редкий {(c.EnableCharms && c.GlobalCharms ? c.CharmDropRate : 0):P3}",
+                $"TWWT · Map boss {(c.EnableTWWT ? c.TwwtDropChance : 0):P2}, Charm · Rare {(c.EnableCharms && c.GlobalCharms ? c.CharmDropRate : 0):P3}");
         if (c.Active(external)) text += "\n" + TrialStatus(player, c);
         return player.Commands!.Reply("Affliction · " + text);
     }
@@ -167,7 +171,7 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
             if (TrySoleEnabledClassRow(c, out byte soleRow))
                 await OfferWildwood(player, soleRow, fromCommand: true);
             else if (c.EnabledClassCount == 0)
-                await Notify(player, "Ни одна ветка Wildwood не включена. / No Wildwood class is enabled.", fromCommand: true);
+                await Notify(player, InGameText.L("Ни одна ветка Wildwood не включена.", "No Wildwood class is enabled."), fromCommand: true);
             else
                 await Notify(player, FormatWildwoodCommandUsage(c), fromCommand: true);
             return;
@@ -560,34 +564,44 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
 
     internal async Task<bool> OfferWildwood(Player player, byte targetRow = PrimalistRowId, bool fromCommand = false)
     {
+        bool ru = InGameText.IsRu;
         var c = state.Current.Affliction;
         if (!c.Active(External) || !c.IsClassEnabled(targetRow) || ClassInfo(targetRow) is not { } info)
         {
-            await Notify(player, "Эта ветка Wildwood отключена в настройках. / This Wildwood class is disabled in settings.", fromCommand);
+            await Notify(player, InGameText.L(ru,
+                "Эта ветка Wildwood отключена в настройках.",
+                "This Wildwood class is disabled in settings."), fromCommand);
             return false;
         }
         byte row = ResolveWildwoodRow(targetRow);
         if (player.Character.DescendancyRow == row)
         {
-            await Notify(player, $"Вы уже выбрали {info.NameRu}. / You are already a {info.NameEn}.", fromCommand);
+            await Notify(player, InGameText.L(ru,
+                $"Вы уже выбрали {info.NameRu}.",
+                $"You are already a {info.NameEn}."), fromCommand);
             return false;
         }
         if (player.Character.DescendancyNodes.Count > 0)
         {
             string current = Game.Descendancies.Rows.FirstOrDefault(r => r.Index == player.Character.DescendancyRow)?.Name ?? "another class";
-            await Notify(player, $"Сначала верните вложенные пассивные очки ({current}). / Your second ascendancy layer is {current} with allocated passives: refund them first, " +
-                "then speak to the mentor again.", fromCommand);
+            await Notify(player, InGameText.L(ru,
+                $"Сначала верните вложенные пассивные очки ({current}).",
+                $"Your second ascendancy layer is {current} with allocated passives: refund them first, then speak to the mentor again."), fromCommand);
             return false;
         }
         if (player.Character.DescendancyRow == PrimalistRowId && HasEquippedCharms(player))
         {
-            await Notify(player, "Сначала снимите надетые чармы из гнёзд Primalist. / Unequip all socketed Primalist charms first.", fromCommand);
+            await Notify(player, InGameText.L(ru,
+                "Сначала снимите надетые чармы из гнёзд Primalist.",
+                "Unequip all socketed Primalist charms first."), fromCommand);
             return false;
         }
         bool allowFreeSwitch = c.EffectiveFreeClassSwitch;
         if (ConflictingOffer(player, row, allowFreeSwitch))
         {
-            await Notify(player, "Уже выбран другой класс леса или открыто другое предложение восхождения. / Another Wildwood class or ascendancy offer is active.", fromCommand);
+            await Notify(player, InGameText.L(ru,
+                "Уже выбран другой класс леса или открыто другое предложение восхождения.",
+                "Another Wildwood class or ascendancy offer is active."), fromCommand);
             return false;
         }
         byte previous = player.Character.DescendancyRow;
@@ -605,6 +619,7 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
 
     internal async Task<bool> LeaveWildwood(Player player, byte? expectedRow = null, bool fromCommand = false)
     {
+        bool ru = InGameText.IsRu;
         byte currentRow = player.Character.DescendancyRow;
         byte targetRow = expectedRow ?? (DescendancyCatalog.IsWildwood(currentRow) ? currentRow : PrimalistRowId);
         var info = ClassInfo(targetRow);
@@ -617,7 +632,9 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
             {
                 string labelRu = info?.NameRu ?? "Wildwood";
                 string labelEn = info?.NameEn ?? "a Wildwood class";
-                await Notify(player, $"Класс {labelRu} не выбран. / You are not a {labelEn}.", fromCommand);
+                await Notify(player, InGameText.L(ru,
+                    $"Класс {labelRu} не выбран.",
+                    $"You are not a {labelEn}."), fromCommand);
                 return false;
             }
             if (DescendancyCatalog.IsWildwood(player.Character.OfferedDescendancyRow)
@@ -629,27 +646,37 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
             var toClear = expectedRow is { } specific && WildwoodClassFlags.TryGetValue(specific, out var specificFlags)
                 ? specificFlags : AllWildwoodFlags;
             await Game.SetQuestFlags(player, toClear, on: false);
-            await Notify(player, "Доступ к восхождению леса отменён, текущий класс сохранён. / Removed the Wildwood unlock. Your current class is unchanged.", fromCommand);
+            await Notify(player, InGameText.L(ru,
+                "Доступ к восхождению леса отменён, текущий класс сохранён.",
+                "Removed the Wildwood unlock. Your current class is unchanged."), fromCommand);
             return true;
         }
         if (player.Character.DescendancyNodes.Count != 0)
         {
             string msg = currentRow == PrimalistRowId
-                ? "Снимите чармы и верните очки Primalist. / Unequip charms and refund Primalist passives first."
-                : $"Сначала верните вложенные очки {info?.NameRu ?? "Wildwood"}. / Refund allocated {info?.NameEn ?? "Wildwood"} passives first.";
+                ? InGameText.L(ru,
+                    "Снимите чармы и верните очки Primalist.",
+                    "Unequip charms and refund Primalist passives first.")
+                : InGameText.L(ru,
+                    $"Сначала верните вложенные очки {info?.NameRu ?? "Wildwood"}.",
+                    $"Refund allocated {info?.NameEn ?? "Wildwood"} passives first.");
             await Notify(player, msg, fromCommand);
             return false;
         }
         if (currentRow == PrimalistRowId && HasEquippedCharms(player))
         {
-            await Notify(player, "Сначала снимите надетые чармы из гнёзд Primalist. / Unequip all socketed Primalist charms first.", fromCommand);
+            await Notify(player, InGameText.L(ru,
+                "Сначала снимите надетые чармы из гнёзд Primalist.",
+                "Unequip all socketed Primalist charms first."), fromCommand);
             return false;
         }
         byte beforeRow = player.Character.DescendancyRow;
         try { Game.SelectDescendancyForDevelopment(player, 0); }
         catch (PassiveProgressConflictException)
         {
-            await Notify(player, "Дерево изменилось, переподключитесь. / Your passive tree changed in another connection. Reconnect before trying again.", fromCommand);
+            await Notify(player, InGameText.L(ru,
+                "Дерево изменилось, переподключитесь.",
+                "Your passive tree changed in another connection. Reconnect before trying again."), fromCommand);
             return false;
         }
         await Game.SetQuestFlags(player, AllWildwoodFlags, on: false);
@@ -659,10 +686,14 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
         if (deferInForest)
         {
             MarkDeferredTreeReload(player, beforeRow, $"balance-studio: {leftEn} left");
-            await Notify(player, $"Класс {leftRu} снят! Продолжайте исследование леса — дерево пассивок обновится автоматически после выхода из леса. / Left {leftEn}! Keep exploring the forest — your passive tree will refresh automatically after exiting the forest.", fromCommand);
+            await Notify(player, InGameText.L(ru,
+                $"Класс {leftRu} снят! Продолжайте исследование леса — дерево пассивок обновится автоматически после выхода из леса.",
+                $"Left {leftEn}! Keep exploring the forest — your passive tree will refresh automatically after exiting the forest."), fromCommand);
             return true;
         }
-        await Notify(player, $"Класс {leftRu} снят, область перезагружается. / You left {leftEn}. Reloading the area.", fromCommand);
+        await Notify(player, InGameText.L(ru,
+            $"Класс {leftRu} снят, область перезагружается.",
+            $"You left {leftEn}. Reloading the area."), fromCommand);
         await Game.ChangeArea(player, Game.AscendancyReload(player), $"balance-studio: {leftEn} left");
         return true;
     }

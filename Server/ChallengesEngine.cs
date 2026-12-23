@@ -190,44 +190,61 @@ public sealed class ChallengesEngine : IDisposable
     {
         try
         {
+            bool ru = InGameText.IsRu;
             foreach (var (ch, pending, autoMtx) in challenges)
             {
                 await _cosmeticsDrops.NotifyCollectionAsync(player, autoMtx).ConfigureAwait(false);
                 var grantedMtxNames = autoMtx.Select(e => e.Name).ToList();
+                string chTitle = ru ? ch.TitleRu : (!string.IsNullOrWhiteSpace(ch.TitleEn) ? ch.TitleEn : ch.Id);
                 string rewardHint = "";
                 if (grantedMtxNames.Count > 0)
-                    rewardHint += $" MTX выдано на аккаунт: {string.Join(", ", grantedMtxNames)}.";
+                    rewardHint += InGameText.L(ru,
+                        $" MTX выдано на аккаунт: {string.Join(", ", grantedMtxNames)}.",
+                        $" MTX granted to account: {string.Join(", ", grantedMtxNames)}.");
                 if (pending)
-                    rewardHint += " Введите /claim чтобы забрать награду!";
+                    rewardHint += InGameText.L(ru,
+                        " Введите /claim чтобы забрать награду!",
+                        " Type /claim to claim your reward!");
 
                 if (!player.Closed)
                 {
-                    await Program.PlayerOf(player).Tell(
-                        $"[Достижение] Выполнено: «{ch.TitleRu}» (+{ch.Points} очк.)!{rewardHint}").ConfigureAwait(false);
+                    await Program.PlayerOf(player).Tell(InGameText.L(ru,
+                        $"[Достижение] Выполнено: «{chTitle}» (+{ch.Points} очк.)!{rewardHint}",
+                        $"[Challenge] Completed: \"{chTitle}\" (+{ch.Points} pts)!{rewardHint}")).ConfigureAwait(false);
                 }
 
                 if (announceGlobally)
-                    await BroadcastExceptAsync(player, $"[Достижение] {charName} выполнил(а) «{ch.TitleRu}» ({ch.Difficulty.ToUpperInvariant()}, +{ch.Points} очк.)!").ConfigureAwait(false);
+                    await BroadcastExceptAsync(player, InGameText.L(ru,
+                        $"[Достижение] {charName} выполнил(а) «{chTitle}» ({ch.Difficulty.ToUpperInvariant()}, +{ch.Points} очк.)!",
+                        $"[Challenge] {charName} completed \"{chTitle}\" ({ch.Difficulty.ToUpperInvariant()}, +{ch.Points} pts)!")).ConfigureAwait(false);
             }
 
             foreach (var (ms, pending, autoMtx) in milestones)
             {
                 await _cosmeticsDrops.NotifyCollectionAsync(player, autoMtx).ConfigureAwait(false);
                 var grantedMtxNames = autoMtx.Select(e => e.Name).ToList();
+                string msTitle = ru ? ms.TitleRu : (!string.IsNullOrWhiteSpace(ms.TitleEn) ? ms.TitleEn : ms.Id);
                 string rewardHint = "";
                 if (grantedMtxNames.Count > 0)
-                    rewardHint += $" MTX выдано: {string.Join(", ", grantedMtxNames)}.";
+                    rewardHint += InGameText.L(ru,
+                        $" MTX выдано: {string.Join(", ", grantedMtxNames)}.",
+                        $" MTX granted: {string.Join(", ", grantedMtxNames)}.");
                 if (pending)
-                    rewardHint += " Введите /claim чтобы забрать награду!";
+                    rewardHint += InGameText.L(ru,
+                        " Введите /claim чтобы забрать награду!",
+                        " Type /claim to claim your reward!");
 
                 if (!player.Closed)
                 {
-                    await Program.PlayerOf(player).Tell(
-                        $"[Веха] Открыта веха «{ms.TitleRu}»!{rewardHint}").ConfigureAwait(false);
+                    await Program.PlayerOf(player).Tell(InGameText.L(ru,
+                        $"[Веха] Открыта веха «{msTitle}»!{rewardHint}",
+                        $"[Milestone] Unlocked milestone \"{msTitle}\"!{rewardHint}")).ConfigureAwait(false);
                 }
 
                 if (announceGlobally)
-                    await BroadcastExceptAsync(player, $"[Веха] {charName} открыл(а) веху «{ms.TitleRu}»!").ConfigureAwait(false);
+                    await BroadcastExceptAsync(player, InGameText.L(ru,
+                        $"[Веха] {charName} открыл(а) веху «{msTitle}»!",
+                        $"[Milestone] {charName} unlocked milestone \"{msTitle}\"!")).ConfigureAwait(false);
             }
         }
         catch (Exception ex)
@@ -335,9 +352,12 @@ public sealed class ChallengesEngine : IDisposable
 
     public string BuildChallengesChatSummary(Player player)
     {
+        bool ru = InGameText.IsRu;
         var cfg = _state.Current.Challenges;
         if (!cfg.Enabled)
-            return "[Достижения] Система достижений сейчас отключена на сервере. / Challenges are currently disabled.";
+            return InGameText.L(ru,
+                "[Достижения] Система достижений сейчас отключена на сервере.",
+                "[Challenges] Challenges are currently disabled.");
 
         string account = PlayerTelemetryService.AccountOf(player);
         var snap = _telemetry.GetSnapshot(account);
@@ -351,8 +371,12 @@ public sealed class ChallengesEngine : IDisposable
 
             int unclaimed = CountUnclaimedLocked(cfg, save);
             string claimPart = unclaimed > 0
-                ? $" Ожидает получения наград: {unclaimed} (введите /claim)."
-                : " Все доступные награды получены.";
+                ? InGameText.L(ru,
+                    $" Ожидает получения наград: {unclaimed} (введите /claim).",
+                    $" Pending rewards to claim: {unclaimed} (type /claim).")
+                : InGameText.L(ru,
+                    " Все доступные награды получены.",
+                    " All available rewards claimed.");
 
             var nextList = active
                 .Where(c => !(save.Challenges.TryGetValue(c.Id, out var e) && e.Completed))
@@ -362,12 +386,17 @@ public sealed class ChallengesEngine : IDisposable
                 {
                     save.Challenges.TryGetValue(c.Id, out var e);
                     long p = ComputeChallengeValue(c, snap, player, e);
-                    return $"{c.TitleRu} ({Math.Min(p, c.TargetValue)}/{c.TargetValue})";
+                    string title = ru ? c.TitleRu : (!string.IsNullOrWhiteSpace(c.TitleEn) ? c.TitleEn : c.Id);
+                    return $"{title} ({Math.Min(p, c.TargetValue)}/{c.TargetValue})";
                 })
                 .ToList();
 
-            string nextPart = nextList.Count > 0 ? $" Ближайшие: {string.Join("; ", nextList)}." : "";
-            return $"[Достижения] Выполнено: {done}/{active.Count} · Очков: {pts}/{totalPts}.{claimPart}{nextPart}";
+            string nextPart = nextList.Count > 0
+                ? InGameText.L(ru, $" Ближайшие: {string.Join("; ", nextList)}.", $" Next: {string.Join("; ", nextList)}.")
+                : "";
+            return InGameText.L(ru,
+                $"[Достижения] Выполнено: {done}/{active.Count} · Очков: {pts}/{totalPts}.{claimPart}{nextPart}",
+                $"[Challenges] Completed: {done}/{active.Count} · Points: {pts}/{totalPts}.{claimPart}{nextPart}");
         }
     }
 
@@ -383,15 +412,22 @@ public sealed class ChallengesEngine : IDisposable
 
     public async Task<string> ClaimRewardsAsync(Player player)
     {
+        bool ru = InGameText.IsRu;
         var cfg = _state.Current.Challenges;
         if (!cfg.Enabled)
-            return "[Достижения] Система достижений сейчас отключена. / Challenges are currently disabled.";
+            return InGameText.L(ru,
+                "[Достижения] Система достижений сейчас отключена.",
+                "[Challenges] Challenges are currently disabled.");
 
         if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent)
-            return "[Достижения] Нельзя получить награды во время перехода между локациями. Повторите через секунду.";
+            return InGameText.L(ru,
+                "[Достижения] Нельзя получить награды во время перехода между локациями. Повторите через секунду.",
+                "[Challenges] Cannot claim rewards during area transition. Please try again in a second.");
 
         if (Game.HardcoreProgressBlocked(player) || !player.EarnsProgress)
-            return "[Достижения] Персонаж в Hardcore погиб — получение наград недоступно.";
+            return InGameText.L(ru,
+                "[Достижения] Персонаж в Hardcore погиб — получение наград недоступно.",
+                "[Challenges] Hardcore character has fallen — claiming rewards is unavailable.");
 
         string account = PlayerTelemetryService.AccountOf(player);
         string charName = Program.PlayerOf(player).Character;
@@ -404,21 +440,27 @@ public sealed class ChallengesEngine : IDisposable
             foreach (var ch in cfg.Challenges)
             {
                 if (!save.Challenges.TryGetValue(ch.Id, out var e) || !e.Completed || e.Claimed) continue;
-                pending.Add((false, ch.Id, ch.TitleRu, ch.Rewards, e.MtxAutoGranted));
+                string title = ru ? ch.TitleRu : (!string.IsNullOrWhiteSpace(ch.TitleEn) ? ch.TitleEn : ch.Id);
+                pending.Add((false, ch.Id, title, ch.Rewards, e.MtxAutoGranted));
             }
             foreach (var ms in cfg.Milestones)
             {
                 if (!save.Milestones.TryGetValue(ms.Id, out var e) || !e.Completed || e.Claimed) continue;
-                pending.Add((true, ms.Id, ms.TitleRu, ms.Rewards, e.MtxAutoGranted));
+                string title = ru ? ms.TitleRu : (!string.IsNullOrWhiteSpace(ms.TitleEn) ? ms.TitleEn : ms.Id);
+                pending.Add((true, ms.Id, title, ms.Rewards, e.MtxAutoGranted));
             }
         }
 
         if (pending.Count == 0)
-            return "[Достижения] Нет неполученных наград. Введите /challenges чтобы проверить прогресс.";
+            return InGameText.L(ru,
+                "[Достижения] Нет неполученных наград. Введите /challenges чтобы проверить прогресс.",
+                "[Challenges] No unclaimed rewards. Type /challenges to check your progress.");
 
         object? db = typeof(Saves).GetProperty("Db")?.GetValue(null);
         if (_damaged || db?.GetType().GetProperty("InAtomic")?.GetValue(db) is not false)
-            return "[Достижения] Выдача временно недоступна. / Claim temporarily unavailable.";
+            return InGameText.L(ru,
+                "[Достижения] Выдача временно недоступна.",
+                "[Challenges] Claim temporarily unavailable.");
         var catalog = Program.Items;
         var inv = PlayerInventories.For(charName, catalog);
         var rng = Game.AreaRng(player);
@@ -597,16 +639,23 @@ public sealed class ChallengesEngine : IDisposable
         }
 
         string pendingNote = skippedForSpace > 0
-            ? $" Освободите место для {skippedForSpace} наград и повторите /claim. / Free inventory space and retry /claim."
+            ? InGameText.L(ru,
+                $" Освободите место для {skippedForSpace} наград и повторите /claim.",
+                $" Free inventory space for {skippedForSpace} reward(s) and retry /claim.")
             : "";
         if (failed > 0)
-            pendingNote += $" Не выдано: {failed}. Проверьте лимит золота и настройки награды. / {failed} pending. Check the gold cap and reward settings.";
-        if (claimedEntries == 0 && pendingNote.Length > 0) return "[Достижения]" + pendingNote;
+            pendingNote += InGameText.L(ru,
+                $" Не выдано: {failed}. Проверьте лимит золота и настройки награды.",
+                $" {failed} pending. Check the gold cap and reward settings.");
+        if (claimedEntries == 0 && pendingNote.Length > 0)
+            return InGameText.L(ru, "[Достижения]", "[Challenges]") + pendingNote;
 
         string itemsText = grantedSummary.Count > 0
             ? string.Join(", ", grantedSummary.Take(8)) + (grantedSummary.Count > 8 ? $" (+{grantedSummary.Count - 8})" : "")
-            : "выполнено";
-        return $"[Достижения] Получено наград: {claimedEntries} ({itemsText}).{pendingNote}";
+            : InGameText.L(ru, "выполнено", "done");
+        return InGameText.L(ru,
+            $"[Достижения] Получено наград: {claimedEntries} ({itemsText}).{pendingNote}",
+            $"[Challenges] Claimed {claimedEntries} reward(s) ({itemsText}).{pendingNote}");
     }
 
     List<CosmeticEntry> CompleteRewardsLocked(string account, ChallengeProgressEntry progress, List<ChallengeReward> rewards, bool auto)

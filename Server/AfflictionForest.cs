@@ -23,19 +23,29 @@ internal sealed record ForestProgress(int Stage = 0, int Wisps = 0)
     internal int Target => Stage == 2 ? 300 : 100;
     internal string Goal => GoalFor(AfflictionEngine.PrimalistRowId);
 
-    internal string GoalFor(byte row) => Stage switch
+    internal string GoalFor(byte row)
     {
-        0 => row switch
+        bool ru = InGameText.IsRu;
+        return Stage switch
         {
-            AfflictionEngine.WardenRowId => "Найдите Хранителя Своей Чащи и выберите Warden of the Maji. / Find the Warden of Eaves and choose Warden of the Maji.",
-            AfflictionEngine.WarlockRowId => "Найдите Нарушителя Клятв и выберите Warlock of the Mists. / Find the Breaker of Oaths and choose Warlock of the Mists.",
-            _ => "Найдите Охотницу и выберите Primalist. / Find the Huntress and choose Primalist.",
-        },
-        4 => "Охота завершена. / The hunt is complete.",
-        _ => (Stage == 3 ? "Король в тумане или / King in the Mists or " : "") +
-            $"огоньки на выходе / wisps at exit {Wisps}/{Target}" +
-            (Minimum > 1 ? $" · ур. зоны / area level {Minimum}+" : "")
-    };
+            0 => row switch
+            {
+                AfflictionEngine.WardenRowId => InGameText.L(ru,
+                    "Найдите Хранителя Своей Чащи и выберите Warden of the Maji.",
+                    "Find the Warden of Eaves and choose Warden of the Maji."),
+                AfflictionEngine.WarlockRowId => InGameText.L(ru,
+                    "Найдите Нарушителя Клятв и выберите Warlock of the Mists.",
+                    "Find the Breaker of Oaths and choose Warlock of the Mists."),
+                _ => InGameText.L(ru,
+                    "Найдите Охотницу и выберите Primalist.",
+                    "Find the Huntress and choose Primalist."),
+            },
+            4 => InGameText.L(ru, "Охота завершена.", "The hunt is complete."),
+            _ => InGameText.L(ru,
+                (Stage == 3 ? "Король в тумане или " : "") + $"огоньки на выходе {Wisps}/{Target}" + (Minimum > 1 ? $" · ур. зоны {Minimum}+" : ""),
+                (Stage == 3 ? "King in the Mists or " : "") + $"wisps at exit {Wisps}/{Target}" + (Minimum > 1 ? $" · area level {Minimum}+" : "")),
+        };
+    }
 }
 
 internal sealed class ForestJournal
@@ -213,7 +223,9 @@ internal sealed partial class AfflictionEngine
         byte beforeRow = player.Character.DescendancyRow;
         if (beforeRow == PrimalistRowId && row != PrimalistRowId && HasEquippedCharms(player))
         {
-            await Tell(player, "Сначала снимите надетые чармы из гнёзд Primalist. / Unequip all socketed Primalist charms first.");
+            await Tell(player, InGameText.L(
+                "Сначала снимите надетые чармы из гнёзд Primalist.",
+                "Unequip all socketed Primalist charms first."));
             return true;
         }
         if (ClassInfo(row) is not { } info) return false;
@@ -237,7 +249,9 @@ internal sealed partial class AfflictionEngine
         player.Character.OfferedDescendancyArea = 0;
         MarkDeferredTreeReload(player, beforeRow, $"balance-studio: {info.NameEn} chosen");
         await Progress(player);
-        await Tell(player, $"Восхождение {info.NameRu} активировано! Продолжайте исследование леса — ветка пассивок и 8 очков появятся автоматически после выхода из леса / перехода в следующую область. / {info.NameEn} activated! Keep exploring the forest — the passive branch and 8 points will appear automatically after exiting the forest or changing areas.");
+        await Tell(player, InGameText.L(
+            $"Восхождение {info.NameRu} активировано! Продолжайте исследование леса — ветка пассивок и 8 очков появятся автоматически после выхода из леса / перехода в следующую область.",
+            $"{info.NameEn} activated! Keep exploring the forest — the passive branch and 8 points will appear automatically after exiting the forest or changing areas."));
         return true;
     }
 
@@ -297,7 +311,9 @@ internal sealed partial class AfflictionEngine
         }
         try
         {
-            await Tell(player, "Обновляю дерево пассивок после выхода из леса... / Refreshing passive tree after exiting the forest...");
+            await Tell(player, InGameText.L(
+                "Обновляю дерево пассивок после выхода из леса...",
+                "Refreshing passive tree after exiting the forest..."));
             if (!Ready(player) || IsInWildwoodForest(player)) return;
             await Game.ChangeArea(player, Game.AscendancyReload(player), reason);
         }
@@ -479,14 +495,20 @@ internal sealed partial class AfflictionEngine
         if (player.Character.DescendancyNodes.Count != 0)
         {
             string msg = row == PrimalistRowId
-                ? "Для выхода снимите чармы и верните очки. / To leave, remove charms and refund passives."
-                : $"Для выхода верните вложенные очки {info.NameRu}. / To leave, refund your allocated {info.NameEn} passives.";
+                ? InGameText.L(
+                    "Для выхода снимите чармы и верните очки.",
+                    "To leave, remove charms and refund passives.")
+                : InGameText.L(
+                    $"Для выхода верните вложенные очки {info.NameRu}.",
+                    $"To leave, refund your allocated {info.NameEn} passives.");
             await Tell(player, msg);
             return true;
         }
         if (row == PrimalistRowId && HasEquippedCharms(player))
         {
-            await Tell(player, "Для выхода снимите чармы из гнёзд Primalist. / To leave, unequip all socketed Primalist charms.");
+            await Tell(player, InGameText.L(
+                "Для выхода снимите чармы из гнёзд Primalist.",
+                "To leave, unequip all socketed Primalist charms."));
             return true;
         }
         bool confirmed;
@@ -499,7 +521,9 @@ internal sealed partial class AfflictionEngine
         if (confirmed)
             await LeaveWildwood(player, expectedRow: row, fromCommand: false);
         else
-            await Tell(player, $"Чтобы покинуть {info.NameRu}, поговорите со мной ещё раз за 10 с. / Talk again within 10s to leave {info.NameEn}.");
+            await Tell(player, InGameText.L(
+                $"Чтобы покинуть {info.NameRu}, поговорите со мной ещё раз за 10 с.",
+                $"Talk again within 10s to leave {info.NameEn}."));
         return true;
     }
 
@@ -511,6 +535,7 @@ internal sealed partial class AfflictionEngine
 
     string TrialStatus(Player p, AfflictionConfig c)
     {
+        bool ru = InGameText.IsRu;
         byte row = p.Character.DescendancyRow;
         if (!DescendancyCatalog.IsWildwood(row))
         {
@@ -518,17 +543,24 @@ internal sealed partial class AfflictionEngine
             {
                 if (TrySoleEnabledClassRow(c, out byte soleRow)) return new ForestProgress().GoalFor(soleRow);
                 return c.EnabledClassCount > 0
-                    ? "Найдите наставника в лесу и выберите ветку Wildwood. / Find a Wildwood mentor in the forest to choose a class."
-                    : "Все ветки Wildwood выключены / All Wildwood classes disabled";
+                    ? InGameText.L(ru,
+                        "Найдите наставника в лесу и выберите ветку Wildwood.",
+                        "Find a Wildwood mentor in the forest to choose a class.")
+                    : InGameText.L(ru, "Все ветки Wildwood выключены", "All Wildwood classes disabled");
             }
-            return c.WildwoodCommand ? FormatWildwoodCommandUsage(c) : "Выбор выключен / Selection disabled";
+            return c.WildwoodCommand ? FormatWildwoodCommandUsage(c) : InGameText.L(ru, "Выбор выключен", "Selection disabled");
         }
-        string classLabel = ClassInfo(row)?.NameEn ?? "Wildwood";
-        if (!c.ForestTrials || !c.EnableCharms) return $"{classLabel} · 8 очков сразу · испытания выключены / 8 points · trials off";
-        if (p.Character.Id is not Guid id) return $"{classLabel} · Нет ID персонажа / Missing character ID";
+        string classLabel = (ru ? ClassInfo(row)?.NameRu : ClassInfo(row)?.NameEn) ?? "Wildwood";
+        if (!c.ForestTrials || !c.EnableCharms)
+            return InGameText.L(ru, $"{classLabel} · 8 очков сразу · испытания выключены", $"{classLabel} · 8 points · trials off");
+        if (p.Character.Id is not Guid id)
+            return InGameText.L(ru, $"{classLabel} · Нет ID персонажа", $"{classLabel} · Missing character ID");
         var progress = journal.Read(id, row);
-        if (progress.Stage == 0) return $"{classLabel} · 8 очков сразу · испытания со следующего входа / 8 points · trials start on next entry";
-        return $"{classLabel} · 8 очков / points · Охота / Hunt {progress.Stage}/4 · {progress.GoalFor(row)}";
+        if (progress.Stage == 0)
+            return InGameText.L(ru, $"{classLabel} · 8 очков сразу · испытания со следующего входа", $"{classLabel} · 8 points · trials start on next entry");
+        return InGameText.L(ru,
+            $"{classLabel} · 8 очков · Охота {progress.Stage}/4 · {progress.GoalFor(row)}",
+            $"{classLabel} · 8 points · Hunt {progress.Stage}/4 · {progress.GoalFor(row)}");
     }
 
     async Task Dispersed(Player p, int wild, int vivid, int primal)
@@ -579,6 +611,6 @@ internal sealed partial class AfflictionEngine
         var ground = new WorldItemObject(at.X, at.Y, MagicCharm(item, Game.RollsFor(p), Random.Shared, c.CharmTwoModifiers));
         uint id = p.Instance.Ground.Add(ground, p, shared: false);
         await Game.SendGroundItem(p, id, ground, "Affliction: Wildwood charm", justDropped: true);
-        await Tell(p, "Дар леса лежит у ваших ног. / A Wildwood charm lies at your feet.");
+        await Tell(p, InGameText.L("Дар леса лежит у ваших ног.", "A Wildwood charm lies at your feet."));
     }
 }

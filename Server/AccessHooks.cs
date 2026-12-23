@@ -34,9 +34,14 @@ public sealed class AccessHooks : IDisposable
         if (result.Allowed)
             return false;
 
+        bool ru = InGameText.Normalize(_access.Current.InGameLanguage) == "ru";
         string notice = result.Reason == "respec_disabled"
-            ? $"[balance-studio] Команда /{result.CommandName} отключена в настройках сервера. / Command /{result.CommandName} is disabled in server settings."
-            : $"[balance-studio] Команда /{result.CommandName} недоступна для обычных игроков. / Command /{result.CommandName} is restricted to server admins.";
+            ? InGameText.L(ru,
+                $"[balance-studio] Команда /{result.CommandName} отключена в настройках сервера.",
+                $"[balance-studio] Command /{result.CommandName} is disabled in server settings.")
+            : InGameText.L(ru,
+                $"[balance-studio] Команда /{result.CommandName} недоступна для обычных игроков.",
+                $"[balance-studio] Command /{result.CommandName} is restricted to server admins.");
         await Program.PlayerOf(msg.Player).Tell(notice);
         return true;
     }

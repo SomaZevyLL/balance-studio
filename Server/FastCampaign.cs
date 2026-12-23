@@ -147,7 +147,7 @@ public sealed partial class CampaignProgressionEngine
                 var who = Program.PlayerOf(player);
                 if (!access.CanRunBalanceStudioCommand(player, name, strictAdminOnly: true))
                 {
-                    await who.Tell("Только для администраторов. / Admins only.");
+                    await who.Tell(InGameText.L("Только для администраторов.", "Admins only."));
                     return;
                 }
                 if (name != "bs_fast" || (args.Length != 0 && !(args.Length == 1 && args[0].Equals("status", StringComparison.OrdinalIgnoreCase))))
@@ -163,16 +163,23 @@ public sealed partial class CampaignProgressionEngine
                     };
                     if (update is null) { await who.Tell(usage); return; }
                     try { await UpdateFastCampaignAsync(update); }
-                    catch (BalanceSaveException) { await who.Tell("Ошибка сохранения. / Save failed."); return; }
+                    catch (BalanceSaveException) { await who.Tell(InGameText.L("Ошибка сохранения.", "Save failed.")); return; }
                 }
 
+                bool ru = InGameText.IsRu;
                 var cfg = _state.Current.FastCampaign;
-                string status = !cfg.Enabled ? "выкл. / off" : OriginalFastCampaignActive
-                    ? "приостановлено / paused (fastcampaign)"
-                    : !InFastCampaignArea(player) ? "вне боевых зон актов 1–10 / outside Act 1–10 combat areas"
-                    : cfg.Experience == 1 && cfg.Speed == 0 ? "без бонусов / no bonuses" : "действует здесь / active here";
-                await who.Tell($"[Balance Studio] {status} · XP ×{cfg.Experience} · скорость / speed +{cfg.Speed}%"
-                    + "\n/bs_fast on|off · /bs_fast_xp 1–100 · /bs_fast_speed 0–300 · /skipcampaign status");
+                string status = !cfg.Enabled
+                    ? InGameText.L(ru, "выкл.", "off")
+                    : OriginalFastCampaignActive
+                        ? InGameText.L(ru, "приостановлено (fastcampaign)", "paused (fastcampaign)")
+                        : !InFastCampaignArea(player)
+                            ? InGameText.L(ru, "вне боевых зон актов 1–10", "outside Act 1–10 combat areas")
+                            : cfg.Experience == 1 && cfg.Speed == 0
+                                ? InGameText.L(ru, "без бонусов", "no bonuses")
+                                : InGameText.L(ru, "действует здесь", "active here");
+                await who.Tell(InGameText.L(ru,
+                    $"[Balance Studio] {status} · XP ×{cfg.Experience} · скорость +{cfg.Speed}%\n/bs_fast on|off · /bs_fast_xp 1–100 · /bs_fast_speed 0–300 · /skipcampaign status",
+                    $"[Balance Studio] {status} · XP ×{cfg.Experience} · speed +{cfg.Speed}%\n/bs_fast on|off · /bs_fast_xp 1–100 · /bs_fast_speed 0–300 · /skipcampaign status"));
             });
         }
     }

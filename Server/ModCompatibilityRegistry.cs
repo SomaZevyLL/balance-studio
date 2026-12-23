@@ -28,7 +28,9 @@ public sealed record StudioSubsystemState(
     bool CurrencyExchange = false,
     bool LabEnchantOrb = false,
     bool CadiroFated = false,
-    bool Act4SoftlockFixes = false)
+    bool Act4SoftlockFixes = false,
+    bool AtlasTree = false,
+    bool NaturalMapTierDrops = false)
 {
     public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
         BossLootTables: snap.Loot.BossTables.Count > 0,
@@ -58,7 +60,9 @@ public sealed record StudioSubsystemState(
         CurrencyExchange: snap.EffectiveCurrencyExchange.Enabled,
         LabEnchantOrb: snap.EffectiveLabEnchantOrb.Enabled,
         CadiroFated: snap.EffectiveCadiroFated.CadiroEnabled,
-        Act4SoftlockFixes: snap.EffectiveConvenience.FixAct4GrandArena || snap.EffectiveConvenience.FixAct4AscentPortal);
+        Act4SoftlockFixes: snap.EffectiveConvenience.FixAct4GrandArena || snap.EffectiveConvenience.FixAct4AscentPortal,
+        AtlasTree: snap.Trees?.AtlasNodes is { Count: > 0 },
+        NaturalMapTierDrops: snap.EffectiveConvenience.FixNaturalMapTierDrops);
 
     public bool IsActive(string key) => key switch
     {
@@ -90,6 +94,8 @@ public sealed record StudioSubsystemState(
         "labEnchantOrb" => LabEnchantOrb,
         "cadiroFated" => CadiroFated,
         "act4SoftlockFixes" => Act4SoftlockFixes,
+        "atlasTree" => AtlasTree,
+        "naturalMapTierDrops" => NaturalMapTierDrops,
         _ => false,
     };
 }
@@ -400,6 +406,17 @@ internal static class ModCompatibilityRegistry
             InactiveRu: "Не пересекается с текущими подсистемами Balance Studio.",
             InactiveEn: "No overlap with current Balance Studio subsystems.",
             Subsystems: [],
+            PeerMods: []),
+        new(
+            ModId: "pyrolyzed",
+            Category: "other",
+            ActiveSeverity: Conflict,
+            InactiveSeverity: Info,
+            ActiveRu: "Атласные твики Pyrolyzed перетирают AtlasPassives.StatsHook поверх Balance Studio, из-за чего правки Дерева Атласа в Balance Studio не применяются. Оставьте правки Дерева Атласа включёнными только в одном моде.",
+            ActiveEn: "Pyrolyzed Atlas tweaks overwrite AtlasPassives.StatsHook on top of Balance Studio, overriding Balance Studio Atlas Passive Tree edits. Keep Atlas Passive Tree tweaks enabled in only one mod.",
+            InactiveRu: "Атласные твики Pyrolyzed перетирают AtlasPassives.StatsHook поверх Balance Studio. Сейчас Дерево Атласа в Balance Studio не изменено, но при его редактировании возникнет конфликт — оставляйте правки Атласа только в одном моде.",
+            InactiveEn: "Pyrolyzed Atlas tweaks overwrite AtlasPassives.StatsHook on top of Balance Studio. Balance Studio Atlas Passive Tree is currently stock, but editing it will conflict — keep Atlas Passive Tree tweaks in only one mod.",
+            Subsystems: ["atlasTree"],
             PeerMods: []),
     ];
 

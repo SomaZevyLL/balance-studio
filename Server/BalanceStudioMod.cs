@@ -33,6 +33,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     SkipCampaignService? _skipCampaign;
     AutoLevelGemsEngine? _autoLevelGems;
     Act4SoftlockFixEngine? _act4SoftlockFix;
+    NaturalMapTierDropsEngine? _naturalMapTierDrops;
     ConvenienceService? _convenience;
     ChatHubService? _chatHub;
     DropFeedService? _dropFeed;
@@ -84,6 +85,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _idolSystem = new IdolSystemService(state, idolCatalog, uniqueCatalog, _idolHooks, mod.Log);
         mod.Lifetime.Own(_idolSystem);
         _idolSystem.Register(id);
+        ItemRolls.UseJewelAffixCaps(mod.Lifetime, "AtlasRelic");
 
         _settingsCoordinator = new SystemSettingsCoordinator(mod.Log);
         mod.Lifetime.Own(_settingsCoordinator);
@@ -179,6 +181,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         var presets = new PresetManager(state, _uniqueHooks, _idolHooks, _lootHooks, _craftingEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, mod.Log);
 
         var access = new AccessControl(mod.Log);
+        mod.Lifetime.Own(InGameText.BindProvider(() => access.Current.InGameLanguage));
         var stashAdmin = new StashAdminService(access, mod.Log);
         var consoleService = new ConsoleCommandService(access, mod.Log);
         _skipCampaign = new SkipCampaignService(state, uniqueCatalog, _campaignEngine, mod.Log);
@@ -190,6 +193,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _act4SoftlockFix = new Act4SoftlockFixEngine(state, mod.Log);
         mod.Lifetime.Own(_act4SoftlockFix);
         _act4SoftlockFix.Register(id);
+        _naturalMapTierDrops = new NaturalMapTierDropsEngine(state, mod.Log);
+        mod.Lifetime.Own(_naturalMapTierDrops);
+        _naturalMapTierDrops.Register(id);
         _convenience = new ConvenienceService(state, mod.Log, _autoLevelGems);
         mod.Lifetime.Own(_convenience);
         _convenience.Register(id, access);
@@ -233,14 +239,14 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         RegisterCommands(id, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, state, labEnchantCatalog, _cadiroFated, choices);
 
         var builder = new ItemBuilder(uniqueCatalog, mod.Log);
-        GameEvents.Command(id, "bs_claim", "/bs_claim — получить предмет / claim an item", async (player, _) =>
+        GameEvents.Command(id, "bs_claim", "/bs_claim — claim a queued item from Item Builder", async (player, _) =>
         {
             var result = await builder.Claim(player);
             await Program.PlayerOf(player).Tell(result switch
             {
-                "delivered" => "Предмет получен / Item received",
-                "queued" => "Освободите место и повторите / Free space and retry",
-                _ => "Очередь пуста / Queue empty"
+                "delivered" => InGameText.L("Предмет получен.", "Item received."),
+                "queued" => InGameText.L("Освободите место в инвентаре и повторите /bs_claim.", "Free inventory space and retry /bs_claim."),
+                _ => InGameText.L("Очередь пуста.", "Queue empty."),
             });
         });
 
@@ -259,7 +265,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     {
         if (access.CanRunBalanceStudioCommand(player, cmdName, strictAdminOnly))
             return true;
-        await Program.PlayerOf(player).Tell($"[balance-studio] Команда /{cmdName} доступна только администраторам. / Command /{cmdName} is restricted to server admins.");
+        await Program.PlayerOf(player).Tell(InGameText.L(
+            $"[balance-studio] Команда /{cmdName} доступна только администраторам.",
+            $"[balance-studio] Command /{cmdName} is restricted to server admins."));
         return false;
     }
 
@@ -370,7 +378,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             using (DropFeedService.Suppress())
                 objId = player.Instance.Ground.Add(ground, player);
             await Game.SendGroundItem(player, objId, ground, $"/bs_idol {label}", justDropped: true);
-            await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {label}");
+            string uniqWarn = item.Rarity == ItemRarity.Unique && !state.Current.Idols.EnableUniqueIdols
+                ? " (Note: Unique Idols are currently disabled — effects and map load will not apply)"
+                : "";
+            await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {label}{uniqWarn}");
         });
 
         GameEvents.Command(ownerId, "idols", "/idols [status | rescue] — inspect active Idols in your 4x5 Atlas side panel (row 62), or rescue items left in legacy row 89", async (player, args) =>
@@ -457,7 +468,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             await Game.SendGroundItem(player, objId, ground, $"/bs_lab_orb x{count}", justDropped: true);
             string statusNote = state.Current.EffectiveLabEnchantOrb.Enabled
                 ? ""
-                : " (Внимание: Сфера Лабиринта сейчас выключена в админке / Note: Lab Enchant Orb is currently disabled in admin UI)";
+                : InGameText.L(
+                    " (Внимание: Сфера Лабиринта сейчас выключена в админке)",
+                    " (Note: Lab Enchant Orb is currently disabled in admin UI)");
             await Program.PlayerOf(player).Tell($"[balance-studio] Dropped {count}x {orbType.Name} (CurrencyLabyrinthEnchant). Right-click -> Left-click on Helmet/Gloves/Boots/Belt in inventory/stash.{statusNote}");
         });
 
@@ -494,7 +507,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             if (!access.IsAdmin(player))
             {
                 access.RecordLog(player, "/bs_give_tab", "blocked", "admin_only");
-                await who.Tell("[balance-studio] Команда /bs_give_tab доступна только администраторам. / Command /bs_give_tab is strictly restricted to admins.");
+                await who.Tell(InGameText.L(
+                    "[balance-studio] Команда /bs_give_tab доступна только администраторам.",
+                    "[balance-studio] Command /bs_give_tab is strictly restricted to admins."));
                 return;
             }
 
@@ -591,7 +606,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                             lock (save) owned = save.Cosmetics.Contains(c.Hash);
                             string src = !d.Enabled || cosmeticsDrops.Free(c, d) ? "always owned" : cosmeticsDrops.SourceById(cosmeticsDrops.SourceOf(c, d))?.Label ?? "random/box";
                             string petTag = CosmeticsDropsEngine.IsPet(c)
-                                ? $" [T{PetAutoLootEngine.ComputePetTierForValue(c.Value, petAutoLoot.Cfg)} · цена {c.Value}]"
+                                ? InGameText.L(
+                                    $" [T{PetAutoLootEngine.ComputePetTierForValue(c.Value, petAutoLoot.Cfg)} · цена {c.Value}]",
+                                    $" [T{PetAutoLootEngine.ComputePetTierForValue(c.Value, petAutoLoot.Cfg)} · price {c.Value}]")
                                 : "";
                             await who.Tell($"{c.Name} ({c.Kind}){petTag}: {src}{(owned ? ", owned" : "")}");
                         }
@@ -648,7 +665,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                 {
                     if (!access.IsAdmin(player))
                     {
-                        await who.Tell($"[balance-studio] /cosmetics {what} доступна только администраторам. / Admin only.");
+                        await who.Tell(InGameText.L(
+                            $"[balance-studio] /cosmetics {what} доступна только администраторам.",
+                            $"[balance-studio] /cosmetics {what} is restricted to admins."));
                         return;
                     }
                     if (what == "reset")
@@ -796,12 +815,16 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                     string mode = args[1].ToLowerInvariant();
                     if (mode != "auto" && (!cfg.AllowPlayerInstantToggle || cfg.PickupMode == "instant"))
                     {
-                        await who.Tell("Режим подбора задан сервером. / Pickup mode is controlled by the server.");
+                        await who.Tell(InGameText.L(
+                            "Режим подбора задан сервером.",
+                            "Pickup mode is controlled by the server."));
                         return;
                     }
                     lock (prefs) prefs.PreferInstant = mode == "auto" ? null : mode == "on";
                     petAutoLoot.SavePrefs(player, prefs);
-                    await who.Tell($"Мгновенный подбор / Instant pickup — {mode}.");
+                    await who.Tell(InGameText.L(
+                        $"Мгновенный подбор — {mode}.",
+                        $"Instant pickup — {mode}."));
                     return;
                 }
 
@@ -870,13 +893,19 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             if (!access.CanRunRespecCommand(player, out string reason))
             {
                 await Program.PlayerOf(player).Tell(reason == "respec_disabled"
-                    ? "[balance-studio] Команда /bs_respec отключена в настройках сервера. / Command /bs_respec is disabled in server settings."
-                    : "[balance-studio] Команда /bs_respec доступна только администраторам. / Command /bs_respec is restricted to server admins.");
+                    ? InGameText.L(
+                        "[balance-studio] Команда /bs_respec отключена в настройках сервера.",
+                        "[balance-studio] Command /bs_respec is disabled in server settings.")
+                    : InGameText.L(
+                        "[balance-studio] Команда /bs_respec доступна только администраторам.",
+                        "[balance-studio] Command /bs_respec is restricted to server admins."));
                 return;
             }
             if (Game.HardcoreProgressBlocked(player))
             {
-                await Program.PlayerOf(player).Tell("[balance-studio] Персонаж в Хардкоре мёртв — изменение дерева пассивок заблокировано. / Hardcore character progress is locked after death.");
+                await Program.PlayerOf(player).Tell(InGameText.L(
+                    "[balance-studio] Персонаж в Хардкоре мёртв — изменение дерева пассивок заблокировано.",
+                    "[balance-studio] Hardcore character progress is locked after death."));
                 return;
             }
 
@@ -921,19 +950,24 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             ushort before = player.Character.RefundPoints;
             if (totalNeeded == 0)
             {
-                await Program.PlayerOf(player).Tell($"[balance-studio] /bs_respec: на дереве персонажа нет вложенных пассивок (очков сброса: {before}). / No allocated passives (refund points: {before}).");
+                await Program.PlayerOf(player).Tell(InGameText.L(
+                    $"[balance-studio] /bs_respec: на дереве персонажа нет вложенных пассивок (очков сброса: {before}).",
+                    $"[balance-studio] /bs_respec: no allocated passives (refund points: {before})."));
                 return;
             }
             if (before >= totalNeeded)
             {
-                await Program.PlayerOf(player).Tell($"[balance-studio] /bs_respec: очков сброса уже достаточно ({before} из {totalNeeded}). / You already have enough refund points ({before}/{totalNeeded}).");
+                await Program.PlayerOf(player).Tell(InGameText.L(
+                    $"[balance-studio] /bs_respec: очков сброса уже достаточно ({before} из {totalNeeded}).",
+                    $"[balance-studio] /bs_respec: you already have enough refund points ({before}/{totalNeeded})."));
                 return;
             }
 
             ushort after = await Program.WorldOf(Program.PlayerOf(player)).SetRefundPointsAsync((ushort)totalNeeded);
             int added = Math.Max(0, after - before);
-            await Program.PlayerOf(player).Tell(
-                $"[balance-studio] /bs_respec: начислено +{added} очк. сброса (итого {after} / нужно {totalNeeded} для полного сброса дерева). / Granted +{added} refund points (total {after}/{totalNeeded}).");
+            await Program.PlayerOf(player).Tell(InGameText.L(
+                $"[balance-studio] /bs_respec: начислено +{added} очк. сброса (итого {after} / нужно {totalNeeded} для полного сброса дерева).",
+                $"[balance-studio] /bs_respec: granted +{added} refund points (total {after}/{totalNeeded})."));
         });
 
         GameEvents.Command(ownerId, "bs_respec_atlas", "/bs_respec_atlas — grant missing Atlas passive respec points for the active Atlas tree", async (player, _) =>
@@ -941,20 +975,28 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             if (!access.CanRunRespecCommand(player, out string reason))
             {
                 await Program.PlayerOf(player).Tell(reason == "respec_disabled"
-                    ? "[balance-studio] Команда /bs_respec_atlas отключена в настройках сервера. / Command /bs_respec_atlas is disabled in server settings."
-                    : "[balance-studio] Команда /bs_respec_atlas доступна только администраторам. / Command /bs_respec_atlas is restricted to server admins.");
+                    ? InGameText.L(
+                        "[balance-studio] Команда /bs_respec_atlas отключена в настройках сервера.",
+                        "[balance-studio] Command /bs_respec_atlas is disabled in server settings.")
+                    : InGameText.L(
+                        "[balance-studio] Команда /bs_respec_atlas доступна только администраторам.",
+                        "[balance-studio] Command /bs_respec_atlas is restricted to server admins."));
                 return;
             }
             if (Game.HardcoreProgressBlocked(player))
             {
-                await Program.PlayerOf(player).Tell("[balance-studio] Персонаж в Хардкоре мёртв — изменение дерева Атласа заблокировано. / Hardcore progress is locked after death.");
+                await Program.PlayerOf(player).Tell(InGameText.L(
+                    "[balance-studio] Персонаж в Хардкоре мёртв — изменение дерева Атласа заблокировано.",
+                    "[balance-studio] Hardcore progress is locked after death."));
                 return;
             }
 
             int preset = Game.AtlasActivePreset(player);
             if (preset < 0 || preset >= player.Character.AtlasPassives.Length)
             {
-                await Program.PlayerOf(player).Tell("[balance-studio] /bs_respec_atlas: дерево Атласа ещё не открыто. / Atlas tree is not initialized yet.");
+                await Program.PlayerOf(player).Tell(InGameText.L(
+                    "[balance-studio] /bs_respec_atlas: дерево Атласа ещё не открыто.",
+                    "[balance-studio] /bs_respec_atlas: Atlas tree is not initialized yet."));
                 return;
             }
 
@@ -962,12 +1004,16 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             ushort before = Game.AtlasRespecPoints(player);
             if (allocated == 0)
             {
-                await Program.PlayerOf(player).Tell($"[balance-studio] /bs_respec_atlas: на активном дереве Атласа (#{preset + 1}) нет вложенных пассивок (очков сброса Атласа: {before}). / No allocated Atlas passives on preset #{preset + 1} (respec points: {before}).");
+                await Program.PlayerOf(player).Tell(InGameText.L(
+                    $"[balance-studio] /bs_respec_atlas: на активном дереве Атласа (#{preset + 1}) нет вложенных пассивок (очков сброса Атласа: {before}).",
+                    $"[balance-studio] /bs_respec_atlas: no allocated Atlas passives on preset #{preset + 1} (respec points: {before})."));
                 return;
             }
             if (before >= allocated)
             {
-                await Program.PlayerOf(player).Tell($"[balance-studio] /bs_respec_atlas: очков сброса Атласа уже достаточно ({before} из {allocated}, дерево #{preset + 1}). / Already enough Atlas respec points ({before}/{allocated}, preset #{preset + 1}).");
+                await Program.PlayerOf(player).Tell(InGameText.L(
+                    $"[balance-studio] /bs_respec_atlas: очков сброса Атласа уже достаточно ({before} из {allocated}, дерево #{preset + 1}).",
+                    $"[balance-studio] /bs_respec_atlas: already enough Atlas respec points ({before}/{allocated}, preset #{preset + 1})."));
                 return;
             }
 
@@ -975,8 +1021,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             Game.SetAtlasRespecPoints(player, target);
             await Game.SendAtlasSlots(player, "bs_respec_atlas");
             int added = Math.Max(0, target - before);
-            await Program.PlayerOf(player).Tell(
-                $"[balance-studio] /bs_respec_atlas: начислено +{added} очк. сброса Атласа для дерева #{preset + 1} (итого {target} / нужно {allocated}). / Granted +{added} Atlas respec points for preset #{preset + 1} (total {target}/{allocated}).");
+            await Program.PlayerOf(player).Tell(InGameText.L(
+                $"[balance-studio] /bs_respec_atlas: начислено +{added} очк. сброса Атласа для дерева #{preset + 1} (итого {target} / нужно {allocated}).",
+                $"[balance-studio] /bs_respec_atlas: granted +{added} Atlas respec points for preset #{preset + 1} (total {target}/{allocated})."));
         });
     }
 
@@ -1002,6 +1049,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _chatHub = null;
         _convenience?.Dispose();
         _convenience = null;
+        _naturalMapTierDrops?.Dispose();
+        _naturalMapTierDrops = null;
+        _act4SoftlockFix?.Dispose();
+        _act4SoftlockFix = null;
         _autoLevelGems?.Dispose();
         _autoLevelGems = null;
         _skipCampaign?.Dispose();

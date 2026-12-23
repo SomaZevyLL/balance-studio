@@ -250,14 +250,16 @@ public sealed class ConvenienceService : IDisposable
     void RegisterCommands(string ownerId, AccessControl access)
     {
         _subs.Add(GameEvents.Command(ownerId, "recipes_unlock",
-            "/recipes_unlock [all] — открыть рецепты верстака (кампания или все) / unlock bench recipes (campaign or all)",
+            "/recipes_unlock [all] — unlock crafting bench recipes (campaign or all)",
             async (player, args) =>
             {
                 if (!await RequireAccessAsync(access, player, "recipes_unlock").ConfigureAwait(false)) return;
+                bool ru = InGameText.IsRu;
                 if (!ParseRecipesUnlockArgs(args, out bool includeAll))
                 {
-                    await TellAsync(player,
-                        "[balance-studio] Использование: /recipes_unlock [all] — без аргументов открывает рецепты кампании (44), с all — также Лабиринт и карты (130). / Usage: /recipes_unlock [all] — campaign recipes (44), or all including Labyrinth and maps (130).").ConfigureAwait(false);
+                    await TellAsync(player, InGameText.L(ru,
+                        "[balance-studio] Использование: /recipes_unlock [all] — без аргументов открывает рецепты кампании (44), с all — также Лабиринт и карты (130).",
+                        "[balance-studio] Usage: /recipes_unlock [all] — campaign recipes (44), or all including Labyrinth and maps (130).")).ConfigureAwait(false);
                     return;
                 }
 
@@ -267,42 +269,50 @@ public sealed class ConvenienceService : IDisposable
                 switch (res.Status)
                 {
                     case "ok":
-                        await TellAsync(player,
-                            $"[balance-studio] Рецепты {scopeRu}: +{res.Added} новых (всего {res.TotalTarget}, уже было {res.AlreadyOwned}). Сохранено на аккаунт + лигу. / Unlocked {scopeEn} recipes: +{res.Added} new (total {res.TotalTarget}, already owned {res.AlreadyOwned}). Saved per account + league.").ConfigureAwait(false);
+                        await TellAsync(player, InGameText.L(ru,
+                            $"[balance-studio] Рецепты {scopeRu}: +{res.Added} новых (всего {res.TotalTarget}, уже было {res.AlreadyOwned}). Сохранено на аккаунт + лигу.",
+                            $"[balance-studio] Unlocked {scopeEn} recipes: +{res.Added} new (total {res.TotalTarget}, already owned {res.AlreadyOwned}). Saved per account + league.")).ConfigureAwait(false);
                         break;
                     case "already_unlocked":
-                        await TellAsync(player,
-                            $"[balance-studio] Все рецепты {scopeRu} уже открыты ({res.TotalTarget}/{res.TotalTarget}). / All {scopeEn} recipes are already unlocked ({res.TotalTarget}/{res.TotalTarget}).").ConfigureAwait(false);
+                        await TellAsync(player, InGameText.L(ru,
+                            $"[balance-studio] Все рецепты {scopeRu} уже открыты ({res.TotalTarget}/{res.TotalTarget}).",
+                            $"[balance-studio] All {scopeEn} recipes are already unlocked ({res.TotalTarget}/{res.TotalTarget}).")).ConfigureAwait(false);
                         break;
                     case "hardcore_blocked":
-                        await TellAsync(player,
-                            "[balance-studio] Прогресс лиги заблокирован для погибшего HC-персонажа. / League progress is blocked for a fallen HC character.").ConfigureAwait(false);
+                        await TellAsync(player, InGameText.L(ru,
+                            "[balance-studio] Прогресс лиги заблокирован для погибшего HC-персонажа.",
+                            "[balance-studio] League progress is blocked for a fallen HC character.")).ConfigureAwait(false);
                         break;
                     case "bench_unavailable":
-                        await TellAsync(player,
-                            "[balance-studio] Таблица рецептов верстака недоступна. / Crafting bench catalog is unavailable.").ConfigureAwait(false);
+                        await TellAsync(player, InGameText.L(ru,
+                            "[balance-studio] Таблица рецептов верстака недоступна.",
+                            "[balance-studio] Crafting bench catalog is unavailable.")).ConfigureAwait(false);
                         break;
                     case "error":
                         _log($"[qol] recipes_unlock failed: {res.Error}");
-                        await TellAsync(player,
-                            $"[balance-studio] Ошибка разблокировки рецептов: {res.Error} / Failed to unlock recipes: {res.Error}").ConfigureAwait(false);
+                        await TellAsync(player, InGameText.L(ru,
+                            $"[balance-studio] Ошибка разблокировки рецептов: {res.Error}",
+                            $"[balance-studio] Failed to unlock recipes: {res.Error}")).ConfigureAwait(false);
                         break;
                     default:
-                        await TellAsync(player,
-                            "[balance-studio] Персонаж недоступен. / Character is unavailable.").ConfigureAwait(false);
+                        await TellAsync(player, InGameText.L(ru,
+                            "[balance-studio] Персонаж недоступен.",
+                            "[balance-studio] Character is unavailable.")).ConfigureAwait(false);
                         break;
                 }
             }));
 
         _subs.Add(GameEvents.Command(ownerId, "shroud_walker",
-            "/shroud_walker [on|off] — подавление телепорта и дыма украденного Shroud Walker / suppress stolen Shroud Walker",
+            "/shroud_walker [on|off] — suppress stolen Shroud Walker blink and smoke",
             async (player, args) =>
             {
                 if (!await RequireAccessAsync(access, player, "shroud_walker").ConfigureAwait(false)) return;
+                bool ru = InGameText.IsRu;
                 if (!ParseToggleArgs(args, out bool? next))
                 {
-                    await TellAsync(player,
-                        "[balance-studio] Использование: /shroud_walker [on|off] — on включает подавление телепорта и дыма украденного Shroud Walker (Headhunter), off отключает. / Usage: /shroud_walker [on|off] — on suppresses stolen Shroud Walker blink/smoke, off restores vanilla.").ConfigureAwait(false);
+                    await TellAsync(player, InGameText.L(ru,
+                        "[balance-studio] Использование: /shroud_walker [on|off] — on включает подавление телепорта и дыма украденного Shroud Walker (Headhunter), off отключает.",
+                        "[balance-studio] Usage: /shroud_walker [on|off] — on suppresses stolen Shroud Walker blink/smoke, off restores vanilla.")).ConfigureAwait(false);
                     return;
                 }
 
@@ -311,8 +321,9 @@ public sealed class ConvenienceService : IDisposable
                     bool cur = _state.Current.EffectiveConvenience.SuppressShroudWalker;
                     string availRu = ShroudWalkerAdapterAvailable ? "адаптер активен" : "адаптер недоступен";
                     string availEn = ShroudWalkerAdapterAvailable ? "adapter active" : "adapter unavailable";
-                    await TellAsync(player,
-                        $"[balance-studio] Подавление украденного Shroud Walker: {(cur ? "ВКЛ" : "ВЫКЛ")} ({availRu}). Команда: /shroud_walker on|off / Stolen Shroud Walker suppression: {(cur ? "ON" : "OFF")} ({availEn}). Use: /shroud_walker on|off").ConfigureAwait(false);
+                    await TellAsync(player, InGameText.L(ru,
+                        $"[balance-studio] Подавление украденного Shroud Walker: {(cur ? "ВКЛ" : "ВЫКЛ")} ({availRu}). Команда: /shroud_walker on|off",
+                        $"[balance-studio] Stolen Shroud Walker suppression: {(cur ? "ON" : "OFF")} ({availEn}). Use: /shroud_walker on|off")).ConfigureAwait(false);
                     return;
                 }
 
@@ -323,19 +334,22 @@ public sealed class ConvenienceService : IDisposable
                 string availNoteEn = next.Value && !ShroudWalkerAdapterAvailable
                     ? " (warning: UniqueBeltsFeature adapter unavailable)"
                     : "";
-                await TellAsync(player,
-                    $"[balance-studio] Подавление украденного Shroud Walker: {(next.Value ? "ВКЛ" : "ВЫКЛ")}{availNoteRu}. Мод карты и остальные украденные свойства не затронуты. / Stolen Shroud Walker suppression: {(next.Value ? "ON" : "OFF")}{availNoteEn}. Map mod and other stolen mods are unaffected.").ConfigureAwait(false);
+                await TellAsync(player, InGameText.L(ru,
+                    $"[balance-studio] Подавление украденного Shroud Walker: {(next.Value ? "ВКЛ" : "ВЫКЛ")}{availNoteRu}. Мод карты и остальные украденные свойства не затронуты.",
+                    $"[balance-studio] Stolen Shroud Walker suppression: {(next.Value ? "ON" : "OFF")}{availNoteEn}. Map mod and other stolen mods are unaffected.")).ConfigureAwait(false);
             }));
 
         _subs.Add(GameEvents.Command(ownerId, "auto_doors",
-            "/auto_doors [on|off] — автооткрытие обычных дверей кампании (~30 клеток) / auto-open ordinary campaign doors (~30 cells)",
+            "/auto_doors [on|off] — auto-open ordinary campaign doors (~30 cells)",
             async (player, args) =>
             {
                 if (!await RequireAccessAsync(access, player, "auto_doors").ConfigureAwait(false)) return;
+                bool ru = InGameText.IsRu;
                 if (!ParseToggleArgs(args, out bool? next))
                 {
-                    await TellAsync(player,
-                        "[balance-studio] Использование: /auto_doors [on|off] — автоматически открывает обычные двери, решётки и ломаемые барьеры кампании в радиусе ~30 клеток. Лабиринт, Испытания, боссы, Heist, Incursion и квестовые двери не затрагиваются. / Usage: /auto_doors [on|off] — opens ordinary campaign doors/grates/smashables within ~30 cells. Excludes Lab, Trials, boss, Heist, Incursion, and quest doors.").ConfigureAwait(false);
+                    await TellAsync(player, InGameText.L(ru,
+                        "[balance-studio] Использование: /auto_doors [on|off] — автоматически открывает обычные двери, решётки и ломаемые барьеры кампании в радиусе ~30 клеток. Лабиринт, Испытания, боссы, Heist, Incursion и квестовые двери не затрагиваются.",
+                        "[balance-studio] Usage: /auto_doors [on|off] — opens ordinary campaign doors/grates/smashables within ~30 cells. Excludes Lab, Trials, boss, Heist, Incursion, and quest doors.")).ConfigureAwait(false);
                     return;
                 }
 
@@ -344,25 +358,28 @@ public sealed class ConvenienceService : IDisposable
                     bool cur = _state.Current.EffectiveConvenience.AutoOpenCampaignDoors;
                     string modeRu = AutoDoorsMode == "full" ? "полный" : "только ломаемые барьеры";
                     string modeEn = AutoDoorsMode == "full" ? "full" : "smashables only";
-                    await TellAsync(player,
-                        $"[balance-studio] Автооткрытие дверей кампании: {(cur ? "ВКЛ" : "ВЫКЛ")} (режим: {modeRu}, радиус {AutoDoorRadius}). / Auto-open campaign doors: {(cur ? "ON" : "OFF")} (mode: {modeEn}, radius {AutoDoorRadius}).").ConfigureAwait(false);
+                    await TellAsync(player, InGameText.L(ru,
+                        $"[balance-studio] Автооткрытие дверей кампании: {(cur ? "ВКЛ" : "ВЫКЛ")} (режим: {modeRu}, радиус {AutoDoorRadius}).",
+                        $"[balance-studio] Auto-open campaign doors: {(cur ? "ON" : "OFF")} (mode: {modeEn}, radius {AutoDoorRadius}).")).ConfigureAwait(false);
                     return;
                 }
 
                 ApplyConfig(_state.Current.EffectiveConvenience with { AutoOpenCampaignDoors = next.Value });
-                await TellAsync(player,
-                    $"[balance-studio] Автооткрытие дверей кампании: {(next.Value ? "ВКЛ" : "ВЫКЛ")} (радиус {AutoDoorRadius}; Лабиринт/Испытания/боссы/Heist/Incursion/квестовые двери защищены). / Auto-open campaign doors: {(next.Value ? "ON" : "OFF")} (radius {AutoDoorRadius}; Lab/Trials/boss/Heist/Incursion/quest doors excluded).").ConfigureAwait(false);
+                await TellAsync(player, InGameText.L(ru,
+                    $"[balance-studio] Автооткрытие дверей кампании: {(next.Value ? "ВКЛ" : "ВЫКЛ")} (радиус {AutoDoorRadius}; Лабиринт/Испытания/боссы/Heist/Incursion/квестовые двери защищены).",
+                    $"[balance-studio] Auto-open campaign doors: {(next.Value ? "ON" : "OFF")} (radius {AutoDoorRadius}; Lab/Trials/boss/Heist/Incursion/quest doors excluded).")).ConfigureAwait(false);
             }));
 
         _subs.Add(GameEvents.Command(ownerId, "waypoints_reset",
-            "/waypoints_reset <1-10> — откатить вейпоинты и посещения кампании до акта / rollback campaign waypoints & visited areas to act",
+            "/waypoints_reset <1-10> — rollback campaign waypoints & visited areas to act",
             async (player, args) =>
             {
                 if (!await RequireAccessAsync(access, player, "waypoints_reset").ConfigureAwait(false)) return;
                 if (!TryParseActArgument(args, 1, 10, out int targetAct))
                 {
-                    await TellAsync(player,
-                        "[balance-studio] Использование: /waypoints_reset <1-10> — оставляет вейпоинты и посещённые локации кампании только до указанного акта включительно (сюжетные флаги и эндгейм сохраняются). Ничего не изменено. / Usage: /waypoints_reset <1-10> — keeps campaign waypoints and visited areas through the specified act inclusive (story flags and endgame preserved). Nothing changed.").ConfigureAwait(false);
+                    await TellAsync(player, InGameText.L(
+                        "[balance-studio] Использование: /waypoints_reset <1-10> — оставляет вейпоинты и посещённые локации кампании только до указанного акта включительно (сюжетные флаги и эндгейм сохраняются). Ничего не изменено.",
+                        "[balance-studio] Usage: /waypoints_reset <1-10> — keeps campaign waypoints and visited areas through the specified act inclusive (story flags and endgame preserved). Nothing changed.")).ConfigureAwait(false);
                     return;
                 }
 
@@ -370,14 +387,15 @@ public sealed class ConvenienceService : IDisposable
             }));
 
         _subs.Add(GameEvents.Command(ownerId, "quests_reset",
-            "/quests_reset <0-10> — откатить квестовые флаги кампании после акта (0 = все) / rollback campaign quest flags after act (0 = all)",
+            "/quests_reset <0-10> — rollback campaign quest flags after act (0 = all)",
             async (player, args) =>
             {
                 if (!await RequireAccessAsync(access, player, "quests_reset").ConfigureAwait(false)) return;
                 if (!TryParseActArgument(args, 0, 10, out int targetAct))
                 {
-                    await TellAsync(player,
-                        "[balance-studio] Использование: /quests_reset <0-10> — очищает квестовые флаги кампании (включая награды и штрафы Kitava) для актов после указанного (0 = все акты кампании). Флаги Лабиринта, Атласа, лиг и эндгейма сохраняются. Ничего не изменено. / Usage: /quests_reset <0-10> — clears campaign quest flags (with rewards & Kitava penalties) after the specified act (0 = all campaign acts). Labyrinth, Atlas, league, and endgame flags are preserved. Nothing changed.").ConfigureAwait(false);
+                    await TellAsync(player, InGameText.L(
+                        "[balance-studio] Использование: /quests_reset <0-10> — очищает квестовые флаги кампании (включая награды и штрафы Kitava) для актов после указанного (0 = все акты кампании). Флаги Лабиринта, Атласа, лиг и эндгейма сохраняются. Ничего не изменено.",
+                        "[balance-studio] Usage: /quests_reset <0-10> — clears campaign quest flags (with rewards & Kitava penalties) after the specified act (0 = all campaign acts). Labyrinth, Atlas, league, and endgame flags are preserved. Nothing changed.")).ConfigureAwait(false);
                     return;
                 }
 
@@ -952,9 +970,12 @@ public sealed class ConvenienceService : IDisposable
 
     async Task ExecuteWaypointsResetAsync(Player player, int targetAct)
     {
+        bool ru = InGameText.IsRu;
         if (player.Closed || player.Character is not { } ch || string.IsNullOrWhiteSpace(ch.Name))
         {
-            await TellAsync(player, "[balance-studio] Персонаж недоступен. / Character is unavailable.").ConfigureAwait(false);
+            await TellAsync(player, InGameText.L(ru,
+                "[balance-studio] Персонаж недоступен.",
+                "[balance-studio] Character is unavailable.")).ConfigureAwait(false);
             return;
         }
 
@@ -985,15 +1006,19 @@ public sealed class ConvenienceService : IDisposable
 
         await Game.SendWaypointList(player, "waypoints_reset").ConfigureAwait(false);
 
-        await TellAsync(player,
-            $"[balance-studio] Вейпоинты откачены до акта {targetAct} включительно: удалено {plan.RemovedWaypoints.Count} вейпоинт(ов), {plan.RemovedVisited.Count} посещённых локаций, {plan.DerivedFlagsToClear.Count} Visited-флаг(ов). Сюжетные и эндгейм-флаги сохранены. / Waypoints reset through Act {targetAct}: removed {plan.RemovedWaypoints.Count} waypoint(s), {plan.RemovedVisited.Count} visited area(s), {plan.DerivedFlagsToClear.Count} derived Visited flag(s). Story and endgame flags preserved.").ConfigureAwait(false);
+        await TellAsync(player, InGameText.L(ru,
+            $"[balance-studio] Вейпоинты откачены до акта {targetAct} включительно: удалено {plan.RemovedWaypoints.Count} вейпоинт(ов), {plan.RemovedVisited.Count} посещённых локаций, {plan.DerivedFlagsToClear.Count} Visited-флаг(ов). Сюжетные и эндгейм-флаги сохранены.",
+            $"[balance-studio] Waypoints reset through Act {targetAct}: removed {plan.RemovedWaypoints.Count} waypoint(s), {plan.RemovedVisited.Count} visited area(s), {plan.DerivedFlagsToClear.Count} derived Visited flag(s). Story and endgame flags preserved.")).ConfigureAwait(false);
     }
 
     async Task ExecuteQuestsResetAsync(Player player, int targetAct)
     {
+        bool ru = InGameText.IsRu;
         if (player.Closed || player.Character is not { } ch)
         {
-            await TellAsync(player, "[balance-studio] Персонаж недоступен. / Character is unavailable.").ConfigureAwait(false);
+            await TellAsync(player, InGameText.L(ru,
+                "[balance-studio] Персонаж недоступен.",
+                "[balance-studio] Character is unavailable.")).ConfigureAwait(false);
             return;
         }
 
@@ -1001,8 +1026,9 @@ public sealed class ConvenienceService : IDisposable
         var plan = PartitionQuestsReset(flagSnapshot, targetAct);
         if (plan.FlagsToClear.Count == 0)
         {
-            await TellAsync(player,
-                $"[balance-studio] Квестовых флагов кампании после акта {targetAct} не найдено. Смените зону при необходимости. / No campaign quest flags found after Act {targetAct}. Change zone if needed.").ConfigureAwait(false);
+            await TellAsync(player, InGameText.L(ru,
+                $"[balance-studio] Квестовых флагов кампании после акта {targetAct} не найдено. Смените зону при необходимости.",
+                $"[balance-studio] No campaign quest flags found after Act {targetAct}. Change zone if needed.")).ConfigureAwait(false);
             return;
         }
 
@@ -1017,16 +1043,18 @@ public sealed class ConvenienceService : IDisposable
         string scopeRu = targetAct == 0 ? "всех актов кампании" : $"актов после {targetAct}";
         string scopeEn = targetAct == 0 ? "all campaign acts" : $"acts after {targetAct}";
 
-        await TellAsync(player,
-            $"[balance-studio] Сброшено квестовых флагов ({scopeRu}): {plan.FlagsToClear.Count}.{kitavaNoteRu} Лабиринт, Атлас, лиги и эндгейм сохранены. Смените зону для обновления объектов и NPC. / Cleared {plan.FlagsToClear.Count} quest flag(s) ({scopeEn}).{kitavaNoteEn} Labyrinth, Atlas, league, and endgame flags preserved. Change zone to refresh world objects and NPCs.").ConfigureAwait(false);
+        await TellAsync(player, InGameText.L(ru,
+            $"[balance-studio] Сброшено квестовых флагов ({scopeRu}): {plan.FlagsToClear.Count}.{kitavaNoteRu} Лабиринт, Атлас, лиги и эндгейм сохранены. Смените зону для обновления объектов и NPC.",
+            $"[balance-studio] Cleared {plan.FlagsToClear.Count} quest flag(s) ({scopeEn}).{kitavaNoteEn} Labyrinth, Atlas, league, and endgame flags preserved. Change zone to refresh world objects and NPCs.")).ConfigureAwait(false);
     }
 
     async Task<bool> RequireAccessAsync(AccessControl access, Player player, string cmdName)
     {
         if (access.CanRunBalanceStudioCommand(player, cmdName))
             return true;
-        await TellAsync(player,
-            $"[balance-studio] Команда /{cmdName} доступна только администраторам. / Command /{cmdName} is restricted to server admins.").ConfigureAwait(false);
+        await TellAsync(player, InGameText.L(
+            $"[balance-studio] Команда /{cmdName} доступна только администраторам.",
+            $"[balance-studio] Command /{cmdName} is restricted to server admins.")).ConfigureAwait(false);
         return false;
     }
 

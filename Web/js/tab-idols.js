@@ -5,6 +5,107 @@ let idolCatalogData = null;
 let idolSideFilter = 'all';
 let idolSizeFilter = 'all';
 
+function fmtIdolPct(val, digits = 2) {
+  if (!Number.isFinite(val) || val <= 0) return '0%';
+  if (val >= 1) return `${val.toFixed(2).replace(/\.?0+$/, '')}×`;
+  const pct = val * 100;
+  return `${pct.toFixed(digits).replace(/\.?0+$/, '')}%`;
+}
+
+function updateIdolSystemHints() {
+  const t = T();
+  const isRu = lang === 'ru';
+  const dropRateRaw = $('iSysDropRate').valueAsNumber;
+  const dropRate = Number.isFinite(dropRateRaw) ? Math.max(0, dropRateRaw) : 0;
+  const minLvlRaw = $('iSysMinLevel').valueAsNumber;
+  const minLvl = Number.isFinite(minLvlRaw) ? Math.min(100, Math.max(1, Math.round(minLvlRaw))) : 68;
+  const nightmareOnly = $('iSysNightmareOnly').checked;
+  const uniquesOn = $('iSysUniqueIdols').checked;
+  const uPctRaw = $('iSysUniqueChancePct').valueAsNumber;
+  const uPct = Number.isFinite(uPctRaw) ? Math.max(0, uPctRaw) : 0;
+
+  // Sync preset chips active state
+  document.querySelectorAll('[data-iminlvl]').forEach(btn => {
+    btn.classList.toggle('active', Number(btn.dataset.iminlvl) === minLvl);
+  });
+
+  // Live drop rate odds caption
+  if (dropRate <= 0) {
+    $('hlpIdolSysDropRate').textContent = isRu
+      ? 'Дроп Идолов отключён (множитель ×0).'
+      : 'Idol drops are disabled (×0 multiplier).';
+  } else {
+    const magic = fmtIdolPct(Math.min(5, 0.005 * dropRate), 3);
+    const rare = fmtIdolPct(Math.min(5, 0.125 * dropRate), 2);
+    const unique = fmtIdolPct(Math.min(5, 1.0 * dropRate), 1);
+    const zoneDesc = nightmareOnly
+      ? (isRu ? `только на Nightmare-картах (T17, ур. ${minLvl}+)` : `Nightmare maps only (T17, lvl ${minLvl}+)`)
+      : minLvl < 68
+        ? (isRu ? `в любых локациях ур. ${minLvl}+` : `in any zone lvl ${minLvl}+`)
+        : (isRu ? `на картах Атласа ур. ${minLvl}+` : `on Atlas maps lvl ${minLvl}+`);
+    $('hlpIdolSysDropRate').textContent = isRu
+      ? `При ×${Number(dropRate.toFixed(3))} (${zoneDesc}): обыч. 0%, магич. ${magic}, редк. ${rare}, уник. ${unique}. IIQ не влияет.`
+      : `At ×${Number(dropRate.toFixed(3))} (${zoneDesc}): normal 0%, magic ${magic}, rare ${rare}, unique ${unique}. IIQ has no effect.`;
+  }
+
+  // Live min area level caption & Nightmare badges
+  $('bdgIdolMinLvlNightmare').classList.toggle('hidden', !nightmareOnly);
+  $('bdgIdolMinLvlNightmare').textContent = t.iSysNightmareBadge;
+  $('idolSysModeBadge').classList.toggle('hidden', !nightmareOnly && uniquesOn);
+  if (!uniquesOn && nightmareOnly) {
+    $('idolSysModeBadge').textContent = isRu ? 'Nightmare (T17) · Уники выкл.' : 'Nightmare (T17) · Uniques off';
+  } else if (nightmareOnly) {
+    $('idolSysModeBadge').textContent = isRu ? 'Только Nightmare (T17)' : 'Nightmare maps only (T17)';
+  } else if (!uniquesOn) {
+    $('idolSysModeBadge').textContent = isRu ? 'Уникальные Идолы выкл.' : 'Unique Idols off';
+  }
+
+  const baseLarge = minLvl < 68 ? Math.max(1, 75 + (minLvl - 68)) : Math.max(minLvl, 75);
+  const baseVeryLarge = minLvl < 68 ? Math.max(1, 81 + (minLvl - 68)) : Math.max(minLvl, 81);
+  if (nightmareOnly) {
+    $('hlpIdolSysMinLevel').textContent = isRu
+      ? `Включён режим «Только Nightmare»: падают только в T17 (ур. 84) и при уровне локации ≥ ${minLvl} (все 6 баз доступны сразу).`
+      : `Nightmare-only is active: drops only on T17 maps (lvl 84) with area level ≥ ${minLvl} (all 6 bases available).`;
+  } else if (minLvl < 68) {
+    $('hlpIdolSysMinLevel').textContent = isRu
+      ? `Ниже 68: дроп в актах, побочных зонах и картах с ур. ≥ ${minLvl}. Пороги баз (Фреция, сдвиг от 68/75/81): 1×1 и 2×1/1×2 с ${minLvl}, 3×1/1×3 с ${baseLarge}, 2×2 с ${baseVeryLarge}.`
+      : `Below 68: drops in acts, side areas, and maps at lvl ≥ ${minLvl}. Base thresholds (Phrecia, shifted from 68/75/81): 1×1 & 2×1/1×2 at ${minLvl}, 3×1/1×3 at ${baseLarge}, 2×2 at ${baseVeryLarge}.`;
+  } else {
+    $('hlpIdolSysMinLevel').textContent = isRu
+      ? `68+: только карты Атласа ур. ≥ ${minLvl}. Пороги баз (Фреция 68 / 75 / 81): 1×1 и 2×1/1×2 с ${minLvl}, 3×1/1×3 с ${baseLarge}, 2×2 с ${baseVeryLarge}.`
+      : `68+: Atlas maps only at lvl ≥ ${minLvl}. Base thresholds (Phrecia 68 / 75 / 81): 1×1 & 2×1/1×2 at ${minLvl}, 3×1/1×3 at ${baseLarge}, 2×2 at ${baseVeryLarge}.`;
+  }
+
+  // Unique Idol chance lock / dimming when EnableUniqueIdols is false
+  $('idolCtrlUniqueChance').classList.toggle('is-disabled', !uniquesOn);
+  $('iSysUniqueChancePct').disabled = !uniquesOn;
+  $('iSysUniqueChanceRange').disabled = !uniquesOn;
+  $('bdgIdolUniqueOff').classList.toggle('hidden', uniquesOn);
+  $('bdgIdolUniqueOff').textContent = t.iSysDisabledBadge;
+
+  if (!uniquesOn) {
+    $('hlpIdolSysUniqueChance').textContent = isRu
+      ? 'Отключено: шанс уникального Идола фактически 0% (дроп, Фаустус и эффекты в панели 4×5 выключены).'
+      : 'Disabled: effective unique Idol chance is 0% (drops, Faustus, and 4×5 panel effects are off).';
+  } else if (uPct <= 0) {
+    $('hlpIdolSysUniqueChance').textContent = isRu
+      ? 'Шанс 0%: уникальные Идолы не будут выпадать или роллиться у Фаустуса.'
+      : '0% chance: unique Idols will not drop or roll at Faustus.';
+  } else {
+    const oneIn = Math.max(1, Math.round(100 / uPct));
+    $('hlpIdolSysUniqueChance').textContent = isRu
+      ? `${Number(uPct.toFixed(2))}% (~1 из ${oneIn}) на выпавший идол или покупку идола 1×1 у Фаустуса.`
+      : `${Number(uPct.toFixed(2))}% (~1 in ${oneIn}) per dropped idol or 1×1 idol gamble at Faustus.`;
+  }
+
+  // Uniques subtab banner
+  const banner = $('idolUniquesDisabledBanner');
+  if (banner) {
+    banner.textContent = t.iSysUniquesOffBanner;
+    banner.classList.toggle('hidden', uniquesOn);
+  }
+}
+
 function applyLangIdols() {
   const t = T();
   $('lblIdolsPageTitle').textContent = t.idolsPageTitle;
@@ -13,10 +114,17 @@ function applyLangIdols() {
   $('lblIdolSysEnabled').textContent = t.iSysEnabled;
   $('lblIdolSysAtlasTree').textContent = t.iSysAtlasTree;
   $('lblIdolSysFaustus').textContent = t.iSysFaustus;
+  $('lblIdolSysUniqueIdols').textContent = t.iSysUniqueIdols;
+  $('hlpIdolSysUniqueToggle').textContent = t.iSysUniqueToggleHlp;
+  $('lblIdolSysNightmareOnly').textContent = t.iSysNightmareOnly;
+  $('hlpIdolSysNightmareToggle').textContent = t.iSysNightmareToggleHlp;
   $('lblIdolSysDropRate').textContent = t.iSysDropRate;
-  $('hlpIdolSysDropRate').textContent = t.iSysDropRateHlp;
+  $('lblIdolSysMinLevel').textContent = t.iSysMinLevel;
   $('lblIdolSysUniqueChance').textContent = t.iSysUniqueChance;
-  $('hlpIdolSysUniqueChance').textContent = t.iSysUniqueChanceHlp;
+  $('bdgIdolDropRate').textContent = t.iSysBaseDrop;
+  $('bdgIdolMinLevel').textContent = t.iSysBaseLvl;
+  $('bdgIdolUniqueChance').textContent = t.iSysBaseUnique;
+
   $('iSubScaling').textContent = t.iSubScaling;
   $('iSubMods').textContent = t.iSubMods;
   $('iSubUniques').textContent = t.iSubUniques;
@@ -25,25 +133,35 @@ function applyLangIdols() {
   $('btnSaveIdolConfig').textContent = t.iSaveConfig;
   $('btnResetAllIdols').textContent = t.iResetAll;
   $('lblIdolMapMode').textContent = t.iMapMode;
+  $('bdgIdolMapMode').textContent = t.iScaleBaseMode;
   $('optModeMods').textContent = t.iModeMods;
   $('optModeSize').textContent = t.iModeSize;
   $('optModeCells').textContent = t.iModeCells;
   $('optModeCount').textContent = t.iModeCount;
   $('lblIdolFreeThreshold').textContent = t.iFreeThreshold;
+  $('bdgIdolFreeThreshold').textContent = t.iScaleBaseFree;
   $('hlpIdolFreeThreshold').textContent = t.iHlpFree;
   $('lblIdolExponent').textContent = t.iExponent;
+  $('bdgIdolExponent').textContent = t.iScaleBaseExp;
   $('hlpIdolExponent').textContent = t.iHlpExp;
   $('lblIdolUniqueModW').textContent = t.iUniqueModW;
+  $('bdgIdolUniqueModW').textContent = t.iScaleBaseUniqueW;
   $('hlpIdolUniqueModW').textContent = t.iUniqueModWHlp;
   $('lblIdolUniqueSizeB').textContent = t.iUniqueSizeB;
-  $('lblIBaseLife').textContent = t.iBaseLife;
-  $('lblIBaseDmg').textContent = t.iBaseDmg;
-  $('lblIBaseSpd').textContent = t.iBaseSpd;
-  $('lblIBaseExtra').textContent = t.iBaseExtra;
-  $('lblIPerLife').textContent = t.iPerLife;
-  $('lblIPerDmg').textContent = t.iPerDmg;
-  $('lblIPerSpd').textContent = t.iPerSpd;
-  $('lblIPerExtra').textContent = t.iPerExtra;
+
+  $('thIMatStat').textContent = t.iMatStat;
+  $('thIMatBase').textContent = t.iMatBase;
+  $('thIMatPer').textContent = t.iMatPer;
+  $('lblIMatLife').textContent = t.iMatLife;
+  $('lblIMatDmg').textContent = t.iMatDmg;
+  $('lblIMatSpd').textContent = t.iMatSpd;
+  $('lblIMatExtra').textContent = t.iMatExtra;
+  $('subIMatSpd').textContent = t.iMatSpdNote;
+  document.querySelectorAll('[data-imat-reset]').forEach(btn => {
+    btn.title = t.iResetRow;
+    btn.setAttribute('aria-label', t.iResetRow);
+  });
+
   $('optExtraNone').textContent = t.iExtraNone;
   $('optExtraPhysDr').textContent = t.iExtraPhysDr;
   $('optExtraEleRes').textContent = t.iExtraEleRes;
@@ -66,6 +184,9 @@ function applyLangIdols() {
   $('lblIdolUniquesTitle').textContent = t.iUniquesTitle;
   $('hlpIdolUniques').textContent = t.iHlpUniques;
   $('idolUniqueSearch').placeholder = t.iUniqueSearchPh;
+
+  updateIdolSystemHints();
+  updateIdolScalingUiState();
   if (idolCatalogData) {
     renderIdolFilterPills();
     renderIdolPreview();
@@ -92,16 +213,34 @@ function fillIdolConfigInputs(cfg) {
   $('iSysEnabled').checked = !!cfg.enabled;
   $('iSysAtlasTree').checked = cfg.enableAtlasTree !== false;
   $('iSysFaustus').checked = cfg.faustusGambleEnabled !== false;
-  $('iSysDropRate').value = cfg.dropRate ?? 0.2;
+  $('iSysUniqueIdols').checked = cfg.enableUniqueIdols !== false;
+  $('iSysNightmareOnly').checked = !!cfg.dropOnlyInNightmareMaps;
+
+  const dropRate = typeof cfg.dropRate === 'number' ? cfg.dropRate : 0.2;
+  $('iSysDropRate').value = dropRate;
+  $('iSysDropRateRange').value = Math.min(5, Math.max(0, dropRate));
+
+  const minLvl = typeof cfg.minDropAreaLevel === 'number' ? cfg.minDropAreaLevel : 68;
+  $('iSysMinLevel').value = minLvl;
+  $('iSysMinLevelRange').value = Math.min(100, Math.max(1, minLvl));
+
   const uChance = typeof cfg.uniqueDropChance === 'number' ? cfg.uniqueDropChance : 0.005;
-  $('iSysUniqueChancePct').value = Number((uChance * 100).toFixed(2));
+  const uPct = Number((uChance * 100).toFixed(2));
+  $('iSysUniqueChancePct').value = uPct;
+  $('iSysUniqueChanceRange').value = Math.min(25, Math.max(0, uPct));
 
   const ms = cfg.mapScaling || {};
   $('iMapEnabled').checked = !!ms.enabled;
   $('iMapMode').value = ms.mode || 'mods';
-  $('iFreeThreshold').value = ms.freeThreshold ?? 0;
-  $('iExponent').value = ms.exponent ?? 0.7;
-  $('iUniqueModWeight').value = ms.uniqueModWeight ?? 4;
+  const freeThreshold = ms.freeThreshold ?? 0;
+  $('iFreeThreshold').value = freeThreshold;
+  $('iFreeThresholdRange').value = Math.min(40, Math.max(0, freeThreshold));
+  const exponent = ms.exponent ?? 0.7;
+  $('iExponent').value = exponent;
+  $('iExponentRange').value = Math.min(2.5, Math.max(0.25, exponent));
+  const uniqueModWeight = ms.uniqueModWeight ?? 4;
+  $('iUniqueModWeight').value = uniqueModWeight;
+  $('iUniqueModWeightRange').value = Math.min(12, Math.max(0, uniqueModWeight));
   $('iW1x1').value = ms.weight1x1 ?? 1;
   $('iW2Cell').value = ms.weight2Cell ?? 1.6;
   $('iW3Cell').value = ms.weight3Cell ?? 2.1;
@@ -118,6 +257,8 @@ function fillIdolConfigInputs(cfg) {
   $('iExtraStat').value = ms.extraStat || 'none';
   $('iGlobalScalePct').value = cfg.globalRollScalePct ?? 100;
   updateIdolModeVisibility();
+  updateIdolSystemHints();
+  updateIdolScalingUiState();
 }
 
 function collectIdolMapScaling() {
@@ -148,16 +289,77 @@ function updateIdolModeVisibility() {
   const mode = $('iMapMode').value;
   $('idolModeModsWeights').classList.toggle('hidden', mode !== 'mods');
   $('idolModeSizeWeights').classList.toggle('hidden', mode !== 'size');
+  const paramsGrid = $('idolScalingParams');
+  if (paramsGrid) paramsGrid.classList.toggle('is-three-cols', mode !== 'mods');
+}
+
+function updateIdolScalingUiState() {
+  const t = T();
+  const mode = $('iMapMode').value || 'mods';
+  const modeHints = {
+    mods: t.iModeHintMods,
+    size: t.iModeHintSize,
+    cells: t.iModeHintCells,
+    count: t.iModeHintCount
+  };
+  const hlpMode = $('hlpIdolMapMode');
+  if (hlpMode) hlpMode.textContent = modeHints[mode] || modeHints.mods;
+
+  const freeVal = $('iFreeThreshold').valueAsNumber;
+  const expVal = $('iExponent').valueAsNumber;
+  const uniqWVal = $('iUniqueModWeight').valueAsNumber;
+
+  $('idolCtrlMapMode')?.classList.toggle('is-modified', mode !== 'mods');
+  $('idolCtrlFreeThreshold')?.classList.toggle('is-modified', Number.isFinite(freeVal) && Math.abs(freeVal) > 1e-6);
+  $('idolCtrlExponent')?.classList.toggle('is-modified', Number.isFinite(expVal) && Math.abs(expVal - 0.7) > 1e-6);
+  $('idolModeModsWeights')?.classList.toggle('is-modified', Number.isFinite(uniqWVal) && Math.abs(uniqWVal - 4) > 1e-6);
+
+  document.querySelectorAll('[data-exp]').forEach(btn => {
+    btn.classList.toggle('active', Number.isFinite(expVal) && Math.abs(Number(btn.dataset.exp) - expVal) < 1e-4);
+  });
+
+  const rows = [
+    { key: 'life', baseId: 'iBaseLife', perId: 'iPerLife' },
+    { key: 'dmg', baseId: 'iBaseDmg', perId: 'iPerDmg' },
+    { key: 'spd', baseId: 'iBaseSpd', perId: 'iPerSpd' },
+    { key: 'extra', baseId: 'iBaseExtra', perId: 'iPerExtra', selectId: 'iExtraStat' }
+  ];
+  for (const r of rows) {
+    const baseEl = $(r.baseId);
+    const perEl = $(r.perId);
+    const baseMod = Number.isFinite(baseEl.valueAsNumber) && Math.abs(baseEl.valueAsNumber) > 1e-6;
+    const perMod = Number.isFinite(perEl.valueAsNumber) && Math.abs(perEl.valueAsNumber) > 1e-6;
+    let extraMod = false;
+    if (r.selectId) {
+      const sel = $(r.selectId);
+      extraMod = sel.value !== 'none';
+      sel.classList.toggle('is-modified', extraMod);
+    }
+    const rowChanged = baseMod || perMod || extraMod;
+    baseEl.classList.toggle('is-modified', baseMod);
+    perEl.classList.toggle('is-modified', perMod);
+    const tr = document.querySelector(`[data-imat-row="${r.key}"]`);
+    if (tr) {
+      tr.classList.toggle('is-modified', rowChanged);
+      const resetBtn = tr.querySelector(`[data-imat-reset="${r.key}"]`);
+      if (resetBtn) resetBtn.hidden = !rowChanged;
+      if (r.selectId) {
+        const dim = !extraMod && !baseMod && !perMod;
+        tr.querySelectorAll('.idol-mat-unit').forEach(u => u.classList.toggle('is-dim', dim));
+      }
+    }
+  }
 }
 
 function renderIdolPreview() {
   const t = T();
   const ms = collectIdolMapScaling();
+  const uniquesOn = $('iSysUniqueIdols').checked;
   const scenarios = [
     { label: t.iScen1, cells: 1, count: 1, rareMods: 4, uniques: 0, s1: 1, s2: 0, s3: 0, s4: 0 },
     { label: t.iScen10, cells: 10, count: 3, rareMods: 12, uniques: 0, s1: 0, s2: 1, s3: 0, s4: 2 },
     { label: t.iScen16, cells: 16, count: 4, rareMods: 16, uniques: 0, s1: 0, s2: 0, s3: 0, s4: 4 },
-    { label: t.iScen20, cells: 20, count: 8, rareMods: 24, uniques: 2, s1: 4, s2: 0, s3: 0, s4: 4 }
+    { label: t.iScen20, cells: 20, count: 8, rareMods: 24, uniques: uniquesOn ? 2 : 0, s1: uniquesOn ? 4 : 2, s2: 0, s3: 0, s4: 4 }
   ];
 
   const rows = scenarios.map(sc => {
@@ -207,9 +409,14 @@ function renderIdolFilterPills() {
   $('idolSizeFilters').querySelectorAll('button').forEach(b => b.onclick = () => { idolSizeFilter = b.dataset.isize; renderIdolFilterPills(); renderIdolModList(); });
 }
 
+function formatIdolDescClean(desc) {
+  return String(desc || '').replace(/\s*\|\s*/g, ' · ').trim();
+}
+
 function renderIdolModList() {
   if (!idolCatalogData) return;
   const t = T();
+  const isRu = lang === 'ru';
   const q = $('idolModSearch').value.trim().toLowerCase();
   const onlyMod = $('idolOnlyModified').checked;
   const all = idolCatalogData.mods || [];
@@ -218,7 +425,10 @@ function renderIdolModList() {
     if (idolSideFilter !== 'all' && m.side !== idolSideFilter) return false;
     if (idolSizeFilter !== 'all' && !(m.sizeTags || []).includes(idolSizeFilter)) return false;
     if (onlyMod && !m.modified && !idolModDrafts.has(m.modId)) return false;
-    if (q && !m.effectiveDescription.toLowerCase().includes(q) && !m.defaultDescription.toLowerCase().includes(q) && !m.modId.toLowerCase().includes(q) && !(m.modName || '').toLowerCase().includes(q)) return false;
+    if (q) {
+      const hay = `${m.effectiveDescription} ${m.defaultDescription} ${m.modId} ${m.modName || ''} ${(m.stats || []).map(s => `${s.labelRu || ''} ${s.labelEn || ''}`).join(' ')}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
     return true;
   });
 
@@ -232,20 +442,23 @@ function renderIdolModList() {
   $('idolModList').innerHTML = shown.map(m => {
     const tagsHtml = (m.sizeTags || []).map(sz => `<span class="cat-tag">${esc(sz)}</span>`).join('');
     const sideLabel = sideMap[m.side] || m.side;
-    const statsHtml = (m.stats || []).map(s => `
+    const statsHtml = (m.stats || []).map(s => {
+      const statLbl = isRu ? (s.labelRu || s.statId) : (s.labelEn || s.statId);
+      return `
       <div class="stat-range">
-        <span>${esc(s.statId)}${s.isBinary ? ` (${t.iBinaryTag})` : ''}:</span>
+        <span title="${esc(s.statId)}">${esc(statLbl)}${s.isBinary ? ` (${esc(t.iBinaryTag)})` : ''}:</span>
         <input type="number" min="-2147483648" max="2147483647" step="1" data-im-min="${esc(m.modId)}" data-im-stat="${s.statIndex}" value="${s.customMin ?? s.effectiveMin}">
         <span>–</span>
         <input type="number" min="-2147483648" max="2147483647" step="1" data-im-max="${esc(m.modId)}" data-im-stat="${s.statIndex}" value="${s.customMax ?? s.effectiveMax}">
-        <span style="color:var(--muted)">(${s.defaultMin}–${s.defaultMax})</span>
-      </div>`).join('');
+        <span class="idol-stat-def">(${s.defaultMin}–${s.defaultMax})</span>
+      </div>`;
+    }).join('');
 
     return `<div class="idol-mod-row ${m.disabled?'disabled':''} ${m.modified?'modified':''}" data-imod="${esc(m.modId)}">
       <div class="mod-top">
         <div class="idol-mod-info">
-          <div class="mod-desc">${esc(m.effectiveDescription)}</div>
-          <div class="mod-id"><span>${esc(m.modId)} · ${esc(sideLabel)} · ${esc(t.uModLvl)} ${m.level}</span>${tagsHtml}</div>
+          <div class="mod-desc">${esc(formatIdolDescClean(m.effectiveDescription))}</div>
+          <div class="mod-id"><span title="${esc(m.modId)}">${esc(sideLabel)} · ${esc(t.uModLvl)} ${m.level}</span>${tagsHtml}</div>
         </div>
         <div class="idol-mod-actions">
           <button type="button" class="btn sm ${m.disabled?'':'danger'}" data-im-toggle="${esc(m.modId)}">${m.disabled ? t.uRestore : t.uDisable}</button>
@@ -343,25 +556,41 @@ async function resetIdolMod(modId) {
   }
 }
 
+function getUniqueIdolLines(u) {
+  const arr = lang === 'ru' ? u.linesRu : u.linesEn;
+  if (Array.isArray(arr) && arr.length > 0) return arr;
+  if (u.preview) return String(u.preview).split(/\s*(?:\||·)\s*/).filter(Boolean);
+  return u.baseName ? [u.baseName] : [];
+}
+
 function renderIdolUniqueGrid() {
   if (!idolCatalogData) return;
   const t = T();
   const q = $('idolUniqueSearch').value.trim().toLowerCase();
+  const uniquesOn = $('iSysUniqueIdols').checked;
   const allUniques = idolCatalogData.uniqueIdols || [];
-  const list = allUniques.filter(u => !q || u.name.toLowerCase().includes(q) || (u.preview || '').toLowerCase().includes(q));
+  const list = allUniques.filter(u => {
+    if (!q) return true;
+    const hay = `${u.name} ${u.preview || ''} ${(u.linesRu || []).join(' ')} ${(u.linesEn || []).join(' ')}`.toLowerCase();
+    return hay.includes(q);
+  });
   if ($('idolUniqueCountInfo')) $('idolUniqueCountInfo').textContent = t.iUniqueCount(list.length, allUniques.length);
   if (list.length === 0) {
     $('idolUniqueGrid').innerHTML = `<div class="idol-empty-list">${esc(t.iUniqueListEmpty)}</div>`;
     return;
   }
-  $('idolUniqueGrid').innerHTML = list.map(u => `
-    <div class="u-idol-card ${u.modified?'modified':''}" data-uidol-key="${esc(u.key)}" tabindex="0" role="button">
+  $('idolUniqueGrid').innerHTML = list.map(u => {
+    const lines = getUniqueIdolLines(u);
+    const linesHtml = lines.map(line => `<li>${esc(line)}</li>`).join('');
+    return `
+    <div class="u-idol-card ${u.modified?'modified':''} ${uniquesOn?'':'is-system-off'}" data-uidol-key="${esc(u.key)}" tabindex="0" role="button">
       <div class="u-idol-head">
         <span class="u-name u-idol-title">${bsIco(u.iconArt, 'unique', 'bs-ico-unique')}<span>${esc(u.name)}</span></span>
         ${u.modified ? `<span class="mod-tag">${esc(t.modTag)}</span>` : `<span class="u-idol-edit">${esc(t.iEditUnique)}</span>`}
       </div>
-      <div class="u-idol-preview">${esc(u.preview || u.baseName)}</div>
-    </div>`).join('');
+      <ul class="u-idol-lines">${linesHtml}</ul>
+    </div>`;
+  }).join('');
 
   $('idolUniqueGrid').querySelectorAll('.u-idol-card').forEach(card => {
     const openUnique = async () => {
@@ -382,10 +611,14 @@ function renderIdolUniqueGrid() {
 
 function collectIdolConfig() {
   const uniquePct = $('iSysUniqueChancePct').valueAsNumber;
+  const minLvl = Math.round($('iSysMinLevel').valueAsNumber);
   return {
     enabled: $('iSysEnabled').checked,
     enableAtlasTree: $('iSysAtlasTree').checked,
     faustusGambleEnabled: $('iSysFaustus').checked,
+    enableUniqueIdols: $('iSysUniqueIdols').checked,
+    dropOnlyInNightmareMaps: $('iSysNightmareOnly').checked,
+    minDropAreaLevel: Number.isFinite(minLvl) ? Math.min(100, Math.max(1, minLvl)) : 68,
     dropRate: $('iSysDropRate').valueAsNumber,
     uniqueDropChance: Number((uniquePct / 100).toFixed(4)),
     globalRollScalePct: $('iGlobalScalePct').valueAsNumber,
@@ -445,6 +678,7 @@ async function saveIdolConfig() {
   studioNav.baseline('idols');
   renderIdolPreview();
   renderIdolModList();
+  renderIdolUniqueGrid();
   toast(T().iToastSaved);
 }
 
@@ -454,6 +688,7 @@ async function discardIdols() {
   fillIdolConfigInputs(idolCatalogData.config || {});
   renderIdolPreview();
   renderIdolModList();
+  renderIdolUniqueGrid();
   studioNav.baseline('idols');
 }
 
@@ -466,23 +701,87 @@ function switchIdolSub(sub, opts = {}) {
   $('idolSubUniques').classList.toggle('hidden', valid !== 'uniques');
 }
 
+function bindIdolSliderPair(rangeId, numId, maxRange, onUpdate = updateIdolSystemHints) {
+  const range = $(rangeId);
+  const num = $(numId);
+  range.addEventListener('input', () => {
+    num.value = range.value;
+    onUpdate();
+    studioNav.refresh('idols');
+  });
+  num.addEventListener('input', () => {
+    const v = num.valueAsNumber;
+    if (Number.isFinite(v)) range.value = Math.min(maxRange, Math.max(Number(range.min), v));
+    onUpdate();
+    studioNav.refresh('idols');
+  });
+  num.addEventListener('change', () => {
+    const v = num.valueAsNumber;
+    if (Number.isFinite(v)) range.value = Math.min(maxRange, Math.max(Number(range.min), v));
+    onUpdate();
+    studioNav.refresh('idols');
+  });
+}
+
 function wireIdolsEvents() {
   document.querySelectorAll('[data-isub]').forEach(btn => {
     btn.onclick = () => switchIdolSub(btn.dataset.isub);
   });
 
-  ['iSysEnabled','iMapEnabled','iMapMode','iFreeThreshold','iExponent','iUniqueModWeight','iW1x1','iW2Cell','iW3Cell','iW2x2','iUniqueSizeBonus',
+  const onScalingUpdate = () => {
+    updateIdolModeVisibility();
+    updateIdolScalingUiState();
+    renderIdolPreview();
+  };
+
+  bindIdolSliderPair('iSysDropRateRange', 'iSysDropRate', 5);
+  bindIdolSliderPair('iSysMinLevelRange', 'iSysMinLevel', 100);
+  bindIdolSliderPair('iSysUniqueChanceRange', 'iSysUniqueChancePct', 25);
+  bindIdolSliderPair('iFreeThresholdRange', 'iFreeThreshold', 40, onScalingUpdate);
+  bindIdolSliderPair('iExponentRange', 'iExponent', 2.5, onScalingUpdate);
+  bindIdolSliderPair('iUniqueModWeightRange', 'iUniqueModWeight', 12, onScalingUpdate);
+
+  document.querySelectorAll('[data-iminlvl]').forEach(b => b.onclick = () => {
+    const v = Number(b.dataset.iminlvl);
+    $('iSysMinLevel').value = v;
+    $('iSysMinLevelRange').value = v;
+    updateIdolSystemHints();
+    studioNav.refresh('idols');
+  });
+
+  ['iSysUniqueIdols', 'iSysNightmareOnly', 'iSysAtlasTree', 'iSysFaustus'].forEach(id => {
+    $(id).addEventListener('change', () => {
+      updateIdolSystemHints();
+      renderIdolPreview();
+      if (id === 'iSysUniqueIdols') renderIdolUniqueGrid();
+      studioNav.refresh('idols');
+    });
+  });
+
+  ['iSysEnabled','iMapEnabled','iMapMode','iW1x1','iW2Cell','iW3Cell','iW2x2','iUniqueSizeBonus',
    'iBaseLife','iBaseDmg','iBaseSpd','iBaseExtra','iPerLife','iPerDmg','iPerSpd','iPerExtra','iExtraStat','iGlobalScalePct']
     .forEach(id => {
       const el = $(id);
-      el.addEventListener('input', () => { updateIdolModeVisibility(); renderIdolPreview(); studioNav.refresh('idols'); });
-      el.addEventListener('change', () => { updateIdolModeVisibility(); renderIdolPreview(); studioNav.refresh('idols'); });
+      el.addEventListener('input', () => { onScalingUpdate(); studioNav.refresh('idols'); });
+      el.addEventListener('change', () => { onScalingUpdate(); studioNav.refresh('idols'); });
     });
 
   document.querySelectorAll('[data-exp]').forEach(b => b.onclick = () => {
     $('iExponent').value = b.dataset.exp;
-    renderIdolPreview();
+    $('iExponentRange').value = b.dataset.exp;
+    onScalingUpdate();
     studioNav.refresh('idols');
+  });
+  document.querySelectorAll('[data-imat-reset]').forEach(btn => {
+    btn.onclick = () => {
+      const key = btn.dataset.imatReset;
+      if (key === 'life') { $('iBaseLife').value = 0; $('iPerLife').value = 0; }
+      else if (key === 'dmg') { $('iBaseDmg').value = 0; $('iPerDmg').value = 0; }
+      else if (key === 'spd') { $('iBaseSpd').value = 0; $('iPerSpd').value = 0; }
+      else if (key === 'extra') { $('iBaseExtra').value = 0; $('iPerExtra').value = 0; $('iExtraStat').value = 'none'; }
+      onScalingUpdate();
+      studioNav.refresh('idols');
+    };
   });
   document.querySelectorAll('[data-gscale]').forEach(b => b.onclick = () => {
     $('iGlobalScalePct').value = b.dataset.gscale;
@@ -502,6 +801,7 @@ function wireIdolsEvents() {
       studioNav.baseline('idols');
       renderIdolPreview();
       renderIdolModList();
+      renderIdolUniqueGrid();
       toast(T().iToastReset);
     }
   };

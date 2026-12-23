@@ -318,13 +318,15 @@ public sealed class SkipCampaignService : IDisposable
         _ => [],
     };
 
-    public static string FormatBanditLabel(string banditChoice) => SkipCampaignConfig.NormalizeBandit(banditChoice) switch
+    public static string FormatBanditLabel(string banditChoice) => FormatBanditLabel(banditChoice, InGameText.IsRu);
+
+    public static string FormatBanditLabel(string banditChoice, bool ru) => SkipCampaignConfig.NormalizeBandit(banditChoice) switch
     {
-        "eramir" => "Убить всех (Эрамир, +1 очко пассивок)",
-        "alira" => "Помочь Алире (+15% ко всем стихийным резистам)",
-        "kraityn" => "Помочь Крайтину (+8% скорости передвижения)",
-        "oak" => "Помочь Дубу (+40 к здоровью)",
-        _ => "Оставить открытым",
+        "eramir" => ru ? "Убить всех (Эрамир, +1 очко пассивок)" : "Kill All (Eramir, +1 passive skill point)",
+        "alira" => ru ? "Помочь Алире (+15% ко всем стихийным резистам)" : "Help Alira (+15% to all Elemental Resistances)",
+        "kraityn" => ru ? "Помочь Крайтину (+8% скорости передвижения)" : "Help Kraityn (+8% increased Movement Speed)",
+        "oak" => ru ? "Помочь Дубу (+40 к здоровью)" : "Help Oak (+40 to maximum Life)",
+        _ => ru ? "Оставить открытым" : "Leave open",
     };
 
     public static string[] ResolveAscendancyAwardKeys(int points) => SkipCampaignConfig.NormalizeAscendancyPoints(points) switch
@@ -413,21 +415,21 @@ public sealed class SkipCampaignService : IDisposable
             .ToList();
     }
 
-    static string FormatAscendancyLabel(AscendancyCatalog.Definition def)
+    static string FormatAscendancyLabel(AscendancyCatalog.Definition def, bool ru)
     {
-        if (AscendancyAliases.TryGetValue(def.Identity.Id, out var info) && !string.IsNullOrWhiteSpace(info.RuName))
+        if (ru && AscendancyAliases.TryGetValue(def.Identity.Id, out var info) && !string.IsNullOrWhiteSpace(info.RuName))
             return $"{def.Name} ({info.RuName})";
         return def.Name;
     }
 
-    static string FormatAscendancySelection(AscendancyIdentity selection)
+    static string FormatAscendancySelection(AscendancyIdentity selection, bool ru)
     {
         var def = Game.Ascendancies.Definitions.FirstOrDefault(d => AscendancyCatalog.SameChoice(d.Identity, selection));
-        return def is not null ? FormatAscendancyLabel(def) : selection.Id;
+        return def is not null ? FormatAscendancyLabel(def, ru) : selection.Id;
     }
 
-    static string FormatChoicesList(IReadOnlyList<AscendancyCatalog.Definition> choices)
-        => string.Join(", ", choices.Select(FormatAscendancyLabel));
+    static string FormatChoicesList(IReadOnlyList<AscendancyCatalog.Definition> choices, bool ru)
+        => string.Join(", ", choices.Select(c => FormatAscendancyLabel(c, ru)));
 
     static string NormalizeToken(string text)
         => string.Join(' ', text.Trim().ToLowerInvariant().Replace('ё', 'е').Split(' ', StringSplitOptions.RemoveEmptyEntries));
@@ -486,10 +488,13 @@ public sealed class SkipCampaignService : IDisposable
         }
 
         var who = Program.PlayerOf(player);
+        bool ru = InGameText.IsRu;
         if (player.Character.MainAscendancy.Selection is { } existing)
         {
             _pendingAscendancyUi.TryRemove(queued);
-            await who.Tell($"[Skip Campaign] Класс Восхождения уже выбран ({FormatAscendancySelection(existing)}), окно выбора пропущено.");
+            await who.Tell(InGameText.L(ru,
+                $"[Skip Campaign] Класс Восхождения уже выбран ({FormatAscendancySelection(existing, true)}), окно выбора пропущено.",
+                $"[Skip Campaign] Ascendancy class is already chosen ({FormatAscendancySelection(existing, false)}); skipping selector."));
             return;
         }
 
@@ -501,9 +506,9 @@ public sealed class SkipCampaignService : IDisposable
         var choices = NormalChoicesFor(player);
         if (choices.Count > 0)
         {
-            await who.Tell(
-                $"[Skip Campaign] Доступные Восхождения для вашего класса: {FormatChoicesList(choices)}. "
-                + "Введите /skipcampaign ascend <Класс>, чтобы выбрать восхождение сразу (или выберите в открывшемся окне).");
+            await who.Tell(InGameText.L(ru,
+                $"[Skip Campaign] Доступные Восхождения для вашего класса: {FormatChoicesList(choices, true)}. Введите /skipcampaign ascend <Класс>, чтобы выбрать восхождение сразу (или выберите в открывшемся окне).",
+                $"[Skip Campaign] Available Ascendancies for your class: {FormatChoicesList(choices, false)}. Type /skipcampaign ascend <Class> to choose immediately (or pick in the popup window)."));
         }
 
         if (_pendingAscendancyUi.TryRemove(queued) && choices.Count > 0)
@@ -560,10 +565,13 @@ public sealed class SkipCampaignService : IDisposable
     {
         var who = Program.PlayerOf(player);
         var world = Program.WorldOf(player);
+        bool ru = InGameText.IsRu;
 
         if (player.Character.MainAscendancy.Selection is { } current && AscendancyCatalog.SameChoice(current, chosen.Identity))
         {
-            await who.Tell($"[Skip Campaign] Восхождение {FormatAscendancyLabel(chosen)} уже выбрано у этого персонажа.");
+            await who.Tell(InGameText.L(ru,
+                $"[Skip Campaign] Восхождение {FormatAscendancyLabel(chosen, true)} уже выбрано у этого персонажа.",
+                $"[Skip Campaign] Ascendancy {FormatAscendancyLabel(chosen, false)} is already selected on this character."));
             return;
         }
 
@@ -573,14 +581,18 @@ public sealed class SkipCampaignService : IDisposable
         }
         catch (Exception ex) when (ex is AscendancyRuleException or PassiveProgressConflictException)
         {
-            await who.Tell($"[Skip Campaign] Не удалось выбрать {FormatAscendancyLabel(chosen)}: {ex.Message}");
+            await who.Tell(InGameText.L(ru,
+                $"[Skip Campaign] Не удалось выбрать {FormatAscendancyLabel(chosen, true)}: {ex.Message}",
+                $"[Skip Campaign] Failed to select {FormatAscendancyLabel(chosen, false)}: {ex.Message}"));
             return;
         }
 
         string charName = player.Character?.Name ?? Program.CharacterName(player);
         _log($"[skip-campaign] Ascendancy selected ({source}) for '{charName}': {chosen.Name} (row {chosen.TableRow}).");
 
-        await who.Tell($"[Skip Campaign] Выбрано Восхождение: {FormatAscendancyLabel(chosen)}! Обновляем дерево пассивок и характеристики...");
+        await who.Tell(InGameText.L(ru,
+            $"[Skip Campaign] Выбрано Восхождение: {FormatAscendancyLabel(chosen, true)}! Обновляем дерево пассивок и характеристики...",
+            $"[Skip Campaign] Selected Ascendancy: {FormatAscendancyLabel(chosen, false)}! Reloading passive tree and stats..."));
 
         // Reload the current area at the player's exact position so the client receives the updated class byte,
         // passive skill tree (0x0033), and rebuilt character stats.
@@ -590,10 +602,13 @@ public sealed class SkipCampaignService : IDisposable
     async Task HandleAscendSubcommandAsync(Player player, string[] args)
     {
         var who = Program.PlayerOf(player);
+        bool ru = InGameText.IsRu;
         var choices = NormalChoicesFor(player);
         if (choices.Count == 0)
         {
-            await who.Tell("[Skip Campaign] Не удалось загрузить список Восхождений для вашего класса.");
+            await who.Tell(InGameText.L(ru,
+                "[Skip Campaign] Не удалось загрузить список Восхождений для вашего класса.",
+                "[Skip Campaign] Could not load Ascendancy choices for your class."));
             return;
         }
 
@@ -602,12 +617,14 @@ public sealed class SkipCampaignService : IDisposable
         {
             if (player.Character.MainAscendancy.Selection is { } already)
             {
-                await who.Tell($"[Skip Campaign] У этого персонажа уже выбрано Восхождение: {FormatAscendancySelection(already)}.");
+                await who.Tell(InGameText.L(ru,
+                    $"[Skip Campaign] У этого персонажа уже выбрано Восхождение: {FormatAscendancySelection(already, true)}.",
+                    $"[Skip Campaign] This character already has an Ascendancy selected: {FormatAscendancySelection(already, false)}."));
                 return;
             }
-            await who.Tell(
-                $"[Skip Campaign] Доступные Восхождения для вашего класса: {FormatChoicesList(choices)}.\n"
-                + "Введите /skipcampaign ascend <Класс>, чтобы выбрать восхождение сразу.");
+            await who.Tell(InGameText.L(ru,
+                $"[Skip Campaign] Доступные Восхождения для вашего класса: {FormatChoicesList(choices, true)}.\nВведите /skipcampaign ascend <Класс>, чтобы выбрать восхождение сразу.",
+                $"[Skip Campaign] Available Ascendancies for your class: {FormatChoicesList(choices, false)}.\nType /skipcampaign ascend <Class> to select it immediately."));
             if (_selectors.TryGetValue(player, out var open) && open.CharacterId == player.Character.Id
                 && open.Expires > DateTimeOffset.UtcNow)
             {
@@ -642,21 +659,23 @@ public sealed class SkipCampaignService : IDisposable
 
             if (otherClass is not null)
             {
-                await who.Tell(
-                    $"[Skip Campaign] Восхождение {FormatAscendancyLabel(otherClass)} не подходит вашему базовому классу. "
-                    + $"Доступные для вас: {FormatChoicesList(choices)}.");
+                await who.Tell(InGameText.L(ru,
+                    $"[Skip Campaign] Восхождение {FormatAscendancyLabel(otherClass, true)} не подходит вашему базовому классу. Доступные для вас: {FormatChoicesList(choices, true)}.",
+                    $"[Skip Campaign] Ascendancy {FormatAscendancyLabel(otherClass, false)} does not belong to your base class. Available: {FormatChoicesList(choices, false)}."));
                 return;
             }
 
             if (prefixMatches.Count > 1)
             {
-                await who.Tell($"[Skip Campaign] Найдено несколько вариантов для \"{rawQuery}\": {FormatChoicesList(prefixMatches)}. Уточните название.");
+                await who.Tell(InGameText.L(ru,
+                    $"[Skip Campaign] Найдено несколько вариантов для \"{rawQuery}\": {FormatChoicesList(prefixMatches, true)}. Уточните название.",
+                    $"[Skip Campaign] Multiple Ascendancies match \"{rawQuery}\": {FormatChoicesList(prefixMatches, false)}. Please be more specific."));
                 return;
             }
 
-            await who.Tell(
-                $"[Skip Campaign] Неизвестное Восхождение \"{rawQuery}\". "
-                + $"Доступные для вашего класса: {FormatChoicesList(choices)}.");
+            await who.Tell(InGameText.L(ru,
+                $"[Skip Campaign] Неизвестное Восхождение \"{rawQuery}\". Доступные для вашего класса: {FormatChoicesList(choices, true)}.",
+                $"[Skip Campaign] Unknown Ascendancy \"{rawQuery}\". Available for your class: {FormatChoicesList(choices, false)}."));
             return;
         }
 
@@ -668,7 +687,7 @@ public sealed class SkipCampaignService : IDisposable
     /// <summary>
     /// Searches base items (currency, scrolls, gear) and uniques for the Web UI reward builder autocomplete.
     /// </summary>
-    public List<object> SearchRewardCandidates(string query, int limit = 25)
+    public List<object> SearchRewardCandidates(string query, int limit = 25, bool ru = false)
     {
         string q = (query ?? "").Trim();
         var results = new List<object>();
@@ -700,7 +719,9 @@ public sealed class SkipCampaignService : IDisposable
                     Kind = kind,
                     MaxStack = bt.MaxStack,
                     Label = bt.Name,
-                    Sub = bt.MaxStack > 1 ? $"Валюта / стак до {bt.MaxStack}" : bt.Class,
+                    Sub = bt.MaxStack > 1
+                        ? (ru ? $"Валюта / стак до {bt.MaxStack}" : $"Currency / stack up to {bt.MaxStack}")
+                        : bt.Class,
                 });
                 if (results.Count >= limit) break;
             }
@@ -724,7 +745,7 @@ public sealed class SkipCampaignService : IDisposable
                     Kind = "unique",
                     MaxStack = 1,
                     Label = u.Name,
-                    Sub = $"Уник ({u.BaseName})",
+                    Sub = ru ? $"Уник ({u.BaseName})" : $"Unique ({u.BaseName})",
                 });
                 if (results.Count >= limit) break;
             }
@@ -901,31 +922,52 @@ public sealed class SkipCampaignService : IDisposable
         return (ushort)Math.Min(current, Math.Max(floor, current - Math.Max(0, newQuestPoints)));
     }
 
+    internal string FormatStatusText(SkipCampaignConfig cfg, bool applied, IReadOnlyList<AscendancyCatalog.Definition> choices, bool ru)
+    {
+        int wpCount = ResolveAllCampaignWaypoints().Count;
+        int flagCount = ResolveBaseCampaignQuestFlags().Count + ResolveBanditQuestFlags(cfg.DefaultBandit).Length;
+        if (ru)
+        {
+            return $"[Skip Campaign] Команда: {(cfg.Enabled ? "ВКЛ" : "ВЫКЛ")}. Статус персонажа: {(applied ? "уже применён" : "не применён")}. "
+                + $"Настройки: ур. {cfg.TargetLevel}, {flagCount} квестовых флагов (вкл. вендоров камней Сиосу и Лилли Рот), бандиты: {FormatBanditLabel(cfg.DefaultBandit, true)}, "
+                + $"все {wpCount} вейпоинтов, {cfg.RefundPoints} очков сброса, {cfg.AscendancyPoints} очков Восхождения, {cfg.StartingGold:N0} золота"
+                + (cfg.ExtraRewards.Count > 0 ? $", доп. наград: {cfg.ExtraRewards.Count}" : "") + ". "
+                + $"Выбор Восхождения: /skipcampaign ascend <Класс> ({FormatChoicesList(choices, true)}).";
+        }
+        return $"[Skip Campaign] Command: {(cfg.Enabled ? "ON" : "OFF")}. Character status: {(applied ? "already applied" : "not applied")}. "
+            + $"Settings: lvl {cfg.TargetLevel}, {flagCount} quest flags (incl. gem vendors Siosa & Lilly Roth), bandits: {FormatBanditLabel(cfg.DefaultBandit, false)}, "
+            + $"all {wpCount} waypoints, {cfg.RefundPoints} refund pts, {cfg.AscendancyPoints} Ascendancy pts, {cfg.StartingGold:N0} gold"
+            + (cfg.ExtraRewards.Count > 0 ? $", extra rewards: {cfg.ExtraRewards.Count}" : "") + ". "
+            + $"Ascendancy: /skipcampaign ascend <Class> ({FormatChoicesList(choices, false)}).";
+    }
+
+    internal static string FormatDisabledText(bool ru) => InGameText.L(ru,
+        "[Skip Campaign] Команда /skipcampaign отключена в настройках Balance Studio.",
+        "[Skip Campaign] Command /skipcampaign is disabled in Balance Studio settings.");
+
+    internal static string FormatUsageText(bool ru) => InGameText.L(ru,
+        "[Skip Campaign] Использование: /skipcampaign | /skipcampaign apply | /skipcampaign ascend <Класс> | /skipcampaign status",
+        "[Skip Campaign] Usage: /skipcampaign | /skipcampaign apply | /skipcampaign ascend <Class> | /skipcampaign status");
+
     public async Task HandleCommandAsync(Player player, string[] args)
     {
         var who = Program.PlayerOf(player);
         var world = Program.WorldOf(player);
         var cfg = _state.Current.SkipCampaign;
+        bool ru = InGameText.IsRu;
         string sub = args.Length > 0 ? args[0].Trim().ToLowerInvariant() : "";
 
         if (sub is "status" or "help")
         {
             bool applied = IsPersistedFinalized(world) || HasAllCoreStoryFlags(world);
             var choices = NormalChoicesFor(player);
-            int wpCount = ResolveAllCampaignWaypoints().Count;
-            int flagCount = ResolveBaseCampaignQuestFlags().Count + ResolveBanditQuestFlags(cfg.DefaultBandit).Length;
-            await who.Tell(
-                $"[Skip Campaign] Команда: {(cfg.Enabled ? "ВКЛ" : "ВЫКЛ")}. Статус персонажа: {(applied ? "уже применён" : "не применён")}. "
-                + $"Настройки: ур. {cfg.TargetLevel}, {flagCount} квестовых флагов (вкл. вендоров камней Сиосу и Лилли Рот), бандиты: {FormatBanditLabel(cfg.DefaultBandit)}, "
-                + $"все {wpCount} вейпоинтов, {cfg.RefundPoints} очков сброса, {cfg.AscendancyPoints} очков Восхождения, {cfg.StartingGold:N0} золота"
-                + (cfg.ExtraRewards.Count > 0 ? $", доп. наград: {cfg.ExtraRewards.Count}" : "") + ". "
-                + $"Выбор Восхождения: /skipcampaign ascend <Класс> ({FormatChoicesList(choices)}).");
+            await who.Tell(FormatStatusText(cfg, applied, choices, ru));
             return;
         }
 
         if (!cfg.Enabled)
         {
-            await who.Tell("[Skip Campaign] Команда /skipcampaign отключена в настройках Balance Studio.");
+            await who.Tell(FormatDisabledText(ru));
             return;
         }
 
@@ -935,12 +977,16 @@ public sealed class SkipCampaignService : IDisposable
             {
                 _selectors.Remove(player);
                 if (player.Character.Id is Guid id) _pendingAscendancyUi.TryRemove(id, out _);
-                await who.Tell("[Skip Campaign] Выбор отменён. / Selection cancelled.");
+                await who.Tell(InGameText.L(ru,
+                    "[Skip Campaign] Выбор отменён.",
+                    "[Skip Campaign] Selection cancelled."));
                 return;
             }
             if (!IsPersistedFinalized(world))
             {
-                await who.Tell("[Skip Campaign] Выбор доступен после пропуска кампании. / Requires Skip Campaign.");
+                await who.Tell(InGameText.L(ru,
+                    "[Skip Campaign] Выбор доступен после пропуска кампании.",
+                    "[Skip Campaign] Ascendancy selection requires Skip Campaign."));
                 return;
             }
             await HandleAscendSubcommandAsync(player, args);
@@ -949,7 +995,7 @@ public sealed class SkipCampaignService : IDisposable
 
         if (sub.Length > 0 && sub != "apply")
         {
-            await who.Tell("[Skip Campaign] Использование: /skipcampaign | /skipcampaign apply | /skipcampaign ascend <Класс> | /skipcampaign status");
+            await who.Tell(FormatUsageText(ru));
             return;
         }
 
@@ -959,15 +1005,21 @@ public sealed class SkipCampaignService : IDisposable
         {
             var choices = NormalChoicesFor(player);
             string ascHint = IsPersistedFinalized(world) && player.Character.MainAscendancy.Selection is null && choices.Count > 0
-                ? $" Восхождение ещё не выбрано: {FormatChoicesList(choices)}. Введите /skipcampaign ascend <Класс>, чтобы выбрать восхождение сразу."
+                ? InGameText.L(ru,
+                    $" Восхождение ещё не выбрано: {FormatChoicesList(choices, true)}. Введите /skipcampaign ascend <Класс>, чтобы выбрать восхождение сразу.",
+                    $" Ascendancy not chosen yet: {FormatChoicesList(choices, false)}. Type /skipcampaign ascend <Class> to choose immediately.")
                 : "";
-            await who.Tell($"[Skip Campaign] Пропуск кампании уже был применён к этому персонажу (повторное начисление золота и наград заблокировано).{ascHint}");
+            await who.Tell(InGameText.L(ru,
+                $"[Skip Campaign] Пропуск кампании уже был применён к этому персонажу (повторное начисление золота и наград заблокировано).{ascHint}",
+                $"[Skip Campaign] Skip Campaign has already been applied to this character (duplicate gold and rewards blocked).{ascHint}"));
             return;
         }
 
         if (!_finalizedKeys.TryAdd(finalizeKey, 1))
         {
-            await who.Tell("[Skip Campaign] Пропуск кампании уже применяется или был применён к этому персонажу.");
+            await who.Tell(InGameText.L(ru,
+                "[Skip Campaign] Пропуск кампании уже применяется или был применён к этому персонажу.",
+                "[Skip Campaign] Skip Campaign is already being applied or has been applied to this character."));
             return;
         }
 
@@ -1070,36 +1122,54 @@ public sealed class SkipCampaignService : IDisposable
             // Existing items, gems, and flasks are untouched. Mark applied once per character.
             world.CharacterData.Change(FinalizedCharacterDataKey, _ => "1");
 
+            string banditLog = banditAlreadyDone
+                ? "bandits: preserved"
+                : $"bandits: {FormatBanditLabel(cfg.DefaultBandit, false)}";
             string banditNote = banditAlreadyDone
-                ? "бандиты: сохранены"
-                : $"бандиты: {FormatBanditLabel(cfg.DefaultBandit)}";
+                ? InGameText.L(ru, "бандиты: сохранены", "bandits: preserved")
+                : InGameText.L(ru, $"бандиты: {FormatBanditLabel(cfg.DefaultBandit, true)}", $"bandits: {FormatBanditLabel(cfg.DefaultBandit, false)}");
             string trimNote = trimmedExtraPoints > 0
-                ? $" (скорректировано -{trimmedExtraPoints} дубл. очков пассивок после импорта; всего {totalPassivesAfter}, свободно {unallocatedAfter})"
-                : $" (очков пассивок: {totalPassivesAfter}, свободно {unallocatedAfter})";
+                ? InGameText.L(ru,
+                    $" (скорректировано -{trimmedExtraPoints} дубл. очков пассивок после импорта; всего {totalPassivesAfter}, свободно {unallocatedAfter})",
+                    $" (trimmed -{trimmedExtraPoints} duplicate imported passive pts; total {totalPassivesAfter}, unallocated {unallocatedAfter})")
+                : InGameText.L(ru,
+                    $" (очков пассивок: {totalPassivesAfter}, свободно {unallocatedAfter})",
+                    $" (passive pts: {totalPassivesAfter}, unallocated {unallocatedAfter})");
 
             string rewardsNote = "";
             if (rewardSummary.Count > 0)
             {
-                string where = grantedStash > 0 ? "инвентарь/стеш" : "инвентарь";
-                rewardsNote = $" Доп. награды ({where}): {string.Join(", ", rewardSummary)}.";
+                string where = grantedStash > 0
+                    ? InGameText.L(ru, "инвентарь/стеш", "inventory/stash")
+                    : InGameText.L(ru, "инвентарь", "inventory");
+                rewardsNote = InGameText.L(ru,
+                    $" Доп. награды ({where}): {string.Join(", ", rewardSummary)}.",
+                    $" Extra rewards ({where}): {string.Join(", ", rewardSummary)}.");
             }
             if (overflowCount > 0)
             {
-                rewardsNote += $" Внимание: {overflowCount} предм. не поместились в инвентарь и стеш.";
+                rewardsNote += InGameText.L(ru,
+                    $" Внимание: {overflowCount} предм. не поместились в инвентарь и стеш.",
+                    $" Warning: {overflowCount} item(s) could not fit in inventory or stash.");
             }
 
-            _log($"[skip-campaign] Applied for '{charName}': Lv.{finalLevel}, {flagsToGrant.Count} flags ({newFlagsCount} new), {banditNote}, {waypointsGranted}/{allWaypoints.Count} waypoints (+{newlyVisited.Count} pins), passives={totalPassivesAfter} (trimmedExtra={trimmedExtraPoints}), {refundPoints} refund pts, {ascendancyPoints} ascendancy pts, +{cfg.StartingGold:N0} gold (total {totalGold:N0}), extraRewards={rewardSummary.Count} (inv={grantedInv}, stash={grantedStash}, overflow={overflowCount}).");
+            _log($"[skip-campaign] Applied for '{charName}': Lv.{finalLevel}, {flagsToGrant.Count} flags ({newFlagsCount} new), {banditLog}, {waypointsGranted}/{allWaypoints.Count} waypoints (+{newlyVisited.Count} pins), passives={totalPassivesAfter} (trimmedExtra={trimmedExtraPoints}), {refundPoints} refund pts, {ascendancyPoints} ascendancy pts, +{cfg.StartingGold:N0} gold (total {totalGold:N0}), extraRewards={rewardSummary.Count} (inv={grantedInv}, stash={grantedStash}, overflow={overflowCount}).");
 
             var existingAsc = player.Character.MainAscendancy.Selection;
             var choices = NormalChoicesFor(player);
             string ascText = existingAsc is not null
-                ? $" Восхождение уже выбрано: {FormatAscendancySelection(existingAsc)}."
+                ? InGameText.L(ru,
+                    $" Восхождение уже выбрано: {FormatAscendancySelection(existingAsc, true)}.",
+                    $" Ascendancy already chosen: {FormatAscendancySelection(existingAsc, false)}.")
                 : choices.Count > 0
-                    ? $" Доступные Восхождения: {FormatChoicesList(choices)}. Введите /skipcampaign ascend <Класс>, чтобы выбрать восхождение сразу."
+                    ? InGameText.L(ru,
+                        $" Доступные Восхождения: {FormatChoicesList(choices, true)}. Введите /skipcampaign ascend <Класс>, чтобы выбрать восхождение сразу.",
+                        $" Available Ascendancies: {FormatChoicesList(choices, false)}. Type /skipcampaign ascend <Class> to choose immediately.")
                     : "";
 
-            await who.Tell(
-                $"[Skip Campaign] Кампания пропущена! Уровень: {finalLevel}{trimNote}, квесты и вендоры камней (Сиоса/Лилли Рот): {flagsToGrant.Count} флагов, {banditNote}, вейпоинты: +{waypointsGranted} (всего {allWaypoints.Count}), очки сброса: {refundPoints}, очки Восхождения: {ascendancyPoints}, золото: +{cfg.StartingGold:N0} (всего {totalGold:N0}).{rewardsNote} Телепортация в Karui Shores...{ascText}");
+            await who.Tell(InGameText.L(ru,
+                $"[Skip Campaign] Кампания пропущена! Уровень: {finalLevel}{trimNote}, квесты и вендоры камней (Сиоса/Лилли Рот): {flagsToGrant.Count} флагов, {banditNote}, вейпоинты: +{waypointsGranted} (всего {allWaypoints.Count}), очки сброса: {refundPoints}, очки Восхождения: {ascendancyPoints}, золото: +{cfg.StartingGold:N0} (всего {totalGold:N0}).{rewardsNote} Телепортация в Karui Shores...{ascText}",
+                $"[Skip Campaign] Campaign skipped! Level: {finalLevel}{trimNote}, quests & gem vendors (Siosa/Lilly Roth): {flagsToGrant.Count} flags, {banditNote}, waypoints: +{waypointsGranted} (total {allWaypoints.Count}), refund pts: {refundPoints}, Ascendancy pts: {ascendancyPoints}, gold: +{cfg.StartingGold:N0} (total {totalGold:N0}).{rewardsNote} Traveling to Karui Shores...{ascText}"));
 
             if (existingAsc is null && choices.Count > 0 && characterId != Guid.Empty)
             {
@@ -1112,7 +1182,9 @@ public sealed class SkipCampaignService : IDisposable
             bool traveled = await world.TravelTo(DefaultStartingAreaId, "skip-campaign");
             if (!traveled)
             {
-                await who.Tell($"[Skip Campaign] Награды применены, но не удалось телепортировать в '{DefaultStartingAreaId}'. Воспользуйтесь вейпоинтом в Karui Shores.");
+                await who.Tell(InGameText.L(ru,
+                    $"[Skip Campaign] Награды применены, но не удалось телепортировать в '{DefaultStartingAreaId}'. Воспользуйтесь вейпоинтом в Karui Shores.",
+                    $"[Skip Campaign] Rewards applied, but travel to '{DefaultStartingAreaId}' failed. Use any waypoint to travel to Karui Shores."));
                 if (_pendingAscendancyUi.TryRemove(characterId, out var expires))
                     await OpenSelectorAsync(player, characterId, expires);
             }

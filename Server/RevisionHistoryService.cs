@@ -158,7 +158,7 @@ public sealed class RevisionHistoryService
             cfg.CommandFirewallEnabled, cfg.AllowLockoutWithEmptyAdmins, cfg.FirewallMode,
             cfg.AdminAccounts, cfg.WhitelistCommands, cfg.BlacklistCommands,
             cfg.BypassPasswordOnLocalhost, cfg.ListenExternal, cfg.PortalPortEnabled, cfg.PortalPort,
-            cfg.PortalTitle, cfg.PortalWelcome, cfg.PublicHostHint, cfg.RespecCommandAccess,
+            cfg.PortalTitle, cfg.PortalWelcome, cfg.PublicHostHint, cfg.RespecCommandAccess, cfg.InGameLanguage,
         }, JsonOptions);
     }
 
@@ -248,6 +248,7 @@ public sealed class RevisionHistoryService
         {
             if (access.CommandFirewallEnabled
                 || AccessControl.NormalizeRespecCommandAccess(access.RespecCommandAccess) != "off"
+                || InGameText.Normalize(access.InGameLanguage) != InGameText.DefaultLanguage
                 || access.AdminAccounts.Count > 0)
                 total++;
         }

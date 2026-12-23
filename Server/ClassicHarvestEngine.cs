@@ -748,15 +748,23 @@ public sealed class ClassicHarvestEngine : IDisposable
 
         if (args.Length == 0 || args[0].Equals("help", StringComparison.OrdinalIgnoreCase))
         {
-            await who.Tell(
-                "Классический крафт Жатвы / Classic Harvest (/harvest):\n"
-                + "  /harvest aug <tag>      — добавить мод тега / add a modifier with tag\n"
-                + "  /harvest remove <tag>   — удалить мод тега / remove a modifier with tag\n"
-                + "  /harvest remadd <tag>   — заменить мод тега / remove & add a modifier with tag\n"
-                + "  /harvest keep_prefixes  — перероллить суффиксы / reforge keeping prefixes\n"
-                + "  /harvest keep_suffixes  — перероллить префиксы / reforge keeping suffixes\n"
-                + "  /harvest status         — статус и множитель цены / status & cost multiplier\n"
-                + "Tags: " + string.Join(", ", SupportedTags));
+            await who.Tell(InGameText.L(
+                "Классический крафт Жатвы (/harvest):\n"
+                + "  /harvest aug <tag>      — добавить мод тега\n"
+                + "  /harvest remove <tag>   — удалить мод тега\n"
+                + "  /harvest remadd <tag>   — заменить мод тега\n"
+                + "  /harvest keep_prefixes  — перероллить суффиксы\n"
+                + "  /harvest keep_suffixes  — перероллить префиксы\n"
+                + "  /harvest status         — статус и множитель цены\n"
+                + "Теги: " + string.Join(", ", SupportedTags),
+                "Classic Harvest (/harvest):\n"
+                + "  /harvest aug <tag>      — add a modifier with tag\n"
+                + "  /harvest remove <tag>   — remove a modifier with tag\n"
+                + "  /harvest remadd <tag>   — remove & add a modifier with tag\n"
+                + "  /harvest keep_prefixes  — reforge keeping prefixes\n"
+                + "  /harvest keep_suffixes  — reforge keeping suffixes\n"
+                + "  /harvest status         — status & cost multiplier\n"
+                + "Tags: " + string.Join(", ", SupportedTags)));
             return;
         }
 
@@ -780,7 +788,9 @@ public sealed class ClassicHarvestEngine : IDisposable
 
         if (!cfg.Enabled)
         {
-            await who.Tell("Классический крафт Жатвы выключен в Balance Studio. / Classic Harvest crafting is disabled in Balance Studio.");
+            await who.Tell(InGameText.L(
+                "Классический крафт Жатвы выключен в Balance Studio.",
+                "Classic Harvest crafting is disabled in Balance Studio."));
             return;
         }
 
@@ -796,7 +806,9 @@ public sealed class ClassicHarvestEngine : IDisposable
 
         if (kind is null)
         {
-            await who.Tell("Неизвестная команда Жатвы. Введите /harvest help. / Unknown Harvest subcommand. Use /harvest help.");
+            await who.Tell(InGameText.L(
+                "Неизвестная команда Жатвы. Введите /harvest help.",
+                "Unknown Harvest subcommand. Use /harvest help."));
             return;
         }
 
@@ -805,13 +817,17 @@ public sealed class ClassicHarvestEngine : IDisposable
         {
             if (args.Length < 2)
             {
-                await who.Tell($"Укажите тег ({string.Join(", ", SupportedTags)}). / Specify a tag.");
+                await who.Tell(InGameText.L(
+                    $"Укажите тег ({string.Join(", ", SupportedTags)}).",
+                    $"Specify a tag ({string.Join(", ", SupportedTags)})."));
                 return;
             }
             tag = NormalizeTag(args[1]);
             if (tag is null)
             {
-                await who.Tell($"Неизвестный тег '{args[1]}'. Доступно / Available: {string.Join(", ", SupportedTags)}");
+                await who.Tell(InGameText.L(
+                    $"Неизвестный тег '{args[1]}'. Доступно: {string.Join(", ", SupportedTags)}",
+                    $"Unknown tag '{args[1]}'. Available: {string.Join(", ", SupportedTags)}"));
                 return;
             }
         }
@@ -824,7 +840,9 @@ public sealed class ClassicHarvestEngine : IDisposable
             targetRow = PlayerInventories.Cursor;
         else
         {
-            await who.Tell("Поместите предмет в слот Horticrafting Station или возьмите на курсор. / Place an item in the Horticrafting slot or hold it on your cursor.");
+            await who.Tell(InGameText.L(
+                "Поместите предмет в слот Horticrafting Station или возьмите на курсор.",
+                "Place an item in the Horticrafting slot or hold it on your cursor."));
             return;
         }
 
@@ -869,26 +887,30 @@ public sealed class ClassicHarvestEngine : IDisposable
         await who.Tell($"[classic-harvest] OK: {action}{(tag is not null ? " " + tag : "")}{costSummary}").ConfigureAwait(false);
     }
 
-    static string FormatRefusalMessage(string? reason, ClassicHarvestKind kind, string? tag) => reason switch
+    static string FormatRefusalMessage(string? reason, ClassicHarvestKind kind, string? tag)
     {
-        "disabled" => "Классический крафт Жатвы выключен. / Classic Harvest is disabled.",
-        "family_disabled" => "Этот тип рецепта Жатвы отключён в настройках. / This Harvest recipe family is disabled.",
-        "corrupted" => "Осквернённый предмет нельзя изменить. / Corrupted items cannot be modified.",
-        "mirrored" => "Отражённый предмет нельзя изменить. / Mirrored items cannot be modified.",
-        "unique" => "Уникальный предмет нельзя изменить. / Unique items cannot be modified.",
-        "unidentified" => "Сначала опознайте предмет. / Identify the item first.",
-        "socketed_gems" => "Извлеките камни из гнёзд предмета. / Remove socketed gems first.",
-        "influenced_blocked" => "Предметы с влиянием/Синтезом запрещены настройками. / Influenced or Synthesised items are disallowed by settings.",
-        "rare_only" => "Требуется редкий предмет. / A Rare item is required.",
-        "invalid_rarity" => "Требуется магический или редкий предмет. / A Magic or Rare item is required.",
-        "no_eligible_add" => $"Нет свободного слота или доступного мода '{tag}'. / No open affix slot or eligible '{tag}' modifier.",
-        "no_eligible_remove" => $"Нет снимаемого мода с тегом '{tag}' (учитываются Fractured и метамоды). / No removable '{tag}' modifier (Fractured and metamods protected).",
-        "no_eligible_remove_add" => $"Невозможно заменить мод с тегом '{tag}'. / Cannot replace a '{tag}' modifier on this item.",
-        "no_eligible_reroll" => "Нельзя перероллить выбранную сторону (защищена Fractured или метамодами). / Selected side cannot be rerolled (protected by Fractured or metamods).",
-        "insufficient_lifeforce" => "Недостаточно Lifeforce в инвентаре или сундуке. / Insufficient Lifeforce in inventory or stash.",
-        "empty_slot" => "Поместите предмет в слот Horticrafting Station. / Place an item in the Horticrafting Station slot.",
-        _ => $"Крафт Жатвы отклонён ({kind}). / Harvest craft refused ({kind}).",
-    };
+        bool ru = InGameText.IsRu;
+        return reason switch
+        {
+            "disabled" => InGameText.L(ru, "Классический крафт Жатвы выключен.", "Classic Harvest is disabled."),
+            "family_disabled" => InGameText.L(ru, "Этот тип рецепта Жатвы отключён в настройках.", "This Harvest recipe family is disabled."),
+            "corrupted" => InGameText.L(ru, "Осквернённый предмет нельзя изменить.", "Corrupted items cannot be modified."),
+            "mirrored" => InGameText.L(ru, "Отражённый предмет нельзя изменить.", "Mirrored items cannot be modified."),
+            "unique" => InGameText.L(ru, "Уникальный предмет нельзя изменить.", "Unique items cannot be modified."),
+            "unidentified" => InGameText.L(ru, "Сначала опознайте предмет.", "Identify the item first."),
+            "socketed_gems" => InGameText.L(ru, "Извлеките камни из гнёзд предмета.", "Remove socketed gems first."),
+            "influenced_blocked" => InGameText.L(ru, "Предметы с влиянием/Синтезом запрещены настройками.", "Influenced or Synthesised items are disallowed by settings."),
+            "rare_only" => InGameText.L(ru, "Требуется редкий предмет.", "A Rare item is required."),
+            "invalid_rarity" => InGameText.L(ru, "Требуется магический или редкий предмет.", "A Magic or Rare item is required."),
+            "no_eligible_add" => InGameText.L(ru, $"Нет свободного слота или доступного мода '{tag}'.", $"No open affix slot or eligible '{tag}' modifier."),
+            "no_eligible_remove" => InGameText.L(ru, $"Нет снимаемого мода с тегом '{tag}' (учитываются Fractured и метамоды).", $"No removable '{tag}' modifier (Fractured and metamods protected)."),
+            "no_eligible_remove_add" => InGameText.L(ru, $"Невозможно заменить мод с тегом '{tag}'.", $"Cannot replace a '{tag}' modifier on this item."),
+            "no_eligible_reroll" => InGameText.L(ru, "Нельзя перероллить выбранную сторону (защищена Fractured или метамодами).", "Selected side cannot be rerolled (protected by Fractured or metamods)."),
+            "insufficient_lifeforce" => InGameText.L(ru, "Недостаточно Lifeforce в инвентаре или сундуке.", "Insufficient Lifeforce in inventory or stash."),
+            "empty_slot" => InGameText.L(ru, "Поместите предмет в слот Horticrafting Station.", "Place an item in the Horticrafting Station slot."),
+            _ => InGameText.L(ru, $"Крафт Жатвы отклонён ({kind}).", $"Harvest craft refused ({kind})."),
+        };
+    }
 
     public void Dispose()
     {

@@ -236,6 +236,7 @@ public sealed partial class WebEditorServer
                 PortalWelcome = req.PortalWelcome ?? cur.PortalWelcome,
                 PublicHostHint = req.PublicHostHint ?? cur.PublicHostHint,
                 RespecCommandAccess = req.RespecCommandAccess ?? cur.RespecCommandAccess,
+                InGameLanguage = req.InGameLanguage ?? cur.InGameLanguage,
             });
 
             await ReplyToAccessChange(ctx, updated, prevExternal, prevPortalEnabled, prevPortalPort).ConfigureAwait(false);
@@ -337,6 +338,7 @@ public sealed partial class WebEditorServer
                 cfg.PortalWelcome,
                 cfg.PublicHostHint,
                 cfg.RespecCommandAccess,
+                cfg.InGameLanguage,
             },
             Defaults = new
             {
@@ -488,7 +490,8 @@ public sealed partial class WebEditorServer
             };
         }
         bool idolSettingsChanged = idolCfg.Enabled || !idolCfg.EnableAtlasTree || !idolCfg.FaustusGambleEnabled
-            || idolCfg.DropRate != 1 || idolCfg.UniqueDropChance != 0.02;
+            || Math.Abs(idolCfg.DropRate - 0.2) > 1e-6 || Math.Abs(idolCfg.UniqueDropChance - 0.005) > 1e-6
+            || idolCfg.MinDropAreaLevel != 68 || idolCfg.DropOnlyInNightmareMaps || !idolCfg.EnableUniqueIdols;
         var idolModsOut = new List<object>();
         bool hasGlobalScale = Math.Abs(idolCfg.GlobalRollScalePct - 100.0) > 1e-6;
         foreach (var m in _idolCatalog.Mods)
@@ -700,6 +703,7 @@ public sealed partial class WebEditorServer
             Idols = new
             {
                 idolCfg.Enabled, idolCfg.DropRate, idolCfg.UniqueDropChance, idolCfg.EnableAtlasTree, idolCfg.FaustusGambleEnabled,
+                idolCfg.MinDropAreaLevel, idolCfg.DropOnlyInNightmareMaps, idolCfg.EnableUniqueIdols,
                 GlobalRollScalePct = idolCfg.GlobalRollScalePct,
                 HasGlobalScale = hasGlobalScale,
                 MapScaling = idolCfg.MapScaling.Enabled ? idolCfg.MapScaling : null,
@@ -1177,5 +1181,6 @@ public sealed partial class WebEditorServer
         string? PortalTitle,
         string? PortalWelcome,
         string? PublicHostHint,
-        string? RespecCommandAccess = null);
+        string? RespecCommandAccess = null,
+        string? InGameLanguage = null);
 }

@@ -741,9 +741,9 @@ public sealed class StashAdminService
 
             try
             {
-                await Program.PlayerOf(player).Tell(
-                    $"[balance-studio] Администратор выдал вам {req.Count}× «{typeInfo.LabelRu}» ({namesJoined}) в тайник ({league}). / Admin granted you {req.Count}× {typeInfo.LabelEn} stash tab(s) ({namesJoined})."
-                ).ConfigureAwait(false);
+                await Program.PlayerOf(player).Tell(InGameText.L(
+                    $"[balance-studio] Администратор выдал вам {req.Count}× «{typeInfo.LabelRu}» ({namesJoined}) в тайник ({league}).",
+                    $"[balance-studio] Admin granted you {req.Count}× {typeInfo.LabelEn} stash tab(s) ({namesJoined}) in {league}.")).ConfigureAwait(false);
             }
             catch { }
         }
@@ -756,9 +756,9 @@ public sealed class StashAdminService
             {
                 try
                 {
-                    await Program.PlayerOf(player).Tell(
-                        $"[balance-studio] Администратор выдал вам {req.Count}× «{typeInfo.LabelRu}» ({namesJoined}) в лигу {league}. / Admin granted you {req.Count}× {typeInfo.LabelEn} stash tab(s) in {league}."
-                    ).ConfigureAwait(false);
+                    await Program.PlayerOf(player).Tell(InGameText.L(
+                        $"[balance-studio] Администратор выдал вам {req.Count}× «{typeInfo.LabelRu}» ({namesJoined}) в лигу {league}.",
+                        $"[balance-studio] Admin granted you {req.Count}× {typeInfo.LabelEn} stash tab(s) ({namesJoined}) in {league}.")).ConfigureAwait(false);
                 }
                 catch { }
             }

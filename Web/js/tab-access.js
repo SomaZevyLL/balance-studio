@@ -74,6 +74,10 @@ const ACCESS_I18N = {
     respecAdmins: 'Только админы — только аккаунты из списка администраторов',
     respecAll: 'Все игроки — доступно всем игрокам сервера',
     respecHlp: 'Команды /bs_respec и /bs_respec_atlas безопасно выдают недостающие очки сброса пассивок персонажа или дерева Атласа. Если режим «Выкл» или «Только админы» (а список админов пуст), команда недоступна. Отражается в Патчноуте, если включено.',
+    inGameLangTitle: 'Язык игровых сообщений чата',
+    inGameLangEn: 'English (по умолчанию — без кириллицы)',
+    inGameLangRu: 'Русский (RU)',
+    inGameLangHlp: 'Управляет языком ответов всех команд мода в игровом чате (/skipcampaign, /paragon, /challenges, /harvest, /wildwood, /bs_* и др.). На чистой установке всегда English.',
     adminsTitle: 'Аккаунты администраторов',
     adminsHlp: 'Проверка идёт строго по имени аккаунта (без учёта регистра). В игре статус можно проверить командой /bs_admins.',
     adminPh: 'Имя аккаунта...',
@@ -245,6 +249,10 @@ const ACCESS_I18N = {
     respecAdmins: 'Admins only — only accounts in Administrator Accounts',
     respecAll: 'All players — available to every player on the server',
     respecHlp: 'Commands /bs_respec and /bs_respec_atlas safely grant missing passive skill or Atlas passive refund points. Reflected in Patch Notes when enabled.',
+    inGameLangTitle: 'In-game chat message language',
+    inGameLangEn: 'English (default — zero Cyrillic)',
+    inGameLangRu: 'Russian (RU)',
+    inGameLangHlp: 'Controls the language of all mod replies and notices in game chat (/skipcampaign, /paragon, /challenges, /harvest, /wildwood, /bs_*, etc.). Clean installs default to English.',
     adminsTitle: 'Administrator Accounts',
     adminsHlp: 'Checked strictly by account name (case-insensitive). In-game status command: /bs_admins.',
     adminPh: 'Account name...',
@@ -372,6 +380,7 @@ let accessDraft = {
   allowLockoutWithEmptyAdmins: false,
   firewallMode: 'whitelist',
   respecCommandAccess: 'off',
+  inGameLanguage: 'en',
   adminAccounts: [],
   whitelistCommands: [],
   blacklistCommands: [],
@@ -472,6 +481,7 @@ function setAccessConfig(data) {
     allowLockoutWithEmptyAdmins: !!c.allowLockoutWithEmptyAdmins,
     firewallMode: c.firewallMode || 'whitelist',
     respecCommandAccess: c.respecCommandAccess || 'off',
+    inGameLanguage: c.inGameLanguage === 'ru' ? 'ru' : 'en',
     adminAccounts: [...(c.adminAccounts || [])],
     whitelistCommands: [...(c.whitelistCommands || [])],
     blacklistCommands: [...(c.blacklistCommands || [])],
@@ -514,6 +524,7 @@ function renderAccessAll() {
   $('aFirewallMode').value = accessDraft.firewallMode;
   $('hlpAFirewallMode').textContent = accessDraft.firewallMode === 'blacklist' ? t.modeBlHlp : t.modeWlHlp;
   $('aRespecAccess').value = accessDraft.respecCommandAccess || 'off';
+  $('aInGameLang').value = accessDraft.inGameLanguage === 'ru' ? 'ru' : 'en';
 
   renderAdminChips();
   renderAuthDbChips();
@@ -843,6 +854,7 @@ async function saveAccess() {
   accessDraft.allowLockoutWithEmptyAdmins = $('aAllowEmptyAdmins').checked;
   accessDraft.firewallMode = $('aFirewallMode').value;
   accessDraft.respecCommandAccess = $('aRespecAccess').value || 'off';
+  accessDraft.inGameLanguage = $('aInGameLang').value === 'ru' ? 'ru' : 'en';
   accessDraft.listenExternal = $('aListenExternal').checked;
   accessDraft.bypassPasswordOnLocalhost = $('aBypassLocal').checked;
   accessDraft.portalPortEnabled = pEnabled;
@@ -915,6 +927,10 @@ function applyLangAccess() {
   $('optARespecAdmins').textContent = t.respecAdmins;
   $('optARespecAll').textContent = t.respecAll;
   $('hlpARespecAccess').textContent = t.respecHlp;
+  $('lblAInGameLang').textContent = t.inGameLangTitle;
+  $('optAInGameLangEn').textContent = t.inGameLangEn;
+  $('optAInGameLangRu').textContent = t.inGameLangRu;
+  $('hlpAInGameLang').textContent = t.inGameLangHlp;
   $('lblAAdminsTitle').textContent = t.adminsTitle;
   $('hlpAAdmins').textContent = t.adminsHlp;
   $('aAdminInput').placeholder = t.adminPh;
@@ -1452,6 +1468,9 @@ function wireAccessEvents() {
   };
   $('aRespecAccess').onchange = () => {
     accessDraft.respecCommandAccess = $('aRespecAccess').value || 'off';
+  };
+  $('aInGameLang').onchange = () => {
+    accessDraft.inGameLanguage = $('aInGameLang').value === 'ru' ? 'ru' : 'en';
   };
 
   const addAdmin = () => {

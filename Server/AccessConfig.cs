@@ -81,6 +81,7 @@ public sealed record AccessConfig
     public string PortalWelcome { get; init; } = "";
     public string PublicHostHint { get; init; } = "";
     public string RespecCommandAccess { get; init; } = "off"; // "off" | "admins" | "all"
+    public string InGameLanguage { get; init; } = "en"; // "en" (default) | "ru"
 
     [JsonIgnore]
     public bool HasPassword => !string.IsNullOrEmpty(PasswordHash) && !string.IsNullOrEmpty(PasswordSalt);

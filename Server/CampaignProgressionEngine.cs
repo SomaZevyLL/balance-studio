@@ -540,11 +540,15 @@ public sealed partial class CampaignProgressionEngine : IDisposable
                 await Game.SendPlayerStatSnapshot(player, () => Game.PlayerStatsOffFrames(player), null).ConfigureAwait(false);
                 if (announce)
                 {
+                    bool ru = InGameText.IsRu;
                     string ptsNote = ptsDelta > 0
-                        ? $" Получено +{ptsDelta} очко пассивного дерева. / Earned +{ptsDelta} passive skill point(s)."
+                        ? InGameText.L(ru,
+                            $" Получено +{ptsDelta} очко пассивного дерева.",
+                            $" Earned +{ptsDelta} passive skill point(s).")
                         : "";
-                    await Program.PlayerOf(player).Tell(
-                        $"[Paragon] Уровень 100 (+{newParagon}) — Сверх-уровень {displayLevel}!{ptsNote}").ConfigureAwait(false);
+                    await Program.PlayerOf(player).Tell(InGameText.L(ru,
+                        $"[Paragon] Уровень 100 (+{newParagon}) — Сверх-уровень {displayLevel}!{ptsNote}",
+                        $"[Paragon] Level 100 (+{newParagon}) — Paragon Level {displayLevel}!{ptsNote}")).ConfigureAwait(false);
                 }
             });
         }
@@ -625,9 +629,12 @@ public sealed partial class CampaignProgressionEngine : IDisposable
 
     public string BuildParagonChatMessage(Player player)
     {
+        bool ru = InGameText.IsRu;
         var pg = _state.Current.Difficulty.Paragon;
         if (!pg.AnyActive)
-            return "[Paragon] Сверх-уровни (101–120) сейчас отключены на сервере. / Paragon super-levels are currently disabled.";
+            return InGameText.L(ru,
+                "[Paragon] Сверх-уровни (101–120) сейчас отключены на сервере.",
+                "[Paragon] Paragon super-levels (101–120) are currently disabled.");
 
         var p = LoadParagon(player);
         int maxParagon = Math.Max(0, pg.MaxLevel - 100);
@@ -637,7 +644,9 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         int playerLevel = Program.PlayerOf(player).Level;
         if (playerLevel < 100)
         {
-            return $"[Paragon] Ваш уровень: {playerLevel}/100. Набор сверх-уровней (до {pg.MaxLevel}) начнётся автоматически на 100-м уровне.";
+            return InGameText.L(ru,
+                $"[Paragon] Ваш уровень: {playerLevel}/100. Набор сверх-уровней (до {pg.MaxLevel}) начнётся автоматически на 100-м уровне.",
+                $"[Paragon] Your level: {playerLevel}/100. Paragon progression (up to {pg.MaxLevel}) starts automatically at level 100.");
         }
 
         string xpPart;
@@ -657,9 +666,13 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         if (effLevel * pg.FlatLifePerLevel > 0) bonuses.Add($"+{effLevel * pg.FlatLifePerLevel} Life");
         if (effLevel * pg.AllAttributesPerLevel > 0) bonuses.Add($"+{effLevel * pg.AllAttributesPerLevel} All Attr");
         if (effLevel * pg.IiqPctPerLevel > 0) bonuses.Add($"+{effLevel * pg.IiqPctPerLevel}% IIQ");
-        string bonusText = bonuses.Count > 0 ? $" | Бонусы: {string.Join(", ", bonuses)}" : "";
+        string bonusText = bonuses.Count > 0
+            ? InGameText.L(ru, $" | Бонусы: {string.Join(", ", bonuses)}", $" | Bonuses: {string.Join(", ", bonuses)}")
+            : "";
 
-        return $"[Paragon] Уровень 100 (+{effLevel}) = {displayLevel} / {pg.MaxLevel} · {xpPart}{bonusText}";
+        return InGameText.L(ru,
+            $"[Paragon] Уровень 100 (+{effLevel}) = {displayLevel} / {pg.MaxLevel} · {xpPart}{bonusText}",
+            $"[Paragon] Level 100 (+{effLevel}) = {displayLevel} / {pg.MaxLevel} · {xpPart}{bonusText}");
     }
 
     static string FormatXp(ulong xp) => xp switch

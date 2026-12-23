@@ -449,34 +449,97 @@
     <!-- IDOLS SYSTEM SETTINGS (NATIVE 4x5 ATLAS PANEL) -->
     <div id="idolSystemCard" class="card">
       <div class="idol-sys-hdr">
-        <h3 id="lblIdolSysTitle" class="idol-sec-title"></h3>
-        <span id="hlpIdolSysPanel" class="idol-sec-note"></span>
+        <div class="idol-sys-hdr-text">
+          <h3 id="lblIdolSysTitle" class="idol-sec-title"></h3>
+          <span id="hlpIdolSysPanel" class="idol-sec-note"></span>
+        </div>
+        <span id="idolSysModeBadge" class="idol-mode-badge hidden"></span>
       </div>
       <div class="idol-sys-grid">
         <div class="idol-sys-toggles">
-          <label class="chk-label" style="font-weight:600">
+          <label class="idol-toggle-row idol-toggle-primary">
+            <span class="idol-toggle-text">
+              <span id="lblIdolSysEnabled"></span>
+            </span>
             <input type="checkbox" class="bs-toggle" id="iSysEnabled">
-            <span id="lblIdolSysEnabled"></span>
           </label>
-          <label class="chk-label">
+          <label class="idol-toggle-row">
+            <span class="idol-toggle-text">
+              <span id="lblIdolSysAtlasTree"></span>
+            </span>
             <input type="checkbox" class="bs-toggle" id="iSysAtlasTree" checked>
-            <span id="lblIdolSysAtlasTree"></span>
           </label>
-          <label class="chk-label">
+          <label class="idol-toggle-row">
+            <span class="idol-toggle-text">
+              <span id="lblIdolSysFaustus"></span>
+            </span>
             <input type="checkbox" class="bs-toggle" id="iSysFaustus" checked>
-            <span id="lblIdolSysFaustus"></span>
+          </label>
+          <label class="idol-toggle-row">
+            <span class="idol-toggle-text">
+              <span id="lblIdolSysUniqueIdols"></span>
+              <small id="hlpIdolSysUniqueToggle" class="idol-toggle-hint"></small>
+            </span>
+            <input type="checkbox" class="bs-toggle" id="iSysUniqueIdols" checked>
+          </label>
+          <label class="idol-toggle-row">
+            <span class="idol-toggle-text">
+              <span id="lblIdolSysNightmareOnly"></span>
+              <small id="hlpIdolSysNightmareToggle" class="idol-toggle-hint"></small>
+            </span>
+            <input type="checkbox" class="bs-toggle" id="iSysNightmareOnly">
           </label>
         </div>
-        <div class="grid-2 idol-sys-inputs">
-          <div class="field">
-            <label id="lblIdolSysDropRate"></label>
-            <input type="number" step="0.001" min="0" max="100" id="iSysDropRate" value="0.2">
-            <small id="hlpIdolSysDropRate"></small>
+
+        <div class="idol-sys-controls">
+          <div class="idol-ctrl-box" id="idolCtrlDropRate">
+            <div class="idol-ctrl-head">
+              <label for="iSysDropRate" id="lblIdolSysDropRate"></label>
+              <span class="idol-base-badge" id="bdgIdolDropRate"></span>
+            </div>
+            <div class="idol-ctrl-input-row">
+              <input type="range" class="idol-slider" id="iSysDropRateRange" min="0" max="5" step="0.05" value="0.2" aria-label="Drop rate slider">
+              <input type="number" step="0.001" min="0" max="100" id="iSysDropRate" value="0.2" class="idol-num-input">
+              <span class="idol-unit">×</span>
+            </div>
+            <small id="hlpIdolSysDropRate" class="idol-ctrl-hint"></small>
           </div>
-          <div class="field">
-            <label id="lblIdolSysUniqueChance"></label>
-            <input type="number" step="0.01" min="0" max="100" id="iSysUniqueChancePct" value="0.5">
-            <small id="hlpIdolSysUniqueChance"></small>
+
+          <div class="idol-ctrl-box" id="idolCtrlMinLevel">
+            <div class="idol-ctrl-head">
+              <label for="iSysMinLevel" id="lblIdolSysMinLevel"></label>
+              <div class="idol-head-badges">
+                <span class="idol-flag-badge hidden" id="bdgIdolMinLvlNightmare"></span>
+                <span class="idol-base-badge" id="bdgIdolMinLevel"></span>
+              </div>
+            </div>
+            <div class="idol-ctrl-input-row">
+              <input type="range" class="idol-slider" id="iSysMinLevelRange" min="1" max="100" step="1" value="68" aria-label="Min drop area level slider">
+              <input type="number" step="1" min="1" max="100" id="iSysMinLevel" value="68" class="idol-num-input">
+              <div class="idol-preset-chips">
+                <button type="button" class="btn sm" data-iminlvl="45" id="btnIMinLvl45">45</button>
+                <button type="button" class="btn sm" data-iminlvl="68" id="btnIMinLvl68">68</button>
+                <button type="button" class="btn sm" data-iminlvl="78" id="btnIMinLvl78">78</button>
+                <button type="button" class="btn sm" data-iminlvl="84" id="btnIMinLvl84">84</button>
+              </div>
+            </div>
+            <small id="hlpIdolSysMinLevel" class="idol-ctrl-hint"></small>
+          </div>
+
+          <div class="idol-ctrl-box" id="idolCtrlUniqueChance">
+            <div class="idol-ctrl-head">
+              <label for="iSysUniqueChancePct" id="lblIdolSysUniqueChance"></label>
+              <div class="idol-head-badges">
+                <span class="idol-disabled-badge hidden" id="bdgIdolUniqueOff"></span>
+                <span class="idol-base-badge" id="bdgIdolUniqueChance"></span>
+              </div>
+            </div>
+            <div class="idol-ctrl-input-row">
+              <input type="range" class="idol-slider" id="iSysUniqueChanceRange" min="0" max="25" step="0.1" value="0.5" aria-label="Unique idol chance slider">
+              <input type="number" step="0.01" min="0" max="100" id="iSysUniqueChancePct" value="0.5" class="idol-num-input">
+              <span class="idol-unit">%</span>
+            </div>
+            <small id="hlpIdolSysUniqueChance" class="idol-ctrl-hint"></small>
           </div>
         </div>
       </div>
@@ -492,75 +555,172 @@
         </label>
       </div>
 
-      <div class="idol-scaling-params">
-        <div class="field">
-          <label id="lblIdolMapMode"></label>
-          <select id="iMapMode">
-            <option value="mods" id="optModeMods"></option>
-            <option value="size" id="optModeSize"></option>
-            <option value="cells" id="optModeCells"></option>
-            <option value="count" id="optModeCount"></option>
-          </select>
-        </div>
-        <div class="field">
-          <label id="lblIdolFreeThreshold"></label>
-          <input type="number" step="0.01" min="0" max="200" id="iFreeThreshold" value="0">
-          <small id="hlpIdolFreeThreshold"></small>
-        </div>
-        <div class="field">
-          <label id="lblIdolExponent"></label>
-          <div class="field-inline">
-            <input type="number" step="0.01" min="0.25" max="2.5" id="iExponent" value="0.7">
-            <button type="button" class="btn sm" data-exp="0.7" id="btnExpSoft">0.7</button>
-            <button type="button" class="btn sm" data-exp="1.0" id="btnExpLin">1.0</button>
-            <button type="button" class="btn sm" data-exp="1.4" id="btnExpHard">1.4</button>
+      <div class="idol-scaling-params" id="idolScalingParams">
+        <div class="idol-ctrl-box" id="idolCtrlMapMode">
+          <div class="idol-ctrl-head">
+            <label for="iMapMode" id="lblIdolMapMode"></label>
+            <span class="idol-base-badge" id="bdgIdolMapMode"></span>
           </div>
-          <small id="hlpIdolExponent"></small>
+          <div class="idol-ctrl-input-row">
+            <select id="iMapMode">
+              <option value="mods" id="optModeMods"></option>
+              <option value="size" id="optModeSize"></option>
+              <option value="cells" id="optModeCells"></option>
+              <option value="count" id="optModeCount"></option>
+            </select>
+          </div>
+          <small id="hlpIdolMapMode" class="idol-ctrl-hint"></small>
         </div>
-        <div id="idolModeModsWeights" class="field">
-          <label id="lblIdolUniqueModW"></label>
-          <input type="number" step="0.01" min="0" max="20" id="iUniqueModWeight" value="4">
-          <small id="hlpIdolUniqueModW"></small>
+
+        <div class="idol-ctrl-box" id="idolCtrlFreeThreshold">
+          <div class="idol-ctrl-head">
+            <label for="iFreeThreshold" id="lblIdolFreeThreshold"></label>
+            <span class="idol-base-badge" id="bdgIdolFreeThreshold"></span>
+          </div>
+          <div class="idol-ctrl-input-row">
+            <input type="range" class="idol-slider" id="iFreeThresholdRange" min="0" max="40" step="0.5" value="0" aria-labelledby="lblIdolFreeThreshold">
+            <input type="number" step="0.01" min="0" max="200" id="iFreeThreshold" value="0" class="idol-num-input">
+          </div>
+          <small id="hlpIdolFreeThreshold" class="idol-ctrl-hint"></small>
+        </div>
+
+        <div class="idol-ctrl-box" id="idolCtrlExponent">
+          <div class="idol-ctrl-head">
+            <label for="iExponent" id="lblIdolExponent"></label>
+            <span class="idol-base-badge" id="bdgIdolExponent"></span>
+          </div>
+          <div class="idol-ctrl-input-row">
+            <input type="range" class="idol-slider" id="iExponentRange" min="0.25" max="2.5" step="0.05" value="0.7" aria-labelledby="lblIdolExponent">
+            <input type="number" step="0.01" min="0.25" max="2.5" id="iExponent" value="0.7" class="idol-num-input">
+          </div>
+          <div class="idol-ctrl-foot">
+            <div class="idol-preset-chips idol-exp-chips">
+              <button type="button" class="btn sm" data-exp="0.7" id="btnExpSoft">0.7</button>
+              <button type="button" class="btn sm" data-exp="1.0" id="btnExpLin">1.0</button>
+              <button type="button" class="btn sm" data-exp="1.4" id="btnExpHard">1.4</button>
+            </div>
+            <small id="hlpIdolExponent" class="idol-ctrl-hint"></small>
+          </div>
+        </div>
+
+        <div id="idolModeModsWeights" class="idol-ctrl-box">
+          <div class="idol-ctrl-head">
+            <label for="iUniqueModWeight" id="lblIdolUniqueModW"></label>
+            <span class="idol-base-badge" id="bdgIdolUniqueModW"></span>
+          </div>
+          <div class="idol-ctrl-input-row">
+            <input type="range" class="idol-slider" id="iUniqueModWeightRange" min="0" max="12" step="0.5" value="4" aria-labelledby="lblIdolUniqueModW">
+            <input type="number" step="0.01" min="0" max="20" id="iUniqueModWeight" value="4" class="idol-num-input">
+          </div>
+          <small id="hlpIdolUniqueModW" class="idol-ctrl-hint"></small>
         </div>
       </div>
 
       <div id="idolModeSizeWeights" class="hidden" style="margin-top:12px">
         <div class="idol-size-weights-grid">
-          <div class="field"><label>1×1</label><input type="number" step="0.01" min="0" max="20" id="iW1x1" value="1"></div>
-          <div class="field"><label>1×2 / 2×1</label><input type="number" step="0.01" min="0" max="20" id="iW2Cell" value="1.6"></div>
-          <div class="field"><label>1×3 / 3×1</label><input type="number" step="0.01" min="0" max="20" id="iW3Cell" value="2.1"></div>
-          <div class="field"><label>2×2</label><input type="number" step="0.01" min="0" max="20" id="iW2x2" value="2.5"></div>
-          <div class="field"><label id="lblIdolUniqueSizeB"></label><input type="number" step="0.01" min="0" max="20" id="iUniqueSizeBonus" value="1.5"></div>
+          <div class="field"><label for="iW1x1">1×1</label><input type="number" step="0.01" min="0" max="20" id="iW1x1" value="1"></div>
+          <div class="field"><label for="iW2Cell">1×2 / 2×1</label><input type="number" step="0.01" min="0" max="20" id="iW2Cell" value="1.6"></div>
+          <div class="field"><label for="iW3Cell">1×3 / 3×1</label><input type="number" step="0.01" min="0" max="20" id="iW3Cell" value="2.1"></div>
+          <div class="field"><label for="iW2x2">2×2</label><input type="number" step="0.01" min="0" max="20" id="iW2x2" value="2.5"></div>
+          <div class="field"><label for="iUniqueSizeBonus" id="lblIdolUniqueSizeB"></label><input type="number" step="0.01" min="0" max="20" id="iUniqueSizeBonus" value="1.5"></div>
         </div>
       </div>
 
-      <div class="grid-4" style="margin-top:12px">
-        <div class="field"><label id="lblIBaseLife"></label><input type="number" step="0.01" min="0" max="2000" id="iBaseLife" value="0"></div>
-        <div class="field"><label id="lblIBaseDmg"></label><input type="number" step="0.01" min="0" max="1000" id="iBaseDmg" value="0"></div>
-        <div class="field"><label id="lblIBaseSpd"></label><input type="number" step="0.01" min="0" max="500" id="iBaseSpd" value="0"></div>
-        <div class="field"><label id="lblIBaseExtra"></label><input type="number" step="0.01" min="0" max="500" id="iBaseExtra" value="0"></div>
+      <div class="idol-matrix-wrap">
+        <table class="idol-matrix-table">
+          <thead>
+            <tr>
+              <th id="thIMatStat"></th>
+              <th id="thIMatBase"></th>
+              <th id="thIMatPer"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr data-imat-row="life">
+              <td class="idol-mat-lbl"><span id="lblIMatLife"></span></td>
+              <td>
+                <div class="idol-mat-input-wrap">
+                  <input type="number" step="0.01" min="0" max="2000" id="iBaseLife" value="0" aria-labelledby="lblIMatLife thIMatBase">
+                  <span class="idol-mat-unit">%</span>
+                </div>
+              </td>
+              <td>
+                <div class="idol-mat-input-wrap idol-mat-input-wrap-act">
+                  <input type="number" step="0.01" min="0" max="500" id="iPerLife" value="0" aria-labelledby="lblIMatLife thIMatPer">
+                  <span class="idol-mat-unit">%</span>
+                  <button type="button" class="btn sm idol-row-reset" data-imat-reset="life" hidden>↺</button>
+                </div>
+              </td>
+            </tr>
+            <tr data-imat-row="dmg">
+              <td class="idol-mat-lbl"><span id="lblIMatDmg"></span></td>
+              <td>
+                <div class="idol-mat-input-wrap">
+                  <input type="number" step="0.01" min="0" max="1000" id="iBaseDmg" value="0" aria-labelledby="lblIMatDmg thIMatBase">
+                  <span class="idol-mat-unit">%</span>
+                </div>
+              </td>
+              <td>
+                <div class="idol-mat-input-wrap idol-mat-input-wrap-act">
+                  <input type="number" step="0.01" min="0" max="200" id="iPerDmg" value="0" aria-labelledby="lblIMatDmg thIMatPer">
+                  <span class="idol-mat-unit">%</span>
+                  <button type="button" class="btn sm idol-row-reset" data-imat-reset="dmg" hidden>↺</button>
+                </div>
+              </td>
+            </tr>
+            <tr data-imat-row="spd">
+              <td class="idol-mat-lbl">
+                <div class="idol-mat-stat-cell">
+                  <span id="lblIMatSpd"></span>
+                  <small class="idol-mat-sub" id="subIMatSpd"></small>
+                </div>
+              </td>
+              <td>
+                <div class="idol-mat-input-wrap">
+                  <input type="number" step="0.01" min="0" max="500" id="iBaseSpd" value="0" aria-labelledby="lblIMatSpd thIMatBase">
+                  <span class="idol-mat-unit">%</span>
+                </div>
+              </td>
+              <td>
+                <div class="idol-mat-input-wrap idol-mat-input-wrap-act">
+                  <input type="number" step="0.01" min="0" max="100" id="iPerSpd" value="0" aria-labelledby="lblIMatSpd thIMatPer">
+                  <span class="idol-mat-unit">%</span>
+                  <button type="button" class="btn sm idol-row-reset" data-imat-reset="spd" hidden>↺</button>
+                </div>
+              </td>
+            </tr>
+            <tr data-imat-row="extra">
+              <td class="idol-mat-lbl">
+                <div class="idol-mat-stat-cell">
+                  <span id="lblIMatExtra"></span>
+                  <select id="iExtraStat" aria-labelledby="lblIMatExtra">
+                    <option value="none" id="optExtraNone"></option>
+                    <option value="phys_dr" id="optExtraPhysDr"></option>
+                    <option value="ele_res" id="optExtraEleRes"></option>
+                    <option value="crit" id="optExtraCrit"></option>
+                    <option value="life_as_es" id="optExtraLifeEs"></option>
+                  </select>
+                </div>
+              </td>
+              <td>
+                <div class="idol-mat-input-wrap">
+                  <input type="number" step="0.01" min="0" max="500" id="iBaseExtra" value="0" aria-labelledby="lblIMatExtra thIMatBase">
+                  <span class="idol-mat-unit">%</span>
+                </div>
+              </td>
+              <td>
+                <div class="idol-mat-input-wrap idol-mat-input-wrap-act">
+                  <input type="number" step="0.01" min="0" max="100" id="iPerExtra" value="0" aria-labelledby="lblIMatExtra thIMatPer">
+                  <span class="idol-mat-unit">%</span>
+                  <button type="button" class="btn sm idol-row-reset" data-imat-reset="extra" hidden>↺</button>
+                </div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </div>
 
-      <div class="grid-4" style="margin-top:12px">
-        <div class="field"><label id="lblIPerLife"></label><input type="number" step="0.01" min="0" max="500" id="iPerLife" value="0"></div>
-        <div class="field"><label id="lblIPerDmg"></label><input type="number" step="0.01" min="0" max="200" id="iPerDmg" value="0"></div>
-        <div class="field"><label id="lblIPerSpd"></label><input type="number" step="0.01" min="0" max="100" id="iPerSpd" value="0"></div>
-        <div class="field">
-          <label id="lblIPerExtra"></label>
-          <div class="field-inline">
-            <input type="number" step="0.01" min="0" max="100" id="iPerExtra" value="0" class="idol-extra-num">
-            <select id="iExtraStat">
-              <option value="none" id="optExtraNone"></option>
-              <option value="phys_dr" id="optExtraPhysDr"></option>
-              <option value="ele_res" id="optExtraEleRes"></option>
-              <option value="crit" id="optExtraCrit"></option>
-              <option value="life_as_es" id="optExtraLifeEs"></option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      <div style="margin-top:14px">
+      <div class="idol-preview-block">
         <div class="idol-preview-title" id="lblIdolPreviewTitle"></div>
         <div class="idol-table-wrap">
           <table class="awk-table">
@@ -585,7 +745,7 @@
       <div class="idol-sub-hdr">
         <h3 id="lblIdolModsTitle" class="idol-sec-title"></h3>
         <div class="idol-global-scale">
-          <label id="lblIdolGlobalScale"></label>
+          <label for="iGlobalScalePct" id="lblIdolGlobalScale"></label>
           <input type="number" step="0.1" min="1" max="500" id="iGlobalScalePct" value="100" class="input-sm">
           <button type="button" class="btn sm" data-gscale="50">50%</button>
           <button type="button" class="btn sm" data-gscale="60">60%</button>
@@ -631,6 +791,7 @@
           <input id="idolUniqueSearch" class="search-box" type="text" placeholder="">
         </div>
       </div>
+      <div id="idolUniquesDisabledBanner" class="idol-disabled-banner hidden"></div>
       <div id="idolUniqueGrid" class="u-idol-grid"></div>
     </div>
     </div>
@@ -2825,6 +2986,14 @@
             <option value="all" id="optARespecAll"></option>
           </select>
           <div id="hlpARespecAccess" class="studio-explainer" style="margin-top:6px"></div>
+        </div>
+        <div class="field" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border)">
+          <label for="aInGameLang" id="lblAInGameLang" style="font-weight:600;color:var(--accent)"></label>
+          <select id="aInGameLang" style="max-width:420px;margin-top:4px">
+            <option value="en" id="optAInGameLangEn"></option>
+            <option value="ru" id="optAInGameLangRu"></option>
+          </select>
+          <div id="hlpAInGameLang" class="studio-explainer" style="margin-top:6px"></div>
         </div>
       </div>
 
