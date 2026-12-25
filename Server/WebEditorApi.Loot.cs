@@ -6,7 +6,7 @@ public sealed partial class WebEditorServer
 {
     readonly SemaphoreSlim _simulationGate = new(1, 1);
 
-    async Task SimulateLootAsync(HttpListenerContext ctx)
+    async Task SimulateLootAsync(StudioHttpContext ctx)
     {
         LootSimulationRequest? request;
         try { request = await ReadJsonAsync<LootSimulationRequest>(ctx).ConfigureAwait(false); }
@@ -36,7 +36,7 @@ public sealed partial class WebEditorServer
         await WriteJsonAsync(ctx, 200, result).ConfigureAwait(false);
     }
 
-    async Task<bool> TryHandleLootApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleLootApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "POST" && path == "/api/loot/simulate")
         {

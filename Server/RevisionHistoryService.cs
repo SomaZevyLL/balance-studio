@@ -205,7 +205,11 @@ public sealed class RevisionHistoryService
             int gambaItems = snap.Gamba.Chance.UniqueWeights.Count
                 + snap.Gamba.Ancient.UniqueWeights.Count
                 + snap.Gamba.Voidborn.UniqueWeights.Count
-                + snap.Gamba.StackedDeck.CardWeights.Count;
+                + snap.Gamba.StackedDeck.CardWeights.Count
+                + (snap.Gamba.Valdo.IsActive
+                    ? snap.Gamba.Valdo.RewardWeights.Count + snap.Gamba.Valdo.MapModWeights.Count
+                        + (snap.Gamba.Valdo.HasMapSettingOverrides || snap.Gamba.Valdo.UseLootWeights || snap.Gamba.Valdo.RareRewards.IsActive ? 1 : 0)
+                    : 0);
             int gambaExtra = snap.Gamba.PriceByCharacterLevel ? 1 : 0;
             total += gambaItems > 0 ? gambaItems + gambaExtra : 1;
         }

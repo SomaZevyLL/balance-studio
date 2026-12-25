@@ -21,9 +21,9 @@ const manifest = JSON.parse(read('../mod.json'));
 const settings = JSON.parse(read('../settings.json')).settings;
 const overview = read('../README.md');
 exact(Object.keys(settings), ['webEditorEnabled','port'], 'Waypoint');
-check(manifest.compatibleClientVersions.includes('0.9.1-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
+check(manifest.compatibleClientVersions.includes('0.10.0-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
 check(manifest.author === 'SomaZevyLL' && settings.webEditorEnabled.default === true && settings.port.default === 7075, 'Release author and local editor defaults');
-for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled', 'cfFatedEnabled']) {
+for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled', 'cfFatedEnabled', 'gValdoEnabled', 'gValdoUseLoot']) {
   const input = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0];
   check(input && !/\bchecked\b/i.test(input), id + ' must start unchecked');
 }

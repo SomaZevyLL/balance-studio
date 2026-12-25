@@ -5,7 +5,7 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandleDropFeedApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleDropFeedApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/drop-feed/config")
         {
@@ -153,7 +153,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    object BuildPortalDropFeedPayload(HttpListenerContext ctx)
+    object BuildPortalDropFeedPayload(StudioHttpContext ctx)
     {
         var cfg = _state.Current.EffectiveDropFeed;
         long curVersion = _dropFeed?.Version ?? 1;

@@ -4,7 +4,7 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandleCosmeticsApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleCosmeticsApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/cosmetics/config")
         {
@@ -384,7 +384,7 @@ public sealed partial class WebEditorServer
     object[]? collectionItems;
     string collectionVersion = "";
 
-    object BuildPortalCosmeticsTrackerPayload(HttpListenerContext ctx)
+    object BuildPortalCosmeticsTrackerPayload(StudioHttpContext ctx)
     {
         if (ctx.Request.QueryString["view"] == "collection")
         {

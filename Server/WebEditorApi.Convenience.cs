@@ -4,7 +4,7 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandleConvenienceApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleConvenienceApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/qol/config")
         {

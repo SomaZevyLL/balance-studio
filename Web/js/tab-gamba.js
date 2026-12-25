@@ -5,7 +5,7 @@ let gambaSubTab = 'chance';
 let gambaSimOptions = null;
 const gambaTierRequests = latestRequest();
 const gambaSearches = {};
-const gambaRowDrafts = { chance: new Map(), ancient: new Map(), voidborn: new Map(), stacked: new Map() };
+const gambaRowDrafts = { chance: new Map(), ancient: new Map(), voidborn: new Map(), stacked: new Map(), valdo: new Map(), valdo_mod: new Map() };
 let gambaRules = { base: 0.4, cap: 0.406, min: 40 };
 function describeGambaRules() {
   const t = T();
@@ -26,12 +26,13 @@ function clearGambaDrafts() {
 function gambaSearch(sub) {
   return gambaSearches[sub] ??= latestRequest();
 }
-const gambaLastSim = { chance: null, ancient: null, voidborn: null, stacked: null };
+const gambaLastSim = { chance: null, ancient: null, voidborn: null, stacked: null, valdo: null };
 const GAMBA_SIM_OUT_IDS = {
   chance: 'gChanceSimOut',
   ancient: 'gAncientSimOut',
   voidborn: 'gVoidbornSimOut',
-  stacked: 'gStackedSimOut'
+  stacked: 'gStackedSimOut',
+  valdo: 'gValdoSimOut'
 };
 
 const GAMBA_SUB_META = {
@@ -39,6 +40,7 @@ const GAMBA_SUB_META = {
   ancient: { id: 'gSubAncient', art: 'Art/2DItems/Currency/AncientOrb', kind: 'currency' },
   voidborn: { id: 'gSubVoidborn', art: 'Art/2DItems/Maps/CosmicCoreSupporterVaultKey', kind: 'key' },
   stacked: { id: 'gSubStacked', art: 'Art/2DItems/Divination/Deck', kind: 'cards' },
+  valdo: { id: 'gSubValdo', art: 'Art/2DItems/Currency/ValdosPuzzleBox', kind: 'key' },
   faustus: { id: 'gSubFaustus', art: 'Art/2DItems/Currency/CurrencyRerollRare', kind: 'currency' }
 };
 
@@ -87,12 +89,17 @@ function ensureGambaUniqueArtMap() {
 }
 
 function gambaRowIconHtml(sub, item) {
+  if (sub === 'valdo_mod') {
+    return `<span class="gamba-ico-frame is-mod" aria-hidden="true"><span class="gamba-ico-img bs-ico-fallback">${BS_ICO_SVG.item}</span></span>`;
+  }
   const isCard = sub === 'stacked';
   const kind = isCard ? 'cards' : 'unique';
   const frameCls = isCard ? 'is-card' : 'is-unique';
+  const rawName = (item.name || '').toLowerCase();
+  const baseLookup = rawName.includes(' (') && rawName.endsWith(')') ? rawName.slice(0, rawName.lastIndexOf(' (')) : rawName;
   const art = isCard
     ? 'Art/2DItems/Divination/InventoryIcon'
-    : (gambaUniqueArtMap?.get((item.name || '').toLowerCase()) || '');
+    : (gambaUniqueArtMap?.get(rawName) || gambaUniqueArtMap?.get(baseLookup) || '');
   if (!art) {
     return `<span class="gamba-ico-frame ${frameCls}" aria-hidden="true"><span class="gamba-ico-img bs-ico-fallback">${BS_ICO_SVG[kind] || BS_ICO_SVG.item}</span></span>`;
   }
@@ -112,6 +119,7 @@ function applyLangGamba() {
   renderGambaSubTabLabel('ancient', t.gSubAncient);
   renderGambaSubTabLabel('voidborn', t.gSubVoidborn);
   renderGambaSubTabLabel('stacked', t.gSubStacked);
+  renderGambaSubTabLabel('valdo', t.gSubValdo);
   renderGambaSubTabLabel('faustus', t.gSubFaustus);
   if (typeof applyLangFaustusExchange === 'function') applyLangFaustusExchange();
 
@@ -183,9 +191,41 @@ function applyLangGamba() {
   $('hlpGStackedList').textContent = t.gStackedListHlp;
   $('gStackedSearch').placeholder = t.gSearchPh;
 
-  ['gChanceTierThresh', 'gAncientTierThresh', 'gVoidbornTierThresh', 'gStackedTierThresh']
+  // Valdo's Puzzle Box
+  $('lblGValdoTitle').textContent = t.gValdoTitle;
+  $('hlpGValdoDesc').textContent = t.gValdoDesc;
+  $('btnGValdoCopyLoot').textContent = t.gValdoCopyLoot;
+  $('lblGValdoEnabled').textContent = t.gValdoEnabled;
+  $('lblGValdoWeightMode').textContent = t.gWeightMode;
+  $('lblGValdoUseLoot').textContent = t.gValdoUseLoot;
+  $('hlpGValdoUseLoot').textContent = t.gValdoUseLootHlp;
+  $('lblGValdoTier').textContent = t.gValdoTier;
+  $('lblGValdoMapRules').textContent = t.gValdoMapRules;
+  $('lblGValdoModsMin').textContent = t.gValdoModsMin;
+  $('lblGValdoModsMax').textContent = t.gValdoModsMax;
+  $('lblGValdoVoidPct').textContent = t.gValdoVoidPct;
+  $('lblGValdoFoil').textContent = t.gValdoFoil;
+  $('optGValdoFoil0').textContent = t.gValdoFoilOpt0;
+  $('optGValdoFoil7').textContent = t.gValdoFoilOpt7;
+  $('optGValdoFoil8').textContent = t.gValdoFoilOpt8;
+  $('optGValdoFoil9').textContent = t.gValdoFoilOpt9;
+  $('optGValdoFoil10').textContent = t.gValdoFoilOpt10;
+  $('optGValdoFoil11').textContent = t.gValdoFoilOpt11;
+  $('optGValdoFoil12').textContent = t.gValdoFoilOpt12;
+  $('lblGValdoSimTitle').textContent = t.gSimTitle;
+  $('btnGValdoSimRun').textContent = t.gSimRun;
+  $('lblGValdoSimTarget').textContent = t.gSimTarget;
+  $('gValdoSimTarget').placeholder = t.gSimTargetUniquePh;
+  $('lblGValdoModsTitle').textContent = t.gValdoModsTitle;
+  $('hlpGValdoMods').textContent = t.gValdoModsHlp;
+  $('gValdoModsSearch').placeholder = t.gValdoModsSearchPh;
+  $('lblGValdoListTitle').textContent = t.gValdoListTitle;
+  $('hlpGValdoList').textContent = t.gValdoListHlp;
+  $('gValdoSearch').placeholder = t.gSearchPh;
+
+  ['gChanceTierThresh', 'gAncientTierThresh', 'gVoidbornTierThresh', 'gStackedTierThresh', 'gValdoTierThresh']
     .forEach(id => { $(id).title = t.lTierThreshTip; });
-  ['gChanceTierMult', 'gAncientTierMult', 'gVoidbornTierMult', 'gStackedTierMult']
+  ['gChanceTierMult', 'gAncientTierMult', 'gVoidbornTierMult', 'gStackedTierMult', 'gValdoTierMult']
     .forEach(id => { $(id).title = t.lTierMultTip; });
 
   document.querySelectorAll('#panelGamba .g-opt-rare').forEach(el => el.textContent = t.lSortRare);
@@ -199,6 +239,7 @@ function applyLangGamba() {
   if (gambaLoaded) {
     refreshGambaTierPreviews();
     if (gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
+    if (gambaSubTab === 'valdo' && $('gValdoModsDetails')?.open) loadGambaCatalog('valdo_mod');
     syncGambaDisabledStates();
     Object.keys(GAMBA_SIM_OUT_IDS).forEach(m => {
       if (gambaLastSim[m]) renderGambaSimResult(GAMBA_SIM_OUT_IDS[m], gambaLastSim[m], m);
@@ -235,6 +276,9 @@ function renderGambaTierChips() {
   make('gStackedTierChips', 'gStackedTierThresh', [
     { label: t.lTpT0, val: 0.00005 }, { label: t.lTpVeryRare, val: 0.0005 }, { label: t.lTpRare, val: 0.003 }
   ]);
+  make('gValdoTierChips', 'gValdoTierThresh', [
+    { label: t.lTpT0, val: 0.01 }, { label: t.lTpT01, val: 0.05 }, { label: t.gTpBroad, val: 0.25 }
+  ]);
   syncGambaDisabledStates();
 }
 
@@ -260,6 +304,9 @@ function setGambaSectionEnabled(enabled, copyBtnId, bodyId, listId) {
 function syncGambaDisabledStates() {
   setGambaSectionEnabled(!!$('gVoidbornEnabled')?.checked, 'btnGVoidbornCopyLoot', 'gVoidbornCtrlBody', 'gVoidbornList');
   setGambaSectionEnabled(!!$('gStackedEnabled')?.checked, 'btnGStackedCopyLoot', 'gStackedCtrlBody', 'gStackedList');
+  const valdoOn = !!$('gValdoEnabled')?.checked;
+  setGambaSectionEnabled(valdoOn, 'btnGValdoCopyLoot', 'gValdoCtrlBody', 'gValdoList');
+  setGambaSectionEnabled(valdoOn, null, null, 'gValdoModsList');
 }
 
 function switchGambaSubTab(sub, opts = {}) {
@@ -274,12 +321,14 @@ function switchGambaSubTab(sub, opts = {}) {
   $('gambaSubAncient').classList.toggle('hidden', valid !== 'ancient');
   $('gambaSubVoidborn').classList.toggle('hidden', valid !== 'voidborn');
   $('gambaSubStacked').classList.toggle('hidden', valid !== 'stacked');
+  $('gambaSubValdo').classList.toggle('hidden', valid !== 'valdo');
   $('gambaSubFaustus').classList.toggle('hidden', valid !== 'faustus');
   studioNav.syncUnsavedBar();
   if (valid === 'faustus') {
     if (!opts.skipLoad && typeof ensureFaustusExchangeLoaded === 'function') ensureFaustusExchangeLoaded();
   } else if (gambaLoaded && !opts.skipLoad) {
     loadGambaCatalog(valid);
+    if (valid === 'valdo' && $('gValdoModsDetails')?.open) loadGambaCatalog('valdo_mod');
   }
 }
 
@@ -335,12 +384,26 @@ function fillGambaForm(cfg) {
   $('gStackedUseLoot').checked = !!sd.useLootWeights;
   $('gStackedTierThresh').value = sd.rareCards?.maxBaseWeight ?? 100;
   $('gStackedTierMult').value = sd.rareCards?.multiplier ?? 1;
+
+  const vd = cfg.valdo || {};
+  $('gValdoEnabled').checked = !!vd.enabled;
+  $('gValdoUseLoot').checked = !!vd.useLootWeights;
+  $('gValdoTierThresh').value = vd.rareRewards?.maxBaseWeight ?? 0.05;
+  $('gValdoTierMult').value = vd.rareRewards?.multiplier ?? 1;
+  $('gValdoModsMin').value = vd.mapModsMin ?? 4;
+  $('gValdoModsMax').value = vd.mapModsMax ?? 7;
+  $('gValdoVoidPct').value = vd.voidMapChancePct ?? 25;
+  $('gValdoFoil').value = String(vd.foilOverride ?? 0);
   syncGambaDisabledStates();
 }
 
 function collectGambaForm() {
   const num = (id, def) => {
     const v = parseFloat($(id).value);
+    return Number.isFinite(v) ? v : def;
+  };
+  const intVal = (id, def) => {
+    const v = parseInt($(id).value, 10);
     return Number.isFinite(v) ? v : def;
   };
   return {
@@ -362,12 +425,21 @@ function collectGambaForm() {
       enabled: $('gStackedEnabled').checked,
       useLootWeights: $('gStackedUseLoot').checked,
       rareCards: { maxBaseWeight: num('gStackedTierThresh', 100), multiplier: num('gStackedTierMult', 1) }
+    },
+    valdo: {
+      enabled: $('gValdoEnabled').checked,
+      useLootWeights: $('gValdoUseLoot').checked,
+      mapModsMin: intVal('gValdoModsMin', 4),
+      mapModsMax: intVal('gValdoModsMax', 7),
+      voidMapChancePct: num('gValdoVoidPct', 25),
+      foilOverride: intVal('gValdoFoil', 0),
+      rareRewards: { maxBaseWeight: num('gValdoTierThresh', 0.05), multiplier: num('gValdoTierMult', 1) }
     }
   };
 }
 
 async function saveGamba() {
-  const fields = $('panelGamba').querySelectorAll('#gChanceBasePct, input[id$="TierThresh"], input[id$="TierMult"]');
+  const fields = $('panelGamba').querySelectorAll('#gChanceBasePct, #gValdoModsMin, #gValdoModsMax, #gValdoVoidPct, input[id$="TierThresh"], input[id$="TierMult"]');
   if (!validNumbers(fields)) return;
 
   const pendingRows = [];
@@ -457,8 +529,9 @@ async function refreshGambaTierPreviews() {
   const anc = $('gAncientTierThresh').value || 0.02;
   const vb = $('gVoidbornTierThresh').value || 0.05;
   const sd = $('gStackedTierThresh').value || 100;
+  const vd = $('gValdoTierThresh').value || 0.05;
   const current = gambaTierRequests.begin();
-  const res = await apiRequest(`/api/gamba/tier-preview?chance=${encodeURIComponent(ch)}&ancient=${encodeURIComponent(anc)}&voidborn=${encodeURIComponent(vb)}&stacked=${encodeURIComponent(sd)}`, undefined, current);
+  const res = await apiRequest(`/api/gamba/tier-preview?chance=${encodeURIComponent(ch)}&ancient=${encodeURIComponent(anc)}&voidborn=${encodeURIComponent(vb)}&stacked=${encodeURIComponent(sd)}&valdo=${encodeURIComponent(vd)}`, undefined, current);
   if (!current() || !res.ok) return;
   const d = res.data;
   const t = T();
@@ -466,6 +539,7 @@ async function refreshGambaTierPreviews() {
   $('gAncientTierPreview').textContent = t.lTierMatch(d.ancient.count, d.ancient.samples || []);
   $('gVoidbornTierPreview').textContent = t.lTierMatch(d.voidborn.count, d.voidborn.samples || []);
   $('gStackedTierPreview').textContent = t.lTierMatch(d.stacked.count, d.stacked.samples || []);
+  if (d.valdo) $('gValdoTierPreview').textContent = t.lTierMatch(d.valdo.count, d.valdo.samples || []);
 }
 
 function gambaSubDom(sub) {
@@ -473,6 +547,8 @@ function gambaSubDom(sub) {
     case 'chance': return { search: 'gChanceSearch', sort: 'gChanceSort', onlyMod: 'gChanceOnlyMod', list: 'gChanceList', count: 'gChanceCountInfo' };
     case 'ancient': return { search: 'gAncientSearch', sort: 'gAncientSort', onlyMod: 'gAncientOnlyMod', list: 'gAncientList', count: 'gAncientCountInfo' };
     case 'voidborn': return { search: 'gVoidbornSearch', sort: 'gVoidbornSort', onlyMod: 'gVoidbornOnlyMod', list: 'gVoidbornList', count: 'gVoidbornCountInfo' };
+    case 'valdo': return { search: 'gValdoSearch', sort: 'gValdoSort', onlyMod: 'gValdoOnlyMod', list: 'gValdoList', count: 'gValdoCountInfo' };
+    case 'valdo_mod': return { search: 'gValdoModsSearch', sort: 'gValdoModsSort', onlyMod: 'gValdoModsOnlyMod', list: 'gValdoModsList', count: 'gValdoModsCountInfo' };
     default: return { search: 'gStackedSearch', sort: 'gStackedSort', onlyMod: 'gStackedOnlyMod', list: 'gStackedList', count: 'gStackedCountInfo' };
   }
 }
@@ -499,11 +575,15 @@ function renderGambaCatalogRows(sub, containerId, items) {
     syncGambaDisabledStates();
     return;
   }
-  const chips = [0, 0.5, 1, 2, 5, 10, 50];
-  const nameCls = sub === 'stacked' ? 'is-card' : 'is-unique';
+  const chips = sub === 'valdo' ? [0, 0.2, 0.5, 1, 2, 5, 10]
+    : sub === 'valdo_mod' ? [0, 0.5, 1, 2, 5]
+    : [0, 0.5, 1, 2, 5, 10, 50];
+  const nameCls = sub === 'stacked' ? 'is-card' : sub === 'valdo_mod' ? 'is-mod' : 'is-unique';
   const fmtSub = raw => {
     if (!raw) return '';
-    return sub === 'voidborn' ? raw.replace(/^Foil variants:/i, t.gFoilVariants) : raw;
+    if (sub === 'voidborn') return raw.replace(/^Foil variants:/i, t.gFoilVariants);
+    if (sub === 'valdo') return raw.replace(/^Maps:/i, t.gValdoMapsPrefix);
+    return raw;
   };
   box.innerHTML = `
     <table class="gamba-table">
@@ -626,6 +706,10 @@ function populateGambaSimOptions() {
   // Stacked Deck datalist
   const sdList = $('gStackedTargetDatalist');
   sdList.innerHTML = (gambaSimOptions.stackedCards || []).map(c => `<option value="${esc(c.name)}"></option>`).join('');
+
+  // Valdo's Puzzle Box datalist
+  const vdList = $('gValdoTargetDatalist');
+  vdList.innerHTML = (gambaSimOptions.valdoNames || []).map(n => `<option value="${esc(n)}"></option>`).join('');
 }
 
 function renderChanceBaseSelect(filterText) {
@@ -670,10 +754,10 @@ function updateChanceTargetSelect() {
 }
 
 async function runGambaSimulation(mode) {
-  const btnId = { chance: 'btnGChanceSimRun', ancient: 'btnGAncientSimRun', voidborn: 'btnGVoidbornSimRun', stacked: 'btnGStackedSimRun' }[mode];
-  const outId = { chance: 'gChanceSimOut', ancient: 'gAncientSimOut', voidborn: 'gVoidbornSimOut', stacked: 'gStackedSimOut' }[mode];
+  const btnId = { chance: 'btnGChanceSimRun', ancient: 'btnGAncientSimRun', voidborn: 'btnGVoidbornSimRun', stacked: 'btnGStackedSimRun', valdo: 'btnGValdoSimRun' }[mode];
+  const outId = { chance: 'gChanceSimOut', ancient: 'gAncientSimOut', voidborn: 'gVoidbornSimOut', stacked: 'gStackedSimOut', valdo: 'gValdoSimOut' }[mode];
   const btn = $(btnId);
-  if (!validNumbers(document.querySelectorAll('#gChanceBasePct, #panelGamba input[id$="TierThresh"], #panelGamba input[id$="TierMult"]'))) return;
+  if (!validNumbers(document.querySelectorAll('#gChanceBasePct, #gValdoModsMin, #gValdoModsMax, #gValdoVoidPct, #panelGamba input[id$="TierThresh"], #panelGamba input[id$="TierMult"]'))) return;
   if (mode === 'ancient' && !validNumbers([$('gAncientSimIlvl')])) return;
   if (mode === 'chance' && !$('gChanceSimBase').value) return toast(lang === 'ru' ? 'Выберите базовый предмет.' : 'Select a base item.');
   const weights = {};
@@ -689,6 +773,7 @@ async function runGambaSimulation(mode) {
   try {
     const body = { mode, rolls: 10000, config: collectGambaForm() };
     if (mode === 'stacked') body.config.stackedDeck.cardWeights = weights;
+    else if (mode === 'valdo') body.config.valdo.rewardWeights = weights;
     else body.config[mode].uniqueWeights = weights;
     if (mode === 'chance') {
       body.baseTypeId = $('gChanceSimBase').value;
@@ -707,6 +792,8 @@ async function runGambaSimulation(mode) {
       body.targetName = $('gVoidbornSimTarget').value.trim() || null;
     } else if (mode === 'stacked') {
       body.targetName = $('gStackedSimTarget').value.trim() || null;
+    } else if (mode === 'valdo') {
+      body.targetName = $('gValdoSimTarget').value.trim() || null;
     }
 
     const res = await apiRequest('/api/gamba/simulate', {
@@ -732,7 +819,8 @@ function renderGambaSimResult(outId, sim, mode) {
       chance: 'Для этой базы нет подходящих уникальных предметов с положительным весом.',
       ancient: 'Нет подходящих предметов для выбранного класса, размера, уровня и весов.',
       voidborn: 'В реликварии нет доступных наград с положительным весом.',
-      stacked: 'Нет доступных карт гадания с положительным весом.'
+      stacked: 'Нет доступных карт гадания с положительным весом.',
+      valdo: 'В пуле Valdo\'s Puzzle Box нет наград с положительным весом.'
     })[mode] : sim.note;
     out.innerHTML = `<div class="gamba-empty">${esc(msg)}</div>`;
     return;
@@ -744,9 +832,22 @@ function renderGambaSimResult(outId, sim, mode) {
     kpis.push({ lbl: t.gSimKpiEff, val: `${sim.effectiveUniqueChancePct}%` });
   }
   kpis.push({ lbl: t.gSimKpiPool, val: `${sim.poolSize}` });
+  if (sim.mode === 'valdo' && sim.voidMapPct != null) {
+    kpis.push({ lbl: t.gSimKpiVoid, val: `${sim.voidMapPct}%` });
+  }
   if (sim.targetName) {
     kpis.push({ lbl: `${t.gSimKpiTarget}: ${sim.targetName}`, val: `${sim.targetHits} (${sim.targetHitPct}%)` });
     kpis.push({ lbl: t.gSimKpiAvg, val: sim.targetHits > 0 ? `~${sim.targetAvgRolls}` : '—' });
+  }
+
+  let foilsHtml = '';
+  if (sim.mode === 'valdo' && sim.foilCounts && Object.keys(sim.foilCounts).length > 0) {
+    const entries = Object.entries(sim.foilCounts).sort((a, b) => Number(a[0]) - Number(b[0]));
+    foilsHtml = `<div class="gamba-valdo-foils"><span class="gamba-valdo-foils-lbl">${esc(t.gSimFoilsTitle)}:</span> ${entries.map(([f, cnt]) => {
+      const pct = sim.rolls > 0 ? ((cnt * 100) / sim.rolls).toFixed(1) : '0.0';
+      const lbl = t['gValdoFoilOpt' + f] || ('#' + f);
+      return `<span class="gamba-foil-chip">${esc(lbl)} <b>${pct}%</b></span>`;
+    }).join('')}</div>`;
   }
 
   const renderTable = (title, rows) => {
@@ -794,6 +895,7 @@ function renderGambaSimResult(outId, sim, mode) {
     <div class="calc-grid gamba-sim-kpis">
       ${kpis.map(k => `<div class="calc-card"><div class="calc-lbl">${esc(k.lbl)}</div><div class="calc-val">${esc(k.val)}</div></div>`).join('')}
     </div>
+    ${foilsHtml}
     ${tablesHtml}
   `;
 }
@@ -811,15 +913,17 @@ function wireGambaEvents() {
   $('btnGAncientCopyLoot').onclick = () => copyGambaFromLoot('ancient');
   $('btnGVoidbornCopyLoot').onclick = () => copyGambaFromLoot('voidborn');
   $('btnGStackedCopyLoot').onclick = () => copyGambaFromLoot('stacked');
+  $('btnGValdoCopyLoot').onclick = () => copyGambaFromLoot('valdo');
 
   $('gVoidbornEnabled').onchange = syncGambaDisabledStates;
   $('gStackedEnabled').onchange = syncGambaDisabledStates;
+  $('gValdoEnabled').onchange = syncGambaDisabledStates;
 
-  ['gChanceTierThresh', 'gAncientTierThresh', 'gVoidbornTierThresh', 'gStackedTierThresh'].forEach(id => {
+  ['gChanceTierThresh', 'gAncientTierThresh', 'gVoidbornTierThresh', 'gStackedTierThresh', 'gValdoTierThresh'].forEach(id => {
     $(id).oninput = scheduleGambaTierPreview;
   });
 
-  ['chance', 'ancient', 'voidborn', 'stacked'].forEach(sub => {
+  ['chance', 'ancient', 'voidborn', 'stacked', 'valdo', 'valdo_mod'].forEach(sub => {
     const dom = gambaSubDom(sub);
     $(dom.search).oninput = () => {
       gambaSearch(sub).schedule(() => loadGambaCatalog(sub), 180);
@@ -828,6 +932,10 @@ function wireGambaEvents() {
     $(dom.onlyMod).onchange = () => loadGambaCatalog(sub);
   });
 
+  $('gValdoModsDetails').ontoggle = () => {
+    if ($('gValdoModsDetails').open && gambaLoaded) loadGambaCatalog('valdo_mod');
+  };
+
   $('gChanceSimBaseSearch').oninput = e => renderChanceBaseSelect(e.target.value);
   $('gChanceSimBase').onchange = updateChanceTargetSelect;
 
@@ -835,4 +943,5 @@ function wireGambaEvents() {
   $('btnGAncientSimRun').onclick = () => runGambaSimulation('ancient');
   $('btnGVoidbornSimRun').onclick = () => runGambaSimulation('voidborn');
   $('btnGStackedSimRun').onclick = () => runGambaSimulation('stacked');
+  $('btnGValdoSimRun').onclick = () => runGambaSimulation('valdo');
 }

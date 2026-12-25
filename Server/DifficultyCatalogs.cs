@@ -238,7 +238,7 @@ public sealed class DifficultyBossCatalog
         Register(Pin("pinnacle:exarch_uber", "Убер-Пламенный экзарх", "Uber Searing Exarch", "Отсутствие терпения (ур. 85) · все фазы", "Absence of Patience and Wisdom (Lv 85) · all phases", true, true, exarchVids, ["MapWorldsPrimordialBoss3"]));
 
         string[] venariusVids = ["Metadata/Monsters/LeagueSynthesis/SynthesisVenariusBoss"];
-        Register(Pin("pinnacle:venarius", "Венарий (Кора)", "Venarius (Cortex)", "Кора Синтеза · все фазы", "Cortex · all phases", false, true, venariusVids, ["Synthesis_MapBoss"]));
+        Register(Pin("pinnacle:venarius", "Венарий (Кора)", "Venarius (Cortex)", "Кора Synthesis · все фазы", "Cortex · all phases", false, true, venariusVids, ["Synthesis_MapBoss"]));
         Register(Pin("pinnacle:venarius_uber", "Убер-Венарий (Убер-Кора)", "Uber Venarius (Uber Cortex)", "Кора (ур. 85) · все фазы", "Cortex (Lv 85) · all phases", true, true, venariusVids, ["Synthesis_MapBoss"]));
 
         Register(Pin("pinnacle:incarnation_neglect", "Воплощение Забвения", "Incarnation of Neglect", "Память Атласа · обычная версия", "Originator Memory · Normal", false, true,
@@ -289,10 +289,10 @@ public sealed class DifficultyBossCatalog
         Register(Guard("guardian:drox", "Дрокс, Военачальник", "Drox, The Warlord", "Завоеватель Атласа · Цитадель и Приглашение", "Atlas Conqueror · Citadel & Invitation", true,
             ["Metadata/Monsters/AtlasExiles/AtlasExile4", "Metadata/Monsters/AtlasExiles/AtlasExile4Apparition", "Metadata/Monsters/AtlasExiles/AtlasExile4ApparitionUber"], ["AtlasExilesBoss4", "AtlasExilesBoss4Uber"]));
 
-        Register(Guard("guardian:synth_altered", "Хранитель Синтеза · Изменённый", "Altered Distant Memory Guardian", "Далёкое воспоминание Синтеза", "Synthesis Distant Memory", true, ["Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian1"], ["Synthesis_MapGuardian1"]));
-        Register(Guard("guardian:synth_augmented", "Хранитель Синтеза · Усиленный", "Augmented Distant Memory Guardian", "Далёкое воспоминание Синтеза", "Synthesis Distant Memory", true, ["Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian2"], ["Synthesis_MapGuardian2"]));
-        Register(Guard("guardian:synth_twisted", "Хранитель Синтеза · Искажённый", "Twisted Distant Memory Guardian", "Далёкое воспоминание Синтеза", "Synthesis Distant Memory", true, ["Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian3"], ["Synthesis_MapGuardian3"]));
-        Register(Guard("guardian:synth_rewritten", "Хранитель Синтеза · Переписанный", "Rewritten Distant Memory Guardian", "Далёкое воспоминание Синтеза", "Synthesis Distant Memory", true, ["Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian4__"], ["Synthesis_MapGuardian4"]));
+        Register(Guard("guardian:synth_altered", "Хранитель Synthesis · Изменённый", "Altered Distant Memory Guardian", "Далёкое воспоминание Synthesis", "Synthesis Distant Memory", true, ["Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian1"], ["Synthesis_MapGuardian1"]));
+        Register(Guard("guardian:synth_augmented", "Хранитель Synthesis · Усиленный", "Augmented Distant Memory Guardian", "Далёкое воспоминание Synthesis", "Synthesis Distant Memory", true, ["Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian2"], ["Synthesis_MapGuardian2"]));
+        Register(Guard("guardian:synth_twisted", "Хранитель Synthesis · Искажённый", "Twisted Distant Memory Guardian", "Далёкое воспоминание Synthesis", "Synthesis Distant Memory", true, ["Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian3"], ["Synthesis_MapGuardian3"]));
+        Register(Guard("guardian:synth_rewritten", "Хранитель Synthesis · Переписанный", "Rewritten Distant Memory Guardian", "Далёкое воспоминание Synthesis", "Synthesis Distant Memory", true, ["Metadata/Monsters/LeagueSynthesis/SynthesisSoulstealerGuardian4__"], ["Synthesis_MapGuardian4"]));
 
         Register(Guard("guardian:frag_neglect", "Осколок Забвения", "Fragment of Neglect", "Мини-босс нитей памяти", "Memory Thread Miniboss", true, ["Metadata/Monsters/AtlasMemory/FragmentOfIgnorance/FragmentOfIgnorance__", "Metadata/Monsters/AtlasMemory/FragmentOfIgnorance/FragmentOfIgnorance__STANDALONE"], ["MapWorldsCourtyardOfWasting"]));
         Register(Guard("guardian:frag_fear", "Осколок Страха", "Fragment of Fear", "Мини-босс нитей памяти", "Memory Thread Miniboss", true, ["Metadata/Monsters/AtlasMemory/FragmentOfAnger", "Metadata/Monsters/AtlasMemory/FragmentOfAngerSTANDALONE"], ["MapWorldsChambersOfImpurity"]));
@@ -302,81 +302,81 @@ public sealed class DifficultyBossCatalog
         BossCatalogEntry League(string key, string ru, string en, string subRu, string subEn, bool multi, string[] vids, string[] areas) =>
             new(key, "league", ru, en, subRu, subEn, false, multi, vids, areas);
 
-        Register(League("league:catarina", "Катарина, Повелительница нежити", "Catarina, Master of Undeath", "Предательство (Синдикат) · обе фазы арены", "Betrayal Mastermind · both arena phases", true,
+        Register(League("league:catarina", "Катарина, Повелительница нежити", "Catarina, Master of Undeath", "Betrayal (Jun) · обе фазы арены", "Betrayal Mastermind · both arena phases", true,
             ["Metadata/Monsters/LeagueBetrayal/BetrayalCatarina1", "Metadata/Monsters/LeagueBetrayal/BetrayalCatarina2"], ["BetrayalMastermindFight"]));
-        Register(League("league:king_in_mists", "Король в туманах", "The King in the Mists", "Диколесье · гуманоидная и древесная фазы", "Crux of Nothingness · humanoid & treant phases", true,
+        Register(League("league:king_in_mists", "Король в туманах", "The King in the Mists", "Viridian Wildwood · гуманоидная и древесная фазы", "Crux of Nothingness · humanoid & treant phases", true,
             ["Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/VoodooKingBoss", "Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/VoodooKingBoss2", "Metadata/Monsters/LeagueAzmeri/VoodooKingBoss/VoodooKingBoss3"], ["AzmeriLeagueBoss"]));
-        Register(League("league:lycia", "Лиция, Вестница Бича", "Lycia, Herald of the Scourge", "Святилище (Sanctum) · 1-я и истинная 2-я фаза", "Sanctum · Floor 4 & Beyond true form", true,
+        Register(League("league:lycia", "Лиция, Вестница Бича", "Lycia, Herald of the Scourge", "Sanctum · 1-я и истинная 2-я фаза", "Sanctum · Floor 4 & Beyond true form", true,
             ["Metadata/Monsters/LeagueSanctum/Boss/LyciaBoss", "Metadata/Monsters/LeagueSanctum/Boss/Lycia2Boss"], ["SanctumLycia2"]));
-        Register(League("league:trialmaster", "Мастер испытаний", "The Trialmaster", "Ультиматум · все фазы", "Ultimatum · all phases", true,
+        Register(League("league:trialmaster", "Мастер испытаний", "The Trialmaster", "Ultimatum · все фазы", "Ultimatum · all phases", true,
             ["Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBoss", "Metadata/Monsters/LeagueUltimatum/TrialMaster/TrialMasterBossStandalone"], ["MapWorldsUltimatumBossArena", "UltimatumArenaEndgame"]));
-        Register(League("league:oshabi", "Ошаби, Аватара рощи", "Oshabi, Avatar of the Grove", "Жатва · 4 стадии рощи", "Harvest · 4 grove stages", true,
+        Register(League("league:oshabi", "Ошаби, Аватара рощи", "Oshabi, Avatar of the Grove", "Harvest · 4 стадии рощи", "Harvest · 4 grove stages", true,
             ["Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss"], ["HarvestLeagueBoss"]));
-        Register(League("league:aul", "Аул, Кристальный король", "Aul, the Crystal King", "Спуск (Delve) · Прото-ваал босс", "Delve · Primeval Ruins boss", false,
+        Register(League("league:aul", "Аул, Кристальный король", "Aul, the Crystal King", "Delve (Niko) · прото-ваал босс", "Delve · Primeval Ruins boss", false,
             ["Metadata/Monsters/LeagueDelve/ProtoVaalCityBoss"], ["DelveBossProtoVaal"]));
-        Register(League("league:kurgal", "Кургал, Чёрнокровный", "Kurgal, the Blackblooded", "Спуск (Delve) · Лич Бездны", "Delve · Abyssal City boss", false,
+        Register(League("league:kurgal", "Кургал, Чёрнокровный", "Kurgal, the Blackblooded", "Delve (Niko) · лич Бездны", "Delve · Abyssal City boss", false,
             ["Metadata/Monsters/ReligiousTemplar/AbyssLichBoss3"], ["DelveBossLich"]));
-        Register(League("league:ahuatotli", "Ахуатотли, Слепец", "Ahuatotli, the Blind", "Спуск (Delve) · Город ваал", "Delve · Vaal Outpost boss", false,
+        Register(League("league:ahuatotli", "Ахуатотли, Слепец", "Ahuatotli, the Blind", "Delve (Niko) · город ваал", "Delve · Vaal Outpost boss", false,
             ["Metadata/Monsters/LeagueDelve/VaalCityBoss"], ["DelveBossVaal"]));
-        Register(League("league:olroth", "Олрот, Источник Падения", "Olroth, Origin of the Fall", "Экспедиция · фазы бессмертия", "Expedition · Knights of the Sun boss", true,
+        Register(League("league:olroth", "Олрот, Источник Падения", "Olroth, Origin of the Fall", "Expedition · фазы бессмертия", "Expedition · Knights of the Sun boss", true,
             ["Metadata/Monsters/LeagueExpedition/Olroth/Olroth"], ["ExpeditionArenaOlroth"]));
-        Register(League("league:uhtred", "Утред, Желанный", "Uhtred, Covetous Traitor", "Экспедиция · зеркальные фазы", "Expedition · Order of the Chalice boss", true,
+        Register(League("league:uhtred", "Утред, Желанный", "Uhtred, Covetous Traitor", "Expedition · зеркальные фазы", "Expedition · Order of the Chalice boss", true,
             ["Metadata/Monsters/LeagueExpedition/ApparitionBoss/ApparitionExpedition"], ["ExpeditionArenaUhtred"]));
-        Register(League("league:vorana", "Ворана, Чёрная Коса", "Vorana, Last to Fall", "Экспедиция · Чёрная Коса", "Expedition · Black Scythe boss", false,
+        Register(League("league:vorana", "Ворана, Чёрная Коса", "Vorana, Last to Fall", "Expedition · Чёрная Коса", "Expedition · Black Scythe boss", false,
             ["Metadata/Monsters/LeagueExpedition/ReaperBoss/ReaperBoss_"], []));
-        Register(League("league:medved", "Медвед, Разрушитель друидов", "Medved, Feller of Heroes", "Экспедиция · Друиды Разбитого круга", "Expedition · Druids of the Broken Circle boss", true,
+        Register(League("league:medved", "Медвед, Разрушитель друидов", "Medved, Feller of Heroes", "Expedition · Друиды Разбитого круга", "Expedition · Druids of the Broken Circle boss", true,
             ["Metadata/Monsters/LeagueExpedition/Medved/MedvedBoss"], []));
-        Register(League("league:vruun", "Вруун, Маршал Ксешта", "Vruun, Marshal of Xesht", "Разлом 3.29 · полевой босс Разлома", "Breach 3.29 · Wild Breach boss", false,
+        Register(League("league:vruun", "Вруун, Маршал Ксешта", "Vruun, Marshal of Xesht", "Breach 3.29 · полевой босс", "Breach 3.29 · Wild Breach boss", false,
             ["Metadata/Monsters/Breach/WildBreachBoss"], []));
-        Register(League("league:breach_tul", "То, что было Тулом", "It That Was Tul", "Улей Разлома (Hive Colony)", "Breach Hive Colony · Dual Boss", false,
+        Register(League("league:breach_tul", "То, что было Тулом", "It That Was Tul", "Улей Breach (Hive Colony)", "Breach Hive Colony · Dual Boss", false,
             ["Metadata/Monsters/BreachBossFallenKnight/FallenKnight"], ["ChayulaLeagueTowerBoss"]));
-        Register(League("league:breach_esh", "То, что было Эш", "It That Was Esh", "Улей Разлома (Hive Colony)", "Breach Hive Colony · Dual Boss", false,
+        Register(League("league:breach_esh", "То, что было Эш", "It That Was Esh", "Улей Breach (Hive Colony)", "Breach Hive Colony · Dual Boss", false,
             ["Metadata/Monsters/BreachBossHandMage/HandMage"], ["ChayulaLeagueTowerBoss"]));
-        Register(League("league:ulaman", "Уламан, Владыка колодца", "Ulaman, Sovereign of the Well", "Бездна · Глубины Бездны", "Abyssal Depths · Lich", false,
+        Register(League("league:ulaman", "Уламан, Владыка колодца", "Ulaman, Sovereign of the Well", "Abyss · Глубины Бездны", "Abyssal Depths · Lich", false,
             ["Metadata/Monsters/ReligiousTemplar/AbyssLichBoss1"], ["AbyssLeagueBoss"]));
-        Register(League("league:amanamu", "Аманаму, Хозяин ямы", "Amanamu, Liege of the Lightless", "Бездна · Глубины Бездны", "Abyssal Depths · Lich", false,
+        Register(League("league:amanamu", "Аманаму, Хозяин ямы", "Amanamu, Liege of the Lightless", "Abyss · Глубины Бездны", "Abyssal Depths · Lich", false,
             ["Metadata/Monsters/ReligiousTemplar/AbyssLichBoss2"], ["AbyssLeagueBoss2"]));
-        Register(League("league:zorath", "Зорат, Собранная мерзость", "Zorath, Vile Assembled", "Бездна · Босс Глубин", "Abyss · Pinnacle Lich", false,
+        Register(League("league:zorath", "Зорат, Собранная мерзость", "Zorath, Vile Assembled", "Abyss · Босс Глубин", "Abyss · Pinnacle Lich", false,
             ["Metadata/Monsters/AbyssTwoLeague/AbyssPinnacleBoss"], ["AbyssLeagueBoss3"]));
-        Register(League("league:aukuna", "Аукуна, Чёрная Секира", "Aukuna, the Black Sekhema", "Легион · верховая и пешая фазы", "Legion Maraketh General · mounted & dismounted", true,
+        Register(League("league:aukuna", "Аукуна, Чёрная Секира", "Aukuna, the Black Sekhema", "Legion · верховая и пешая фазы", "Legion Maraketh General · mounted & dismounted", true,
             ["Metadata/Monsters/LegionLeague/LegionMarakethGeneral", "Metadata/Monsters/LegionLeague/LegionMarakethGeneralDismounted"], []));
-        Register(League("league:hyrri", "Хайрри Нгамаку", "Hyrri Ngamaku", "Легион · Генерал каруи", "Legion Karui General", true,
+        Register(League("league:hyrri", "Хайрри Нгамаку", "Hyrri Ngamaku", "Legion · Генерал каруи", "Legion Karui General", true,
             ["Metadata/Monsters/LegionLeague/LegionKaruiGeneralFish", "Metadata/Monsters/LegionLeague/LegionKaruiGeneral"], []));
-        Register(League("league:lioneye", "Генерал Марцей Львиный Глаз", "General Marceus Lioneye", "Легион · Генерал Вечных", "Legion Eternal Empire General", false,
+        Register(League("league:lioneye", "Генерал Марцей Львиный Глаз", "General Marceus Lioneye", "Legion · Генерал Вечных", "Legion Eternal Empire General", false,
             ["Metadata/Monsters/LegionLeague/LegionEternalEmpireGeneral"], []));
-        Register(League("league:vox", "Кардинал Санктус Вокс", "Cardinal Sanctus Vox", "Легион · Генерал жрецов", "Legion Templar General", false,
+        Register(League("league:vox", "Кардинал Санктус Вокс", "Cardinal Sanctus Vox", "Legion · Генерал жрецов", "Legion Templar General", false,
             ["Metadata/Monsters/LegionLeague/LegionTemplarGeneral"], []));
-        Register(League("league:napuatzi", "Гадюка Напуатзи", "Viper Napuatzi", "Легион · Генерал ваал", "Legion Vaal General", false,
+        Register(League("league:napuatzi", "Гадюка Напуатзи", "Viper Napuatzi", "Legion · Генерал ваал", "Legion Vaal General", false,
             ["Metadata/Monsters/LegionLeague/LegionVaalGeneral"], []));
-        Register(League("league:kosis", "Косис, Откровение", "Kosis, The Revelation", "Делириум · Зеркало и Симулякр", "Delirium · Mirror & Simulacrum", false,
+        Register(League("league:kosis", "Косис, Откровение", "Kosis, The Revelation", "Delirium · Зеркало и Симулякр", "Delirium · Mirror & Simulacrum", false,
             ["Metadata/Monsters/LeagueAffliction/AfflictionDemonBossFinal", "Metadata/Monsters/LeagueAffliction/AfflictionDemonBossFinalWild"], []));
-        Register(League("league:omniphobia", "Омнифобия, Страх перед страхом", "Omniphobia, Fear Manifest", "Делириум · Зеркало и Симулякр", "Delirium · Mirror & Simulacrum", false,
+        Register(League("league:omniphobia", "Омнифобия, Страх перед страхом", "Omniphobia, Fear Manifest", "Delirium · Зеркало и Симулякр", "Delirium · Mirror & Simulacrum", false,
             ["Metadata/Monsters/LeagueAffliction/AfflictionDemonBossPhysical", "Metadata/Monsters/LeagueAffliction/AfflictionDemonBossPhysicalWild"], []));
-        Register(League("league:farrul", "Фаррул, Первая с равнин", "Farrul, First of the Plains", "Бестиарий · Зверь-дух", "Bestiary Spirit Beast", false,
+        Register(League("league:farrul", "Фаррул, Первая с равнин", "Farrul, First of the Plains", "Bestiary (Einhar) · зверь-дух", "Bestiary Spirit Beast", false,
             ["Metadata/Monsters/LeagueBestiary/TigerBestiarySpiritBoss", "Metadata/Monsters/LeagueBestiary/TigerBestiarySpiritBossMenagerie"], ["BestiaryLeague_TigerBoss"]));
-        Register(League("league:craiceann", "Крейсен, Первый из глубин", "Craiceann, First of the Deep", "Бестиарий · Зверь-дух", "Bestiary Spirit Beast", true,
+        Register(League("league:craiceann", "Крейсен, Первый из глубин", "Craiceann, First of the Deep", "Bestiary (Einhar) · зверь-дух", "Bestiary Spirit Beast", true,
             ["Metadata/Monsters/LeagueBestiary/NessaCrabBestiarySpiritBoss", "Metadata/Monsters/LeagueBestiary/NessaCrabBestiarySpiritBossMenagerie"], ["BestiaryLeague_CrabBoss"]));
-        Register(League("league:fenumus", "Фенум, Первый в ночи", "Fenumus, First of the Night", "Бестиарий · Зверь-дух", "Bestiary Spirit Beast", true,
+        Register(League("league:fenumus", "Фенум, Первый в ночи", "Fenumus, First of the Night", "Bestiary (Einhar) · зверь-дух", "Bestiary Spirit Beast", true,
             ["Metadata/Monsters/LeagueBestiary/SpiderPlatedBestiarySpiritBoss", "Metadata/Monsters/LeagueBestiary/SpiderPlatedBestiarySpiritBossMine", "Metadata/Monsters/LeagueBestiary/SpiderPlatedBestiarySpiritBossMenagerie"], ["BestiaryLeague_ScorpBoss"]));
-        Register(League("league:saqawal", "Сакавал, Первый в небесах", "Saqawal, First of the Sky", "Бестиарий · Зверь-дух", "Bestiary Spirit Beast", false,
+        Register(League("league:saqawal", "Сакавал, Первый в небесах", "Saqawal, First of the Sky", "Bestiary (Einhar) · зверь-дух", "Bestiary Spirit Beast", false,
             ["Metadata/Monsters/LeagueBestiary/MarakethBirdSpiritBoss", "Metadata/Monsters/LeagueBestiary/MarakethBirdSpiritBossMenagerie"], ["BestiaryLeague_BirdBoss"]));
-        Register(League("league:black_knight", "Чёрный рыцарь", "The Black Knight", "Поселенцы Калгуура · Звёздный кратер", "Settlers · Starfall Crater", false,
+        Register(League("league:black_knight", "Чёрный рыцарь", "The Black Knight", "Settlers (Kingsmarch) · Звёздный кратер", "Settlers · Starfall Crater", false,
             ["Metadata/Monsters/LeagueKalguur/VerisiumGuardBoss/VerisiumGuardBoss"], ["SettlersBossFallenStar"]));
-        Register(League("league:valerius", "Адмирал Валерий", "Admiral Valerius", "Поселенцы Калгуура · Пиратская бухта", "Settlers · Pirate Cove", false,
+        Register(League("league:valerius", "Адмирал Валерий", "Admiral Valerius", "Settlers (Kingsmarch) · Пиратская бухта", "Settlers · Pirate Cove", false,
             ["Metadata/Monsters/LeagueKalguur/DarnawPirateRaider/PirateCoveBoss"], ["SettlersBossPirateCove"]));
-        Register(League("league:sasan", "Сасан, Повелитель разбойников", "Sasan, the Bandit Lord", "Поселенцы Калгуура · Засада", "Settlers · Bandit Ambush", false,
+        Register(League("league:sasan", "Сасан, Повелитель разбойников", "Sasan, the Bandit Lord", "Settlers (Kingsmarch) · Засада", "Settlers · Bandit Ambush", false,
             ["Metadata/Monsters/LeagueKalguur/BanditArcher/BanditArcherBoss"], ["SettlersBossAlleyway"]));
-        Register(League("league:omnitect", "Ваал-всезодчий", "The Vaal Omnitect", "Вмешательство · Храм Ацоатль", "Incursion · Temple of Atzoatl", false,
+        Register(League("league:omnitect", "Ваал-всезодчий", "The Vaal Omnitect", "Incursion (Alva) · Храм Ацоатль", "Incursion · Temple of Atzoatl", false,
             ["Metadata/Monsters/LeagueIncursion/VaalSaucerBoss"], ["Incursion_Temple1"]));
-        Register(League("league:heist_twins", "Близнецы (Вик и Винни Вокс)", "The Twins (Vic & Vinny Vox)", "Кража · двойной босс", "Heist · Dual Boss Contract", true,
+        Register(League("league:heist_twins", "Близнецы (Вик и Винни Вокс)", "The Twins (Vic & Vinny Vox)", "Heist · двойной босс", "Heist · Dual Boss Contract", true,
             ["Metadata/Monsters/LeagueHeist/Boss/VicVox", "Metadata/Monsters/LeagueHeist/Boss/VinnyVox"], ["HeistBoss_Twins"]));
-        Register(League("league:heist_unbreakable", "Несокрушимый", "The Unbreakable", "Кража · контракт босса", "Heist · Boss Contract", false,
+        Register(League("league:heist_unbreakable", "Несокрушимый", "The Unbreakable", "Heist · контракт босса", "Heist · Boss Contract", false,
             ["Metadata/Monsters/LeagueHeist/Boss/UnbreakableMk1"], ["HeistBoss_TheUnbreakable"]));
-        Register(League("league:heist_nashta", "Нашта, Узурпатор", "Nashta, The Usurper", "Кража · контракт босса", "Heist · Boss Contract", false,
+        Register(League("league:heist_nashta", "Нашта, Узурпатор", "Nashta, The Usurper", "Heist · контракт босса", "Heist · Boss Contract", false,
             ["Metadata/Monsters/LeagueHeist/Boss/Danai"], ["HeistBoss_Nashta"]));
-        Register(League("league:heist_darnaw", "Адмирал Дарнау", "Admiral Darnaw", "Кража · контракт босса", "Heist · Boss Contract", false,
+        Register(League("league:heist_darnaw", "Адмирал Дарнау", "Admiral Darnaw", "Heist · контракт босса", "Heist · Boss Contract", false,
             ["Metadata/Monsters/LeagueHeist/Boss/AdmiralDarnaw"], ["HeistBoss_AdmiralDarnaw"]));
-        Register(League("league:izaro", "Изаро (Лабиринт)", "Izaro (The Labyrinth)", "Все 3 испытания и варианты оружия", "All 3 Aspirant Trials & weapon loadouts", true,
+        Register(League("league:izaro", "Изаро (Labyrinth)", "Izaro (The Labyrinth)", "Все 3 испытания и варианты оружия", "All 3 Aspirant Trials & weapon loadouts", true,
             ["Metadata/Monsters/Labyrinth/LabyrinthBossMaul", "Metadata/Monsters/Labyrinth/LabyrinthBossOneHandAndShield", "Metadata/Monsters/Labyrinth/LabyrinthBossDualWield"], []));
 
         // ---- 4. Curated Multi-Phase & Key Act Bosses ----
@@ -566,32 +566,32 @@ public static class DifficultyLeagueDetector
 
     public static readonly LeagueMechanicMeta[] Mechanics =
     [
-        new("breach", 0, "map", "Разлом (Breach / Hive)", "Breach / Hive", "Монстры нестабильных разломов, ульев и крепостей Разлома", "Unstable Breach, Hive & Fortress monsters", false, false),
-        new("legion", 1, "map", "Легион (Legion)", "Legion", "Монолиты Легиона и Царство вечного конфликта", "Legion monoliths & Domain of Timeless Conflict", false, false),
-        new("delirium", 2, "map", "Делириум и Симулякр", "Delirium & Simulacrum", "Монстры Делириума, волны Симулякра, Делириум-карты и враги в тумане зеркала", "Delirium-spawned mobs, Simulacrum, Delirious maps & fog-touched monsters", true, true),
-        new("harvest", 3, "map", "Жатва (Harvest)", "Harvest", "Монстры Священной рощи и Ошаби", "Sacred Grove plot monsters & Oshabi", false, false),
-        new("expedition", 4, "map", "Экспедиция (Expedition)", "Expedition", "Рунические и выкопанные монстры на картах и в Журналах экспедиции", "Excavated & Runic monsters on maps and in Logbooks", true, false),
-        new("essence", 5, "map", "Сущности (Essence)", "Essence", "Заточенные монстры Сущностей, их миньоны и босс Crystal Resonance", "Imprisoned Essence rares, released minis & Crystal Resonance boss", true, false),
-        new("blight", 6, "map", "Скверна (Blight)", "Blight", "Монстры линий Скверны и Заражённые карты", "Blight lane monsters & Blighted / Ravaged maps", false, false),
-        new("abyss", 7, "map", "Бездна (Abyss)", "Abyss", "Трещины Бездны, Шпили и Глубины Бездны", "Abyss cracks, Stygian Spires & Abyssal Depths", false, false),
-        new("ultimatum", 8, "map", "Ультиматум (Ultimatum)", "Ultimatum", "Волны Ультиматума, Начертанные Ультиматумы и Мастер испытаний", "Ultimatum trial waves, Inscribed Ultimatums & Trialmaster", true, false),
-        new("strongbox", 9, "map", "Ларцы (Strongboxes)", "Strongboxes (Ambush)", "Охранники ларцов, волны засады и ожившее оружие ларцов", "Strongbox guard waves & animated weapons", true, false),
-        new("rogue_exile", 10, "map", "Бродячие изгнанники", "Rogue Exiles (Anarchy)", "Дикие и ларцовые бродячие изгнанники (включая гигантов и Фаридун)", "Wild & strongbox Rogue Exiles (incl. Giants & Faridun)", false, false),
-        new("beyond", 11, "map", "Потусторонние (Beyond)", "Beyond", "Демоны Потустороннего мира (без ложных срабатываний на обычных картах)", "Beyond demons (excluding normal map & Crimson Iron lookalikes)", false, false),
-        new("harbinger", 12, "map", "Предвестники (Harbinger)", "Harbinger", "Предвестники, их призванные паки, обелиски и Плацдарм", "Harbingers, summoned waves, obelisks & Beachhead", true, false),
-        new("torment", 13, "map", "Мучительные духи и одержимые", "Tormented Spirits & Possessed", "Мучительные духи, затронутые и одержимые ими монстры", "Tormented Spirits plus Touched and Possessed monsters", true, true),
-        new("bestiary", 14, "map", "Бестиарий (Bestiary)", "Bestiary (Einhar)", "Красные и жёлтые звери Эйнара, их миньоны, Зверинец и боссы-духи", "Red & Yellow Beasts, beast wave minions, Menagerie & Spirit Beasts", true, false),
-        new("incursion", 15, "map", "Вмешательство (Incursion)", "Incursion (Alva)", "Комнаты Альвы в прошлом и Храм Ацоатль", "Alva past rooms & Temple of Atzoatl", false, false),
-        new("betrayal", 16, "map", "Предательство (Betrayal)", "Betrayal (Syndicate)", "Члены Бессмертного Синдиката, охрана, убежища и Катарина", "Immortal Syndicate members, guards, Safehouses & Catarina", false, false),
-        new("settlers", 17, "map", "Поселенцы — руды и боссы", "Settlers Ores & Bosses", "Охрана рудных жил (Багровое железо, Орихалк, Янтарь, Веризий), Висмут-бафф и боссы", "Crimson Iron, Orichalcum, Amber, Verisium guards, Bismuth buff & bosses", false, true),
-        new("wildwood", 18, "map", "Диколесье и огоньки", "Wildwood & Wisps", "Монстры Виридианского леса, Король в туманах и усиленные огоньками враги", "Viridian Wildwood monsters, King in the Mists & Wisp-empowered mobs", false, true),
-        new("delve", 19, "endgame", "Спуск (Delve)", "Delve (Azurite Mine)", "Все монстры Азуритовой шахты и охрана сульфита на картах", "All Azurite Mine monsters & map Sulphite guards", false, false),
-        new("heist", 20, "endgame", "Кража (Heist)", "Heist", "Все контракты, чертежи, боссы Кражи и охрана тайников контрабандиста", "Contracts, Blueprints, Heist bosses & Smuggler's Cache guards", true, false),
-        new("sanctum", 21, "endgame", "Святилище (Sanctum)", "Forbidden Sanctum", "Все этажи, мини-боссы и Лиция в Запретном святилище", "All Forbidden Sanctum floors, minibosses & Lycia", false, false),
-        new("deepwater", 22, "endgame", "Глубоководье (3.29)", "Deepwater (3.29)", "Все враги встреч и плаваний Глубоководья", "All Deepwater encounter & voyage enemies", false, false),
-        new("mercenary", 23, "endgame", "Наёмники (Mercenaries)", "Mercenaries", "Враждебные наёмники (союзные спутники игрока не затрагиваются)", "Hostile Mercenaries (player companions excluded)", false, false),
-        new("synthesis", 24, "endgame", "Синтез (Synthesis)", "Synthesis", "Далёкие воспоминания и Кора (Венарий)", "Distant Memories & Cortex (Venarius)", false, false),
-        new("vaal_side", 25, "endgame", "Побочные зоны Ваал", "Vaal Side Areas", "Все монстры побочных зон Ваал", "All Vaal Side Area monsters", false, false),
+        new("breach", 0, "map", "Breach", "Breach / Hive", "Монстры нестабильных разломов, ульев и крепостей Breach", "Unstable Breach, Hive & Fortress monsters", false, false),
+        new("legion", 1, "map", "Legion", "Legion", "Монолиты Legion и Царство вечного конфликта", "Legion monoliths & Domain of Timeless Conflict", false, false),
+        new("delirium", 2, "map", "Delirium", "Delirium & Simulacrum", "Монстры Delirium, волны Симулякра, карты под туманом и враги у зеркала", "Delirium-spawned mobs, Simulacrum, Delirious maps & fog-touched monsters", true, true),
+        new("harvest", 3, "map", "Harvest", "Harvest", "Монстры Священной рощи и Ошаби", "Sacred Grove plot monsters & Oshabi", false, false),
+        new("expedition", 4, "map", "Expedition", "Expedition", "Рунические и выкопанные монстры на картах и в журналах экспедиции", "Excavated & Runic monsters on maps and in Logbooks", true, false),
+        new("essence", 5, "map", "Essence", "Essence", "Заточенные монстры Essence, их миньоны и босс Crystal Resonance", "Imprisoned Essence rares, released minis & Crystal Resonance boss", true, false),
+        new("blight", 6, "map", "Blight", "Blight", "Монстры линий Blight и заражённые карты", "Blight lane monsters & Blighted / Ravaged maps", false, false),
+        new("abyss", 7, "map", "Abyss", "Abyss", "Трещины Abyss, стигийские шпили и Глубины Бездны", "Abyss cracks, Stygian Spires & Abyssal Depths", false, false),
+        new("ultimatum", 8, "map", "Ultimatum", "Ultimatum", "Волны Ultimatum, начертанные ультиматумы и Мастер испытаний", "Ultimatum trial waves, Inscribed Ultimatums & Trialmaster", true, false),
+        new("strongbox", 9, "map", "Strongboxes", "Strongboxes (Ambush)", "Охранники ларцов, волны засады и ожившее оружие", "Strongbox guard waves & animated weapons", true, false),
+        new("rogue_exile", 10, "map", "Rogue Exiles", "Rogue Exiles (Anarchy)", "Дикие и ларцовые изгнанники (включая гигантов и Фаридун)", "Wild & strongbox Rogue Exiles (incl. Giants & Faridun)", false, false),
+        new("beyond", 11, "map", "Beyond", "Beyond", "Демоны Beyond (без ложных срабатываний на обычных картах)", "Beyond demons (excluding normal map & Crimson Iron lookalikes)", false, false),
+        new("harbinger", 12, "map", "Harbinger", "Harbinger", "Предвестники, их призванные группы, обелиски и Плацдарм", "Harbingers, summoned waves, obelisks & Beachhead", true, false),
+        new("torment", 13, "map", "Torment", "Tormented Spirits & Possessed", "Терзаемые духи, затронутые и одержимые ими монстры", "Tormented Spirits plus Touched and Possessed monsters", true, true),
+        new("bestiary", 14, "map", "Bestiary (Einhar)", "Bestiary (Einhar)", "Красные и жёлтые звери Эйнара, их миньоны, Зверинец и боссы-духи", "Red & Yellow Beasts, beast wave minions, Menagerie & Spirit Beasts", true, false),
+        new("incursion", 15, "map", "Incursion (Alva)", "Incursion (Alva)", "Комнаты Альвы в прошлом и Храм Ацоатль", "Alva past rooms & Temple of Atzoatl", false, false),
+        new("betrayal", 16, "map", "Betrayal (Jun)", "Betrayal (Syndicate)", "Члены Бессмертного Синдиката, охрана, убежища и Катарина", "Immortal Syndicate members, guards, Safehouses & Catarina", false, false),
+        new("settlers", 17, "map", "Settlers (Kingsmarch)", "Settlers Ores & Bosses", "Охрана рудных жил (багровое железо, орихалк, янтарь, веризий), усиление висмута и боссы", "Crimson Iron, Orichalcum, Amber, Verisium guards, Bismuth buff & bosses", false, true),
+        new("wildwood", 18, "map", "Viridian Wildwood", "Wildwood & Wisps", "Монстры леса, Король в туманах и усиленные огоньками враги", "Viridian Wildwood monsters, King in the Mists & Wisp-empowered mobs", false, true),
+        new("delve", 19, "endgame", "Delve (Niko)", "Delve (Azurite Mine)", "Все монстры Азуритовой шахты и охрана сульфита на картах", "All Azurite Mine monsters & map Sulphite guards", false, false),
+        new("heist", 20, "endgame", "Heist", "Heist", "Все контракты, чертежи, боссы Heist и охрана тайников контрабандиста", "Contracts, Blueprints, Heist bosses & Smuggler's Cache guards", true, false),
+        new("sanctum", 21, "endgame", "Sanctum", "Forbidden Sanctum", "Все этажи, мини-боссы и Лиция в Запретном святилище", "All Forbidden Sanctum floors, minibosses & Lycia", false, false),
+        new("deepwater", 22, "endgame", "Curse of the Allflame (3.29)", "Deepwater (3.29)", "Все враги встреч и плаваний", "All Deepwater encounter & voyage enemies", false, false),
+        new("mercenary", 23, "endgame", "Mercenaries", "Mercenaries", "Враждебные наёмники (союзные спутники игрока не затрагиваются)", "Hostile Mercenaries (player companions excluded)", false, false),
+        new("synthesis", 24, "endgame", "Synthesis", "Synthesis", "Далёкие воспоминания и Кора (Венарий)", "Distant Memories & Cortex (Venarius)", false, false),
+        new("vaal_side", 25, "endgame", "Vaal Side Areas", "Vaal Side Areas", "Все монстры побочных зон Ваал", "All Vaal Side Area monsters", false, false),
     ];
 
     public static readonly Dictionary<string, LeagueMechanicMeta> ByKey =

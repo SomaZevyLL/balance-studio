@@ -33,7 +33,8 @@ public sealed partial class WebEditorServer
         }
     }
 
-    Task FilterApi(HttpListenerContext ctx) => ServeFilter(ctx, FilterRows, SimulateFilter);
+    Task FilterApi(StudioHttpContext ctx, bool allowLocalExport = false) =>
+        ServeFilter(ctx, FilterRows, SimulateFilter, allowLocalExport);
 
     // Preserve stock ordering and omissions. Identical rows cost only an index.
     internal static object[] StockRefs(List<FilterRow> rows, List<FilterRow> stock)
@@ -63,7 +64,10 @@ public sealed partial class WebEditorServer
                 Ok = true,
                 Version, Config = cfg, Rows = prepared, ShiftCount = prepared.Count(r => r.TierShifted), StockRefs = StockRefs(prepared, stock),
                 FilterStyle.Themes, FilterStyle.Colors, FilterStyle.Shapes,
-                Palettes = Enumerable.Range(0, 6).Select(FilterStyle.Palette), Fields = LootFilterEngine.Fields.Split()
+                Palettes = Enumerable.Range(0, LootFilterStyles.ThemeCount).Select(FilterStyle.Palette),
+                CategoryPalettes = Enumerable.Range(0, LootFilterStyles.ThemeCount).Select(LootFilterStyles.CategoryPalettes),
+                ClassMap = LootFilterCatalog.ClassMap(),
+                Fields = LootFilterEngine.Fields.Split()
             }, JsonOptions);
         }
     }
@@ -89,18 +93,51 @@ public sealed partial class WebEditorServer
         finally { _simulationGate.Release(); }
     }
 
-    internal static async Task ServeFilter(HttpListenerContext ctx,Func<List<FilterRow>> catalog,
-        Func<FilterRequest,Task<List<FilterDrop>>> simulate)
+    static readonly System.Text.RegularExpressions.Regex SafeExportNameRegex =
+        new(@"\A[\w .-]{1,64}\.filter\z", System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    static readonly HashSet<string> ReservedDeviceNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        var request=ctx.Request;
-        string op=request.Url!.AbsolutePath["/api/filter/".Length..];
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    internal static bool IsSafeExportFileName(string? fileName)
+    {
+        if (string.IsNullOrEmpty(fileName) || fileName != fileName.Trim()) return false;
+        if (!SafeExportNameRegex.IsMatch(fileName)) return false;
+        if (fileName.Contains("..", StringComparison.Ordinal)
+            || fileName.Contains('/') || fileName.Contains('\\') || fileName.Contains(':')) return false;
+        if (Path.GetFileName(fileName) != fileName) return false;
+        string stem = Path.GetFileNameWithoutExtension(fileName);
+        if (string.IsNullOrWhiteSpace(stem) || ReservedDeviceNames.Contains(stem)) return false;
+        return !fileName.Any(char.IsControl);
+    }
+
+    internal static string PoEFilterDirectory() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games", "Path of Exile");
+
+    sealed record FilterExportRequest(LootFilterConfig? Config = null, string FileName = "");
+
+    internal static async Task ServeFilter(StudioHttpContext ctx, Func<List<FilterRow>> catalog,
+        Func<FilterRequest, Task<List<FilterDrop>>> simulate, bool allowLocalExport = false)
+    {
+        var request = ctx.Request;
+        string op = request.Url!.AbsolutePath["/api/filter/".Length..];
         bool get = op is "catalog" or "version";
-        bool read=get || op is "generate" or "simulate" or "patch" or "evaluate";
-        if (!read || (get ? request.HttpMethod!="GET" :
-            request.HttpMethod!="POST" || request.ContentType?.Split(';')[0]!="application/json") ||
-            request.ContentLength64 is <0 or >8388608 && request.HttpMethod=="POST")
+        bool export = op == "export-local";
+        if (export && !allowLocalExport)
         {
-            await WriteJsonAsync(ctx,403,new {Code="filter_forbidden"});
+            await WriteJsonAsync(ctx, 403, new { Ok = false, Code = "filter_forbidden" });
+            return;
+        }
+        bool read = get || export || op is "generate" or "simulate" or "patch" or "evaluate";
+        if (!read || (get ? request.HttpMethod != "GET" :
+            request.HttpMethod != "POST" || request.ContentType?.Split(';')[0] != "application/json") ||
+            request.ContentLength64 is < 0 or > 8388608 && request.HttpMethod == "POST")
+        {
+            await WriteJsonAsync(ctx, 403, new { Code = "filter_forbidden" });
             return;
         }
         try
@@ -123,6 +160,34 @@ public sealed partial class WebEditorServer
                     return;
                 }
                 await WriteResponseAsync(ctx, 200, "application/json; charset=utf-8", responseData.Json);
+                return;
+            }
+            if (export)
+            {
+                var expReq = await ReadJsonAsync<FilterExportRequest>(ctx) ?? throw new InvalidDataException();
+                string fileName = (expReq.FileName ?? "").Trim();
+                if (!IsSafeExportFileName(fileName))
+                {
+                    await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "filter_bad_filename" });
+                    return;
+                }
+                string dir = Path.GetFullPath(PoEFilterDirectory());
+                string prefix = dir.EndsWith(Path.DirectorySeparatorChar) ? dir : dir + Path.DirectorySeparatorChar;
+                string fullPath = Path.GetFullPath(Path.Combine(dir, fileName));
+                if (!fullPath.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "filter_bad_filename" });
+                    return;
+                }
+                var expCfg = expReq.Config ?? new();
+                var expEngine = new LootFilterEngine(expCfg, LootFilterCatalog.Prepare(catalog(), expCfg));
+                string filterText = expEngine.Generate();
+                LootFilterEngine.Validate(filterText);
+                Directory.CreateDirectory(dir);
+                string tmp = fullPath + ".tmp";
+                File.WriteAllText(tmp, filterText, new System.Text.UTF8Encoding(false));
+                File.Move(tmp, fullPath, overwrite: true);
+                await WriteJsonAsync(ctx, 200, new { Ok = true, FileName = fileName, Path = fullPath });
                 return;
             }
             var req=await ReadJsonAsync<FilterRequest>(ctx) ?? throw new InvalidDataException();

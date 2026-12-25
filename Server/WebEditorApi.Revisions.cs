@@ -107,7 +107,7 @@ public sealed partial class WebEditorServer
             await _campaignEngine.RefreshOnlinePlayersAsync(progression: true).ConfigureAwait(false);
     }
 
-    async Task<bool> TryHandleRevisionsApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleRevisionsApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/revisions")
         {
@@ -148,7 +148,7 @@ public sealed partial class WebEditorServer
             bool rebind = prevExternal != curAcc.ListenExternal
                 || prevPortalEnabled != curAcc.PortalPortEnabled
                 || prevPortalPort != curAcc.PortalPort;
-            if (rebind && _listener is not null)
+            if (rebind && IsAdminListening)
                 ApplyListenerMode(curAcc.ListenExternal, curAcc.PortalPortEnabled, curAcc.PortalPort, keepAdmin: true);
 
             await WriteJsonAsync(ctx, 200, new

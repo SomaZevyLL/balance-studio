@@ -11,12 +11,12 @@ let leaguesStatSearchResults = [];
 const LEAGUES_I18N = {
   ru: {
     pageTitle: 'Лиговые механики',
-    pageSub: 'Свойства карт не действуют на босс-аренах. +N учитывает только подтверждённые встречи до случайного броска. Глобальные множители действуют везде.',
+    pageSub: 'Свойства карт действуют на обычных картах Атласа (исключая уникальные карты, босс-арены и отдельные сублокации). +N требует подтверждённой встречи. Серверные настройки действуют глобально.',
     btnSave: 'Сохранить настройки',
     btnReset: 'Вернуть исходные настройки',
     server: 'Сервер',
-    character: 'Персонаж',
-    settlers: 'Калгуур',
+    character: 'Карта (перс.)',
+    settlers: 'Settlers',
     removeStat: 'Убрать свойство',
     nonZero: 'Укажите ненулевое значение для нового свойства.',
     masterLabel: 'Включить правки лиговых механик',
@@ -28,24 +28,25 @@ const LEAGUES_I18N = {
     qCoop: 'Совместная игра ×1,5',
     qAbundance: 'Обилие механик на картах',
     qClearAll: 'Обнулить все поля',
-    subMapsCore: 'Карты и основные встречи',
+    subMapsCore: 'Карты и базовые встречи',
     subLeagues: 'Лиги на картах',
-    subEndgame: 'Спуск и Калгуур',
+    subEndgame: 'Delve и Settlers',
     subCustom: 'Свойства карт',
     filterPh: 'Поиск по лиге, параметру или ключу',
     onlyChanged: 'Только изменённые',
     activeBadge: n => `Правок: ${n}`,
     vanillaBadge: 'Базовые',
     defaultLbl: 'База',
+    vanillaBase: 'По умолч.',
     resetParam: 'Сбросить',
     endgameNoteTitle: 'Какие правила можно менять',
-    endgameNoteBody: 'Здесь доступны настройки, которые сервер читает для Спуска и Калгуура. Таймеры с фиксированной длительностью и правила Святилища в эту группу не входят.',
+    endgameNoteBody: 'Здесь доступны настройки карт и сервера для Delve и Settlers. Фиксированные таймеры и правила Sanctum в эту группу не входят.',
     customTitle: 'Дополнительные свойства карт',
     customSub: 'Найдите свойство, укажите значение и добавьте его в список. Эффект зависит от механик конкретной карты. Ноль исключает свойство при сохранении.',
     customSearchPh: 'Имя или ID свойства, например harvest или 16357',
     customValPh: 'Значение',
     customNotePh: 'Заметка (необязательно)',
-    customAdd: '+ Добавить стат',
+    customAdd: '+ Добавить свойство',
     customEmpty: 'Дополнительные свойства не выбраны.',
     customNoMatch: 'Совпадений не найдено.',
     thStat: 'Свойство и ID',
@@ -54,17 +55,17 @@ const LEAGUES_I18N = {
     toastSaved: 'Настройки лиговых механик сохранены и применены!',
     toastReset: 'Восстановлены исходные настройки лиг.',
     toastQuick: name => `Заготовка «${name}» загружена в форму. Нажмите «Сохранить настройки» для применения.`,
-    toastAdded: 'Стат добавлен в список (не забудьте сохранить).',
-    toastDup: 'Этот стат уже есть в списке — обновите его значение ниже.',
+    toastAdded: 'Свойство добавлено в список (не забудьте сохранить).',
+    toastDup: 'Это свойство уже есть в списке — обновите его значение ниже.',
     confirmReset: 'Вернуть исходные настройки лиг и отключить их изменение?',
   },
   en: {
     pageTitle: 'League Mechanics',
-    pageSub: 'Map modifiers exclude boss arenas. +N requires a confirmed encounter before random rolls. Global multipliers apply everywhere.',
+    pageSub: 'Map modifiers apply to regular Atlas maps (excluding unique maps, boss arenas, and separate subareas). +N requires a confirmed encounter. Server settings apply globally.',
     btnSave: 'Save Settings',
     btnReset: 'Restore defaults',
     server: 'Server',
-    character: 'Character',
+    character: 'Map (char)',
     settlers: 'Settlers',
     removeStat: 'Remove stat',
     nonZero: 'Enter a non-zero value for the new stat.',
@@ -77,7 +78,7 @@ const LEAGUES_I18N = {
     qCoop: 'Co-op ×1.5',
     qAbundance: 'Abundant Map Mechanics',
     qClearAll: 'Clear All Fields',
-    subMapsCore: 'Maps & Core Encounters',
+    subMapsCore: 'Maps & Core',
     subLeagues: 'Map Leagues',
     subEndgame: 'Delve & Settlers',
     subCustom: 'Custom Map Stats',
@@ -86,9 +87,10 @@ const LEAGUES_I18N = {
     activeBadge: n => `Edits: ${n}`,
     vanillaBadge: 'Default',
     defaultLbl: 'Base',
+    vanillaBase: 'Default',
     resetParam: 'Reset',
     endgameNoteTitle: 'Supported settings',
-    endgameNoteBody: 'These settings affect Delve and Settlers. Fixed phase timers and Sanctum rules are outside this group.',
+    endgameNoteBody: 'These map and server settings affect Delve and Settlers. Fixed phase timers and Sanctum rules are outside this group.',
     customTitle: 'Additional map stats',
     customSub: 'Choose a stat and add its value to the list. Effects depend on the mechanics present in each map. Saving a zero value removes that stat.',
     customSearchPh: 'Stat name or ID, e.g. harvest or 16357',
@@ -140,7 +142,7 @@ const LG_GROUP_SVG = {
   faridun: lgSvg('<path d="M5 3h14M5 21h14M7 3v4l10 10v4M17 3v4L7 17v4M8 18h8"/>'),
   deepwater: lgSvg('<path d="M3 10c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/><path d="M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0"/><circle cx="12" cy="5.5" r="1.5"/>'),
   mercenary: lgSvg('<path d="M12 3l6 4.5v5c0 4.5-2.6 7.5-6 8.5-3.4-1-6-4-6-8.5v-5z"/><path d="M9 12l2 2 4-4"/>'),
-  wisps_allflame: lgSvg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 3.5v3M17 5h3"/>'),
+  allflame_embers: lgSvg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 3.5v3M17 5h3"/>'),
   delve: lgSvg('<path d="M4 19l4-10 4 5 4-8 4 13z"/><circle cx="12" cy="6" r="1.5"/>'),
   settlers: lgSvg('<path d="M3 18h18M5 18v-6l4-3 4 3v6M13 18v-8l3-2 3 2v8"/>')
 };
@@ -305,13 +307,18 @@ function renderLeaguesSubtabCards(subtab, containerId, applyFilter) {
       }
 
       const step = p.mechanism === 'MapStat' || p.mechanism === 'PlayerStat' || Number.isInteger(p.step) ? 1 : 0.001;
+      const unitText = p.unit === 's' ? (lang === 'ru' ? 'с' : 's') : (p.unit || '');
+      const baseText = (lang === 'en' ? p.baseEn : p.baseRu)
+        || (p.defaultValue === 0 && (p.mechanism === 'MapStat' || p.mechanism === 'PlayerStat')
+          ? lt.vanillaBase
+          : `${lt.defaultLbl} ${p.defaultValue}${unitText}`);
       return `<div class="${cls}">
         <div class="lg-row-info">${label}${hint}</div>
         <div class="lg-row-ctrl">
           <input type="range" class="lg-slider" aria-label="${esc(pName)}" data-lgrange="${esc(p.key)}" min="${p.min}" max="${p.max}" step="${p.step}" value="${curVal}">
           <input type="number" class="input-sm lg-num" ${attrs} min="${p.min}" max="${p.max}" step="${step}" value="${curVal}">
-          <span class="lg-unit">${esc(p.unit || '')}</span>
-          <span class="lg-base" title="${esc(lt.defaultLbl + ' ' + p.defaultValue + (p.unit || ''))}">${esc(lt.defaultLbl)} ${p.defaultValue}${esc(p.unit || '')}</span>
+          <span class="lg-unit">${esc(unitText)}</span>
+          <span class="lg-base" title="${esc(baseText)}">${esc(baseText)}</span>
           <button type="button" class="btn sm lg-reset-btn" data-lgreset="${esc(p.key)}" title="${esc(lt.resetParam)}" aria-label="${esc(lt.resetParam + ' · ' + pName)}" ${changed ? '' : 'hidden'}>↺</button>
         </div>
       </div>`;
@@ -532,20 +539,26 @@ function applyLeaguesQuickTemplate(kind) {
   } else if (kind === 'abundance') {
     leaguesDraft.values = {
       global_league_add_chance: 35,
+      sb_chance: 60,
       sb_extra: 3,
+      shrine_chance: 50,
       shrine_extra: 2,
+      exile_chance: 100,
       exile_extra: 2,
+      torment_chance: 45,
       torment_extra: 2,
-      harvest_chance: 100,
-      breach_chance: 100,
+      harvest_chance_flat: 40,
+      breach_chance_flat: 40,
       exp_chance: 40,
       legion_chance: 40,
       blight_chance: 40,
       abyss_chance: 40,
       deli_chance: 40,
       ritual_chance: 40,
+      essence_chance: 60,
       essence_extra_monoliths: 2,
       beyond_chance: 50,
+      harb_force: 1,
       harb_extra: 2,
       heist_cache_chance: 40,
       settlers_ore_chance: 50,

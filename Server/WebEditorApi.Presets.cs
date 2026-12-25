@@ -5,7 +5,7 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandlePresetsApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandlePresetsApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/profiles")
         {

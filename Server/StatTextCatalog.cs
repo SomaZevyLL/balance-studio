@@ -93,6 +93,7 @@ public static class StatTextCatalog
         ["active_skill_damage_+%_final"] = new("Множитель урона умения", "More skill damage", true),
         ["attack_and_cast_speed_+%"] = new("Скорость атаки и сотворения чар", "Attack and cast speed", true),
         ["active_skill_base_area_of_effect_radius"] = new("Базовый радиус области действия", "Base area of effect radius", false, 10, " м", " m"),
+        ["active_skill_base_radius_+"] = new("Доп. базовый радиус области действия", "Additional base area of effect radius", false, 10, " м", " m"),
         ["base_skill_area_of_effect_+%"] = new("Область действия умений", "Area of effect", true),
         ["skill_area_of_effect_+%"] = new("Область действия", "Area of effect", true),
         ["base_skill_effect_duration"] = new("Базовая длительность эффекта", "Base skill duration", false, 1000, " с", " s", false, false),
@@ -521,6 +522,82 @@ public static class StatTextCatalog
         if (statId.EndsWith("_+", StringComparison.Ordinal))
             return (value >= 0 ? "+" : "") + value.ToString(CultureInfo.InvariantCulture);
         return value.ToString(CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Formats a fractional stat value (used for per-1% gem quality bonuses like "+0.5%" or "+0.05 m").</summary>
+    public static string FormatDoubleValue(string statId, double value, bool ru)
+    {
+        if (!double.IsFinite(value)) value = 0;
+        if (TryGetCurated(statId, out var c))
+        {
+            double scaled = c.Divisor > 1 ? value / c.Divisor : value;
+            string sign = c.Signed && scaled > 0 ? "+" : "";
+            string num = Math.Abs(scaled - Math.Round(scaled)) < 0.0005
+                ? ((long)Math.Round(scaled)).ToString(CultureInfo.InvariantCulture)
+                : scaled.ToString("0.###", CultureInfo.InvariantCulture);
+            string pct = c.Percent ? "%" : "";
+            string unit = ru ? c.UnitRu : c.UnitEn;
+            return sign + num + pct + unit;
+        }
+        string fmt = Math.Abs(value - Math.Round(value)) < 0.0005
+            ? ((long)Math.Round(value)).ToString(CultureInfo.InvariantCulture)
+            : value.ToString("0.###", CultureInfo.InvariantCulture);
+        if (statId.EndsWith("_ms", StringComparison.Ordinal))
+            return fmt + (ru ? " мс" : " ms");
+        if (statId.Contains("permyriad", StringComparison.Ordinal))
+        {
+            double d = value / 100.0;
+            string s = d > 0 ? "+" : "";
+            return s + (Math.Abs(d - Math.Round(d)) < 0.0005
+                ? ((long)Math.Round(d)).ToString(CultureInfo.InvariantCulture)
+                : d.ToString("0.###", CultureInfo.InvariantCulture)) + "%";
+        }
+        if (statId.EndsWith("_+%_final", StringComparison.Ordinal) || statId.EndsWith("_+%", StringComparison.Ordinal) || statId.EndsWith("_-%", StringComparison.Ordinal))
+            return (value > 0 ? "+" : "") + fmt + "%";
+        if (statId.EndsWith("_%", StringComparison.Ordinal))
+            return fmt + "%";
+        if (statId.EndsWith("_+", StringComparison.Ordinal))
+            return (value > 0 ? "+" : "") + fmt;
+        return fmt;
+    }
+
+    /// <summary>Returns formatting metadata for client-side live quality preview formatting.</summary>
+    public static (bool Percent, int Divisor, string UnitRu, string UnitEn, bool Signed) ValueFormatMeta(string statId)
+    {
+        if (TryGetCurated(statId, out var c))
+            return (c.Percent, c.Divisor, c.UnitRu, c.UnitEn, c.Signed);
+        if (statId.EndsWith("_ms", StringComparison.Ordinal))
+            return (false, 1, " мс", " ms", false);
+        if (statId.Contains("permyriad", StringComparison.Ordinal))
+            return (true, 100, "", "", true);
+        if (statId.EndsWith("_+%_final", StringComparison.Ordinal) || statId.EndsWith("_+%", StringComparison.Ordinal) || statId.EndsWith("_-%", StringComparison.Ordinal))
+            return (true, 1, "", "", true);
+        if (statId.EndsWith("_%", StringComparison.Ordinal))
+            return (true, 1, "", "", false);
+        if (statId.EndsWith("_+", StringComparison.Ordinal))
+            return (false, 1, "", "", true);
+        return (false, 1, "", "", false);
+    }
+
+    /// <summary>Identifies system/internal gem stats whose removal can break skill execution or client UI.</summary>
+    public static bool IsProtectedSystemStat(string statId)
+    {
+        if (string.IsNullOrWhiteSpace(statId)) return false;
+        string s = statId.Trim();
+        return s.StartsWith("virtual_", StringComparison.Ordinal)
+            || s.StartsWith("display_", StringComparison.Ordinal)
+            || s.StartsWith("skill_is_", StringComparison.Ordinal)
+            || s.StartsWith("base_skill_is_", StringComparison.Ordinal)
+            || s is "base_spell_cast_time_ms"
+                or "base_spell_cast_time_ms_override"
+                or "hundred_times_casts_per_second"
+                or "casting_spell"
+                or "base_aura"
+                or "aura"
+                or "is_aura"
+                or "curse"
+                or "is_curse"
+                or "base_cooldown_count";
     }
 
     /// <summary>Formats a full readable stat line (e.g. "+15% к максимуму энергощита" / "+15% to maximum Energy Shield").</summary>

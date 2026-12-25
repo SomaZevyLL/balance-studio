@@ -160,9 +160,9 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       const inspectLayout = !guest && width === 1366 && lang === 'ru' && density === 'normal';
       if (inspectLayout) {
         await capture('atlas');
-        const harvest = await js("Array.from(document.querySelectorAll('.tree-tools option')).find(o => o.textContent.startsWith('Жатва')).value");
+        const harvest = await js("Array.from(document.querySelectorAll('.tree-tools option')).find(o => o.textContent.startsWith('Harvest')).value");
         await setVal('.tree-tools select', harvest, 'change');
-        await until("treePaint.labels.includes('Жатва')", 'Harvest cluster label');
+        await until("treePaint.labels.includes('Harvest')", 'Harvest cluster label');
         await capture('harvest');
       }
       assert.equal(await js('treePaint.gates'), 0);
@@ -467,6 +467,18 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
         const edited = await save('.tree-actions .primary', 'node/save');
         assert.equal(edited.breach.nodeOverrides[breachNode.graphId].stats[0].value, beforeVal + 5);
         await save('.tree-actions button:last-child', 'node/reset');
+
+        // Verify Breach server-clamp hint and over-cap warning on lucky socket rolls node (#14532).
+        const clampedNode = breach.nodes.find(n => n.graphId === 14532);
+        if (clampedNode) {
+          await select(clampedNode);
+          await until("document.querySelector('.tree-stats .tree-clamp-hint') !== null", 'Breach clamp hint renders');
+          await setVal('.tree-stats input', '150');
+          await until("document.querySelector('.tree-stats .tree-clamp-hint.is-warn') !== null", 'Breach clamp warning activates > 80');
+          if (lang === 'en') assert(!/[а-яё]/i.test(await js("document.querySelector('.tree-stats .tree-clamp-hint').innerText")), 'Breach clamp warning EN 0 Cyrillic');
+          await setVal('.tree-stats input', String(clampedNode.vanillaStats[0].value));
+          await until("document.querySelector('.tree-stats .tree-clamp-hint.is-warn') === null", 'Breach clamp warning clears at vanilla');
+        }
       }
       // Verify clicking the womb socket opens its read-only inspector card cleanly.
       assert(breachWomb, 'Missing breachWomb scaffold node');

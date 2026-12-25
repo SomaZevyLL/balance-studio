@@ -40,7 +40,7 @@ const CORE_I18N = {
     modsPeer: 'Вместе с:',
     modsSev: { conflict: 'Конфликт', partial: 'Частичное пересечение', info: 'Инфо' },
     modsCats: { loot: 'Лут', items: 'Предметы', cosmetics: 'Косметика', economy: 'Экономика', qol: 'QoL', campaign: 'Кампания', crafting: 'Крафт', other: 'Прочее' },
-    modsSubs: { lootWeights: 'Веса лута', exciting: 'Exciting', wellRolled: 'Well-Rolled', cosmetics: 'Cosmetics', pets: 'Питомцы', idols: 'Идолы', affliction: 'Affliction', fastCampaign: 'Быстрая кампания', vaalGems: 'Vaal-камни', craftingBenchUnlock: 'Рецепты верстака', classicHarvest: 'Классическая Жатва', atlasTree: 'Дерево Атласа', passiveTrees: 'Деревья пассивок', naturalMapTierDrops: 'Дроп карт +1/+2' },
+    modsSubs: { lootWeights: 'Веса лута', exciting: 'Exciting', wellRolled: 'Well-Rolled', cosmetics: 'Cosmetics', pets: 'Питомцы', idols: 'Идолы', affliction: 'Affliction', fastCampaign: 'Быстрая кампания', vaalGems: 'Vaal-камни', craftingBenchUnlock: 'Рецепты верстака', classicHarvest: 'Классический Harvest', atlasTree: 'Дерево Атласа', passiveTrees: 'Деревья пассивок', naturalMapTierDrops: 'Дроп карт +1/+2' },
     verdictGroups: { broken: 'Не работает / Сломано', partial: 'Частично', unverified_unique: 'Уники без подтверждения', unknown: 'Нет данных', works: 'Работает' },
     groups: { campaign: 'Кампания', labyrinth: 'Лабиринты', atlas: 'Атлас', bosses: 'Пиннакл-боссы', leagues: 'Лиги', combat: 'Боёвка и классы', items: 'Крафт и предметы' },
     loot: 'Дроп',
@@ -49,9 +49,9 @@ const CORE_I18N = {
       projectileHeight: 'Высота появления снарядов', clusters: 'Кластерные самоцветы', timeless: 'Вневременные самоцветы',
       radius: 'Уникальные самоцветы с радиусом', uniqueMechanics: 'Особые свойства большинства уников',
       atlasPassives: 'Пассивные навыки Атласа', portalLabels: 'Подписи порталов', labEnchants: 'Зачарования обуви',
-      labEssences: 'Эссенции Жестокого лабиринта', 'Monster kills': 'Убийства монстров', 'Heist missions': 'Контракты Кражи',
+      labEssences: 'Эссенции Жестокого лабиринта', 'Monster kills': 'Убийства монстров', 'Heist missions': 'Контракты Heist',
       'Over-level penalty': 'Штраф за превышение уровня', 'Chests in Ruthless': 'Сундуки в Беспощадном режиме',
-      gems: 'Камни', 'skills-and-combat': 'Умения и бой', progression: 'Развитие персонажа', monsters: 'Монстры', 'items-and-crafting': 'Предметы и крафт', 'unique-jewels': 'Уникальные самоцветы', 'loot-parity-checklist': 'Дроп', Labyrinth: 'Лабиринт', Atlas: 'Атлас' }
+      gems: 'Камни', 'skills-and-combat': 'Умения и бой', progression: 'Развитие персонажа', monsters: 'Монстры', 'items-and-crafting': 'Предметы и крафт', 'unique-jewels': 'Уникальные самоцветы', 'loot-parity-checklist': 'Дроп', Labyrinth: 'Labyrinth', Atlas: 'Атлас' }
   },
   en: {
     title: 'LocalExile compatibility and build check', check: 'Build check', content: 'Content readiness',

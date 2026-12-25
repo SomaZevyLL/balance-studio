@@ -7,7 +7,7 @@ public sealed partial class WebEditorServer
     sealed record LadderSnapshotNowRequest(string? Label, string? League);
     sealed record LadderSnapshotDeleteRequest(string? Id);
 
-    async Task<bool> TryHandleLadderApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleLadderApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/character-stats")
         {
@@ -140,7 +140,7 @@ public sealed partial class WebEditorServer
 
     // ---- Public Read-Only Guest Portal Ladder Endpoints (GET only) ----------------------------
 
-    object BuildPortalLadderPayload(HttpListenerContext ctx)
+    object BuildPortalLadderPayload(StudioHttpContext ctx)
     {
         var qs = ctx.Request.QueryString;
         return _ladderService.BuildLadderQueryResult(
@@ -151,7 +151,7 @@ public sealed partial class WebEditorServer
             query: qs["q"]);
     }
 
-    internal static async Task WriteStatsAsync(HttpListenerContext ctx, PlayerTelemetryService telemetry,
+    internal static async Task WriteStatsAsync(StudioHttpContext ctx, PlayerTelemetryService telemetry,
         Func<string, string, object?> build)
     {
         var characters = telemetry.Characters();
@@ -228,7 +228,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    (int Status, object Payload) BuildPortalLadderCharacterPayload(HttpListenerContext ctx, bool includeShadowBanned = false)
+    (int Status, object Payload) BuildPortalLadderCharacterPayload(StudioHttpContext ctx, bool includeShadowBanned = false)
     {
         if (!_state.Current.Ladder.Enabled)
             return (200, new { Enabled = false, Found = false });
@@ -270,7 +270,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    (int Status, object Payload) BuildPortalLadderPobPayload(HttpListenerContext ctx, bool includeShadowBanned = false)
+    (int Status, object Payload) BuildPortalLadderPobPayload(StudioHttpContext ctx, bool includeShadowBanned = false)
     {
         if (!_state.Current.Ladder.Enabled)
             return (403, new { Error = "Ladder is currently disabled" });

@@ -758,7 +758,7 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
 
 public sealed partial class WebEditorServer
 {
-    internal static async Task<bool> TryHandleAfflictionApiAsync(HttpListenerContext ctx, string method, string path,
+    internal static async Task<bool> TryHandleAfflictionApiAsync(StudioHttpContext ctx, string method, string path,
         BalanceStudioState state, bool external)
     {
         if (method == "POST" && path == "/api/affliction/save")

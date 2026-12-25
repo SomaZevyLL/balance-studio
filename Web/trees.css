@@ -252,6 +252,23 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
 .tree-diff > div:last-child .tree-delta { color: var(--ok-hi); }
 .tree-diff > span { color: var(--text-dim); }
 .tree-stats > div { display: grid; align-items: center; grid-template-columns: 1fr 92px auto; gap: 5px; margin-block: 8px; font: 12px var(--font-mono); }
+.tree-stats .tree-clamp-hint {
+  grid-column: 1 / -1;
+  font: 11.5px/1.35 var(--font-ui, sans-serif);
+  color: var(--muted);
+  padding: 4px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-0);
+}
+.tree-stats .tree-clamp-hint.is-warn {
+  color: var(--danger-hi);
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface-0));
+}
+.tree-editor input[type=number].is-warn {
+  border-color: var(--danger);
+}
 .tree-editor input[type=number] { width: 92px; }
 .tree-editor input[type=checkbox] { accent-color: var(--accent); }
 .tree-editor label { color: var(--text); cursor: pointer; }

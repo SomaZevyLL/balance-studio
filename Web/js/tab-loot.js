@@ -168,7 +168,7 @@ const LOOT_UI_I18N = {
     fsGrp_divCards: 'Гадальные карты',
     fsGrpHint_divCards: 'Все стакаемые гадальные карты',
     fsGrp_fragments: 'Фрагменты и скарабеи',
-    fsGrpHint_fragments: 'Скарабеи, сферы Делириума, осколки Симулякрума/Разлома/Легиона, эмблемы',
+    fsGrpHint_fragments: 'Скарабеи, сферы Delirium, осколки Симулякра/Breach/Legion, эмблемы',
     fsGrp_mapFragments: 'Фрагменты карт и ключи боссов',
     fsGrpHint_mapFragments: 'Vaal, Shaper, Elder, Sirus, Maven, uber-фрагменты, ключи',
     fsGrp_gold: 'Золото',

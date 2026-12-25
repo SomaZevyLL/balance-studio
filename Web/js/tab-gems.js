@@ -4,13 +4,20 @@ let allGems = [];
 let selectedId = null;
 let currentGemDetail = null;
 let currentStatOverrides = {};
+let currentRemovedStats = new Set();
+let currentQualityOverrides = {};
+let currentRemovedQualityStats = new Set();
+let currentCustomQualityMeta = {};
 let filterColour = 'all';
 let filterCat = 'all';
 const gemRequest = latestRequest();
 const gemPreview = latestRequest();
 const gemStatAcReq = latestRequest();
+const gemQualAcReq = latestRequest();
 let gemStatAcItems = [];
 let gemStatAcIdx = -1;
+let gemQualAcItems = [];
+let gemQualAcIdx = -1;
 
 function lockGemEditor(locked) {
   $('gemEditor').inert = locked;
@@ -43,6 +50,10 @@ function applyLangGems() {
   $('lblGemCoreSec').textContent = t.gemCoreSec;
   $('lblGemQualitySec').textContent = t.gemQualitySec;
   $('lblGemQualityHint').textContent = t.gemQualityHint;
+  $('customQualStatKey').placeholder = t.gemQualAddKeyPh;
+  $('customQualStatVal').placeholder = t.gemQualAddValPh;
+  $('btnAddQualStat').textContent = t.gemQualAddBtn;
+  $('gemQualityCaveatNote').textContent = t.gemQualCoreNote;
   $('lblQualEffectPct').textContent = t.gemQualEffectPct;
   $('hlpQualEffectPct').textContent = t.hlpGemQualEffectPct;
   $('lblCostMult').textContent = t.gemCostMult;
@@ -203,14 +214,24 @@ function renderGemList() {
 async function selectGem(effectId, force = false) {
   if (currentGemDetail && !force) {
     if (selectedId === effectId || $('btnApply').disabled) return;
-    gemEdits.park(selectedId, { detail: currentGemDetail, stats: currentStatOverrides });
+    gemEdits.park(selectedId, {
+      detail: currentGemDetail,
+      stats: { ...currentStatOverrides },
+      removedStats: [...currentRemovedStats],
+      qualityOverrides: { ...currentQualityOverrides },
+      removedQualityStats: [...currentRemovedQualityStats],
+      customQualityMeta: { ...currentCustomQualityMeta }
+    });
   }
   closeGemStatSuggest();
+  closeGemQualStatSuggest();
   const current = gemRequest.begin();
   gemPreview.cancel();
   selectedId = effectId;
   $('customStatKey').value = '';
   $('customStatVal').value = $('customStatVal').defaultValue;
+  $('customQualStatKey').value = '';
+  $('customQualStatVal').value = $('customQualStatVal').defaultValue;
   currentGemDetail = null;
   lockGemEditor(true);
   $('gemEditor').classList.add('hidden');
@@ -221,7 +242,11 @@ async function selectGem(effectId, force = false) {
   });
   if (!force && gemEdits.take(effectId, data => {
     currentGemDetail = data.detail;
-    currentStatOverrides = data.stats;
+    currentStatOverrides = { ...(data.stats || {}) };
+    currentRemovedStats = new Set(data.removedStats || []);
+    currentQualityOverrides = { ...(data.qualityOverrides || {}) };
+    currentRemovedQualityStats = new Set(data.removedQualityStats || []);
+    currentCustomQualityMeta = { ...(data.customQualityMeta || {}) };
     renderGemEditor(currentGemDetail);
   })) {
     lockGemEditor(false);
@@ -233,6 +258,13 @@ async function selectGem(effectId, force = false) {
   if (!current() || !res.ok || res.data.gem?.effectId !== effectId) return;
   currentGemDetail = res.data;
   currentStatOverrides = { ...(currentGemDetail.override.statOverrides || {}) };
+  currentRemovedStats = new Set(currentGemDetail.override.removedStats || []);
+  currentQualityOverrides = { ...(currentGemDetail.override.qualityOverrides || {}) };
+  currentRemovedQualityStats = new Set(currentGemDetail.override.removedQualityStats || []);
+  currentCustomQualityMeta = {};
+  (currentGemDetail.qualityStats || []).forEach(q => {
+    if (!q.isNative) currentCustomQualityMeta[q.key] = q;
+  });
   renderGemEditor(currentGemDetail);
   lockGemEditor(false);
   studioNav.baseline('gems');
@@ -328,39 +360,205 @@ function renderGemCoreInfo(d) {
   const hasCast = !d.gem.isSupport && (p.castTimeMs || 0) > 0;
   castInp.disabled = !hasCast;
   castInp.placeholder = hasCast ? `${p.castTimeMs} ${isRu ? 'мс' : 'ms'}` : t.gemCastMsPh;
+
+  const tags = d.gem.tags || [];
+  const baseStats = d.baseStats || {};
+  const canEffectStrength = Boolean(
+    d.gem.isSupport || tags.includes('Aura') || tags.includes('Curse')
+    || ('curse' in baseStats) || ('is_curse' in baseStats)
+  );
+  const effInp = $('fEffectPct');
+  const effField = $('fldEffectPct');
+  const effHelp = $('hlpEffectPct');
+  const hasExistingEff = Number.isFinite(effInp.valueAsNumber) && Math.abs(effInp.valueAsNumber) > 1e-6;
+  effInp.disabled = !canEffectStrength && !hasExistingEff;
+  if (effField) effField.classList.toggle('is-disabled', effInp.disabled);
+  if (effHelp) effHelp.textContent = canEffectStrength ? t.hlpEffectPct : t.hlpEffectPctDisabled;
+}
+
+function isProtectedGemStat(key, meta) {
+  if (meta && typeof meta.isProtected === 'boolean') return meta.isProtected;
+  const s = String(key || '').trim();
+  if (!s) return false;
+  if (s.startsWith('virtual_') || s.startsWith('display_') || s.startsWith('skill_is_') || s.startsWith('base_skill_is_'))
+    return true;
+  return [
+    'base_spell_cast_time_ms', 'base_spell_cast_time_ms_override', 'hundred_times_casts_per_second',
+    'casting_spell', 'base_aura', 'aura', 'is_aura', 'curse', 'is_curse', 'base_cooldown_count'
+  ].includes(s);
+}
+
+function formatQualityClientValue(key, rawValue, fmt, isRu, fractional = false) {
+  const f = fmt || {};
+  const div = Number(f.divisor) > 1 ? Number(f.divisor) : 1;
+  const val = rawValue / div;
+  const signed = f.signed !== undefined ? Boolean(f.signed) : (/_(\+%|-%|\+%_final|\+)$/.test(key));
+  const pct = f.percent !== undefined ? Boolean(f.percent) : (/_(\+%|-%|\+%_final|%)$/.test(key));
+  const unit = isRu ? (f.unitRu || '') : (f.unitEn || '');
+  const sign = signed && val > 0 ? '+' : '';
+  const numStr = fractional
+    ? (Math.abs(val - Math.round(val)) < 0.0005 ? String(Math.round(val)) : String(Number(val.toFixed(3))))
+    : (Math.abs(val - Math.round(val)) < 0.005 ? String(Math.round(val)) : String(Number(val.toFixed(2))));
+  return `${sign}${numStr}${pct ? '%' : ''}${unit}`;
 }
 
 function renderGemQuality(d) {
   const t = T();
   const host = $('gemQualityList');
   if (!host) return;
-  const qList = d.qualityStats || [];
-  if (qList.length === 0) {
+  const isRu = lang === 'ru';
+  const nativeList = (d.qualityStats || []).filter(q => q.isNative !== false);
+  const nativeByKey = new Map(nativeList.map(q => [q.key, q]));
+  const rows = [...nativeList];
+  const seen = new Set(nativeList.map(q => q.key));
+
+  for (const q of (d.qualityStats || [])) {
+    if (q.isNative === false && q.key in currentQualityOverrides && !seen.has(q.key)) {
+      seen.add(q.key);
+      rows.push(q);
+    }
+  }
+  for (const k of Object.keys(currentQualityOverrides).sort()) {
+    if (seen.has(k)) continue;
+    seen.add(k);
+    const cached = currentCustomQualityMeta[k];
+    rows.push(cached || {
+      key: k,
+      labelRu: humanizeGemStatFallback(k),
+      labelEn: humanizeGemStatFallback(k),
+      permille: 0,
+      isNative: false,
+      fmt: null
+    });
+  }
+
+  if (rows.length === 0) {
     host.innerHTML = `<div class="gem-qual-empty">${esc(t.gemQualityNone)}</div>`;
     return;
   }
+
   const scalePct = Number($('fQualEffectPct')?.valueAsNumber || 0);
   const factor = Math.max(0, (100 + (Number.isFinite(scalePct) ? scalePct : 0)) / 100);
-  const isRu = lang === 'ru';
-  host.innerHTML = qList.map(q => {
-    const label = isRu ? q.labelRu : q.labelEn;
-    const per1 = q.at1 >= 0 ? `+${q.at1}` : String(q.at1);
-    const val20 = isRu ? q.value20Ru : q.value20En;
-    const scaled20 = Math.trunc((q.permille * 20 * factor) / 1000);
-    const showScaled = Math.abs(scalePct) > 1e-6 && scaled20 !== q.at20;
-    const scaledTxt = scaled20 >= 0 ? `+${scaled20}` : String(scaled20);
-    return `<div class="gem-qual-row" title="${esc(q.key)}">
+
+  host.innerHTML = rows.map(q => {
+    const isNative = nativeByKey.has(q.key);
+    const isRemoved = isNative && currentRemovedQualityStats.has(q.key);
+    const hasOv = !isRemoved && (q.key in currentQualityOverrides);
+    const nativePermille = isNative ? (q.permille || 0) : 0;
+    const effPermille = isRemoved ? 0 : (hasOv ? currentQualityOverrides[q.key] : nativePermille);
+    const per1Val = Math.round(effPermille) / 1000;
+    const nativePer1Val = Math.round(nativePermille) / 1000;
+    const at20Base = Math.trunc((nativePermille * 20) / 1000);
+    const at20Final = isRemoved ? 0 : Math.trunc((effPermille * 20 * factor) / 1000);
+    const label = (isRu ? q.labelRu : q.labelEn) || humanizeGemStatFallback(q.key);
+    const per1Formatted = formatQualityClientValue(q.key, per1Val, q.fmt, isRu, true);
+    const at20BaseFormatted = isNative ? (isRu ? q.value20Ru : q.value20En) : '—';
+    const at20FinalFormatted = formatQualityClientValue(q.key, at20Final, q.fmt, isRu, false);
+    const showFinal = !isRemoved && (hasOv || !isNative || (Math.abs(scalePct) > 1e-6 && at20Final !== at20Base));
+    const inputVal = hasOv ? Number((currentQualityOverrides[q.key] / 1000).toFixed(3)) : '';
+    const rowCls = [
+      'gem-qual-row',
+      isRemoved ? 'is-removed' : '',
+      (!isRemoved && (hasOv || !isNative)) ? 'is-modified' : ''
+    ].filter(Boolean).join(' ');
+
+    const actionBtn = isRemoved
+      ? `<button type="button" class="btn sm" data-qual-restore="${esc(q.key)}" title="${esc(t.gemQualRestoreTitle)}">↺</button>`
+      : `<button type="button" class="btn sm danger" data-qual-remove="${esc(q.key)}" title="${esc(t.gemQualRemoveTitle)}">×</button>`;
+    const resetValBtn = (isNative && hasOv)
+      ? `<button type="button" class="btn sm" data-qual-reset="${esc(q.key)}" title="${esc(t.gemQualResetValTitle)}">↺</button>`
+      : '';
+
+    return `<div class="${rowCls}" title="${esc(q.key)}">
       <div class="gem-qual-main">
-        <span class="gem-qual-lbl">${esc(label)}</span>
+        <span class="gem-qual-lbl">
+          ${esc(label)}
+          ${!isNative ? `<span class="gem-qual-badge is-custom">${esc(t.gemQualCustomBadge)}</span>` : ''}
+          ${isRemoved ? `<span class="gem-qual-badge is-removed">${esc(t.gemQualRemovedBadge)}</span>` : ''}
+        </span>
         <span class="gem-stat-raw">${esc(q.key)}</span>
       </div>
-      <div class="gem-qual-vals">
-        <span class="gem-qual-pill">${esc(t.gemQualityPer1)}: <strong>${esc(per1)}</strong></span>
-        <span class="gem-qual-pill">${esc(t.gemQualityAt20)}: <strong>${esc(val20)}</strong></span>
-        ${showScaled ? `<span class="gem-qual-pill is-scaled">${esc(t.gemQualityScaled)}: <strong>${esc(scaledTxt)}</strong></span>` : ''}
+      <div class="gem-qual-ctrl">
+        <div class="gem-qual-vals">
+          ${isRemoved
+            ? `<span class="gem-qual-pill is-removed">${esc(t.gemQualityAt20)}: <del>${esc(String(at20BaseFormatted))}</del> → <strong>${esc(t.gemQualRemovedBadge)}</strong></span>`
+            : `<span class="gem-qual-pill">${esc(t.gemQualityPer1)}: <strong>${esc(per1Formatted)}</strong></span>
+               ${isNative ? `<span class="gem-qual-pill">${esc(t.gemQualityAt20)}: <strong>${esc(String(at20BaseFormatted))}</strong></span>` : ''}
+               ${showFinal ? `<span class="gem-qual-pill is-scaled">${esc(t.gemQualityScaled)}: <strong>${esc(at20FinalFormatted)}</strong></span>` : ''}`}
+        </div>
+        <div class="gem-qual-edit">
+          <input type="number" min="-1000" max="1000" step="0.001" class="input-sm gem-qual-inp" data-qual-per1="${esc(q.key)}" data-qual-native="${isNative ? '1' : '0'}" value="${inputVal}" placeholder="${nativePer1Val}" ${isRemoved ? 'disabled' : ''}>
+          ${resetValBtn}
+          ${actionBtn}
+        </div>
       </div>
     </div>`;
   }).join('');
+
+  host.querySelectorAll('input[data-qual-per1]').forEach(inp => {
+    inp.oninput = () => {
+      const k = inp.dataset.qualPer1;
+      const isNative = inp.dataset.qualNative === '1';
+      if (inp.value === '' && !inp.validity.badInput) {
+        if (isNative) {
+          delete currentQualityOverrides[k];
+          renderGemQuality(currentGemDetail);
+          schedulePreview();
+        }
+        return;
+      }
+      if (!Number.isFinite(inp.valueAsNumber)) return;
+      currentRemovedQualityStats.delete(k);
+      currentQualityOverrides[k] = Math.round(inp.valueAsNumber * 1000);
+      const row = inp.closest('.gem-qual-row');
+      if (row) {
+        row.classList.add('is-modified');
+        const q = rows.find(x => x.key === k);
+        if (q) {
+          const valsEl = row.querySelector('.gem-qual-vals');
+          const effPermille = currentQualityOverrides[k];
+          const per1Val = effPermille / 1000;
+          const at20BaseFormatted = isNative ? (isRu ? q.value20Ru : q.value20En) : '—';
+          const at20Final = Math.trunc((effPermille * 20 * factor) / 1000);
+          const per1Formatted = formatQualityClientValue(k, per1Val, q.fmt, isRu, true);
+          const at20FinalFormatted = formatQualityClientValue(k, at20Final, q.fmt, isRu, false);
+          if (valsEl) {
+            valsEl.innerHTML = `<span class="gem-qual-pill">${esc(t.gemQualityPer1)}: <strong>${esc(per1Formatted)}</strong></span>`
+              + (isNative ? `<span class="gem-qual-pill">${esc(t.gemQualityAt20)}: <strong>${esc(String(at20BaseFormatted))}</strong></span>` : '')
+              + `<span class="gem-qual-pill is-scaled">${esc(t.gemQualityScaled)}: <strong>${esc(at20FinalFormatted)}</strong></span>`;
+          }
+        }
+      }
+      schedulePreview();
+    };
+  });
+
+  host.querySelectorAll('button[data-qual-reset]').forEach(btn => {
+    btn.onclick = () => {
+      delete currentQualityOverrides[btn.dataset.qualReset];
+      renderGemQuality(currentGemDetail);
+      schedulePreview();
+    };
+  });
+
+  host.querySelectorAll('button[data-qual-remove]').forEach(btn => {
+    btn.onclick = () => {
+      const k = btn.dataset.qualRemove;
+      delete currentQualityOverrides[k];
+      if (nativeByKey.has(k)) currentRemovedQualityStats.add(k);
+      else delete currentCustomQualityMeta[k];
+      renderGemQuality(currentGemDetail);
+      schedulePreview();
+    };
+  });
+
+  host.querySelectorAll('button[data-qual-restore]').forEach(btn => {
+    btn.onclick = () => {
+      currentRemovedQualityStats.delete(btn.dataset.qualRestore);
+      renderGemQuality(currentGemDetail);
+      schedulePreview();
+    };
+  });
 }
 
 function renderSupportQuickMods(d) {
@@ -439,25 +637,38 @@ function renderExactStats(baseStats, statItems = []) {
   const t = T();
   const isRu = lang === 'ru';
   const metaByKey = new Map((statItems || []).map(x => [x.key, x]));
-  const keys = [...new Set([...Object.keys(baseStats), ...Object.keys(currentStatOverrides)])].sort();
+  const keys = [...new Set([...Object.keys(baseStats), ...Object.keys(currentStatOverrides), ...currentRemovedStats])].sort();
   $('exactStatsBody').innerHTML = keys.map(k => {
     const meta = metaByKey.get(k);
     const label = meta ? (isRu ? meta.labelRu : meta.labelEn) : humanizeGemStatFallback(k);
-    const bv = k in baseStats ? baseStats[k] : '—';
+    const hasBase = k in baseStats;
+    const bv = hasBase ? baseStats[k] : '—';
     const basePretty = meta ? (isRu ? meta.baseFormattedRu : meta.baseFormattedEn) : bv;
     const caveat = meta ? (isRu ? meta.caveatRu : meta.caveatEn) : '';
     const hasOv = k in currentStatOverrides;
+    const isRemoved = !hasOv && currentRemovedStats.has(k);
     const ovVal = hasOv ? currentStatOverrides[k] : '';
-    return `<tr class="${hasOv ? 'gems-stat-mod' : ''}">
+    const rowCls = isRemoved ? 'gems-stat-removed' : (hasOv ? 'gems-stat-mod' : '');
+
+    let actHtml = '';
+    if (isRemoved) {
+      actHtml = `<button type="button" class="btn sm" data-restore="${esc(k)}" title="${esc(t.restoreBaseStatTitle)}">↺</button>`;
+    } else if (hasOv) {
+      actHtml = `<button type="button" class="btn sm danger" data-clr="${esc(k)}" title="${esc(t.clearStatTitle)}">×</button>`;
+    } else if (hasBase) {
+      actHtml = `<button type="button" class="btn sm danger" data-rem="${esc(k)}" title="${esc(t.removeBaseStatTitle)}">×</button>`;
+    }
+
+    return `<tr class="${rowCls}">
       <td>
         <div class="gem-stat-cell">
-          <span class="gem-stat-human">${esc(label)}${caveat ? ` <span class="hint-icon" title="${esc(caveat)}">i</span>` : ''}</span>
+          <span class="gem-stat-human">${esc(label)}${isRemoved ? ` <span class="gem-stat-rem-badge">${esc(t.statRemovedBadge)}</span>` : ''}${caveat ? ` <span class="hint-icon" title="${esc(caveat)}">i</span>` : ''}</span>
           <span class="gem-stat-raw">${esc(k)}</span>
         </div>
       </td>
-      <td class="gem-stat-base-col" title="${esc(String(bv))}">${esc(String(basePretty))}</td>
-      <td><input type="number" min="-2147483648" max="2147483647" step="1" class="input-sm" style="width:104px" data-stat="${esc(k)}" value="${ovVal}" placeholder="${bv}"></td>
-      <td class="gems-stat-act">${hasOv ? `<button type="button" class="btn sm danger" data-clr="${esc(k)}" title="${esc(t.clearStatTitle)}">×</button>` : ''}</td>
+      <td class="gem-stat-base-col" title="${esc(String(bv))}">${isRemoved ? `<del>${esc(String(basePretty))}</del>` : esc(String(basePretty))}</td>
+      <td><input type="number" min="-2147483648" max="2147483647" step="1" class="input-sm" style="width:104px" data-stat="${esc(k)}" value="${ovVal}" placeholder="${isRemoved ? t.statRemovedBadge : bv}" ${isRemoved ? 'disabled' : ''}></td>
+      <td class="gems-stat-act">${actHtml}</td>
     </tr>`;
   }).join('');
 
@@ -470,19 +681,59 @@ function renderExactStats(baseStats, statItems = []) {
     };
   };
 
+  const bindRemove = (btn) => {
+    btn.onclick = async () => {
+      const k = btn.dataset.rem;
+      const meta = metaByKey.get(k);
+      if (isProtectedGemStat(k, meta)) {
+        const ok = await bsConfirm(T().protectedStatConfirmBody(k), { title: T().protectedStatConfirmTitle, danger: true });
+        if (!ok) return;
+      }
+      delete currentStatOverrides[k];
+      currentRemovedStats.add(k);
+      renderExactStats(baseStats, currentGemDetail?.statItems || []);
+      renderSupportQuickMods(currentGemDetail || {});
+      schedulePreview();
+    };
+  };
+
+  const bindRestore = (btn) => {
+    btn.onclick = () => {
+      currentRemovedStats.delete(btn.dataset.restore);
+      renderExactStats(baseStats, currentGemDetail?.statItems || []);
+      renderSupportQuickMods(currentGemDetail || {});
+      schedulePreview();
+    };
+  };
+
   $('exactStatsBody').querySelectorAll('input[data-stat]').forEach(inp => {
     inp.oninput = () => {
       const k = inp.dataset.stat;
       const tr = inp.closest('tr');
       const actCell = tr ? tr.querySelector('.gems-stat-act') : null;
+      const hasBase = k in baseStats;
       if (inp.value === '' && !inp.validity.badInput) {
         delete currentStatOverrides[k];
         if (tr) tr.classList.remove('gems-stat-mod');
-        if (actCell) actCell.innerHTML = '';
+        if (actCell) {
+          actCell.innerHTML = '';
+          if (hasBase) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn sm danger';
+            btn.dataset.rem = k;
+            btn.title = T().removeBaseStatTitle;
+            btn.textContent = '×';
+            bindRemove(btn);
+            actCell.appendChild(btn);
+          }
+        }
       } else {
+        currentRemovedStats.delete(k);
         currentStatOverrides[k] = inp.valueAsNumber;
-        if (tr) tr.classList.add('gems-stat-mod');
+        if (tr) { tr.classList.remove('gems-stat-removed'); tr.classList.add('gems-stat-mod'); }
         if (actCell && !actCell.querySelector('button[data-clr]')) {
+          actCell.innerHTML = '';
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'btn sm danger';
@@ -502,6 +753,8 @@ function renderExactStats(baseStats, statItems = []) {
     };
   });
   $('exactStatsBody').querySelectorAll('button[data-clr]').forEach(bindClear);
+  $('exactStatsBody').querySelectorAll('button[data-rem]').forEach(bindRemove);
+  $('exactStatsBody').querySelectorAll('button[data-restore]').forEach(bindRestore);
 }
 
 function parseOptionalInt(id) {
@@ -511,9 +764,9 @@ function parseOptionalInt(id) {
 }
 
 function collectOverride(report = true) {
-  const fields = $('gemEditor').querySelectorAll('input[type="number"]:not(#customStatVal)');
+  const fields = $('gemEditor').querySelectorAll('input[type="number"]:not(#customStatVal):not(#customQualStatVal)');
   const optionalIds = new Set(['fCostMult', 'fCooldownMs', 'fCastTimeMs']);
-  if (!validNumbers(fields, report, el => el.hasAttribute('data-stat') || el.hasAttribute('data-quick-stat') || optionalIds.has(el.id))) return null;
+  if (!validNumbers(fields, report, el => el.hasAttribute('data-stat') || el.hasAttribute('data-quick-stat') || el.hasAttribute('data-qual-per1') || optionalIds.has(el.id))) return null;
   return {
     costMultiplierPct: parseOptionalInt('fCostMult'),
     manaCostPct: $('fManaCostPct').valueAsNumber,
@@ -527,10 +780,13 @@ function collectOverride(report = true) {
     speedPct: $('fSpeedPct').valueAsNumber,
     flatRadius: $('fFlatRadius').valueAsNumber,
     aoePct: $('fAoePct').valueAsNumber,
-    effectStrengthPct: $('fEffectPct').valueAsNumber,
+    effectStrengthPct: $('fEffectPct').disabled ? 0 : $('fEffectPct').valueAsNumber,
     bonusLevel: $('fBonusLvl').valueAsNumber,
     bonusQuality: $('fBonusQual').valueAsNumber,
-    statOverrides: { ...currentStatOverrides }
+    statOverrides: { ...currentStatOverrides },
+    removedStats: [...currentRemovedStats],
+    qualityOverrides: { ...currentQualityOverrides },
+    removedQualityStats: [...currentRemovedQualityStats]
   };
 }
 
@@ -548,6 +804,11 @@ function schedulePreview() {
     if (current() && res.ok && currentGemDetail?.gem.effectId === effectId) {
       currentGemDetail.preview = res.data.preview || [];
       if (Array.isArray(res.data.statItems)) currentGemDetail.statItems = res.data.statItems;
+      if (Array.isArray(res.data.qualityStats)) {
+        currentGemDetail.qualityStats = res.data.qualityStats;
+        res.data.qualityStats.forEach(q => { if (q.isNative === false) currentCustomQualityMeta[q.key] = q; });
+        if (!document.activeElement?.hasAttribute('data-qual-per1')) renderGemQuality(currentGemDetail);
+      }
       renderPreview(currentGemDetail.preview);
     }
   }, 150);
@@ -652,6 +913,92 @@ function queryGemStatSuggest(immediate = false) {
   else gemStatAcReq.schedule(run, 100);
 }
 
+// ===== Gem Quality Stat Autocomplete =====
+function closeGemQualStatSuggest() {
+  const box = $('gemQualStatSuggest');
+  const inp = $('customQualStatKey');
+  if (box) box.classList.add('hidden');
+  if (inp) inp.setAttribute('aria-expanded', 'false');
+  gemQualAcIdx = -1;
+}
+
+function renderGemQualStatSuggest(items) {
+  const box = $('gemQualStatSuggest');
+  const inp = $('customQualStatKey');
+  if (!box || !inp) return;
+  gemQualAcItems = items || [];
+  gemQualAcIdx = gemQualAcItems.length > 0 ? 0 : -1;
+  const t = T();
+  const isRu = lang === 'ru';
+  if (gemQualAcItems.length === 0) {
+    box.innerHTML = `<div class="gem-ac-empty">${esc(t.gemStatAcEmpty)}</div>`;
+  } else {
+    box.innerHTML = gemQualAcItems.map((item, i) => {
+      const label = isRu ? item.labelRu : item.labelEn;
+      return `<button type="button" class="gem-ac-item ${i === gemQualAcIdx ? 'is-active' : ''}" role="option" aria-selected="${i === gemQualAcIdx}" data-qac-idx="${i}">
+        <span class="gem-ac-top">
+          <span class="gem-ac-lbl">${esc(label)}</span>
+          <span class="gem-ac-badges">
+            ${item.unitHint ? `<span class="gem-ac-unit">${esc(item.unitHint)}</span>` : ''}
+            ${item.isGemStat ? `<span class="gem-ac-gem">${esc(t.gemStatAcGemTag)}</span>` : ''}
+          </span>
+        </span>
+        <span class="gem-ac-key">${esc(item.key)}</span>
+      </button>`;
+    }).join('');
+    box.querySelectorAll('.gem-ac-item').forEach(btn => {
+      btn.onmousedown = e => {
+        e.preventDefault();
+        pickGemQualStatSuggest(Number(btn.dataset.qacIdx));
+      };
+    });
+  }
+  box.classList.remove('hidden');
+  inp.setAttribute('aria-expanded', 'true');
+}
+
+function pickGemQualStatSuggest(index) {
+  const item = gemQualAcItems[index];
+  if (!item) return;
+  $('customQualStatKey').value = item.key;
+  currentCustomQualityMeta[item.key] = {
+    key: item.key,
+    labelRu: item.labelRu,
+    labelEn: item.labelEn,
+    permille: 0,
+    isNative: false,
+    fmt: null
+  };
+  closeGemQualStatSuggest();
+  $('customQualStatVal').focus();
+  $('customQualStatVal').select();
+}
+
+function moveGemQualStatSuggest(delta) {
+  if (!gemQualAcItems.length) return;
+  gemQualAcIdx = (gemQualAcIdx + delta + gemQualAcItems.length) % gemQualAcItems.length;
+  const box = $('gemQualStatSuggest');
+  if (!box) return;
+  box.querySelectorAll('.gem-ac-item').forEach((el, i) => {
+    const active = i === gemQualAcIdx;
+    el.classList.toggle('is-active', active);
+    el.setAttribute('aria-selected', String(active));
+    if (active) el.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function queryGemQualStatSuggest(immediate = false) {
+  const q = $('customQualStatKey').value.trim();
+  const run = async () => {
+    const current = gemQualAcReq.begin();
+    const res = await apiRequest(`/api/gems/stats/search?q=${encodeURIComponent(q)}&lang=${encodeURIComponent(lang)}&limit=25`, undefined, current);
+    if (!current() || !res.ok) return;
+    renderGemQualStatSuggest(res.data.stats || []);
+  };
+  if (immediate) run();
+  else gemQualAcReq.schedule(run, 100);
+}
+
 async function loadGems() {
   const res = await apiRequest('/api/gems');
   if (!res.ok) return;
@@ -728,7 +1075,7 @@ function renderAwakened() {
       <td><input type="checkbox" data-awk-on="${i}" ${g.enabled ? 'checked' : ''}></td>
       <td><div class="awk-gem-cell">${bsIco(g.iconArt, 'gem', 'bs-ico-gem sm')}<span class="dot ${g.colour}"></span><strong class="awk-gem-name">${esc(g.name)}</strong>${hintHtml}</div></td>
       <td class="awk-pool-cell">${g.isExceptional ? t.poolExc : t.poolOrd}</td>
-      <td><input type="number" step="0.001" min="0" max="100" data-awk-w="${i}" value="${g.weight}" ${g.enabled ? '' : 'disabled'}></td>
+      <td><input type="number" step="0.001" min="0" max="10000" data-awk-w="${i}" value="${g.weight}" ${g.enabled ? '' : 'disabled'}></td>
     </tr>`;
   }).join('');
   studioNav.baseline('awakened');
@@ -761,7 +1108,11 @@ async function saveGem(reset) {
     currentGemDetail.override = data.override;
     currentGemDetail.preview = data.preview || [];
     if (Array.isArray(data.statItems)) currentGemDetail.statItems = data.statItems;
+    if (Array.isArray(data.qualityStats)) currentGemDetail.qualityStats = data.qualityStats;
     currentStatOverrides = { ...(data.override.statOverrides || {}) };
+    currentRemovedStats = new Set(data.override.removedStats || []);
+    currentQualityOverrides = { ...(data.override.qualityOverrides || {}) };
+    currentRemovedQualityStats = new Set(data.override.removedQualityStats || []);
     renderGemEditor(currentGemDetail);
     studioNav.baseline('gems');
     toast(T().toastSaved);
@@ -868,11 +1219,47 @@ function wireGemsEvents() {
     const k = $('customStatKey').value.trim();
     if (!k || !validNumbers([$('customStatVal')])) return;
     const v = $('customStatVal').valueAsNumber;
+    currentRemovedStats.delete(k);
     currentStatOverrides[k] = v;
     $('customStatKey').value = '';
     closeGemStatSuggest();
     renderExactStats(currentGemDetail?.baseStats || {}, currentGemDetail?.statItems || []);
     renderSupportQuickMods(currentGemDetail || {});
+    schedulePreview();
+  };
+
+  const qKeyInp = $('customQualStatKey');
+  qKeyInp.onfocus = () => queryGemQualStatSuggest(true);
+  qKeyInp.oninput = () => queryGemQualStatSuggest(false);
+  qKeyInp.onkeydown = e => {
+    const box = $('gemQualStatSuggest');
+    const isOpen = box && !box.classList.contains('hidden');
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!isOpen) queryGemQualStatSuggest(true);
+      else moveGemQualStatSuggest(1);
+    } else if (e.key === 'ArrowUp' && isOpen) {
+      e.preventDefault();
+      moveGemQualStatSuggest(-1);
+    } else if (e.key === 'Enter' && isOpen && gemQualAcIdx >= 0 && gemQualAcItems[gemQualAcIdx]) {
+      e.preventDefault();
+      pickGemQualStatSuggest(gemQualAcIdx);
+    } else if (e.key === 'Escape' && isOpen) {
+      e.preventDefault();
+      closeGemQualStatSuggest();
+    }
+  };
+  qKeyInp.onblur = () => setTimeout(closeGemQualStatSuggest, 120);
+
+  $('btnAddQualStat').onclick = () => {
+    const k = $('customQualStatKey').value.trim();
+    if (!k || !validNumbers([$('customQualStatVal')])) return;
+    const v = $('customQualStatVal').valueAsNumber;
+    currentRemovedQualityStats.delete(k);
+    currentQualityOverrides[k] = Math.round(v * 1000);
+    $('customQualStatKey').value = '';
+    closeGemQualStatSuggest();
+    if (currentGemDetail) renderGemQuality(currentGemDetail);
     schedulePreview();
   };
 

@@ -2083,6 +2083,87 @@ td .bs-ico.sm, .bs-ico-row .bs-ico.sm { --ico: 22px; }
 #panelGems .gem-qual-pill.is-scaled strong {
   color: var(--ok-hi);
 }
+#panelGems .gem-qual-pill.is-removed {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger-hi);
+}
+#panelGems .gem-qual-pill.is-removed strong {
+  color: var(--danger-hi);
+}
+#panelGems .gem-qual-row.is-modified {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+#panelGems .gem-qual-row.is-removed {
+  border-color: var(--danger-border);
+  background: var(--danger-soft);
+  opacity: 0.88;
+}
+#panelGems .gem-qual-row.is-removed .gem-qual-lbl {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+#panelGems .gem-qual-ctrl {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+#panelGems .gem-qual-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+#panelGems .gem-qual-inp {
+  width: 82px;
+}
+#panelGems .gem-qual-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill, 999px);
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+#panelGems .gem-qual-badge.is-custom {
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+#panelGems .gem-qual-badge.is-removed,
+#panelGems .gem-stat-rem-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill, 999px);
+  border: 1px solid var(--danger-border);
+  background: var(--danger-soft);
+  color: var(--danger-hi);
+  font-size: 10px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+#panelGems .gem-qual-add-row {
+  margin-top: 8px;
+}
+#panelGems .gem-qual-caveat {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+#panelGems .field.is-disabled {
+  opacity: 0.6;
+}
+#panelGems tr.gems-stat-removed td {
+  background: var(--danger-soft);
+}
+#panelGems tr.gems-stat-removed .gem-stat-human {
+  text-decoration: line-through;
+  color: var(--muted);
+}
 #panelGems .gem-stat-cell {
   display: flex;
   flex-direction: column;
@@ -6196,6 +6277,55 @@ body[data-density="compact"] .lg-param { padding: 6px 9px; }
   font-size: 12.5px;
   margin-top: 8px;
 }
+#panelGamba .gamba-valdo-map-block {
+  grid-column: 1 / -1;
+}
+#panelGamba .gamba-valdo-map-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+#panelGamba .gamba-valdo-mods-card {
+  margin-bottom: 12px;
+}
+#panelGamba .gamba-valdo-mods-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+#panelGamba .gamba-valdo-mods-summary::-webkit-details-marker {
+  display: none;
+}
+#panelGamba .gamba-valdo-mods-body {
+  margin-top: 10px;
+}
+#panelGamba .gamba-valdo-foils {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+#panelGamba .gamba-valdo-foils-lbl {
+  font-weight: 600;
+  color: var(--text);
+}
+#panelGamba .gamba-foil-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  color: var(--text);
+}
 #panelGamba .gamba-count-info {
   font-size: 12px;
   color: var(--muted);
@@ -6457,7 +6587,7 @@ body[data-density="compact"] .lg-param { padding: 6px 9px; }
 }
 #panelLeagues .lg-card-heading {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
   padding: 0 0 10px;
@@ -6539,15 +6669,14 @@ body[data-density="compact"] .lg-param { padding: 6px 9px; }
 }
 #panelLeagues .lg-rule-hint {
   font-size: 11.5px;
-  line-height: 1.3;
+  line-height: 1.35;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 #panelLeagues .lg-row-ctrl {
   display: grid;
-  grid-template-columns: 82px 66px 18px 64px 26px;
+  grid-template-columns: 76px 64px 18px 98px 26px;
   align-items: center;
   gap: 5px;
   flex-shrink: 0;

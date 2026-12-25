@@ -32,7 +32,7 @@ public sealed partial class WebEditorServer
     /// Admin-only moderation endpoints (strictly dispatched on port 7075 after CheckAuthorization,
     /// never exposed on the guest portal port 7076, never recorded in RevisionHistoryService or PatchNotes).
     /// </summary>
-    async Task<bool> TryHandleModerationApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleModerationApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (!path.StartsWith("/api/moderation/", StringComparison.Ordinal))
             return false;

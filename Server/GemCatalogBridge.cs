@@ -288,6 +288,10 @@ public sealed class GemCatalogBridge
             if (gem is null) return;
             string? effectId = skills.EffectId(variant.Effect);
             if (string.IsNullOrWhiteSpace(effectId)) return;
+            if (type.Id.Contains("Royale", StringComparison.OrdinalIgnoreCase)
+                || effectId.Contains("Royale", StringComparison.OrdinalIgnoreCase)
+                || variant.Name.Contains("Royale", StringComparison.OrdinalIgnoreCase))
+                return;
             if (!seen.Add(effectId)) return;
 
             bool isSupport = gem.IsSupport;
@@ -310,7 +314,7 @@ public sealed class GemCatalogBridge
                 _ => "white",
             };
 
-            var tags = CollectTags(skills, variant.Effect, isSupport, isAwakened, isExceptional, isVaal, isTransfigured);
+            var tags = CollectTags(skills, variant.Effect, type.Row, variant.Index, isSupport, isAwakened, isExceptional, isVaal, isTransfigured);
             var desc = new GemDescriptor(
                 effectId,
                 variant.Effect,
@@ -355,24 +359,42 @@ public sealed class GemCatalogBridge
         });
     }
 
-    static IReadOnlyList<string> CollectTags(SkillCatalog skills, int effectRow, bool isSupport, bool isAwakened,
-        bool isExceptional, bool isVaal, bool isTransfigured)
+    static IReadOnlyList<string> CollectTags(SkillCatalog skills, int effectRow, int gemRow, int variantIndex,
+        bool isSupport, bool isAwakened, bool isExceptional, bool isVaal, bool isTransfigured)
     {
-        var tags = new List<string>(8);
+        var tags = new List<string>(14);
         if (isSupport) tags.Add("Support");
         if (isAwakened) tags.Add("Awakened");
         if (isExceptional) tags.Add("Exceptional");
         if (isVaal) tags.Add("Vaal");
         if (isTransfigured) tags.Add("Transfigured");
-        if (skills.IsAttack(effectRow)) tags.Add("Attack");
-        if (skills.IsMelee(effectRow)) tags.Add("Melee");
-        if (skills.IsSpell(effectRow)) tags.Add("Spell");
-        if (skills.IsProjectile(effectRow)) tags.Add("Projectile");
-        if (skills.IsArea(effectRow)) tags.Add("AoE");
-        if (skills.IsAura(effectRow)) tags.Add("Aura");
-        if (skills.IsNova(effectRow)) tags.Add("Nova");
-        if (skills.IsBrand(effectRow)) tags.Add("Brand");
+        if (skills.IsAttack(effectRow) || skills.GemHasTag(gemRow, variantIndex, "attack")) tags.Add("Attack");
+        if (skills.IsMelee(effectRow) || skills.GemHasTag(gemRow, variantIndex, "melee")) tags.Add("Melee");
+        if (skills.IsSpell(effectRow) || skills.GemHasTag(gemRow, variantIndex, "spell")) tags.Add("Spell");
+        if (skills.IsProjectile(effectRow) || skills.GemHasTag(gemRow, variantIndex, "projectile")) tags.Add("Projectile");
+        if (skills.IsArea(effectRow) || skills.GemHasTag(gemRow, variantIndex, "aoe")) tags.Add("AoE");
+        if (skills.IsAura(effectRow) || skills.GemHasTag(gemRow, variantIndex, "aura")) tags.Add("Aura");
+        if (skills.IsNova(effectRow) || skills.GemHasTag(gemRow, variantIndex, "nova")) tags.Add("Nova");
+        if (skills.IsBrand(effectRow) || skills.GemHasTag(gemRow, variantIndex, "brand")) tags.Add("Brand");
         if (skills.IsInstant(effectRow)) tags.Add("Instant");
+        if (skills.HasType(effectRow, "Minion") || skills.GemHasTag(gemRow, variantIndex, "minion")) tags.Add("Minion");
+        if (skills.HasType(effectRow, "Totem") || skills.HasType(effectRow, "SummonsTotem") || skills.GemHasTag(gemRow, variantIndex, "totem")) tags.Add("Totem");
+        if (skills.HasType(effectRow, "Trap") || skills.HasType(effectRow, "Trapped") || skills.GemHasTag(gemRow, variantIndex, "trap")) tags.Add("Trap");
+        if (skills.HasType(effectRow, "Mine") || skills.HasType(effectRow, "RemoteMined") || skills.GemHasTag(gemRow, variantIndex, "mine")) tags.Add("Mine");
+        if (skills.HasType(effectRow, "AppliesCurse") || skills.HasType(effectRow, "Hex") || skills.HasType(effectRow, "Mark")
+            || skills.GemHasTag(gemRow, variantIndex, "curse") || skills.GemHasTag(gemRow, variantIndex, "hex") || skills.GemHasTag(gemRow, variantIndex, "mark"))
+            tags.Add("Curse");
+        if (skills.IsWarcry(effectRow) || skills.GemHasTag(gemRow, variantIndex, "warcry")) tags.Add("Warcry");
+        if (skills.IsChannelled(effectRow) || skills.GemHasTag(gemRow, variantIndex, "channelling")) tags.Add("Channel");
+        if (skills.IsTravel(effectRow) || skills.GemHasTag(gemRow, variantIndex, "travel")) tags.Add("Travel");
+        if (skills.IsGuard(effectRow) || skills.GemHasTag(gemRow, variantIndex, "guard")) tags.Add("Guard");
+        if (skills.IsStrike(effectRow) || skills.GemHasTag(gemRow, variantIndex, "strike")) tags.Add("Strike");
+        if (skills.HasType(effectRow, "Slam") || skills.GemHasTag(gemRow, variantIndex, "slam")) tags.Add("Slam");
+        if (skills.HasType(effectRow, "Fire") || skills.GemHasTag(gemRow, variantIndex, "fire")) tags.Add("Fire");
+        if (skills.HasType(effectRow, "Cold") || skills.GemHasTag(gemRow, variantIndex, "cold")) tags.Add("Cold");
+        if (skills.HasType(effectRow, "Lightning") || skills.GemHasTag(gemRow, variantIndex, "lightning")) tags.Add("Lightning");
+        if (skills.HasType(effectRow, "Chaos") || skills.GemHasTag(gemRow, variantIndex, "chaos")) tags.Add("Chaos");
+        if (skills.HasType(effectRow, "Physical") || skills.GemHasTag(gemRow, variantIndex, "physical")) tags.Add("Physical");
         return tags;
     }
 
@@ -437,8 +459,9 @@ public sealed class GemCatalogBridge
         {
             GemBalanceHooks.ApplyToEffectStats(desc, level, ov, dict);
             if (!desc.IsSupport) GemBalanceHooks.ApplyActiveQuality(desc.EffectRow, level, quality, ov, dict);
-            if (quality > 0 && Math.Abs(ov.QualityEffectPct) > 1e-6)
-                GemBalanceHooks.ApplyQualityScale(QualityStatsFor(desc.EffectRow), quality, ov.QualityEffectPct, dict, ov.StatOverrides);
+            int effectiveQuality = desc.IsSupport ? quality : Math.Clamp(quality + ov.BonusQuality, 0, 200);
+            if (effectiveQuality > 0 && GemBalanceHooks.HasQualityChanges(ov))
+                GemBalanceHooks.ApplyQualityChanges(desc.EffectRow, level, QualityStatsFor(desc.EffectRow), effectiveQuality, ov, dict);
         }
 
         var map = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -484,6 +507,26 @@ public sealed class GemCatalogBridge
                 {
                     foreach (var (sk, sv) in ov.StatOverrides)
                         parts.Add($"{StatTextCatalog.Label(sk, ru)}: {StatTextCatalog.FormatValue(sk, sv, ru)}");
+                }
+                if (ov.RemovedStats is { Count: > 0 })
+                {
+                    foreach (string rk in ov.RemovedStats)
+                        parts.Add(ru ? $"Удалено: {StatTextCatalog.Label(rk, true)}" : $"Removed: {StatTextCatalog.Label(rk, false)}");
+                }
+                if (ov.RemovedQualityStats is { Count: > 0 })
+                {
+                    foreach (string rq in ov.RemovedQualityStats)
+                        parts.Add(ru ? $"Удалено качество: {StatTextCatalog.Label(rq, true)}" : $"Removed quality: {StatTextCatalog.Label(rq, false)}");
+                }
+                if (ov.QualityOverrides is { Count: > 0 })
+                {
+                    foreach (var (qk, qPermille) in ov.QualityOverrides)
+                    {
+                        double per1 = qPermille / 1000.0;
+                        parts.Add(ru
+                            ? $"Качество ({StatTextCatalog.Label(qk, true)}): {StatTextCatalog.FormatDoubleValue(qk, per1, true)}/1%"
+                            : $"Quality ({StatTextCatalog.Label(qk, false)}): {StatTextCatalog.FormatDoubleValue(qk, per1, false)}/1%");
+                    }
                 }
                 if (parts.Count > 0)
                     lines.Add($"• {name}: {string.Join(", ", parts)}");

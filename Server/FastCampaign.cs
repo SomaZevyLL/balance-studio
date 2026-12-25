@@ -187,7 +187,7 @@ public sealed partial class CampaignProgressionEngine
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandleFastCampaignApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleFastCampaignApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "POST" && path == "/api/fastcampaign/save")
         {

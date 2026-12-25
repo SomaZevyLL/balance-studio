@@ -158,6 +158,12 @@ async function main(){
          assert.equal(await js("document.querySelector('.lf-count').innerText"),'0');
          await click('.lf-weights');
          await checkWeights(lang,base);
+         assert.equal(await js("!!document.querySelector('[data-lf-export-local]')"), true, 'Admin Filter Studio must expose export-local button');
+         assert.equal(await js("document.querySelectorAll('.lf-theme-card').length"), 6, 'Admin Filter Studio must render 6 theme cards');
+         assert(await js("document.querySelectorAll('.lf-entry svg.lf-mm-ico').length >= 1"), 'Admin Filter Studio must render SVG minimap icons');
+         if (lang === 'en') {
+           assert(!await js("/[а-яё]/i.test(document.querySelector('.lf')?.innerText || '')"), 'Admin Filter Studio must have 0 Cyrillic in EN');
+         }
          console.log('[Chrome] admin',site,lang,width,'OK');
          continue;
        }
@@ -184,6 +190,16 @@ async function main(){
        assert(await js("performance.getEntriesByType('resource').filter(r=>r.name.endsWith('/api/filter/catalog')).length") > filterHits);
        assert(await js("document.querySelector('.lf-entry.lf-selected')?.innerText.includes('S Tier')"), 'First row S Tier must be auto-selected on open');
        assert.equal(await js("document.querySelectorAll('.lf-inspector input[type=color]').length"), 3, 'Inspector must render rule controls immediately on open');
+       assert.equal(await js("!!document.querySelector('[data-lf-export-local]')"), false, 'Guest portal must hide export-local button');
+       assert.equal(await js("document.querySelectorAll('.lf-theme-card').length"), 6, 'Guest Filter Studio must render 6 theme cards');
+       assert(await js("document.querySelectorAll('.lf-entry svg.lf-mm-ico').length >= 1"), 'Guest Filter Studio must render SVG minimap icons');
+       assert(await js("document.querySelectorAll('.lf-member-pills .lf-pill').length >= 7"), 'Filter Studio must render quick tiering pills');
+       if (lang === 'en') {
+         assert(!await js("/[а-яё]/i.test(document.querySelector('.lf')?.innerText || '')"), 'Guest Filter Studio must have 0 Cyrillic in EN');
+       }
+       await click('.lf-theme-card[data-lf-theme="2"]');
+       assert(await js("document.querySelector('.lf-theme-card[data-lf-theme=\"2\"]').classList.contains('lf-active')"), 'Theme card switches active theme');
+       await click('.lf-theme-card[data-lf-theme="0"]');
        assert.equal(await js("document.querySelector('.lf-top input[type=text]')"), null, 'Rename input must be collapsed behind pencil button initially');
        const change=(q,value,event='input')=>js("(()=>{const n=document.querySelector("+JSON.stringify(q)+");n.value="+JSON.stringify(value)+";n.dispatchEvent(new Event('"+event+"',{bubbles:true}));})()");
        assert(await js("document.querySelector('.lf-top select').value==='0'"));
@@ -238,6 +254,10 @@ async function main(){
        };
        await capture('');
        await click('.lf-check');
+       await change('.lf textarea','Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 2/20');
+       await until("document.querySelector('.lf-body').innerText.includes('C Tier') && !!document.querySelector('.lf-trace') && !!document.querySelector('.lf-reason-badge')");
+       await click('.lf-preset-btn:nth-child(7)');
+       await until("!!document.querySelector('.lf-trace') && document.querySelectorAll('.lf-sim-grid input').length >= 6");
        await change('.lf textarea','Item Class: Stackable Currency\nRarity: Currency\nChaos Orb\n--------\nStack Size: 2/20');
        await until("document.querySelector('.lf-body').innerText.includes('C Tier')");
        await click('.lf-body .lf-drop');

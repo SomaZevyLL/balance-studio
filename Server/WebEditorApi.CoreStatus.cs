@@ -7,13 +7,13 @@ public sealed partial class WebEditorServer
 {
     readonly CoreStatusService _coreStatus;
 
-    Task<bool> TryHandleCoreStatusAsync(HttpListenerContext ctx, string method, string path) =>
+    Task<bool> TryHandleCoreStatusAsync(StudioHttpContext ctx, string method, string path) =>
         TryHandleCoreStatusAsync(ctx, method, path, _coreStatus,
             () => _state.Current,
             ModCompatibilityRegistry.GetLoadedModIds);
 
     internal static async Task<bool> TryHandleCoreStatusAsync(
-        HttpListenerContext ctx,
+        StudioHttpContext ctx,
         string method,
         string path,
         CoreStatusService service,

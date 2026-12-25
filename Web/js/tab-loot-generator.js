@@ -22,7 +22,7 @@ const lootGenerator = (() => {
     model: ['Что учитывает расчёт', 'What the simulation includes'],
     included: ['Один игрок, лига Standard. Сервер использует игровые таблицы предметов, карт и золота, профили лута, бонусы за аффиксы и правила умного лута. У Мейвен и боссов карт учитываются настройки Awakened-гемов.', 'Solo Standard. The server uses item, map and gold tables, loot profiles, affix bonuses and smart loot rules. Maven and map bosses also use Awakened gem settings.'],
     outside: ['Без группы, Атласа игрока, первого убийства, квестов и сторонних событий. У ларца 5 базовых ячеек без модов. Для сосуда Ваал показана обычная часть награды без особых фрагментов, камней и смены свойств при осквернении.', 'Excludes party, personal Atlas, first-kill, quest and external event rewards. The general strongbox has 5 base slots and no mods. The Vaal Vessel shows its regular pool without special fragments, gems or corruption rerolls.'],
-    draftScope: ['Черновики включают выпадение пробуждённых камней, реликвии Affliction, множители, профили, веса валюты, карт гадания, скарабеев и уникальных предметов по источникам, необычный и умный лут. Идолы, Синтез и кампания используют сохранённые настройки. При тире выше 0 учитываются идолы Атласа, кроме вершинных и убер-боссов.', 'Drafts include Awakened gem drops, Affliction Relics, multipliers, profiles, currency, card, scarab and source-specific unique weights, exciting and smart loot. Idols, Synthesis and campaign bonuses use saved settings. Map tiers above 0 include Atlas idols except for pinnacle and Uber bosses.'],
+    draftScope: ['Черновики включают выпадение пробуждённых камней, реликвии Affliction, множители, профили, веса валюты, карт гадания, скарабеев и уникальных предметов по источникам, необычный и умный лут. Идолы, Synthesis и кампания используют сохранённые настройки. При тире выше 0 учитываются идолы Атласа, кроме вершинных и убер-боссов.', 'Drafts include Awakened gem drops, Affliction Relics, multipliers, profiles, currency, card, scarab and source-specific unique weights, exciting and smart loot. Idols, Synthesis and campaign bonuses use saved settings. Map tiers above 0 include Atlas idols except for pinnacle and Uber bosses.'],
     run: ['Запустить серию', 'Run simulation'], running: ['Считаю…', 'Simulating…'],
     active: ['Сохранённые настройки', 'Saved settings'], draft: ['С черновиками', 'With drafts'],
     stale: ['Параметры изменены · повторите серию', 'Settings changed · run again'],
@@ -141,8 +141,8 @@ const lootGenerator = (() => {
   function effectText(row) {
     let value = row.effects;
     if (lang === 'ru') {
-      value = value.replaceAll('Synthesis', 'Синтез').replaceAll('Well-Rolled', 'Умный ролл').replaceAll('Alva (', 'Альва (')
-        .replaceAll('Syndicate (', 'Синдикат (').replaceAll('Delve (', 'Спуск (')
+      value = value.replaceAll('Well-Rolled', 'Умный ролл').replaceAll('Alva (', 'Альва (')
+        .replaceAll('Syndicate (', 'Синдикат (')
         .replaceAll('Extra Fractured Prefix', 'Доп. расколотый префикс').replaceAll('Extra Fractured Suffix', 'Доп. расколотый суффикс')
         .replaceAll('Fractured', 'Раскол').replaceAll('Unique Implicits', 'уникальных собственных свойства')
         .replaceAll('Unique Implicit', 'Уникальное собственное свойство').replaceAll('Empowered', 'Усиление');

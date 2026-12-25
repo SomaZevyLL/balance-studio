@@ -38,12 +38,12 @@ public sealed partial class WebEditorServer
         }
     }
 
-    Task WriteBossCatalog(HttpListenerContext ctx) =>
+    Task WriteBossCatalog(StudioHttpContext ctx) =>
         WriteJsonAsync(ctx, 200, new { Ok = true, Bosses = BossCatalog(_state.Current.Loot, false) });
 
     sealed record BossRequest(string? BossKey, bool? IsUber, bool All, BossTableRule? Rule, BossPityKey? Key);
 
-    async Task BossLootApi(HttpListenerContext ctx, string method, string path)
+    async Task BossLootApi(StudioHttpContext ctx, string method, string path)
     {
         Task Bad() => WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid_boss", Error = "Invalid boss loot request" });
         if (method == "GET" && path == "/api/loot/bosses/pity")

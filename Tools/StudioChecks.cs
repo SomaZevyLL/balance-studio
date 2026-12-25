@@ -247,11 +247,142 @@ internal static class StudioChecks
         LeagueMechanicsEngine.ApplyMapStats(new()
         {
             Enabled = true,
-            Values = new() { ["ritual_tribute_map"] = 20, ["ritual_tribute_player"] = 50, ["shrine_extra_effects"] = 3 },
+            Values = new() { ["ritual_tribute_map"] = 70, ["shrine_extra_effects"] = 3 },
             CustomMapStats = [new() { StatId = Stat.MapRitualTributePlusPct, Value = 4 }],
         }, stats);
         Check(stats[Stat.MapRitualTributePlusPct] == 84 && stats[Stat.MapShrinesHaveXAdditionalEffects] == 3,
-            "Map, character, Atlas and custom contributions stack");
+            "Map, Atlas and custom contributions stack");
+
+        // Wave 2: Russian general card titles (global_maps, atlas_endgame), English league names, zero Cyrillic in EN
+        static bool HasCyrillic(string? s) => !string.IsNullOrEmpty(s) && s.Any(ch => ch is (>= 'А' and <= 'я') or 'Ё' or 'ё');
+        foreach (var g in LeagueStatCatalog.Groups)
+        {
+            bool expectRuTitle = g.Id is "global_maps" or "atlas_endgame";
+            Check(HasCyrillic(g.NameRu) == expectRuTitle && !HasCyrillic(g.NameEn) && !HasCyrillic(g.DescEn),
+                $"League group title language and clean EN desc: {g.Id}");
+        }
+        foreach (var p in LeagueStatCatalog.Params)
+        {
+            Check(!HasCyrillic(p.NameEn) && !HasCyrillic(p.HintEn) && !HasCyrillic(p.BaseEn),
+                $"League param clean EN strings: {p.Key}");
+        }
+        Check(!LeagueStatCatalog.GroupsById.ContainsKey("wisps_allflame")
+            && LeagueStatCatalog.GroupsById.ContainsKey("allflame_embers")
+            && LeagueStatCatalog.ByKey["wisp_empower"].GroupId == "wildwood"
+            && LeagueStatCatalog.ByKey["vaal_extra_chests"].GroupId == "strongbox",
+            "Wave 1 card restructuring: Allflame Embers separated, wisp_empower in Wildwood, vaal_extra_chests in Strongboxes");
+
+        // Wave 1: wisp_empower dust scale (0..10000, step 500) & harb_full rank scale (0..3)
+        var wispDesc = LeagueStatCatalog.ByKey["wisp_empower"];
+        var harbFullDesc = LeagueStatCatalog.ByKey["harb_full"];
+        Check(wispDesc.Min == 0 && wispDesc.Max == 10000 && wispDesc.Step == 500, "wisp_empower uses raw dust scale 0..10000 step 500");
+        Check(harbFullDesc.Min == 0 && harbFullDesc.Max == 3 && harbFullDesc.Step == 1, "harb_full uses rank scale 0..3 step 1");
+        Check(LeagueStatCatalog.ByKey["blight_reopen"].Max == 80
+            && LeagueStatCatalog.ByKey["deli_orbs"].Max == 100
+            && LeagueStatCatalog.ByKey["jun_targets"].Max == 150,
+            "Wave 1 capped ranges match core clamps (blight_reopen 80, deli_orbs 100, jun_targets 150)");
+
+        // Wave 1: legacy JSON migrations (ritual_tribute_player -> ritual_tribute_map, dead dw_resource/dw_lanterns dropped, harb_full 50 -> 3)
+        var migrated = BalanceStudioState.NormalizeLeagues(new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Values = new()
+            {
+                ["ritual_tribute_map"] = 120,
+                ["ritual_tribute_player"] = 80,
+                ["dw_resource"] = 200,
+                ["dw_lanterns"] = 4,
+                ["harb_full"] = 50,
+                ["wisp_empower"] = 4000,
+            },
+        });
+        Check(migrated.Values.GetValueOrDefault("ritual_tribute_map") == 200
+            && !migrated.Values.ContainsKey("ritual_tribute_player")
+            && !migrated.Values.ContainsKey("dw_resource")
+            && !migrated.Values.ContainsKey("dw_lanterns")
+            && migrated.Values.GetValueOrDefault("harb_full") == 3
+            && migrated.Values.GetValueOrDefault("wisp_empower") == 4000,
+            "Legacy league config migrates ritual_tribute_player, drops dead Deepwater keys, clamps harb_full to rank 3, keeps dust scale");
+
+        // Wave 1: early Atlas injection (atlas_mod_effect, jun_chance, global chances, atlas_iiq, exp_one_big) and no double-counting
+        var earlyCfg = new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Values = new()
+            {
+                ["atlas_mod_effect"] = 50,
+                ["atlas_iiq"] = 40,
+                ["jun_chance"] = 80,
+                ["global_league_add_chance"] = 25,
+                ["global_league_base_mult"] = 100,
+                ["exp_one_big"] = 1,
+                ["dw_final_lantern_adrenaline"] = 15,
+            },
+        };
+        var earlyAtlas = new Dictionary<uint, int>();
+        LeagueMechanicsEngine.ApplyEarlyAtlasStats(earlyCfg, earlyAtlas);
+        Check(earlyAtlas.GetValueOrDefault(Stat.MapModEffectPlusPctForNonUniqueMaps) == 50
+            && earlyAtlas.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct) == 40
+            && earlyAtlas.GetValueOrDefault(Stat.MapMasterMissionJunPctChance) == 80
+            && earlyAtlas.GetValueOrDefault(Stat.MapLeagueContentAdditionalChancePct) == 25
+            && earlyAtlas.GetValueOrDefault(Stat.MapLeagueBaseChancePlusPctFinal) == 100
+            && earlyAtlas.GetValueOrDefault(Stat.AtlasKeystoneExtremeArchaeology) == 1
+            && !earlyAtlas.ContainsKey(Stat.MapDeepwaterPlayersGainAdrenalineForXMsOnFinalLanternPlacement),
+            "Early Atlas pass injects mod effect, IIQ, Jun, global chances, and Extreme Archaeology without Deepwater stats");
+        var postStats = new Dictionary<uint, int>(earlyAtlas);
+        LeagueMechanicsEngine.ApplyMapStats(earlyCfg, postStats, request: null, skipEarlyAtlas: true);
+        Check(postStats[Stat.MapModEffectPlusPctForNonUniqueMaps] == 50
+            && postStats[Stat.MapItemDropQuantityPlusPct] == 40
+            && postStats[Stat.MapMasterMissionJunPctChance] == 80
+            && postStats[Stat.AtlasKeystoneExtremeArchaeology] == 1
+            && !postStats.ContainsKey(Stat.MapDeepwaterPlayersGainAdrenalineForXMsOnFinalLanternPlacement),
+            "AreaStatsComposed pass with skipEarlyAtlas does not double-count early Atlas stats");
+
+        // Wave 1: non-Atlas fallback for exp_one_big adds +200% radius & +100% placement range
+        var nonAtlasExp = new Dictionary<uint, int>();
+        LeagueMechanicsEngine.ApplyMapStats(new() { Enabled = true, Values = new() { ["exp_one_big"] = 1 } }, nonAtlasExp, request: null, skipEarlyAtlas: false);
+        Check(nonAtlasExp.GetValueOrDefault(Stat.AtlasKeystoneExtremeArchaeology) == 1
+            && nonAtlasExp.GetValueOrDefault(Stat.MapExpeditionExplosionRadiusPlusPct) == 200
+            && nonAtlasExp.GetValueOrDefault(Stat.MapExpeditionMaximumPlacementDistancePlusPct) == 100,
+            "exp_one_big non-Atlas fallback mirrors Extreme Archaeology +200% radius / +100% placement range");
+
+        // Wave 1: Deepwater adrenaline ms conversion & isolation
+        var dwStats = new Dictionary<uint, int>();
+        LeagueMechanicsEngine.ApplyDeepwaterStats(earlyCfg, dwStats);
+        Check(dwStats.GetValueOrDefault(Stat.MapDeepwaterPlayersGainAdrenalineForXMsOnFinalLanternPlacement) == 15000,
+            "dw_final_lantern_adrenaline converts seconds to milliseconds for Deepwater zones");
+
+        // Wave 1: Deepwater SystemSettings neutrality, apply, and clean restore
+        using (var dwCoord = new SystemSettingsCoordinator(_ => { }))
+        {
+            var dwState = new BalanceStudioState(_ => { });
+            using var dwEngine = new LeagueMechanicsEngine(dwState, dwCoord, _ => { });
+            double origDucat = SystemSettings.Default.Get("deepwater_room_ducat_chance");
+            dwState.SetLeaguesConfig(new() { Enabled = true, Values = new() { ["dw_room_ducat"] = 15 } });
+            dwEngine.SyncAll();
+            Check(Math.Abs(SystemSettings.Default.Get("deepwater_room_ducat_chance") - origDucat) < 1e-6,
+                "Deepwater SystemSetting at default stays neutral");
+            dwState.SetLeaguesConfig(new() { Enabled = true, Values = new() { ["dw_room_ducat"] = 45, ["dw_miniboss"] = 60 } });
+            dwEngine.SyncAll();
+            Check(Math.Abs(SystemSettings.Default.Get("deepwater_room_ducat_chance") - 45) < 1e-6
+                && Math.Abs(SystemSettings.Default.Get("deepwater_miniboss_chance") - 60) < 1e-6,
+                "Deepwater SystemSettings apply live overrides");
+            dwEngine.Dispose();
+            Check(Math.Abs(SystemSettings.Default.Get("deepwater_room_ducat_chance") - origDucat) < 1e-6,
+                "Deepwater SystemSettings cleanly restore on Dispose");
+        }
+
+        // Wave 1: shrine_extra_effects deduplication with MapShrinesGrantARandomAdditionalEffect
+        var dedup = new LeagueMechanicsEngine.ShrineDedup();
+        var fakeInstance = new InstanceState();
+        Check(LeagueMechanicsEngine.ShouldTriggerShrineExtra(dedup, fakeInstance, 10.0, hasNativeExtra: true)
+            && !LeagueMechanicsEngine.ShouldTriggerShrineExtra(dedup, fakeInstance, 10.05, hasNativeExtra: true)
+            && LeagueMechanicsEngine.ShouldTriggerShrineExtra(dedup, fakeInstance, 15.0, hasNativeExtra: true),
+            "shrine_extra_effects skips immediate secondary trigger when native extra shrine effect is active");
+        var dedupNoNative = new LeagueMechanicsEngine.ShrineDedup();
+        Check(LeagueMechanicsEngine.ShouldTriggerShrineExtra(dedupNoNative, fakeInstance, 10.0, hasNativeExtra: false)
+            && LeagueMechanicsEngine.ShouldTriggerShrineExtra(dedupNoNative, fakeInstance, 10.05, hasNativeExtra: false),
+            "shrine_extra_effects triggers normally without native extra shrine effect");
         var forest = new LeagueMechanicsConfig
         {
             Enabled = true,
@@ -282,6 +413,158 @@ internal static class StudioChecks
             && json.RootElement.GetProperty("extra").GetBoolean(), "Preserving Delve equipment and other keys");
         Check(LeagueMechanicsEngine.AddAzurite("""{"azurite":4294967294}""", 30, out uint high) is not null
             && high == uint.MaxValue && LeagueMechanicsEngine.AddAzurite(initial, 0, out _) is null, "Azurite bound and zero");
+    }
+
+    static void LeaguesWaveOneIntegration(MapDevice devices)
+    {
+        var beachRow = GameServer.Core.ClientTables.Table("WorldAreas").First(r => r.Text("Id") == "MapWorldsBeach");
+        var beachArea = new MapDevice.MapArea((ushort)beachRow.Int("HASH16"), "MapWorldsBeach", beachRow.Text("Name") ?? "Beach", 16)
+        { Level = 83, IsMapArea = true, UsesAtlas = true };
+        var explicitMods = new MapMods(new Dictionary<uint, int>
+        {
+            [Stat.MapItemDropQuantityPlusPct] = 40,
+            [Stat.MapPackSizePlusPct] = 20,
+        })
+        {
+            MapRarity = ItemRarity.Rare,
+            ExplicitMods =
+            [
+                new Dictionary<uint, int> { [Stat.MapItemDropQuantityPlusPct] = 40, [Stat.MapPackSizePlusPct] = 20 },
+            ],
+            ExplicitModKinds = [1],
+        };
+        var atlasRun = new MapDevice.Run("Wave1Hero", beachArea, explicitMods) { Atlas = true };
+        var atlasReq = new AreaStatsRequest("Wave1Hero", "Allflame", beachArea.Hash16, atlasRun) { Seed = 777u };
+
+        // 1) atlas_mod_effect (+50%) scales explicit mods in BOTH ComposeMapAreaStats and ComposeMapDisplayStats
+        //    and atlas_iiq (+30%) folds cleanly with Meticulous Appraiser
+        var modEffCfg = new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Values = new()
+            {
+                ["atlas_mod_effect"] = 50,
+                ["atlas_iiq"] = 30,
+                ["atlas_iir"] = 25,
+                ["atlas_pack_size"] = 10,
+                ["atlas_two_bosses"] = 1,
+                ["beyond_always"] = 1,
+                ["jun_chance"] = 100,
+                ["exp_one_big"] = 1,
+            },
+        };
+        var atlas = new Dictionary<uint, int>();
+        LeagueMechanicsEngine.ApplyEarlyAtlas(modEffCfg, atlasRun, atlas, devices);
+        var composed = Game.ComposeMapAreaStats(explicitMods, 16, atlas, new HashSet<string>(), 0);
+        // Before AreaStatsComposed (where BetrayalModule.PlanTerrain runs), Jun chance is already 100!
+        Check(composed.GetValueOrDefault(Stat.MapMasterMissionJunPctChance) == 100,
+            "jun_chance is already present in composed stats before BetrayalModule.PlanTerrain runs");
+        // Explicit 40% IIQ scaled by +50% -> 60%, plus BS +30% = 90%; Pack Size 20% * 1.5 = 30% + BS 10% = 40%
+        Check(composed.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct) == 90
+            && composed.GetValueOrDefault(Stat.MapItemDropRarityPlusPct) == 25
+            && composed.GetValueOrDefault(Stat.MapPackSizePlusPct) == 40,
+            "atlas_mod_effect scales explicit map mods (40->60 IIQ, 20->30 Pack) and stacks cleanly with BS bonuses");
+        // Extreme Archaeology folded natively by MapAreaStats.cs:410-414
+        Check(composed.GetValueOrDefault(Stat.AtlasKeystoneExtremeArchaeology) == 1
+            && composed.GetValueOrDefault(Stat.MapExpeditionExplosionRadiusPlusPct) == 200
+            && composed.GetValueOrDefault(Stat.MapExpeditionMaximumPlacementDistancePlusPct) == 100,
+            "exp_one_big triggers native MapAreaStats Extreme Archaeology +200% radius and +100% placement range");
+        // Subsequent AreaStatsComposed pass must not double-count early Atlas stats
+        LeagueMechanicsEngine.ApplyArea(modEffCfg, atlasReq, composed, devices);
+        Check(composed.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct) == 90
+            && composed.GetValueOrDefault(Stat.MapModEffectPlusPctForNonUniqueMaps) == 50
+            && composed.GetValueOrDefault(Stat.MapMasterMissionJunPctChance) == 100
+            && composed.GetValueOrDefault(Stat.MapExpeditionExplosionRadiusPlusPct) == 200
+            && composed.GetValueOrDefault(Stat.MapSpawnTwoBosses) == 1,
+            "AreaStatsComposed does not double-count early Atlas stats on Atlas maps");
+
+        // 2) Meticulous Appraiser converts BS atlas_iiq into 3x IIR
+        var appraiserAtlas = new Dictionary<uint, int>
+        {
+            [Stat.MapItemDropQuantityInsteadAppliesToMapItemDropRarityAt3TimesValue] = 1,
+        };
+        LeagueMechanicsEngine.ApplyEarlyAtlas(new() { Enabled = true, Values = new() { ["atlas_iiq"] = 30 } }, atlasRun, appraiserAtlas, devices);
+        var appraised = Game.ComposeMapAreaStats(explicitMods, 16, appraiserAtlas, new HashSet<string>(), 0);
+        Check(appraised.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct) == 0
+            && appraised.GetValueOrDefault(Stat.MapItemDropRarityPlusPct) == 210,
+            "atlas_iiq folds through Meticulous Appraiser into 3x IIR (70*3=210, IIQ=0)");
+
+        // 3) Tab overlay (MapAreaDisplayStats + BuildDisplayStats) on Atlas and non-Atlas maps
+        var displayFromCore = Game.ComposeMapDisplayStats(explicitMods, atlas);
+        var displayFromMod = LeagueMechanicsEngine.BuildDisplayStats(modEffCfg, atlasReq, devices);
+        Check(displayFromCore.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct) == 90
+            && displayFromCore.GetValueOrDefault(Stat.MapItemDropRarityPlusPct) == 25
+            && displayFromCore.GetValueOrDefault(Stat.MapPackSizePlusPct) == 40
+            && displayFromMod is not null
+            && displayFromMod.GetValueOrDefault(Stat.MapSpawnTwoBosses) == 1
+            && displayFromMod.GetValueOrDefault(Stat.MapBeyondRules) == 1
+            && !displayFromMod.ContainsKey(Stat.MapItemDropQuantityPlusPct),
+            "Tab overlay shows scaled explicit mods + IIQ/IIR/Pack + Twinned/Beyond without double-counting on Atlas maps");
+        var nonAtlasRun = atlasRun with { Atlas = false };
+        var nonAtlasReq = new AreaStatsRequest("Wave1Hero", "Allflame", beachArea.Hash16, nonAtlasRun);
+        var nonAtlasDisplay = LeagueMechanicsEngine.BuildDisplayStats(modEffCfg with { ApplyToNonAtlasMaps = true }, nonAtlasReq, devices);
+        Check(nonAtlasDisplay is not null
+            && nonAtlasDisplay.GetValueOrDefault(Stat.MapItemDropQuantityPlusPct) == 30
+            && nonAtlasDisplay.GetValueOrDefault(Stat.MapItemDropRarityPlusPct) == 25
+            && nonAtlasDisplay.GetValueOrDefault(Stat.MapPackSizePlusPct) == 10
+            && nonAtlasDisplay.GetValueOrDefault(Stat.MapSpawnTwoBosses) == 1,
+            "Tab overlay emits IIQ/IIR/Pack + Twinned on non-Atlas maps when ApplyToNonAtlasMaps is enabled");
+
+        // 4) Deepwater zones receive Final Lantern Adrenaline via ApplyArea while regular maps do not
+        foreach (var dwRow in GameServer.Core.ClientTables.Table("WorldAreas"))
+        {
+            if (dwRow.Text("Id") != "DeepwaterEncounterVoyage") continue;
+            var dwArea = new MapDevice.MapArea((ushort)dwRow.Int("HASH16"), "DeepwaterEncounterVoyage", dwRow.Text("Name") ?? "Voyage", 0)
+            { Level = 83, IsMapArea = false };
+            var dwRun = new MapDevice.Run("Wave1Hero", dwArea, MapMods.None) { Atlas = false };
+            var dwReq = new AreaStatsRequest("Wave1Hero", "Allflame", dwArea.Hash16, dwRun);
+            var dwCfg = new LeagueMechanicsConfig { Enabled = true, Values = new() { ["dw_final_lantern_adrenaline"] = 12, ["atlas_iiq"] = 50 } };
+            var dwOut = new Dictionary<uint, int>();
+            LeagueMechanicsEngine.ApplyArea(dwCfg, dwReq, dwOut, devices);
+            Check(dwOut.GetValueOrDefault(Stat.MapDeepwaterPlayersGainAdrenalineForXMsOnFinalLanternPlacement) == 12000
+                && !dwOut.ContainsKey(Stat.MapItemDropQuantityPlusPct),
+                "DeepwaterEncounterVoyage receives only Deepwater adrenaline stat (12000 ms) and not map IIQ");
+            break;
+        }
+
+        // 5) Fixed 'abundance' template: zero no-op IsCount stats on a regular Atlas map (MapWorldsBeach)
+        var abundanceCfg = new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Values = new()
+            {
+                ["global_league_add_chance"] = 35,
+                ["sb_chance"] = 60, ["sb_extra"] = 3,
+                ["shrine_chance"] = 50, ["shrine_extra"] = 2,
+                ["exile_chance"] = 100, ["exile_extra"] = 2,
+                ["torment_chance"] = 45, ["torment_extra"] = 2,
+                ["harvest_chance_flat"] = 40,
+                ["breach_chance_flat"] = 40,
+                ["exp_chance"] = 40,
+                ["legion_chance"] = 40,
+                ["blight_chance"] = 40,
+                ["abyss_chance"] = 40,
+                ["deli_chance"] = 40,
+                ["ritual_chance"] = 40,
+                ["essence_chance"] = 60, ["essence_extra_monoliths"] = 2,
+                ["beyond_chance"] = 50,
+                ["harb_force"] = 1, ["harb_extra"] = 2,
+                ["heist_cache_chance"] = 40,
+                ["settlers_ore_chance"] = 50,
+                ["merc_chance"] = 50,
+            },
+        };
+        var abAtlas = new Dictionary<uint, int>();
+        LeagueMechanicsEngine.ApplyEarlyAtlas(abundanceCfg, atlasRun, abAtlas, devices);
+        var abStats = Game.ComposeMapAreaStats(MapMods.None, 16, abAtlas, new HashSet<string>(), 0);
+        LeagueMechanicsEngine.ApplyArea(abundanceCfg, atlasReq, abStats, devices);
+        Check(abStats.GetValueOrDefault(Stat.MapNumExtraStrongboxes) == 3
+            && abStats.GetValueOrDefault(Stat.MapNumExtraShrines) == 2
+            && abStats.GetValueOrDefault(Stat.MapSpawnExtraExiles) == 2
+            && abStats.GetValueOrDefault(Stat.MapSpawnExtraTormentSpirits) == 2
+            && abStats.GetValueOrDefault(Stat.MapExtraMonoliths) == 2
+            && abStats.GetValueOrDefault(Stat.MapNumExtraHarbingers) == 2,
+            "Abundance template triggers all 6 IsCount encounter bonuses with 0 no-ops on MapWorldsBeach");
     }
 
     static void Crafting()
@@ -1534,6 +1817,7 @@ internal static class StudioChecks
                     }
                 }
                 Check(ordinary > 0 && excluded > 0, "Beach and Seething Chyme present");
+                LeaguesWaveOneIntegration(devices);
                 NativeForest(new BalanceStudioState(Console.WriteLine)).GetAwaiter().GetResult();
                 WildwoodBurrowIntegration(new BalanceStudioState(Console.WriteLine)).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count} native Wildwood checks passed.");
@@ -1605,6 +1889,12 @@ internal static class StudioChecks
                 beforeWave = _count;
                 V135IdolsSkipMapTierChecks(args[0]);
                 Console.WriteLine($"[OK] {_count - beforeWave} V135IdolsSkipMapTier checks passed.");
+                beforeWave = _count;
+                GemsOverhaulChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} GemsOverhaul checks passed.");
+                beforeWave = _count;
+                ValdoPuzzleBoxChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} ValdoPuzzleBox checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -4045,6 +4335,10 @@ internal static class StudioChecks
             Check(evalResult.GetProperty("Reason").GetString() == "default",
                 "Evaluate ignores sanitized nonexistent BaseType entries");
             Console.WriteLine($"[OK] Loot filter BaseType audit: {distinctEmitted.Count} distinct / {checkedOccurrences} occurrences against {valid.Count} client.db BaseItemTypes (0 invalid, 0 empty).");
+
+            // Wave 1 comprehensive checks: S6 Mirror/Divine/Chaos, Alchemy/Alteration > Transmute/Aug,
+            // 6 themes x 7 strictnesses + client.db Class cross-check, AntiClutter 3.29 guards, legacy JSON compatibility.
+            FilterWave1Checks(valid, loot, gems, mtx, state);
         }
         finally
         {
@@ -4148,7 +4442,7 @@ internal static class StudioChecks
         listener.Prefixes.Add(url);
         listener.Start();
         using var http=new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler{UseProxy=false}){Timeout=TimeSpan.FromSeconds(8)};
-        foreach(var op in new[]{"save","reset","install","generate","simulate","patch"})
+        foreach(var op in new[]{"save","reset","install","export-local","generate","simulate","patch"})
         {
             var task=http.PostAsync(url+"api/filter/"+op,new System.Net.Http.StringContent("{}",System.Text.Encoding.UTF8,"application/json"));
             var ctx=await listener.GetContextAsync().WaitAsync(http.Timeout);
@@ -4162,8 +4456,277 @@ internal static class StudioChecks
                 _=>(int)res.StatusCode==403
             },"Guest /"+op);
         }
+        // Admin export-local strictly rejects path traversal, reserved names, and non-.filter extensions (400) without touching disk.
+        foreach (string badName in new[] { "../evil.filter", "..\\evil.filter", "sub/a.filter", "sub\\a.filter", "C:a.filter", "CON.filter", "NUL.filter", ".filter", "bad.txt", "", "   ", "a*b.filter" })
+        {
+            Check(!WebEditorServer.IsSafeExportFileName(badName), $"IsSafeExportFileName rejects '{badName}'");
+            var task = http.PostAsync(url + "api/filter/export-local",
+                new System.Net.Http.StringContent(JsonSerializer.Serialize(new { fileName = badName, config = new LootFilterConfig() }), System.Text.Encoding.UTF8, "application/json"));
+            var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+            await WebEditorServer.ServeFilter(ctx, Rows, Sample, allowLocalExport: true);
+            using var res = await task;
+            Check((int)res.StatusCode == 400, $"Admin /export-local rejects '{badName}' with 400");
+        }
+        Check(WebEditorServer.IsSafeExportFileName("LocalExile_Studio.filter")
+            && WebEditorServer.IsSafeExportFileName("My Filter - 3.29.filter"),
+            "IsSafeExportFileName accepts safe .filter names");
         if(Environment.GetEnvironmentVariable("BS_FILTER_BROWSER")=="1")
             await BrowserCheck(web,port,Rows(),Sample);
+    }
+
+    static void FilterWave1Checks(HashSet<string> validBases, LootCatalogBridge loot, GemCatalogBridge gems, CosmeticsDropsEngine mtx, BalanceStudioState state)
+    {
+        int before = _count;
+        var cleanSnap = state.Current with
+        {
+            Loot = new(),
+            Awakened = new(),
+            Affliction = new(),
+            Cosmetics = new(),
+            GemsByEffectId = new Dictionary<string, GemOverride>(),
+            UniquesByKey = new Dictionary<string, UniqueOverride>(),
+        };
+        var raw = LootFilterCatalog.Build(cleanSnap, loot, gems, mtx);
+
+        // Build authoritative ItemClasses.Name set from client.db.
+        var validClasses = new HashSet<string>(StringComparer.Ordinal);
+        if (GameServer.Core.ClientTables.TableOrNull("ItemClasses") is { } clsTable)
+        {
+            for (int i = 0; i < clsTable.Count; i++)
+            {
+                string? name = clsTable[i].TextOrNull("Name");
+                if (!string.IsNullOrWhiteSpace(name)) validClasses.Add(name!);
+            }
+        }
+        Check(validClasses.Count >= 50, $"Loaded ItemClasses from client.db ({validClasses.Count})");
+        var classMap = LootFilterCatalog.ClassMap();
+        Check(classMap["Map"] == "Maps" && classMap["MapKey"] == "Maps"
+            && classMap["Active Skill Gem"] == "Skill Gems" && classMap["Support Skill Gem"] == "Support Gems"
+            && classMap["AtlasRelic"] == "Idols" && classMap["BrequelFruit"] == "Wombgifts"
+            && classMap["NecropolisPack"] == "Embers of the Allflame" && classMap["DeepwaterChart"] == "Chart"
+            && classMap["CocoonedItem"] == "Enshrouded Items" && classMap["CursedDucat"] == "Cursed Ducat",
+            "ClassMap resolves exact 3.29 client.db ItemClasses names");
+
+        // (1) Mirror, Divine, and Chaos are Show at S6 with StackSize == 1, and currency:0 has NO StackSize >= 2 bug.
+        var cfgS6 = new LootFilterConfig { Strictness = 6, Theme = 0, Balance = true };
+        var engS6 = new LootFilterEngine(cfgS6, LootFilterCatalog.Prepare(raw, cfgS6));
+        string textS6 = engS6.Generate();
+        Check(engS6.EvaluateShow(new FilterDrop("Mirror of Kalandra", "Stackable Currency", "Normal", 83, 83, 35, 0, 0, 0, false, false, false, 1, 0))
+            && engS6.EvaluateShow(new FilterDrop("Divine Orb", "Stackable Currency", "Normal", 83, 83, 35, 0, 0, 0, false, false, false, 1, 0))
+            && engS6.EvaluateShow(new FilterDrop("Chaos Orb", "Stackable Currency", "Normal", 83, 83, 12, 0, 0, 0, false, false, false, 1, 0))
+            && !engS6.EvaluateShow(new FilterDrop("Scroll of Wisdom", "Stackable Currency", "Normal", 83, 83, 1, 0, 0, 0, false, false, false, 1, 0))
+            && !engS6.EvaluateShow(new FilterDrop("Plate Vest", "Body Armours", "Normal", 83, 83, 1, 0, 0, 0, false, false, false, 1, 0)),
+            "S6 keeps Mirror, Divine, and Chaos Show at StackSize == 1 while hiding Wisdom and Plate Vest");
+        var curr0Block = textS6.Split("\n# ").Single(b => b.StartsWith("currency:0 ", StringComparison.Ordinal));
+        Check(!curr0Block.Contains("StackSize >= 2", StringComparison.Ordinal)
+            && curr0Block.Contains("PlayAlertSound 6 300", StringComparison.Ordinal)
+            && curr0Block.Contains("SetFontSize 45", StringComparison.Ordinal),
+            "S6 currency:0 has no StackSize >= 2 bug, uses Font 45 and PlayAlertSound 6 300");
+
+        // (2) Alchemy and Alteration rank strictly above Transmutation and Augmentation, and stay Show at S2.
+        var prepS2 = LootFilterCatalog.Prepare(raw, new LootFilterConfig { Strictness = 2 });
+        int TierOfBase(string name) => prepS2.First(r => r.Group == "currency" && r.Base == name).Auto;
+        int tAlch = TierOfBase("Orb of Alchemy"), tAlt = TierOfBase("Orb of Alteration"),
+            tTrans = TierOfBase("Orb of Transmutation"), tAug = TierOfBase("Orb of Augmentation");
+        Check(tAlch < tTrans && tAlch < tAug && tAlt < tTrans && tAlt < tAug,
+            $"Alchemy/Alteration outrank Transmutation/Augmentation (alch={tAlch}, alt={tAlt}, trans={tTrans}, aug={tAug})");
+        var engS2 = new LootFilterEngine(new LootFilterConfig { Strictness = 2 }, prepS2);
+        Check(engS2.EvaluateShow(new FilterDrop("Orb of Alchemy", "Stackable Currency", "Normal", 83, 83, 2, 0, 0, 0, false, false, false, 1, 0))
+            && engS2.EvaluateShow(new FilterDrop("Orb of Alteration", "Stackable Currency", "Normal", 83, 83, 2, 0, 0, 0, false, false, false, 1, 0))
+            && !engS2.EvaluateShow(new FilterDrop("Orb of Transmutation", "Stackable Currency", "Normal", 83, 83, 1, 0, 0, 0, false, false, false, 1, 0))
+            && !engS2.EvaluateShow(new FilterDrop("Orb of Augmentation", "Stackable Currency", "Normal", 83, 83, 1, 0, 0, 0, false, false, false, 1, 0)),
+            "S2 keeps Alchemy & Alteration visible while hiding Transmutation & Augmentation");
+
+        // (3) All 6 themes x 7 strictnesses pass Validate(), contain DisableDropSound on Hide (S1..S6),
+        //     PlayAlertSound 6 300 on T0, exact 3.29 classes, and valid client.db Class & BaseType tokens.
+        string[] required329Classes = ["Idols", "Wombgifts", "Embers of the Allflame", "Chart", "Enshrouded Items", "Cursed Ducat"];
+        var classRegex = new System.Text.RegularExpressions.Regex(@"""([^""\\]*(?:\\.[^""\\]*)*)""");
+        for (int theme = 0; theme < LootFilterStyles.ThemeCount; theme++)
+        {
+            for (int strictness = 0; strictness <= 6; strictness++)
+            {
+                var cfg = new LootFilterConfig { Theme = theme, Strictness = strictness, Balance = true };
+                var prep = LootFilterCatalog.Prepare(raw, cfg);
+                string text = new LootFilterEngine(cfg, prep).Generate();
+                LootFilterEngine.Validate(text);
+                Check(text.Contains(FilterStyle.Themes[theme], StringComparison.Ordinal),
+                    $"Theme {theme} header present at S{strictness}");
+                Check(text.Contains("PlayAlertSound 6 300", StringComparison.Ordinal),
+                    $"Theme {theme} S{strictness} emits PlayAlertSound 6 300 on T0");
+                if (strictness >= 1)
+                {
+                    Check(text.Contains("DisableDropSound", StringComparison.Ordinal)
+                        && text.Contains("SetFontSize 18", StringComparison.Ordinal),
+                        $"Theme {theme} S{strictness} emits Font 18 + DisableDropSound on Hide");
+                }
+                foreach (var cls in required329Classes)
+                    Check(text.Contains($"\"{cls}\"", StringComparison.Ordinal),
+                        $"Theme {theme} S{strictness} includes 3.29 class \"{cls}\"");
+
+                // Cross-check every emitted Class token against client.db ItemClasses.Name.
+                foreach (var rawLine in text.Split('\n'))
+                {
+                    var line = rawLine.Trim();
+                    if (!line.StartsWith("Class ", StringComparison.Ordinal)) continue;
+                    foreach (System.Text.RegularExpressions.Match m in classRegex.Matches(line))
+                    {
+                        string clsName = m.Groups[1].Value;
+                        Check(validClasses.Contains(clsName), $"Emitted Class \"{clsName}\" exists in client.db ItemClasses");
+                    }
+                }
+                var (emittedBases, _, emptyDirs) = ParseEmittedBaseTypes(text);
+                Check(emptyDirs == 0 && emittedBases.All(validBases.Contains),
+                    $"Theme {theme} S{strictness} emits only valid client.db BaseTypes with 0 empty directives");
+            }
+        }
+
+        // Check stepped font gradation on NeverSink Default currency family.
+        var nsCurr = Enumerable.Range(0, 12).Select(t => LootFilterStyles.ResolveStyle(0, "currency", t)).ToArray();
+        Check(nsCurr[0].Font == 45 && nsCurr[1].Font == 45 && nsCurr[2].Font == 44 && nsCurr[3].Font == 42
+            && nsCurr[4].Font == 38 && nsCurr[5].Font == 36 && nsCurr[6].Font == 34
+            && nsCurr[11].Font == 18 && nsCurr[11].DisableDropSound,
+            "Stepped font gradation matches 45/45/44/42/38/36/34 -> 18 + DisableDropSound");
+
+        // (4) AntiClutter S6 safety guards + LookupMapTier / ResolveMapTierFromId + BuildFilterDrop 3.29 fields.
+        var delS6 = new LootAntiClutterConfig { DeleteFilterHidden = true, FilterStrictness = 6, DeleteMinAreaLevel = 68 };
+        ItemCatalog.BaseType ReqBase(string id) => Program.Items?.Find(id) ?? throw new InvalidOperationException($"Missing client.db base {id}");
+        Item MkItem(ItemCatalog.BaseType b, ItemRarity r = ItemRarity.Normal, byte strands = 0, bool foulborn = false, byte q = 0, bool mirrored = false) =>
+            new(b.Hash, b.Components, b.VisualIdentity)
+            {
+                ItemLevel = 83,
+                Rarity = r,
+                MemoryStrands = strands,
+                Foulborn = foulborn,
+                Quality = q,
+                Mirrored = mirrored,
+                StackSize = 1,
+            };
+        var mirrorBase = ReqBase("Metadata/Items/Currency/CurrencyDuplicate");
+        var lockBase = ReqBase("Metadata/Items/Currency/CurrencyHinekorasLock");
+        var divineBase = ReqBase("Metadata/Items/Currency/CurrencyModValues");
+        var ducatBase = ReqBase("Metadata/Items/QuestItems/Deepwater/DeepwaterQuestDucat1");
+        var cocoonBase = ReqBase("Metadata/Items/Legion/CocoonedBodyArmour");
+        var valdoBase = ReqBase("Metadata/Items/Maps/MapKeyReliquary");
+        var nightmareBase = ReqBase("Metadata/Items/Maps/MapKeyNightmareBoss");
+        var guardianBase = ReqBase("Metadata/Items/Maps/MapKeyShaperGuardian");
+        var vaalTempleBase = ReqBase("Metadata/Items/Maps/MapKeyVaalTemple");
+        var plateBase = ReqBase("Metadata/Items/Armours/BodyArmours/BodyStr1");
+        var t16Base = ReqBase("Metadata/Items/Maps/MapKeyTier16");
+        var t5Base = ReqBase("Metadata/Items/Maps/MapKeyTier5");
+
+        Check(!LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(mirrorBase), mirrorBase, 83, false, delS6, Program.Items)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(lockBase), lockBase, 83, false, delS6, Program.Items)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(divineBase), divineBase, 83, false, delS6, Program.Items)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(ducatBase), ducatBase, 83, false, delS6, Program.Items)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(cocoonBase), cocoonBase, 83, false, delS6, Program.Items)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(valdoBase), valdoBase, 83, false, delS6, Program.Items, 16)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(nightmareBase), nightmareBase, 83, false, delS6, Program.Items, 16)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(guardianBase), guardianBase, 83, false, delS6, Program.Items, 16)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(vaalTempleBase), vaalTempleBase, 83, false, delS6, Program.Items, 16)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(plateBase, strands: 20), plateBase, 83, false, delS6, Program.Items)
+            && !LootAntiClutterEngine.ShouldDeleteByFilter(engS6, MkItem(plateBase, ItemRarity.Rare, foulborn: true), plateBase, 83, false, delS6, Program.Items),
+            "AntiClutter S6 protects Mirror, Lock, Divine, Cursed Ducat, Enshrouded, Valdo/Nightmare/Guardian/VaalTemple maps, MemoryStrands, and Foulborn");
+
+        Check(LootAntiClutterEngine.ResolveMapTierFromId(t16Base.Id) == 16
+            && LootAntiClutterEngine.ResolveMapTierFromId(t5Base.Id) == 5
+            && LootAntiClutterEngine.ResolveMapTierFromId(nightmareBase.Id) == 16
+            && LootAntiClutterEngine.ResolveMapTierFromId(guardianBase.Id) == 16
+            && LootAntiClutterEngine.ResolveMapTierFromId(vaalTempleBase.Id) == 16
+            && LootAntiClutterEngine.ResolveMapTierFromId(valdoBase.Id) == 16,
+            "ResolveMapTierFromId handles MapKeyTier1..16 and special endgame MapKey bases");
+
+        var richDrop = LootAntiClutterEngine.BuildFilterDrop(
+            MkItem(plateBase, ItemRarity.Rare, strands: 45, foulborn: true, mirrored: true) with
+            {
+                Influences = ItemInfluence.Shaper,
+                Sockets = [new(SocketColour.Red), new(SocketColour.Green), new(SocketColour.Blue)],
+                Links = [3],
+            },
+            plateBase, 83, 0, Program.Items);
+        Check(richDrop.MemoryStrands == 45 && richDrop.Foulborn && richDrop.Mirrored && richDrop.HasInfluence
+            && richDrop.SocketGroup == "RGB" && richDrop.LinkedSockets == 3 && richDrop.Width >= 1 && richDrop.Height >= 1,
+            "BuildFilterDrop populates MemoryStrands, Foulborn, Mirrored, HasInfluence, SocketGroup, Width, Height");
+
+        // (5) Backward compatibility of old JSON (without DisableDropSound / new FilterDrop fields) + catalog JSON.
+        var oldStyleJson = """{"text":[255,255,255,255],"border":[255,0,0,255],"background":[0,0,0,255],"font":42,"beam":"Red","temp":false,"icon":"Red","size":0,"shape":"Star","sound":1,"volume":200,"custom":""}""";
+        var parsedStyle = JsonSerializer.Deserialize<FilterStyle>(oldStyleJson, JsonSerializerOptions.Web)!;
+        Check(!parsedStyle.DisableDropSound && parsedStyle.Font == 42 && parsedStyle.Sound == 1,
+            "Legacy FilterStyle JSON without disableDropSound deserializes cleanly");
+        var oldProfileJson = """{"strictness":3,"theme":0,"overrides":{"orb":1},"styles":{"0":{"text":[255,0,0,255],"border":[255,0,0,255],"background":[255,255,255,255],"font":45}},"balance":true,"temporary":false,"visibility":{},"looks":{},"extraBases":{},"rules":[]}""";
+        var parsedCfg = JsonSerializer.Deserialize<LootFilterConfig>(oldProfileJson, JsonSerializerOptions.Web)!;
+        Check(parsedCfg.Strictness == 3 && parsedCfg.Overrides["orb"] == 1 && !parsedCfg.Styles[0].DisableDropSound,
+            "Legacy bs.filter.profiles.v2 LootFilterConfig JSON deserializes cleanly");
+        var oldDropJson = """{"baseType":"Chaos Orb","class":"Stackable Currency","rarity":"Normal","itemLevel":83,"areaLevel":83,"dropLevel":12,"sockets":0,"linkedSockets":0,"quality":0,"corrupted":false,"fracturedItem":false,"synthesisedItem":false,"stackSize":1,"mapTier":0}""";
+        var parsedDrop = JsonSerializer.Deserialize<FilterDrop>(oldDropJson, JsonSerializerOptions.Web)!;
+        Check(parsedDrop.BaseType == "Chaos Orb" && parsedDrop.MemoryStrands == 0 && !parsedDrop.Foulborn && parsedDrop.Width == 1 && parsedDrop.Height == 1,
+            "Legacy FilterDrop JSON without 3.29 fields deserializes with safe defaults");
+        using var catDoc = JsonDocument.Parse(WebEditorServer.FilterCatalogJson(raw));
+        Check(catDoc.RootElement.TryGetProperty("categoryPalettes", out var cp) && cp.GetArrayLength() == 6
+            && catDoc.RootElement.TryGetProperty("classMap", out var cm) && cm.GetProperty("AtlasRelic").GetString() == "Idols"
+            && catDoc.RootElement.TryGetProperty("fields", out var flds) && flds.EnumerateArray().Any(x => x.GetString() == "MemoryStrands"),
+            "/api/filter/catalog exposes categoryPalettes, classMap, and expanded 3.29 fields");
+
+        // Verify HasInfluence / SocketGroup syntax validation and matching.
+        LootFilterEngine.Validate("Show\n    HasInfluence Shaper Elder\n    SocketGroup >= 3RGB\n    MemoryStrands >= 1\n    Foulborn True\n    SetFontSize 40\n");
+        var plainInf = richDrop with { MemoryStrands = 0, Foulborn = false, Mirrored = false };
+        var infRule = new LootFilterConfig
+        {
+            Strictness = 6,
+            Rules = [new("KeepRGB", true, true, 1, [new("HasInfluence", "==", "True"), new("SocketGroup", ">=", "3RGB")])],
+        };
+        var infEng = new LootFilterEngine(infRule, LootFilterCatalog.Prepare(raw, infRule));
+        var infHit = JsonSerializer.SerializeToElement(infEng.Evaluate(plainInf));
+        var infNoInf = JsonSerializer.SerializeToElement(infEng.Evaluate(plainInf with { HasInfluence = false }));
+        var infNoRgb = JsonSerializer.SerializeToElement(infEng.Evaluate(plainInf with { SocketGroup = "RRR" }));
+        Check(infHit.GetProperty("Show").GetBoolean() && infHit.GetProperty("Name").GetString() == "KeepRGB"
+            && infNoInf.GetProperty("Name").GetString() != "KeepRGB" && !infNoInf.GetProperty("Show").GetBoolean()
+            && infNoRgb.GetProperty("Name").GetString() != "KeepRGB" && infNoRgb.GetProperty("Name").GetString() == "craft:influenced",
+            "HasInfluence and SocketGroup >= 3RGB rules match and validate accurately");
+
+        // Capture sample blocks for NeverSink Default S4 for diagnostic confirmation if requested.
+        if (Environment.GetEnvironmentVariable("BS_PRINT_FILTER_SAMPLES") == "1")
+        {
+            var sampleCfg = new LootFilterConfig { Theme = 0, Strictness = 4, Balance = true };
+            var sampleEng = new LootFilterEngine(sampleCfg, LootFilterCatalog.Prepare(raw, sampleCfg));
+            string sampleText = sampleEng.Generate();
+            string[] blocks = sampleText.Split("\n# ");
+            void Dump(string title, Func<string, bool> match)
+            {
+                var found = blocks.FirstOrDefault(match);
+                Console.WriteLine($"--- SAMPLE: {title} ---");
+                Console.WriteLine(found is null ? "(not found)" : "# " + found.TrimEnd());
+            }
+            Dump("Mirror of Kalandra", b => b.Contains("\"Mirror of Kalandra\""));
+            Dump("Divine Orb", b => b.Contains("\"Divine Orb\""));
+            Dump("Chaos Orb", b => b.Contains("\"Chaos Orb\""));
+            Dump("Map (Tier 16)", b => b.Contains("\"Map (Tier 16)\""));
+            Dump("Rare Idol (AtlasRelic)", b => b.StartsWith("league:", StringComparison.Ordinal) && b.Contains("Idol"));
+            Dump("Hide (Default S4)", b => b.StartsWith("Default ", StringComparison.Ordinal));
+        }
+
+        // Verify Wave 2 map style polish: regular T16 uses PlayAlertSound 5 300 + 1 Red Square (not Mirror shing),
+        // chase endgame maps (Valdo/Nightmare/ShaperGuardian/VaalTemple) use white bg + purple 100 0 122 + PlayAlertSound 1 300 + 0 Red Square.
+        var mapSpecialBlock = textS6.Split("\n# ").Single(b => b.StartsWith("map:special ", StringComparison.Ordinal));
+        var map0Block = textS6.Split("\n# ").Single(b => b.StartsWith("map:0 ", StringComparison.Ordinal));
+        Check(mapSpecialBlock.Contains("SetBackgroundColor 255 255 255 255", StringComparison.Ordinal)
+            && mapSpecialBlock.Contains("SetTextColor 100 0 122 255", StringComparison.Ordinal)
+            && mapSpecialBlock.Contains("SetBorderColor 100 0 122 255", StringComparison.Ordinal)
+            && mapSpecialBlock.Contains("PlayAlertSound 1 300", StringComparison.Ordinal)
+            && mapSpecialBlock.Contains("MinimapIcon 0 Red Square", StringComparison.Ordinal),
+            "Chase endgame maps use white bg, purple 100 0 122 text/border, PlayAlertSound 1 300, and 0 Red Square");
+        Check(map0Block.Contains("\"Map (Tier 16)\"", StringComparison.Ordinal)
+            && map0Block.Contains("PlayAlertSound 5 300", StringComparison.Ordinal)
+            && map0Block.Contains("MinimapIcon 1 Red Square", StringComparison.Ordinal)
+            && !map0Block.Contains("PlayAlertSound 6 300", StringComparison.Ordinal),
+            "Regular Map (Tier 16) uses PlayAlertSound 5 300 and 1 Red Square without Mirror shing");
+
+        // Verify Evaluate() trace and effectiveReason.
+        var traceEval = JsonSerializer.SerializeToElement(engS6.Evaluate(new FilterDrop("Scroll of Wisdom", "Stackable Currency", "Normal", 83, 83, 1, 0, 0, 0, false, false, false, 1, 0)));
+        Check(traceEval.GetProperty("effectiveReason").GetString() == "strictness"
+            && traceEval.TryGetProperty("trace", out var trArr) && trArr.GetArrayLength() >= 1,
+            "Evaluate returns effectiveReason='strictness' and condition trace for hidden items");
+
+        Console.WriteLine($"[OK] {_count - before} FilterWave1 checks passed.");
     }
 
     static async Task BrowserCheck(string web,int port,List<FilterRow> initial,Func<FilterRequest,Task<List<FilterDrop>>> sample)
@@ -4563,6 +5126,34 @@ internal static class StudioChecks
         engine.Dispose();
         Check(ReferenceEquals(points.GetValue(null), previous) && nodes.GetValue(null) == null, "Breach hook disposal");
         points.SetValue(null, null);
+
+        // Verify hardened Connect() fallback works even when MarkFoulbornItem is null.
+        var markProp = api.GetProperty("MarkFoulbornItem")!;
+        var oldMark = markProp.GetValue(null);
+        try
+        {
+            markProp.SetValue(null, null);
+            using var fallbackEngine = new BreachTreeEngine(state, owner, tiers, Console.WriteLine);
+            Check(BreachTreeEngine.FindGenesisTreeApi() == api && fallbackEngine.Connect(),
+                "BreachTreeEngine.Connect() fallback finds BreachGenesisTree when MarkFoulbornItem is null");
+            Save(new()
+            {
+                BranchPointCaps = new() { [0] = 22, [2] = 15 },
+                NodeOverrides = new() { [34833] = new() { Stats = [new("brequel_equipment_fruit_mod_tier_rating_+", 40)] } }
+            });
+            var livePts = (Func<int, int, int, (int, int)>)points.GetValue(null)!;
+            var liveStats = (IReadOnlyList<(uint, int)>?)((Delegate)nodes.GetValue(null)!).DynamicInvoke(Node(34833));
+            Check(livePts(0, 16, 16) == (22, 22) && livePts(2, 13, 13) == (15, 15)
+                && liveStats is [{ Item2: 40 }],
+                "BreachTreeEngine.Connect() live caps (22/15) and #34833 Modifier Tier Rating (+40) active");
+        }
+        finally
+        {
+            markProp.SetValue(null, oldMark);
+            points.SetValue(null, null);
+            nodes.SetValue(null, null);
+        }
+
         state.ApplyProfile(vanilla, history);
         Console.WriteLine($"[OK] {_count - start} BreachTreeChecks, 98 nodes, 92 edges, 0 raw IDs, 0 disabled bytes.");
     }
@@ -4874,6 +5465,7 @@ internal static class StudioChecks
             socketed.Links is [4,1,1], "Sockets and link groups");
         await ToolHttp(root, unique, builder);
         await CheckWeakUniquesPreset(root, unique);
+        await CheckTcpFallbackAsync(root, unique);
         await QolChecks(root, unique);
         await CheckWeakGemsPreset(root, unique);
         CheckLootFilterBaseTypes(root, unique);
@@ -4906,11 +5498,11 @@ internal static class StudioChecks
             Check(RevisionHistoryService.CountActiveEdits(neutral) == 0 && neutral.Loot.IsEmpty && neutral.Gamba.IsEmpty,
                 "DivCards neutral start has 0 active edits");
 
-            // 2) Full valid card catalog (456 = 470 BaseItemTypes - 14 disabled CurrencyItems)
+            // 2) Full valid card catalog (451 = 470 BaseItemTypes - 14 disabled CurrencyItems - 5 retired in 3.29 audit)
             var cards = loot.Items.Where(i => i.Category == "card").ToList();
-            Check(cards.Count == 456, $"Expected 456 valid divination cards, got {cards.Count}");
-            Check(cards.All(c => c.BaseWeight > 0), "All 456 valid divination cards must have positive BaseWeight");
-            foreach (string disabledName in new[] { "The Cartographer", "Magnum Opus", "Soul Quenched", "The Bargain" })
+            Check(cards.Count == 451, $"Expected 451 valid divination cards, got {cards.Count}");
+            Check(cards.All(c => c.BaseWeight > 0), "All 451 valid divination cards must have positive BaseWeight");
+            foreach (string disabledName in new[] { "The Cartographer", "Magnum Opus", "Soul Quenched", "The Bargain", "Birth of the Three", "The Devastator", "Luck of the Vaal", "Blessing of God", "Treasures of the Vaal" })
                 Check(cards.All(c => c.Name != disabledName), $"Disabled card excluded: {disabledName}");
 
             // Key chase cards must all exist with positive unrounded BaseWeight
@@ -4937,9 +5529,9 @@ internal static class StudioChecks
                 && apo.DropSourceSummary.Contains("Cage", StringComparison.OrdinalIgnoreCase),
                 $"The Apothecary source badge ({apo.DropScope}: {apo.DropSourceSummary})");
 
-            // 3) Level filter: area level 83 shows all 456; level 75 includes Apothecary (75) and excludes House of Mirrors (80)
+            // 3) Level filter: area level 83 shows all 451; level 75 includes Apothecary (75) and excludes House of Mirrors (80)
             var ch83 = loot.ComputeChances(new(), 83);
-            Check(ch83.Summary.Pools["divination"].Count == 456, $"Level 83 divination pool count == 456 (got {ch83.Summary.Pools["divination"].Count})");
+            Check(ch83.Summary.Pools["divination"].Count == 451, $"Level 83 divination pool count == 451 (got {ch83.Summary.Pools["divination"].Count})");
             foreach (var c in new[] { apo, hom, doc, insane })
             {
                 var info = ch83.Items[c.Id];
@@ -4951,8 +5543,8 @@ internal static class StudioChecks
                 "Level 75 includes The Apothecary (75) and excludes House of Mirrors (80)");
 
             // 4) Stacked Deck catalog completeness
-            Check(gambaCatalog.StackedCards.Count == 456 && gambaCatalog.StackedCards.All(c => c.BaseWeight > 0),
-                $"Stacked Deck catalog has all 456 valid cards with positive BaseWeight (got {gambaCatalog.StackedCards.Count})");
+            Check(gambaCatalog.StackedCards.Count == 451 && gambaCatalog.StackedCards.All(c => c.BaseWeight > 0),
+                $"Stacked Deck catalog has all 451 valid cards with positive BaseWeight (got {gambaCatalog.StackedCards.Count})");
             Check(gambaCatalog.StackedCardById(apo.Id) is not null
                 && gambaCatalog.StackedCardById(hom.Id) is not null
                 && gambaCatalog.StackedCardById(doc.Id) is not null,
@@ -4999,7 +5591,7 @@ internal static class StudioChecks
                 StackedDeck = new() { Enabled = true, UseLootWeights = false, CardWeights = new() { [apo.Id] = 500_000 } }
             };
             var simBoost = gambaCatalog.SimulateStackedDeck(gBoost, new(), apo.Id, 10_000);
-            Check(simBoost.PoolSize == 456 && simBoost.TargetHits > 500,
+            Check(simBoost.PoolSize == 451 && simBoost.TargetHits > 500,
                 $"Stacked Deck custom 10k sim boost: pool={simBoost.PoolSize}, hits={simBoost.TargetHits}");
             state.UpdateGamba(_ => gBoost);
             var rngDraw = new Random(999);
@@ -5018,7 +5610,7 @@ internal static class StudioChecks
                 StackedDeck = new() { Enabled = true, UseLootWeights = false, CardWeights = new() { [apo.Id] = 0 } }
             };
             var simZero = gambaCatalog.SimulateStackedDeck(gZero, new(), apo.Id, 10_000);
-            Check(simZero.PoolSize == 455 && simZero.TargetHits == 0,
+            Check(simZero.PoolSize == 450 && simZero.TargetHits == 0,
                 $"Stacked Deck custom zero excludes Apothecary (pool={simZero.PoolSize}, hits={simZero.TargetHits})");
             state.UpdateGamba(_ => gZero);
             var rngZero = new Random(999);
@@ -5028,7 +5620,7 @@ internal static class StudioChecks
             // Synced with Loot weights mode
             var gSync = new GambaBalanceConfig { StackedDeck = new() { Enabled = true, UseLootWeights = true } };
             var simSyncBoost = gambaCatalog.SimulateStackedDeck(gSync, boostCfg, apo.Id, 10_000);
-            Check(simSyncBoost.PoolSize == 456 && simSyncBoost.TargetHits > 500,
+            Check(simSyncBoost.PoolSize == 451 && simSyncBoost.TargetHits > 500,
                 $"Stacked Deck synced 10k sim boost: pool={simSyncBoost.PoolSize}, hits={simSyncBoost.TargetHits}");
             state.SetLootConfig(boostCfg);
             state.UpdateGamba(_ => gSync);
@@ -5036,12 +5628,12 @@ internal static class StudioChecks
             int drawSync = Enumerable.Range(0, 500).Count(_ => gambaHooks.PickStackedCardId(state.Current, rngSync) == apo.Id);
             Check(drawSync > 50, $"Stacked Deck synced runtime draw hits Apothecary ({drawSync}/500)");
             var simSyncZero = gambaCatalog.SimulateStackedDeck(gSync, zeroCfg, apo.Id, 10_000);
-            Check(simSyncZero.PoolSize == 455 && simSyncZero.TargetHits == 0,
+            Check(simSyncZero.PoolSize == 450 && simSyncZero.TargetHits == 0,
                 $"Stacked Deck synced zero excludes Apothecary (pool={simSyncZero.PoolSize}, hits={simSyncZero.TargetHits})");
 
-            // 7) S2-1 non-regression (160 unique->card links)
+            // 7) S2-1 non-regression (158 unique->card links after 3.29 audit)
             var links = loot.Uniques.SelectMany(u => loot.TargetCards(u.Key).Select(c => (u.Name, Card: c.Name))).ToArray();
-            Check(links.Length == 160
+            Check(links.Length == 158
                 && links.Any(x => x.Name == "Mageblood" && x.Card == "The Apothecary")
                 && links.Any(x => x.Name == "Headhunter" && x.Card == "The Doctor"),
                 $"S2-1 target card links preserved (got {links.Length})");
@@ -5111,7 +5703,7 @@ internal static class StudioChecks
         }
 
         var lootAll = await Get("loot/catalog?cat=card&onlyDroppable=1&areaLevel=83&limit=10");
-        Check(lootAll.GetProperty("total").GetInt32() == 456, "HTTP /api/loot/catalog level 83 returns 456 cards");
+        Check(lootAll.GetProperty("total").GetInt32() == 451, "HTTP /api/loot/catalog level 83 returns 451 cards");
 
         var lootApo = await Get("loot/catalog?cat=card&q=Apo&onlyDroppable=1&areaLevel=83");
         var apoRow = lootApo.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("name").GetString() == "The Apothecary");
@@ -5121,7 +5713,7 @@ internal static class StudioChecks
             "HTTP /api/loot/catalog finds The Apothecary at level 83 with map scope");
 
         var gambaAll = await Get("gamba/catalog?sub=stacked&limit=10");
-        Check(gambaAll.GetProperty("total").GetInt32() == 456, "HTTP /api/gamba/catalog stacked returns 456 cards");
+        Check(gambaAll.GetProperty("total").GetInt32() == 451, "HTTP /api/gamba/catalog stacked returns 451 cards");
 
         var gambaApo = await Get("gamba/catalog?sub=stacked&q=Apo");
         var gApoRow = gambaApo.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("name").GetString() == "The Apothecary");
@@ -5130,9 +5722,9 @@ internal static class StudioChecks
 
         var simOpts = await Get("gamba/sim-options");
         var simCards = simOpts.GetProperty("stackedCards");
-        Check(simCards.GetArrayLength() == 456
+        Check(simCards.GetArrayLength() == 451
             && simCards.EnumerateArray().Any(x => x.GetProperty("name").GetString() == "The Apothecary"),
-            "HTTP /api/gamba/sim-options exposes all 456 stacked cards including The Apothecary");
+            "HTTP /api/gamba/sim-options exposes all 451 stacked cards including The Apothecary");
     }
 
     static void BossLootChecks(BalanceStudioState state, UniqueCatalogBridge unique, LootCatalogBridge loot, BalanceSnapshot neutral, string web)
@@ -6438,7 +7030,7 @@ internal static class StudioChecks
             && RevisionHistoryService.CountActiveEdits(activeSnap) == 1,
             "CountActiveEdits ignores disabled ClassicHarvest and counts enabled ClassicHarvest");
         Check(offNotes.Sections.Count == 0
-            && activeNotesRu.Text.Contains("Жатвы", StringComparison.Ordinal)
+            && activeNotesRu.Text.Contains("Harvest", StringComparison.Ordinal)
             && activeNotesEn.Text.Contains("Classic Harvest Crafting", StringComparison.Ordinal)
             && !activeNotesEn.Text.Any(ch => ch is >= '\u0400' and <= '\u04FF'),
             "ClassicHarvest PatchNotes emit RU/EN when enabled with zero Cyrillic in EN and stay empty when disabled");
@@ -8696,6 +9288,264 @@ internal static class StudioChecks
     sealed record UniquePresetRow(string Key, int ModIndex, string ModId, int StatIndex, string StatId,
         int BaseMin, int BaseMax, int Min, int Max);
 
+    static async Task CheckTcpFallbackAsync(string root, UniqueCatalogBridge unique)
+    {
+        Check(WebEditorServer.FormatWebStatus(enabled: false, 7075, isListening: false, usingTcpFallback: false) == "off",
+            "FormatWebStatus reports off when disabled");
+        Check(WebEditorServer.FormatWebStatus(enabled: true, 7075, isListening: false, usingTcpFallback: false) == "FAILED",
+            "FormatWebStatus reports FAILED when listener failed to bind");
+        Check(WebEditorServer.FormatWebStatus(enabled: true, 7075, isListening: true, usingTcpFallback: true) == "http://localhost:7075/ (tcp-fallback)",
+            "FormatWebStatus reports tcp-fallback when running on TcpListener");
+        Check(WebEditorServer.FormatWebStatus(enabled: true, 7075, isListening: true, usingTcpFallback: false) == "http://localhost:7075/",
+            "FormatWebStatus reports plain URL when running on HttpListener");
+
+        static int FreeLoopbackPort()
+        {
+            using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            probe.Start();
+            return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        int adminPort = FreeLoopbackPort();
+        int portalPort = FreeLoopbackPort();
+        if (portalPort == adminPort) portalPort = FreeLoopbackPort();
+
+        string modDir = Path.Combine(root, "Mods", "Binaries", "balance-studio");
+        var logs = new List<string>();
+        var state = new BalanceStudioState(_ => { });
+        var access = new AccessControl(_ => { });
+        access.Update(c => c with { ListenExternal = false, PortalPortEnabled = true, PortalPort = portalPort });
+        var catalog = new GemCatalogBridge();
+        var lootCat = new LootCatalogBridge(unique);
+        using var uniqueHooks = new UniqueBalanceHooks(state, unique, lootCat, _ => { });
+        using var lootHooks = new LootBalanceHooks(state, lootCat, unique, _ => { });
+        using var cosmetics = new CosmeticsDropsEngine(state, modDir, _ => { });
+        using var petAuto = new PetAutoLootEngine(state, cosmetics, null!, _ => { });
+        using var settings = new SystemSettingsCoordinator(_ => { });
+        using var campaign = new CampaignProgressionEngine(state, settings, _ => { });
+        using var telemetry = new PlayerTelemetryService(campaign, _ => { });
+        using var challenges = new ChallengesEngine(state, telemetry, cosmetics, unique, _ => { });
+        using var ladder = new LadderService(state, campaign, telemetry, challenges,
+            new BuildSnapshotService(unique.Formatter, _ => { }), _ => { });
+        using var convenience = new ConvenienceService(state, _ => { });
+        using var chatHub = new ChatHubService(state, _ => { });
+        var presets = new PresetManager(state, uniqueHooks, null!, null!, null!, null!, null!, null!, _ => { });
+        var ctor = typeof(WebEditorServer).GetConstructors().Single();
+        object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+        {
+            "port" => adminPort,
+            "modFolder" => modDir,
+            "state" => state,
+            "access" => access,
+            "log" => (Action<string>)logs.Add,
+            "catalog" => catalog,
+            "uniqueCatalog" => unique,
+            "uniqueHooks" => uniqueHooks,
+            "lootCatalog" => lootCat,
+            "lootHooks" => lootHooks,
+            "cosmeticsDrops" => cosmetics,
+            "petAutoLoot" => petAuto,
+            "campaignEngine" => campaign,
+            "telemetryService" => telemetry,
+            "challengesEngine" => challenges,
+            "ladderService" => ladder,
+            "convenience" => convenience,
+            "chatHub" => chatHub,
+            "presets" => presets,
+            _ => null,
+        };
+
+        using var server = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+        server.ForceTcpFallback = true;
+        using var cts = new CancellationTokenSource();
+        server.Start(cts.Token);
+        try
+        {
+            Check(server.IsListening && server.UsingTcpFallback, "TcpListener fallback starts admin listener");
+            Check(server.PortalRunning && server.PortalUsingTcpFallback, "TcpListener fallback starts guest portal listener");
+            Check(server.BoundPrefix.Contains("tcp-fallback", StringComparison.Ordinal)
+                && server.PortalBoundPrefix.Contains("tcp-fallback", StringComparison.Ordinal),
+                "TcpListener fallback marks BoundPrefix with tcp-fallback");
+            Check(logs.Any(l => l.Contains("tcp-fallback", StringComparison.Ordinal)),
+                "TcpListener fallback logs startup mode");
+            Check(WebEditorServer.FormatWebStatus(true, adminPort, server.IsListening, server.UsingTcpFallback)
+                == $"http://localhost:{adminPort}/ (tcp-fallback)",
+                "Ready web status matches tcp-fallback listener state");
+
+            using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AutomaticDecompression = System.Net.DecompressionMethods.None })
+            {
+                Timeout = TimeSpan.FromSeconds(5),
+            };
+            string adminBase = $"http://127.0.0.1:{adminPort}";
+            string portalBase = $"http://127.0.0.1:{portalPort}";
+
+            // Admin GET /
+            using (var homeResp = await http.GetAsync(adminBase + "/"))
+            {
+                string html = await homeResp.Content.ReadAsStringAsync();
+                Check((int)homeResp.StatusCode == 200
+                    && homeResp.Content.Headers.ContentType?.MediaType == "text/html"
+                    && html.Contains("<!DOCTYPE html>", StringComparison.OrdinalIgnoreCase),
+                    "TcpListener admin GET / serves index.html");
+            }
+
+            // Admin static binary fidelity + ETag / 304
+            byte[] expectedCss = File.ReadAllBytes(Path.Combine(modDir, "Web", "styles.css"));
+            string? etag;
+            using (var cssResp = await http.GetAsync(adminBase + "/styles.css"))
+            {
+                byte[] actualCss = await cssResp.Content.ReadAsByteArrayAsync();
+                etag = cssResp.Headers.TryGetValues("ETag", out var vals) ? vals.FirstOrDefault() : null;
+                Check((int)cssResp.StatusCode == 200
+                    && cssResp.Content.Headers.ContentType?.MediaType == "text/css"
+                    && actualCss.SequenceEqual(expectedCss)
+                    && !string.IsNullOrWhiteSpace(etag),
+                    "TcpListener serves static CSS bytes verbatim with ETag");
+            }
+            using (var req304 = new HttpRequestMessage(HttpMethod.Get, adminBase + "/styles.css"))
+            {
+                req304.Headers.TryAddWithoutValidation("If-None-Match", etag);
+                using var resp304 = await http.SendAsync(req304);
+                Check((int)resp304.StatusCode == 304, "TcpListener honors If-None-Match with 304");
+            }
+
+            // Admin GET API + local auth + query string + tcpFallback flag
+            using (var authResp = await http.GetAsync(adminBase + "/api/auth/status"))
+            {
+                using var doc = JsonDocument.Parse(await authResp.Content.ReadAsStringAsync());
+                var r = doc.RootElement;
+                Check((int)authResp.StatusCode == 200
+                    && r.GetProperty("ok").GetBoolean()
+                    && r.GetProperty("authorized").GetBoolean()
+                    && r.GetProperty("isLocal").GetBoolean(),
+                    "TcpListener admin GET /api/auth/status succeeds as local");
+            }
+            using (var accessResp = await http.GetAsync(adminBase + "/api/access/config"))
+            {
+                using var doc = JsonDocument.Parse(await accessResp.Content.ReadAsStringAsync());
+                var net = doc.RootElement.GetProperty("network");
+                Check((int)accessResp.StatusCode == 200
+                    && net.GetProperty("tcpFallback").GetBoolean()
+                    && net.GetProperty("portal").GetProperty("tcpFallback").GetBoolean(),
+                    "TcpListener admin /api/access/config reports tcpFallback=true for admin and portal");
+            }
+            using (var sumReq = new HttpRequestMessage(HttpMethod.Get, adminBase + "/api/core-status/mods"))
+            {
+                sumReq.Headers.TryAddWithoutValidation("Accept-Encoding", "gzip");
+                using var sumResp = await http.SendAsync(sumReq);
+                byte[] gzBytes = await sumResp.Content.ReadAsByteArrayAsync();
+                Check((int)sumResp.StatusCode == 200
+                    && sumResp.Content.Headers.ContentEncoding.Contains("gzip", StringComparer.OrdinalIgnoreCase)
+                    && gzBytes.Length >= 2 && gzBytes[0] == 0x1F && gzBytes[1] == 0x8B,
+                    $"TcpListener serves binary gzip-compressed JSON response (status={(int)sumResp.StatusCode}, enc={string.Join(",", sumResp.Content.Headers.ContentEncoding)}, len={gzBytes.Length})");
+                using var gz = new System.IO.Compression.GZipStream(new MemoryStream(gzBytes), System.IO.Compression.CompressionMode.Decompress);
+                using var doc = JsonDocument.Parse(gz);
+                Check(doc.RootElement.GetProperty("ok").GetBoolean(), "TcpListener gzip JSON decompresses cleanly");
+            }
+
+            // Admin POST JSON body & Transfer-Encoding: chunked
+            string postBody = JsonSerializer.Serialize(new[] { "Abyss" });
+            using (var postResp = await http.PostAsync(adminBase + "/api/core-status/check-build",
+                new StringContent(postBody, System.Text.Encoding.UTF8, "application/json")))
+            {
+                using var doc = JsonDocument.Parse(await postResp.Content.ReadAsStringAsync());
+                Check((int)postResp.StatusCode == 200
+                    && doc.RootElement.GetProperty("ok").GetBoolean()
+                    && doc.RootElement.GetProperty("results").GetArrayLength() == 1,
+                    "TcpListener admin POST reads Content-Length JSON body");
+            }
+            using (var chunkReq = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/core-status/check-build")
+            {
+                Content = new StringContent(postBody, System.Text.Encoding.UTF8, "application/json"),
+            })
+            {
+                chunkReq.Headers.TransferEncodingChunked = true;
+                using var chunkResp = await http.SendAsync(chunkReq);
+                using var doc = JsonDocument.Parse(await chunkResp.Content.ReadAsStringAsync());
+                Check((int)chunkResp.StatusCode == 200
+                    && doc.RootElement.GetProperty("ok").GetBoolean()
+                    && doc.RootElement.GetProperty("results").GetArrayLength() == 1,
+                    "TcpListener admin POST reads chunked JSON body");
+            }
+
+            // Guest portal GET /, static, allowed API, and strict 403 on admin endpoints & writes
+            using (var pHome = await http.GetAsync(portalBase + "/"))
+            {
+                string html = await pHome.Content.ReadAsStringAsync();
+                Check((int)pHome.StatusCode == 200
+                    && html.Contains("labyrinth.js", StringComparison.Ordinal),
+                    "TcpListener guest portal GET / serves portal.html");
+            }
+            using (var pCss = await http.GetAsync(portalBase + "/styles.css"))
+            {
+                byte[] actualCss = await pCss.Content.ReadAsByteArrayAsync();
+                Check((int)pCss.StatusCode == 200 && actualCss.SequenceEqual(expectedCss),
+                    "TcpListener guest portal serves static CSS verbatim");
+            }
+            using (var pSum = await http.GetAsync(portalBase + "/api/portal/summary?view=header"))
+            {
+                using var doc = JsonDocument.Parse(await pSum.Content.ReadAsStringAsync());
+                Check((int)pSum.StatusCode == 200
+                    && doc.RootElement.GetProperty("ok").GetBoolean()
+                    && doc.RootElement.TryGetProperty("portal", out _)
+                    && doc.RootElement.TryGetProperty("counts", out _),
+                    "TcpListener guest portal GET /api/portal/summary?view=header succeeds");
+            }
+            foreach (string forbiddenPath in new[] { "/api/access/config", "/api/gems", "/api/presets" })
+            {
+                using var fResp = await http.GetAsync(portalBase + forbiddenPath);
+                Check((int)fResp.StatusCode == 403,
+                    $"TcpListener guest portal returns 403 for admin GET {forbiddenPath}");
+            }
+            using (var pPost = await http.PostAsync(portalBase + "/api/access/log/clear",
+                new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)pPost.StatusCode == 403,
+                    "TcpListener guest portal returns 403 for admin POST");
+            }
+
+            // Binary .png static serving via a temp web root (in StudioChecks' isolated TEMP folder)
+            string tempMod = Path.Combine(Path.GetTempPath(), "bs-tcp-bin-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                string tempWeb = Path.Combine(tempMod, "Web");
+                Directory.CreateDirectory(tempWeb);
+                byte[] fakePng = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0xFF, 0x7F, 0x80, 0x01];
+                File.WriteAllBytes(Path.Combine(tempWeb, "sample.png"), fakePng);
+                int binPort = FreeLoopbackPort();
+                var binAccess = new AccessControl(_ => { });
+                binAccess.Update(c => c with { ListenExternal = false, PortalPortEnabled = false });
+                object? BinArg(System.Reflection.ParameterInfo p) => p.Name switch
+                {
+                    "port" => binPort,
+                    "modFolder" => tempMod,
+                    "access" => binAccess,
+                    _ => Arg(p),
+                };
+                using var binServer = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(BinArg).ToArray());
+                binServer.ForceTcpFallback = true;
+                binServer.Start(cts.Token);
+                Check(binServer.IsListening && binServer.UsingTcpFallback, "TcpListener binary static test server started");
+                using var pngResp = await http.GetAsync($"http://127.0.0.1:{binPort}/sample.png");
+                byte[] gotPng = await pngResp.Content.ReadAsByteArrayAsync();
+                Check((int)pngResp.StatusCode == 200
+                    && pngResp.Content.Headers.ContentType?.MediaType == "image/png"
+                    && gotPng.SequenceEqual(fakePng),
+                    "TcpListener serves binary PNG bytes verbatim");
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempMod)) Directory.Delete(tempMod, recursive: true); } catch { }
+            }
+        }
+        finally
+        {
+            cts.Cancel();
+            server.Dispose();
+        }
+        Check(!server.IsListening && !server.PortalRunning, "TcpListener fallback stops cleanly on Dispose");
+    }
+
     static async Task CheckWeakUniquesPreset(string root, UniqueCatalogBridge unique)
     {
         string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
@@ -9530,6 +10380,7 @@ internal static class StudioChecks
             "uniqueHooks" => qolUniqueHooks,
             "idolCatalog" => new IdolCatalogBridge(unique.Formatter, unique),
             "lootCatalog" => qolLootCatalog,
+            "gambaCatalog" => new GambaCatalogBridge(qolLootCatalog),
             "lootHooks" => qolLootHooks,
             "presets" => qolPresets,
             "uniqueCatalog" => unique,
@@ -12100,7 +12951,7 @@ internal static class StudioChecks
             pnRu.Build(activeSnap, new AccessConfig());
             var pnEn = new PatchNotes(false, "Standard", 2, webRoot);
             pnEn.Build(activeSnap, new AccessConfig());
-            Check(pnRu.Text.Contains("Сфера энчанта Лабиринта", StringComparison.Ordinal)
+            Check(pnRu.Text.Contains("Сфера энчанта Labyrinth", StringComparison.Ordinal)
                 && pnEn.Text.Contains("Labyrinth Enchant Orb", StringComparison.Ordinal)
                 && !System.Text.RegularExpressions.Regex.IsMatch(pnEn.Text, @"[А-Яа-яЁё]"),
                 "PatchNotes RU/EN describe LabEnchantOrb with 0 Cyrillic in EN");
@@ -12491,7 +13342,7 @@ internal static class StudioChecks
             pnRu.Build(activeSnap, new AccessConfig());
             var pnEn = new PatchNotes(false, "Standard", 2, webRoot);
             pnEn.Build(activeSnap, new AccessConfig());
-            Check(pnRu.Text.Contains("Кадиро Перандус", StringComparison.Ordinal)
+            Check(pnRu.Text.Contains("Cadiro Perandus", StringComparison.Ordinal)
                 && pnEn.Text.Contains("Cadiro Perandus", StringComparison.Ordinal)
                 && !System.Text.RegularExpressions.Regex.IsMatch(pnEn.Text, @"[А-Яа-яЁё]"),
                 "PatchNotes RU/EN describe Cadiro & Fated with 0 Cyrillic in EN");
@@ -14149,7 +15000,7 @@ internal static class StudioChecks
         var diffSecRu = pnRu.Sections.Single(s => s.Id == "difficulty");
         var diffSecEn = pnEn.Sections.Single(s => s.Id == "difficulty");
         Check(diffSecRu.Entries.Any(e => (e.Entity ?? "").Contains("Сирус"))
-            && diffSecRu.Entries.Any(e => (e.Entity ?? "").Contains("Разлом"))
+            && diffSecRu.Entries.Any(e => (e.Entity ?? "").Contains("Breach"))
             && diffSecRu.Entries.Any(e => (e.Entity ?? "").Contains("84–100")),
             "RU PatchNotes renders localized Sirus, Breach, and Area Level 84-100 cards");
         Check(diffSecEn.Entries.Any(e => (e.Entity ?? "").Contains("Sirus"))
@@ -14939,6 +15790,657 @@ internal static class StudioChecks
         Check(pnEn.Sections.Count > 0 && pnRu.Sections.Count > 0
             && !cyrillicRx.IsMatch(pnEn.Text),
             "PatchNotes renders FixNaturalMapTierDrops cleanly in RU/EN with 0 Cyrillic in EN");
+
+        // ===== 4. MapKey regression: PetAutoLootEngine, LootFilterCatalog (S5/S6), & user live-preset map drop pipeline =====
+        string[] mapKeyIds =
+        [
+            .. Enumerable.Range(1, 16).Select(t => $"Metadata/Items/Maps/MapKeyTier{t}"),
+            "Metadata/Items/Maps/MapKeyShaperGuardian",
+            "Metadata/Items/Maps/MapKeyNightmareBoss",
+            "Metadata/Items/Maps/MapKeyVaalTemple",
+            "Metadata/Items/Maps/MapKeyReliquary",
+        ];
+        foreach (string mkId in mapKeyIds)
+        {
+            var bt = Program.Items.ById(mkId);
+            Check(bt is not null, $"MapKey base exists: {mkId}");
+            Check(PetAutoLootEngine.ClassifyDrop(bt!, ItemRarity.Normal, isGold: false, playerDropped: false, ignoreScrolls: true) == "maps",
+                $"PetAutoLootEngine.ClassifyDrop classifies {mkId} (Class={bt!.Class}) as 'maps'");
+        }
+        var legacyMapBase = Program.Items.All.FirstOrDefault(b => b.Class == "Map");
+        Check(legacyMapBase is not null
+            && PetAutoLootEngine.ClassifyDrop(legacyMapBase, ItemRarity.Rare, isGold: false, playerDropped: false, ignoreScrolls: true) == "maps",
+            "PetAutoLootEngine.ClassifyDrop still classifies legacy Class=Map as 'maps'");
+        var shaperProfile = new EffectivePetProfile(
+            StateVersion: 1, Tier: 4, TierConfig: new PetTierConfig { Maps = true },
+            WornPets: [], MaxPetValue: 500, OwnedPetsCount: 20, EffectiveRange: 100, EffectiveSpeed: 1.5,
+            InstantPickup: false, IgnoreScrolls: true, PlayerEnabled: true,
+            DisabledCategories: new HashSet<string>(StringComparer.OrdinalIgnoreCase),
+            ThematicSources: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "shaper", "guardians" });
+        Check(PetAutoLootEngine.IsItemThematic(Program.Items.ById("Metadata/Items/Maps/MapKeyTier16")!, shaperProfile)
+            && PetAutoLootEngine.IsItemThematic(Program.Items.ById("Metadata/Items/Maps/MapKeyShaperGuardian")!, shaperProfile),
+            "PetAutoLootEngine.IsItemThematic recognizes 3.29 MapKey bases for shaper/guardians thematic pets");
+
+        // LootFilterCatalog tiered MapKey auto-tiers: S5 keeps T11-T16+special, S6 keeps T16+Nightmare+Guardian+VaalTemple+Valdo
+        var lootBridge = new LootCatalogBridge(unique);
+        var gemBridge = new GemCatalogBridge();
+        using var mtxBridge = new CosmeticsDropsEngine(state, Path.Combine(repo, "Mods/Binaries/balance-studio"), _ => { });
+        var stockFilterRows = LootFilterCatalog.Build(cleanSnap, lootBridge, gemBridge, mtxBridge);
+        bool EvalMapFilter(string baseName, int strictness, int mapTier)
+        {
+            var fcfg = new LootFilterConfig { Strictness = strictness, Balance = true };
+            var frows = LootFilterCatalog.Prepare(stockFilterRows, fcfg);
+            return new LootFilterEngine(fcfg, frows).EvaluateShow(
+                new FilterDrop(baseName, "MapKey", "Normal", 83, 83, 83, 0, 0, 0, false, false, false, 1, mapTier));
+        }
+        Check(EvalMapFilter("Map (Tier 5)", 4, 5)
+            && !EvalMapFilter("Map (Tier 5)", 5, 5),
+            "Filter Studio shows T5 maps through S4 and hides white/yellow maps at S5+");
+        Check(EvalMapFilter("Map (Tier 11)", 5, 11) && EvalMapFilter("Map (Tier 15)", 5, 15)
+            && !EvalMapFilter("Map (Tier 11)", 6, 11),
+            "Filter Studio keeps T11-T15 red maps visible at S5 Very Strict");
+        foreach (string endgameMap in new[] { "Map (Tier 16)", "Nightmare Map", "Shaper Guardian Map", "Vaal Temple Map", "Valdo Map" })
+        {
+            Check(EvalMapFilter(endgameMap, 5, 16) && EvalMapFilter(endgameMap, 6, 16),
+                $"Filter Studio keeps '{endgameMap}' visible at both S5 and S6");
+        }
+
+        // Exact live user preset regression (T5 +55% IIQ, Global.Maps=1.5, Boss/Unique Maps=2.0, Leagues.atlas_maps=10,
+        // 15 Atlas nodes, 16 bonus completions, Idols enabled with 0 socketed, FixNaturalMapTierDrops false & true)
+        var userLootCfg = new LootBalanceConfig
+        {
+            Global = new GlobalLootMultipliers { Quantity = 1.5, Rarity = 1.5, Gold = 2.0, Maps = 1.5, CurrencyMore = 1.0 },
+            Categories = new CategoryLootWeights { Flasks = 0.5 },
+            IndependentMultipliers = new IndependentLootMultipliers { Uniques = 0.7, Scarabs = 1.5 },
+            MonsterProfiles = new Dictionary<string, MonsterLootProfile>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["unique"] = new() { Maps = 2.0 },
+                ["map_boss"] = new() { Maps = 2.0 },
+            },
+            TierPicks = new IirTierPicksConfig { CurrencyStrength = 2, CardStrength = 1, UniqueStrength = 0 },
+            AntiClutter = new LootAntiClutterConfig { MergeSmallCurrency = true, MergeFactor = 5, DeleteFilterHidden = false, FilterStrictness = 2 },
+        };
+        var userLeagueCfg = new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Values = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase) { ["atlas_maps"] = 10, ["atlas_boss_iiq"] = 50 },
+        };
+        var userIdolCfg = new IdolBalanceConfig
+        {
+            Enabled = true,
+            EnableAtlasTree = true,
+            DropRate = 0.3,
+            DropOnlyInNightmareMaps = true,
+            MinDropAreaLevel = 84,
+            EnableUniqueIdols = true,
+        };
+        var userAtlasNodes = new ushort[] { 2017, 3795, 17321, 24609, 26293, 29991, 44775, 45563, 46461, 50739, 51123, 54197, 54407, 58224, 60045 };
+        var atlasCatalog = new AtlasPassives();
+        var resolvedUserNodes = userAtlasNodes.Select(id => atlasCatalog.Find(id)).OfType<AtlasPassives.Node>().ToList();
+        var userAtlasStats = global::AtlasStats.Compose(resolvedUserNodes);
+        int atlasMapDropInc = userAtlasStats.GetValueOrDefault(Stat.MapMapItemDropChancePlusPct, 0);
+        int atlasTierBonus = userAtlasStats.GetValueOrDefault(Stat.MapTierBonusPermillage, 0);
+        Check(atlasMapDropInc == 16 && atlasTierBonus == 250,
+            $"Live user Atlas tree composes +16% map drop chance and +250 tier permillage (got +{atlasMapDropInc}%, +{atlasTierBonus})");
+
+        int userMapDropInc = atlasMapDropInc + (int)Math.Round(userLeagueCfg.GetValue("atlas_maps", 0));
+        int userAreaIiq = 55 + (16 / 4); // +55% rare map + 16 bonus completions (+4% unscaled)
+        using var userHooks = new LootBalanceHooks(state, lootBridge, unique, _ => { });
+        var wNormal = new DropWeights();
+        var rNormal = userHooks.Apply(userLootCfg, new LootBalanceHooks.Source(MonsterRarity.Normal, Boss: null, Affixes: 0, IsBoss: false), wNormal, 1.0, false);
+        var wBoss = new DropWeights();
+        var rBoss = userHooks.Apply(userLootCfg, new LootBalanceHooks.Source(MonsterRarity.Unique, Boss: "map_boss", Affixes: 0, IsBoss: true), wBoss, 1.0, false);
+        Check(Math.Abs(rNormal.Maps - 1.5) < 0.001 && Math.Abs(rBoss.Maps - 6.0) < 0.001,
+            $"Live user LootBalanceHooks map multipliers: normal={rNormal.Maps:F2}x (expected 1.50x), map_boss={rBoss.Maps:F2}x (expected 6.00x)");
+        double baseIiqFactor = 1.0 + userAreaIiq / 100.0;
+        double mapDropIncFactor = 1.0 + userMapDropInc / 100.0;
+
+        (int Total, int T6Plus) SimulateUserT5Batch(bool fixNatural)
+        {
+            var simRng = new Random(20261223);
+            int total = 0, t6Plus = 0;
+            for (int run = 0; run < 20; run++)
+            {
+                void RollMob(MonsterRarity r, bool boss)
+                {
+                    double mult = boss ? rBoss.Maps : rNormal.Maps;
+                    double cf = baseIiqFactor * mapDropIncFactor * mult; // ItemDrops.Map applies SystemSettings.DropMultiplier("maps") internally
+                    if (coreDrops.Map(72, r, mapTier: 5, simRng, voidstones: 0, chanceFactor: cf, tierUpgradePermillage: atlasTierBonus) is not { } d)
+                        return;
+                    var list = new List<ItemDrops.Drop> { d };
+                    if (fixNatural)
+                        NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(list, r, 5, atlas, Program.Items, simRng);
+                    foreach (var got in list)
+                    {
+                        total++;
+                        if ((atlas.TierOf(got.Type.Hash) ?? 0) >= 6) t6Plus++;
+                    }
+                }
+                for (int i = 0; i < 500; i++) RollMob(MonsterRarity.Normal, false);
+                for (int i = 0; i < 150; i++) RollMob(MonsterRarity.Magic, false);
+                for (int i = 0; i < 40; i++) RollMob(MonsterRarity.Rare, false);
+                RollMob(MonsterRarity.Unique, true);
+            }
+            return (total, t6Plus);
+        }
+        var simOff = SimulateUserT5Batch(fixNatural: false);
+        var simOn = SimulateUserT5Batch(fixNatural: true);
+        Check(simOff.Total >= 90 && simOn.Total >= 90 && simOn.T6Plus > simOff.T6Plus,
+            $"Live user preset T5 (20 runs, IdolsEnabled={userIdolCfg.Enabled}) drops healthy maps in both modes: Fix=false total={simOff.Total} (T6+={simOff.T6Plus}), Fix=true total={simOn.Total} (T6+={simOn.T6Plus})");
+    }
+
+    static async Task GemsOverhaulChecks(string repo)
+    {
+        var catalog = new GemCatalogBridge();
+
+        // 1. Royale gems completely filtered out & expanded tags populated
+        Check(catalog.All.All(g =>
+                !g.EffectId.Contains("Royale", StringComparison.OrdinalIgnoreCase)
+                && !g.BaseItemId.Contains("Royale", StringComparison.OrdinalIgnoreCase)
+                && !g.Name.Contains("Royale", StringComparison.OrdinalIgnoreCase)),
+            "GemCatalogBridge excludes all Royale gems (0 Royale entries)");
+
+        var allTags = catalog.All.SelectMany(g => g.Tags).ToHashSet(StringComparer.Ordinal);
+        foreach (string expectedTag in new[] { "Minion", "Totem", "Trap", "Mine", "Curse", "Warcry", "Channel", "Fire", "Cold", "Lightning", "Chaos", "Physical" })
+            Check(allTags.Contains(expectedTag), $"GemCatalogBridge CollectTags includes {expectedTag}");
+
+        // Normalization & backward compatibility for new GemOverride fields
+        var legacy = JsonSerializer.Deserialize<GemOverride>("""{"flatRadius":2,"aoePct":100}""",
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        Check(legacy.RemovedStats is { Count: 0 } && legacy.QualityOverrides is { Count: 0 } && legacy.RemovedQualityStats is { Count: 0 },
+            "Legacy GemOverride JSON deserializes cleanly with empty RemovedStats/QualityOverrides/RemovedQualityStats");
+
+        var normMutEx = BalanceStudioState.Normalize(new GemOverride
+        {
+            StatOverrides = new() { ["active_skill_damage_+%_final"] = 25 },
+            RemovedStats = ["active_skill_damage_+%_final", "base_mana_cost", "base_mana_cost", " "],
+            QualityOverrides = new() { ["attack_and_cast_speed_+%"] = 5_000_000 },
+            RemovedQualityStats = ["attack_and_cast_speed_+%", "base_skill_area_of_effect_+%", "base_skill_area_of_effect_+%"],
+        });
+        Check(normMutEx.RemovedStats.SequenceEqual(["base_mana_cost"])
+            && normMutEx.QualityOverrides["attack_and_cast_speed_+%"] == 1_000_000
+            && normMutEx.RemovedQualityStats.SequenceEqual(["base_skill_area_of_effect_+%"]),
+            "GemOverride Normalize enforces mutual exclusion, deduplication, sorting, and permille clamping");
+
+        Check(StatTextCatalog.IsProtectedSystemStat("base_spell_cast_time_ms")
+            && StatTextCatalog.IsProtectedSystemStat("display_minion_monster_type")
+            && StatTextCatalog.IsProtectedSystemStat("casting_spell")
+            && StatTextCatalog.IsProtectedSystemStat("virtual_total_cooldown_count")
+            && !StatTextCatalog.IsProtectedSystemStat("active_skill_damage_+%_final"),
+            "StatTextCatalog.IsProtectedSystemStat distinguishes protected system stats from balance stats");
+
+        var cycloneOpt = catalog.ByEffectId("Cyclone");
+        var fireballOpt = catalog.ByEffectId("Fireball");
+        var cwdtOpt = catalog.ByEffectId("SupportCastWhenDamageTaken");
+        var auraGemOpt = catalog.ByEffectId("Determination") ?? catalog.All.First(g => !g.IsSupport && g.Tags.Contains("Aura"));
+        var hexGemOpt = catalog.ByEffectId("Flammability") ?? catalog.ByEffectId("ElementalWeakness");
+        Check(cycloneOpt is not null && fireballOpt is not null && cwdtOpt is not null && auraGemOpt is not null && hexGemOpt is not null,
+            "Catalog resolves Cyclone, Fireball, CWDT, an Aura gem, and a Hex curse");
+        var cyclone = cycloneOpt!;
+        var fireball = fireballOpt!;
+        var cwdt = cwdtOpt!;
+        var auraGem = auraGemOpt!;
+        var hexGem = hexGemOpt!;
+
+        var state = new BalanceStudioState(_ => { });
+        string owner = GameArea.Current?.League?.Modules.FirstOrDefault() ?? "studio-checks.gems-overhaul";
+        using var hooks = new GemBalanceHooks(state, catalog);
+        hooks.Register(owner);
+
+        static Dictionary<uint, int> ReadEffectStatsUnscoped(int effectRow, int level, int quality)
+        {
+            var prevActing = Program.ActingPlayer.Value;
+            var prevView = Program.ViewOf.Value;
+            Program.ActingPlayer.Value = null;
+            Program.ViewOf.Value = null;
+            try
+            {
+                return Program.Skills.EffectStats(effectRow, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+            }
+            finally
+            {
+                Program.ActingPlayer.Value = prevActing;
+                Program.ViewOf.Value = prevView;
+            }
+        }
+
+        try
+        {
+            // 2. FlatRadius fix on Cyclone (+2 + 100% AoE => 25, NOT 2; -2 => 14), Aura (40+5=45), Hex (22+4=26)
+            state.SetGemOverride(cyclone.EffectId, new GemOverride { FlatRadius = 2, AoePct = 100 });
+            var cycPlus = ReadEffectStatsUnscoped(cyclone.EffectRow, 20, 0);
+            int cycBase = SkillArea.BaseRadius("Cyclone", k => cycPlus.GetValueOrDefault(k));
+            int cycFinal = SkillArea.Radius(cycBase, k => cycPlus.GetValueOrDefault(k), spell: false);
+            Check(cycPlus.GetValueOrDefault(Stat.ActiveSkillBaseAreaOfEffectRadius) == 0
+                && cycPlus.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus) == 2
+                && cycBase == 16 && cycFinal == 25,
+                $"Cyclone +2 FlatRadius & +100% AoE keeps base 16 and reaches radius 25 (got base={cycBase}, plus={cycPlus.GetValueOrDefault(Stat.ActiveSkillBaseRadiusPlus)}, final={cycFinal})");
+
+            state.SetGemOverride(cyclone.EffectId, new GemOverride { FlatRadius = -2, AoePct = 0 });
+            var cycMinus = ReadEffectStatsUnscoped(cyclone.EffectRow, 20, 0);
+            int cycBaseMinus = SkillArea.BaseRadius("Cyclone", k => cycMinus.GetValueOrDefault(k));
+            int cycFinalMinus = SkillArea.Radius(cycBaseMinus, k => cycMinus.GetValueOrDefault(k), spell: false);
+            Check(cycBaseMinus == 16 && cycFinalMinus == 14,
+                $"Cyclone -2 FlatRadius shrinks radius from 16 to 14 (got base={cycBaseMinus}, final={cycFinalMinus})");
+
+            var auraVanilla = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(auraGem.EffectRow, 20, 0));
+            int auraVanillaRad = SkillArea.Radius(AuraCatalog.BaseRadius, k => auraVanilla.GetValueOrDefault(k), spell: false);
+            state.SetGemOverride(auraGem.EffectId, new GemOverride { FlatRadius = 5 });
+            var auraStats = ReadEffectStatsUnscoped(auraGem.EffectRow, 20, 0);
+            int auraRad = SkillArea.Radius(AuraCatalog.BaseRadius, k => auraStats.GetValueOrDefault(k), spell: false);
+            Check(auraRad == auraVanillaRad + 5,
+                $"Aura FlatRadius +5 raises radius from {auraVanillaRad} to {auraVanillaRad + 5} (got {auraRad})");
+
+            var hexVanilla = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(hexGem.EffectRow, 20, 0));
+            int hexVanillaRad = SkillArea.Radius(22, k => hexVanilla.GetValueOrDefault(k), spell: true);
+            state.SetGemOverride(hexGem.EffectId, new GemOverride { FlatRadius = 4 });
+            var hexStats = ReadEffectStatsUnscoped(hexGem.EffectRow, 20, 0);
+            int hexRad = SkillArea.Radius(22, k => hexStats.GetValueOrDefault(k), spell: true);
+            Check(hexRad == hexVanillaRad + 4,
+                $"Hex curse FlatRadius +4 raises radius from {hexVanillaRad} to {hexVanillaRad + 4} (got {hexRad})");
+
+            // 3. effectiveQuality: active gem at 0% raw Q + BonusQuality=20 applies QualityEffectPct & QualityOverrides
+            var fbNativeQ = catalog.DirectQualityStatsFor(fireball.EffectRow);
+            Check(fbNativeQ.Count > 0, "Fireball has at least one native quality stat");
+            var fbQ0 = fbNativeQ[0];
+            var fbVanillaZero = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(fireball.EffectRow, 20, 0));
+            state.SetGemOverride(fireball.EffectId, new GemOverride
+            {
+                BonusQuality = 20,
+                QualityEffectPct = 100,
+                QualityOverrides = new() { ["attack_and_cast_speed_+%"] = 500 },
+            });
+            var fbOwnZeroQ = ReadEffectStatsUnscoped(fireball.EffectRow, 20, 0);
+            foreach (var sub in GameHooks.SkillStats.All)
+                sub(null!, 0x0102, fireball.EffectRow, 20, 0, new Item(1, [], 0), new Item(2, [], 0), fbOwnZeroQ);
+            int expectedDoubledNative = fbVanillaZero.GetValueOrDefault(fbQ0.StatKey) + (int)Math.Truncate(fbQ0.Permille * 20.0 * 2.0 / 1000.0);
+            int expectedCustomAt20Doubled = fbVanillaZero.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct) + (int)Math.Truncate(500 * 20.0 * 2.0 / 1000.0);
+            Check(fbOwnZeroQ.GetValueOrDefault(fbQ0.StatKey) == expectedDoubledNative
+                && fbOwnZeroQ.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct) == expectedCustomAt20Doubled,
+                $"Active gem at 0% raw Q + BonusQuality=20 applies QualityEffectPct and QualityOverrides (native={fbOwnZeroQ.GetValueOrDefault(fbQ0.StatKey)}/{expectedDoubledNative}, custom={fbOwnZeroQ.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct)}/{expectedCustomAt20Doubled})");
+
+            // 4. RemovedStats: active & support actually remove key from EffectStats, clearing restores vanilla
+            var fbBaseReadable = catalog.ReadBaseStats(fireball.EffectRow, 20, 0);
+            string fbRemoveKey = fbBaseReadable.ContainsKey("spell_minimum_base_fire_damage")
+                ? "spell_minimum_base_fire_damage"
+                : fbBaseReadable.Keys.First(k => !StatTextCatalog.IsProtectedSystemStat(k));
+            uint fbRemoveStatKey = GemBalanceHooks.ResolveStatKey(fbRemoveKey)!.Value;
+            int fbRemoveVanillaVal = fbBaseReadable[fbRemoveKey];
+
+            var cwdtBaseReadable = catalog.ReadBaseStats(cwdt.EffectRow, 20, 0);
+            string cwdtRemoveKey = "cast_on_damage_taken_damage_+%_final";
+            uint cwdtRemoveStatKey = GemBalanceHooks.ResolveStatKey(cwdtRemoveKey)!.Value;
+            int cwdtRemoveVanillaVal = cwdtBaseReadable[cwdtRemoveKey];
+
+            state.SetGemOverride(fireball.EffectId, new GemOverride { RemovedStats = [fbRemoveKey] });
+            state.SetGemOverride(cwdt.EffectId, new GemOverride { RemovedStats = [cwdtRemoveKey] });
+            var fbRemovedStats = ReadEffectStatsUnscoped(fireball.EffectRow, 20, 0);
+            var cwdtRemovedStats = ReadEffectStatsUnscoped(cwdt.EffectRow, 20, 0);
+            Check(!fbRemovedStats.ContainsKey(fbRemoveStatKey) && !cwdtRemovedStats.ContainsKey(cwdtRemoveStatKey),
+                "RemovedStats physically removes native stat keys from EffectStats for both active and support gems");
+
+            state.SetGemOverride(fireball.EffectId, null);
+            state.SetGemOverride(cwdt.EffectId, null);
+            var fbRestoredStats = ReadEffectStatsUnscoped(fireball.EffectRow, 20, 0);
+            var cwdtRestoredStats = ReadEffectStatsUnscoped(cwdt.EffectRow, 20, 0);
+            Check(fbRestoredStats.GetValueOrDefault(fbRemoveStatKey) == fbRemoveVanillaVal
+                && cwdtRestoredStats.GetValueOrDefault(cwdtRemoveStatKey) == cwdtRemoveVanillaVal,
+                "Clearing RemovedStats restores exact vanilla native stat values");
+
+            // 5. QualityOverrides (fractional permille = 500 -> +10 at 20% Q), RemovedQualityStats, and custom alt quality
+            // 5a. Active gem: override native permille to 500
+            state.SetGemOverride(fireball.EffectId, new GemOverride
+            {
+                QualityOverrides = new() { [fbQ0.StatId] = 500 },
+            });
+            var fbFrac = ReadEffectStatsUnscoped(fireball.EffectRow, 20, 20);
+            foreach (var sub in GameHooks.SkillStats.All)
+                sub(null!, 0x0102, fireball.EffectRow, 20, 20, new Item(1, [], 0), new Item(2, [], 0), fbFrac);
+            Check(fbFrac.GetValueOrDefault(fbQ0.StatKey) == fbVanillaZero.GetValueOrDefault(fbQ0.StatKey) + 10,
+                $"Active QualityOverrides fractional permille=500 grants +10 at 20% Q (got {fbFrac.GetValueOrDefault(fbQ0.StatKey)}, expected {fbVanillaZero.GetValueOrDefault(fbQ0.StatKey) + 10})");
+
+            // 5b. Active gem: remove native quality stat + add alternate quality stat (permille=500)
+            state.SetGemOverride(fireball.EffectId, new GemOverride
+            {
+                RemovedQualityStats = [fbQ0.StatId],
+                QualityOverrides = new() { ["base_skill_area_of_effect_+%"] = 500 },
+            });
+            var fbAlt = ReadEffectStatsUnscoped(fireball.EffectRow, 20, 20);
+            foreach (var sub in GameHooks.SkillStats.All)
+                sub(null!, 0x0102, fireball.EffectRow, 20, 20, new Item(1, [], 0), new Item(2, [], 0), fbAlt);
+            bool nativeGoneOrBase = fbVanillaZero.ContainsKey(fbQ0.StatKey)
+                ? fbAlt.GetValueOrDefault(fbQ0.StatKey) == fbVanillaZero[fbQ0.StatKey]
+                : !fbAlt.ContainsKey(fbQ0.StatKey);
+            Check(nativeGoneOrBase && fbAlt.GetValueOrDefault(Stat.BaseSkillAreaOfEffectPlusPct) == fbVanillaZero.GetValueOrDefault(Stat.BaseSkillAreaOfEffectPlusPct) + 10,
+                "Active gem removes native quality stat and applies custom alternate quality stat (+10 at 20% Q)");
+
+            // 5c. Support gem: override native quality permille=500, remove native quality & add alternate quality (permille=500) via GameHooks.Supports
+            var cwdtNativeQ = catalog.DirectQualityStatsFor(cwdt.EffectRow);
+            Check(cwdtNativeQ.Count > 0, "CWDT has at least one native quality stat");
+            var cwdtQ0 = cwdtNativeQ[0];
+            var cwdtVanillaZero = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(cwdt.EffectRow, 20, 0));
+
+            state.SetGemOverride(cwdt.EffectId, new GemOverride
+            {
+                QualityOverrides = new() { [cwdtQ0.StatId] = 500 },
+            });
+            var cwdtFracApplied = new GemSupports.Applied(
+                new GemSupports.Candidate(cwdt.EffectRow, 20, 20, 1),
+                Game.Supports.Of(cwdt.EffectRow)!,
+                0,
+                250,
+                [.. ReadEffectStatsUnscoped(cwdt.EffectRow, 20, 20).Select(kv => (kv.Key, kv.Value))]);
+            IReadOnlyList<GemSupports.Applied> resolvedSupFrac = [cwdtFracApplied];
+            foreach (var sub in GameHooks.Supports.All)
+                resolvedSupFrac = sub(null!, new Item(1, [], 0), resolvedSupFrac);
+            var supFracDict = resolvedSupFrac[0].Stats.ToDictionary(kv => kv.Key, kv => kv.Value);
+            Check(supFracDict.GetValueOrDefault(cwdtQ0.StatKey) == cwdtVanillaZero.GetValueOrDefault(cwdtQ0.StatKey) + 10,
+                $"Support gem fractional QualityOverrides permille=500 grants +10 at 20% Q (got {supFracDict.GetValueOrDefault(cwdtQ0.StatKey)})");
+
+            state.SetGemOverride(cwdt.EffectId, new GemOverride
+            {
+                RemovedQualityStats = [cwdtQ0.StatId],
+                QualityOverrides = new() { ["base_cooldown_speed_+%"] = 500 },
+            });
+            var cwdtApplied = new GemSupports.Applied(
+                new GemSupports.Candidate(cwdt.EffectRow, 20, 20, 1),
+                Game.Supports.Of(cwdt.EffectRow)!,
+                0,
+                250,
+                [.. ReadEffectStatsUnscoped(cwdt.EffectRow, 20, 20).Select(kv => (kv.Key, kv.Value))]);
+            IReadOnlyList<GemSupports.Applied> resolvedSup = [cwdtApplied];
+            foreach (var sub in GameHooks.Supports.All)
+                resolvedSup = sub(null!, new Item(1, [], 0), resolvedSup);
+            var supDict = resolvedSup[0].Stats.ToDictionary(kv => kv.Key, kv => kv.Value);
+            bool supNativeRemoved = cwdtVanillaZero.ContainsKey(cwdtQ0.StatKey)
+                ? supDict.GetValueOrDefault(cwdtQ0.StatKey) == cwdtVanillaZero[cwdtQ0.StatKey]
+                : !supDict.ContainsKey(cwdtQ0.StatKey);
+            Check(supNativeRemoved && supDict.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct) == cwdtVanillaZero.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct) + 10,
+                "Support gem removes native quality stat and applies custom alternate quality stat (+10 at 20% Q)");
+
+            // 6. PatchNotes RU/EN for RemovedStats, RemovedQualityStats, QualityOverrides (0 Cyrillic in EN)
+            state.SetGemOverride(fireball.EffectId, new GemOverride
+            {
+                RemovedStats = [fbRemoveKey],
+                RemovedQualityStats = [fbQ0.StatId],
+                QualityOverrides = new() { ["base_skill_area_of_effect_+%"] = 500 },
+            });
+            string webRoot = Path.Combine(repo, "Mods", "Binaries", "balance-studio", "Web");
+            var pnRu = new PatchNotes(true, "GemsOverhaul", 1, webRoot);
+            pnRu.Build(state.Current, new AccessConfig(), catalog);
+            var pnEn = new PatchNotes(false, "GemsOverhaul", 1, webRoot);
+            pnEn.Build(state.Current, new AccessConfig(), catalog);
+            var fbEntriesRu = pnRu.Sections.First(s => s.Id == "gems").Entries.Where(e => e.Entity == fireball.Name).ToList();
+            var fbEntriesEn = pnEn.Sections.First(s => s.Id == "gems").Entries.Where(e => e.Entity == fireball.Name).ToList();
+            Check(fbEntriesRu.Count(e => e.ChangeType == "removed") >= 2
+                && fbEntriesRu.Any(e => e.ChangeType == "added")
+                && fbEntriesEn.Count(e => e.ChangeType == "removed") >= 2
+                && fbEntriesEn.Any(e => e.ChangeType == "added")
+                && !HasCyrillic(pnEn.Text) && !HasCyrillic(pnEn.Markdown)
+                && fbEntriesEn.All(e => !HasCyrillic(e.Label + e.Before + e.After + e.Entity + e.Badge + e.Delta)),
+                "PatchNotes render RemovedStats, RemovedQualityStats, and QualityOverrides in RU/EN with 0 Cyrillic in EN");
+
+            // 7. GET /api/awakened returns ok: true
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                int port = Random.Shared.Next(44100, 47900);
+                string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
+                var access = new AccessControl(_ => { });
+                var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                {
+                    "port" => port, "modFolder" => modDir, "state" => state, "catalog" => catalog,
+                    "uniqueCatalog" => uniqueCat,
+                    "access" => access, "log" => (Action<string>)(_ => { }),
+                    _ => null
+                };
+                using var editor = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                using var listener = new System.Net.HttpListener();
+                listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+                listener.Start();
+                using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(5) };
+                var reqTask = http.GetStringAsync($"http://127.0.0.1:{port}/api/awakened");
+                var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+                await editor.CheckRequest(ctx, guest: false);
+                using var doc = JsonDocument.Parse(await reqTask);
+                Check(doc.RootElement.TryGetProperty("ok", out var okProp) && okProp.GetBoolean()
+                    && doc.RootElement.TryGetProperty("gems", out var gemsProp) && gemsProp.GetArrayLength() > 0,
+                    "GET /api/awakened returns ok: true with Awakened gems payload");
+            }
+        }
+        finally
+        {
+            hooks.Dispose();
+        }
+    }
+
+    static async Task ValdoPuzzleBoxChecks(string repo)
+    {
+        string modsDir = Path.Combine("data", "mods");
+        if (Directory.Exists(modsDir))
+            foreach (string f in Directory.GetFiles(modsDir, "balance-studio*.json")) File.Delete(f);
+        var state = new BalanceStudioState(_ => { });
+        var formatter = StatDescriptionFormatter.Load();
+        var uniqueCatalog = new UniqueCatalogBridge(formatter);
+        var lootCatalog = new LootCatalogBridge(uniqueCatalog);
+        var gambaCatalog = new GambaCatalogBridge(lootCatalog);
+        var exciting = new ExcitingHooks(state, _ => { });
+        using var settingsCoord = new SystemSettingsCoordinator(_ => { });
+
+        // 1. Catalog loads all 681 valdo_box_outcomes (299 distinct rewards) and 111 valdo_map_mods.
+        Check(gambaCatalog.ValdoOutcomes.Count == 681, $"ValdoOutcomes loaded ({gambaCatalog.ValdoOutcomes.Count} == 681)");
+        Check(gambaCatalog.ValdoRewards.Count == 299, $"ValdoRewards loaded ({gambaCatalog.ValdoRewards.Count} == 299)");
+        Check(gambaCatalog.ValdoMapMods.Count == 111, $"ValdoMapMods loaded ({gambaCatalog.ValdoMapMods.Count} == 111)");
+
+        // 2. Legacy / null / NaN / boundary normalization.
+        foreach (string raw in new[] { "null", "{}", """{"valdo":null}""", """{"valdo":{"rewardWeights":null,"mapModWeights":null}}""" })
+        {
+            var cfg = BalanceStudioState.NormalizeGamba(JsonSerializer.Deserialize<GambaBalanceConfig>(raw, JsonSerializerOptions.Web));
+            Check(!cfg.Valdo.Enabled && !cfg.Valdo.UseLootWeights
+                && cfg.Valdo.MapModsMin == 4 && cfg.Valdo.MapModsMax == 7
+                && Math.Abs(cfg.Valdo.VoidMapChancePct - 25.0) < 1e-6
+                && cfg.Valdo.FoilOverride == 0 && cfg.Valdo.IsDefault && !cfg.Valdo.IsActive,
+                $"Valdo legacy JSON safe ({raw})");
+        }
+        var normBounds = BalanceStudioState.NormalizeGamba(new GambaBalanceConfig
+        {
+            Valdo = new ValdoGambaConfig
+            {
+                Enabled = true,
+                MapModsMin = 99,
+                MapModsMax = 2,
+                VoidMapChancePct = double.NaN,
+                FoilOverride = 99,
+                RareRewards = new TierBoostRule(double.PositiveInfinity, double.NaN),
+                RewardWeights = new() { ["Mageblood"] = double.NaN, ["Headhunter"] = -5, ["Nimis"] = 1.0 },
+                MapModWeights = new() { ["MapSupporterVoidOnDeath"] = 0 },
+            },
+        });
+        Check(normBounds.Valdo.MapModsMin == 12 && normBounds.Valdo.MapModsMax == 12
+            && Math.Abs(normBounds.Valdo.VoidMapChancePct - 25.0) < 1e-6
+            && normBounds.Valdo.FoilOverride == 0
+            && !normBounds.Valdo.RewardWeights.ContainsKey("Mageblood")
+            && !normBounds.Valdo.RewardWeights.ContainsKey("Nimis")
+            && normBounds.Valdo.RewardWeights["Headhunter"] == 0
+            && normBounds.Valdo.MapModWeights["MapSupporterVoidOnDeath"] == 0,
+            "Valdo normalization handles NaN/Infinity/bounds/ordering");
+
+        // 3. Weight isolation: bossTables and uniqueWeights have 0% impact when UseLootWeights == false.
+        var lootWithBossAndGlobal = new LootBalanceConfig
+        {
+            BossTables = new()
+            {
+                ["Metadata/Monsters/AtlasInvaders/CleansingMonsters/CleansingBoss|normal"] = new() { ItemWeightOverrides = new() { ["Forbidden Flame"] = 1.0 } },
+                ["Metadata/Monsters/AtlasInvaders/ConsumeMonsters/ConsumeBoss|normal"] = new() { ItemWeightOverrides = new() { ["Forbidden Flesh"] = 1.0 } },
+            },
+            UniqueWeights = new()
+            {
+                ["Mageblood|Metadata/Items/Belts/Belt4"] = new() { GlobalFactor = 10.0 },
+                ["Forbidden Flame|Metadata/Items/Jewels/JewelStr"] = new() { GlobalFactor = 50.0 },
+            },
+        };
+        var flameEntry = gambaCatalog.ValdoRewardByName("Forbidden Flame")!;
+        var flameWitchEntry = gambaCatalog.ValdoRewardByName("Forbidden Flame (Witch)")!;
+        var magebloodEntry = gambaCatalog.ValdoRewardByName("Mageblood")!;
+        var isolatedValdo = new ValdoGambaConfig { Enabled = true, UseLootWeights = false };
+        Check(Math.Abs(gambaCatalog.EffectiveValdoRewardWeight(flameEntry, isolatedValdo, lootWithBossAndGlobal) - flameEntry.TotalBaseWeight) < 1e-6
+            && Math.Abs(gambaCatalog.EffectiveValdoRewardWeight(flameWitchEntry, isolatedValdo, lootWithBossAndGlobal) - flameWitchEntry.TotalBaseWeight) < 1e-6
+            && Math.Abs(gambaCatalog.EffectiveValdoRewardWeight(magebloodEntry, isolatedValdo, lootWithBossAndGlobal) - magebloodEntry.TotalBaseWeight) < 1e-6,
+            "Valdo UseLootWeights=false is 100% isolated from bossTables and Loot uniqueWeights");
+
+        // With UseLootWeights = true: global uniqueWeights apply (Mageblood x10), bossTables still do NOT leak into Forbidden Flesh.
+        var fleshEntry = gambaCatalog.ValdoRewardByName("Forbidden Flesh")!;
+        var withLootValdo = new ValdoGambaConfig { Enabled = true, UseLootWeights = true };
+        Check(Math.Abs(gambaCatalog.EffectiveValdoRewardWeight(magebloodEntry, withLootValdo, lootWithBossAndGlobal) - magebloodEntry.TotalBaseWeight * 10.0) < 1e-5
+            && Math.Abs(gambaCatalog.EffectiveValdoRewardWeight(fleshEntry, withLootValdo, lootWithBossAndGlobal) - fleshEntry.TotalBaseWeight) < 1e-6,
+            "Valdo UseLootWeights=true applies global uniqueWeights only and never bossTables");
+
+        // 4. Banning (weight = 0), scaling, RareRewards multiplier, and 10,000-roll simulation.
+        var banAndBoost = new GambaBalanceConfig
+        {
+            Valdo = new ValdoGambaConfig
+            {
+                Enabled = true,
+                UseLootWeights = false,
+                VoidMapChancePct = 10.0,
+                FoilOverride = 9,
+                RareRewards = new TierBoostRule(0.05, 5.0),
+                RewardWeights = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["Forbidden Flame"] = 0,
+                    ["Mageblood"] = 100,
+                },
+            },
+        };
+        Check(gambaCatalog.EffectiveValdoRewardWeight(flameEntry, banAndBoost.Valdo, lootWithBossAndGlobal) == 0
+            && gambaCatalog.EffectiveValdoRewardWeight(flameWitchEntry, banAndBoost.Valdo, lootWithBossAndGlobal) == 0,
+            "Banning Forbidden Flame (weight 0) excludes both base and class-variant outcomes");
+        var simBanned = gambaCatalog.SimulateValdo(banAndBoost, lootWithBossAndGlobal, "Forbidden Flame", 10_000);
+        Check(simBanned.Rolls == 10_000 && simBanned.TargetHits == 0
+            && !simBanned.TopDrops.Any(r => r.Name.StartsWith("Forbidden Flame", StringComparison.OrdinalIgnoreCase))
+            && simBanned.VoidMapPct is > 5 and < 15
+            && simBanned.FoilCounts is { Count: 1 } && simBanned.FoilCounts.GetValueOrDefault("9") == 10_000,
+            "SimulateValdo(10_000) yields 0 hits for banned reward, ~10% Void maps, and 100% foil #9 override");
+        var simMageblood = gambaCatalog.SimulateValdo(banAndBoost, lootWithBossAndGlobal, "Mageblood", 10_000);
+        Check(simMageblood.TargetHits > 500, $"Mageblood boosted x100 hits heavily in 10k sim ({simMageblood.TargetHits})");
+
+        // 5. SystemSettings integration + Dispose restoration + disabled neutral count/PatchNotes.
+        var origSettings = SystemSettings.Default.Values;
+        var hooks = new GambaHooks(state, gambaCatalog, exciting, _ => { }, settingsCoord);
+        try
+        {
+            hooks.Register("valdo-check");
+            // Disabled with populated fields -> 0 active edits, 0 PatchNotes, vanilla SystemSettings untouched.
+            state.UpdateGamba(_ => new GambaBalanceConfig
+            {
+                Valdo = new ValdoGambaConfig
+                {
+                    Enabled = false,
+                    MapModsMin = 2,
+                    MapModsMax = 3,
+                    VoidMapChancePct = 0,
+                    RewardWeights = new() { ["Forbidden Flame"] = 0 },
+                },
+            });
+            var disabledSnap = state.Current;
+            Check(!disabledSnap.Gamba.Valdo.IsActive
+                && RevisionHistoryService.CountActiveEdits(disabledSnap, new AccessConfig()) == 0,
+                "Disabled Valdo with populated fields reports 0 active edits");
+            var pnOff = new PatchNotes(false, "Test", 1, "");
+            pnOff.Build(disabledSnap, new());
+            Check(pnOff.Sections.Count == 0, "Disabled Valdo produces 0 PatchNotes sections");
+
+            // Enable -> SystemSettings updated immediately.
+            state.UpdateGamba(_ => banAndBoost with
+            {
+                Valdo = banAndBoost.Valdo with { MapModsMin = 3, MapModsMax = 5, VoidMapChancePct = 12.5 },
+            });
+            Check(Math.Abs(SystemSettings.Default.Get("valdo_map_mods_min") - 3) < 1e-6
+                && Math.Abs(SystemSettings.Default.Get("valdo_map_mods_max") - 5) < 1e-6
+                && Math.Abs(SystemSettings.Default.Get("valdo_void_map_chance_pct") - 12.5) < 1e-6,
+                "Enabled Valdo syncs valdo_map_mods_min/max/valdo_void_map_chance_pct to SystemSettings");
+
+            var activeSnap = state.Current;
+            Check(RevisionHistoryService.CountActiveEdits(activeSnap, new AccessConfig()) >= 3,
+                "Active Valdo counted in RevisionHistoryService");
+
+            // PatchNotes RU/EN check (0 Cyrillic in EN).
+            var pnRu = new PatchNotes(true, "Test", 1, "");
+            pnRu.Build(activeSnap, new(), uniques: uniqueCatalog, loot: lootCatalog);
+            var pnEn = new PatchNotes(false, "Test", 1, "");
+            pnEn.Build(activeSnap, new(), uniques: uniqueCatalog, loot: lootCatalog);
+            Check(pnRu.Text.Contains("Valdo", StringComparison.OrdinalIgnoreCase)
+                && pnEn.Text.Contains("Valdo", StringComparison.OrdinalIgnoreCase)
+                && !HasCyrillic(pnEn.Text) && !HasCyrillic(pnEn.Markdown),
+                "Valdo PatchNotes localize cleanly in RU/EN with 0 Cyrillic in EN");
+
+            // PickValdoOutcome never returns banned Forbidden Flame.
+            var rng = new Random(42);
+            bool sawForbiddenFlame = false;
+            for (int i = 0; i < 2000; i++)
+            {
+                var picked = hooks.PickValdoOutcome(activeSnap, rng);
+                if (picked is not null && picked.Reward.StartsWith("Forbidden Flame", StringComparison.OrdinalIgnoreCase))
+                    sawForbiddenFlame = true;
+            }
+            Check(!sawForbiddenFlame, "PickValdoOutcome respects weight=0 ban across 2,000 live rolls");
+
+            // Repeated Dispose is idempotent and clears SystemSettings layer.
+            hooks.Dispose();
+            hooks.Dispose();
+            Check(Math.Abs(SystemSettings.Default.Get("valdo_void_map_chance_pct") - origSettings.GetValueOrDefault("valdo_void_map_chance_pct", 25)) < 1e-6,
+                "GambaHooks.Dispose() idempotently restores valdo SystemSettings");
+
+            // 6. Optional HTTP check: admin GET /api/gamba/config & /api/gamba/catalog?sub=valdo, portal 7076 read-only 403 on write.
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                int port = Random.Shared.Next(44100, 47900);
+                string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
+                var access = new AccessControl(_ => { });
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                {
+                    "port" => port, "modFolder" => modDir, "state" => state,
+                    "uniqueCatalog" => uniqueCatalog, "lootCatalog" => lootCatalog, "gambaCatalog" => gambaCatalog,
+                    "access" => access, "log" => (Action<string>)(_ => { }),
+                    _ => null
+                };
+                using var editor = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                using var listener = new System.Net.HttpListener();
+                listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+                listener.Start();
+                using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(5) };
+
+                var cfgTask = http.GetStringAsync($"http://127.0.0.1:{port}/api/gamba/config");
+                var ctx1 = await listener.GetContextAsync().WaitAsync(http.Timeout);
+                await editor.CheckRequest(ctx1, guest: false);
+                using var cfgDoc = JsonDocument.Parse(await cfgTask);
+                Check(cfgDoc.RootElement.GetProperty("counts").GetProperty("valdoRewards").GetInt32() == 299
+                    && cfgDoc.RootElement.GetProperty("counts").GetProperty("valdoMapMods").GetInt32() == 111,
+                    "GET /api/gamba/config reports 299 valdoRewards and 111 valdoMapMods");
+
+                var catTask = http.GetStringAsync($"http://127.0.0.1:{port}/api/gamba/catalog?sub=valdo&q=Forbidden");
+                var ctx2 = await listener.GetContextAsync().WaitAsync(http.Timeout);
+                await editor.CheckRequest(ctx2, guest: false);
+                using var catDoc = JsonDocument.Parse(await catTask);
+                Check(catDoc.RootElement.GetProperty("total").GetInt32() >= 2,
+                    "GET /api/gamba/catalog?sub=valdo filters Forbidden rewards");
+
+                var postTask = http.PostAsync($"http://127.0.0.1:{port}/api/gamba/save",
+                    new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+                var ctx3 = await listener.GetContextAsync().WaitAsync(http.Timeout);
+                await editor.CheckRequest(ctx3, guest: true);
+                var postResp = await postTask;
+                Check((int)postResp.StatusCode == 403, "Guest portal 7076 rejects POST /api/gamba/save with 403");
+            }
+        }
+        finally
+        {
+            hooks.Dispose();
+            state.ResetAllGamba();
+            SystemSettings.Default.Replace(origSettings);
+        }
     }
 
     static bool HasCyrillic(string? text) =>

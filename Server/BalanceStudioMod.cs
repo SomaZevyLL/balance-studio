@@ -101,7 +101,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_excitingHooks);
 
         // Register GambaHooks BEFORE ExcitingHooks so Voidborn Reliquary foil replacements run first and are marked processed.
-        _gambaHooks = new GambaHooks(state, gambaCatalog, _excitingHooks, mod.Log);
+        _gambaHooks = new GambaHooks(state, gambaCatalog, _excitingHooks, mod.Log, _settingsCoordinator);
         mod.Lifetime.Own(_gambaHooks);
         _gambaHooks.Register(id);
         // Check the final foil replacement before further ground processing.
@@ -258,7 +258,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             _server.Start(mod.Lifetime.Stopping);
         }
 
-        mod.Log($"ready ({catalog.All.Count} gems, {catalog.Awakened.Count} awakened, {uniqueCatalog.All.Count} uniques, {idolCatalog.Mods.Count} idol mods, {lootCatalog.Items.Count} loot items, {gambaCatalog.VoidbornUniques.Count} voidborn, {_cosmeticsDrops.Cosmetics.Count} cosmetics, awakenedDrops={state.Current.AwakenedDropsEnabled}, firewall={(access.Current.CommandFirewallEnabled ? access.Current.FirewallMode : "off")}, web={(choices.WebEditorEnabled ? $"http://localhost:{choices.Port}/" : "off")})");
+        string webStatus = WebEditorServer.FormatWebStatus(
+            choices.WebEditorEnabled,
+            choices.Port,
+            _server?.IsListening == true,
+            _server?.UsingTcpFallback == true);
+        mod.Log($"ready ({catalog.All.Count} gems, {catalog.Awakened.Count} awakened, {uniqueCatalog.All.Count} uniques, {idolCatalog.Mods.Count} idol mods, {lootCatalog.Items.Count} loot items, {gambaCatalog.VoidbornUniques.Count} voidborn, {_cosmeticsDrops.Cosmetics.Count} cosmetics, awakenedDrops={state.Current.AwakenedDropsEnabled}, firewall={(access.Current.CommandFirewallEnabled ? access.Current.FirewallMode : "off")}, web={webStatus})");
     }
 
     static async Task<bool> RequireAdminAsync(AccessControl access, Player player, string cmdName, bool strictAdminOnly = false)
@@ -433,7 +438,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                 await mp.Tell(excitingHooks.BuildChatSummary());
             });
 
-        GameEvents.Command(ownerId, "bs_gamba_info", "/bs_gamba_info — show active Balance Studio Gamba rules (Chance, Ancient, Voidborn, Stacked Deck)", async (player, _) =>
+        GameEvents.Command(ownerId, "bs_gamba_info", "/bs_gamba_info — show active Balance Studio Gamba rules (Chance, Ancient, Voidborn, Stacked Deck, Valdo's Puzzle Box)", async (player, _) =>
         {
             if (!await RequireAdminAsync(access, player, "bs_gamba_info")) return;
             await Program.PlayerOf(player).Tell(gambaHooks.BuildChatSummary());

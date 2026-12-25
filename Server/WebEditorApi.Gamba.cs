@@ -5,7 +5,7 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandleGambaApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleGambaApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/gamba/config")
         {
@@ -15,7 +15,11 @@ public sealed partial class WebEditorServer
                 Version = _state.Version,
                 Config = cfg,
                 StackedDeckInterceptSupported = true,
+                ValdoInterceptSupported = true,
                 DefaultChancePct = ChanceGambaConfig.ServerChancePct,
+                DefaultValdoMapModsMin = ValdoGambaConfig.DefaultMapModsMin,
+                DefaultValdoMapModsMax = ValdoGambaConfig.DefaultMapModsMax,
+                DefaultValdoVoidChancePct = ValdoGambaConfig.DefaultVoidMapChancePct,
                 PoolWeightCap = Game.Drops.EffectiveUniquePoolWeightCap(),
                 AncientMinLevel = UniqueCatalog.AncientOrbMinimumItemLevel,
                 Counts = new
@@ -26,6 +30,9 @@ public sealed partial class WebEditorServer
                     AncientGroups = _gambaCatalog.AncientGroups.Count,
                     VoidbornUniques = _gambaCatalog.VoidbornUniques.Count,
                     StackedCards = _gambaCatalog.StackedCards.Count,
+                    ValdoRewards = _gambaCatalog.ValdoRewards.Count,
+                    ValdoOutcomes = _gambaCatalog.ValdoOutcomes.Count,
+                    ValdoMapMods = _gambaCatalog.ValdoMapMods.Count,
                 },
             }).ConfigureAwait(false);
             return true;
@@ -70,6 +77,7 @@ public sealed partial class WebEditorServer
             double ancientMax = ParseD(ctx.Request.QueryString["ancient"], 0.02);
             double voidbornMax = ParseD(ctx.Request.QueryString["voidborn"], 0.05);
             double stackedMax = ParseD(ctx.Request.QueryString["stacked"], 100.0);
+            double valdoMax = ParseD(ctx.Request.QueryString["valdo"], ValdoGambaConfig.DefaultRareThreshold);
 
             var chList = _gambaCatalog.ChanceUniques
                 .Where(u => u.BaseWeight > 0 && u.BaseWeight <= chanceMax)
@@ -87,6 +95,10 @@ public sealed partial class WebEditorServer
                 .Where(c => c.BaseWeight > 0 && c.BaseWeight <= stackedMax)
                 .OrderBy(c => c.BaseWeight).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            var vdList = _gambaCatalog.ValdoRewards
+                .Where(r => r.TotalBaseWeight > 0 && r.TotalBaseWeight <= valdoMax)
+                .OrderBy(r => r.TotalBaseWeight).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
 
             await WriteJsonAsync(ctx, 200, new
             {
@@ -94,6 +106,7 @@ public sealed partial class WebEditorServer
                 Ancient = new { Count = ancList.Count, Samples = ancList.Take(6).Select(x => x.Name).ToList() },
                 Voidborn = new { Count = vbList.Count, Samples = vbList.Take(6).Select(x => x.Name).ToList() },
                 Stacked = new { Count = sdList.Count, Samples = sdList.Take(6).Select(x => x.Name).ToList() },
+                Valdo = new { Count = vdList.Count, Samples = vdList.Take(6).Select(x => x.Name).ToList() },
             }).ConfigureAwait(false);
             return true;
         }
@@ -248,6 +261,88 @@ public sealed partial class WebEditorServer
                 return true;
             }
 
+            if (sub == "valdo")
+            {
+                var map = gamba.Valdo.RewardWeights;
+                var filtered = _gambaCatalog.ValdoRewards.Where(r =>
+                {
+                    bool mod = map.ContainsKey(r.Name);
+                    if (onlyMod && !mod) return false;
+                    if (q.Length > 0 && !r.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        return false;
+                    return true;
+                });
+
+                filtered = sort switch
+                {
+                    "common" => filtered.OrderByDescending(r => r.TotalBaseWeight).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase),
+                    "alpha" => filtered.OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase),
+                    "modified" => filtered.OrderByDescending(r => map.ContainsKey(r.Name)).ThenBy(r => r.TotalBaseWeight).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase),
+                    _ => filtered.OrderBy(r => r.TotalBaseWeight).ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase),
+                };
+
+                var list = filtered.ToList();
+                var items = list.Take(limit).Select(r =>
+                {
+                    bool hasOv = map.TryGetValue(r.Name, out double factor);
+                    double eff = _gambaCatalog.EffectiveValdoRewardWeight(r, gamba.Valdo, loot);
+                    return new
+                    {
+                        Key = r.Name,
+                        r.Name,
+                        Sub = $"Maps: {r.MapCount}",
+                        BaseWeight = r.TotalBaseWeight,
+                        EffectiveWeight = Math.Round(eff, 6),
+                        Modified = hasOv,
+                        Factor = hasOv ? factor : 1.0,
+                    };
+                }).ToList();
+
+                await WriteJsonAsync(ctx, 200, new { Sub = sub, Total = list.Count, Items = items }).ConfigureAwait(false);
+                return true;
+            }
+
+            if (sub == "valdo_mod")
+            {
+                var map = gamba.Valdo.MapModWeights;
+                var filtered = _gambaCatalog.ValdoMapMods.Where(m =>
+                {
+                    bool mod = map.ContainsKey(m.ModId);
+                    if (onlyMod && !mod) return false;
+                    if (q.Length > 0
+                        && !m.Label.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        && !m.ModId.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        return false;
+                    return true;
+                });
+
+                filtered = sort switch
+                {
+                    "modified" => filtered.OrderByDescending(m => map.ContainsKey(m.ModId)).ThenBy(m => m.Label, StringComparer.OrdinalIgnoreCase),
+                    _ => filtered.OrderBy(m => m.Label, StringComparer.OrdinalIgnoreCase),
+                };
+
+                var list = filtered.ToList();
+                var items = list.Take(limit).Select(m =>
+                {
+                    bool hasOv = map.TryGetValue(m.ModId, out double factor);
+                    int eff = _gambaCatalog.EffectiveValdoMapModWeight(m, gamba.Valdo);
+                    return new
+                    {
+                        Key = m.ModId,
+                        Name = m.Label,
+                        Sub = m.ModId,
+                        BaseWeight = (double)m.BaseWeight,
+                        EffectiveWeight = (double)eff,
+                        Modified = hasOv,
+                        Factor = hasOv ? factor : 1.0,
+                    };
+                }).ToList();
+
+                await WriteJsonAsync(ctx, 200, new { Sub = sub, Total = list.Count, Items = items }).ConfigureAwait(false);
+                return true;
+            }
+
             await WriteJsonAsync(ctx, 400, new { Error = "Unknown gamba subtab" }).ConfigureAwait(false);
             return true;
         }
@@ -267,6 +362,8 @@ public sealed partial class WebEditorServer
                 "ancient" => _gambaCatalog.AncientUniqueByKey(req.Key) is not null,
                 "voidborn" => _gambaCatalog.VoidbornByName(req.Key) is not null,
                 "stacked" => _gambaCatalog.StackedCardById(req.Key) is not null,
+                "valdo" => _gambaCatalog.ValdoRewardByName(req.Key) is not null,
+                "valdo_mod" => _gambaCatalog.ValdoMapModById(req.Key) is not null,
                 _ => false,
             };
             if (!valid || req.Factor is < 0 or > 1_000_000)
@@ -291,6 +388,12 @@ public sealed partial class WebEditorServer
                     break;
                 case "stacked":
                     modified = g.StackedDeck.CardWeights.TryGetValue(req.Key.Trim(), out saved);
+                    break;
+                case "valdo":
+                    modified = g.Valdo.RewardWeights.TryGetValue(req.Key.Trim(), out saved);
+                    break;
+                case "valdo_mod":
+                    modified = g.Valdo.MapModWeights.TryGetValue(req.Key.Trim(), out saved);
                     break;
             }
 
@@ -367,6 +470,26 @@ public sealed partial class WebEditorServer
                 }
                 _state.UpdateGamba(cur => cur with { StackedDeck = cur.StackedDeck with { CardWeights = nextMap } });
             }
+            else if (sub == "valdo")
+            {
+                var nextMap = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                var lootByName = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                foreach (var u in _lootCatalog.Uniques)
+                {
+                    if (loot.UniqueWeights.TryGetValue(u.Key, out var uw) && uw.GlobalFactor is double gf && Math.Abs(gf - 1.0) > 1e-6)
+                        lootByName[UniqueCatalog.NameKey(u.Name)] = gf;
+                }
+                foreach (var r in _gambaCatalog.ValdoRewards)
+                {
+                    string baseName = GambaCatalogBridge.BaseValdoRewardName(r.Name);
+                    if (lootByName.TryGetValue(UniqueCatalog.NameKey(baseName), out double gf))
+                    {
+                        nextMap[r.Name] = gf;
+                        copied++;
+                    }
+                }
+                _state.UpdateGamba(cur => cur with { Valdo = cur.Valdo with { RewardWeights = nextMap } });
+            }
             else
             {
                 await WriteJsonAsync(ctx, 400, new { Error = "Unknown subtab" }).ConfigureAwait(false);
@@ -416,6 +539,10 @@ public sealed partial class WebEditorServer
                     .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
                     .Select(c => new { c.Id, c.Name, c.BaseWeight })
                     .ToList(),
+                ValdoNames = _gambaCatalog.ValdoRewards
+                    .OrderBy(r => r.Name, StringComparer.OrdinalIgnoreCase)
+                    .Select(r => r.Name)
+                    .ToList(),
             }).ConfigureAwait(false);
             return true;
         }
@@ -441,6 +568,7 @@ public sealed partial class WebEditorServer
                 "ancient" => _gambaCatalog.SimulateAncient(simGamba, snap.Loot, req.ItemClass ?? "Belt", req.Width ?? 2, req.Height ?? 1, req.Ilvl ?? 84, req.TargetName, rolls, req.SourceName),
                 "voidborn" => _gambaCatalog.SimulateVoidborn(simGamba, req.TargetName, rolls),
                 "stacked" => _gambaCatalog.SimulateStackedDeck(simGamba, snap.Loot, req.TargetName, rolls),
+                "valdo" => _gambaCatalog.SimulateValdo(simGamba, snap.Loot, req.TargetName, rolls),
                 _ => new GambaSimResult(req.Mode, rolls, 0, 0, 0, null, 0, 0, 0, 0, [], [], "Unknown simulation mode"),
             };
 

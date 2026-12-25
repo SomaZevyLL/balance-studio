@@ -4,7 +4,7 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandleGemsApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleGemsApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/gems")
         {
@@ -78,7 +78,7 @@ public sealed partial class WebEditorServer
             int inspectLevel = desc.MaxLevel >= 20 ? 20 : desc.MaxLevel;
             var baseStats = _catalog.ReadBaseStats(desc.EffectRow, inspectLevel);
             var parameters = _catalog.ReadParameters(desc, inspectLevel);
-            var qualityStats = BuildQualityStatsPayload(desc);
+            var qualityStats = BuildQualityStatsPayload(desc, ov);
             var statItems = BuildStatItemsPayload(desc, baseStats, ov);
             var notes = BuildGemNotes(desc);
             var preview = BuildPreview(desc, ov);
@@ -132,6 +132,7 @@ public sealed partial class WebEditorServer
             {
                 Ok = true,
                 Preview = preview,
+                QualityStats = BuildQualityStatsPayload(desc, norm),
                 StatItems = BuildStatItemsPayload(desc, baseStats, norm),
             }).ConfigureAwait(false);
             return true;
@@ -158,6 +159,7 @@ public sealed partial class WebEditorServer
                 ModifiedCount = snap.GemsByEffectId.Count,
                 Modified = snap.GemsByEffectId.ContainsKey(desc.EffectId),
                 Override = saved,
+                QualityStats = BuildQualityStatsPayload(desc, saved),
                 StatItems = BuildStatItemsPayload(desc, baseStats, saved),
                 Preview = BuildPreview(desc, saved),
             }).ConfigureAwait(false);
@@ -223,6 +225,7 @@ public sealed partial class WebEditorServer
 
             await WriteJsonAsync(ctx, 200, new
             {
+                Ok = true,
                 AwakenedDropsEnabled = snap.AwakenedDropsEnabled,
                 Config = cfg,
                 Gems = gems,
@@ -239,7 +242,7 @@ public sealed partial class WebEditorServer
         return false;
     }
 
-    internal static async Task SaveAwakenedAsync(HttpListenerContext ctx, BalanceStudioState state)
+    internal static async Task SaveAwakenedAsync(StudioHttpContext ctx, BalanceStudioState state)
     {
         AwakenedDropConfig? cfg;
         try { cfg = await ReadJsonAsync<AwakenedDropConfig>(ctx).ConfigureAwait(false); }
@@ -253,11 +256,17 @@ public sealed partial class WebEditorServer
         await WriteJsonAsync(ctx, 200, new { Ok = true, Config = saved }).ConfigureAwait(false);
     }
 
-    async Task<bool> RejectUnknownStatAsync(HttpListenerContext ctx, GemOverride? value)
+    async Task<bool> RejectUnknownStatAsync(StudioHttpContext ctx, GemOverride? value)
     {
-        if (value?.StatOverrides is null) return false;
-        foreach (string name in value.StatOverrides.Keys)
+        if (value is null) return false;
+        IEnumerable<string> allKeys = Enumerable.Empty<string>();
+        if (value.StatOverrides is { Count: > 0 }) allKeys = allKeys.Concat(value.StatOverrides.Keys);
+        if (value.RemovedStats is { Count: > 0 }) allKeys = allKeys.Concat(value.RemovedStats);
+        if (value.QualityOverrides is { Count: > 0 }) allKeys = allKeys.Concat(value.QualityOverrides.Keys);
+        if (value.RemovedQualityStats is { Count: > 0 }) allKeys = allKeys.Concat(value.RemovedQualityStats);
+        foreach (string name in allKeys)
         {
+            if (string.IsNullOrWhiteSpace(name)) continue;
             if (GemBalanceHooks.ResolveStatKey(name) is uint key && key > 0 && key <= Program.Stats.Names.Count) continue;
             await WriteJsonAsync(ctx, 400, new { Code = "unknown_stat", Stat = name }).ConfigureAwait(false);
             return true;
@@ -265,39 +274,95 @@ public sealed partial class WebEditorServer
         return false;
     }
 
-    List<object> BuildQualityStatsPayload(GemDescriptor desc)
+    List<object> BuildQualityStatsPayload(GemDescriptor desc, GemOverride? ov = null)
     {
         var qStats = _catalog.QualityStatsFor(desc.EffectRow);
-        var list = new List<object>(qStats.Count);
+        var removedSet = ov?.RemovedQualityStats is { Count: > 0 }
+            ? new HashSet<string>(ov.RemovedQualityStats, StringComparer.Ordinal)
+            : null;
+        var overrides = ov?.QualityOverrides;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var list = new List<object>(qStats.Count + (overrides?.Count ?? 0));
+
         foreach (var q in qStats)
         {
+            seen.Add(q.StatId);
             double at1 = Math.Round(q.Permille / 1000.0, 3);
             int at20 = q.Permille * 20 / 1000;
+            bool isRemoved = removedSet is not null && removedSet.Contains(q.StatId);
+            int? overridePermille = !isRemoved && overrides is not null && overrides.TryGetValue(q.StatId, out int cp) ? cp : null;
+            var meta = StatTextCatalog.ValueFormatMeta(q.StatId);
             list.Add(new
             {
                 Key = q.StatId,
                 LabelRu = StatTextCatalog.Label(q.StatId, ru: true),
                 LabelEn = StatTextCatalog.Label(q.StatId, ru: false),
                 q.Permille,
+                OverridePermille = overridePermille,
+                IsNative = true,
+                IsRemoved = isRemoved,
                 At1 = at1,
                 At20 = at20,
+                Value1Ru = StatTextCatalog.FormatDoubleValue(q.StatId, at1, ru: true),
+                Value1En = StatTextCatalog.FormatDoubleValue(q.StatId, at1, ru: false),
                 Value20Ru = StatTextCatalog.FormatValue(q.StatId, at20, ru: true),
                 Value20En = StatTextCatalog.FormatValue(q.StatId, at20, ru: false),
                 Line20Ru = StatTextCatalog.FormatStatLine(q.StatId, at20, ru: true),
                 Line20En = StatTextCatalog.FormatStatLine(q.StatId, at20, ru: false),
+                Fmt = new { meta.Percent, meta.Divisor, meta.UnitRu, meta.UnitEn, meta.Signed },
             });
+        }
+
+        if (overrides is { Count: > 0 })
+        {
+            foreach (var (rawKey, cp) in overrides.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+            {
+                string key = GemBalanceHooks.ResolveStatKey(rawKey) is uint resolvedKey
+                    ? Program.Stats.Name(resolvedKey) ?? rawKey
+                    : rawKey;
+                if (!seen.Add(key)) continue;
+                double at1 = Math.Round(cp / 1000.0, 3);
+                int at20 = cp * 20 / 1000;
+                var meta = StatTextCatalog.ValueFormatMeta(key);
+                list.Add(new
+                {
+                    Key = key,
+                    LabelRu = StatTextCatalog.Label(key, ru: true),
+                    LabelEn = StatTextCatalog.Label(key, ru: false),
+                    Permille = 0,
+                    OverridePermille = (int?)cp,
+                    IsNative = false,
+                    IsRemoved = false,
+                    At1 = at1,
+                    At20 = at20,
+                    Value1Ru = StatTextCatalog.FormatDoubleValue(key, at1, ru: true),
+                    Value1En = StatTextCatalog.FormatDoubleValue(key, at1, ru: false),
+                    Value20Ru = StatTextCatalog.FormatValue(key, at20, ru: true),
+                    Value20En = StatTextCatalog.FormatValue(key, at20, ru: false),
+                    Line20Ru = StatTextCatalog.FormatStatLine(key, at20, ru: true),
+                    Line20En = StatTextCatalog.FormatStatLine(key, at20, ru: false),
+                    Fmt = new { meta.Percent, meta.Divisor, meta.UnitRu, meta.UnitEn, meta.Signed },
+                });
+            }
         }
         return list;
     }
 
     static List<object> BuildStatItemsPayload(GemDescriptor desc, Dictionary<string, int> baseStats, GemOverride ov)
     {
-        var keys = baseStats.Keys.Union(ov.StatOverrides.Keys, StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal);
+        var removedSet = ov.RemovedStats is { Count: > 0 }
+            ? new HashSet<string>(ov.RemovedStats, StringComparer.Ordinal)
+            : null;
+        var keys = baseStats.Keys
+            .Union(ov.StatOverrides.Keys, StringComparer.Ordinal)
+            .Union(ov.RemovedStats ?? [], StringComparer.Ordinal)
+            .OrderBy(k => k, StringComparer.Ordinal);
         var list = new List<object>();
         foreach (string k in keys)
         {
             bool hasBase = baseStats.TryGetValue(k, out int bv);
             bool hasOv = ov.StatOverrides.TryGetValue(k, out int ovVal);
+            bool isRemoved = !hasOv && removedSet is not null && removedSet.Contains(k);
             bool isSupportDamage = desc.IsSupport && IsKeySupportModifier(k);
             var caveat = StatTextCatalog.StatCaveat(desc.EffectId, k);
             list.Add(new
@@ -309,6 +374,8 @@ public sealed partial class WebEditorServer
                 BaseFormattedRu = hasBase ? StatTextCatalog.FormatValue(k, bv, ru: true) : "—",
                 BaseFormattedEn = hasBase ? StatTextCatalog.FormatValue(k, bv, ru: false) : "—",
                 OverrideValue = hasOv ? (int?)ovVal : null,
+                IsRemoved = isRemoved,
+                IsProtected = StatTextCatalog.IsProtectedSystemStat(k),
                 IsSupportHighlight = isSupportDamage,
                 CaveatRu = caveat?.Ru,
                 CaveatEn = caveat?.En,
@@ -407,15 +474,41 @@ public sealed partial class WebEditorServer
                 }
             }
 
-            if (Math.Abs(ov.QualityEffectPct) > 1e-6)
+            if (GemBalanceHooks.HasQualityChanges(ov))
             {
                 var qStats = _catalog.QualityStatsFor(desc.EffectRow);
                 double factor = Math.Max(0.0, (100.0 + ov.QualityEffectPct) / 100.0);
+                var removedQ = ov.RemovedQualityStats is { Count: > 0 }
+                    ? new HashSet<string>(ov.RemovedQualityStats, StringComparer.Ordinal)
+                    : null;
+                var handledQ = new HashSet<string>(StringComparer.Ordinal);
+
                 foreach (var q in qStats)
                 {
+                    handledQ.Add(q.StatId);
                     int b20 = q.Permille * 20 / 1000;
-                    int a20 = (int)Math.Truncate(q.Permille * 20.0 * factor / 1000.0);
-                    if (b20 != a20)
+                    bool isRemoved = removedQ is not null && removedQ.Contains(q.StatId);
+                    if (isRemoved)
+                    {
+                        changed.Add(new
+                        {
+                            Stat = q.StatId + "#q20",
+                            LabelRu = StatTextCatalog.Label(q.StatId, true) + " (кач. 20%)",
+                            LabelEn = StatTextCatalog.Label(q.StatId, false) + " (20% qual)",
+                            Before = (int?)b20,
+                            After = (int?)null,
+                            BeforeTextRu = StatTextCatalog.FormatValue(q.StatId, b20, true),
+                            BeforeTextEn = StatTextCatalog.FormatValue(q.StatId, b20, false),
+                            AfterTextRu = "Удалено",
+                            AfterTextEn = "Removed",
+                            Kind = StatTextCatalog.ClassifyStatDelta(q.StatId, b20, 0),
+                        });
+                        continue;
+                    }
+                    int effPermille = ov.QualityOverrides is not null && ov.QualityOverrides.TryGetValue(q.StatId, out int cp)
+                        ? cp : q.Permille;
+                    int a20 = (int)Math.Truncate(effPermille * 20.0 * factor / 1000.0);
+                    if (b20 != a20 || effPermille != q.Permille)
                     {
                         changed.Add(new
                         {
@@ -432,6 +525,32 @@ public sealed partial class WebEditorServer
                         });
                     }
                 }
+
+                if (ov.QualityOverrides is { Count: > 0 })
+                {
+                    foreach (var (rawKey, cp) in ov.QualityOverrides.OrderBy(kv => kv.Key, StringComparer.Ordinal))
+                    {
+                        string statKey = GemBalanceHooks.ResolveStatKey(rawKey) is uint rk
+                            ? Program.Stats.Name(rk) ?? rawKey
+                            : rawKey;
+                        if (handledQ.Contains(statKey)) continue;
+                        int a20 = (int)Math.Truncate(cp * 20.0 * factor / 1000.0);
+                        double per1 = Math.Round(cp * factor / 1000.0, 3);
+                        changed.Add(new
+                        {
+                            Stat = statKey + "#q20",
+                            LabelRu = StatTextCatalog.Label(statKey, true) + " (кач. 20%)",
+                            LabelEn = StatTextCatalog.Label(statKey, false) + " (20% qual)",
+                            Before = (int?)null,
+                            After = (int?)a20,
+                            BeforeTextRu = "—",
+                            BeforeTextEn = "—",
+                            AfterTextRu = a20 != 0 ? StatTextCatalog.FormatValue(statKey, a20, true) : $"{StatTextCatalog.FormatDoubleValue(statKey, per1, true)}/1%",
+                            AfterTextEn = a20 != 0 ? StatTextCatalog.FormatValue(statKey, a20, false) : $"{StatTextCatalog.FormatDoubleValue(statKey, per1, false)}/1%",
+                            Kind = StatTextCatalog.ClassifyStatDelta(statKey, null, a20 != 0 ? a20 : cp),
+                        });
+                    }
+                }
             }
 
             var allKeys = before.Keys.Union(after.Keys, StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal);
@@ -441,6 +560,7 @@ public sealed partial class WebEditorServer
                 bool hasAfter = after.TryGetValue(k, out int av);
                 if (!hasBefore || !hasAfter || bv != av)
                 {
+                    bool removed = hasBefore && !hasAfter;
                     changed.Add(new
                     {
                         Stat = k,
@@ -450,9 +570,9 @@ public sealed partial class WebEditorServer
                         After = hasAfter ? (int?)av : null,
                         BeforeTextRu = hasBefore ? StatTextCatalog.FormatValue(k, bv, true) : "—",
                         BeforeTextEn = hasBefore ? StatTextCatalog.FormatValue(k, bv, false) : "—",
-                        AfterTextRu = hasAfter ? StatTextCatalog.FormatValue(k, av, true) : "—",
-                        AfterTextEn = hasAfter ? StatTextCatalog.FormatValue(k, av, false) : "—",
-                        Kind = StatTextCatalog.ClassifyStatDelta(k, hasBefore ? bv : null, hasAfter ? av : null),
+                        AfterTextRu = removed ? "Удалено" : (hasAfter ? StatTextCatalog.FormatValue(k, av, true) : "—"),
+                        AfterTextEn = removed ? "Removed" : (hasAfter ? StatTextCatalog.FormatValue(k, av, false) : "—"),
+                        Kind = StatTextCatalog.ClassifyStatDelta(k, hasBefore ? bv : null, removed ? 0 : (hasAfter ? av : null)),
                     });
                 }
             }

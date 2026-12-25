@@ -547,7 +547,7 @@ public sealed class PetAutoLootEngine : IDisposable
         return false;
     }
 
-    static bool IsItemThematic(ItemCatalog.BaseType type, EffectivePetProfile profile)
+    internal static bool IsItemThematic(ItemCatalog.BaseType type, EffectivePetProfile profile)
     {
         if (profile.ThematicSources.Count == 0) return false;
         string id = type.Id;
@@ -567,7 +567,7 @@ public sealed class PetAutoLootEngine : IDisposable
                 "delve" => id.Contains("Delve", StringComparison.OrdinalIgnoreCase) || name.Contains("Fossil", StringComparison.OrdinalIgnoreCase) || name.Contains("Resonator", StringComparison.OrdinalIgnoreCase),
                 "ultimatum" => id.Contains("Ultimatum", StringComparison.OrdinalIgnoreCase) || name.Contains("Catalyst", StringComparison.OrdinalIgnoreCase) || name.Contains("Inscribed Ultimatum", StringComparison.OrdinalIgnoreCase),
                 "ritual" => id.Contains("Ritual", StringComparison.OrdinalIgnoreCase) || name.Contains("Blood-filled Vessel", StringComparison.OrdinalIgnoreCase) || name.Contains("Omen", StringComparison.OrdinalIgnoreCase),
-                "shaper" or "elder" or "maven" or "sirus" or "eater" or "exarch" or "guardians" => type.Class is "MapFragment" or "Map",
+                "shaper" or "elder" or "maven" or "sirus" or "eater" or "exarch" or "guardians" => type.Class is "MapFragment" or "Map" or "MapKey",
                 _ => false,
             };
             if (hit) return true;
@@ -583,10 +583,13 @@ public sealed class PetAutoLootEngine : IDisposable
         || type.Name.Equals("Scroll of Wisdom", StringComparison.OrdinalIgnoreCase)
         || type.Name.Equals("Portal Scroll", StringComparison.OrdinalIgnoreCase);
 
-    static string? ClassifyItem(WorldItemObject ground, ItemCatalog.BaseType type, bool ignoreScrolls)
+    static string? ClassifyItem(WorldItemObject ground, ItemCatalog.BaseType type, bool ignoreScrolls) =>
+        ClassifyDrop(type, ground.Item.Rarity, Game.IsGold(ground), ground.PlayerDropped, ignoreScrolls);
+
+    internal static string? ClassifyDrop(ItemCatalog.BaseType type, ItemRarity rarity, bool isGold, bool playerDropped, bool ignoreScrolls)
     {
-        if (ground.PlayerDropped || type.Quest is not null) return null;
-        if (Game.IsGold(ground)) return "gold";
+        if (playerDropped || type.Quest is not null) return null;
+        if (isGold) return "gold";
         if (ignoreScrolls && IsScroll(type)) return null;
 
         string cls = type.Class ?? "";
@@ -596,7 +599,8 @@ public sealed class PetAutoLootEngine : IDisposable
         if (cls.Equals("DivinationCard", StringComparison.OrdinalIgnoreCase))
             return "divination_cards";
 
-        if (cls.Equals("Map", StringComparison.OrdinalIgnoreCase))
+        if (cls.Equals("Map", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("MapKey", StringComparison.OrdinalIgnoreCase))
             return "maps";
 
         if (name.Contains("Scarab", StringComparison.OrdinalIgnoreCase) || id.Contains("Scarab", StringComparison.OrdinalIgnoreCase))
@@ -618,10 +622,10 @@ public sealed class PetAutoLootEngine : IDisposable
             return "special_currency";
         }
 
-        if (ground.Item.Rarity == ItemRarity.Unique)
+        if (rarity == ItemRarity.Unique)
             return "uniques";
 
-        if (ground.Item.Rarity == ItemRarity.Rare && cls.Contains("Jewel", StringComparison.OrdinalIgnoreCase))
+        if (rarity == ItemRarity.Rare && cls.Contains("Jewel", StringComparison.OrdinalIgnoreCase))
             return "rare_jewels";
 
         return null;

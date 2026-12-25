@@ -7,22 +7,22 @@ public sealed partial class WebEditorServer
 {
     sealed record TreeRequest(string? Tree, int? GraphId, uint? Hash, List<PassiveStatEntry>? Stats, bool Zeroed);
 
-    static Task TreeFailure(HttpListenerContext ctx, Exception ex) =>
+    static Task TreeFailure(StudioHttpContext ctx, Exception ex) =>
         ex is BalanceSaveException
             ? TreeError(ctx, 500, "save_failed", "Не удалось сохранить настройки деревьев", "Could not save passive tree settings")
             : TreeError(ctx, 500, "trees_failed", "Ошибка обработки деревьев", "Could not process passive trees");
 
-    static Task TreeError(HttpListenerContext ctx, int status, string code, string ru, string en) =>
+    static Task TreeError(StudioHttpContext ctx, int status, string code, string ru, string en) =>
         WriteJsonAsync(ctx, status, new
         {
             ok = false, code,
             error = string.Equals(ctx.Request.QueryString["lang"], "en", StringComparison.OrdinalIgnoreCase) ? en : ru
         });
 
-    static Task TreeForbidden(HttpListenerContext ctx) => TreeError(ctx, 403, "trees_forbidden",
+    static Task TreeForbidden(StudioHttpContext ctx) => TreeError(ctx, 403, "trees_forbidden",
         "Доступно только администратору на порту 7075", "Only available to administrators on port 7075");
 
-    async Task<bool> TryHandlePublicTreesAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandlePublicTreesAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method != "GET") return false;
         if (path is "/api/trees/characters" or "/api/trees/character-overlay")
@@ -93,7 +93,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    async Task TreeCharactersAsync(HttpListenerContext ctx, bool list)
+    async Task TreeCharactersAsync(StudioHttpContext ctx, bool list)
     {
         var rows = _ladderService.BuildAllRows();
         if (list)
@@ -146,7 +146,7 @@ public sealed partial class WebEditorServer
         });
     }
 
-    async Task HandleTreesAdminAsync(HttpListenerContext ctx, string method, string path)
+    async Task HandleTreesAdminAsync(StudioHttpContext ctx, string method, string path)
     {
         if (_port != 7075 || ctx.Request.LocalEndPoint?.Port != _port)
         {

@@ -5,7 +5,7 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandlePublicAccessAndPortalApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandlePublicAccessAndPortalApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (await TryHandlePublicTreesAsync(ctx, method, path)) return true;
         if (method == "GET" && path == "/api/auth/status")
@@ -186,7 +186,7 @@ public sealed partial class WebEditorServer
         return false;
     }
 
-    async Task<bool> TryHandleAccessAdminApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleAccessAdminApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/access/config")
         {
@@ -295,17 +295,17 @@ public sealed partial class WebEditorServer
         return false;
     }
 
-    async Task ReplyToAccessChange(HttpListenerContext ctx, AccessConfig saved, bool external, bool portal, int port)
+    async Task ReplyToAccessChange(StudioHttpContext ctx, AccessConfig saved, bool external, bool portal, int port)
     {
-        bool rebind = external != saved.ListenExternal && _listener is not null;
-        if (_listener is not null && !rebind && (portal != saved.PortalPortEnabled || port != saved.PortalPort))
+        bool rebind = external != saved.ListenExternal && IsAdminListening;
+        if (IsAdminListening && !rebind && (portal != saved.PortalPortEnabled || port != saved.PortalPort))
             ApplyListenerMode(saved.ListenExternal, saved.PortalPortEnabled, saved.PortalPort, keepAdmin: true);
-        // HttpListener.Stop aborts a pending response. Send the acknowledgement
+        // Listener.Stop aborts a pending response. Send the acknowledgement
         // before changing this connection's binding, then refresh the live status.
         try { await WriteJsonAsync(ctx, 200, BuildAccessConfigPayload(rebind)).ConfigureAwait(false); }
         finally
         {
-            if (rebind && _listener is not null)
+            if (rebind && IsAdminListening)
             {
                 var current = _access.Current;
                 ApplyListenerMode(current.ListenExternal, current.PortalPortEnabled, current.PortalPort);
@@ -349,6 +349,7 @@ public sealed partial class WebEditorServer
             {
                 Port = _port,
                 ListeningExternal = _listeningExternal,
+                TcpFallback = _usingTcpFallback,
                 BoundPrefix = _boundPrefix,
                 FallbackError = _listenerFallbackError,
                 NetshCommand = NetshUrlAclCommand,
@@ -358,6 +359,7 @@ public sealed partial class WebEditorServer
                     Port = cfg.PortalPort,
                     Running = _portalRunning,
                     ListeningExternal = _portalListeningExternal,
+                    TcpFallback = _portalUsingTcpFallback,
                     BoundPrefix = _portalBoundPrefix,
                     FallbackError = _portalFallbackError,
                     NetshCommand = PortalNetshUrlAclCommand(cfg.PortalPort),
@@ -615,6 +617,16 @@ public sealed partial class WebEditorServer
                 var c = _gambaCatalog.StackedCards.FirstOrDefault(x => string.Equals(x.Id, kv.Key, StringComparison.OrdinalIgnoreCase));
                 return new { Key = kv.Key, Name = c?.Name ?? kv.Key, Factor = kv.Value };
             }).ToList();
+        var gambaValdoWeights = gamba.Valdo.RewardWeights
+            .Where(kv => Math.Abs(kv.Value - 1.0) > 1e-6)
+            .Select(kv => new { Key = kv.Key, Name = kv.Key, Factor = kv.Value }).ToList();
+        var gambaValdoModWeights = gamba.Valdo.MapModWeights
+            .Where(kv => Math.Abs(kv.Value - 1.0) > 1e-6)
+            .Select(kv =>
+            {
+                var m = _gambaCatalog.ValdoMapModById(kv.Key);
+                return new { Key = kv.Key, Name = m?.Label ?? kv.Key, Factor = kv.Value };
+            }).ToList();
 
         int gambaChangeCount =
             (gamba.PriceByCharacterLevel ? 1 : 0)
@@ -622,6 +634,7 @@ public sealed partial class WebEditorServer
             + (!gamba.Ancient.IsDefault ? 1 : 0)
             + (gamba.Voidborn.IsActive ? 1 : 0)
             + (gamba.StackedDeck.IsActive ? 1 : 0)
+            + (gamba.Valdo.IsActive ? 1 : 0)
             + (snap.EffectiveCurrencyExchange.Enabled ? 1 : 0);
 
         var fxCfg = snap.EffectiveCurrencyExchange;
@@ -773,6 +786,17 @@ public sealed partial class WebEditorServer
                     gamba.StackedDeck.UseLootWeights,
                     RareCards = gamba.StackedDeck.RareCards.IsActive ? gamba.StackedDeck.RareCards : null,
                     Weights = gambaStackedWeights,
+                } : null,
+                Valdo = gamba.Valdo.IsActive ? new
+                {
+                    gamba.Valdo.UseLootWeights,
+                    gamba.Valdo.MapModsMin,
+                    gamba.Valdo.MapModsMax,
+                    gamba.Valdo.VoidMapChancePct,
+                    gamba.Valdo.FoilOverride,
+                    RareRewards = gamba.Valdo.RareRewards.IsActive ? gamba.Valdo.RareRewards : null,
+                    Weights = gambaValdoWeights,
+                    MapModWeights = gambaValdoModWeights,
                 } : null,
                 CurrencyExchange = currencyExchangeSummary,
             },

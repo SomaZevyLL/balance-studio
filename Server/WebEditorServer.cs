@@ -60,17 +60,41 @@ public sealed partial class WebEditorServer : IDisposable
     readonly object _listenerLock = new();
     static readonly AsyncLocal<Action<int>?> BeforeSendResponse = new();
 
-    HttpListener? _listener;
-    HttpListener? _portalListener;
+    sealed class ListenerGroup
+    {
+        public HttpListener? Http;
+        public readonly List<TcpListener> Tcp = [];
+        public bool IsListening => Http?.IsListening == true || Tcp.Count > 0;
+        public bool IsTcpFallback => Tcp.Count > 0;
+
+        public void StopAndClose()
+        {
+            if (Http is { } http)
+            {
+                try { http.Stop(); } catch { }
+                try { http.Close(); } catch { }
+            }
+            foreach (var tcp in Tcp)
+            {
+                try { tcp.Stop(); } catch { }
+            }
+        }
+    }
+
+    ListenerGroup? _mainGroup;
+    ListenerGroup? _portalGroup;
     CancellationToken _stopping;
     bool _listeningExternal;
+    bool _usingTcpFallback;
     string _boundPrefix = "";
     string? _listenerFallbackError;
     bool _portalRunning;
     bool _portalListeningExternal;
+    bool _portalUsingTcpFallback;
     string _portalBoundPrefix = "";
     string? _portalFallbackError;
     int _portalBoundPort;
+    internal bool ForceTcpFallback { get; set; }
     int _disposed;
     readonly SemaphoreSlim _mutationGate = new(1, 1);
     readonly HashSet<Task> _active = [];
@@ -168,6 +192,22 @@ public sealed partial class WebEditorServer : IDisposable
     }
 
     internal RevisionHistoryService Revisions => _revisions;
+    bool IsAdminListening => _mainGroup?.IsListening == true;
+    public bool IsListening => IsAdminListening;
+    public bool UsingTcpFallback => _usingTcpFallback;
+    public bool PortalRunning => _portalRunning;
+    public bool PortalUsingTcpFallback => _portalUsingTcpFallback;
+    public string BoundPrefix => _boundPrefix;
+    public string PortalBoundPrefix => _portalBoundPrefix;
+
+    public static string FormatWebStatus(bool enabled, int port, bool isListening, bool usingTcpFallback)
+    {
+        if (!enabled) return "off";
+        if (!isListening) return "FAILED";
+        return usingTcpFallback
+            ? $"http://localhost:{port}/ (tcp-fallback)"
+            : $"http://localhost:{port}/";
+    }
 
     public string NetshUrlAclCommand => $"netsh http add urlacl url=http://+:{_port}/ user=Everyone";
     public string PortalNetshUrlAclCommand(int portalPort) => $"netsh http add urlacl url=http://+:{portalPort}/ user=Everyone";
@@ -192,23 +232,20 @@ public sealed partial class WebEditorServer : IDisposable
                 return (false, "", "Server disposed");
 
             // Port changes on the guest portal must not interrupt admin requests.
-            bool restartAdmin = !keepAdmin || _listener?.IsListening != true;
-            var old = restartAdmin ? Interlocked.Exchange(ref _listener, null) : null;
-            if (old is not null)
-            {
-                try { old.Stop(); } catch { }
-                try { old.Close(); } catch { }
-            }
-            var oldPortal = Interlocked.Exchange(ref _portalListener, null);
-            if (oldPortal is not null)
-            {
-                try { oldPortal.Stop(); } catch { }
-                try { oldPortal.Close(); } catch { }
-            }
+            bool restartAdmin = !keepAdmin || _mainGroup?.IsListening != true;
+            var old = restartAdmin ? Interlocked.Exchange(ref _mainGroup, null) : null;
+            old?.StopAndClose();
+            var oldPortal = Interlocked.Exchange(ref _portalGroup, null);
+            oldPortal?.StopAndClose();
 
-            if (restartAdmin) _listenerFallbackError = null;
+            if (restartAdmin)
+            {
+                _listenerFallbackError = null;
+                _usingTcpFallback = false;
+            }
             _portalRunning = false;
             _portalListeningExternal = false;
+            _portalUsingTcpFallback = false;
             _portalBoundPrefix = "";
             _portalFallbackError = null;
             _portalBoundPort = targetPortalPort;
@@ -220,13 +257,14 @@ public sealed partial class WebEditorServer : IDisposable
                     _port,
                     wantExternal,
                     isPortal: false,
-                    out var mainListener,
+                    ForceTcpFallback,
+                    out var mainGroup,
                     out _listeningExternal,
+                    out _usingTcpFallback,
                     out _boundPrefix,
                     out _listenerFallbackError);
-                _listener = mainListener;
-                if (mainListener is not null)
-                    _ = Task.Run(() => AcceptLoopAsync(mainListener, isPortalOnly: false, _stopping), CancellationToken.None);
+                _mainGroup = mainGroup;
+                StartAcceptLoops(mainGroup, isPortalOnly: false, _stopping);
             }
 
             // 2. Secondary Isolated Read-Only Portal Listener (targetPortalPort)
@@ -243,14 +281,15 @@ public sealed partial class WebEditorServer : IDisposable
                         targetPortalPort,
                         wantExternal,
                         isPortal: true,
-                        out var pListener,
+                        ForceTcpFallback,
+                        out var pGroup,
                         out _portalListeningExternal,
+                        out _portalUsingTcpFallback,
                         out _portalBoundPrefix,
                         out _portalFallbackError);
-                    _portalListener = pListener;
-                    _portalRunning = pListener is not null;
-                    if (pListener is not null)
-                        _ = Task.Run(() => AcceptLoopAsync(pListener, isPortalOnly: true, _stopping), CancellationToken.None);
+                    _portalGroup = pGroup;
+                    _portalRunning = pGroup?.IsListening == true;
+                    StartAcceptLoops(pGroup, isPortalOnly: true, _stopping);
                 }
             }
 
@@ -258,17 +297,51 @@ public sealed partial class WebEditorServer : IDisposable
         }
     }
 
+    void StartAcceptLoops(ListenerGroup? group, bool isPortalOnly, CancellationToken stopping)
+    {
+        if (group is null) return;
+        if (group.Http is { } http)
+        {
+            _ = Task.Run(() => AcceptLoopAsync(group, http, isPortalOnly, stopping), CancellationToken.None);
+            return;
+        }
+        var slots = new SemaphoreSlim(16, 16);
+        foreach (var tcp in group.Tcp)
+        {
+            var captured = tcp;
+            _ = Task.Run(() => AcceptTcpLoopAsync(group, captured, slots, isPortalOnly, stopping), CancellationToken.None);
+        }
+    }
+
+    static bool IsHttpSysUnavailable(Exception ex) =>
+        ex is PlatformNotSupportedException
+        || ex is HttpListenerException { ErrorCode: 6 } // ERROR_INVALID_HANDLE (HTTP.sys disabled / sandboxed)
+        || ex is HttpListenerException { ErrorCode: 50 }; // ERROR_NOT_SUPPORTED
+
     void StartOneListener(
         int port,
         bool wantExternal,
         bool isPortal,
-        out HttpListener? started,
+        bool forceTcpFallback,
+        out ListenerGroup? started,
         out bool listeningExternal,
+        out bool usingTcpFallback,
         out string boundPrefix,
         out string? fallbackError)
     {
         string label = isPortal ? "guest portal" : "web editor";
         fallbackError = null;
+        usingTcpFallback = false;
+
+        if (forceTcpFallback)
+        {
+            TryStartTcpLocalListener(port, label, isPortal, "forced tcp-fallback",
+                out started, out listeningExternal, out usingTcpFallback, out boundPrefix, out fallbackError);
+            return;
+        }
+
+        string? lastHttpError = null;
+        bool skipLocalHttp = false;
 
         if (wantExternal)
         {
@@ -278,7 +351,7 @@ public sealed partial class WebEditorServer : IDisposable
             try
             {
                 extListener.Start();
-                started = extListener;
+                started = new ListenerGroup { Http = extListener };
                 listeningExternal = true;
                 boundPrefix = extPrefix;
                 _log($"{label} listener started on {extPrefix} (LAN / VPN enabled)");
@@ -287,6 +360,8 @@ public sealed partial class WebEditorServer : IDisposable
             catch (Exception ex)
             {
                 fallbackError = ex.Message;
+                lastHttpError = ex.Message;
+                skipLocalHttp = IsHttpSysUnavailable(ex);
                 _log($"external {label} listener ({extPrefix}) failed ({ex.Message}); falling back to localhost. Hint: netsh http add urlacl url=http://+:{port}/ user=Everyone");
                 try { extListener.Close(); } catch { }
             }
@@ -294,73 +369,146 @@ public sealed partial class WebEditorServer : IDisposable
 
         string localPrefix = $"http://localhost:{port}/";
         string ipPrefix = $"http://127.0.0.1:{port}/";
-        var localListener = new HttpListener();
-        localListener.Prefixes.Add(localPrefix);
-        bool addedIp = false;
-        try
+        bool retryLocalOnly = false;
+
+        if (!skipLocalHttp)
         {
-            localListener.Prefixes.Add(ipPrefix);
-            addedIp = true;
-        }
-        catch (Exception ex)
-        {
-            _log($"{label} listener could not add {ipPrefix}: {ex.Message}");
+            var localListener = new HttpListener();
+            localListener.Prefixes.Add(localPrefix);
+            bool addedIp = false;
+            try
+            {
+                localListener.Prefixes.Add(ipPrefix);
+                addedIp = true;
+            }
+            catch (Exception ex)
+            {
+                _log($"{label} listener could not add {ipPrefix}: {ex.Message}");
+            }
+
+            try
+            {
+                localListener.Start();
+                started = new ListenerGroup { Http = localListener };
+                listeningExternal = false;
+                boundPrefix = addedIp ? $"{localPrefix}, {ipPrefix}" : localPrefix;
+                if (isPortal)
+                    _log($"{label} listener started on {boundPrefix} (strict read-only)");
+                return;
+            }
+            catch (Exception ex) when (addedIp && !IsHttpSysUnavailable(ex))
+            {
+                lastHttpError = ex.Message;
+                retryLocalOnly = true;
+                _log($"{label} listener failed with both localhost and 127.0.0.1 ({ex.Message}); retrying {localPrefix} only");
+                try { localListener.Close(); } catch { }
+            }
+            catch (Exception ex)
+            {
+                lastHttpError = ex.Message;
+                try { localListener.Close(); } catch { }
+            }
         }
 
-        try
+        if (retryLocalOnly)
         {
-            localListener.Start();
-            started = localListener;
-            listeningExternal = false;
-            boundPrefix = addedIp ? $"{localPrefix}, {ipPrefix}" : localPrefix;
-            if (isPortal)
-                _log($"{label} listener started on {boundPrefix} (strict read-only)");
-            return;
-        }
-        catch (Exception ex) when (addedIp)
-        {
-            _log($"{label} listener failed with both localhost and 127.0.0.1 ({ex.Message}); retrying {localPrefix} only");
-            try { localListener.Close(); } catch { }
-        }
-        catch (Exception ex)
-        {
-            started = null;
-            listeningExternal = false;
-            boundPrefix = "";
-            fallbackError = ex.Message;
-            _log($"failed to start {label} listener on {localPrefix}: {ex.Message}");
-            try { localListener.Close(); } catch { }
-            return;
+            var fallbackListener = new HttpListener();
+            fallbackListener.Prefixes.Add(localPrefix);
+            try
+            {
+                fallbackListener.Start();
+                started = new ListenerGroup { Http = fallbackListener };
+                listeningExternal = false;
+                boundPrefix = localPrefix;
+                if (isPortal)
+                    _log($"{label} listener started on {localPrefix} (strict read-only)");
+                return;
+            }
+            catch (Exception ex)
+            {
+                lastHttpError = ex.Message;
+                try { fallbackListener.Close(); } catch { }
+            }
         }
 
-        var fallbackListener = new HttpListener();
-        fallbackListener.Prefixes.Add(localPrefix);
-        try
+        _log($"{label} HttpListener failed ({lastHttpError}); trying TcpListener fallback on 127.0.0.1:{port}");
+        TryStartTcpLocalListener(port, label, isPortal, lastHttpError ?? "HttpListener unavailable",
+            out started, out listeningExternal, out usingTcpFallback, out boundPrefix, out var tcpFallbackError);
+        if (started is not null)
         {
-            fallbackListener.Start();
-            started = fallbackListener;
-            listeningExternal = false;
-            boundPrefix = localPrefix;
-            if (isPortal)
-                _log($"{label} listener started on {localPrefix} (strict read-only)");
+            // Keep external fallback warning when LAN bind failed; otherwise clear so healthy local fallback isn't shown as broken.
+            if (!wantExternal) fallbackError = null;
         }
-        catch (Exception ex)
+        else
         {
-            started = null;
-            listeningExternal = false;
-            boundPrefix = "";
-            fallbackError = ex.Message;
-            _log($"failed to start {label} listener on {localPrefix}: {ex.Message}");
-            try { fallbackListener.Close(); } catch { }
+            fallbackError = tcpFallbackError;
         }
     }
 
-    async Task AcceptLoopAsync(HttpListener listener, bool isPortalOnly, CancellationToken stopping)
+    void TryStartTcpLocalListener(
+        int port,
+        string label,
+        bool isPortal,
+        string httpError,
+        out ListenerGroup? started,
+        out bool listeningExternal,
+        out bool usingTcpFallback,
+        out string boundPrefix,
+        out string? fallbackError)
+    {
+        var group = new ListenerGroup();
+        TcpListener? ipv4 = null;
+        try
+        {
+            ipv4 = new TcpListener(IPAddress.Loopback, port) { ExclusiveAddressUse = true };
+            ipv4.Start(64);
+            group.Tcp.Add(ipv4);
+        }
+        catch (Exception ex)
+        {
+            try { ipv4?.Stop(); } catch { }
+            started = null;
+            listeningExternal = false;
+            usingTcpFallback = false;
+            boundPrefix = "";
+            fallbackError = $"{httpError}; tcp-fallback: {ex.Message}";
+            _log($"failed to start {label} listener on http://127.0.0.1:{port}/ (http: {httpError}; tcp-fallback: {ex.Message})");
+            return;
+        }
+
+        bool hasIpv6 = false;
+        TcpListener? ipv6 = null;
+        try
+        {
+            if (Socket.OSSupportsIPv6)
+            {
+                ipv6 = new TcpListener(IPAddress.IPv6Loopback, port) { ExclusiveAddressUse = true };
+                ipv6.Start(64);
+                group.Tcp.Add(ipv6);
+                hasIpv6 = true;
+            }
+        }
+        catch
+        {
+            try { ipv6?.Stop(); } catch { }
+        }
+
+        started = group;
+        listeningExternal = false;
+        usingTcpFallback = true;
+        boundPrefix = hasIpv6
+            ? $"http://localhost:{port}/, http://127.0.0.1:{port}/, http://[::1]:{port}/ (tcp-fallback)"
+            : $"http://localhost:{port}/, http://127.0.0.1:{port}/ (tcp-fallback)";
+        fallbackError = null;
+        _log($"{label} listener started on {boundPrefix}{(isPortal ? " (strict read-only)" : "")}");
+    }
+
+    async Task AcceptLoopAsync(ListenerGroup group, HttpListener listener, bool isPortalOnly, CancellationToken stopping)
     {
         var slots = new SemaphoreSlim(16, 16);
         while (!stopping.IsCancellationRequested
             && Volatile.Read(ref _disposed) == 0
-            && ReferenceEquals(isPortalOnly ? _portalListener : _listener, listener))
+            && ReferenceEquals(isPortalOnly ? _portalGroup : _mainGroup, group))
         {
             HttpListenerContext ctx;
             try
@@ -376,23 +524,77 @@ public sealed partial class WebEditorServer : IDisposable
                 break;
             }
 
+            DispatchContext(StudioHttpContext.FromHttpListener(ctx), slots, isPortalOnly, stopping);
+        }
+    }
+
+    async Task AcceptTcpLoopAsync(ListenerGroup group, TcpListener listener, SemaphoreSlim slots, bool isPortalOnly, CancellationToken stopping)
+    {
+        while (!stopping.IsCancellationRequested
+            && Volatile.Read(ref _disposed) == 0
+            && ReferenceEquals(isPortalOnly ? _portalGroup : _mainGroup, group))
+        {
+            TcpClient client;
+            try
+            {
+                client = await listener.AcceptTcpClientAsync(stopping).ConfigureAwait(false);
+            }
+            catch (SocketException) { break; }
+            catch (ObjectDisposedException) { break; }
+            catch (OperationCanceledException) { break; }
+            catch (Exception ex)
+            {
+                _log($"{(isPortalOnly ? "portal" : "web")} tcp-fallback listener error: {ex.Message}");
+                break;
+            }
+
+            if (_disposed != 0 || !slots.Wait(0))
+            {
+                _ = StudioHttpContext.WriteProtocolErrorAsync(client, 503, "Server busy");
+                continue;
+            }
+
             lock (_active)
             {
-                if (_disposed != 0 || !slots.Wait(0))
+                if (_disposed != 0)
                 {
-                    try { ctx.Response.StatusCode = 503; ctx.Response.Close(); } catch { }
-                    continue;
+                    slots.Release();
+                    try { client.Close(); } catch { }
+                    break;
                 }
                 var task = Task.Run(async () =>
                 {
                     using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping, _shutdown.Token);
                     timeout.CancelAfter(TimeSpan.FromSeconds(45));
                     RequestToken.Value = timeout.Token;
-                    using var abort = timeout.Token.Register(() => { try { ctx.Response.Abort(); } catch { } });
+                    using var abort = timeout.Token.Register(() => { try { client.Close(); } catch { } });
+                    StudioHttpContext? ctx = null;
                     try
                     {
+                        client.NoDelay = true;
+                        ctx = await StudioHttpContext.ParseFromTcpAsync(client, MaxBodyBytes, timeout.Token).ConfigureAwait(false);
                         if (isPortalOnly) await HandlePortalOnlyRequestAsync(ctx).ConfigureAwait(false);
                         else await HandleRequestAsync(ctx).ConfigureAwait(false);
+                    }
+                    catch (StudioHttpProtocolException ex)
+                    {
+                        await StudioHttpContext.WriteProtocolErrorAsync(client, ex.StatusCode, ex.Message).ConfigureAwait(false);
+                    }
+                    catch (IOException)
+                    {
+                        if (ctx is not null) try { ctx.Response.Abort(); } catch { }
+                        else try { client.Close(); } catch { }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        if (ctx is not null) try { ctx.Response.Abort(); } catch { }
+                        else try { client.Close(); } catch { }
+                    }
+                    catch (Exception ex)
+                    {
+                        _log($"{(isPortalOnly ? "portal" : "web")} tcp-fallback request failed: {ex.GetType().Name}");
+                        if (ctx is not null) try { ctx.Response.Abort(); } catch { }
+                        else try { client.Close(); } catch { }
                     }
                     finally { slots.Release(); }
                 });
@@ -400,9 +602,40 @@ public sealed partial class WebEditorServer : IDisposable
                 _ = task.ContinueWith(t =>
                 {
                     lock (_active) _active.Remove(t);
-                    if (t.Exception != null) _log($"HTTP handler failed: {t.Exception.GetBaseException().GetType().Name}");
+                    if (t.Exception != null) _log($"HTTP tcp-fallback handler failed: {t.Exception.GetBaseException().GetType().Name}");
                 }, TaskScheduler.Default);
             }
+        }
+    }
+
+    void DispatchContext(StudioHttpContext ctx, SemaphoreSlim slots, bool isPortalOnly, CancellationToken stopping)
+    {
+        lock (_active)
+        {
+            if (_disposed != 0 || !slots.Wait(0))
+            {
+                try { ctx.Response.StatusCode = 503; ctx.Response.Close(); } catch { }
+                return;
+            }
+            var task = Task.Run(async () =>
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stopping, _shutdown.Token);
+                timeout.CancelAfter(TimeSpan.FromSeconds(45));
+                RequestToken.Value = timeout.Token;
+                using var abort = timeout.Token.Register(() => { try { ctx.Response.Abort(); } catch { } });
+                try
+                {
+                    if (isPortalOnly) await HandlePortalOnlyRequestAsync(ctx).ConfigureAwait(false);
+                    else await HandleRequestAsync(ctx).ConfigureAwait(false);
+                }
+                finally { slots.Release(); }
+            });
+            _active.Add(task);
+            _ = task.ContinueWith(t =>
+            {
+                lock (_active) _active.Remove(t);
+                if (t.Exception != null) _log($"HTTP handler failed: {t.Exception.GetBaseException().GetType().Name}");
+            }, TaskScheduler.Default);
         }
     }
 
@@ -410,7 +643,7 @@ public sealed partial class WebEditorServer : IDisposable
     /// Strict read-only handler for the isolated Guest Portal port (default 7076).
     /// POST requests here are stateless.
     /// </summary>
-    async Task HandlePortalOnlyRequestAsync(HttpListenerContext ctx)
+    async Task HandlePortalOnlyRequestAsync(StudioHttpContext ctx)
     {
         try
         {
@@ -423,7 +656,7 @@ public sealed partial class WebEditorServer : IDisposable
                 return;
             }
             if (await TryHandleCoreStatusAsync(ctx, method, path).ConfigureAwait(false)) return;
-            if (path.StartsWith("/api/filter/", StringComparison.Ordinal)) { await FilterApi(ctx); return; }
+            if (path.StartsWith("/api/filter/", StringComparison.Ordinal)) { await FilterApi(ctx, allowLocalExport: false); return; }
             if (path.StartsWith("/api/trees/", StringComparison.Ordinal))
             {
                 if (!await TryHandlePublicTreesAsync(ctx, method, path)) await TreeForbidden(ctx);
@@ -562,7 +795,7 @@ public sealed partial class WebEditorServer : IDisposable
         }
     }
 
-    async Task HandleRequestAsync(HttpListenerContext ctx)
+    async Task HandleRequestAsync(StudioHttpContext ctx)
     {
         try
         {
@@ -583,8 +816,12 @@ public sealed partial class WebEditorServer : IDisposable
 
             if (await TryHandleCoreStatusAsync(ctx, method, path).ConfigureAwait(false)) return;
 
-            // Shared stateless filter endpoint for the editor and /portal.
-            if (path.StartsWith("/api/filter/", StringComparison.Ordinal)) { await FilterApi(ctx); return; }
+            // Shared stateless filter endpoint for the editor and /portal. Local disk export stays admin-only behind auth.
+            if (path.StartsWith("/api/filter/", StringComparison.Ordinal) && path != "/api/filter/export-local")
+            {
+                await FilterApi(ctx, allowLocalExport: false);
+                return;
+            }
 
             if (_moderation?.Store.Damaged == true && path.StartsWith("/api/portal/", StringComparison.Ordinal))
             {
@@ -670,7 +907,7 @@ public sealed partial class WebEditorServer : IDisposable
         }
     }
 
-    async Task DispatchAdminApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task DispatchAdminApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (path.StartsWith("/api/trees/", StringComparison.Ordinal))
         {
@@ -693,6 +930,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleIdolsApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (path.StartsWith("/api/loot/bosses/", StringComparison.Ordinal)) { await BossLootApi(ctx, method, path); return; }
         if (await TryHandleLootApiAsync(ctx, method, path).ConfigureAwait(false)) return;
+        if (path == "/api/filter/export-local") { await FilterApi(ctx, allowLocalExport: true); return; }
         if (await TryHandleExcitingApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleGambaApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleCurrencyExchangeApiAsync(ctx, method, path).ConfigureAwait(false)) return;
@@ -716,7 +954,7 @@ public sealed partial class WebEditorServer : IDisposable
         await WriteJsonAsync(ctx, 404, new { Error = "Not found" }).ConfigureAwait(false);
     }
 
-    (bool Authorized, bool IsLocal, bool ExternalLockedNoPassword) CheckAuthorization(HttpListenerContext ctx)
+    (bool Authorized, bool IsLocal, bool ExternalLockedNoPassword) CheckAuthorization(StudioHttpContext ctx)
     {
         bool isLocal = IsLocalRequest(ctx);
         var cfg = _access.Current;
@@ -735,7 +973,7 @@ public sealed partial class WebEditorServer : IDisposable
         return (valid, isLocal, false);
     }
 
-    static bool IsLocalRequest(HttpListenerContext ctx)
+    static bool IsLocalRequest(StudioHttpContext ctx)
     {
         var ip = ctx.Request.RemoteEndPoint?.Address;
         if (ip is null) return false;
@@ -744,7 +982,7 @@ public sealed partial class WebEditorServer : IDisposable
         return false;
     }
 
-    static string? GetSessionCookie(HttpListenerContext ctx)
+    static string? GetSessionCookie(StudioHttpContext ctx)
     {
         var cookie = ctx.Request.Cookies[AccessControl.SessionCookieName];
         if (cookie is not null && !string.IsNullOrWhiteSpace(cookie.Value))
@@ -790,7 +1028,7 @@ public sealed partial class WebEditorServer : IDisposable
     readonly object staticGate = new();
     readonly Dictionary<(string Path, bool Admin), (DateTime Time, long Size, byte[] Bytes, string Tag)> files = new();
 
-    async Task<bool> TryServeStaticAsync(HttpListenerContext ctx, string path)
+    async Task<bool> TryServeStaticAsync(StudioHttpContext ctx, string path)
     {
         string rel = path switch
         {
@@ -850,7 +1088,7 @@ public sealed partial class WebEditorServer : IDisposable
         return true;
     }
 
-    static async Task<T?> ReadJsonAsync<T>(HttpListenerContext ctx)
+    static async Task<T?> ReadJsonAsync<T>(StudioHttpContext ctx)
     {
         if (ctx.Request.ContentLength64 > MaxBodyBytes) throw new BodyTooLargeException();
         using var body = new MemoryStream();
@@ -868,7 +1106,7 @@ public sealed partial class WebEditorServer : IDisposable
         finally { System.Buffers.ArrayPool<byte>.Shared.Return(buffer, clearArray: true); }
     }
 
-    static async Task WriteIconAsync(HttpListenerContext ctx)
+    static async Task WriteIconAsync(StudioHttpContext ctx)
     {
         var (status, png) = await IconCatalog.GetPngAsync(ctx.Request.QueryString["art"]).ConfigureAwait(false);
         if (png is null)
@@ -885,7 +1123,7 @@ public sealed partial class WebEditorServer : IDisposable
         ctx.Response.Close();
     }
 
-    static Task WriteJsonAsync<T>(HttpListenerContext ctx, int status, T payload)
+    static Task WriteJsonAsync<T>(StudioHttpContext ctx, int status, T payload)
     {
         var bytes = JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions);
         return WriteResponseAsync(ctx, status, "application/json; charset=utf-8", WithResultFlag(bytes, status is >= 200 and < 300));
@@ -910,10 +1148,10 @@ public sealed partial class WebEditorServer : IDisposable
         return result;
     }
 
-    static Task WriteResponseAsync(HttpListenerContext ctx, int status, string contentType, string body) =>
+    static Task WriteResponseAsync(StudioHttpContext ctx, int status, string contentType, string body) =>
         WriteResponseAsync(ctx, status, contentType, Encoding.UTF8.GetBytes(body));
 
-    internal static async Task WriteResponseAsync(HttpListenerContext ctx, int status, string contentType, byte[] bytes)
+    internal static async Task WriteResponseAsync(StudioHttpContext ctx, int status, string contentType, byte[] bytes)
     {
         BeforeSendResponse.Value?.Invoke(status);
         var response = ctx.Response;
@@ -948,18 +1186,13 @@ public sealed partial class WebEditorServer : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         _shutdown.Cancel();
-        var listener = Interlocked.Exchange(ref _listener, null);
-        if (listener is not null)
-        {
-            try { listener.Stop(); } catch { }
-            try { listener.Close(); } catch { }
-        }
-        var portal = Interlocked.Exchange(ref _portalListener, null);
-        if (portal is not null)
-        {
-            try { portal.Stop(); } catch { }
-            try { portal.Close(); } catch { }
-        }
+        var listener = Interlocked.Exchange(ref _mainGroup, null);
+        listener?.StopAndClose();
+        var portal = Interlocked.Exchange(ref _portalGroup, null);
+        portal?.StopAndClose();
+        _portalRunning = false;
+        _usingTcpFallback = false;
+        _portalUsingTcpFallback = false;
         Task[] pending;
         lock (_active) pending = [.. _active];
         try { Task.WhenAll(pending).GetAwaiter().GetResult(); }

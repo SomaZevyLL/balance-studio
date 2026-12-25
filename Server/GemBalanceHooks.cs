@@ -187,14 +187,14 @@ public sealed class GemBalanceHooks : IDisposable
         for (int i = 0; i < supports.Count; i++)
         {
             var applied = supports[i];
-            if (!TryResolveOverride(snap.GemsByEffectId, applied.Effect.Id, out var ov, out _) || ov.IsEmpty)
+            if (!TryResolveOverride(snap.GemsByEffectId, applied.Effect.Id, out var ov, out var primaryId) || ov.IsEmpty)
             {
                 updated?.Add(applied);
                 continue;
             }
 
             bool changeCost = ov.CostMultiplierPct is int cm && cm != applied.CostMultiplier;
-            bool changeQual = applied.Gem.Quality > 0 && Math.Abs(ov.QualityEffectPct) > 1e-6;
+            bool changeQual = applied.Gem.Quality > 0 && HasQualityChanges(ov);
             if (!changeCost && !changeQual)
             {
                 updated?.Add(applied);
@@ -211,12 +211,13 @@ public sealed class GemBalanceHooks : IDisposable
             if (changeQual)
             {
                 var qStats = _catalog.DirectQualityStatsFor(applied.Effect.Row);
-                if (qStats.Count > 0)
+                bool applyAdded = applied.Effect.Id.Equals(primaryId, StringComparison.OrdinalIgnoreCase);
+                if (qStats.Count > 0 || (applyAdded && ov.QualityOverrides is { Count: > 0 }))
                 {
-                    var dict = new Dictionary<uint, int>(nextApplied.Stats.Count + qStats.Count);
+                    var dict = new Dictionary<uint, int>(nextApplied.Stats.Count + qStats.Count + (ov.QualityOverrides?.Count ?? 0));
                     foreach (var (k, v) in nextApplied.Stats)
                         dict[k] = dict.GetValueOrDefault(k) + v;
-                    ApplyQualityScale(qStats, applied.Gem.Quality, ov.QualityEffectPct, dict, ov.StatOverrides);
+                    ApplyQualityChanges(applied.Effect.Row, applied.Gem.Level, qStats, applied.Gem.Quality, ov, dict, applyAdded);
                     nextApplied = nextApplied with { Stats = [.. dict.Select(kv => (kv.Key, kv.Value))] };
                 }
             }
@@ -238,10 +239,108 @@ public sealed class GemBalanceHooks : IDisposable
         if (ov.BonusQuality != 0 && desc is { IsSupport: false })
             ApplyActiveQuality(effectRow, level, quality, ov, own);
 
-        if (quality > 0 && Math.Abs(ov.QualityEffectPct) > 1e-6 && desc is { IsSupport: false })
+        int effectiveQuality = Math.Clamp(quality + ov.BonusQuality, 0, 200);
+        if (effectiveQuality > 0 && HasQualityChanges(ov) && desc is { IsSupport: false })
         {
-            int effectiveQuality = Math.Clamp(quality + ov.BonusQuality, 0, 200);
-            ApplyQualityScale(_catalog.DirectQualityStatsFor(effectRow), effectiveQuality, ov.QualityEffectPct, own, ov.StatOverrides);
+            bool applyAdded = effectId.Equals(primaryId, StringComparison.OrdinalIgnoreCase);
+            ApplyQualityChanges(effectRow, level, _catalog.DirectQualityStatsFor(effectRow), effectiveQuality, ov, own, applyAdded);
+        }
+    }
+
+    internal static bool HasQualityChanges(GemOverride ov) =>
+        Math.Abs(ov.QualityEffectPct) > 1e-6
+        || (ov.QualityOverrides is { Count: > 0 })
+        || (ov.RemovedQualityStats is { Count: > 0 });
+
+    internal static void ApplyQualityChanges(
+        int effectRow,
+        int level,
+        IReadOnlyList<GemQualityStat> nativeQualityStats,
+        int quality,
+        GemOverride ov,
+        Dictionary<uint, int> target,
+        bool applyAddedQuality = true)
+    {
+        if (quality <= 0 || !HasQualityChanges(ov)) return;
+
+        double factor = Math.Max(0.0, (100.0 + ov.QualityEffectPct) / 100.0);
+        HashSet<uint>? exactKeys = null;
+        if (ov.StatOverrides is { Count: > 0 })
+        {
+            exactKeys = [];
+            foreach (string rawKey in ov.StatOverrides.Keys)
+                if (ResolveStatKey(rawKey) is uint key) exactKeys.Add(key);
+        }
+
+        HashSet<uint>? removedQKeys = null;
+        if (ov.RemovedQualityStats is { Count: > 0 })
+        {
+            removedQKeys = [];
+            foreach (string rawKey in ov.RemovedQualityStats)
+                if (ResolveStatKey(rawKey) is uint key) removedQKeys.Add(key);
+        }
+
+        Dictionary<uint, int>? overrideByKey = null;
+        if (ov.QualityOverrides is { Count: > 0 })
+        {
+            overrideByKey = new Dictionary<uint, int>(ov.QualityOverrides.Count);
+            foreach (var (rawKey, permille) in ov.QualityOverrides)
+                if (ResolveStatKey(rawKey) is uint key) overrideByKey[key] = permille;
+        }
+
+        HashSet<uint>? baseAtZeroKeys = null;
+        bool HasBaseKeyAtZero(uint key)
+        {
+            if (baseAtZeroKeys is null)
+            {
+                baseAtZeroKeys = [];
+                var zeroStats = RunWithoutOverrides(() => Program.Skills.EffectStats(effectRow, level, 0));
+                foreach (var (k, _) in zeroStats) baseAtZeroKeys.Add(k);
+                if (ov.RemovedStats is { Count: > 0 })
+                    foreach (string rk in ov.RemovedStats)
+                        if (ResolveStatKey(rk) is uint rKey) baseAtZeroKeys.Remove(rKey);
+            }
+            return baseAtZeroKeys.Contains(key);
+        }
+
+        var handled = new HashSet<uint>();
+        foreach (var q in nativeQualityStats)
+        {
+            handled.Add(q.StatKey);
+            if (exactKeys is not null && exactKeys.Contains(q.StatKey)) continue;
+
+            bool isRemoved = removedQKeys is not null && removedQKeys.Contains(q.StatKey);
+            int customPermille = 0;
+            bool isOverridden = overrideByKey is not null && overrideByKey.TryGetValue(q.StatKey, out customPermille);
+            int effectivePermille = isOverridden ? customPermille : q.Permille;
+
+            if (!isRemoved && !isOverridden && Math.Abs(ov.QualityEffectPct) <= 1e-6) continue;
+
+            long nativeVal = (long)q.Permille * quality / 1000L;
+            long targetVal = isRemoved
+                ? 0L
+                : (long)Math.Truncate(effectivePermille * (double)quality * factor / 1000.0);
+            long delta = targetVal - nativeVal;
+
+            if (delta != 0)
+            {
+                int next = (int)Math.Clamp(target.GetValueOrDefault(q.StatKey) + delta, int.MinValue, int.MaxValue);
+                if (next == 0 && (isRemoved || (isOverridden && targetVal == 0)) && !HasBaseKeyAtZero(q.StatKey))
+                    target.Remove(q.StatKey);
+                else
+                    target[q.StatKey] = next;
+            }
+        }
+
+        if (applyAddedQuality && overrideByKey is { Count: > 0 })
+        {
+            foreach (var (statKey, customPermille) in overrideByKey)
+            {
+                if (handled.Contains(statKey)) continue;
+                if (exactKeys is not null && exactKeys.Contains(statKey)) continue;
+                long addedVal = (long)Math.Truncate(customPermille * (double)quality * factor / 1000.0);
+                if (addedVal != 0) AddStat(target, statKey, addedVal);
+            }
         }
     }
 
@@ -345,8 +444,10 @@ public sealed class GemBalanceHooks : IDisposable
         }
 
         // 6) Flat radius (+N) & AoE (%)
+        // Use ActiveSkillBaseRadiusPlus (additive cells, 10 = 1m) so skills without a table
+        // active_skill_base_area_of_effect_radius (Cyclone, KnownBaseRadius, auras, hexes) keep their native base.
         if (ov.FlatRadius != 0)
-            AddStat(stats, Stat.ActiveSkillBaseAreaOfEffectRadius, ov.FlatRadius);
+            AddStat(stats, Stat.ActiveSkillBaseRadiusPlus, ov.FlatRadius);
         if (Math.Abs(ov.AoePct) > 1e-6)
         {
             int rounded = (int)Math.Round(ov.AoePct);
@@ -438,6 +539,17 @@ public sealed class GemBalanceHooks : IDisposable
                         AddStat(stats, Stat.BaseAddedCooldownCount, overriddenUses - stockCooldownCount);
                     stats[Stat.VirtualTotalCooldownCount] = overriddenUses;
                 }
+            }
+        }
+
+        // 12) Removed native stats (applied last so removed stats stay absent from EffectStats)
+        if (ov.RemovedStats is { Count: > 0 })
+        {
+            foreach (string rawKey in ov.RemovedStats)
+            {
+                if (ov.StatOverrides is not null && ov.StatOverrides.ContainsKey(rawKey)) continue;
+                if (ResolveStatKey(rawKey) is uint statKey)
+                    stats.Remove(statKey);
             }
         }
     }

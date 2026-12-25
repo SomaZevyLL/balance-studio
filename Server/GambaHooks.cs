@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
@@ -7,6 +9,11 @@ public sealed class GambaHooks : IDisposable
 {
     const string VoidbornAreaId = "ClassicTreasury_Cosmic";
     const byte VoidbornItemLevel = 75;
+    public const string ValdoBoxId = "Metadata/Items/Currency/CurrencyValdoPuzzleBox";
+    public const string ValdoMapId = "Metadata/Items/Maps/MapKeyReliquary";
+    const string ValdoAreaKey = "valdo.area", ValdoRewardKey = "valdo.reward", ValdoFoilKey = "valdo.foil";
+    const string ValdoVoidModId = "MapSupporterVoidOnDeath";
+    const byte ValdoAreaLevel = 84;
     // ClientStrings row 8009 SpecificDivinationCardHasBeenDrawnFromDeck; 0x0018 expects row + 1.
     const ushort CardDrawnFromDeckString = 8009 + 1;
 
@@ -16,6 +23,7 @@ public sealed class GambaHooks : IDisposable
     readonly GambaCatalogBridge _catalog;
     readonly ExcitingHooks _excitingHooks;
     readonly Action<string> _log;
+    readonly SystemSettingsCoordinator? _settingsCoordinator;
 
     readonly ConditionalWeakTable<Item, object> _voidbornProcessed = new();
     static readonly object Marker = new();
@@ -35,12 +43,23 @@ public sealed class GambaHooks : IDisposable
     sealed record CardOutcome(string BaseTypeId, double CumWeight);
     sealed record StackedDeckPoolCache(BalanceSnapshot State, CardOutcome[] Cards, double TotalWeight);
 
+    sealed record ValdoPoolEntry(ValdoOutcomeRow Row, double CumWeight);
+    sealed record ValdoPoolCache(BalanceSnapshot State, ValdoPoolEntry[] Outcomes, double TotalWeight);
+    sealed record ValdoAreaInfo(ushort Hash16, string Id, string Name);
+
     readonly object _cacheLock = new();
     ChancePoolCache? _chanceCache;
     VoidbornPoolCache? _voidbornCache;
     StackedDeckPoolCache? _stackedCache;
+    ValdoPoolCache? _valdoCache;
+    Dictionary<string, ValdoAreaInfo>? _valdoAreas;
+    ValdoAreaInfo[]? _valdoFallbackLayouts;
     int _disposed;
     IDisposable? _gamblesSub;
+    IDisposable? _currencySub;
+    IDisposable? _groundSub;
+    IDisposable? _useClickSub;
+    IDisposable? _useItemSub;
 
     internal enum CoreGamblePriceGroup { Heavy, Light, Quiver, Belt, Ring, Amulet }
 
@@ -95,22 +114,70 @@ public sealed class GambaHooks : IDisposable
         return map;
     }
 
-    public GambaHooks(BalanceStudioState state, GambaCatalogBridge catalog, ExcitingHooks excitingHooks, Action<string> log)
+    public GambaHooks(
+        BalanceStudioState state,
+        GambaCatalogBridge catalog,
+        ExcitingHooks excitingHooks,
+        Action<string> log,
+        SystemSettingsCoordinator? settingsCoordinator = null)
     {
         _state = state;
         _catalog = catalog;
         _excitingHooks = excitingHooks;
         _log = log;
+        _settingsCoordinator = settingsCoordinator;
+        _state.GambaChanged += OnGambaStateChanged;
     }
 
     public void Register(string ownerId)
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         _gamblesSub?.Dispose();
+        _currencySub?.Dispose();
+        _groundSub?.Dispose();
+        _useClickSub?.Dispose();
+        _useItemSub?.Dispose();
         _gamblesSub = GameEvents.Gambles.Add(ownerId, OnGambles);
-        GameEvents.CurrencyUse.Add(ownerId, OnCurrencyUse);
-        GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
-        GameEvents.Packet(InstanceItems.UseItemClickId).Add(ownerId, (player, bytes) => OnStackedDeckPacketAsync(player, bytes, sendResult: true));
-        GameEvents.Packet(InstanceItems.UseItemId).Add(ownerId, (player, bytes) => OnStackedDeckPacketAsync(player, bytes, sendResult: false));
+        _currencySub = GameEvents.CurrencyUse.Add(ownerId, OnCurrencyUse);
+        _groundSub = GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
+        _useClickSub = GameEvents.Packet(InstanceItems.UseItemClickId).Add(ownerId, (player, bytes) => OnUseItemPacketAsync(player, bytes, sendResult: true));
+        _useItemSub = GameEvents.Packet(InstanceItems.UseItemId).Add(ownerId, (player, bytes) => OnUseItemPacketAsync(player, bytes, sendResult: false));
+        SyncValdoSystemSettings();
+    }
+
+    void OnGambaStateChanged()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        SyncValdoSystemSettings();
+    }
+
+    public void SyncValdoSystemSettings()
+    {
+        if (_settingsCoordinator is null || Volatile.Read(ref _disposed) != 0) return;
+        var vd = _state.Current.Gamba.Valdo;
+        if (!vd.Enabled)
+        {
+            _settingsCoordinator.ClearLayer("gamba_valdo");
+            return;
+        }
+        var overrides = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        if (vd.MapModsMin != ValdoGambaConfig.DefaultMapModsMin)
+            overrides["valdo_map_mods_min"] = vd.MapModsMin;
+        if (vd.MapModsMax != ValdoGambaConfig.DefaultMapModsMax)
+            overrides["valdo_map_mods_max"] = vd.MapModsMax;
+        if (Math.Abs(vd.VoidMapChancePct - ValdoGambaConfig.DefaultVoidMapChancePct) > 1e-6)
+            overrides["valdo_void_map_chance_pct"] = vd.VoidMapChancePct;
+        if (overrides.Count == 0)
+            _settingsCoordinator.ClearLayer("gamba_valdo");
+        else
+            _settingsCoordinator.SetLayer("gamba_valdo", overrides: overrides);
+    }
+
+    async Task<bool> OnUseItemPacketAsync(Player player, byte[] bytes, bool sendResult)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return false;
+        if (await OnValdoBoxPacketAsync(player, bytes, sendResult)) return true;
+        return await OnStackedDeckPacketAsync(player, bytes, sendResult);
     }
 
     // ---- 0) Vendor Gold Gambling (GameEvents.Gambles) ----
@@ -533,7 +600,258 @@ public sealed class GambaHooks : IDisposable
         return null;
     }
 
-    // ---- 4) Stacked Deck (GameEvents.Packet 0x57 / 0x58, atomic consume + sync) ----
+    // ---- 4) Valdo's Puzzle Box (GameEvents.Packet 0x57 / 0x58, atomic consume + cursor sync) ----
+
+    internal ValdoOutcomeRow? PickValdoOutcome(BalanceSnapshot snap, Random rng)
+    {
+        var pool = GetValdoPool(snap);
+        if (pool.Outcomes.Length == 0 || pool.TotalWeight <= 0) return null;
+        double pick = rng.NextDouble() * pool.TotalWeight;
+        int idx = BinarySearchValdo(pool.Outcomes, pick);
+        return pool.Outcomes[idx].Row;
+    }
+
+    ValdoPoolCache GetValdoPool(BalanceSnapshot snap)
+    {
+        var cur = Volatile.Read(ref _valdoCache);
+        if (cur is not null && ReferenceEquals(cur.State, snap)) return cur;
+
+        lock (_cacheLock)
+        {
+            cur = _valdoCache;
+            if (cur is not null && ReferenceEquals(cur.State, snap)) return cur;
+
+            var vdCfg = snap.Gamba.Valdo;
+            var loot = snap.Loot;
+            var list = new List<ValdoPoolEntry>(_catalog.ValdoOutcomes.Count);
+            double acc = 0;
+            foreach (var row in _catalog.ValdoOutcomes)
+            {
+                double w = _catalog.EffectiveValdoOutcomeWeight(row, vdCfg, loot);
+                if (!double.IsFinite(w) || w <= 0) continue;
+                acc += w;
+                list.Add(new ValdoPoolEntry(row, acc));
+            }
+            var built = new ValdoPoolCache(snap, [.. list], acc);
+            Volatile.Write(ref _valdoCache, built);
+            return built;
+        }
+    }
+
+    static int BinarySearchValdo(ValdoPoolEntry[] arr, double pick)
+    {
+        int lo = 0, hi = arr.Length - 1;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >> 1;
+            if (arr[mid].CumWeight < pick) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    void EnsureValdoAreas()
+    {
+        if (Volatile.Read(ref _valdoAreas) is not null) return;
+        lock (_cacheLock)
+        {
+            if (_valdoAreas is not null) return;
+            var map = new Dictionary<string, ValdoAreaInfo>(StringComparer.Ordinal);
+            var fallback = new List<ValdoAreaInfo>();
+            foreach (var row in ClientTables.TableOrEmpty("WorldAreas"))
+            {
+                if (row.Text("Id") is not { Length: > 0 } id || row.IntOrNull("HASH16") is not int hash) continue;
+                var info = new ValdoAreaInfo((ushort)hash, id, row.Text("Name") ?? id);
+                if (map.TryAdd(id, info)
+                    && id.StartsWith("MapWorlds", StringComparison.Ordinal)
+                    && row.BoolOrNull("IsMapArea") == true
+                    && row.BoolOrNull("IsUniqueMapArea") != true)
+                {
+                    fallback.Add(info);
+                }
+            }
+            Volatile.Write(ref _valdoFallbackLayouts, [.. fallback]);
+            Volatile.Write(ref _valdoAreas, map);
+        }
+    }
+
+    async Task<bool> OnValdoBoxPacketAsync(Player player, byte[] bytes, bool sendResult)
+    {
+        var snap = _state.Current;
+        if (!snap.Gamba.Valdo.Enabled) return false;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return false;
+
+        int minLen = sendResult ? 10 : InstanceItems.UseItemLength;
+        if (bytes.Length < minLen) return false;
+
+        var use = sendResult ? InstanceItems.ReadUseItemClick(bytes) : InstanceItems.ReadUseItem(bytes);
+        var items = Game.ItemsOf(player);
+        var itemCatalog = Game.ItemsFor(player);
+
+        byte? row = null;
+        foreach (uint inv in new[] { use.InventoryId, use.InventoryId + 1 })
+        {
+            if (PlayerInventories.Row(inv) is byte candidate && items.Items(candidate).Any(i => i.Id == use.ItemId))
+            {
+                row = candidate;
+                break;
+            }
+        }
+        if (row is not (PlayerInventories.MainInventory or PlayerInventories.ExpandedInventory))
+            return false;
+        if (items.Items(row.Value).FirstOrDefault(i => i.Id == use.ItemId) is not { } item)
+            return false;
+        if (item.Item.MercenaryLocked || GameEvents.HoldsItems(player, row.Value))
+            return false;
+        if (itemCatalog.ByHash(item.Item.TypeHash) is not { } type || !type.Id.Equals(ValdoBoxId, StringComparison.Ordinal))
+            return false; // not a Valdo's Puzzle Box -> let vanilla / other handlers handle
+
+        var modPlayer = Program.PlayerOf(player);
+        uint sourceInvId = PlayerInventories.InventoryId(row.Value);
+        if (items.Items(PlayerInventories.Cursor).Count > 0)
+        {
+            await modPlayer.Tell("Empty your cursor before opening Valdo's Puzzle Box.");
+            await SendUseResultIfNeeded(player, sourceInvId, item.Id, sendResult, ok: false);
+            return true;
+        }
+
+        var rng = Game.AreaRng(player);
+        var outcome = PickValdoOutcome(snap, rng);
+        var map = outcome is not null ? CreateValdoMap(player, outcome, snap.Gamba.Valdo, rng) : null;
+        if (outcome is null || map is null)
+        {
+            await modPlayer.Tell("Valdo's Puzzle Box cannot open: no eligible outcomes with current Balance Studio weights.");
+            await SendUseResultIfNeeded(player, sourceInvId, item.Id, sendResult, ok: false);
+            return true;
+        }
+
+        PlayerInventories.Consumption? consumed = null;
+        InventoryItem? held = null;
+        Saves.Atomically(() =>
+        {
+            if (items.Items(PlayerInventories.Cursor).Count > 0) return;
+            if (items.ConsumeOne(row.Value, item.Id) is not { } taken) return;
+            consumed = taken;
+            held = items.Put(PlayerInventories.Cursor, new InventoryItem(items.NewItemId(), 0, 0, map));
+        });
+        if (consumed is null || held is null)
+        {
+            await SendUseResultIfNeeded(player, sourceInvId, item.Id, sendResult, ok: false);
+            return true;
+        }
+
+        uint cursorInvId = PlayerInventories.InventoryId(PlayerInventories.Cursor);
+        await modPlayer.Send(InstanceItems.InventoryChange(sourceInvId, items.NextRevision(row.Value), [item.Id],
+            consumed.Left is { } left ? [left] : []), $"0x00bf inventory {sourceInvId}: Valdo's Puzzle Box {item.Id} consumed (gamba)");
+        await modPlayer.Send(InstanceItems.ItemUsed(item.Item.TypeHash, sourceInvId, item.Id),
+            $"0x0263 Valdo's Puzzle Box {item.Id} used");
+        await modPlayer.Send(InstanceItems.InventoryChange(cursorInvId, items.NextRevision(PlayerInventories.Cursor), [], [held]),
+            $"0x00bf cursor ({cursorInvId}): Valdo Map {held.Id} ({outcome.Reward})");
+        await SendUseResultIfNeeded(player, sourceInvId, consumed.Left?.Id ?? item.Id, sendResult, ok: true);
+        _log($"[gamba] Valdo's Puzzle Box -> {map.ContentData?.GetValueOrDefault(ValdoAreaKey) ?? "no layout"}, reward {outcome.Reward} (foil {map.RelicStyle})");
+        return true;
+    }
+
+    Item? CreateValdoMap(Player player, ValdoOutcomeRow outcome, ValdoGambaConfig cfg, Random rng)
+    {
+        var catalog = Game.ItemsFor(player);
+        if (catalog.Find(ValdoMapId) is not { Supported: true } mapType) return null;
+
+        var pool = new List<(ModCatalog.Mod Mod, int Weight)>(_catalog.ValdoMapMods.Count);
+        foreach (var entry in _catalog.ValdoMapMods)
+        {
+            int w = _catalog.EffectiveValdoMapModWeight(entry, cfg);
+            if (w <= 0) continue;
+            if (catalog.Mods.ById(entry.ModId) is { } mod)
+                pool.Add((mod, w));
+        }
+        if (pool.Count == 0)
+        {
+            // Fallback to unweighted stock pool if user disabled every single Valdo map mod
+            foreach (var entry in _catalog.ValdoMapMods)
+                if (entry.BaseWeight > 0 && catalog.Mods.ById(entry.ModId) is { } mod)
+                    pool.Add((mod, entry.BaseWeight));
+        }
+        if (pool.Count == 0) return null;
+
+        int min = Math.Clamp(cfg.MapModsMin, 1, pool.Count);
+        int max = Math.Clamp(cfg.MapModsMax, min, pool.Count);
+        int count = rng.Next(min, max + 1);
+        var chosen = new List<ModCatalog.Mod>(count);
+        var families = new HashSet<int>();
+
+        if (cfg.VoidMapChancePct > 0 && rng.NextDouble() * 100.0 < cfg.VoidMapChancePct
+            && catalog.Mods.ById(ValdoVoidModId) is { } voidMod)
+        {
+            chosen.Add(voidMod);
+            families.UnionWith(voidMod.Families);
+        }
+
+        while (chosen.Count < count)
+        {
+            var open = pool.Where(m => !chosen.Contains(m.Mod) && !m.Mod.Families.Any(families.Contains)).ToList();
+            long total = 0;
+            for (int i = 0; i < open.Count; i++) total += open[i].Weight;
+            if (total <= 0) break;
+            long pick = rng.NextInt64(total);
+            ModCatalog.Mod next = open[^1].Mod;
+            for (int i = 0; i < open.Count; i++)
+            {
+                pick -= open[i].Weight;
+                if (pick < 0) { next = open[i].Mod; break; }
+            }
+            chosen.Add(next);
+            families.UnionWith(next.Families);
+        }
+
+        // MapSupporterAdditionalModifiers: "Area has N additional random Modifiers", rolled as ordinary T16 map affixes.
+        int extra = chosen.Sum(m => m.Stats.Where(s => s.Id == Stat.MapNumberOfAdditionalMods).Sum(s => s.Min));
+        if (extra > 0)
+        {
+            var tags = (catalog.Find("Metadata/Items/Maps/MapKeyTier16") ?? mapType).Tags;
+            var affixes = catalog.Mods.All.Where(m => m.Domain == 5 && m.GenerationType is 1 or 2 && m.Level <= ValdoAreaLevel
+                && m.WeightFor(tags) > 0).ToList();
+            for (int i = 0; i < extra; i++)
+            {
+                var open = affixes.Where(m => !chosen.Contains(m) && !m.Families.Any(families.Contains)).ToList();
+                int total = open.Sum(m => m.WeightFor(tags));
+                if (total <= 0) break;
+                int pick = rng.Next(total);
+                var next = open.First(m => (pick -= m.WeightFor(tags)) < 0);
+                chosen.Add(next);
+                families.UnionWith(next.Families);
+            }
+        }
+
+        byte foil = cfg.FoilOverride is >= 7 and <= 12 ? (byte)cfg.FoilOverride : outcome.Foil;
+        var content = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            [ValdoRewardKey] = outcome.Reward,
+            [ValdoFoilKey] = foil.ToString(CultureInfo.InvariantCulture),
+        };
+
+        EnsureValdoAreas();
+        ValdoAreaInfo? layout = outcome.AreaId is { } areaId && _valdoAreas is { } areaMap && areaMap.TryGetValue(areaId, out var found)
+            ? found
+            : (_valdoFallbackLayouts is { Length: > 0 } fb ? fb[rng.Next(fb.Length)] : null);
+        if (layout is not null) content[ValdoAreaKey] = layout.Id;
+
+        uint? rewardWord = CreateFoilReward(player, outcome.Reward, rng) is { NameWords.Count: > 0 } rewardItem
+            ? rewardItem.NameWords[0] : null;
+        return ItemCatalog.Create(mapType) with
+        {
+            ItemLevel = ValdoAreaLevel,
+            Rarity = ItemRarity.Rare,
+            Identified = true,
+            NameWords = Game.RollsFor(player).RareName(mapType, rng),
+            RelicStyle = foil,
+            Mods = [.. chosen.Select(m => m.Roll(ModSection.Explicit, rng))],
+            ContentData = content,
+            MapKey = new MapKeyData(RewardWord: rewardWord, Area: layout?.Hash16),
+        };
+    }
+
+    // ---- 5) Stacked Deck (GameEvents.Packet 0x57 / 0x58, atomic consume + sync) ----
 
     async Task<bool> OnStackedDeckPacketAsync(Player player, byte[] bytes, bool sendResult)
     {
@@ -813,7 +1131,7 @@ public sealed class GambaHooks : IDisposable
     {
         var g = _state.Current.Gamba;
         if (!g.AnyActive)
-            return "[balance-studio] Gamba: OFF (vanilla). Configure Orb of Chance, Ancient Orb, Voidborn Reliquary & Stacked Deck in the web editor.";
+            return "[balance-studio] Gamba: OFF (vanilla). Configure Orb of Chance, Ancient Orb, Voidborn Reliquary, Stacked Deck & Valdo's Puzzle Box in the web editor.";
 
         var parts = new List<string>();
         if (g.PriceByCharacterLevel)
@@ -826,16 +1144,25 @@ public sealed class GambaHooks : IDisposable
             parts.Add($"Voidborn({(g.Voidborn.RareUniques.IsActive ? $"Rare×{g.Voidborn.RareUniques.Multiplier:0.##}, " : "")}{g.Voidborn.UniqueWeights.Count} ov)");
         if (g.StackedDeck.IsActive)
             parts.Add($"StackedDeck({(g.StackedDeck.UseLootWeights ? "+Loot, " : "")}{(g.StackedDeck.RareCards.IsActive ? $"Rare×{g.StackedDeck.RareCards.Multiplier:0.##}, " : "")}{g.StackedDeck.CardWeights.Count} ov)");
+        if (g.Valdo.IsActive)
+            parts.Add($"Valdo({g.Valdo.MapModsMin}-{g.Valdo.MapModsMax} mods, Void {g.Valdo.VoidMapChancePct:0.##}%, {(g.Valdo.UseLootWeights ? "+Loot, " : "")}{(g.Valdo.RareRewards.IsActive ? $"Rare×{g.Valdo.RareRewards.Multiplier:0.##}, " : "")}{g.Valdo.RewardWeights.Count} rw/{g.Valdo.MapModWeights.Count} mod)");
         return "[balance-studio] Gamba: " + string.Join("; ", parts);
     }
 
     public void Dispose()
     {
-        Interlocked.Exchange(ref _disposed, 1);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _state.GambaChanged -= OnGambaStateChanged;
+        _settingsCoordinator?.ClearLayer("gamba_valdo");
         Interlocked.Exchange(ref _gamblesSub, null)?.Dispose();
+        Interlocked.Exchange(ref _currencySub, null)?.Dispose();
+        Interlocked.Exchange(ref _groundSub, null)?.Dispose();
+        Interlocked.Exchange(ref _useClickSub, null)?.Dispose();
+        Interlocked.Exchange(ref _useItemSub, null)?.Dispose();
         Volatile.Write(ref _chanceCache, null);
         Volatile.Write(ref _voidbornCache, null);
         Volatile.Write(ref _stackedCache, null);
+        Volatile.Write(ref _valdoCache, null);
         _voidbornProcessed.Clear();
     }
 }

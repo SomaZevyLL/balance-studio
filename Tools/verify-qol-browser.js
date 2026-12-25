@@ -56,6 +56,15 @@ async function main() {
       modified: false,
       factor: 1
     }));
+    const gambaMockValdoMods = Array.from({ length: 12 }, (_, i) => ({
+      key: `MapSupporterMod${i + 1}`,
+      name: `Valdo Map Modifier ${i + 1}`,
+      sub: `MapSupporterMod${i + 1}`,
+      baseWeight: 100 + i * 25,
+      effectiveWeight: 100 + i * 25,
+      modified: false,
+      factor: 1
+    }));
     let mockAllPresets = [];
     let mockPresetSeq = 0;
     let savedPosts = [];
@@ -67,7 +76,7 @@ async function main() {
     let mockLeaguesConfig, mockDifficultyConfig, mockAwakenedConfig, mockLadderConfig;
     const resetStatefulMocks = () => {
       savedPosts = [];
-      for (const it of [...gambaMockItems, ...gambaMockCards]) {
+      for (const it of [...gambaMockItems, ...gambaMockCards, ...gambaMockValdoMods]) {
         it.factor = 1;
         it.modified = false;
         it.effectiveWeight = it.baseWeight;
@@ -130,7 +139,8 @@ async function main() {
         chance: { baseUniqueChancePct: 0.4, useLootWeights: false, rareUniques: { maxBaseWeight: 0.02, multiplier: 1 } },
         ancient: { useLootWeights: false, rareUniques: { maxBaseWeight: 0.02, multiplier: 1 } },
         voidborn: { enabled: false, rareUniques: { maxBaseWeight: 0.05, multiplier: 1 } },
-        stackedDeck: { enabled: false, useLootWeights: false, rareCards: { maxBaseWeight: 100, multiplier: 1 } }
+        stackedDeck: { enabled: false, useLootWeights: false, rareCards: { maxBaseWeight: 100, multiplier: 1 } },
+        valdo: { enabled: false, useLootWeights: false, mapModsMin: 4, mapModsMax: 7, voidMapChancePct: 25, foilOverride: 0, rareRewards: { maxBaseWeight: 0.05, multiplier: 1 } }
       };
       mockAfflictionConfig = {
         enabled: false, enableTWWT: true, twwtDropWeight: 0.0605, twwtDropChance: 0.02, twwtMinAreaLevel: 80,
@@ -223,25 +233,26 @@ async function main() {
               ancientGroups: [{ groupKey: 'Belt|2x1', itemClass: 'Belt', width: 2, height: 1, uniqueCount: 15 }],
               ancientNames: ['Mageblood', 'Headhunter'],
               voidbornNames: ['Mageblood'],
-              stackedCards: [{ id: 'Card1', name: 'The Apothecary' }]
+              stackedCards: [{ id: 'Card1', name: 'The Apothecary' }],
+              valdoNames: ['Mageblood', 'Forbidden Flame']
             });
             return;
           }
           if (url.pathname === '/api/gamba/tier-preview') {
             const empty = { count: 2, samples: ['Mageblood', 'Headhunter'] };
-            await respondJson(p.requestId, { chance: empty, ancient: empty, voidborn: empty, stacked: { count: 1, samples: ['The Apothecary'] } });
+            await respondJson(p.requestId, { chance: empty, ancient: empty, voidborn: empty, stacked: { count: 1, samples: ['The Apothecary'] }, valdo: empty });
             return;
           }
           if (url.pathname === '/api/gamba/catalog') {
             const sub = url.searchParams.get('sub') || 'chance';
-            const items = sub === 'stacked' ? gambaMockCards : gambaMockItems;
+            const items = sub === 'stacked' ? gambaMockCards : sub === 'valdo_mod' ? gambaMockValdoMods : gambaMockItems;
             await respondJson(p.requestId, { sub, total: items.length, items });
             return;
           }
           if (url.pathname === '/api/gamba/item/save') {
             const body = JSON.parse(p.request.postData || '{}');
             savedPosts.push({ path: url.pathname, body });
-            const arr = body.sub === 'stacked' ? gambaMockCards : gambaMockItems;
+            const arr = body.sub === 'stacked' ? gambaMockCards : body.sub === 'valdo_mod' ? gambaMockValdoMods : gambaMockItems;
             const found = arr.find(x => x.key === body.key);
             if (found) {
               found.factor = Number(body.factor);
@@ -1017,7 +1028,7 @@ async function main() {
           const nameEl = document.querySelector('#gChanceList .gamba-row-name');
           const poeUniq = getComputedStyle(document.documentElement).getPropertyValue('--poe-unique').trim();
           return {
-            subIconsOk: subs.length === 5 && subs.every(w => w >= 18 && w <= 24),
+            subIconsOk: subs.length === 6 && subs.every(w => w >= 18 && w <= 24),
             twoColTop: c0 && c1 && Math.abs(c0.top - c1.top) <= 2,
             wrapMaxH: parseFloat(getComputedStyle(wrap).maxHeight) || 0,
             stickyTh: th ? getComputedStyle(th).position : '',
@@ -1027,13 +1038,34 @@ async function main() {
             poeUniqSet: !!poeUniq
           };
         })()`);
-        assert(gambaMeta.subIconsOk && gambaMeta.twoColTop, 'Gamba must have 5 subtab icons and 2-column top grid: ' + JSON.stringify(gambaMeta));
+        assert(gambaMeta.subIconsOk && gambaMeta.twoColTop, 'Gamba must have 6 subtab icons and 2-column top grid: ' + JSON.stringify(gambaMeta));
         assert(gambaMeta.wrapMaxH > 0 && gambaMeta.wrapMaxH <= 560 && gambaMeta.stickyTh === 'sticky', 'Gamba table must be scrollable with sticky header: ' + JSON.stringify(gambaMeta));
         assert.deepEqual(gambaMeta.icoSize, [32, 32], 'Gamba row icon frame must be 32x32');
         assert.equal(gambaMeta.primaryCount, 1, 'Gamba must have only 1 primary save button');
         assert(gambaMeta.nameHasUniqueCls && gambaMeta.poeUniqSet, 'Gamba uniques must use --poe-unique styling');
         await click('#gSubStacked');
         await until(`document.querySelectorAll('#gStackedList .gamba-table tbody tr').length >= 5 && document.querySelector('#gStackedList .gamba-row-name.is-card') !== null`, 'gamba stacked deck table renders');
+        await click('#gSubValdo');
+        await until(`!document.querySelector('#gambaSubValdo').classList.contains('hidden') && document.querySelectorAll('#gValdoList .gamba-table tbody tr').length >= 10`, 'gamba valdo subtab renders');
+        const valdoMeta = await js(`(() => {
+          const panel = document.querySelector('#gambaSubValdo');
+          const cards = [...panel.querySelectorAll('.gamba-top-grid > .card')];
+          const c0 = cards[0]?.getBoundingClientRect();
+          const c1 = cards[1]?.getBoundingClientRect();
+          return {
+            twoColTop: c0 && c1 && Math.abs(c0.top - c1.top) <= 2,
+            enabledChecked: document.querySelector('#gValdoEnabled').checked,
+            useLootChecked: document.querySelector('#gValdoUseLoot').checked,
+            hasCyrillic: /[а-яё]/i.test(panel.innerText || '')
+          };
+        })()`);
+        assert(valdoMeta.twoColTop && !valdoMeta.enabledChecked && !valdoMeta.useLootChecked, 'Valdo subtab layout and default toggles: ' + JSON.stringify(valdoMeta));
+        if (lang === 'en') assert(!valdoMeta.hasCyrillic, 'Valdo subtab must have 0 Cyrillic in EN');
+        await click('#btnGValdoSimRun');
+        await until(`document.querySelectorAll('#gValdoSimOut .gamba-sim-kpis .calc-card').length >= 2 && document.querySelector('#gValdoSimOut .gamba-valdo-foils') !== null`, 'gamba valdo 10k simulator renders');
+        await js(`document.querySelector('#gValdoModsDetails').open = true; document.querySelector('#gValdoModsDetails').dispatchEvent(new Event('toggle'));`);
+        await until(`document.querySelectorAll('#gValdoModsList .gamba-table tbody tr').length >= 10`, 'gamba valdo map mods table renders');
+        await js(`document.querySelector('#gValdoModsDetails').open = false;`);
         await click('#gSubFaustus');
         await until(`!document.querySelector('#gambaSubFaustus').classList.contains('hidden') && document.querySelectorAll('#faustusItemsList .faustus-item-row').length >= 10 && document.querySelectorAll('#faustusPresetBar [data-fpreset]').length >= 3`, 'gamba faustus exchange subtab renders');
         assert(await js(`document.querySelector('#btnSaveFaustus').offsetWidth > 0 &&
@@ -1046,26 +1078,32 @@ async function main() {
         await until(`!document.querySelector('#panelLeagues').classList.contains('hidden') && document.querySelectorAll('#lgMapsCoreGrid .lg-card').length >= 1`, 'leagues cards render');
         await click('#lgSubBtnLeagues');
         await until(`document.querySelectorAll('#lgLeaguesGrid [data-lgkey^="wildwood_"]').length === 6 &&
-          document.querySelectorAll('#lgLeaguesGrid [data-lgkey^="faridun_"]').length === 6`, 'Core Wildwood and Faridun controls render');
+          document.querySelector('#lgLeaguesGrid [data-lg-group="wildwood"] [data-lgkey="wisp_empower"]') !== null &&
+          document.querySelectorAll('#lgLeaguesGrid [data-lgkey^="faridun_"]').length === 6 &&
+          document.querySelector('#lgLeaguesGrid [data-lg-group="deepwater"] [data-lgkey="dw_final_lantern_adrenaline"]') !== null`, 'Core Wildwood, Deepwater and Faridun controls render');
         assert.equal(await js(`document.querySelector('[data-lgkey="wildwood_force"]').getAttribute('aria-label')`),
-          lang === 'ru' ? 'Гарантировать вход в лес' : 'Guarantee a Twisted Burrow', 'Localized Wildwood toggle');
+          lang === 'ru' ? 'Гарантировать вход (Искривлённая нора)' : 'Guarantee Twisted Burrow Entrance', 'Localized Wildwood toggle');
         await click('#lgSubBtnMapsCore');
         const lgMeta = await js(`(() => {
           const icons = [...document.querySelectorAll('#lgMapsCoreGrid .lg-group-ico')].map(el => Math.round(el.getBoundingClientRect().width));
           const rows = [...document.querySelectorAll('#lgMapsCoreGrid .lg-param')].map(el => el.getBoundingClientRect().height);
+          const hints = [...document.querySelectorAll('#lgMapsCoreGrid .lg-rule-hint')];
+          const hintsWrap = hints.length > 0 && hints.every(el => getComputedStyle(el).whiteSpace === 'normal');
           const avgRow = rows.reduce((a, b) => a + b, 0) / Math.max(1, rows.length);
           const filterPad = parseFloat(getComputedStyle(document.querySelector('#lgLeagueFilter')).paddingLeft) || 0;
           return {
             iconCount: icons.length,
             iconsOk: icons.every(w => w === 28),
+            hintsWrap,
+            hasAllflameCard: !!document.querySelector('#lgMapsCoreGrid [data-lg-group="allflame_embers"]'),
             avgRow: Math.round(avgRow),
             panelH: Math.round(document.querySelector('#panelLeagues').getBoundingClientRect().height),
             filterPad,
             hasSearchIco: !!document.querySelector('#lgFilterBar .lg-search-ico')
           };
         })()`);
-        assert(lgMeta.iconCount >= 1 && lgMeta.iconsOk, 'Leagues cards must render 28x28 group icons: ' + JSON.stringify(lgMeta));
-        assert(lgMeta.avgRow <= 58 && lgMeta.panelH < 2000, 'Leagues rows must be compact inline (~44px): ' + JSON.stringify(lgMeta));
+        assert(lgMeta.iconCount >= 8 && lgMeta.iconsOk && lgMeta.hasAllflameCard, 'Leagues cards must render 28x28 group icons and Allflame Embers card: ' + JSON.stringify(lgMeta));
+        assert(lgMeta.hintsWrap && lgMeta.avgRow <= 105 && lgMeta.panelH < 3600, 'Leagues rows must wrap hints cleanly without clipping: ' + JSON.stringify(lgMeta));
         assert(lgMeta.filterPad >= 36 && lgMeta.hasSearchIco, 'Leagues search input must have >= 36px left padding for icon: ' + JSON.stringify(lgMeta));
 
         await js(`(() => {

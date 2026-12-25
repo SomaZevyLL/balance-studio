@@ -7,6 +7,24 @@ public sealed record VoidbornUniqueEntry(
     double TotalBaseWeight,
     IReadOnlyList<VoidbornFoilEntry> Foils);
 
+public sealed record ValdoOutcomeRow(
+    string MapName,
+    string? AreaId,
+    string Reward,
+    byte Foil,
+    double Weight);
+
+public sealed record ValdoRewardEntry(
+    string Name,
+    double TotalBaseWeight,
+    int MapCount,
+    IReadOnlyList<ValdoOutcomeRow> Outcomes);
+
+public sealed record ValdoMapModEntry(
+    string ModId,
+    string Label,
+    int BaseWeight);
+
 public sealed record ChanceBaseEntry(
     string BaseTypeId,
     string BaseName,
@@ -53,7 +71,9 @@ public sealed record GambaSimResult(
     int PoolSize,
     IReadOnlyList<GambaSimRow> TopDrops,
     IReadOnlyList<GambaSimRow> RareDrops,
-    string? Note = null);
+    string? Note = null,
+    double? VoidMapPct = null,
+    IReadOnlyDictionary<string, int>? FoilCounts = null);
 
 public sealed class GambaCatalogBridge
 {
@@ -72,6 +92,12 @@ public sealed class GambaCatalogBridge
     readonly List<LootItemEntry> _stackedCards = [];
     readonly Dictionary<string, LootItemEntry> _stackedCardById = new(StringComparer.Ordinal);
 
+    readonly List<ValdoOutcomeRow> _valdoOutcomes = [];
+    readonly List<ValdoRewardEntry> _valdoRewards = [];
+    readonly Dictionary<string, ValdoRewardEntry> _valdoRewardByName = new(StringComparer.OrdinalIgnoreCase);
+    readonly List<ValdoMapModEntry> _valdoMapMods = [];
+    readonly Dictionary<string, ValdoMapModEntry> _valdoMapModById = new(StringComparer.Ordinal);
+
     public GambaCatalogBridge(LootCatalogBridge lootCatalog)
     {
         _lootCatalog = lootCatalog;
@@ -84,11 +110,16 @@ public sealed class GambaCatalogBridge
     public IReadOnlyList<AncientGroupEntry> AncientGroups => _ancientGroups;
     public IReadOnlyList<VoidbornUniqueEntry> VoidbornUniques => _voidbornUniques;
     public IReadOnlyList<LootItemEntry> StackedCards => _stackedCards;
+    public IReadOnlyList<ValdoOutcomeRow> ValdoOutcomes => _valdoOutcomes;
+    public IReadOnlyList<ValdoRewardEntry> ValdoRewards => _valdoRewards;
+    public IReadOnlyList<ValdoMapModEntry> ValdoMapMods => _valdoMapMods;
 
     public GambaUniqueEntry? ChanceUniqueByKey(string key) => _chanceUniqueByKey.GetValueOrDefault(UniqueCatalog.NameKey(key));
     public GambaUniqueEntry? AncientUniqueByKey(string key) => _ancientUniqueByKey.GetValueOrDefault(UniqueCatalog.NameKey(key));
     public VoidbornUniqueEntry? VoidbornByName(string name) => _voidbornByName.GetValueOrDefault(name.Trim());
     public LootItemEntry? StackedCardById(string id) => _stackedCardById.GetValueOrDefault(id);
+    public ValdoRewardEntry? ValdoRewardByName(string name) => _valdoRewardByName.GetValueOrDefault(name.Trim());
+    public ValdoMapModEntry? ValdoMapModById(string id) => _valdoMapModById.GetValueOrDefault(id.Trim());
 
     void Build()
     {
@@ -189,7 +220,11 @@ public sealed class GambaCatalogBridge
         // 3) Voidborn Reliquary outcomes from world.db (read-only via GameData.Store reflection to avoid GameServer.Storage ref)
         LoadVoidbornOutcomes();
 
-        // 4) Stacked Deck divination cards
+        // 4) Valdo's Puzzle Box outcomes & map mods from world.db
+        LoadValdoOutcomes();
+        LoadValdoMapMods();
+
+        // 5) Stacked Deck divination cards
         foreach (var item in _lootCatalog.Items)
         {
             if (item.Category != "card") continue;
@@ -268,6 +303,112 @@ public sealed class GambaCatalogBridge
         {
             // Table absent or unreadable — keep empty list gracefully.
         }
+    }
+
+    void LoadValdoOutcomes()
+    {
+        try
+        {
+            var store = typeof(GameData).GetProperty("Store")?.GetValue(null);
+            if (store is null) return;
+            var loadRows = store.GetType().GetMethod("LoadRows", [typeof(string), typeof(string)]);
+            if (loadRows?.Invoke(store, ["valdo_box_outcomes", "id"]) is not System.Collections.IEnumerable rows)
+                return;
+
+            var grouped = new Dictionary<string, List<ValdoOutcomeRow>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var rowObj in rows)
+            {
+                if (rowObj is not IDictionary<string, object?> r) continue;
+                string reward = ((string?)r["reward"] ?? "").Trim();
+                if (string.IsNullOrEmpty(reward)) continue;
+                string mapName = ((string?)r["map_name"] ?? "Valdo Map").Trim();
+                string? areaId = r["area_id"] as string;
+                if (string.IsNullOrWhiteSpace(areaId)) areaId = null;
+                byte foil = (byte)Math.Clamp(Convert.ToInt64(r["foil"]), 0, 255);
+                double weight = Convert.ToDouble(r["weight"]);
+                if (!double.IsFinite(weight) || weight <= 0) continue;
+
+                var outcome = new ValdoOutcomeRow(mapName, areaId, reward, foil, weight);
+                _valdoOutcomes.Add(outcome);
+                if (!grouped.TryGetValue(reward, out var list))
+                    grouped[reward] = list = [];
+                list.Add(outcome);
+            }
+            foreach (var (name, list) in grouped)
+            {
+                double total = list.Sum(o => o.Weight);
+                var entry = new ValdoRewardEntry(name, Math.Round(total, 6), list.Count, list);
+                _valdoRewards.Add(entry);
+                _valdoRewardByName[name] = entry;
+            }
+            _valdoRewards.Sort((a, b) =>
+            {
+                int w = a.TotalBaseWeight.CompareTo(b.TotalBaseWeight);
+                return w != 0 ? w : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            });
+        }
+        catch
+        {
+            // Table absent or unreadable — keep empty list gracefully.
+        }
+    }
+
+    void LoadValdoMapMods()
+    {
+        try
+        {
+            var store = typeof(GameData).GetProperty("Store")?.GetValue(null);
+            if (store is null) return;
+            var loadRows = store.GetType().GetMethod("LoadRows", [typeof(string), typeof(string)]);
+            if (loadRows?.Invoke(store, ["valdo_map_mods", "mod_id"]) is not System.Collections.IEnumerable rows)
+                return;
+
+            var modCatalog = Program.Items?.Mods;
+            foreach (var rowObj in rows)
+            {
+                if (rowObj is not IDictionary<string, object?> r) continue;
+                string modId = ((string?)r["mod_id"] ?? "").Trim();
+                if (string.IsNullOrEmpty(modId)) continue;
+                int weight = (int)Convert.ToInt64(r["weight"]);
+                if (weight <= 0) continue;
+                string label = FormatValdoModLabel(modId, modCatalog);
+                var entry = new ValdoMapModEntry(modId, label, weight);
+                _valdoMapMods.Add(entry);
+                _valdoMapModById[modId] = entry;
+            }
+            _valdoMapMods.Sort((a, b) => string.Compare(a.Label, b.Label, StringComparison.OrdinalIgnoreCase));
+        }
+        catch
+        {
+            // Table absent or unreadable — keep empty list gracefully.
+        }
+    }
+
+    static string FormatValdoModLabel(string modId, ModCatalog? modCatalog)
+    {
+        if (modCatalog?.ById(modId) is { Name.Length: > 0 } mod)
+            return mod.Name;
+        string clean = modId.StartsWith("MapSupporter", StringComparison.Ordinal)
+            ? modId["MapSupporter".Length..]
+            : modId;
+        clean = clean.TrimEnd('_');
+        if (clean.Length == 0) return modId;
+        var sb = new System.Text.StringBuilder(clean.Length + 8);
+        for (int i = 0; i < clean.Length; i++)
+        {
+            char c = clean[i];
+            if (c == '_') { sb.Append(' '); continue; }
+            if (i > 0 && char.IsUpper(c) && (char.IsLower(clean[i - 1]) || (i + 1 < clean.Length && char.IsLower(clean[i + 1]))))
+                sb.Append(' ');
+            sb.Append(c);
+        }
+        return sb.ToString().Trim();
+    }
+
+    public static string BaseValdoRewardName(string reward)
+    {
+        int idx = reward.LastIndexOf(" (", StringComparison.Ordinal);
+        return idx > 0 && reward.EndsWith(')') ? reward[..idx].Trim() : reward.Trim();
     }
 
     // ---- Shared weight evaluators (used by both live hooks and 10,000-roll simulator) ----
@@ -362,6 +503,50 @@ public sealed class GambaCatalogBridge
 
         double w = card.BaseWeight * mult;
         return double.IsFinite(w) && w > 0 ? w : 0.0;
+    }
+
+    public double EffectiveValdoOutcomeWeight(ValdoOutcomeRow row, ValdoGambaConfig cfg, LootBalanceConfig? loot)
+    {
+        if (!double.IsFinite(row.Weight) || row.Weight <= 0) return 0.0;
+        if (!cfg.Enabled) return row.Weight;
+
+        double mult = 1.0;
+        string baseName = BaseValdoRewardName(row.Reward);
+        if (cfg.UseLootWeights)
+            mult *= ResolveLootGlobalUniqueFactor(baseName, loot);
+
+        double totalBase = _valdoRewardByName.TryGetValue(row.Reward, out var entry) ? entry.TotalBaseWeight : row.Weight;
+        if (cfg.RareRewards is { IsActive: true } tier && totalBase <= tier.MaxBaseWeight)
+            mult *= tier.Multiplier;
+
+        if (cfg.RewardWeights is not null)
+        {
+            if (cfg.RewardWeights.TryGetValue(row.Reward, out double exactOv))
+                mult *= exactOv;
+            else if (!baseName.Equals(row.Reward, StringComparison.OrdinalIgnoreCase)
+                && cfg.RewardWeights.TryGetValue(baseName, out double baseOv))
+                mult *= baseOv;
+        }
+
+        double w = row.Weight * mult;
+        return double.IsFinite(w) && w > 0 ? w : 0.0;
+    }
+
+    public double EffectiveValdoRewardWeight(ValdoRewardEntry entry, ValdoGambaConfig cfg, LootBalanceConfig? loot)
+    {
+        double sum = 0;
+        for (int i = 0; i < entry.Outcomes.Count; i++)
+            sum += EffectiveValdoOutcomeWeight(entry.Outcomes[i], cfg, loot);
+        return double.IsFinite(sum) && sum > 0 ? sum : 0.0;
+    }
+
+    public int EffectiveValdoMapModWeight(ValdoMapModEntry mod, ValdoGambaConfig cfg)
+    {
+        if (mod.BaseWeight <= 0) return 0;
+        if (!cfg.Enabled || cfg.MapModWeights is null || !cfg.MapModWeights.TryGetValue(mod.ModId, out double factor))
+            return mod.BaseWeight;
+        if (!double.IsFinite(factor) || factor <= 0) return 0;
+        return (int)Math.Clamp(Math.Round(mod.BaseWeight * factor, MidpointRounding.AwayFromZero), 1, 1_000_000_000);
     }
 
     // ---- 10,000-roll Server Simulators ----
@@ -560,6 +745,70 @@ public sealed class GambaCatalogBridge
         return BuildSimResult("stacked", rolls, rolls, 100.0, resolvedTargetName, pool.Count, counts, baseMap, effMap);
     }
 
+    public GambaSimResult SimulateValdo(GambaBalanceConfig gamba, LootBalanceConfig loot, string? targetReward, int rolls = 10_000)
+    {
+        rolls = Math.Clamp(rolls, 100, 100_000);
+        var cfg = gamba.Valdo ?? new ValdoGambaConfig();
+
+        var pool = new List<(ValdoOutcomeRow Row, double EffW)>(_valdoOutcomes.Count);
+        double acc = 0;
+        var baseMap = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        var effMap = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (var r in _valdoRewards)
+            baseMap[r.Name] = r.TotalBaseWeight;
+
+        foreach (var row in _valdoOutcomes)
+        {
+            double ew = EffectiveValdoOutcomeWeight(row, cfg, loot);
+            if (double.IsFinite(ew) && ew > 0)
+            {
+                pool.Add((row, ew));
+                acc += ew;
+                effMap[row.Reward] = effMap.GetValueOrDefault(row.Reward) + ew;
+            }
+        }
+
+        if (pool.Count == 0 || acc <= 0)
+            return EmptySim("valdo", rolls, targetReward, "Valdo's Puzzle Box pool is empty (world.db table missing or all weights 0).");
+
+        var cum = new double[pool.Count];
+        double running = 0;
+        for (int i = 0; i < pool.Count; i++)
+        {
+            running += pool[i].EffW;
+            cum[i] = running;
+        }
+
+        double voidPct = cfg.Enabled ? cfg.VoidMapChancePct : ValdoGambaConfig.DefaultVoidMapChancePct;
+        byte foilOv = cfg.Enabled && cfg.FoilOverride is >= 7 and <= 12 ? (byte)cfg.FoilOverride : (byte)0;
+
+        var rng = Random.Shared;
+        var counts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var foilCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+        int voidHits = 0;
+        for (int i = 0; i < rolls; i++)
+        {
+            double pick = rng.NextDouble() * running;
+            int idx = Array.BinarySearch(cum, pick);
+            if (idx < 0) idx = ~idx;
+            if (idx >= pool.Count) idx = pool.Count - 1;
+            var chosen = pool[idx].Row;
+            counts[chosen.Reward] = counts.GetValueOrDefault(chosen.Reward) + 1;
+            byte foil = foilOv != 0 ? foilOv : chosen.Foil;
+            string fKey = foil.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            foilCounts[fKey] = foilCounts.GetValueOrDefault(fKey) + 1;
+            if (voidPct > 0 && rng.NextDouble() * 100.0 < voidPct)
+                voidHits++;
+        }
+
+        var result = BuildSimResult("valdo", rolls, rolls, 100.0, targetReward, effMap.Count, counts, baseMap, effMap);
+        return result with
+        {
+            VoidMapPct = Math.Round(voidHits * 100.0 / rolls, 2),
+            FoilCounts = foilCounts,
+        };
+    }
+
     static GambaSimResult BuildSimResult(
         string mode,
         int rolls,
@@ -624,7 +873,7 @@ public sealed class GambaCatalogBridge
         if (cfg is null || cfg.IsEmpty) return;
 
         lines.Add("");
-        lines.Add(ru ? "=== Гамба (Chance / Ancient / Реликварий / Stacked Deck) ===" : "=== Gamba (Chance / Ancient / Reliquary / Stacked Deck) ===");
+        lines.Add(ru ? "=== Гамба (Chance / Ancient / Реликварий / Stacked Deck / Valdo) ===" : "=== Gamba (Chance / Ancient / Reliquary / Stacked Deck / Valdo's Puzzle Box) ===");
 
         if (cfg.Chance is { IsDefault: false } ch)
         {
@@ -672,6 +921,26 @@ public sealed class GambaCatalogBridge
             if (sd.CardWeights.Count > 0)
                 parts.Add((ru ? $"карт: {sd.CardWeights.Count}" : $"{sd.CardWeights.Count} cards"));
             lines.Add($"• {(ru ? "Набор гадальных карт (Stacked Deck)" : "Stacked Deck")}: {string.Join(", ", parts)}");
+        }
+
+        if (cfg.Valdo is { IsActive: true } vd)
+        {
+            var parts = new List<string>();
+            if (vd.UseLootWeights)
+                parts.Add(ru ? "+веса Лута" : "+Loot weights");
+            if (vd.MapModsMin != ValdoGambaConfig.DefaultMapModsMin || vd.MapModsMax != ValdoGambaConfig.DefaultMapModsMax)
+                parts.Add((ru ? "моды" : "mods") + $" {vd.MapModsMin}–{vd.MapModsMax}");
+            if (Math.Abs(vd.VoidMapChancePct - ValdoGambaConfig.DefaultVoidMapChancePct) > 1e-6)
+                parts.Add($"Void {vd.VoidMapChancePct:0.##}%");
+            if (vd.FoilOverride != 0)
+                parts.Add((ru ? "фойл" : "foil") + $" #{vd.FoilOverride}");
+            if (vd.RareRewards.IsActive)
+                parts.Add((ru ? "редкие" : "rare") + $"(≤{vd.RareRewards.MaxBaseWeight:0.####}) ×{vd.RareRewards.Multiplier:0.##}");
+            if (vd.RewardWeights.Count > 0)
+                parts.Add((ru ? $"наград: {vd.RewardWeights.Count}" : $"{vd.RewardWeights.Count} rewards"));
+            if (vd.MapModWeights.Count > 0)
+                parts.Add((ru ? $"модов карты: {vd.MapModWeights.Count}" : $"{vd.MapModWeights.Count} map mods"));
+            lines.Add($"• Valdo's Puzzle Box: {string.Join(", ", parts)}");
         }
     }
 }

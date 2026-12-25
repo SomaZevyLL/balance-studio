@@ -8,7 +8,7 @@ public sealed partial class WebEditorServer
     internal ItemBuilder Builder { get; set; } = null!;
     sealed record BuilderRequest(Guid Id, string? Label, Design? Item, string? Character, string? Account);
 
-    internal static async Task BuilderApi(HttpListenerContext ctx, ItemBuilder builder, LadderService? ladder)
+    internal static async Task BuilderApi(StudioHttpContext ctx, ItemBuilder builder, LadderService? ladder)
     {
         var req = ctx.Request;
         var q = req.QueryString;

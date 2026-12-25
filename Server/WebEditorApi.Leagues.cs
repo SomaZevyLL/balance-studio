@@ -43,7 +43,7 @@ public sealed partial class WebEditorServer
         }
     }
 
-    async Task<bool> TryHandleLeaguesApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleLeaguesApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/leagues/state")
         {
@@ -134,6 +134,8 @@ public sealed partial class WebEditorServer
                 p.Max,
                 p.Step,
                 p.Unit,
+                p.BaseRu,
+                p.BaseEn,
             }),
         };
     }
@@ -173,12 +175,21 @@ public sealed partial class WebEditorServer
         if (p.ControlType == "toggle")
             return val >= 0.5 ? (ru ? "ВКЛ" : "ON") : (ru ? "ВЫКЛ" : "OFF");
 
+        if (p.Key.Equals("harb_full", StringComparison.OrdinalIgnoreCase))
+        {
+            int rank = Math.Clamp((int)Math.Round(val), 0, 3);
+            int pct = Math.Min(75, 25 * rank);
+            return $"{pct}% ({(ru ? "ранг" : "rank")} {rank})";
+        }
+
         string num = Math.Abs(val - Math.Round(val)) < 1e-6
             ? ((long)Math.Round(val)).ToString(CultureInfo.InvariantCulture)
             : val.ToString("0.##", CultureInfo.InvariantCulture);
 
         if (p.Unit == "×")
             return $"×{num}";
+        if (p.Unit == "s")
+            return ru ? $"{num} с" : $"{num} s";
         if (p.Unit == "%")
             return (val > 0 && p.DefaultValue == 0 ? "+" : "") + num + "%";
         return (val > 0 && p.DefaultValue == 0 ? "+" : "") + num;

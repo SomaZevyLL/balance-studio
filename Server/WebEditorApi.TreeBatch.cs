@@ -145,7 +145,7 @@ public sealed partial class WebEditorServer
         return atlas ? current with { AtlasNodes = edits } : current with { CharacterNodes = edits };
     }
 
-    async Task TreeBatchAsync(HttpListenerContext ctx, string path)
+    async Task TreeBatchAsync(StudioHttpContext ctx, string path)
     {
         try
         {

@@ -19,7 +19,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    object BuildLabEnchantOrbPoolPayload(HttpListenerContext ctx)
+    object BuildLabEnchantOrbPoolPayload(StudioHttpContext ctx)
     {
         string slot = ctx.Request.QueryString["slot"] ?? "helmet";
         string tier = ctx.Request.QueryString["tier"] ?? "eternal";
@@ -55,7 +55,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    async Task<bool> TryHandleLabEnchantOrbApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleLabEnchantOrbApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/crafting/lab-orb/config")
         {

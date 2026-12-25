@@ -122,6 +122,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             var coarse = value with
             {
                 StatOverrides = new(),
+                RemovedStats = [],
+                QualityOverrides = new(),
+                RemovedQualityStats = [],
                 CostMultiplierPct = null,
                 CooldownMs = null,
                 CastTimeMs = null,
@@ -170,9 +173,12 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     beforeCt, $"{ct}{L(" мс", " ms")}", kindCt, art, name, deltaCt, "changed", "", "", "", gemBadge));
             }
 
+            var stockStats = g is not null && (value.StatOverrides.Count > 0 || value.RemovedStats.Count > 0)
+                ? gems!.ReadBaseStats(g.EffectRow, inspectLvl)
+                : null;
+
             if (value.StatOverrides.Count > 0)
             {
-                var stockStats = g == null ? null : gems!.ReadBaseStats(g.EffectRow, inspectLvl);
                 foreach (var (id, amount) in value.StatOverrides.OrderBy(x => x.Key, StringComparer.Ordinal))
                 {
                     var stat = g != null && GemBalanceHooks.ResolveStatKey(id) is uint k ? Program.Stats.Name(k) ?? id : id;
@@ -197,6 +203,101 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                         "",
                         "",
                         gemBadge));
+                }
+            }
+
+            if (value.RemovedStats is { Count: > 0 })
+            {
+                foreach (string id in value.RemovedStats.OrderBy(x => x, StringComparer.Ordinal))
+                {
+                    var stat = g != null && GemBalanceHooks.ResolveStatKey(id) is uint k ? Program.Stats.Name(k) ?? id : id;
+                    int bv = 0;
+                    bool hasBefore = stockStats is not null && stockStats.TryGetValue(stat, out bv);
+                    string labelTxt = StatTextCatalog.Label(stat, ru);
+                    string beforeTxt = hasBefore ? StatTextCatalog.FormatValue(stat, bv, ru) : L("База", "Native");
+                    string statKind = hasBefore ? StatTextCatalog.ClassifyStatDelta(stat, bv, 0) : "neutral";
+                    gemSection.Entries.Add(new(
+                        labelTxt,
+                        beforeTxt,
+                        L("Удалено", "Removed"),
+                        statKind,
+                        art,
+                        name,
+                        "",
+                        "removed",
+                        "",
+                        "",
+                        "",
+                        gemBadge));
+                }
+            }
+
+            if (value.RemovedQualityStats is { Count: > 0 } || value.QualityOverrides is { Count: > 0 })
+            {
+                var nativeQ = g is not null ? gems!.QualityStatsFor(g.EffectRow) : [];
+                var nativeById = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var q in nativeQ) nativeById[q.StatId] = q.Permille;
+                double qFactor = Math.Max(0.0, (100.0 + value.QualityEffectPct) / 100.0);
+
+                if (value.RemovedQualityStats is { Count: > 0 })
+                {
+                    foreach (string id in value.RemovedQualityStats.OrderBy(x => x, StringComparer.Ordinal))
+                    {
+                        var stat = g != null && GemBalanceHooks.ResolveStatKey(id) is uint k ? Program.Stats.Name(k) ?? id : id;
+                        bool hasNative = nativeById.TryGetValue(stat, out int nativePermille);
+                        int b20 = hasNative ? nativePermille * 20 / 1000 : 0;
+                        string beforeTxt = hasNative
+                            ? (b20 != 0 ? StatTextCatalog.FormatValue(stat, b20, ru) : $"{StatTextCatalog.FormatDoubleValue(stat, nativePermille / 1000.0, ru)}/1%")
+                            : L("Качество", "Quality");
+                        string qKind = hasNative ? StatTextCatalog.ClassifyStatDelta(stat, b20, 0) : "neutral";
+                        gemSection.Entries.Add(new(
+                            StatTextCatalog.Label(stat, ru) + L(" (качество 20%)", " (20% quality)"),
+                            beforeTxt,
+                            L("Удалено", "Removed"),
+                            qKind,
+                            art,
+                            name,
+                            "",
+                            "removed",
+                            "",
+                            "",
+                            "",
+                            gemBadge));
+                    }
+                }
+
+                if (value.QualityOverrides is { Count: > 0 })
+                {
+                    foreach (var (id, customPermille) in value.QualityOverrides.OrderBy(x => x.Key, StringComparer.Ordinal))
+                    {
+                        var stat = g != null && GemBalanceHooks.ResolveStatKey(id) is uint k ? Program.Stats.Name(k) ?? id : id;
+                        bool hasNative = nativeById.TryGetValue(stat, out int nativePermille);
+                        int b20 = hasNative ? nativePermille * 20 / 1000 : 0;
+                        int a20 = (int)Math.Truncate(customPermille * 20.0 * qFactor / 1000.0);
+                        double per1After = Math.Round(customPermille * qFactor / 1000.0, 3);
+                        string labelTxt = StatTextCatalog.Label(stat, ru) + L(" (качество 20%)", " (20% quality)");
+                        string beforeTxt = hasNative
+                            ? (b20 != 0 ? StatTextCatalog.FormatValue(stat, b20, ru) : $"{StatTextCatalog.FormatDoubleValue(stat, nativePermille / 1000.0, ru)}/1%")
+                            : "—";
+                        string afterTxt = a20 != 0
+                            ? StatTextCatalog.FormatValue(stat, a20, ru)
+                            : $"{StatTextCatalog.FormatDoubleValue(stat, per1After, ru)}/1%";
+                        string qKind = StatTextCatalog.ClassifyStatDelta(stat, hasNative ? b20 : null, a20 != 0 ? a20 : customPermille);
+                        string qDelta = hasNative && b20 != a20 ? StatTextCatalog.FormatDelta(stat, b20, a20, ru) : "";
+                        gemSection.Entries.Add(new(
+                            labelTxt,
+                            beforeTxt,
+                            afterTxt,
+                            qKind,
+                            art,
+                            name,
+                            qDelta,
+                            hasNative ? "changed" : "added",
+                            "",
+                            "",
+                            "",
+                            gemBadge));
+                    }
                 }
             }
             if (adminItems is not null)
@@ -422,10 +523,10 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 Sections[^1].Entries.Add(new(L("Чарм за 100+ огоньков", "Charm for 100+ wisps"), "—",
                     $"{aff.ForestCharmChancePct}%", "neutral", null, ""));
         }
-        Group("cadiro", L("Восстановленный контент · Кадиро Перандус и Fated-уники", "Restored Content · Cadiro Perandus & Fated Uniques"), "◈");
+        Group("cadiro", L("Восстановленный контент · Cadiro Perandus и Fated-уники", "Restored Content · Cadiro Perandus & Fated Uniques"), "◈");
         if (s.EffectiveCadiroFated is { CadiroEnabled: true } cf)
         {
-            string cfEntity = L("Кадиро Перандус", "Cadiro Perandus");
+            string cfEntity = L("Cadiro Perandus", "Cadiro Perandus");
             var (fatedPct, regularPct, currencyPct) = CadiroFatedConfig.ComputeCategoryChances(
                 cf, hasActiveFated: true, hasActiveRegular: true, hasActiveCurrency: true);
             var summaryParts = new List<string>(8)
@@ -456,9 +557,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 int disabledFated = cf.FatedItemOverrides.Values.Count(r => r.Weight <= 0.0);
                 int customFated = cf.FatedItemOverrides.Count;
                 string fatedAfter = customFated > 0
-                    ? L($"строго через Кадиро · переопределений: {customFated} (выкл.: {disabledFated})",
+                    ? L($"строго через Cadiro · переопределений: {customFated} (выкл.: {disabledFated})",
                         $"Cadiro-only · custom overrides: {customFated} (disabled: {disabledFated})")
-                    : L("строго через Кадиро · все активны с базовыми весами и ценами в золоте",
+                    : L("строго через Cadiro · все активны с базовыми весами и ценами в золоте",
                         "Cadiro-only · all active with default weights and Gold prices");
                 string fatedLbl = L("Пул Fated-уников", "Fated Uniques pool");
                 Sections[^1].Entries.Add(new(fatedLbl, L("Выкл.", "Off"), fatedAfter, "new", null, cfEntity));
@@ -545,7 +646,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         Group("exciting", L("Необычный и умный лут", "Exciting and Smart Loot"), "✧");
         Compare(new ExcitingBalanceConfig(), s.Exciting);
         Group("gamba", L("Азартные игры", "Gambling"), "⚄");
-        Compare(new GambaBalanceConfig(), s.Gamba);
+        var gambaForDiff = s.Gamba.Valdo.Enabled ? s.Gamba : s.Gamba with { Valdo = new ValdoGambaConfig() };
+        Compare(new GambaBalanceConfig(), gambaForDiff);
         if (s.EffectiveCurrencyExchange is { Enabled: true } fx)
         {
             string fxEntity = L("Биржа Фаустуса", "Faustus Currency Exchange");
@@ -759,12 +861,12 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             if (trees.Breach is { IsEmpty: false } breach)
             {
                 string breachSubId = "tree:breach";
-                string breachSubTitle = L("Древо Брича", "Breach Genesis Tree");
-                string label = L("Древо Брича", "Breach Tree");
+                string breachSubTitle = L("Дерево Breach", "Breach Genesis Tree");
+                string label = L("Дерево Breach", "Breach Tree");
                 void Setting(string field, string before, string after, string kind = "neutral")
                 {
                     Sections[^1].Entries.Add(new(field, before, after, kind, null, label, "",
-                        "changed", breachSubId, breachSubTitle, "breach", L("Брич", "Breach")));
+                        "changed", breachSubId, breachSubTitle, "breach", L("Breach", "Breach")));
                     AddAdmin("trees", "breach", "", "", label + " · " + field, $"{before} → {after}", kind);
                 }
                 string[] branches = ru ? ["Снаряжение", "Валюта", "Уники", "Разное"] : ["Equipment", "Currency", "Uniques", "Misc"];
@@ -777,7 +879,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 foreach (var (id, edit) in breach.NodeOverrides.OrderBy(p => p.Key))
                 {
                     if (!catalog.Breach.ById.TryGetValue(id, out var node)) continue;
-                    string badge = $"{L("Брич", "Breach")} · {NodeKindLabel(node.Kind)}";
+                    string badge = $"{L("Breach", "Breach")} · {NodeKindLabel(node.Kind)}";
                     AddTreeNodeDiff("breach", id.ToString(), node.Name, breachSubId, breachSubTitle,
                         "breach", badge, node.VanillaStats, edit);
                 }
@@ -795,14 +897,14 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 Sections[^1].Entries.Add(new(L("Ограничения", "Scope"), "—", L(
                     "Подсказки клиента остаются ванильными. Foulborn меняется только для наград дерева, у Grasping Coffer остаётся 20%.",
                     "Client tooltips stay vanilla. Foulborn only affects tree rewards. Grasping Coffer stays at 20%."),
-                    "neutral", null, label, "", "changed", breachSubId, breachSubTitle, "breach", L("Брич", "Breach")));
+                    "neutral", null, label, "", "changed", breachSubId, breachSubTitle, "breach", L("Breach", "Breach")));
             }
         }
         Group("crafting", L("Изменения крафта", "Crafting Changes"), "⚒");
         Compare(new CraftingPoolsConfig(), s.Crafting with { ClassicHarvest = new ClassicHarvestConfig() });
         if (s.Crafting.ClassicHarvest is { Enabled: true } harvest)
         {
-            string chEntity = L("Классический крафт Жатвы", "Classic Harvest Crafting");
+            string chEntity = L("Классический крафт Harvest", "Classic Harvest Crafting");
             var fams = new List<string>(4);
             if (harvest.EnableAugment) fams.Add("Augment");
             if (harvest.EnableRemove) fams.Add("Remove");
@@ -818,7 +920,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         }
         if (s.EffectiveLabEnchantOrb is { Enabled: true } labOrb)
         {
-            string loEntity = L("Сфера энчанта Лабиринта", "Labyrinth Enchant Orb");
+            string loEntity = L("Сфера энчанта Labyrinth", "Labyrinth Enchant Orb");
             var slots = new List<string>(4);
             if (labOrb.AllowHelmet) slots.Add(L("шлем", "helmet"));
             if (labOrb.AllowGloves) slots.Add(L("перчатки", "gloves"));
@@ -845,7 +947,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             if (labOrb.DropFromLabBosses && labOrb.LabBossDropChancePct > 0)
                 parts.Add(L($"Изаро: {Number(labOrb.LabBossDropChancePct)}%", $"Izaro: {Number(labOrb.LabBossDropChancePct)}%"));
             if (labOrb.DropFromLabChests && labOrb.LabChestDropChancePct > 0)
-                parts.Add(L($"сундуки Лаб: {Number(labOrb.LabChestDropChancePct)}%", $"Lab chests: {Number(labOrb.LabChestDropChancePct)}%"));
+                parts.Add(L($"сундуки Labyrinth: {Number(labOrb.LabChestDropChancePct)}%", $"Lab chests: {Number(labOrb.LabChestDropChancePct)}%"));
             if (labOrb.GlobalDropChancePct > 0)
                 parts.Add(L($"боссы карт: {Number(labOrb.GlobalDropChancePct)}%", $"map bosses: {Number(labOrb.GlobalDropChancePct)}%"));
             string loAfter = string.Join(" · ", parts);
@@ -1045,7 +1147,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     ? L($"Валюта: {Number(ch.TargetValue)}", $"Currency used: {Number(ch.TargetValue)}")
                     : L($"{Words(f)}: {Number(ch.TargetValue)}", $"{Words(f)}: {Number(ch.TargetValue)}"),
                 "drop_uniques" => L($"Уники: {Number(ch.TargetValue)}", $"Unique drops: {Number(ch.TargetValue)}"),
-                "delve_depth" => L($"Глубина Спуска: {Number(ch.TargetValue)}", $"Delve depth: {Number(ch.TargetValue)}"),
+                "delve_depth" => L($"Глубина Delve: {Number(ch.TargetValue)}", $"Delve depth: {Number(ch.TargetValue)}"),
                 "playtime_hours" => L($"Время в игре: {Number(ch.TargetValue)} ч", $"Playtime: {Number(ch.TargetValue)}h"),
                 "quest_flag" => L($"Задание ({Words(f)})", $"Quest ({Words(f)})"),
                 _ => L($"Цель: {Number(ch.TargetValue)}", $"Target: {Number(ch.TargetValue)}"),
@@ -1280,7 +1382,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     var path = label;
                     var unit = key;
                     var nextOriginSub = originSub;
-                    if (current.Id == "gamba" && key is "Chance" or "Ancient" or "Voidborn" or "StackedDeck")
+                    if (current.Id == "gamba" && key is "Chance" or "Ancient" or "Voidborn" or "StackedDeck" or "Valdo")
                         nextOriginSub = "gamba:" + (key == "StackedDeck" ? "stacked" : key.ToLowerInvariant());
                     else if (current.Id == "loot" && key == "UniqueWeights")
                         nextOriginSub = "loot:items";
@@ -1301,6 +1403,23 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                             name = Caption(field);
                             path = "";
                             icon = IconCatalog.ByBaseId(key);
+                            nextTarget = key;
+                            break;
+                        case "RewardWeights":
+                            old = JsonSerializer.SerializeToElement(1);
+                            card = key;
+                            unit = "WeightMultiplier";
+                            name = Caption(field);
+                            path = "";
+                            icon = IconCatalog.ForUnique(GambaCatalogBridge.BaseValdoRewardName(key), null, null);
+                            nextTarget = key;
+                            break;
+                        case "MapModWeights":
+                            old = JsonSerializer.SerializeToElement(1);
+                            card = Words(key.StartsWith("MapSupporter", StringComparison.Ordinal) ? key["MapSupporter".Length..] : key);
+                            unit = "WeightMultiplier";
+                            name = Caption(field);
+                            path = "";
                             nextTarget = key;
                             break;
                         case "UniqueWeights":
@@ -1344,7 +1463,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                                 name += L(" · только подтверждённые встречи на обычных картах", " · confirmed encounters on regular maps only");
                             var group = LeagueStatCatalog.Groups.FirstOrDefault(x => x.Id == param.GroupId);
                             if (group != null) card = L(group.NameRu, group.NameEn);
-                            unit = param.Unit switch { "×" => "Multiplier", "%" => "Pct", _ => key };
+                            unit = param.Unit switch { "×" => "Multiplier", "%" => "Pct", "s" => "Seconds", _ => key };
                             nextTarget = key;
                             if (param.ControlType == "toggle")
                             {
@@ -1464,6 +1583,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             if (sectionId == "gamba")
             {
                 if (key == "PriceByCharacterLevel") return ("gamba", "gamba", "");
+                if (snap.Gamba.Valdo.RewardWeights.ContainsKey(key) || snap.Gamba.Valdo.MapModWeights.ContainsKey(key)
+                    || label.Contains("Valdo", StringComparison.OrdinalIgnoreCase) || entity.Contains("Valdo", StringComparison.OrdinalIgnoreCase))
+                    return ("gamba", "gamba", "valdo");
                 if (snap.Gamba.StackedDeck.CardWeights.ContainsKey(key) || label.Contains("колод", StringComparison.OrdinalIgnoreCase) || label.Contains("Stacked", StringComparison.OrdinalIgnoreCase))
                     return ("gamba", "gamba", "stacked");
                 if (label.Contains("Древн", StringComparison.OrdinalIgnoreCase) || label.Contains("Ancient", StringComparison.OrdinalIgnoreCase))
@@ -1621,6 +1743,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "CooldownMs" => "Базовый кулдаун (мс)", "CooldownSpeedPct" => "Скорость перезарядки (%)",
             "CastTimeMs" => "Время сотворения (мс)", "BaseCritBonusPct" => "Базовый шанс крита (%)",
             "StatOverrides" => "Характеристики",
+            "RemovedStats" => "Удалённые характеристики",
+            "QualityOverrides" => "Эффекты качества",
+            "RemovedQualityStats" => "Удалённые эффекты качества",
             "RequiredLevel" => "Требуемый уровень", "DisabledExplicits" => "Отключённые явные свойства",
             "DisabledImplicits" => "Отключённые собственные свойства", "ExplicitRanges" => "Диапазоны явных свойств",
             "ImplicitRanges" => "Диапазоны собственных свойств", "AddedExplicits" => "Добавленные явные свойства",
@@ -1637,7 +1762,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "Scarabs" => "Скарабеи", "Flasks" => "Флаконы", "Gems" => "Камни", "Quantity" => "Количество",
             "Rarity" => "Редкость", "Gold" => "Золото", "ItemWeights" => "Веса предметов", "UniqueWeights" => "Веса уников",
             "MonsterProfiles" => "Группы монстров", "Chests" => "Сундуки", "TierBoosts" => "Бонусы по рангам",
-            "Bench" => "Станок", "Pools" => "Пулы свойств", "Synthesis" => "Синтез", "Vaal" => "Осквернение",
+            "Bench" => "Станок", "Pools" => "Пулы свойств", "Synthesis" => "Synthesis", "Vaal" => "Осквернение",
             "UnlockAllRecipes" => "Открыть все рецепты", "RollMultiplier" => "Множитель значений", "Values" => "Значения",
             "Drops" => "Выпадение", "Pets" => "Питомцы", "PickupMode" => "Режим подбора", "ProgressionMode" => "Развитие",
             "GlobalHpMultiplier" => "Множитель здоровья", "GlobalDamageMultiplier" => "Множитель урона", "GlobalSpeedPct" => "Скорость (%)",
@@ -1664,7 +1789,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "AllowPlayerInstantToggle" => "Игрок может включить мгновенный подбор",
             "AllowRare" => "Редкие предметы",
             "AllowShopConsumables" => "Расходники магазина",
-            "AllowSynthRerollCommand" => "Команда пересоздания синтеза",
+            "AllowSynthRerollCommand" => "Команда пересоздания Synthesis",
             "AllowUnique" => "Уникальные предметы",
             "AllowUpgradeScrolls" => "Свитки улучшения",
             "AllWhiteSockets" => "Все гнёзда белые",
@@ -1718,7 +1843,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "CardsPerAffix" => "Карты гаданий за свойство",
             "CardWeights" => "Веса карт гаданий",
             "Chance" => "Шанс",
-            "ClassicHarvest" => "Классическая Жатва",
+            "ClassicHarvest" => "Классический Harvest",
             "AllowInfluencedItems" => "Предметы с влиянием",
             "CostMultiplier" => "Множитель цены Lifeforce",
             "EnableAugment" => "Добавление по тегу (Augment)",
@@ -1752,8 +1877,8 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "DeathPenaltyMapsPct" => "Штраф за смерть на картах (%)",
             "DecorationsMax" => "Максимум украшений",
             "DecorationsMin" => "Минимум украшений",
-            "Delve" => "Спуск",
-            "DelveWeightMultiplier" => "Множитель веса свойств Спуска",
+            "Delve" => "Delve",
+            "DelveWeightMultiplier" => "Множитель веса свойств Delve",
             "DescriptionEn" => "Описание",
             "Destroy" => "Уничтожение",
             "Difficulty" => "Сложность",
@@ -1921,7 +2046,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "StrongboxFactor" => "Множитель ларцов",
             "StrongboxMultiplier" => "Множитель ларцов",
             "StrongboxPct" => "Ларцы (%)",
-            "SynthesisBossPct" => "Боссы синтеза (%)",
+            "SynthesisBossPct" => "Боссы Synthesis (%)",
             "TargetCategories" => "Категории предметов",
             "TargetMagic" => "Магические монстры",
             "TargetMapBoss" => "Боссы карт",
@@ -1954,6 +2079,14 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "VaalUnique" => "Уникальный предмет ваал",
             "VaalVesselMultiplier" => "Множитель сосудов ваал",
             "Veiled" => "Расплывчатые свойства",
+            "FoilOverride" => "Цвет фойла",
+            "MapModWeights" => "Веса модов карты",
+            "MapModsMax" => "Макс. модов карты",
+            "MapModsMin" => "Мин. модов карты",
+            "RareRewards" => "Редкие награды",
+            "RewardWeights" => "Вес награды",
+            "Valdo" => "Valdo's Puzzle Box",
+            "VoidMapChancePct" => "Шанс Void-карты (%)",
             "Voidborn" => "Рождённые в Пустоте",
             "Weight1Implicit" => "Вес одного собственного свойства",
             "Weight1x1" => "Вес 1×1",
@@ -2081,7 +2214,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
 
 public sealed partial class WebEditorServer
 {
-    Task WriteAdminChangesAsync(HttpListenerContext ctx, bool ru)
+    Task WriteAdminChangesAsync(StudioHttpContext ctx, bool ru)
     {
         var access = _access.Current;
         var notes = new PatchNotes(ru, ru && !string.IsNullOrWhiteSpace(access.PortalTitle) ? access.PortalTitle : PatchNotes.EnglishLabel(access.PortalTitle, "LocalExile"), _state.Version, _webRoot);
@@ -2109,9 +2242,9 @@ public sealed partial class WebEditorServer
         }
     }
 
-    Task WritePatchNotesAsync(HttpListenerContext ctx, bool ru) => SendNotesAsync(ctx, OnlineNotes(ru));
+    Task WritePatchNotesAsync(StudioHttpContext ctx, bool ru) => SendNotesAsync(ctx, OnlineNotes(ru));
 
-    internal static Task SendNotesAsync(HttpListenerContext ctx, PatchNotes notes)
+    internal static Task SendNotesAsync(StudioHttpContext ctx, PatchNotes notes)
     {
         var format = ctx.Request.QueryString["format"];
         if (format == "copy") return WriteJsonAsync(ctx, 200, new { notes.Text, notes.Markdown });

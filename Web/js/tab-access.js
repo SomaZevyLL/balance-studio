@@ -177,7 +177,7 @@ const ACCESS_I18N = {
     revConfirmRestore: (ts, sec) => `Восстановить конфиг от ${ts} (${sec})? Текущее состояние будет сохранено как страховочная ревизия.`,
     revRestoredToast: 'Конфиг восстановлен из ревизии! Создана страховочная ревизия текущего состояния.',
     revRestoreErr: err => `Ошибка восстановления ревизии: ${err}`,
-    revSections: { gems: 'Камни', uniques: 'Уники', idols: 'Идолы', loot: 'Лут', exciting: 'Особые моды', gamba: 'Гэмбл', cosmetics: 'Косметика', crafting: 'Крафт', leagues: 'Лиги', difficulty: 'Сложность и кампания', affliction: 'Affliction', cadiro: 'Кадиро и Fated', fastcampaign: 'Ускорение актов', skipcampaign: 'Пропуск актов', challenges: 'Испытания', ladder: 'Ладдер', chathub: 'Игровой чат', access: 'Доступ и сервер', presets: 'Пресеты', system: 'Система' },
+    revSections: { gems: 'Камни', uniques: 'Уники', idols: 'Идолы', loot: 'Лут', exciting: 'Особые моды', gamba: 'Гэмбл', cosmetics: 'Косметика', crafting: 'Крафт', leagues: 'Лиги', difficulty: 'Сложность и кампания', affliction: 'Affliction', cadiro: 'Cadiro и Fated', fastcampaign: 'Ускорение актов', skipcampaign: 'Пропуск актов', challenges: 'Испытания', ladder: 'Ладдер', chathub: 'Игровой чат', access: 'Доступ и сервер', presets: 'Пресеты', system: 'Система' },
     revReasons: { before_profile: 'до применения профиля', save: 'сохранение', reset: 'сброс', awakened_save: 'awakened', mod_save: 'свойство идола', mod_reset: 'сброс идола', item_save: 'предмет', unique_save: 'уник', copy_from_loot: 'копия из лута', preset_apply: 'применение пресета', preset_clear: 'снятие пресета', preset_import: 'импорт пресета', safety_before_restore: 'страховка перед откатом', initial: 'до правки' },
   },
   en: {

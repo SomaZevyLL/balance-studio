@@ -8,7 +8,7 @@ public sealed partial class WebEditorServer
 {
     sealed record ChatBroadcastRequest(string? Message);
 
-    async Task<bool> TryHandleChatApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleChatApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/chat/config")
         {

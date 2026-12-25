@@ -23,6 +23,9 @@ public sealed record GemOverride
     public int? CastTimeMs { get; init; }
     public double BaseCritBonusPct { get; init; }
     public Dictionary<string, int> StatOverrides { get; init; } = new(StringComparer.Ordinal);
+    public List<string> RemovedStats { get; init; } = [];
+    public Dictionary<string, int> QualityOverrides { get; init; } = new(StringComparer.Ordinal);
+    public List<string> RemovedQualityStats { get; init; } = [];
 
     [JsonIgnore]
     public bool IsEmpty =>
@@ -41,7 +44,10 @@ public sealed record GemOverride
         && Math.Abs(CooldownSpeedPct) < 1e-6
         && CastTimeMs is null
         && Math.Abs(BaseCritBonusPct) < 1e-6
-        && (StatOverrides is null || StatOverrides.Count == 0);
+        && (StatOverrides is null || StatOverrides.Count == 0)
+        && (RemovedStats is null || RemovedStats.Count == 0)
+        && (QualityOverrides is null || QualityOverrides.Count == 0)
+        && (RemovedQualityStats is null || RemovedQualityStats.Count == 0);
 }
 
 public sealed record AwakenedGemEntry(bool Enabled = true, double Weight = 1.0);
@@ -328,6 +334,7 @@ public sealed class BalanceStudioState
     internal event Action? CurrencyExchangeChanged;
     internal event Action? ConvenienceChanged;
     internal event Action? LootChanged;
+    internal event Action? GambaChanged;
 
     public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
         PassiveTreesConfig.Normalize(config, strict: false);
@@ -1182,6 +1189,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Gamba = cleaned });
             Interlocked.Increment(ref _version);
         }
+        GambaChanged?.Invoke();
     }
 
     public void SetGambaItemWeight(string sub, string key, double? factor)
@@ -1225,6 +1233,20 @@ public sealed class BalanceStudioState
                         CardWeights = UpdateWeightMap(cur.StackedDeck.CardWeights, cleanKey, cleanVal, StringComparer.Ordinal),
                     },
                 },
+                "valdo" => cur with
+                {
+                    Valdo = cur.Valdo with
+                    {
+                        RewardWeights = UpdateWeightMap(cur.Valdo.RewardWeights, cleanKey, cleanVal, StringComparer.OrdinalIgnoreCase),
+                    },
+                },
+                "valdo_mod" => cur with
+                {
+                    Valdo = cur.Valdo with
+                    {
+                        MapModWeights = UpdateWeightMap(cur.Valdo.MapModWeights, cleanKey, cleanVal, StringComparer.Ordinal),
+                    },
+                },
                 _ => cur,
             };
 
@@ -1233,6 +1255,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Gamba = cleaned });
             Interlocked.Increment(ref _version);
         }
+        GambaChanged?.Invoke();
     }
 
     public void ResetAllGamba()
@@ -1245,6 +1268,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Gamba = fresh });
             Interlocked.Increment(ref _version);
         }
+        GambaChanged?.Invoke();
     }
 
     static Dictionary<string, double> UpdateWeightMap(Dictionary<string, double>? source, string key, double? val, StringComparer cmp)
@@ -1315,6 +1339,26 @@ public sealed class BalanceStudioState
             CardWeights = CleanMap(sd.CardWeights, StringComparer.Ordinal, nameKey: false),
         };
 
+        var vd = cfg.Valdo ?? new ValdoGambaConfig();
+        int minMods = Math.Clamp(vd.MapModsMin, 1, 12);
+        int maxMods = Math.Clamp(vd.MapModsMax, minMods, 12);
+        double voidPct = double.IsFinite(vd.VoidMapChancePct)
+            ? Math.Round(Math.Clamp(vd.VoidMapChancePct, 0.0, 100.0), 2)
+            : ValdoGambaConfig.DefaultVoidMapChancePct;
+        int foilOv = vd.FoilOverride is >= 7 and <= 12 ? vd.FoilOverride : 0;
+        var cleanValdo = new ValdoGambaConfig
+        {
+            Enabled = vd.Enabled,
+            UseLootWeights = vd.UseLootWeights,
+            MapModsMin = minMods,
+            MapModsMax = maxMods,
+            VoidMapChancePct = voidPct,
+            FoilOverride = foilOv,
+            RareRewards = CleanRule(vd.RareRewards, ValdoGambaConfig.DefaultRareThreshold, 100.0),
+            RewardWeights = CleanMap(vd.RewardWeights, StringComparer.OrdinalIgnoreCase, nameKey: false),
+            MapModWeights = CleanMap(vd.MapModWeights, StringComparer.Ordinal, nameKey: false),
+        };
+
         return new GambaBalanceConfig
         {
             PriceByCharacterLevel = cfg.PriceByCharacterLevel,
@@ -1322,6 +1366,7 @@ public sealed class BalanceStudioState
             Ancient = cleanAncient,
             Voidborn = cleanVoidborn,
             StackedDeck = cleanStacked,
+            Valdo = cleanValdo,
         };
     }
 
@@ -1876,6 +1921,40 @@ public sealed class BalanceStudioState
                 if (!string.IsNullOrWhiteSpace(k))
                     stats[k.Trim()] = v;
 
+        var removedStats = new List<string>();
+        if (e.RemovedStats is { Count: > 0 })
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string raw in e.RemovedStats)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string key = raw.Trim();
+                if (stats.ContainsKey(key)) continue;
+                if (seen.Add(key)) removedStats.Add(key);
+            }
+            removedStats.Sort(StringComparer.Ordinal);
+        }
+
+        var qualityOverrides = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (e.QualityOverrides is not null)
+            foreach (var (k, v) in e.QualityOverrides)
+                if (!string.IsNullOrWhiteSpace(k))
+                    qualityOverrides[k.Trim()] = Math.Clamp(v, -1_000_000, 1_000_000);
+
+        var removedQuality = new List<string>();
+        if (e.RemovedQualityStats is { Count: > 0 })
+        {
+            var seenQ = new HashSet<string>(StringComparer.Ordinal);
+            foreach (string raw in e.RemovedQualityStats)
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                string key = raw.Trim();
+                if (qualityOverrides.ContainsKey(key)) continue;
+                if (seenQ.Add(key)) removedQuality.Add(key);
+            }
+            removedQuality.Sort(StringComparer.Ordinal);
+        }
+
         return new GemOverride
         {
             DamagePct = Finite(e.DamagePct, -95, 1000),
@@ -1894,6 +1973,9 @@ public sealed class BalanceStudioState
             CastTimeMs = e.CastTimeMs is int ct ? Math.Clamp(ct, 50, 10_000) : null,
             BaseCritBonusPct = Finite(e.BaseCritBonusPct, -20, 100),
             StatOverrides = stats,
+            RemovedStats = removedStats,
+            QualityOverrides = qualityOverrides,
+            RemovedQualityStats = removedQuality,
         };
     }
 
@@ -2055,18 +2137,36 @@ public sealed class BalanceStudioState
     {
         cfg ??= new LeagueMechanicsConfig();
         var cleanVals = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        double legacyRitualPlayer = 0;
         if (cfg.Values is not null)
         {
             foreach (var (k, raw) in cfg.Values)
             {
                 if (string.IsNullOrWhiteSpace(k) || !double.IsFinite(raw)) continue;
-                if (!LeagueStatCatalog.ByKey.TryGetValue(k.Trim(), out var desc)) continue;
+                string key = k.Trim();
+                // Migrate removed ritual_tribute_player into unified ritual_tribute_map.
+                if (key.Equals("ritual_tribute_player", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (raw > 0) legacyRitualPlayer += raw;
+                    continue;
+                }
+                // Removed dead keys (dw_resource, dw_lanterns) are safely skipped by ByKey lookup.
+                if (!LeagueStatCatalog.ByKey.TryGetValue(key, out var desc)) continue;
                 double val = desc.ControlType == "toggle"
                     ? (raw >= 0.5 ? 1.0 : 0.0)
                     : Math.Round(Math.Clamp(raw, desc.Min, desc.Max), 3);
                 if (!LeagueStatCatalog.IsDefault(desc, val))
                     cleanVals[desc.Key] = val;
             }
+        }
+
+        if (legacyRitualPlayer > 0 && LeagueStatCatalog.ByKey.TryGetValue("ritual_tribute_map", out var ritualDesc))
+        {
+            double merged = Math.Round(Math.Clamp(
+                cleanVals.GetValueOrDefault("ritual_tribute_map") + legacyRitualPlayer,
+                ritualDesc.Min, ritualDesc.Max), 3);
+            if (!LeagueStatCatalog.IsDefault(ritualDesc, merged))
+                cleanVals["ritual_tribute_map"] = merged;
         }
 
         // Keep delve_reward_min_items <= delve_reward_max_items when both are set (> 0).
@@ -3202,6 +3302,7 @@ public sealed class BalanceStudioState
         }
         if (files.ContainsKey(ConvenienceFilePath)) ConvenienceChanged?.Invoke();
         if (files.ContainsKey(LootFilePath)) LootChanged?.Invoke();
+        if (files.ContainsKey(GambaFilePath)) GambaChanged?.Invoke();
         if (files.ContainsKey(TreesFilePath)) TreesChanged?.Invoke();
         if (files.ContainsKey(GemsFilePath)) GemsChanged?.Invoke();
         if (files.ContainsKey(AfflictionFilePath)) AfflictionChanged?.Invoke();

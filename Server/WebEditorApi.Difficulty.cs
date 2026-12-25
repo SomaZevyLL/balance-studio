@@ -29,7 +29,7 @@ public sealed partial class WebEditorServer
         new("endgame_t17", 84, 100, "Эндгейм / T17+ и Уберы", "Endgame / T17+ & Ubers"),
     ];
 
-    async Task<bool> TryHandleDifficultyApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleDifficultyApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/difficulty/state")
         {

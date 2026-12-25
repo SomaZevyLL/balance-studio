@@ -4972,7 +4972,7 @@
     "max": 11
   },
   {
-    "key": "Drillneck|Metadata/Items/Quivers/Quiver12",
+    "key": "Drillneck|Metadata/Items/Quivers/QuiverNew5",
     "modIndex": 1,
     "modId": "IncreasedEvasionRatingUniqueQuiver3_",
     "statIndex": 0,
@@ -4983,7 +4983,7 @@
     "max": 525
   },
   {
-    "key": "Drillneck|Metadata/Items/Quivers/Quiver12",
+    "key": "Drillneck|Metadata/Items/Quivers/QuiverNew5",
     "modIndex": 2,
     "modId": "IncreasedLifeUniqueQuiver3",
     "statIndex": 0,
@@ -4994,7 +4994,7 @@
     "max": 90
   },
   {
-    "key": "Drillneck|Metadata/Items/Quivers/Quiver12",
+    "key": "Drillneck|Metadata/Items/Quivers/QuiverNew5",
     "modIndex": 3,
     "modId": "AddedPhysicalDamageUniqueQuiver3",
     "statIndex": 0,
@@ -5005,7 +5005,7 @@
     "max": 20
   },
   {
-    "key": "Drillneck|Metadata/Items/Quivers/Quiver12",
+    "key": "Drillneck|Metadata/Items/Quivers/QuiverNew5",
     "modIndex": 3,
     "modId": "AddedPhysicalDamageUniqueQuiver3",
     "statIndex": 1,

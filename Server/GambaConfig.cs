@@ -99,27 +99,99 @@ public sealed record StackedDeckGambaConfig
             || (CardWeights is not null && CardWeights.Count > 0));
 }
 
+public sealed record ValdoGambaConfig
+{
+    public const int DefaultMapModsMin = 4;
+    public const int DefaultMapModsMax = 7;
+    public const double DefaultVoidMapChancePct = 25.0;
+    public const double DefaultRareThreshold = 0.05;
+
+    /// <summary>Master toggle for custom Valdo's Puzzle Box rules (off by default — pure vanilla when disabled).</summary>
+    public bool Enabled { get; init; } = false;
+
+    /// <summary>When true, multiplies stock Valdo outcome weights by global unique weights and RareUniques tier boost from the Loot tab (never bossTables).</summary>
+    public bool UseLootWeights { get; init; } = false;
+
+    /// <summary>Minimum number of Valdo map modifiers rolled (synced to valdo_map_mods_min).</summary>
+    public int MapModsMin { get; init; } = DefaultMapModsMin;
+
+    /// <summary>Maximum number of Valdo map modifiers rolled (synced to valdo_map_mods_max).</summary>
+    public int MapModsMax { get; init; } = DefaultMapModsMax;
+
+    /// <summary>Chance (%) for a Valdo map to include the Void modifier (synced to valdo_void_map_chance_pct).</summary>
+    public double VoidMapChancePct { get; init; } = DefaultVoidMapChancePct;
+
+    /// <summary>Optional foil style override (0 = keep stock outcome foil; 7..12 = force RelicItemEffectVariations row).</summary>
+    public int FoilOverride { get; init; } = 0;
+
+    /// <summary>Quick multiplier for rare T0/T1 Valdo rewards by total stock reward weight threshold.</summary>
+    public TierBoostRule RareRewards { get; init; } = new(DefaultRareThreshold, 1.0);
+
+    /// <summary>Per-reward weight multiplier (reward name or class variant like "Forbidden Flame (Witch)" -> factor in [0, 1_000_000]; 0 = banned).</summary>
+    public Dictionary<string, double> RewardWeights { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Per-mod weight multiplier for valdo_map_mods (mod_id -> factor in [0, 1_000_000]; 0 = disabled).</summary>
+    public Dictionary<string, double> MapModWeights { get; init; } = new(StringComparer.Ordinal);
+
+    [JsonIgnore]
+    public bool HasMapSettingOverrides =>
+        MapModsMin != DefaultMapModsMin
+        || MapModsMax != DefaultMapModsMax
+        || Math.Abs(VoidMapChancePct - DefaultVoidMapChancePct) > 1e-6
+        || FoilOverride != 0;
+
+    [JsonIgnore]
+    public bool IsDefault =>
+        !Enabled
+        && !UseLootWeights
+        && !HasMapSettingOverrides
+        && (RareRewards is null || !RareRewards.IsActive)
+        && (RewardWeights is null || RewardWeights.Count == 0)
+        && (MapModWeights is null || MapModWeights.Count == 0);
+
+    [JsonIgnore]
+    public bool IsActive =>
+        Enabled
+        && (UseLootWeights
+            || HasMapSettingOverrides
+            || (RareRewards is not null && RareRewards.IsActive)
+            || (RewardWeights is not null && RewardWeights.Count > 0)
+            || (MapModWeights is not null && MapModWeights.Count > 0));
+}
+
 public sealed record GambaBalanceConfig
 {
     // General settings and individual weights have separate save actions.
     // Only a dry run may supply a partial patch on top of the saved rows.
     internal GambaBalanceConfig WithForm(GambaBalanceConfig form, bool preview = false)
     {
-        Dictionary<string, double> Merge(Dictionary<string, double> saved, Dictionary<string, double>? patch)
+        Dictionary<string, double> Merge(Dictionary<string, double>? saved, Dictionary<string, double>? patch)
         {
-            if (!preview || patch is not { Count: > 0 }) return saved;
-            var copy = new Dictionary<string, double>(saved, saved.Comparer);
+            var baseMap = saved ?? new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+            if (!preview || patch is not { Count: > 0 }) return baseMap;
+            var copy = new Dictionary<string, double>(baseMap, baseMap.Comparer);
             foreach (var (key, value) in patch) copy[key] = value;
             return copy;
         }
 
+        var curChance = Chance ?? new ChanceGambaConfig();
+        var curAncient = Ancient ?? new AncientGambaConfig();
+        var curVoidborn = Voidborn ?? new VoidbornGambaConfig();
+        var curStacked = StackedDeck ?? new StackedDeckGambaConfig();
+        var curValdo = Valdo ?? new ValdoGambaConfig();
+
         return new()
         {
             PriceByCharacterLevel = form.PriceByCharacterLevel,
-            Chance = (form.Chance ?? Chance) with { UniqueWeights = Merge(Chance.UniqueWeights, form.Chance?.UniqueWeights) },
-            Ancient = (form.Ancient ?? Ancient) with { UniqueWeights = Merge(Ancient.UniqueWeights, form.Ancient?.UniqueWeights) },
-            Voidborn = (form.Voidborn ?? Voidborn) with { UniqueWeights = Merge(Voidborn.UniqueWeights, form.Voidborn?.UniqueWeights) },
-            StackedDeck = (form.StackedDeck ?? StackedDeck) with { CardWeights = Merge(StackedDeck.CardWeights, form.StackedDeck?.CardWeights) },
+            Chance = (form.Chance ?? curChance) with { UniqueWeights = Merge(curChance.UniqueWeights, form.Chance?.UniqueWeights) },
+            Ancient = (form.Ancient ?? curAncient) with { UniqueWeights = Merge(curAncient.UniqueWeights, form.Ancient?.UniqueWeights) },
+            Voidborn = (form.Voidborn ?? curVoidborn) with { UniqueWeights = Merge(curVoidborn.UniqueWeights, form.Voidborn?.UniqueWeights) },
+            StackedDeck = (form.StackedDeck ?? curStacked) with { CardWeights = Merge(curStacked.CardWeights, form.StackedDeck?.CardWeights) },
+            Valdo = (form.Valdo ?? curValdo) with
+            {
+                RewardWeights = Merge(curValdo.RewardWeights, form.Valdo?.RewardWeights),
+                MapModWeights = Merge(curValdo.MapModWeights, form.Valdo?.MapModWeights),
+            },
         };
     }
 
@@ -130,6 +202,7 @@ public sealed record GambaBalanceConfig
     public AncientGambaConfig Ancient { get; init; } = new();
     public VoidbornGambaConfig Voidborn { get; init; } = new();
     public StackedDeckGambaConfig StackedDeck { get; init; } = new();
+    public ValdoGambaConfig Valdo { get; init; } = new();
 
     [JsonIgnore]
     public bool IsEmpty =>
@@ -137,7 +210,8 @@ public sealed record GambaBalanceConfig
         && (Chance is null || Chance.IsDefault)
         && (Ancient is null || Ancient.IsDefault)
         && (Voidborn is null || Voidborn.IsDefault)
-        && (StackedDeck is null || StackedDeck.IsDefault);
+        && (StackedDeck is null || StackedDeck.IsDefault)
+        && (Valdo is null || Valdo.IsDefault);
 
     [JsonIgnore]
     public bool AnyActive =>
@@ -145,5 +219,6 @@ public sealed record GambaBalanceConfig
         || (Chance is not null && !Chance.IsDefault)
         || (Ancient is not null && !Ancient.IsDefault)
         || (Voidborn is not null && Voidborn.IsActive)
-        || (StackedDeck is not null && StackedDeck.IsActive);
+        || (StackedDeck is not null && StackedDeck.IsActive)
+        || (Valdo is not null && Valdo.IsActive);
 }

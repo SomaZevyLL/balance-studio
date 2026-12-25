@@ -11,7 +11,7 @@ internal static class BuiltInLeagueProfiles
     {
         public bool BuiltIn => true;
         public string Description => Id == "vanilla" ? "Стандартный баланс · 0 правок" :
-            FormattableString.Invariant($"IIQ ×{IIQ} · IIR ×{IIR} · Золото ×{Gold} · Сундуки ×{Chest} · HP +{Hp}% · Урон +{Damage}% · Опыт ×{Xp} · Скорость +{Speed}% · Диколесье {Forest}% · Огоньки +{Wisps}% · T0 ×{Rare} · Шанс {Chance}%") + (Uber > 1 ? " · Уберы ×3" : "");
+            FormattableString.Invariant($"IIQ ×{IIQ} · IIR ×{IIR} · Золото ×{Gold} · Сундуки ×{Chest} · HP +{Hp}% · Урон +{Damage}% · Опыт ×{Xp} · Скорость +{Speed}% · Viridian Wildwood {Forest}% · Огоньки +{Wisps}% · T0 ×{Rare} · Шанс {Chance}%") + (Uber > 1 ? " · Уберы ×3" : "");
         public string DescriptionEn => Id == "vanilla" ? "Stock balance · 0 edits" :
             FormattableString.Invariant($"IIQ ×{IIQ} · IIR ×{IIR} · Gold ×{Gold} · Chests ×{Chest} · HP +{Hp}% · Damage +{Damage}% · XP ×{Xp} · Speed +{Speed}% · Wildwood {Forest}% · Wisps +{Wisps}% · T0 ×{Rare} · Chance {Chance}%") + (Uber > 1 ? " · Ubers ×3" : "");
 

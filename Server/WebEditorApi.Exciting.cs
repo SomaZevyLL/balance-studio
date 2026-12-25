@@ -4,7 +4,7 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandleExcitingApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleExcitingApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/exciting/config")
         {

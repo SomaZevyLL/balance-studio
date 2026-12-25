@@ -53,6 +53,35 @@ public sealed class LootAntiClutterEngine : IDisposable
         "Metadata/Items/Currency/CurrencyRerollMapTypeShard",            // Horizon Shard
     }.ToFrozenSet(StringComparer.Ordinal);
 
+    // High-value T0/chase currency unconditionally protected from deletion even at S6.
+    internal static readonly FrozenSet<string> ProtectedCurrencyNames = new[]
+    {
+        "Mirror of Kalandra",
+        "Hinekora's Lock",
+        "Mirror Shard",
+        "Fracturing Orb",
+        "Divine Orb",
+        "Sacred Orb",
+        "Reflecting Mist",
+        "Tainted Divine Teardrop",
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
+    internal static readonly FrozenSet<string> ProtectedMapIds = new[]
+    {
+        "Metadata/Items/Maps/MapKeyReliquary",
+        "Metadata/Items/Maps/MapKeyNightmareBoss",
+        "Metadata/Items/Maps/MapKeyShaperGuardian",
+        "Metadata/Items/Maps/MapKeyVaalTemple",
+    }.ToFrozenSet(StringComparer.Ordinal);
+
+    internal static readonly FrozenSet<string> ProtectedMapNames = new[]
+    {
+        "Valdo Map",
+        "Nightmare Map",
+        "Shaper Guardian Map",
+        "Vaal Temple Map",
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     internal sealed class AreaMergeState
     {
         readonly object _gate = new();
@@ -231,6 +260,10 @@ public sealed class LootAntiClutterEngine : IDisposable
 
         string cls = type.Class ?? "";
         string id = type.Id ?? "";
+        string name = type.Name ?? "";
+
+        if (ProtectedCurrencyNames.Contains(name)) return true;
+        if (ProtectedMapIds.Contains(id) || ProtectedMapNames.Contains(name)) return true;
 
         if (cls.Equals("QuestItem", StringComparison.OrdinalIgnoreCase)
             || cls.Equals("LabyrinthItem", StringComparison.OrdinalIgnoreCase)
@@ -238,6 +271,8 @@ public sealed class LootAntiClutterEngine : IDisposable
             || cls.Equals("LabyrinthTrinket", StringComparison.OrdinalIgnoreCase)
             || cls.Equals("VaultKey", StringComparison.OrdinalIgnoreCase)
             || cls.Equals("HeistObjective", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("CursedDucat", StringComparison.OrdinalIgnoreCase)
+            || cls.Equals("CocoonedItem", StringComparison.OrdinalIgnoreCase)
             || id.Contains("/QuestItems/", StringComparison.OrdinalIgnoreCase)
             || id.Contains("/Labyrinth/", StringComparison.OrdinalIgnoreCase)
             || id.Contains("ReliquaryKey", StringComparison.OrdinalIgnoreCase)
@@ -255,6 +290,7 @@ public sealed class LootAntiClutterEngine : IDisposable
 
         if (item.Rarity == ItemRarity.Unique) return true;
         if (item.Mirrored || item.FracturedCount > 0 || item.Synthesised) return true;
+        if (item.MemoryStrands > 0 || item.Foulborn) return true;
 
         if (item.Links is { Count: > 0 } links)
         {
@@ -269,7 +305,7 @@ public sealed class LootAntiClutterEngine : IDisposable
                 || item.GemExperience > 0
                 || item.GemVariant > 0
                 || item.Corrupted
-                || type.Name.StartsWith("Awakened ", StringComparison.OrdinalIgnoreCase)
+                || name.StartsWith("Awakened ", StringComparison.OrdinalIgnoreCase)
                 || GemSources.IsRareDropOnlyGem(type)
                 || (catalog is not null && catalog.GemLevel(item) >= 18))
             {
@@ -280,22 +316,78 @@ public sealed class LootAntiClutterEngine : IDisposable
         return false;
     }
 
-    internal static FilterDrop BuildFilterDrop(Item item, ItemCatalog.BaseType type, int areaLevel, int mapTier = 0)
+    static string BuildLargestSocketGroup(Item item, out int maxLinks)
     {
-        string className = type.ClassRow >= 0
-            ? ClientTables.TableOrNull("ItemClasses")?.Row(type.ClassRow)?.Get("Name") as string ?? type.Class
-            : type.Class;
-
-        int maxLinks = 0;
-        if (item.Links is { Count: > 0 } links)
+        maxLinks = 0;
+        if (item.Sockets.Count == 0) return "";
+        static char Code(SocketColour c) => c switch
         {
-            for (int i = 0; i < links.Count; i++)
-                if (links[i] > maxLinks) maxLinks = links[i];
-        }
-        else if (item.Sockets.Count > 0)
+            SocketColour.Red => 'R',
+            SocketColour.Green => 'G',
+            SocketColour.Blue => 'B',
+            SocketColour.White => 'W',
+            SocketColour.Abyss => 'A',
+            SocketColour.Delve => 'D',
+            _ => 'W',
+        };
+        if (item.Links is not { Count: > 0 } links)
         {
             maxLinks = 1;
+            return Code(item.Sockets[0].Colour).ToString();
         }
+        int bestStart = 0, bestLen = 0, offset = 0;
+        for (int i = 0; i < links.Count; i++)
+        {
+            int len = links[i];
+            if (len > bestLen) { bestLen = len; bestStart = offset; }
+            offset += len;
+        }
+        maxLinks = bestLen;
+        int take = Math.Min(bestLen, item.Sockets.Count - bestStart);
+        if (take <= 0) return "";
+        Span<char> buf = stackalloc char[take];
+        for (int i = 0; i < take; i++)
+            buf[i] = Code(item.Sockets[bestStart + i].Colour);
+        return new string(buf);
+    }
+
+    static (bool Blighted, bool UberBlighted) ReadBlightFlags(Item item, ItemCatalog.BaseType type, ItemCatalog? catalog)
+    {
+        if (catalog is null || item.Mods.Count == 0 || type.Class is not ("Map" or "MapKey"))
+            return (false, false);
+        bool blighted = false, uber = false;
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            if (catalog.Mods.ByHash(item.Mods[i].Hash) is not { } mod) continue;
+            for (int j = 0; j < mod.Stats.Count; j++)
+            {
+                uint sid = mod.Stats[j].Id;
+                if (sid == Stat.IsUberBlightedMap) uber = true;
+                else if (sid == Stat.IsBlightedMap) blighted = true;
+            }
+        }
+        return (blighted, uber);
+    }
+
+    internal static FilterDrop BuildFilterDrop(
+        Item item,
+        ItemCatalog.BaseType type,
+        int areaLevel,
+        int mapTier = 0,
+        ItemCatalog? catalog = null)
+    {
+        string className = type.ClassRow >= 0
+            ? ClientTables.TableOrNull("ItemClasses")?.Row(type.ClassRow)?.Get("Name") as string
+                ?? LootFilterCatalog.ResolveClassName(type.Class)
+            : LootFilterCatalog.ResolveClassName(type.Class);
+
+        string socketGroup = BuildLargestSocketGroup(item, out int maxLinks);
+        bool isGem = type.Class is "Active Skill Gem" or "Support Skill Gem"
+            || (type.Id?.Contains("/Gems/", StringComparison.OrdinalIgnoreCase) == true);
+        int gemLevel = isGem && catalog is not null ? catalog.GemLevel(item) : 0;
+        bool transfigured = isGem && item.GemVariant > 0 && catalog?.Gem(type) is { IsVaal: false };
+        var (blighted, uberBlighted) = ReadBlightFlags(item, type, catalog);
+        bool replica = type.Name.StartsWith("Replica ", StringComparison.OrdinalIgnoreCase);
 
         return new FilterDrop(
             type.Name,
@@ -311,7 +403,19 @@ public sealed class LootAntiClutterEngine : IDisposable
             item.FracturedCount > 0,
             item.Synthesised,
             Math.Max(1, (int)item.StackSize),
-            mapTier);
+            mapTier,
+            GemLevel: gemLevel,
+            Mirrored: item.Mirrored,
+            HasInfluence: item.Influences != ItemInfluence.None,
+            MemoryStrands: item.MemoryStrands,
+            Foulborn: item.Foulborn,
+            Replica: replica,
+            BlightedMap: blighted,
+            UberBlightedMap: uberBlighted,
+            TransfiguredGem: transfigured,
+            SocketGroup: socketGroup,
+            Width: Math.Max(1, (int)type.Width),
+            Height: Math.Max(1, (int)type.Height));
     }
 
     internal static LootFilterEngine BuildFilterEngine(
@@ -343,13 +447,30 @@ public sealed class LootAntiClutterEngine : IDisposable
         if (areaLevel < cfg.DeleteMinAreaLevel) return false;
         if (IsProtectedFromDeletion(item, type, playerDropped, catalog)) return false;
 
-        var drop = BuildFilterDrop(item, type, areaLevel, mapTier);
+        var drop = BuildFilterDrop(item, type, areaLevel, mapTier, catalog);
         return !engine.EvaluateShow(drop);
+    }
+
+    internal static int ResolveMapTierFromId(string? id)
+    {
+        if (string.IsNullOrEmpty(id)) return 0;
+        const string prefix = "Metadata/Items/Maps/MapKeyTier";
+        if (id.StartsWith(prefix, StringComparison.Ordinal)
+            && int.TryParse(id.AsSpan(prefix.Length), out int tier)
+            && tier is >= 1 and <= 16)
+        {
+            return tier;
+        }
+        return ProtectedMapIds.Contains(id) ? 16 : 0;
     }
 
     int LookupMapTier(ItemCatalog.BaseType type, ItemCatalog? catalog)
     {
-        if (catalog is null || type.Class is not ("Map" or "MapKey")) return 0;
+        if (type.Class is not ("Map" or "MapKey")) return 0;
+        int direct = ResolveMapTierFromId(type.Id);
+        if (direct > 0) return direct;
+        if (catalog is null) return 0;
+
         var cache = Volatile.Read(ref _mapTierCache);
         if (cache is null || !ReferenceEquals(_mapTierCatalog, catalog))
         {

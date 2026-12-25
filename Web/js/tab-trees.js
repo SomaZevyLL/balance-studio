@@ -16,7 +16,14 @@ const TREE_EDIT_I18N = {
     search: 'Найти характеристику', value: 'Значение', add: 'Добавить', empty: 'Ничего не найдено',
     valid: 'Укажите целое число от −2147483648 до 2147483647.', required: 'Добавьте характеристику или включите обнуление.',
     saved: 'Изменения сохранены', cleared: 'Исходные значения восстановлены', pending: 'Сохранение…',
-    unsavedHint: 'Есть несохранённые правки — нажмите «Сохранить», чтобы применить к дереву.'
+    unsavedHint: 'Есть несохранённые правки — нажмите «Сохранить», чтобы применить к дереву.',
+    clampHint: max => `Предел ядра: ≤ ${max}`,
+    clampWarn: max => `Значение выше предела ядра (≤ ${max}): сервер ограничит его до ${max}.`,
+    clampMutCurHint: 'Потолок ядра: итоговый шанс мутированной валюты ≤ 65% (сумма до +713%).',
+    clampMutCurWarn: 'Выше потолка ядра: итоговый шанс мутированной валюты ограничен 65%.',
+    clampMutUniqHint: 'Потолок ядра: итоговый шанс Foulborn-мутации ≤ 95% (сумма до +375%).',
+    clampMutUniqWarn: 'Выше потолка ядра: итоговый шанс Foulborn-мутации ограничен 95%.',
+    clampIlvlHint: 'Потолок ядра: итоговый уровень предмета (ilvl) ограничен 86.'
   },
   en: {
     copy: 'Copy stats', paste: 'Paste stats', copied: 'Stats copied', bulk: 'Bulk Edit',
@@ -33,8 +40,26 @@ const TREE_EDIT_I18N = {
     search: 'Find a stat', value: 'Value', add: 'Add', empty: 'No results',
     valid: 'Enter an integer from −2147483648 to 2147483647.', required: 'Add a stat or select zero stats.',
     saved: 'Changes saved', cleared: 'Original values restored', pending: 'Saving…',
-    unsavedHint: 'Unsaved changes — click "Save" to apply to the tree.'
+    unsavedHint: 'Unsaved changes — click "Save" to apply to the tree.',
+    clampHint: max => `Server cap: ≤ ${max}`,
+    clampWarn: max => `Exceeds server cap (≤ ${max}): the server will clamp it to ${max}.`,
+    clampMutCurHint: 'Server cap: final mutated currency chance ≤ 65% (sum up to +713%).',
+    clampMutCurWarn: 'Exceeds server cap: final mutated currency chance is clamped at 65%.',
+    clampMutUniqHint: 'Server cap: final Foulborn mutation chance ≤ 95% (sum up to +375%).',
+    clampMutUniqWarn: 'Exceeds server cap: final Foulborn mutation chance is clamped at 95%.',
+    clampIlvlHint: 'Server cap: final item level (ilvl) is clamped at 86.'
   }
+};
+
+const BREACH_STAT_CLAMPS = {
+  'brequel_equipment_fruit_weapon_and_armour_X_lucky_socket_number_and_links_rolls': { max: 80 },
+  'brequel_unique_fruit_weapon_and_armour_X_lucky_socket_number_and_links_rolls': { max: 80 },
+  'brequel_equipment_fruit_X_divine_rolls': { max: 10 },
+  'brequel_unique_fruit_X_lucky_rolls': { max: 5 },
+  'brequel_currency_fruit_X_lucky_rolls': { max: 5 },
+  'brequel_currency_fruit_mutated_currency_chance_+%': { max: 713, kind: 'mutCur' },
+  'brequel_unique_fruit_mutation_chance_+%': { max: 375, kind: 'mutUniq' },
+  'brequel_equipment_fruit_additional_item_level_%': { kind: 'ilvl' }
 };
 
 const mountAdminTrees = (() => {
@@ -345,6 +370,25 @@ const mountAdminTrees = (() => {
         if (res.ok && token === generation) preview(res.data.stats);
       }, 140);
     }
+    function breachClampInfo(statId, value) {
+      if (tree !== 'breach') return null;
+      const rule = BREACH_STAT_CLAMPS[statId];
+      if (!rule) return null;
+      const num = Number.isFinite(value) ? value : 0;
+      if (rule.kind === 'mutCur') {
+        const over = num > rule.max;
+        return { warn: over, text: over ? t.clampMutCurWarn : t.clampMutCurHint };
+      }
+      if (rule.kind === 'mutUniq') {
+        const over = num > rule.max;
+        return { warn: over, text: over ? t.clampMutUniqWarn : t.clampMutUniqHint };
+      }
+      if (rule.kind === 'ilvl') {
+        return { warn: false, text: t.clampIlvlHint };
+      }
+      const over = num > rule.max;
+      return { warn: over, text: over ? t.clampWarn(rule.max) : t.clampHint(rule.max) };
+    }
     function render() {
       rows.replaceChildren();
       for (const stat of draft.stats) {
@@ -354,8 +398,22 @@ const mountAdminTrees = (() => {
         const input = row.querySelector('input');
         input.setAttribute('aria-label', stat.statId);
         input.value = stat.value ?? '';
+        let hintEl = null;
+        const syncClampHint = () => {
+          const info = breachClampInfo(stat.statId, stat.value);
+          if (!info) return;
+          if (!hintEl) {
+            hintEl = document.createElement('div');
+            hintEl.className = 'tree-clamp-hint';
+            row.append(hintEl);
+          }
+          hintEl.textContent = info.text;
+          hintEl.classList.toggle('is-warn', !!info.warn);
+          input.classList.toggle('is-warn', !!info.warn);
+        };
         const syncInput = () => {
           stat.value = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : null;
+          syncClampHint();
           update();
         };
         input.oninput = syncInput;
@@ -365,6 +423,7 @@ const mountAdminTrees = (() => {
           render();
           update();
         };
+        syncClampHint();
         rows.append(row);
       }
     }

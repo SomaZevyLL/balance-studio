@@ -7,15 +7,52 @@ namespace BalanceStudio;
 
 public sealed partial class LeagueMechanicsEngine
 {
+    internal sealed class ShrineDedup
+    {
+        public InstanceState? Instance;
+        public double LastAt = double.NegativeInfinity;
+        public bool ExpectSecondary;
+    }
+
+    readonly ConditionalWeakTable<Player, ShrineDedup> _shrineDedup = new();
+
+    /// <summary>
+    /// When MapShrinesGrantARandomAdditionalEffect is active, ShrineManager calls Grant(..., mapGranted: true)
+    /// twice back-to-back for the same shrine click, firing ShrineBuffGranted twice. Skip the immediate
+    /// secondary callback so shrine_extra_effects grants N extra effects instead of 2*N.
+    /// </summary>
+    internal static bool ShouldTriggerShrineExtra(ShrineDedup guard, InstanceState? instance, double now, bool hasNativeExtra)
+    {
+        lock (guard)
+        {
+            if (guard.ExpectSecondary && ReferenceEquals(guard.Instance, instance)
+                && now >= guard.LastAt && now - guard.LastAt < 0.25)
+            {
+                guard.ExpectSecondary = false;
+                return false;
+            }
+            guard.Instance = instance;
+            guard.LastAt = now;
+            guard.ExpectSecondary = hasNativeExtra;
+            return true;
+        }
+    }
+
     // These two stats exist in Stats.dat, but 3.29 only consumes the boolean
     // random shrine stat and does not award Azurite for the vein chance stat.
     async Task OnShrineGranted(Player player, ushort buff, IReadOnlyList<(uint Key, int Value)> _, double seconds)
     {
         if (!_state.Current.Leagues.AnyActive || player.Closed || seconds <= 0 || !Eligible(player)) return;
-        int count = Math.Clamp(Game.MapModsOf(player)?.Get(Stat.MapShrinesHaveXAdditionalEffects) ?? 0, 0, 5);
+        var mods = Game.MapModsOf(player);
+        int count = Math.Clamp(mods?.Get(Stat.MapShrinesHaveXAdditionalEffects) ?? 0, 0, 5);
         if (count == 0) return;
         var source = ShrineCatalog.Standard.FirstOrDefault(s => s.BuffRow == buff);
         if (source is null || source.Lesser || source.PvPOnly) return;
+
+        bool hasNativeExtra = (mods?.Get(Stat.MapShrinesGrantARandomAdditionalEffect) ?? 0) > 0;
+        double now = Game.AreaTime(player);
+        if (!ShouldTriggerShrineExtra(_shrineDedup.GetOrCreateValue(player), player.Instance, now, hasNativeExtra))
+            return;
 
         // Shrines is an optional module. Use its public grant path (mapGranted=false
         // for random grants, so it cannot recursively trigger this subscriber).
@@ -25,7 +62,7 @@ public sealed partial class LeagueMechanicsEngine
         if (manager?.Assembly.GetType(ns + "ShrineContext") is not { } context
             || manager.GetMethod("GrantRandomShrine", [typeof(Player), typeof(IReadOnlyList<ShrineCatalog.ShrineDefinition>),
                 typeof(int), context]) is not { } grant) return;
-        var ctx = Activator.CreateInstance(context, player, Game.AreaTime(player));
+        var ctx = Activator.CreateInstance(context, player, now);
         var pool = ShrineCatalog.Standard.Where(s => s.BuffRow != buff && !s.Lesser && !s.PvPOnly)
             .DistinctBy(s => s.BuffRow).ToList();
         while (count-- > 0 && pool.Count > 0 && !player.Closed && !player.LeavingArea)

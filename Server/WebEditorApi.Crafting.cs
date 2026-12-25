@@ -15,7 +15,7 @@ public sealed record CraftingSimulateRequest
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandleCraftingApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleCraftingApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/crafting/state")
         {

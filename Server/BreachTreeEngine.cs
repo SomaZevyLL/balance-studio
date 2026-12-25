@@ -50,16 +50,64 @@ internal sealed class BreachTreeEngine : IDisposable
 
     void Reloaded(IReadOnlyList<string> ids)
     {
-        if (ids.Contains("Breach", StringComparer.OrdinalIgnoreCase)) Connect();
+        if (ids.Any(id => string.Equals(id, "Breach", StringComparison.OrdinalIgnoreCase)
+            || id.EndsWith("/Breach", StringComparison.OrdinalIgnoreCase)
+            || id.EndsWith(".Breach", StringComparison.OrdinalIgnoreCase)))
+        {
+            Connect();
+        }
     }
 
-    void Connect()
+    internal static Type? FindGenesisTreeApi()
     {
         // Unloading contexts can remain in AppDomain.GetAssemblies until the next GC.
-        var api = AssemblyLoadContext.All.SelectMany(c => c.Assemblies)
-            .Select(a => a.GetType("GameServer.Modules.Breach.BreachGenesisTree"))
-            .FirstOrDefault(t => t?.GetProperty("MarkFoulbornItem")?.GetValue(null) != null);
+        var candidates = new List<Type>();
+        foreach (var alc in AssemblyLoadContext.All)
+        {
+            foreach (var asm in alc.Assemblies)
+            {
+                Type? t;
+                try { t = asm.GetType("GameServer.Modules.Breach.BreachGenesisTree"); }
+                catch { continue; }
+                if (t is null) continue;
+                if (t.GetProperty("PointsHook") is null || t.GetProperty("NodeStatsHook") is null) continue;
+                candidates.Add(t);
+            }
+        }
+        if (candidates.Count == 0) return null;
+
+        // 1) Prefer the actively initialized module type (BreachModule.Load sets MarkFoulbornItem).
+        foreach (var t in candidates)
+        {
+            try
+            {
+                if (t.GetProperty("MarkFoulbornItem")?.GetValue(null) is not null)
+                    return t;
+            }
+            catch { }
+        }
+
+        // 2) Fallback: pick a loaded type whose game data is already populated (FindNode / SubTreeCaps present).
+        for (int i = candidates.Count - 1; i >= 0; i--)
+        {
+            var t = candidates[i];
+            try
+            {
+                if (t.GetMethod("FindNode") is { } find && find.Invoke(null, [(ushort)54739]) is not null)
+                    return t;
+            }
+            catch { }
+        }
+
+        // 3) Final fallback: most recently loaded compatible BreachGenesisTree type.
+        return candidates[^1];
+    }
+
+    internal bool Connect()
+    {
+        var api = FindGenesisTreeApi();
         Bind(api);
+        lock (_gate) return _detach is not null;
     }
 
     internal void Bind(Type? api)

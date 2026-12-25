@@ -90,7 +90,7 @@ internal static class LabyrinthMap
 
 public sealed partial class WebEditorServer
 {
-    internal static async Task ServeLabyrinth(HttpListenerContext ctx)
+    internal static async Task ServeLabyrinth(StudioHttpContext ctx)
     {
         var q = ctx.Request.QueryString;
         int tier = Array.IndexOf(new[] { "normal", "cruel", "merciless", "uber" }, q["difficulty"] ?? "normal") + 1;

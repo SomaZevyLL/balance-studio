@@ -40,7 +40,7 @@ public sealed partial class WebEditorServer
         new { Id = "uber", NameRu = "Убер", NameEn = "Uber", DefaultPoints = 8 },
     ];
 
-    async Task<bool> TryHandleChallengesApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleChallengesApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/challenges/state")
         {
@@ -307,7 +307,7 @@ public sealed partial class WebEditorServer
 
     // ---- Read-Only Guest Portal Endpoint (GET /api/portal/challenges) -------------------------
 
-    object BuildPortalChallengesPayload(HttpListenerContext ctx)
+    object BuildPortalChallengesPayload(StudioHttpContext ctx)
     {
         var cfg = _state.Current.Challenges;
         if (!cfg.Enabled) return new { Enabled = false };

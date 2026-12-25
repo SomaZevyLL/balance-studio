@@ -180,7 +180,7 @@
                   </div>
                   <small id="hlpAoe"></small>
                 </div>
-                <div class="field">
+                <div class="field" id="fldEffectPct">
                   <label id="lblEffectPct" for="fEffectPct"></label>
                   <input type="number" min="-90" max="500" step="any" id="fEffectPct" value="0">
                   <small id="hlpEffectPct"></small>
@@ -207,6 +207,14 @@
                 <span class="gem-sec-meta" id="lblGemQualityHint"></span>
               </div>
               <div id="gemQualityList" class="gem-quality-list"></div>
+              <div class="gems-add-stat-row gem-qual-add-row">
+                <div class="gem-stat-ac-wrap">
+                  <input type="text" id="customQualStatKey" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="gemQualStatSuggest" placeholder="">
+                  <div id="gemQualStatSuggest" class="gem-stat-suggest hidden" role="listbox"></div>
+                </div>
+                <input type="number" min="-1000" max="1000" step="0.001" id="customQualStatVal" style="width:104px" value="1" placeholder="">
+                <button type="button" class="btn" id="btnAddQualStat"></button>
+              </div>
               <div class="grid-2" style="margin-top:8px">
                 <div class="field">
                   <label id="lblQualEffectPct" for="fQualEffectPct"></label>
@@ -214,6 +222,7 @@
                   <small id="hlpQualEffectPct"></small>
                 </div>
               </div>
+              <div id="gemQualityCaveatNote" class="gem-qual-caveat"></div>
             </div>
 
             <div class="gem-section-card">
@@ -2470,6 +2479,7 @@
         <button class="subtab" data-gsub="ancient" id="gSubAncient"></button>
         <button class="subtab" data-gsub="voidborn" id="gSubVoidborn"></button>
         <button class="subtab" data-gsub="stacked" id="gSubStacked"></button>
+        <button class="subtab" data-gsub="valdo" id="gSubValdo"></button>
         <button class="subtab" data-gsub="faustus" id="gSubFaustus"></button>
       </div>
     </div>
@@ -2815,7 +2825,140 @@
       </div>
     </div>
 
-    <!-- SUB 5: FAUSTUS CURRENCY EXCHANGE (SSF ALLOWLIST) -->
+    <!-- SUB 5: VALDO'S PUZZLE BOX -->
+    <div id="gambaSubValdo" class="bs-page hidden">
+      <div class="gamba-top-grid">
+        <div class="card">
+          <div class="gamba-card-head">
+            <div>
+              <h3 id="lblGValdoTitle" class="gamba-card-title"></h3>
+              <div id="hlpGValdoDesc" class="gamba-card-sub"></div>
+            </div>
+            <div class="gamba-card-actions">
+              <button type="button" class="btn sm" id="btnGValdoCopyLoot"></button>
+              <label class="chk-label gamba-chk-strong">
+                <input type="checkbox" class="bs-toggle" id="gValdoEnabled">
+                <span id="lblGValdoEnabled"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="gamba-settings-grid gamba-ctrl-body" id="gValdoCtrlBody">
+            <div class="field">
+              <label id="lblGValdoWeightMode"></label>
+              <label class="chk-label gamba-chk-inline">
+                <input type="checkbox" class="bs-toggle" id="gValdoUseLoot">
+                <span id="lblGValdoUseLoot"></span>
+              </label>
+              <small id="hlpGValdoUseLoot"></small>
+            </div>
+            <div class="field">
+              <label id="lblGValdoTier"></label>
+              <div class="field-inline">
+                <span class="g-op">≤</span>
+                <input type="number" step="0.000001" min="0" max="100" id="gValdoTierThresh" value="0.05">
+                <span class="g-op">×</span>
+                <input type="number" step="0.001" min="0" max="10000" id="gValdoTierMult" value="1">
+              </div>
+              <div class="chip-row" id="gValdoTierChips"></div>
+              <div class="tier-preview" id="gValdoTierPreview"></div>
+            </div>
+            <div class="field gamba-valdo-map-block">
+              <label id="lblGValdoMapRules"></label>
+              <div class="gamba-valdo-map-grid">
+                <div class="field">
+                  <label id="lblGValdoModsMin" for="gValdoModsMin"></label>
+                  <input type="number" step="1" min="1" max="12" id="gValdoModsMin" value="4">
+                </div>
+                <div class="field">
+                  <label id="lblGValdoModsMax" for="gValdoModsMax"></label>
+                  <input type="number" step="1" min="1" max="12" id="gValdoModsMax" value="7">
+                </div>
+                <div class="field">
+                  <label id="lblGValdoVoidPct" for="gValdoVoidPct"></label>
+                  <input type="number" step="0.5" min="0" max="100" id="gValdoVoidPct" value="25">
+                </div>
+                <div class="field">
+                  <label id="lblGValdoFoil" for="gValdoFoil"></label>
+                  <select id="gValdoFoil">
+                    <option value="0" id="optGValdoFoil0"></option>
+                    <option value="7" id="optGValdoFoil7"></option>
+                    <option value="8" id="optGValdoFoil8"></option>
+                    <option value="9" id="optGValdoFoil9"></option>
+                    <option value="10" id="optGValdoFoil10"></option>
+                    <option value="11" id="optGValdoFoil11"></option>
+                    <option value="12" id="optGValdoFoil12"></option>
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="gamba-card-head">
+            <h3 id="lblGValdoSimTitle" class="gamba-card-title"></h3>
+            <button type="button" class="btn gamba-sim-run" id="btnGValdoSimRun"></button>
+          </div>
+          <div class="field gamba-sim-target">
+            <label id="lblGValdoSimTarget"></label>
+            <input type="text" id="gValdoSimTarget" list="gValdoTargetDatalist" placeholder="">
+            <datalist id="gValdoTargetDatalist"></datalist>
+          </div>
+          <div id="gValdoSimOut" class="gamba-sim-out"></div>
+        </div>
+      </div>
+
+      <details class="card gamba-valdo-mods-card" id="gValdoModsDetails">
+        <summary class="gamba-valdo-mods-summary">
+          <div>
+            <span id="lblGValdoModsTitle" class="gamba-card-title"></span>
+            <span id="hlpGValdoMods" class="gamba-card-sub"></span>
+          </div>
+          <span id="gValdoModsCountInfo" class="gamba-count-info"></span>
+        </summary>
+        <div class="gamba-valdo-mods-body">
+          <div class="gamba-list-toolbar">
+            <input id="gValdoModsSearch" class="search-box gamba-search-input" type="text" placeholder="">
+            <select id="gValdoModsSort">
+              <option value="alpha" class="g-opt-alpha"></option>
+              <option value="modified" class="g-opt-mod"></option>
+            </select>
+            <label class="chk-label">
+              <input type="checkbox" id="gValdoModsOnlyMod">
+              <span class="g-lbl-onlymod"></span>
+            </label>
+          </div>
+          <div id="gValdoModsList" class="gamba-table-wrap"></div>
+        </div>
+      </details>
+
+      <div class="card">
+        <div class="gamba-card-head">
+          <div>
+            <h3 id="lblGValdoListTitle" class="gamba-card-title"></h3>
+            <div id="hlpGValdoList" class="gamba-card-sub"></div>
+          </div>
+          <span id="gValdoCountInfo" class="gamba-count-info"></span>
+        </div>
+        <div class="gamba-list-toolbar">
+          <input id="gValdoSearch" class="search-box gamba-search-input" type="text" placeholder="">
+          <select id="gValdoSort">
+            <option value="rare" class="g-opt-rare"></option>
+            <option value="common" class="g-opt-common"></option>
+            <option value="alpha" class="g-opt-alpha"></option>
+            <option value="modified" class="g-opt-mod"></option>
+          </select>
+          <label class="chk-label">
+            <input type="checkbox" id="gValdoOnlyMod">
+            <span class="g-lbl-onlymod"></span>
+          </label>
+        </div>
+        <div id="gValdoList" class="gamba-table-wrap"></div>
+      </div>
+    </div>
+
+    <!-- SUB 6: FAUSTUS CURRENCY EXCHANGE (SSF ALLOWLIST) -->
     <div id="gambaSubFaustus" class="bs-page hidden">
       <div class="card" id="faustusSettingsCard">
         <div class="faustus-head">

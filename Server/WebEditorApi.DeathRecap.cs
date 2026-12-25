@@ -5,7 +5,7 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandleDeathRecapApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleDeathRecapApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/death-recap/config")
         {
@@ -121,7 +121,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    object BuildPortalDeathsPayload(HttpListenerContext ctx)
+    object BuildPortalDeathsPayload(StudioHttpContext ctx)
     {
         var cfg = _state.Current.EffectiveDeathRecap;
         long curVersion = _deathRecap?.Version ?? 1;

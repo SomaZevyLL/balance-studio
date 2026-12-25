@@ -10,7 +10,7 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
     readonly Action<string> _log;
     readonly object _syncLock = new();
 
-    // SettlersBossCallbacks reflection + delegate rollback
+    // SettlersBossCallbacks reflection + delegate rollback (hot-reload aware)
     Type? _settlersCallbacksType;
     PropertyInfo? _oreProp;
     PropertyInfo? _bossRewardProp;
@@ -20,7 +20,7 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
     Func<double>? _installedBossRewardWrapper;
     bool _settlersApplied;
 
-    (double Tribute, double Wild, double Vivid, double Primal) _activePlayerBonuses;
+    (double Wild, double Vivid, double Primal) _activePlayerBonuses;
     int _disposed;
 
     public LeagueMechanicsEngine(BalanceStudioState state, SystemSettingsCoordinator settingsCoordinator, Action<string> log)
@@ -32,7 +32,9 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
 
     public void Register(string ownerId)
     {
+        GameHooks.MapAtlas.Add(ownerId, OnMapAtlas);
         GameHooks.AreaStatsComposed.Add(ownerId, OnAreaStats);
+        InstanceEvents.AreaDisplayStats.Add(ownerId, OnAreaDisplayStats);
         GameEvents.Stats.Add(ownerId, OnPlayerStats);
         GameEvents.ShrineBuffGranted.Add(ownerId, OnShrineGranted);
         GameEvents.AreaTick.Add(ownerId, WatchSulphite);
@@ -57,14 +59,154 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
     static bool Eligible(Player player) =>
         Eligible(Game.MapRunOf(player), player.Layout.Hash, Game.MapDevices);
 
+    internal static bool IsDeepwaterArea(AreaStatsRequest request)
+    {
+        if (request.Map is { } map && request.Area == map.Area.Hash16
+            && map.Area.Id is "DeepwaterEncounter" or "DeepwaterEncounterVoyage")
+            return true;
+        return AreaTransitionCatalog.IdOf(request.Area) is "DeepwaterEncounter" or "DeepwaterEncounterVoyage";
+    }
+
+    internal static bool IsDeepwaterStat(uint id) =>
+        id == Stat.MapDeepwaterPlayersGainAdrenalineForXMsOnFinalLanternPlacement;
+
+    /// <summary>
+    /// Stats that MUST enter the composed Atlas dictionary before ComposeMapAreaStats / ComposeMapDisplayStats
+    /// and before module-rank AreaStatsComposed subscribers (e.g. BetrayalModule.PlanTerrain):
+    /// - MapModEffectPlusPctForNonUniqueMaps (read by AtlasStats.ModEffect)
+    /// - MapItemDropQuantityPlusPct / Rarity / PackSize (folded by Meticulous Appraiser and shown in Tab overlay)
+    /// - MapMasterMissionJunPctChance + global league chances (read by BetrayalModule.PlanTerrain before ModRank)
+    /// - AtlasKeystoneExtremeArchaeology (folded into +200% radius / +100% placement range by MapAreaStats)
+    /// </summary>
+    internal static bool IsEarlyAtlasStat(uint id) => id is
+        Stat.MapModEffectPlusPctForNonUniqueMaps
+        or Stat.MapItemDropQuantityPlusPct
+        or Stat.MapItemDropRarityPlusPct
+        or Stat.MapPackSizePlusPct
+        or Stat.MapMasterMissionJunPctChance
+        or Stat.MapLeagueContentAdditionalChancePct
+        or Stat.MapLeagueBaseChancePlusPctFinal
+        or Stat.MapPrimaryLeagueContentAdditionalChancePct
+        or Stat.AtlasKeystoneExtremeArchaeology;
+
+    void OnMapAtlas(string? league, MapDevice.Run map, IReadOnlyList<AtlasPassives.Node> nodes, Dictionary<uint, int> atlas)
+        => ApplyEarlyAtlas(_state.Current.Leagues, map, atlas, Game.MapDevices);
+
+    internal static void ApplyEarlyAtlas(LeagueMechanicsConfig cfg, MapDevice.Run map, Dictionary<uint, int> atlas, MapDevice devices)
+    {
+        if (!cfg.AnyActive || !map.Atlas || !Eligible(map, map.Area.Hash16, devices)) return;
+        ApplyEarlyAtlasStats(cfg, atlas);
+    }
+
+    internal static void ApplyEarlyAtlasStats(LeagueMechanicsConfig cfg, Dictionary<uint, int> target)
+    {
+        if (!cfg.AnyActive) return;
+        void Add(uint id, int delta)
+        {
+            if (delta != 0)
+                target[id] = (int)Math.Clamp((long)target.GetValueOrDefault(id) + delta, int.MinValue, int.MaxValue);
+        }
+        if (cfg.Values is { Count: > 0 })
+        {
+            foreach (var (key, val) in cfg.Values)
+            {
+                if (!LeagueStatCatalog.ByKey.TryGetValue(key, out var desc)) continue;
+                if (desc.Mechanism != LeagueParamMechanism.MapStat || desc.StatId == 0) continue;
+                if (!IsEarlyAtlasStat(desc.StatId) || LeagueStatCatalog.IsDefault(desc, val)) continue;
+                int delta = desc.ControlType == "toggle"
+                    ? (val >= 0.5 ? 1 : 0)
+                    : (int)Math.Round(val, MidpointRounding.AwayFromZero);
+                Add(desc.StatId, delta);
+            }
+        }
+        if (cfg.CustomMapStats is { Count: > 0 })
+        {
+            foreach (var entry in cfg.CustomMapStats)
+                if (entry.StatId != 0 && IsEarlyAtlasStat(entry.StatId))
+                    Add(entry.StatId, entry.Value);
+        }
+    }
+
     void OnAreaStats(AreaStatsRequest request, Dictionary<uint, int> stats)
         => ApplyArea(_state.Current.Leagues, request, stats, Game.MapDevices);
 
     internal static void ApplyArea(LeagueMechanicsConfig cfg, AreaStatsRequest request, Dictionary<uint, int> stats, MapDevice devices)
     {
-        if (!cfg.AnyActive || request.Map is not { } map || (!map.Atlas && !cfg.ApplyToNonAtlasMaps)
+        if (!cfg.AnyActive) return;
+        if (IsDeepwaterArea(request))
+        {
+            ApplyDeepwaterStats(cfg, stats);
+            return;
+        }
+        if (request.Map is not { } map || (!map.Atlas && !cfg.ApplyToNonAtlasMaps)
             || !Eligible(map, request.Area, devices)) return;
-        ApplyMapStats(cfg, stats, request);
+        ApplyMapStats(cfg, stats, request, skipEarlyAtlas: map.Atlas);
+    }
+
+    internal static void ApplyDeepwaterStats(LeagueMechanicsConfig cfg, Dictionary<uint, int> target)
+    {
+        if (!cfg.AnyActive) return;
+        double seconds = cfg.GetValue("dw_final_lantern_adrenaline", 0);
+        if (seconds > 0)
+        {
+            int ms = (int)Math.Clamp(Math.Round(seconds * 1000.0, MidpointRounding.AwayFromZero), 1000, 60_000);
+            target[Stat.MapDeepwaterPlayersGainAdrenalineForXMsOnFinalLanternPlacement] = ms;
+        }
+        if (cfg.CustomMapStats is { Count: > 0 })
+        {
+            foreach (var entry in cfg.CustomMapStats)
+            {
+                if (entry.StatId != 0 && IsDeepwaterStat(entry.StatId) && entry.Value != 0)
+                    target[entry.StatId] = (int)Math.Clamp((long)target.GetValueOrDefault(entry.StatId) + entry.Value, int.MinValue, int.MaxValue);
+            }
+        }
+    }
+
+    IReadOnlyDictionary<uint, int>? OnAreaDisplayStats(AreaStatsRequest request)
+        => BuildDisplayStats(_state.Current.Leagues, request, Game.MapDevices);
+
+    internal static IReadOnlyDictionary<uint, int>? BuildDisplayStats(
+        LeagueMechanicsConfig cfg, AreaStatsRequest request, MapDevice devices)
+    {
+        if (!cfg.AnyActive || request.Map is not { } map
+            || (!map.Atlas && !cfg.ApplyToNonAtlasMaps)
+            || !Eligible(map, request.Area, devices)) return null;
+
+        var display = new Dictionary<uint, int>();
+        void Add(uint id, int delta)
+        {
+            if (delta != 0)
+                display[id] = (int)Math.Clamp((long)display.GetValueOrDefault(id) + delta, int.MinValue, int.MaxValue);
+        }
+
+        // On Atlas maps, Game.MapAreaDisplayStats already invokes GameHooks.MapAtlas, so
+        // atlas_mod_effect, atlas_iiq, atlas_iir, and atlas_pack_size are already present and
+        // folded (incl. Meticulous Appraiser). Add display-visible stats that MapAreaDisplayStats
+        // does not copy from atlas, plus IIQ/IIR/PackSize on non-Atlas maps.
+        bool Include(uint id) =>
+            id is Stat.MapSpawnTwoBosses or Stat.MapBeyondRules
+            || (!map.Atlas && id is Stat.MapItemDropQuantityPlusPct
+                or Stat.MapItemDropRarityPlusPct or Stat.MapPackSizePlusPct);
+
+        if (cfg.Values is { Count: > 0 })
+        {
+            foreach (var (key, val) in cfg.Values)
+            {
+                if (!LeagueStatCatalog.ByKey.TryGetValue(key, out var desc)) continue;
+                if (desc.Mechanism != LeagueParamMechanism.MapStat || desc.StatId == 0) continue;
+                if (!Include(desc.StatId) || LeagueStatCatalog.IsDefault(desc, val)) continue;
+                int delta = desc.ControlType == "toggle"
+                    ? (val >= 0.5 ? 1 : 0)
+                    : (int)Math.Round(val, MidpointRounding.AwayFromZero);
+                Add(desc.StatId, delta);
+            }
+        }
+        if (cfg.CustomMapStats is { Count: > 0 })
+        {
+            foreach (var entry in cfg.CustomMapStats)
+                if (entry.StatId != 0 && Include(entry.StatId)) Add(entry.StatId, entry.Value);
+        }
+        return display.Count > 0 ? display : null;
     }
 
     // These are encounter counts, unlike rewards or monsters inside an existing encounter.
@@ -143,7 +285,8 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
         if (id == Stat.MapNumExtraAbysses)
         {
             if (HasBase(stats, id) || S(Stat.MapSpawnAbysses) > 0) return true;
-            var abyss = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.GetName().Name == "abyss");
+            // Pick the newest loaded assembly on hot-reload instead of an unloading ALC.
+            var abyss = AppDomain.CurrentDomain.GetAssemblies().LastOrDefault(a => a.GetName().Name == "abyss");
             return abyss?.GetType("GameServer.Modules.Abyss.AbyssEncounter")?.GetMethod("Rolled")?
                 .Invoke(null, [stats, area.Id, new LastPercentile(), null, hard]) is true;
         }
@@ -188,11 +331,13 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
         }
     }
 
-    internal static void ApplyMapStats(LeagueMechanicsConfig cfg, Dictionary<uint, int> target, AreaStatsRequest? request = null)
+    internal static void ApplyMapStats(LeagueMechanicsConfig cfg, Dictionary<uint, int> target,
+        AreaStatsRequest? request = null, bool skipEarlyAtlas = false)
     {
         if (!cfg.AnyActive) return;
         // Resolve all chance/force modifiers first, regardless of JSON property order.
         List<(uint Id, int Delta)>? counts = null;
+        bool hadExtremeBefore = target.GetValueOrDefault(Stat.AtlasKeystoneExtremeArchaeology) > 0;
         void Add(uint id, int delta) =>
             target[id] = (int)Math.Clamp((long)target.GetValueOrDefault(id) + delta, int.MinValue, int.MaxValue);
         void Queue(uint id, int delta)
@@ -206,24 +351,36 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
             foreach (var (key, val) in cfg.Values)
             {
                 if (!LeagueStatCatalog.ByKey.TryGetValue(key, out var desc)) continue;
-                // The Ritual module awards from state.TributePct. PlayerStats alone
-                // displays the bonus, but never enters that calculation.
-                bool tribute = desc.StatId == Stat.RitualTributePlusPct;
-                if ((!tribute && desc.Mechanism != LeagueParamMechanism.MapStat) || desc.StatId == 0) continue;
-                uint id = tribute ? Stat.MapRitualTributePlusPct : desc.StatId;
+                if (desc.Mechanism != LeagueParamMechanism.MapStat || desc.StatId == 0) continue;
+                if (IsDeepwaterStat(desc.StatId)) continue;
+                if (skipEarlyAtlas && IsEarlyAtlasStat(desc.StatId)) continue;
                 if (LeagueStatCatalog.IsDefault(desc, val)) continue;
                 int delta = desc.ControlType == "toggle"
                     ? (val >= 0.5 ? 1 : 0)
                     : (int)Math.Round(val, MidpointRounding.AwayFromZero);
-                Queue(id, delta);
+                Queue(desc.StatId, delta);
             }
         }
 
         if (cfg.CustomMapStats is { Count: > 0 })
         {
             foreach (var entry in cfg.CustomMapStats)
-                if (entry.StatId != 0) Queue(entry.StatId, entry.Value);
+            {
+                if (entry.StatId == 0 || IsDeepwaterStat(entry.StatId)) continue;
+                if (skipEarlyAtlas && IsEarlyAtlasStat(entry.StatId)) continue;
+                Queue(entry.StatId, entry.Value);
+            }
         }
+
+        // On non-Atlas maps (or direct unit calls without MapAreaStats), AtlasKeystoneExtremeArchaeology
+        // was not folded by MapAreaStats.cs:410-414. Mirror its exact +200% radius / +100% placement range
+        // so both the client preview and ExpeditionEncounter.MakePlan (which unfolds -200 / -100) agree.
+        if (!skipEarlyAtlas && !hadExtremeBefore && target.GetValueOrDefault(Stat.AtlasKeystoneExtremeArchaeology) > 0)
+        {
+            Add(Stat.MapExpeditionExplosionRadiusPlusPct, 200);
+            Add(Stat.MapExpeditionMaximumPlacementDistancePlusPct, 100);
+        }
+
         if (counts is null) return;
         object? info = null;
         foreach (var (id, delta) in counts)
@@ -240,8 +397,7 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
             SyncSystemSettingsLocked(cfg);
             SyncSettlersCallbacksLocked(cfg);
             var bonuses = cfg.Enabled
-                ? (cfg.GetValue("ritual_tribute_player", 0), cfg.GetValue("wildwood_wild", 0),
-                    cfg.GetValue("wildwood_vivid", 0), cfg.GetValue("wildwood_primal", 0))
+                ? (cfg.GetValue("wildwood_wild", 0), cfg.GetValue("wildwood_vivid", 0), cfg.GetValue("wildwood_primal", 0))
                 : default;
             if (bonuses != _activePlayerBonuses)
             {
@@ -290,30 +446,42 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
             _settingsCoordinator.SetLayer("leagues", overrides, multipliers);
     }
 
+    static Type? FindLatestSettlersCallbacksType()
+    {
+        foreach (var asm in AppDomain.CurrentDomain.GetAssemblies().Reverse())
+        {
+            var t = asm.GetType("GameServer.Modules.Settlers.Bosses.SettlersBossCallbacks", throwOnError: false);
+            if (t is not null) return t;
+        }
+        return null;
+    }
+
     bool EnsureSettlersCallbacksResolved()
     {
-        if (_settlersCallbacksType is not null)
-            return _oreProp is not null || _bossRewardProp is not null;
-
         try
         {
-            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies().Reverse())
+            // Re-resolve against the latest loaded assembly so hot-reloading the settlers module
+            // cleanly rebinds instead of keeping a stale Type from an unloaded AssemblyLoadContext.
+            var latest = FindLatestSettlersCallbacksType();
+            if (latest is null) return false;
+            if (!ReferenceEquals(latest, _settlersCallbacksType))
             {
-                var t = asm.GetType("GameServer.Modules.Settlers.Bosses.SettlersBossCallbacks", throwOnError: false);
-                if (t is not null)
-                {
-                    _settlersCallbacksType = t;
-                    _oreProp = t.GetProperty("GetOreFoundMultiplier", BindingFlags.Public | BindingFlags.Static);
-                    _bossRewardProp = t.GetProperty("GetBossRewardMultiplier", BindingFlags.Public | BindingFlags.Static);
-                    return _oreProp is not null || _bossRewardProp is not null;
-                }
+                _settlersCallbacksType = latest;
+                _oreProp = latest.GetProperty("GetOreFoundMultiplier", BindingFlags.Public | BindingFlags.Static);
+                _bossRewardProp = latest.GetProperty("GetBossRewardMultiplier", BindingFlags.Public | BindingFlags.Static);
+                _origOreCallback = null;
+                _origBossRewardCallback = null;
+                _installedOreWrapper = null;
+                _installedBossRewardWrapper = null;
+                _settlersApplied = false;
             }
+            return _oreProp is not null || _bossRewardProp is not null;
         }
         catch (Exception ex)
         {
             _log($"[leagues] SettlersBossCallbacks lookup failed: {ex.Message}");
+            return false;
         }
-        return false;
     }
 
     void SyncSettlersCallbacksLocked(LeagueMechanicsConfig cfg)

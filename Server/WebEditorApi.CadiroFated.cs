@@ -98,7 +98,7 @@ public sealed partial class WebEditorServer
         };
     }
 
-    async Task<bool> TryHandleCadiroFatedApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleCadiroFatedApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/restored/cadiro-fated/config")
         {

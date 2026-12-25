@@ -4,7 +4,7 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
-    async Task<bool> TryHandleIdolsApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleIdolsApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/idols/catalog")
         {

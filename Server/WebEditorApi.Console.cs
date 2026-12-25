@@ -8,7 +8,7 @@ public sealed partial class WebEditorServer
     /// Admin-only chat-command console API. Registered ONLY on the primary admin listener (behind CheckAuthorization),
     /// never on the Guest Portal listener.
     /// </summary>
-    async Task<bool> TryHandleConsoleApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleConsoleApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (!path.StartsWith("/api/console/", StringComparison.Ordinal)) return false;
 

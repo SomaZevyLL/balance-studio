@@ -9,7 +9,7 @@ public sealed partial class WebEditorServer
     /// Registered ONLY on the primary admin listener (port 7075, behind CheckAuthorization).
     /// NEVER exposed on the isolated read-only Guest Portal listener (port 7076).
     /// </summary>
-    async Task<bool> TryHandleStashAdminApiAsync(HttpListenerContext ctx, string method, string path)
+    async Task<bool> TryHandleStashAdminApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/access/stash/meta")
         {
