@@ -457,7 +457,26 @@ public sealed class GemCatalogBridge
         }
         if (ov is not null && !ov.IsEmpty)
         {
-            GemBalanceHooks.ApplyToEffectStats(desc, level, ov, dict);
+            Dictionary<uint, int>? stockBase = null;
+            if (ov.StatOverrides is { Count: > 0 })
+            {
+                if (quality == 0)
+                {
+                    stockBase = new Dictionary<uint, int>(dict);
+                }
+                else
+                {
+                    var zeroRaw = GemBalanceHooks.RunWithoutOverrides(() => Program.Skills.EffectStats(desc.EffectRow, level, 0));
+                    stockBase = new Dictionary<uint, int>(zeroRaw.Count + 4);
+                    foreach (var (k, v) in zeroRaw) stockBase[k] = v;
+                    if (_secondaryByPrimaryRow.TryGetValue(desc.EffectRow, out int secRow0))
+                    {
+                        var secZero = GemBalanceHooks.RunWithoutOverrides(() => Program.Skills.EffectStats(secRow0, level, 0));
+                        foreach (var (k, v) in secZero) stockBase.TryAdd(k, v);
+                    }
+                }
+            }
+            GemBalanceHooks.ApplyToEffectStats(desc, level, ov, dict, desc.EffectRow, stockBase);
             if (!desc.IsSupport) GemBalanceHooks.ApplyActiveQuality(desc.EffectRow, level, quality, ov, dict);
             int effectiveQuality = desc.IsSupport ? quality : Math.Clamp(quality + ov.BonusQuality, 0, 200);
             if (effectiveQuality > 0 && GemBalanceHooks.HasQualityChanges(ov))

@@ -752,12 +752,12 @@ async function main() {
     };
     const setVal = (selector, value, eventName = 'input') => js(`(() => { const n = document.querySelector(${JSON.stringify(selector)}); if (!n) throw Error('Missing: ' + ${JSON.stringify(selector)}); n.value = ${JSON.stringify(value)}; n.dispatchEvent(new Event(${JSON.stringify(eventName)}, { bubbles: true })); })()`);
 
-    async function reload() {
+    async function reload(ignoreCache = false) {
       // Page.reload acknowledges the command before the new document exists.
       const loaded = new Promise(resolve => { pageLoaded = resolve; });
       let timer;
       try {
-        await send('Page.reload', { ignoreCache: false });
+        await send('Page.reload', { ignoreCache });
         await Promise.race([loaded, new Promise((_, reject) => {
           timer = setTimeout(() => reject(Error('Missing load event after reload')), 15000);
         })]);
@@ -1555,7 +1555,7 @@ async function main() {
         await click('#btnSaveAntiClutter');
         await click('#btnSaveSmartId');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'All 4 Loot toggles saved via section buttons');
-        await send('Page.reload', { ignoreCache: true });
+        await reload(true);
         await until(`typeof lootLoaded !== 'undefined' && lootLoaded && !document.querySelector('#panelLoot').classList.contains('hidden')`, 'Loot panel reloaded after Ctrl+F5');
         const persistedAfterReload = await js(`(${JSON.stringify(lootToggleIds)}).map(sel => [sel, document.querySelector(sel)?.checked])`);
         assert(persistedAfterReload.every(([, v]) => v === true),
@@ -1712,7 +1712,7 @@ async function main() {
         assert(savedPosts.some(x => x.path === '/api/crafting/save' && x.body.vaal?.enabled === true), 'POST /api/crafting/save must be sent');
 
         await click('#tabBtnGamba');
-        await until(`!document.querySelector('#panelGamba').classList.contains('hidden') && gambaLoaded`, 'gamba loaded');
+        await until(`!document.querySelector('#panelGamba').classList.contains('hidden') && gambaLoaded && !!document.querySelector('#gChanceList tr[data-gkey="UniqueItem1"] [data-ginput]')`, 'gamba loaded');
         await setVal('#gChanceBasePct', '0.8', 'input');
         await setVal('#gChanceList tr[data-gkey="UniqueItem1"] [data-ginput]', '4', 'input');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'gamba shows unsaved bar');

@@ -226,7 +226,9 @@ public sealed class RevisionHistoryService
         }
         if (snap.HasAnyLeaguesOverrides)
         {
-            int leagueItems = snap.Leagues.Values.Count + snap.Leagues.CustomMapStats.Count;
+            int leagueItems = snap.Leagues.Values.Count
+                + snap.Leagues.CustomMapStats.Count
+                + (snap.Leagues.Wombgifts?.ActiveChangeCount ?? 0);
             total += leagueItems > 0 ? leagueItems : 1;
         }
         if (snap.HasAnyDifficultyOverrides) total++;

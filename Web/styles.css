@@ -6719,6 +6719,126 @@ body[data-density="compact"] .lg-param { padding: 6px 9px; }
   display: inline-flex !important;
   visibility: hidden;
 }
+#panelLeagues .lg-womb-box {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-0);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#panelLeagues .lg-womb-box.is-changed {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+#panelLeagues .lg-womb-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#panelLeagues .lg-womb-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+#panelLeagues .lg-womb-reset[hidden] {
+  display: none;
+}
+#panelLeagues .lg-womb-tbl {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+#panelLeagues .lg-womb-tbl th {
+  text-align: left;
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+}
+#panelLeagues .lg-womb-tbl th.num {
+  text-align: right;
+}
+#panelLeagues .lg-womb-tbl td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+#panelLeagues .lg-womb-tbl tbody tr:last-child td {
+  border-bottom: 0;
+}
+#panelLeagues .lg-womb-row.is-changed .lg-womb-name {
+  color: var(--accent);
+}
+#panelLeagues .lg-womb-row.is-off .lg-womb-name,
+#panelLeagues .lg-womb-row.is-off .lg-womb-share {
+  color: var(--text-dim);
+}
+#panelLeagues .lg-womb-name {
+  font-weight: 500;
+  white-space: nowrap;
+}
+#panelLeagues .lg-womb-lvl {
+  font-size: 10.5px;
+  color: var(--text-dim);
+  margin-left: 4px;
+}
+#panelLeagues .lg-womb-base,
+#panelLeagues .lg-womb-share {
+  text-align: right;
+  color: var(--muted);
+  white-space: nowrap;
+}
+#panelLeagues .lg-womb-cell {
+  text-align: right;
+  width: 78px;
+}
+#panelLeagues .lg-womb-num {
+  width: 64px;
+  text-align: right;
+  font-size: 12px;
+}
+#panelLeagues .lg-womb-mult-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+#panelLeagues .lg-womb-x {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+#panelLeagues .lg-womb-warn {
+  font-size: 11.5px;
+  color: var(--danger-hi);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--r-sm);
+  padding: 6px 8px;
+}
+#panelLeagues .lg-womb-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+#panelLeagues .lg-womb-ignore {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+body[data-density="compact"] #panelLeagues .lg-womb-box {
+  padding: 7px 10px 8px;
+  gap: 5px;
+}
+body[data-density="compact"] #panelLeagues .lg-womb-tbl td,
+body[data-density="compact"] #panelLeagues .lg-womb-tbl th {
+  padding: 3px 5px;
+}
 #panelLeagues .lg-endgame-note {
   border-color: var(--border-hi);
 }
@@ -8485,8 +8605,11 @@ html[data-density="compact"] #bsClientTooltipNotice.bs-client-notice:not(.is-col
   padding: 10px 14px;
   border-top: 0;
 }
-#groupLoot .loot-chests-grid .loot-param-row:not(:first-child) {
+#groupLoot .loot-chests-grid .loot-param-row:not(:nth-child(3n+1)) {
   border-left: 1px solid var(--border);
+}
+#groupLoot .loot-chests-grid .loot-param-row:nth-child(n+4) {
+  border-top: 1px solid var(--border);
 }
 #groupLoot .loot-chests-grid .loot-param-ctrl-slider {
   grid-template-columns: minmax(72px, 1fr) 70px 54px 28px;
@@ -8498,6 +8621,9 @@ html[data-density="compact"] #bsClientTooltipNotice.bs-client-notice:not(.is-col
   #groupLoot .loot-chests-grid .loot-param-row:not(:first-child) {
     border-left: 0;
     border-top: 1px solid var(--border);
+  }
+  #groupLoot .loot-chests-grid .loot-param-row:not(:nth-child(3n+1)) {
+    border-left: 0;
   }
 }
 #groupLoot .loot-danger-title {
@@ -12015,4 +12141,226 @@ body.bs-compact #panelDifficulty .dc-lg-card,
 body.bs-compact #panelDifficulty .dc-boss-card {
   padding: 9px 11px;
   gap: 8px;
+}
+
+/* === QUICK START / GUIDE MODAL (TOKEN-ONLY) === */
+.bs-guide-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.bs-guide-q {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-hi);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.bs-guide-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+#bsFirstVisitBanner.bs-first-visit {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  margin-bottom: 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--accent-border);
+  border-left: 3px solid var(--accent);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+#bsFirstVisitBanner .bs-first-visit-q {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-hi);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+#bsFirstVisitBanner .bs-first-visit-text {
+  flex: 1;
+  min-width: 0;
+}
+#bsFirstVisitBanner .bs-first-visit-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+html[data-density="compact"] #bsFirstVisitBanner.bs-first-visit {
+  padding: 5px 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+}
+dialog#guideModal.bs-guide-dialog {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  max-width: min(860px, calc(100vw - 32px));
+  width: 100%;
+  margin: auto;
+  overflow: visible;
+}
+dialog#guideModal.bs-guide-dialog::backdrop {
+  background: var(--surface-backdrop);
+  backdrop-filter: blur(2px);
+}
+#guideModal .bs-guide-panel {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 48px);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-hi);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+}
+#guideModal .bs-guide-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+#guideModal .bs-guide-head h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--accent-hi);
+  text-wrap: balance;
+}
+#guideModal .bs-guide-sub {
+  margin-top: 3px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+#guideModal .bs-guide-body {
+  padding: 14px 18px;
+  overflow-y: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#guideModal .bs-guide-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+#guideModal .bs-guide-card {
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--surface-0);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#guideModal .bs-guide-card[data-tone="ok"] {
+  border-left: 3px solid var(--ok);
+}
+#guideModal .bs-guide-card[data-tone="accent"] {
+  border-left: 3px solid var(--accent);
+}
+#guideModal .bs-guide-card[data-tone="info"] {
+  border-left: 3px solid var(--info);
+}
+#guideModal .bs-guide-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#guideModal .bs-guide-card-head h4 {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text);
+}
+#guideModal .bs-guide-num {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  color: var(--accent-hi);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+#guideModal .bs-guide-card p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+#guideModal .bs-guide-map {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+#guideModal .bs-guide-map-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#guideModal .bs-guide-map-lbl {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+#guideModal .bs-guide-map-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+#guideModal .bs-guide-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+@media (max-width: 780px) {
+  #guideModal .bs-guide-grid,
+  #guideModal .bs-guide-map {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #bsFirstVisitBanner.bs-first-visit {
+    flex-wrap: wrap;
+  }
 }

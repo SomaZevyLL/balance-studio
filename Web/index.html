@@ -49,6 +49,11 @@
     </div>
     <button class="btn" id="btnCopyPatchHdr"></button>
     <button class="btn" id="btnLeagueProfiles"></button>
+    <button type="button" class="btn bs-guide-btn" id="btnQuickGuide" aria-haspopup="dialog">
+      <span class="bs-guide-q" aria-hidden="true">?</span>
+      <span id="btnQuickGuideLabel"></span>
+      <span class="bs-guide-dot hidden" id="guideUnseenDot" aria-hidden="true"></span>
+    </button>
     <button class="btn danger hidden" id="btnLogoutHdr"></button>
     <button class="lang-btn" id="langBtn">RU / EN</button>
   </div>
@@ -61,7 +66,32 @@
   <div class="jump-foot"><span id="jumpKeys"></span><output id="jumpHealth"></output></div>
 </dialog>
 
+<dialog id="guideModal" class="bs-guide-dialog hidden" aria-labelledby="guideModalTitle">
+  <div class="bs-guide-panel">
+    <div class="bs-guide-head">
+      <div>
+        <h3 id="guideModalTitle"></h3>
+        <div id="guideModalSub" class="bs-guide-sub"></div>
+      </div>
+      <button type="button" class="btn btn-sm" id="btnCloseGuideModalX" aria-label="Close">×</button>
+    </div>
+    <div id="guideModalBody" class="bs-guide-body"></div>
+    <div class="bs-guide-foot">
+      <button type="button" class="btn" id="btnGuideOpenSearch"></button>
+      <button type="button" class="btn primary" id="btnCloseGuideModal"></button>
+    </div>
+  </div>
+</dialog>
+
 <main>
+  <div id="bsFirstVisitBanner" class="bs-first-visit hidden" role="region" aria-label="Quick Start">
+    <span class="bs-first-visit-q" aria-hidden="true">?</span>
+    <span id="bsFirstVisitText" class="bs-first-visit-text"></span>
+    <div class="bs-first-visit-actions">
+      <button type="button" id="btnFirstVisitOpenGuide" class="btn btn-sm primary"></button>
+      <button type="button" id="btnFirstVisitDismiss" class="btn btn-sm"></button>
+    </div>
+  </div>
   <div id="bsClientTooltipNotice" class="bs-client-notice hidden" role="note">
     <span class="bs-client-notice-ico" aria-hidden="true">i</span>
     <span id="bsClientTooltipNoticeText" class="bs-client-notice-text"></span>
@@ -5201,6 +5231,7 @@
 <script src="/js/trees-canvas.js"></script>
 <script src="/js/filter.js"></script>
 <script src="/js/app.js"></script>
+<script src="/js/guide.js"></script>
 <script src="/js/tab-trees.js"></script>
 <script src="/js/quick-search.js"></script>
 <script src="/js/navigation.js"></script>

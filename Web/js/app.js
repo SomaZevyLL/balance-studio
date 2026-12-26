@@ -224,11 +224,14 @@ const I18N = {
     lDangerEmpty: 'Активные опасные свойства не добавлены',
     lDangerMultLbl: 'IIQ/IIR ×',
     lDangerMultTip: 'Множитель IIQ и IIR при убийстве монстра с этим свойством',
-    lChestsTitle: 'Сундуки, ларцы и сосуды Ваал',
-    lChestsHlp: '1.0 = стандарт. Выше 1.0 добавляет шанс дополнительного лута при открытии; ниже 1.0 уменьшает количество предметов.',
-    lChestQty: 'Обычные сундуки', lChestQtyHlp: 'Сундуки на локациях и картах',
-    lStrongboxQty: 'Ларцы', lStrongboxQtyHlp: 'Обычные и осквернённые ларцы',
+    lChestsTitle: 'Сундуки, Strongboxes и сундуки лиг',
+    lChestsHlp: '1.0 = стандарт. Выше 1.0 добавляет шанс дополнительного лута при открытии; ниже 1.0 уменьшает количество предметов. Smuggler’s Cache и сундуки лиг настраиваются отдельно от обычных сундуков.',
+    lChestQty: 'Обычные сундуки', lChestQtyHlp: 'Обычные сундуки, бочки и ящики на локациях и картах',
+    lStrongboxQty: 'Strongboxes (ларцы)', lStrongboxQtyHlp: 'Обычные и осквернённые Strongboxes',
     lVaalQty: 'Сосуды Ваал', lVaalQtyHlp: 'Финальные сундуки в побочных зонах Ваал',
+    lSmugglersCacheQty: 'Smuggler’s Cache (Heist)', lSmugglersCacheQtyHlp: 'Изолировано от обычных сундуков: контракты, чертежи и маркеры Heist',
+    lHeistChestQty: 'Сундуки Heist', lHeistChestQtyHlp: 'Наградные сундуки внутри контрактов и чертежей Heist',
+    lLeagueChestQty: 'Сундуки лиг', lLeagueChestQtyHlp: 'Blight, Expedition, Betrayal, Incursion, Delve, Legion и Labyrinth',
     lCatGlobalTitle: 'Глобальные множители добычи',
     lCatGlobalHlp: 'Общие множители для убийств монстров перемножаются с множителями профилей.',
     lCatKindsTitle: 'Соотношение весов пула',
@@ -627,11 +630,14 @@ const I18N = {
     lDangerEmpty: 'No dangerous mod overrides added yet',
     lDangerMultLbl: 'IIQ/IIR ×',
     lDangerMultTip: 'IIQ and IIR multiplier when killing a monster with this mod',
-    lChestsTitle: 'Chests, Strongboxes & Vaal Vessels',
-    lChestsHlp: '1.0 = vanilla. Above 1.0 adds proportional chance for extra drops on open; below 1.0 thins drops.',
-    lChestQty: 'Regular Chests', lChestQtyHlp: 'World and map chests',
+    lChestsTitle: 'Chests, Strongboxes & League Containers',
+    lChestsHlp: '1.0 = vanilla. Above 1.0 adds proportional chance for extra drops on open; below 1.0 thins drops. Smuggler’s Cache and league chests are isolated from Regular Chests.',
+    lChestQty: 'Regular Chests', lChestQtyHlp: 'World and map chests, barrels, and crates',
     lStrongboxQty: 'Strongboxes', lStrongboxQtyHlp: 'Regular & corrupted strongboxes',
     lVaalQty: 'Vaal Vessels', lVaalQtyHlp: 'Vaal side area final vessels',
+    lSmugglersCacheQty: 'Smuggler’s Cache (Heist)', lSmugglersCacheQtyHlp: 'Isolated from Regular Chests: Heist contracts, blueprints, and markers',
+    lHeistChestQty: 'Heist Reward Chests', lHeistChestQtyHlp: 'Reward chests inside Heist contracts and blueprints',
+    lLeagueChestQty: 'League Chests', lLeagueChestQtyHlp: 'Blight, Expedition, Betrayal, Incursion, Delve, Legion, and Labyrinth',
     lCatGlobalTitle: 'Global Kill Multipliers',
     lCatGlobalHlp: 'Base multiplier applied to all monster kills before difficulty profiles.',
     lCatKindsTitle: 'Pool Weight Ratio',
@@ -2410,6 +2416,7 @@ function applyLang() {
   if (typeof localizeUiPolish === 'function') localizeUiPolish();
   $('btnCopyPatchHdr').textContent = t.copyPatch;
   $('btnLeagueProfiles').textContent = t.pLeagueBtn;
+  if (typeof applyLangGuide === 'function') applyLangGuide();
   syncClientTooltipNotice();
   refreshStudioChanges();
   ['gems', 'uniques', 'idols', 'affliction', 'cadiro', 'loot', 'exciting', 'gamba', 'cosmetics', 'crafting', 'leagues', 'difficulty', 'campaign', 'skipcampaign', 'fastcampaign', 'challenges', 'ladder'].forEach(renderPresetBarForScope);
@@ -2518,6 +2525,7 @@ function initApp() {
     if (typeof wireAccessEvents === 'function') wireAccessEvents();
     if (typeof wireChatHubEvents === 'function') wireChatHubEvents();
     if (typeof wireConsoleEvents === 'function') wireConsoleEvents();
+    if (typeof initGuide === 'function') initGuide();
     initialAdminRoute = resolveAdminRoute();
     preselectAdminRoute(initialAdminRoute);
     applyLang();

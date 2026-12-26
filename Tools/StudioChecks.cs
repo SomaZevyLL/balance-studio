@@ -1918,6 +1918,7 @@ internal static class StudioChecks
             Gamba(state);
             Crafting();
             Leagues();
+            WombgiftDropChecks();
             Settings();
             AccessAndConsole();
             Monsters(state);
@@ -1958,6 +1959,285 @@ internal static class StudioChecks
             Console.WriteLine("[FAIL] " + e);
             return 1;
         }
+    }
+
+    sealed class FakeBreachTablesHost
+    {
+        public static Func<Player, string, int, Random, Item?>? CreateWombgift { get; set; }
+    }
+
+    static void WombgiftDropChecks()
+    {
+        // 1) Legacy JSON compatibility (missing / null wombgifts) and neutral start = 0 active edits.
+        var webOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        var legacy = JsonSerializer.Deserialize<LeagueMechanicsConfig>(
+            """{"enabled":true,"values":{"breach_wombgift":200}}""", webOpts);
+        var normLegacy = BalanceStudioState.NormalizeLeagues(legacy);
+        Check(normLegacy.Wombgifts is not null && normLegacy.Wombgifts.IsDefault
+            && normLegacy.Wombgifts.ActiveChangeCount == 0
+            && Math.Abs(normLegacy.GetValue("breach_wombgift", 0) - 200) < 1e-6,
+            "Legacy leagues JSON without wombgifts keeps breach_wombgift and neutral Wombgift defaults");
+
+        var nullWg = BalanceStudioState.NormalizeLeagues(JsonSerializer.Deserialize<LeagueMechanicsConfig>(
+            """{"enabled":false,"wombgifts":null}""", webOpts));
+        Check(!nullWg.HasAnyOverrides && !nullWg.AnyActive && nullWg.Wombgifts.IsDefault,
+            "Null wombgifts normalizes to neutral config with 0 overrides");
+
+        var badWg = WombgiftDropConfig.Normalize(new WombgiftDropConfig
+        {
+            IgnoreDropLevel = false,
+            Types = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["EquipmentFruit"] = new() { Weight = double.NaN, Multiplier = double.PositiveInfinity },
+                ["CurrencyFruit"] = new() { Weight = 24, Multiplier = 1.0 },
+                ["GrowingFruit"] = new() { Weight = 50, Multiplier = 5.0 },
+            }
+        });
+        Check(badWg.IsDefault && badWg.Types.Count == 0 && badWg.ActiveChangeCount == 0,
+            "NaN/Infinity/default/unknown wombgift entries normalize to neutral defaults");
+
+        // 2) No double-scaling: breach_wombgift=200 must NOT inject Stat.MapBreachWombgiftQuantityPlusPct.
+        var qtyCfg = new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Values = new(StringComparer.OrdinalIgnoreCase) { ["breach_wombgift"] = 200 }
+        };
+        var mapStats = new Dictionary<uint, int>();
+        var earlyStats = new Dictionary<uint, int>();
+        LeagueMechanicsEngine.ApplyEarlyAtlasStats(qtyCfg, earlyStats);
+        LeagueMechanicsEngine.ApplyMapStats(qtyCfg, mapStats);
+        Check(!earlyStats.ContainsKey(Stat.MapBreachWombgiftQuantityPlusPct)
+            && !mapStats.ContainsKey(Stat.MapBreachWombgiftQuantityPlusPct)
+            && LeagueStatCatalog.ByKey["breach_wombgift"].Mechanism == LeagueParamMechanism.WombgiftEngine,
+            "breach_wombgift=200 routes via WombgiftEngine without injecting MapBreachWombgiftQuantityPlusPct");
+
+        // Helper mock factory creating distinct Items tagged by TypeHash & BrequelFruitLevel.
+        var hashes = new Dictionary<string, uint>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Metadata/Items/Chayula/EquipmentFruit"] = 1001,
+            ["Metadata/Items/Chayula/CurrencyFruit"] = 1002,
+            ["Metadata/Items/Chayula/UniqueItemFruit"] = 1003,
+            ["Metadata/Items/Chayula/MiscFruit"] = 1004,
+        };
+        Func<Player, string, int, Random, Item?> mockFactory = (_, id, lvl, _) =>
+        {
+            var desc = WombgiftDropConfig.FindDescriptor(id);
+            if (desc is null) return null;
+            return new Item(hashes[desc.BaseItemId], [], 0)
+            {
+                ItemLevel = (byte)Math.Clamp(lvl, 1, 100),
+                BrequelFruitLevel = (uint)Math.Clamp(lvl, 1, 100),
+            };
+        };
+
+        var state = new BalanceStudioState(_ => { });
+        using var engine = new WombgiftDropEngine(state, _ => { });
+
+        // Bind & restore lifecycle test (including idempotent Dispose on a separate instance).
+        FakeBreachTablesHost.CreateWombgift = mockFactory;
+        var bindEngine = new WombgiftDropEngine(state, _ => { });
+        bindEngine.Bind(typeof(FakeBreachTablesHost));
+        Check(!ReferenceEquals(FakeBreachTablesHost.CreateWombgift, mockFactory),
+            "WombgiftDropEngine wraps BreachTables.CreateWombgift");
+        bindEngine.Dispose();
+        bindEngine.Dispose();
+        Check(ReferenceEquals(FakeBreachTablesHost.CreateWombgift, mockFactory),
+            "WombgiftDropEngine cleanly restores CreateWombgift on idempotent Dispose");
+
+        // 3) Anti-dupe: untagged BrequelFruit (player drop / external item) is NEVER multiplied.
+        state.SetLeaguesConfig(qtyCfg);
+        var untagged = mockFactory(null!, "Metadata/Items/Chayula/EquipmentFruit", 83, new Random(1))!;
+        var untaggedGround = new WorldItemObject(10, 10, untagged);
+        var untaggedRes = engine.ResolveClaim(null, untaggedGround, new Random(1));
+        Check(!untaggedRes.SuppressOriginal && untaggedRes.Extras is null,
+            "Untagged Wombgift (player inventory drop) is never multiplied");
+
+        // 4) Honest scaling: breach_wombgift=200 (x3) reliably yields 3 total items (no 1.5/2 cap),
+        //    and re-claiming the same tagged item yields 0 extras (tag consumed once).
+        var rngScale = new Random(42);
+        var distinctTypes = new HashSet<uint>();
+        bool allThree = true;
+        for (int i = 0; i < 30; i++)
+        {
+            var born = engine.OnCreateWombgift(null, "Metadata/Items/Chayula/EquipmentFruit", 83, rngScale, mockFactory);
+            if (born is null) { allThree = false; break; }
+            var g = new WorldItemObject(10, 10, born);
+            var res = engine.ResolveClaim(null, g, rngScale);
+            if (res.SuppressOriginal || (res.Extras?.Count ?? 0) != 2) { allThree = false; break; }
+            distinctTypes.Add(born.TypeHash);
+            foreach (var ex in res.Extras!) distinctTypes.Add(ex.TypeHash);
+            // Second claim on the same item must be a no-op (anti-dupe).
+            var second = engine.ResolveClaim(null, g, rngScale);
+            if (second.SuppressOriginal || second.Extras is not null) { allThree = false; break; }
+        }
+        Check(allThree && distinctTypes.Count >= 3,
+            "breach_wombgift=200 yields 3 total Wombgifts per drop with independent extra rolls and single-use anti-dupe tag");
+
+        // 5) Weights: Weight[EquipmentFruit]=0 yields 0 Provisioning across 100 rolls (bypasses vanilla Math.Max(5)).
+        state.SetLeaguesConfig(new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Wombgifts = new WombgiftDropConfig
+            {
+                Types = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["EquipmentFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                }
+            }
+        });
+        var rngWeight = new Random(77);
+        int eqCount = 0;
+        for (int i = 0; i < 100; i++)
+        {
+            var born = engine.OnCreateWombgift(null, "Metadata/Items/Chayula/EquipmentFruit", 83, rngWeight, mockFactory);
+            Check(born is not null && born.BrequelFruitLevel == 83, "Weighted reroll keeps valid BrequelFruitLevel");
+            if (born!.TypeHash == hashes["Metadata/Items/Chayula/EquipmentFruit"]) eqCount++;
+        }
+        Check(eqCount == 0, "Weight[Provisioning]=0 produces zero Provisioning Wombgifts across 100 rolls");
+
+        // DropLevel respect vs IgnoreDropLevel=true at level 50 (MiscFruit DropLevel=68).
+        state.SetLeaguesConfig(new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Wombgifts = new WombgiftDropConfig
+            {
+                IgnoreDropLevel = false,
+                Types = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["EquipmentFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                    ["CurrencyFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                    ["UniqueItemFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                    ["MiscFruit"] = new() { Weight = 100, Multiplier = 1.0 },
+                }
+            }
+        });
+        var blockedLowLvl = engine.OnCreateWombgift(null, "Metadata/Items/Chayula/EquipmentFruit", 50, new Random(3), mockFactory);
+        Check(blockedLowLvl is not null && blockedLowLvl.BrequelFruitLevel == 50,
+            "All eligible weights=0 never returns null from CreateWombgift");
+        var blockedRes = engine.ResolveClaim(null, new WorldItemObject(10, 10, blockedLowLvl!), new Random(3));
+        Check(blockedRes.SuppressOriginal && blockedRes.Extras is null,
+            "All eligible weights=0 cleanly suppresses drop in GroundItemClaiming");
+
+        state.SetLeaguesConfig(new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Wombgifts = new WombgiftDropConfig
+            {
+                IgnoreDropLevel = true,
+                Types = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["EquipmentFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                    ["CurrencyFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                    ["UniqueItemFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                    ["MiscFruit"] = new() { Weight = 100, Multiplier = 1.0 },
+                }
+            }
+        });
+        var allowedLowLvl = engine.OnCreateWombgift(null, "Metadata/Items/Chayula/EquipmentFruit", 50, new Random(3), mockFactory);
+        Check(allowedLowLvl is not null && allowedLowLvl.TypeHash == hashes["Metadata/Items/Chayula/MiscFruit"],
+            "IgnoreDropLevel=true allows Mysterious Wombgift below level 68");
+
+        // All four weights = 0 at level 83: never null from CreateWombgift, cleanly suppressed in Claim.
+        state.SetLeaguesConfig(new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Wombgifts = new WombgiftDropConfig
+            {
+                Types = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["EquipmentFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                    ["CurrencyFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                    ["UniqueItemFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                    ["MiscFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                }
+            }
+        });
+        var allZero = engine.OnCreateWombgift(null, "Metadata/Items/Chayula/UniqueItemFruit", 83, new Random(5), mockFactory);
+        Check(allZero is not null && allZero.BrequelFruitLevel == 83,
+            "All weights=0 never returns null from CreateWombgift");
+        var allZeroRes = engine.ResolveClaim(null, new WorldItemObject(10, 10, allZero!), new Random(5));
+        Check(allZeroRes.SuppressOriginal && allZeroRes.Extras is null,
+            "All weights=0 cleanly suppresses drop in GroundItemClaiming");
+
+        // 6) Individual multiplier: TypeMult[Ancient]=3 multiplies ONLY Ancient, leaves Provisioning at 1.
+        state.SetLeaguesConfig(new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Wombgifts = new WombgiftDropConfig
+            {
+                Types = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["UniqueItemFruit"] = new() { Weight = 19, Multiplier = 3.0 },
+                    ["CurrencyFruit"] = new() { Weight = 24, Multiplier = 0.0 },
+                }
+            }
+        });
+        var ancBorn = engine.OnCreateWombgift(null, "Metadata/Items/Chayula/UniqueItemFruit", 83, new Random(11), mockFactory)!;
+        var ancRes = engine.ResolveClaim(null, new WorldItemObject(10, 10, ancBorn), new Random(11));
+        Check(!ancRes.SuppressOriginal && ancRes.Extras is { Count: 2 }
+            && ancRes.Extras.All(e => e.TypeHash == hashes["Metadata/Items/Chayula/UniqueItemFruit"]),
+            "TypeMult[Ancient]=3 produces 3 Ancient Wombgifts");
+
+        var eqBorn = engine.OnCreateWombgift(null, "Metadata/Items/Chayula/EquipmentFruit", 83, new Random(11), mockFactory)!;
+        var eqRes = engine.ResolveClaim(null, new WorldItemObject(10, 10, eqBorn), new Random(11));
+        Check(!eqRes.SuppressOriginal && eqRes.Extras is null,
+            "TypeMult[Ancient]=3 does not inflate Provisioning Wombgift");
+
+        var curBorn = engine.OnCreateWombgift(null, "Metadata/Items/Chayula/CurrencyFruit", 83, new Random(11), mockFactory)!;
+        var curRes = engine.ResolveClaim(null, new WorldItemObject(10, 10, curBorn), new Random(11));
+        Check(curRes.SuppressOriginal && curRes.Extras is null,
+            "TypeMult[Lavish]=0 cleanly suppresses Lavish Wombgift");
+
+        // 7) PatchNotes RU/EN (0 Cyrillic in EN, 0 entries when disabled or neutral).
+        var offSnap = new BalanceStudioState(_ => { }).Current with
+        {
+            Leagues = new LeagueMechanicsConfig
+            {
+                Enabled = false,
+                Wombgifts = new WombgiftDropConfig
+                {
+                    IgnoreDropLevel = true,
+                    Types = new(StringComparer.OrdinalIgnoreCase) { ["UniqueItemFruit"] = new() { Weight = 50, Multiplier = 3 } }
+                }
+            }
+        };
+        var offNotes = new PatchNotes(ru: false, "Test", 1, "");
+        offNotes.Build(offSnap, new AccessConfig());
+        Check(offNotes.Sections.All(sec => sec.Id != "leagues"),
+            "Disabled Leagues with Wombgift overrides produces 0 PatchNotes entries");
+
+        var onSnap = offSnap with
+        {
+            Leagues = offSnap.Leagues with
+            {
+                Enabled = true,
+                Values = new(StringComparer.OrdinalIgnoreCase) { ["breach_wombgift"] = 200 },
+                Wombgifts = new WombgiftDropConfig
+                {
+                    IgnoreDropLevel = true,
+                    Types = new(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["EquipmentFruit"] = new() { Weight = 0, Multiplier = 1.0 },
+                        ["UniqueItemFruit"] = new() { Weight = 50, Multiplier = 3.0 },
+                    }
+                }
+            }
+        };
+        var ruNotes = new PatchNotes(ru: true, "Test", 1, "");
+        ruNotes.Build(onSnap, new AccessConfig());
+        var enNotes = new PatchNotes(ru: false, "Test", 1, "");
+        enNotes.Build(onSnap, new AccessConfig());
+        var ruLeagues = ruNotes.Sections.FirstOrDefault(sec => sec.Id == "leagues");
+        var enLeagues = enNotes.Sections.FirstOrDefault(sec => sec.Id == "leagues");
+        Check(ruLeagues is not null && ruLeagues.Entries.Any(e => e.Label.Contains("Provisioning Wombgift"))
+            && ruLeagues.Entries.Any(e => e.Label.Contains("Ancient Wombgift")),
+            "RU PatchNotes includes Wombgift weight and multiplier changes under Breach");
+        Check(enLeagues is not null && enLeagues.Entries.Count >= 4
+            && enLeagues.Entries.All(e => !HasCyrillic(e.Label) && !HasCyrillic(e.Before) && !HasCyrillic(e.After) && !HasCyrillic(e.Entity)),
+            "EN PatchNotes includes Wombgift overrides with zero Cyrillic");
+
+        // Cleanly reset test state.
+        state.ResetAllLeagues();
     }
 
     static void PetTiers()
@@ -5466,6 +5746,7 @@ internal static class StudioChecks
         await ToolHttp(root, unique, builder);
         await CheckWeakUniquesPreset(root, unique);
         await CheckTcpFallbackAsync(root, unique);
+        ChestSubcategoriesChecks(root, unique);
         await QolChecks(root, unique);
         await CheckWeakGemsPreset(root, unique);
         CheckLootFilterBaseTypes(root, unique);
@@ -9504,6 +9785,57 @@ internal static class StudioChecks
                     "TcpListener guest portal returns 403 for admin POST");
             }
 
+            // Passive tree node edit on non-default admin port via TcpListener fallback -> 200 OK; same on guest portal -> 403
+            var treeCat = PassiveTreesCatalogBridge.Shared;
+            var targetNode = treeCat.Character.ById.Values.FirstOrDefault(n =>
+                    string.Equals(n.Name, "Forbidden Power", StringComparison.OrdinalIgnoreCase) && n.VanillaStats.Length > 0)
+                ?? treeCat.Character.ById.Values.First(n => n.VanillaStats.Length > 0);
+            var editedTreeStats = targetNode.VanillaStats.Select((s, i) =>
+                new PassiveStatEntry(s.StatId, i == 0 ? s.Value + 1 : s.Value)).ToList();
+            string treeSavePayload = JsonSerializer.Serialize(new
+            {
+                tree = "character",
+                graphId = targetNode.GraphId,
+                stats = editedTreeStats,
+                zeroed = false,
+            });
+            using (var treeAdminSave = await http.PostAsync(adminBase + "/api/trees/node/save",
+                new StringContent(treeSavePayload, System.Text.Encoding.UTF8, "application/json")))
+            {
+                using var doc = JsonDocument.Parse(await treeAdminSave.Content.ReadAsStringAsync());
+                Check((int)treeAdminSave.StatusCode == 200
+                    && doc.RootElement.GetProperty("ok").GetBoolean()
+                    && state.Current.EffectiveTrees.CharacterNodes.ContainsKey(targetNode.GraphId),
+                    $"TcpListener admin on non-default port {adminPort} saves passive tree node '{targetNode.Name}' with 200 OK");
+            }
+            using (var treePortalSave = await http.PostAsync(portalBase + "/api/trees/node/save",
+                new StringContent(treeSavePayload, System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)treePortalSave.StatusCode == 403,
+                    $"TcpListener guest portal on port {portalPort} rejects passive tree node save with 403");
+            }
+            string treeResetPayload = JsonSerializer.Serialize(new { tree = "character", graphId = targetNode.GraphId });
+            using (var treeAdminReset = await http.PostAsync(adminBase + "/api/trees/node/reset",
+                new StringContent(treeResetPayload, System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)treeAdminReset.StatusCode == 200
+                    && !state.Current.EffectiveTrees.CharacterNodes.ContainsKey(targetNode.GraphId),
+                    $"TcpListener admin on non-default port {adminPort} resets passive tree node with 200 OK");
+            }
+            // /api/profiles/apply on non-default admin port passes port check (400 for unknown id, NOT 403), while portal returns 403
+            using (var profAdminResp = await http.PostAsync(adminBase + "/api/profiles/apply",
+                new StringContent("""{"id":"__nonexistent_profile__"}""", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)profAdminResp.StatusCode == 400,
+                    $"TcpListener admin on non-default port {adminPort} accepts /api/profiles/apply without hardcoded 7075 403");
+            }
+            using (var profPortalResp = await http.PostAsync(portalBase + "/api/profiles/apply",
+                new StringContent("""{"id":"__nonexistent_profile__"}""", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)profPortalResp.StatusCode == 403,
+                    $"TcpListener guest portal on port {portalPort} rejects /api/profiles/apply with 403");
+            }
+
             // Binary .png static serving via a temp web root (in StudioChecks' isolated TEMP folder)
             string tempMod = Path.Combine(Path.GetTempPath(), "bs-tcp-bin-" + Guid.NewGuid().ToString("N"));
             try
@@ -9544,6 +9876,142 @@ internal static class StudioChecks
             server.Dispose();
         }
         Check(!server.IsListening && !server.PortalRunning, "TcpListener fallback stops cleanly on Dispose");
+        Console.WriteLine("[OK] TcpListener HTTP/1.1 fallback (admin + guest portal + non-default port trees/profiles + gzip + chunked + ETag + binary + 403) verified.");
+    }
+
+    static void ChestSubcategoriesChecks(string root, UniqueCatalogBridge unique)
+    {
+        const string owner = "studio-checks.chest-subcategories";
+        // 1. Backward compatibility with legacy JSON (missing new subcategory fields -> neutral 1.0)
+        var legacyJson = JsonSerializer.Deserialize<LootBalanceConfig>(
+            """{"chests":{"chestMultiplier":5.0,"strongboxMultiplier":2.5,"vaalVesselMultiplier":1.5}}""",
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var legacyNorm = BalanceStudioState.NormalizeLoot(legacyJson);
+        Check(Math.Abs(legacyNorm.Chests.ChestMultiplier - 5.0) < 1e-6
+            && Math.Abs(legacyNorm.Chests.StrongboxMultiplier - 2.5) < 1e-6
+            && Math.Abs(legacyNorm.Chests.VaalVesselMultiplier - 1.5) < 1e-6
+            && Math.Abs(legacyNorm.Chests.SmugglersCacheMultiplier - 1.0) < 1e-6
+            && Math.Abs(legacyNorm.Chests.HeistChestMultiplier - 1.0) < 1e-6
+            && Math.Abs(legacyNorm.Chests.LeagueChestMultiplier - 1.0) < 1e-6,
+            "Legacy LootBalanceConfig JSON preserves Chest/Strongbox/Vaal and defaults Smuggler's Cache, Heist, and League chests to 1.0");
+
+        // 2. Empty / null / NaN / Infinity normalization -> safe neutral 1.0
+        var weirdNorm = BalanceStudioState.NormalizeLoot(new LootBalanceConfig
+        {
+            Chests = new ChestLootConfig
+            {
+                ChestMultiplier = double.NaN,
+                StrongboxMultiplier = double.PositiveInfinity,
+                VaalVesselMultiplier = double.NegativeInfinity,
+                SmugglersCacheMultiplier = double.NaN,
+                HeistChestMultiplier = 999,
+                LeagueChestMultiplier = -5,
+            },
+        });
+        Check(Math.Abs(weirdNorm.Chests.ChestMultiplier - 1.0) < 1e-6
+            && Math.Abs(weirdNorm.Chests.StrongboxMultiplier - 1.0) < 1e-6
+            && Math.Abs(weirdNorm.Chests.VaalVesselMultiplier - 1.0) < 1e-6
+            && Math.Abs(weirdNorm.Chests.SmugglersCacheMultiplier - 1.0) < 1e-6
+            && Math.Abs(weirdNorm.Chests.HeistChestMultiplier - 20.0) < 1e-6
+            && Math.Abs(weirdNorm.Chests.LeagueChestMultiplier - 0.0) < 1e-6,
+            "ChestLootConfig normalization clamps bounds and sanitizes NaN/Infinity to 1.0");
+
+        // 3. Classification & multiplier dispatch across all core chest categories
+        var distinct = new ChestLootConfig
+        {
+            ChestMultiplier = 6.0,
+            StrongboxMultiplier = 2.0,
+            VaalVesselMultiplier = 3.0,
+            SmugglersCacheMultiplier = 1.0,
+            HeistChestMultiplier = 1.5,
+            LeagueChestMultiplier = 4.0,
+        };
+        Check(LootBalanceHooks.ChestMultiplier(distinct, "chest", "Metadata/Chests/Chest1v1") == 6.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "strongbox", "Metadata/Chests/StrongBoxes/Arcanist") == 2.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "corrupted strongbox", "Metadata/Chests/StrongBoxes/Arcanist") == 2.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "vaal_vessel", "Metadata/Chests/SideArea/SideAreaChest") == 3.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "heist_cache", "Metadata/Chests/LeagueHeist/HeistSmugglersCoinCacheOutdoors") == 1.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "chest", "Metadata/Chests/LeagueHeist/HeistSmugglersCoinCacheOutdoors") == 1.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "chest", "Metadata/Chests/LeagueHeist/HeistChestSecondaryCurrency") == 1.5
+            && LootBalanceHooks.ChestMultiplier(distinct, "chest", "Metadata/Chests/BlightCurrency") == 4.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "chest", "Metadata/Chests/LeaguesExpedition/Currency") == 4.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "chest", "Metadata/Chests/BetrayalChests/BetrayalChest1") == 4.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "chest", "Metadata/Chests/IncursionChestCurrency") == 4.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "chest", "Metadata/Chests/Labyrinth/LabyrinthRewardSilver") == 4.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "chest", "Metadata/Chests/DelveChests/DelveChestCurrency") == 4.0
+            && LootBalanceHooks.ChestMultiplier(distinct, "chest", "Metadata/Chests/LegionChests/LegionChestCurrency") == 4.0,
+            "ChestMultiplier routes Regular, Strongbox, Vaal Vessel, Smuggler's Cache, Heist, and League chests cleanly");
+
+        // 4. Live GameEvents.RunChestDrops isolation: ChestMultiplier=10 must NOT explode Smuggler's Cache
+        var state = new BalanceStudioState(_ => { });
+        var lootCat = new LootCatalogBridge(unique);
+        using var hooks = new LootBalanceHooks(state, lootCat, unique, _ => { });
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var layout = new AreaLayout(1, "MapWorldsStrand", 50, 50, 1, 1, (_, _) => true, []);
+        var player = new Player(layout, 1, 1) { Instance = new(), LeagueModule = league };
+        var sampleBase = Program.Items.All.First(b => b.Class == "StackableCurrency");
+        var sampleItem = ItemCatalog.Create(sampleBase);
+        try
+        {
+            hooks.Register(owner);
+            state.SetLootConfig(new LootBalanceConfig
+            {
+                Chests = new ChestLootConfig
+                {
+                    ChestMultiplier = 10.0,
+                    SmugglersCacheMultiplier = 1.0,
+                    HeistChestMultiplier = 1.0,
+                    LeagueChestMultiplier = 2.0,
+                },
+            });
+            int RunOpen(string kind, string id, int initial)
+            {
+                var list = Enumerable.Range(0, initial).Select(_ => new ItemDrops.Drop(sampleItem, sampleBase)).ToList();
+                GameEvents.RunChestDrops(player, kind, id, list);
+                return list.Count;
+            }
+            int regCount = RunOpen("chest", "Metadata/Chests/Chest1v1", 2);
+            int cacheCount = RunOpen("heist_cache", "Metadata/Chests/LeagueHeist/HeistSmugglersCoinCacheOutdoors", 3);
+            int heistCount = RunOpen("chest", "Metadata/Chests/LeagueHeist/HeistChestSecondaryCurrency", 2);
+            int blightCount = RunOpen("chest", "Metadata/Chests/BlightCurrency", 2);
+            Check(regCount == 20 && cacheCount == 3 && heistCount == 2 && blightCount == 4,
+                $"RunChestDrops isolates Smuggler's Cache (3->3) and Heist (2->2) from Regular Chests x10 (2->20) while scaling Blight x2 (2->4): got reg={regCount}, cache={cacheCount}, heist={heistCount}, blight={blightCount}");
+
+            // 5. PatchNotes RU/EN (0 Cyrillic in EN) & CountActiveEdits (on isolated neutral snapshot)
+            var neutralBase = new BalanceSnapshot(
+                new Dictionary<string, GemOverride>(), new(), new Dictionary<string, UniqueOverride>(),
+                new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new());
+            Check(RevisionHistoryService.CountActiveEdits(neutralBase with { Loot = state.Current.Loot }, new AccessConfig()) >= 1,
+                "Active chest subcategory edits counted in RevisionHistoryService");
+            state.SetLootConfig(new LootBalanceConfig
+            {
+                Chests = new ChestLootConfig { SmugglersCacheMultiplier = 2.0, HeistChestMultiplier = 1.5, LeagueChestMultiplier = 2.5 },
+            });
+            var subSnap = neutralBase with { Loot = state.Current.Loot };
+            string webRoot = Path.Combine(root, "Mods", "Binaries", "balance-studio", "Web");
+            var pnRu = new PatchNotes(true, "ChestsCheck", 1, webRoot);
+            pnRu.Build(subSnap, new AccessConfig());
+            var pnEn = new PatchNotes(false, "ChestsCheck", 1, webRoot);
+            pnEn.Build(subSnap, new AccessConfig());
+            Check(pnRu.Text.Contains("Smuggler's Cache", StringComparison.Ordinal)
+                && pnEn.Text.Contains("Smuggler's Cache", StringComparison.Ordinal)
+                && pnRu.Text.Contains("Heist", StringComparison.Ordinal)
+                && pnEn.Text.Contains("Heist", StringComparison.Ordinal)
+                && !HasCyrillic(pnEn.Text) && !HasCyrillic(pnEn.Markdown),
+                "Chest subcategory PatchNotes localize cleanly in RU/EN with 0 Cyrillic in EN");
+            state.ResetAllLoot();
+            Check(state.Current.Loot.Chests.IsDefault
+                && RevisionHistoryService.CountActiveEdits(neutralBase with { Loot = state.Current.Loot }, new AccessConfig()) == 0,
+                "Resetting loot restores neutral ChestLootConfig with 0 active edits");
+        }
+        finally
+        {
+            hooks.Dispose();
+            state.ResetAllLoot();
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+        }
+        Console.WriteLine("[OK] Chest IIQ subcategories (Smuggler's Cache isolation, Heist, League chests, legacy JSON, PatchNotes RU/EN) verified.");
     }
 
     static async Task CheckWeakUniquesPreset(string root, UniqueCatalogBridge unique)
@@ -16179,6 +16647,91 @@ internal static class StudioChecks
                 && !HasCyrillic(pnEn.Text) && !HasCyrillic(pnEn.Markdown)
                 && fbEntriesEn.All(e => !HasCyrillic(e.Label + e.Before + e.After + e.Entity + e.Badge + e.Delta)),
                 "PatchNotes render RemovedStats, RemovedQualityStats, and QualityOverrides in RU/EN with 0 Cyrillic in EN");
+
+            // 6b. StatOverrides additive delta with quality 20% and Chain Support
+            //     (Arc: base+quality number_of_chains; Static Strike of Gathering Lightning: base+quality max stacks + chains with Chain Support)
+            var arcGem = catalog.ByEffectId("Arc")
+                ?? catalog.All.First(g => !g.IsSupport
+                    && catalog.DirectQualityStatsFor(g.EffectRow).Any(q => q.StatKey == Stat.NumberOfChains));
+            var ssGem = catalog.ByEffectId("StaticStrikeAltX");
+            var chainSup = catalog.ByEffectId("SupportChain");
+            Check(arcGem is not null && ssGem is not null && chainSup is not null,
+                "Catalog resolves Arc, Static Strike of Gathering Lightning (StaticStrikeAltX), and Chain Support");
+
+            var chainSupStock = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(chainSup!.EffectRow, 20, 0));
+            int chainSupBonus = chainSupStock.GetValueOrDefault(Stat.NumberOfChains);
+            Check(chainSupBonus > 0, $"Chain Support grants +{chainSupBonus} chains");
+
+            // Arc: StatOverrides["number_of_chains"] changes only base, preserving 20% Q (+1) and Chain Support (+2)
+            var arcStock0 = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(arcGem!.EffectRow, 20, 0));
+            var arcStock20 = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(arcGem!.EffectRow, 20, 20));
+            int arcBaseChains = arcStock0.GetValueOrDefault(Stat.NumberOfChains);
+            int arcQualChains = arcStock20.GetValueOrDefault(Stat.NumberOfChains) - arcBaseChains;
+            Check(arcQualChains > 0, $"Arc 20% Q grants +{arcQualChains} chains");
+
+            int arcCustomBase = arcBaseChains + 5;
+            state.SetGemOverride(arcGem!.EffectId, new GemOverride
+            {
+                StatOverrides = new() { ["number_of_chains"] = arcCustomBase },
+            });
+            var arcMod0 = ReadEffectStatsUnscoped(arcGem.EffectRow, 20, 0);
+            var arcMod20 = ReadEffectStatsUnscoped(arcGem.EffectRow, 20, 20);
+            int arcWithChainSup = arcMod20.GetValueOrDefault(Stat.NumberOfChains) + chainSupBonus;
+            Check(arcMod0.GetValueOrDefault(Stat.NumberOfChains) == arcCustomBase
+                && arcMod20.GetValueOrDefault(Stat.NumberOfChains) == arcCustomBase + arcQualChains
+                && arcWithChainSup == arcCustomBase + arcQualChains + chainSupBonus,
+                $"StatOverrides on Arc changes only base chains ({arcBaseChains}->{arcCustomBase}) while stacking with 20% Q (+{arcQualChains} -> {arcMod20.GetValueOrDefault(Stat.NumberOfChains)}) and Chain Support (+{chainSupBonus} -> {arcWithChainSup})");
+
+            // Arc: StatOverrides + QualityEffectPct (+100%) stays additive in runtime & ReadModifiedStats preview
+            var arcComboOv = new GemOverride
+            {
+                StatOverrides = new() { ["number_of_chains"] = arcCustomBase },
+                QualityEffectPct = 100,
+            };
+            state.SetGemOverride(arcGem.EffectId, arcComboOv);
+            var arcComboRuntime = ReadEffectStatsUnscoped(arcGem.EffectRow, 20, 20);
+            foreach (var sub in GameHooks.SkillStats.All)
+                sub(null!, 0x0109, arcGem.EffectRow, 20, 20, new Item(1, [], 0), new Item(2, [], 0), arcComboRuntime);
+            var arcComboPreview = catalog.ReadModifiedStats(arcGem, 20, arcComboOv, quality: 20);
+            var arcNativeChainQ = catalog.DirectQualityStatsFor(arcGem.EffectRow).First(q => q.StatKey == Stat.NumberOfChains);
+            int arcExpectedDoubledQ = (int)Math.Truncate(arcNativeChainQ.Permille * 20.0 * 2.0 / 1000.0);
+            Check(arcComboRuntime.GetValueOrDefault(Stat.NumberOfChains) == arcCustomBase + arcExpectedDoubledQ
+                && arcComboPreview.GetValueOrDefault("number_of_chains") == arcCustomBase + arcExpectedDoubledQ,
+                $"Arc StatOverrides + QualityEffectPct (+100%) stays additive in runtime ({arcComboRuntime.GetValueOrDefault(Stat.NumberOfChains)}) and ReadModifiedStats preview ({arcComboPreview.GetValueOrDefault("number_of_chains")}), expected {arcCustomBase + arcExpectedDoubledQ}");
+            state.SetGemOverride(arcGem.EffectId, null);
+
+            // Static Strike of Gathering Lightning: StatOverrides on native base+quality stat AND on number_of_chains + QualityOverrides + Chain Support
+            var ssNativeQ = catalog.DirectQualityStatsFor(ssGem!.EffectRow).First();
+            var ssStock0 = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(ssGem.EffectRow, 20, 0));
+            var ssStock20 = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(ssGem.EffectRow, 20, 20));
+            int ssNativeBase = ssStock0.GetValueOrDefault(ssNativeQ.StatKey);
+            int ssNativeQ20 = ssStock20.GetValueOrDefault(ssNativeQ.StatKey) - ssNativeBase;
+            int ssChainsBase = ssStock0.GetValueOrDefault(Stat.NumberOfChains);
+            var ssOv = new GemOverride
+            {
+                StatOverrides = new()
+                {
+                    [ssNativeQ.StatId] = ssNativeBase + 4,
+                    ["number_of_chains"] = ssChainsBase + 3,
+                },
+                QualityOverrides = new() { ["number_of_chains"] = 50 }, // +1 chain at 20% Q
+            };
+            state.SetGemOverride(ssGem.EffectId, ssOv);
+            var ssMod20 = ReadEffectStatsUnscoped(ssGem.EffectRow, 20, 20);
+            foreach (var sub in GameHooks.SkillStats.All)
+                sub(null!, 0x010A, ssGem.EffectRow, 20, 20, new Item(1, [], 0), new Item(2, [], 0), ssMod20);
+            var ssPreview20 = catalog.ReadModifiedStats(ssGem, 20, ssOv, quality: 20);
+            int ssExpectedNative = ssNativeBase + 4 + ssNativeQ20;
+            int ssExpectedChains = ssChainsBase + 3 + 1;
+            int ssWithChainSup = ssMod20.GetValueOrDefault(Stat.NumberOfChains) + chainSupBonus;
+            Check(ssNativeQ20 > 0
+                && ssMod20.GetValueOrDefault(ssNativeQ.StatKey) == ssExpectedNative
+                && ssMod20.GetValueOrDefault(Stat.NumberOfChains) == ssExpectedChains
+                && ssPreview20.GetValueOrDefault(ssNativeQ.StatId) == ssExpectedNative
+                && ssPreview20.GetValueOrDefault("number_of_chains") == ssExpectedChains
+                && ssWithChainSup == ssExpectedChains + chainSupBonus,
+                $"Static Strike of Gathering Lightning StatOverrides preserve 20% Q ({ssNativeQ.StatId}={ssMod20.GetValueOrDefault(ssNativeQ.StatKey)}/{ssExpectedNative}), QualityOverrides chains ({ssMod20.GetValueOrDefault(Stat.NumberOfChains)}/{ssExpectedChains}), and Chain Support ({ssWithChainSup})");
+            state.SetGemOverride(ssGem.EffectId, null);
 
             // 7. GET /api/awakened returns ok: true
             if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")

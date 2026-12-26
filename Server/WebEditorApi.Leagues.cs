@@ -137,6 +137,15 @@ public sealed partial class WebEditorServer
                 p.BaseRu,
                 p.BaseEn,
             }),
+            WombgiftCatalog = WombgiftDropConfig.Catalog.Select(w => new
+            {
+                w.Key,
+                w.BaseItemId,
+                w.NameRu,
+                w.NameEn,
+                w.VanillaWeight,
+                w.DropLevel,
+            }),
         };
     }
 
@@ -152,6 +161,8 @@ public sealed partial class WebEditorServer
         }
         if (cfg.CustomMapStats is not null)
             n += cfg.CustomMapStats.Count(x => x.StatId != 0 && x.Value != 0);
+        if (cfg.Wombgifts is not null)
+            n += cfg.Wombgifts.ActiveChangeCount;
         return n;
     }
 
@@ -165,6 +176,8 @@ public sealed partial class WebEditorServer
                 if (LeagueStatCatalog.ByKey.TryGetValue(k, out var desc) && !LeagueStatCatalog.IsDefault(desc, v))
                     groups.Add(desc.GroupId);
         }
+        if (cfg.Wombgifts is { IsDefault: false })
+            groups.Add("breach");
         if (cfg.CustomMapStats is { Count: > 0 } && cfg.CustomMapStats.Any(x => x.StatId != 0 && x.Value != 0))
             groups.Add("custom_map_stats");
         return groups.Count;
@@ -239,6 +252,68 @@ public sealed partial class WebEditorServer
                 });
             }
 
+            if (string.Equals(grp.Id, "breach", StringComparison.OrdinalIgnoreCase) && cfg.Wombgifts is { IsDefault: false } wg)
+            {
+                if (wg.IgnoreDropLevel)
+                {
+                    totalParams++;
+                    items.Add(new
+                    {
+                        Key = "breach_wombgift_ignore_level",
+                        NameRu = "Wombgifts: игнорировать уровень локации",
+                        NameEn = "Wombgifts: ignore area level",
+                        ControlType = "toggle",
+                        Unit = "",
+                        Value = 1.0,
+                        DefaultValue = 0.0,
+                        FormattedRu = "ВКЛ",
+                        FormattedEn = "ON",
+                        Mechanism = "WombgiftEngine",
+                    });
+                }
+                foreach (var w in WombgiftDropConfig.Catalog)
+                {
+                    double weight = wg.GetWeight(w.Key);
+                    if (Math.Abs(weight - w.VanillaWeight) > 1e-6)
+                    {
+                        totalParams++;
+                        string wNum = weight.ToString("0.##", CultureInfo.InvariantCulture);
+                        items.Add(new
+                        {
+                            Key = $"breach_wombgift_weight_{w.Key}",
+                            NameRu = $"Вес {w.NameRu}",
+                            NameEn = $"{w.NameEn} weight",
+                            ControlType = "number",
+                            Unit = "",
+                            Value = weight,
+                            DefaultValue = w.VanillaWeight,
+                            FormattedRu = weight <= 0 ? "0 (ВЫКЛ)" : wNum,
+                            FormattedEn = weight <= 0 ? "0 (OFF)" : wNum,
+                            Mechanism = "WombgiftEngine",
+                        });
+                    }
+                    double mult = wg.GetMultiplier(w.Key);
+                    if (Math.Abs(mult - 1.0) > 1e-6)
+                    {
+                        totalParams++;
+                        string mNum = mult.ToString("0.##", CultureInfo.InvariantCulture);
+                        items.Add(new
+                        {
+                            Key = $"breach_wombgift_mult_{w.Key}",
+                            NameRu = $"Множитель {w.NameRu}",
+                            NameEn = $"{w.NameEn} multiplier",
+                            ControlType = "number",
+                            Unit = "×",
+                            Value = mult,
+                            DefaultValue = 1.0,
+                            FormattedRu = mult <= 0 ? "×0 (ВЫКЛ)" : $"×{mNum}",
+                            FormattedEn = mult <= 0 ? "×0 (OFF)" : $"×{mNum}",
+                            Mechanism = "WombgiftEngine",
+                        });
+                    }
+                }
+            }
+
             if (items.Count > 0)
             {
                 groupsOut.Add(new
@@ -294,6 +369,26 @@ public sealed partial class WebEditorServer
                 if (LeagueStatCatalog.IsDefault(p, val)) continue;
                 string label = ru ? p.NameRu : p.NameEn;
                 items.Add($"{label}: {FormatLeagueValue(p, val, ru)}");
+            }
+            if (string.Equals(grp.Id, "breach", StringComparison.OrdinalIgnoreCase) && cfg.Wombgifts is { IsDefault: false } wg)
+            {
+                if (wg.IgnoreDropLevel)
+                    items.Add(ru ? "Wombgifts: игнорировать уровень локации: ВКЛ" : "Wombgifts: ignore area level: ON");
+                foreach (var w in WombgiftDropConfig.Catalog)
+                {
+                    double weight = wg.GetWeight(w.Key);
+                    if (Math.Abs(weight - w.VanillaWeight) > 1e-6)
+                    {
+                        string wTxt = weight <= 0 ? (ru ? "0 (ВЫКЛ)" : "0 (OFF)") : weight.ToString("0.##", CultureInfo.InvariantCulture);
+                        items.Add(ru ? $"Вес {w.NameRu}: {wTxt}" : $"{w.NameEn} weight: {wTxt}");
+                    }
+                    double mult = wg.GetMultiplier(w.Key);
+                    if (Math.Abs(mult - 1.0) > 1e-6)
+                    {
+                        string mTxt = mult <= 0 ? (ru ? "×0 (ВЫКЛ)" : "×0 (OFF)") : $"×{mult.ToString("0.##", CultureInfo.InvariantCulture)}";
+                        items.Add(ru ? $"Множитель {w.NameRu}: {mTxt}" : $"{w.NameEn} multiplier: {mTxt}");
+                    }
+                }
             }
             if (items.Count > 0)
                 sectionLines.Add($"- {(ru ? grp.NameRu : grp.NameEn)}: {string.Join("; ", items)}");

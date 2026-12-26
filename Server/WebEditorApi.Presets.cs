@@ -24,9 +24,9 @@ public sealed partial class WebEditorServer
 
         if (method == "POST" && path == "/api/profiles/apply")
         {
-            if (_port != 7075 || ctx.Request.LocalEndPoint?.Port != _port)
+            if (ctx.Request.LocalEndPoint?.Port != _port)
             {
-                await WriteJsonAsync(ctx, 403, new { Error = "Только порт 7075 / Port 7075 only" }).ConfigureAwait(false);
+                await WriteJsonAsync(ctx, 403, new { Error = $"Только порт {_port} / Port {_port} only" }).ConfigureAwait(false);
                 return true;
             }
             PresetIdRequest? req;

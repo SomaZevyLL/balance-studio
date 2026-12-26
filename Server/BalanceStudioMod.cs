@@ -25,6 +25,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     SynthesisEngine? _synthEngine;
     SystemSettingsCoordinator? _settingsCoordinator;
     LeagueMechanicsEngine? _leaguesEngine;
+    WombgiftDropEngine? _wombgiftEngine;
     MonsterDifficultyEngine? _monsterDifficultyEngine;
     CampaignProgressionEngine? _campaignEngine;
     PlayerTelemetryService? _telemetryService;
@@ -142,6 +143,11 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _leaguesEngine = new LeagueMechanicsEngine(state, _settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_leaguesEngine);
         _leaguesEngine.Register(id);
+
+        // Register strictly BEFORE DropFeedService so DropFeed sees final surviving & extra Wombgifts.
+        _wombgiftEngine = new WombgiftDropEngine(state, mod.Log);
+        mod.Lifetime.Own(_wombgiftEngine);
+        _wombgiftEngine.Register(id);
 
         _monsterDifficultyEngine = new MonsterDifficultyEngine(state, _settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_monsterDifficultyEngine);
@@ -1072,6 +1078,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _campaignEngine = null;
         _monsterDifficultyEngine?.Dispose();
         _monsterDifficultyEngine = null;
+        _wombgiftEngine?.Dispose();
+        _wombgiftEngine = null;
         _leaguesEngine?.Dispose();
         _leaguesEngine = null;
         _settingsCoordinator?.Dispose();

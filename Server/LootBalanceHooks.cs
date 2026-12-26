@@ -559,10 +559,53 @@ public sealed class LootBalanceHooks : IDisposable
         return 1;
     }
 
-    internal static double ChestMultiplier(ChestLootConfig cfg, string kind) => kind switch
+    internal static string ClassifyChest(string? kind, string? id)
     {
-        "strongbox" or "corrupted strongbox" => cfg.StrongboxMultiplier,
+        string k = kind?.Trim() ?? "";
+        string p = id?.Trim() ?? "";
+
+        if (k.Equals("strongbox", StringComparison.OrdinalIgnoreCase)
+            || k.Equals("corrupted strongbox", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/StrongBoxes/", StringComparison.OrdinalIgnoreCase))
+            return "strongbox";
+
+        if (k.Equals("vaal_vessel", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/SideArea/", StringComparison.OrdinalIgnoreCase))
+            return "vaal_vessel";
+
+        if (k.Equals("heist_cache", StringComparison.OrdinalIgnoreCase)
+            || p.Contains("SmugglersCoinCache", StringComparison.OrdinalIgnoreCase)
+            || p.Contains("HeistSmugglers", StringComparison.OrdinalIgnoreCase))
+            return "smugglers_cache";
+
+        if (k.Equals("heist_chest", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/LeagueHeist/", StringComparison.OrdinalIgnoreCase))
+            return "heist_chest";
+
+        if (k.Equals("league_chest", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/Blight", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/LeaguesExpedition/", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/LeagueExpedition/", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/BetrayalChests/", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/IncursionChest", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/Labyrinth/", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/DelveChests/", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/LegionChests/", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/AbyssChests/", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/PirateChests/", StringComparison.OrdinalIgnoreCase)
+            || p.StartsWith("Metadata/Chests/League", StringComparison.OrdinalIgnoreCase))
+            return "league_chest";
+
+        return "chest";
+    }
+
+    internal static double ChestMultiplier(ChestLootConfig cfg, string kind, string? id = null) => ClassifyChest(kind, id) switch
+    {
+        "strongbox" => cfg.StrongboxMultiplier,
         "vaal_vessel" => cfg.VaalVesselMultiplier,
+        "smugglers_cache" => cfg.SmugglersCacheMultiplier,
+        "heist_chest" => cfg.HeistChestMultiplier,
+        "league_chest" => cfg.LeagueChestMultiplier,
         _ => cfg.ChestMultiplier,
     };
 
@@ -852,7 +895,7 @@ public sealed class LootBalanceHooks : IDisposable
         var campaign = snapshot.Difficulty.Campaign;
         double acts = campaign.Enabled && campaign.ActsLootQuantityMultiplier != 1 && CampaignProgressionEngine.IsCampaignArea(player)
             ? campaign.ActsLootQuantityMultiplier : 1;
-        double chest = ChestMultiplier(cfg.Chests, kind);
+        double chest = ChestMultiplier(cfg.Chests, kind, id);
         var rng = Game.AreaRng(player);
         if (chest != 1 || acts != 1) ScaleChest(drops, chest, acts, rng);
         var ctx = kind is "strongbox" or "corrupted strongbox" ? DropContext.Strongbox() : DropContext.Container();
@@ -1003,7 +1046,16 @@ public sealed class LootBalanceHooks : IDisposable
         if (cfg.RareAffixScaling.Enabled)
             parts.Add($"AffixScaling({cfg.RareAffixScaling.MinAffixes}+, +{cfg.RareAffixScaling.IiqPerAffix * 100:0.#}%IIQ/aff)");
         if (!cfg.Chests.IsDefault)
-            parts.Add($"Chests(Box×{cfg.Chests.StrongboxMultiplier:0.##}, Chest×{cfg.Chests.ChestMultiplier:0.##})");
+        {
+            var chParts = new List<string>(6);
+            if (Math.Abs(cfg.Chests.ChestMultiplier - 1.0) > 1e-6) chParts.Add($"Chest×{cfg.Chests.ChestMultiplier:0.##}");
+            if (Math.Abs(cfg.Chests.StrongboxMultiplier - 1.0) > 1e-6) chParts.Add($"Box×{cfg.Chests.StrongboxMultiplier:0.##}");
+            if (Math.Abs(cfg.Chests.VaalVesselMultiplier - 1.0) > 1e-6) chParts.Add($"Vaal×{cfg.Chests.VaalVesselMultiplier:0.##}");
+            if (Math.Abs(cfg.Chests.SmugglersCacheMultiplier - 1.0) > 1e-6) chParts.Add($"Smuggler×{cfg.Chests.SmugglersCacheMultiplier:0.##}");
+            if (Math.Abs(cfg.Chests.HeistChestMultiplier - 1.0) > 1e-6) chParts.Add($"Heist×{cfg.Chests.HeistChestMultiplier:0.##}");
+            if (Math.Abs(cfg.Chests.LeagueChestMultiplier - 1.0) > 1e-6) chParts.Add($"League×{cfg.Chests.LeagueChestMultiplier:0.##}");
+            if (chParts.Count > 0) parts.Add($"Chests({string.Join(", ", chParts)})");
+        }
         if (!cfg.TierBoosts.IsDefault)
             parts.Add("TierBoosts=ON");
         if (cfg.ItemWeights.Count > 0)

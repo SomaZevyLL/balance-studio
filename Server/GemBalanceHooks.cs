@@ -102,7 +102,8 @@ public sealed class GemBalanceHooks : IDisposable
                 {
                     if (_suppressHooks || !ReferenceEquals(entries, _state.Current.GemsByEffectId)) return;
                     if (!TryResolveOverride(entries, id, out var ov, out var primaryId) || ov.IsEmpty) return;
-                    ApplyToEffectStats(_catalog.ByEffectId(primaryId), level, ov, stats);
+                    int effectRow = Program.Skills?.EffectRow(id) ?? -1;
+                    ApplyToEffectStats(_catalog.ByEffectId(primaryId), level, ov, stats, effectRow >= 0 ? effectRow : null);
                 });
 
                 bool hasCooldownOverride = entries.Values.Any(v => v.CooldownMs.HasValue);
@@ -264,13 +265,6 @@ public sealed class GemBalanceHooks : IDisposable
         if (quality <= 0 || !HasQualityChanges(ov)) return;
 
         double factor = Math.Max(0.0, (100.0 + ov.QualityEffectPct) / 100.0);
-        HashSet<uint>? exactKeys = null;
-        if (ov.StatOverrides is { Count: > 0 })
-        {
-            exactKeys = [];
-            foreach (string rawKey in ov.StatOverrides.Keys)
-                if (ResolveStatKey(rawKey) is uint key) exactKeys.Add(key);
-        }
 
         HashSet<uint>? removedQKeys = null;
         if (ov.RemovedQualityStats is { Count: > 0 })
@@ -307,7 +301,6 @@ public sealed class GemBalanceHooks : IDisposable
         foreach (var q in nativeQualityStats)
         {
             handled.Add(q.StatKey);
-            if (exactKeys is not null && exactKeys.Contains(q.StatKey)) continue;
 
             bool isRemoved = removedQKeys is not null && removedQKeys.Contains(q.StatKey);
             int customPermille = 0;
@@ -337,7 +330,6 @@ public sealed class GemBalanceHooks : IDisposable
             foreach (var (statKey, customPermille) in overrideByKey)
             {
                 if (handled.Contains(statKey)) continue;
-                if (exactKeys is not null && exactKeys.Contains(statKey)) continue;
                 long addedVal = (long)Math.Truncate(customPermille * (double)quality * factor / 1000.0);
                 if (addedVal != 0) AddStat(target, statKey, addedVal);
             }
@@ -373,10 +365,16 @@ public sealed class GemBalanceHooks : IDisposable
         if (target == quality || ov.BonusQuality == 0) return;
         var original = RunWithoutOverrides(() => Program.Skills.EffectStats(effectRow, level, quality));
         var modified = RunWithoutOverrides(() => Program.Skills.EffectStats(effectRow, level, target));
-        ApplyStatDelta(original, modified, stats, ov.StatOverrides);
+        ApplyStatDelta(original, modified, stats);
     }
 
-    public static void ApplyToEffectStats(GemDescriptor? desc, int level, GemOverride ov, Dictionary<uint, int> stats)
+    public static void ApplyToEffectStats(
+        GemDescriptor? desc,
+        int level,
+        GemOverride ov,
+        Dictionary<uint, int> stats,
+        int? actualEffectRow = null,
+        IReadOnlyDictionary<uint, int>? stockBaseOverride = null)
     {
         bool isSupport = desc?.IsSupport ?? false;
         bool isAura = desc is not null && desc.Tags.Contains("Aura");
@@ -502,10 +500,27 @@ public sealed class GemBalanceHooks : IDisposable
                 AddStat(stats, Stat.AdditionalBaseCriticalStrikeChance, permyriad);
         }
 
-        // 11) Exact native stat overrides (take priority over coarse sliders)
+        // 11) Exact native stat overrides: change only the gem's base contribution at this level
+        //     (delta = overrideVal - stockBaseAtLevel; added stats use += overrideVal) so quality,
+        //     QualityOverrides, support gems and character passives remain strictly additive.
         if (ov.StatOverrides is { Count: > 0 })
         {
-            int stockCooldownCount = stats.GetValueOrDefault(Stat.BaseCooldownCount);
+            IReadOnlyDictionary<uint, int>? stockBase = stockBaseOverride;
+            if (stockBase is null)
+            {
+                int row = actualEffectRow ?? desc?.EffectRow ?? -1;
+                if (row >= 0 && Program.Skills is not null)
+                {
+                    var stockRaw = RunWithoutOverrides(() => Program.Skills.EffectStats(row, level, 0));
+                    var map = new Dictionary<uint, int>(stockRaw.Count);
+                    foreach (var (k, v) in stockRaw) map[k] = v;
+                    stockBase = map;
+                }
+            }
+
+            int stockCooldownCount = stockBase is not null
+                ? stockBase.GetValueOrDefault(Stat.BaseCooldownCount)
+                : stats.GetValueOrDefault(Stat.BaseCooldownCount);
             bool hasExplicitCooldownCount = false;
             bool hasExplicitIgnore = false;
             bool hasExplicitAddedUses = false;
@@ -517,7 +532,19 @@ public sealed class GemBalanceHooks : IDisposable
                     if (statKey == Stat.BaseCooldownCount) hasExplicitCooldownCount = true;
                     else if (statKey == Stat.SkillIgnoresCooldown) hasExplicitIgnore = true;
                     else if (statKey == Stat.BaseAddedCooldownCount) hasExplicitAddedUses = true;
-                    stats[statKey] = val;
+
+                    if (stockBase is not null)
+                    {
+                        long delta = (long)val - stockBase.GetValueOrDefault(statKey);
+                        if (delta != 0)
+                            AddStat(stats, statKey, delta);
+                        else if (!stats.ContainsKey(statKey))
+                            stats[statKey] = val;
+                    }
+                    else
+                    {
+                        stats[statKey] = val;
+                    }
                 }
             }
 

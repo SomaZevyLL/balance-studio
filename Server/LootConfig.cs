@@ -49,12 +49,18 @@ public sealed record ChestLootConfig
     public double ChestMultiplier { get; init; } = 1.0;
     public double StrongboxMultiplier { get; init; } = 1.0;
     public double VaalVesselMultiplier { get; init; } = 1.0;
+    public double SmugglersCacheMultiplier { get; init; } = 1.0;
+    public double HeistChestMultiplier { get; init; } = 1.0;
+    public double LeagueChestMultiplier { get; init; } = 1.0;
 
     [JsonIgnore]
     public bool IsDefault =>
         Math.Abs(ChestMultiplier - 1.0) < 1e-6
         && Math.Abs(StrongboxMultiplier - 1.0) < 1e-6
-        && Math.Abs(VaalVesselMultiplier - 1.0) < 1e-6;
+        && Math.Abs(VaalVesselMultiplier - 1.0) < 1e-6
+        && Math.Abs(SmugglersCacheMultiplier - 1.0) < 1e-6
+        && Math.Abs(HeistChestMultiplier - 1.0) < 1e-6
+        && Math.Abs(LeagueChestMultiplier - 1.0) < 1e-6;
 }
 
 public sealed record GlobalLootMultipliers

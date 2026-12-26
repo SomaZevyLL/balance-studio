@@ -1016,7 +1016,7 @@ function updateLootCardBadges() {
       : t.lStatusOff;
   }
 
-  const chestEdits = ['lChestQty', 'lStrongboxQty', 'lVaalQty'].filter(id => {
+  const chestEdits = ['lChestQty', 'lStrongboxQty', 'lVaalQty', 'lSmugglersCacheQty', 'lHeistChestQty', 'lLeagueChestQty'].filter(id => {
     const v = Number($(id)?.value ?? 1);
     return !isNaN(v) && Math.abs(v - 1.0) > 1e-6;
   }).length;
@@ -1620,7 +1620,10 @@ function renderLootChestsGrid() {
   el.innerHTML = [
     buildLootSliderRowHtml('lChestQty', t.lChestQty, t.lChestQtyHlp, ch.chestMultiplier ?? 1, 20, 5),
     buildLootSliderRowHtml('lStrongboxQty', t.lStrongboxQty, t.lStrongboxQtyHlp, ch.strongboxMultiplier ?? 1, 20, 5),
-    buildLootSliderRowHtml('lVaalQty', t.lVaalQty, t.lVaalQtyHlp, ch.vaalVesselMultiplier ?? 1, 20, 5)
+    buildLootSliderRowHtml('lVaalQty', t.lVaalQty, t.lVaalQtyHlp, ch.vaalVesselMultiplier ?? 1, 20, 5),
+    buildLootSliderRowHtml('lSmugglersCacheQty', t.lSmugglersCacheQty, t.lSmugglersCacheQtyHlp, ch.smugglersCacheMultiplier ?? 1, 20, 5),
+    buildLootSliderRowHtml('lHeistChestQty', t.lHeistChestQty, t.lHeistChestQtyHlp, ch.heistChestMultiplier ?? 1, 20, 5),
+    buildLootSliderRowHtml('lLeagueChestQty', t.lLeagueChestQty, t.lLeagueChestQtyHlp, ch.leagueChestMultiplier ?? 1, 20, 5)
   ].join('');
   wireMultFieldGroup(el);
 }
@@ -2108,7 +2111,10 @@ function collectLootConfig() {
     chests: {
       chestMultiplier: numOr('lChestQty', 1),
       strongboxMultiplier: numOr('lStrongboxQty', 1),
-      vaalVesselMultiplier: numOr('lVaalQty', 1)
+      vaalVesselMultiplier: numOr('lVaalQty', 1),
+      smugglersCacheMultiplier: numOr('lSmugglersCacheQty', 1),
+      heistChestMultiplier: numOr('lHeistChestQty', 1),
+      leagueChestMultiplier: numOr('lLeagueChestQty', 1)
     },
     tierBoosts: {
       rareCurrency: { maxBaseWeight: numOr('lTierCurrThresh', 5), multiplier: numOr('lTierCurrMult', 1) },

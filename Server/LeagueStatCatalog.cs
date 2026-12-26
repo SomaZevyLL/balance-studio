@@ -6,6 +6,7 @@ public enum LeagueParamMechanism
     PlayerStat,
     SystemSetting,
     SettlersCallback,
+    WombgiftEngine,
 }
 
 public sealed record LeagueGroupDescriptor(
@@ -696,11 +697,11 @@ public static class LeagueStatCatalog
             "Увеличивает количество крови улья во всех встречах Breach (включая крепость).",
             "Increased Hiveblood found across all Breach encounters (including Sky Fortress).",
             Stat.MapBreachHivebloodQuantityPlusPct, 0, 500, 10, "%"),
-        MapNum("breach_wombgift", "breach",
+        WombgiftNum("breach_wombgift", "breach",
             "Количество даров утробы (+%)", "Wombgift Quantity (+%)",
-            "Увеличивает шанс и количество даров утробы во всех встречах Breach.",
-            "Increased Wombgift chance and quantity from Breach encounters.",
-            Stat.MapBreachWombgiftQuantityPlusPct, 0, 500, 10, "%"),
+            "Действует на все мировые источники Breach (обычные разломы, улей, встроенную и отдельную крепость, кофры/руки, Врууна и колонию Tul & Esh) без капов ядра и применяется мгновенно.",
+            "Applies to all Breach world sources (Unstable Breaches, Hives, embedded and standalone Fortresses, coffers/hands, Vruun, and the Tul & Esh colony) without core caps and takes effect immediately.",
+            "wombgift_quantity", 0, 0, 500, 10, "%", "По умолч.", "Default"),
         MapNum("breach_extra_chests", "breach",
             "Доп. сундуки разлома (+N)", "Extra Breach Clasped Hands (+N)",
             "Дополнительные руки и сундуки в разломах (лимит ядра — 12; в крепости ограничено +6).",
@@ -1273,4 +1274,8 @@ public static class LeagueStatCatalog
     static LeagueParamDescriptor SettlersNum(string key, string groupId, string ru, string en, string hintRu, string hintEn,
         string cbKey, double defVal, double min, double max, double step, string unit, string? baseRu = null, string? baseEn = null) =>
         new(key, groupId, ru, en, hintRu, hintEn, LeagueParamMechanism.SettlersCallback, 0, cbKey, "number", defVal, min, max, step, unit, baseRu, baseEn);
+
+    static LeagueParamDescriptor WombgiftNum(string key, string groupId, string ru, string en, string hintRu, string hintEn,
+        string engineKey, double defVal, double min, double max, double step, string unit, string? baseRu = null, string? baseEn = null) =>
+        new(key, groupId, ru, en, hintRu, hintEn, LeagueParamMechanism.WombgiftEngine, 0, engineKey, "number", defVal, min, max, step, unit, baseRu, baseEn);
 }

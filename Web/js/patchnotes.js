@@ -255,7 +255,7 @@ const patchNotes = (() => {
       return 'sliders';
     }
     if (sectionId === 'leagues') {
-      if (/breach|hive|разлом|уль/.test(text)) return 'breach';
+      if (/breach|hive|wombgift|разлом|уль|утроб/.test(text)) return 'breach';
       if (/harvest|жатва|рощ/.test(text)) return 'harvest';
       if (/delirium|делириум|симулякр/.test(text)) return 'delirium';
       if (/ritual|ритуал/.test(text)) return 'ritual';

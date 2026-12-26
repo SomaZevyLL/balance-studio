@@ -886,11 +886,16 @@ public sealed class BalanceStudioState
         };
 
         var ch = cfg.Chests ?? new ChestLootConfig();
+        static double ClampChestMult(double v) =>
+            Math.Round(Math.Clamp(double.IsFinite(v) ? v : 1.0, 0.0, 20.0), 3);
         var cleanChests = new ChestLootConfig
         {
-            ChestMultiplier = ClampNum(ch.ChestMultiplier, 0, 20, 3),
-            StrongboxMultiplier = ClampNum(ch.StrongboxMultiplier, 0, 20, 3),
-            VaalVesselMultiplier = ClampNum(ch.VaalVesselMultiplier, 0, 20, 3),
+            ChestMultiplier = ClampChestMult(ch.ChestMultiplier),
+            StrongboxMultiplier = ClampChestMult(ch.StrongboxMultiplier),
+            VaalVesselMultiplier = ClampChestMult(ch.VaalVesselMultiplier),
+            SmugglersCacheMultiplier = ClampChestMult(ch.SmugglersCacheMultiplier),
+            HeistChestMultiplier = ClampChestMult(ch.HeistChestMultiplier),
+            LeagueChestMultiplier = ClampChestMult(ch.LeagueChestMultiplier),
         };
 
         var tb = cfg.TierBoosts ?? new TierBoostConfig();
@@ -2209,6 +2214,7 @@ public sealed class BalanceStudioState
             ApplyToNonAtlasMaps = cfg.ApplyToNonAtlasMaps,
             Values = cleanVals,
             CustomMapStats = cleanCustom,
+            Wombgifts = WombgiftDropConfig.Normalize(cfg.Wombgifts),
         };
     }
 

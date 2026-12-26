@@ -763,6 +763,17 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
     && bossesJs.includes('boss-mode-seg') && bossesJs.includes('boss-pool-head') && bossesJs.includes('boss-pool-summary')
     && stylesCss.includes('#bossEditor .boss-mode-seg') && stylesCss.includes('#bossEditor tr.boss-pool-head th'),
     'Bosses UI must include category/quick filter chips, localized BOSS_LOOT_I18N, segmented Normal/Uber switcher, and expressive pool headers');
+
+  // v1.3.7 hotfix regression guards: granular Chest IIQ subcategories + Quick Start guide modal
+  check(lootJs.includes('lSmugglersCacheQty') && lootJs.includes('lHeistChestQty') && lootJs.includes('lLeagueChestQty')
+    && lootJs.includes('smugglersCacheMultiplier') && lootJs.includes('heistChestMultiplier') && lootJs.includes('leagueChestMultiplier'),
+    'tab-loot.js must expose Smuggler\'s Cache, Heist, and League chest IIQ controls');
+  const guideJs = scripts.get('js/guide.js');
+  check(Boolean(guideJs) && Boolean(dictionaries.GUIDE_I18N)
+    && ids.has('btnQuickGuide') && ids.has('guideModal') && ids.has('bsFirstVisitBanner')
+    && guideJs.includes("GUIDE_SEEN_KEY = 'bs_guide_seen'") && guideJs.includes('bsStorage.get(GUIDE_SEEN_KEY)')
+    && guideJs.includes('openGuideModal') && guideJs.includes('closeGuideModal'),
+    'Quick Start guide modal must be wired with GUIDE_I18N, bsStorage persistence, and header/banner controls');
 }
 if (failures.length) {
   failures.forEach(msg => console.log('[FAIL] ' + msg));

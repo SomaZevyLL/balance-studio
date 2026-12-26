@@ -58,6 +58,17 @@ const LEAGUES_I18N = {
     toastAdded: 'Свойство добавлено в список (не забудьте сохранить).',
     toastDup: 'Это свойство уже есть в списке — обновите его значение ниже.',
     confirmReset: 'Вернуть исходные настройки лиг и отключить их изменение?',
+    wombTitle: 'Соотношение и множители Wombgifts',
+    wombColType: 'Вид',
+    wombColBase: 'База',
+    wombColWeight: 'Вес',
+    wombColShare: 'Доля',
+    wombColMult: 'Множитель',
+    wombIgnoreLvl: 'Игнорировать уровень локации (Mysterious до 68 ур.)',
+    wombReset: 'Сбросить Wombgifts',
+    wombOff: 'выкл',
+    wombHint: 'Действует на все мировые дропы Breach (обычные разломы, улей, встроенная и отдельная крепость, кофры/руки, Вруун и колония Tul & Esh). Вес 0 полностью отключает вид. Не затрагивает рецепт 5-в-1 у торговца и ветку Misc в Дереве Breach.',
+    wombAllZero: 'Все виды имеют вес 0 — мировые дропы Wombgifts будут отключены.',
   },
   en: {
     pageTitle: 'League Mechanics',
@@ -108,6 +119,17 @@ const LEAGUES_I18N = {
     toastAdded: 'Stat added to the list (remember to save).',
     toastDup: 'This stat is already in the list — edit its value below.',
     confirmReset: 'Restore default league settings and disable overrides?',
+    wombTitle: 'Wombgift Weights & Multipliers',
+    wombColType: 'Type',
+    wombColBase: 'Base',
+    wombColWeight: 'Weight',
+    wombColShare: 'Share',
+    wombColMult: 'Multiplier',
+    wombIgnoreLvl: 'Ignore area level (Mysterious below lvl 68)',
+    wombReset: 'Reset Wombgifts',
+    wombOff: 'off',
+    wombHint: 'Applies to all Breach world drops (Unstable Breaches, Hives, embedded and standalone Fortresses, coffers/hands, Vruun, and the Tul & Esh colony). Weight 0 disables a type completely. Does not affect the 5-to-1 vendor recipe or the Breach Tree Misc branch.',
+    wombAllZero: 'All types have weight 0 — world Wombgift drops will be suppressed.',
   }
 };
 
@@ -148,6 +170,35 @@ const LG_GROUP_SVG = {
 };
 function leagueGroupIcon(id) { return LG_GROUP_SVG[id] || LG_GROUP_SVG.global_maps; }
 
+const DEFAULT_WOMBGIFT_CATALOG = [
+  { key: 'EquipmentFruit', baseItemId: 'Metadata/Items/Chayula/EquipmentFruit', nameRu: 'Provisioning Wombgift', nameEn: 'Provisioning Wombgift', vanillaWeight: 44, dropLevel: 1 },
+  { key: 'CurrencyFruit', baseItemId: 'Metadata/Items/Chayula/CurrencyFruit', nameRu: 'Lavish Wombgift', nameEn: 'Lavish Wombgift', vanillaWeight: 24, dropLevel: 13 },
+  { key: 'UniqueItemFruit', baseItemId: 'Metadata/Items/Chayula/UniqueItemFruit', nameRu: 'Ancient Wombgift', nameEn: 'Ancient Wombgift', vanillaWeight: 19, dropLevel: 21 },
+  { key: 'MiscFruit', baseItemId: 'Metadata/Items/Chayula/MiscFruit', nameRu: 'Mysterious Wombgift', nameEn: 'Mysterious Wombgift', vanillaWeight: 13, dropLevel: 68 }
+];
+
+function getWombgiftCatalog() {
+  return (leaguesData && Array.isArray(leaguesData.wombgiftCatalog) && leaguesData.wombgiftCatalog.length)
+    ? leaguesData.wombgiftCatalog
+    : DEFAULT_WOMBGIFT_CATALOG;
+}
+
+function cloneWombgiftsConfig(wg) {
+  const types = {};
+  const src = wg?.types || {};
+  for (const [k, v] of Object.entries(src)) {
+    if (!v || typeof v !== 'object') continue;
+    types[k] = {
+      weight: Number.isFinite(Number(v.weight)) ? Number(v.weight) : 0,
+      multiplier: Number.isFinite(Number(v.multiplier)) ? Number(v.multiplier) : 1
+    };
+  }
+  return {
+    ignoreDropLevel: !!wg?.ignoreDropLevel,
+    types
+  };
+}
+
 function cloneLeaguesConfig(cfg) {
   return {
     enabled: !!cfg?.enabled,
@@ -158,8 +209,51 @@ function cloneLeaguesConfig(cfg) {
       statKey: x.statKey || '',
       value: Number(x.value) || 0,
       comment: x.comment || ''
-    }))
+    })),
+    wombgifts: cloneWombgiftsConfig(cfg?.wombgifts)
   };
+}
+
+function getWombgiftWeight(desc) {
+  const rule = leaguesDraft?.wombgifts?.types?.[desc.key];
+  return (rule && Number.isFinite(rule.weight)) ? rule.weight : desc.vanillaWeight;
+}
+
+function getWombgiftMult(desc) {
+  const rule = leaguesDraft?.wombgifts?.types?.[desc.key];
+  return (rule && Number.isFinite(rule.multiplier)) ? rule.multiplier : 1;
+}
+
+function setWombgiftRule(desc, weight, mult) {
+  if (!leaguesDraft) return;
+  if (!leaguesDraft.wombgifts) leaguesDraft.wombgifts = { ignoreDropLevel: false, types: {} };
+  const w = Math.max(0, Math.min(1000, Number.isFinite(weight) ? weight : desc.vanillaWeight));
+  const m = Math.max(0, Math.min(10, Number.isFinite(mult) ? mult : 1));
+  const wDef = Math.abs(w - desc.vanillaWeight) < 1e-6;
+  const mDef = Math.abs(m - 1) < 1e-6;
+  if (wDef && mDef) {
+    delete leaguesDraft.wombgifts.types[desc.key];
+  } else {
+    leaguesDraft.wombgifts.types[desc.key] = { weight: w, multiplier: m };
+  }
+  updateLeaguesSummaryBadges();
+}
+
+function countWombgiftChanges() {
+  const wg = leaguesDraft?.wombgifts;
+  if (!wg) return 0;
+  let n = wg.ignoreDropLevel ? 1 : 0;
+  for (const desc of getWombgiftCatalog()) {
+    if (Math.abs(getWombgiftWeight(desc) - desc.vanillaWeight) > 1e-6) n++;
+    if (Math.abs(getWombgiftMult(desc) - 1) > 1e-6) n++;
+  }
+  return n;
+}
+
+function resetWombgiftsDraft() {
+  if (!leaguesDraft) return;
+  leaguesDraft.wombgifts = { ignoreDropLevel: false, types: {} };
+  updateLeaguesSummaryBadges();
 }
 
 function getLeagueDraftValue(param) {
@@ -194,6 +288,7 @@ function countLeaguesDraftChanges() {
     if (isLeagueParamChanged(p)) n++;
   }
   n += (leaguesDraft.customMapStats || []).filter(x => x.statId && x.value !== 0).length;
+  n += countWombgiftChanges();
   return n;
 }
 
@@ -263,16 +358,25 @@ function renderLeaguesSubtabCards(subtab, containerId, applyFilter) {
     const grpName = lang === 'en' ? grp.nameEn : grp.nameRu;
     const grpDesc = lang === 'en' ? grp.descEn : grp.descRu;
     const allParams = leaguesData.params.filter(p => p.groupId === grp.id);
-    const changedCount = allParams.filter(isLeagueParamChanged).length;
+    const wombChanges = grp.id === 'breach' ? countWombgiftChanges() : 0;
+    const changedCount = allParams.filter(isLeagueParamChanged).length + wombChanges;
 
     if (onlyCh && changedCount === 0) continue;
 
     let visibleParams = onlyCh ? allParams.filter(isLeagueParamChanged) : allParams;
+    let showWombBox = grp.id === 'breach' && (!onlyCh || wombChanges > 0);
     if (q) {
       const grpMatch = grpName.toLowerCase().includes(q)
         || grp.nameRu.toLowerCase().includes(q)
         || grp.nameEn.toLowerCase().includes(q)
         || grp.id.toLowerCase().includes(q);
+      const wombMatch = grp.id === 'breach' && (
+        q.includes('womb') || q.includes('утроб') || q.includes('дар')
+        || getWombgiftCatalog().some(w =>
+          w.nameRu.toLowerCase().includes(q)
+          || w.nameEn.toLowerCase().includes(q)
+          || w.key.toLowerCase().includes(q))
+      );
       if (!grpMatch) {
         visibleParams = visibleParams.filter(p =>
           p.nameRu.toLowerCase().includes(q)
@@ -281,48 +385,105 @@ function renderLeaguesSubtabCards(subtab, containerId, applyFilter) {
           || (p.statName || '').toLowerCase().includes(q)
           || (p.settingKey || '').toLowerCase().includes(q)
           || String(p.statId || '').includes(q)
+          || (wombMatch && p.key === 'breach_wombgift')
         );
-        if (visibleParams.length === 0) continue;
+        showWombBox = wombMatch && (!onlyCh || wombChanges > 0);
+        if (visibleParams.length === 0 && !showWombBox) continue;
       }
     }
 
+    const renderWombSubBlock = () => {
+      const catalog = getWombgiftCatalog();
+      const totalWeight = catalog.reduce((acc, w) => acc + Math.max(0, getWombgiftWeight(w)), 0);
+      const ignoreLvl = !!leaguesDraft.wombgifts?.ignoreDropLevel;
+      const anyWombChanged = countWombgiftChanges() > 0;
+      const rows = catalog.map(w => {
+        const wVal = getWombgiftWeight(w);
+        const mVal = getWombgiftMult(w);
+        const sharePct = totalWeight > 0 ? (Math.max(0, wVal) / totalWeight * 100) : 0;
+        const shareTxt = wVal <= 0 ? lt.wombOff : (sharePct.toFixed(1).replace(/\.0$/, '') + '%');
+        const rowChanged = Math.abs(wVal - w.vanillaWeight) > 1e-6 || Math.abs(mVal - 1) > 1e-6;
+        const name = lang === 'en' ? w.nameEn : w.nameRu;
+        return `<tr class="lg-womb-row${rowChanged ? ' is-changed' : ''}${wVal <= 0 ? ' is-off' : ''}" data-lgwrow="${esc(w.key)}">
+          <td class="lg-womb-name">${esc(name)} <span class="lg-womb-lvl">L${w.dropLevel}+</span></td>
+          <td class="lg-womb-base">${w.vanillaWeight}%</td>
+          <td class="lg-womb-cell"><input type="number" class="input-sm lg-womb-num" data-lgww="${esc(w.key)}" aria-label="${esc(lt.wombColWeight + ' · ' + name)}" min="0" max="1000" step="1" value="${wVal}"></td>
+          <td class="lg-womb-share" data-lgwshare="${esc(w.key)}">${esc(shareTxt)}</td>
+          <td class="lg-womb-cell"><span class="lg-womb-mult-wrap"><span class="lg-womb-x" aria-hidden="true">×</span><input type="number" class="input-sm lg-womb-num" data-lgwm="${esc(w.key)}" aria-label="${esc(lt.wombColMult + ' · ' + name)}" min="0" max="10" step="0.1" value="${mVal}"></span></td>
+        </tr>`;
+      }).join('');
+      return `<div id="lgWombBox" class="lg-womb-box${anyWombChanged ? ' is-changed' : ''}" data-lgwbox="breach">
+        <div class="lg-womb-head">
+          <span class="lg-womb-title">${esc(lt.wombTitle)}</span>
+          <button type="button" class="btn sm lg-womb-reset" data-lgwreset="breach"${anyWombChanged ? '' : ' hidden'}>${esc(lt.wombReset)}</button>
+        </div>
+        <table class="lg-womb-tbl">
+          <thead>
+            <tr>
+              <th>${esc(lt.wombColType)}</th>
+              <th class="num">${esc(lt.wombColBase)}</th>
+              <th class="num">${esc(lt.wombColWeight)}</th>
+              <th class="num">${esc(lt.wombColShare)}</th>
+              <th class="num">${esc(lt.wombColMult)}</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <div class="lg-womb-warn${totalWeight <= 0 ? '' : ' hidden'}" data-lgwwarn="breach">${esc(lt.wombAllZero)}</div>
+        <div class="lg-womb-foot">
+          <label class="lg-womb-ignore">
+            <input type="checkbox" data-lgwignore="breach" ${ignoreLvl ? 'checked' : ''}>
+            <span>${esc(lt.wombIgnoreLvl)}</span>
+          </label>
+          <div class="lg-rule-hint">${esc(lt.wombHint)}</div>
+        </div>
+      </div>`;
+    };
+
+    let wombInserted = false;
     const rowsHtml = visibleParams.map(p => {
       const pName = lang === 'en' ? p.nameEn : p.nameRu;
       const pHint = lang === 'en' ? p.hintEn : p.hintRu;
       const curVal = getLeagueDraftValue(p);
       const changed = Math.abs(curVal - p.defaultValue) > 1e-6;
-      const origin = { SystemSetting: lt.server, PlayerStat: lt.character, SettlersCallback: lt.settlers }[p.mechanism];
+      const origin = { SystemSetting: lt.server, PlayerStat: lt.character, SettlersCallback: lt.settlers, WombgiftEngine: lt.server }[p.mechanism];
       const ref = [p.key, p.statName || p.settingKey, p.statId ? '#' + p.statId : ''].filter(Boolean).join(' · ');
       const label = `<span class="lg-rule-title" title="${esc(ref)}">${esc(pName)}${origin ? ` <small>${esc(origin)}</small>` : ''}</span>`;
       const attrs = `aria-label="${esc(pName)}" data-lgkey="${esc(p.key)}"`;
       const hint = `<div class="lg-rule-hint" title="${esc(pHint)}">${esc(pHint)}</div>`;
       const cls = 'lg-param' + (changed ? ' is-changed' : '');
+      let rowHtml;
       if (p.controlType === 'toggle') {
-        return `<div class="${cls} lg-toggle">
+        rowHtml = `<div class="${cls} lg-toggle">
           <div class="lg-row-info">${label}${hint}</div>
           <div class="lg-row-ctrl lg-row-ctrl-toggle">
             <input type="checkbox" class="bs-toggle" ${attrs} ${curVal >= 0.5 ? 'checked' : ''}>
           </div>
         </div>`;
+      } else {
+        const step = p.mechanism === 'MapStat' || p.mechanism === 'PlayerStat' || Number.isInteger(p.step) ? 1 : 0.001;
+        const unitText = p.unit === 's' ? (lang === 'ru' ? 'с' : 's') : (p.unit || '');
+        const baseText = (lang === 'en' ? p.baseEn : p.baseRu)
+          || (p.defaultValue === 0 && (p.mechanism === 'MapStat' || p.mechanism === 'PlayerStat')
+            ? lt.vanillaBase
+            : `${lt.defaultLbl} ${p.defaultValue}${unitText}`);
+        rowHtml = `<div class="${cls}">
+          <div class="lg-row-info">${label}${hint}</div>
+          <div class="lg-row-ctrl">
+            <input type="range" class="lg-slider" aria-label="${esc(pName)}" data-lgrange="${esc(p.key)}" min="${p.min}" max="${p.max}" step="${p.step}" value="${curVal}">
+            <input type="number" class="input-sm lg-num" ${attrs} min="${p.min}" max="${p.max}" step="${step}" value="${curVal}">
+            <span class="lg-unit">${esc(unitText)}</span>
+            <span class="lg-base" title="${esc(baseText)}">${esc(baseText)}</span>
+            <button type="button" class="btn sm lg-reset-btn" data-lgreset="${esc(p.key)}" title="${esc(lt.resetParam)}" aria-label="${esc(lt.resetParam + ' · ' + pName)}" ${changed ? '' : 'hidden'}>↺</button>
+          </div>
+        </div>`;
       }
-
-      const step = p.mechanism === 'MapStat' || p.mechanism === 'PlayerStat' || Number.isInteger(p.step) ? 1 : 0.001;
-      const unitText = p.unit === 's' ? (lang === 'ru' ? 'с' : 's') : (p.unit || '');
-      const baseText = (lang === 'en' ? p.baseEn : p.baseRu)
-        || (p.defaultValue === 0 && (p.mechanism === 'MapStat' || p.mechanism === 'PlayerStat')
-          ? lt.vanillaBase
-          : `${lt.defaultLbl} ${p.defaultValue}${unitText}`);
-      return `<div class="${cls}">
-        <div class="lg-row-info">${label}${hint}</div>
-        <div class="lg-row-ctrl">
-          <input type="range" class="lg-slider" aria-label="${esc(pName)}" data-lgrange="${esc(p.key)}" min="${p.min}" max="${p.max}" step="${p.step}" value="${curVal}">
-          <input type="number" class="input-sm lg-num" ${attrs} min="${p.min}" max="${p.max}" step="${step}" value="${curVal}">
-          <span class="lg-unit">${esc(unitText)}</span>
-          <span class="lg-base" title="${esc(baseText)}">${esc(baseText)}</span>
-          <button type="button" class="btn sm lg-reset-btn" data-lgreset="${esc(p.key)}" title="${esc(lt.resetParam)}" aria-label="${esc(lt.resetParam + ' · ' + pName)}" ${changed ? '' : 'hidden'}>↺</button>
-        </div>
-      </div>`;
-    }).join('');
+      if (showWombBox && p.key === 'breach_wombgift') {
+        wombInserted = true;
+        rowHtml += renderWombSubBlock();
+      }
+      return rowHtml;
+    }).join('') + (showWombBox && !wombInserted ? renderWombSubBlock() : '');
 
     cardsHtml.push(`<section data-lg-group="${esc(grp.id)}" class="card lg-card${changedCount ? ' is-changed' : ''}">
       <div class="lg-card-heading">
@@ -343,6 +504,16 @@ function renderLeaguesSubtabCards(subtab, containerId, applyFilter) {
     ? cardsHtml.join('')
     : `<div class="card lg-no-match">${esc(lt.customNoMatch)}</div>`;
 
+  function refreshGroupBadge(card, groupId) {
+    const count = leaguesData.params.filter(p => p.groupId === groupId && isLeagueParamChanged(p)).length
+      + (groupId === 'breach' ? countWombgiftChanges() : 0);
+    const badge = card.querySelector('.badge');
+    card.classList.toggle('is-changed', count > 0);
+    badge.classList.toggle('ok', count > 0);
+    badge.textContent = count ? lt.activeBadge(count) : lt.vanillaBadge;
+    return count;
+  }
+
   // Preserve focus and pointer targets when moving between two inputs.
   function updateRow(el, param, commit) {
     const row = el.closest('.lg-param');
@@ -351,12 +522,35 @@ function renderLeaguesSubtabCards(subtab, containerId, applyFilter) {
     row.classList.toggle('is-changed', changed);
     const reset = row.querySelector('[data-lgreset]');
     if (reset) reset.hidden = !changed;
-    const count = leaguesData.params.filter(p => p.groupId === param.groupId && isLeagueParamChanged(p)).length;
-    const badge = card.querySelector('.badge');
-    card.classList.toggle('is-changed', count > 0);
-    badge.classList.toggle('ok', count > 0);
-    badge.textContent = count ? lt.activeBadge(count) : lt.vanillaBadge;
+    refreshGroupBadge(card, param.groupId);
     if (commit && onlyCh && !changed) renderLeaguesSubtabCards(subtab, containerId, applyFilter);
+  }
+
+  function updateWombUi(box, commit) {
+    if (!box) return;
+    const catalog = getWombgiftCatalog();
+    const totalWeight = catalog.reduce((acc, w) => acc + Math.max(0, getWombgiftWeight(w)), 0);
+    for (const w of catalog) {
+      const wVal = getWombgiftWeight(w);
+      const mVal = getWombgiftMult(w);
+      const sharePct = totalWeight > 0 ? (Math.max(0, wVal) / totalWeight * 100) : 0;
+      const shareEl = box.querySelector(`[data-lgwshare="${CSS.escape(w.key)}"]`);
+      if (shareEl) shareEl.textContent = wVal <= 0 ? lt.wombOff : (sharePct.toFixed(1).replace(/\.0$/, '') + '%');
+      const tr = box.querySelector(`[data-lgwrow="${CSS.escape(w.key)}"]`);
+      if (tr) {
+        tr.classList.toggle('is-changed', Math.abs(wVal - w.vanillaWeight) > 1e-6 || Math.abs(mVal - 1) > 1e-6);
+        tr.classList.toggle('is-off', wVal <= 0);
+      }
+    }
+    const warn = box.querySelector('[data-lgwwarn]');
+    if (warn) warn.classList.toggle('hidden', totalWeight > 0);
+    const anyChanged = countWombgiftChanges() > 0;
+    box.classList.toggle('is-changed', anyChanged);
+    const resetBtn = box.querySelector('[data-lgwreset]');
+    if (resetBtn) resetBtn.hidden = !anyChanged;
+    const card = box.closest('.lg-card');
+    if (card) refreshGroupBadge(card, 'breach');
+    if (commit && onlyCh && !anyChanged) renderLeaguesSubtabCards(subtab, containerId, applyFilter);
   }
 
   // Wire controls inside this grid
@@ -407,6 +601,49 @@ function renderLeaguesSubtabCards(subtab, containerId, applyFilter) {
       renderLeaguesSubtabCards(subtab, containerId, applyFilter);
     };
   });
+
+  const wombBox = host.querySelector('[data-lgwbox="breach"]');
+  if (wombBox) {
+    const catalog = getWombgiftCatalog();
+    wombBox.querySelectorAll('[data-lgww]').forEach(inp => {
+      const desc = catalog.find(w => w.key === inp.dataset.lgww);
+      if (!desc) return;
+      const sync = commit => {
+        if (!validNumbers([inp], commit)) return;
+        setWombgiftRule(desc, Number(inp.value), getWombgiftMult(desc));
+        updateWombUi(wombBox, commit);
+      };
+      inp.oninput = () => sync(false);
+      inp.onchange = () => sync(true);
+    });
+    wombBox.querySelectorAll('[data-lgwm]').forEach(inp => {
+      const desc = catalog.find(w => w.key === inp.dataset.lgwm);
+      if (!desc) return;
+      const sync = commit => {
+        if (!validNumbers([inp], commit)) return;
+        setWombgiftRule(desc, getWombgiftWeight(desc), Number(inp.value));
+        updateWombUi(wombBox, commit);
+      };
+      inp.oninput = () => sync(false);
+      inp.onchange = () => sync(true);
+    });
+    const ign = wombBox.querySelector('[data-lgwignore="breach"]');
+    if (ign) {
+      ign.onchange = () => {
+        if (!leaguesDraft.wombgifts) leaguesDraft.wombgifts = { ignoreDropLevel: false, types: {} };
+        leaguesDraft.wombgifts.ignoreDropLevel = !!ign.checked;
+        updateLeaguesSummaryBadges();
+        updateWombUi(wombBox, true);
+      };
+    }
+    const rst = wombBox.querySelector('[data-lgwreset="breach"]');
+    if (rst) {
+      rst.onclick = () => {
+        resetWombgiftsDraft();
+        renderLeaguesSubtabCards(subtab, containerId, applyFilter);
+      };
+    }
+  }
 }
 
 async function searchLeagueMapStats(q) {
@@ -509,6 +746,7 @@ function applyLeaguesQuickTemplate(kind) {
   if (kind === 'clear') {
     leaguesDraft.values = {};
     leaguesDraft.customMapStats = [];
+    leaguesDraft.wombgifts = { ignoreDropLevel: false, types: {} };
     renderLeaguesAll();
     toast(lt.toastQuick(lt.qClearAll));
     return;
@@ -576,7 +814,8 @@ async function saveLeagues() {
     enabled: !!leaguesDraft.enabled,
     applyToNonAtlasMaps: !!leaguesDraft.applyToNonAtlasMaps,
     values: leaguesDraft.values || {},
-    customMapStats: (leaguesDraft.customMapStats || []).filter(x => x.statId && x.value !== 0)
+    customMapStats: (leaguesDraft.customMapStats || []).filter(x => x.statId && x.value !== 0),
+    wombgifts: leaguesDraft.wombgifts || { ignoreDropLevel: false, types: {} }
   };
   const res = await apiRequest('/api/leagues/save', {
     method: 'POST',

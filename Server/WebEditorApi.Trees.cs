@@ -19,8 +19,8 @@ public sealed partial class WebEditorServer
             error = string.Equals(ctx.Request.QueryString["lang"], "en", StringComparison.OrdinalIgnoreCase) ? en : ru
         });
 
-    static Task TreeForbidden(StudioHttpContext ctx) => TreeError(ctx, 403, "trees_forbidden",
-        "Доступно только администратору на порту 7075", "Only available to administrators on port 7075");
+    Task TreeForbidden(StudioHttpContext ctx) => TreeError(ctx, 403, "trees_forbidden",
+        $"Доступно только администратору на порту {_port}", $"Only available to administrators on port {_port}");
 
     async Task<bool> TryHandlePublicTreesAsync(StudioHttpContext ctx, string method, string path)
     {
@@ -148,7 +148,7 @@ public sealed partial class WebEditorServer
 
     async Task HandleTreesAdminAsync(StudioHttpContext ctx, string method, string path)
     {
-        if (_port != 7075 || ctx.Request.LocalEndPoint?.Port != _port)
+        if (ctx.Request.LocalEndPoint?.Port != _port)
         {
             await TreeForbidden(ctx);
             return;

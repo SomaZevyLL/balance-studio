@@ -956,7 +956,41 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             AddAdmin("crafting", "crafting", "laborb", "labOrbEnabled", $"{loEntity} · {loLbl}", loAfter, "new");
         }
         Group("leagues", L("Лиговые механики", "League Mechanics"), "✵");
-        Compare(new LeagueMechanicsConfig(), s.Leagues);
+        var leaguesSection = Sections[^1];
+        Compare(new LeagueMechanicsConfig(), s.Leagues with { Wombgifts = new() });
+        if (s.Leagues.Enabled && s.Leagues.Wombgifts is { IsDefault: false } wg)
+        {
+            const string breachEntity = "Breach";
+            if (wg.IgnoreDropLevel)
+            {
+                string lbl = L("Wombgifts: игнорировать уровень локации", "Wombgifts: ignore area level");
+                leaguesSection.Entries.Add(new(lbl, L("Выкл.", "Off"), L("Вкл.", "On"), "buff", null, breachEntity));
+                AddAdmin("leagues", "leagues", "leagues", "breach_wombgift", $"{breachEntity} · {lbl}", $"{L("Выкл.", "Off")} → {L("Вкл.", "On")}", "buff");
+            }
+            foreach (var desc in WombgiftDropConfig.Catalog)
+            {
+                double w = wg.GetWeight(desc.Key);
+                if (Math.Abs(w - desc.VanillaWeight) > 1e-6)
+                {
+                    string lbl = L($"Вес {desc.NameRu}", $"{desc.NameEn} weight");
+                    string before = Number(desc.VanillaWeight);
+                    string after = w <= 0 ? L("0 (Выкл.)", "0 (Off)") : Number(w);
+                    string kind = w > desc.VanillaWeight ? "buff" : "nerf";
+                    leaguesSection.Entries.Add(new(lbl, before, after, kind, IconCatalog.NormalizeArt(IconCatalog.ByBaseId(desc.BaseItemId)), breachEntity));
+                    AddAdmin("leagues", "leagues", "leagues", "breach_wombgift", $"{breachEntity} · {lbl}", $"{before} → {after}", kind);
+                }
+                double m = wg.GetMultiplier(desc.Key);
+                if (Math.Abs(m - 1.0) > 1e-6)
+                {
+                    string lbl = L($"Множитель {desc.NameRu}", $"{desc.NameEn} multiplier");
+                    string before = "×1";
+                    string after = m <= 0 ? L("×0 (Выкл.)", "×0 (Off)") : $"×{Number(m)}";
+                    string kind = m > 1.0 ? "buff" : "nerf";
+                    leaguesSection.Entries.Add(new(lbl, before, after, kind, IconCatalog.NormalizeArt(IconCatalog.ByBaseId(desc.BaseItemId)), breachEntity));
+                    AddAdmin("leagues", "leagues", "leagues", "breach_wombgift", $"{breachEntity} · {lbl}", $"{before} → {after}", kind);
+                }
+            }
+        }
         Group("difficulty", L("Баланс монстров", "Monster Balance"), "☠");
         var diffSection = Sections[^1];
         var diffMon = s.Difficulty.Monsters;
@@ -1729,6 +1763,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         if (key == "FixAct4GrandArena") return L("Фикс софтлока Акта 4: The Grand Arena → Daresso", "Act 4 softlock fix: The Grand Arena → Daresso");
         if (key == "FixAct4AscentPortal") return L("Фикс софтлока Акта 4: The Ascent → Oriath Portal (Акт 5)", "Act 4 softlock fix: The Ascent → Oriath Portal (Act 5)");
         if (key == "FixNaturalMapTierDrops") return L("Фикс дропа карт тиром выше (+1/+2 без нодов Атласа)", "Higher-tier map drop fix (+1/+2 without Atlas nodes)");
+        if (key == "SmugglersCacheMultiplier") return L("Множитель Smuggler's Cache (Heist)", "Smuggler's Cache (Heist) multiplier");
+        if (key == "HeistChestMultiplier") return L("Множитель сундуков Heist", "Heist reward chests multiplier");
+        if (key == "LeagueChestMultiplier") return L("Множитель сундуков лиг (Blight / Expedition / Delve / Legion / Labyrinth)", "League chests multiplier (Blight / Expedition / Delve / Legion / Labyrinth)");
         if (!ru) return key switch { "TitleEn" => "Title", "DescriptionEn" => "Description", _ => words };
         return key switch
         {
