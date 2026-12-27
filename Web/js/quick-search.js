@@ -221,7 +221,7 @@ const quickSearch = (() => {
     const labels = new Map();
     for (const dict of [I18N, AFF_I18N, CADIRO_I18N, QOL_CONV_I18N, DROP_FEED_I18N, ACCESS_I18N, CHAT_HUB_I18N,
       DEATH_RECAP_I18N, FAUSTUS_I18N, CON_T, CH_T, CORE_I18N, COSM_I18N, CRAFT_I18N, DC_I18N, EXC_UI_I18N,
-      LEAGUES_I18N, LEAGUES_HUB_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, fastCampaignLabels]) {
+      LEAGUES_I18N, LEAGUES_HUB_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, V14_I18N, fastCampaignLabels]) {
       for (const key of Object.keys(dict.ru)) {
         const pair = [dict.ru[key], dict.en[key]];
         if (pair.every(v => typeof v === 'string')) labels.set(tr(pair).trim(), pair);
@@ -268,7 +268,10 @@ const quickSearch = (() => {
       const [tab, view, sub, tree] = route.split('/');
       const section = tabs.get(tab) || ['Действия', 'Actions'];
       const label = sub && $(sub)?.textContent.trim();
-      const child = view === 'qol' ? ['QoL', 'QoL'] : tree ? [TREE_I18N.ru[tree], TREE_I18N.en[tree]]
+      const v14Sub = sub && /^v14\d{2}Btn$/.test(sub) && typeof BS14 !== 'undefined' && typeof BS14.byButtonId === 'function'
+        ? BS14.byButtonId(sub) : null;
+      const child = v14Sub ? [v14Sub.title.ru, v14Sub.title.en]
+        : view === 'qol' ? ['QoL', 'QoL'] : tree ? [TREE_I18N.ru[tree], TREE_I18N.en[tree]]
         : label ? pairFor(label) : view && view !== tab ? pairFor(select('[data-open="' + view + '"]')?.textContent.trim() || '') : null;
       const crumbs = section.map((s,i) => child?.[i] ? s + ' → ' + child[i] : s);
       const name = [tab,view || tab,sub || '',tree || '',normalize(tr(titles))].join('/');
@@ -289,12 +292,20 @@ const quickSearch = (() => {
 
     for (const [route,selector,ru,en,dr,de,aliases] of catalog)
       add(route, selector, [ru,en], [dr,de], aliases, route === '!' ? 'action' : 'feature');
+    if (typeof BS14 !== 'undefined' && typeof BS14.list === 'function') {
+      for (const entry of BS14.list()) {
+        const selector = '#' + entry.id + 'Title';
+        if (targets.has(selector)) continue;
+        const route = `${entry.tab}/${entry.view || ''}/${entry.id}Btn`;
+        add(route, selector, [entry.title.ru, entry.title.en], [entry.desc.ru, entry.desc.en], entry.aliases || '', 'feature');
+      }
+    }
     for (const [tab,titles] of tabs)
       add(tab, '[data-tab=' + tab + ']', titles, descriptions[tab], '', 'tab');
 
     const params = new Map((leaguesData?.params || []).map(p => [p.key,p]));
     for (const el of document.querySelectorAll('main [data-page] :is(' + scan + ')')) {
-      if (el.closest('[hidden],dialog') || el.matches('[data-tree]')) continue;
+      if (el.closest('[hidden],dialog,[data-v14-bar],[data-v14-panel]') || el.matches('[data-tree]')) continue;
       const isLabel = el.matches('label,.toggle-row,.chk-row');
       const node = isLabel ? el.control || el.querySelector('input,select,button') ||
         el.closest('.field')?.querySelector('input,select') : el;
@@ -452,7 +463,14 @@ const quickSearch = (() => {
     clearTimeout(timer);
     if (item.kind === 'action') return select(item.selector).click();
     const button = item.sub && $(item.sub);
-    switchTab(item.tab, item.view, { tree: item.tree, consoleSub: button?.dataset?.consub });
+    const v14Entry = item.sub && /^v14\d{2}Btn$/.test(item.sub) && typeof BS14 !== 'undefined' && typeof BS14.byButtonId === 'function'
+      ? BS14.byButtonId(item.sub)
+      : null;
+    if (v14Entry) {
+      switchTab(item.tab, item.view, { tree: item.tree, v14: v14Entry.key, focusV14: true, force: true });
+    } else {
+      switchTab(item.tab, item.view, { tree: item.tree, consoleSub: button?.dataset?.consub });
+    }
     if (item.kind === 'tab') return select(item.selector).focus({ preventScroll: true });
     let handledLeagueCard = false;
     if (item.tab === 'leagues' && typeof openLeagueCard === 'function') {
@@ -474,7 +492,7 @@ const quickSearch = (() => {
         }
       }
     }
-    if (!handledLeagueCard && button && !button.classList.contains('active')) button.click();
+    if (!handledLeagueCard && !v14Entry && button && !button.classList.contains('active')) button.click();
     if (item.node?.closest('#aConnVpnPane')) $('aConnModeVpn').click();
     if (item.node?.closest('#aConnPortholePane')) $('aConnModePorthole').click();
     if (item.tab === 'leagues' && !handledLeagueCard && item.selector && !select(item.selector)) {
@@ -509,7 +527,7 @@ const quickSearch = (() => {
         bsToast(tr(['Настройка недоступна. Открыт раздел.', 'Setting unavailable. Opened its section.']));
       }
       node.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      if (node.matches('input,select,button,textarea')) node.focus({ preventScroll: true });
+      if (node.matches('input,select,button,textarea,h2[tabindex]')) node.focus({ preventScroll: true });
       node.classList.add('bs-search-highlight');
       previous = node;
       timer = setTimeout(() => node.classList.remove('bs-search-highlight'), 2200);

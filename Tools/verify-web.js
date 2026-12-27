@@ -173,7 +173,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -827,6 +827,42 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
     'Vaal Side Areas description and hints must not mention Ruthless');
   const hubCssIdx = stylesCss.indexOf('/* === UNIFIED LEAGUE HUB & LIVE MIRRORS (TOKEN-ONLY, SCOPED TO #panelLeagues) === */');
   check(hubCssIdx > 0 && !/#[0-9a-fA-F]{3,8}\b/.test(stylesCss.slice(hubCssIdx)), 'Unified League Hub CSS must use only :root tokens');
+
+  // V14-01 Panel Framework static guards: load order, CSS [hidden] & exact 3 classes, guest isolation, zero default fixtures
+  const v14Idx = files.indexOf('js/v14.js');
+  const gemsIdx = files.indexOf('js/tab-gems.js');
+  check(v14Idx > navIdx && v14Idx < gemsIdx, 'index.html must load js/v14.js after js/navigation.js and before tab scripts/initApp');
+  check(!rawGuestHtml.includes('v14.js') && !portal.includes('v14.js') && !portal.includes('sync-bridge.js'),
+    'portal.html and portal.js (7076) must NOT import v14.js or sync-bridge.js');
+  const v14Js = scripts.get('js/v14.js') || '';
+  check(Boolean(v14Js) && !v14Js.includes('fetch(') && v14Js.includes('const BS14 =') && v14Js.includes('const V14_I18N ='),
+    'js/v14.js must define BS14 and V14_I18N without direct fetch() calls');
+  for (const key of ['more', 'backToSettings', 'close', 'enable', 'search', 'preset', 'preview', 'allValues', 'previous', 'next', 'save', 'discard', 'noResults', 'retry']) {
+    check(Boolean(dictionaries.V14_I18N?.ru?.[key]) && Boolean(dictionaries.V14_I18N?.en?.[key]), 'V14_I18N missing common term ' + key);
+  }
+  check(stylesCss.includes('[hidden] {\n  display: none !important;') || /\[hidden\]\s*\{\s*display:\s*none\s*!important;/m.test(stylesCss),
+    'styles.css must enforce global [hidden] { display: none !important; }');
+  check(!stylesCss.includes('.lg-rule-number button[hidden]') && stylesCss.includes('.lg-rule-number > span:has(button)'),
+    'styles.css must remove .lg-rule-number button[hidden] exception and reserve button space via wrapper');
+  check(stylesCss.includes('[data-v14-covered] { display: none !important; }'),
+    'styles.css must define [data-v14-covered] { display: none !important; }');
+  const v14Classes = [...new Set([...stylesCss.matchAll(/\.v14-[a-z0-9_-]+/gi)].map(m => m[0]))].sort();
+  exact(v14Classes, ['.v14-card', '.v14-row', '.v14-tools'], 'styles.css v14 classes');
+  const v14CssIdx = stylesCss.indexOf('/* === V14 PANEL FRAMEWORK');
+  check(v14CssIdx > 0 && !/#[0-9a-fA-F]{3,8}\b/.test(stylesCss.slice(v14CssIdx)), 'V14 Panel Framework CSS must use only :root tokens');
+  check(!ids.has('v1401') && !ids.has('v1401Btn') && !ids.has('v1401Title') && !html.includes('data-v14-bar'),
+    'index.html must not contain V14-01 fixture panel DOM or extra default menu buttons');
+  check(appJs.includes("bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'v14:' + tab)") && appJs.includes("bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'v14:' + tab")
+    && appJs.includes('BS14.localize()') && appJs.includes("String(name || '').startsWith('v14:')"),
+    'app.js must wire BS14 route resolution, v14:<tab> persistence, localize(), and history guard');
+  check(navJs.includes('BS14.current()') && navJs.includes('hasV14DirtyChild'),
+    'navigation.js must check BS14.current() first and aggregate dirty v14 children on parent tab');
+  check(scripts.get('js/quick-search.js').includes('BS14.byButtonId') && scripts.get('js/quick-search.js').includes('v14: v14Entry.key')
+    && scripts.get('js/quick-search.js').includes('h2[tabindex]'),
+    'quick-search.js must route v14NNBtn via opts.v14 and focus h2[tabindex]');
+  check(portal.includes('const portalSubViews = new Map()') && portal.includes('registerPortalSubView')
+    && portal.includes("'v14:' + target") && portal.includes('bsView(viewKey, renew)'),
+    'portal.js must implement static local subview navigation with bs_portal_subtabs and viewKey abort signal');
 }
 
 async function runBsSyncVmTests() {
@@ -1348,15 +1384,657 @@ async function runBsSyncVmTests() {
   check(sync.dirtyCount(['lab_orb', 'cadiro', 'gamba.valdo']) === 0, 'All 3 orphan domains clean after batch save');
 }
 
-runBsSyncVmTests().then(() => {
+async function runV14FrameworkVmTests() {
+  const polishJs = scripts.get('js/ui-polish.js');
+  const v14Js = scripts.get('js/v14.js');
+  const navJs = scripts.get('js/navigation.js');
+  const qsJs = scripts.get('js/quick-search.js');
+
+  function createMiniDom() {
+    const byId = new Map();
+    const docListeners = new Map();
+    function makeNode(tag, attrsInit = {}) {
+      const attrs = new Map();
+      const classes = new Set();
+      const children = [];
+      const listeners = new Map();
+      const node = {
+        tagName: String(tag || 'div').toUpperCase(),
+        _id: '',
+        get id() { return this._id; },
+        set id(v) {
+          if (this._id && byId.get(this._id) === this) byId.delete(this._id);
+          this._id = String(v || '');
+          if (this._id) byId.set(this._id, this);
+        },
+        _className: '',
+        get className() { return [...classes].join(' '); },
+        set className(v) {
+          classes.clear();
+          for (const c of String(v || '').split(/\s+/).filter(Boolean)) classes.add(c);
+        },
+        type: '',
+        value: '',
+        checked: false,
+        disabled: false,
+        inert: false,
+        hidden: false,
+        open: false,
+        textContent: '',
+        title: '',
+        parentElement: null,
+        isConnected: true,
+        focused: false,
+        dataset: new Proxy({}, {
+          set(target, prop, val) {
+            const s = String(val);
+            target[prop] = s;
+            attrs.set('data-' + String(prop).replace(/[A-Z]/g, m => '-' + m.toLowerCase()), s);
+            return true;
+          },
+          deleteProperty(target, prop) {
+            delete target[prop];
+            attrs.delete('data-' + String(prop).replace(/[A-Z]/g, m => '-' + m.toLowerCase()));
+            return true;
+          }
+        }),
+        children,
+        classList: {
+          add(...cs) { for (const c of cs) classes.add(c); },
+          remove(...cs) { for (const c of cs) classes.delete(c); },
+          toggle(c, on) { if (on === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); } else if (on) classes.add(c); else classes.delete(c); },
+          contains(c) { return classes.has(c); }
+        },
+        setAttribute(k, v) {
+          const val = String(v);
+          attrs.set(k, val);
+          if (k === 'id') node.id = val;
+          if (k.startsWith('data-')) {
+            const dk = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+            node.dataset[dk] = val;
+          }
+        },
+        getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+        hasAttribute(k) { return attrs.has(k); },
+        removeAttribute(k) {
+          attrs.delete(k);
+          if (k.startsWith('data-')) {
+            const dk = k.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+            delete node.dataset[dk];
+          }
+        },
+        append(...nodes) {
+          for (const n of nodes) {
+            if (!n || typeof n !== 'object') continue;
+            if (n.parentElement && n.parentElement !== node) {
+              const i = n.parentElement.children.indexOf(n);
+              if (i >= 0) n.parentElement.children.splice(i, 1);
+            }
+            n.parentElement = node;
+            if (!children.includes(n)) children.push(n);
+          }
+        },
+        prepend(...nodes) {
+          for (const n of [...nodes].reverse()) {
+            if (!n || typeof n !== 'object') continue;
+            if (n.parentElement && n.parentElement !== node) {
+              const i = n.parentElement.children.indexOf(n);
+              if (i >= 0) n.parentElement.children.splice(i, 1);
+            }
+            n.parentElement = node;
+            const idx = children.indexOf(n);
+            if (idx >= 0) children.splice(idx, 1);
+            children.unshift(n);
+          }
+        },
+        replaceChildren(...nodes) {
+          for (const c of children) c.parentElement = null;
+          children.length = 0;
+          node.append(...nodes);
+        },
+        addEventListener(ev, fn) { if (!listeners.has(ev)) listeners.set(ev, []); listeners.get(ev).push(fn); },
+        contains(target) {
+          for (let cur = target; cur; cur = cur.parentElement) if (cur === node) return true;
+          return false;
+        },
+        focus() { node.focused = true; document.activeElement = node; },
+        blur() { node.focused = false; if (document.activeElement === node) document.activeElement = null; },
+        scrollIntoView() {},
+        getClientRects() { return node.hidden || node.hasAttribute('data-v14-covered') || node.classList.contains('hidden') ? [] : [{ width: 100, height: 24 }]; },
+        click() { if (typeof node.onclick === 'function') node.onclick({ target: node, preventDefault() {} }); },
+        matches(sel) {
+          return sel.split(',').map(s => s.trim()).some(part => {
+            if (part === 'details') return node.tagName === 'DETAILS';
+            if (part === 'h2[tabindex]') return node.tagName === 'H2' && node.hasAttribute('tabindex');
+            if (/^(input|select|button|textarea|h2|div|section|summary)$/i.test(part)) return node.tagName === part.toUpperCase();
+            if (part.startsWith('#')) return node.id === part.slice(1);
+            if (part.startsWith('.')) return node.classList.contains(part.slice(1));
+            const am = part.match(/^\[([a-z0-9_-]+)(?:="([^"]*)")?\]$/i);
+            if (am) return am[2] !== undefined ? node.getAttribute(am[1]) === am[2] : node.hasAttribute(am[1]);
+            return false;
+          });
+        },
+        closest(sel) {
+          for (let cur = node; cur; cur = cur.parentElement) {
+            if (cur.matches(sel)) return cur;
+          }
+          return null;
+        },
+        querySelectorAll(sel) {
+          const out = [];
+          const visit = n => {
+            for (const c of n.children) {
+              if (matchSelector(c, sel)) out.push(c);
+              visit(c);
+            }
+          };
+          visit(node);
+          return out;
+        },
+        querySelector(sel) { return node.querySelectorAll(sel)[0] || null; }
+      };
+      for (const [k, v] of Object.entries(attrsInit)) {
+        if (k === 'id') node.id = v;
+        else if (k === 'className') node.className = v;
+        else if (k === 'textContent') node.textContent = v;
+        else node.setAttribute(k, v);
+      }
+      return node;
+    }
+
+    function matchSelector(n, sel) {
+      const trimmed = sel.trim();
+      if (trimmed === '#studioHeader .tab') return n.classList.contains('tab') && !!n.closest('#studioHeader');
+      if (trimmed === '#studioHeader .tab.active') return n.classList.contains('tab') && n.classList.contains('active') && !!n.closest('#studioHeader');
+      if (trimmed === 'main > section[data-page]') return n.tagName === 'SECTION' && n.hasAttribute('data-page') && n.parentElement === main;
+      if (trimmed === 'main > section:not(.hidden) .view-btn.active') return n.classList.contains('view-btn') && n.classList.contains('active') && !n.closest('section')?.classList.contains('hidden');
+      if (trimmed === '.view-btn') return n.classList.contains('view-btn');
+      if (trimmed === '.view-btn.active') return n.classList.contains('view-btn') && n.classList.contains('active');
+      if (trimmed === '[data-view]') return n.hasAttribute('data-view');
+      const dp = trimmed.match(/^(?:main\s*>\s*)?section\[data-page="([^"]+)"\]$/);
+      if (dp) return n.tagName === 'SECTION' && n.getAttribute('data-page') === dp[1];
+      const dv = trimmed.match(/^\[data-view="([^"]+)"\]$/);
+      if (dv) return n.getAttribute('data-view') === dv[1];
+      const dt = trimmed.match(/^\[data-tab=([a-z0-9_-]+)\]\.active$/i);
+      if (dt) return n.getAttribute('data-tab') === dt[1] && n.classList.contains('active');
+      const dpe = trimmed.match(/^\[data-page=([a-z0-9_-]+)\]$/i);
+      if (dpe) return n.getAttribute('data-page') === dpe[1];
+      const dvb = trimmed.match(/^\[data-v14-(bar|menu|list|back|panel|btn)(?:="([^"]+)")?\]$/);
+      if (dvb) return dvb[2] !== undefined ? n.getAttribute('data-v14-' + dvb[1]) === dvb[2] : n.hasAttribute('data-v14-' + dvb[1]);
+      if (trimmed === 'summary') return n.tagName === 'SUMMARY';
+      if (trimmed === 'main') return n === main;
+      if (trimmed.startsWith('#')) return n.id === trimmed.slice(1);
+      return n.matches(trimmed);
+    }
+
+    const rootDoc = makeNode('body');
+    const header = makeNode('header', { id: 'studioHeader' });
+    const main = makeNode('main');
+    rootDoc.append(header, main);
+
+    const tabsSpec = ['gems', 'uniques', 'idols', 'loot', 'gamba', 'cosmetics', 'trees', 'crafting', 'leagues', 'difficulty', 'campaign', 'challenges', 'access', 'core', 'console'];
+    const sectionByTab = new Map();
+    for (const tab of tabsSpec) {
+      const cap = tab[0].toUpperCase() + tab.slice(1);
+      const btn = makeNode('button', { id: 'tabBtn' + cap, className: 'tab', 'data-tab': tab, textContent: tab });
+      header.append(btn);
+      const sec = makeNode('section', { id: 'sec_' + tab, 'data-page': tab, className: 'bs-page hidden' });
+      if (tab === 'difficulty') {
+        sec.id = 'panelDifficulty';
+        sec.append(
+          makeNode('div', { className: 'bs-page-header' }),
+          makeNode('div', { id: 'dcPaneBase', className: 'bs-page' }),
+          makeNode('div', { id: 'dcPaneLevels', className: 'bs-page hidden' })
+        );
+        sec.querySelector('#dcPaneBase').append(makeNode('input', { id: 'dcGlobalHp' }));
+      } else if (tab === 'leagues') {
+        sec.id = 'panelLeagues';
+        sec.append(makeNode('div', { className: 'bs-page-header' }));
+      } else if (tab === 'campaign') {
+        sec.id = 'groupCampaign';
+        const nav = makeNode('nav', { className: 'view-switch' });
+        nav.append(
+          makeNode('button', { className: 'view-btn active', 'data-open': 'qol', 'data-label': 'tabQol' }),
+          makeNode('button', { className: 'view-btn', 'data-open': 'campaign', 'data-label': 'campaignTab' })
+        );
+        sec.append(nav, makeNode('div', { id: 'panelQol', 'data-view': 'qol' }), makeNode('div', { id: 'panelCampaign', 'data-view': 'campaign', className: 'hidden' }));
+      } else if (tab === 'gems') {
+        sec.id = 'groupGems';
+        const nav = makeNode('nav', { className: 'view-switch' });
+        nav.append(makeNode('button', { className: 'view-btn active', 'data-open': 'gems', 'data-label': 'gemEditorTab' }));
+        sec.append(nav, makeNode('div', { id: 'panelGems', 'data-view': 'gems' }));
+      } else if (tab === 'idols') {
+        sec.id = 'groupRestored';
+        sec.append(makeNode('div', { id: 'panelIdols', 'data-view': 'idols' }), makeNode('div', { id: 'craftSubLabOrb', 'data-view': 'laborb', className: 'hidden' }));
+      }
+      main.append(sec);
+      sectionByTab.set(tab, sec);
+    }
+
+    const unsavedBar = makeNode('div', { id: 'bsUnsavedBar', className: 'bs-unsaved-bar hidden' });
+    const unsavedCount = makeNode('span', { id: 'bsUnsavedCount', textContent: '0' });
+    unsavedBar.append(unsavedCount);
+    rootDoc.append(unsavedBar, makeNode('button', { id: 'btnUnsavedSave' }), makeNode('button', { id: 'btnUnsavedDiscard' }));
+    const jumpDialog = makeNode('dialog', { id: 'studioJump' });
+    jumpDialog.showModal = () => { jumpDialog.open = true; };
+    jumpDialog.close = () => { jumpDialog.open = false; if (typeof jumpDialog.onclose === 'function') jumpDialog.onclose(); };
+    const jumpQuery = makeNode('input', { id: 'jumpQuery' });
+    const jumpList = makeNode('div', { id: 'jumpList' });
+    jumpDialog.append(jumpQuery, jumpList);
+    rootDoc.append(jumpDialog);
+
+    const document = {
+      documentElement: { lang: 'ru', classList: { add() {}, remove() {} }, style: { setProperty() {} } },
+      body: rootDoc,
+      readyState: 'complete',
+      activeElement: null,
+      createElement: tag => makeNode(tag),
+      getElementById: id => byId.get(id) || null,
+      querySelector: sel => sel === 'main' ? main : rootDoc.querySelector(sel),
+      querySelectorAll: sel => rootDoc.querySelectorAll(sel),
+      addEventListener(ev, fn) { if (!docListeners.has(ev)) docListeners.set(ev, []); docListeners.get(ev).push(fn); },
+      dispatch(ev, payload) { for (const fn of docListeners.get(ev) || []) fn(payload); }
+    };
+    return { document, byId, sectionByTab, header, main, unsavedBar, unsavedCount, jumpDialog, jumpQuery, jumpList };
+  }
+
+  const dom = createMiniDom();
+  const store = new Map();
+  let throwStorage = false;
+  const historyPushes = [];
+  const historyReplaces = [];
+  const loc = { pathname: '/', search: '', hash: '' };
+  const storageImpl = {
+    getItem(k) { if (throwStorage) throw new Error('SecurityError'); return store.has(k) ? store.get(k) : null; },
+    setItem(k, v) { if (throwStorage) throw new Error('QuotaExceededError'); store.set(k, String(v)); },
+    removeItem(k) { if (throwStorage) throw new Error('SecurityError'); store.delete(k); }
+  };
+
+  let difficultyLoadCalls = 0;
+  const ctx = vm.createContext({
+    ...dictionaries,
+    lang: 'ru',
+    leaguesData: null,
+    lootItemDrafts: new Map(),
+    lootUniqueDrafts: new Map(),
+    bossEditor: { dirty: 0 },
+    gambaRowDrafts: {},
+    idolModDrafts: new Map(),
+    gambaSubTab: '',
+    chSubTab: '',
+    qolConvenienceLoaded: true,
+    lootLoaded: true,
+    difficultyLoaded: false,
+    CSS: { escape: s => String(s) },
+    URLSearchParams,
+    AbortController,
+    HTMLInputElement: function HTMLInputElement() {},
+    HTMLElement: function HTMLElement() {},
+    Event: function Event() {},
+    MutationObserver: class { observe() {} takeRecords() { return []; } },
+    performance: { now: () => 0, getEntriesByType: () => [] },
+    requestAnimationFrame: fn => { fn(); return 1; },
+    cancelAnimationFrame() {},
+    structuredClone,
+    setTimeout,
+    clearTimeout,
+    document: dom.document,
+    $: id => dom.document.getElementById(id),
+    loadView: (_v, fn) => fn(),
+    loadDifficulty: () => { difficultyLoadCalls++; },
+    loadPresetsForScope: () => {},
+    presetsByScope: { difficulty: [] },
+    closeAllPresetPopovers: () => {},
+    syncClientTooltipNotice: () => {},
+    bsToast: () => {},
+    bsConfirm: async () => true,
+    scrollTo() {},
+    location: loc,
+    localStorage: storageImpl,
+    matchMedia: () => ({ matches: false }),
+    history: {
+      pushState(_st, _t, url) { historyPushes.push(url); loc.hash = (url.split('#')[1] ? '#' + url.split('#')[1] : ''); },
+      replaceState(_st, _t, url) { historyReplaces.push(url); loc.hash = (url.split('#')[1] ? '#' + url.split('#')[1] : ''); }
+    },
+    addEventListener() {}
+  });
+  ctx.window = ctx;
+  vm.runInContext(polishJs, ctx, { filename: 'ui-polish.js' });
+  vm.runInContext(navJs, ctx, { filename: 'navigation.js' });
+  vm.runInContext(v14Js, ctx, { filename: 'v14.js' });
+  vm.runInContext(qsJs, ctx, { filename: 'quick-search.js' });
+
+  // Extract routing functions from app.js to test real resolveAdminRoute / restoreAdminSubtabs / computeAdminCanonicalHash / switchTab
+  const routeSlice = appJs.slice(appJs.indexOf('const ADMIN_TAB_KEY'), appJs.indexOf('function validNumbers('));
+  vm.runInContext('const loadingViews = new Map(); let studioSignal = null;\n' + routeSlice + '\nadminRouteActivated = true;', ctx, { filename: 'app-routing.js' });
+
+  const bs14 = vm.runInContext('BS14', ctx);
+  const nav = vm.runInContext('studioNav', ctx);
+  const qs = vm.runInContext('quickSearch', ctx);
+
+  // 1) Empty registry by default & zero extra buttons
+  check(bs14.list().length === 0 && bs14.current() === null, 'BS14 starts empty with current() === null');
+  check(bs14.select('difficulty', 'formulas', { history: true }) === false, 'BS14.select returns false for unknown pair');
+  check(!dom.document.querySelector('[data-v14-bar]'), 'Empty BS14 registry adds zero menu bars or buttons');
+
+  // 2) Boundary guards: reject leagues, invalid nn/id, reserved campaign QoL keys
+  check(bs14.register({ id: 'v1412', tab: 'leagues', key: 'modules', title: { ru: 'Модули', en: 'Modules' } }) === false,
+    'BS14 must reject tab=leagues (leagues belong to LEAGUE_HUB_REGISTRY)');
+  check(!dom.sectionByTab.get('leagues').querySelector('[data-v14-bar]'), '#panelLeagues must never get a BS14 menu bar');
+  check(bs14.register({ nn: '1', tab: 'difficulty', key: 'bad', title: { ru: 'А', en: 'A' } }) === false, 'BS14 must reject 1-digit nn');
+  check(bs14.register({ id: 'v1499', nn: '98', tab: 'difficulty', key: 'bad', title: { ru: 'А', en: 'A' } }) === false, 'BS14 must reject mismatched id/nn');
+  check(bs14.register({ id: 'v1421', tab: 'campaign', key: 'qol', title: { ru: 'Лимиты', en: 'Limits' } }) === false
+    && bs14.register({ id: 'v1421', tab: 'campaign', key: 'limits', title: { ru: 'Лимиты', en: 'Limits' } }) === false
+    && bs14.register({ id: 'v1448', tab: 'campaign', key: 'deposit', title: { ru: 'Тайник', en: 'Deposit' } }) === false,
+    'BS14 must reject reserved QoL campaign keys (qol/limits/deposit belong to #panelQol)');
+
+  // 3) Register two fixture sheets (both Contract style and Ticket style) & reject duplicates
+  let mount1 = 0, enter1 = 0, leave1 = 0, lastSignal1 = null;
+  let draft1 = { a: 100, b: 100 }, saved1 = { a: 100, b: 100 };
+  let draft2 = { x: 100 }, saved2 = { x: 100 };
+  let saveCalls1 = 0, saveCalls2 = 0;
+  let input1 = null, details1 = null;
+
+  check(bs14.register({
+    id: 'v1401',
+    tab: 'difficulty',
+    key: 'formulas',
+    title: { ru: 'Каркас панелей', en: 'Panel framework' },
+    aliases: 'меню поиск разделы more search panels',
+    mount(root) {
+      mount1++;
+      details1 = dom.document.createElement('details');
+      input1 = dom.document.createElement('input');
+      input1.id = 'v1401Input';
+      input1.value = '100';
+      details1.append(input1);
+      root.append(details1);
+    },
+    enter(_root, signal) { enter1++; lastSignal1 = signal; },
+    localize(root, curLang) {
+      root.setAttribute('data-test-lang', curLang);
+    },
+    leave() { leave1++; }
+  }) === true, 'Register fixture sheet 1 (v1401)');
+
+  check(bs14.register({
+    tab: 'difficulty',
+    key: 'guard',
+    nn: '02',
+    readOnly: false,
+    labels: { ru: 'Защита', en: 'Defences' },
+    load() {},
+    paint() {}
+  }) === true, 'Register fixture sheet 2 (v1402 via nn/labels)');
+
+  check(bs14.register({ id: 'v1401', tab: 'difficulty', key: 'other', title: { ru: 'Дубль', en: 'Dup' } }) === false,
+    'BS14 must reject duplicate id');
+  check(bs14.register({ id: 'v1409', tab: 'difficulty', key: 'formulas', title: { ru: 'Дубль', en: 'Dup' } }) === false,
+    'BS14 must reject duplicate tab/key');
+  check(bs14.list().length === 2, 'Registry keeps exactly 2 fixture entries');
+
+  const diffSec = dom.sectionByTab.get('difficulty');
+  const diffBar = diffSec.querySelector('[data-v14-bar="difficulty"]');
+  const diffList = diffSec.querySelector('[data-v14-list="difficulty"]');
+  const oldHeader = diffSec.children.find(c => c.classList.contains('bs-page-header'));
+  const oldPaneBase = dom.document.getElementById('dcPaneBase');
+  const oldPaneLevels = dom.document.getElementById('dcPaneLevels');
+  check(Boolean(diffBar) && diffSec.children[0] === diffBar && diffList.children.length === 2,
+    'BS14 mounts one bar at start of section with exact 2 menu buttons and no extra buttons');
+
+  // 4) Select sheet 1, verify DOM cover without mutating hidden/active, mount once, enter, leave, draft preservation
+  difficultyLoadCalls = 0;
+  historyPushes.length = 0;
+  ctx.switchTab('difficulty', undefined, { v14: 'formulas', force: true });
+  check(bs14.current() === 'v1401' && nav.currentView() === 'v1401', 'Active BS14 sheet is v1401 in BS14 and studioNav');
+  check(difficultyLoadCalls === 0, 'Opening BS14 sheet skips parent tab loadDifficulty');
+  check(oldHeader.getAttribute('data-v14-covered') === '1' && oldPaneBase.getAttribute('data-v14-covered') === '1'
+    && !oldPaneBase.hidden && oldPaneLevels.classList.contains('hidden'),
+    'Covering hides old direct children via data-v14-covered without touching their hidden/classList');
+  check(!dom.document.getElementById('v1401').hidden && dom.document.getElementById('v1402').hidden,
+    'Only selected BS14 panel #v1401 is visible');
+  check(mount1 === 1 && enter1 === 1 && lastSignal1 && lastSignal1.aborted === false,
+    'mount called once and enter called with active AbortSignal');
+  check(ctx.computeAdminCanonicalHash() === 'difficulty/formulas' && historyPushes.length === 1 && historyPushes[0] === '/#difficulty/formulas',
+    'Canonical hash is difficulty/formulas and pushed once');
+
+  // Edit input in sheet 1, switch to sheet 2, switch back to sheet 1 -> draft and mount count preserved
+  input1.value = '145';
+  ctx.switchTab('difficulty', undefined, { v14: 'guard', force: true });
+  check(leave1 === 1 && lastSignal1.aborted === true && bs14.current() === 'v1402',
+    'Switching to v1402 calls v1401.leave and aborts previous AbortSignal');
+  ctx.switchTab('difficulty', undefined, { v14: 'formulas', force: true });
+  check(mount1 === 1 && enter1 === 2 && input1.value === '145',
+    'Re-entering v1401 does not re-mount and preserves input value');
+
+  // 5) Localization RU -> EN -> RU without losing input
+  const summary = diffBar.querySelector('summary');
+  const backBtn = diffBar.querySelector('[data-v14-back]');
+  check(summary.textContent === 'Ещё' && backBtn.textContent === 'Назад к настройкам'
+    && dom.document.getElementById('v1401Title').textContent === 'Каркас панелей'
+    && dom.document.getElementById('v1402Btn').textContent === 'Защита',
+    'RU labels match V14-01 contract');
+  ctx.lang = 'en';
+  bs14.localize();
+  check(summary.textContent === 'More' && backBtn.textContent === 'Back to settings'
+    && dom.document.getElementById('v1401Title').textContent === 'Panel framework'
+    && dom.document.getElementById('v1402Btn').textContent === 'Defences'
+    && !/[а-яё]/i.test(summary.textContent + backBtn.textContent + dom.document.getElementById('v1401Title').textContent + dom.document.getElementById('v1402Btn').textContent)
+    && input1.value === '145',
+    'EN labels have 0 Cyrillic and localize preserves unsaved input');
+  ctx.lang = 'ru';
+  bs14.localize();
+
+  // 6) studioNav two-sheet patchBaseline isolation, parent dirty badge aggregation, active-only save
+  nav.baseline('v1401', () => draft1);
+  nav.baseline('v1402', () => draft2);
+  nav.register('v1401', { async save() { saveCalls1++; saved1 = { ...draft1 }; nav.patchBaseline('v1401', saved1); }, async discard() { draft1 = { ...saved1 }; nav.refresh('v1401'); } });
+  nav.register('v1402', { async save() { saveCalls2++; saved2 = { ...draft2 }; nav.patchBaseline('v1402', saved2); }, async discard() { draft2 = { ...saved2 }; nav.refresh('v1402'); } });
+  draft1.a = 120;
+  draft1.b = 110;
+  draft2.x = 130;
+  nav.refresh('v1401');
+  nav.refresh('v1402');
+  const diffTabBtn = dom.document.getElementById('tabBtnDifficulty');
+  check(nav.dirtyCount('v1401') === 2 && nav.dirtyCount('v1402') === 1 && diffTabBtn.classList.contains('has-draft')
+    && !dom.unsavedBar.classList.contains('hidden') && dom.unsavedCount.textContent === '2',
+    'Both sheets track independent dirtyCounts and aggregate has-draft onto parent tab');
+  nav.patchBaseline('v1401', { a: 120 });
+  check(nav.dirtyCount('v1401') === 1 && nav.dirtyCount('v1402') === 1,
+    'patchBaseline on v1401 preserves remaining v1401 field and never clears v1402');
+  nav.patchBaseline('v1401', { b: 110 });
+  check(nav.dirtyCount('v1401') === 0 && nav.dirtyCount('v1402') === 1 && diffTabBtn.classList.contains('has-draft')
+    && !dom.document.getElementById('v1401Btn').classList.contains('has-draft')
+    && dom.document.getElementById('v1402Btn').classList.contains('has-draft'),
+    'Clearing v1401 keeps parent tab has-draft while sibling v1402 remains dirty');
+
+  // Switch to normal difficulty while v1402 is dirty: parent keeps has-draft, unsaved bar hides (active view is clean)
+  ctx.switchTab('difficulty', undefined, { force: true });
+  check(difficultyLoadCalls === 1, 'Returning to normal parent panel triggers deferred parent loadDifficulty once');
+  check(bs14.current() === null && nav.currentView() === 'difficulty'
+    && !oldHeader.hasAttribute('data-v14-covered') && !oldPaneBase.hasAttribute('data-v14-covered')
+    && diffTabBtn.classList.contains('has-draft') && dom.unsavedBar.classList.contains('hidden'),
+    'Leaving BS14 uncovers parent children, keeps parent has-draft badge, and hides unsaved bar for clean parent');
+  check(!ctx.bsStorage.getSubtab('bs_admin_subtabs', 'v14:difficulty'),
+    'Exiting to normal parent panel clears v14:<tab> subtab key');
+
+  // Activate v1402 and save: only v1402 save handler runs
+  ctx.switchTab('difficulty', undefined, { v14: 'guard', force: true });
+  await nav.save();
+  check(saveCalls2 === 1 && saveCalls1 === 0 && nav.dirtyCount('v1402') === 0 && !diffTabBtn.classList.contains('has-draft'),
+    'studioNav.save() saves only active v1402 and clears parent has-draft once all children are clean');
+
+  // 7) Route resolution priority, invalid fallback, preserved legacy/hub routes, blocked storage
+  ctx.bsStorage.set('bs_admin_tab', 'difficulty');
+  ctx.bsStorage.setSubtab('bs_admin_subtabs', 'v14:difficulty', 'formulas');
+  const rSaved = ctx.resolveAdminRoute('');
+  check(rSaved.tab === 'difficulty' && rSaved.v14 === 'formulas' && !rSaved.fromUrl, 'Empty URL restores saved v14:difficulty');
+  const rExplicit = ctx.resolveAdminRoute('#difficulty/guard');
+  check(rExplicit.tab === 'difficulty' && rExplicit.v14 === 'guard' && rExplicit.fromUrl, 'Explicit URL overrides saved v14');
+  const rInvalid = ctx.resolveAdminRoute('#difficulty/nonexistent');
+  check(rInvalid.tab === 'difficulty' && rInvalid.v14 === '' && rInvalid.fromUrl, 'Invalid explicit URL falls back to normal view without reading saved v14');
+  const rLeague = ctx.resolveAdminRoute('#leagues/deepwater/dive');
+  check(rLeague.tab === 'leagues' && rLeague.sub === 'deepwater' && rLeague.hashRest[1] === 'dive' && !rLeague.v14,
+    'Existing League Hub #leagues/<card>/<inner> route stays intact');
+  const rQol = ctx.resolveAdminRoute('#campaign/qol');
+  const rFast = ctx.resolveAdminRoute('#campaign/fastcampaign');
+  const rSkip = ctx.resolveAdminRoute('#campaign/skipcampaign');
+  check(rQol.tab === 'campaign' && rQol.view === 'qol' && !rQol.v14
+    && rFast.tab === 'campaign' && rFast.legacyFocus === '#panelFastCampaign' && !rFast.v14
+    && rSkip.tab === 'campaign' && rSkip.sub === 'skip' && !rSkip.v14,
+    'Existing #campaign/qol and legacy #campaign/fastcampaign/#campaign/skipcampaign routes stay intact');
+
+  throwStorage = true;
+  let threwOnBlocked = false;
+  try {
+    check(bs14.select('difficulty', 'formulas', { history: false }) === true, 'BS14.select works with blocked storage');
+    check(ctx.resolveAdminRoute('#difficulty/guard').v14 === 'guard', 'resolveAdminRoute works with blocked storage');
+    check(bs14.leave({ history: false }) === true, 'BS14.leave works with blocked storage');
+  } catch { threwOnBlocked = true; }
+  throwStorage = false;
+  check(!threwOnBlocked, 'Blocked localStorage never throws in BS14 or routing');
+
+  // 8) Quick-search VM fixture: RU/EN search, opts.v14 open + focus h2, old result exits BS14
+  for (const [localeCode, query] of [['ru', 'меню поиск'], ['ru', 'Каркас панелей'], ['en', 'Panel framework'], ['en', 'panels']]) {
+    ctx.lang = localeCode;
+    const built = qs.build();
+    const top = qs.results(built, query)[0]?.item;
+    check(top && top.selector === '#v1401Title' && top.sub === 'v1401Btn' && top.tab === 'difficulty',
+      `Quick-search (${localeCode}) "${query}" resolves #v1401Title via v1401Btn`);
+  }
+  ctx.lang = 'ru';
+  qs.open();
+  dom.jumpQuery.value = 'Каркас панелей';
+  dom.jumpQuery.oninput();
+  dom.jumpList.children[0].click();
+  check(bs14.current() === 'v1401' && dom.document.getElementById('v1401Title').focused === true,
+    'Ctrl+K choose opens v1401 via opts.v14 and focuses #v1401Title');
+  // Choosing an old result exits BS14
+  qs.open();
+  dom.jumpQuery.value = 'Здоровье монстров';
+  dom.jumpQuery.oninput();
+  dom.jumpList.children[0].click();
+  check(bs14.current() === null && !oldPaneBase.hasAttribute('data-v14-covered'),
+    'Ctrl+K jump to legacy result exits BS14 and restores parent panel');
+
+  // Back/Forward (fromHistory:true) never pushes duplicate history; parent click on same tab does not duplicate history
+  historyPushes.length = 0;
+  loc.hash = '#difficulty/formulas';
+  ctx.switchTab('difficulty', undefined, { v14: 'formulas', fromHistory: true, force: true });
+  check(bs14.current() === 'v1401' && historyPushes.length === 0, 'History restoration (fromHistory:true) writes 0 history entries');
+  ctx.switchTab('difficulty');
+  check(bs14.current() === null && historyPushes.length === 1 && historyPushes[0] === '/#difficulty',
+    'Parent tab click exits BS14 and pushes /#difficulty once');
+  ctx.switchTab('difficulty');
+  check(historyPushes.length === 1, 'Repeated parent tab click on same tab does not duplicate history');
+
+  // Ctrl+K target inside a closed <details> within a BS14 panel opens that <details>
+  details1.open = false;
+  qs.catalog.push(['difficulty//v1401Btn', '#v1401Input', 'Поле фикстуры', 'Fixture input', 'Тест details', 'Details test', 'fixturedetailstest']);
+  ctx.lang = 'en';
+  qs.open();
+  dom.jumpQuery.value = 'fixturedetailstest';
+  dom.jumpQuery.oninput();
+  dom.jumpList.children[0].click();
+  check(bs14.current() === 'v1401' && details1.open === true && input1.focused === true,
+    'Ctrl+K target inside BS14 opens ancestor <details> and focuses control');
+  qs.catalog.pop();
+  ctx.lang = 'ru';
+
+  // 9) Guest portal.js static local navigation VM test (no v14.js or sync-bridge.js)
+  {
+    const pStore = new Map();
+    const pLoc = { pathname: '/', search: '', hash: '' };
+    const pPushes = [];
+    const pReplaces = [];
+    const pDom = createMiniDom();
+    const pTabsEl = pDom.document.createElement('div'); pTabsEl.id = 'pTabs';
+    const pContentEl = pDom.document.createElement('div'); pContentEl.id = 'pContent';
+    const pFindEl = pDom.document.createElement('button'); pFindEl.id = 'pFind';
+    const pLangEl = pDom.document.createElement('button'); pLangEl.id = 'pLangBtn';
+    const pTitleEl = pDom.document.createElement('h1'); pTitleEl.id = 'pTitle';
+    const pBadgeEl = pDom.document.createElement('span'); pBadgeEl.id = 'pReadOnlyBadge';
+    const pWelcomeEl = pDom.document.createElement('div'); pWelcomeEl.id = 'pWelcome';
+    const pJumpTitle = pDom.document.createElement('strong'); pJumpTitle.id = 'jumpTitle';
+    const pJumpClose = pDom.document.createElement('button'); pJumpClose.id = 'jumpClose';
+    pDom.document.body.append(pTabsEl, pContentEl, pFindEl, pLangEl, pTitleEl, pBadgeEl, pWelcomeEl, pJumpTitle, pJumpClose);
+    const portalCode = portal.replace(/  loadPortal\(\);\r?\n\}\)\(\);/,
+      '  window.__portalTest = { registerPortalSubView, resolvePortalRoute, selectPortalTab, computePortalCanonicalHash, getActive: () => ({ tab: activeTab, sub: activePortalSub }), setData: d => { data = d; } };\n})();');
+    let lastPortalSubSignal = null;
+    const pCtx = vm.createContext({
+      document: pDom.document,
+      URLSearchParams,
+      AbortController,
+      HTMLInputElement: function HTMLInputElement() {},
+      HTMLElement: function HTMLElement() {},
+      Event: function Event() {},
+      setTimeout, clearTimeout, queueMicrotask,
+      scrollTo() {},
+      addEventListener() {},
+      matchMedia: () => ({ matches: false }),
+      location: pLoc,
+      localStorage: {
+        getItem: k => pStore.has(k) ? pStore.get(k) : null,
+        setItem: (k, v) => pStore.set(k, String(v)),
+        removeItem: k => pStore.delete(k)
+      },
+      history: {
+        pushState(_s, _t, u) { pPushes.push(u); pLoc.hash = u.split('#')[1] ? '#' + u.split('#')[1] : ''; },
+        replaceState(_s, _t, u) { pReplaces.push(u); pLoc.hash = u.split('#')[1] ? '#' + u.split('#')[1] : ''; }
+      },
+      patchI18N: dictionaries.patchI18N,
+      TREE_I18N: dictionaries.TREE_I18N,
+      CORE_I18N: dictionaries.CORE_I18N,
+      patchNotes: { mount: () => {} },
+      corePanel: Object.assign(() => {}, { setView: () => {} }),
+      labyrinthMap: () => {},
+      filterStudio: () => {},
+      mountTrees: () => {},
+      mountDropFeedPortal: () => {},
+      mountDeathRecapPortal: () => {},
+      fetch: async () => ({ ok: true, json: async () => ({ portal: { title: 'Test' }, counts: { ladderEnabled: true } }) })
+    });
+    pCtx.window = pCtx;
+    vm.runInContext(polishJs, pCtx, { filename: 'ui-polish.js' });
+    vm.runInContext(portalCode, pCtx, { filename: 'portal.js' });
+    const ptApi = pCtx.window.__portalTest;
+    ptApi.setData({ portal: { title: 'Test' }, counts: { ladderEnabled: true } });
+    check(pTabsEl.children.length === 9, 'Guest portal renders exact 9 tabs in #pTabs');
+    check(ptApi.registerPortalSubView({ tab: 'patchnotes', key: 'rules', title: { ru: 'Правила', en: 'Rules' }, render(_host, c) { lastPortalSubSignal = c.signal; } }) === true,
+      'Portal registers static read-only subview');
+    check(ptApi.registerPortalSubView({ tab: 'patchnotes', key: 'rules', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
+      'Portal rejects duplicate subview key');
+    check(ptApi.resolvePortalRoute('patchnotes', '#patchnotes/rules') === 'patchnotes' && ptApi.getActive().sub === 'rules'
+      && ptApi.computePortalCanonicalHash() === 'patchnotes/rules',
+      'Portal resolves #patchnotes/rules to activePortalSub and canonical hash');
+    ptApi.selectPortalTab('patchnotes', { subView: 'rules', force: true, renew: true });
+    check(lastPortalSubSignal && lastPortalSubSignal.aborted === false && pTabsEl.children.length === 9
+      && pContentEl.querySelector('[data-portal-v14-subtabs="patchnotes"]') !== null,
+      'Portal renders subview bar inside #pContent (never #pTabs) with active signal');
+    ptApi.selectPortalTab('core');
+    check(lastPortalSubSignal.aborted === true && ptApi.getActive().tab === 'core' && ptApi.getActive().sub === '',
+      'Switching guest tab cancels previous subview read signal');
+    check(ptApi.resolvePortalRoute('patchnotes', '#patchnotes/unknown') === 'patchnotes' && ptApi.getActive().sub === '',
+      'Unknown guest subview URL falls back cleanly without using saved v14 subview');
+    check(ptApi.resolvePortalRoute('patchnotes', '') === 'core', 'Empty URL restores saved guest tab');
+    pCtx.bsStorage.set('bs_portal_tab', 'patchnotes');
+    check(ptApi.resolvePortalRoute('patchnotes', '') === 'patchnotes' && ptApi.getActive().sub === 'rules',
+      'Empty URL restores saved guest v14:patchnotes subview from bs_portal_subtabs');
+    ptApi.selectPortalTab('patchnotes');
+    check(!pCtx.bsStorage.getSubtab('bs_portal_subtabs', 'v14:patchnotes'),
+      'Returning to parent guest tab clears saved v14:<tab> key');
+  }
+}
+
+Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
   if (failures.length) {
     failures.forEach(msg => console.log('[FAIL] ' + msg));
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01 framework VM suite.');
   }
 }, err => {
-  console.log('[FAIL] bsSync VM suite threw: ' + (err?.stack || err));
+  console.log('[FAIL] VM suite threw: ' + (err?.stack || err));
   process.exitCode = 1;
 });

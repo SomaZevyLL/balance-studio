@@ -1299,6 +1299,16 @@ function highlightTargetElement(el) {
 
 async function navigateToChange(item) {
   closeChangeNavigator();
+  if (typeof BS14 !== 'undefined') {
+    const v14Entry = (item.targetKey && /^v14\d{2}$/.test(item.targetKey) && typeof BS14.byId === 'function' ? BS14.byId(item.targetKey) : null)
+      || (item.tab && item.subtab && typeof BS14.get === 'function' ? BS14.get(item.tab, item.subtab) : null);
+    if (v14Entry) {
+      switchTab(v14Entry.tab, v14Entry.view || undefined, { v14: v14Entry.key, focusV14: true, force: true });
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      highlightTargetElement($(v14Entry.id + 'Title') || $(v14Entry.id));
+      return;
+    }
+  }
   if (item.tab === 'trees') {
     switchTab('trees', undefined, { tree: ['atlas', 'breach'].includes(item.view) ? item.view : 'character', target: item.targetKey ? item : undefined });
     return;
@@ -2092,16 +2102,27 @@ function resolveAdminRoute(overrideHash) {
 
   if (url.hasUrlTab) {
     fromUrl = true;
-    if (url.tab === 'builder') return { tab: 'console', view: 'console', sub: 'builder', fromUrl, legacy: true };
+    const v14Token = (url.hashRest[0] || url.sub || '').toLowerCase();
+    if (v14Token && typeof BS14 !== 'undefined' && typeof BS14.get === 'function') {
+      const v14Entry = BS14.get(url.tab, v14Token);
+      if (v14Entry && pageMap.has(v14Entry.tab)) {
+        const pageEl = pageMap.get(v14Entry.tab);
+        const v14View = v14Entry.view && pageEl.querySelector(`[data-view="${CSS.escape(v14Entry.view)}"]`)
+          ? v14Entry.view
+          : (pageEl.querySelector('.view-btn')?.dataset.open || v14Entry.tab);
+        return { tab: v14Entry.tab, view: v14View, sub: '', v14: v14Entry.key, legacyFocus: '', hashRest: url.hashRest || [], fromUrl };
+      }
+    }
+    if (url.tab === 'builder') return { tab: 'console', view: 'console', sub: 'builder', v14: '', fromUrl, legacy: true };
     if (url.tab === 'crafting' && (url.sub || url.view || url.hashRest[0]) === 'laborb')
-      return { tab: 'idols', view: 'laborb', sub: '', fromUrl, legacy: true };
+      return { tab: 'idols', view: 'laborb', sub: '', v14: '', fromUrl, legacy: true };
     const campPart = (url.view || url.hashRest[0] || url.sub || '').toLowerCase();
     if (url.tab === 'fastcampaign' || (url.tab === 'campaign' && campPart === 'fastcampaign'))
-      return { tab: 'campaign', view: 'campaign', sub: 'campaign', legacyFocus: '#panelFastCampaign', fromUrl, legacy: true };
+      return { tab: 'campaign', view: 'campaign', sub: 'campaign', v14: '', legacyFocus: '#panelFastCampaign', fromUrl, legacy: true };
     if (url.tab === 'skipcampaign' || (url.tab === 'campaign' && campPart === 'skipcampaign'))
-      return { tab: 'campaign', view: 'campaign', sub: 'skip', fromUrl, legacy: true };
+      return { tab: 'campaign', view: 'campaign', sub: 'skip', v14: '', fromUrl, legacy: true };
     if (url.tab === 'campaign' && campPart === 'acts')
-      return { tab: 'campaign', view: 'campaign', sub: 'campaign', fromUrl, legacy: true };
+      return { tab: 'campaign', view: 'campaign', sub: 'campaign', v14: '', fromUrl, legacy: true };
     if (pageMap.has(url.tab)) {
       tab = url.tab;
       const pageEl = pageMap.get(tab);
@@ -2124,13 +2145,13 @@ function resolveAdminRoute(overrideHash) {
     }
   } else {
     const savedTab = typeof bsStorage !== 'undefined' ? bsStorage.get(ADMIN_TAB_KEY) : null;
-    if (savedTab === 'builder') return { tab: 'console', view: 'console', sub: 'builder', fromUrl: false };
+    if (savedTab === 'builder') return { tab: 'console', view: 'console', sub: 'builder', v14: '', fromUrl: false };
     if (savedTab === 'crafting' && bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'crafting') === 'laborb')
-      return { tab: 'idols', view: 'laborb', sub: '', fromUrl: false };
+      return { tab: 'idols', view: 'laborb', sub: '', v14: '', fromUrl: false };
     if (savedTab === 'fastcampaign')
-      return { tab: 'campaign', view: 'campaign', sub: 'campaign', legacyFocus: '#panelFastCampaign', fromUrl: false };
+      return { tab: 'campaign', view: 'campaign', sub: 'campaign', v14: '', legacyFocus: '#panelFastCampaign', fromUrl: false };
     if (savedTab === 'skipcampaign')
-      return { tab: 'campaign', view: 'campaign', sub: 'skip', fromUrl: false };
+      return { tab: 'campaign', view: 'campaign', sub: 'skip', v14: '', fromUrl: false };
     if (savedTab && pageMap.has(savedTab)) tab = savedTab;
     else if (savedTab && viewToPage.has(savedTab)) { tab = viewToPage.get(savedTab); view = savedTab; }
     else tab = pageMap.has('gems') ? 'gems' : (pages[0]?.dataset.page || 'gems');
@@ -2138,6 +2159,11 @@ function resolveAdminRoute(overrideHash) {
 
   const page = pageMap.get(tab);
   let legacyFocus = '';
+  let v14 = '';
+  if (!fromUrl && typeof BS14 !== 'undefined' && typeof BS14.get === 'function' && typeof bsStorage !== 'undefined') {
+    const savedV14 = bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'v14:' + tab);
+    if (savedV14 && BS14.get(tab, savedV14)) v14 = savedV14;
+  }
   if (!view) {
     const savedView = typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab) : null;
     if (tab === 'campaign' && savedView === 'fastcampaign') {
@@ -2153,7 +2179,7 @@ function resolveAdminRoute(overrideHash) {
       view = page?.querySelector('.view-btn')?.dataset.open || tab;
     }
   }
-  return { tab, view, sub, legacyFocus, hashRest: url.hashRest || [], fromUrl };
+  return { tab, view, sub, v14, legacyFocus, hashRest: url.hashRest || [], fromUrl };
 }
 
 function restoreAdminSubtabs(route, skipLoad = false) {
@@ -2254,6 +2280,13 @@ function restoreAdminSubtabs(route, skipLoad = false) {
     const val = pick(requested, getSaved('console'), s => ['console', 'moderation', 'builder'].includes(s), 'console');
     switchConsoleSub(val, { persist: false, skipLoad: true });
   }
+  if (typeof BS14 !== 'undefined' && typeof BS14.select === 'function') {
+    if (target.v14 && BS14.has(target.tab, target.v14)) {
+      BS14.select(target.tab, target.v14, { history: false, persist: false, skipEnter: true });
+    } else if (typeof BS14.current === 'function' && BS14.current()) {
+      BS14.leave({ history: false, clearSaved: false, notifyNav: false });
+    }
+  }
 }
 
 function preselectAdminRoute(route) {
@@ -2271,6 +2304,10 @@ function preselectAdminRoute(route) {
 function computeAdminCanonicalHash() {
   const activeBtn = document.querySelector('#studioHeader .tab.active');
   const tab = activeBtn?.dataset.tab || 'gems';
+  if (typeof BS14 !== 'undefined' && typeof BS14.currentEntry === 'function') {
+    const v14Active = BS14.currentEntry();
+    if (v14Active && v14Active.tab === tab) return `${tab}/${v14Active.key}`;
+  }
   const page = document.querySelector(`main > section[data-page="${CSS.escape(tab)}"]`);
   const view = page?.querySelector('.view-btn.active')?.dataset.open || tab;
   const getSaved = k => typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(ADMIN_SUBTABS_KEY, k) : null;
@@ -2338,7 +2375,7 @@ function activateAdminRouteAfterAuth() {
   const route = initialAdminRoute || resolveAdminRoute();
   loadGems();
   if (!(route.tab === 'gems' && route.view === 'awakened')) loadPresetsForScope('gems');
-  switchTab(route.tab, route.view, { tree: route.sub, legacyFocus: route.legacyFocus, skipPersist: route.fromUrl, fromHistory: true, force: true });
+  switchTab(route.tab, route.view, { tree: route.sub, v14: route.v14, legacyFocus: route.legacyFocus, skipPersist: route.fromUrl, fromHistory: true, force: true });
   syncAdminUrl(true, route.legacy);
   if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'ladder' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') {
     renderChallenges();
@@ -2388,7 +2425,13 @@ function switchTab(tab, requestedView, opts = {}) {
   const pages = [...document.querySelectorAll('main > section[data-page]')];
   const page = pages.find(p => p.dataset.page === tab);
   if (!page) return;
-  const samePage = !!previous && !page.classList.contains('hidden');
+  const v14Entry = (opts.v14 && typeof BS14 !== 'undefined' && typeof BS14.get === 'function')
+    ? BS14.get(tab, opts.v14)
+    : null;
+  const prevV14 = (typeof BS14 !== 'undefined' && typeof BS14.currentEntry === 'function')
+    ? BS14.currentEntry()
+    : null;
+  const samePage = !!previous && !page.classList.contains('hidden') && !prevV14 && !v14Entry;
   if (previous && !samePage) studioNav.positions.set(previous, window.scrollY);
   document.querySelectorAll('#studioHeader .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   pages.forEach(p => p.classList.toggle('hidden', p !== page));
@@ -2400,6 +2443,30 @@ function switchTab(tab, requestedView, opts = {}) {
   }
   page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === view));
   page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== view));
+  if (v14Entry) {
+    BS14.select(tab, v14Entry.key, { history: false, persist: false, skipEnter: true });
+    if (!opts.skipPersist && typeof bsStorage !== 'undefined') {
+      bsStorage.set(ADMIN_TAB_KEY, tab);
+      if (page.querySelector('.view-btn')) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab, view);
+      bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'v14:' + tab, v14Entry.key);
+    }
+    if (adminRouteActivated && !opts.fromHistory && !adminHistoryNavigating) {
+      syncAdminUrl(false);
+    }
+    const nextSignal = bsView(v14Entry.id, true);
+    studioSignal = nextSignal;
+    loadingViews.clear();
+    studioNav.positions.set(v14Entry.id, 0);
+    studioNav.activate(v14Entry.id, previous, true);
+    BS14.enter(v14Entry.id, nextSignal, { focus: !!opts.focusV14 });
+    return;
+  }
+  if (typeof BS14 !== 'undefined' && typeof BS14.leave === 'function') {
+    if (prevV14) BS14.leave({ history: false, clearSaved: !opts.skipPersist && prevV14.tab === tab, notifyNav: false });
+    if (!opts.skipPersist && typeof bsStorage !== 'undefined' && bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'v14:' + tab)) {
+      bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'v14:' + tab, '');
+    }
+  }
   // Resolve a direct jump before starting any requests for the previous subtab.
   if (tab === 'console' && opts.consoleSub) switchConsoleSub(opts.consoleSub, { skipLoad: true });
   if (tab === 'campaign' && view === 'campaign' && opts.campaignSub && typeof switchDifficultySubtab === 'function') {
@@ -2612,6 +2679,7 @@ function applyLang() {
   if (typeof applyLangChallenges === 'function') localizePanel('panelChallenges', applyLangChallenges);
   if (typeof applyLangAccess === 'function') localizePanel('panelAccess', applyLangAccess);
   if (typeof applyLangConsole === 'function') applyLangConsole();
+  if (typeof BS14 !== 'undefined' && typeof BS14.localize === 'function') BS14.localize();
   if (!$('presetModal').classList.contains('hidden') && $('presetBarAllModal')) renderLeagueProfilesModal();
   updateHeader(gemModifiedCount, uniqueModifiedCount, $('hdrAwk').classList.contains('ok'));
 }
@@ -2699,7 +2767,7 @@ function initApp() {
     if (typeof syncStudioHeaderHeight === 'function') syncStudioHeaderHeight();
     if (typeof bsStorage !== 'undefined' && typeof bsStorage.onSubtabChange === 'function') {
       bsStorage.onSubtabChange(ADMIN_SUBTABS_KEY, name => {
-        if (!adminRouteActivated || adminHistoryNavigating || String(name || '').startsWith('view:')) return;
+        if (!adminRouteActivated || adminHistoryNavigating || String(name || '').startsWith('view:') || String(name || '').startsWith('v14:')) return;
         syncAdminUrl(false);
       });
     }
@@ -2717,7 +2785,7 @@ function initApp() {
         const route = resolveAdminRoute(overrideHash);
         restoreAdminSubtabs(route, false);
         const campaignSub = route.tab === 'campaign' && route.view === 'campaign' ? (route.sub || 'campaign') : '';
-        switchTab(route.tab, route.view, { tree: route.sub, campaignSub, legacyFocus: route.legacyFocus, skipPersist: false, fromHistory: true, force: route.tab === 'core' || route.tab === 'trees' });
+        switchTab(route.tab, route.view, { tree: route.sub, campaignSub, v14: route.v14, legacyFocus: route.legacyFocus, skipPersist: false, fromHistory: true, force: route.tab === 'core' || route.tab === 'trees' || !!route.v14 });
         if (route.legacy) syncAdminUrl(true, true);
       } finally {
         adminHistoryNavigating = false;

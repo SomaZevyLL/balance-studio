@@ -10241,10 +10241,26 @@ internal static class StudioChecks
             using (var homeResp = await http.GetAsync(adminBase + "/"))
             {
                 string html = await homeResp.Content.ReadAsStringAsync();
+                int navPos = html.IndexOf("/js/navigation.js", StringComparison.Ordinal);
+                int v14Pos = html.IndexOf("/js/v14.js", StringComparison.Ordinal);
                 Check((int)homeResp.StatusCode == 200
                     && homeResp.Content.Headers.ContentType?.MediaType == "text/html"
-                    && html.Contains("<!DOCTYPE html>", StringComparison.OrdinalIgnoreCase),
-                    "TcpListener admin GET / serves index.html");
+                    && html.Contains("<!DOCTYPE html>", StringComparison.OrdinalIgnoreCase)
+                    && navPos >= 0 && v14Pos > navPos,
+                    "TcpListener admin GET / serves index.html with /js/v14.js after /js/navigation.js");
+            }
+
+            // Admin GET /js/v14.js
+            byte[] expectedV14Js = File.ReadAllBytes(Path.Combine(modDir, "Web", "js", "v14.js"));
+            using (var v14Resp = await http.GetAsync(adminBase + "/js/v14.js"))
+            {
+                byte[] actualV14Js = await v14Resp.Content.ReadAsByteArrayAsync();
+                string v14Text = System.Text.Encoding.UTF8.GetString(actualV14Js);
+                Check((int)v14Resp.StatusCode == 200
+                    && v14Resp.Content.Headers.ContentType?.MediaType == "application/javascript"
+                    && actualV14Js.SequenceEqual(expectedV14Js)
+                    && v14Text.Contains("const BS14", StringComparison.Ordinal),
+                    "TcpListener admin GET /js/v14.js serves v14.js verbatim");
             }
 
             // Admin static binary fidelity + ETag / 304
@@ -10331,8 +10347,10 @@ internal static class StudioChecks
             {
                 string html = await pHome.Content.ReadAsStringAsync();
                 Check((int)pHome.StatusCode == 200
-                    && html.Contains("labyrinth.js", StringComparison.Ordinal),
-                    "TcpListener guest portal GET / serves portal.html");
+                    && html.Contains("labyrinth.js", StringComparison.Ordinal)
+                    && !html.Contains("v14.js", StringComparison.OrdinalIgnoreCase)
+                    && !html.Contains("sync-bridge.js", StringComparison.OrdinalIgnoreCase),
+                    "TcpListener guest portal GET / serves portal.html without admin v14.js or sync-bridge.js");
             }
             using (var pCss = await http.GetAsync(portalBase + "/styles.css"))
             {
@@ -10349,7 +10367,7 @@ internal static class StudioChecks
                     && doc.RootElement.TryGetProperty("counts", out _),
                     "TcpListener guest portal GET /api/portal/summary?view=header succeeds");
             }
-            foreach (string forbiddenPath in new[] { "/api/access/config", "/api/gems", "/api/presets" })
+            foreach (string forbiddenPath in new[] { "/api/access/config", "/api/gems", "/api/presets", "/js/v14.js", "/js/sync-bridge.js" })
             {
                 using var fResp = await http.GetAsync(portalBase + forbiddenPath);
                 Check((int)fResp.StatusCode == 403,
@@ -11026,7 +11044,15 @@ internal static class StudioChecks
         var before = Files();
         foreach (string op in new[]{"catalog","options","preview","save","delete","give"})
             foreach (bool post in new[]{false,true}) await Request(true, "api/builder/"+op, 403, post);
-        foreach (string file in new[]{"index.html","js/tab-builder.js","builder.css","js/tab-trees.js"}) await Request(true,file,403);
+        foreach (string file in new[]{"index.html","js/tab-builder.js","builder.css","js/tab-trees.js","js/v14.js","js/sync-bridge.js"}) await Request(true,file,403);
+        string adminHomeHtml = await Request(false, "", 200);
+        Check(adminHomeHtml.Contains("/js/v14.js", StringComparison.Ordinal), "Admin GET / includes /js/v14.js");
+        string adminV14Js = await Request(false, "js/v14.js", 200);
+        Check(adminV14Js.Contains("const BS14", StringComparison.Ordinal), "Admin GET /js/v14.js serves BS14");
+        string guestHomeHtml = await Request(true, "", 200);
+        Check(!guestHomeHtml.Contains("v14.js", StringComparison.OrdinalIgnoreCase)
+            && !guestHomeHtml.Contains("sync-bridge.js", StringComparison.OrdinalIgnoreCase),
+            "Guest portal GET / omits admin scripts v14.js and sync-bridge.js");
         await Request(true,"api/labyrinth",403,true);
         foreach (string tier in new[]{"normal","cruel","merciless","uber"})
         {

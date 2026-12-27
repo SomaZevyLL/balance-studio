@@ -646,6 +646,69 @@
   let portalLoadFailed = false;
   let portalHistoryNavigating = false;
 
+  // Static local read-only subview navigation for guest portal (:7076). Empty by default until V14-02+.
+  const portalSubViews = new Map();
+  let activePortalSub = '';
+
+  function registerPortalSubView(desc) {
+    if (!desc || typeof desc !== 'object') return false;
+    const tab = String(desc.tab || '').trim().toLowerCase();
+    const key = String(desc.key || '').trim().toLowerCase();
+    if (!tab || !/^[a-z0-9][a-z0-9_-]*$/.test(key)) return false;
+    const title = desc.title;
+    if (!title || typeof title.ru !== 'string' || !title.ru.trim() || typeof title.en !== 'string' || !title.en.trim()) return false;
+    if (typeof desc.render !== 'function') return false;
+    const routeKey = `${tab}/${key}`;
+    if (portalSubViews.has(routeKey)) return false;
+    portalSubViews.set(routeKey, {
+      tab,
+      key,
+      title: { ru: title.ru.trim(), en: title.en.trim() },
+      aliases: typeof desc.aliases === 'string' ? desc.aliases.trim() : '',
+      render: desc.render,
+    });
+    return true;
+  }
+
+  function getPortalSubView(tab, key) {
+    if (!tab || !key) return null;
+    return portalSubViews.get(`${String(tab).trim().toLowerCase()}/${String(key).trim().toLowerCase()}`) || null;
+  }
+
+  function portalSubViewsForTab(tab) {
+    const out = [];
+    const targetTab = String(tab || '').trim().toLowerCase();
+    for (const item of portalSubViews.values()) {
+      if (item.tab === targetTab) out.push(item);
+    }
+    return out;
+  }
+
+  function createPortalSubNavBar(tab) {
+    const subList = portalSubViewsForTab(tab);
+    if (!subList.length) return null;
+    const bar = document.createElement('div');
+    bar.className = 'bs-subtabs';
+    bar.setAttribute('data-portal-v14-subtabs', tab);
+
+    const makeBtn = (subKey, text, isActive) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bs-subtab' + (isActive ? ' active' : '');
+      btn.setAttribute('data-portal-v14-sub', subKey);
+      btn.setAttribute('aria-pressed', String(isActive));
+      btn.textContent = text;
+      btn.onclick = () => selectPortalTab(tab, { subView: subKey, force: true, renew: true });
+      return btn;
+    };
+
+    bar.append(makeBtn('', portalTabDisplayLabel(tab), !activePortalSub));
+    for (const sv of subList) {
+      bar.append(makeBtn(sv.key, sv.title[lang] || sv.title.ru, activePortalSub === sv.key));
+    }
+    return bar;
+  }
+
   function portalTabDisplayLabel(tabId) {
     const d = t();
     if (tabId === 'ladder') return d.tabLadder;
@@ -669,6 +732,9 @@
 
   function computePortalCanonicalHash() {
     const getSaved = k => typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(PORTAL_SUBTABS_KEY, k) : null;
+    if (activePortalSub && getPortalSubView(activeTab, activePortalSub)) {
+      return `${activeTab}/${activePortalSub}`;
+    }
     if (activeTab === 'ladder') return 'ladder';
     if (activeTab === 'challenges') return 'challenges';
     if (activeTab === 'trees') {
@@ -725,7 +791,15 @@
       }
     }
 
-    if (target === 'core' && typeof corePanel !== 'undefined' && typeof corePanel.setView === 'function') {
+    activePortalSub = '';
+    const v14SubCandidate = fromUrl
+      ? (explicitSub || '').toLowerCase()
+      : (savedSub('v14:' + target) || '').toLowerCase();
+    if (v14SubCandidate && getPortalSubView(target, v14SubCandidate)) {
+      activePortalSub = v14SubCandidate;
+    }
+
+    if (!activePortalSub && target === 'core' && typeof corePanel !== 'undefined' && typeof corePanel.setView === 'function') {
       const candidate = fromUrl && explicitSub ? explicitSub : savedSub('core');
       if (candidate && ['check', 'content', 'mods'].includes(candidate)) {
         corePanel.setView(candidate, false);
@@ -743,14 +817,23 @@
     let resolved = next;
     if (resolved === 'ladder' && !ladderOn) resolved = 'challenges';
     if (resolved !== 'ladder' && !validTop.has(resolved)) resolved = 'patchnotes';
+    const nextSub = opts.subView && getPortalSubView(resolved, opts.subView)
+      ? String(opts.subView).trim().toLowerCase()
+      : '';
     if (!opts.skipPersist && typeof bsStorage !== 'undefined') {
       bsStorage.set(PORTAL_TAB_KEY, resolved === 'ladder' ? 'challenges' : resolved);
       if (resolved === 'ladder' || resolved === 'challenges') {
         bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'challenges', resolved);
       }
+      if (nextSub) {
+        bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'v14:' + resolved, nextSub);
+      } else if (bsStorage.getSubtab(PORTAL_SUBTABS_KEY, 'v14:' + resolved)) {
+        bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'v14:' + resolved, '');
+      }
     }
-    const changed = activeTab !== resolved;
+    const changed = activeTab !== resolved || activePortalSub !== nextSub;
     activeTab = resolved;
+    activePortalSub = nextSub;
     if (!opts.fromHistory && !portalHistoryNavigating) {
       syncPortalUrl(false);
     }
@@ -816,7 +899,10 @@
 
   function renderContent(renew = false) {
     if (!data) return;
-    const signal = bsView(activeTab, renew);
+    const viewKey = activePortalSub && getPortalSubView(activeTab, activePortalSub)
+      ? `${activeTab}/${activePortalSub}`
+      : activeTab;
+    const signal = bsView(viewKey, renew);
     if (viewSignal !== signal) {
       viewSignal = signal;
       signal.addEventListener('abort', () => {
@@ -825,7 +911,22 @@
         ladderInspectChar = ladderInspectData = null;
       }, {once:true});
     }
-    const request = viewRequest(activeTab, signal);
+    const request = viewRequest(viewKey, signal);
+    const activeSubEntry = activePortalSub ? getPortalSubView(activeTab, activePortalSub) : null;
+    if (activeSubEntry) {
+      const host = $('pContent');
+      host.replaceChildren();
+      const subBar = createPortalSubNavBar(activeTab);
+      if (subBar) host.append(subBar);
+      const body = document.createElement('div');
+      body.setAttribute('data-portal-v14-body', `${activeTab}/${activePortalSub}`);
+      host.append(body);
+      return activeSubEntry.render(body, { lang, request, signal, esc, tr, showToast });
+    }
+    const attachPortalSubBar = () => {
+      const subBar = createPortalSubNavBar(activeTab);
+      if (subBar) $('pContent')?.prepend?.(subBar);
+    };
     if (activeTab === 'trees') {
       const tree = treeRoute ?? $('pContent').querySelector('[data-tree].active')?.dataset.tree;
       treeRoute = undefined;
@@ -837,12 +938,21 @@
     if (activeTab === 'patchnotes') {
       const links = [[data.counts?.ladderEnabled === false ? 'challenges' : 'ladder',
         data.counts?.ladderEnabled === false ? t().tabChallenges : t().tabLadder], ['trees', tr('Деревья', 'Trees')]];
-      return patchNotes.mount($('pContent'), lang, true, showToast, request, null, signal,
+      const ret = patchNotes.mount($('pContent'), lang, true, showToast, request, null, signal,
         links.map(([tab, label]) => ({ label, open: () => selectPortalTab(tab) })));
+      attachPortalSubBar();
+      return ret;
     }
-    if (activeTab === 'core') return corePanel($('pContent'), lang, request, signal);
-    if (activeTab === 'dropfeed' && typeof mountDropFeedPortal === 'function')
-      return mountDropFeedPortal($('pContent'), { lang, request, signal, esc, ico, tr });
+    if (activeTab === 'core') {
+      const ret = corePanel($('pContent'), lang, request, signal);
+      attachPortalSubBar();
+      return ret;
+    }
+    if (activeTab === 'dropfeed' && typeof mountDropFeedPortal === 'function') {
+      const ret = mountDropFeedPortal($('pContent'), { lang, request, signal, esc, ico, tr });
+      attachPortalSubBar();
+      return ret;
+    }
     if (activeTab === 'deaths' && typeof mountDeathRecapPortal === 'function')
       return mountDeathRecapPortal($('pContent'), { lang, request, signal, esc, ico, tr });
     let html = '';
@@ -1783,6 +1893,15 @@
     if (ladderOn)
       targets.push(['ladder', d.tabLadder + ' · ' + tr('Статистика персонажа', 'Character statistics'),
         'ладдер рейтинг топ персонажи статистика персонажа ladder leaderboard character statistics /bs_stats']);
+    const tabLabelMap = new Map(portalTabs(lang));
+    for (const sv of portalSubViews.values()) {
+      const parentLbl = tabLabelMap.get(sv.tab) || sv.tab;
+      targets.push([
+        `v14:${sv.tab}/${sv.key}`,
+        `${sv.title[lang] || sv.title.ru} · ${parentLbl}`,
+        `${sv.title.ru} ${sv.title.en} ${sv.aliases || ''}`
+      ]);
+    }
     for (const [key, label, alias] of targets) {
       const text = [key, label, alias].join(' ').toLowerCase();
       if (!query.every(word => text.includes(word))) continue;
@@ -1792,6 +1911,12 @@
       button.onclick = () => {
         portalJumpChosen = true;
         $('studioJump').close();
+        if (key.startsWith('v14:')) {
+          const [svTab, svKey] = key.slice(4).split('/');
+          selectPortalTab(svTab, { subView: svKey, force: true, renew: true });
+          window.scrollTo(0, 0);
+          return;
+        }
         const core = key === 'check' || key === 'content' || key === 'mods';
         const isTree = key === 'character' || key === 'atlas' || key === 'breach';
         const nextTab = core ? 'core' : (isTree ? 'trees' : key);
@@ -1862,7 +1987,8 @@
     portalHistoryNavigating = true;
     try {
       const next = resolvePortalRoute('patchnotes', overrideHash);
-      selectPortalTab(next, { skipPersist: false, fromHistory: true, force: next === 'core' || next === 'trees', renew: next === 'trees' });
+      const nextSub = activePortalSub;
+      selectPortalTab(next, { subView: nextSub, skipPersist: false, fromHistory: true, force: next === 'core' || next === 'trees' || !!nextSub, renew: next === 'trees' || !!nextSub });
     } finally {
       portalHistoryNavigating = false;
     }

@@ -32,7 +32,20 @@ const studioNav = (() => {
   const draft = () => tr('Не сохранено', 'Unsaved');
 
   const views = () => [...document.querySelectorAll('.view-btn')];
-  const currentView = () => document.querySelector('main > section:not(.hidden) .view-btn.active')?.dataset.open || active()?.dataset.tab;
+  const currentView = () => {
+    if (typeof BS14 !== 'undefined' && typeof BS14.current === 'function') {
+      const v14 = BS14.current();
+      if (v14) return v14;
+    }
+    return document.querySelector('main > section:not(.hidden) .view-btn.active')?.dataset.open || active()?.dataset.tab;
+  };
+  const v14ParentTab = view => (view && typeof BS14 !== 'undefined' && typeof BS14.byId === 'function')
+    ? (BS14.byId(view)?.tab || '')
+    : '';
+  const v14ChildrenOf = page => (page && typeof BS14 !== 'undefined' && typeof BS14.forTab === 'function')
+    ? BS14.forTab(page).map(e => e.id)
+    : [];
+  const hasV14DirtyChild = page => v14ChildrenOf(page).some(id => ownDirty(id));
 
   function canBaseline(tab) {
     return typeof readers[tab] === 'function';
@@ -184,7 +197,8 @@ const studioNav = (() => {
     const bar = $('bsUnsavedBar');
     if (!bar) return;
     const view = currentView();
-    if (!view || (view === 'gamba' && gambaSubTab === 'faustus') ||
+    if (!view || (typeof BS14 !== 'undefined' && typeof BS14.byId === 'function' && BS14.byId(view)?.readOnly) ||
+        (view === 'gamba' && gambaSubTab === 'faustus') ||
         (view === 'challenges' && typeof chSubTab === 'string' && !['ladder', 'builder', 'milestones', 'dropfeed', 'deathrecap'].includes(chSubTab))) {
       setUnsavedBarHidden(bar, true);
       return;
@@ -314,14 +328,22 @@ const studioNav = (() => {
   }
 
   function refresh(tab) {
-    const sub = views().find(b => b.dataset.open === tab);
-    const page = sub?.closest('section')?.dataset.page || tab;
+    const v14Parent = v14ParentTab(tab);
+    const sub = v14Parent ? null : views().find(b => b.dataset.open === tab);
+    const page = v14Parent || sub?.closest('section')?.dataset.page || tab;
     const button = tabs().find(b => b.dataset.tab === page);
+    let changed = dirty(tab);
+    if (v14Parent) {
+      const v14Btn = $(tab + 'Btn');
+      if (v14Btn) {
+        v14Btn.classList.toggle('has-draft', changed);
+        label(v14Btn);
+      }
+    }
     if (!button) {
       syncUnsavedBar();
       return;
     }
-    let changed = dirty(tab);
     if (suspended.has(tab)) {
       const row = $(tab === 'gems' ? 'gemList' : 'uniqueList').querySelector('.gem-item.selected');
       row?.classList.toggle('has-draft', changedHere(tab));
@@ -333,10 +355,19 @@ const studioNav = (() => {
       $('chSubBtnDropFeed')?.classList.toggle('has-draft', typeof dropFeedDirty !== 'undefined' && dropFeedDirty);
       $('chSubBtnDeathRecap')?.classList.toggle('has-draft', typeof deathRecapDirty !== 'undefined' && deathRecapDirty);
     }
-    if (sub) {
+    const childDirty = hasV14DirtyChild(page);
+    if (v14Parent) {
+      const pageViews = views().filter(b => b.closest('section')?.dataset.page === page);
+      const parentOwnDirty = pageViews.length
+        ? pageViews.some(b => b.classList.contains('has-draft') || dirty(b.dataset.open))
+        : dirty(page);
+      changed = parentOwnDirty || childDirty;
+    } else if (sub) {
       sub.classList.toggle('has-draft', changed);
       label(sub);
-      changed = !!sub.parentElement.querySelector('.has-draft');
+      changed = !!sub.parentElement.querySelector('.has-draft') || childDirty;
+    } else {
+      changed = changed || childDirty;
     }
     button.classList.toggle('has-draft', changed);
     label(button);
@@ -444,10 +475,11 @@ const studioNav = (() => {
 
   async function confirmPreset(scope, combined = false) {
     const affected = scope === 'all' ? [...saved.keys(), 'challenges']
-      : scope === 'gems' ? ['gems', 'awakened']
-      : scope === 'loot' ? ['loot', 'qol']
-      : (scope === 'fastcampaign' || scope === 'skipcampaign') ? ['campaign']
-      : combined ? ['difficulty', 'campaign', 'qol'] : [scope];
+      : scope === 'gems' ? ['gems', 'awakened', ...v14ChildrenOf('gems')]
+      : scope === 'loot' ? ['loot', 'qol', ...v14ChildrenOf('loot')]
+      : (scope === 'fastcampaign' || scope === 'skipcampaign') ? ['campaign', ...v14ChildrenOf('campaign')]
+      : combined ? ['difficulty', 'campaign', 'qol', ...v14ChildrenOf('difficulty'), ...v14ChildrenOf('campaign')]
+      : [scope, ...v14ChildrenOf(scope)];
     const changed = scope === 'challenges' ? chDirty : scope === 'ladder' ? ladderDirty : affected.some(dirty);
     return !changed || await bsConfirm(tr('Применение пресета заменит несохранённые изменения. Продолжить?',
       'Applying this preset will replace unsaved changes. Continue?'));
