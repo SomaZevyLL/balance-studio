@@ -32,6 +32,7 @@ public sealed record PresetPayload
     public CurrencyExchangeConfig? CurrencyExchange { get; init; }
     public LabEnchantOrbConfig? LabEnchantOrb { get; init; }
     public CadiroFatedConfig? CadiroFated { get; init; }
+    public V14Config? V14 { get; init; }
 }
 
 public sealed record StoredPreset
@@ -58,6 +59,7 @@ public sealed class PresetManager
 
     internal static bool Allows(string scope, string field) =>
         scope == "all" || field.Equals(scope, StringComparison.OrdinalIgnoreCase)
+        || (field.Equals(nameof(PresetPayload.V14), StringComparison.OrdinalIgnoreCase) && ValidScopes.Contains(scope))
         || (scope, field.ToLowerInvariant()) is ("gems", "awakened") or ("difficulty", "monsters")
             or ("campaign", "paragon" or "qol") or ("gamba", "currencyexchange")
             or ("crafting", "labenchantorb") or ("cadiro", "cadirofated");
@@ -66,7 +68,15 @@ public sealed class PresetManager
     {
         var result = new PresetPayload();
         foreach (var field in typeof(PresetPayload).GetProperties())
+        {
+            if (field.Name == nameof(PresetPayload.V14))
+            {
+                var projectedV14 = V14Registry.Shared.ProjectForPresetScope(scope, data.V14);
+                if (projectedV14 is not null) field.SetValue(result, projectedV14);
+                continue;
+            }
             if (Allows(scope, field.Name)) field.SetValue(result, field.GetValue(data));
+        }
         return result;
     }
 
@@ -326,6 +336,8 @@ public sealed class PresetManager
                 candidate.SetDropFeedConfig(data.DropFeed);
             if (data.DeathRecap is not null)
                 candidate.SetDeathRecapConfig(data.DeathRecap);
+            if (data.V14 is { Sections.Count: > 0 })
+                candidate.MergeV14Sections(data.V14.Sections);
 
         });
 
@@ -342,9 +354,9 @@ public sealed class PresetManager
     }
 
     static PresetPayload CapturePayload(string scope, BalanceSnapshot snap) =>
-        Project(scope, scope == "difficulty" ? new PresetPayload { Monsters = snap.Difficulty.Monsters }
+        Project(scope, scope == "difficulty" ? new PresetPayload { Monsters = snap.Difficulty.Monsters, V14 = snap.EffectiveV14 }
             : scope == "campaign" ? new PresetPayload { Campaign = snap.Difficulty.Campaign,
-                Paragon = snap.Difficulty.Paragon, Qol = snap.EffectiveConvenience }
+                Paragon = snap.Difficulty.Paragon, Qol = snap.EffectiveConvenience, V14 = snap.EffectiveV14 }
             : new PresetPayload
         {
             Gems = new Dictionary<string, GemOverride>(snap.GemsByEffectId, StringComparer.OrdinalIgnoreCase),
@@ -371,6 +383,7 @@ public sealed class PresetManager
             CurrencyExchange = snap.EffectiveCurrencyExchange,
             LabEnchantOrb = snap.EffectiveLabEnchantOrb,
             CadiroFated = snap.EffectiveCadiroFated,
+            V14 = snap.EffectiveV14,
         });
 
     static string NormalizeScope(string? scope)

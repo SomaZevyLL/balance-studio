@@ -1,0 +1,374 @@
+using System.Collections.Immutable;
+using System.Text.Json;
+
+namespace BalanceStudio;
+
+public sealed record V14ApplyOutcome(
+    bool Ok,
+    int Status,
+    string? Code,
+    string? Error,
+    long Version,
+    JsonElement Config,
+    object? Meta);
+
+/// <summary>
+/// Manages v1.4 runtime handles, immutable active indexes, and public rules projection
+/// under a single mod owner lifetime with zero-allocation disabled hot paths.
+/// </summary>
+public sealed class V14Engine : IDisposable
+{
+    readonly BalanceStudioState _state;
+    readonly V14Registry _registry;
+    readonly string _ownerId;
+    readonly Action<string> _log;
+    readonly object _syncLock = new();
+    readonly Dictionary<string, (JsonElement Config, IDisposable? Handle)> _activeHandles = new(StringComparer.Ordinal);
+    readonly List<IDisposable> _ownedRegistrations = [];
+
+    ImmutableDictionary<string, JsonElement> _activeIndex = ImmutableDictionary<string, JsonElement>.Empty.WithComparers(StringComparer.Ordinal);
+    ImmutableArray<V14PublicRule> _allPublicRules = ImmutableArray<V14PublicRule>.Empty;
+    V14Config? _lastSyncedConfig;
+    long _lastSyncedRegistryRev = -1;
+    int _activeSectionCount;
+    int _started;
+    int _disposed;
+
+    public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
+    {
+        _state = state;
+        _ownerId = string.IsNullOrWhiteSpace(ownerId) ? "balance-studio" : ownerId;
+        _log = log;
+        _registry = registry ?? V14Registry.Shared;
+    }
+
+    public string OwnerId => _ownerId;
+    public V14Registry Registry => _registry;
+    public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
+    public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
+
+    /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
+    public bool IsSectionActive(string slug)
+    {
+        if (Volatile.Read(ref _activeSectionCount) == 0)
+            return false;
+        return Volatile.Read(ref _activeIndex).ContainsKey(slug);
+    }
+
+    /// <summary>Zero-allocation hot-path lookup when no v1.4 sections are active.</summary>
+    public bool TryGetActiveConfig(string slug, out JsonElement config)
+    {
+        if (Volatile.Read(ref _activeSectionCount) == 0)
+        {
+            config = default;
+            return false;
+        }
+        return Volatile.Read(ref _activeIndex).TryGetValue(slug, out config);
+    }
+
+    public IDisposable Register(V14SectionDescriptor descriptor)
+    {
+        if (IsDisposed)
+            throw new ObjectDisposedException(nameof(V14Engine));
+        var reg = _registry.RegisterScoped(descriptor);
+        lock (_syncLock)
+        {
+            if (IsDisposed)
+            {
+                reg.Dispose();
+                throw new ObjectDisposedException(nameof(V14Engine));
+            }
+            _ownedRegistrations.Add(reg);
+            if (Volatile.Read(ref _started) != 0)
+                SyncLocked(_state.Current.EffectiveV14, force: true);
+        }
+        return reg;
+    }
+
+    public void Start()
+    {
+        if (IsDisposed) return;
+        if (Interlocked.Exchange(ref _started, 1) != 0) return;
+        _state.V14Changed += OnV14Changed;
+        SyncFromState(force: true);
+    }
+
+    void OnV14Changed()
+    {
+        if (IsDisposed) return;
+        SyncFromState(force: false);
+    }
+
+    public void SyncFromState(bool force = false)
+    {
+        if (IsDisposed) return;
+        var current = _state.Current.EffectiveV14;
+        lock (_syncLock)
+        {
+            if (IsDisposed) return;
+            SyncLocked(current, force);
+        }
+    }
+
+    public ImmutableArray<V14PublicRule> GetPublicRules(bool allowPlayerPublication)
+    {
+        if (IsDisposed) return ImmutableArray<V14PublicRule>.Empty;
+        if (Volatile.Read(ref _lastSyncedRegistryRev) != _registry.Revision
+            || !ReferenceEquals(Volatile.Read(ref _lastSyncedConfig), _state.Current.EffectiveV14))
+        {
+            SyncFromState(force: false);
+        }
+        var snapshot = _allPublicRules;
+        if (snapshot.IsEmpty || allowPlayerPublication)
+            return snapshot;
+
+        var filtered = ImmutableArray.CreateBuilder<V14PublicRule>(snapshot.Length);
+        foreach (var rule in snapshot)
+        {
+            if (!rule.RequiresPlayerPublication)
+                filtered.Add(rule);
+        }
+        return filtered.Count == 0 ? ImmutableArray<V14PublicRule>.Empty : filtered.ToImmutable();
+    }
+
+    public V14ApplyOutcome ApplySectionUpdate(V14SectionDescriptor desc, long expectedVersion, JsonElement rawConfig)
+    {
+        if (IsDisposed)
+            return new(false, 503, "unavailable", "V14 engine is not running.", _state.Version, default, null);
+        if (desc.Kind != V14SheetKind.F)
+            return new(false, 405, "method", "Section does not accept configuration updates.", _state.Version, default, null);
+
+        // 1. Pre-validate full candidate before touching resources, disk, or state.
+        JsonElement normalized;
+        bool isActive;
+        if (desc.Validate is not null)
+        {
+            var validation = desc.Validate(rawConfig, true);
+            if (!validation.Ok)
+            {
+                return new(false, validation.ErrorStatus, validation.ErrorCode ?? "invalid",
+                    validation.ErrorMessage ?? "Invalid section configuration.", _state.Version, default, null);
+            }
+            normalized = validation.NormalizedConfig.Clone();
+            isActive = validation.IsActive;
+        }
+        else
+        {
+            if (rawConfig.ValueKind != JsonValueKind.Object)
+                return new(false, 400, "invalid", "Section config must be a JSON object.", _state.Version, default, null);
+            normalized = rawConfig.Clone();
+            isActive = desc.IsActive?.Invoke(normalized) ?? false;
+        }
+
+        var defaultCfg = (desc.DefaultConfig?.Invoke() ?? V14JsonStrict.EmptyObjectElement).Clone();
+        JsonElement? storeValue = !isActive && JsonElement.DeepEquals(normalized, defaultCfg) ? null : normalized;
+
+        long newVersion;
+        BalanceSnapshot committedSnap;
+        lock (_syncLock)
+        {
+            if (IsDisposed)
+                return new(false, 503, "unavailable", "V14 engine is not running.", _state.Version, default, null);
+
+            if (_state.Version != expectedVersion)
+            {
+                return new(false, 409, "conflict",
+                    "Configuration version conflict. Reload and retry.", _state.Version, default, null);
+            }
+
+            // 2. Prepare runtime resources before committing to disk.
+            object? prepared = null;
+            if (isActive && desc.PrepareActivation is not null)
+            {
+                try
+                {
+                    prepared = desc.PrepareActivation(normalized, _ownerId);
+                }
+                catch (ArgumentException ex)
+                {
+                    return new(false, 422, "range", ex.Message, _state.Version, default, null);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    return new(false, 409, "conflict", ex.Message, _state.Version, default, null);
+                }
+                catch (Exception ex)
+                {
+                    _log($"[v14] prepare failed for '{desc.Slug}': {ex.Message}");
+                    return new(false, 500, "io", "Failed to prepare section resources.", _state.Version, default, null);
+                }
+            }
+
+            // 3. Atomic disk + state commit under _state.SaveLock.
+            bool prevFileExisted;
+            BalanceSnapshot prevSnap;
+            long prevVersion;
+            V14Config nextV14;
+            try
+            {
+                if (!_state.TryCommitV14Section(desc.Slug, storeValue, expectedVersion,
+                    out prevFileExisted, out prevSnap, out prevVersion, out nextV14, out newVersion))
+                {
+                    DisposeQuietly(prepared as IDisposable, desc.Slug);
+                    return new(false, 409, "conflict",
+                        "Configuration version conflict. Reload and retry.", _state.Version, default, null);
+                }
+            }
+            catch (BalanceSaveException ex)
+            {
+                DisposeQuietly(prepared as IDisposable, desc.Slug);
+                _log($"[v14] disk save failed for '{desc.Slug}': {ex.Message}");
+                return new(false, 500, "io", "Could not save V14 configuration to disk.", _state.Version, default, null);
+            }
+
+            // 4. Activate runtime handle; on activation failure, compensate both disk and in-memory state.
+            try
+            {
+                IDisposable? newHandle = isActive && desc.CommitActivation is not null
+                    ? desc.CommitActivation(prepared, _ownerId)
+                    : null;
+
+                if (_activeHandles.TryGetValue(desc.Slug, out var prevEntry))
+                {
+                    if (!ReferenceEquals(prevEntry.Handle, newHandle))
+                        DisposeQuietly(prevEntry.Handle, desc.Slug);
+                }
+
+                if (isActive)
+                    _activeHandles[desc.Slug] = (normalized, newHandle);
+                else
+                    _activeHandles.Remove(desc.Slug);
+
+                RebuildIndexesLocked(nextV14);
+                committedSnap = _state.Current;
+            }
+            catch (Exception ex)
+            {
+                DisposeQuietly(prepared as IDisposable, desc.Slug);
+                _log($"[v14] activation failed for '{desc.Slug}' ({ex.GetType().Name}); rolling back disk and state");
+                try
+                {
+                    _state.RollbackV14(prevSnap, prevVersion, prevFileExisted);
+                }
+                catch (Exception rbEx)
+                {
+                    _log($"[v14] rollback failed for '{desc.Slug}': {rbEx.Message}");
+                }
+                int status = ex is ArgumentException ? 422 : ex is InvalidOperationException ? 409 : 500;
+                string code = status == 422 ? "range" : status == 409 ? "conflict" : "io";
+                return new(false, status, code, ex.Message, _state.Version, default, null);
+            }
+        }
+
+        // 5. Notify external listeners strictly outside _saveLock and _syncLock.
+        _state.NotifyV14Changed();
+        object? meta = desc.BuildMeta?.Invoke(committedSnap);
+        return new(true, 200, null, null, newVersion, normalized, meta);
+    }
+
+    void SyncLocked(V14Config current, bool force)
+    {
+        long regRev = _registry.Revision;
+        if (!force && ReferenceEquals(current, _lastSyncedConfig) && regRev == _lastSyncedRegistryRev)
+            return;
+
+        var descriptors = _registry.SnapshotAll();
+        var fBySlug = new Dictionary<string, V14SectionDescriptor>(StringComparer.Ordinal);
+        foreach (var d in descriptors)
+        {
+            if (d.Kind == V14SheetKind.F)
+                fBySlug[d.Slug] = d;
+        }
+
+        // Dispose handles for sections no longer registered or no longer active.
+        foreach (string existingSlug in _activeHandles.Keys.ToList())
+        {
+            if (!fBySlug.TryGetValue(existingSlug, out var desc) || !_registry.IsSectionActive(desc, current))
+            {
+                var prev = _activeHandles[existingSlug];
+                _activeHandles.Remove(existingSlug);
+                DisposeQuietly(prev.Handle, existingSlug);
+            }
+        }
+
+        // Activate or update active F-sections.
+        foreach (var (slug, desc) in fBySlug)
+        {
+            if (!_registry.IsSectionActive(desc, current))
+                continue;
+            var targetCfg = current.Sections[slug];
+            if (_activeHandles.TryGetValue(slug, out var prev) && JsonElement.DeepEquals(prev.Config, targetCfg))
+                continue;
+
+            object? prepared = null;
+            try
+            {
+                prepared = desc.PrepareActivation?.Invoke(targetCfg, _ownerId);
+                IDisposable? nextHandle = desc.CommitActivation?.Invoke(prepared, _ownerId);
+                if (prev.Handle is not null && !ReferenceEquals(prev.Handle, nextHandle))
+                    DisposeQuietly(prev.Handle, slug);
+                _activeHandles[slug] = (targetCfg.Clone(), nextHandle);
+            }
+            catch (Exception ex)
+            {
+                DisposeQuietly(prepared as IDisposable, slug);
+                _log($"[v14] sync activation failed for '{slug}': {ex.Message}");
+            }
+        }
+
+        RebuildIndexesLocked(current);
+    }
+
+    void RebuildIndexesLocked(V14Config current)
+    {
+        if (_activeHandles.Count == 0)
+        {
+            Volatile.Write(ref _activeIndex, ImmutableDictionary<string, JsonElement>.Empty.WithComparers(StringComparer.Ordinal));
+            Volatile.Write(ref _activeSectionCount, 0);
+        }
+        else
+        {
+            var idx = ImmutableDictionary.CreateBuilder<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var (slug, entry) in _activeHandles)
+                idx[slug] = entry.Config;
+            Volatile.Write(ref _activeIndex, idx.ToImmutable());
+            Volatile.Write(ref _activeSectionCount, _activeHandles.Count);
+        }
+
+        _allPublicRules = _registry.BuildPublicRules(current, allowPlayerPublication: true);
+        Volatile.Write(ref _lastSyncedConfig, current);
+        Volatile.Write(ref _lastSyncedRegistryRev, _registry.Revision);
+    }
+
+    void DisposeQuietly(IDisposable? handle, string slug)
+    {
+        if (handle is null) return;
+        try { handle.Dispose(); }
+        catch (Exception ex) { _log($"[v14] handle dispose failed for '{slug}': {ex.Message}"); }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _state.V14Changed -= OnV14Changed;
+        lock (_syncLock)
+        {
+            foreach (var (slug, entry) in _activeHandles)
+                DisposeQuietly(entry.Handle, slug);
+            _activeHandles.Clear();
+
+            Volatile.Write(ref _activeIndex, ImmutableDictionary<string, JsonElement>.Empty.WithComparers(StringComparer.Ordinal));
+            Volatile.Write(ref _activeSectionCount, 0);
+            _allPublicRules = ImmutableArray<V14PublicRule>.Empty;
+            Volatile.Write(ref _lastSyncedConfig, null);
+            Volatile.Write(ref _lastSyncedRegistryRev, -1);
+
+            foreach (var reg in _ownedRegistrations)
+            {
+                try { reg.Dispose(); }
+                catch { }
+            }
+            _ownedRegistrations.Clear();
+        }
+    }
+}

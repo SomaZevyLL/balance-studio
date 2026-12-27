@@ -87,9 +87,13 @@ public sealed partial class WebEditorServer
 
     static bool TryGetRevisionMutationMeta(string method, string path, out (string Section, string Reason) meta)
     {
-        if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase)
-            && ConfigMutationRoutes.TryGetValue(path, out meta))
-            return true;
+        if (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase))
+        {
+            if (ConfigMutationRoutes.TryGetValue(path, out meta))
+                return true;
+            if (TryResolveV14MutationMeta(path, out meta))
+                return true;
+        }
         meta = default;
         return false;
     }
@@ -107,6 +111,7 @@ public sealed partial class WebEditorServer
             _campaignEngine.SyncAll();
             _campaignEngine.SyncFastCampaign();
         }
+        _v14Engine?.SyncFromState();
         _ladderService?.InvalidateCache();
         if (_campaignEngine is not null)
             await _campaignEngine.RefreshOnlinePlayersAsync(progression: true).ConfigureAwait(false);

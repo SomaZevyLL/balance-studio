@@ -9,14 +9,15 @@ public sealed partial class WebEditorServer
     {
         if (method == "GET" && path == "/api/profiles")
         {
-            var current = JsonSerializer.SerializeToElement(_state.Current, JsonOptions);
+            var currentV14 = V14Registry.Shared.ProjectForPresetScope("all", _state.Current.EffectiveV14) ?? V14Config.Empty;
+            var current = JsonSerializer.SerializeToElement(_state.Current with { V14 = currentV14 }, JsonOptions);
             var profiles = BuiltInLeagueProfiles.All.Select(p => new
             {
                 p.Id, p.Name, p.NameEn, p.Description, p.DescriptionEn, p.BuiltIn,
                 Iiq = p.IIQ, Iir = p.IIR, p.Gold, p.Chest, p.Hp, p.Damage, p.Xp, p.Speed, Wildwood = p.Forest, p.Wisps,
                 p.Divine, p.Fracture, Sacred = p.Fracture, p.Mirror, HinekorasLock = p.Mirror,
                 p.Rare, p.Chance, p.Uber, p.Rolls, p.Gamble,
-                Matches = JsonElement.DeepEquals(current, JsonSerializer.SerializeToElement(p.Build(), JsonOptions)),
+                Matches = JsonElement.DeepEquals(current, JsonSerializer.SerializeToElement(p.Build() with { V14 = V14Config.Empty }, JsonOptions)),
             }).ToArray();
             await WriteJsonAsync(ctx, 200, new { Profiles = profiles }).ConfigureAwait(false);
             return true;
@@ -234,6 +235,12 @@ public sealed partial class WebEditorServer
                 foreach (var entry in section.Value.EnumerateObject())
                     if (string.IsNullOrWhiteSpace(entry.Name) || !HasSetting(entry.Value, entryType)) return null;
             }
+            else if (field.Name == "v14")
+            {
+                if (!V14Config.TryParsePresetSection(target, section.Value, V14Registry.Shared, out var parsedV14))
+                    return null;
+                payload = payload! with { V14 = parsedV14 };
+            }
             else if (!HasSetting(section.Value, field.PropertyType)) return null;
         }
         if (seen.Contains("paragon") && !seen.Contains("campaign")) return null;
@@ -245,7 +252,10 @@ public sealed partial class WebEditorServer
         }
         if (payload?.Affliction is { InRange: false }) return null;
         if (payload?.FastCampaign is { InRange: false }) return null;
+        bool hasNonEmptyV14 = payload?.V14 is { Sections.Count: > 0 };
+        if (seen.Count == 1 && seen.Contains("v14") && !hasNonEmptyV14) return null;
         return seen.Count > 0 && (target == "all" || seen.Contains(target)
+            || (seen.Contains("v14") && hasNonEmptyV14)
             || target == "cadiro" && seen.Contains("cadiroFated")
             || target == "gems" && seen.Contains("awakened")
             || target == "difficulty" && seen.Contains("monsters")) ? payload : null;

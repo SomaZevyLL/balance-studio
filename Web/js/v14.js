@@ -25,6 +25,14 @@ const V14_I18N = {
     unavailable: 'Недоступно',
     sectionSettings: 'Настройки раздела',
     menuLabel: 'Дополнительные разделы',
+    rules: 'Правила',
+    activeChanges: 'Действующие изменения',
+    noChanges: 'Без изменений',
+    refresh: 'Обновить',
+    stateAndRules: 'Состояние и публичные правила',
+    conflictReload: 'Настройки изменились в другой вкладке. Обновите раздел и повторите сохранение.',
+    versionMissing: 'Сначала загрузите раздел, чтобы получить актуальную версию.',
+    invalidSlug: 'Недопустимый раздел.',
   },
   en: {
     more: 'More',
@@ -50,6 +58,14 @@ const V14_I18N = {
     unavailable: 'Unavailable',
     sectionSettings: 'Section settings',
     menuLabel: 'Additional sections',
+    rules: 'Rules',
+    activeChanges: 'Active changes',
+    noChanges: 'No changes',
+    refresh: 'Refresh',
+    stateAndRules: 'State and public rules',
+    conflictReload: 'Settings changed elsewhere. Refresh this section and try again.',
+    versionMissing: 'Load the section first to get the current version.',
+    invalidSlug: 'Invalid section.',
   }
 };
 
@@ -69,6 +85,8 @@ const BS14 = (() => {
   const byTab = new Map();      // 'tab' -> entry[]
   const byBtnId = new Map();    // 'v14NNBtn' -> entry
   const barsByTab = new Map();  // 'tab' -> { bar, menu, summary, list, backBtn }
+  const versionsBySlug = new Map(); // 'slug' -> number
+  const SLUG_RE = /^[a-z0-9][a-z0-9_-]{0,47}$/;
 
   let active = null;
   let globalListenersWired = false;
@@ -89,7 +107,7 @@ const BS14 = (() => {
     return String(val).replace(/[^a-zA-Z0-9_-]/g, '\\$&');
   }
 
-  function getSection(tab) {
+  function getTabSection(tab) {
     if (typeof document === 'undefined' || !document.querySelector) return null;
     return document.querySelector(`main > section[data-page="${escapeCss(tab)}"]`)
       || document.querySelector(`section[data-page="${escapeCss(tab)}"]`);
@@ -119,7 +137,7 @@ const BS14 = (() => {
   }
 
   function ensureBar(tab) {
-    const section = getSection(tab);
+    const section = getTabSection(tab);
     if (!section) return null;
     const existing = barsByTab.get(tab);
     if (existing && existing.bar?.parentElement === section) return existing;
@@ -188,7 +206,7 @@ const BS14 = (() => {
   }
 
   function ensureEntryDom(entry) {
-    const section = getSection(entry.tab);
+    const section = getTabSection(entry.tab);
     if (!section) return false;
     const refs = ensureBar(entry.tab);
     if (!refs) return false;
@@ -404,7 +422,7 @@ const BS14 = (() => {
     if (typeof prev.leave === 'function') prev.leave(prev.root);
     if (prev.root) prev.root.hidden = true;
 
-    const section = getSection(prev.tab);
+    const section = getTabSection(prev.tab);
     if (section?.children) {
       for (const child of [...section.children]) {
         child.removeAttribute?.('data-v14-covered');
@@ -447,7 +465,7 @@ const BS14 = (() => {
       leaveInternal({ clearSaved: false, history: false, notifyNav: false });
     }
 
-    const section = getSection(entry.tab);
+    const section = getTabSection(entry.tab);
     if (section?.children) {
       for (const child of [...section.children]) {
         if (child.hasAttribute?.('data-v14-bar') || child.hasAttribute?.('data-v14-panel')) continue;
@@ -521,6 +539,88 @@ const BS14 = (() => {
     }
   }
 
+  function isValidSlug(slug) {
+    return typeof slug === 'string' && SLUG_RE.test(slug);
+  }
+
+  function versionOf(slug) {
+    return versionsBySlug.has(slug) ? versionsBySlug.get(slug) : null;
+  }
+
+  function setVersion(slug, version) {
+    const n = Number(version);
+    if (!isValidSlug(slug) || !Number.isInteger(n) || n < 0) return false;
+    versionsBySlug.set(slug, n);
+    return true;
+  }
+
+  function clearVersion(slug) {
+    if (!slug) versionsBySlug.clear();
+    else versionsBySlug.delete(slug);
+  }
+
+  async function getSection(slug, opts = {}) {
+    if (!isValidSlug(slug)) {
+      return { ok: false, status: 400, code: 'invalid', message: t('invalidSlug') };
+    }
+    if (typeof apiRequest !== 'function') {
+      return { ok: false, status: 0, code: 'unavailable', message: t('unavailable') };
+    }
+    let url = '/api/v14/' + encodeURIComponent(slug);
+    if (opts.query && typeof opts.query === 'object') {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(opts.query)) {
+        if (v !== undefined && v !== null && String(v) !== '') qs.set(k, String(v));
+      }
+      const qStr = qs.toString();
+      if (qStr) url += '?' + qStr;
+    }
+    const reqOpts = opts.signal ? { signal: opts.signal } : undefined;
+    const res = await apiRequest(url, reqOpts, opts.isCurrent);
+    if (res && res.ok && res.data && Number.isInteger(Number(res.data.version)) && Number(res.data.version) >= 0) {
+      versionsBySlug.set(slug, Number(res.data.version));
+    }
+    return res || { ok: false, status: 0 };
+  }
+
+  async function saveSection(slug, config, opts = {}) {
+    if (!isValidSlug(slug)) {
+      return { ok: false, status: 400, code: 'invalid', message: t('invalidSlug') };
+    }
+    if (typeof apiRequest !== 'function') {
+      return { ok: false, status: 0, code: 'unavailable', message: t('unavailable') };
+    }
+    const version = opts.version !== undefined ? Number(opts.version) : versionsBySlug.get(slug);
+    if (!Number.isInteger(version) || version < 0) {
+      return { ok: false, status: 400, code: 'invalid', message: t('versionMissing') };
+    }
+    const headers = { 'Content-Type': 'application/json' };
+    if (opts.skipRevision === true) headers['X-BS-Skip-Revision'] = '1';
+    // Never bind POST requests to a view AbortSignal; saves must finish cleanly across tab switches.
+    const res = await apiRequest('/api/v14/' + encodeURIComponent(slug), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ version, config }),
+    });
+    if (res && res.ok && res.data && Number.isInteger(Number(res.data.version)) && Number(res.data.version) >= 0) {
+      versionsBySlug.set(slug, Number(res.data.version));
+    } else if (res && !res.ok && (res.status === 409 || res.code === 'conflict')) {
+      return {
+        ...res,
+        code: 'conflict',
+        conflict: true,
+        message: res.message || t('conflictReload'),
+      };
+    }
+    return res || { ok: false, status: 0 };
+  }
+
+  function registerSyncDomain(slug, adapter) {
+    if (!isValidSlug(slug) || !adapter || typeof adapter !== 'object') return null;
+    if (typeof bsSync === 'undefined' || typeof bsSync.register !== 'function') return null;
+    return bsSync.register('v14.' + slug, adapter);
+  }
+
   return {
     register,
     select,
@@ -535,6 +635,13 @@ const BS14 = (() => {
     currentEntry,
     forTab: tab => [...(byTab.get(String(tab || '').toLowerCase()) || [])],
     list: () => [...byId.values()],
+    isValidSlug,
+    versionOf,
+    setVersion,
+    clearVersion,
+    getSection,
+    saveSection,
+    registerSyncDomain,
     t,
     i18n: V14_I18N,
   };

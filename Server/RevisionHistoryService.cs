@@ -32,7 +32,7 @@ public sealed record ConfigRevisionRecord
 /// </summary>
 public sealed class RevisionHistoryService
 {
-    const int CurrentSchema = 1;
+    const int CurrentSchema = 2;
     public const int MaxRevisions = 20;
     public static readonly string DefaultHistoryDir = Path.Combine("data", "mods", "balance-studio-history");
 
@@ -62,6 +62,7 @@ public sealed class RevisionHistoryService
         ("faustus", BalanceStudioState.CurrencyExchangeFilePath),
         ("laborb", BalanceStudioState.LabEnchantOrbFilePath),
         ("cadiro", BalanceStudioState.CadiroFatedFilePath),
+        ("v14", BalanceStudioState.V14FilePath),
         ("access", AccessControl.AccessFilePath),
     ];
 
@@ -250,6 +251,8 @@ public sealed class RevisionHistoryService
             if (snap.EffectiveCadiroFated.PerandusGoldChestsEnabled) total++;
         }
 
+        total += V14Registry.Shared.CountActiveSections(snap.EffectiveV14);
+
         if (access is not null)
         {
             if (access.CommandFirewallEnabled
@@ -369,15 +372,26 @@ public sealed class RevisionHistoryService
 
     public RevisionSummary RestoreWithSafety(ConfigRevisionRecord target)
     {
-        lock (_state.SaveLock)
-        lock (_access.SaveLock)
-        lock (_gate)
+        RevisionSummary safety;
+        bool shouldNotify = false;
+        try
         {
-            Validate(target);
-            var safety = RecordSnapshot("system", "safety_before_restore", isSafety: true);
-            RestoreFilesToDisk(target);
-            return safety;
+            lock (_state.SaveLock)
+            lock (_access.SaveLock)
+            lock (_gate)
+            {
+                Validate(target);
+                safety = RecordSnapshot("system", "safety_before_restore", isSafety: true);
+                shouldNotify = true;
+                RestoreFilesToDiskLocked(target, balanceOnly: false);
+            }
         }
+        finally
+        {
+            if (shouldNotify)
+                _state.NotifyAllChanged();
+        }
+        return safety;
     }
 
     static void Validate(ConfigRevisionRecord record)
@@ -390,30 +404,45 @@ public sealed class RevisionHistoryService
 
     public void RestoreFilesToDisk(ConfigRevisionRecord record, bool balanceOnly = false)
     {
-        lock (_state.SaveLock)
-        lock (_access.SaveLock)
-        lock (_gate)
+        bool shouldNotify = false;
+        try
         {
-            Validate(record);
-            var changes = new Dictionary<string, string?>();
-            foreach (var (key, path) in ManagedFiles)
+            lock (_state.SaveLock)
+            lock (_access.SaveLock)
+            lock (_gate)
             {
-                // Schema 0 predates some sections. Only an explicit null requests removal.
-                if (!record.Files.TryGetValue(key, out var value) || (balanceOnly && key == "access")) continue;
-                if (value != null)
-                {
-                    if (key == "access") value = StripAccessSecrets(value);
-                    else
-                    {
-                        using var doc = JsonDocument.Parse(value, new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
-                        if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
-                    }
-                }
-                changes[path] = value;
+                Validate(record);
+                shouldNotify = true;
+                RestoreFilesToDiskLocked(record, balanceOnly);
             }
-            try { CommitFiles(changes, _log, _access); }
-            finally { _state.ReloadAllFromDisk(); }
         }
+        finally
+        {
+            if (shouldNotify)
+                _state.NotifyAllChanged();
+        }
+    }
+
+    void RestoreFilesToDiskLocked(ConfigRevisionRecord record, bool balanceOnly)
+    {
+        var changes = new Dictionary<string, string?>();
+        foreach (var (key, path) in ManagedFiles)
+        {
+            // Schema 0 predates some sections. Only an explicit null requests removal.
+            if (!record.Files.TryGetValue(key, out var value) || (balanceOnly && key == "access")) continue;
+            if (value != null)
+            {
+                if (key == "access") value = StripAccessSecrets(value);
+                else
+                {
+                    using var doc = JsonDocument.Parse(value, new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+                    if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
+                }
+            }
+            changes[path] = value;
+        }
+        try { CommitFiles(changes, _log, _access); }
+        finally { _state.ReloadAllFromDiskLocked(); }
     }
 
     static readonly string Journal = Path.Combine("data", "mods", "balance-studio.pending");

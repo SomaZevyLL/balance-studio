@@ -30,9 +30,14 @@ public sealed record StudioSubsystemState(
     bool CadiroFated = false,
     bool Act4SoftlockFixes = false,
     bool AtlasTree = false,
-    bool NaturalMapTierDrops = false)
+    bool NaturalMapTierDrops = false,
+    bool V14Rules = false,
+    string[]? ActiveV14Subsystems = null)
 {
-    public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap) => new(
+    public static StudioSubsystemState FromSnapshot(BalanceSnapshot snap)
+    {
+        var activeV14Subs = V14Registry.Shared.GetActiveCompatibilitySubsystems(snap.EffectiveV14);
+        return new(
         BossLootTables: snap.Loot.BossTables.Count > 0,
         LootWeights: !(snap.Loot with { BossTables = new(), FullStackDrops = new(), AntiClutter = new(), SmartIdentify = new() }).IsEmpty,
         Exciting: snap.Exciting.AnyActive,
@@ -62,7 +67,10 @@ public sealed record StudioSubsystemState(
         CadiroFated: snap.EffectiveCadiroFated.CadiroEnabled,
         Act4SoftlockFixes: snap.EffectiveConvenience.FixAct4GrandArena || snap.EffectiveConvenience.FixAct4AscentPortal,
         AtlasTree: snap.Trees?.AtlasNodes is { Count: > 0 },
-        NaturalMapTierDrops: snap.EffectiveConvenience.FixNaturalMapTierDrops);
+        NaturalMapTierDrops: snap.EffectiveConvenience.FixNaturalMapTierDrops,
+        V14Rules: V14Registry.Shared.CountActiveSections(snap.EffectiveV14) > 0,
+        ActiveV14Subsystems: activeV14Subs.Length > 0 ? activeV14Subs : null);
+    }
 
     public bool IsActive(string key) => key switch
     {
@@ -96,7 +104,8 @@ public sealed record StudioSubsystemState(
         "act4SoftlockFixes" => Act4SoftlockFixes,
         "atlasTree" => AtlasTree,
         "naturalMapTierDrops" => NaturalMapTierDrops,
-        _ => false,
+        "v14Rules" => V14Rules,
+        _ => ActiveV14Subsystems is { Length: > 0 } subs && subs.Contains(key, StringComparer.OrdinalIgnoreCase),
     };
 }
 

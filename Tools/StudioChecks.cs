@@ -2179,6 +2179,7 @@ internal static class StudioChecks
             Check(logs.Count == 0, string.Join(Environment.NewLine, logs));
             BuilderChecks(args[0]).GetAwaiter().GetResult();
             PassiveTreesChecks().GetAwaiter().GetResult();
+            V14StateAndRulesChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -19099,6 +19100,644 @@ internal static class StudioChecks
 
     static bool HasCyrillic(string? text) =>
         !string.IsNullOrEmpty(text) && System.Text.RegularExpressions.Regex.IsMatch(text, @"[\u0400-\u04FF]");
+
+    static async Task V14StateAndRulesChecks(string repo)
+    {
+        string modDir = Path.Combine(repo, "Mods/Binaries/balance-studio");
+        string webRoot = Path.Combine(modDir, "Web");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string revDir = Path.Combine("data", "mods", "v14-02-revs-" + Guid.NewGuid().ToString("N"));
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+
+        static V14ValidationResult ValidatePercentSection(JsonElement raw, bool strict)
+        {
+            if (raw.ValueKind != JsonValueKind.Object)
+                return V14ValidationResult.Fail(400, "invalid", "Config must be an object.");
+            var allowed = new HashSet<string>(StringComparer.Ordinal) { "enabled", "percent" };
+            if (strict && !V14JsonStrict.CheckAllowedKeys(raw, allowed, out string? unknown))
+                return V14ValidationResult.Fail(400, "invalid", $"Unknown field '{unknown}'.");
+
+            bool enabled = false;
+            int percent = 100;
+            if (raw.TryGetProperty("enabled", out var enEl))
+            {
+                if (!V14JsonStrict.TryGetStrictBool(enEl, out enabled))
+                    return V14ValidationResult.Fail(400, "invalid", "Invalid 'enabled'.");
+            }
+            if (raw.TryGetProperty("percent", out var pctEl))
+            {
+                if (!V14JsonStrict.TryGetStrictInt32(pctEl, out percent))
+                    return V14ValidationResult.Fail(400, "invalid", "Invalid 'percent'.");
+                if (percent is < 50 or > 150)
+                    return V14ValidationResult.Fail(422, "range", "Percent must be within 50..150.");
+            }
+            var norm = ParseEl($$"""{"enabled":{{(enabled ? "true" : "false")}},"percent":{{percent}}}""");
+            return V14ValidationResult.Success(norm, isActive: enabled);
+        }
+
+        try
+        {
+            // 1. Clean empty registry defaults & legacy/null/corrupt/unknown disk handling.
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            Check(V14Registry.Shared.Count == 0, "V14Registry starts empty before V14-04/05 sections register");
+
+            var cleanState = new BalanceStudioState(_ => { });
+            Check(cleanState.Current.EffectiveV14.IsEmpty
+                && !cleanState.Current.HasAnyV14Overrides
+                && RevisionHistoryService.CountActiveEdits(cleanState.Current, new AccessConfig()) >= 0
+                && !StudioSubsystemState.FromSnapshot(cleanState.Current).V14Rules,
+                "Clean V14 state is neutral with 0 overrides");
+
+            foreach (string rawDisk in new[]
+            {
+                "",
+                "{}",
+                """{"schema":1,"sections":null}""",
+                """{"schema":99,"sections":{}}""",
+                "{broken",
+                "[]",
+                """{"schema":"bad","sections":{}}""",
+            })
+            {
+                File.WriteAllText(v14Path, rawDisk);
+                var parsed = V14Config.ParseFromDisk(rawDisk, V14Registry.Shared, _ => { });
+                Check(parsed.IsEmpty, $"V14Config.ParseFromDisk falls back safely to Empty for: {rawDisk}");
+            }
+
+            // Unknown section preserved on disk load without activating.
+            string unknownJson = """{"schema":1,"sections":{"future_section":{"enabled":true,"x":42}}}""";
+            File.WriteAllText(v14Path, unknownJson);
+            var unknownState = new BalanceStudioState(_ => { });
+            Check(unknownState.Current.EffectiveV14.Sections.ContainsKey("future_section")
+                && !unknownState.Current.HasAnyV14Overrides
+                && V14Registry.Shared.CountActiveSections(unknownState.Current.EffectiveV14) == 0
+                && !StudioSubsystemState.FromSnapshot(unknownState.Current).V14Rules,
+                "Unknown V14 section on disk is preserved without activation");
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+
+            // Strict JSON checks: duplicate keys, case-colliding duplicates, camelCase, non-numbers.
+            Check(!V14JsonStrict.TryParseStrictObject(System.Text.Encoding.UTF8.GetBytes("""{"version":1,"version":2,"config":{}}"""), out _, out _)
+                && !V14JsonStrict.TryParseStrictObject(System.Text.Encoding.UTF8.GetBytes("""{"version":1,"config":{"enabled":true,"Enabled":false}}"""), out _, out _)
+                && V14JsonStrict.TryParseStrictObject(System.Text.Encoding.UTF8.GetBytes("""{"version":1,"config":{"enabled":true}}"""), out _, out _),
+                "V14JsonStrict rejects duplicate and case-colliding JSON keys");
+
+            // 2. Register isolated scoped test descriptors (F public, F player-publication-gated, F private/access, R read-only, O operational).
+            int activeHandleCount = 0;
+            int createdHandleCount = 0;
+            int disposedHandleCount = 0;
+            bool failNextCommit = false;
+            int readHits = 0;
+            int opHits = 0;
+
+            IDisposable MakeTestHandle()
+            {
+                if (failNextCommit)
+                {
+                    failNextCommit = false;
+                    throw new InvalidOperationException("Simulated activation failure");
+                }
+                Interlocked.Increment(ref createdHandleCount);
+                Interlocked.Increment(ref activeHandleCount);
+                return new ActionDisposable(() =>
+                {
+                    Interlocked.Decrement(ref activeHandleCount);
+                    Interlocked.Increment(ref disposedHandleCount);
+                });
+            }
+
+            using var regDiff = V14Registry.Shared.RegisterScoped(new V14SectionDescriptor
+            {
+                Slug = "v1402_diff",
+                ParentTab = "difficulty",
+                TargetKey = "v1406",
+                TitleRu = "Тест защиты",
+                TitleEn = "Test defences",
+                Kind = V14SheetKind.F,
+                PublishRules = true,
+                CompatibilitySubsystem = "v14TestCompat",
+                DefaultConfig = () => ParseEl("""{"enabled":false,"percent":100}"""),
+                Validate = ValidatePercentSection,
+                IsActive = el => el.TryGetProperty("enabled", out var e) && e.ValueKind == JsonValueKind.True,
+                BuildMeta = _ => new { unit = "%", min = 50, max = 150 },
+                BuildRules = el =>
+                {
+                    int pct = el.GetProperty("percent").GetInt32();
+                    return [new V14PublicRule("v1402_diff", "Защита", "Defences", $"Броня {pct}%", $"Armour {pct}%")];
+                },
+                PrepareActivation = (el, _) => el.GetProperty("percent").GetInt32(),
+                CommitActivation = (_, _) => MakeTestHandle(),
+            });
+
+            using var regCamp = V14Registry.Shared.RegisterScoped(new V14SectionDescriptor
+            {
+                Slug = "v1402_camp",
+                ParentTab = "campaign",
+                TargetKey = "v1404",
+                TitleRu = "Тест прогрессии",
+                TitleEn = "Test progression",
+                Kind = V14SheetKind.F,
+                PublishRules = true,
+                RequiresPlayerPublication = true,
+                DefaultConfig = () => ParseEl("""{"enabled":false,"percent":100}"""),
+                Validate = ValidatePercentSection,
+                IsActive = el => el.TryGetProperty("enabled", out var e) && e.ValueKind == JsonValueKind.True,
+                BuildRules = el =>
+                {
+                    int pct = el.GetProperty("percent").GetInt32();
+                    return [new V14PublicRule("v1402_camp", "Опыт лиги", "League XP", $"Возврат {pct}%", $"Refund {pct}%", RequiresPlayerPublication: true)];
+                },
+            });
+
+            using var regPriv = V14Registry.Shared.RegisterScoped(new V14SectionDescriptor
+            {
+                Slug = "v1402_priv",
+                ParentTab = "access",
+                TargetKey = "v1447",
+                TitleRu = "Приватная секция",
+                TitleEn = "Private section",
+                Kind = V14SheetKind.F,
+                IsPrivate = true,
+                PublishRules = true, // Must still be suppressed because IsPrivate == true
+                DefaultConfig = () => ParseEl("""{"enabled":false,"percent":100}"""),
+                Validate = ValidatePercentSection,
+                IsActive = el => el.TryGetProperty("enabled", out var e) && e.ValueKind == JsonValueKind.True,
+                BuildRules = _ => [new V14PublicRule("v1402_priv", "Секрет", "Secret", "Токен", "SecretToken")],
+            });
+
+            using var regRead = V14Registry.Shared.RegisterScoped(new V14SectionDescriptor
+            {
+                Slug = "v1402_read",
+                ParentTab = "difficulty",
+                TargetKey = "v1405",
+                TitleRu = "Каталог чтения",
+                TitleEn = "Read catalog",
+                Kind = V14SheetKind.R,
+                HandleReadAsync = (ctx, _) =>
+                {
+                    Interlocked.Increment(ref readHits);
+                    var (q, page, _) = WebEditorServer.ParseV14Pagination(ctx);
+                    var rows = string.IsNullOrEmpty(q) ? new[] { new { id = "r1", value = 1 } } : Array.Empty<object>();
+                    return Task.FromResult((200, (object)new { Ok = true, Rows = rows, Total = rows.Length, Page = page }));
+                },
+            });
+
+            using var regOp = V14Registry.Shared.RegisterScoped(new V14SectionDescriptor
+            {
+                Slug = "v1402_op",
+                ParentTab = "access",
+                TargetKey = "v1448",
+                TitleRu = "Операция",
+                TitleEn = "Operation",
+                Kind = V14SheetKind.O,
+                HandleOperationAsync = (_, _, _) =>
+                {
+                    Interlocked.Increment(ref opHits);
+                    return Task.FromResult((200, (object)new { Ok = true, Applied = true }));
+                },
+            });
+
+            // 3. V14Engine zero-alloc disabled hot path, handle swap, activation rollback, and idempotent Dispose.
+            var state = new BalanceStudioState(_ => { });
+            var access = new AccessControl(_ => { });
+            int v14ChangedCount = 0;
+            bool changedFiredInsideLock = false;
+            state.V14Changed += () =>
+            {
+                v14ChangedCount++;
+                // If _saveLock were still held by the current thread, Monitor.IsEntered(state.SaveLock) would be true!
+                if (Monitor.IsEntered(state.SaveLock)) changedFiredInsideLock = true;
+            };
+
+            using (var engine = new V14Engine(state, "balance-studio-test", _ => { }))
+            {
+                engine.Start();
+                Check(!engine.HasAnyActiveSections && activeHandleCount == 0 && createdHandleCount == 0,
+                    "V14Engine creates 0 handles when sections are disabled");
+
+                // Warm up and verify 0-byte allocation over 10,000 disabled hot-path calls.
+                for (int i = 0; i < 64; i++)
+                {
+                    _ = engine.IsSectionActive("v1402_diff");
+                    _ = engine.TryGetActiveConfig("v1402_diff", out _);
+                }
+                long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                bool any = false;
+                for (int i = 0; i < 10_000; i++)
+                {
+                    any |= engine.IsSectionActive("v1402_diff");
+                    any |= engine.TryGetActiveConfig("v1402_diff", out _);
+                }
+                long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+                Check(!any && allocDelta == 0, $"Disabled V14Engine hot path allocates 0 bytes across 10,000 calls (delta={allocDelta})");
+
+                // Disabled config with non-default fields -> 0 active edits, 0 handles, 0 PatchNotes, V14Rules == false.
+                var diffDesc = V14Registry.Shared.Find("v1402_diff")!;
+                var disabledRes = engine.ApplySectionUpdate(diffDesc, state.Version, ParseEl("""{"enabled":false,"percent":120}"""));
+                Check(disabledRes.Ok && activeHandleCount == 0 && V14Registry.Shared.CountActiveSections(state.Current.EffectiveV14) == 0
+                    && !StudioSubsystemState.FromSnapshot(state.Current).V14Rules,
+                    "Disabled F section with custom fields stays neutral (0 handles, 0 active edits)");
+
+                // Activation failure rollback: restores both file and in-memory state/version cleanly.
+                long verBeforeFail = state.Version;
+                string fileBeforeFail = File.ReadAllText(v14Path);
+                failNextCommit = true;
+                var failedAct = engine.ApplySectionUpdate(diffDesc, verBeforeFail, ParseEl("""{"enabled":true,"percent":135}"""));
+                Check(!failedAct.Ok && failedAct.Status == 409
+                    && state.Version == verBeforeFail
+                    && activeHandleCount == 0
+                    && !V14Registry.Shared.IsSectionActive(diffDesc, state.Current.EffectiveV14)
+                    && File.ReadAllText(v14Path) == fileBeforeFail,
+                    "Activation failure rolls back both disk file and in-memory state/version cleanly");
+
+                // Activate v1402_diff, update it (old handle disposed, no accumulation), verify ModCompatibility & PatchNotes.
+                var onRes1 = engine.ApplySectionUpdate(diffDesc, state.Version, ParseEl("""{"enabled":true,"percent":125}"""));
+                Check(onRes1.Ok && activeHandleCount == 1 && createdHandleCount == 1 && disposedHandleCount == 0
+                    && engine.IsSectionActive("v1402_diff")
+                    && !changedFiredInsideLock,
+                    "Enabling v1402_diff creates 1 handle and notifies V14Changed outside _saveLock");
+
+                var onRes2 = engine.ApplySectionUpdate(diffDesc, state.Version, ParseEl("""{"enabled":true,"percent":140}"""));
+                Check(onRes2.Ok && activeHandleCount == 1 && createdHandleCount == 2 && disposedHandleCount == 1,
+                    "Updating v1402_diff swaps handle and disposes previous handle without leaking");
+
+                // Disk save failure leaves state, version, and active handle unchanged.
+                long verBeforeLock = state.Version;
+                using (File.Open(v14Path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    var lockedRes = engine.ApplySectionUpdate(diffDesc, verBeforeLock, ParseEl("""{"enabled":true,"percent":150}"""));
+                    Check(!lockedRes.Ok && lockedRes.Status == 500 && lockedRes.Code == "io"
+                        && state.Version == verBeforeLock
+                        && state.Current.EffectiveV14.Sections["v1402_diff"].GetProperty("percent").GetInt32() == 140
+                        && activeHandleCount == 1,
+                        "Disk failure during V14 save returns 500 io and preserves previous state/version/handle");
+                }
+
+                // Enable v1402_camp and v1402_priv as well to test Presets, Revisions, PatchNotes, Compatibility, ApplyProfile, Reload.
+                var campDesc = V14Registry.Shared.Find("v1402_camp")!;
+                var privDesc = V14Registry.Shared.Find("v1402_priv")!;
+                Check(engine.ApplySectionUpdate(campDesc, state.Version, ParseEl("""{"enabled":true,"percent":80}""")).Ok, "Activate v1402_camp");
+                Check(engine.ApplySectionUpdate(privDesc, state.Version, ParseEl("""{"enabled":true,"percent":90}""")).Ok, "Activate v1402_priv");
+
+                // ModCompatibilityRegistry reflects real active flags.
+                var subOn = StudioSubsystemState.FromSnapshot(state.Current);
+                Check(subOn.V14Rules && subOn.IsActive("v14Rules") && subOn.IsActive("v14TestCompat"),
+                    "StudioSubsystemState reflects active V14 flags and compatibility subsystem");
+
+                // PatchNotes: 1 localized 'v14' group, RU/EN (0 Cyrillic in EN), excludes private section, AddAdmin(tab,tab,slug,targetKey,...).
+                var pnRu = new PatchNotes(true, "Test", state.Version, webRoot);
+                pnRu.Build(state.Current, access.Current);
+                var pnEn = new PatchNotes(false, "Test", state.Version, webRoot);
+                pnEn.Build(state.Current, access.Current);
+                var v14SecRu = pnRu.Sections.FirstOrDefault(s => s.Id == "v14");
+                var v14SecEn = pnEn.Sections.FirstOrDefault(s => s.Id == "v14");
+                Check(v14SecRu is not null && v14SecRu.Entries.Count == 2
+                    && v14SecEn is not null && v14SecEn.Entries.Count == 2
+                    && !pnRu.Text.Contains("Приватная", StringComparison.Ordinal)
+                    && !pnEn.Text.Contains("Secret", StringComparison.Ordinal)
+                    && v14SecEn.Entries.All(e => !HasCyrillic(e.Label) && !HasCyrillic(e.Before) && !HasCyrillic(e.After) && !HasCyrillic(e.Entity)),
+                    "PatchNotes emits one localized v14 group excluding private sections with 0 Cyrillic in EN");
+
+                var adminChgJson = JsonSerializer.SerializeToElement(
+                    pnEn.BuildAdminChanges(state.Current, access.Current),
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                var diffGrp = adminChgJson.GetProperty("groups").EnumerateArray().First(g => g.GetProperty("tab").GetString() == "difficulty");
+                var v14AdminItem = diffGrp.GetProperty("items").EnumerateArray().First(i => i.GetProperty("targetKey").GetString() == "v1406");
+                Check(v14AdminItem.GetProperty("tab").GetString() == "difficulty"
+                    && v14AdminItem.GetProperty("view").GetString() == "difficulty"
+                    && v14AdminItem.GetProperty("subtab").GetString() == "v1402_diff"
+                    && v14AdminItem.GetProperty("kind").GetString() == "new",
+                    "PatchNotes AddAdmin emits (tab,tab,slug,v14NN,title,detail,'new') for active V14 section");
+
+                // PresetManager: scope projection, private exclusion even in 'all', merge on apply without overwriting sibling sections, legacy import survival.
+                Check(!PresetManager.ValidScopes.Contains("access"), "PresetManager.ValidScopes excludes access");
+                using var v14Coord = new SystemSettingsCoordinator(_ => { });
+                using var v14MonsterEng = new MonsterDifficultyEngine(state, v14Coord, _ => { });
+                using var v14CampEng = new CampaignProgressionEngine(state, v14Coord, _ => { });
+                var presets = new PresetManager(state, null!, null!, null!, null!, null!, v14MonsterEng, v14CampEng, _ => { });
+                var savedDiffPreset = presets.SaveFromCurrent("difficulty", "V14DiffPreset");
+                var savedAllPreset = presets.SaveFromCurrent("all", "V14AllPreset");
+                Check(savedDiffPreset.Data.V14 is { Sections.Count: 1 } && savedDiffPreset.Data.V14.Sections.ContainsKey("v1402_diff")
+                    && !savedDiffPreset.Data.V14.Sections.ContainsKey("v1402_camp")
+                    && !savedDiffPreset.Data.V14.Sections.ContainsKey("v1402_priv"),
+                    "Difficulty preset captures only difficulty V14 section");
+                Check(savedAllPreset.Data.V14 is { Sections.Count: 2 }
+                    && savedAllPreset.Data.V14.Sections.ContainsKey("v1402_diff")
+                    && savedAllPreset.Data.V14.Sections.ContainsKey("v1402_camp")
+                    && !savedAllPreset.Data.V14.Sections.ContainsKey("v1402_priv"),
+                    "All preset captures gameplay V14 sections and excludes private access section");
+
+                // Import validation: valid scope passes, wrong scope & private fail, legacy pre-v14 preset survives import.
+                Check(WebEditorServer.CheckImport("difficulty", new() { V14 = savedDiffPreset.Data.V14 }) is not null
+                    && WebEditorServer.CheckImport("campaign", new() { V14 = savedDiffPreset.Data.V14 }) is null
+                    && WebEditorServer.CheckImport("all", new() { V14 = new V14Config(1, System.Collections.Immutable.ImmutableDictionary<string, JsonElement>.Empty.Add("v1402_priv", ParseEl("""{"enabled":true,"percent":90}"""))) }) is null
+                    && WebEditorServer.CheckImport("loot", new() { Loot = new() { Global = new() { Quantity = 2.0 } } }) is not null,
+                    "Preset import validates V14 scopes, rejects private sections even in all, and preserves legacy pre-v14 snapshots");
+
+                // Modify v1402_diff and v1402_camp, then apply difficulty preset -> merges ONLY v1402_diff, leaving v1402_camp & v1402_priv intact!
+                Check(engine.ApplySectionUpdate(diffDesc, state.Version, ParseEl("""{"enabled":true,"percent":110}""")).Ok, "Update diff to 110");
+                Check(engine.ApplySectionUpdate(campDesc, state.Version, ParseEl("""{"enabled":true,"percent":75}""")).Ok, "Update camp to 75");
+                int changesBeforeBatch = v14ChangedCount;
+                await presets.ApplyPayloadAsync("difficulty", savedDiffPreset.Data);
+                Check(state.Current.EffectiveV14.Sections["v1402_diff"].GetProperty("percent").GetInt32() == 140
+                    && state.Current.EffectiveV14.Sections["v1402_camp"].GetProperty("percent").GetInt32() == 75
+                    && state.Current.EffectiveV14.Sections["v1402_priv"].GetProperty("percent").GetInt32() == 90
+                    && v14ChangedCount == changesBeforeBatch + 1
+                    && !changedFiredInsideLock,
+                    "Applying scoped preset merges only selected V14 sections via ApplyBatch and fires V14Changed once outside _saveLock");
+
+                // RevisionHistoryService: CountActiveEdits, snapshot/restore, and legacy revision restore without v14 key.
+                int editsWith3Active = RevisionHistoryService.CountActiveEdits(state.Current, access.Current);
+                var revSvc = new RevisionHistoryService(state, access, _ => { }, revDir);
+                var revBefore = revSvc.RecordSnapshot("difficulty", "v14_before");
+                Check(engine.ApplySectionUpdate(diffDesc, state.Version, ParseEl("""{"enabled":false,"percent":100}""")).Ok, "Reset v1402_diff to neutral");
+                Check(!state.Current.EffectiveV14.Sections.ContainsKey("v1402_diff")
+                    && activeHandleCount == 0
+                    && RevisionHistoryService.CountActiveEdits(state.Current, access.Current) == editsWith3Active - 1,
+                    "Neutral config removes leaf on disk, detaches handle, and decrements CountActiveEdits");
+
+                Check(revSvc.TryLoadRevision(revBefore.Id, out var loadedRev, out bool invId) && !invId && loadedRev is not null,
+                    "Recorded V14 revision loads cleanly");
+                int changesBeforeRestore = v14ChangedCount;
+                revSvc.RestoreWithSafety(loadedRev!);
+                Check(state.Current.EffectiveV14.Sections["v1402_diff"].GetProperty("percent").GetInt32() == 140
+                    && activeHandleCount == 1
+                    && v14ChangedCount > changesBeforeRestore
+                    && !changedFiredInsideLock,
+                    "Revision restore restores V14 leaf, resyncs handle via ReloadAllFromDisk, and notifies outside _saveLock");
+
+                // Legacy Schema 1 revision without 'v14' key still validates and leaves balance-studio-v14.json intact.
+                var legacySchema1Rev = new ConfigRevisionRecord
+                {
+                    SchemaVersion = 1,
+                    Id = "rev_legacy_s1",
+                    Files = new(StringComparer.Ordinal) { ["loot"] = loadedRev!.Files["loot"] },
+                };
+                revSvc.RestoreWithSafety(legacySchema1Rev);
+                Check(state.Current.EffectiveV14.Sections.ContainsKey("v1402_diff"),
+                    "Legacy schema 1 revision without v14 key restores cleanly without deleting V14 state");
+
+                // ApplyProfile resets gameplay V14 sections while retaining private section and firing V14Changed outside _saveLock.
+                int changesBeforeProfile = v14ChangedCount;
+                state.ApplyProfile(BuiltInLeagueProfiles.Find("vanilla")!.Build(), revSvc);
+                Check(!state.Current.EffectiveV14.Sections.ContainsKey("v1402_diff")
+                    && !state.Current.EffectiveV14.Sections.ContainsKey("v1402_camp")
+                    && state.Current.EffectiveV14.Sections.ContainsKey("v1402_priv")
+                    && activeHandleCount == 0
+                    && v14ChangedCount == changesBeforeProfile + 1
+                    && !changedFiredInsideLock,
+                    "ApplyProfile resets gameplay V14 sections, keeps private sections, disposes handles, and fires V14Changed outside _saveLock");
+
+                // ReloadAllFromDisk picks up external disk edit and resyncs V14Engine.
+                File.WriteAllText(v14Path, """{"schema":1,"sections":{"v1402_diff":{"enabled":true,"percent":130}}}""");
+                int changesBeforeReload = v14ChangedCount;
+                state.ReloadAllFromDisk();
+                Check(state.Current.EffectiveV14.Sections["v1402_diff"].GetProperty("percent").GetInt32() == 130
+                    && activeHandleCount == 1
+                    && v14ChangedCount == changesBeforeReload + 1
+                    && !changedFiredInsideLock,
+                    "ReloadAllFromDisk reloads balance-studio-v14.json and resyncs V14Engine handles");
+
+                // Double Dispose is idempotent and releases all handles.
+                engine.Dispose();
+                engine.Dispose();
+                Check(activeHandleCount == 0 && !engine.HasAnyActiveSections,
+                    "V14Engine double Dispose is idempotent and releases all runtime handles");
+            }
+
+            // 4. Live HTTP checks (BS_CHECK_HTTP == "1") across BOTH HttpListener and TcpListener fallback!
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int PickPort()
+                {
+                    using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    probe.Start();
+                    return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+                }
+
+                var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+
+                foreach (bool forceTcp in new[] { false, true })
+                {
+                    if (File.Exists(v14Path)) File.Delete(v14Path);
+                    var hState = new BalanceStudioState(_ => { });
+                    var hAccess = new AccessControl(_ => { });
+                    using var hEngine = new V14Engine(hState, "balance-studio-http-" + (forceTcp ? "tcp" : "http"), _ => { });
+                    hEngine.Start();
+
+                    int adminPort = PickPort(), guestPort = PickPort();
+                    while (guestPort == adminPort) guestPort = PickPort();
+
+                    object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                    {
+                        "port" => adminPort,
+                        "modFolder" => modDir,
+                        "state" => hState,
+                        "access" => hAccess,
+                        "uniqueCatalog" => uniqueCat,
+                        "v14Engine" => hEngine,
+                        "log" => (Action<string>)(_ => { }),
+                        _ => null
+                    };
+
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = forceTcp;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                    Check(srv.IsListening && srv.PortalRunning, $"V14 HTTP server listening (forceTcp={forceTcp})");
+                    if (forceTcp)
+                        Check(srv.UsingTcpFallback && srv.PortalUsingTcpFallback, "V14 forced TcpListener fallback active on both ports");
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+                    string modeTag = forceTcp ? "TcpListener" : "HttpListener";
+
+                    // Strict 403 on guest :7076 for ALL /api/v14/* reads/writes and POST /api/portal/v14/rules!
+                    using (var gV14Get = await http.GetAsync(guestBase + "/api/v14/v1402_diff"))
+                    using (var gV14Post = await http.PostAsync(guestBase + "/api/v14/v1402_diff", new StringContent("""{"version":1,"config":{}}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gV14Unk = await http.GetAsync(guestBase + "/api/v14/unknown"))
+                    using (var gRulesPost = await http.PostAsync(guestBase + "/api/portal/v14/rules", new StringContent("{}")))
+                    {
+                        Check((int)gV14Get.StatusCode == 403
+                            && (int)gV14Post.StatusCode == 403
+                            && (int)gV14Unk.StatusCode == 403
+                            && (int)gRulesPost.StatusCode == 403,
+                            $"[{modeTag}] Guest port strictly returns 403 on all /api/v14/* and POST /api/portal/v14/rules");
+                    }
+
+                    // Empty guest rules endpoint returns ok:true, rows:[], page:1, total:0.
+                    using (var emptyRulesRes = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=ru"))
+                    {
+                        var emptyJson = JsonSerializer.Deserialize<JsonElement>(await emptyRulesRes.Content.ReadAsStringAsync());
+                        Check((int)emptyRulesRes.StatusCode == 200
+                            && emptyJson.GetProperty("ok").GetBoolean()
+                            && emptyJson.GetProperty("rows").GetArrayLength() == 0
+                            && emptyJson.GetProperty("page").GetInt32() == 1
+                            && emptyJson.GetProperty("total").GetInt32() == 0,
+                            $"[{modeTag}] Empty GET /api/portal/v14/rules returns rows=[]");
+                    }
+
+                    // Admin unknown slug & path traversal -> 404 missing.
+                    using (var unkAdmin = await http.GetAsync(adminBase + "/api/v14/does_not_exist"))
+                    using (var travAdmin = await http.GetAsync(adminBase + "/api/v14/..%2Faccess"))
+                    {
+                        var unkJson = JsonSerializer.Deserialize<JsonElement>(await unkAdmin.Content.ReadAsStringAsync());
+                        Check((int)unkAdmin.StatusCode == 404 && unkJson.GetProperty("code").GetString() == "missing"
+                            && (int)travAdmin.StatusCode == 404,
+                            $"[{modeTag}] Unknown/invalid V14 slug returns 404 missing");
+                    }
+
+                    // Admin GET /api/v14/v1402_diff -> 200 with version/config/meta.
+                    long v0;
+                    using (var getRes = await http.GetAsync(adminBase + "/api/v14/v1402_diff"))
+                    {
+                        var j = JsonSerializer.Deserialize<JsonElement>(await getRes.Content.ReadAsStringAsync());
+                        v0 = j.GetProperty("version").GetInt64();
+                        Check((int)getRes.StatusCode == 200 && j.GetProperty("ok").GetBoolean()
+                            && !j.GetProperty("config").GetProperty("enabled").GetBoolean()
+                            && j.GetProperty("meta").GetProperty("max").GetInt32() == 150,
+                            $"[{modeTag}] Admin GET /api/v14/v1402_diff returns version, config, meta");
+                    }
+
+                    // Validation errors: 400 invalid (dup/PascalCase/non-number), 422 range, 413 too_large (>64 KiB) -> 0 revisions!
+                    int revBeforeErr = srv.Revisions.ListSummaries().Count;
+                    using (var dupRes = await http.PostAsync(adminBase + "/api/v14/v1402_diff", new StringContent($"{{\"version\":{v0},\"version\":{v0},\"config\":{{\"enabled\":true}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var pascalRes = await http.PostAsync(adminBase + "/api/v14/v1402_diff", new StringContent($"{{\"Version\":{v0},\"config\":{{\"enabled\":true}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var rangeRes = await http.PostAsync(adminBase + "/api/v14/v1402_diff", new StringContent($"{{\"version\":{v0},\"config\":{{\"enabled\":true,\"percent\":999}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var bigRes = await http.PostAsync(adminBase + "/api/v14/v1402_diff", new StringContent(new string('a', 65 * 1024), System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)dupRes.StatusCode == 400
+                            && (int)pascalRes.StatusCode == 400
+                            && (int)rangeRes.StatusCode == 422
+                            && (int)bigRes.StatusCode == 413
+                            && srv.Revisions.ListSummaries().Count == revBeforeErr,
+                            $"[{modeTag}] V14 POST enforces 400/422/413 without creating revisions");
+                    }
+
+                    // Parallel POSTs with the SAME version -> exact one 200 and one 409 conflict!
+                    string bodyA = $"{{\"version\":{v0},\"config\":{{\"enabled\":true,\"percent\":120}}}}";
+                    string bodyB = $"{{\"version\":{v0},\"config\":{{\"enabled\":true,\"percent\":135}}}}";
+                    var tA = http.PostAsync(adminBase + "/api/v14/v1402_diff", new StringContent(bodyA, System.Text.Encoding.UTF8, "application/json"));
+                    var tB = http.PostAsync(adminBase + "/api/v14/v1402_diff", new StringContent(bodyB, System.Text.Encoding.UTF8, "application/json"));
+                    var resps = await Task.WhenAll(tA, tB);
+                    try
+                    {
+                        int[] codes = [(int)resps[0].StatusCode, (int)resps[1].StatusCode];
+                        Array.Sort(codes);
+                        Check(codes[0] == 200 && codes[1] == 409,
+                            $"[{modeTag}] Parallel V14 POSTs with same version yield exact 200 and 409 (got {codes[0]}, {codes[1]})");
+                    }
+                    finally
+                    {
+                        resps[0].Dispose();
+                        resps[1].Dispose();
+                    }
+
+                    // X-BS-Skip-Revision: 1 skips recording a new revision on POST /api/v14/{slug}.
+                    int revsBeforeSkip = srv.Revisions.ListSummaries().Count;
+                    long vCur = hState.Version;
+                    using (var skipReq = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/v1402_camp")
+                    {
+                        Content = new StringContent($"{{\"version\":{vCur},\"config\":{{\"enabled\":true,\"percent\":85}}}}", System.Text.Encoding.UTF8, "application/json"),
+                    })
+                    {
+                        skipReq.Headers.Add("X-BS-Skip-Revision", "1");
+                        using var skipRes = await http.SendAsync(skipReq);
+                        Check((int)skipRes.StatusCode == 200
+                            && srv.Revisions.ListSummaries().Count == revsBeforeSkip,
+                            $"[{modeTag}] POST /api/v14/{{slug}} with X-BS-Skip-Revision: 1 updates state without recording a revision");
+                    }
+
+                    // Activate private section too (no balance revision!).
+                    int revsBeforePriv = srv.Revisions.ListSummaries().Count;
+                    using (var privRes = await http.PostAsync(adminBase + "/api/v14/v1402_priv",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"percent\":95}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)privRes.StatusCode == 200 && srv.Revisions.ListSummaries().Count == revsBeforePriv,
+                            $"[{modeTag}] Private F section POST succeeds without recording balance revision");
+                    }
+
+                    // R section: GET 200, POST 405 method; O section: POST 200 with 0 balance revisions.
+                    int revsBeforeRO = srv.Revisions.ListSummaries().Count;
+                    using (var rGet = await http.GetAsync(adminBase + "/api/v14/v1402_read?page=1"))
+                    using (var rPost = await http.PostAsync(adminBase + "/api/v14/v1402_read", new StringContent("{}")))
+                    using (var oPost = await http.PostAsync(adminBase + "/api/v14/v1402_op", new StringContent("""{"action":"ok"}""", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)rGet.StatusCode == 200 && (int)rPost.StatusCode == 405
+                            && (int)oPost.StatusCode == 200
+                            && srv.Revisions.ListSummaries().Count == revsBeforeRO,
+                            $"[{modeTag}] R enforces GET-only (POST 405) and O runs without creating balance revisions");
+                    }
+
+                    // Public rules on guest :7076 (RU/EN, search q, 0 Cyrillic in EN, private excluded, Ladder.Enabled privacy gate).
+                    hState.SetLadderConfig(new LadderConfig { Enabled = true });
+                    using (var enRulesRes = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    using (var ruSearchRes = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=ru&q=%D0%91%D1%80%D0%BE%D0%BD%D1%8F"))
+                    {
+                        string enRaw = await enRulesRes.Content.ReadAsStringAsync();
+                        var enJson = JsonSerializer.Deserialize<JsonElement>(enRaw);
+                        var ruSearchJson = JsonSerializer.Deserialize<JsonElement>(await ruSearchRes.Content.ReadAsStringAsync());
+                        Check((int)enRulesRes.StatusCode == 200
+                            && enJson.GetProperty("total").GetInt32() == 2
+                            && !HasCyrillic(enRaw)
+                            && !enRaw.Contains("Secret", StringComparison.OrdinalIgnoreCase)
+                            && ruSearchJson.GetProperty("total").GetInt32() == 1
+                            && ruSearchJson.GetProperty("rows")[0].GetProperty("slug").GetString() == "v1402_diff",
+                            $"[{modeTag}] GET /api/portal/v14/rules returns localized public rules, excludes private, filters q, and has 0 Cyrillic in EN");
+                    }
+
+                    // Respect IsPlayerPublicationEnabled() (Ladder.Enabled == false hides RequiresPlayerPublication rule).
+                    hState.SetLadderConfig(new LadderConfig { Enabled = false });
+                    using (var privGateRes = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    {
+                        var gateJson = JsonSerializer.Deserialize<JsonElement>(await privGateRes.Content.ReadAsStringAsync());
+                        var slugs = gateJson.GetProperty("rows").EnumerateArray().Select(r => r.GetProperty("slug").GetString()).ToList();
+                        Check((int)privGateRes.StatusCode == 200
+                            && slugs.Contains("v1402_diff") && !slugs.Contains("v1402_camp") && !slugs.Contains("v1402_priv"),
+                            $"[{modeTag}] GET /api/portal/v14/rules respects IsPlayerPublicationEnabled() privacy gate");
+                    }
+
+                    // Admin port auth check: password required -> /api/v14/* returns 401 auth_required, /api/portal/v14/rules stays 200.
+                    hAccess.SetPassword("v14pass!");
+                    hAccess.Update(c => c with { BypassPasswordOnLocalhost = false });
+                    using (var unauthAdmin = await http.GetAsync(adminBase + "/api/v14/v1402_diff"))
+                    using (var pubOnAdmin = await http.GetAsync(adminBase + "/api/portal/v14/rules?lang=en"))
+                    {
+                        Check((int)unauthAdmin.StatusCode == 401 && (int)pubOnAdmin.StatusCode == 200,
+                            $"[{modeTag}] Admin /api/v14/* enforces 401 auth while public /api/portal/v14/rules remains accessible");
+                    }
+                    hAccess.ResetToDefaults(keepPassword: false);
+                }
+
+                Check(readHits >= 2 && opHits >= 2, "R and O handlers executed across both HttpListener and TcpListener");
+            }
+        }
+        finally
+        {
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+            if (Directory.Exists(revDir))
+            {
+                try { Directory.Delete(revDir, recursive: true); } catch { }
+            }
+        }
+    }
+
+    sealed class ActionDisposable(Action onDispose) : IDisposable
+    {
+        int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+                onDispose();
+        }
+    }
 }
 
 public sealed partial class WebEditorServer

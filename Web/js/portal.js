@@ -255,6 +255,22 @@
       cPetLegendOwned: n => `или ${n} петов`,
       cPetLegendFree: 'Свободный режим: любой надетый питомец собирает все выбранные категории',
       cPetRangeSpeed: (r, s, inst) => `Радиус ${r} · ×${s}${inst ? ' · мгнов.' : ''}`,
+      v14RulesTab: 'Правила',
+      v14Title: 'Состояние и публичные правила',
+      v14Main: 'Правила',
+      v14Second: 'Действующие изменения',
+      v14More: 'Без изменений',
+      v14MoreHint: 'Активных расширенных правил сейчас нет — действуют стандартные настройки сервера.',
+      v14SearchLbl: 'Поиск',
+      v14SearchPh: 'Поиск по правилам...',
+      v14Refresh: 'Обновить',
+      v14NoResults: 'Ничего не найдено',
+      v14Prev: 'Назад',
+      v14Next: 'Далее',
+      v14ThRule: 'Название',
+      v14ThValue: 'Значение',
+      v14ResultsLbl: 'Результаты',
+      v14Count: n => `Активных правил: ${n}`,
     },
     en: {
       readOnly: 'Guest Portal · View only',
@@ -510,6 +526,22 @@
       cPetLegendOwned: n => `or ${n} pets`,
       cPetLegendFree: 'Free mode: any equipped pet collects all configured categories',
       cPetRangeSpeed: (r, s, inst) => `Range ${r} · ×${s}${inst ? ' · instant' : ''}`,
+      v14RulesTab: 'Rules',
+      v14Title: 'State and public rules',
+      v14Main: 'Rules',
+      v14Second: 'Active changes',
+      v14More: 'No changes',
+      v14MoreHint: 'No extended rules are currently active — default server settings apply.',
+      v14SearchLbl: 'Search',
+      v14SearchPh: 'Search rules...',
+      v14Refresh: 'Refresh',
+      v14NoResults: 'No results',
+      v14Prev: 'Previous',
+      v14Next: 'Next',
+      v14ThRule: 'Name',
+      v14ThValue: 'Value',
+      v14ResultsLbl: 'Results',
+      v14Count: n => `Active rules: ${n}`,
     },
   };
 
@@ -853,7 +885,7 @@
   function viewRequest(tab, signal) {
     async function request(url, options = {}) {
       const read = (options.method || 'GET').toUpperCase() === 'GET';
-      const cacheable = read && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder') && !url.startsWith('/api/portal/drop-feed') && !url.startsWith('/api/portal/deaths');
+      const cacheable = read && !url.startsWith('/api/trees/') && !url.startsWith('/api/filter/') && !url.startsWith('/api/portal/ladder') && !url.startsWith('/api/portal/drop-feed') && !url.startsWith('/api/portal/deaths') && !url.startsWith('/api/portal/v14/');
       async function load() {
         try {
           const collection = url.startsWith('/api/portal/cosmetics/tracker?view=collection');
@@ -2011,6 +2043,224 @@
     if (!data && portalLoadFailed) renderPortalErrorState();
     else renderContent(true);
   };
+
+  function renderPortalV14Rules(body, ctx) {
+    const d = PT[ctx.lang] || PT.ru;
+    const card = document.createElement('div');
+    card.className = 'v14-card';
+    card.id = 'v1402';
+    card.setAttribute('aria-labelledby', 'v1402Title');
+
+    const title = document.createElement('h2');
+    title.id = 'v1402Title';
+    title.setAttribute('tabindex', '-1');
+    title.textContent = d.v14Title;
+
+    const tools = document.createElement('div');
+    tools.className = 'v14-tools';
+
+    const searchLbl = document.createElement('label');
+    searchLbl.setAttribute('for', 'v1402Query');
+    searchLbl.textContent = d.v14SearchLbl;
+
+    const searchInput = document.createElement('input');
+    searchInput.id = 'v1402Query';
+    searchInput.type = 'search';
+    searchInput.maxLength = 80;
+    searchInput.autocomplete = 'off';
+    searchInput.placeholder = d.v14SearchPh;
+
+    const refreshBtn = document.createElement('button');
+    refreshBtn.id = 'v1402Refresh';
+    refreshBtn.type = 'button';
+    refreshBtn.className = 'btn-sm';
+    refreshBtn.textContent = d.v14Refresh;
+
+    tools.append(searchLbl, searchInput, refreshBtn);
+
+    const metaBar = document.createElement('div');
+    metaBar.className = 'v14-tools';
+
+    const mainTag = document.createElement('span');
+    mainTag.id = 'v1402Main';
+    mainTag.textContent = d.v14Main;
+
+    const secondTag = document.createElement('span');
+    secondTag.id = 'v1402Second';
+    secondTag.textContent = d.v14Second;
+
+    const countOut = document.createElement('output');
+    countOut.id = 'v1402Count';
+    countOut.setAttribute('aria-live', 'polite');
+
+    metaBar.append(mainTag, secondTag, countOut);
+
+    const stateBox = document.createElement('div');
+    stateBox.id = 'v1402State';
+
+    card.append(title, tools, metaBar, stateBox);
+    body.replaceChildren(card);
+
+    let currentQuery = '';
+    let currentPage = 1;
+    let reqGen = 0;
+    let searchTimer = null;
+
+    if (ctx.signal && typeof ctx.signal.addEventListener === 'function') {
+      ctx.signal.addEventListener('abort', () => {
+        if (searchTimer !== null) {
+          clearTimeout(searchTimer);
+          searchTimer = null;
+        }
+      }, { once: true });
+    }
+
+    function paintLoading() {
+      const p = document.createElement('p');
+      p.textContent = d.loading;
+      stateBox.replaceChildren(p);
+    }
+
+    function paintError() {
+      const wrap = document.createElement('div');
+      wrap.setAttribute('role', 'alert');
+      const msg = document.createElement('p');
+      msg.textContent = d.loadErr;
+      const retryBtn = document.createElement('button');
+      retryBtn.id = 'v1402Retry';
+      retryBtn.type = 'button';
+      retryBtn.className = 'btn-sm';
+      retryBtn.textContent = d.loadRetry;
+      retryBtn.onclick = () => loadRules(currentPage);
+      wrap.append(msg, retryBtn);
+      stateBox.replaceChildren(wrap);
+    }
+
+    function paintRows(payload) {
+      const rows = Array.isArray(payload.rows) ? payload.rows : [];
+      const total = Number.isInteger(payload.total) && payload.total >= 0 ? payload.total : rows.length;
+      const page = Number.isInteger(payload.page) && payload.page >= 1 ? payload.page : 1;
+      const totalPages = Math.max(1, Math.ceil(total / 12));
+      currentPage = Math.min(page, totalPages);
+      countOut.textContent = d.v14Count(total);
+
+      if (rows.length === 0) {
+        if (currentQuery) {
+          const empty = document.createElement('p');
+          empty.id = 'v1402More';
+          empty.setAttribute('role', 'status');
+          empty.textContent = d.v14NoResults;
+          stateBox.replaceChildren(empty);
+          return;
+        }
+        const details = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.id = 'v1402More';
+        summary.textContent = d.v14More;
+        const hint = document.createElement('p');
+        hint.textContent = d.v14MoreHint;
+        details.append(summary, hint);
+        stateBox.replaceChildren(details);
+        return;
+      }
+
+      const region = document.createElement('div');
+      region.setAttribute('role', 'region');
+      region.setAttribute('aria-label', d.v14ResultsLbl);
+      region.setAttribute('tabindex', '0');
+
+      const table = document.createElement('table');
+      const thead = document.createElement('thead');
+      const headRow = document.createElement('tr');
+      const thRule = document.createElement('th');
+      thRule.setAttribute('scope', 'col');
+      thRule.textContent = d.v14ThRule;
+      const thVal = document.createElement('th');
+      thVal.setAttribute('scope', 'col');
+      thVal.textContent = d.v14ThValue;
+      headRow.append(thRule, thVal);
+      thead.append(headRow);
+
+      const tbody = document.createElement('tbody');
+      tbody.id = 'v1402Rows';
+      for (const row of rows) {
+        const trEl = document.createElement('tr');
+        const tdTitle = document.createElement('td');
+        tdTitle.textContent = String(row?.title ?? '');
+        const tdVal = document.createElement('td');
+        tdVal.textContent = String(row?.value ?? '');
+        trEl.append(tdTitle, tdVal);
+        tbody.append(trEl);
+      }
+
+      table.append(thead, tbody);
+      region.append(table);
+
+      const pager = document.createElement('div');
+      pager.className = 'v14-tools';
+      const prevBtn = document.createElement('button');
+      prevBtn.type = 'button';
+      prevBtn.className = 'btn-sm';
+      prevBtn.textContent = d.v14Prev;
+      prevBtn.disabled = currentPage <= 1;
+      prevBtn.onclick = () => { if (currentPage > 1) loadRules(currentPage - 1); };
+
+      const pageOut = document.createElement('output');
+      pageOut.setAttribute('aria-live', 'polite');
+      pageOut.textContent = `${currentPage} / ${totalPages}`;
+
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'btn-sm';
+      nextBtn.textContent = d.v14Next;
+      nextBtn.disabled = currentPage >= totalPages;
+      nextBtn.onclick = () => { if (currentPage < totalPages) loadRules(currentPage + 1); };
+
+      pager.append(prevBtn, pageOut, nextBtn);
+      stateBox.replaceChildren(region, pager);
+    }
+
+    async function loadRules(targetPage) {
+      const myGen = ++reqGen;
+      const pageNum = Math.max(1, Number(targetPage) || 1);
+      const params = new URLSearchParams();
+      params.set('lang', ctx.lang === 'en' ? 'en' : 'ru');
+      params.set('page', String(pageNum));
+      if (currentQuery) params.set('q', currentQuery);
+
+      refreshBtn.disabled = true;
+      paintLoading();
+      const res = await ctx.request('/api/portal/v14/rules?' + params.toString(), { cache: 'no-store' });
+      if (ctx.signal?.aborted || !body.isConnected || myGen !== reqGen) return;
+      refreshBtn.disabled = false;
+      if (!res || !res.ok || !res.data || res.data.ok === false) {
+        paintError();
+        return;
+      }
+      paintRows(res.data);
+    }
+
+    searchInput.oninput = () => {
+      currentQuery = String(searchInput.value || '').trim().slice(0, 80);
+      currentPage = 1;
+      if (searchTimer !== null) clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchTimer = null;
+        if (!ctx.signal?.aborted && body.isConnected) loadRules(1);
+      }, 150);
+    };
+    refreshBtn.onclick = () => loadRules(currentPage);
+
+    return loadRules(1);
+  }
+
+  registerPortalSubView({
+    tab: 'patchnotes',
+    key: 'rules',
+    title: { ru: PT.ru.v14RulesTab, en: PT.en.v14RulesTab },
+    aliases: 'правила изменения состояние rules changes state',
+    render: renderPortalV14Rules,
+  });
 
   try {
     activeTab = resolvePortalRoute(activeTab);

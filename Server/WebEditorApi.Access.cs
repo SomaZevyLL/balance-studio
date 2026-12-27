@@ -73,6 +73,12 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "GET" && path == "/api/portal/v14/rules")
+        {
+            await WriteJsonAsync(ctx, 200, BuildPortalV14RulesPayload(ctx)).ConfigureAwait(false);
+            return true;
+        }
+
         if (method == "GET" && path == "/api/portal/icon")
         {
             await WriteIconAsync(ctx).ConfigureAwait(false);

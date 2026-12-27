@@ -32,6 +32,7 @@ public sealed partial class WebEditorServer : IDisposable
     readonly LabEnchantOrbEngine? _labEnchantOrb;
     CadiroFatedCatalogBridge? _cadiroFatedCatalog;
     readonly CadiroFatedEngine? _cadiroFated;
+    readonly V14Engine? _v14Engine;
     readonly GemCatalogBridge _catalog;
     readonly UniqueCatalogBridge _uniqueCatalog;
     readonly UniqueBalanceHooks _uniqueHooks;
@@ -144,7 +145,8 @@ public sealed partial class WebEditorServer : IDisposable
         LabEnchantCatalogBridge? labEnchantCatalog = null,
         LabEnchantOrbEngine? labEnchantOrb = null,
         CadiroFatedCatalogBridge? cadiroFatedCatalog = null,
-        CadiroFatedEngine? cadiroFated = null)
+        CadiroFatedEngine? cadiroFated = null,
+        V14Engine? v14Engine = null)
     {
         _port = port;
         _webRoot = Path.GetFullPath(Path.Combine(modFolder, "Web"));
@@ -163,6 +165,7 @@ public sealed partial class WebEditorServer : IDisposable
         _labEnchantOrb = labEnchantOrb;
         _cadiroFatedCatalog = cadiroFatedCatalog;
         _cadiroFated = cadiroFated;
+        _v14Engine = v14Engine;
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
         _coreStatus = new("Agents", uniqueCatalog.All.Select(u => u.Name));
@@ -699,6 +702,11 @@ public sealed partial class WebEditorServer : IDisposable
                 await WritePatchNotesAsync(ctx, ru).ConfigureAwait(false);
                 return;
             }
+            else if (path == "/api/portal/v14/rules")
+            {
+                await WriteJsonAsync(ctx, 200, BuildPortalV14RulesPayload(ctx)).ConfigureAwait(false);
+                return;
+            }
             else if (path == "/api/portal/cosmetics/accounts")
             {
                 await WriteJsonAsync(ctx, 200, BuildPortalCosmeticsAccountsPayload()).ConfigureAwait(false);
@@ -861,7 +869,8 @@ public sealed partial class WebEditorServer : IDisposable
             bool mutation = TryGetRevisionMutationMeta(method, path, out var revMeta);
             bool skipRevision = mutation
                 && string.Equals(ctx.Request.Headers["X-BS-Skip-Revision"]?.Trim(), "1", StringComparison.Ordinal);
-            bool serialize = mutation || path is "/api/revisions/restore" or "/api/revisions/commit";
+            bool serialize = mutation || path is "/api/revisions/restore" or "/api/revisions/commit"
+                || (string.Equals(method, "POST", StringComparison.OrdinalIgnoreCase) && path.StartsWith("/api/v14/", StringComparison.Ordinal));
             if (serialize) await _mutationGate.WaitAsync(RequestToken.Value).ConfigureAwait(false);
             try
             {
@@ -960,6 +969,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (await TryHandleConsoleApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleModerationApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandlePresetsApiAsync(ctx, method, path).ConfigureAwait(false)) return;
+        if (await TryHandleV14AdminApiAsync(ctx, method, path).ConfigureAwait(false)) return;
 
         await WriteJsonAsync(ctx, 404, new { Error = "Not found" }).ConfigureAwait(false);
     }

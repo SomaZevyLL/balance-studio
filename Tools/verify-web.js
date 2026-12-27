@@ -1941,10 +1941,71 @@ async function runV14FrameworkVmTests() {
   qs.catalog.pop();
   ctx.lang = 'ru';
 
-  // 9) Guest portal.js static local navigation VM test (no v14.js or sync-bridge.js)
+  // 9) V14-02 Admin API client helpers (getSection, saveSection, version tracking, X-BS-Skip-Revision: 1, 409 conflict, slug guard)
+  {
+    const apiLog = [];
+    let mockServerVer = 5;
+    let mockConflictNext = false;
+    ctx.apiRequest = async (url, opts) => {
+      const method = (opts?.method || 'GET').toUpperCase();
+      apiLog.push({ url, method, headers: { ...(opts?.headers || {}) }, hasSignal: !!opts?.signal, body: opts?.body || null });
+      if (method === 'GET' && url === '/api/v14/demo_sheet') {
+        return { ok: true, status: 200, data: { ok: true, version: mockServerVer, config: { enabled: false, percent: 100 }, meta: { rows: [] } } };
+      }
+      if (method === 'POST' && url === '/api/v14/demo_sheet') {
+        if (mockConflictNext) {
+          mockConflictNext = false;
+          return { ok: false, status: 409, code: 'conflict', message: 'conflict' };
+        }
+        const parsed = JSON.parse(opts.body);
+        if (parsed.version !== mockServerVer) return { ok: false, status: 409, code: 'conflict', message: 'stale' };
+        mockServerVer++;
+        return { ok: true, status: 200, data: { ok: true, version: mockServerVer, config: parsed.config, meta: null } };
+      }
+      return { ok: false, status: 404, code: 'missing' };
+    };
+
+    const badSlug = await bs14.getSection('../secret');
+    check(!badSlug.ok && badSlug.status === 400 && apiLog.length === 0, 'BS14.getSection rejects invalid slug before calling apiRequest');
+
+    const ac = new AbortController();
+    const got = await bs14.getSection('demo_sheet', { signal: ac.signal });
+    check(got.ok && bs14.versionOf('demo_sheet') === 5 && apiLog[0].hasSignal === true,
+      'BS14.getSection fetches via apiRequest with AbortSignal and records version');
+
+    const savedBatch = await bs14.saveSection('demo_sheet', { enabled: true, percent: 120 }, { skipRevision: true });
+    check(savedBatch.ok && bs14.versionOf('demo_sheet') === 6
+      && apiLog[1].method === 'POST'
+      && apiLog[1].headers['X-BS-Skip-Revision'] === '1'
+      && apiLog[1].hasSignal === false
+      && JSON.parse(apiLog[1].body).version === 5,
+      'BS14.saveSection sends X-BS-Skip-Revision: 1 without view AbortSignal and advances tracked version');
+
+    mockConflictNext = true;
+    const conflictRes = await bs14.saveSection('demo_sheet', { enabled: true, percent: 130 });
+    check(!conflictRes.ok && conflictRes.status === 409 && conflictRes.code === 'conflict' && conflictRes.conflict === true,
+      'BS14.saveSection surfaces 409 conflict cleanly');
+    bs14.clearVersion();
+    check(bs14.versionOf('demo_sheet') === null, 'BS14.clearVersion resets tracked versions');
+  }
+
+  // 10) V14-02 static guards (portal isolation, single fetch in studio, no innerHTML in renderPortalV14Rules, RU/EN labels)
+  {
+    const guestHtmlV14 = read('portal.html');
+    check(!guestHtmlV14.includes('v14.js') && !guestHtmlV14.includes('sync-bridge.js'),
+      'portal.html must never include admin scripts v14.js or sync-bridge.js');
+    check(!/\bfetch\s*\(/.test(v14Js), 'v14.js must never call fetch() directly (must use apiRequest)');
+    const rulesSlice = portal.slice(portal.indexOf('function renderPortalV14Rules'), portal.indexOf("registerPortalSubView({\n    tab: 'patchnotes'"));
+    check(rulesSlice.includes('/api/portal/v14/rules') && !rulesSlice.includes('innerHTML'),
+      'renderPortalV14Rules must fetch /api/portal/v14/rules and build DOM without innerHTML');
+    check(portal.includes("!url.startsWith('/api/portal/v14/')"),
+      'portal.js viewRequest must not stale-cache /api/portal/v14/* reads');
+  }
+
+  // 11) Guest portal.js V14-02 #patchnotes/rules & static local navigation VM test (no v14.js or sync-bridge.js)
   {
     const pStore = new Map();
-    const pLoc = { pathname: '/', search: '', hash: '' };
+    const pLoc = { pathname: '/', search: '', hash: '#patchnotes/rules' };
     const pPushes = [];
     const pReplaces = [];
     const pDom = createMiniDom();
@@ -1959,8 +2020,10 @@ async function runV14FrameworkVmTests() {
     const pJumpClose = pDom.document.createElement('button'); pJumpClose.id = 'jumpClose';
     pDom.document.body.append(pTabsEl, pContentEl, pFindEl, pLangEl, pTitleEl, pBadgeEl, pWelcomeEl, pJumpTitle, pJumpClose);
     const portalCode = portal.replace(/  loadPortal\(\);\r?\n\}\)\(\);/,
-      '  window.__portalTest = { registerPortalSubView, resolvePortalRoute, selectPortalTab, computePortalCanonicalHash, getActive: () => ({ tab: activeTab, sub: activePortalSub }), setData: d => { data = d; } };\n})();');
+      '  window.__portalTest = { registerPortalSubView, resolvePortalRoute, selectPortalTab, computePortalCanonicalHash, filterTabs, getActive: () => ({ tab: activeTab, sub: activePortalSub }), setData: d => { data = d; }, setLang: l => { lang = l; } };\n})();');
     let lastPortalSubSignal = null;
+    const fetchedUrls = [];
+    let rulesMode = 'empty'; // 'empty' | 'rows' | 'error'
     const pCtx = vm.createContext({
       document: pDom.document,
       URLSearchParams,
@@ -1992,28 +2055,106 @@ async function runV14FrameworkVmTests() {
       mountTrees: () => {},
       mountDropFeedPortal: () => {},
       mountDeathRecapPortal: () => {},
-      fetch: async () => ({ ok: true, json: async () => ({ portal: { title: 'Test' }, counts: { ladderEnabled: true } }) })
+      fetch: async (url, opts) => {
+        fetchedUrls.push({ url, signal: opts?.signal || null });
+        if (String(url).startsWith('/api/portal/v14/rules')) {
+          if (rulesMode === 'error') return { ok: false, status: 503, json: async () => ({ ok: false, code: 'unavailable' }) };
+          if (rulesMode === 'rows') {
+            const isEn = String(url).includes('lang=en');
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                ok: true,
+                page: 1,
+                total: 1,
+                rows: [{ slug: 'guard', title: isEn ? 'Defences <safe>' : 'Защита <safe>', value: isEn ? 'Armour 120%' : 'Броня 120%' }]
+              })
+            };
+          }
+          return { ok: true, status: 200, json: async () => ({ ok: true, page: 1, total: 0, rows: [] }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ portal: { title: 'Test' }, counts: { ladderEnabled: true } }) };
+      }
     });
     pCtx.window = pCtx;
     vm.runInContext(polishJs, pCtx, { filename: 'ui-polish.js' });
     vm.runInContext(portalCode, pCtx, { filename: 'portal.js' });
     const ptApi = pCtx.window.__portalTest;
     ptApi.setData({ portal: { title: 'Test' }, counts: { ladderEnabled: true } });
+
+    // Initial boot with #patchnotes/rules resolves F5 route immediately and keeps exact 9 tabs in #pTabs
     check(pTabsEl.children.length === 9, 'Guest portal renders exact 9 tabs in #pTabs');
-    check(ptApi.registerPortalSubView({ tab: 'patchnotes', key: 'rules', title: { ru: 'Правила', en: 'Rules' }, render(_host, c) { lastPortalSubSignal = c.signal; } }) === true,
-      'Portal registers static read-only subview');
-    check(ptApi.registerPortalSubView({ tab: 'patchnotes', key: 'rules', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
-      'Portal rejects duplicate subview key');
-    check(ptApi.resolvePortalRoute('patchnotes', '#patchnotes/rules') === 'patchnotes' && ptApi.getActive().sub === 'rules'
+    check(ptApi.getActive().tab === 'patchnotes' && ptApi.getActive().sub === 'rules'
       && ptApi.computePortalCanonicalHash() === 'patchnotes/rules',
-      'Portal resolves #patchnotes/rules to activePortalSub and canonical hash');
+      'F5 boot at #patchnotes/rules resolves built-in rules subview immediately');
+    check(ptApi.registerPortalSubView({ tab: 'patchnotes', key: 'rules', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
+      'Portal rejects duplicate registration of built-in patchnotes/rules');
+
+    // Render empty RU rules -> exact V14-02 DOM IDs and labels
+    rulesMode = 'empty';
     ptApi.selectPortalTab('patchnotes', { subView: 'rules', force: true, renew: true });
-    check(lastPortalSubSignal && lastPortalSubSignal.aborted === false && pTabsEl.children.length === 9
+    await new Promise(r => setTimeout(r, 0));
+    check(pDom.document.getElementById('v1402Title')?.textContent === 'Состояние и публичные правила'
+      && pDom.document.getElementById('v1402Main')?.textContent === 'Правила'
+      && pDom.document.getElementById('v1402Second')?.textContent === 'Действующие изменения'
+      && pDom.document.getElementById('v1402More')?.textContent === 'Без изменений'
+      && pTabsEl.children.length === 9
       && pContentEl.querySelector('[data-portal-v14-subtabs="patchnotes"]') !== null,
-      'Portal renders subview bar inside #pContent (never #pTabs) with active signal');
+      'Guest #patchnotes/rules empty RU view matches V14-02 labels and renders inside #pContent');
+
+    // Render active EN rows -> 0 Cyrillic in EN, safe textContent
+    rulesMode = 'rows';
+    ptApi.setLang('en');
+    ptApi.selectPortalTab('patchnotes', { subView: 'rules', force: true, renew: true });
+    await new Promise(r => setTimeout(r, 0));
+    const enTitle = pDom.document.getElementById('v1402Title')?.textContent || '';
+    const enMain = pDom.document.getElementById('v1402Main')?.textContent || '';
+    const enSecond = pDom.document.getElementById('v1402Second')?.textContent || '';
+    const rowsTbody = pDom.document.getElementById('v1402Rows');
+    check(enTitle === 'State and public rules' && enMain === 'Rules' && enSecond === 'Active changes'
+      && !/[а-яё]/i.test(enTitle + enMain + enSecond + (pDom.document.getElementById('v1402Count')?.textContent || ''))
+      && rowsTbody && rowsTbody.children.length === 1 && rowsTbody.children[0].children[0].textContent === 'Defences <safe>',
+      'Guest #patchnotes/rules EN view has 0 Cyrillic and renders rows via safe textContent');
+
+    // GET error -> renders EXACTLY ONE retry button and retrying succeeds
+    rulesMode = 'error';
+    ptApi.selectPortalTab('patchnotes', { subView: 'rules', force: true, renew: true });
+    await new Promise(r => setTimeout(r, 0));
+    const stateNode = pDom.document.getElementById('v1402State');
+    const retryBtns = stateNode ? stateNode.querySelectorAll('button') : [];
+    check(retryBtns.length === 1 && retryBtns[0].id === 'v1402Retry' && retryBtns[0].textContent === 'Retry',
+      'Guest #patchnotes/rules GET error renders exactly one Retry button');
+    rulesMode = 'empty';
+    retryBtns[0].click();
+    await new Promise(r => setTimeout(r, 0));
+    check(pDom.document.getElementById('v1402More')?.textContent === 'No changes',
+      'Clicking single Retry button reloads #patchnotes/rules cleanly in EN');
+
+    // Guest Ctrl+K finds patchnotes/rules in both RU and EN
+    ptApi.setLang('ru');
+    pDom.jumpQuery.value = 'правила';
+    ptApi.filterTabs();
+    check(pDom.jumpList.children.some(btn => btn.textContent.includes('Правила')),
+      'Guest Ctrl+K palette finds #patchnotes/rules in RU');
+    ptApi.setLang('en');
+    pDom.jumpQuery.value = 'rules';
+    ptApi.filterTabs();
+    check(pDom.jumpList.children.some(btn => btn.textContent.includes('Rules')),
+      'Guest Ctrl+K palette finds #patchnotes/rules in EN');
+    ptApi.setLang('ru');
+
+    // Generic subview registration, abort signal on tab switch, unknown fallback, and storage restore
+    check(ptApi.registerPortalSubView({ tab: 'core', key: 'variants', title: { ru: 'Варианты', en: 'Variants' }, render(_host, c) { lastPortalSubSignal = c.signal; } }) === true,
+      'Portal registers additional static read-only subview');
+    check(ptApi.registerPortalSubView({ tab: 'core', key: 'variants', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
+      'Portal rejects duplicate custom subview key');
+    ptApi.selectPortalTab('core', { subView: 'variants', force: true, renew: true });
+    check(lastPortalSubSignal && lastPortalSubSignal.aborted === false, 'Custom subview receives active AbortSignal');
+    ptApi.selectPortalTab('patchnotes', { subView: 'rules', force: true, renew: true });
+    check(lastPortalSubSignal.aborted === true, 'Switching guest tab cancels previous subview read signal');
     ptApi.selectPortalTab('core');
-    check(lastPortalSubSignal.aborted === true && ptApi.getActive().tab === 'core' && ptApi.getActive().sub === '',
-      'Switching guest tab cancels previous subview read signal');
+    check(ptApi.getActive().tab === 'core' && ptApi.getActive().sub === '', 'Switching away clears activePortalSub');
     check(ptApi.resolvePortalRoute('patchnotes', '#patchnotes/unknown') === 'patchnotes' && ptApi.getActive().sub === '',
       'Unknown guest subview URL falls back cleanly without using saved v14 subview');
     check(ptApi.resolvePortalRoute('patchnotes', '') === 'core', 'Empty URL restores saved guest tab');
@@ -2032,7 +2173,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01 framework VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

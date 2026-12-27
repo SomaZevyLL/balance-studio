@@ -220,7 +220,8 @@ public sealed record BalanceSnapshot(
     DeathRecapConfig? DeathRecap = null,
     CurrencyExchangeConfig? CurrencyExchange = null,
     LabEnchantOrbConfig? LabEnchantOrb = null,
-    CadiroFatedConfig? CadiroFated = null)
+    CadiroFatedConfig? CadiroFated = null,
+    V14Config? V14 = null)
 {
     [JsonIgnore] public BreachTreeConfig EffectiveBreachTree => Trees?.Breach ?? new();
     [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
@@ -231,6 +232,7 @@ public sealed record BalanceSnapshot(
     [JsonIgnore] public CurrencyExchangeConfig EffectiveCurrencyExchange => CurrencyExchange ?? new CurrencyExchangeConfig();
     [JsonIgnore] public LabEnchantOrbConfig EffectiveLabEnchantOrb => LabEnchantOrb ?? new LabEnchantOrbConfig();
     [JsonIgnore] public CadiroFatedConfig EffectiveCadiroFated => CadiroFated ?? CadiroFatedConfig.Default;
+    [JsonIgnore] public V14Config EffectiveV14 => V14 ?? V14Config.Empty;
     public bool AwakenedDropsEnabled => Awakened.DropsEnabled;
     public bool HasAnyGemOverrides => GemsByEffectId.Count > 0;
     public bool HasAnyUniqueOverrides => UniquesByKey.Count > 0;
@@ -252,6 +254,7 @@ public sealed record BalanceSnapshot(
     public bool HasAnyCurrencyExchangeOverrides => EffectiveCurrencyExchange.AnyActive;
     public bool HasAnyLabEnchantOrbOverrides => EffectiveLabEnchantOrb.AnyActive;
     public bool HasAnyCadiroFatedOverrides => EffectiveCadiroFated.HasGameplayEffect;
+    public bool HasAnyV14Overrides => V14Registry.Shared.CountActiveSections(EffectiveV14) > 0;
 }
 
 public sealed class BalanceStudioState
@@ -281,6 +284,7 @@ public sealed class BalanceStudioState
     public static readonly string CurrencyExchangeFilePath = Path.Combine("data", "mods", "balance-studio-faustus.json");
     public static readonly string LabEnchantOrbFilePath = Path.Combine("data", "mods", "balance-studio-lab-enchant-orb.json");
     public static readonly string CadiroFatedFilePath = Path.Combine("data", "mods", "balance-studio-cadiro-fated.json");
+    public static readonly string V14FilePath = Path.Combine("data", "mods", "balance-studio-v14.json");
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -320,7 +324,7 @@ public sealed class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated());
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()));
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -342,6 +346,7 @@ public sealed class BalanceStudioState
     internal event Action? DifficultyChanged;
     internal event Action? FastCampaignChanged;
     internal event Action? LadderChanged;
+    internal event Action? V14Changed;
 
     public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
         PassiveTreesConfig.Normalize(config, strict: false);
@@ -3267,6 +3272,105 @@ public sealed class BalanceStudioState
         }
     }
 
+    static V14Config? SnapshotV14(V14Config? config) =>
+        config is null || config.IsEmpty ? null : config;
+
+    public V14Config SetV14Config(V14Config? config)
+    {
+        V14Config cleaned;
+        lock (_saveLock)
+        {
+            var prev = Current;
+            cleaned = V14Config.Normalize(config, V14Registry.Shared, strict: false);
+            SaveJson(V14FilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { V14 = SnapshotV14(cleaned) });
+            Interlocked.Increment(ref _version);
+        }
+        if (_pending is null) V14Changed?.Invoke();
+        return cleaned;
+    }
+
+    public V14Config MergeV14Sections(IReadOnlyDictionary<string, JsonElement> sectionsToMerge)
+    {
+        V14Config merged;
+        lock (_saveLock)
+        {
+            var prev = Current;
+            merged = prev.EffectiveV14.MergeSections(sectionsToMerge, V14Registry.Shared);
+            SaveJson(V14FilePath, merged);
+            Volatile.Write(ref _snapshot, prev with { V14 = SnapshotV14(merged) });
+            Interlocked.Increment(ref _version);
+        }
+        if (_pending is null) V14Changed?.Invoke();
+        return merged;
+    }
+
+    internal bool TryCommitV14Section(
+        string slug,
+        JsonElement? normalizedConfigOrNull,
+        long? expectedVersion,
+        out bool prevFileExisted,
+        out BalanceSnapshot prevSnapshot,
+        out long prevVersion,
+        out V14Config nextV14,
+        out long newVersion)
+    {
+        lock (_saveLock)
+        {
+            prevSnapshot = Current;
+            prevVersion = Volatile.Read(ref _version);
+            prevFileExisted = File.Exists(V14FilePath);
+            if (expectedVersion is long exp && prevVersion != exp)
+            {
+                nextV14 = prevSnapshot.EffectiveV14;
+                newVersion = prevVersion;
+                return false;
+            }
+
+            nextV14 = prevSnapshot.EffectiveV14.WithSection(slug, normalizedConfigOrNull);
+            SaveJson(V14FilePath, nextV14);
+            Volatile.Write(ref _snapshot, prevSnapshot with { V14 = SnapshotV14(nextV14) });
+            newVersion = Interlocked.Increment(ref _version);
+            return true;
+        }
+    }
+
+    internal void RollbackV14(BalanceSnapshot prevSnapshot, long prevVersion, bool prevFileExisted)
+    {
+        lock (_saveLock)
+        {
+            var prevV14 = prevSnapshot.EffectiveV14;
+            if (!prevFileExisted && prevV14.IsEmpty)
+            {
+                if (File.Exists(V14FilePath))
+                    File.Delete(V14FilePath);
+            }
+            else
+            {
+                SaveJson(V14FilePath, prevV14);
+            }
+            Volatile.Write(ref _snapshot, prevSnapshot);
+            Volatile.Write(ref _version, prevVersion);
+        }
+    }
+
+    internal void NotifyV14Changed() => V14Changed?.Invoke();
+
+    V14Config LoadV14()
+    {
+        if (!File.Exists(V14FilePath)) return V14Config.Empty;
+        try
+        {
+            string json = File.ReadAllText(V14FilePath);
+            return V14Config.ParseFromDisk(json, V14Registry.Shared, _log);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"failed to load {V14FilePath}: {ex.Message}");
+            return V14Config.Empty;
+        }
+    }
+
     internal object SaveLock => _saveLock;
 
     internal RevisionSummary ApplyProfile(BalanceSnapshot next, RevisionHistoryService history)
@@ -3274,7 +3378,10 @@ public sealed class BalanceStudioState
         RevisionSummary safety;
         lock (_saveLock)
         {
-            next = next with { Trees = PassiveTreesConfig.Normalize(next.Trees, strict: true) };
+            var targetV14 = next.V14 is null
+                ? V14Registry.Shared.RetainPrivateSections(Current.EffectiveV14)
+                : V14Config.Normalize(next.V14, V14Registry.Shared, strict: false);
+            next = next with { Trees = PassiveTreesConfig.Normalize(next.Trees, strict: true), V14 = SnapshotV14(targetV14) };
             safety = history.RecordSnapshot("presets", "before_profile", isSafety: true);
             var files = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
             {
@@ -3302,6 +3409,7 @@ public sealed class BalanceStudioState
                 [CurrencyExchangeFilePath] = JsonSerializer.Serialize(next.EffectiveCurrencyExchange, JsonOptions),
                 [LabEnchantOrbFilePath] = JsonSerializer.Serialize(next.EffectiveLabEnchantOrb, JsonOptions),
                 [CadiroFatedFilePath] = JsonSerializer.Serialize(next.EffectiveCadiroFated, JsonOptions),
+                [V14FilePath] = V14Config.Serialize(next.EffectiveV14),
             };
             RevisionHistoryService.CommitFiles(files, _log);
             Volatile.Write(ref _snapshot, next);
@@ -3315,29 +3423,36 @@ public sealed class BalanceStudioState
     {
         lock (_saveLock)
         {
-            var next = new BalanceSnapshot(
-                LoadGems(),
-                LoadAwakened(),
-                LoadUniques(),
-                LoadIdols(),
-                LoadLoot(),
-                LoadExciting(),
-                LoadGamba(),
-                LoadCosmetics(),
-                LoadCrafting(),
-                LoadLeagues(),
-                LoadDifficulty(),
-                LoadChallenges(),
-                LoadLadder(),
-                LoadSkipCampaign(),
-                LoadFastCampaign(),
-                LoadAffliction(),
-                LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated());
-            Volatile.Write(ref _snapshot, next);
-            Interlocked.Increment(ref _version);
+            ReloadAllFromDiskLocked();
         }
         NotifyChanged(null);
     }
+
+    internal void ReloadAllFromDiskLocked()
+    {
+        var next = new BalanceSnapshot(
+            LoadGems(),
+            LoadAwakened(),
+            LoadUniques(),
+            LoadIdols(),
+            LoadLoot(),
+            LoadExciting(),
+            LoadGamba(),
+            LoadCosmetics(),
+            LoadCrafting(),
+            LoadLeagues(),
+            LoadDifficulty(),
+            LoadChallenges(),
+            LoadLadder(),
+            LoadSkipCampaign(),
+            LoadFastCampaign(),
+            LoadAffliction(),
+            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()));
+        Volatile.Write(ref _snapshot, next);
+        Interlocked.Increment(ref _version);
+    }
+
+    internal void NotifyAllChanged() => NotifyChanged(null);
 
     readonly Dictionary<string, string?>? _pending;
 
@@ -3386,6 +3501,7 @@ public sealed class BalanceStudioState
         if (Has(DeathRecapConfigFilePath)) DeathRecapChanged?.Invoke();
         if (Has(CurrencyExchangeFilePath)) CurrencyExchangeChanged?.Invoke();
         if (Has(LadderFilePath)) LadderChanged?.Invoke();
+        if (Has(V14FilePath)) V14Changed?.Invoke();
     }
 
     void SaveJson<T>(string path, T value)

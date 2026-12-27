@@ -1356,6 +1356,20 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     L("Правила команд фаервола", "Firewall command rules"),
                     $"{access.FirewallMode}", "neutral");
         }
+        var v14Entries = V14Registry.Shared.CollectPatchEntries(s.EffectiveV14, ru);
+        if (v14Entries.Count > 0)
+        {
+            Group("v14", L("Расширенные правила", "Extended Rules"), "◈");
+            var v14Section = Sections[^1];
+            string v14Entity = L("Расширенные правила", "Extended Rules");
+            foreach (var entry in v14Entries)
+            {
+                string title = ru ? entry.TitleRu : entry.TitleEn;
+                string detail = ru ? entry.DetailRu : entry.DetailEn;
+                v14Section.Entries.Add(new(title, L("Выкл.", "Off"), detail, "new", null, v14Entity));
+                AddAdmin(entry.ParentTab, entry.ParentTab, entry.Slug, entry.TargetKey, title, detail, "new");
+            }
+        }
         Sections.RemoveAll(g => g.Entries.Count == 0);
 
         void Compare(object baseline, object value, string prefix = "", string? art = null) =>

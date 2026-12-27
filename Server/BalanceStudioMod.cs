@@ -44,6 +44,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     CurrencyExchangeEngine? _currencyExchange;
     LabEnchantOrbEngine? _labEnchantOrb;
     CadiroFatedEngine? _cadiroFated;
+    V14Engine? _v14Engine;
 
     public void Load(IModContext mod)
     {
@@ -91,6 +92,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         _settingsCoordinator = new SystemSettingsCoordinator(mod.Log);
         mod.Lifetime.Own(_settingsCoordinator);
+
+        _v14Engine = new V14Engine(state, id, mod.Log);
+        mod.Lifetime.Own(_v14Engine);
+        _v14Engine.Start();
 
         _lootHooks = new LootBalanceHooks(state, lootCatalog, uniqueCatalog, mod.Log, _settingsCoordinator);
         mod.Lifetime.Own(_lootHooks);
@@ -264,7 +269,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         if (choices.WebEditorEnabled)
         {
-            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation, currencyExchangeCatalog, _currencyExchange, labEnchantCatalog, _labEnchantOrb, cadiroFatedCatalog, _cadiroFated);
+            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation, currencyExchangeCatalog, _currencyExchange, labEnchantCatalog, _labEnchantOrb, cadiroFatedCatalog, _cadiroFated, _v14Engine);
             mod.Lifetime.Own(_server);
             _server.Builder = builder;
             _server.Start(mod.Lifetime.Stopping);
@@ -1088,6 +1093,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _wombgiftEngine = null;
         _leaguesEngine?.Dispose();
         _leaguesEngine = null;
+        _v14Engine?.Dispose();
+        _v14Engine = null;
         _settingsCoordinator?.Dispose();
         _settingsCoordinator = null;
         _synthEngine?.Dispose();
