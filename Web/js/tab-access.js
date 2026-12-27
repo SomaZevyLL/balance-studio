@@ -94,6 +94,23 @@ const ACCESS_I18N = {
     modeBlHlp: 'Команды и префиксы из списка (например bs_ блокирует все /bs_*) будут запрещены для обычных игроков.',
     cmdPh: 'Добавить команду (без /)...',
     resetList: 'Сбросить список по умолчанию',
+    v1403Title: 'Защита команд',
+    v1403Main: 'Защищённые команды',
+    v1403Second: 'Удалить старое правило',
+    v1403More: 'Только администраторы',
+    v1403StatusOn: 'Защита включена',
+    v1403StatusOff: 'Выключено — защиты нет',
+    v1403NoteOn: 'Пока файрвол включён, 7 служебных команд Атласа и шахты доступны только аккаунтам из списка администраторов в обоих режимах и даже при пустом списке админов. Обычные команды /atlaspassives, /delve и /pet сохраняются. Действует для загруженного мода и игрового чата.',
+    v1403NoteOff: 'Файрвол выключен — защита 7 служебных команд Атласа и шахты не действует. Включите защиту чат-команд выше, чтобы ограничить их только администраторами.',
+    v1403LegacyWarn: 'В сохранённом белом списке найдена устаревшая команда /petloot. По умолчанию она больше не добавляется; при желании уберите её из черновика и сохраните настройки.',
+    v1403ThCmd: 'Команда',
+    v1403ThArea: 'Раздел',
+    v1403ThPolicy: 'Статус',
+    v1403AreaAtlas: 'Атлас',
+    v1403AreaDelve: 'Шахта',
+    v1403PolicyOn: 'Только администраторы',
+    v1403PolicyOff: 'Файрвол выключен',
+    v1403LegacyRemoved: 'Правило /petloot убрано из черновика. Нажмите «Сохранить», чтобы применить.',
     logTitle: 'Журнал событий доступа (последние 50)',
     logClear: 'Очистить',
     logEmpty: 'Событий пока нет.',
@@ -269,6 +286,23 @@ const ACCESS_I18N = {
     modeBlHlp: 'Commands and prefixes in the list (e.g. bs_ blocks all /bs_*) are denied for non-admin players.',
     cmdPh: 'Add command (without /)...',
     resetList: 'Reset list to defaults',
+    v1403Title: 'Command protection',
+    v1403Main: 'Protected commands',
+    v1403Second: 'Remove old rule',
+    v1403More: 'Administrators only',
+    v1403StatusOn: 'Protection active',
+    v1403StatusOff: 'Disabled — no protection',
+    v1403NoteOn: 'While the firewall is enabled, 7 Atlas and Delve dev commands are restricted to administrator accounts in both modes and even with an empty admin list. Regular commands /atlaspassives, /delve and /pet stay available. Applies while the mod is loaded for in-game chat.',
+    v1403NoteOff: 'Firewall is off — protection for the 7 Atlas and Delve dev commands is inactive. Enable chat command protection above to restrict them to administrators.',
+    v1403LegacyWarn: 'Your saved whitelist contains the legacy /petloot rule. It is no longer included by default; remove it from the draft and save if you no longer need it.',
+    v1403ThCmd: 'Command',
+    v1403ThArea: 'Area',
+    v1403ThPolicy: 'Status',
+    v1403AreaAtlas: 'Atlas',
+    v1403AreaDelve: 'Delve',
+    v1403PolicyOn: 'Administrators only',
+    v1403PolicyOff: 'Firewall off',
+    v1403LegacyRemoved: 'Removed /petloot from draft. Click Save to apply.',
     logTitle: 'Access Audit Log (last 50)',
     logClear: 'Clear',
     logEmpty: 'No events recorded yet.',
@@ -361,6 +395,16 @@ const ACCESS_I18N = {
     revReasons: { before_profile: 'before profile application', save: 'save', reset: 'reset', awakened_save: 'awakened', mod_save: 'idol mod', mod_reset: 'idol reset', item_save: 'item', unique_save: 'unique', copy_from_loot: 'copy from loot', preset_apply: 'preset apply', preset_clear: 'preset removal', preset_import: 'preset import', safety_before_restore: 'safety before restore', initial: 'baseline' },
   },
 };
+
+const V1403_PROTECTED_COMMANDS = [
+  { cmd: 'atlas_unlock', areaKey: 'v1403AreaAtlas' },
+  { cmd: 'atlas_complete', areaKey: 'v1403AreaAtlas' },
+  { cmd: 'atlas_reset', areaKey: 'v1403AreaAtlas' },
+  { cmd: 'atlas_scry', areaKey: 'v1403AreaAtlas' },
+  { cmd: 'delve_crawler', areaKey: 'v1403AreaDelve' },
+  { cmd: 'sulphite', areaKey: 'v1403AreaDelve' },
+  { cmd: 'delve_chart', areaKey: 'v1403AreaDelve' },
+];
 
 let accessLoaded = false;
 let accessData = null;
@@ -641,6 +685,90 @@ function currentCmdList() {
   return accessDraft.firewallMode === 'blacklist' ? accessDraft.blacklistCommands : accessDraft.whitelistCommands;
 }
 
+function hasLegacyPetlootRule() {
+  return (accessDraft.whitelistCommands || []).some(
+    c => String(c || '').trim().replace(/^\/+/, '').toLowerCase() === 'petloot'
+  );
+}
+
+function removeLegacyPetlootRule() {
+  const before = (accessDraft.whitelistCommands || []).length;
+  accessDraft.whitelistCommands = (accessDraft.whitelistCommands || []).filter(
+    c => String(c || '').trim().replace(/^\/+/, '').toLowerCase() !== 'petloot'
+  );
+  if (accessDraft.whitelistCommands.length === before) return;
+  renderCommandChips();
+  if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') {
+    studioNav.refresh('access');
+  }
+  if (typeof toast === 'function') toast(AT().v1403LegacyRemoved);
+}
+
+function renderV1403CommandProtection() {
+  const t = AT();
+  const titleEl = $('v1403Title');
+  if (!titleEl) return;
+  titleEl.textContent = t.v1403Title;
+  const mainEl = $('v1403Main');
+  if (mainEl) mainEl.textContent = t.v1403Main;
+  const secondEl = $('v1403Second');
+  if (secondEl) secondEl.textContent = t.v1403Second;
+  const moreEl = $('v1403More');
+  if (moreEl) moreEl.textContent = t.v1403More;
+  const countEl = $('v1403Count');
+  if (countEl) countEl.textContent = String(V1403_PROTECTED_COMMANDS.length);
+
+  const fwOn = !!accessDraft.commandFirewallEnabled;
+  const statusEl = $('v1403Status');
+  if (statusEl) {
+    statusEl.className = fwOn ? 'badge ok' : 'badge warn';
+    statusEl.textContent = fwOn ? t.v1403StatusOn : t.v1403StatusOff;
+  }
+  const noteEl = $('v1403Note');
+  if (noteEl) noteEl.textContent = fwOn ? t.v1403NoteOn : t.v1403NoteOff;
+
+  const legacyBox = $('v1403LegacyBox');
+  const legacyText = $('v1403LegacyText');
+  if (legacyText) legacyText.textContent = t.v1403LegacyWarn;
+  if (legacyBox) legacyBox.hidden = !hasLegacyPetlootRule();
+
+  const thCmd = $('v1403ThCmd');
+  if (thCmd) thCmd.textContent = t.v1403ThCmd;
+  const thArea = $('v1403ThArea');
+  if (thArea) thArea.textContent = t.v1403ThArea;
+  const thPolicy = $('v1403ThPolicy');
+  if (thPolicy) thPolicy.textContent = t.v1403ThPolicy;
+
+  const tbody = $('v1403Rows');
+  if (tbody) {
+    const rows = V1403_PROTECTED_COMMANDS.map(entry => {
+      const tr = document.createElement('tr');
+      const tdCmd = document.createElement('td');
+      const code = document.createElement('code');
+      code.textContent = '/' + entry.cmd;
+      tdCmd.append(code);
+
+      const tdArea = document.createElement('td');
+      tdArea.textContent = t[entry.areaKey];
+
+      const tdPol = document.createElement('td');
+      const badge = document.createElement('span');
+      badge.className = fwOn ? 'badge ok' : 'badge warn';
+      badge.textContent = fwOn ? t.v1403PolicyOn : t.v1403PolicyOff;
+      tdPol.append(badge);
+
+      tr.append(tdCmd, tdArea, tdPol);
+      return tr;
+    });
+    if (typeof tbody.replaceChildren === 'function') {
+      tbody.replaceChildren(...rows);
+    } else {
+      while (tbody.firstChild) tbody.removeChild(tbody.firstChild);
+      tbody.append(...rows);
+    }
+  }
+}
+
 function renderCommandChips() {
   const list = currentCmdList();
   const wrap = $('aCmdChips');
@@ -653,6 +781,7 @@ function renderCommandChips() {
       renderCommandChips();
     };
   });
+  renderV1403CommandProtection();
 }
 
 function renderAuditLog() {
@@ -1038,6 +1167,7 @@ function applyLangAccess() {
   $('thARevAction').textContent = t.revThAction;
   renderRevisions();
 
+  renderV1403CommandProtection();
   if (accessData) renderAccessAll();
   if (stashMeta) {
     renderStashSelectors();
@@ -1504,6 +1634,8 @@ function wireAccessEvents() {
       accessDraft.whitelistCommands = [...(accessData.defaults.whitelist || [])];
     renderCommandChips();
   };
+  const btnRemoveLegacy = $('v1403Second');
+  if (btnRemoveLegacy) btnRemoveLegacy.onclick = removeLegacyPetlootRule;
 
   $('btnARefreshDb').onclick = loadAccess;
   $('btnARefreshLog').onclick = loadAccess;

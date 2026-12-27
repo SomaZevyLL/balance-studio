@@ -106,6 +106,7 @@ const quickSearch = (() => {
     ["challenges//chSubBtnDropFeed", "#dfEnabled", "Лента редкого дропа", "Drop Feed", "Объявления в чат с линками и настройкой тиров", "Announce rare drops with item links and tier filters", "дропфид линки"],
     ["challenges//chSubBtnDeathRecap", "#drEnabled", "Разбор смертей", "Death Recap", "Таймлайн урона и дебаффы перед смертью", "Inspect damage timeline and debuffs before death", "смерти смукти смерть гибель урон рип deaths death recap rip"],
     ["access//aSubBtnFirewall", "#aFirewallEnabled", "Фаервол команд", "Command firewall", "Управлять правами и списком администраторов", "Manage permissions and administrators", "фаервол доступ"],
+    ["access//aSubBtnFirewall", "#v1403Title", "Защита команд", "Command protection", "Ограничить служебные команды Атласа и шахты только администраторами", "Restrict Atlas and Delve dev commands to administrators only", "атлас шахта сульфит питомец atlas delve sulphite pet"],
     ["access//aSubBtnFirewall", "#chatHubCard", "Игровой чат", "Game chat", "Общие каналы Global и Trade", "Manage Global and Trade channels", "чат chat chathub торговля"],
     ["access//aSubBtnFirewall", "#chatHubMergeLanguages", "Объединение языков чата", "Merge chat languages", "Объединить каналы RU и EN", "Share channels across RU and EN", "chathub"],
     ["access//aSubBtnFirewall", "#chatHubAutoJoinGlobal", "Автовход в Global", "Auto-join Global", "Подключать к общему каналу", "Join global chat on login", "чат"],

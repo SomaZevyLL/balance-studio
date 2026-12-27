@@ -26,7 +26,6 @@ public sealed record AccessConfig
         "help",
         "cosmetics",
         "pet",
-        "petloot",
         "idols",
         "wildwood",
         "synth_reroll",
@@ -58,6 +57,17 @@ public sealed record AccessConfig
         "teleport",
         "quest",
         "currency",
+    ];
+
+    public static readonly string[] ProtectedCoreDevCommands =
+    [
+        "atlas_unlock",
+        "atlas_complete",
+        "atlas_reset",
+        "atlas_scry",
+        "delve_crawler",
+        "sulphite",
+        "delve_chart",
     ];
 
     public bool CommandFirewallEnabled { get; init; } = false;

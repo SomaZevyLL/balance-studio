@@ -18,6 +18,8 @@ public sealed class AccessControl
     public const string SessionCookieName = "bs_session";
     const int MaxLogEntries = 50;
     static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(24);
+    static readonly HashSet<string> ProtectedCoreDevCommandSet =
+        new(AccessConfig.ProtectedCoreDevCommands, StringComparer.OrdinalIgnoreCase);
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -184,7 +186,7 @@ public sealed class AccessControl
         var cfg = Current;
         bool isAdmin = IsAdminAccount(cfg, player?.Character?.Account);
 
-        if (IsStudioAdminCommand(cmd) && !isAdmin && !IsLocalOwner(cfg, player?.Connection.Remote))
+        if (IsStudioAdminCommand(cmd) && !isAdmin && !IsLocalOwner(cfg, player?.Connection?.Remote))
         {
             RecordLog(player, "/" + cmd, "blocked", "bs_admin_required");
             return new CommandCheckResult(false, false, cmd, "bs_admin_required");
@@ -212,11 +214,20 @@ public sealed class AccessControl
         if (isAdmin)
         {
             if (cmd.StartsWith("bs_", StringComparison.OrdinalIgnoreCase)
-                || cmd is "mod" or "mod_reload" or "mod_enable" or "mod_disable" or "module" or "module_reload" or "reload" or "lastpackets")
+                || cmd is "mod" or "mod_reload" or "mod_enable" or "mod_disable" or "module" or "module_reload" or "reload" or "lastpackets"
+                || IsProtectedCoreDevCommand(cmd))
             {
                 RecordLog(player, "/" + cmd, "admin", "admin_ok");
             }
             return new CommandCheckResult(true, true, cmd, "admin");
+        }
+
+        // Core Atlas/Delve dev commands are restricted strictly to ACL admins while the firewall is active,
+        // before EmptyAdminsSafetyActive and regardless of whitelist/blacklist or loopback peer.
+        if (IsProtectedCoreDevCommand(cmd))
+        {
+            RecordLog(player, "/" + cmd, "blocked", "core_dev");
+            return new CommandCheckResult(false, false, cmd, "core_dev");
         }
 
         // Safety fuse: if firewall is enabled with no admins and admin hasn't explicitly confirmed lockout, do not block
@@ -260,7 +271,7 @@ public sealed class AccessControl
             return true;
         }
 
-        if (IsLocalOwner(cfg, player?.Connection.Remote)) return true;
+        if (IsLocalOwner(cfg, player?.Connection?.Remote)) return true;
         RecordLog(player, "/" + commandName, "blocked", strictAdminOnly ? "admin_only" : "bs_admin_required");
         return false;
     }
@@ -274,7 +285,22 @@ public sealed class AccessControl
         return IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip);
     }
 
-    static bool IsStudioAdminCommand(string cmd) =>
+    public static bool IsProtectedCoreDevCommand(string? cmd)
+    {
+        if (string.IsNullOrWhiteSpace(cmd)) return false;
+        if (ProtectedCoreDevCommandSet.Contains(cmd)) return true;
+        string normalized = cmd.Trim();
+        if (normalized.StartsWith('/'))
+            normalized = ExtractCommandName(normalized);
+        else
+        {
+            int sp = normalized.IndexOf(' ');
+            if (sp >= 0) normalized = normalized[..sp];
+        }
+        return normalized.Length > 0 && ProtectedCoreDevCommandSet.Contains(normalized);
+    }
+
+    internal static bool IsStudioAdminCommand(string cmd) =>
         cmd.StartsWith("bs_fast", StringComparison.OrdinalIgnoreCase)
         || cmd is "bs_gem" or "bs_unique" or "bs_idol" or "bs_idol_rescale" or "bs_exciting"
             or "bs_admins" or "bs_cosmetics" or "bs_gamba_info" or "bs_loot_info" or "bs_url"
@@ -282,10 +308,13 @@ public sealed class AccessControl
             or "recipes_unlock" or "shroud_walker" or "auto_doors" or "waypoints_reset" or "quests_reset";
 
     internal static bool GuestCommandAllowed(AccessConfig cfg, string name) =>
-        !IsStudioAdminCommand(name) && (!cfg.CommandFirewallEnabled || cfg.EmptyAdminsSafetyActive ||
-        (string.Equals(cfg.FirewallMode, "blacklist", StringComparison.OrdinalIgnoreCase)
-            ? !MatchesBlacklist(name, cfg.BlacklistCommands)
-            : MatchesExact(name, cfg.WhitelistCommands)));
+        !IsStudioAdminCommand(name)
+        && (!cfg.CommandFirewallEnabled
+            || (!IsProtectedCoreDevCommand(name)
+                && (cfg.EmptyAdminsSafetyActive
+                    || (string.Equals(cfg.FirewallMode, "blacklist", StringComparison.OrdinalIgnoreCase)
+                        ? !MatchesBlacklist(name, cfg.BlacklistCommands)
+                        : MatchesExact(name, cfg.WhitelistCommands)))));
 
     public static string NormalizeRespecCommandAccess(string? mode) => (mode ?? "").Trim().ToLowerInvariant() switch
     {

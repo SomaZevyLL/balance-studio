@@ -2180,6 +2180,7 @@ internal static class StudioChecks
             BuilderChecks(args[0]).GetAwaiter().GetResult();
             PassiveTreesChecks().GetAwaiter().GetResult();
             V14StateAndRulesChecks(args[0]).GetAwaiter().GetResult();
+            V14CommandProtectionChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -19726,6 +19727,366 @@ internal static class StudioChecks
             {
                 try { Directory.Delete(revDir, recursive: true); } catch { }
             }
+        }
+    }
+
+    static async Task V14CommandProtectionChecks(string repo)
+    {
+        string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
+        string accPath = AccessControl.AccessFilePath;
+        bool hadAcc = File.Exists(accPath);
+        string? prevAccRaw = hadAcc ? File.ReadAllText(accPath) : null;
+
+        string[] protectedSeven =
+        [
+            "atlas_unlock",
+            "atlas_complete",
+            "atlas_reset",
+            "atlas_scry",
+            "delve_crawler",
+            "sulphite",
+            "delve_chart",
+        ];
+        string[] normalAllowed = ["atlaspassives", "delve", "pet"];
+
+        const string hookOwner = "v1403-hooks-check";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { hookOwner });
+        var layout = new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []);
+        Player MakePlayer(string remote, string account, string name)
+        {
+            var p = new Player(layout, 2, 2) { Instance = new(), LeagueModule = league };
+            p.Character.Account = account;
+            p.Character.Name = name;
+            if (!string.IsNullOrEmpty(remote))
+            {
+                typeof(Connection).GetProperty("Session", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .SetValue(p.Connection, new Session(remote, null!, null!));
+            }
+            return p;
+        }
+
+        var guest = MakePlayer("192.168.1.44:32100", "GuestAcc", "GuestHero");
+        var loopbackGuest = MakePlayer("127.0.0.1:18201", "LocalNonAdmin", "LocalHero");
+        var loopbackV6Guest = MakePlayer("[::1]:18202", "LocalV6NonAdmin", "LocalV6Hero");
+        var admin = MakePlayer("192.168.1.45:32101", "Boss", "BossHero");
+        var adminLower = MakePlayer("192.168.1.46:32102", "boss", "BossAlt");
+
+        try
+        {
+            // 1. Exact 7 protected core dev command catalog & petloot removed from DefaultWhitelist
+            Check(AccessConfig.ProtectedCoreDevCommands.Length == 7
+                && protectedSeven.All(c => AccessConfig.ProtectedCoreDevCommands.Contains(c, StringComparer.OrdinalIgnoreCase)),
+                "V14-03 ProtectedCoreDevCommands lists the exact 7 Atlas/Delve dev commands");
+            Check(!AccessConfig.DefaultWhitelist.Contains("petloot", StringComparer.OrdinalIgnoreCase)
+                && normalAllowed.All(c => AccessConfig.DefaultWhitelist.Contains(c, StringComparer.OrdinalIgnoreCase)),
+                "V14-03 removes petloot from DefaultWhitelist while keeping atlaspassives/delve/pet");
+            Check(protectedSeven.All(c => AccessControl.IsProtectedCoreDevCommand(c)
+                && AccessControl.IsProtectedCoreDevCommand("  /  " + c.ToUpperInvariant() + " arg1")),
+                "V14-03 IsProtectedCoreDevCommand matches all 7 commands with uppercase, spaces, and args");
+            Check(normalAllowed.All(c => !AccessControl.IsProtectedCoreDevCommand(c))
+                && !AccessControl.IsProtectedCoreDevCommand("")
+                && !AccessControl.IsProtectedCoreDevCommand("   "),
+                "V14-03 IsProtectedCoreDevCommand excludes normal commands and empty input");
+
+            // 2. Legacy saved user config with petloot remains backward-compatible on load; fresh/reset omits petloot
+            Directory.CreateDirectory(Path.GetDirectoryName(accPath)!);
+            File.WriteAllText(accPath, """{"commandFirewallEnabled":false,"firewallMode":"whitelist","whitelistCommands":["played","pet","petloot"]}""");
+            var legacyAcl = new AccessControl(_ => { });
+            Check(!legacyAcl.IsFailClosed
+                && legacyAcl.Current.WhitelistCommands.Contains("petloot", StringComparer.OrdinalIgnoreCase),
+                "V14-03 preserves existing petloot rule when loaded from legacy user config");
+            var resetCfg = legacyAcl.ResetToDefaults(keepPassword: true);
+            Check(!resetCfg.WhitelistCommands.Contains("petloot", StringComparer.OrdinalIgnoreCase)
+                && normalAllowed.All(c => resetCfg.WhitelistCommands.Contains(c, StringComparer.OrdinalIgnoreCase)),
+                "V14-03 ResetToDefaults omits petloot and keeps regular commands");
+
+            // 3. Firewall OFF -> neutral for all 7 commands
+            var acl = new AccessControl(_ => { });
+            acl.Update(_ => new AccessConfig
+            {
+                CommandFirewallEnabled = false,
+                FirewallMode = "whitelist",
+                AdminAccounts = ["Boss"],
+            });
+            foreach (string cmd in protectedSeven)
+            {
+                var rGuest = acl.EvaluateCommand(guest, "/" + cmd);
+                var rLocal = acl.EvaluateCommand(loopbackGuest, "/" + cmd);
+                Check(rGuest.Allowed && rGuest.Reason == "firewall_off"
+                    && rLocal.Allowed && rLocal.Reason == "firewall_off"
+                    && AccessControl.GuestCommandAllowed(acl.Current, cmd),
+                    $"V14-03 firewall OFF stays neutral for /{cmd}");
+            }
+
+            // 4. Firewall ON + EmptyAdminsSafetyActive (empty AdminAccounts, AllowLockoutWithEmptyAdmins=false)
+            //    Strictly BEFORE EmptyAdminsSafetyActive: block all 7 for non-admin AND loopback without ACL!
+            acl.ClearAuditLog();
+            acl.Update(_ => new AccessConfig
+            {
+                CommandFirewallEnabled = true,
+                AllowLockoutWithEmptyAdmins = false,
+                FirewallMode = "whitelist",
+                AdminAccounts = [],
+                WhitelistCommands = [.. AccessConfig.DefaultWhitelist, .. protectedSeven],
+            });
+            Check(acl.Current.EmptyAdminsSafetyActive, "V14-03 preconditions EmptyAdminsSafetyActive == true");
+            foreach (string cmd in protectedSeven)
+            {
+                var rGuest = acl.EvaluateCommand(guest, "/" + cmd);
+                var rLoop4 = acl.EvaluateCommand(loopbackGuest, "/" + cmd);
+                var rLoop6 = acl.EvaluateCommand(loopbackV6Guest, "/" + cmd);
+                Check(!rGuest.Allowed && !rGuest.IsAdmin && rGuest.Reason == "core_dev"
+                    && !rLoop4.Allowed && rLoop4.Reason == "core_dev"
+                    && !rLoop6.Allowed && rLoop6.Reason == "core_dev"
+                    && !AccessControl.GuestCommandAllowed(acl.Current, cmd),
+                    $"V14-03 blocks /{cmd} before EmptyAdminsSafetyActive even for loopback without ACL");
+            }
+            var emptyAudit = acl.GetAuditLog();
+            Check(protectedSeven.All(cmd => emptyAudit.Any(e => e.Command == "/" + cmd && e.Status == "blocked" && e.Reason == "core_dev")),
+                "V14-03 logs blocked/core_dev for all 7 commands under EmptyAdminsSafetyActive");
+            foreach (string okCmd in normalAllowed)
+            {
+                var rOk = acl.EvaluateCommand(guest, "/" + okCmd);
+                Check(rOk.Allowed && rOk.Reason == "empty_admins_safety"
+                    && AccessControl.GuestCommandAllowed(acl.Current, okCmd),
+                    $"V14-03 keeps normal /{okCmd} unaffected under EmptyAdminsSafetyActive");
+            }
+
+            // 5. Firewall ON + Whitelist mode with ALL 7 explicitly added to WhitelistCommands
+            acl.ClearAuditLog();
+            acl.Update(_ => new AccessConfig
+            {
+                CommandFirewallEnabled = true,
+                AllowLockoutWithEmptyAdmins = false,
+                FirewallMode = "whitelist",
+                AdminAccounts = ["Boss"],
+                WhitelistCommands = [.. AccessConfig.DefaultWhitelist, .. protectedSeven],
+            });
+            foreach (string cmd in protectedSeven)
+            {
+                var rGuest = acl.EvaluateCommand(guest, "/" + cmd);
+                var rAdmin = acl.EvaluateCommand(admin, "/" + cmd);
+                var rAdminCi = acl.EvaluateCommand(adminLower, "/" + cmd);
+                Check(!rGuest.Allowed && rGuest.Reason == "core_dev"
+                    && !AccessControl.GuestCommandAllowed(acl.Current, cmd)
+                    && rAdmin.Allowed && rAdmin.IsAdmin && rAdmin.Reason == "admin"
+                    && rAdminCi.Allowed && rAdminCi.IsAdmin && rAdminCi.Reason == "admin",
+                    $"V14-03 whitelist mode blocks guest /{cmd} even when explicitly whitelisted, while allowing ACL admin");
+            }
+            foreach (string okCmd in normalAllowed)
+            {
+                var rOk = acl.EvaluateCommand(guest, "/" + okCmd);
+                Check(rOk.Allowed && rOk.Reason == "whitelisted" && AccessControl.GuestCommandAllowed(acl.Current, okCmd),
+                    $"V14-03 whitelist mode keeps normal /{okCmd} allowed for guest");
+            }
+
+            // 6. Firewall ON + Blacklist mode with EMPTY blacklist
+            acl.ClearAuditLog();
+            acl.Update(_ => new AccessConfig
+            {
+                CommandFirewallEnabled = true,
+                AllowLockoutWithEmptyAdmins = false,
+                FirewallMode = "blacklist",
+                AdminAccounts = ["Boss"],
+                BlacklistCommands = [],
+            });
+            foreach (string cmd in protectedSeven)
+            {
+                var rGuest = acl.EvaluateCommand(guest, "/" + cmd);
+                var rAdmin = acl.EvaluateCommand(admin, "/" + cmd);
+                Check(!rGuest.Allowed && rGuest.Reason == "core_dev"
+                    && !AccessControl.GuestCommandAllowed(acl.Current, cmd)
+                    && rAdmin.Allowed && rAdmin.IsAdmin && rAdmin.Reason == "admin",
+                    $"V14-03 blacklist mode with empty blacklist still blocks guest /{cmd} and allows ACL admin");
+            }
+            foreach (string okCmd in normalAllowed)
+            {
+                var rOk = acl.EvaluateCommand(guest, "/" + okCmd);
+                Check(rOk.Allowed && rOk.Reason == "not_blacklisted" && AccessControl.GuestCommandAllowed(acl.Current, okCmd),
+                    $"V14-03 blacklist mode keeps normal /{okCmd} allowed for guest");
+            }
+
+            // 7. Uppercase, leading/inner spaces, and arguments on all 7 commands
+            string[] messyInputs =
+            [
+                "  /  ATLAS_UNLOCK  ",
+                "/   Atlas_Complete   all",
+                " /ATLAS_RESET",
+                "/  AtLaS_ScRy  ",
+                "  /DELVE_CRAWLER 10 20 90",
+                "/   SuLpHiTe   5000",
+                "/  DELVE_CHART 1 2 3",
+            ];
+            foreach (string raw in messyInputs)
+            {
+                var res = acl.EvaluateCommand(guest, raw);
+                Check(!res.Allowed && res.Reason == "core_dev",
+                    $"V14-03 blocks messy input '{raw}' with core_dev");
+            }
+
+            // 8. End-to-end AccessHooks + GameEvents.AnyClientMessage: guest command run count == 0,
+            //    admin runs succeed, normal commands succeed, Tell exception & eval/log exception stay blocked, double Dispose idempotent.
+            {
+                var hookLogs = new List<string>();
+                var toldNotices = new List<string>();
+                using var hooks = new AccessHooks(acl, hookLogs.Add)
+                {
+                    TellOverride = (_, msg) => { toldNotices.Add(msg); return Task.CompletedTask; }
+                };
+                hooks.Register(hookOwner);
+                try
+                {
+                    int guestProtectedRuns = 0;
+                    int adminProtectedRuns = 0;
+                    int guestNormalRuns = 0;
+
+                    async Task DispatchSimulated(Player who, string line, Action onExecuted)
+                    {
+                        bool intercepted = await GameEvents.AnyClientMessage(who, new InstanceChat.ChatInput(line, []));
+                        if (!intercepted) onExecuted();
+                    }
+
+                    foreach (string cmd in protectedSeven)
+                    {
+                        await DispatchSimulated(guest, " /  " + cmd.ToUpperInvariant() + " test", () => guestProtectedRuns++);
+                        await DispatchSimulated(admin, "/" + cmd, () => adminProtectedRuns++);
+                    }
+                    foreach (string okCmd in normalAllowed)
+                    {
+                        await DispatchSimulated(guest, "/" + okCmd, () => guestNormalRuns++);
+                    }
+
+                    Check(guestProtectedRuns == 0 && adminProtectedRuns == 7 && guestNormalRuns == 3
+                        && toldNotices.Count == 7,
+                        $"V14-03 AnyClientMessage pipeline: guestProtectedRuns={guestProtectedRuns} (0), adminProtectedRuns={adminProtectedRuns} (7), guestNormalRuns={guestNormalRuns} (3)");
+
+                    // Tell throws -> must catch, log warning, NOT throw, and STILL return true (blocked, 0 runs)
+                    hookLogs.Clear();
+                    hooks.TellOverride = (_, _) => throw new InvalidOperationException("simulated Tell socket failure");
+                    bool blockedOnTellErr = await GameEvents.AnyClientMessage(guest, new InstanceChat.ChatInput("/atlas_unlock", []));
+                    if (!blockedOnTellErr) guestProtectedRuns++;
+                    Check(blockedOnTellErr && guestProtectedRuns == 0
+                        && hookLogs.Any(l => l.Contains("failed to send denial notice", StringComparison.OrdinalIgnoreCase)),
+                        "V14-03 Tell exception is caught safely and still blocks the command");
+
+                    // Default Tell path (TellOverride == null) on disconnected Player also catches safely and returns true
+                    hooks.TellOverride = null;
+                    bool blockedOnRawTell = await GameEvents.AnyClientMessage(guest, new InstanceChat.ChatInput("/sulphite 1000", []));
+                    if (!blockedOnRawTell) guestProtectedRuns++;
+                    Check(blockedOnRawTell && guestProtectedRuns == 0,
+                        "V14-03 real Tell path on disconnected player catches safely and still blocks command");
+
+                    // Evaluate/log exception on protected command -> fail-closed returns true (0 runs)
+                    hookLogs.Clear();
+                    hooks.EvaluateOverride = (_, _) => throw new InvalidOperationException("simulated audit log failure");
+                    bool blockedOnEvalErr = await GameEvents.AnyClientMessage(guest, new InstanceChat.ChatInput(" / DELVE_CHART 1 2", []));
+                    if (!blockedOnEvalErr) guestProtectedRuns++;
+                    Check(blockedOnEvalErr && guestProtectedRuns == 0
+                        && hookLogs.Any(l => l.Contains("ERROR evaluating command", StringComparison.OrdinalIgnoreCase)),
+                        "V14-03 evaluation/log failure on protected command fails closed (returns true)");
+                    hooks.EvaluateOverride = null;
+
+                    // Double Dispose is idempotent and releases GameEvents.ClientMessage subscription
+                    hooks.Dispose();
+                    hooks.Dispose();
+                    bool afterDispose = await GameEvents.AnyClientMessage(guest, new InstanceChat.ChatInput("/atlas_unlock", []));
+                    Check(!afterDispose, "V14-03 AccessHooks double Dispose is idempotent and releases ClientMessage subscription");
+                }
+                finally
+                {
+                    hooks.Dispose();
+                    GameEventOwners.Release(hookOwner, GameEventOwners.ModuleRank);
+                }
+            }
+
+            // 9. Preserve Pack 4 fail-closed ACL behavior on corrupted JSON
+            File.WriteAllText(accPath, "{ corrupt acl json");
+            var failClosedAcl = new AccessControl(_ => { });
+            Check(failClosedAcl.IsFailClosed
+                && failClosedAcl.Current.CommandFirewallEnabled
+                && failClosedAcl.Current.AllowLockoutWithEmptyAdmins
+                && !failClosedAcl.Current.ListenExternal
+                && failClosedAcl.Current.WhitelistCommands.Count == 0
+                && !failClosedAcl.EvaluateCommand(guest, "/atlas_unlock").Allowed
+                && failClosedAcl.EvaluateCommand(guest, "/atlas_unlock").Reason == "core_dev"
+                && !failClosedAcl.EvaluateCommand(guest, "/pet").Allowed,
+                "V14-03 preserves Pack 4 IsFailClosed behavior on corrupted access JSON");
+
+            // 10. Live HTTP check when BS_CHECK_HTTP == "1": DTO intact, no petloot in defaults, partial save works, :7076 returns 403
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                if (File.Exists(accPath)) File.Delete(accPath);
+                static int PickPort()
+                {
+                    using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    probe.Start();
+                    return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+                }
+
+                var hState = new BalanceStudioState(_ => { });
+                var hAccess = new AccessControl(_ => { });
+                var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                int adminPort = PickPort(), guestPort = PickPort();
+                while (guestPort == adminPort) guestPort = PickPort();
+                object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                {
+                    "port" => adminPort,
+                    "modFolder" => modDir,
+                    "state" => hState,
+                    "access" => hAccess,
+                    "uniqueCatalog" => uniqueCat,
+                    "log" => (Action<string>)(_ => { }),
+                    _ => null
+                };
+                using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                Check(srv.IsListening && srv.PortalRunning, "V14-03 HTTP test server listening on admin and guest ports");
+
+                using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
+                string adminBase = $"http://127.0.0.1:{adminPort}";
+                string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                using (var getCfg = await http.GetAsync(adminBase + "/api/access/config"))
+                {
+                    var cfgJson = JsonSerializer.Deserialize<JsonElement>(await getCfg.Content.ReadAsStringAsync());
+                    var defWl = cfgJson.GetProperty("defaults").GetProperty("whitelist").EnumerateArray().Select(x => x.GetString() ?? "").ToList();
+                    Check((int)getCfg.StatusCode == 200
+                        && !defWl.Contains("petloot", StringComparer.OrdinalIgnoreCase)
+                        && defWl.Contains("atlaspassives", StringComparer.OrdinalIgnoreCase)
+                        && defWl.Contains("delve", StringComparer.OrdinalIgnoreCase)
+                        && defWl.Contains("pet", StringComparer.OrdinalIgnoreCase),
+                        "V14-03 GET /api/access/config omits petloot from defaults.whitelist and keeps normal commands");
+                }
+
+                using (var savePartial = await http.PostAsync(adminBase + "/api/access/save",
+                    new StringContent("""{"commandFirewallEnabled":true,"firewallMode":"blacklist"}""", System.Text.Encoding.UTF8, "application/json")))
+                {
+                    var savedJson = JsonSerializer.Deserialize<JsonElement>(await savePartial.Content.ReadAsStringAsync());
+                    var sc = savedJson.GetProperty("config");
+                    Check((int)savePartial.StatusCode == 200
+                        && savedJson.TryGetProperty("rebinding", out _)
+                        && sc.GetProperty("commandFirewallEnabled").GetBoolean()
+                        && sc.GetProperty("firewallMode").GetString() == "blacklist"
+                        && !hAccess.EvaluateCommand(guest, "/sulphite 250").Allowed
+                        && hAccess.EvaluateCommand(guest, "/sulphite 250").Reason == "core_dev",
+                        "V14-03 partial POST /api/access/save keeps DTO contract and activates core_dev command protection");
+                }
+
+                using (var guestGet = await http.GetAsync(guestBase + "/api/access/config"))
+                using (var guestPost = await http.PostAsync(guestBase + "/api/access/save",
+                    new StringContent("""{"commandFirewallEnabled":false}""", System.Text.Encoding.UTF8, "application/json")))
+                {
+                    Check((int)guestGet.StatusCode == 403 && (int)guestPost.StatusCode == 403,
+                        "V14-03 guest port 7076 returns 403 for /api/access/config and /api/access/save");
+                }
+            }
+        }
+        finally
+        {
+            if (hadAcc && prevAccRaw is not null) File.WriteAllText(accPath, prevAccRaw);
+            else if (File.Exists(accPath)) File.Delete(accPath);
         }
     }
 

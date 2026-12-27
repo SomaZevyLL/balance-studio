@@ -1606,6 +1606,18 @@ async function runV14FrameworkVmTests() {
       } else if (tab === 'idols') {
         sec.id = 'groupRestored';
         sec.append(makeNode('div', { id: 'panelIdols', 'data-view': 'idols' }), makeNode('div', { id: 'craftSubLabOrb', 'data-view': 'laborb', className: 'hidden' }));
+      } else if (tab === 'access') {
+        sec.id = 'panelAccess';
+        const hdr = makeNode('div', { className: 'bs-page-header' });
+        hdr.append(
+          makeNode('button', { id: 'aSubBtnFirewall', className: 'subtab active', 'data-asub': 'firewall' }),
+          makeNode('button', { id: 'aSubBtnWeb', className: 'subtab', 'data-asub': 'web' })
+        );
+        const subFw = makeNode('div', { id: 'aSubFirewall', className: 'bs-page' });
+        const v1403Card = makeNode('div', { id: 'v1403Card', className: 'v14-card' });
+        v1403Card.append(makeNode('h2', { id: 'v1403Title', tabindex: '-1', textContent: 'Защита команд' }));
+        subFw.append(v1403Card);
+        sec.append(hdr, subFw, makeNode('div', { id: 'aSubWeb', className: 'bs-page hidden' }));
       }
       main.append(sec);
       sectionByTab.set(tab, sec);
@@ -2165,6 +2177,165 @@ async function runV14FrameworkVmTests() {
     check(!pCtx.bsStorage.getSubtab('bs_portal_subtabs', 'v14:patchnotes'),
       'Returning to parent guest tab clears saved v14:<tab> key');
   }
+
+  // 12) V14-03 Command Protection checks: DOM contract, RU/EN pairs, #access/firewall route, Ctrl+K 'атлас' -> #v1403Title,
+  //     single Save/Discard action pair, legacy /petloot draft removal preserving sibling unsaved draft, and 0 guest portal exposure.
+  {
+    const accessSection = html.split('id="panelAccess"')[1]?.split('</section>')[0] || '';
+    const fwPos = accessSection.indexOf('id="aFirewallMode"');
+    const v03Pos = accessSection.indexOf('id="v1403Card"');
+    check(fwPos > 0 && v03Pos > fwPos
+      && accessSection.includes('<h2 id="v1403Title" tabindex="-1"')
+      && accessSection.includes('id="v1403Main"')
+      && accessSection.includes('id="v1403Second"')
+      && accessSection.includes('id="v1403More"')
+      && accessSection.includes('id="v1403Rows"')
+      && accessSection.includes('id="v1403LegacyBox"'),
+      'V14-03 static DOM block lives inside #aSubFirewall after #aFirewallMode with required v1403 IDs');
+    check((html.match(/id="bsUnsavedBar"/g) || []).length === 1,
+      'V14-03 keeps strictly one global #bsUnsavedBar');
+    const v1403Slice = accessSection.slice(v03Pos, accessSection.indexOf('id="lblALogTitle"'));
+    check(!/btnSave|btnReset|bsUnsaved/i.test(v1403Slice),
+      'V14-03 card does not duplicate Save/Reset or unsaved bar actions');
+    check(!read('portal.html').includes('v1403') && !portal.includes('v1403') && !portal.includes('/api/access/'),
+      'V14-03 adds zero guest portal routes or ACL data');
+
+    const accRu = dictionaries.ACCESS_I18N.ru;
+    const accEn = dictionaries.ACCESS_I18N.en;
+    check(accRu.v1403Title === 'Защита команд' && accEn.v1403Title === 'Command protection'
+      && accRu.v1403Main === 'Защищённые команды' && accEn.v1403Main === 'Protected commands'
+      && accRu.v1403Second === 'Удалить старое правило' && accEn.v1403Second === 'Remove old rule'
+      && accRu.v1403More === 'Только администраторы' && accEn.v1403More === 'Administrators only',
+      'V14-03 ACCESS_I18N RU/EN pairs match exact ticket contract');
+
+    const accConfigCs = read('../Server/AccessConfig.cs');
+    const defWlBlock = accConfigCs.slice(accConfigCs.indexOf('DefaultWhitelist'), accConfigCs.indexOf('DefaultBlacklist'));
+    check(!defWlBlock.includes('"petloot"'), 'V14-03 Server/AccessConfig.cs DefaultWhitelist omits petloot');
+
+    const accessJs = scripts.get('js/tab-access.js');
+    const renderV03Slice = accessJs.slice(accessJs.indexOf('function renderV1403CommandProtection'), accessJs.indexOf('function renderCommandChips'));
+    check(!renderV03Slice.includes('innerHTML'), 'V14-03 renderV1403CommandProtection builds DOM without innerHTML');
+
+    // Route #access/firewall resolves cleanly
+    const rAccessFw = ctx.resolveAdminRoute('#access/firewall');
+    check(rAccessFw.tab === 'access' && rAccessFw.sub === 'firewall' && !rAccessFw.v14 && rAccessFw.fromUrl,
+      'V14-03 #access/firewall resolves to access tab and firewall subtab');
+
+    // Ctrl+K search: 'атлас' matches #v1403Title at top rank; 'защита команд', 'command protection', 'атлас шахта', 'sulphite' return #v1403Title first
+    for (const localeCode of ['ru', 'en']) {
+      ctx.lang = localeCode;
+      const items = qs.build();
+      const atlasRes = qs.results(items, 'атлас');
+      const atlasHit = atlasRes.find(r => r.item.selector === '#v1403Title');
+      check(atlasHit && atlasHit.rank === atlasRes[0].rank && atlasHit.item.tab === 'access' && atlasHit.item.sub === 'aSubBtnFirewall',
+        `V14-03 Ctrl+K (${localeCode}) "атлас" finds #v1403Title at top rank in access/firewall`);
+      for (const q of ['защита команд', 'command protection', 'атлас шахта', 'sulphite']) {
+        const first = qs.results(items, q)[0]?.item;
+        check(first && first.selector === '#v1403Title' && first.tab === 'access' && first.sub === 'aSubBtnFirewall',
+          `V14-03 Ctrl+K (${localeCode}) "${q}" resolves first to #v1403Title`);
+      }
+    }
+    // Choosing #v1403Title via Ctrl+K activates access panel and focuses #v1403Title
+    ctx.lang = 'ru';
+    qs.open();
+    dom.jumpQuery.value = 'защита команд';
+    dom.jumpQuery.oninput();
+    dom.jumpList.children[0].click();
+    check(dom.document.getElementById('tabBtnAccess').classList.contains('active')
+      && dom.document.getElementById('v1403Title').focused === true,
+      'V14-03 Ctrl+K choose opens access/firewall and focuses #v1403Title');
+
+    // Interactive VM check of tab-access.js V14-03 rendering, legacy petloot removal, and sibling draft preservation
+    const aDom = createMiniDom();
+    const mk = (tag, id, extra = {}) => {
+      const el = aDom.document.createElement(tag);
+      el.id = id;
+      for (const [k, v] of Object.entries(extra)) el[k] = v;
+      aDom.document.body.append(el);
+      return el;
+    };
+    const v1403Title = mk('h2', 'v1403Title');
+    const v1403Status = mk('span', 'v1403Status');
+    const v1403Main = mk('strong', 'v1403Main');
+    const v1403Count = mk('span', 'v1403Count');
+    const v1403Note = mk('div', 'v1403Note');
+    const v1403LegacyBox = mk('div', 'v1403LegacyBox', { hidden: true });
+    const v1403LegacyText = mk('div', 'v1403LegacyText');
+    const v1403Second = mk('button', 'v1403Second');
+    const v1403More = mk('summary', 'v1403More');
+    const v1403ThCmd = mk('th', 'v1403ThCmd');
+    const v1403ThArea = mk('th', 'v1403ThArea');
+    const v1403ThPolicy = mk('th', 'v1403ThPolicy');
+    const v1403Rows = mk('tbody', 'v1403Rows');
+    const aCmdChips = mk('div', 'aCmdChips');
+    const aPortalPort = mk('input', 'aPortalPort', { value: '7076' });
+    let navRefreshes = 0;
+    const toasts = [];
+    const accVm = vm.createContext({
+      document: aDom.document,
+      $: id => aDom.document.getElementById(id),
+      lang: 'ru',
+      esc: s => String(s),
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      toast: msg => toasts.push(msg),
+      studioNav: {
+        baseline() {},
+        refresh(tab) { if (tab === 'access') navRefreshes++; },
+        register() {}
+      },
+      CSS: { escape: s => String(s) },
+      URLSearchParams
+    });
+    vm.runInContext(accessJs, accVm, { filename: 'tab-access.js' });
+
+    // Check 7 protected commands, firewall OFF neutrality, firewall ON policy, legacy petloot warning + manual removal preserving sibling draft
+    vm.runInContext(`
+      accessDraft.commandFirewallEnabled = false;
+      accessDraft.firewallMode = 'whitelist';
+      accessDraft.whitelistCommands = ['played', 'pet', 'petloot'];
+      accessDraft.adminAccounts = ['Boss'];
+      accessDraft.portalTitle = 'Sibling Draft Title';
+      renderV1403CommandProtection();
+    `, accVm);
+    const cmdsRendered = v1403Rows.children.map(tr => tr.children[0].children[0].textContent);
+    const expected7 = ['/atlas_unlock', '/atlas_complete', '/atlas_reset', '/atlas_scry', '/delve_crawler', '/sulphite', '/delve_chart'];
+    check(cmdsRendered.join(',') === expected7.join(',')
+      && v1403Title.textContent === 'Защита команд'
+      && v1403Main.textContent === 'Защищённые команды'
+      && v1403Second.textContent === 'Удалить старое правило'
+      && v1403More.textContent === 'Только администраторы'
+      && v1403Count.textContent === '7'
+      && v1403Status.textContent === 'Выключено — защиты нет'
+      && v1403LegacyBox.hidden === false,
+      'V14-03 VM renders 7 protected commands, RU labels, firewall-off neutrality, and shows legacy /petloot banner');
+
+    // Switch to EN + firewall ON -> 0 Cyrillic, active status, sibling draft preserved
+    vm.runInContext(`
+      lang = 'en';
+      accessDraft.commandFirewallEnabled = true;
+      renderV1403CommandProtection();
+    `, accVm);
+    const enJoined = [v1403Title.textContent, v1403Main.textContent, v1403Second.textContent, v1403More.textContent,
+      v1403Status.textContent, v1403Note.textContent, v1403LegacyText.textContent, v1403ThCmd.textContent, v1403ThArea.textContent, v1403ThPolicy.textContent].join(' ');
+    check(v1403Title.textContent === 'Command protection'
+      && v1403Status.textContent === 'Protection active'
+      && !/[а-яё]/i.test(enJoined)
+      && v1403Rows.children.every(tr => tr.children[2].children[0].textContent === 'Administrators only'),
+      'V14-03 VM renders EN labels with 0 Cyrillic and active protection status');
+
+    // Click removeLegacyPetlootRule -> removes ONLY petloot, hides banner, notifies studioNav, preserves sibling draft fields
+    vm.runInContext('removeLegacyPetlootRule();', accVm);
+    const afterDraft = vm.runInContext('({ wl: [...accessDraft.whitelistCommands], admins: [...accessDraft.adminAccounts], title: accessDraft.portalTitle, fw: accessDraft.commandFirewallEnabled })', accVm);
+    check(v1403LegacyBox.hidden === true
+      && !afterDraft.wl.includes('petloot')
+      && afterDraft.wl.includes('played') && afterDraft.wl.includes('pet')
+      && afterDraft.admins.includes('Boss')
+      && afterDraft.title === 'Sibling Draft Title'
+      && afterDraft.fw === true
+      && navRefreshes === 1 && toasts.length === 1,
+      'V14-03 removing legacy /petloot updates draft, hides warning, refreshes studioNav, and preserves sibling draft');
+    void aCmdChips; void aPortalPort;
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -2173,7 +2344,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02/03 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

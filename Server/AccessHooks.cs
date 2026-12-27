@@ -10,6 +10,9 @@ public sealed class AccessHooks : IDisposable
     readonly Action<string> _log;
     IDisposable? _sub;
 
+    internal Func<Player, string, Task>? TellOverride { get; set; }
+    internal Func<Player, string, CommandCheckResult>? EvaluateOverride { get; set; }
+
     public AccessHooks(AccessControl access, Action<string> log)
     {
         _access = access;
@@ -18,7 +21,7 @@ public sealed class AccessHooks : IDisposable
 
     public void Register(string ownerId)
     {
-        _sub = GameEvents.ClientMessage.Add(ownerId, OnClientMessageAsync);
+        Interlocked.Exchange(ref _sub, GameEvents.ClientMessage.Add(ownerId, OnClientMessageAsync))?.Dispose();
     }
 
     async Task<bool> OnClientMessageAsync(ClientMessage msg)
@@ -30,25 +33,75 @@ public sealed class AccessHooks : IDisposable
         if (!trimmed.StartsWith('/'))
             return false;
 
-        var result = _access.EvaluateCommand(msg.Player, trimmed);
+        string extracted = AccessControl.ExtractCommandName(trimmed);
+        CommandCheckResult result;
+        try
+        {
+            result = EvaluateOverride is not null
+                ? EvaluateOverride(msg.Player, trimmed)
+                : _access.EvaluateCommand(msg.Player, trimmed);
+        }
+        catch (Exception ex)
+        {
+            SafeLog($"[access] ERROR evaluating command '/{extracted}': {ex.Message}");
+            return ShouldFailClosedOnError(extracted);
+        }
+
         if (result.Allowed)
             return false;
 
-        bool ru = InGameText.Normalize(_access.Current.InGameLanguage) == "ru";
-        string notice = result.Reason == "respec_disabled"
-            ? InGameText.L(ru,
-                $"[balance-studio] Команда /{result.CommandName} отключена в настройках сервера.",
-                $"[balance-studio] Command /{result.CommandName} is disabled in server settings.")
-            : InGameText.L(ru,
-                $"[balance-studio] Команда /{result.CommandName} недоступна для обычных игроков.",
-                $"[balance-studio] Command /{result.CommandName} is restricted to server admins.");
-        await Program.PlayerOf(msg.Player).Tell(notice);
+        try
+        {
+            bool ru = InGameText.Normalize(_access.Current.InGameLanguage) == "ru";
+            string notice = result.Reason == "respec_disabled"
+                ? InGameText.L(ru,
+                    $"[balance-studio] Команда /{result.CommandName} отключена в настройках сервера.",
+                    $"[balance-studio] Command /{result.CommandName} is disabled in server settings.")
+                : InGameText.L(ru,
+                    $"[balance-studio] Команда /{result.CommandName} недоступна для обычных игроков.",
+                    $"[balance-studio] Command /{result.CommandName} is restricted to server admins.");
+            if (TellOverride is not null)
+                await TellOverride(msg.Player, notice).ConfigureAwait(false);
+            else
+                await Program.PlayerOf(msg.Player).Tell(notice).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            SafeLog($"[access] WARN failed to send denial notice for '/{result.CommandName}': {ex.Message}");
+        }
         return true;
+    }
+
+    bool ShouldFailClosedOnError(string cmd)
+    {
+        if (string.IsNullOrEmpty(cmd))
+            return false;
+        try
+        {
+            var cfg = _access.Current;
+            if (_access.IsFailClosed)
+                return true;
+            if (AccessControl.IsStudioAdminCommand(cmd) || AccessControl.IsRespecCommand(cmd))
+                return true;
+            if (cfg.CommandFirewallEnabled && AccessControl.IsProtectedCoreDevCommand(cmd))
+                return true;
+            return cfg.CommandFirewallEnabled && !cfg.EmptyAdminsSafetyActive;
+        }
+        catch
+        {
+            return AccessControl.IsProtectedCoreDevCommand(cmd)
+                || AccessControl.IsStudioAdminCommand(cmd)
+                || AccessControl.IsRespecCommand(cmd);
+        }
+    }
+
+    void SafeLog(string line)
+    {
+        try { _log(line); } catch { }
     }
 
     public void Dispose()
     {
-        _sub?.Dispose();
-        _sub = null;
+        Interlocked.Exchange(ref _sub, null)?.Dispose();
     }
 }
