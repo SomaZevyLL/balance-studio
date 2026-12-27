@@ -45,6 +45,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     LabEnchantOrbEngine? _labEnchantOrb;
     CadiroFatedEngine? _cadiroFated;
     V14Engine? _v14Engine;
+    ProgressionEngine? _progressionEngine;
 
     public void Load(IModContext mod)
     {
@@ -167,6 +168,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _campaignEngine = new CampaignProgressionEngine(state, _settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_campaignEngine);
         _campaignEngine.Register(id);
+
+        _progressionEngine = new ProgressionEngine(state, _settingsCoordinator, _campaignEngine, mod.Log);
+        mod.Lifetime.Own(_progressionEngine);
+        _progressionEngine.Register(_v14Engine);
         // Apply smart rolls once per final chest copy, after both quantity handlers.
         _synthEngine.Register(id);
         _excitingHooks.Register(id, _synthEngine);

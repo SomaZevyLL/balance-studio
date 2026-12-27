@@ -131,7 +131,11 @@ public sealed class V14Engine : IDisposable
         return filtered.Count == 0 ? ImmutableArray<V14PublicRule>.Empty : filtered.ToImmutable();
     }
 
-    public V14ApplyOutcome ApplySectionUpdate(V14SectionDescriptor desc, long expectedVersion, JsonElement rawConfig)
+    public V14ApplyOutcome ApplySectionUpdate(
+        V14SectionDescriptor desc,
+        long expectedVersion,
+        JsonElement rawConfig,
+        StudioHttpContext? ctx = null)
     {
         if (IsDisposed)
             return new(false, 503, "unavailable", "V14 engine is not running.", _state.Version, default, null);
@@ -262,7 +266,9 @@ public sealed class V14Engine : IDisposable
 
         // 5. Notify external listeners strictly outside _saveLock and _syncLock.
         _state.NotifyV14Changed();
-        object? meta = desc.BuildMeta?.Invoke(committedSnap);
+        object? meta = desc.BuildMetaForContext is not null
+            ? desc.BuildMetaForContext(ctx, committedSnap)
+            : desc.BuildMeta?.Invoke(committedSnap);
         return new(true, 200, null, null, newVersion, normalized, meta);
     }
 

@@ -112,6 +112,7 @@ public sealed record V14SectionDescriptor
     public Func<JsonElement, bool, V14ValidationResult>? Validate { get; init; }
     public Func<JsonElement, bool>? IsActive { get; init; }
     public Func<BalanceSnapshot, object?>? BuildMeta { get; init; }
+    public Func<StudioHttpContext?, BalanceSnapshot, object?>? BuildMetaForContext { get; init; }
     public Func<StudioHttpContext, BalanceSnapshot, Task<(int Status, object Payload)>>? HandleReadAsync { get; init; }
     public Func<StudioHttpContext, BalanceSnapshot, JsonElement, Task<(int Status, object Payload)>>? HandleOperationAsync { get; init; }
     public Func<JsonElement, IReadOnlyList<V14PublicRule>>? BuildRules { get; init; }

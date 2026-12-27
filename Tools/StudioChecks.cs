@@ -2181,6 +2181,7 @@ internal static class StudioChecks
             PassiveTreesChecks().GetAwaiter().GetResult();
             V14StateAndRulesChecks(args[0]).GetAwaiter().GetResult();
             V14CommandProtectionChecks(args[0]).GetAwaiter().GetResult();
+            V14ProgressionSyncChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -20087,6 +20088,580 @@ internal static class StudioChecks
         {
             if (hadAcc && prevAccRaw is not null) File.WriteAllText(accPath, prevAccRaw);
             else if (File.Exists(accPath)) File.Delete(accPath);
+        }
+    }
+
+    static async Task V14ProgressionSyncChecks(string repo)
+    {
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+        static bool HasCyrillic(string? text) =>
+            !string.IsNullOrEmpty(text) && text.Any(ch => ch is >= (char)0x0400 and <= (char)0x052F);
+
+        string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
+        string webRoot = Path.Combine(modDir, "Web");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        string revDir = Path.Combine(Path.GetTempPath(), "bs-v1404-revs-" + Guid.NewGuid().ToString("N"));
+
+        var origSettings = SystemSettings.Default.Values;
+        double origXpMult = GameServer.Core.World.Progression.ExperienceMultiplier;
+        int origPassivePts = GameServer.Core.World.Progression.PassivePointsPerLevel;
+        int origMaxLevel = GameServer.Core.World.Progression.MaxLevel;
+        var origPenaltyHook = GameServer.Core.World.Progression.LevelDifferencePenaltyHook;
+
+        try
+        {
+            GameServer.Core.World.Progression.LevelDifferencePenaltyHook = null;
+
+            // 1) Startup mismatch (map vs setter), 2-layer A/B independent 3-capture in BOTH removal orders,
+            //    PassivePoints(5), no drift, external edit conflict detection (never overwrite foreign value),
+            //    explicit reclaim, GameData revision timer watch (/reload), and idempotent double Dispose.
+            {
+                var baseMap = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["experience_multiplier"] = 3.0,
+                    ["max_level"] = 95.0,
+                    ["passive_points_per_level"] = 2.0,
+                    ["drop_penalty_enabled"] = 1.0,
+                    ["drop_penalty_level_offset"] = 2.0,
+                    ["drop_penalty_per_level_pct"] = 2.5,
+                    ["drop_penalty_character_level_cap"] = 68.0,
+                };
+                SystemSettings.Default.Replace(baseMap);
+                GameServer.Core.World.Progression.ExperienceMultiplier = 7.0;
+                GameServer.Core.World.Progression.MaxLevel = 100;
+                GameServer.Core.World.Progression.PassivePointsPerLevel = 1;
+
+                int fakeRev = 10;
+                using var coord = new SystemSettingsCoordinator(_ => { }, () => Volatile.Read(ref fakeRev), revisionPollMs: 40);
+                Check(!coord.HasActiveRevisionTimer, "V14-04 revision timer stays inactive when no layers exist");
+
+                var initialDiag = coord.GetProgressionDiagnostics().ToDictionary(d => d.Key, StringComparer.Ordinal);
+                Check(initialDiag["experience_multiplier"] is { Base: 3.0, Actual: 7.0, Owned: false, Mismatch: true }
+                    && initialDiag["max_level"] is { Base: 95.0, Actual: 100.0, Owned: false, Mismatch: true }
+                    && initialDiag["passive_points_per_level"] is { Base: 2.0, Actual: 1.0, Owned: false, Mismatch: true },
+                    "V14-04 startup diagnostics surface map-vs-setter mismatches across all 3 Progression metrics");
+
+                // Layer A = XP x2, Layer B = passive points 3 & max level 80. Remove A then B.
+                coord.SetLayer("A", multipliers: new Dictionary<string, double> { ["experience_multiplier"] = 2.0 });
+                Check(coord.HasActiveRevisionTimer, "V14-04 revision timer starts when layers become active");
+                coord.SetLayer("B", overrides: new Dictionary<string, double> { ["passive_points_per_level"] = 3.0, ["max_level"] = 80.0 });
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 6.0) < 1e-6
+                    && GameServer.Core.World.Progression.PassivePointsPerLevel == 3
+                    && GameServer.Core.World.Progression.MaxLevel == 80
+                    && GameServer.Core.World.Progression.PassivePoints(5) == 12,
+                    "V14-04 layers A (XP x2) and B (3 pts/lvl, cap 80) compose cleanly and PassivePoints(5) == 12");
+
+                var ownedDiag = coord.GetProgressionDiagnostics().ToDictionary(d => d.Key, StringComparer.Ordinal);
+                Check(ownedDiag["experience_multiplier"] is { Owned: true, Mismatch: false, Actual: 6.0 }
+                    && ownedDiag["max_level"] is { Owned: true, Mismatch: false, Actual: 80.0 }
+                    && ownedDiag["passive_points_per_level"] is { Owned: true, Mismatch: false, Actual: 3.0 },
+                    "V14-04 owned diagnostics show owned=true and mismatch=false");
+
+                coord.ClearLayer("A");
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 7.0) < 1e-6
+                    && GameServer.Core.World.Progression.PassivePointsPerLevel == 3
+                    && GameServer.Core.World.Progression.MaxLevel == 80
+                    && GameServer.Core.World.Progression.PassivePoints(5) == 12,
+                    "V14-04 removing A restores original XP setter (7) without touching B");
+
+                coord.ClearLayer("B");
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 7.0) < 1e-6
+                    && GameServer.Core.World.Progression.PassivePointsPerLevel == 1
+                    && GameServer.Core.World.Progression.MaxLevel == 100
+                    && GameServer.Core.World.Progression.PassivePoints(5) == 4
+                    && !coord.HasActiveRevisionTimer,
+                    "V14-04 removing B restores passive points (1), max level (100), PassivePoints(5)==4, and stops timer");
+
+                // Reverse order: add A and B, remove B first then A.
+                coord.SetLayer("A", multipliers: new Dictionary<string, double> { ["experience_multiplier"] = 2.0 });
+                coord.SetLayer("B", overrides: new Dictionary<string, double> { ["passive_points_per_level"] = 3.0, ["max_level"] = 80.0 });
+                coord.ClearLayer("B");
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 6.0) < 1e-6
+                    && GameServer.Core.World.Progression.PassivePointsPerLevel == 1
+                    && GameServer.Core.World.Progression.MaxLevel == 100
+                    && GameServer.Core.World.Progression.PassivePoints(5) == 4,
+                    "V14-04 reverse order removing B first preserves A (XP=6) and restores passive/cap");
+                coord.ClearLayer("A");
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 7.0) < 1e-6
+                    && GameServer.Core.World.Progression.PassivePointsPerLevel == 1
+                    && GameServer.Core.World.Progression.MaxLevel == 100,
+                    "V14-04 reverse order removing A leaves zero drift across all 3 Progression properties");
+
+                // External edit detection: foreign code edits Progression.ExperienceMultiplier while A owns it.
+                coord.SetLayer("A", multipliers: new Dictionary<string, double> { ["experience_multiplier"] = 2.0 });
+                GameServer.Core.World.Progression.ExperienceMultiplier = 11.5;
+                var conflictDiag = coord.GetProgressionDiagnostics().ToDictionary(d => d.Key, StringComparer.Ordinal);
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 11.5) < 1e-6
+                    && conflictDiag["experience_multiplier"] is { Owned: false, Mismatch: true, ExternalConflict: true, Actual: 11.5 },
+                    "V14-04 external edit on Progression.ExperienceMultiplier records conflict, releases ownership, and never overwrites 11.5");
+
+                // Adding unrelated layer B must NOT overwrite foreign value 11.5.
+                coord.SetLayer("B", overrides: new Dictionary<string, double> { ["max_level"] = 85.0 });
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 11.5) < 1e-6
+                    && GameServer.Core.World.Progression.MaxLevel == 85,
+                    "V14-04 unrelated layer B preserves foreign Progression.ExperienceMultiplier (11.5) while applying max_level");
+
+                // Clearing A must NOT restore old 7.0 over foreign 11.5.
+                coord.ClearLayer("A");
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 11.5) < 1e-6,
+                    "V14-04 clearing conflicted layer A preserves foreign Progression.ExperienceMultiplier (11.5)");
+
+                // Explicit new application re-acquires ownership cleanly.
+                coord.SetLayer("A", multipliers: new Dictionary<string, double> { ["experience_multiplier"] = 3.0 });
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 9.0) < 1e-6,
+                    "V14-04 new explicit application reclaims Progression.ExperienceMultiplier cleanly");
+
+                // Simulate /reload: SystemSettings + Progression overwritten first, THEN GameData.Current.Revision increments.
+                coord.ClearLayer("B");
+                var reloadedMap = new Dictionary<string, double>(baseMap, StringComparer.OrdinalIgnoreCase)
+                {
+                    ["experience_multiplier"] = 4.0,
+                    ["max_level"] = 90.0,
+                };
+                SystemSettings.Default.Replace(reloadedMap);
+                GameServer.Core.World.Progression.ExperienceMultiplier = 4.0;
+                GameServer.Core.World.Progression.MaxLevel = 90;
+                Interlocked.Increment(ref fakeRev);
+
+                // Wait for the 40ms background timer to pick up the revision bump automatically.
+                var sw = System.Diagnostics.Stopwatch.StartNew();
+                while (sw.ElapsedMilliseconds < 1500 && Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 12.0) > 1e-6)
+                    await Task.Delay(20);
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 12.0) < 1e-6
+                    && GameServer.Core.World.Progression.MaxLevel == 90,
+                    $"V14-04 background revision timer detects /reload, keeps new max_level=90, and re-applies layer A on new base 4*3=12 (got {GameServer.Core.World.Progression.ExperienceMultiplier})");
+
+                // Clearing layer A after /reload must restore reloaded base 4.0 (NOT pre-reload 11.5 or 3.0!).
+                coord.ClearLayer("A");
+                Check(Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 4.0) < 1e-6
+                    && !coord.HasActiveRevisionTimer,
+                    "V14-04 clearing layer after /reload restores reloaded base (4.0) and disposes revision timer");
+
+                // Double Dispose with active timer must be idempotent and deadlock-free.
+                coord.SetLayer("A", multipliers: new Dictionary<string, double> { ["experience_multiplier"] = 2.0 });
+                Check(coord.HasActiveRevisionTimer, "V14-04 timer active before Dispose");
+                coord.Dispose();
+                coord.Dispose();
+                Check(!coord.HasActiveRevisionTimer
+                    && Math.Abs(GameServer.Core.World.Progression.ExperienceMultiplier - 4.0) < 1e-6,
+                    "V14-04 double Dispose stops revision timer without deadlock and restores Progression cleanly");
+            }
+
+            // 2) ProgressionSyncConfig validation (old/empty/null/NaN, ranges, step 0.1, unknown & diagnostic fields -> 422),
+            //    Progression.LevelDifferencePenaltyHook math (0/50/100%, bonus >1, 95+, MonsterExperience, zero-alloc off),
+            //    foreign hook BEFORE & AFTER, campaign layer merge & DisableDropLevelPenalty priority,
+            //    drop_penalty_multiplier formula, league switch / player logout / cache reset, AdjustAtlasBonus Pack 4 safety.
+            {
+                Check(Math.Abs(ProgressionEngine.ApplyXpPenaltyRefund(0.4, 0) - 0.4) < 1e-9
+                    && Math.Abs(ProgressionEngine.ApplyXpPenaltyRefund(0.4, 50) - 0.7) < 1e-9
+                    && Math.Abs(ProgressionEngine.ApplyXpPenaltyRefund(0.4, 100) - 1.0) < 1e-9
+                    && Math.Abs(ProgressionEngine.ApplyXpPenaltyRefund(1.25, 100) - 1.25) < 1e-9
+                    && Math.Abs(ProgressionEngine.ApplyXpPenaltyRefund(1.0, 100) - 1.0) < 1e-9,
+                    "V14-04 ApplyXpPenaltyRefund satisfies 0.4 -> 0.4/0.7/1.0 and preserves bonus > 1");
+
+                // Disk / non-strict resilience on empty, null, legacy, and out-of-range fields.
+                var emptyDisk = ProgressionSyncConfig.Validate(ParseEl("{}"), strict: false);
+                var legacyDisk = ProgressionSyncConfig.Validate(ParseEl("""{"enabled":false,"xpRefundPct":50,"unknownLegacy":1,"drop":{"drop_penalty_level_offset":999,"extra":5}}"""), strict: false);
+                Check(emptyDisk.Ok && !emptyDisk.IsActive
+                    && legacyDisk.Ok && !legacyDisk.IsActive
+                    && legacyDisk.NormalizedConfig.GetProperty("xpRefundPct").GetInt32() == 50
+                    && legacyDisk.NormalizedConfig.GetProperty("drop").GetProperty("drop_penalty_level_offset").GetInt32() == 100
+                    && !legacyDisk.NormalizedConfig.TryGetProperty("unknownLegacy", out _),
+                    "V14-04 non-strict validation safely normalizes empty/legacy JSON and keeps disabled config inactive");
+
+                // Strict validation rejects diagnostic fields, unknown keys, out-of-range, non-0.1 step (422) and bad types (400).
+                Check(ProgressionSyncConfig.Validate(ParseEl("""{"enabled":true,"leagueRules":{}}"""), strict: true) is { Ok: false, ErrorStatus: 422 }
+                    && ProgressionSyncConfig.Validate(ParseEl("""{"enabled":true,"gemXp":2}"""), strict: true) is { Ok: false, ErrorStatus: 422 }
+                    && ProgressionSyncConfig.Validate(ParseEl("""{"enabled":true,"rows":[]}"""), strict: true) is { Ok: false, ErrorStatus: 422 }
+                    && ProgressionSyncConfig.Validate(ParseEl("""{"enabled":true,"hook":"ours"}"""), strict: true) is { Ok: false, ErrorStatus: 422 }
+                    && ProgressionSyncConfig.Validate(ParseEl("""{"enabled":true,"drop":{"drop_penalty_enabled":0}}"""), strict: true) is { Ok: false, ErrorStatus: 422 }
+                    && ProgressionSyncConfig.Validate(ParseEl("""{"enabled":true,"xpRefundPct":101}"""), strict: true) is { Ok: false, ErrorStatus: 422 }
+                    && ProgressionSyncConfig.Validate(ParseEl("""{"enabled":true,"drop":{"drop_penalty_per_level_pct":2.25}}"""), strict: true) is { Ok: false, ErrorStatus: 422 }
+                    && ProgressionSyncConfig.Validate(ParseEl("""{"enabled":true,"drop":{"drop_penalty_character_level_cap":0}}"""), strict: true) is { Ok: false, ErrorStatus: 422 }
+                    && ProgressionSyncConfig.Validate(ParseEl("""{"enabled":"yes"}"""), strict: true) is { Ok: false, ErrorStatus: 400 }
+                    && ProgressionSyncConfig.Validate(ParseEl("""{"enabled":true,"xpRefundPct":"50"}"""), strict: true) is { Ok: false, ErrorStatus: 400 },
+                    "V14-04 strict validation rejects diagnostic/foreign/out-of-range/step keys with 422 and bad types with 400");
+
+                // Reset retail baseline for end-to-end ProgressionEngine + CampaignProgressionEngine + V14Engine test.
+                SystemSettings.Default.Replace(new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["experience_multiplier"] = 1.0,
+                    ["max_level"] = 100.0,
+                    ["passive_points_per_level"] = 1.0,
+                    ["drop_penalty_enabled"] = 1.0,
+                    ["drop_penalty_level_offset"] = 2.0,
+                    ["drop_penalty_per_level_pct"] = 2.5,
+                    ["drop_penalty_character_level_cap"] = 68.0,
+                });
+                GameServer.Core.World.Progression.ExperienceMultiplier = 1.0;
+                GameServer.Core.World.Progression.MaxLevel = 100;
+                GameServer.Core.World.Progression.PassivePointsPerLevel = 1;
+                GameServer.Core.World.Progression.LevelDifferencePenaltyHook = null;
+
+                if (File.Exists(v14Path)) File.Delete(v14Path);
+                var state = new BalanceStudioState(_ => { });
+                var access = new AccessControl(_ => { });
+                using var coord = new SystemSettingsCoordinator(_ => { });
+                using var campEng = new CampaignProgressionEngine(state, coord, _ => { });
+                using var v14Eng = new V14Engine(state, "balance-studio-v1404", _ => { });
+                v14Eng.Start();
+
+                var onlinePlayers = new List<OnlineLeagueSnapshot>
+                {
+                    new("p1", "ExileOne", "Ruthless", true, LeagueRules.Standard with { GemExperienceMultiplier = 0.3, CraftingBench = false }),
+                };
+                using var progEng = new ProgressionEngine(state, coord, campEng, _ => { }, () => onlinePlayers);
+                progEng.Register(v14Eng, subscribePlayerEvents: false);
+
+                var desc = V14Registry.Shared.Find("progression")
+                    ?? throw new InvalidOperationException("V14-04 progression descriptor missing");
+                Check(desc.EffectivePresetScope == "campaign" && !desc.PublishRules && desc.AllowsPresets && desc.AllowsBalanceRevision,
+                    "V14-04 registers progression descriptor with campaign preset scope and PublishRules=false");
+
+                // Neutrality when disabled + zero allocation on disabled hot path.
+                Check(GameServer.Core.World.Progression.LevelDifferencePenaltyHook is null
+                    && progEng.GetHookStatus() == "free"
+                    && Math.Abs(ItemDrops.DropPenaltyMultiplier(80, 60) - 0.85) < 1e-9,
+                    "V14-04 disabled start keeps hook free and retail drop penalty (80 in 60 = 85%)");
+
+                double basePenalty50_40 = GameServer.Core.World.Progression.LevelPenalty(50, 40);
+                double basePenalty50_20 = GameServer.Core.World.Progression.LevelPenalty(50, 20);
+                double basePenalty96_60 = GameServer.Core.World.Progression.LevelPenalty(96, 60);
+                uint baseXp50_40 = GameServer.Core.World.Progression.MonsterExperience(1000, 100, MonsterRarity.Rare, 50, 40);
+                // Warmup + measure 10,000 disabled calls (zero allocation).
+                for (int i = 0; i < 64; i++) _ = v14Eng.IsSectionActive("progression");
+                long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                bool any = false;
+                for (int i = 0; i < 10_000; i++) any |= v14Eng.IsSectionActive("progression");
+                long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+                Check(!any && allocAfter - allocBefore == 0,
+                    $"V14-04 disabled hot-path allocates 0 bytes over 10,000 calls (delta={allocAfter - allocBefore})");
+
+                // Activate xpRefundPct = 50% and verify LevelPenalty, MonsterExperience, and 95+ divisor order.
+                var on50 = v14Eng.ApplySectionUpdate(desc, state.Version, ParseEl("""{"enabled":true,"xpRefundPct":50,"drop":{}}"""));
+                Check(on50.Ok && progEng.GetHookStatus() == "ours" && progEng.IsHookOwned,
+                    "V14-04 activating xpRefundPct=50 claims LevelDifferencePenaltyHook");
+                double pen50 = GameServer.Core.World.Progression.LevelPenalty(50, 40);
+                double expected50 = basePenalty50_40 + (1.0 - basePenalty50_40) * 0.5;
+                uint xp50 = GameServer.Core.World.Progression.MonsterExperience(1000, 100, MonsterRarity.Rare, 50, 40);
+                double pen50_20 = GameServer.Core.World.Progression.LevelPenalty(50, 20);
+                Check(basePenalty50_40 > 0.01 && basePenalty50_40 < 1.0
+                    && Math.Abs(pen50 - expected50) < 1e-9 && xp50 > baseXp50_40
+                    && Math.Abs(basePenalty50_20 - 0.01) < 1e-9 && pen50_20 > 0.5 && pen50_20 < 0.505,
+                    $"V14-04 xpRefundPct=50 recovers half of XP loss before floor (50/40: {basePenalty50_40:F4} -> {pen50:F4}, xp {baseXp50_40} -> {xp50})");
+
+                // Activate xpRefundPct = 100% and verify level 95+ divisor and 0.01 floor still apply after hook.
+                var on100 = v14Eng.ApplySectionUpdate(desc, state.Version, ParseEl("""{"enabled":true,"xpRefundPct":100,"drop":{}}"""));
+                double pen100_50 = GameServer.Core.World.Progression.LevelPenalty(50, 40);
+                double pen100_96 = GameServer.Core.World.Progression.LevelPenalty(96, 60);
+                double expected96Full = Math.Max(0.01, 1.0 / ((1.0 + 0.1 * (96 - 94)) * 1.115));
+                Check(on100.Ok && Math.Abs(pen100_50 - 1.0) < 1e-9
+                    && Math.Abs(pen100_96 - expected96Full) < 1e-9
+                    && pen100_96 > basePenalty96_60 && pen100_96 < 1.0,
+                    $"V14-04 xpRefundPct=100 preserves level 95+ divisor and 0.01 floor (96/60 got {pen100_96:F6}, expected {expected96Full:F6})");
+
+                // Foreign hook AFTER our activation: we release ownership and NEVER clear the foreign hook on off/dispose.
+                Func<int, double, double, double> foreignHook = (_, _, p) => p * 0.5;
+                GameServer.Core.World.Progression.LevelDifferencePenaltyHook = foreignHook;
+                Check(progEng.GetHookStatus() == "foreign" && !progEng.IsHookOwned,
+                    "V14-04 detects foreign hook replacement after activation");
+
+                // Turning off while foreign hook is installed leaves foreign hook untouched.
+                var offWithForeign = v14Eng.ApplySectionUpdate(desc, state.Version, ParseEl("""{"enabled":false,"xpRefundPct":0,"drop":{}}"""));
+                Check(offWithForeign.Ok && ReferenceEquals(GameServer.Core.World.Progression.LevelDifferencePenaltyHook, foreignHook),
+                    "V14-04 turning off never overwrites foreign LevelDifferencePenaltyHook");
+
+                // Foreign hook BEFORE activation: xpRefundPct > 0 returns 409 conflict and keeps foreign hook + rolls back state!
+                long verBeforeConflict = state.Version;
+                var blockedByForeign = v14Eng.ApplySectionUpdate(desc, verBeforeConflict, ParseEl("""{"enabled":true,"xpRefundPct":50,"drop":{"drop_penalty_level_offset":5}}"""));
+                Check(!blockedByForeign.Ok && blockedByForeign.Status == 409
+                    && state.Version == verBeforeConflict
+                    && ReferenceEquals(GameServer.Core.World.Progression.LevelDifferencePenaltyHook, foreignHook)
+                    && SystemSettings.Default.DropPenaltyLevelOffset == 2,
+                    "V14-04 foreign hook before activation returns 409 conflict, preserves foreign hook, and rolls back drop curve");
+
+                // With xpRefundPct == 0, drop curve CAN activate cleanly without touching foreign hook!
+                var dropOnly = v14Eng.ApplySectionUpdate(desc, state.Version, ParseEl("""{"enabled":true,"xpRefundPct":0,"drop":{"drop_penalty_level_offset":4,"drop_penalty_per_level_pct":5.0,"drop_penalty_character_level_cap":70}}"""));
+                Check(dropOnly.Ok
+                    && ReferenceEquals(GameServer.Core.World.Progression.LevelDifferencePenaltyHook, foreignHook)
+                    && SystemSettings.Default.DropPenaltyLevelOffset == 4
+                    && Math.Abs(SystemSettings.Default.DropPenaltyPerLevelPct - 5.0) < 1e-9
+                    && SystemSettings.Default.DropPenaltyCharacterLevelCap == 70
+                    && Math.Abs(ItemDrops.DropPenaltyMultiplier(80, 60) - 0.70) < 1e-9,
+                    "V14-04 xpRefundPct=0 leaves foreign hook untouched while applying 3 drop curve keys (80 in 60 = 70%)");
+
+                // Campaign DisableDropLevelPenalty takes priority and merges into the SAME campaign layer!
+                state.SetDifficultyConfig(new DifficultyCampaignConfig
+                {
+                    Campaign = new CampaignProgressionConfig { Enabled = true, DisableDropLevelPenalty = true, DisableCampaignDoors = true },
+                }, "campaign");
+                campEng.SyncAll();
+                var metaSuppressed = JsonSerializer.SerializeToElement(progEng.BuildMeta(state.Current, null), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                Check(!SystemSettings.Default.DropPenaltyEnabled
+                    && !SystemSettings.Default.CampaignDoorsEnabled
+                    && SystemSettings.Default.DropPenaltyLevelOffset == 4
+                    && Math.Abs(ItemDrops.DropPenaltyMultiplier(80, 60) - 1.0) < 1e-9
+                    && metaSuppressed.GetProperty("dropCurve").GetProperty("suppressedByCampaign").GetBoolean(),
+                    "V14-04 Campaign DisableDropLevelPenalty keeps priority (100% drops) and shares single campaign layer with drop curve");
+
+                // Quantities drop_penalty_multiplier override is reflected separately.
+                state.SetDifficultyConfig(new DifficultyCampaignConfig { Campaign = new CampaignProgressionConfig { Enabled = false } }, "campaign");
+                campEng.SyncAll();
+                using (Quantities.SetScoped("v1404-drop-formula-check", new Dictionary<string, string> { ["drop_penalty_multiplier"] = "code * 0.5" }, ownHandle: false))
+                {
+                    var metaFormula = JsonSerializer.SerializeToElement(progEng.BuildMeta(state.Current, null), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                    Check(Math.Abs(ItemDrops.DropPenaltyMultiplier(80, 60) - 0.35) < 1e-9
+                        && metaFormula.GetProperty("dropCurve").GetProperty("formulaOverrideActive").GetBoolean(),
+                        "V14-04 DropPenaltyMultiplier and diagnostics account for drop_penalty_multiplier formula override");
+                }
+
+                // League rules & gem XP diagnostics: Ruthless (0.3) -> league switch Standard (1.0) -> logout (Unavailable).
+                var metaRuthless = JsonSerializer.SerializeToElement(progEng.BuildMeta(state.Current, "ExileOne"), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                Check(metaRuthless.GetProperty("leagueRules").GetProperty("available").GetBoolean()
+                    && metaRuthless.GetProperty("leagueRules").GetProperty("league").GetString() == "Ruthless"
+                    && Math.Abs(metaRuthless.GetProperty("gemXp").GetDouble() - 0.3) < 1e-9
+                    && !metaRuthless.GetProperty("leagueRules").GetProperty("craftingBench").GetBoolean(),
+                    "V14-04 league rules diagnostic reads Ruthless flags and gemXp=0.3");
+
+                onlinePlayers[0] = new("p1", "ExileOne", "Standard", false, LeagueRules.Standard);
+                var metaStd = JsonSerializer.SerializeToElement(progEng.BuildMeta(state.Current, "ExileOne"), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                Check(metaStd.GetProperty("leagueRules").GetProperty("available").GetBoolean()
+                    && metaStd.GetProperty("leagueRules").GetProperty("league").GetString() == "Standard"
+                    && Math.Abs(metaStd.GetProperty("gemXp").GetDouble() - 1.0) < 1e-9,
+                    "V14-04 league switch resets diagnostic cache and reflects Standard gemXp=1");
+
+                onlinePlayers.Clear();
+                var metaGone = JsonSerializer.SerializeToElement(progEng.BuildMeta(state.Current, "ExileOne"), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                Check(!metaGone.GetProperty("leagueRules").GetProperty("available").GetBoolean()
+                    && metaGone.GetProperty("gemXp").ValueKind == JsonValueKind.Null,
+                    "V14-04 missing/logged-out player resets cache and reports Unavailable");
+
+                // Free foreign hook, enable both XP refund + drop curve, test Presets, Revisions, PatchNotes, Compatibility, ApplyProfile, Reload.
+                GameServer.Core.World.Progression.LevelDifferencePenaltyHook = null;
+                var bothOn = v14Eng.ApplySectionUpdate(desc, state.Version, ParseEl("""{"enabled":true,"xpRefundPct":50,"drop":{"drop_penalty_level_offset":3}}"""));
+                Check(bothOn.Ok && progEng.GetHookStatus() == "ours"
+                    && StudioSubsystemState.FromSnapshot(state.Current).V14Rules
+                    && StudioSubsystemState.FromSnapshot(state.Current).IsActive("v14Progression"),
+                    "V14-04 active progression updates ModCompatibilityRegistry (v14Rules + v14Progression)");
+
+                var pnRu = new PatchNotes(true, "Test", state.Version, webRoot);
+                pnRu.Build(state.Current, access.Current);
+                var pnEn = new PatchNotes(false, "Test", state.Version, webRoot);
+                pnEn.Build(state.Current, access.Current);
+                Check(pnRu.Text.Contains("Синхронизация прогрессии", StringComparison.Ordinal)
+                    && pnEn.Text.Contains("Progression sync", StringComparison.Ordinal)
+                    && !pnRu.Text.Contains("ExileOne", StringComparison.Ordinal)
+                    && !pnEn.Text.Contains("ExileOne", StringComparison.Ordinal)
+                    && !HasCyrillic(pnEn.Text),
+                    "V14-04 PatchNotes reports progression settings in RU/EN without player data and 0 Cyrillic in EN");
+
+                using var monsterEng = new MonsterDifficultyEngine(state, coord, _ => { });
+                var presets = new PresetManager(state, null!, null!, null!, null!, null!, monsterEng, campEng, _ => { });
+                var campPreset = presets.SaveFromCurrent("campaign", "V1404CampPreset");
+                var allPreset = presets.SaveFromCurrent("all", "V1404AllPreset");
+                Check(campPreset.Data.V14 is { Sections.Count: 1 } && campPreset.Data.V14.Sections.ContainsKey("progression")
+                    && allPreset.Data.V14 is { Sections.Count: 1 } && allPreset.Data.V14.Sections.ContainsKey("progression"),
+                    "V14-04 PresetManager includes progression in campaign and all scopes");
+
+                int activeEditsOn = RevisionHistoryService.CountActiveEdits(state.Current, access.Current);
+                var revSvc = new RevisionHistoryService(state, access, _ => { }, revDir);
+                var revOn = revSvc.RecordSnapshot("campaign", "v14_progression");
+                state.ApplyProfile(BuiltInLeagueProfiles.Find("vanilla")!.Build(), revSvc);
+                campEng.SyncAll();
+                Check(GameServer.Core.World.Progression.LevelDifferencePenaltyHook is null
+                    && SystemSettings.Default.DropPenaltyLevelOffset == 2
+                    && RevisionHistoryService.CountActiveEdits(state.Current, access.Current) < activeEditsOn,
+                    "V14-04 ApplyProfile(vanilla) releases hook, restores drop curve, and decrements CountActiveEdits");
+
+                Check(revSvc.TryLoadRevision(revOn.Id, out var loadedRev, out bool invId) && !invId && loadedRev is not null,
+                    "V14-04 revision snapshot loads cleanly");
+                revSvc.RestoreWithSafety(loadedRev!);
+                campEng.SyncAll();
+                Check(progEng.GetHookStatus() == "ours" && SystemSettings.Default.DropPenaltyLevelOffset == 3,
+                    "V14-04 revision restore re-activates progression hook and drop curve");
+
+                // Preserve Pack 4 AdjustAtlasBonus invariant!
+                var (ap1, ag1) = CampaignProgressionEngine.AdjustAtlasBonus(10, 10, 0, 5, 0);
+                var (ap2, ag2) = CampaignProgressionEngine.AdjustAtlasBonus(ap1, 10, ag1, 0, 15);
+                var (ap3, ag3) = CampaignProgressionEngine.AdjustAtlasBonus(ap2, 10, ag2, 5, 15);
+                Check(ap1 == 15 && ag1 == 5 && ap2 == 15 && ag2 == 5 && ap3 == 15 && ag3 == 5,
+                    "V14-04 preserves Pack 4 CampaignProgressionEngine.AdjustAtlasBonus anti-double-grant invariant");
+
+                // Double Dispose releases hook & drop curve cleanly.
+                progEng.Dispose();
+                progEng.Dispose();
+                Check(GameServer.Core.World.Progression.LevelDifferencePenaltyHook is null
+                    && SystemSettings.Default.DropPenaltyLevelOffset == 2,
+                    "V14-04 ProgressionEngine double Dispose is idempotent and releases hook & drop curve");
+            }
+
+            // 3) Live HTTP checks (BS_CHECK_HTTP == "1"): /api/v14/progression GET/POST, 409, 422, X-BS-Skip-Revision: 1,
+            //    403 on guest :7076, GET /api/portal/v14/rules (0 Cyrillic in EN, zero progression/player leakage).
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int PickPort()
+                {
+                    using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    probe.Start();
+                    return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+                }
+
+                SystemSettings.Default.Replace(new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["experience_multiplier"] = 1.0,
+                    ["max_level"] = 100.0,
+                    ["passive_points_per_level"] = 1.0,
+                    ["drop_penalty_enabled"] = 1.0,
+                    ["drop_penalty_level_offset"] = 2.0,
+                    ["drop_penalty_per_level_pct"] = 2.5,
+                    ["drop_penalty_character_level_cap"] = 68.0,
+                });
+                GameServer.Core.World.Progression.ExperienceMultiplier = 1.0;
+                GameServer.Core.World.Progression.MaxLevel = 100;
+                GameServer.Core.World.Progression.PassivePointsPerLevel = 1;
+                GameServer.Core.World.Progression.LevelDifferencePenaltyHook = null;
+
+                if (File.Exists(v14Path)) File.Delete(v14Path);
+                var hState = new BalanceStudioState(_ => { });
+                var hAccess = new AccessControl(_ => { });
+                using var hCoord = new SystemSettingsCoordinator(_ => { });
+                using var hCamp = new CampaignProgressionEngine(hState, hCoord, _ => { });
+                using var hV14 = new V14Engine(hState, "balance-studio-v1404-http", _ => { });
+                hV14.Start();
+                var httpPlayers = new List<OnlineLeagueSnapshot>
+                {
+                    new("hp1", "HttpExile", "Standard", false, LeagueRules.Standard with { GemExperienceMultiplier = 1.5 }),
+                };
+                using var hProg = new ProgressionEngine(hState, hCoord, hCamp, _ => { }, () => httpPlayers);
+                hProg.Register(hV14, subscribePlayerEvents: false);
+
+                var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                int adminPort = PickPort(), guestPort = PickPort();
+                while (guestPort == adminPort) guestPort = PickPort();
+
+                object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                {
+                    "port" => adminPort,
+                    "modFolder" => modDir,
+                    "state" => hState,
+                    "access" => hAccess,
+                    "uniqueCatalog" => uniqueCat,
+                    "campaignEngine" => hCamp,
+                    "v14Engine" => hV14,
+                    "log" => (Action<string>)(_ => { }),
+                    _ => null
+                };
+
+                using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                Check(srv.IsListening && srv.PortalRunning, "V14-04 HTTP test server listening on admin and guest ports");
+
+                using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
+                string adminBase = $"http://127.0.0.1:{adminPort}";
+                string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                long v0;
+                using (var getRes = await http.GetAsync(adminBase + "/api/v14/progression?player=HttpExile"))
+                {
+                    var j = JsonSerializer.Deserialize<JsonElement>(await getRes.Content.ReadAsStringAsync());
+                    v0 = j.GetProperty("version").GetInt64();
+                    var meta = j.GetProperty("meta");
+                    Check((int)getRes.StatusCode == 200
+                        && j.GetProperty("ok").GetBoolean()
+                        && meta.GetProperty("rows").GetArrayLength() == 3
+                        && meta.GetProperty("hook").GetString() == "free"
+                        && meta.GetProperty("global").GetBoolean()
+                        && meta.GetProperty("leagueRules").GetProperty("available").GetBoolean()
+                        && Math.Abs(meta.GetProperty("gemXp").GetDouble() - 1.5) < 1e-9,
+                        "V14-04 GET /api/v14/progression returns version, config, 3 rows, hook, leagueRules, gemXp, global=true");
+                }
+
+                // 422 on diagnostic / foreign key injection, 0 revisions created.
+                int revsBefore422 = srv.Revisions.ListSummaries().Count;
+                using (var badRules = await http.PostAsync(adminBase + "/api/v14/progression",
+                    new StringContent($"{{\"version\":{v0},\"config\":{{\"enabled\":true,\"leagueRules\":{{\"gemXp\":9}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                using (var badDrop = await http.PostAsync(adminBase + "/api/v14/progression",
+                    new StringContent($"{{\"version\":{v0},\"config\":{{\"enabled\":true,\"drop\":{{\"drop_penalty_enabled\":0}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                {
+                    Check((int)badRules.StatusCode == 422 && (int)badDrop.StatusCode == 422
+                        && srv.Revisions.ListSummaries().Count == revsBefore422,
+                        "V14-04 POST /api/v14/progression rejects Rules/foreign keys with 422 and creates 0 revisions");
+                }
+
+                // 200 valid save, then 409 stale version!
+                long v1;
+                using (var okSave = await http.PostAsync(adminBase + "/api/v14/progression",
+                    new StringContent($"{{\"version\":{v0},\"config\":{{\"enabled\":true,\"xpRefundPct\":50,\"drop\":{{\"drop_penalty_level_offset\":4,\"drop_penalty_per_level_pct\":1.5,\"drop_penalty_character_level_cap\":70}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                {
+                    var j = JsonSerializer.Deserialize<JsonElement>(await okSave.Content.ReadAsStringAsync());
+                    v1 = j.GetProperty("version").GetInt64();
+                    Check((int)okSave.StatusCode == 200 && j.GetProperty("ok").GetBoolean()
+                        && j.GetProperty("meta").GetProperty("hook").GetString() == "ours"
+                        && SystemSettings.Default.DropPenaltyLevelOffset == 4,
+                        "V14-04 POST /api/v14/progression activates XP refund hook and drop curve");
+                }
+                using (var staleRes = await http.PostAsync(adminBase + "/api/v14/progression",
+                    new StringContent($"{{\"version\":{v0},\"config\":{{\"enabled\":true,\"xpRefundPct\":25,\"drop\":{{}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                {
+                    Check((int)staleRes.StatusCode == 409, "V14-04 stale version POST returns 409 conflict");
+                }
+
+                // X-BS-Skip-Revision: 1 updates progression without recording a revision.
+                int revsBeforeSkip = srv.Revisions.ListSummaries().Count;
+                using (var skipReq = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/progression")
+                {
+                    Content = new StringContent($"{{\"version\":{v1},\"config\":{{\"enabled\":true,\"xpRefundPct\":75,\"drop\":{{\"drop_penalty_level_offset\":5}}}}}}", System.Text.Encoding.UTF8, "application/json"),
+                })
+                {
+                    skipReq.Headers.Add("X-BS-Skip-Revision", "1");
+                    using var skipRes = await http.SendAsync(skipReq);
+                    Check((int)skipRes.StatusCode == 200 && srv.Revisions.ListSummaries().Count == revsBeforeSkip
+                        && SystemSettings.Default.DropPenaltyLevelOffset == 5,
+                        "V14-04 POST /api/v14/progression respects X-BS-Skip-Revision: 1");
+                }
+
+                // Guest port 7076: 403 for admin /api/v14/progression & /js/v14-progression.js, 200 clean /api/portal/v14/rules (0 Cyrillic in EN, 0 leak).
+                using (var gGet = await http.GetAsync(guestBase + "/api/v14/progression"))
+                using (var gPost = await http.PostAsync(guestBase + "/api/v14/progression", new StringContent("""{"version":1,"config":{}}""", System.Text.Encoding.UTF8, "application/json")))
+                using (var gJs = await http.GetAsync(guestBase + "/js/v14-progression.js"))
+                using (var gRulesEn = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                using (var gRulesRu = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=ru"))
+                {
+                    string rulesEnRaw = await gRulesEn.Content.ReadAsStringAsync();
+                    string rulesRuRaw = await gRulesRu.Content.ReadAsStringAsync();
+                    var rulesEnJson = JsonSerializer.Deserialize<JsonElement>(rulesEnRaw);
+                    Check((int)gGet.StatusCode == 403
+                        && (int)gPost.StatusCode == 403
+                        && (int)gJs.StatusCode == 403
+                        && (int)gRulesEn.StatusCode == 200 && (int)gRulesRu.StatusCode == 200
+                        && rulesEnJson.GetProperty("ok").GetBoolean()
+                        && rulesEnJson.GetProperty("total").GetInt32() == 0
+                        && !HasCyrillic(rulesEnRaw)
+                        && !rulesEnRaw.Contains("HttpExile", StringComparison.OrdinalIgnoreCase)
+                        && !rulesRuRaw.Contains("HttpExile", StringComparison.OrdinalIgnoreCase),
+                        "V14-04 guest port 7076 blocks /api/v14/progression and /js/v14-progression.js with 403 and keeps /api/portal/v14/rules clean (0 Cyrillic in EN, 0 player/progression leak)");
+                }
+            }
+        }
+        finally
+        {
+            GameServer.Core.World.Progression.LevelDifferencePenaltyHook = origPenaltyHook;
+            SystemSettings.Default.Replace(origSettings);
+            GameServer.Core.World.Progression.ExperienceMultiplier = origXpMult;
+            GameServer.Core.World.Progression.PassivePointsPerLevel = origPassivePts;
+            GameServer.Core.World.Progression.MaxLevel = origMaxLevel;
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+            if (Directory.Exists(revDir))
+            {
+                try { Directory.Delete(revDir, recursive: true); } catch { }
+            }
         }
     }
 

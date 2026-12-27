@@ -4681,6 +4681,9 @@
         </div>
       </div>
       <div id="dcPaneCampaignWrap" class="bs-page">
+        <div class="bs-anchor-bar" id="campaignQuickAnchors">
+          <button type="button" class="btn sm ghost bs-anchor-btn" id="v1404Btn"></button>
+        </div>
         <div id="dcPaneCampaign" class="bs-page"></div>
         <div id="panelFastCampaign" class="card fc-embedded-card">
           <div class="fc-embedded-head">
@@ -4724,6 +4727,109 @@
               </dl>
               <div class="bs-page-sub" id="fcChatHint"></div>
             </div>
+          </div>
+        </div>
+
+        <div class="v14-card" id="v1404Card" aria-labelledby="v1404Title">
+          <div class="v14-tools" style="justify-content:space-between;margin-bottom:8px">
+            <div class="v14-tools">
+              <h2 id="v1404Title" tabindex="-1" style="margin:0;font-size:15px;color:var(--accent)"></h2>
+              <span id="v1404Status" class="badge" role="status"></span>
+              <span id="v1404GlobalBadge" class="badge"></span>
+            </div>
+            <div class="v14-tools">
+              <label class="chk-label" style="font-weight:600">
+                <input type="checkbox" class="bs-toggle" id="v1404On">
+                <span id="v1404OnLabel"></span>
+              </label>
+              <button type="button" class="btn-sm" id="v1404Refresh"></button>
+            </div>
+          </div>
+
+          <div id="v1404LoadErr" class="warn-banner" role="alert" style="margin-bottom:8px" hidden>
+            <div class="v14-tools" style="justify-content:space-between">
+              <span id="v1404LoadErrText"></span>
+              <button type="button" class="btn-sm" id="v1404Retry"></button>
+            </div>
+          </div>
+
+          <div id="v1404HookBanner" class="warn-banner" role="status" style="margin-bottom:8px" hidden></div>
+
+          <div class="v14-tools" style="margin-bottom:4px">
+            <label id="v1404Refund" for="v1404RefundVal" style="font-weight:600"></label>
+            <input id="v1404RefundRange" type="range" min="0" max="100" step="1" value="0" aria-labelledby="v1404Refund">
+            <input id="v1404RefundVal" type="number" min="0" max="100" step="1" value="0" aria-labelledby="v1404Refund" aria-describedby="v1404RefundErr">
+            <span><button type="button" class="btn-sm" id="v1404RefundReset" hidden>↺</button></span>
+          </div>
+          <div id="v1404RefundErr" class="field-hint" role="alert" style="color:var(--danger)" hidden></div>
+          <div id="v1404RefundPreview" class="studio-explainer" style="margin-bottom:12px"></div>
+
+          <div class="v14-tools" style="margin-bottom:4px">
+            <strong id="v1404Drop" style="font-size:13.5px;color:var(--accent)"></strong>
+            <span id="v1404DropSuppressed" class="badge" hidden></span>
+          </div>
+          <div id="v1404DropHint" class="studio-explainer" style="margin-bottom:6px"></div>
+          <div id="v1404DropSuppressedBanner" class="warn-banner" role="status" style="margin-bottom:8px" hidden></div>
+          <div class="v14-row" style="margin-bottom:6px">
+            <label for="v1404DropOffset">
+              <span id="v1404DropOffsetLbl"></span>
+              <input type="number" id="v1404DropOffset" min="0" max="100" step="1" placeholder="2" aria-describedby="v1404DropErr">
+            </label>
+            <label for="v1404DropPerLvl">
+              <span id="v1404DropPerLvlLbl"></span>
+              <input type="number" id="v1404DropPerLvl" min="0" max="100" step="0.1" placeholder="2.5" aria-describedby="v1404DropErr">
+            </label>
+            <label for="v1404DropCap">
+              <span id="v1404DropCapLbl"></span>
+              <input type="number" id="v1404DropCap" min="1" max="100" step="1" placeholder="68" aria-describedby="v1404DropErr">
+            </label>
+          </div>
+          <div id="v1404DropErr" class="field-hint" role="alert" style="color:var(--danger)" hidden></div>
+          <div id="v1404DropExample" class="studio-explainer" style="margin-bottom:12px"></div>
+
+          <details id="v1404DiagDetails" open style="margin-bottom:10px">
+            <summary id="v1404DiagSummary" class="v14-tools" style="cursor:pointer;font-size:13px;font-weight:600;color:var(--text)">
+              <span id="v1404DiagSummaryText"></span>
+              <span id="v1404MismatchBadge" class="badge" hidden></span>
+            </summary>
+            <div id="v1404DiagRegion" role="region" aria-labelledby="v1404DiagSummary" tabindex="0" style="margin-top:8px">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col" id="v1404ThMetric"></th>
+                    <th scope="col" id="v1404ThBase"></th>
+                    <th scope="col" id="v1404ThActual"></th>
+                    <th scope="col" id="v1404ThState"></th>
+                  </tr>
+                </thead>
+                <tbody id="v1404DiagRows">
+                  <tr>
+                    <th scope="row" id="v1404Main"></th>
+                    <td id="v1404MainBase">—</td>
+                    <td id="v1404MainActual">—</td>
+                    <td id="v1404MainState">—</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" id="v1404Second"></th>
+                    <td id="v1404SecondBase">—</td>
+                    <td id="v1404SecondActual">—</td>
+                    <td id="v1404SecondState">—</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" id="v1404More"></th>
+                    <td id="v1404MoreBase">—</td>
+                    <td id="v1404MoreActual">—</td>
+                    <td id="v1404MoreState">—</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+
+          <div class="v14-tools" id="v1404LeagueRow" style="padding-top:8px;border-top:1px solid var(--border)">
+            <strong id="v1404League" style="font-size:13px;color:var(--accent)"></strong>
+            <select id="v1404PlayerSelect" aria-labelledby="v1404League" hidden></select>
+            <span id="v1404LeagueVal" role="status" style="font-size:13px;color:var(--text)"></span>
           </div>
         </div>
       </div>
@@ -5302,6 +5408,7 @@
 <script src="/js/qol-convenience.js"></script>
 <script src="/js/tab-skipcampaign.js"></script>
 <script src="/js/tab-fastcampaign.js"></script>
+<script src="/js/v14-progression.js"></script>
 <script src="/js/character-stats.js"></script>
 <script src="/js/drop-feed.js"></script>
 <script src="/js/death-recap.js"></script>

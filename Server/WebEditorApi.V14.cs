@@ -147,7 +147,9 @@ public sealed partial class WebEditorServer
             var snap = _state.Current;
             long ver = _state.Version;
             var cfg = registry.GetEffectiveConfig(desc, snap.EffectiveV14);
-            object? meta = desc.BuildMeta?.Invoke(snap);
+            object? meta = desc.BuildMetaForContext is not null
+                ? desc.BuildMetaForContext(ctx, snap)
+                : desc.BuildMeta?.Invoke(snap);
             await WriteJsonAsync(ctx, 200, new { Ok = true, Version = ver, Config = cfg, Meta = meta }).ConfigureAwait(false);
             return true;
         }
@@ -190,13 +192,13 @@ public sealed partial class WebEditorServer
         V14ApplyOutcome outcome;
         if (_v14Engine is not null)
         {
-            outcome = _v14Engine.ApplySectionUpdate(desc, expectedVersion, configEl);
+            outcome = _v14Engine.ApplySectionUpdate(desc, expectedVersion, configEl, ctx);
         }
         else
         {
             // Isolated test server fallback when WebEditorServer is constructed without V14Engine.
             using var transient = new V14Engine(_state, "balance-studio", _log, registry);
-            outcome = transient.ApplySectionUpdate(desc, expectedVersion, configEl);
+            outcome = transient.ApplySectionUpdate(desc, expectedVersion, configEl, ctx);
         }
 
         if (outcome.Ok)

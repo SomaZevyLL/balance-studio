@@ -530,6 +530,11 @@ function acceptDifficulty(data, scope, notifyKind = 'loaded') {
     if (typeof studioNav?.patchBaseline === 'function') studioNav.patchBaseline('campaign', campaignDifficultySaved);
     else if (typeof studioNav !== 'undefined') studioNav.baseline('campaign');
     updateCampaignXpCombo();
+    if (notifyKind === 'saved' && typeof refreshV14ProgressionMeta === 'function') {
+      refreshV14ProgressionMeta();
+    } else if (typeof syncV14ProgressionDropPreview === 'function') {
+      syncV14ProgressionDropPreview();
+    }
   }
   if (scope !== 'campaign' && typeof bsSync !== 'undefined') bsSync.notify('difficulty', notifyKind, 'difficulty');
   if (dcActiveSubtab === 'bosses' && !dcBossSearchLoaded) {
@@ -555,6 +560,9 @@ function switchDifficultySubtab(sub, persist = true) {
   const campaign = valid === 'campaign' || valid === 'paragon' || valid === 'skip';
   if (!campaign) dcActiveSubtab = valid;
   if (persist && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', campaign ? 'campaign' : 'difficulty', valid);
+  if (campaign && (persist || valid !== 'campaign') && typeof setV14ProgressionRouteActive === 'function') {
+    setV14ProgressionRouteActive(false);
+  }
   const root = $(campaign ? 'panelCampaign' : 'panelDifficulty');
   if (root) {
     root.querySelectorAll('.bs-subtab').forEach(button => {
@@ -1895,7 +1903,14 @@ function renderDifficultyAll(scope = 'all') {
       label.htmlFor = control.id;
     }
     if ($('dcKitavaMode')) $('dcKitavaMode').onchange = syncDifficultyHints;
-    if ($('dcCampEnabled')) $('dcCampEnabled').onchange = () => { syncDifficultyHints(); updateCampaignXpCombo(); };
+    if ($('dcCampEnabled')) $('dcCampEnabled').onchange = () => {
+      syncDifficultyHints();
+      updateCampaignXpCombo();
+      if (typeof syncV14ProgressionDropPreview === 'function') syncV14ProgressionDropPreview();
+    };
+    if ($('dcNoDropPen')) $('dcNoDropPen').onchange = () => {
+      if (typeof syncV14ProgressionDropPreview === 'function') syncV14ProgressionDropPreview();
+    };
     if ($('dcActsXp')) $('dcActsXp').oninput = updateCampaignXpCombo;
     if ($('dcEnableCampMaster')) $('dcEnableCampMaster').onclick = () => {
       const master = $('dcCampEnabled');
@@ -2066,6 +2081,7 @@ function collectCampaignHubConfig() {
     paragon,
     fastCampaign: typeof readFastCampaign === 'function' ? readFastCampaign() : null,
     skipCampaign: typeof readSkipCampaignPayload === 'function' ? readSkipCampaignPayload() : null,
+    progression: typeof readV14ProgressionDraft === 'function' ? readV14ProgressionDraft() : null,
   };
 }
 
@@ -2131,6 +2147,12 @@ async function saveCampaignHub() {
       run: opts => saveSkipCampaignConfig(opts),
     });
   }
+  if (typeof isV14ProgressionDirty === 'function' && isV14ProgressionDirty()) {
+    tasks.push({
+      validate: () => typeof validateV14ProgressionDraft !== 'function' || validateV14ProgressionDraft(true),
+      run: opts => saveV14Progression(opts),
+    });
+  }
   if (tasks.length === 0) return saveDifficulty('campaign');
   for (const task of tasks) {
     if (!task.validate()) return false;
@@ -2158,6 +2180,7 @@ async function discardCampaignHub() {
   }
   if (typeof discardFastCampaign === 'function') discardFastCampaign();
   if (typeof discardSkipCampaign === 'function') discardSkipCampaign();
+  if (typeof discardV14Progression === 'function') discardV14Progression();
   if (typeof studioNav !== 'undefined') studioNav.baseline('campaign');
   updateCampaignXpCombo();
 }

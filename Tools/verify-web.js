@@ -23,7 +23,7 @@ const overview = read('../README.md');
 exact(Object.keys(settings), ['webEditorEnabled','port'], 'Waypoint');
 check(manifest.compatibleClientVersions.includes('0.10.0-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
 check(manifest.author === 'SomaZevyLL' && settings.webEditorEnabled.default === true && settings.port.default === 7075, 'Release author and local editor defaults');
-for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled', 'cfFatedEnabled', 'gValdoEnabled', 'gValdoUseLoot']) {
+for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled', 'cfFatedEnabled', 'gValdoEnabled', 'gValdoUseLoot', 'v1404On']) {
   const input = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0];
   check(input && !/\bchecked\b/i.test(input), id + ' must start unchecked');
 }
@@ -173,7 +173,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -1597,7 +1597,12 @@ async function runV14FrameworkVmTests() {
           makeNode('button', { className: 'view-btn active', 'data-open': 'qol', 'data-label': 'tabQol' }),
           makeNode('button', { className: 'view-btn', 'data-open': 'campaign', 'data-label': 'campaignTab' })
         );
-        sec.append(nav, makeNode('div', { id: 'panelQol', 'data-view': 'qol' }), makeNode('div', { id: 'panelCampaign', 'data-view': 'campaign', className: 'hidden' }));
+        const panelCampaign = makeNode('div', { id: 'panelCampaign', 'data-view': 'campaign', className: 'hidden' });
+        const v1404Btn = makeNode('button', { id: 'v1404Btn', type: 'button', textContent: 'Синхронизация прогрессии' });
+        const v1404Card = makeNode('div', { id: 'v1404Card', className: 'v14-card' });
+        v1404Card.append(makeNode('h2', { id: 'v1404Title', tabindex: '-1', textContent: 'Синхронизация прогрессии' }));
+        panelCampaign.append(v1404Btn, v1404Card);
+        sec.append(nav, makeNode('div', { id: 'panelQol', 'data-view': 'qol' }), panelCampaign);
       } else if (tab === 'gems') {
         sec.id = 'groupGems';
         const nav = makeNode('nav', { className: 'view-switch' });
@@ -1694,8 +1699,11 @@ async function runV14FrameworkVmTests() {
     $: id => dom.document.getElementById(id),
     loadView: (_v, fn) => fn(),
     loadDifficulty: () => { difficultyLoadCalls++; },
+    loadFastCampaign: () => {},
+    skipCampaignLoaded: true,
+    loadSkipCampaign: () => {},
     loadPresetsForScope: () => {},
-    presetsByScope: { difficulty: [] },
+    presetsByScope: { difficulty: [], campaign: [], fastcampaign: [], skipcampaign: [] },
     closeAllPresetPopovers: () => {},
     syncClientTooltipNotice: () => {},
     bsToast: () => {},
@@ -2336,6 +2344,325 @@ async function runV14FrameworkVmTests() {
       'V14-03 removing legacy /petloot updates draft, hides warning, refreshes studioNav, and preserves sibling draft');
     void aCmdChips; void aPortalPort;
   }
+
+  // 13) V14-04 Progression Synchronization checks: static DOM in #panelCampaign next to #panelFastCampaign,
+  //     untouched #panelQol/#panelFastCampaign/#presetBarFastCampaign/#panelSkipCampaign, RU/EN contract pairs,
+  //     route #campaign/progression, Ctrl+K 'опыт' -> #v1404Title, no second save bar, no innerHTML/fetch,
+  //     0 guest portal exposure, and full interactive VM check (diagnostics, mismatch, server-wide, drop curve, league rules).
+  {
+    const campGroupSection = html.split('id="groupCampaign"')[1]?.split('</section>')[0] || '';
+    const qolEndIdx = campGroupSection.indexOf('id="panelCampaign"');
+    const qolSlice = campGroupSection.slice(0, qolEndIdx);
+    const campSlice = campGroupSection.slice(qolEndIdx);
+    const fastIdx = campSlice.indexOf('id="panelFastCampaign"');
+    const skipIdx = campSlice.indexOf('id="panelSkipCampaign"');
+    const v04Idx = campSlice.indexOf('id="v1404Card"');
+    check(!qolSlice.includes('v1404'), 'V14-04 must never be placed inside #panelQol');
+    check(fastIdx > 0 && skipIdx > fastIdx && v04Idx > fastIdx && v04Idx < skipIdx
+      && campSlice.includes('id="presetBarFastCampaign"')
+      && campSlice.includes('id="v1404Btn"')
+      && campSlice.includes('<h2 id="v1404Title" tabindex="-1"')
+      && campSlice.includes('id="v1404Main"')
+      && campSlice.includes('id="v1404Second"')
+      && campSlice.includes('id="v1404More"')
+      && campSlice.includes('id="v1404Refund"')
+      && campSlice.includes('id="v1404Drop"')
+      && campSlice.includes('id="v1404League"')
+      && campSlice.includes('id="v1404On"'),
+      'V14-04 card lives inside #panelCampaign right after #panelFastCampaign with all required DOM IDs');
+
+    const v04CardSlice = campSlice.slice(v04Idx, skipIdx);
+    check(!/btnSave|btnReset|bsUnsaved/i.test(v04CardSlice) && (html.match(/id="bsUnsavedBar"/g) || []).length === 1,
+      'V14-04 has no second save/unsaved bar');
+    const diagTableSlice = v04CardSlice.slice(v04CardSlice.indexOf('id="v1404DiagRows"'), v04CardSlice.indexOf('id="v1404LeagueRow"'));
+    check(!/<input\b|<select\b|<textarea\b/i.test(diagTableSlice),
+      'V14-04 diagnostics table is strictly read-only (0 input controls)');
+
+    const progJs = scripts.get('js/v14-progression.js') || '';
+    check(Boolean(progJs)
+      && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(progJs)
+      && !/\bfetch\s*\(/.test(progJs)
+      && !read('portal.html').includes('v14-progression.js')
+      && !read('portal.html').includes('v1404')
+      && !portal.includes('v1404')
+      && !portal.includes('/api/v14/progression'),
+      'V14-04 JS uses pure DOM + apiRequest via BS14 and has 0 guest portal exposure');
+
+    const prRu = dictionaries.V14_PROG_I18N.ru;
+    const prEn = dictionaries.V14_PROG_I18N.en;
+    check(prRu.btn === 'Синхронизация прогрессии' && prEn.btn === 'Progression sync'
+      && prRu.title === 'Синхронизация прогрессии' && prEn.title === 'Progression sync'
+      && prRu.main === 'Опыт' && prEn.main === 'Experience'
+      && prRu.second === 'Предел уровня' && prEn.second === 'Level cap'
+      && prRu.more === 'Очки за уровень' && prEn.more === 'Points per level'
+      && prRu.refund === 'Вернуть потерю XP · весь сервер' && prEn.refund === 'Recover lost XP · server-wide'
+      && prRu.drop === 'Сдвиг · потеря за уровень · предел' && prEn.drop === 'Offset · loss per level · cap'
+      && prRu.league === 'Правила лиги · опыт камней' && prEn.league === 'League rules · gem XP'
+      && prRu.on === 'Включить' && prEn.on === 'Enable',
+      'V14-04 V14_PROG_I18N matches exact RU/EN contract labels');
+
+    const allProgText = Object.values(prRu).concat(Object.values(prEn)).filter(v => typeof v === 'string').join(' ');
+    check(!/\b(?:client\.db|zero-alloc|fx_quantities|permyriad|experience_multiplier|drop_penalty_level_offset|LevelDifferencePenaltyHook)\b/i.test(allProgText),
+      'V14-04 user-facing RU/EN copy excludes internal DB/table/raw ID jargon');
+
+    // Route resolution: #campaign/progression resolves cleanly while preserving legacy #campaign/fastcampaign & #campaign/skipcampaign
+    const rProg = ctx.resolveAdminRoute('#campaign/progression');
+    check(rProg.tab === 'campaign' && rProg.view === 'campaign' && rProg.sub === 'campaign'
+      && rProg.progressionRoute === true && rProg.legacyFocus === '#v1404Title' && rProg.fromUrl === true && !rProg.v14,
+      'V14-04 #campaign/progression resolves to campaign/campaign with progression focus');
+
+    // Ctrl+K search: 'опыт' and progression queries resolve to #v1404Title via campaign/campaign/v1404Btn
+    for (const localeCode of ['ru', 'en']) {
+      ctx.lang = localeCode;
+      const items = qs.build();
+      for (const q of ['опыт', 'синхронизация прогрессии', 'progression sync', 'опыт камней', 'penalty drop']) {
+        const top = qs.results(items, q)[0]?.item;
+        check(top && top.selector === '#v1404Title' && top.tab === 'campaign' && top.view === 'campaign' && top.sub === 'v1404Btn',
+          `V14-04 Ctrl+K (${localeCode}) "${q}" resolves first to #v1404Title in campaign/campaign`);
+      }
+    }
+    ctx.lang = 'ru';
+    qs.open();
+    dom.jumpQuery.value = 'опыт';
+    dom.jumpQuery.oninput();
+    dom.jumpList.children[0].click();
+    check(dom.document.getElementById('tabBtnCampaign').classList.contains('active')
+      && dom.document.getElementById('v1404Title').focused === true,
+      'V14-04 Ctrl+K "опыт" activates campaign tab and focuses #v1404Title');
+
+    // Interactive VM test of v14-progression.js
+    const pDom = createMiniDom();
+    const mk = (tag, id, extra = {}) => {
+      const el = pDom.document.createElement(tag);
+      el.id = id;
+      for (const [k, v] of Object.entries(extra)) el[k] = v;
+      pDom.document.body.append(el);
+      return el;
+    };
+    const els = {
+      btn: mk('button', 'v1404Btn'),
+      card: mk('div', 'v1404Card'),
+      title: mk('h2', 'v1404Title', { tabindex: '-1' }),
+      status: mk('span', 'v1404Status'),
+      globalBadge: mk('span', 'v1404GlobalBadge'),
+      on: mk('input', 'v1404On', { type: 'checkbox', checked: false }),
+      onLbl: mk('span', 'v1404OnLabel'),
+      refresh: mk('button', 'v1404Refresh'),
+      loadErr: mk('div', 'v1404LoadErr', { hidden: true }),
+      loadErrText: mk('span', 'v1404LoadErrText'),
+      retry: mk('button', 'v1404Retry'),
+      hookBanner: mk('div', 'v1404HookBanner', { hidden: true }),
+      refundLbl: mk('label', 'v1404Refund'),
+      refundRange: mk('input', 'v1404RefundRange', { type: 'range', value: '0' }),
+      refundVal: mk('input', 'v1404RefundVal', { type: 'number', value: '0' }),
+      refundReset: mk('button', 'v1404RefundReset', { hidden: true }),
+      refundErr: mk('div', 'v1404RefundErr', { hidden: true }),
+      refundPreview: mk('div', 'v1404RefundPreview'),
+      dropLbl: mk('strong', 'v1404Drop'),
+      dropSupBadge: mk('span', 'v1404DropSuppressed', { hidden: true }),
+      dropHint: mk('div', 'v1404DropHint'),
+      dropSupBanner: mk('div', 'v1404DropSuppressedBanner', { hidden: true }),
+      dropOffLbl: mk('span', 'v1404DropOffsetLbl'),
+      dropOff: mk('input', 'v1404DropOffset', { type: 'number', value: '' }),
+      dropPerLbl: mk('span', 'v1404DropPerLvlLbl'),
+      dropPer: mk('input', 'v1404DropPerLvl', { type: 'number', value: '' }),
+      dropCapLbl: mk('span', 'v1404DropCapLbl'),
+      dropCap: mk('input', 'v1404DropCap', { type: 'number', value: '' }),
+      dropErr: mk('div', 'v1404DropErr', { hidden: true }),
+      dropExample: mk('div', 'v1404DropExample'),
+      diagSummaryText: mk('span', 'v1404DiagSummaryText'),
+      mismatchBadge: mk('span', 'v1404MismatchBadge', { hidden: true }),
+      thMetric: mk('th', 'v1404ThMetric'),
+      thBase: mk('th', 'v1404ThBase'),
+      thActual: mk('th', 'v1404ThActual'),
+      thState: mk('th', 'v1404ThState'),
+      main: mk('th', 'v1404Main'),
+      mainBase: mk('td', 'v1404MainBase'),
+      mainActual: mk('td', 'v1404MainActual'),
+      mainState: mk('td', 'v1404MainState'),
+      second: mk('th', 'v1404Second'),
+      secondBase: mk('td', 'v1404SecondBase'),
+      secondActual: mk('td', 'v1404SecondActual'),
+      secondState: mk('td', 'v1404SecondState'),
+      more: mk('th', 'v1404More'),
+      moreBase: mk('td', 'v1404MoreBase'),
+      moreActual: mk('td', 'v1404MoreActual'),
+      moreState: mk('td', 'v1404MoreState'),
+      league: mk('strong', 'v1404League'),
+      playerSelect: mk('select', 'v1404PlayerSelect', { hidden: true }),
+      leagueVal: mk('span', 'v1404LeagueVal'),
+      dcCampEnabled: mk('input', 'dcCampEnabled', { type: 'checkbox', checked: false }),
+      dcNoDropPen: mk('input', 'dcNoDropPen', { type: 'checkbox', checked: false }),
+    };
+
+    let mockMode = 'mismatch';
+    let lastSaveCall = null;
+    let baselinePatches = 0;
+    let navRefreshes = 0;
+    const progToasts = [];
+    const progVm = vm.createContext({
+      document: pDom.document,
+      $: id => pDom.document.getElementById(id),
+      lang: 'ru',
+      structuredClone,
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      bsView: () => new AbortController().signal,
+      toast: (msg, kind) => progToasts.push({ msg, kind }),
+      studioNav: {
+        patchBaseline(tab) { if (tab === 'campaign') baselinePatches++; },
+        refresh(tab) { if (tab === 'campaign') navRefreshes++; },
+        syncUnsavedBar() {},
+      },
+      BS14: {
+        async getSection(slug) {
+          if (slug !== 'progression') return { ok: false, status: 404 };
+          if (mockMode === 'error') return { ok: false, status: 503 };
+          if (mockMode === 'unavailable') {
+            return {
+              ok: true, status: 200,
+              data: {
+                ok: true, version: 3,
+                config: { enabled: false, xpRefundPct: 0, drop: {} },
+                meta: {
+                  rows: [
+                    { key: 'experience_multiplier', base: 1, actual: 1, owned: false, mismatch: false, conflict: false },
+                    { key: 'max_level', base: 100, actual: 100, owned: false, mismatch: false, conflict: false },
+                    { key: 'passive_points_per_level', base: 1, actual: 1, owned: false, mismatch: false, conflict: false },
+                  ],
+                  hook: 'free',
+                  leagueRules: { available: false },
+                  gemXp: null,
+                  global: true,
+                  dropCurve: { enabled: true, suppressedByCampaign: false, baseOffset: 2, basePerLevelPct: 2.5, baseCap: 68, effectiveOffset: 2, effectivePerLevelPct: 2.5, effectiveCap: 68, exampleMultiplierPct: 85, formulaOverrideActive: false },
+                  onlinePlayers: [],
+                  selectedPlayer: null,
+                }
+              }
+            };
+          }
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 4,
+              config: { enabled: false, xpRefundPct: 0, drop: {} },
+              meta: {
+                rows: [
+                  { key: 'experience_multiplier', base: 3, actual: 7, owned: false, mismatch: true, conflict: false },
+                  { key: 'max_level', base: 100, actual: 80, owned: true, mismatch: false, conflict: false },
+                  { key: 'passive_points_per_level', base: 1, actual: 3, owned: false, mismatch: true, conflict: true },
+                ],
+                hook: 'foreign',
+                leagueRules: { available: true, league: 'Ruthless', hardMode: true, gemXpMultiplier: 0.3, craftingBench: false, itemDropMultiplier: 1, goldMultiplier: 1, equipmentRarityMultiplier: 1 },
+                gemXp: 0.3,
+                global: true,
+                dropCurve: { enabled: false, suppressedByCampaign: true, baseOffset: 2, basePerLevelPct: 2.5, baseCap: 68, effectiveOffset: 2, effectivePerLevelPct: 2.5, effectiveCap: 68, exampleMultiplierPct: 100, formulaOverrideActive: false },
+                onlinePlayers: [{ id: 'p1', name: 'ExileOne', league: 'Ruthless' }],
+                selectedPlayer: 'ExileOne',
+              }
+            }
+          };
+        },
+        async saveSection(slug, config, opts) {
+          lastSaveCall = { slug, config, opts };
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 5,
+              config,
+              meta: {
+                rows: [
+                  { key: 'experience_multiplier', base: 1, actual: 1, owned: false, mismatch: false, conflict: false },
+                  { key: 'max_level', base: 100, actual: 100, owned: false, mismatch: false, conflict: false },
+                  { key: 'passive_points_per_level', base: 1, actual: 1, owned: false, mismatch: false, conflict: false },
+                ],
+                hook: config.enabled && config.xpRefundPct > 0 ? 'ours' : 'free',
+                leagueRules: { available: false },
+                gemXp: null,
+                global: true,
+                dropCurve: { enabled: true, suppressedByCampaign: false, baseOffset: 2, basePerLevelPct: 2.5, baseCap: 68, effectiveOffset: config.drop.drop_penalty_level_offset ?? 2, effectivePerLevelPct: config.drop.drop_penalty_per_level_pct ?? 2.5, effectiveCap: config.drop.drop_penalty_character_level_cap ?? 68, exampleMultiplierPct: 85, formulaOverrideActive: false },
+                onlinePlayers: [],
+                selectedPlayer: null,
+              }
+            }
+          };
+        }
+      }
+    });
+    vm.runInContext(progJs, progVm, { filename: 'v14-progression.js' });
+    vm.runInContext('wireV14ProgressionEvents();', progVm);
+
+    // 1) GET error shows single Retry button; retrying succeeds
+    mockMode = 'error';
+    await progVm.loadV14Progression();
+    check(els.loadErr.hidden === false && els.retry.textContent === 'Повторить',
+      'V14-04 VM shows load error banner with Retry button on GET failure');
+
+    // 2) Mismatch, foreign hook, suppressed drop curve, and Ruthless league rules render cleanly in RU
+    mockMode = 'mismatch';
+    await progVm.loadV14Progression();
+    check(els.loadErr.hidden === true
+      && els.globalBadge.textContent === 'Весь сервер'
+      && els.mismatchBadge.textContent === 'Есть расхождение'
+      && els.mainBase.textContent === '×3' && els.mainActual.textContent === '×7' && els.mainState.textContent === 'Расхождение'
+      && els.secondState.textContent === 'Слой активен'
+      && els.moreState.textContent === 'Конфликт внешней правки'
+      && els.hookBanner.hidden === false && els.hookBanner.textContent.includes('другим модом')
+      && els.dropSupBadge.hidden === false
+      && els.leagueVal.textContent.includes('Ruthless') && els.leagueVal.textContent.includes('×0.3'),
+      'V14-04 VM renders RU diagnostics, mismatch text, foreign hook warning, suppressed curve badge, and Ruthless gem XP');
+
+    // 3) Edit draft -> switch RU->EN -> 0 Cyrillic in EN and unsaved draft preserved!
+    els.on.checked = true;
+    els.on.onchange();
+    els.refundRange.value = '50';
+    els.refundRange.oninput();
+    els.dropOff.value = '4';
+    els.dropOff.oninput();
+    check(progVm.isV14ProgressionDirty() === true && els.refundVal.value === '50' && els.refundReset.hidden === false && els.dropPer.value === '',
+      'V14-04 VM links range/number, marks dirty, shows reset button, and keeps blank drop fields empty (not 0)');
+
+    progVm.lang = 'en';
+    progVm.applyLangV14Progression();
+    const enTexts = [
+      els.btn.textContent, els.title.textContent, els.main.textContent, els.second.textContent, els.more.textContent,
+      els.refundLbl.textContent, els.dropLbl.textContent, els.league.textContent, els.onLbl.textContent,
+      els.globalBadge.textContent, els.mismatchBadge.textContent, els.mainState.textContent, els.moreState.textContent,
+      els.hookBanner.textContent, els.dropSupBadge.textContent, els.dropExample.textContent, els.leagueVal.textContent
+    ].join(' ');
+    check(!/[а-яё]/i.test(enTexts) && els.refundVal.value === '50' && els.dropOff.value === '4' && els.on.checked === true,
+      'V14-04 VM EN localization has 0 Cyrillic and preserves unsaved draft');
+
+    // 4) Reset button clears ONLY refund without losing dropOffset; invalid step rejects save; valid save sends skipRevision and patches baseline
+    els.refundReset.click();
+    check(els.refundVal.value === '0' && els.dropOff.value === '4',
+      'V14-04 reset button resets only XP refund field without clearing sibling drop field');
+
+    els.refundVal.value = '50';
+    els.refundVal.oninput();
+    els.dropPer.value = '2.25';
+    els.dropPer.oninput();
+    const badSave = await progVm.saveV14Progression();
+    check(badSave === false && lastSaveCall === null && els.dropPer.getAttribute('aria-invalid') === 'true' && els.dropErr.hidden === false,
+      'V14-04 validation blocks invalid 0.1-step drop value with aria-invalid and error alert');
+
+    els.dropPer.value = '1.5';
+    els.dropPer.oninput();
+    const okSave = await progVm.saveV14Progression({ skipRevision: true });
+    check(okSave === true
+      && lastSaveCall?.slug === 'progression'
+      && lastSaveCall?.opts?.skipRevision === true
+      && lastSaveCall?.config?.enabled === true
+      && lastSaveCall?.config?.xpRefundPct === 50
+      && lastSaveCall?.config?.drop?.drop_penalty_level_offset === 4
+      && lastSaveCall?.config?.drop?.drop_penalty_per_level_pct === 1.5
+      && !('drop_penalty_character_level_cap' in lastSaveCall.config.drop)
+      && progVm.isV14ProgressionDirty() === false
+      && els.mainActual.textContent === '×1'
+      && els.leagueVal.textContent === 'Unavailable'
+      && baselinePatches >= 2 && navRefreshes >= 1,
+      'V14-04 valid save posts normalized config with X-BS-Skip-Revision, omits blank drop fields, patches baseline, and updates actual diagnostics');
+    void progToasts;
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -2344,7 +2671,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02/03 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02/03/04 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

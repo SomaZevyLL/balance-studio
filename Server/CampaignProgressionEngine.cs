@@ -49,6 +49,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         _ownerId = ownerId;
         _state.DifficultyChanged += SyncAll;
         _state.FastCampaignChanged += SyncFastCampaign;
+        _state.V14Changed += SyncAll;
         GameEvents.Experience.Add(ownerId, OnExperience);
         SyncFastCampaign();
         GameEvents.Drops.Add(ownerId, OnDrops);
@@ -72,31 +73,51 @@ public sealed partial class CampaignProgressionEngine : IDisposable
     public void SyncAll()
     {
         if (Volatile.Read(ref _disposed) != 0) return;
-        var cfg = _state.Current.Difficulty.Campaign;
-        if (!cfg.Enabled)
-        {
-            _settingsCoordinator.ClearLayer("campaign");
-            return;
-        }
+        SyncCampaignSystemSettings(_state.Current, _settingsCoordinator);
+    }
+
+    internal static void SyncCampaignSystemSettings(
+        BalanceSnapshot snapshot,
+        SystemSettingsCoordinator settingsCoordinator,
+        ProgressionSyncConfig? progressionOverride = null,
+        bool omitProgression = false)
+    {
+        var cfg = snapshot.Difficulty.Campaign;
+        var prog = omitProgression
+            ? ProgressionSyncConfig.Default
+            : progressionOverride ?? ProgressionSyncConfig.ReadFromV14(snapshot.EffectiveV14);
 
         var overrides = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         var multipliers = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
-        if (Math.Abs(cfg.CampaignChestDensityMultiplier - 1.0) > 1e-6)
-            multipliers["campaign_chest_density_multiplier"] = cfg.CampaignChestDensityMultiplier;
-        if (cfg.DisableCampaignDoors)
-            overrides["campaign_doors_enabled"] = 0.0;
-        if (cfg.DisableDropLevelPenalty)
-            overrides["drop_penalty_enabled"] = 0.0;
-        if (cfg.CampaignCardChancePct is double cardPct)
-            overrides["drop_campaign_card_chance_pct"] = cardPct;
-        if (Math.Abs(cfg.CampaignMapDropMultiplier - 1.0) > 1e-6)
-            multipliers["drop_campaign_map_chance_multiplier"] = cfg.CampaignMapDropMultiplier;
+        if (cfg.Enabled)
+        {
+            if (Math.Abs(cfg.CampaignChestDensityMultiplier - 1.0) > 1e-6)
+                multipliers["campaign_chest_density_multiplier"] = cfg.CampaignChestDensityMultiplier;
+            if (cfg.DisableCampaignDoors)
+                overrides["campaign_doors_enabled"] = 0.0;
+            if (cfg.DisableDropLevelPenalty)
+                overrides["drop_penalty_enabled"] = 0.0;
+            if (cfg.CampaignCardChancePct is double cardPct)
+                overrides["drop_campaign_card_chance_pct"] = cardPct;
+            if (Math.Abs(cfg.CampaignMapDropMultiplier - 1.0) > 1e-6)
+                multipliers["drop_campaign_map_chance_multiplier"] = cfg.CampaignMapDropMultiplier;
+        }
+
+        if (prog.Enabled)
+        {
+            if (prog.DropPenaltyLevelOffset is int offset)
+                overrides["drop_penalty_level_offset"] = offset;
+            if (prog.DropPenaltyPerLevelPct is double perLevelPct)
+                overrides["drop_penalty_per_level_pct"] = perLevelPct;
+            if (prog.DropPenaltyCharacterLevelCap is int levelCap)
+                overrides["drop_penalty_character_level_cap"] = levelCap;
+        }
 
         if (overrides.Count == 0 && multipliers.Count == 0)
-            _settingsCoordinator.ClearLayer("campaign");
+            settingsCoordinator.ClearLayer("campaign");
         else
-            _settingsCoordinator.SetLayer("campaign", overrides, multipliers);
+            settingsCoordinator.SetLayer("campaign", overrides, multipliers);
     }
 
     /// <summary>
@@ -733,6 +754,7 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         IsRegistered = false;
         _state.DifficultyChanged -= SyncAll;
         _state.FastCampaignChanged -= SyncFastCampaign;
+        _state.V14Changed -= SyncAll;
         _paragonTimer?.Dispose();
         FlushParagon();
         SourceRevisionClock.Bump();

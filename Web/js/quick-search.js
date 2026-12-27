@@ -91,6 +91,7 @@ const quickSearch = (() => {
     ["campaign/qol", "#qolSuppressShroudWalker", "Отключение Shroud Walker", "Disable Shroud Walker", "Убрать телепорт пояса Headhunter", "Prevent Headhunter teleports", "hh хх хедхантер qol удобства"],
     ["campaign/qol", "#qolFixAct4Softlocks", "Фиксы софтлоков Акта 4", "Act 4 softlock fixes", "Двери The Grand Arena (Daresso) и Oriath Portal в The Ascent", "The Grand Arena (Daresso) doors and The Ascent Oriath Portal", "софтлок softlock акт 4 act 4 daresso дарессо grand arena ascent oriath resonator резонатор портал"],
     ["campaign/qol", "#qolFixNaturalMapTierDrops", "Естественный дроп карт +1/+2 тира", "Natural +1/+2 map tier drops", "Восстановить базовый апгрейд тира карт без нодов Атласа и Voidstones", "Restore natural higher-tier map drops without Atlas nodes or Voidstones", "карты тир tier +1 +2 map drop qol удобства"],
+    ["campaign/campaign/v1404Btn", "#v1404Title", "Синхронизация прогрессии", "Progression sync", "Возврат потери XP, кривая штрафа добычи, сверка прогрессии и правила лиги", "XP penalty recovery, drop penalty curve, progression sync and league rules", "опыт очки уровень xp passive points level штраф добыча лига опыт камней penalty drop league gem"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsXp", "Опыт в актах", "Campaign XP", "Множитель опыта в кампании", "Scale experience in acts", "опыт xp экспа"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsIiq", "Количество добычи в актах", "Act item quantity", "Изменить количество дропа", "Scale campaign drops", "iiq скейлинг актов"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsIir", "Редкость добычи в актах", "Act item rarity", "Изменить редкость дропа", "Scale campaign rarity", "iir"],
@@ -222,7 +223,7 @@ const quickSearch = (() => {
     const labels = new Map();
     for (const dict of [I18N, AFF_I18N, CADIRO_I18N, QOL_CONV_I18N, DROP_FEED_I18N, ACCESS_I18N, CHAT_HUB_I18N,
       DEATH_RECAP_I18N, FAUSTUS_I18N, CON_T, CH_T, CORE_I18N, COSM_I18N, CRAFT_I18N, DC_I18N, EXC_UI_I18N,
-      LEAGUES_I18N, LEAGUES_HUB_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, V14_I18N, fastCampaignLabels]) {
+      LEAGUES_I18N, LEAGUES_HUB_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, V14_I18N, V14_PROG_I18N, fastCampaignLabels]) {
       for (const key of Object.keys(dict.ru)) {
         const pair = [dict.ru[key], dict.en[key]];
         if (pair.every(v => typeof v === 'string')) labels.set(tr(pair).trim(), pair);

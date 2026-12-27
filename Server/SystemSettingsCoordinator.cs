@@ -2,36 +2,77 @@ using GameServer.Core.World;
 
 namespace BalanceStudio;
 
+public sealed record ProgressionMetricDiagnostic(
+    string Key,
+    double Base,
+    double Actual,
+    bool Owned,
+    bool Mismatch,
+    bool ExternalConflict = false);
+
 /// <summary>
 /// Coordinates all Balance Studio mutations to <see cref="SystemSettings.Default"/> across multiple engines
 /// (e.g. "leagues" and "difficulty"/"campaign") so shared keys such as <c>monster_pack_density_multiplier</c>
 /// and <c>monster_pack_size_multiplier</c> compose multiplicatively instead of overwriting each other.
-/// Captures vanilla values lazily before first mutation and cleanly restores everything on clear or Dispose.
+/// Captures vanilla values lazily before first mutation, detects external Progression.* edits without
+/// overwriting foreign values, watches <see cref="GameData.Current"/> revisions on a 2s timer while layers
+/// are active, and cleanly restores everything on clear or Dispose.
 /// </summary>
 public sealed class SystemSettingsCoordinator : IDisposable
 {
     static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign", "loot", "gamba_valdo"];
+    const int DefaultRevisionPollMs = 2000;
 
     sealed record LayerContribution(
         Dictionary<string, double> Overrides,
         Dictionary<string, double> Multipliers);
 
     readonly Action<string> _log;
+    readonly Func<int> _revisionProvider;
+    readonly int _revisionPollMs;
     readonly object _lock = new();
     readonly Dictionary<string, (bool Existed, double Value)> _originals = new(StringComparer.OrdinalIgnoreCase);
     readonly Dictionary<string, LayerContribution> _layers = new(StringComparer.OrdinalIgnoreCase);
+    Timer? _revisionTimer;
+    int _observedGameDataRevision;
+
     bool _progressionCaptured;
     double _origProgressionXpMult = 1.0;
+    double _appliedProgressionXpMult = 1.0;
+    bool _progressionExternalConflict;
+
     bool _passivePtsCaptured;
     int _origPassivePointsPerLevel = 1;
+    int _appliedPassivePointsPerLevel = 1;
+    bool _passivePtsExternalConflict;
+
     bool _maxLevelCaptured;
     int _origMaxLevel = Progression.MaxLevelCeiling;
+    int _appliedMaxLevel = Progression.MaxLevelCeiling;
+    bool _maxLevelExternalConflict;
+
     bool _appliedAny;
     int _disposed;
 
     public SystemSettingsCoordinator(Action<string> log)
+        : this(log, null, DefaultRevisionPollMs)
+    {
+    }
+
+    internal SystemSettingsCoordinator(Action<string> log, Func<int>? revisionProvider, int revisionPollMs = DefaultRevisionPollMs)
     {
         _log = log;
+        _revisionProvider = revisionProvider ?? (static () => GameData.Current.Revision);
+        _revisionPollMs = Math.Clamp(revisionPollMs, 20, 60_000);
+        _observedGameDataRevision = SafeReadRevision();
+    }
+
+    internal bool HasActiveRevisionTimer => Volatile.Read(ref _revisionTimer) is not null;
+
+    int SafeReadRevision()
+    {
+        try { return _revisionProvider(); }
+        catch { return _observedGameDataRevision; }
     }
 
     /// <summary>
@@ -41,13 +82,31 @@ public sealed class SystemSettingsCoordinator : IDisposable
     public void SetLayer(
         string layerId,
         IReadOnlyDictionary<string, double>? overrides = null,
-        IReadOnlyDictionary<string, double>? multipliers = null)
+        IReadOnlyDictionary<string, double>? multipliers = null) =>
+        SetLayer(layerId, overrides, multipliers, reclaimProgression: false);
+
+    public void SetLayer(
+        string layerId,
+        IReadOnlyDictionary<string, double>? overrides,
+        IReadOnlyDictionary<string, double>? multipliers,
+        bool reclaimProgression)
     {
         if (string.IsNullOrWhiteSpace(layerId)) return;
 
         lock (_lock)
         {
             if (Volatile.Read(ref _disposed) != 0) return;
+
+            if (_layers.Count == 0)
+                _observedGameDataRevision = SafeReadRevision();
+            else
+                CheckGameDataRevisionLocked();
+
+            bool xpWasConflicted = _progressionExternalConflict;
+            bool ppWasConflicted = _passivePtsExternalConflict;
+            bool mlWasConflicted = _maxLevelExternalConflict;
+
+            DetectExternalProgressionEditsLocked();
 
             var ov = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
             if (overrides is not null)
@@ -69,12 +128,25 @@ public sealed class SystemSettingsCoordinator : IDisposable
                 }
             }
 
-            if (ov.Count == 0 && mult.Count == 0)
+            _layers.TryGetValue(layerId, out var prevLayer);
+            var nextLayer = ov.Count == 0 && mult.Count == 0 ? null : new LayerContribution(ov, mult);
+
+            // Allow a new explicit application to reclaim a previously conflicted Progression.* property
+            // when the caller explicitly requests reclaim or explicitly changes that key in this layer.
+            if (reclaimProgression || (xpWasConflicted && LayerKeyExplicitlyChanged(prevLayer, nextLayer, "experience_multiplier")))
+                _progressionExternalConflict = false;
+            if (reclaimProgression || (ppWasConflicted && LayerKeyExplicitlyChanged(prevLayer, nextLayer, "passive_points_per_level")))
+                _passivePtsExternalConflict = false;
+            if (reclaimProgression || (mlWasConflicted && LayerKeyExplicitlyChanged(prevLayer, nextLayer, "max_level")))
+                _maxLevelExternalConflict = false;
+
+            if (nextLayer is null)
                 _layers.Remove(layerId);
             else
-                _layers[layerId] = new LayerContribution(ov, mult);
+                _layers[layerId] = nextLayer;
 
             RecomputeLocked();
+            SyncRevisionTimerLocked();
         }
     }
 
@@ -84,8 +156,199 @@ public sealed class SystemSettingsCoordinator : IDisposable
         lock (_lock)
         {
             if (Volatile.Read(ref _disposed) != 0) return;
+            CheckGameDataRevisionLocked();
+            DetectExternalProgressionEditsLocked();
             if (_layers.Remove(layerId))
                 RecomputeLocked();
+            SyncRevisionTimerLocked();
+        }
+    }
+
+    /// <summary>
+    /// Explicitly re-claims and reapplies any active Progression.* layers after an external edit conflict.
+    /// </summary>
+    public void ReapplyProgression()
+    {
+        lock (_lock)
+        {
+            if (Volatile.Read(ref _disposed) != 0) return;
+            CheckGameDataRevisionLocked();
+            _progressionExternalConflict = false;
+            _passivePtsExternalConflict = false;
+            _maxLevelExternalConflict = false;
+            if (_layers.Count > 0)
+                RecomputeLocked();
+            SyncRevisionTimerLocked();
+        }
+    }
+
+    internal bool CheckGameDataRevisionNow()
+    {
+        lock (_lock)
+        {
+            if (Volatile.Read(ref _disposed) != 0) return false;
+            return CheckGameDataRevisionLocked();
+        }
+    }
+
+    /// <summary>
+    /// Returns live read-only diagnostics comparing server baseline/map values with actual
+    /// <see cref="Progression"/> setters and current Balance Studio ownership.
+    /// </summary>
+    public ProgressionMetricDiagnostic[] GetProgressionDiagnostics()
+    {
+        lock (_lock)
+        {
+            if (Volatile.Read(ref _disposed) == 0)
+            {
+                if (_layers.Count > 0)
+                    CheckGameDataRevisionLocked();
+                DetectExternalProgressionEditsLocked();
+            }
+
+            var values = SystemSettings.Default.Values;
+
+            double xpBase = ResolveBaseDoubleLocked(values, "experience_multiplier", 1.0, 0.0, 1000.0);
+            double xpExpected = ResolveMapDouble(values, "experience_multiplier", 1.0, 0.0, 1000.0);
+            double xpActual = Progression.ExperienceMultiplier;
+            bool xpMismatch = _progressionExternalConflict || Math.Abs(xpActual - xpExpected) > 1e-6;
+
+            int maxBase = ResolveBaseIntLocked(values, "max_level", Progression.MaxLevelCeiling, 1, Progression.MaxLevelCeiling);
+            int maxExpected = ResolveMapInt(values, "max_level", Progression.MaxLevelCeiling, 1, Progression.MaxLevelCeiling);
+            int maxActual = Progression.MaxLevel;
+            bool maxMismatch = _maxLevelExternalConflict || maxActual != maxExpected;
+
+            int ppBase = ResolveBaseIntLocked(values, "passive_points_per_level", 1, 1, 100);
+            int ppExpected = ResolveMapInt(values, "passive_points_per_level", 1, 1, 100);
+            int ppActual = Progression.PassivePointsPerLevel;
+            bool ppMismatch = _passivePtsExternalConflict || ppActual != ppExpected;
+
+            return
+            [
+                new("experience_multiplier", xpBase, xpActual, _progressionCaptured, xpMismatch, _progressionExternalConflict),
+                new("max_level", maxBase, maxActual, _maxLevelCaptured, maxMismatch, _maxLevelExternalConflict),
+                new("passive_points_per_level", ppBase, ppActual, _passivePtsCaptured, ppMismatch, _passivePtsExternalConflict),
+            ];
+        }
+    }
+
+    double ResolveBaseDoubleLocked(IReadOnlyDictionary<string, double> values, string key, double fallback, double min, double max)
+    {
+        if (_originals.TryGetValue(key, out var orig))
+            return orig.Existed && double.IsFinite(orig.Value) ? Math.Clamp(orig.Value, min, max) : fallback;
+        return ResolveMapDouble(values, key, fallback, min, max);
+    }
+
+    int ResolveBaseIntLocked(IReadOnlyDictionary<string, double> values, string key, int fallback, int min, int max)
+    {
+        if (_originals.TryGetValue(key, out var orig))
+            return orig.Existed && double.IsFinite(orig.Value)
+                ? Math.Clamp((int)Math.Round(orig.Value, MidpointRounding.AwayFromZero), min, max)
+                : fallback;
+        return ResolveMapInt(values, key, fallback, min, max);
+    }
+
+    static double ResolveMapDouble(IReadOnlyDictionary<string, double> values, string key, double fallback, double min, double max) =>
+        values.TryGetValue(key, out double v) && double.IsFinite(v) ? Math.Clamp(v, min, max) : fallback;
+
+    static int ResolveMapInt(IReadOnlyDictionary<string, double> values, string key, int fallback, int min, int max) =>
+        values.TryGetValue(key, out double v) && double.IsFinite(v)
+            ? Math.Clamp((int)Math.Round(v, MidpointRounding.AwayFromZero), min, max)
+            : fallback;
+
+    static bool LayerKeyExplicitlyChanged(LayerContribution? prev, LayerContribution? next, string key)
+    {
+        if (next is null) return false;
+        bool nextHasOv = next.Overrides.TryGetValue(key, out double nextOv);
+        bool nextHasMult = next.Multipliers.TryGetValue(key, out double nextMult);
+        if (!nextHasOv && !nextHasMult) return false;
+        if (prev is null) return true;
+        bool prevHasOv = prev.Overrides.TryGetValue(key, out double prevOv);
+        bool prevHasMult = prev.Multipliers.TryGetValue(key, out double prevMult);
+        return prevHasOv != nextHasOv
+            || prevHasMult != nextHasMult
+            || (nextHasOv && Math.Abs(nextOv - prevOv) > 1e-9)
+            || (nextHasMult && Math.Abs(nextMult - prevMult) > 1e-9);
+    }
+
+    void DetectExternalProgressionEditsLocked()
+    {
+        if (_progressionCaptured && Math.Abs(Progression.ExperienceMultiplier - _appliedProgressionXpMult) > 1e-9)
+        {
+            _progressionCaptured = false;
+            _progressionExternalConflict = true;
+            _log($"[system-settings] external edit detected on Progression.ExperienceMultiplier (expected {_appliedProgressionXpMult}, actual {Progression.ExperienceMultiplier}); releasing ownership");
+        }
+        if (_passivePtsCaptured && Progression.PassivePointsPerLevel != _appliedPassivePointsPerLevel)
+        {
+            _passivePtsCaptured = false;
+            _passivePtsExternalConflict = true;
+            _log($"[system-settings] external edit detected on Progression.PassivePointsPerLevel (expected {_appliedPassivePointsPerLevel}, actual {Progression.PassivePointsPerLevel}); releasing ownership");
+        }
+        if (_maxLevelCaptured && Progression.MaxLevel != _appliedMaxLevel)
+        {
+            _maxLevelCaptured = false;
+            _maxLevelExternalConflict = true;
+            _log($"[system-settings] external edit detected on Progression.MaxLevel (expected {_appliedMaxLevel}, actual {Progression.MaxLevel}); releasing ownership");
+        }
+    }
+
+    bool CheckGameDataRevisionLocked()
+    {
+        int rev = SafeReadRevision();
+        if (rev == _observedGameDataRevision) return false;
+        _observedGameDataRevision = rev;
+
+        // GameData.Reload overwrites SystemSettings and Progression.* before advancing Revision.
+        // Drop old captures WITHOUT calling RestoreAllLocked, re-capture fresh base values, and re-apply layers.
+        _appliedAny = false;
+        _originals.Clear();
+        _progressionCaptured = false;
+        _passivePtsCaptured = false;
+        _maxLevelCaptured = false;
+        _progressionExternalConflict = false;
+        _passivePtsExternalConflict = false;
+        _maxLevelExternalConflict = false;
+
+        if (_layers.Count > 0)
+            RecomputeLocked();
+
+        return true;
+    }
+
+    void SyncRevisionTimerLocked()
+    {
+        if (Volatile.Read(ref _disposed) != 0 || _layers.Count == 0)
+        {
+            var old = Interlocked.Exchange(ref _revisionTimer, null);
+            old?.Dispose();
+            return;
+        }
+        if (Volatile.Read(ref _revisionTimer) is null)
+        {
+            var timer = new Timer(OnRevisionTimerTick, null, _revisionPollMs, _revisionPollMs);
+            if (Interlocked.CompareExchange(ref _revisionTimer, timer, null) is not null)
+                timer.Dispose();
+        }
+    }
+
+    void OnRevisionTimerTick(object? _)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        if (!Monitor.TryEnter(_lock)) return;
+        try
+        {
+            if (Volatile.Read(ref _disposed) != 0 || _layers.Count == 0) return;
+            CheckGameDataRevisionLocked();
+            DetectExternalProgressionEditsLocked();
+        }
+        catch (Exception ex)
+        {
+            _log($"[system-settings] revision watch tick failed: {ex.Message}");
+        }
+        finally
+        {
+            Monitor.Exit(_lock);
         }
     }
 
@@ -95,6 +358,12 @@ public sealed class SystemSettingsCoordinator : IDisposable
         {
             if (_appliedAny)
                 RestoreAllLocked();
+            else
+            {
+                _progressionExternalConflict = false;
+                _passivePtsExternalConflict = false;
+                _maxLevelExternalConflict = false;
+            }
             return;
         }
 
@@ -108,17 +377,17 @@ public sealed class SystemSettingsCoordinator : IDisposable
         bool xpTouched = touched.Contains("experience_multiplier");
         bool passivePtsTouched = touched.Contains("passive_points_per_level");
         bool maxLevelTouched = touched.Contains("max_level");
-        if (xpTouched && !_progressionCaptured)
+        if (xpTouched && !_progressionCaptured && !_progressionExternalConflict)
         {
             _origProgressionXpMult = Progression.ExperienceMultiplier;
             _progressionCaptured = true;
         }
-        if (passivePtsTouched && !_passivePtsCaptured)
+        if (passivePtsTouched && !_passivePtsCaptured && !_passivePtsExternalConflict)
         {
             _origPassivePointsPerLevel = Progression.PassivePointsPerLevel;
             _passivePtsCaptured = true;
         }
-        if (maxLevelTouched && !_maxLevelCaptured)
+        if (maxLevelTouched && !_maxLevelCaptured && !_maxLevelExternalConflict)
         {
             _origMaxLevel = Progression.MaxLevel;
             _maxLevelCaptured = true;
@@ -174,6 +443,12 @@ public sealed class SystemSettingsCoordinator : IDisposable
             next["campaign_chest_density_multiplier"] = Math.Clamp(cd, 0.0, 100.0);
         if (touched.Contains("drop_campaign_map_chance_multiplier") && next.TryGetValue("drop_campaign_map_chance_multiplier", out double cm))
             next["drop_campaign_map_chance_multiplier"] = Math.Clamp(cm, 0.0, 100.0);
+        if (touched.Contains("drop_penalty_level_offset") && next.TryGetValue("drop_penalty_level_offset", out double dpo))
+            next["drop_penalty_level_offset"] = Math.Clamp(Math.Round(dpo, MidpointRounding.AwayFromZero), 0.0, 100.0);
+        if (touched.Contains("drop_penalty_per_level_pct") && next.TryGetValue("drop_penalty_per_level_pct", out double dpp))
+            next["drop_penalty_per_level_pct"] = Math.Clamp(dpp, 0.0, 100.0);
+        if (touched.Contains("drop_penalty_character_level_cap") && next.TryGetValue("drop_penalty_character_level_cap", out double dpc))
+            next["drop_penalty_character_level_cap"] = Math.Clamp(Math.Round(dpc, MidpointRounding.AwayFromZero), 1.0, 100.0);
         foreach (string key in touched)
         {
             if (key.StartsWith("drop_multiplier_", StringComparison.OrdinalIgnoreCase) && next.TryGetValue(key, out double dm))
@@ -193,24 +468,61 @@ public sealed class SystemSettingsCoordinator : IDisposable
         }
 
         SystemSettings.Default.Replace(next);
-        if (xpTouched) Progression.ExperienceMultiplier = SystemSettings.Default.ExperienceMultiplier;
-        else if (_progressionCaptured)
+
+        if (xpTouched)
         {
-            Progression.ExperienceMultiplier = _origProgressionXpMult;
-            _progressionCaptured = false;
+            if (_progressionCaptured && !_progressionExternalConflict)
+            {
+                Progression.ExperienceMultiplier = SystemSettings.Default.ExperienceMultiplier;
+                _appliedProgressionXpMult = Progression.ExperienceMultiplier;
+            }
         }
-        if (passivePtsTouched) Progression.PassivePointsPerLevel = SystemSettings.Default.PassivePointsPerLevel;
-        else if (_passivePtsCaptured)
+        else
         {
-            Progression.PassivePointsPerLevel = _origPassivePointsPerLevel;
-            _passivePtsCaptured = false;
+            if (_progressionCaptured)
+            {
+                Progression.ExperienceMultiplier = _origProgressionXpMult;
+                _progressionCaptured = false;
+            }
+            _progressionExternalConflict = false;
         }
-        if (maxLevelTouched) Progression.MaxLevel = SystemSettings.Default.MaxLevel;
-        else if (_maxLevelCaptured)
+
+        if (passivePtsTouched)
         {
-            Progression.MaxLevel = _origMaxLevel;
-            _maxLevelCaptured = false;
+            if (_passivePtsCaptured && !_passivePtsExternalConflict)
+            {
+                Progression.PassivePointsPerLevel = SystemSettings.Default.PassivePointsPerLevel;
+                _appliedPassivePointsPerLevel = Progression.PassivePointsPerLevel;
+            }
         }
+        else
+        {
+            if (_passivePtsCaptured)
+            {
+                Progression.PassivePointsPerLevel = _origPassivePointsPerLevel;
+                _passivePtsCaptured = false;
+            }
+            _passivePtsExternalConflict = false;
+        }
+
+        if (maxLevelTouched)
+        {
+            if (_maxLevelCaptured && !_maxLevelExternalConflict)
+            {
+                Progression.MaxLevel = SystemSettings.Default.MaxLevel;
+                _appliedMaxLevel = Progression.MaxLevel;
+            }
+        }
+        else
+        {
+            if (_maxLevelCaptured)
+            {
+                Progression.MaxLevel = _origMaxLevel;
+                _maxLevelCaptured = false;
+            }
+            _maxLevelExternalConflict = false;
+        }
+
         foreach (var key in _originals.Keys.Where(k => !touched.Contains(k)).ToArray()) _originals.Remove(key);
 
         _appliedAny = true;
@@ -243,11 +555,11 @@ public sealed class SystemSettingsCoordinator : IDisposable
                 else next.Remove(k);
             }
             SystemSettings.Default.Replace(next);
-            if (_progressionCaptured)
+            if (_progressionCaptured && !_progressionExternalConflict)
                 Progression.ExperienceMultiplier = _origProgressionXpMult;
-            if (_passivePtsCaptured)
+            if (_passivePtsCaptured && !_passivePtsExternalConflict)
                 Progression.PassivePointsPerLevel = _origPassivePointsPerLevel;
-            if (_maxLevelCaptured)
+            if (_maxLevelCaptured && !_maxLevelExternalConflict)
                 Progression.MaxLevel = _origMaxLevel;
         }
         catch (Exception ex)
@@ -261,14 +573,21 @@ public sealed class SystemSettingsCoordinator : IDisposable
             _progressionCaptured = false;
             _passivePtsCaptured = false;
             _maxLevelCaptured = false;
+            _progressionExternalConflict = false;
+            _passivePtsExternalConflict = false;
+            _maxLevelExternalConflict = false;
         }
     }
 
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        // Stop the timer outside _lock so Dispose can never deadlock against a running tick.
+        var timer = Interlocked.Exchange(ref _revisionTimer, null);
+        timer?.Dispose();
         lock (_lock)
         {
+            DetectExternalProgressionEditsLocked();
             _layers.Clear();
             RestoreAllLocked();
         }
