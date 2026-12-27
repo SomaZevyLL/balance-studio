@@ -134,24 +134,93 @@ const AFF_DEFAULTS = {
 };
 
 let afflictionState = null;
+let afflictionSaved = null;
+let afflictionDraft = null;
+let afflictionLoaded = false;
 const affRequest = latestRequest();
-const affFields = () => $('panelAffliction').querySelectorAll('.card input[name]');
+const affFields = () => $('panelAffliction')?.querySelectorAll?.('.card input[name]') || [];
 const affScale = name => ['twwtDropChance', 'charmDropRate'].includes(name) ? 100 : 1;
 
+function normalizeAfflictionConfig(raw) {
+  const out = {};
+  for (const [k, defVal] of Object.entries(AFF_DEFAULTS)) {
+    const v = raw && raw[k] !== undefined ? raw[k] : defVal;
+    out[k] = typeof defVal === 'boolean' ? !!v : (Number.isFinite(Number(v)) ? Number(v) : defVal);
+  }
+  return out;
+}
+
 function readAffliction() {
-  return Object.fromEntries([...affFields()].map(el => [el.name,
+  const fields = [...affFields()];
+  if (!fields.length && afflictionDraft) return { ...afflictionDraft };
+  return Object.fromEntries(fields.map(el => [el.name,
     el.type === 'checkbox' ? el.checked : el.valueAsNumber / affScale(el.name)]));
+}
+
+function applyAfflictionDraftToDom() {
+  if (!afflictionDraft) return;
+  for (const el of affFields()) {
+    const v = afflictionDraft[el.name] ?? AFF_DEFAULTS[el.name];
+    if (el.type === 'checkbox') {
+      el.checked = !!v;
+    } else {
+      const scaled = Number((Number(v) * affScale(el.name)).toPrecision(15));
+      el.value = scaled;
+      if (typeof HTMLInputElement === 'undefined' || !(el instanceof HTMLInputElement)) {
+        el.valueAsNumber = scaled;
+      }
+    }
+  }
+  updateAfflictionHighlights();
+}
+
+function syncAfflictionDraftFromDom() {
+  const fields = [...affFields()];
+  if (!fields.length) return;
+  if (!afflictionDraft) afflictionDraft = normalizeAfflictionConfig(afflictionState?.config);
+  for (const el of fields) {
+    if (el.type === 'checkbox') {
+      afflictionDraft[el.name] = !!el.checked;
+    } else {
+      const raw = Number.isFinite(el.valueAsNumber) ? el.valueAsNumber : Number(el.value);
+      if (Number.isFinite(raw)) afflictionDraft[el.name] = raw / affScale(el.name);
+    }
+  }
+}
+
+function afflictionDirtyCount() {
+  if (!afflictionLoaded || !afflictionSaved || !afflictionDraft) return 0;
+  return typeof bsSync !== 'undefined'
+    ? bsSync.countDiffs(afflictionSaved, afflictionDraft)
+    : (JSON.stringify(afflictionSaved) === JSON.stringify(afflictionDraft) ? 0 : 1);
+}
+
+function countAfflictionActive() {
+  if (!afflictionDraft || !afflictionDraft.enabled) return 0;
+  let n = 0;
+  for (const [k, defVal] of Object.entries(AFF_DEFAULTS)) {
+    const v = afflictionDraft[k];
+    if (typeof defVal === 'boolean') {
+      if (Boolean(v) !== Boolean(defVal)) n++;
+    } else if (Number.isFinite(Number(v)) && Math.abs(Number(v) - Number(defVal)) > 1e-9) {
+      n++;
+    }
+  }
+  return n;
 }
 
 function updateAfflictionHighlights() {
   const rooms = ['Primalist', 'Warden', 'Warlock'];
   const names = lang === 'ru' ? ['Охотница', 'Хранитель', 'Нарушитель Клятв'] : rooms;
-  const weights = rooms.map(key => $('aff-enable' + key).checked
-    ? Math.min(1000, Math.max(0, $('aff-roomWeight' + key).valueAsNumber || 0)) : 0);
+  const weights = rooms.map(key => $('aff-enable' + key)?.checked
+    ? Math.min(1000, Math.max(0, $('aff-roomWeight' + key)?.valueAsNumber || 0)) : 0);
   const total = weights.reduce((sum, w) => sum + w, 0);
   const percent = new Intl.NumberFormat(lang, { style: 'percent', maximumFractionDigits: 1 });
-  $('affRoomShares').textContent = weights.map((w, i) =>
-    names[i] + ' ' + percent.format(total ? w / total : 0)).join(' · ');
+  const sharesEl = $('affRoomShares');
+  if (sharesEl) {
+    sharesEl.textContent = weights.map((w, i) =>
+      names[i] + ' ' + percent.format(total ? w / total : 0)).join(' · ');
+  }
   for (const el of affFields()) {
     const def = AFF_DEFAULTS[el.name];
     let mod = false;
@@ -167,51 +236,93 @@ function updateAfflictionHighlights() {
 
 function applyLangAffliction() {
   const t = AFF_I18N[lang];
-  $('panelAffliction').querySelectorAll('[data-aff]').forEach(el => el.textContent = t[el.dataset.aff]);
+  $('panelAffliction')?.querySelectorAll?.('[data-aff]')?.forEach(el => el.textContent = t[el.dataset.aff]);
   const conflict = !!afflictionState?.originalActive;
-  $('affConflict').classList.toggle('hidden', !conflict);
-  $('affStatus').textContent = !afflictionState ? '…' : conflict ? 'afflictionrelics' : afflictionState.config.enabled ? t.on : t.off;
+  $('affConflict')?.classList?.toggle('hidden', !conflict);
+  const statusEl = $('affStatus');
+  if (statusEl) {
+    statusEl.textContent = !afflictionState ? '…' : conflict ? 'afflictionrelics' : afflictionState.config.enabled ? t.on : t.off;
+  }
   if (afflictionState?.config) updateAfflictionHighlights();
 }
 
-async function loadAffliction(replace = false, action = 'config') {
+async function loadAffliction(replace = false, action = 'config', opts = null) {
   const root = $('panelAffliction'), post = action !== 'config';
-  if (root.inert || (post && !afflictionState)) return;
-  if (action === 'save' && !validNumbers(root.querySelectorAll('input[type=number]'))) return;
-  if (action === 'reset' && !(await bsConfirm(AFF_I18N[lang].confirm))) return;
+  if (root?.inert || (post && !afflictionState)) return false;
+  if (action === 'save' && root && typeof validNumbers === 'function' && !validNumbers(root.querySelectorAll('input[type=number]'))) return false;
+  if (action === 'reset' && !(await bsConfirm(AFF_I18N[lang].confirm))) return false;
   const current = affRequest.begin();
-  root.inert = post;
+  if (root) root.inert = post;
   try {
+    const payload = [...affFields()].length ? readAffliction() : { ...(afflictionDraft || AFF_DEFAULTS) };
+    const headers = { 'Content-Type': 'application/json' };
+    if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
     const res = await apiRequest('/api/affliction/' + action, post ? {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(readAffliction())
+      method: 'POST', headers, body: JSON.stringify(payload)
     } : { cache: 'no-store' }, current);
-    if (!current() || !res.ok) return;
+    if (!current() || !res.ok) return false;
+    const wasDirty = afflictionDirtyCount() > 0 || (typeof studioNav !== 'undefined' && studioNav.dirty('affliction'));
     afflictionState = res.data;
-    if (replace || !studioNav.dirty('affliction')) {
-      for (const el of affFields()) {
-        const v = res.data.config[el.name] ?? AFF_DEFAULTS[el.name];
-        if (el.type === 'checkbox') el.checked = v;
-        else el.value = Number((v * affScale(el.name)).toPrecision(15));
-      }
-      studioNav.baseline('affliction');
+    afflictionLoaded = true;
+    const norm = normalizeAfflictionConfig(res.data.config);
+    if (replace || !wasDirty) {
+      afflictionSaved = { ...norm };
+      afflictionDraft = { ...norm };
+      applyAfflictionDraftToDom();
+      if (typeof studioNav !== 'undefined') studioNav.baseline('affliction');
+      if (typeof bsSync !== 'undefined') bsSync.notify('affliction', post ? 'saved' : 'loaded', 'affliction');
+    } else if (!afflictionSaved) {
+      afflictionSaved = { ...norm };
     }
-    $('affSave').disabled = $('affReset').disabled = false;
+    if ($('affSave')) $('affSave').disabled = false;
+    if ($('affReset')) $('affReset').disabled = false;
     applyLangAffliction();
-    if (post) toast(AFF_I18N[lang].saved);
-  } finally { if (post) root.inert = false; }
+    if (post && !opts?.silentToast && typeof toast === 'function') toast(AFF_I18N[lang].saved);
+    return true;
+  } finally { if (post && root) root.inert = false; }
+}
+
+async function discardAffliction() {
+  if (!afflictionSaved) return loadAffliction(true, 'config');
+  afflictionDraft = { ...afflictionSaved };
+  applyAfflictionDraftToDom();
+  if (typeof studioNav !== 'undefined') studioNav.baseline('affliction');
+  if (typeof bsSync !== 'undefined') bsSync.notify('affliction', 'discarded', 'affliction');
+  return true;
 }
 
 function wireAfflictionEvents() {
   window.addEventListener('focus', () => {
     if (studioNav.currentView() === 'affliction') loadAffliction();
   });
-  $('panelAffliction').addEventListener('input', updateAfflictionHighlights);
-  $('panelAffliction').addEventListener('change', updateAfflictionHighlights);
+  const onAffInput = () => {
+    syncAfflictionDraftFromDom();
+    updateAfflictionHighlights();
+    if (typeof bsSync !== 'undefined') bsSync.notify('affliction', 'draft', 'affliction');
+  };
+  $('panelAffliction').addEventListener('input', onAffInput);
+  $('panelAffliction').addEventListener('change', onAffInput);
   $('affRefresh').onclick = () => loadAffliction();
   $('affSave').onclick = () => loadAffliction(true, 'save');
   $('affReset').onclick = () => loadAffliction(true, 'reset');
   studioNav.register('affliction', {
     save: () => loadAffliction(true, 'save'),
-    discard: () => loadAffliction(true)
+    discard: discardAffliction
+  });
+}
+
+if (typeof bsSync !== 'undefined') {
+  bsSync.register('affliction', {
+    view: 'affliction',
+    ensureLoaded: () => loadAffliction(false, 'config', { silentToast: true }),
+    isLoaded: () => !!afflictionLoaded && !!afflictionDraft,
+    getDraft: () => afflictionDraft,
+    getSaved: () => afflictionSaved,
+    applyExternal: () => { applyAfflictionDraftToDom(); },
+    save: opts => loadAffliction(true, 'save', opts),
+    discard: opts => discardAffliction(opts),
+    dirtyCount: () => afflictionDirtyCount(),
+    isDirty: () => afflictionDirtyCount() > 0,
+    countActive: () => countAfflictionActive()
   });
 }

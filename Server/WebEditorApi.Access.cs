@@ -457,11 +457,12 @@ public sealed partial class WebEditorServer
 
         // 3. Uniques (only modified, excluding unique idols which also show in Idols, or keep all uniques here)
         var uniqueIdolKeys = new HashSet<string>(_idolCatalog.UniqueIdols.Select(u => u.Key), StringComparer.OrdinalIgnoreCase);
+        var resolvedUniques = _uniqueCatalog.ResolveOverrideMap(snap.UniquesByKey);
         var uniquesOut = new List<object>();
         var uniqueIdolsOut = new List<object>();
         foreach (var u in _uniqueCatalog.All)
         {
-            if (!snap.UniquesByKey.TryGetValue(u.Key, out var ov) || ov.IsEmpty)
+            if (!resolvedUniques.TryGetValue(u.Key, out var ov) || ov.IsEmpty)
                 continue;
             var card = BuildPortalUniqueCard(u, ov, compact);
             if (uniqueIdolKeys.Contains(u.Key))

@@ -27,28 +27,77 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
         if (_store.IsValueCreated) Pity.Dispose();
     }
 
+    internal static string NormalizeBossId(string varietyId)
+    {
+        string id = varietyId;
+        if (id == KingInMists.Boss3) id = id[..^1];
+        if (id.StartsWith("Metadata/Monsters/AtlasMemory/", StringComparison.Ordinal))
+            id = id.Replace("GAUNTLET_", "").Replace("GAUNTLET", "");
+        return id;
+    }
+
+    /// <summary>
+    /// Mirrors <c>KillRewards.IsUberBossDrop</c>: pinnacle arenas with WorldAreas level 84 require
+    /// a matching <c>MapDevice.Run</c> with <c>Area.Level &gt;= 85</c>; other bosses use area level &gt;= 85 or <c>MapAtziri2</c>.
+    /// </summary>
+    internal static bool IsUberBossKill(BossEntry boss, MapDevice.Run? run, string areaId, int areaLevel)
+    {
+        if (boss.ShortId is "MavenBrainBoss" or "CleansingBoss" or "ConsumeBoss" or "TheElderUber")
+            return run is { Area.Level: >= 85 } && run.Area.Id == areaId && boss.AreaId == areaId;
+        return areaLevel >= 85 || areaId == "MapAtziri2";
+    }
+
+    /// <summary>
+    /// Resolves the active <see cref="BossTableRule"/> for a boss kill: uses the dedicated Uber rule when the boss
+    /// supports Uber and the kill is Uber, and explicitly falls back to the Normal boss rule if no Uber rule is configured.
+    /// </summary>
+    internal static bool TryResolveRule(
+        IReadOnlyDictionary<string, BossTableRule> rules,
+        BossEntry boss,
+        bool isUber,
+        out BossTableRule rule,
+        out bool effectiveUber,
+        out bool ruleUber)
+    {
+        effectiveUber = boss.SupportsUber && isUber;
+        if (effectiveUber && rules.TryGetValue(BossTableRule.Key(boss.BossKey, true), out var uberRule))
+        {
+            rule = uberRule;
+            ruleUber = true;
+            return true;
+        }
+        if (rules.TryGetValue(BossTableRule.Key(boss.BossKey, false), out var normalRule))
+        {
+            rule = normalRule;
+            ruleUber = false;
+            return true;
+        }
+        rule = null!;
+        ruleUber = false;
+        return false;
+    }
+
     internal void OnDrops(DropRoll roll)
     {
         var rules = state.Current.Loot.BossTables;
         if (rules.Count == 0 || _disposed != 0 || roll.Monster.Rarity != MonsterRarity.Unique) return;
-        string id = roll.Monster.VarietyId;
-        if (id == KingInMists.Boss3) id = id[..^1];
-        if (id.StartsWith("Metadata/Monsters/AtlasMemory/", StringComparison.Ordinal))
-            id = id.Replace("GAUNTLET_", "").Replace("GAUNTLET", "");
+        string id = NormalizeBossId(roll.Monster.VarietyId);
         if (!BossLootCatalogBridge.Current.Bosses.TryGetValue(id, out var boss)) return;
         var player = roll.Player;
         var run = Game.MapRunOf(player);
         string area = player.Layout.Id;
-        int level = LabyrinthDay.AreaLevel(area, player.Seed) is > 0 and var lab ? lab : roll.Monster.Level;
-        bool uber = boss.ShortId is "MavenBrainBoss" or "CleansingBoss" or "ConsumeBoss" or "TheElderUber"
-            ? run is { Area.Level: >= 85 } && run.Area.Id == area && boss.AreaId == area
-            : level >= 85 || area == "MapAtziri2";
-        if (!rules.TryGetValue(BossTableRule.Key(id, uber), out var rule)) return;
+        int areaLevel = LabyrinthDay.AreaLevel(area, player.Seed) is > 0 and var lab
+            ? lab
+            : run is { Area.Level: > 0 } && run.Area.Id == area
+                ? run.Area.Level
+                : roll.Monster.Level;
+        bool isUber = IsUberBossKill(boss, run, area, areaLevel);
+        if (!TryResolveRule(rules, boss, isUber, out var rule, out bool effectiveUber, out bool ruleUber)) return;
         SpawnedMonster? monster = null;
         player.Area?.Monsters.TryGetValue(roll.Monster.ObjectId, out monster);
         bool feared = area == "MavenHub" && MapBossFights.Current.InvitationOf(run?.ItemRow ?? 0)?.Id == "Void5"
             && (id == MapBossFights.WalkingSirus || boss.ShortId.StartsWith("BenevolenceBoss", StringComparison.Ordinal));
-        Attach(roll, boss, uber, rule, monster, feared);
+        Attach(roll, boss, effectiveUber, rule, monster, feared, ruleUber);
     }
 
     // These methods belong to the loaded server version. Storage row types aren't script references.
@@ -56,9 +105,10 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
     static readonly MethodInfo? Escort = typeof(Game).Assembly.GetType("ElderFight")?.GetMethod("ShaperSurvived",
         BindingFlags.Static | BindingFlags.NonPublic);
 
-    internal void Attach(DropRoll roll, BossEntry boss, bool uber, BossTableRule rule, SpawnedMonster? monster, bool feared)
+    internal void Attach(DropRoll roll, BossEntry boss, bool uber, BossTableRule rule, SpawnedMonster? monster, bool feared, bool? poolUber = null)
     {
-        var pools = boss.Pools(uber);
+        bool useRuleUber = poolUber ?? uber;
+        var pools = boss.Pools(useRuleUber);
         var player = roll.Player;
         var cats = ExcitingCatalogs.For(player);
         var rng = Game.AreaRng(player);
@@ -214,7 +264,7 @@ internal sealed class BossLootEngine(BalanceStudioState state, Action<string> lo
             lock (seen) if (!seen.Add(roll.Monster.ObjectId)) return;
             party = player.Instance.PlayersSnapshot.Append(player).Where(p => !string.IsNullOrWhiteSpace(p.Character?.Account))
                 .Select(p => new BossPityKey(p.Character!.Account!.Trim().ToLowerInvariant(), p.Character.League ?? "",
-                    boss.BossKey, uber, target.ItemId)).Distinct().ToArray();
+                    boss.BossKey, useRuleUber, target.ItemId)).Distinct().ToArray();
             if (party.Length == 0) return;
             placed = drops;
             if (drops.Any(d => Id(d) == target.ItemId)) return;

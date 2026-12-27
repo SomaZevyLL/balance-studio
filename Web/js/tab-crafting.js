@@ -2,6 +2,7 @@
 var craftingLoaded = false;
 (() => {
 let craftingState = null; // { config, summary, targetCategories, vaalOverridesEnriched, vaalInjectedEnriched, synthOverridesEnriched, synthInjectedEnriched }
+let craftingSaved = null; // normalized last saved config snapshot
 let craftingDraft = null; // working copy of config
 let craftModMeta = {}; // modId -> { description, defaultDescription, level, domain, generationType, sourceKind, verifyInCombat, stats }
 let craftSynthPage = 1;
@@ -525,7 +526,7 @@ function wireCraftingEvents() {
     btn.onclick = () => switchCraftingSub(btn.dataset.csub);
   });
 
-  $('btnSaveCraft').onclick = saveCrafting;
+  $('btnSaveCraft').onclick = () => saveCrafting();
   $('btnResetCraft').onclick = resetCrafting;
   $('btnVaalOpenInjector').onclick = () => openCraftModModal('vaal', 'inject', 'charm');
   $('btnVaalOpenNative').onclick = () => openCraftModModal('vaal', 'override', 'vaal');
@@ -533,11 +534,26 @@ function wireCraftingEvents() {
   $('btnSynthOpenInjector').onclick = () => openCraftModModal('synthesis', 'inject', 'all');
   $('btnPoolsOpenEditor').onclick = () => openCraftModModal('pools', 'pool_rule', 'influence');
 
+  const onCraftDomChange = e => {
+    const t = e.target;
+    if (!t || !craftingLoaded || !craftingDraft) return;
+    const id = t.id || '';
+    if (/^(?:cSim|cMod|cSynthSearch|cSynthTag|cPoolsSearch|cPoolsTag|cBenchSearch)/.test(id)) return;
+    syncCraftingDraftFromDom();
+    if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
+  };
+  if ($('panelCrafting')) {
+    $('panelCrafting').addEventListener('input', onCraftDomChange);
+    $('panelCrafting').addEventListener('change', onCraftDomChange);
+  }
+
   $('btnPoolsPresetInf2').onclick = () => {
     $('cPoolsEnabled').checked = true;
     $('cPoolsInfMult').value = 2;
     syncCraftingDisabledStates();
+    syncCraftingDraftFromDom();
     studioNav.refresh('crafting');
+    if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
     toast(CRAFT_T().toastPresetApplied);
   };
   $('btnPoolsPresetT12').onclick = () => {
@@ -545,7 +561,9 @@ function wireCraftingEvents() {
     $('cPoolsHighMult').value = 1.5;
     $('cPoolsHighLvl').value = 72;
     syncCraftingDisabledStates();
+    syncCraftingDraftFromDom();
     studioNav.refresh('crafting');
+    if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
     toast(CRAFT_T().toastPresetApplied);
   };
 
@@ -599,7 +617,9 @@ function wireCraftingEvents() {
     gemGuarIds.forEach(id => { const el = $(id); if (el) el.checked = on; });
     syncCraftingDisabledStates();
     updateCraftNormBadges();
+    syncCraftingDraftFromDom();
     studioNav.refresh('crafting');
+    if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
   };
   if ($('btnVGmPreset2123')) $('btnVGmPreset2123').onclick = () => setGemGuarantees(true);
   if ($('btnVGmPresetWeights')) $('btnVGmPresetWeights').onclick = () => setGemGuarantees(false);
@@ -660,21 +680,177 @@ function wireCraftingEvents() {
   $('btnCraftModConfirm').onclick = confirmCraftModModal;
 }
 
+function syncCraftingDraftFromDom() {
+  if (!craftingDraft || !$('panelCrafting')) return;
+  const setNum = (obj, prop, id) => {
+    const el = $(id);
+    if (!el) return;
+    const v = Number.isFinite(el.valueAsNumber) ? el.valueAsNumber : Number(el.value);
+    if (Number.isFinite(v)) obj[prop] = v;
+  };
+  const setChk = (obj, prop, id) => {
+    const el = $(id);
+    if (el) obj[prop] = !!el.checked;
+  };
+  const v = craftingDraft.vaal;
+  if (v) {
+    setChk(v, 'enabled', 'cVaalEnabled');
+    setChk(v, 'applyToCorruptedDrops', 'cVaalDrops');
+    if (v.equipment) {
+      setNum(v.equipment, 'noChange', 'cVEqNone');
+      setNum(v.equipment, 'whiteSockets', 'cVEqWhite');
+      setNum(v.equipment, 'implicit', 'cVEqImp');
+      setNum(v.equipment, 'brickRare', 'cVEqBrick');
+    }
+    if (v.jewels) {
+      setNum(v.jewels, 'noChange', 'cVJwNone');
+      setNum(v.jewels, 'implicit', 'cVJwImp');
+      setNum(v.jewels, 'brickRare', 'cVJwBrick');
+      setNum(v.jewels, 'vaalUnique', 'cVJwUniq');
+    }
+    if (v.gems) {
+      setNum(v.gems, 'noChange', 'cVGmNone');
+      setNum(v.gems, 'levelChange', 'cVGmLvl');
+      setNum(v.gems, 'qualityChange', 'cVGmQual');
+      setNum(v.gems, 'vaalGem', 'cVGmVaal');
+      setNum(v.gems, 'levelUpChancePct', 'cVGmLvlUp');
+      setNum(v.gems, 'qualityUpChancePct', 'cVGmQualUp');
+      setChk(v.gems, 'guaranteeLevelPlusOne', 'cVGmGuarLvl');
+      setChk(v.gems, 'guaranteeQuality23', 'cVGmGuarQual');
+      setChk(v.gems, 'guaranteeVaalGem', 'cVGmGuarVaal');
+    }
+    if (v.doubleCorrupt) {
+      setNum(v.doubleCorrupt, 'twoImplicits', 'cVDcTwo');
+      setNum(v.doubleCorrupt, 'allWhiteSockets', 'cVDcWhite');
+      setNum(v.doubleCorrupt, 'influencedRare', 'cVDcRare');
+      setNum(v.doubleCorrupt, 'destroy', 'cVDcDestroy');
+    }
+  }
+  const s = craftingDraft.synthesis;
+  if (s) {
+    setChk(s, 'enabled', 'cSynthEnabled');
+    setNum(s, 'minAreaLevel', 'cSynthMinAreaLvl');
+    setChk(s, 'allowOnUniques', 'cSynthAllowUniques');
+    setNum(s, 'uniqueChancePct', 'cSynthUniqueChancePct');
+    setChk(s, 'keepRegularAffixes', 'cSynthKeepAffixes');
+    setChk(s, 'allowSynthRerollCommand', 'cSynthAllowReroll');
+    if ($('cSynthRerollCur')) s.rerollCurrencyId = $('cSynthRerollCur').value;
+    setNum(s, 'rerollCurrencyCost', 'cSynthRerollCost');
+    if (s.sources) {
+      setNum(s.sources, 'normalMobPct', 'cSSrcNormal');
+      setNum(s.sources, 'magicMobPct', 'cSSrcMagic');
+      setNum(s.sources, 'rareMobPct', 'cSSrcRare');
+      setNum(s.sources, 'uniqueMobPct', 'cSSrcUnique');
+      setNum(s.sources, 'mapBossPct', 'cSSrcMapBoss');
+      setNum(s.sources, 'synthesisBossPct', 'cSSrcSynthBoss');
+      setNum(s.sources, 'chestPct', 'cSSrcChest');
+      setNum(s.sources, 'strongboxPct', 'cSSrcStrongbox');
+    }
+    setNum(s, 'weight1Implicit', 'cSCnt1');
+    setNum(s, 'weight2Implicits', 'cSCnt2');
+    setNum(s, 'weight3Implicits', 'cSCnt3');
+  }
+  const p = craftingDraft.pools;
+  if (p) {
+    setChk(p, 'enabled', 'cPoolsEnabled');
+    setNum(p, 'influenceWeightMultiplier', 'cPoolsInfMult');
+    setNum(p, 'delveWeightMultiplier', 'cPoolsDelveMult');
+    setNum(p, 'highTierWeightMultiplier', 'cPoolsHighMult');
+    setNum(p, 'highTierMinLevel', 'cPoolsHighLvl');
+  }
+  const b = craftingDraft.bench;
+  if (b) {
+    setChk(b, 'enabled', 'cBenchEnabled');
+    setChk(b, 'unlockAllRecipes', 'cBenchUnlockAll');
+    setNum(b, 'rollMultiplier', 'cBenchRollMult');
+  }
+  const ch = craftingDraft.classicHarvest;
+  if (ch) {
+    setChk(ch, 'enabled', 'cHarvestEnabled');
+    setChk(ch, 'enableAugment', 'cHarvestAugment');
+    setChk(ch, 'enableRemove', 'cHarvestRemove');
+    setChk(ch, 'enableRemoveAdd', 'cHarvestRemoveAdd');
+    setChk(ch, 'enableKeepPrefixesSuffixes', 'cHarvestKeepPreSuf');
+    setChk(ch, 'allowInfluencedItems', 'cHarvestAllowInfluenced');
+    setNum(ch, 'costMultiplier', 'cHarvestCostMult');
+    setChk(ch, 'respectMetamods', 'cHarvestRespectMetamods');
+  }
+}
+
+function craftingDirtyCount() {
+  if (!craftingLoaded || !craftingSaved || !craftingDraft) return 0;
+  const curr = ($('panelCrafting') && readCraftingFormIntoDraft(false)) || craftingDraft;
+  return typeof bsSync !== 'undefined'
+    ? bsSync.countDiffs(craftingSaved, curr)
+    : (JSON.stringify(craftingSaved) === JSON.stringify(curr) ? 0 : 1);
+}
+
+function countCraftingActive(filterKey) {
+  if (!craftingDraft) return 0;
+  if (filterKey === 'harvest') {
+    const ch = craftingDraft.classicHarvest;
+    if (!ch || !ch.enabled) return 0;
+    let n = 1;
+    if (ch.enableAugment === false) n++;
+    if (ch.enableRemove === false) n++;
+    if (ch.enableRemoveAdd === false) n++;
+    if (ch.enableKeepPrefixesSuffixes === false) n++;
+    if (ch.allowInfluencedItems) n++;
+    if (ch.respectMetamods === false) n++;
+    if (Math.abs((ch.costMultiplier ?? 1) - 1) > 1e-6) n++;
+    return n;
+  }
+  if (filterKey === 'synthesis') {
+    const s = craftingDraft.synthesis;
+    if (!s || !s.enabled) return 0;
+    let n = 1 + (s.injectedMods?.length || 0) + (s.poolOverrides?.length || 0);
+    if ((s.minAreaLevel ?? 68) !== 68) n++;
+    if (s.allowOnUniques) n++;
+    if (s.keepRegularAffixes === false) n++;
+    if (s.allowSynthRerollCommand === false) n++;
+    return n;
+  }
+  if (filterKey === 'delve') {
+    const p = craftingDraft.pools;
+    return (p?.enabled && Math.abs((p.delveWeightMultiplier ?? 1) - 1) > 1e-6) ? 1 : 0;
+  }
+  let n = 0;
+  if (craftingDraft.vaal?.enabled) n++;
+  if (craftingDraft.synthesis?.enabled) n++;
+  if (craftingDraft.pools?.enabled) n++;
+  if (craftingDraft.bench?.enabled) n++;
+  if (craftingDraft.classicHarvest?.enabled) n++;
+  return n;
+}
+
+function commitCraftingBaseline() {
+  const snap = ($('panelCrafting') && readCraftingFormIntoDraft(false)) || craftingDraft;
+  craftingSaved = JSON.parse(JSON.stringify(snap));
+  craftingDraft = JSON.parse(JSON.stringify(snap));
+  if (typeof studioNav !== 'undefined') {
+    studioNav.baseline('crafting', () => ($('panelCrafting') ? readCraftingFormIntoDraft(false) : craftingDraft) || craftingDraft);
+  }
+}
+
 async function loadCrafting() {
   const res = await apiRequest('/api/crafting/state');
-  if (!res.ok) return;
+  if (!res.ok) return false;
   craftingState = res.data;
   craftingLoaded = true;
   craftingDraft = JSON.parse(JSON.stringify(craftingState.config));
   indexCraftMetaFromState(craftingState);
   populateCraftingCategorySelects();
-  fillCraftingFormFromDraft();
-  renderCraftingPools();
-  updateCraftNormBadges();
-  studioNav.baseline('crafting', () => readCraftingFormIntoDraft(false));
+  if ($('panelCrafting')) {
+    fillCraftingFormFromDraft();
+    renderCraftingPools();
+    updateCraftNormBadges();
+  }
+  commitCraftingBaseline();
   if (craftingActiveSub === 'synthesis') loadSynthNativeList();
   else if (craftingActiveSub === 'pools') { renderPoolsSourcePills(); loadPoolsBrowseList(); }
   else if (craftingActiveSub === 'bench') loadBenchNativeList();
+  if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'loaded', 'crafting');
+  return true;
 }
 
 function indexCraftMetaFromState(st) {
@@ -1056,34 +1232,44 @@ function updateCraftNormBadges() {
 }
 
 async function discardCrafting() {
-  if (!craftingState) return;
-  craftingDraft = JSON.parse(JSON.stringify(craftingState.config));
-  fillCraftingFormFromDraft();
-  renderCraftingPools();
-  updateCraftNormBadges();
-  studioNav.baseline('crafting', () => readCraftingFormIntoDraft(false));
+  if (!craftingState && !craftingSaved) return false;
+  craftingDraft = JSON.parse(JSON.stringify(craftingSaved || craftingState.config));
+  if ($('panelCrafting')) {
+    fillCraftingFormFromDraft();
+    renderCraftingPools();
+    updateCraftNormBadges();
+  }
+  commitCraftingBaseline();
   if (craftingActiveSub === 'synthesis') loadSynthNativeList();
   else if (craftingActiveSub === 'pools') { renderPoolsSourcePills(); loadPoolsBrowseList(); }
   else if (craftingActiveSub === 'bench') loadBenchNativeList();
+  if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'discarded', 'crafting');
+  return true;
 }
 
-async function saveCrafting() {
-  const payload = readCraftingFormIntoDraft();
-  if (!payload) return;
+async function saveCrafting(opts = null) {
+  const payload = $('panelCrafting') ? readCraftingFormIntoDraft(true) : craftingDraft;
+  if (!payload) return false;
+  const headers = { 'Content-Type': 'application/json' };
+  if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
   const res = await apiRequest('/api/crafting/save', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(payload)
   });
-  if (!res.ok) return;
+  if (!res.ok) return false;
   craftingState = res.data;
   craftingDraft = JSON.parse(JSON.stringify(craftingState.config));
   indexCraftMetaFromState(craftingState);
-  fillCraftingFormFromDraft();
-  renderCraftingPools();
-  updateCraftNormBadges();
-  studioNav.baseline('crafting', () => readCraftingFormIntoDraft(false));
-  toast(CRAFT_T().toastSaved);
+  if ($('panelCrafting')) {
+    fillCraftingFormFromDraft();
+    renderCraftingPools();
+    updateCraftNormBadges();
+  }
+  commitCraftingBaseline();
+  if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'saved', 'crafting');
+  if (!opts?.silentToast && typeof toast === 'function') toast(CRAFT_T().toastSaved);
+  return true;
 }
 
 async function resetCrafting() {
@@ -1093,10 +1279,13 @@ async function resetCrafting() {
   craftingState = res.data;
   craftingDraft = JSON.parse(JSON.stringify(craftingState.config));
   indexCraftMetaFromState(craftingState);
-  fillCraftingFormFromDraft();
-  renderCraftingPools();
-  updateCraftNormBadges();
-  studioNav.baseline('crafting', () => readCraftingFormIntoDraft(false));
+  if ($('panelCrafting')) {
+    fillCraftingFormFromDraft();
+    renderCraftingPools();
+    updateCraftNormBadges();
+  }
+  commitCraftingBaseline();
+  if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'saved', 'crafting');
   toast(CRAFT_T().toastReset);
 }
 
@@ -1151,6 +1340,7 @@ function renderPoolRulesList() {
     btn.onclick = () => {
       craftingDraft.pools.rules.splice(parseInt(btn.dataset.pruleDel, 10), 1);
       renderCraftingPools();
+      if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
     };
   });
 }
@@ -1343,6 +1533,7 @@ function renderInjectedList(target, containerId, list) {
       const arr = tgt === 'vaal' ? craftingDraft.vaal.injectedMods : craftingDraft.synthesis.injectedMods;
       arr.splice(parseInt(i, 10), 1);
       renderCraftingPools();
+      if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
     };
   });
 }
@@ -1395,6 +1586,7 @@ function renderOverridesList(target, containerId, list) {
       const arr = tgt === 'vaal' ? craftingDraft.vaal.poolOverrides : tgt === 'bench' ? craftingDraft.bench.modOverrides : craftingDraft.synthesis.poolOverrides;
       arr.splice(parseInt(i, 10), 1);
       renderCraftingPools();
+      if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
     };
   });
 }
@@ -1427,6 +1619,7 @@ async function quickAddAfflictionCharms() {
   syncCraftingDisabledStates();
   renderCraftingPools();
   studioNav.refresh('crafting');
+  if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
   toast(CRAFT_T().toastQuickAdded(added));
 }
 
@@ -1697,6 +1890,7 @@ function confirmCraftModModal() {
   if (craftModalContext.target === 'bench') loadBenchNativeList();
   closeCraftModModal();
   studioNav.refresh('crafting');
+  if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
 }
 
 // ---- Dry-Run Simulator ----
@@ -1798,5 +1992,26 @@ window.loadCrafting = loadCrafting;
 window.applyLangCrafting = applyLangCrafting;
 window.wireCraftingEvents = wireCraftingEvents;
 window.switchCraftingSub = switchCraftingSub;
-studioNav.register('crafting', { save: saveCrafting, discard: discardCrafting });
+if (typeof studioNav !== 'undefined') studioNav.register('crafting', { save: saveCrafting, discard: discardCrafting });
+if (typeof bsSync !== 'undefined') {
+  bsSync.register('crafting', {
+    view: 'crafting',
+    ensureLoaded: () => (craftingLoaded && craftingDraft) ? Promise.resolve(true) : loadCrafting(),
+    isLoaded: () => !!craftingLoaded && !!craftingDraft,
+    getDraft: () => craftingDraft,
+    getSaved: () => craftingSaved,
+    applyExternal: () => {
+      if ($('panelCrafting')) {
+        fillCraftingFormFromDraft();
+        renderCraftingPools();
+        updateCraftNormBadges();
+      }
+    },
+    save: opts => saveCrafting(opts),
+    discard: opts => discardCrafting(opts),
+    dirtyCount: () => craftingDirtyCount(),
+    isDirty: () => craftingDirtyCount() > 0,
+    countActive: key => countCraftingActive(key)
+  });
+}
 })();

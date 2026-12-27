@@ -1,3 +1,4 @@
+using System.Globalization;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -13,6 +14,15 @@ public sealed class IdolSystemService : IDisposable
     public const byte IdolRow = 62;           // MapDeviceStorage1 (4x5 Atlas side panel)
     public const byte LegacyLeceRow = 89;     // MapRelics1 (old LECE 32-cell board, for /idols rescue only)
     public const byte IdolInventoryKind = 0x0f;
+
+    internal const string ModEffectNonUniqueKey = "bs.idol.mod_effect.non_unique";
+    internal const string ModEffectPerModKey = "bs.idol.mod_effect.per_mod";
+    internal const string ModEffectPer5QualityKey = "bs.idol.mod_effect.per_5q";
+
+    internal static bool IsEarlyAtlasModEffectStat(uint statId) => statId is
+        Stat.MapModEffectPlusPctForNonUniqueMaps
+        or Stat.MapModEffectPlusPctPerMod
+        or Stat.MapModEffectPlusPctPer5PctQuality;
 
     const string AtlasRelicClass = "AtlasRelic";
     const string FaustusNpcId = "Metadata/NPC/League/Kalguur/VillageFaustus";
@@ -94,6 +104,7 @@ public sealed class IdolSystemService : IDisposable
         GameEvents.InventoryRefusal.Add(ownerId, OnInventoryRefusal);
         GameEvents.InventoryPlacementRefusal.Add(ownerId, OnInventoryPlacementRefusal);
         GameEvents.MapOpening.Add(ownerId, OnMapOpening);
+        GameHooks.MapAtlas.Add(ownerId, OnMapAtlas);
         GameEvents.Drops.Add(ownerId, OnDrops);
         GameEvents.Gambles.Add(ownerId, OnGambles);
         GameEvents.BeyondMergeRadiusFinal.Add(ownerId, OnBeyondMergeRadiusFinal);
@@ -336,15 +347,50 @@ public sealed class IdolSystemService : IDisposable
         var (idolCount, idolStats, families) = CollectRow62IdolStats(request.Player, cfg);
         if (idolCount == 0 || (idolStats.Count == 0 && families.Count == 0)) return;
 
+        request.Opening = ApplyIdolStatsToOpening(opening, idolStats, families);
+    }
+
+    /// <summary>
+    /// Routes regular Idol stats into <see cref="MapMods.Fragments"/> while routing the three
+    /// <c>MapModEffect</c> stat families (<c>MapRelicMapNonUniqueModEffect1</c>,
+    /// <c>MapRelicMapModEffectPerMapMod1</c>, <c>MapRelicMapModEffectPerFiveQuality1</c>)
+    /// exclusively through <see cref="MapDevice.Opening.ContentData"/> into early
+    /// <see cref="GameHooks.MapAtlas"/> composition — preventing double-counting with Fragments.
+    /// </summary>
+    internal static MapDevice.Opening ApplyIdolStatsToOpening(
+        MapDevice.Opening opening,
+        IReadOnlyDictionary<uint, int> idolStats,
+        IReadOnlySet<string> families)
+    {
         var nextMods = opening.Mods;
+        int earlyNonUnique = 0;
+        int earlyPerMod = 0;
+        int earlyPer5Quality = 0;
+
         if (idolStats.Count > 0)
         {
             var merged = new Dictionary<uint, int>(idolStats.Count);
             foreach (var (statId, delta) in idolStats)
             {
                 if (delta == 0) continue;
+                if (statId == Stat.MapModEffectPlusPctForNonUniqueMaps)
+                {
+                    earlyNonUnique = (int)Math.Clamp((long)earlyNonUnique + delta, int.MinValue, int.MaxValue);
+                    continue;
+                }
+                if (statId == Stat.MapModEffectPlusPctPerMod)
+                {
+                    earlyPerMod = (int)Math.Clamp((long)earlyPerMod + delta, int.MinValue, int.MaxValue);
+                    continue;
+                }
+                if (statId == Stat.MapModEffectPlusPctPer5PctQuality)
+                {
+                    earlyPer5Quality = (int)Math.Clamp((long)earlyPer5Quality + delta, int.MinValue, int.MaxValue);
+                    continue;
+                }
+
                 int cur = nextMods.Fragments.GetValueOrDefault(statId);
-                merged[statId] = checked(cur + delta);
+                merged[statId] = (int)Math.Clamp((long)cur + delta, int.MinValue, int.MaxValue);
             }
             if (merged.Count > 0)
                 nextMods = nextMods.WithFragmentStats(merged);
@@ -353,7 +399,78 @@ public sealed class IdolSystemService : IDisposable
         if (families.Count > 0)
             nextMods = WithAtlasFamilies(nextMods, families);
 
-        request.Opening = opening with { Mods = nextMods };
+        var nextContentData = opening.ContentData;
+        if (earlyNonUnique != 0 || earlyPerMod != 0 || earlyPer5Quality != 0)
+        {
+            var data = nextContentData is { Count: > 0 }
+                ? new Dictionary<string, string>(nextContentData, StringComparer.Ordinal)
+                : new Dictionary<string, string>(StringComparer.Ordinal);
+            AddContentInt(data, ModEffectNonUniqueKey, earlyNonUnique);
+            AddContentInt(data, ModEffectPerModKey, earlyPerMod);
+            AddContentInt(data, ModEffectPer5QualityKey, earlyPer5Quality);
+            nextContentData = data;
+        }
+
+        return opening with { Mods = nextMods, ContentData = nextContentData };
+    }
+
+    static void AddContentInt(Dictionary<string, string> data, string key, int delta)
+    {
+        if (delta == 0) return;
+        int existing = data.TryGetValue(key, out var raw)
+            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
+            ? parsed
+            : 0;
+        int total = (int)Math.Clamp((long)existing + delta, int.MinValue, int.MaxValue);
+        if (total != 0)
+            data[key] = total.ToString(CultureInfo.InvariantCulture);
+        else
+            data.Remove(key);
+    }
+
+    void OnMapAtlas(string? league, MapDevice.Run map, IReadOnlyList<AtlasPassives.Node> nodes, Dictionary<uint, int> atlas)
+    {
+        if (_disposed != 0 || !_state.Current.Idols.Enabled) return;
+        ApplyEarlyModEffectToAtlas(map, atlas);
+    }
+
+    /// <summary>
+    /// Injects Idol <c>MapModEffect</c> bonuses into the early Atlas stat dictionary before
+    /// <see cref="AtlasStats.ModEffect"/> scales explicit map modifiers (for both live area stats and display stats).
+    /// </summary>
+    internal static void ApplyEarlyModEffectToAtlas(MapDevice.Run map, Dictionary<uint, int> atlas)
+    {
+        var data = map.ContentData;
+        if (data is null || data.Count == 0) return;
+
+        static int ReadInt(IReadOnlyDictionary<string, string> src, string key) =>
+            src.TryGetValue(key, out var raw)
+            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int val)
+                ? val : 0;
+
+        static void AddClamped(Dictionary<uint, int> target, uint statId, long delta)
+        {
+            if (delta == 0) return;
+            target[statId] = (int)Math.Clamp((long)target.GetValueOrDefault(statId) + delta, int.MinValue, int.MaxValue);
+        }
+
+        int nonUnique = ReadInt(data, ModEffectNonUniqueKey);
+        int perMod = ReadInt(data, ModEffectPerModKey);
+        int per5Quality = ReadInt(data, ModEffectPer5QualityKey);
+
+        AddClamped(atlas, Stat.MapModEffectPlusPctForNonUniqueMaps, nonUnique);
+        AddClamped(atlas, Stat.MapModEffectPlusPctPerMod, perMod);
+
+        if (per5Quality != 0)
+        {
+            bool isUniqueMap = map.Mods.MapRarity == ItemRarity.Unique || map.Area.IsUniqueMapArea;
+            if (!isUniqueMap)
+            {
+                int steps = Math.Max(0, (int)map.Mods.Quality) / 5;
+                if (steps > 0)
+                    AddClamped(atlas, Stat.MapModEffectPlusPctForNonUniqueMaps, (long)per5Quality * steps);
+            }
+        }
     }
 
     internal (int IdolCount, Dictionary<uint, int> Stats, HashSet<string> Families) CollectRow62IdolStats(Player player, IdolBalanceConfig cfg)

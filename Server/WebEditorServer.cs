@@ -659,7 +659,7 @@ public sealed partial class WebEditorServer : IDisposable
             if (path.StartsWith("/api/filter/", StringComparison.Ordinal)) { await FilterApi(ctx, allowLocalExport: false); return; }
             if (path.StartsWith("/api/trees/", StringComparison.Ordinal))
             {
-                if (!await TryHandlePublicTreesAsync(ctx, method, path)) await TreeForbidden(ctx);
+                if (!await TryHandlePublicTreesAsync(ctx, method, path, portalOnly: true)) await TreeForbidden(ctx);
                 return;
             }
             if (!string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
@@ -859,7 +859,9 @@ public sealed partial class WebEditorServer : IDisposable
             }
 
             bool mutation = TryGetRevisionMutationMeta(method, path, out var revMeta);
-            bool serialize = mutation || path == "/api/revisions/restore";
+            bool skipRevision = mutation
+                && string.Equals(ctx.Request.Headers["X-BS-Skip-Revision"]?.Trim(), "1", StringComparison.Ordinal);
+            bool serialize = mutation || path is "/api/revisions/restore" or "/api/revisions/commit";
             if (serialize) await _mutationGate.WaitAsync(RequestToken.Value).ConfigureAwait(false);
             try
             {
@@ -874,9 +876,17 @@ public sealed partial class WebEditorServer : IDisposable
                         if (handledRevision || status is < 200 or >= 300 ||
                             (path == "/api/presets/import" && _state.Version == before)) return;
                         handledRevision = true;
-                        if (baselineFiles is not null)
-                            _revisions.RecordBaselineIfEmpty(baselineFiles, baselineEdits);
-                        _revisions.RecordSnapshot(revMeta.Section, revMeta.Reason, isSafety: false);
+                        try
+                        {
+                            if (baselineFiles is not null)
+                                _revisions.RecordBaselineIfEmpty(baselineFiles, baselineEdits);
+                            if (!skipRevision)
+                                _revisions.RecordSnapshot(revMeta.Section, revMeta.Reason, isSafety: false);
+                        }
+                        catch (Exception ex)
+                        {
+                            _log($"[revisions] snapshot recording failed ({revMeta.Section}/{revMeta.Reason}): {ex.Message}");
+                        }
                     };
                 }
                 await DispatchAdminApiAsync(ctx, method, path).ConfigureAwait(false);
@@ -1182,6 +1192,41 @@ public sealed partial class WebEditorServer : IDisposable
         ctx.Response.Close();
     }
 
+    internal bool IsPlayerPublicationEnabled() => _state.Current.Ladder.Enabled;
+
+    internal bool IsAccountPubliclyVisible(string? account)
+    {
+        if (!IsPlayerPublicationEnabled()) return false;
+        if (string.IsNullOrWhiteSpace(account)) return false;
+        string clean = account.Trim();
+        if (_moderation?.IsAccountHiddenFromPortal(clean) == true) return false;
+        var hidden = _state.Current.Ladder.HideAccounts;
+        if (hidden is { Count: > 0 } && hidden.Any(h => string.Equals(h, clean, StringComparison.OrdinalIgnoreCase)))
+            return false;
+        return true;
+    }
+
+    internal List<string> FilterPublicAccounts(IEnumerable<string> accounts)
+    {
+        if (!IsPlayerPublicationEnabled()) return [];
+        var hidden = _state.Current.Ladder.HideAccounts is { Count: > 0 } h
+            ? new HashSet<string>(h, StringComparer.OrdinalIgnoreCase)
+            : null;
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (string raw in accounts)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            string clean = raw.Trim();
+            if (!seen.Add(clean)) continue;
+            if (hidden is not null && hidden.Contains(clean)) continue;
+            if (_moderation?.IsAccountHiddenFromPortal(clean) == true) continue;
+            result.Add(clean);
+        }
+        result.Sort(StringComparer.OrdinalIgnoreCase);
+        return result;
+    }
+
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
@@ -1195,9 +1240,20 @@ public sealed partial class WebEditorServer : IDisposable
         _portalUsingTcpFallback = false;
         Task[] pending;
         lock (_active) pending = [.. _active];
-        try { Task.WhenAll(pending).GetAwaiter().GetResult(); }
-        catch (Exception ex) { _log($"HTTP shutdown: {ex.GetType().Name}"); }
-        _shutdown.Dispose();
-        _mutationGate.Dispose();
+        bool drained = true;
+        if (pending.Length > 0)
+        {
+            try
+            {
+                drained = Task.WhenAll(pending).Wait(TimeSpan.FromSeconds(3));
+                if (!drained) _log($"HTTP shutdown timed out waiting for {pending.Length} active request(s).");
+            }
+            catch (Exception ex) { _log($"HTTP shutdown: {ex.GetType().Name}"); }
+        }
+        if (drained)
+        {
+            _shutdown.Dispose();
+            _mutationGate.Dispose();
+        }
     }
 }

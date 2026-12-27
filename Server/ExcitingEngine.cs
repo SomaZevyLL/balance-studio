@@ -38,7 +38,13 @@ public sealed class ExcitingEngine
 
     static readonly HashSet<string> JewelClasses = new(StringComparer.OrdinalIgnoreCase) { "Jewel", "AbyssJewel" };
     static readonly HashSet<string> NotGear = new(StringComparer.OrdinalIgnoreCase)
-        { "Jewel", "AbyssJewel", "AnimalCharm", "Map", "MapFragment", "Relic", "SanctumRelic", "Tincture" };
+    {
+        "Jewel", "AbyssJewel", "AnimalCharm", "AtlasRelic", "Map", "MapKey", "MapFragment",
+        "Relic", "SanctumRelic", "Tincture", "HeistContract", "HeistBlueprint", "BrequelFruit",
+    };
+
+    static bool IsEquipment(ItemCatalog.BaseType type) =>
+        !NotGear.Contains(type.Class) && (ItemDrops.EquipmentClasses.Contains(type.Class) || type.Class == "FishingRod");
 
     [Flags] enum Theme { None = 0, Offence = 1, Defence = 2, Speed = 4, Ailment = 8, Scaling = 16, Utility = 32 }
 
@@ -228,7 +234,7 @@ public sealed class ExcitingEngine
 
     static bool IsGearOrJewel(ItemCatalog.BaseType type) =>
         !type.Components.Contains("Flask")
-        && (JewelClasses.Contains(type.Class) || !NotGear.Contains(type.Class));
+        && (JewelClasses.Contains(type.Class) || IsEquipment(type));
 
     static bool AllowsRarity(ItemRarity r, bool magic, bool rare, bool unique) => r switch
     {
@@ -263,14 +269,32 @@ public sealed class ExcitingEngine
     static bool IsWellRolledTarget(ItemCatalog.BaseType type, Item item, WellRolledConfig cfg, bool forced)
     {
         if (item.Rarity is not (ItemRarity.Magic or ItemRarity.Rare)) return false;
-        if (forced) return !type.Components.Contains("Map") && !type.Components.Contains("MapKey");
+        if (!IsGearOrJewel(type) && !type.Components.Contains("Flask")) return false;
+        if (forced) return true;
         if (item.ItemLevel < cfg.MinItemLevel) return false;
         if (!AllowsRarity(item.Rarity, cfg.ApplyMagic, cfg.ApplyRare, unique: false)) return false;
 
         bool isFlask = type.Components.Contains("Flask");
         bool isJewel = JewelClasses.Contains(type.Class);
-        bool isEquip = !isFlask && !isJewel && !NotGear.Contains(type.Class);
+        bool isEquip = !isFlask && !isJewel && IsEquipment(type);
         return (isFlask && cfg.ApplyFlasks) || (isJewel && cfg.ApplyJewels) || (isEquip && cfg.ApplyEquipment);
+    }
+
+    // Check the unrestricted pool before AffixesToAdd filters out already occupied families.
+    static bool CanReplace(ModCatalog.Mod? mod, ItemCatalog.BaseType type,
+        IReadOnlyList<(ModCatalog.Mod Mod, int Weight)> pool)
+    {
+        if (mod is null || mod.Domain != type.ModDomain || mod.EssenceOnly
+            || mod.GenerationType is not (ItemRolls.Prefix or ItemRolls.Suffix)
+            || mod.Id.Contains("EnhancedMod", StringComparison.OrdinalIgnoreCase)
+            || mod.Id.Contains("Incursion", StringComparison.OrdinalIgnoreCase)
+            || mod.Id.Contains("Delve", StringComparison.OrdinalIgnoreCase)
+            || mod.Name.Contains("Subterranean", StringComparison.OrdinalIgnoreCase)
+            || mod.Name.Contains("Underground", StringComparison.OrdinalIgnoreCase)
+            || AlvaArchitectNames.Any(a => mod.Name.Contains(a, StringComparison.OrdinalIgnoreCase))) return false;
+        foreach (var entry in pool)
+            if (entry.Mod.Hash == mod.Hash && entry.Weight > 0) return true;
+        return false;
     }
 
     static Item ApplyWellRolled(ExcitingCatalogs catalogs, Item item, ItemCatalog.BaseType type, WellRolledConfig cfg, double diffMult, Random rng, bool forced)
@@ -287,15 +311,22 @@ public sealed class ExcitingEngine
 
         if (effRerolls <= 1 && cutPct <= 0) return item;
 
-        // Strip non-fractured explicits to create a clean base for rerolling
-        int explicitSeen = 0;
+        // Keep special and fractured explicits in place while filling the remaining slots.
+        var ordinary = rolls.Pool(type, item);
+        var fractured = item.FracturedIndexes();
+        int reserved = 0;
         var kept = new List<ItemMod>(item.Mods.Count);
-        foreach (var m in item.Mods)
+        for (int i = 0; i < item.Mods.Count; i++)
         {
-            if (m.Section != ModSection.Explicit || explicitSeen++ < item.FracturedCount)
-                kept.Add(m);
+            var m = item.Mods[i];
+            if (m.Section == ModSection.Explicit)
+            {
+                if (!fractured.Contains(i) && CanReplace(catalog.Mods.ByHash(m.Hash), type, ordinary)) continue;
+                reserved++;
+            }
+            kept.Add(m);
         }
-        var cleanBase = item with { Mods = kept };
+        var cleanBase = item with { Mods = kept, RequiredLevel = null };
         (int Prefix, int Suffix) maxAffixes = item.Rarity == ItemRarity.Rare ? rolls.RareMaxAffixes(item) : (1, 1);
 
         // Precompute family tier levels for scoring & tier-cutting
@@ -330,7 +361,7 @@ public sealed class ExcitingEngine
 
         Item RollCandidate()
         {
-            if (cutPct <= 0)
+            if (cutPct <= 0 && reserved == 0)
                 return rolls.Roll(cleanBase, item.Rarity, rng);
 
             int targetCount = item.Rarity == ItemRarity.Rare
@@ -338,7 +369,7 @@ public sealed class ExcitingEngine
                 : (rng.Next(2) == 0 ? 1 : 2);
 
             var cur = cleanBase;
-            for (int step = 0; step < targetCount; step++)
+            for (int step = reserved; step < targetCount; step++)
             {
                 var open = rolls.AffixesToAdd(cur, maxAffixes).Where(p => p.Weight > 0).ToList();
                 if (open.Count == 0) break;
@@ -501,19 +532,18 @@ public sealed class ExcitingEngine
         var replaceableSuffix = new List<int>();
         var usedFamilies = new HashSet<int>();
 
-        int explicitSeen = 0;
+        var ordinary = rolls.Pool(type, item);
+        var fractured = item.FracturedIndexes();
         for (int i = 0; i < item.Mods.Count; i++)
         {
             var m = item.Mods[i];
             if (m.Section != ModSection.Explicit) continue;
-            bool isFrac = explicitSeen < item.FracturedCount;
-            explicitSeen++;
             var def = catalog.Mods.ByHash(m.Hash);
-            if (def is not null)
-                foreach (int f in def.Families) usedFamilies.Add(f);
-            int side = def?.GenerationType ?? 0;
-            if (side == ItemRolls.Prefix) { prefixCount++; if (!isFrac) replaceablePrefix.Add(i); }
-            else if (side == ItemRolls.Suffix) { suffixCount++; if (!isFrac) replaceableSuffix.Add(i); }
+            if (def is null) return false;
+            foreach (int f in def.Families) usedFamilies.Add(f);
+            bool replace = !fractured.Contains(i) && CanReplace(def, type, ordinary);
+            if (def.GenerationType == ItemRolls.Prefix) { prefixCount++; if (replace) replaceablePrefix.Add(i); }
+            else if (def.GenerationType == ItemRolls.Suffix) { suffixCount++; if (replace) replaceableSuffix.Add(i); }
         }
 
         bool canPrefix = prefixCount < max.Prefix || replaceablePrefix.Count > 0;

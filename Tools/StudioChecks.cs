@@ -152,18 +152,34 @@ internal static class StudioChecks
         Check(m.MaxLife == 200 && m.Life == 150 && area.Systems.All.Count == 1, "One area handler, scaled monster life");
         Check(m.Effects.MovementPct == 25 && m.Effects[Stat.AttackAndCastSpeedPlusPct] == 25
             && m.Effects[Stat.DamagePlusPct] == 30, "Monster stats read by game");
+        Check(Math.Abs(m.Walk.Speed - 2.5) < 1e-6, $"MoveSpeedPct +25% must scale Walk.Speed 2.0 -> 2.5 (got {m.Walk.Speed})");
         m.Life = 60;
         state.SetDifficultyConfig(new(), "difficulty");
         area.Systems.Run(area);
         Check(m.MaxLife == 100 && m.Life == 30 && m.Effects.MovementPct == 0
             && !m.TemporaryStats.ContainsKey(MonsterDifficultyEngine.TempStatsKey), "Turning difficulty off preserves damage");
+        Check(Math.Abs(m.Walk.Speed - 2.0) < 1e-6, $"Reverting MoveSpeedPct to 0 must restore Walk.Speed to 2.0 (got {m.Walk.Speed})");
+        // UnionOfSouls MaxLife overwrite: external core overwrite must be treated as new unscaled base (never divided by AppliedHpFactor)
         state.SetDifficultyConfig(new() { Monsters = active }, "difficulty");
         area.Step(2, .03);
+        Check(m.MaxLife == 200, $"Expected scaled MaxLife=200 before UnionOfSouls overwrite (got {m.MaxLife})");
+        m.MaxLife = 150;
+        m.Life = 150;
+        area.Systems.Run(area); // No MonstersVersion bump — drift check must still catch it
+        Check(m.MaxLife == 300 && m.Life == 300, $"UnionOfSouls overwrite (150) must re-scale to 300 without dropping below base (got {m.MaxLife}/{m.Life})");
+        var uosMob = new SpawnedMonster("uos", new GameServer.Core.World.PlayerWalk(10, 10, 2), 1, 1, 1000) { ObjectId = 20, Hostile = true, Life = 1000 };
+        var uosState = new MonsterDifficultyEngine.MonsterAppliedState();
+        MonsterDifficultyEngine.ScaleLife(uosMob, uosState, 2.0);
+        Check(uosMob.MaxLife == 2000 && uosState.AppliedMaxLife == 2000, "Initial ScaleLife x2");
+        uosMob.MaxLife = 1500;
+        uosMob.Life = 1500;
+        MonsterDifficultyEngine.ScaleLife(uosMob, uosState, 1.0);
+        Check(uosMob.MaxLife == 1500 && uosMob.Life == 1500, $"External MaxLife overwrite followed by ScaleLife(1.0) must preserve 1500, not divide to 750 (got {uosMob.MaxLife})");
         engine.Dispose();
         area.Step(3, .06);
-        Check(m.MaxLife == 100 && m.Life == 30 && m.Effects.MovementPct == 0 && area.Systems.All.Count == 0,
-            "Hot unload reverts monsters and removes area handler");
-        Check(shields.SequenceEqual(new uint[] { 200, 100, 200, 100 }), "One shield sync per health change");
+        Check(m.MaxLife == 150 && m.Life == 150 && m.Effects.MovementPct == 0 && Math.Abs(m.Walk.Speed - 2.0) < 1e-6 && area.Systems.All.Count == 0,
+            "Hot unload reverts monsters, walk speed, and removes area handler");
+        Check(shields.SequenceEqual(new uint[] { 200, 100, 200, 300, 150 }), "One shield sync per health change");
         state.SetDifficultyConfig(new(), "difficulty");
     }
 
@@ -1175,6 +1191,207 @@ internal static class StudioChecks
         public void ProvideLeagueRules(Func<GameServer.Modding.LeagueRules> rules) => throw new NotSupportedException();
     }
 
+    static void PackOneItems(ItemCatalog.BaseType ring, UniqueCatalog uniques)
+    {
+        var items = Program.Items;
+        var rolls = Program.Rolls;
+        var rng = new Random(42);
+        var cats = new ExcitingCatalogs(items, rolls, uniques, new ItemDrops(items, rolls));
+        var well = new ExcitingEngine();
+        var idol = ItemCatalog.Create(items.ById("Metadata/Items/Relics/AtlasRelic1x1")!, random: rng)
+            with { ItemLevel = 83, Rarity = ItemRarity.Rare };
+        var veil = items.Mods.ById("AislinVeiledSuffix__")!.Roll(ModSection.Explicit, rng);
+        var temple = items.Mods.ById("IncreasedManaEnhancedModCost")!.Roll(ModSection.Explicit, rng);
+        var prize = ItemCatalog.Create(ring, random: rng)
+            with { ItemLevel = 83, Rarity = ItemRarity.Rare, Mods = [veil, temple] };
+        foreach (int cut in new[] { 0, 30 })
+        {
+            var cfg = new ExcitingBalanceConfig { WellRolled = new() { Enabled = true, RerollCount = 4,
+                CutBottomTiersPct = cut, MinItemLevel = 68, ApplyEquipment = true, ApplyRare = true } };
+            Check(ReferenceEquals(idol, well.ProcessItem(cats, idol, cfg, 1, rng, null).Item)
+                && ReferenceEquals(idol, well.ProcessItem(cats, idol, cfg, 1, rng, new ForcedExciting(null!, WellRolled: true)).Item),
+                "Well-Rolled excludes AtlasRelic even when forced");
+            var rolled = well.ProcessItem(cats, prize, cfg, 1, rng, null).Item;
+            Check(rolled.Mods.Contains(veil) && rolled.Mods.Contains(temple)
+                && rolled.Mods.Count(m => m.Section == ModSection.Explicit) > 2,
+                "Well-Rolled preserves Veiled and Incursion while rolling other slots, cut " + cut);
+        }
+
+        using var bridge = new ModCatalogBridge(StatDescriptionFormatter.Load(), Console.WriteLine);
+        using var synth = new SynthesisEngine(new BalanceStudioState(_ => { }), bridge, Console.WriteLine);
+        foreach (var id in new[] { "Metadata/Items/Rings/Ring15", AbyssJewels.StygianVise })
+        {
+            var type = items.ById(id)!;
+            var before = ItemCatalog.Create(type, random: rng) with { ItemLevel = 85 };
+            var cfg = new SynthesisConfig { Enabled = true };
+            var after = synth.ApplySynthesisImplicits(type, before, cfg, rng, forceCount: 1);
+            Check(before.Sockets.Count == 1 && after is { Synthesised: true, Sockets.Count: 0, Links: null },
+                "Synthesis removes orphaned socket and links on " + id);
+            var occupied = before with { Sockets = [new ItemSocket(before.Sockets[0].Colour, prize)] };
+            Check(synth.ApplySynthesisImplicits(type, occupied, cfg, rng, forceCount: 1) is null,
+                "Synthesis refuses to remove occupied socket on " + id);
+        }
+
+        var armour = items.ById("Metadata/Items/Armours/BodyArmours/BodyStr1")!;
+        var enchant = items.Mods.ById("ArmourEnchantmentHeistSocketsAreLinked1")!.Roll(ModSection.Enchant, rng);
+        var body = ItemCatalog.Create(armour, random: rng) with { ItemLevel = 85, Synthesised = true, Mods = [enchant] };
+        bool multi = false;
+        for (int i = 0; i < 32; i++)
+        {
+            var rare = VaalCorruptionEngine.BrickToInfluencedRare(items, rolls, armour, body, rng);
+            Check(rare is { Corrupted: true, Synthesised: true, Rarity: ItemRarity.Rare, Influences: ItemInfluence.None },
+                "Double corruption never adds influence to synthesised equipment");
+            if (rare.Sockets.Count < 2) continue;
+            multi = true;
+            Check(rare.Links is [var size] && size == rare.Sockets.Count, "Brick respects all-sockets-linked enchant");
+        }
+        Check(multi, "Brick exercised a multi-socket roll");
+        var noRed = items.Mods.ById("WeaponEnchantmentHeistPhysicalEffectNoRedSockets1")!.Roll(ModSection.Enchant, rng);
+        var eye = items.Mods.ById("AbyssJewelSocketImplicit")!.Roll(ModSection.Implicit, rng);
+        var onlyEyes = items.Mods.ById("LocalCannotHaveNonAbyssSocketsUnique__1")!.Roll(ModSection.Explicit, rng);
+        var abyssOnly = VaalCorruptionEngine.RerollSockets(items, armour, body with { Mods = [eye, onlyEyes] }, rng, true);
+        Check(abyssOnly.Sockets is [{ Colour: SocketColour.Abyss }], "Abyss-only brick excludes ordinary sockets");
+        var unset = items.ById("Metadata/Items/Rings/Ring15")!;
+        var fixedRing = VaalCorruptionEngine.RerollSockets(items, unset, ItemCatalog.Create(unset) with { Sockets = [] }, rng, true);
+        Check(fixedRing.Sockets.Count == 1, "Fixed implicit socket restored after brick");
+        for (int i = 0; i < 24; i++)
+        {
+            var mixed = VaalCorruptionEngine.RerollSockets(items, armour, body with { Mods = [enchant, noRed, eye] }, rng, true);
+            Check(mixed.Sockets.All(s => s.Colour != SocketColour.Red) && mixed.Sockets[^1].Colour == SocketColour.Abyss
+                && mixed.Links is { Count: > 0 } links && links[^1] == 1
+                && (mixed.Sockets.Count == 1 || links.Count == 2 && links[0] == mixed.Sockets.Count - 1),
+                "Abyss socket is separate and ordinary sockets respect enchant colours and links");
+        }
+
+        foreach (var (name, count) in new[] { ("Grand Spectrum", 3), ("Precursor's Emblem", 7) })
+        {
+            var bases = new HashSet<string>();
+            for (int i = 0; i < 128; i++)
+            {
+                var def = GambaHooks.PickFoilDefinition(uniques, name, rng, 75)!;
+                Check(def.ItemLevel == 75 && uniques.Create(def, rng)?.ItemLevel == 75,
+                    "Voidborn definition carries ilvl before creation: " + name);
+                bases.Add(def.BaseTypeId);
+            }
+            Check(bases.Count == count, "All Voidborn variants reachable: " + name);
+        }
+        Console.WriteLine("Pack 1 item checks passed");
+    }
+
+    static void PackOneCurrency(Player host, BalanceStudioState state)
+    {
+        const string owner = "studio-checks.currency.prepare";
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Allflame", "Allflame", false, false),
+            new HashSet<string> { owner });
+        var player = new Player(host.Layout, 1, host.Seed) { Instance = host.Instance, LeagueModule = league };
+        var other = new Player(host.Layout, 2, host.Seed) { Instance = host.Instance, LeagueModule = league };
+        Check(ReferenceEquals(player.Area, other.Area), "Party members share the test area");
+        var alt = Program.Items.ById("Metadata/Items/Currency/CurrencyRerollMagic")!;
+        Item Stack(ushort count) => ItemCatalog.Create(alt) with { StackSize = count };
+        var saved = state.Current.Loot;
+        try
+        {
+            state.SetLootConfig(new());
+            var unique = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+            var loot = new LootCatalogBridge(unique);
+            using var hooks = new LootBalanceHooks(state, loot, unique, Console.WriteLine);
+            using var engine = new LootAntiClutterEngine(state, hooks, loot, null!, null!, Console.WriteLine);
+            engine.Register(owner);
+            bool Hidden(Item input) => engine.OnGroundItemClaiming(player, new WorldItemObject(0, 0, input));
+            var passed = GameEvents.PrepareGroundItem(player, Stack(1));
+            state.SetLootAntiClutterConfig(new() { MergeSmallCurrency = true, MergeBasicCurrency = true, MergeFactor = 5 });
+            Check(!Hidden(GameEvents.PrepareGroundItem(player, passed)), "Pass-through survives a config change");
+            for (int i = 0; i < 3; i++)
+            {
+                var single = Stack(1);
+                var prepared = GameEvents.PrepareGroundItem(player, single);
+                Check(ReferenceEquals(prepared, GameEvents.PrepareGroundItem(player, prepared)) && Hidden(prepared)
+                    && Hidden(GameEvents.PrepareGroundItem(player, single)),
+                    "Double prepare of three singles cannot generate a stack of five");
+                Check(!engine.OnGroundItemClaiming(player, new WorldItemObject(0, 0, prepared) { PlayerDropped = true }),
+                    "Player-dropped currency bypasses suppression");
+            }
+            Check(Hidden(GameEvents.PrepareGroundItem(other, Stack(2))), "Party owners keep separate pending stacks");
+            var pair = Stack(2);
+            var merged = GameEvents.PrepareGroundItem(player, pair);
+            Check(merged.StackSize == 5 && !Hidden(merged) && ReferenceEquals(merged, GameEvents.PrepareGroundItem(player, pair))
+                && ReferenceEquals(merged, GameEvents.PrepareGroundItem(player, merged))
+                && Hidden(GameEvents.PrepareGroundItem(player, Stack(1)))
+                && GameEvents.PrepareGroundItem(other, Stack(3)).StackSize == 5,
+                "Original and emitted stacks share one decision, pending counts remain per owner");
+        }
+        finally
+        {
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+            state.SetLootConfig(saved);
+        }
+    }
+
+    static void PackOneEvents(Player player, Type callbacks)
+    {
+        DropRoll UniqueDrop() => new(player, new MonsterInfo("Metadata/Monsters/Skeletons/SkeletonMelee",
+            "League unique", 83, MonsterRarity.Unique, 1, 1));
+        Game.Packs ??= new();
+        var cancelled = UniqueDrop();
+        Check(Game.MapRunOf(player) is { Atlas: true } && !CosmeticsDropsEngine.IsMapBoss(cancelled),
+            "Ordinary unique on an Atlas map is not a cosmetics map boss");
+        int awards = 0;
+        CosmeticsDropsEngine.OnConfirmedDrop(cancelled, _ => awards++);
+        cancelled.Cancel = true;
+        CosmeticsDropsEngine.OnConfirmedDrop(cancelled, _ => awards++);
+        cancelled.Award();
+        Check(awards == 0, "Both early and late drop cancellation prevent cosmetics");
+        var confirmed = UniqueDrop();
+        CosmeticsDropsEngine.OnConfirmedDrop(confirmed, _ => awards++);
+        confirmed.Award();
+        confirmed.Award();
+        Check(awards == 1, "Confirmed cosmetics awarded exactly once");
+
+        const string owner = "studio-checks.settlers.reload";
+        var ore = callbacks.GetProperty("GetOreFoundMultiplier")!;
+        var boss = callbacks.GetProperty("GetBossRewardMultiplier")!;
+        var priorOre = ore.GetValue(null);
+        var priorBoss = boss.GetValue(null);
+        var state = new BalanceStudioState(Console.WriteLine);
+        PackOneCurrency(player, state);
+        var saved = state.Current.Leagues;
+        using var coord = new SystemSettingsCoordinator(_ => { });
+        var modules = Program.ServerModules;
+        var field = modules.GetType().GetField("Reloaded", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var originalHandlers = field.GetValue(modules);
+        void Reload() => ((Action<IReadOnlyList<string>>?)field.GetValue(modules))?.Invoke(["settlers"]);
+        try
+        {
+            state.SetLeaguesConfig(new LeagueMechanicsConfig
+            {
+                Enabled = true, Values = new() { ["settlers_cb_ore_mult"] = 2, ["settlers_cb_boss_mult"] = 3 }
+            });
+            Func<double> nextOre = () => 4;
+            Func<double> nextBoss = () => 5;
+            using (var engine = new LeagueMechanicsEngine(state, coord, Console.WriteLine))
+            {
+                engine.Register(owner);
+                ore.SetValue(null, nextOre);
+                boss.SetValue(null, nextBoss);
+                Reload();
+                Reload();
+                Check(((Func<double>)ore.GetValue(null)!)() == 8 && ((Func<double>)boss.GetValue(null)!)() == 15,
+                    "Settlers reload rebinds both multipliers without stacking");
+            }
+            Reload();
+            Check(Equals(originalHandlers, field.GetValue(modules))
+                && ReferenceEquals(ore.GetValue(null), nextOre) && ReferenceEquals(boss.GetValue(null), nextBoss),
+                "Disposed Settlers engine leaves callbacks intact");
+        }
+        finally
+        {
+            GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+            ore.SetValue(null, priorOre);
+            boss.SetValue(null, priorBoss);
+            state.SetLeaguesConfig(saved);
+        }
+    }
+
     static void LeagueSpawns(string root)
     {
         const string hero = "StudioAtlasCheck";
@@ -1224,6 +1441,7 @@ internal static class StudioChecks
             return log.Attempts;
         }
         var both = Spawn(area, [twice, .. breach], opening.Mods, cfg);
+        PackOneEvents(both, Content("Settlers", "settlers", "Bosses.SettlersBossCallbacks"));
         var kept = both.Instance.KeptAreaStats!;
         var info = LeagueMechanicsEngine.Terrain.Load(area, false, kept);
         var boxes = MapStrongboxes.Count(both, 83);
@@ -1895,6 +2113,15 @@ internal static class StudioChecks
                 beforeWave = _count;
                 ValdoPuzzleBoxChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} ValdoPuzzleBox checks passed.");
+                beforeWave = _count;
+                AuditFixPack4Checks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} AuditFixPack4 checks passed.");
+                beforeWave = _count;
+                AuditFixPack3Checks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} AuditFixPack3 checks passed.");
+                beforeWave = _count;
+                AuditFixPack2Checks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} AuditFixPack2 checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -1919,6 +2146,7 @@ internal static class StudioChecks
             Crafting();
             Leagues();
             WombgiftDropChecks();
+            DeepwaterOverhaulChecks();
             Settings();
             AccessAndConsole();
             Monsters(state);
@@ -2238,6 +2466,327 @@ internal static class StudioChecks
 
         // Cleanly reset test state.
         state.ResetAllLeagues();
+    }
+
+    static void DeepwaterOverhaulChecks()
+    {
+        // 1) Legacy JSON compatibility & neutral defaults = 0 active edits.
+        var webOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        var legacy = JsonSerializer.Deserialize<LeagueMechanicsConfig>(
+            """{"enabled":true,"values":{"dw_miniboss":40}}""", webOpts);
+        var normLegacy = BalanceStudioState.NormalizeLeagues(legacy);
+        Check(Math.Abs(normLegacy.GetValue("dw_miniboss", 15) - 40) < 1e-6
+            && Math.Abs(normLegacy.GetValue("dw_sulphur_mult", 1.0) - 1.0) < 1e-6
+            && Math.Abs(normLegacy.GetValue("dw_chart_unidentified", 1.0) - 1.0) < 1e-6
+            && normLegacy.Values.Count == 1,
+            "Legacy deepwater JSON keeps old values and neutral defaults for dw_sulphur_mult & 40 new keys");
+
+        var defaultNorm = BalanceStudioState.NormalizeLeagues(new LeagueMechanicsConfig
+        {
+            Enabled = false,
+            Values = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["dw_sulphur_mult"] = 1.0,
+                ["dw_chart_unidentified"] = 1.0,
+                ["dw_craiceann_chance"] = 100,
+                ["dw_sulphur_share_small"] = 40,
+                ["dw_btl_unique_ring"] = 2000,
+                ["dw_force_scatter_objects"] = 0,
+                ["dw_enable_cursed_ducats"] = 0,
+            }
+        });
+        Check(!defaultNorm.HasAnyOverrides && !defaultNorm.AnyActive && defaultNorm.Values.Count == 0,
+            "Explicit default deepwater values normalize to 0 active overrides");
+
+        // 2) Catalog integrity: exact 51 working deepwater_* SystemSettings (11 old + 40 new),
+        //    no dead deepwater_weight_sunken_loot, and every deepwater param has a valid Subgroup.
+        var dwParams = LeagueStatCatalog.Params.Where(p => p.GroupId == "deepwater").ToList();
+        var dwSysKeys = dwParams
+            .Where(p => p.Mechanism == LeagueParamMechanism.SystemSetting && !string.IsNullOrEmpty(p.SettingKey))
+            .Select(p => p.SettingKey!)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var validSubgroups = new HashSet<string>(StringComparer.Ordinal) { "dw_surface", "dw_dive", "dw_seabed", "dw_bottles" };
+        Check(dwSysKeys.Count == 51
+            && dwSysKeys.All(k => k.StartsWith("deepwater_", StringComparison.OrdinalIgnoreCase))
+            && !dwSysKeys.Contains("deepwater_weight_sunken_loot", StringComparer.OrdinalIgnoreCase)
+            && dwParams.All(p => p.Subgroup is not null && validSubgroups.Contains(p.Subgroup)),
+            "Deepwater catalog exposes 51 working SystemSettings (11 + 40), omits shadowed sunken_loot, and tags all subgroups");
+
+        // Normalization: min > max in all 4 pairs (including min raised above default max), NaN/Infinity,
+        // and all-zero sum rollback for Sulphur shares (4) and Message in a Bottle weights (14).
+        var badNorm = BalanceStudioState.NormalizeLeagues(new LeagueMechanicsConfig
+        {
+            Enabled = true,
+            Values = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["dw_scatter_extra_min"] = 6, // default max is 2 -> max must rise to 6
+                ["dw_enc_coral_crabs_min"] = 12,
+                ["dw_enc_coral_crabs_max"] = 4,
+                ["dw_enc_cursed_min"] = 15,
+                ["dw_enc_cursed_max"] = 8,
+                ["dw_enc_brinerot_min"] = 9,
+                ["dw_enc_brinerot_max"] = 2,
+                ["dw_sulphur_share_small"] = 0,
+                ["dw_sulphur_share_base"] = 0,
+                ["dw_sulphur_share_large"] = 0,
+                ["dw_sulphur_share_huge"] = 0,
+                ["dw_btl_unique_ring"] = 0,
+                ["dw_btl_unique_belt"] = 0,
+                ["dw_btl_unique_jewel"] = 0,
+                ["dw_btl_unique_amulet"] = 0,
+                ["dw_btl_stacked_deck"] = 0,
+                ["dw_btl_unique_flask"] = 0,
+                ["dw_btl_divine_orb"] = 0,
+                ["dw_btl_fracturing_orb"] = 0,
+                ["dw_btl_reflecting_mist"] = 0,
+                ["dw_btl_divine_stack"] = 0,
+                ["dw_btl_hinekoras_lock"] = 0,
+                ["dw_btl_chain_hook"] = 0,
+                ["dw_btl_broken_mirror"] = 0,
+                ["dw_btl_albino_crab"] = 0,
+                ["dw_sulphur_mult"] = double.NaN,
+                ["dw_craiceann_chance"] = double.PositiveInfinity,
+                ["deepwater_weight_sunken_loot"] = 999,
+            }
+        });
+        Check(Math.Abs(badNorm.GetValue("dw_scatter_extra_max", 2) - 6) < 1e-6
+            && Math.Abs(badNorm.GetValue("dw_enc_coral_crabs_max", 5) - 12) < 1e-6
+            && Math.Abs(badNorm.GetValue("dw_enc_cursed_max", 10) - 15) < 1e-6
+            && Math.Abs(badNorm.GetValue("dw_enc_brinerot_max", 6) - 9) < 1e-6,
+            "All 4 Deepwater min/max pairs normalize max = min when min > max");
+        Check(LeagueStatCatalog.DeepwaterSulphurShareKeys.All(k => !badNorm.Values.ContainsKey(k))
+            && LeagueStatCatalog.DeepwaterBottleWeightKeys.All(k => !badNorm.Values.ContainsKey(k))
+            && !badNorm.Values.ContainsKey("dw_sulphur_mult")
+            && !badNorm.Values.ContainsKey("dw_craiceann_chance")
+            && !badNorm.Values.ContainsKey("deepwater_weight_sunken_loot"),
+            "All-zero Sulphur shares and bottle weights roll back to defaults; NaN/Infinity/unknown keys are dropped");
+
+        // 3) DeepwaterSulphurEngine: neutral mult=1, anti-dupe PlayerDropped=true, non-Deepwater area,
+        //    and 30,000 * 3 = 90,000 split into [50000, 40000] without recursion + idempotent Dispose.
+        var (sulphurHash, sulphurMaxStack) = DeepwaterSulphurEngine.ResolveSulphurMeta();
+        var sulphurState = new BalanceStudioState(_ => { });
+        try
+        {
+            using var sulphurEngine = new DeepwaterSulphurEngine(sulphurState, _ => { });
+            var baseItem = new Item(sulphurHash, [], 0) { StackSize = 30_000 };
+            var worldDrop = new WorldItemObject(10, 10, baseItem);
+            var playerDrop = new WorldItemObject(10, 10, baseItem) { PlayerDropped = true };
+            var otherItem = new WorldItemObject(10, 10, new Item(sulphurHash ^ 0x1234u, [], 0) { StackSize = 10 });
+
+            // Disabled / mult == 1.0: never intercepts.
+            Check(sulphurEngine.EvaluateClaim(null, worldDrop, checkArea: true, areaIdOverride: "DeepwaterEncounterVoyage") is null,
+                "DeepwaterSulphurEngine is neutral when Leagues is disabled");
+
+            sulphurState.SetLeaguesConfig(new LeagueMechanicsConfig
+            {
+                Enabled = true,
+                Values = new(StringComparer.OrdinalIgnoreCase) { ["dw_sulphur_mult"] = 1.0 }
+            });
+            Check(sulphurEngine.EvaluateClaim(null, worldDrop, checkArea: true, areaIdOverride: "DeepwaterEncounterVoyage") is null,
+                "DeepwaterSulphurEngine does not intercept when dw_sulphur_mult == 1.0");
+
+            // Active mult = 3.0: splits 30,000 * 3 = 90,000 into [50000, 40000]; ignores PlayerDropped, other items, non-Deepwater areas.
+            sulphurState.SetLeaguesConfig(new LeagueMechanicsConfig
+            {
+                Enabled = true,
+                Values = new(StringComparer.OrdinalIgnoreCase) { ["dw_sulphur_mult"] = 3.0 }
+            });
+            Check(sulphurEngine.EvaluateClaim(null, playerDrop, checkArea: true, areaIdOverride: "DeepwaterEncounterVoyage") is null,
+                "DeepwaterSulphurEngine never dupes PlayerDropped stacks");
+            Check(sulphurEngine.EvaluateClaim(null, worldDrop, checkArea: true, areaIdOverride: "MapWorldsStrand") is null,
+                "DeepwaterSulphurEngine ignores non-Deepwater areas");
+            Check(sulphurEngine.EvaluateClaim(null, otherItem, checkArea: true, areaIdOverride: "DeepwaterEncounter") is null,
+                "DeepwaterSulphurEngine ignores non-Sulphur items");
+
+            var split = sulphurEngine.EvaluateClaim(null, worldDrop, checkArea: true, areaIdOverride: "DeepwaterEncounterVoyage");
+            Check(split is { Count: 2 } && split[0] == 50_000 && split[1] == 40_000
+                && split.All(s => s >= 1 && s <= sulphurMaxStack),
+                "DeepwaterSulphurEngine splits 30,000 x 3 = 90,000 into [50000, 40000]");
+
+            Check(sulphurEngine.TryClaim(null, worldDrop, out var firstStacks, "DeepwaterEncounterVoyage")
+                && firstStacks is [50_000, 40_000]
+                && sulphurEngine.TryClaim(null, new WorldItemObject(2, 2, baseItem), out var secondStacks, "DeepwaterEncounterVoyage")
+                && secondStacks is null, "Deepwater suppresses duplicate claims without issuing a second payout");
+
+            var simultaneous = new WorldItemObject(3, 3, baseItem with { });
+            int consumed = 0, payouts = 0;
+            Parallel.For(0, 16, _ =>
+            {
+                if (sulphurEngine.TryClaim(null, simultaneous, out var payout, "DeepwaterEncounterVoyage"))
+                    Interlocked.Increment(ref consumed);
+                if (payout is [50_000, 40_000]) Interlocked.Increment(ref payouts);
+            });
+            Check(consumed == 16 && payouts == 1, "Concurrent sulphur claims suppress every original and pay exactly once");
+
+            var down = DeepwaterSulphurEngine.SplitScaledStacks(4, 0.25, 50_000);
+            Check(down is { Count: 1 } && down[0] == 1
+                && DeepwaterSulphurEngine.SplitScaledStacks(0, 3.0, 50_000) is null,
+                "DeepwaterSulphurEngine handles fractional scale-down and zero-stack guard");
+
+            sulphurEngine.Dispose();
+            sulphurEngine.Dispose();
+            Check(sulphurEngine.EvaluateClaim(null, worldDrop, checkArea: true, areaIdOverride: "DeepwaterEncounterVoyage") is null,
+                "DeepwaterSulphurEngine stays neutral after idempotent Dispose");
+
+            // 4) ApplyDeepwaterStats: Stat 23023 (scatter objects) and MapCursedDucatEnabled isolation.
+            var neutralDw = new Dictionary<uint, int>();
+            LeagueMechanicsEngine.ApplyDeepwaterStats(new LeagueMechanicsConfig
+            {
+                Enabled = true,
+                Values = new(StringComparer.OrdinalIgnoreCase) { ["dw_miniboss"] = 30 }
+            }, neutralDw);
+            Check(!neutralDw.ContainsKey(Stat.MapDeepwaterUpgradeEnableScatterObjects)
+                && !neutralDw.ContainsKey(Stat.MapCursedDucatEnabled),
+                "ApplyDeepwaterStats does not inject scatter/cursed-ducat stats when flags and extra min/max are default");
+
+            var autoScatterDw = new Dictionary<uint, int>();
+            LeagueMechanicsEngine.ApplyDeepwaterStats(new LeagueMechanicsConfig
+            {
+                Enabled = true,
+                Values = new(StringComparer.OrdinalIgnoreCase) { ["dw_scatter_extra_max"] = 5 }
+            }, autoScatterDw);
+            Check(autoScatterDw.GetValueOrDefault(Stat.MapDeepwaterUpgradeEnableScatterObjects) == 1
+                && !autoScatterDw.ContainsKey(Stat.MapCursedDucatEnabled),
+                "Changing dw_scatter_extra_max auto-injects MapDeepwaterUpgradeEnableScatterObjects");
+
+            var bothFlagsCfg = new LeagueMechanicsConfig
+            {
+                Enabled = true,
+                Values = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["dw_force_scatter_objects"] = 1,
+                    ["dw_enable_cursed_ducats"] = 1,
+                }
+            };
+            var bothDw = new Dictionary<uint, int>();
+            LeagueMechanicsEngine.ApplyDeepwaterStats(bothFlagsCfg, bothDw);
+            var mapLeakCheck = new Dictionary<uint, int>();
+            LeagueMechanicsEngine.ApplyEarlyAtlasStats(bothFlagsCfg, mapLeakCheck);
+            LeagueMechanicsEngine.ApplyMapStats(bothFlagsCfg, mapLeakCheck);
+            Check(bothDw.GetValueOrDefault(Stat.MapDeepwaterUpgradeEnableScatterObjects) == 1
+                && bothDw.GetValueOrDefault(Stat.MapCursedDucatEnabled) == 1
+                && !mapLeakCheck.ContainsKey(Stat.MapDeepwaterUpgradeEnableScatterObjects)
+                && !mapLeakCheck.ContainsKey(Stat.MapCursedDucatEnabled),
+                "ApplyDeepwaterStats injects Stat 23023 and MapCursedDucatEnabled strictly in Deepwater zones");
+
+            // 5) WildwoodEntranceFix active with wildwood_force=1 even while Affliction.Enabled == false.
+            const string wwOwner = "studio-checks.deepwater.wildwood";
+            try
+            {
+                sulphurState.ResetAllLeagues();
+                sulphurState.UpdateAffliction(new AfflictionConfig());
+                using (var wwEngine = new AfflictionEngine(sulphurState, wwOwner))
+                {
+                    wwEngine.Register();
+                    Check(!WildwoodEntranceFix.IsNeeded(sulphurState.Current)
+                        && wwEngine.EntranceFix is null
+                        && GameEventOwners.Count(wwOwner) == 1, // only /bs_affliction reportCommand
+                        "WildwoodEntranceFix stays inactive when both Affliction and wildwood_force are off");
+
+                    sulphurState.SetLeaguesConfig(new LeagueMechanicsConfig
+                    {
+                        Enabled = true,
+                        Values = new(StringComparer.OrdinalIgnoreCase) { ["wildwood_force"] = 1 }
+                    });
+                    var firstFix = wwEngine.EntranceFix;
+                    Check(WildwoodEntranceFix.IsNeeded(sulphurState.Current)
+                        && firstFix is not null
+                        && GameEventOwners.Count(wwOwner) == 3, // /bs_affliction + PlayerEntered + AreaTick
+                        "WildwoodEntranceFix activates automatically when only wildwood_force > 0 is enabled");
+
+                    wwEngine.Apply(false);
+                    Check(ReferenceEquals(wwEngine.EntranceFix, firstFix) && GameEventOwners.Count(wwOwner) == 3,
+                        "WildwoodEntranceFix activation is idempotent on repeated Apply");
+
+                    sulphurState.ResetAllLeagues();
+                    Check(wwEngine.EntranceFix is null && GameEventOwners.Count(wwOwner) == 1,
+                        "WildwoodEntranceFix cleanly detaches when wildwood_force is turned off");
+                }
+                Check(GameEventOwners.Count(wwOwner) == 0,
+                    "WildwoodEntranceFix releases all hooks on Dispose");
+            }
+            finally
+            {
+                GameEventOwners.Release(wwOwner, GameEventOwners.ModuleRank);
+            }
+
+            // 6) ReloadAllFromDisk resyncs the "leagues" layer in SystemSettingsCoordinator automatically.
+            double origCraiceann = SystemSettings.Default.Get("deepwater_craiceann_chance");
+            using (var coord = new SystemSettingsCoordinator(_ => { }))
+            using (var lgEngine = new LeagueMechanicsEngine(sulphurState, coord, _ => { }))
+            {
+                const string reloadOwner = "studio-checks.deepwater.reload";
+                try
+                {
+                    lgEngine.Register(reloadOwner);
+                    sulphurState.SetLeaguesConfig(new LeagueMechanicsConfig
+                    {
+                        Enabled = true,
+                        Values = new(StringComparer.OrdinalIgnoreCase) { ["dw_craiceann_chance"] = 42 }
+                    });
+                    Check(Math.Abs(SystemSettings.Default.Get("deepwater_craiceann_chance") - 42) < 1e-6,
+                        "SetLeaguesConfig syncs deepwater_craiceann_chance via LeaguesChanged");
+
+                    // Simulate external disk restore (e.g. RevisionHistory rollback) and call ReloadAllFromDisk().
+                    File.WriteAllText(BalanceStudioState.LeaguesFilePath,
+                        """{"enabled":true,"values":{"dw_craiceann_chance":77}}""");
+                    int lootReloads = 0, gambaReloads = 0;
+                    sulphurState.LootChanged += () => lootReloads++;
+                    sulphurState.GambaChanged += () => gambaReloads++;
+                    sulphurState.ReloadAllFromDisk();
+                    Check(lootReloads == 1 && gambaReloads == 1, "Reload notifies loot and gamba subscribers once");
+                    Check(Math.Abs(SystemSettings.Default.Get("deepwater_craiceann_chance") - 77) < 1e-6,
+                        "ReloadAllFromDisk automatically resyncs SystemSettingsCoordinator layer 'leagues'");
+                }
+                finally
+                {
+                    GameEventOwners.Release(reloadOwner, GameEventOwners.ModuleRank);
+                }
+            }
+            Check(Math.Abs(SystemSettings.Default.Get("deepwater_craiceann_chance") - origCraiceann) < 1e-6,
+                "SystemSettingsCoordinator cleanly restores deepwater_craiceann_chance after Dispose");
+
+            // 7) PatchNotes RU/EN (0 Cyrillic in EN) & RevisionHistory edit counting.
+            var pnSnap = sulphurState.Current with
+            {
+                Leagues = new LeagueMechanicsConfig
+                {
+                    Enabled = true,
+                    Values = new(StringComparer.OrdinalIgnoreCase)
+                    {
+                        ["dw_sulphur_mult"] = 2.5,
+                        ["dw_chart_unidentified"] = 0,
+                        ["dw_craiceann_chance"] = 50,
+                        ["dw_btl_divine_orb"] = 1200,
+                        ["dw_force_scatter_objects"] = 1,
+                        ["dw_enable_cursed_ducats"] = 1,
+                    }
+                }
+            };
+            var ruNotes = new PatchNotes(ru: true, "Test", 1, "");
+            ruNotes.Build(pnSnap, new AccessConfig());
+            var enNotes = new PatchNotes(ru: false, "Test", 1, "");
+            enNotes.Build(pnSnap, new AccessConfig());
+            var ruLg = ruNotes.Sections.FirstOrDefault(sec => sec.Id == "leagues");
+            var enLg = enNotes.Sections.FirstOrDefault(sec => sec.Id == "leagues");
+            Check(ruLg is not null && ruLg.Entries.Count >= 6
+                && ruLg.Entries.Any(e => e.Label.Contains("Dead Man's Sulphur"))
+                && ruLg.Entries.Any(e => e.Entity == "Curse of the Allflame (3.29)"),
+                "RU PatchNotes includes new Deepwater Sulphur, bottle, chart and hook overrides");
+            Check(enLg is not null && enLg.Entries.Count >= 6
+                && enLg.Entries.All(e => !HasCyrillic(e.Label) && !HasCyrillic(e.Before) && !HasCyrillic(e.After)
+                    && !HasCyrillic(e.Entity) && !HasCyrillic(e.Delta) && !HasCyrillic(e.Badge)),
+                "EN PatchNotes includes new Deepwater overrides with zero Cyrillic");
+            Check(RevisionHistoryService.CountActiveEdits(pnSnap, new AccessConfig()) >= 6,
+                "RevisionHistoryService counts all new Deepwater overrides");
+        }
+        finally
+        {
+            sulphurState.ResetAllLeagues();
+            if (File.Exists(BalanceStudioState.LeaguesFilePath))
+                File.Delete(BalanceStudioState.LeaguesFilePath);
+        }
     }
 
     static void PetTiers()
@@ -2652,14 +3201,16 @@ internal static class StudioChecks
         };
         var randRng = new Random(123);
         var curVals = Enumerable.Range(0, 40).Select(_ => (int)FullStackDropsEngine.ComputeStack(wisdom, 1, randomEveryCfg, randRng)).ToArray();
-        var goldVals = Enumerable.Range(0, 40).Select(_ => (int)FullStackDropsEngine.ComputeStack(gold, 500, randomEveryCfg, randRng)).ToArray();
+        var goldVals = Enumerable.Range(0, 40).Select(_ => (int)FullStackDropsEngine.ComputeStack(gold, 100, randomEveryCfg, randRng)).ToArray();
+        var goldNoShrink = Enumerable.Range(0, 10).Select(_ => (int)FullStackDropsEngine.ComputeStack(gold, 500, randomEveryCfg, randRng)).ToArray();
         var azVals = Enumerable.Range(0, 40).Select(_ => (int)FullStackDropsEngine.ComputeAzurite(10, randomEveryCfg.Azurite, randRng)).ToArray();
         Check(curVals.All(v => v is >= 3 and <= 7) && curVals.Distinct().Count() > 1
             && goldVals.All(v => v is >= 200 and <= 350) && goldVals.Distinct().Count() > 1
+            && goldNoShrink.All(v => v == 500)
             && azVals.All(v => v is >= 150 and <= 250) && azVals.Distinct().Count() > 1,
-            "Group random mode runs on every drop even when chancePct is 0 (and can override gold downward)");
+            "Group random mode runs on every drop even when chancePct is 0 and never shrinks existing gold stacks");
 
-        // 5. Gold hard clamp at 65535 (unnormalized + normalized, fixed + random).
+        // 5. Gold hard clamp at table MaxStack = 50000 (unnormalized + normalized, fixed + random).
         var rawOverGoldFixed = new FullStackDropsConfig
         {
             Enabled = true,
@@ -2672,11 +3223,11 @@ internal static class StudioChecks
         };
         var normOverGoldFixed = FullStackDropsConfig.Normalize(rawOverGoldFixed);
         var normOverGoldRandom = FullStackDropsConfig.Normalize(rawOverGoldRandom);
-        Check(FullStackDropsEngine.ComputeStack(gold, 10, rawOverGoldFixed, rng) == 65535
-            && FullStackDropsEngine.ComputeStack(gold, 10, rawOverGoldRandom, rng) == 65535
-            && normOverGoldFixed.Gold.FixedCount == 65535
-            && normOverGoldRandom.Gold.MinCount == 65535 && normOverGoldRandom.Gold.MaxCount == 65535,
-            "Gold is strictly clamped to 65535 in both fixed and random modes");
+        Check(FullStackDropsEngine.ComputeStack(gold, 10, rawOverGoldFixed, rng) == 50000
+            && FullStackDropsEngine.ComputeStack(gold, 10, rawOverGoldRandom, rng) == 50000
+            && normOverGoldFixed.Gold.FixedCount == 50000
+            && normOverGoldRandom.Gold.MinCount == 50000 && normOverGoldRandom.Gold.MaxCount == 50000,
+            "Gold is strictly clamped to 50000 (client.db GoldCoin.MaxStack) in both fixed and random modes");
 
         // 6. Per-item overrides parsing, priority, and 0 exclusion.
         Check(FullStackDropsConfig.TryParseOverride("50", out var p1) && p1.ChancePct == 50 && p1.Mode == "full"
@@ -2705,7 +3256,7 @@ internal static class StudioChecks
             && FullStackDropsEngine.ComputeStack(wisdom, 1, ovCfg, rng) == 1
             && FullStackDropsEngine.ComputeStack(divine, 1, ovCfg, rng) == 4
             && FullStackDropsEngine.ComputeStack(scarab, 1, ovCfg, rng) == 7
-            && FullStackDropsEngine.ComputeStack(gold, 50, ovCfg, rng) == 65535
+            && FullStackDropsEngine.ComputeStack(gold, 50, ovCfg, rng) == 50000
             && FullStackDropsEngine.ComputeStack(divCard, 1, ovCfg, rng) == 8,
             "Per-item overrides take priority over groups including 0 exclusion and gold cap");
 
@@ -3089,6 +3640,14 @@ internal static class StudioChecks
         int prepBefore = GameEvents.GroundItemPreparing.All.Count();
         int claimBefore = GameEvents.GroundItemClaiming.All.Count();
         var acEngine = new LootAntiClutterEngine(state, null!, null!, null!, null!, log);
+        foreach (var protectedType in new[] { Base("Metadata/Items/TestFruit", "Wombgift", "BrequelFruit"),
+            Base(DeepwaterSulphurEngine.SulphurBaseId, "Dead Man's Sulphur", "StackableCurrency", 50_000) })
+        {
+            var protectedDrop = MakeItem(protectedType);
+            Check(LootAntiClutterEngine.IsProtectedFromDeletion(protectedDrop, protectedType, false)
+                && !LootAntiClutterEngine.ShouldDeleteByFilter(engineStock, protectedDrop, protectedType, 83, false, delS3Stock),
+                "Never delete league drop " + protectedType.Id);
+        }
         acEngine.Register(testOwner);
         Check(GameEvents.GroundItemPreparing.All.Count() == prepBefore + 1
             && GameEvents.GroundItemClaiming.All.Count() == claimBefore + 1,
@@ -5277,6 +5836,23 @@ internal static class StudioChecks
         notes.Build(vanilla, new());
         Check(vanilla.EffectiveBreachTree.IsEmpty && notes.Sections.Count == 0 && RevisionHistoryService.CountActiveEdits(vanilla) == 0,
             "Breach neutral profile");
+        var neutralRewardsBreach = new BreachTreeConfig
+        {
+            RewardTuning = new BreachRewardTuning
+            {
+                Enabled = true,
+                RareMinAffixes = 0,
+                RareMaxAffixTier = 0,
+                ExtraDivineRerolls = 0,
+                RareToUniqueUpgradeChancePct = 0,
+                FoulbornChanceOverridePct = -1,
+            }
+        };
+        Check(neutralRewardsBreach.Count == 0 && neutralRewardsBreach.IsEmpty && !neutralRewardsBreach.RewardTuning.IsActive,
+            $"BreachTreeConfig.Count must be 0 when RewardTuning.Enabled=true with 5 neutral fields (got Count={neutralRewardsBreach.Count})");
+        var neutralNotes = new PatchNotes(false, "Test", 1, "");
+        neutralNotes.Build(vanilla with { Trees = new PassiveTreesConfig { Breach = neutralRewardsBreach } }, new());
+        Check(neutralNotes.Sections.Count == 0, "Neutral RewardTuning with Enabled=true must emit zero PatchNotes sections");
         var graph = PassiveTreesCatalogBridge.Shared.Breach;
         Check(graph.ById.Count == 98 && graph.Branches.Select(b => b.NodeCount).SequenceEqual([39,11,40,8]) &&
             graph.Edges.All(e => graph.ById[e[0]].BreachBranch == graph.ById[e[1]].BreachBranch) &&
@@ -5724,6 +6300,7 @@ internal static class StudioChecks
         Check(builder.Edit(changed.Id, "Updated", design with { Quality = 0, ItemLevel = 88 }).Single().Item.ItemLevel == 88, "Update blueprint");
 
         // Regression: Well-Rolled preserves fractured explicit mods even when implicit mods precede them
+        PackOneItems(ring, unique.Catalog);
         var fracRng = new Random(7);
         var fracBase = Program.Rolls.Roll(ItemCatalog.Create(ring, random: fracRng) with { ItemLevel = 83, Rarity = ItemRarity.Rare }, ItemRarity.Rare, fracRng);
         var fracItem = fracBase with { FracturedCount = 1 };
@@ -11307,6 +11884,48 @@ internal static class StudioChecks
                 await SendConfig("presets/import", export);
                 Check(qolServer.Revisions.ListSummaries().Count == 3, "Library import leaves history alone");
             }
+
+            // Wave 4: X-BS-Skip-Revision: 1 batches multi-domain saves into a single revision entry.
+            int revBeforeBatch = qolServer.Revisions.ListSummaries().Count;
+            using (var req1 = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, $"http://127.0.0.2:{qPort}/api/qol/save"))
+            {
+                req1.Headers.Add("X-BS-Skip-Revision", "1");
+                req1.Content = new System.Net.Http.StringContent("{\"autoLevelGems\":true}", System.Text.Encoding.UTF8, "application/json");
+                using var r1 = await http.SendAsync(req1);
+                Check((int)r1.StatusCode == 200 && qolState.Current.EffectiveConvenience.AutoLevelGems,
+                    "Intermediate batch POST with X-BS-Skip-Revision: 1 returns 200");
+            }
+            using (var revMidBatch = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/revisions")))
+            {
+                Check(revMidBatch.RootElement.GetProperty("revisions").GetArrayLength() == revBeforeBatch,
+                    "X-BS-Skip-Revision: 1 skips recording intermediate revision");
+            }
+            using (var r2 = await http.PostAsync($"http://127.0.0.2:{qPort}/api/access/save",
+                new System.Net.Http.StringContent("{\"respecCommandAccess\":\"admins\"}", System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)r2.StatusCode == 200 && qolAccess.Current.RespecCommandAccess == "admins",
+                    "Final batch POST without X-BS-Skip-Revision returns 200");
+            }
+            using (var revAfterBatch = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/revisions")))
+            {
+                var afterArr = revAfterBatch.RootElement.GetProperty("revisions").EnumerateArray().ToArray();
+                Check(afterArr.Length == revBeforeBatch + 1 && afterArr[0].GetProperty("section").GetString() == "access",
+                    $"2-POST batch with X-BS-Skip-Revision: 1 records exactly 1 revision (got {afterArr.Length - revBeforeBatch})");
+            }
+            using (var guestSkipReq = new System.Net.Http.HttpRequestMessage(System.Net.Http.HttpMethod.Post, $"http://127.0.0.2:{qPort + 1}/api/qol/save"))
+            {
+                guestSkipReq.Headers.Add("X-BS-Skip-Revision", "1");
+                guestSkipReq.Content = new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json");
+                using var guestSkipRes = await http.SendAsync(guestSkipReq);
+                Check((int)guestSkipRes.StatusCode == 403, "Guest port 7076 still rejects POST with X-BS-Skip-Revision: 1 (403)");
+            }
+            using (var restoreClean = await http.PostAsync($"http://127.0.0.2:{qPort}/api/revisions/restore",
+                new System.Net.Http.StringContent(JsonSerializer.Serialize(new { id = baselineId }), System.Text.Encoding.UTF8, "application/json")))
+            {
+                Check((int)restoreClean.StatusCode == 200 && qolAccess.Current.RespecCommandAccess == "off"
+                    && !qolState.Current.EffectiveConvenience.AutoLevelGems,
+                    "Restore baseline reverts both batched saves cleanly");
+            }
             foreach (string section in new[] { "fullstack", "anticlutter", "smartid" })
                 foreach (string action in new[] { "save", "reset" })
                 {
@@ -15491,6 +16110,76 @@ internal static class StudioChecks
             "Disabled difficulty reports 0 active rules");
         Check(WebEditorServer.CountActiveDifficultyRules(pnDiff) >= 7,
             "Enabled difficulty counts all active global, penalty, level-rule, boss, and league rules");
+
+        // 6. Wave A fixes: multi-league non-explosive aggregation, real IsUberAreaOrMap, Tab overlay areaLevelRules
+        ulong BitOf(string key) => 1UL << DifficultyLeagueDetector.Mechanics.Single(m => m.Key == key).BitIndex;
+        var multiLgCfg = new MonsterDifficultyConfig
+        {
+            Enabled = true,
+            LeagueMechanics = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["breach"] = new LeagueMechanicDifficultyProfile { HpPct = 150, DamagePct = 140, SpeedPct = 15 },
+                ["delirium"] = new LeagueMechanicDifficultyProfile { HpPct = 150, DamagePct = 140, SpeedPct = 20 },
+                ["torment"] = new LeagueMechanicDifficultyProfile { HpPct = 150, DamagePct = 140, SpeedPct = 10 },
+            }
+        };
+        var triAgg = MonsterDifficultyEngine.ComputeEffectiveStats(multiLgCfg, "normal", 83, null,
+            BitOf("breach") | BitOf("delirium") | BitOf("torment"));
+        Check(Math.Abs(triAgg.HpFactor - 1.5) < 1e-6 && triAgg.DamagePlusPct == 40
+            && triAgg.AttackCastSpeedPct == 20 && triAgg.MoveSpeedPct == 20,
+            $"Multi-league Breach+Delirium+Torment (150% each) must take max 1.5x (not 3.375x) and max speed +20 (got hp={triAgg.HpFactor}, dmg={triAgg.DamagePlusPct}, spd={triAgg.MoveSpeedPct})");
+        var singleAgg = MonsterDifficultyEngine.ComputeEffectiveStats(multiLgCfg, "normal", 83, null, BitOf("breach"));
+        Check(Math.Abs(singleAgg.HpFactor - 1.5) < 1e-6 && singleAgg.MoveSpeedPct == 15,
+            "Single league match keeps exact behavior");
+        var mixedLgCfg = new MonsterDifficultyConfig
+        {
+            Enabled = true,
+            LeagueMechanics = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["breach"] = new LeagueMechanicDifficultyProfile { HpPct = 150, DamagePct = 120, SpeedPct = 15 },
+                ["delirium"] = new LeagueMechanicDifficultyProfile { HpPct = 80, DamagePct = 75, SpeedPct = -25 },
+            }
+        };
+        var mixedAgg = MonsterDifficultyEngine.ComputeEffectiveStats(mixedLgCfg, "normal", 83, null,
+            BitOf("breach") | BitOf("delirium"));
+        Check(Math.Abs(mixedAgg.HpFactor - 1.2) < 1e-6 && mixedAgg.DamagePlusPct == -10 && mixedAgg.MoveSpeedPct == -25,
+            $"Mixed buff/nerf leagues combine maxBuff*minNerf and strongest abs speed (got hp={mixedAgg.HpFactor}, dmg={mixedAgg.DamagePlusPct}, spd={mixedAgg.MoveSpeedPct})");
+
+        // IsUberAreaOrMap: L85 regular map must be false; real Uber arenas / fragments / keystones must be true
+        var regL85Run = new MapDevice.Run("Hero", new MapDevice.MapArea(45622, "MapWorldsSanctuary", "Sanctuary", 17) { Level = 85, IsMapArea = true }, MapMods.None) { Atlas = true };
+        var uberShaperL85Run = new MapDevice.Run("Hero", new MapDevice.MapArea(1000, "MapWorldsShapersRealm", "The Shaper's Realm", 17) { Level = 85, IsMapArea = true }, MapMods.None);
+        var normalUberElderL84Run = new MapDevice.Run("Hero", new MapDevice.MapArea(1001, "MapWorldsElderArenaUber", "The Shaper's Realm", 17) { Level = 84, IsMapArea = true }, MapMods.None);
+        var uberFragRun = new MapDevice.Run("Hero", new MapDevice.MapArea(1002, "MapWorldsShapersRealm", "The Shaper's Realm", 16) { Level = 84, IsMapArea = true }, MapMods.None) { ItemRow = 4179 };
+        Check(!MonsterDifficultyEngine.IsUberAreaOrMap("MapWorldsSanctuary", regL85Run, null),
+            "Regular L85 T17 map must NOT be classified as Uber area");
+        Check(!MonsterDifficultyEngine.IsUberAreaOrMap("MapWorldsElderArenaUber", normalUberElderL84Run, null),
+            "Normal L84 Uber Elder without keystone must NOT be classified as Uber Uber Elder");
+        Check(MonsterDifficultyEngine.IsUberAreaOrMap("MapAtziri2", null, null)
+            && MonsterDifficultyEngine.IsUberAreaOrMap("MapWorldsMemoryBoss1_Uber", null, null)
+            && MonsterDifficultyEngine.IsUberAreaOrMap("MapWorldsShapersRealm", uberShaperL85Run, null)
+            && MonsterDifficultyEngine.IsUberAreaOrMap("MapWorldsShapersRealm", uberFragRun, null)
+            && MonsterDifficultyEngine.IsUberAreaOrMap("MavenBoss", null, new Dictionary<uint, int> { [Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone] = -70 }),
+            "Real Uber arenas, fragments, and keystone stats must be detected as Uber");
+
+        // OnAreaDisplayStats includes active AreaLevelRule when Global multipliers are neutral
+        state.SetDifficultyConfig(new()
+        {
+            Monsters = new MonsterDifficultyConfig
+            {
+                Enabled = true,
+                ShowInMapOverlay = true,
+                AreaLevelRules = [new AreaLevelDifficultyRule { Id = "red", Label = "Red", MinLevel = 78, MaxLevel = 83, HpPct = 125, DamagePct = 120, SpeedPct = 10 }],
+            }
+        }, "difficulty");
+        var t16DispRun = new MapDevice.Run("Hero", new MapDevice.MapArea(14512, "MapWorldsChimera", "Pit of the Chimera", 16) { Level = 83, IsMapArea = true }, MapMods.None);
+        var t16Disp = engine.OnAreaDisplayStats(new AreaStatsRequest("Hero", "Standard", 14512, t16DispRun));
+        Check(t16Disp is not null && t16Disp.GetValueOrDefault(Stat.MapMonstersLifePlusPct) == 25
+            && t16Disp.GetValueOrDefault(Stat.MapMonstersDamagePlusPct) == 20
+            && t16Disp.GetValueOrDefault(Stat.MapMonsterAttackCastAndMovementSpeedPlusPct) == 10,
+            "OnAreaDisplayStats must display active AreaLevelRule multipliers when Global is 1.0");
+        state.SetDifficultyConfig(new(), "difficulty");
+        Check(engine.OnAreaDisplayStats(new AreaStatsRequest("Hero", "Standard", 14512, t16DispRun)) is null,
+            "Disabled difficulty must still return null from OnAreaDisplayStats");
     }
 
     static void AtlasTreePipelineChecks(string repo)
@@ -16206,9 +16895,9 @@ internal static class StudioChecks
         Check(sawPreservedT5 && sawPreservedT6 && preserveMismatch is null,
             $"Promoted rare corrupted T4 map preserves Rarity/ItemLevel/Quality/Corrupted/Identified/Mods on T5 and T6 ({preserveMismatch ?? "ok"})");
 
-        ushort customUniqueVisual = t4Type.VisualIdentity == 12345 ? (ushort)12346 : (ushort)12345;
+        ushort customArtVisual = t4Type.VisualIdentity == 12345 ? (ushort)12346 : (ushort)12345;
         var customArtMap = new ItemDrops.Drop(
-            sampleRareT4.Item with { Rarity = ItemRarity.Unique, VisualIdentity = customUniqueVisual },
+            sampleRareT4.Item with { Rarity = ItemRarity.Rare, VisualIdentity = customArtVisual },
             t4Type);
         bool sawCustomArtUpgrade = false;
         for (int i = 0; i < 200 && !sawCustomArtUpgrade; i++)
@@ -16218,12 +16907,24 @@ internal static class StudioChecks
             {
                 var upU = listU[0];
                 int upTier = atlas.TierOf(upU.Type.Hash) ?? 0;
-                Check(upU.Item.VisualIdentity == customUniqueVisual && upU.Type.Id == $"Metadata/Items/Maps/MapKeyTier{upTier}",
-                    $"Unique-art MapKey retains custom VisualIdentity when promoted to T{upTier}");
+                Check(upU.Item.VisualIdentity == customArtVisual && upU.Type.Id == $"Metadata/Items/Maps/MapKeyTier{upTier}",
+                    $"Custom-art MapKey retains custom VisualIdentity when promoted to T{upTier}");
                 sawCustomArtUpgrade = true;
             }
         }
-        Check(sawCustomArtUpgrade, "Unique-art MapKey promotion scenario executed");
+        Check(sawCustomArtUpgrade, "Custom-art non-unique MapKey promotion scenario executed");
+
+        var uniqueRarityMap = new ItemDrops.Drop(
+            sampleRareT4.Item with { Rarity = ItemRarity.Unique, VisualIdentity = customArtVisual },
+            t4Type);
+        bool sawUniquePromotion = false;
+        for (int i = 0; i < 200; i++)
+        {
+            var listUniq = new List<ItemDrops.Drop> { uniqueRarityMap };
+            if (NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(listUniq, MonsterRarity.Unique, 4, atlas, Program.Items, mapRng) > 0)
+                sawUniquePromotion = true;
+        }
+        Check(!sawUniquePromotion, "Unique maps are skipped by NaturalMapTierDropsEngine");
 
         // 3c. Verify T15 boss clamps at T16 (never T17) and already-upgraded maps are never double-upgraded
         string? t15BaseMismatch = null;
@@ -16994,6 +17695,1380 @@ internal static class StudioChecks
             state.ResetAllGamba();
             SystemSettings.Default.Replace(origSettings);
         }
+    }
+
+    static async Task AuditFixPack4Checks(string repo)
+    {
+        string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
+        string webRoot = Path.Combine(modDir, "Web");
+        var origSettings = new Dictionary<string, double>(SystemSettings.Default.Values, StringComparer.OrdinalIgnoreCase);
+
+        // 1. Block 1: ApplyProfile + ReloadAllFromDisk + SystemSettingsCoordinator (gamba_valdo) + LadderService cache invalidation
+        {
+            const string owner = "pack4-block1";
+            var state = new BalanceStudioState(_ => { });
+            var access = new AccessControl(_ => { });
+            var revisions = new RevisionHistoryService(state, access, _ => { });
+            using var settings = new SystemSettingsCoordinator(_ => { });
+            var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+            var lootCat = new LootCatalogBridge(uniqueCat);
+            var gambaCat = new GambaCatalogBridge(lootCat);
+            using var lootHooks = new LootBalanceHooks(state, lootCat, uniqueCat, _ => { }, settings);
+            using var excitingHooks = new ExcitingHooks(state, _ => { });
+            using var gambaHooks = new GambaHooks(state, gambaCat, excitingHooks, _ => { }, settings);
+            using var leaguesEngine = new LeagueMechanicsEngine(state, settings, _ => { });
+            using var campaign = new CampaignProgressionEngine(state, settings, _ => { });
+            using var telemetry = new PlayerTelemetryService(campaign, _ => { }, lootCat);
+            using var cosmetics = new CosmeticsDropsEngine(state, modDir, _ => { });
+            using var challenges = new ChallengesEngine(state, telemetry, cosmetics, uniqueCat, _ => { });
+            string snapDir = Path.Combine("data", "mods", "pack4-snaps-b1-" + Guid.NewGuid().ToString("N"));
+            var snaps = new BuildSnapshotService(uniqueCat.Formatter, _ => { }, snapDir);
+            using var ladder = new LadderService(state, campaign, telemetry, challenges, snaps, _ => { });
+
+            int lootHits = 0, gambaHits = 0, leaguesHits = 0, uniqueHits = 0, idolHits = 0, craftHits = 0, diffHits = 0, fastHits = 0, ladderHits = 0;
+            state.LootChanged += () => lootHits++;
+            state.GambaChanged += () => gambaHits++;
+            state.LeaguesChanged += () => leaguesHits++;
+            state.UniquesChanged += () => uniqueHits++;
+            state.IdolsChanged += () => idolHits++;
+            state.CraftingChanged += () => craftHits++;
+            state.DifficultyChanged += () => diffHits++;
+            state.FastCampaignChanged += () => fastHits++;
+            state.LadderChanged += () => ladderHits++;
+
+            lootHooks.Register(owner);
+            gambaHooks.Register(owner);
+            leaguesEngine.Register(owner);
+            try
+            {
+                // Prime ladder cache
+                _ = ladder.BuildAllRows();
+
+                // ApplyProfile transactionally commits all 24 files and notifies all subsystems + gamba_valdo SystemSettings
+                var profileSnap = state.Current with
+                {
+                    Loot = new LootBalanceConfig { Categories = new CategoryLootWeights { Currency = 2.25 } },
+                    Gamba = new GambaBalanceConfig
+                    {
+                        Valdo = new ValdoGambaConfig { Enabled = true, VoidMapChancePct = 12.0 }
+                    },
+                    Ladder = new LadderConfig { Enabled = true, HideAccounts = ["Pack4HiddenAcc"] },
+                };
+                state.ApplyProfile(profileSnap, revisions);
+                Check(lootHits == 1 && gambaHits == 1 && leaguesHits == 1
+                    && uniqueHits == 1 && idolHits == 1 && craftHits == 1
+                    && diffHits == 1 && fastHits == 1 && ladderHits == 1,
+                    $"ApplyProfile fires unified notifications once each (loot={lootHits}, gamba={gambaHits}, leagues={leaguesHits})");
+                Check(Math.Abs(SystemSettings.Default.Get("valdo_void_map_chance_pct") - 12.0) < 1e-6,
+                    "ApplyProfile propagates gamba_valdo layer to SystemSettingsCoordinator");
+                Check(Math.Abs(SystemSettings.Default.Get("drop_multiplier_currency") - origSettings.GetValueOrDefault("drop_multiplier_currency", 1.0) * 2.25) < 1e-5,
+                    "ApplyProfile propagates loot layer to SystemSettingsCoordinator");
+
+                // ReloadAllFromDisk also notifies all subsystems and resets LadderService cache
+                state.ReloadAllFromDisk();
+                Check(lootHits == 2 && gambaHits == 2 && leaguesHits == 2
+                    && uniqueHits == 2 && idolHits == 2 && craftHits == 2
+                    && diffHits == 2 && fastHits == 2 && ladderHits == 2,
+                    "ReloadAllFromDisk fires unified notifications for all subsystems");
+
+                // Verify LadderService cache was invalidated by checking cached field via reflection
+                var cachedRowsField = typeof(LadderService).GetField("_cachedRows", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Check(cachedRowsField?.GetValue(ladder) is null, "LadderService cache is invalidated on ApplyProfile / ReloadAllFromDisk");
+            }
+            finally
+            {
+                GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+                gambaHooks.Dispose();
+                lootHooks.Dispose();
+                leaguesEngine.Dispose();
+                state.ResetAllGamba();
+                state.ResetAllLoot();
+                state.ResetAllLadder();
+                SystemSettings.Default.Replace(origSettings);
+                try { if (Directory.Exists(snapDir)) Directory.Delete(snapDir, true); } catch { }
+            }
+        }
+
+        // 2. Block 2 [K4]: Corrupted balance-studio-access.json fails closed (never resets CommandFirewallEnabled=false)
+        {
+            string accPath = AccessControl.AccessFilePath;
+            bool hadAcc = File.Exists(accPath);
+            string? prevAccRaw = hadAcc ? File.ReadAllText(accPath) : null;
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(accPath)!);
+                File.WriteAllText(accPath, "{ invalid json !!!");
+                var coldLogs = new List<string>();
+                var coldAcl = new AccessControl(coldLogs.Add);
+                Check(coldAcl.IsFailClosed && coldAcl.Current.CommandFirewallEnabled
+                    && coldAcl.Current.AllowLockoutWithEmptyAdmins
+                    && !coldAcl.Current.EmptyAdminsSafetyActive
+                    && !coldAcl.Current.ListenExternal
+                    && coldAcl.Current.WhitelistCommands.Count == 0
+                    && coldLogs.Any(l => l.Contains("fail-closed", StringComparison.OrdinalIgnoreCase)),
+                    "Cold start on corrupted access JSON enters fail-closed mode with CommandFirewallEnabled=true");
+                var aclLayout = new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []);
+                var aclPlayer = new Player(aclLayout, 2, 2);
+                aclPlayer.Character.Account = "NormalPlayer";
+                aclPlayer.Character.Name = "Hero";
+                var verdict = coldAcl.EvaluateCommand(aclPlayer, "/pet");
+                Check(!verdict.Allowed, "Fail-closed AccessControl blocks non-admin commands");
+
+                // Valid config in memory is preserved if disk file later gets corrupted
+                coldAcl.Update(c => new AccessConfig
+                {
+                    CommandFirewallEnabled = true,
+                    AdminAccounts = ["TrustedAdmin"],
+                    FirewallMode = "whitelist",
+                    WhitelistCommands = ["bs_stats"],
+                });
+                File.WriteAllText(accPath, "null");
+                var reloaded = coldAcl.ReloadFromDisk();
+                Check(reloaded.CommandFirewallEnabled && reloaded.AdminAccounts.Contains("TrustedAdmin"),
+                    "ReloadFromDisk on corrupted access JSON preserves last valid in-memory configuration");
+            }
+            finally
+            {
+                if (hadAcc && prevAccRaw is not null) File.WriteAllText(accPath, prevAccRaw);
+                else if (File.Exists(accPath)) File.Delete(accPath);
+            }
+        }
+
+        // 3. Block 2 [C6]: StudioHttpContext parser rejects duplicate Content-Length, TE+CL, bad chunk CRLF, >64 KiB headers
+        {
+            async Task<int> ExpectProtocolError(string rawHttp)
+            {
+                using var ms = new MemoryStream(System.Text.Encoding.Latin1.GetBytes(rawHttp));
+                try
+                {
+                    await StudioHttpContext.ParseRequestFromStreamAsync(ms, 1024 * 1024, CancellationToken.None);
+                    return 200;
+                }
+                catch (StudioHttpProtocolException ex)
+                {
+                    return ex.StatusCode;
+                }
+            }
+
+            Check(await ExpectProtocolError("POST /api/test HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\nContent-Length: 8\r\n\r\ntest") == 400,
+                "StudioHttpContext rejects differing duplicate Content-Length with 400");
+            Check(await ExpectProtocolError("POST /api/test HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\nContent-Length: 4\r\n\r\n4\r\ntest\r\n0\r\n\r\n") == 400,
+                "StudioHttpContext rejects simultaneous Transfer-Encoding + Content-Length with 400");
+            Check(await ExpectProtocolError("POST /api/test HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n4\r\ntestXX0\r\n\r\n") == 400,
+                "StudioHttpContext rejects malformed chunk terminator (non-CRLF) with 400");
+
+            // Valid chunked request succeeds
+            using (var validChunk = new MemoryStream(System.Text.Encoding.Latin1.GetBytes("POST /api/test HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n4\r\ntest\r\n0\r\n\r\n")))
+            {
+                var req = await StudioHttpContext.ParseRequestFromStreamAsync(validChunk, 1024 * 1024, CancellationToken.None);
+                using var sr = new StreamReader(req.InputStream);
+                Check(await sr.ReadToEndAsync() == "test", "StudioHttpContext accepts valid chunked body with CRLF terminator");
+            }
+
+            // Oversized headers > 64 KiB rejected with 431 without overshooting read budget
+            string hugeHeaders = "GET / HTTP/1.1\r\nHost: localhost\r\nX-Pad: " + new string('A', 65 * 1024) + "\r\n\r\n";
+            using (var hugeMs = new MemoryStream(System.Text.Encoding.Latin1.GetBytes(hugeHeaders)))
+            {
+                int status = 200;
+                try { await StudioHttpContext.ParseRequestFromStreamAsync(hugeMs, 1024 * 1024, CancellationToken.None); }
+                catch (StudioHttpProtocolException ex) { status = ex.StatusCode; }
+                Check(status == 431 && hugeMs.Position <= 64 * 1024 + 4,
+                    $"StudioHttpContext enforces strict 64 KiB header cap with 431 (pos={hugeMs.Position})");
+            }
+        }
+
+        // 4. Block 2 [K2]: Guest portal :7076 & unauthenticated :7075 respect Ladder.Enabled=false and HideAccounts
+        if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+        {
+            var pState = new BalanceStudioState(_ => { });
+            var pAccess = new AccessControl(_ => { });
+            var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+            var lootCat = new LootCatalogBridge(uniqueCat);
+            var gambaCat = new GambaCatalogBridge(lootCat);
+            var idolCat = new IdolCatalogBridge(uniqueCat.Formatter, uniqueCat);
+            using var settings = new SystemSettingsCoordinator(_ => { });
+            using var campaign = new CampaignProgressionEngine(pState, settings, _ => { });
+            using var telemetry = new PlayerTelemetryService(campaign, _ => { }, lootCat);
+            using var cosmetics = new CosmeticsDropsEngine(pState, modDir, _ => { });
+            using var challenges = new ChallengesEngine(pState, telemetry, cosmetics, uniqueCat, _ => { });
+            string pSnapDir = Path.Combine("data", "mods", "pack4-snaps-k2-" + Guid.NewGuid().ToString("N"));
+            var pSnaps = new BuildSnapshotService(uniqueCat.Formatter, _ => { }, pSnapDir);
+            using var ladder = new LadderService(pState, campaign, telemetry, challenges, pSnaps, _ => { });
+            using var petAutoLoot = new PetAutoLootEngine(pState, cosmetics, null!, _ => { });
+
+            // Seed two cosmetic saves: VisibleP4 and HiddenP4
+            string cosSaveDir = Path.Combine("data", "mods", "balance-studio-cosmetics", "saves");
+            Directory.CreateDirectory(cosSaveDir);
+            string visFile = Path.Combine(cosSaveDir, "VisibleP4.json");
+            string hidFile = Path.Combine(cosSaveDir, "HiddenP4.json");
+            File.WriteAllText(visFile, """{"cosmetics":[123],"hideouts":[]}""");
+            File.WriteAllText(hidFile, """{"cosmetics":[456],"hideouts":[]}""");
+
+            int port = Random.Shared.Next(45100, 47900);
+            var ctor = typeof(WebEditorServer).GetConstructors().Single();
+            object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+            {
+                "port" => port, "modFolder" => modDir, "state" => pState,
+                "uniqueCatalog" => uniqueCat, "lootCatalog" => lootCat, "gambaCatalog" => gambaCat, "idolCatalog" => idolCat,
+                "access" => pAccess, "cosmeticsDrops" => cosmetics, "petAutoLoot" => petAutoLoot,
+                "telemetryService" => telemetry, "challengesEngine" => challenges, "ladderService" => ladder,
+                "campaignEngine" => campaign, "log" => (Action<string>)(_ => { }),
+                _ => null
+            };
+            using var editor = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+            using var listener = new System.Net.HttpListener();
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            listener.Start();
+            using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(5) };
+
+            async Task<(int Status, JsonElement Json)> FetchPortal(string path, bool guest)
+            {
+                var task = http.GetAsync($"http://127.0.0.1:{port}{path}");
+                var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+                await editor.CheckRequest(ctx, guest: guest);
+                using var resp = await task;
+                string body = await resp.Content.ReadAsStringAsync();
+                return ((int)resp.StatusCode, JsonSerializer.Deserialize<JsonElement>(body));
+            }
+
+            try
+            {
+                pState.SetChallengesConfig(new ChallengesConfig { Enabled = true });
+                pState.SetLadderConfig(new LadderConfig { Enabled = true, HideAccounts = ["HiddenP4"] });
+
+                var (st1, cosmAccs) = await FetchPortal("/api/portal/cosmetics/accounts", guest: true);
+                var accList = cosmAccs.GetProperty("accounts").EnumerateArray().Select(e => e.GetString()).ToList();
+                Check(st1 == 200 && accList.Contains("VisibleP4") && !accList.Contains("HiddenP4"),
+                    "Guest /api/portal/cosmetics/accounts respects HideAccounts");
+
+                var (_, cosmTrackHid) = await FetchPortal("/api/portal/cosmetics/tracker?view=collection&account=HiddenP4", guest: true);
+                Check(string.IsNullOrEmpty(cosmTrackHid.GetProperty("account").GetString()),
+                    "Guest /api/portal/cosmetics/tracker hides account in HideAccounts");
+
+                var (_, chalHid) = await FetchPortal("/api/portal/challenges?account=HiddenP4", guest: true);
+                var chalAccs = chalHid.GetProperty("accounts").EnumerateArray().Select(e => e.GetString()).ToList();
+                Check(!chalAccs.Contains("HiddenP4") && string.IsNullOrEmpty(chalHid.GetProperty("selectedAccount").GetString()),
+                    "Guest /api/portal/challenges hides HideAccounts and never falls back to requested hidden account");
+
+                // Disable publication entirely (Ladder.Enabled = false)
+                pState.SetLadderConfig(new LadderConfig { Enabled = false });
+                var (_, cosmOff) = await FetchPortal("/api/portal/cosmetics/accounts", guest: true);
+                var (_, cosmTrackOff) = await FetchPortal("/api/portal/cosmetics/tracker?view=collection&account=VisibleP4", guest: true);
+                var (_, chalOff) = await FetchPortal("/api/portal/challenges?account=VisibleP4", guest: true);
+                var (_, treesOff) = await FetchPortal("/api/trees/characters", guest: true);
+                var (stOverlayOff, _) = await FetchPortal("/api/trees/character-overlay?account=VisibleP4&name=Any", guest: true);
+                Check(cosmOff.GetProperty("accounts").GetArrayLength() == 0
+                    && string.IsNullOrEmpty(cosmTrackOff.GetProperty("account").GetString())
+                    && chalOff.GetProperty("accounts").GetArrayLength() == 0
+                    && string.IsNullOrEmpty(chalOff.GetProperty("selectedAccount").GetString())
+                    && treesOff.GetProperty("characters").GetArrayLength() == 0
+                    && stOverlayOff == 404,
+                    "Guest portal hides accounts across cosmetics, challenges, and trees when Ladder.Enabled=false");
+
+                // Unauthenticated main port (:7075 with password + bypass disabled) also enforces Ladder.Enabled=false on /api/trees/characters
+                pAccess.SetPassword("pack4secret");
+                pAccess.Update(c => c with { BypassPasswordOnLocalhost = false });
+                var (_, unauthTreesOff) = await FetchPortal("/api/trees/characters", guest: false);
+                Check(unauthTreesOff.GetProperty("characters").GetArrayLength() == 0,
+                    "Unauthenticated main port /api/trees/characters enforces Ladder.Enabled=false");
+            }
+            finally
+            {
+                pAccess.ResetToDefaults(keepPassword: false);
+                pState.ResetAllLadder();
+                pState.ResetAllChallenges();
+                try { if (File.Exists(visFile)) File.Delete(visFile); } catch { }
+                try { if (File.Exists(hidFile)) File.Delete(hidFile); } catch { }
+                try { if (Directory.Exists(pSnapDir)) Directory.Delete(pSnapDir, true); } catch { }
+            }
+        }
+
+        // 5. Block 3 [K5, K6, C1]: SkipCampaign Pantheon flags, a6q4 removal, RetainExtraPoints, intermediate Bandits, retry/overflow idempotency
+        {
+            var baseFlags = SkipCampaignService.ResolveBaseCampaignQuestFlags().ToHashSet(StringComparer.Ordinal);
+            string[] expectedMinorPantheon = ["a6q7-KilledBoss", "a6q6-KilledBoss", "a7q9-KilledBoss", "a8q4-KilledBoss", "a9q2-KilledBoss", "a9q5-KilledBoss"];
+            Check(expectedMinorPantheon.All(baseFlags.Contains), "SkipCampaign includes all 6 minor Pantheon god flags");
+            Check(!baseFlags.Contains("a6q4-QuestRewardTaken"), "SkipCampaign omits non-existent a6q4-QuestRewardTaken flag");
+
+            // RetainExtraPoints preserves legitimate third-party ExtraPassivePoints
+            Check(SkipCampaignService.RetainExtraPoints(10, 0, 23, 5, importedCompensation: 0) == 10,
+                "RetainExtraPoints preserves studioBonus + third-party ExtraPassivePoints on non-imported character");
+            Check(SkipCampaignService.RetainExtraPoints(7, 0, 24, 0, importedCompensation: 0) == 7,
+                "RetainExtraPoints preserves third-party ExtraPassivePoints when studioBonus=0 and not imported");
+            Check(SkipCampaignService.RetainExtraPoints(32, 0, 23, 5, importedCompensation: 23) == 9,
+                "RetainExtraPoints trims imported compensation while preserving studioBonus + extra third-party points");
+
+            // Step-idempotent retry after partial failure + intermediate Bandit Delivered state + overflow preservation
+            const string owner = "pack4-skip";
+            string charName = "Pack4SkipHero_" + Guid.NewGuid().ToString("N")[..8];
+            var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { owner });
+            var layout = new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []);
+            var player = new Player(layout, 2, 2) { Instance = new(), LeagueModule = league };
+            Program.DriveByServer(player, "pack4skip", new ServerDriven(EarnsProgress: true));
+            player.Character.Account = "Pack4SkipAcc";
+            player.Character.Name = charName;
+            player.Character.Id = Guid.NewGuid();
+            player.Character.ExtraPassivePoints = 6; // legitimate third-party points
+            CharacterSaves.Write(charName, new CharacterSaves.Save([], ExtraPassivePoints: 6));
+
+            var skipState = new BalanceStudioState(_ => { });
+            var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+            using var settings = new SystemSettingsCoordinator(_ => { });
+            using var camp = new CampaignProgressionEngine(skipState, settings, _ => { });
+            using var skipSvc = new SkipCampaignService(skipState, uniqueCat, camp, _ => { });
+
+            try
+            {
+                skipState.SetSkipCampaignConfig(new SkipCampaignConfig
+                {
+                    Enabled = true,
+                    TargetLevel = 68,
+                    StartingGold = 12345,
+                    RefundPoints = 20,
+                    AscendancyPoints = 8,
+                    DefaultBandit = "eramir",
+                    ExtraRewards = [new SkipCampaignRewardEntry { Kind = "item", Target = "Metadata/Items/Rings/Ring1", Amount = 1 }],
+                });
+
+                // Simulate intermediate Bandit Delivered state (no reward taken) AND pre-set core story flags (simulating crash after SetQuestFlags)
+                player.Character.QuestFlags.Add("a2b-DeliveredAmulets");
+                player.Character.QuestFlags.UnionWith(SkipCampaignService.ResolveBaseCampaignQuestFlags());
+                Check(BanditChoices.HasCompleted(player) && !SkipCampaignService.HasBanditReward(player),
+                    "Intermediate Bandit Delivered state detected as lacking reward");
+                Check(SkipCampaignService.HasAllCoreStoryFlags(Program.WorldOf(player)),
+                    "Pre-existing core story flags present before retry");
+
+                // Fill main inventory AND every personal stash tab completely so extra reward overflows into pending queue
+                var inv = PlayerInventories.For(charName, Program.Items);
+                var stash = Game.PersonalStashOf(player);
+                var fillerBase = Program.Items.Find("Metadata/Items/Rings/Ring1")
+                    ?? Program.Items.All.First(b => b.Supported && b.Width == 1 && b.Height == 1 && b.MaxStack == 1);
+                var filler = ItemCatalog.Create(fillerBase);
+                while (inv.FreeCell(PlayerInventories.MainInventory, 1, 1, Game.ShapeOf) is { } cell)
+                    inv.Add(PlayerInventories.MainInventory, cell.X, cell.Y, filler);
+                for (int tab = 0; tab < stash.Count; tab++)
+                {
+                    int guard = 0;
+                    while (guard++ < 1024 && stash.AddStacked(tab, filler, Game.ShapeOf, out _) is { Any: true }) { }
+                }
+
+                // First run: finishes despite HasAllCoreStoryFlags, grants bandit reward + gold ONCE, preserves 6 third-party passives, queues overflow reward
+                await skipSvc.HandleCommandAsync(player, []);
+                var world = Program.WorldOf(player);
+                Check(player.Character.HasQuestFlag("a2q7-QuestRewardTaken"),
+                    "SkipCampaign grants bandit reward even when character had intermediate a2b-DeliveredAmulets");
+                Check(player.Character.ExtraPassivePoints == 6,
+                    $"SkipCampaign preserves legitimate third-party ExtraPassivePoints on non-imported character (got {player.Character.ExtraPassivePoints})");
+                Check(world.Gold == 12345, $"First SkipCampaign run grants StartingGold once (gold={world.Gold})");
+                Check(world.CharacterData.Get(SkipCampaignService.FinalizedCharacterDataKey) != "1"
+                    && !string.IsNullOrEmpty(world.CharacterData.Get(SkipCampaignService.ProgressCharacterDataKey)),
+                    "Inventory/stash overflow keeps pending reward queued instead of silently losing it");
+
+                // Free inventory space and re-run /skipcampaign: delivers pending reward without duplicating gold
+                foreach (var it in inv.Items(PlayerInventories.MainInventory).ToList())
+                    inv.Remove(PlayerInventories.MainInventory, it.Id);
+                await skipSvc.HandleCommandAsync(player, []);
+                Check(world.Gold == 12345, $"Retry after overflow does NOT duplicate gold (gold={world.Gold})");
+                Check(inv.Items(PlayerInventories.MainInventory).Any(x => x.Item.TypeHash == fillerBase.Hash),
+                    "Retry delivers preserved overflow extra reward into freed inventory");
+                Check(world.CharacterData.Get(SkipCampaignService.FinalizedCharacterDataKey) == "1",
+                    "SkipCampaign marks FinalizedCharacterDataKey once all rewards are delivered");
+            }
+            finally
+            {
+                skipState.ResetSkipCampaign();
+                GameEventOwners.Release(owner, GameEventOwners.ModuleRank);
+            }
+        }
+
+        // 6. Block 3 [K7 + C2]: Atlas passive bonus retention (10 -> +5 -> spend 15 -> off -> on +5 == 15) & LadderService Paragon gating
+        {
+            var (pts1, gr1) = CampaignProgressionEngine.AdjustAtlasBonus(currentPoints: 10, expectedBase: 10, prevGranted: 0, desiredBonus: 5, minAllocated: 0);
+            Check(pts1 == 15 && gr1 == 5, $"Atlas enable +5 from 10 gives (15, 5), got ({pts1}, {gr1})");
+            var (pts2, gr2) = CampaignProgressionEngine.AdjustAtlasBonus(currentPoints: pts1, expectedBase: 10, prevGranted: gr1, desiredBonus: 0, minAllocated: 15);
+            Check(pts2 == 15 && gr2 == 5, $"Atlas disable while 15 spent retains (15, 5), got ({pts2}, {gr2})");
+            var (pts3, gr3) = CampaignProgressionEngine.AdjustAtlasBonus(currentPoints: pts2, expectedBase: 10, prevGranted: gr2, desiredBonus: 5, minAllocated: 15);
+            Check(pts3 == 15 && gr3 == 5, $"Atlas re-enable +5 gives 15 (not 20), got ({pts3}, {gr3})");
+
+            Check(LadderService.ResolveEffectiveParagon(18, new ParagonConfig { Enabled = false, MaxLevel = 120 }) == 0,
+                "LadderService does not add stored Paragon when Paragon is disabled");
+            Check(LadderService.ResolveEffectiveParagon(25, new ParagonConfig { Enabled = true, MaxLevel = 110 }) == 10,
+                "LadderService clamps Paragon to current MaxParagonLevel (MaxLevel - 100)");
+            Check(LadderService.ResolveEffectiveParagon(7, new ParagonConfig { Enabled = true, MaxLevel = 120 }) == 7,
+                "LadderService keeps valid Paragon level when enabled");
+        }
+
+        // 7. Block 3 [C3 + M3]: AutoLevelGems protects CWDT support gem itself & reports cap save failure; NaturalMapTierDrops skips Unique maps
+        {
+            var cwdtBase = Program.Items.All.FirstOrDefault(b =>
+                b.Supported && Program.Items.Gem(b) is { IsSupport: true }
+                && b.Name.Contains("Cast when Damage Taken", StringComparison.OrdinalIgnoreCase));
+            Check(cwdtBase is not null, "Catalog contains Cast when Damage Taken Support gem");
+            var cwdtItem = ItemCatalog.Create(cwdtBase!);
+            Check(AutoLevelGemsEngine.IsProtectedCwdtSelf(cwdtItem, Program.Items, Program.Skills, protectCwdtLinks: true, hasPersonalCap: false),
+                "AutoLevelGems protects CWDT support gem itself when CWDT protection is enabled without explicit cap");
+            Check(!AutoLevelGemsEngine.IsProtectedCwdtSelf(cwdtItem, Program.Items, Program.Skills, protectCwdtLinks: true, hasPersonalCap: true),
+                "AutoLevelGems respects explicit personal /bs_gemcap on CWDT gem");
+            Check(!AutoLevelGemsEngine.IsProtectedCwdtSelf(cwdtItem, Program.Items, Program.Skills, protectCwdtLinks: false, hasPersonalCap: false),
+                "AutoLevelGems does not block CWDT gem when CWDT protection is disabled");
+
+            // SaveCapsLocked failure propagation & rollback
+            string capsPath = Path.Combine("data", "mods", "pack4-gemcaps-" + Guid.NewGuid().ToString("N") + ".json");
+            var algState = new BalanceStudioState(_ => { });
+            using var algEngine = new AutoLevelGemsEngine(algState, _ => { }, capsPath);
+            var algLayout = new AreaLayout(1, "1_1_2", 50, 50, 1, 1, (_, _) => true, []);
+            var algPlayer = new Player(algLayout, 2, 2);
+            algPlayer.Character.Id = Guid.NewGuid();
+            algPlayer.Character.Name = "Pack4AlgHero";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(capsPath)!);
+                File.WriteAllText(capsPath, "{}");
+                using (File.Open(capsPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    string reply = algEngine.ExecuteGemCapCommand(algPlayer, ["pause"]);
+                    Check(!algEngine.IsCharacterPaused(algPlayer)
+                        && (reply.Contains("Error", StringComparison.OrdinalIgnoreCase) || reply.Contains("Ошибка", StringComparison.OrdinalIgnoreCase)),
+                        "AutoLevelGems reports disk write error and rolls back pause instead of returning false confirmation");
+                }
+            }
+            finally
+            {
+                try { if (File.Exists(capsPath)) File.Delete(capsPath); } catch { }
+            }
+
+            // NaturalMapTierDropsEngine skips Unique maps
+            var atlas = Game.MapDevices.Atlas!;
+            uint? t5Hash = atlas.KeyOfTier(5);
+            Check(t5Hash is uint && Program.Items.ByHash(t5Hash.Value) is not null, "Atlas has Tier 5 generic MapKey");
+            var t5Type = Program.Items.ByHash(t5Hash!.Value)!;
+            var uniqMapDrop = new ItemDrops.Drop(ItemCatalog.Create(t5Type) with { Rarity = ItemRarity.Unique }, t5Type);
+            var drops = new List<ItemDrops.Drop> { uniqMapDrop };
+            int promoted = NaturalMapTierDropsEngine.ApplyNaturalTierPromotion(drops, MonsterRarity.Unique, 5, atlas, Program.Items, new Random(12345));
+            Check(promoted == 0 && drops[0].Type.Hash == t5Type.Hash && drops[0].Item.Rarity == ItemRarity.Unique,
+                "NaturalMapTierDropsEngine skips Unique maps");
+        }
+
+        // 8. Block 4 [K10 + C9]: BuildSnapshotService atomic index-first & Cyrillic SanitizeSegment
+        {
+            string s1 = BuildSnapshotService.SanitizeSegment("неделя_первая");
+            string s2 = BuildSnapshotService.SanitizeSegment("неделя_вторая");
+            Check(s1 != s2 && s1 != "snap" && s2 != "snap"
+                && BuildSnapshotService.SanitizeSegment(s1) == s1
+                && BuildSnapshotService.SanitizeSegment("day_1") == "day_1",
+                $"SanitizeSegment produces distinct idempotent IDs for Cyrillic milestones ({s1} vs {s2})");
+
+            string testSnapDir = Path.Combine("data", "mods", "pack4-snaps-k10-" + Guid.NewGuid().ToString("N"));
+            string snapChar = "Pack4SnapHero_" + Guid.NewGuid().ToString("N")[..8];
+            CharacterSaves.Write(snapChar, new CharacterSaves.Save([]));
+            try
+            {
+                var snaps = new BuildSnapshotService(StatDescriptionFormatter.Load(), _ => { }, testSnapDir);
+                var meta = new CharacterMetaInput(snapChar, "Pack4Acc", "Standard", GameServer.Core.Accounts.CharacterClass.Marauder, "", 80, 0, 0, false, false, false, "2_11_endgame_town", DateTimeOffset.UtcNow.ToString("O"), null, null, null, new(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+                var (gid1, cnt1) = snaps.SaveGroupSnapshots("g_old_1", "Old 1", "Old 1", "manual", null, "", [meta], maxManualSnapshots: 1);
+                string oldDir = Path.Combine(testSnapDir, gid1);
+                Check(cnt1 == 1 && Directory.Exists(oldDir), "First manual snapshot persisted cleanly");
+
+                // Lock index.json so second save fails during index write; old snapshot dir MUST NOT be deleted
+                string idxPath = Path.Combine(testSnapDir, "index.json");
+                bool threwOnIndexLock = false;
+                using (File.Open(idxPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                {
+                    try
+                    {
+                        snaps.SaveGroupSnapshots("g_new_2", "New 2", "New 2", "manual", null, "", [meta], maxManualSnapshots: 1);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        threwOnIndexLock = true;
+                    }
+                }
+                Check(threwOnIndexLock && Directory.Exists(oldDir),
+                    "BuildSnapshotService does NOT delete old snapshot files when index.json write fails");
+
+                // Corrupted index.json marks IsIndexDamaged and refuses to overwrite history
+                File.WriteAllText(idxPath, "{ broken index");
+                var damagedSnaps = new BuildSnapshotService(StatDescriptionFormatter.Load(), _ => { }, testSnapDir);
+                bool refusedOverwrite = false;
+                try { damagedSnaps.SaveGroupSnapshots("g_after_corrupt", "After", "After", "manual", null, "", [meta], maxManualSnapshots: 5); }
+                catch (InvalidOperationException) { refusedOverwrite = true; }
+                Check(damagedSnaps.IsIndexDamaged && refusedOverwrite && File.ReadAllText(idxPath) == "{ broken index",
+                    "BuildSnapshotService refuses to overwrite history when index.json is damaged");
+            }
+            finally
+            {
+                try { if (Directory.Exists(testSnapDir)) Directory.Delete(testSnapDir, true); } catch { }
+            }
+        }
+
+        // 9. Block 4 [M1 + M2]: PatchNotes EN 0 Cyrillic (Rotation 1, disabled Challenges omitted) & valid admin routes
+        {
+            var baseState = new BalanceStudioState(_ => { }).Current;
+            var starterOff = ChallengesConfig.BuildStarterPack() with { Enabled = false };
+            var offSnap = baseState with { Challenges = starterOff };
+            var pnOffEn = new PatchNotes(false, "Standard", 1, webRoot);
+            pnOffEn.Build(offSnap, new());
+            Check(pnOffEn.Sections.All(sec => sec.Id != "challenges") && !HasCyrillic(pnOffEn.Text),
+                "Disabled Challenges catalog is omitted from PatchNotes with 0 Cyrillic in EN");
+
+            var starterOn = ChallengesConfig.BuildStarterPack() with { Enabled = true, ActiveRotation = "Ротация 1" };
+            var routeSnap = baseState with
+            {
+                Challenges = starterOn,
+                Difficulty = new DifficultyCampaignConfig
+                {
+                    Campaign = new CampaignProgressionConfig { Enabled = true, ActsXpMultiplier = 2.0 },
+                    Paragon = new ParagonConfig { Enabled = true, MaxLevel = 115 },
+                },
+                LabEnchantOrb = new LabEnchantOrbConfig { Enabled = true },
+                CadiroFated = new CadiroFatedConfig { CadiroEnabled = true, FatedUniquesEnabled = true },
+            };
+            var pnEn = new PatchNotes(false, "Standard", 2, webRoot);
+            pnEn.Build(routeSnap, new());
+            Check(!HasCyrillic(pnEn.Text) && !HasCyrillic(pnEn.Markdown)
+                && pnEn.Text.Contains("Rotation 1", StringComparison.Ordinal),
+                "EN PatchNotes localizes 'Ротация 1' -> 'Rotation 1' and contains 0 Cyrillic");
+
+            var adminPayload = JsonSerializer.SerializeToElement(pnEn.BuildAdminChanges(routeSnap, new()));
+            var allItems = adminPayload.GetProperty("Groups").EnumerateArray()
+                .SelectMany(g => g.GetProperty("Items").EnumerateArray())
+                .ToList();
+            Check(allItems.Any(i => i.GetProperty("Tab").GetString() == "challenges" && i.GetProperty("Subtab").GetString() == "milestones"),
+                "Admin changes routes Challenge Milestones to subtab 'milestones'");
+            Check(allItems.Any(i => i.GetProperty("Tab").GetString() == "campaign" && i.GetProperty("View").GetString() == "campaign" && i.GetProperty("Subtab").GetString() == "paragon"),
+                "Admin changes routes Paragon to campaign/campaign/paragon");
+            Check(allItems.Any(i => i.GetProperty("Tab").GetString() == "idols" && i.GetProperty("View").GetString() == "laborb"),
+                "Admin changes routes Lab Orb to idols/laborb");
+            Check(allItems.Any(i => i.GetProperty("Tab").GetString() == "idols" && i.GetProperty("View").GetString() == "cadiro"),
+                "Admin changes routes Cadiro to idols/cadiro");
+            Check(allItems.Any(i => i.GetProperty("Tab").GetString() == "campaign" && i.GetProperty("View").GetString() == "campaign" && i.GetProperty("Subtab").GetString() == "campaign"),
+                "Admin changes routes Campaign to campaign/campaign/campaign");
+        }
+    }
+
+    static async Task AuditFixPack3Checks(string repo)
+    {
+        var webRoot = Path.Combine(repo, "Mods/Binaries/balance-studio/Web");
+        var formatter = StatDescriptionFormatter.Load();
+        var uniqueCatalog = new UniqueCatalogBridge(formatter);
+        var idolCatalog = new IdolCatalogBridge(formatter, uniqueCatalog);
+        var lootCatalog = new LootCatalogBridge(uniqueCatalog);
+
+        // 1. [3.2] Affliction InertStats: 8 core-supported charm mods NOT retired; only AnimalCharmOverwhelmIfBlockedinPast20Seconds remains.
+        {
+            string[] supportedStats =
+            [
+                "attack_chance_to_maim_on_hit_%_vs_blinded_enemies",
+                "banner_skills_reserve_no_mana",
+                "berserker_warcry_grant_X_rage_per_5_power_while_less_than_25_rage",
+                "critical_strike_multiplier_+_vs_burning_enemies",
+                "guardian_with_5_nearby_allies_you_and_allies_have_onslaught",
+            ];
+            Check(supportedStats.All(s => !AfflictionEngine.InertStats.Contains(s))
+                && AfflictionEngine.InertStats.Contains("hits_ignore_enemy_monster_physical_damage_reduction_if_blocked_in_past_20_seconds")
+                && AfflictionEngine.InertStats.Count == 1,
+                "Affliction InertStats keeps only unsupported overwhelm-on-block stat and drops 5 supported stats");
+
+            var inertMods = AfflictionEngine.InertCharmMods(Program.Items.Mods);
+            Check(inertMods.Count == 1 && inertMods[0].Id == "AnimalCharmOverwhelmIfBlockedinPast20Seconds",
+                "Affliction InertCharmMods excludes the 8 supported charm mods and retains only AnimalCharmOverwhelmIfBlockedinPast20Seconds");
+        }
+
+        // 2. [3.1] LabEnchantOrbEngine Izaro treasure chests: drops with per-chest dedup, skips initial-opened & Reliquary.
+        {
+            var labBridge = new LabEnchantCatalogBridge(formatter);
+            var labState = new BalanceStudioState(_ => { });
+            using var labEngine = new LabEnchantOrbEngine(labState, labBridge, _ => { });
+            var inst = new InstanceState();
+            var labCfg = new LabEnchantOrbConfig { Enabled = true, DropFromLabChests = true, LabChestDropChancePct = 100.0 };
+            var dropped = new List<(int X, int Y, Item Item)>();
+
+            string SerializeChests(params (uint Id, string Type, int X, int Y, bool Opened)[] entries) =>
+                JsonSerializer.Serialize(entries.Select(e => new { e.Id, e.Type, e.X, e.Y, Rotation = 0f, e.Opened }));
+
+            // Initial snapshot: Chest B already opened, Chest A & C & Reliquary closed.
+            inst.ContentState[LabEnchantOrbEngine.IzaroChestsStateKey] = SerializeChests(
+                (1001, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestCurrency", 10, 20, false),
+                (1002, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestGems", 30, 40, true),
+                (1003, LabEnchantOrbEngine.IzaroReliquaryType, 50, 60, false),
+                (1004, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestUnique", 70, 80, false));
+            int first = labEngine.ProcessIzaroChestsSnapshot(inst, "1_Labyrinth_boss_3", 1, labCfg, new Random(1), dropped.Add);
+            Check(first == 0 && dropped.Count == 0,
+                "LabEnchantOrb Izaro chest watcher ignores already-opened chests on initial snapshot");
+
+            // Open Chest A and Reliquary: only Chest A drops an orb.
+            inst.ContentState[LabEnchantOrbEngine.IzaroChestsStateKey] = SerializeChests(
+                (2001, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestCurrency", 10, 20, true),
+                (1002, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestGems", 30, 40, true),
+                (2003, LabEnchantOrbEngine.IzaroReliquaryType, 50, 60, true),
+                (1004, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestUnique", 70, 80, false));
+            int second = labEngine.ProcessIzaroChestsSnapshot(inst, "1_Labyrinth_boss_3", 1, labCfg, new Random(2), dropped.Add);
+            Check(second == 1 && dropped.Count == 1 && dropped[0].X == 10 && dropped[0].Y == 20
+                && dropped[0].Item.TypeHash == labBridge.OrbTypeHash,
+                "LabEnchantOrb drops from newly opened Izaro treasure chest and skips Reliquary trinket box");
+
+            // Repeated poll & ID mutation on Chest A must be strictly deduplicated.
+            int dup1 = labEngine.ProcessIzaroChestsSnapshot(inst, "1_Labyrinth_boss_3", 1, labCfg, new Random(3), dropped.Add);
+            inst.ContentState[LabEnchantOrbEngine.IzaroChestsStateKey] = SerializeChests(
+                (3001, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestCurrency", 10, 20, true),
+                (1002, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestGems", 30, 40, true),
+                (2003, LabEnchantOrbEngine.IzaroReliquaryType, 50, 60, true),
+                (1004, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestUnique", 70, 80, false));
+            int dup2 = labEngine.ProcessIzaroChestsSnapshot(inst, "1_Labyrinth_boss_3", 1, labCfg, new Random(4), dropped.Add);
+            Check(dup1 == 0 && dup2 == 0 && dropped.Count == 1,
+                "LabEnchantOrb deduplicates Izaro chest rolls strictly once per chest");
+
+            // Opening Chest C drops a second orb.
+            inst.ContentState[LabEnchantOrbEngine.IzaroChestsStateKey] = SerializeChests(
+                (3001, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestCurrency", 10, 20, true),
+                (1002, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestGems", 30, 40, true),
+                (2003, LabEnchantOrbEngine.IzaroReliquaryType, 50, 60, true),
+                (4004, "Metadata/Chests/Labyrinth/LabyrinthIzaroChestUnique", 70, 80, true));
+            int third = labEngine.ProcessIzaroChestsSnapshot(inst, "1_Labyrinth_boss_3", 1, labCfg, new Random(5), dropped.Add);
+            Check(third == 1 && dropped.Count == 2 && dropped[1].X == 70 && dropped[1].Y == 80,
+                "LabEnchantOrb rolls independently when a second Izaro treasure chest is opened");
+        }
+
+        // 3. [3.3 + 3.8] Idols: early Atlas MapModEffect routing without Fragments double-counting + disabled Explicit excluded from mapScaling.
+        {
+            var beachRow = GameServer.Core.ClientTables.Table("WorldAreas").First(r => r.Text("Id") == "MapWorldsBeach");
+            var beachArea = new MapDevice.MapArea((ushort)beachRow.Int("HASH16"), "MapWorldsBeach", beachRow.Text("Name") ?? "Beach", 16)
+                { Level = 83, IsMapArea = true, UsesAtlas = true };
+            var baseMods = new MapMods(new Dictionary<uint, int>(), 20)
+            {
+                MapRarity = ItemRarity.Rare,
+                ExplicitMods = Enumerable.Range(0, 6).Select(_ => (IReadOnlyDictionary<uint, int>)new Dictionary<uint, int>()).ToArray(),
+            };
+            var opening = new MapDevice.Opening(beachArea, baseMods);
+            var idolStats = new Dictionary<uint, int>
+            {
+                [Stat.MapModEffectPlusPctForNonUniqueMaps] = 9,
+                [Stat.MapModEffectPlusPctPerMod] = 2,
+                [Stat.MapModEffectPlusPctPer5PctQuality] = 4,
+                [Stat.MapNumExtraShrines] = 1,
+            };
+
+            var nextOpening = IdolSystemService.ApplyIdolStatsToOpening(opening, idolStats, new HashSet<string>(StringComparer.Ordinal));
+            Check(nextOpening.Mods.Fragments.GetValueOrDefault(Stat.MapNumExtraShrines) == 1
+                && !nextOpening.Mods.Fragments.ContainsKey(Stat.MapModEffectPlusPctForNonUniqueMaps)
+                && !nextOpening.Mods.Fragments.ContainsKey(Stat.MapModEffectPlusPctPerMod)
+                && !nextOpening.Mods.Fragments.ContainsKey(Stat.MapModEffectPlusPctPer5PctQuality),
+                "Idol MapModEffect stats route out of Fragments to prevent double-counting");
+
+            var run = new MapDevice.Run("Pack3Hero", beachArea, nextOpening.Mods)
+                { Atlas = true, ContentData = nextOpening.ContentData };
+            var atlas = new Dictionary<uint, int>();
+            IdolSystemService.ApplyEarlyModEffectToAtlas(run, atlas);
+            int totalEffect = AtlasStats.ModEffect(atlas, unique: false, explicitMods: 6, fragments: 0);
+            Check(atlas.GetValueOrDefault(Stat.MapModEffectPlusPctForNonUniqueMaps) == 25
+                && atlas.GetValueOrDefault(Stat.MapModEffectPlusPctPerMod) == 2
+                && totalEffect == 37,
+                "Idol MapModEffect families (non-unique, per-mod, per-5%-quality) inject into early Atlas ModEffect cleanly");
+
+            // [3.8] Disabled Explicit mod on legacy idol excluded from mapScaling 'mods' mode.
+            var idolBase = Program.Items.Find("Metadata/Items/Relics/AtlasRelic1x1")!;
+            var twoModEntries = idolCatalog.Mods.Where(m => m.Hash != 0).Take(2).ToArray();
+            Check(twoModEntries.Length == 2, "Idol catalog has at least two explicit mod entries");
+            var legacyIdol = ItemCatalog.Create(idolBase) with
+            {
+                Rarity = ItemRarity.Magic,
+                Identified = true,
+                Mods =
+                [
+                    new ItemMod(ModSection.Explicit, twoModEntries[0].Hash, [1]),
+                    new ItemMod(ModSection.Explicit, twoModEntries[1].Hash, [1]),
+                ],
+            };
+            var msCfg = new IdolMapScalingConfig { Enabled = true, Mode = "mods" };
+            var disableFirstCfg = new IdolBalanceConfig
+            {
+                Enabled = true,
+                ModsById = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    [twoModEntries[0].ModId] = new IdolModOverride { Disabled = true },
+                },
+            };
+            Check(Math.Abs(IdolBalanceHooks.MeasureBoardUnits([legacyIdol], msCfg, null, null) - 2.0) < 1e-6
+                && Math.Abs(IdolBalanceHooks.MeasureBoardUnits([legacyIdol], msCfg, disableFirstCfg, idolCatalog) - 1.0) < 1e-6,
+                "Idol mapScaling excludes disabled Explicit modifiers on existing idols");
+        }
+
+        // 4. [3.7 + 3.9] Cadiro: dynamic live UniqueCatalog resolution + ItemLevel before Create + contiguous Offer indices.
+        {
+            var cadiroCatalog = new CadiroFatedCatalogBridge(lootCatalog);
+            var cadiroState = new BalanceStudioState(_ => { });
+            var cadiroEngine = new CadiroFatedEngine(cadiroState, cadiroCatalog, _ => { });
+            var sampleFated = cadiroCatalog.FatedUniques[0];
+
+            var liveUniques = new UniqueCatalog(Program.Items, implicitRolls: Program.Rolls);
+            using (UniqueCatalog.RegisterOverlay("__bs_pack3_cadiro_live__", sampleFated.Definition with { FlavourText = "Pack3DynamicOverlay" }))
+            {
+                var liveUniquesWithOverlay = new UniqueCatalog(Program.Items, implicitRolls: Program.Rolls);
+                var resolved = CadiroFatedCatalogBridge.ResolveLiveDefinition(
+                    liveUniquesWithOverlay, sampleFated.Name, sampleFated.BaseTypeId, sampleFated.Definition);
+                Check(resolved.FlavourText == "Pack3DynamicOverlay",
+                    "Cadiro dynamically resolves live UniqueCatalog overrides instead of startup-cached definitions");
+            }
+            var revertedUniques = new UniqueCatalog(Program.Items, implicitRolls: Program.Rolls);
+            var afterRollback = CadiroFatedCatalogBridge.ResolveLiveDefinition(
+                revertedUniques, sampleFated.Name, sampleFated.BaseTypeId, sampleFated.Definition);
+            Check(afterRollback.FlavourText != "Pack3DynamicOverlay",
+                "Cadiro immediately reflects UniqueCatalog overlay removal/rollback");
+
+            // [3.9] Exhausting 24 attempts for excess slots produces contiguous Offer.Index values (0..Count-1) and valid ilvl.
+            var disabledOthers = new Dictionary<string, FatedItemRule>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 1; i < cadiroCatalog.FatedUniques.Count; i++)
+                disabledOthers[cadiroCatalog.FatedUniques[i].Id] = new FatedItemRule { Weight = 0 };
+            var narrowCfg = new CadiroFatedConfig
+            {
+                CadiroEnabled = true,
+                FatedUniquesEnabled = true,
+                OffersPerSpawn = 3,
+                CategoryWeightFated = 100,
+                CategoryWeightRegularUnique = 0,
+                CategoryWeightCurrency = 0,
+                FatedItemOverrides = disabledOthers,
+            };
+            var offers = cadiroEngine.GenerateOffers(narrowCfg, areaLevel: 84, Program.Items, liveUniques, new Random(17));
+            Check(offers.Count == 1 && offers[0].Index == 0 && offers[0].Item.ItemLevel == 84 && offers[0].Item.Identified,
+                "Cadiro passes ItemLevel before Create and keeps contiguous Offer.Index when later slots fail 24 attempts");
+
+            // Verify TryPurchaseOffer resolves non-contiguous Offer.Index without InvalidOffer mismatch.
+            var gapState = new CadiroFatedEngine.CadiroInstanceState
+            {
+                Offers = [new CadiroOffer(2, offers[0].Category, offers[0].UniqueKey, offers[0].DisplayName, offers[0].Tier, 9_999_999, offers[0].Item)],
+            };
+            var emptyInv = new PlayerInventories();
+            var emptyStash = AccountStash.For("pack3-cadiro-gap-" + Guid.NewGuid().ToString("N") + "|Standard", Program.Items);
+            if (emptyStash.Gold > 0) emptyStash.TrySpendGold(emptyStash.Gold);
+            var purchaseRes = CadiroFatedEngine.TryPurchaseOffer(gapState, 2, emptyInv, emptyStash, Game.ShapeOf);
+            Check(purchaseRes.Status == CadiroPurchaseStatus.InsufficientGold && purchaseRes.Offer?.Index == 2,
+                "Cadiro TryPurchaseOffer matches Offer.Index cleanly even if Offer.Index != list position");
+        }
+
+        // 5. [7.1 + 7.2 + 7.3 + 7.4] Passive Trees: int32 overflow bounds, gain_rage_when_you_use_a_warcry, display_* UI warnings, Dispose hook restore.
+        {
+            Check(!PassiveTreesConfig.IsSafeStatValue("map_mod_effect_+%_per_mod", 1_500_000_000)
+                && !PassiveTreesConfig.IsSafeStatValue("base_maximum_life", 1_500_000_000)
+                && PassiveTreesConfig.IsSafeStatValue("map_mod_effect_+%_per_mod", 100)
+                && PassiveTreesConfig.IsSafeStatValue("base_maximum_life", 30_000),
+                "PassiveTreesConfig enforces safe int32 bounds while preserving vanilla/normal values");
+
+            int sampleAtlasNode = PassiveTreesCatalogBridge.Shared.Atlas.ById.Keys.First();
+            var extremeAtlas = new PassiveTreesConfig
+            {
+                AtlasNodes = new()
+                {
+                    [sampleAtlasNode] = new PassiveNodeOverride
+                    {
+                        Stats = [new PassiveStatEntry("map_mod_effect_+%_per_mod", 1_500_000_000)],
+                    },
+                },
+            };
+            bool strictThrew = false;
+            try { _ = PassiveTreesConfig.Normalize(extremeAtlas, strict: true); }
+            catch (ArgumentException) { strictThrew = true; }
+            var clampedAtlas = PassiveTreesConfig.Normalize(extremeAtlas, strict: false);
+            int clampedVal = clampedAtlas.AtlasNodes[sampleAtlasNode].Stats[0].Value;
+            Check(strictThrew && clampedVal == PassiveTreesConfig.MaxMultiplierStatValue
+                && checked(clampedVal * 6) > 0,
+                "PassiveTreesConfig strict rejects 1500000000 and non-strict clamps safely preventing int32 wraparound");
+
+            // [7.1] Warcry Rage stat handler via public RageState.Gain.
+            var rage = new RageState();
+            var warcryStats = new Dictionary<uint, int> { [Stat.GainRageWhenYouUseAWarcry] = 2 };
+            bool gained = PassiveTreesEngine.TryGrantWarcryRage(rage, warcryStats, player: null, now: 1.0);
+            bool blocked = PassiveTreesEngine.TryGrantWarcryRage(rage, new Dictionary<uint, int>
+            {
+                [Stat.GainRageWhenYouUseAWarcry] = 2,
+                [Stat.CannotGainRage] = 1,
+            }, player: null, now: 1.5);
+            Check(gained && rage.Current == 2 && !blocked,
+                "gain_rage_when_you_use_a_warcry grants Rage cleanly and respects CannotGainRage");
+
+            // [7.3] Display-only stat warnings present in trees-canvas.js & tab-trees.js with 0 Cyrillic in EN strings.
+            string treesCanvasJs = File.ReadAllText(Path.Combine(webRoot, "js", "trees-canvas.js"));
+            string tabTreesJs = File.ReadAllText(Path.Combine(webRoot, "js", "tab-trees.js"));
+            Check(treesCanvasJs.Contains("isTreeDisplayOnlyStat", StringComparison.Ordinal)
+                && treesCanvasJs.Contains("display_mana_cost_reduction_%", StringComparison.Ordinal)
+                && treesCanvasJs.Contains("Display-only (does not affect mechanics)", StringComparison.Ordinal)
+                && tabTreesJs.Contains("displayGrantedSkillStat", StringComparison.Ordinal),
+                "Trees inspector & editor include display_*/local_display_* warning badges");
+
+            // [7.4] PassiveTreesEngine.Dispose restores original hooks cleanly.
+            var prevHook = PassiveTree.StatsHook;
+            var treeState = new BalanceStudioState(_ => { });
+            int sampleCharNode = PassiveTreesCatalogBridge.Shared.Character.ById.Keys.First();
+            treeState.UpdateTrees(_ => new PassiveTreesConfig
+            {
+                CharacterNodes = new()
+                {
+                    [sampleCharNode] = new PassiveNodeOverride { Stats = [new PassiveStatEntry("base_maximum_life", 42)] },
+                },
+            });
+            var treeEngine = new PassiveTreesEngine(treeState, _ => { });
+            Check(!ReferenceEquals(PassiveTree.StatsHook, prevHook), "PassiveTreesEngine installs PassiveTree.StatsHook");
+            treeEngine.Dispose();
+            Check(ReferenceEquals(PassiveTree.StatsHook, prevHook), "PassiveTreesEngine.Dispose restores original PassiveTree.StatsHook");
+        }
+
+        // 6. [4.6] FullStackDrops gold <= 50000 and never shrinks existing gold stacks.
+        {
+            var gold = Program.Items.Find(ItemDrops.GoldId)!;
+            var highFixed = new FullStackDropsConfig
+            {
+                Enabled = true,
+                Gold = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 65535 },
+            };
+            var lowFixed = new FullStackDropsConfig
+            {
+                Enabled = true,
+                Gold = new() { ChancePct = 100, Mode = FullStackDropsConfig.ModeFixed, FixedCount = 100 },
+            };
+            Check(FullStackDropsConfig.MaxGoldStack == 50_000
+                && FullStackDropsConfig.MaxLimitForGroup(FullStackDropsConfig.GroupGold) == 50_000
+                && FullStackDropsConfig.MaxLimitForGroup(FullStackDropsConfig.GroupCurrency) == 65_535
+                && FullStackDropsEngine.ComputeStack(gold, 10, highFixed, new Random(1)) == 50_000
+                && FullStackDropsEngine.ComputeStack(gold, 500, lowFixed, new Random(1)) == 500,
+                "FullStackDrops clamps gold to 50000 MaxStack and never decreases an existing gold stack");
+        }
+
+        // 7. [4.7] ChestDrops multiplier duplicates stackables safely and independently rerolls equipment/uniques.
+        {
+            var cats = new ExcitingCatalogs(Program.Items, Program.Rolls,
+                new UniqueCatalog(Program.Items, implicitRolls: Program.Rolls),
+                new ItemDrops(Program.Items, Program.Rolls));
+            var rareBase = Program.Items.All.First(b => b.Supported && b.Class == "Helmet" && b.MaxStack <= 1
+                && !b.Unmodifiable && b.Components.Contains("Mods") && b.CanBeMirrored);
+            var origRare = cats.Rolls.Roll(ItemCatalog.Create(rareBase) with { ItemLevel = 80 }, ItemRarity.Rare, new Random(11)) with { Identified = false };
+            var chaosBase = Program.Items.Find("Metadata/Items/Currency/CurrencyRerollRare")!;
+            var origChaos = ItemCatalog.Create(chaosBase) with { StackSize = 2 };
+            var goldrimDef = cats.Uniques.Find("Goldrim")!;
+            var origUnique = cats.Uniques.Create(goldrimDef with { ItemLevel = 80 }, new Random(12))!;
+            var goldrimBase = Program.Items.ByHash(origUnique.TypeHash)!;
+
+            var chestDrops = new List<ItemDrops.Drop>
+            {
+                new(origRare, rareBase),
+                new(origChaos, chaosBase),
+                new(origUnique, goldrimBase),
+            };
+            LootBalanceHooks.ScaleChest(chestDrops, chest: 6.0, acts: 1.0, new Random(77), cats);
+            var rareCopies = chestDrops.Where(d => d.Type.Hash == rareBase.Hash).ToList();
+            var chaosCopies = chestDrops.Where(d => d.Type.Hash == chaosBase.Hash).ToList();
+            var uniqueCopies = chestDrops.Where(d => d.Type.Hash == goldrimBase.Hash && d.Item.Rarity == ItemRarity.Unique).ToList();
+
+            bool rareHasDistinctRolls = rareCopies.Skip(1).Any(c =>
+                !c.Item.Mods.SequenceEqual(origRare.Mods) || !c.Item.NameWords.SequenceEqual(origRare.NameWords));
+            bool uniqueHasDistinctRolls = uniqueCopies.Skip(1).Any(c => !c.Item.Mods.SequenceEqual(origUnique.Mods));
+            Check(rareCopies.Count == 6 && chaosCopies.Count == 6 && uniqueCopies.Count == 6
+                && chaosCopies.All(c => c.Item.StackSize == 2)
+                && rareHasDistinctRolls && uniqueHasDistinctRolls,
+                "ChestDrops scales currency cleanly while independently rerolling equipment and unique copies");
+        }
+
+        // 8. [4.8] BossLootEngine Uber alignment + explicit fallback to normal rule when no Uber rule exists.
+        {
+            var maven = BossLootCatalogBridge.Current.Bosses.Values.First(b => b.ShortId == "MavenBrainBoss");
+            var elderNormalOnly = BossLootCatalogBridge.Current.Bosses.Values.First(b => b.ShortId == "TheElder" && !b.SupportsUber);
+            var mavenArea85 = new MapDevice.MapArea(1, maven.AreaId!, "Absence of Mercy and Empathy", 17) { Level = 85 };
+            var mavenArea84 = new MapDevice.MapArea(1, maven.AreaId!, "Absence of Mercy and Empathy", 16) { Level = 84 };
+            var uberRun = new MapDevice.Run("Hero", mavenArea85, MapMods.None);
+            var normRun = new MapDevice.Run("Hero", mavenArea84, MapMods.None);
+
+            Check(BossLootEngine.IsUberBossKill(maven, uberRun, maven.AreaId!, 85)
+                && !BossLootEngine.IsUberBossKill(maven, normRun, maven.AreaId!, 84),
+                "BossLootEngine aligns Uber pinnacle detection with KillRewards area-level rules");
+
+            var normalRule = new BossTableRule { PityDryKillsThreshold = 12 };
+            var uberRule = new BossTableRule { PityDryKillsThreshold = 5 };
+            var onlyNormal = new Dictionary<string, BossTableRule> { [BossTableRule.Key(maven.BossKey, false)] = normalRule };
+            var bothRules = new Dictionary<string, BossTableRule>(onlyNormal) { [BossTableRule.Key(maven.BossKey, true)] = uberRule };
+
+            Check(BossLootEngine.TryResolveRule(onlyNormal, maven, isUber: true, out var rFallback, out bool eff1, out bool ruleUber1)
+                && ReferenceEquals(rFallback, normalRule) && eff1 && !ruleUber1,
+                "BossLootEngine explicitly falls back to normal boss rule when no separate Uber table is configured");
+            Check(BossLootEngine.TryResolveRule(bothRules, maven, isUber: true, out var rUber, out bool eff2, out bool ruleUber2)
+                && ReferenceEquals(rUber, uberRule) && eff2 && ruleUber2,
+                "BossLootEngine selects dedicated Uber rule when configured");
+
+            var elderRule = new BossTableRule { PityDryKillsThreshold = 8 };
+            var elderRules = new Dictionary<string, BossTableRule> { [BossTableRule.Key(elderNormalOnly.BossKey, false)] = elderRule };
+            Check(BossLootEngine.TryResolveRule(elderRules, elderNormalOnly, isUber: true, out var rElder, out bool effElder, out bool ruleUberElder)
+                && !effElder && !ruleUberElder && ReferenceEquals(rElder, elderRule),
+                "BossLootEngine routes non-Uber bosses at area level 85+ to normal rules");
+        }
+
+        // 9. [4.11] SmartIdentify skips Corrupted and Mirrored items.
+        {
+            var siCfg = new SmartIdentifyConfig { Enabled = true, IdentifyRare = true, IdentifyMagic = true, MinAreaLevel = 1 };
+            var helmBase = Program.Items.All.First(b => b.Supported && b.Class == "Helmet" && b.MaxStack <= 1);
+            var cleanRare = ItemCatalog.Create(helmBase) with { Rarity = ItemRarity.Rare, Identified = false, ItemLevel = 75 };
+            Check(SmartIdentifyEvaluator.IsEligibleCandidate(cleanRare, helmBase, 75, playerDropped: false, siCfg)
+                && !SmartIdentifyEvaluator.IsEligibleCandidate(cleanRare with { Corrupted = true }, helmBase, 75, playerDropped: false, siCfg)
+                && !SmartIdentifyEvaluator.IsEligibleCandidate(cleanRare with { Mirrored = true }, helmBase, 75, playerDropped: false, siCfg),
+                "SmartIdentify skips Corrupted and Mirrored items while allowing clean unidentified rares");
+        }
+
+        // 10. [8.3] /synth_reroll calls IsSynthesisEligible and respects AllowOnUniques = false.
+        {
+            var uniqueBase = Program.Items.All.First(b => b.Supported && b.Class == "Ring" && b.CanBeMirrored && !b.Unmodifiable && b.Components.Contains("Mods"));
+            var synthUnique = ItemCatalog.Create(uniqueBase) with { Rarity = ItemRarity.Unique, Synthesised = true, ItemLevel = 80 };
+            var disallowCfg = new SynthesisConfig { Enabled = true, AllowSynthRerollCommand = true, AllowOnUniques = false };
+            var allowCfg = disallowCfg with { AllowOnUniques = true };
+            Check(!SynthesisEngine.CanRerollSynthesised(Program.Items, Program.Rolls, synthUnique, disallowCfg, out _)
+                && SynthesisEngine.CanRerollSynthesised(Program.Items, Program.Rolls, synthUnique, allowCfg, out _)
+                && !SynthesisEngine.CanRerollSynthesised(Program.Items, Program.Rolls, synthUnique with { Corrupted = true }, allowCfg, out _),
+                "/synth_reroll enforces IsSynthesisEligible including AllowOnUniques = false");
+        }
+
+        // 11. [9.1 + 9.3] LeagueMechanics Wildwood PlayerStat ApplyToNonAtlasMaps consistency + breach_extra Hive warning.
+        {
+            var beachRow = GameServer.Core.ClientTables.Table("WorldAreas").First(r => r.Text("Id") == "MapWorldsBeach");
+            ushort beachHash = (ushort)beachRow.Int("HASH16");
+            var beachArea = new MapDevice.MapArea(beachHash, "MapWorldsBeach", beachRow.Text("Name") ?? "Beach", 16)
+                { Level = 83, IsMapArea = true };
+            var nonAtlasRun = new MapDevice.Run("Hero", beachArea, MapMods.None) { Atlas = false };
+            var atlasRun = new MapDevice.Run("Hero", beachArea, MapMods.None) { Atlas = true };
+            var wildwoodOffNonAtlas = new LeagueMechanicsConfig
+            {
+                Enabled = true,
+                ApplyToNonAtlasMaps = false,
+                Values = new(StringComparer.Ordinal) { ["wildwood_wild"] = 50 },
+            };
+            var wildwoodOnNonAtlas = wildwoodOffNonAtlas with { ApplyToNonAtlasMaps = true };
+            Check(!LeagueMechanicsEngine.EligibleForPlayerStats(wildwoodOffNonAtlas, nonAtlasRun, beachHash, Game.MapDevices)
+                && LeagueMechanicsEngine.EligibleForPlayerStats(wildwoodOnNonAtlas, nonAtlasRun, beachHash, Game.MapDevices)
+                && LeagueMechanicsEngine.EligibleForPlayerStats(wildwoodOffNonAtlas, atlasRun, beachHash, Game.MapDevices),
+                "Wildwood PlayerStat bonuses honor ApplyToNonAtlasMaps consistently with map stats");
+
+            var breachExtra = LeagueStatCatalog.ByKey["breach_extra"];
+            Check(breachExtra.HintRu.Contains("Breach Hive", StringComparison.Ordinal)
+                && breachExtra.HintEn.Contains("Breach Hive", StringComparison.Ordinal)
+                && !HasCyrillic(breachExtra.HintEn),
+                "breach_extra hints warn about suppressing random natural Breach Hive spawns with 0 Cyrillic in EN");
+        }
+
+        await Task.CompletedTask;
+    }
+
+    static async Task AuditFixPack2Checks(string repo)
+    {
+        string webRoot = Path.Combine(repo, "Mods/Binaries/balance-studio/Web");
+        var gemCatalog = new GemCatalogBridge();
+        var uniqueCatalog = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+        var lootCatalog = new LootCatalogBridge(uniqueCatalog);
+        var state = new BalanceStudioState(_ => { });
+        string owner = GameArea.Current?.League?.Modules.FirstOrDefault() ?? "studio-checks.audit-pack2";
+
+        static Dictionary<uint, int> ReadEffectStatsUnscoped(int effectRow, int level, int quality)
+        {
+            var prevActing = Program.ActingPlayer.Value;
+            var prevView = Program.ViewOf.Value;
+            Program.ActingPlayer.Value = null;
+            Program.ViewOf.Value = null;
+            try
+            {
+                return Program.Skills.EffectStats(effectRow, level, quality).ToDictionary(kv => kv.Item1, kv => kv.Item2);
+            }
+            finally
+            {
+                Program.ActingPlayer.Value = prevActing;
+                Program.ViewOf.Value = prevView;
+            }
+        }
+
+        using var gemHooks = new GemBalanceHooks(state, gemCatalog);
+        gemHooks.Register(owner);
+
+        try
+        {
+            // 1. [1.1] speedPct routes to BaseCastSpeedPlusPct for spells (Fireball/FrostBolt/Arc) and AttackSpeedPlusPct for attacks (HeavyStrike).
+            {
+                foreach (var (effectId, speedBonus) in new[] { ("Fireball", 10), ("FrostBolt", 10), ("Arc", 15) })
+                {
+                    var descOpt = gemCatalog.ByEffectId(effectId);
+                    Check(descOpt is not null, $"Catalog resolves spell {effectId}");
+                    var desc = descOpt!;
+                    var vanillaStats = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(desc.EffectRow, 20, 0));
+                    var vanillaTiming = SpellCastTiming.ForSkill(Program.Skills, desc.EffectRow, vanillaStats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct));
+
+                    state.SetGemOverride(desc.EffectId, new GemOverride { SpeedPct = speedBonus });
+                    var modStats = ReadEffectStatsUnscoped(desc.EffectRow, 20, 0);
+                    var modTiming = SpellCastTiming.ForSkill(Program.Skills, desc.EffectRow, modStats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct));
+                    Check(modStats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) == vanillaStats.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) + speedBonus
+                        && modStats.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct) == vanillaStats.GetValueOrDefault(Stat.AttackAndCastSpeedPlusPct)
+                        && vanillaTiming?.DurationMilliseconds is int vMs && modTiming?.DurationMilliseconds is int mMs && mMs < vMs,
+                        $"[1.1] {effectId} speedPct +{speedBonus}% writes BaseCastSpeedPlusPct and speeds up SpellCastTiming ({vanillaTiming?.DurationMilliseconds}ms -> {modTiming?.DurationMilliseconds}ms)");
+                    state.SetGemOverride(desc.EffectId, null);
+                }
+
+                var heavyOpt = gemCatalog.ByEffectId("HeavyStrike");
+                Check(heavyOpt is not null, "Catalog resolves HeavyStrike");
+                var heavy = heavyOpt!;
+                var hsVanilla = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(heavy.EffectRow, 20, 0));
+                state.SetGemOverride(heavy.EffectId, new GemOverride { SpeedPct = 15 });
+                var hsMod = ReadEffectStatsUnscoped(heavy.EffectRow, 20, 0);
+                Check(hsMod.GetValueOrDefault(Stat.AttackSpeedPlusPct) == hsVanilla.GetValueOrDefault(Stat.AttackSpeedPlusPct) + 15
+                    && hsMod.GetValueOrDefault(Stat.BaseCastSpeedPlusPct) == hsVanilla.GetValueOrDefault(Stat.BaseCastSpeedPlusPct),
+                    "[1.1] Attack skill HeavyStrike speedPct +15% writes AttackSpeedPlusPct cleanly");
+                state.SetGemOverride(heavy.EffectId, null);
+
+                // [1.1] Vortex 0ms cast time: core ceiling warning emitted in RU/EN with 0 Cyrillic in EN.
+                var vortex = gemCatalog.ByEffectId("Vortex")!;
+                Check(vortex is not null, "Catalog resolves Vortex");
+                var vortexNotes = WebEditorServer.BuildGemNotes(vortex!, new GemOverride
+                {
+                    StatOverrides = new() { ["base_spell_cast_time_ms"] = 0 },
+                }, gemCatalog);
+                var vortexWarn = vortexNotes.FirstOrDefault(n => n.Tone == "warn");
+                var castCaveat = StatTextCatalog.StatCaveat("Vortex", "base_spell_cast_time_ms");
+                Check(vortexWarn is not null && !string.IsNullOrWhiteSpace(vortexWarn.Ru) && !string.IsNullOrWhiteSpace(vortexWarn.En)
+                    && !HasCyrillic(vortexWarn.En) && castCaveat is not null && !HasCyrillic(castCaveat.Value.En),
+                    "[1.1] Vortex 0ms cast time override surfaces honest RU/EN core-ceiling warning (0 Cyrillic in EN)");
+            }
+
+            // 2. [1.2] CWDT max skill level requirement: core ceiling warning in RU/EN with 0 Cyrillic in EN.
+            {
+                var cwdt = gemCatalog.ByEffectId("SupportCastWhenDamageTaken")!;
+                Check(cwdt is not null, "Catalog resolves SupportCastWhenDamageTaken");
+                var cwdtNotes = WebEditorServer.BuildGemNotes(cwdt!, new GemOverride
+                {
+                    StatOverrides = new() { ["local_support_gem_max_skill_level_requirement_to_support"] = 74 },
+                }, gemCatalog);
+                var cwdtWarn = cwdtNotes.FirstOrDefault(n => n.Tone == "warn");
+                var lvlCaveat = StatTextCatalog.StatCaveat(cwdt!.EffectId, "local_support_gem_max_skill_level_requirement_to_support");
+                Check(cwdtWarn is not null && cwdtWarn.Ru.Contains("таблиц", StringComparison.Ordinal)
+                    && cwdtWarn.En.Contains("game tables", StringComparison.Ordinal) && !HasCyrillic(cwdtWarn.En)
+                    && lvlCaveat is not null && !HasCyrillic(lvlCaveat.Value.En),
+                    "[1.2] CWDT max skill level override surfaces honest RU/EN core-ceiling warning (0 Cyrillic in EN)");
+            }
+
+            // 3. [1.3] EffectStrengthPct + StatOverrides conflict resolved on CWDT & Archmage while preserving 20% Q, quality edits & supports.
+            {
+                var cwdt = gemCatalog.ByEffectId("SupportCastWhenDamageTaken")!;
+                var cwdtVanilla = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(cwdt.EffectRow, 20, 0));
+                uint cwdtDmgKey = GemBalanceHooks.ResolveStatKey("cast_on_damage_taken_damage_+%_final")!.Value;
+                uint cwdtThrKey = GemBalanceHooks.ResolveStatKey("cast_on_damage_taken_threshold")!.Value;
+                int vanillaThr = cwdtVanilla[cwdtThrKey];
+
+                state.SetGemOverride(cwdt.EffectId, new GemOverride
+                {
+                    EffectStrengthPct = -30,
+                    StatOverrides = new() { ["cast_on_damage_taken_damage_+%_final"] = 10 },
+                    QualityOverrides = new() { ["cast_on_damage_taken_damage_+%_final"] = 500 },
+                });
+                var cwdtQ0 = ReadEffectStatsUnscoped(cwdt.EffectRow, 20, 0);
+                int expectedScaledThr = (int)Math.Round(vanillaThr * 0.70);
+                Check(cwdtQ0.GetValueOrDefault(cwdtDmgKey) == 10
+                    && cwdtQ0.GetValueOrDefault(cwdtThrKey) == expectedScaledThr,
+                    $"[1.3] CWDT (-30% effect, StatOverride +10) yields exact +10 base (got {cwdtQ0.GetValueOrDefault(cwdtDmgKey)}) and scales threshold {vanillaThr} -> {expectedScaledThr} (got {cwdtQ0.GetValueOrDefault(cwdtThrKey)})");
+
+                // 20% Q custom quality bonus (+10) stacks cleanly on top of exact +10 base via GameHooks.Supports.
+                var cwdtQ20Raw = ReadEffectStatsUnscoped(cwdt.EffectRow, 20, 20);
+                var cwdtApplied = new GemSupports.Applied(
+                    new GemSupports.Candidate(cwdt.EffectRow, 20, 20, 1),
+                    Game.Supports.Of(cwdt.EffectRow)!,
+                    0, 250,
+                    [.. cwdtQ20Raw.Select(kv => (kv.Key, kv.Value))]);
+                var siblingSupport = new GemSupports.Applied(
+                    new GemSupports.Candidate(cwdt.EffectRow, 20, 0, 2),
+                    Game.Supports.Of(cwdt.EffectRow)!,
+                    0, 100,
+                    [(cwdtDmgKey, 5)]);
+                IReadOnlyList<GemSupports.Applied> supList = [cwdtApplied, siblingSupport];
+                foreach (var sub in GameHooks.Supports.All)
+                    supList = sub(null!, new Item(1, [], 0), supList);
+                int cwdtQ20Dmg = supList[0].Stats.Where(kv => kv.Key == cwdtDmgKey).Sum(kv => kv.Value);
+                int combinedWithSupport = cwdtQ20Dmg + supList[1].Stats.Where(kv => kv.Key == cwdtDmgKey).Sum(kv => kv.Value);
+                Check(cwdtQ20Dmg == 20 && combinedWithSupport == 25,
+                    $"[1.3] CWDT 20% Q (+10) and sibling support (+5) stack cleanly atop exact +10 base (q20={cwdtQ20Dmg}, combined={combinedWithSupport})");
+                state.SetGemOverride(cwdt.EffectId, null);
+
+                // Archmage (+35% effect, target 5 -> exact 5, not 7)
+                var archOpt = gemCatalog.ByEffectId("SupportArchmage");
+                Check(archOpt is not null, "Catalog resolves SupportArchmage");
+                var archmage = archOpt!;
+                var archVanilla = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(archmage.EffectRow, 20, 0));
+                uint archCostKey = GemBalanceHooks.ResolveStatKey("manaweave_cost_equals_%_unreserved_mana")!.Value;
+                uint archOtherKey = archVanilla.Keys.First(k => k != archCostKey && archVanilla[k] > 1);
+                int archOtherVanilla = archVanilla[archOtherKey];
+
+                state.SetGemOverride(archmage.EffectId, new GemOverride
+                {
+                    EffectStrengthPct = 35,
+                    StatOverrides = new() { ["manaweave_cost_equals_%_unreserved_mana"] = 5 },
+                    QualityOverrides = new() { ["manaweave_cost_equals_%_unreserved_mana"] = 250 },
+                });
+                var archQ0 = ReadEffectStatsUnscoped(archmage.EffectRow, 20, 0);
+                int expectedArchOther = (int)Math.Round(archOtherVanilla * 1.35);
+                Check(archQ0.GetValueOrDefault(archCostKey) == 5
+                    && archQ0.GetValueOrDefault(archOtherKey) == expectedArchOther,
+                    $"[1.3] Archmage (+35% effect, StatOverride 5) yields exact 5 (got {archQ0.GetValueOrDefault(archCostKey)}) while other stats scale ({archOtherVanilla} -> {archQ0.GetValueOrDefault(archOtherKey)})");
+
+                var archQ20Raw = ReadEffectStatsUnscoped(archmage.EffectRow, 20, 20);
+                var archApplied = new GemSupports.Applied(
+                    new GemSupports.Candidate(archmage.EffectRow, 20, 20, 1),
+                    Game.Supports.Of(archmage.EffectRow)!,
+                    0, 100,
+                    [.. archQ20Raw.Select(kv => (kv.Key, kv.Value))]);
+                IReadOnlyList<GemSupports.Applied> archSupList = [archApplied];
+                foreach (var sub in GameHooks.Supports.All)
+                    archSupList = sub(null!, new Item(1, [], 0), archSupList);
+                int archQ20Cost = archSupList[0].Stats.Where(kv => kv.Key == archCostKey).Sum(kv => kv.Value);
+                Check(archQ20Cost == 10,
+                    $"[1.3] Archmage 20% Q (+5) stacks cleanly atop exact 5 base (got {archQ20Cost})");
+                state.SetGemOverride(archmage.EffectId, null);
+            }
+
+            // 4. [1.4] Empower / Enlighten / Enhance (regular & Awakened): quality XP core limit detected & warned in RU/EN.
+            {
+                foreach (string xpGemId in new[]
+                {
+                    "SupportEmpower", "SupportEnlighten", "SupportEnhance",
+                    "SupportAwakenedEmpower", "SupportAwakenedEnlighten", "SupportAwakenedEnhance",
+                })
+                {
+                    var desc = gemCatalog.ByEffectId(xpGemId);
+                    Check(desc is not null, $"Catalog resolves {xpGemId}");
+                    bool limited = GemBalanceHooks.HasGemXpQualityLimit(desc!, gemCatalog);
+                    var notes = WebEditorServer.BuildGemNotes(desc!, null, gemCatalog);
+                    var warn = notes.FirstOrDefault(n => n.Tone == "warn");
+                    var caveat = StatTextCatalog.StatCaveat(desc!.EffectId, "local_gem_experience_gain_+%");
+                    Check(limited && warn is not null && !string.IsNullOrWhiteSpace(warn.Ru) && !string.IsNullOrWhiteSpace(warn.En)
+                        && !HasCyrillic(warn.En) && caveat is not null && !HasCyrillic(caveat.Value.En),
+                        $"[1.4] {xpGemId} flags HasGemXpQualityLimit and emits honest RU/EN core-limit warning");
+                }
+            }
+
+            // 5. [1.5] EffectStrengthPct extended to Herald of Purity, Herald of Agony, and 4 Golems without breaking caps/reservation/cooldown.
+            {
+                var golemCatalog = new GolemCatalog(Path.Combine(repo, "data"));
+                var hopOpt = gemCatalog.ByEffectId("HeraldOfPurity");
+                var hoaOpt = gemCatalog.ByEffectId("HeraldOfAgony");
+                var fireball = gemCatalog.ByEffectId("Fireball")!;
+                Check(hopOpt is not null && hoaOpt is not null, "Catalog resolves HeraldOfPurity and HeraldOfAgony");
+                var hop = hopOpt!;
+                var hoa = hoaOpt!;
+                Check(GemBalanceHooks.SupportsEffectStrength(hop, gemCatalog.ReadBaseStats(hop.EffectRow, 20))
+                    && GemBalanceHooks.SupportsEffectStrength(hoa, gemCatalog.ReadBaseStats(hoa.EffectRow, 20))
+                    && !GemBalanceHooks.SupportsEffectStrength(fireball, gemCatalog.ReadBaseStats(fireball.EffectRow, 20)),
+                    "[1.5] SupportsEffectStrength enables Heralds and excludes ordinary spells like Fireball");
+
+                var hopVanilla = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(hop.EffectRow, 20, 0));
+                uint hopCapKey = GemBalanceHooks.ResolveStatKey("base_number_of_champions_of_light_allowed")!.Value;
+                state.SetGemOverride(hop.EffectId, new GemOverride { EffectStrengthPct = 30 });
+                var hopMod = ReadEffectStatsUnscoped(hop.EffectRow, 20, 0);
+                int hopExpected = (int)Math.Round(hopVanilla[Stat.HeraldOfPurityPhysicalDamagePlusPctFinal] * 1.30, MidpointRounding.AwayFromZero);
+                Check(hopMod.GetValueOrDefault(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) == hopExpected
+                    && hopMod.GetValueOrDefault(hopCapKey) == hopVanilla.GetValueOrDefault(hopCapKey)
+                    && hopMod.GetValueOrDefault(Stat.BaseManaCost) == hopVanilla.GetValueOrDefault(Stat.BaseManaCost),
+                    $"[1.5] Herald of Purity +30% scales phys buff {hopVanilla[Stat.HeraldOfPurityPhysicalDamagePlusPctFinal]} -> {hopMod.GetValueOrDefault(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal)} without changing cap/cost");
+                state.SetGemOverride(hop.EffectId, null);
+
+                var hoaVanilla = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(hoa.EffectRow, 20, 0));
+                uint hoaCapKey = GemBalanceHooks.ResolveStatKey("base_number_of_herald_scorpions_allowed")!.Value;
+                uint hoaVirKey = GemBalanceHooks.ResolveStatKey("maximum_virulence_stacks")!.Value;
+                state.SetGemOverride(hoa.EffectId, new GemOverride { EffectStrengthPct = 40 });
+                var hoaMod = ReadEffectStatsUnscoped(hoa.EffectRow, 20, 0);
+                int hoaPoisonExpected = (int)Math.Round(hoaVanilla[Stat.SkillBuffGrantsChanceToPoisonPct] * 1.40, MidpointRounding.AwayFromZero);
+                int hoaDmgExpected = (int)Math.Round(hoaVanilla[Stat.HeraldOfAgonyPoisonDamagePlusPctFinal] * 1.40, MidpointRounding.AwayFromZero);
+                Check(hoaMod.GetValueOrDefault(Stat.SkillBuffGrantsChanceToPoisonPct) == hoaPoisonExpected
+                    && hoaMod.GetValueOrDefault(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal) == hoaDmgExpected
+                    && hoaMod.GetValueOrDefault(hoaCapKey) == hoaVanilla.GetValueOrDefault(hoaCapKey)
+                    && hoaMod.GetValueOrDefault(hoaVirKey) == hoaVanilla.GetValueOrDefault(hoaVirKey),
+                    $"[1.5] Herald of Agony +40% scales poison buff ({hoaPoisonExpected}% / {hoaDmgExpected}%) without changing scorpion cap or virulence");
+                state.SetGemOverride(hoa.EffectId, null);
+
+                foreach (string golemId in new[] { "SummonFlameGolem", "SummonIceGolem", "SummonLightningGolem", "SummonChaosGolem" })
+                {
+                    var gDescOpt = gemCatalog.ByEffectId(golemId);
+                    Check(gDescOpt is not null, $"Catalog resolves {golemId}");
+                    var gDesc = gDescOpt!;
+                    Check(GemBalanceHooks.SupportsEffectStrength(gDesc, gemCatalog.ReadBaseStats(gDesc.EffectRow, 20)),
+                        $"[1.5] SupportsEffectStrength returns true for {golemId}");
+                    var gVanilla = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(gDesc.EffectRow, 20, 0));
+                    state.SetGemOverride(gDesc.EffectId, new GemOverride { EffectStrengthPct = 25 });
+                    var gMod = ReadEffectStatsUnscoped(gDesc.EffectRow, 20, 0);
+                    var gDef = golemCatalog.Find(golemId);
+                    Check(gDef is not null, $"GolemCatalog resolves {golemId}");
+                    int buffEff = GolemCatalog.BuffEffect(gDef!, _ => 0, k => gMod.GetValueOrDefault(k), count: 1);
+                    Check(gMod.GetValueOrDefault(Stat.GolemBuffEffectPlusPct) == gVanilla.GetValueOrDefault(Stat.GolemBuffEffectPlusPct) + 25
+                        && buffEff == 25
+                        && gMod.GetValueOrDefault(Stat.BaseNumberOfGolemsAllowed) == gVanilla.GetValueOrDefault(Stat.BaseNumberOfGolemsAllowed)
+                        && gMod.GetValueOrDefault(Stat.BaseCooldownCount) == gVanilla.GetValueOrDefault(Stat.BaseCooldownCount),
+                        $"[1.5] {golemId} +25% writes GolemBuffEffectPlusPct (+25) read by GolemCatalog.BuffEffect without changing golem limit or cooldown");
+                    state.SetGemOverride(gDesc.EffectId, null);
+                }
+
+                if (gemCatalog.ByEffectId("SummonFlameGolemAltX") is { } hordesGolem)
+                {
+                    Check(!GemBalanceHooks.SupportsEffectStrength(hordesGolem, gemCatalog.ReadBaseStats(hordesGolem.EffectRow, 20)),
+                        "[1.5] SupportsEffectStrength returns false for no-buff transfigured golem SummonFlameGolemAltX");
+                }
+            }
+
+            // 6. [1.6] RemovedStats on Heavy Strike removes base double-damage but preserves 20% Q and never goes negative.
+            {
+                var heavy = gemCatalog.ByEffectId("HeavyStrike")!;
+                uint dblDmgKey = GemBalanceHooks.ResolveStatKey("chance_to_deal_double_damage_%")!.Value;
+                var hsBaseQ0 = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(heavy.EffectRow, 20, 0));
+                var hsBaseQ20 = GemBalanceHooks.RunWithoutOverrides(() => ReadEffectStatsUnscoped(heavy.EffectRow, 20, 20));
+                int expectedQBonus = hsBaseQ20.GetValueOrDefault(dblDmgKey) - hsBaseQ0.GetValueOrDefault(dblDmgKey);
+                Check(hsBaseQ0.GetValueOrDefault(dblDmgKey) > 0 && expectedQBonus == 20,
+                    $"[1.6] HeavyStrike lvl 20 stock double damage has base {hsBaseQ0.GetValueOrDefault(dblDmgKey)} and +20% Q bonus");
+
+                state.SetGemOverride(heavy.EffectId, new GemOverride
+                {
+                    RemovedStats = ["chance_to_deal_double_damage_%"],
+                });
+                var hsRemQ0 = ReadEffectStatsUnscoped(heavy.EffectRow, 20, 0);
+                var hsRemQ20 = ReadEffectStatsUnscoped(heavy.EffectRow, 20, 20);
+                Check(!hsRemQ0.ContainsKey(dblDmgKey) && hsRemQ20.GetValueOrDefault(dblDmgKey) == 20,
+                    $"[1.6] RemovedStats removes base at Q0 and preserves +20 from 20% Q (q0Has={hsRemQ0.ContainsKey(dblDmgKey)}, q20={hsRemQ20.GetValueOrDefault(dblDmgKey)})");
+
+                // Subsequent quality -100% or RemovedQualityStats removes cleanly and NEVER goes negative.
+                state.SetGemOverride(heavy.EffectId, new GemOverride
+                {
+                    RemovedStats = ["chance_to_deal_double_damage_%"],
+                    QualityEffectPct = -100,
+                });
+                var hsRemZeroQ = ReadEffectStatsUnscoped(heavy.EffectRow, 20, 20);
+                foreach (var sub in GameHooks.SkillStats.All)
+                    sub(null!, 0x0102, heavy.EffectRow, 20, 20, new Item(1, [], 0), new Item(2, [], 0), hsRemZeroQ);
+                Check(!hsRemZeroQ.ContainsKey(dblDmgKey) && hsRemZeroQ.GetValueOrDefault(dblDmgKey) == 0,
+                    $"[1.6] RemovedStats + QualityEffectPct=-100% reaches 0/removed without going negative (got {hsRemZeroQ.GetValueOrDefault(dblDmgKey)})");
+
+                state.SetGemOverride(heavy.EffectId, new GemOverride
+                {
+                    RemovedStats = ["chance_to_deal_double_damage_%"],
+                    RemovedQualityStats = ["chance_to_deal_double_damage_%"],
+                });
+                var hsRemBoth = ReadEffectStatsUnscoped(heavy.EffectRow, 20, 20);
+                foreach (var sub in GameHooks.SkillStats.All)
+                    sub(null!, 0x0102, heavy.EffectRow, 20, 20, new Item(1, [], 0), new Item(2, [], 0), hsRemBoth);
+                Check(!hsRemBoth.ContainsKey(dblDmgKey) && hsRemBoth.GetValueOrDefault(dblDmgKey) == 0,
+                    "[1.6] RemovedStats + RemovedQualityStats removes cleanly without going negative");
+
+                state.SetGemOverride(heavy.EffectId, new GemOverride
+                {
+                    RemovedStats = ["chance_to_deal_double_damage_%"],
+                    QualityEffectPct = 100,
+                });
+                var hsRemDoubleQ = ReadEffectStatsUnscoped(heavy.EffectRow, 20, 20);
+                foreach (var sub in GameHooks.SkillStats.All)
+                    sub(null!, 0x0102, heavy.EffectRow, 20, 20, new Item(1, [], 0), new Item(2, [], 0), hsRemDoubleQ);
+                Check(hsRemDoubleQ.GetValueOrDefault(dblDmgKey) == 40,
+                    $"[1.6] RemovedStats + QualityEffectPct=+100% scales preserved quality bonus to +40 (got {hsRemDoubleQ.GetValueOrDefault(dblDmgKey)})");
+                state.SetGemOverride(heavy.EffectId, null);
+            }
+        }
+        finally
+        {
+            state.SetGemOverride("Fireball", null);
+            state.SetGemOverride("FrostBolt", null);
+            state.SetGemOverride("Arc", null);
+            state.SetGemOverride("HeavyStrike", null);
+            state.SetGemOverride("SupportCastWhenDamageTaken", null);
+            state.SetGemOverride("SupportArchmage", null);
+            state.SetGemOverride("HeraldOfPurity", null);
+            state.SetGemOverride("HeraldOfAgony", null);
+            state.SetGemOverride("SummonFlameGolem", null);
+            state.SetGemOverride("SummonIceGolem", null);
+            state.SetGemOverride("SummonLightningGolem", null);
+            state.SetGemOverride("SummonChaosGolem", null);
+        }
+
+        // 7. [2.1] Legacy unique base alias resolution (Drillneck|Quiver12 -> Drillneck|QuiverNew5) with strict ModId/stat-index validation.
+        {
+            const string legacyKey = "Drillneck|Metadata/Items/Quivers/Quiver12";
+            const string canonicalKey = "Drillneck|Metadata/Items/Quivers/QuiverNew5";
+            Check(string.Equals(uniqueCatalog.ResolveCanonicalKey(legacyKey), canonicalKey, StringComparison.OrdinalIgnoreCase),
+                "[2.1] ResolveCanonicalKey maps legacy Drillneck|Quiver12 -> Drillneck|QuiverNew5");
+            var drillDesc = uniqueCatalog.ByKey(legacyKey);
+            Check(drillDesc is not null && string.Equals(drillDesc.Key, canonicalKey, StringComparison.OrdinalIgnoreCase),
+                "[2.1] UniqueCatalogBridge.ByKey resolves legacy Drillneck key to canonical QuiverNew5 descriptor");
+
+            var drillOv = new UniqueOverride
+            {
+                ExplicitRanges =
+                [
+                    new UniqueModRangeOverride(1, 0, 525, 525),
+                    new UniqueModRangeOverride(2, 0, 75, 90),
+                    new UniqueModRangeOverride(3, 0, 14, 20),
+                    new UniqueModRangeOverride(3, 1, 28, 36),
+                    // Out-of-bounds stat index must be ignored safely without throwing or corrupting mods.
+                    new UniqueModRangeOverride(1, 99, 1, 2),
+                    new UniqueModRangeOverride(99, 0, 1, 2),
+                ],
+            };
+            var rawMap = new Dictionary<string, UniqueOverride>(StringComparer.OrdinalIgnoreCase) { [legacyKey] = drillOv };
+            var resolvedMap = uniqueCatalog.ResolveOverrideMap(rawMap);
+            Check(resolvedMap.ContainsKey(canonicalKey) && rawMap.ContainsKey(legacyKey) && !rawMap.ContainsKey(canonicalKey),
+                "[2.1] ResolveOverrideMap maps legacy key to canonical without mutating source dictionary");
+
+            var modDef = UniqueBalanceHooks.BuildModifiedDefinition(drillDesc!, drillOv);
+            var rangeByModStat = (modDef.Ranges ?? []).ToDictionary(r => (r.Mod, r.Stat, r.Implicit), r => (r.Min, r.Max));
+            Check(rangeByModStat[("IncreasedEvasionRatingUniqueQuiver3_", 0, false)] == (525, 525)
+                && rangeByModStat[("IncreasedLifeUniqueQuiver3", 0, false)] == (75, 90)
+                && rangeByModStat[("AddedPhysicalDamageUniqueQuiver3", 0, false)] == (14, 20)
+                && rangeByModStat[("AddedPhysicalDamageUniqueQuiver3", 1, false)] == (28, 36),
+                "[2.1] BuildModifiedDefinition applies all 4 Drillneck ranges to exact ModIds/stat indices and ignores invalid indices");
+
+            // Live overlay via UniqueBalanceHooks using legacy key updates UniqueCatalog for QuiverNew5 without affecting other uniques.
+            var uState = new BalanceStudioState(_ => { });
+            uState.SetUniqueOverride(legacyKey, drillOv);
+            using var uHooks = new UniqueBalanceHooks(uState, uniqueCatalog, lootCatalog, _ => { });
+            uHooks.Register("__bs_pack2_legacy_unique__");
+            var liveCat = new UniqueCatalog(Program.Items, implicitRolls: Program.Rolls);
+            var liveDrill = liveCat.Find("Drillneck");
+            Check(liveDrill is not null && string.Equals(liveDrill.BaseTypeId, "Metadata/Items/Quivers/QuiverNew5", StringComparison.OrdinalIgnoreCase),
+                "[2.1] Live UniqueCatalog resolves overlaid Drillneck on QuiverNew5");
+            var liveRanges = (liveDrill!.Ranges ?? []).ToDictionary(r => (r.Mod, r.Stat, r.Implicit), r => (r.Min, r.Max));
+            Check(liveRanges[("IncreasedEvasionRatingUniqueQuiver3_", 0, false)] == (525, 525)
+                && liveRanges[("IncreasedLifeUniqueQuiver3", 0, false)] == (75, 90)
+                && liveRanges[("AddedPhysicalDamageUniqueQuiver3", 0, false)] == (14, 20)
+                && liveRanges[("AddedPhysicalDamageUniqueQuiver3", 1, false)] == (28, 36),
+                "[2.1] Live UniqueBalanceHooks overlay carries all 4 legacy Drillneck ranges onto QuiverNew5");
+            var rolledDrill = liveCat.Create(liveDrill, new Random(42))!;
+            var evasionMod = Program.Items.Mods.ById("IncreasedEvasionRatingUniqueQuiver3_")!;
+            var rolledEva = rolledDrill.Mods.FirstOrDefault(m => m.Hash == evasionMod.Hash);
+            Check(rolledEva is not null && rolledEva.Values.Count > 0 && rolledEva.Values[0] == 525,
+                $"[2.1] Newly created Drillneck rolls within overridden legacy ranges (evasion={rolledEva?.Values.FirstOrDefault()})");
+            uState.SetUniqueOverride(legacyKey, null);
+        }
+
+        // 8. [2.2] Bramblejack -> V2DeterminationSkillCorrupted__ fixed GrantedSkill level warning + UI coverage.
+        {
+            var detMod = Program.Items.Mods.ById("V2DeterminationSkillCorrupted__");
+            Check(detMod is not null, "Client mods catalog resolves V2DeterminationSkillCorrupted__");
+            var notice = UniqueCatalogBridge.BuildGrantedSkillNotice(detMod);
+            Check(notice is not null
+                && notice.SkillSummary.Contains("Determination (lvl 23)", StringComparison.Ordinal)
+                && notice.WarningRu.Contains("таблиц", StringComparison.Ordinal)
+                && notice.WarningEn.Contains("game tables", StringComparison.Ordinal)
+                && !HasCyrillic(notice.WarningEn),
+                "[2.2] Bramblejack V2DeterminationSkillCorrupted__ surfaces honest fixed-level (lvl 23) warning in RU/EN with 0 Cyrillic in EN");
+
+            var modEntry = uniqueCatalog.ModById("V2DeterminationSkillCorrupted__");
+            Check(modEntry?.GrantedSkillWarning is not null,
+                "[2.2] UniqueCatalogBridge.ModById attaches GrantedSkillWarning for V2DeterminationSkillCorrupted__");
+
+            string tabGemsJs = File.ReadAllText(Path.Combine(webRoot, "js", "tab-gems.js"));
+            string tabUniquesJs = File.ReadAllText(Path.Combine(webRoot, "js", "tab-uniques.js"));
+            string appJs = File.ReadAllText(Path.Combine(webRoot, "js", "app.js"));
+            Check(tabGemsJs.Contains("supportsEffectStrength", StringComparison.Ordinal)
+                && tabGemsJs.Contains("hasGemXpQualityLimit", StringComparison.Ordinal)
+                && tabGemsJs.Contains("gemCoreLimitBadge", StringComparison.Ordinal)
+                && tabUniquesJs.Contains("uGrantedSkillWarningText", StringComparison.Ordinal)
+                && tabUniquesJs.Contains("uBadgeGrantedSkill", StringComparison.Ordinal)
+                && appJs.Contains("uBadgeGrantedSkill", StringComparison.Ordinal)
+                && appJs.Contains("gemQualXpWarn", StringComparison.Ordinal),
+                "[1.1-2.2] Web UI renders honest core-limit warnings across Gems and Uniques tabs");
+        }
+
+        await Task.CompletedTask;
     }
 
     static bool HasCyrillic(string? text) =>

@@ -98,6 +98,12 @@ function uFormatModStatsSummary(stats) {
   return (stats || []).map(st => uFormatRange(st.min, st.max)).join(', ');
 }
 
+function uGrantedSkillWarningText(line, t) {
+  const w = line?.grantedSkillWarning;
+  if (!w) return '';
+  return (lang === 'ru' ? w.warningRu : w.warningEn) || t.uGrantedSkillWarnFallback;
+}
+
 function uStatOrigInlineHtml(st, t) {
   const [oMin, oMax] = uStatOrigBounds(st);
   const dir = uStatDirection(oMin, oMax, st.min, st.max, !!st.lowerIsBetter);
@@ -565,6 +571,7 @@ function renderModSection(containerId, nativeLines, addedLines, isImplicit) {
     const isMod = uLineHasStatChanges(line);
     const badgeCls = isDis ? 'is-disabled' : (isMod ? 'is-modified' : 'hidden');
     const badgeText = isDis ? t.uBadgeDisabled : (isMod ? t.uBadgeModified : '');
+    const grantedWarn = uGrantedSkillWarningText(line, t);
     const statsHtml = (line.stats || []).map((st, si) => {
       const [oMin, oMax] = uStatOrigBounds(st);
       const changed = !isDis && uStatChanged(st);
@@ -584,6 +591,7 @@ function renderModSection(containerId, nativeLines, addedLines, isImplicit) {
             <div class="u-mod-head-row">
               <div class="mod-desc" id="mdesc-${isImplicit?'imp':'exp'}-${idx}">${esc(line.description)}</div>
               <span class="u-mod-badge ${badgeCls}" data-mod-badge>${esc(badgeText)}</span>
+              ${grantedWarn ? `<span class="u-mod-badge is-warn" data-granted-warn-badge title="${esc(grantedWarn)}">${esc(t.uBadgeGrantedSkill)}</span>` : ''}
             </div>
             <div class="mod-id">${esc(line.modId)}</div>
           </div>
@@ -591,11 +599,13 @@ function renderModSection(containerId, nativeLines, addedLines, isImplicit) {
             ${isDis ? t.uRestore : t.uDisable}
           </button>
         </div>
+        ${grantedWarn ? `<div class="u-mod-warn-note">${esc(grantedWarn)}</div>` : ''}
         ${statsHtml ? `<div class="mod-stats">${statsHtml}</div>` : ''}
       </div>`;
   });
 
   addedLines.forEach((line, idx) => {
+    const grantedWarn = uGrantedSkillWarningText(line, t);
     const statsHtml = (line.stats || []).map((st, si) => `
       <div class="stat-pair" title="${esc(st.statId)} (${esc(t.uStatDefault(st.defaultMin, st.defaultMax))})">
         <span class="st-lbl">${esc(st.statId)}</span>
@@ -610,11 +620,13 @@ function renderModSection(containerId, nativeLines, addedLines, isImplicit) {
             <div class="u-mod-head-row">
               <div class="mod-desc" id="adesc-${isImplicit?'imp':'exp'}-${idx}">${esc(line.description)}</div>
               <span class="u-mod-badge is-added" data-mod-badge>${esc(t.uBadgeAdded)}</span>
+              ${grantedWarn ? `<span class="u-mod-badge is-warn" data-granted-warn-badge title="${esc(grantedWarn)}">${esc(t.uBadgeGrantedSkill)}</span>` : ''}
             </div>
             <div class="mod-id">+ ${esc(line.modId)} (${esc(uModCatLabel(t, line.category))})</div>
           </div>
           <button class="btn sm danger" data-del-sec="${isImplicit?'imp':'exp'}" data-del-idx="${idx}">${t.uRemove}</button>
         </div>
+        ${grantedWarn ? `<div class="u-mod-warn-note">${esc(grantedWarn)}</div>` : ''}
         ${statsHtml ? `<div class="mod-stats">${statsHtml}</div>` : ''}
       </div>`;
   });
@@ -804,14 +816,20 @@ function renderModSearchResults() {
     el.innerHTML = `<div class="uniques-empty-list">${esc(t.uModSearchEmpty)}</div>`;
     return;
   }
-  el.innerHTML = modSearchResults.map((m, i) => `
+  el.innerHTML = modSearchResults.map((m, i) => {
+    const grantedWarn = uGrantedSkillWarningText(m, t);
+    return `
     <div class="mod-pick ${selectedSearchMod && selectedSearchMod.modId===m.modId ? 'selected' : ''}" data-midx="${i}">
       <div style="min-width:0">
-        <div class="mod-desc">${esc(m.description)}</div>
+        <div class="u-mod-head-row">
+          <div class="mod-desc">${esc(m.description)}</div>
+          ${grantedWarn ? `<span class="u-mod-badge is-warn" title="${esc(grantedWarn)}">${esc(t.uBadgeGrantedSkill)}</span>` : ''}
+        </div>
         <div class="mod-id">${esc(m.modId)} · ${esc(t.uModLvl)} ${m.level} · [${esc(m.rangeText)}]</div>
       </div>
       <span class="mod-tag" style="flex-shrink:0">${esc(uModCatLabel(t, m.category))}</span>
-    </div>`).join('');
+    </div>`;
+  }).join('');
   el.querySelectorAll('.mod-pick').forEach(row => row.onclick = () => {
     modPickFormat.cancel();
     selectedSearchMod = modSearchResults[parseInt(row.dataset.midx, 10)];
@@ -831,6 +849,18 @@ function renderModPickFooter() {
   $('modModalFooter').classList.remove('hidden');
   $('modPickDesc').textContent = selectedSearchMod.description;
   $('modPickMeta').textContent = `${selectedSearchMod.modId} · ${uModCatLabel(t, selectedSearchMod.category)} · ${t.uModLvl} ${selectedSearchMod.level}`;
+  let warnEl = $('modPickWarn');
+  if (!warnEl && $('modPickMeta')) {
+    warnEl = document.createElement('div');
+    warnEl.id = 'modPickWarn';
+    warnEl.className = 'u-mod-warn-note hidden';
+    $('modPickMeta').insertAdjacentElement('afterend', warnEl);
+  }
+  const grantedWarn = uGrantedSkillWarningText(selectedSearchMod, t);
+  if (warnEl) {
+    warnEl.textContent = grantedWarn;
+    warnEl.classList.toggle('hidden', !grantedWarn);
+  }
   $('modPickStats').innerHTML = selectedSearchRanges.map((st, si) => `
     <div class="stat-pair" title="${esc(st.statId)} (${esc(t.uStatDefault(st.defaultMin, st.defaultMax))})">
       <span class="st-lbl">${esc(st.statId)}</span>
@@ -889,7 +919,8 @@ function wireUniquesEvents() {
       modName: selectedSearchMod.modName,
       category: selectedSearchMod.category,
       description: $('modPickDesc').textContent || selectedSearchMod.description,
-      stats: selectedSearchRanges.map(s => ({ ...s, origMin: s.defaultMin, origMax: s.defaultMax }))
+      stats: selectedSearchRanges.map(s => ({ ...s, origMin: s.defaultMin, origMax: s.defaultMax })),
+      grantedSkillWarning: selectedSearchMod.grantedSkillWarning || null
     };
     if (modModalTarget === 'implicit') {
       currentUniqueState.addedImplicits = currentUniqueState.addedImplicits || [];

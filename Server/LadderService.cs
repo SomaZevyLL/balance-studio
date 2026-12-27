@@ -63,6 +63,8 @@ public sealed class LadderService : IDisposable
     const int CacheMilliseconds = 45_000;
 
     Timer? _milestoneTimer;
+    readonly ManualResetEventSlim _snapshotIdle = new(initialState: true);
+    int _activeSnapshotOps;
     int _disposed;
     int _milestoneCheckRunning;
 
@@ -80,6 +82,8 @@ public sealed class LadderService : IDisposable
         _challenges = challenges;
         _snapshots = snapshots;
         _log = log;
+        _state.LadderChanged += InvalidateCache;
+        _state.DifficultyChanged += InvalidateCache;
     }
 
     public BuildSnapshotService Snapshots => _snapshots;
@@ -123,9 +127,50 @@ public sealed class LadderService : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        _state.LadderChanged -= InvalidateCache;
+        _state.DifficultyChanged -= InvalidateCache;
         try { _milestoneTimer?.Dispose(); } catch { }
         _milestoneTimer = null;
         lock (_resting) _resting.Clear();
+        bool drained = false;
+        try
+        {
+            drained = _snapshotIdle.Wait(TimeSpan.FromSeconds(3));
+            if (!drained) _log("[ladder] shutdown timed out waiting for active snapshot operation.");
+        }
+        catch { }
+        if (drained)
+        {
+            try { _snapshotIdle.Dispose(); } catch { }
+        }
+    }
+
+    bool TryBeginSnapshotOp()
+    {
+        if (Volatile.Read(ref _disposed) != 0) return false;
+        if (Interlocked.Increment(ref _activeSnapshotOps) == 1)
+            _snapshotIdle.Reset();
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            EndSnapshotOp();
+            return false;
+        }
+        return true;
+    }
+
+    void EndSnapshotOp()
+    {
+        if (Interlocked.Decrement(ref _activeSnapshotOps) == 0)
+        {
+            try { _snapshotIdle.Set(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    internal static int ResolveEffectiveParagon(int storedParagon, ParagonConfig? paragonCfg)
+    {
+        if (paragonCfg is null || !paragonCfg.AnyActive) return 0;
+        int maxParagon = Math.Max(0, paragonCfg.MaxLevel - 100);
+        return Math.Clamp(storedParagon, 0, maxParagon);
     }
 
     // ---- Database Reflection Read (no compile-time Microsoft.Data.Sqlite ref) -----------------
@@ -319,12 +364,13 @@ public sealed class LadderService : IDisposable
             foreach (var sum in _challenges.BuildAccountSummaries(chCfg))
                 challengesByAcc[sum.Account] = sum;
 
+        var paragonCfg = _state.Current.Difficulty.Paragon;
         var rows = new List<LadderCharacterRow>(dbRows.Count);
         foreach (var db in dbRows)
         {
             bool isOnline = onlineByChar.TryGetValue(db.Name, out var live);
             int level = db.Level;
-            int paragon = db.ParagonLevel;
+            int rawParagon = db.ParagonLevel;
             ulong xp = db.Experience;
             string areaId = db.AreaId;
             string asc = db.Ascendancy;
@@ -340,7 +386,7 @@ public sealed class LadderService : IDisposable
                     int liveLvl = Program.PlayerOf(live).Level;
                     if (liveLvl > level) level = liveLvl;
                     int livePg = _campaignEngine.LoadParagon(live).Level;
-                    if (livePg > paragon) paragon = livePg;
+                    if (livePg > rawParagon) rawParagon = livePg;
                     if (live.Layout?.Id is { Length: > 0 } lid) areaId = lid;
                     liveLife = live.PlayerMaxLife;
                     liveEs = live.Pools.EnergyShield;
@@ -349,6 +395,8 @@ public sealed class LadderService : IDisposable
                 }
                 catch { }
             }
+
+            int paragon = ResolveEffectiveParagon(rawParagon, paragonCfg);
 
             bool hardcore = db.League.Contains("Hardcore", StringComparison.OrdinalIgnoreCase)
                 || db.League.Contains("HC", StringComparison.OrdinalIgnoreCase);
@@ -555,17 +603,26 @@ public sealed class LadderService : IDisposable
         if (cleanLabel.Length > 64) cleanLabel = cleanLabel[..64];
 
         string groupId = $"manual_{Guid.NewGuid():N}";
-        var metas = SnapshotRows(null).Select(ToMetaInput).ToList();
+        if (!TryBeginSnapshotOp())
+            return (groupId, 0);
+        try
+        {
+            var metas = SnapshotRows(null).Select(ToMetaInput).ToList();
 
-        return _snapshots.SaveGroupSnapshots(
-            groupId: groupId,
-            labelRu: cleanLabel,
-            labelEn: cleanLabel,
-            kind: "manual",
-            milestoneHours: null,
-            leagueFilter: leagueFilter?.Trim() ?? "",
-            characters: metas,
-            maxManualSnapshots: _state.Current.Ladder.MaxManualSnapshots);
+            return _snapshots.SaveGroupSnapshots(
+                groupId: groupId,
+                labelRu: cleanLabel,
+                labelEn: cleanLabel,
+                kind: "manual",
+                milestoneHours: null,
+                leagueFilter: leagueFilter?.Trim() ?? "",
+                characters: metas,
+                maxManualSnapshots: _state.Current.Ladder.MaxManualSnapshots);
+        }
+        finally
+        {
+            EndSnapshotOp();
+        }
     }
 
     // Snapshots persist current metadata, even when the portal is still serving a cached roster.
@@ -628,6 +685,7 @@ public sealed class LadderService : IDisposable
 
     void CheckMilestones(HashSet<string>? resting)
     {
+        if (!TryBeginSnapshotOp()) return;
         try
         {
             var cfg = _state.Current.Ladder;
@@ -645,10 +703,11 @@ public sealed class LadderService : IDisposable
                 foreach (var ms in cfg.SnapshotMilestonesHours)
                 {
                     if (elapsedHours < ms.Hours) continue;
+                    string safeMilestoneId = BuildSnapshotService.SanitizeSegment(ms.Id);
                     var missing = new List<CharacterMetaInput>();
                     foreach (var row in all)
                     {
-                        if (_snapshots.HasCharacterSnapshot(ms.Id, row.Name)) continue;
+                        if (_snapshots.HasCharacterSnapshot(safeMilestoneId, row.Name)) continue;
                         if (resting is null && DateTimeOffset.TryParse(row.LastPlayedUtc, out var played) && played.ToUniversalTime() < leagueStart)
                             continue;
                         missing.Add(ToMetaInput(row));
@@ -656,7 +715,7 @@ public sealed class LadderService : IDisposable
                     if (missing.Count > 0)
                     {
                         var (_, saved) = _snapshots.SaveGroupSnapshots(
-                            groupId: ms.Id,
+                            groupId: safeMilestoneId,
                             labelRu: ms.LabelRu,
                             labelEn: ms.LabelEn,
                             kind: "auto",
@@ -665,7 +724,7 @@ public sealed class LadderService : IDisposable
                             characters: missing,
                             maxManualSnapshots: cfg.MaxManualSnapshots);
                         if (saved > 0)
-                            _log($"[ladder] auto-snapshot '{ms.Id}' ({ms.LabelEn}) captured {saved} character(s).");
+                            _log($"[ladder] auto-snapshot '{safeMilestoneId}' ({ms.LabelEn}) captured {saved} character(s).");
                     }
                 }
             }
@@ -673,6 +732,10 @@ public sealed class LadderService : IDisposable
         catch (Exception ex)
         {
             _log($"[ladder] milestone check error: {ex.Message}");
+        }
+        finally
+        {
+            EndSnapshotOp();
         }
     }
 

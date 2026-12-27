@@ -15,6 +15,10 @@ internal sealed class WildwoodEntranceFix(string owner) : IDisposable
     internal const string TransitionType = "Metadata/Terrain/Leagues/Azmeri/WoodsEntranceTransition";
     internal static readonly uint TransitionTypeHash = InstanceEntities.ObjectTypeHash(TransitionType);
 
+    internal static bool IsNeeded(BalanceSnapshot snap) =>
+        snap.Affliction.Enabled
+        || (snap.Leagues.Enabled && snap.Leagues.GetValue("wildwood_force", 0) >= 0.5);
+
     readonly List<IDisposable> handles = [];
     volatile bool disposed;
     internal sealed class ScanState(bool enabled)

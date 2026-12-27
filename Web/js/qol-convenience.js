@@ -1,6 +1,8 @@
 let qolConvenienceLoaded = false;
 let qolConvenienceState = null;
+let qolConvenienceSaved = null;
 let qolGemCapsDraft = {};
+let qolLootSaved = { fullStackDrops: null, antiClutter: null, smartIdentify: null };
 
 const QOL_GEM_CAP_PRESETS = [
   { name: 'Cast when Damage Taken Support', cap: 1 },
@@ -13,6 +15,15 @@ const QOL_GEM_CAP_PRESETS = [
 
 const QOL_CONV_I18N = {
   ru: {
+    pageTitle: 'Качество жизни (QoL)',
+    pageSub: 'Удобство игры, автофункции, полные стаки при дропе, очистка лута и умное опознавание.',
+    quickJumpLbl: 'Быстрый переход:',
+    jumpConv: 'Удобство и автофункции',
+    jumpStacks: 'Полные стаки',
+    jumpMerge: 'Очистка и слияние',
+    jumpIdentify: 'Умное опознавание',
+    relatedLbl: 'Связанные настройки:',
+    jumpPets: 'Питомцы и автосбор ↗',
     title: 'Удобство и команды качества жизни',
     badgeOn: n => `${n} актив.`,
     badgeOff: 'Ванильно',
@@ -54,11 +65,21 @@ const QOL_CONV_I18N = {
     cmdWpReset: '/waypoints_reset <1-10> — откатить вейпоинты и посещения до указанного акта',
     cmdQReset: '/quests_reset <0-10> — откатить квесты кампании после акта (0 = все; смените зону)',
     toastSaved: 'Настройки удобства сохранены.',
+    toastAllSaved: 'Изменения QoL сохранены.',
     toastReset: 'Настройки удобства сброшены (ванильно).',
     toastErr: 'Не удалось сохранить настройки удобства.',
     confirmReset: 'Сбросить переключатели удобства к ванильным значениям (все ВЫКЛ)?',
   },
   en: {
+    pageTitle: 'Quality of Life (QoL)',
+    pageSub: 'Gameplay convenience, automation, full stack drops, loot cleanup, and smart identification.',
+    quickJumpLbl: 'Jump to:',
+    jumpConv: 'Convenience & Auto',
+    jumpStacks: 'Full Stacks',
+    jumpMerge: 'Cleanup & Merging',
+    jumpIdentify: 'Smart Identify',
+    relatedLbl: 'Related settings:',
+    jumpPets: 'Pets & Auto-Pickup ↗',
     title: 'Convenience & QoL Commands',
     badgeOn: n => `${n} active`,
     badgeOff: 'Vanilla',
@@ -100,6 +121,7 @@ const QOL_CONV_I18N = {
     cmdWpReset: '/waypoints_reset <1-10> — rollback campaign waypoints and visited areas through act',
     cmdQReset: '/quests_reset <0-10> — rollback campaign quests after act (0 = all; change zone)',
     toastSaved: 'Convenience settings saved.',
+    toastAllSaved: 'QoL changes saved.',
     toastReset: 'Convenience settings reset to vanilla.',
     toastErr: 'Failed to save convenience settings.',
     confirmReset: 'Reset convenience toggles back to vanilla defaults (all OFF)?',
@@ -108,6 +130,68 @@ const QOL_CONV_I18N = {
 
 function qolT() { return QOL_CONV_I18N[lang] || QOL_CONV_I18N.ru; }
 
+function collectQolConveniencePayload() {
+  if (!$('qolSuppressShroudWalker')) {
+    if (qolConvenienceSaved) return JSON.parse(JSON.stringify(qolConvenienceSaved));
+    return {
+      suppressShroudWalker: false,
+      autoOpenCampaignDoors: false,
+      autoLevelGems: false,
+      autoLevelProtectCwdtLinks: true,
+      autoLevelDelaySeconds: 0,
+      autoLevelDefaultCaps: {},
+      fixAct4GrandArena: false,
+      fixAct4AscentPortal: false,
+      fixNaturalMapTierDrops: false,
+    };
+  }
+  const delayRaw = $('qolAutoLevelDelay')?.valueAsNumber;
+  const delaySec = Number.isFinite(delayRaw) ? Math.max(0, Math.min(30, Math.round(delayRaw))) : 0;
+  return {
+    suppressShroudWalker: !!($('qolSuppressShroudWalker')?.checked),
+    autoOpenCampaignDoors: !!($('qolAutoOpenDoors')?.checked),
+    autoLevelGems: !!($('qolAutoLevelGems')?.checked),
+    autoLevelProtectCwdtLinks: $('qolAutoLevelProtectCwdt')?.checked !== false,
+    autoLevelDelaySeconds: delaySec,
+    autoLevelDefaultCaps: { ...qolGemCapsDraft },
+    fixAct4GrandArena: !!($('qolFixAct4GrandArena')?.checked),
+    fixAct4AscentPortal: !!($('qolFixAct4AscentPortal')?.checked),
+    fixNaturalMapTierDrops: !!($('qolFixNaturalMapTierDrops')?.checked),
+  };
+}
+
+function collectQolConfig() {
+  return {
+    convenience: collectQolConveniencePayload(),
+    fullStackDrops: typeof collectFullStackConfig === 'function' ? collectFullStackConfig() : null,
+    antiClutter: typeof collectAntiClutterConfig === 'function' ? collectAntiClutterConfig() : null,
+    smartIdentify: typeof collectSmartIdentifyConfig === 'function' ? collectSmartIdentifyConfig() : null,
+  };
+}
+
+function qolSyncLootSaved(sectionKey, val) {
+  if (!sectionKey) return;
+  qolLootSaved[sectionKey] = val ? JSON.parse(JSON.stringify(val)) : null;
+}
+
+function qolSyncLootSectionsBaseline() {
+  const fs = typeof collectFullStackConfig === 'function' ? collectFullStackConfig() : null;
+  const ac = typeof collectAntiClutterConfig === 'function' ? collectAntiClutterConfig() : null;
+  const si = typeof collectSmartIdentifyConfig === 'function' ? collectSmartIdentifyConfig() : null;
+  qolLootSaved = {
+    fullStackDrops: fs ? JSON.parse(JSON.stringify(fs)) : null,
+    antiClutter: ac ? JSON.parse(JSON.stringify(ac)) : null,
+    smartIdentify: si ? JSON.parse(JSON.stringify(si)) : null,
+  };
+  if (typeof studioNav?.patchBaseline === 'function') {
+    studioNav.patchBaseline('qol', {
+      fullStackDrops: qolLootSaved.fullStackDrops,
+      antiClutter: qolLootSaved.antiClutter,
+      smartIdentify: qolLootSaved.smartIdentify,
+    });
+  }
+}
+
 async function loadQolConvenience() {
   const r = await apiRequest('/api/qol/config', { cache: 'no-store' });
   if (!r || !r.ok) return;
@@ -115,6 +199,10 @@ async function loadQolConvenience() {
   qolGemCapsDraft = { ...((r.data && r.data.config && r.data.config.autoLevelDefaultCaps) || {}) };
   qolConvenienceLoaded = true;
   renderQolConvenience();
+  qolConvenienceSaved = collectQolConveniencePayload();
+  if (typeof studioNav?.patchBaseline === 'function') {
+    studioNav.patchBaseline('qol', { convenience: qolConvenienceSaved });
+  }
 }
 
 function renderQolGemCapsList() {
@@ -137,6 +225,7 @@ function renderQolGemCapsList() {
       delete qolGemCapsDraft[btn.dataset.delGemcap];
       renderQolGemCapsList();
       renderQolGemCapPresets();
+      if (typeof studioNav !== 'undefined') studioNav.refresh('qol');
     };
   });
 }
@@ -157,6 +246,7 @@ function renderQolGemCapPresets() {
       else qolGemCapsDraft[name] = cap;
       renderQolGemCapsList();
       renderQolGemCapPresets();
+      if (typeof studioNav !== 'undefined') studioNav.refresh('qol');
     };
   });
 }
@@ -328,6 +418,7 @@ function renderQolConvenience() {
     if ($('qolGemCapName')) $('qolGemCapName').value = '';
     renderQolGemCapsList();
     renderQolGemCapPresets();
+    if (typeof studioNav !== 'undefined') studioNav.refresh('qol');
   };
   if ($('btnAddQolGemCap')) $('btnAddQolGemCap').onclick = addCap;
   ['qolGemCapName', 'qolGemCapMax'].forEach(id => {
@@ -358,48 +449,123 @@ function renderQolConvenience() {
 }
 
 function applyLangQolConvenience() {
+  const t = qolT();
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  set('lblQolPageTitle', t.pageTitle);
+  set('lblQolPageSub', t.pageSub);
+  set('lblQolQuickJump', t.quickJumpLbl);
+  set('btnJumpQolConv', t.jumpConv);
+  set('btnJumpQolStacks', t.jumpStacks);
+  set('btnJumpQolMerge', t.jumpMerge);
+  set('btnJumpQolIdentify', t.jumpIdentify);
+  set('lblQolRelated', t.relatedLbl);
+  set('btnQolJumpPets', t.jumpPets);
   renderQolConvenience();
 }
 
-function setQolConvenienceVisible(show) {
-  const card = $('qolConvenienceCard');
-  if (card) card.classList.toggle('hidden', !show);
+function setQolConvenienceVisible() {}
+
+async function saveQolConvenience(opts = null) {
+  const delayInp = $('qolAutoLevelDelay');
+  if (delayInp && typeof validNumbers === 'function' && !validNumbers([delayInp])) return false;
+  const payload = collectQolConveniencePayload();
+  const headers = { 'Content-Type': 'application/json' };
+  if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
+  const r = await apiRequest('/api/qol/save', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(payload),
+  });
+  if (!r || !r.ok) {
+    toast(qolT().toastErr);
+    return false;
+  }
+  qolConvenienceState = r.data;
+  qolGemCapsDraft = { ...((r.data && r.data.config && r.data.config.autoLevelDefaultCaps) || {}) };
+  qolConvenienceLoaded = true;
+  renderQolConvenience();
+  qolConvenienceSaved = collectQolConveniencePayload();
+  if (typeof studioNav?.patchBaseline === 'function') {
+    studioNav.patchBaseline('qol', { convenience: qolConvenienceSaved });
+  }
+  if (!opts?.silentToast) {
+    if (typeof loadRevisions === 'function') loadRevisions();
+    const rem = typeof studioNav?.dirtyCount === 'function' ? studioNav.dirtyCount('qol') : 0;
+    const suffix = rem > 0 && typeof LTU === 'function' ? ` ${LTU().unsavedRemain(rem)}` : '';
+    toast(qolT().toastSaved + suffix);
+  }
+  return true;
+}
+
+async function saveQolAll() {
+  const dirtyTasks = [];
+  if (qolConvenienceLoaded && (!qolConvenienceSaved || JSON.stringify(collectQolConveniencePayload()) !== JSON.stringify(qolConvenienceSaved))) {
+    dirtyTasks.push({
+      key: 'convenience',
+      validate: () => {
+        const delayInp = $('qolAutoLevelDelay');
+        return !delayInp || typeof validNumbers !== 'function' || validNumbers([delayInp]);
+      },
+      run: opts => saveQolConvenience(opts),
+    });
+  }
+  if (typeof lootLoaded !== 'undefined' && lootLoaded) {
+    if (!qolLootSaved.fullStackDrops || JSON.stringify(collectFullStackConfig()) !== JSON.stringify(qolLootSaved.fullStackDrops)) {
+      dirtyTasks.push({
+        key: 'fullStackDrops',
+        validate: () => typeof validNumbers !== 'function' || validNumbers($('lootFsGrid').querySelectorAll('input[type="number"]:not([hidden])')),
+        run: opts => saveLootFullStackSection(opts),
+      });
+    }
+    if (!qolLootSaved.antiClutter || JSON.stringify(collectAntiClutterConfig()) !== JSON.stringify(qolLootSaved.antiClutter)) {
+      dirtyTasks.push({
+        key: 'antiClutter',
+        validate: () => typeof validNumbers !== 'function' || validNumbers($('lootAntiClutterCard').querySelectorAll('input[type="number"]')),
+        run: opts => saveLootAntiClutterSection(opts),
+      });
+    }
+    if (!qolLootSaved.smartIdentify || JSON.stringify(collectSmartIdentifyConfig()) !== JSON.stringify(qolLootSaved.smartIdentify)) {
+      dirtyTasks.push({
+        key: 'smartIdentify',
+        validate: () => typeof validNumbers !== 'function' || validNumbers($('lootSmartIdCard').querySelectorAll('input[type="number"]')),
+        run: opts => saveLootSmartIdSection(opts),
+      });
+    }
+  }
+  if (dirtyTasks.length === 0) return true;
+  for (const task of dirtyTasks) {
+    if (!task.validate()) return false;
+  }
+  for (let i = 0; i < dirtyTasks.length; i++) {
+    const ok = await dirtyTasks[i].run({
+      skipRevision: i < dirtyTasks.length - 1,
+      silentToast: dirtyTasks.length > 1,
+    });
+    if (!ok) return false;
+  }
+  if (dirtyTasks.length > 1) {
+    if (typeof loadRevisions === 'function') loadRevisions();
+    toast(qolT().toastAllSaved);
+  }
+  return true;
+}
+
+async function discardQolAll() {
+  if (qolConvenienceLoaded && qolConvenienceState) {
+    qolGemCapsDraft = { ...((qolConvenienceState.config && qolConvenienceState.config.autoLevelDefaultCaps) || {}) };
+    renderQolConvenience();
+    qolConvenienceSaved = collectQolConveniencePayload();
+  }
+  if (typeof lootLoaded !== 'undefined' && lootLoaded && typeof lootConfig !== 'undefined' && lootConfig && typeof fillLootQolInputs === 'function') {
+    fillLootQolInputs(lootConfig);
+    qolSyncLootSectionsBaseline();
+  }
+  if (typeof studioNav !== 'undefined') studioNav.baseline('qol');
 }
 
 function wireQolConvenienceEvents() {
   const btnSave = $('btnSaveQolConv');
-  if (btnSave) {
-    btnSave.onclick = async () => {
-      const delayRaw = $('qolAutoLevelDelay')?.valueAsNumber;
-      const delaySec = Number.isFinite(delayRaw) ? Math.max(0, Math.min(30, Math.round(delayRaw))) : 0;
-      const payload = {
-        suppressShroudWalker: !!($('qolSuppressShroudWalker')?.checked),
-        autoOpenCampaignDoors: !!($('qolAutoOpenDoors')?.checked),
-        autoLevelGems: !!($('qolAutoLevelGems')?.checked),
-        autoLevelProtectCwdtLinks: $('qolAutoLevelProtectCwdt')?.checked !== false,
-        autoLevelDelaySeconds: delaySec,
-        autoLevelDefaultCaps: { ...qolGemCapsDraft },
-        fixAct4GrandArena: !!($('qolFixAct4GrandArena')?.checked),
-        fixAct4AscentPortal: !!($('qolFixAct4AscentPortal')?.checked),
-        fixNaturalMapTierDrops: !!($('qolFixNaturalMapTierDrops')?.checked),
-      };
-      const r = await apiRequest('/api/qol/save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      if (!r || !r.ok) {
-        toast(qolT().toastErr);
-        return;
-      }
-      qolConvenienceState = r.data;
-      qolGemCapsDraft = { ...((r.data && r.data.config && r.data.config.autoLevelDefaultCaps) || {}) };
-      qolConvenienceLoaded = true;
-      renderQolConvenience();
-      if (typeof loadRevisions === 'function') loadRevisions();
-      toast(qolT().toastSaved);
-    };
-  }
+  if (btnSave) btnSave.onclick = () => saveQolConvenience();
   const btnReset = $('btnResetQolConv');
   if (btnReset) {
     btnReset.onclick = async () => {
@@ -413,8 +579,24 @@ function wireQolConvenienceEvents() {
       qolGemCapsDraft = {};
       qolConvenienceLoaded = true;
       renderQolConvenience();
+      qolConvenienceSaved = collectQolConveniencePayload();
+      if (typeof studioNav?.patchBaseline === 'function') {
+        studioNav.patchBaseline('qol', { convenience: qolConvenienceSaved });
+      }
       if (typeof loadRevisions === 'function') loadRevisions();
-      toast(qolT().toastReset);
+      const rem = typeof studioNav?.dirtyCount === 'function' ? studioNav.dirtyCount('qol') : 0;
+      const suffix = rem > 0 && typeof LTU === 'function' ? ` ${LTU().unsavedRemain(rem)}` : '';
+      toast(qolT().toastReset + suffix);
     };
+  }
+  const btnPets = $('btnQolJumpPets');
+  if (btnPets) {
+    btnPets.onclick = () => {
+      if (typeof switchTab === 'function') switchTab('cosmetics');
+      if (typeof switchCosmSubtab === 'function') switchCosmSubtab('pets');
+    };
+  }
+  if (typeof studioNav !== 'undefined') {
+    studioNav.register('qol', { save: saveQolAll, discard: discardQolAll });
   }
 }

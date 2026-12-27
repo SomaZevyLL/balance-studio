@@ -1,4 +1,7 @@
 using System.Collections.Concurrent;
+using System.Data.Common;
+using System.Reflection;
+using System.Text.Json;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -17,10 +20,41 @@ namespace BalanceStudio;
 public sealed class SkipCampaignService : IDisposable
 {
     public const string FinalizedCharacterDataKey = "skip-campaign:applied";
+    public const string ProgressCharacterDataKey = "skip-campaign:progress";
     public const string DefaultStartingAreaId = "2_11_endgame_town";
     public const int DefaultStartingLevel = 68;
     public const ushort DefaultRefundPoints = 20;
     public const long StartingGold = 1_000_000;
+
+    sealed record SkipCampaignProgress(
+        bool FlagsDone = false,
+        bool PassivesTrimmed = false,
+        bool AscendancyDone = false,
+        bool GoldGranted = false,
+        List<SkipCampaignRewardEntry>? PendingRewards = null);
+
+    static readonly string[] BanditRewardFlags =
+    [
+        "a2q7-QuestRewardTaken",
+        "a2q1-QuestRewardTaken",
+        "a2q2-QuestRewardTaken",
+        "a2q3-QuestRewardTaken",
+    ];
+
+    static readonly string[] AllBanditChoiceFlags =
+    [
+        "a2q7-QuestRewardTaken",
+        "a2q1-QuestRewardTaken",
+        "a2q2-QuestRewardTaken",
+        "a2q3-QuestRewardTaken",
+        "a2b-KilledDexBandit",
+        "a2b-KilledIntBandit",
+        "a2b-KilledStrBandit",
+        "a2b-DexAlly",
+        "a2b-IntAlly",
+        "a2b-StrAlly",
+        "a2q7-EramirCombined",
+    ];
 
     static readonly TimeSpan PendingAscendancyUiTtl = TimeSpan.FromMinutes(2);
 
@@ -31,8 +65,14 @@ public sealed class SkipCampaignService : IDisposable
         "EndGameAvailable",
         "CanChangePantheon",
         "a6q1-KilledBoss",
+        "a6q6-KilledBoss",
+        "a6q7-KilledBoss",
         "a7q1-KilledBoss",
+        "a7q9-KilledBoss",
+        "a8q4-KilledBoss",
         "a8q23-KilledBosses",
+        "a9q2-KilledBoss",
+        "a9q5-KilledBoss",
         "CompletedAllTutorials",
         "LabyrinthAccess",
         "ScionUnlocked",
@@ -83,7 +123,6 @@ public sealed class SkipCampaignService : IDisposable
         "a3q12-QuestReceived",
         GemVendorStock.LillyUnlock,
         "a6q4-AreaCleared",
-        "a6q4-QuestRewardTaken",
 
         // Act 1 (Nessa gem tiers & side quests)
         "a1q1-QuestRewardTaken",
@@ -772,19 +811,20 @@ public sealed class SkipCampaignService : IDisposable
         return exact ?? matches.FirstOrDefault(m => m.Name.Equals(q, StringComparison.OrdinalIgnoreCase)) ?? matches.FirstOrDefault();
     }
 
-    async Task<(int GrantedInv, int GrantedStash, int Overflow, List<string> Summary)> GrantExtraRewardsAsync(
+    async Task<(int GrantedInv, int GrantedStash, int Overflow, List<string> Summary, List<SkipCampaignRewardEntry> RemainingPending)> GrantExtraRewardsAsync(
         Player player, IReadOnlyList<SkipCampaignRewardEntry> rewards)
     {
         var summary = new List<string>();
+        var remainingPending = new List<SkipCampaignRewardEntry>();
         if (rewards.Count == 0 || Program.Items is null)
-            return (0, 0, 0, summary);
+            return (0, 0, 0, summary, remainingPending);
 
         string charName = player.Character?.Name ?? Program.CharacterName(player);
         var inv = PlayerInventories.For(charName, Program.Items);
         var stash = Game.PersonalStashOf(player);
         var rng = Game.AreaRng(player);
 
-        var itemsToGrant = new List<(Item Item, string Label)>();
+        var itemsToGrant = new List<(Item Item, string Label, string Kind, string Target)>();
         foreach (var entry in rewards)
         {
             if (entry is null || string.IsNullOrWhiteSpace(entry.Target)) continue;
@@ -818,7 +858,7 @@ public sealed class SkipCampaignService : IDisposable
                 {
                     var uItem = _uniqueCatalog.CreateUniqueItem(uniq, rng);
                     if (uItem is not null)
-                        itemsToGrant.Add((uItem, uniq.Name));
+                        itemsToGrant.Add((uItem, uniq.Name, "unique", target));
                 }
             }
             else if (bt is not null && bt.Supported)
@@ -831,7 +871,7 @@ public sealed class SkipCampaignService : IDisposable
                     {
                         ushort chunk = (ushort)Math.Min(remaining, ushort.MaxValue);
                         var stackItem = ItemCatalog.Create(bt, random: rng) with { StackSize = chunk };
-                        itemsToGrant.Add((stackItem, $"{chunk}× {bt.Name}"));
+                        itemsToGrant.Add((stackItem, $"{chunk}× {bt.Name}", kind, target));
                         remaining -= chunk;
                     }
                 }
@@ -839,7 +879,7 @@ public sealed class SkipCampaignService : IDisposable
                 {
                     int count = Math.Clamp(amount, 1, 20);
                     for (int i = 0; i < count; i++)
-                        itemsToGrant.Add((ItemCatalog.Create(bt, random: rng), bt.Name));
+                        itemsToGrant.Add((ItemCatalog.Create(bt, random: rng), bt.Name, kind, target));
                 }
             }
             else
@@ -849,14 +889,14 @@ public sealed class SkipCampaignService : IDisposable
         }
 
         if (itemsToGrant.Count == 0)
-            return (0, 0, 0, summary);
+            return (0, 0, 0, summary, remainingPending);
 
         int grantedInv = 0;
         int grantedStash = 0;
         int overflow = 0;
         var invChanges = new List<PlayerInventories.Stacking>();
 
-        foreach (var (item, label) in itemsToGrant)
+        foreach (var (item, label, kind, target) in itemsToGrant)
         {
             int left = item.StackSize;
 
@@ -888,9 +928,14 @@ public sealed class SkipCampaignService : IDisposable
             }
 
             if (left > 0)
+            {
                 overflow++;
+                remainingPending.Add(new SkipCampaignRewardEntry { Kind = kind, Target = target, Amount = left });
+            }
             else
+            {
                 summary.Add(label);
+            }
         }
 
         if (invChanges.Count > 0 && !player.Closed)
@@ -912,15 +957,76 @@ public sealed class SkipCampaignService : IDisposable
             catch (Exception ex) when (ex is IOException or ObjectDisposedException) { }
         }
 
-        return (grantedInv, grantedStash, overflow, summary);
+        return (grantedInv, grantedStash, overflow, summary, remainingPending);
     }
 
-    internal static ushort RetainExtraPoints(ushort current, int minimum, int newQuestPoints, int studioBonus)
+    internal static bool HasBanditReward(Player player) =>
+        BanditRewardFlags.Any(player.Character.HasQuestFlag);
+
+    internal static bool HasBuildImportBackup(Guid? characterId)
     {
-        // Only the newly granted quest points can replace an import's compensation.
-        int floor = Math.Max(minimum, Math.Max(0, studioBonus));
-        return (ushort)Math.Min(current, Math.Max(floor, current - Math.Max(0, newQuestPoints)));
+        if (characterId is not Guid id || id == Guid.Empty || !Saves.IsOpen) return false;
+        try
+        {
+            object? db = typeof(Saves).GetProperty("Db", BindingFlags.Public | BindingFlags.Static)?.GetValue(null);
+            if (db is null) return false;
+            var connField = db.GetType().GetField("_conn", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? db.GetType().GetField("Connection", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            var connProp = db.GetType().GetProperty("Connection", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            var conn = (connProp?.GetValue(db) ?? connField?.GetValue(db)) as DbConnection;
+            if (conn is null) return false;
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT 1 FROM meta WHERE key LIKE @prefix LIMIT 1";
+            var p = cmd.CreateParameter();
+            p.ParameterName = "@prefix";
+            p.Value = $"character-build-backup/{id:N}/%";
+            cmd.Parameters.Add(p);
+            return cmd.ExecuteScalar() is not null;
+        }
+        catch
+        {
+            return false;
+        }
     }
+
+    static SkipCampaignProgress LoadProgress(IPlayerWorld world)
+    {
+        string? raw = world.CharacterData.Get(ProgressCharacterDataKey);
+        if (string.IsNullOrWhiteSpace(raw)) return new SkipCampaignProgress();
+        try { return JsonSerializer.Deserialize<SkipCampaignProgress>(raw) ?? new SkipCampaignProgress(); }
+        catch { return new SkipCampaignProgress(); }
+    }
+
+    static void SaveProgress(IPlayerWorld world, SkipCampaignProgress progress)
+    {
+        string json = JsonSerializer.Serialize(progress);
+        world.CharacterData.Change(ProgressCharacterDataKey, _ => json);
+    }
+
+    static void ClearProgress(IPlayerWorld world) =>
+        world.CharacterData.Change(ProgressCharacterDataKey, _ => null);
+
+    internal static ushort RetainExtraPoints(
+        ushort current,
+        int minimum,
+        int newQuestPoints,
+        int studioBonus,
+        int importedCompensation)
+    {
+        // Only trim known imported build quest-compensation points; never subtract legitimate third-party
+        // ExtraPassivePoints (Skill Books, GM grants, other mods) or studioBonus / allocated tree minimum.
+        int safeStudio = Math.Max(0, studioBonus);
+        int nonStudio = Math.Max(0, current - safeStudio);
+        int trimmable = Math.Clamp(importedCompensation, 0, nonStudio);
+        int thirdParty = nonStudio - trimmable;
+        int trim = Math.Min(trimmable, Math.Max(0, newQuestPoints));
+        int preserved = safeStudio + thirdParty + (trimmable - trim);
+        int floor = Math.Max(minimum, safeStudio + thirdParty);
+        return (ushort)Math.Min(current, Math.Max(floor, preserved));
+    }
+
+    internal static ushort RetainExtraPoints(ushort current, int minimum, int newQuestPoints, int studioBonus) =>
+        RetainExtraPoints(current, minimum, newQuestPoints, studioBonus, importedCompensation: Math.Max(0, current - Math.Max(0, studioBonus)));
 
     internal string FormatStatusText(SkipCampaignConfig cfg, bool applied, IReadOnlyList<AscendancyCatalog.Definition> choices, bool ru)
     {
@@ -959,7 +1065,7 @@ public sealed class SkipCampaignService : IDisposable
 
         if (sub is "status" or "help")
         {
-            bool applied = IsPersistedFinalized(world) || HasAllCoreStoryFlags(world);
+            bool applied = IsPersistedFinalized(world);
             var choices = NormalChoicesFor(player);
             await who.Tell(FormatStatusText(cfg, applied, choices, ru));
             return;
@@ -982,7 +1088,7 @@ public sealed class SkipCampaignService : IDisposable
                     "[Skip Campaign] Selection cancelled."));
                 return;
             }
-            if (!IsPersistedFinalized(world))
+            if (!IsPersistedFinalized(world) && !LoadProgress(world).AscendancyDone)
             {
                 await who.Tell(InGameText.L(ru,
                     "[Skip Campaign] Выбор доступен после пропуска кампании.",
@@ -1001,10 +1107,10 @@ public sealed class SkipCampaignService : IDisposable
 
         string finalizeKey = BuildFinalizationKey(player);
         Guid characterId = player.Character.Id ?? Guid.Empty;
-        if (IsPersistedFinalized(world) || HasAllCoreStoryFlags(world))
+        if (IsPersistedFinalized(world))
         {
             var choices = NormalChoicesFor(player);
-            string ascHint = IsPersistedFinalized(world) && player.Character.MainAscendancy.Selection is null && choices.Count > 0
+            string ascHint = player.Character.MainAscendancy.Selection is null && choices.Count > 0
                 ? InGameText.L(ru,
                     $" Восхождение ещё не выбрано: {FormatChoicesList(choices, true)}. Введите /skipcampaign ascend <Класс>, чтобы выбрать восхождение сразу.",
                     $" Ascendancy not chosen yet: {FormatChoicesList(choices, false)}. Type /skipcampaign ascend <Class> to choose immediately.")
@@ -1026,6 +1132,7 @@ public sealed class SkipCampaignService : IDisposable
         try
         {
             string charName = player.Character.Name ?? Program.CharacterName(player);
+            var progress = LoadProgress(world);
             ushort refundsBefore = world.RefundPoints;
             int targetLevel = Math.Clamp(cfg.TargetLevel, 1, 100);
             if (player.Pools.Level < targetLevel)
@@ -1036,11 +1143,21 @@ public sealed class SkipCampaignService : IDisposable
             // Build complete quest flag list: story + Kitava + 22 passive books + 4 refund books + gem vendors + side quests + trials + area AccessFlags.
             var flagsToGrant = new List<string>(ResolveBaseCampaignQuestFlags());
 
-            // Deal with the Bandits (Act 2): apply configured default only if the character hasn't already completed Bandits (e.g. poe.ninja import).
-            bool banditAlreadyDone = BanditChoices.HasCompleted(player);
+            // Deal with the Bandits (Act 2): check actual bandit REWARD flags (not merely BanditChoices.HasCompleted,
+            // which is also true for intermediate a2b-DeliveredAmulets state without any chosen reward).
+            bool banditAlreadyDone = HasBanditReward(player);
             string[] banditFlags = !banditAlreadyDone ? ResolveBanditQuestFlags(cfg.DefaultBandit) : [];
             if (banditFlags.Length > 0)
+            {
+                // If the character delivered amulets or killed some lords without claiming a reward yet, clear conflicting bandit flags first.
+                var banditSet = new HashSet<string>(banditFlags, StringComparer.Ordinal);
+                string[] conflictingBandit = AllBanditChoiceFlags
+                    .Where(f => !banditSet.Contains(f) && player.Character.HasQuestFlag(f))
+                    .ToArray();
+                if (conflictingBandit.Length > 0)
+                    await world.SetQuestFlagsAsync(conflictingBandit, on: false);
                 flagsToGrant.AddRange(banditFlags);
+            }
 
             int newFlagsCount = 0;
             foreach (string flag in flagsToGrant)
@@ -1052,11 +1169,15 @@ public sealed class SkipCampaignService : IDisposable
             int questsBefore = QuestStaticRewards.Default.PassivePoints(player.Character.QuestFlagsSnapshot());
             await world.SetQuestFlagsAsync(flagsToGrant, on: true);
             await world.SetLeagueQuestFlagsAsync(EndgameLeagueQuestFlags, on: true);
+            if (!progress.FlagsDone)
+            {
+                progress = progress with { FlagsDone = true };
+                SaveProgress(world, progress);
+            }
 
             // --- Over-points Protection (poe.ninja / BuildImport Fix) ---
-            // Imported builds store missing quest passive points in Character.ExtraPassivePoints.
-            // Now that real campaign quest flags (+23 books + optional +1 Eramir) are granted, trim ExtraPassivePoints
-            // so total points never exceed the legal maximum for finalLevel, without resetting any already-allocated tree.
+            // Only trim imported build quest-compensation points; legitimate third-party ExtraPassivePoints
+            // (Books of Skill, GM grants, other mods) are never subtracted.
             await _progression.SyncCharacterPassivePointsAsync(player);
             int levelPoints = GameServer.Core.World.Progression.PassivePoints(finalLevel);
             int questPoints = QuestStaticRewards.Default.PassivePoints(player.Character.QuestFlagsSnapshot());
@@ -1065,15 +1186,29 @@ public sealed class SkipCampaignService : IDisposable
             int allocatedPassives = player.Character.Passives.Count + player.Character.ClusterPassives.Count;
             int legalPool = levelPoints + questPoints + nodeBonus;
             ushort extraBefore = player.Character.ExtraPassivePoints;
-            ushort targetExtra = RetainExtraPoints(extraBefore, allocatedPassives - legalPool,
-                questPoints - questsBefore, CampaignProgressionEngine.GrantedPassiveBonus(world.CharacterData));
-            int trimmedExtraPoints = extraBefore - targetExtra;
+            ushort targetExtra = extraBefore;
+            int trimmedExtraPoints = 0;
 
-            if (targetExtra != extraBefore)
+            if (!progress.PassivesTrimmed)
             {
-                CharacterSaves.SetExtraPassivePoints(charName, targetExtra);
-                player.Character.ExtraPassivePoints = targetExtra;
-                await Game.SendPassives(player);
+                int studioBonus = CampaignProgressionEngine.GrantedPassiveBonus(world.CharacterData);
+                bool isImportedBuild = world.CharacterData.Get("Game.ImportedPassiveExtra") is not null
+                    || HasBuildImportBackup(player.Character.Id);
+                int importedCompensation = isImportedBuild
+                    ? Math.Min(Math.Max(0, extraBefore - Math.Max(0, studioBonus)), 24)
+                    : 0;
+                targetExtra = RetainExtraPoints(extraBefore, allocatedPassives - legalPool,
+                    questPoints - questsBefore, studioBonus, importedCompensation);
+                trimmedExtraPoints = extraBefore - targetExtra;
+
+                if (targetExtra != extraBefore)
+                {
+                    CharacterSaves.SetExtraPassivePoints(charName, targetExtra);
+                    player.Character.ExtraPassivePoints = targetExtra;
+                    await Game.SendPassives(player);
+                }
+                progress = progress with { PassivesTrimmed = true };
+                SaveProgress(world, progress);
             }
 
             int totalPassivesAfter = levelPoints + questPoints + targetExtra + nodeBonus;
@@ -1110,17 +1245,47 @@ public sealed class SkipCampaignService : IDisposable
             int ascendancyPoints = ascAwardKeys.Length > 0
                 ? await world.AwardAscendancyAsync(ascAwardKeys)
                 : 0;
+            if (!progress.AscendancyDone)
+            {
+                progress = progress with { AscendancyDone = true };
+                SaveProgress(world, progress);
+            }
 
-            // --- Gold ---
-            uint totalGold = cfg.StartingGold > 0
-                ? await world.AddGoldAsync(cfg.StartingGold, "skip-campaign")
-                : world.Gold;
+            // --- Gold (granted strictly once across retries) ---
+            uint totalGold = world.Gold;
+            long goldGrantedThisRun = 0;
+            if (!progress.GoldGranted)
+            {
+                if (cfg.StartingGold > 0)
+                {
+                    totalGold = await world.AddGoldAsync(cfg.StartingGold, "skip-campaign");
+                    goldGrantedThisRun = cfg.StartingGold;
+                }
+                progress = progress with { GoldGranted = true };
+                SaveProgress(world, progress);
+            }
 
-            // --- Extra Rewards (Currency / Uniques / Items) ---
-            var (grantedInv, grantedStash, overflowCount, rewardSummary) = await GrantExtraRewardsAsync(player, cfg.ExtraRewards);
+            // --- Extra Rewards (Currency / Uniques / Items; undelivered overflow preserved for retry) ---
+            if (progress.PendingRewards is null)
+            {
+                progress = progress with { PendingRewards = cfg.ExtraRewards.ToList() };
+                SaveProgress(world, progress);
+            }
+            var (grantedInv, grantedStash, overflowCount, rewardSummary, remainingPending) =
+                await GrantExtraRewardsAsync(player, progress.PendingRewards);
 
-            // Existing items, gems, and flasks are untouched. Mark applied once per character.
-            world.CharacterData.Change(FinalizedCharacterDataKey, _ => "1");
+            if (remainingPending.Count == 0)
+            {
+                // All steps including extra rewards completed. Mark finalized once per character.
+                world.CharacterData.Change(FinalizedCharacterDataKey, _ => "1");
+                ClearProgress(world);
+            }
+            else
+            {
+                progress = progress with { PendingRewards = remainingPending };
+                SaveProgress(world, progress);
+                _finalizedKeys.TryRemove(finalizeKey, out _);
+            }
 
             string banditLog = banditAlreadyDone
                 ? "bandits: preserved"
@@ -1149,11 +1314,11 @@ public sealed class SkipCampaignService : IDisposable
             if (overflowCount > 0)
             {
                 rewardsNote += InGameText.L(ru,
-                    $" Внимание: {overflowCount} предм. не поместились в инвентарь и стеш.",
-                    $" Warning: {overflowCount} item(s) could not fit in inventory or stash.");
+                    $" Внимание: {overflowCount} предм. не поместились в инвентарь и стеш — сохранены в очереди; освободите место и введите /skipcampaign снова.",
+                    $" Warning: {overflowCount} item(s) could not fit in inventory or stash — saved as pending; free up space and run /skipcampaign again.");
             }
 
-            _log($"[skip-campaign] Applied for '{charName}': Lv.{finalLevel}, {flagsToGrant.Count} flags ({newFlagsCount} new), {banditLog}, {waypointsGranted}/{allWaypoints.Count} waypoints (+{newlyVisited.Count} pins), passives={totalPassivesAfter} (trimmedExtra={trimmedExtraPoints}), {refundPoints} refund pts, {ascendancyPoints} ascendancy pts, +{cfg.StartingGold:N0} gold (total {totalGold:N0}), extraRewards={rewardSummary.Count} (inv={grantedInv}, stash={grantedStash}, overflow={overflowCount}).");
+            _log($"[skip-campaign] Applied for '{charName}': Lv.{finalLevel}, {flagsToGrant.Count} flags ({newFlagsCount} new), {banditLog}, {waypointsGranted}/{allWaypoints.Count} waypoints (+{newlyVisited.Count} pins), passives={totalPassivesAfter} (trimmedExtra={trimmedExtraPoints}), {refundPoints} refund pts, {ascendancyPoints} ascendancy pts, +{goldGrantedThisRun:N0} gold (total {totalGold:N0}), extraRewards={rewardSummary.Count} (inv={grantedInv}, stash={grantedStash}, overflow={overflowCount}).");
 
             var existingAsc = player.Character.MainAscendancy.Selection;
             var choices = NormalChoicesFor(player);
@@ -1168,8 +1333,8 @@ public sealed class SkipCampaignService : IDisposable
                     : "";
 
             await who.Tell(InGameText.L(ru,
-                $"[Skip Campaign] Кампания пропущена! Уровень: {finalLevel}{trimNote}, квесты и вендоры камней (Сиоса/Лилли Рот): {flagsToGrant.Count} флагов, {banditNote}, вейпоинты: +{waypointsGranted} (всего {allWaypoints.Count}), очки сброса: {refundPoints}, очки Восхождения: {ascendancyPoints}, золото: +{cfg.StartingGold:N0} (всего {totalGold:N0}).{rewardsNote} Телепортация в Karui Shores...{ascText}",
-                $"[Skip Campaign] Campaign skipped! Level: {finalLevel}{trimNote}, quests & gem vendors (Siosa/Lilly Roth): {flagsToGrant.Count} flags, {banditNote}, waypoints: +{waypointsGranted} (total {allWaypoints.Count}), refund pts: {refundPoints}, Ascendancy pts: {ascendancyPoints}, gold: +{cfg.StartingGold:N0} (total {totalGold:N0}).{rewardsNote} Traveling to Karui Shores...{ascText}"));
+                $"[Skip Campaign] Кампания пропущена! Уровень: {finalLevel}{trimNote}, квесты и вендоры камней (Сиоса/Лилли Рот): {flagsToGrant.Count} флагов, {banditNote}, вейпоинты: +{waypointsGranted} (всего {allWaypoints.Count}), очки сброса: {refundPoints}, очки Восхождения: {ascendancyPoints}, золото: +{goldGrantedThisRun:N0} (всего {totalGold:N0}).{rewardsNote} Телепортация в Karui Shores...{ascText}",
+                $"[Skip Campaign] Campaign skipped! Level: {finalLevel}{trimNote}, quests & gem vendors (Siosa/Lilly Roth): {flagsToGrant.Count} flags, {banditNote}, waypoints: +{waypointsGranted} (total {allWaypoints.Count}), refund pts: {refundPoints}, Ascendancy pts: {ascendancyPoints}, gold: +{goldGrantedThisRun:N0} (total {totalGold:N0}).{rewardsNote} Traveling to Karui Shores...{ascText}"));
 
             if (existingAsc is null && choices.Count > 0 && characterId != Guid.Empty)
             {

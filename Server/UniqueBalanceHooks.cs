@@ -32,9 +32,13 @@ public sealed class UniqueBalanceHooks : IDisposable
         _log = log;
     }
 
+    internal bool IsRegistered => !string.IsNullOrEmpty(_ownerId);
+
     public void Register(string ownerId)
     {
         _ownerId = ownerId;
+        _state.UniquesChanged += SyncAll;
+        _state.LootChanged += SyncAll;
         SyncAll();
     }
 
@@ -47,10 +51,11 @@ public sealed class UniqueBalanceHooks : IDisposable
             _activeOverlays.Clear();
 
             var snap = _state.Current;
-            var keys = new HashSet<string>(snap.UniquesByKey.Keys, StringComparer.OrdinalIgnoreCase);
+            var resolvedOverrides = _catalog.ResolveOverrideMap(snap.UniquesByKey);
+            var keys = new HashSet<string>(resolvedOverrides.Keys, StringComparer.OrdinalIgnoreCase);
             if (_affliction is not null) keys.Add(TwwtKey);
             if (snap.Loot?.UniqueWeights is not null)
-                foreach (var k in snap.Loot.UniqueWeights.Keys) keys.Add(k);
+                foreach (var k in snap.Loot.UniqueWeights.Keys) keys.Add(_catalog.ResolveCanonicalKey(k));
 
             // If rare-unique tier boost is active, include every droppable unique below the threshold
             var rareRule = snap.Loot?.TierBoosts?.RareUniques;
@@ -66,7 +71,7 @@ public sealed class UniqueBalanceHooks : IDisposable
             }
 
             foreach (string key in keys)
-                SyncKeyLocked(key, snap);
+                SyncKeyLocked(key, snap, resolvedOverrides);
         }
     }
 
@@ -74,21 +79,30 @@ public sealed class UniqueBalanceHooks : IDisposable
     {
         lock (_overlayLock)
         {
-            if (_activeOverlays.Remove(key, out var old))
-                old.Dispose();
+            string canonical = _catalog.ResolveCanonicalKey(key);
+            if (_activeOverlays.Remove(canonical, out var oldCanon))
+                oldCanon.Dispose();
+            if (!string.Equals(key, canonical, StringComparison.OrdinalIgnoreCase)
+                && _activeOverlays.Remove(key, out var oldAlias))
+                oldAlias.Dispose();
 
-            SyncKeyLocked(key, _state.Current);
+            SyncKeyLocked(canonical, _state.Current);
         }
     }
 
-    void SyncKeyLocked(string key, BalanceSnapshot snap)
+    void SyncKeyLocked(string key, BalanceSnapshot snap, IReadOnlyDictionary<string, UniqueOverride>? resolvedOverrides = null)
     {
         if (string.IsNullOrEmpty(_ownerId)) return;
         var desc = _catalog.ByKey(key);
-        var affliction = TwwtKey.Equals(key, StringComparison.OrdinalIgnoreCase) ? _affliction : null;
+        string canonicalKey = desc?.Key ?? _catalog.ResolveCanonicalKey(key);
+        var affliction = TwwtKey.Equals(canonicalKey, StringComparison.OrdinalIgnoreCase) ? _affliction : null;
         if (desc is null && affliction is null) return;
 
-        snap.UniquesByKey.TryGetValue(key, out var statOv);
+        UniqueOverride? statOv = null;
+        if (resolvedOverrides is not null)
+            resolvedOverrides.TryGetValue(canonicalKey, out statOv);
+        else
+            _catalog.TryGetOverride(snap.UniquesByKey, canonicalKey, out statOv, out _);
         bool hasStatEdit = desc is not null && statOv is { IsEmpty: false };
 
         try
@@ -107,11 +121,11 @@ public sealed class UniqueBalanceHooks : IDisposable
                 if (!hasStatEdit && effectiveDropWeight is null && effectiveRuthlessWeight is null) return;
             }
             var handle = UniqueCatalog.RegisterOverlay(_ownerId, def!, dropWeight: effectiveDropWeight, ruthlessDropWeight: effectiveRuthlessWeight);
-            _activeOverlays[key] = handle;
+            _activeOverlays[canonicalKey] = handle;
         }
         catch (Exception ex)
         {
-            _log($"failed to register unique overlay for {key}: {ex.Message}");
+            _log($"failed to register unique overlay for {canonicalKey}: {ex.Message}");
         }
     }
 
@@ -120,8 +134,15 @@ public sealed class UniqueBalanceHooks : IDisposable
         double baseN = _lootCatalog.StockUniqueWeight(desc.Name);
         double baseR = _lootCatalog.StockRuthlessUniqueWeight(desc.Name);
 
-        double? norm = GlobalWeight(desc.Key, baseN, snap.Loot);
-        double? ruth = GlobalWeight(desc.Key, baseR, snap.Loot);
+        string weightKey = desc.Key;
+        if (!snap.Loot.UniqueWeights.ContainsKey(weightKey))
+        {
+            foreach (string alias in _catalog.LegacyAliasKeys(desc.Key))
+                if (snap.Loot.UniqueWeights.ContainsKey(alias)) { weightKey = alias; break; }
+        }
+
+        double? norm = GlobalWeight(weightKey, baseN, snap.Loot);
+        double? ruth = GlobalWeight(weightKey, baseR, snap.Loot);
         if (norm is null && ruth is null) return (null, null);
 
         // UniqueCatalog.RegisterOverlay falls back ruthless -> normal when ruthless is null,
@@ -141,7 +162,7 @@ public sealed class UniqueBalanceHooks : IDisposable
     internal static (string Mod, int Level) RequirementRoll(int hiddenLevel, int target) =>
         (hiddenLevel > 0 ? $"LevelRequirementOverrideUnique__{hiddenLevel}" : LevelOverrideModId, Math.Clamp(target, 1, 100));
 
-    static UniqueCatalog.Definition BuildModifiedDefinition(UniqueDescriptor desc, UniqueOverride ov)
+    internal static UniqueCatalog.Definition BuildModifiedDefinition(UniqueDescriptor desc, UniqueOverride ov)
     {
         var stock = desc.StockDefinition;
         var modCatalog = Program.Items.Mods;
@@ -175,8 +196,9 @@ public sealed class UniqueBalanceHooks : IDisposable
                 {
                     if (desc.StockImplicits.FirstOrDefault(line => line.Index == r.ModIndex) is not { } line) continue;
                     if (disabledImp.Contains(r.ModIndex)) continue;
-                    string modId = line.ModId;
-                    rangeMap[(modId, r.Stat, true)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
+                    if (r.Stat < 0 || r.Stat >= line.Stats.Count) continue;
+                    if (modCatalog.ById(line.ModId) is not { } modDef || r.Stat >= modDef.Stats.Count) continue;
+                    rangeMap[(modDef.Id, r.Stat, true)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
                 }
             }
 
@@ -188,7 +210,8 @@ public sealed class UniqueBalanceHooks : IDisposable
                     impList.Add(m.Id);
                     if (added.Ranges is { Count: > 0 })
                         foreach (var r in added.Ranges)
-                            rangeMap[(m.Id, r.Stat, true)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
+                            if (r.Stat >= 0 && r.Stat < m.Stats.Count)
+                                rangeMap[(m.Id, r.Stat, true)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
                 }
             }
 
@@ -219,7 +242,8 @@ public sealed class UniqueBalanceHooks : IDisposable
                     expList.Add(m.Id);
                     if (added.Ranges is { Count: > 0 })
                         foreach (var r in added.Ranges)
-                            rangeMap[(m.Id, r.Stat, false)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
+                            if (r.Stat >= 0 && r.Stat < m.Stats.Count)
+                                rangeMap[(m.Id, r.Stat, false)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
                 }
             }
 
@@ -245,8 +269,9 @@ public sealed class UniqueBalanceHooks : IDisposable
             {
                 if (desc.StockExplicits.FirstOrDefault(line => line.Index == r.ModIndex) is not { } line) continue;
                 if (disabledExp.Contains(r.ModIndex)) continue;
-                string modId = line.ModId;
-                rangeMap[(modId, r.Stat, false)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
+                if (r.Stat < 0 || r.Stat >= line.Stats.Count) continue;
+                if (modCatalog.ById(line.ModId) is not { } modDef || r.Stat >= modDef.Stats.Count) continue;
+                rangeMap[(modDef.Id, r.Stat, false)] = (Math.Min(r.Min, r.Max), Math.Max(r.Min, r.Max));
             }
         }
 
@@ -268,6 +293,8 @@ public sealed class UniqueBalanceHooks : IDisposable
 
     public void Dispose()
     {
+        _state.UniquesChanged -= SyncAll;
+        _state.LootChanged -= SyncAll;
         lock (_overlayLock)
         {
             _ownerId = "";

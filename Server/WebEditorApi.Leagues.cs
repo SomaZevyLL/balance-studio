@@ -60,7 +60,7 @@ public sealed partial class WebEditorServer
                 return true;
             }
             _state.SetLeaguesConfig(req);
-            _leaguesEngine.SyncAll();
+            if (!_leaguesEngine.IsRegistered) _leaguesEngine.SyncAll();
             await WriteJsonAsync(ctx, 200, new { Ok = true, State = BuildLeaguesStatePayload() }).ConfigureAwait(false);
             return true;
         }
@@ -68,7 +68,7 @@ public sealed partial class WebEditorServer
         if (method == "POST" && path == "/api/leagues/reset")
         {
             _state.ResetAllLeagues();
-            _leaguesEngine.SyncAll();
+            if (!_leaguesEngine.IsRegistered) _leaguesEngine.SyncAll();
             await WriteJsonAsync(ctx, 200, new { Ok = true, State = BuildLeaguesStatePayload() }).ConfigureAwait(false);
             return true;
         }
@@ -136,6 +136,7 @@ public sealed partial class WebEditorServer
                 p.Unit,
                 p.BaseRu,
                 p.BaseEn,
+                p.Subgroup,
             }),
             WombgiftCatalog = WombgiftDropConfig.Catalog.Select(w => new
             {
@@ -249,6 +250,7 @@ public sealed partial class WebEditorServer
                     FormattedRu = FormatLeagueValue(p, val, true),
                     FormattedEn = FormatLeagueValue(p, val, false),
                     Mechanism = p.Mechanism.ToString(),
+                    p.Subgroup,
                 });
             }
 

@@ -21,9 +21,13 @@ public sealed class CraftingPoolsEngine : IDisposable
         _stockBench = Program.Bench;
     }
 
+    internal bool IsRegistered { get; private set; }
+
     public void Register(string ownerId)
     {
+        IsRegistered = true;
         _bridge.SetOwner(ownerId);
+        _state.CraftingChanged += SyncAll;
         SyncAll();
         GameEvents.PlayerEntered.Add(ownerId, OnPlayerEnteredAsync);
     }
@@ -144,6 +148,8 @@ public sealed class CraftingPoolsEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        IsRegistered = false;
+        _state.CraftingChanged -= SyncAll;
         lock (_benchLock)
         {
             if (_stockBench is not null && !ReferenceEquals(Program.Bench, _stockBench))

@@ -92,6 +92,8 @@ public static class StatTextCatalog
         // Gem scaling, Projectiles, AoE, Duration, Charges, Skills
         ["active_skill_damage_+%_final"] = new("Множитель урона умения", "More skill damage", true),
         ["attack_and_cast_speed_+%"] = new("Скорость атаки и сотворения чар", "Attack and cast speed", true),
+        ["attack_speed_+%"] = new("Скорость атаки", "Attack speed", true),
+        ["base_cast_speed_+%"] = new("Скорость сотворения чар", "Cast speed", true),
         ["active_skill_base_area_of_effect_radius"] = new("Базовый радиус области действия", "Base area of effect radius", false, 10, " м", " m"),
         ["active_skill_base_radius_+"] = new("Доп. базовый радиус области действия", "Additional base area of effect radius", false, 10, " м", " m"),
         ["base_skill_area_of_effect_+%"] = new("Область действия умений", "Area of effect", true),
@@ -120,6 +122,8 @@ public static class StatTextCatalog
         ["aura_effect_+%"] = new("Эффект аур", "Effect of auras", true),
         ["non_curse_aura_effect_+%"] = new("Эффект не-проклинающих аур", "Effect of non-curse auras", true),
         ["curse_effect_+%"] = new("Эффект проклятий", "Effect of curses", true),
+        ["golem_buff_effect_+%"] = new("Эффект баффа голема", "Golem buff effect", true),
+        ["local_gem_experience_gain_+%"] = new("Опыт, получаемый камнем", "Gem experience gain", true),
         ["base_spell_repeat_count"] = new("Доп. повторения чар", "Additional spell repeats", false),
         ["base_melee_attack_repeat_count"] = new("Доп. повторения атак ближнего боя", "Additional melee attack repeats", false),
         ["number_of_additional_strikes"] = new("Доп. цели удара", "Additional strike targets", false),
@@ -832,12 +836,29 @@ public static class StatTextCatalog
     /// <summary>Known core caveats for specific gem stats (shown in UI tooltip/notice).</summary>
     public static (string Ru, string En)? StatCaveat(string effectId, string statId)
     {
-        if (statId == "local_support_gem_max_skill_level_requirement_to_support"
-            && effectId.Equals("SupportCastWhenDamageTaken", StringComparison.OrdinalIgnoreCase))
+        if (statId == "local_support_gem_max_skill_level_requirement_to_support")
         {
             return (
-                "Информационный стат: ядро сравнивает PlayerLevelReq камней напрямую (GemSupports.Resolve), правка этого ключа на лимит уровня CWDT не влияет.",
-                "Informational stat: the core compares gem PlayerLevelReq directly (GemSupports.Resolve); editing this key does not change CWDT's level cap.");
+                "Ограничение ядра: лимит уровня поддерживаемых умений CWDT проверяется напрямую через PlayerLevelReq (GemSupports.Resolve) без публичного хука; правка этого ключа на лимит уровня не влияет.",
+                "Core limit: CWDT max supported skill level is checked directly via PlayerLevelReq (GemSupports.Resolve) with no public hook; editing this key does not change the level cap.");
+        }
+        if (statId is "base_spell_cast_time_ms" or "base_spell_cast_time_ms_override")
+        {
+            return (
+                "Ограничение ядра: значение 0 мс не делает заклинание мгновенным (при <= 0 ядро откатывается к базовым таблицам игры и читает признак мгновенности из типов умения). Для ускорения каста используйте поле «Время каста (мс)» (от 50 мс) или «Скорость».",
+                "Core limit: 0 ms cannot make a non-instant spell instant (core falls back to game tables on <= 0 and reads instant eligibility from skill types). Use Cast Time (ms) (min 50 ms) or Speed instead.");
+        }
+        if (statId is "base_skill_is_instant" or "skill_is_instant")
+        {
+            return (
+                "Ограничение ядра: мгновенное применение умения проверяется ядром напрямую по базовым таблицам игры без публичного хука.",
+                "Core limit: instant cast eligibility is checked by the core directly from game tables with no public hook.");
+        }
+        if (statId == "local_gem_experience_gain_+%")
+        {
+            return (
+                "Ограничение ядра: бонус опыта от качества (local_gem_experience_gain_+%) читается ядром напрямую из базовых таблиц игры без публичного хука; изменение качества этого стата не меняет начисляемый опыт камня.",
+                "Core limit: quality XP bonus (local_gem_experience_gain_+%) is read by the core directly from game tables with no public hook; editing this quality stat does not change actual gem XP gain.");
         }
         return null;
     }

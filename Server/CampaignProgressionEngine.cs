@@ -41,9 +41,14 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         _log = log;
     }
 
+    internal bool IsRegistered { get; private set; }
+
     public void Register(string ownerId)
     {
+        IsRegistered = true;
         _ownerId = ownerId;
+        _state.DifficultyChanged += SyncAll;
+        _state.FastCampaignChanged += SyncFastCampaign;
         GameEvents.Experience.Add(ownerId, OnExperience);
         SyncFastCampaign();
         GameEvents.Drops.Add(ownerId, OnDrops);
@@ -381,6 +386,27 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         await Game.SendPassives(player).ConfigureAwait(false);
     }
 
+    // Mirrors AdjustPassiveBonus: never withdraw already-allocated Atlas points, and persist the
+    // actually retained bonus rather than the requested target so disabling and re-enabling cannot double-grant.
+    internal static (ushort Points, int Granted) AdjustAtlasBonus(
+        int currentPoints,
+        int expectedBase,
+        int prevGranted,
+        int desiredBonus,
+        int minAllocated)
+    {
+        int safePrev = Math.Max(0, prevGranted);
+        int safeDesired = Math.Max(0, desiredBonus);
+        int otherBase = Math.Max(Math.Max(0, expectedBase), Math.Max(0, currentPoints - safePrev));
+        int wantedTotal = otherBase + safeDesired;
+        int target = safeDesired >= safePrev
+            ? Math.Max(currentPoints + (safeDesired - safePrev), wantedTotal)
+            : Math.Max(wantedTotal, Math.Min(currentPoints, Math.Max(0, minAllocated)));
+        target = Math.Clamp(target, 0, ushort.MaxValue);
+        int actualGranted = Math.Max(0, target - otherBase);
+        return ((ushort)target, actualGranted);
+    }
+
     async Task SyncAtlasBonusPointsAsync(Player player)
     {
         var camp = _state.Current.Difficulty.Campaign;
@@ -402,26 +428,17 @@ public sealed partial class CampaignProgressionEngine : IDisposable
         }
 
         int currentPoints = player.Character.AtlasPassivePoints;
-        int targetPoints;
-        if (desiredBonus >= prevGranted)
-        {
-            int delta = desiredBonus - prevGranted;
-            targetPoints = Math.Max(currentPoints + delta, expectedBase + desiredBonus);
-        }
-        else
-        {
-            int reduce = prevGranted - desiredBonus;
-            int minAllocated = player.Character.AtlasPassives.Select(p => p.Count).DefaultIfEmpty().Max();
-            targetPoints = Math.Max(Math.Max(expectedBase + desiredBonus, minAllocated), currentPoints - reduce);
-        }
+        int minAllocated = desiredBonus < prevGranted
+            ? player.Character.AtlasPassives.Select(p => p.Count).DefaultIfEmpty().Max()
+            : 0;
+        var (targetPoints, actualGranted) = AdjustAtlasBonus(currentPoints, expectedBase, prevGranted, desiredBonus, minAllocated);
 
-        targetPoints = Math.Clamp(targetPoints, 0, ushort.MaxValue);
-        if (targetPoints == currentPoints && desiredBonus == prevGranted)
+        if (targetPoints == currentPoints && actualGranted == prevGranted)
             return;
 
-        player.Character.AtlasPassivePoints = (ushort)targetPoints;
+        player.Character.AtlasPassivePoints = targetPoints;
         Game.SaveAccountAtlasPassives(player, player.Character.AtlasPassives, player.Character.AtlasPassivePoints);
-        SaveJson(accountData, AtlasBonusKey, new AtlasBonusState(desiredBonus));
+        SaveJson(accountData, AtlasBonusKey, new AtlasBonusState(actualGranted));
         await Game.SendAtlasSlots(player, "balance-studio atlas bonus").ConfigureAwait(false);
     }
 
@@ -713,6 +730,9 @@ public sealed partial class CampaignProgressionEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        IsRegistered = false;
+        _state.DifficultyChanged -= SyncAll;
+        _state.FastCampaignChanged -= SyncFastCampaign;
         _paragonTimer?.Dispose();
         FlushParagon();
         SourceRevisionClock.Bump();

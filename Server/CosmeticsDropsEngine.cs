@@ -1161,7 +1161,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
             && (monster.Level >= 85 || string.Equals(areaId, "MapAtziri2", StringComparison.Ordinal));
     }
 
-    List<(CosmeticSource Source, double OneIn)> SourcesFor(Player player, MonsterInfo monster, CosmeticDropsConfig d)
+    List<(CosmeticSource Source, double OneIn)> SourcesFor(Player player, MonsterInfo monster, CosmeticDropsConfig d, bool mapBoss)
     {
         var found = new List<(CosmeticSource, double)>();
         string variety = monster.VarietyId, areaId = AreaId(player), areaName = AreaName(player);
@@ -1172,7 +1172,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
         double ByRarity() => monster.Rarity switch
         {
-            MonsterRarity.Unique => uber ? d.TargetUberBoss : pinnacle ? d.TargetPinnacle : inMap ? d.TargetMapBoss : d.TargetUnique,
+            MonsterRarity.Unique => uber ? d.TargetUberBoss : pinnacle ? d.TargetPinnacle : mapBoss ? d.TargetMapBoss : d.TargetUnique,
             MonsterRarity.Rare => d.TargetRare,
             MonsterRarity.Magic => d.TargetMagic,
             _ => d.TargetNormal,
@@ -1186,7 +1186,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 "boss" when unique && s.Match.Any(m => variety.Contains(m, StringComparison.OrdinalIgnoreCase)) => uber ? d.TargetUberBoss : d.TargetPinnacle,
                 "monster" when s.Match.Any(m => variety.Contains(m, StringComparison.OrdinalIgnoreCase)) => ByRarity() / Math.Max(0.05, d.LeagueMonsterMultiplier),
                 "area" when s.Match.Any(m => areaId.Contains(m, StringComparison.OrdinalIgnoreCase) || areaName.Contains(m, StringComparison.OrdinalIgnoreCase)) => ByRarity(),
-                "mapboss" when unique && inMap => d.TargetMapBoss,
+                "mapboss" when mapBoss => d.TargetMapBoss,
                 _ => 0,
             };
             if (oneIn <= 0) continue;
@@ -1317,8 +1317,25 @@ public sealed class CosmeticsDropsEngine : IDisposable
         return Math.Max(1, (int)Math.Round(w));
     }
 
+    internal static void OnConfirmedDrop(DropRoll roll, Action<DropRoll> award)
+    {
+        if (roll.Cancel) return;
+        // Other subscribers can still cancel the roll after our Drops handler returns.
+        roll.OnAward(() => { if (!roll.Cancel) award(roll); });
+    }
+
+    internal static bool IsMapBoss(DropRoll roll) =>
+        roll.Monster.Rarity == MonsterRarity.Unique && AtlasKeystoneMechanics.IsMapBoss(roll.Player, roll.Monster);
+
     void OnDrops(DropRoll roll)
     {
+        if (Cfg.Enabled && _cosmetics.Count != 0) OnConfirmedDrop(roll, AwardCosmetics);
+    }
+
+    void AwardCosmetics(DropRoll roll)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return;
+        bool mapBoss = IsMapBoss(roll);
         var d = Cfg;
         if (!d.Enabled || _cosmetics.Count == 0) return;
 
@@ -1330,7 +1347,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
         if (targeting)
         {
-            foreach (var (source, oneIn) in SourcesFor(player, roll.Monster, d))
+            foreach (var (source, oneIn) in SourcesFor(player, roll.Monster, d, mapBoss))
             {
                 if (oneIn <= 0 || rng.NextDouble() * oneIn >= quantity) continue;
                 int code = PickFrom(player, source.Id, d.TargetOnlyNew, rng);
@@ -1341,12 +1358,11 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
         if (boxes)
         {
-            bool inMap = Game.MapRunOf(player) is { Atlas: true };
             bool uber = IsUberEncounter(player, roll.Monster);
             bool pinnacle = roll.Monster.Rarity == MonsterRarity.Unique && IsPinnacleVariety(roll.Monster.VarietyId);
             int oneIn = roll.Monster.Rarity switch
             {
-                MonsterRarity.Unique => uber ? d.BoxUberBoss : pinnacle ? d.BoxPinnacle : inMap ? d.BoxMapBoss : d.BoxUnique,
+                MonsterRarity.Unique => uber ? d.BoxUberBoss : pinnacle ? d.BoxPinnacle : mapBoss ? d.BoxMapBoss : d.BoxUnique,
                 MonsterRarity.Rare => d.BoxRare,
                 MonsterRarity.Magic => d.BoxMagic,
                 _ => d.BoxNormal,

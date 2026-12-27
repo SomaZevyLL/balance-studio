@@ -31,7 +31,7 @@ const GUIDE_I18N = {
     jumpFilter: 'Filter Studio',
     jumpLeagues: 'Лиги',
     jumpDifficulty: 'Сложность',
-    jumpCampaign: 'Кампания',
+    jumpCampaign: 'QoL и кампания',
     jumpRevisions: 'История ревизий'
   },
   en: {
@@ -65,7 +65,7 @@ const GUIDE_I18N = {
     jumpFilter: 'Filter Studio',
     jumpLeagues: 'Leagues',
     jumpDifficulty: 'Difficulty',
-    jumpCampaign: 'Campaign',
+    jumpCampaign: 'QoL & Campaign',
     jumpRevisions: 'Revision History'
   }
 };
@@ -137,7 +137,7 @@ function renderGuideModalBody() {
       items: [
         { tab: 'leagues', view: '', label: g.jumpLeagues },
         { tab: 'difficulty', view: '', label: g.jumpDifficulty },
-        { tab: 'campaign', view: 'campaign', label: g.jumpCampaign }
+        { tab: 'campaign', view: 'qol', label: g.jumpCampaign }
       ]
     }
   ];

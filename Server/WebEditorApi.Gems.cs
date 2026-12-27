@@ -80,8 +80,10 @@ public sealed partial class WebEditorServer
             var parameters = _catalog.ReadParameters(desc, inspectLevel);
             var qualityStats = BuildQualityStatsPayload(desc, ov);
             var statItems = BuildStatItemsPayload(desc, baseStats, ov);
-            var notes = BuildGemNotes(desc);
+            var notes = BuildGemNotes(desc, ov, _catalog);
             var preview = BuildPreview(desc, ov);
+            bool supportsEffectStrength = GemBalanceHooks.SupportsEffectStrength(desc, baseStats);
+            bool hasGemXpQualityLimit = GemBalanceHooks.HasGemXpQualityLimit(desc, _catalog);
 
             await WriteJsonAsync(ctx, 200, new
             {
@@ -99,6 +101,8 @@ public sealed partial class WebEditorServer
                     desc.IsExceptional,
                     desc.MaxLevel,
                     desc.Tags,
+                    SupportsEffectStrength = supportsEffectStrength,
+                    HasGemXpQualityLimit = hasGemXpQualityLimit,
                 },
                 InspectLevel = inspectLevel,
                 Override = ov,
@@ -134,6 +138,7 @@ public sealed partial class WebEditorServer
                 Preview = preview,
                 QualityStats = BuildQualityStatsPayload(desc, norm),
                 StatItems = BuildStatItemsPayload(desc, baseStats, norm),
+                Notes = BuildGemNotes(desc, norm, _catalog),
             }).ConfigureAwait(false);
             return true;
         }
@@ -161,6 +166,7 @@ public sealed partial class WebEditorServer
                 Override = saved,
                 QualityStats = BuildQualityStatsPayload(desc, saved),
                 StatItems = BuildStatItemsPayload(desc, baseStats, saved),
+                Notes = BuildGemNotes(desc, saved, _catalog),
                 Preview = BuildPreview(desc, saved),
             }).ConfigureAwait(false);
             return true;
@@ -292,6 +298,7 @@ public sealed partial class WebEditorServer
             bool isRemoved = removedSet is not null && removedSet.Contains(q.StatId);
             int? overridePermille = !isRemoved && overrides is not null && overrides.TryGetValue(q.StatId, out int cp) ? cp : null;
             var meta = StatTextCatalog.ValueFormatMeta(q.StatId);
+            var caveat = StatTextCatalog.StatCaveat(desc.EffectId, q.StatId);
             list.Add(new
             {
                 Key = q.StatId,
@@ -309,6 +316,8 @@ public sealed partial class WebEditorServer
                 Value20En = StatTextCatalog.FormatValue(q.StatId, at20, ru: false),
                 Line20Ru = StatTextCatalog.FormatStatLine(q.StatId, at20, ru: true),
                 Line20En = StatTextCatalog.FormatStatLine(q.StatId, at20, ru: false),
+                CaveatRu = caveat?.Ru,
+                CaveatEn = caveat?.En,
                 Fmt = new { meta.Percent, meta.Divisor, meta.UnitRu, meta.UnitEn, meta.Signed },
             });
         }
@@ -324,6 +333,7 @@ public sealed partial class WebEditorServer
                 double at1 = Math.Round(cp / 1000.0, 3);
                 int at20 = cp * 20 / 1000;
                 var meta = StatTextCatalog.ValueFormatMeta(key);
+                var caveat = StatTextCatalog.StatCaveat(desc.EffectId, key);
                 list.Add(new
                 {
                     Key = key,
@@ -341,6 +351,8 @@ public sealed partial class WebEditorServer
                     Value20En = StatTextCatalog.FormatValue(key, at20, ru: false),
                     Line20Ru = StatTextCatalog.FormatStatLine(key, at20, ru: true),
                     Line20En = StatTextCatalog.FormatStatLine(key, at20, ru: false),
+                    CaveatRu = caveat?.Ru,
+                    CaveatEn = caveat?.En,
                     Fmt = new { meta.Percent, meta.Divisor, meta.UnitRu, meta.UnitEn, meta.Signed },
                 });
             }
@@ -395,29 +407,62 @@ public sealed partial class WebEditorServer
             or "base_cooldown_speed_+%"
             or "base_mana_cost_-%";
 
-    static List<object> BuildGemNotes(GemDescriptor desc)
+    internal static List<GemEditorNote> BuildGemNotes(GemDescriptor desc, GemOverride? ov = null, GemCatalogBridge? catalog = null)
     {
-        var list = new List<object>();
+        var list = new List<GemEditorNote>();
         if (desc.EffectId.Equals("SupportCastWhenDamageTaken", StringComparison.OrdinalIgnoreCase))
         {
-            list.Add(new
-            {
-                Tone = "info",
-                Ru = "CWDT в ядре: порог урона, множитель урона, базовый кулдаун, скорость перезарядки (base_cooldown_speed_+%), множитель маны и снижение манакоста (base_mana_cost_-%) применяются в бою. Ограничение уровня поддерживаемых камней ядро берёт напрямую из PlayerLevelReq (стат max_skill_level_requirement_to_support информационный).",
-                En = "CWDT in core: damage threshold, more/less damage, base cooldown, cooldown recovery (base_cooldown_speed_+%), cost multiplier, and reduced mana cost (base_mana_cost_-%) all apply in combat. Max supported gem level is checked directly via PlayerLevelReq (max_skill_level_requirement_to_support is informational)."
-            });
+            list.Add(new GemEditorNote(
+                "info",
+                "CWDT в ядре: порог урона, множитель урона, базовый кулдаун, скорость перезарядки (base_cooldown_speed_+%), множитель маны и снижение манакоста (base_mana_cost_-%) применяются в бою. Ограничение уровня поддерживаемых камней ядро берёт напрямую из PlayerLevelReq.",
+                "CWDT in core: damage threshold, more/less damage, base cooldown, cooldown recovery (base_cooldown_speed_+%), cost multiplier, and reduced mana cost (base_mana_cost_-%) all apply in combat. Max supported gem level is checked directly via PlayerLevelReq."));
         }
         else if (desc.EffectId.Equals("SupportCastOnCriticalStrike", StringComparison.OrdinalIgnoreCase))
         {
-            list.Add(new
-            {
-                Tone = "info",
-                Ru = "CoC в ядре: базовый кулдаун (150 мс), скорость перезарядки (base_cooldown_speed_+%, округление вверх к тику 33 мс), множитель маны, снижение манакоста (base_mana_cost_-%) и множитель урона чар применяются в бою.",
-                En = "CoC in core: base cooldown (150 ms), cooldown recovery (base_cooldown_speed_+%, rounded up to 33 ms server ticks), cost multiplier, reduced mana cost (base_mana_cost_-%) and triggered spell damage all apply in combat."
-            });
+            list.Add(new GemEditorNote(
+                "info",
+                "CoC в ядре: базовый кулдаун (150 мс), скорость перезарядки (base_cooldown_speed_+%, округление вверх к тику 33 мс), множитель маны, снижение манакоста (base_mana_cost_-%) и множитель урона чар применяются в бою.",
+                "CoC in core: base cooldown (150 ms), cooldown recovery (base_cooldown_speed_+%, rounded up to 33 ms server ticks), cost multiplier, reduced mana cost (base_mana_cost_-%) and triggered spell damage all apply in combat."));
         }
+
+        if (ov?.StatOverrides is { Count: > 0 } statOv)
+        {
+            if (statOv.ContainsKey("local_support_gem_max_skill_level_requirement_to_support"))
+            {
+                list.Add(new GemEditorNote(
+                    "warn",
+                    "Ограничение ядра: правка local_support_gem_max_skill_level_requirement_to_support не поднимает фактический лимит уровня поддерживаемых умений CWDT — ядро сравнивает требования по уровню напрямую из базовых таблиц игры без публичного хука.",
+                    "Core limit: overriding local_support_gem_max_skill_level_requirement_to_support does not raise CWDT's supported skill level cap — the core compares level requirements directly from game tables without a public hook."));
+            }
+
+            if (!desc.IsSupport && !desc.Tags.Contains("Instant"))
+            {
+                bool hasZeroCast = (statOv.TryGetValue("base_spell_cast_time_ms", out int castMs) && castMs <= 0)
+                    || (statOv.TryGetValue("base_spell_cast_time_ms_override", out int castOvMs) && castOvMs <= 0)
+                    || (statOv.TryGetValue("base_skill_is_instant", out int bi) && bi != 0)
+                    || (statOv.TryGetValue("skill_is_instant", out int si) && si != 0);
+                if (hasZeroCast)
+                {
+                    list.Add(new GemEditorNote(
+                        "warn",
+                        "Ограничение ядра: не-мгновенное заклинание нельзя сделать мгновенным (0 мс) без правки ядра — при значении <= 0 ядро откатывается к базовым таблицам игры, а признак мгновенности зашит в типе умения. Используйте поле «Время каста (мс)» (от 50 мс) или «Скорость».",
+                        "Core limit: a non-instant spell cannot be made instant (0 ms) without core changes — on <= 0 the core falls back to game tables, and instant cast eligibility is fixed in skill types. Use Cast Time (ms) (min 50 ms) or Speed instead."));
+                }
+            }
+        }
+
+        if (GemBalanceHooks.HasGemXpQualityLimit(desc, catalog))
+        {
+            list.Add(new GemEditorNote(
+                "warn",
+                "Ограничение ядра (Empower / Enlighten / Enhance): бонус опыта от качества (local_gem_experience_gain_+%) читается ядром напрямую из базовых таблиц игры без публичного хука. «Масштаб эффекта качества» и правка этого стата не ускоряют прокачку камня (добавленные вами другие статы качества работают штатно).",
+                "Core limit (Empower / Enlighten / Enhance): quality gem XP bonus (local_gem_experience_gain_+%) is read by the core directly from game tables without a public hook. Quality Effect Scale and editing this stat do not change gem XP gain (other custom added quality stats still apply normally)."));
+        }
+
         return list;
     }
+
+    public sealed record GemEditorNote(string Tone, string Ru, string En);
 
     List<object> BuildPreview(GemDescriptor desc, GemOverride ov)
     {

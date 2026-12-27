@@ -18,16 +18,48 @@ internal sealed class PassiveTreesEngine : IDisposable
     volatile Dictionary<uint, Stats> _masteryMap = [];
     volatile Dictionary<int, Stats> _atlasMap = [];
     PassiveTreesConfig _last = new();
+    IDisposable? _combatSub;
 
-    internal PassiveTreesEngine(BalanceStudioState state, Action<string> log)
+    internal PassiveTreesEngine(BalanceStudioState state, Action<string> log, string? ownerId = null)
     {
         _state = state;
         _log = log;
         _prevCharacterHook = PassiveTree.StatsHook;
         _prevMasteryHook = PassiveTree.MasteryStatsHook;
         _prevAtlasHook = AtlasPassives.StatsHook;
+        if (!string.IsNullOrEmpty(ownerId))
+            _combatSub = GameEvents.Combat.Add(ownerId, OnCombatEvent);
         _state.TreesChanged += ApplyConfig;
         ApplyConfig();
+    }
+
+    // Cleanly implements gain_rage_when_you_use_a_warcry (Stat.GainRageWhenYouUseAWarcry)
+    // via the public GameEvents.Combat SkillUse stream + public RageState.Gain / Game.SendRage.
+    void OnCombatEvent(Player player, CombatEvent e)
+    {
+        if (_disposed || e is not ChargeEvent.SkillUse use || use.Effect < 0) return;
+        if (!Game.SkillsFor(player).IsWarcry(use.Effect)) return;
+        if (player.RageRetired || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0) return;
+
+        var stats = Game.AreaPlayerStats(player);
+        int gain = stats.GetValueOrDefault(Stat.GainRageWhenYouUseAWarcry);
+        if (gain <= 0) return;
+
+        if (TryGrantWarcryRage(player.Rage, stats, player, Game.ProjectileWorldTime(player)))
+            _ = Game.SendRage(player);
+    }
+
+    internal static bool TryGrantWarcryRage(
+        RageState rage,
+        IReadOnlyDictionary<uint, int> stats,
+        Player? player,
+        double now)
+    {
+        int gain = stats.GetValueOrDefault(Stat.GainRageWhenYouUseAWarcry);
+        if (gain <= 0) return false;
+        int Get(uint key) => Game.RageStat(stats, key);
+        var inputs = player is not null ? RageStats.Inputs(player, Get) : RageStats.Inputs(Get);
+        return rage.Gain(gain, now, inputs, Get(Stat.HasSoulGainPrevention) != 0);
     }
 
     static Dictionary<T, Stats> Compile<T>(Dictionary<T, PassiveNodeOverride> entries) where T : notnull =>
@@ -84,11 +116,11 @@ internal sealed class PassiveTreesEngine : IDisposable
         if (refresh) _ = RefreshOnlinePlayers();
     }
 
-    async Task RefreshOnlinePlayers()
+    async Task RefreshOnlinePlayers(bool allowDisposed = false)
     {
         foreach (var player in Program.InGame.Keys)
         {
-            if (_disposed) return;
+            if (!allowDisposed && _disposed) return;
             try
             {
                 var frames = player.Frames;
@@ -96,7 +128,7 @@ internal sealed class PassiveTreesEngine : IDisposable
                 await frames.Run(async () =>
                 {
                     // Run can fall back to a worker during shutdown. Only touch a player in their current frame.
-                    if (_disposed || player.Closed || player.LeavingArea || !player.Connection.PlayerSent ||
+                    if ((!allowDisposed && _disposed) || player.Closed || player.LeavingArea || !player.Connection.PlayerSent ||
                         !ReferenceEquals(frames, player.Frames) || frames.Area is not { Owned: true }) return;
                     Game.InvalidatePlayerStatSources(player);
                     using (new Game.PlayerStatScope(player, fresh: true))
@@ -117,14 +149,24 @@ internal sealed class PassiveTreesEngine : IDisposable
 
     public void Dispose()
     {
+        bool hadEdits;
         lock (_gate)
         {
             if (_disposed) return;
             _disposed = true;
             _state.TreesChanged -= ApplyConfig;
+            _combatSub?.Dispose();
+            _combatSub = null;
+            hadEdits = _characterMap.Count > 0 || _masteryMap.Count > 0 || _atlasMap.Count > 0;
+            _characterMap = [];
+            _masteryMap = [];
+            _atlasMap = [];
             if (ReferenceEquals(PassiveTree.StatsHook, _character)) PassiveTree.StatsHook = _prevCharacterHook;
             if (ReferenceEquals(PassiveTree.MasteryStatsHook, _mastery)) PassiveTree.MasteryStatsHook = _prevMasteryHook;
             if (ReferenceEquals(AtlasPassives.StatsHook, _atlas)) AtlasPassives.StatsHook = _prevAtlasHook;
         }
+        // Force recompute for online players so unloading the mod never leaves stale tree stats cached in memory.
+        if (hadEdits || Program.InGame.Count > 0)
+            _ = RefreshOnlinePlayers(allowDisposed: true);
     }
 }

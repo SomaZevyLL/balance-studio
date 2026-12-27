@@ -73,6 +73,7 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
     readonly List<IDisposable> handles = [];
     bool disposed;
     AfflictionConfig? installed;
+    bool installedEntranceFix;
     internal WildwoodEntranceFix? EntranceFix { get; private set; }
     internal static bool External => Program.ServerMods.IsLoaded("afflictionrelics");
 
@@ -135,6 +136,7 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
     {
         reportCommand = GameEvents.Command(owner, "bs_affliction", "/bs_affliction", Report);
         state.AfflictionChanged += Sync;
+        state.LeaguesChanged += Sync;
         Program.ServerMods.Changed += Changed;
         Program.ServerModules.Reloaded += ModulesReloaded;
         Sync();
@@ -248,10 +250,12 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
     {
         lock (handles)
         {
-            var c = state.Current.Affliction;
+            var snap = state.Current;
+            var c = snap.Affliction;
+            bool wantEntranceFix = WildwoodEntranceFix.IsNeeded(snap);
             if (disposed) return;
             if (external) { Clear(); return; }
-            if (installed == c) return;
+            if (installed == c && installedEntranceFix == wantEntranceFix) return;
             Clear(keepJewel: true);
             try
             {
@@ -261,9 +265,6 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
                     if (c.WildwoodCommand)
                         handles.Add(GameEvents.Command(owner, "wildwood", FormatWildwoodCommandUsage(c), Wildwood));
                     BindForest(c);
-                    EntranceFix = new WildwoodEntranceFix(owner);
-                    handles.Add(EntranceFix);
-                    EntranceFix.Register();
                     if (c.EffectiveOathBootsFix)
                         handles.Add(GameEvents.PlayerStatSources.Add(owner, ApplyOathOfTheMajiBootsSpeed));
                     if (c.Filter)
@@ -292,8 +293,15 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
                             roll.AddTransform(list => KeepKingReward(list, Game.UniquesFor(roll.Player).NameOf));
                         }));
                 }
+                if (wantEntranceFix)
+                {
+                    EntranceFix = new WildwoodEntranceFix(owner);
+                    handles.Add(EntranceFix);
+                    EntranceFix.Register();
+                }
                 uniqueHooks?.SetAffliction(c.Enabled && c.EnableTWWT ? c : null);
                 installed = c;
+                installedEntranceFix = wantEntranceFix;
             }
             catch { Clear(); throw; }
         }
@@ -313,6 +321,7 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
     void Clear(bool keepJewel = false)
     {
         installed = null;
+        installedEntranceFix = false;
         EntranceFix = null;
         for (int i = handles.Count - 1; i >= 0; i--) handles[i].Dispose();
         handles.Clear();
@@ -325,6 +334,7 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
         Program.ServerMods.Changed -= Changed;
         Program.ServerModules.Reloaded -= ModulesReloaded;
         state.AfflictionChanged -= Sync;
+        state.LeaguesChanged -= Sync;
         lock (handles) { disposed = true; Clear(); }
     }
 
@@ -712,11 +722,7 @@ internal sealed partial class AfflictionEngine(BalanceStudioState state, string 
 
     public static readonly HashSet<string> InertStats = new(StringComparer.Ordinal)
     {
-        "attack_chance_to_maim_on_hit_%_vs_blinded_enemies",
-        "banner_skills_reserve_no_mana",
-        "berserker_warcry_grant_X_rage_per_5_power_while_less_than_25_rage",
-        "critical_strike_multiplier_+_vs_burning_enemies",
-        "guardian_with_5_nearby_allies_you_and_allies_have_onslaught",
+        // Still unhandled in LocalExile core (AnimalCharmOverwhelmIfBlockedinPast20Seconds).
         "hits_ignore_enemy_monster_physical_damage_reduction_if_blocked_in_past_20_seconds",
     };
 

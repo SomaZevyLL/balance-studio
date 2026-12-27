@@ -1,8 +1,114 @@
 // ===== GAMBA TAB (ORB OF CHANCE / ANCIENT ORB / VOIDBORN RELIQUARY / STACKED DECK + 10K SIMULATOR) =====
 let gambaLoaded = false;
 let gambaConfig = null;
+let gambaValdoLoaded = false;
+let gambaValdoSaved = null;
+let gambaValdoDraft = null;
 let gambaSubTab = 'chance';
 let gambaSimOptions = null;
+const GAMBA_VALDO_DEFAULTS = {
+  enabled: false,
+  useLootWeights: false,
+  mapModsMin: 4,
+  mapModsMax: 7,
+  voidMapChancePct: 25,
+  foilOverride: 0,
+  rareRewards: { maxBaseWeight: 0.05, multiplier: 1 }
+};
+
+function normalizeGambaValdo(vd) {
+  const v = vd || {};
+  return {
+    enabled: !!v.enabled,
+    useLootWeights: !!v.useLootWeights,
+    mapModsMin: Number.isFinite(Number(v.mapModsMin)) ? Math.round(Number(v.mapModsMin)) : 4,
+    mapModsMax: Number.isFinite(Number(v.mapModsMax)) ? Math.round(Number(v.mapModsMax)) : 7,
+    voidMapChancePct: Number.isFinite(Number(v.voidMapChancePct)) ? Number(v.voidMapChancePct) : 25,
+    foilOverride: Number.isFinite(Number(v.foilOverride)) ? Math.round(Number(v.foilOverride)) : 0,
+    rareRewards: {
+      maxBaseWeight: Number.isFinite(Number(v.rareRewards?.maxBaseWeight)) ? Number(v.rareRewards.maxBaseWeight) : 0.05,
+      multiplier: Number.isFinite(Number(v.rareRewards?.multiplier)) ? Number(v.rareRewards.multiplier) : 1
+    }
+  };
+}
+
+function gambaValdoDirtyCount() {
+  if (!gambaValdoLoaded || !gambaValdoSaved || !gambaValdoDraft) return 0;
+  return typeof bsSync !== 'undefined'
+    ? bsSync.countDiffs(gambaValdoSaved, gambaValdoDraft)
+    : (JSON.stringify(gambaValdoSaved) === JSON.stringify(gambaValdoDraft) ? 0 : 1);
+}
+
+function countGambaValdoActive() {
+  const v = gambaValdoDraft;
+  if (!v || !v.enabled) return 0;
+  let n = 1;
+  if (v.useLootWeights) n++;
+  if ((v.mapModsMin ?? 4) !== 4) n++;
+  if ((v.mapModsMax ?? 7) !== 7) n++;
+  if (Math.abs((v.voidMapChancePct ?? 25) - 25) > 1e-6) n++;
+  if ((v.foilOverride ?? 0) !== 0) n++;
+  if (Math.abs((v.rareRewards?.multiplier ?? 1) - 1) > 1e-6) n++;
+  return n;
+}
+
+function applyGambaValdoDraftToDom() {
+  const vd = gambaValdoDraft;
+  if (!vd || !$('gValdoEnabled')) return;
+  $('gValdoEnabled').checked = !!vd.enabled;
+  if ($('gValdoUseLoot')) $('gValdoUseLoot').checked = !!vd.useLootWeights;
+  if ($('gValdoTierThresh')) $('gValdoTierThresh').value = vd.rareRewards?.maxBaseWeight ?? 0.05;
+  if ($('gValdoTierMult')) $('gValdoTierMult').value = vd.rareRewards?.multiplier ?? 1;
+  if ($('gValdoModsMin')) $('gValdoModsMin').value = vd.mapModsMin ?? 4;
+  if ($('gValdoModsMax')) $('gValdoModsMax').value = vd.mapModsMax ?? 7;
+  if ($('gValdoVoidPct')) $('gValdoVoidPct').value = vd.voidMapChancePct ?? 25;
+  if ($('gValdoFoil')) $('gValdoFoil').value = String(vd.foilOverride ?? 0);
+  syncGambaDisabledStates();
+}
+
+function syncGambaValdoDraftFromDom() {
+  if (!$('gValdoEnabled')) return;
+  const num = (id, def) => {
+    const v = parseFloat($(id)?.value);
+    return Number.isFinite(v) ? v : def;
+  };
+  const intVal = (id, def) => {
+    const v = parseInt($(id)?.value, 10);
+    return Number.isFinite(v) ? v : def;
+  };
+  gambaValdoDraft = normalizeGambaValdo({
+    enabled: !!$('gValdoEnabled').checked,
+    useLootWeights: !!$('gValdoUseLoot')?.checked,
+    mapModsMin: intVal('gValdoModsMin', 4),
+    mapModsMax: intVal('gValdoModsMax', 7),
+    voidMapChancePct: num('gValdoVoidPct', 25),
+    foilOverride: intVal('gValdoFoil', 0),
+    rareRewards: {
+      maxBaseWeight: num('gValdoTierThresh', 0.05),
+      multiplier: num('gValdoTierMult', 1)
+    }
+  });
+}
+
+async function ensureGambaValdoLoaded() {
+  if (gambaValdoLoaded && gambaValdoDraft) return true;
+  const cfgRes = await apiRequest('/api/gamba/config', { cache: 'no-store' });
+  if (!cfgRes.ok) return false;
+  const data = cfgRes.data;
+  gambaRules = { base: data.defaultChancePct ?? 0.4, cap: data.poolWeightCap ?? 0.406, min: data.ancientMinLevel ?? 40 };
+  gambaConfig = data.config || {};
+  const norm = normalizeGambaValdo(gambaConfig.valdo);
+  const wasDirty = gambaValdoDirtyCount() > 0;
+  gambaValdoSaved = structuredClone(norm);
+  if (!gambaValdoDraft || !wasDirty) gambaValdoDraft = structuredClone(norm);
+  gambaValdoLoaded = true;
+  if ($('gPriceByCharacterLevel')) {
+    fillGambaForm({ ...gambaConfig, valdo: gambaValdoDraft });
+    if (!wasDirty && typeof studioNav !== 'undefined') studioNav.baseline('gamba', collectGambaForm);
+  }
+  if (typeof bsSync !== 'undefined') bsSync.notify('gamba.valdo', 'loaded', 'gamba.valdo');
+  return true;
+}
 const gambaTierRequests = latestRequest();
 const gambaSearches = {};
 const gambaRowDrafts = { chance: new Map(), ancient: new Map(), voidborn: new Map(), stacked: new Map(), valdo: new Map(), valdo_mod: new Map() };
@@ -332,17 +438,22 @@ function switchGambaSubTab(sub, opts = {}) {
   }
 }
 
-async function loadGamba() {
+async function loadGamba(forceDiscard = false) {
   const [cfgRes, simRes] = await Promise.all([
-    apiRequest('/api/gamba/config'),
+    apiRequest('/api/gamba/config', { cache: 'no-store' }),
     gambaSimOptions ? Promise.resolve(null) : apiRequest('/api/gamba/sim-options')
   ]);
   if (!cfgRes.ok) return;
   const data = cfgRes.data;
+  const hadValdoDraft = !forceDiscard && gambaValdoDirtyCount() > 0 ? structuredClone(gambaValdoDraft) : null;
   clearGambaDrafts();
   gambaRules = { base: data.defaultChancePct ?? 0.4, cap: data.poolWeightCap ?? 0.406, min: data.ancientMinLevel ?? 40 };
   describeGambaRules();
   gambaConfig = data.config || {};
+  const valdoNorm = normalizeGambaValdo(gambaConfig.valdo);
+  gambaValdoSaved = structuredClone(valdoNorm);
+  gambaValdoDraft = hadValdoDraft || structuredClone(valdoNorm);
+  gambaValdoLoaded = true;
   if (simRes && simRes.ok) {
     gambaSimOptions = simRes.data;
     populateGambaSimOptions();
@@ -350,9 +461,14 @@ async function loadGamba() {
   gambaLoaded = true;
   fillGambaForm(gambaConfig);
   studioNav.baseline('gamba', collectGambaForm);
+  if (hadValdoDraft) {
+    applyGambaValdoDraftToDom();
+    studioNav.refresh('gamba');
+  }
   renderGambaTierChips();
   refreshGambaTierPreviews();
   ensureGambaUniqueArtMap();
+  if (typeof bsSync !== 'undefined') bsSync.notify('gamba.valdo', 'loaded', 'gamba.valdo');
   if (gambaSubTab === 'faustus') {
     if (typeof ensureFaustusExchangeLoaded === 'function') ensureFaustusExchangeLoaded();
   } else {
@@ -438,56 +554,88 @@ function collectGambaForm() {
   };
 }
 
-async function saveGamba() {
-  const fields = $('panelGamba').querySelectorAll('#gChanceBasePct, #gValdoModsMin, #gValdoModsMax, #gValdoVoidPct, input[id$="TierThresh"], input[id$="TierMult"]');
-  if (!validNumbers(fields)) return;
+async function saveGamba(opts = null) {
+  const panel = $('panelGamba');
+  if (panel && !opts?.fromBatch) {
+    const fields = panel.querySelectorAll('#gChanceBasePct, #gValdoModsMin, #gValdoModsMax, #gValdoVoidPct, input[id$="TierThresh"], input[id$="TierMult"]');
+    if (typeof validNumbers === 'function' && !validNumbers(fields)) return false;
+  }
 
   const pendingRows = [];
   for (const [sub, rows] of Object.entries(gambaRowDrafts)) {
     for (const [key, raw] of rows.entries()) {
       const factor = Number(String(raw ?? '').trim().replace(/,/g, '.'));
       if (!Number.isFinite(factor) || factor < 0 || factor > 1000000) {
-        toast((lang === 'ru' ? 'Проверьте вес предмета: ' : 'Check item weight: ') + key, 'warn');
-        return;
+        if (!opts?.silentToast && typeof toast === 'function') toast((lang === 'ru' ? 'Проверьте вес предмета: ' : 'Check item weight: ') + key, 'warn');
+        return false;
       }
       pendingRows.push([sub, key, raw, factor]);
     }
   }
 
-  const payload = collectGambaForm();
-  $('panelGamba').inert = true;
+  const payload = (panel && $('gPriceByCharacterLevel'))
+    ? collectGambaForm()
+    : { ...(gambaConfig || {}), valdo: normalizeGambaValdo(gambaValdoDraft || gambaConfig?.valdo) };
+  if (opts?.fromBatch && gambaValdoDraft) payload.valdo = normalizeGambaValdo(gambaValdoDraft);
+
+  if (panel) panel.inert = true;
   let res;
   try {
+    const saveHeaders = { 'Content-Type': 'application/json' };
+    if (opts?.skipRevision || pendingRows.length > 0) saveHeaders['X-BS-Skip-Revision'] = '1';
     res = await apiRequest('/api/gamba/save', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: saveHeaders,
       body: JSON.stringify(payload)
     });
-    if (!res.ok) return;
-    for (const [sub, key, raw, factor] of pendingRows) {
+    if (!res.ok) return false;
+    for (let idx = 0; idx < pendingRows.length; idx++) {
+      const [sub, key, raw, factor] = pendingRows[idx];
+      const rowHeaders = { 'Content-Type': 'application/json' };
+      if (opts?.skipRevision || idx < pendingRows.length - 1) rowHeaders['X-BS-Skip-Revision'] = '1';
       const rr = await apiRequest('/api/gamba/item/save', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: rowHeaders,
         body: JSON.stringify({ sub, key, factor })
       });
-      if (!rr.ok) return;
+      if (!rr.ok) return false;
       if (gambaRowDrafts[sub]?.get(key) === raw) gambaRowDrafts[sub].delete(key);
     }
   } finally {
-    $('panelGamba').inert = false;
+    if (panel) panel.inert = false;
   }
   const data = res.data;
-  gambaConfig = data.config || {};
-  fillGambaForm(gambaConfig);
-  studioNav.baseline('gamba', collectGambaForm);
-  if (gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
-  toast(T().gToastSaved);
+  gambaConfig = data.config || payload;
+  const valdoNorm = normalizeGambaValdo(gambaConfig.valdo);
+  gambaValdoSaved = structuredClone(valdoNorm);
+  gambaValdoDraft = structuredClone(valdoNorm);
+  gambaValdoLoaded = true;
+  if ($('gPriceByCharacterLevel')) {
+    fillGambaForm(gambaConfig);
+    if (typeof studioNav !== 'undefined') studioNav.baseline('gamba', collectGambaForm);
+  }
+  if (gambaLoaded && gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
+  if (typeof bsSync !== 'undefined') bsSync.notify('gamba.valdo', 'saved', 'gamba.valdo');
+  if (!opts?.silentToast && typeof toast === 'function') toast(T().gToastSaved);
+  return true;
 }
 
 async function discardGamba() {
   if (!gambaConfig) return;
   clearGambaDrafts();
+  const valdoNorm = normalizeGambaValdo(gambaConfig.valdo);
+  gambaValdoSaved = structuredClone(valdoNorm);
+  gambaValdoDraft = structuredClone(valdoNorm);
   fillGambaForm(gambaConfig);
   studioNav.baseline('gamba', collectGambaForm);
+  if (typeof bsSync !== 'undefined') bsSync.notify('gamba.valdo', 'discarded', 'gamba.valdo');
   if (gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
+}
+
+async function discardGambaValdo() {
+  if (!gambaValdoSaved) return ensureGambaValdoLoaded();
+  gambaValdoDraft = structuredClone(gambaValdoSaved);
+  applyGambaValdoDraftToDom();
+  if (typeof bsSync !== 'undefined') bsSync.notify('gamba.valdo', 'discarded', 'gamba.valdo');
+  return true;
 }
 
 async function resetGamba() {
@@ -497,9 +645,14 @@ async function resetGamba() {
   const data = res.data;
   clearGambaDrafts();
   gambaConfig = data.config || {};
+  const valdoNorm = normalizeGambaValdo(gambaConfig.valdo);
+  gambaValdoSaved = structuredClone(valdoNorm);
+  gambaValdoDraft = structuredClone(valdoNorm);
+  gambaValdoLoaded = true;
   fillGambaForm(gambaConfig);
   studioNav.baseline('gamba', collectGambaForm);
   refreshGambaTierPreviews();
+  if (typeof bsSync !== 'undefined') bsSync.notify('gamba.valdo', 'saved', 'gamba.valdo');
   if (gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
   toast(T().gToastReset);
 }
@@ -905,8 +1058,8 @@ function wireGambaEvents() {
     btn.onclick = () => switchGambaSubTab(btn.dataset.gsub);
   });
 
-  $('btnSaveGamba').onclick = saveGamba;
-  studioNav.register('gamba', { save: saveGamba, discard: discardGamba });
+  $('btnSaveGamba').onclick = () => saveGamba();
+  studioNav.register('gamba', { save: () => saveGamba(), discard: discardGamba });
   $('btnResetGamba').onclick = resetGamba;
 
   $('btnGChanceCopyLoot').onclick = () => copyGambaFromLoot('chance');
@@ -915,9 +1068,20 @@ function wireGambaEvents() {
   $('btnGStackedCopyLoot').onclick = () => copyGambaFromLoot('stacked');
   $('btnGValdoCopyLoot').onclick = () => copyGambaFromLoot('valdo');
 
+  const onValdoDomChange = () => {
+    syncGambaDisabledStates();
+    syncGambaValdoDraftFromDom();
+    if (typeof bsSync !== 'undefined') bsSync.notify('gamba.valdo', 'draft', 'gamba.valdo');
+  };
   $('gVoidbornEnabled').onchange = syncGambaDisabledStates;
   $('gStackedEnabled').onchange = syncGambaDisabledStates;
-  $('gValdoEnabled').onchange = syncGambaDisabledStates;
+  $('gValdoEnabled').onchange = onValdoDomChange;
+  ['gValdoUseLoot', 'gValdoModsMin', 'gValdoModsMax', 'gValdoVoidPct', 'gValdoFoil', 'gValdoTierThresh', 'gValdoTierMult'].forEach(id => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener('input', onValdoDomChange);
+    el.addEventListener('change', onValdoDomChange);
+  });
 
   ['gChanceTierThresh', 'gAncientTierThresh', 'gVoidbornTierThresh', 'gStackedTierThresh', 'gValdoTierThresh'].forEach(id => {
     $(id).oninput = scheduleGambaTierPreview;
@@ -944,4 +1108,36 @@ function wireGambaEvents() {
   $('btnGVoidbornSimRun').onclick = () => runGambaSimulation('voidborn');
   $('btnGStackedSimRun').onclick = () => runGambaSimulation('stacked');
   $('btnGValdoSimRun').onclick = () => runGambaSimulation('valdo');
+}
+
+async function resetGambaValdoCache(reload = false) {
+  gambaValdoLoaded = false;
+  gambaValdoSaved = null;
+  gambaValdoDraft = null;
+  if (reload) {
+    await ensureGambaValdoLoaded();
+    if ($('gValdoEnabled')) applyGambaValdoDraftToDom();
+  } else if (typeof bsSync !== 'undefined') {
+    bsSync.notify('gamba.valdo', 'loaded', 'gamba.valdo');
+  }
+}
+
+if (typeof bsSync !== 'undefined') {
+  bsSync.register('gamba.valdo', {
+    view: 'gamba',
+    baseline: false,
+    ensureLoaded: ensureGambaValdoLoaded,
+    isLoaded: () => !!gambaValdoLoaded && !!gambaValdoDraft,
+    getDraft: () => gambaValdoDraft,
+    getSaved: () => gambaValdoSaved,
+    applyExternal: () => {
+      applyGambaValdoDraftToDom();
+      if ($('gChanceTierThresh')) scheduleGambaTierPreview();
+    },
+    save: opts => saveGamba(opts),
+    discard: opts => discardGambaValdo(opts),
+    dirtyCount: () => gambaValdoDirtyCount(),
+    isDirty: () => gambaValdoDirtyCount() > 0,
+    countActive: () => countGambaValdoActive()
+  });
 }

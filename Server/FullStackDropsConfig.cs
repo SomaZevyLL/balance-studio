@@ -40,7 +40,7 @@ public sealed record FullStackGroupRule
 
 public sealed record FullStackDropsConfig
 {
-    public const int MaxGoldStack = ushort.MaxValue;
+    public const int MaxGoldStack = 50_000;
     public const int MaxItemStack = ushort.MaxValue;
     public const int MaxAzuriteAmount = 1_000_000;
 
@@ -118,8 +118,12 @@ public sealed record FullStackDropsConfig
         _ => ModeFull,
     };
 
-    public static int MaxLimitForGroup(string groupKey) =>
-        groupKey == GroupAzurite ? MaxAzuriteAmount : MaxGoldStack;
+    public static int MaxLimitForGroup(string groupKey) => groupKey switch
+    {
+        GroupAzurite => MaxAzuriteAmount,
+        GroupGold => MaxGoldStack,
+        _ => MaxItemStack,
+    };
 
     public static FullStackGroupRule NormalizeRule(FullStackGroupRule? rule, string groupKey)
     {

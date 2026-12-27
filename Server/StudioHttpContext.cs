@@ -31,6 +31,20 @@ public sealed class StudioHttpContext
     internal static async Task<StudioHttpContext> ParseFromTcpAsync(TcpClient client, int maxBodyBytes, CancellationToken ct)
     {
         var stream = client.GetStream();
+        var localEp = client.Client.LocalEndPoint as IPEndPoint;
+        var remoteEp = client.Client.RemoteEndPoint as IPEndPoint;
+        var request = await ParseRequestFromStreamAsync(stream, maxBodyBytes, ct, localEp, remoteEp).ConfigureAwait(false);
+        var response = new TcpHttpResponse(client, stream);
+        return new StudioHttpContext(request, response);
+    }
+
+    internal static async Task<StudioHttpRequest> ParseRequestFromStreamAsync(
+        Stream stream,
+        int maxBodyBytes,
+        CancellationToken ct,
+        IPEndPoint? localEp = null,
+        IPEndPoint? remoteEp = null)
+    {
         var (headerBytes, leftover) = await ReadHeaderBlockAsync(stream, maxHeaderBytes: 64 * 1024, ct).ConfigureAwait(false);
         string headerText = Encoding.Latin1.GetString(headerBytes);
         string[] lines = headerText.Split(["\r\n", "\n"], StringSplitOptions.None);
@@ -68,8 +82,6 @@ public sealed class StudioHttpContext
             }
         }
 
-        var localEp = client.Client.LocalEndPoint as IPEndPoint;
-        var remoteEp = client.Client.RemoteEndPoint as IPEndPoint;
         Uri url = BuildRequestUri(rawTarget, headers["Host"], localEp?.Port ?? 0);
         NameValueCollection query = ParseQueryString(url.Query);
 
@@ -77,9 +89,7 @@ public sealed class StudioHttpContext
         long contentLength = await ReadBodyAsync(stream, leftover, headers, bodyStream, maxBodyBytes, ct).ConfigureAwait(false);
         bodyStream.Position = 0;
 
-        var request = new TcpHttpRequest(method, url, query, headers, cookies, contentLength, headers["Content-Type"], bodyStream, localEp, remoteEp);
-        var response = new TcpHttpResponse(client, stream);
-        return new StudioHttpContext(request, response);
+        return new TcpHttpRequest(method, url, query, headers, cookies, contentLength, headers["Content-Type"], bodyStream, localEp, remoteEp);
     }
 
     internal static async Task WriteProtocolErrorAsync(TcpClient client, int status, string message)
@@ -112,13 +122,20 @@ public sealed class StudioHttpContext
             .Replace("\r", " ", StringComparison.Ordinal)
             .Replace("\n", " ", StringComparison.Ordinal);
 
-    static async Task<(byte[] HeaderBytes, byte[] Leftover)> ReadHeaderBlockAsync(NetworkStream stream, int maxHeaderBytes, CancellationToken ct)
+    static async Task<(byte[] HeaderBytes, byte[] Leftover)> ReadHeaderBlockAsync(Stream stream, int maxHeaderBytes, CancellationToken ct)
     {
+        // Never read past maxHeaderBytes + 4 ("\r\n\r\n") before finding the header terminator.
+        int maxBuffer = maxHeaderBytes + 4;
         byte[] buf = new byte[4096];
         using var acc = new MemoryStream();
         while (true)
         {
-            int read = await stream.ReadAsync(buf.AsMemory(), ct).ConfigureAwait(false);
+            int remainingBudget = maxBuffer - (int)acc.Length;
+            if (remainingBudget <= 0)
+                throw new StudioHttpProtocolException(431, "Request header fields too large");
+
+            int toRead = Math.Min(buf.Length, remainingBudget);
+            int read = await stream.ReadAsync(buf.AsMemory(0, toRead), ct).ConfigureAwait(false);
             if (read == 0)
                 throw new EndOfStreamException("Connection closed before HTTP headers completed");
 
@@ -129,6 +146,9 @@ public sealed class StudioHttpContext
             int headerEnd = FindHeaderEnd(data, len, out int delimLen);
             if (headerEnd >= 0)
             {
+                if (headerEnd > maxHeaderBytes)
+                    throw new StudioHttpProtocolException(431, "Request header fields too large");
+
                 byte[] headerBytes = new byte[headerEnd];
                 Buffer.BlockCopy(data, 0, headerBytes, 0, headerEnd);
                 int leftoverStart = headerEnd + delimLen;
@@ -139,7 +159,7 @@ public sealed class StudioHttpContext
                 return (headerBytes, leftover);
             }
 
-            if (len > maxHeaderBytes)
+            if (len >= maxBuffer)
                 throw new StudioHttpProtocolException(431, "Request header fields too large");
         }
     }
@@ -164,18 +184,27 @@ public sealed class StudioHttpContext
     }
 
     static async Task<long> ReadBodyAsync(
-        NetworkStream stream,
+        Stream stream,
         byte[] leftover,
         NameValueCollection headers,
         MemoryStream dest,
         int maxBodyBytes,
         CancellationToken ct)
     {
-        string? te = headers["Transfer-Encoding"];
-        bool isChunked = te is not null && te.Contains("chunked", StringComparison.OrdinalIgnoreCase);
+        string[]? teValues = headers.GetValues("Transfer-Encoding");
+        string[]? clValues = headers.GetValues("Content-Length");
+        bool hasTe = teValues is { Length: > 0 } && teValues.Any(v => !string.IsNullOrWhiteSpace(v));
+        bool hasCl = clValues is { Length: > 0 } && clValues.Any(v => !string.IsNullOrWhiteSpace(v));
 
-        if (isChunked)
+        if (hasTe && hasCl)
+            throw new StudioHttpProtocolException(400, "Conflicting Transfer-Encoding and Content-Length headers");
+
+        if (hasTe)
         {
+            string teJoined = string.Join(",", teValues!);
+            if (!teJoined.Contains("chunked", StringComparison.OrdinalIgnoreCase))
+                throw new StudioHttpProtocolException(400, "Unsupported Transfer-Encoding");
+
             await SendContinueIfExpectedAsync(stream, headers, ct).ConfigureAwait(false);
             var reader = new PrefixedByteReader(stream, leftover);
             while (true)
@@ -200,18 +229,33 @@ public sealed class StudioHttpContext
                     throw new StudioHttpProtocolException(413, "Request body too large");
 
                 await reader.CopyExactAsync(dest, chunkSize, ct).ConfigureAwait(false);
-                await reader.ReadLineAsync(16, ct).ConfigureAwait(false); // trailing CRLF
+                await reader.ExpectCrLfAsync(ct).ConfigureAwait(false);
             }
             return dest.Length;
         }
 
-        string? clRaw = headers["Content-Length"];
-        if (string.IsNullOrWhiteSpace(clRaw))
+        if (!hasCl)
             return 0;
 
-        string firstCl = clRaw.Split(',')[0].Trim();
-        if (!long.TryParse(firstCl, NumberStyles.Integer, CultureInfo.InvariantCulture, out long contentLength) || contentLength < 0)
-            throw new StudioHttpProtocolException(400, "Invalid Content-Length");
+        long? parsedLength = null;
+        foreach (string rawHeader in clValues!)
+        {
+            foreach (string part in rawHeader.Split(','))
+            {
+                string token = part.Trim();
+                if (token.Length == 0
+                    || !long.TryParse(token, NumberStyles.None, CultureInfo.InvariantCulture, out long val)
+                    || val < 0)
+                    throw new StudioHttpProtocolException(400, "Invalid Content-Length");
+
+                if (parsedLength is null)
+                    parsedLength = val;
+                else if (parsedLength.Value != val)
+                    throw new StudioHttpProtocolException(400, "Conflicting Content-Length headers");
+            }
+        }
+
+        long contentLength = parsedLength ?? 0;
         if (contentLength > maxBodyBytes)
             throw new StudioHttpProtocolException(413, "Request body too large");
         if (contentLength == 0)
@@ -247,9 +291,9 @@ public sealed class StudioHttpContext
         return contentLength;
     }
 
-    static async Task SendContinueIfExpectedAsync(NetworkStream stream, NameValueCollection headers, CancellationToken ct)
+    static async Task SendContinueIfExpectedAsync(Stream stream, NameValueCollection headers, CancellationToken ct)
     {
-        if (string.Equals(headers["Expect"], "100-continue", StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(headers["Expect"], "100-continue", StringComparison.OrdinalIgnoreCase) && stream.CanWrite)
         {
             byte[] cont = "HTTP/1.1 100 Continue\r\n\r\n"u8.ToArray();
             await stream.WriteAsync(cont, ct).ConfigureAwait(false);
@@ -340,7 +384,7 @@ public sealed class StudioHttpContext
         _ => "Status",
     };
 
-    sealed class PrefixedByteReader(NetworkStream stream, byte[] prefix)
+    sealed class PrefixedByteReader(Stream stream, byte[] prefix)
     {
         readonly byte[] _prefix = prefix;
         int _pos;
@@ -352,6 +396,16 @@ public sealed class StudioHttpContext
             byte[] single = new byte[1];
             int got = await stream.ReadAsync(single.AsMemory(), ct).ConfigureAwait(false);
             return got == 0 ? -1 : single[0];
+        }
+
+        public async Task ExpectCrLfAsync(CancellationToken ct)
+        {
+            int cr = await ReadByteAsync(ct).ConfigureAwait(false);
+            int lf = await ReadByteAsync(ct).ConfigureAwait(false);
+            if (cr < 0 || lf < 0)
+                throw new EndOfStreamException("Unexpected EOF while reading HTTP chunk terminator");
+            if (cr != '\r' || lf != '\n')
+                throw new StudioHttpProtocolException(400, "Invalid chunk terminator");
         }
 
         public async Task<string> ReadLineAsync(int maxLen, CancellationToken ct)

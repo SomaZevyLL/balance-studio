@@ -2,12 +2,18 @@ using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
 
+public sealed record GrantedSkillNotice(
+    string SkillSummary,
+    string WarningRu,
+    string WarningEn);
+
 public sealed record UniqueModLine(
     int Index,
     string ModId,
     string ModName,
     string Description,
-    IReadOnlyList<UniqueStatInfo> Stats);
+    IReadOnlyList<UniqueStatInfo> Stats,
+    GrantedSkillNotice? GrantedSkillWarning = null);
 
 public sealed record UniqueStatInfo(
     int StatIndex,
@@ -38,7 +44,8 @@ public sealed record ModSearchEntry(
     string Description,
     string RangeText,
     string SearchBlob,
-    IReadOnlyList<UniqueStatInfo> Stats);
+    IReadOnlyList<UniqueStatInfo> Stats,
+    GrantedSkillNotice? GrantedSkillWarning = null);
 
 public sealed class UniqueCatalogBridge
 {
@@ -82,10 +89,22 @@ public sealed class UniqueCatalogBridge
         "LocalNoWhiteSocketsUnique__1",
     };
 
+    // Mirrors UniqueCatalog.LegacyBaseIds (UniqueCatalog.cs:882-886) so legacy saved keys
+    // (e.g. Drillneck|Metadata/Items/Quivers/Quiver12 -> Drillneck|Metadata/Items/Quivers/QuiverNew5)
+    // resolve cleanly without mutating live config files on startup.
+    static readonly Dictionary<string, string[]> LegacyBaseIdsByName = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Eyes of the Greatwolf"] = ["Metadata/Items/Amulets/Talismans/Talisman4"],
+        ["Drillneck"] = ["Metadata/Items/Quivers/Quiver12"],
+    };
+
     readonly UniqueCatalog _uniques;
     readonly StatDescriptionFormatter _formatter;
     readonly List<UniqueDescriptor> _all = [];
     readonly Dictionary<string, UniqueDescriptor> _byKey = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, string> _aliasToCanonicalKey = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, List<string>> _aliasesByCanonicalKey = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, UniqueDescriptor?> _uniqueSingleByNameKey = new(StringComparer.OrdinalIgnoreCase);
     readonly List<ModSearchEntry> _searchableMods = [];
     readonly Dictionary<string, ModSearchEntry> _modById = new(StringComparer.OrdinalIgnoreCase);
 
@@ -99,9 +118,132 @@ public sealed class UniqueCatalogBridge
     public UniqueCatalog Catalog => _uniques;
     public StatDescriptionFormatter Formatter => _formatter;
     public IReadOnlyList<UniqueDescriptor> All => _all;
-    public UniqueDescriptor? ByKey(string key) => _byKey.GetValueOrDefault(key);
     public ModSearchEntry? ModById(string modId) => _modById.GetValueOrDefault(modId);
     public int SearchableModCount => _searchableMods.Count;
+
+    public string ResolveCanonicalKey(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return key;
+        if (_byKey.ContainsKey(key)) return _byKey[key].Key;
+        if (_aliasToCanonicalKey.TryGetValue(key, out string? mapped)) return mapped;
+        if (TryResolveSingleNameLegacyBase(key) is { } desc) return desc.Key;
+        return key;
+    }
+
+    public UniqueDescriptor? ByKey(string key)
+    {
+        if (string.IsNullOrWhiteSpace(key)) return null;
+        if (_byKey.TryGetValue(key, out var direct)) return direct;
+        if (_aliasToCanonicalKey.TryGetValue(key, out string? mapped) && _byKey.TryGetValue(mapped, out var aliased))
+            return aliased;
+        return TryResolveSingleNameLegacyBase(key);
+    }
+
+    public IReadOnlyList<string> LegacyAliasKeys(string canonicalKey) =>
+        _aliasesByCanonicalKey.TryGetValue(ResolveCanonicalKey(canonicalKey), out var list) ? list : [];
+
+    public bool TryGetOverride(
+        IReadOnlyDictionary<string, UniqueOverride> map,
+        string key,
+        out UniqueOverride ov,
+        out string matchedKey)
+    {
+        string canonical = ResolveCanonicalKey(key);
+        if (map.TryGetValue(canonical, out ov!) && ov is { IsEmpty: false })
+        {
+            matchedKey = canonical;
+            return true;
+        }
+        if (_aliasesByCanonicalKey.TryGetValue(canonical, out var aliases))
+        {
+            for (int i = 0; i < aliases.Count; i++)
+            {
+                if (map.TryGetValue(aliases[i], out ov!) && ov is { IsEmpty: false })
+                {
+                    matchedKey = aliases[i];
+                    return true;
+                }
+            }
+        }
+        if (!string.Equals(key, canonical, StringComparison.OrdinalIgnoreCase)
+            && map.TryGetValue(key, out ov!) && ov is { IsEmpty: false })
+        {
+            matchedKey = key;
+            return true;
+        }
+        foreach (var (rawKey, candidate) in map)
+        {
+            if (candidate is not { IsEmpty: false }) continue;
+            if (string.Equals(ResolveCanonicalKey(rawKey), canonical, StringComparison.OrdinalIgnoreCase))
+            {
+                ov = candidate;
+                matchedKey = rawKey;
+                return true;
+            }
+        }
+        ov = null!;
+        matchedKey = "";
+        return false;
+    }
+
+    public Dictionary<string, UniqueOverride> ResolveOverrideMap(IReadOnlyDictionary<string, UniqueOverride> map)
+    {
+        var resolved = new Dictionary<string, UniqueOverride>(map.Count, StringComparer.OrdinalIgnoreCase);
+        // First pass: direct canonical keys always take precedence over legacy aliases.
+        foreach (var (rawKey, ov) in map)
+        {
+            if (ov is not { IsEmpty: false }) continue;
+            if (_byKey.TryGetValue(rawKey, out var direct))
+                resolved[direct.Key] = ov;
+        }
+        // Second pass: legacy alias keys fill any canonical target not already set directly.
+        foreach (var (rawKey, ov) in map)
+        {
+            if (ov is not { IsEmpty: false }) continue;
+            if (_byKey.ContainsKey(rawKey)) continue;
+            string canonical = ResolveCanonicalKey(rawKey);
+            resolved.TryAdd(canonical, ov);
+        }
+        return resolved;
+    }
+
+    UniqueDescriptor? TryResolveSingleNameLegacyBase(string key)
+    {
+        int sep = key.IndexOf('|');
+        if (sep <= 0 || sep >= key.Length - 1) return null;
+        string namePart = key[..sep];
+        string oldBaseId = key[(sep + 1)..];
+        string nameKey = UniqueCatalog.NameKey(namePart);
+        if (!_uniqueSingleByNameKey.TryGetValue(nameKey, out var candidate) || candidate is null)
+            return null;
+        // Require matching ItemClass when the legacy base exists in client.db so unrelated bases never cross-match.
+        if (Program.Items?.Find(oldBaseId) is { } oldBase
+            && !string.Equals(oldBase.Class, candidate.ItemClass, StringComparison.OrdinalIgnoreCase))
+            return null;
+        return candidate;
+    }
+
+    public static GrantedSkillNotice? BuildGrantedSkillNotice(ModCatalog.Mod? mod)
+    {
+        if (mod is null || mod.GrantedEffectLevels.Count == 0 || Program.Skills is null)
+            return null;
+
+        var fixedActive = new List<string>();
+        foreach (int geplRow in mod.GrantedEffectLevels)
+        {
+            if (Program.Skills.EffectsPerLevel(geplRow) is not { } gepl) continue;
+            if (Program.Skills.IsSupportEffect(gepl.Effect)) continue;
+            string skillName = Program.Skills.EffectId(gepl.Effect) ?? $"#{gepl.Effect}";
+            fixedActive.Add($"{skillName} (lvl {gepl.Level})");
+        }
+        if (fixedActive.Count == 0) return null;
+
+        string summary = string.Join(", ", fixedActive);
+        return new GrantedSkillNotice(
+            summary,
+            $"Ограничение ядра: правка числа меняет только текст/значение стата — фактический уровень навыка ({summary}) жёстко задан в базовых таблицах игры.",
+            $"Core limit: editing this number changes display/stat text only — the actual granted skill level ({summary}) is fixed in the game tables.");
+    }
 
     public static string MakeKey(string name, string baseTypeId) =>
         $"{UniqueCatalog.NameKey(name)}|{baseTypeId}";
@@ -169,6 +311,29 @@ public sealed class UniqueCatalogBridge
 
             _all.Add(desc);
             _byKey[key] = desc;
+
+            string nameKey = UniqueCatalog.NameKey(def.Name);
+            if (_uniqueSingleByNameKey.ContainsKey(nameKey))
+                _uniqueSingleByNameKey[nameKey] = null; // Ambiguous: multiple base types share this unique name
+            else
+                _uniqueSingleByNameKey[nameKey] = desc;
+        }
+
+        // Register explicit legacy base aliases (never shadowing an active canonical key).
+        foreach (var desc in _all)
+        {
+            if (!LegacyBaseIdsByName.TryGetValue(desc.Name, out var legacyBases)) continue;
+            foreach (string legacyBase in legacyBases)
+            {
+                string aliasKey = MakeKey(desc.Name, legacyBase);
+                if (_byKey.ContainsKey(aliasKey)) continue;
+                if (_aliasToCanonicalKey.TryAdd(aliasKey, desc.Key))
+                {
+                    if (!_aliasesByCanonicalKey.TryGetValue(desc.Key, out var list))
+                        _aliasesByCanonicalKey[desc.Key] = list = [];
+                    list.Add(aliasKey);
+                }
+            }
         }
 
         _all.Sort((a, b) =>
@@ -194,7 +359,7 @@ public sealed class UniqueCatalogBridge
         }
 
         string text = _formatter.FormatMod(mod, ranges);
-        return new UniqueModLine(index, mod.Id, mod.Name, text, stats);
+        return new UniqueModLine(index, mod.Id, mod.Name, text, stats, BuildGrantedSkillNotice(mod));
     }
 
     static (int Min, int Max) ResolveStockRange(UniqueCatalog.Definition def, ModCatalog.Mod mod, bool isImplicit, int statIndex)
@@ -287,7 +452,8 @@ public sealed class UniqueCatalogBridge
                 desc,
                 rangeText,
                 blob,
-                stats);
+                stats,
+                BuildGrantedSkillNotice(mod));
 
             _searchableMods.Add(entry);
             _modById.TryAdd(mod.Id, entry);
@@ -463,9 +629,10 @@ public sealed class UniqueCatalogBridge
         lines.Add("");
         lines.Add(ru ? "=== Уникальные предметы ===" : "=== Unique Items ===");
 
-        foreach (var (key, ov) in snap.UniquesByKey.OrderBy(kv => _byKey.GetValueOrDefault(kv.Key)?.Name ?? kv.Key))
+        var resolvedUniques = ResolveOverrideMap(snap.UniquesByKey);
+        foreach (var (key, ov) in resolvedUniques.OrderBy(kv => ByKey(kv.Key)?.Name ?? kv.Key))
         {
-            var desc = _byKey.GetValueOrDefault(key);
+            var desc = ByKey(key);
             string title = desc is not null ? $"{desc.Name} ({desc.BaseName})" : key;
             var parts = new List<string>();
 

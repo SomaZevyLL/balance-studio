@@ -31,7 +31,7 @@ for (const term of ['SomaZevyLL', 'https://github.com/SomaZevyLL/balance-studio'
   check(overview.includes(term), 'Overview missing ' + term);
 check(ids.has('aDropsEnabled') && read('js/tab-gems.js').includes("dropsEnabled: $('aDropsEnabled').checked"), 'Awakened switch');
 const pages = ['gems','uniques','idols','loot','gamba','cosmetics','crafting','leagues','difficulty','campaign','challenges','access','core','console','trees'];
-const views = { idols: ['idols','affliction','cadiro','laborb'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['campaign','skipcampaign','fastcampaign'] };
+const views = { idols: ['idols','affliction','cadiro','laborb'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['qol','campaign'] };
 views.loot.push('filter');
 exact(values(html, /data-consub="([^"]+)"/g), ['console','moderation','builder'], 'Admin sub-tabs');
 check(html.includes('id="craftSubLabOrb" data-view="laborb"') && !html.includes('data-csub="laborb"'), 'Restored orb');
@@ -109,6 +109,7 @@ const jump = vm.runInNewContext(scripts.get('js/quick-search.js') + '\nquickSear
   }
 }
 const groupSource = read('../Server/LeagueStatCatalog.cs');
+const hubMirrorsSource = scripts.get('js/leagues-hub-mirrors.js') || '';
 const seenTargets = new Set();
 for (const [route,selector,ru,en,dr,de] of jump.catalog) {
   compareTranslations('Search ' + selector, [ru,dr], [en,de]);
@@ -121,7 +122,9 @@ for (const [route,selector,ru,en,dr,de] of jump.catalog) {
   const group = selector.match(/^\[data-lg-group=(\w+)\]$/);
   if (group) {
     const category = {lgSubBtnMapsCore:'maps_core', lgSubBtnLeagues:'leagues', lgSubBtnEndgame:'endgame'}[sub];
-    check(groupSource.includes('new("' + group[1] + '", "' + category + '"') &&
+    const inCatalog = groupSource.includes('new("' + group[1] + '", "' + category + '"');
+    const inVirtual = new RegExp('\\b' + group[1] + ':\\s*\\{[\\s\\S]{0,220}virtual:\\s*true[\\s\\S]{0,120}subtab:\\s*\'' + category + '\'').test(hubMirrorsSource);
+    check((inCatalog || inVirtual) &&
       scripts.get('js/tab-leagues.js').includes('data-lg-group='), 'League destination ' + selector);
   } else if (selector.startsWith('#')) {
     const id = selector.slice(1);
@@ -621,30 +624,34 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   const idolsJs = scripts.get('js/tab-idols.js');
   const craftJs = scripts.get('js/tab-crafting.js');
 
-  // 1) Partial loot section save/reset preserves unrelated drafts
+  // 1) Partial QoL section save/reset preserves unrelated drafts (and Loot excludes QoL drop sections)
+  const qolJs = scripts.get('js/qol-convenience.js');
   check(navJs.includes('function patchBaseline') && navJs.includes('patchBaseline,'), 'navigation.js must expose studioNav.patchBaseline');
-  check(lootJs.includes("studioNav.patchBaseline('loot'") && lootJs.includes('commitLootSectionBaseline'), 'tab-loot.js must patch section baselines without overwriting unrelated loot drafts');
+  check(lootJs.includes("studioNav.patchBaseline('qol'") && lootJs.includes('commitLootSectionBaseline') && !lootJs.includes('fullStackDrops: collectFullStackConfig()'),
+    'tab-loot.js must delegate QoL drop sections to qol baseline and exclude them from collectLootConfig');
+  check(qolJs.includes("studioNav.register('qol'") && qolJs.includes('X-BS-Skip-Revision'),
+    'qol-convenience.js must register unified qol studioNav handler with X-BS-Skip-Revision');
   {
-    let mockLootState = { global: { quantity: 1 }, smartIdentify: { enabled: false }, fullStackDrops: { chance: 0 } };
+    let mockQolState = { convenience: { autoLevelGems: false }, smartIdentify: { enabled: false }, fullStackDrops: { chance: 0 }, antiClutter: { merge: false } };
     const navCtx = vm.createContext({
       lang: 'ru',
       lootItemDrafts: new Map(), lootUniqueDrafts: new Map(), bossEditor: { dirty: 0 },
       gambaRowDrafts: {}, idolModDrafts: new Map(),
-      collectLootConfig: () => mockLootState,
-      document: { querySelectorAll: () => [], querySelector: () => ({ dataset: { tab: 'loot' } }) },
+      collectQolConfig: () => mockQolState,
+      document: { querySelectorAll: () => [], querySelector: () => ({ dataset: { tab: 'campaign', open: 'qol' } }) },
       $: id => id === 'bsUnsavedBar' ? { classList: { toggle() {} }, setAttribute() {}, removeAttribute() {}, contains: () => false } : { textContent: '', classList: { toggle() {}, contains: () => false }, setAttribute() {} },
       window: { scrollTo() {} },
       requestAnimationFrame: () => 0, cancelAnimationFrame() {},
       performance: {}
     });
     vm.runInContext(navJs, navCtx);
-    vm.runInContext("studioNav.baseline('loot')", navCtx);
-    mockLootState = { global: { quantity: 2 }, smartIdentify: { enabled: true }, fullStackDrops: { chance: 0 } };
-    check(vm.runInContext("studioNav.dirtyCount('loot')", navCtx) === 2, 'Two edited loot sections must produce dirtyCount 2');
-    vm.runInContext("studioNav.patchBaseline('loot', { smartIdentify: { enabled: true } })", navCtx);
-    check(vm.runInContext("studioNav.dirtyCount('loot')", navCtx) === 1, 'Saving Smart Identify must preserve remaining Global Multiplier draft count = 1');
-    vm.runInContext("studioNav.patchBaseline('loot', { fullStackDrops: { chance: 0 } })", navCtx);
-    check(vm.runInContext("studioNav.dirtyCount('loot')", navCtx) === 1, 'Saving unchanged Full Stack Drops must not reset Global Multiplier draft count');
+    vm.runInContext("studioNav.baseline('qol')", navCtx);
+    mockQolState = { convenience: { autoLevelGems: true }, smartIdentify: { enabled: true }, fullStackDrops: { chance: 0 }, antiClutter: { merge: false } };
+    check(vm.runInContext("studioNav.dirtyCount('qol')", navCtx) === 2, 'Two edited QoL sections must produce dirtyCount 2');
+    vm.runInContext("studioNav.patchBaseline('qol', { smartIdentify: { enabled: true } })", navCtx);
+    check(vm.runInContext("studioNav.dirtyCount('qol')", navCtx) === 1, 'Saving Smart Identify must preserve remaining Convenience draft count = 1');
+    vm.runInContext("studioNav.patchBaseline('qol', { fullStackDrops: { chance: 0 } })", navCtx);
+    check(vm.runInContext("studioNav.dirtyCount('qol')", navCtx) === 1, 'Saving unchanged Full Stack Drops must not reset Convenience draft count');
   }
 
   // 2) Labyrinth Enchant Orb pool loader uses latestRequest.begin + schedule + retry state
@@ -699,8 +706,8 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
       'Duplicate button #' + removedId + ' must be removed');
   }
   check(builderJs.includes('if (imp) imp.hidden = !item;'), 'tab-builder.js must hide secondary [data-import] while empty quickstart is shown');
-  check(ids.has('lootQuickAnchors') && ids.has('accessQuickAnchors') && appJs.includes('btnLpJumpHistory'),
-    'Quick anchor navigation for Stacks/Merging/Identify and Chat/History must exist');
+  check(ids.has('qolQuickAnchors') && !ids.has('lootQuickAnchors') && ids.has('accessQuickAnchors') && appJs.includes('btnLpJumpHistory'),
+    'Quick anchor navigation for QoL cards and Chat/History must exist (removed from Loot)');
   check(rawAdminHtml.includes('id="cHarvestCostMultRange" min="0.1" max="10" step="0.05"') && craftJs.includes('Math.round(clamped * 20) / 20'),
     'Harvest cost slider and input must share 0.05 step precision');
   check(rawAdminHtml.includes('data-tier-over="lTierCurrMult"') && lootJs.includes('overRangeBadge'),
@@ -774,11 +781,582 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
     && guideJs.includes("GUIDE_SEEN_KEY = 'bs_guide_seen'") && guideJs.includes('bsStorage.get(GUIDE_SEEN_KEY)')
     && guideJs.includes('openGuideModal') && guideJs.includes('closeGuideModal'),
     'Quick Start guide modal must be wired with GUIDE_I18N, bsStorage persistence, and header/banner controls');
+
+  // Wave 2: bsSync bridge load order, guest portal isolation, and classic-script cleanliness
+  const syncIdx = files.indexOf('js/sync-bridge.js');
+  const navIdx = files.indexOf('js/navigation.js');
+  const treesIdx = files.indexOf('js/tab-trees.js');
+  const hubMirrorsIdx = files.indexOf('js/leagues-hub-mirrors.js');
+  const leaguesIdx = files.indexOf('js/tab-leagues.js');
+  check(syncIdx >= 0 && navIdx > syncIdx && treesIdx > syncIdx, 'index.html must load js/sync-bridge.js strictly before js/tab-trees.js and js/navigation.js');
+  check(!rawGuestHtml.includes('sync-bridge.js'), 'portal.html (7076) must NOT load sync-bridge.js');
+  check(!scripts.get('js/sync-bridge.js').includes('fetch('), 'sync-bridge.js must never call fetch() directly');
+
+  // Wave 3: Unified League Hub & live two-way mirrors static guards
+  check(hubMirrorsIdx >= 0 && leaguesIdx > hubMirrorsIdx, 'index.html must load js/leagues-hub-mirrors.js strictly before js/tab-leagues.js');
+  check(!rawGuestHtml.includes('leagues-hub-mirrors.js'), 'portal.html (7076) must NOT load leagues-hub-mirrors.js');
+  const mirrorsJs = scripts.get('js/leagues-hub-mirrors.js');
+  check(Boolean(dictionaries.LEAGUES_HUB_I18N), 'Missing LEAGUES_HUB_I18N dictionary');
+  check(mirrorsJs.includes('data-sync-domain') && mirrorsJs.includes('data-sync-field')
+    && mirrorsJs.includes('lg-breach-tree-mirror') && !mirrorsJs.includes('tree-breach')
+    && !/\bid=["'](?:aff-|cHarvest|cSynth|labOrb|cf[A-Z]|gValdo|dc[A-Z])/.test(mirrorsJs),
+    'leagues-hub-mirrors.js must use data-sync-domain/field and never duplicate native panel IDs or .tree-breach');
+  const treesCanvasJs = scripts.get('js/trees-canvas.js');
+  const tabTreesJs = scripts.get('js/tab-trees.js');
+  const tabLeaguesJs = scripts.get('js/tab-leagues.js');
+  check(treesCanvasJs.includes('embedded = false') && treesCanvasJs.includes('is-embedded') && treesCanvasJs.includes('tree-wheel-hint'),
+    'trees-canvas.js must support embedded mode with .is-embedded and scroll-wheel guard');
+  check(tabTreesJs.includes('window.mountEmbeddedBreachTree') && tabTreesJs.includes("'nodes-saved'"),
+    'tab-trees.js must export mountEmbeddedBreachTree and notify bsSync with nodes-saved');
+  check(mirrorsJs.includes('lg-breach-graph-host') && mirrorsJs.includes('unmountEmbeddedBreachTree')
+    && mirrorsJs.includes('syncBreachTreeMirrorInPlace')
+    && tabLeaguesJs.includes('unmountEmbeddedBreachTree') && tabLeaguesJs.includes('syncBreachTreeMirrorInPlace')
+    && appJs.includes('unmountEmbeddedBreachTree'),
+    'Leagues Hub and app.js must wire embedded Breach graph mount, in-place sync, and 4-point unmount');
+  const lgSection = html.split('id="panelLeagues"')[1]?.split('</section>')[0] || '';
+  check(!/<section\b/i.test(lgSection) && ids.has('lgSubBtnAll') && ids.has('lgSubBtnChanged')
+    && !ids.has('lgOnlyChanged') && !ids.has('lblLgOnlyChanged')
+    && ids.has('lgHubOverview') && ids.has('lgHubGrid') && ids.has('lgHubDetail') && ids.has('lgDetailHost'),
+    '#panelLeagues must host unified hub containers without duplicate #lgOnlyChanged or nested <section> tags');
+  const vaalGroupIdx = groupSource.indexOf('new("vaal_side"');
+  const vaalGroupEnd = groupSource.indexOf('new("allflame_embers"', vaalGroupIdx);
+  const vaalParamsIdx = groupSource.indexOf('// ==================== VAAL SIDE AREAS ====================');
+  const vaalParamsEnd = groupSource.indexOf('// ==================== ALLFLAME EMBERS ====================', vaalParamsIdx);
+  check(vaalGroupIdx > 0 && !/Ruthless/i.test(groupSource.slice(vaalGroupIdx, vaalGroupEnd))
+    && vaalParamsIdx > 0 && !/Ruthless/i.test(groupSource.slice(vaalParamsIdx, vaalParamsEnd)),
+    'Vaal Side Areas description and hints must not mention Ruthless');
+  const hubCssIdx = stylesCss.indexOf('/* === UNIFIED LEAGUE HUB & LIVE MIRRORS (TOKEN-ONLY, SCOPED TO #panelLeagues) === */');
+  check(hubCssIdx > 0 && !/#[0-9a-fA-F]{3,8}\b/.test(stylesCss.slice(hubCssIdx)), 'Unified League Hub CSS must use only :root tokens');
 }
-if (failures.length) {
-  failures.forEach(msg => console.log('[FAIL] ' + msg));
+
+async function runBsSyncVmTests() {
+  const syncJs = scripts.get('js/sync-bridge.js');
+  const navJs = scripts.get('js/navigation.js');
+  const hubMirrorsJs = scripts.get('js/leagues-hub-mirrors.js');
+  const leaguesJs = scripts.get('js/tab-leagues.js');
+  const affJs = scripts.get('js/tab-affliction.js');
+  const treesJs = scripts.get('js/tab-trees.js');
+  const craftJs = scripts.get('js/tab-crafting.js');
+  const diffJs = scripts.get('js/tab-difficulty.js');
+  const labOrbJs = scripts.get('js/lab-enchant-orb.js');
+  const cadiroJs = scripts.get('js/tab-cadiro.js');
+  const gambaJs = scripts.get('js/tab-gamba.js');
+
+  const makeEl = (tag = 'div', extra = {}) => {
+    const classes = new Set();
+    const attrs = new Map();
+    const listeners = new Map();
+    const el = {
+      tagName: tag.toUpperCase(),
+      value: '',
+      valueAsNumber: NaN,
+      checked: false,
+      disabled: false,
+      inert: false,
+      hidden: false,
+      textContent: '',
+      innerHTML: '',
+      dataset: {},
+      elements: {},
+      isConnected: true,
+      children: [],
+      classList: {
+        toggle(c, on) { if (on === undefined) { if (classes.has(c)) classes.delete(c); else classes.add(c); } else if (on) classes.add(c); else classes.delete(c); },
+        add(c) { classes.add(c); },
+        remove(c) { classes.delete(c); },
+        contains(c) { return classes.has(c); }
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      removeAttribute(k) { attrs.delete(k); },
+      addEventListener(ev, fn) { if (!listeners.has(ev)) listeners.set(ev, []); listeners.get(ev).push(fn); },
+      dispatch(ev, target) { for (const fn of listeners.get(ev) || []) fn({ type: ev, target: target || el, preventDefault() {} }); },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      closest: () => null,
+      contains: () => false,
+      append(...nodes) { el.children.push(...nodes); },
+      ...extra
+    };
+    return el;
+  };
+
+  // Build mock DOM elements for all 5 domains + unsaved bar
+  const domById = new Map();
+  const getOrMake = (id, tag = 'div', extra = {}) => {
+    if (!domById.has(id)) domById.set(id, makeEl(tag, { id, ...extra }));
+    return domById.get(id);
+  };
+  const unsavedBar = getOrMake('bsUnsavedBar');
+  const unsavedCount = getOrMake('bsUnsavedCount');
+  getOrMake('btnUnsavedSave', 'button');
+  getOrMake('btnUnsavedDiscard', 'button');
+  getOrMake('lgEnabled', 'input', { type: 'checkbox' });
+  getOrMake('lgNonAtlas', 'input', { type: 'checkbox' });
+  getOrMake('lgActiveBadge', 'span');
+  getOrMake('lgMasterHint', 'span');
+  getOrMake('panelLeagues', 'section', { querySelectorAll: () => [] });
+
+  // 27 Affliction inputs matching index.html
+  const affInputs = [...html.split('id="panelAffliction"')[1].split('</section>')[0].matchAll(/<input[^>]*name="(\w+)"/g)]
+    .map(([, name]) => {
+      const isNum = /Rate|Chance|Level|Weight/.test(name);
+      const inp = makeEl('input', { name, type: isNum ? 'number' : 'checkbox', checked: false, value: '0', valueAsNumber: 0 });
+      domById.set('aff-' + name, inp);
+      return inp;
+    });
+  getOrMake('affStatus', 'span');
+  getOrMake('affConflict', 'div');
+  getOrMake('affRoomShares', 'span');
+  getOrMake('affSave', 'button');
+  getOrMake('affReset', 'button');
+  getOrMake('affRefresh', 'button');
+  const panelAff = getOrMake('panelAffliction', 'section', {
+    querySelectorAll: sel => sel.includes('input') ? affInputs : []
+  });
+
+  // Crafting inputs matching fillCraftingFormFromDraft() / readCraftingFormIntoDraft()
+  const craftChkIds = ['cVaalEnabled','cVaalDrops','cVGmGuarLvl','cVGmGuarQual','cVGmGuarVaal','cSynthEnabled','cSynthAllowUniques','cSynthKeepAffixes','cSynthAllowReroll','cPoolsEnabled','cBenchEnabled','cBenchUnlockAll','cHarvestEnabled','cHarvestAugment','cHarvestRemove','cHarvestRemoveAdd','cHarvestKeepPreSuf','cHarvestAllowInfluenced','cHarvestRespectMetamods'];
+  const craftNumIds = ['cVEqNone','cVEqWhite','cVEqImp','cVEqBrick','cVJwNone','cVJwImp','cVJwBrick','cVJwUniq','cVGmNone','cVGmLvl','cVGmQual','cVGmVaal','cVGmLvlUp','cVGmQualUp','cVDcTwo','cVDcWhite','cVDcRare','cVDcDestroy','cSynthMinAreaLvl','cSynthUniqueChancePct','cSynthRerollCost','cSSrcNormal','cSSrcMagic','cSSrcRare','cSSrcUnique','cSSrcMapBoss','cSSrcSynthBoss','cSSrcChest','cSSrcStrongbox','cSCnt1','cSCnt2','cSCnt3','cPoolsInfMult','cPoolsDelveMult','cPoolsHighMult','cPoolsHighLvl','cBenchRollMult','cHarvestCostMult','cHarvestCostMultRange'];
+  for (const id of craftChkIds) getOrMake(id, 'input', { type: 'checkbox' });
+  const craftNumEls = craftNumIds.map(id => {
+    const inp = getOrMake(id, 'input', { type: 'number', value: '0', valueAsNumber: 0 });
+    Object.defineProperty(inp, 'value', {
+      get() { return this._val; },
+      set(v) { this._val = String(v); this.valueAsNumber = Number(v); }
+    });
+    inp._val = '0';
+    return inp;
+  });
+  getOrMake('cSynthRerollCur', 'select', { value: 'Metadata/Items/Currency/CurrencyRerollRare' });
+  getOrMake('cHarvestCostBadge', 'span');
+  const panelCrafting = getOrMake('panelCrafting', 'section', {
+    querySelectorAll: sel => sel.includes('input[type="number"]') ? craftNumEls : []
+  });
+  for (const id of ['btnSaveCraft','btnResetCraft','btnVaalOpenInjector','btnVaalOpenNative','btnVaalQuickCharms','btnSynthOpenInjector','btnPoolsOpenEditor','btnPoolsPresetInf2','btnPoolsPresetT12','cPoolsSearchInput','cPoolsTagFilter','cPoolsPrevPage','cPoolsNextPage','cBenchSearchInput','cBenchPrevPage','cBenchNextPage','cSimMode','cSynthSearchInput','cSynthTagFilter','cSynthPrevPage','cSynthNextPage','btnRunCraftSim','btnCloseCraftModModal','craftModModal','cModSearchInput','cModTagFilter','cModPrevPage','cModNextPage','btnCraftModConfirm'])
+    getOrMake(id, 'button');
+
+  // Difficulty mock elements
+  getOrMake('panelDifficulty', 'section', { querySelectorAll: () => [] });
+  getOrMake('panelCampaign', 'section', { querySelectorAll: () => [] });
+  for (const id of ['btnSaveDifficulty','btnResetDifficulty','btnSaveCampaign','btnResetCampaign','dcPaneBase','dcPaneLevels','dcPaneBosses','dcPaneLeagues','dcPaneCampaignWrap','dcPaneCampaign','dcPaneParagon','panelFastCampaign','panelSkipCampaign','dcActiveBadge','campaignActiveBadge','dcMonstersEnabled','dcShowOverlay','dcLeagueCardsGrid'])
+    getOrMake(id, 'div');
+
+  // Lab Orb, Cadiro, and Gamba Valdo mock elements
+  for (const id of ['labOrbEnabled','labOrbAllowHelmet','labOrbAllowGloves','labOrbAllowBoots','labOrbAllowBelt','labOrbAllowCorrupted','labOrbPreventRepeat','labOrbDropBosses','labOrbDropChests','labOrbAnnounceChat'])
+    getOrMake(id, 'input', { type: 'checkbox' });
+  for (const id of ['labOrbSkillBias','labOrbBossChancePct','labOrbChestChancePct','labOrbGlobalChancePct'])
+    getOrMake(id, 'input', { type: 'number', value: '0', valueAsNumber: 0 });
+  getOrMake('labOrbTierMode', 'select', { value: 'eternal' });
+  getOrMake('labOrbSettingsBody', 'div');
+  for (const id of ['cfCadiroEnabled','cfSpawnGuards','cfGoldChestsEnabled','cfFatedEnabled'])
+    getOrMake(id, 'input', { type: 'checkbox' });
+  for (const id of ['cfMapSpawnChancePct','cfOffersPerSpawn','cfGoldChestsMin','cfGoldChestsMax','cfGoldChestDropMultiplier','cfPriceMultiplier','cfWeightFated','cfWeightRegular','cfWeightCurrency'])
+    getOrMake(id, 'input', { type: 'number', value: '0', valueAsNumber: 0 });
+  getOrMake('panelCadiro', 'section', { querySelectorAll: () => [] });
+  for (const id of ['gValdoEnabled','gValdoUseLoot'])
+    getOrMake(id, 'input', { type: 'checkbox' });
+  for (const id of ['gValdoModsMin','gValdoModsMax','gValdoVoidPct','gValdoTierThresh','gValdoTierMult'])
+    getOrMake(id, 'input', { type: 'number', value: '0', valueAsNumber: 0 });
+  getOrMake('gValdoFoil', 'select', { value: '0' });
+
+  // Server mock state + call logs
+  let activeView = 'leagues';
+  let badgeRefreshes = 0;
+  const toasts = [];
+  const postLog = [];
+  const postEntries = [];
+  let failAfflictionSave = false;
+  let serverLeagues = { enabled: false, applyToNonAtlasMaps: false, values: {}, customMapStats: [], wombgifts: { ignoreDropLevel: false, types: {} } };
+  let serverAff = { enabled: false, enableTWWT: true, twwtDropWeight: 0.0605, twwtDropChance: 0.02, twwtMinAreaLevel: 80, enableCharms: true, charmDropRate: 0.001, charmMinAreaLevel: 68, charmTwoModifiers: true, excludeInertModifiers: true, huntress: true, wildwoodCommand: false, forestTrials: true, forestOverride: true, forestCampaign: false, forestMinLevel: 68, forestChancePct: 25, globalCharms: true, forestCharmChancePct: 25, enablePrimalist: true, enableWarden: false, enableWarlock: false, allowFreeClassSwitch: true, fixOathOfTheMajiBootsSpeed: true, roomWeightPrimalist: 100, roomWeightWarden: 100, roomWeightWarlock: 100 };
+  let serverBreach = { branchPointCaps: {}, globalNodePowerMultiplier: 1, rewardTuning: { enabled: false, rareMinAffixes: 0, rareMaxAffixTier: 0, extraDivineRerolls: 0, rareToUniqueUpgradeChancePct: 0, foulbornChanceOverridePct: -1 } };
+  const serverBranches = [0, 1, 2, 3].map(index => ({ index, vanillaCap: 16, nodeCount: 39 }));
+  let serverCrafting = {
+    vaal: { enabled: false, applyToCorruptedDrops: false, equipment: { noChange: 25, whiteSockets: 25, implicit: 25, brickRare: 25 }, jewels: { noChange: 25, implicit: 25, brickRare: 25, vaalUnique: 25 }, gems: { noChange: 25, levelChange: 25, qualityChange: 25, vaalGem: 25, levelUpChancePct: 50, qualityUpChancePct: 50, guaranteeLevelPlusOne: false, guaranteeQuality23: false, guaranteeVaalGem: false }, doubleCorrupt: { twoImplicits: 25, allWhiteSockets: 25, influencedRare: 25, destroy: 25 }, injectedMods: [], poolOverrides: [] },
+    synthesis: { enabled: false, minAreaLevel: 68, allowOnUniques: false, uniqueChancePct: 1, keepRegularAffixes: true, allowSynthRerollCommand: true, rerollCurrencyId: 'Metadata/Items/Currency/CurrencyRerollRare', rerollCurrencyCost: 5, sources: { normalMobPct: 0.05, magicMobPct: 0.15, rareMobPct: 0.6, uniqueMobPct: 2, mapBossPct: 5, synthesisBossPct: 100, chestPct: 0.25, strongboxPct: 1.5 }, weight1Implicit: 70, weight2Implicits: 25, weight3Implicits: 5, injectedMods: [], poolOverrides: [] },
+    pools: { enabled: false, influenceWeightMultiplier: 1, delveWeightMultiplier: 1, highTierWeightMultiplier: 1, highTierMinLevel: 72, rules: [] },
+    bench: { enabled: false, unlockAllRecipes: false, rollMultiplier: 1, modOverrides: [] },
+    classicHarvest: { enabled: false, enableAugment: true, enableRemove: true, enableRemoveAdd: true, enableKeepPrefixesSuffixes: true, allowInfluencedItems: false, costMultiplier: 1, respectMetamods: true }
+  };
+  let serverDifficulty = {
+    monsters: { enabled: false, globalHpMultiplier: 1, globalDamageMultiplier: 1, globalSpeedPct: 0, globalCritChancePct: 0, globalCritMultiPct: 0, physAsExtraFirePct: 0, physAsExtraColdPct: 0, physAsExtraLightningPct: 0, physAsExtraChaosPct: 0, mapExtraProjectiles: 0, showInMapOverlay: true, playerPenalties: { allEleResPenaltyPct: 0, chaosResPenaltyPct: 0, damageTakenPlusPct: 0, recoveryRateMinusPct: 0 }, profiles: {}, density: { mapMagicExtraMods: 0, mapRareExtraMods: 0, mapPackSizePlusPct: 0, mapExtraNormalPacks: 0, mapExtraMagicPacks: 0, mapExtraRarePacks: 0, packDensityMultiplier: 1, packSizeMultiplier: 1, campaignMagicPackChancePct: null, campaignRarePackChancePct: null, mapMagicPackChancePct: null, mapRarePackChancePct: null }, areaLevelRules: [], bossOverrides: {}, leagueMechanics: {} },
+    campaign: {}, paragon: {}
+  };
+  let serverLabOrb = { enabled: false, allowHelmet: true, allowGloves: true, allowBoots: true, allowBelt: true, allowCorrupted: false, tierMode: 'eternal', preventRepeatCurrentEnchant: true, equippedSkillBiasMultiplier: 1, dropFromLabBosses: true, labBossDropChancePct: 100, dropFromLabChests: true, labChestDropChancePct: 20, globalDropChancePct: 0, announceRollInChat: true };
+  let serverCadiro = { cadiroEnabled: false, mapSpawnChancePct: 25, offersPerSpawn: 1, spawnGuards: true, perandusGoldChestsEnabled: false, goldChestsMin: 1, goldChestsMax: 3, goldChestDropMultiplier: 1, priceMultiplier: 1, categoryWeightFated: 35, categoryWeightRegularUnique: 45, categoryWeightCurrency: 20, tierWeights: { T0: 1.5, T1: 6, T2: 18, T3: 32, T4: 28, T5: 14.5 }, tierGoldPrices: { T0: 250000, T1: 85000, T2: 30000, T3: 12000, T4: 5000, T5: 2500 }, fatedUniquesEnabled: false, fatedItemOverrides: {} };
+  let serverGamba = { priceByCharacterLevel: false, chance: { baseUniqueChancePct: 0.4, useLootWeights: false, rareUniques: { maxBaseWeight: 0.02, multiplier: 1 } }, ancient: { useLootWeights: false, rareUniques: { maxBaseWeight: 0.02, multiplier: 1 } }, voidborn: { enabled: false, rareUniques: { maxBaseWeight: 0.05, multiplier: 1 } }, stackedDeck: { enabled: false, useLootWeights: false, rareCards: { maxBaseWeight: 100, multiplier: 1 } }, valdo: { enabled: false, useLootWeights: false, mapModsMin: 4, mapModsMax: 7, voidMapChancePct: 25, foilOverride: 0, rareRewards: { maxBaseWeight: 0.05, multiplier: 1 } } };
+
+  let createdBreachForm = null;
+  const ctx = vm.createContext({
+    lang: 'ru',
+    craftingActiveSub: 'vaal',
+    ADMIN_SUBTABS_KEY: 'bs_admin_subtabs',
+    studioSignal: { addEventListener() {} },
+    TREE_I18N: {
+      ru: { points: 'Очки', branchNames: ['B0','B1','B2','B3'], nodeCount: 'узл.', power: 'Сила', rewards: 'Награды', rewardFields: ['R0','R1','R2','R3','R4'], off: 'Выкл', rewardNote: 'Note' },
+      en: { points: 'Points', branchNames: ['B0','B1','B2','B3'], nodeCount: 'nodes', power: 'Power', rewards: 'Rewards', rewardFields: ['R0','R1','R2','R3','R4'], off: 'Off', rewardNote: 'Note' }
+    },
+    lootItemDrafts: new Map(), lootUniqueDrafts: new Map(), bossEditor: { dirty: 0 },
+    gambaRowDrafts: {}, idolModDrafts: new Map(), gambaSubTab: '', chSubTab: '',
+    CSS: { escape: s => String(s) },
+    esc: s => String(s ?? ''),
+    validNumbers: () => true,
+    latestRequest: () => ({ begin: () => () => true, schedule(fn) { fn(); } }),
+    bsToast: (msg, tone) => toasts.push({ msg, tone }),
+    toast: (msg, tone) => toasts.push({ msg, tone }),
+    bsConfirm: async () => true,
+    renderStudioChangeBadges: () => { badgeRefreshes++; },
+    $: id => domById.get(id) || null,
+    scrollTo() {},
+    addEventListener() {},
+    document: {
+      querySelectorAll: () => [],
+      querySelector: sel => sel.includes('.tab.active') ? { dataset: { tab: activeView } } : null,
+      createElement: tag => {
+        const el = makeEl(tag);
+        if (tag === 'form') {
+          const fieldset = makeEl('fieldset');
+          const btn = makeEl('button', { textContent: 'Save' });
+          const controls = {
+            cap0: makeEl('input', { name: 'cap0', type: 'number', value: '16', valueAsNumber: 16 }),
+            cap1: makeEl('input', { name: 'cap1', type: 'number', value: '16', valueAsNumber: 16 }),
+            cap2: makeEl('input', { name: 'cap2', type: 'number', value: '16', valueAsNumber: 16 }),
+            cap3: makeEl('input', { name: 'cap3', type: 'number', value: '16', valueAsNumber: 16 }),
+            power: makeEl('input', { name: 'power', type: 'number', value: '1', valueAsNumber: 1 }),
+            enabled: makeEl('input', { name: 'enabled', type: 'checkbox', checked: false }),
+            rareMinAffixes: makeEl('select', { name: 'rareMinAffixes', value: '0' }),
+            rareMaxAffixTier: makeEl('input', { name: 'rareMaxAffixTier', type: 'number', value: '0', valueAsNumber: 0 }),
+            extraDivineRerolls: makeEl('input', { name: 'extraDivineRerolls', type: 'number', value: '0', valueAsNumber: 0 }),
+            rareToUniqueUpgradeChancePct: makeEl('input', { name: 'rareToUniqueUpgradeChancePct', type: 'number', value: '0', valueAsNumber: 0 }),
+            foulbornChanceOverridePct: makeEl('input', { name: 'foulbornChanceOverridePct', type: 'number', value: '-1', valueAsNumber: -1 })
+          };
+          el.elements = controls;
+          el.querySelector = s => s === 'fieldset' ? fieldset : s === 'button' ? btn : null;
+          createdBreachForm = el;
+        }
+        return el;
+      }
+    },
+    mountTrees: (_host, opts) => {
+      // Mount Breach settings form directly to verify 10 inputs + two-way sync
+      if (opts.admin?.settings) {
+        const host = makeEl('div');
+        opts.admin.settings(host, serverBreach, serverBranches,
+          ['rareMinAffixes', 'rareMaxAffixTier', 'extraDivineRerolls', 'rareToUniqueUpgradeChancePct', 'foulbornChanceOverridePct'],
+          async () => {});
+      }
+      if (opts.onConfig) opts.onConfig({ breach: JSON.parse(JSON.stringify(serverBreach)) }, { breachBranches: serverBranches });
+      return opts;
+    },
+    apiRequest: async (url, opts) => {
+      const method = (opts?.method || 'GET').toUpperCase();
+      if (method === 'POST') {
+        postLog.push(url);
+        postEntries.push({ url, headers: { ...(opts?.headers || {}) } });
+      }
+      if (url === '/api/leagues/state') {
+        return { ok: true, data: { config: JSON.parse(JSON.stringify(serverLeagues)), groups: [{ id: 'breach', subtab: 'leagues', nameRu: 'Breach', nameEn: 'Breach', descRu: '', descEn: '' }], params: [{ key: 'breach_hiveblood', groupId: 'breach', defaultValue: 0, min: 0, max: 500, step: 5, controlType: 'number', nameRu: 'Кровь', nameEn: 'Blood', hintRu: '', hintEn: '' }] } };
+      }
+      if (url === '/api/leagues/save') {
+        serverLeagues = JSON.parse(opts.body);
+        return { ok: true, data: { ok: true, state: { config: JSON.parse(JSON.stringify(serverLeagues)), groups: [{ id: 'breach', subtab: 'leagues', nameRu: 'Breach', nameEn: 'Breach', descRu: '', descEn: '' }], params: [{ key: 'breach_hiveblood', groupId: 'breach', defaultValue: 0, min: 0, max: 500, step: 5, controlType: 'number', nameRu: 'Кровь', nameEn: 'Blood', hintRu: '', hintEn: '' }] } } };
+      }
+      if (url === '/api/affliction/config') return { ok: true, data: { ok: true, originalActive: false, config: { ...serverAff } } };
+      if (url === '/api/affliction/save') {
+        if (failAfflictionSave) return { ok: false, status: 500, message: 'fail' };
+        serverAff = JSON.parse(opts.body);
+        return { ok: true, data: { ok: true, originalActive: false, config: { ...serverAff } } };
+      }
+      if (url === '/api/trees/config') return { ok: true, data: { ok: true, config: { breach: JSON.parse(JSON.stringify(serverBreach)) }, breach: { breachBranches: serverBranches } } };
+      if (url.startsWith('/api/trees/breach/save')) {
+        serverBreach = JSON.parse(opts.body);
+        return { ok: true, data: { ok: true, config: { breach: JSON.parse(JSON.stringify(serverBreach)) } } };
+      }
+      if (url === '/api/crafting/state') return { ok: true, data: { ok: true, config: JSON.parse(JSON.stringify(serverCrafting)), targetCategories: [] } };
+      if (url === '/api/crafting/save') {
+        serverCrafting = JSON.parse(opts.body);
+        return { ok: true, data: { ok: true, config: JSON.parse(JSON.stringify(serverCrafting)), targetCategories: [] } };
+      }
+      if (url === '/api/difficulty/state') return { ok: true, data: { ok: true, scopedSave: true, config: JSON.parse(JSON.stringify(serverDifficulty)), leagueMechanicsMeta: [{ key: 'breach', group: 'map', nameRu: 'Breach', nameEn: 'Breach', descRu: '', descEn: '' }] } };
+      if (url.startsWith('/api/difficulty/save')) {
+        const body = JSON.parse(opts.body);
+        if (body.monsters) serverDifficulty.monsters = body.monsters;
+        return { ok: true, data: { ok: true, state: { ok: true, scopedSave: true, config: JSON.parse(JSON.stringify(serverDifficulty)), leagueMechanicsMeta: [{ key: 'breach', group: 'map', nameRu: 'Breach', nameEn: 'Breach', descRu: '', descEn: '' }] } } };
+      }
+      if (url === '/api/crafting/lab-orb/config') {
+        if (method === 'POST') serverLabOrb = JSON.parse(opts.body);
+        return { ok: true, data: { ok: true, config: { ...serverLabOrb }, catalog: { totalEnchants: 3, baseTypeExists: true, slots: [] } } };
+      }
+      if (url === '/api/restored/cadiro-fated/config') {
+        if (method === 'POST') serverCadiro = JSON.parse(opts.body);
+        return { ok: true, data: { ok: true, config: JSON.parse(JSON.stringify(serverCadiro)), tiers: [], fatedItems: [], catalog: { regularUniqueCount: 100, currencyOfferCount: 10 } } };
+      }
+      if (url === '/api/gamba/config') {
+        return { ok: true, data: { defaultChancePct: 0.4, poolWeightCap: 0.406, ancientMinLevel: 40, config: JSON.parse(JSON.stringify(serverGamba)) } };
+      }
+      if (url === '/api/gamba/save') {
+        serverGamba = JSON.parse(opts.body);
+        return { ok: true, data: { ok: true, config: JSON.parse(JSON.stringify(serverGamba)) } };
+      }
+      return { ok: false, status: 404 };
+    },
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
+    performance: {},
+    structuredClone,
+    setTimeout,
+    clearTimeout,
+    Intl
+  });
+  ctx.window = ctx;
+  vm.runInContext(syncJs, ctx, { filename: 'sync-bridge.js' });
+  vm.runInContext(navJs, ctx, { filename: 'navigation.js' });
+  vm.runInContext(hubMirrorsJs, ctx, { filename: 'leagues-hub-mirrors.js' });
+  vm.runInContext(leaguesJs, ctx, { filename: 'tab-leagues.js' });
+  vm.runInContext(affJs, ctx, { filename: 'tab-affliction.js' });
+  vm.runInContext(treesJs, ctx, { filename: 'tab-trees.js' });
+  vm.runInContext(craftJs, ctx, { filename: 'tab-crafting.js' });
+  vm.runInContext(diffJs, ctx, { filename: 'tab-difficulty.js' });
+  vm.runInContext(labOrbJs, ctx, { filename: 'lab-enchant-orb.js' });
+  vm.runInContext(cadiroJs, ctx, { filename: 'tab-cadiro.js' });
+  vm.runInContext(gambaJs, ctx, { filename: 'tab-gamba.js' });
+  vm.runInContext('wireLeaguesEvents(); wireAfflictionEvents(); wireCraftingEvents(); wireDifficultyEvents(); wireLabEnchantOrbEvents(); wireCadiroEvents();', ctx);
+
+  const sync = vm.runInContext('bsSync', ctx);
+  const nav = vm.runInContext('studioNav', ctx);
+
+  // 1) All 8 domains registered
+  for (const d of ['leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']) {
+    check(sync.has(d) && sync.get(d) != null, 'bsSync missing registered domain ' + d);
+  }
+
+  // 2) ensureLoaded deduplicates concurrent calls & never overwrites dirty drafts
+  let demoLoads = 0;
+  let demoLoaded = false;
+  let demoSaved = { x: 1 };
+  let demoDraft = { x: 1 };
+  let demoApplyCalls = 0;
+  sync.register('demo', {
+    view: null,
+    isLoaded: () => demoLoaded,
+    ensureLoaded: () => new Promise(resolve => {
+      demoLoads++;
+      setTimeout(() => { demoLoaded = true; resolve(true); }, 10);
+    }),
+    getDraft: () => demoDraft,
+    getSaved: () => demoSaved,
+    applyExternal: () => { demoApplyCalls++; },
+    save: async () => { demoSaved = { ...demoDraft }; return true; },
+    discard: async () => { demoDraft = { ...demoSaved }; return true; },
+    dirtyCount: () => sync.countDiffs(demoSaved, demoDraft),
+    isDirty: () => sync.countDiffs(demoSaved, demoDraft) > 0
+  });
+  const [l1, l2] = await Promise.all([sync.ensureLoaded('demo'), sync.ensureLoaded('demo')]);
+  check(l1 && l2 && demoLoads === 1, 'bsSync.ensureLoaded must deduplicate concurrent calls');
+
+  // 3) update() suppresses self originTag subscriber, notifies other subscribers, calls applyExternal
+  const selfEvents = [];
+  const peerEvents = [];
+  const unsubSelf = sync.subscribe('demo', p => selfEvents.push(p), 'hub-demo');
+  const unsubPeer = sync.subscribe('demo', p => peerEvents.push(p), 'other-view');
+  sync.update('demo', d => { d.x = 42; }, 'hub-demo');
+  check(selfEvents.length === 0, 'bsSync.update must not notify subscriber matching originTag');
+  check(peerEvents.length === 1 && peerEvents[0].origin === 'hub-demo' && peerEvents[0].draft.x === 42 && demoApplyCalls === 1,
+    'bsSync.update must notify other subscribers and call applyExternal');
+  await sync.ensureLoaded('demo');
+  check(demoDraft.x === 42 && demoLoads === 1, 'bsSync.ensureLoaded must never overwrite dirty draft');
+  unsubSelf();
+  unsubPeer();
+
+  // 4) Load all 5 real domains & verify zero dirty on fresh load
+  await Promise.all(['leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty'].map(d => sync.ensureLoaded(d)));
+  check(sync.dirtyCount(['leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty']) === 0,
+    'Freshly loaded 5 domains must have dirtyCount 0');
+  check(Object.keys(ctx.readAffliction()).length === 27, 'Affliction must keep all 27 fields in readAffliction()');
+
+  // 5) Bidirectional sync: Affliction (external -> DOM & native DOM -> bsSync)
+  const affMirrorEvents = [];
+  const unsubAffMirror = sync.subscribe('affliction', p => affMirrorEvents.push(p), 'hub-wildwood');
+  sync.update('affliction', d => { d.forestChancePct = 77; d.charmDropRate = 0.005; }, 'hub-wildwood');
+  const affForm = ctx.readAffliction();
+  check(affForm.forestChancePct === 77 && Math.abs(affForm.charmDropRate - 0.005) < 1e-9 && sync.dirtyCount('affliction') === 2,
+    'bsSync.update(affliction) must update DOM inputs and dirtyCount');
+  check(affMirrorEvents.length === 0, 'Affliction update from hub-wildwood must not echo back to hub-wildwood');
+  // Simulate native DOM edit inside #panelAffliction
+  affInputs.find(x => x.name === 'enabled').checked = true;
+  panelAff.dispatch('change');
+  check(sync.get('affliction').getDraft().enabled === true && affMirrorEvents.length === 1 && affMirrorEvents[0].origin === 'affliction',
+    'Native #panelAffliction input must sync to afflictionDraft and notify external subscribers');
+  unsubAffMirror();
+
+  // 6) Bidirectional sync: Trees Breach (exact 10 inputs + external <-> form)
+  vm.runInContext("mountAdminTrees('breach')", ctx);
+  check(createdBreachForm && (createdBreachForm.innerHTML.match(/<input\b/g) || []).length === 10,
+    'Breach settings form inside .tree-breach must keep exact 10 <input> elements');
+  const breachEvents = [];
+  const unsubBreach = sync.subscribe('trees.breach', p => breachEvents.push(p), 'hub-breach');
+  sync.update('trees.breach', d => { d.branchPointCaps[0] = 28; d.globalNodePowerMultiplier = 2.5; }, 'hub-breach');
+  check(createdBreachForm.elements.cap0.value === '28' && createdBreachForm.elements.power.value === '2.5' && sync.dirtyCount('trees.breach') === 2,
+    'bsSync.update(trees.breach) must update .tree-breach form controls');
+  check(breachEvents.length === 0, 'trees.breach update from hub-breach must not echo to hub-breach');
+  createdBreachForm.elements.cap1.value = '22';
+  createdBreachForm.elements.cap1.valueAsNumber = 22;
+  createdBreachForm.oninput();
+  check(sync.get('trees.breach').getDraft().branchPointCaps[1] === 22 && breachEvents.length === 1 && breachEvents[0].origin === 'trees.breach',
+    'Native .tree-breach edit must sync to breachSettingsDraft and notify subscribers');
+  const activeBeforeNeutralRew = sync.countActive('trees.breach');
+  sync.update('trees.breach', d => { d.rewardTuning.enabled = true; }, 'hub-breach');
+  check(sync.countActive('trees.breach') === activeBeforeNeutralRew,
+    'Neutral rewardTuning with enabled=true must add 0 to countBreachSettingsActive');
+  sync.update('trees.breach', d => { d.rewardTuning.enabled = false; }, 'hub-breach');
+  // Embedded Breach mount omits settings form, passes embedded:true, and reflects nodeOverrides in countActive without double-counting
+  const embedHost = makeEl('div');
+  const embedOpts = ctx.mountEmbeddedBreachTree(embedHost, { addEventListener() {} });
+  check(embedOpts && embedOpts.tree === 'breach' && embedOpts.embedded === true && !embedOpts.admin.settings,
+    'mountEmbeddedBreachTree must mount Breach in embedded mode without .tree-breach settings form');
+  const activeBeforeNodeEdit = sync.countActive('trees.breach');
+  embedOpts.onConfig({ breach: { ...serverBreach, nodeOverrides: { 42: { stats: [{ statId: 's', value: 10 }] } } } }, { breachBranches: serverBranches });
+  check(sync.countActive('trees.breach') === activeBeforeNodeEdit + 1,
+    'countBreachSettingsActive must include Breach graph nodeOverrides without double-counting');
+  const nodeEvents = [];
+  const unsubNode = sync.subscribe('trees.breach', p => nodeEvents.push(p), 'hub-embed-test');
+  sync.notify('trees.breach', 'nodes-saved', 'trees.breach');
+  check(nodeEvents.length === 1 && nodeEvents[0].kind === 'nodes-saved',
+    'bsSync must deliver nodes-saved notification for trees.breach');
+  unsubNode();
+  embedOpts.onConfig({ breach: { ...serverBreach, nodeOverrides: {} } }, { breachBranches: serverBranches });
+  unsubBreach();
+
+  // 7) Bidirectional sync: Crafting & Difficulty & Leagues
+  const craftEvents = [];
+  const unsubCraft = sync.subscribe('crafting', p => craftEvents.push(p), 'hub-harvest');
+  sync.update('crafting', d => { d.classicHarvest.enabled = true; d.classicHarvest.costMultiplier = 2.5; }, 'hub-harvest');
+  check(domById.get('cHarvestEnabled').checked === true && domById.get('cHarvestCostMult').value === '2.5'
+    && domById.get('cHarvestCostBadge').textContent === '×2.5' && sync.dirtyCount('crafting') === 2 && sync.countActive('crafting', 'harvest') === 2,
+    'bsSync.update(crafting) must sync #cHarvestEnabled/#cHarvestCostMult DOM and active counts');
+  domById.get('cHarvestCostMult').value = '3';
+  panelCrafting.dispatch('input', domById.get('cHarvestCostMult'));
+  check(sync.get('crafting').getDraft().classicHarvest.costMultiplier === 3 && craftEvents.length === 1,
+    'Native #panelCrafting edit must sync to craftingDraft and notify subscribers');
+  unsubCraft();
+
+  sync.update('difficulty', d => {
+    d.enabled = true;
+    d.leagueMechanics.breach = { hpPct: 150, damagePct: 120, speedPct: 0, allEleResPct: 0, chaosResPct: 0, critChancePct: 0, critMultiPct: 0 };
+  }, 'hub-breach');
+  check(sync.dirtyCount('difficulty') > 0 && sync.countActive('difficulty', 'breach') === 2,
+    'bsSync.update(difficulty) must track leagueMechanics edits and active counts');
+
+  sync.update('leagues', d => { d.enabled = true; d.values.breach_hiveblood = 60; }, 'hub-breach');
+  check(domById.get('lgEnabled').checked === true && sync.dirtyCount('leagues') === 2 && sync.countActive('leagues', 'breach') === 1,
+    'bsSync.update(leagues) must sync DOM and countActive');
+
+  // 8) Composite studioNav: sums dirtyCount without double-counting, saves ONLY dirty domains, handles partial failure & discardMany
+  // Reset crafting & difficulty cleanly first so only leagues(2) + affliction(3) + trees.breach(3) are dirty
+  await sync.discardMany(['crafting', 'difficulty']);
+  const expectedTotal = sync.dirtyCount(['leagues', 'affliction', 'trees.breach']);
+  check(expectedTotal === 8, 'Expected combined dirtyCount 8 (2+3+3), got ' + expectedTotal);
+  nav.refresh('leagues');
+  check(nav.dirty('leagues') === true && nav.dirtyCount('leagues') === 8,
+    'Composite studioNav.dirtyCount(leagues) must equal exact sum across base + linked domains without double counting, got ' + nav.dirtyCount('leagues'));
+  check(!unsavedBar.classList.contains('hidden') && unsavedCount.textContent === '8',
+    '#bsUnsavedBar must display composite dirty count 8');
+
+  // Partial failure: leagues & trees.breach succeed, affliction fails; clean domains crafting & difficulty must NOT be posted
+  postLog.length = 0;
+  toasts.length = 0;
+  badgeRefreshes = 0;
+  failAfflictionSave = true;
+  await nav.save('leagues');
+  check(postLog.includes('/api/leagues/save') && postLog.includes('/api/affliction/save') && postLog.some(u => u.startsWith('/api/trees/breach/save')),
+    'Composite save must POST all dirty domains');
+  check(!postLog.some(u => u.includes('/crafting/') || u.includes('/difficulty/')),
+    'Composite save must NOT POST clean domains');
+  check(sync.dirtyCount('leagues') === 0 && sync.dirtyCount('trees.breach') === 0,
+    'Successfully saved domains in partial failure must be baselined and clean');
+  check(sync.dirtyCount('affliction') === 3 && nav.dirty('leagues') === true && nav.dirtyCount('leagues') === 3,
+    'Failed domain in partial failure must remain dirty with exact count');
+  check(!unsavedBar.classList.contains('hidden') && unsavedCount.textContent === '3',
+    '#bsUnsavedBar must stay visible with remaining failed domain count 3');
+  check(toasts.some(t => t.tone === 'err'), 'Partial save failure must emit error toast via bsToast');
+  check(badgeRefreshes === 1, 'saveMany must refresh renderStudioChangeBadges() exactly once, got ' + badgeRefreshes);
+
+  // discardMany rolls back remaining dirty domains (affliction + newly edited crafting) to saved snapshots
+  sync.update('crafting', d => { d.classicHarvest.enabled = true; }, 'hub-harvest');
+  check(nav.dirtyCount('leagues') === 4, 'Composite dirtyCount must update to 4 after editing crafting');
+  badgeRefreshes = 0;
+  await nav.discard('leagues');
+  check(sync.dirtyCount(['leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty']) === 0,
+    'Composite discardMany must roll back all dirty domains to saved');
+  check(ctx.readAffliction().forestChancePct === 25 && domById.get('cHarvestEnabled').checked === false,
+    'discardMany must restore DOM values for affliction and crafting');
+  check(nav.dirty('leagues') === false && unsavedBar.classList.contains('hidden') && unsavedCount.textContent === '0',
+    '#bsUnsavedBar must hide after composite discard');
+  check(badgeRefreshes === 1, 'discardMany must refresh renderStudioChangeBadges() exactly once, got ' + badgeRefreshes);
+
+  // 9) Tab switching between linked views preserves unsaved drafts and keeps #bsUnsavedBar synchronized
+  activeView = 'affliction';
+  nav.activate('affliction', 'leagues');
+  sync.update('affliction', d => { d.forestChancePct = 66; }, 'hub-switch-test');
+  check(!unsavedBar.classList.contains('hidden') && unsavedCount.textContent === '1',
+    '#bsUnsavedBar must show count 1 on affliction tab');
+  activeView = 'leagues';
+  nav.activate('leagues', 'affliction');
+  check(!unsavedBar.classList.contains('hidden') && unsavedCount.textContent === '1',
+    '#bsUnsavedBar must keep count 1 when switching from affliction to linked leagues tab');
+  activeView = 'affliction';
+  nav.activate('affliction', 'leagues');
+  await vm.runInContext("loadAffliction(false, 'config')", ctx);
+  check(ctx.readAffliction().forestChancePct === 66 && sync.dirtyCount('affliction') === 1 && !unsavedBar.classList.contains('hidden'),
+    'Switching back to affliction and triggering loadAffliction(false) must preserve unsaved draft');
+  await nav.discard('leagues');
+  check(sync.dirtyCount('affliction') === 0 && unsavedBar.classList.contains('hidden'),
+    'Cleanup discard after tab-switch test must clear affliction draft');
+
+  // 10) Wave 3+4 League Hub routing, 5 orphan cards, 3 new bsSync domains & X-BS-Skip-Revision batching in VM
+  const dwTab = vm.runInContext("getLeagueParamInnerTab({ groupId: 'deepwater', key: 'dw_sulphur_mult', subgroup: 'dw_dive' })", ctx);
+  const dwChartTab = vm.runInContext("getLeagueParamInnerTab({ groupId: 'deepwater', key: 'dw_chart_unidentified', subgroup: 'dw_surface' })", ctx);
+  const dwBtlTab = vm.runInContext("getLeagueParamInnerTab({ groupId: 'deepwater', key: 'dw_btl_divine_orb', subgroup: 'dw_bottles' })", ctx);
+  const brWombTab = vm.runInContext("getLeagueParamInnerTab({ groupId: 'breach', key: 'breach_wombgift' })", ctx);
+  check(dwTab === 'dive' && dwChartTab === 'dive' && dwBtlTab === 'seabed' && brWombTab === 'wombgifts',
+    'getLeagueParamInnerTab must map deepwater & breach parameters to exact inner tabs');
+  const vGroups = vm.runInContext('leaguesHubMirrors.getVirtualGroups()', ctx);
+  check(Array.isArray(vGroups) && vGroups.length === 5 && ['synthesis', 'labyrinth', 'cadiro', 'valdo', 'sanctum'].every(id => vGroups.some(g => g.id === id)),
+    'LEAGUE_HUB_REGISTRY must expose all 5 orphan league cards');
+  vm.runInContext("openLeagueCard('synthesis', 'synthesis', '', { persist: false })", ctx);
+  const openCard = vm.runInContext('getOpenLeagueCard()', ctx);
+  check(openCard && openCard.cardId === 'synthesis' && openCard.innerTab === 'synthesis',
+    'openLeagueCard/getOpenLeagueCard must track virtual card and inner tab');
+  vm.runInContext('closeLeagueCard({ persist: false })', ctx);
+  check(vm.runInContext('getOpenLeagueCard()', ctx) === null, 'closeLeagueCard must return to overview mode');
+
+  // Verify lab_orb, cadiro, gamba.valdo two-way sync + X-BS-Skip-Revision: 1 header batching
+  await Promise.all(['lab_orb', 'cadiro', 'gamba.valdo'].map(d => sync.ensureLoaded(d)));
+  check(sync.dirtyCount(['lab_orb', 'cadiro', 'gamba.valdo']) === 0, 'Fresh lab_orb/cadiro/gamba.valdo domains must have dirtyCount 0');
+  sync.update('lab_orb', d => { d.enabled = true; d.labBossDropChancePct = 50; }, 'leagues-hub');
+  sync.update('cadiro', d => { d.cadiroEnabled = true; d.mapSpawnChancePct = 40; }, 'leagues-hub');
+  sync.update('gamba.valdo', d => { d.enabled = true; d.voidMapChancePct = 10; }, 'leagues-hub');
+  check(domById.get('labOrbEnabled').checked === true && sync.countActive('lab_orb') === 2, 'lab_orb sync updates DOM and active count');
+  check(domById.get('cfCadiroEnabled').checked === true && sync.countActive('cadiro') === 2, 'cadiro sync updates DOM and active count');
+  check(domById.get('gValdoEnabled').checked === true && sync.countActive('gamba.valdo') === 2, 'gamba.valdo sync updates DOM and active count');
+
+  postEntries.length = 0;
+  await nav.save('leagues');
+  check(postEntries.length === 3, 'Saving 3 dirty orphan domains must send exactly 3 POSTs, got ' + postEntries.length);
+  check(postEntries[0].headers['X-BS-Skip-Revision'] === '1' && postEntries[1].headers['X-BS-Skip-Revision'] === '1' && !postEntries[2].headers['X-BS-Skip-Revision'],
+    'saveMany must send X-BS-Skip-Revision: 1 on intermediate POSTs and omit it on final POST: ' + JSON.stringify(postEntries));
+  check(sync.dirtyCount(['lab_orb', 'cadiro', 'gamba.valdo']) === 0, 'All 3 orphan domains clean after batch save');
+}
+
+runBsSyncVmTests().then(() => {
+  if (failures.length) {
+    failures.forEach(msg => console.log('[FAIL] ' + msg));
+    process.exitCode = 1;
+  } else {
+    console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite.');
+  }
+}, err => {
+  console.log('[FAIL] bsSync VM suite threw: ' + (err?.stack || err));
   process.exitCode = 1;
-} else {
-  console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-    translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K.');
-}
+});

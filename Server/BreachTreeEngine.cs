@@ -207,7 +207,7 @@ internal sealed class BreachTreeEngine : IDisposable
     internal Item Prepare(Player player, Item item)
     {
         var tuning = _live.Config.RewardTuning;
-        if (_disposed || !tuning.Enabled || player?.ModuleWindow != "breach-tree") return item;
+        if (_disposed || !tuning.IsActive || player?.ModuleWindow != "breach-tree") return item;
         if (item.Rarity is not (ItemRarity.Rare or ItemRarity.Unique) || item.Mirrored || item.Vestigial) return item;
         var catalog = Game.ItemsFor(player);
         if (catalog.ByHash(item.TypeHash) is not { Supported: true } type ||

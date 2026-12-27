@@ -374,6 +374,14 @@ public sealed class GemCatalogBridge
         if (skills.IsProjectile(effectRow) || skills.GemHasTag(gemRow, variantIndex, "projectile")) tags.Add("Projectile");
         if (skills.IsArea(effectRow) || skills.GemHasTag(gemRow, variantIndex, "aoe")) tags.Add("AoE");
         if (skills.IsAura(effectRow) || skills.GemHasTag(gemRow, variantIndex, "aura")) tags.Add("Aura");
+        if (skills.GemHasTag(gemRow, variantIndex, "herald")
+            || (skills.EffectId(effectRow) is { } heraldId && heraldId.StartsWith("Herald", StringComparison.Ordinal)))
+            tags.Add("Herald");
+        if (skills.GemHasTag(gemRow, variantIndex, "golem")
+            || (skills.EffectId(effectRow) is { } golemId
+                && golemId.StartsWith("Summon", StringComparison.Ordinal)
+                && golemId.Contains("Golem", StringComparison.Ordinal)))
+            tags.Add("Golem");
         if (skills.IsNova(effectRow) || skills.GemHasTag(gemRow, variantIndex, "nova")) tags.Add("Nova");
         if (skills.IsBrand(effectRow) || skills.GemHasTag(gemRow, variantIndex, "brand")) tags.Add("Brand");
         if (skills.IsInstant(effectRow)) tags.Add("Instant");
@@ -458,7 +466,7 @@ public sealed class GemCatalogBridge
         if (ov is not null && !ov.IsEmpty)
         {
             Dictionary<uint, int>? stockBase = null;
-            if (ov.StatOverrides is { Count: > 0 })
+            if (ov.StatOverrides is { Count: > 0 } || ov.RemovedStats is { Count: > 0 })
             {
                 if (quality == 0)
                 {

@@ -136,8 +136,28 @@ const LAB_ORB_I18N = {
 
 var labOrbLoaded = false;
 (() => {
+  const LAB_ORB_DEFAULTS = {
+    enabled: false,
+    allowHelmet: true,
+    allowGloves: true,
+    allowBoots: true,
+    allowBelt: true,
+    allowCorrupted: false,
+    tierMode: 'eternal',
+    preventRepeatCurrentEnchant: true,
+    equippedSkillBiasMultiplier: 1,
+    dropFromLabBosses: true,
+    labBossDropChancePct: 100,
+    dropFromLabChests: true,
+    labChestDropChancePct: 20,
+    globalDropChancePct: 0,
+    announceRollInChat: true,
+  };
+
   let labOrbLoading = null;
   let labOrbConfig = null;
+  let labOrbSaved = null;
+  let labOrbDraft = null;
   let labOrbCatalog = null;
   let labOrbPoolPage = 1;
   let labOrbPoolTotal = 0;
@@ -145,6 +165,52 @@ var labOrbLoaded = false;
   const labOrbPoolRequests = latestRequest();
   let labOrbPoolAbort = null;
   let labOrbPoolFailed = false;
+
+  function normalizeLabOrbConfig(cfg) {
+    const c = cfg || {};
+    return {
+      enabled: !!c.enabled,
+      allowHelmet: c.allowHelmet !== false,
+      allowGloves: c.allowGloves !== false,
+      allowBoots: c.allowBoots !== false,
+      allowBelt: c.allowBelt !== false,
+      allowCorrupted: !!c.allowCorrupted,
+      tierMode: c.tierMode || 'eternal',
+      preventRepeatCurrentEnchant: c.preventRepeatCurrentEnchant !== false,
+      equippedSkillBiasMultiplier: Number.isFinite(Number(c.equippedSkillBiasMultiplier)) ? Number(c.equippedSkillBiasMultiplier) : 1,
+      dropFromLabBosses: c.dropFromLabBosses !== false,
+      labBossDropChancePct: Number.isFinite(Number(c.labBossDropChancePct)) ? Number(c.labBossDropChancePct) : 100,
+      dropFromLabChests: c.dropFromLabChests !== false,
+      labChestDropChancePct: Number.isFinite(Number(c.labChestDropChancePct)) ? Number(c.labChestDropChancePct) : 20,
+      globalDropChancePct: Number.isFinite(Number(c.globalDropChancePct)) ? Number(c.globalDropChancePct) : 0,
+      announceRollInChat: c.announceRollInChat !== false,
+    };
+  }
+
+  function labOrbDirtyCount() {
+    if (!labOrbLoaded || !labOrbSaved || !labOrbDraft) return 0;
+    return typeof bsSync !== 'undefined'
+      ? bsSync.countDiffs(labOrbSaved, labOrbDraft)
+      : (JSON.stringify(labOrbSaved) === JSON.stringify(labOrbDraft) ? 0 : 1);
+  }
+
+  function countLabOrbActive() {
+    if (!labOrbDraft || !labOrbDraft.enabled) return 0;
+    let n = 1;
+    for (const [k, defVal] of Object.entries(LAB_ORB_DEFAULTS)) {
+      if (k === 'enabled') continue;
+      const v = labOrbDraft[k];
+      if (typeof defVal === 'boolean') { if (Boolean(v) !== defVal) n++; }
+      else if (typeof defVal === 'string') { if (String(v) !== defVal) n++; }
+      else if (Math.abs(Number(v ?? defVal) - defVal) > 1e-6) n++;
+    }
+    return n;
+  }
+
+  function syncLabOrbDraftFromDom() {
+    if (!$('labOrbEnabled')) return;
+    labOrbDraft = normalizeLabOrbConfig(readLabOrbForm());
+  }
 
   function LOT() {
     return LAB_ORB_I18N[lang] || LAB_ORB_I18N.ru;
@@ -340,64 +406,123 @@ var labOrbLoaded = false;
       </tr>`).join('');
   }
 
-  async function loadLabEnchantOrb() {
+  async function ensureLabOrbConfigLoaded() {
+    if (labOrbLoaded && labOrbDraft) return true;
+    const res = await apiRequest('/api/crafting/lab-orb/config', { cache: 'no-store' });
+    if (!res || !res.ok) return false;
+    const norm = normalizeLabOrbConfig(res.data?.config || {});
+    labOrbConfig = norm;
+    labOrbCatalog = res.data?.catalog || labOrbCatalog;
+    const wasDirty = labOrbDirtyCount() > 0;
+    labOrbSaved = { ...norm };
+    if (!labOrbDraft || !wasDirty) labOrbDraft = { ...norm };
+    labOrbLoaded = true;
+    fillLabOrbForm(labOrbDraft);
+    renderLabOrbCatalogKpis();
+    if (typeof bsSync !== 'undefined') bsSync.notify('lab_orb', 'loaded', 'lab_orb');
+    return true;
+  }
+
+  async function loadLabEnchantOrb(forceDiscard = false) {
     const viewSig = bsView('laborb');
-    if (labOrbLoading === viewSig) return;
+    if (!forceDiscard && labOrbLoading === viewSig) return;
     labOrbLoading = viewSig;
     const tbody = $('labOrbPoolBody');
     if (tbody && (!labOrbLoaded || labOrbPoolFailed)) {
       tbody.innerHTML = `<tr data-lab-orb-state="loading"><td colspan="5" class="lab-orb-empty">${esc(LOT().loading)}</td></tr>`;
     }
     try {
-      const res = await apiRequest('/api/crafting/lab-orb/config', { signal: viewSig });
+      const res = await apiRequest('/api/crafting/lab-orb/config', { signal: viewSig, cache: 'no-store' });
       if (viewSig?.aborted) return;
       if (!res || !res.ok) {
         renderLabOrbPoolError(res?.message || (res?.status ? `HTTP ${res.status}` : ''));
         return;
       }
-      labOrbConfig = res.data?.config || {};
+      const wasDirty = !forceDiscard && labOrbDirtyCount() > 0;
+      const norm = normalizeLabOrbConfig(res.data?.config || {});
+      labOrbConfig = norm;
       labOrbCatalog = res.data?.catalog || null;
+      labOrbSaved = { ...norm };
+      if (forceDiscard || !labOrbDraft || !wasDirty) labOrbDraft = { ...norm };
       labOrbLoaded = true;
-      fillLabOrbForm(labOrbConfig);
+      fillLabOrbForm(labOrbDraft);
       renderLabOrbCatalogKpis();
+      if (typeof bsSync !== 'undefined') bsSync.notify('lab_orb', 'loaded', 'lab_orb');
       await loadLabOrbPool(false);
     } finally {
       if (labOrbLoading === viewSig) labOrbLoading = null;
     }
   }
 
-  async function saveLabEnchantOrb() {
+  async function resetLabOrbCache(reload = false) {
+    labOrbLoaded = false;
+    labOrbLoading = null;
+    labOrbConfig = null;
+    labOrbSaved = null;
+    labOrbDraft = null;
+    if (reload) {
+      if (typeof studioNav !== 'undefined' && studioNav.currentView() === 'laborb') {
+        await loadLabEnchantOrb(true);
+      } else {
+        await ensureLabOrbConfigLoaded();
+      }
+    } else if (typeof bsSync !== 'undefined') {
+      bsSync.notify('lab_orb', 'loaded', 'lab_orb');
+    }
+  }
+
+  async function saveLabEnchantOrb(opts = null) {
     const btn = $('btnLabOrbSave');
-    const payload = readLabOrbForm();
+    const payload = $('labOrbEnabled') && !opts?.fromBatch ? normalizeLabOrbConfig(readLabOrbForm()) : normalizeLabOrbConfig(labOrbDraft || labOrbConfig || LAB_ORB_DEFAULTS);
     if (btn) btn.disabled = true;
     let res;
     try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
       res = await apiRequest('/api/crafting/lab-orb/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify(payload),
       });
     } finally {
       if (btn) btn.disabled = false;
     }
-    if (!res.ok) return;
-    labOrbConfig = res.data?.config || payload;
+    if (!res.ok) return false;
+    const norm = normalizeLabOrbConfig(res.data?.config || payload);
+    labOrbConfig = norm;
+    labOrbSaved = { ...norm };
+    labOrbDraft = { ...norm };
     labOrbCatalog = res.data?.catalog || labOrbCatalog;
-    fillLabOrbForm(labOrbConfig);
+    labOrbLoaded = true;
+    fillLabOrbForm(labOrbDraft);
     renderLabOrbCatalogKpis();
-    if (typeof refreshStudioChanges === 'function') refreshStudioChanges();
-    toast(LOT().savedToast);
+    if (!opts?.skipBadgeRefresh && typeof refreshStudioChanges === 'function') refreshStudioChanges();
+    if (typeof bsSync !== 'undefined') bsSync.notify('lab_orb', 'saved', 'lab_orb');
+    if (!opts?.silentToast && typeof toast === 'function') toast(LOT().savedToast);
+    return true;
+  }
+
+  async function discardLabEnchantOrb() {
+    if (!labOrbSaved) return ensureLabOrbConfigLoaded();
+    labOrbDraft = { ...labOrbSaved };
+    fillLabOrbForm(labOrbDraft);
+    if (typeof bsSync !== 'undefined') bsSync.notify('lab_orb', 'discarded', 'lab_orb');
+    return true;
   }
 
   async function resetLabEnchantOrb() {
     if (!(await bsConfirm(LOT().resetConfirm))) return;
     const res = await apiRequest('/api/crafting/lab-orb/reset', { method: 'POST' });
     if (!res.ok) return;
-    labOrbConfig = res.data?.config || {};
+    const norm = normalizeLabOrbConfig(res.data?.config || {});
+    labOrbConfig = norm;
+    labOrbSaved = { ...norm };
+    labOrbDraft = { ...norm };
     labOrbCatalog = res.data?.catalog || labOrbCatalog;
-    fillLabOrbForm(labOrbConfig);
+    fillLabOrbForm(labOrbDraft);
     renderLabOrbCatalogKpis();
     if (typeof refreshStudioChanges === 'function') refreshStudioChanges();
+    if (typeof bsSync !== 'undefined') bsSync.notify('lab_orb', 'saved', 'lab_orb');
     toast(LOT().resetToast);
   }
 
@@ -464,11 +589,21 @@ var labOrbLoaded = false;
 
   function wireLabEnchantOrbEvents() {
     const bind = (id, ev, fn) => { const el = $(id); if (el) el[ev] = fn; };
-    bind('btnLabOrbSave', 'onclick', saveLabEnchantOrb);
+    bind('btnLabOrbSave', 'onclick', () => saveLabEnchantOrb());
     bind('btnLabOrbReset', 'onclick', resetLabEnchantOrb);
-    bind('labOrbEnabled', 'onchange', syncLabOrbDisabledState);
-    bind('labOrbDropBosses', 'onchange', syncLabOrbDisabledState);
-    bind('labOrbDropChests', 'onchange', syncLabOrbDisabledState);
+    const onFormEdit = () => {
+      syncLabOrbDisabledState();
+      syncLabOrbDraftFromDom();
+      if (typeof bsSync !== 'undefined') bsSync.notify('lab_orb', 'draft', 'lab_orb');
+    };
+    bind('labOrbEnabled', 'onchange', onFormEdit);
+    bind('labOrbDropBosses', 'onchange', onFormEdit);
+    bind('labOrbDropChests', 'onchange', onFormEdit);
+    const settingsBody = $('labOrbSettingsBody');
+    if (settingsBody) {
+      settingsBody.addEventListener('input', onFormEdit);
+      settingsBody.addEventListener('change', onFormEdit);
+    }
     bind('labOrbPoolSlot', 'onchange', () => loadLabOrbPool(true));
     bind('labOrbPoolTier', 'onchange', () => loadLabOrbPool(true));
     bind('labOrbPoolSearch', 'oninput', () => {
@@ -491,7 +626,26 @@ var labOrbLoaded = false;
   }
 
   window.LAB_ORB_I18N = LAB_ORB_I18N;
+  window.LAB_ORB_DEFAULTS = LAB_ORB_DEFAULTS;
   window.loadLabEnchantOrb = loadLabEnchantOrb;
+  window.resetLabOrbCache = resetLabOrbCache;
   window.applyLangLabEnchantOrb = applyLangLabEnchantOrb;
   window.wireLabEnchantOrbEvents = wireLabEnchantOrbEvents;
+
+  if (typeof bsSync !== 'undefined') {
+    bsSync.register('lab_orb', {
+      view: 'laborb',
+      baseline: false,
+      ensureLoaded: ensureLabOrbConfigLoaded,
+      isLoaded: () => !!labOrbLoaded && !!labOrbDraft,
+      getDraft: () => labOrbDraft,
+      getSaved: () => labOrbSaved,
+      applyExternal: () => { if (labOrbDraft) fillLabOrbForm(labOrbDraft); },
+      save: opts => saveLabEnchantOrb(opts),
+      discard: opts => discardLabEnchantOrb(opts),
+      dirtyCount: () => labOrbDirtyCount(),
+      isDirty: () => labOrbDirtyCount() > 0,
+      countActive: () => countLabOrbActive()
+    });
+  }
 })();

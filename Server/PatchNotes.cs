@@ -58,7 +58,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "crafting" => L("Крафт и пулы", "Crafting & Pools"),
             "leagues" => L("Лиговые механики", "League Mechanics"),
             "difficulty" => L("Сложность", "Difficulty"),
-            "campaign" => L("Кампания", "Campaign"),
+            "campaign" => L("QoL и кампания", "QoL & Campaign"),
             "challenges" => L("Ладдер и достижения", "Ladder & Achievements"),
             "access" => L("Доступ и сервер", "Access & Server"),
             _ => tab,
@@ -609,7 +609,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 string after = $"×{ac.MergeFactor} · {scopeTxt} · {L($"зона {ac.MinAreaLevel}+", $"area {ac.MinAreaLevel}+")}";
                 string lbl = L("Слияние мелкой валюты и свитков", "Merge Small Currency & Scrolls");
                 Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, acEntity));
-                AddAdmin("loot", "loot", "categories", "AntiClutter", $"{acEntity} · {lbl}", after, "new");
+                AddAdmin("campaign", "qol", "", "AntiClutter", $"{acEntity} · {lbl}", after, "new");
             }
             if (ac.DeleteFilterHidden)
             {
@@ -619,14 +619,14 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 string after = $"S{ac.FilterStrictness} · {weightsTxt} · {L($"зона {ac.DeleteMinAreaLevel}+", $"area {ac.DeleteMinAreaLevel}+")}";
                 string lbl = L("Удаление скрытого фильтром дропа", "Delete Filter-Hidden Drops");
                 Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, acEntity));
-                AddAdmin("loot", "loot", "categories", "AntiClutter", $"{acEntity} · {lbl}", after, "new");
+                AddAdmin("campaign", "qol", "", "AntiClutter", $"{acEntity} · {lbl}", after, "new");
             }
             if (ac.GroundItemViewCells > 0)
             {
                 string after = $"{ac.GroundItemViewCells} {L("кл.", "cells")}";
                 string lbl = L("Дальность видимости лута на земле", "Ground Item View Radius");
                 Sections[^1].Entries.Add(new(lbl, L("Ваниль", "Vanilla"), after, "changed", null, acEntity));
-                AddAdmin("loot", "loot", "categories", "AntiClutter", $"{acEntity} · {lbl}", after, "changed");
+                AddAdmin("campaign", "qol", "", "AntiClutter", $"{acEntity} · {lbl}", after, "changed");
             }
         }
         if (s.Loot.SmartIdentify is { Enabled: true } si)
@@ -641,7 +641,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             string after = $"{rarTxt} · +{si.MinUpgradePct}% · {L($"зона {si.MinAreaLevel}+", $"area {si.MinAreaLevel}+")} · {emptyTxt} · {uniqTxt}";
             string lbl = L("Автоопознавание улучшений", "Auto-identify upgrades");
             Sections[^1].Entries.Add(new(lbl, L("Выкл.", "Off"), after, "new", null, siEntity));
-            AddAdmin("loot", "loot", "categories", "SmartIdentify", $"{siEntity} · {lbl}", after, "new");
+            AddAdmin("campaign", "qol", "", "SmartIdentify", $"{siEntity} · {lbl}", after, "new");
         }
         Group("exciting", L("Необычный и умный лут", "Exciting and Smart Loot"), "✧");
         Compare(new ExcitingBalanceConfig(), s.Exciting);
@@ -883,7 +883,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     AddTreeNodeDiff("breach", id.ToString(), node.Name, breachSubId, breachSubTitle,
                         "breach", badge, node.VanillaStats, edit);
                 }
-                if (breach.RewardTuning is { Enabled: true } r)
+                if (breach.RewardTuning is { IsActive: true } r)
                 {
                     var fields = new List<string>();
                     if (r.RareMinAffixes > 0) fields.Add(L("Аффиксов от ", "Min affixes ") + r.RareMinAffixes);
@@ -953,7 +953,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             string loAfter = string.Join(" · ", parts);
             string loLbl = L("Зачарование экипировки сферой", "Equipment orb enchanting");
             Sections[^1].Entries.Add(new(loLbl, L("Выкл.", "Off"), loAfter, "new", null, loEntity));
-            AddAdmin("crafting", "crafting", "laborb", "labOrbEnabled", $"{loEntity} · {loLbl}", loAfter, "new");
+            AddAdmin("idols", "laborb", "", "labOrbEnabled", $"{loEntity} · {loLbl}", loAfter, "new");
         }
         Group("leagues", L("Лиговые механики", "League Mechanics"), "✵");
         var leaguesSection = Sections[^1];
@@ -1117,7 +1117,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         }
         Group("campaign", L("Кампания и развитие", "Campaign and Progression"), "⚑");
         Compare(new CampaignProgressionConfig(), s.Difficulty.Campaign);
-        Compare(new ParagonConfig(), s.Difficulty.Paragon, "Paragon");
+        Compare(new ParagonConfig(), s.Difficulty.Paragon, L("Парагон", "Paragon"));
         Compare(new SkipCampaignConfig(), s.SkipCampaign, L("Пропуск кампании", "Skip Campaign"));
         if (s.EffectiveConvenience.AnyActive)
         {
@@ -1135,84 +1135,101 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         Compare(new FastCampaignConfig(), s.FastCampaign);
         Group("cosmetics", L("MTX и питомцы", "MTX and Pets"), "✥");
         Compare(new CosmeticsPetsConfig(), s.Cosmetics);
-        Group("challenges", L("Испытания", "Challenges"), "★");
-        var challengeSection = Sections[^1];
-        Compare(new ChallengesConfig(), s.Challenges with { Challenges = [], Milestones = [] });
-        string FormatChallengeRewards(IReadOnlyList<ChallengeReward> rewards)
+        if (s.Challenges.Enabled)
         {
-            if (rewards is null || rewards.Count == 0) return L("Нет наград", "No rewards");
-            var parts = new List<string>(rewards.Count);
-            foreach (var r in rewards)
+            Group("challenges", L("Испытания", "Challenges"), "★");
+            var challengeSection = Sections[^1];
+            Compare(new ChallengesConfig(), s.Challenges with
             {
-                if (string.Equals(r.Type, "gold", StringComparison.OrdinalIgnoreCase))
+                ActiveRotation = LocalizeRotation(s.Challenges.ActiveRotation),
+                Challenges = [],
+                Milestones = [],
+            });
+            string FormatChallengeRewards(IReadOnlyList<ChallengeReward> rewards)
+            {
+                if (rewards is null || rewards.Count == 0) return L("Нет наград", "No rewards");
+                var parts = new List<string>(rewards.Count);
+                foreach (var r in rewards)
                 {
-                    parts.Add($"{Number(r.Amount)} {L("золота", "Gold")}");
-                    continue;
+                    if (string.Equals(r.Type, "gold", StringComparison.OrdinalIgnoreCase))
+                    {
+                        parts.Add($"{Number(r.Amount)} {L("золота", "Gold")}");
+                        continue;
+                    }
+                    string fallbackName = loot?.ItemById(r.Target)?.Name ?? Words(r.Target);
+                    string label;
+                    if (!string.IsNullOrWhiteSpace(r.Label))
+                    {
+                        string trimmed = r.Label.Trim();
+                        label = ru ? trimmed : SanitizeEnglishText(trimmed, fallbackName);
+                    }
+                    else
+                    {
+                        label = ru ? fallbackName : SanitizeEnglishText(fallbackName, "Reward");
+                    }
+                    parts.Add(r.Amount > 1 ? $"{Number(r.Amount)}× {label}" : label);
                 }
-                string label = !string.IsNullOrWhiteSpace(r.Label)
-                    ? r.Label.Trim()
-                    : (loot?.ItemById(r.Target)?.Name ?? Words(r.Target));
-                parts.Add(r.Amount > 1 ? $"{Number(r.Amount)}× {label}" : label);
+                return string.Join(", ", parts);
             }
-            return string.Join(", ", parts);
-        }
-        string FormatChallengeCondition(ChallengeDef ch)
-        {
-            string f = (ch.OptionalFilter ?? "").Trim();
-            string cond = ch.ConditionType.ToLowerInvariant() switch
+            string FormatChallengeCondition(ChallengeDef ch)
             {
-                "reach_level" => L($"Уровень {Number(ch.TargetValue)}", $"Level {Number(ch.TargetValue)}"),
-                "reach_paragon" => L($"Парагон {Number(ch.TargetValue)}", $"Paragon {Number(ch.TargetValue)}"),
-                "kill_monsters" => f.ToLowerInvariant() switch
+                string f = (ch.OptionalFilter ?? "").Trim();
+                string filterWords = ru ? Words(f) : SanitizeEnglishText(Words(f), "Target");
+                string cond = ch.ConditionType.ToLowerInvariant() switch
                 {
-                    "rare" => L($"Редкие монстры: {Number(ch.TargetValue)}", $"Rare monsters: {Number(ch.TargetValue)}"),
-                    "map_boss" => L($"Боссы карт: {Number(ch.TargetValue)}", $"Map bosses: {Number(ch.TargetValue)}"),
-                    "pinnacle" => L($"Пиннакл-боссы: {Number(ch.TargetValue)}", $"Pinnacle bosses: {Number(ch.TargetValue)}"),
-                    "uber" => L($"Убер-боссы: {Number(ch.TargetValue)}", $"Uber bosses: {Number(ch.TargetValue)}"),
-                    "league_boss" => L($"Боссы лиг: {Number(ch.TargetValue)}", $"League bosses: {Number(ch.TargetValue)}"),
-                    _ => L($"Монстры: {Number(ch.TargetValue)}", $"Monsters: {Number(ch.TargetValue)}"),
-                },
-                "kill_boss_id" => L($"Босс ({Words(f)}): {Number(ch.TargetValue)}", $"Boss ({Words(f)}): {Number(ch.TargetValue)}"),
-                "complete_maps" => int.TryParse(f, out int minT) && minT > 1
-                    ? L($"Карты T{minT}+: {Number(ch.TargetValue)}", $"Maps T{minT}+: {Number(ch.TargetValue)}")
-                    : L($"Карты Атласа: {Number(ch.TargetValue)}", $"Atlas maps: {Number(ch.TargetValue)}"),
-                "corrupt_items" => L($"Осквернение: {Number(ch.TargetValue)}", $"Corruptions: {Number(ch.TargetValue)}"),
-                "use_currency" => string.IsNullOrEmpty(f)
-                    ? L($"Валюта: {Number(ch.TargetValue)}", $"Currency used: {Number(ch.TargetValue)}")
-                    : L($"{Words(f)}: {Number(ch.TargetValue)}", $"{Words(f)}: {Number(ch.TargetValue)}"),
-                "drop_uniques" => L($"Уники: {Number(ch.TargetValue)}", $"Unique drops: {Number(ch.TargetValue)}"),
-                "delve_depth" => L($"Глубина Delve: {Number(ch.TargetValue)}", $"Delve depth: {Number(ch.TargetValue)}"),
-                "playtime_hours" => L($"Время в игре: {Number(ch.TargetValue)} ч", $"Playtime: {Number(ch.TargetValue)}h"),
-                "quest_flag" => L($"Задание ({Words(f)})", $"Quest ({Words(f)})"),
-                _ => L($"Цель: {Number(ch.TargetValue)}", $"Target: {Number(ch.TargetValue)}"),
-            };
-            return $"{cond} (+{ch.Points} {L("очк.", "pts")})";
-        }
-        foreach (var ch in s.Challenges.Challenges.OrderBy(c => c.SortOrder).ThenBy(c => c.Id, StringComparer.Ordinal))
-        {
-            string title = ru
-                ? (string.IsNullOrWhiteSpace(ch.TitleRu) ? ch.TitleEn : ch.TitleRu)
-                : EnglishLabel(ch.TitleEn, ch.Id);
-            if (string.IsNullOrWhiteSpace(title)) title = ch.Id;
-            string cond = FormatChallengeCondition(ch);
-            string rew = FormatChallengeRewards(ch.Rewards);
-            string after = $"{cond} · {rew}";
-            if (!string.Equals(ch.Status, "hidden", StringComparison.OrdinalIgnoreCase))
-                challengeSection.Entries.Add(new(title, "—", after, "new", null, L("Достижения", "Challenges")));
-            AddAdmin("challenges", "challenges", "builder", ch.Id, title, after, "new");
-        }
-        foreach (var ms in s.Challenges.Milestones)
-        {
-            string title = ru
-                ? (string.IsNullOrWhiteSpace(ms.TitleRu) ? ms.TitleEn : ms.TitleRu)
-                : EnglishLabel(ms.TitleEn, ms.Id);
-            if (string.IsNullOrWhiteSpace(title)) title = ms.Id;
-            string metric = string.Equals(ms.Metric, "points", StringComparison.OrdinalIgnoreCase)
-                ? L($"{Number(ms.Threshold)} очк.", $"{Number(ms.Threshold)} pts")
-                : L($"{Number(ms.Threshold)} дост.", $"{Number(ms.Threshold)} challenges");
-            string after = $"{metric} · {FormatChallengeRewards(ms.Rewards)}";
-            challengeSection.Entries.Add(new(title, "—", after, "new", null, L("Вехи достижений", "Challenge Milestones")));
-            AddAdmin("challenges", "challenges", "builder", ms.Id, title, after, "new");
+                    "reach_level" => L($"Уровень {Number(ch.TargetValue)}", $"Level {Number(ch.TargetValue)}"),
+                    "reach_paragon" => L($"Парагон {Number(ch.TargetValue)}", $"Paragon {Number(ch.TargetValue)}"),
+                    "kill_monsters" => f.ToLowerInvariant() switch
+                    {
+                        "rare" => L($"Редкие монстры: {Number(ch.TargetValue)}", $"Rare monsters: {Number(ch.TargetValue)}"),
+                        "map_boss" => L($"Боссы карт: {Number(ch.TargetValue)}", $"Map bosses: {Number(ch.TargetValue)}"),
+                        "pinnacle" => L($"Пиннакл-боссы: {Number(ch.TargetValue)}", $"Pinnacle bosses: {Number(ch.TargetValue)}"),
+                        "uber" => L($"Убер-боссы: {Number(ch.TargetValue)}", $"Uber bosses: {Number(ch.TargetValue)}"),
+                        "league_boss" => L($"Боссы лиг: {Number(ch.TargetValue)}", $"League bosses: {Number(ch.TargetValue)}"),
+                        _ => L($"Монстры: {Number(ch.TargetValue)}", $"Monsters: {Number(ch.TargetValue)}"),
+                    },
+                    "kill_boss_id" => L($"Босс ({filterWords}): {Number(ch.TargetValue)}", $"Boss ({filterWords}): {Number(ch.TargetValue)}"),
+                    "complete_maps" => int.TryParse(f, out int minT) && minT > 1
+                        ? L($"Карты T{minT}+: {Number(ch.TargetValue)}", $"Maps T{minT}+: {Number(ch.TargetValue)}")
+                        : L($"Карты Атласа: {Number(ch.TargetValue)}", $"Atlas maps: {Number(ch.TargetValue)}"),
+                    "corrupt_items" => L($"Осквернение: {Number(ch.TargetValue)}", $"Corruptions: {Number(ch.TargetValue)}"),
+                    "use_currency" => string.IsNullOrEmpty(f)
+                        ? L($"Валюта: {Number(ch.TargetValue)}", $"Currency used: {Number(ch.TargetValue)}")
+                        : $"{filterWords}: {Number(ch.TargetValue)}",
+                    "drop_uniques" => L($"Уники: {Number(ch.TargetValue)}", $"Unique drops: {Number(ch.TargetValue)}"),
+                    "delve_depth" => L($"Глубина Delve: {Number(ch.TargetValue)}", $"Delve depth: {Number(ch.TargetValue)}"),
+                    "playtime_hours" => L($"Время в игре: {Number(ch.TargetValue)} ч", $"Playtime: {Number(ch.TargetValue)}h"),
+                    "quest_flag" => L($"Задание ({filterWords})", $"Quest ({filterWords})"),
+                    _ => L($"Цель: {Number(ch.TargetValue)}", $"Target: {Number(ch.TargetValue)}"),
+                };
+                return $"{cond} (+{ch.Points} {L("очк.", "pts")})";
+            }
+            foreach (var ch in s.Challenges.Challenges.OrderBy(c => c.SortOrder).ThenBy(c => c.Id, StringComparer.Ordinal))
+            {
+                string title = ru
+                    ? (string.IsNullOrWhiteSpace(ch.TitleRu) ? ch.TitleEn : ch.TitleRu)
+                    : EnglishLabel(ch.TitleEn, EnglishLabel(ch.Id, "Challenge"));
+                if (string.IsNullOrWhiteSpace(title)) title = ru ? ch.Id : EnglishLabel(ch.Id, "Challenge");
+                string cond = FormatChallengeCondition(ch);
+                string rew = FormatChallengeRewards(ch.Rewards);
+                string after = $"{cond} · {rew}";
+                if (!string.Equals(ch.Status, "hidden", StringComparison.OrdinalIgnoreCase))
+                    challengeSection.Entries.Add(new(title, "—", after, "new", null, L("Достижения", "Challenges")));
+                AddAdmin("challenges", "challenges", "builder", ch.Id, title, after, "new");
+            }
+            foreach (var ms in s.Challenges.Milestones)
+            {
+                string title = ru
+                    ? (string.IsNullOrWhiteSpace(ms.TitleRu) ? ms.TitleEn : ms.TitleRu)
+                    : EnglishLabel(ms.TitleEn, EnglishLabel(ms.Id, "Milestone"));
+                if (string.IsNullOrWhiteSpace(title)) title = ru ? ms.Id : EnglishLabel(ms.Id, "Milestone");
+                string metric = string.Equals(ms.Metric, "points", StringComparison.OrdinalIgnoreCase)
+                    ? L($"{Number(ms.Threshold)} очк.", $"{Number(ms.Threshold)} pts")
+                    : L($"{Number(ms.Threshold)} дост.", $"{Number(ms.Threshold)} challenges");
+                string after = $"{metric} · {FormatChallengeRewards(ms.Rewards)}";
+                challengeSection.Entries.Add(new(title, "—", after, "new", null, L("Вехи достижений", "Challenge Milestones")));
+                AddAdmin("challenges", "challenges", "milestones", ms.Id, title, after, "new");
+            }
         }
         Group("players", L("Статистика и команды", "Statistics and Commands"), "Σ");
         var stock = new LadderConfig();
@@ -1400,7 +1417,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     string afterVal = "×" + Number(b.GetProperty("Amount").GetInt32());
                     current.Entries.Add(new(reward, "—", afterVal,
                         "new", IconCatalog.NormalizeArt(IconCatalog.ByBaseId(id)), Caption(field)));
-                    AddAdmin("campaign", "skipcampaign", "", id, reward, afterVal, "new");
+                    AddAdmin("campaign", "campaign", "skip", id, reward, afterVal, "new");
                     return;
                 }
                 foreach (var p in b.EnumerateObject().OrderBy(p => p.Name, StringComparer.Ordinal))
@@ -1421,7 +1438,7 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                     else if (current.Id == "loot" && key == "UniqueWeights")
                         nextOriginSub = "loot:items";
                     else if (current.Id == "loot" && key == "FullStackDrops")
-                        nextOriginSub = "loot:categories";
+                        nextOriginSub = "loot:fullstack";
                     var nextTarget = !string.IsNullOrEmpty(navTarget) ? navTarget : key;
                     if (current.Id == "affliction" && key.Contains("twwt", StringComparison.OrdinalIgnoreCase))
                         icon = IconCatalog.ForUnique(AfflictionEngine.TwwtName, AfflictionEngine.TwwtBase);
@@ -1567,10 +1584,12 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
 
             if (adminItems is not null && current.Id is not "gems" and not "uniques" and not "idols")
             {
-                string tKey = navTarget.Length > 0 ? navTarget : field;
+                string tKey = originSub == "loot:fullstack" ? "FullStackDrops"
+                    : current.Id == "fastcampaign" ? "FastCampaign"
+                    : (navTarget.Length > 0 ? navTarget : field);
                 string diffTxt = valBefore == "—" ? valAfter : $"{valBefore} → {valAfter}";
                 string titleTxt = entity.Length > 0 && cleanLabel.Length > 0 ? $"{entity} · {cleanLabel}" : (cleanLabel.Length > 0 ? cleanLabel : entityOut);
-                (string aTab, string aView, string aSub) = ResolveAdminLocation(current.Id, entity, label, field, tKey, s);
+                (string aTab, string aView, string aSub) = ResolveAdminLocation(current.Id, entity, label, field, tKey, originSub, s);
                 AddAdmin(aTab, aView, aSub, tKey, titleTxt, diffTxt, kind);
             }
             else if (adminItems is not null && current.Id == "idols" && !string.IsNullOrEmpty(navTarget) && !s.Idols.ModsById.ContainsKey(navTarget))
@@ -1597,19 +1616,22 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             }
         }
 
-        (string Tab, string View, string Subtab) ResolveAdminLocation(string sectionId, string entity, string label, string field, string key, BalanceSnapshot snap)
+        (string Tab, string View, string Subtab) ResolveAdminLocation(string sectionId, string entity, string label, string field, string key, string? originSub, BalanceSnapshot snap)
         {
             if (sectionId == "awakened") return ("gems", "awakened", "");
             if (sectionId == "affliction") return ("idols", "affliction", "");
             if (sectionId == "cadiro") return ("idols", "cadiro", "");
             if (sectionId == "loot")
             {
+                if (originSub == "loot:fullstack"
+                    || key is "FullStackDrops" or "DivCards" or "Fragments" or "MapFragments" or "Azurite" or "Overrides"
+                        or "ChancePct" or "Mode" or "FixedCount" or "MinCount" or "MaxCount"
+                    || label.Contains("Полн", StringComparison.OrdinalIgnoreCase) || label.Contains("Full Stack", StringComparison.OrdinalIgnoreCase)
+                    || entity.Contains("Полн", StringComparison.OrdinalIgnoreCase) || entity.Contains("Full Stack", StringComparison.OrdinalIgnoreCase))
+                    return ("campaign", "qol", "");
                 if (snap.Loot.ItemWeights.ContainsKey(key)) return ("loot", "loot", "items");
                 if (key is "Quantity" or "Rarity" or "Gold" or "Maps" or "Cards" or "Scarabs" or "Equipment" or "Currency" or "Gems" or "Flasks"
-                    or "FullStackDrops" or "DivCards" or "Fragments" or "MapFragments" or "Azurite" or "Overrides"
-                    or "ChancePct" or "Mode" or "FixedCount" or "MinCount" or "MaxCount"
-                    || label.Contains("Тир") || label.Contains("Tier") || label.Contains("Категор") || label.Contains("Categories") || label.Contains("Глобал") || label.Contains("Global")
-                    || label.Contains("Полн", StringComparison.OrdinalIgnoreCase) || label.Contains("Full Stack", StringComparison.OrdinalIgnoreCase))
+                    || label.Contains("Тир") || label.Contains("Tier") || label.Contains("Категор") || label.Contains("Categories") || label.Contains("Глобал") || label.Contains("Global"))
                     return ("loot", "loot", "categories");
                 return ("loot", "loot", "monsters");
             }
@@ -1646,8 +1668,17 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 return ("leagues", "leagues", sub);
             }
             if (sectionId == "difficulty") return ("difficulty", "difficulty", "base");
-            if (sectionId == "campaign") return entity.Contains("Пропуск") || entity.Contains("Skip Campaign") ? ("campaign", "skipcampaign", "") : ("campaign", "campaign", "");
-            if (sectionId == "fastcampaign") return ("campaign", "fastcampaign", "");
+            if (sectionId == "campaign")
+            {
+                if (entity.Contains("Удобств", StringComparison.OrdinalIgnoreCase) || entity.Contains("Convenience", StringComparison.OrdinalIgnoreCase))
+                    return ("campaign", "qol", "");
+                if (entity.Contains("Пропуск", StringComparison.OrdinalIgnoreCase) || entity.Contains("Skip Campaign", StringComparison.OrdinalIgnoreCase))
+                    return ("campaign", "campaign", "skip");
+                if (entity.Contains("Парагон", StringComparison.OrdinalIgnoreCase) || entity.Contains("Paragon", StringComparison.OrdinalIgnoreCase))
+                    return ("campaign", "campaign", "paragon");
+                return ("campaign", "campaign", "campaign");
+            }
+            if (sectionId == "fastcampaign") return ("campaign", "campaign", "campaign");
             if (sectionId == "challenges") return ("challenges", "challenges", "builder");
             if (sectionId == "players")
             {
@@ -1664,6 +1695,41 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
     static string Words(string key) => Regex.Replace(key.Split('/')[^1].Replace('_', ' '), "(?<=[a-z])(?=[A-Z])", " ").Trim();
     string Stat(string key) => StatTextCatalog.Label(key, ru);
 
+    static bool HasCyrillic(string? text) =>
+        !string.IsNullOrEmpty(text) && text.Any(c => c is >= (char)0x400 and <= (char)0x52f);
+
+    string LocalizeRotation(string? raw)
+    {
+        string text = (raw ?? "").Trim();
+        if (ru || text.Length == 0 || !HasCyrillic(text)) return text;
+        if (text.Equals("Постоянные", StringComparison.OrdinalIgnoreCase)) return "Permanent";
+        if (text.Equals("Боссы", StringComparison.OrdinalIgnoreCase)) return "Bosses";
+        var rotMatch = Regex.Match(text, @"^Ротация\s*(\d+)$", RegexOptions.IgnoreCase);
+        if (rotMatch.Success) return $"Rotation {rotMatch.Groups[1].Value}";
+        return SanitizeEnglishText(text, "Rotation 1");
+    }
+
+    static string SanitizeEnglishText(string? text, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return fallback;
+        string trimmed = text.Trim();
+        if (!HasCyrillic(trimmed)) return trimmed;
+        if (trimmed.Contains('/'))
+        {
+            foreach (string part in trimmed.Split('/'))
+            {
+                string clean = part.Trim();
+                if (clean.Length > 0 && !HasCyrillic(clean))
+                    return clean;
+            }
+        }
+        var rotMatch = Regex.Match(trimmed, @"^Ротация\s*(\d+)$", RegexOptions.IgnoreCase);
+        if (rotMatch.Success) return $"Rotation {rotMatch.Groups[1].Value}";
+        if (trimmed.Equals("Постоянные", StringComparison.OrdinalIgnoreCase)) return "Permanent";
+        if (trimmed.Equals("Боссы", StringComparison.OrdinalIgnoreCase)) return "Bosses";
+        return EnglishLabel(trimmed, fallback);
+    }
+
     string Show(JsonElement v) => v.ValueKind switch
     {
         JsonValueKind.Undefined => "—",
@@ -1671,6 +1737,9 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         JsonValueKind.True => L("Вкл.", "On"),
         JsonValueKind.False => L("Выкл.", "Off"),
         JsonValueKind.Object => L("Задано", "Configured"),
+        JsonValueKind.String => v.GetString() is { Length: > 0 } s
+            ? (ru ? s : (HasCyrillic(s) ? SanitizeEnglishText(s, "Configured") : s))
+            : "—",
         _ => v.ToString() is { Length: > 0 } text ? text : "—"
     };
 

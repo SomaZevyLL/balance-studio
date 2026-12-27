@@ -1,17 +1,23 @@
-// ===== TAB 11: LEAGUE MECHANICS =====
+// ===== TAB 11: UNIFIED LEAGUE MECHANICS HUB =====
 let leaguesLoaded = false;
-let leaguesData = null; // { config, groups, params, activeCount, activeGroupsCount }
-let leaguesDraft = null; // editable copy of config: { enabled, applyToNonAtlasMaps, values: {}, customMapStats: [] }
-let leaguesActiveSub = 'maps_core';
+let leaguesData = null; // { config, groups, params, activeCount, activeGroupsCount, wombgiftCatalog }
+let leaguesSaved = null; // normalized last saved snapshot
+let leaguesDraft = null; // editable copy of config: { enabled, applyToNonAtlasMaps, values: {}, customMapStats: [], wombgifts }
+let leaguesActiveSub = 'all'; // 'all' | 'maps_core' | 'leagues' | 'endgame' | 'changed' | 'custom'
+let leaguesActiveCard = null; // groupId when focused card (Mode B) is open, or null for overview (Mode A)
+let leaguesActiveInner = null; // active inner tab id inside Mode B
+let leaguesPendingFocus = null; // optional selector to scroll/highlight after render
 let leaguesFilterText = '';
-let leaguesOnlyChanged = false;
+let leaguesRenderSeq = 0;
+let leaguesSyncWired = false;
+let leaguesDetailStale = false;
 const leaguesStatSearchRequests = latestRequest();
 let leaguesStatSearchResults = [];
 
 const LEAGUES_I18N = {
   ru: {
     pageTitle: 'Лиговые механики',
-    pageSub: 'Свойства карт действуют на обычных картах Атласа (исключая уникальные карты, босс-арены и отдельные сублокации). +N требует подтверждённой встречи. Серверные настройки действуют глобально.',
+    pageSub: 'Единый хаб лиг: откройте нужную карточку для настройки встреч на картах, погружений, крафта, деревьев и сложности монстров.',
     btnSave: 'Сохранить настройки',
     btnReset: 'Вернуть исходные настройки',
     server: 'Сервер',
@@ -28,19 +34,19 @@ const LEAGUES_I18N = {
     qCoop: 'Совместная игра ×1,5',
     qAbundance: 'Обилие механик на картах',
     qClearAll: 'Обнулить все поля',
-    subMapsCore: 'Карты и базовые встречи',
-    subLeagues: 'Лиги на картах',
-    subEndgame: 'Delve и Settlers',
+    subAll: 'Все',
+    subMapsCore: 'Базовые',
+    subLeagues: 'Лиги',
+    subEndgame: 'Эндгейм',
+    subChanged: 'Изменённые',
     subCustom: 'Свойства карт',
-    filterPh: 'Поиск по лиге, параметру или ключу',
-    onlyChanged: 'Только изменённые',
+    filterPh: 'Поиск по лиге, скрытому параметру, сере, бутылкам, дереву…',
+    hubStats: (shown, total) => `${shown} / ${total}`,
     activeBadge: n => `Правок: ${n}`,
     vanillaBadge: 'Базовые',
     defaultLbl: 'База',
     vanillaBase: 'По умолч.',
     resetParam: 'Сбросить',
-    endgameNoteTitle: 'Какие правила можно менять',
-    endgameNoteBody: 'Здесь доступны настройки карт и сервера для Delve и Settlers. Фиксированные таймеры и правила Sanctum в эту группу не входят.',
     customTitle: 'Дополнительные свойства карт',
     customSub: 'Найдите свойство, укажите значение и добавьте его в список. Эффект зависит от механик конкретной карты. Ноль исключает свойство при сохранении.',
     customSearchPh: 'Имя или ID свойства, например harvest или 16357',
@@ -72,7 +78,7 @@ const LEAGUES_I18N = {
   },
   en: {
     pageTitle: 'League Mechanics',
-    pageSub: 'Map modifiers apply to regular Atlas maps (excluding unique maps, boss arenas, and separate subareas). +N requires a confirmed encounter. Server settings apply globally.',
+    pageSub: 'Unified league hub: open any league card to configure map encounters, dives, crafting, trees, and monster difficulty.',
     btnSave: 'Save Settings',
     btnReset: 'Restore defaults',
     server: 'Server',
@@ -89,19 +95,19 @@ const LEAGUES_I18N = {
     qCoop: 'Co-op ×1.5',
     qAbundance: 'Abundant Map Mechanics',
     qClearAll: 'Clear All Fields',
-    subMapsCore: 'Maps & Core',
-    subLeagues: 'Map Leagues',
-    subEndgame: 'Delve & Settlers',
+    subAll: 'All',
+    subMapsCore: 'Core',
+    subLeagues: 'Leagues',
+    subEndgame: 'Endgame',
+    subChanged: 'Modified',
     subCustom: 'Custom Map Stats',
-    filterPh: 'Search by league, parameter or key',
-    onlyChanged: 'Modified only',
+    filterPh: 'Search leagues, hidden params, sulphur, bottles, tree…',
+    hubStats: (shown, total) => `${shown} / ${total}`,
     activeBadge: n => `Edits: ${n}`,
     vanillaBadge: 'Default',
     defaultLbl: 'Base',
     vanillaBase: 'Default',
     resetParam: 'Reset',
-    endgameNoteTitle: 'Supported settings',
-    endgameNoteBody: 'These map and server settings affect Delve and Settlers. Fixed phase timers and Sanctum rules are outside this group.',
     customTitle: 'Additional map stats',
     customSub: 'Choose a stat and add its value to the list. Effects depend on the mechanics present in each map. Saving a zero value removes that stat.',
     customSearchPh: 'Stat name or ID, e.g. harvest or 16357',
@@ -134,6 +140,7 @@ const LEAGUES_I18N = {
 };
 
 function LT() { return LEAGUES_I18N[lang] || LEAGUES_I18N.ru; }
+function LHT() { return (typeof LEAGUES_HUB_I18N !== 'undefined' && LEAGUES_HUB_I18N[lang]) || (typeof LEAGUES_HUB_I18N !== 'undefined' ? LEAGUES_HUB_I18N.ru : {}); }
 
 const lgSvg = body => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 const LG_GROUP_SVG = {
@@ -146,7 +153,7 @@ const LG_GROUP_SVG = {
   atlas_endgame: lgSvg('<polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/>'),
   harvest: lgSvg('<path d="M12 20V10"/><path d="M12 14c-4 0-6-3-6-6 3 0 6 2 6 6z"/><path d="M12 11c4 0 6-3 6-6-3 0-6 2-6 6z"/>'),
   breach: lgSvg('<path d="M12 3v4M12 17v4M4.5 7.5l3.5 2M16 14.5l3.5 2M19.5 7.5l-3.5 2M8 14.5l-3.5 2"/><circle cx="12" cy="12" r="4"/>'),
-  expedition: lgSvg('<circle cx="12" cy="13" r="6"/><path d="M12 7V4M12 4l2.5-1.5M7 10l-2-2M17 10l2-2"/>'),
+  expedition: lgSvg('<circle cx="12" cy="13" r="6"/><path d="M12 7V4M12 4l2.5-1.5M7 10l-2-2M17 10l-2-2"/>'),
   legion: lgSvg('<path d="M12 3l2.5 5H19l-3.5 3.5L17 17l-5-3-5 3 1.5-5.5L5 8h4.5z"/>'),
   blight: lgSvg('<path d="M12 4v16M7 9c0-2.5 2.2-4.5 5-4.5s5 2 5 4.5M6 15h12M8 19h8"/>'),
   abyss: lgSvg('<path d="M3 10l5 3-3 5 7-2 5 4 2-6 2-3-5-1-3-6-4 5z"/>'),
@@ -166,9 +173,22 @@ const LG_GROUP_SVG = {
   mercenary: lgSvg('<path d="M12 3l6 4.5v5c0 4.5-2.6 7.5-6 8.5-3.4-1-6-4-6-8.5v-5z"/><path d="M9 12l2 2 4-4"/>'),
   allflame_embers: lgSvg('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 3.5v3M17 5h3"/>'),
   delve: lgSvg('<path d="M4 19l4-10 4 5 4-8 4 13z"/><circle cx="12" cy="6" r="1.5"/>'),
-  settlers: lgSvg('<path d="M3 18h18M5 18v-6l4-3 4 3v6M13 18v-8l3-2 3 2v8"/>')
+  settlers: lgSvg('<path d="M3 18h18M5 18v-6l4-3 4 3v6M13 18v-8l3-2 3 2v8"/>'),
+  synthesis: lgSvg('<polygon points="12 2 20 7 20 17 12 22 4 17 4 7"/><circle cx="12" cy="12" r="3"/><path d="M12 2v7M20 7l-5.4 3.2M4 7l5.4 3.2"/>'),
+  labyrinth: lgSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h12v6H9v-3h3M15 3v3M9 21v-3"/>'),
+  cadiro: lgSvg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/>'),
+  valdo: lgSvg('<rect x="4" y="6" width="16" height="13" rx="2"/><path d="M4 11h16M12 6v13M8.5 6C8.5 4.3 10 3.5 12 6c2-2.5 3.5-1.7 3.5 0"/>'),
+  sanctum: lgSvg('<path d="M12 3l7 5v11H5V8l7-5z"/><path d="M9 19v-6a3 3 0 0 1 6 0v6"/>')
 };
 function leagueGroupIcon(id) { return LG_GROUP_SVG[id] || LG_GROUP_SVG.global_maps; }
+function getAllHubGroups() {
+  const base = leaguesData?.groups || [];
+  const virtual = typeof leaguesHubMirrors !== 'undefined' && typeof leaguesHubMirrors.getVirtualGroups === 'function'
+    ? leaguesHubMirrors.getVirtualGroups()
+    : [];
+  const seen = new Set(base.map(g => g.id));
+  return [...base, ...virtual.filter(g => !seen.has(g.id))];
+}
 
 const DEFAULT_WOMBGIFT_CATALOG = [
   { key: 'EquipmentFruit', baseItemId: 'Metadata/Items/Chayula/EquipmentFruit', nameRu: 'Provisioning Wombgift', nameEn: 'Provisioning Wombgift', vanillaWeight: 44, dropLevel: 1 },
@@ -176,6 +196,31 @@ const DEFAULT_WOMBGIFT_CATALOG = [
   { key: 'UniqueItemFruit', baseItemId: 'Metadata/Items/Chayula/UniqueItemFruit', nameRu: 'Ancient Wombgift', nameEn: 'Ancient Wombgift', vanillaWeight: 19, dropLevel: 21 },
   { key: 'MiscFruit', baseItemId: 'Metadata/Items/Chayula/MiscFruit', nameRu: 'Mysterious Wombgift', nameEn: 'Mysterious Wombgift', vanillaWeight: 13, dropLevel: 68 }
 ];
+
+const DW_CHART_KEYS = new Set(['dw_chart_magic', 'dw_chart_rare', 'dw_chart_unidentified']);
+const DW_SULPHUR_VEINS = [
+  { key: 'dw_sulphur_share_small', yield: 50, base: 40 },
+  { key: 'dw_sulphur_share_base', yield: 100, base: 35 },
+  { key: 'dw_sulphur_share_large', yield: 150, base: 20 },
+  { key: 'dw_sulphur_share_huge', yield: 200, base: 5 }
+];
+const DW_SEABED_WEIGHT_KEYS = new Set([
+  'dw_w_gold_pile', 'dw_w_treasure_clam', 'dw_w_bottle', 'dw_w_pirates_locker',
+  'dw_w_drowned_offering', 'dw_w_golden_lantern', 'dw_w_soothing_coral', 'dw_w_allflame_kindling'
+]);
+const DW_SULPHUR_SHARE_KEYS = new Set(DW_SULPHUR_VEINS.map(v => v.key));
+const DW_SUNKEN_ANCHOR_WEIGHT = 50;
+
+function getLeagueParamInnerTab(param) {
+  if (!param) return 'map';
+  if (param.groupId === 'deepwater') {
+    if (DW_CHART_KEYS.has(param.key) || param.subgroup === 'dw_dive') return 'dive';
+    if (param.subgroup === 'dw_seabed' || param.subgroup === 'dw_bottles') return 'seabed';
+    return 'surface';
+  }
+  if (param.groupId === 'breach' && param.key === 'breach_wombgift') return 'wombgifts';
+  return 'map';
+}
 
 function getWombgiftCatalog() {
   return (leaguesData && Array.isArray(leaguesData.wombgiftCatalog) && leaguesData.wombgiftCatalog.length)
@@ -237,6 +282,7 @@ function setWombgiftRule(desc, weight, mult) {
     leaguesDraft.wombgifts.types[desc.key] = { weight: w, multiplier: m };
   }
   updateLeaguesSummaryBadges();
+  notifyLeaguesDraft();
 }
 
 function countWombgiftChanges() {
@@ -254,6 +300,7 @@ function resetWombgiftsDraft() {
   if (!leaguesDraft) return;
   leaguesDraft.wombgifts = { ignoreDropLevel: false, types: {} };
   updateLeaguesSummaryBadges();
+  notifyLeaguesDraft();
 }
 
 function getLeagueDraftValue(param) {
@@ -279,6 +326,7 @@ function setLeagueDraftValue(param, val) {
     leaguesDraft.values[param.key] = clamped;
   }
   updateLeaguesSummaryBadges();
+  notifyLeaguesDraft();
 }
 
 function countLeaguesDraftChanges() {
@@ -290,6 +338,66 @@ function countLeaguesDraftChanges() {
   n += (leaguesDraft.customMapStats || []).filter(x => x.statId && x.value !== 0).length;
   n += countWombgiftChanges();
   return n;
+}
+
+function leaguesDirtyCount() {
+  if (!leaguesLoaded || !leaguesSaved || !leaguesDraft) return 0;
+  return typeof bsSync !== 'undefined'
+    ? bsSync.countDiffs(leaguesSaved, leaguesDraft)
+    : (JSON.stringify(leaguesSaved) === JSON.stringify(leaguesDraft) ? 0 : 1);
+}
+
+function notifyLeaguesDraft() {
+  if (typeof bsSync !== 'undefined') bsSync.notify('leagues', 'draft', 'leagues');
+}
+
+function countLeaguesActiveByGroup(groupId) {
+  if (!leaguesData || !leaguesDraft) return 0;
+  if (!groupId) return countLeaguesDraftChanges();
+  let n = leaguesData.params.filter(p => p.groupId === groupId && isLeagueParamChanged(p)).length;
+  if (groupId === 'breach') n += countWombgiftChanges();
+  return n;
+}
+
+function countGroupAggregatedEdits(groupId) {
+  if (typeof leaguesHubMirrors !== 'undefined') {
+    return leaguesHubMirrors.countCardActiveEdits(groupId);
+  }
+  return countLeaguesActiveByGroup(groupId);
+}
+
+function refreshLeagueHubBadges() {
+  updateLeaguesSummaryBadges();
+  if (!leaguesLoaded) return;
+  if (leaguesActiveCard) {
+    const detailBadge = $('lgDetailHost')?.querySelector('[data-lg-detail-badge]');
+    const cnt = countGroupAggregatedEdits(leaguesActiveCard);
+    if (detailBadge) {
+      detailBadge.textContent = cnt > 0 ? LT().activeBadge(cnt) : LT().vanillaBadge;
+      detailBadge.className = 'badge' + (cnt > 0 ? ' ok' : '');
+    }
+    const spec = typeof leaguesHubMirrors !== 'undefined' ? leaguesHubMirrors.getCardSpec(leaguesActiveCard) : null;
+    if (spec) {
+      $('lgDetailHost')?.querySelectorAll('[data-lg-inner]').forEach(btn => {
+        const tab = spec.innerTabs.find(t => t.id === btn.dataset.lgInner);
+        if (!tab) return;
+        const c = countDetailTabEdits(leaguesActiveCard, tab);
+        let pill = btn.querySelector('.lg-inner-cnt');
+        if (c > 0) {
+          if (!pill) {
+            pill = document.createElement('span');
+            pill.className = 'lg-inner-cnt';
+            btn.appendChild(pill);
+          }
+          pill.textContent = String(c);
+        } else if (pill) {
+          pill.remove();
+        }
+      });
+    }
+  } else if (leaguesActiveSub !== 'custom') {
+    renderLeagueHubGrid();
+  }
 }
 
 function updateLeaguesSummaryBadges() {
@@ -305,313 +413,622 @@ function updateLeaguesSummaryBadges() {
     hint.textContent = leaguesDraft?.enabled ? lt.masterOnHint : lt.masterOffHint;
     hint.classList.toggle('is-on', !!leaguesDraft?.enabled);
   }
-  if (typeof renderStudioChangeBadges === 'function') renderStudioChangeBadges();
+  if (typeof renderStudioChangeBadges === 'function' && !(typeof bsSync !== 'undefined' && bsSync.isBatching())) {
+    renderStudioChangeBadges();
+  }
 }
 
 async function loadLeagues() {
   const res = await apiRequest('/api/leagues/state', { cache: 'no-store' });
-  if (!res.ok) return;
+  if (!res.ok) return false;
   leaguesData = res.data;
+  leaguesSaved = cloneLeaguesConfig(leaguesData.config);
   leaguesDraft = cloneLeaguesConfig(leaguesData.config);
-  studioNav.baseline('leagues');
+  if (typeof studioNav !== 'undefined') studioNav.baseline('leagues');
   leaguesLoaded = true;
+  if (leaguesActiveCard && !getAllHubGroups().some(g => g.id === leaguesActiveCard)) {
+    leaguesActiveCard = null;
+    leaguesActiveInner = null;
+  }
   renderLeaguesAll();
   if (leaguesActiveSub === 'custom' && leaguesStatSearchResults.length === 0) {
     searchLeagueMapStats($('lgCustomSearch')?.value || '');
   }
+  if (typeof bsSync !== 'undefined') bsSync.notify('leagues', 'loaded', 'leagues');
+  return true;
+}
+
+async function discardLeagues() {
+  if (!leaguesData && !leaguesSaved) return false;
+  leaguesDraft = cloneLeaguesConfig(leaguesSaved || leaguesData.config);
+  renderLeaguesAll();
+  if (typeof studioNav !== 'undefined') studioNav.baseline('leagues');
+  if (typeof bsSync !== 'undefined') bsSync.notify('leagues', 'discarded', 'leagues');
+  return true;
+}
+
+function syncLeaguesModeVisibility() {
+  const isCustom = leaguesActiveSub === 'custom' && !leaguesActiveCard;
+  const isDetail = !!leaguesActiveCard;
+  $('lgHubOverview')?.classList.toggle('hidden', isCustom || isDetail);
+  $('lgHubDetail')?.classList.toggle('hidden', !isDetail);
+  $('lgSubCustom')?.classList.toggle('hidden', !isCustom);
+  $('lgFilterBar')?.classList.toggle('hidden', isCustom || isDetail);
+  document.querySelectorAll('#lgSubtabs .subtab').forEach(b => {
+    b.classList.toggle('active', !isDetail && b.dataset.lgsub === leaguesActiveSub);
+  });
+}
+
+function persistLeaguesNavState(opts = {}) {
+  if (opts.persist === false || typeof bsStorage === 'undefined') return;
+  bsStorage.setSubtab('bs_admin_subtabs', 'leagues', leaguesActiveSub);
+  bsStorage.setSubtab('bs_admin_subtabs', 'leagues_card', leaguesActiveCard || '');
+  bsStorage.setSubtab('bs_admin_subtabs', 'leagues_inner', leaguesActiveCard ? (leaguesActiveInner || '') : '');
 }
 
 function switchLeaguesSub(sub, opts = {}) {
-  const valid = document.querySelector(`#lgSubtabs [data-lgsub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'maps_core';
+  const allowed = ['all', 'maps_core', 'leagues', 'endgame', 'changed', 'custom'];
+  const valid = allowed.includes(sub) ? sub : 'all';
   leaguesActiveSub = valid;
-  if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'leagues', valid);
-  document.querySelectorAll('#lgSubtabs .subtab').forEach(b => b.classList.toggle('active', b.dataset.lgsub === valid));
-  $('lgSubMapsCore').classList.toggle('hidden', valid !== 'maps_core');
-  $('lgSubLeagues').classList.toggle('hidden', valid !== 'leagues');
-  $('lgSubEndgame').classList.toggle('hidden', valid !== 'endgame');
-  $('lgSubCustom').classList.toggle('hidden', valid !== 'custom');
-  $('lgFilterBar')?.classList.toggle('hidden', valid === 'custom');
-  if (valid === 'custom' && leaguesLoaded && !opts.skipLoad && leaguesStatSearchResults.length === 0) {
-    searchLeagueMapStats($('lgCustomSearch')?.value || '');
+  leaguesActiveCard = null;
+  leaguesActiveInner = null;
+  leaguesPendingFocus = null;
+  syncLeaguesModeVisibility();
+  persistLeaguesNavState(opts);
+  if (leaguesLoaded) {
+    if (valid === 'custom') {
+      if (!opts.skipLoad && leaguesStatSearchResults.length === 0) {
+        searchLeagueMapStats($('lgCustomSearch')?.value || '');
+      }
+    } else {
+      renderLeagueHubGrid();
+    }
   }
+}
+
+function getOpenLeagueCard() {
+  return leaguesActiveCard ? { cardId: leaguesActiveCard, innerTab: leaguesActiveInner || '' } : null;
+}
+
+function resolveValidInnerTab(cardId, requestedInner) {
+  const spec = typeof leaguesHubMirrors !== 'undefined' ? leaguesHubMirrors.getCardSpec(cardId) : { innerTabs: [{ id: 'map' }] };
+  if (requestedInner && spec.innerTabs.some(t => t.id === requestedInner)) return requestedInner;
+  return spec.innerTabs[0]?.id || 'map';
+}
+
+function openLeagueCard(cardId, innerTab = '', focusSelector = '', opts = {}) {
+  if (!cardId) return;
+  leaguesActiveCard = cardId;
+  leaguesActiveInner = resolveValidInnerTab(cardId, innerTab);
+  leaguesPendingFocus = focusSelector || null;
+  syncLeaguesModeVisibility();
+  persistLeaguesNavState(opts);
+  if (leaguesLoaded) {
+    renderLeagueDetailView();
+  }
+}
+
+function isLeaguesPanelVisible() {
+  const p = $('panelLeagues');
+  return !!(p && !p.classList.contains('hidden'));
+}
+
+function onLeaguesTabShown() {
+  if (!leaguesLoaded) return;
+  if (leaguesActiveCard) {
+    if (leaguesDetailStale) {
+      leaguesDetailStale = false;
+      renderLeagueDetailView();
+    } else if (leaguesActiveCard === 'breach' && leaguesActiveInner === 'breach_tree' && typeof leaguesHubMirrors !== 'undefined') {
+      const detailHost = $('lgDetailHost');
+      leaguesHubMirrors.syncBreachTreeMirrorInPlace(detailHost, 'sync');
+      leaguesHubMirrors.ensureEmbeddedBreachTreeMounted(detailHost);
+      refreshLeagueHubBadges();
+    } else {
+      refreshLeagueHubBadges();
+    }
+  } else if (leaguesDetailStale) {
+    leaguesDetailStale = false;
+    if (leaguesActiveSub !== 'custom') renderLeagueHubGrid();
+  }
+}
+
+function closeLeagueCard(opts = {}) {
+  if (typeof leaguesHubMirrors !== 'undefined') leaguesHubMirrors.unmountEmbeddedBreachTree();
+  leaguesActiveCard = null;
+  leaguesActiveInner = null;
+  leaguesPendingFocus = null;
+  if (leaguesActiveSub === 'custom') leaguesActiveSub = 'all';
+  syncLeaguesModeVisibility();
+  persistLeaguesNavState(opts);
+  if (leaguesLoaded) renderLeagueHubGrid();
+}
+
+function restoreLeaguesRoute(primary, secondary, opts = {}) {
+  const categories = ['all', 'maps_core', 'leagues', 'endgame', 'changed', 'custom'];
+  if (primary && !categories.includes(primary)) {
+    openLeagueCard(primary, secondary || '', '', { persist: false, ...opts });
+    return;
+  }
+  switchLeaguesSub(primary || 'all', { persist: false, fromUser: false, ...opts });
 }
 
 function renderLeaguesAll() {
   applyLangLeagues();
   if (!leaguesData || !leaguesDraft) return;
-  $('lgEnabled').checked = !!leaguesDraft.enabled;
-  $('lgNonAtlas').checked = !!leaguesDraft.applyToNonAtlasMaps;
+  if ($('lgEnabled')) $('lgEnabled').checked = !!leaguesDraft.enabled;
+  if ($('lgNonAtlas')) $('lgNonAtlas').checked = !!leaguesDraft.applyToNonAtlasMaps;
   renderLeaguesCustomList();
+  syncLeaguesModeVisibility();
 }
 
-function renderLeaguesSubtabCards(subtab, containerId, applyFilter) {
-  const host = $(containerId);
+// ---- Mode A: Unified Card Grid + Deep Hidden-Parameter Search ----
+function findGroupSearchMatches(grp, q) {
+  const hits = [];
+  const seen = new Set();
+  const pushHit = (label, innerTab, focusSelector) => {
+    const k = `${innerTab}|${label}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    hits.push({ label, innerTab, focusSelector });
+  };
+  const allParams = leaguesData.params.filter(p => p.groupId === grp.id);
+  for (const p of allParams) {
+    const hay = `${p.nameRu} ${p.nameEn} ${p.key} ${p.statName || ''} ${p.settingKey || ''} ${p.statId || ''} ${p.hintRu || ''} ${p.hintEn || ''}`.toLowerCase();
+    if (hay.includes(q)) {
+      const label = lang === 'en' ? p.nameEn : p.nameRu;
+      pushHit(label, getLeagueParamInnerTab(p), `[data-lgkey="${CSS.escape(p.key)}"]`);
+    }
+  }
+  if (grp.id === 'breach') {
+    const wombHit = q.includes('womb') || q.includes('утроб') || q.includes('дар')
+      || getWombgiftCatalog().some(w => `${w.nameRu} ${w.nameEn} ${w.key}`.toLowerCase().includes(q));
+    if (wombHit) pushHit(LT().wombTitle, 'wombgifts', '#lgWombBox');
+  }
+  if (grp.id === 'deepwater') {
+    if (q.includes('sunken') || q.includes('затонув')) pushHit('Sunken Loot (50)', 'seabed', '[data-dw-anchor="sunken_loot"]');
+  }
+  if (typeof leaguesHubMirrors !== 'undefined') {
+    for (const h of leaguesHubMirrors.searchMirrorEntries(grp.id, q)) {
+      pushHit(h.label, h.innerTab, h.focusSelector);
+    }
+  }
+  return hits;
+}
+
+function renderLeagueHubGrid() {
+  const host = $('lgHubGrid');
   if (!host || !leaguesData || !leaguesDraft) return;
   const lt = LT();
-  const q = applyFilter ? leaguesFilterText.trim().toLowerCase() : '';
-  const onlyCh = applyFilter && leaguesOnlyChanged;
+  const ht = LHT();
+  const q = leaguesFilterText.trim().toLowerCase();
+  const onlyCh = leaguesActiveSub === 'changed';
+  const allGroups = getAllHubGroups();
+  const totalGroups = allGroups.length;
+  const tiles = [];
 
-  const groups = leaguesData.groups.filter(g => g.subtab === subtab);
-  const cardsHtml = [];
+  for (const grp of allGroups) {
+    if (['maps_core', 'leagues', 'endgame'].includes(leaguesActiveSub) && grp.subtab !== leaguesActiveSub) continue;
+    const aggCount = countGroupAggregatedEdits(grp.id);
+    const hasDraft = typeof leaguesHubMirrors !== 'undefined' && leaguesHubMirrors.hasCardDraft(grp.id);
+    if (onlyCh && aggCount === 0 && !hasDraft) continue;
 
-  for (const grp of groups) {
     const grpName = lang === 'en' ? grp.nameEn : grp.nameRu;
     const grpDesc = lang === 'en' ? grp.descEn : grp.descRu;
-    const allParams = leaguesData.params.filter(p => p.groupId === grp.id);
-    const wombChanges = grp.id === 'breach' ? countWombgiftChanges() : 0;
-    const changedCount = allParams.filter(isLeagueParamChanged).length + wombChanges;
-
-    if (onlyCh && changedCount === 0) continue;
-
-    let visibleParams = onlyCh ? allParams.filter(isLeagueParamChanged) : allParams;
-    let showWombBox = grp.id === 'breach' && (!onlyCh || wombChanges > 0);
+    let hits = [];
     if (q) {
-      const grpMatch = grpName.toLowerCase().includes(q)
-        || grp.nameRu.toLowerCase().includes(q)
-        || grp.nameEn.toLowerCase().includes(q)
-        || grp.id.toLowerCase().includes(q);
-      const wombMatch = grp.id === 'breach' && (
-        q.includes('womb') || q.includes('утроб') || q.includes('дар')
-        || getWombgiftCatalog().some(w =>
-          w.nameRu.toLowerCase().includes(q)
-          || w.nameEn.toLowerCase().includes(q)
-          || w.key.toLowerCase().includes(q))
-      );
-      if (!grpMatch) {
-        visibleParams = visibleParams.filter(p =>
-          p.nameRu.toLowerCase().includes(q)
-          || p.nameEn.toLowerCase().includes(q)
-          || p.key.toLowerCase().includes(q)
-          || (p.statName || '').toLowerCase().includes(q)
-          || (p.settingKey || '').toLowerCase().includes(q)
-          || String(p.statId || '').includes(q)
-          || (wombMatch && p.key === 'breach_wombgift')
-        );
-        showWombBox = wombMatch && (!onlyCh || wombChanges > 0);
-        if (visibleParams.length === 0 && !showWombBox) continue;
-      }
+      const grpMatch = `${grpName} ${grp.nameRu} ${grp.nameEn} ${grp.descRu} ${grp.descEn} ${grp.id}`.toLowerCase().includes(q);
+      hits = findGroupSearchMatches(grp, q);
+      if (!grpMatch && hits.length === 0) continue;
     }
 
-    const renderWombSubBlock = () => {
-      const catalog = getWombgiftCatalog();
-      const totalWeight = catalog.reduce((acc, w) => acc + Math.max(0, getWombgiftWeight(w)), 0);
-      const ignoreLvl = !!leaguesDraft.wombgifts?.ignoreDropLevel;
-      const anyWombChanged = countWombgiftChanges() > 0;
-      const rows = catalog.map(w => {
-        const wVal = getWombgiftWeight(w);
-        const mVal = getWombgiftMult(w);
-        const sharePct = totalWeight > 0 ? (Math.max(0, wVal) / totalWeight * 100) : 0;
-        const shareTxt = wVal <= 0 ? lt.wombOff : (sharePct.toFixed(1).replace(/\.0$/, '') + '%');
-        const rowChanged = Math.abs(wVal - w.vanillaWeight) > 1e-6 || Math.abs(mVal - 1) > 1e-6;
-        const name = lang === 'en' ? w.nameEn : w.nameRu;
-        return `<tr class="lg-womb-row${rowChanged ? ' is-changed' : ''}${wVal <= 0 ? ' is-off' : ''}" data-lgwrow="${esc(w.key)}">
-          <td class="lg-womb-name">${esc(name)} <span class="lg-womb-lvl">L${w.dropLevel}+</span></td>
-          <td class="lg-womb-base">${w.vanillaWeight}%</td>
-          <td class="lg-womb-cell"><input type="number" class="input-sm lg-womb-num" data-lgww="${esc(w.key)}" aria-label="${esc(lt.wombColWeight + ' · ' + name)}" min="0" max="1000" step="1" value="${wVal}"></td>
-          <td class="lg-womb-share" data-lgwshare="${esc(w.key)}">${esc(shareTxt)}</td>
-          <td class="lg-womb-cell"><span class="lg-womb-mult-wrap"><span class="lg-womb-x" aria-hidden="true">×</span><input type="number" class="input-sm lg-womb-num" data-lgwm="${esc(w.key)}" aria-label="${esc(lt.wombColMult + ' · ' + name)}" min="0" max="10" step="0.1" value="${mVal}"></span></td>
-        </tr>`;
-      }).join('');
-      return `<div id="lgWombBox" class="lg-womb-box${anyWombChanged ? ' is-changed' : ''}" data-lgwbox="breach">
-        <div class="lg-womb-head">
-          <span class="lg-womb-title">${esc(lt.wombTitle)}</span>
-          <button type="button" class="btn sm lg-womb-reset" data-lgwreset="breach"${anyWombChanged ? '' : ' hidden'}>${esc(lt.wombReset)}</button>
-        </div>
-        <table class="lg-womb-tbl">
-          <thead>
-            <tr>
-              <th>${esc(lt.wombColType)}</th>
-              <th class="num">${esc(lt.wombColBase)}</th>
-              <th class="num">${esc(lt.wombColWeight)}</th>
-              <th class="num">${esc(lt.wombColShare)}</th>
-              <th class="num">${esc(lt.wombColMult)}</th>
-            </tr>
-          </thead>
-          <tbody>${rows}</tbody>
-        </table>
-        <div class="lg-womb-warn${totalWeight <= 0 ? '' : ' hidden'}" data-lgwwarn="breach">${esc(lt.wombAllZero)}</div>
-        <div class="lg-womb-foot">
-          <label class="lg-womb-ignore">
-            <input type="checkbox" data-lgwignore="breach" ${ignoreLvl ? 'checked' : ''}>
-            <span>${esc(lt.wombIgnoreLvl)}</span>
-          </label>
-          <div class="lg-rule-hint">${esc(lt.wombHint)}</div>
-        </div>
-      </div>`;
-    };
+    const spec = typeof leaguesHubMirrors !== 'undefined' ? leaguesHubMirrors.getCardSpec(grp.id) : { badges: [['tagMaps', '']] };
+    const tagsHtml = (spec.badges || []).map(([k, tone]) =>
+      `<span class="lg-sys-tag"${tone ? ` data-tone="${tone}"` : ''}>${esc(ht[k] || k)}</span>`
+    ).join('');
+    const hitsHtml = q && hits.length
+      ? `<div class="lg-tile-hits">${hits.slice(0, 3).map((h, i) =>
+          `<button type="button" class="lg-hit-chip" data-lg-hit="${esc(grp.id)}" data-lg-hit-tab="${esc(h.innerTab)}" data-lg-hit-sel="${esc(h.focusSelector || '')}" title="${esc(h.label)}">${esc(h.label)}</button>`
+        ).join('')}</div>`
+      : '';
 
-    let wombInserted = false;
-    const rowsHtml = visibleParams.map(p => {
-      const pName = lang === 'en' ? p.nameEn : p.nameRu;
-      const pHint = lang === 'en' ? p.hintEn : p.hintRu;
-      const curVal = getLeagueDraftValue(p);
-      const changed = Math.abs(curVal - p.defaultValue) > 1e-6;
-      const origin = { SystemSetting: lt.server, PlayerStat: lt.character, SettlersCallback: lt.settlers, WombgiftEngine: lt.server }[p.mechanism];
-      const ref = [p.key, p.statName || p.settingKey, p.statId ? '#' + p.statId : ''].filter(Boolean).join(' · ');
-      const label = `<span class="lg-rule-title" title="${esc(ref)}">${esc(pName)}${origin ? ` <small>${esc(origin)}</small>` : ''}</span>`;
-      const attrs = `aria-label="${esc(pName)}" data-lgkey="${esc(p.key)}"`;
-      const hint = `<div class="lg-rule-hint" title="${esc(pHint)}">${esc(pHint)}</div>`;
-      const cls = 'lg-param' + (changed ? ' is-changed' : '');
-      let rowHtml;
-      if (p.controlType === 'toggle') {
-        rowHtml = `<div class="${cls} lg-toggle">
-          <div class="lg-row-info">${label}${hint}</div>
-          <div class="lg-row-ctrl lg-row-ctrl-toggle">
-            <input type="checkbox" class="bs-toggle" ${attrs} ${curVal >= 0.5 ? 'checked' : ''}>
-          </div>
-        </div>`;
-      } else {
-        const step = p.mechanism === 'MapStat' || p.mechanism === 'PlayerStat' || Number.isInteger(p.step) ? 1 : 0.001;
-        const unitText = p.unit === 's' ? (lang === 'ru' ? 'с' : 's') : (p.unit || '');
-        const baseText = (lang === 'en' ? p.baseEn : p.baseRu)
-          || (p.defaultValue === 0 && (p.mechanism === 'MapStat' || p.mechanism === 'PlayerStat')
-            ? lt.vanillaBase
-            : `${lt.defaultLbl} ${p.defaultValue}${unitText}`);
-        rowHtml = `<div class="${cls}">
-          <div class="lg-row-info">${label}${hint}</div>
-          <div class="lg-row-ctrl">
-            <input type="range" class="lg-slider" aria-label="${esc(pName)}" data-lgrange="${esc(p.key)}" min="${p.min}" max="${p.max}" step="${p.step}" value="${curVal}">
-            <input type="number" class="input-sm lg-num" ${attrs} min="${p.min}" max="${p.max}" step="${step}" value="${curVal}">
-            <span class="lg-unit">${esc(unitText)}</span>
-            <span class="lg-base" title="${esc(baseText)}">${esc(baseText)}</span>
-            <button type="button" class="btn sm lg-reset-btn" data-lgreset="${esc(p.key)}" title="${esc(lt.resetParam)}" aria-label="${esc(lt.resetParam + ' · ' + pName)}" ${changed ? '' : 'hidden'}>↺</button>
-          </div>
-        </div>`;
-      }
-      if (showWombBox && p.key === 'breach_wombgift') {
-        wombInserted = true;
-        rowHtml += renderWombSubBlock();
-      }
-      return rowHtml;
-    }).join('') + (showWombBox && !wombInserted ? renderWombSubBlock() : '');
-
-    cardsHtml.push(`<section data-lg-group="${esc(grp.id)}" class="card lg-card${changedCount ? ' is-changed' : ''}">
-      <div class="lg-card-heading">
-        <div class="lg-card-head-main">
-          <span class="lg-group-ico" aria-hidden="true">${leagueGroupIcon(grp.id)}</span>
-          <div>
-            <h3>${esc(grpName)}</h3>
-            <div class="lg-rule-hint" title="${esc(grpDesc)}">${esc(grpDesc)}</div>
-          </div>
+    tiles.push(`<div class="lg-tile${aggCount > 0 ? ' is-changed' : ''}${hasDraft ? ' has-draft' : ''}" role="button" tabindex="0" data-lg-group="${esc(grp.id)}" data-lg-tile="${esc(grp.id)}">
+      <div class="lg-tile-head">
+        <span class="lg-group-ico" aria-hidden="true">${leagueGroupIcon(grp.id)}</span>
+        <div class="lg-tile-title-wrap">
+          <h3 class="lg-tile-title" title="${esc(grpName)}">${esc(grpName)}</h3>
+          ${hasDraft ? `<span class="lg-tile-draft-dot" aria-hidden="true"></span>` : ''}
         </div>
-        <span class="badge${changedCount ? ' ok' : ''}">${esc(changedCount ? lt.activeBadge(changedCount) : lt.vanillaBadge)}</span>
+        <div class="lg-tile-badges">
+          <span class="badge${aggCount > 0 ? ' ok' : ''}">${esc(aggCount > 0 ? lt.activeBadge(aggCount) : lt.vanillaBadge)}</span>
+        </div>
       </div>
-      <div class="lg-param-list">${rowsHtml}</div>
-    </section>`);
+      <div class="lg-tile-desc" title="${esc(grpDesc)}">${esc(grpDesc)}</div>
+      <div class="lg-tile-tags">${tagsHtml}</div>
+      ${hitsHtml}
+    </div>`);
   }
 
-  host.innerHTML = cardsHtml.length
-    ? cardsHtml.join('')
-    : `<div class="card lg-no-match">${esc(lt.customNoMatch)}</div>`;
+  if ($('lgHubStats')) $('lgHubStats').textContent = lt.hubStats(tiles.length, totalGroups);
+  host.innerHTML = tiles.length
+    ? tiles.join('')
+    : `<div class="card lg-no-match lg-hub-empty">${esc(lt.customNoMatch)}</div>`;
 
-  function refreshGroupBadge(card, groupId) {
-    const count = leaguesData.params.filter(p => p.groupId === groupId && isLeagueParamChanged(p)).length
-      + (groupId === 'breach' ? countWombgiftChanges() : 0);
-    const badge = card.querySelector('.badge');
-    card.classList.toggle('is-changed', count > 0);
-    badge.classList.toggle('ok', count > 0);
-    badge.textContent = count ? lt.activeBadge(count) : lt.vanillaBadge;
-    return count;
-  }
-
-  // Preserve focus and pointer targets when moving between two inputs.
-  function updateRow(el, param, commit) {
-    const row = el.closest('.lg-param');
-    const card = row.closest('.lg-card');
-    const changed = isLeagueParamChanged(param);
-    row.classList.toggle('is-changed', changed);
-    const reset = row.querySelector('[data-lgreset]');
-    if (reset) reset.hidden = !changed;
-    refreshGroupBadge(card, param.groupId);
-    if (commit && onlyCh && !changed) renderLeaguesSubtabCards(subtab, containerId, applyFilter);
-  }
-
-  function updateWombUi(box, commit) {
-    if (!box) return;
-    const catalog = getWombgiftCatalog();
-    const totalWeight = catalog.reduce((acc, w) => acc + Math.max(0, getWombgiftWeight(w)), 0);
-    for (const w of catalog) {
-      const wVal = getWombgiftWeight(w);
-      const mVal = getWombgiftMult(w);
-      const sharePct = totalWeight > 0 ? (Math.max(0, wVal) / totalWeight * 100) : 0;
-      const shareEl = box.querySelector(`[data-lgwshare="${CSS.escape(w.key)}"]`);
-      if (shareEl) shareEl.textContent = wVal <= 0 ? lt.wombOff : (sharePct.toFixed(1).replace(/\.0$/, '') + '%');
-      const tr = box.querySelector(`[data-lgwrow="${CSS.escape(w.key)}"]`);
-      if (tr) {
-        tr.classList.toggle('is-changed', Math.abs(wVal - w.vanillaWeight) > 1e-6 || Math.abs(mVal - 1) > 1e-6);
-        tr.classList.toggle('is-off', wVal <= 0);
+  host.querySelectorAll('[data-lg-tile]').forEach(tile => {
+    const id = tile.dataset.lgTile;
+    tile.onclick = e => {
+      const chip = e.target.closest('[data-lg-hit]');
+      if (chip) {
+        e.stopPropagation();
+        openLeagueCard(chip.dataset.lgHit, chip.dataset.lgHitTab, chip.dataset.lgHitSel);
+        return;
       }
-    }
-    const warn = box.querySelector('[data-lgwwarn]');
-    if (warn) warn.classList.toggle('hidden', totalWeight > 0);
-    const anyChanged = countWombgiftChanges() > 0;
-    box.classList.toggle('is-changed', anyChanged);
-    const resetBtn = box.querySelector('[data-lgwreset]');
-    if (resetBtn) resetBtn.hidden = !anyChanged;
-    const card = box.closest('.lg-card');
-    if (card) refreshGroupBadge(card, 'breach');
-    if (commit && onlyCh && !anyChanged) renderLeaguesSubtabCards(subtab, containerId, applyFilter);
-  }
+      openLeagueCard(id);
+    };
+    tile.onkeydown = e => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openLeagueCard(id);
+      }
+    };
+  });
+}
 
-  // Wire controls inside this grid
-  host.querySelectorAll('[data-lgkey]').forEach(el => {
+// ---- Mode B: Focused Card View ----
+function getParamsForDetailTab(groupId, tab) {
+  const all = leaguesData.params.filter(p => p.groupId === groupId);
+  if (groupId === 'deepwater') {
+    if (tab.kind === 'dw_surface') return all.filter(p => getLeagueParamInnerTab(p) === 'surface');
+    if (tab.kind === 'dw_dive') return all.filter(p => getLeagueParamInnerTab(p) === 'dive');
+    if (tab.kind === 'dw_seabed') return all.filter(p => getLeagueParamInnerTab(p) === 'seabed');
+    return [];
+  }
+  if (groupId === 'breach') {
+    if (tab.kind === 'breach_map') return all.filter(p => p.key !== 'breach_wombgift');
+    if (tab.kind === 'breach_wombgifts') return all.filter(p => p.key === 'breach_wombgift');
+    return [];
+  }
+  if (groupId === 'wildwood') {
+    if (tab.kind === 'wildwood_spawn') return all;
+    return [];
+  }
+  if (tab.kind === 'map' || tab.kind === 'settlers_map') return all;
+  return [];
+}
+
+function countDetailTabEdits(groupId, tab) {
+  if (tab.kind.startsWith('mirror_')) {
+    return typeof leaguesHubMirrors !== 'undefined' ? leaguesHubMirrors.countInnerTabActive(groupId, tab) : 0;
+  }
+  const params = getParamsForDetailTab(groupId, tab);
+  let n = params.filter(isLeagueParamChanged).length;
+  if (tab.kind === 'breach_wombgifts') n += countWombgiftChanges();
+  return n;
+}
+
+function renderParamRowHtml(p) {
+  const lt = LT();
+  const pName = lang === 'en' ? p.nameEn : p.nameRu;
+  const pHint = lang === 'en' ? p.hintEn : p.hintRu;
+  const curVal = getLeagueDraftValue(p);
+  const changed = Math.abs(curVal - p.defaultValue) > 1e-6;
+  const origin = { SystemSetting: lt.server, PlayerStat: lt.character, SettlersCallback: lt.settlers, WombgiftEngine: lt.server, SulphurEngine: lt.server }[p.mechanism];
+  const ref = [p.key, p.statName || p.settingKey, p.statId ? '#' + p.statId : ''].filter(Boolean).join(' · ');
+  const label = `<span class="lg-rule-title" title="${esc(ref)}">${esc(pName)}${origin ? ` <small>${esc(origin)}</small>` : ''}</span>`;
+  const attrs = `aria-label="${esc(pName)}" data-lgkey="${esc(p.key)}"`;
+  const hint = `<div class="lg-rule-hint" title="${esc(pHint)}">${esc(pHint)}</div>`;
+  const cls = 'lg-param' + (changed ? ' is-changed' : '');
+  if (p.controlType === 'toggle') {
+    return `<div class="${cls} lg-toggle">
+      <div class="lg-row-info">${label}${hint}</div>
+      <div class="lg-row-ctrl lg-row-ctrl-toggle">
+        <input type="checkbox" class="bs-toggle" ${attrs} ${curVal >= 0.5 ? 'checked' : ''}>
+      </div>
+    </div>`;
+  }
+  const step = p.mechanism === 'MapStat' || p.mechanism === 'PlayerStat' || Number.isInteger(p.step) ? 1 : 0.001;
+  const unitText = p.unit === 's' ? (lang === 'ru' ? 'с' : 's') : (p.unit || '');
+  const baseText = (lang === 'en' ? p.baseEn : p.baseRu)
+    || (p.defaultValue === 0 && (p.mechanism === 'MapStat' || p.mechanism === 'PlayerStat')
+      ? lt.vanillaBase
+      : `${lt.defaultLbl} ${p.defaultValue}${unitText}`);
+  return `<div class="${cls}">
+    <div class="lg-row-info">${label}${hint}</div>
+    <div class="lg-row-ctrl">
+      <input type="range" class="lg-slider" aria-label="${esc(pName)}" data-lgrange="${esc(p.key)}" min="${p.min}" max="${p.max}" step="${p.step}" value="${curVal}">
+      <input type="number" class="input-sm lg-num" ${attrs} min="${p.min}" max="${p.max}" step="${step}" value="${curVal}">
+      <span class="lg-unit">${esc(unitText)}</span>
+      <span class="lg-base" title="${esc(baseText)}">${esc(baseText)}</span>
+      <button type="button" class="btn sm lg-reset-btn" data-lgreset="${esc(p.key)}" title="${esc(lt.resetParam)}" aria-label="${esc(lt.resetParam + ' · ' + pName)}" ${changed ? '' : 'hidden'}>↺</button>
+    </div>
+  </div>`;
+}
+
+function renderWombSubBlockHtml() {
+  const lt = LT();
+  const catalog = getWombgiftCatalog();
+  const totalWeight = catalog.reduce((acc, w) => acc + Math.max(0, getWombgiftWeight(w)), 0);
+  const ignoreLvl = !!leaguesDraft.wombgifts?.ignoreDropLevel;
+  const anyWombChanged = countWombgiftChanges() > 0;
+  const rows = catalog.map(w => {
+    const wVal = getWombgiftWeight(w);
+    const mVal = getWombgiftMult(w);
+    const sharePct = totalWeight > 0 ? (Math.max(0, wVal) / totalWeight * 100) : 0;
+    const shareTxt = wVal <= 0 ? lt.wombOff : (sharePct.toFixed(1).replace(/\.0$/, '') + '%');
+    const rowChanged = Math.abs(wVal - w.vanillaWeight) > 1e-6 || Math.abs(mVal - 1) > 1e-6;
+    const name = lang === 'en' ? w.nameEn : w.nameRu;
+    return `<tr class="lg-womb-row${rowChanged ? ' is-changed' : ''}${wVal <= 0 ? ' is-off' : ''}" data-lgwrow="${esc(w.key)}">
+      <td class="lg-womb-name">${esc(name)} <span class="lg-womb-lvl">L${w.dropLevel}+</span></td>
+      <td class="lg-womb-base lg-col-base">${w.vanillaWeight}%</td>
+      <td class="lg-womb-cell lg-col-weight"><input type="number" class="input-sm lg-womb-num" data-lgww="${esc(w.key)}" aria-label="${esc(lt.wombColWeight + ' · ' + name)}" min="0" max="1000" step="1" value="${wVal}"></td>
+      <td class="lg-womb-share lg-col-share" data-lgwshare="${esc(w.key)}">${esc(shareTxt)}</td>
+      <td class="lg-womb-cell lg-col-mult"><span class="lg-womb-mult-wrap"><span class="lg-womb-x" aria-hidden="true">×</span><input type="number" class="input-sm lg-womb-num" data-lgwm="${esc(w.key)}" aria-label="${esc(lt.wombColMult + ' · ' + name)}" min="0" max="10" step="0.1" value="${mVal}"></span></td>
+    </tr>`;
+  }).join('');
+  return `<div id="lgWombBox" class="lg-womb-box${anyWombChanged ? ' is-changed' : ''}" data-lgwbox="breach">
+    <div class="lg-womb-head">
+      <span class="lg-womb-title">${esc(lt.wombTitle)}</span>
+      <button type="button" class="btn sm lg-womb-reset" data-lgwreset="breach"${anyWombChanged ? '' : ' hidden'}>${esc(lt.wombReset)}</button>
+    </div>
+    <table class="lg-womb-tbl">
+      <thead>
+        <tr>
+          <th>${esc(lt.wombColType)}</th>
+          <th class="num lg-col-base">${esc(lt.wombColBase)}</th>
+          <th class="num lg-col-weight">${esc(lt.wombColWeight)}</th>
+          <th class="num lg-col-share">${esc(lt.wombColShare)}</th>
+          <th class="num lg-col-mult">${esc(lt.wombColMult)}</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="lg-womb-warn${totalWeight <= 0 ? '' : ' hidden'}" data-lgwwarn="breach">${esc(lt.wombAllZero)}</div>
+    <div class="lg-womb-foot">
+      <label class="lg-womb-ignore">
+        <input type="checkbox" data-lgwignore="breach" ${ignoreLvl ? 'checked' : ''}>
+        <span>${esc(lt.wombIgnoreLvl)}</span>
+      </label>
+      <div class="lg-rule-hint">${esc(lt.wombHint)}</div>
+    </div>
+  </div>`;
+}
+
+function renderDwSulphurVeinsBoxHtml(veinParams) {
+  const ht = LHT();
+  const byKey = new Map(veinParams.map(p => [p.key, p]));
+  const vals = DW_SULPHUR_VEINS.map(v => {
+    const p = byKey.get(v.key);
+    return { ...v, p, val: p ? Math.max(0, getLeagueDraftValue(p)) : v.base };
+  });
+  const sum = vals.reduce((a, x) => a + x.val, 0);
+  const avg = sum > 0 ? vals.reduce((a, x) => a + x.val * x.yield, 0) / sum : 95;
+  const mult = (avg / 95).toFixed(2);
+  const anyChanged = vals.some(x => x.p && isLeagueParamChanged(x.p));
+  const rows = vals.map(x => {
+    const p = x.p;
+    if (!p) return '';
+    const name = lang === 'en' ? p.nameEn : p.nameRu;
+    const pct = sum > 0 ? (x.val / sum * 100) : 0;
+    const changed = isLeagueParamChanged(p);
+    return `<tr class="lg-womb-row${changed ? ' is-changed' : ''}${x.val <= 0 ? ' is-off' : ''}" data-dwvrow="${esc(p.key)}">
+      <td class="lg-womb-name">${esc(name)}</td>
+      <td class="lg-womb-base lg-col-yield">×${x.yield}</td>
+      <td class="lg-womb-base lg-col-base">${x.base}</td>
+      <td class="lg-womb-cell lg-col-weight"><input type="number" class="input-sm lg-womb-num" data-lgkey="${esc(p.key)}" data-dwv-inp="${esc(p.key)}" aria-label="${esc(name)}" min="${p.min}" max="${p.max}" step="${p.step}" value="${x.val}"></td>
+      <td class="lg-womb-share lg-col-share" data-dwvshare="${esc(p.key)}">${pct.toFixed(1).replace(/\.0$/, '')}%</td>
+    </tr>`;
+  }).join('');
+
+  return `<div class="lg-dw-section-box" data-dw-veins="1">
+    <div class="lg-dw-section-head">
+      <span class="lg-dw-section-title">${esc(ht.dwVeinsTitle)}</span>
+      <div class="lg-detail-actions">
+        <span class="lg-dw-summary-pill" data-dwv-avg="1">${esc(ht.dwVeinsAvg(avg.toFixed(1).replace(/\.0$/, ''), mult))}</span>
+        <button type="button" class="btn sm" data-dwv-reset="1"${anyChanged ? '' : ' hidden'}>${esc(ht.dwVeinsReset)}</button>
+      </div>
+    </div>
+    <table class="lg-womb-tbl">
+      <thead>
+        <tr>
+          <th>${esc(ht.dwVeinsColType)}</th>
+          <th class="num lg-col-yield">${esc(ht.dwVeinsColYield)}</th>
+          <th class="num lg-col-base">${esc(ht.dwVeinsColBase)}</th>
+          <th class="num lg-col-weight">${esc(ht.dwVeinsColWeight)}</th>
+          <th class="num lg-col-share">${esc(ht.dwVeinsColShare)}</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="lg-womb-warn${sum <= 0 ? '' : ' hidden'}" data-dwv-warn="1">${esc(ht.dwVeinsZeroWarn)}</div>
+  </div>`;
+}
+
+function renderDwSeabedWeightsBoxHtml(weightParams) {
+  const ht = LHT();
+  const total = DW_SUNKEN_ANCHOR_WEIGHT + weightParams.reduce((a, p) => a + Math.max(0, getLeagueDraftValue(p)), 0);
+  const anchorPct = total > 0 ? (DW_SUNKEN_ANCHOR_WEIGHT / total * 100) : 0;
+  const anyChanged = weightParams.some(isLeagueParamChanged);
+  const rows = weightParams.map(p => {
+    const name = lang === 'en' ? p.nameEn : p.nameRu;
+    const val = Math.max(0, getLeagueDraftValue(p));
+    const pct = total > 0 ? (val / total * 100) : 0;
+    const changed = isLeagueParamChanged(p);
+    return `<tr class="lg-womb-row${changed ? ' is-changed' : ''}${val <= 0 ? ' is-off' : ''}" data-dwsrow="${esc(p.key)}">
+      <td class="lg-womb-name" title="${esc(lang === 'en' ? p.hintEn : p.hintRu)}">${esc(name)}</td>
+      <td class="lg-womb-base lg-col-base">${p.defaultValue}</td>
+      <td class="lg-womb-cell lg-col-weight"><input type="number" class="input-sm lg-womb-num" data-lgkey="${esc(p.key)}" data-dws-inp="${esc(p.key)}" aria-label="${esc(name)}" min="${p.min}" max="${p.max}" step="${p.step}" value="${val}"></td>
+      <td class="lg-womb-share lg-col-share" data-dwsshare="${esc(p.key)}">${pct.toFixed(1).replace(/\.0$/, '')}%</td>
+    </tr>`;
+  }).join('');
+
+  return `<div class="lg-dw-section-box" data-dw-seabed-weights="1">
+    <div class="lg-dw-section-head">
+      <span class="lg-dw-section-title">${esc(ht.dwSeabedWeightsTitle)}</span>
+      <button type="button" class="btn sm" data-dws-reset="1"${anyChanged ? '' : ' hidden'}>${esc(ht.dwSeabedReset)}</button>
+    </div>
+    <table class="lg-womb-tbl">
+      <thead>
+        <tr>
+          <th>${esc(ht.dwSeabedColObj)}</th>
+          <th class="num lg-col-base">${esc(ht.dwVeinsColBase)}</th>
+          <th class="num lg-col-weight">${esc(ht.dwVeinsColWeight)}</th>
+          <th class="num lg-col-share">${esc(ht.dwVeinsColShare)}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="lg-dw-anchor-row" data-dw-anchor="sunken_loot">
+          <td class="lg-womb-name">${esc(ht.dwSeabedAnchorName)} <span class="lg-dw-fixed-pill">${esc(ht.dwSeabedFixed)}</span></td>
+          <td class="lg-womb-base lg-col-base">${DW_SUNKEN_ANCHOR_WEIGHT}</td>
+          <td class="lg-womb-cell lg-col-weight"><strong>${DW_SUNKEN_ANCHOR_WEIGHT}</strong></td>
+          <td class="lg-womb-share lg-col-share" data-dwsshare="sunken_loot">${anchorPct.toFixed(1).replace(/\.0$/, '')}%</td>
+        </tr>
+        ${rows}
+      </tbody>
+    </table>
+    <div class="lg-rule-hint">${esc(ht.dwSeabedAnchorHint)}</div>
+  </div>`;
+}
+
+function renderDwBottlesBoxHtml(bottleParams) {
+  const ht = LHT();
+  const total = bottleParams.reduce((a, p) => a + Math.max(0, getLeagueDraftValue(p)), 0);
+  const anyChanged = bottleParams.some(isLeagueParamChanged);
+  const rows = bottleParams.map(p => {
+    const name = lang === 'en' ? p.nameEn : p.nameRu;
+    const val = Math.max(0, getLeagueDraftValue(p));
+    const pct = total > 0 ? (val / total * 100) : 0;
+    const changed = isLeagueParamChanged(p);
+    return `<tr class="lg-womb-row${changed ? ' is-changed' : ''}${val <= 0 ? ' is-off' : ''}" data-dwbrow="${esc(p.key)}">
+      <td class="lg-womb-name" title="${esc(lang === 'en' ? p.hintEn : p.hintRu)}">${esc(name)}</td>
+      <td class="lg-womb-base lg-col-base">${p.defaultValue}</td>
+      <td class="lg-womb-cell lg-col-weight"><input type="number" class="input-sm lg-womb-num" data-lgkey="${esc(p.key)}" data-dwb-inp="${esc(p.key)}" aria-label="${esc(name)}" min="${p.min}" max="${p.max}" step="${p.step}" value="${val}"></td>
+      <td class="lg-womb-share lg-col-share" data-dwbshare="${esc(p.key)}">${pct.toFixed(2).replace(/\.?0+$/, '')}%</td>
+    </tr>`;
+  }).join('');
+
+  return `<div class="lg-dw-section-box" data-dw-bottles="1">
+    <div class="lg-dw-section-head">
+      <span class="lg-dw-section-title">${esc(ht.dwBottlesTitle)}</span>
+      <div class="lg-detail-actions">
+        <span class="lg-dw-summary-pill" data-dwb-total="1">${esc(ht.dwBottlesTotal(Math.round(total)))}</span>
+        <button type="button" class="btn sm" data-dwb-reset="1"${anyChanged ? '' : ' hidden'}>${esc(ht.dwBottlesReset)}</button>
+      </div>
+    </div>
+    <table class="lg-womb-tbl">
+      <thead>
+        <tr>
+          <th>${esc(ht.dwBottlesColOutcome)}</th>
+          <th class="num lg-col-base">${esc(ht.dwVeinsColBase)}</th>
+          <th class="num lg-col-weight">${esc(ht.dwVeinsColWeight)}</th>
+          <th class="num lg-col-share">${esc(ht.dwVeinsColShare)}</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
+    <div class="lg-womb-warn${total <= 0 ? '' : ' hidden'}" data-dwb-warn="1">${esc(ht.dwBottlesZeroWarn)}</div>
+  </div>`;
+}
+
+function wireParamControls(root) {
+  if (!root || !leaguesData) return;
+  const updateRow = (el, param) => {
+    const row = el.closest('.lg-param');
+    if (row) {
+      const changed = isLeagueParamChanged(param);
+      row.classList.toggle('is-changed', changed);
+      const reset = row.querySelector('[data-lgreset]');
+      if (reset) reset.hidden = !changed;
+    }
+    refreshLeagueHubBadges();
+  };
+
+  root.querySelectorAll('[data-lgkey]').forEach(el => {
+    if (el.hasAttribute('data-ww-mode')) return;
     const key = el.dataset.lgkey;
     const param = leaguesData.params.find(p => p.key === key);
     if (!param) return;
     if (el.type === 'checkbox') {
       el.onchange = () => {
         setLeagueDraftValue(param, el.checked ? 1 : 0);
-        updateRow(el, param, true);
+        updateRow(el, param);
       };
     } else {
       el.oninput = () => {
         if (!validNumbers([el], false)) return;
         setLeagueDraftValue(param, el.value);
-        const range = host.querySelector('[data-lgrange="' + CSS.escape(key) + '"]');
+        const range = root.querySelector('[data-lgrange="' + CSS.escape(key) + '"]');
         if (range) range.value = el.value;
-        updateRow(el, param, false);
+        updateRow(el, param);
+        if (el.hasAttribute('data-dwv-inp')) updateDwVeinsLive(root);
+        if (el.hasAttribute('data-dws-inp')) updateDwSeabedLive(root);
+        if (el.hasAttribute('data-dwb-inp')) updateDwBottlesLive(root);
       };
       el.onchange = () => {
         if (el.type === 'number' && !validNumbers([el])) return;
         setLeagueDraftValue(param, el.value);
-        updateRow(el, param, true);
+        updateRow(el, param);
+        if (el.hasAttribute('data-dwv-inp')) updateDwVeinsLive(root);
+        if (el.hasAttribute('data-dws-inp')) updateDwSeabedLive(root);
+        if (el.hasAttribute('data-dwb-inp')) updateDwBottlesLive(root);
       };
     }
   });
 
-  host.querySelectorAll('[data-lgrange]').forEach(rng => {
+  root.querySelectorAll('[data-lgrange]').forEach(rng => {
     const key = rng.dataset.lgrange;
     const param = leaguesData.params.find(p => p.key === key);
     if (!param) return;
     rng.oninput = () => {
-      const numInp = host.querySelector(`input[type="number"][data-lgkey="${CSS.escape(key)}"]`);
+      const numInp = root.querySelector(`input[type="number"][data-lgkey="${CSS.escape(key)}"]`);
       if (numInp) numInp.value = rng.value;
       setLeagueDraftValue(param, rng.value);
-      updateRow(rng, param, false);
+      updateRow(rng, param);
     };
-    rng.onchange = () => updateRow(rng, param, true);
   });
 
-  host.querySelectorAll('[data-lgreset]').forEach(btn => {
+  root.querySelectorAll('[data-lgreset]').forEach(btn => {
     const key = btn.dataset.lgreset;
     const param = leaguesData.params.find(p => p.key === key);
     if (!param) return;
     btn.onclick = () => {
       setLeagueDraftValue(param, param.defaultValue);
-      renderLeaguesSubtabCards(subtab, containerId, applyFilter);
+      renderLeagueDetailView();
     };
   });
 
-  const wombBox = host.querySelector('[data-lgwbox="breach"]');
+  // Wombgifts box wiring
+  const wombBox = root.querySelector('[data-lgwbox="breach"]');
   if (wombBox) {
+    const lt = LT();
     const catalog = getWombgiftCatalog();
+    const updateWombUi = () => {
+      const totalWeight = catalog.reduce((acc, w) => acc + Math.max(0, getWombgiftWeight(w)), 0);
+      for (const w of catalog) {
+        const wVal = getWombgiftWeight(w);
+        const mVal = getWombgiftMult(w);
+        const sharePct = totalWeight > 0 ? (Math.max(0, wVal) / totalWeight * 100) : 0;
+        const shareEl = wombBox.querySelector(`[data-lgwshare="${CSS.escape(w.key)}"]`);
+        if (shareEl) shareEl.textContent = wVal <= 0 ? lt.wombOff : (sharePct.toFixed(1).replace(/\.0$/, '') + '%');
+        const tr = wombBox.querySelector(`[data-lgwrow="${CSS.escape(w.key)}"]`);
+        if (tr) {
+          tr.classList.toggle('is-changed', Math.abs(wVal - w.vanillaWeight) > 1e-6 || Math.abs(mVal - 1) > 1e-6);
+          tr.classList.toggle('is-off', wVal <= 0);
+        }
+      }
+      wombBox.querySelector('[data-lgwwarn]')?.classList.toggle('hidden', totalWeight > 0);
+      const anyChanged = countWombgiftChanges() > 0;
+      wombBox.classList.toggle('is-changed', anyChanged);
+      const resetBtn = wombBox.querySelector('[data-lgwreset]');
+      if (resetBtn) resetBtn.hidden = !anyChanged;
+      refreshLeagueHubBadges();
+    };
     wombBox.querySelectorAll('[data-lgww]').forEach(inp => {
       const desc = catalog.find(w => w.key === inp.dataset.lgww);
       if (!desc) return;
       const sync = commit => {
         if (!validNumbers([inp], commit)) return;
         setWombgiftRule(desc, Number(inp.value), getWombgiftMult(desc));
-        updateWombUi(wombBox, commit);
+        updateWombUi();
       };
       inp.oninput = () => sync(false);
       inp.onchange = () => sync(true);
@@ -622,7 +1039,7 @@ function renderLeaguesSubtabCards(subtab, containerId, applyFilter) {
       const sync = commit => {
         if (!validNumbers([inp], commit)) return;
         setWombgiftRule(desc, getWombgiftWeight(desc), Number(inp.value));
-        updateWombUi(wombBox, commit);
+        updateWombUi();
       };
       inp.oninput = () => sync(false);
       inp.onchange = () => sync(true);
@@ -633,19 +1050,299 @@ function renderLeaguesSubtabCards(subtab, containerId, applyFilter) {
         if (!leaguesDraft.wombgifts) leaguesDraft.wombgifts = { ignoreDropLevel: false, types: {} };
         leaguesDraft.wombgifts.ignoreDropLevel = !!ign.checked;
         updateLeaguesSummaryBadges();
-        updateWombUi(wombBox, true);
+        notifyLeaguesDraft();
+        updateWombUi();
       };
     }
     const rst = wombBox.querySelector('[data-lgwreset="breach"]');
     if (rst) {
       rst.onclick = () => {
         resetWombgiftsDraft();
-        renderLeaguesSubtabCards(subtab, containerId, applyFilter);
+        renderLeagueDetailView();
       };
     }
   }
+
+  // Deepwater tables reset buttons
+  root.querySelector('[data-dwv-reset]')?.addEventListener('click', () => {
+    for (const v of DW_SULPHUR_VEINS) {
+      const p = leaguesData.params.find(x => x.key === v.key);
+      if (p) setLeagueDraftValue(p, p.defaultValue);
+    }
+    renderLeagueDetailView();
+  });
+  root.querySelector('[data-dws-reset]')?.addEventListener('click', () => {
+    for (const p of leaguesData.params) {
+      if (DW_SEABED_WEIGHT_KEYS.has(p.key)) setLeagueDraftValue(p, p.defaultValue);
+    }
+    renderLeagueDetailView();
+  });
+  root.querySelector('[data-dwb-reset]')?.addEventListener('click', () => {
+    for (const p of leaguesData.params) {
+      if (p.subgroup === 'dw_bottles') setLeagueDraftValue(p, p.defaultValue);
+    }
+    renderLeagueDetailView();
+  });
 }
 
+function updateDwVeinsLive(root) {
+  const box = root.querySelector('[data-dw-veins]');
+  if (!box) return;
+  const ht = LHT();
+  const vals = DW_SULPHUR_VEINS.map(v => {
+    const p = leaguesData.params.find(x => x.key === v.key);
+    return { ...v, p, val: p ? Math.max(0, getLeagueDraftValue(p)) : v.base };
+  });
+  const sum = vals.reduce((a, x) => a + x.val, 0);
+  const avg = sum > 0 ? vals.reduce((a, x) => a + x.val * x.yield, 0) / sum : 95;
+  const mult = (avg / 95).toFixed(2);
+  let anyChanged = false;
+  for (const x of vals) {
+    const pct = sum > 0 ? (x.val / sum * 100) : 0;
+    const shareEl = box.querySelector(`[data-dwvshare="${CSS.escape(x.key)}"]`);
+    if (shareEl) shareEl.textContent = pct.toFixed(1).replace(/\.0$/, '') + '%';
+    const tr = box.querySelector(`[data-dwvrow="${CSS.escape(x.key)}"]`);
+    const ch = x.p && isLeagueParamChanged(x.p);
+    if (ch) anyChanged = true;
+    if (tr) {
+      tr.classList.toggle('is-changed', !!ch);
+      tr.classList.toggle('is-off', x.val <= 0);
+    }
+  }
+  const avgEl = box.querySelector('[data-dwv-avg]');
+  if (avgEl) avgEl.textContent = ht.dwVeinsAvg(avg.toFixed(1).replace(/\.0$/, ''), mult);
+  box.querySelector('[data-dwv-warn]')?.classList.toggle('hidden', sum > 0);
+  const rst = box.querySelector('[data-dwv-reset]');
+  if (rst) rst.hidden = !anyChanged;
+}
+
+function updateDwSeabedLive(root) {
+  const box = root.querySelector('[data-dw-seabed-weights]');
+  if (!box) return;
+  const params = leaguesData.params.filter(p => DW_SEABED_WEIGHT_KEYS.has(p.key));
+  const total = DW_SUNKEN_ANCHOR_WEIGHT + params.reduce((a, p) => a + Math.max(0, getLeagueDraftValue(p)), 0);
+  const anchorEl = box.querySelector('[data-dwsshare="sunken_loot"]');
+  if (anchorEl) anchorEl.textContent = (total > 0 ? (DW_SUNKEN_ANCHOR_WEIGHT / total * 100) : 0).toFixed(1).replace(/\.0$/, '') + '%';
+  let anyChanged = false;
+  for (const p of params) {
+    const val = Math.max(0, getLeagueDraftValue(p));
+    const pct = total > 0 ? (val / total * 100) : 0;
+    const shareEl = box.querySelector(`[data-dwsshare="${CSS.escape(p.key)}"]`);
+    if (shareEl) shareEl.textContent = pct.toFixed(1).replace(/\.0$/, '') + '%';
+    const ch = isLeagueParamChanged(p);
+    if (ch) anyChanged = true;
+    const tr = box.querySelector(`[data-dwsrow="${CSS.escape(p.key)}"]`);
+    if (tr) {
+      tr.classList.toggle('is-changed', ch);
+      tr.classList.toggle('is-off', val <= 0);
+    }
+  }
+  const rst = box.querySelector('[data-dws-reset]');
+  if (rst) rst.hidden = !anyChanged;
+}
+
+function updateDwBottlesLive(root) {
+  const box = root.querySelector('[data-dw-bottles]');
+  if (!box) return;
+  const ht = LHT();
+  const params = leaguesData.params.filter(p => p.subgroup === 'dw_bottles');
+  const total = params.reduce((a, p) => a + Math.max(0, getLeagueDraftValue(p)), 0);
+  let anyChanged = false;
+  for (const p of params) {
+    const val = Math.max(0, getLeagueDraftValue(p));
+    const pct = total > 0 ? (val / total * 100) : 0;
+    const shareEl = box.querySelector(`[data-dwbshare="${CSS.escape(p.key)}"]`);
+    if (shareEl) shareEl.textContent = pct.toFixed(2).replace(/\.?0+$/, '') + '%';
+    const ch = isLeagueParamChanged(p);
+    if (ch) anyChanged = true;
+    const tr = box.querySelector(`[data-dwbrow="${CSS.escape(p.key)}"]`);
+    if (tr) {
+      tr.classList.toggle('is-changed', ch);
+      tr.classList.toggle('is-off', val <= 0);
+    }
+  }
+  const totEl = box.querySelector('[data-dwb-total]');
+  if (totEl) totEl.textContent = ht.dwBottlesTotal(Math.round(total));
+  box.querySelector('[data-dwb-warn]')?.classList.toggle('hidden', total > 0);
+  const rst = box.querySelector('[data-dwb-reset]');
+  if (rst) rst.hidden = !anyChanged;
+}
+
+function renderLeagueDetailView() {
+  if (typeof leaguesHubMirrors !== 'undefined') leaguesHubMirrors.unmountEmbeddedBreachTree();
+  leaguesDetailStale = false;
+  const host = $('lgDetailHost');
+  if (!host || !leaguesData || !leaguesDraft || !leaguesActiveCard) return;
+  const allGroups = getAllHubGroups();
+  const grp = allGroups.find(g => g.id === leaguesActiveCard);
+  if (!grp) {
+    closeLeagueCard();
+    return;
+  }
+  const seq = ++leaguesRenderSeq;
+  const lt = LT();
+  const ht = LHT();
+  const spec = typeof leaguesHubMirrors !== 'undefined'
+    ? leaguesHubMirrors.getCardSpec(grp.id)
+    : { diffKey: null, innerTabs: [{ id: 'map', labelKey: 'tabMap', kind: 'map' }], related: [] };
+  leaguesActiveInner = resolveValidInnerTab(grp.id, leaguesActiveInner);
+  const activeTab = spec.innerTabs.find(t => t.id === leaguesActiveInner) || spec.innerTabs[0];
+  const grpName = lang === 'en' ? grp.nameEn : grp.nameRu;
+  const grpDesc = lang === 'en' ? grp.descEn : grp.descRu;
+  const aggCount = countGroupAggregatedEdits(grp.id);
+
+  const jumpOptions = allGroups.map(g => {
+    const n = lang === 'en' ? g.nameEn : g.nameRu;
+    return `<option value="${esc(g.id)}" ${g.id === grp.id ? 'selected' : ''}>${esc(n)}</option>`;
+  }).join('');
+
+  const innerTabsHtml = spec.innerTabs.map(t => {
+    const c = countDetailTabEdits(grp.id, t);
+    const active = t.id === activeTab.id;
+    return `<button type="button" class="lg-inner-tab${active ? ' active' : ''}" data-lg-inner="${esc(t.id)}" aria-pressed="${active}">
+      <span>${esc(ht[t.labelKey] || t.id)}</span>
+      ${c > 0 ? `<span class="lg-inner-cnt">${c}</span>` : ''}
+    </button>`;
+  }).join('');
+
+  host.innerHTML = `<div class="lg-detail-shell" data-lg-group="${esc(grp.id)}">
+    <div class="card lg-detail-header">
+      <div class="lg-detail-top">
+        <div class="lg-detail-nav">
+          <button type="button" class="btn-sm lg-back-btn" data-lg-back="1">${esc(ht.backAll)}</button>
+          <select class="input-sm lg-card-jump" data-lg-jump-card="1" aria-label="${esc(lt.pageTitle)}">${jumpOptions}</select>
+        </div>
+        <div class="lg-detail-actions">
+          <span class="badge${aggCount > 0 ? ' ok' : ''}" data-lg-detail-badge="1">${esc(aggCount > 0 ? lt.activeBadge(aggCount) : lt.vanillaBadge)}</span>
+          <button type="button" class="btn-sm danger" data-lg-reset-card="1">${esc(ht.resetLeague)}</button>
+        </div>
+      </div>
+      <div class="lg-detail-identity">
+        <span class="lg-group-ico" aria-hidden="true">${leagueGroupIcon(grp.id)}</span>
+        <div>
+          <h3>${esc(grpName)}</h3>
+          <div class="lg-rule-hint">${esc(grpDesc)}</div>
+        </div>
+      </div>
+      ${spec.innerTabs.length > 1 ? `<div class="lg-detail-tabs">${innerTabsHtml}</div>` : ''}
+    </div>
+    <div class="lg-detail-body" data-lg-detail-body="1"></div>
+    ${typeof leaguesHubMirrors !== 'undefined' ? leaguesHubMirrors.renderRelatedBar(grp.id) : ''}
+  </div>`;
+
+  host.querySelector('[data-lg-back]')?.addEventListener('click', () => closeLeagueCard());
+  const jumpSel = host.querySelector('[data-lg-jump-card]');
+  if (jumpSel) jumpSel.onchange = () => openLeagueCard(jumpSel.value);
+  host.querySelectorAll('[data-lg-inner]').forEach(btn => {
+    btn.onclick = () => openLeagueCard(grp.id, btn.dataset.lgInner);
+  });
+  host.querySelector('[data-lg-reset-card]')?.addEventListener('click', async () => {
+    if (!(await bsConfirm(ht.confirmResetLeague(grpName)))) return;
+    for (const p of leaguesData.params) {
+      if (p.groupId === grp.id) setLeagueDraftValue(p, p.defaultValue);
+    }
+    if (grp.id === 'breach') resetWombgiftsDraft();
+    if (typeof leaguesHubMirrors !== 'undefined') await leaguesHubMirrors.resetCardLinkedDomains(grp.id);
+    renderLeagueDetailView();
+    toast(ht.toastLeagueReset(grpName));
+  });
+  if (typeof leaguesHubMirrors !== 'undefined') leaguesHubMirrors.wireRelatedBar(host, grp.id);
+
+  const body = host.querySelector('[data-lg-detail-body]');
+  const tokenCheck = () => seq === leaguesRenderSeq && leaguesActiveCard === grp.id && leaguesActiveInner === activeTab.id;
+
+  if (activeTab.kind === 'mirror_breach_tree' && typeof leaguesHubMirrors !== 'undefined') {
+    leaguesHubMirrors.renderBreachTreeMirror(body, tokenCheck);
+  } else if (activeTab.kind === 'mirror_affliction' && typeof leaguesHubMirrors !== 'undefined') {
+    leaguesHubMirrors.renderAfflictionMirror(body, tokenCheck);
+  } else if (activeTab.kind === 'mirror_harvest' && typeof leaguesHubMirrors !== 'undefined') {
+    leaguesHubMirrors.renderClassicHarvestMirror(body, tokenCheck);
+  } else if (activeTab.kind === 'mirror_delve_pools' && typeof leaguesHubMirrors !== 'undefined') {
+    leaguesHubMirrors.renderDelvePoolsMirror(body, tokenCheck);
+  } else if (activeTab.kind === 'mirror_synthesis' && typeof leaguesHubMirrors !== 'undefined') {
+    leaguesHubMirrors.renderSynthesisMirror(body, tokenCheck);
+  } else if (activeTab.kind === 'mirror_lab_orb' && typeof leaguesHubMirrors !== 'undefined') {
+    leaguesHubMirrors.renderLabOrbMirror(body, tokenCheck);
+  } else if (activeTab.kind === 'mirror_cadiro' && typeof leaguesHubMirrors !== 'undefined') {
+    leaguesHubMirrors.renderCadiroMirror(body, tokenCheck);
+  } else if (activeTab.kind === 'mirror_valdo' && typeof leaguesHubMirrors !== 'undefined') {
+    leaguesHubMirrors.renderValdoMirror(body, tokenCheck);
+  } else if (activeTab.kind === 'mirror_difficulty' && spec.diffKey && typeof leaguesHubMirrors !== 'undefined') {
+    leaguesHubMirrors.renderDifficultyMirror(body, spec.diffKey, tokenCheck);
+  } else if (activeTab.kind === 'wildwood_spawn') {
+    const params = getParamsForDetailTab(grp.id, activeTab);
+    const forceParam = params.find(p => p.key === 'wildwood_force');
+    const restParams = params.filter(p => p.key !== 'wildwood_force');
+    body.innerHTML = `<div data-ww-spawn-slot="1"></div>
+      <div class="card lg-card"><div class="lg-param-list">${restParams.map(renderParamRowHtml).join('')}</div></div>`;
+    wireParamControls(body);
+    if (typeof leaguesHubMirrors !== 'undefined') {
+      leaguesHubMirrors.renderWildwoodSpawnBlock(body.querySelector('[data-ww-spawn-slot]'), forceParam, () => refreshLeagueHubBadges(), tokenCheck);
+    }
+  } else if (activeTab.kind === 'breach_wombgifts') {
+    const params = getParamsForDetailTab(grp.id, activeTab);
+    body.innerHTML = `<div class="card lg-card">
+      <div class="lg-param-list">${params.map(renderParamRowHtml).join('')}</div>
+      ${renderWombSubBlockHtml()}
+    </div>`;
+    wireParamControls(body);
+  } else if (activeTab.kind === 'dw_dive') {
+    const params = getParamsForDetailTab(grp.id, activeTab);
+    const sulphurMultParam = params.find(p => p.key === 'dw_sulphur_mult');
+    const veinParams = params.filter(p => DW_SULPHUR_SHARE_KEYS.has(p.key));
+    const otherParams = params.filter(p => p.key !== 'dw_sulphur_mult' && !DW_SULPHUR_SHARE_KEYS.has(p.key));
+    body.innerHTML = `<div class="card lg-card">
+      <div class="lg-param-list">${sulphurMultParam ? renderParamRowHtml(sulphurMultParam) : ''}</div>
+      ${renderDwSulphurVeinsBoxHtml(veinParams)}
+      <div class="lg-param-list">${otherParams.map(renderParamRowHtml).join('')}</div>
+    </div>`;
+    wireParamControls(body);
+  } else if (activeTab.kind === 'dw_seabed') {
+    const params = getParamsForDetailTab(grp.id, activeTab);
+    const generalParams = params.filter(p => !DW_SEABED_WEIGHT_KEYS.has(p.key) && p.subgroup !== 'dw_bottles');
+    const weightParams = params.filter(p => DW_SEABED_WEIGHT_KEYS.has(p.key));
+    const bottleParams = params.filter(p => p.subgroup === 'dw_bottles');
+    body.innerHTML = `<div class="card lg-card">
+      <div class="lg-param-list">${generalParams.map(renderParamRowHtml).join('')}</div>
+      ${renderDwSeabedWeightsBoxHtml(weightParams)}
+      ${renderDwBottlesBoxHtml(bottleParams)}
+    </div>`;
+    wireParamControls(body);
+  } else {
+    const params = getParamsForDetailTab(grp.id, activeTab);
+    const settlersBanner = activeTab.kind === 'settlers_map'
+      ? `<div class="card lg-mirror-card lg-settlers-exchange">
+          <div class="lg-mirror-head">
+            <div class="lg-mirror-title-row"><h4>${esc(ht.settlersBannerTitle)}</h4></div>
+            <button type="button" class="btn-sm primary" data-lg-jump="faustus">${esc(ht.openFaustus)}</button>
+          </div>
+          <div class="lg-rule-hint">${esc(ht.settlersBannerBody)}</div>
+        </div>`
+      : '';
+    body.innerHTML = `<div class="card lg-card"><div class="lg-param-list">${params.map(renderParamRowHtml).join('')}</div></div>${settlersBanner}`;
+    wireParamControls(body);
+    body.querySelector('[data-lg-jump="faustus"]')?.addEventListener('click', () => {
+      switchTab('gamba');
+      if (typeof switchGambaSubTab === 'function') switchGambaSubTab('faustus');
+    });
+  }
+
+  if (leaguesPendingFocus) {
+    const sel = leaguesPendingFocus;
+    leaguesPendingFocus = null;
+    requestAnimationFrame(() => {
+      if (!tokenCheck()) return;
+      const target = host.querySelector(sel);
+      if (target) {
+        const box = target.closest('.lg-param, .lg-womb-box, .lg-dw-section-box, .lg-mirror-card') || target;
+        if (typeof highlightTargetElement === 'function') highlightTargetElement(box);
+        else box.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  }
+}
+
+// ---- Custom Map Stats ----
 async function searchLeagueMapStats(q) {
   const current = leaguesStatSearchRequests.begin();
   const res = await apiRequest(`/api/leagues/stats/search?q=${encodeURIComponent(q || '')}&limit=60`, { cache: 'no-store' }, current);
@@ -696,6 +1393,7 @@ function addCustomLeagueStat(statId, statKey, value, comment) {
   leaguesDraft.customMapStats.push({ statId, statKey, value, comment: comment || '' });
   updateLeaguesSummaryBadges();
   renderLeaguesCustomList();
+  notifyLeaguesDraft();
   toast(lt.toastAdded);
 }
 
@@ -721,13 +1419,17 @@ function renderLeaguesCustomList() {
         if (!validNumbers([inp])) return;
         leaguesDraft.customMapStats[i].value = inp.valueAsNumber;
         updateLeaguesSummaryBadges();
+        notifyLeaguesDraft();
       }
     };
   });
   body.querySelectorAll('[data-lgcnote]').forEach(inp => {
     inp.onchange = () => {
       const i = Number(inp.dataset.lgcnote);
-      if (leaguesDraft.customMapStats[i]) leaguesDraft.customMapStats[i].comment = inp.value;
+      if (leaguesDraft.customMapStats[i]) {
+        leaguesDraft.customMapStats[i].comment = inp.value;
+        notifyLeaguesDraft();
+      }
     };
   });
   body.querySelectorAll('[data-lgcdel]').forEach(btn => {
@@ -736,6 +1438,7 @@ function renderLeaguesCustomList() {
       leaguesDraft.customMapStats.splice(i, 1);
       updateLeaguesSummaryBadges();
       renderLeaguesCustomList();
+      notifyLeaguesDraft();
     };
   });
 }
@@ -748,6 +1451,7 @@ function applyLeaguesQuickTemplate(kind) {
     leaguesDraft.customMapStats = [];
     leaguesDraft.wombgifts = { ignoreDropLevel: false, types: {} };
     renderLeaguesAll();
+    notifyLeaguesDraft();
     toast(lt.toastQuick(lt.qClearAll));
     return;
   }
@@ -773,6 +1477,7 @@ function applyLeaguesQuickTemplate(kind) {
       settlers_cb_boss_mult: 1.5,
     };
     renderLeaguesAll();
+    notifyLeaguesDraft();
     toast(lt.toastQuick(lt.qCoop));
   } else if (kind === 'abundance') {
     leaguesDraft.values = {
@@ -803,13 +1508,15 @@ function applyLeaguesQuickTemplate(kind) {
       merc_chance: 50,
     };
     renderLeaguesAll();
+    notifyLeaguesDraft();
     toast(lt.toastQuick(lt.qAbundance));
   }
 }
 
-async function saveLeagues() {
-  if (!leaguesDraft) return;
-  if (!validNumbers($('panelLeagues').querySelectorAll('input[type="number"]:not(#lgCustomVal)'))) return;
+async function saveLeagues(opts = null) {
+  if (!leaguesDraft) return false;
+  const panel = $('panelLeagues');
+  if (panel && typeof validNumbers === 'function' && !validNumbers(panel.querySelectorAll('input[type="number"]:not(#lgCustomVal)'))) return false;
   const payload = {
     enabled: !!leaguesDraft.enabled,
     applyToNonAtlasMaps: !!leaguesDraft.applyToNonAtlasMaps,
@@ -817,20 +1524,37 @@ async function saveLeagues() {
     customMapStats: (leaguesDraft.customMapStats || []).filter(x => x.statId && x.value !== 0),
     wombgifts: leaguesDraft.wombgifts || { ignoreDropLevel: false, types: {} }
   };
+  const headers = { 'Content-Type': 'application/json' };
+  if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
   const res = await apiRequest('/api/leagues/save', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify(payload)
   });
-  if (!res.ok) return;
+  if (!res.ok) return false;
   const j = res.data;
   if (j.state) {
-    leaguesData = j.state;
+    const prevGroups = leaguesData?.groups || [];
+    const prevParams = leaguesData?.params || [];
+    const prevWomb = leaguesData?.wombgiftCatalog;
+    leaguesData = {
+      ...j.state,
+      groups: (j.state.groups && j.state.groups.length) ? j.state.groups : prevGroups,
+      params: (j.state.params && j.state.params.length) ? j.state.params : prevParams,
+      wombgiftCatalog: (j.state.wombgiftCatalog && j.state.wombgiftCatalog.length) ? j.state.wombgiftCatalog : prevWomb
+    };
+    leaguesSaved = cloneLeaguesConfig(leaguesData.config);
     leaguesDraft = cloneLeaguesConfig(leaguesData.config);
-    studioNav.baseline('leagues');
+    if (typeof studioNav !== 'undefined') studioNav.baseline('leagues');
+  } else {
+    leaguesSaved = cloneLeaguesConfig(payload);
+    leaguesDraft = cloneLeaguesConfig(payload);
+    if (typeof studioNav !== 'undefined') studioNav.baseline('leagues');
   }
   renderLeaguesAll();
-  toast(LT().toastSaved);
+  if (typeof bsSync !== 'undefined') bsSync.notify('leagues', 'saved', 'leagues');
+  if (!opts?.silentToast && typeof toast === 'function') toast(LT().toastSaved);
+  return true;
 }
 
 async function resetLeagues() {
@@ -839,11 +1563,21 @@ async function resetLeagues() {
   if (!res.ok) return;
   const j = res.data;
   if (j.state) {
-    leaguesData = j.state;
+    const prevGroups = leaguesData?.groups || [];
+    const prevParams = leaguesData?.params || [];
+    const prevWomb = leaguesData?.wombgiftCatalog;
+    leaguesData = {
+      ...j.state,
+      groups: (j.state.groups && j.state.groups.length) ? j.state.groups : prevGroups,
+      params: (j.state.params && j.state.params.length) ? j.state.params : prevParams,
+      wombgiftCatalog: (j.state.wombgiftCatalog && j.state.wombgiftCatalog.length) ? j.state.wombgiftCatalog : prevWomb
+    };
+    leaguesSaved = cloneLeaguesConfig(leaguesData.config);
     leaguesDraft = cloneLeaguesConfig(leaguesData.config);
-    studioNav.baseline('leagues');
+    if (typeof studioNav !== 'undefined') studioNav.baseline('leagues');
   }
   renderLeaguesAll();
+  if (typeof bsSync !== 'undefined') bsSync.notify('leagues', 'saved', 'leagues');
   toast(LT().toastReset);
 }
 
@@ -861,13 +1595,12 @@ function applyLangLeagues() {
   set('btnLgQuickCoop', lt.qCoop);
   set('btnLgQuickAbundance', lt.qAbundance);
   set('btnLgQuickClear', lt.qClearAll);
+  set('lgSubBtnAll', lt.subAll);
   set('lgSubBtnMapsCore', lt.subMapsCore);
   set('lgSubBtnLeagues', lt.subLeagues);
   set('lgSubBtnEndgame', lt.subEndgame);
+  set('lgSubBtnChanged', lt.subChanged);
   set('lgSubBtnCustom', lt.subCustom);
-  set('lblLgOnlyChanged', lt.onlyChanged);
-  set('lblLgEndgameNoteTitle', lt.endgameNoteTitle);
-  set('lblLgEndgameNoteBody', lt.endgameNoteBody);
   set('lblLgCustomTitle', lt.customTitle);
   set('lblLgCustomSub', lt.customSub);
   set('lgCustomEmpty', lt.customEmpty);
@@ -878,11 +1611,16 @@ function applyLangLeagues() {
   if ($('lgCustomSearch')) $('lgCustomSearch').placeholder = lt.customSearchPh;
   if ($('lgCustomVal')) $('lgCustomVal').placeholder = lt.customValPh;
   if ($('lgCustomComment')) $('lgCustomComment').placeholder = lt.customNotePh;
+  if (typeof leaguesHubMirrors !== 'undefined') leaguesHubMirrors.unmountEmbeddedBreachTree();
   updateLeaguesSummaryBadges();
   if (leaguesLoaded) {
-    renderLeaguesSubtabCards('maps_core', 'lgMapsCoreGrid', true);
-    renderLeaguesSubtabCards('leagues', 'lgLeaguesGrid', true);
-    renderLeaguesSubtabCards('endgame', 'lgEndgameGrid', true);
+    if (!isLeaguesPanelVisible()) {
+      leaguesDetailStale = true;
+    } else if (leaguesActiveCard) {
+      renderLeagueDetailView();
+    } else {
+      renderLeagueHubGrid();
+    }
     renderLeaguesStatSearchResults();
     document.querySelectorAll('[data-lgcdel]').forEach(btn => {
       btn.title = lt.removeStat;
@@ -891,29 +1629,68 @@ function applyLangLeagues() {
   }
 }
 
+function wireLeaguesSyncSubscriptions() {
+  if (leaguesSyncWired || typeof bsSync === 'undefined') return;
+  leaguesSyncWired = true;
+  const origin = typeof leaguesHubMirrors !== 'undefined' ? leaguesHubMirrors.ORIGIN : 'leagues-hub';
+  const onLinkedChange = payload => {
+    if (!leaguesLoaded) return;
+    if (!isLeaguesPanelVisible()) {
+      leaguesDetailStale = true;
+      updateLeaguesSummaryBadges();
+      return;
+    }
+    if (leaguesActiveCard) {
+      if (payload.kind === 'loaded') {
+        refreshLeagueHubBadges();
+        return;
+      }
+      if (leaguesActiveCard === 'breach' && leaguesActiveInner === 'breach_tree' && payload.domain === 'trees.breach'
+          && typeof leaguesHubMirrors !== 'undefined' && $('lgDetailHost')?.querySelector('.lg-breach-graph-host canvas')) {
+        leaguesHubMirrors.syncBreachTreeMirrorInPlace($('lgDetailHost'), payload.kind);
+        refreshLeagueHubBadges();
+        return;
+      }
+      const domains = typeof leaguesHubMirrors !== 'undefined' ? leaguesHubMirrors.getCardDomains(leaguesActiveCard) : ['leagues'];
+      if (domains.includes(payload.domain)) {
+        renderLeagueDetailView();
+      } else {
+        refreshLeagueHubBadges();
+      }
+    } else if (leaguesActiveSub !== 'custom') {
+      renderLeagueHubGrid();
+    }
+  };
+  for (const domain of ['affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']) {
+    bsSync.subscribe(domain, onLinkedChange, origin);
+  }
+}
+
 function wireLeaguesEvents() {
-  if ($('btnSaveLeagues')) $('btnSaveLeagues').onclick = saveLeagues;
+  if ($('btnSaveLeagues')) $('btnSaveLeagues').onclick = () => {
+    if (typeof studioNav !== 'undefined') studioNav.save('leagues');
+    else saveLeagues();
+  };
   if ($('btnResetLeagues')) $('btnResetLeagues').onclick = resetLeagues;
   studioNav.register('leagues', {
     save: saveLeagues,
-    discard: async () => {
-      if (!leaguesData) return;
-      leaguesDraft = cloneLeaguesConfig(leaguesData.config);
-      renderLeaguesAll();
-      studioNav.baseline('leagues');
-    }
+    discard: discardLeagues,
+    linkedDomains: () => ['leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']
   });
+  wireLeaguesSyncSubscriptions();
   if ($('lgEnabled')) {
     $('lgEnabled').onchange = () => {
       if (!leaguesDraft) return;
       leaguesDraft.enabled = $('lgEnabled').checked;
       updateLeaguesSummaryBadges();
+      notifyLeaguesDraft();
     };
   }
   if ($('lgNonAtlas')) {
     $('lgNonAtlas').onchange = () => {
       if (!leaguesDraft) return;
       leaguesDraft.applyToNonAtlasMaps = $('lgNonAtlas').checked;
+      notifyLeaguesDraft();
     };
   }
   if ($('btnLgQuickCoop')) $('btnLgQuickCoop').onclick = () => applyLeaguesQuickTemplate('coop');
@@ -921,23 +1698,13 @@ function wireLeaguesEvents() {
   if ($('btnLgQuickClear')) $('btnLgQuickClear').onclick = () => applyLeaguesQuickTemplate('clear');
 
   document.querySelectorAll('#lgSubtabs .subtab').forEach(btn => {
-    btn.onclick = () => switchLeaguesSub(btn.dataset.lgsub);
+    btn.onclick = () => switchLeaguesSub(btn.dataset.lgsub, { fromUser: true });
   });
 
   if ($('lgLeagueFilter')) {
     $('lgLeagueFilter').oninput = e => {
       leaguesFilterText = e.target.value || '';
-      renderLeaguesSubtabCards('maps_core', 'lgMapsCoreGrid', true);
-      renderLeaguesSubtabCards('leagues', 'lgLeaguesGrid', true);
-      renderLeaguesSubtabCards('endgame', 'lgEndgameGrid', true);
-    };
-  }
-  if ($('lgOnlyChanged')) {
-    $('lgOnlyChanged').onchange = e => {
-      leaguesOnlyChanged = !!e.target.checked;
-      renderLeaguesSubtabCards('maps_core', 'lgMapsCoreGrid', true);
-      renderLeaguesSubtabCards('leagues', 'lgLeaguesGrid', true);
-      renderLeaguesSubtabCards('endgame', 'lgEndgameGrid', true);
+      if (!leaguesActiveCard) renderLeagueHubGrid();
     };
   }
   if ($('lgCustomSearch')) {
@@ -946,4 +1713,30 @@ function wireLeaguesEvents() {
       leaguesStatSearchRequests.schedule(() => searchLeagueMapStats(q), 180);
     };
   }
+}
+
+if (typeof window !== 'undefined') {
+  window.openLeagueCard = openLeagueCard;
+  window.closeLeagueCard = closeLeagueCard;
+  window.getOpenLeagueCard = getOpenLeagueCard;
+  window.getLeagueParamInnerTab = getLeagueParamInnerTab;
+  window.restoreLeaguesRoute = restoreLeaguesRoute;
+  window.refreshLeagueHubBadges = refreshLeagueHubBadges;
+  window.onLeaguesTabShown = onLeaguesTabShown;
+}
+
+if (typeof bsSync !== 'undefined') {
+  bsSync.register('leagues', {
+    view: 'leagues',
+    ensureLoaded: () => (leaguesLoaded && leaguesDraft) ? Promise.resolve(true) : loadLeagues(),
+    isLoaded: () => !!leaguesLoaded && !!leaguesDraft,
+    getDraft: () => leaguesDraft,
+    getSaved: () => leaguesSaved,
+    applyExternal: () => { renderLeaguesAll(); },
+    save: opts => saveLeagues(opts),
+    discard: opts => discardLeagues(opts),
+    dirtyCount: () => leaguesDirtyCount(),
+    isDirty: () => leaguesDirtyCount() > 0,
+    countActive: groupId => countLeaguesActiveByGroup(groupId)
+  });
 }

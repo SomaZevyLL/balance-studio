@@ -647,7 +647,7 @@ internal static class SmartIdentifyEvaluator
     internal static bool IsEligibleCandidate(Item item, ItemCatalog.BaseType type, int areaLevel, bool playerDropped, SmartIdentifyConfig? cfg)
     {
         if (cfg is null || !cfg.Enabled) return false;
-        if (playerDropped || item.Identified) return false;
+        if (playerDropped || item.Identified || item.Corrupted || item.Mirrored) return false;
         if (item.Rarity == ItemRarity.Rare)
         {
             if (!cfg.IdentifyRare) return false;

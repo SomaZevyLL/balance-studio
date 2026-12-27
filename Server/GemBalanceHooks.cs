@@ -52,6 +52,123 @@ public sealed class GemBalanceHooks : IDisposable
         Stat.SkillIsBrandSkill,
     ];
 
+    // Exact buff stats read by AuraCatalog.RawStats for Herald skills (never scaling reservation, cooldowns, duration, or minion caps).
+    internal static readonly HashSet<uint> HeraldBuffStats =
+    [
+        Stat.PhysicalDamagePctToAddAsFire,
+        Stat.AttackMinimumAddedColdDamage,
+        Stat.AttackMaximumAddedColdDamage,
+        Stat.SpellMinimumAddedColdDamage,
+        Stat.SpellMaximumAddedColdDamage,
+        Stat.AttackMinimumAddedLightningDamage,
+        Stat.AttackMaximumAddedLightningDamage,
+        Stat.SpellMinimumAddedLightningDamage,
+        Stat.SpellMaximumAddedLightningDamage,
+        Stat.HeraldOfPurityPhysicalDamagePlusPctFinal,
+        Stat.SkillBuffGrantsChanceToPoisonPct,
+        Stat.HeraldOfAgonyPoisonDamagePlusPctFinal,
+        Stat.SkillBuffGrantsDamagePlusPctFinalPerHeraldSkillAffectingYou,
+    ];
+
+    // Exact buff-grant source stats defined in GolemCatalog for buff-granting Golem skills
+    // (excludes no-buff transfigured variants like "of Hordes" / Meteor / Shattering / Maelström / Scavenging).
+    internal static readonly HashSet<uint> GolemBuffSourceStats =
+    [
+        Stat.ChaosGolemGrantsDotMultiplierPlus,
+        Stat.ChaosGolemGrantsChaosResistancePct,
+        Stat.IceGolemGrantsAccuracyRatingPlus,
+        Stat.IceGolemGrantsCriticalStrikeChancePlusPct,
+        Stat.FireGolemGrantsDamagePlusPct,
+        Stat.FireGolemGrantsAreaOfEffectPlusPct,
+        Stat.StoneGolemGrantsBaseLifeRegenerationRatePerMinute,
+        Stat.StoneGolemGrantsDefencesPlusPct,
+        Stat.StoneGolemGrantsMeleeDamageRemovedFromStoneGolemBeforeLifeOrEsPct,
+        Stat.LightningGolemGrantsAttackAndCastSpeedPlusPct,
+        Stat.LightningGolemGrantsBaseManaRegenerationRatePerMinute,
+        Stat.BoneGolemGrantsMinionMinimumAddedPhysicalDamage,
+        Stat.BoneGolemGrantsMinionMaximumAddedPhysicalDamage,
+    ];
+
+    static readonly HashSet<string> GemXpQualityEffectIds = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SupportEmpower",
+        "SupportEnlighten",
+        "SupportEnhance",
+        "SupportAwakenedEmpower",
+        "SupportAwakenedEnlighten",
+        "SupportAwakenedEnhance",
+    };
+
+    public static bool HasGemXpQualityLimit(GemDescriptor desc, GemCatalogBridge? catalog = null)
+    {
+        if (GemXpQualityEffectIds.Contains(desc.EffectId)) return true;
+        if (catalog is not null)
+        {
+            foreach (var q in catalog.QualityStatsFor(desc.EffectRow))
+                if (q.StatKey == Stat.LocalGemExperienceGainPlusPct)
+                    return true;
+        }
+        return false;
+    }
+
+    public static bool SupportsEffectStrength(GemDescriptor desc, IReadOnlyDictionary<string, int>? baseStats = null)
+    {
+        if (desc.IsSupport) return true;
+        if (desc.Tags.Contains("Aura") || desc.Tags.Contains("Curse")) return true;
+        if (baseStats is not null && (baseStats.ContainsKey("curse") || baseStats.ContainsKey("is_curse"))) return true;
+
+        bool isHerald = desc.Tags.Contains("Herald") || desc.EffectId.StartsWith("Herald", StringComparison.Ordinal);
+        if (isHerald)
+        {
+            if (baseStats is null) return true;
+            foreach (string key in baseStats.Keys)
+                if (ResolveStatKey(key) is uint sk && HeraldBuffStats.Contains(sk))
+                    return true;
+            return false;
+        }
+
+        bool isGolem = desc.Tags.Contains("Golem")
+            || (desc.EffectId.StartsWith("Summon", StringComparison.Ordinal) && desc.EffectId.Contains("Golem", StringComparison.Ordinal));
+        if (isGolem)
+        {
+            if (baseStats is not null)
+            {
+                foreach (string key in baseStats.Keys)
+                    if (ResolveStatKey(key) is uint sk && GolemBuffSourceStats.Contains(sk))
+                        return true;
+                return false;
+            }
+            return !desc.EffectId.EndsWith("AltX", StringComparison.Ordinal)
+                && (!desc.EffectId.EndsWith("AltY", StringComparison.Ordinal)
+                    || desc.EffectId.Equals("SummonStoneGolemAltY", StringComparison.Ordinal));
+        }
+
+        return false;
+    }
+
+    static bool IsHeraldEffect(GemDescriptor? desc, int? actualEffectRow)
+    {
+        if (desc is { IsSupport: true }) return false;
+        if (desc is not null && (desc.Tags.Contains("Herald") || desc.EffectId.StartsWith("Herald", StringComparison.Ordinal)))
+            return true;
+        if (actualEffectRow is int row && Program.Skills?.EffectId(row) is { } eid && eid.StartsWith("Herald", StringComparison.Ordinal))
+            return true;
+        return false;
+    }
+
+    static bool IsBuffGolemEffect(GemDescriptor? desc, IReadOnlyDictionary<uint, int> stats, int? actualEffectRow)
+    {
+        if (desc is { IsSupport: true }) return false;
+        bool isGolem = (desc is not null && (desc.Tags.Contains("Golem")
+                || (desc.EffectId.StartsWith("Summon", StringComparison.Ordinal) && desc.EffectId.Contains("Golem", StringComparison.Ordinal))))
+            || (actualEffectRow is int row && Program.Skills?.EffectId(row) is { } eid
+                && eid.StartsWith("Summon", StringComparison.Ordinal) && eid.Contains("Golem", StringComparison.Ordinal));
+        if (!isGolem) return false;
+        foreach (uint key in GolemBuffSourceStats)
+            if (stats.ContainsKey(key)) return true;
+        return false;
+    }
+
     readonly BalanceStudioState _state;
     readonly GemCatalogBridge _catalog;
 
@@ -318,7 +435,7 @@ public sealed class GemBalanceHooks : IDisposable
             if (delta != 0)
             {
                 int next = (int)Math.Clamp(target.GetValueOrDefault(q.StatKey) + delta, int.MinValue, int.MaxValue);
-                if (next == 0 && (isRemoved || (isOverridden && targetVal == 0)) && !HasBaseKeyAtZero(q.StatKey))
+                if (next == 0 && (isRemoved || targetVal == 0) && !HasBaseKeyAtZero(q.StatKey))
                     target.Remove(q.StatKey);
                 else
                     target[q.StatKey] = next;
@@ -377,8 +494,49 @@ public sealed class GemBalanceHooks : IDisposable
         IReadOnlyDictionary<uint, int>? stockBaseOverride = null)
     {
         bool isSupport = desc?.IsSupport ?? false;
-        bool isAura = desc is not null && desc.Tags.Contains("Aura");
-        bool isCurse = stats.ContainsKey(OwnAuraRestriction.Curse);
+        bool isAura = !isSupport && desc is not null && desc.Tags.Contains("Aura");
+        bool isCurse = !isSupport && (stats.ContainsKey(OwnAuraRestriction.Curse)
+            || (desc is not null && desc.Tags.Contains("Curse")));
+        bool isHerald = !isSupport && IsHeraldEffect(desc, actualEffectRow);
+        bool isBuffGolem = !isSupport && IsBuffGolemEffect(desc, stats, actualEffectRow);
+
+        // Pre-resolve explicit StatOverrides and RemovedStats keys so BonusLevel and EffectStrengthPct
+        // never double-scale or distort explicitly overridden/removed base stats.
+        HashSet<uint>? overriddenStatKeys = null;
+        if (ov.StatOverrides is { Count: > 0 })
+        {
+            overriddenStatKeys = new HashSet<uint>(ov.StatOverrides.Count);
+            foreach (string rawKey in ov.StatOverrides.Keys)
+                if (ResolveStatKey(rawKey) is uint sk) overriddenStatKeys.Add(sk);
+        }
+
+        HashSet<uint>? removedStatKeys = null;
+        if (ov.RemovedStats is { Count: > 0 })
+        {
+            removedStatKeys = new HashSet<uint>(ov.RemovedStats.Count);
+            foreach (string rawKey in ov.RemovedStats)
+            {
+                if (ov.StatOverrides is not null && ov.StatOverrides.ContainsKey(rawKey)) continue;
+                if (ResolveStatKey(rawKey) is uint sk) removedStatKeys.Add(sk);
+            }
+        }
+
+        IReadOnlyDictionary<uint, int>? cachedStockBase = stockBaseOverride;
+        bool stockBaseLoaded = stockBaseOverride is not null;
+        IReadOnlyDictionary<uint, int>? GetStockBase()
+        {
+            if (stockBaseLoaded) return cachedStockBase;
+            stockBaseLoaded = true;
+            int row = actualEffectRow ?? desc?.EffectRow ?? -1;
+            if (row >= 0 && Program.Skills is not null)
+            {
+                var stockRaw = RunWithoutOverrides(() => Program.Skills.EffectStats(row, level, 0));
+                var map = new Dictionary<uint, int>(stockRaw.Count);
+                foreach (var (k, v) in stockRaw) map[k] = v;
+                cachedStockBase = map;
+            }
+            return cachedStockBase;
+        }
 
         // 1) Bonus level for active gems: apply per-level stat delta from SkillCatalog
         if (ov.BonusLevel != 0)
@@ -394,7 +552,7 @@ public sealed class GemBalanceHooks : IDisposable
                 {
                     var baseList = RunWithoutOverrides(() => Program.Skills.EffectStats(desc.EffectRow, level, 0));
                     var boostedList = RunWithoutOverrides(() => Program.Skills.EffectStats(desc.EffectRow, targetLevel, 0));
-                    ApplyStatDelta(baseList, boostedList, stats);
+                    ApplyStatDelta(baseList, boostedList, stats, ov.StatOverrides, removedStatKeys);
                 }
             }
         }
@@ -403,20 +561,37 @@ public sealed class GemBalanceHooks : IDisposable
         if (ov.BonusQuality != 0 && isSupport)
             AddStat(stats, Stat.SupportedActiveSkillGemQualityPct, ov.BonusQuality);
 
-        // 3) Support / Aura / Curse effect strength (%)
+        // 3) Support / Aura / Curse / Herald / Golem effect strength (%)
         if (Math.Abs(ov.EffectStrengthPct) > 1e-6)
         {
             int pct = (int)Math.Round(ov.EffectStrengthPct);
-            if (isAura)
+            if (isAura && pct != 0)
                 AddStat(stats, Stat.AuraEffectPlusPct, pct);
-            if (isCurse)
+            if (isCurse && pct != 0)
                 AddStat(stats, Stat.CurseEffectPlusPct, pct);
+            if (isBuffGolem && pct != 0)
+                AddStat(stats, Stat.GolemBuffEffectPlusPct, pct);
+            if (isHerald)
+            {
+                double factor = Math.Max(0.0, (100.0 + ov.EffectStrengthPct) / 100.0);
+                foreach (uint key in stats.Keys.ToArray())
+                {
+                    if (!HeraldBuffStats.Contains(key)) continue;
+                    if (overriddenStatKeys is not null && overriddenStatKeys.Contains(key)) continue;
+                    if (removedStatKeys is not null && removedStatKeys.Contains(key)) continue;
+                    int val = stats[key];
+                    if (val == 0) continue;
+                    stats[key] = (int)Math.Clamp(Math.Round(val * factor, MidpointRounding.AwayFromZero), int.MinValue, int.MaxValue);
+                }
+            }
             if (isSupport)
             {
                 double factor = (100.0 + ov.EffectStrengthPct) / 100.0;
                 foreach (uint key in stats.Keys.ToArray())
                 {
                     if (NonScalableSupportStats.Contains(key)) continue;
+                    if (overriddenStatKeys is not null && overriddenStatKeys.Contains(key)) continue;
+                    if (removedStatKeys is not null && removedStatKeys.Contains(key)) continue;
                     int val = stats[key];
                     if (val == 0 || val == 1) continue; // skip boolean flags
                     stats[key] = (int)Math.Clamp(Math.Round(val * factor), int.MinValue, int.MaxValue);
@@ -434,11 +609,38 @@ public sealed class GemBalanceHooks : IDisposable
         }
 
         // 5) Attack / Cast speed (%)
+        // Core's SpellTiming & Skills.cs read own(BaseCastSpeedPlusPct) for spells (never own(AttackAndCastSpeedPlusPct)),
+        // while SupportedAttackTiming reads gem.Stats[AttackSpeedPlusPct] for attacks.
         if (Math.Abs(ov.SpeedPct) > 1e-6)
         {
             int rounded = (int)Math.Round(ov.SpeedPct);
             if (rounded != 0)
-                AddStat(stats, Stat.AttackAndCastSpeedPlusPct, rounded);
+            {
+                int rowForKind = actualEffectRow ?? desc?.EffectRow ?? -1;
+                bool isAttack = !isSupport && ((desc is not null && desc.Tags.Contains("Attack"))
+                    || (rowForKind >= 0 && Program.Skills is not null && Program.Skills.IsAttack(rowForKind)));
+                bool isSpell = !isSupport && ((desc is not null && desc.Tags.Contains("Spell"))
+                    || (rowForKind >= 0 && Program.Skills is not null && Program.Skills.IsSpell(rowForKind)));
+
+                if (isSupport)
+                {
+                    AddStat(stats, Stat.AttackSpeedPlusPct, rounded);
+                    AddStat(stats, Stat.BaseCastSpeedPlusPct, rounded);
+                }
+                else if (isSpell && !isAttack)
+                {
+                    AddStat(stats, Stat.BaseCastSpeedPlusPct, rounded);
+                }
+                else if (isAttack && !isSpell)
+                {
+                    AddStat(stats, Stat.AttackSpeedPlusPct, rounded);
+                }
+                else
+                {
+                    AddStat(stats, Stat.BaseCastSpeedPlusPct, rounded);
+                    AddStat(stats, Stat.AttackSpeedPlusPct, rounded);
+                }
+            }
         }
 
         // 6) Flat radius (+N) & AoE (%)
@@ -505,18 +707,7 @@ public sealed class GemBalanceHooks : IDisposable
         //     QualityOverrides, support gems and character passives remain strictly additive.
         if (ov.StatOverrides is { Count: > 0 })
         {
-            IReadOnlyDictionary<uint, int>? stockBase = stockBaseOverride;
-            if (stockBase is null)
-            {
-                int row = actualEffectRow ?? desc?.EffectRow ?? -1;
-                if (row >= 0 && Program.Skills is not null)
-                {
-                    var stockRaw = RunWithoutOverrides(() => Program.Skills.EffectStats(row, level, 0));
-                    var map = new Dictionary<uint, int>(stockRaw.Count);
-                    foreach (var (k, v) in stockRaw) map[k] = v;
-                    stockBase = map;
-                }
-            }
+            var stockBase = GetStockBase();
 
             int stockCooldownCount = stockBase is not null
                 ? stockBase.GetValueOrDefault(Stat.BaseCooldownCount)
@@ -569,20 +760,37 @@ public sealed class GemBalanceHooks : IDisposable
             }
         }
 
-        // 12) Removed native stats (applied last so removed stats stay absent from EffectStats)
+        // 12) Removed native stats: subtract only the gem's base contribution at this level so
+        //     independent quality contributions (e.g. Heavy Strike 20% Q double damage) are preserved
+        //     and subsequent quality adjustments never go negative.
         if (ov.RemovedStats is { Count: > 0 })
         {
+            var stockBase = GetStockBase();
             foreach (string rawKey in ov.RemovedStats)
             {
                 if (ov.StatOverrides is not null && ov.StatOverrides.ContainsKey(rawKey)) continue;
-                if (ResolveStatKey(rawKey) is uint statKey)
+                if (ResolveStatKey(rawKey) is not uint statKey) continue;
+                if (!stats.TryGetValue(statKey, out int currentVal)) continue;
+
+                if (stockBase is not null)
+                {
+                    if (!stockBase.TryGetValue(statKey, out int baseVal)) continue;
+                    int remaining = (int)Math.Clamp((long)currentVal - baseVal, int.MinValue, int.MaxValue);
+                    if (remaining == 0)
+                        stats.Remove(statKey);
+                    else
+                        stats[statKey] = remaining;
+                }
+                else
+                {
                     stats.Remove(statKey);
+                }
             }
         }
     }
 
     internal static void ApplyStatDelta(IReadOnlyList<(uint, int)> before, IReadOnlyList<(uint, int)> after,
-        Dictionary<uint, int> target, Dictionary<string, int>? exact = null)
+        Dictionary<uint, int> target, Dictionary<string, int>? exact = null, HashSet<uint>? excludedKeys = null)
     {
         var delta = new Dictionary<uint, long>(before.Count + after.Count);
         foreach (var (k, v) in before) delta[k] = -(long)v;
@@ -590,6 +798,9 @@ public sealed class GemBalanceHooks : IDisposable
         if (exact is { Count: > 0 })
             foreach (var id in exact.Keys)
                 if (ResolveStatKey(id) is uint key) delta.Remove(key);
+        if (excludedKeys is { Count: > 0 })
+            foreach (uint key in excludedKeys)
+                delta.Remove(key);
         foreach (var (k, d) in delta)
             if (d != 0) AddStat(target, k, d);
     }

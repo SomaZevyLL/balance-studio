@@ -218,6 +218,14 @@ public sealed class AutoLevelGemsEngine : IDisposable
         return playerLevelReq > 0 ? playerLevelReq : statCap;
     }
 
+    public static bool IsProtectedCwdtSelf(
+        Item gem,
+        ItemCatalog catalog,
+        SkillCatalog skills,
+        bool protectCwdtLinks,
+        bool hasPersonalCap) =>
+        protectCwdtLinks && !hasPersonalCap && IsCwdtSupport(catalog, skills, gem, out _);
+
     public static bool IsBlockedByLinkedCwdt(
         Item host,
         int socketIndex,
@@ -322,7 +330,8 @@ public sealed class AutoLevelGemsEngine : IDisposable
                     int? cap = ResolveEffectiveCap(cfg, personal, name, out bool fromPersonal);
                     int? cwdtReq = null;
                     bool cwdtBlocked = cfg.AutoLevelProtectCwdtLinks
-                        && IsBlockedByLinkedCwdt(invItem.Item, s, gem, catalog, skills, out cwdtReq);
+                        && (IsBlockedByLinkedCwdt(invItem.Item, s, gem, catalog, skills, out cwdtReq)
+                            || IsProtectedCwdtSelf(gem, catalog, skills, cfg.AutoLevelProtectCwdtLinks, fromPersonal));
                     int? cwdtInfo = cfg.AutoLevelProtectCwdtLinks ? cwdtReq : null;
                     result.Add(new SocketedGemInfo(
                         idx++, row, invItem.Id, invItem.Item, s, gem, name, level,
@@ -356,22 +365,38 @@ public sealed class AutoLevelGemsEngine : IDisposable
     string SetCharacterPaused(Player player, bool paused)
     {
         string key = CharacterKey(player);
+        bool saved;
         lock (_capsLock)
         {
-            if (!_profiles.TryGetValue(key, out var prof))
+            bool existed = _profiles.TryGetValue(key, out var prof);
+            if (!existed)
             {
                 if (!paused)
                     return InGameText.L(
                         "[balance-studio] Автоповышение для персонажа уже активно.",
                         "[balance-studio] Auto-level is already active for this character.");
+            }
+            var backup = existed ? CloneProfile(prof!) : null;
+            if (!existed)
+            {
                 prof = new CharacterGemCapProfile();
                 _profiles[key] = prof;
             }
-            prof.Paused = paused;
+            prof!.Paused = paused;
             if (!prof.Paused && prof.Caps.Count == 0) _profiles.Remove(key);
-            Interlocked.Increment(ref _capsVersion);
-            SaveCapsLocked();
+            saved = SaveCapsLocked();
+            if (!saved)
+            {
+                if (backup is not null) _profiles[key] = backup;
+                else _profiles.Remove(key);
+            }
+            else
+            {
+                Interlocked.Increment(ref _capsVersion);
+            }
         }
+        if (!saved)
+            return BuildSaveErrorReply();
         MarkDirty(player, invalidateCache: true);
         return paused
             ? InGameText.L(
@@ -381,6 +406,16 @@ public sealed class AutoLevelGemsEngine : IDisposable
                 "[balance-studio] Автоповышение камней возобновлено для этого персонажа.",
                 "[balance-studio] Gem auto-leveling resumed for this character.");
     }
+
+    static CharacterGemCapProfile CloneProfile(CharacterGemCapProfile source) => new()
+    {
+        Paused = source.Paused,
+        Caps = new Dictionary<string, int>(source.Caps, StringComparer.OrdinalIgnoreCase),
+    };
+
+    static string BuildSaveErrorReply() => InGameText.L(
+        "[balance-studio] Ошибка: не удалось сохранить настройки лимитов камней на диск.",
+        "[balance-studio] Error: failed to save gem cap settings to disk.");
 
     public string ExecuteGemCapCommand(Player player, string[] args)
     {
@@ -442,7 +477,8 @@ public sealed class AutoLevelGemsEngine : IDisposable
                     $"[balance-studio] Камень «{resolvedName}» сейчас не вставлен — укажите явный макс. уровень (например: /bs_gemcap \"{resolvedName}\" 5).",
                     $"[balance-studio] Gem \"{resolvedName}\" is not socketed — specify an explicit max level (e.g. /bs_gemcap \"{resolvedName}\" 5).");
             int stopLevel = Math.Clamp(resolvedLevel.Value, ConvenienceConfig.MinGemCapLevel, ConvenienceConfig.MaxGemCapLevel);
-            SetPersonalCap(player, resolvedName, stopLevel);
+            if (!TrySetPersonalCap(player, resolvedName, stopLevel))
+                return BuildSaveErrorReply();
             return InGameText.L(
                 $"[balance-studio] {resolvedName}: зафиксирован на текущем уровне {stopLevel} (автоповышение остановлено).",
                 $"[balance-studio] {resolvedName}: locked at current level {stopLevel} (auto-level stopped).");
@@ -450,14 +486,16 @@ public sealed class AutoLevelGemsEngine : IDisposable
 
         if (isOff)
         {
-            ClearPersonalCap(player, resolvedName);
+            if (!TryClearPersonalCap(player, resolvedName))
+                return BuildSaveErrorReply();
             return InGameText.L(
                 $"[balance-studio] {resolvedName}: ограничение уровня снято.",
                 $"[balance-studio] {resolvedName}: level cap removed.");
         }
 
         int capLevel = parsedLevel!.Value;
-        SetPersonalCap(player, resolvedName, capLevel);
+        if (!TrySetPersonalCap(player, resolvedName, capLevel))
+            return BuildSaveErrorReply();
         bool ru = InGameText.IsRu;
         string curInfo = resolvedLevel is int cl ? InGameText.L(ru, $" (сейчас Lv.{cl})", $" (now Lv.{cl})") : "";
         return InGameText.L(ru,
@@ -468,39 +506,69 @@ public sealed class AutoLevelGemsEngine : IDisposable
     string ClearAllCharacterCaps(Player player)
     {
         string key = CharacterKey(player);
+        bool saved;
         lock (_capsLock)
         {
+            var backup = _profiles.TryGetValue(key, out var existing) ? CloneProfile(existing) : null;
             _profiles.Remove(key);
-            Interlocked.Increment(ref _capsVersion);
-            SaveCapsLocked();
+            saved = SaveCapsLocked();
+            if (!saved)
+            {
+                if (backup is not null) _profiles[key] = backup;
+            }
+            else
+            {
+                Interlocked.Increment(ref _capsVersion);
+            }
         }
+        if (!saved)
+            return BuildSaveErrorReply();
         MarkDirty(player, invalidateCache: true);
         return InGameText.L(
             "[balance-studio] Все личные лимиты камней и пауза сброшены для этого персонажа.",
             "[balance-studio] All personal gem caps and pause cleared for this character.");
     }
 
-    public void SetPersonalCap(Player player, string gemName, int maxLevel)
+    public void SetPersonalCap(Player player, string gemName, int maxLevel) =>
+        TrySetPersonalCap(player, gemName, maxLevel);
+
+    public bool TrySetPersonalCap(Player player, string gemName, int maxLevel)
     {
         string key = CharacterKey(player);
         int clamped = Math.Clamp(maxLevel, ConvenienceConfig.MinGemCapLevel, ConvenienceConfig.MaxGemCapLevel);
+        bool saved;
         lock (_capsLock)
         {
+            var backup = _profiles.TryGetValue(key, out var existing) ? CloneProfile(existing) : null;
             if (!_profiles.TryGetValue(key, out var prof))
                 _profiles[key] = prof = new CharacterGemCapProfile();
             prof.Caps[gemName.Trim()] = clamped;
-            Interlocked.Increment(ref _capsVersion);
-            SaveCapsLocked();
+            saved = SaveCapsLocked();
+            if (!saved)
+            {
+                if (backup is not null) _profiles[key] = backup;
+                else _profiles.Remove(key);
+            }
+            else
+            {
+                Interlocked.Increment(ref _capsVersion);
+            }
         }
-        MarkDirty(player, invalidateCache: true);
+        if (saved) MarkDirty(player, invalidateCache: true);
+        return saved;
     }
 
-    public void ClearPersonalCap(Player player, string gemName)
+    public void ClearPersonalCap(Player player, string gemName) =>
+        TryClearPersonalCap(player, gemName);
+
+    public bool TryClearPersonalCap(Player player, string gemName)
     {
         string key = CharacterKey(player);
         bool hasServerCap = _state.Current.EffectiveConvenience.AutoLevelDefaultCaps.ContainsKey(gemName.Trim());
+        bool saved;
         lock (_capsLock)
         {
+            var backup = _profiles.TryGetValue(key, out var existing) ? CloneProfile(existing) : null;
             if (hasServerCap)
             {
                 if (!_profiles.TryGetValue(key, out var prof))
@@ -513,10 +581,19 @@ public sealed class AutoLevelGemsEngine : IDisposable
                 prof.Caps.Remove(gemName.Trim());
                 if (!prof.Paused && prof.Caps.Count == 0) _profiles.Remove(key);
             }
-            Interlocked.Increment(ref _capsVersion);
-            SaveCapsLocked();
+            saved = SaveCapsLocked();
+            if (!saved)
+            {
+                if (backup is not null) _profiles[key] = backup;
+                else _profiles.Remove(key);
+            }
+            else
+            {
+                Interlocked.Increment(ref _capsVersion);
+            }
         }
-        MarkDirty(player, invalidateCache: true);
+        if (saved) MarkDirty(player, invalidateCache: true);
+        return saved;
     }
 
     (string? Name, int? CurrentLevel, List<SocketedGemInfo>? Ambiguous) ResolveGemTarget(
@@ -610,6 +687,8 @@ public sealed class AutoLevelGemsEngine : IDisposable
                     sb.Append(g.CapFromPersonal ? $" [cap:{cap}]" : $" [srv-cap:{cap}]");
                 if (g.BlockedByCwdt && g.CwdtMaxReqLevel is int req)
                     sb.Append($" [CWDT<=req{req}]");
+                else if (g.BlockedByCwdt)
+                    sb.Append(" [CWDT-guard]");
             }
         }
         sb.Append(" | /bs_gemcap <name|#> <max|stop|off> | pause | resume");
@@ -656,7 +735,7 @@ public sealed class AutoLevelGemsEngine : IDisposable
         }
     }
 
-    void SaveCapsLocked()
+    bool SaveCapsLocked()
     {
         try
         {
@@ -665,10 +744,12 @@ public sealed class AutoLevelGemsEngine : IDisposable
                 Characters = new Dictionary<string, CharacterGemCapProfile>(_profiles, StringComparer.OrdinalIgnoreCase),
             };
             BalanceJsonFile.Write(_capsFilePath, model, CapsJsonOptions, _log);
+            return true;
         }
         catch (Exception ex)
         {
             _log($"[qol] failed to save {_capsFilePath}: {ex.Message}");
+            return false;
         }
     }
 
@@ -883,14 +964,15 @@ public sealed class AutoLevelGemsEngine : IDisposable
                     string name = catalog.GemName(gem);
                     int curLevel = catalog.GemLevel(gem);
 
-                    int? cap = ResolveEffectiveCap(cfg, personal, name, out _);
+                    int? cap = ResolveEffectiveCap(cfg, personal, name, out bool fromPersonal);
                     if (cap is int maxLevel && curLevel >= maxLevel)
                     {
                         blockedByRule = true;
                         continue;
                     }
 
-                    if (protectCwdt && IsBlockedByLinkedCwdt(invItem.Item, s, gem, catalog, skills, out _))
+                    if (protectCwdt && (IsBlockedByLinkedCwdt(invItem.Item, s, gem, catalog, skills, out _)
+                        || IsProtectedCwdtSelf(gem, catalog, skills, protectCwdt, fromPersonal)))
                     {
                         blockedByRule = true;
                         continue;
@@ -937,6 +1019,80 @@ public sealed class AutoLevelGemsEngine : IDisposable
         return new(eligible, blockedByRule, waitingDelay);
     }
 
+    bool IsSocketGemStillAllowed(
+        Player player,
+        PlayerInventories items,
+        ItemCatalog catalog,
+        SkillCatalog skills,
+        ConvenienceConfig cfg,
+        CharacterGemCapProfile? personal,
+        InstanceItems.SocketGem target)
+    {
+        for (int r = 0; r < GemScanRows.Length; r++)
+        {
+            byte row = GemScanRows[r];
+            if (PlayerInventories.InventoryId(row) != target.InventoryId) continue;
+            var rowItems = items.Items(row);
+            for (int i = 0; i < rowItems.Count; i++)
+            {
+                var invItem = rowItems[i];
+                if (invItem.Id != target.ItemId) continue;
+                int s = (int)target.Socket;
+                if (invItem.Item.Sockets is null || s < 0 || s >= invItem.Item.Sockets.Count) return false;
+                if (invItem.Item.Sockets[s].Gem is not { } gem) return false;
+                if ((gem.GemFlags & 4) != 0) return false;
+                if (!Game.GemLevelUpReady(player, gem)) return false;
+                if (Game.NextGemLevel(player, gem, out _) is null) return false;
+
+                string name = catalog.GemName(gem);
+                int curLevel = catalog.GemLevel(gem);
+                int? cap = ResolveEffectiveCap(cfg, personal, name, out bool fromPersonal);
+                if (cap is int maxLevel && curLevel >= maxLevel) return false;
+                if (cfg.AutoLevelProtectCwdtLinks && (IsBlockedByLinkedCwdt(invItem.Item, s, gem, catalog, skills, out _)
+                    || IsProtectedCwdtSelf(gem, catalog, skills, cfg.AutoLevelProtectCwdtLinks, fromPersonal)))
+                    return false;
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    bool HasAnyRuleBlockedReadyGem(
+        Player player,
+        PlayerInventories items,
+        ItemCatalog catalog,
+        SkillCatalog skills,
+        ConvenienceConfig cfg,
+        CharacterGemCapProfile? personal)
+    {
+        for (int r = 0; r < GemScanRows.Length; r++)
+        {
+            var rowItems = items.Items(GemScanRows[r]);
+            for (int i = 0; i < rowItems.Count; i++)
+            {
+                var invItem = rowItems[i];
+                var sockets = invItem.Item.Sockets;
+                if (sockets is null || sockets.Count == 0) continue;
+                for (int s = 0; s < sockets.Count; s++)
+                {
+                    if (sockets[s].Gem is not { } gem) continue;
+                    if ((gem.GemFlags & 4) != 0) continue;
+                    if (!Game.GemLevelUpReady(player, gem)) continue;
+                    if (Game.NextGemLevel(player, gem, out _) is null) continue;
+                    string name = catalog.GemName(gem);
+                    int curLevel = catalog.GemLevel(gem);
+                    int? cap = ResolveEffectiveCap(cfg, personal, name, out bool fromPersonal);
+                    if (cap is int maxLevel && curLevel >= maxLevel) return true;
+                    if (cfg.AutoLevelProtectCwdtLinks && (IsBlockedByLinkedCwdt(invItem.Item, s, gem, catalog, skills, out _)
+                        || IsProtectedCwdtSelf(gem, catalog, skills, cfg.AutoLevelProtectCwdtLinks, fromPersonal)))
+                        return true;
+                }
+            }
+        }
+        return false;
+    }
+
     async Task ExecuteLevelUpAsync(
         Player player,
         AutoGemState st,
@@ -954,7 +1110,22 @@ public sealed class AutoLevelGemsEngine : IDisposable
             Interlocked.Increment(ref _levelUpAttempts);
             async Task RunWork()
             {
-                if (useBatchAll)
+                if (Volatile.Read(ref _disposed) != 0 || player.Closed || player.LeavingArea) return;
+                var freshCfg = _state.Current.EffectiveConvenience;
+                if (!freshCfg.AutoLevelGems) return;
+                var freshPersonal = SnapshotProfile(player);
+                if (freshPersonal?.Paused == true) return;
+
+                var freshItems = Game.ItemsOf(player);
+                var freshCatalog = Game.ItemsFor(player);
+                var freshSkills = Game.SkillsFor(player);
+
+                // Re-verify caps and CWDT protection on the area frame right before leveling.
+                bool safeBatchAll = useBatchAll
+                    && freshCfg.AutoLevelDelaySeconds == 0
+                    && !HasAnyRuleBlockedReadyGem(player, freshItems, freshCatalog, freshSkills, freshCfg, freshPersonal);
+
+                if (safeBatchAll)
                 {
                     await Game.LevelUpAllGems(player);
                 }
@@ -963,6 +1134,12 @@ public sealed class AutoLevelGemsEngine : IDisposable
                     for (int i = 0; i < targets.Count; i++)
                     {
                         if (Volatile.Read(ref _disposed) != 0 || player.Closed || player.LeavingArea) break;
+                        var recheckCfg = _state.Current.EffectiveConvenience;
+                        if (!recheckCfg.AutoLevelGems) break;
+                        var recheckPersonal = SnapshotProfile(player);
+                        if (recheckPersonal?.Paused == true) break;
+                        if (!IsSocketGemStillAllowed(player, freshItems, freshCatalog, freshSkills, recheckCfg, recheckPersonal, targets[i]))
+                            continue;
                         await Game.LevelUpGem(player, targets[i]);
                     }
                 }

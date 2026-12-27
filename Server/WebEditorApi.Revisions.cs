@@ -5,6 +5,7 @@ namespace BalanceStudio;
 public sealed partial class WebEditorServer
 {
     sealed record RevisionRestoreRequest(string? Id);
+    sealed record RevisionCommitRequest(string? Section, string? Reason);
 
     static readonly Dictionary<string, (string Section, string Reason)> ConfigMutationRoutes = new(StringComparer.Ordinal)
     {
@@ -95,14 +96,18 @@ public sealed partial class WebEditorServer
 
     async Task SyncBalanceAsync()
     {
-        _uniqueHooks?.SyncAll();
-        _idolHooks?.SyncRanges();
-        _lootHooks?.SyncSourceOverlays();
-        _craftingEngine?.SyncAll();
-        _leaguesEngine?.SyncAll();
-        _monsterDifficultyEngine?.SyncAll();
-        _campaignEngine?.SyncAll();
-        _campaignEngine?.SyncFastCampaign();
+        if (_uniqueHooks is { IsRegistered: false }) _uniqueHooks.SyncAll();
+        if (_idolHooks is { IsRegistered: false }) _idolHooks.SyncRanges();
+        if (_lootHooks is { IsRegistered: false }) _lootHooks.SyncSourceOverlays();
+        if (_craftingEngine is { IsRegistered: false }) _craftingEngine.SyncAll();
+        if (_leaguesEngine is { IsRegistered: false }) _leaguesEngine.SyncAll();
+        if (_monsterDifficultyEngine is { IsRegistered: false }) _monsterDifficultyEngine.SyncAll();
+        if (_campaignEngine is { IsRegistered: false })
+        {
+            _campaignEngine.SyncAll();
+            _campaignEngine.SyncFastCampaign();
+        }
+        _ladderService?.InvalidateCache();
         if (_campaignEngine is not null)
             await _campaignEngine.RefreshOnlinePlayersAsync(progression: true).ConfigureAwait(false);
     }
@@ -115,6 +120,34 @@ public sealed partial class WebEditorServer
             {
                 Ok = true,
                 MaxRevisions = RevisionHistoryService.MaxRevisions,
+                Revisions = _revisions.ListSummaries(),
+            }).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "POST" && path == "/api/revisions/commit")
+        {
+            RevisionCommitRequest? req = null;
+            try { req = await ReadJsonAsync<RevisionCommitRequest>(ctx).ConfigureAwait(false); }
+            catch (System.Text.Json.JsonException) { }
+
+            string section = string.IsNullOrWhiteSpace(req?.Section) ? "system" : req.Section.Trim();
+            string reason = string.IsNullOrWhiteSpace(req?.Reason) ? "partial_batch_save" : req.Reason.Trim();
+            RevisionSummary? committed = null;
+            try
+            {
+                committed = _revisions.RecordSnapshot(section, reason, isSafety: false);
+            }
+            catch (Exception ex)
+            {
+                _log($"[revisions] explicit commit failed ({section}/{reason}): {ex.Message}");
+                await WriteJsonAsync(ctx, 500, new { Ok = false, Error = "Failed to record revision snapshot." }).ConfigureAwait(false);
+                return true;
+            }
+            await WriteJsonAsync(ctx, 200, new
+            {
+                Ok = true,
+                Revision = committed,
                 Revisions = _revisions.ListSummaries(),
             }).ConfigureAwait(false);
             return true;
@@ -145,20 +178,33 @@ public sealed partial class WebEditorServer
             await SyncBalanceAsync().ConfigureAwait(false);
 
             var curAcc = _access.Current;
-            bool rebind = prevExternal != curAcc.ListenExternal
-                || prevPortalEnabled != curAcc.PortalPortEnabled
-                || prevPortalPort != curAcc.PortalPort;
-            if (rebind && IsAdminListening)
+            bool rebindAdmin = prevExternal != curAcc.ListenExternal && IsAdminListening;
+            bool rebindPortalOnly = !rebindAdmin && IsAdminListening
+                && (prevPortalEnabled != curAcc.PortalPortEnabled || prevPortalPort != curAcc.PortalPort);
+            if (rebindPortalOnly)
                 ApplyListenerMode(curAcc.ListenExternal, curAcc.PortalPortEnabled, curAcc.PortalPort, keepAdmin: true);
 
-            await WriteJsonAsync(ctx, 200, new
+            try
             {
-                Ok = true,
-                Version = _state.Version,
-                RestoredId = target!.Id,
-                SafetyRevision = safety,
-                Revisions = _revisions.ListSummaries(),
-            }).ConfigureAwait(false);
+                await WriteJsonAsync(ctx, 200, new
+                {
+                    Ok = true,
+                    Version = _state.Version,
+                    RestoredId = target!.Id,
+                    SafetyRevision = safety,
+                    Revisions = _revisions.ListSummaries(),
+                    ListenerModeChanged = rebindAdmin || rebindPortalOnly,
+                    AdminRebound = rebindAdmin,
+                }).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (rebindAdmin && IsAdminListening)
+                {
+                    var latest = _access.Current;
+                    ApplyListenerMode(latest.ListenExternal, latest.PortalPortEnabled, latest.PortalPort, keepAdmin: false);
+                }
+            }
             return true;
         }
 

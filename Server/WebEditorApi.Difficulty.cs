@@ -90,7 +90,10 @@ public sealed partial class WebEditorServer
 
     object BuildDifficultyStatePayload()
     {
-        var cfg = _state.Current.Difficulty;
+        var snap = _state.Current;
+        var cfg = snap.Difficulty;
+        var idolScaling = snap.Idols.MapScaling;
+        bool idolScalingActive = snap.Idols.Enabled && idolScaling.Enabled;
         var bossCatalog = DifficultyBossCatalog.Shared;
         var configuredBossMeta = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
         if (cfg.Monsters.BossOverrides is { Count: > 0 })
@@ -159,6 +162,16 @@ public sealed partial class WebEditorServer
             }).ToArray(),
             PassiveQuests = CampaignProgressionEngine.ListPassiveRewardQuests(),
             QuickPresets = BuildQuickDifficultyPresets(),
+            IdolMapScaling = new
+            {
+                Enabled = idolScalingActive,
+                idolScaling.Mode,
+                idolScaling.BaseLifePct,
+                idolScaling.PerUnitLifePct,
+                idolScaling.BaseDamagePct,
+                idolScaling.PerUnitDamagePct,
+                idolScaling.Exponent,
+            },
         };
     }
 
@@ -242,6 +255,29 @@ public sealed partial class WebEditorServer
                     {
                         AllEleResPenaltyPct = 20,
                     },
+                    ShowInMapOverlay = true,
+                },
+            },
+        },
+        new
+        {
+            Id = "atlas_tiers",
+            NameRu = "Прогрессия тиров (T1–T17+)",
+            NameEn = "Atlas Tier Progression (T1–T17+)",
+            DescRu = "Плавный рост сложности по тирам карт: Жёлтые +15% ХП, Красные +25% ХП, T17+ и Уберы (84–100) +35% ХП",
+            DescEn = "Smooth tier scaling across maps: Yellow +15% HP, Red +25% HP, T17+ & Ubers (84–100) +35% HP",
+            Config = new DifficultyCampaignConfig
+            {
+                Monsters = new MonsterDifficultyConfig
+                {
+                    Enabled = true,
+                    AreaLevelRules =
+                    [
+                        new AreaLevelDifficultyRule { Id = "white_maps", Label = "T1–T5", MinLevel = 68, MaxLevel = 72, HpPct = 100, DamagePct = 100 },
+                        new AreaLevelDifficultyRule { Id = "yellow_maps", Label = "T6–T10", MinLevel = 73, MaxLevel = 77, HpPct = 115, DamagePct = 110 },
+                        new AreaLevelDifficultyRule { Id = "red_maps", Label = "T11–T16", MinLevel = 78, MaxLevel = 83, HpPct = 125, DamagePct = 120 },
+                        new AreaLevelDifficultyRule { Id = "endgame_t17", Label = "T17+ / 84–100", MinLevel = 84, MaxLevel = 100, HpPct = 135, DamagePct = 125 },
+                    ],
                     ShowInMapOverlay = true,
                 },
             },

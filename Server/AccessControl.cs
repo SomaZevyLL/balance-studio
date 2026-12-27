@@ -34,14 +34,41 @@ public sealed class AccessControl
     readonly Queue<AccessLogEntry> _auditLog = new(MaxLogEntries + 1);
     readonly ConcurrentDictionary<string, DateTimeOffset> _sessions = new(StringComparer.Ordinal);
     AccessConfig _current;
+    bool _hasValidConfig;
 
     public AccessControl(Action<string> log)
     {
         _log = log;
-        _current = Normalize(Load());
+        var (loaded, valid) = Load(fallbackValid: null);
+        _current = Normalize(loaded);
+        _hasValidConfig = valid;
     }
 
     public AccessConfig Current => Volatile.Read(ref _current);
+    public bool IsFailClosed => !_hasValidConfig;
+
+    public static AccessConfig CreateFailClosedConfig() => Normalize(new AccessConfig
+    {
+        CommandFirewallEnabled = true,
+        AllowLockoutWithEmptyAdmins = true,
+        FirewallMode = "whitelist",
+        AdminAccounts = [],
+        WhitelistCommands = [],
+        ListenExternal = false,
+        PortalPortEnabled = false,
+    });
+
+    public AccessConfig ReloadFromDisk()
+    {
+        lock (_saveLock)
+        {
+            var (loaded, valid) = Load(_hasValidConfig ? _current : null);
+            var next = Normalize(loaded);
+            Volatile.Write(ref _current, next);
+            if (valid) _hasValidConfig = true;
+            return next;
+        }
+    }
 
     public AccessConfig Update(Func<AccessConfig, AccessConfig> transform)
     {
@@ -50,6 +77,7 @@ public sealed class AccessControl
             var next = Normalize(transform(_current));
             SaveAtomic(next);
             Volatile.Write(ref _current, next);
+            _hasValidConfig = true;
             return next;
         }
     }
@@ -72,6 +100,7 @@ public sealed class AccessControl
             var next = Normalize(fresh);
             SaveAtomic(next);
             Volatile.Write(ref _current, next);
+            _hasValidConfig = true;
             if (!keepPassword) RevokeAllSessions();
             return next;
         }
@@ -107,6 +136,7 @@ public sealed class AccessControl
             var next = Normalize(parsed);
             SaveAtomic(next);
             Volatile.Write(ref _current, next);
+            _hasValidConfig = true;
             return next;
         }
     }
@@ -508,19 +538,30 @@ public sealed class AccessControl
 
     // ---- Persistence --------------------------------------------------------------------------
 
-    AccessConfig Load()
+    (AccessConfig Config, bool Valid) Load(AccessConfig? fallbackValid)
     {
+        if (!File.Exists(AccessFilePath))
+            return (new AccessConfig(), true);
+
         try
         {
-            if (!File.Exists(AccessFilePath))
-                return new AccessConfig();
             string json = File.ReadAllText(AccessFilePath);
-            return JsonSerializer.Deserialize<AccessConfig>(json, JsonOptions) ?? new AccessConfig();
+            if (string.IsNullOrWhiteSpace(json))
+                throw new JsonException("Access config file is empty.");
+            var parsed = JsonSerializer.Deserialize<AccessConfig>(json, JsonOptions);
+            if (parsed is null)
+                throw new JsonException("Access config deserialized to null.");
+            return (parsed, true);
         }
         catch (Exception ex)
         {
-            _log($"failed to load {AccessFilePath}: {ex.Message}");
-            return new AccessConfig();
+            if (fallbackValid is not null)
+            {
+                _log($"[access] ERROR: failed to load {AccessFilePath} ({ex.Message}); preserving last valid in-memory configuration.");
+                return (fallbackValid, true);
+            }
+            _log($"[access] ERROR: failed to load {AccessFilePath} ({ex.Message}); entering fail-closed mode (CommandFirewallEnabled=true, empty whitelist, ListenExternal=false).");
+            return (CreateFailClosedConfig(), false);
         }
     }
 

@@ -1,6 +1,7 @@
 // Fast Campaign has its own config. A refresh may update the live badge without replacing a draft.
 let fastCampaignLoaded = false;
 let fastCampaignState = null;
+let fastCampaignSaved = null;
 const fastCampaignRequest = latestRequest();
 const fastCampaignLabels = {
   ru: {
@@ -37,6 +38,20 @@ function readFastCampaign() {
   return { enabled: $('fcEnabled').checked, experience: $('fcXp').valueAsNumber, speed: $('fcSpeed').valueAsNumber };
 }
 
+function isFastCampaignDirty() {
+  return fastCampaignLoaded && fastCampaignSaved
+    && JSON.stringify(readFastCampaign()) !== JSON.stringify(fastCampaignSaved);
+}
+
+function discardFastCampaign() {
+  if (!fastCampaignSaved) return;
+  $('fcEnabled').checked = !!fastCampaignSaved.enabled;
+  $('fcXp').value = fastCampaignSaved.experience;
+  $('fcSpeed').value = fastCampaignSaved.speed;
+  renderFastCampaign();
+  if (typeof studioNav?.patchBaseline === 'function') studioNav.patchBaseline('campaign', { fastCampaign: fastCampaignSaved });
+}
+
 function renderFastCampaign() {
   const t = fastCampaignLabels[lang], cfg = fastCampaignState?.config;
   const conflict = !!fastCampaignState?.originalActive;
@@ -54,6 +69,7 @@ function renderFastCampaign() {
   $('fcEnabled').closest('.card')?.classList.toggle('is-modified', fcMod);
   $('fcXp').closest('.field')?.classList.toggle('is-modified', xpMod);
   $('fcSpeed').closest('.field')?.classList.toggle('is-modified', speedMod);
+  if (typeof updateCampaignXpCombo === 'function') updateCampaignXpCombo();
 }
 
 function applyLangFastCampaign() {
@@ -70,12 +86,13 @@ async function loadFastCampaign(replace = false) {
   if (!current() || !result.ok) return;
   const prev = fastCampaignState;
   fastCampaignState = result.data;
-  if (replace || !studioNav.dirty('fastcampaign')) {
+  if (replace || !isFastCampaignDirty()) {
     const cfg = result.data.config;
     $('fcEnabled').checked = cfg.enabled;
     $('fcXp').value = cfg.experience;
     $('fcSpeed').value = cfg.speed;
-    studioNav.baseline('fastcampaign');
+    fastCampaignSaved = readFastCampaign();
+    if (typeof studioNav?.patchBaseline === 'function') studioNav.patchBaseline('campaign', { fastCampaign: fastCampaignSaved });
   } else if (JSON.stringify(prev?.config) !== JSON.stringify(result.data.config)) {
     toast(fastCampaignLabels[lang].draft);
   }
@@ -84,21 +101,25 @@ async function loadFastCampaign(replace = false) {
   renderFastCampaign();
 }
 
-async function saveFastCampaign() {
+async function saveFastCampaign(opts = null) {
   const root = $('panelFastCampaign');
-  if (!fastCampaignLoaded || root.inert || !validNumbers([$('fcXp'), $('fcSpeed')])) return;
+  if (!fastCampaignLoaded || root.inert || !validNumbers([$('fcXp'), $('fcSpeed')])) return false;
   fastCampaignRequest.cancel();
   root.inert = true;
   try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
     const r = await apiRequest('/api/fastcampaign/save', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers,
       body: JSON.stringify(readFastCampaign())
     });
-    if (!r.ok) return;
+    if (!r.ok) return false;
     fastCampaignState = r.data;
-    studioNav.baseline('fastcampaign');
+    fastCampaignSaved = readFastCampaign();
+    if (typeof studioNav?.patchBaseline === 'function') studioNav.patchBaseline('campaign', { fastCampaign: fastCampaignSaved });
     renderFastCampaign();
-    toast(fastCampaignLabels[lang].saved);
+    if (!opts?.silentToast) toast(fastCampaignLabels[lang].saved);
+    return true;
   } finally { root.inert = false; }
 }
 
@@ -106,9 +127,5 @@ function wireFastCampaignEvents() {
   $('panelFastCampaign').addEventListener('input', renderFastCampaign);
   $('panelFastCampaign').addEventListener('change', renderFastCampaign);
   $('fcRefresh').onclick = () => loadFastCampaign();
-  $('fcSave').onclick = saveFastCampaign;
-  studioNav.register('fastcampaign', {
-    save: saveFastCampaign,
-    discard: () => loadFastCampaign(true)
-  });
+  $('fcSave').onclick = () => saveFastCampaign();
 }

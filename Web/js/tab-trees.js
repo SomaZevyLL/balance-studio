@@ -14,16 +14,22 @@ const TREE_EDIT_I18N = {
     confirm: 'Сбросить все правки выбранного дерева?', include: 'Эффекты мастерства тоже будут сброшены.',
     zero: 'Обнулить характеристики узла', zeroEffect: 'Обнулить характеристики эффекта', remove: 'Удалить',
     search: 'Найти характеристику', value: 'Значение', add: 'Добавить', empty: 'Ничего не найдено',
-    valid: 'Укажите целое число от −2147483648 до 2147483647.', required: 'Добавьте характеристику или включите обнуление.',
+    valid: 'Укажите целое число в безопасном диапазоне (−1 000 000..1 000 000; для % и *_per_* — −100 000..100 000).', required: 'Добавьте характеристику или включите обнуление.',
     saved: 'Изменения сохранены', cleared: 'Исходные значения восстановлены', pending: 'Сохранение…',
     unsavedHint: 'Есть несохранённые правки — нажмите «Сохранить», чтобы применить к дереву.',
     clampHint: max => `Предел ядра: ≤ ${max}`,
     clampWarn: max => `Значение выше предела ядра (≤ ${max}): сервер ограничит его до ${max}.`,
+    clampBranchHint: (max, sum) => `Предел ядра: ≤ ${max} суммарно на ветку (сейчас сумма: ${sum}).`,
+    clampBranchWarn: (max, sum, excess) => `Сумма по ветке ${sum} превышает потолок ядра ≤ ${max}: излишек ${excess} будет обрезан.`,
     clampMutCurHint: 'Потолок ядра: итоговый шанс мутированной валюты ≤ 65% (сумма до +713%).',
     clampMutCurWarn: 'Выше потолка ядра: итоговый шанс мутированной валюты ограничен 65%.',
     clampMutUniqHint: 'Потолок ядра: итоговый шанс Foulborn-мутации ≤ 95% (сумма до +375%).',
     clampMutUniqWarn: 'Выше потолка ядра: итоговый шанс Foulborn-мутации ограничен 95%.',
-    clampIlvlHint: 'Потолок ядра: итоговый уровень предмета (ilvl) ограничен 86.'
+    clampIlvlHint: 'Потолок ядра: итоговый уровень предмета (ilvl) ограничен 86.',
+    ignoredCoreStat: 'Ядро LocalExile пока игнорирует этот стат — правка не повлияет на награды.',
+    displayOnlyStat: 'Только описание: ядро LocalExile не читает этот display-стат — правка не изменит механику.',
+    displayManaStat: 'Только описание: display_mana_cost_reduction_% не снижает стоимость маны (используйте base_mana_cost_-%).',
+    displayGrantedSkillStat: 'Только описание: local_display_* не меняет уровень даруемого умения (задаётся в GrantedEffectsPerLevel).'
   },
   en: {
     copy: 'Copy stats', paste: 'Paste stats', copied: 'Stats copied', bulk: 'Bulk Edit',
@@ -38,22 +44,28 @@ const TREE_EDIT_I18N = {
     confirm: 'Reset all edits for the selected tree?', include: 'Mastery effects will also be reset.',
     zero: 'Zero node stats', zeroEffect: 'Zero effect stats', remove: 'Remove',
     search: 'Find a stat', value: 'Value', add: 'Add', empty: 'No results',
-    valid: 'Enter an integer from −2147483648 to 2147483647.', required: 'Add a stat or select zero stats.',
+    valid: 'Enter an integer in the safe range (−1,000,000..1,000,000; −100,000..100,000 for % and *_per_* stats).', required: 'Add a stat or select zero stats.',
     saved: 'Changes saved', cleared: 'Original values restored', pending: 'Saving…',
     unsavedHint: 'Unsaved changes — click "Save" to apply to the tree.',
     clampHint: max => `Server cap: ≤ ${max}`,
     clampWarn: max => `Exceeds server cap (≤ ${max}): the server will clamp it to ${max}.`,
+    clampBranchHint: (max, sum) => `Core cap: ≤ ${max} branch total (current sum: ${sum}).`,
+    clampBranchWarn: (max, sum, excess) => `Branch total ${sum} exceeds core cap ≤ ${max}: excess ${excess} will be clamped.`,
     clampMutCurHint: 'Server cap: final mutated currency chance ≤ 65% (sum up to +713%).',
     clampMutCurWarn: 'Exceeds server cap: final mutated currency chance is clamped at 65%.',
     clampMutUniqHint: 'Server cap: final Foulborn mutation chance ≤ 95% (sum up to +375%).',
     clampMutUniqWarn: 'Exceeds server cap: final Foulborn mutation chance is clamped at 95%.',
-    clampIlvlHint: 'Server cap: final item level (ilvl) is clamped at 86.'
+    clampIlvlHint: 'Server cap: final item level (ilvl) is clamped at 86.',
+    ignoredCoreStat: 'LocalExile core currently ignores this stat — edits have no effect on rewards.',
+    displayOnlyStat: 'Display-only: LocalExile core does not read this display stat — edits will not change gameplay.',
+    displayManaStat: 'Display-only: display_mana_cost_reduction_% does not reduce mana cost (use base_mana_cost_-% instead).',
+    displayGrantedSkillStat: 'Display-only: local_display_* does not change the granted skill level (defined in GrantedEffectsPerLevel).'
   }
 };
 
 const BREACH_STAT_CLAMPS = {
-  'brequel_equipment_fruit_weapon_and_armour_X_lucky_socket_number_and_links_rolls': { max: 80 },
-  'brequel_unique_fruit_weapon_and_armour_X_lucky_socket_number_and_links_rolls': { max: 80 },
+  'brequel_equipment_fruit_weapon_and_armour_X_lucky_socket_number_and_links_rolls': { max: 80, branchSum: true },
+  'brequel_unique_fruit_weapon_and_armour_X_lucky_socket_number_and_links_rolls': { max: 80, branchSum: true },
   'brequel_equipment_fruit_X_divine_rolls': { max: 10 },
   'brequel_unique_fruit_X_lucky_rolls': { max: 5 },
   'brequel_currency_fruit_X_lucky_rolls': { max: 5 },
@@ -66,6 +78,220 @@ const mountAdminTrees = (() => {
   const drafts = new Map();
   let writing = false, clipboard;
   let pendingSearch;
+  const BREACH_REWARD_FIELDS = ['rareMinAffixes', 'rareMaxAffixTier', 'extraDivineRerolls', 'rareToUniqueUpgradeChancePct', 'foulbornChanceOverridePct'];
+  const DEFAULT_BREACH_BRANCHES = [
+    { index: 0, vanillaCap: 16, nodeCount: 39 },
+    { index: 1, vanillaCap: 16, nodeCount: 39 },
+    { index: 2, vanillaCap: 16, nodeCount: 39 },
+    { index: 3, vanillaCap: 16, nodeCount: 39 }
+  ];
+  let breachBranchesMeta = null;
+  let breachSettingsSaved = null;
+  let breachSettingsDraft = null;
+  let breachSettingsLoaded = false;
+  let breachNodeOverrideCount = 0;
+  let activeBreachForm = null;
+  let activeBreachRefresh = null;
+  let activeBreachFields = BREACH_REWARD_FIELDS;
+
+  function syncBreachMetaFromServer(cfg, breachMeta, forceDraftReset = false) {
+    if (breachMeta?.breachBranches?.length) breachBranchesMeta = breachMeta.breachBranches;
+    if (!cfg?.breach) return;
+    breachNodeOverrideCount = Object.keys(cfg.breach.nodeOverrides || {}).length;
+    const norm = normalizeBreachSettings(cfg.breach, breachBranchesMeta);
+    const wasDirty = breachDirtyCount() > 0;
+    breachSettingsSaved = cloneBreachSettings(norm);
+    if (forceDraftReset || !breachSettingsDraft || !wasDirty) {
+      breachSettingsDraft = cloneBreachSettings(norm);
+    }
+    breachSettingsLoaded = true;
+    if (forceDraftReset) syncBreachFormFromDraft();
+  }
+
+  function normalizeBreachSettings(cfg, branches) {
+    const list = (Array.isArray(branches) && branches.length) ? branches : (breachBranchesMeta || DEFAULT_BREACH_BRANCHES);
+    const srcCaps = cfg?.branchPointCaps || {};
+    const branchPointCaps = {};
+    for (const b of list) {
+      const raw = srcCaps[b.index] ?? srcCaps[String(b.index)];
+      branchPointCaps[b.index] = Number.isFinite(Number(raw)) ? Number(raw) : Number(b.vanillaCap ?? 16);
+    }
+    const srcRew = cfg?.rewardTuning || {};
+    const rewardTuning = {
+      enabled: !!srcRew.enabled,
+      rareMinAffixes: Number.isFinite(Number(srcRew.rareMinAffixes)) ? Number(srcRew.rareMinAffixes) : 0,
+      rareMaxAffixTier: Number.isFinite(Number(srcRew.rareMaxAffixTier)) ? Number(srcRew.rareMaxAffixTier) : 0,
+      extraDivineRerolls: Number.isFinite(Number(srcRew.extraDivineRerolls)) ? Number(srcRew.extraDivineRerolls) : 0,
+      rareToUniqueUpgradeChancePct: Number.isFinite(Number(srcRew.rareToUniqueUpgradeChancePct)) ? Number(srcRew.rareToUniqueUpgradeChancePct) : 0,
+      foulbornChanceOverridePct: Number.isFinite(Number(srcRew.foulbornChanceOverridePct)) ? Number(srcRew.foulbornChanceOverridePct) : -1
+    };
+    const pwr = Number(cfg?.globalNodePowerMultiplier);
+    return {
+      branchPointCaps,
+      globalNodePowerMultiplier: Number.isFinite(pwr) ? pwr : 1,
+      rewardTuning
+    };
+  }
+
+  function cloneBreachSettings(s) {
+    if (!s) return null;
+    return {
+      branchPointCaps: { ...(s.branchPointCaps || {}) },
+      globalNodePowerMultiplier: s.globalNodePowerMultiplier,
+      rewardTuning: { ...(s.rewardTuning || {}) }
+    };
+  }
+
+  function breachDirtyCount() {
+    if (!breachSettingsLoaded || !breachSettingsSaved || !breachSettingsDraft) return 0;
+    return typeof bsSync !== 'undefined'
+      ? bsSync.countDiffs(breachSettingsSaved, breachSettingsDraft)
+      : (JSON.stringify(breachSettingsSaved) === JSON.stringify(breachSettingsDraft) ? 0 : 1);
+  }
+
+  function countBreachSettingsActive() {
+    let n = breachNodeOverrideCount;
+    if (!breachSettingsDraft) return n;
+    const list = breachBranchesMeta || DEFAULT_BREACH_BRANCHES;
+    for (const b of list) {
+      const v = Number(breachSettingsDraft.branchPointCaps?.[b.index]);
+      if (Number.isFinite(v) && v !== Number(b.vanillaCap)) n++;
+    }
+    if (Math.abs((breachSettingsDraft.globalNodePowerMultiplier ?? 1) - 1) > 1e-6) n++;
+    const r = breachSettingsDraft.rewardTuning || {};
+    if (r.enabled) {
+      let rewActive = 0;
+      if ((r.rareMinAffixes || 0) !== 0) rewActive++;
+      if ((r.rareMaxAffixTier || 0) !== 0) rewActive++;
+      if ((r.extraDivineRerolls || 0) !== 0) rewActive++;
+      if ((r.rareToUniqueUpgradeChancePct || 0) !== 0) rewActive++;
+      if ((r.foulbornChanceOverridePct ?? -1) !== -1) rewActive++;
+      n += rewActive;
+    }
+    return n;
+  }
+
+  function syncBreachFormFromDraft() {
+    if (!activeBreachForm || !breachSettingsDraft) return;
+    if ('isConnected' in activeBreachForm && !activeBreachForm.isConnected) return;
+    const controls = activeBreachForm.elements;
+    if (!controls) return;
+    const list = breachBranchesMeta || DEFAULT_BREACH_BRANCHES;
+    for (const b of list) {
+      const el = controls['cap' + b.index];
+      if (!el) continue;
+      const val = breachSettingsDraft.branchPointCaps?.[b.index] ?? b.vanillaCap;
+      el.value = String(val);
+      if (typeof HTMLInputElement === 'undefined' || !(el instanceof HTMLInputElement)) el.valueAsNumber = Number(val);
+    }
+    if (controls.power) {
+      const p = breachSettingsDraft.globalNodePowerMultiplier ?? 1;
+      controls.power.value = String(p);
+      if (typeof HTMLInputElement === 'undefined' || !(controls.power instanceof HTMLInputElement)) controls.power.valueAsNumber = Number(p);
+    }
+    const rewards = breachSettingsDraft.rewardTuning || {};
+    if (controls.enabled) controls.enabled.checked = !!rewards.enabled;
+    for (const key of activeBreachFields) {
+      const el = controls[key];
+      if (el && rewards[key] !== undefined) {
+        el.value = String(rewards[key]);
+        if (typeof HTMLInputElement === 'undefined' || !(el instanceof HTMLInputElement)) el.valueAsNumber = Number(rewards[key]);
+      }
+    }
+    const fs = activeBreachForm.querySelector?.('fieldset');
+    if (fs && controls.enabled) fs.disabled = !controls.enabled.checked;
+  }
+
+  function readBreachFormIntoDraft(form, branches, fields) {
+    if (!form?.elements) return;
+    const controls = form.elements;
+    const list = branches || breachBranchesMeta || DEFAULT_BREACH_BRANCHES;
+    if (!breachSettingsDraft) breachSettingsDraft = normalizeBreachSettings({}, list);
+    for (const b of list) {
+      const el = controls['cap' + b.index];
+      if (!el) continue;
+      const v = Number.isFinite(el.valueAsNumber) ? el.valueAsNumber : Number(el.value);
+      if (Number.isFinite(v)) breachSettingsDraft.branchPointCaps[b.index] = v;
+    }
+    if (controls.power) {
+      const p = Number.isFinite(controls.power.valueAsNumber) ? controls.power.valueAsNumber : Number(controls.power.value);
+      if (Number.isFinite(p)) breachSettingsDraft.globalNodePowerMultiplier = p;
+    }
+    const rew = breachSettingsDraft.rewardTuning || (breachSettingsDraft.rewardTuning = {});
+    if (controls.enabled) rew.enabled = !!controls.enabled.checked;
+    for (const key of (fields || activeBreachFields)) {
+      const el = controls[key];
+      if (!el) continue;
+      const v = Number(el.value);
+      if (Number.isFinite(v)) rew[key] = v;
+    }
+  }
+
+  async function ensureBreachSettingsLoaded() {
+    if (breachSettingsLoaded && breachSettingsDraft) return true;
+    const res = await apiRequest('/api/trees/config', { cache: 'no-store' });
+    if (!res.ok || !res.data?.config?.breach) return false;
+    syncBreachMetaFromServer(res.data.config, res.data.breach, false);
+    if (typeof bsSync !== 'undefined') bsSync.notify('trees.breach', 'loaded', 'trees.breach');
+    return true;
+  }
+
+  async function saveBreachSettings(opts = {}) {
+    if (writing || !breachSettingsDraft) return false;
+    writing = true;
+    const button = opts?.button || null;
+    const normal = button ? button.textContent : '';
+    if (button) {
+      button.textContent = TREE_EDIT_I18N[lang].pending;
+      button.disabled = true;
+    }
+    try {
+      const body = {
+        branchPointCaps: { ...(breachSettingsDraft.branchPointCaps || {}) },
+        globalNodePowerMultiplier: breachSettingsDraft.globalNodePowerMultiplier,
+        rewardTuning: { ...(breachSettingsDraft.rewardTuning || {}) }
+      };
+      const path = 'breach/save';
+      const headers = { 'Content-Type': 'application/json' };
+      if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
+      const result = await apiRequest('/api/trees/' + path + '?lang=' + lang, {
+        method: 'POST', headers, body: JSON.stringify(body)
+      });
+      if (!result.ok) return false;
+      drafts.delete('breach/settings');
+      if (result.data?.config?.breach) {
+        breachNodeOverrideCount = Object.keys(result.data.config.breach.nodeOverrides || {}).length;
+      }
+      const savedCfg = result.data?.config?.breach ? normalizeBreachSettings(result.data.config.breach, breachBranchesMeta) : cloneBreachSettings(breachSettingsDraft);
+      breachSettingsSaved = cloneBreachSettings(savedCfg);
+      breachSettingsDraft = cloneBreachSettings(savedCfg);
+      breachSettingsLoaded = true;
+      if (!opts?.silentToast && typeof bsToast === 'function') bsToast(TREE_EDIT_I18N[lang].saved, 'ok');
+      const mountedRefresh = typeof activeBreachRefresh === 'function' && (!activeBreachForm || !('isConnected' in activeBreachForm) || activeBreachForm.isConnected);
+      if (mountedRefresh) {
+        await activeBreachRefresh();
+      } else {
+        syncBreachFormFromDraft();
+      }
+      if (typeof bsSync !== 'undefined') bsSync.notify('trees.breach', 'saved', 'trees.breach');
+      if (typeof renderStudioChangeBadges === 'function' && !(typeof bsSync !== 'undefined' && bsSync.isBatching())) renderStudioChangeBadges();
+      return true;
+    } finally {
+      writing = false;
+      if (button) {
+        button.disabled = false;
+        button.textContent = normal;
+      }
+    }
+  }
+
+  async function discardBreachSettings() {
+    if (!breachSettingsSaved) return false;
+    breachSettingsDraft = cloneBreachSettings(breachSettingsSaved);
+    syncBreachFormFromDraft();
+    if (typeof bsSync !== 'undefined') bsSync.notify('trees.breach', 'discarded', 'trees.breach');
+    return true;
+  }
   async function write(button, path, body, key, refresh) {
     if (writing) return;
     writing = true;
@@ -77,11 +303,18 @@ const mountAdminTrees = (() => {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
       });
       if (!result.ok) return;
+      if (result.data?.config?.breach) {
+        syncBreachMetaFromServer(result.data.config, result.data.breach, path === 'reset' && body?.tree === 'breach');
+      }
       if (key) drafts.delete(key);
       else for (const id of drafts.keys()) if (id.startsWith(body.tree + '/')) drafts.delete(id);
       const t = TREE_EDIT_I18N[lang];
       bsToast(path.endsWith('save') ? t.saved : t.cleared, 'ok');
       await refresh(body.hash);
+      if (body?.tree === 'breach') {
+        if (typeof bsSync !== 'undefined') bsSync.notify('trees.breach', 'nodes-saved', 'trees.breach');
+        if (typeof renderStudioChangeBadges === 'function' && !(typeof bsSync !== 'undefined' && bsSync.isBatching())) renderStudioChangeBadges();
+      }
     } finally {
       writing = false;
       button.disabled = false;
@@ -228,6 +461,9 @@ const mountAdminTrees = (() => {
         try {
           const result = await post(confirmed, false);
           if (!result.ok) { invalidate(); report.textContent = result.message || t.invalid; return; }
+          if (result.data?.config?.breach) {
+            syncBreachMetaFromServer(result.data.config, result.data.breach, !!config);
+          }
           for (const key of drafts.keys()) {
             const [scope, type, id] = key.split('/');
             const group = type === 'mastery' ? 'masteryEffects' : scope + 'Nodes';
@@ -237,6 +473,10 @@ const mountAdminTrees = (() => {
           bsToast(t.saved + ' · ' + result.data.affectedCount, 'ok');
           modal.close();
           await refresh();
+          if (tree === 'breach' || config) {
+            if (typeof bsSync !== 'undefined') bsSync.notify('trees.breach', 'nodes-saved', 'trees.breach');
+            if (typeof renderStudioChangeBadges === 'function' && !(typeof bsSync !== 'undefined' && bsSync.isBatching())) renderStudioChangeBadges();
+          }
         } finally {
           writing = preview.disabled = close.disabled = false;
         }
@@ -251,14 +491,27 @@ const mountAdminTrees = (() => {
 
   function settings(host, config, branches, fields, refresh) {
     const t = TREE_I18N[lang], edit = TREE_EDIT_I18N[lang];
+    const wasDirty = breachDirtyCount() > 0;
+    breachBranchesMeta = branches;
+    activeBreachFields = fields;
+    if (config && typeof config.nodeOverrides === 'object' && config.nodeOverrides !== null) {
+      breachNodeOverrideCount = Object.keys(config.nodeOverrides).length;
+    }
+    const serverNorm = normalizeBreachSettings(config, branches);
+    breachSettingsSaved = cloneBreachSettings(serverNorm);
+    if (!wasDirty || !breachSettingsDraft) {
+      breachSettingsDraft = cloneBreachSettings(serverNorm);
+    }
+    breachSettingsLoaded = true;
+    const activeCfg = breachSettingsDraft;
     const form = document.createElement('form');
-    const rewards = config.rewardTuning;
+    const rewards = activeCfg.rewardTuning;
     const input = (key, label, value, min, max, step = 1) =>
       `<label>${label}<input type="number" name="${key}" min="${min}" max="${max}" step="${step}" value="${value}" required></label>`;
     form.innerHTML = `<div class="breach-grid">
       ${branches.map(b => input('cap' + b.index, t.points + ' · ' + t.branchNames[b.index] + ' · ' + b.nodeCount + ' ' + t.nodeCount,
-        config.branchPointCaps[b.index] ?? b.vanillaCap, 0, b.nodeCount)).join('')}
-      ${input('power', t.power + ' ×', config.globalNodePowerMultiplier, .1, 10, 'any')}</div>
+        activeCfg.branchPointCaps[b.index] ?? b.vanillaCap, 0, b.nodeCount)).join('')}
+      ${input('power', t.power + ' ×', activeCfg.globalNodePowerMultiplier, .1, 10, 'any')}</div>
       <label class="breach-rewards"><input type="checkbox" class="bs-toggle" name="enabled" ${rewards.enabled ? 'checked' : ''}> ${t.rewards}</label>
       <fieldset class="breach-grid">
         <label>${t.rewardFields[0]}<select name="${fields[0]}">${[0,4,5,6].map(v =>
@@ -267,21 +520,27 @@ const mountAdminTrees = (() => {
           i < 2 ? 10 : 100, i < 2 ? 1 : 'any')).join('')}
       </fieldset><div class="breach-save"><p>${t.rewardNote}</p><button class="btn primary">${edit.save}</button></div>`;
     host.append(form);
+    activeBreachForm = form;
+    activeBreachRefresh = refresh;
     const controls = form.elements;
     const sync = () => { form.querySelector('fieldset').disabled = !controls.enabled.checked; };
-    controls.enabled.onchange = sync;
+    const onFormEdit = () => {
+      sync();
+      readBreachFormIntoDraft(form, branches, fields);
+      if (typeof bsSync !== 'undefined') bsSync.notify('trees.breach', 'draft', 'trees.breach');
+    };
+    controls.enabled.onchange = onFormEdit;
+    form.oninput = onFormEdit;
+    form.onchange = onFormEdit;
     sync();
     form.onsubmit = e => {
       e.preventDefault();
-      const rewardTuning = { enabled: controls.enabled.checked };
-      for (const key of fields) rewardTuning[key] = Number(controls[key].value);
-      const body = { branchPointCaps: {}, globalNodePowerMultiplier: controls.power.valueAsNumber, rewardTuning };
-      for (const b of branches) body.branchPointCaps[b.index] = controls['cap' + b.index].valueAsNumber;
-      write(form.querySelector('button'), 'breach/save', body, 'breach/settings', refresh);
+      readBreachFormIntoDraft(form, branches, fields);
+      saveBreachSettings({ button: form.querySelector('button') });
     };
   }
 
-  function editor(host, { tree, item, before, edit, preview, refresh, signal, enablers }) {
+  function editor(host, { tree, item, before, edit, preview, refresh, signal, enablers, branchStatOthers }) {
     const t = TREE_EDIT_I18N[lang];
     const protectedStat = (id, value) => tree === 'breach' && (enablers.includes(id) || value <= -100);
     const mastery = item.hash != null;
@@ -316,7 +575,15 @@ const mountAdminTrees = (() => {
     const draftNote = form.querySelector('.tree-draft-note');
     const [query, amount] = form.querySelectorAll('.tree-add input');
     const [save, undo] = form.querySelectorAll('.tree-actions button');
-    const valid = v => Number.isInteger(v) && v >= -2147483648 && v <= 2147483647;
+    const statBounds = statId => {
+      const id = String(statId || '');
+      const mult = id.toLowerCase().includes('_per_') || id.endsWith('_%') || id.endsWith('_+%') || id.endsWith('_-%') || id.toLowerCase().endsWith('_pct');
+      return mult ? [-100000, 100000] : [-1000000, 1000000];
+    };
+    const valid = (v, statId) => {
+      const [min, max] = statBounds(statId);
+      return Number.isInteger(v) && v >= min && v <= max;
+    };
     const savedState = {
       zeroed: !!edit?.zeroed,
       stats: (edit && !edit.zeroed ? edit.stats : before).map(({ statId, value }) => ({ statId, value }))
@@ -332,7 +599,7 @@ const mountAdminTrees = (() => {
     };
     let previewTimer, generation = 0;
     form.querySelector('.tree-copy').onclick = () => {
-      if (!draft.stats.length || draft.stats.some(s => !valid(s.value))) return bsToast(t.required, 'warn');
+      if (!draft.stats.length || draft.stats.some(s => !valid(s.value, s.statId))) return bsToast(t.required, 'warn');
       clipboard = structuredClone(draft.stats);
       document.querySelectorAll('.tree-paste').forEach(b => b.disabled = false);
       bsToast(t.copied, 'ok');
@@ -348,7 +615,7 @@ const mountAdminTrees = (() => {
       const scaled = draft.stats.map(({ statId, value }) => ({
         statId, value: value == null || protectedStat(statId, value) ? value : Math.sign(value) * Math.round(Math.abs(value) * Number(button.dataset.scale))
       }));
-      if (!scaled.every(s => valid(s.value))) return bsToast(t.valid, 'warn');
+      if (!scaled.every(s => valid(s.value, s.statId))) return bsToast(t.valid, 'warn');
       draft.stats = scaled;
       render();
       update();
@@ -361,7 +628,7 @@ const mountAdminTrees = (() => {
       clearTimeout(previewTimer);
       const token = ++generation;
       if (draft.zeroed || !draft.stats.length) return preview([]);
-      if (!draft.stats.every(s => valid(s.value))) return preview(draft.stats);
+      if (!draft.stats.every(s => valid(s.value, s.statId))) return preview(draft.stats);
       previewTimer = setTimeout(async () => {
         if (!form.isConnected || signal.aborted) return;
         const res = await apiRequest('/api/trees/format?lang=' + lang, {
@@ -371,7 +638,17 @@ const mountAdminTrees = (() => {
       }, 140);
     }
     function breachClampInfo(statId, value) {
-      if (tree !== 'breach') return null;
+      if (tree !== 'breach') {
+        if (typeof isTreeDisplayOnlyStat === 'function' && isTreeDisplayOnlyStat(statId)) {
+          if (statId === 'display_mana_cost_reduction_%') return { warn: true, text: t.displayManaStat };
+          if (statId.startsWith('local_display_')) return { warn: true, text: t.displayGrantedSkillStat };
+          return { warn: true, text: t.displayOnlyStat };
+        }
+        return null;
+      }
+      if (typeof BREACH_IGNORED_CORE_STATS !== 'undefined' && BREACH_IGNORED_CORE_STATS.has(statId)) {
+        return { warn: true, text: t.ignoredCoreStat };
+      }
       const rule = BREACH_STAT_CLAMPS[statId];
       if (!rule) return null;
       const num = Number.isFinite(value) ? value : 0;
@@ -385,6 +662,14 @@ const mountAdminTrees = (() => {
       }
       if (rule.kind === 'ilvl') {
         return { warn: false, text: t.clampIlvlHint };
+      }
+      if (rule.branchSum) {
+        const others = typeof branchStatOthers === 'function' ? branchStatOthers(statId) : 0;
+        const total = others + num;
+        if (total > rule.max) {
+          return { warn: true, text: t.clampBranchWarn(rule.max, total, total - rule.max) };
+        }
+        return { warn: false, text: others > 0 ? t.clampBranchHint(rule.max, total) : t.clampHint(rule.max) };
       }
       const over = num > rule.max;
       return { warn: over, text: over ? t.clampWarn(rule.max) : t.clampHint(rule.max) };
@@ -459,7 +744,7 @@ const mountAdminTrees = (() => {
           button.textContent = '+ ' + statId + (text ? '\n' + text : '');
           button.onclick = () => {
             const value = amount.valueAsNumber;
-            if (!valid(value)) return bsToast(t.valid, 'warn');
+            if (!valid(value, statId)) return bsToast(t.valid, 'warn');
             draft.stats.push({ statId, value });
             query.value = '';
             close();
@@ -477,17 +762,52 @@ const mountAdminTrees = (() => {
       });
       const { zeroed, stats } = draft;
       if (!zeroed && !stats.length) return bsToast(t.required, 'warn');
-      if (!zeroed && !stats.every(s => valid(s.value))) return bsToast(t.valid, 'warn');
+      if (!zeroed && !stats.every(s => valid(s.value, s.statId))) return bsToast(t.valid, 'warn');
       return write(save, type + '/save', { ...target, zeroed, stats: zeroed ? [] : stats }, key, refresh);
     };
     undo.onclick = () => write(undo, type + '/reset', target, key, refresh);
   }
 
+  if (typeof bsSync !== 'undefined') {
+    bsSync.register('trees.breach', {
+      view: 'trees',
+      baseline: false,
+      ensureLoaded: ensureBreachSettingsLoaded,
+      isLoaded: () => !!breachSettingsLoaded && !!breachSettingsDraft,
+      getDraft: () => breachSettingsDraft,
+      getSaved: () => breachSettingsSaved,
+      getBranches: () => breachBranchesMeta || DEFAULT_BREACH_BRANCHES,
+      applyExternal: () => { syncBreachFormFromDraft(); },
+      save: opts => saveBreachSettings(opts),
+      discard: opts => discardBreachSettings(opts),
+      dirtyCount: () => breachDirtyCount(),
+      isDirty: () => breachDirtyCount() > 0,
+      countActive: () => countBreachSettingsActive()
+    });
+  }
+
+  function mountEmbeddedBreachTree(host, signal) {
+    if (!host) return null;
+    signal?.addEventListener('abort', () => clearTimeout(pendingSearch), { once: true });
+    return mountTrees(host, {
+      tree: 'breach',
+      embedded: true,
+      lang,
+      signal,
+      request: apiRequest,
+      admin: { editor, reset, tools },
+      onConfig: (cfg, meta) => syncBreachMetaFromServer(cfg, meta, false)
+    });
+  }
+  if (typeof window !== 'undefined') window.mountEmbeddedBreachTree = mountEmbeddedBreachTree;
+
   return function mountAdminTrees(tree, target, persist) {
     if (persist && tree) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'trees', tree);
     studioSignal.addEventListener('abort', () => clearTimeout(pendingSearch), { once: true });
     return mountTrees($('panelTrees'), {
-      tree, target, lang, storage: ADMIN_SUBTABS_KEY, signal: studioSignal, request: apiRequest, admin: { editor, reset, tools, settings }
+      tree, target, lang, storage: ADMIN_SUBTABS_KEY, signal: studioSignal, request: apiRequest,
+      admin: { editor, reset, tools, settings },
+      onConfig: (cfg, meta) => syncBreachMetaFromServer(cfg, meta, false)
     });
   };
 })();

@@ -1,6 +1,8 @@
 // ===== TAB 12: DIFFICULTY (UNIFIED) & CAMPAIGN =====
 let difficultyLoaded = false;
 let difficultyState = null; // { config, activeCount, monsterCount, campaignCount, categories, areaLevelPresets, bossCategories, configuredBossesMeta, leagueMechanicsMeta, passiveQuests, quickPresets }
+let difficultySaved = null; // Normalized last saved snapshot of config.monsters
+let campaignDifficultySaved = null; // Normalized last saved snapshot of { campaign, paragon }
 let dcDraft = null;         // Mutable draft of config.monsters across all 4 Difficulty subtabs
 let dcBossMetaCache = new Map(); // bossKey -> { key, category, nameRu, nameEn, subtitleRu, subtitleEn, isUber, isMultiPhase, phaseCount }
 let dcBossSearchCategory = 'all';
@@ -36,8 +38,14 @@ const DC_I18N = {
     subLevels: 'По уровню локации',
     subBosses: 'Конкретные боссы',
     subLeagues: 'Лиговые механики',
-    subCampaign: 'Акты и очки умений',
+    subCampaign: 'Акты 1–10 и ускорение',
     subParagon: 'Парагон (101–120)',
+    subSkip: 'Пропуск кампании',
+    xpComboTitle: 'Итог в боях актов 1–10:',
+    xpComboFormula: (a, f) => `Акты ×${a} × Ускорение ×${f}`,
+    xpComboStackWarn: 'Оба множителя перемножаются!',
+    doorQolHint: 'Убирает двери при генерации зон. Чтобы двери оставались, но открывались сами (~30 кл.):',
+    doorQolBtn: 'Автооткрытие в QoL ↗',
     mMasterTitle: 'Единая сложность монстров',
     mMasterOn: 'Включить настройку сложности',
     mMasterHint: 'Действует в актах, на картах, в T17, Delve, Heist, Sanctum и на аренах боссов. По умолчанию выключено.',
@@ -45,7 +53,11 @@ const DC_I18N = {
     mMasterOnBadge: 'Активно',
     mQuickPresets: 'Пресеты:',
     liveTitle: 'Живой итог',
-    liveFormula: 'Глобальные × Категория × Уровень локации × Лига × Босс',
+    liveFormula: 'Global × Категория × Уровень зоны × max(Лиги) × Босс',
+    liveStackNote: 'Слои перемножаются между собой; при наложении нескольких лиг на одного монстра берётся максимальный множитель лиги (не произведение).',
+    idolWarn: 'Включено «Усложнение карт Идолами» — на картах Атласа оно дополнительно усиливает ХП и урон монстров поверх этих множителей.',
+    idolOpenBtn: 'Идолы ↗',
+    lvlGap84Warn: 'Уровни 84+ (T17, вершинные и убер-арены) не покрыты активными правилами — для них применится база 100%. Добавьте тир «Эндгейм / T17+ и Уберы (84–100)» выше.',
     liveNormal: 'Обычный монстр',
     liveRare: 'Редкий монстр',
     liveMapBoss: 'Босс карты',
@@ -128,7 +140,7 @@ const DC_I18N = {
     bossExtraFire: '+Огонь %', bossExtraCold: '+Холод %', bossExtraLight: '+Молния %', bossExtraChaos: '+Хаос %',
     bossResetOne: 'Сбросить', bossRemoveOne: 'Убрать',
     lgTitle: 'Сложность конкретных лиговых механик',
-    lgSub: 'Показаны только механики с подтверждённым серверным распознаванием монстров. Нейтральные строки (100% / 0%) не влияют на монстров.',
+    lgSub: 'Показаны только механики с подтверждённым серверным распознаванием монстров. При наложении нескольких лиг на одного монстра берётся максимальный множитель усиления (и наименьшее ослабление / сильнейший сдвиг скорости по модулю), а не их произведение. Нейтральные строки (100% / 0%) не влияют.',
     lgSearchPh: 'Поиск лиговой механики...',
     lgGrpAll: 'Все',
     lgGrpMap: 'Встречи на картах',
@@ -201,8 +213,14 @@ const DC_I18N = {
     subLevels: 'By Area Level',
     subBosses: 'Specific Bosses',
     subLeagues: 'League Mechanics',
-    subCampaign: 'Campaign & Skill Points',
+    subCampaign: 'Acts 1–10 & Fast Mode',
     subParagon: 'Paragon (101–120)',
+    subSkip: 'Skip Campaign',
+    xpComboTitle: 'Effective Acts 1–10 combat XP:',
+    xpComboFormula: (a, f) => `Acts ×${a} × Fast Mode ×${f}`,
+    xpComboStackWarn: 'Both multipliers stack multiplicatively!',
+    doorQolHint: 'Removes doors during zone generation. To keep doors and auto-open them on approach (~30 cells):',
+    doorQolBtn: 'Auto-open in QoL ↗',
     mMasterTitle: 'Unified Monster Difficulty',
     mMasterOn: 'Enable difficulty settings',
     mMasterHint: 'Applies across acts, maps, T17, Delve, Heist, Sanctum, and boss arenas. Disabled by default.',
@@ -210,7 +228,11 @@ const DC_I18N = {
     mMasterOnBadge: 'Active',
     mQuickPresets: 'Presets:',
     liveTitle: 'Live Summary',
-    liveFormula: 'Global × Category × Area Level × League × Boss',
+    liveFormula: 'Global × Category × Area Level × max(Leagues) × Boss',
+    liveStackNote: 'Layers multiply together; when multiple leagues overlap on one monster, the strongest league multiplier applies instead of multiplying them all.',
+    idolWarn: 'Idol Map Scaling is active — on Atlas maps it adds extra monster HP and damage on top of these multipliers.',
+    idolOpenBtn: 'Idols ↗',
+    lvlGap84Warn: 'Levels 84+ (T17, Pinnacle, and Uber arenas) are not covered by active rules — they will use 100% base scaling. Add the "Endgame / T17+ & Ubers (84–100)" preset tier above.',
     liveNormal: 'Normal Monster',
     liveRare: 'Rare Monster',
     liveMapBoss: 'Map Boss',
@@ -293,7 +315,7 @@ const DC_I18N = {
     bossExtraFire: '+Fire %', bossExtraCold: '+Cold %', bossExtraLight: '+Light %', bossExtraChaos: '+Chaos %',
     bossResetOne: 'Reset', bossRemoveOne: 'Remove',
     lgTitle: 'League Mechanic Difficulty',
-    lgSub: 'Only mechanics with confirmed server-side monster detection are listed. Neutral entries (100% / 0%) have zero effect.',
+    lgSub: 'Only mechanics with confirmed server-side monster detection are listed. When multiple leagues overlap on one monster, the strongest buff (and strongest nerf / largest speed shift by magnitude) applies instead of multiplying all leagues together. Neutral entries (100% / 0%) have zero effect.',
     lgSearchPh: 'Search league mechanic...',
     lgGrpAll: 'All',
     lgGrpMap: 'Map Encounters',
@@ -450,18 +472,51 @@ function dcIsLeagueModified(lp) {
     || (lp.critChancePct ?? 0) !== 0 || (lp.critMultiPct ?? 0) !== 0;
 }
 
+function difficultyDirtyCount() {
+  if (!difficultyLoaded || !difficultySaved || !dcDraft) return 0;
+  const curr = difficultyPayload('difficulty').monsters;
+  return typeof bsSync !== 'undefined'
+    ? bsSync.countDiffs(difficultySaved, curr)
+    : (JSON.stringify(difficultySaved) === JSON.stringify(curr) ? 0 : 1);
+}
+
+function dcNotifyDraft() {
+  if (typeof studioNav !== 'undefined') studioNav.refresh('difficulty');
+  if (typeof bsSync !== 'undefined') bsSync.notify('difficulty', 'draft', 'difficulty');
+}
+
+function countDifficultyActive(filterKey) {
+  if (!dcDraft) return 0;
+  if (filterKey) {
+    const lp = dcDraft.leagueMechanics?.[filterKey];
+    if (!dcIsLeagueModified(lp)) return 0;
+    let n = 0;
+    if (Math.abs((lp.hpPct ?? 100) - 100) > 1e-6) n++;
+    if (Math.abs((lp.damagePct ?? 100) - 100) > 1e-6) n++;
+    if ((lp.speedPct ?? 0) !== 0) n++;
+    if ((lp.allEleResPct ?? 0) !== 0) n++;
+    if ((lp.chaosResPct ?? 0) !== 0) n++;
+    if ((lp.critChancePct ?? 0) !== 0) n++;
+    if ((lp.critMultiPct ?? 0) !== 0) n++;
+    return n;
+  }
+  return Number(difficultyState?.monsterCount || 0);
+}
+
 async function loadDifficulty(scope = 'all') {
   const current = difficultyRequest.begin();
   const r = await apiRequest('/api/difficulty/state', { cache: 'no-store' }, current);
-  if (!current() || !r.ok) return;
-  acceptDifficulty(r.data, difficultyLoaded ? scope : 'all');
+  if (!current() || !r.ok) return false;
+  acceptDifficulty(r.data, difficultyLoaded ? scope : 'all', 'loaded');
+  return true;
 }
 
-function acceptDifficulty(data, scope) {
+function acceptDifficulty(data, scope, notifyKind = 'loaded') {
   difficultyState = data;
   difficultyLoaded = true;
   if (scope !== 'campaign' || !dcDraft) {
     dcDraft = dcEnsureDraft(data?.config?.monsters);
+    difficultySaved = structuredClone(difficultyPayload('difficulty').monsters);
   }
   if (data?.configuredBossesMeta) {
     for (const [k, meta] of Object.entries(data.configuredBossesMeta)) {
@@ -469,17 +524,35 @@ function acceptDifficulty(data, scope) {
     }
   }
   renderDifficultyAll(scope);
-  if (scope !== 'campaign') studioNav.baseline('difficulty');
-  if (scope !== 'difficulty') studioNav.baseline('campaign');
+  if (scope !== 'campaign' && typeof studioNav !== 'undefined') studioNav.baseline('difficulty');
+  if (scope !== 'difficulty') {
+    campaignDifficultySaved = structuredClone(difficultyPayload('campaign'));
+    if (typeof studioNav?.patchBaseline === 'function') studioNav.patchBaseline('campaign', campaignDifficultySaved);
+    else if (typeof studioNav !== 'undefined') studioNav.baseline('campaign');
+    updateCampaignXpCombo();
+  }
+  if (scope !== 'campaign' && typeof bsSync !== 'undefined') bsSync.notify('difficulty', notifyKind, 'difficulty');
   if (dcActiveSubtab === 'bosses' && !dcBossSearchLoaded) {
     fetchDifficultyBossSearch();
   }
 }
 
+async function discardDifficulty() {
+  if (!difficultySaved && !difficultyState) return loadDifficulty('difficulty');
+  dcDraft = dcEnsureDraft(difficultySaved || difficultyState?.config?.monsters);
+  renderDifficultyAll('difficulty');
+  if (typeof studioNav !== 'undefined') studioNav.baseline('difficulty');
+  if (typeof bsSync !== 'undefined') bsSync.notify('difficulty', 'discarded', 'difficulty');
+  return true;
+}
+
 function switchDifficultySubtab(sub, persist = true) {
-  const mapped = (sub === 'monsters' || sub === 'private_league') ? 'base' : sub;
-  const valid = ['base', 'levels', 'bosses', 'leagues', 'campaign', 'paragon'].includes(mapped) ? mapped : 'base';
-  const campaign = valid === 'campaign' || valid === 'paragon';
+  const mapped = (sub === 'monsters' || sub === 'private_league') ? 'base'
+    : (sub === 'acts' || sub === 'fastcampaign') ? 'campaign'
+    : (sub === 'skipcampaign') ? 'skip'
+    : sub;
+  const valid = ['base', 'levels', 'bosses', 'leagues', 'campaign', 'paragon', 'skip'].includes(mapped) ? mapped : 'base';
+  const campaign = valid === 'campaign' || valid === 'paragon' || valid === 'skip';
   if (!campaign) dcActiveSubtab = valid;
   if (persist && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', campaign ? 'campaign' : 'difficulty', valid);
   const root = $(campaign ? 'panelCampaign' : 'panelDifficulty');
@@ -495,17 +568,15 @@ function switchDifficultySubtab(sub, persist = true) {
   if (!campaign && valid === 'bosses' && difficultyLoaded && !dcBossSearchLoaded) {
     fetchDifficultyBossSearch();
   }
-  if (campaign && typeof setQolConvenienceVisible === 'function')
-    setQolConvenienceVisible(valid === 'campaign');
 }
 
 function applyLangDifficulty() {
   const t = dcT();
   const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
-  setTxt('lblCampaignTitle', lang === 'ru' ? 'Прогрессия кампании' : 'Campaign Progression');
+  setTxt('lblCampaignTitle', lang === 'ru' ? 'Кампания, ускорение и пропуск' : 'Campaign Progression & Modes');
   setTxt('lblCampaignSub', lang === 'ru'
-    ? 'Опыт и добыча в актах, штрафы, очки персонажа и Атласа, уровни после 100-го.'
-    : 'Act XP and loot, penalties, character and Atlas points, and levels beyond 100.');
+    ? 'Прогрессия актов 1–10, ускоренная кампания, Парагон (101–120) и настройка /skipcampaign.'
+    : 'Acts 1–10 progression, Fast Campaign, Paragon (101–120), and /skipcampaign settings.');
   setTxt('btnSaveCampaign', t.save);
   setTxt('btnResetCampaign', t.reset);
   setTxt('lblDcPageTitle', t.pageTitle);
@@ -518,6 +589,7 @@ function applyLangDifficulty() {
   setTxt('dcSubBtnLeagues', t.subLeagues);
   setTxt('dcSubBtnCampaign', t.subCampaign);
   setTxt('dcSubBtnParagon', t.subParagon);
+  setTxt('dcSubBtnSkip', t.subSkip);
   if (difficultyLoaded) renderDifficultyAll();
 }
 
@@ -678,6 +750,11 @@ function renderDifficultyBasePane() {
           <span class="dc-live-formula">${esc(t.liveFormula)}</span>
         </div>
         <div class="dc-live-strip" id="dcLiveStrip"></div>
+        <div class="dc-stack-note">${esc(t.liveStackNote)}</div>
+        ${difficultyState.idolMapScaling?.enabled ? `<div class="dc-idol-warn">
+          <span>${esc(t.idolWarn)}</span>
+          <button type="button" class="btn-sm" data-dc-jump-idols="1">${esc(t.idolOpenBtn)}</button>
+        </div>` : ''}
       </div>
     </div>
 
@@ -815,7 +892,7 @@ function wireDcBasePaneEvents() {
   const markDirty = () => {
     updateDcLiveSummary();
     updateDcSubtabCounts();
-    studioNav.refresh('difficulty');
+    dcNotifyDraft();
   };
 
   $('dcMonstersEnabled').onchange = e => {
@@ -826,6 +903,10 @@ function wireDcBasePaneEvents() {
     m.showInMapOverlay = !!e.target.checked;
     markDirty();
   };
+
+  pane.querySelector('[data-dc-jump-idols]')?.addEventListener('click', () => {
+    if (typeof switchTab === 'function') switchTab('idols', 'idols');
+  });
 
   pane.querySelectorAll('[data-dc-preset]').forEach(btn => {
     btn.onclick = () => {
@@ -838,7 +919,7 @@ function wireDcBasePaneEvents() {
       renderDifficultyBossesPane();
       renderDifficultyLeaguesPane();
       updateDcSubtabCounts();
-      studioNav.refresh('difficulty');
+      dcNotifyDraft();
       toast(dcT().toastPresetLoaded(lang === 'en' ? preset.nameEn : preset.nameRu));
     };
   });
@@ -947,7 +1028,7 @@ function wireDcBasePaneEvents() {
         resetBtn.onclick = () => {
           delete m.profiles[key];
           renderDifficultyBasePane();
-          studioNav.refresh('difficulty');
+          dcNotifyDraft();
         };
       }
     }
@@ -957,7 +1038,7 @@ function wireDcBasePaneEvents() {
     rstAllBtn.onclick = () => {
       m.profiles = {};
       renderDifficultyBasePane();
-      studioNav.refresh('difficulty');
+      dcNotifyDraft();
     };
   }
 }
@@ -1087,6 +1168,9 @@ function renderDifficultyLevelsPane() {
       </div>
 
       <div class="dc-rule-callout">${esc(t.lvlOverlapRule)}</div>
+      ${rules.some(r => dcIsLevelRuleModified(r) && r.maxLevel >= 78 && r.maxLevel <= 83)
+        && !rules.some(r => dcIsLevelRuleModified(r) && r.minLevel <= 84 && r.maxLevel >= 84)
+        ? `<div class="dc-lvl-gap-note">${esc(t.lvlGap84Warn)}</div>` : ''}
     </div>
 
     <div class="card dc-card">
@@ -1105,7 +1189,7 @@ function wireDcLevelsPaneEvents() {
   const refresh = () => {
     renderDifficultyLevelsPane();
     updateDcSubtabCounts();
-    studioNav.refresh('difficulty');
+    dcNotifyDraft();
   };
 
   pane.querySelectorAll('[data-dc-lvl-preset]').forEach(btn => {
@@ -1209,7 +1293,7 @@ function wireDcLevelsPaneEvents() {
     if (!r) return;
     const bindText = (sel, key) => {
       const el = tr.querySelector(sel);
-      if (el) el.oninput = () => { r[key] = el.value; studioNav.refresh('difficulty'); };
+      if (el) el.oninput = () => { r[key] = el.value; dcNotifyDraft(); };
     };
     const bindNum = (sel, key, isInt = true, rerender = false) => {
       const el = tr.querySelector(sel);
@@ -1219,7 +1303,7 @@ function wireDcLevelsPaneEvents() {
         r[key] = isInt ? Math.round(el.valueAsNumber) : el.valueAsNumber;
         updateLvlTrackLive();
         updateDcSubtabCounts();
-        studioNav.refresh('difficulty');
+        dcNotifyDraft();
       };
       if (rerender) el.onchange = () => refresh();
     };
@@ -1305,7 +1389,7 @@ function renderDcBossSearchResults() {
         renderDcBossConfiguredList();
         renderDcBossSearchResults();
         updateDcSubtabCounts();
-        studioNav.refresh('difficulty');
+        dcNotifyDraft();
       }
     };
   });
@@ -1383,7 +1467,7 @@ function renderDcBossConfiguredList() {
       const rst = card.querySelector('[data-dc-boss-rst]');
       if (rst) rst.disabled = !isMod;
       updateDcSubtabCounts();
-      studioNav.refresh('difficulty');
+      dcNotifyDraft();
     };
     const modeSel = card.querySelector('.dc-boss-mode');
     if (modeSel) modeSel.onchange = () => { b.mode = modeSel.value; sync(); };
@@ -1408,7 +1492,7 @@ function renderDcBossConfiguredList() {
       dcDraft.bossOverrides[key] = dcDefaultBossOverride();
       renderDcBossConfiguredList();
       updateDcSubtabCounts();
-      studioNav.refresh('difficulty');
+      dcNotifyDraft();
     };
     const delBtn = card.querySelector('[data-dc-boss-del]');
     if (delBtn) delBtn.onclick = () => {
@@ -1416,7 +1500,7 @@ function renderDcBossConfiguredList() {
       renderDcBossConfiguredList();
       renderDcBossSearchResults();
       updateDcSubtabCounts();
-      studioNav.refresh('difficulty');
+      dcNotifyDraft();
     };
   });
 }
@@ -1544,7 +1628,7 @@ function renderDifficultyLeaguesPane() {
     dcDraft.leagueMechanics = {};
     renderDifficultyLeaguesPane();
     updateDcSubtabCounts();
-    studioNav.refresh('difficulty');
+    dcNotifyDraft();
   };
 
   renderDcLeagueCardsGrid();
@@ -1636,7 +1720,7 @@ function renderDcLeagueCardsGrid() {
       const rstAll = $('btnDcResetLeagues');
       if (rstAll) rstAll.disabled = modCount === 0;
       updateDcSubtabCounts();
-      studioNav.refresh('difficulty');
+      dcNotifyDraft();
     };
     card.querySelectorAll('input').forEach(inp => { inp.oninput = sync; });
     const rstBtn = card.querySelector('[data-dc-lg-rst]');
@@ -1644,7 +1728,7 @@ function renderDcLeagueCardsGrid() {
       delete dcDraft.leagueMechanics[key];
       renderDifficultyLeaguesPane();
       updateDcSubtabCounts();
-      studioNav.refresh('difficulty');
+      dcNotifyDraft();
     };
   });
 }
@@ -1696,6 +1780,7 @@ function renderDifficultyAll(scope = 'all') {
         <div class="field"><label>${esc(t.cActsIiq)}</label><input type="number" step="0.01" min="0.1" max="10" id="dcActsIiq" value="${c.actsLootQuantityMultiplier ?? 1}"></div>
         <div class="field"><label>${esc(t.cActsIir)}</label><input type="number" step="0.01" min="0.1" max="10" id="dcActsIir" value="${c.actsLootRarityMultiplier ?? 1}"></div>
       </div>
+      <div id="dcXpComboBanner" class="dc-xp-combo" aria-live="polite"></div>
       <div class="grid-2 dc-penalties">
         <div class="field">
           <label for="dcKitavaMode">${esc(t.cKitavaMode)}</label>
@@ -1722,7 +1807,13 @@ function renderDifficultyAll(scope = 'all') {
         <div class="field"><label>${esc(t.cStartRefund)}</label><input type="number" step="1" min="0" max="200" id="dcStartRefund" value="${c.newCharacterBonusRefundPoints ?? 0}"></div>
       </div>
       <div style="display:flex;flex-direction:column;gap:8px">
-        <label class="chk-label"><input type="checkbox" class="bs-toggle" id="dcNoDoors" ${c.disableCampaignDoors ? 'checked' : ''}><span>${esc(t.cNoDoors)}</span></label>
+        <div class="dc-door-row">
+          <label class="chk-label"><input type="checkbox" class="bs-toggle" id="dcNoDoors" ${c.disableCampaignDoors ? 'checked' : ''}><span>${esc(t.cNoDoors)}</span></label>
+          <div class="dc-door-hint">
+            <span>${esc(t.doorQolHint)}</span>
+            <button type="button" class="btn-sm ghost" id="btnJumpQolDoors">${esc(t.doorQolBtn)}</button>
+          </div>
+        </div>
         <label class="chk-label"><input type="checkbox" class="bs-toggle" id="dcNoDropPen" ${c.disableDropLevelPenalty ? 'checked' : ''}><span>${esc(t.cNoDropPen)}</span></label>
         <label class="chk-label"><input type="checkbox" class="bs-toggle" id="dcAutoWp" ${c.autoUnlockCampaignWaypoints ? 'checked' : ''}><span>${esc(t.cAutoWp)}</span></label>
       </div>
@@ -1797,22 +1888,57 @@ function renderDifficultyAll(scope = 'all') {
       const el = $(id);
       if (el) el.oninput = renderParagonPreview;
     });
-    for (const field of document.querySelectorAll('#panelCampaign .field')) {
+    for (const field of document.querySelectorAll('#dcPaneCampaign .field, #dcPaneParagon .field')) {
       const label = field.querySelector(':scope > label:not(.chk-label)');
       const control = field.querySelector('input[type=number], select');
       if (!label || !control?.id) continue;
       label.htmlFor = control.id;
     }
     if ($('dcKitavaMode')) $('dcKitavaMode').onchange = syncDifficultyHints;
-    if ($('dcCampEnabled')) $('dcCampEnabled').onchange = syncDifficultyHints;
+    if ($('dcCampEnabled')) $('dcCampEnabled').onchange = () => { syncDifficultyHints(); updateCampaignXpCombo(); };
+    if ($('dcActsXp')) $('dcActsXp').oninput = updateCampaignXpCombo;
     if ($('dcEnableCampMaster')) $('dcEnableCampMaster').onclick = () => {
       const master = $('dcCampEnabled');
       if (!master.checked) master.click();
       master.focus({ preventScroll: true });
     };
+    if ($('btnJumpQolDoors')) $('btnJumpQolDoors').onclick = () => {
+      if (typeof switchTab === 'function') switchTab('campaign', 'qol');
+      setTimeout(() => {
+        const target = $('qolAutoOpenDoors')?.closest('.is-modified, div') || $('qolAutoOpenDoors') || $('qolConvenienceCard');
+        if (target) {
+          target.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+          target.classList?.add('bs-search-highlight');
+          setTimeout(() => target.classList?.remove('bs-search-highlight'), 1800);
+        }
+      }, 80);
+    };
     syncDifficultyHints();
+    updateCampaignXpCombo();
     renderParagonPreview();
   }
+}
+
+function updateCampaignXpCombo() {
+  const host = $('dcXpComboBanner');
+  if (!host) return;
+  const t = dcT();
+  const campOn = !!$('dcCampEnabled')?.checked;
+  const actsRaw = $('dcActsXp')?.valueAsNumber;
+  const actsMult = campOn && Number.isFinite(actsRaw) && actsRaw > 0 ? actsRaw : 1;
+  const fastConflict = typeof fastCampaignState !== 'undefined' && !!fastCampaignState?.originalActive;
+  const fastOn = !!$('fcEnabled')?.checked && !fastConflict;
+  const fastRaw = $('fcXp')?.valueAsNumber;
+  const fastMult = fastOn && Number.isFinite(fastRaw) && fastRaw > 0 ? fastRaw : 1;
+  const total = Math.round(actsMult * fastMult * 100) / 100;
+  const fmt = x => (Math.round(x * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
+  const stacked = actsMult > 1.0001 && fastMult > 1.0001;
+  host.classList.toggle('is-stacked', stacked);
+  host.innerHTML = `<div class="dc-xp-combo-main">
+      <span>${esc(t.xpComboTitle)}</span>
+      <span class="dc-xp-combo-val">×${esc(fmt(total))}</span>
+      <span class="dc-xp-combo-formula">(${esc(t.xpComboFormula(fmt(actsMult), fmt(fastMult)))})</span>
+    </div>${stacked ? `<span class="dc-xp-combo-warn">⚠ ${esc(t.xpComboStackWarn)}</span>` : ''}`;
 }
 
 function syncDifficultyHints() {
@@ -1933,31 +2059,107 @@ function difficultyPayload(scope) {
   return scope === 'difficulty' ? { monsters } : { campaign, paragon };
 }
 
-async function saveDifficulty(scope, reset = false) {
+function collectCampaignHubConfig() {
+  const { campaign, paragon } = collectDifficultyForm();
+  return {
+    campaign,
+    paragon,
+    fastCampaign: typeof readFastCampaign === 'function' ? readFastCampaign() : null,
+    skipCampaign: typeof readSkipCampaignPayload === 'function' ? readSkipCampaignPayload() : null,
+  };
+}
+
+function isCampaignDifficultyDirty() {
+  return difficultyLoaded && campaignDifficultySaved
+    && JSON.stringify(difficultyPayload('campaign')) !== JSON.stringify(campaignDifficultySaved);
+}
+
+async function saveDifficulty(scope, reset = false, opts = null) {
   if (!difficultyLoaded || !difficultyState.scopedSave) {
-    toast(lang === 'ru' ? 'Для раздельного сохранения обновите сервер.' : 'Reload the server to save sections separately.');
-    return;
+    if (!opts?.silentToast && typeof toast === 'function') {
+      toast(lang === 'ru' ? 'Для раздельного сохранения обновите сервер.' : 'Reload the server to save sections separately.');
+    }
+    return false;
   }
   const campaign = scope === 'campaign';
   const root = $(campaign ? 'panelCampaign' : 'panelDifficulty');
-  if (root.inert) return;
+  if (root?.inert) return false;
   const optional = new Set(['dcCampMagPct', 'dcCampRarePct', 'dcMapMagPct', 'dcMapRarePct', 'dcDeathActs', 'dcDeathMaps', 'dcCampCardPct']);
+  const numInputs = campaign
+    ? document.querySelectorAll('#dcPaneCampaign input[type="number"], #dcPaneParagon input[type="number"]')
+    : (root ? root.querySelectorAll('input[type="number"]') : []);
   if (reset) {
-    if (!(await bsConfirm(campaign ? (lang === 'ru' ? 'Вернуть стандартные настройки прогрессии и сверх-уровней?' : 'Restore campaign and Paragon defaults?') : dcT().confirmReset))) return;
-  } else if (!validNumbers(root.querySelectorAll('input[type="number"]'), true, el => optional.has(el.id))) return;
-  root.inert = true;
+    if (!(await bsConfirm(campaign ? (lang === 'ru' ? 'Вернуть стандартные настройки прогрессии и сверх-уровней?' : 'Restore campaign and Paragon defaults?') : dcT().confirmReset))) return false;
+  } else if (root && typeof validNumbers === 'function' && !validNumbers(numInputs, true, el => optional.has(el.id))) return false;
+  if (root) root.inert = true;
   try {
     const path = '/api/difficulty/' + (reset ? 'reset' : 'save') + '?scope=' + scope;
+    const headers = { 'Content-Type': 'application/json' };
+    if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
     const r = await apiRequest(path, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers,
       body: reset ? undefined : JSON.stringify(difficultyPayload(scope))
     });
-    if (!r.ok) return;
-    acceptDifficulty(r.data.state, scope);
-    toast(reset ? dcT().toastReset : dcT().toastSaved);
+    if (!r.ok) return false;
+    acceptDifficulty(r.data.state, scope, 'saved');
+    if (!opts?.silentToast && typeof toast === 'function') toast(reset ? dcT().toastReset : dcT().toastSaved);
+    return true;
   } finally {
-    root.inert = false;
+    if (root) root.inert = false;
   }
+}
+
+async function saveCampaignHub() {
+  const optional = new Set(['dcDeathActs', 'dcDeathMaps', 'dcCampCardPct']);
+  const tasks = [];
+  if (isCampaignDifficultyDirty()) {
+    tasks.push({
+      validate: () => typeof validNumbers !== 'function'
+        || validNumbers(document.querySelectorAll('#dcPaneCampaign input[type="number"], #dcPaneParagon input[type="number"]'), true, el => optional.has(el.id)),
+      run: opts => saveDifficulty('campaign', false, opts),
+    });
+  }
+  if (typeof isFastCampaignDirty === 'function' && isFastCampaignDirty()) {
+    tasks.push({
+      validate: () => typeof validNumbers !== 'function' || validNumbers([$('fcXp'), $('fcSpeed')]),
+      run: opts => saveFastCampaign(opts),
+    });
+  }
+  if (typeof isSkipCampaignDirty === 'function' && isSkipCampaignDirty()) {
+    tasks.push({
+      validate: () => typeof validNumbers !== 'function' || validNumbers($('panelSkipCampaign').querySelectorAll('input[type="number"]:not(#scRewardAmount)')),
+      run: opts => saveSkipCampaignConfig(opts),
+    });
+  }
+  if (tasks.length === 0) return saveDifficulty('campaign');
+  for (const task of tasks) {
+    if (!task.validate()) return false;
+  }
+  for (let i = 0; i < tasks.length; i++) {
+    const ok = await tasks[i].run({
+      skipRevision: i < tasks.length - 1,
+      silentToast: tasks.length > 1,
+    });
+    if (!ok) return false;
+  }
+  if (tasks.length > 1) {
+    if (typeof loadRevisions === 'function') loadRevisions();
+    toast(dcT().toastSaved);
+  }
+  return true;
+}
+
+async function discardCampaignHub() {
+  if (difficultyLoaded && difficultyState) {
+    renderDifficultyAll('campaign');
+    campaignDifficultySaved = structuredClone(difficultyPayload('campaign'));
+  } else {
+    await loadDifficulty('campaign');
+  }
+  if (typeof discardFastCampaign === 'function') discardFastCampaign();
+  if (typeof discardSkipCampaign === 'function') discardSkipCampaign();
+  if (typeof studioNav !== 'undefined') studioNav.baseline('campaign');
+  updateCampaignXpCombo();
 }
 
 function wireDifficultyEvents() {
@@ -1966,8 +2168,9 @@ function wireDifficultyEvents() {
     levels: 'dcPaneLevels',
     bosses: 'dcPaneBosses',
     leagues: 'dcPaneLeagues',
-    campaign: 'dcPaneCampaign',
+    campaign: 'dcPaneCampaignWrap',
     paragon: 'dcPaneParagon',
+    skip: 'panelSkipCampaign',
   };
   document.querySelectorAll('#panelDifficulty .bs-subtab, #panelCampaign .bs-subtab').forEach(btn => {
     btn.setAttribute('aria-controls', panes[btn.dataset.sub]);
@@ -1975,13 +2178,34 @@ function wireDifficultyEvents() {
   });
   switchDifficultySubtab('base', false);
   switchDifficultySubtab('campaign', false);
-  for (const suffix of ['Difficulty', 'Campaign']) {
-    const scope = suffix.toLowerCase();
-    $('btnSave' + suffix).onclick = () => saveDifficulty(scope);
-    $('btnReset' + suffix).onclick = () => saveDifficulty(scope, true);
-    studioNav.register(scope, {
-      save: () => saveDifficulty(scope),
-      discard: () => loadDifficulty(scope)
-    });
-  }
+  $('btnSaveDifficulty').onclick = () => saveDifficulty('difficulty');
+  $('btnResetDifficulty').onclick = () => saveDifficulty('difficulty', true);
+  studioNav.register('difficulty', {
+    save: () => saveDifficulty('difficulty'),
+    discard: discardDifficulty
+  });
+  $('btnSaveCampaign').onclick = () => saveCampaignHub();
+  $('btnResetCampaign').onclick = () => saveDifficulty('campaign', true);
+  studioNav.register('campaign', {
+    save: saveCampaignHub,
+    discard: discardCampaignHub
+  });
+}
+
+if (typeof bsSync !== 'undefined') {
+  bsSync.register('difficulty', {
+    view: 'difficulty',
+    ensureLoaded: () => (difficultyLoaded && dcDraft) ? Promise.resolve(true) : loadDifficulty('difficulty'),
+    isLoaded: () => !!difficultyLoaded && !!dcDraft,
+    getDraft: () => dcDraft,
+    getSaved: () => difficultySaved,
+    applyExternal: () => {
+      if (difficultyState) renderDifficultyAll('difficulty');
+    },
+    save: opts => saveDifficulty('difficulty', false, opts),
+    discard: opts => discardDifficulty(opts),
+    dirtyCount: () => difficultyDirtyCount(),
+    isDirty: () => difficultyDirtyCount() > 0,
+    countActive: key => countDifficultyActive(key)
+  });
 }

@@ -30,14 +30,19 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
         _log = log;
     }
 
+    internal bool IsRegistered { get; private set; }
+
     public void Register(string ownerId)
     {
+        IsRegistered = true;
         GameHooks.MapAtlas.Add(ownerId, OnMapAtlas);
         GameHooks.AreaStatsComposed.Add(ownerId, OnAreaStats);
         InstanceEvents.AreaDisplayStats.Add(ownerId, OnAreaDisplayStats);
         GameEvents.Stats.Add(ownerId, OnPlayerStats);
         GameEvents.ShrineBuffGranted.Add(ownerId, OnShrineGranted);
         GameEvents.AreaTick.Add(ownerId, WatchSulphite);
+        _state.LeaguesChanged += SyncAll;
+        Program.ServerModules.Reloaded += OnModulesReloaded;
         SyncAll();
     }
 
@@ -67,8 +72,10 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
         return AreaTransitionCatalog.IdOf(request.Area) is "DeepwaterEncounter" or "DeepwaterEncounterVoyage";
     }
 
-    internal static bool IsDeepwaterStat(uint id) =>
-        id == Stat.MapDeepwaterPlayersGainAdrenalineForXMsOnFinalLanternPlacement;
+    internal static bool IsDeepwaterStat(uint id) => id is
+        Stat.MapDeepwaterPlayersGainAdrenalineForXMsOnFinalLanternPlacement
+        or Stat.MapDeepwaterUpgradeEnableScatterObjects
+        or Stat.MapCursedDucatEnabled;
 
     /// <summary>
     /// Stats that MUST enter the composed Atlas dictionary before ComposeMapAreaStats / ComposeMapDisplayStats
@@ -152,6 +159,15 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
             int ms = (int)Math.Clamp(Math.Round(seconds * 1000.0, MidpointRounding.AwayFromZero), 1000, 60_000);
             target[Stat.MapDeepwaterPlayersGainAdrenalineForXMsOnFinalLanternPlacement] = ms;
         }
+        bool scatterOverride = cfg.GetValue("dw_force_scatter_objects", 0) >= 0.5
+            || (LeagueStatCatalog.ByKey.TryGetValue("dw_scatter_extra_min", out var scMin)
+                && !LeagueStatCatalog.IsDefault(scMin, cfg.GetValue("dw_scatter_extra_min", scMin.DefaultValue)))
+            || (LeagueStatCatalog.ByKey.TryGetValue("dw_scatter_extra_max", out var scMax)
+                && !LeagueStatCatalog.IsDefault(scMax, cfg.GetValue("dw_scatter_extra_max", scMax.DefaultValue)));
+        if (scatterOverride)
+            target[Stat.MapDeepwaterUpgradeEnableScatterObjects] = 1;
+        if (cfg.GetValue("dw_enable_cursed_ducats", 0) >= 0.5)
+            target[Stat.MapCursedDucatEnabled] = 1;
         if (cfg.CustomMapStats is { Count: > 0 })
         {
             foreach (var entry in cfg.CustomMapStats)
@@ -311,9 +327,14 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
         return Terrain.Guaranteed(info, row);
     }
 
+    internal static bool EligibleForPlayerStats(LeagueMechanicsConfig cfg, MapDevice.Run? map, ushort area, MapDevice devices) =>
+        cfg.AnyActive && map is not null && (map.Atlas || cfg.ApplyToNonAtlasMaps) && Eligible(map, area, devices);
+
     void OnPlayerStats(StatSheet sheet)
     {
-        if (_state.Current.Leagues.AnyActive && Eligible(sheet.Player)) ApplyPlayerStats(_state.Current.Leagues, sheet);
+        var cfg = _state.Current.Leagues;
+        if (EligibleForPlayerStats(cfg, Game.MapRunOf(sheet.Player), sheet.Player.Layout.Hash, Game.MapDevices))
+            ApplyPlayerStats(cfg, sheet);
     }
 
     internal static void ApplyPlayerStats(LeagueMechanicsConfig cfg, StatSheet sheet)
@@ -386,6 +407,15 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
         foreach (var (id, delta) in counts)
             if (request?.Map is { } map ? Guaranteed(map.Area, request.HardMode, target, id, ref info) : HasBase(target, id))
                 Add(id, delta);
+    }
+
+    void OnModulesReloaded(IReadOnlyList<string> ids)
+    {
+        if (!ids.Any(id => id.StartsWith("settlers", StringComparison.OrdinalIgnoreCase))) return;
+        lock (_syncLock)
+        {
+            if (_disposed == 0) SyncSettlersCallbacksLocked(_state.Current.Leagues);
+        }
     }
 
     public void SyncAll()
@@ -466,6 +496,7 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
             if (latest is null) return false;
             if (!ReferenceEquals(latest, _settlersCallbacksType))
             {
+                RestoreSettlersCallbacksLocked();
                 _settlersCallbacksType = latest;
                 _oreProp = latest.GetProperty("GetOreFoundMultiplier", BindingFlags.Public | BindingFlags.Static);
                 _bossRewardProp = latest.GetProperty("GetBossRewardMultiplier", BindingFlags.Public | BindingFlags.Static);
@@ -595,6 +626,9 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        IsRegistered = false;
+        Program.ServerModules.Reloaded -= OnModulesReloaded;
+        _state.LeaguesChanged -= SyncAll;
         lock (_syncLock)
         {
             _settingsCoordinator.ClearLayer("leagues");

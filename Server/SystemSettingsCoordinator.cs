@@ -10,7 +10,7 @@ namespace BalanceStudio;
 /// </summary>
 public sealed class SystemSettingsCoordinator : IDisposable
 {
-    static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign", "loot"];
+    static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign", "loot", "gamba_valdo"];
 
     sealed record LayerContribution(
         Dictionary<string, double> Overrides,

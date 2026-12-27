@@ -22,12 +22,12 @@ public sealed partial class WebEditorServer
     Task TreeForbidden(StudioHttpContext ctx) => TreeError(ctx, 403, "trees_forbidden",
         $"Доступно только администратору на порту {_port}", $"Only available to administrators on port {_port}");
 
-    async Task<bool> TryHandlePublicTreesAsync(StudioHttpContext ctx, string method, string path)
+    async Task<bool> TryHandlePublicTreesAsync(StudioHttpContext ctx, string method, string path, bool portalOnly = false)
     {
         if (method != "GET") return false;
         if (path is "/api/trees/characters" or "/api/trees/character-overlay")
         {
-            await TreeCharactersAsync(ctx, path == "/api/trees/characters");
+            await TreeCharactersAsync(ctx, path == "/api/trees/characters", portalOnly);
             return true;
         }
         if (path is not ("/api/trees/config" or "/api/trees/graph")) return false;
@@ -93,9 +93,25 @@ public sealed partial class WebEditorServer
         };
     }
 
-    async Task TreeCharactersAsync(StudioHttpContext ctx, bool list)
+    async Task TreeCharactersAsync(StudioHttpContext ctx, bool list, bool portalOnly = false)
     {
-        var rows = _ladderService.BuildAllRows();
+        bool publicView = portalOnly || ctx.Request.LocalEndPoint?.Port != _port || !CheckAuthorization(ctx).Authorized;
+        if (publicView && !IsPlayerPublicationEnabled())
+        {
+            if (list)
+            {
+                await WriteJsonAsync(ctx, 200, new { ok = true, enabled = false, characters = Array.Empty<object>() });
+                return;
+            }
+            await TreeError(ctx, 404, "unknown_character", "Персонаж не найден", "Character not found");
+            return;
+        }
+
+        var rows = publicView
+            ? _ladderService.BuildAllRows(includeHidden: false, includeShadowBanned: false)
+                .Where(r => IsAccountPubliclyVisible(r.Account))
+                .ToList()
+            : _ladderService.BuildAllRows(includeHidden: true, includeShadowBanned: true);
         if (list)
         {
             await WriteJsonAsync(ctx, 200, new
@@ -218,6 +234,14 @@ public sealed partial class WebEditorServer
             if (request.Stats?.Any(s => !catalog.ValidStat(s)) == true)
             {
                 await TreeError(ctx, 400, "unknown_stat", "Неизвестный statId", "Unknown statId");
+                return;
+            }
+            if (request.Stats?.FirstOrDefault(s => !PassiveTreesConfig.IsSafeStatValue(s.StatId, s.Value)) is { } badVal)
+            {
+                var (min, max) = PassiveTreesConfig.StatValueBounds(badVal.StatId);
+                await TreeError(ctx, 400, "stat_value_out_of_range",
+                    $"Значение характеристики {badVal.StatId} должно быть от {min} до {max}",
+                    $"Stat value for {badVal.StatId} must be between {min} and {max}");
                 return;
             }
             edit = new() { Stats = request.Stats ?? [], Zeroed = request.Zeroed };

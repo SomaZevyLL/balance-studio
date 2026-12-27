@@ -329,14 +329,14 @@ public sealed class PresetManager
 
         });
 
-        if (syncUniques) _uniqueHooks.SyncAll();
-        if (syncIdols) _idolHooks.SyncRanges();
-        if (syncLoot) _lootHooks.SyncSourceOverlays();
-        if (syncCrafting) _craftingEngine.SyncAll();
-        if (syncLeagues) _leaguesEngine.SyncAll();
-        if (syncDifficulty) _monsterDifficultyEngine.SyncAll();
-        if (syncCampaign) _campaignEngine.SyncAll();
-        if (syncFast) _campaignEngine.SyncFastCampaign();
+        if (syncUniques && !_uniqueHooks.IsRegistered) _uniqueHooks.SyncAll();
+        if (syncIdols && !_idolHooks.IsRegistered) _idolHooks.SyncRanges();
+        if (syncLoot && !_lootHooks.IsRegistered) _lootHooks.SyncSourceOverlays();
+        if (syncCrafting && !_craftingEngine.IsRegistered) _craftingEngine.SyncAll();
+        if (syncLeagues && !_leaguesEngine.IsRegistered) _leaguesEngine.SyncAll();
+        if (syncDifficulty && !_monsterDifficultyEngine.IsRegistered) _monsterDifficultyEngine.SyncAll();
+        if (syncCampaign && !_campaignEngine.IsRegistered) _campaignEngine.SyncAll();
+        if (syncFast && !_campaignEngine.IsRegistered) _campaignEngine.SyncFastCampaign();
         if (syncDifficulty || syncCampaign || syncFast)
             await _campaignEngine.RefreshOnlinePlayersAsync(progression: syncCampaign).ConfigureAwait(false);
     }

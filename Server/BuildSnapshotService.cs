@@ -219,6 +219,8 @@ public sealed class BuildSnapshotService
 
     readonly StatDescriptionFormatter _formatter;
     readonly Action<string> _log;
+    readonly string _snapshotsDir;
+    readonly string _indexFilePath;
     readonly object _indexLock = new();
     readonly object _wordsLock = new();
     readonly ConcurrentDictionary<string, (DateTimeOffset CapturedAt, BuildSnapshot Build)> _liveCache = new(StringComparer.OrdinalIgnoreCase);
@@ -226,13 +228,18 @@ public sealed class BuildSnapshotService
 
     Dictionary<uint, string>? _wordsByHash;
     SnapshotIndex _index = new();
+    bool _indexDamaged;
 
-    public BuildSnapshotService(StatDescriptionFormatter formatter, Action<string> log)
+    public BuildSnapshotService(StatDescriptionFormatter formatter, Action<string> log, string? snapshotsDir = null)
     {
         _formatter = formatter;
         _log = log;
+        _snapshotsDir = string.IsNullOrWhiteSpace(snapshotsDir) ? SnapshotsDir : snapshotsDir;
+        _indexFilePath = Path.Combine(_snapshotsDir, "index.json");
         LoadIndex();
     }
+
+    public bool IsIndexDamaged => Volatile.Read(ref _indexDamaged);
 
     const int CacheLimit = 512;
     long _nextSweep;
@@ -358,9 +365,7 @@ public sealed class BuildSnapshotService
 
         var passives = ExtractPassives(save, meta.AscendancyName);
 
-        int paragon = meta.ParagonLevel;
-        if (paragon <= 0 && save.ModuleData is not null && save.ModuleData.TryGetValue("bs.paragon.v1", out var rawPg))
-            paragon = ParseParagonLevel(rawPg);
+        int paragon = Math.Max(0, meta.ParagonLevel);
 
         return new BuildSnapshot(
             Name: meta.Name,
@@ -828,20 +833,30 @@ public sealed class BuildSnapshotService
 
     public bool HasCharacterSnapshot(string groupId, string charName)
     {
+        if (string.IsNullOrWhiteSpace(groupId) || string.IsNullOrWhiteSpace(charName)) return false;
+        string trimmed = groupId.Trim();
+        string safeId = SanitizeSegment(trimmed);
         lock (_indexLock)
         {
-            var g = _index.Groups.FirstOrDefault(x => x.Id.Equals(groupId, StringComparison.OrdinalIgnoreCase));
+            var g = _index.Groups.FirstOrDefault(x =>
+                x.Id.Equals(safeId, StringComparison.OrdinalIgnoreCase)
+                || x.Id.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
             return g is not null && g.Characters.ContainsKey(charName);
         }
     }
 
     public BuildSnapshot? LoadCharacterSnapshot(string charName, string snapshotId)
     {
+        if (string.IsNullOrWhiteSpace(charName) || string.IsNullOrWhiteSpace(snapshotId)) return null;
+        string trimmed = snapshotId.Trim();
+        string safeId = SanitizeSegment(trimmed);
         string? fileName = null;
         string? resolvedGroupId = null;
         lock (_indexLock)
         {
-            var g = _index.Groups.FirstOrDefault(x => x.Id.Equals(snapshotId, StringComparison.OrdinalIgnoreCase));
+            var g = _index.Groups.FirstOrDefault(x =>
+                x.Id.Equals(safeId, StringComparison.OrdinalIgnoreCase)
+                || x.Id.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
             if (g is not null && g.Characters.TryGetValue(charName, out var cref))
             {
                 resolvedGroupId = g.Id;
@@ -850,7 +865,7 @@ public sealed class BuildSnapshotService
         }
         if (resolvedGroupId is null || string.IsNullOrEmpty(fileName)) return null;
 
-        string fullPath = Path.Combine(SnapshotsDir, SanitizeSegment(resolvedGroupId), fileName);
+        string fullPath = Path.Combine(_snapshotsDir, SanitizeSegment(resolvedGroupId), fileName);
         if (!File.Exists(fullPath)) return null;
         try
         {
@@ -873,8 +888,14 @@ public sealed class BuildSnapshotService
         IEnumerable<CharacterMetaInput> characters,
         int maxManualSnapshots)
     {
+        lock (_indexLock)
+        {
+            if (_indexDamaged)
+                throw new InvalidOperationException($"Snapshot index {_indexFilePath} is corrupted; refusing to overwrite history.");
+        }
+
         string safeGroupId = SanitizeSegment(groupId);
-        string groupDir = Path.Combine(SnapshotsDir, safeGroupId);
+        string groupDir = Path.Combine(_snapshotsDir, safeGroupId);
         Directory.CreateDirectory(groupDir);
 
         int savedCount = 0;
@@ -908,9 +929,20 @@ public sealed class BuildSnapshotService
         if (savedCount == 0)
             return (safeGroupId, 0);
 
+        List<SnapshotGroupMeta>? prunedGroups = null;
         lock (_indexLock)
         {
-            var group = _index.Groups.FirstOrDefault(g => g.Id.Equals(safeGroupId, StringComparison.OrdinalIgnoreCase));
+            if (_indexDamaged)
+                throw new InvalidOperationException($"Snapshot index {_indexFilePath} is corrupted; refusing to overwrite history.");
+
+            // Snapshot in-memory index before mutation so any index write failure rolls back cleanly without deleting old files.
+            var prevGroups = new List<SnapshotGroupMeta>(_index.Groups);
+            var existingGroup = _index.Groups.FirstOrDefault(g => g.Id.Equals(safeGroupId, StringComparison.OrdinalIgnoreCase));
+            var prevChars = existingGroup is not null
+                ? new Dictionary<string, SnapshotCharRef>(existingGroup.Characters, StringComparer.OrdinalIgnoreCase)
+                : null;
+
+            var group = existingGroup;
             if (group is null)
             {
                 group = new SnapshotGroupMeta
@@ -930,7 +962,7 @@ public sealed class BuildSnapshotService
             foreach (var (charName, cref) in capturedRefs)
                 group.Characters[charName] = cref;
 
-            // Enforce MaxManualSnapshots cap
+            // Enforce MaxManualSnapshots cap (compute pruned list first, delete dirs ONLY after index commits).
             if (kind == "manual" && maxManualSnapshots > 0)
             {
                 var manuals = _index.Groups
@@ -942,11 +974,27 @@ public sealed class BuildSnapshotService
                     var oldest = manuals[0];
                     manuals.RemoveAt(0);
                     _index.Groups.Remove(oldest);
-                    TryDeleteGroupDir(oldest.Id);
+                    (prunedGroups ??= []).Add(oldest);
                 }
             }
 
-            SaveIndexLocked();
+            try
+            {
+                SaveIndexLocked();
+            }
+            catch
+            {
+                _index.Groups = prevGroups;
+                if (existingGroup is not null && prevChars is not null)
+                    existingGroup.Characters = prevChars;
+                throw;
+            }
+        }
+
+        if (prunedGroups is not null)
+        {
+            foreach (var oldest in prunedGroups)
+                TryDeleteGroupDir(oldest.Id);
         }
 
         return (safeGroupId, savedCount);
@@ -955,32 +1003,51 @@ public sealed class BuildSnapshotService
     public bool DeleteGroup(string groupId)
     {
         if (string.IsNullOrWhiteSpace(groupId)) return false;
+        string trimmed = groupId.Trim();
+        string safeId = SanitizeSegment(trimmed);
+        List<SnapshotGroupMeta> removed;
         lock (_indexLock)
         {
-            int removed = _index.Groups.RemoveAll(g => g.Id.Equals(groupId.Trim(), StringComparison.OrdinalIgnoreCase));
-            if (removed == 0) return false;
-            TryDeleteGroupDir(groupId.Trim());
-            SaveIndexLocked();
-            return true;
+            if (_indexDamaged) return false;
+            var prevGroups = new List<SnapshotGroupMeta>(_index.Groups);
+            removed = _index.Groups
+                .Where(g => g.Id.Equals(trimmed, StringComparison.OrdinalIgnoreCase)
+                    || g.Id.Equals(safeId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            if (removed.Count == 0) return false;
+            foreach (var g in removed) _index.Groups.Remove(g);
+            try
+            {
+                SaveIndexLocked();
+            }
+            catch (Exception ex)
+            {
+                _index.Groups = prevGroups;
+                _log($"[ladder] failed to commit index while deleting snapshot group '{trimmed}': {ex.Message}");
+                return false;
+            }
         }
+        foreach (var g in removed)
+            TryDeleteGroupDir(g.Id);
+        return true;
     }
 
-    static void TryDeleteGroupDir(string groupId)
+    void TryDeleteGroupDir(string groupId)
     {
         try
         {
-            string dir = Path.Combine(SnapshotsDir, SanitizeSegment(groupId));
+            string dir = Path.Combine(_snapshotsDir, SanitizeSegment(groupId));
             if (Directory.Exists(dir))
                 Directory.Delete(dir, recursive: true);
         }
         catch { }
     }
 
-    static long ComputeGroupDiskBytes(string groupId)
+    long ComputeGroupDiskBytes(string groupId)
     {
         try
         {
-            string dir = Path.Combine(SnapshotsDir, SanitizeSegment(groupId));
+            string dir = Path.Combine(_snapshotsDir, SanitizeSegment(groupId));
             if (!Directory.Exists(dir)) return 0;
             long total = 0;
             foreach (string file in Directory.EnumerateFiles(dir, "*.json"))
@@ -992,32 +1059,32 @@ public sealed class BuildSnapshotService
 
     void LoadIndex()
     {
-        if (!File.Exists(IndexFilePath)) return;
+        if (!File.Exists(_indexFilePath)) return;
         try
         {
-            var loaded = JsonSerializer.Deserialize<SnapshotIndex>(File.ReadAllText(IndexFilePath), IndexJsonOptions);
-            if (loaded?.Groups is null) return;
+            string raw = File.ReadAllText(_indexFilePath);
+            if (string.IsNullOrWhiteSpace(raw))
+                throw new JsonException("Snapshot index file is empty.");
+            var loaded = JsonSerializer.Deserialize<SnapshotIndex>(raw, IndexJsonOptions);
+            if (loaded?.Groups is null)
+                throw new JsonException("Snapshot index JSON missing groups array.");
             foreach (var g in loaded.Groups)
                 g.Characters = new Dictionary<string, SnapshotCharRef>(g.Characters ?? [], StringComparer.OrdinalIgnoreCase);
             _index = loaded;
+            Volatile.Write(ref _indexDamaged, false);
         }
         catch (Exception ex)
         {
-            _log($"[ladder] failed to load snapshot index: {ex.Message}");
+            Volatile.Write(ref _indexDamaged, true);
+            _index = new();
+            _log($"[ladder] ERROR: failed to load snapshot index {_indexFilePath} ({ex.Message}); protecting existing snapshot history from overwrite.");
         }
     }
 
     void SaveIndexLocked()
     {
-        try
-        {
-            Directory.CreateDirectory(SnapshotsDir);
-            WriteAtomic(IndexFilePath, JsonSerializer.Serialize(_index, IndexJsonOptions));
-        }
-        catch (Exception ex)
-        {
-            _log($"[ladder] failed to save snapshot index: {ex.Message}");
-        }
+        Directory.CreateDirectory(_snapshotsDir);
+        WriteAtomic(_indexFilePath, JsonSerializer.Serialize(_index, IndexJsonOptions));
     }
 
     static void WriteAtomic(string path, string content)
@@ -1027,26 +1094,55 @@ public sealed class BuildSnapshotService
         string tmp = path + ".tmp." + Guid.NewGuid().ToString("N");
         try
         {
-            File.WriteAllText(tmp, content, Encoding.UTF8);
+            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes(content);
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(flushToDisk: true);
+            }
             File.Move(tmp, path, overwrite: true);
         }
-        finally { File.Delete(tmp); }
+        finally
+        {
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
+        }
     }
 
     public static string SanitizeSegment(string raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "snap";
-        var sb = new StringBuilder(raw.Length);
-        foreach (char c in raw.Trim())
+        string trimmed = raw.Trim();
+        var sb = new StringBuilder(trimmed.Length);
+        bool lossy = false;
+        foreach (char c in trimmed)
         {
             if (char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
+            {
                 sb.Append(char.ToLowerInvariant(c));
+            }
             else if (c is ' ' or '.' or '/')
+            {
                 sb.Append('_');
+                lossy = true;
+            }
+            else
+            {
+                lossy = true;
+            }
         }
         string clean = sb.ToString().Trim('_');
-        if (clean.Length == 0) clean = "snap";
-        if (clean.Length > 48) clean = clean[..48];
+        bool emptyAscii = clean.Length == 0;
+        if (emptyAscii) clean = "snap";
+
+        if (lossy || emptyAscii || clean.Length > 48)
+        {
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(trimmed.ToLowerInvariant()));
+            string suffix = Convert.ToHexString(hash.AsSpan(0, 4)).ToLowerInvariant();
+            string prefix = clean.Length > 39 ? clean[..39].TrimEnd('_') : clean;
+            if (prefix.Length == 0) prefix = "snap";
+            return $"{prefix}_{suffix}";
+        }
+
         return clean;
     }
 

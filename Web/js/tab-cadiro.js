@@ -141,13 +141,99 @@ window.CADIRO_I18N = CADIRO_I18N;
 const CF_TIERS = ['T0', 'T1', 'T2', 'T3', 'T4', 'T5'];
 const CF_DEFAULT_TIER_WEIGHTS = { T0: 1.5, T1: 6, T2: 18, T3: 32, T4: 28, T5: 14.5 };
 const CF_DEFAULT_TIER_PRICES = { T0: 250000, T1: 85000, T2: 30000, T3: 12000, T4: 5000, T5: 2500 };
+const CF_DEFAULTS = {
+  cadiroEnabled: false,
+  mapSpawnChancePct: 25,
+  offersPerSpawn: 1,
+  spawnGuards: true,
+  perandusGoldChestsEnabled: false,
+  goldChestsMin: 1,
+  goldChestsMax: 3,
+  goldChestDropMultiplier: 1,
+  priceMultiplier: 1,
+  categoryWeightFated: 35,
+  categoryWeightRegularUnique: 45,
+  categoryWeightCurrency: 20,
+  tierWeights: { ...CF_DEFAULT_TIER_WEIGHTS },
+  tierGoldPrices: { ...CF_DEFAULT_TIER_PRICES },
+  fatedUniquesEnabled: false,
+  fatedItemOverrides: {}
+};
 
 let cadiroData = null;
 let cadiroLoaded = false;
 let cadiroBusy = false;
 let cadiroWired = false;
+let cadiroSaved = null;
+let cadiroDraft = null;
 let cadiroFatedOverridesDraft = {};
 const cadiroRequest = latestRequest();
+
+function normalizeCadiroConfig(cfg) {
+  const c = cfg || {};
+  const tierWeights = {};
+  const tierGoldPrices = {};
+  for (const tier of CF_TIERS) {
+    const w = Number(c.tierWeights?.[tier]);
+    const p = Number(c.tierGoldPrices?.[tier]);
+    tierWeights[tier] = Number.isFinite(w) ? w : CF_DEFAULT_TIER_WEIGHTS[tier];
+    tierGoldPrices[tier] = Number.isFinite(p) ? Math.round(p) : CF_DEFAULT_TIER_PRICES[tier];
+  }
+  const cleanOverrides = {};
+  for (const [id, rule] of Object.entries(c.fatedItemOverrides || {})) {
+    if (!rule) continue;
+    const w = Number.isFinite(Number(rule.weight)) ? Number(rule.weight) : 100;
+    const p = rule.goldPrice === null || rule.goldPrice === undefined || rule.goldPrice === ''
+      ? null
+      : (Number.isFinite(Number(rule.goldPrice)) ? Math.round(Number(rule.goldPrice)) : null);
+    if (Math.abs(w - 100) < 1e-6 && p === null) continue;
+    cleanOverrides[id] = { weight: w, goldPrice: p };
+  }
+  return {
+    cadiroEnabled: !!c.cadiroEnabled,
+    mapSpawnChancePct: Number.isFinite(Number(c.mapSpawnChancePct)) ? Number(c.mapSpawnChancePct) : 25,
+    offersPerSpawn: Number.isFinite(Number(c.offersPerSpawn)) ? Math.round(Number(c.offersPerSpawn)) : 1,
+    spawnGuards: c.spawnGuards !== false,
+    perandusGoldChestsEnabled: !!c.perandusGoldChestsEnabled,
+    goldChestsMin: Number.isFinite(Number(c.goldChestsMin)) ? Math.round(Number(c.goldChestsMin)) : 1,
+    goldChestsMax: Number.isFinite(Number(c.goldChestsMax)) ? Math.round(Number(c.goldChestsMax)) : 3,
+    goldChestDropMultiplier: Number.isFinite(Number(c.goldChestDropMultiplier)) ? Number(c.goldChestDropMultiplier) : 1,
+    priceMultiplier: Number.isFinite(Number(c.priceMultiplier)) ? Number(c.priceMultiplier) : 1,
+    categoryWeightFated: Number.isFinite(Number(c.categoryWeightFated)) ? Number(c.categoryWeightFated) : 35,
+    categoryWeightRegularUnique: Number.isFinite(Number(c.categoryWeightRegularUnique)) ? Number(c.categoryWeightRegularUnique) : 45,
+    categoryWeightCurrency: Number.isFinite(Number(c.categoryWeightCurrency)) ? Number(c.categoryWeightCurrency) : 20,
+    tierWeights,
+    tierGoldPrices,
+    fatedUniquesEnabled: !!c.fatedUniquesEnabled,
+    fatedItemOverrides: cleanOverrides,
+  };
+}
+
+function cadiroDirtyCount() {
+  if (!cadiroLoaded || !cadiroSaved || !cadiroDraft) return 0;
+  return typeof bsSync !== 'undefined'
+    ? bsSync.countDiffs(cadiroSaved, cadiroDraft)
+    : (JSON.stringify(cadiroSaved) === JSON.stringify(cadiroDraft) ? 0 : 1);
+}
+
+function countCadiroActive() {
+  const c = cadiroDraft;
+  if (!c || !c.cadiroEnabled) return 0;
+  let n = 1;
+  if (c.fatedUniquesEnabled) n++;
+  if (c.perandusGoldChestsEnabled) n++;
+  if (Math.abs((c.mapSpawnChancePct ?? 25) - 25) > 1e-6) n++;
+  if ((c.offersPerSpawn ?? 1) !== 1) n++;
+  if (c.spawnGuards === false) n++;
+  if (Math.abs((c.priceMultiplier ?? 1) - 1) > 1e-6) n++;
+  n += Object.keys(c.fatedItemOverrides || {}).length;
+  return n;
+}
+
+function syncCadiroDraftFromDom() {
+  if (!$('cfCadiroEnabled')) return;
+  cadiroDraft = normalizeCadiroConfig(readCadiroConfig());
+}
 
 function cfT() {
   return CADIRO_I18N[lang] || CADIRO_I18N.en;
@@ -234,10 +320,10 @@ function fillCadiroForm(data) {
   recalcCadiroLiveStats();
 }
 
-function renderCadiroTiers() {
+function renderCadiroTiers(cfgOverride = null) {
   const body = $('cfTiersBody');
   if (!body) return;
-  const cfg = cadiroData?.config || {};
+  const cfg = cfgOverride || cadiroDraft || cadiroData?.config || {};
   const tierMeta = new Map((cadiroData?.tiers || []).map(x => [x.tier, x]));
   const rows = CF_TIERS.map(tier => {
     const info = tierMeta.get(tier) || { poolCount: 0 };
@@ -459,55 +545,85 @@ function applyLangCadiro() {
 
 async function loadCadiroFated(replace = false) {
   const root = $('panelCadiro');
-  if (!root) return;
   const current = cadiroRequest.begin();
   try {
     const res = await apiRequest('/api/restored/cadiro-fated/config', { cache: 'no-store' }, current);
-    if (!current() || !res.ok || !res.data?.ok) return;
+    if (!current() || !res.ok || !res.data?.ok) return false;
     cadiroData = res.data;
+    const wasDirty = cadiroDirtyCount() > 0 || (typeof studioNav !== 'undefined' && studioNav.dirty('cadiro'));
+    const norm = normalizeCadiroConfig(cadiroData.config);
+    cadiroSaved = structuredClone(norm);
     cadiroLoaded = true;
-    if (replace || !studioNav.dirty('cadiro')) {
-      fillCadiroForm(cadiroData);
-      studioNav.baseline('cadiro', readCadiroConfig);
-    } else {
+    if (replace || !wasDirty || !cadiroDraft) {
+      cadiroDraft = structuredClone(norm);
+      if (root) {
+        fillCadiroForm({ ...cadiroData, config: cadiroDraft });
+        if (typeof studioNav !== 'undefined') studioNav.baseline('cadiro', readCadiroConfig);
+      }
+      if (typeof bsSync !== 'undefined') bsSync.notify('cadiro', 'loaded', 'cadiro');
+    } else if (root) {
       recalcCadiroLiveStats();
     }
     if ($('cfSave')) $('cfSave').disabled = false;
     if ($('cfReset')) $('cfReset').disabled = false;
-    applyLangCadiro();
-    loadPresetsForScope('cadiro');
+    if (root) {
+      applyLangCadiro();
+      if (typeof loadPresetsForScope === 'function') loadPresetsForScope('cadiro');
+    }
+    return true;
   } catch (err) {
-    if (current()) toast(String(err?.message || err), 'error');
+    if (current() && typeof toast === 'function') toast(String(err?.message || err), 'error');
+    return false;
   }
 }
 
-async function saveCadiroFated() {
+async function saveCadiroFated(opts = null) {
   const root = $('panelCadiro');
-  if (!root || cadiroBusy) return;
-  if (!validNumbers(root.querySelectorAll('input[type=number]'), true, el => Boolean(el.dataset.cfP))) return;
+  if (cadiroBusy) return false;
+  if (root && !opts?.fromBatch && typeof validNumbers === 'function' && !validNumbers(root.querySelectorAll('input[type=number]'), true, el => Boolean(el.dataset.cfP))) return false;
   cadiroBusy = true;
-  root.inert = true;
+  if (root) root.inert = true;
   try {
-    const payload = readCadiroConfig();
+    const payload = (root && $('cfCadiroEnabled') && !opts?.fromBatch) ? readCadiroConfig() : normalizeCadiroConfig(cadiroDraft || cadiroData?.config);
+    const headers = { 'Content-Type': 'application/json' };
+    if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
     const res = await apiRequest('/api/restored/cadiro-fated/config', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(payload),
     });
     if (!res.ok || !res.data?.ok) {
-      toast(res.data?.error || 'Save failed', 'error');
-      return;
+      if (!opts?.silentToast && typeof toast === 'function') toast(res.data?.error || 'Save failed', 'error');
+      return false;
     }
     cadiroData = res.data;
     cadiroLoaded = true;
-    fillCadiroForm(cadiroData);
-    studioNav.baseline('cadiro', readCadiroConfig);
-    refreshStudioChanges();
-    toast(cfT().saved, 'ok');
+    const norm = normalizeCadiroConfig(cadiroData.config);
+    cadiroSaved = structuredClone(norm);
+    cadiroDraft = structuredClone(norm);
+    if (root) {
+      fillCadiroForm({ ...cadiroData, config: cadiroDraft });
+      if (typeof studioNav !== 'undefined') studioNav.baseline('cadiro', readCadiroConfig);
+    }
+    if (!opts?.skipBadgeRefresh && typeof refreshStudioChanges === 'function') refreshStudioChanges();
+    if (typeof bsSync !== 'undefined') bsSync.notify('cadiro', 'saved', 'cadiro');
+    if (!opts?.silentToast && typeof toast === 'function') toast(cfT().saved, 'ok');
+    return true;
   } finally {
     cadiroBusy = false;
-    root.inert = false;
+    if (root) root.inert = false;
   }
+}
+
+async function discardCadiroFated() {
+  if (!cadiroSaved) return loadCadiroFated(true);
+  cadiroDraft = structuredClone(cadiroSaved);
+  if ($('panelCadiro')) {
+    fillCadiroForm({ ...(cadiroData || {}), config: cadiroDraft });
+    if (typeof studioNav !== 'undefined') studioNav.baseline('cadiro', readCadiroConfig);
+  }
+  if (typeof bsSync !== 'undefined') bsSync.notify('cadiro', 'discarded', 'cadiro');
+  return true;
 }
 
 async function resetCadiroFated() {
@@ -524,9 +640,13 @@ async function resetCadiroFated() {
     }
     cadiroData = res.data;
     cadiroLoaded = true;
-    fillCadiroForm(cadiroData);
+    const norm = normalizeCadiroConfig(cadiroData.config);
+    cadiroSaved = structuredClone(norm);
+    cadiroDraft = structuredClone(norm);
+    fillCadiroForm({ ...cadiroData, config: cadiroDraft });
     studioNav.baseline('cadiro', readCadiroConfig);
     refreshStudioChanges();
+    if (typeof bsSync !== 'undefined') bsSync.notify('cadiro', 'saved', 'cadiro');
     toast(cfT().resetOk, 'ok');
   } finally {
     cadiroBusy = false;
@@ -542,7 +662,9 @@ function setAllFatedWeight(weight) {
   }
   renderCadiroFatedTable();
   recalcCadiroLiveStats();
+  syncCadiroDraftFromDom();
   studioNav.refresh('cadiro');
+  if (typeof bsSync !== 'undefined') bsSync.notify('cadiro', 'draft', 'cadiro');
 }
 
 function wireCadiroEvents() {
@@ -552,11 +674,11 @@ function wireCadiroEvents() {
   cadiroWired = true;
 
   studioNav.register('cadiro', {
-    save: saveCadiroFated,
-    discard: () => loadCadiroFated(true),
+    save: () => saveCadiroFated(),
+    discard: discardCadiroFated,
   });
 
-  $('cfSave')?.addEventListener('click', saveCadiroFated);
+  $('cfSave')?.addEventListener('click', () => saveCadiroFated());
   $('cfReset')?.addEventListener('click', resetCadiroFated);
   $('cfRefresh')?.addEventListener('click', () => loadCadiroFated(true));
 
@@ -568,7 +690,9 @@ function wireCadiroEvents() {
     cadiroFatedOverridesDraft = {};
     renderCadiroFatedTable();
     recalcCadiroLiveStats();
+    syncCadiroDraftFromDom();
     studioNav.refresh('cadiro');
+    if (typeof bsSync !== 'undefined') bsSync.notify('cadiro', 'draft', 'cadiro');
   });
 
   root.addEventListener('input', e => {
@@ -592,14 +716,18 @@ function wireCadiroEvents() {
       };
     }
     recalcCadiroLiveStats();
+    syncCadiroDraftFromDom();
     studioNav.refresh('cadiro');
+    if (typeof bsSync !== 'undefined') bsSync.notify('cadiro', 'draft', 'cadiro');
   });
 
   root.addEventListener('change', e => {
     const target = e.target;
     if (!target || target.id === 'cfFatedFilter') return;
     recalcCadiroLiveStats();
+    syncCadiroDraftFromDom();
     studioNav.refresh('cadiro');
+    if (typeof bsSync !== 'undefined') bsSync.notify('cadiro', 'draft', 'cadiro');
   });
 
   $('cfFatedBody')?.addEventListener('click', e => {
@@ -609,6 +737,26 @@ function wireCadiroEvents() {
     delete cadiroFatedOverridesDraft[id];
     renderCadiroFatedTable();
     recalcCadiroLiveStats();
+    syncCadiroDraftFromDom();
     studioNav.refresh('cadiro');
+    if (typeof bsSync !== 'undefined') bsSync.notify('cadiro', 'draft', 'cadiro');
+  });
+}
+
+if (typeof bsSync !== 'undefined') {
+  bsSync.register('cadiro', {
+    view: 'cadiro',
+    ensureLoaded: () => (cadiroLoaded && cadiroDraft) ? Promise.resolve(true) : loadCadiroFated(false),
+    isLoaded: () => !!cadiroLoaded && !!cadiroDraft,
+    getDraft: () => cadiroDraft,
+    getSaved: () => cadiroSaved,
+    applyExternal: () => {
+      if ($('panelCadiro') && cadiroDraft) fillCadiroForm({ ...(cadiroData || {}), config: cadiroDraft });
+    },
+    save: opts => saveCadiroFated(opts),
+    discard: opts => discardCadiroFated(opts),
+    dirtyCount: () => cadiroDirtyCount(),
+    isDirty: () => cadiroDirtyCount() > 0,
+    countActive: () => countCadiroActive()
   });
 }

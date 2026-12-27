@@ -51,6 +51,22 @@ public sealed class MonsterDifficultyEngine : IDisposable
         "Atziri/Atziri",
     ];
 
+    static readonly HashSet<string> PinnacleBossAreas = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "MapWorldsShapersRealm",
+        "MapAtlasShapersRealm",
+        "MapWorldsElderArena",
+        "MapWorldsElderArenaUber",
+        "AtlasExilesBoss5",
+        "MavenBoss",
+        "MapWorldsPrimordialBoss3",
+        "MapWorldsPrimordialBoss4",
+        "Synthesis_MapBoss",
+        "MapWorldsMemoryBoss1",
+        "MapWorldsMemoryBoss2",
+        "MapWorldsMemoryBoss3",
+    };
+
     internal readonly record struct ResolvedMonsterStats(
         double HpFactor,
         int DamagePlusPct,
@@ -75,6 +91,7 @@ public sealed class MonsterDifficultyEngine : IDisposable
         public bool IsUberArea;
         public DifficultyLeagueDetector.AreaLeagueCache LeagueCache = null!;
         public double LastDynamicLeagueCheckTime = -1;
+        public bool HasLifeScaledMonsters;
     }
 
     internal sealed class MonsterAppliedState
@@ -83,7 +100,8 @@ public sealed class MonsterDifficultyEngine : IDisposable
         public ulong LeagueMask;
         public byte LastLevel;
         public double AppliedHpFactor = 1.0;
-        public uint OriginalMax, LastMax, LastLife;
+        public uint OriginalMax, AppliedMaxLife, LastMax, LastLife;
+        public bool HasAppliedLife;
         public double HealthFraction;
         public int MovementPct;
         public bool HasTempStats;
@@ -96,6 +114,7 @@ public sealed class MonsterDifficultyEngine : IDisposable
     readonly ConditionalWeakTable<SpawnedMonster, MonsterAppliedState> _monsterStates = new();
     readonly object _bossLookupLock = new();
     Dictionary<string, HashSet<string>>? _worldAreaBosses;
+    Dictionary<ushort, int>? _worldAreaLevels;
     int _disposed;
 
     readonly Action<GameArea, uint, SpawnedMonster> _syncShield;
@@ -112,8 +131,12 @@ public sealed class MonsterDifficultyEngine : IDisposable
         _log = log;
     }
 
+    internal bool IsRegistered { get; private set; }
+
     public void Register(string ownerId)
     {
+        IsRegistered = true;
+        _state.DifficultyChanged += SyncAll;
         GameEvents.AreaStarted.Add(ownerId, OnAreaStarted);
         // AreaStarted is not replayed on mod reload. AreaTick rebinds its factory
         // for players that are already in a running instance.
@@ -193,6 +216,21 @@ public sealed class MonsterDifficultyEngine : IDisposable
         }
     }
 
+    static void AggregateLeagueFactor(ref double maxBuff, ref double minNerf, double factor)
+    {
+        if (factor > maxBuff) maxBuff = factor;
+        if (factor < minNerf) minNerf = factor;
+    }
+
+    static int PickStrongestByAbs(int current, int candidate)
+    {
+        int absCand = Math.Abs(candidate);
+        int absCurr = Math.Abs(current);
+        if (absCand > absCurr) return candidate;
+        if (absCand == absCurr && candidate > current) return candidate;
+        return current;
+    }
+
     internal static ResolvedMonsterStats ComputeEffectiveStats(
         MonsterDifficultyConfig cfg,
         string category,
@@ -204,7 +242,8 @@ public sealed class MonsterDifficultyEngine : IDisposable
         var profile = replaceCat ? new MonsterCategoryProfile() : cfg.ProfileFor(category);
         var lvlRule = cfg.AreaLevelRuleFor(areaLevel);
 
-        double leagueHp = 1.0, leagueDmg = 1.0;
+        double leagueHpMaxBuff = 1.0, leagueHpMinNerf = 1.0;
+        double leagueDmgMaxBuff = 1.0, leagueDmgMinNerf = 1.0;
         int leagueSpd = 0, leagueEleRes = 0, leagueChaosRes = 0, leagueCritC = 0, leagueCritM = 0;
         if (leagueMask != 0 && cfg.LeagueMechanics is { Count: > 0 } leagues)
         {
@@ -213,20 +252,22 @@ public sealed class MonsterDifficultyEngine : IDisposable
             {
                 if ((leagueMask & (1UL << metas[i].BitIndex)) == 0) continue;
                 if (!leagues.TryGetValue(metas[i].Key, out var lp) || lp is null || lp.IsDefault) continue;
-                leagueHp *= lp.HpPct / 100.0;
-                leagueDmg *= lp.DamagePct / 100.0;
-                leagueSpd += lp.SpeedPct;
-                leagueEleRes += lp.AllEleResPct;
-                leagueChaosRes += lp.ChaosResPct;
-                leagueCritC += lp.CritChancePct;
-                leagueCritM += lp.CritMultiPct;
+                AggregateLeagueFactor(ref leagueHpMaxBuff, ref leagueHpMinNerf, lp.HpPct / 100.0);
+                AggregateLeagueFactor(ref leagueDmgMaxBuff, ref leagueDmgMinNerf, lp.DamagePct / 100.0);
+                leagueSpd = PickStrongestByAbs(leagueSpd, lp.SpeedPct);
+                leagueEleRes = PickStrongestByAbs(leagueEleRes, lp.AllEleResPct);
+                leagueChaosRes = PickStrongestByAbs(leagueChaosRes, lp.ChaosResPct);
+                leagueCritC = PickStrongestByAbs(leagueCritC, lp.CritChancePct);
+                leagueCritM = PickStrongestByAbs(leagueCritM, lp.CritMultiPct);
             }
         }
+        double leagueHp = leagueHpMaxBuff * leagueHpMinNerf;
+        double leagueDmg = leagueDmgMaxBuff * leagueDmgMinNerf;
 
         double bossHp = bossOv is not null ? bossOv.HpPct / 100.0 : 1.0;
         double bossDmg = bossOv is not null ? bossOv.DamagePct / 100.0 : 1.0;
 
-        // Unified multiplicative HP & Damage: Global * (Category or replaced by Boss) * AreaLevel * League * Boss
+        // Unified multiplicative HP & Damage: Global * (Category or replaced by Boss) * AreaLevel * agg(Leagues) * Boss
         double targetHpFactor = cfg.GlobalHpMultiplier
             * (profile.HpPct / 100.0)
             * (lvlRule is not null ? lvlRule.HpPct / 100.0 : 1.0)
@@ -287,13 +328,18 @@ public sealed class MonsterDifficultyEngine : IDisposable
             && (scan.LastDynamicLeagueCheckTime < 0 || area.Time - scan.LastDynamicLeagueCheckTime >= 0.25 || area.Time < scan.LastDynamicLeagueCheckTime);
 
         if (scan.LastMonstersVersion == monstersVer && ReferenceEquals(scan.LastConfig, cfg) && !csChanged && !dynamicDue)
+        {
+            if (active && scan.HasLifeScaledMonsters)
+                ReapplyDriftedMaxLife(area, instance);
             return;
+        }
 
         scan.LastMonstersVersion = monstersVer;
         scan.LastConfig = cfg;
         if (dynamicDue) scan.LastDynamicLeagueCheckTime = area.Time;
         if (!active && !scan.Applied) return;
         scan.Applied = active;
+        bool anyLifeScaled = false;
 
         foreach (var (id, m) in area.Monsters)
         {
@@ -311,8 +357,12 @@ public sealed class MonsterDifficultyEngine : IDisposable
                 : 0;
 
             var applied = _monsterStates.GetValue(m, static _ => new MonsterAppliedState());
-            if (ReferenceEquals(applied.Config, cfg) && applied.LeagueMask == leagueMask && applied.LastLevel == m.Level)
+            bool lifeDrifted = applied.HasAppliedLife && m.MaxLife != applied.AppliedMaxLife;
+            if (ReferenceEquals(applied.Config, cfg) && applied.LeagueMask == leagueMask && applied.LastLevel == m.Level && !lifeDrifted)
+            {
+                if (Math.Abs(applied.AppliedHpFactor - 1.0) > 1e-6) anyLifeScaled = true;
                 continue;
+            }
 
             bool isUber = IsUberMonster(m, scan);
             string category = ClassifyMonster(m, scan, isUber);
@@ -320,6 +370,7 @@ public sealed class MonsterDifficultyEngine : IDisposable
             int areaLevel = Math.Clamp((int)m.Level, 1, 100);
             var resolved = ComputeEffectiveStats(cfg, category, areaLevel, bossOv, leagueMask);
 
+            int beforeMovePct = m.Effects.MovementPct;
             var tempStats = new Dictionary<uint, int>();
             if (resolved.DamagePlusPct != 0) tempStats[Stat.DamagePlusPct] = resolved.DamagePlusPct;
             if (resolved.AttackCastSpeedPct != 0) tempStats[Stat.AttackAndCastSpeedPlusPct] = resolved.AttackCastSpeedPct;
@@ -346,10 +397,33 @@ public sealed class MonsterDifficultyEngine : IDisposable
                 applied.HasTempStats = false;
             }
 
-            SyncMonster(area, instance, id, m, applied, resolved.HpFactor, resolved.MoveSpeedPct);
+            SyncMonster(area, instance, id, m, applied, resolved.HpFactor, resolved.MoveSpeedPct, beforeMovePct);
+            if (Math.Abs(applied.AppliedHpFactor - 1.0) > 1e-6) anyLifeScaled = true;
             applied.Config = cfg;
             applied.LeagueMask = leagueMask;
             applied.LastLevel = m.Level;
+        }
+        scan.HasLifeScaledMonsters = active && anyLifeScaled;
+    }
+
+    void ReapplyDriftedMaxLife(GameArea area, InstanceState? instance)
+    {
+        foreach (var (id, m) in area.Monsters)
+        {
+            if (m.Dead || m.Life == 0) continue;
+            if (!_monsterStates.TryGetValue(m, out var applied) || !applied.HasAppliedLife) continue;
+            if (m.MaxLife == applied.AppliedMaxLife) continue;
+            if (Math.Abs(applied.AppliedHpFactor - 1.0) <= 1e-6)
+            {
+                applied.OriginalMax = applied.AppliedMaxLife = applied.LastMax = Math.Max(1u, m.MaxLife);
+                applied.LastLife = m.Life;
+                continue;
+            }
+            ScaleLife(m, applied, applied.AppliedHpFactor);
+            area.Life.Set(id, AreaLife.LifePool, m.Life);
+            area.Stats.Set(id, Stat.MaximumLife, (int)Math.Min(int.MaxValue, m.MaxLife));
+            _syncShield(area, id, m);
+            SyncMonsterOriginLocked(instance, id, m);
         }
     }
 
@@ -378,25 +452,28 @@ public sealed class MonsterDifficultyEngine : IDisposable
     void RevertMonster(GameArea area, InstanceState? instance, uint id, SpawnedMonster m)
     {
         if (!_monsterStates.TryGetValue(m, out var applied)) return;
+        int beforeMovePct = m.Effects.MovementPct;
         if (applied.HasTempStats) m.RemoveTemporaryStats(TempStatsKey);
-        if (!m.Dead && m.Life > 0) SyncMonster(area, instance, id, m, applied, 1, 0);
+        if (!m.Dead && m.Life > 0) SyncMonster(area, instance, id, m, applied, 1, 0, beforeMovePct);
         _monsterStates.Remove(m);
     }
 
     internal static void ScaleLife(SpawnedMonster m, MonsterAppliedState applied, double factor)
     {
-        // Scaling an already rounded or capped value back by 1/factor loses HP.
-        // Track the unmodified maximum, and preserve the fraction until real damage.
+        // Track the exact MaxLife we wrote (AppliedMaxLife). If core (e.g. UnionOfSouls) overwrote MaxLife
+        // externally with a new unscaled maximum, treat m.MaxLife directly as the fresh unscaled base
+        // rather than dividing by AppliedHpFactor (which would push HP below vanilla).
         uint before = Math.Max(1, m.MaxLife);
-        if (before != applied.LastMax)
-            applied.OriginalMax = (uint)Math.Clamp(Math.Round(before / applied.AppliedHpFactor), 1, uint.MaxValue);
-        if (before != applied.LastMax || m.Life != applied.LastLife)
+        if (!applied.HasAppliedLife || before != applied.AppliedMaxLife)
+            applied.OriginalMax = before;
+        if (!applied.HasAppliedLife || before != applied.AppliedMaxLife || m.Life != applied.LastLife)
             applied.HealthFraction = (double)m.Life / before;
         uint max = factor == 1 ? applied.OriginalMax
             : (uint)Math.Clamp(Math.Round(applied.OriginalMax * factor), 1, int.MaxValue);
         applied.AppliedHpFactor = factor;
-        applied.LastMax = m.MaxLife = max;
+        applied.AppliedMaxLife = applied.LastMax = m.MaxLife = max;
         applied.LastLife = m.Life = (uint)Math.Clamp(Math.Round(applied.HealthFraction * max), 1, max);
+        applied.HasAppliedLife = true;
     }
 
     static void SyncShield(GameArea area, uint id, SpawnedMonster m)
@@ -408,9 +485,10 @@ public sealed class MonsterDifficultyEngine : IDisposable
     }
 
     void SyncMonster(GameArea area, InstanceState? instance, uint id, SpawnedMonster m,
-        MonsterAppliedState applied, double hpFactor, int movementPct)
+        MonsterAppliedState applied, double hpFactor, int movementPct, int beforeMovePct)
     {
-        bool hp = Math.Abs(hpFactor - applied.AppliedHpFactor) > 1e-6;
+        bool hp = Math.Abs(hpFactor - applied.AppliedHpFactor) > 1e-6
+            || (applied.HasAppliedLife && m.MaxLife != applied.AppliedMaxLife);
         bool speed = movementPct != applied.MovementPct;
         if (hp)
         {
@@ -422,9 +500,18 @@ public sealed class MonsterDifficultyEngine : IDisposable
         if (speed)
         {
             applied.MovementPct = movementPct;
-            m.AfterStatsRebuild((_, after) =>
+            m.AfterStatsRebuild((rebuiltBefore, after) =>
             {
                 if (m.Dead || m.Life == 0 || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)) return;
+                int prevPct = m.StatsByFrame ? rebuiltBefore.MovementPct : beforeMovePct;
+                if (after.MovementPct != prevPct && m.Walk is not null && m.Walk.Speed > 0 && double.IsFinite(m.Walk.Speed))
+                {
+                    double nextSpeed = m.Walk.Speed
+                        * Math.Max(1.0, 100.0 + after.MovementPct)
+                        / Math.Max(1.0, 100.0 + prevPct);
+                    if (nextSpeed > 0 && double.IsFinite(nextSpeed))
+                        m.Walk.SetSpeed(nextSpeed, area.Time);
+                }
                 area.Stats.Set(id, Stat.MovementVelocityPlusPct, after.MovementPct);
                 SyncMonsterOriginLocked(instance, id, m);
             });
@@ -437,12 +524,18 @@ public sealed class MonsterDifficultyEngine : IDisposable
         if (instance is null) return;
         if (!instance.World.MonsterOrigins.TryGetValue(id, out var origin)) return;
 
-        var updates = new List<(uint Key, int Value)>
+        var updates = new List<(uint Key, int Value)>(3)
         {
             (Stat.MaximumLife, (int)Math.Min(int.MaxValue, m.MaxLife)),
             (Stat.MovementVelocityPlusPct, m.Effects.MovementPct),
         };
         var keys = new HashSet<uint> { Stat.MaximumLife, Stat.MovementVelocityPlusPct };
+        var (_, maxEs) = Game.MonsterEnergyShieldOf(m);
+        if (maxEs > 0 || (origin.Object.Stats?.Any(s => s.Key == Stat.MaximumEnergyShield) == true))
+        {
+            updates.Add((Stat.MaximumEnergyShield, (int)Math.Min(int.MaxValue, maxEs)));
+            keys.Add(Stat.MaximumEnergyShield);
+        }
 
         instance.World.MonsterOrigins[id] = origin with
         {
@@ -529,32 +622,70 @@ public sealed class MonsterDifficultyEngine : IDisposable
     }
 
     /// <summary>
-    /// Exact Uber Pinnacle encounter check matching LocalExile e7fd7541c AtlasModule.IsUberBossRun:
+    /// Exact Uber Pinnacle encounter check:
     /// - MapAtziri2 (Lv 80) and *_Uber Incarnation arenas
-    /// - MapDevice.Run Area.Level >= 85 or Uber Fragment ItemRow (4179..4185, 5354..5356)
+    /// - Uber Fragment ItemRow (4179..4185, 5354..5356)
     /// - UberBossKeyImplicit stat (MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone &lt; 0)
+    /// - Known Pinnacle boss arena opened at Area.Level &gt;= 85 (never regular L85+ maps like T17 +1 level)
     /// Note: MapWorldsElderArenaUber at Lv 84 without UberBossKeyImplicit is Normal Uber Elder, NOT Uber Uber Elder.
     /// </summary>
-    static bool IsUberAreaOrMap(Player player, string areaId)
+    static bool IsUberAreaOrMap(Player player, string areaId) =>
+        IsUberAreaOrMap(areaId, Game.MapRunOf(player), player.Instance?.KeptAreaStats);
+
+    internal static bool IsUberAreaOrMap(string areaId, MapDevice.Run? mapRun, IReadOnlyDictionary<uint, int>? keptAreaStats)
     {
         if (areaId.Equals("MapAtziri2", StringComparison.OrdinalIgnoreCase)
             || areaId.EndsWith("_Uber", StringComparison.OrdinalIgnoreCase))
             return true;
 
-        var mapRun = Game.MapRunOf(player);
         if (mapRun is not null)
         {
-            if (mapRun.Area.Level >= 85) return true;
             if (mapRun.ItemRow is (>= 4179 and <= 4185) or (>= 5354 and <= 5356)) return true;
             if (mapRun.Mods.Get(Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone) < 0) return true;
+            if (mapRun.Area.Level >= 85 && PinnacleBossAreas.Contains(areaId)) return true;
         }
 
-        if (player.Instance?.KeptAreaStats is { Count: > 0 } kept)
-        {
-            if (kept.GetValueOrDefault(Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone) < 0)
-                return true;
-        }
+        if (keptAreaStats is { Count: > 0 }
+            && keptAreaStats.GetValueOrDefault(Stat.MapMonsterDamageTakenPlusPctFinalFromAtlasKeystone) < 0)
+            return true;
+
         return false;
+    }
+
+    int GetAreaLevelByHash(ushort areaHash)
+    {
+        if (areaHash == 0) return 0;
+        var map = EnsureWorldAreaLevels();
+        return map.TryGetValue(areaHash, out int lvl) ? lvl : 0;
+    }
+
+    Dictionary<ushort, int> EnsureWorldAreaLevels()
+    {
+        if (_worldAreaLevels is { } cached) return cached;
+        lock (_bossLookupLock)
+        {
+            if (_worldAreaLevels is not null) return _worldAreaLevels;
+            var result = new Dictionary<ushort, int>();
+            try
+            {
+                if (ClientTables.Has("WorldAreas"))
+                {
+                    foreach (var row in ClientTables.Table("WorldAreas"))
+                    {
+                        int h = row.Int("HASH16");
+                        int lvl = row.Int("AreaLevel");
+                        if (h is > 0 and <= ushort.MaxValue && lvl > 0)
+                            result[(ushort)h] = Math.Clamp(lvl, 1, 100);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _log($"[difficulty] WorldAreas level lookup skipped: {ex.Message}");
+            }
+            _worldAreaLevels = result;
+            return result;
+        }
     }
 
     HashSet<string>? GetAreaBossVarieties(string areaId)
@@ -652,18 +783,29 @@ public sealed class MonsterDifficultyEngine : IDisposable
         if (!cfg.AnyActive || !cfg.ShowInMapOverlay) return null;
 
         var display = new Dictionary<uint, int>();
-        int hpPct = (int)Math.Round((cfg.GlobalHpMultiplier - 1.0) * 100.0);
-        int dmgPct = (int)Math.Round((cfg.GlobalDamageMultiplier - 1.0) * 100.0);
+        int areaLevel = request.Map is { } mapRun
+            ? Math.Clamp(mapRun.Area.Level, 1, 100)
+            : GetAreaLevelByHash(request.Area);
+        var lvlRule = areaLevel > 0 ? cfg.AreaLevelRuleFor(areaLevel) : null;
+
+        double effHpFactor = Math.Clamp(cfg.GlobalHpMultiplier * (lvlRule is not null ? lvlRule.HpPct / 100.0 : 1.0), 0.1, 50.0);
+        double effDmgFactor = Math.Clamp(cfg.GlobalDamageMultiplier * (lvlRule is not null ? lvlRule.DamagePct / 100.0 : 1.0), 0.1, 50.0);
+        int hpPct = (int)Math.Round((effHpFactor - 1.0) * 100.0);
+        int dmgPct = (int)Math.Round((effDmgFactor - 1.0) * 100.0);
+        int speedPct = Math.Clamp(cfg.GlobalSpeedPct + (lvlRule?.SpeedPct ?? 0), -80, 300);
+        int critChancePct = Math.Clamp(cfg.GlobalCritChancePct + (lvlRule?.CritChancePct ?? 0), 0, 1000);
+        int critMultiPct = Math.Clamp(cfg.GlobalCritMultiPct + (lvlRule?.CritMultiPct ?? 0), 0, 500);
+
         if (hpPct != 0)
             display[Stat.MapMonstersLifePlusPct] = hpPct;
         if (dmgPct != 0)
             display[Stat.MapMonstersDamagePlusPct] = dmgPct;
-        if (cfg.GlobalSpeedPct != 0)
-            display[Stat.MapMonsterAttackCastAndMovementSpeedPlusPct] = cfg.GlobalSpeedPct;
-        if (cfg.GlobalCritChancePct > 0)
-            display[Stat.MapMonstersCriticalStrikeChancePlusPct] = cfg.GlobalCritChancePct;
-        if (cfg.GlobalCritMultiPct > 0)
-            display[Stat.MapMonstersCriticalStrikeMultiplierPlus] = cfg.GlobalCritMultiPct;
+        if (speedPct != 0)
+            display[Stat.MapMonsterAttackCastAndMovementSpeedPlusPct] = speedPct;
+        if (critChancePct > 0)
+            display[Stat.MapMonstersCriticalStrikeChancePlusPct] = critChancePct;
+        if (critMultiPct > 0)
+            display[Stat.MapMonstersCriticalStrikeMultiplierPlus] = critMultiPct;
         if (cfg.PhysAsExtraFirePct > 0)
             display[Stat.MapMonstersPctPhysicalDamageToAddAsFire] = cfg.PhysAsExtraFirePct;
         if (cfg.PhysAsExtraColdPct > 0)
@@ -709,6 +851,8 @@ public sealed class MonsterDifficultyEngine : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        IsRegistered = false;
+        _state.DifficultyChanged -= SyncAll;
         lock (_areaStates)
         {
             foreach (var (area, scan) in _areaStates)

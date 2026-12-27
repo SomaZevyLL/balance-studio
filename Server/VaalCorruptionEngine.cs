@@ -391,9 +391,9 @@ public sealed class VaalCorruptionEngine : IDisposable
                 mods[implicitIndices[rng.Next(implicitIndices.Count)]] = chosen;
             else
                 mods.Insert(0, chosen);
-            return WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true });
+            return ReconcileImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true }) ?? item with { Corrupted = true };
         }
-        return WithoutLostImplicitSockets(catalog, type, ReplaceImplicits(item, chosen) with { Corrupted = true });
+        return ReconcileImplicitSockets(catalog, type, ReplaceImplicits(item, chosen) with { Corrupted = true }) ?? item with { Corrupted = true };
     }
 
     Item ApplyTwoCorruptedImplicits(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, VaalCorruptionConfig cfg, Random rng)
@@ -424,12 +424,12 @@ public sealed class VaalCorruptionEngine : IDisposable
                 mods[implicits[at]] = mod;
                 implicits.RemoveAt(at);
             }
-            return WithoutLostImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true });
+            return ReconcileImplicitSockets(catalog, type, item with { Mods = mods, Corrupted = true }) ?? item with { Corrupted = true };
         }
 
         var kept = item.Mods.Where(m => m.Section != ModSection.Implicit).ToList();
         kept.InsertRange(kept.FindLastIndex(m => m.Section == ModSection.Enchant) + 1, chosen);
-        return WithoutLostImplicitSockets(catalog, type, item with { Mods = kept, Corrupted = true });
+        return ReconcileImplicitSockets(catalog, type, item with { Mods = kept, Corrupted = true }) ?? item with { Corrupted = true };
     }
 
     static Item BrickEquipmentToSixModRare(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random rng)
@@ -445,12 +445,12 @@ public sealed class VaalCorruptionEngine : IDisposable
         return RerollSockets(catalog, type, bricked, rng, maxLinkChance: true) with { Corrupted = true, Identified = true };
     }
 
-    static Item BrickToInfluencedRare(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random rng)
+    internal static Item BrickToInfluencedRare(ItemCatalog catalog, ItemRolls rolls, ItemCatalog.BaseType type, Item item, Random rng)
     {
         var baseItem = PrepareForRareBrick(type, item);
         if (type.Cluster is { } cluster && !baseItem.Mods.Any(m => m.Section == ModSection.Enchant))
             baseItem = baseItem with { Mods = [.. cluster.Roll(rng), .. baseItem.Mods] };
-        if (baseItem.Influences == ItemInfluence.None && baseItem.FracturedCount == 0 && !rolls.HasEldritchImplicit(baseItem))
+        if (!baseItem.Synthesised && baseItem.Influences == ItemInfluence.None && baseItem.FracturedCount == 0 && !rolls.HasEldritchImplicit(baseItem))
         {
             var open = ClassicInfluences.Where(i => rolls.TagsWith(type, i).Count > type.Tags.Count).ToArray();
             if (open.Length > 0) baseItem = baseItem with { Influences = open[rng.Next(open.Length)] };
@@ -618,36 +618,100 @@ public sealed class VaalCorruptionEngine : IDisposable
         return item with { Mods = kept };
     }
 
-    static Item WithoutLostImplicitSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item replaced)
+    // Preserve surviving links and reject any change that would discard a socketed item.
+    internal static Item? ReconcileImplicitSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item item)
     {
-        if (replaced.Sockets.Count > 0 && !replaced.Sockets.Any(s => s.Gem is not null)
-            && (type.Id == AbyssJewels.StygianVise || type.HasOneSocket))
+        if (item.Sockets.Count == 0) return item;
+        var local = ItemModStats.Local(item, catalog.Mods);
+        int eyes = Math.Clamp(local.GetValueOrDefault(Stat.LocalHasXAbyssSockets), 0, SocketLayout.MaximumSockets);
+        int ordinary = type.HasOneSocket || type.Id == AbyssJewels.StygianVise
+            ? Math.Clamp(local.GetValueOrDefault(Stat.LocalHasXSockets), 0, SocketLayout.MaximumSockets)
+            : SocketLayout.MaximumSockets;
+        if (local.ContainsKey(Stat.LocalCannotHaveNonAbyssalSockets)) ordinary = 0;
+        if (local.ContainsKey(Stat.LocalHasNoSockets)) ordinary = eyes = 0;
+
+        var sockets = new List<ItemSocket>(item.Sockets.Count);
+        var links = new List<byte>();
+        int cursor = 0;
+        IReadOnlyList<byte> groups = item.Links is { Count: > 0 } existing ? existing : [(byte)item.Sockets.Count];
+        foreach (byte size in groups)
         {
-            var local = ItemModStats.Local(replaced, catalog.Mods);
-            if (!local.ContainsKey(Stat.LocalHasXAbyssSockets) && !local.ContainsKey(Stat.LocalHasXSockets))
-                replaced = replaced with { Sockets = [], Links = null };
+            int end = Math.Min(cursor + size, item.Sockets.Count);
+            int kept = 0;
+            while (cursor < end)
+            {
+                var socket = item.Sockets[cursor++];
+                bool keep = socket.Colour == SocketColour.Abyss ? eyes-- > 0 : ordinary-- > 0;
+                if (keep) { sockets.Add(socket); kept++; }
+                else if (socket.Gem is not null) return null;
+            }
+            if (kept > 0) links.Add((byte)kept);
         }
-        return replaced;
+        if (cursor != item.Sockets.Count) return null;
+        if (sockets.Count == item.Sockets.Count) return item;
+        return item with { Sockets = sockets, Links = sockets.Count == 0 || item.Links is not { Count: > 0 } ? null : links };
     }
 
-    static Item RerollSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item bricked, Random rng, bool maxLinkChance)
+    internal static Item RerollSockets(ItemCatalog catalog, ItemCatalog.BaseType type, Item bricked, Random rng, bool maxLinkChance)
     {
         if (bricked.Sockets.Any(s => s.Gem is not null)) return bricked;
-        int capacity = CurrencyEffects.SocketCapacity(bricked, type);
-        if (capacity >= 2 && !type.HasOneSocket && type.Id != AbyssJewels.StygianVise)
+        var local = ItemModStats.Local(bricked, catalog.Mods);
+        if (!type.Components.Contains("Sockets") || local.ContainsKey(Stat.LocalHasNoSockets))
+            return bricked with { Sockets = [], Links = null };
+        if (type.Id == AbyssJewels.StygianVise) return AbyssJewels.StygianSockets(bricked, local);
+
+        int capacity = Math.Clamp(CurrencyEffects.SocketCapacity(bricked, type), 0, SocketLayout.MaximumSockets);
+        int eyes = Math.Clamp(local.GetValueOrDefault(Stat.LocalHasXAbyssSockets), 0, capacity);
+        int fixedCount = Math.Clamp(local.GetValueOrDefault(Stat.LocalHasXSockets), 0, SocketLayout.MaximumSockets);
+        int max = Math.Min(CurrencyEffects.MaximumSockets(bricked, type), SocketLayout.MaximumSockets);
+        bool linked = local.GetValueOrDefault(Stat.LocalAllSocketsLinked) != 0;
+        int normal;
+        IReadOnlyList<ItemSocket>? dropped = null;
+        IReadOnlyList<byte>? groups = null;
+        if (local.ContainsKey(Stat.LocalCannotHaveNonAbyssalSockets)) normal = 0;
+        else if (local.ContainsKey(Stat.LocalSixLinkedRandomSockets))
         {
-            int maxSockets = Math.Min(CurrencyEffects.MaximumSockets(bricked, type), SocketLayout.MaximumSockets);
-            if (maxLinkChance && maxSockets >= 2 && rng.Next(36) == 0)
-            {
-                var req = catalog.Requirements(type);
-                var sockets = new ItemSocket[maxSockets];
-                for (int i = 0; i < maxSockets; i++)
-                    sockets[i] = new(SocketColours.Roll(req, bricked.ItemLevel, bricked.Quality, rng));
-                return bricked with { Sockets = sockets, Links = [(byte)maxSockets] };
-            }
-            var (s, l) = catalog.DropSockets(type, bricked.ItemLevel, rng);
-            return bricked with { Sockets = s, Links = l };
+            normal = Math.Max(0, Math.Min(6, capacity) - eyes);
+            linked = true;
         }
-        return bricked;
+        else if (fixedCount > 0 || type.HasOneSocket || capacity < 2)
+            normal = Math.Min(fixedCount, SocketLayout.MaximumSockets - eyes);
+        else if (maxLinkChance && max >= 2 && rng.Next(36) == 0)
+        {
+            normal = Math.Max(0, max - eyes);
+            linked = true;
+        }
+        else
+        {
+            (dropped, groups) = catalog.DropSockets(type, bricked.ItemLevel, rng);
+            normal = Math.Max(0, Math.Min(dropped.Count, max) - eyes);
+            if (normal != dropped.Count) groups = null;
+        }
+
+        if (normal + eyes == 0) return bricked with { Sockets = [], Links = null };
+        var requirements = catalog.Requirements(type);
+        bool noWhite = local.ContainsKey(Stat.LocalSocketsCannotBeWhite);
+        bool white = !noWhite && local.ContainsKey(Stat.LocalAllSocketsAreWhite);
+        var sockets = new ItemSocket[normal + eyes];
+        for (int i = 0; i < normal; i++)
+        {
+            var colour = white ? SocketColour.White : dropped is not null ? dropped[i].Colour
+                : SocketColours.Roll(requirements, bricked.ItemLevel, bricked.Quality, rng, noWhite: noWhite);
+            if ((noWhite && colour == SocketColour.White) || CurrencyEffects.ColourBanned(bricked, catalog.Mods, colour))
+                colour = CurrencyEffects.AllowedColour(bricked, catalog.Mods, requirements, rng);
+            sockets[i] = new(colour);
+        }
+        var links = new List<byte>();
+        if (normal > 0)
+        {
+            if (linked) links.Add((byte)normal);
+            else links.AddRange(groups ?? ItemCatalog.RollSocketLinks(normal, rng));
+        }
+        for (int i = normal; i < sockets.Length; i++)
+        {
+            sockets[i] = new(SocketColour.Abyss);
+            links.Add(1);
+        }
+        return bricked with { Sockets = sockets, Links = links };
     }
 }

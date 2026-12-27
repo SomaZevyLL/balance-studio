@@ -23,7 +23,7 @@ const LOOT_FS_GROUPS = [
   { key: 'divCards', max: 65535 },
   { key: 'fragments', max: 65535 },
   { key: 'mapFragments', max: 65535 },
-  { key: 'gold', max: 65535 },
+  { key: 'gold', max: 50000 },
   { key: 'azurite', max: 1000000 }
 ];
 
@@ -149,7 +149,7 @@ const LOOT_UI_I18N = {
     fsChancePct: n => `шанс ${n}%`,
     fsChanceNa: 'каждый дроп',
     fsMaxStackLbl: 'до MaxStack',
-    fsGoldCapLbl: '65 535 (лимит ushort)',
+    fsGoldCapLbl: '50 000 (MaxStack)',
     fsAzOffLbl: 'без изменений',
     fsOvTitle: 'Точечные правила по имени предмета',
     fsOvHelp: 'Формат: шанс [full|fixed N|random A-B]. Пример: 50, 100 full, 100 fixed 10, 30 random 5-15, 0 (не менять).',
@@ -159,7 +159,7 @@ const LOOT_UI_I18N = {
     fsOvEmpty: 'Точечных правил нет — действуют настройки групп.',
     fsOvExcluded: 'исключён',
     fsOvBadInput: 'Укажите имя предмета и корректное правило (например: 50, 100 full, 100 fixed 10, 30 random 5-15, 0).',
-    fsNote: 'Защиты: золото жёстко ограничено 1–65 535 и может задаваться точно через fixed/random; остальные стаки никогда не уменьшаются и не превышают MaxStack. Флаконы, квестовые и нестакаемые предметы игнорируются. Азурит применяется к приросту баланса Delve при сборе осколков.',
+    fsNote: 'Защиты: золото ограничено табличным MaxStack (1–50 000); все стаки (включая золото) никогда не уменьшаются и не превышают MaxStack. Флаконы, квестовые и нестакаемые предметы игнорируются. Азурит применяется к приросту баланса Delve при сборе осколков.',
     fsSaved: 'Правила полных стаков сохранены!',
     fsResetDone: 'Правила полных стаков сброшены в ваниль.',
     fsResetConfirm: 'Сбросить все правила полных стаков в ваниль?',
@@ -172,7 +172,7 @@ const LOOT_UI_I18N = {
     fsGrp_mapFragments: 'Фрагменты карт и ключи боссов',
     fsGrpHint_mapFragments: 'Vaal, Shaper, Elder, Sirus, Maven, uber-фрагменты, ключи',
     fsGrp_gold: 'Золото',
-    fsGrpHint_gold: 'Ограничение 1–65 535 (ushort), режимы fixed или random задают итог',
+    fsGrpHint_gold: 'Ограничение 1–50 000 (табличный MaxStack); существующий стек никогда не уменьшается',
     fsGrp_azurite: 'Азурит (Delve)',
     fsGrpHint_azurite: 'Прирост при сборе осколков Delve (fixed с шансом или random min–max)',
     acTitle: 'Очистка и слияние лута',
@@ -228,7 +228,7 @@ const LOOT_UI_I18N = {
     siW_crit: 'Крит',
     siW_gemLevels: '+ур. камней',
     siW_rarity: 'Редкость (IIR)',
-    siNote: 'Предохранители: при выключении поведение строго ванильное. Предмет не перероллится (меняется только флаг опознанности). Валюта, карты, камни, флаконы, самоцветы, квестовые, уникальные и выброшенные игроком предметы пропускаются, как и предметы, заблокированные весами лута или скрытые активной очисткой и слиянием лута. Несовместимые классы (например, 2H при надетом щите или колчан без лука) пропускаются.',
+    siNote: 'Предохранители: при выключении поведение строго ванильное. Предмет не перероллится (меняется только флаг опознанности). Валюта, карты, камни, флаконы, самоцветы, квестовые, уникальные, осквернённые, отзеркаленные и выброшенные игроком предметы пропускаются, как и предметы, заблокированные весами лута или скрытые активной очисткой и слиянием лута. Несовместимые классы (например, 2H при надетом щите или колчан без лука) пропускаются.',
     siSaved: 'Настройки умного опознавания сохранены!',
     siResetDone: 'Настройки умного опознавания сброшены в ваниль.',
     siResetConfirm: 'Сбросить настройки умного опознавания дропа в ваниль?',
@@ -326,7 +326,7 @@ const LOOT_UI_I18N = {
     fsChancePct: n => `${n}% chance`,
     fsChanceNa: 'every drop',
     fsMaxStackLbl: 'up to MaxStack',
-    fsGoldCapLbl: '65,535 (ushort cap)',
+    fsGoldCapLbl: '50,000 (MaxStack)',
     fsAzOffLbl: 'unchanged',
     fsOvTitle: 'Per-Item Overrides',
     fsOvHelp: 'Format: chance [full|fixed N|random A-B]. Example: 50, 100 full, 100 fixed 10, 30 random 5-15, 0 (never change).',
@@ -336,7 +336,7 @@ const LOOT_UI_I18N = {
     fsOvEmpty: 'No per-item overrides — group rules apply.',
     fsOvExcluded: 'excluded',
     fsOvBadInput: 'Enter an item name and valid rule (e.g. 50, 100 full, 100 fixed 10, 30 random 5-15, 0).',
-    fsNote: 'Safety guards: gold is strictly clamped to 1–65,535 and may be overridden directly by fixed/random; non-gold stacks are never reduced and never exceed MaxStack. Flasks, quest items, and non-stackables are ignored. Azurite applies to Delve balance gains when shards are collected.',
+    fsNote: 'Safety guards: gold is capped at table MaxStack (1–50,000); no stack (including gold) is ever reduced or pushed above MaxStack. Flasks, quest items, and non-stackables are ignored. Azurite applies to Delve balance gains when shards are collected.',
     fsSaved: 'Full Stack Drops rules saved!',
     fsResetDone: 'Full Stack Drops rules reset to vanilla.',
     fsResetConfirm: 'Reset all Full Stack Drops rules to vanilla?',
@@ -349,7 +349,7 @@ const LOOT_UI_I18N = {
     fsGrp_mapFragments: 'Map Fragments & Boss Keys',
     fsGrpHint_mapFragments: 'Vaal, Shaper, Elder, Sirus, Maven, uber fragments, keys',
     fsGrp_gold: 'Gold',
-    fsGrpHint_gold: 'Clamped to 1–65,535 (ushort); fixed/random sets the resulting pile',
+    fsGrpHint_gold: 'Clamped to 1–50,000 (table MaxStack); existing gold stacks are never reduced',
     fsGrp_azurite: 'Azurite (Delve)',
     fsGrpHint_azurite: 'Delve shard pickup gain (fixed with chance or random min–max)',
     acTitle: 'Loot Cleanup & Merging',
@@ -405,7 +405,7 @@ const LOOT_UI_I18N = {
     siW_crit: 'Crit',
     siW_gemLevels: 'Gem Levels',
     siW_rarity: 'Rarity (IIR)',
-    siNote: 'Safety guards: strictly vanilla when disabled. Never rerolls modifiers (only sets the identified flag). Currency, maps, gems, flasks, jewels, quest items, uniques, player-dropped items, loot-blocked items, and drops marked for deletion by Loot Cleanup & Merging are skipped. Incompatible classes (e.g. 2H weapon with a shield or quiver without a bow) are skipped cleanly.',
+    siNote: 'Safety guards: strictly vanilla when disabled. Never rerolls modifiers (only sets the identified flag). Currency, maps, gems, flasks, jewels, quest items, uniques, corrupted, mirrored, player-dropped items, loot-blocked items, and drops marked for deletion by Loot Cleanup & Merging are skipped. Incompatible classes (e.g. 2H weapon with a shield or quiver without a bow) are skipped cleanly.',
     siSaved: 'Smart Drop Identification settings saved!',
     siResetDone: 'Smart Drop Identification settings reset to vanilla.',
     siResetConfirm: 'Reset all Smart Drop Identification settings to vanilla?',
@@ -590,7 +590,7 @@ function lootRowIconHtml(category, item, size = 32) {
 }
 
 function injectLootStaticIcons() {
-  document.querySelectorAll('#groupLoot [data-loot-ico]').forEach(el => {
+  document.querySelectorAll('#groupLoot [data-loot-ico], #panelQol [data-loot-ico]').forEach(el => {
     const key = el.dataset.lootIco;
     el.innerHTML = LOOT_SVG[key] || LOOT_SVG.global;
   });
@@ -674,10 +674,6 @@ function applyLangLoot() {
   });
 
   // Sub 1 (Global Multipliers & Tiers)
-  if ($('lblLootQuickJump')) $('lblLootQuickJump').textContent = ltu.quickJumpLbl;
-  if ($('btnJumpLootStacks')) $('btnJumpLootStacks').textContent = ltu.quickJumpStacks;
-  if ($('btnJumpLootMerge')) $('btnJumpLootMerge').textContent = ltu.quickJumpMerge;
-  if ($('btnJumpLootIdentify')) $('btnJumpLootIdentify').textContent = ltu.quickJumpIdentify;
   if ($('btnToggleFsOv')) $('btnToggleFsOv').textContent = ltu.advExceptionsBtn;
   if ($('btnToggleSiWeights')) $('btnToggleSiWeights').textContent = ltu.advWeightsBtn;
   if ($('btnToggleDangerOv')) $('btnToggleDangerOv').textContent = ltu.advExceptionsBtn;
@@ -850,6 +846,7 @@ async function loadLoot() {
   if (lootActiveSub === 'bosses') bossEditor.load();
   fillLootInputs(lootConfig);
   studioNav.baseline('loot');
+  if (typeof qolSyncLootSectionsBaseline === 'function') qolSyncLootSectionsBaseline();
   if (lootEarlyToggleEdits.size > 0) {
     for (const [id, checked] of lootEarlyToggleEdits.entries()) {
       const el = $(id);
@@ -859,13 +856,13 @@ async function loadLoot() {
     updateFullStackCardState();
     updateAntiClutterCardState();
     updateSmartIdentifyCardState();
-    studioNav.refresh('loot');
+    studioNav.refresh('qol');
   }
   renderLootItemCatPills();
   await Promise.all([fetchLootCatalog(), fetchTierPreview()]);
 }
 
-function fillLootInputs(cfg) {
+function fillLootBalanceInputs(cfg) {
   const aff = cfg.rareAffixScaling || {};
   $('lAffixEnabled').checked = !!aff.enabled;
   $('lAffixMin').value = aff.minAffixes ?? 0;
@@ -876,9 +873,6 @@ function fillLootInputs(cfg) {
   $('lAffixCards').value = Math.round((aff.cardsPerAffix ?? 0) * 1000) / 10;
   $('lAffixScarabs').value = Math.round((aff.scarabsPerAffix ?? 0) * 1000) / 10;
   lootDangerMods = { ...(aff.dangerousMods || {}) };
-  const fs = cfg.fullStackDrops || {};
-  lootFsOverrides = { ...(fs.overrides || {}) };
-  if ($('lFsEnabled')) $('lFsEnabled').checked = !!fs.enabled;
 
   const tb = cfg.tierBoosts || {};
   $('lTierCurrThresh').value = tb.rareCurrency?.maxBaseWeight ?? 5;
@@ -899,14 +893,28 @@ function fillLootInputs(cfg) {
   renderLootDangerMods();
   renderLootChestsGrid();
   renderLootGlobalAndKinds();
-  renderFullStackGrid(cfg.fullStackDrops || {});
-  renderFullStackOverrides();
-  fillAntiClutterInputs(cfg.antiClutter || {});
-  fillSmartIdentifyInputs(cfg.smartIdentify || {});
   renderTierPresets();
   updateTierHighlights();
   renderLootCalculator();
   updateLootCardBadges();
+}
+
+function applyFullStackInputs(fs = {}) {
+  lootFsOverrides = { ...(fs.overrides || {}) };
+  if ($('lFsEnabled')) $('lFsEnabled').checked = !!fs.enabled;
+  renderFullStackGrid(fs);
+  renderFullStackOverrides();
+}
+
+function fillLootQolInputs(cfg) {
+  applyFullStackInputs(cfg.fullStackDrops || {});
+  fillAntiClutterInputs(cfg.antiClutter || {});
+  fillSmartIdentifyInputs(cfg.smartIdentify || {});
+}
+
+function fillLootInputs(cfg) {
+  fillLootBalanceInputs(cfg);
+  fillLootQolInputs(cfg);
 }
 
 function buildLootSliderRowHtml(id, label, help, val, max = 100, sliderMax = 5, opts = {}) {
@@ -2126,10 +2134,7 @@ function collectLootConfig() {
       currencyStrength: numOr('lTpCurr', 0),
       cardStrength: numOr('lTpCard', 0),
       uniqueStrength: numOr('lTpUniq', 0)
-    },
-    fullStackDrops: collectFullStackConfig(),
-    antiClutter: collectAntiClutterConfig(),
-    smartIdentify: collectSmartIdentifyConfig()
+    }
   };
 }
 
@@ -2574,6 +2579,75 @@ function switchLootSub(sub, resetScroll = false, opts = {}) {
   }
 }
 
+function commitLootSectionBaseline(sectionKey, payloadSent, serverSaved, applyFn, collectFn, baseToastMsg, opts = null) {
+  const liveAfter = collectFn();
+  const editedInFlight = payloadSent != null && JSON.stringify(liveAfter) !== JSON.stringify(payloadSent);
+  applyFn(serverSaved);
+  const confirmedSection = collectFn();
+  if (editedInFlight) {
+    applyFn(liveAfter);
+  }
+  lootConfig = { ...(lootConfig || {}), [sectionKey]: confirmedSection };
+  if (typeof qolSyncLootSaved === 'function') qolSyncLootSaved(sectionKey, confirmedSection);
+  if (typeof studioNav?.patchBaseline === 'function') {
+    studioNav.patchBaseline('qol', { [sectionKey]: confirmedSection });
+  } else {
+    studioNav.refresh('qol');
+  }
+  if (!opts?.silentToast) {
+    const rem = typeof studioNav?.dirtyCount === 'function' ? studioNav.dirtyCount('qol') : 0;
+    toast(rem > 0 ? `${baseToastMsg} ${LTU().unsavedRemain(rem)}` : baseToastMsg);
+  }
+}
+
+async function saveLootFullStackSection(opts = null) {
+  const fields = $('lootFsGrid').querySelectorAll('input[type="number"]:not([hidden])');
+  if (!validNumbers(fields)) return false;
+  const payload = collectFullStackConfig();
+  const headers = { 'Content-Type': 'application/json' };
+  if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
+  const res = await apiRequest('/api/loot/fullstack/save', {
+    method: 'POST', headers,
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) return false;
+  const saved = res.data?.fullStackDrops || payload;
+  commitLootSectionBaseline('fullStackDrops', payload, saved, applyFullStackInputs, collectFullStackConfig, LTU().fsSaved, opts);
+  return true;
+}
+
+async function saveLootAntiClutterSection(opts = null) {
+  const fields = $('lootAntiClutterCard').querySelectorAll('input[type="number"]');
+  if (!validNumbers(fields)) return false;
+  const payload = collectAntiClutterConfig();
+  const headers = { 'Content-Type': 'application/json' };
+  if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
+  const res = await apiRequest('/api/loot/anticlutter/save', {
+    method: 'POST', headers,
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) return false;
+  const saved = res.data?.antiClutter || payload;
+  commitLootSectionBaseline('antiClutter', payload, saved, fillAntiClutterInputs, collectAntiClutterConfig, LTU().acSaved, opts);
+  return true;
+}
+
+async function saveLootSmartIdSection(opts = null) {
+  const fields = $('lootSmartIdCard').querySelectorAll('input[type="number"]');
+  if (!validNumbers(fields)) return false;
+  const payload = collectSmartIdentifyConfig();
+  const headers = { 'Content-Type': 'application/json' };
+  if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
+  const res = await apiRequest('/api/loot/smartid/save', {
+    method: 'POST', headers,
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) return false;
+  const saved = res.data?.smartIdentify || payload;
+  commitLootSectionBaseline('smartIdentify', payload, saved, fillSmartIdentifyInputs, collectSmartIdentifyConfig, LTU().siSaved, opts);
+  return true;
+}
+
 function wireLootEvents() {
   injectLootStaticIcons();
   document.querySelectorAll('[data-lsub]').forEach(btn => {
@@ -2666,7 +2740,8 @@ function wireLootEvents() {
   $('btnAddFsOv').onclick = () => {
     const name = $('lFsOvName').value.trim();
     const rawRule = $('lFsOvRule').value.trim();
-    const parsed = parseFullStackOverrideJs(rawRule, 65535);
+    const isGoldKey = /^gold$/i.test(name) || /^Metadata\/Items\/Currency\/GoldCoin$/i.test(name);
+    const parsed = parseFullStackOverrideJs(rawRule, isGoldKey ? 50000 : 65535);
     if (!name || !parsed) {
       toast(LTU().fsOvBadInput, 'warn');
       return;
@@ -2682,47 +2757,11 @@ function wireLootEvents() {
       if (e.key === 'Enter') $('btnAddFsOv').click();
     });
   });
-  function applyFullStackInputs(fs = {}) {
-    lootFsOverrides = { ...(fs.overrides || {}) };
-    if ($('lFsEnabled')) $('lFsEnabled').checked = !!fs.enabled;
-    renderFullStackGrid(fs);
-    renderFullStackOverrides();
-  }
-
-  function commitLootSectionBaseline(sectionKey, payloadSent, serverSaved, applyFn, collectFn, baseToastMsg) {
-    const liveAfter = collectFn();
-    const editedInFlight = payloadSent != null && JSON.stringify(liveAfter) !== JSON.stringify(payloadSent);
-    applyFn(serverSaved);
-    const confirmedSection = collectFn();
-    if (editedInFlight) {
-      applyFn(liveAfter);
-    }
-    lootConfig = { ...(lootConfig || {}), [sectionKey]: confirmedSection };
-    if (typeof studioNav?.patchBaseline === 'function') {
-      studioNav.patchBaseline('loot', { [sectionKey]: confirmedSection });
-    } else {
-      studioNav.refresh('loot');
-    }
-    const rem = typeof studioNav?.dirtyCount === 'function' ? studioNav.dirtyCount('loot') : 0;
-    toast(rem > 0 ? `${baseToastMsg} ${LTU().unsavedRemain(rem)}` : baseToastMsg);
-  }
-
   $('lFsEnabled')?.addEventListener('change', () => {
     if (!lootLoaded) lootEarlyToggleEdits.set('lFsEnabled', !!$('lFsEnabled').checked);
     updateFullStackCardState();
   });
-  $('btnSaveFullStack').onclick = async () => {
-    const fields = $('lootFsGrid').querySelectorAll('input[type="number"]:not([hidden])');
-    if (!validNumbers(fields)) return;
-    const payload = collectFullStackConfig();
-    const res = await apiRequest('/api/loot/fullstack/save', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!res.ok) return;
-    const saved = res.data?.fullStackDrops || payload;
-    commitLootSectionBaseline('fullStackDrops', payload, saved, applyFullStackInputs, collectFullStackConfig, LTU().fsSaved);
-  };
+  $('btnSaveFullStack').onclick = () => saveLootFullStackSection();
   $('btnResetFullStack').onclick = async () => {
     if (!(await bsConfirm(LTU().fsResetConfirm))) return;
     const before = collectFullStackConfig();
@@ -2742,18 +2781,7 @@ function wireLootEvents() {
   ['lAcMergeFactor', 'lAcMergeMinLvl', 'lAcDeleteMinLvl', 'lAcViewCells'].forEach(id => {
     $(id)?.addEventListener('input', updateAntiClutterCardState);
   });
-  $('btnSaveAntiClutter').onclick = async () => {
-    const fields = $('lootAntiClutterCard').querySelectorAll('input[type="number"]');
-    if (!validNumbers(fields)) return;
-    const payload = collectAntiClutterConfig();
-    const res = await apiRequest('/api/loot/anticlutter/save', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!res.ok) return;
-    const saved = res.data?.antiClutter || payload;
-    commitLootSectionBaseline('antiClutter', payload, saved, fillAntiClutterInputs, collectAntiClutterConfig, LTU().acSaved);
-  };
+  $('btnSaveAntiClutter').onclick = () => saveLootAntiClutterSection();
   $('btnResetAntiClutter').onclick = async () => {
     if (!(await bsConfirm(LTU().acResetConfirm))) return;
     const before = collectAntiClutterConfig();
@@ -2775,18 +2803,7 @@ function wireLootEvents() {
   ['lSiMinLvl', 'lSiMinUpgrade'].forEach(id => {
     $(id)?.addEventListener('input', updateSmartIdentifyCardState);
   });
-  $('btnSaveSmartId').onclick = async () => {
-    const fields = $('lootSmartIdCard').querySelectorAll('input[type="number"]');
-    if (!validNumbers(fields)) return;
-    const payload = collectSmartIdentifyConfig();
-    const res = await apiRequest('/api/loot/smartid/save', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    if (!res.ok) return;
-    const saved = res.data?.smartIdentify || payload;
-    commitLootSectionBaseline('smartIdentify', payload, saved, fillSmartIdentifyInputs, collectSmartIdentifyConfig, LTU().siSaved);
-  };
+  $('btnSaveSmartId').onclick = () => saveLootSmartIdSection();
   $('btnResetSmartId').onclick = async () => {
     if (!(await bsConfirm(LTU().siResetConfirm))) return;
     const before = collectSmartIdentifyConfig();
@@ -2844,23 +2861,6 @@ function wireLootEvents() {
 
     if (bossEditor.dirty && !await bossEditor.saveDrafts()) return;
     const payload = collectLootConfig();
-    // Persist dirty dedicated loot sections before /api/loot/save, because /api/loot/save
-    // preserves server-side FullStackDrops/AntiClutter/SmartIdentify for backwards compatibility.
-    const sectionSpecs = [
-      ['fullStackDrops', '/api/loot/fullstack/save'],
-      ['antiClutter', '/api/loot/anticlutter/save'],
-      ['smartIdentify', '/api/loot/smartid/save']
-    ];
-    for (const [secKey, url] of sectionSpecs) {
-      const curSaved = lootConfig?.[secKey];
-      if (!curSaved || JSON.stringify(payload[secKey]) !== JSON.stringify(curSaved)) {
-        const sr = await apiRequest(url, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload[secKey])
-        });
-        if (!sr.ok) return;
-      }
-    }
     const res = await apiRequest('/api/loot/save', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
@@ -2887,7 +2887,7 @@ function wireLootEvents() {
 
     const data = res.data;
     lootConfig = data.config || payload;
-    fillLootInputs(lootConfig);
+    fillLootBalanceInputs(lootConfig);
     studioNav.baseline('loot');
     await Promise.all([fetchLootCatalog(), fetchTierPreview()]);
     toast(T().lToastSaved);
@@ -2898,7 +2898,7 @@ function wireLootEvents() {
     bossEditor.discard();
     lootItemDrafts.clear();
     lootUniqueDrafts.clear();
-    fillLootInputs(lootConfig);
+    fillLootBalanceInputs(lootConfig);
     studioNav.baseline('loot');
     await fetchLootCatalog();
   }
@@ -2916,6 +2916,7 @@ function wireLootEvents() {
       lootConfig = data.config || {};
       fillLootInputs(lootConfig);
       studioNav.baseline('loot');
+      if (typeof qolSyncLootSectionsBaseline === 'function') qolSyncLootSectionsBaseline();
       await Promise.all([fetchLootCatalog(), fetchTierPreview()]);
       toast(T().lToastReset);
     }

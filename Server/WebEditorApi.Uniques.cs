@@ -9,6 +9,7 @@ public sealed partial class WebEditorServer
         if (method == "GET" && path == "/api/uniques")
         {
             var snap = _state.Current;
+            var resolvedOverrides = _uniqueCatalog.ResolveOverrideMap(snap.UniquesByKey);
             var list = _uniqueCatalog.All.Select(u => new
             {
                 IconArt = IconCatalog.ForUnique(u.Name, u.BaseTypeId, u.BaseName),
@@ -19,14 +20,14 @@ public sealed partial class WebEditorServer
                 u.Category,
                 BossSources = u.StockDefinition.EncounterOnly ? BossLootCatalogBridge.Current.Sources(u.Name) : null,
                 u.DefaultRequiredLevel,
-                Modified = snap.UniquesByKey.ContainsKey(u.Key),
+                Modified = resolvedOverrides.ContainsKey(u.Key),
             }).ToList();
 
             await WriteJsonAsync(ctx, 200, new
             {
                 Version = _state.Version,
                 ModifiedCount = snap.GemsByEffectId.Count,
-                UniqueModifiedCount = snap.UniquesByKey.Count,
+                UniqueModifiedCount = resolvedOverrides.Count,
                 Uniques = list,
             }).ConfigureAwait(false);
             return true;
@@ -56,17 +57,18 @@ public sealed partial class WebEditorServer
                 return true;
             }
 
-            _state.SetUniqueOverride(desc.Key, req.Override);
+            _state.SetUniqueOverride(desc.Key, req.Override, _uniqueCatalog.LegacyAliasKeys(desc.Key));
             _uniqueHooks.SyncOne(desc.Key);
 
             var snap = _state.Current;
+            var resolved = _uniqueCatalog.ResolveOverrideMap(snap.UniquesByKey);
             await WriteJsonAsync(ctx, 200, new
             {
                 Ok = true,
                 Version = _state.Version,
                 ModifiedCount = snap.GemsByEffectId.Count,
-                UniqueModifiedCount = snap.UniquesByKey.Count,
-                Modified = snap.UniquesByKey.ContainsKey(desc.Key),
+                UniqueModifiedCount = resolved.Count,
+                Modified = resolved.ContainsKey(desc.Key),
                 Detail = BuildUniqueDetailPayload(desc, snap),
             }).ConfigureAwait(false);
             return true;
@@ -81,17 +83,18 @@ public sealed partial class WebEditorServer
                 return true;
             }
 
-            _state.SetUniqueOverride(desc.Key, null);
+            _state.SetUniqueOverride(desc.Key, null, _uniqueCatalog.LegacyAliasKeys(desc.Key));
             _uniqueHooks.SyncOne(desc.Key);
 
             var snap = _state.Current;
+            var resolved = _uniqueCatalog.ResolveOverrideMap(snap.UniquesByKey);
             await WriteJsonAsync(ctx, 200, new
             {
                 Ok = true,
                 Version = _state.Version,
                 ModifiedCount = snap.GemsByEffectId.Count,
-                UniqueModifiedCount = snap.UniquesByKey.Count,
-                Modified = snap.UniquesByKey.ContainsKey(desc.Key),
+                UniqueModifiedCount = resolved.Count,
+                Modified = resolved.ContainsKey(desc.Key),
                 Detail = BuildUniqueDetailPayload(desc, snap),
             }).ConfigureAwait(false);
             return true;
@@ -113,6 +116,7 @@ public sealed partial class WebEditorServer
                 m.Description,
                 m.RangeText,
                 m.Stats,
+                m.GrantedSkillWarning,
             }).ToList();
 
             await WriteJsonAsync(ctx, 200, new { Mods = mods }).ConfigureAwait(false);
@@ -137,7 +141,8 @@ public sealed partial class WebEditorServer
 
     object BuildUniqueDetailPayload(UniqueDescriptor desc, BalanceSnapshot snap)
     {
-        var ov = snap.UniquesByKey.GetValueOrDefault(desc.Key) ?? new UniqueOverride();
+        bool hasOverride = _uniqueCatalog.TryGetOverride(snap.UniquesByKey, desc.Key, out var foundOv, out _);
+        var ov = hasOverride ? foundOv : new UniqueOverride();
 
         var disImp = new HashSet<int>(ov.DisabledImplicits ?? []);
         var disExp = new HashSet<int>(ov.DisabledExplicits ?? []);
@@ -185,6 +190,7 @@ public sealed partial class WebEditorServer
                 Description = currentDesc,
                 Disabled = disabledSet.Contains(line.Index),
                 Stats = statsOut,
+                line.GrantedSkillWarning,
             };
         }
 
@@ -229,6 +235,7 @@ public sealed partial class WebEditorServer
                 Category = modEntry?.Category ?? "normal",
                 Description = _uniqueCatalog.FormatModWithRanges(added.ModId, customList),
                 Stats = statsOut,
+                GrantedSkillWarning = modEntry?.GrantedSkillWarning ?? UniqueCatalogBridge.BuildGrantedSkillNotice(rawMod),
             };
         }
 
@@ -246,7 +253,7 @@ public sealed partial class WebEditorServer
                 BossSources = desc.StockDefinition.EncounterOnly ? BossLootCatalogBridge.Current.Sources(desc.Name) : null,
                 desc.DefaultRequiredLevel,
                 OrigRequiredLevel = desc.DefaultRequiredLevel,
-                Modified = snap.UniquesByKey.ContainsKey(desc.Key),
+                Modified = hasOverride,
             },
             OrigRequiredLevel = desc.DefaultRequiredLevel,
             RequiredLevel = ov.RequiredLevel,

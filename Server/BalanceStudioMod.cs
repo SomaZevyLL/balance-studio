@@ -26,6 +26,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     SystemSettingsCoordinator? _settingsCoordinator;
     LeagueMechanicsEngine? _leaguesEngine;
     WombgiftDropEngine? _wombgiftEngine;
+    DeepwaterSulphurEngine? _deepwaterSulphurEngine;
     MonsterDifficultyEngine? _monsterDifficultyEngine;
     CampaignProgressionEngine? _campaignEngine;
     PlayerTelemetryService? _telemetryService;
@@ -62,7 +63,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         var uniquePreset = UniqueBalancePresets.Load(mod.Folder, uniqueCatalog, mod.Log);
         var state = new BalanceStudioState(mod.Log, uniquePreset);
 
-        mod.Lifetime.Own(new PassiveTreesEngine(state, mod.Log));
+        mod.Lifetime.Own(new PassiveTreesEngine(state, mod.Log, id));
 
         _uniqueHooks = new UniqueBalanceHooks(state, uniqueCatalog, lootCatalog, mod.Log);
         mod.Lifetime.Own(_uniqueHooks);
@@ -144,10 +145,15 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_leaguesEngine);
         _leaguesEngine.Register(id);
 
-        // Register strictly BEFORE DropFeedService so DropFeed sees final surviving & extra Wombgifts.
+        // Register strictly BEFORE DropFeedService so DropFeed sees final surviving & extra Wombgifts
+        // and scaled Dead Man's Sulphur hauls without interfering with GroundItemClaiming order.
         _wombgiftEngine = new WombgiftDropEngine(state, mod.Log);
         mod.Lifetime.Own(_wombgiftEngine);
         _wombgiftEngine.Register(id);
+
+        _deepwaterSulphurEngine = new DeepwaterSulphurEngine(state, mod.Log);
+        mod.Lifetime.Own(_deepwaterSulphurEngine);
+        _deepwaterSulphurEngine.Register(id);
 
         _monsterDifficultyEngine = new MonsterDifficultyEngine(state, _settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_monsterDifficultyEngine);

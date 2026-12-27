@@ -1300,12 +1300,6 @@
 
       <!-- SUB 1: GLOBAL MULTIPLIERS & TIERS -->
       <div id="lootSubCategories" class="bs-page">
-        <div class="bs-anchor-bar" id="lootQuickAnchors">
-          <span class="bs-anchor-lbl" id="lblLootQuickJump"></span>
-          <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpLootStacks" data-scroll-to="lootFullStackCard"></button>
-          <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpLootMerge" data-scroll-to="lootAntiClutterCard"></button>
-          <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpLootIdentify" data-scroll-to="lootSmartIdCard"></button>
-        </div>
         <div class="loot-cat-top-grid">
           <div class="loot-cat-col" id="lootCatColLeft">
             <div class="card loot-card" id="lootGlobalCard">
@@ -1516,217 +1510,6 @@
                 <input type="number" class="input-sm" id="lTpUniq" min="0" max="5" step="0.1" value="0">
               </label>
             </div>
-          </div>
-        </div>
-
-        <div class="card loot-card loot-fullstack-card" id="lootFullStackCard">
-          <div class="loot-card-heading">
-            <div class="loot-card-head-main">
-              <span class="loot-group-ico" data-loot-ico="stacks" aria-hidden="true"></span>
-              <div>
-                <h3 id="lblLootFsTitle"></h3>
-                <div id="hlpLootFs" class="loot-rule-hint"></div>
-              </div>
-            </div>
-            <div class="loot-card-head-ctrl">
-              <span class="badge" id="lootFsBadge"></span>
-              <button type="button" class="btn sm" id="btnSaveFullStack"></button>
-              <button type="button" class="btn sm loot-card-base-btn" id="btnResetFullStack" disabled></button>
-            </div>
-          </div>
-          <div class="loot-fs-master-bar" id="lootFsMasterBar">
-            <label class="chk-label loot-fs-master-toggle">
-              <input type="checkbox" class="bs-toggle" id="lFsEnabled">
-              <span id="lblLFsEnabled"></span>
-            </label>
-            <span class="loot-rule-hint" id="hlpLFsEnabled"></span>
-          </div>
-          <div class="studio-notice warning hidden" role="status" id="lootFsMasterWarning"></div>
-          <div class="studio-notice hidden" role="status" id="lootFsEmptyHint"></div>
-          <div class="loot-fs-body is-off" id="lootFsBody">
-            <div class="loot-fs-hdr" id="lootFsHdr">
-              <span id="lblLootFsColGroup"></span>
-              <span id="lblLootFsColMode"></span>
-              <span id="lblLootFsColChance"></span>
-              <span id="lblLootFsColAmount"></span>
-              <span></span>
-            </div>
-            <div class="loot-fs-list" id="lootFsGrid"></div>
-            <div class="loot-fs-ov">
-              <div class="loot-fs-ov-head">
-                <strong id="lblLootFsOvTitle"></strong>
-                <button type="button" class="btn sm bs-collapse-btn" id="btnToggleFsOv" data-bs-collapse="lootFsOvBody" aria-expanded="false" aria-controls="lootFsOvBody"></button>
-              </div>
-              <div id="lootFsOvBody" class="bs-collapse-body hidden">
-                <div id="hlpLootFsOv" class="loot-rule-hint u-mb-6"></div>
-                <div class="loot-fs-ov-add">
-                  <input type="text" class="input-sm" id="lFsOvName" placeholder="">
-                  <input type="text" class="input-sm" id="lFsOvRule" placeholder="">
-                  <button type="button" class="btn sm" id="btnAddFsOv"></button>
-                </div>
-                <div id="lFsOvList" class="danger-mod-list"></div>
-              </div>
-            </div>
-          </div>
-          <div class="loot-card-note" id="lootFsNote">
-            <div class="loot-card-note-body" id="hlpLootFsNote"></div>
-          </div>
-        </div>
-
-        <div class="card loot-card loot-anticlutter-card" id="lootAntiClutterCard">
-          <div class="loot-card-heading">
-            <div class="loot-card-head-main">
-              <span class="loot-group-ico" data-loot-ico="filter" aria-hidden="true"></span>
-              <div>
-                <h3 id="lblLootAcTitle"></h3>
-                <div id="hlpLootAc" class="loot-rule-hint"></div>
-              </div>
-            </div>
-            <div class="loot-card-head-ctrl">
-              <span class="badge" id="lootAcBadge"></span>
-              <button type="button" class="btn sm" id="btnSaveAntiClutter"></button>
-              <button type="button" class="btn sm loot-card-base-btn" id="btnResetAntiClutter" disabled></button>
-            </div>
-          </div>
-          <div class="loot-ac-grid">
-            <div class="loot-ac-panel is-off" id="lootAcMergePanel">
-              <div class="loot-ac-panel-head">
-                <label class="chk-label loot-ac-toggle">
-                  <input type="checkbox" class="bs-toggle" id="lAcMergeEnabled">
-                  <span id="lblLAcMergeEnabled"></span>
-                </label>
-              </div>
-              <div class="loot-rule-hint" id="hlpLAcMerge"></div>
-              <div class="loot-ac-fields">
-                <div class="loot-ac-field">
-                  <label for="lAcMergeFactor" id="lblLAcMergeFactor"></label>
-                  <input type="number" class="input-sm" id="lAcMergeFactor" min="2" max="20" step="1" value="5">
-                </div>
-                <div class="loot-ac-field">
-                  <label for="lAcMergeMinLvl" id="lblLAcMergeMinLvl"></label>
-                  <input type="number" class="input-sm" id="lAcMergeMinLvl" min="0" max="100" step="1" value="1">
-                </div>
-              </div>
-              <div class="loot-ac-checks">
-                <label class="chk-label">
-                  <input type="checkbox" id="lAcMergeScrolls" checked>
-                  <span id="lblLAcMergeScrolls"></span>
-                </label>
-                <label class="chk-label">
-                  <input type="checkbox" id="lAcMergeBasic" checked>
-                  <span id="lblLAcMergeBasic"></span>
-                </label>
-              </div>
-            </div>
-            <div class="loot-ac-panel is-off" id="lootAcDeletePanel">
-              <div class="loot-ac-panel-head">
-                <label class="chk-label loot-ac-toggle">
-                  <input type="checkbox" class="bs-toggle" id="lAcDeleteEnabled">
-                  <span id="lblLAcDeleteEnabled"></span>
-                </label>
-              </div>
-              <div class="loot-rule-hint" id="hlpLAcDelete"></div>
-              <div class="loot-ac-fields">
-                <div class="loot-ac-field">
-                  <label for="lAcStrictness" id="lblLAcStrictness"></label>
-                  <select id="lAcStrictness" class="input-sm">
-                    <option value="0">S0</option>
-                    <option value="1">S1</option>
-                    <option value="2" selected>S2</option>
-                    <option value="3">S3</option>
-                    <option value="4">S4</option>
-                    <option value="5">S5</option>
-                    <option value="6">S6</option>
-                  </select>
-                </div>
-                <div class="loot-ac-field">
-                  <label for="lAcDeleteMinLvl" id="lblLAcDeleteMinLvl"></label>
-                  <input type="number" class="input-sm" id="lAcDeleteMinLvl" min="0" max="100" step="1" value="68">
-                </div>
-                <div class="loot-ac-field">
-                  <label for="lAcViewCells" id="lblLAcViewCells"></label>
-                  <input type="number" class="input-sm" id="lAcViewCells" min="0" max="300" step="5" value="0">
-                </div>
-              </div>
-              <div class="loot-ac-checks">
-                <label class="chk-label">
-                  <input type="checkbox" id="lAcUseBalance" checked>
-                  <span id="lblLAcUseBalance"></span>
-                </label>
-              </div>
-            </div>
-          </div>
-          <div class="loot-card-note" id="lootAcNote">
-            <div class="loot-card-note-body" id="hlpLootAcNote"></div>
-          </div>
-        </div>
-
-        <div class="card loot-card loot-smartid-card" id="lootSmartIdCard">
-          <div class="loot-card-heading">
-            <div class="loot-card-head-main">
-              <span class="loot-group-ico" data-loot-ico="search" aria-hidden="true"></span>
-              <div>
-                <h3 id="lblLootSiTitle"></h3>
-                <div id="hlpLootSi" class="loot-rule-hint"></div>
-              </div>
-            </div>
-            <div class="loot-card-head-ctrl">
-              <span class="badge" id="lootSiBadge"></span>
-              <button type="button" class="btn sm" id="btnSaveSmartId"></button>
-              <button type="button" class="btn sm loot-card-base-btn" id="btnResetSmartId" disabled></button>
-            </div>
-          </div>
-          <div class="loot-si-panel is-off" id="lootSiPanel">
-            <div class="loot-si-head">
-              <label class="chk-label loot-si-toggle">
-                <input type="checkbox" class="bs-toggle" id="lSiEnabled">
-                <span id="lblLSiEnabled"></span>
-              </label>
-              <div class="loot-si-preset-bar">
-                <span class="loot-rule-hint" id="lblLSiPresets"></span>
-                <div class="loot-si-presets" id="lootSiPresets"></div>
-              </div>
-            </div>
-            <div class="loot-rule-hint" id="hlpLSiEnabled"></div>
-            <div class="loot-si-rules">
-              <div class="loot-si-field">
-                <label for="lSiMinLvl" id="lblLSiMinLvl"></label>
-                <input type="number" class="input-sm" id="lSiMinLvl" min="0" max="100" step="1" value="1">
-              </div>
-              <div class="loot-si-field">
-                <label for="lSiMinUpgrade" id="lblLSiMinUpgrade"></label>
-                <input type="number" class="input-sm" id="lSiMinUpgrade" min="0" max="100" step="1" value="5">
-              </div>
-              <div class="loot-si-checks">
-                <label class="chk-label">
-                  <input type="checkbox" id="lSiRare" checked>
-                  <span id="lblLSiRare"></span>
-                </label>
-                <label class="chk-label">
-                  <input type="checkbox" id="lSiMagic">
-                  <span id="lblLSiMagic"></span>
-                </label>
-                <label class="chk-label">
-                  <input type="checkbox" id="lSiEmptySlot" checked>
-                  <span id="lblLSiEmptySlot"></span>
-                </label>
-                <label class="chk-label">
-                  <input type="checkbox" id="lSiCompareUnique">
-                  <span id="lblLSiCompareUnique"></span>
-                </label>
-              </div>
-            </div>
-            <div class="loot-si-weights-hdr">
-              <span id="lblLSiWeightsTitle"></span>
-              <button type="button" class="btn sm bs-collapse-btn" id="btnToggleSiWeights" data-bs-collapse="lootSiWeightsBody" aria-expanded="false" aria-controls="lootSiWeightsBody"></button>
-            </div>
-            <div id="lootSiWeightsBody" class="bs-collapse-body hidden">
-              <div class="loot-rule-hint u-mb-6" id="hlpLSiWeights"></div>
-              <div class="loot-si-weights-grid" id="lootSiWeightsGrid"></div>
-            </div>
-          </div>
-          <div class="loot-card-note" id="lootSiNote">
-            <div class="loot-card-note-body" id="hlpLootSiNote"></div>
           </div>
         </div>
       </div>
@@ -4443,14 +4226,16 @@
         </div>
       </div>
       <div class="bs-subtabs" id="lgSubtabs">
-        <button type="button" class="subtab active" data-lgsub="maps_core" id="lgSubBtnMapsCore"></button>
+        <button type="button" class="subtab active" data-lgsub="all" id="lgSubBtnAll"></button>
+        <button type="button" class="subtab" data-lgsub="maps_core" id="lgSubBtnMapsCore"></button>
         <button type="button" class="subtab" data-lgsub="leagues" id="lgSubBtnLeagues"></button>
         <button type="button" class="subtab" data-lgsub="endgame" id="lgSubBtnEndgame"></button>
+        <button type="button" class="subtab" data-lgsub="changed" id="lgSubBtnChanged"></button>
         <button type="button" class="subtab" data-lgsub="custom" id="lgSubBtnCustom"></button>
       </div>
     </div>
 
-    <div class="card lg-master-card">
+    <div class="card lg-master-card" id="lgMasterCard">
       <div class="lg-master-row">
         <div>
           <label class="chk-label lg-master-lbl">
@@ -4475,37 +4260,24 @@
       </div>
     </div>
 
-    <div class="card lg-filters" id="lgFilterBar">
-      <div class="lg-search-wrap">
-        <svg class="lg-search-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg>
-        <input type="search" id="lgLeagueFilter" class="lg-search" placeholder="">
+    <!-- MODE A: UNIFIED LEAGUE HUB OVERVIEW -->
+    <div id="lgHubOverview" class="bs-page">
+      <div class="card lg-filters" id="lgFilterBar">
+        <div class="lg-search-wrap">
+          <svg class="lg-search-ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M13 13l4.5 4.5"/></svg>
+          <input type="search" id="lgLeagueFilter" class="lg-search" placeholder="">
+        </div>
+        <span id="lgHubStats" class="badge lg-hub-stats"></span>
       </div>
-      <label class="chk-label lg-only-changed">
-        <input type="checkbox" class="bs-toggle" id="lgOnlyChanged">
-        <span id="lblLgOnlyChanged"></span>
-      </label>
+      <div id="lgHubGrid" class="lg-hub-grid"></div>
     </div>
 
-    <!-- SUB 1: MAPS & CORE ENCOUNTERS -->
-    <div id="lgSubMapsCore" class="bs-page">
-      <div id="lgMapsCoreGrid" class="lg-grid"></div>
+    <!-- MODE B: FOCUSED LEAGUE CARD VIEW -->
+    <div id="lgHubDetail" class="bs-page hidden">
+      <div id="lgDetailHost" class="lg-detail-host"></div>
     </div>
 
-    <!-- SUB 2: MAP LEAGUES -->
-    <div id="lgSubLeagues" class="bs-page hidden">
-      <div id="lgLeaguesGrid" class="lg-grid"></div>
-    </div>
-
-    <!-- SUB 3: ENDGAME (DELVE / SETTLERS) -->
-    <div id="lgSubEndgame" class="bs-page hidden">
-      <div id="lgEndgameGrid" class="lg-grid"></div>
-      <div class="card lg-endgame-note">
-        <h3 id="lblLgEndgameNoteTitle" class="lg-endgame-title"></h3>
-        <div id="lblLgEndgameNoteBody" class="lg-endgame-body"></div>
-      </div>
-    </div>
-
-    <!-- SUB 4: CUSTOM MAP STATS -->
+    <!-- CUSTOM MAP STATS -->
     <div id="lgSubCustom" class="bs-page hidden">
       <div class="card">
         <h3 id="lblLgCustomTitle" class="lg-custom-title"></h3>
@@ -4597,11 +4369,261 @@
 
   <section id="groupCampaign" data-page="campaign" class="bs-page hidden">
     <nav class="view-switch">
-      <button type="button" class="view-btn active" data-open="campaign" data-label="campaignGeneralTab" aria-controls="panelCampaign"></button>
-      <button type="button" class="view-btn" data-open="skipcampaign" data-label="tabSkipCampaign" aria-controls="panelSkipCampaign"></button>
-      <button type="button" class="view-btn" data-open="fastcampaign" data-label="tabFastCampaign" aria-controls="panelFastCampaign"></button>
+      <button type="button" class="view-btn active" data-open="qol" data-label="tabQol" aria-controls="panelQol"></button>
+      <button type="button" class="view-btn" data-open="campaign" data-label="campaignTab" aria-controls="panelCampaign"></button>
     </nav>
-    <div id="panelCampaign" class="bs-page" data-view="campaign">
+    <div id="panelQol" class="bs-page" data-view="qol">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <h2 class="bs-page-title" id="lblQolPageTitle"></h2>
+            <div class="bs-page-sub" id="lblQolPageSub"></div>
+          </div>
+        </div>
+        <div class="bs-anchor-bar" id="qolQuickAnchors">
+          <span class="bs-anchor-lbl" id="lblQolQuickJump"></span>
+          <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpQolConv" data-scroll-to="qolConvenienceCard"></button>
+          <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpQolStacks" data-scroll-to="lootFullStackCard"></button>
+          <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpQolMerge" data-scroll-to="lootAntiClutterCard"></button>
+          <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpQolIdentify" data-scroll-to="lootSmartIdCard"></button>
+        </div>
+      </div>
+
+      <div id="qolConvenienceCard" class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <h3 style="margin:0;font-size:14.5px;color:var(--accent)" id="qolConvTitle"></h3>
+              <span id="qolConvBadge" class="badge"></span>
+            </div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px" id="qolConvSub"></div>
+          </div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn sm primary" id="btnSaveQolConv"></button>
+            <button type="button" class="btn sm danger" id="btnResetQolConv"></button>
+          </div>
+        </div>
+        <div id="qolConvBody"></div>
+      </div>
+
+      <div class="card loot-card loot-fullstack-card" id="lootFullStackCard">
+        <div class="loot-card-heading">
+          <div class="loot-card-head-main">
+            <span class="loot-group-ico" data-loot-ico="stacks" aria-hidden="true"></span>
+            <div>
+              <h3 id="lblLootFsTitle"></h3>
+              <div id="hlpLootFs" class="loot-rule-hint"></div>
+            </div>
+          </div>
+          <div class="loot-card-head-ctrl">
+            <span class="badge" id="lootFsBadge"></span>
+            <button type="button" class="btn sm" id="btnSaveFullStack"></button>
+            <button type="button" class="btn sm loot-card-base-btn" id="btnResetFullStack" disabled></button>
+          </div>
+        </div>
+        <div class="loot-fs-master-bar" id="lootFsMasterBar">
+          <label class="chk-label loot-fs-master-toggle">
+            <input type="checkbox" class="bs-toggle" id="lFsEnabled">
+            <span id="lblLFsEnabled"></span>
+          </label>
+          <span class="loot-rule-hint" id="hlpLFsEnabled"></span>
+        </div>
+        <div class="studio-notice warning hidden" role="status" id="lootFsMasterWarning"></div>
+        <div class="studio-notice hidden" role="status" id="lootFsEmptyHint"></div>
+        <div class="loot-fs-body is-off" id="lootFsBody">
+          <div class="loot-fs-hdr" id="lootFsHdr">
+            <span id="lblLootFsColGroup"></span>
+            <span id="lblLootFsColMode"></span>
+            <span id="lblLootFsColChance"></span>
+            <span id="lblLootFsColAmount"></span>
+            <span></span>
+          </div>
+          <div class="loot-fs-list" id="lootFsGrid"></div>
+          <div class="loot-fs-ov">
+            <div class="loot-fs-ov-head">
+              <strong id="lblLootFsOvTitle"></strong>
+              <button type="button" class="btn sm bs-collapse-btn" id="btnToggleFsOv" data-bs-collapse="lootFsOvBody" aria-expanded="false" aria-controls="lootFsOvBody"></button>
+            </div>
+            <div id="lootFsOvBody" class="bs-collapse-body hidden">
+              <div id="hlpLootFsOv" class="loot-rule-hint u-mb-6"></div>
+              <div class="loot-fs-ov-add">
+                <input type="text" class="input-sm" id="lFsOvName" placeholder="">
+                <input type="text" class="input-sm" id="lFsOvRule" placeholder="">
+                <button type="button" class="btn sm" id="btnAddFsOv"></button>
+              </div>
+              <div id="lFsOvList" class="danger-mod-list"></div>
+            </div>
+          </div>
+        </div>
+        <div class="loot-card-note" id="lootFsNote">
+          <div class="loot-card-note-body" id="hlpLootFsNote"></div>
+        </div>
+      </div>
+
+      <div class="card loot-card loot-anticlutter-card" id="lootAntiClutterCard">
+        <div class="loot-card-heading">
+          <div class="loot-card-head-main">
+            <span class="loot-group-ico" data-loot-ico="filter" aria-hidden="true"></span>
+            <div>
+              <h3 id="lblLootAcTitle"></h3>
+              <div id="hlpLootAc" class="loot-rule-hint"></div>
+            </div>
+          </div>
+          <div class="loot-card-head-ctrl">
+            <span class="badge" id="lootAcBadge"></span>
+            <button type="button" class="btn sm" id="btnSaveAntiClutter"></button>
+            <button type="button" class="btn sm loot-card-base-btn" id="btnResetAntiClutter" disabled></button>
+          </div>
+        </div>
+        <div class="loot-ac-grid">
+          <div class="loot-ac-panel is-off" id="lootAcMergePanel">
+            <div class="loot-ac-panel-head">
+              <label class="chk-label loot-ac-toggle">
+                <input type="checkbox" class="bs-toggle" id="lAcMergeEnabled">
+                <span id="lblLAcMergeEnabled"></span>
+              </label>
+            </div>
+            <div class="loot-rule-hint" id="hlpLAcMerge"></div>
+            <div class="loot-ac-fields">
+              <div class="loot-ac-field">
+                <label for="lAcMergeFactor" id="lblLAcMergeFactor"></label>
+                <input type="number" class="input-sm" id="lAcMergeFactor" min="2" max="20" step="1" value="5">
+              </div>
+              <div class="loot-ac-field">
+                <label for="lAcMergeMinLvl" id="lblLAcMergeMinLvl"></label>
+                <input type="number" class="input-sm" id="lAcMergeMinLvl" min="0" max="100" step="1" value="1">
+              </div>
+            </div>
+            <div class="loot-ac-checks">
+              <label class="chk-label">
+                <input type="checkbox" id="lAcMergeScrolls" checked>
+                <span id="lblLAcMergeScrolls"></span>
+              </label>
+              <label class="chk-label">
+                <input type="checkbox" id="lAcMergeBasic" checked>
+                <span id="lblLAcMergeBasic"></span>
+              </label>
+            </div>
+          </div>
+          <div class="loot-ac-panel is-off" id="lootAcDeletePanel">
+            <div class="loot-ac-panel-head">
+              <label class="chk-label loot-ac-toggle">
+                <input type="checkbox" class="bs-toggle" id="lAcDeleteEnabled">
+                <span id="lblLAcDeleteEnabled"></span>
+              </label>
+            </div>
+            <div class="loot-rule-hint" id="hlpLAcDelete"></div>
+            <div class="loot-ac-fields">
+              <div class="loot-ac-field">
+                <label for="lAcStrictness" id="lblLAcStrictness"></label>
+                <select id="lAcStrictness" class="input-sm">
+                  <option value="0">S0</option>
+                  <option value="1">S1</option>
+                  <option value="2" selected>S2</option>
+                  <option value="3">S3</option>
+                  <option value="4">S4</option>
+                  <option value="5">S5</option>
+                  <option value="6">S6</option>
+                </select>
+              </div>
+              <div class="loot-ac-field">
+                <label for="lAcDeleteMinLvl" id="lblLAcDeleteMinLvl"></label>
+                <input type="number" class="input-sm" id="lAcDeleteMinLvl" min="0" max="100" step="1" value="68">
+              </div>
+              <div class="loot-ac-field">
+                <label for="lAcViewCells" id="lblLAcViewCells"></label>
+                <input type="number" class="input-sm" id="lAcViewCells" min="0" max="300" step="5" value="0">
+              </div>
+            </div>
+            <div class="loot-ac-checks">
+              <label class="chk-label">
+                <input type="checkbox" id="lAcUseBalance" checked>
+                <span id="lblLAcUseBalance"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div class="loot-card-note" id="lootAcNote">
+          <div class="loot-card-note-body" id="hlpLootAcNote"></div>
+        </div>
+      </div>
+
+      <div class="card loot-card loot-smartid-card" id="lootSmartIdCard">
+        <div class="loot-card-heading">
+          <div class="loot-card-head-main">
+            <span class="loot-group-ico" data-loot-ico="search" aria-hidden="true"></span>
+            <div>
+              <h3 id="lblLootSiTitle"></h3>
+              <div id="hlpLootSi" class="loot-rule-hint"></div>
+            </div>
+          </div>
+          <div class="loot-card-head-ctrl">
+            <span class="badge" id="lootSiBadge"></span>
+            <button type="button" class="btn sm" id="btnSaveSmartId"></button>
+            <button type="button" class="btn sm loot-card-base-btn" id="btnResetSmartId" disabled></button>
+          </div>
+        </div>
+        <div class="loot-si-panel is-off" id="lootSiPanel">
+          <div class="loot-si-head">
+            <label class="chk-label loot-si-toggle">
+              <input type="checkbox" class="bs-toggle" id="lSiEnabled">
+              <span id="lblLSiEnabled"></span>
+            </label>
+            <div class="loot-si-preset-bar">
+              <span class="loot-rule-hint" id="lblLSiPresets"></span>
+              <div class="loot-si-presets" id="lootSiPresets"></div>
+            </div>
+          </div>
+          <div class="loot-rule-hint" id="hlpLSiEnabled"></div>
+          <div class="loot-si-rules">
+            <div class="loot-si-field">
+              <label for="lSiMinLvl" id="lblLSiMinLvl"></label>
+              <input type="number" class="input-sm" id="lSiMinLvl" min="0" max="100" step="1" value="1">
+            </div>
+            <div class="loot-si-field">
+              <label for="lSiMinUpgrade" id="lblLSiMinUpgrade"></label>
+              <input type="number" class="input-sm" id="lSiMinUpgrade" min="0" max="100" step="1" value="5">
+            </div>
+            <div class="loot-si-checks">
+              <label class="chk-label">
+                <input type="checkbox" id="lSiRare" checked>
+                <span id="lblLSiRare"></span>
+              </label>
+              <label class="chk-label">
+                <input type="checkbox" id="lSiMagic">
+                <span id="lblLSiMagic"></span>
+              </label>
+              <label class="chk-label">
+                <input type="checkbox" id="lSiEmptySlot" checked>
+                <span id="lblLSiEmptySlot"></span>
+              </label>
+              <label class="chk-label">
+                <input type="checkbox" id="lSiCompareUnique">
+                <span id="lblLSiCompareUnique"></span>
+              </label>
+            </div>
+          </div>
+          <div class="loot-si-weights-hdr">
+            <span id="lblLSiWeightsTitle"></span>
+            <button type="button" class="btn sm bs-collapse-btn" id="btnToggleSiWeights" data-bs-collapse="lootSiWeightsBody" aria-expanded="false" aria-controls="lootSiWeightsBody"></button>
+          </div>
+          <div id="lootSiWeightsBody" class="bs-collapse-body hidden">
+            <div class="loot-rule-hint u-mb-6" id="hlpLSiWeights"></div>
+            <div class="loot-si-weights-grid" id="lootSiWeightsGrid"></div>
+          </div>
+        </div>
+        <div class="loot-card-note" id="lootSiNote">
+          <div class="loot-card-note-body" id="hlpLootSiNote"></div>
+        </div>
+      </div>
+
+      <div class="qol-related-bar" id="qolRelatedBar">
+        <span class="qol-related-lbl" id="lblQolRelated"></span>
+        <button type="button" class="qol-related-chip" id="btnQolJumpPets"></button>
+      </div>
+    </div>
+
+    <div id="panelCampaign" class="bs-page hidden" data-view="campaign">
       <div class="bs-page-header">
         <div class="bs-page-header-top">
           <div>
@@ -4620,174 +4642,159 @@
         <div class="bs-subtabs">
           <button type="button" class="bs-subtab active" data-sub="campaign" id="dcSubBtnCampaign"></button>
           <button type="button" class="bs-subtab" data-sub="paragon" id="dcSubBtnParagon"></button>
+          <button type="button" class="bs-subtab" data-sub="skip" id="dcSubBtnSkip"></button>
         </div>
       </div>
-      <div id="dcPaneCampaign" class="bs-page"></div>
+      <div id="dcPaneCampaignWrap" class="bs-page">
+        <div id="dcPaneCampaign" class="bs-page"></div>
+        <div id="panelFastCampaign" class="card fc-embedded-card">
+          <div class="fc-embedded-head">
+            <div>
+              <div class="studio-title-line">
+                <h3 class="fc-embedded-title" id="fcTitle"></h3>
+                <span id="fcStatus" class="badge" role="status"></span>
+              </div>
+              <div class="bs-page-sub" id="fcSub"></div>
+            </div>
+            <div class="fc-embedded-actions">
+              <div class="preset-bar preset-bar-hidden" id="presetBarFastCampaign"></div>
+              <button type="button" id="fcRefresh" class="btn sm"></button>
+              <button type="button" id="fcSave" class="btn sm primary" disabled></button>
+            </div>
+          </div>
+          <div class="studio-notice warning hidden" role="status" id="fcConflict"></div>
+          <div class="studio-feature-grid">
+            <div class="card">
+              <label class="chk-label studio-switch"><input type="checkbox" class="bs-toggle" id="fcEnabled"><span id="fcToggle"></span></label>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="fcXp" id="fcXpLabel"></label>
+                  <input type="number" id="fcXp" min="1" max="100" step="1" value="5">
+                  <small id="fcXpHint"></small>
+                </div>
+                <div class="field">
+                  <label for="fcSpeed" id="fcSpeedLabel"></label>
+                  <input type="number" id="fcSpeed" min="0" max="300" step="1" value="50">
+                  <small id="fcSpeedHint"></small>
+                </div>
+              </div>
+              <div id="fcPreview" class="studio-notice" aria-live="polite"></div>
+            </div>
+            <div class="card">
+              <h3 id="fcChatTitle"></h3>
+              <dl class="studio-command-list">
+                <dt><code>/bs_fast [status|on|off]</code></dt><dd id="fcChatStatus"></dd>
+                <dt><code>/bs_fast_xp 5</code></dt><dd id="fcChatXp"></dd>
+                <dt><code>/bs_fast_speed 50</code></dt><dd id="fcChatSpeed"></dd>
+              </dl>
+              <div class="bs-page-sub" id="fcChatHint"></div>
+            </div>
+          </div>
+        </div>
+      </div>
       <div id="dcPaneParagon" class="bs-page hidden"></div>
-      <div id="qolConvenienceCard" class="card">
-        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:10px">
-          <div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <h3 style="margin:0;font-size:14.5px;color:var(--accent)" id="qolConvTitle"></h3>
-              <span id="qolConvBadge" class="badge"></span>
+      <div id="panelSkipCampaign" class="bs-page hidden">
+        <div class="card sc-embedded-head">
+          <div class="sc-embedded-top">
+            <div>
+              <h3 class="sc-embedded-title" id="lblScPageTitle"></h3>
+              <div class="bs-page-sub" id="lblScPageSub"></div>
             </div>
-            <div style="font-size:12px;color:var(--muted);margin-top:2px" id="qolConvSub"></div>
-          </div>
-          <div style="display:flex;gap:8px">
-            <button type="button" class="btn sm primary" id="btnSaveQolConv"></button>
-            <button type="button" class="btn sm danger" id="btnResetQolConv"></button>
-          </div>
-        </div>
-        <div id="qolConvBody"></div>
-      </div>
-    </div>
-    <div id="panelSkipCampaign" class="bs-page hidden" data-view="skipcampaign">
-      <div class="bs-page-header">
-        <div class="bs-page-header-top">
-          <div>
-            <h2 class="bs-page-title" id="lblScPageTitle"></h2>
-            <div class="bs-page-sub" id="lblScPageSub"></div>
-          </div>
-          <div class="bs-page-actions">
-            <div class="preset-bar" id="presetBarSkipCampaign"></div>
-            <button type="button" class="btn primary" id="btnScSave"></button>
-            <button type="button" class="btn danger" id="btnScReset"></button>
-          </div>
-        </div>
-        <div id="scMetaBadges" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"></div>
-      </div>
-
-      <div class="card">
-        <h3 id="lblScSecGeneral" class="studio-section-heading"></h3>
-        <div class="grid-3 sc-settings">
-          <div class="field">
-            <label class="chk-label" style="margin-top:4px">
-              <input type="checkbox" class="bs-toggle" id="scEnabled">
-              <span id="lblScEnabled"></span>
-            </label>
-            <small id="hlpScEnabled"></small>
-          </div>
-          <div class="field">
-            <label id="lblScLevel" for="scTargetLevel"></label>
-            <input type="number" min="1" max="100" step="1" id="scTargetLevel" value="68">
-            <small id="hlpScLevel"></small>
-          </div>
-          <div class="field">
-            <label id="lblScGold" for="scStartingGold"></label>
-            <input type="number" min="0" max="2000000000" step="1" id="scStartingGold" value="1000000">
-            <small id="hlpScGold"></small>
-          </div>
-          <div class="field">
-            <label id="lblScRefund" for="scRefundPoints"></label>
-            <input type="number" min="0" max="500" step="1" id="scRefundPoints" value="20">
-            <small id="hlpScRefund"></small>
-          </div>
-          <div class="field">
-            <label id="lblScAscPts" for="scAscendancyPoints"></label>
-            <select id="scAscendancyPoints">
-              <option value="0"></option>
-              <option value="2"></option>
-              <option value="4"></option>
-              <option value="6" selected></option>
-              <option value="8"></option>
-            </select>
-            <small id="hlpScAscPts"></small>
-          </div>
-          <div class="field">
-            <label id="lblScBandit" for="scDefaultBandit"></label>
-            <select id="scDefaultBandit">
-              <option value="eramir" selected></option>
-              <option value="alira"></option>
-              <option value="kraityn"></option>
-              <option value="oak"></option>
-              <option value="none"></option>
-            </select>
-            <small id="hlpScBandit"></small>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h3 id="lblScSecRewards" class="studio-section-heading"></h3>
-        <div id="hlpScRewards" style="font-size:12.5px;color:var(--muted);margin-bottom:12px"></div>
-
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px">
-          <span id="lblScQuickAdd" style="font-size:12px;color:var(--muted)"></span>
-          <div id="scQuickAddBar" class="sc-quick"></div>
-        </div>
-
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;margin-bottom:12px;position:relative">
-          <div style="flex:1;min-width:240px;position:relative">
-            <input type="text" id="scRewardTarget" style="width:100%" autocomplete="off" placeholder="">
-            <div id="scRewardSuggest" class="hidden sc-reward-suggest"></div>
-          </div>
-          <select id="scRewardKind" style="width:130px">
-            <option value="auto" selected></option>
-            <option value="currency"></option>
-            <option value="unique"></option>
-            <option value="item"></option>
-          </select>
-          <input type="number" id="scRewardAmount" min="1" max="100000" step="1" value="1" style="width:100px">
-          <button type="button" class="btn primary" id="btnScAddReward"></button>
-        </div>
-
-        <table class="tbl" style="width:100%">
-          <thead>
-            <tr>
-              <th id="thScIdx" style="width:36px">#</th>
-              <th id="thScTarget"></th>
-              <th id="thScKind" style="width:120px"></th>
-              <th id="thScAmount" style="width:110px"></th>
-              <th style="width:90px"></th>
-            </tr>
-          </thead>
-          <tbody id="scRewardsTbody"></tbody>
-        </table>
-      </div>
-    </div>
-    <div id="panelFastCampaign" class="bs-page hidden" data-view="fastcampaign">
-      <div class="bs-page-header">
-        <div class="bs-page-header-top">
-          <div>
-            <div class="studio-title-line">
-              <h2 class="bs-page-title" id="fcTitle"></h2>
-              <span id="fcStatus" class="badge" role="status"></span>
+            <div class="bs-page-actions">
+              <div class="preset-bar" id="presetBarSkipCampaign"></div>
+              <button type="button" class="btn sm primary" id="btnScSave"></button>
+              <button type="button" class="btn sm danger" id="btnScReset"></button>
             </div>
-            <div class="bs-page-sub" id="fcSub"></div>
           </div>
-          <div class="bs-page-actions">
-            <div class="preset-bar preset-bar-hidden" id="presetBarFastCampaign"></div>
-            <button type="button" id="fcRefresh" class="btn"></button>
-            <button type="button" id="fcSave" class="btn primary" disabled></button>
-          </div>
+          <div id="scMetaBadges" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"></div>
         </div>
-      </div>
-      <div class="studio-notice warning hidden" role="status" id="fcConflict"></div>
-      <div class="studio-feature-grid">
+
         <div class="card">
-          <label class="chk-label studio-switch"><input type="checkbox" class="bs-toggle" id="fcEnabled"><span id="fcToggle"></span></label>
-          <div class="grid-2">
+          <h3 id="lblScSecGeneral" class="studio-section-heading"></h3>
+          <div class="grid-3 sc-settings">
             <div class="field">
-              <label for="fcXp" id="fcXpLabel"></label>
-              <input type="number" id="fcXp" min="1" max="100" step="1" value="5">
-              <small id="fcXpHint"></small>
+              <label class="chk-label" style="margin-top:4px">
+                <input type="checkbox" class="bs-toggle" id="scEnabled">
+                <span id="lblScEnabled"></span>
+              </label>
+              <small id="hlpScEnabled"></small>
             </div>
             <div class="field">
-              <label for="fcSpeed" id="fcSpeedLabel"></label>
-              <input type="number" id="fcSpeed" min="0" max="300" step="1" value="50">
-              <small id="fcSpeedHint"></small>
+              <label id="lblScLevel" for="scTargetLevel"></label>
+              <input type="number" min="1" max="100" step="1" id="scTargetLevel" value="68">
+              <small id="hlpScLevel"></small>
+            </div>
+            <div class="field">
+              <label id="lblScGold" for="scStartingGold"></label>
+              <input type="number" min="0" max="2000000000" step="1" id="scStartingGold" value="1000000">
+              <small id="hlpScGold"></small>
+            </div>
+            <div class="field">
+              <label id="lblScRefund" for="scRefundPoints"></label>
+              <input type="number" min="0" max="500" step="1" id="scRefundPoints" value="20">
+              <small id="hlpScRefund"></small>
+            </div>
+            <div class="field">
+              <label id="lblScAscPts" for="scAscendancyPoints"></label>
+              <select id="scAscendancyPoints">
+                <option value="0"></option>
+                <option value="2"></option>
+                <option value="4"></option>
+                <option value="6" selected></option>
+                <option value="8"></option>
+              </select>
+              <small id="hlpScAscPts"></small>
+            </div>
+            <div class="field">
+              <label id="lblScBandit" for="scDefaultBandit"></label>
+              <select id="scDefaultBandit">
+                <option value="eramir" selected></option>
+                <option value="alira"></option>
+                <option value="kraityn"></option>
+                <option value="oak"></option>
+                <option value="none"></option>
+              </select>
+              <small id="hlpScBandit"></small>
             </div>
           </div>
-          <div id="fcPreview" class="studio-notice" aria-live="polite"></div>
         </div>
+
         <div class="card">
-          <h3 id="fcChatTitle"></h3>
-          <dl class="studio-command-list">
-            <dt><code>/bs_fast [status|on|off]</code></dt><dd id="fcChatStatus"></dd>
-            <dt><code>/bs_fast_xp 5</code></dt><dd id="fcChatXp"></dd>
-            <dt><code>/bs_fast_speed 50</code></dt><dd id="fcChatSpeed"></dd>
-          </dl>
-          <div class="bs-page-sub" id="fcChatHint"></div>
+          <h3 id="lblScSecRewards" class="studio-section-heading"></h3>
+          <div id="hlpScRewards" style="font-size:12.5px;color:var(--muted);margin-bottom:12px"></div>
+
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:12px">
+            <span id="lblScQuickAdd" style="font-size:12px;color:var(--muted)"></span>
+            <div id="scQuickAddBar" class="sc-quick"></div>
+          </div>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start;margin-bottom:12px;position:relative">
+            <div style="flex:1;min-width:240px;position:relative">
+              <input type="text" id="scRewardTarget" style="width:100%" autocomplete="off" placeholder="">
+              <div id="scRewardSuggest" class="hidden sc-reward-suggest"></div>
+            </div>
+            <select id="scRewardKind" style="width:130px">
+              <option value="auto" selected></option>
+              <option value="currency"></option>
+              <option value="unique"></option>
+              <option value="item"></option>
+            </select>
+            <input type="number" id="scRewardAmount" min="1" max="100000" step="1" value="1" style="width:100px">
+            <button type="button" class="btn primary" id="btnScAddReward"></button>
+          </div>
+
+          <table class="tbl" style="width:100%">
+            <thead>
+              <tr>
+                <th id="thScIdx" style="width:36px">#</th>
+                <th id="thScTarget"></th>
+                <th id="thScKind" style="width:120px"></th>
+                <th id="thScAmount" style="width:110px"></th>
+                <th style="width:90px"></th>
+              </tr>
+            </thead>
+            <tbody id="scRewardsTbody"></tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -5232,6 +5239,7 @@
 <script src="/js/filter.js"></script>
 <script src="/js/app.js"></script>
 <script src="/js/guide.js"></script>
+<script src="/js/sync-bridge.js"></script>
 <script src="/js/tab-trees.js"></script>
 <script src="/js/quick-search.js"></script>
 <script src="/js/navigation.js"></script>
@@ -5252,6 +5260,7 @@
 <script src="/js/tab-cosmetics.js"></script>
 <script src="/js/tab-crafting.js"></script>
 <script src="/js/lab-enchant-orb.js"></script>
+<script src="/js/leagues-hub-mirrors.js"></script>
 <script src="/js/tab-leagues.js"></script>
 <script src="/js/tab-difficulty.js"></script>
 <script src="/js/qol-convenience.js"></script>

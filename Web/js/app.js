@@ -1,7 +1,7 @@
 // ===== SHARED I18N, HELPERS, PRESET BAR & APP ROUTER =====
 const I18N = {
   ru: {
-    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Админка', tabLabOrb: 'Сфера Labyrinth', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Affliction и чармы', tabCadiro: 'Cadiro и Fated-уники', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Экономика', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'Кампания',
+    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Админка', tabLabOrb: 'Сфера Labyrinth', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Affliction и чармы', tabCadiro: 'Cadiro и Fated-уники', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Экономика', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'QoL и кампания', tabQol: 'QoL', campaignTab: 'Кампания',
     clientTooltipNotice: 'Изменения применяются сервером, но клиент игры всегда показывает исходные описания. Актуальные значения и патчноут игроки видят на Гостевом портале (:7076).',
     clientTooltipHide: 'Свернуть',
     clientTooltipShow: 'О подсказках в игре (:7076)',
@@ -15,7 +15,7 @@ const I18N = {
     searchPh: 'Поиск по названию или ID...', onlyMod: 'Только изменённые', allTags: 'Все теги',
     colAll: 'Все', colStr: 'Сила', colDex: 'Ловкость', colInt: 'Интеллект', colWhite: 'Белые',
     catAll: 'Все', catNormal: 'Обычные', catTrans: 'Трансфигурные', catSupport: 'Поддержка', catExc: 'Особые', catAwk: 'Пробуждённые',
-    gemTag: { AoE: 'Область действия', Attack: 'Атака', Aura: 'Аура', Awakened: 'Пробуждённый', Brand: 'Клеймо', Channel: 'Поддержание', Chaos: 'Хаос', Cold: 'Холод', Curse: 'Проклятие', Exceptional: 'Особый', Fire: 'Огонь', Guard: 'Защита', Instant: 'Мгновенное', Lightning: 'Молния', Melee: 'Ближний бой', Mine: 'Мина', Minion: 'Приспешник', Nova: 'Нова', Physical: 'Физический', Projectile: 'Снаряд', Slam: 'Мощный удар', Spell: 'Чары', Strike: 'Удар', Support: 'Поддержка', Totem: 'Тотем', Transfigured: 'Преображённый', Trap: 'Ловушка', Travel: 'Перемещение', Vaal: 'Ваал', Warcry: 'Клич' },
+    gemTag: { AoE: 'Область действия', Attack: 'Атака', Aura: 'Аура', Awakened: 'Пробуждённый', Brand: 'Клеймо', Channel: 'Поддержание', Chaos: 'Хаос', Cold: 'Холод', Curse: 'Проклятие', Exceptional: 'Особый', Fire: 'Огонь', Golem: 'Голем', Guard: 'Защита', Herald: 'Вестник', Instant: 'Мгновенное', Lightning: 'Молния', Melee: 'Ближний бой', Mine: 'Мина', Minion: 'Приспешник', Nova: 'Нова', Physical: 'Физический', Projectile: 'Снаряд', Slam: 'Мощный удар', Spell: 'Чары', Strike: 'Удар', Support: 'Поддержка', Totem: 'Тотем', Transfigured: 'Преображённый', Trap: 'Ловушка', Travel: 'Перемещение', Vaal: 'Ваал', Warcry: 'Клич' },
     chooseGem: 'Редактор гема', chooseUnique: 'Свойства предмета',
     gemCatBadge: { normal: 'Обычный', transfigured: 'Трансфиг.', support: 'Поддержка', exceptional: 'Особый', awakened: 'Пробуждённый' },
     modTag: 'ИЗМ', maxLvl: 'макс. ур.',
@@ -46,6 +46,8 @@ const I18N = {
     gemQualRemovedBadge: 'Удалён',
     gemQualCustomBadge: 'Свой',
     gemQualCoreNote: 'Примечание ядра: бонус опыта от качества (Enhance/Empower/Enlighten) и дробный остаток Voltaxic Burst читаются ядром напрямую из таблицы.',
+    gemQualXpWarn: 'Ограничение ядра: бонус опыта качества (local_gem_experience_gain_+%) читается ядром напрямую из таблиц игры без хука — изменение этого стата и «Масштаба эффекта качества» не ускоряет прокачку камня.',
+    gemCoreLimitBadge: 'Ограничение ядра',
     gemQualEffectPct: 'Масштаб эффекта качества (%)',
     hlpGemQualEffectPct: '0 = база, +100 = удваивает бонус качества (работает для активных, саппортов и 0% Q + бонус качества)',
     gemCostMult: 'Множитель маны поддержки (%)',
@@ -56,7 +58,7 @@ const I18N = {
     hlpGemCooldown: 'Слева: свой базовый кулдаун в мс (пусто = ваниль); справа: скорость перезарядки (%)',
     gemCooldownMsPh: 'мс (ваниль)', gemCooldownSpdPh: '+% КД',
     gemCastCrit: 'Время каста (мс) и базовый крит (+%)',
-    hlpGemCastCrit: 'Слева: базовое время сотворения чар (пусто = ваниль); справа: доп. % базового шанса крита',
+    hlpGemCastCrit: 'Слева: базовое время сотворения чар (от 50 мс; 0 мс / мгновенный каст не поддерживается ядром, пусто = ваниль); справа: доп. % базового шанса крита',
     gemCastMsPh: 'мс (ваниль)', gemCritPh: '+% крит',
     gemSupportModsTitle: 'Ключевые модификаторы поддержки (урон и триггеры)',
     gemSpecMana: 'Манакост', gemSpecLife: 'Затраты ХП', gemSpecEs: 'Затраты ЭЩ', gemSpecRage: 'Свирепость',
@@ -69,8 +71,8 @@ const I18N = {
     dmgPerLvl: 'Прирост урона за уровень (%)', hlpDmgPerLvl: 'Доп. % урона за каждый уровень выше 1-го',
     speedPct: 'Скорость атаки / каста (%)', hlpSpeedPct: 'Скорость атаки и сотворения — при сильных правках возможен рассинхрон анимации',
     aoe: 'Плоский радиус (+N) и AoE (%)', hlpAoe: 'Слева: +N к базовому радиусу (клетки, 10 = 1 м); справа: % области действия',
-    effectPct: 'Сила поддержки, ауры или проклятия (%)', hlpEffectPct: 'Масштабирует силу аур/проклятий и статы поддержки (для саппортов: масштабирует также отрицательные статы и пропускает значения == 1).',
-    hlpEffectPctDisabled: 'Не применяется к обычным активным умениям (только Поддержка, Аура или Проклятие).',
+    effectPct: 'Сила поддержки, ауры, проклятия, вестника или голема (%)', hlpEffectPct: 'Масштабирует силу аур, проклятий, баффов вестников и големов, а также числовые статы поддержки (пропускает значения == 1 и ключи из «Точных характеристик»).',
+    hlpEffectPctDisabled: 'Не применяется к этому умению (доступно для Поддержек, Аур, Проклятий, Вестников и Големов с баффом).',
     bonusLvlQual: 'Бонус уровня (+N) и качества (+%)', hlpBonusLvlQual: 'Для саппортов: +ур/+кач поддерживаемых гемов; для активных: дельта статов',
     apply: 'Применить', resetGem: 'Сбросить гем в оригинал', copyPatch: 'Скопировать патчноут',
     previewTitle: 'Предпросмотр «Было → Стало»', noChanges: 'Без изменений (ваниль)',
@@ -116,6 +118,8 @@ const I18N = {
     uBadgeAddedShort: 'Добавлено',
     uBadgeDisabled: 'Отключён',
     uBadgeDisabledShort: 'Отключено',
+    uBadgeGrantedSkill: 'Фикс. уровень',
+    uGrantedSkillWarnFallback: 'Ограничение ядра: правка числа меняет только текст/значение стата — фактический уровень даруемого навыка жёстко задан в базовых таблицах игры.',
     uTagImplicit: 'Имплицит',
     uTagExplicit: 'Явное',
     uStatWas: range => `было: ${range}`,
@@ -407,7 +411,7 @@ const I18N = {
     chgNavFilterPh: 'Фильтр по названию или разделу...', chgNavClose: 'Закрыть', modBadgeLbl: 'Изменено'
   },
   en: {
-    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Admin', tabLabOrb: 'Labyrinth Enchant Orb', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Wildwood & Charms', tabCadiro: 'Cadiro & Fated', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Economy', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'Campaign',
+    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Admin', tabLabOrb: 'Labyrinth Enchant Orb', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Wildwood & Charms', tabCadiro: 'Cadiro & Fated', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Economy', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'QoL & Campaign', tabQol: 'QoL', campaignTab: 'Campaign',
     clientTooltipNotice: 'Changes are applied server-side; the game client always displays original tooltips. Use the Guest Portal (:7076) to view live changes and patch notes.',
     clientTooltipHide: 'Hide',
     clientTooltipShow: 'About in-game tooltips (:7076)',
@@ -421,7 +425,7 @@ const I18N = {
     searchPh: 'Search by name or ID...', onlyMod: 'Modified only', allTags: 'All tags',
     colAll: 'All', colStr: 'STR', colDex: 'DEX', colInt: 'INT', colWhite: 'White',
     catAll: 'All', catNormal: 'Normal', catTrans: 'Transfigured', catSupport: 'Supports', catExc: 'Exceptional', catAwk: 'Awakened',
-    gemTag: { AoE: 'Area of effect', Attack: 'Attack', Aura: 'Aura', Awakened: 'Awakened', Brand: 'Brand', Channel: 'Channelling', Chaos: 'Chaos', Cold: 'Cold', Curse: 'Curse', Exceptional: 'Exceptional', Fire: 'Fire', Guard: 'Guard', Instant: 'Instant', Lightning: 'Lightning', Melee: 'Melee', Mine: 'Mine', Minion: 'Minion', Nova: 'Nova', Physical: 'Physical', Projectile: 'Projectile', Slam: 'Slam', Spell: 'Spell', Strike: 'Strike', Support: 'Support', Totem: 'Totem', Transfigured: 'Transfigured', Trap: 'Trap', Travel: 'Travel', Vaal: 'Vaal', Warcry: 'Warcry' },
+    gemTag: { AoE: 'Area of effect', Attack: 'Attack', Aura: 'Aura', Awakened: 'Awakened', Brand: 'Brand', Channel: 'Channelling', Chaos: 'Chaos', Cold: 'Cold', Curse: 'Curse', Exceptional: 'Exceptional', Fire: 'Fire', Golem: 'Golem', Guard: 'Guard', Herald: 'Herald', Instant: 'Instant', Lightning: 'Lightning', Melee: 'Melee', Mine: 'Mine', Minion: 'Minion', Nova: 'Nova', Physical: 'Physical', Projectile: 'Projectile', Slam: 'Slam', Spell: 'Spell', Strike: 'Strike', Support: 'Support', Totem: 'Totem', Transfigured: 'Transfigured', Trap: 'Trap', Travel: 'Travel', Vaal: 'Vaal', Warcry: 'Warcry' },
     chooseGem: 'Gem editor', chooseUnique: 'Item modifiers',
     gemCatBadge: { normal: 'Normal', transfigured: 'Transfigured', support: 'Support', exceptional: 'Exceptional', awakened: 'Awakened' },
     modTag: 'MOD', maxLvl: 'max lvl',
@@ -452,6 +456,8 @@ const I18N = {
     gemQualRemovedBadge: 'Removed',
     gemQualCustomBadge: 'Custom',
     gemQualCoreNote: 'Core note: gem XP quality bonus (Enhance/Empower/Enlighten) and Voltaxic Burst fractional remainder are read directly from client tables.',
+    gemQualXpWarn: 'Core limit: quality XP bonus (local_gem_experience_gain_+%) is read directly from game tables without a hook — editing this stat or Quality Effect Scale does not change gem XP gain.',
+    gemCoreLimitBadge: 'Core limit',
     gemQualEffectPct: 'Quality Effect Scale (%)',
     hlpGemQualEffectPct: '0 = baseline, +100 = doubles quality bonus (works on active, support & 0% Q + bonus quality)',
     gemCostMult: 'Support Cost Multiplier (%)',
@@ -462,7 +468,7 @@ const I18N = {
     hlpGemCooldown: 'Left: custom base cooldown in ms (empty = vanilla); right: cooldown recovery rate (%)',
     gemCooldownMsPh: 'ms (vanilla)', gemCooldownSpdPh: '+% CDR',
     gemCastCrit: 'Cast Time (ms) & Base Crit (+%)',
-    hlpGemCastCrit: 'Left: base spell cast time override (empty = vanilla); right: added base crit chance (%)',
+    hlpGemCastCrit: 'Left: base spell cast time override (min 50 ms; 0 ms / instant cast is not supported by core, empty = vanilla); right: added base crit chance (%)',
     gemCastMsPh: 'ms (vanilla)', gemCritPh: '+% crit',
     gemSupportModsTitle: 'Key Support Modifiers (Damage & Triggers)',
     gemSpecMana: 'Mana cost', gemSpecLife: 'Life cost', gemSpecEs: 'ES cost', gemSpecRage: 'Rage',
@@ -475,8 +481,8 @@ const I18N = {
     dmgPerLvl: 'Damage Scaling per Level (%)', hlpDmgPerLvl: 'Extra % damage per level above 1',
     speedPct: 'Attack / Cast Speed (%)', hlpSpeedPct: 'Attack and cast speed — extreme values may cause minor animation desync',
     aoe: 'Flat Radius (+N) & AoE (%)', hlpAoe: 'Left: +N base radius (cells, 10 = 1 m); right: % area of effect',
-    effectPct: 'Support / Aura / Curse Effect (%)', hlpEffectPct: 'Scales aura/curse effect and numeric support stats (for supports: also scales negative stats and skips values == 1).',
-    hlpEffectPctDisabled: 'Not applicable to ordinary active skills (Support, Aura, or Curse only).',
+    effectPct: 'Support / Aura / Curse / Herald / Golem Effect (%)', hlpEffectPct: 'Scales aura, curse, herald/golem buff effect, and numeric support stats (skips values == 1 and keys in Exact Stats).',
+    hlpEffectPctDisabled: 'Not applicable to this skill (Support, Aura, Curse, Herald, or buff-granting Golem only).',
     bonusLvlQual: 'Bonus Level (+N) & Quality (+%)', hlpBonusLvlQual: 'Supports: +lvl/+qual to supported gems; actives: level/quality stat delta',
     apply: 'Apply', resetGem: 'Reset to Vanilla', copyPatch: 'Copy Patch Notes',
     previewTitle: 'Live Preview (Before → After)', noChanges: 'No changes (vanilla)',
@@ -522,6 +528,8 @@ const I18N = {
     uBadgeAddedShort: 'Added',
     uBadgeDisabled: 'Disabled',
     uBadgeDisabledShort: 'Disabled',
+    uBadgeGrantedSkill: 'Fixed level',
+    uGrantedSkillWarnFallback: 'Core limit: editing this value changes display/stat text only — the actual granted skill level is fixed in the game tables.',
     uTagImplicit: 'Implicit',
     uTagExplicit: 'Explicit',
     uStatWas: range => `was: ${range}`,
@@ -1296,10 +1304,15 @@ async function navigateToChange(item) {
     return;
   }
   const targetView = item.view || item.tab;
-  switchTab(item.tab, targetView !== item.tab ? targetView : undefined);
+  const switchOpts = item.tab === 'campaign' && targetView === 'campaign'
+    ? { campaignSub: item.subtab || 'campaign' }
+    : {};
+  switchTab(item.tab, item.view || undefined, switchOpts);
   const signal = studioSignal;
-  const wait = loadingViews.get(targetView) || loadingViews.get(item.tab);
-  if (wait) await wait;
+  const waits = [loadingViews.get(targetView), loadingViews.get(item.tab)];
+  if (targetView === 'qol') waits.push(loadingViews.get('loot'));
+  if (targetView === 'campaign') waits.push(loadingViews.get('difficulty'), loadingViews.get('fastcampaign'), loadingViews.get('skipcampaign'));
+  await Promise.all(waits.filter(Boolean));
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 
   if (signal.aborted) return;
@@ -1323,11 +1336,20 @@ async function navigateToChange(item) {
   if (item.tab === 'idols') {
     if (targetView === 'idols' && item.subtab && typeof switchIdolSub === 'function') switchIdolSub(item.subtab);
     await new Promise(r => requestAnimationFrame(r));
-    const el = targetView === 'affliction'
-      ? ($('panelAffliction').querySelector('.field.is-modified, .card.is-modified, .card'))
-      : (document.querySelector(`[data-im-row="${CSS.escape(item.targetKey)}"]`)
+    let el = null;
+    if (targetView === 'affliction') {
+      el = $('panelAffliction')?.querySelector('.field.is-modified, .card.is-modified, .card');
+    } else if (targetView === 'cadiro') {
+      el = (item.targetKey && document.getElementById(item.targetKey)?.closest('.field, .card'))
+        || $('panelCadiro')?.querySelector('.field.is-modified, .card.is-modified, .card');
+    } else if (targetView === 'laborb') {
+      el = (item.targetKey && document.getElementById(item.targetKey)?.closest('.field, .card'))
+        || $('craftSubLabOrb')?.querySelector('.field.is-modified, .card.is-modified, .card');
+    } else {
+      el = document.querySelector(`[data-im-row="${CSS.escape(item.targetKey)}"]`)
         || document.querySelector(`#panelIdols input[id*="${CSS.escape(item.targetKey)}"]`)?.closest('.field, .card')
-        || $('panelIdols').querySelector('.card'));
+        || $('panelIdols')?.querySelector('.card');
+    }
     highlightTargetElement(el);
     return;
   }
@@ -1382,21 +1404,73 @@ async function navigateToChange(item) {
     return;
   }
   if (item.tab === 'leagues') {
-    if (item.subtab && typeof switchLeaguesSub === 'function') switchLeaguesSub(item.subtab);
-    await new Promise(r => requestAnimationFrame(r));
-    const el = document.querySelector(`[data-lgkey="${CSS.escape(item.targetKey)}"]`)?.closest('.lg-param, .lg-card')
-      || $('panelLeagues').querySelector('.lg-param.is-changed, .lg-card.is-changed, .card');
+    if (item.subtab === 'custom') {
+      if (typeof switchLeaguesSub === 'function') switchLeaguesSub('custom');
+      await new Promise(r => requestAnimationFrame(r));
+      highlightTargetElement($('lgSubCustom')?.querySelector('tr, .card') || $('panelLeagues'));
+      return;
+    }
+    const key = item.targetKey || '';
+    let cardId = null;
+    let innerTab = '';
+    let focusSel = '';
+    if (/^wombgift/i.test(key)) {
+      cardId = 'breach';
+      innerTab = 'wombgifts';
+      focusSel = '#lgWombBox';
+    } else if (typeof leaguesData !== 'undefined' && leaguesData?.params) {
+      const param = leaguesData.params.find(p => p.key === key);
+      if (param) {
+        cardId = param.groupId;
+        innerTab = typeof getLeagueParamInnerTab === 'function' ? getLeagueParamInnerTab(param) : 'map';
+        focusSel = `[data-lgkey="${CSS.escape(param.key)}"]`;
+      } else if (leaguesData.groups?.some(g => g.id === key)) {
+        cardId = key;
+      }
+    }
+    if (cardId && typeof openLeagueCard === 'function') {
+      openLeagueCard(cardId, innerTab, focusSel);
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    } else if (item.subtab && typeof switchLeaguesSub === 'function') {
+      switchLeaguesSub(item.subtab);
+      await new Promise(r => requestAnimationFrame(r));
+    }
+    const el = (focusSel && document.querySelector(focusSel)?.closest('.lg-param, .lg-womb-box, .lg-dw-section-box, .lg-card'))
+      || $('panelLeagues').querySelector('.lg-param.is-changed, .lg-tile.is-changed, .lg-card, .card');
     highlightTargetElement(el);
     return;
   }
   if (item.tab === 'difficulty' || item.tab === 'campaign') {
-    if (item.tab === 'difficulty' && item.subtab && typeof switchDifficultySubtab === 'function') {
-      switchDifficultySubtab(item.subtab);
+    if (item.tab === 'campaign' && targetView === 'qol') {
+      const k = item.targetKey || '';
+      const qolCard = k === 'FullStackDrops' ? $('lootFullStackCard')
+        : k === 'AntiClutter' ? $('lootAntiClutterCard')
+        : k === 'SmartIdentify' ? $('lootSmartIdCard')
+        : $('qolConvenienceCard');
+      highlightTargetElement(qolCard || $('panelQol')?.querySelector('.is-modified, .card'));
+      return;
+    }
+    const resolvedSub = item.subtab || (item.tab === 'campaign' ? 'campaign' : 'base');
+    if (typeof switchDifficultySubtab === 'function') {
+      switchDifficultySubtab(resolvedSub);
       await new Promise(r => requestAnimationFrame(r));
     }
-    const host = document.querySelector('main > section:not(.hidden)');
+    if (item.tab === 'campaign' && item.targetKey === 'FastCampaign') {
+      highlightTargetElement($('panelFastCampaign'));
+      return;
+    }
+    const subPaneMap = {
+      base: 'dcPaneBase',
+      levels: 'dcPaneLevels',
+      bosses: 'dcPaneBosses',
+      leagues: 'dcPaneLeagues',
+      campaign: 'dcPaneCampaignWrap',
+      paragon: 'dcPaneParagon',
+      skip: 'panelSkipCampaign',
+    };
+    const host = $(subPaneMap[resolvedSub]) || document.querySelector('main > section:not(.hidden)');
     const el = host?.querySelector('.field.is-modified, .modified-row, .dc-boss-card, .dc-lvl-row.is-modified, .dc-lg-card.is-modified, .is-modified, .card');
-    highlightTargetElement(el);
+    highlightTargetElement(el || host);
     return;
   }
   if (item.tab === 'challenges') {
@@ -1670,15 +1744,23 @@ async function reloadTabsAfterPreset(scope, combined = false) {
     if (typeof excitingLoaded !== 'undefined' && excitingLoaded) await loadExciting();
   }
   if (scope === 'gamba' || scope === 'all') {
-    if (typeof gambaLoaded !== 'undefined' && gambaLoaded) await loadGamba();
+    if (typeof gambaLoaded !== 'undefined' && gambaLoaded) {
+      await loadGamba(true);
+    } else if (typeof resetGambaValdoCache === 'function') {
+      await resetGambaValdoCache(typeof gambaValdoLoaded !== 'undefined' && gambaValdoLoaded);
+    }
     if (typeof faustusLoaded !== 'undefined' && faustusLoaded && typeof loadFaustusExchange === 'function') await loadFaustusExchange();
   }
   if (scope === 'cosmetics' || scope === 'all') {
     if (typeof cosmeticsLoaded !== 'undefined' && cosmeticsLoaded) await loadCosmetics();
   }
-  if (scope === 'crafting' || scope === 'all') {
-    if (typeof craftingLoaded !== 'undefined' && craftingLoaded) await loadCrafting();
-    if (studioNav.currentView() === 'laborb') await loadLabEnchantOrb();
+  if (scope === 'crafting' || scope === 'idols' || scope === 'all') {
+    if ((scope === 'crafting' || scope === 'all') && typeof craftingLoaded !== 'undefined' && craftingLoaded) await loadCrafting();
+    if (studioNav.currentView() === 'laborb') {
+      await loadLabEnchantOrb(true);
+    } else if (typeof resetLabOrbCache === 'function') {
+      await resetLabOrbCache(typeof labOrbLoaded !== 'undefined' && labOrbLoaded);
+    }
   }
   if (scope === 'leagues' || scope === 'all') {
     if (typeof leaguesLoaded !== 'undefined' && leaguesLoaded) await loadLeagues();
@@ -2013,6 +2095,13 @@ function resolveAdminRoute(overrideHash) {
     if (url.tab === 'builder') return { tab: 'console', view: 'console', sub: 'builder', fromUrl, legacy: true };
     if (url.tab === 'crafting' && (url.sub || url.view || url.hashRest[0]) === 'laborb')
       return { tab: 'idols', view: 'laborb', sub: '', fromUrl, legacy: true };
+    const campPart = (url.view || url.hashRest[0] || url.sub || '').toLowerCase();
+    if (url.tab === 'fastcampaign' || (url.tab === 'campaign' && campPart === 'fastcampaign'))
+      return { tab: 'campaign', view: 'campaign', sub: 'campaign', legacyFocus: '#panelFastCampaign', fromUrl, legacy: true };
+    if (url.tab === 'skipcampaign' || (url.tab === 'campaign' && campPart === 'skipcampaign'))
+      return { tab: 'campaign', view: 'campaign', sub: 'skip', fromUrl, legacy: true };
+    if (url.tab === 'campaign' && campPart === 'acts')
+      return { tab: 'campaign', view: 'campaign', sub: 'campaign', fromUrl, legacy: true };
     if (pageMap.has(url.tab)) {
       tab = url.tab;
       const pageEl = pageMap.get(tab);
@@ -2038,21 +2127,33 @@ function resolveAdminRoute(overrideHash) {
     if (savedTab === 'builder') return { tab: 'console', view: 'console', sub: 'builder', fromUrl: false };
     if (savedTab === 'crafting' && bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'crafting') === 'laborb')
       return { tab: 'idols', view: 'laborb', sub: '', fromUrl: false };
+    if (savedTab === 'fastcampaign')
+      return { tab: 'campaign', view: 'campaign', sub: 'campaign', legacyFocus: '#panelFastCampaign', fromUrl: false };
+    if (savedTab === 'skipcampaign')
+      return { tab: 'campaign', view: 'campaign', sub: 'skip', fromUrl: false };
     if (savedTab && pageMap.has(savedTab)) tab = savedTab;
     else if (savedTab && viewToPage.has(savedTab)) { tab = viewToPage.get(savedTab); view = savedTab; }
     else tab = pageMap.has('gems') ? 'gems' : (pages[0]?.dataset.page || 'gems');
   }
 
   const page = pageMap.get(tab);
+  let legacyFocus = '';
   if (!view) {
     const savedView = typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab) : null;
-    if (savedView && page?.querySelector(`[data-view="${CSS.escape(savedView)}"]`)) {
+    if (tab === 'campaign' && savedView === 'fastcampaign') {
+      view = 'campaign';
+      sub = 'campaign';
+      legacyFocus = '#panelFastCampaign';
+    } else if (tab === 'campaign' && savedView === 'skipcampaign') {
+      view = 'campaign';
+      sub = 'skip';
+    } else if (savedView && page?.querySelector(`[data-view="${CSS.escape(savedView)}"]`)) {
       view = savedView;
     } else {
       view = page?.querySelector('.view-btn')?.dataset.open || tab;
     }
   }
-  return { tab, view, sub, fromUrl };
+  return { tab, view, sub, legacyFocus, hashRest: url.hashRest || [], fromUrl };
 }
 
 function restoreAdminSubtabs(route, skipLoad = false) {
@@ -2099,14 +2200,36 @@ function restoreAdminSubtabs(route, skipLoad = false) {
     const val = pick(explicitFor('crafting'), getSaved('crafting'), s => !!document.querySelector(`#panelCrafting [data-csub="${CSS.escape(s)}"]`), 'vaal');
     switchCraftingSub(val, optsFor('crafting'));
   }
-  if (typeof switchLeaguesSub === 'function') {
-    const val = pick(explicitFor('leagues'), getSaved('leagues'), s => !!document.querySelector(`#lgSubtabs [data-lgsub="${CSS.escape(s)}"]`), 'maps_core');
+  if (typeof restoreLeaguesRoute === 'function') {
+    const categories = ['all', 'maps_core', 'leagues', 'endgame', 'changed', 'custom'];
+    const explicitPrimary = explicitFor('leagues');
+    const explicitSecondary = (target.fromUrl && target.tab === 'leagues' && Array.isArray(target.hashRest) && target.hashRest[1])
+      ? target.hashRest[1]
+      : '';
+    if (explicitPrimary) {
+      restoreLeaguesRoute(explicitPrimary, explicitSecondary, optsFor('leagues'));
+    } else {
+      const savedCard = getSaved('leagues_card');
+      const savedInner = getSaved('leagues_inner') || '';
+      if (savedCard) {
+        restoreLeaguesRoute(savedCard, savedInner, optsFor('leagues'));
+      } else {
+        const savedSub = getSaved('leagues');
+        restoreLeaguesRoute(categories.includes(savedSub) ? savedSub : 'all', '', optsFor('leagues'));
+      }
+    }
+  } else if (typeof switchLeaguesSub === 'function') {
+    const val = pick(explicitFor('leagues'), getSaved('leagues'), s => !!document.querySelector(`#lgSubtabs [data-lgsub="${CSS.escape(s)}"]`), 'all');
     switchLeaguesSub(val, optsFor('leagues'));
   }
   if (typeof switchDifficultySubtab === 'function') {
     const normDiffSub = s => (s === 'monsters' || s === 'private_league') ? 'base' : s;
+    const normCampSub = s => (s === 'acts' || s === 'fastcampaign') ? 'campaign' : (s === 'skipcampaign' ? 'skip' : s);
     const dVal = pick(normDiffSub(explicitFor('difficulty')), normDiffSub(getSaved('difficulty')), s => ['base', 'levels', 'bosses', 'leagues'].includes(s), 'base');
-    const cVal = pick(explicitFor('campaign', 'campaign'), getSaved('campaign'), s => ['campaign', 'paragon'].includes(s), 'campaign');
+    const explicitCamp = target.tab === 'campaign' && target.view === 'campaign'
+      ? (target.sub ? normCampSub(target.sub) : (target.fromUrl ? 'campaign' : ''))
+      : '';
+    const cVal = pick(explicitCamp, normCampSub(getSaved('campaign')), s => ['campaign', 'paragon', 'skip'].includes(s), 'campaign');
     switchDifficultySubtab(dVal, false);
     switchDifficultySubtab(cVal, false);
   }
@@ -2173,13 +2296,18 @@ function computeAdminCanonicalHash() {
     sub = document.querySelector('#panelCrafting [data-csub].active')?.dataset.csub || getSaved('crafting') || '';
     if (sub === 'vaal') sub = '';
   } else if (tab === 'leagues') {
-    sub = document.querySelector('#lgSubtabs [data-lgsub].active')?.dataset.lgsub || getSaved('leagues') || '';
-    if (sub === 'maps_core') sub = '';
+    const openCard = typeof getOpenLeagueCard === 'function' ? getOpenLeagueCard() : null;
+    if (openCard && openCard.cardId) {
+      sub = openCard.innerTab ? `${openCard.cardId}/${openCard.innerTab}` : openCard.cardId;
+    } else {
+      sub = document.querySelector('#lgSubtabs [data-lgsub].active')?.dataset.lgsub || getSaved('leagues') || '';
+      if (sub === 'all') sub = '';
+    }
   } else if (tab === 'difficulty') {
     sub = getSaved('difficulty') || '';
     if (sub === 'base' || sub === 'monsters' || sub === 'private_league') sub = '';
   } else if (tab === 'campaign' && view === 'campaign') {
-    sub = getSaved('campaign') || '';
+    sub = document.querySelector('#panelCampaign .bs-subtab.active')?.dataset.sub || getSaved('campaign') || '';
     if (sub === 'campaign') sub = '';
   } else if (tab === 'challenges') {
     sub = typeof chSubTab === 'string' ? chSubTab : (getSaved('challenges') || '');
@@ -2194,7 +2322,8 @@ function computeAdminCanonicalHash() {
     sub = document.querySelector('#conSubtabs [data-consub].active')?.dataset.consub || getSaved('console') || '';
     if (sub === 'console') sub = '';
   }
-  if (view && view !== tab) return sub ? `${tab}/${view}/${sub}` : `${tab}/${view}`;
+  const defaultView = page?.querySelector('.view-btn')?.dataset.open || tab;
+  if (view && view !== defaultView) return sub ? `${tab}/${view}/${sub}` : `${tab}/${view}`;
   return sub ? `${tab}/${sub}` : tab;
 }
 
@@ -2209,7 +2338,7 @@ function activateAdminRouteAfterAuth() {
   const route = initialAdminRoute || resolveAdminRoute();
   loadGems();
   if (!(route.tab === 'gems' && route.view === 'awakened')) loadPresetsForScope('gems');
-  switchTab(route.tab, route.view, { tree: route.sub, skipPersist: route.fromUrl, fromHistory: true, force: true });
+  switchTab(route.tab, route.view, { tree: route.sub, legacyFocus: route.legacyFocus, skipPersist: route.fromUrl, fromHistory: true, force: true });
   syncAdminUrl(true, route.legacy);
   if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'ladder' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') {
     renderChallenges();
@@ -2240,6 +2369,21 @@ function syncClientTooltipNotice(activeTab) {
 
 function switchTab(tab, requestedView, opts = {}) {
   closeAllPresetPopovers();
+  if (tab === 'fastcampaign') {
+    tab = 'campaign';
+    requestedView = 'campaign';
+    opts = { ...opts, campaignSub: 'campaign', legacyFocus: '#panelFastCampaign' };
+  } else if (tab === 'skipcampaign') {
+    tab = 'campaign';
+    requestedView = 'campaign';
+    opts = { ...opts, campaignSub: 'skip' };
+  } else if (tab === 'campaign' && requestedView === 'fastcampaign') {
+    requestedView = 'campaign';
+    opts = { ...opts, campaignSub: 'campaign', legacyFocus: '#panelFastCampaign' };
+  } else if (tab === 'campaign' && requestedView === 'skipcampaign') {
+    requestedView = 'campaign';
+    opts = { ...opts, campaignSub: 'skip' };
+  }
   const previous = studioNav.currentView();
   const pages = [...document.querySelectorAll('main > section[data-page]')];
   const page = pages.find(p => p.dataset.page === tab);
@@ -2251,10 +2395,16 @@ function switchTab(tab, requestedView, opts = {}) {
   syncClientTooltipNotice(tab);
   const validRequested = requestedView && page.querySelector(`[data-view="${CSS.escape(requestedView)}"]`) ? requestedView : '';
   const view = validRequested || page.querySelector('.view-btn.active')?.dataset.open || tab;
+  if (previous === 'leagues' && view !== 'leagues' && typeof leaguesHubMirrors !== 'undefined') {
+    leaguesHubMirrors.unmountEmbeddedBreachTree();
+  }
   page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === view));
   page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== view));
   // Resolve a direct jump before starting any requests for the previous subtab.
   if (tab === 'console' && opts.consoleSub) switchConsoleSub(opts.consoleSub, { skipLoad: true });
+  if (tab === 'campaign' && view === 'campaign' && opts.campaignSub && typeof switchDifficultySubtab === 'function') {
+    switchDifficultySubtab(opts.campaignSub, !opts.skipPersist);
+  }
   if (!opts.skipPersist && typeof bsStorage !== 'undefined') {
     bsStorage.set(ADMIN_TAB_KEY, tab);
     if (page.querySelector('.view-btn')) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab, view);
@@ -2298,15 +2448,32 @@ function switchTab(tab, requestedView, opts = {}) {
   if (tab === 'gamba' && !gambaLoaded) loadView(tab, loadGamba);
   if (tab === 'cosmetics' && typeof cosmeticsLoaded !== 'undefined' && !cosmeticsLoaded) loadView(tab, loadCosmetics);
   if (tab === 'crafting' && typeof craftingLoaded !== 'undefined' && !craftingLoaded) loadView(tab, loadCrafting);
-  if (tab === 'leagues' && typeof leaguesLoaded !== 'undefined' && !leaguesLoaded) loadView(tab, loadLeagues);
+  if (tab === 'leagues') {
+    if (typeof leaguesLoaded !== 'undefined' && !leaguesLoaded) loadView(tab, loadLeagues);
+    else if (typeof onLeaguesTabShown === 'function') onLeaguesTabShown();
+  }
+  if (tab === 'qol') {
+    if (typeof qolConvenienceLoaded !== 'undefined' && !qolConvenienceLoaded)
+      loadView('qol', loadQolConvenience, null);
+    if (!lootLoaded) loadView('loot', loadLoot, null);
+  }
   if (tab === 'difficulty' || tab === 'campaign') {
     if (!difficultyLoaded) loadView('difficulty', loadDifficulty, null);
     if (!presetsByScope[tab]) loadPresetsForScope(tab);
-    if (tab === 'campaign' && typeof qolConvenienceLoaded !== 'undefined' && !qolConvenienceLoaded)
-      loadQolConvenience();
   }
-  if (tab === 'skipcampaign' && !skipCampaignLoaded) loadView(tab, loadSkipCampaign);
-  if (tab === 'fastcampaign') loadView(tab, () => loadFastCampaign(false));
+  if (tab === 'campaign') {
+    loadView('fastcampaign', () => loadFastCampaign(false), presetsByScope.fastcampaign ? null : 'fastcampaign');
+    if (!skipCampaignLoaded) loadView('skipcampaign', loadSkipCampaign, 'skipcampaign');
+    else if (!presetsByScope.skipcampaign) loadPresetsForScope('skipcampaign');
+    if (opts.legacyFocus) {
+      requestAnimationFrame(() => {
+        const target = document.querySelector(opts.legacyFocus);
+        if (target && target.offsetParent !== null) {
+          target.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    }
+  }
   if (tab !== 'challenges' && typeof stopDropFeedAdminPolling === 'function') stopDropFeedAdminPolling();
   if (tab !== 'challenges' && typeof stopDeathRecapAdminPolling === 'function') stopDeathRecapAdminPolling();
   if (tab === 'challenges') {
@@ -2433,7 +2600,7 @@ function applyLang() {
     localizePanel('panelDifficulty', () => localizePanel('panelCampaign', applyLangDifficulty));
     if (difficultyLoaded) { syncDifficultyHints(); renderParagonPreview(); }
   }
-  if (typeof applyLangQolConvenience === 'function') applyLangQolConvenience();
+  if (typeof applyLangQolConvenience === 'function') localizePanel('qolConvenienceCard', applyLangQolConvenience);
   if (typeof applyLangChatHub === 'function') applyLangChatHub();
   lootGenerator.localize();
   applyLangFastCampaign();
@@ -2549,7 +2716,8 @@ function initApp() {
       try {
         const route = resolveAdminRoute(overrideHash);
         restoreAdminSubtabs(route, false);
-        switchTab(route.tab, route.view, { tree: route.sub, skipPersist: false, fromHistory: true, force: route.tab === 'core' || route.tab === 'trees' });
+        const campaignSub = route.tab === 'campaign' && route.view === 'campaign' ? (route.sub || 'campaign') : '';
+        switchTab(route.tab, route.view, { tree: route.sub, campaignSub, legacyFocus: route.legacyFocus, skipPersist: false, fromHistory: true, force: route.tab === 'core' || route.tab === 'trees' });
         if (route.legacy) syncAdminUrl(true, true);
       } finally {
         adminHistoryNavigating = false;

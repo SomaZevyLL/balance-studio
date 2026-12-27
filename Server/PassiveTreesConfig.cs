@@ -12,6 +12,38 @@ public sealed record PassiveNodeOverride
 
 public sealed record PassiveTreesConfig
 {
+    public const int MinStatValue = -1_000_000;
+    public const int MaxStatValue = 1_000_000;
+    public const int MinMultiplierStatValue = -100_000;
+    public const int MaxMultiplierStatValue = 100_000;
+
+    public static bool IsMultiplicativeStat(string? statId)
+    {
+        if (string.IsNullOrEmpty(statId)) return false;
+        return statId.Contains("_per_", StringComparison.OrdinalIgnoreCase)
+            || statId.EndsWith("_%", StringComparison.Ordinal)
+            || statId.EndsWith("_+%", StringComparison.Ordinal)
+            || statId.EndsWith("_-%", StringComparison.Ordinal)
+            || statId.EndsWith("_pct", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static (int Min, int Max) StatValueBounds(string? statId) =>
+        IsMultiplicativeStat(statId)
+            ? (MinMultiplierStatValue, MaxMultiplierStatValue)
+            : (MinStatValue, MaxStatValue);
+
+    public static bool IsSafeStatValue(string? statId, int value)
+    {
+        var (min, max) = StatValueBounds(statId);
+        return value >= min && value <= max;
+    }
+
+    public static int ClampStatValue(string? statId, int value)
+    {
+        var (min, max) = StatValueBounds(statId);
+        return Math.Clamp(value, min, max);
+    }
+
     public Dictionary<int, PassiveNodeOverride> CharacterNodes { get; init; } = [];
     public Dictionary<uint, PassiveNodeOverride> MasteryEffects { get; init; } = [];
     public Dictionary<int, PassiveNodeOverride> AtlasNodes { get; init; } = [];
@@ -41,7 +73,26 @@ public sealed record PassiveTreesConfig
                     if (strict) throw new ArgumentException("Неизвестный узел, эффект или характеристика / Unknown node, effect or stat");
                     continue; // Ignore the entire replacement, never apply a partial vector.
                 }
-                result.Add(id, edit.Zeroed ? new() { Zeroed = true } : new() { Stats = [.. stats] });
+                if (strict)
+                {
+                    var bad = stats.FirstOrDefault(s => !IsSafeStatValue(s.StatId, s.Value));
+                    if (bad is not null)
+                    {
+                        var (min, max) = StatValueBounds(bad.StatId);
+                        throw new ArgumentException(
+                            $"Значение характеристики {bad.StatId} должно быть от {min} до {max} / Stat value for {bad.StatId} must be between {min} and {max}");
+                    }
+                    result.Add(id, edit.Zeroed ? new() { Zeroed = true } : new() { Stats = [.. stats] });
+                }
+                else
+                {
+                    var clamped = edit.Zeroed
+                        ? []
+                        : stats.Select(s => IsSafeStatValue(s.StatId, s.Value)
+                            ? s
+                            : s with { Value = ClampStatValue(s.StatId, s.Value) }).ToList();
+                    result.Add(id, edit.Zeroed ? new() { Zeroed = true } : new() { Stats = clamped });
+                }
             }
             return result;
         }

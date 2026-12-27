@@ -40,6 +40,21 @@ public sealed class CadiroFatedCatalogBridge
 {
     public const string CadiroNpcId = "Metadata/NPC/League/Perandus/Cadiro";
 
+    /// <summary>
+    /// Dynamically resolves the current live <see cref="UniqueCatalog.Definition"/> (including active
+    /// Unique Balance overrides and revision rollbacks) instead of relying on a startup-cached snapshot.
+    /// </summary>
+    public static UniqueCatalog.Definition ResolveLiveDefinition(
+        UniqueCatalog uniqueCatalog,
+        string name,
+        string baseTypeId,
+        UniqueCatalog.Definition fallback)
+    {
+        return uniqueCatalog.Find(name, baseTypeId)
+            ?? uniqueCatalog.Find(name)
+            ?? fallback;
+    }
+
     static readonly string[] CandidateGuardIds =
     [
         "Metadata/Monsters/Perandus/PerandusGuardMapBoss1IvoryTempleStandalone",

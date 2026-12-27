@@ -266,6 +266,38 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
   border-color: var(--danger);
   background: color-mix(in srgb, var(--danger) 12%, var(--surface-0));
 }
+.tree-cap-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 8px;
+}
+.tree-cap-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-hi);
+  background: var(--surface-0);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.3;
+}
+.tree-cap-badge.is-warn {
+  color: var(--text-warm);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.tree-core-warn {
+  margin: 6px 0 8px;
+  padding: 6px 9px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--text-warm);
+  font-size: 12px;
+  line-height: 1.4;
+}
 .tree-editor input[type=number].is-warn {
   border-color: var(--danger);
 }
@@ -319,4 +351,52 @@ main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
 .breach-save { justify-content: space-between; }
 @media (max-width: 940px) {
   .breach-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Embedded Breach tree inside League Hub (isolated from full-page #panelTrees & .portal-shell) */
+.tree-view.is-embedded {
+  height: clamp(460px, 64dvh, 720px);
+  min-height: 460px;
+  gap: 8px;
+}
+.tree-view.is-embedded .tree-tools {
+  padding: 8px 10px;
+  gap: 6px;
+}
+.tree-view.is-embedded .tree-body {
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 30vw, 400px);
+  gap: 10px;
+}
+.tree-view.is-embedded .tree-map canvas:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.tree-wheel-hint {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  z-index: 2;
+  pointer-events: none;
+  padding: 3px 8px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-hi);
+  background: var(--surface-1);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.3;
+  opacity: .88;
+  transition: opacity .16s ease;
+}
+.tree-wheel-hint.is-active {
+  opacity: 0;
+}
+@media (max-width: 1180px) {
+  .tree-view.is-embedded {
+    height: auto;
+    min-height: 0;
+  }
+  .tree-view.is-embedded .tree-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(380px, 52dvh) minmax(260px, 360px);
+  }
 }

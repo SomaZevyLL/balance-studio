@@ -298,22 +298,38 @@ function renderGemHeading(d) {
   if (insp) insp.textContent = t.gemInspectLvl(d.inspectLevel || d.gem.maxLevel || 20);
 }
 
+function renderGemNotes(d) {
+  const t = T();
+  const isRu = lang === 'ru';
+  const notesEl = $('gemCoreNotes');
+  const notes = d?.notes || [];
+  if (notesEl) {
+    if (notes.length > 0) {
+      notesEl.classList.remove('hidden');
+      notesEl.classList.toggle('has-warn', notes.some(n => n.tone === 'warn'));
+      notesEl.innerHTML = notes.map(n =>
+        `<div class="gem-note-item ${n.tone === 'warn' ? 'is-warn' : ''}">${esc(isRu ? n.ru : n.en)}</div>`
+      ).join('');
+    } else {
+      notesEl.classList.add('hidden');
+      notesEl.classList.remove('has-warn');
+      notesEl.innerHTML = '';
+    }
+  }
+  const qualNote = $('gemQualityCaveatNote');
+  if (qualNote) {
+    const hasXpLimit = Boolean(d?.gem?.hasGemXpQualityLimit);
+    qualNote.textContent = hasXpLimit ? t.gemQualXpWarn : t.gemQualCoreNote;
+    qualNote.classList.toggle('is-warn', hasXpLimit);
+  }
+}
+
 function renderGemCoreInfo(d) {
   const t = T();
   const p = d.parameters || {};
   const isRu = lang === 'ru';
 
-  const notesEl = $('gemCoreNotes');
-  const notes = d.notes || [];
-  if (notesEl) {
-    if (notes.length > 0) {
-      notesEl.classList.remove('hidden');
-      notesEl.innerHTML = notes.map(n => `<div class="gem-note-item">${esc(isRu ? n.ru : n.en)}</div>`).join('');
-    } else {
-      notesEl.classList.add('hidden');
-      notesEl.innerHTML = '';
-    }
-  }
+  renderGemNotes(d);
 
   const chips = [];
   if (d.gem.isSupport && p.costMultiplier != null)
@@ -363,10 +379,13 @@ function renderGemCoreInfo(d) {
 
   const tags = d.gem.tags || [];
   const baseStats = d.baseStats || {};
-  const canEffectStrength = Boolean(
-    d.gem.isSupport || tags.includes('Aura') || tags.includes('Curse')
-    || ('curse' in baseStats) || ('is_curse' in baseStats)
-  );
+  const canEffectStrength = typeof d.gem.supportsEffectStrength === 'boolean'
+    ? d.gem.supportsEffectStrength
+    : Boolean(
+        d.gem.isSupport || tags.includes('Aura') || tags.includes('Curse')
+        || tags.includes('Herald') || tags.includes('Golem')
+        || ('curse' in baseStats) || ('is_curse' in baseStats)
+      );
   const effInp = $('fEffectPct');
   const effField = $('fldEffectPct');
   const effHelp = $('hlpEffectPct');
@@ -468,6 +487,7 @@ function renderGemQuality(d) {
     const resetValBtn = (isNative && hasOv)
       ? `<button type="button" class="btn sm" data-qual-reset="${esc(q.key)}" title="${esc(t.gemQualResetValTitle)}">↺</button>`
       : '';
+    const caveat = (isRu ? q.caveatRu : q.caveatEn) || '';
 
     return `<div class="${rowCls}" title="${esc(q.key)}">
       <div class="gem-qual-main">
@@ -475,8 +495,10 @@ function renderGemQuality(d) {
           ${esc(label)}
           ${!isNative ? `<span class="gem-qual-badge is-custom">${esc(t.gemQualCustomBadge)}</span>` : ''}
           ${isRemoved ? `<span class="gem-qual-badge is-removed">${esc(t.gemQualRemovedBadge)}</span>` : ''}
+          ${caveat ? `<span class="gem-qual-badge is-warn" title="${esc(caveat)}">${esc(t.gemCoreLimitBadge)}</span>` : ''}
         </span>
         <span class="gem-stat-raw">${esc(q.key)}</span>
+        ${caveat ? `<span class="gem-stat-caveat-note">${esc(caveat)}</span>` : ''}
       </div>
       <div class="gem-qual-ctrl">
         <div class="gem-qual-vals">
@@ -577,12 +599,14 @@ function renderSupportQuickMods(d) {
     const k = item.key;
     const label = isRu ? item.labelRu : item.labelEn;
     const bv = item.baseValue ?? '—';
+    const caveat = (isRu ? item.caveatRu : item.caveatEn) || '';
     const hasOv = k in currentStatOverrides;
     const ovVal = hasOv ? currentStatOverrides[k] : '';
     return `<div class="gem-sup-mod-row ${hasOv ? 'is-modified' : ''}">
       <div class="gem-sup-mod-info">
-        <span class="gem-sup-mod-lbl">${esc(label)}</span>
+        <span class="gem-sup-mod-lbl">${esc(label)}${caveat ? ` <span class="gem-stat-caveat-badge" title="${esc(caveat)}">${esc(t.gemCoreLimitBadge)}</span>` : ''}</span>
         <span class="gem-stat-raw">${esc(k)}</span>
+        ${caveat && hasOv ? `<span class="gem-stat-caveat-note">${esc(caveat)}</span>` : ''}
       </div>
       <div class="gem-sup-mod-ctrl">
         <span class="gem-sup-base">${esc(isRu ? item.baseFormattedRu : item.baseFormattedEn)}</span>
@@ -662,8 +686,9 @@ function renderExactStats(baseStats, statItems = []) {
     return `<tr class="${rowCls}">
       <td>
         <div class="gem-stat-cell">
-          <span class="gem-stat-human">${esc(label)}${isRemoved ? ` <span class="gem-stat-rem-badge">${esc(t.statRemovedBadge)}</span>` : ''}${caveat ? ` <span class="hint-icon" title="${esc(caveat)}">i</span>` : ''}</span>
+          <span class="gem-stat-human">${esc(label)}${isRemoved ? ` <span class="gem-stat-rem-badge">${esc(t.statRemovedBadge)}</span>` : ''}${caveat ? ` <span class="gem-stat-caveat-badge" title="${esc(caveat)}">${esc(t.gemCoreLimitBadge)}</span>` : ''}</span>
           <span class="gem-stat-raw">${esc(k)}</span>
+          ${caveat && hasOv ? `<span class="gem-stat-caveat-note">${esc(caveat)}</span>` : ''}
         </div>
       </td>
       <td class="gem-stat-base-col" title="${esc(String(bv))}">${isRemoved ? `<del>${esc(String(basePretty))}</del>` : esc(String(basePretty))}</td>
@@ -744,6 +769,21 @@ function renderExactStats(baseStats, statItems = []) {
           actCell.appendChild(btn);
         }
       }
+      const meta = metaByKey.get(k);
+      const caveat = meta ? (isRu ? meta.caveatRu : meta.caveatEn) : '';
+      const cell = tr ? tr.querySelector('.gem-stat-cell') : null;
+      if (cell && caveat) {
+        let noteEl = cell.querySelector('.gem-stat-caveat-note');
+        const activeOv = k in currentStatOverrides;
+        if (activeOv && !noteEl) {
+          noteEl = document.createElement('span');
+          noteEl.className = 'gem-stat-caveat-note';
+          noteEl.textContent = caveat;
+          cell.appendChild(noteEl);
+        } else if (!activeOv && noteEl) {
+          noteEl.remove();
+        }
+      }
       const quickInp = $('gemSupportModsList')?.querySelector(`input[data-quick-stat="${CSS.escape(k)}"]`);
       if (quickInp) {
         quickInp.value = k in currentStatOverrides ? currentStatOverrides[k] : '';
@@ -804,6 +844,10 @@ function schedulePreview() {
     if (current() && res.ok && currentGemDetail?.gem.effectId === effectId) {
       currentGemDetail.preview = res.data.preview || [];
       if (Array.isArray(res.data.statItems)) currentGemDetail.statItems = res.data.statItems;
+      if (Array.isArray(res.data.notes)) {
+        currentGemDetail.notes = res.data.notes;
+        renderGemNotes(currentGemDetail);
+      }
       if (Array.isArray(res.data.qualityStats)) {
         currentGemDetail.qualityStats = res.data.qualityStats;
         res.data.qualityStats.forEach(q => { if (q.isNative === false) currentCustomQualityMeta[q.key] = q; });
@@ -1109,6 +1153,7 @@ async function saveGem(reset) {
     currentGemDetail.preview = data.preview || [];
     if (Array.isArray(data.statItems)) currentGemDetail.statItems = data.statItems;
     if (Array.isArray(data.qualityStats)) currentGemDetail.qualityStats = data.qualityStats;
+    if (Array.isArray(data.notes)) currentGemDetail.notes = data.notes;
     currentStatOverrides = { ...(data.override.statOverrides || {}) };
     currentRemovedStats = new Set(data.override.removedStats || []);
     currentQualityOverrides = { ...(data.override.qualityOverrides || {}) };

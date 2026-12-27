@@ -32,10 +32,10 @@ const quickSearch = (() => {
     ["loot/loot/lSubCategories", "#tierCardCard", "Веса гадальных карт", "Divination card weights", "Изменить дроп редких карт, включая The Apothecary", "Tune chase cards such as The Apothecary", "гадалки аптекарь апотекари chase"],
     ["loot/loot/lSubCategories", "#tierCardScarab", "Веса скарабеев", "Scarab weights", "Изменить дроп по тирам", "Adjust scarab drops by tier", "скарабеи скарабы"],
     ["loot/loot/lSubCategories", "#tierCardUniq", "Веса уникальных предметов", "Unique drop weights", "Настроить множители тиров уников", "Change drop multipliers by unique tier", "уники"],
-    ["loot/loot/lSubCategories", "#lootFullStackCard", "Полные стаки", "Full Stack Drops", "Валюта и карты выпадают целыми пачками", "Drop currency and cards in full stacks", "стак стаки пачки фулстак"],
-    ["loot/loot/lSubCategories", "#lAcMergeEnabled", "Очистка и слияние лута", "Loot Cleanup & Merging", "Слияние свитков и мелкой валюты", "Merge scrolls and small currency drops", "мусор объединение очистка анти-клаттер антиклаттер clutter anti-clutter"],
-    ["loot/loot/lSubCategories", "#lAcDeleteEnabled", "Удаление скрытого лута", "Delete hidden loot", "Убирать предметы, скрытые фильтром", "Remove items hidden by the filter", "антиклаттер анти-клаттер clutter очистка"],
-    ["loot/loot/lSubCategories", "#lSiEnabled", "Умное опознавание дропа", "Smart Identify", "Опознавать потенциальные улучшения экипировки", "Identify possible equipment upgrades", "идентификация автоопознание"],
+    ["campaign/qol", "#lootFullStackCard", "Полные стаки", "Full Stack Drops", "Валюта и карты выпадают целыми пачками", "Drop currency and cards in full stacks", "стак стаки пачки фулстак qol"],
+    ["campaign/qol", "#lAcMergeEnabled", "Очистка и слияние лута", "Loot Cleanup & Merging", "Слияние свитков и мелкой валюты", "Merge scrolls and small currency drops", "мусор объединение очистка анти-клаттер антиклаттер clutter anti-clutter qol"],
+    ["campaign/qol", "#lAcDeleteEnabled", "Удаление скрытого лута", "Delete hidden loot", "Убирать предметы, скрытые фильтром", "Remove items hidden by the filter", "антиклаттер анти-клаттер clutter очистка qol"],
+    ["campaign/qol", "#lSiEnabled", "Умное опознавание дропа", "Smart Identify", "Опознавать потенциальные улучшения экипировки", "Identify possible equipment upgrades", "идентификация автоопознание qol"],
     ["loot/loot/lSubItems", "#lootItemSearch", "Вес отдельного предмета", "Individual item weight", "Найти валюту, карту или уник по имени", "Search for a currency, card or unique by name", "каталог"],
     ["loot/loot/lSubMonsters", "#lootProfilesBody", "Дроп монстров", "Monster drops", "Задать награды для разных групп монстров", "Tune rewards by monster group", "профили"],
     ["loot/loot/lSubMonsters", "#lootAffixCard", "Награды за опасные моды", "Dangerous modifier rewards", "Количество, редкость и золото за сложные свойства", "Adjust quantity, rarity and gold for dangerous mods", "iiq iir"],
@@ -83,20 +83,21 @@ const quickSearch = (() => {
     ["difficulty//dcSubBtnLevels", "#dcPaneLevels", "Сложность по уровню локации", "Difficulty by area level", "Диапазоны уровней 1–100: акты, белые, жёлтые, красные карты и T17+", "Area level brackets 1–100: acts, white, yellow, red maps & T17+", "уровни локаций тиры карт t17 area level"],
     ["difficulty//dcSubBtnBosses", "#dcPaneBosses", "Настройка конкретных боссов", "Specific boss overrides", "Точечное усиление вершинных, убер, лиговых, актовых и карточных боссов", "Tune individual Pinnacle, Uber, League, Act & Map bosses", "сирус мейвен шейпер древний сириус китава дарессо боссы sirus maven shaper elder kitava"],
     ["difficulty//dcSubBtnLeagues", "#dcPaneLeagues", "Сложность лиговых механик", "League mechanic difficulty", "Отдельные множители для Breach, Legion, Delirium, Harvest, Essence и др.", "Per-mechanic scaling for Breach, Legion, Delirium, Harvest, Essence, etc.", "разлом легион делириум жатва сущности ларцы изгнанники экспедиция спуск breach legion essence harvest"],
-    ["campaign/campaign/dcSubBtnCampaign", "#qolAutoLevelGems", "Автоповышение готовых камней", "Auto-Level Ready Gems", "Автоуровни, /bs_gemcap, защита CWDT, лимиты и задержка", "Auto-level gems, /bs_gemcap, CWDT guard, caps and delay", "автокамни камни авто автокач lockgem cwdt gemcap gemlock bs_gemcap qol удобства"],
+    ["campaign/qol", "#qolAutoLevelGems", "Автоповышение готовых камней", "Auto-Level Ready Gems", "Автоуровни, /bs_gemcap, защита CWDT, лимиты и задержка", "Auto-level gems, /bs_gemcap, CWDT guard, caps and delay", "автокамни камни авто автокач lockgem cwdt gemcap gemlock bs_gemcap qol удобства"],
     ["loot/loot/lSubCategories", "#lootIndepCard", "Независимые множители категорий", "Independent Category Multipliers", "Усиливают или урезают валюту, уники, камни, флаконы, экипировку, карты и скарабеев отдельно", "Scale currency, uniques, gems, flasks, equipment, cards or scarabs independently", "независимые уники uniques валюта currency флаконы flasks экипировка equipment камни gems карты скарабеи"],
     ["loot/loot/lSubCategories", "#lootFlaskSubCard", "Подпулы флаконов (сохранение 0–1)", "Flask Sub-Pools (Keep Rate 0–1)", "Флаконы здоровья/маны, вспомогательные, настойки и % долей", "Recovery/Utility flasks, tinctures and live drop share %", "флаконы flasks recovery utility tincture доли share"],
     ["loot/loot/lSubCategories", "#lootIirPicksWrap", "Влияние IIR на тиры дропа", "IIR Tier Upgrades", "Редкость улучшает тиры валюты, гадальных карт и уников", "Item Rarity upgrades currency, div card and unique tiers", "tierpicks iir редкость тир валюта currency more area iiq"],
-    ["campaign/campaign/dcSubBtnCampaign", "#qolAutoOpenDoors", "Автооткрытие дверей", "Auto-open doors", "Открывать двери кампании рядом с игроком", "Open nearby campaign doors", "двери /auto_doors qol удобства"],
-    ["campaign/campaign/dcSubBtnCampaign", "#qolSuppressShroudWalker", "Отключение Shroud Walker", "Disable Shroud Walker", "Убрать телепорт пояса Headhunter", "Prevent Headhunter teleports", "hh хх хедхантер qol удобства"],
-    ["campaign/campaign/dcSubBtnCampaign", "#qolFixAct4Softlocks", "Фиксы софтлоков Акта 4", "Act 4 softlock fixes", "Двери The Grand Arena (Daresso) и Oriath Portal в The Ascent", "The Grand Arena (Daresso) doors and The Ascent Oriath Portal", "софтлок softlock акт 4 act 4 daresso дарессо grand arena ascent oriath resonator резонатор портал"],
+    ["campaign/qol", "#qolAutoOpenDoors", "Автооткрытие дверей", "Auto-open doors", "Открывать двери кампании рядом с игроком", "Open nearby campaign doors", "двери /auto_doors qol удобства"],
+    ["campaign/qol", "#qolSuppressShroudWalker", "Отключение Shroud Walker", "Disable Shroud Walker", "Убрать телепорт пояса Headhunter", "Prevent Headhunter teleports", "hh хх хедхантер qol удобства"],
+    ["campaign/qol", "#qolFixAct4Softlocks", "Фиксы софтлоков Акта 4", "Act 4 softlock fixes", "Двери The Grand Arena (Daresso) и Oriath Portal в The Ascent", "The Grand Arena (Daresso) doors and The Ascent Oriath Portal", "софтлок softlock акт 4 act 4 daresso дарессо grand arena ascent oriath resonator резонатор портал"],
+    ["campaign/qol", "#qolFixNaturalMapTierDrops", "Естественный дроп карт +1/+2 тира", "Natural +1/+2 map tier drops", "Восстановить базовый апгрейд тира карт без нодов Атласа и Voidstones", "Restore natural higher-tier map drops without Atlas nodes or Voidstones", "карты тир tier +1 +2 map drop qol удобства"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsXp", "Опыт в актах", "Campaign XP", "Множитель опыта в кампании", "Scale experience in acts", "опыт xp экспа"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsIiq", "Количество добычи в актах", "Act item quantity", "Изменить количество дропа", "Scale campaign drops", "iiq скейлинг актов"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsIir", "Редкость добычи в актах", "Act item rarity", "Изменить редкость дропа", "Scale campaign rarity", "iir"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcAutoWp", "Путевые точки", "Waypoints", "Автоматически открывать точки кампании", "Automatically unlock campaign waypoints", "вейпоинты вп waypoint"],
     ["campaign/campaign/dcSubBtnParagon", "#dcPaneParagon", "Парагон", "Paragon", "Прогресс после сотого уровня", "Progress beyond level 100", "опыт"],
-    ["campaign/skipcampaign", "#scEnabled", "Пропуск кампании", "Skip campaign", "Стартовый уровень, награды и очки", "Set starting level, rewards and points", "скип пропустить акты"],
-    ["campaign/fastcampaign", "#fcEnabled", "Ускорение кампании", "Faster campaign", "Увеличить опыт и скорость прохождения", "Boost experience and movement speed", "быстрые акты"],
+    ["campaign/campaign/dcSubBtnSkip", "#scEnabled", "Пропуск кампании", "Skip campaign", "Стартовый уровень, награды и очки", "Set starting level, rewards and points", "скип пропустить акты"],
+    ["campaign/campaign/dcSubBtnCampaign", "#fcEnabled", "Ускорение кампании", "Faster campaign", "Увеличить опыт и скорость прохождения", "Boost experience and movement speed", "быстрые акты"],
     ["challenges//chSubBtnLadder", "#chSubBtnLadder", "Ладдер", "Ladder", "Рейтинг персонажей и снимки лиги", "View rankings and league snapshots", "топ"],
     ["challenges//chSubBtnBuilder", "#chSubBtnBuilder", "Достижения", "Challenges", "Создать испытания и награды", "Build challenges and rewards", "ачивки"],
     ["challenges//chSubBtnMilestones", "#chSubBtnMilestones", "Этапы достижений", "Milestones", "Настроить награды за прогресс", "Set progress rewards", "этапы"],
@@ -122,8 +123,8 @@ const quickSearch = (() => {
     ["loot/exciting/eSubExciting", "#eExpEnabled", "Превышение лимита 3+3", "Exceed the 3+3 cap", "Разрешить дополнительные свойства", "Allow extra modifiers", "лимит"],
     ["loot/exciting/eSubExciting", "#eEmpEnabled", "Усиленный модификатор", "Empowered modifier", "Увеличить значение одного свойства", "Boost one modifier", "усиление"],
     ["loot/exciting/eSubExciting", "#excCardPres", "Уведомления о луте", "Loot notifications", "Отображение особых предметов и оповещения", "Set special item and chat alerts", "оповещения"],
-    ["loot/loot/lSubCategories", "#lAcMergeScrolls", "Слияние свитков", "Merge scrolls", "Объединять выпавшие свитки", "Combine dropped scrolls", "свитки"],
-    ["loot/loot/lSubCategories", "#lAcMergeBasic", "Слияние мелкой валюты", "Merge basic currency", "Объединять мелкую валюту в пачки", "Combine small currency drops", "мелочь"],
+    ["campaign/qol", "#lAcMergeScrolls", "Слияние свитков", "Merge scrolls", "Объединять выпавшие свитки", "Combine dropped scrolls", "свитки qol"],
+    ["campaign/qol", "#lAcMergeBasic", "Слияние мелкой валюты", "Merge basic currency", "Объединять мелкую валюту в пачки", "Combine small currency drops", "мелочь qol"],
     ["cosmetics//cSubBtnDrops", "#cFpbEnabled", "Буст первого питомца", "First-pet boost", "Ускорить получение первого питомца", "Increase first pet drop odds", "автосбор"],
     ["crafting//cSubBench", "#cBenchEnabled", "Верстак", "Crafting bench", "Изменить рецепты и силу модов", "Tune recipes and modifier strength", "верстак"],
     ["crafting//cSubBench", "#cHarvestAugment", "Добавление свойства", "Harvest Augment", "Добавить мод через Harvest", "Add a modifier with Harvest", "аугмент жатва harvest"],
@@ -153,7 +154,7 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=torment]", "Torment", "Torment", "Настроить параметры механики на картах", "Customize map encounter settings", "терзаемые мучительные духи spirits"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=vaal_side]", "Vaal Side Areas", "Vaal Side Areas", "Настроить параметры механики на картах", "Customize map encounter settings", "побочные зоны ваал vaal_side"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=allflame_embers]", "Allflame Embers", "Allflame Embers", "Настроить параметры механики на картах", "Customize map encounter settings", "всепламя угли паки allflame_embers"],
-    ["leagues//lgSubBtnLeagues", "[data-lg-group=deepwater]", "Curse of the Allflame (3.29)", "Curse of the Allflame (3.29)", "Настроить параметры механики на картах", "Customize map encounter settings", "глубоководье плавания фонари дукаты deepwater"],
+    ["leagues//lgSubBtnLeagues", "[data-lg-group=deepwater]", "Curse of the Allflame (3.29)", "Curse of the Allflame (3.29)", "Настроить параметры механики на картах", "Customize map encounter settings", "глубоководье плавания фонари дукаты deepwater sulphur сера бутылки bottle подлодка сундуки cursed ducat проклятые дукаты craiceann kindling allflame"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=faridun]", "Mirage (Faridun)", "Mirage (Faridun)", "Настроить параметры механики на картах", "Customize map encounter settings", "фаридун мираж faridun"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=mercenary]", "Mercenaries", "Mercenaries", "Настроить параметры механики на картах", "Customize map encounter settings", "наёмники наемники mercenary"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=wildwood]", "Viridian Wildwood", "Viridian Wildwood", "Настроить параметры механики на картах", "Customize map encounter settings", "виридианский дикий лес диколесье огоньки wisps wildwood"],
@@ -175,7 +176,8 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnLeagues", "[data-lg-group=harbinger]", "Harbinger", "Harbinger", "Настроить параметры механики на картах", "Customize map encounter settings", "предвестники харбингеры осколки"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=heist]", "Heist", "Heist", "Настроить параметры механики на картах", "Customize map encounter settings", "кража ограбление тайники контрабандиста"],
     ["leagues//lgSubBtnEndgame", "[data-lg-group=delve]", "Delve (Niko)", "Delve (Niko)", "Настроить параметры механики на картах", "Customize map encounter settings", "спуск шахта нико сульфит азурит"],
-    ["leagues//lgSubBtnEndgame", "[data-lg-group=settlers]", "Settlers (Kingsmarch)", "Settlers (Kingsmarch)", "Настроить параметры механики на картах", "Customize map encounter settings", "поселенцы калгуур руда кингсмарч"]
+    ["leagues//lgSubBtnEndgame", "[data-lg-group=settlers]", "Settlers (Kingsmarch)", "Settlers (Kingsmarch)", "Настроить параметры механики на картах", "Customize map encounter settings", "поселенцы калгуур руда кингсмарч"],
+    ["leagues//lgSubBtnEndgame", "[data-lg-group=sanctum]", "Forbidden Sanctum", "Forbidden Sanctum", "Сложность монстров Святилища и ссылка на дроп Lycia", "Forbidden Sanctum monster difficulty and Lycia boss drop link", "санктум святилище запретное лиция lycia sanctum"]
   ];
   const descriptions = {
     gems: ['Камни умений и пробуждённые поддержки', 'Edit skill gems and awakened supports'],
@@ -188,7 +190,7 @@ const quickSearch = (() => {
     crafting: ['Ваал, Synthesis, Harvest и верстак', 'Adjust corruption, synthesis, Harvest and bench'],
     leagues: ['Встречи и награды на картах', 'Tune map encounters and rewards'],
     difficulty: ['Монстры, уровни локаций, боссы и лиги', 'Scale monsters, area levels, bosses and leagues'],
-    campaign: ['Акты, удобства и прогресс персонажа', 'Adjust acts, convenience and character progress'],
+    campaign: ['QoL, полные стаки, акты, ускорение и пропуск', 'QoL, full stacks, acts, fast mode and skip'],
     challenges: ['Рейтинг, испытания, дроп и смерти', 'Browse rankings, challenges, drops and deaths'],
     access: ['Права, чат, портал и история', 'Manage permissions, chat, portal and history'],
     core: ['Проверить билды, контент и моды', 'Check builds, content and mods'],
@@ -219,7 +221,7 @@ const quickSearch = (() => {
     const labels = new Map();
     for (const dict of [I18N, AFF_I18N, CADIRO_I18N, QOL_CONV_I18N, DROP_FEED_I18N, ACCESS_I18N, CHAT_HUB_I18N,
       DEATH_RECAP_I18N, FAUSTUS_I18N, CON_T, CH_T, CORE_I18N, COSM_I18N, CRAFT_I18N, DC_I18N, EXC_UI_I18N,
-      LEAGUES_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, fastCampaignLabels]) {
+      LEAGUES_I18N, LEAGUES_HUB_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, fastCampaignLabels]) {
       for (const key of Object.keys(dict.ru)) {
         const pair = [dict.ru[key], dict.en[key]];
         if (pair.every(v => typeof v === 'string')) labels.set(tr(pair).trim(), pair);
@@ -241,7 +243,6 @@ const quickSearch = (() => {
       const suffix = parent.id.match(/(?:Sub|Pane)([A-Z]\w*)$/)?.[1];
       if (parent.id) sub = scope.querySelector('.bs-subtabs [aria-controls="' + CSS.escape(parent.id) + '"]');
       if (!sub && suffix) sub = [...scope.querySelectorAll('.bs-subtabs button')].find(b => b.id.endsWith(suffix));
-      if (parent.id === 'qolConvenienceCard') sub = $('dcSubBtnCampaign');
       if (parent.id === 'chContent') sub = scope.querySelector('.bs-subtabs .active');
     }
     if (node.closest('#aSubConnect')) sub = $('aSubBtnConnect');
@@ -267,7 +268,7 @@ const quickSearch = (() => {
       const [tab, view, sub, tree] = route.split('/');
       const section = tabs.get(tab) || ['Действия', 'Actions'];
       const label = sub && $(sub)?.textContent.trim();
-      const child = selector.startsWith('#qol') ? ['Удобства','Convenience'] : tree ? [TREE_I18N.ru[tree], TREE_I18N.en[tree]]
+      const child = view === 'qol' ? ['QoL', 'QoL'] : tree ? [TREE_I18N.ru[tree], TREE_I18N.en[tree]]
         : label ? pairFor(label) : view && view !== tab ? pairFor(select('[data-open="' + view + '"]')?.textContent.trim() || '') : null;
       const crumbs = section.map((s,i) => child?.[i] ? s + ' → ' + child[i] : s);
       const name = [tab,view || tab,sub || '',tree || '',normalize(tr(titles))].join('/');
@@ -306,6 +307,16 @@ const quickSearch = (() => {
       const selector = param ? '[data-lgkey="' + CSS.escape(param.key) + '"]' : selectorOf(node);
       const hint = isLabel || param ? ['Перейти к настройке','Go to setting'] : descriptions[route.split('/')[0]];
       add(route, selector, titles, hint, '', 'dom', node);
+    }
+    if (leaguesData?.params?.length) {
+      const groupsById = new Map((leaguesData.groups || []).map(g => [g.id, g]));
+      for (const p of leaguesData.params) {
+        const g = groupsById.get(p.groupId);
+        const subId = g?.subtab === 'maps_core' ? 'lgSubBtnMapsCore' : g?.subtab === 'endgame' ? 'lgSubBtnEndgame' : 'lgSubBtnLeagues';
+        const sel = '[data-lgkey="' + CSS.escape(p.key) + '"]';
+        const extraAlias = [p.key, p.settingKey || '', p.statName || '', p.groupId === 'deepwater' ? 'deepwater подлодка сера sulphur' : ''].filter(Boolean).join(' ');
+        add('leagues//' + subId, sel, [p.nameRu, p.nameEn], [p.hintRu || 'Перейти к настройке', p.hintEn || 'Go to setting'], extraAlias, 'dom', null);
+      }
     }
     // Only offer controls from the moderation view when the console actually provides it.
     const moderation = [...document.querySelectorAll('#panelConsole .bs-subtabs button')].find(b =>
@@ -443,19 +454,40 @@ const quickSearch = (() => {
     const button = item.sub && $(item.sub);
     switchTab(item.tab, item.view, { tree: item.tree, consoleSub: button?.dataset?.consub });
     if (item.kind === 'tab') return select(item.selector).focus({ preventScroll: true });
-    if (button && !button.classList.contains('active')) button.click();
+    let handledLeagueCard = false;
+    if (item.tab === 'leagues' && typeof openLeagueCard === 'function') {
+      if (item.selector === '#lgWombBox') {
+        openLeagueCard('breach', 'wombgifts', '#lgWombBox');
+        handledLeagueCard = true;
+      } else {
+        const gm = item.selector?.match(/^\[data-lg-group=(\w+)\]$/);
+        const km = item.selector?.match(/^\[data-lgkey="([^"]+)"\]$/);
+        if (gm) {
+          openLeagueCard(gm[1]);
+          handledLeagueCard = true;
+        } else if (km) {
+          const param = (typeof leaguesData !== 'undefined' && leaguesData?.params || []).find(p => p.key === km[1]);
+          if (param) {
+            openLeagueCard(param.groupId, typeof getLeagueParamInnerTab === 'function' ? getLeagueParamInnerTab(param) : 'map', item.selector);
+            handledLeagueCard = true;
+          }
+        }
+      }
+    }
+    if (!handledLeagueCard && button && !button.classList.contains('active')) button.click();
     if (item.node?.closest('#aConnVpnPane')) $('aConnModeVpn').click();
     if (item.node?.closest('#aConnPortholePane')) $('aConnModePorthole').click();
-    if (item.tab === 'leagues' && item.selector && !select(item.selector)) {
-      if ($('lgOnlyChanged').checked) $('lgOnlyChanged').click();
-      if ($('lgLeagueFilter').value) {
+    if (item.tab === 'leagues' && !handledLeagueCard && item.selector && !select(item.selector)) {
+      if ($('lgLeagueFilter')?.value) {
         $('lgLeagueFilter').value = '';
         $('lgLeagueFilter').dispatchEvent(new Event('input'));
       }
     }
-    const end = performance.now() + 700;
+    const end = performance.now() + (item.tab === 'leagues' ? 1800 : 700);
     function reveal() {
       if (token !== serial || !select('[data-tab=' + item.tab + '].active')) return;
+      if (item.tab === 'leagues' && typeof leaguesLoaded !== 'undefined' && !leaguesLoaded && performance.now() < end)
+        return requestAnimationFrame(reveal);
       let node = item.selector ? select(item.selector) : item.node;
       if (!item.selector && !node?.isConnected) node = build().find(entry => entry.key === item.key)?.node;
       if (node?.matches('button[data-core],button[data-cmode],button.sub-tab:not([id]),button[data-sub]:not([id])') &&
@@ -468,6 +500,8 @@ const quickSearch = (() => {
         }
       }
       if (item.selector.startsWith('#qol') && !qolConvenienceLoaded && performance.now() < end)
+        return requestAnimationFrame(reveal);
+      if (item.view === 'qol' && !item.selector.startsWith('#qol') && typeof lootLoaded !== 'undefined' && !lootLoaded && performance.now() < end)
         return requestAnimationFrame(reveal);
       if (!node?.getClientRects().length) {
         if (performance.now() < end) return requestAnimationFrame(reveal);

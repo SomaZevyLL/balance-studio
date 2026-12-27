@@ -420,13 +420,55 @@ internal static class ModCompatibilityRegistry
             PeerMods: []),
     ];
 
-    public static string[] GetLoadedModIds() =>
-        Program.ServerMods.Mods()
-            .Where(m => m.Error is null && !string.Equals(m.Id, SelfModId, StringComparison.OrdinalIgnoreCase))
-            .Select(m => m.Id)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
-            .ToArray();
+    static readonly object _loadedModsCacheLock = new();
+    static string[] _cachedLoadedMods = [];
+    static long _cachedLoadedModsAtMs;
+    const long LoadedModsCacheTtlMs = 3_000;
+
+    internal static void InvalidateLoadedModsCache()
+    {
+        Volatile.Write(ref _cachedLoadedModsAtMs, 0);
+    }
+
+    public static string[] GetLoadedModIds() => GetLoadedModIds(isStopping: null);
+
+    public static string[] GetLoadedModIds(Func<bool>? isStopping)
+    {
+        if (isStopping?.Invoke() == true)
+            return Volatile.Read(ref _cachedLoadedMods);
+
+        long now = Environment.TickCount64;
+        long cachedAt = Volatile.Read(ref _cachedLoadedModsAtMs);
+        if (cachedAt > 0 && now - cachedAt < LoadedModsCacheTtlMs)
+            return Volatile.Read(ref _cachedLoadedMods);
+
+        lock (_loadedModsCacheLock)
+        {
+            if (isStopping?.Invoke() == true)
+                return _cachedLoadedMods;
+
+            now = Environment.TickCount64;
+            if (_cachedLoadedModsAtMs > 0 && now - _cachedLoadedModsAtMs < LoadedModsCacheTtlMs)
+                return _cachedLoadedMods;
+
+            try
+            {
+                var snapshot = Program.ServerMods.Mods()
+                    .Where(m => m.Error is null && !string.Equals(m.Id, SelfModId, StringComparison.OrdinalIgnoreCase))
+                    .Select(m => m.Id)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+                Volatile.Write(ref _cachedLoadedMods, snapshot);
+                Volatile.Write(ref _cachedLoadedModsAtMs, now > 0 ? now : 1);
+                return snapshot;
+            }
+            catch
+            {
+                return Volatile.Read(ref _cachedLoadedMods);
+            }
+        }
+    }
 
     static int SeverityRank(string severity) => severity switch
     {

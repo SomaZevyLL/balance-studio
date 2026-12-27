@@ -453,12 +453,12 @@ public sealed class ConvenienceService : IDisposable
     ShroudAdapterState GetShroudAdapter()
     {
         long rev = GameEvents.Kill.Revision + GameEvents.AreaTick.Revision;
-        var assemblies = AppDomain.CurrentDomain.GetAssemblies();
-        int asmCount = assemblies.Length;
         var cached = Volatile.Read(ref _shroudAdapter);
-        if (cached is not null && Volatile.Read(ref _shroudAdapterRev) == rev && Volatile.Read(ref _shroudAsmCount) == asmCount)
+        if (cached is not null && Volatile.Read(ref _shroudAdapterRev) == rev)
             return cached;
 
+        var assemblies = AppDomain.CurrentDomain.GetAssemblies();
+        int asmCount = assemblies.Length;
         lock (_adapterLock)
         {
             if (_shroudAdapter is not null && _shroudAdapterRev == rev && _shroudAsmCount == asmCount)

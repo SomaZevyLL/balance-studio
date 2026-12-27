@@ -137,7 +137,7 @@ public sealed class SynthesisEngine : IDisposable
         double chance = item.Rarity == ItemRarity.Unique ? cfg.UniqueChancePct : sourceChancePct;
         if (!cfg.Enabled || chance <= 0 || !IsSynthesisEligible(items, rolls, item, cfg, out var type)
             || rng.NextDouble() * 100 >= chance) return item;
-        return ApplySynthesisImplicits(type, item, cfg, rng) ?? item;
+        return ApplySynthesisImplicits(type, item, cfg, rng, catalog: items) ?? item;
     }
 
     public static bool IsSynthesisEligible(
@@ -145,10 +145,11 @@ public sealed class SynthesisEngine : IDisposable
         ItemRolls rolls,
         Item item,
         SynthesisConfig cfg,
-        out ItemCatalog.BaseType type)
+        out ItemCatalog.BaseType type,
+        bool allowAlreadySynthesised = false)
     {
         type = null!;
-        if (item.Synthesised || item.Corrupted || item.Mirrored || item.Vestigial
+        if ((!allowAlreadySynthesised && item.Synthesised) || item.Corrupted || item.Mirrored || item.Vestigial
             || item.FracturedCount > 0
             || item.Influences != ItemInfluence.None
             || !item.Components.Contains("Mods")
@@ -176,7 +177,7 @@ public sealed class SynthesisEngine : IDisposable
         return true;
     }
 
-    public Item? ApplySynthesisImplicits(ItemCatalog.BaseType type, Item item, SynthesisConfig cfg, Random rng, int? forceCount = null)
+    public Item? ApplySynthesisImplicits(ItemCatalog.BaseType type, Item item, SynthesisConfig cfg, Random rng, int? forceCount = null, ItemCatalog? catalog = null)
     {
         int ilvl = Math.Max(1, (int)item.ItemLevel);
         var pool = BuildSynthesisPool(type, ilvl, cfg);
@@ -193,21 +194,12 @@ public sealed class SynthesisEngine : IDisposable
         var nonImplicits = item.Mods.Where(m => m.Section != ModSection.Implicit).ToList();
         if (forceCount is null && !cfg.KeepRegularAffixes && item.Rarity != ItemRarity.Unique)
         {
-            nonImplicits = nonImplicits.Where(m => m.Section != ModSection.Explicit).ToList();
-            return item with
-            {
-                Synthesised = true,
-                Rarity = ItemRarity.Normal,
-                NameWords = [],
-                Mods = [.. implicits, .. nonImplicits],
-            };
+            nonImplicits.RemoveAll(m => m.Section == ModSection.Explicit);
+            item = item with { Rarity = ItemRarity.Normal, NameWords = [] };
         }
 
-        return item with
-        {
-            Synthesised = true,
-            Mods = [.. implicits, .. nonImplicits],
-        };
+        var result = item with { Synthesised = true, Mods = [.. implicits, .. nonImplicits] };
+        return VaalCorruptionEngine.ReconcileImplicitSockets(catalog ?? Program.Items, type, result);
     }
 
     public int RollImplicitCount(SynthesisConfig cfg, Random rng)
@@ -306,6 +298,18 @@ public sealed class SynthesisEngine : IDisposable
         return chosen;
     }
 
+    internal static bool CanRerollSynthesised(
+        ItemCatalog catalog,
+        ItemRolls rolls,
+        Item item,
+        SynthesisConfig cfg,
+        out ItemCatalog.BaseType type)
+    {
+        type = null!;
+        return item.Synthesised
+            && IsSynthesisEligible(catalog, rolls, item, cfg, out type, allowAlreadySynthesised: true);
+    }
+
     /// <summary>
     /// Clean /synth_reroll command: rerolls synthesis implicits on the Synthesised item currently held on cursor,
     /// spending configurable currency from the player's main backpack. Leaves Blessed Orb untouched.
@@ -329,8 +333,13 @@ public sealed class SynthesisEngine : IDisposable
             return "[balance-studio] Corrupted or mirrored Synthesised items cannot be rerolled.";
 
         var catalog = Game.ItemsFor(player);
-        if (catalog.ByHash(item.TypeHash) is not { Supported: true } type)
-            return "[balance-studio] Unsupported item base.";
+        var rolls = Game.RollsFor(player);
+        if (!CanRerollSynthesised(catalog, rolls, item, cfg, out var type))
+        {
+            if (item.Rarity == ItemRarity.Unique && !cfg.AllowOnUniques)
+                return "[balance-studio] Synthesis on Unique items is disabled in Crafting & Pools settings.";
+            return "[balance-studio] This item is not eligible for Synthesis rerolling.";
+        }
 
         var costBase = catalog.Find(cfg.RerollCurrencyId);
         if (costBase is null)
@@ -343,9 +352,11 @@ public sealed class SynthesisEngine : IDisposable
 
         var rng = Game.AreaRng(player);
         int currentImpCount = Math.Clamp(item.Mods.Count(m => m.Section == ModSection.Implicit), 1, 3);
-        var rerolled = ApplySynthesisImplicits(type, item, cfg, rng, forceCount: currentImpCount);
+        var rerolled = ApplySynthesisImplicits(type, item, cfg, rng, forceCount: currentImpCount, catalog: catalog);
         if (rerolled is null)
-            return "[balance-studio] No eligible Synthesis implicits available for this base/ilvl.";
+            return item.Sockets.Any(s => s.Gem is not null)
+                ? "[balance-studio] No safe Synthesis reroll found. Remove socketed gems or jewels before retrying. No currency spent."
+                : "[balance-studio] No eligible Synthesis implicits available for this base/ilvl.";
 
         // Spend currency from Main inventory
         var (updatedHeld, payment) = Saves.Atomically(() => TryReroll(inv, held, rerolled, costBase.Hash, needed));

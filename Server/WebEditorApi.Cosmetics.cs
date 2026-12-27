@@ -316,9 +316,7 @@ public sealed partial class WebEditorServer
     }
 
     List<string> GatherPortalCosmeticAccounts() =>
-        GatherAllCosmeticAccounts()
-            .Where(a => !(_moderation?.IsAccountHiddenFromPortal(a) == true))
-            .ToList();
+        FilterPublicAccounts(_cosmeticsDrops.ListSavedAccounts());
 
     // ---- Public Read-Only Portal Cosmetics APIs (GET only, safe for isolated port 7076) -------
 

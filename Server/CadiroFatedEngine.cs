@@ -710,10 +710,12 @@ public sealed class CadiroFatedEngine : IDisposable
     {
         lock (state.Gate)
         {
-            if (offerIndex < 0 || offerIndex >= state.Offers.Count)
+            CadiroOffer? offer = offerIndex >= 0 && offerIndex < state.Offers.Count && state.Offers[offerIndex].Index == offerIndex
+                ? state.Offers[offerIndex]
+                : state.Offers.FirstOrDefault(o => o.Index == offerIndex);
+            if (offer is null)
                 return new(CadiroPurchaseStatus.InvalidOffer);
 
-            var offer = state.Offers[offerIndex];
             if (offer.Purchased)
                 return new(CadiroPurchaseStatus.AlreadyPurchased, Offer: offer);
 
@@ -774,6 +776,7 @@ public sealed class CadiroFatedEngine : IDisposable
 
         for (int slot = 0; slot < targetCount; slot++)
         {
+            int offerIndex = result.Count;
             CadiroOffer? offer = null;
             for (int attempt = 0; attempt < 24 && offer is null; attempt++)
             {
@@ -781,9 +784,9 @@ public sealed class CadiroFatedEngine : IDisposable
                 if (category is null) break;
                 offer = category.Value switch
                 {
-                    CadiroOfferCategory.FatedUnique => RollFatedOffer(cfg, slot, areaLevel, uniqueCatalog, rng, usedKeys),
-                    CadiroOfferCategory.RegularUnique => RollRegularUniqueOffer(cfg, slot, areaLevel, uniqueCatalog, rng, usedKeys),
-                    CadiroOfferCategory.Currency => RollCurrencyOffer(cfg, slot, areaLevel, itemCatalog, rng, usedKeys),
+                    CadiroOfferCategory.FatedUnique => RollFatedOffer(cfg, offerIndex, areaLevel, uniqueCatalog, rng, usedKeys),
+                    CadiroOfferCategory.RegularUnique => RollRegularUniqueOffer(cfg, offerIndex, areaLevel, uniqueCatalog, rng, usedKeys),
+                    CadiroOfferCategory.Currency => RollCurrencyOffer(cfg, offerIndex, areaLevel, itemCatalog, rng, usedKeys),
                     _ => null,
                 };
             }
@@ -848,9 +851,11 @@ public sealed class CadiroFatedEngine : IDisposable
         }
         if (chosen is null) return null;
 
-        var item = uniqueCatalog.Create(chosen.Definition, rng);
+        byte ilvl = Math.Max((byte)1, areaLevel);
+        var liveDef = CadiroFatedCatalogBridge.ResolveLiveDefinition(uniqueCatalog, chosen.Name, chosen.BaseTypeId, chosen.Definition);
+        var item = uniqueCatalog.Create(liveDef with { ItemLevel = ilvl }, rng);
         if (item is null) return null;
-        item = item with { ItemLevel = Math.Max((byte)1, areaLevel), Identified = true };
+        item = item with { ItemLevel = ilvl, Identified = true };
         int basePrice = _catalog.EffectiveFatedBasePrice(cfg, chosen);
         long goldPrice = cfg.ApplyPriceMultiplier(basePrice);
         return new CadiroOffer(index, CadiroOfferCategory.FatedUnique, "fated:" + chosen.Id, chosen.Name, "Fated", goldPrice, item);
@@ -905,9 +910,11 @@ public sealed class CadiroFatedEngine : IDisposable
         }
         if (chosen is null) return null;
 
-        var item = uniqueCatalog.Create(chosen.Definition, rng);
+        byte ilvl = Math.Max((byte)1, areaLevel);
+        var liveDef = CadiroFatedCatalogBridge.ResolveLiveDefinition(uniqueCatalog, chosen.Name, chosen.BaseTypeId, chosen.Definition);
+        var item = uniqueCatalog.Create(liveDef with { ItemLevel = ilvl }, rng);
         if (item is null) return null;
-        item = item with { ItemLevel = Math.Max((byte)1, areaLevel), Identified = true };
+        item = item with { ItemLevel = ilvl, Identified = true };
         int basePrice = cfg.GetTierGoldPrice(selectedTier);
         long goldPrice = cfg.ApplyPriceMultiplier(basePrice);
         return new CadiroOffer(index, CadiroOfferCategory.RegularUnique, "unique:" + chosen.Key, chosen.Name, selectedTier, goldPrice, item);
@@ -1040,8 +1047,10 @@ public sealed class CadiroFatedEngine : IDisposable
             return;
         }
 
+        byte level = (byte)Math.Clamp(Game.MapRunOf(player)?.Area.Level ?? ServerLevels.AreaLevel(player.Layout.Id), 68, 100);
         var uniques = Game.UniquesFor(player);
-        var item = uniques.Create(chosen.Definition, Random.Shared);
+        var liveDef = CadiroFatedCatalogBridge.ResolveLiveDefinition(uniques, chosen.Name, chosen.BaseTypeId, chosen.Definition);
+        var item = uniques.Create(liveDef with { ItemLevel = level }, Random.Shared);
         if (item is null)
         {
             await TellAsync(player, InGameText.L(ru,
@@ -1051,7 +1060,6 @@ public sealed class CadiroFatedEngine : IDisposable
             return;
         }
 
-        byte level = (byte)Math.Clamp(Game.MapRunOf(player)?.Area.Level ?? ServerLevels.AreaLevel(player.Layout.Id), 68, 100);
         item = item with { ItemLevel = level, Identified = true };
 
         var here = Program.PlayerOf(player).Position;

@@ -1,6 +1,7 @@
 // ===== SKIP CAMPAIGN TAB =====
 let skipCampaignLoaded = false;
 let skipCampaignCfg = null;
+let skipCampaignSaved = null;
 let skipCampaignMeta = null;
 let skipCampaignSearchTimer = null;
 
@@ -210,7 +211,10 @@ async function loadSkipCampaign() {
     renderSkipCampaignForm();
     renderSkipCampaignMeta();
     renderSkipCampaignRewards();
-    studioNav.baseline('skipcampaign');
+    skipCampaignSaved = structuredClone(readSkipCampaignPayload());
+    if (typeof studioNav?.patchBaseline === 'function') {
+      studioNav.patchBaseline('campaign', { skipCampaign: skipCampaignSaved });
+    }
   } catch (e) {
     console.error('loadSkipCampaign failed:', e);
   }
@@ -396,16 +400,33 @@ function readSkipCampaignPayload() {
   };
 }
 
-async function saveSkipCampaignConfig() {
-  if (!validNumbers($('panelSkipCampaign').querySelectorAll('input[type="number"]:not(#scRewardAmount)'))) return;
+function isSkipCampaignDirty() {
+  return skipCampaignLoaded && skipCampaignSaved
+    && JSON.stringify(readSkipCampaignPayload()) !== JSON.stringify(skipCampaignSaved);
+}
+
+function discardSkipCampaign() {
+  if (!skipCampaignSaved) return;
+  skipCampaignCfg = structuredClone(skipCampaignSaved);
+  renderSkipCampaignForm();
+  renderSkipCampaignRewards();
+  if (typeof studioNav?.patchBaseline === 'function') {
+    studioNav.patchBaseline('campaign', { skipCampaign: skipCampaignSaved });
+  }
+}
+
+async function saveSkipCampaignConfig(opts = null) {
+  if (!validNumbers($('panelSkipCampaign').querySelectorAll('input[type="number"]:not(#scRewardAmount)'))) return false;
   const payload = readSkipCampaignPayload();
   try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
     const res = await apiRequest('/api/skipcampaign/save', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify(payload)
     });
-    if (!res.ok) return;
+    if (!res.ok) return false;
     const data = res.data;
     skipCampaignCfg = data.config || payload;
     if (!Array.isArray(skipCampaignCfg.extraRewards)) skipCampaignCfg.extraRewards = [];
@@ -413,10 +434,15 @@ async function saveSkipCampaignConfig() {
     renderSkipCampaignForm();
     renderSkipCampaignMeta();
     renderSkipCampaignRewards();
-    studioNav.baseline('skipcampaign');
-    toast(scT().toastSaved);
+    skipCampaignSaved = structuredClone(readSkipCampaignPayload());
+    if (typeof studioNav?.patchBaseline === 'function') {
+      studioNav.patchBaseline('campaign', { skipCampaign: skipCampaignSaved });
+    }
+    if (!opts?.silentToast) toast(scT().toastSaved);
+    return true;
   } catch (e) {
     toast(scT().toastErr);
+    return false;
   }
 }
 
@@ -432,7 +458,10 @@ async function resetSkipCampaignConfig() {
     renderSkipCampaignForm();
     renderSkipCampaignMeta();
     renderSkipCampaignRewards();
-    studioNav.baseline('skipcampaign');
+    skipCampaignSaved = structuredClone(readSkipCampaignPayload());
+    if (typeof studioNav?.patchBaseline === 'function') {
+      studioNav.patchBaseline('campaign', { skipCampaign: skipCampaignSaved });
+    }
     toast(scT().toastReset);
   } catch (e) {
     toast(scT().toastErr);
@@ -441,11 +470,7 @@ async function resetSkipCampaignConfig() {
 
 function wireSkipCampaignEvents() {
   const btnSave = $('btnScSave');
-  if (btnSave) btnSave.onclick = saveSkipCampaignConfig;
-  studioNav.register('skipcampaign', {
-    save: saveSkipCampaignConfig,
-    discard: loadSkipCampaign
-  });
+  if (btnSave) btnSave.onclick = () => saveSkipCampaignConfig();
 
   const btnReset = $('btnScReset');
   if (btnReset) btnReset.onclick = resetSkipCampaignConfig;

@@ -7,7 +7,18 @@ const TREE_I18N = {
     enabled: 'Включено', enabler: 'Переключатель', lockout: 'Блокировка', protected: 'Защита от множителя',
     rewardFields: ['Мин. аффиксов', 'Макс. тир', 'Доп. Divine', 'Редкий → уник, %', 'Foulborn, %'],
     breachNote: 'Сервер применяет изменения сразу; клиент игры всегда показывает ванильные тексты узлов (актуальные значения видны в патчноуте и гостевом портале). Раздел «Награды» действует при выпадении предметов у дерева в Монастыре.',
-    powerNote: 'Множитель «Сила узлов (×N)» применяется ко всем узлам, кроме отредактированных вручную, переключателей и блокировок.',
+    powerNote: 'Множитель «Сила узлов (×N)» применяется только к неизменённым узлам — ручные правки узлов имеют приоритет (переключатели и блокировки не масштабируются).',
+    ignoredCoreBadge: 'Ядро LocalExile пока игнорирует этот стат',
+    displayOnlyBadge: 'Только текст (не влияет на механику)',
+    displayManaHint: 'display_mana_cost_reduction_% не снижает стоимость маны — используйте base_mana_cost_-%.',
+    displayGrantedSkillHint: 'local_display_* — только описание: правка не меняет уровень даруемого умения (GrantedEffectsPerLevel).',
+    displayGenericHint: 'Стат display_* / local_display_* служит только текстом и не читается ядром LocalExile.',
+    capSocketsBranch: (sum, over) => over > 0 ? `Потолок ядра: Lucky Sockets ≤ 80 · сумма ветки ${sum} (обрезается ${over})` : `Потолок ядра: Lucky Sockets ≤ 80 на ветку (сумма: ${sum})`,
+    capIlvl: 'Потолок ядра: ilvl ≤ 86',
+    capDivine: 'Потолок ядра: Extra Divine ≤ 10',
+    capLucky: 'Потолок ядра: Lucky Rolls ≤ 5',
+    capMutCur: 'Потолок ядра: мутация валюты ≤ 65%',
+    capMutUniq: 'Потолок ядра: Foulborn-мутация ≤ 95%',
     limits: 'Пределы ядра', chances: 'мутация / валюта', sockets: 'гнёзда',
     rewardNote: '0 отключает лимит. Аффиксы ограничены базой предмета. Foulborn −1 оставляет исходный шанс, 0 отключает мутации. Количество и веса выпадения самих Wombgifts настраиваются в «Лиговые механики» → Breach.',
     semantic: 'Цвета категорий', socket: 'Гнездо', gate: 'Врата', womb: 'Корень',
@@ -23,6 +34,7 @@ const TREE_I18N = {
     changes: 'Изменения', empty: 'В этом дереве пока нет изменений.', modified: 'Изменено', zero: 'Обнулено',
     inspect: 'Сведения об узле', select: 'Выберите узел на дереве или найдите его через поиск.',
     controls: 'Колесо мыши меняет масштаб. Перетащите полотно, чтобы переместиться.',
+    wheelHint: 'Клик по графу или Ctrl+колесо — масштаб',
     before: 'Было', after: 'Стало', none: 'Нет характеристик', loading: 'Загрузка дерева…',
     failed: 'Не удалось загрузить дерево.', retry: 'Повторить', effect: 'Эффект',
     note: 'Клиент игры показывает исходные описания. Сервер применяет изменения сразу, для Атласа — на новых картах.',
@@ -34,7 +46,18 @@ const TREE_I18N = {
     enabled: 'Enabled', enabler: 'Enabler', lockout: 'Lockout', protected: 'Protected from scaling',
     rewardFields: ['Min affixes', 'Max tier', 'Extra Divine rolls', 'Rare → unique, %', 'Foulborn, %'],
     breachNote: 'Changes apply immediately on the server; the game client always shows vanilla node tooltips (live values appear in Patch Notes and the Guest Portal). Rewards tuning applies when items drop at the tree in the Monastery.',
-    powerNote: 'Node power (×N) scales every node except manually edited nodes, boolean enablers and lockouts.',
+    powerNote: 'Node power (×N) applies only to unmodified nodes — manual node overrides take priority (boolean enablers and lockouts are never scaled).',
+    ignoredCoreBadge: 'LocalExile core currently ignores this stat',
+    displayOnlyBadge: 'Display-only (does not affect mechanics)',
+    displayManaHint: 'display_mana_cost_reduction_% does not reduce mana cost — use base_mana_cost_-% instead.',
+    displayGrantedSkillHint: 'local_display_* is display-only: editing it does not change the granted skill level (GrantedEffectsPerLevel).',
+    displayGenericHint: 'This display_* / local_display_* stat is tooltip-only and not read by LocalExile core.',
+    capSocketsBranch: (sum, over) => over > 0 ? `Core cap: Lucky Sockets ≤ 80 · branch sum ${sum} (${over} clamped)` : `Core cap: Lucky Sockets ≤ 80 per branch (sum: ${sum})`,
+    capIlvl: 'Core cap: ilvl ≤ 86',
+    capDivine: 'Core cap: Extra Divine ≤ 10',
+    capLucky: 'Core cap: Lucky Rolls ≤ 5',
+    capMutCur: 'Core cap: mutated currency ≤ 65%',
+    capMutUniq: 'Core cap: Foulborn mutation ≤ 95%',
     limits: 'Server limits', chances: 'mutation / currency', sockets: 'sockets',
     rewardNote: '0 disables the limit. Affixes depend on the base. Foulborn −1 keeps the original chance, 0 disables mutations. Wombgift drop quantity and type weights are configured in League Mechanics → Breach.',
     semantic: 'Semantic Colors', socket: 'Jewel Socket', gate: 'Gateway', womb: 'Root',
@@ -50,12 +73,49 @@ const TREE_I18N = {
     changes: 'Changes', empty: 'No changes in this tree yet.', modified: 'Modified', zero: 'Zeroed',
     inspect: 'Node inspector', select: 'Select a node on the tree or find it using search.',
     controls: 'Scroll to zoom. Drag the canvas to pan.',
+    wheelHint: 'Click graph or Ctrl+scroll to zoom',
     before: 'Before', after: 'After', none: 'No stats', loading: 'Loading tree…',
     failed: 'Could not load the tree.', retry: 'Retry', effect: 'Effect',
     note: 'The game client shows original descriptions. The server applies changes immediately, or on new maps for the Atlas.',
     mastery: 'Changes to a mastery effect apply to every group where it is selected.'
   }
 };
+
+const BREACH_IGNORED_CORE_STATS = new Set([
+  'brequel_currency_fruit_can_create_graft_currency',
+  'brequel_currency_fruit_graft_currency_chance_+%',
+  'brequel_equipment_fruit_weapon_chance_+%',
+  'brequel_equipment_fruit_1h_weapon_chance_+%',
+  'brequel_equipment_fruit_2h_weapon_chance_+%',
+  'brequel_equipment_fruit_ranged_weapon_chance_+%',
+  'brequel_equipment_fruit_quiver_chance_+%'
+]);
+
+const CORE_USED_DISPLAY_TREE_STATS = new Set([
+  'display_additive_damage_modifiers_in_large_radius_of_non_unique_jewels_instead_apply_to_fire_damage',
+  'display_can_take_character_start_point',
+  'display_notable_atlas_passives_grant_nothing',
+  'display_passives_in_large_radius_of_non_unique_jewels_grant_additional_strength',
+  'display_small_atlas_passives_grant_nothing',
+  'local_display_enemies_killed_nearby_count_as_being_killed_by_you',
+  'local_display_gain_power_charge_on_spending_mana',
+  'local_display_inflict_barnacles_on_nearby_enemies_every_second',
+  'local_display_nearby_enemies_are_blinded',
+  'local_display_nearby_enemies_are_chilled',
+  'local_display_nearby_enemies_have_fire_exposure',
+  'local_display_nearby_enemies_have_malediction',
+  'local_display_nearby_enemy_life_reserved_by_stat_%',
+  'local_display_nearby_enemy_no_chaos_damage_resistance',
+  'local_display_trigger_brine_rot_aura_on_gain_skill',
+  'local_display_trigger_level_X_assassins_mark_when_you_critically_hit_rare_or_unique_enemy_with_attacks',
+  'local_display_trigger_level_x_summon_spectral_tiger_on_crit'
+]);
+
+function isTreeDisplayOnlyStat(statId) {
+  return typeof statId === 'string'
+    && (statId.startsWith('display_') || statId.startsWith('local_display_'))
+    && !CORE_USED_DISPLAY_TREE_STATS.has(statId);
+}
 
 const mountTrees = (() => {
   const graphs = new Map();
@@ -402,7 +462,7 @@ const mountTrees = (() => {
     return entry.promise;
   }
 
-  function viewport(canvas, signal, onSelect, tooltip, lang, semantic) {
+  function viewport(canvas, signal, onSelect, tooltip, lang, semantic, embedded = false, wheelHint = null) {
     const ctx = canvas.getContext('2d');
     const css = getComputedStyle(document.documentElement);
     const color = key => css.getPropertyValue('--' + key).trim();
@@ -418,11 +478,25 @@ const mountTrees = (() => {
     let allocated = new Set(), activePath = new Path2D(), mutedPath = new Path2D();
     let width, height, ratio, graph, camera, flight, frame, drag, hovered, hoveredPt, selected, fitted = true;
     let changed = new Map(), matches = null;
+    let wheelActive = !embedded;
+    function setWheelActive(active) {
+      if (!embedded) return;
+      wheelActive = !!active;
+      canvas.classList.toggle('is-wheel-active', wheelActive);
+      if (wheelHint) wheelHint.classList.toggle('is-active', wheelActive);
+    }
+    if (embedded) {
+      canvas.addEventListener('focus', () => setWheelActive(true), { signal });
+      canvas.addEventListener('blur', () => setWheelActive(false), { signal });
+      document.addEventListener('pointerdown', e => {
+        if (!canvas.parentElement?.contains(e.target)) setWheelActive(false);
+      }, { signal });
+    }
     const dockHeight = () => Math.max(...[...canvas.parentElement.querySelectorAll('.tree-key,.tree-zoom')].map(el => el.offsetHeight)) + 16;
     const fit = box => {
       // Leave the entire bottom row clear even when the legend wraps.
       const dock = dockHeight();
-      const top = graph?.breach ? 24 : 56;
+      const top = graph?.breach ? (embedded ? 34 : 24) : 56;
       const z = Math.min(.65, Math.max(1, width - 36) / box.w, Math.max(1, height - top - dock) / box.h);
       return { x: box.x, y: box.y + (dock - top) / (2*z), z };
     };
@@ -960,12 +1034,17 @@ const mountTrees = (() => {
       invalidate();
     }
     canvas.onwheel = e => {
+      if (embedded && !wheelActive && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const pt = canvasPoint(e);
       zoom(Math.exp(-e.deltaY * .0016), pt.x, pt.y);
     };
     canvas.onpointerdown = e => {
       if (!graph || e.button !== 0) return;
+      if (embedded) {
+        setWheelActive(true);
+        try { canvas.focus({ preventScroll: true }); } catch {}
+      }
       flight = null;
       try { canvas.setPointerCapture(e.pointerId); } catch {}
       drag = { x: e.clientX, y: e.clientY, start: { ...camera } };
@@ -1035,24 +1114,32 @@ const mountTrees = (() => {
         const r = canvas.getBoundingClientRect();
         return { x: r.left + width/2 + (n.x - camera.x) * camera.z, y: r.top + height/2 + (n.y - camera.y) * camera.z };
       },
+      isWheelActive: () => wheelActive,
       zoom
     };
   }
 
-  return function mount(host, { lang, tree, target, request, signal, storage, admin }) {
+  return function mount(host, { lang, tree, target, request, signal, storage, admin, embedded = false, onConfig }) {
     const t = TREE_I18N[lang];
     const semanticKey = admin ? 'bs_admin_trees_semantic' : 'bs_portal_trees_semantic';
     let semantic = window.bsStorage.get(semanticKey) !== '0';
-    tree = bsStorage.resolveSubtab(storage, 'trees', tree, ['character', 'atlas', 'breach']);
+    tree = embedded ? 'breach' : bsStorage.resolveSubtab(storage, 'trees', tree, ['character', 'atlas', 'breach']);
     let graph, config, vanilla, formatted, overlay, selected, selectedHash, sequence = 0, results = [], cursor = -1;
     const changed = new Map(), index = new Map();
-    host.innerHTML = `<div class="tree-view">
-      <div class="tree-tools">
-        <div class="tree-switch">
+    const switchHtml = embedded ? '' : `<div class="tree-switch">
           <button class="btn" data-tree="character">${t.character}</button>
           <button class="btn" data-tree="atlas">${t.atlas}</button>
           <button class="btn" data-tree="breach" data-sub="breach">${t.breach}</button>
-        </div>
+        </div>`;
+    const breachDetailsHtml = embedded ? '' : '<details class="tree-breach" hidden></details>';
+    const buildHtml = embedded ? '' : `<div class="tree-build">
+            <select aria-label="${t.overlay}"><option value="">${t.overlay} · ${t.off}</option></select>
+            <button class="btn btn-sm" aria-pressed="false" title="${t.overlap}" hidden></button>
+          </div>`;
+    const wheelHintHtml = embedded ? `<div class="tree-wheel-hint">${t.wheelHint}</div>` : '';
+    host.innerHTML = `<div class="tree-view${embedded ? ' is-embedded' : ''}">
+      <div class="tree-tools">
+        ${switchHtml}
         <div class="tree-find">
           <input type="search" placeholder="${t.search}" aria-label="${t.search}">
           <output></output>
@@ -1063,16 +1150,14 @@ const mountTrees = (() => {
         <button class="btn tree-semantic" aria-pressed="${semantic}">${t.semantic}</button>
         <button class="btn tree-only" aria-pressed="false">${t.only}</button>
       </div>
-      <details class="tree-breach" hidden></details>
+      ${breachDetailsHtml}
       <div class="tree-body">
         <div class="tree-map">
-          <canvas aria-label="${t[tree]}"></canvas>
+          <canvas aria-label="${t[tree]}"${embedded ? ' tabindex="0"' : ''}></canvas>
+          ${wheelHintHtml}
           <div class="tree-message" role="status"></div>
           <div class="tree-tip" hidden></div>
-          <div class="tree-build">
-            <select aria-label="${t.overlay}"><option value="">${t.overlay} · ${t.off}</option></select>
-            <button class="btn btn-sm" aria-pressed="false" title="${t.overlap}" hidden></button>
-          </div>
+          ${buildHtml}
           <div class="tree-zoom">
             <button class="btn" title="${t.zoomOut}">−</button>
             <button class="btn">${t.fit}</button>
@@ -1094,12 +1179,12 @@ const mountTrees = (() => {
     const input = find('.tree-find input'), branch = find('select'), only = find('.tree-only');
     const [prev, next] = host.querySelectorAll('.tree-find button');
     const [minus, fit, plus] = host.querySelectorAll('.tree-zoom button');
-    const view = viewport(canvas, signal, select, tooltip, lang, semantic);
+    const view = viewport(canvas, signal, select, tooltip, lang, semantic, embedded, find('.tree-wheel-hint'));
     const colors = find('.tree-semantic');
     colors.onclick = () => {
       semantic = !semantic;
       colors.setAttribute('aria-pressed', String(semantic));
-      window.bsStorage.set(semanticKey, semantic ? '1' : '0');
+      if (!embedded) window.bsStorage.set(semanticKey, semantic ? '1' : '0');
       view.colors(semantic);
     };
     const kind = n => graph.labels[n.kind][lang];
@@ -1126,17 +1211,20 @@ const mountTrees = (() => {
         const hash = tree === 'character' ? overlay.masteryByNode[nodeId] : null;
         if (n && (edit(n) || hash != null && config.masteryEffects[hash])) overlap.add(n);
       }
-      badge.hidden = !overlay;
-      badge.textContent = t.modified + ' ' + overlap.size + ' / ' + ids.size;
-      badge.setAttribute('aria-pressed', String(overlapOnly));
+      if (badge) {
+        badge.hidden = !overlay;
+        badge.textContent = t.modified + ' ' + overlap.size + ' / ' + ids.size;
+        badge.setAttribute('aria-pressed', String(overlapOnly));
+      }
     }
-    badge.onclick = () => {
+    if (badge) badge.onclick = () => {
       if (!graph) return;
       overlapOnly = !overlapOnly;
       update();
       if (overlapOnly && results.length) step(1);
     };
     async function characters() {
+      if (!roster) return;
       const res = await request('/api/trees/characters', { signal, cache: 'no-store' });
       if (!res.ok || signal.aborted) return;
       for (const r of res.data.characters) {
@@ -1144,19 +1232,21 @@ const mountTrees = (() => {
         roster.append(new Option(r.name + ' · ' + r.level + ' ' + (r.ascendancyName || r.className) + ' · ' + r.league, String(query)));
       }
     }
-    roster.onchange = async () => {
-      const token = ++buildRequest;
-      overlapOnly = false;
-      overlay = null;
-      if (graph) update();
-      if (!roster.value) return;
-      const res = await request('/api/trees/character-overlay?' + roster.value, { signal, cache: 'no-store' });
-      if (signal.aborted || token !== buildRequest) return;
-      if (!res.ok) { roster.value = ''; return; }
-      overlay = res.data;
-      if (graph) update();
-    };
-    characters();
+    if (roster) {
+      roster.onchange = async () => {
+        const token = ++buildRequest;
+        overlapOnly = false;
+        overlay = null;
+        if (graph) update();
+        if (!roster.value) return;
+        const res = await request('/api/trees/character-overlay?' + roster.value, { signal, cache: 'no-store' });
+        if (signal.aborted || token !== buildRequest) return;
+        if (!res.ok) { roster.value = ''; return; }
+        overlay = res.data;
+        if (graph) update();
+      };
+      characters();
+    }
     const status = n => changed.has(n) ? changed.get(n) ? t.zero : t.modified : '';
     const state = n => `${kind(n)} · #${n.graphId}${n.branch ? ' · ' + escape(n.branch) : ''}`;
     let onlyChanged = false;
@@ -1215,24 +1305,96 @@ const mountTrees = (() => {
       }).join('') || t.none;
       host.innerHTML = `<div><b>${t.before}</b>${show(before, after)}</div><span>→</span><div><b>${t.after}</b>${show(after, before)}</div>`;
     }
+    function branchStatSum(branchIndex, statId, excludeNodeId = null) {
+      if (!graph || branchIndex == null) return 0;
+      let sum = 0;
+      for (const n of graph.nodes) {
+        if (n.breachBranch !== branchIndex || n.graphId === excludeNodeId) continue;
+        for (const s of stats(n)) {
+          if (s.statId === statId && Number.isFinite(s.value)) sum += s.value;
+        }
+      }
+      return sum;
+    }
     function inspectItem(host, item) {
       const diff = document.createElement('div');
       diff.className = 'tree-diff';
       host.append(diff);
       const before = original(item);
+      const currentStats = stats(item);
       const preview = values => compare(diff, before, values);
-      preview(stats(item));
+      preview(currentStats);
       if (tree === 'breach') {
-        const protectedStats = [...before, ...stats(item)].filter(s => s.isBooleanEnabler || s.isLockoutStat);
+        const allStats = [...before, ...currentStats];
+        const uniqueIds = [...new Set(allStats.map(s => s.statId))];
+        const ignoredIds = uniqueIds.filter(sid => BREACH_IGNORED_CORE_STATS.has(sid));
+        if (ignoredIds.length) {
+          const warn = document.createElement('div');
+          warn.className = 'tree-core-warn';
+          warn.textContent = t.ignoredCoreBadge + ' · ' + ignoredIds.join(', ');
+          host.append(warn);
+        }
+        const capBadges = [];
+        for (const sid of uniqueIds) {
+          if (sid === 'brequel_equipment_fruit_weapon_and_armour_X_lucky_socket_number_and_links_rolls'
+              || sid === 'brequel_unique_fruit_weapon_and_armour_X_lucky_socket_number_and_links_rolls') {
+            const sum = branchStatSum(item.breachBranch, sid);
+            const over = Math.max(0, sum - 80);
+            capBadges.push({ text: t.capSocketsBranch(sum, over), warn: over > 0 });
+          } else if (sid === 'brequel_equipment_fruit_additional_item_level_%') {
+            capBadges.push({ text: t.capIlvl, warn: false });
+          } else if (sid === 'brequel_equipment_fruit_X_divine_rolls') {
+            const sum = branchStatSum(item.breachBranch, sid);
+            capBadges.push({ text: t.capDivine, warn: sum > 10 });
+          } else if (sid === 'brequel_unique_fruit_X_lucky_rolls' || sid === 'brequel_currency_fruit_X_lucky_rolls') {
+            const sum = branchStatSum(item.breachBranch, sid);
+            capBadges.push({ text: t.capLucky, warn: sum > 5 });
+          } else if (sid === 'brequel_currency_fruit_mutated_currency_chance_+%') {
+            const sum = branchStatSum(item.breachBranch, sid);
+            capBadges.push({ text: t.capMutCur, warn: sum > 713 });
+          } else if (sid === 'brequel_unique_fruit_mutation_chance_+%') {
+            const sum = branchStatSum(item.breachBranch, sid);
+            capBadges.push({ text: t.capMutUniq, warn: sum > 375 });
+          }
+        }
+        if (capBadges.length) {
+          const strip = document.createElement('div');
+          strip.className = 'tree-cap-badges';
+          for (const b of capBadges) {
+            const chip = document.createElement('span');
+            chip.className = 'tree-cap-badge' + (b.warn ? ' is-warn' : '');
+            chip.textContent = b.text;
+            strip.append(chip);
+          }
+          host.append(strip);
+        }
+        const protectedStats = allStats.filter(s => s.isBooleanEnabler || s.isLockoutStat);
         for (const s of new Map(protectedStats.map(s => [s.statId, s])).values()) {
           const note = document.createElement('p');
           note.className = 'tree-meta';
           note.textContent = t.protected + ' · ' + (s.isBooleanEnabler ? t.enabler : t.lockout) + ' · ' + s.text;
           host.append(note);
         }
+      } else {
+        const allStats = [...before, ...currentStats];
+        const uniqueIds = [...new Set(allStats.map(s => s.statId))];
+        const displayOnlyIds = uniqueIds.filter(isTreeDisplayOnlyStat);
+        if (displayOnlyIds.length) {
+          const parts = [];
+          if (displayOnlyIds.includes('display_mana_cost_reduction_%')) parts.push(t.displayManaHint);
+          if (displayOnlyIds.some(sid => sid.startsWith('local_display_'))) parts.push(t.displayGrantedSkillHint);
+          if (!parts.length) parts.push(t.displayGenericHint);
+          const warn = document.createElement('div');
+          warn.className = 'tree-core-warn';
+          warn.textContent = `${t.displayOnlyBadge}: ${parts.join(' ')} (${displayOnlyIds.join(', ')})`;
+          host.append(warn);
+        }
       }
-      admin?.editor(host, { tree, item, before: tree === 'breach' && !edit(item) ? stats(item) : before,
-        edit: edit(item), preview, refresh, signal, enablers: breachData.enablers });
+      admin?.editor(host, {
+        tree, item, before: tree === 'breach' && !edit(item) ? currentStats : before,
+        edit: edit(item), preview, refresh, signal, enablers: breachData.enablers,
+        branchStatOthers: tree === 'breach' ? (sid => branchStatSum(item.breachBranch, sid, item.graphId)) : null
+      });
     }
     function inspect() {
       const n = selected;
@@ -1297,6 +1459,7 @@ const mountTrees = (() => {
     const panel = find('.tree-breach');
     let breachData;
     function renderBreach() {
+      if (!panel) return;
       const { branchPointCaps: caps, globalNodePowerMultiplier: power, rewardTuning: rewards } = config.breach;
       const { breachBranches, serverClamps: limits } = breachData;
       const fields = ['rareMinAffixes', 'rareMaxAffixTier', 'extraDivineRerolls', 'rareToUniqueUpgradeChancePct', 'foulbornChanceOverridePct'];
@@ -1321,7 +1484,7 @@ const mountTrees = (() => {
 
     function update() {
       highlight();
-      if (tree === 'breach' && panel.hidden) renderBreach();
+      if (tree === 'breach' && panel && panel.hidden) renderBreach();
       download.hidden = !admin && !breachData.activeEdits &&
         ![config.characterNodes, config.masteryEffects, config.atlasNodes].some(v => Object.keys(v).length);
       changed.clear();
@@ -1371,8 +1534,9 @@ const mountTrees = (() => {
       if (signal.aborted || token !== sequence) return;
       if (!res.ok || !res.data?.ok) return failure();
       ({ config, vanilla, formatted, breach: breachData } = res.data);
+      onConfig?.(config, breachData);
       if (!graph) return load(current);
-      if (current === 'breach') renderBreach();
+      if (current === 'breach' && panel) renderBreach();
       const scroll = side.scrollTop;
       selectedHash = hash;
       update();
@@ -1385,9 +1549,11 @@ const mountTrees = (() => {
     }
     async function load(key, jump) {
       const token = ++sequence;
-      tree = key;
+      tree = embedded ? 'breach' : key;
+      key = tree;
       graph = selected = selectedHash = null;
-      download.hidden = badge.hidden = true;
+      download.hidden = true;
+      if (badge) badge.hidden = true;
       view.show(null);
       list.replaceChildren();
       inspector.replaceChildren();
@@ -1395,9 +1561,13 @@ const mountTrees = (() => {
       message.textContent = t.loading;
       message.hidden = false;
       canvas.setAttribute('aria-label', t[key]);
-      panel.hidden = true;
-      panel.open = false;
-      find('.tree-build').hidden = find('.key-build').hidden = key === 'breach';
+      if (panel) {
+        panel.hidden = true;
+        panel.open = false;
+      }
+      const buildBox = find('.tree-build');
+      if (buildBox) buildBox.hidden = key === 'breach';
+      find('.key-build').hidden = key === 'breach';
       if (key === 'breach') overlapOnly = false;
       find('.key-mastery').hidden = find('.key-jewel').hidden = key !== 'character';
       find('.key-womb').hidden = key !== 'breach';
@@ -1416,6 +1586,7 @@ const mountTrees = (() => {
         if (signal.aborted || token !== sequence) return;
         if (!res.ok || !res.data?.ok) return failure();
         ({ config, vanilla, formatted, breach: breachData } = res.data);
+        onConfig?.(config, breachData);
         graph = g;
         if (key === 'atlas') {
           for (const b of graph.branches) {
@@ -1480,6 +1651,7 @@ const mountTrees = (() => {
     document.addEventListener('keydown', e => {
       if (!graph || signal.aborted || !host.offsetWidth || e.altKey || e.ctrlKey || e.metaKey ||
           e.target.closest('input,textarea,select,[contenteditable]') || document.querySelector('dialog[open]')) return;
+      if (embedded && !host.contains(document.activeElement) && !view.isWheelActive()) return;
       switch (e.code) {
         case 'Slash': input.focus(); input.select(); break;
         case 'KeyF': view.focus(); break;
@@ -1490,6 +1662,9 @@ const mountTrees = (() => {
       }
       e.preventDefault();
     }, { signal });
-    return load(tree, target);
+    const pending = load(tree, target);
+    pending.refresh = () => refresh(selectedHash);
+    pending.getState = () => ({ tree, graph, config, selected, selectedHash });
+    return pending;
   };
 })();

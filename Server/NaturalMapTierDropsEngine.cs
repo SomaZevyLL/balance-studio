@@ -123,6 +123,7 @@ public sealed class NaturalMapTierDropsEngine : IDisposable
         {
             var d = drops[i];
             if (!string.Equals(d.Type.Class, "MapKey", StringComparison.Ordinal)) continue;
+            if (d.Item.Rarity == ItemRarity.Unique) continue;
             if (atlas.IsSpecialKey(d.Type.Hash)) continue;
             if (atlas.TierOf(d.Type.Hash) is not int droppedTier || droppedTier != mapTier) continue;
 

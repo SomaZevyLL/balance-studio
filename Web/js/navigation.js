@@ -15,7 +15,8 @@ const studioNav = (() => {
     loot: () => collectLootConfig(),
     exciting: () => collectExcitingConfig(),
     difficulty: () => difficultyPayload('difficulty'),
-    campaign: () => difficultyPayload('campaign'),
+    qol: () => collectQolConfig(),
+    campaign: () => collectCampaignHubConfig(),
     fastcampaign: () => readFastCampaign(),
     skipcampaign: () => readSkipCampaignPayload(),
     access: () => ({ ...accessDraft, portalPort: $('aPortalPort').value })
@@ -33,8 +34,13 @@ const studioNav = (() => {
   const views = () => [...document.querySelectorAll('.view-btn')];
   const currentView = () => document.querySelector('main > section:not(.hidden) .view-btn.active')?.dataset.open || active()?.dataset.tab;
 
+  function canBaseline(tab) {
+    return typeof readers[tab] === 'function';
+  }
+
   function baseline(tab, read) {
     if (read) readers[tab] = read;
+    if (typeof readers[tab] !== 'function') return;
     saved.set(tab, JSON.stringify(readers[tab]()));
     refresh(tab);
   }
@@ -105,7 +111,24 @@ const studioNav = (() => {
     return c;
   }
 
-  function dirtyCount(tab) {
+  function extraLinkedDomains(tab) {
+    if (typeof bsSync === 'undefined') return [];
+    const fn = handlers.get(tab)?.linkedDomains;
+    if (typeof fn !== 'function') return [];
+    const list = fn() || [];
+    return [...new Set(list)].filter(d => d && d !== tab && bsSync.has(d));
+  }
+
+  function linkedSaveDomains(tab) {
+    if (typeof bsSync === 'undefined') return [];
+    const fn = handlers.get(tab)?.linkedDomains;
+    if (typeof fn !== 'function') return [];
+    const list = [...new Set(fn() || [])].filter(d => d && bsSync.has(d));
+    if (list.length && !list.includes(tab) && bsSync.has(tab)) list.unshift(tab);
+    return list;
+  }
+
+  function ownDirtyCount(tab) {
     if (tab === 'challenges') {
       const dfDirty = typeof dropFeedDirty !== 'undefined' && dropFeedDirty;
       const drDirty = typeof deathRecapDirty !== 'undefined' && deathRecapDirty;
@@ -131,6 +154,14 @@ const studioNav = (() => {
     if (tab === 'loot') count += lootItemDrafts.size + lootUniqueDrafts.size + bossEditor.dirty;
     if (tab === 'gamba') count += Object.values(gambaRowDrafts).reduce((n, m) => n + m.size, 0);
     if (tab === 'idols') count += idolModDrafts.size;
+    return count;
+  }
+
+  function dirtyCount(tab) {
+    let count = ownDirtyCount(tab);
+    for (const domain of extraLinkedDomains(tab)) {
+      count += bsSync.dirtyCount(domain);
+    }
     return count;
   }
 
@@ -175,7 +206,10 @@ const studioNav = (() => {
     setBarBusy(true);
     try {
       const reg = handlers.get(view);
-      if (typeof reg?.discard === 'function') {
+      const linked = linkedSaveDomains(view);
+      if (linked.length) {
+        await bsSync.discardMany(linked);
+      } else if (typeof reg?.discard === 'function') {
         await reg.discard();
       } else if (view === 'gems') { gemEdits.clear(); if (selectedId) await selectGem(selectedId, true); }
       else if (view === 'awakened' && awkData) renderAwakened();
@@ -207,7 +241,10 @@ const studioNav = (() => {
         renderLeaguesAll();
         baseline('leagues');
       }
-      else if (view === 'difficulty' || view === 'campaign') await loadDifficulty(view);
+      else if (view === 'difficulty') await loadDifficulty(view);
+      else if (view === 'qol' && typeof discardQolAll === 'function') await discardQolAll();
+      else if (view === 'campaign' && typeof discardCampaignHub === 'function') await discardCampaignHub();
+      else if (view === 'campaign') await loadDifficulty(view);
       else if (view === 'skipcampaign') await loadSkipCampaign();
       else if (view === 'fastcampaign') await loadFastCampaign(true);
       else if (view === 'challenges') {
@@ -227,7 +264,10 @@ const studioNav = (() => {
     setBarBusy(true);
     try {
       const reg = handlers.get(view);
-      if (typeof reg?.save === 'function') {
+      const linked = linkedSaveDomains(view);
+      if (linked.length) {
+        await bsSync.saveMany(linked);
+      } else if (typeof reg?.save === 'function') {
         await reg.save();
       } else if (view === 'gems') await saveGem(false);
       else if (view === 'awakened') $('btnSaveAwk')?.click();
@@ -239,6 +279,8 @@ const studioNav = (() => {
       else if (view === 'gamba') await saveGamba();
       else if (view === 'leagues') await saveLeagues();
       else if (view === 'difficulty') await saveDifficulty('difficulty');
+      else if (view === 'qol' && typeof saveQolAll === 'function') await saveQolAll();
+      else if (view === 'campaign' && typeof saveCampaignHub === 'function') await saveCampaignHub();
       else if (view === 'campaign') await saveDifficulty('campaign');
       else if (view === 'skipcampaign') await saveSkipCampaignConfig();
       else if (view === 'fastcampaign') $('fcSave')?.click();
@@ -254,7 +296,7 @@ const studioNav = (() => {
     }
   }
 
-  function dirty(tab) {
+  function ownDirty(tab) {
     if (tab === 'challenges') {
       return chDirty || ladderDirty
         || (typeof dropFeedDirty !== 'undefined' && dropFeedDirty)
@@ -266,11 +308,19 @@ const studioNav = (() => {
     return !!suspended.get(tab)?.size || changedHere(tab);
   }
 
+  function dirty(tab) {
+    if (ownDirty(tab)) return true;
+    return extraLinkedDomains(tab).some(d => bsSync.isDirty(d));
+  }
+
   function refresh(tab) {
     const sub = views().find(b => b.dataset.open === tab);
     const page = sub?.closest('section')?.dataset.page || tab;
     const button = tabs().find(b => b.dataset.tab === page);
-    if (!button) return;
+    if (!button) {
+      syncUnsavedBar();
+      return;
+    }
     let changed = dirty(tab);
     if (suspended.has(tab)) {
       const row = $(tab === 'gems' ? 'gemList' : 'uniqueList').querySelector('.gem-item.selected');
@@ -290,6 +340,16 @@ const studioNav = (() => {
     }
     button.classList.toggle('has-draft', changed);
     label(button);
+    syncUnsavedBar();
+  }
+
+  function refreshLinked(domain) {
+    if (!domain) return;
+    for (const [view, reg] of handlers.entries()) {
+      if (typeof reg?.linkedDomains !== 'function') continue;
+      const list = reg.linkedDomains() || [];
+      if (list.includes(domain)) refresh(view);
+    }
     syncUnsavedBar();
   }
 
@@ -373,7 +433,7 @@ const studioNav = (() => {
       document.addEventListener(event, e => {
         if (!e.target.closest('main, #chEditModal, #modModal, #craftModModal')) return;
         const tab = currentView();
-        if (!saved.has(tab) && tab !== 'challenges') return;
+        if (!saved.has(tab) && tab !== 'challenges' && typeof handlers.get(tab)?.linkedDomains !== 'function') return;
         if (pendingFrame?.tab === tab) cancelAnimationFrame(pendingFrame.id);
         pendingFrame = { tab, id: requestAnimationFrame(() => refresh(tab)) };
       }, true);
@@ -384,11 +444,14 @@ const studioNav = (() => {
 
   async function confirmPreset(scope, combined = false) {
     const affected = scope === 'all' ? [...saved.keys(), 'challenges']
-      : scope === 'gems' ? ['gems', 'awakened'] : combined ? ['difficulty', 'campaign'] : [scope];
+      : scope === 'gems' ? ['gems', 'awakened']
+      : scope === 'loot' ? ['loot', 'qol']
+      : (scope === 'fastcampaign' || scope === 'skipcampaign') ? ['campaign']
+      : combined ? ['difficulty', 'campaign', 'qol'] : [scope];
     const changed = scope === 'challenges' ? chDirty : scope === 'ladder' ? ladderDirty : affected.some(dirty);
     return !changed || await bsConfirm(tr('Применение пресета заменит несохранённые изменения. Продолжить?',
       'Applying this preset will replace unsaved changes. Continue?'));
   }
 
-  return { register, editor, dirty, dirtyCount, syncUnsavedBar, discard, save, currentView, confirmPreset, init, positions, activate, localize, baseline, patchBaseline, refresh };
+  return { register, editor, dirty, dirtyCount, syncUnsavedBar, discard, save, currentView, confirmPreset, init, positions, activate, localize, canBaseline, baseline, patchBaseline, refresh, refreshLinked };
 })();

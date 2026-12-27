@@ -328,13 +328,9 @@ public sealed partial class WebEditorServer
             .ThenBy(r => r, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
-        var accounts = _challengesEngine.ListKnownAccounts()
-            .Where(a => !(_moderation?.IsAccountHiddenFromPortal(a) == true))
-            .ToList();
-        bool requestedHidden = !string.IsNullOrEmpty(requestedAccount)
-            && _moderation?.IsAccountHiddenFromPortal(requestedAccount) == true;
-        string selectedAccount = !string.IsNullOrEmpty(requestedAccount) && !requestedHidden
-            ? accounts.FirstOrDefault(a => a.Equals(requestedAccount, StringComparison.OrdinalIgnoreCase)) ?? requestedAccount
+        var accounts = FilterPublicAccounts(_challengesEngine.ListKnownAccounts());
+        string selectedAccount = !string.IsNullOrEmpty(requestedAccount)
+            ? accounts.FirstOrDefault(a => a.Equals(requestedAccount, StringComparison.OrdinalIgnoreCase)) ?? ""
             : (accounts.Count > 0 ? accounts[0] : "");
 
         var snap = !string.IsNullOrEmpty(selectedAccount) ? _telemetryService.GetSnapshot(selectedAccount) : null;

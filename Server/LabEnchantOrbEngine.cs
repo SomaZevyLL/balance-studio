@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
@@ -19,6 +20,18 @@ public sealed class LabEnchantOrbEngine : IDisposable
 {
     public const ushort ItemErrorWrongBaseType = 0x04F2;
     public const ushort ItemErrorFailedToGenerateMod = 0x04E0;
+    internal const string IzaroChestsStateKey = "Labyrinth/IzaroChests";
+    internal const string IzaroReliquaryType = "Metadata/Chests/Labyrinth/LabyrinthTrinketChest";
+
+    sealed record SavedIzaroChest(uint Id, string Type, int X, int Y, float Rotation, bool Opened);
+
+    sealed class IzaroChestWatchState
+    {
+        public readonly object Gate = new();
+        public bool Initialized;
+        public string? LastJson;
+        public readonly HashSet<string> CheckedKeys = new(StringComparer.Ordinal);
+    }
 
     static readonly byte[] EquippedGemRows =
     [
@@ -40,11 +53,13 @@ public sealed class LabEnchantOrbEngine : IDisposable
     readonly Action<string> _log;
     readonly uint _orbTypeHash;
     readonly ConditionalWeakTable<InstanceState, HashSet<uint>> _seenKills = new();
+    readonly ConditionalWeakTable<InstanceState, IzaroChestWatchState> _izaroChestWatches = new();
 
     IDisposable? _currencyUseSub;
     IDisposable? _mirroredCurrencyUseSub;
     IDisposable? _dropsSub;
     IDisposable? _chestDropsSub;
+    IDisposable? _areaTickSub;
     int _disposed;
 
     public LabEnchantOrbEngine(BalanceStudioState state, LabEnchantCatalogBridge catalog, Action<string> log)
@@ -64,6 +79,7 @@ public sealed class LabEnchantOrbEngine : IDisposable
         _mirroredCurrencyUseSub ??= GameEvents.MirroredCurrencyUse.Add(ownerId, OnMirroredCurrencyUse);
         _dropsSub ??= GameEvents.Drops.Add(ownerId, OnDrops);
         _chestDropsSub ??= GameEvents.ChestDrops.Add(ownerId, OnChestDrops);
+        _areaTickSub ??= GameEvents.AreaTick.Add(ownerId, BindLabyrinthChestWatch);
     }
 
     internal ModerationStore? Moderation { get; set; }
@@ -79,6 +95,8 @@ public sealed class LabEnchantOrbEngine : IDisposable
         _dropsSub = null;
         _chestDropsSub?.Dispose();
         _chestDropsSub = null;
+        _areaTickSub?.Dispose();
+        _areaTickSub = null;
     }
 
     internal Task OnCurrencyUse(CurrencyUseContext ctx)
@@ -409,6 +427,180 @@ public sealed class LabEnchantOrbEngine : IDisposable
             int level = LabyrinthDay.AreaLevel(areaId, player.Seed) is > 0 and var labLvl ? labLvl : 75;
             drops.Add(new ItemDrops.Drop(ItemCatalog.Create(orbType) with { ItemLevel = (byte)Math.Clamp(level, 1, 100) }, orbType));
         }
+    }
+
+    // Zero overhead outside Labyrinth areas: only binds AreaTick inside Labyrinth layouts.
+    Func<Player, double, Task>? BindLabyrinthChestWatch(Player start)
+    {
+        if (_disposed != 0) return null;
+        if (LabyrinthDay.DifficultyOf(start.Layout.Id) is null) return null;
+        return TickLabyrinthIzaroChestsAsync;
+    }
+
+    Task TickLabyrinthIzaroChestsAsync(Player player, double seconds)
+    {
+        if (_disposed != 0 || player.Closed || player.LeavingArea || player.Instance is not { } instance)
+            return Task.CompletedTask;
+
+        var newlyOpened = CollectNewlyOpenedIzaroChests(instance);
+        if (newlyOpened is null || newlyOpened.Count == 0)
+            return Task.CompletedTask;
+
+        var cfg = _state.Current.EffectiveLabEnchantOrb;
+        if (!cfg.Enabled || !cfg.DropFromLabChests || cfg.LabChestDropChancePct <= 0)
+            return Task.CompletedTask;
+        if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player))
+            return Task.CompletedTask;
+        if (!_catalog.OrbExists || _catalog.OrbBaseType is not { } orbType)
+            return Task.CompletedTask;
+        if (Moderation?.TryGetActiveShadowBan(player.Character?.Account, out var ban) == true && ban.DropQuantityMult <= 0)
+            return Task.CompletedTask;
+
+        double chance = Math.Clamp(cfg.LabChestDropChancePct / 100.0, 0.0, 1.0);
+        if (chance <= 0) return Task.CompletedTask;
+
+        var rng = Game.AreaRng(player);
+        int level = LabyrinthDay.AreaLevel(player.Layout.Id, player.Seed) is > 0 and var labLvl ? labLvl : 75;
+        byte ilvl = (byte)Math.Clamp(level, 1, 100);
+
+        List<(int X, int Y, Item Item)>? drops = null;
+        for (int i = 0; i < newlyOpened.Count; i++)
+        {
+            if (Moderation?.TryGetActiveShadowBan(player.Character?.Account, out var rollBan) == true
+                && (rollBan.DropQuantityMult <= 0 || rollBan.DropQuantityMult < 1 && rng.NextDouble() >= rollBan.DropQuantityMult))
+                continue;
+            if (chance >= 1.0 || rng.NextDouble() < chance)
+            {
+                var chest = newlyOpened[i];
+                var orb = ItemCatalog.Create(orbType) with { ItemLevel = ilvl };
+                (drops ??= []).Add((chest.X, chest.Y, orb));
+            }
+        }
+
+        if (drops is null || drops.Count == 0)
+            return Task.CompletedTask;
+
+        _ = SpawnIzaroChestOrbsAsync(player, instance, drops);
+        return Task.CompletedTask;
+    }
+
+    async Task SpawnIzaroChestOrbsAsync(Player player, InstanceState instance, List<(int X, int Y, Item Item)> drops)
+    {
+        try
+        {
+            // Match Rules.IzaroChests.cs 0.6s opening animation so the orb drops alongside chest treasure.
+            await Game.AreaDelay(player, 0.6).ConfigureAwait(false);
+            if (_disposed != 0) return;
+
+            var carrier = !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)
+                ? player
+                : instance.PlayersSnapshot.FirstOrDefault(p => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Instance, instance));
+            if (carrier is null) return;
+
+            var rng = Game.AreaRng(carrier);
+            for (int i = 0; i < drops.Count; i++)
+            {
+                var (cx, cy, orb) = drops[i];
+                var at = carrier.Layout.Near((cx + rng.Next(-3, 4), cy + rng.Next(-3, 4)));
+                var ground = new WorldItemObject(at.X, at.Y, orb);
+                uint id = instance.Ground.Add(ground, carrier);
+                if (id != 0)
+                    await Game.SendGroundItem(carrier, id, ground, "Izaro's Treasure drops Lab Enchant Orb", justDropped: true)
+                        .ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+            // Ignore disconnects during chest open delay.
+        }
+        catch (Exception ex)
+        {
+            _log($"LabEnchantOrbEngine: Izaro chest orb drop failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Reads <c>InstanceState.ContentState["Labyrinth/IzaroChests"]</c> with per-chest deduplication
+    /// (<c>Type:X,Y</c>). Already-opened chests observed on initial snapshot are recorded without firing drops.
+    /// Reliquary trinket chests are excluded.
+    /// </summary>
+    List<SavedIzaroChest>? CollectNewlyOpenedIzaroChests(InstanceState instance)
+    {
+        if (!instance.ContentState.TryGetValue(IzaroChestsStateKey, out var json) || string.IsNullOrEmpty(json))
+            return null;
+
+        var watch = _izaroChestWatches.GetOrCreateValue(instance);
+        lock (watch.Gate)
+        {
+            if (string.Equals(watch.LastJson, json, StringComparison.Ordinal))
+                return null;
+            watch.LastJson = json;
+
+            SavedIzaroChest[]? chests;
+            try { chests = JsonSerializer.Deserialize<SavedIzaroChest[]>(json); }
+            catch (JsonException) { return null; }
+            if (chests is null || chests.Length == 0)
+            {
+                watch.Initialized = true;
+                return null;
+            }
+
+            if (!watch.Initialized)
+            {
+                watch.Initialized = true;
+                for (int i = 0; i < chests.Length; i++)
+                {
+                    if (chests[i].Opened)
+                        watch.CheckedKeys.Add(IzaroChestKey(chests[i]));
+                }
+                return null;
+            }
+
+            List<SavedIzaroChest>? newlyOpened = null;
+            for (int i = 0; i < chests.Length; i++)
+            {
+                var c = chests[i];
+                if (!c.Opened) continue;
+                if (string.Equals(c.Type, IzaroReliquaryType, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!watch.CheckedKeys.Add(IzaroChestKey(c))) continue;
+                (newlyOpened ??= []).Add(c);
+            }
+            return newlyOpened;
+        }
+    }
+
+    static string IzaroChestKey(SavedIzaroChest chest) => $"{chest.Type}:{chest.X},{chest.Y}";
+
+    internal int ProcessIzaroChestsSnapshot(
+        InstanceState instance,
+        string areaId,
+        uint seed,
+        LabEnchantOrbConfig cfg,
+        Random rng,
+        Action<(int X, int Y, Item Item)> onDrop)
+    {
+        var newlyOpened = CollectNewlyOpenedIzaroChests(instance);
+        if (newlyOpened is null || newlyOpened.Count == 0) return 0;
+        if (!cfg.Enabled || !cfg.DropFromLabChests || cfg.LabChestDropChancePct <= 0) return 0;
+        if (!_catalog.OrbExists || _catalog.OrbBaseType is not { } orbType) return 0;
+
+        double chance = Math.Clamp(cfg.LabChestDropChancePct / 100.0, 0.0, 1.0);
+        if (chance <= 0) return 0;
+        int level = LabyrinthDay.AreaLevel(areaId, seed) is > 0 and var labLvl ? labLvl : 75;
+        byte ilvl = (byte)Math.Clamp(level, 1, 100);
+
+        int dropped = 0;
+        for (int i = 0; i < newlyOpened.Count; i++)
+        {
+            if (chance >= 1.0 || rng.NextDouble() < chance)
+            {
+                var chest = newlyOpened[i];
+                var orb = ItemCatalog.Create(orbType) with { ItemLevel = ilvl };
+                onDrop((chest.X, chest.Y, orb));
+                dropped++;
+            }
+        }
+        return dropped;
     }
 
     public static bool IsIzaroVariety(string? varietyId)

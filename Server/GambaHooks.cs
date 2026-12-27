@@ -529,9 +529,9 @@ public sealed class GambaHooks : IDisposable
             double pick = rng.NextDouble() * pool.TotalWeight;
             int idx = BinarySearchVoidborn(pool.Outcomes, pick);
             var chosen = pool.Outcomes[idx];
-            if (CreateFoilReward(player, chosen.Reward, rng) is { } created)
+            if (CreateFoilReward(player, chosen.Reward, rng, VoidbornItemLevel) is { } created)
             {
-                var replaced = created with { RelicStyle = chosen.Foil, ItemLevel = VoidbornItemLevel };
+                var replaced = created with { RelicStyle = chosen.Foil };
                 _voidbornProcessed.AddOrUpdate(replaced, Marker);
                 _excitingHooks.MarkProcessed(replaced);
                 _log($"[gamba] Voidborn Reliquary rerolled -> {chosen.Reward} (foil {chosen.Foil})");
@@ -584,19 +584,37 @@ public sealed class GambaHooks : IDisposable
         return lo;
     }
 
-    static Item? CreateFoilReward(Player player, string name, Random random)
+    internal static UniqueCatalog.Definition? PickFoilDefinition(UniqueCatalog uniques, string name, Random random, byte? level)
     {
-        var uniques = Game.UniquesFor(player);
         string key = UniqueCatalog.NameKey(name);
         int variant = name.LastIndexOf(" (", StringComparison.Ordinal);
+        UniqueCatalog.Definition definition;
         if (variant > 0 && name.EndsWith(')') && uniques.Find(name) is { CreationVariant: not null } chosen
             && UniqueCatalog.NameKey(chosen.Name).Equals(UniqueCatalog.NameKey(name[..variant]), StringComparison.OrdinalIgnoreCase))
-            return uniques.Create(chosen, random);
-        if (uniques.All.FirstOrDefault(d => UniqueCatalog.NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)) is { } exact)
-            return uniques.Create(exact, random);
-        if (uniques.NamedMap(name, random) is { } map) return map;
+            definition = chosen;
+        else
+        {
+            var matches = uniques.All.Where(d => UniqueCatalog.NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (matches.Length == 0) return null;
+            definition = matches[random.Next(matches.Length)];
+        }
+        return level is byte ilvl ? definition with { ItemLevel = ilvl } : definition;
+    }
+
+    static Item? CreateFoilReward(Player player, string name, Random random, byte? level = null)
+    {
+        var uniques = Game.UniquesFor(player);
+        if (PickFoilDefinition(uniques, name, random, level) is { } definition)
+            return uniques.Create(definition, random);
+
+        // Stock maps and the catalogue fallback have no definition to pass to Create.
+        string key = UniqueCatalog.NameKey(name);
+        if (uniques.NamedMap(name, random) is { } map) return level is byte ilvl ? map with { ItemLevel = ilvl } : map;
         if (key.Equals("Impossible Escape", StringComparison.OrdinalIgnoreCase) && ImpossibleEscapeCatalogue.All is { Count: > 0 } keystones)
-            return ImpossibleEscapeCatalogue.Create(Game.ItemsFor(player), keystones[random.Next(keystones.Count)].Name);
+        {
+            var jewel = ImpossibleEscapeCatalogue.Create(Game.ItemsFor(player), keystones[random.Next(keystones.Count)].Name);
+            return jewel is not null && level is byte lvl ? jewel with { ItemLevel = lvl } : jewel;
+        }
         return null;
     }
 

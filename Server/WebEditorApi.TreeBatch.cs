@@ -28,8 +28,17 @@ public sealed partial class WebEditorServer
     {
         var catalog = PassiveTreesCatalogBridge.Shared;
         foreach (var s in stats)
+        {
             if (!catalog.ValidStat(s))
                 throw new TreeValidation($"Неизвестный statId {s?.StatId}", $"Unknown statId {s?.StatId}");
+            if (!PassiveTreesConfig.IsSafeStatValue(s.StatId, s.Value))
+            {
+                var (min, max) = PassiveTreesConfig.StatValueBounds(s.StatId);
+                throw new TreeValidation(
+                    $"Значение характеристики {s.StatId} должно быть от {min} до {max}",
+                    $"Stat value for {s.StatId} must be between {min} and {max}");
+            }
+        }
     }
 
     static PassiveTreesConfig ImportTrees(TreeBatch request, PassiveTreesConfig current)
@@ -92,14 +101,20 @@ public sealed partial class WebEditorServer
         var edits = new Dictionary<int, PassiveNodeOverride>(breach ? current.Breach.NodeOverrides : atlas ? current.AtlasNodes : current.CharacterNodes);
         string q = r.Query?.Trim() ?? "";
         bool Match(string text) => text.Contains(q, StringComparison.OrdinalIgnoreCase);
-        int Adjust(int value)
+        int Adjust(string statId, int value)
         {
             decimal next = r.Operation == "multiply" ? value * r.Value!.Value : value + r.Value!.Value;
-            return checked((int)(r.Rounding switch
+            decimal rounded = r.Rounding switch
             {
                 "floor" => decimal.Floor(next), "ceil" => decimal.Ceiling(next),
                 _ => decimal.Round(next, MidpointRounding.AwayFromZero)
-            }));
+            };
+            var (min, max) = PassiveTreesConfig.StatValueBounds(statId);
+            if (rounded < min || rounded > max)
+                throw new TreeValidation(
+                    $"Значение характеристики {statId} выходит за безопасный диапазон ({min}..{max})",
+                    $"Computed value for {statId} is outside the safe range ({min}..{max})");
+            return (int)rounded;
         }
         foreach (var n in graph.ById.Values)
         {
@@ -133,11 +148,19 @@ public sealed partial class WebEditorServer
             }
             else
             {
+                if (r.Operation == "addStat")
+                {
+                    var (min, max) = PassiveTreesConfig.StatValueBounds(r.AddStatId);
+                    if (r.Value!.Value < min || r.Value!.Value > max)
+                        throw new TreeValidation(
+                            $"Значение характеристики {r.AddStatId} должно быть от {min} до {max}",
+                            $"Stat value for {r.AddStatId} must be between {min} and {max}");
+                }
                 if (breach && r.Operation == "addStat" && (catalog.Protected(new(r.AddStatId!, checked((int)r.Value!.Value))) ||
                     stats.Any(s => s.StatId == r.AddStatId && catalog.Protected(s)))) continue;
                 List<PassiveStatEntry> next = r.Operation == "addStat"
                     ? [.. stats, new(r.AddStatId!, checked((int)r.Value!.Value))]
-                    : stats.Select(s => Target(s) && !(breach && catalog.Protected(s)) ? s with { Value = Adjust(s.Value) } : s).ToList();
+                    : stats.Select(s => Target(s) && !(breach && catalog.Protected(s)) ? s with { Value = Adjust(s.StatId, s.Value) } : s).ToList();
                 if (!next.SequenceEqual(stats)) edits[id] = new() { Stats = next };
             }
         }

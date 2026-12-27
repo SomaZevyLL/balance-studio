@@ -23,8 +23,12 @@ public sealed class IdolBalanceHooks : IDisposable
         ModRangeCoordinator.InitStockExcluding(modId => _catalog.ById(modId) is not null);
     }
 
+    internal bool IsRegistered { get; private set; }
+
     public void Register(string ownerId)
     {
+        IsRegistered = true;
+        _state.IdolsChanged += SyncRanges;
         SyncRanges();
         GameEvents.GroundItemPreparing.Add(ownerId, OnGroundItemPreparing);
         GameEvents.CurrencyCrafted.Add(ownerId, OnCurrencyCrafted);
@@ -61,6 +65,8 @@ public sealed class IdolBalanceHooks : IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        IsRegistered = false;
+        _state.IdolsChanged -= SyncRanges;
         lock (_rangeLock)
         {
             ModRangeCoordinator.ClearLayer("idols");
@@ -176,7 +182,14 @@ public sealed class IdolBalanceHooks : IDisposable
         return (life, dmg, spd, extra);
     }
 
-    public static double MeasureBoardUnits(IReadOnlyList<Item> activeIdols, IdolMapScalingConfig ms)
+    public static double MeasureBoardUnits(IReadOnlyList<Item> activeIdols, IdolMapScalingConfig ms) =>
+        MeasureBoardUnits(activeIdols, ms, cfg: null, catalog: null);
+
+    public static double MeasureBoardUnits(
+        IReadOnlyList<Item> activeIdols,
+        IdolMapScalingConfig ms,
+        IdolBalanceConfig? cfg,
+        IdolCatalogBridge? catalog)
     {
         double total = 0.0;
         foreach (var item in activeIdols)
@@ -191,7 +204,7 @@ public sealed class IdolBalanceHooks : IDisposable
                     if (isUnique)
                         total += ms.UniqueModWeight;
                     else
-                        total += item.Mods.Count(m => m.Section == ModSection.Explicit);
+                        total += CountActiveExplicitMods(item, cfg, catalog);
                     break;
 
                 case "size":
@@ -212,6 +225,24 @@ public sealed class IdolBalanceHooks : IDisposable
             }
         }
         return total;
+    }
+
+    static int CountActiveExplicitMods(Item item, IdolBalanceConfig? cfg, IdolCatalogBridge? catalog)
+    {
+        int count = 0;
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var m = item.Mods[i];
+            if (m.Section != ModSection.Explicit) continue;
+            if (cfg is not null && catalog is not null)
+            {
+                var catEntry = catalog.ByHash(m.Hash);
+                if (catEntry is not null && cfg.ModsById.TryGetValue(catEntry.ModId, out var ov) && ov.Disabled)
+                    continue;
+            }
+            count++;
+        }
+        return count;
     }
 
     void OnMapOpening(MapOpening request)
@@ -235,7 +266,7 @@ public sealed class IdolBalanceHooks : IDisposable
 
         if (activeIdols.Count == 0) return;
 
-        double rawUnits = MeasureBoardUnits(activeIdols, ms);
+        double rawUnits = MeasureBoardUnits(activeIdols, ms, cfg, _catalog);
         var (life, dmg, spd, extra) = ComputeMapBonuses(ms, rawUnits);
         if (life == 0 && dmg == 0 && spd == 0 && extra == 0) return;
 

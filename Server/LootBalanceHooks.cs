@@ -43,6 +43,8 @@ public sealed class LootBalanceHooks : IDisposable
         _state.LootChanged += OnLootStateChanged;
     }
 
+    internal bool IsRegistered => _registered;
+
     public void Register(string ownerId)
     {
         if (Volatile.Read(ref _disposed) != 0) return;
@@ -897,16 +899,35 @@ public sealed class LootBalanceHooks : IDisposable
             ? campaign.ActsLootQuantityMultiplier : 1;
         double chest = ChestMultiplier(cfg.Chests, kind, id);
         var rng = Game.AreaRng(player);
-        if (chest != 1 || acts != 1) ScaleChest(drops, chest, acts, rng);
+        ExcitingCatalogs? catalogs = null;
+        if (chest != 1 || acts != 1)
+        {
+            bool needsReroll = false;
+            if (chest * acts > 1.0)
+            {
+                for (int i = 0; i < drops.Count; i++)
+                {
+                    if (NeedsIndependentChestReroll(drops[i]))
+                    {
+                        needsReroll = true;
+                        break;
+                    }
+                }
+            }
+            if (needsReroll)
+                catalogs = TryResolveChestCatalogs(player);
+            ScaleChest(drops, chest, acts, rng, catalogs);
+        }
         var ctx = kind is "strongbox" or "corrupted strongbox" ? DropContext.Strongbox() : DropContext.Container();
         var ind = EffectiveIndependent(cfg);
         if (!ind.IsDefault)
         {
-            var catalogs = ExcitingCatalogs.For(player);
+            var resolvedCatalogs = catalogs ?? ExcitingCatalogs.For(player);
+            catalogs = resolvedCatalogs;
             string areaId = player.Layout.Id;
             int areaLevel = Math.Clamp(Game.MapRunOf(player)?.Area.Level ?? ServerLevels.AreaLevel(areaId), 1, 100);
             bool inMap = ServerLevels.IsMapArea(areaId) || areaLevel >= 68;
-            ApplyIndependentMultipliers(drops, ind, catalogs.Drops, catalogs.Uniques,
+            ApplyIndependentMultipliers(drops, ind, resolvedCatalogs.Drops, resolvedCatalogs.Uniques,
                 areaLevel, areaLevel, inMap, increasedRarity: 0, rarityMultiplier: 1.0,
                 baseChances: ItemDrops.RarityChances(MonsterRarity.Rare), ctx: ctx,
                 weights: BuildItemWeightsOnly(cfg), rng: rng,
@@ -917,12 +938,40 @@ public sealed class LootBalanceHooks : IDisposable
             FilterFlaskSubPools(drops, cfg.Categories, rng);
         // Disabled slots must consume the same share of the extra-copy budget.
         if (Blocks(cfg).Any)
-            FilterBlocked(drops, cfg, ctx, ExcitingCatalogs.For(player), rng);
+            FilterBlocked(drops, cfg, ctx, catalogs ?? ExcitingCatalogs.For(player), rng);
+    }
+
+    static ExcitingCatalogs? TryResolveChestCatalogs(Player player)
+    {
+        try { return ExcitingCatalogs.For(player); }
+        catch (TypeInitializationException) { return null; }
+        catch (NullReferenceException) { return null; }
+    }
+
+    static bool NeedsIndependentChestReroll(ItemDrops.Drop drop)
+    {
+        var type = drop.Type;
+        var item = drop.Item;
+        return type.MaxStack <= 1
+            && !type.Unmodifiable
+            && type.Quest is null
+            && type.QuestContract is null
+            && type.Components.Contains("Mods")
+            && !type.Components.Contains("SkillGem")
+            && !CurrencyEffects.IsMap(item, type);
     }
 
     internal const int MaxChestExtras = 64;
 
-    internal static void ScaleChest(List<ItemDrops.Drop> drops, double chest, double acts, Random rng)
+    internal static void ScaleChest(List<ItemDrops.Drop> drops, double chest, double acts, Random rng) =>
+        ScaleChest(drops, chest, acts, rng, catalogs: null);
+
+    internal static void ScaleChest(
+        List<ItemDrops.Drop> drops,
+        double chest,
+        double acts,
+        Random rng,
+        ExcitingCatalogs? catalogs)
     {
         double mult = Math.Min(20, chest * acts);
         if (mult == 1 || drops.Count == 0) return;
@@ -951,9 +1000,60 @@ public sealed class LootBalanceHooks : IDisposable
             {
                 if (chance < 1 && rng.NextDouble() >= chance) continue;
                 var d = drops[(offset + i) % count];
-                drops.Add(d with { Item = d.Item with { } });
+                drops.Add(DuplicateChestDrop(d, catalogs, rng));
                 budget--;
             }
+        }
+    }
+
+    /// <summary>
+    /// Separates safe duplication for stackables/currency/gems/maps/quest items from independent generation
+    /// for modifiable equipment and uniques so chest multipliers do not produce twin items with identical rolls/sockets.
+    /// </summary>
+    internal static ItemDrops.Drop DuplicateChestDrop(ItemDrops.Drop drop, ExcitingCatalogs? catalogs, Random rng)
+    {
+        var type = drop.Type;
+        var item = drop.Item;
+
+        if (catalogs is not { } resolved || !NeedsIndependentChestReroll(drop))
+            return drop with { Item = item with { } };
+
+        try
+        {
+            byte ilvl = Math.Max((byte)1, item.ItemLevel);
+            if (item.Rarity == ItemRarity.Unique)
+            {
+                if (resolved.Uniques.DefinitionOf(item) is { } def
+                    && resolved.Uniques.Create(def with { ItemLevel = ilvl }, rng) is { } freshUnique)
+                {
+                    freshUnique = freshUnique with
+                    {
+                        ItemLevel = ilvl,
+                        Identified = item.Identified,
+                        Corrupted = item.Corrupted || freshUnique.Corrupted,
+                    };
+                    return drop with { Item = freshUnique };
+                }
+                return drop with { Item = item with { } };
+            }
+
+            var (sockets, links) = resolved.Items.DropSockets(type, ilvl, rng);
+            var fresh = ItemCatalog.Create(type, sockets, links, random: rng) with
+            {
+                ItemLevel = ilvl,
+                Quality = item.Quality,
+            };
+            if (item.Rarity is ItemRarity.Magic or ItemRarity.Rare)
+                fresh = resolved.Rolls.Roll(fresh, item.Rarity, rng) with { Identified = item.Identified };
+            else
+                fresh = fresh with { Identified = item.Identified };
+            if (item.Corrupted)
+                fresh = fresh with { Corrupted = true };
+            return drop with { Item = fresh };
+        }
+        catch
+        {
+            return drop with { Item = item with { } };
         }
     }
 

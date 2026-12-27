@@ -7,15 +7,20 @@ namespace BalanceStudio;
 
 /// <summary>
 /// Server-side loot anti-clutter engine:
-/// 1) Merges small currency and scrolls via a deterministic per-area/per-item accumulator (EV = 1.0, clamped to MaxStack),
+/// 1) Merges small currency and scrolls via a deterministic per-area/per-owner/per-item accumulator (EV = 1.0, clamped to MaxStack),
 ///    skipping items governed by active Full Stack Drops rules and never touching high-value currency.
 /// 2) Optionally removes ground drops hidden by Loot Filter Studio rules before a WorldItem spawns,
 ///    protected by strict safety guards.
-/// Both subfeatures are off by default with zero allocations on the disabled fast path.
+/// Both subfeatures are off by default. Disabled merges share one pass-through marker.
 /// </summary>
 public sealed class LootAntiClutterEngine : IDisposable
 {
-    static readonly object SuppressedMarker = new();
+    static readonly Preparation Passed = new();
+    sealed record MergeDecision(Item Result, bool Suppress);
+    sealed class Preparation
+    {
+        public volatile MergeDecision? Decision;
+    }
 
     // Verified against BaseItemTypes in client.db.
     internal static readonly FrozenSet<string> ScrollIds = new[]
@@ -143,8 +148,8 @@ public sealed class LootAntiClutterEngine : IDisposable
     readonly Func<LootFilterConfig?>? _filterConfigProvider;
 
     readonly List<IDisposable> _subscriptions = [];
-    readonly ConditionalWeakTable<object, AreaMergeState> _areaStates = new();
-    readonly ConditionalWeakTable<Item, object> _suppressedItems = new();
+    readonly ConditionalWeakTable<object, ConditionalWeakTable<object, AreaMergeState>> _areaStates = new();
+    readonly ConditionalWeakTable<Item, Preparation> _prepared = new();
     readonly object _evalGate = new();
     CachedEvaluator? _cachedEvaluator;
     Dictionary<string, int>? _mapTierCache;
@@ -262,6 +267,8 @@ public sealed class LootAntiClutterEngine : IDisposable
         string id = type.Id ?? "";
         string name = type.Name ?? "";
 
+        if (cls.Equals("BrequelFruit", StringComparison.OrdinalIgnoreCase)
+            || id.Equals(DeepwaterSulphurEngine.SulphurBaseId, StringComparison.OrdinalIgnoreCase)) return true;
         if (ProtectedCurrencyNames.Contains(name)) return true;
         if (ProtectedMapIds.Contains(id) || ProtectedMapNames.Contains(name)) return true;
 
@@ -536,21 +543,40 @@ public sealed class LootAntiClutterEngine : IDisposable
         }
     }
 
-    internal Item OnGroundItemPreparing(Player player, Item item)
+    Item OnGroundItemPreparing(Player player, Item item)
+    {
+        // A source may call Prepare before Ground.Add calls it again. Cache even a
+        // pass-through, so a config change between the calls cannot alter the decision.
+        var entry = _state.Current.Loot.AntiClutter is { MergeSmallCurrency: true }
+            ? _prepared.GetValue(item, static _ => new())
+            : _prepared.GetValue(item, static _ => Passed);
+        if (ReferenceEquals(entry, Passed)) return item;
+        lock (entry)
+        {
+            if (entry.Decision is { } done) return done.Result;
+            var decision = DecideMerge(player, item);
+            if (!ReferenceEquals(decision.Result, item))
+                _prepared.Add(decision.Result, new Preparation { Decision = decision });
+            entry.Decision = decision;
+            return decision.Result;
+        }
+    }
+
+    MergeDecision DecideMerge(Player player, Item item)
     {
         var snap = _state.Current;
         var cfg = snap.Loot.AntiClutter;
-        if (cfg is null || !cfg.MergeSmallCurrency) return item;
+        if (cfg is null || !cfg.MergeSmallCurrency) return new(item, false);
 
         var catalog = Game.ItemsFor(player);
         var type = catalog.ByHash(item.TypeHash);
-        if (type is null) return item;
+        if (type is null) return new(item, false);
 
         int areaLevel = AreaLevelOf(player);
-        if (areaLevel < cfg.MinAreaLevel) return item;
-        if (!IsEligibleForMerge(type, cfg)) return item;
-        if (HasActiveFullStackRule(type, snap.Loot.FullStackDrops)) return item;
-        if (_lootHooks.IsItemBlocked(snap.Loot, type.Id)) return item;
+        if (areaLevel < cfg.MinAreaLevel) return new(item, false);
+        if (!IsEligibleForMerge(type, cfg)) return new(item, false);
+        if (HasActiveFullStackRule(type, snap.Loot.FullStackDrops)) return new(item, false);
+        if (_lootHooks.IsItemBlocked(snap.Loot, type.Id)) return new(item, false);
 
         // Do not buffer items that DeleteFilterHidden will immediately discard.
         if (cfg.DeleteFilterHidden && areaLevel >= cfg.DeleteMinAreaLevel)
@@ -559,7 +585,7 @@ public sealed class LootAntiClutterEngine : IDisposable
             {
                 var evaluator = GetEvaluator(snap, cfg);
                 if (ShouldDeleteByFilter(evaluator, item, type, areaLevel, playerDropped: false, cfg, catalog, LookupMapTier(type, catalog)))
-                    return item;
+                    return new(item, false);
             }
             catch (Exception ex)
             {
@@ -567,30 +593,23 @@ public sealed class LootAntiClutterEngine : IDisposable
             }
         }
 
-        object areaKey = (object?)player.Area ?? player;
-        var areaState = _areaStates.GetValue(areaKey, static _ => new AreaMergeState());
+        var owners = _areaStates.GetValue((object?)player.Area ?? player, static _ => new());
+        var buffer = owners.GetValue(player, static _ => new());
         ushort incoming = item.StackSize == 0 ? (ushort)1 : item.StackSize;
-        var (suppress, emit) = areaState.Apply(item.TypeHash, incoming, cfg.MergeFactor, type.MaxStack);
-
-        if (suppress)
-        {
-            _suppressedItems.AddOrUpdate(item, SuppressedMarker);
-            return item;
-        }
-
-        return emit == incoming ? item : item with { StackSize = emit };
+        var (suppress, emit) = buffer.Apply(item.TypeHash, incoming, cfg.MergeFactor, type.MaxStack);
+        var result = suppress || emit == incoming ? item : item with { StackSize = emit };
+        return new(result, suppress);
     }
 
     internal bool OnGroundItemClaiming(Player player, WorldItemObject ground)
     {
+        if (ground.PlayerDropped) return false;
+        if (_prepared.TryGetValue(ground.Item, out var entry) && entry.Decision is { Suppress: true })
+            return true;
+
         var snap = _state.Current;
         var cfg = snap.Loot.AntiClutter;
         if (cfg is null || cfg.IsEmpty) return false;
-        if (ground.PlayerDropped) return false;
-
-        if (_suppressedItems.Remove(ground.Item) && cfg.MergeSmallCurrency)
-            return true;
-
         if (!cfg.DeleteFilterHidden) return false;
 
         var catalog = Game.ItemsFor(player);

@@ -11,6 +11,17 @@ public sealed record BreachRewardTuning
     public double RareToUniqueUpgradeChancePct { get; init; }
     public double FoulbornChanceOverridePct { get; init; } = -1;
 
+    [JsonIgnore]
+    public bool HasAnyEffect =>
+        RareMinAffixes > 0
+        || RareMaxAffixTier > 0
+        || ExtraDivineRerolls > 0
+        || RareToUniqueUpgradeChancePct > 0
+        || FoulbornChanceOverridePct >= 0;
+
+    [JsonIgnore]
+    public bool IsActive => Enabled && HasAnyEffect;
+
     internal BreachRewardTuning Normalize() => this with
     {
         RareMinAffixes = RareMinAffixes <= 0 ? 0 : Math.Clamp(RareMinAffixes, 4, 6),
@@ -31,7 +42,7 @@ public sealed record BreachTreeConfig
     public BreachRewardTuning RewardTuning { get; init; } = new();
 
     [JsonIgnore] public int Count => (BranchPointCaps?.Count ?? 0) + (NodeOverrides?.Count ?? 0)
-        + (GlobalNodePowerMultiplier == 1 ? 0 : 1) + (RewardTuning?.Enabled == true ? 1 : 0);
+        + (GlobalNodePowerMultiplier == 1 ? 0 : 1) + (RewardTuning?.IsActive == true ? 1 : 0);
     [JsonIgnore] public bool IsEmpty => Count == 0;
 
     internal static readonly int[] VanillaCaps = [16, 7, 13, 3];

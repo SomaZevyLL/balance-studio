@@ -197,7 +197,7 @@ public sealed class FullStackDropsEngine : IDisposable
         if (group is null) return currentStack;
 
         int maxLimit = isGold
-            ? FullStackDropsConfig.MaxGoldStack
+            ? Math.Clamp(type.MaxStack > 1 ? (int)type.MaxStack : FullStackDropsConfig.MaxGoldStack, 1, FullStackDropsConfig.MaxGoldStack)
             : Math.Clamp((int)type.MaxStack, 1, FullStackDropsConfig.MaxItemStack);
 
         if (TryFindOverride(type, cfg, compiled, out var ov))
@@ -205,7 +205,7 @@ public sealed class FullStackDropsEngine : IDisposable
             if (ov.Disabled) return currentStack;
             if (!RollChance(ov.ChancePct, rng)) return currentStack;
             int ovTarget = RollTarget(ov.Mode, ov.FixedCount, ov.MinCount, ov.MaxCount, maxLimit, rng);
-            return ApplyTarget(currentStack, ovTarget, maxLimit, isGold);
+            return ApplyTarget(currentStack, ovTarget, maxLimit);
         }
 
         var rule = cfg.RuleForGroup(group);
@@ -217,7 +217,7 @@ public sealed class FullStackDropsEngine : IDisposable
             return currentStack;
 
         int target = RollTarget(mode, rule.FixedCount, rule.MinCount, rule.MaxCount, maxLimit, rng);
-        return ApplyTarget(currentStack, target, maxLimit, isGold);
+        return ApplyTarget(currentStack, target, maxLimit);
     }
 
     /// <summary>
@@ -293,12 +293,10 @@ public sealed class FullStackDropsEngine : IDisposable
         return lo >= hi ? lo : rng.Next(lo, hi + 1);
     }
 
-    static ushort ApplyTarget(ushort currentStack, int target, int maxLimit, bool isGold)
+    static ushort ApplyTarget(ushort currentStack, int target, int maxLimit)
     {
         int clamped = Math.Clamp(target, 1, maxLimit);
-        return isGold
-            ? (ushort)clamped
-            : (ushort)Math.Clamp(Math.Max(currentStack, clamped), 1, maxLimit);
+        return currentStack >= clamped ? currentStack : (ushort)clamped;
     }
 
     Func<Player, double, Task>? BindDelveAreaTick(Player start)

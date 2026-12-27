@@ -73,7 +73,7 @@ async function main() {
     let allowExpected503Url = '';
     let mockLootConfig, mockLootItems, mockLootUniques, mockExcitingConfig, mockGambaConfig;
     let mockAfflictionConfig, mockCadiroConfig, mockFastCampaignConfig, mockCraftingConfig, mockIdolConfig;
-    let mockLeaguesConfig, mockDifficultyConfig, mockAwakenedConfig, mockLadderConfig;
+    let mockLeaguesConfig, mockDifficultyConfig, mockAwakenedConfig, mockLadderConfig, mockLabOrbConfig;
     const resetStatefulMocks = () => {
       savedPosts = [];
       for (const it of [...gambaMockItems, ...gambaMockCards, ...gambaMockValdoMods]) {
@@ -174,6 +174,7 @@ async function main() {
       };
       mockAwakenedConfig = { dropsEnabled: false, atlas10BossChancePct: 12, endgameInvitationChancePct: 25, normalMavenChancePct: 50, uberMavenChancePct: 75, exceptionalUberMavenChancePct: 8, exceptionalNormalMavenChancePct: 2, exceptionalAllowNormalMaven: false, regularAtlasBossesEnabled: false, regularAtlasBossChancePct: 1.5, gems: {} };
       mockLadderConfig = { enabled: true, autoSnapshotsEnabled: false, leagueStartUtc: '', maxManualSnapshots: 20, snapshotMilestonesHours: [], hideAccounts: [] };
+      mockLabOrbConfig = { enabled: false, allowHelmet: true, allowGloves: true, allowBoots: true, allowBelt: true, allowCorrupted: false, tierMode: 'eternal', preventRepeatCurrentEnchant: true, equippedSkillBiasMultiplier: 1, dropFromLabBosses: true, labBossDropChancePct: 100, dropFromLabChests: true, labChestDropChancePct: 20, globalDropChancePct: 0, announceRollInChat: true };
     };
     resetStatefulMocks();
     const requestCounts = new Map();
@@ -475,9 +476,14 @@ async function main() {
             return;
           }
           if (url.pathname === '/api/crafting/lab-orb/config') {
+            if (p.request.method === 'POST') {
+              const body = JSON.parse(p.request.postData || '{}');
+              mockLabOrbConfig = { ...mockLabOrbConfig, ...body };
+              savedPosts.push({ path: url.pathname, body: mockLabOrbConfig, skipRevision: p.request.headers['X-BS-Skip-Revision'] || p.request.headers['x-bs-skip-revision'] || '' });
+            }
             await respondJson(p.requestId, {
               ok: true,
-              config: { enabled: false, allowHelmet: true, allowGloves: true, allowBoots: true, allowBelt: true, tierMode: 'eternal' },
+              config: mockLabOrbConfig,
               catalog: {
                 totalEnchants: 3, baseTypeExists: true,
                 slots: [{ slot: 'helmet', total: 2, normal: 0, cruel: 0, merciless: 1, eternal: 1 }, { slot: 'boots', total: 1, normal: 0, cruel: 0, merciless: 0, eternal: 1 }]
@@ -582,7 +588,7 @@ async function main() {
           }
           if (url.pathname === '/api/crafting/save') {
             mockCraftingConfig = JSON.parse(p.request.postData || '{}');
-            savedPosts.push({ path: url.pathname, body: mockCraftingConfig });
+            savedPosts.push({ path: url.pathname, body: mockCraftingConfig, skipRevision: p.request.headers['X-BS-Skip-Revision'] || p.request.headers['x-bs-skip-revision'] || '' });
             await respondJson(p.requestId, { ok: true, config: mockCraftingConfig, summary: {}, targetCategories: [{ id: 'jewel', labelRu: 'Самоцвет', labelEn: 'Jewel' }] });
             return;
           }
@@ -636,7 +642,7 @@ async function main() {
           }
           if (url.pathname === '/api/leagues/save') {
             mockLeaguesConfig = JSON.parse(p.request.postData || '{}');
-            savedPosts.push({ path: url.pathname, body: mockLeaguesConfig });
+            savedPosts.push({ path: url.pathname, body: mockLeaguesConfig, skipRevision: p.request.headers['X-BS-Skip-Revision'] || p.request.headers['x-bs-skip-revision'] || '' });
             await respondJson(p.requestId, { ok: true, state: { config: mockLeaguesConfig, groups: [], params: [] } });
             return;
           }
@@ -794,7 +800,7 @@ async function main() {
         });
         await send('Page.navigate', { url: `http://localhost:7075/?tab=leagues&check=${lang}-${width}-${density}` });
         await wait(250);
-        const ready = `(document.body?.dataset.density || 'normal') === '${density}' && window.bsStorage?.getLang() === '${lang}' && document.querySelector('#panelLeagues:not(.hidden) .lg-card') !== null`;
+        const ready = `(document.body?.dataset.density || 'normal') === '${density}' && window.bsStorage?.getLang() === '${lang}' && document.querySelector('#panelLeagues:not(.hidden) .lg-tile, #panelLeagues:not(.hidden) .lg-card') !== null`;
         await until(ready, 'league direct link');
         await send('Page.reload', { ignoreCache: true });
         await wait(500);
@@ -811,6 +817,9 @@ async function main() {
     const pobRes = await (await fetch('http://127.0.0.2:' + (basePort + 1) + '/api/portal/ladder/pob?name=SmokeExile')).json();
     const pobCode = pobRes.code;
     assert(pobCode && pobCode.length > 40, 'Valid test PoB code must be served by fixture');
+    const breachGraphData = await (await fetch('http://127.0.0.2:' + basePort + '/api/trees/graph?tree=breach')).json();
+    const embedBreachNode = breachGraphData.nodes.find(n => n.vanillaStats.length === 1 && n.vanillaStats[0].value > 1);
+    assert(embedBreachNode, 'Must find a single-stat numeric Breach node for embedded graph E2E test');
 
     for (const lang of ['ru', 'en']) {
       for (const width of [1366, 1920]) {
@@ -1073,55 +1082,301 @@ async function main() {
           'Exchange must only show its own actions');
         await click('#gSubChance');
 
-        // 1e) Leagues compaction: inline rows (~44px), 28x28 group icons, filter bar, Only Changed, badge sync
+        // 1e) Unified League Hub: 35-tile grid (incl. 5 orphan leagues), clean search bar (no #lgOnlyChanged),
+        //     geometry/clipping/overlap & table alignment checks inside focused cards, Curse of the Allflame 4 tabs,
+        //     live two-way mirrors (Breach Tree, Wildwood 3-mode + Affliction, Harvest, Synthesis),
+        //     multi-domain #bsUnsavedBar save with X-BS-Skip-Revision: 1 batching, and F5 open card persistence
+        const assertLeagueCardGeometry = async label => {
+          const geo = await js(`(() => {
+            const root = document.querySelector('#lgDetailHost');
+            if (!root) return { ok: false, reason: 'missing #lgDetailHost' };
+            const clipped = [];
+            for (const el of root.querySelectorAll('.lg-param, .lg-rule-hint')) {
+              if (!el.offsetWidth && !el.offsetHeight) continue;
+              if (el.scrollHeight > el.clientHeight + 1) {
+                clipped.push({ cls: el.className, sh: el.scrollHeight, ch: el.clientHeight, txt: (el.innerText || '').slice(0, 60) });
+              }
+            }
+            const overlaps = [];
+            for (const box of root.querySelectorAll('.lg-detail-body, .lg-detail-body .lg-card')) {
+              const kids = [...box.children].filter(el => el.offsetWidth > 0 && el.offsetHeight > 0 && !el.hidden && !el.classList.contains('hidden'));
+              for (let i = 1; i < kids.length; i++) {
+                const prev = kids[i - 1].getBoundingClientRect();
+                const next = kids[i].getBoundingClientRect();
+                if (prev.bottom > next.top + 1) {
+                  overlaps.push({ box: box.className, prev: kids[i - 1].className, next: kids[i].className, diff: Math.round((prev.bottom - next.top) * 10) / 10 });
+                }
+              }
+            }
+            const tblMisaligned = [];
+            for (const tbl of root.querySelectorAll('.lg-womb-tbl')) {
+              if (!tbl.offsetWidth) continue;
+              const thW = tbl.querySelector('thead th.lg-col-weight');
+              const inpW = tbl.querySelector('tbody td.lg-col-weight input.lg-womb-num');
+              if (thW && inpW) {
+                const thR = thW.getBoundingClientRect();
+                const inpR = inpW.getBoundingClientRect();
+                const padR = parseFloat(getComputedStyle(thW).paddingRight) || 0;
+                const deltaR = Math.abs((thR.right - padR) - inpR.right);
+                if (deltaR > 2.5 || inpR.left < thR.left - 1.5) {
+                  tblMisaligned.push({ deltaR: Math.round(deltaR * 10) / 10, thLeft: Math.round(thR.left), inpLeft: Math.round(inpR.left), thRight: Math.round(thR.right), inpRight: Math.round(inpR.right) });
+                }
+              }
+            }
+            return {
+              ok: clipped.length === 0 && overlaps.length === 0 && tblMisaligned.length === 0 && document.documentElement.scrollWidth <= window.innerWidth + 1,
+              clipped, overlaps, tblMisaligned,
+              overflowX: document.documentElement.scrollWidth > window.innerWidth + 1
+            };
+          })()`);
+          assert(geo.ok, `Card geometry failed (${label}, ${lang}, ${width}): ` + JSON.stringify(geo));
+          if (lang === 'en') assert.doesNotMatch(await js(`document.querySelector('#lgDetailHost').innerText`), /[А-Яа-яЁё]/, `Card EN Cyrillic leak (${label})`);
+        };
+
         await click('#tabBtnLeagues');
-        await until(`!document.querySelector('#panelLeagues').classList.contains('hidden') && document.querySelectorAll('#lgMapsCoreGrid .lg-card').length >= 1`, 'leagues cards render');
-        await click('#lgSubBtnLeagues');
-        await until(`document.querySelectorAll('#lgLeaguesGrid [data-lgkey^="wildwood_"]').length === 6 &&
-          document.querySelector('#lgLeaguesGrid [data-lg-group="wildwood"] [data-lgkey="wisp_empower"]') !== null &&
-          document.querySelectorAll('#lgLeaguesGrid [data-lgkey^="faridun_"]').length === 6 &&
-          document.querySelector('#lgLeaguesGrid [data-lg-group="deepwater"] [data-lgkey="dw_final_lantern_adrenaline"]') !== null`, 'Core Wildwood, Deepwater and Faridun controls render');
-        assert.equal(await js(`document.querySelector('[data-lgkey="wildwood_force"]').getAttribute('aria-label')`),
-          lang === 'ru' ? 'Гарантировать вход (Искривлённая нора)' : 'Guarantee Twisted Burrow Entrance', 'Localized Wildwood toggle');
-        await click('#lgSubBtnMapsCore');
-        const lgMeta = await js(`(() => {
-          const icons = [...document.querySelectorAll('#lgMapsCoreGrid .lg-group-ico')].map(el => Math.round(el.getBoundingClientRect().width));
-          const rows = [...document.querySelectorAll('#lgMapsCoreGrid .lg-param')].map(el => el.getBoundingClientRect().height);
-          const hints = [...document.querySelectorAll('#lgMapsCoreGrid .lg-rule-hint')];
-          const hintsWrap = hints.length > 0 && hints.every(el => getComputedStyle(el).whiteSpace === 'normal');
-          const avgRow = rows.reduce((a, b) => a + b, 0) / Math.max(1, rows.length);
+        await until(`!document.querySelector('#panelLeagues').classList.contains('hidden') && document.querySelectorAll('#lgHubGrid .lg-tile').length === 35`, 'unified league hub renders 35 tiles');
+        const hubMeta = await js(`(() => {
+          const tiles = [...document.querySelectorAll('#lgHubGrid .lg-tile')];
+          const icons = [...document.querySelectorAll('#lgHubGrid .lg-group-ico')].map(el => Math.round(el.getBoundingClientRect().width));
           const filterPad = parseFloat(getComputedStyle(document.querySelector('#lgLeagueFilter')).paddingLeft) || 0;
+          const vaalTileText = document.querySelector('#lgHubGrid [data-lg-tile="vaal_side"]')?.innerText || '';
           return {
-            iconCount: icons.length,
-            iconsOk: icons.every(w => w === 28),
-            hintsWrap,
-            hasAllflameCard: !!document.querySelector('#lgMapsCoreGrid [data-lg-group="allflame_embers"]'),
-            avgRow: Math.round(avgRow),
-            panelH: Math.round(document.querySelector('#panelLeagues').getBoundingClientRect().height),
+            tileCount: tiles.length,
+            iconsOk: icons.length === tiles.length && icons.every(w => w === 28),
+            hasAllflame: !!document.querySelector('#lgHubGrid [data-lg-tile="allflame_embers"]'),
+            hasDeepwater: !!document.querySelector('#lgHubGrid [data-lg-tile="deepwater"]'),
+            hasOrphans: ['synthesis', 'labyrinth', 'cadiro', 'valdo', 'sanctum'].every(id => !!document.querySelector('#lgHubGrid [data-lg-tile="' + id + '"]')),
+            noOnlyChangedDup: !document.querySelector('#lgOnlyChanged'),
+            noVaalRuthless: !/Ruthless/i.test(vaalTileText),
+            statsText: document.querySelector('#lgHubStats')?.textContent?.trim() || '',
+            allActive: document.querySelector('#lgSubBtnAll')?.classList.contains('active') || false,
             filterPad,
-            hasSearchIco: !!document.querySelector('#lgFilterBar .lg-search-ico')
+            hasSearchIco: !!document.querySelector('#lgFilterBar .lg-search-ico'),
+            overflowX: document.documentElement.scrollWidth > window.innerWidth + 1
           };
         })()`);
-        assert(lgMeta.iconCount >= 8 && lgMeta.iconsOk && lgMeta.hasAllflameCard, 'Leagues cards must render 28x28 group icons and Allflame Embers card: ' + JSON.stringify(lgMeta));
-        assert(lgMeta.hintsWrap && lgMeta.avgRow <= 105 && lgMeta.panelH < 3600, 'Leagues rows must wrap hints cleanly without clipping: ' + JSON.stringify(lgMeta));
-        assert(lgMeta.filterPad >= 36 && lgMeta.hasSearchIco, 'Leagues search input must have >= 36px left padding for icon: ' + JSON.stringify(lgMeta));
+        assert(hubMeta.tileCount === 35 && hubMeta.iconsOk && hubMeta.hasAllflame && hubMeta.hasDeepwater && hubMeta.hasOrphans && hubMeta.noOnlyChangedDup && hubMeta.noVaalRuthless && hubMeta.statsText === '35 / 35' && hubMeta.allActive,
+          'League Hub must render 35 tiles (incl. 5 orphans), no #lgOnlyChanged, no Vaal Ruthless, 28x28 icons: ' + JSON.stringify(hubMeta));
+        assert(hubMeta.filterPad >= 36 && hubMeta.hasSearchIco && !hubMeta.overflowX,
+          'League Hub search padding and horizontal fit failed: ' + JSON.stringify(hubMeta));
+        if (lang === 'en') assert.doesNotMatch(await js(`document.querySelector('#panelLeagues').innerText`), /[А-Яа-яЁё]/, 'League Hub overview EN must have 0 Cyrillic');
 
-        await js(`(() => {
-          const en = document.querySelector('#lgEnabled');
-          if (!en.checked) en.click();
-        })()`);
-        await setVal('#lgMapsCoreGrid input[type="number"][data-lgkey="global_league_add_chance"]', '25', 'input');
-        await until(`document.querySelector('#tabBtnLeagues .tab-mod-badge')?.innerText.trim() === '1' && /1/.test(document.querySelector('#lgActiveBadge').innerText)`, 'leagues header badge and tab badge synchronize to 1');
-        await click('#lgOnlyChanged');
-        await until(`document.querySelectorAll('#lgMapsCoreGrid .lg-param').length === 1`, 'leagues Only Changed filters to 1 row');
-        await click('#lgOnlyChanged');
-        await until(`document.querySelectorAll('#lgMapsCoreGrid .lg-param').length > 1`, 'leagues Only Changed off restores rows');
-        await click('#lgMapsCoreGrid [data-lgreset="global_league_add_chance"]');
-        await js(`(() => {
-          const en = document.querySelector('#lgEnabled');
-          if (en.checked) en.click();
-        })()`);
-        await until(`document.querySelector('#tabBtnLeagues .tab-mod-badge') === null`, 'leagues tab badge clears after reset');
+        // Category pills filter
+        await click('#lgSubBtnEndgame');
+        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 6`, 'Endgame pill filters to 6 endgame leagues');
+        await click('#lgSubBtnLeagues');
+        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 21`, 'Leagues pill filters to 21 map leagues');
+        await click('#lgSubBtnMapsCore');
+        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 8`, 'Core pill filters to 8 core groups');
+        await click('#lgSubBtnAll');
+        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 35`, 'All pill restores all 35 tiles');
+
+        // Hidden-param search chips: dw_sulphur_mult and wildwood_force
+        await setVal('#lgLeagueFilter', 'dw_sulphur_mult', 'input');
+        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 1 && document.querySelector('#lgHubGrid [data-lg-tile="deepwater"] .lg-hit-chip') !== null`, 'Hidden search finds dw_sulphur_mult chip on deepwater tile');
+        await setVal('#lgLeagueFilter', 'wildwood_force', 'input');
+        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 1 && document.querySelector('#lgHubGrid [data-lg-tile="wildwood"] .lg-hit-chip') !== null`, 'Hidden search finds wildwood_force chip on wildwood tile');
+        await setVal('#lgLeagueFilter', '', 'input');
+        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 35`, 'Clearing search restores 35 tiles');
+
+        // Curse of the Allflame (3.29) card: all 4 tabs geometry + no duplicate blue banner + 4 veins + Sunken Loot=50 + 14 bottles live %
+        await click('#lgHubGrid [data-lg-tile="deepwater"]');
+        await until(`!document.querySelector('#lgHubDetail').classList.contains('hidden') && document.querySelectorAll('#lgDetailHost [data-lg-inner]').length === 4`, 'Deepwater card opens with 4 inner tabs');
+        await assertLeagueCardGeometry('deepwater/surface');
+
+        await click('#lgDetailHost [data-lg-inner="dive"]');
+        await until(`document.querySelector('#lgDetailHost [data-lgkey="dw_sulphur_mult"]') !== null && document.querySelector('#lgDetailHost [data-dw-veins]') !== null && document.querySelector('#lgDetailHost [data-lgkey="dw_final_lantern_adrenaline"]') !== null`, 'Deepwater Dive tab renders sulphur mult, 4 veins, and final lantern');
+        const dwDiveMeta = await js(`({
+          veinRows: document.querySelectorAll('#lgDetailHost [data-dwvrow]').length,
+          avgText: document.querySelector('#lgDetailHost [data-dwv-avg]')?.innerText || '',
+          noDupBanner: !document.querySelector('#lgDetailHost .lg-dw-honest-note'),
+          overflowX: document.documentElement.scrollWidth > window.innerWidth + 1
+        })`);
+        assert(dwDiveMeta.veinRows === 4 && dwDiveMeta.avgText.includes('95') && dwDiveMeta.noDupBanner && !dwDiveMeta.overflowX,
+          'Deepwater Dive tab metadata failed: ' + JSON.stringify(dwDiveMeta));
+        await assertLeagueCardGeometry('deepwater/dive');
+
+        await click('#lgDetailHost [data-lg-inner="seabed"]');
+        await until(`document.querySelector('#lgDetailHost [data-dw-anchor="sunken_loot"]') !== null && document.querySelectorAll('#lgDetailHost [data-dwbrow]').length === 14`, 'Deepwater Seabed tab renders Sunken Loot anchor and 14 bottles');
+        const dwSeabedMeta = await js(`({
+          anchorInputs: document.querySelectorAll('#lgDetailHost [data-dw-anchor="sunken_loot"] input').length,
+          anchorText: document.querySelector('#lgDetailHost [data-dw-anchor="sunken_loot"]')?.innerText || '',
+          seabedWeightRows: document.querySelectorAll('#lgDetailHost [data-dwsrow]').length,
+          bottleRows: document.querySelectorAll('#lgDetailHost [data-dwbrow]').length,
+          totalText: document.querySelector('#lgDetailHost [data-dwb-total]')?.innerText || '',
+          ringShareBefore: document.querySelector('#lgDetailHost [data-dwbshare="dw_btl_unique_ring"]')?.innerText || ''
+        })`);
+        assert(dwSeabedMeta.anchorInputs === 0 && dwSeabedMeta.anchorText.includes('50') && dwSeabedMeta.seabedWeightRows === 8 && dwSeabedMeta.bottleRows === 14 && dwSeabedMeta.totalText.includes('9868'),
+          'Deepwater Seabed/Bottles contract failed: ' + JSON.stringify(dwSeabedMeta));
+        await assertLeagueCardGeometry('deepwater/seabed');
+        await setVal('#lgDetailHost [data-dwb-inp="dw_btl_unique_ring"]', '4000', 'input');
+        await until(`document.querySelector('#lgDetailHost [data-dwb-total]').innerText.includes('11868') && document.querySelector('#lgDetailHost [data-dwbshare="dw_btl_unique_ring"]').innerText !== ${JSON.stringify(dwSeabedMeta.ringShareBefore)}`, 'Deepwater bottle live % recalculates');
+        await click('#lgDetailHost [data-dwb-reset]');
+        await until(`document.querySelector('#lgDetailHost [data-dwb-total]').innerText.includes('9868')`, 'Deepwater bottles reset restores 9868');
+
+        await click('#lgDetailHost [data-lg-inner="difficulty"]');
+        await until(`document.querySelector('#lgDetailHost .lg-diff-mirror[data-diff-mirror-key="deepwater"]') !== null`, 'Deepwater Difficulty mirror renders');
+        await assertLeagueCardGeometry('deepwater/difficulty');
+
+        // F5 persistence of open card + inner tab (#leagues/deepwater/seabed)
+        await click('#lgDetailHost [data-lg-inner="seabed"]');
+        await until(`window.location.hash === '#leagues/deepwater/seabed'`, 'URL hash must reflect open league card and inner tab');
+        await reload(true);
+        await until(`!document.querySelector('#panelLeagues').classList.contains('hidden') && !document.querySelector('#lgHubDetail').classList.contains('hidden') && document.querySelector('#lgDetailHost [data-lg-inner="seabed"].active') !== null && document.querySelectorAll('#lgDetailHost [data-dwbrow]').length === 14`, 'F5 restores open Deepwater card and Seabed inner tab');
+        await click('#lgDetailHost [data-lg-back]');
+        await until(`!document.querySelector('#lgHubOverview').classList.contains('hidden') && document.querySelectorAll('#lgHubGrid .lg-tile').length === 35`, 'Back button returns to 35-tile overview');
+
+        // Live two-way sync 1: Breach -> Wombgifts & Breach Tree mirror <-> Trees -> Breach (.tree-breach keeps 10 inputs)
+        await click('#lgHubGrid [data-lg-tile="breach"]');
+        await until(`document.querySelector('#lgDetailHost [data-lg-inner="wombgifts"]') !== null`, 'Breach card opens');
+        await click('#lgDetailHost [data-lg-inner="wombgifts"]');
+        await until(`document.querySelector('#lgDetailHost #lgWombBox') !== null`, 'Breach Wombgifts renders');
+        await assertLeagueCardGeometry('breach/wombgifts');
+        await click('#lgDetailHost [data-lg-inner="breach_tree"]');
+        await until(`document.querySelector('#lgDetailHost .lg-breach-tree-mirror [data-sync-field="cap0"]') !== null && (() => { const c = document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-map canvas'); return !!c && c.width > 0 && c.height > 0; })() && document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-message')?.hidden === true`, 'Breach Tree mirror and live embedded graph render');
+        const embedGuard = await js(`({
+          hasEmbeddedClass: !!document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-view.is-embedded'),
+          noSwitch: !document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-switch'),
+          noBreachDetails: !document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-breach'),
+          noBuild: !document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-build'),
+          hasWheelHint: !!document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-wheel-hint')
+        })`);
+        assert(embedGuard.hasEmbeddedClass && embedGuard.noSwitch && embedGuard.noBreachDetails && embedGuard.noBuild && embedGuard.hasWheelHint,
+          'Embedded Breach graph must use .is-embedded without .tree-switch/.tree-breach/.tree-build: ' + JSON.stringify(embedGuard));
+        await assertLeagueCardGeometry('breach/breach_tree');
+        await js(`window.__breachEmbedCanvas = document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-map canvas')`);
+        await setVal('#lgDetailHost .lg-breach-tree-mirror [data-sync-field="cap0"]', '27', 'input');
+        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'Breach Tree mirror edit triggers #bsUnsavedBar');
+        assert.equal(await js(`document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-map canvas') === window.__breachEmbedCanvas`), true,
+          'Editing cap0 in Breach Tree mirror must preserve the exact embedded <canvas> DOM instance');
+        await click('#tabBtnTrees');
+        await until(`!document.querySelector('#panelTrees').classList.contains('hidden') && document.querySelector('#panelTrees [data-tree="breach"]') !== null`, 'Trees tab opens');
+        await click('#panelTrees [data-tree="breach"]');
+        await until(`document.querySelectorAll('.tree-breach input').length === 10 && document.querySelector('.tree-breach [name="cap0"]').value === '27'`, 'Breach Tree mirror synced cap0=27 to native .tree-breach (10 inputs preserved)');
+        assert.equal(await js(`document.querySelectorAll('.tree-map canvas').length`), 1,
+          'Exactly 1 .tree-map canvas must exist in DOM when Trees tab is open');
+        await setVal('.tree-breach [name="cap0"]', '29', 'input');
+        assert.equal(await js(`document.querySelectorAll('.tree-map canvas').length`), 1,
+          'Editing .tree-breach while Leagues tab is hidden must keep exactly 1 .tree-map canvas in DOM');
+        await click('#tabBtnLeagues');
+        await until(`document.querySelector('#lgDetailHost .lg-breach-tree-mirror [data-sync-field="cap0"]')?.value === '29' && (() => { const c = document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-map canvas'); return !!c && c.width > 0 && c.height > 0; })() && document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-message')?.hidden === true`, 'Native .tree-breach edit cap0=29 synced back and embedded graph remounted');
+        await js(`window.__breachEmbedCanvasDiscard = document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-map canvas')`);
+        await click('#btnUnsavedDiscard');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#lgDetailHost .lg-breach-tree-mirror [data-sync-field="cap0"]')?.value === '16'`, 'Composite discard restored Breach Tree cap0 to 16');
+        assert.equal(await js(`document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-map canvas') === window.__breachEmbedCanvasDiscard`), true,
+          'Composite discard must sync Breach Tree mirror in-place without recreating embedded <canvas>');
+
+        // End-to-end embedded Breach graph node edit -> Trees -> Breach verification -> Reset -> return to League Hub
+        const origBreachNodeVal = embedBreachNode.vanillaStats[0].value;
+        const editedBreachNodeVal = origBreachNodeVal + 5;
+        await setVal('#lgDetailHost .lg-breach-graph-host .tree-find input', String(embedBreachNode.graphId), 'input');
+        await click('#lgDetailHost .lg-breach-graph-host .tree-find button:last-child');
+        await until(`document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-meta')?.textContent.includes('#${embedBreachNode.graphId}') && document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-stats input[type="number"]') !== null`, 'Embedded Breach graph selects target node');
+        await setVal('#lgDetailHost .lg-breach-graph-host .tree-stats input[type="number"]', String(editedBreachNodeVal), 'input');
+        const breachNodeSaveStart = treeCalls.length;
+        await click('#lgDetailHost .lg-breach-graph-host .tree-actions button.primary');
+        await until(`document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-stats input[type="number"]')?.value === ${JSON.stringify(String(editedBreachNodeVal))} && document.querySelector('#lgDetailHost [data-lg-inner="breach_tree"] .lg-inner-cnt')?.textContent === '1'`, 'Embedded Breach node save applied and incremented breach_tree badge');
+        assert(treeCalls.slice(breachNodeSaveStart).some(c => c.path === '/api/trees/node/save'), 'Embedded Breach node save must POST /api/trees/node/save');
+        await click('#tabBtnTrees');
+        await until(`!document.querySelector('#panelTrees').classList.contains('hidden') && document.querySelector('#panelTrees [data-tree="breach"]') !== null`, 'Trees tab opens for node sync check');
+        await click('#panelTrees [data-tree="breach"]');
+        await until(`document.querySelector('#panelTrees [data-tree="breach"].active') !== null && document.querySelector('#panelTrees .tree-message')?.hidden === true`, 'Trees -> Breach loads');
+        assert.equal(await js(`document.querySelectorAll('.tree-map canvas').length`), 1,
+          'Exactly 1 .tree-map canvas must exist in DOM after switching from embedded Breach graph to Trees');
+        await setVal('#panelTrees .tree-find input', String(embedBreachNode.graphId), 'input');
+        await click('#panelTrees .tree-find button:last-child');
+        await until(`document.querySelector('#panelTrees .tree-meta')?.textContent.includes('#${embedBreachNode.graphId}') && document.querySelector('#panelTrees .tree-stats input[type="number"]')?.value === ${JSON.stringify(String(editedBreachNodeVal))}`, 'Trees -> Breach reflects edited node value from embedded graph');
+        const breachNodeResetStart = treeCalls.length;
+        await click('#panelTrees .tree-actions button:last-child');
+        await until(`document.querySelector('#panelTrees .tree-stats input[type="number"]')?.value === ${JSON.stringify(String(origBreachNodeVal))}`, 'Trees -> Breach reset restored node to vanilla');
+        assert(treeCalls.slice(breachNodeResetStart).some(c => c.path === '/api/trees/node/reset'), 'Trees -> Breach node reset must POST /api/trees/node/reset');
+        await click('#tabBtnLeagues');
+        await until(`(() => { const c = document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-map canvas'); return !!c && c.width > 0 && c.height > 0; })() && document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-message')?.hidden === true && document.querySelector('#lgDetailHost [data-lg-inner="breach_tree"] .lg-inner-cnt') === null`, 'Returning to League Hub remounts embedded Breach graph and clears badge');
+        await setVal('#lgDetailHost .lg-breach-graph-host .tree-find input', String(embedBreachNode.graphId), 'input');
+        await click('#lgDetailHost .lg-breach-graph-host .tree-find button:last-child');
+        await until(`document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-meta')?.textContent.includes('#${embedBreachNode.graphId}') && document.querySelector('#lgDetailHost .lg-breach-graph-host .tree-stats input[type="number"]')?.value === ${JSON.stringify(String(origBreachNodeVal))}`, 'Embedded Breach graph reflects reset vanilla node value');
+
+        // Live two-way sync 2: Wildwood unified 3-mode spawn + Affliction mirror <-> #panelAffliction
+        await click('#lgDetailHost [data-lg-back]');
+        await click('#lgHubGrid [data-lg-tile="wildwood"]');
+        await until(`document.querySelector('#lgDetailHost [data-ww-mode="force"][data-lgkey="wildwood_force"]') !== null`, 'Wildwood unified 3-mode spawn renders');
+        await assertLeagueCardGeometry('wildwood/map');
+        assert.equal(await js(`document.querySelector('[data-lgkey="wildwood_force"]').getAttribute('aria-label')`),
+          lang === 'ru' ? 'Гарантировать вход (Искривлённая нора)' : 'Guarantee Twisted Burrow Entrance', 'Localized Wildwood force control');
+        await setVal('#lgDetailHost [data-sync-domain="affliction"][data-sync-field="forestChancePct"]', '64', 'input');
+        await until(`document.querySelector('#panelAffliction input[name="forestChancePct"]').value === '64'`, 'Wildwood spawn mirror synced forestChancePct=64 to #panelAffliction');
+        await click('#lgDetailHost [data-ww-mode="force"]');
+        await until(`document.querySelector('#lgDetailHost .lg-ww-aff-fields.is-overridden') !== null && document.querySelector('#lgDetailHost .lg-ww-override-note') !== null`, 'Wildwood force mode dims Affliction fields and displays priority note');
+        await click('#lgDetailHost [data-lg-inner="affliction"]');
+        await until(`document.querySelector('#lgDetailHost .lg-aff-mirror [data-sync-field="enableWarden"]') !== null`, 'Wildwood Affliction mirror renders');
+        await assertLeagueCardGeometry('wildwood/affliction');
+        await click('#lgDetailHost .lg-aff-mirror [data-sync-field="enableWarden"]');
+        await until(`document.querySelector('#panelAffliction input[name="enableWarden"]').checked === true`, 'Affliction mirror synced enableWarden to #panelAffliction');
+
+        // Multi-domain #bsUnsavedBar (leagues + affliction simultaneously dirty -> discard rolls back both)
+        const multiCount = await js(`Number(document.querySelector('#bsUnsavedCount').textContent)`);
+        assert(multiCount >= 3, 'Composite unsaved bar must sum leagues + affliction edits (>= 3), got ' + multiCount);
+        await click('#btnUnsavedDiscard');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#panelAffliction input[name="forestChancePct"]').value === '25' && !document.querySelector('#panelAffliction input[name="enableWarden"]').checked`, 'Composite discard rolled back both leagues and affliction cleanly');
+
+        // Live two-way sync 3: Harvest -> Classic Harvest mirror <-> #craftingClassicHarvestCard + multi-domain save (verifying X-BS-Skip-Revision: 1)
+        await click('#lgDetailHost [data-lg-back]');
+        await click('#lgHubGrid [data-lg-tile="harvest"]');
+        await until(`document.querySelector('#lgDetailHost [data-lg-inner="classic_harvest"]') !== null`, 'Harvest card opens');
+        await click('#lgDetailHost [data-lg-inner="classic_harvest"]');
+        await until(`document.querySelector('#lgDetailHost .lg-harvest-mirror [data-sync-field="classicHarvest.enabled"]') !== null`, 'Classic Harvest mirror renders');
+        await click('#lgDetailHost .lg-harvest-mirror [data-sync-field="classicHarvest.enabled"]');
+        await setVal('#lgDetailHost .lg-harvest-mirror [data-sync-field="classicHarvest.costMultiplier"]', '2.5', 'input');
+        await until(`document.querySelector('#cHarvestEnabled').checked === true && document.querySelector('#cHarvestCostMult').value === '2.5'`, 'Harvest mirror synced enabled & costMultiplier=2.5 to #craftingClassicHarvestCard');
+        await click('#lgDetailHost [data-lg-inner="map"]');
+        await setVal('#lgDetailHost input[type="number"][data-lgkey="harvest_lifeforce"]', '40', 'input');
+        await until(`Number(document.querySelector('#bsUnsavedCount').textContent) >= 3`, 'Composite bar sums Harvest leagues + crafting edits');
+        const postsBeforeMulti = savedPosts.length;
+        await click('#btnUnsavedSave');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'Multi-domain save (leagues + crafting) cleared unsaved bar');
+        const multiEntries = savedPosts.slice(postsBeforeMulti);
+        const multiPosts = multiEntries.map(x => x.path);
+        assert(multiPosts.includes('/api/leagues/save') && multiPosts.includes('/api/crafting/save')
+          && multiEntries.length === 2 && multiEntries[0].skipRevision === '1' && !multiEntries[1].skipRevision,
+          'Multi-domain save must POST both /api/leagues/save and /api/crafting/save with X-BS-Skip-Revision: 1 on intermediate POST only: ' + JSON.stringify(multiEntries));
+        // Cleanly revert Harvest + Classic Harvest so downstream tests see clean defaults
+        await click('#lgDetailHost [data-lg-reset-card]');
+        await until(`document.querySelector('#bsConfirmDialog')?.open`, 'Reset league confirm opens');
+        await click('#bsConfirmOk');
+        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'Reset league marked draft for save');
+        await click('#btnUnsavedSave');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && !document.querySelector('#cHarvestEnabled').checked`, 'Reset league saved and restored clean defaults');
+
+        // Live two-way sync 4: Wave 4 orphan cards — Synthesis <-> Crafting -> Synthesis + smoke Labyrinth / Cadiro / Valdo / Sanctum
+        await click('#lgDetailHost [data-lg-back]');
+        await click('#lgHubGrid [data-lg-tile="synthesis"]');
+        await until(`document.querySelector('#lgDetailHost .lg-synth-mirror [data-sync-field="synthesis.enabled"]') !== null`, 'Synthesis orphan card opens with mirror');
+        await assertLeagueCardGeometry('synthesis/synthesis');
+        await click('#lgDetailHost .lg-synth-mirror [data-sync-field="synthesis.enabled"]');
+        await setVal('#lgDetailHost .lg-synth-mirror [data-sync-field="synthesis.minAreaLevel"]', '75', 'input');
+        await until(`document.querySelector('#cSynthEnabled').checked === true && document.querySelector('#cSynthMinAreaLvl').value === '75'`, 'Synthesis mirror synced enabled & minAreaLevel=75 to #panelCrafting');
+        await click('#tabBtnCrafting');
+        await click('#cSubSynth');
+        await until(`document.querySelector('#cSynthMinAreaLvl').value === '75'`, 'Crafting -> Synthesis displays synced value 75');
+        await setVal('#cSynthMinAreaLvl', '78', 'input');
+        await click('#tabBtnLeagues');
+        await until(`document.querySelector('#lgDetailHost .lg-synth-mirror [data-sync-field="synthesis.minAreaLevel"]')?.value === '78'`, 'Native Crafting -> Synthesis edit synced back to Synthesis card');
+        await click('#btnUnsavedDiscard');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && !document.querySelector('#cSynthEnabled').checked`, 'Discard restored Synthesis cleanly');
+
+        for (const [orphanId, sel] of [
+          ['labyrinth', '.lg-laborb-mirror [data-sync-field="enabled"]'],
+          ['cadiro', '.lg-cadiro-mirror [data-sync-field="cadiroEnabled"]'],
+          ['valdo', '.lg-valdo-mirror [data-sync-field="enabled"]'],
+          ['sanctum', '.lg-diff-mirror[data-diff-mirror-key="sanctum"]']
+        ]) {
+          await setVal('#lgDetailHost [data-lg-jump-card]', orphanId, 'change');
+          await until(`document.querySelector('#lgDetailHost ${sel}') !== null`, `Orphan card ${orphanId} mirror renders`);
+          await assertLeagueCardGeometry(orphanId);
+        }
+
+        await click('#lgDetailHost [data-lg-back]');
+        await until(`!document.querySelector('#lgHubOverview').classList.contains('hidden') && document.querySelector('#tabBtnLeagues .tab-mod-badge') === null`, 'Leagues overview clean and tab badge cleared');
 
         // 1f) Package 3: Uniques auto-select + 36x36 icon, Builder quickstart + icons + map grouping, League Profiles modal, Affliction & Fast Campaign no false highlights
         await click('#tabBtnUniques');
@@ -1216,7 +1471,7 @@ async function main() {
           !document.querySelector('#panelAffliction input[name="wildwoodCommand"]').checked`), 'Forest and Primalist instructions are visible');
 
         await js(`switchTab('campaign', 'fastcampaign')`);
-        await until(`!document.querySelector('#panelFastCampaign').classList.contains('hidden') && typeof fastCampaignLoaded !== 'undefined' && fastCampaignLoaded`, 'fast campaign panel loaded');
+        await until(`!document.querySelector('#panelCampaign').classList.contains('hidden') && !document.querySelector('#dcPaneCampaignWrap').classList.contains('hidden') && !document.querySelector('#panelFastCampaign').classList.contains('hidden') && typeof fastCampaignLoaded !== 'undefined' && fastCampaignLoaded`, 'legacy campaign/fastcampaign opens embedded Fast Campaign');
         assert.equal(await js(`document.querySelectorAll('#panelFastCampaign .is-modified').length`), 0, 'Fast Campaign defaults must have 0 golden is-modified borders');
 
         // 1g) Loot Tab Complete Redesign (Global Multipliers first, Monsters & Difficulty second, Individual Items & Sources third)
@@ -1462,7 +1717,37 @@ async function main() {
         await click('#groupLoot .view-btn[data-open="loot"]');
         await click('#lSubCategories');
         await until(`!document.querySelector('#panelLoot').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'loot panel active and hidden unsaved bar inert');
-        // Real coordinate mouse-click regression for Loot toggles & Full Stack Drops UX
+        const lootCleaned = await js(`(() => ({
+          hasAnchors: !!document.querySelector('#panelLoot #lootQuickAnchors'),
+          hasFs: !!document.querySelector('#panelLoot #lootFullStackCard'),
+          hasAc: !!document.querySelector('#panelLoot #lootAntiClutterCard'),
+          hasSi: !!document.querySelector('#panelLoot #lootSmartIdCard')
+        }))()`);
+        assert(!lootCleaned.hasAnchors && !lootCleaned.hasFs && !lootCleaned.hasAc && !lootCleaned.hasSi,
+          'QoL cards and quick anchors must be moved out of #panelLoot: ' + JSON.stringify(lootCleaned));
+        const qtyTopBefore = await js(`Math.round(document.querySelector('#lGQty').getBoundingClientRect().top)`);
+        await setVal('#lGQty', '3', 'input');
+        const qtyTopAfter = await js(`Math.round(document.querySelector('#lGQty').getBoundingClientRect().top)`);
+        assert(Math.abs(qtyTopAfter - qtyTopBefore) <= 1, `Editing #lGQty must not shift layout vertically (${qtyTopBefore} -> ${qtyTopAfter})`);
+        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === false && document.querySelector('#bsUnsavedCount').textContent === '1'`, 'loot unsaved bar active with count 1');
+        await click('#btnUnsavedDiscard');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'loot discard hides and inerts unsaved bar');
+        assert.equal(await js(`Number(document.querySelector('#lGQty').value)`), 1, 'loot discard reverts unsaved #lGQty to 1');
+
+        // QoL subtab (#tabBtnCampaign -> qol default): all 4 QoL cards, Full Stack UX, partial save, Ctrl+F5 reload & unified Save
+        await click('#tabBtnCampaign');
+        await click('#groupCampaign .view-btn[data-open="qol"]');
+        await until(`!document.querySelector('#panelQol').classList.contains('hidden') && typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && typeof lootLoaded !== 'undefined' && lootLoaded && document.querySelector('#bsUnsavedBar').inert === true`, 'QoL panel active with all 4 cards loaded');
+        const qolLayout = await js(`(() => ({
+          anchors: document.querySelectorAll('#qolQuickAnchors .bs-anchor-btn').length,
+          conv: !!document.querySelector('#panelQol #qolConvenienceCard'),
+          fs: !!document.querySelector('#panelQol #lootFullStackCard'),
+          ac: !!document.querySelector('#panelQol #lootAntiClutterCard'),
+          si: !!document.querySelector('#panelQol #lootSmartIdCard'),
+          petsBtn: !!document.querySelector('#panelQol #btnQolJumpPets')
+        }))()`);
+        assert(qolLayout.anchors === 4 && qolLayout.conv && qolLayout.fs && qolLayout.ac && qolLayout.si && qolLayout.petsBtn,
+          'QoL panel must host 4 quick anchors, all 4 QoL cards, and Pets link: ' + JSON.stringify(qolLayout));
         const fsNeutral = await js(`(() => {
           const rows = [...document.querySelectorAll('#lootFsGrid [data-fs-row]')].map(r => {
             const k = r.dataset.fsRow;
@@ -1519,55 +1804,59 @@ async function main() {
         await click('#tabBtnIdols');
         const affHiddenDisplay = await js(`(() => { const el = document.querySelector('#aff-twwtDropWeight')?.closest('[hidden]'); return el ? getComputedStyle(el).display : 'none'; })()`);
         assert.equal(affHiddenDisplay, 'none', 'Hidden field aff-twwtDropWeight must compute display:none');
-        await click('#tabBtnLoot');
-        await click('#groupLoot .view-btn[data-open="loot"]');
-        await click('#lSubCategories');
-        await until(`!document.querySelector('#panelLoot').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'loot panel restored after Full Stack test');
-        const qtyTopBefore = await js(`Math.round(document.querySelector('#lGQty').getBoundingClientRect().top)`);
-        await setVal('#lGQty', '3', 'input');
-        const qtyTopAfter = await js(`Math.round(document.querySelector('#lGQty').getBoundingClientRect().top)`);
-        assert(Math.abs(qtyTopAfter - qtyTopBefore) <= 1, `Editing #lGQty must not shift layout vertically (${qtyTopBefore} -> ${qtyTopAfter})`);
-        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === false && document.querySelector('#bsUnsavedCount').textContent === '1'`, 'unsaved bar active with count 1');
+        await click('#tabBtnCampaign');
+        await click('#groupCampaign .view-btn[data-open="qol"]');
+        await until(`!document.querySelector('#panelQol').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'QoL panel restored');
+        // Partial QoL save preserves unrelated Convenience draft
+        const doorsOrig = await js(`document.querySelector('#qolAutoOpenDoors').checked`);
+        await realMouseClick('#qolAutoOpenDoors');
+        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedCount').textContent === '1'`, 'QoL unsaved bar active with count 1');
         await click('#lSiEnabled');
-        await until(`document.querySelector('#bsUnsavedCount').textContent === '2'`, 'unsaved bar count reaches 2 after toggling Smart Identify');
+        await until(`document.querySelector('#bsUnsavedCount').textContent === '2'`, 'QoL unsaved bar count reaches 2 after toggling Smart Identify');
         await click('#btnSaveSmartId');
-        await until(`document.querySelector('#bsUnsavedCount').textContent === '1' && !document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'saving Smart Identify keeps #lGQty draft dirty (count 1)');
-        assert.equal(await js(`document.querySelector('#lGQty').value`), '3', '#lGQty draft value preserved after partial Smart Identify save');
+        await until(`document.querySelector('#bsUnsavedCount').textContent === '1' && !document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'saving Smart Identify keeps #qolAutoOpenDoors draft dirty (count 1)');
+        assert.equal(await js(`document.querySelector('#qolAutoOpenDoors').checked`), !doorsOrig, '#qolAutoOpenDoors draft preserved after partial Smart Identify save');
         await click('#btnSaveFullStack');
-        await until(`document.querySelector('#bsUnsavedCount').textContent === '1' && !document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'saving unchanged Full Stack Drops keeps #lGQty draft dirty (count 1)');
+        await until(`document.querySelector('#bsUnsavedCount').textContent === '1' && !document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'saving unchanged Full Stack Drops keeps #qolAutoOpenDoors draft dirty (count 1)');
         await click('#btnUnsavedDiscard');
-        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'discard hides and inerts unsaved bar');
-        assert.equal(await js(`Number(document.querySelector('#lGQty').value)`), 1, 'discard reverts unsaved #lGQty to 1');
-        assert.equal(await js(`document.querySelector('#lSiEnabled').checked`), true, 'discard preserves already-saved #lSiEnabled');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'QoL discard hides and inerts unsaved bar');
+        assert.equal(await js(`document.querySelector('#qolAutoOpenDoors').checked`), doorsOrig, 'QoL discard reverts unsaved #qolAutoOpenDoors');
+        assert.equal(await js(`document.querySelector('#lSiEnabled').checked`), true, 'QoL discard preserves already-saved #lSiEnabled');
         await click('#lSiEnabled');
         await click('#btnSaveSmartId');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && !document.querySelector('#lSiEnabled').checked`, 'Smart Identify restored to off');
 
-        // Regression test: all 4 Loot toggles stay ON across pause, dedicated saves, Ctrl+F5 reload, and top Save
+        // Regression test: all 4 QoL loot toggles stay ON across pause, dedicated saves, Ctrl+F5 reload, and unified #btnUnsavedSave
         const lootToggleIds = ['#lFsEnabled', '#lAcMergeEnabled', '#lAcDeleteEnabled', '#lSiEnabled'];
         for (const tid of lootToggleIds) {
           await realMouseClick(tid);
         }
         await wait(900);
         const stayedOn = await js(`(${JSON.stringify(lootToggleIds)}).every(sel => document.querySelector(sel)?.checked === true)`);
-        assert.equal(stayedOn, true, 'All 4 Loot toggles must stay ON after click + pause without bouncing back');
+        assert.equal(stayedOn, true, 'All 4 QoL drop toggles must stay ON after click + pause without bouncing back');
         await click('#btnSaveFullStack');
         await click('#btnSaveAntiClutter');
         await click('#btnSaveSmartId');
-        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'All 4 Loot toggles saved via section buttons');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'All 4 QoL drop toggles saved via section buttons');
         await reload(true);
-        await until(`typeof lootLoaded !== 'undefined' && lootLoaded && !document.querySelector('#panelLoot').classList.contains('hidden')`, 'Loot panel reloaded after Ctrl+F5');
+        await until(`typeof lootLoaded !== 'undefined' && lootLoaded && typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && !document.querySelector('#panelQol').classList.contains('hidden')`, 'QoL panel reloaded after Ctrl+F5');
         const persistedAfterReload = await js(`(${JSON.stringify(lootToggleIds)}).map(sel => [sel, document.querySelector(sel)?.checked])`);
         assert(persistedAfterReload.every(([, v]) => v === true),
-          'All 4 Loot toggles must remain ON after reload: ' + JSON.stringify(persistedAfterReload));
-        // Toggle all 4 back OFF and save via main #btnSaveLoot (must not bounce back to ON!)
+          'All 4 QoL drop toggles must remain ON after reload: ' + JSON.stringify(persistedAfterReload));
+        // Toggle all 4 back OFF and save via unified #btnUnsavedSave (must not bounce back to ON!)
         for (const tid of lootToggleIds) {
           await realMouseClick(tid);
         }
-        await click('#btnSaveLoot');
-        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'Main #btnSaveLoot persists dirty dedicated loot toggles');
+        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'QoL unsaved bar visible for unified save');
+        await click('#btnUnsavedSave');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'Unified QoL #btnUnsavedSave persists dirty drop toggles');
         const allOffAfterMainSave = await js(`(${JSON.stringify(lootToggleIds)}).every(sel => document.querySelector(sel)?.checked === false)`);
-        assert.equal(allOffAfterMainSave, true, 'All 4 Loot toggles must persist cleanly via #btnSaveLoot without snapping back');
+        assert.equal(allOffAfterMainSave, true, 'All 4 QoL drop toggles must persist cleanly via #btnUnsavedSave without snapping back');
+
+        await click('#tabBtnLoot');
+        await click('#groupLoot .view-btn[data-open="loot"]');
+        await click('#lSubCategories');
+        await until(`!document.querySelector('#panelLoot').classList.contains('hidden')`, 'loot panel active for above-scale test');
 
         await setVal('#lGQty', '20', 'input');
         const lrowOverOn = await js(`(() => {
@@ -1832,14 +2121,14 @@ async function main() {
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'difficulty saved via bottom bar');
 
         await click('#tabBtnCampaign');
-        await click('#groupCampaign .view-btn[data-open="campaign"]');
-        await until(`!document.querySelector('#panelCampaign').classList.contains('hidden')`, 'campaign loaded');
-        assert.equal(await js(`document.querySelectorAll('.bs-toast[data-tone="err"]').length`), 0, 'Campaign tab must not emit error toasts');
+        await click('#groupCampaign .view-btn[data-open="qol"]');
+        await until(`!document.querySelector('#panelQol').classList.contains('hidden') && typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded`, 'QoL view loaded');
+        assert.equal(await js(`document.querySelectorAll('.bs-toast[data-tone="err"]').length`), 0, 'QoL & Campaign tab must not emit error toasts');
         // Wave 3: Auto-Level Gems controls (CWDT guard, delay, server default caps) + 0 EN Cyrillic + optional screenshot
         await until(`!!document.querySelector('#qolAutoLevelProtectCwdt') && !!document.querySelector('#qolAutoLevelDelay') && !!document.querySelector('#qolGemCapName') && !!document.querySelector('#btnAddQolGemCap')`, 'Wave 3 Auto-Level Gems controls rendered');
         if (lang === 'en') {
-          const qolText = await js(`document.querySelector('#qolConvenienceCard').innerText`);
-          assert.doesNotMatch(qolText, /[А-Яа-яЁё]/, 'QoL Convenience EN must contain 0 Cyrillic');
+          const qolText = await js(`document.querySelector('#panelQol').innerText`);
+          assert.doesNotMatch(qolText, /[А-Яа-яЁё]/, 'QoL panel EN must contain 0 Cyrillic');
         }
         if (process.env.BS_WAVE3_SHOTS) {
           fs.mkdirSync(process.env.BS_WAVE3_SHOTS, { recursive: true });
@@ -1870,16 +2159,46 @@ async function main() {
         await js(`document.querySelector('#btnDensityNormal').click()`);
         await click('#tabBtnCampaign');
         await click('#groupCampaign .view-btn[data-open="campaign"]');
-        await until(`!document.querySelector('#panelCampaign').classList.contains('hidden')`, 'campaign re-opened');
+        await until(`!document.querySelector('#panelCampaign').classList.contains('hidden') && difficultyLoaded && fastCampaignLoaded && skipCampaignLoaded && !loadingViews.has('fastcampaign') && !loadingViews.has('skipcampaign')`, 'unified Campaign view loaded with Acts, Fast Campaign & Skip Campaign');
+        if (lang === 'en') {
+          const campText = await js(`document.querySelector('#panelCampaign').innerText`);
+          assert.doesNotMatch(campText, /[А-Яа-яЁё]/, 'Campaign panel EN must contain 0 Cyrillic');
+        }
+        await click('#dcSubBtnCampaign');
         assert(await js(`!document.querySelector('#dcCampEnabled').checked && !document.querySelector('#dcCampMasterWarning').classList.contains('hidden')`), 'campaign master warning visible while off');
+        assert(await js(`!!document.querySelector('#btnJumpQolDoors') && !document.querySelector('#panelFastCampaign').classList.contains('hidden') && document.querySelector('#presetBarFastCampaign')?.offsetParent === null`),
+          'Acts pane must show door QoL hint, embedded Fast Campaign card, and hidden #presetBarFastCampaign');
         await realMouseClick('#dcCampEnabled');
         assert(await js(`document.querySelector('#dcCampMasterWarning').classList.contains('hidden')`), 'campaign master warning hides when enabled');
+        // Live ActsXp × FastXp combined indicator + stacking warning
+        await setVal('#dcActsXp', '2', 'input');
+        await realMouseClick('#fcEnabled');
+        const xpCombo = await js(`(() => ({
+          text: document.querySelector('#dcXpComboBanner')?.innerText || '',
+          stacked: document.querySelector('#dcXpComboBanner')?.classList.contains('is-stacked')
+        }))()`);
+        assert(xpCombo.stacked && /×10\b/.test(xpCombo.text),
+          'Combined ActsXp (2) × FastXp (5) indicator must show ×10 and stacked warning: ' + JSON.stringify(xpCombo));
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'campaign shows unsaved bar');
         await click('#btnUnsavedSave');
-        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'campaign saved via bottom bar');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'unified campaign saved both Acts and Fast Campaign via bottom bar');
+        assert(mockFastCampaignConfig.enabled, 'Fast Campaign enabled via unified Campaign save');
+        assert.match(await js(`document.querySelector('#fcPreview').textContent`), /×\d+.*\+\d+%/, 'fcPreview shows active XP and speed');
+        // Restore Fast Campaign off and ActsXp back to 1
+        await setVal('#dcActsXp', '1', 'input');
+        await realMouseClick('#fcEnabled');
+        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'campaign revert shows unsaved bar');
+        await click('#btnUnsavedSave');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'campaign and fastcampaign reverted cleanly');
+        assert(!mockFastCampaignConfig.enabled, 'Fast Campaign disabled via unified Campaign save');
 
-        await click('#groupCampaign .view-btn[data-open="skipcampaign"]');
-        await until(`!document.querySelector('#panelSkipCampaign').classList.contains('hidden') && skipCampaignLoaded`, 'skipcampaign loaded');
+        // Paragon internal subtab
+        await click('#dcSubBtnParagon');
+        await until(`!document.querySelector('#dcPaneParagon').classList.contains('hidden') && document.querySelector('#dcPaneCampaignWrap').classList.contains('hidden')`, 'Paragon subtab visible');
+
+        // Skip Campaign internal subtab inside Campaign
+        await click('#dcSubBtnSkip');
+        await until(`!document.querySelector('#panelSkipCampaign').classList.contains('hidden') && skipCampaignLoaded`, 'Skip Campaign subtab visible');
         assert(await js(`!document.querySelector('#scEnabled').checked`), 'scEnabled starts off');
         await click('#scEnabled');
         await setVal('#scTargetLevel', '70', 'input');
@@ -1894,21 +2213,11 @@ async function main() {
         await until(`!skipCampaignCfg.enabled && skipCampaignCfg.targetLevel === 68 && document.querySelector('#bsUnsavedBar').classList.contains('hidden')`,
           'Skip Campaign restored to off and target level 68');
 
-        await click('#groupCampaign .view-btn[data-open="fastcampaign"]');
-        // This is the second visit. fastCampaignLoaded is still true while the fresh GET is pending.
-        await until(`!document.querySelector('#panelFastCampaign').classList.contains('hidden') && fastCampaignLoaded
-          && !loadingViews.has('fastcampaign') && !document.querySelector('#btnUnsavedSave').disabled`, 'fastcampaign loaded');
-        await realMouseClick('#fcEnabled');
-        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'fastcampaign shows unsaved bar');
-        await click('#btnUnsavedSave');
-        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'fastcampaign saved via bottom bar');
-        assert(mockFastCampaignConfig.enabled, 'Fast Campaign enabled via POST');
-        assert.match(await js(`document.querySelector('#fcPreview').textContent`), /×\d+.*\+\d+%/, 'fcPreview shows active XP and speed');
-        await realMouseClick('#fcEnabled');
-        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'fastcampaign off shows unsaved bar');
-        await click('#btnUnsavedSave');
-        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'fastcampaign disabled via POST');
-        assert(!mockFastCampaignConfig.enabled, 'Fast Campaign disabled via POST');
+        // Legacy URL hash compatibility (#campaign/skipcampaign & #campaign/fastcampaign)
+        await js(`location.hash = '#campaign/skipcampaign'`);
+        await until(`!document.querySelector('#panelCampaign').classList.contains('hidden') && document.querySelector('#dcSubBtnSkip').classList.contains('active') && !document.querySelector('#panelSkipCampaign').classList.contains('hidden')`, 'legacy #campaign/skipcampaign opens Skip Campaign subtab');
+        await js(`location.hash = '#campaign/fastcampaign'`);
+        await until(`!document.querySelector('#panelCampaign').classList.contains('hidden') && document.querySelector('#dcSubBtnCampaign').classList.contains('active') && !document.querySelector('#dcPaneCampaignWrap').classList.contains('hidden') && !document.querySelector('#panelFastCampaign').classList.contains('hidden')`, 'legacy #campaign/fastcampaign opens Acts & Fast Campaign subtab');
 
         await click('#tabBtnGems');
         await click('#groupGems .view-btn[data-open="awakened"]');
@@ -2294,7 +2603,7 @@ async function main() {
           }`
         });
         await send('Page.navigate', { url: 'http://localhost:7075/' });
-        await until(`document.querySelector('#panelFastCampaign') && !document.querySelector('#panelFastCampaign').classList.contains('hidden') && !document.documentElement.classList.contains('bs-booting')`, 'admin F5 restores campaign/fastcampaign');
+        await until(`document.querySelector('#panelCampaign') && !document.querySelector('#panelCampaign').classList.contains('hidden') && !document.querySelector('#dcPaneCampaignWrap').classList.contains('hidden') && !document.querySelector('#panelFastCampaign').classList.contains('hidden') && !document.documentElement.classList.contains('bs-booting')`, 'admin F5 restores legacy campaign/fastcampaign');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: aFlashId });
         const aFlash = await js(`window.__bsAdminFlash`);
         assert(aFlash.obsRuns > 0 && !aFlash.gemsTabActive && !aFlash.gemsVisible, 'Admin F5 flashed Gems: ' + JSON.stringify(aFlash));
@@ -2844,7 +3153,12 @@ async function main() {
           await openJump();
           await enterJump('xfn', "document.querySelector('#tabBtnAccess.active') && document.querySelector('#aSubBtnFirewall.active') && document.querySelector('#chatHubCard.bs-search-highlight')?.offsetWidth > 0");
           await openJump();
-          await enterJump('автокамни', "document.querySelector('#tabBtnCampaign.active') && document.querySelector('#dcSubBtnCampaign.active') && document.querySelector('#qolAutoLevelGems.bs-search-highlight')?.offsetWidth > 0");
+          await enterJump('автокамни', "document.querySelector('#tabBtnCampaign.active') && !document.querySelector('#panelQol').classList.contains('hidden') && document.querySelector('#qolAutoLevelGems.bs-search-highlight')?.offsetWidth > 0");
+          await openJump();
+          await enterJump('wombgifts', "document.querySelector('#tabBtnLeagues.active') && document.querySelector('#lgWombBox.bs-search-highlight')?.offsetWidth > 0");
+          await openJump();
+          await enterJump('deepwater', "document.querySelector('#tabBtnLeagues.active') && document.querySelector('#lgDetailHost [data-lg-group=\"deepwater\"]') !== null");
+          await click('#lgDetailHost [data-lg-back]');
           await openJump();
           await click('#jumpList .jump-group button');
           assert.equal(await js("window.bsStorage.get('bs_admin_search_recent')"), null);

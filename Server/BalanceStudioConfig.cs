@@ -335,6 +335,13 @@ public sealed class BalanceStudioState
     internal event Action? ConvenienceChanged;
     internal event Action? LootChanged;
     internal event Action? GambaChanged;
+    internal event Action? LeaguesChanged;
+    internal event Action? UniquesChanged;
+    internal event Action? IdolsChanged;
+    internal event Action? CraftingChanged;
+    internal event Action? DifficultyChanged;
+    internal event Action? FastCampaignChanged;
+    internal event Action? LadderChanged;
 
     public static PassiveTreesConfig NormalizeTrees(PassiveTreesConfig? config) =>
         PassiveTreesConfig.Normalize(config, strict: false);
@@ -422,12 +429,18 @@ public sealed class BalanceStudioState
         }
     }
 
-    public void SetUniqueOverride(string key, UniqueOverride? entry)
+    public void SetUniqueOverride(string key, UniqueOverride? entry, IEnumerable<string>? legacyAliasKeysToRemove = null)
     {
         lock (_saveLock)
         {
             var prev = Current;
             var next = new Dictionary<string, UniqueOverride>(prev.UniquesByKey, StringComparer.OrdinalIgnoreCase);
+            if (legacyAliasKeysToRemove is not null)
+            {
+                foreach (string alias in legacyAliasKeysToRemove)
+                    if (!string.Equals(alias, key, StringComparison.OrdinalIgnoreCase))
+                        next.Remove(alias);
+            }
             var normalized = entry is null ? null : NormalizeUnique(entry);
             if (normalized is null || normalized.IsEmpty)
                 next.Remove(key);
@@ -437,6 +450,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { UniquesByKey = next });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) UniquesChanged?.Invoke();
     }
 
     public void ResetAllUniques()
@@ -449,6 +463,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { UniquesByKey = empty });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) UniquesChanged?.Invoke();
     }
 
     public void ReplaceAllUniques(IReadOnlyDictionary<string, UniqueOverride>? uniques)
@@ -470,6 +485,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { UniquesByKey = next });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) UniquesChanged?.Invoke();
     }
 
     public void MergeUniquesPreservingExisting(IReadOnlyDictionary<string, UniqueOverride>? uniques)
@@ -493,6 +509,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { UniquesByKey = next });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) UniquesChanged?.Invoke();
     }
 
     sealed record LegacyUniquePresetActivation(int SchemaVersion, string? Id);
@@ -594,6 +611,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Idols = cleaned });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) IdolsChanged?.Invoke();
     }
 
     public void SetIdolModOverride(string modId, IdolModOverride? entry)
@@ -614,6 +632,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Idols = cleaned });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) IdolsChanged?.Invoke();
     }
 
     public void ResetAllIdols()
@@ -626,6 +645,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Idols = fresh });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) IdolsChanged?.Invoke();
     }
 
     public void SetLootConfig(LootBalanceConfig config, bool keepIndividualWeights = false)
@@ -1575,6 +1595,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Crafting = cleaned });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) CraftingChanged?.Invoke();
     }
 
     public void ResetAllCrafting()
@@ -1587,6 +1608,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Crafting = fresh });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) CraftingChanged?.Invoke();
     }
 
     static List<UniqueStatRange> CleanStatRanges(List<UniqueStatRange>? list)
@@ -2124,6 +2146,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Leagues = cleaned });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) LeaguesChanged?.Invoke();
     }
 
     public void ResetAllLeagues()
@@ -2136,6 +2159,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Leagues = fresh });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) LeaguesChanged?.Invoke();
     }
 
     internal static LeagueMechanicsConfig NormalizeLeagues(LeagueMechanicsConfig? cfg)
@@ -2181,6 +2205,52 @@ public sealed class BalanceStudioState
         {
             cleanVals["sys_delve_max_items"] = dMin;
         }
+
+        // Enforce min <= max across all 4 Deepwater min/max pairs (comparing against effective defaults).
+        foreach (var (minKey, maxKey) in LeagueStatCatalog.DeepwaterMinMaxPairs)
+        {
+            if (!LeagueStatCatalog.ByKey.TryGetValue(minKey, out var minDesc)
+                || !LeagueStatCatalog.ByKey.TryGetValue(maxKey, out var maxDesc))
+                continue;
+            double effMin = cleanVals.TryGetValue(minKey, out double vMin) ? vMin : minDesc.DefaultValue;
+            double effMax = cleanVals.TryGetValue(maxKey, out double vMax) ? vMax : maxDesc.DefaultValue;
+            if (effMin > effMax)
+            {
+                double fixedMax = Math.Round(Math.Clamp(effMin, maxDesc.Min, maxDesc.Max), 3);
+                if (LeagueStatCatalog.IsDefault(maxDesc, fixedMax))
+                    cleanVals.Remove(maxKey);
+                else
+                    cleanVals[maxKey] = fixedMax;
+            }
+        }
+
+        // Guard weighted Deepwater pools against all-zero total sums (which would break core weighted picks).
+        static void GuardPositiveWeightSum(Dictionary<string, double> vals, string[] keys)
+        {
+            double sum = 0;
+            bool anyOverridden = false;
+            foreach (string key in keys)
+            {
+                if (!LeagueStatCatalog.ByKey.TryGetValue(key, out var d)) continue;
+                if (vals.TryGetValue(key, out double v))
+                {
+                    anyOverridden = true;
+                    sum += Math.Max(0, v);
+                }
+                else
+                {
+                    sum += Math.Max(0, d.DefaultValue);
+                }
+            }
+            if (anyOverridden && sum <= 0)
+            {
+                foreach (string key in keys)
+                    vals.Remove(key);
+            }
+        }
+
+        GuardPositiveWeightSum(cleanVals, LeagueStatCatalog.DeepwaterSulphurShareKeys);
+        GuardPositiveWeightSum(cleanVals, LeagueStatCatalog.DeepwaterBottleWeightKeys);
 
         var cleanCustom = new List<CustomMapStatEntry>();
         var seenStatIds = new HashSet<uint>();
@@ -2251,6 +2321,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Difficulty = cleaned });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) DifficultyChanged?.Invoke();
     }
 
     internal event Action? AfflictionChanged;
@@ -2264,7 +2335,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Affliction = cleaned });
             Interlocked.Increment(ref _version);
         }
-        AfflictionChanged?.Invoke();
+        if (_pending is null) AfflictionChanged?.Invoke();
     }
 
     AfflictionConfig LoadAffliction()
@@ -2291,6 +2362,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { FastCampaign = cleaned });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) FastCampaignChanged?.Invoke();
     }
 
     FastCampaignConfig LoadFastCampaign()
@@ -2767,6 +2839,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Ladder = cleaned });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) LadderChanged?.Invoke();
     }
 
     public void ResetAllLadder()
@@ -2779,6 +2852,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, prev with { Ladder = fresh });
             Interlocked.Increment(ref _version);
         }
+        if (_pending is null) LadderChanged?.Invoke();
     }
 
     internal static LadderConfig NormalizeLadder(LadderConfig? cfg)
@@ -3202,50 +3276,38 @@ public sealed class BalanceStudioState
         {
             next = next with { Trees = PassiveTreesConfig.Normalize(next.Trees, strict: true) };
             safety = history.RecordSnapshot("presets", "before_profile", isSafety: true);
-            try
+            var files = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
             {
-                SaveJson(GemsFilePath, next.GemsByEffectId);
-                SaveJson(AwakenedFilePath, next.Awakened);
-                SaveJson(UniquesFilePath, next.UniquesByKey);
-                SaveJson(IdolsFilePath, next.Idols);
-                SaveJson(LootFilePath, next.Loot);
-                SaveJson(ExcitingFilePath, next.Exciting);
-                SaveJson(GambaFilePath, next.Gamba);
-                SaveJson(CosmeticsFilePath, next.Cosmetics);
-                SaveJson(CraftingFilePath, next.Crafting);
-                SaveJson(LeaguesFilePath, next.Leagues);
-                SaveJson(DifficultyFilePath, next.Difficulty);
-                SaveJson(ChallengesFilePath, next.Challenges);
-                SaveJson(LadderFilePath, next.Ladder);
-                SaveJson(SkipCampaignFilePath, next.SkipCampaign);
-                SaveJson(FastCampaignFilePath, next.FastCampaign);
-                SaveJson(AfflictionFilePath, next.Affliction);
-                SaveJson(ConvenienceFilePath, next.EffectiveConvenience);
-                SaveJson(TreesFilePath, next.EffectiveTrees);
-                SaveJson(ChatHubFilePath, next.EffectiveChatHub);
-                SaveJson(DropFeedConfigFilePath, next.EffectiveDropFeed);
-                SaveJson(DeathRecapConfigFilePath, next.EffectiveDeathRecap);
-                SaveJson(CurrencyExchangeFilePath, next.EffectiveCurrencyExchange);
-                SaveJson(LabEnchantOrbFilePath, next.EffectiveLabEnchantOrb);
-                SaveJson(CadiroFatedFilePath, next.EffectiveCadiroFated);
-            }
-            catch
-            {
-                if (history.TryLoadRevision(safety.Id, out var previous, out _))
-                    history.RestoreFilesToDisk(previous!, balanceOnly: true);
-                throw;
-            }
+                [GemsFilePath] = JsonSerializer.Serialize(next.GemsByEffectId, JsonOptions),
+                [AwakenedFilePath] = JsonSerializer.Serialize(next.Awakened, JsonOptions),
+                [UniquesFilePath] = JsonSerializer.Serialize(next.UniquesByKey, JsonOptions),
+                [IdolsFilePath] = JsonSerializer.Serialize(next.Idols, JsonOptions),
+                [LootFilePath] = JsonSerializer.Serialize(next.Loot, JsonOptions),
+                [ExcitingFilePath] = JsonSerializer.Serialize(next.Exciting, JsonOptions),
+                [GambaFilePath] = JsonSerializer.Serialize(next.Gamba, JsonOptions),
+                [CosmeticsFilePath] = JsonSerializer.Serialize(next.Cosmetics, JsonOptions),
+                [CraftingFilePath] = JsonSerializer.Serialize(next.Crafting, JsonOptions),
+                [LeaguesFilePath] = JsonSerializer.Serialize(next.Leagues, JsonOptions),
+                [DifficultyFilePath] = JsonSerializer.Serialize(next.Difficulty, JsonOptions),
+                [ChallengesFilePath] = JsonSerializer.Serialize(next.Challenges, JsonOptions),
+                [LadderFilePath] = JsonSerializer.Serialize(next.Ladder, JsonOptions),
+                [SkipCampaignFilePath] = JsonSerializer.Serialize(next.SkipCampaign, JsonOptions),
+                [FastCampaignFilePath] = JsonSerializer.Serialize(next.FastCampaign, JsonOptions),
+                [AfflictionFilePath] = JsonSerializer.Serialize(next.Affliction, JsonOptions),
+                [ConvenienceFilePath] = JsonSerializer.Serialize(next.EffectiveConvenience, JsonOptions),
+                [TreesFilePath] = JsonSerializer.Serialize(next.EffectiveTrees, JsonOptions),
+                [ChatHubFilePath] = JsonSerializer.Serialize(next.EffectiveChatHub, JsonOptions),
+                [DropFeedConfigFilePath] = JsonSerializer.Serialize(next.EffectiveDropFeed, JsonOptions),
+                [DeathRecapConfigFilePath] = JsonSerializer.Serialize(next.EffectiveDeathRecap, JsonOptions),
+                [CurrencyExchangeFilePath] = JsonSerializer.Serialize(next.EffectiveCurrencyExchange, JsonOptions),
+                [LabEnchantOrbFilePath] = JsonSerializer.Serialize(next.EffectiveLabEnchantOrb, JsonOptions),
+                [CadiroFatedFilePath] = JsonSerializer.Serialize(next.EffectiveCadiroFated, JsonOptions),
+            };
+            RevisionHistoryService.CommitFiles(files, _log);
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
-        ConvenienceChanged?.Invoke();
-        TreesChanged?.Invoke();
-        GemsChanged?.Invoke();
-        AfflictionChanged?.Invoke();
-        ChatHubChanged?.Invoke();
-        DropFeedChanged?.Invoke();
-        DeathRecapChanged?.Invoke();
-        CurrencyExchangeChanged?.Invoke();
+        NotifyChanged(null);
         return safety;
     }
 
@@ -3274,14 +3336,7 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, next);
             Interlocked.Increment(ref _version);
         }
-        ConvenienceChanged?.Invoke();
-        TreesChanged?.Invoke();
-        GemsChanged?.Invoke();
-        AfflictionChanged?.Invoke();
-        ChatHubChanged?.Invoke();
-        DropFeedChanged?.Invoke();
-        DeathRecapChanged?.Invoke();
-        CurrencyExchangeChanged?.Invoke();
+        NotifyChanged(null);
     }
 
     readonly Dictionary<string, string?>? _pending;
@@ -3306,16 +3361,31 @@ public sealed class BalanceStudioState
             Volatile.Write(ref _snapshot, candidate.Current);
             Interlocked.Increment(ref _version);
         }
-        if (files.ContainsKey(ConvenienceFilePath)) ConvenienceChanged?.Invoke();
-        if (files.ContainsKey(LootFilePath)) LootChanged?.Invoke();
-        if (files.ContainsKey(GambaFilePath)) GambaChanged?.Invoke();
-        if (files.ContainsKey(TreesFilePath)) TreesChanged?.Invoke();
-        if (files.ContainsKey(GemsFilePath)) GemsChanged?.Invoke();
-        if (files.ContainsKey(AfflictionFilePath)) AfflictionChanged?.Invoke();
-        if (files.ContainsKey(ChatHubFilePath)) ChatHubChanged?.Invoke();
-        if (files.ContainsKey(DropFeedConfigFilePath)) DropFeedChanged?.Invoke();
-        if (files.ContainsKey(DeathRecapConfigFilePath)) DeathRecapChanged?.Invoke();
-        if (files.ContainsKey(CurrencyExchangeFilePath)) CurrencyExchangeChanged?.Invoke();
+        NotifyChanged(files);
+    }
+
+    void NotifyChanged(IReadOnlyDictionary<string, string?>? changedFiles)
+    {
+        bool all = changedFiles is null;
+        bool Has(string path) => all || changedFiles!.ContainsKey(path);
+
+        if (Has(ConvenienceFilePath)) ConvenienceChanged?.Invoke();
+        if (Has(LootFilePath)) LootChanged?.Invoke();
+        if (Has(UniquesFilePath)) UniquesChanged?.Invoke();
+        if (Has(IdolsFilePath)) IdolsChanged?.Invoke();
+        if (Has(CraftingFilePath)) CraftingChanged?.Invoke();
+        if (Has(GambaFilePath)) GambaChanged?.Invoke();
+        if (Has(TreesFilePath)) TreesChanged?.Invoke();
+        if (Has(GemsFilePath)) GemsChanged?.Invoke();
+        if (Has(LeaguesFilePath)) LeaguesChanged?.Invoke();
+        if (Has(DifficultyFilePath)) DifficultyChanged?.Invoke();
+        if (Has(FastCampaignFilePath)) FastCampaignChanged?.Invoke();
+        if (Has(AfflictionFilePath)) AfflictionChanged?.Invoke();
+        if (Has(ChatHubFilePath)) ChatHubChanged?.Invoke();
+        if (Has(DropFeedConfigFilePath)) DropFeedChanged?.Invoke();
+        if (Has(DeathRecapConfigFilePath)) DeathRecapChanged?.Invoke();
+        if (Has(CurrencyExchangeFilePath)) CurrencyExchangeChanged?.Invoke();
+        if (Has(LadderFilePath)) LadderChanged?.Invoke();
     }
 
     void SaveJson<T>(string path, T value)

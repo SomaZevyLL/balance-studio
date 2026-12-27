@@ -10,7 +10,7 @@ public sealed partial class WebEditorServer
     Task<bool> TryHandleCoreStatusAsync(StudioHttpContext ctx, string method, string path) =>
         TryHandleCoreStatusAsync(ctx, method, path, _coreStatus,
             () => _state.Current,
-            ModCompatibilityRegistry.GetLoadedModIds);
+            () => ModCompatibilityRegistry.GetLoadedModIds(() => Volatile.Read(ref _disposed) != 0 || _shutdown.IsCancellationRequested));
 
     internal static async Task<bool> TryHandleCoreStatusAsync(
         StudioHttpContext ctx,
