@@ -161,6 +161,7 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=torment]", "Torment", "Torment", "Настроить параметры механики на картах", "Customize map encounter settings", "терзаемые мучительные духи spirits"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=vaal_side]", "Vaal Side Areas", "Vaal Side Areas", "Настроить параметры механики на картах", "Customize map encounter settings", "побочные зоны ваал vaal_side"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=allflame_embers]", "Allflame Embers", "Allflame Embers", "Настроить параметры механики на картах", "Customize map encounter settings", "всепламя угли паки allflame_embers"],
+    ["leagues//lgSubBtnMapsCore", "#v1419Title", "Бури", "Tempests", "Сияющая буря и относительные веса храмовых бурь для новых карт", "Radiant storm and relative temple storm weights for new maps", "бури храм сияние tempest storm radiant"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=deepwater]", "Curse of the Allflame (3.29)", "Curse of the Allflame (3.29)", "Настроить параметры механики на картах", "Customize map encounter settings", "глубоководье плавания фонари дукаты deepwater sulphur сера бутылки bottle подлодка сундуки cursed ducat проклятые дукаты craiceann kindling allflame"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=faridun]", "Mirage (Faridun)", "Mirage (Faridun)", "Настроить параметры механики на картах", "Customize map encounter settings", "фаридун мираж faridun"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=mercenary]", "Mercenaries", "Mercenaries", "Настроить параметры механики на картах", "Customize map encounter settings", "наёмники наемники mercenary"],
@@ -173,6 +174,7 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnLeagues", "[data-lg-group=legion]", "Legion", "Legion", "Настроить параметры механики на картах", "Customize map encounter settings", "легион монолиты генералы"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=blight]", "Blight", "Blight", "Настроить параметры механики на картах", "Customize map encounter settings", "скверна блайт башни масла"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=abyss]", "Abyss", "Abyss", "Настроить параметры механики на картах", "Customize map encounter settings", "бездна глубины шпиль стигии"],
+    ["leagues//lgSubBtnLeagues", "#v1415Title", "Симулякр (волны)", "Simulacrum waves", "Нагрузка волн Симулякра, прогресс, шансы боссов и бонусная стопка", "Simulacrum wave pacing, progress, boss chances and wave bonus stack", "симулякр омни коссис волны simulacrum kosis omniphobia waves бонус награды reward bonus"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=delirium]", "Delirium", "Delirium", "Настроить параметры механики на картах", "Customize map encounter settings", "делириум туман симулякр кластеры"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=ritual]", "Ritual", "Ritual", "Настроить параметры механики на картах", "Customize map encounter settings", "ритуал дань сосуды"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=essence]", "Essence", "Essence", "Настроить параметры механики на картах", "Customize map encounter settings", "сущность эссенции сущности монолиты"],
@@ -186,6 +188,7 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnEndgame", "[data-lg-group=delve]", "Delve (Niko)", "Delve (Niko)", "Настроить параметры механики на картах", "Customize map encounter settings", "спуск шахта нико сульфит азурит"],
     ["leagues//lgSubBtnEndgame", "[data-lg-group=settlers]", "Settlers (Kingsmarch)", "Settlers (Kingsmarch)", "Настроить параметры механики на картах", "Customize map encounter settings", "поселенцы калгуур руда кингсмарч"],
     ["leagues//lgSubBtnEndgame", "#v1413Title", "Кингсмарш, Дикий лес и эволюция", "Kingsmarch, Wildwood and evolution", "Настройки поселенцев Кингсмарша: руда, зарплаты, порт и карты", "Kingsmarch settlers native module: ore, wages, shipping and maps", "поселенцы руда поселение кингсмарш settlers ore kingsmarch town native"],
+    ["leagues//lgSubBtnEndgame", "#v1417Title", "Святилище", "Sanctum", "Потеря решимости, ловушки, поглощение, комнаты и цены торговца", "Resolve loss, traps, absorption, visible rooms and merchant prices", "решимость вдохновение ловушки ауреусы sanctum inspiration merchant trap"],
     ["leagues//lgSubBtnEndgame", "[data-lg-group=sanctum]", "Forbidden Sanctum", "Forbidden Sanctum", "Сложность монстров Святилища и ссылка на дроп Lycia", "Forbidden Sanctum monster difficulty and Lycia boss drop link", "санктум святилище запретное лиция lycia sanctum"]
   ];
   const descriptions = {
@@ -497,6 +500,15 @@ const quickSearch = (() => {
         handledLeagueCard = true;
       } else if (item.selector === '#v1413Third') {
         openLeagueCard('shrine', 'evolution', '#v1413Third');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1415Title') {
+        openLeagueCard('delirium', 'simulacrum', '#v1415Title');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1417Title') {
+        openLeagueCard('sanctum', 'formulas', '#v1417Title');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1419Title') {
+        openLeagueCard('tempest', 'tempest', '#v1419Title');
         handledLeagueCard = true;
       } else {
         const gm = item.selector?.match(/^\[data-lg-group=(\w+)\]$/);

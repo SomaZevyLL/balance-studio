@@ -21,6 +21,7 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
     bool _settlersApplied;
 
     (double Wild, double Vivid, double Primal) _activePlayerBonuses;
+    TempestEngine? _tempestEngine;
     int _disposed;
 
     public LeagueMechanicsEngine(BalanceStudioState state, SystemSettingsCoordinator settingsCoordinator, Action<string> log)
@@ -31,6 +32,12 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
     }
 
     internal bool IsRegistered { get; private set; }
+
+    internal void AttachTempest(TempestEngine tempest) => Volatile.Write(ref _tempestEngine, tempest);
+
+    internal void DetachTempest(TempestEngine tempest) => Interlocked.CompareExchange(ref _tempestEngine, null, tempest);
+
+    TempestConfig? CurrentActiveTempest() => Volatile.Read(ref _tempestEngine)?.ActiveConfig;
 
     public void Register(string ownerId)
     {
@@ -97,12 +104,24 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
         or Stat.AtlasKeystoneExtremeArchaeology;
 
     void OnMapAtlas(string? league, MapDevice.Run map, IReadOnlyList<AtlasPassives.Node> nodes, Dictionary<uint, int> atlas)
-        => ApplyEarlyAtlas(_state.Current.Leagues, map, atlas, Game.MapDevices);
+        => ApplyEarlyAtlas(_state.Current.Leagues, map, atlas, Game.MapDevices, CurrentActiveTempest());
 
     internal static void ApplyEarlyAtlas(LeagueMechanicsConfig cfg, MapDevice.Run map, Dictionary<uint, int> atlas, MapDevice devices)
+        => ApplyEarlyAtlas(cfg, map, atlas, devices, tempest: null);
+
+    internal static void ApplyEarlyAtlas(
+        LeagueMechanicsConfig cfg,
+        MapDevice.Run map,
+        Dictionary<uint, int> atlas,
+        MapDevice devices,
+        TempestConfig? tempest)
     {
-        if (!cfg.AnyActive || !map.Atlas || !Eligible(map, map.Area.Hash16, devices)) return;
-        ApplyEarlyAtlasStats(cfg, atlas);
+        bool tempestActive = tempest is { HasActiveEffect: true };
+        if ((!cfg.AnyActive && !tempestActive) || !map.Atlas || !Eligible(map, map.Area.Hash16, devices)) return;
+        if (cfg.AnyActive)
+            ApplyEarlyAtlasStats(cfg, atlas);
+        if (tempestActive)
+            TempestEngine.ApplyConfigToStats(tempest, atlas, cfg);
     }
 
     internal static void ApplyEarlyAtlasStats(LeagueMechanicsConfig cfg, Dictionary<uint, int> target)
@@ -135,19 +154,32 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
     }
 
     void OnAreaStats(AreaStatsRequest request, Dictionary<uint, int> stats)
-        => ApplyArea(_state.Current.Leagues, request, stats, Game.MapDevices);
+        => ApplyArea(_state.Current.Leagues, request, stats, Game.MapDevices, CurrentActiveTempest());
 
     internal static void ApplyArea(LeagueMechanicsConfig cfg, AreaStatsRequest request, Dictionary<uint, int> stats, MapDevice devices)
+        => ApplyArea(cfg, request, stats, devices, tempest: null);
+
+    internal static void ApplyArea(
+        LeagueMechanicsConfig cfg,
+        AreaStatsRequest request,
+        Dictionary<uint, int> stats,
+        MapDevice devices,
+        TempestConfig? tempest)
     {
-        if (!cfg.AnyActive) return;
+        bool tempestActive = tempest is { HasActiveEffect: true };
+        if (!cfg.AnyActive && !tempestActive) return;
         if (IsDeepwaterArea(request))
         {
-            ApplyDeepwaterStats(cfg, stats);
+            if (cfg.AnyActive)
+                ApplyDeepwaterStats(cfg, stats);
             return;
         }
         if (request.Map is not { } map || (!map.Atlas && !cfg.ApplyToNonAtlasMaps)
             || !Eligible(map, request.Area, devices)) return;
-        ApplyMapStats(cfg, stats, request, skipEarlyAtlas: map.Atlas);
+        if (cfg.AnyActive)
+            ApplyMapStats(cfg, stats, request, skipEarlyAtlas: map.Atlas);
+        if (tempestActive && !map.Atlas)
+            TempestEngine.ApplyConfigToStats(tempest, stats, cfg);
     }
 
     internal static void ApplyDeepwaterStats(LeagueMechanicsConfig cfg, Dictionary<uint, int> target)
@@ -627,6 +659,7 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         IsRegistered = false;
+        Volatile.Write(ref _tempestEngine, null);
         Program.ServerModules.Reloaded -= OnModulesReloaded;
         _state.LeaguesChanged -= SyncAll;
         lock (_syncLock)

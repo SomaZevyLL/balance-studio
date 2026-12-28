@@ -50,6 +50,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     ModulesEngine? _modulesEngine;
     BackupEngine? _backupEngine;
     ScheduleEngine? _scheduleEngine;
+    WavesEngine? _wavesEngine;
+    SanctumEngine? _sanctumEngine;
+    TempestEngine? _tempestEngine;
 
     public void Load(IModContext mod)
     {
@@ -180,6 +183,18 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _formulaLab = new FormulaLabEngine(id, mod.Log, () => _currencyExchange?.ActiveGoldFeeFormula);
         mod.Lifetime.Own(_formulaLab);
         _formulaLab.Register(_v14Engine);
+
+        _wavesEngine = new WavesEngine(_settingsCoordinator, mod.Log);
+        mod.Lifetime.Own(_wavesEngine);
+        _wavesEngine.Register(_v14Engine);
+
+        _sanctumEngine = new SanctumEngine(_formulaLab, mod.Log);
+        mod.Lifetime.Own(_sanctumEngine);
+        _sanctumEngine.Register(_v14Engine);
+
+        _tempestEngine = new TempestEngine(state, mod.Log);
+        mod.Lifetime.Own(_tempestEngine);
+        _tempestEngine.Register(_v14Engine, _leaguesEngine);
 
         _modulesEngine = new ModulesEngine(mod.Log);
         mod.Lifetime.Own(_modulesEngine);

@@ -178,7 +178,8 @@ const LG_GROUP_SVG = {
   labyrinth: lgSvg('<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h12v6H9v-3h3M15 3v3M9 21v-3"/>'),
   cadiro: lgSvg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 4v4M12 16v4M4 12h4M16 12h4"/>'),
   valdo: lgSvg('<rect x="4" y="6" width="16" height="13" rx="2"/><path d="M4 11h16M12 6v13M8.5 6C8.5 4.3 10 3.5 12 6c2-2.5 3.5-1.7 3.5 0"/>'),
-  sanctum: lgSvg('<path d="M12 3l7 5v11H5V8l7-5z"/><path d="M9 19v-6a3 3 0 0 1 6 0v6"/>')
+  sanctum: lgSvg('<path d="M12 3l7 5v11H5V8l7-5z"/><path d="M9 19v-6a3 3 0 0 1 6 0v6"/>'),
+  tempest: lgSvg('<path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/>')
 };
 function leagueGroupIcon(id) { return LG_GROUP_SVG[id] || LG_GROUP_SVG.global_maps; }
 function getAllHubGroups() {
@@ -1203,7 +1204,11 @@ function renderLeagueDetailView() {
       ? ' id="v1412Btn"'
       : (grp.id === 'settlers' && t.id === 'native')
         ? ' id="v1413Btn"'
-        : '';
+        : (grp.id === 'delirium' && t.id === 'simulacrum')
+          ? ' id="v1415Btn"'
+          : (grp.id === 'sanctum' && t.id === 'formulas')
+            ? ' id="v1417Btn"'
+            : '';
     return `<button type="button"${btnIdAttr} class="lg-inner-tab${active ? ' active' : ''}" data-lg-inner="${esc(t.id)}" aria-pressed="${active}">
       <span>${esc(ht[t.labelKey] || t.id)}</span>
       ${c > 0 ? `<span class="lg-inner-cnt">${c}</span>` : ''}
@@ -1280,6 +1285,12 @@ function renderLeagueDetailView() {
     v14Settlers.renderWildwoodTab(body, tokenCheck);
   } else if (activeTab.kind === 'v14_shrine_evolution' && typeof v14Settlers !== 'undefined') {
     v14Settlers.renderShrineEvolutionTab(body, tokenCheck);
+  } else if (activeTab.kind === 'v14_waves' && typeof v14Waves !== 'undefined') {
+    v14Waves.renderTab(body, tokenCheck);
+  } else if (activeTab.kind === 'v14_sanctum' && typeof v14Sanctum !== 'undefined') {
+    v14Sanctum.renderTab(body, tokenCheck);
+  } else if (activeTab.kind === 'v14_tempest' && typeof v14Tempest !== 'undefined') {
+    v14Tempest.renderTab(body, tokenCheck);
   } else if (activeTab.kind === 'mirror_difficulty' && spec.diffKey && typeof leaguesHubMirrors !== 'undefined') {
     leaguesHubMirrors.renderDifficultyMirror(body, spec.diffKey, tokenCheck);
   } else if (activeTab.kind === 'wildwood_spawn') {
@@ -1667,7 +1678,7 @@ function wireLeaguesSyncSubscriptions() {
         refreshLeagueHubBadges();
         return;
       }
-      if (payload.domain === 'v14.modules' && payload.kind === 'draft') {
+      if ((payload.domain === 'v14.modules' || payload.domain === 'v14.waves' || payload.domain === 'v14.sanctum' || payload.domain === 'v14.tempest') && payload.kind === 'draft') {
         refreshLeagueHubBadges();
         return;
       }
@@ -1681,7 +1692,7 @@ function wireLeaguesSyncSubscriptions() {
       renderLeagueHubGrid();
     }
   };
-  for (const domain of ['affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo', 'v14.modules']) {
+  for (const domain of ['affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo', 'v14.modules', 'v14.waves', 'v14.sanctum', 'v14.tempest']) {
     bsSync.subscribe(domain, onLinkedChange, origin);
   }
 }
@@ -1695,7 +1706,7 @@ function wireLeaguesEvents() {
   studioNav.register('leagues', {
     save: saveLeagues,
     discard: discardLeagues,
-    linkedDomains: () => ['v14.modules', 'leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']
+    linkedDomains: () => ['v14.modules', 'v14.waves', 'v14.sanctum', 'v14.tempest', 'leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']
   });
   wireLeaguesSyncSubscriptions();
   if ($('lgEnabled')) {

@@ -173,7 +173,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_TEMPEST_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -1357,8 +1357,8 @@ async function runBsSyncVmTests() {
   check(dwTab === 'dive' && dwChartTab === 'dive' && dwBtlTab === 'seabed' && brWombTab === 'wombgifts',
     'getLeagueParamInnerTab must map deepwater & breach parameters to exact inner tabs');
   const vGroups = vm.runInContext('leaguesHubMirrors.getVirtualGroups()', ctx);
-  check(Array.isArray(vGroups) && vGroups.length === 5 && ['synthesis', 'labyrinth', 'cadiro', 'valdo', 'sanctum'].every(id => vGroups.some(g => g.id === id)),
-    'LEAGUE_HUB_REGISTRY must expose all 5 orphan league cards');
+  check(Array.isArray(vGroups) && vGroups.length === 6 && ['synthesis', 'labyrinth', 'cadiro', 'valdo', 'sanctum', 'tempest'].every(id => vGroups.some(g => g.id === id)),
+    'LEAGUE_HUB_REGISTRY must expose all 6 virtual league cards (incl. tempest)');
   vm.runInContext("openLeagueCard('synthesis', 'synthesis', '', { persist: false })", ctx);
   const openCard = vm.runInContext('getOpenLeagueCard()', ctx);
   check(openCard && openCard.cardId === 'synthesis' && openCard.innerTab === 'synthesis',
@@ -1422,6 +1422,7 @@ async function runV14FrameworkVmTests() {
         open: false,
         textContent: '',
         title: '',
+        style: {},
         parentElement: null,
         isConnected: true,
         focused: false,
@@ -1646,6 +1647,7 @@ async function runV14FrameworkVmTests() {
       readyState: 'complete',
       activeElement: null,
       createElement: tag => makeNode(tag),
+      createTextNode: txt => makeNode('#text', { textContent: String(txt ?? '') }),
       getElementById: id => byId.get(id) || null,
       querySelector: sel => sel === 'main' ? main : rootDoc.querySelector(sel),
       querySelectorAll: sel => rootDoc.querySelectorAll(sel),
@@ -2940,8 +2942,8 @@ async function runV14FrameworkVmTests() {
       && stTab?.kind === 'v14_settlers_native' && stTab?.domain === 'v14.modules'
       && wwTab?.kind === 'v14_wildwood_native' && wwTab?.domain === 'v14.modules'
       && shTab?.kind === 'v14_shrine_evolution' && shTab?.domain === 'v14.modules'
-      && vm.runInContext('leaguesHubMirrors', hubCtx).getVirtualGroups().length === 5,
-      'LEAGUE_HUB_REGISTRY registers all 4 V14-12/13 inner tabs under existing cards without adding extra cards');
+      && vm.runInContext('leaguesHubMirrors', hubCtx).getVirtualGroups().length === 6,
+      'LEAGUE_HUB_REGISTRY registers all 4 V14-12/13 inner tabs under existing cards and preserves 6 virtual cards');
 
     // Deep routes resolve to exact League Hub cards + inner tabs
     for (const [hash, card, inner] of [
@@ -3472,6 +3474,234 @@ async function runV14FrameworkVmTests() {
       && bsViewResetCount === 0,
       'V14-26/27 RU->EN switch preserves draft, emits 0 Cyrillic, and never calls bsView(..., true)');
   }
+
+  // 17) V14-15 (Simulacrum Waves) + V14-17 (Sanctum) + V14-19 (Tempests) in League Hub:
+  //     pure DOM, 0 fetch/alert/confirm/bsView(..., true), 0 guest portal exposure, exact RU/EN labels,
+  //     LEAGUE_HUB_REGISTRY (36 cards / 6 virtual incl. tempest), domains v14.waves / v14.sanctum / v14.tempest in bsSync,
+  //     deep routes (#leagues/delirium/simulacrum, #leagues/sanctum/formulas, #leagues/tempest), Ctrl+K, and interactive VM tests.
+  {
+    const wavesJs = scripts.get('js/v14-waves.js') || '';
+    const sanctumJs = scripts.get('js/v14-sanctum.js') || '';
+    const tempestJs = scripts.get('js/v14-tempest.js') || '';
+    const portalHtml = read('portal.html');
+    const combined3 = wavesJs + '\n' + sanctumJs + '\n' + tempestJs;
+
+    check(Boolean(wavesJs) && Boolean(sanctumJs) && Boolean(tempestJs)
+      && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(combined3)
+      && !/\bfetch\s*\(/.test(combined3)
+      && !/\b(?:window\.)?(?:alert|confirm)\s*\(/.test(combined3)
+      && !/\bbsView\s*\([^)]*,\s*true\s*\)/.test(combined3)
+      && !portalHtml.includes('v14-waves.js')
+      && !portalHtml.includes('v14-sanctum.js')
+      && !portalHtml.includes('v14-tempest.js')
+      && !portal.includes('v1415') && !portal.includes('v1417') && !portal.includes('v1419'),
+      'V14-15/17/19 JS uses pure DOM + apiRequest, never resets studioSignal via bsView(..., true), and has 0 guest portal exposure');
+
+    const wRu = dictionaries.V14_WAVES_I18N.ru, wEn = dictionaries.V14_WAVES_I18N.en;
+    const sRu = dictionaries.V14_SANCTUM_I18N.ru, sEn = dictionaries.V14_SANCTUM_I18N.en;
+    const tRu = dictionaries.V14_TEMPEST_I18N.ru, tEn = dictionaries.V14_TEMPEST_I18N.en;
+
+    check(wRu.title === 'Симулякр (волны)' && wEn.title === 'Simulacrum waves'
+      && wRu.main === 'Волна' && wEn.main === 'Wave'
+      && wRu.second === 'Прогресс' && wEn.second === 'Progress'
+      && wRu.more === 'Дополнительно' && wEn.more === 'More'
+      && wRu.bonus === 'Бонус с волны · одна стопка' && wEn.bonus === 'Wave bonus · one stack',
+      'V14-15 V14_WAVES_I18N matches exact RU/EN contract labels');
+
+    check(sRu.title === 'Святилище' && sEn.title === 'Sanctum'
+      && sRu.main === 'Решимость' && sEn.main === 'Resolve'
+      && sRu.second === 'Поглощение' && sEn.second === 'Absorption'
+      && sRu.more === 'Торговец' && sEn.more === 'Merchant'
+      && sRu.presetGentleTraps === 'Мягкие ловушки' && sEn.presetGentleTraps === 'Gentle traps',
+      'V14-17 V14_SANCTUM_I18N matches exact RU/EN contract labels');
+
+    check(tRu.title === 'Бури' && tEn.title === 'Tempests'
+      && tRu.main === 'Сияющая буря' && tEn.main === 'Radiant storm'
+      && tRu.second === 'Храмовые бури' && tEn.second === 'Temple storms'
+      && tRu.more === 'Относительный вес' && tEn.more === 'Relative weight',
+      'V14-19 V14_TEMPEST_I18N matches exact RU/EN contract labels');
+
+    const all3Copy = [
+      ...Object.values(wRu), ...Object.values(wEn),
+      ...Object.values(sRu), ...Object.values(sEn),
+      ...Object.values(tRu), ...Object.values(tEn),
+    ].filter(v => typeof v === 'string').join(' ');
+    check(!/\b(?:client\.db|zero-alloc|fx_quantities|permyriad|simulacrum_|wave18_|wave16_|MapTempest)\b/i.test(all3Copy),
+      'V14-15/17/19 user-facing copy excludes banned jargon and raw IDs');
+
+    const all3EnCopy = [
+      ...Object.values(wEn), ...Object.values(sEn), ...Object.values(tEn),
+    ].filter(v => typeof v === 'string').join(' ');
+    check(!/[а-яё]/i.test(all3EnCopy), 'V14-15/17/19 EN dictionaries have 0 Cyrillic');
+
+    // LEAGUE_HUB_REGISTRY checks (delirium/simulacrum, sanctum/formulas, virtual card tempest in maps_core -> 36 cards total!)
+    const hubCtx3 = vm.createContext({ lang: 'ru', bsSync: undefined });
+    hubCtx3.window = hubCtx3;
+    vm.runInContext(scripts.get('js/leagues-hub-mirrors.js'), hubCtx3, { filename: 'leagues-hub-mirrors.js' });
+    const reg3 = vm.runInContext('LEAGUE_HUB_REGISTRY', hubCtx3);
+    const delSim = reg3.delirium?.innerTabs?.find(x => x.id === 'simulacrum');
+    const sanFrm = reg3.sanctum?.innerTabs?.find(x => x.id === 'formulas');
+    const tmpCard = reg3.tempest;
+    check(Object.keys(reg3).length === 36
+      && delSim?.kind === 'v14_waves' && delSim?.domain === 'v14.waves'
+      && sanFrm?.kind === 'v14_sanctum' && sanFrm?.domain === 'v14.sanctum'
+      && tmpCard?.virtual === true && tmpCard?.subtab === 'maps_core'
+      && tmpCard?.innerTabs?.[0]?.kind === 'v14_tempest' && tmpCard?.innerTabs?.[0]?.domain === 'v14.tempest',
+      'LEAGUE_HUB_REGISTRY exposes 36 cards including delirium/simulacrum, sanctum/formulas, and virtual tempest in maps_core');
+
+    // Deep routes resolve to exact League Hub cards/tabs
+    for (const [hash, card, inner] of [
+      ['#leagues/delirium/simulacrum', 'delirium', 'simulacrum'],
+      ['#leagues/sanctum/formulas', 'sanctum', 'formulas'],
+      ['#leagues/tempest', 'tempest', undefined],
+    ]) {
+      const r = ctx.resolveAdminRoute(hash);
+      check(r.tab === 'leagues' && r.sub === card && r.hashRest[1] === inner && !r.v14,
+        `resolveAdminRoute(${hash}) resolves to leagues/${card}${inner ? '/' + inner : ''}`);
+    }
+
+    // Ctrl+K search in both RU and EN
+    for (const localeCode of ['ru', 'en']) {
+      ctx.lang = localeCode;
+      const items = qs.build();
+      const queries = localeCode === 'ru'
+        ? [['симулякр', '#v1415Title'], ['решимость', '#v1417Title'], ['бури', '#v1419Title']]
+        : [['simulacrum', '#v1415Title'], ['sanctum', '#v1417Title'], ['tempests', '#v1419Title']];
+      for (const [q, expectedSel] of queries) {
+        const top = qs.results(items, q)[0]?.item;
+        check(top && top.selector === expectedSel && top.tab === 'leagues',
+          `V14-15/17/19 Ctrl+K (${localeCode}) "${q}" -> ${expectedSel}, got ${top?.selector}`);
+      }
+    }
+
+    // Interactive VM test: v14.waves, v14.sanctum, v14.tempest in bsSync + X-BS-Skip-Revision batching + RU->EN 0 Cyrillic + 0 bsView(...,true)
+    const dom3 = createMiniDom();
+    const hW = dom3.document.createElement('div');
+    const hS = dom3.document.createElement('div');
+    const hT = dom3.document.createElement('div');
+    dom3.document.body.append(hW, hS, hT);
+
+    let wVer = 1, sVer = 1, tVer = 1;
+    let wSrv = { enabled: false, values: {}, bonus: { enabled: false, fromWave: 1, itemKey: null, count: 1 } };
+    let sSrv = { enabled: false, values: {} };
+    let tSrv = { enabled: false, radiant: false, weights: {} };
+    const posts3 = [];
+    let viewReset3 = 0;
+    let jumpedTo = null;
+    const sig3 = new AbortController().signal;
+
+    const ctx3 = vm.createContext({
+      document: dom3.document,
+      $: id => dom3.document.getElementById(id),
+      lang: 'ru',
+      studioSignal: sig3,
+      bsView: (_n, reset) => { if (reset) viewReset3++; return sig3; },
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      openLeagueCard: c => { jumpedTo = 'card:' + c; },
+      switchTab: t => { jumpedTo = 'tab:' + t; },
+      switchGambaSubTab: () => {},
+      refreshLeagueHubBadges: () => {},
+      toast: () => {},
+      bsToast: () => {},
+      apiRequest: async (url, opts = {}) => {
+        const m = (opts.method || 'GET').toUpperCase();
+        if (url === '/api/v14/waves' && m === 'GET') {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: wVer, config: wSrv,
+              meta: {
+                global: true, maxWave: 15, rows: [],
+                bonusItems: [{ itemKey: 'Metadata/Items/Currency/CurrencyRerollRare', name: 'Chaos Orb', nameRu: 'Сфера хаоса', nameEn: 'Chaos Orb', maxStack: 20 }],
+                maxStack: { 'Metadata/Items/Currency/CurrencyRerollRare': 20 },
+              },
+            },
+          };
+        }
+        if (url === '/api/v14/sanctum' && m === 'GET') {
+          return { ok: true, status: 200, data: { ok: true, version: sVer, config: sSrv, meta: { rows: [], presets: [] } } };
+        }
+        if (url === '/api/v14/tempest' && m === 'GET') {
+          return { ok: true, status: 200, data: { ok: true, version: tVer, config: tSrv, meta: { rows: [], precedence: 'radiant', applyToNonAtlasMaps: false } } };
+        }
+        if (m === 'POST') {
+          const body = JSON.parse(opts.body);
+          posts3.push({ url, headers: opts.headers || {}, body });
+          if (url === '/api/v14/waves') { wVer++; wSrv = body.config; return { ok: true, status: 200, data: { ok: true, version: wVer, config: wSrv } }; }
+          if (url === '/api/v14/sanctum') { sVer++; sSrv = body.config; return { ok: true, status: 200, data: { ok: true, version: sVer, config: sSrv } }; }
+          if (url === '/api/v14/tempest') { tVer++; tSrv = body.config; return { ok: true, status: 200, data: { ok: true, version: tVer, config: tSrv } }; }
+        }
+        return { ok: false, status: 404 };
+      },
+    });
+    ctx3.window = ctx3;
+    vm.runInContext(scripts.get('js/sync-bridge.js'), ctx3, { filename: 'sync-bridge.js' });
+    vm.runInContext(wavesJs, ctx3, { filename: 'v14-waves.js' });
+    vm.runInContext(sanctumJs, ctx3, { filename: 'v14-sanctum.js' });
+    vm.runInContext(tempestJs, ctx3, { filename: 'v14-tempest.js' });
+
+    const sync3 = ctx3.bsSync;
+    check(sync3.has('v14.waves') && sync3.has('v14.sanctum') && sync3.has('v14.tempest'),
+      'V14-15/17/19 register domains v14.waves, v14.sanctum, and v14.tempest in window.bsSync');
+
+    ctx3.v14Waves.renderTab(hW, () => true);
+    ctx3.v14Sanctum.renderTab(hS, () => true);
+    ctx3.v14Tempest.renderTab(hT, () => true);
+    await new Promise(r => setTimeout(r, 0));
+
+    // Verify rendered headings, closed details, Valdo cross-link, and 2 read-only unused rows
+    const roSpans = hW.querySelectorAll('[data-v1415-readonly]');
+    check(dom3.document.getElementById('v1415Title')?.textContent === 'Симулякр (волны)'
+      && dom3.document.getElementById('v1417Title')?.textContent === 'Святилище'
+      && dom3.document.getElementById('v1419Title')?.textContent === 'Бури'
+      && dom3.document.getElementById('v1415ProgressDetails')?.open === false
+      && dom3.document.getElementById('v1417DefenceDetails')?.open === false
+      && dom3.document.getElementById('v1419MoreDetails')?.open === false
+      && roSpans.length === 2,
+      'V14-15/17/19 render exact RU titles, closed details, and 2 read-only Simulacrum rows');
+
+    dom3.document.getElementById('v1415JumpValdo')?.onclick?.();
+    check(jumpedTo === 'card:valdo', 'V14-15 Valdo cross-link jumps to openLeagueCard("valdo")');
+
+    // Preset "gentle_traps" updates ONLY wave18_sanctum_trap_loss=80 without enabling sanctum!
+    ctx3.v14Sanctum.applyPreset('gentle_traps');
+    const sanAfterPreset = ctx3.v14Sanctum.getState().draft;
+    check(sanAfterPreset.enabled === false && sanAfterPreset.values.wave18_sanctum_trap_loss === 80
+      && Object.keys(sanAfterPreset.values).length === 1,
+      'V14-17 Gentle traps preset sets only trap loss = 80 and does not auto-enable');
+
+    // Radiant locks temple weights and clears them
+    const radChk = dom3.document.getElementById('v1419Radiant');
+    radChk.checked = true; radChk.onchange();
+    check(dom3.document.getElementById('v1419_w_s_massive')?.disabled === true,
+      'V14-19 enabling Radiant storm locks temple weight inputs');
+
+    // Batch save across all 3 domains via bsSync.saveMany -> X-BS-Skip-Revision: 1 on first 2 POSTs, omitted on final!
+    ctx3.v14Waves.setEnabled(true);
+    ctx3.v14Waves.setDraftValue('simulacrum_pack_interval_ms', '350');
+    ctx3.v14Sanctum.setEnabled(true);
+    ctx3.v14Tempest.setEnabled(true);
+    const batchRes = await sync3.saveMany(['v14.waves', 'v14.sanctum', 'v14.tempest'], { silentToast: true });
+    check(batchRes.ok === true && posts3.length === 3
+      && posts3[0].headers['X-BS-Skip-Revision'] === '1'
+      && posts3[1].headers['X-BS-Skip-Revision'] === '1'
+      && !posts3[2].headers['X-BS-Skip-Revision']
+      && sync3.dirtyCount(['v14.waves', 'v14.sanctum', 'v14.tempest']) === 0,
+      'V14-15/17/19 bsSync.saveMany batches with X-BS-Skip-Revision: 1 on intermediate POSTs and clears dirty counts');
+
+    // Switch RU -> EN while editing -> preserves unsaved draft, 0 Cyrillic in EN, 0 bsView(..., true)
+    ctx3.v14Waves.setDraftValue('simulacrum_pack_interval_ms', '450');
+    ctx3.lang = 'en';
+    ctx3.v14Waves.renderTab(hW, () => true);
+    ctx3.v14Sanctum.renderTab(hS, () => true);
+    ctx3.v14Tempest.renderTab(hT, () => true);
+    const walkText = n => (n.textContent || '') + ' ' + (n.children || []).map(walkText).join(' ');
+    const enAll3 = walkText(hW) + ' ' + walkText(hS) + ' ' + walkText(hT);
+    check(!/[а-яё]/i.test(enAll3)
+      && ctx3.v14Waves.getState().draft.values.simulacrum_pack_interval_ms === 450
+      && viewReset3 === 0,
+      'V14-15/17/19 RU->EN switch preserves unsaved drafts, emits 0 Cyrillic, and never calls bsView(..., true)');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -3480,7 +3710,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02/03/04/05/12/13/26/27 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 12-domain VM suite, V14-01/02/03/04/05/12/13/15/17/19/26/27 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

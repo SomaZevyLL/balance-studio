@@ -37,6 +37,9 @@ public sealed class V14Engine : IDisposable
     ModulesEngine? _modules;
     BackupEngine? _backup;
     ScheduleEngine? _schedule;
+    WavesEngine? _waves;
+    SanctumEngine? _sanctum;
+    TempestEngine? _tempest;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -52,6 +55,9 @@ public sealed class V14Engine : IDisposable
     public ModulesEngine? Modules => Volatile.Read(ref _modules);
     public BackupEngine? Backup => Volatile.Read(ref _backup);
     public ScheduleEngine? Schedule => Volatile.Read(ref _schedule);
+    public WavesEngine? Waves => Volatile.Read(ref _waves);
+    public SanctumEngine? Sanctum => Volatile.Read(ref _sanctum);
+    public TempestEngine? Tempest => Volatile.Read(ref _tempest);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 
@@ -70,6 +76,18 @@ public sealed class V14Engine : IDisposable
     internal void AttachSchedule(ScheduleEngine schedule) => Volatile.Write(ref _schedule, schedule);
 
     internal void DetachSchedule(ScheduleEngine schedule) => Interlocked.CompareExchange(ref _schedule, null, schedule);
+
+    internal void AttachWaves(WavesEngine waves) => Volatile.Write(ref _waves, waves);
+
+    internal void DetachWaves(WavesEngine waves) => Interlocked.CompareExchange(ref _waves, null, waves);
+
+    internal void AttachSanctum(SanctumEngine sanctum) => Volatile.Write(ref _sanctum, sanctum);
+
+    internal void DetachSanctum(SanctumEngine sanctum) => Interlocked.CompareExchange(ref _sanctum, null, sanctum);
+
+    internal void AttachTempest(TempestEngine tempest) => Volatile.Write(ref _tempest, tempest);
+
+    internal void DetachTempest(TempestEngine tempest) => Interlocked.CompareExchange(ref _tempest, null, tempest);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)
@@ -403,6 +421,9 @@ public sealed class V14Engine : IDisposable
             Volatile.Write(ref _modules, null);
             Volatile.Write(ref _backup, null);
             Volatile.Write(ref _schedule, null);
+            Volatile.Write(ref _waves, null);
+            Volatile.Write(ref _sanctum, null);
+            Volatile.Write(ref _tempest, null);
         }
     }
 }

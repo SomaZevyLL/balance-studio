@@ -1082,7 +1082,7 @@ async function main() {
           'Exchange must only show its own actions');
         await click('#gSubChance');
 
-        // 1e) Unified League Hub: 35-tile grid (incl. 5 orphan leagues), clean search bar (no #lgOnlyChanged),
+        // 1e) Unified League Hub: 36-tile grid (incl. 6 virtual leagues incl. tempest), clean search bar (no #lgOnlyChanged),
         //     geometry/clipping/overlap & table alignment checks inside focused cards, Curse of the Allflame 4 tabs,
         //     live two-way mirrors (Breach Tree, Wildwood 3-mode + Affliction, Harvest, Synthesis),
         //     multi-domain #bsUnsavedBar save with X-BS-Skip-Revision: 1 batching, and F5 open card persistence
@@ -1134,7 +1134,7 @@ async function main() {
         };
 
         await click('#tabBtnLeagues');
-        await until(`!document.querySelector('#panelLeagues').classList.contains('hidden') && document.querySelectorAll('#lgHubGrid .lg-tile').length === 35`, 'unified league hub renders 35 tiles');
+        await until(`!document.querySelector('#panelLeagues').classList.contains('hidden') && document.querySelectorAll('#lgHubGrid .lg-tile').length === 36`, 'unified league hub renders 36 tiles');
         const hubMeta = await js(`(() => {
           const tiles = [...document.querySelectorAll('#lgHubGrid .lg-tile')];
           const icons = [...document.querySelectorAll('#lgHubGrid .lg-group-ico')].map(el => Math.round(el.getBoundingClientRect().width));
@@ -1145,7 +1145,7 @@ async function main() {
             iconsOk: icons.length === tiles.length && icons.every(w => w === 28),
             hasAllflame: !!document.querySelector('#lgHubGrid [data-lg-tile="allflame_embers"]'),
             hasDeepwater: !!document.querySelector('#lgHubGrid [data-lg-tile="deepwater"]'),
-            hasOrphans: ['synthesis', 'labyrinth', 'cadiro', 'valdo', 'sanctum'].every(id => !!document.querySelector('#lgHubGrid [data-lg-tile="' + id + '"]')),
+            hasOrphans: ['synthesis', 'labyrinth', 'cadiro', 'valdo', 'sanctum', 'tempest'].every(id => !!document.querySelector('#lgHubGrid [data-lg-tile="' + id + '"]')),
             noOnlyChangedDup: !document.querySelector('#lgOnlyChanged'),
             noVaalRuthless: !/Ruthless/i.test(vaalTileText),
             statsText: document.querySelector('#lgHubStats')?.textContent?.trim() || '',
@@ -1155,8 +1155,8 @@ async function main() {
             overflowX: document.documentElement.scrollWidth > window.innerWidth + 1
           };
         })()`);
-        assert(hubMeta.tileCount === 35 && hubMeta.iconsOk && hubMeta.hasAllflame && hubMeta.hasDeepwater && hubMeta.hasOrphans && hubMeta.noOnlyChangedDup && hubMeta.noVaalRuthless && hubMeta.statsText === '35 / 35' && hubMeta.allActive,
-          'League Hub must render 35 tiles (incl. 5 orphans), no #lgOnlyChanged, no Vaal Ruthless, 28x28 icons: ' + JSON.stringify(hubMeta));
+        assert(hubMeta.tileCount === 36 && hubMeta.iconsOk && hubMeta.hasAllflame && hubMeta.hasDeepwater && hubMeta.hasOrphans && hubMeta.noOnlyChangedDup && hubMeta.noVaalRuthless && hubMeta.statsText === '36 / 36' && hubMeta.allActive,
+          'League Hub must render 36 tiles (incl. 6 virtual cards), no #lgOnlyChanged, no Vaal Ruthless, 28x28 icons: ' + JSON.stringify(hubMeta));
         assert(hubMeta.filterPad >= 36 && hubMeta.hasSearchIco && !hubMeta.overflowX,
           'League Hub search padding and horizontal fit failed: ' + JSON.stringify(hubMeta));
         if (lang === 'en') assert.doesNotMatch(await js(`document.querySelector('#panelLeagues').innerText`), /[А-Яа-яЁё]/, 'League Hub overview EN must have 0 Cyrillic');
@@ -1167,9 +1167,9 @@ async function main() {
         await click('#lgSubBtnLeagues');
         await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 21`, 'Leagues pill filters to 21 map leagues');
         await click('#lgSubBtnMapsCore');
-        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 8`, 'Core pill filters to 8 core groups');
+        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 9`, 'Core pill filters to 9 core groups (incl. tempest)');
         await click('#lgSubBtnAll');
-        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 35`, 'All pill restores all 35 tiles');
+        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 36`, 'All pill restores all 36 tiles');
 
         // Hidden-param search chips: dw_sulphur_mult and wildwood_force
         await setVal('#lgLeagueFilter', 'dw_sulphur_mult', 'input');
@@ -1177,7 +1177,7 @@ async function main() {
         await setVal('#lgLeagueFilter', 'wildwood_force', 'input');
         await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 1 && document.querySelector('#lgHubGrid [data-lg-tile="wildwood"] .lg-hit-chip') !== null`, 'Hidden search finds wildwood_force chip on wildwood tile');
         await setVal('#lgLeagueFilter', '', 'input');
-        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 35`, 'Clearing search restores 35 tiles');
+        await until(`document.querySelectorAll('#lgHubGrid .lg-tile').length === 36`, 'Clearing search restores 36 tiles');
 
         // Curse of the Allflame (3.29) card: all 4 tabs geometry + no duplicate blue banner + 4 veins + Sunken Loot=50 + 14 bottles live %
         await click('#lgHubGrid [data-lg-tile="deepwater"]');
@@ -1224,7 +1224,7 @@ async function main() {
         await reload(true);
         await until(`!document.querySelector('#panelLeagues').classList.contains('hidden') && !document.querySelector('#lgHubDetail').classList.contains('hidden') && document.querySelector('#lgDetailHost [data-lg-inner="seabed"].active') !== null && document.querySelectorAll('#lgDetailHost [data-dwbrow]').length === 14`, 'F5 restores open Deepwater card and Seabed inner tab');
         await click('#lgDetailHost [data-lg-back]');
-        await until(`!document.querySelector('#lgHubOverview').classList.contains('hidden') && document.querySelectorAll('#lgHubGrid .lg-tile').length === 35`, 'Back button returns to 35-tile overview');
+        await until(`!document.querySelector('#lgHubOverview').classList.contains('hidden') && document.querySelectorAll('#lgHubGrid .lg-tile').length === 36`, 'Back button returns to 36-tile overview');
 
         // Live two-way sync 1: Breach -> Wombgifts & Breach Tree mirror <-> Trees -> Breach (.tree-breach keeps 10 inputs)
         await click('#lgHubGrid [data-lg-tile="breach"]');

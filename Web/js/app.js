@@ -1446,6 +1446,18 @@ async function navigateToChange(item) {
       cardId = 'shrine';
       innerTab = 'evolution';
       focusSel = '#v1413Third';
+    } else if (item.targetKey === 'v1415' || item.subtab === 'waves' || item.subtab === 'delirium/simulacrum') {
+      cardId = 'delirium';
+      innerTab = 'simulacrum';
+      focusSel = '#v1415Title';
+    } else if (item.targetKey === 'v1417' || item.subtab === 'sanctum' || item.subtab === 'sanctum/formulas') {
+      cardId = 'sanctum';
+      innerTab = 'formulas';
+      focusSel = '#v1417Title';
+    } else if (item.targetKey === 'v1419' || item.subtab === 'tempest') {
+      cardId = 'tempest';
+      innerTab = 'tempest';
+      focusSel = '#v1419Title';
     } else if (item.subtab && item.subtab.includes('/')) {
       const [cId, iTab] = item.subtab.split('/');
       if (cId) {
@@ -2366,7 +2378,9 @@ function computeAdminCanonicalHash() {
   } else if (tab === 'leagues') {
     const openCard = typeof getOpenLeagueCard === 'function' ? getOpenLeagueCard() : null;
     if (openCard && openCard.cardId) {
-      sub = openCard.innerTab ? `${openCard.cardId}/${openCard.innerTab}` : openCard.cardId;
+      sub = openCard.innerTab && openCard.innerTab !== openCard.cardId
+        ? `${openCard.cardId}/${openCard.innerTab}`
+        : openCard.cardId;
     } else {
       sub = document.querySelector('#lgSubtabs [data-lgsub].active')?.dataset.lgsub || getSaved('leagues') || '';
       if (sub === 'all') sub = '';

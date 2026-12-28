@@ -581,6 +581,49 @@ internal static class StudioChecks
             && abStats.GetValueOrDefault(Stat.MapExtraMonoliths) == 2
             && abStats.GetValueOrDefault(Stat.MapNumExtraHarbingers) == 2,
             "Abundance template triggers all 6 IsCount encounter bonuses with 0 no-ops on MapWorldsBeach");
+
+        // 6) V14-19 Tempest real Game.ComposeMapAreaStats single-pass integration on MapWorldsBeach (Atlas + Non-Atlas + Re-open + Radiant)
+        var disabledLg = new LeagueMechanicsConfig { Enabled = false, ApplyToNonAtlasMaps = false };
+        var allowNonAtlasLg = new LeagueMechanicsConfig { Enabled = false, ApplyToNonAtlasMaps = true };
+        var templeCfg = new TempestConfig(true, false, System.Collections.Immutable.ImmutableDictionary<string, int>.Empty
+            .WithComparers(StringComparer.Ordinal).Add("massive_storm", 250).Add("crit_storm", 100));
+        var tmpAtlas = new Dictionary<uint, int> { [Stat.MapTempestMassiveStormWeight] = 50 };
+        LeagueMechanicsEngine.ApplyEarlyAtlas(disabledLg, atlasRun, tmpAtlas, devices, templeCfg);
+        var tmpComposed = Game.ComposeMapAreaStats(MapMods.None, 16, tmpAtlas, new HashSet<string>(), 0);
+        LeagueMechanicsEngine.ApplyArea(disabledLg, atlasReq, tmpComposed, devices, templeCfg);
+        // Re-opening produces identical single addition (no drift across opens)
+        var tmpAtlas2 = new Dictionary<uint, int> { [Stat.MapTempestMassiveStormWeight] = 50 };
+        LeagueMechanicsEngine.ApplyEarlyAtlas(disabledLg, atlasRun, tmpAtlas2, devices, templeCfg);
+        var tmpComposed2 = Game.ComposeMapAreaStats(MapMods.None, 16, tmpAtlas2, new HashSet<string>(), 0);
+        LeagueMechanicsEngine.ApplyArea(disabledLg, atlasReq, tmpComposed2, devices, templeCfg);
+        // Non-Atlas map: blocked when ApplyToNonAtlasMaps=false, added once when ApplyToNonAtlasMaps=true
+        var nonAtlasRunT = new MapDevice.Run("Wave1Hero", beachArea, MapMods.None) { Atlas = false };
+        var nonAtlasReqT = new AreaStatsRequest("Wave1Hero", "Allflame", beachArea.Hash16, nonAtlasRunT) { Seed = 778u };
+        var nonAtlasBlocked = new Dictionary<uint, int>();
+        LeagueMechanicsEngine.ApplyArea(disabledLg, nonAtlasReqT, nonAtlasBlocked, devices, templeCfg);
+        var nonAtlasAllowed = new Dictionary<uint, int>();
+        LeagueMechanicsEngine.ApplyArea(allowNonAtlasLg, nonAtlasReqT, nonAtlasAllowed, devices, templeCfg);
+        // Radiant storm: adds MapTempestUberRadiatingWeight +1 with 0 temple weights
+        var radCfg = new TempestConfig(true, true, System.Collections.Immutable.ImmutableDictionary<string, int>.Empty.WithComparers(StringComparer.Ordinal));
+        var radAtlas = new Dictionary<uint, int>();
+        LeagueMechanicsEngine.ApplyEarlyAtlas(disabledLg, atlasRun, radAtlas, devices, radCfg);
+        var radComposed = Game.ComposeMapAreaStats(MapMods.None, 16, radAtlas, new HashSet<string>(), 0);
+        LeagueMechanicsEngine.ApplyArea(disabledLg, atlasReq, radComposed, devices, radCfg);
+        // Disabled tempest adds nothing
+        var offAtlas = new Dictionary<uint, int> { [Stat.MapTempestMassiveStormWeight] = 50 };
+        LeagueMechanicsEngine.ApplyEarlyAtlas(disabledLg, atlasRun, offAtlas, devices, TempestConfig.Default);
+        var offComposed = Game.ComposeMapAreaStats(MapMods.None, 16, offAtlas, new HashSet<string>(), 0);
+        LeagueMechanicsEngine.ApplyArea(disabledLg, atlasReq, offComposed, devices, TempestConfig.Default);
+        Check(tmpComposed.GetValueOrDefault(Stat.MapTempestMassiveStormWeight) == 300
+            && tmpComposed.GetValueOrDefault(Stat.MapTempestCritStormWeight) == 100
+            && tmpComposed2.GetValueOrDefault(Stat.MapTempestMassiveStormWeight) == 300
+            && nonAtlasBlocked.GetValueOrDefault(Stat.MapTempestMassiveStormWeight) == 0
+            && nonAtlasAllowed.GetValueOrDefault(Stat.MapTempestMassiveStormWeight) == 250
+            && nonAtlasAllowed.GetValueOrDefault(Stat.MapTempestCritStormWeight) == 100
+            && radComposed.GetValueOrDefault(Stat.MapTempestUberRadiatingWeight) == 1
+            && radComposed.GetValueOrDefault(Stat.MapTempestMassiveStormWeight) == 0
+            && offComposed.GetValueOrDefault(Stat.MapTempestMassiveStormWeight) == 50,
+            "V14-19 Tempest passes Game.ComposeMapAreaStats strictly once for Atlas, Non-Atlas, re-open, Radiant, and off");
     }
 
     static void Crafting()
@@ -2185,6 +2228,7 @@ internal static class StudioChecks
             V14FormulaLabChecks(args[0]).GetAwaiter().GetResult();
             V14ModulesAndNativeSettingsChecks(args[0]).GetAwaiter().GetResult();
             V14BackupAndScheduleChecks(args[0]).GetAwaiter().GetResult();
+            V14WavesSanctumTempestChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -22527,6 +22571,712 @@ internal static class StudioChecks
             }
             if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
             else if (File.Exists(v14Path)) File.Delete(v14Path);
+        }
+    }
+
+    static async Task V14WavesSanctumTempestChecks(string repo)
+    {
+        string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        string leaguesPath = BalanceStudioState.LeaguesFilePath;
+        string? origLeaguesText = File.Exists(leaguesPath) ? File.ReadAllText(leaguesPath) : null;
+
+        try
+        {
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            if (File.Exists(leaguesPath)) File.Delete(leaguesPath);
+
+            // =========================================================================
+            // PART A: V14-15 · Simulacrum Waves (SystemSettings + RewardPolicy + RewardPool)
+            // =========================================================================
+            {
+                // 1) Row catalog invariants: strictly 12 simulacrum_* rows, 10 writable, 2 R.
+                Check(WavesConfig.Rows.Count == 12
+                    && WavesConfig.Rows.All(r => r.Key.StartsWith("simulacrum_", StringComparison.Ordinal))
+                    && WavesConfig.Rows.Count(r => r.Writable) == 10
+                    && WavesConfig.Rows.Count(r => !r.Writable) == 2
+                    && !WavesConfig.ByKey["simulacrum_monsters_per_wave"].Writable
+                    && !WavesConfig.ByKey["simulacrum_wave_monsters"].Writable,
+                    "V14-15 declares strictly 12 simulacrum_* rows (10 writable, 2 read-only R)");
+
+                // 2) Old/empty/null/corrupt JSON disk parsing -> safe neutral defaults.
+                var reg15 = new V14Registry();
+                var dNull = V14Config.ParseFromDisk(null, reg15, _ => { });
+                var dEmpty = V14Config.ParseFromDisk("", reg15, _ => { });
+                var dObj = V14Config.ParseFromDisk("{}", reg15, _ => { });
+                var dOld = V14Config.ParseFromDisk("""{"schema":1,"sections":{"waves":null}}""", reg15, _ => { });
+                Check(dNull.IsEmpty && dEmpty.IsEmpty && dObj.IsEmpty && dOld.IsEmpty
+                    && WavesConfig.ReadFromV14(dNull) == WavesConfig.Default,
+                    "V14-15 disk parsing falls back safely to neutral defaults on null/empty/old JSON");
+
+                // 3) Strict validation: reject Valdo keys (422), R keys (422), unknown keys (422), 249ms (422), allow 250ms!
+                using var dValdo = JsonDocument.Parse("""{"enabled":true,"values":{"valdo_void_map_chance_pct":50}}""");
+                using var dRo1 = JsonDocument.Parse("""{"enabled":true,"values":{"simulacrum_monsters_per_wave":20}}""");
+                using var dRo2 = JsonDocument.Parse("""{"enabled":true,"values":{"simulacrum_wave_monsters":90}}""");
+                using var dUnk = JsonDocument.Parse("""{"enabled":true,"values":{"unknown_key":10}}""");
+                using var d249 = JsonDocument.Parse("""{"enabled":true,"values":{"simulacrum_pack_interval_ms":249}}""");
+                using var d250 = JsonDocument.Parse("""{"enabled":true,"values":{"simulacrum_pack_interval_ms":250}}""");
+                using var dFloatInt = JsonDocument.Parse("""{"enabled":true,"values":{"simulacrum_pack_size":15.5}}""");
+                using var dBadWave = JsonDocument.Parse("""{"enabled":true,"values":{},"bonus":{"enabled":true,"fromWave":16,"itemKey":"Metadata/Items/Currency/CurrencyRerollRare","count":1}}""");
+                using var dBadItem = JsonDocument.Parse("""{"enabled":true,"values":{},"bonus":{"enabled":true,"fromWave":1,"itemKey":"Metadata/Items/Currency/CurrencyMirror","count":1}}""");
+                using var dOverflow = JsonDocument.Parse("""{"enabled":true,"values":{},"bonus":{"enabled":true,"fromWave":1,"itemKey":"Metadata/Items/Currency/CurrencyRerollRare","count":999}}""");
+
+                var rValdo = WavesConfig.Validate(dValdo.RootElement, strict: true);
+                var rRo1 = WavesConfig.Validate(dRo1.RootElement, strict: true);
+                var rRo2 = WavesConfig.Validate(dRo2.RootElement, strict: true);
+                var rUnk = WavesConfig.Validate(dUnk.RootElement, strict: true);
+                var r249 = WavesConfig.Validate(d249.RootElement, strict: true);
+                var r250 = WavesConfig.Validate(d250.RootElement, strict: true);
+                var rFloatInt = WavesConfig.Validate(dFloatInt.RootElement, strict: true);
+                var rBadWave = WavesConfig.Validate(dBadWave.RootElement, strict: true);
+                var rBadItem = WavesConfig.Validate(dBadItem.RootElement, strict: true);
+                var rOverflow = WavesConfig.Validate(dOverflow.RootElement, strict: true);
+
+                Check(!rValdo.Ok && rValdo.ErrorStatus == 422
+                    && !rRo1.Ok && rRo1.ErrorStatus == 422
+                    && !rRo2.Ok && rRo2.ErrorStatus == 422
+                    && !rUnk.Ok && rUnk.ErrorStatus == 422
+                    && !r249.Ok && r249.ErrorStatus == 422
+                    && r250.Ok && r250.IsActive
+                    && !rFloatInt.Ok && rFloatInt.ErrorStatus == 422
+                    && !rBadWave.Ok && rBadWave.ErrorStatus == 422
+                    && !rBadItem.Ok && rBadItem.ErrorStatus == 422
+                    && !rOverflow.Ok && rOverflow.ErrorStatus == 422,
+                    "V14-15 strict validator rejects Valdo/R/unknown/249ms/float/wave16/unapproved/overflow with 422 and allows 250ms");
+
+                // Retired item rejected at save time!
+                using var dBonusChaos = JsonDocument.Parse("""{"enabled":true,"values":{},"bonus":{"enabled":true,"fromWave":5,"itemKey":"Metadata/Items/Currency/CurrencyRerollRare","count":2}}""");
+                var rRetiredSave = WavesConfig.Validate(dBonusChaos.RootElement, strict: true, isRetired: _ => true);
+                Check(!rRetiredSave.Ok && rRetiredSave.ErrorStatus == 422,
+                    "V14-15 RewardPolicy rejects retired currency at save time with 422");
+
+                // 4) Runtime: SystemSettingsCoordinator coexistence with "gamba_valdo", RewardPool behavior, zero-alloc disabled path, double Dispose!
+                bool simulateRetiredAtRuntime = false;
+                var wState = new BalanceStudioState(_ => { });
+                using var wCoord = new SystemSettingsCoordinator(_ => { });
+                using var wV14 = new V14Engine(wState, "v14-waves-test", _ => { }, new V14Registry());
+                wV14.Start();
+                using var waves = new WavesEngine(wCoord, _ => { }, isRetired: id => simulateRetiredAtRuntime && id == "Metadata/Items/Currency/CurrencyRerollRare");
+                waves.Register(wV14);
+                var wDesc = wV14.Registry.Find("waves")!;
+
+                // Zero-alloc disabled hot path!
+                var waveLeague = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                    new HashSet<string> { "v14-waves-test" });
+                var dummyPlayer = new Player(new AreaLayout(1, "AfflictionTown6", 100, 100, 1, 1, (_, _) => true, []), 1, 1)
+                {
+                    Instance = new(),
+                    LeagueModule = waveLeague,
+                };
+                var emptyRoll = new RewardPoolRoll(dummyPlayer, "simulacrum_wave", [], new Dictionary<string, string>
+                {
+                    ["wave"] = "10",
+                    ["level"] = "84",
+                    ["bosses"] = "1",
+                });
+                Check(!waves.IsRewardPoolSubscribed && wV14.Registry.CountActiveSections(wState.Current.EffectiveV14) == 0,
+                    "V14-15 starts completely neutral with 0 RewardPool subscriptions and 0 active edits");
+                for (int i = 0; i < 64; i++) waves.TryApplyRewardPool(emptyRoll);
+                long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 10_000; i++) waves.TryApplyRewardPool(emptyRoll);
+                long allocAfter = GC.GetAllocatedBytesForCurrentThread();
+                Check(allocAfter - allocBefore == 0,
+                    $"V14-15 disabled RewardPool hot path allocates 0 bytes over 10,000 calls (got {allocAfter - allocBefore})");
+
+                // Coexistence with "gamba_valdo": Valdo layer stays untouched during waves on/off/Dispose!
+                wCoord.SetLayer("gamba_valdo", overrides: new Dictionary<string, double>
+                {
+                    ["valdo_void_map_chance_pct"] = 42,
+                    ["valdo_map_mods_min"] = 5,
+                    ["valdo_map_mods_max"] = 8,
+                });
+
+                using var wOnDoc = JsonDocument.Parse("""
+                {
+                  "enabled": true,
+                  "values": {
+                    "simulacrum_pack_interval_ms": 250,
+                    "simulacrum_boss_chance_pct": 40,
+                    "simulacrum_population_scale_pct": 150
+                  },
+                  "bonus": {
+                    "enabled": true,
+                    "fromWave": 5,
+                    "itemKey": "Metadata/Items/Currency/CurrencyRerollRare",
+                    "count": 3
+                  }
+                }
+                """);
+                var wApplied = wV14.ApplySectionUpdate(wDesc, wState.Version, wOnDoc.RootElement);
+                Check(wApplied.Ok
+                    && Math.Abs(SystemSettings.Default.Get("simulacrum_pack_interval_ms") - 250) < 1e-6
+                    && Math.Abs(SystemSettings.Default.Get("simulacrum_boss_chance_pct") - 40) < 1e-6
+                    && Math.Abs(SystemSettings.Default.Get("valdo_void_map_chance_pct") - 42) < 1e-6
+                    && waves.IsRewardPoolSubscribed,
+                    "V14-15 applies simulacrum_* layer & subscribes RewardPool without disturbing gamba_valdo");
+
+                // Re-updating waves keeps strictly 1 subscription (no duplicate stack additions!)
+                using var wOnDoc2 = JsonDocument.Parse("""
+                {
+                  "enabled": true,
+                  "values": { "simulacrum_pack_interval_ms": 300 },
+                  "bonus": {
+                    "enabled": true,
+                    "fromWave": 5,
+                    "itemKey": "Metadata/Items/Currency/CurrencyRerollRare",
+                    "count": 2
+                  }
+                }
+                """);
+                var wApplied2 = wV14.ApplySectionUpdate(wDesc, wState.Version, wOnDoc2.RootElement);
+                Check(wApplied2.Ok && Math.Abs(SystemSettings.Default.Get("simulacrum_pack_interval_ms") - 300) < 1e-6
+                    && GameEventOwners.Count("v14-waves-test") == 1,
+                    "V14-15 updates settings cleanly while keeping strictly 1 RewardPool subscription");
+
+                // RewardPool behavior: wave < fromWave -> 0; wave == fromWave (bosses=0 and bosses=2) -> strictly +1 stack;
+                // unrelated pool -> 0; runtime retired -> 0!
+                var existingItem = ItemCatalog.Create(Program.Items.ById("Metadata/Items/Currency/CurrencyIdentification")!);
+                var rollWave4 = new RewardPoolRoll(dummyPlayer, "simulacrum_wave", [existingItem],
+                    new Dictionary<string, string> { ["wave"] = "4", ["level"] = "78", ["bosses"] = "0" });
+                var rollWave5 = new RewardPoolRoll(dummyPlayer, "simulacrum_wave", [existingItem],
+                    new Dictionary<string, string> { ["wave"] = "5", ["level"] = "79", ["bosses"] = "2" });
+                var rollOtherPool = new RewardPoolRoll(dummyPlayer, "settlers_port", [existingItem],
+                    new Dictionary<string, string> { ["wave"] = "10", ["level"] = "84", ["bosses"] = "1" });
+
+                GameEvents.RunRewardPool(rollWave4);
+                GameEvents.RunRewardPool(rollWave5);
+                GameEvents.RunRewardPool(rollOtherPool);
+
+                var chaosBase = Program.Items.ById("Metadata/Items/Currency/CurrencyRerollRare")!;
+                Check(rollWave4.Rewards.Count == 1
+                    && rollWave5.Rewards.Count == 2
+                    && rollWave5.Rewards[0] == existingItem
+                    && rollWave5.Rewards[1].TypeHash == chaosBase.Hash
+                    && rollWave5.Rewards[1].StackSize == 2
+                    && rollWave5.Rewards[1].ItemLevel == 79
+                    && rollOtherPool.Rewards.Count == 1,
+                    "V14-15 RewardPool respects fromWave boundary, boss context, unrelated pools, and appends strictly one verified stack");
+
+                simulateRetiredAtRuntime = true;
+                var rollRetired = new RewardPoolRoll(dummyPlayer, "simulacrum_wave", [existingItem],
+                    new Dictionary<string, string> { ["wave"] = "10", ["level"] = "84", ["bosses"] = "1" });
+                GameEvents.RunRewardPool(rollRetired);
+                Check(rollRetired.Rewards.Count == 1 && rollRetired.Rewards[0] == existingItem,
+                    "V14-15 RewardPool skips retired item at runtime and keeps native reward list untouched");
+                simulateRetiredAtRuntime = false;
+
+                // Off + double Dispose restores simulacrum_* while keeping gamba_valdo untouched!
+                var wOff = wV14.ApplySectionUpdate(wDesc, wState.Version, WavesConfig.DefaultJsonElement);
+                Check(wOff.Ok
+                    && !waves.IsRewardPoolSubscribed
+                    && GameEventOwners.Count("v14-waves-test") == 0
+                    && Math.Abs(SystemSettings.Default.Get("simulacrum_pack_interval_ms") - 750) < 1e-6
+                    && Math.Abs(SystemSettings.Default.Get("valdo_void_map_chance_pct") - 42) < 1e-6,
+                    "V14-15 disabling restores simulacrum_* to vanilla, unsubscribes RewardPool, and preserves gamba_valdo");
+
+                waves.Dispose();
+                waves.Dispose();
+                Check(waves.IsDisposed
+                    && Math.Abs(SystemSettings.Default.Get("valdo_void_map_chance_pct") - 42) < 1e-6,
+                    "V14-15 double Dispose is idempotent and preserves gamba_valdo");
+                wCoord.ClearLayer("gamba_valdo");
+            }
+
+            // =========================================================================
+            // PART B: V14-17 · Sanctum (§F formulas + FormulaLabEngine + Wallet/Absorption)
+            // =========================================================================
+            {
+                // 1) Row count: strictly 13 rows, 11 wave18_*!
+                Check(SanctumConfig.Rows.Count == 13
+                    && SanctumConfig.Rows.Count(r => r.Id.StartsWith("wave18_", StringComparison.Ordinal)) == 11
+                    && SanctumConfig.ById.ContainsKey("wave16_sanctum_inspiration_absorb")
+                    && SanctumConfig.ById.ContainsKey("sanctum_defy_death_resolve"),
+                    "V14-17 declares strictly 13 Sanctum rows (11 wave18_*, 1 wave16_*, 1 sanctum_defy_death_resolve)");
+
+                // 2) Absorption, merchant price (min 5), rooms (L non-negative, never grows), bounded pair & wallet checks!
+                var absZero = SanctumConfig.EvaluateAbsorption(resolveLoss: 40, availablePool: 0, pct: 80);
+                var absCapped = SanctumConfig.EvaluateAbsorption(resolveLoss: 30, availablePool: 20, pct: 80);
+                var absAegis = SanctumConfig.EvaluateAbsorption(resolveLoss: 30, availablePool: 50, pct: 80, isAegis: true);
+                Check(absZero.Absorbed == 0 && absZero.RemainingPool == 0 && absZero.RemainingResolveLoss == 40
+                    && absCapped.Absorbed == 16 && absCapped.Absorbed <= Math.Min(30, 20) && absCapped.RemainingPool == 4
+                    && absAegis.Absorbed == 12 && absAegis.Absorbed <= Math.Min(30, 50),
+                    "V14-17 absorption gives 0 on zero pool and never exceeds min(loss, available)");
+
+                Check(SanctumConfig.EvaluateMerchantPrice(5, 50) == 5
+                    && SanctumConfig.EvaluateMerchantPrice(180, 50) == 90
+                    && SanctumConfig.EvaluateRoomsVisible(4, 2) == 2
+                    && SanctumConfig.EvaluateRoomsVisible(2, 10) == 2
+                    && SanctumConfig.EvaluateRoomsVisible(0, 5) == 0,
+                    "V14-17 merchant price stays >= 5 and visible rooms L is non-negative and never grows");
+
+                // Bounded pair price <= capacity rejected before write; wallet distinguishes exceeds_capacity vs insufficient_balance!
+                Check(!SanctumConfig.TryValidateBoundedPricePair(360, 150, 400, out int tooHighPrice, out _) && tooHighPrice == 540
+                    && SanctumConfig.TryValidateBoundedPricePair(360, 100, 400, out int okPrice, out _) && okPrice == 360,
+                    "V14-17 rejects bounded (price, capacity) pair exceeding capacity before write");
+
+                var wUnaffordable = SanctumConfig.EvaluateMerchantWallet(basePrice: 360, merchantPct: 150, walletBalance: 400, walletCapacity: 400);
+                var wEmpty = SanctumConfig.EvaluateMerchantWallet(basePrice: 180, merchantPct: 100, walletBalance: 0, walletCapacity: 400);
+                var wOk = SanctumConfig.EvaluateMerchantWallet(basePrice: 180, merchantPct: 100, walletBalance: 250, walletCapacity: 400);
+                Check(wUnaffordable.Status == "exceeds_capacity" && wUnaffordable.ExceedsCapacity && !wUnaffordable.CanAfford
+                    && wEmpty.Status == "insufficient_balance" && !wEmpty.ExceedsCapacity && wEmpty.Deficit == 180
+                    && wOk.Status == "ok" && wOk.CanAfford && wOk.Deficit == 0,
+                    "V14-17 wallet check distinguishes unaffordable price (> capacity) from temporarily empty wallet");
+
+                // 3) Strict validation: reject raw string, currency_exchange_gold_fee, unknown ID, D > 100, L out of 1..20!
+                using var sRaw = JsonDocument.Parse("""{"enabled":true,"values":{"wave18_sanctum_trap_loss":"code * 0.5"}}""");
+                using var sFaustus = JsonDocument.Parse("""{"enabled":true,"values":{"currency_exchange_gold_fee":80}}""");
+                using var sUnk = JsonDocument.Parse("""{"enabled":true,"values":{"unknown_sanctum":80}}""");
+                using var sBadD = JsonDocument.Parse("""{"enabled":true,"values":{"wave16_sanctum_inspiration_absorb":101}}""");
+                using var sBadL = JsonDocument.Parse("""{"enabled":true,"values":{"wave18_sanctum_rooms_visible":0}}""");
+                using var sBadL2 = JsonDocument.Parse("""{"enabled":true,"values":{"wave18_sanctum_rooms_visible":21}}""");
+                Check(!SanctumConfig.Validate(sRaw.RootElement, true).Ok
+                    && !SanctumConfig.Validate(sFaustus.RootElement, true).Ok
+                    && !SanctumConfig.Validate(sUnk.RootElement, true).Ok
+                    && !SanctumConfig.Validate(sBadD.RootElement, true).Ok
+                    && !SanctumConfig.Validate(sBadL.RootElement, true).Ok
+                    && !SanctumConfig.Validate(sBadL2.RootElement, true).Ok,
+                    "V14-17 strict validator rejects raw expressions, reserved Faustus fee, unknown IDs, D>100, and L outside 1..20");
+
+                // 4) Live FormulaLabEngine + Quantities overlay & Dispose rollback!
+                var sState = new BalanceStudioState(_ => { });
+                using var sV14 = new V14Engine(sState, "v14-sanctum-test", _ => { }, new V14Registry());
+                sV14.Start();
+                using var sLab = new FormulaLabEngine("v14-sanctum-test", _ => { });
+                sLab.Register(sV14);
+                using var sanctum = new SanctumEngine(sLab, _ => { });
+                sanctum.Register(sV14);
+                var sDesc = sV14.Registry.Find("sanctum")!;
+
+                Check(!Quantities.Active("wave18_sanctum_trap_loss")
+                    && !Quantities.Active("wave18_sanctum_rooms_visible")
+                    && !sLab.HasActiveScopedHandle,
+                    "V14-17 starts completely neutral with 0 active Quantities overrides");
+
+                using var sOnDoc = JsonDocument.Parse("""
+                {
+                  "enabled": true,
+                  "values": {
+                    "wave18_sanctum_trap_loss": 80,
+                    "wave18_sanctum_rooms_visible": 2,
+                    "wave18_sanctum_scaled_merchant": 50,
+                    "wave16_sanctum_inspiration_absorb": 75
+                  }
+                }
+                """);
+                var sApplied = sV14.ApplySectionUpdate(sDesc, sState.Version, sOnDoc.RootElement);
+                Check(sApplied.Ok
+                    && Quantities.Active("wave18_sanctum_trap_loss")
+                    && Quantities.Active("wave18_sanctum_rooms_visible")
+                    && Quantities.Active("wave18_sanctum_scaled_merchant")
+                    && Quantities.Active("wave16_sanctum_inspiration_absorb")
+                    && !Quantities.Active(CurrencyExchangeEngine.GoldFeeQuantityId),
+                    "V14-17 publishes Sanctum formulas via FormulaLabEngine without touching currency_exchange_gold_fee");
+
+                // Evaluate live Quantities outputs directly!
+                double trapVal = Quantities.OfDouble("wave18_sanctum_trap_loss", 100, ["base_trap", "pct", "loss_mult"], [100, 100, 1]);
+                decimal roomsCapped = Quantities.Of("wave18_sanctum_rooms_visible", 4, ["relic_rooms", "boon_add", "affliction_sub"], [3, 0, 0]);
+                decimal roomsZero = Quantities.Of("wave18_sanctum_rooms_visible", 0, ["relic_rooms", "boon_add", "affliction_sub"], [0, 0, 1]);
+                double merchFloor = Quantities.OfDouble("wave18_sanctum_scaled_merchant", 5, ["base_cost", "mult"], [5, 1]);
+                decimal inspZero = Quantities.Of("wave16_sanctum_inspiration_absorb", 0, ["resolve_loss", "inspiration"], [40, 0]);
+                decimal inspReduced = Quantities.Of("wave16_sanctum_inspiration_absorb", 20, ["resolve_loss", "inspiration"], [30, 20]);
+                Check(Math.Abs(trapVal - 80) < 1e-6
+                    && roomsCapped == 2 && roomsZero == 0
+                    && Math.Abs(merchFloor - 5) < 1e-6
+                    && inspZero == 0 && inspReduced == 15,
+                    $"V14-17 live Quantities outputs match §F contracts (trap={trapVal}, rooms={roomsCapped}/{roomsZero}, merch={merchFloor}, insp={inspZero}/{inspReduced})");
+
+                // FormulaLab catalog lists Sanctum rows as editable with Hub route leagues/sanctum/formulas!
+                var catPage = sLab.QueryCatalog("wave18_sanctum_trap_loss", 1, "all", editableOnly: true, ru: false);
+                Check(catPage.Rows.Count == 1
+                    && catPage.Rows[0].Editable
+                    && catPage.Rows[0].Source == "studio"
+                    && catPage.Rows[0].SheetRoute == "leagues/sanctum/formulas",
+                    "V14-17 integrates with FormulaLabEngine catalog and routes to leagues/sanctum/formulas");
+
+                // Double Dispose rolls back Quantities handle completely!
+                sanctum.Dispose();
+                sanctum.Dispose();
+                Check(sanctum.IsDisposed
+                    && !Quantities.Active("wave18_sanctum_trap_loss")
+                    && !Quantities.Active("wave18_sanctum_rooms_visible")
+                    && !sLab.HasActiveScopedHandle,
+                    "V14-17 double Dispose cleanly releases Quantities overrides");
+            }
+
+            // =========================================================================
+            // PART C: V14-19 · Tempests (Single v1.3 branch, Radiant precedence, 409 conflict)
+            // =========================================================================
+            {
+                // 1) Strict validation: radiant + weights -> 422; unknown key -> 422; out-of-range weight -> 422!
+                using var tMix = JsonDocument.Parse("""{"enabled":true,"radiant":true,"weights":{"massive_storm":100}}""");
+                using var tUnk = JsonDocument.Parse("""{"enabled":true,"radiant":false,"weights":{"fake_storm":100}}""");
+                using var tHi = JsonDocument.Parse("""{"enabled":true,"radiant":false,"weights":{"massive_storm":1001}}""");
+                using var tNeg = JsonDocument.Parse("""{"enabled":true,"radiant":false,"weights":{"massive_storm":-1}}""");
+                using var tFlt = JsonDocument.Parse("""{"enabled":true,"radiant":false,"weights":{"massive_storm":12.5}}""");
+                Check(!TempestConfig.Validate(tMix.RootElement, true).Ok
+                    && TempestConfig.Validate(tMix.RootElement, true).ErrorStatus == 422
+                    && !TempestConfig.Validate(tUnk.RootElement, true).Ok
+                    && !TempestConfig.Validate(tHi.RootElement, true).Ok
+                    && !TempestConfig.Validate(tNeg.RootElement, true).Ok
+                    && !TempestConfig.Validate(tFlt.RootElement, true).Ok,
+                    "V14-19 rejects radiant+weights, unknown storms, negative/overflow/float weights with 422");
+
+                // Tolerant disk load resolves radiant+weights in favor of radiant!
+                var tTol = TempestConfig.Validate(tMix.RootElement, strict: false);
+                Check(tTol.Ok && tTol.IsActive
+                    && tTol.NormalizedConfig.GetProperty("radiant").GetBoolean()
+                    && !tTol.NormalizedConfig.GetProperty("weights").EnumerateObject().Any(),
+                    "V14-19 tolerant load enforces radiant precedence by clearing weights");
+
+                // 2) Zero-alloc disabled hot path!
+                var tDict = new Dictionary<uint, int>();
+                for (int i = 0; i < 64; i++) TempestEngine.ApplyConfigToStats(null, tDict);
+                long tAlloc0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 10_000; i++) TempestEngine.ApplyConfigToStats(TempestConfig.Default, tDict);
+                long tAlloc1 = GC.GetAllocatedBytesForCurrentThread();
+                Check(tAlloc1 - tAlloc0 == 0 && tDict.Count == 0,
+                    $"V14-19 disabled hot path allocates 0 bytes over 10,000 calls (got {tAlloc1 - tAlloc0})");
+
+                // 3) Runtime activation, single-pass stat application, Radiant vs Temple weights, 409 conflict with CustomMapStats, off & Dispose!
+                //    (Full MapWorldsBeach Game.ComposeMapAreaStats Atlas/Non-Atlas pass is verified in --forest LeaguesWaveOneIntegration.)
+                var tState = new BalanceStudioState(_ => { });
+                using var tCoord = new SystemSettingsCoordinator(_ => { });
+                using var tLeagues = new LeagueMechanicsEngine(tState, tCoord, _ => { });
+                using var tV14 = new V14Engine(tState, "v14-tempest-test", _ => { }, new V14Registry());
+                tV14.Start();
+                using var tempest = new TempestEngine(tState, _ => { });
+                tempest.Register(tV14, tLeagues);
+                var tDesc = tV14.Registry.Find("tempest")!;
+
+                using var tTempleDoc = JsonDocument.Parse("""{"enabled":true,"radiant":false,"weights":{"massive_storm":250,"crit_storm":100}}""");
+                var tApp1 = tV14.ApplySectionUpdate(tDesc, tState.Version, tTempleDoc.RootElement);
+                Check(tApp1.Ok && tempest.IsActive, "V14-19 activates temple storm weights");
+
+                var tStats1 = new Dictionary<uint, int> { [Stat.MapTempestMassiveStormWeight] = 50 };
+                TempestEngine.ApplyConfigToStats(tempest.ActiveConfig, tStats1);
+                Check(tStats1.GetValueOrDefault(Stat.MapTempestMassiveStormWeight) == 300
+                    && tStats1.GetValueOrDefault(Stat.MapTempestCritStormWeight) == 100,
+                    "V14-19 adds temple weights cleanly onto existing map weights");
+
+                // Radiant storm: adds MapTempestUberRadiatingWeight +1!
+                using var tRadDoc = JsonDocument.Parse("""{"enabled":true,"radiant":true,"weights":{}}""");
+                var tAppRad = tV14.ApplySectionUpdate(tDesc, tState.Version, tRadDoc.RootElement);
+                Check(tAppRad.Ok && tempest.ActiveConfig?.Radiant == true, "V14-19 activates Radiant storm");
+                var radAtlas = new Dictionary<uint, int>();
+                TempestEngine.ApplyConfigToStats(tempest.ActiveConfig, radAtlas);
+                Check(radAtlas.GetValueOrDefault(Stat.MapTempestUberRadiatingWeight) == 1
+                    && radAtlas.GetValueOrDefault(Stat.MapTempestMassiveStormWeight) == 0,
+                    "V14-19 Radiant adds Stat.MapTempestUberRadiatingWeight +1 with 0 temple weights");
+
+                // Conflict with CustomMapStats -> 409 Conflict!
+                tState.SetLeaguesConfig(new LeagueMechanicsConfig
+                {
+                    Enabled = true,
+                    CustomMapStats = [new CustomMapStatEntry { StatId = Stat.MapTempestMassiveStormWeight, StatKey = "map_tempest_massive_storm_weight", Value = 40 }],
+                });
+                var tConflict = tV14.ApplySectionUpdate(tDesc, tState.Version, tTempleDoc.RootElement);
+                Check(!tConflict.Ok && tConflict.Status == 409 && tConflict.Code == "conflict",
+                    "V14-19 returns 409 Conflict when CustomMapStats already owns the same tempest stat");
+
+                // Turning off + double Dispose clears active tempest completely!
+                tState.SetLeaguesConfig(new LeagueMechanicsConfig());
+                var tOff = tV14.ApplySectionUpdate(tDesc, tState.Version, TempestConfig.DefaultJsonElement);
+                var afterOff = new Dictionary<uint, int>();
+                TempestEngine.ApplyConfigToStats(tempest.ActiveConfig, afterOff);
+                Check(tOff.Ok && !tempest.IsActive && afterOff.Count == 0,
+                    "V14-19 turning off clears runtime tempest completely");
+                tempest.Dispose();
+                tempest.Dispose();
+                Check(tempest.IsDisposed && tempest.ActiveConfig is null, "V14-19 double Dispose is idempotent");
+            }
+
+            // =========================================================================
+            // PART D: Shared F-Profile Integration & Live HTTP (HttpListener + TcpListener)
+            // =========================================================================
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            if (File.Exists(leaguesPath)) File.Delete(leaguesPath);
+
+            var fState = new BalanceStudioState(_ => { });
+            var fAccess = new AccessControl(_ => { });
+            using var fCoord = new SystemSettingsCoordinator(_ => { });
+            using var fLeagues = new LeagueMechanicsEngine(fState, fCoord, _ => { });
+            using var fV14 = new V14Engine(fState, "v14-batch1b3-shared", _ => { });
+            fV14.Start();
+            using var fLab = new FormulaLabEngine("v14-batch1b3-shared", _ => { });
+            fLab.Register(fV14);
+            using var fWaves = new WavesEngine(fCoord, _ => { });
+            fWaves.Register(fV14);
+            using var fSanctum = new SanctumEngine(fLab, _ => { });
+            fSanctum.Register(fV14);
+            using var fTempest = new TempestEngine(fState, _ => { });
+            fTempest.Register(fV14, fLeagues);
+
+            // Neutral start: 0 active edits, 0 PatchNotes, 0 public rules, 0 compatibility flags!
+            var cleanBaseSnap = new BalanceSnapshot(
+                new Dictionary<string, GemOverride>(), new(), new Dictionary<string, UniqueOverride>(),
+                new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new());
+            var neutralV14Snap = cleanBaseSnap with { V14 = fState.Current.V14 };
+            Check(RevisionHistoryService.CountActiveEdits(neutralV14Snap) == 0
+                && V14Registry.Shared.CountActiveSections(fState.Current.EffectiveV14) == 0
+                && fV14.GetPublicRules(allowPlayerPublication: true).IsEmpty
+                && !StudioSubsystemState.FromSnapshot(neutralV14Snap).V14Rules,
+                "V14-15/17/19 neutral defaults produce 0 active edits, 0 public rules, and 0 compatibility flags");
+
+            // Activate all 3 sections and check Presets projection, Compatibility, PatchNotes (RU/EN 0 Cyrillic), Public Rules!
+            using var pW = JsonDocument.Parse("""{"enabled":true,"values":{"simulacrum_pack_interval_ms":500},"bonus":{"enabled":true,"fromWave":5,"itemKey":"Metadata/Items/Currency/CurrencyRerollRare","count":1}}""");
+            using var pS = JsonDocument.Parse("""{"enabled":true,"values":{"wave18_sanctum_trap_loss":80}}""");
+            using var pT = JsonDocument.Parse("""{"enabled":true,"radiant":true,"weights":{}}""");
+            Check(fV14.ApplySectionUpdate(fV14.Registry.Find("waves")!, fState.Version, pW.RootElement).Ok
+                && fV14.ApplySectionUpdate(fV14.Registry.Find("sanctum")!, fState.Version, pS.RootElement).Ok
+                && fV14.ApplySectionUpdate(fV14.Registry.Find("tempest")!, fState.Version, pT.RootElement).Ok,
+                "V14-15/17/19 all three F-sections activate together cleanly");
+
+            var activeV14Snap = cleanBaseSnap with { V14 = fState.Current.V14 };
+            Check(RevisionHistoryService.CountActiveEdits(activeV14Snap) == 3,
+                "V14-15/17/19 RevisionHistoryService.CountActiveEdits reports exactly 3 active edits");
+
+            var subState = StudioSubsystemState.FromSnapshot(activeV14Snap);
+            Check(subState.V14Rules && subState.IsActive("v14Waves") && subState.IsActive("v14Sanctum") && subState.IsActive("v14Tempest"),
+                "V14-15/17/19 ModCompatibilityRegistry reflects active v14Waves, v14Sanctum, v14Tempest subsystems");
+
+            var projLeagues = V14Registry.Shared.ProjectForPresetScope("leagues", fState.Current.EffectiveV14);
+            var projAll = V14Registry.Shared.ProjectForPresetScope("all", fState.Current.EffectiveV14);
+            var projLoot = V14Registry.Shared.ProjectForPresetScope("loot", fState.Current.EffectiveV14);
+            Check(projLeagues is not null && projLeagues.Sections.ContainsKey("waves") && projLeagues.Sections.ContainsKey("sanctum") && projLeagues.Sections.ContainsKey("tempest")
+                && projAll is not null && projAll.Sections.Count >= 3
+                && (projLoot is null || (!projLoot.Sections.ContainsKey("waves") && !projLoot.Sections.ContainsKey("sanctum") && !projLoot.Sections.ContainsKey("tempest"))),
+                "V14-15/17/19 PresetManager projects waves/sanctum/tempest under 'leagues' and 'all', excluding 'loot'");
+
+            string modWebRoot = Path.Combine(modDir, "Web");
+            var cleanAccess = new AccessConfig();
+            var pnRu = new PatchNotes(true, "Test", fState.Version, modWebRoot);
+            pnRu.Build(activeV14Snap, cleanAccess);
+            var pnEn = new PatchNotes(false, "Test", fState.Version, modWebRoot);
+            pnEn.Build(activeV14Snap, cleanAccess);
+            string enNotesText = pnEn.Text + "\n" + pnEn.Markdown;
+            string ruNotesText = pnRu.Text;
+            var adminEn = JsonSerializer.SerializeToElement(pnEn.BuildAdminChanges(activeV14Snap, cleanAccess));
+            var leagueAdminItems = adminEn.GetProperty("Groups").EnumerateArray()
+                .Where(g => g.GetProperty("Tab").GetString() == "leagues")
+                .SelectMany(g => g.GetProperty("Items").EnumerateArray())
+                .ToList();
+            bool adminEnHasCyrillic = leagueAdminItems.Any(i =>
+                HasCyrillic(i.GetProperty("Title").GetString() ?? "")
+                || HasCyrillic(i.GetProperty("Detail").GetString() ?? ""));
+            Check(!HasCyrillic(enNotesText)
+                && !adminEnHasCyrillic
+                && leagueAdminItems.Any(i => i.GetProperty("TargetKey").GetString() == "v1415")
+                && leagueAdminItems.Any(i => i.GetProperty("TargetKey").GetString() == "v1417")
+                && leagueAdminItems.Any(i => i.GetProperty("TargetKey").GetString() == "v1419")
+                && ruNotesText.Contains("Симулякр", StringComparison.Ordinal)
+                && ruNotesText.Contains("Святилище", StringComparison.Ordinal)
+                && ruNotesText.Contains("Бури", StringComparison.Ordinal),
+                "V14-15/17/19 PatchNotes emit localized RU/EN entries (0 Cyrillic in EN) with League Hub target keys v1415/v1417/v1419");
+
+            var pubRules = fV14.GetPublicRules(allowPlayerPublication: false);
+            Check(pubRules.Length == 3
+                && pubRules.Any(r => r.Slug == "waves")
+                && pubRules.Any(r => r.Slug == "sanctum")
+                && pubRules.Any(r => r.Slug == "tempest")
+                && pubRules.All(r => !HasCyrillic(r.TitleEn) && !HasCyrillic(r.ValueEn)),
+                "V14-15/17/19 public rules publish 3 localized summaries with 0 Cyrillic in EN");
+
+            // Reset to neutral before HTTP suite
+            fV14.ApplySectionUpdate(fV14.Registry.Find("waves")!, fState.Version, WavesConfig.DefaultJsonElement);
+            fV14.ApplySectionUpdate(fV14.Registry.Find("sanctum")!, fState.Version, SanctumConfig.DefaultJsonElement);
+            fV14.ApplySectionUpdate(fV14.Registry.Find("tempest")!, fState.Version, TempestConfig.DefaultJsonElement);
+
+            // Live HTTP tests (BOTH HttpListener AND TcpListener fallback) when BS_CHECK_HTTP == "1"!
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int PickFreePort()
+                {
+                    using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    probe.Start();
+                    return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+                }
+
+                var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+
+                foreach (bool useTcpFallback in new[] { false, true })
+                {
+                    string modeTag = useTcpFallback ? "TcpListener" : "HttpListener";
+                    int adminPort = PickFreePort(), guestPort = PickFreePort();
+                    while (guestPort == adminPort) guestPort = PickFreePort();
+
+                    object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                    {
+                        "port" => adminPort,
+                        "modFolder" => modDir,
+                        "state" => fState,
+                        "access" => fAccess,
+                        "uniqueCatalog" => uniqueCat,
+                        "leaguesEngine" => fLeagues,
+                        "v14Engine" => fV14,
+                        "log" => (Action<string>)(_ => { }),
+                        _ => null
+                    };
+
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = useTcpFallback;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                    Check(srv.IsListening && srv.PortalRunning
+                        && (!useTcpFallback || (srv.UsingTcpFallback && srv.PortalUsingTcpFallback)),
+                        $"V14-15/17/19 HTTP server listening on admin+guest ({modeTag})");
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false })
+                        { Timeout = TimeSpan.FromSeconds(15) };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                    // 1) Admin GET + static JS + neutral portal rules=[]
+                    using (var rW = await http.GetAsync(adminBase + "/api/v14/waves"))
+                    using (var rS = await http.GetAsync(adminBase + "/api/v14/sanctum"))
+                    using (var rT = await http.GetAsync(adminBase + "/api/v14/tempest"))
+                    using (var rJsW = await http.GetAsync(adminBase + "/js/v14-waves.js"))
+                    using (var rJsS = await http.GetAsync(adminBase + "/js/v14-sanctum.js"))
+                    using (var rJsT = await http.GetAsync(adminBase + "/js/v14-tempest.js"))
+                    using (var gEmpty = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    {
+                        var jW = JsonSerializer.Deserialize<JsonElement>(await rW.Content.ReadAsStringAsync());
+                        var jS = JsonSerializer.Deserialize<JsonElement>(await rS.Content.ReadAsStringAsync());
+                        var jT = JsonSerializer.Deserialize<JsonElement>(await rT.Content.ReadAsStringAsync());
+                        var jEmpty = JsonSerializer.Deserialize<JsonElement>(await gEmpty.Content.ReadAsStringAsync());
+                        Check((int)rW.StatusCode == 200 && jW.GetProperty("ok").GetBoolean()
+                            && jW.GetProperty("meta").GetProperty("rows").GetArrayLength() == 12
+                            && (int)rS.StatusCode == 200 && jS.GetProperty("ok").GetBoolean()
+                            && jS.GetProperty("meta").GetProperty("rows").GetArrayLength() == 13
+                            && (int)rT.StatusCode == 200 && jT.GetProperty("ok").GetBoolean()
+                            && jT.GetProperty("meta").GetProperty("rows").GetArrayLength() == 7
+                            && jT.GetProperty("meta").GetProperty("precedence").GetString() == "radiant"
+                            && (int)rJsW.StatusCode == 200 && (int)rJsS.StatusCode == 200 && (int)rJsT.StatusCode == 200
+                            && (int)gEmpty.StatusCode == 200 && jEmpty.GetProperty("rows").GetArrayLength() == 0,
+                            $"V14-15/17/19 admin GET/JS and neutral guest rules=[] pass ({modeTag})");
+                    }
+
+                    // 2) Batch POST with X-BS-Skip-Revision: 1 across waves -> sanctum -> tempest (only final creates 1 revision!)
+                    srv.Revisions.RecordBaselineIfEmpty(srv.Revisions.CaptureFilesInMemory(), 0);
+                    var prevRevIds = srv.Revisions.ListSummaries().Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+                    long vNow = fState.Version;
+
+                    using (var reqW = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/waves"))
+                    {
+                        reqW.Headers.Add("X-BS-Skip-Revision", "1");
+                        reqW.Content = new StringContent(
+                            $"{{\"version\":{vNow},\"config\":{{\"enabled\":true,\"values\":{{\"simulacrum_pack_interval_ms\":400}},\"bonus\":{{\"enabled\":false,\"fromWave\":1,\"itemKey\":null,\"count\":1}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respW = await http.SendAsync(reqW);
+                        Check((int)respW.StatusCode == 200
+                            && srv.Revisions.ListSummaries().Count(r => !prevRevIds.Contains(r.Id)) == 0,
+                            $"V14-15 POST with X-BS-Skip-Revision: 1 skips intermediate revision ({modeTag})");
+                    }
+                    vNow = fState.Version;
+
+                    using (var reqS = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/sanctum"))
+                    {
+                        reqS.Headers.Add("X-BS-Skip-Revision", "1");
+                        reqS.Content = new StringContent(
+                            $"{{\"version\":{vNow},\"config\":{{\"enabled\":true,\"values\":{{\"wave18_sanctum_trap_loss\":80}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respS = await http.SendAsync(reqS);
+                        Check((int)respS.StatusCode == 200
+                            && srv.Revisions.ListSummaries().Count(r => !prevRevIds.Contains(r.Id)) == 0,
+                            $"V14-17 POST with X-BS-Skip-Revision: 1 skips intermediate revision ({modeTag})");
+                    }
+                    vNow = fState.Version;
+
+                    using (var reqT = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/tempest"))
+                    {
+                        reqT.Content = new StringContent(
+                            $"{{\"version\":{vNow},\"config\":{{\"enabled\":true,\"radiant\":true,\"weights\":{{}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respT = await http.SendAsync(reqT);
+                        var newRevs = srv.Revisions.ListSummaries().Where(r => !prevRevIds.Contains(r.Id)).ToList();
+                        Check((int)respT.StatusCode == 200
+                            && newRevs.Count == 1
+                            && newRevs[0].Section == "leagues"
+                            && newRevs[0].Reason == "v14_tempest",
+                            $"V14-19 final batch POST commits strictly 1 combined revision ({modeTag})");
+                    }
+
+                    // 3) Validation 409 (stale version) & 422 (bad ranges) & Leagues/Tempest 409 conflict over HTTP
+                    using (var rStale = await http.PostAsync(adminBase + "/api/v14/waves",
+                        new StringContent("""{"version":0,"config":{"enabled":true,"values":{"simulacrum_pack_interval_ms":400}}}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422W = await http.PostAsync(adminBase + "/api/v14/waves",
+                        new StringContent($"{{\"version\":{fState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"simulacrum_pack_interval_ms\":249}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422S = await http.PostAsync(adminBase + "/api/v14/sanctum",
+                        new StringContent($"{{\"version\":{fState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"wave18_sanctum_rooms_visible\":99}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422T = await http.PostAsync(adminBase + "/api/v14/tempest",
+                        new StringContent($"{{\"version\":{fState.Version},\"config\":{{\"enabled\":true,\"radiant\":true,\"weights\":{{\"massive_storm\":50}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var rLgConflict = await http.PostAsync(adminBase + "/api/leagues/save",
+                        new StringContent($"{{\"enabled\":true,\"customMapStats\":[{{\"statId\":{Stat.MapTempestUberRadiatingWeight},\"statKey\":\"map_tempest_uber_radiating_weight\",\"value\":1}}]}}", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)rStale.StatusCode == 409
+                            && (int)r422W.StatusCode == 422
+                            && (int)r422S.StatusCode == 422
+                            && (int)r422T.StatusCode == 422
+                            && (int)rLgConflict.StatusCode == 409,
+                            $"V14-15/17/19 HTTP returns exact 409/422 guards including Leagues/Tempest conflict ({modeTag})");
+                    }
+
+                    // 4) Guest :7076 -> GET /api/portal/v14/rules returns 3 active rules (0 Cyrillic in EN, 0 admin leaks),
+                    //    and strict 403 on ALL admin /api/v14/{waves,sanctum,tempest} (GET & POST) and /js/v14-*.js!
+                    using (var gRulesEn = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    using (var gRulesRu = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=ru"))
+                    using (var gGetW = await http.GetAsync(guestBase + "/api/v14/waves"))
+                    using (var gGetS = await http.GetAsync(guestBase + "/api/v14/sanctum"))
+                    using (var gGetT = await http.GetAsync(guestBase + "/api/v14/tempest"))
+                    using (var gPostW = await http.PostAsync(guestBase + "/api/v14/waves",
+                        new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gPostS = await http.PostAsync(guestBase + "/api/v14/sanctum",
+                        new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gPostT = await http.PostAsync(guestBase + "/api/v14/tempest",
+                        new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gJsW = await http.GetAsync(guestBase + "/js/v14-waves.js"))
+                    using (var gJsS = await http.GetAsync(guestBase + "/js/v14-sanctum.js"))
+                    using (var gJsT = await http.GetAsync(guestBase + "/js/v14-tempest.js"))
+                    {
+                        string rulesEnRaw = await gRulesEn.Content.ReadAsStringAsync();
+                        string rulesRuRaw = await gRulesRu.Content.ReadAsStringAsync();
+                        var jEn = JsonSerializer.Deserialize<JsonElement>(rulesEnRaw);
+                        var jRu = JsonSerializer.Deserialize<JsonElement>(rulesRuRaw);
+                        var enRows = jEn.GetProperty("rows").EnumerateArray().ToList();
+                        var ruRows = jRu.GetProperty("rows").EnumerateArray().ToList();
+                        string ruDecoded = string.Join(" | ", ruRows.Select(r =>
+                            (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                        string enDecoded = string.Join(" | ", enRows.Select(r =>
+                            (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                        Check((int)gRulesEn.StatusCode == 200
+                            && (int)gRulesRu.StatusCode == 200
+                            && enRows.Count == 3
+                            && ruRows.Count == 3
+                            && !HasCyrillic(enDecoded)
+                            && ruDecoded.Contains("Симулякр", StringComparison.Ordinal)
+                            && ruDecoded.Contains("Святилище", StringComparison.Ordinal)
+                            && ruDecoded.Contains("Бури", StringComparison.Ordinal)
+                            && !enDecoded.Contains("simulacrum_pack_interval_ms", StringComparison.Ordinal)
+                            && !enDecoded.Contains("wave18_sanctum_trap_loss", StringComparison.Ordinal)
+                            && (int)gGetW.StatusCode == 403 && (int)gGetS.StatusCode == 403 && (int)gGetT.StatusCode == 403
+                            && (int)gPostW.StatusCode == 403 && (int)gPostS.StatusCode == 403 && (int)gPostT.StatusCode == 403
+                            && (int)gJsW.StatusCode == 403 && (int)gJsS.StatusCode == 403 && (int)gJsT.StatusCode == 403,
+                            $"V14-15/17/19 guest :7076 serves clean public rules (0 Cyrillic EN, 0 raw IDs) and strict 403 on admin APIs/JS ({modeTag})");
+                    }
+
+                    // Reset back to neutral between HttpListener and TcpListener iterations
+                    fV14.ApplySectionUpdate(fV14.Registry.Find("waves")!, fState.Version, WavesConfig.DefaultJsonElement);
+                    fV14.ApplySectionUpdate(fV14.Registry.Find("sanctum")!, fState.Version, SanctumConfig.DefaultJsonElement);
+                    fV14.ApplySectionUpdate(fV14.Registry.Find("tempest")!, fState.Version, TempestConfig.DefaultJsonElement);
+                }
+            }
+        }
+        finally
+        {
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+            if (origLeaguesText is not null) File.WriteAllText(leaguesPath, origLeaguesText);
+            else if (File.Exists(leaguesPath)) File.Delete(leaguesPath);
         }
     }
 

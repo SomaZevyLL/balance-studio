@@ -59,6 +59,16 @@ public sealed partial class WebEditorServer
                 await WriteJsonAsync(ctx, 400, new { Error = "Invalid payload" }).ConfigureAwait(false);
                 return true;
             }
+            if (_v14Engine?.Tempest is { } activeTempest && activeTempest.ConflictsWith(req, out uint conflictStat))
+            {
+                await WriteJsonAsync(ctx, 409, new
+                {
+                    Ok = false,
+                    Code = "conflict",
+                    Error = $"CustomMapStats stat #{conflictStat} conflicts with active Tempest settings.",
+                }).ConfigureAwait(false);
+                return true;
+            }
             _state.SetLeaguesConfig(req);
             if (!_leaguesEngine.IsRegistered) _leaguesEngine.SyncAll();
             await WriteJsonAsync(ctx, 200, new { Ok = true, State = BuildLeaguesStatePayload() }).ConfigureAwait(false);

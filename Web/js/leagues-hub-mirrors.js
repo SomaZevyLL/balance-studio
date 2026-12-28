@@ -21,11 +21,17 @@ const LEAGUES_HUB_I18N = {
     tagEconomy: 'Экономика',
     tagLoot: 'Лут',
     tagModules: 'Модули',
+    tagWaves: 'Симулякр',
+    tagFormulas: 'Формулы',
+    tagTempest: 'Бури',
     tabMap: 'Встречи на картах',
     tabGlobalModules: 'Модули',
     tabSettlersNative: 'Кингсмарш',
     tabWildwoodNative: 'Модуль леса',
     tabShrineEvolution: 'Эволюция',
+    tabDeliriumSimulacrum: 'Волны Симулякра',
+    tabSanctumFormulas: 'Решимость и ловушки',
+    tabTempest: 'Бури',
     tabBreachMap: 'Встречи и карты',
     tabWombgifts: 'Wombgifts',
     tabBreachTree: 'Дерево Breach',
@@ -143,11 +149,17 @@ const LEAGUES_HUB_I18N = {
     tagEconomy: 'Economy',
     tagLoot: 'Loot',
     tagModules: 'Modules',
+    tagWaves: 'Simulacrum',
+    tagFormulas: 'Formulas',
+    tagTempest: 'Tempests',
     tabMap: 'Map Encounters',
     tabGlobalModules: 'Modules',
     tabSettlersNative: 'Kingsmarch',
     tabWildwoodNative: 'Forest Module',
     tabShrineEvolution: 'Evolution',
+    tabDeliriumSimulacrum: 'Simulacrum waves',
+    tabSanctumFormulas: 'Resolve & traps',
+    tabTempest: 'Tempests',
     tabBreachMap: 'Encounters & Maps',
     tabWombgifts: 'Wombgifts',
     tabBreachTree: 'Breach Tree',
@@ -354,7 +366,16 @@ const LEAGUE_HUB_REGISTRY = {
     related: [{ labelKey: 'openLootChests', jump: () => { switchTab('loot', 'loot'); if (typeof switchLootSub === 'function') switchLootSub('monsters'); } }]
   },
   abyss: { diffKey: 'abyss', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
-  delirium: { diffKey: 'delirium', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
+  delirium: {
+    diffKey: 'delirium',
+    badges: [['tagMaps', ''], ['tagWaves', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'simulacrum', labelKey: 'tabDeliriumSimulacrum', kind: 'v14_waves', domain: 'v14.waves' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
+    related: []
+  },
   ritual: { diffKey: null, badges: [['tagMaps', '']], related: [] },
   essence: {
     diffKey: 'essence',
@@ -468,16 +489,31 @@ const LEAGUE_HUB_REGISTRY = {
     subtab: 'endgame',
     nameRu: 'Forbidden Sanctum',
     nameEn: 'Forbidden Sanctum',
-    descRu: 'Сложность монстров и стражей Запретного Святилища и настройки дропа босса Lycia.',
-    descEn: 'Forbidden Sanctum monster & guard difficulty scaling and Lycia boss drop table.',
+    descRu: 'Сложность монстров, решимость, ловушки, торговец Запретного Святилища и настройки дропа босса Lycia.',
+    descEn: 'Forbidden Sanctum monster difficulty, resolve, traps, merchant tuning and Lycia boss drop table.',
     diffKey: 'sanctum',
-    badges: [['tagDiff', 'info'], ['tagLoot', '']],
+    badges: [['tagDiff', 'info'], ['tagFormulas', 'accent'], ['tagLoot', '']],
     innerTabs: [
-      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' },
+      { id: 'formulas', labelKey: 'tabSanctumFormulas', kind: 'v14_sanctum', domain: 'v14.sanctum' }
     ],
     related: [
       { labelKey: 'openLootLycia', jump: () => { switchTab('loot', 'loot'); if (typeof switchLootSub === 'function') switchLootSub('bosses'); } }
     ]
+  },
+  tempest: {
+    virtual: true,
+    subtab: 'maps_core',
+    nameRu: 'Бури',
+    nameEn: 'Tempests',
+    descRu: 'Сияющая буря и относительные веса храмовых бурь для новых карт.',
+    descEn: 'Radiant storm and relative temple storm weights for newly opened maps.',
+    diffKey: null,
+    badges: [['tagMaps', ''], ['tagTempest', 'accent']],
+    innerTabs: [
+      { id: 'tempest', labelKey: 'tabTempest', kind: 'v14_tempest', domain: 'v14.tempest' }
+    ],
+    related: []
   }
 };
 
@@ -536,6 +572,9 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'settlers') total += bsSync.countActive('v14.modules', 'Settlers');
     if (groupId === 'wildwood') total += bsSync.countActive('v14.modules', 'Wildwood');
     if (groupId === 'shrine') total += bsSync.countActive('v14.modules', 'Shrines');
+    if (groupId === 'delirium') total += bsSync.countActive('v14.waves');
+    if (groupId === 'sanctum') total += bsSync.countActive('v14.sanctum');
+    if (groupId === 'tempest') total += bsSync.countActive('v14.tempest');
     if (spec.diffKey) total += bsSync.countActive('difficulty', spec.diffKey);
     return total;
   }
@@ -582,6 +621,9 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'valdo' && bsSync.isDirty('gamba.valdo')) return true;
     const modByGroup = { global_maps: 'Game', settlers: 'Settlers', wildwood: 'Wildwood', shrine: 'Shrines' };
     if (modByGroup[groupId] && bsSync.get('v14.modules')?.isModuleDirty?.(modByGroup[groupId])) return true;
+    if (groupId === 'delirium' && bsSync.isDirty('v14.waves')) return true;
+    if (groupId === 'sanctum' && bsSync.isDirty('v14.sanctum')) return true;
+    if (groupId === 'tempest' && bsSync.isDirty('v14.tempest')) return true;
     if (spec.diffKey) {
       const dAd = bsSync.get('difficulty');
       if (dAd?.isLoaded?.()) {
@@ -608,6 +650,9 @@ const leaguesHubMirrors = (() => {
     if (tab.kind === 'v14_settlers_native') return bsSync.countActive('v14.modules', 'Settlers');
     if (tab.kind === 'v14_wildwood_native') return bsSync.countActive('v14.modules', 'Wildwood');
     if (tab.kind === 'v14_shrine_evolution') return bsSync.countActive('v14.modules', 'Shrines');
+    if (tab.kind === 'v14_waves') return bsSync.countActive('v14.waves');
+    if (tab.kind === 'v14_sanctum') return bsSync.countActive('v14.sanctum');
+    if (tab.kind === 'v14_tempest') return bsSync.countActive('v14.tempest');
     if (tab.kind === 'mirror_difficulty') return spec.diffKey ? bsSync.countActive('difficulty', spec.diffKey) : 0;
     return 0;
   }
@@ -654,8 +699,15 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'valdo') {
       pushIf('valdo puzzle box void map foil mods reward вальдо шкатулка фойл войд карта моды', ht.tabValdo, 'valdo', '.lg-valdo-mirror');
     }
+    if (groupId === 'delirium') {
+      pushIf('симулякр омни коссис волны бонус награды simulacrum kosis omniphobia waves bonus reward', ht.tabDeliriumSimulacrum, 'simulacrum', '#v1415Title');
+    }
     if (groupId === 'sanctum') {
+      pushIf('решимость вдохновение ловушки ауреусы торговец эгида resolve inspiration trap merchant aureus aegis sanctum', ht.tabSanctumFormulas, 'formulas', '#v1417Title');
       pushIf('sanctum forbidden lycia resolve санктум святилище запретное лиция', ht.tabDifficulty, 'difficulty', '.lg-diff-mirror');
+    }
+    if (groupId === 'tempest') {
+      pushIf('бури храм сияние сияющая буря гиганты миниатюры tempest storm radiant temple weight', ht.tabTempest, 'tempest', '#v1419Title');
     }
     if (spec.diffKey) {
       pushIf('monster difficulty hp damage speed crit res сложность монстров здоровье урон скорость резисты', ht.tabDifficulty, 'difficulty', '.lg-diff-mirror');
@@ -1883,6 +1935,15 @@ const leaguesHubMirrors = (() => {
     const modByGroup = { global_maps: 'Game', settlers: 'Settlers', wildwood: 'Wildwood', shrine: 'Shrines' };
     if (modByGroup[groupId] && bsSync.get('v14.modules')?.resetModuleDraftToBase) {
       bsSync.get('v14.modules').resetModuleDraftToBase(modByGroup[groupId]);
+    }
+    if (groupId === 'delirium' && bsSync.get('v14.waves')?.isLoaded?.()) {
+      bsSync.get('v14.waves').resetDraftToDefault?.();
+    }
+    if (groupId === 'sanctum' && bsSync.get('v14.sanctum')?.isLoaded?.()) {
+      bsSync.get('v14.sanctum').resetDraftToDefault?.();
+    }
+    if (groupId === 'tempest' && bsSync.get('v14.tempest')?.isLoaded?.()) {
+      bsSync.get('v14.tempest').resetDraftToDefault?.();
     }
     if (spec.diffKey && bsSync.get('difficulty')?.isLoaded?.()) {
       bsSync.update('difficulty', d => {
