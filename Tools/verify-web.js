@@ -771,7 +771,7 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
     && stylesCss.includes('#bossEditor .boss-mode-seg') && stylesCss.includes('#bossEditor tr.boss-pool-head th'),
     'Bosses UI must include category/quick filter chips, localized BOSS_LOOT_I18N, segmented Normal/Uber switcher, and expressive pool headers');
 
-  // v1.3.7 hotfix regression guards: granular Chest IIQ subcategories + Quick Start guide modal
+  // Hotfix regression guards: granular Chest IIQ subcategories + Quick Start guide modal
   check(lootJs.includes('lSmugglersCacheQty') && lootJs.includes('lHeistChestQty') && lootJs.includes('lLeagueChestQty')
     && lootJs.includes('smugglersCacheMultiplier') && lootJs.includes('heistChestMultiplier') && lootJs.includes('leagueChestMultiplier'),
     'tab-loot.js must expose Smuggler\'s Cache, Heist, and League chest IIQ controls');

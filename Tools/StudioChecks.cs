@@ -28344,58 +28344,51 @@ internal static class StudioChecks
             var offRec = v14.ApplySectionUpdate(recDesc, state.Version, ParseEl("""{"enabled":false,"leagues":[],"rules":[]}"""));
             Check(offRec.Ok && !recEng.IsSubscribed, "V14-35 --forest turning off unsubscribes cleanly");
 
-            // --- 4) V14-49 Real RecombinatorPreview checks ---
+            // V14-49: load the optional content module only in this isolated forest process.
+            System.Reflection.Assembly.LoadFrom(Path.Combine(root, "Modules/Core/Content/Settlers/bin/settlers.dll"));
             var (catSt, catObj) = recombEng.GetCatalog(ru: false);
-            if (catSt == 200)
-            {
-                var catEl = JsonSerializer.SerializeToElement(catObj, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
-                var bases = catEl.GetProperty("bases");
-                var mods = catEl.GetProperty("mods");
-                int b0 = 0;
-                var b0Mods = mods.EnumerateArray()
-                    .Where(m => m.GetProperty("baseIndices").EnumerateArray().Any(x => x.GetInt32() == b0) && m.GetProperty("level").GetInt32() <= 84)
-                    .Take(2).ToArray();
-                if (b0Mods.Length >= 2)
-                {
-                    int m0 = b0Mods[0].GetProperty("index").GetInt32();
-                    int m1 = b0Mods[1].GetProperty("index").GetInt32();
-                    int rev = catEl.GetProperty("revision").GetInt32();
-                    string pair = $"{b0}:84:{m0}|{b0}:84:{m1}";
-                    var ab = recombEng.Compare(pair, "p:0.0", "p:0.0,1.0", rev.ToString(), ru: false);
-                    var ba = recombEng.Compare(pair, "p:0.0,1.0", "p:0.0", rev.ToString(), ru: false);
-                    Check(ab.Ok && ba.Ok && ab.Rows.Length == 2 && ab.Delta is not null && ba.Delta is not null
-                        && ab.Delta.Dust == -ba.Delta.Dust && ab.Delta.ChanceBps == -ba.Delta.ChanceBps,
-                        "V14-49 --forest A/B comparison reverses B-A sign cleanly when swapping A and B");
+            Check(catSt == 200, $"V14-49 --forest expected a live Settlers catalog, got {catSt}");
+            var catEl = JsonSerializer.SerializeToElement(catObj, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+            var bases = catEl.GetProperty("bases");
+            var mods = catEl.GetProperty("mods");
+            const int b0 = 0;
+            var eligible = mods.EnumerateArray()
+                .Where(m => m.GetProperty("baseIndices").EnumerateArray().Any(x => x.GetInt32() == b0) && m.GetProperty("level").GetInt32() <= 84)
+                .Select(m => (Index: m.GetProperty("index").GetInt32(), Families: m.GetProperty("families").EnumerateArray().Select(f => f.GetInt32()).ToArray()))
+                .ToArray();
+            Check(eligible.Length >= 2, "V14-49 --forest needs two eligible modifiers");
+            int m0 = eligible[0].Index;
+            int m1 = eligible.First(m => m.Index != m0 && !m.Families.Intersect(eligible[0].Families).Any()).Index;
+            int rev = catEl.GetProperty("revision").GetInt32();
+            string pair = $"{b0}:84:{m0}|{b0}:84:{m1}";
+            var ab = recombEng.Compare(pair, "p:0.0", "p:0.0,1.0", rev.ToString(), ru: false);
+            var ba = recombEng.Compare(pair, "p:0.0,1.0", "p:0.0", rev.ToString(), ru: false);
+            Check(ab.Ok && ba.Ok && ab.Rows.Length == 2 && ab.Rows.All(row => row is { Valid: true, Gold: > 0, Dust: > 0, ChanceBps: > 0 and <= 10000 })
+                && ab.Delta?.ChanceBps is not null && ba.Delta?.ChanceBps is not null
+                && ab.Delta.Gold == -ba.Delta.Gold
+                && ab.Delta.Dust == -ba.Delta.Dust && ab.Delta.ChanceBps == -ba.Delta.ChanceBps,
+                "V14-49 --forest A/B comparison reverses B-A sign cleanly when swapping A and B");
 
-                    var unpred = recombEng.Compare(pair, "u:", "p:0.0", rev.ToString(), ru: false);
-                    Check(unpred.Ok && unpred.Rows[0].Valid && unpred.Rows[0].ChanceBps is null && unpred.Delta?.ChanceBps is null,
-                        "V14-49 --forest unpredictable mode returns null chanceBps (em-dash) and valid cost");
+            var unpred = recombEng.Compare(pair, "u:", "p:0.0", rev.ToString(), ru: false);
+            Check(unpred.Ok && unpred.Rows[0] is { Valid: true, Gold: > 0, Dust: > 0, ChanceBps: null } && unpred.Delta?.ChanceBps is null,
+                "V14-49 --forest unpredictable mode returns null chanceBps (em-dash) and valid cost");
 
-                    var stale = recombEng.Compare(pair, "p:0.0", "p:1.0", (rev + 1).ToString(), ru: false);
-                    Check(stale.Status == 409, "V14-49 --forest stale revision returns 409 Conflict");
+            var stale = recombEng.Compare(pair, "p:0.0", "p:1.0", (rev + 1).ToString(), ru: false);
+            Check(stale.Status == 409, "V14-49 --forest stale revision returns 409 Conflict");
 
-                    var badIlvl = recombEng.Compare($"{b0}:101:|{b0}:84:", "u:", "u:", rev.ToString(), ru: false);
-                    Check(badIlvl.Status == 422, "V14-49 --forest invalid ilvl returns 422");
+            var badIlvl = recombEng.Compare($"{b0}:101:|{b0}:84:", "u:", "u:", rev.ToString(), ru: false);
+            Check(badIlvl.Status == 422, "V14-49 --forest invalid ilvl returns 422");
 
-                    var emptyPred = recombEng.Compare(pair, "p:", "u:", rev.ToString(), ru: false);
-                    Check(emptyPred.Ok && !emptyPred.Rows[0].Valid && emptyPred.Rows[0].ChanceBps == 0,
-                        "V14-49 --forest empty predictable selection returns valid=false, chanceBps=0");
+            var emptyPred = recombEng.Compare(pair, "p:", "u:", rev.ToString(), ru: false);
+            Check(emptyPred.Ok && !emptyPred.Rows[0].Valid && emptyPred.Rows[0].ChanceBps == 0,
+                "V14-49 --forest empty predictable selection returns valid=false, chanceBps=0");
 
-                    var diffBase = bases.EnumerateArray().FirstOrDefault(b => b.GetProperty("classGroup").GetString() != bases[b0].GetProperty("classGroup").GetString());
-                    if (diffBase.ValueKind == JsonValueKind.Object)
-                    {
-                        int bOther = diffBase.GetProperty("index").GetInt32();
-                        var inc = recombEng.Compare($"{b0}:84:|{bOther}:84:", "u:", "u:", rev.ToString(), ru: false);
-                        Check(inc.Ok && !inc.Compatible && !inc.Rows[0].Valid && !inc.Rows[1].Valid,
-                            "V14-49 --forest incompatible item classes return compatible=false with reasons");
-                    }
-                }
-            }
-            else
-            {
-                Check(catSt == 503, $"V14-49 --forest returns 503 gracefully when Settlers is absent (got {catSt})");
-            }
-            _ = root;
+            var diffBase = bases.EnumerateArray().First(b => b.GetProperty("classGroup").GetString() != bases[b0].GetProperty("classGroup").GetString());
+            int bOther = diffBase.GetProperty("index").GetInt32();
+            var inc = recombEng.Compare($"{b0}:84:|{bOther}:84:", "u:", "u:", rev.ToString(), ru: false);
+            Check(inc.Ok && !inc.Compatible && !inc.Rows[0].Valid && !inc.Rows[1].Valid,
+                "V14-49 --forest incompatible item classes return compatible=false with reasons");
+            Console.WriteLine($"[OK] V14-49 --forest Settlers RecombinatorService: {bases.GetArrayLength()} bases, {mods.GetArrayLength()} mods, A/B {ab.Rows[0].ChanceBps}/{ab.Rows[1].ChanceBps} bps.");
         }
         finally
         {

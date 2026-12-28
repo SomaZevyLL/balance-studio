@@ -1,4 +1,4 @@
-# Balance Studio v1.3.7
+# Balance Studio v1.4.0
 
 **Waypoint → LocalExile → v0.10.0-beta / Source, main (e7fd7541c+)** · [SomaZevyLL](https://github.com/SomaZevyLL/balance-studio)
 
@@ -9,8 +9,8 @@
 ## Installation & first launch / Установка и запуск
 
 1. **Waypoint** (recommended / рекомендуется) → Mods → Browse → Balance Studio.
-2. **Manual / Вручную** · Alternatively, extract only `balance-studio-1.3.7-manual.zip` into an empty `Mods/Binaries/balance-studio/`. Check for `mod.json` directly inside and scripts in `Server/`. Keep Game and Cosmetics enabled. Do not mix ZIPs.
-   Вместо Waypoint распакуйте только `balance-studio-1.3.7-manual.zip` в пустую папку `Mods/Binaries/balance-studio/`. Проверьте `mod.json` в корне и `.cs` в `Server/`. Нужны Game и Cosmetics. Не смешивайте архивы.
+2. **Manual / Вручную** · Alternatively, extract only `balance-studio-1.4.0-manual.zip` into an empty `Mods/Binaries/balance-studio/`. Check for `mod.json` directly inside and scripts in `Server/`. Keep Game and Cosmetics enabled. Do not mix ZIPs.
+   Вместо Waypoint распакуйте только `balance-studio-1.4.0-manual.zip` в пустую папку `Mods/Binaries/balance-studio/`. Проверьте `mod.json` в корне и `.cs` в `Server/`. Нужны Game и Cosmetics. Не смешивайте архивы.
 
 **Required / Обязательно** · Stop server → Leagues → Refresh → enable Balance Studio in your league → Save → Start server. Без включения мода в лиге [localhost:7075](http://localhost:7075/) не откроется. The editor requires the mod enabled in your league.
 
