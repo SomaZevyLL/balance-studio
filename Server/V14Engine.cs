@@ -12,6 +12,12 @@ public sealed record V14ApplyOutcome(
     JsonElement Config,
     object? Meta);
 
+public sealed class V14StatusException(int status, string code, string message) : Exception(message)
+{
+    public int Status { get; } = status;
+    public string Code { get; } = code;
+}
+
 /// <summary>
 /// Manages v1.4 runtime handles, immutable active indexes, and public rules projection
 /// under a single mod owner lifetime with zero-allocation disabled hot paths.
@@ -57,6 +63,9 @@ public sealed class V14Engine : IDisposable
     MapOrbsEngine? _mapOrbs;
     RecipesEngine? _recipes;
     RecombinatorPreview? _recombinator;
+    FavouredEngine? _favoured;
+    KiracEngine? _kirac;
+    ShrineMixEngine? _shrineMix;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -92,6 +101,9 @@ public sealed class V14Engine : IDisposable
     public MapOrbsEngine? MapOrbs => Volatile.Read(ref _mapOrbs);
     public RecipesEngine? Recipes => Volatile.Read(ref _recipes);
     public RecombinatorPreview? Recombinator => Volatile.Read(ref _recombinator);
+    public FavouredEngine? Favoured => Volatile.Read(ref _favoured);
+    public KiracEngine? Kirac => Volatile.Read(ref _kirac);
+    public ShrineMixEngine? ShrineMix => Volatile.Read(ref _shrineMix);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 
@@ -190,6 +202,18 @@ public sealed class V14Engine : IDisposable
     internal void AttachRecombinator(RecombinatorPreview recombinator) => Volatile.Write(ref _recombinator, recombinator);
 
     internal void DetachRecombinator(RecombinatorPreview recombinator) => Interlocked.CompareExchange(ref _recombinator, null, recombinator);
+
+    internal void AttachFavoured(FavouredEngine favoured) => Volatile.Write(ref _favoured, favoured);
+
+    internal void DetachFavoured(FavouredEngine favoured) => Interlocked.CompareExchange(ref _favoured, null, favoured);
+
+    internal void AttachKirac(KiracEngine kirac) => Volatile.Write(ref _kirac, kirac);
+
+    internal void DetachKirac(KiracEngine kirac) => Interlocked.CompareExchange(ref _kirac, null, kirac);
+
+    internal void AttachShrineMix(ShrineMixEngine shrineMix) => Volatile.Write(ref _shrineMix, shrineMix);
+
+    internal void DetachShrineMix(ShrineMixEngine shrineMix) => Interlocked.CompareExchange(ref _shrineMix, null, shrineMix);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)
@@ -332,6 +356,10 @@ public sealed class V14Engine : IDisposable
                 {
                     prepared = desc.PrepareActivation(normalized, _ownerId);
                 }
+                catch (V14StatusException ex)
+                {
+                    return new(false, ex.Status, ex.Code, ex.Message, _state.Version, default, null);
+                }
                 catch (ArgumentException ex)
                 {
                     return new(false, 422, "range", ex.Message, _state.Version, default, null);
@@ -402,8 +430,8 @@ public sealed class V14Engine : IDisposable
                 {
                     _log($"[v14] rollback failed for '{desc.Slug}': {rbEx.Message}");
                 }
-                int status = ex is ArgumentException ? 422 : ex is InvalidOperationException ? 409 : 500;
-                string code = status == 422 ? "range" : status == 409 ? "conflict" : "io";
+                int status = ex is V14StatusException vse ? vse.Status : ex is ArgumentException ? 422 : ex is InvalidOperationException ? 409 : 500;
+                string code = ex is V14StatusException vce ? vce.Code : status == 422 ? "range" : status == 409 ? "conflict" : "io";
                 return new(false, status, code, ex.Message, _state.Version, default, null);
             }
         }
@@ -543,6 +571,9 @@ public sealed class V14Engine : IDisposable
             Volatile.Write(ref _mapOrbs, null);
             Volatile.Write(ref _recipes, null);
             Volatile.Write(ref _recombinator, null);
+            Volatile.Write(ref _favoured, null);
+            Volatile.Write(ref _kirac, null);
+            Volatile.Write(ref _shrineMix, null);
         }
     }
 }

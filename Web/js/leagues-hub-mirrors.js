@@ -26,9 +26,11 @@ const LEAGUES_HUB_I18N = {
     tagTempest: 'Бури',
     tabMap: 'Встречи на картах',
     tabGlobalModules: 'Модули',
+    tabGlobalKirac: 'Устройство карт',
     tabSettlersNative: 'Кингсмарш',
     tabWildwoodNative: 'Модуль леса',
     tabShrineEvolution: 'Эволюция',
+    tabShrineCombinations: 'Сочетания святилищ',
     tabDeliriumSimulacrum: 'Волны Симулякра',
     tabSanctumFormulas: 'Решимость и ловушки',
     tabCalculations: 'Расчёты и награды',
@@ -155,9 +157,11 @@ const LEAGUES_HUB_I18N = {
     tagTempest: 'Tempests',
     tabMap: 'Map Encounters',
     tabGlobalModules: 'Modules',
+    tabGlobalKirac: 'Map device',
     tabSettlersNative: 'Kingsmarch',
     tabWildwoodNative: 'Forest Module',
     tabShrineEvolution: 'Evolution',
+    tabShrineCombinations: 'Shrine combinations',
     tabDeliriumSimulacrum: 'Simulacrum waves',
     tabSanctumFormulas: 'Resolve & traps',
     tabCalculations: 'Calculations & rewards',
@@ -270,7 +274,8 @@ const LEAGUE_HUB_REGISTRY = {
     badges: [['tagMaps', ''], ['tagModules', 'accent']],
     innerTabs: [
       { id: 'map', labelKey: 'tabMap', kind: 'map' },
-      { id: 'modules', labelKey: 'tabGlobalModules', kind: 'v14_modules', domain: 'v14.modules', moduleId: 'Game' }
+      { id: 'modules', labelKey: 'tabGlobalModules', kind: 'v14_modules', domain: 'v14.modules', moduleId: 'Game' },
+      { id: 'kirac', labelKey: 'tabGlobalKirac', kind: 'v14_kirac', domain: 'v14.kirac' }
     ],
     related: []
   },
@@ -292,7 +297,8 @@ const LEAGUE_HUB_REGISTRY = {
     badges: [['tagMaps', ''], ['tagModules', 'accent']],
     innerTabs: [
       { id: 'map', labelKey: 'tabMap', kind: 'map' },
-      { id: 'evolution', labelKey: 'tabShrineEvolution', kind: 'v14_shrine_evolution', domain: 'v14.modules', moduleId: 'Shrines' }
+      { id: 'evolution', labelKey: 'tabShrineEvolution', kind: 'v14_shrine_evolution', domain: 'v14.modules', moduleId: 'Shrines' },
+      { id: 'combinations', labelKey: 'tabShrineCombinations', kind: 'v14_shrines', domain: 'v14.shrines' }
     ],
     related: []
   },
@@ -654,10 +660,16 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'labyrinth') total += bsSync.countActive('lab_orb');
     if (groupId === 'cadiro') total += bsSync.countActive('cadiro');
     if (groupId === 'valdo') total += bsSync.countActive('gamba.valdo');
-    if (groupId === 'global_maps') total += bsSync.countActive('v14.modules', 'Game');
+    if (groupId === 'global_maps') {
+      total += bsSync.countActive('v14.modules', 'Game');
+      total += bsSync.countActive('v14.kirac');
+    }
     if (groupId === 'settlers') total += bsSync.countActive('v14.modules', 'Settlers');
     if (groupId === 'wildwood') total += bsSync.countActive('v14.modules', 'Wildwood');
-    if (groupId === 'shrine') total += bsSync.countActive('v14.modules', 'Shrines');
+    if (groupId === 'shrine') {
+      total += bsSync.countActive('v14.modules', 'Shrines');
+      total += bsSync.countActive('v14.shrines');
+    }
     if (groupId === 'delirium') total += bsSync.countActive('v14.waves');
     if (groupId === 'sanctum') total += bsSync.countActive('v14.sanctum');
     if (groupId === 'tempest') total += bsSync.countActive('v14.tempest');
@@ -710,6 +722,8 @@ const leaguesHubMirrors = (() => {
     if (modByGroup[groupId] && bsSync.get('v14.modules')?.isModuleDirty?.(modByGroup[groupId])) return true;
     if (groupId === 'delirium' && bsSync.isDirty('v14.waves')) return true;
     if (groupId === 'sanctum' && bsSync.isDirty('v14.sanctum')) return true;
+    if (groupId === 'global_maps' && bsSync.isDirty('v14.kirac')) return true;
+    if (groupId === 'shrine' && bsSync.isDirty('v14.shrines')) return true;
     if (groupId === 'tempest' && bsSync.isDirty('v14.tempest')) return true;
     if (ENCOUNTER_LEAGUE_SET.has(groupId) && bsSync.get('v14.encounters')?.isLeagueDirty?.(groupId)) return true;
     if (spec.diffKey) {
@@ -738,6 +752,8 @@ const leaguesHubMirrors = (() => {
     if (tab.kind === 'v14_settlers_native') return bsSync.countActive('v14.modules', 'Settlers');
     if (tab.kind === 'v14_wildwood_native') return bsSync.countActive('v14.modules', 'Wildwood');
     if (tab.kind === 'v14_shrine_evolution') return bsSync.countActive('v14.modules', 'Shrines');
+    if (tab.kind === 'v14_kirac') return bsSync.countActive('v14.kirac');
+    if (tab.kind === 'v14_shrines') return bsSync.countActive('v14.shrines');
     if (tab.kind === 'v14_waves') return bsSync.countActive('v14.waves');
     if (tab.kind === 'v14_sanctum') return bsSync.countActive('v14.sanctum');
     if (tab.kind === 'v14_tempest') return bsSync.countActive('v14.tempest');
@@ -755,9 +771,11 @@ const leaguesHubMirrors = (() => {
     };
     if (groupId === 'global_maps') {
       pushIf('модуль настройки перезагрузка modules overrides reload ии бюджет ai timing budgeted', ht.tabGlobalModules, 'modules', '#v1412Title');
+      pushIf('кирак крафты устройство усиления kirac device crafts защита регенерация натиск onslaught recharge', ht.tabGlobalKirac, 'kirac', '#v1438Title');
     }
     if (groupId === 'shrine') {
       pushIf('эволюция святилище снижение шанса shrine evolution decline', ht.tabShrineEvolution, 'evolution', '#v1413Third');
+      pushIf('святилище благословение шрайн shrine buff custom combinations сочетания', ht.tabShrineCombinations, 'combinations', '#v1440Title');
     }
     if (groupId === 'breach') {
       pushIf('breach tree genesis branch points cap power foulborn дерево брич ветки очки награды', ht.tabBreachTree, 'breach_tree', '.lg-breach-tree-mirror');
@@ -2050,6 +2068,12 @@ const leaguesHubMirrors = (() => {
     }
     if (groupId === 'sanctum' && bsSync.get('v14.sanctum')?.isLoaded?.()) {
       bsSync.get('v14.sanctum').resetDraftToDefault?.();
+    }
+    if (groupId === 'global_maps' && bsSync.get('v14.kirac')?.isLoaded?.()) {
+      bsSync.get('v14.kirac').resetDraftToDefault?.();
+    }
+    if (groupId === 'shrine' && bsSync.get('v14.shrines')?.isLoaded?.()) {
+      bsSync.get('v14.shrines').resetDraftToDefault?.();
     }
     if (groupId === 'tempest' && bsSync.get('v14.tempest')?.isLoaded?.()) {
       bsSync.get('v14.tempest').resetDraftToDefault?.();

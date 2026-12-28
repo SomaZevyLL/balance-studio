@@ -22,6 +22,7 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
 
     (double Wild, double Vivid, double Primal) _activePlayerBonuses;
     TempestEngine? _tempestEngine;
+    ShrineMixEngine? _shrineMixEngine;
     int _disposed;
 
     public LeagueMechanicsEngine(BalanceStudioState state, SystemSettingsCoordinator settingsCoordinator, Action<string> log)
@@ -36,6 +37,10 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
     internal void AttachTempest(TempestEngine tempest) => Volatile.Write(ref _tempestEngine, tempest);
 
     internal void DetachTempest(TempestEngine tempest) => Interlocked.CompareExchange(ref _tempestEngine, null, tempest);
+
+    internal void AttachShrineMix(ShrineMixEngine shrineMix) => Volatile.Write(ref _shrineMixEngine, shrineMix);
+
+    internal void DetachShrineMix(ShrineMixEngine shrineMix) => Interlocked.CompareExchange(ref _shrineMixEngine, null, shrineMix);
 
     TempestConfig? CurrentActiveTempest() => Volatile.Read(ref _tempestEngine)?.ActiveConfig;
 
@@ -660,6 +665,7 @@ public sealed partial class LeagueMechanicsEngine : IDisposable
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         IsRegistered = false;
         Volatile.Write(ref _tempestEngine, null);
+        Volatile.Write(ref _shrineMixEngine, null);
         Program.ServerModules.Reloaded -= OnModulesReloaded;
         _state.LeaguesChanged -= SyncAll;
         lock (_syncLock)

@@ -68,6 +68,7 @@ const quickSearch = (() => {
     ["trees///character", ".tree-build", "Оверлей персонажа", "Character overlay", "Показать распределённые очки", "Show allocated passives", "билд"],
     ["trees///character", ".tree-semantic", "Цвета категорий", "Category colors", "Подсветить группы узлов", "Color nodes by category", "цвет"],
     ["trees///atlas", "[data-tree=atlas]", "Дерево Атласа", "Atlas tree", "Изменить пассивки карт", "Edit map passives", "атлас дерево атласа карты atlas passive tree maps"],
+    ["loot//v1437Btn", "#v1437Title", "Избранные области", "Favoured areas", "Повысить шанс ключа в выбранных областях", "Increase map key drop chance in selected areas", "избранные карты атлас ключ favoured favorite map key"],
     ["trees///breach", ".tree-breach", "Дерево Breach", "Breach Genesis Tree", "Очки веток, множитель нодов и награды Foulborn", "Branch points, node multiplier and Foulborn rewards", "брич брича разлом genesis breach"],
     ["console//conSubBtnBuilder", "[data-search]", "Конструктор предметов", "Item Builder", "Найти базу и добавить моды", "Choose a base and add modifiers", "базы конструктор кастом"],
     ["console//conSubBtnBuilder", "[data-give]", "Выдача предмета", "Give item", "Выбрать получателя готового предмета", "Select a character for the finished item", "выдать"],
@@ -174,12 +175,14 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=atlas_endgame]", "Атлас и боссы карт", "Atlas & Map Bosses", "Настроить параметры механики на картах", "Customize map encounter settings", "атлас боссы карт iiq iir atlas_endgame atlas"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=strongbox]", "Strongboxes", "Strongboxes", "Настроить параметры механики на картах", "Customize map encounter settings", "ларцы сундуки стронгбоксы ambush"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=shrine]", "Shrines", "Shrines", "Настроить параметры механики на картах", "Customize map encounter settings", "алтари святилища шрайны domination"],
+    ["leagues//lgSubBtnMapsCore", "#v1440Title", "Сочетания святилищ", "Shrine combinations", "Настроить пару эффектов святилища и длительность", "Pair a main shrine effect with an extra blessing and duration", "святилище благословение шрайн shrine buff custom"],
     ["leagues//lgSubBtnMapsCore", "#v1413Third", "Эволюция святилища", "Shrine evolution", "Настройка снижения шанса эволюции святилища", "Configure Shrine evolution decline coefficient", "эволюция святилище шрайн shrine evolution decline"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=anarchy]", "Rogue Exiles", "Rogue Exiles", "Настроить параметры механики на картах", "Customize map encounter settings", "бродячие изгнанники anarchy"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=torment]", "Torment", "Torment", "Настроить параметры механики на картах", "Customize map encounter settings", "терзаемые мучительные духи spirits"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=vaal_side]", "Vaal Side Areas", "Vaal Side Areas", "Настроить параметры механики на картах", "Customize map encounter settings", "побочные зоны ваал vaal_side"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=allflame_embers]", "Allflame Embers", "Allflame Embers", "Настроить параметры механики на картах", "Customize map encounter settings", "всепламя угли паки allflame_embers"],
     ["leagues//lgSubBtnMapsCore", "#v1419Title", "Бури", "Tempests", "Сияющая буря и относительные веса храмовых бурь для новых карт", "Radiant storm and relative temple storm weights for new maps", "бури храм сияние tempest storm radiant"],
+    ["leagues//lgSubBtnMapsCore", "#v1438Title", "Правила устройства карт", "Map device rules", "Бесплатное усиление карт, защита и Натиск монстров", "Free map enhancement, guards and Monster Onslaught", "кирак крафты устройство усиления kirac device crafts защита регенерация натиск onslaught recharge"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=deepwater]", "Curse of the Allflame (3.29)", "Curse of the Allflame (3.29)", "Настроить параметры механики на картах", "Customize map encounter settings", "глубоководье плавания фонари дукаты deepwater sulphur сера бутылки bottle подлодка сундуки cursed ducat проклятые дукаты craiceann kindling allflame"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=faridun]", "Mirage (Faridun)", "Mirage (Faridun)", "Настроить параметры механики на картах", "Customize map encounter settings", "фаридун мираж faridun"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=mercenary]", "Mercenaries", "Mercenaries", "Настроить параметры механики на картах", "Customize map encounter settings", "наёмники наемники mercenary"],
@@ -549,6 +552,12 @@ const quickSearch = (() => {
         handledLeagueCard = true;
       } else if (item.selector === '#v1419Title') {
         openLeagueCard('tempest', 'tempest', '#v1419Title');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1438Title') {
+        openLeagueCard('global_maps', 'kirac', '#v1438Title');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1440Title') {
+        openLeagueCard('shrine', 'combinations', '#v1440Title');
         handledLeagueCard = true;
       } else {
         const gm = item.selector?.match(/^\[data-lg-group=(\w+)\]$/);

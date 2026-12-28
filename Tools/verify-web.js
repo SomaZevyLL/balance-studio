@@ -173,7 +173,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_GUARD_I18N','V14_AILMENTS_I18N','V14_RECOVERY_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_LIMITS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_GUARD_I18N','V14_AILMENTS_I18N','V14_RECOVERY_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_KIRAC_I18N','V14_SHRINES_I18N','V14_FAVOURED_I18N','V14_LIMITS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -5992,6 +5992,201 @@ async function runV14FrameworkVmTests() {
       && b2ViewResets === b2ResetsBeforeLocal,
       'V14-32/33/35 RU->EN emits 0 Cyrillic, preserves all 3 unsaved drafts, and never calls bsView(..., true)');
   }
+
+  // Wave 3 Batch 3-1: V14-37 (Favoured areas), V14-38 (Map device rules), V14-40 (Shrine combinations)
+  {
+    const favJs = scripts.get('js/v14-favoured.js') || '';
+    const kirJs = scripts.get('js/v14-kirac.js') || '';
+    const shrJs = scripts.get('js/v14-shrines.js') || '';
+    const guestHtmlSrc = read('portal.html');
+
+    for (const [label, src, file] of [['V14-37', favJs, 'v14-favoured.js'], ['V14-38', kirJs, 'v14-kirac.js'], ['V14-40', shrJs, 'v14-shrines.js']]) {
+      check(Boolean(src)
+        && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(src)
+        && !/\bfetch\s*\(/.test(src)
+        && !guestHtmlSrc.includes(file)
+        && !portal.includes(file.replace('.js', '')),
+        `${label} uses pure DOM + apiRequest and has 0 guest portal exposure`);
+      check(!/#[0-9a-fA-F]{3,8}\b/.test(src), `${label} JS contains 0 hardcoded #hex colors`);
+    }
+
+    // Static HTML & League Hub Registry verification
+    const lootSection = html.split('id="groupLoot"')[1]?.split('</section>')[0] || '';
+    check(lootSection.includes('id="v1437Btn"') && lootSection.includes('id="v1437"') && lootSection.includes('id="v1437Title"'),
+      'V14-37 static anchor exists inside #groupLoot');
+
+    const regCtx = vm.createContext({ window: {}, console, lang: 'ru', bsSync: { has: () => false, countActive: () => 0, isDirty: () => false, get: () => null }, leaguesData: null });
+    vm.runInContext(scripts.get('js/leagues-hub-mirrors.js'), regCtx, { filename: 'leagues-hub-mirrors.js' });
+    const regObj = vm.runInContext('LEAGUE_HUB_REGISTRY', regCtx);
+    const gmTabs = regObj.global_maps?.innerTabs || [];
+    const shTabs = regObj.shrine?.innerTabs || [];
+    check(gmTabs.some(t => t.id === 'kirac' && t.kind === 'v14_kirac' && t.domain === 'v14.kirac'),
+      'V14-38 registers kirac innerTab in LEAGUE_HUB_REGISTRY.global_maps with domain v14.kirac');
+    check(shTabs.some(t => t.id === 'evolution' && t.kind === 'v14_shrine_evolution')
+      && shTabs.some(t => t.id === 'combinations' && t.kind === 'v14_shrines' && t.domain === 'v14.shrines'),
+      'V14-40 registers combinations innerTab in LEAGUE_HUB_REGISTRY.shrine alongside evolution (V14-13)');
+    const vCount = Object.keys(regObj).length;
+    check(vCount === 36, `LEAGUE_HUB_REGISTRY preserves exactly 36 cards (got ${vCount})`);
+
+    // Ctrl+K search checks
+    for (const localeCode of ['ru', 'en']) {
+      ctx.lang = localeCode;
+      const items = qs.build();
+      const pairs = localeCode === 'ru'
+        ? [['избранные', '#v1437Title'], ['кирак', '#v1438Title'], ['святилище', '#v1440Title']]
+        : [['favoured', '#v1437Title'], ['kirac', '#v1438Title'], ['shrine combinations', '#v1440Title']];
+      for (const [q, expectedSel] of pairs) {
+        const top = qs.results(items, q)[0]?.item;
+        check(top && top.selector === expectedSel,
+          `Wave 3-1 Ctrl+K (${localeCode}) "${q}" resolves to ${expectedSel} (got ${top?.selector})`);
+      }
+    }
+    ctx.lang = 'ru';
+
+    // VM test for V14-37 (BS14 #loot/favoured, pos 0, 12-area limit, RU->EN 0 Cyrillic)
+    const w3Dom = createMiniDom();
+    const mkW3 = (tag, id) => {
+      const el = w3Dom.document.createElement(tag);
+      el.id = id;
+      w3Dom.document.body.append(el);
+      return el;
+    };
+    const lootSec = mkW3('section', 'groupLoot');
+    lootSec.setAttribute('data-page', 'loot');
+    const favBtn = mkW3('button', 'v1437Btn');
+    const favPanel = mkW3('div', 'v1437');
+    const favTitle = mkW3('h2', 'v1437Title');
+    favPanel.append(favTitle);
+    lootSec.append(favBtn, favPanel);
+    const origQs = w3Dom.document.querySelector;
+    w3Dom.document.querySelector = sel => sel.includes('data-page="loot"') ? lootSec : origQs(sel);
+
+    let w3Resets = 0;
+    const w3Ctx = vm.createContext({
+      document: w3Dom.document,
+      $: id => w3Dom.document.getElementById(id),
+      lang: 'ru',
+      AbortController,
+      URLSearchParams,
+      structuredClone,
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      bsView: (_k, reset) => { if (reset) w3Resets++; return new AbortController().signal; },
+      bsToast: () => {},
+      toast: () => {},
+      studioNav: {
+        register() {}, baseline() {}, patchBaseline() {}, refresh() {}, syncUnsavedBar() {},
+      },
+      apiRequest: async url => {
+        if (url.startsWith('/api/v14/favoured')) {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 1,
+              config: { enabled: false, areas: [] },
+              meta: {
+                mode: 'source',
+                areas: Array.from({ length: 14 }, (_, i) => ({ id: `MapWorldsA${i + 1}`, name: `Area ${i + 1}` })),
+              }
+            }
+          };
+        }
+        if (url.startsWith('/api/v14/kirac')) {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 1,
+              config: { enabled: false, effect: 'none', amount: 0, minTier: 1, maxTier: 16, blockNoRegen: false, blockNoEsRecharge: false, onslaughtPct: 20 },
+              meta: {
+                effects: [{ id: 'shrines', unit: 'count', max: 3 }, { id: 'boxes', unit: 'count', max: 3 }, { id: 'pack', unit: 'pct', max: 20 }],
+                free: true, guardAvailable: true, onslaughtBase: 20, onslaughtAvailable: true,
+                leaguesExtras: { active: false, shrines: 0, boxes: 0, pack: 0 }
+              }
+            }
+          };
+        }
+        if (url.startsWith('/api/v14/shrines')) {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 1,
+              config: { enabled: false, pairs: [] },
+              meta: {
+                available: true, conflictV13: false,
+                effects: [
+                  { id: 'Acceleration', title: 'Acceleration', seconds: 30 },
+                  { id: 'Lightning', title: 'Lightning', seconds: 25 },
+                  { id: 'Cold', title: 'Freezing', seconds: 20 },
+                ]
+              }
+            }
+          };
+        }
+        return { ok: true, status: 200, data: { ok: true, version: 1, config: {}, meta: {} } };
+      }
+    });
+    w3Ctx.window = w3Ctx;
+    vm.runInContext(scripts.get('js/sync-bridge.js'), w3Ctx, { filename: 'sync-bridge.js' });
+    vm.runInContext(scripts.get('js/v14.js'), w3Ctx, { filename: 'v14.js' });
+    vm.runInContext(favJs, w3Ctx, { filename: 'v14-favoured.js' });
+    vm.runInContext(kirJs, w3Ctx, { filename: 'v14-kirac.js' });
+    vm.runInContext(shrJs, w3Ctx, { filename: 'v14-shrines.js' });
+
+    const lootOrder = w3Ctx.BS14.forTab('loot').map(s => s.key);
+    check(lootOrder[0] === 'favoured', `V14-37 BS14 menu position is 0 in #loot (got ${JSON.stringify(lootOrder)})`);
+    check(w3Ctx.bsSync.has('v14.kirac') && w3Ctx.bsSync.has('v14.shrines'),
+      'V14-38 and V14-40 register v14.kirac and v14.shrines in window.bsSync');
+
+    w3Ctx.BS14.select('loot', 'favoured', { history: false });
+    await new Promise(r => setTimeout(r, 15));
+    for (let i = 1; i <= 12; i++) check(w3Ctx.v14Favoured.addAreaForTest(`MapWorldsA${i}`, 120), `V14-37 adds area ${i}`);
+    check(w3Ctx.v14Favoured.addAreaForTest('MapWorldsA13', 120) === false, 'V14-37 blocks 13th area');
+
+    const kirHost = w3Dom.document.createElement('div');
+    const shrHost = w3Dom.document.createElement('div');
+    w3Dom.document.body.append(kirHost, shrHost);
+    w3Ctx.v14Kirac.renderTab(kirHost, () => true);
+    w3Ctx.v14Shrines.renderTab(shrHost, () => true);
+    await new Promise(r => setTimeout(r, 15));
+    w3Ctx.v14Kirac.setEnabled(true);
+    w3Ctx.v14Kirac.setEffect('boxes', 2);
+    w3Ctx.v14Shrines.setEnabled(true);
+    w3Ctx.v14Shrines.addPair('Acceleration', 'Lightning', 20);
+    check(w3Ctx.v14Shrines.addPair('Acceleration', 'Cold', 10) === false, 'V14-40 blocks duplicate main effect');
+
+    const walkW3 = n => {
+      if (!n) return '';
+      let s = String(n.textContent || '');
+      for (const ch of n.children || []) s += ' ' + walkW3(ch);
+      return s;
+    };
+    const resetsBeforeLang = w3Resets;
+    w3Ctx.lang = 'en';
+    w3Ctx.BS14.localize();
+    w3Ctx.v14Kirac.renderTab(kirHost, () => true);
+    w3Ctx.v14Shrines.renderTab(shrHost, () => true);
+    await new Promise(r => setTimeout(r, 10));
+    const en37 = walkW3(w3Dom.document.getElementById('v1437'));
+    const en38 = walkW3(kirHost);
+    const en40 = walkW3(shrHost);
+    check(!/[а-яё]/i.test(en37) && !/[а-яё]/i.test(en38) && !/[а-яё]/i.test(en40)
+      && w3Ctx.v14Favoured.isDirty() === true
+      && w3Ctx.bsSync.isDirty('v14.kirac') === true
+      && w3Ctx.bsSync.isDirty('v14.shrines') === true
+      && w3Resets === resetsBeforeLang,
+      'V14-37/38/40 RU->EN emits 0 Cyrillic, preserves all 3 unsaved drafts, and never calls bsView(..., true)');
+
+    // X-BS-Skip-Revision batching via bsSync.saveMany on v14.kirac + v14.shrines
+    const w3Posts = [];
+    w3Ctx.apiRequest = async (url, opts) => {
+      if (opts?.method === 'POST') w3Posts.push({ url, headers: opts.headers || {} });
+      return { ok: true, status: 200, data: { ok: true, version: 2, config: JSON.parse(opts.body).config } };
+    };
+    const bRes = await w3Ctx.bsSync.saveMany(['v14.kirac', 'v14.shrines'], { silentToast: true });
+    check(bRes.ok && w3Posts.length === 2
+      && w3Posts[0].headers['X-BS-Skip-Revision'] === '1'
+      && !w3Posts[1].headers['X-BS-Skip-Revision'],
+      'V14-38/40 bsSync.saveMany sends X-BS-Skip-Revision: 1 on intermediate POST and commits on final POST');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -6000,7 +6195,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14 Wave 1 + Wave 2 Batch 2-1 (V14-28/30/31) VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 15-domain VM suite, V14 Wave 1 + Wave 2 (V14-28/30/31/32/33/35/49) + Wave 3 Batch 3-1 (V14-37/38/40) VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

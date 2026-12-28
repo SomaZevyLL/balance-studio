@@ -70,6 +70,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     MapOrbsEngine? _mapOrbsEngine;
     RecipesEngine? _recipesEngine;
     RecombinatorPreview? _recombinatorPreview;
+    FavouredEngine? _favouredEngine;
+    KiracEngine? _kiracEngine;
+    ShrineMixEngine? _shrineMixEngine;
 
     public void Load(IModContext mod)
     {
@@ -260,6 +263,18 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _recombinatorPreview = new RecombinatorPreview(formatter, mod.Log);
         mod.Lifetime.Own(_recombinatorPreview);
         _recombinatorPreview.Register(_v14Engine);
+
+        _favouredEngine = new FavouredEngine(mod.Log);
+        mod.Lifetime.Own(_favouredEngine);
+        _favouredEngine.Register(_v14Engine);
+
+        _kiracEngine = new KiracEngine(mod.Log);
+        mod.Lifetime.Own(_kiracEngine);
+        _kiracEngine.Register(_v14Engine);
+
+        _shrineMixEngine = new ShrineMixEngine(state, mod.Log);
+        mod.Lifetime.Own(_shrineMixEngine);
+        _shrineMixEngine.Register(_v14Engine, _leaguesEngine);
 
         _wavesEngine = new WavesEngine(_settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_wavesEngine);

@@ -38,41 +38,69 @@ public sealed partial class LeagueMechanicsEngine
         }
     }
 
+    // Shared local adapter for Shrines (optional module). Resolves fresh on each call
+    // so module hot-reload never keeps a stale Type. mapGranted=false prevents recursion.
+    static async Task<bool> InvokeGrantRandomShrineAsync(
+        Player player,
+        IReadOnlyList<ShrineCatalog.ShrineDefinition> pool,
+        int durationSeconds,
+        double now)
+    {
+        if (pool.Count == 0 || player.Closed || player.LeavingArea || player.PlayerLife == 0)
+            return false;
+        if (!ShrineMixEngine.TryResolveGrantMethod(out var grant, out var contextType)
+            || grant is null || contextType is null)
+            return false;
+        var ctx = Activator.CreateInstance(contextType, player, now);
+        if (grant.Invoke(null, [player, pool, Math.Max(1, durationSeconds), ctx]) is Task task)
+            await task;
+        return true;
+    }
+
     // These two stats exist in Stats.dat, but 3.29 only consumes the boolean
     // random shrine stat and does not award Azurite for the vein chance stat.
     async Task OnShrineGranted(Player player, ushort buff, IReadOnlyList<(uint Key, int Value)> _, double seconds)
     {
-        if (!_state.Current.Leagues.AnyActive || player.Closed || seconds <= 0 || !Eligible(player)) return;
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || seconds <= 0 || !Eligible(player)) return;
+        bool leaguesActive = _state.Current.Leagues.AnyActive;
+        var mix = Volatile.Read(ref _shrineMixEngine);
+        bool mixActive = mix is { IsActive: true };
+        if (!leaguesActive && !mixActive) return;
+
         var mods = Game.MapModsOf(player);
-        int count = Math.Clamp(mods?.Get(Stat.MapShrinesHaveXAdditionalEffects) ?? 0, 0, 5);
-        if (count == 0) return;
+        int count = leaguesActive ? Math.Clamp(mods?.Get(Stat.MapShrinesHaveXAdditionalEffects) ?? 0, 0, 5) : 0;
         var source = ShrineCatalog.Standard.FirstOrDefault(s => s.BuffRow == buff);
         if (source is null || source.Lesser || source.PvPOnly) return;
 
         bool hasNativeExtra = (mods?.Get(Stat.MapShrinesGrantARandomAdditionalEffect) ?? 0) > 0;
         double now = Game.AreaTime(player);
+
+        if (count > 0)
+        {
+            if (!ShouldTriggerShrineExtra(_shrineDedup.GetOrCreateValue(player), player.Instance, now, hasNativeExtra))
+                return;
+
+            var pool = ShrineCatalog.Standard.Where(s => s.BuffRow != buff && !s.Lesser && !s.PvPOnly)
+                .DistinctBy(s => s.BuffRow).ToList();
+            while (count-- > 0 && pool.Count > 0 && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+            {
+                int index = Game.AreaRng(player).Next(pool.Count);
+                var chosen = pool[index];
+                pool.RemoveAt(index);
+                if (!await InvokeGrantRandomShrineAsync(player, new[] { chosen }, Math.Max(1, source.Duration), now))
+                    return;
+            }
+            return;
+        }
+
+        // V14-40 Shrine combinations branch (active only when v1.3 shrine_extra_effects is 0).
+        if (!mixActive || mix is null) return;
+        var pair = mix.FindPairByBuffRow(buff);
+        if (pair is null || pair.Bonus.BuffRow == buff || pair.Bonus.Lesser || pair.Bonus.PvPOnly) return;
         if (!ShouldTriggerShrineExtra(_shrineDedup.GetOrCreateValue(player), player.Instance, now, hasNativeExtra))
             return;
-
-        // Shrines is an optional module. Use its public grant path (mapGranted=false
-        // for random grants, so it cannot recursively trigger this subscriber).
-        const string ns = "GameServer.Modules.Shrines.";
-        var manager = AppDomain.CurrentDomain.GetAssemblies().Reverse()
-            .Select(a => a.GetType(ns + "ShrineManager")).FirstOrDefault(type => type is not null);
-        if (manager?.Assembly.GetType(ns + "ShrineContext") is not { } context
-            || manager.GetMethod("GrantRandomShrine", [typeof(Player), typeof(IReadOnlyList<ShrineCatalog.ShrineDefinition>),
-                typeof(int), context]) is not { } grant) return;
-        var ctx = Activator.CreateInstance(context, player, now);
-        var pool = ShrineCatalog.Standard.Where(s => s.BuffRow != buff && !s.Lesser && !s.PvPOnly)
-            .DistinctBy(s => s.BuffRow).ToList();
-        while (count-- > 0 && pool.Count > 0 && !player.Closed && !player.LeavingArea)
-        {
-            int index = Game.AreaRng(player).Next(pool.Count);
-            var chosen = pool[index];
-            pool.RemoveAt(index);
-            if (grant.Invoke(null, [player, new[] { chosen }, Math.Max(1, source.Duration), ctx]) is Task task)
-                await task;
-        }
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
+        await InvokeGrantRandomShrineAsync(player, new[] { pair.Bonus }, Math.Clamp(pair.Seconds, ShrineMixConfig.MinSeconds, ShrineMixConfig.MaxSeconds), now);
     }
 
     static readonly string[] Deposits = ["delve.sulphite.mined.0", "delve.sulphite.mined.1", "delve.sulphite.mined.2"];

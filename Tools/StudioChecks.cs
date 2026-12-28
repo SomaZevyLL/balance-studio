@@ -2177,6 +2177,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 V14Wave2Batch2ForestChecks(args[0]);
                 Console.WriteLine($"[OK] {_count - beforeWave} V14-32/33/35/49 Wave 2 Batch 2-2 forest checks passed.");
+                beforeWave = _count;
+                V14Wave3Batch1ForestChecks(args[0]);
+                Console.WriteLine($"[OK] {_count - beforeWave} V14-37/38/40 Wave 3 Batch 3-1 forest checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -2248,6 +2251,7 @@ internal static class StudioChecks
             V14SocketsAndPartyChecks(args[0]).GetAwaiter().GetResult();
             V14Wave2Batch1Checks(args[0]).GetAwaiter().GetResult();
             V14Wave2Batch2Checks(args[0]).GetAwaiter().GetResult();
+            V14Wave3Batch1Checks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -28273,6 +28277,553 @@ internal static class StudioChecks
             if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
             else if (File.Exists(v14Path)) File.Delete(v14Path);
         }
+    }
+
+    static async Task V14Wave3Batch1Checks(string root)
+    {
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+        static bool HasCyrillic(string? text) => V14JsonStrict.HasCyrillic(text);
+        string modDir = Path.Combine(root, "Mods", "Binaries", "balance-studio");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string accessPath = AccessControl.AccessFilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        string? origAccessText = File.Exists(accessPath) ? File.ReadAllText(accessPath) : null;
+        try
+        {
+            // Shared synthetic map areas for isolated checks (match real WorldAreas HASH16 when ClientTables is loaded)
+            ushort ResolveTestHash(string id, ushort fallback)
+            {
+                if (GameServer.Core.ClientTables.Has("WorldAreas"))
+                {
+                    foreach (var row in GameServer.Core.ClientTables.Table("WorldAreas"))
+                    {
+                        if (string.Equals(row.TextOrNull("Id"), id, StringComparison.Ordinal)
+                            && row.IntOrNull("HASH16") is int h && h is > 0 and <= ushort.MaxValue)
+                            return (ushort)h;
+                    }
+                }
+                return fallback;
+            }
+            var regularArea = new MapDevice.MapArea(ResolveTestHash("MapWorldsBeach", 101), "MapWorldsBeach", "Beach", 5) { Level = 72, UsesAtlas = true, IsMapArea = true, IsUniqueMapArea = false };
+            var otherRegular = new MapDevice.MapArea(ResolveTestHash("MapWorldsDunes", 102), "MapWorldsDunes", "Dunes", 10) { Level = 77, UsesAtlas = true, IsMapArea = true, IsUniqueMapArea = false };
+            var uniqueArea = new MapDevice.MapArea(201, "MapWorldsUniqueTest", "Unique Test", 5) { Level = 72, UsesAtlas = true, IsMapArea = true, IsUniqueMapArea = true };
+            var recipeArea = new MapDevice.MapArea(301, "BossArenaTest", "Arena Test", 16) { Level = 84, UsesAtlas = false, IsMapArea = true, IsUniqueMapArea = false };
+            var testRuns = new MapRunCatalog(
+                new Dictionary<int, MapRunCatalog.Fragment>(),
+                [new MapRunCatalog.Recipe("r_boss", [999], false, 2, 84, [])]);
+            var testDevice = new MapDevice(
+                new Dictionary<uint, MapDevice.MapArea>
+                {
+                    [1001] = regularArea,
+                    [1002] = otherRegular,
+                },
+                atlas: null,
+                runs: testRuns,
+                worldAreas: [regularArea, otherRegular, recipeArea, uniqueArea],
+                uniqueByWord: new Dictionary<uint, MapDevice.MapArea> { [2001] = uniqueArea });
+
+            // --- 1) V14-37 FavouredConfig & FavouredEngine ---
+            Check(!FavouredConfig.Default.Enabled
+                && FavouredConfig.Default.Areas.Length == 0
+                && !FavouredConfig.Default.HasActiveEffect,
+                "V14-37 FavouredConfig defaults are strictly neutral");
+            Check(FavouredConfig.Validate(ParseEl("{}"), strict: false).Ok
+                && !FavouredConfig.ReadFromV14(V14Config.ParseFromDisk("null", V14Registry.Shared, _ => { })).Enabled
+                && !FavouredConfig.ReadFromV14(V14Config.ParseFromDisk("{bad json", V14Registry.Shared, _ => { })).Enabled,
+                "V14-37 null/empty/corrupt disk JSON yields safe defaults");
+            Check(!FavouredConfig.Validate(ParseEl("""{"enabled":false,"extra":1}"""), strict: true).Ok, "V14-37 rejects unknown root key");
+            Check(FavouredConfig.Validate(ParseEl("""{"enabled":true,"areas":[{"id":"MapWorldsBeach","percent":99}]}"""), strict: true).ErrorStatus == 422, "V14-37 rejects percent=99 with 422");
+            Check(FavouredConfig.Validate(ParseEl("""{"enabled":true,"areas":[{"id":"MapWorldsBeach","percent":201}]}"""), strict: true).ErrorStatus == 422, "V14-37 rejects percent=201 with 422");
+            Check(FavouredConfig.Validate(ParseEl("""{"enabled":true,"areas":[{"id":"MapWorldsBeach","percent":120.5}]}"""), strict: true).ErrorStatus == 422, "V14-37 rejects float percent with 422");
+            Check(FavouredConfig.Validate(ParseEl("""{"enabled":true,"areas":[{"id":"MapWorldsBeach","percent":120},{"id":"MapWorldsBeach","percent":130}]}"""), strict: true).ErrorStatus == 422, "V14-37 rejects duplicate area id with 422");
+            string thirteenAreas = string.Join(",", Enumerable.Range(1, 13).Select(i => $$$"""{"id":"MapWorldsA{{{i}}}","percent":120}"""));
+            Check(FavouredConfig.Validate(ParseEl($$$"""{"enabled":true,"areas":[{{{thirteenAreas}}}]}"""), strict: true).ErrorStatus == 422, "V14-37 rejects 13 areas with 422");
+            Check(!FavouredConfig.Validate(ParseEl("""{"enabled":false,"areas":[{"id":"MapWorldsBeach","percent":150}]}"""), strict: true).IsActive, "V14-37 disabled with filled areas stays inactive");
+
+            // Check 2.0 * 1.2 = 2.4 and all guard cases
+            var favReg = new V14Registry();
+            var favState = new BalanceStudioState(_ => { });
+            using var favV14 = new V14Engine(favState, "studio-check-w3b1-fav", _ => { }, favReg);
+            favV14.Start();
+            var favEngine = new FavouredEngine(
+                _ => { },
+                () => testDevice,
+                () => [
+                    new FavouredAreaOption(regularArea.Id, regularArea.Name, regularArea.Hash16),
+                    new FavouredAreaOption(otherRegular.Id, otherRegular.Name, otherRegular.Hash16),
+                ]);
+            favEngine.Register(favV14);
+            Check(!favEngine.HasDropSubscription && !favEngine.IsActive, "V14-37 neutral default registers 0 drop subscriptions");
+
+            var favDesc = favReg.Find(FavouredConfig.SectionSlug)!;
+            var favOn = favV14.ApplySectionUpdate(favDesc, favState.Version,
+                ParseEl("""{"enabled":true,"areas":[{"id":"MapWorldsBeach","percent":120}]}"""));
+            Check(favOn.Ok && favEngine.IsActive && favEngine.HasDropSubscription, "V14-37 activates drop subscription cleanly");
+
+            DropRoll MkRoll(double baseMapRel, string? areaId, string? leagueId, bool cancel = false) =>
+                new(null!, new MonsterInfo("m", "M", 72, MonsterRarity.Normal, 0, 0))
+                {
+                    MapRelated = baseMapRel,
+                    Cancel = cancel,
+                    Context = new DropContext(DropSourceMask.MonsterKill, AreaId: areaId, LeagueId: leagueId),
+                };
+
+            var runBeach = new MapDevice.Run("p", regularArea, MapMods.None) { Atlas = true };
+            var runDunes = new MapDevice.Run("p", otherRegular, MapMods.None) { Atlas = true };
+            var runUnique = new MapDevice.Run("p", uniqueArea, MapMods.None) { Atlas = true };
+            var runRecipe = new MapDevice.Run("p", recipeArea, MapMods.None) { Atlas = false };
+
+            var rOk = MkRoll(2.0, regularArea.Id, "Standard");
+            Check(favEngine.ApplyToRoll(rOk, regularArea.Id, runBeach, testDevice, "Standard") && Math.Abs(rOk.MapRelated - 2.4) < 1e-9,
+                "V14-37 multiplies MapRelated 2.0 * 1.2 = 2.4 on exact match");
+            var rOther = MkRoll(2.0, otherRegular.Id, "Standard");
+            Check(!favEngine.ApplyToRoll(rOther, otherRegular.Id, runDunes, testDevice, "Standard") && Math.Abs(rOther.MapRelated - 2.0) < 1e-9,
+                "V14-37 skips non-favoured area");
+            var rCamp = MkRoll(2.0, regularArea.Id, "Standard");
+            Check(!favEngine.ApplyToRoll(rCamp, regularArea.Id, null, testDevice, "Standard") && Math.Abs(rCamp.MapRelated - 2.0) < 1e-9,
+                "V14-37 skips campaign / null map run");
+            var rCancel = MkRoll(2.0, regularArea.Id, "Standard", cancel: true);
+            Check(!favEngine.ApplyToRoll(rCancel, regularArea.Id, runBeach, testDevice, "Standard") && Math.Abs(rCancel.MapRelated - 2.0) < 1e-9,
+                "V14-37 skips cancelled drop roll");
+            var rUnique = MkRoll(2.0, uniqueArea.Id, "Standard");
+            Check(!favEngine.ApplyToRoll(rUnique, uniqueArea.Id, runUnique, testDevice, "Standard") && Math.Abs(rUnique.MapRelated - 2.0) < 1e-9,
+                "V14-37 skips unique map area");
+            var rRecipe = MkRoll(2.0, recipeArea.Id, "Standard");
+            Check(!favEngine.ApplyToRoll(rRecipe, recipeArea.Id, runRecipe, testDevice, "Standard") && Math.Abs(rRecipe.MapRelated - 2.0) < 1e-9,
+                "V14-37 skips recipe arena");
+            var rMismatch = MkRoll(2.0, regularArea.Id, "Standard");
+            Check(!favEngine.ApplyToRoll(rMismatch, otherRegular.Id, runBeach, testDevice, "Standard") && Math.Abs(rMismatch.MapRelated - 2.0) < 1e-9,
+                "V14-37 skips Layout vs Run mismatch");
+            var rLeague = MkRoll(2.0, regularArea.Id, "Hardcore");
+            Check(!favEngine.ApplyToRoll(rLeague, regularArea.Id, runBeach, testDevice, "Standard") && Math.Abs(rLeague.MapRelated - 2.0) < 1e-9,
+                "V14-37 skips league mismatch");
+            var rNoCtx = new DropRoll(null!, new MonsterInfo("m", "M", 72, MonsterRarity.Normal, 0, 0)) { MapRelated = 2.0 };
+            Check(!favEngine.ApplyToRoll(rNoCtx, regularArea.Id, runBeach, testDevice, "Standard") && Math.Abs(rNoCtx.MapRelated - 2.0) < 1e-9,
+                "V14-37 skips missing DropContext");
+
+            // Invalid area rejected with 422
+            var favBadArea = favV14.ApplySectionUpdate(favDesc, favState.Version,
+                ParseEl("""{"enabled":true,"areas":[{"id":"MapWorldsUniqueTest","percent":120}]}"""));
+            Check(!favBadArea.Ok && favBadArea.Status == 422, "V14-37 rejects non-eligible unique area with 422");
+
+            // Reload persistence + off + double Dispose
+            favV14.SyncFromState(force: true);
+            Check(favEngine.IsActive && favEngine.HasDropSubscription, "V14-37 survives reload cleanly");
+            var favOff = favV14.ApplySectionUpdate(favDesc, favState.Version, ParseEl("""{"enabled":false,"areas":[]}"""));
+            Check(favOff.Ok && !favEngine.IsActive && !favEngine.HasDropSubscription, "V14-37 turning off removes drop subscription");
+            favEngine.Dispose();
+            favEngine.Dispose();
+            Check(favEngine.IsDisposed && !favEngine.HasDropSubscription, "V14-37 double Dispose is idempotent");
+
+            // --- 2) V14-38 KiracConfig & KiracEngine ---
+            Check(!KiracConfig.Default.Enabled
+                && KiracConfig.Default.Effect == "none"
+                && KiracConfig.Default.Amount == 0
+                && KiracConfig.Default.MinTier == 1
+                && KiracConfig.Default.MaxTier == 16
+                && !KiracConfig.Default.BlockNoRegen
+                && !KiracConfig.Default.BlockNoEsRecharge
+                && KiracConfig.Default.OnslaughtPct == 20
+                && !KiracConfig.Default.HasActiveEffect,
+                "V14-38 KiracConfig defaults are strictly neutral");
+            Check(!KiracConfig.Validate(ParseEl("""{"enabled":false,"extra":1}"""), strict: true).Ok, "V14-38 rejects unknown root key");
+            Check(KiracConfig.Validate(ParseEl("""{"enabled":true,"effect":"none","amount":1}"""), strict: true).ErrorStatus == 422, "V14-38 rejects amount>0 for none");
+            Check(KiracConfig.Validate(ParseEl("""{"enabled":true,"effect":"shrines","amount":4}"""), strict: true).ErrorStatus == 422, "V14-38 rejects shrines amount=4");
+            Check(KiracConfig.Validate(ParseEl("""{"enabled":true,"effect":"boxes","amount":4}"""), strict: true).ErrorStatus == 422, "V14-38 rejects boxes amount=4");
+            Check(KiracConfig.Validate(ParseEl("""{"enabled":true,"effect":"pack","amount":21}"""), strict: true).ErrorStatus == 422, "V14-38 rejects pack amount=21");
+            Check(KiracConfig.Validate(ParseEl("""{"enabled":true,"minTier":12,"maxTier":5}"""), strict: true).ErrorStatus == 422, "V14-38 rejects minTier>maxTier");
+            Check(KiracConfig.Validate(ParseEl("""{"enabled":true,"onslaughtPct":41}"""), strict: true).ErrorStatus == 422, "V14-38 rejects onslaughtPct=41");
+            Check(KiracConfig.Validate(ParseEl("""{"enabled":true,"onslaughtPct":-1}"""), strict: true).ErrorStatus == 422, "V14-38 rejects onslaughtPct=-1");
+            Check(!KiracConfig.Validate(ParseEl("""{"enabled":false,"effect":"shrines","amount":2,"blockNoRegen":true,"onslaughtPct":30}"""), strict: true).IsActive,
+                "V14-38 disabled with filled fields stays inactive");
+
+            var kReg = new V14Registry();
+            var kState = new BalanceStudioState(_ => { });
+            using var kV14 = new V14Engine(kState, "studio-check-w3b1-kirac", _ => { }, kReg);
+            kV14.Start();
+            var kEngine = new KiracEngine(_ => { }, () => testDevice);
+            kEngine.Register(kV14);
+            Check(!kEngine.HasOpeningSubscription && !kEngine.HasOnslaughtOverlay && !kEngine.IsActive,
+                "V14-38 neutral default has 0 MapOpening subscriptions and 0 Fx overlays");
+
+            var kDesc = kReg.Find(KiracConfig.SectionSlug)!;
+            var kOn = kV14.ApplySectionUpdate(kDesc, kState.Version,
+                ParseEl("""{"enabled":true,"effect":"shrines","amount":1,"minTier":5,"maxTier":10,"blockNoRegen":true,"blockNoEsRecharge":true,"onslaughtPct":20}"""));
+            Check(kOn.Ok && kEngine.HasOpeningSubscription && !kEngine.HasOnslaughtOverlay,
+                "V14-38 enables MapOpening hook cleanly without Onslaught overlay at base 20%");
+
+            MapOpening MkOpening(MapDevice.MapArea area, Dictionary<uint, int> fragStats, Dictionary<uint, int> extraStats, bool campaign = false, bool identified = true, byte bossOpt = 0)
+            {
+                var allStats = new Dictionary<uint, int>(fragStats);
+                foreach (var (k, v) in extraStats) allStats[k] = allStats.GetValueOrDefault(k) + v;
+                var mods = new MapMods(allStats) { Fragments = fragStats };
+                var slot = new MapDevice.Slot(1001, MapDevice.MapClass, area.Name, 1, [], 0) { Identified = identified };
+                var op = new MapDevice.Opening(area, mods) { BossOption = bossOpt };
+                return new MapOpening(null!, [slot], campaign, op, "");
+            }
+
+            // Already +2 shrines + 1 free = +3; repeat call on same request object does not double-add
+            var reqAdd = MkOpening(regularArea, new() { [Stat.MapNumExtraShrines] = 2 }, new());
+            Check(kEngine.ApplyOpeningForCheck(reqAdd, testDevice)
+                && reqAdd.Opening!.Mods.Fragments[Stat.MapNumExtraShrines] == 3
+                && reqAdd.Opening!.Mods.Stats[Stat.MapNumExtraShrines] == 3,
+                "V14-38 adds free shrine +1 onto existing +2 -> +3");
+            Check(!kEngine.ApplyOpeningForCheck(reqAdd, testDevice)
+                && reqAdd.Opening!.Mods.Fragments[Stat.MapNumExtraShrines] == 3,
+                "V14-38 second call on same MapOpening does not double-add");
+
+            // Empty opening, campaign, unique, recipe, BossOption!=0, out-of-tier
+            var reqNull = new MapOpening(null!, [], false, null, "foreign_cancel");
+            Check(!kEngine.ApplyOpeningForCheck(reqNull, testDevice) && reqNull.Opening is null && reqNull.Reason == "foreign_cancel",
+                "V14-38 preserves foreign cancellation and empty opening");
+            var reqCamp = MkOpening(regularArea, new() { [Stat.MapNumExtraShrines] = 1 }, new(), campaign: true);
+            Check(!kEngine.ApplyOpeningForCheck(reqCamp, testDevice) && reqCamp.Opening!.Mods.Fragments[Stat.MapNumExtraShrines] == 1,
+                "V14-38 leaves campaign opening untouched");
+            var reqUniq = MkOpening(uniqueArea, new(), new());
+            Check(!kEngine.ApplyOpeningForCheck(reqUniq, testDevice) && !reqUniq.Opening!.Mods.Fragments.ContainsKey(Stat.MapNumExtraShrines),
+                "V14-38 skips unique map");
+            var reqRec = MkOpening(recipeArea, new(), new());
+            Check(!kEngine.ApplyOpeningForCheck(reqRec, testDevice) && !reqRec.Opening!.Mods.Fragments.ContainsKey(Stat.MapNumExtraShrines),
+                "V14-38 skips recipe arena");
+            var reqBoss = MkOpening(regularArea, new(), new(), bossOpt: 1);
+            Check(!kEngine.ApplyOpeningForCheck(reqBoss, testDevice) && !reqBoss.Opening!.Mods.Fragments.ContainsKey(Stat.MapNumExtraShrines),
+                "V14-38 skips BossOption != 0 opening");
+            var highTierArea = regularArea with { Tier = 14 };
+            var reqHighTier = MkOpening(highTierArea, new(), new());
+            Check(!kEngine.ApplyOpeningForCheck(reqHighTier, testDevice) && !reqHighTier.Opening!.Mods.Fragments.ContainsKey(Stat.MapNumExtraShrines),
+                "V14-38 respects tier bounds for free enhancement");
+
+            // Guards run independently of tier range; unidentified maps are not revealed or blocked
+            var reqNoRegen = MkOpening(highTierArea, new(), new() { [Stat.MapPlayerNoRegeneration] = 1 }, identified: true);
+            Check(kEngine.ApplyOpeningForCheck(reqNoRegen, testDevice) && reqNoRegen.Opening is null && reqNoRegen.Reason.Length > 0,
+                "V14-38 blocks identified no-regen map even outside bonus tier range");
+            var reqNoEs = MkOpening(highTierArea, new(), new() { [Stat.MapPlayerCannotRechargeEnergyShield] = 1 }, identified: true);
+            Check(kEngine.ApplyOpeningForCheck(reqNoEs, testDevice) && reqNoEs.Opening is null && reqNoEs.Reason.Length > 0,
+                "V14-38 blocks identified no-ES-recharge map even outside bonus tier range");
+            var reqUnid = MkOpening(highTierArea, new(), new() { [Stat.MapPlayerNoRegeneration] = 1 }, identified: false);
+            Check(!kEngine.ApplyOpeningForCheck(reqUnid, testDevice) && reqUnid.Opening is not null,
+                "V14-38 does not disclose or block unidentified map modifiers");
+
+            var kOff = kV14.ApplySectionUpdate(kDesc, kState.Version, KiracConfig.DefaultJsonElement);
+            Check(kOff.Ok && !kEngine.HasOpeningSubscription && !kEngine.HasOnslaughtOverlay, "V14-38 turning off removes opening hook");
+            kEngine.Dispose();
+            kEngine.Dispose();
+            Check(kEngine.IsDisposed, "V14-38 double Dispose is idempotent");
+
+            // --- 3) V14-40 ShrineMixConfig & ShrineMixEngine ---
+            var sAcc = new ShrineCatalog.ShrineDefinition(1, "Acceleration", "Acceleration", 30, false, false, false, 0, 10, "buff_acc", [], null, [], []);
+            var sLit = new ShrineCatalog.ShrineDefinition(2, "Lightning", "Lightning", 25, false, false, false, 0, 11, "buff_lit", [], null, [], []);
+            var sDupBuff = new ShrineCatalog.ShrineDefinition(3, "LightningAlt", "Lightning Alt", 25, false, false, false, 0, 11, "buff_lit", [], null, [], []);
+            var sLesser = new ShrineCatalog.ShrineDefinition(4, "LesserTest", "Lesser", 10, true, false, false, 0, 12, "buff_lesser", [], null, [], []);
+
+            Check(!ShrineMixConfig.Default.Enabled && ShrineMixConfig.Default.Pairs.Length == 0 && !ShrineMixConfig.Default.HasActiveEffect,
+                "V14-40 ShrineMixConfig defaults are strictly neutral");
+            Check(!ShrineMixConfig.Validate(ParseEl("""{"enabled":false,"extra":1}"""), strict: true).Ok, "V14-40 rejects unknown root key");
+            Check(ShrineMixConfig.Validate(ParseEl("""{"enabled":true,"pairs":[{"source":"Acceleration","bonus":"Acceleration","seconds":15}]}"""), strict: true).ErrorStatus == 422,
+                "V14-40 rejects identical source/bonus");
+            Check(ShrineMixConfig.Validate(ParseEl("""{"enabled":true,"pairs":[{"source":"Acceleration","bonus":"Lightning","seconds":15},{"source":"Acceleration","bonus":"Cold","seconds":10}]}"""), strict: true).ErrorStatus == 422,
+                "V14-40 rejects duplicate source");
+            Check(ShrineMixConfig.Validate(ParseEl("""{"enabled":true,"pairs":[{"source":"Acceleration","bonus":"Lightning","seconds":0}]}"""), strict: true).ErrorStatus == 422,
+                "V14-40 rejects seconds=0");
+            Check(ShrineMixConfig.Validate(ParseEl("""{"enabled":true,"pairs":[{"source":"Acceleration","bonus":"Lightning","seconds":46}]}"""), strict: true).ErrorStatus == 422,
+                "V14-40 rejects seconds=46");
+            string ninePairs = string.Join(",", Enumerable.Range(1, 9).Select(i => $$$"""{"source":"S{{{i}}}","bonus":"B{{{i}}}","seconds":10}"""));
+            Check(ShrineMixConfig.Validate(ParseEl($$$"""{"enabled":true,"pairs":[{{{ninePairs}}}]}"""), strict: true).ErrorStatus == 422,
+                "V14-40 rejects 9 pairs with 422");
+
+            bool modAvail = false;
+            var sReg = new V14Registry();
+            var sState = new BalanceStudioState(_ => { });
+            using var sV14 = new V14Engine(sState, "studio-check-w3b1-shrines", _ => { }, sReg);
+            sV14.Start();
+            var sEngine = new ShrineMixEngine(sState, _ => { }, () => [sAcc, sLit, sDupBuff, sLesser], () => modAvail);
+            sEngine.Register(sV14);
+            var sDesc = sReg.Find(ShrineMixConfig.SectionSlug)!;
+
+            // Missing module -> 503 unavailable
+            var s503 = sV14.ApplySectionUpdate(sDesc, sState.Version,
+                ParseEl("""{"enabled":true,"pairs":[{"source":"Acceleration","bonus":"Lightning","seconds":20}]}"""));
+            Check(!s503.Ok && s503.Status == 503 && s503.Code == "unavailable", "V14-40 returns 503 when Shrines module is absent");
+
+            // Same BuffRow rejected -> 422
+            modAvail = true;
+            var sSameBuff = sV14.ApplySectionUpdate(sDesc, sState.Version,
+                ParseEl("""{"enabled":true,"pairs":[{"source":"Lightning","bonus":"LightningAlt","seconds":20}]}"""));
+            Check(!sSameBuff.Ok && sSameBuff.Status == 422, "V14-40 rejects pair sharing the same BuffRow");
+
+            // Lesser shrine rejected -> 422
+            var sLes = sV14.ApplySectionUpdate(sDesc, sState.Version,
+                ParseEl("""{"enabled":true,"pairs":[{"source":"Acceleration","bonus":"LesserTest","seconds":20}]}"""));
+            Check(!sLes.Ok && sLes.Status == 422, "V14-40 rejects lesser shrine");
+
+            // v1.3 shrine_extra_effects conflict -> 409 Conflict
+            sState.SetLeaguesConfig(new() { Enabled = true, Values = new() { ["shrine_extra_effects"] = 1 } });
+            var s409 = sV14.ApplySectionUpdate(sDesc, sState.Version,
+                ParseEl("""{"enabled":true,"pairs":[{"source":"Acceleration","bonus":"Lightning","seconds":20}]}"""));
+            Check(!s409.Ok && s409.Status == 409, "V14-40 rejects activation with 409 Conflict when v1.3 shrine_extra_effects is active");
+
+            // Clear v1.3 conflict -> activate cleanly, verify single contact dedup via ShouldTriggerShrineExtra, then off + double Dispose
+            sState.SetLeaguesConfig(new());
+            var sOk = sV14.ApplySectionUpdate(sDesc, sState.Version,
+                ParseEl("""{"enabled":true,"pairs":[{"source":"Acceleration","bonus":"Lightning","seconds":20}]}"""));
+            Check(sOk.Ok && sEngine.IsActive && sEngine.FindPairByBuffRow(10)?.Bonus.Id == "Lightning" && sEngine.FindPairByBuffRow(10)?.Seconds == 20,
+                "V14-40 activates valid pair indexed by BuffRow");
+
+            var dedup = new LeagueMechanicsEngine.ShrineDedup();
+            var inst = new InstanceState();
+            Check(LeagueMechanicsEngine.ShouldTriggerShrineExtra(dedup, inst, 5.0, hasNativeExtra: true)
+                && !LeagueMechanicsEngine.ShouldTriggerShrineExtra(dedup, inst, 5.05, hasNativeExtra: true),
+                "V14-40 single shrine contact yields at most one extra grant");
+
+            sV14.ApplySectionUpdate(sDesc, sState.Version, ShrineMixConfig.DefaultJsonElement);
+            Check(!sEngine.IsActive && sEngine.FindPairByBuffRow(10) is null, "V14-40 turning off clears active pairs");
+            sEngine.Dispose();
+            sEngine.Dispose();
+            Check(sEngine.IsDisposed, "V14-40 double Dispose is idempotent");
+
+            // --- 4) HTTP checks on both HttpListener and TcpListener (incl. strict 403 on :7076, Presets, Revisions, PatchNotes, rules) ---
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int FreePort()
+                {
+                    using var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    l.Start();
+                    return ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+                }
+
+                var isoFavReg = V14Registry.Shared;
+                var prevFav = isoFavReg.Find(FavouredConfig.SectionSlug);
+                var prevKir = isoFavReg.Find(KiracConfig.SectionSlug);
+                var prevShr = isoFavReg.Find(ShrineMixConfig.SectionSlug);
+                if (prevFav is null && prevKir is null && prevShr is null)
+                {
+                    foreach (bool forceTcp in new[] { false, true })
+                    {
+                        string modeTag = forceTcp ? "TcpListener" : "HttpListener";
+                        if (File.Exists(v14Path)) File.Delete(v14Path);
+                        if (File.Exists(accessPath)) File.Delete(accessPath);
+                        var st = new BalanceStudioState(_ => { });
+                        using var v14 = new V14Engine(st, "studio-check-w3b1-http", _ => { });
+                        v14.Start();
+                        using var fav = new FavouredEngine(_ => { }, () => testDevice, () => [new FavouredAreaOption(regularArea.Id, regularArea.Name, regularArea.Hash16)]);
+                        using var kir = new KiracEngine(_ => { }, () => testDevice);
+                        using var shr = new ShrineMixEngine(st, _ => { }, () => [sAcc, sLit], () => true);
+                        fav.Register(v14);
+                        kir.Register(v14);
+                        shr.Register(v14);
+
+                        var acc = new AccessControl(_ => { });
+                        acc.Update(c => c with { BypassPasswordOnLocalhost = true, ListenExternal = false, PortalPortEnabled = false });
+                        var gemCat = new GemCatalogBridge();
+                        var fmt = StatDescriptionFormatter.Load();
+                        var uniqueCat = new UniqueCatalogBridge(fmt);
+                        var idolCat = new IdolCatalogBridge(fmt, uniqueCat);
+                        var lootCat = new LootCatalogBridge(uniqueCat);
+                        var gambaCat = new GambaCatalogBridge(lootCat);
+                        var coord = new SystemSettingsCoordinator(_ => { });
+                        using var lgEng = new LeagueMechanicsEngine(st, coord, _ => { });
+                        var presets = new PresetManager(st, new(st, uniqueCat, lootCat, _ => { }), new(st, idolCat, _ => { }), new(st, lootCat, uniqueCat, _ => { }, coord), new(st, new(fmt, _ => { }), _ => { }), lgEng, new(st, coord, _ => { }), new(st, coord, _ => { }), _ => { });
+
+                        int adminPort = FreePort();
+                        int guestPort = FreePort();
+                        var ctor = typeof(WebEditorServer).GetConstructors()[0];
+                        object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                        {
+                            "port" => adminPort,
+                            "modFolder" => modDir,
+                            "state" => st,
+                            "access" => acc,
+                            "catalog" => gemCat,
+                            "uniqueCatalog" => uniqueCat,
+                            "idolCatalog" => idolCat,
+                            "lootCatalog" => lootCat,
+                            "gambaCatalog" => gambaCat,
+                            "leaguesEngine" => lgEng,
+                            "presets" => presets,
+                            "v14Engine" => v14,
+                            "log" => (Action<string>)(_ => { }),
+                            _ => null,
+                        };
+                        using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                        srv.ForceTcpFallback = forceTcp;
+                        srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+
+                        using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
+                        string adminBase = $"http://127.0.0.1:{adminPort}";
+                        string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                        using var gFav = await http.GetAsync(adminBase + "/api/v14/favoured?lang=en");
+                        using var gKir = await http.GetAsync(adminBase + "/api/v14/kirac?lang=en");
+                        using var gShr = await http.GetAsync(adminBase + "/api/v14/shrines?lang=en");
+                        string bFav = await gFav.Content.ReadAsStringAsync();
+                        string bKir = await gKir.Content.ReadAsStringAsync();
+                        string bShr = await gShr.Content.ReadAsStringAsync();
+                        Check((int)gFav.StatusCode == 200 && !HasCyrillic(bFav)
+                            && (int)gKir.StatusCode == 200 && !HasCyrillic(bKir)
+                            && (int)gShr.StatusCode == 200 && !HasCyrillic(bShr),
+                            $"V14-37/38/40 admin GET returns 200 with 0 Cyrillic in EN ({modeTag})");
+
+                        long v0 = ParseEl(bFav).GetProperty("version").GetInt64();
+                        // Batch POST with X-BS-Skip-Revision: 1
+                        using (var p1 = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/favoured")
+                        {
+                            Content = new StringContent($$$"""{"version":{{{v0}}},"config":{"enabled":true,"areas":[{"id":"MapWorldsBeach","percent":130}]}}""", System.Text.Encoding.UTF8, "application/json")
+                        })
+                        {
+                            p1.Headers.Add("X-BS-Skip-Revision", "1");
+                            using var r1 = await http.SendAsync(p1);
+                            Check((int)r1.StatusCode == 200, $"V14-37 POST with X-BS-Skip-Revision: 1 succeeds ({modeTag})");
+                        }
+
+                        // Activate kirac and shrines
+                        using var p2 = await http.PostAsync(adminBase + "/api/v14/kirac",
+                            new StringContent($$$"""{"version":{{{st.Version}}},"config":{"enabled":true,"effect":"boxes","amount":2,"minTier":1,"maxTier":16,"blockNoRegen":true,"blockNoEsRecharge":false,"onslaughtPct":20}}""", System.Text.Encoding.UTF8, "application/json"));
+                        using var p3 = await http.PostAsync(adminBase + "/api/v14/shrines",
+                            new StringContent($$$"""{"version":{{{st.Version}}},"config":{"enabled":true,"pairs":[{"source":"Acceleration","bonus":"Lightning","seconds":15}]}}""", System.Text.Encoding.UTF8, "application/json"));
+                        Check((int)p2.StatusCode == 200 && (int)p3.StatusCode == 200,
+                            $"V14-38/40 POST activation succeeds ({modeTag})");
+
+                        // Stale 409, invalid 422, method 405
+                        using var r409 = await http.PostAsync(adminBase + "/api/v14/favoured",
+                            new StringContent($$$"""{"version":{{{v0}}},"config":{"enabled":false,"areas":[]}}""", System.Text.Encoding.UTF8, "application/json"));
+                        using var r422 = await http.PostAsync(adminBase + "/api/v14/kirac",
+                            new StringContent($$$"""{"version":{{{st.Version}}},"config":{"enabled":true,"effect":"boxes","amount":9,"minTier":1,"maxTier":16,"blockNoRegen":false,"blockNoEsRecharge":false,"onslaughtPct":20}}""", System.Text.Encoding.UTF8, "application/json"));
+                        using var r405 = await http.DeleteAsync(adminBase + "/api/v14/shrines");
+                        Check((int)r409.StatusCode == 409 && (int)r422.StatusCode == 422 && (int)r405.StatusCode == 405,
+                            $"V14-37/38/40 HTTP enforces 409/422/405 ({modeTag})");
+
+                        // Preset projection, active edits, compatibility, PatchNotes, public rules EN/RU
+                        var lootProj = V14Registry.Shared.ProjectForPresetScope("loot", st.Current.EffectiveV14);
+                        var lgProj = V14Registry.Shared.ProjectForPresetScope("leagues", st.Current.EffectiveV14);
+                        Check(lootProj is not null && lootProj.Sections.ContainsKey("favoured") && !lootProj.Sections.ContainsKey("kirac")
+                            && lgProj is not null && lgProj.Sections.ContainsKey("kirac") && lgProj.Sections.ContainsKey("shrines") && !lgProj.Sections.ContainsKey("favoured"),
+                            $"V14-37/38/40 PresetManager scope projection separates loot and leagues ({modeTag})");
+
+                        var compat = StudioSubsystemState.FromSnapshot(st.Current);
+                        Check(compat.V14Rules && compat.ActiveV14Subsystems is not null
+                            && compat.ActiveV14Subsystems.Contains("v14Favoured")
+                            && compat.ActiveV14Subsystems.Contains("v14Kirac")
+                            && compat.ActiveV14Subsystems.Contains("v14ShrineMix"),
+                            $"V14-37/38/40 ModCompatibilityRegistry reflects active subsystems ({modeTag})");
+
+                        var revCount = RevisionHistoryService.CountActiveEdits(st.Current, acc.Current);
+                        Check(revCount >= 3, $"V14-37/38/40 CountActiveEdits counts active sections ({revCount}, {modeTag})");
+
+                        using var rulesEn = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en");
+                        using var rulesRu = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=ru");
+                        string rulesEnBody = await rulesEn.Content.ReadAsStringAsync();
+                        string rulesRuBody = await rulesRu.Content.ReadAsStringAsync();
+                        using var rulesEnDoc = JsonDocument.Parse(rulesEnBody);
+                        using var rulesRuDoc = JsonDocument.Parse(rulesRuBody);
+                        string rulesEnDecoded = string.Join(" | ", rulesEnDoc.RootElement.GetProperty("rows").EnumerateArray()
+                            .Select(r => $"{r.GetProperty("title").GetString()}: {r.GetProperty("value").GetString()}"));
+                        string rulesRuDecoded = string.Join(" | ", rulesRuDoc.RootElement.GetProperty("rows").EnumerateArray()
+                            .Select(r => $"{r.GetProperty("title").GetString()}: {r.GetProperty("value").GetString()}"));
+                        Check((int)rulesEn.StatusCode == 200 && !HasCyrillic(rulesEnDecoded)
+                            && rulesEnDecoded.Contains("More keys in area", StringComparison.Ordinal)
+                            && rulesEnDecoded.Contains("Map device rules", StringComparison.Ordinal)
+                            && rulesEnDecoded.Contains("Shrine combinations", StringComparison.Ordinal)
+                            && (int)rulesRu.StatusCode == 200 && rulesRuDecoded.Contains("Больше ключей в области", StringComparison.Ordinal),
+                            $"V14-37/38/40 GET /api/portal/v14/rules exposes localized active rules with 0 Cyrillic in EN ({modeTag}): en=[{rulesEnDecoded}] ru=[{rulesRuDecoded}]");
+
+                        var notesEn = new PatchNotes(ru: false, "Standard", st.Version, Path.Combine(modDir, "Web"));
+                        notesEn.Build(st.Current, acc.Current);
+                        string notesEnJson = JsonSerializer.Serialize(notesEn.Sections);
+                        Check(!HasCyrillic(notesEnJson), $"V14-37/38/40 PatchNotes EN has 0 Cyrillic ({modeTag})");
+
+                        // Guest portal :7076 strict 403 on ALL admin routes, POST, and new JS files
+                        string[] blockedGets =
+                        [
+                            "/api/v14/favoured",
+                            "/api/v14/kirac",
+                            "/api/v14/shrines",
+                            "/js/v14-favoured.js",
+                            "/js/v14-kirac.js",
+                            "/js/v14-shrines.js",
+                        ];
+                        foreach (string bp in blockedGets)
+                        {
+                            using var resp = await http.GetAsync(guestBase + bp);
+                            Check((int)resp.StatusCode == 403, $"V14-37/38/40 guest portal returns 403 for GET {bp} ({modeTag})");
+                        }
+                        foreach (string bp in new[] { "/api/v14/favoured", "/api/v14/kirac", "/api/v14/shrines" })
+                        {
+                            using var resp = await http.PostAsync(guestBase + bp,
+                                new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+                            Check((int)resp.StatusCode == 403, $"V14-37/38/40 guest portal returns 403 for POST {bp} ({modeTag})");
+                        }
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+            if (origAccessText is not null) File.WriteAllText(accessPath, origAccessText);
+            else if (File.Exists(accessPath)) File.Delete(accessPath);
+        }
+    }
+
+    static void V14Wave3Batch1ForestChecks(string root)
+    {
+        _ = root;
+        // 1) V14-37 real WorldAreas catalog sanity
+        var favEng = new FavouredEngine(_ => { });
+        try
+        {
+            var cat = favEng.GetCatalog();
+            Check(cat.Length > 0, $"V14-37 --forest loads verified regular Atlas areas from WorldAreas ({cat.Length})");
+            Check(cat.All(a => !string.IsNullOrWhiteSpace(a.Id) && a.Hash16 > 0),
+                "V14-37 --forest every catalog entry has valid Id and Hash16");
+        }
+        finally
+        {
+            favEng.Dispose();
+        }
+
+        // 2) V14-38 real Monster Onslaught fx_modifiers delta (0/20/30 -> -20/0/+10 on all three targets)
+        var kState = new BalanceStudioState(_ => { });
+        var kReg = new V14Registry();
+        using var kV14 = new V14Engine(kState, "studio-check-w3b1-forest-kirac", _ => { }, kReg);
+        kV14.Start();
+        using var kEng = new KiracEngine(_ => { });
+        kEng.Register(kV14);
+        var kDesc = kReg.Find(KiracConfig.SectionSlug)!;
+        if (kEng.IsOnslaughtBaselineValid(out string? reason))
+        {
+            double SumTarget(string targetStat) => KiracEngine.ReadFxAreaMonsterStats(merged: true)
+                .Where(r => r.Stat == KiracEngine.OnslaughtStatName && r.TargetStat == targetStat)
+                .Sum(r => r.Scale);
+
+            using var json0 = JsonDocument.Parse("""{"enabled":true,"effect":"none","amount":0,"minTier":1,"maxTier":16,"blockNoRegen":false,"blockNoEsRecharge":false,"onslaughtPct":0}""");
+            var r0 = kV14.ApplySectionUpdate(kDesc, kState.Version, json0.RootElement);
+            Check(r0.Ok && KiracEngine.OnslaughtTargets.All(t => Math.Abs(SumTarget(t) - 0.0) < 1e-6),
+                "V14-38 --forest onslaughtPct=0 sets delta -20 (effective 0) on all 3 targets");
+
+            using var json30 = JsonDocument.Parse("""{"enabled":true,"effect":"none","amount":0,"minTier":1,"maxTier":16,"blockNoRegen":false,"blockNoEsRecharge":false,"onslaughtPct":30}""");
+            var r30 = kV14.ApplySectionUpdate(kDesc, kState.Version, json30.RootElement);
+            Check(r30.Ok && KiracEngine.OnslaughtTargets.All(t => Math.Abs(SumTarget(t) - 30.0) < 1e-6),
+                "V14-38 --forest onslaughtPct=30 sets delta +10 (effective 30) on all 3 targets");
+
+            using var json20 = JsonDocument.Parse("""{"enabled":true,"effect":"none","amount":0,"minTier":1,"maxTier":16,"blockNoRegen":false,"blockNoEsRecharge":false,"onslaughtPct":20}""");
+            var r20 = kV14.ApplySectionUpdate(kDesc, kState.Version, json20.RootElement);
+            Check(r20.Ok && !kEng.HasOnslaughtOverlay && KiracEngine.OnslaughtTargets.All(t => Math.Abs(SumTarget(t) - 20.0) < 1e-6),
+                "V14-38 --forest onslaughtPct=20 removes overlay cleanly (effective 20)");
+        }
+        else
+        {
+            Check(true, $"V14-38 --forest skipped live Onslaught overlay check ({reason})");
+        }
+
+        // 3) V14-40 real ShrineCatalog.Standard sanity
+        var std = ShrineCatalog.Standard;
+        Check(std.Count > 0 && std.All(s => !s.Lesser && !s.PvPOnly),
+            $"V14-40 --forest ShrineCatalog.Standard contains only non-lesser non-PvP shrines ({std.Count})");
     }
 
     sealed class ActionDisposable(Action onDispose) : IDisposable
