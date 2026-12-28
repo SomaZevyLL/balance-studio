@@ -7,14 +7,20 @@ public sealed partial class WebEditorServer
 {
     async Task<bool> TryHandleDeathRecapApiAsync(StudioHttpContext ctx, string method, string path)
     {
-        if (method == "GET" && path == "/api/death-recap/config")
+        if (path == "/api/death-recap/config")
         {
-            await WriteJsonAsync(ctx, 200, BuildDeathRecapConfigPayload()).ConfigureAwait(false);
-            return true;
-        }
+            if (method == "GET")
+            {
+                await WriteJsonAsync(ctx, 200, BuildDeathRecapConfigPayload()).ConfigureAwait(false);
+                return true;
+            }
+            if (method != "POST")
+            {
+                ctx.Response.Headers["Allow"] = "GET, POST";
+                await WriteJsonAsync(ctx, 405, new { Ok = false, Code = "method", Error = "Method not allowed" }).ConfigureAwait(false);
+                return true;
+            }
 
-        if (method == "POST" && path == "/api/death-recap/config")
-        {
             DeathRecapConfig? req;
             try
             {
@@ -22,12 +28,17 @@ public sealed partial class WebEditorServer
             }
             catch (JsonException)
             {
-                await WriteJsonAsync(ctx, 400, new { Ok = false, Error = "Invalid JSON payload" }).ConfigureAwait(false);
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid", Error = "Invalid JSON payload" }).ConfigureAwait(false);
                 return true;
             }
             if (req is null)
             {
-                await WriteJsonAsync(ctx, 400, new { Ok = false, Error = "Invalid payload" }).ConfigureAwait(false);
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid", Error = "Invalid payload" }).ConfigureAwait(false);
+                return true;
+            }
+            if (!DeathRecapConfig.IsValidChatLanguage(req.ChatLanguage))
+            {
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid", Error = "chatLanguage must be 'ru' or 'en'" }).ConfigureAwait(false);
                 return true;
             }
 

@@ -73,6 +73,18 @@ const CH_T = {
     ldToastDel: 'Снимок удалён.',
     ldConfirmDelSnap: 'Удалить снимок и все сохранённые в нём сборки?',
     ldConfirmReset: 'Вернуть исходные настройки ладдера? Снимки останутся на диске.',
+    v1425Title: 'Экспорт сборки',
+    v1425Main: 'Выбор разбойника',
+    v1425MainDesc: 'Выбор Акта 2 (Крайтын, Алира, Дуб или Убить всех) читается из сохранённых флагов снимка. Для старых снимков без данных о разбойнике используется «Убить всех» с пометкой в заметках.',
+    v1425Second: 'Дополнительные уровни',
+    v1425SecondDesc: 'В XML Path of Building уровень персонажа всегда ограничен 1–100. Дополнительные уровни Paragon (+N) выносятся отдельной строкой в заметках сборки (при выключенном Paragon обнуляются и ограничиваются верхним пределом).',
+    v1425More: 'Копировать код',
+    v1425MoreHint: 'Выберите персонажа и снимок (живой или архивный) для копирования кода Path of Building, либо откройте карточку персонажа ниже.',
+    v1425CharLbl: 'Персонаж',
+    v1425SnapLbl: 'Снимок',
+    v1425LiveOpt: 'Сейчас (Live)',
+    v1425CopyBtn: 'Копировать код PoB',
+    v1425NoChars: 'Нет персонажей для экспорта.',
     enabledLbl: 'Отслеживать прогресс достижений',
     announceLbl: 'Сообщать о выполнении достижений в общем чате',
     autoMtxLbl: 'Выдавать косметику и питомцев автоматически',
@@ -208,6 +220,18 @@ const CH_T = {
     ldToastDel: 'Snapshot deleted from disk.',
     ldConfirmDelSnap: 'Delete this snapshot group and all its saved builds from disk?',
     ldConfirmReset: 'Reset ladder settings to defaults? (Saved snapshots on disk are preserved.)',
+    v1425Title: 'Build export',
+    v1425Main: 'Bandit choice',
+    v1425MainDesc: 'Act 2 bandit allegiance (Kraityn, Alira, Oak, or Kill All) is read from the snapshot quest flags. Older snapshots without recorded bandit data default to Kill All with a note in Build Notes.',
+    v1425Second: 'Paragon levels',
+    v1425SecondDesc: 'Path of Building XML always clamps character level to 1–100. Paragon super-levels (+N) are exported separately in Build Notes (zeroed when Paragon is off and clamped to the configured ceiling).',
+    v1425More: 'Copy code',
+    v1425MoreHint: 'Pick a character and snapshot (live or archived) to copy the Path of Building code, or open a character card below.',
+    v1425CharLbl: 'Character',
+    v1425SnapLbl: 'Snapshot',
+    v1425LiveOpt: 'Live',
+    v1425CopyBtn: 'Copy PoB code',
+    v1425NoChars: 'No characters available for export.',
     enabledLbl: 'Enable Challenges system and automatic tracking',
     announceLbl: 'Announce completions in chat to all online players',
     autoMtxLbl: 'Automatically grant MTX / Pets to account on completion',
@@ -1511,6 +1535,8 @@ function renderLadderSubtab(st, t) {
       </div>
     </div>
 
+    <div id="v1425Host" style="margin-bottom:12px"></div>
+
     <div class="card">
       <h3 style="margin:0 0 10px;font-size:14.5px;color:var(--accent)">${esc(t.ldTopTitle)}</h3>
       ${topRows}
@@ -1519,10 +1545,129 @@ function renderLadderSubtab(st, t) {
   `;
 }
 
+function mountV1425BuildExportCard(host, st, t) {
+  if (!host) return;
+  const top = Array.isArray(st?.topPreview) ? st.topPreview : [];
+  const groups = Array.isArray(st?.snapshotGroups) ? st.snapshotGroups : [];
+
+  const card = document.createElement('div');
+  card.className = 'v14-card';
+  card.id = 'v1425Card';
+  card.setAttribute('aria-labelledby', 'v1425Title');
+
+  const title = document.createElement('h2');
+  title.id = 'v1425Title';
+  title.tabIndex = -1;
+  title.style.margin = '0 0 8px';
+  title.style.fontSize = '15px';
+  title.style.color = 'var(--accent)';
+  title.textContent = t.v1425Title;
+  card.append(title);
+
+  const row = document.createElement('div');
+  row.className = 'v14-row';
+
+  const banditBox = document.createElement('div');
+  const banditTitle = document.createElement('strong');
+  banditTitle.id = 'v1425Main';
+  banditTitle.style.display = 'block';
+  banditTitle.style.marginBottom = '4px';
+  banditTitle.textContent = t.v1425Main;
+  const banditDesc = document.createElement('div');
+  banditDesc.className = 'field-hint';
+  banditDesc.textContent = t.v1425MainDesc;
+  banditBox.append(banditTitle, banditDesc);
+
+  const paragonBox = document.createElement('div');
+  const paragonTitle = document.createElement('strong');
+  paragonTitle.id = 'v1425Second';
+  paragonTitle.style.display = 'block';
+  paragonTitle.style.marginBottom = '4px';
+  paragonTitle.textContent = t.v1425Second;
+  const paragonDesc = document.createElement('div');
+  paragonDesc.className = 'field-hint';
+  paragonDesc.textContent = t.v1425SecondDesc;
+  paragonBox.append(paragonTitle, paragonDesc);
+
+  row.append(banditBox, paragonBox);
+  card.append(row);
+
+  const det = document.createElement('details');
+  det.id = 'v1425MoreDetails';
+  det.style.marginTop = '10px';
+  const sum = document.createElement('summary');
+  sum.id = 'v1425More';
+  sum.style.cursor = 'pointer';
+  sum.style.fontWeight = '600';
+  sum.textContent = t.v1425More;
+  det.append(sum);
+
+  const hint = document.createElement('div');
+  hint.className = 'field-hint';
+  hint.style.margin = '6px 0 8px';
+  hint.textContent = t.v1425MoreHint;
+  det.append(hint);
+
+  const tools = document.createElement('div');
+  tools.className = 'v14-tools';
+
+  if (top.length === 0) {
+    const empty = document.createElement('span');
+    empty.className = 'field-hint';
+    empty.textContent = t.v1425NoChars;
+    tools.append(empty);
+  } else {
+    const charLbl = document.createElement('label');
+    charLbl.textContent = t.v1425CharLbl + ' ';
+    const charSel = document.createElement('select');
+    charSel.id = 'v1425CharSelect';
+    charSel.className = 'input-sm';
+    for (const r of top) {
+      const opt = document.createElement('option');
+      opt.value = r.name || '';
+      const lvlStr = r.paragonLevel > 0 ? `100 (+${r.paragonLevel})` : String(r.level || 1);
+      opt.textContent = `${r.name} · ${r.ascendancyName || r.className} · ${lvlStr}`;
+      charSel.append(opt);
+    }
+    charLbl.append(charSel);
+
+    const snapLbl = document.createElement('label');
+    snapLbl.textContent = t.v1425SnapLbl + ' ';
+    const snapSel = document.createElement('select');
+    snapSel.id = 'v1425SnapSelect';
+    snapSel.className = 'input-sm';
+    const liveOpt = document.createElement('option');
+    liveOpt.value = 'live';
+    liveOpt.textContent = t.v1425LiveOpt;
+    snapSel.append(liveOpt);
+    for (const g of groups) {
+      const opt = document.createElement('option');
+      opt.value = g.id || '';
+      opt.textContent = lang === 'en' ? (g.labelEn || g.label || g.id) : (g.label || g.labelEn || g.id);
+      snapSel.append(opt);
+    }
+    snapLbl.append(snapSel);
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn-sm primary';
+    copyBtn.id = 'v1425CopyBtn';
+    copyBtn.textContent = t.v1425CopyBtn;
+    copyBtn.onclick = () => copyAdminCharacterPob(charSel.value, snapSel.value || 'live');
+
+    tools.append(charLbl, snapLbl, copyBtn);
+  }
+
+  det.append(tools);
+  card.append(det);
+  host.replaceChildren(card);
+}
+
 function bindLadderSubtabEvents() {
   if (!ladderState) return;
   const cfg = ladderState.config;
   const t = chT();
+  mountV1425BuildExportCard($('v1425Host'), ladderState, t);
 
   const labelInput = $('ldManualLabelInput');
   const leagueInput = $('ldManualLeagueSelect');

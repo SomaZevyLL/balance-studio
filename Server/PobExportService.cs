@@ -89,15 +89,24 @@ public static class PobExportService
         }
 
         // ---- <Build> ----
+        string? resolvedBandit = BuildSnapshotService.NormalizeBandit(build.Bandit);
+        string pobBandit = resolvedBandit ?? "None";
+        string safeName = SanitizeXmlText(build.Name);
+        string safeLeague = SanitizeXmlText(build.League);
+        string safeSnapshotLabel = SanitizeXmlText(build.SnapshotLabel);
+        string safeClassName = SanitizeXmlText(build.ClassName);
+        string safeAscendName = SanitizeXmlText(ascendName);
+        string safeMainSkill = SanitizeXmlText(build.MainSkill);
+
         var buildEl = new XElement("Build",
             new XAttribute("level", pobLevel),
             new XAttribute("targetVersion", "3_0"),
-            new XAttribute("className", build.ClassName),
-            new XAttribute("ascendClassName", ascendName),
+            new XAttribute("className", safeClassName),
+            new XAttribute("ascendClassName", safeAscendName),
             new XAttribute("pantheonMajorGod", FormatPantheon(build.Passives.PantheonMajor)),
             new XAttribute("pantheonMinorGod", FormatPantheon(build.Passives.PantheonMinor)),
             new XAttribute("mainSocketGroup", mainSocketGroup),
-            new XAttribute("bandit", "None"));
+            new XAttribute("bandit", pobBandit));
 
         // ---- <Tree> ----
         var allNodes = new List<ushort>();
@@ -118,7 +127,7 @@ public static class PobExportService
             : "";
 
         var specEl = new XElement("Spec",
-            new XAttribute("title", $"{build.Name} ({build.SnapshotLabel})"),
+            new XAttribute("title", $"{safeName} ({safeSnapshotLabel})"),
             new XAttribute("treeVersion", "3_25"),
             new XAttribute("classId", classId),
             new XAttribute("ascendClassId", ascendClassId),
@@ -183,15 +192,26 @@ public static class PobExportService
             skillSetEl);
 
         // ---- <Notes> ----
+        // Never include private account names in exported PoB XML notes.
         var notesSb = new StringBuilder();
-        notesSb.AppendLine($"LocalExile Ladder Export — {build.Name} ({build.Account})");
-        notesSb.AppendLine($"League: {build.League} | Snapshot: {build.SnapshotLabel} ({build.CapturedUtc})");
-        string lvlText = build.ParagonLevel > 0
-            ? $"Level: {build.Level} (Paragon +{build.ParagonLevel} = {build.Level + build.ParagonLevel})"
-            : $"Level: {build.Level}";
-        notesSb.AppendLine($"{lvlText} | Class: {build.ClassName}" + (string.IsNullOrEmpty(build.AscendancyName) ? "" : $" ({build.AscendancyName})"));
-        if (!string.IsNullOrEmpty(build.MainSkill))
-            notesSb.AppendLine($"Main Skill: {build.MainSkill}");
+        notesSb.AppendLine($"LocalExile Ladder Export — {safeName}");
+        notesSb.AppendLine($"League: {safeLeague} | Snapshot: {safeSnapshotLabel} ({SanitizeXmlText(build.CapturedUtc)})");
+        int paragon = Math.Max(0, build.ParagonLevel);
+        string lvlText = paragon > 0
+            ? $"Level: {pobLevel} | Paragon: +{paragon} (total {pobLevel + paragon}; PoB XML level is clamped to 1..100)"
+            : $"Level: {pobLevel}";
+        notesSb.AppendLine($"{lvlText} | Class: {safeClassName}" + (string.IsNullOrEmpty(build.AscendancyName) ? "" : $" ({SanitizeXmlText(build.AscendancyName)})"));
+        if (resolvedBandit is not null)
+        {
+            string banditDesc = resolvedBandit == "None" ? "None (Kill All / Eramir)" : resolvedBandit;
+            notesSb.AppendLine($"Bandit: {banditDesc}");
+        }
+        else
+        {
+            notesSb.AppendLine("Bandit: not recorded in snapshot (exported as None — verify Act 2 choice in Path of Building)");
+        }
+        if (!string.IsNullOrEmpty(safeMainSkill))
+            notesSb.AppendLine($"Main Skill: {safeMainSkill}");
         var tel = build.Telemetry;
         notesSb.AppendLine($"Telemetry: {tel.TotalKills:N0} kills ({tel.BossKills:N0} bosses, {tel.UberKills:N0} ubers) | {tel.Deaths:N0} deaths | {tel.MapsCompleted:N0} maps (max T{tel.MaxMapTier}) | Delve {tel.DelveDepth} | {tel.PlaytimeSeconds / 3600}h played | {tel.ChallengesCompleted} challenges ({tel.ChallengesPoints} pts)");
 
@@ -200,16 +220,34 @@ public static class PobExportService
             treeEl,
             itemsEl,
             skillsEl,
-            new XElement("Notes", notesSb.ToString().TrimEnd()));
+            new XElement("Notes", SanitizeXmlText(notesSb.ToString().TrimEnd())));
 
         var doc = new XDocument(new XDeclaration("1.0", "UTF-8", null), root);
         return doc.ToString(SaveOptions.DisableFormatting);
     }
 
+    static string SanitizeXmlText(string? value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        StringBuilder? sb = null;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            bool valid = c is '\t' or '\n' or '\r' or (>= '\x20' and <= '\uD7FF') or (>= '\uE000' and <= '\uFFFD');
+            if (!valid)
+            {
+                sb ??= new StringBuilder(value, 0, i, value.Length);
+                continue;
+            }
+            sb?.Append(c);
+        }
+        return sb is null ? value : sb.ToString();
+    }
+
     static string FormatPantheon(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return "None";
-        return raw.Trim();
+        return SanitizeXmlText(raw.Trim());
     }
 
     static string? MapPobSlotName(SnapshotItem item, ref int flaskIdx, ref int jewelIdx) => item.SlotKey switch

@@ -1331,6 +1331,24 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             AddAdmin("challenges", "challenges", "deathrecap", "chSubBtnDeathRecap",
                 L("Разбор смертей", "Death Recap"),
                 $"{L("Выкл.", "Off")} → {drAfter}", "buff");
+
+            if (deathRecap.ChatEnabled)
+            {
+                string chatLangLbl = string.Equals(deathRecap.ChatLanguage, "en", StringComparison.OrdinalIgnoreCase)
+                    ? L("английский", "English")
+                    : L("русский", "Russian");
+                string chatAfter = L($"в чат погибшему игроку · язык: {chatLangLbl}", $"private message to dying player · language: {chatLangLbl}");
+                Sections[^1].Entries.Add(new(
+                    L("Личный разбор смерти", "Private death summary"),
+                    L("Выкл.", "Off"),
+                    chatAfter,
+                    "new",
+                    null,
+                    L("Разбор смертей", "Death Recap")));
+                AddAdmin("challenges", "challenges", "deathrecap", "v1424Title",
+                    L("Личный разбор смерти", "Private death summary"),
+                    chatAfter, "new");
+            }
         }
         if (adminItems is not null)
         {

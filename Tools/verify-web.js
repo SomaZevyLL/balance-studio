@@ -23,7 +23,7 @@ const overview = read('../README.md');
 exact(Object.keys(settings), ['webEditorEnabled','port'], 'Waypoint');
 check(manifest.compatibleClientVersions.includes('0.10.0-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
 check(manifest.author === 'SomaZevyLL' && settings.webEditorEnabled.default === true && settings.port.default === 7075, 'Release author and local editor defaults');
-for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled', 'cfFatedEnabled', 'gValdoEnabled', 'gValdoUseLoot', 'v1404On']) {
+for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled', 'cfFatedEnabled', 'gValdoEnabled', 'gValdoUseLoot', 'v1404On', 'v1421On']) {
   const input = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0];
   check(input && !/\bchecked\b/i.test(input), id + ' must start unchecked');
 }
@@ -173,7 +173,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_LIMITS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -3917,6 +3917,364 @@ async function runV14FrameworkVmTests() {
       && viewReset18 === 0,
       'V14-18 RU->EN switch preserves unsaved drafts, emits 0 Cyrillic across cards, and never calls bsView(..., true)');
   }
+
+  // 19) V14-21 (Character limits & gold in #panelQol), V14-24 (Private death summary in #challenges/deathrecap),
+  //     and V14-25 (Bandit + Paragon in PoB export on 7075 #challenges/ladder & 7076 #ladder).
+  {
+    const campGroupHtml = html.split('id="groupCampaign"')[1]?.split('</section>')[0] || '';
+    const qolEnd21 = campGroupHtml.indexOf('id="panelCampaign"');
+    const qolHtml21 = campGroupHtml.slice(0, qolEnd21);
+    const campHtml21 = campGroupHtml.slice(qolEnd21);
+    const limJs = scripts.get('js/v14-limits.js') || '';
+    const qolJs = scripts.get('js/qol-convenience.js') || '';
+    const drJs = scripts.get('js/death-recap.js') || '';
+    const chJs = scripts.get('js/tab-challenges.js') || '';
+    const csJs = scripts.get('js/character-stats.js') || '';
+    const portalHtmlRaw = read('portal.html');
+
+    // V14-21 static DOM & contract checks
+    check(!campHtml21.includes('v1421')
+      && qolHtml21.includes('id="qolQuickAnchors"')
+      && qolHtml21.includes('id="btnJumpQolLimits"')
+      && qolHtml21.includes('id="v1421Card"')
+      && qolHtml21.includes('<h2 id="v1421Title" tabindex="-1"')
+      && qolHtml21.includes('id="v1421Main"')
+      && qolHtml21.includes('id="v1421Second"')
+      && qolHtml21.includes('id="v1421More"')
+      && qolHtml21.includes('id="v1421On"')
+      && qolHtml21.includes('id="v1421Try"')
+      && qolHtml21.includes('id="lootFullStackCard"')
+      && qolHtml21.includes('id="lootAntiClutterCard"')
+      && qolHtml21.includes('id="lootSmartIdCard"')
+      && /<details\s+id="v1421MoreDetails"(?![^>]*\bopen\b)/.test(qolHtml21),
+      'V14-21 card #v1421Card & anchor #btnJumpQolLimits live strictly inside #panelQol with closed Jewels details and intact QoL cards');
+
+    const v21CardSlice = qolHtml21.slice(qolHtml21.indexOf('id="v1421Card"'), qolHtml21.indexOf('id="qolRelatedBar"'));
+    check(!/btnSave|btnReset|bsUnsaved/i.test(v21CardSlice) && (html.match(/id="bsUnsavedBar"/g) || []).length === 1,
+      'V14-21 has no second save or unsaved bar');
+
+    check(limJs.length > 0
+      && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(limJs)
+      && !/\bfetch\s*\(/.test(limJs)
+      && !/\b(?:alert|confirm)\s*\(/.test(limJs)
+      && !/bsView\s*\([^)]*,\s*true\s*\)/.test(limJs)
+      && !/#[0-9a-f]{3,8}\b/i.test(limJs)
+      && !portalHtmlRaw.includes('v14-limits.js')
+      && !portalHtmlRaw.includes('v1421')
+      && !portal.includes('v1421')
+      && !portal.includes('/api/v14/limits'),
+      'V14-21 JS enforces pure DOM, 0 fetch/alert/confirm/bsView(..., true)/#hex, and 0 guest portal exposure');
+
+    const limRu = dictionaries.V14_LIMITS_I18N.ru;
+    const limEn = dictionaries.V14_LIMITS_I18N.en;
+    check(limRu.btn === 'Лимиты персонажа и золото' && limEn.btn === 'Character limits and gold'
+      && limRu.title === 'Лимиты персонажа и золото' && limEn.title === 'Character limits and gold'
+      && limRu.main === 'Подбор золота' && limEn.main === 'Gold pickup'
+      && limRu.second === 'Татуировки' && limEn.second === 'Tattoos'
+      && limRu.more === 'Самоцветы' && limEn.more === 'Jewels'
+      && limRu.on === 'Включить' && limEn.on === 'Enable'
+      && limRu.tryBtn === 'Примерить' && limEn.tryBtn === 'Preview'
+      && limRu.individualNote === 'Может действовать отдельный предел' && limEn.individualNote === 'Individual limit may apply',
+      'V14-21 V14_LIMITS_I18N matches exact RU/EN contract labels');
+
+    const allLimCopy = Object.values(limRu).concat(Object.values(limEn)).filter(v => typeof v === 'string').join(' ');
+    check(!/\b(?:client\.db|zero-alloc|fx_quantities|permyriad|limit_overrides|gold_auto_loot_radius|tattoo_total_limit)\b/i.test(allLimCopy),
+      'V14-21 user-facing copy excludes forbidden internal jargon and raw IDs');
+
+    // Route #campaign/limits -> #panelQol without breaking #campaign/fastcampaign or #campaign/skipcampaign
+    const rLim = ctx.resolveAdminRoute('#campaign/limits');
+    const rFast = ctx.resolveAdminRoute('#campaign/fastcampaign');
+    const rSkip = ctx.resolveAdminRoute('#campaign/skipcampaign');
+    check(rLim.tab === 'campaign' && rLim.view === 'qol' && rLim.limitsRoute === true && rLim.legacyFocus === '#v1421Title'
+      && rFast.tab === 'campaign' && rFast.view === 'campaign' && rFast.legacyFocus === '#panelFastCampaign'
+      && rSkip.tab === 'campaign' && rSkip.view === 'campaign' && rSkip.sub === 'skip',
+      'V14-21 route #campaign/limits resolves cleanly to #panelQol while preserving legacy campaign hashes');
+
+    // Ctrl+K search checks for V14-21, V14-24, V14-25
+    for (const [q, expectedSel] of [
+      ['золото', '#v1421Title'],
+      ['gold', '#v1421Title'],
+      ['смерть', '#v1424Title'],
+      ['private death summary', '#v1424Title'],
+      ['разбойник', '#v1425Title'],
+      ['bandit', '#v1425Title'],
+    ]) {
+      searchContext.lang = /[а-яё]/i.test(q) ? 'ru' : 'en';
+      const hits = jump.results(jump.build(), q);
+      check(hits.some(h => h.item.selector === expectedSel),
+        'Ctrl+K search "' + q + '" reaches ' + expectedSel);
+    }
+
+    // V14-21 interactive VM test: load, edit gold=0, lower tattoo limit triggers bsConfirm, batch X-BS-Skip-Revision: 1, RU->EN preserves draft
+    const dom21 = createMiniDom();
+    const host21 = dom21.document.createElement('div');
+    host21.id = 'v1421VmHost';
+    dom21.document.body.append(host21);
+    const mk21 = (tag, id, extra = {}) => {
+      const n = dom21.document.createElement(tag);
+      if (id) n.id = id;
+      Object.assign(n, extra);
+      host21.append(n);
+      return n;
+    };
+    const els21 = {
+      jumpBtn: mk21('button', 'btnJumpQolLimits'),
+      card: mk21('div', 'v1421Card'),
+      title: mk21('h2', 'v1421Title', { tabIndex: -1 }),
+      status: mk21('span', 'v1421Status'),
+      globalBadge: mk21('span', 'v1421GlobalBadge'),
+      on: mk21('input', 'v1421On', { type: 'checkbox', checked: false }),
+      onLbl: mk21('span', 'v1421OnLabel'),
+      tryBtn: mk21('button', 'v1421Try'),
+      refBtn: mk21('button', 'v1421Refresh'),
+      intro: mk21('div', 'v1421IntroHint'),
+      loadErr: mk21('div', 'v1421LoadErr', { hidden: true }),
+      loadErrTxt: mk21('span', 'v1421LoadErrText'),
+      retryBtn: mk21('button', 'v1421Retry'),
+      main: mk21('strong', 'v1421Main'),
+      goldHint: mk21('div', 'v1421GoldHint'),
+      goldLbl: mk21('label', 'v1421GoldLbl'),
+      goldRange: mk21('input', 'v1421GoldRange', { type: 'range', value: '20' }),
+      goldVal: mk21('input', 'v1421GoldVal', { type: 'number', value: '' }),
+      goldReset: mk21('button', 'v1421GoldReset', { hidden: true }),
+      goldNote: mk21('div', 'v1421GoldNote'),
+      goldErr: mk21('div', 'v1421GoldErr', { hidden: true }),
+      second: mk21('strong', 'v1421Second'),
+      tTotLbl: mk21('span', 'v1421TattooTotalLbl'),
+      tTot: mk21('input', 'v1421TattooTotal', { type: 'number', value: '' }),
+      tTotReset: mk21('button', 'v1421TattooTotalReset', { hidden: true }),
+      tTotNote: mk21('span', 'v1421TattooTotalNote'),
+      tGrpLbl: mk21('span', 'v1421TattooGroupLbl'),
+      tGrp: mk21('input', 'v1421TattooGroup', { type: 'number', value: '' }),
+      tGrpReset: mk21('button', 'v1421TattooGroupReset', { hidden: true }),
+      tGrpNote: mk21('span', 'v1421TattooGroupNote'),
+      tErr: mk21('div', 'v1421TattooErr', { hidden: true }),
+      moreDet: mk21('details', 'v1421MoreDetails', { open: false }),
+      more: mk21('summary', 'v1421More'),
+      tlLbl: mk21('span', 'v1421TimelessLbl'),
+      tl: mk21('input', 'v1421Timeless', { type: 'number', value: '' }),
+      tlReset: mk21('button', 'v1421TimelessReset', { hidden: true }),
+      tlNote: mk21('span', 'v1421TimelessNote'),
+      ieLbl: mk21('span', 'v1421ImpossibleLbl'),
+      ie: mk21('input', 'v1421Impossible', { type: 'number', value: '' }),
+      ieReset: mk21('button', 'v1421ImpossibleReset', { hidden: true }),
+      ieNote: mk21('span', 'v1421ImpossibleNote'),
+      rjLbl: mk21('span', 'v1421RadiusJewelLbl'),
+      rj: mk21('input', 'v1421RadiusJewel', { type: 'number', value: '' }),
+      rjReset: mk21('button', 'v1421RadiusJewelReset', { hidden: true }),
+      rjNote: mk21('span', 'v1421RadiusJewelNote'),
+      jErr: mk21('div', 'v1421JewelErr', { hidden: true }),
+      prevBox: mk21('div', 'v1421PreviewBox', { hidden: true }),
+      prevTitle: mk21('strong', 'v1421PreviewTitle'),
+      prevList: mk21('div', 'v1421PreviewList'),
+      compatWarn: mk21('div', 'v1421CompatWarn', { hidden: true }),
+    };
+
+    let limVer21 = 10;
+    let limSrv21 = { enabled: false, values: {} };
+    const posts21 = [];
+    let confirmCalls21 = 0;
+    let confirmAllow21 = true;
+    let viewReset21 = 0;
+    const patchedBaselines21 = [];
+    const ctx21 = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone,
+      document: dom21.document,
+      $: id => dom21.document.getElementById(id),
+      lang: 'ru',
+      studioSignal: { aborted: false },
+      bsView: (_k, r) => { if (r) viewReset21++; return { aborted: false }; },
+      bsConfirm: async () => { confirmCalls21++; return confirmAllow21; },
+      toast: () => {},
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      studioNav: {
+        patchBaseline: (k, p) => patchedBaselines21.push({ k, p }),
+        refresh: () => {},
+        syncUnsavedBar: () => {},
+      },
+      BS14: {
+        getSection: async () => ({
+          ok: true, status: 200,
+          data: {
+            ok: true, version: limVer21, config: limSrv21,
+            meta: {
+              global: true, limitOverridesCount: 0,
+              rows: [
+                { key: 'gold_auto_loot_radius', base: 20, effective: 20, min: 0, max: 100, writable: true, individualLimitMayApply: false },
+                { key: 'tattoo_total_limit', base: 50, effective: 50, min: 0, max: 1000, writable: true, individualLimitMayApply: false },
+                { key: 'tattoo_group_limit', base: 1, effective: 1, min: 0, max: 1000, writable: true, individualLimitMayApply: true },
+                { key: 'timeless_jewel_limit', base: 1, effective: 1, min: 0, max: 1000, writable: true, individualLimitMayApply: false },
+                { key: 'impossible_escape_limit', base: 1, effective: 1, min: 0, max: 1000, writable: true, individualLimitMayApply: false },
+                { key: 'radius_jewel_default_limit', base: 0, effective: 0, min: 0, max: 1000, writable: true, individualLimitMayApply: true },
+              ],
+            },
+          },
+        }),
+        saveSection: async (slug, cfg, opts) => {
+          posts21.push({ slug, cfg, skipRevision: !!opts?.skipRevision });
+          limVer21++;
+          limSrv21 = cfg;
+          return { ok: true, status: 200, data: { ok: true, version: limVer21, config: limSrv21 } };
+        },
+      },
+    });
+    ctx21.window = ctx21;
+    vm.runInContext(limJs, ctx21, { filename: 'v14-limits.js' });
+    ctx21.wireV14LimitsEvents();
+    await ctx21.loadV14Limits();
+
+    check(els21.title.textContent === 'Лимиты персонажа и золото'
+      && els21.main.textContent === 'Подбор золота'
+      && els21.second.textContent === 'Татуировки'
+      && els21.more.textContent === 'Самоцветы'
+      && els21.tGrpNote.textContent.includes('Может действовать отдельный предел')
+      && els21.rjNote.textContent.includes('Может действовать отдельный предел')
+      && patchedBaselines21.some(x => x.k === 'qol' && x.p && 'limits' in x.p),
+      'V14-21 renders exact RU labels, individual-limit notices, and patches qol baseline without overwriting siblings');
+
+    // Edit gold=0 & tattooTotal=0 with enabled=true -> zero text displayed, warning visible, bsConfirm required on save
+    els21.on.checked = true; els21.on.onchange();
+    els21.goldVal.value = '0'; els21.goldVal.oninput();
+    els21.tTot.value = '0'; els21.tTot.oninput();
+    check(ctx21.isV14LimitsDirty()
+      && els21.goldNote.textContent.includes('автоподбор выключен')
+      && els21.tTotNote.textContent.includes('эта проверка отключена')
+      && els21.compatWarn.hidden === false,
+      'V14-21 explains zero values in prose and shows compatibility warning when disabling/lowering limits');
+
+    confirmAllow21 = false;
+    const cancelled21 = await ctx21.saveV14Limits({ skipRevision: true });
+    confirmAllow21 = true;
+    const saved21 = await ctx21.saveV14Limits({ skipRevision: true });
+    check(cancelled21 === false && saved21 === true && confirmCalls21 === 2
+      && posts21.length === 1 && posts21[0].skipRevision === true
+      && posts21[0].cfg.values.gold_auto_loot_radius === 0
+      && posts21[0].cfg.values.tattoo_total_limit === 0,
+      'V14-21 confirms lowered/disabled limits via bsConfirm and forwards skipRevision on batch save');
+
+    // Switch RU -> EN while editing -> preserves unsaved draft, 0 Cyrillic in EN, 0 bsView(..., true)
+    els21.goldVal.value = '45'; els21.goldVal.oninput();
+    ctx21.lang = 'en';
+    ctx21.applyLangV14Limits();
+    const walkTxt21 = n => (n.textContent || '') + ' ' + (n.children || []).map(walkTxt21).join(' ');
+    const enTxt21 = walkTxt21(host21);
+    check(!/[а-яё]/i.test(enTxt21)
+      && ctx21.readV14LimitsDraft().goldRadius === '45'
+      && els21.title.textContent === 'Character limits and gold'
+      && els21.tGrpNote.textContent.includes('Individual limit may apply')
+      && viewReset21 === 0,
+      'V14-21 RU->EN preserves unsaved draft, emits 0 Cyrillic, and never calls bsView(..., true)');
+
+    // Check qol-convenience.js wires limits into unified QoL save/discard
+    check(qolJs.includes('readV14LimitsDraft') && qolJs.includes('isV14LimitsDirty')
+      && qolJs.includes('saveV14Limits') && qolJs.includes('discardV14Limits'),
+      'qol-convenience.js integrates V14-21 into unified QoL batch save and discard');
+
+    // V14-24 static & VM checks
+    const v24FnSlice = drJs.slice(drJs.indexOf('function mountV1424ChatSummaryBlock'), drJs.indexOf('function readDeathRecapFormConfig'));
+    check(v24FnSlice.length > 0 && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(v24FnSlice)
+      && !drJs.includes('clearDirty(')
+      && !read('js/death-recap-portal.js').includes('drChatEnabled')
+      && !read('js/death-recap-portal.js').includes('v1424')
+      && dictionaries.DEATH_RECAP_I18N.ru.v1424Title === 'Личный разбор смерти'
+      && dictionaries.DEATH_RECAP_I18N.en.v1424Title === 'Private death summary'
+      && dictionaries.DEATH_RECAP_I18N.ru.v1424Main === 'Сообщить в чат'
+      && dictionaries.DEATH_RECAP_I18N.en.v1424Main === 'Send to chat'
+      && dictionaries.DEATH_RECAP_I18N.ru.v1424Second === 'Язык сообщения'
+      && dictionaries.DEATH_RECAP_I18N.en.v1424Second === 'Message language'
+      && dictionaries.DEATH_RECAP_I18N.ru.v1424More === 'Пример'
+      && dictionaries.DEATH_RECAP_I18N.en.v1424More === 'Example',
+      'V14-24 pure-DOM chat summary block matches RU/EN contract and never leaks onto guest portal 7076');
+
+    const dom24 = createMiniDom();
+    const host24 = dom24.document.createElement('div');
+    host24.id = 'v1424Host';
+    dom24.document.body.append(host24);
+    const ctx24 = vm.createContext({
+      console, setTimeout, clearTimeout,
+      document: dom24.document,
+      $: id => dom24.document.getElementById(id),
+      lang: 'ru',
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      esc: s => String(s ?? ''),
+    });
+    vm.runInContext(drJs, ctx24, { filename: 'death-recap.js' });
+    ctx24.mountV1424ChatSummaryBlock(host24, { chatEnabled: true, chatLanguage: 'ru' }, dictionaries.DEATH_RECAP_I18N.ru);
+    const prevRu24 = dom24.document.getElementById('v1424Preview')?.textContent || '';
+    const det24Open = dom24.document.getElementById('v1424MoreDetails')?.open;
+    ctx24.lang = 'en';
+    ctx24.mountV1424ChatSummaryBlock(host24, { chatEnabled: true, chatLanguage: 'en' }, dictionaries.DEATH_RECAP_I18N.en);
+    const enTxt24 = (function walk(n) { return (n.textContent || '') + ' ' + (n.children || []).map(walk).join(' '); })(host24);
+    check(prevRu24.includes('Последний удар — ') && !det24Open
+      && dom24.document.getElementById('v1424Title')?.textContent === 'Private death summary'
+      && dom24.document.getElementById('v1424Preview')?.textContent.includes('Last hit — ')
+      && !/[а-яё]/i.test(enTxt24),
+      'V14-24 VM renders closed example details, RU/EN private chat preview, and 0 Cyrillic in EN');
+
+    // V14-25 static & VM checks
+    const v25FnSlice = chJs.slice(chJs.indexOf('function mountV1425BuildExportCard'), chJs.indexOf('function bindLadderSubtabEvents'));
+    check(v25FnSlice.length > 0 && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(v25FnSlice)
+      && dictionaries.CH_T.ru.v1425Title === 'Экспорт сборки'
+      && dictionaries.CH_T.en.v1425Title === 'Build export'
+      && dictionaries.CH_T.ru.v1425Main === 'Выбор разбойника'
+      && dictionaries.CH_T.en.v1425Main === 'Bandit choice'
+      && dictionaries.CH_T.ru.v1425Second === 'Дополнительные уровни'
+      && dictionaries.CH_T.en.v1425Second === 'Paragon levels'
+      && dictionaries.CH_T.ru.v1425More === 'Копировать код'
+      && dictionaries.CH_T.en.v1425More === 'Copy code'
+      && portal.includes('/api/portal/ladder/pob')
+      && portal.includes('ldPobExportNote'),
+      'V14-25 pure-DOM build export card and guest portal 7076 notes match RU/EN contract');
+
+    const dom25 = createMiniDom();
+    const host25 = dom25.document.createElement('div');
+    host25.id = 'v1425Host';
+    dom25.document.body.append(host25);
+    const ctx25 = vm.createContext({
+      console, setTimeout, clearTimeout,
+      document: dom25.document,
+      $: id => dom25.document.getElementById(id),
+      lang: 'ru',
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      esc: s => String(s ?? ''),
+    });
+    vm.runInContext(chJs, ctx25, { filename: 'tab-challenges.js' });
+    const mockLd25 = { topPreview: [{ name: 'Hero', className: 'Witch', ascendancyName: 'Elementalist', level: 100, paragonLevel: 3 }], snapshotGroups: [] };
+    ctx25.mountV1425BuildExportCard(host25, mockLd25, dictionaries.CH_T.ru);
+    const det25Open = dom25.document.getElementById('v1425MoreDetails')?.open;
+    const ruTitle25 = dom25.document.getElementById('v1425Title')?.textContent;
+    ctx25.lang = 'en';
+    ctx25.mountV1425BuildExportCard(host25, mockLd25, dictionaries.CH_T.en);
+    const enTxt25 = (function walk(n) { return (n.textContent || '') + ' ' + (n.children || []).map(walk).join(' '); })(host25);
+    check(ruTitle25 === 'Экспорт сборки' && !det25Open
+      && dom25.document.getElementById('v1425Title')?.textContent === 'Build export'
+      && !/[а-яё]/i.test(enTxt25),
+      'V14-25 VM renders build export card with closed Copy code details and 0 Cyrillic in EN');
+
+    // Verify bsCharacterModalHtml handles both bandit-present and legacy null-bandit snapshots in RU & EN
+    const csCtx = vm.createContext({ console });
+    vm.runInContext(csJs, csCtx, { filename: 'character-stats.js' });
+    const mkModalBuild = bandit => ({
+      build: {
+        name: 'SmokeExile', account: 'Acc', league: 'Standard', className: 'Marauder', ascendancyName: 'Juggernaut',
+        level: 100, paragonLevel: 3, isOnline: false, mainSkill: 'Spark', telemetry: {}, equipment: [], skillGroups: [],
+        passives: { allocatedCount: 10, atlasPoints: 100, atlasAllocatedCount: 50, pantheonMajor: 'Brine King', pantheonMinor: 'Shakari' },
+        bandit,
+      },
+      availableSnapshots: [],
+    });
+    const modalAliraEn = csCtx.bsCharacterModalHtml({
+      charName: 'SmokeExile', loading: false, inspectData: mkModalBuild('Alira'), snapId: 'live',
+      language: 'en', escape: s => String(s ?? ''), icoFn: () => '', icoKindFn: () => 'item', statsHtml: '', labels: {},
+    });
+    const modalOldRu = csCtx.bsCharacterModalHtml({
+      charName: 'SmokeExile', loading: false, inspectData: mkModalBuild(null), snapId: 'live',
+      language: 'ru', escape: s => String(s ?? ''), icoFn: () => '', icoKindFn: () => 'item', statsHtml: '', labels: {},
+    });
+    check(modalAliraEn.includes('Alira') && modalAliraEn.includes('+3') && !/[а-яё]/i.test(modalAliraEn)
+      && modalOldRu.includes('Нет данных в снимке') && modalOldRu.includes('+3'),
+      'V14-25 bsCharacterModalHtml renders Bandit choice, Paragon +N note, and legacy null-bandit snapshots cleanly (0 Cyrillic in EN)');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -3925,7 +4283,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14-01/02/03/04/05/12/13/15/17/18/19/26/27 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14-01/02/03/04/05/12/13/15/17/18/19/21/24/25/26/27 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

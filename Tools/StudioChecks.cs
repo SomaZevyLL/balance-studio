@@ -2230,6 +2230,7 @@ internal static class StudioChecks
             V14BackupAndScheduleChecks(args[0]).GetAwaiter().GetResult();
             V14WavesSanctumTempestChecks(args[0]).GetAwaiter().GetResult();
             V14EncountersChecks(args[0]).GetAwaiter().GetResult();
+            V14LimitsDeathRecapPobChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -11488,6 +11489,19 @@ internal static class StudioChecks
         qolProgression.Register(qolV14, subscribePlayerEvents: false);
         using var qolFormulas = new FormulaLabEngine(qolV14.OwnerId, Console.WriteLine);
         qolFormulas.Register(qolV14);
+        using var qolLeagues = new LeagueMechanicsEngine(qolState, qolSettings, Console.WriteLine);
+        using var qolModules = new ModulesEngine(Console.WriteLine, rootDir: root, subscribeDefaultHost: false, writableOverride: _ => false);
+        qolModules.Register(qolV14);
+        using var qolWaves = new WavesEngine(qolSettings, Console.WriteLine);
+        qolWaves.Register(qolV14);
+        using var qolSanctum = new SanctumEngine(qolFormulas, Console.WriteLine);
+        qolSanctum.Register(qolV14);
+        using var qolEncounters = new EncountersEngine(qolFormulas, Console.WriteLine);
+        qolEncounters.Register(qolV14);
+        using var qolTempest = new TempestEngine(qolState, Console.WriteLine);
+        qolTempest.Register(qolV14, qolLeagues);
+        using var qolLimits = new LimitsEngine(qolSettings, Console.WriteLine);
+        qolLimits.Register(qolV14);
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
         {
             "port" => qPort,
@@ -11498,6 +11512,7 @@ internal static class StudioChecks
             "dropFeed" => qolDropFeed,
             "deathRecap" => qolDeathRecap,
             "moderation" => qolModeration,
+            "leaguesEngine" => qolLeagues,
             "monsterDifficultyEngine" => monsterDiffQ,
             "campaignEngine" => campaignQ,
             "telemetryService" => telemetryQ,
@@ -23918,6 +23933,693 @@ internal static class StudioChecks
         {
             if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
             else if (File.Exists(v14Path)) File.Delete(v14Path);
+        }
+    }
+
+    static async Task V14LimitsDeathRecapPobChecks(string repoRoot)
+    {
+        static bool HasCyrillic(string? s) => !string.IsNullOrEmpty(s) && s.Any(ch => ch is >= '\u0400' and <= '\u052F');
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+        static int PickFreePort()
+        {
+            using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            probe.Start();
+            return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        }
+        static string UnpackPobXml(string code)
+        {
+            string b64 = code.Replace('-', '+').Replace('_', '/');
+            int pad = b64.Length % 4;
+            if (pad > 0) b64 += new string('=', 4 - pad);
+            byte[] compressed = Convert.FromBase64String(b64);
+            using var ms = new MemoryStream(compressed);
+            using var zlib = new System.IO.Compression.ZLibStream(ms, System.IO.Compression.CompressionMode.Decompress);
+            using var outMs = new MemoryStream();
+            zlib.CopyTo(outMs);
+            return System.Text.Encoding.UTF8.GetString(outMs.ToArray());
+        }
+
+        string modDir = Path.Combine(repoRoot, "Mods/Binaries/balance-studio");
+        string webRoot = Path.Combine(modDir, "Web");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        string drCfgPath = BalanceStudioState.DeathRecapConfigFilePath;
+        string? origDrCfgText = File.Exists(drCfgPath) ? File.ReadAllText(drCfgPath) : null;
+        string ladderCfgPath = BalanceStudioState.LadderFilePath;
+        string? origLadderCfgText = File.Exists(ladderCfgPath) ? File.ReadAllText(ladderCfgPath) : null;
+        var origSysValues = new Dictionary<string, double>(SystemSettings.Default.Values, StringComparer.OrdinalIgnoreCase);
+
+        try
+        {
+            // =========================================================================
+            // PART 1: V14-21 Character Limits & Gold Auto-Pickup
+            // =========================================================================
+            Check(LimitsConfig.Rows.Count == 6
+                && LimitsConfig.ByKey.ContainsKey("gold_auto_loot_radius")
+                && LimitsConfig.ByKey.ContainsKey("tattoo_total_limit")
+                && LimitsConfig.ByKey.ContainsKey("tattoo_group_limit")
+                && LimitsConfig.ByKey.ContainsKey("timeless_jewel_limit")
+                && LimitsConfig.ByKey.ContainsKey("impossible_escape_limit")
+                && LimitsConfig.ByKey.ContainsKey("radius_jewel_default_limit"),
+                "V14-21 declares strictly the 6 required SystemSettings keys");
+
+            // Tolerant disk parsing: null / {} / legacy / out-of-range
+            var limTolNull = LimitsConfig.Validate(ParseEl("null"), strict: false);
+            var limTolEmpty = LimitsConfig.Validate(ParseEl("{}"), strict: false);
+            var limTolLegacy = LimitsConfig.Validate(ParseEl("""{"enabled":true,"legacyKey":1,"values":{"unknown_key":5,"gold_auto_loot_radius":500,"tattoo_total_limit":2000}}"""), strict: false);
+            Check(limTolNull.Ok && !limTolNull.IsActive
+                && limTolEmpty.Ok && !limTolEmpty.IsActive
+                && limTolLegacy.Ok && limTolLegacy.IsActive
+                && limTolLegacy.NormalizedConfig.GetProperty("values").GetProperty("gold_auto_loot_radius").GetDouble() == 100.0
+                && limTolLegacy.NormalizedConfig.GetProperty("values").GetProperty("tattoo_total_limit").GetInt32() == 1000,
+                "V14-21 tolerant disk parser handles null/empty/legacy/out-of-range safely");
+
+            // Strict validation: gold 0/20/100 accepted, 101 rejected; tattoos 0/50/1000 accepted, 1001 rejected; unknown & non-number rejected
+            var g0 = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"gold_auto_loot_radius":0}}"""), strict: true);
+            var g20 = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"gold_auto_loot_radius":20}}"""), strict: true);
+            var g100 = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"gold_auto_loot_radius":100}}"""), strict: true);
+            var g101 = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"gold_auto_loot_radius":101}}"""), strict: true);
+            var t0 = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"tattoo_total_limit":0}}"""), strict: true);
+            var t50 = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"tattoo_total_limit":50}}"""), strict: true);
+            var t1000 = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"tattoo_total_limit":1000}}"""), strict: true);
+            var t1001 = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"tattoo_total_limit":1001}}"""), strict: true);
+            var tDec = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"tattoo_group_limit":1.5}}"""), strict: true);
+            var badKey = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"valdo_map_mods_max":5}}"""), strict: true);
+            var badRoot = LimitsConfig.Validate(ParseEl("""{"enabled":true,"extra":1,"values":{}}"""), strict: true);
+            var badType = LimitsConfig.Validate(ParseEl("""{"enabled":true,"values":{"gold_auto_loot_radius":"50"}}"""), strict: true);
+            Check(g0.Ok && g0.IsActive && g20.Ok && !g20.IsActive && g100.Ok && g100.IsActive
+                && !g101.Ok && g101.ErrorStatus == 422
+                && t0.Ok && t0.IsActive && t50.Ok && !t50.IsActive && t1000.Ok && t1000.IsActive
+                && !t1001.Ok && t1001.ErrorStatus == 422
+                && !tDec.Ok && tDec.ErrorStatus == 422
+                && !badKey.Ok && badKey.ErrorStatus == 422
+                && !badRoot.Ok && badRoot.ErrorStatus == 400
+                && !badType.Ok && badType.ErrorStatus == 400,
+                "V14-21 strict validation enforces radius 0/20/100 (reject 101), tattoos 0/50/1000 (reject 1001/1.5), and key/type guards");
+
+            // Runtime LimitsEngine + SystemSettingsCoordinator + LimitSettings priority & preservation on off/Dispose
+            var seededSys = new Dictionary<string, double>(origSysValues, StringComparer.OrdinalIgnoreCase)
+            {
+                ["gold_auto_loot_radius"] = 20,
+                ["tattoo_total_limit"] = 50,
+                ["tattoo_group_limit"] = 1,
+                ["timeless_jewel_limit"] = 1,
+                ["impossible_escape_limit"] = 1,
+                ["radius_jewel_default_limit"] = 0,
+            };
+            SystemSettings.Default.Replace(seededSys);
+
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            var limState = new BalanceStudioState(_ => { });
+            var limReg = new V14Registry();
+            var testLimitSettings = new LimitSettings();
+            testLimitSettings.Replace(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["tattoo:Loyalty"] = 2,
+                ["timeless_jewel"] = 3,
+                ["radius:Warrior's Tale"] = 1,
+            });
+
+            using (var limCoord = new SystemSettingsCoordinator(_ => { }))
+            using (var limV14 = new V14Engine(limState, "test-v1421", _ => { }, limReg))
+            using (var limEngine = new LimitsEngine(limCoord, _ => { }, () => testLimitSettings))
+            {
+                limEngine.Register(limV14);
+                limV14.Start();
+                Check(!limEngine.HasActiveOverrides
+                    && Math.Abs(SystemSettings.Default.GoldAutoLootRadius - 20.0) < 1e-6
+                    && SystemSettings.Default.TattooTotalLimit == 50,
+                    "V14-21 starts completely neutral on defaults");
+
+                // Zero-alloc disabled hot path over 10,000 synchronous calls
+                for (int i = 0; i < 64; i++) _ = limEngine.HasActiveOverrides;
+                long allocLim0 = GC.GetAllocatedBytesForCurrentThread();
+                bool anyLim = false;
+                for (int i = 0; i < 10_000; i++) anyLim |= limEngine.HasActiveOverrides;
+                long allocLim1 = GC.GetAllocatedBytesForCurrentThread();
+                Check(!anyLim && allocLim1 == allocLim0,
+                    $"V14-21 disabled hot path allocates 0 bytes over 10,000 calls (delta={allocLim1 - allocLim0})");
+
+                // Activate layer v14-limits alongside another coordinator layer (campaign) without interference
+                limCoord.SetLayer("campaign", overrides: new Dictionary<string, double> { ["drop_penalty_level_offset"] = 4 });
+                var desc = limReg.Find("limits")!;
+                var onRes = limV14.ApplySectionUpdate(desc, limState.Version, ParseEl("""
+                {
+                  "enabled": true,
+                  "values": {
+                    "gold_auto_loot_radius": 65,
+                    "tattoo_total_limit": 0,
+                    "tattoo_group_limit": 5,
+                    "timeless_jewel_limit": 4,
+                    "impossible_escape_limit": 2,
+                    "radius_jewel_default_limit": 3
+                  }
+                }
+                """));
+                Check(onRes.Ok && limEngine.HasActiveOverrides
+                    && Math.Abs(SystemSettings.Default.GoldAutoLootRadius - 65.0) < 1e-6
+                    && SystemSettings.Default.TattooTotalLimit == 0
+                    && SystemSettings.Default.TattooGroupLimit == 5
+                    && SystemSettings.Default.TimelessJewelLimit == 4
+                    && SystemSettings.Default.ImpossibleEscapeLimit == 2
+                    && SystemSettings.Default.RadiusJewelDefaultLimit == 3
+                    && SystemSettings.Default.DropPenaltyLevelOffset == 4,
+                    "V14-21 applies all 6 SystemSettings via v14-limits without disturbing campaign layer");
+
+                // Group & individual LimitSettings overrides take priority over SystemSettings defaults!
+                Check(testLimitSettings.Get("tattoo:Loyalty", SystemSettings.Default.TattooGroupLimit) == 2
+                    && testLimitSettings.Get("tattoo:Keystone", SystemSettings.Default.TattooGroupLimit) == 5
+                    && testLimitSettings.Get("timeless_jewel", SystemSettings.Default.TimelessJewelLimit) == 3
+                    && testLimitSettings.Get("radius:Warrior's Tale", SystemSettings.Default.RadiusJewelDefaultLimit) == 1,
+                    "V14-21 respects priority group override (tattoo:Loyalty=2) and individual LimitSettings overrides");
+
+                // Meta exposes live effective override & individualLimitMayApply
+                var metaJson = ParseEl(JsonSerializer.Serialize(limEngine.BuildMeta(limState.Current),
+                    new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+                var metaRows = metaJson.GetProperty("rows").EnumerateArray().ToList();
+                var tlRow = metaRows.First(r => r.GetProperty("key").GetString() == "timeless_jewel_limit");
+                var tgRow = metaRows.First(r => r.GetProperty("key").GetString() == "tattoo_group_limit");
+                var rjRow = metaRows.First(r => r.GetProperty("key").GetString() == "radius_jewel_default_limit");
+                Check(metaJson.GetProperty("global").GetBoolean() && metaRows.Count == 6
+                    && tlRow.GetProperty("effective").GetDouble() == 3.0 && tlRow.GetProperty("hasOverride").GetBoolean()
+                    && tgRow.GetProperty("overrideCount").GetInt32() == 1 && tgRow.GetProperty("individualLimitMayApply").GetBoolean()
+                    && rjRow.GetProperty("individualLimitMayApply").GetBoolean(),
+                    "V14-21 meta reflects global=true, 6 rows, priority LimitSettings overrides, and individualLimitMayApply");
+
+                // Turn off -> restores SystemSettings while keeping campaign layer & all LimitSettings intact!
+                var offRes = limV14.ApplySectionUpdate(desc, limState.Version, ParseEl("""{"enabled":false,"values":{}}"""));
+                Check(offRes.Ok && !limEngine.HasActiveOverrides
+                    && Math.Abs(SystemSettings.Default.GoldAutoLootRadius - 20.0) < 1e-6
+                    && SystemSettings.Default.TattooTotalLimit == 50
+                    && SystemSettings.Default.TattooGroupLimit == 1
+                    && SystemSettings.Default.TimelessJewelLimit == 1
+                    && SystemSettings.Default.ImpossibleEscapeLimit == 1
+                    && SystemSettings.Default.RadiusJewelDefaultLimit == 0
+                    && SystemSettings.Default.DropPenaltyLevelOffset == 4
+                    && testLimitSettings.Get("tattoo:Loyalty", 1) == 2
+                    && testLimitSettings.Get("timeless_jewel", 1) == 3
+                    && testLimitSettings.Get("radius:Warrior's Tale", 0) == 1,
+                    "V14-21 off restores SystemSettings cleanly while preserving campaign layer and individual LimitSettings");
+
+                // Re-enable and double Dispose -> idempotent cleanup
+                limV14.ApplySectionUpdate(desc, limState.Version, ParseEl("""{"enabled":true,"values":{"gold_auto_loot_radius":0}}"""));
+                Check(Math.Abs(SystemSettings.Default.GoldAutoLootRadius - 0.0) < 1e-6, "V14-21 gold_auto_loot_radius=0 applies cleanly");
+                limEngine.Dispose();
+                limEngine.Dispose();
+                Check(limEngine.IsDisposed
+                    && Math.Abs(SystemSettings.Default.GoldAutoLootRadius - 20.0) < 1e-6
+                    && testLimitSettings.Get("timeless_jewel", 1) == 3,
+                    "V14-21 double Dispose is idempotent, clears v14-limits, and preserves LimitSettings");
+            }
+
+            // Shared registry integration: Presets (campaign & all), Revisions, PatchNotes, Compatibility, Public Rules
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            var shState = new BalanceStudioState(_ => { });
+            var shAccess = new AccessControl(_ => { });
+            using var shCoord = new SystemSettingsCoordinator(_ => { });
+            using var shV14 = new V14Engine(shState, "test-v1421-shared", _ => { }, V14Registry.Shared);
+            using var shLim = new LimitsEngine(shCoord, _ => { });
+            shLim.Register(shV14);
+            shV14.Start();
+
+            var cleanBaseSnap = new BalanceSnapshot(
+                new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+                new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+                new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+                new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+                new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+                new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
+            var shDesc = V14Registry.Shared.Find("limits")!;
+            var shNeutralSnap = cleanBaseSnap with { V14 = shState.Current.V14 };
+            Check(RevisionHistoryService.CountActiveEdits(shNeutralSnap) == 0
+                && !StudioSubsystemState.FromSnapshot(shNeutralSnap).IsActive("v14Limits")
+                && shV14.GetPublicRules(true).IsEmpty,
+                "V14-21 shared registry starts neutral (0 edits, 0 compat flags, 0 public rules)");
+
+            var actShared = shV14.ApplySectionUpdate(shDesc, shState.Version, ParseEl("""{"enabled":true,"values":{"gold_auto_loot_radius":45,"tattoo_total_limit":0,"timeless_jewel_limit":2}}"""));
+            var shActiveSnap = cleanBaseSnap with { V14 = shState.Current.V14 };
+            Check(actShared.Ok
+                && RevisionHistoryService.CountActiveEdits(shActiveSnap) == 1
+                && StudioSubsystemState.FromSnapshot(shActiveSnap).IsActive("v14Limits")
+                && V14Registry.Shared.ProjectForPresetScope("campaign", shState.Current.EffectiveV14)?.Sections.ContainsKey("limits") == true
+                && V14Registry.Shared.ProjectForPresetScope("all", shState.Current.EffectiveV14)?.Sections.ContainsKey("limits") == true
+                && V14Registry.Shared.ProjectForPresetScope("leagues", shState.Current.EffectiveV14) is null,
+                "V14-21 integrates with Revisions, Compatibility (v14Limits), and PresetManager scopes (campaign & all only)");
+
+            var pnLimRu = new PatchNotes(true, "Test", 1, webRoot);
+            var pnLimEn = new PatchNotes(false, "Test", 1, webRoot);
+            pnLimRu.Build(shActiveSnap, new AccessConfig());
+            var admLim = pnLimRu.BuildAdminChanges(shActiveSnap, new AccessConfig());
+            pnLimEn.Build(shActiveSnap, new AccessConfig());
+            string admLimJson = JsonSerializer.Serialize(admLim);
+            var pubLimRules = shV14.GetPublicRules(true);
+            Check(pnLimRu.Text.Contains("Лимиты персонажа и золото", StringComparison.Ordinal)
+                && pnLimEn.Text.Contains("Character limits and gold", StringComparison.Ordinal)
+                && !HasCyrillic(pnLimEn.Text)
+                && admLimJson.Contains("\"TargetKey\":\"v1421\"", StringComparison.Ordinal)
+                && pubLimRules.Length == 1
+                && !HasCyrillic(pubLimRules[0].TitleEn) && !HasCyrillic(pubLimRules[0].ValueEn),
+                "V14-21 PatchNotes and public rules emit localized RU/EN entries (0 Cyrillic in EN, targetKey=v1421)");
+
+            // Reset V14-21 neutral before live HTTP tests
+            shV14.ApplySectionUpdate(shDesc, shState.Version, LimitsConfig.DefaultJsonElement);
+
+            // =========================================================================
+            // PART 2: V14-24 Personal Death Recap to Chat
+            // =========================================================================
+            var drJsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var drDef = new DeathRecapConfig();
+            var drOld = DeathRecapConfig.Normalize(JsonSerializer.Deserialize<DeathRecapConfig>("""{"enabled":false,"windowSeconds":8}""", drJsonOpts));
+            var drBadLang = DeathRecapConfig.Normalize(new DeathRecapConfig { ChatEnabled = true, ChatLanguage = "de" });
+            var drEnLang = DeathRecapConfig.Normalize(new DeathRecapConfig { ChatEnabled = true, ChatLanguage = "EN" });
+            Check(!drDef.ChatEnabled && drDef.ChatLanguage == "ru" && drDef.IsDefault && !drDef.ChatSummaryActive
+                && !drOld.ChatEnabled && drOld.ChatLanguage == "ru" && drOld.IsDefault
+                && drBadLang.ChatLanguage == "ru" && !DeathRecapConfig.IsValidChatLanguage("de")
+                && drEnLang.ChatLanguage == "en" && DeathRecapConfig.IsValidChatLanguage("en")
+                && !new DeathRecapConfig { Enabled = false, ChatEnabled = true }.ChatSummaryActive
+                && new DeathRecapConfig { Enabled = true, ChatEnabled = true }.ChatSummaryActive,
+                "V14-24 DeathRecapConfig defaults, legacy compat, and chatLanguage normalization/validation pass");
+
+            // PatchNotes chat line strictly requires BOTH Enabled && ChatEnabled
+            var drBaseSnap = new BalanceSnapshot(
+                new Dictionary<string, GemOverride>(), new AwakenedDropConfig(),
+                new Dictionary<string, UniqueOverride>(), new IdolBalanceConfig(),
+                new LootBalanceConfig(), new ExcitingBalanceConfig(), new GambaBalanceConfig(),
+                new CosmeticsPetsConfig(), new CraftingPoolsConfig(), new LeagueMechanicsConfig(),
+                new DifficultyCampaignConfig(), new ChallengesConfig(), new LadderConfig(),
+                new SkipCampaignConfig(), new FastCampaignConfig(), new AfflictionConfig());
+            var drOnlyChat = drBaseSnap with { DeathRecap = new DeathRecapConfig { Enabled = false, ChatEnabled = true, ChatLanguage = "en" } };
+            var drOnlyRecap = drBaseSnap with { DeathRecap = new DeathRecapConfig { Enabled = true, ChatEnabled = false, ChatLanguage = "en" } };
+            var drBoth = drBaseSnap with { DeathRecap = new DeathRecapConfig { Enabled = true, ChatEnabled = true, ChatLanguage = "en" } };
+            var pnDrOff = new PatchNotes(true, "Test", 1, webRoot); pnDrOff.Build(drOnlyChat, shAccess.Current);
+            var pnDrHalf = new PatchNotes(true, "Test", 1, webRoot); pnDrHalf.Build(drOnlyRecap, shAccess.Current);
+            var pnDrBothRu = new PatchNotes(true, "Test", 1, webRoot); pnDrBothRu.Build(drBoth, shAccess.Current);
+            var pnDrBothEn = new PatchNotes(false, "Test", 1, webRoot); pnDrBothEn.Build(drBoth, shAccess.Current);
+            Check(RevisionHistoryService.CountActiveEdits(drOnlyChat) == 0
+                && !pnDrOff.Text.Contains("Личный разбор смерти", StringComparison.Ordinal)
+                && !pnDrHalf.Text.Contains("Личный разбор смерти", StringComparison.Ordinal)
+                && pnDrBothRu.Text.Contains("Личный разбор смерти", StringComparison.Ordinal)
+                && pnDrBothEn.Text.Contains("Private death summary", StringComparison.Ordinal)
+                && !HasCyrillic(pnDrBothEn.Text),
+                "V14-24 PatchNotes emits private death summary line strictly when Enabled && ChatEnabled (0 Cyrillic in EN)");
+
+            // Runtime DeathRecapService private chat delivery tests
+            string tempDrHist = Path.Combine(Path.GetTempPath(), $"bs-v1424-hist-{Guid.NewGuid():N}.json");
+            try
+            {
+                if (File.Exists(drCfgPath)) File.Delete(drCfgPath);
+                var drState = new BalanceStudioState(_ => { });
+                var drLayout = new AreaLayout(1, "MapWorldsStrand", 50, 50, 1, 1, (_, _) => true, []);
+                var drLeague = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                    new HashSet<string> { "__bs_v1424_check__" });
+                var drPlayer = new Player(drLayout, 2, 2) { Instance = new(), LeagueModule = drLeague };
+                Program.DriveByServer(drPlayer, "v1424", new ServerDriven(EarnsProgress: true));
+                drPlayer.Character.Account = "PrivateSecretAccount42";
+                drPlayer.Character.Name = "ChatTester";
+                drPlayer.Character.League = "Standard";
+                drPlayer.PlayerLife = 0;
+
+                var sentChats = new List<(Player Recipient, string Text)>();
+                bool throwOnTell = false;
+                using var drSvc = new DeathRecapService(drState, _ => { }, tempDrHist);
+                drSvc.ChatTellOverride = (ctx, msg) =>
+                {
+                    if (throwOnTell) throw new InvalidOperationException("simulated Tell failure");
+                    sentChats.Add((ctx.Player, msg));
+                    return Task.CompletedTask;
+                };
+                drSvc.Register("__bs_v1424_check__");
+
+                // 1) Enabled=false, ChatEnabled=true -> 0 allocs over 10,000 calls, 0 messages, 0 entries
+                drSvc.ApplyConfig(new DeathRecapConfig { Enabled = false, ChatEnabled = true, ChatLanguage = "ru" });
+                var offDeathCtx = new PlayerDiedContext(drPlayer, 0, 1, false, 1000);
+                for (int i = 0; i < 16; i++) _ = drSvc.OnPlayerDeath(offDeathCtx);
+                long allocDr0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 10_000; i++) _ = drSvc.OnPlayerDeath(offDeathCtx);
+                long allocDr1 = GC.GetAllocatedBytesForCurrentThread();
+                Check(allocDr1 == allocDr0 && sentChats.Count == 0 && drSvc.QueryAdmin().Entries.Count == 0,
+                    $"V14-24 off path (Enabled=false, ChatEnabled=true) allocates 0 bytes and sends 0 messages (delta={allocDr1 - allocDr0})");
+
+                // 2) Enabled=true, ChatEnabled=false -> records entry, sends 0 messages
+                drSvc.ApplyConfig(new DeathRecapConfig { Enabled = true, ChatEnabled = false, ChatLanguage = "ru" });
+                await drSvc.OnPlayerDeath(new PlayerDiedContext(drPlayer, 0, 1, false, 500));
+                Check(drSvc.QueryAdmin().Entries.Count == 1 && sentChats.Count == 0,
+                    "V14-24 records death without chat message when ChatEnabled=false");
+                drSvc.Clear();
+
+                // 3) Enabled=true, ChatEnabled=true: zero damage + unknown/self source (RU & EN), <= 160 chars, no account leak
+                drSvc.ApplyConfig(new DeathRecapConfig { Enabled = true, ChatEnabled = true, ChatLanguage = "ru" });
+                await drSvc.OnPlayerDeath(new PlayerDiedContext(drPlayer, 0, 1, false, 1234));
+                drSvc.ApplyConfig(new DeathRecapConfig { Enabled = true, ChatEnabled = true, ChatLanguage = "en" });
+                await drSvc.OnPlayerDeath(new PlayerDiedContext(drPlayer, 0, 2, false, 0));
+                Check(drSvc.QueryAdmin().Entries.Count == 2 && sentChats.Count == 2
+                    && ReferenceEquals(sentChats[0].Recipient, drPlayer)
+                    && ReferenceEquals(sentChats[1].Recipient, drPlayer)
+                    && sentChats[0].Text.Contains("Последний удар — ", StringComparison.Ordinal)
+                    && sentChats[0].Text.Contains("Урон за окно 0", StringComparison.Ordinal)
+                    && sentChats[0].Text.Contains("Потеря опыта 1234", StringComparison.Ordinal)
+                    && sentChats[0].Text.Length <= 160 && !sentChats[0].Text.Contains('\n')
+                    && !sentChats[0].Text.Contains("PrivateSecretAccount42", StringComparison.Ordinal)
+                    && sentChats[1].Text.Contains("Last hit — ", StringComparison.Ordinal)
+                    && sentChats[1].Text.Contains("Window damage 0", StringComparison.Ordinal)
+                    && sentChats[1].Text.Contains("XP lost 0", StringComparison.Ordinal)
+                    && sentChats[1].Text.Length <= 160 && !HasCyrillic(sentChats[1].Text)
+                    && !sentChats[1].Text.Contains("PrivateSecretAccount42", StringComparison.Ordinal),
+                    "V14-24 delivers 2 private messages for 2 deaths (RU/EN, zero damage, <=160 chars, 0 account leaks)");
+
+                // 4) Format helper with unknown/empty source & 250-char multi-line monster name
+                var fakeEntryUnknown = drSvc.QueryAdmin().Entries[0] with
+                {
+                    TotalDamageTaken = 7500,
+                    KillingBlow = new DeathKillerInfo("monster", "", "Rare", 83, "", "Melee", false, false, 500, []),
+                };
+                string unkRu = DeathRecapService.FormatPersonalChatSummary(fakeEntryUnknown, 0, "ru");
+                string unkEn = DeathRecapService.FormatPersonalChatSummary(fakeEntryUnknown, 0, "en");
+                var fakeEntryLong = fakeEntryUnknown with
+                {
+                    KillingBlow = fakeEntryUnknown.KillingBlow with { Name = new string('X', 250) + "\r\nLine2" },
+                };
+                string longLine = DeathRecapService.FormatPersonalChatSummary(fakeEntryLong, 99999, "en");
+                Check(unkRu.Contains("Неизвестно", StringComparison.Ordinal)
+                    && unkEn.Contains("Unknown", StringComparison.Ordinal) && !HasCyrillic(unkEn)
+                    && longLine.Length <= 160 && !longLine.Contains('\n') && !longLine.Contains('\r'),
+                    "V14-24 formats unknown source as Неизвестно/Unknown and clamps long multi-line names to <=160 single line");
+
+                // 5) Tell failure is safely caught and does not corrupt recorded death entry
+                throwOnTell = true;
+                int beforeFailCount = drSvc.QueryAdmin().Entries.Count;
+                await drSvc.OnPlayerDeath(new PlayerDiedContext(drPlayer, 0, 3, false, 777));
+                throwOnTell = false;
+                Check(drSvc.QueryAdmin().Entries.Count == beforeFailCount + 1 && sentChats.Count == 2,
+                    "V14-24 Tell exception is caught safely without breaking death recording");
+
+                // 6) Duplicate deathCount within 500ms is suppressed (spam protection)
+                await drSvc.OnPlayerDeath(new PlayerDiedContext(drPlayer, 0, 10, false, 100));
+                await drSvc.OnPlayerDeath(new PlayerDiedContext(drPlayer, 0, 10, false, 100));
+                Check(sentChats.Count == 3, "V14-24 suppresses duplicate chat fire for identical DeathCount");
+
+                drSvc.Dispose();
+                drSvc.Dispose();
+            }
+            finally
+            {
+                if (File.Exists(tempDrHist)) File.Delete(tempDrHist);
+            }
+
+            // =========================================================================
+            // PART 3: V14-25 Bandit + Paragon in PoB Export
+            // =========================================================================
+            Check(BuildSnapshotService.ResolveBanditFromQuestFlags(["a2q1-QuestRewardTaken"]) == "Kraityn"
+                && BuildSnapshotService.ResolveBanditFromQuestFlags(["a2q2-QuestRewardTaken"]) == "Alira"
+                && BuildSnapshotService.ResolveBanditFromQuestFlags(["a2q3-QuestRewardTaken"]) == "Oak"
+                && BuildSnapshotService.ResolveBanditFromQuestFlags(["a2q7-QuestRewardTaken"]) == "None"
+                && BuildSnapshotService.ResolveBanditFromQuestFlags([]) is null
+                && BuildSnapshotService.ResolveBanditFromQuestFlags(null) is null
+                && BuildSnapshotService.ResolveBanditFromQuestFlags(["a2q1-QuestRewardTaken", "a2q2-QuestRewardTaken"]) is null
+                && BuildSnapshotService.ResolveBanditFromQuestFlags(SkipCampaignService.ResolveBanditQuestFlags("kraityn")) == "Kraityn"
+                && BuildSnapshotService.ResolveBanditFromQuestFlags(SkipCampaignService.ResolveBanditQuestFlags("alira")) == "Alira"
+                && BuildSnapshotService.ResolveBanditFromQuestFlags(SkipCampaignService.ResolveBanditQuestFlags("oak")) == "Oak"
+                && BuildSnapshotService.ResolveBanditFromQuestFlags(SkipCampaignService.ResolveBanditQuestFlags("eramir")) == "None",
+                "V14-25 resolves all 4 bandit flags, rejects missing/conflicting as null, and matches SkipCampaignService");
+
+            // Unpack PoB XML across all 4 variants + missing/null + Paragon 100+3 + XML escaping + 0 account leak
+            BuildSnapshot MakePobBuild(string? bandit, int level = 100, int paragon = 3, string name = "Exile <A&B> \"Test\" '1'", string label = "Day & <1>") =>
+                new(
+                    Name: name,
+                    Account: "PrivateLoginAccount99",
+                    League: "Standard",
+                    ClassName: "Witch",
+                    ClassId: 3,
+                    AscendancyName: "Elementalist",
+                    Level: level,
+                    ParagonLevel: paragon,
+                    Experience: 4_250_334_444UL,
+                    CapturedUtc: "2026-01-01T00:00:00Z",
+                    SnapshotId: "live",
+                    SnapshotLabel: label,
+                    IsOnline: false,
+                    Dead: false,
+                    Hardcore: false,
+                    AreaId: "1_1_1",
+                    LastPlayedUtc: "2026-01-01T00:00:00Z",
+                    LiveMaxLife: 4500,
+                    LiveMaxEnergyShield: 2000,
+                    LiveMaxMana: 800,
+                    MainSkill: "Spark",
+                    Telemetry: new SnapshotTelemetry(100, 5, 1, 0, 1, 10, 16, 50, 7200, 3, 6),
+                    Equipment: [],
+                    SkillGroups: [],
+                    Passives: new SnapshotPassiveTree(10, [1], [], new Dictionary<ushort, ushort>(), "Elementalist", [], [], [], [], 0, 0, new Dictionary<ushort, string>(), "Brine King", "Shakari", 100, 50),
+                    Bandit: bandit);
+
+            foreach (string expectedBandit in new[] { "Kraityn", "Alira", "Oak", "None" })
+            {
+                var (code, byteLen) = PobExportService.GenerateCode(MakePobBuild(expectedBandit));
+                string xml = UnpackPobXml(code);
+                var xdoc = System.Xml.Linq.XDocument.Parse(xml);
+                var bEl = xdoc.Root!.Element("Build")!;
+                string notes = xdoc.Root!.Element("Notes")!.Value;
+                Check(bEl.Attribute("bandit")?.Value == expectedBandit
+                    && bEl.Attribute("level")?.Value == "100"
+                    && byteLen == System.Text.Encoding.UTF8.GetByteCount(xml)
+                    && notes.Contains("Paragon: +3", StringComparison.Ordinal)
+                    && !xml.Contains("PrivateLoginAccount99", StringComparison.Ordinal)
+                    && !notes.Contains("not recorded in snapshot", StringComparison.Ordinal),
+                    $"V14-25 PoB XML encodes bandit={expectedBandit}, level=100 + Paragon +3, exact byteLen, escaping, and 0 account leak");
+            }
+
+            // Missing / conflicting (null) bandit -> attribute "None" + note about missing data + old JSON compat
+            var (nullCode, nullBytes) = PobExportService.GenerateCode(MakePobBuild(null, level: 105, paragon: 3));
+            string nullXml = UnpackPobXml(nullCode);
+            var nullDoc = System.Xml.Linq.XDocument.Parse(nullXml);
+            Check(nullDoc.Root!.Element("Build")!.Attribute("bandit")?.Value == "None"
+                && nullDoc.Root!.Element("Build")!.Attribute("level")?.Value == "100"
+                && nullBytes == System.Text.Encoding.UTF8.GetByteCount(nullXml)
+                && nullDoc.Root!.Element("Notes")!.Value.Contains("not recorded in snapshot", StringComparison.Ordinal)
+                && !nullXml.Contains("PrivateLoginAccount99", StringComparison.Ordinal),
+                "V14-25 null/missing bandit falls back to None with snapshot note, clamps level 105->100, and omits account");
+
+            // Old snapshot JSON without "bandit" deserializes cleanly with Bandit == null
+            string oldSnapJson = JsonSerializer.Serialize(MakePobBuild(null), new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+            });
+            var deserializedOld = JsonSerializer.Deserialize<BuildSnapshot>(oldSnapJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            Check(!oldSnapJson.Contains("\"bandit\"", StringComparison.OrdinalIgnoreCase)
+                && deserializedOld is not null && deserializedOld.Bandit is null,
+                "V14-25 legacy BuildSnapshot JSON without bandit field deserializes cleanly with Bandit=null");
+
+            // Package 4 Paragon effective clamp guarantees remain intact
+            Check(LadderService.ResolveEffectiveParagon(12, new ParagonConfig { Enabled = false, MaxLevel = 120 }) == 0
+                && LadderService.ResolveEffectiveParagon(18, new ParagonConfig { Enabled = true, MaxLevel = 105 }) == 5
+                && LadderService.ResolveEffectiveParagon(3, new ParagonConfig { Enabled = true, MaxLevel = 120 }) == 3,
+                "V14-25 preserves LadderService.ResolveEffectiveParagon (0 when disabled, clamped to MaxLevel-100)");
+
+            // =========================================================================
+            // PART 4: Live HTTP + TCP Dual-Mode Verification (HttpListener & TcpListener)
+            // =========================================================================
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                using var httpCamp = new CampaignProgressionEngine(shState, shCoord, _ => { });
+                using var httpTel = new PlayerTelemetryService(httpCamp, _ => { });
+                using var httpCosm = new CosmeticsDropsEngine(shState, modDir, _ => { });
+                using var httpChal = new ChallengesEngine(shState, httpTel, httpCosm, uniqueCat, _ => { });
+                string httpSnapsDir = Path.Combine(Path.GetTempPath(), $"bs-v1425-snaps-{Guid.NewGuid():N}");
+                var httpSnaps = new BuildSnapshotService(uniqueCat.Formatter, _ => { }, httpSnapsDir);
+                using var httpLadder = new LadderService(shState, httpCamp, httpTel, httpChal, httpSnaps, _ => { });
+                string httpDrHist = Path.Combine(Path.GetTempPath(), $"bs-v1424-http-{Guid.NewGuid():N}.json");
+                using var httpDr = new DeathRecapService(shState, _ => { }, httpDrHist);
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+
+                try
+                {
+                    foreach (bool useTcpFallback in new[] { false, true })
+                    {
+                        string modeTag = useTcpFallback ? "TcpListener" : "HttpListener";
+                        int adminPort = PickFreePort(), guestPort = PickFreePort();
+                        while (guestPort == adminPort) guestPort = PickFreePort();
+
+                        object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                        {
+                            "port" => adminPort,
+                            "modFolder" => modDir,
+                            "state" => shState,
+                            "access" => shAccess,
+                            "uniqueCatalog" => uniqueCat,
+                            "deathRecap" => httpDr,
+                            "ladderService" => httpLadder,
+                            "v14Engine" => shV14,
+                            "log" => (Action<string>)(_ => { }),
+                            _ => null
+                        };
+
+                        using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                        srv.ForceTcpFallback = useTcpFallback;
+                        srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                        Check(srv.IsListening && srv.PortalRunning
+                            && (!useTcpFallback || (srv.UsingTcpFallback && srv.PortalUsingTcpFallback)),
+                            $"V14-21/24/25 HTTP server listening on admin+guest ({modeTag})");
+
+                        using var http = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false })
+                            { Timeout = TimeSpan.FromSeconds(15) };
+                        string adminBase = $"http://127.0.0.1:{adminPort}";
+                        string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                        // V14-21: GET /api/v14/limits, JS, neutral guest rules
+                        using (var rGet = await http.GetAsync(adminBase + "/api/v14/limits"))
+                        using (var rJs = await http.GetAsync(adminBase + "/js/v14-limits.js"))
+                        using (var gEmpty = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                        {
+                            var jGet = ParseEl(await rGet.Content.ReadAsStringAsync());
+                            var jEmpty = ParseEl(await gEmpty.Content.ReadAsStringAsync());
+                            Check((int)rGet.StatusCode == 200 && jGet.GetProperty("ok").GetBoolean()
+                                && jGet.GetProperty("meta").GetProperty("global").GetBoolean()
+                                && jGet.GetProperty("meta").GetProperty("rows").GetArrayLength() == 6
+                                && (int)rJs.StatusCode == 200
+                                && (int)gEmpty.StatusCode == 200 && jEmpty.GetProperty("rows").GetArrayLength() == 0,
+                                $"V14-21 admin GET (6 rows), JS, and neutral guest rules=[] pass ({modeTag})");
+                        }
+
+                        // V14-21: X-BS-Skip-Revision: 1 skips intermediate revision, final POST commits 1 revision
+                        srv.Revisions.RecordBaselineIfEmpty(srv.Revisions.CaptureFilesInMemory(), 0);
+                        var prevRevIds = srv.Revisions.ListSummaries().Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+                        using (var reqSkip = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/limits"))
+                        {
+                            reqSkip.Headers.Add("X-BS-Skip-Revision", "1");
+                            reqSkip.Content = new StringContent(
+                                $"{{\"version\":{shState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"gold_auto_loot_radius\":40}}}}}}",
+                                System.Text.Encoding.UTF8, "application/json");
+                            using var respSkip = await http.SendAsync(reqSkip);
+                            Check((int)respSkip.StatusCode == 200
+                                && srv.Revisions.ListSummaries().Count(r => !prevRevIds.Contains(r.Id)) == 0,
+                                $"V14-21 POST with X-BS-Skip-Revision: 1 skips intermediate revision ({modeTag})");
+                        }
+                        using (var reqCommit = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/limits"))
+                        {
+                            reqCommit.Content = new StringContent(
+                                $"{{\"version\":{shState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"gold_auto_loot_radius\":55,\"tattoo_total_limit\":0}}}}}}",
+                                System.Text.Encoding.UTF8, "application/json");
+                            using var respCommit = await http.SendAsync(reqCommit);
+                            var newRevs = srv.Revisions.ListSummaries().Where(r => !prevRevIds.Contains(r.Id)).ToList();
+                            Check((int)respCommit.StatusCode == 200
+                                && newRevs.Count == 1
+                                && newRevs[0].Section == "campaign"
+                                && newRevs[0].Reason == "v14_limits",
+                                $"V14-21 final POST commits strictly 1 revision ({modeTag})");
+                        }
+
+                        // V14-21: 409 stale version, 422 range (101 / 1001), 400 invalid
+                        using (var r409 = await http.PostAsync(adminBase + "/api/v14/limits",
+                            new StringContent("""{"version":0,"config":{"enabled":true,"values":{"gold_auto_loot_radius":40}}}""", System.Text.Encoding.UTF8, "application/json")))
+                        using (var r422G = await http.PostAsync(adminBase + "/api/v14/limits",
+                            new StringContent($"{{\"version\":{shState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"gold_auto_loot_radius\":101}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                        using (var r422T = await http.PostAsync(adminBase + "/api/v14/limits",
+                            new StringContent($"{{\"version\":{shState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"tattoo_total_limit\":1001}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                        using (var r400 = await http.PostAsync(adminBase + "/api/v14/limits",
+                            new StringContent($"{{\"version\":{shState.Version},\"config\":{{\"enabled\":true,\"extra\":1,\"values\":{{}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                        {
+                            Check((int)r409.StatusCode == 409 && (int)r422G.StatusCode == 422
+                                && (int)r422T.StatusCode == 422 && (int)r400.StatusCode == 400,
+                                $"V14-21 HTTP enforces exact 409/422/400 contracts ({modeTag})");
+                        }
+
+                        // V14-21: Guest :7076 public rules (0 Cyrillic EN, 0 raw keys) & strict 403 on admin routes/JS
+                        using (var gRulesEn = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                        using (var gRulesRu = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=ru"))
+                        using (var gLimGet = await http.GetAsync(guestBase + "/api/v14/limits"))
+                        using (var gLimPost = await http.PostAsync(guestBase + "/api/v14/limits", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                        using (var gLimJs = await http.GetAsync(guestBase + "/js/v14-limits.js"))
+                        {
+                            var jEn = ParseEl(await gRulesEn.Content.ReadAsStringAsync());
+                            var jRu = ParseEl(await gRulesRu.Content.ReadAsStringAsync());
+                            var enRows = jEn.GetProperty("rows").EnumerateArray().ToList();
+                            var ruRows = jRu.GetProperty("rows").EnumerateArray().ToList();
+                            string enTxt = string.Join(" | ", enRows.Select(r => (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                            string ruTxt = string.Join(" | ", ruRows.Select(r => (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                            Check((int)gRulesEn.StatusCode == 200 && (int)gRulesRu.StatusCode == 200
+                                && enRows.Count == 1 && ruRows.Count == 1
+                                && !HasCyrillic(enTxt)
+                                && ruTxt.Contains("Лимиты персонажа и золото", StringComparison.Ordinal)
+                                && !enTxt.Contains("gold_auto_loot_radius", StringComparison.Ordinal)
+                                && !enTxt.Contains("tattoo_total_limit", StringComparison.Ordinal)
+                                && (int)gLimGet.StatusCode == 403
+                                && (int)gLimPost.StatusCode == 403
+                                && (int)gLimJs.StatusCode == 403,
+                                $"V14-21 guest :7076 serves clean public rules (0 Cyrillic EN, 0 raw keys) and strict 403 on admin routes/JS ({modeTag})");
+                        }
+
+                        // V14-24: Admin /api/death-recap/config GET/POST/400/405 + strict 403 on :7076
+                        using (var drOkPost = await http.PostAsync(adminBase + "/api/death-recap/config",
+                            new StringContent("""{"enabled":true,"showOnPortal":true,"maskAccountNames":true,"maskCharacterNames":false,"windowSeconds":8,"maxHistoryEntries":200,"chatEnabled":true,"chatLanguage":"en"}""", System.Text.Encoding.UTF8, "application/json")))
+                        using (var drBadPost = await http.PostAsync(adminBase + "/api/death-recap/config",
+                            new StringContent("""{"enabled":true,"chatEnabled":true,"chatLanguage":"de"}""", System.Text.Encoding.UTF8, "application/json")))
+                        using (var drDel = await http.SendAsync(new HttpRequestMessage(HttpMethod.Delete, adminBase + "/api/death-recap/config")))
+                        using (var gDrGet = await http.GetAsync(guestBase + "/api/death-recap/config"))
+                        using (var gDrPost = await http.PostAsync(guestBase + "/api/death-recap/config", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                        using (var gDeaths = await http.GetAsync(guestBase + "/api/portal/deaths"))
+                        {
+                            var jDrOk = ParseEl(await drOkPost.Content.ReadAsStringAsync());
+                            string gDeathsTxt = await gDeaths.Content.ReadAsStringAsync();
+                            Check((int)drOkPost.StatusCode == 200 && jDrOk.GetProperty("ok").GetBoolean()
+                                && jDrOk.GetProperty("config").GetProperty("chatEnabled").GetBoolean()
+                                && jDrOk.GetProperty("config").GetProperty("chatLanguage").GetString() == "en"
+                                && (int)drBadPost.StatusCode == 400
+                                && (int)drDel.StatusCode == 405
+                                && (int)gDrGet.StatusCode == 403
+                                && (int)gDrPost.StatusCode == 403
+                                && (int)gDeaths.StatusCode == 200 && !gDeathsTxt.Contains("chatEnabled", StringComparison.Ordinal),
+                                $"V14-24 HTTP config (200/400/405) and guest :7076 isolation (403, no config leak) pass ({modeTag})");
+                        }
+
+                        // V14-25: /api/portal/ladder/pob 400 without name, 404 missing, 403 when ladder disabled, strict 403 on guest POST & admin route
+                        shState.SetLadderConfig(new LadderConfig { Enabled = true });
+                        using (var p400 = await http.GetAsync(guestBase + "/api/portal/ladder/pob"))
+                        using (var p404 = await http.GetAsync(guestBase + "/api/portal/ladder/pob?name=NoSuchCharacter999&snapshot=live"))
+                        using (var pPost403 = await http.PostAsync(guestBase + "/api/portal/ladder/pob?name=Test", new StringContent("{}")))
+                        using (var pAdm403 = await http.GetAsync(guestBase + "/api/ladder/pob?name=Test"))
+                        {
+                            Check((int)p400.StatusCode == 400
+                                && (int)p404.StatusCode == 404
+                                && (int)pPost403.StatusCode == 403
+                                && (int)pAdm403.StatusCode == 403,
+                                $"V14-25 guest :7076 PoB enforces 400/404 and strict 403 on POST and admin route ({modeTag}: {(int)p400.StatusCode}/{(int)p404.StatusCode}/{(int)pPost403.StatusCode}/{(int)pAdm403.StatusCode})");
+                        }
+
+                        shState.SetLadderConfig(new LadderConfig { Enabled = false });
+                        using (var pDisabled403 = await http.GetAsync(guestBase + "/api/portal/ladder/pob?name=AnyChar&snapshot=live"))
+                        {
+                            Check((int)pDisabled403.StatusCode == 403,
+                                $"V14-25 /api/portal/ladder/pob returns 403 when IsPlayerPublicationEnabled() is false ({modeTag})");
+                        }
+                        shState.ResetAllLadder();
+
+                        // Reset neutral between HttpListener and TcpListener runs
+                        shV14.ApplySectionUpdate(shDesc, shState.Version, LimitsConfig.DefaultJsonElement);
+                        shState.ResetDeathRecapConfig();
+                    }
+                }
+                finally
+                {
+                    if (File.Exists(httpDrHist)) File.Delete(httpDrHist);
+                    if (Directory.Exists(httpSnapsDir)) Directory.Delete(httpSnapsDir, true);
+                }
+            }
+        }
+        finally
+        {
+            SystemSettings.Default.Replace(origSysValues);
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+            if (origDrCfgText is not null) File.WriteAllText(drCfgPath, origDrCfgText);
+            else if (File.Exists(drCfgPath)) File.Delete(drCfgPath);
+            if (origLadderCfgText is not null) File.WriteAllText(ladderCfgPath, origLadderCfgText);
+            else if (File.Exists(ladderCfgPath)) File.Delete(ladderCfgPath);
         }
     }
 

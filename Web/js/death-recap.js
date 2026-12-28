@@ -90,6 +90,14 @@ const DEATH_RECAP_I18N = {
     detailsToggle: open => open ? 'Свернуть' : 'Разбор',
     saveBtn: 'Сохранить',
     resetBtn: 'Сбросить',
+    v1424Title: 'Личный разбор смерти',
+    v1424Main: 'Сообщить в чат',
+    v1424MainHint: 'Отправляет одну краткую строку лично погибшему игроку (не в общий чат). Активно только при включённом разборе смертей.',
+    v1424Second: 'Язык сообщения',
+    v1424LangRu: 'Русский',
+    v1424LangEn: 'Английский',
+    v1424More: 'Пример',
+    v1424PreviewLine: 'Последний удар — Kitava · Урон за окно 5420 · Потеря опыта 12500',
     rarities: { Normal: 'Обычный', Magic: 'Магический', Rare: 'Редкий', Unique: 'Уникальный' },
   },
   en: {
@@ -166,6 +174,14 @@ const DEATH_RECAP_I18N = {
     detailsToggle: open => open ? 'Collapse' : 'Details',
     saveBtn: 'Save',
     resetBtn: 'Reset',
+    v1424Title: 'Private death summary',
+    v1424Main: 'Send to chat',
+    v1424MainHint: 'Sends one short private line strictly to the dying player (never global chat). Active only when Death Recap is enabled.',
+    v1424Second: 'Message language',
+    v1424LangRu: 'Russian',
+    v1424LangEn: 'English',
+    v1424More: 'Example',
+    v1424PreviewLine: 'Last hit — Kitava · Window damage 5420 · XP lost 12500',
     rarities: { Normal: 'Normal', Magic: 'Magic', Rare: 'Rare', Unique: 'Unique' },
   },
 };
@@ -182,6 +198,8 @@ function defaultDeathRecapConfig() {
     maskCharacterNames: false,
     windowSeconds: 8.0,
     maxHistoryEntries: 200,
+    chatEnabled: false,
+    chatLanguage: 'ru',
   };
 }
 
@@ -531,6 +549,7 @@ function renderDeathRecapAdmin() {
           <input type="number" class="input-sm" id="drMaxHistory" min="50" max="500" step="10" value="${Number(cfg.maxHistoryEntries || 200)}">
         </label>
       </div>
+      <div id="v1424Host"></div>
     </div>
 
     <div class="card dr-log-card">
@@ -551,13 +570,107 @@ function renderDeathRecapAdmin() {
       <div id="drEntriesHost">${renderDeathRecapRows(deathRecapEntries, cfg, t)}</div>
     </div>`;
 
+  mountV1424ChatSummaryBlock($('v1424Host'), cfg, t);
   wireDeathRecapAdminEvents();
+}
+
+function getV1424PreviewText(chatLang) {
+  const key = String(chatLang || 'ru').toLowerCase() === 'en' ? 'en' : 'ru';
+  return DEATH_RECAP_I18N[key].v1424PreviewLine;
+}
+
+function mountV1424ChatSummaryBlock(host, cfg, t) {
+  if (!host) return;
+  const chatLang = String(cfg?.chatLanguage || 'ru').toLowerCase() === 'en' ? 'en' : 'ru';
+  const card = document.createElement('div');
+  card.className = 'v14-card';
+  card.id = 'v1424Card';
+  card.setAttribute('aria-labelledby', 'v1424Title');
+  card.style.marginTop = '12px';
+
+  const title = document.createElement('h2');
+  title.id = 'v1424Title';
+  title.tabIndex = -1;
+  title.style.margin = '0 0 8px';
+  title.style.fontSize = '14px';
+  title.style.color = 'var(--accent)';
+  title.textContent = t.v1424Title;
+  card.append(title);
+
+  const row = document.createElement('div');
+  row.className = 'v14-row';
+
+  const chkLbl = document.createElement('label');
+  chkLbl.className = 'chk-label';
+  chkLbl.style.flexDirection = 'row';
+  chkLbl.style.alignItems = 'center';
+  chkLbl.style.justifyContent = 'flex-start';
+  const chk = document.createElement('input');
+  chk.type = 'checkbox';
+  chk.className = 'bs-toggle';
+  chk.id = 'drChatEnabled';
+  chk.checked = !!cfg?.chatEnabled;
+  const mainSpan = document.createElement('span');
+  mainSpan.id = 'v1424Main';
+  mainSpan.textContent = t.v1424Main;
+  chkLbl.append(chk, mainSpan);
+
+  const langLbl = document.createElement('label');
+  langLbl.setAttribute('for', 'drChatLang');
+  const secSpan = document.createElement('span');
+  secSpan.id = 'v1424Second';
+  secSpan.textContent = t.v1424Second;
+  const sel = document.createElement('select');
+  sel.id = 'drChatLang';
+  sel.className = 'input-sm';
+  const optRu = document.createElement('option');
+  optRu.value = 'ru';
+  optRu.textContent = t.v1424LangRu;
+  optRu.selected = chatLang === 'ru';
+  const optEn = document.createElement('option');
+  optEn.value = 'en';
+  optEn.textContent = t.v1424LangEn;
+  optEn.selected = chatLang === 'en';
+  sel.append(optRu, optEn);
+  sel.value = chatLang;
+  langLbl.append(secSpan, sel);
+
+  row.append(chkLbl, langLbl);
+  card.append(row);
+
+  const hint = document.createElement('div');
+  hint.id = 'v1424MainHint';
+  hint.className = 'field-hint';
+  hint.style.marginTop = '6px';
+  hint.textContent = t.v1424MainHint;
+  card.append(hint);
+
+  const det = document.createElement('details');
+  det.id = 'v1424MoreDetails';
+  det.style.marginTop = '8px';
+  const sum = document.createElement('summary');
+  sum.id = 'v1424More';
+  sum.style.cursor = 'pointer';
+  sum.style.fontWeight = '600';
+  sum.textContent = t.v1424More;
+  const preview = document.createElement('div');
+  preview.id = 'v1424Preview';
+  preview.className = 'studio-explainer';
+  preview.style.marginTop = '6px';
+  preview.style.fontFamily = 'var(--mono, monospace)';
+  preview.textContent = getV1424PreviewText(chatLang);
+  det.append(sum, preview);
+  card.append(det);
+
+  host.replaceChildren(card);
 }
 
 function readDeathRecapFormConfig() {
   const prev = (deathRecapState && deathRecapState.config) || defaultDeathRecapConfig();
   const winRaw = parseFloat($('drWindowSec')?.value);
   const maxRaw = parseInt($('drMaxHistory')?.value, 10);
+  const rawLang = $('drChatLang')?.value;
+  const chatLanguage = rawLang ? (String(rawLang).toLowerCase() === 'en' ? 'en' : 'ru') : (prev.chatLanguage || 'ru');
   return {
     ...prev,
     enabled: !!$('drEnabled')?.checked,
@@ -566,6 +679,8 @@ function readDeathRecapFormConfig() {
     maskCharacterNames: !!$('drMaskChars')?.checked,
     windowSeconds: Number.isFinite(winRaw) ? Math.min(30, Math.max(3, Math.round(winRaw * 10) / 10)) : prev.windowSeconds,
     maxHistoryEntries: Number.isFinite(maxRaw) ? Math.min(500, Math.max(50, maxRaw)) : prev.maxHistoryEntries,
+    chatEnabled: $('drChatEnabled') ? !!$('drChatEnabled').checked : !!prev.chatEnabled,
+    chatLanguage,
   };
 }
 
@@ -579,10 +694,18 @@ function markDeathRecapDirty() {
 }
 
 function wireDeathRecapAdminEvents() {
-  ['drEnabled', 'drShowOnPortal', 'drMaskAccounts', 'drMaskChars', 'drWindowSec', 'drMaxHistory'].forEach(id => {
+  ['drEnabled', 'drShowOnPortal', 'drMaskAccounts', 'drMaskChars', 'drWindowSec', 'drMaxHistory', 'drChatEnabled'].forEach(id => {
     const el = $(id);
     if (el) el.onchange = () => markDeathRecapDirty();
   });
+  const chatLangSel = $('drChatLang');
+  if (chatLangSel) {
+    chatLangSel.onchange = () => {
+      const prevEl = $('v1424Preview');
+      if (prevEl) prevEl.textContent = getV1424PreviewText(chatLangSel.value);
+      markDeathRecapDirty();
+    };
+  }
 
   if ($('btnDrRefresh')) $('btnDrRefresh').onclick = () => { deathRecapLastVersion = 0; loadDeathRecapEntries(false); };
   if ($('btnDrClear')) $('btnDrClear').onclick = () => clearDeathRecapLog();
@@ -618,7 +741,10 @@ async function saveDeathRecapConfig() {
   }
   deathRecapState = r.data;
   deathRecapDirty = false;
-  if (typeof studioNav !== 'undefined') studioNav.clearDirty('challenges');
+  if (typeof studioNav !== 'undefined') {
+    studioNav.refresh('challenges');
+    if (typeof studioNav.syncUnsavedBar === 'function') studioNav.syncUnsavedBar();
+  }
   bsToast(t.toastSaved, 'ok');
   renderDeathRecapAdmin();
   deathRecapLastVersion = 0;
@@ -636,7 +762,10 @@ async function resetDeathRecapConfig() {
   }
   deathRecapState = r.data;
   deathRecapDirty = false;
-  if (typeof studioNav !== 'undefined') studioNav.clearDirty('challenges');
+  if (typeof studioNav !== 'undefined') {
+    studioNav.refresh('challenges');
+    if (typeof studioNav.syncUnsavedBar === 'function') studioNav.syncUnsavedBar();
+  }
   bsToast(t.toastReset, 'ok');
   renderDeathRecapAdmin();
 }

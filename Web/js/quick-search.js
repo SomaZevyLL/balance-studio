@@ -92,6 +92,7 @@ const quickSearch = (() => {
     ["campaign/qol", "#qolSuppressShroudWalker", "Отключение Shroud Walker", "Disable Shroud Walker", "Убрать телепорт пояса Headhunter", "Prevent Headhunter teleports", "hh хх хедхантер qol удобства"],
     ["campaign/qol", "#qolFixAct4Softlocks", "Фиксы софтлоков Акта 4", "Act 4 softlock fixes", "Двери The Grand Arena (Daresso) и Oriath Portal в The Ascent", "The Grand Arena (Daresso) doors and The Ascent Oriath Portal", "софтлок softlock акт 4 act 4 daresso дарессо grand arena ascent oriath resonator резонатор портал"],
     ["campaign/qol", "#qolFixNaturalMapTierDrops", "Естественный дроп карт +1/+2 тира", "Natural +1/+2 map tier drops", "Восстановить базовый апгрейд тира карт без нодов Атласа и Voidstones", "Restore natural higher-tier map drops without Atlas nodes or Voidstones", "карты тир tier +1 +2 map drop qol удобства"],
+    ["campaign/qol/btnJumpQolLimits", "#v1421Title", "Лимиты персонажа и золото", "Character limits and gold", "Радиус автоподбора золота и ограничения татуировок и самоцветов", "Gold auto-pickup radius and tattoo and jewel limits", "золото подбор вневременной радиус qol gold timeless impossible escape"],
     ["campaign/campaign/v1404Btn", "#v1404Title", "Синхронизация прогрессии", "Progression sync", "Возврат потери XP, кривая штрафа добычи, сверка прогрессии и правила лиги", "XP penalty recovery, drop penalty curve, progression sync and league rules", "опыт очки уровень xp passive points level штраф добыча лига опыт камней penalty drop league gem"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsXp", "Опыт в актах", "Campaign XP", "Множитель опыта в кампании", "Scale experience in acts", "опыт xp экспа"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsIiq", "Количество добычи в актах", "Act item quantity", "Изменить количество дропа", "Scale campaign drops", "iiq скейлинг актов"],
@@ -101,12 +102,14 @@ const quickSearch = (() => {
     ["campaign/campaign/dcSubBtnSkip", "#scEnabled", "Пропуск кампании", "Skip campaign", "Стартовый уровень, награды и очки", "Set starting level, rewards and points", "скип пропустить акты"],
     ["campaign/campaign/dcSubBtnCampaign", "#fcEnabled", "Ускорение кампании", "Faster campaign", "Увеличить опыт и скорость прохождения", "Boost experience and movement speed", "быстрые акты"],
     ["challenges//chSubBtnLadder", "#chSubBtnLadder", "Ладдер", "Ladder", "Рейтинг персонажей и снимки лиги", "View rankings and league snapshots", "топ"],
+    ["challenges//chSubBtnLadder", "#v1425Title", "Экспорт сборки", "Build export", "Выбор разбойника и дополнительные уровни Paragon при экспорте в Path of Building", "Bandit choice and Paragon levels in Path of Building export", "разбойник парагон экспорт поб pob bandit paragon"],
     ["challenges//chSubBtnBuilder", "#chSubBtnBuilder", "Достижения", "Challenges", "Создать испытания и награды", "Build challenges and rewards", "ачивки"],
     ["challenges//chSubBtnMilestones", "#chSubBtnMilestones", "Этапы достижений", "Milestones", "Настроить награды за прогресс", "Set progress rewards", "этапы"],
     ["challenges//chSubBtnPlayers", "#chSubBtnPlayers", "Прогресс игроков", "Player progress", "Проверить выполнение испытаний", "Review challenge completion", "игроки"],
     ["challenges//chSubBtnStats", "#chSubBtnStats", "Статистика игроков", "Player statistics", "Посмотреть показатели персонажей", "Inspect character stats", "/bs_stats"],
     ["challenges//chSubBtnDropFeed", "#dfEnabled", "Лента редкого дропа", "Drop Feed", "Объявления в чат с линками и настройкой тиров", "Announce rare drops with item links and tier filters", "дропфид линки"],
     ["challenges//chSubBtnDeathRecap", "#drEnabled", "Разбор смертей", "Death Recap", "Таймлайн урона и дебаффы перед смертью", "Inspect damage timeline and debuffs before death", "смерти смукти смерть гибель урон рип deaths death recap rip"],
+    ["challenges//chSubBtnDeathRecap", "#v1424Title", "Личный разбор смерти", "Private death summary", "Отправлять краткую строку с последним ударом, уроном и потерей опыта в личный чат", "Send a short private chat summary with last hit, window damage and XP lost", "смерть удар опыт личный recap death hit whisper"],
     ["access//aSubBtnFirewall", "#aFirewallEnabled", "Фаервол команд", "Command firewall", "Управлять правами и списком администраторов", "Manage permissions and administrators", "фаервол доступ"],
     ["access//aSubBtnFirewall", "#v1403Title", "Защита команд", "Command protection", "Ограничить служебные команды Атласа и шахты только администраторами", "Restrict Atlas and Delve dev commands to administrators only", "атлас шахта сульфит питомец atlas delve sulphite pet"],
     ["access//aSubBtnFirewall", "#chatHubCard", "Игровой чат", "Game chat", "Общие каналы Global и Trade", "Manage Global and Trade channels", "чат chat chathub торговля"],
@@ -574,7 +577,7 @@ const quickSearch = (() => {
       }
       if (item.selector.startsWith('#qol') && !qolConvenienceLoaded && performance.now() < end)
         return requestAnimationFrame(reveal);
-      if (item.view === 'qol' && !item.selector.startsWith('#qol') && typeof lootLoaded !== 'undefined' && !lootLoaded && performance.now() < end)
+      if (item.view === 'qol' && !item.selector.startsWith('#qol') && item.selector !== '#v1421Title' && typeof lootLoaded !== 'undefined' && !lootLoaded && performance.now() < end)
         return requestAnimationFrame(reveal);
       if (!node?.getClientRects().length) {
         if (performance.now() < end) return requestAnimationFrame(reveal);

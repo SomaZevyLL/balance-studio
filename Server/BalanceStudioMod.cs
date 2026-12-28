@@ -54,6 +54,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     SanctumEngine? _sanctumEngine;
     EncountersEngine? _encountersEngine;
     TempestEngine? _tempestEngine;
+    LimitsEngine? _limitsEngine;
 
     public void Load(IModContext mod)
     {
@@ -200,6 +201,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _tempestEngine = new TempestEngine(state, mod.Log);
         mod.Lifetime.Own(_tempestEngine);
         _tempestEngine.Register(_v14Engine, _leaguesEngine);
+
+        _limitsEngine = new LimitsEngine(_settingsCoordinator, mod.Log);
+        mod.Lifetime.Own(_limitsEngine);
+        _limitsEngine.Register(_v14Engine);
 
         _modulesEngine = new ModulesEngine(mod.Log);
         mod.Lifetime.Own(_modulesEngine);

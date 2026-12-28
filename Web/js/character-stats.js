@@ -468,6 +468,23 @@ function bsCharacterModalHtml(opts) {
   const ps = b.passives || {};
   const lvlShort = tr('Ур.', 'Lvl');
   const lvlDisplay = b.paragonLevel > 0 ? `100 (+${b.paragonLevel})` : b.level;
+  const banditText = (() => {
+    const raw = typeof b.bandit === 'string' ? b.bandit.trim() : '';
+    if (raw === 'Kraityn') return tr('Крайтын', 'Kraityn');
+    if (raw === 'Alira') return tr('Алира', 'Alira');
+    if (raw === 'Oak') return tr('Дуб', 'Oak');
+    if (raw === 'None') return tr('Убить всех (Эрамир)', 'Kill All (Eramir)');
+    return tr('Нет данных в снимке', 'Not recorded in snapshot');
+  })();
+  const pobParagonHint = b.paragonLevel > 0
+    ? tr(
+        `В PoB XML уровень ограничен 1–100; дополнительные уровни Paragon (+${b.paragonLevel}) добавлены в заметки сборки.`,
+        `PoB XML clamps character level to 1–100; Paragon super-levels (+${b.paragonLevel}) are exported in Build Notes.`
+      )
+    : tr(
+        'Экспорт PoB включает выбор разбойника из снимка; для старых снимков без данных указывается «Убить всех» с пометкой.',
+        'PoB export includes the snapshot bandit choice; older snapshots without bandit data default to Kill All with a note.'
+      );
   const vitalsLine = (b.liveMaxLife || b.liveMaxEnergyShield)
     ? `<span class="badge danger">${tr('Здоровье', 'Life')}: ${Number(b.liveMaxLife || 0).toLocaleString()}</span> <span class="badge info">${tr('Энергощит', 'ES')}: ${Number(b.liveMaxEnergyShield || 0).toLocaleString()}</span>`
     : '';
@@ -600,9 +617,11 @@ function bsCharacterModalHtml(opts) {
         ${(ps.keystones || []).length ? `<div><div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">${escape(tr('Ключевые пассивные умения', 'Keystones'))}</div><div class="ld-passive-pills">${ps.keystones.map(k => `<span class="ld-passive-pill keystone">${escape(k.name)}</span>`).join('')}</div></div>` : ''}
         ${(ps.notables || []).length ? `<div><div style="font-size:11.5px;color:var(--muted);margin-bottom:4px">${escape(tr('Значимые умения', 'Notables'))} (${ps.notables.length})</div><div class="ld-passive-pills">${ps.notables.map(n => `<span class="ld-passive-pill">${escape(n.name)}</span>`).join('')}</div></div>` : ''}
         <div style="font-size:12px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap">
+          <span><strong>${escape(tr('Выбор разбойника', 'Bandit choice'))}:</strong> ${escape(banditText)}</span>
           <span><strong>${escape(tr('Пантеон', 'Pantheon'))}:</strong> ${escape(ps.pantheonMajor || tr('Нет', 'None'))} / ${escape(ps.pantheonMinor || tr('Нет', 'None'))}</span>
           <span><strong>${escape(tr('Атлас', 'Atlas'))}:</strong> ${ps.atlasAllocatedCount || 0} / ${ps.atlasPoints || 0}</span>
         </div>
+        <div class="field-hint">${escape(pobParagonHint)}</div>
       </div>
     </div>`;
 

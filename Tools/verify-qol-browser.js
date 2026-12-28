@@ -1002,6 +1002,28 @@ async function main() {
         await until(`!document.querySelector('#panelChallenges').classList.contains('hidden') && document.querySelector('#chSubBtnLadder.active') !== null`, 'ladder subtab active first by default on 7075');
         assert(await js(`document.querySelectorAll('#panelChallenges .bs-subtab')[0].id === 'chSubBtnLadder'`), 'Ladder subtab must be first in order on 7075');
         await until(`document.querySelector('[data-ld-admin-inspect="SmokeExile"]') !== null`, 'admin ladder Inspect button');
+        await until(`document.querySelector('#v1425Card') !== null && document.querySelector('#v1425Title') !== null`, 'V14-25 Build export card renders inside #challenges/ladder');
+        const v1425Meta = await js(`(() => ({
+          title: document.querySelector('#v1425Title')?.textContent?.trim() || '',
+          moreOpen: !!document.querySelector('#v1425MoreDetails')?.open,
+          overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          hasCyr: /[А-Яа-яЁё]/.test(document.querySelector('#v1425Card')?.innerText || '')
+        }))()`);
+        assert(v1425Meta.title.length > 0 && !v1425Meta.moreOpen && !v1425Meta.overflow && (lang === 'ru' || !v1425Meta.hasCyr),
+          'V14-25 card must render closed Copy code details, no overflow, 0 Cyrillic in EN: ' + JSON.stringify(v1425Meta));
+        await click('#chSubBtnDeathRecap');
+        await until(`document.querySelector('#v1424Card') !== null && document.querySelector('#drChatEnabled') !== null`, 'V14-24 private death summary renders inside #challenges/deathrecap');
+        const v1424Meta = await js(`(() => ({
+          title: document.querySelector('#v1424Title')?.textContent?.trim() || '',
+          moreOpen: !!document.querySelector('#v1424MoreDetails')?.open,
+          chatOn: !!document.querySelector('#drChatEnabled')?.checked,
+          overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          hasCyr: /[А-Яа-яЁё]/.test(document.querySelector('#panelChallenges')?.innerText || '')
+        }))()`);
+        assert(v1424Meta.title.length > 0 && !v1424Meta.moreOpen && !v1424Meta.chatOn && !v1424Meta.overflow && (lang === 'ru' || !v1424Meta.hasCyr),
+          'V14-24 block must render neutral off with closed example details, no overflow, 0 Cyrillic in EN: ' + JSON.stringify(v1424Meta));
+        await click('#chSubBtnLadder');
+        await until(`document.querySelector('[data-ld-admin-inspect="SmokeExile"]') !== null`, 'returned to admin ladder subtab');
         await click('[data-ld-admin-inspect="SmokeExile"]');
         await until(`document.querySelector('#adminLdModalHost .ld-modal-tab[data-ld-mtab="build"].active') !== null && document.querySelector('#adminLdModalHost .pd-doll') !== null`, 'admin character modal opens Equipment & Build tab first');
         assert.equal(await js(`document.querySelectorAll('#adminLdModalHost .ld-build-summary').length`), 0, 'Admin modal must not render 4 top KPI boxes');
@@ -1375,6 +1397,26 @@ async function main() {
           await assertLeagueCardGeometry(orphanId);
         }
 
+        // Iteration 1B League Hub tabs (modules, native, evolution, simulacrum, formulas, calculations, tempest)
+        for (const [cardId, innerId, waitSel] of [
+          ['global_maps', 'modules', '#v1412Title'],
+          ['settlers', 'native', '#v1413Title'],
+          ['wildwood', 'native', '.v14-card'],
+          ['shrine', 'evolution', '.v14-card'],
+          ['delirium', 'simulacrum', '#v1415Title'],
+          ['sanctum', 'formulas', '#v1417Title'],
+          ['heist', 'calculations', '#v1418Title'],
+          ['tempest', null, '#v1419Title']
+        ]) {
+          await setVal('#lgDetailHost [data-lg-jump-card]', cardId, 'change');
+          if (innerId) {
+            await until(`document.querySelector('#lgDetailHost [data-lg-inner="${innerId}"]') !== null`, `${cardId}/${innerId} inner tab button exists`);
+            await click(`#lgDetailHost [data-lg-inner="${innerId}"]`);
+          }
+          await until(`document.querySelector('#lgDetailHost ${waitSel}') !== null`, `Iteration 1B card ${cardId}${innerId ? '/' + innerId : ''} renders`);
+          await assertLeagueCardGeometry(`v14-1b:${cardId}${innerId ? '/' + innerId : ''}`);
+        }
+
         await click('#lgDetailHost [data-lg-back]');
         await until(`!document.querySelector('#lgHubOverview').classList.contains('hidden') && document.querySelector('#tabBtnLeagues .tab-mod-badge') === null`, 'Leagues overview clean and tab badge cleared');
 
@@ -1737,17 +1779,24 @@ async function main() {
         // QoL subtab (#tabBtnCampaign -> qol default): all 4 QoL cards, Full Stack UX, partial save, Ctrl+F5 reload & unified Save
         await click('#tabBtnCampaign');
         await click('#groupCampaign .view-btn[data-open="qol"]');
-        await until(`!document.querySelector('#panelQol').classList.contains('hidden') && typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && typeof lootLoaded !== 'undefined' && lootLoaded && document.querySelector('#bsUnsavedBar').inert === true`, 'QoL panel active with all 4 cards loaded');
+        await until(`!document.querySelector('#panelQol').classList.contains('hidden') && typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && typeof lootLoaded !== 'undefined' && lootLoaded && typeof v14Limits !== 'undefined' && v14Limits.isLoaded() && document.querySelector('#bsUnsavedBar').inert === true`, 'QoL panel active with all 5 cards loaded');
         const qolLayout = await js(`(() => ({
           anchors: document.querySelectorAll('#qolQuickAnchors .bs-anchor-btn').length,
           conv: !!document.querySelector('#panelQol #qolConvenienceCard'),
           fs: !!document.querySelector('#panelQol #lootFullStackCard'),
           ac: !!document.querySelector('#panelQol #lootAntiClutterCard'),
           si: !!document.querySelector('#panelQol #lootSmartIdCard'),
-          petsBtn: !!document.querySelector('#panelQol #btnQolJumpPets')
+          limitsBtn: !!document.querySelector('#qolQuickAnchors #btnJumpQolLimits'),
+          limitsCard: !!document.querySelector('#panelQol #v1421Card'),
+          limitsTitle: document.querySelector('#v1421Title')?.textContent?.trim() || '',
+          limitsMoreOpen: !!document.querySelector('#v1421MoreDetails')?.open,
+          limitsOn: !!document.querySelector('#v1421On')?.checked,
+          petsBtn: !!document.querySelector('#panelQol #btnQolJumpPets'),
+          overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          hasCyr: /[А-Яа-яЁё]/.test(document.querySelector('#v1421Card')?.innerText || '')
         }))()`);
-        assert(qolLayout.anchors === 4 && qolLayout.conv && qolLayout.fs && qolLayout.ac && qolLayout.si && qolLayout.petsBtn,
-          'QoL panel must host 4 quick anchors, all 4 QoL cards, and Pets link: ' + JSON.stringify(qolLayout));
+        assert(qolLayout.anchors === 5 && qolLayout.conv && qolLayout.fs && qolLayout.ac && qolLayout.si && qolLayout.limitsBtn && qolLayout.limitsCard && qolLayout.limitsTitle.length > 0 && !qolLayout.limitsMoreOpen && !qolLayout.limitsOn && qolLayout.petsBtn && !qolLayout.overflow && (lang === 'ru' || !qolLayout.hasCyr),
+          'QoL panel must host 5 quick anchors, all 5 QoL cards (incl. V14-21), neutral defaults, and 0 EN Cyrillic: ' + JSON.stringify(qolLayout));
         const fsNeutral = await js(`(() => {
           const rows = [...document.querySelectorAll('#lootFsGrid [data-fs-row]')].map(r => {
             const k = r.dataset.fsRow;
@@ -2891,6 +2940,12 @@ async function main() {
         await until(`document.querySelector('[data-player-view="ladder"].active') !== null`, 'guest ladder subtab opens first by default');
         assert(await js(`document.querySelectorAll('[data-player-view]')[0].dataset.playerView === 'ladder'`), 'Guest ladder subtab must be first in order');
         await until(`document.querySelector('[data-ld-inspect="SmokeExile"]') !== null && document.querySelector('[data-ld-pob="SmokeExile"]') !== null`, 'guest ladder action buttons');
+        const guestPobNote = await js(`(() => ({
+          text: document.querySelector('#pLdPobExportNote')?.textContent?.trim() || '',
+          hasCyr: /[А-Яа-яЁё]/.test(document.querySelector('#pLdPobExportNote')?.textContent || '')
+        }))()`);
+        assert(guestPobNote.text.length > 0 && (lang === 'ru' || !guestPobNote.hasCyr),
+          'Guest ladder must display localized V14-25 PoB export note with 0 Cyrillic in EN: ' + JSON.stringify(guestPobNote));
         const ladderLayout = await js(`(() => {
           const wrap = document.querySelector('.ld-table-wrap');
           const inspect = document.querySelector('[data-ld-inspect="SmokeExile"]');
@@ -3033,6 +3088,7 @@ async function main() {
         // 2h) Guest 9th tab (Death Recap) mounts cleanly with 0 errors and no horizontal overflow
         await click('[data-ptab="deaths"]');
         await until(`document.querySelector('.portal-deathrecap .dr-portal-card') !== null && document.querySelector('[data-drp-body] .dr-empty, [data-drp-body] .dr-list') !== null`, 'guest deaths tab renders');
+        assert(await js(`document.querySelector('#v1424Card') === null && document.querySelector('#drChatEnabled') === null`), 'Guest death recap must never render admin V14-24 chat toggle');
         assert(await js(`document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Guest deaths horizontal overflow check ' + lang + ' ' + width);
         await click('[data-ptab="patchnotes"]');
         await until(`document.querySelector('.pn-journal') !== null`, 'guest returned to patchnotes after deaths');

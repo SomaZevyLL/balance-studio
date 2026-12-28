@@ -230,7 +230,7 @@ public sealed partial class WebEditorServer
 
     (int Status, object Payload) BuildPortalLadderCharacterPayload(StudioHttpContext ctx, bool includeShadowBanned = false)
     {
-        if (!_state.Current.Ladder.Enabled)
+        if (!IsPlayerPublicationEnabled())
             return (200, new { Enabled = false, Found = false });
 
         string name = (ctx.Request.QueryString["name"] ?? "").Trim();
@@ -239,17 +239,22 @@ public sealed partial class WebEditorServer
             return (400, new { Error = "Query parameter 'name' is required" });
 
         var (build, available) = _ladderService.GetCharacterBuild(name, snapshot, includeShadowBanned: includeShadowBanned);
-        if (build is null)
+        if (build is null || (!includeShadowBanned && !IsAccountPubliclyVisible(build.Account)))
             return (404, new { Enabled = true, Found = false, Error = "Character or snapshot not found" });
+
+        int effectiveParagon = LadderService.ResolveEffectiveParagon(build.ParagonLevel, _state.Current.Difficulty.Paragon);
+        var normalizedBuild = effectiveParagon == build.ParagonLevel
+            ? build
+            : build with { ParagonLevel = effectiveParagon };
 
         return (200, new
         {
             Enabled = true,
             Found = true,
             RequestedSnapshot = snapshot,
-            Stats = BuildStats(build.Account, build.Name),
-            Build = EnrichBuildIcons(build),
-            MainSkillIcon = IconCatalog.ForGem(build.MainSkill),
+            Stats = BuildStats(normalizedBuild.Account, normalizedBuild.Name),
+            Build = EnrichBuildIcons(normalizedBuild),
+            MainSkillIcon = IconCatalog.ForGem(normalizedBuild.MainSkill),
             AvailableSnapshots = available,
         });
     }
@@ -272,7 +277,7 @@ public sealed partial class WebEditorServer
 
     (int Status, object Payload) BuildPortalLadderPobPayload(StudioHttpContext ctx, bool includeShadowBanned = false)
     {
-        if (!_state.Current.Ladder.Enabled)
+        if (!IsPlayerPublicationEnabled())
             return (403, new { Error = "Ladder is currently disabled" });
 
         string name = (ctx.Request.QueryString["name"] ?? "").Trim();
@@ -281,15 +286,20 @@ public sealed partial class WebEditorServer
             return (400, new { Error = "Query parameter 'name' is required" });
 
         var (build, _) = _ladderService.GetCharacterBuild(name, snapshot, includeShadowBanned: includeShadowBanned);
-        if (build is null)
+        if (build is null || (!includeShadowBanned && !IsAccountPubliclyVisible(build.Account)))
             return (404, new { Error = "Character or snapshot not found" });
 
-        var (code, xmlBytes) = PobExportService.GenerateCode(build);
+        int effectiveParagon = LadderService.ResolveEffectiveParagon(build.ParagonLevel, _state.Current.Difficulty.Paragon);
+        var exportBuild = effectiveParagon == build.ParagonLevel
+            ? build
+            : build with { ParagonLevel = effectiveParagon };
+
+        var (code, xmlBytes) = PobExportService.GenerateCode(exportBuild);
         return (200, new
         {
             Code = code,
-            Character = build.Name,
-            SnapshotLabel = build.SnapshotLabel,
+            Character = exportBuild.Name,
+            SnapshotLabel = exportBuild.SnapshotLabel,
             ByteLength = xmlBytes,
         });
     }

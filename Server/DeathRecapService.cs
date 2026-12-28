@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -287,6 +288,20 @@ public sealed class DeathRecapService : IDisposable
 
     sealed record PersistedDeathRecap(int SchemaVersion, long Version, List<DeathRecapEntry>? Entries);
 
+    sealed class ChatDeliveryGuard
+    {
+        public readonly Lock Gate = new();
+        public int LastDeathCount;
+        public long LastDeathCountAtMs;
+        public long WindowStartMs;
+        public int WindowSentCount;
+    }
+
+    public const int MaxChatSummaryLength = 160;
+    const long DuplicateDeathGuardWindowMs = 500;
+    const long ChatBurstWindowMs = 1000;
+    const int ChatBurstMaxMessages = 10;
+
     readonly BalanceStudioState _state;
     readonly Action<string> _log;
     readonly string _historyFilePath;
@@ -296,6 +311,7 @@ public sealed class DeathRecapService : IDisposable
     readonly Lock _cacheLock = new();
     readonly LinkedList<DeathRecapEntry> _entries = new();
     readonly ConditionalWeakTable<Player, PlayerDamageRing> _rings = new();
+    readonly ConditionalWeakTable<Player, ChatDeliveryGuard> _chatGuards = new();
     readonly Timer _flushTimer;
 
     volatile DeathRecapConfig _config;
@@ -323,6 +339,12 @@ public sealed class DeathRecapService : IDisposable
     /// dynamically omitted from public portal responses (including historical deaths).
     /// </summary>
     public Func<string, bool>? IsAccountShadowBanned { get; set; }
+
+    /// <summary>
+    /// Optional internal test hook overriding <see cref="IPlayer.Tell"/> delivery for private chat summaries.
+    /// Production always uses <c>context.ModPlayer.Tell(text)</c> strictly to the dying player.
+    /// </summary>
+    internal Func<PlayerDiedContext, string, Task>? ChatTellOverride { get; set; }
 
     public DeathRecapService(
         BalanceStudioState state,
@@ -748,24 +770,180 @@ public sealed class DeathRecapService : IDisposable
     /// <summary>
     /// Cold path: GameEvents.PlayerDeath. Returns Task.CompletedTask with zero allocations when disabled.
     /// Resolves monster names/mods, skill names, active debuff labels, DoT correlation, damage breakdown,
-    /// and appends the finalized DeathRecapEntry to the versioned log.
+    /// appends the finalized DeathRecapEntry to the versioned log, and optionally sends a private one-line
+    /// chat summary strictly to the dying player (never global chat).
     /// </summary>
     internal Task OnPlayerDeath(PlayerDiedContext context)
     {
-        if (Volatile.Read(ref _disposed) != 0 || !_config.Enabled)
+        var cfg = _config;
+        if (Volatile.Read(ref _disposed) != 0 || !cfg.Enabled)
             return Task.CompletedTask;
         if (context is null || context.Player is null)
             return Task.CompletedTask;
 
+        DeathRecapEntry? entry;
         try
         {
-            RecordPlayerDeath(context);
+            entry = RecordPlayerDeath(context, cfg);
         }
         catch (Exception ex)
         {
             _log($"[death-recap] record error: {ex.Message}");
+            return Task.CompletedTask;
         }
-        return Task.CompletedTask;
+
+        if (entry is null || !cfg.ChatEnabled || context.Player.Closed)
+            return Task.CompletedTask;
+
+        return SendPersonalChatSummaryAsync(context, entry, cfg);
+    }
+
+    async Task SendPersonalChatSummaryAsync(PlayerDiedContext context, DeathRecapEntry entry, DeathRecapConfig cfg)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || context.Player is null || context.Player.Closed)
+            return;
+
+        if (!TryAcquireChatDeliverySlot(context.Player, context.DeathCount))
+            return;
+
+        string line = FormatPersonalChatSummary(entry, context.ExperienceLost, cfg.ChatLanguage);
+        if (string.IsNullOrWhiteSpace(line))
+            return;
+
+        try
+        {
+            var customTell = ChatTellOverride;
+            Task sendTask = customTell is not null
+                ? customTell(context, line)
+                : context.ModPlayer.Tell(line);
+            if (sendTask is not null)
+                await sendTask.ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log($"[death-recap] private chat summary error: {ex.Message}");
+        }
+    }
+
+    bool TryAcquireChatDeliverySlot(Player player, int deathCount)
+    {
+        var guard = _chatGuards.GetOrCreateValue(player);
+        long now = Environment.TickCount64;
+        lock (guard.Gate)
+        {
+            if (deathCount > 0 && guard.LastDeathCount == deathCount
+                && now >= guard.LastDeathCountAtMs
+                && (now - guard.LastDeathCountAtMs) < DuplicateDeathGuardWindowMs)
+            {
+                return false;
+            }
+            if (guard.WindowStartMs == 0 || now < guard.WindowStartMs || (now - guard.WindowStartMs) >= ChatBurstWindowMs)
+            {
+                guard.WindowStartMs = now;
+                guard.WindowSentCount = 0;
+            }
+            if (guard.WindowSentCount >= ChatBurstMaxMessages)
+                return false;
+
+            guard.LastDeathCount = deathCount;
+            guard.LastDeathCountAtMs = now;
+            guard.WindowSentCount++;
+            return true;
+        }
+    }
+
+    public static string FormatPersonalChatSummary(DeathRecapEntry? entry, uint experienceLost, string? chatLanguage)
+    {
+        if (entry is null) return "";
+        bool ru = !string.Equals(chatLanguage?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
+        int total = Math.Max(0, entry.TotalDamageTaken);
+        string source = ResolveChatSourceLabel(entry.KillingBlow, ru);
+        string totalText = total.ToString(CultureInfo.InvariantCulture);
+        string xpText = experienceLost.ToString(CultureInfo.InvariantCulture);
+
+        string prefix = ru ? "Последний удар — " : "Last hit — ";
+        string suffix = ru
+            ? $" · Урон за окно {totalText} · Потеря опыта {xpText}"
+            : $" · Window damage {totalText} · XP lost {xpText}";
+
+        int maxSourceLen = MaxChatSummaryLength - prefix.Length - suffix.Length;
+        if (maxSourceLen <= 0)
+        {
+            string fallback = prefix + (ru ? "Неизвестно" : "Unknown") + suffix;
+            return fallback.Length <= MaxChatSummaryLength ? fallback : fallback[..MaxChatSummaryLength];
+        }
+
+        if (source.Length > maxSourceLen)
+        {
+            source = maxSourceLen > 1
+                ? source[..(maxSourceLen - 1)].TrimEnd() + "…"
+                : source[..1];
+        }
+
+        return prefix + source + suffix;
+    }
+
+    static string ResolveChatSourceLabel(DeathKillerInfo? kb, bool ru)
+    {
+        string fallback = ru ? "Неизвестно" : "Unknown";
+        if (kb is null || string.IsNullOrWhiteSpace(kb.Name))
+            return fallback;
+
+        string clean = CleanSingleLineText(kb.Name);
+        if (clean.Length == 0
+            || string.Equals(clean, "Unknown", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(clean, "Неизвестно", StringComparison.OrdinalIgnoreCase))
+        {
+            return fallback;
+        }
+
+        if (string.Equals(clean, "Unknown Monster", StringComparison.OrdinalIgnoreCase))
+            return ru ? "Неизвестный монстр" : "Unknown monster";
+
+        if (string.Equals(clean, SelfDamageSourceLabel, StringComparison.OrdinalIgnoreCase))
+            return ru ? "Самоурон / механики" : "Self-damage / Mechanics";
+
+        if (ru)
+        {
+            if (string.Equals(clean, "Ignite (Fire DoT)", StringComparison.OrdinalIgnoreCase)) return "Поджог (огонь)";
+            if (string.Equals(clean, "Righteous Fire (Fire DoT)", StringComparison.OrdinalIgnoreCase)) return "Праведный огонь";
+            if (string.Equals(clean, "Burning Ground (Fire DoT)", StringComparison.OrdinalIgnoreCase)) return "Горящая земля";
+            if (string.Equals(clean, "Fire DoT", StringComparison.OrdinalIgnoreCase)) return "Постепенный урон огнём";
+            if (string.Equals(clean, "Bleed (Physical DoT)", StringComparison.OrdinalIgnoreCase)) return "Кровотечение";
+            if (string.Equals(clean, "Corrupted Blood (Physical DoT)", StringComparison.OrdinalIgnoreCase)) return "Осквернённая кровь";
+            if (string.Equals(clean, "Physical DoT", StringComparison.OrdinalIgnoreCase)) return "Постепенный физ. урон";
+            if (string.Equals(clean, "Poison (Chaos DoT)", StringComparison.OrdinalIgnoreCase)) return "Яд (хаос)";
+            if (clean.StartsWith("Poison (", StringComparison.OrdinalIgnoreCase) && clean.EndsWith("Chaos DoT)", StringComparison.OrdinalIgnoreCase))
+                return "Яд (хаос)";
+            if (string.Equals(clean, "Chaos Ground (Chaos DoT)", StringComparison.OrdinalIgnoreCase)) return "Земля хаоса";
+            if (string.Equals(clean, "Chaos DoT", StringComparison.OrdinalIgnoreCase)) return "Постепенный урон хаосом";
+            if (string.Equals(clean, "Cold DoT", StringComparison.OrdinalIgnoreCase)) return "Постепенный урон холодом";
+            if (string.Equals(clean, "Lightning DoT", StringComparison.OrdinalIgnoreCase)) return "Постепенный урон молнией";
+            if (string.Equals(clean, "Damage over Time", StringComparison.OrdinalIgnoreCase)) return "Постепенный урон";
+        }
+
+        return clean;
+    }
+
+    static string CleanSingleLineText(string raw)
+    {
+        var sb = new StringBuilder(Math.Min(raw.Length, MaxChatSummaryLength));
+        bool prevSpace = false;
+        foreach (char ch in raw.Trim())
+        {
+            if (char.IsControl(ch) || char.IsWhiteSpace(ch))
+            {
+                if (!prevSpace && sb.Length > 0)
+                {
+                    sb.Append(' ');
+                    prevSpace = true;
+                }
+                continue;
+            }
+            sb.Append(ch);
+            prevSpace = false;
+        }
+        return sb.ToString().Trim();
     }
 
     internal Task OnAreaTick(Player player, double _)
@@ -796,9 +974,11 @@ public sealed class DeathRecapService : IDisposable
         return Task.CompletedTask;
     }
 
-    void RecordPlayerDeath(PlayerDiedContext context)
+    DeathRecapEntry? RecordPlayerDeath(PlayerDiedContext context, DeathRecapConfig cfg)
     {
-        var cfg = _config;
+        if (Volatile.Read(ref _disposed) != 0 || !cfg.Enabled || context.Player is null)
+            return null;
+
         var player = context.Player;
         var ring = _rings.TryGetValue(player, out var existingRing) ? existingRing : null;
 
@@ -1104,6 +1284,8 @@ public sealed class DeathRecapService : IDisposable
 
         lock (_gate)
         {
+            if (Volatile.Read(ref _disposed) != 0)
+                return null;
             _entries.AddFirst(entry);
             int limit = cfg.MaxHistoryEntries;
             while (_entries.Count > limit)
@@ -1112,6 +1294,7 @@ public sealed class DeathRecapService : IDisposable
             _dirty = true;
         }
         ScheduleFlush();
+        return entry;
     }
 
     public DeathRecapQueryResult<DeathRecapEntry> QueryAdmin(

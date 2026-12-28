@@ -41,6 +41,7 @@ public sealed class V14Engine : IDisposable
     SanctumEngine? _sanctum;
     EncountersEngine? _encounters;
     TempestEngine? _tempest;
+    LimitsEngine? _limits;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -60,6 +61,7 @@ public sealed class V14Engine : IDisposable
     public SanctumEngine? Sanctum => Volatile.Read(ref _sanctum);
     public EncountersEngine? Encounters => Volatile.Read(ref _encounters);
     public TempestEngine? Tempest => Volatile.Read(ref _tempest);
+    public LimitsEngine? Limits => Volatile.Read(ref _limits);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 
@@ -94,6 +96,10 @@ public sealed class V14Engine : IDisposable
     internal void AttachTempest(TempestEngine tempest) => Volatile.Write(ref _tempest, tempest);
 
     internal void DetachTempest(TempestEngine tempest) => Interlocked.CompareExchange(ref _tempest, null, tempest);
+
+    internal void AttachLimits(LimitsEngine limits) => Volatile.Write(ref _limits, limits);
+
+    internal void DetachLimits(LimitsEngine limits) => Interlocked.CompareExchange(ref _limits, null, limits);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)

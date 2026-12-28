@@ -113,7 +113,8 @@ public sealed record BuildSnapshot(
     SnapshotTelemetry Telemetry,
     List<SnapshotItem> Equipment,
     List<SnapshotSkillGroup> SkillGroups,
-    SnapshotPassiveTree Passives);
+    SnapshotPassiveTree Passives,
+    string? Bandit = null);
 
 public sealed record SnapshotCharRef(
     string FileName,
@@ -241,6 +242,53 @@ public sealed class BuildSnapshotService
 
     public bool IsIndexDamaged => Volatile.Read(ref _indexDamaged);
 
+    public static string? NormalizeBandit(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return raw.Trim().ToLowerInvariant() switch
+        {
+            "none" => "None",
+            "alira" => "Alira",
+            "oak" => "Oak",
+            "kraityn" => "Kraityn",
+            _ => null,
+        };
+    }
+
+    /// <summary>
+    /// Resolves the character's Act 2 Deal with the Bandits choice strictly from saved reward flags:
+    /// <c>a2q1-QuestRewardTaken</c> -&gt; Kraityn, <c>a2q2-QuestRewardTaken</c> -&gt; Alira,
+    /// <c>a2q3-QuestRewardTaken</c> -&gt; Oak, <c>a2q7-QuestRewardTaken</c> -&gt; None (Kill All / Eramir).
+    /// Returns <c>null</c> when zero or more than one reward flag is present (missing or conflicting).
+    /// </summary>
+    public static string? ResolveBanditFromQuestFlags(IEnumerable<string>? questFlags)
+    {
+        if (questFlags is null) return null;
+        bool kraityn = false;
+        bool alira = false;
+        bool oak = false;
+        bool eramir = false;
+
+        foreach (string? flag in questFlags)
+        {
+            if (string.IsNullOrEmpty(flag)) continue;
+            switch (flag)
+            {
+                case "a2q1-QuestRewardTaken": kraityn = true; break;
+                case "a2q2-QuestRewardTaken": alira = true; break;
+                case "a2q3-QuestRewardTaken": oak = true; break;
+                case "a2q7-QuestRewardTaken": eramir = true; break;
+            }
+        }
+
+        int count = (kraityn ? 1 : 0) + (alira ? 1 : 0) + (oak ? 1 : 0) + (eramir ? 1 : 0);
+        if (count != 1) return null;
+        if (kraityn) return "Kraityn";
+        if (alira) return "Alira";
+        if (oak) return "Oak";
+        return "None";
+    }
+
     const int CacheLimit = 512;
     long _nextSweep;
     static readonly TimeSpan SkillTtl = TimeSpan.FromMinutes(10);
@@ -366,6 +414,7 @@ public sealed class BuildSnapshotService
         var passives = ExtractPassives(save, meta.AscendancyName);
 
         int paragon = Math.Max(0, meta.ParagonLevel);
+        string? bandit = ResolveBanditFromQuestFlags(save.QuestFlags);
 
         return new BuildSnapshot(
             Name: meta.Name,
@@ -392,7 +441,8 @@ public sealed class BuildSnapshotService
             Telemetry: meta.Telemetry,
             Equipment: equipment,
             SkillGroups: skillGroups,
-            Passives: passives);
+            Passives: passives,
+            Bandit: bandit);
     }
 
     SnapshotItem? ConvertItem(CharacterSaves.SavedPlacement pl, byte row, string slotKey, ItemCatalog catalog)

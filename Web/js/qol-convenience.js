@@ -22,6 +22,7 @@ const QOL_CONV_I18N = {
     jumpStacks: 'Полные стаки',
     jumpMerge: 'Очистка и слияние',
     jumpIdentify: 'Умное опознавание',
+    jumpLimits: 'Лимиты персонажа и золото',
     relatedLbl: 'Связанные настройки:',
     jumpPets: 'Питомцы и автосбор ↗',
     title: 'Удобство и команды качества жизни',
@@ -78,6 +79,7 @@ const QOL_CONV_I18N = {
     jumpStacks: 'Full Stacks',
     jumpMerge: 'Cleanup & Merging',
     jumpIdentify: 'Smart Identify',
+    jumpLimits: 'Character limits and gold',
     relatedLbl: 'Related settings:',
     jumpPets: 'Pets & Auto-Pickup ↗',
     title: 'Convenience & QoL Commands',
@@ -166,6 +168,7 @@ function collectQolConfig() {
     fullStackDrops: typeof collectFullStackConfig === 'function' ? collectFullStackConfig() : null,
     antiClutter: typeof collectAntiClutterConfig === 'function' ? collectAntiClutterConfig() : null,
     smartIdentify: typeof collectSmartIdentifyConfig === 'function' ? collectSmartIdentifyConfig() : null,
+    limits: typeof readV14LimitsDraft === 'function' ? readV14LimitsDraft() : null,
   };
 }
 
@@ -458,6 +461,7 @@ function applyLangQolConvenience() {
   set('btnJumpQolStacks', t.jumpStacks);
   set('btnJumpQolMerge', t.jumpMerge);
   set('btnJumpQolIdentify', t.jumpIdentify);
+  set('btnJumpQolLimits', t.jumpLimits);
   set('lblQolRelated', t.relatedLbl);
   set('btnQolJumpPets', t.jumpPets);
   renderQolConvenience();
@@ -532,6 +536,13 @@ async function saveQolAll() {
       });
     }
   }
+  if (typeof isV14LimitsDirty === 'function' && isV14LimitsDirty()) {
+    dirtyTasks.push({
+      key: 'limits',
+      validate: () => typeof validateV14LimitsDraft !== 'function' || validateV14LimitsDraft(true),
+      run: opts => saveV14Limits(opts),
+    });
+  }
   if (dirtyTasks.length === 0) return true;
   for (const task of dirtyTasks) {
     if (!task.validate()) return false;
@@ -559,6 +570,9 @@ async function discardQolAll() {
   if (typeof lootLoaded !== 'undefined' && lootLoaded && typeof lootConfig !== 'undefined' && lootConfig && typeof fillLootQolInputs === 'function') {
     fillLootQolInputs(lootConfig);
     qolSyncLootSectionsBaseline();
+  }
+  if (typeof discardV14Limits === 'function') {
+    discardV14Limits();
   }
   if (typeof studioNav !== 'undefined') studioNav.baseline('qol');
 }

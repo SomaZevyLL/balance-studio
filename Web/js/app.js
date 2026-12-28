@@ -1305,6 +1305,12 @@ async function navigateToChange(item) {
     highlightTargetElement($('v1404Title') || $('v1404Card'));
     return;
   }
+  if (item.tab === 'campaign' && (item.targetKey === 'v1421' || item.subtab === 'limits')) {
+    switchTab('campaign', 'qol', { legacyFocus: '#v1421Title', limitsRoute: true, force: true });
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    highlightTargetElement($('v1421Title') || $('v1421Card'));
+    return;
+  }
   if (typeof BS14 !== 'undefined') {
     const v14Entry = (item.targetKey && /^v14\d{2}$/.test(item.targetKey) && typeof BS14.byId === 'function' ? BS14.byId(item.targetKey) : null)
       || (item.tab && item.subtab && typeof BS14.get === 'function' ? BS14.get(item.tab, item.subtab) : null);
@@ -1500,6 +1506,7 @@ async function navigateToChange(item) {
       const qolCard = k === 'FullStackDrops' ? $('lootFullStackCard')
         : k === 'AntiClutter' ? $('lootAntiClutterCard')
         : k === 'SmartIdentify' ? $('lootSmartIdCard')
+        : (k === 'v1421' || k === 'limits') ? $('v1421Card')
         : $('qolConvenienceCard');
       highlightTargetElement(qolCard || $('panelQol')?.querySelector('.is-modified, .card'));
       return;
@@ -1532,7 +1539,7 @@ async function navigateToChange(item) {
     const subBtn = document.querySelector(`#panelChallenges [data-sub="${CSS.escape(sub)}"]`);
     if (subBtn) subBtn.click();
     await new Promise(r => requestAnimationFrame(r));
-    highlightTargetElement(document.getElementById(item.targetKey)?.closest('.field, .card') || $('chContent').querySelector('.card'));
+    highlightTargetElement(document.getElementById(item.targetKey)?.closest('.field, .v14-card, .card') || $('chContent').querySelector('.card'));
     return;
   }
   if (item.tab === 'access') {
@@ -2169,6 +2176,8 @@ function resolveAdminRoute(overrideHash) {
       return { tab: 'campaign', view: 'campaign', sub: 'campaign', v14: '', fromUrl, legacy: true };
     if (url.tab === 'campaign' && campPart === 'progression')
       return { tab: 'campaign', view: 'campaign', sub: 'campaign', v14: '', legacyFocus: '#v1404Title', progressionRoute: true, hashRest: url.hashRest || [], fromUrl };
+    if (url.tab === 'campaign' && campPart === 'limits')
+      return { tab: 'campaign', view: 'qol', sub: '', v14: '', legacyFocus: '#v1421Title', limitsRoute: true, hashRest: url.hashRest || [], fromUrl };
     if (pageMap.has(url.tab)) {
       tab = url.tab;
       const pageEl = pageMap.get(tab);
@@ -2346,6 +2355,7 @@ function preselectAdminRoute(route) {
   page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== validView));
   restoreAdminSubtabs(route, true);
   if (typeof setV14ProgressionRouteActive === 'function') setV14ProgressionRouteActive(!!route.progressionRoute);
+  if (typeof setV14LimitsRouteActive === 'function') setV14LimitsRouteActive(!!route.limitsRoute);
 }
 
 function computeAdminCanonicalHash() {
@@ -2392,6 +2402,8 @@ function computeAdminCanonicalHash() {
   } else if (tab === 'difficulty') {
     sub = getSaved('difficulty') || '';
     if (sub === 'base' || sub === 'monsters' || sub === 'private_league') sub = '';
+  } else if (tab === 'campaign' && view === 'qol') {
+    if (typeof isV14LimitsRouteActive === 'function' && isV14LimitsRouteActive()) return 'campaign/limits';
   } else if (tab === 'campaign' && view === 'campaign') {
     sub = document.querySelector('#panelCampaign .bs-subtab.active')?.dataset.sub || getSaved('campaign') || '';
     if (sub === 'campaign' && typeof isV14ProgressionRouteActive === 'function' && isV14ProgressionRouteActive()) return 'campaign/progression';
@@ -2425,7 +2437,7 @@ function activateAdminRouteAfterAuth() {
   const route = initialAdminRoute || resolveAdminRoute();
   loadGems();
   if (!(route.tab === 'gems' && route.view === 'awakened')) loadPresetsForScope('gems');
-  switchTab(route.tab, route.view, { tree: route.sub, v14: route.v14, legacyFocus: route.legacyFocus, progressionRoute: !!route.progressionRoute, skipPersist: route.fromUrl, fromHistory: true, force: true });
+  switchTab(route.tab, route.view, { tree: route.sub, v14: route.v14, legacyFocus: route.legacyFocus, progressionRoute: !!route.progressionRoute, limitsRoute: !!route.limitsRoute, skipPersist: route.fromUrl, fromHistory: true, force: true });
   syncAdminUrl(true, route.legacy);
   if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'ladder' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') {
     renderChallenges();
@@ -2525,6 +2537,9 @@ function switchTab(tab, requestedView, opts = {}) {
   if (typeof setV14ProgressionRouteActive === 'function') {
     setV14ProgressionRouteActive(tab === 'campaign' && view === 'campaign' && !!opts.progressionRoute);
   }
+  if (typeof setV14LimitsRouteActive === 'function') {
+    setV14LimitsRouteActive(tab === 'campaign' && view === 'qol' && !!opts.limitsRoute);
+  }
   if (!opts.skipPersist && typeof bsStorage !== 'undefined') {
     bsStorage.set(ADMIN_TAB_KEY, tab);
     if (page.querySelector('.view-btn')) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab, view);
@@ -2576,6 +2591,20 @@ function switchTab(tab, requestedView, opts = {}) {
     if (typeof qolConvenienceLoaded !== 'undefined' && !qolConvenienceLoaded)
       loadView('qol', loadQolConvenience, null);
     if (!lootLoaded) loadView('loot', loadLoot, null);
+    if (typeof loadV14Limits === 'function') {
+      loadView('v1421', () => loadV14Limits({ keepDraft: typeof isV14LimitsDirty === 'function' && isV14LimitsDirty() }), null);
+    }
+    if (opts.legacyFocus) {
+      requestAnimationFrame(() => {
+        const target = document.querySelector(opts.legacyFocus);
+        if (target && target.offsetParent !== null) {
+          target.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+          if (target.matches?.('h2[tabindex]')) {
+            try { target.focus({ preventScroll: true }); } catch {}
+          }
+        }
+      });
+    }
   }
   if (tab === 'difficulty' || tab === 'campaign') {
     if (!difficultyLoaded) loadView('difficulty', loadDifficulty, null);
@@ -2727,6 +2756,7 @@ function applyLang() {
     if (difficultyLoaded) { syncDifficultyHints(); renderParagonPreview(); }
   }
   if (typeof applyLangQolConvenience === 'function') localizePanel('qolConvenienceCard', applyLangQolConvenience);
+  if (typeof applyLangV14Limits === 'function') applyLangV14Limits();
   if (typeof applyLangChatHub === 'function') applyLangChatHub();
   lootGenerator.localize();
   applyLangFastCampaign();
@@ -2810,6 +2840,7 @@ function initApp() {
     if (typeof wireLeaguesEvents === 'function') wireLeaguesEvents();
     if (typeof wireDifficultyEvents === 'function') wireDifficultyEvents();
     if (typeof wireQolConvenienceEvents === 'function') wireQolConvenienceEvents();
+    if (typeof wireV14LimitsEvents === 'function') wireV14LimitsEvents();
     lootGenerator.wire();
     wireFastCampaignEvents();
     if (typeof wireV14ProgressionEvents === 'function') wireV14ProgressionEvents();
@@ -2846,7 +2877,7 @@ function initApp() {
         const route = resolveAdminRoute(overrideHash);
         restoreAdminSubtabs(route, false);
         const campaignSub = route.tab === 'campaign' && route.view === 'campaign' ? (route.sub || 'campaign') : '';
-        switchTab(route.tab, route.view, { tree: route.sub, campaignSub, v14: route.v14, legacyFocus: route.legacyFocus, progressionRoute: !!route.progressionRoute, skipPersist: false, fromHistory: true, force: route.tab === 'core' || route.tab === 'trees' || !!route.v14 || !!route.progressionRoute });
+        switchTab(route.tab, route.view, { tree: route.sub, campaignSub, v14: route.v14, legacyFocus: route.legacyFocus, progressionRoute: !!route.progressionRoute, limitsRoute: !!route.limitsRoute, skipPersist: false, fromHistory: true, force: route.tab === 'core' || route.tab === 'trees' || !!route.v14 || !!route.progressionRoute || !!route.limitsRoute });
         if (route.legacy) syncAdminUrl(true, true);
       } finally {
         adminHistoryNavigating = false;

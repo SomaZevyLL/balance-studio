@@ -57,6 +57,7 @@
       ldCopyPob: 'Скопировать PoB',
       ldPobCopied: 'Код PoB скопирован. Вставьте его в окно импорта билда в Path of Building.',
       ldPobErr: 'Не удалось сгенерировать код PoB.',
+      ldPobExportNote: 'Экспорт в Path of Building включает выбор разбойника из снимка (старые снимки без данных — «Убить всех» с пометкой) и ограничивает уровень XML 1–100, вынося дополнительные уровни Paragon (+N) в заметки сборки.',
       ldTmTitle: 'Машина времени:',
       ldTmLive: 'Текущий',
       ldEquipTitle: 'Экипировка и Самоцветы (кликните по предмету для тултипа)',
@@ -328,6 +329,7 @@
       ldCopyPob: 'Copy PoB',
       ldPobCopied: 'PoB code copied — paste into Import/Export Build in Path of Building',
       ldPobErr: 'Failed to generate PoB code.',
+      ldPobExportNote: 'Path of Building export includes the snapshot bandit choice (older snapshots default to Kill All with a note) and clamps XML level to 1–100 while exporting Paragon super-levels (+N) separately in Build Notes.',
       ldTmTitle: 'Time Machine:',
       ldTmLive: 'Live (Current)',
       ldEquipTitle: 'Equipment & Jewels (click any item to view PoE tooltip)',
@@ -1723,6 +1725,10 @@
         <div class="ld-sort-bar">
           ${sortDefs.map(([k, lbl]) => `<button type="button" class="ld-sort-btn ${ladderSort === k ? 'active' : ''}" data-ld-sort="${k}">${esc(lbl)}${ladderSort === k ? (ladderDir === 'asc' ? ' ↑' : ' ↓') : ''}</button>`).join('')}
         </div>
+      </div>
+
+      <div class="portal-card" style="margin-bottom:12px">
+        <div class="field-hint" id="pLdPobExportNote">${esc(d.ldPobExportNote)}</div>
       </div>
 
       <div class="portal-card">${rowsHtml}</div>
