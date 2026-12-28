@@ -301,6 +301,17 @@ public static class V14JsonStrict
         value = false;
         return false;
     }
+
+    public static bool TryGetStrictString(JsonElement el, out string value)
+    {
+        if (el.ValueKind == JsonValueKind.String)
+        {
+            value = el.GetString() ?? "";
+            return true;
+        }
+        value = "";
+        return false;
+    }
 }
 
 [JsonConverter(typeof(V14ConfigJsonConverter))]

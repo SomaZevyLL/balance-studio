@@ -46,6 +46,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     CadiroFatedEngine? _cadiroFated;
     V14Engine? _v14Engine;
     ProgressionEngine? _progressionEngine;
+    FormulaLabEngine? _formulaLab;
 
     public void Load(IModContext mod)
     {
@@ -172,6 +173,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _progressionEngine = new ProgressionEngine(state, _settingsCoordinator, _campaignEngine, mod.Log);
         mod.Lifetime.Own(_progressionEngine);
         _progressionEngine.Register(_v14Engine);
+
+        _formulaLab = new FormulaLabEngine(id, mod.Log, () => _currencyExchange?.ActiveGoldFeeFormula);
+        mod.Lifetime.Own(_formulaLab);
+        _formulaLab.Register(_v14Engine);
         // Apply smart rolls once per final chest copy, after both quantity handlers.
         _synthEngine.Register(id);
         _excitingHooks.Register(id, _synthEngine);
@@ -1098,6 +1103,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _wombgiftEngine = null;
         _leaguesEngine?.Dispose();
         _leaguesEngine = null;
+        _formulaLab?.Dispose();
+        _formulaLab = null;
+        _progressionEngine?.Dispose();
+        _progressionEngine = null;
         _v14Engine?.Dispose();
         _v14Engine = null;
         _settingsCoordinator?.Dispose();

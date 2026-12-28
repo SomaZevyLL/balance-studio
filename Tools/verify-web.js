@@ -173,7 +173,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -2663,6 +2663,214 @@ async function runV14FrameworkVmTests() {
       'V14-04 valid save posts normalized config with X-BS-Skip-Revision, omits blank drop fields, patches baseline, and updates actual diagnostics');
     void progToasts;
   }
+
+  // 14) V14-05 Formula Library checks: static DOM in #panelDifficulty, exact RU/EN labels, no second save bar,
+  //     pure DOM without innerHTML/fetch, 0 guest portal exposure, #difficulty/formulas route, Ctrl+K 'формулы' -> #v1405Title,
+  //     and interactive VM test (587 rows, page 49 = 11 rows, empty result, retry, allowed sheet navigation, RU/EN switch).
+  {
+    const diffSection = html.split('id="panelDifficulty"')[1]?.split('</section>')[0] || '';
+    check(diffSection.includes('id="v1405Btn"')
+      && diffSection.includes('id="v1405"')
+      && diffSection.includes('<h2 id="v1405Title" tabindex="-1"'),
+      'V14-05 static #v1405Btn and #v1405/#v1405Title live inside #panelDifficulty');
+    check((html.match(/id="bsUnsavedBar"/g) || []).length === 1, 'V14-05 keeps strictly one global #bsUnsavedBar');
+
+    const formJs = scripts.get('js/v14-formulas.js') || '';
+    check(Boolean(formJs)
+      && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(formJs)
+      && !/\bfetch\s*\(/.test(formJs)
+      && !/\b(?:window\.)?(?:alert|confirm)\s*\(/.test(formJs)
+      && !read('portal.html').includes('v14-formulas.js')
+      && !read('portal.html').includes('v1405')
+      && !portal.includes('v1405')
+      && !portal.includes('/api/v14/formulas'),
+      'V14-05 JS uses pure DOM + BS14.getSection (apiRequest) and has 0 guest portal exposure');
+
+    const fRu = dictionaries.V14_FORMULAS_I18N.ru;
+    const fEn = dictionaries.V14_FORMULAS_I18N.en;
+    check(fRu.btn === 'Каталог и движок формул' && fEn.btn === 'Formula library'
+      && fRu.title === 'Каталог и движок формул' && fEn.title === 'Formula library'
+      && fRu.main === 'Категория' && fEn.main === 'Category'
+      && fRu.second === 'Доступно для изменения' && fEn.second === 'Editable'
+      && fRu.more === 'Источник значения' && fEn.more === 'Value source'
+      && fRu.rule === 'Действует · правило · версия' && fEn.rule === 'Active · rule · version',
+      'V14-05 V14_FORMULAS_I18N matches exact RU/EN contract labels');
+
+    const allFormText = Object.values(fRu).concat(Object.values(fEn)).filter(v => typeof v === 'string').join(' ');
+    check(!/\b(?:client\.db|zero-alloc|fx_quantities|permyriad|armour_damage_reduction|withered_stack_chaos_taken_pct)\b/i.test(allFormText),
+      'V14-05 user-facing copy excludes internal DB/table/raw ID jargon');
+
+    // Ctrl+K search: 'формулы' and 'formula library' resolve first to #v1405Title via difficulty//v1405Btn
+    for (const localeCode of ['ru', 'en']) {
+      ctx.lang = localeCode;
+      const items = qs.build();
+      for (const q of ['формулы', 'каталог и движок формул', 'formula library', 'песочница']) {
+        const top = qs.results(items, q)[0]?.item;
+        check(top && top.selector === '#v1405Title' && top.tab === 'difficulty' && top.sub === 'v1405Btn',
+          `V14-05 Ctrl+K (${localeCode}) "${q}" resolves first to #v1405Title in difficulty`);
+      }
+    }
+
+    // Interactive VM check with real v14.js + v14-formulas.js
+    const fDom = createMiniDom();
+    const diffSec = fDom.document.createElement('section');
+    diffSec.id = 'panelDifficulty';
+    diffSec.setAttribute('data-page', 'difficulty');
+    const oldHdr = fDom.document.createElement('div');
+    oldHdr.className = 'bs-page-header';
+    const staticBtn = fDom.document.createElement('button');
+    staticBtn.id = 'v1405Btn';
+    staticBtn.hidden = true;
+    const staticCard = fDom.document.createElement('div');
+    staticCard.id = 'v1405';
+    staticCard.className = 'v14-card';
+    staticCard.hidden = true;
+    const staticTitle = fDom.document.createElement('h2');
+    staticTitle.id = 'v1405Title';
+    staticTitle.setAttribute('tabindex', '-1');
+    staticCard.append(staticTitle);
+    diffSec.append(oldHdr, staticBtn, staticCard);
+    fDom.document.body.append(diffSec);
+
+    let mockFormulaMode = 'normal';
+    let lastReqQuery = null;
+    let navTarget = null;
+    const fCtx = vm.createContext({
+      document: fDom.document,
+      $: id => fDom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      URLSearchParams,
+      AbortController,
+      setTimeout: fn => { fn(); return 1; },
+      clearTimeout() {},
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      bsView: () => new AbortController().signal,
+      switchTab: (tab, _view, opts) => { navTarget = { tab, opts }; },
+      switchGambaSubTab: sub => { if (navTarget) navTarget.gambaSub = sub; },
+      apiRequest: async (url) => {
+        const u = new URL('http://localhost' + url);
+        lastReqQuery = Object.fromEntries(u.searchParams.entries());
+        if (mockFormulaMode === 'error') return { ok: false, status: 503 };
+        if (mockFormulaMode === 'empty') {
+          return { ok: true, status: 200, data: { ok: true, page: 1, total: 0, totalCatalog: 587, version: 3, rows: [] } };
+        }
+        const reqLang = lastReqQuery.lang === 'en' ? 'en' : 'ru';
+        const pageNum = Number(lastReqQuery.page || 1);
+        if (pageNum === 49 || mockFormulaMode === 'page49') {
+          const rows49 = Array.from({ length: 11 }, (_, i) => ({
+            index: 577 + i,
+            group: 'combat',
+            label: reqLang === 'en' ? `Calculation #${577 + i} · Debuffs & effects` : `Расчёт №${577 + i} · Ослабления и эффекты`,
+            editable: false,
+            source: 'code',
+            active: false,
+            text: '',
+            version: 4,
+            conflict: false,
+            sheetRoute: null,
+            sheetLabel: null,
+          }));
+          return { ok: true, status: 200, data: { ok: true, page: 49, total: 587, totalCatalog: 587, version: 4, rows: rows49 } };
+        }
+        return {
+          ok: true, status: 200,
+          data: {
+            ok: true, page: 1, total: 587, totalCatalog: 587, version: 4,
+            rows: [
+              {
+                index: 1, group: 'league',
+                label: reqLang === 'en' ? 'Calculation #1 · Abyss' : 'Расчёт №1 · Бездна',
+                editable: false, source: 'code', active: false, text: '', version: 4, conflict: false,
+                sheetRoute: null, sheetLabel: null,
+              },
+              {
+                index: 95, group: 'other',
+                label: reqLang === 'en' ? 'Faustus Exchange · gold fee' : 'Биржа Фаустуса · комиссия в золоте',
+                editable: true, source: 'studio', active: true, text: 'max(1, round(base_fee * 2))', version: 4, conflict: false,
+                sheetRoute: 'gamba/faustus',
+                sheetLabel: reqLang === 'en' ? 'Faustus Exchange' : 'Биржа Фаустуса',
+              },
+            ],
+          },
+        };
+      },
+    });
+    fCtx.window = fCtx;
+    vm.runInContext(v14Js, fCtx, { filename: 'v14.js' });
+    vm.runInContext(formJs, fCtx, { filename: 'v14-formulas.js' });
+
+    const fBs14 = fCtx.BS14;
+    check(fBs14.has('difficulty', 'formulas') && fBs14.byId('v1405')?.readOnly === true,
+      'V14-05 registers #difficulty/formulas as read-only BS14 panel');
+    fBs14.select('difficulty', 'formulas', { history: false, persist: false });
+    await new Promise(r => setTimeout(r, 0));
+
+    const fRows = fDom.document.getElementById('v1405Rows');
+    check(fDom.document.getElementById('v1405Title')?.textContent === 'Каталог и движок формул'
+      && fDom.document.getElementById('v1405Main')?.textContent === 'Категория'
+      && fDom.document.getElementById('v1405Second')?.textContent === 'Доступно для изменения'
+      && fDom.document.getElementById('v1405More')?.textContent === 'Источник значения'
+      && fDom.document.getElementById('v1405Rule')?.textContent === 'Действует · правило · версия'
+      && fDom.document.getElementById('v1405Count')?.textContent === '587'
+      && fDom.document.getElementById('v1405PageInfo')?.textContent === '1 / 49'
+      && fDom.document.getElementById('v1405').querySelectorAll('textarea').length === 0
+      && fRows.children.length === 2
+      && fRows.children[0].children[4].children[1].textContent === 'Исходное'
+      && fRows.children[1].children[4].children[1].textContent === 'max(1, round(base_fee * 2))',
+      'V14-05 VM renders RU labels, 587 count, 1 / 49 pager, Original for empty text, safe textContent for active rule, and 0 textareas');
+
+    // Allowed sheet button opens #gamba/faustus
+    const openBtn = fRows.children[1].children[5].children[0];
+    openBtn.click();
+    check(navTarget?.tab === 'gamba' && navTarget?.gambaSub === 'faustus' && fBs14.current() === null,
+      'V14-05 allowed sheet button leaves BS14 and opens #gamba/faustus');
+
+    // Re-enter, switch to EN -> 0 Cyrillic, page 49 renders 11 rows
+    fBs14.select('difficulty', 'formulas', { history: false, persist: false });
+    await new Promise(r => setTimeout(r, 0));
+    fCtx.lang = 'en';
+    fBs14.localize();
+    await new Promise(r => setTimeout(r, 0));
+    const enJoin = [
+      fDom.document.getElementById('v1405Title')?.textContent,
+      fDom.document.getElementById('v1405Main')?.textContent,
+      fDom.document.getElementById('v1405Second')?.textContent,
+      fDom.document.getElementById('v1405More')?.textContent,
+      fDom.document.getElementById('v1405Rule')?.textContent,
+      fDom.document.getElementById('v1405Summary')?.textContent,
+      fRows.children[0].children[1].textContent,
+      fRows.children[1].children[1].textContent,
+    ].join(' ');
+    check(!/[а-яё]/i.test(enJoin) && lastReqQuery.lang === 'en', 'V14-05 VM EN localization has 0 Cyrillic and fetches lang=en');
+
+    // Page 49 -> exact 11 rows ending at #587
+    const fNextBtn = fDom.document.getElementById('v1405Next');
+    const fPrevBtn = fDom.document.getElementById('v1405Prev');
+    check(fPrevBtn.disabled === true && fNextBtn.disabled === false, 'V14-05 VM pagination boundary buttons disable properly on page 1');
+    // Jump directly to page 49 by calling BS14.getSection through state or clicking refresh on mocked page 49
+    mockFormulaMode = 'page49';
+    await vm.runInContext('v14Formulas.refresh()', fCtx);
+    check(fDom.document.getElementById('v1405PageInfo')?.textContent === '49 / 49'
+      && fRows.children.length === 11
+      && fRows.children[0].children[0].textContent === '577'
+      && fRows.children[10].children[0].textContent === '587'
+      && fNextBtn.disabled === true && fPrevBtn.disabled === false,
+      'V14-05 VM page 49 renders exact 11 rows (577..587) and disables Next button');
+
+    // Error state -> single retry button; empty state -> No results
+    mockFormulaMode = 'error';
+    await vm.runInContext('v14Formulas.refresh()', fCtx);
+    check(fDom.document.getElementById('v1405LoadErr').hidden === false
+      && fDom.document.getElementById('v1405Retry').textContent === 'Retry',
+      'V14-05 VM shows error alert with Retry button on GET failure');
+    mockFormulaMode = 'empty';
+    fDom.document.getElementById('v1405Retry').click();
+    await new Promise(r => setTimeout(r, 0));
+    check(fDom.document.getElementById('v1405LoadErr').hidden === true
+      && fRows.children.length === 1 && fRows.children[0].children[0].textContent === 'No results',
+      'V14-05 VM retry clears error and renders No results on empty query');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -2671,7 +2879,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02/03/04 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02/03/04/05 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

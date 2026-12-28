@@ -94,8 +94,19 @@ public sealed partial class WebEditorServer
                 await WriteJsonAsync(ctx, 503, new { Ok = false, Code = "unavailable", Error = "Read handler is unavailable." }).ConfigureAwait(false);
                 return true;
             }
-            var (rStatus, rPayload) = await desc.HandleReadAsync(ctx, _state.Current).ConfigureAwait(false);
-            await WriteJsonAsync(ctx, rStatus, rPayload).ConfigureAwait(false);
+            try
+            {
+                var (rStatus, rPayload) = await desc.HandleReadAsync(ctx, _state.Current).ConfigureAwait(false);
+                await WriteJsonAsync(ctx, rStatus, rPayload).ConfigureAwait(false);
+            }
+            catch (ArgumentException ex)
+            {
+                await WriteJsonAsync(ctx, 422, new { Ok = false, Code = "range", Error = ex.Message }).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                await WriteJsonAsync(ctx, 409, new { Ok = false, Code = "conflict", Error = ex.Message }).ConfigureAwait(false);
+            }
             return true;
         }
 

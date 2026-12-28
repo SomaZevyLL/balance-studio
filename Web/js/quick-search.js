@@ -83,6 +83,7 @@ const quickSearch = (() => {
     ["difficulty//dcSubBtnLevels", "#dcPaneLevels", "Сложность по уровню локации", "Difficulty by area level", "Диапазоны уровней 1–100: акты, белые, жёлтые, красные карты и T17+", "Area level brackets 1–100: acts, white, yellow, red maps & T17+", "уровни локаций тиры карт t17 area level"],
     ["difficulty//dcSubBtnBosses", "#dcPaneBosses", "Настройка конкретных боссов", "Specific boss overrides", "Точечное усиление вершинных, убер, лиговых, актовых и карточных боссов", "Tune individual Pinnacle, Uber, League, Act & Map bosses", "сирус мейвен шейпер древний сириус китава дарессо боссы sirus maven shaper elder kitava"],
     ["difficulty//dcSubBtnLeagues", "#dcPaneLeagues", "Сложность лиговых механик", "League mechanic difficulty", "Отдельные множители для Breach, Legion, Delirium, Harvest, Essence и др.", "Per-mechanic scaling for Breach, Legion, Delirium, Harvest, Essence, etc.", "разлом легион делириум жатва сущности ларцы изгнанники экспедиция спуск breach legion essence harvest"],
+    ["difficulty//v1405Btn", "#v1405Title", "Каталог и движок формул", "Formula library", "Просмотр всех расчётов сервера, источников и версий правил", "Browse all server calculations, value sources and rule versions", "формулы расчёты песочница formula math sandbox"],
     ["campaign/qol", "#qolAutoLevelGems", "Автоповышение готовых камней", "Auto-Level Ready Gems", "Автоуровни, /bs_gemcap, защита CWDT, лимиты и задержка", "Auto-level gems, /bs_gemcap, CWDT guard, caps and delay", "автокамни камни авто автокач lockgem cwdt gemcap gemlock bs_gemcap qol удобства"],
     ["loot/loot/lSubCategories", "#lootIndepCard", "Независимые множители категорий", "Independent Category Multipliers", "Усиливают или урезают валюту, уники, камни, флаконы, экипировку, карты и скарабеев отдельно", "Scale currency, uniques, gems, flasks, equipment, cards or scarabs independently", "независимые уники uniques валюта currency флаконы flasks экипировка equipment камни gems карты скарабеи"],
     ["loot/loot/lSubCategories", "#lootFlaskSubCard", "Подпулы флаконов (сохранение 0–1)", "Flask Sub-Pools (Keep Rate 0–1)", "Флаконы здоровья/маны, вспомогательные, настойки и % долей", "Recovery/Utility flasks, tinctures and live drop share %", "флаконы flasks recovery utility tincture доли share"],
@@ -223,7 +224,7 @@ const quickSearch = (() => {
     const labels = new Map();
     for (const dict of [I18N, AFF_I18N, CADIRO_I18N, QOL_CONV_I18N, DROP_FEED_I18N, ACCESS_I18N, CHAT_HUB_I18N,
       DEATH_RECAP_I18N, FAUSTUS_I18N, CON_T, CH_T, CORE_I18N, COSM_I18N, CRAFT_I18N, DC_I18N, EXC_UI_I18N,
-      LEAGUES_I18N, LEAGUES_HUB_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, V14_I18N, V14_PROG_I18N, fastCampaignLabels]) {
+      LEAGUES_I18N, LEAGUES_HUB_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, V14_I18N, V14_PROG_I18N, V14_FORMULAS_I18N, fastCampaignLabels]) {
       for (const key of Object.keys(dict.ru)) {
         const pair = [dict.ru[key], dict.en[key]];
         if (pair.every(v => typeof v === 'string')) labels.set(tr(pair).trim(), pair);

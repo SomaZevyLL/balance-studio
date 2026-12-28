@@ -2182,6 +2182,7 @@ internal static class StudioChecks
             V14StateAndRulesChecks(args[0]).GetAwaiter().GetResult();
             V14CommandProtectionChecks(args[0]).GetAwaiter().GetResult();
             V14ProgressionSyncChecks(args[0]).GetAwaiter().GetResult();
+            V14FormulaLabChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -11434,6 +11435,12 @@ internal static class StudioChecks
         var ctor = typeof(WebEditorServer).GetConstructors().Single();
         using var qolSettings = new SystemSettingsCoordinator(Console.WriteLine);
         using var monsterDiffQ = new MonsterDifficultyEngine(qolState, qolSettings, Console.WriteLine, (_, _, _) => { });
+        using var qolV14 = new V14Engine(qolState, "studio-check-qol-v14", Console.WriteLine);
+        qolV14.Start();
+        using var qolProgression = new ProgressionEngine(qolState, settingsQ, campaignQ, Console.WriteLine);
+        qolProgression.Register(qolV14, subscribePlayerEvents: false);
+        using var qolFormulas = new FormulaLabEngine(qolV14.OwnerId, Console.WriteLine);
+        qolFormulas.Register(qolV14);
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
         {
             "port" => qPort,
@@ -11460,6 +11467,7 @@ internal static class StudioChecks
             "uniqueCatalog" => unique,
             "cosmeticsDrops" => qolCosmetics,
             "petAutoLoot" => qolPetAuto,
+            "v14Engine" => qolV14,
             "log" => (Action<string>)Console.WriteLine,
             _ => null
         };
@@ -20662,6 +20670,521 @@ internal static class StudioChecks
             {
                 try { Directory.Delete(revDir, recursive: true); } catch { }
             }
+        }
+    }
+
+    static async Task V14FormulaLabChecks(string repo)
+    {
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+
+        string modDir = Path.Combine(repo, "Mods/Binaries/balance-studio");
+        string webRoot = Path.Combine(modDir, "Web");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        string currencyPath = BalanceStudioState.CurrencyExchangeFilePath;
+        string? origCurrencyText = File.Exists(currencyPath) ? File.ReadAllText(currencyPath) : null;
+
+        try
+        {
+            // Ensure real world.db is open (loaded earlier in BuilderChecks, safe check).
+            if (typeof(GameData).GetProperty("Store")?.GetValue(null) is null)
+                GameTables.Isolated(() => GameData.Open("data/world.db"));
+
+            // 1) Catalog integrity: exact 587 real rows, unique ordinal 1..587, 49th page = 11 rows,
+            //    0 Cyrillic in EN, no forbidden technical jargon or raw IDs in labels, hidden key search works.
+            using (var lab = new FormulaLabEngine("v1405-catalog-check", _ => { }))
+            {
+                Check(lab.GetCatalogCount() == 587, $"V14-05 catalog loads all 587 fx_quantities rows (got {lab.GetCatalogCount()})");
+
+                var page1Ru = lab.QueryCatalog("", 1, "all", false, ru: true);
+                var page49Ru = lab.QueryCatalog("", 49, "all", false, ru: true);
+                var page49En = lab.QueryCatalog("", 49, "all", false, ru: false);
+                var pageOverflow = lab.QueryCatalog("", 999, "all", false, ru: true);
+                Check(page1Ru.Available && page1Ru.Total == 587 && page1Ru.TotalCatalog == 587 && page1Ru.Page == 1 && page1Ru.Rows.Count == 12
+                    && page1Ru.Rows[0].Index == 1 && page1Ru.Rows[11].Index == 12
+                    && page49Ru.Page == 49 && page49Ru.Rows.Count == 11 && page49Ru.Rows[0].Index == 577 && page49Ru.Rows[10].Index == 587
+                    && pageOverflow.Page == 49 && pageOverflow.Rows.Count == 11,
+                    "V14-05 catalog pagination yields 12 rows/page and exact 11 rows on page 49 (index 577..587)");
+
+                // Verify all 587 rows across pages: unique indices 1..587, clean EN (0 Cyrillic), no raw IDs / takes / jargon.
+                var seenIdx = new HashSet<int>();
+                for (int p = 1; p <= 49; p++)
+                {
+                    var prEn = lab.QueryCatalog("", p, "all", false, ru: false);
+                    var prRu = lab.QueryCatalog("", p, "all", false, ru: true);
+                    for (int i = 0; i < prEn.Rows.Count; i++)
+                    {
+                        var rEn = prEn.Rows[i];
+                        var rRu = prRu.Rows[i];
+                        Check(seenIdx.Add(rEn.Index), $"V14-05 unique index #{rEn.Index}");
+                        Check(!HasCyrillic(rEn.Label)
+                            && (rEn.SheetLabel is null || !HasCyrillic(rEn.SheetLabel))
+                            && !rEn.Label.Contains("fx_quantities", StringComparison.OrdinalIgnoreCase)
+                            && !rEn.Label.Contains("permyriad", StringComparison.OrdinalIgnoreCase)
+                            && !rEn.Label.Contains("client.db", StringComparison.OrdinalIgnoreCase)
+                            && !rEn.Label.Contains("zero-alloc", StringComparison.OrdinalIgnoreCase)
+                            && !rRu.Label.Contains("fx_quantities", StringComparison.OrdinalIgnoreCase)
+                            && !rRu.Label.Contains("permyriad", StringComparison.OrdinalIgnoreCase)
+                            && !rRu.Label.Contains("code;", StringComparison.OrdinalIgnoreCase)
+                            && !rEn.Label.Contains("code;", StringComparison.OrdinalIgnoreCase)
+                            && !rEn.Label.Contains('_'),
+                            $"V14-05 clean localized label for #{rEn.Index}: RU='{rRu.Label}' EN='{rEn.Label}'");
+                    }
+                }
+                Check(seenIdx.Count == 587 && page49En.Rows[^1].Index == 587, "V14-05 covers all 587 unique ordinal entries");
+
+                // Group partitioning & hidden key search (last record + Faustus + empty query).
+                int cCombat = lab.QueryCatalog("", 1, "combat", false, true).Total;
+                int cLeague = lab.QueryCatalog("", 1, "league", false, true).Total;
+                int cOther = lab.QueryCatalog("", 1, "other", false, true).Total;
+                Check(cCombat > 0 && cLeague > 0 && cOther > 0 && cCombat + cLeague + cOther == 587,
+                    $"V14-05 group filters partition all 587 rows (combat={cCombat}, league={cLeague}, other={cOther})");
+
+                var lastById = lab.QueryCatalog("withered_stack_chaos_taken_pct", 1, "all", false, ru: false);
+                var faustusEditable = lab.QueryCatalog("", 1, "all", editableOnly: true, ru: true);
+                var emptyRes = lab.QueryCatalog("no_such_formula_token_999", 1, "all", false, ru: true);
+                Check(lastById.Total == 1 && lastById.Rows[0].Index == 587 && !lastById.Rows[0].Active && lastById.Rows[0].Source == "code" && lastById.Rows[0].Text == ""
+                    && faustusEditable.Total == 1 && faustusEditable.Rows[0].Editable && faustusEditable.Rows[0].SheetRoute == "gamba/faustus"
+                    && emptyRes.Total == 0 && emptyRes.Rows.Count == 0,
+                    "V14-05 hidden key search finds #587, editable=1 exposes Faustus (#gamba/faustus), unknown query returns empty");
+            }
+
+            // 2) Syntax vs Compile (ghost + 1 passes ValidateSyntax, fails Compile), fixed names, swapped dt/remaining,
+            //    arbitrary argument rejection, client raw text rejection, and §F template math across modes.
+            {
+                bool syntaxOk = false;
+                try { Formula.ValidateSyntax("ghost + 1", "armour_damage_reduction"); syntaxOk = true; }
+                catch { syntaxOk = false; }
+                bool compileFailed = false;
+                try { _ = Formula.Compile("ghost + 1", ["code"], inDoubles: true); }
+                catch (FormatException) { compileFailed = true; }
+                Check(syntaxOk && compileFailed
+                    && !FormulaTemplateEngine.ValidateAndCompile("armour_damage_reduction", FormulaMode.C90, "ghost + 1", ["code"], out _, out _, out _),
+                    "V14-05 ghost+1 passes ValidateSyntax but fails Formula.Compile and ValidateAndCompile");
+
+                Check(FormulaTemplateEngine.ValidateNames("wave18_heist_lockdown_tick_live", FormulaMode.Lock, ["code", "remaining", "dt"], out _)
+                    && !FormulaTemplateEngine.ValidateNames("wave18_heist_lockdown_tick_live", FormulaMode.Lock, ["code", "dt", "remaining"], out _)
+                    && !FormulaTemplateEngine.ValidateNames("wave18_heist_lockdown_tick_live", FormulaMode.Lock, ["code", "remaining", "dt", "extra"], out _)
+                    && !FormulaTemplateEngine.ValidateNames("armour_damage_reduction", FormulaMode.C90, ["code", "arbitrary"], out _)
+                    && FormulaTemplateEngine.ValidateTakesAgainstFixedNames("wave18_heist_lockdown_tick_live", FormulaMode.Lock, "code; remaining, dt", out _)
+                    && !FormulaTemplateEngine.ValidateTakesAgainstFixedNames("wave18_heist_lockdown_tick_live", FormulaMode.Lock, "code; dt, remaining", out _),
+                    "V14-05 rejects swapped dt/remaining and arbitrary extra parameter names");
+
+                // Verify §F template expressions compile in both decimal & double and produce exact expected math.
+                var sampleSpecs = new (FormulaRowSpec Spec, string JsonVal, double[] Probe, double Expected)[]
+                {
+                    (new("armour_damage_reduction", "Броня", "Armour", FormulaMode.C90, "%"), "110", [40d], 44d),
+                    (new("armour_damage_reduction", "Броня", "Armour", FormulaMode.C90, "%"), "110", [89d], 90d),
+                    (new("charge_physical_reduction_capped", "Физ", "Phys", FormulaMode.C90, "%", PreserveNegativeSign: true), "150", [-20d], -30d),
+                    (new("maximum_resistance", "Предел", "Cap", FormulaMode.Cap, "%"), """{"shift":2,"scale":150,"limit":80}""", [79d, 4d], 80d),
+                    (new("fortification_hit_damage_factor", "Укрепление", "Fort", FormulaMode.Fort, "%"), "150", [0.8d], 0.7d),
+                    (new("player_stun_duration_seconds", "Оглушение", "Stun", FormulaMode.Tick, "s"), "125", [0.033d], 0.066d),
+                    (new("player_ailment_action_factor", "Охлаждение", "Chill", FormulaMode.Chill, "%"), "50", [0.8d, 0d, 20d, 0d, 0d, 0.7d, 1.0d], 0.9d),
+                    (new("monster_action_speed_factor", "Замедление", "Slow", FormulaMode.Slow, "%"), "50", [0.7d, 0d, 30d, 1.0d, 1d, 0.0d], 0.85d),
+                    (new("vaal_soul_capacity", "Вместимость", "Capacity", FormulaMode.Capacity, "souls"), "50", [20d, 10d, 2d], 10d),
+                    (new("wave18_heist_alert_clamp_live", "Тревога", "Alert", FormulaMode.Alert, "%"), "50", [0.3d, 0.2d, 0.1d], 0.25d),
+                    (new("wave18_heist_lockdown_tick_live", "Отсчёт", "Lock", FormulaMode.Lock, "s"), "200", [19.0d, 20.0d, 1.0d], 19.5d),
+                    (new("delve_reward_depth_quantity_pct", "Спуск", "Depth", FormulaMode.Depth, "%"), """{"start":100,"scale":50}""", [119d, 120d, 1d], 109d),
+                    (new("charge_maximum_standard", "Заряды", "Charges", FormulaMode.PlusL), """{"extra":3,"limit":5}""", [3d], 5d),
+                    (new("charge_maximum_standard", "Заряды", "Charges", FormulaMode.PlusL), """{"extra":3,"limit":5}""", [0d], 0d),
+                    (new("skill_chain_count_final", "Цепочки", "Chains", FormulaMode.Plus), "3", [1d], 4d),
+                    (new("skill_chain_count_final", "Цепочки", "Chains", FormulaMode.Plus), "3", [0d], 0d),
+                    (new("party_item_quantity_factor", "Группа", "Party", FormulaMode.B), "120", [1.5d], 1.6d),
+                    (new("skill_area_radius_percent", "Радиус", "Radius", FormulaMode.Radius, "%"), "150", [20d], 80d),
+                    (new("wave18_sanctum_scaled_merchant", "Цена", "Merchant", FormulaMode.I5), "50", [6d], 5d),
+                    (new("wave18_expedition_blast_radius_live", "Взрыв", "Blast", FormulaMode.C255), "125", [10d], 12d),
+                    (new("wave18_expedition_fuse_scale", "Запал", "Fuse", FormulaMode.D4), "150", [2d], 3d),
+                    (new("wave18_sanctum_aegis_absorb", "Эгида", "Aegis", FormulaMode.D), "50", [11d], 5d),
+                    (new("wave15_curse_limit", "Проклятия", "Curse cap", FormulaMode.L), "2", [4d], 2d),
+                };
+
+                foreach (var (spec, jVal, probe, expected) in sampleSpecs)
+                {
+                    bool built = FormulaTemplateEngine.TryBuildExpression(spec, ParseEl(jVal), strict: true,
+                        out string? expr, out bool neutral, out _, out _, out string? buildErr);
+                    Check(built && !neutral && !string.IsNullOrEmpty(expr), $"V14-05 template build {spec.Id}/{spec.Mode}: {buildErr}");
+                    Check(FormulaTemplateEngine.TryGetFixedNames(spec.Id, spec.Mode, out var names, out _), $"V14-05 fixed names {spec.Id}");
+                    Check(FormulaTemplateEngine.ValidateAndCompile(spec.Id, spec.Mode, expr!, names, out var decF, out var dblF, out string? cmpErr),
+                        $"V14-05 compile {spec.Id}/{spec.Mode}: {cmpErr}");
+                    double actualDbl = dblF!.RunDouble(probe);
+                    decimal actualDec = decF!.Run(probe.Select(v => Convert.ToDecimal(v, System.Globalization.CultureInfo.InvariantCulture)).ToArray());
+                    Check(Math.Abs(actualDbl - expected) < 1e-6 && Math.Abs((double)actualDec - expected) < 1e-6,
+                        $"V14-05 math {spec.Id}/{spec.Mode}: expected {expected}, got dbl={actualDbl} dec={actualDec} (expr={expr})");
+                }
+
+                // Client raw string expression, R mode, and reserved Faustus id are rejected.
+                Check(!FormulaTemplateEngine.TryBuildExpression(new("armour_damage_reduction", "Броня", "Armour", FormulaMode.C90), ParseEl("\"code * 2\""), true, out _, out _, out int strStatus, out _, out _) && strStatus == 422,
+                    "V14-05 rejects client raw expression string with 422");
+                Check(!FormulaTemplateEngine.TryBuildExpression(new("evasion_chance_clamped", "Уклонение", "Evasion", FormulaMode.R), ParseEl("110"), true, out _, out _, out int rStatus, out _, out _) && rStatus == 422,
+                    "V14-05 rejects read-only R mode write with 422");
+                Check(!FormulaTemplateEngine.TryBuildExpression(new(CurrencyExchangeEngine.GoldFeeQuantityId, "Фаустус", "Faustus", FormulaMode.P), ParseEl("120"), true, out _, out _, out int fStatus, out _, out _) && fStatus == 409,
+                    "V14-05 protects reserved currency_exchange_gold_fee with 409");
+            }
+
+            // 3) Scoped overlays: unknown id, double ownership, Faustus protection & invariance, listed vs external league,
+            //    two consecutive updates, failed SetScoped keeping old handle alive, external layer conflict & compensation,
+            //    version-bump retry between reads, revision drift detection, and idempotent Dispose().
+            {
+                const string labOwner = "v1405-lab-owner";
+                var listedLeague = new LeagueRuntime(
+                    new GameServer.Core.Accounts.League("V1405Listed", "V1405Listed", false, false),
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase) { labOwner });
+                var externalLeague = new LeagueRuntime(
+                    new GameServer.Core.Accounts.League("V1405External", "V1405External", false, false),
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+                if (File.Exists(currencyPath)) File.Delete(currencyPath);
+                var fxState = new BalanceStudioState(_ => { });
+                var fxCatalog = new CurrencyExchangeCatalogBridge();
+                using var faustusEngine = new CurrencyExchangeEngine(fxState, fxCatalog, _ => { });
+                fxState.SetCurrencyExchangeConfig(new CurrencyExchangeConfig { Enabled = true, GoldFeeMultiplier = 2.0 });
+                faustusEngine.Register("v1405-faustus-check");
+                string? faustusInitialText = Quantities.Text(CurrencyExchangeEngine.GoldFeeQuantityId, listedLeague);
+                Check(Quantities.Active(CurrencyExchangeEngine.GoldFeeQuantityId, listedLeague)
+                    && Quantities.Active(CurrencyExchangeEngine.GoldFeeQuantityId, externalLeague)
+                    && !string.IsNullOrEmpty(faustusInitialText)
+                    && faustusInitialText == faustusEngine.ActiveGoldFeeFormula,
+                    "V14-05 Faustus currency_exchange_gold_fee stays globally active before FormulaLabEngine operations");
+
+                bool failNextSetScoped = false;
+                IDisposable ControlledSetScoped(string owner, IReadOnlyDictionary<string, string> overrides)
+                {
+                    if (failNextSetScoped)
+                    {
+                        failNextSetScoped = false;
+                        throw new InvalidOperationException("Simulated SetScoped failure");
+                    }
+                    return Quantities.SetScoped(owner, overrides, ownHandle: false);
+                }
+
+                using var lab = new FormulaLabEngine(
+                    labOwner,
+                    _ => { },
+                    () => faustusEngine.ActiveGoldFeeFormula,
+                    setScopedOverride: ControlledSetScoped);
+
+                // Unknown id and reserved Faustus id rejected at RegisterSheet.
+                bool unknownRejected = false;
+                try
+                {
+                    lab.RegisterSheet(new FormulaSheetSpec("bad_unknown", "difficulty/bad", "Тест", "Test",
+                        [new("nonexistent_formula_id_xyz", "Нет", "Missing", FormulaMode.P)]));
+                }
+                catch (ArgumentException) { unknownRejected = true; }
+                Check(unknownRejected, "V14-05 rejects unknown formula id during RegisterSheet");
+
+                bool faustusRejected = false;
+                try
+                {
+                    lab.RegisterSheet(new FormulaSheetSpec("bad_faustus", "gamba/bad", "Фаустус", "Faustus",
+                        [new(CurrencyExchangeEngine.GoldFeeQuantityId, "Комиссия", "Fee", FormulaMode.P)]));
+                }
+                catch (InvalidOperationException) { faustusRejected = true; }
+                Check(faustusRejected, "V14-05 rejects registering reserved currency_exchange_gold_fee");
+
+                // Register sheet A; reject sheet B double ownership on same id.
+                using var regA = lab.RegisterSheet(new FormulaSheetSpec("test_guard", "difficulty/guard", "Защита", "Defences",
+                [
+                    new("armour_damage_reduction", "Броня", "Armour", FormulaMode.C90, "%"),
+                    new("critical_damage", "Крит", "Critical damage", FormulaMode.P, "%"),
+                    new("evasion_chance_clamped", "Уклонение", "Evasion", FormulaMode.R, "%"),
+                ]));
+                bool doubleOwnRejected = false;
+                try
+                {
+                    lab.RegisterSheet(new FormulaSheetSpec("test_dup", "difficulty/dup", "Дубль", "Dup",
+                        [new("armour_damage_reduction", "Дубль", "Dup", FormulaMode.C90, "%")]));
+                }
+                catch (InvalidOperationException) { doubleOwnRejected = true; }
+                Check(doubleOwnRejected, "V14-05 rejects double ownership of the same formula id across sheets");
+
+                // Change #1: apply armour 120% -> active in listedLeague, inactive in externalLeague; actual Quantities.OfDouble verifies!
+                var apply1 = lab.ApplySheetValues("test_guard",
+                    new Dictionary<string, JsonElement> { ["armour_damage_reduction"] = ParseEl("120") },
+                    verifyLeague: listedLeague);
+                Check(apply1.Ok && apply1.PublishedCount == 1 && lab.HasActiveScopedHandle
+                    && Quantities.Active("armour_damage_reduction", listedLeague)
+                    && Quantities.Text("armour_damage_reduction", listedLeague) == "clamp(code * 120 / 100, 0, 90)"
+                    && Math.Abs(Quantities.OfDouble("armour_damage_reduction", 40d, ["armour", "damage"], [1000d, 100d], listedLeague) - 48d) < 1e-6
+                    && !Quantities.Active("armour_damage_reduction", externalLeague)
+                    && Math.Abs(Quantities.OfDouble("armour_damage_reduction", 40d, ["armour", "damage"], [1000d, 100d], externalLeague) - 40d) < 1e-6
+                    && Quantities.Text(CurrencyExchangeEngine.GoldFeeQuantityId, listedLeague) == faustusInitialText
+                    && Quantities.Text(CurrencyExchangeEngine.GoldFeeQuantityId, externalLeague) == faustusInitialText,
+                    "V14-05 Change #1 applies to listed league, leaves external league & Faustus gold fee untouched");
+
+                // Catalog reports studio source for owned formula and Faustus formula in listedLeague.
+                var qListed = lab.QueryCatalog("armour_damage_reduction", 1, "all", false, ru: false, league: listedLeague);
+                var qExternal = lab.QueryCatalog("armour_damage_reduction", 1, "all", false, ru: false, league: externalLeague);
+                var qFaustus = lab.QueryCatalog(CurrencyExchangeEngine.GoldFeeQuantityId, 1, "all", false, ru: false, league: listedLeague);
+                Check(qListed.Total == 1 && qListed.Rows[0].Active && qListed.Rows[0].Source == "studio" && qListed.Rows[0].Text == "clamp(code * 120 / 100, 0, 90)" && qListed.Rows[0].Editable
+                    && qExternal.Total == 1 && !qExternal.Rows[0].Active && qExternal.Rows[0].Source == "code" && qExternal.Rows[0].Text == ""
+                    && qFaustus.Total == 1 && qFaustus.Rows[0].Active && qFaustus.Rows[0].Source == "studio" && qFaustus.Rows[0].Text == faustusInitialText,
+                    "V14-05 catalog distinguishes studio/code across listed vs external league and tracks Faustus as studio");
+
+                // Failed SetScoped keeps OLD handle alive!
+                failNextSetScoped = true;
+                var failedSwap = lab.ApplySheetValues("test_guard",
+                    new Dictionary<string, JsonElement> { ["armour_damage_reduction"] = ParseEl("130") },
+                    verifyLeague: listedLeague);
+                Check(!failedSwap.Ok && failedSwap.Status == 500
+                    && Quantities.Text("armour_damage_reduction", listedLeague) == "clamp(code * 120 / 100, 0, 90)",
+                    "V14-05 failed SetScoped keeps previous active handle alive");
+
+                // Change #2: update armour 130% + critical_damage 125% (neutral 100 omitted, never 'code').
+                var apply2 = lab.ApplySheetValues("test_guard",
+                    new Dictionary<string, JsonElement>
+                    {
+                        ["armour_damage_reduction"] = ParseEl("130"),
+                        ["critical_damage"] = ParseEl("125"),
+                    },
+                    verifyLeague: listedLeague);
+                Check(apply2.Ok && apply2.PublishedCount == 2
+                    && Quantities.Text("armour_damage_reduction", listedLeague) == "clamp(code * 130 / 100, 0, 90)"
+                    && Quantities.Text("critical_damage", listedLeague) == "code * 125 / 100"
+                    && !Quantities.Active("critical_damage", externalLeague),
+                    "V14-05 Change #2 atomically updates multiple formulas on listed league");
+
+                // Neutral 100% removes critical_damage without publishing "code".
+                var applyNeutral = lab.ApplySheetValues("test_guard",
+                    new Dictionary<string, JsonElement>
+                    {
+                        ["armour_damage_reduction"] = ParseEl("130"),
+                        ["critical_damage"] = ParseEl("100"),
+                    },
+                    verifyLeague: listedLeague);
+                Check(applyNeutral.Ok && applyNeutral.PublishedCount == 1
+                    && !Quantities.Active("critical_damage", listedLeague)
+                    && Quantities.Text("critical_damage", listedLeague) is null,
+                    "V14-05 neutral value removes formula from overlay instead of writing 'code'");
+
+                // External layer changes BETWEEN two Quantities.Version reads -> ReadEffectiveSnapshot retries and returns consistent pair!
+                int hookCalls = 0;
+                IDisposable? midReadExternal = null;
+                try
+                {
+                    var consistentSnap = FormulaLabEngine.ReadEffectiveSnapshot("critical_damage", listedLeague, () =>
+                    {
+                        if (++hookCalls == 1)
+                            midReadExternal = Quantities.SetScoped(new Dictionary<string, string> { ["critical_damage"] = "code * 2" });
+                    });
+                    Check(hookCalls == 2 && consistentSnap.Consistent && consistentSnap.Active && consistentSnap.Text == "code * 2",
+                        "V14-05 ReadEffectiveSnapshot retries on mid-read Quantities.Version bump and returns consistent Active/Text");
+                }
+                finally { midReadExternal?.Dispose(); }
+
+                // Pre-existing external active override (even with IDENTICAL text!) must be rejected with 409 conflict without clobbering.
+                using (Quantities.SetScoped(new Dictionary<string, string> { ["critical_damage"] = "code * 125 / 100" }))
+                {
+                    var conflictRes = lab.ApplySheetValues("test_guard",
+                        new Dictionary<string, JsonElement>
+                        {
+                            ["armour_damage_reduction"] = ParseEl("130"),
+                            ["critical_damage"] = ParseEl("125"),
+                        },
+                        verifyLeague: listedLeague);
+                    Check(!conflictRes.Ok && conflictRes.Status == 409 && conflictRes.Code == "conflict"
+                        && Quantities.Text("critical_damage", listedLeague) == "code * 125 / 100"
+                        && Quantities.Text("armour_damage_reduction", listedLeague) == "clamp(code * 130 / 100, 0, 90)",
+                        "V14-05 refuses foreign active override even on identical text (409) and preserves neighboring layer");
+                }
+
+                // Clear sheet -> releases shared handle and restores baseline (false, null); Faustus untouched!
+                var cleared = lab.ClearSheet("test_guard", verifyLeague: listedLeague);
+                Check(cleared.Ok && cleared.PublishedCount == 0 && !lab.HasActiveScopedHandle
+                    && !Quantities.Active("armour_damage_reduction", listedLeague)
+                    && Quantities.Text("armour_damage_reduction", listedLeague) is null
+                    && Quantities.Text(CurrencyExchangeEngine.GoldFeeQuantityId, listedLeague) == faustusInitialText,
+                    "V14-05 ClearSheet releases handle, restores baseline Active/Text, and preserves Faustus");
+
+                // Re-enable then test idempotent double Dispose() -> releases handle & verifies clean baseline.
+                var reOn = lab.ApplySheetValues("test_guard",
+                    new Dictionary<string, JsonElement> { ["armour_damage_reduction"] = ParseEl("115") },
+                    verifyLeague: listedLeague);
+                Check(reOn.Ok && Quantities.Active("armour_damage_reduction", listedLeague), "V14-05 re-enable before Dispose");
+                lab.Dispose();
+                lab.Dispose(); // idempotent second call
+                Check(lab.IsDisposed && !lab.HasActiveScopedHandle
+                    && !Quantities.Active("armour_damage_reduction", listedLeague)
+                    && Quantities.Text("armour_damage_reduction", listedLeague) is null
+                    && lab.LastDisposeConflicts.Count == 0
+                    && Quantities.Text(CurrencyExchangeEngine.GoldFeeQuantityId, listedLeague) == faustusInitialText,
+                    "V14-05 double Dispose is idempotent, restores baseline Active/Text, and keeps Faustus intact");
+            }
+
+            // 4) GameData.Current.Revision drift test: swapped dt/remaining on new revision blocks write with 422.
+            {
+                int fakeRev = 1;
+                string lockTakes = "code; remaining, dt";
+                IReadOnlyList<IReadOnlyDictionary<string, object?>> FakeRows() =>
+                [
+                    new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["id"] = "wave18_heist_lockdown_tick_live",
+                        ["unit"] = "seconds",
+                        ["takes"] = lockTakes,
+                        ["origin"] = "HeistMissionController.cs",
+                    },
+                ];
+
+                using var revLab = new FormulaLabEngine("v1405-rev-check", _ => { }, rowProvider: FakeRows, revisionProvider: () => fakeRev);
+                using var regLock = revLab.RegisterSheet(new FormulaSheetSpec("test_heist", "leagues/heist/calculations", "Кража", "Heist",
+                    [new("wave18_heist_lockdown_tick_live", "Отсчёт", "Lockdown", FormulaMode.Lock, "s")]));
+
+                var okBeforeDrift = revLab.ApplySheetValues("test_heist",
+                    new Dictionary<string, JsonElement> { ["wave18_heist_lockdown_tick_live"] = ParseEl("150") });
+                Check(okBeforeDrift.Ok && revLab.RevalidateForCurrentRevision(), "V14-05 valid Lock takes applies at rev 1");
+
+                // Simulate GameData revision bump where dt and remaining got swapped!
+                lockTakes = "code; dt, remaining";
+                fakeRev = 2;
+                Check(!revLab.RevalidateForCurrentRevision(), "V14-05 RevalidateForCurrentRevision detects takes drift on revision bump");
+                var blockedAfterDrift = revLab.ApplySheetValues("test_heist",
+                    new Dictionary<string, JsonElement> { ["wave18_heist_lockdown_tick_live"] = ParseEl("125") });
+                Check(!blockedAfterDrift.Ok && blockedAfterDrift.Status == 422,
+                    "V14-05 blocks writing row with drifted swapped dt/remaining signature on new GameData revision");
+            }
+
+            // 5) Read-only integration check: PatchNotes, Presets, Revisions, ModCompatibility stay neutral.
+            {
+                if (File.Exists(v14Path)) File.Delete(v14Path);
+                if (File.Exists(currencyPath)) File.Delete(currencyPath);
+                var rState = new BalanceStudioState(_ => { });
+                var rAccess = new AccessControl(_ => { });
+                int editsBefore = RevisionHistoryService.CountActiveEdits(rState.Current, rAccess.Current);
+                var pnBefore = new PatchNotes(false, "Test", rState.Version, webRoot);
+                pnBefore.Build(rState.Current, rAccess.Current);
+                using var rV14 = new V14Engine(rState, "v1405-integration", _ => { });
+                rV14.Start();
+                using var rLab = new FormulaLabEngine(rV14.OwnerId, _ => { });
+                rLab.Register(rV14);
+                var pnAfter = new PatchNotes(false, "Test", rState.Version, webRoot);
+                pnAfter.Build(rState.Current, rAccess.Current);
+                Check(ReferenceEquals(rV14.FormulaLab, rLab)
+                    && RevisionHistoryService.CountActiveEdits(rState.Current, rAccess.Current) == editsBefore
+                    && !StudioSubsystemState.FromSnapshot(rState.Current).V14Rules
+                    && rV14.GetPublicRules(allowPlayerPublication: true).IsEmpty
+                    && pnAfter.Sections.Count == pnBefore.Sections.Count,
+                    "V14-05 read-only formulas registration keeps revisions, patch notes, compatibility, and public rules neutral");
+            }
+
+            // 6) Live HTTP checks (BS_CHECK_HTTP == "1") on BOTH HttpListener AND TcpListener fallback!
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int PickPort()
+                {
+                    using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    probe.Start();
+                    return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+                }
+
+                foreach (bool useTcpFallback in new[] { false, true })
+                {
+                    string modeTag = useTcpFallback ? "TcpListener" : "HttpListener";
+                    if (File.Exists(v14Path)) File.Delete(v14Path);
+                    var hState = new BalanceStudioState(_ => { });
+                    var hAccess = new AccessControl(_ => { });
+                    using var hV14 = new V14Engine(hState, "v1405-http-" + modeTag, _ => { });
+                    hV14.Start();
+                    using var hLab = new FormulaLabEngine(hV14.OwnerId, _ => { });
+                    hLab.Register(hV14);
+
+                    var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                    var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                    int adminPort = PickPort(), guestPort = PickPort();
+                    while (guestPort == adminPort) guestPort = PickPort();
+
+                    object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                    {
+                        "port" => adminPort,
+                        "modFolder" => modDir,
+                        "state" => hState,
+                        "access" => hAccess,
+                        "uniqueCatalog" => uniqueCat,
+                        "v14Engine" => hV14,
+                        "log" => (Action<string>)(_ => { }),
+                        _ => null
+                    };
+
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = useTcpFallback;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                    Check(srv.IsListening && srv.PortalRunning
+                        && (!useTcpFallback || (srv.UsingTcpFallback && srv.PortalUsingTcpFallback)),
+                        $"V14-05 HTTP server listening on admin+guest ({modeTag})");
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                    // Admin GET page 1 + page 49 (11 rows) + EN search (0 Cyrillic) + invalid query (400) + POST (405, 0 revisions)
+                    using (var p1 = await http.GetAsync(adminBase + "/api/v14/formulas?page=1&group=all&editable=0&lang=ru"))
+                    using (var p49 = await http.GetAsync(adminBase + "/api/v14/formulas?page=49&lang=en"))
+                    using (var qLast = await http.GetAsync(adminBase + "/api/v14/formulas?q=withered_stack_chaos_taken_pct&lang=en"))
+                    using (var badGrp = await http.GetAsync(adminBase + "/api/v14/formulas?group=invalid_grp"))
+                    using (var jsAdmin = await http.GetAsync(adminBase + "/js/v14-formulas.js"))
+                    {
+                        var j1 = JsonSerializer.Deserialize<JsonElement>(await p1.Content.ReadAsStringAsync());
+                        string p49Raw = await p49.Content.ReadAsStringAsync();
+                        var j49 = JsonSerializer.Deserialize<JsonElement>(p49Raw);
+                        string qLastRaw = await qLast.Content.ReadAsStringAsync();
+                        var jLast = JsonSerializer.Deserialize<JsonElement>(qLastRaw);
+                        Check((int)p1.StatusCode == 200 && j1.GetProperty("ok").GetBoolean()
+                            && j1.GetProperty("total").GetInt32() == 587 && j1.GetProperty("rows").GetArrayLength() == 12
+                            && (int)p49.StatusCode == 200 && j49.GetProperty("rows").GetArrayLength() == 11 && !HasCyrillic(p49Raw)
+                            && (int)qLast.StatusCode == 200 && jLast.GetProperty("total").GetInt32() == 1 && jLast.GetProperty("rows")[0].GetProperty("index").GetInt32() == 587 && !HasCyrillic(qLastRaw)
+                            && (int)badGrp.StatusCode == 400
+                            && (int)jsAdmin.StatusCode == 200,
+                            $"V14-05 admin GET /api/v14/formulas & /js/v14-formulas.js pass ({modeTag})");
+                    }
+
+                    int revsBefore = srv.Revisions.ListSummaries().Count;
+                    using (var postAdmin = await http.PostAsync(adminBase + "/api/v14/formulas",
+                        new StringContent("""{"version":1,"config":{}}""", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)postAdmin.StatusCode == 405 && srv.Revisions.ListSummaries().Count == revsBefore,
+                            $"V14-05 admin POST /api/v14/formulas returns 405 and creates 0 revisions ({modeTag})");
+                    }
+
+                    // Unauthorized admin GET returns 401 auth_required when admin password is enabled without localhost bypass.
+                    hAccess.SetPassword("v1405-test-secret");
+                    hAccess.Update(c => c with { BypassPasswordOnLocalhost = false });
+                    using (var unauthRes = await http.GetAsync(adminBase + "/api/v14/formulas"))
+                    {
+                        Check((int)unauthRes.StatusCode == 401,
+                            $"V14-05 unauthorized admin GET /api/v14/formulas returns 401 ({modeTag})");
+                    }
+                    hAccess.ResetToDefaults(keepPassword: false);
+
+                    // Guest :7076 strict 403 on GET/POST /api/v14/formulas & /js/v14-formulas.js, clean /api/portal/v14/rules
+                    using (var gGet = await http.GetAsync(guestBase + "/api/v14/formulas"))
+                    using (var gPost = await http.PostAsync(guestBase + "/api/v14/formulas",
+                        new StringContent("""{"version":1,"config":{}}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gJs = await http.GetAsync(guestBase + "/js/v14-formulas.js"))
+                    using (var gRules = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    {
+                        string rulesRaw = await gRules.Content.ReadAsStringAsync();
+                        Check((int)gGet.StatusCode == 403
+                            && (int)gPost.StatusCode == 403
+                            && (int)gJs.StatusCode == 403
+                            && (int)gRules.StatusCode == 200
+                            && !HasCyrillic(rulesRaw)
+                            && !rulesRaw.Contains("fx_quantities", StringComparison.OrdinalIgnoreCase)
+                            && !rulesRaw.Contains("armour_damage_reduction", StringComparison.OrdinalIgnoreCase),
+                            $"V14-05 guest :7076 strictly blocks /api/v14/formulas & /js/v14-formulas.js with 403 ({modeTag})");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+            if (origCurrencyText is not null) File.WriteAllText(currencyPath, origCurrencyText);
+            else if (File.Exists(currencyPath)) File.Delete(currencyPath);
         }
     }
 

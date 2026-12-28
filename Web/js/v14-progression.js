@@ -547,7 +547,9 @@ const v14Progression = (() => {
   async function load(opts = {}) {
     if (typeof BS14 === 'undefined' || typeof BS14.getSection !== 'function') return false;
     const isCurrent = loadReq.begin();
-    const signal = opts.silent ? undefined : (typeof bsView === 'function' ? bsView('v1404', true) : undefined);
+    const signal = opts.silent
+      ? undefined
+      : (opts.signal || (typeof studioSignal !== 'undefined' ? studioSignal : (typeof bsView === 'function' ? bsView('campaign') : undefined)));
     const query = {};
     const wantedPlayer = opts.player !== undefined ? opts.player : selectedPlayer;
     if (wantedPlayer) query.player = wantedPlayer;

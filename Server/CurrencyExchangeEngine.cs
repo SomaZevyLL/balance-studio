@@ -15,6 +15,7 @@ namespace BalanceStudio;
 /// </summary>
 public sealed class CurrencyExchangeEngine : IDisposable
 {
+    public const string GoldFeeQuantityId = "currency_exchange_gold_fee";
     static readonly Task<bool> FalseTask = Task.FromResult(false);
 
     sealed class CompiledRules
@@ -140,6 +141,9 @@ public sealed class CurrencyExchangeEngine : IDisposable
     IDisposable? _placeSub;
     IDisposable? _exchangeOptionsHandle;
     IDisposable? _quantitiesHandle;
+    string? _activeGoldFeeFormula;
+
+    internal string? ActiveGoldFeeFormula => Volatile.Read(ref _activeGoldFeeFormula);
 
     long _revPartners = -1;
     long _revMarket = -1;
@@ -259,6 +263,7 @@ public sealed class CurrencyExchangeEngine : IDisposable
 
         // Release previous ExchangeRateStore.Use and Quantities.SetScoped registrations before re-applying.
         Interlocked.Exchange(ref _exchangeOptionsHandle, null)?.Dispose();
+        Volatile.Write(ref _activeGoldFeeFormula, null);
         Interlocked.Exchange(ref _quantitiesHandle, null)?.Dispose();
 
         if (!cfg.Enabled)
@@ -287,9 +292,10 @@ public sealed class CurrencyExchangeEngine : IDisposable
             string expr = BuildGoldFeeFormula(cfg.GoldFeeMultiplier);
             var overrides = new Dictionary<string, string>(1, StringComparer.Ordinal)
             {
-                ["currency_exchange_gold_fee"] = expr,
+                [GoldFeeQuantityId] = expr,
             };
             var qHandle = Quantities.SetScoped(overrides);
+            Volatile.Write(ref _activeGoldFeeFormula, expr);
             Volatile.Write(ref _quantitiesHandle, qHandle);
         }
     }
@@ -549,6 +555,7 @@ public sealed class CurrencyExchangeEngine : IDisposable
             Interlocked.Exchange(ref _marketSub, null)?.Dispose();
             Interlocked.Exchange(ref _placeSub, null)?.Dispose();
             Interlocked.Exchange(ref _exchangeOptionsHandle, null)?.Dispose();
+            Volatile.Write(ref _activeGoldFeeFormula, null);
             Interlocked.Exchange(ref _quantitiesHandle, null)?.Dispose();
         }
     }

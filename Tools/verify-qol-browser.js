@@ -2578,10 +2578,83 @@ async function main() {
           await assertDiffClean('difficulty-leagues');
           await saveDiffShot(`diff-leagues-${lang}-${width}.png`);
 
-          // Cleanly discard test draft so unsaved bar hides before 1z
+          // Cleanly discard test draft so unsaved bar hides before V14-05 check
           await click('#dcSubBtnBase');
           await js(`loadDifficulty('difficulty')`);
           await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'difficulty test draft discarded cleanly');
+
+          // 1y-v1405) Formula Library (#difficulty/formulas): 587 rows, page 49 = 11 rows, search last record,
+          //           empty result, no formula text editor, allowed sheet navigation (#gamba/faustus), RU/EN clean.
+          await click('#panelDifficulty [data-v14-menu="difficulty"] > summary');
+          await until(`document.querySelector('#panelDifficulty [data-v14-menu="difficulty"]')?.open === true`, 'difficulty BS14 menu open');
+          await click('#v1405Btn');
+          await until(`!document.querySelector('#v1405').hidden && document.querySelector('#v1405Count')?.textContent === '587' && document.querySelectorAll('#v1405Rows tr').length === 12`, 'V14-05 formula catalog loaded');
+          const fMeta1 = await js(`(() => ({
+            hash: location.hash,
+            pageInfo: document.querySelector('#v1405PageInfo')?.textContent || '',
+            rows: document.querySelectorAll('#v1405Rows tr').length,
+            textareas: document.querySelectorAll('#v1405 textarea').length,
+            textInputs: document.querySelectorAll('#v1405 input[type="text"]').length,
+            docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            cyr: (document.querySelector('#v1405')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
+          }))()`);
+          assert(fMeta1.hash === '#difficulty/formulas' && fMeta1.pageInfo === '1 / 49' && fMeta1.rows === 12
+            && fMeta1.textareas === 0 && fMeta1.textInputs === 0 && fMeta1.docOv <= 1
+            && (lang !== 'en' || fMeta1.cyr === 0),
+            'V14-05 page 1 checks failed: ' + JSON.stringify(fMeta1));
+
+          // Search last record (#587)
+          await setVal('#v1405Query', 'withered_stack_chaos_taken_pct');
+          await js(`document.querySelector('#v1405Query').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+          await until(`document.querySelectorAll('#v1405Rows tr').length === 1 && document.querySelector('#v1405Rows tr td')?.textContent === '587'`, 'V14-05 last record search');
+
+          // Empty search result
+          await setVal('#v1405Query', 'no_such_formula_xyz_999');
+          await js(`document.querySelector('#v1405Query').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+          await until(`document.querySelector('#v1405Rows')?.innerText.includes(${JSON.stringify(lang === 'ru' ? 'Ничего не найдено' : 'No results')})`, 'V14-05 empty search state');
+
+          // Clear search & verify page 49 has exact 11 rows ending at 587
+          await setVal('#v1405Query', '');
+          await js(`document.querySelector('#v1405Query').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
+          await until(`document.querySelector('#v1405PageInfo')?.textContent === '1 / 49'`, 'V14-05 reset search to 49 pages');
+          await js(`delete window.__v1405p49; (async () => {
+            const r = await BS14.getSection('formulas', { query: { page: '49', group: 'all', editable: '0', lang } });
+            window.__v1405p49 = r?.data ? { page: r.data.page, count: r.data.rows.length, last: r.data.rows[r.data.rows.length - 1]?.index, ver: r.data.version } : null;
+          })()`);
+          await until(`window.__v1405p49 !== undefined`, 'V14-05 page 49 fetch');
+          const p49 = await js(`window.__v1405p49`);
+          assert(p49 && p49.page === 49 && p49.count === 11 && p49.last === 587 && Number.isInteger(p49.ver), 'V14-05 page 49 must have 11 rows ending at 587: ' + JSON.stringify(p49));
+
+          // Check normal & compact densities on #difficulty/formulas (1-row header <= 102px, 0 overflow, 0 Cyrillic in EN)
+          for (const density of ['Normal', 'Compact']) {
+            await click('#btnDensity' + density);
+            await wait(60);
+            const fDens = await js(`(() => {
+              const hdr = document.querySelector('#studioHeader');
+              const tabs = [...hdr.querySelectorAll('.tab')];
+              const tops = tabs.map(t => Math.round(t.getBoundingClientRect().top));
+              return {
+                hdrH: Math.round(hdr.getBoundingClientRect().height),
+                topSpread: Math.max(...tops) - Math.min(...tops),
+                docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                cyr: (document.querySelector('#v1405')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
+              };
+            })()`);
+            assert(fDens.hdrH <= 102 && fDens.topSpread <= 2 && fDens.docOv <= 1 && (lang !== 'en' || fDens.cyr === 0),
+              `V14-05 ${density} layout (${lang} ${width}x${height}): ` + JSON.stringify(fDens));
+          }
+          await click('#btnDensityNormal');
+
+          // Filter editable=1 and navigate to allowed sheet (#gamba/faustus)
+          await click('#v1405Editable');
+          await until(`document.querySelector('#v1405Rows [data-v1405-sheet="gamba/faustus"]') !== null`, 'V14-05 editable Faustus row');
+          await click('#v1405Rows [data-v1405-sheet="gamba/faustus"]');
+          await until(`document.querySelector('#tabBtnGamba.active') && document.querySelector('#gSubFaustus.active')`, 'V14-05 navigation to allowed sheet #gamba/faustus');
+          await click('#gSubChance');
+
+          // Return cleanly to Difficulty
+          await click('#tabBtnDifficulty');
+          await until(`!document.querySelector('#panelDifficulty').classList.contains('hidden')`, 'returned cleanly to Difficulty');
         } finally {
           useRealDifficultyApi = false;
         }
@@ -2618,6 +2691,19 @@ async function main() {
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier: gId });
 
         assert.equal(await js(`document.querySelectorAll('[data-ptab]').length`), 9);
+        const guestV1405 = await js(`(async () => {
+          const rulesRes = await fetch('/api/portal/v14/rules?lang=' + encodeURIComponent(bsStorage.getLang()));
+          const rulesTxt = await rulesRes.text();
+          return {
+            hasBs14: typeof BS14 !== 'undefined',
+            hasFormulas: typeof v14Formulas !== 'undefined',
+            hasNode: document.querySelector('#v1405') !== null,
+            rulesOk: rulesRes.status === 200,
+            leaksFormula: /fx_quantities|clamp\\(|armour_damage_reduction|base_fee/i.test(rulesTxt),
+          };
+        })()`);
+        assert(!guestV1405.hasBs14 && !guestV1405.hasFormulas && !guestV1405.hasNode && guestV1405.rulesOk && !guestV1405.leaksFormula,
+          'Guest portal 7076 must not expose BS14, V14-05 formula library, or formula expressions: ' + JSON.stringify(guestV1405));
 
         // 2a-pn) Guest Patch Notes journal redesign (compact hero + summary line, sticky filter bar, 2-col feed + TOC, no KPIs/duplicate badges/accordions)
         await until(`document.querySelector('.pn-journal') !== null && document.querySelectorAll('.pn-entry').length === 2`, 'guest patchnotes journal layout');
@@ -3159,6 +3245,11 @@ async function main() {
           await openJump();
           await enterJump('deepwater', "document.querySelector('#tabBtnLeagues.active') && document.querySelector('#lgDetailHost [data-lg-group=\"deepwater\"]') !== null");
           await click('#lgDetailHost [data-lg-back]');
+          await openJump();
+          await enterJump('формулы', "document.querySelector('#tabBtnDifficulty.active') && !document.querySelector('#v1405').hidden && document.querySelector('#v1405Title.bs-search-highlight') !== null");
+          await click('#panelDifficulty [data-v14-back]');
+          await until(`document.querySelector('#v1405').hidden && !document.querySelector('#panelDifficulty .bs-page-header').hasAttribute('data-v14-covered')`, 'V14-05 Back to settings restores Difficulty panel');
+          await click('#tabBtnGems');
           await openJump();
           await click('#jumpList .jump-group button');
           assert.equal(await js("window.bsStorage.get('bs_admin_search_recent')"), null);

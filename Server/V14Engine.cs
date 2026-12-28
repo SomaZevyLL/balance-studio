@@ -33,6 +33,7 @@ public sealed class V14Engine : IDisposable
     int _activeSectionCount;
     int _started;
     int _disposed;
+    FormulaLabEngine? _formulaLab;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -44,8 +45,13 @@ public sealed class V14Engine : IDisposable
 
     public string OwnerId => _ownerId;
     public V14Registry Registry => _registry;
+    public FormulaLabEngine? FormulaLab => Volatile.Read(ref _formulaLab);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
+
+    internal void AttachFormulaLab(FormulaLabEngine lab) => Volatile.Write(ref _formulaLab, lab);
+
+    internal void DetachFormulaLab(FormulaLabEngine lab) => Interlocked.CompareExchange(ref _formulaLab, null, lab);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)
@@ -375,6 +381,7 @@ public sealed class V14Engine : IDisposable
                 catch { }
             }
             _ownedRegistrations.Clear();
+            Volatile.Write(ref _formulaLab, null);
         }
     }
 }
