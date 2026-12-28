@@ -173,7 +173,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -2871,6 +2871,318 @@ async function runV14FrameworkVmTests() {
       && fRows.children.length === 1 && fRows.children[0].children[0].textContent === 'No results',
       'V14-05 VM retry clears error and renders No results on empty query');
   }
+
+  // 15) V14-12 + V14-13 Module Overrides & Settlers/Wildwood/Shrines (unified v14.modules in League Hub):
+  //     pure DOM, 0 fetch/alert/confirm/bsView(..., true), 0 guest portal exposure, exact RU/EN labels,
+  //     LEAGUE_HUB_REGISTRY inner tabs, deep routes, Ctrl+K, and interactive VM tests.
+  {
+    const modJs = scripts.get('js/v14-modules.js') || '';
+    const setJs = scripts.get('js/v14-settlers.js') || '';
+    const portalHtml = read('portal.html');
+    const combinedModJs = modJs + '\n' + setJs;
+    check(Boolean(modJs) && Boolean(setJs)
+      && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(combinedModJs)
+      && !/\bfetch\s*\(/.test(combinedModJs)
+      && !/\b(?:window\.)?(?:alert|confirm)\s*\(/.test(combinedModJs)
+      && !/\bbsView\s*\([^)]*,\s*true\s*\)/.test(combinedModJs)
+      && !portalHtml.includes('v14-modules.js')
+      && !portalHtml.includes('v14-settlers.js')
+      && !portalHtml.includes('v1412')
+      && !portalHtml.includes('v1413')
+      && !portal.includes('v1412')
+      && !portal.includes('v1413')
+      && !portal.includes('/api/v14/modules'),
+      'V14-12/13 JS uses pure DOM + apiRequest, never resets studioSignal via bsView(..., true), and has 0 guest portal exposure');
+
+    check((html.match(/id="bsUnsavedBar"/g) || []).length === 1,
+      'V14-12/13 keeps strictly one global #bsUnsavedBar');
+
+    const mRu = dictionaries.V14_MODULES_I18N.ru;
+    const mEn = dictionaries.V14_MODULES_I18N.en;
+    const sRu = dictionaries.V14_SETTLERS_I18N.ru;
+    const sEn = dictionaries.V14_SETTLERS_I18N.en;
+
+    check(mRu.title === 'Переопределения модулей' && mEn.title === 'Module overrides'
+      && mRu.main === 'Модуль' && mEn.main === 'Module'
+      && mRu.second === 'Изменения' && mEn.second === 'Changes'
+      && mRu.more === 'Ожидается загрузка' && mEn.more === 'Reload pending'
+      && mRu.ai === 'ИИ · обычный / с бюджетом' && mEn.ai === 'AI · base / budgeted',
+      'V14-12 V14_MODULES_I18N matches exact RU/EN contract labels');
+
+    check(sRu.title === 'Кингсмарш, Дикий лес и эволюция' && sEn.title === 'Kingsmarch, Wildwood and evolution'
+      && sRu.main === 'Город' && sEn.main === 'Town'
+      && sRu.second === 'Дикий лес' && sEn.second === 'Wildwood'
+      && sRu.third === 'Эволюция святилища' && sEn.third === 'Shrine evolution'
+      && sRu.more === 'Карты и отдых' && sEn.more === 'Maps and downtime',
+      'V14-13 V14_SETTLERS_I18N matches exact RU/EN contract labels');
+
+    const allModCopy = [
+      ...Object.values(mRu), ...Object.values(mEn),
+      ...Object.values(sRu), ...Object.values(sEn),
+    ].filter(v => typeof v === 'string').join(' ');
+    check(!/\b(?:client\.db|zero-alloc|fx_quantities|permyriad|aiTimingMode|legacySourceCharacter|evolutionDeclinePerSuccessPermyriad|goldBurnRateMultiplier|offlineCatchupEnabled)\b/i.test(allModCopy),
+      'V14-12/13 user-facing copy excludes banned jargon and raw setting IDs');
+
+    const allModEnCopy = [...Object.values(mEn), ...Object.values(sEn)]
+      .filter(v => typeof v === 'string').join(' ');
+    check(!/[а-яё]/i.test(allModEnCopy), 'V14-12/13 EN dictionaries have 0 Cyrillic');
+
+    // LEAGUE_HUB_REGISTRY inner tabs & no extra virtual cards
+    const hubCtx = vm.createContext({ lang: 'ru', bsSync: undefined });
+    hubCtx.window = hubCtx;
+    vm.runInContext(scripts.get('js/leagues-hub-mirrors.js'), hubCtx, { filename: 'leagues-hub-mirrors.js' });
+    const reg = vm.runInContext('LEAGUE_HUB_REGISTRY', hubCtx);
+    const gmTab = reg.global_maps?.innerTabs?.find(x => x.id === 'modules');
+    const stTab = reg.settlers?.innerTabs?.find(x => x.id === 'native');
+    const wwTab = reg.wildwood?.innerTabs?.find(x => x.id === 'native');
+    const shTab = reg.shrine?.innerTabs?.find(x => x.id === 'evolution');
+    check(gmTab?.kind === 'v14_modules' && gmTab?.domain === 'v14.modules'
+      && stTab?.kind === 'v14_settlers_native' && stTab?.domain === 'v14.modules'
+      && wwTab?.kind === 'v14_wildwood_native' && wwTab?.domain === 'v14.modules'
+      && shTab?.kind === 'v14_shrine_evolution' && shTab?.domain === 'v14.modules'
+      && vm.runInContext('leaguesHubMirrors', hubCtx).getVirtualGroups().length === 5,
+      'LEAGUE_HUB_REGISTRY registers all 4 V14-12/13 inner tabs under existing cards without adding extra cards');
+
+    // Deep routes resolve to exact League Hub cards + inner tabs
+    for (const [hash, card, inner] of [
+      ['#leagues/global_maps/modules', 'global_maps', 'modules'],
+      ['#leagues/settlers/native', 'settlers', 'native'],
+      ['#leagues/wildwood/native', 'wildwood', 'native'],
+      ['#leagues/shrine/evolution', 'shrine', 'evolution'],
+    ]) {
+      const r = ctx.resolveAdminRoute(hash);
+      check(r.tab === 'leagues' && r.sub === card && r.hashRest[1] === inner && !r.v14,
+        `resolveAdminRoute(${hash}) resolves to leagues/${card}/${inner}`);
+    }
+
+    // Ctrl+K search for both RU and EN (V14-12 & V14-13 spec queries)
+    for (const localeCode of ['ru', 'en']) {
+      ctx.lang = localeCode;
+      const items = qs.build();
+      const topQueries = localeCode === 'ru'
+        ? [
+            ['модуль', '#v1412Title'],
+            ['перезагрузка', '#v1412Title'],
+            ['кингсмарш', '#v1413Title'],
+            ['поселение', '#v1413Title'],
+            ['дикий лес нативный', '#v1413Second'],
+            ['эволюция', '#v1413Third'],
+          ]
+        : [
+            ['module overrides', '#v1412Title'],
+            ['reload', '#v1412Title'],
+            ['kingsmarch', '#v1413Title'],
+            ['wildwood native', '#v1413Second'],
+            ['evolution', '#v1413Third'],
+          ];
+      for (const [q, expectedSel] of topQueries) {
+        const top = qs.results(items, q)[0]?.item;
+        check(top && top.selector === expectedSel && top.tab === 'leagues',
+          `V14-12/13 Ctrl+K (${localeCode}) "${q}" -> ${expectedSel}, got ${top?.selector}`);
+      }
+      for (const [q, expectedSel] of [['руда', '#v1413Title'], ['огоньки', '#v1413Second'], ['wildwood', '#v1413Second']]) {
+        const hits = qs.results(items, q).map(r => r.item.selector);
+        check(hits.includes(expectedSel),
+          `V14-12/13 Ctrl+K (${localeCode}) "${q}" includes ${expectedSel}, got ${JSON.stringify(hits.slice(0, 5))}`);
+      }
+    }
+
+    // Interactive VM test: sync-bridge + v14 + v14-modules + v14-settlers
+    const mDom = createMiniDom();
+    const hostGlobal = mDom.document.createElement('div');
+    const hostSettlers = mDom.document.createElement('div');
+    const hostWildwood = mDom.document.createElement('div');
+    const hostShrine = mDom.document.createElement('div');
+    mDom.document.body.append(hostGlobal, hostSettlers, hostWildwood, hostShrine);
+
+    const serverModules = {
+      Game: {
+        id: 'Game', stamp: 'absent', status: 'ready', external: false, writable: true, applies: 'nextArea',
+        base: { aiTimingMode: 'base' }, values: { aiTimingMode: null }, previousValues: null, audit: [],
+      },
+      Settlers: {
+        id: 'Settlers', stamp: 'absent', status: 'ready', external: false, writable: true, applies: 'reload',
+        base: {
+          goldBurnRateMultiplier: 1, wageMultiplier: 1, miningSpeedMultiplier: 1,
+          smeltingSpeedMultiplier: 1, farmingSpeedMultiplier: 1, cropYieldMultiplier: 1,
+          disenchantingSpeedMultiplier: 1, dustYieldMultiplier: 1, shippingSpeedMultiplier: 1,
+          shippingRiskMultiplier: 1, shippingRewardMultiplier: 1, mappingSpeedMultiplier: 1,
+          mappingDeathChanceMultiplier: 1, oreFoundMultiplier: 1, bossAmbushChanceMultiplier: 1, offlineCatchupEnabled: true,
+        },
+        values: {
+          goldBurnRateMultiplier: null, wageMultiplier: null, miningSpeedMultiplier: null,
+          smeltingSpeedMultiplier: null, farmingSpeedMultiplier: null, cropYieldMultiplier: null,
+          disenchantingSpeedMultiplier: null, dustYieldMultiplier: null, shippingSpeedMultiplier: null,
+          shippingRiskMultiplier: null, shippingRewardMultiplier: null, mappingSpeedMultiplier: null,
+          mappingDeathChanceMultiplier: null, oreFoundMultiplier: null, bossAmbushChanceMultiplier: null, offlineCatchupEnabled: null,
+        },
+        previousValues: null, audit: [],
+      },
+      Wildwood: {
+        id: 'Wildwood', stamp: 'absent', status: 'ready', external: false, writable: true, applies: 'nextArea',
+        base: { spawnChancePct: 8, minAreaLevel: 83, wispYieldMultiplier: 1, fuelMultiplier: 1 },
+        values: { spawnChancePct: null, minAreaLevel: null, wispYieldMultiplier: null, fuelMultiplier: null },
+        previousValues: null, audit: [],
+      },
+      Shrines: {
+        id: 'Shrines', stamp: 'absent', status: 'ready', external: false, writable: true, applies: 'restart',
+        base: { evolutionDeclinePerSuccessPermyriad: 100 },
+        values: { evolutionDeclinePerSuccessPermyriad: null },
+        previousValues: null, audit: [],
+      },
+    };
+
+    let openCardState = { cardId: 'global_maps', innerTab: 'modules' };
+    let wildwoodConflict = false;
+    let confirmCalls = [];
+    let applyCalls = [];
+    let bsViewResetCalls = 0;
+    const sharedSignal = new AbortController().signal;
+
+    const mCtx = vm.createContext({
+      document: mDom.document,
+      $: id => mDom.document.getElementById(id),
+      lang: 'ru',
+      studioSignal: sharedSignal,
+      bsView: (_name, reset) => { if (reset) bsViewResetCalls++; return sharedSignal; },
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      getOpenLeagueCard: () => openCardState,
+      openLeagueCard: (c, i) => { openCardState = { cardId: c, innerTab: i }; },
+      refreshLeagueHubBadges: () => {},
+      toast: () => {},
+      bsConfirm: async (body, opts) => { confirmCalls.push({ body, opts }); return true; },
+      apiRequest: async (url, opts = {}) => {
+        if (url === '/api/v14/modules') {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true,
+              modules: Object.values(serverModules).map(m => ({
+                id: m.id, stamp: m.stamp, status: m.status, external: m.external, writable: m.writable,
+                applies: m.applies, overridesCount: Object.values(m.values).filter(v => v !== null).length,
+              })),
+            },
+          };
+        }
+        if (url.startsWith('/api/v14/modules?id=')) {
+          const id = decodeURIComponent(url.split('=')[1]);
+          const m = serverModules[id];
+          return { ok: true, status: 200, data: { ok: true, ...m, base: { ...m.base }, values: { ...m.values }, schema: [], audit: [...m.audit] } };
+        }
+        if (url === '/api/v14/modules/preview') {
+          const body = JSON.parse(opts.body);
+          const m = serverModules[body.id];
+          if (body.id === 'Wildwood' && wildwoodConflict) {
+            return { ok: false, status: 409, data: { ok: false, code: 'conflict', stamp: 'ext-stamp-99', external: true } };
+          }
+          const diff = Object.entries(body.changes || {}).map(([k, after]) => ({ key: k, before: m.values[k] ?? null, after }));
+          return {
+            ok: true, status: 200,
+            data: { ok: true, id: body.id, stamp: m.stamp, external: false, writable: m.writable, diff, token: 'tok-' + body.id, flatJson: JSON.stringify(body.changes || {}) },
+          };
+        }
+        if (url === '/api/v14/modules/apply') {
+          const body = JSON.parse(opts.body);
+          applyCalls.push(body);
+          const m = serverModules[body.id];
+          m.stamp = 'applied-' + body.id + '-1';
+          m.status = 'pending';
+          return { ok: true, status: 202, data: { ok: true, id: body.id, status: 'pending', stamp: m.stamp } };
+        }
+        return { ok: false, status: 404 };
+      },
+    });
+    mCtx.window = mCtx;
+    vm.runInContext(scripts.get('js/sync-bridge.js'), mCtx, { filename: 'sync-bridge.js' });
+    vm.runInContext(v14Js, mCtx, { filename: 'v14.js' });
+    vm.runInContext(modJs, mCtx, { filename: 'v14-modules.js' });
+    vm.runInContext(setJs, mCtx, { filename: 'v14-settlers.js' });
+
+    const mSync = mCtx.bsSync;
+    const mApi = mCtx.v14Modules;
+    const sApi = mCtx.v14Settlers;
+
+    check(mSync.has('v14.modules') && mSync.domains().includes('v14.modules'), 'V14-12/13 registers unified v14.modules domain in window.bsSync');
+
+    // Render all 4 tabs and verify structure
+    mApi.renderGlobalModulesTab(hostGlobal, () => true);
+    sApi.renderSettlersTab(hostSettlers, () => true);
+    sApi.renderWildwoodTab(hostWildwood, () => true);
+    sApi.renderShrineEvolutionTab(hostShrine, () => true);
+    await new Promise(r => setTimeout(r, 0));
+
+    check(mDom.document.getElementById('v1412Title')?.textContent === 'Переопределения модулей'
+      && mDom.document.getElementById('v1412Main')?.textContent === 'Модуль'
+      && mDom.document.getElementById('v1412Second')?.textContent === 'Изменения'
+      && mDom.document.getElementById('v1412Ai')?.textContent === 'ИИ · обычный / с бюджетом'
+      && mDom.document.getElementById('v1412AiSelect')?.tagName === 'SELECT'
+      && mDom.document.getElementById('v1412More')?.parentElement?.open === false
+      && mDom.document.getElementById('v1412StatusRows')?.children.length === 4,
+      'V14-12 VM renders Game AI selector, 4-module summary table, and closed reload/audit details');
+
+    const townInputs = hostSettlers.querySelectorAll('.v14-row')[0]?.querySelectorAll('input') || [];
+    const resDet = mDom.document.getElementById('v1413ResourcesDetails');
+    const mapsDet = mDom.document.getElementById('v1413MapsDetails');
+    check(mDom.document.getElementById('v1413Title')?.textContent === 'Кингсмарш, Дикий лес и эволюция'
+      && mDom.document.getElementById('v1413Main')?.textContent === 'Город'
+      && townInputs.length === 6
+      && resDet?.open === false && resDet?.querySelectorAll('input').length === 5
+      && mapsDet?.open === false && mapsDet?.querySelectorAll('input').length === 5
+      && hostSettlers.querySelectorAll('input').length === 16,
+      'V14-13 Settlers VM renders 6 visible Town fields + 2 closed details (5 + 5 = 16 total fields)');
+
+    check(mDom.document.getElementById('v1413Second')?.textContent === 'Дикий лес'
+      && hostWildwood.querySelectorAll('input').length === 4
+      && mDom.document.getElementById('v1413Third')?.textContent === 'Эволюция святилища'
+      && hostShrine.querySelectorAll('input').length === 1
+      && (mDom.document.getElementById('v1413ShrineExample')?.textContent || '').includes('9.9%'),
+      'V14-13 Wildwood (4 fields) and Shrine Evolution (1 field + live 10% -> 9.9% example) render properly');
+
+    // Edit 3 modules at once -> confirm ONLY currently open module (Shrines) -> Settlers & Wildwood drafts remain!
+    mApi.setDraftField('Settlers', 'wageMultiplier', '0');
+    mApi.setDraftField('Settlers', 'offlineCatchupEnabled', false);
+    mApi.setDraftField('Wildwood', 'spawnChancePct', '12');
+    mApi.setDraftField('Shrines', 'evolutionDeclinePerSuccessPermyriad', '250');
+    check(mSync.dirtyCount(['v14.modules']) === 4, 'Editing Settlers (2) + Wildwood (1) + Shrines (1) yields dirtyCount === 4');
+
+    openCardState = { cardId: 'shrine', innerTab: 'evolution' };
+    const saveRes = await mSync.saveMany(['v14.modules'], { silentToast: true });
+    check(saveRes.ok === true
+      && applyCalls.length === 1 && applyCalls[0].id === 'Shrines'
+      && confirmCalls.length === 1 && confirmCalls[0].body.includes('Святилища')
+      && mApi.getModuleState('Shrines').status === 'pending'
+      && mApi.countModuleDirty('Shrines') === 0
+      && mApi.countModuleDirty('Settlers') === 2
+      && mApi.countModuleDirty('Wildwood') === 1
+      && mSync.dirtyCount(['v14.modules']) === 3,
+      'Saving while viewing shrine/evolution confirms & applies ONLY Shrines (202 pending) and preserves Settlers + Wildwood drafts');
+
+    // F5 reload simulation keeps Shrines in pending state (no false ready)
+    await mApi.loadModule('Shrines', { keepDraft: false });
+    check(mApi.getModuleState('Shrines').status === 'pending',
+      'Reloading Shrines after apply preserves pending status without fake ready badge');
+
+    // 409 conflict on Wildwood marks external without losing draft
+    wildwoodConflict = true;
+    const pr409 = await mApi.requestPreview('Wildwood');
+    check(pr409.ok === false && pr409.status === 409
+      && mApi.getModuleState('Wildwood').external === true
+      && mApi.getModuleState('Wildwood').status === 'external'
+      && mApi.countModuleDirty('Wildwood') === 1,
+      '409 conflict marks Wildwood external and keeps unsaved draft intact');
+
+    // RU -> EN language switch preserves drafts and emits 0 Cyrillic
+    mCtx.lang = 'en';
+    sApi.renderSettlersTab(hostSettlers, () => true);
+    sApi.renderShrineEvolutionTab(hostShrine, () => true);
+    const collectText = n => (n.textContent || '') + ' ' + (n.children || []).map(collectText).join(' ');
+    const enDomText = collectText(hostSettlers) + ' ' + collectText(hostShrine);
+    check(!/[а-яё]/i.test(enDomText)
+      && mApi.getModuleState('Settlers').draft.wageMultiplier === '0'
+      && mApi.getModuleState('Settlers').draft.offlineCatchupEnabled === false
+      && bsViewResetCalls === 0,
+      'V14-12/13 RU->EN switch preserves drafts, produces 0 Cyrillic in DOM, and never calls bsView(..., true)');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -2879,7 +3191,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02/03/04/05 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02/03/04/05/12/13 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

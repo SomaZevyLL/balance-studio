@@ -20,7 +20,12 @@ const LEAGUES_HUB_I18N = {
     tagExchange: 'Биржа',
     tagEconomy: 'Экономика',
     tagLoot: 'Лут',
+    tagModules: 'Модули',
     tabMap: 'Встречи на картах',
+    tabGlobalModules: 'Модули',
+    tabSettlersNative: 'Кингсмарш',
+    tabWildwoodNative: 'Модуль леса',
+    tabShrineEvolution: 'Эволюция',
     tabBreachMap: 'Встречи и карты',
     tabWombgifts: 'Wombgifts',
     tabBreachTree: 'Дерево Breach',
@@ -137,7 +142,12 @@ const LEAGUES_HUB_I18N = {
     tagExchange: 'Exchange',
     tagEconomy: 'Economy',
     tagLoot: 'Loot',
+    tagModules: 'Modules',
     tabMap: 'Map Encounters',
+    tabGlobalModules: 'Modules',
+    tabSettlersNative: 'Kingsmarch',
+    tabWildwoodNative: 'Forest Module',
+    tabShrineEvolution: 'Evolution',
     tabBreachMap: 'Encounters & Maps',
     tabWombgifts: 'Wombgifts',
     tabBreachTree: 'Breach Tree',
@@ -241,7 +251,15 @@ const LEAGUES_HUB_I18N = {
 // Declarative Hub registry — future v1.4 tickets (V14-13 Settlers, V14-15 Simulacrum, V14-17 Sanctum,
 // V14-18 League Calculations, V14-19 Tempest, V14-39 Mercenaries, V14-40 Shrines) extend innerTabs here.
 const LEAGUE_HUB_REGISTRY = {
-  global_maps: { diffKey: null, badges: [['tagMaps', '']], related: [] },
+  global_maps: {
+    diffKey: null,
+    badges: [['tagMaps', ''], ['tagModules', 'accent']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'modules', labelKey: 'tabGlobalModules', kind: 'v14_modules', domain: 'v14.modules', moduleId: 'Game' }
+    ],
+    related: []
+  },
   atlas_endgame: {
     diffKey: null,
     badges: [['tagMaps', ''], ['tagTree', 'info'], ['tagLoot', '']],
@@ -255,7 +273,15 @@ const LEAGUE_HUB_REGISTRY = {
     badges: [['tagMaps', ''], ['tagDiff', 'info']],
     related: [{ labelKey: 'openLootChests', jump: () => { switchTab('loot', 'loot'); if (typeof switchLootSub === 'function') switchLootSub('monsters'); } }]
   },
-  shrine: { diffKey: null, badges: [['tagMaps', '']], related: [] },
+  shrine: {
+    diffKey: null,
+    badges: [['tagMaps', ''], ['tagModules', 'accent']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'evolution', labelKey: 'tabShrineEvolution', kind: 'v14_shrine_evolution', domain: 'v14.modules', moduleId: 'Shrines' }
+    ],
+    related: []
+  },
   anarchy: { diffKey: 'rogue_exile', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
   torment: { diffKey: 'torment', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
   vaal_side: {
@@ -282,9 +308,10 @@ const LEAGUE_HUB_REGISTRY = {
   mercenary: { diffKey: 'mercenary', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
   wildwood: {
     diffKey: 'wildwood',
-    badges: [['tagMaps', ''], ['tagRestored', 'ok'], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagModules', 'accent'], ['tagRestored', 'ok'], ['tagDiff', 'info']],
     innerTabs: [
       { id: 'map', labelKey: 'tabWildwoodSpawn', kind: 'wildwood_spawn', domain: 'affliction' },
+      { id: 'native', labelKey: 'tabWildwoodNative', kind: 'v14_wildwood_native', domain: 'v14.modules', moduleId: 'Wildwood' },
       { id: 'affliction', labelKey: 'tabWildwoodAff', kind: 'mirror_affliction', domain: 'affliction' },
       { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
     ],
@@ -365,9 +392,10 @@ const LEAGUE_HUB_REGISTRY = {
   },
   settlers: {
     diffKey: 'settlers',
-    badges: [['tagMaps', ''], ['tagExchange', 'ok'], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagModules', 'accent'], ['tagExchange', 'ok'], ['tagDiff', 'info']],
     innerTabs: [
       { id: 'map', labelKey: 'tabSettlersOres', kind: 'settlers_map' },
+      { id: 'native', labelKey: 'tabSettlersNative', kind: 'v14_settlers_native', domain: 'v14.modules', moduleId: 'Settlers' },
       { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
     ],
     related: []
@@ -504,6 +532,10 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'labyrinth') total += bsSync.countActive('lab_orb');
     if (groupId === 'cadiro') total += bsSync.countActive('cadiro');
     if (groupId === 'valdo') total += bsSync.countActive('gamba.valdo');
+    if (groupId === 'global_maps') total += bsSync.countActive('v14.modules', 'Game');
+    if (groupId === 'settlers') total += bsSync.countActive('v14.modules', 'Settlers');
+    if (groupId === 'wildwood') total += bsSync.countActive('v14.modules', 'Wildwood');
+    if (groupId === 'shrine') total += bsSync.countActive('v14.modules', 'Shrines');
     if (spec.diffKey) total += bsSync.countActive('difficulty', spec.diffKey);
     return total;
   }
@@ -548,6 +580,8 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'labyrinth' && bsSync.isDirty('lab_orb')) return true;
     if (groupId === 'cadiro' && bsSync.isDirty('cadiro')) return true;
     if (groupId === 'valdo' && bsSync.isDirty('gamba.valdo')) return true;
+    const modByGroup = { global_maps: 'Game', settlers: 'Settlers', wildwood: 'Wildwood', shrine: 'Shrines' };
+    if (modByGroup[groupId] && bsSync.get('v14.modules')?.isModuleDirty?.(modByGroup[groupId])) return true;
     if (spec.diffKey) {
       const dAd = bsSync.get('difficulty');
       if (dAd?.isLoaded?.()) {
@@ -570,6 +604,10 @@ const leaguesHubMirrors = (() => {
     if (tab.kind === 'mirror_lab_orb') return bsSync.countActive('lab_orb');
     if (tab.kind === 'mirror_cadiro') return bsSync.countActive('cadiro');
     if (tab.kind === 'mirror_valdo') return bsSync.countActive('gamba.valdo');
+    if (tab.kind === 'v14_modules') return bsSync.countActive('v14.modules', 'Game');
+    if (tab.kind === 'v14_settlers_native') return bsSync.countActive('v14.modules', 'Settlers');
+    if (tab.kind === 'v14_wildwood_native') return bsSync.countActive('v14.modules', 'Wildwood');
+    if (tab.kind === 'v14_shrine_evolution') return bsSync.countActive('v14.modules', 'Shrines');
     if (tab.kind === 'mirror_difficulty') return spec.diffKey ? bsSync.countActive('difficulty', spec.diffKey) : 0;
     return 0;
   }
@@ -581,10 +619,17 @@ const leaguesHubMirrors = (() => {
     const pushIf = (hay, label, innerTab, focusSelector) => {
       if (hay.toLowerCase().includes(q)) hits.push({ label, innerTab, focusSelector });
     };
+    if (groupId === 'global_maps') {
+      pushIf('модуль настройки перезагрузка modules overrides reload ии бюджет ai timing budgeted', ht.tabGlobalModules, 'modules', '#v1412Title');
+    }
+    if (groupId === 'shrine') {
+      pushIf('эволюция святилище снижение шанса shrine evolution decline', ht.tabShrineEvolution, 'evolution', '#v1413Third');
+    }
     if (groupId === 'breach') {
       pushIf('breach tree genesis branch points cap power foulborn дерево брич ветки очки награды', ht.tabBreachTree, 'breach_tree', '.lg-breach-tree-mirror');
     }
     if (groupId === 'wildwood') {
+      pushIf('дикий лес огоньки свет топливо шанс уровень wildwood wisps fuel spawn area level native', ht.tabWildwoodNative, 'native', '#v1413Second');
       pushIf('affliction primalist warden warlock charm twwt that which was taken forest chance уровень чармы восхождения прималист хранитель чернокнижник', ht.tabWildwoodAff, 'affliction', '.lg-aff-mirror');
     }
     if (groupId === 'harvest') {
@@ -594,6 +639,7 @@ const leaguesHubMirrors = (() => {
       pushIf('fossil delve pool weight multiplier фоссилы ископаемые пулы вес модов', ht.tabDelvePools, 'delve_pools', '.lg-delve-pools-mirror');
     }
     if (groupId === 'settlers') {
+      pushIf('поселенцы кингсмарш руда зарплата золото плавка ферма порт карты отдых settlers kingsmarch ore wage gold smelting farming shipping mapping offline native', ht.tabSettlersNative, 'native', '#v1413Title');
       pushIf('faustus currency exchange gold биржа фаустус обмен валюты', ht.openFaustus, 'map', '.lg-settlers-exchange');
     }
     if (groupId === 'synthesis') {
@@ -1833,6 +1879,10 @@ const leaguesHubMirrors = (() => {
     }
     if (groupId === 'valdo' && bsSync.get('gamba.valdo')?.isLoaded?.() && typeof GAMBA_VALDO_DEFAULTS !== 'undefined') {
       bsSync.update('gamba.valdo', d => { Object.assign(d, structuredClone(GAMBA_VALDO_DEFAULTS)); }, ORIGIN);
+    }
+    const modByGroup = { global_maps: 'Game', settlers: 'Settlers', wildwood: 'Wildwood', shrine: 'Shrines' };
+    if (modByGroup[groupId] && bsSync.get('v14.modules')?.resetModuleDraftToBase) {
+      bsSync.get('v14.modules').resetModuleDraftToBase(modByGroup[groupId]);
     }
     if (spec.diffKey && bsSync.get('difficulty')?.isLoaded?.()) {
       bsSync.update('difficulty', d => {

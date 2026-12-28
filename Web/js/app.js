@@ -1430,7 +1430,29 @@ async function navigateToChange(item) {
     let cardId = null;
     let innerTab = '';
     let focusSel = '';
-    if (/^wombgift/i.test(key)) {
+    if (item.targetKey === 'v1412' || item.subtab === 'global_maps/modules') {
+      cardId = 'global_maps';
+      innerTab = 'modules';
+      focusSel = '#v1412Title';
+    } else if (item.targetKey === 'v1413' || item.subtab === 'settlers/native') {
+      cardId = 'settlers';
+      innerTab = 'native';
+      focusSel = '#v1413Title';
+    } else if (item.subtab === 'wildwood/native') {
+      cardId = 'wildwood';
+      innerTab = 'native';
+      focusSel = '#v1413Second';
+    } else if (item.subtab === 'shrine/evolution') {
+      cardId = 'shrine';
+      innerTab = 'evolution';
+      focusSel = '#v1413Third';
+    } else if (item.subtab && item.subtab.includes('/')) {
+      const [cId, iTab] = item.subtab.split('/');
+      if (cId) {
+        cardId = cId;
+        innerTab = iTab || '';
+      }
+    } else if (/^wombgift/i.test(key)) {
       cardId = 'breach';
       innerTab = 'wombgifts';
       focusSel = '#lgWombBox';

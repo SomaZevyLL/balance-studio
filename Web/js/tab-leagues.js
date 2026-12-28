@@ -697,7 +697,7 @@ function getParamsForDetailTab(groupId, tab) {
 }
 
 function countDetailTabEdits(groupId, tab) {
-  if (tab.kind.startsWith('mirror_')) {
+  if (tab.kind.startsWith('mirror_') || tab.kind.startsWith('v14_')) {
     return typeof leaguesHubMirrors !== 'undefined' ? leaguesHubMirrors.countInnerTabActive(groupId, tab) : 0;
   }
   const params = getParamsForDetailTab(groupId, tab);
@@ -1199,7 +1199,12 @@ function renderLeagueDetailView() {
   const innerTabsHtml = spec.innerTabs.map(t => {
     const c = countDetailTabEdits(grp.id, t);
     const active = t.id === activeTab.id;
-    return `<button type="button" class="lg-inner-tab${active ? ' active' : ''}" data-lg-inner="${esc(t.id)}" aria-pressed="${active}">
+    const btnIdAttr = (grp.id === 'global_maps' && t.id === 'modules')
+      ? ' id="v1412Btn"'
+      : (grp.id === 'settlers' && t.id === 'native')
+        ? ' id="v1413Btn"'
+        : '';
+    return `<button type="button"${btnIdAttr} class="lg-inner-tab${active ? ' active' : ''}" data-lg-inner="${esc(t.id)}" aria-pressed="${active}">
       <span>${esc(ht[t.labelKey] || t.id)}</span>
       ${c > 0 ? `<span class="lg-inner-cnt">${c}</span>` : ''}
     </button>`;
@@ -1267,6 +1272,14 @@ function renderLeagueDetailView() {
     leaguesHubMirrors.renderCadiroMirror(body, tokenCheck);
   } else if (activeTab.kind === 'mirror_valdo' && typeof leaguesHubMirrors !== 'undefined') {
     leaguesHubMirrors.renderValdoMirror(body, tokenCheck);
+  } else if (activeTab.kind === 'v14_modules' && typeof v14Modules !== 'undefined') {
+    v14Modules.renderGlobalModulesTab(body, tokenCheck);
+  } else if (activeTab.kind === 'v14_settlers_native' && typeof v14Settlers !== 'undefined') {
+    v14Settlers.renderSettlersTab(body, tokenCheck);
+  } else if (activeTab.kind === 'v14_wildwood_native' && typeof v14Settlers !== 'undefined') {
+    v14Settlers.renderWildwoodTab(body, tokenCheck);
+  } else if (activeTab.kind === 'v14_shrine_evolution' && typeof v14Settlers !== 'undefined') {
+    v14Settlers.renderShrineEvolutionTab(body, tokenCheck);
   } else if (activeTab.kind === 'mirror_difficulty' && spec.diffKey && typeof leaguesHubMirrors !== 'undefined') {
     leaguesHubMirrors.renderDifficultyMirror(body, spec.diffKey, tokenCheck);
   } else if (activeTab.kind === 'wildwood_spawn') {
@@ -1334,9 +1347,12 @@ function renderLeagueDetailView() {
       if (!tokenCheck()) return;
       const target = host.querySelector(sel);
       if (target) {
-        const box = target.closest('.lg-param, .lg-womb-box, .lg-dw-section-box, .lg-mirror-card') || target;
+        const box = target.closest('.lg-param, .lg-womb-box, .lg-dw-section-box, .lg-mirror-card, .v14-card') || target;
         if (typeof highlightTargetElement === 'function') highlightTargetElement(box);
         else box.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+        if (target.matches?.('h2[tabindex]')) {
+          try { target.focus({ preventScroll: true }); } catch {}
+        }
       }
     });
   }
@@ -1651,6 +1667,10 @@ function wireLeaguesSyncSubscriptions() {
         refreshLeagueHubBadges();
         return;
       }
+      if (payload.domain === 'v14.modules' && payload.kind === 'draft') {
+        refreshLeagueHubBadges();
+        return;
+      }
       const domains = typeof leaguesHubMirrors !== 'undefined' ? leaguesHubMirrors.getCardDomains(leaguesActiveCard) : ['leagues'];
       if (domains.includes(payload.domain)) {
         renderLeagueDetailView();
@@ -1661,7 +1681,7 @@ function wireLeaguesSyncSubscriptions() {
       renderLeagueHubGrid();
     }
   };
-  for (const domain of ['affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']) {
+  for (const domain of ['affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo', 'v14.modules']) {
     bsSync.subscribe(domain, onLinkedChange, origin);
   }
 }
@@ -1675,7 +1695,7 @@ function wireLeaguesEvents() {
   studioNav.register('leagues', {
     save: saveLeagues,
     discard: discardLeagues,
-    linkedDomains: () => ['leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']
+    linkedDomains: () => ['v14.modules', 'leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']
   });
   wireLeaguesSyncSubscriptions();
   if ($('lgEnabled')) {

@@ -150,9 +150,11 @@ const quickSearch = (() => {
     ["!", "#btnDensityCompact", "Компактный режим", "Compact mode", "Уменьшить высоту строк", "Fit more rows on screen", "плотность density"],
     ["!", "#hdrModified", "Активные правки", "Active edits", "Открыть счётчик изменений", "Browse modified settings", "счётчик"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=global_maps]", "Карты и общие шансы лиг", "Maps & Global League Chances", "Настроить параметры механики на картах", "Customize map encounter settings", "карты паки глобальный шанс лиг global_maps maps"],
+    ["leagues//lgSubBtnMapsCore", "#v1412Title", "Переопределения модулей", "Module overrides", "Настройки модулей и режим ИИ монстров", "Module overrides and monster AI timing mode", "модуль настройки перезагрузка modules overrides reload ИИ бюджет ai timing budgeted"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=atlas_endgame]", "Атлас и боссы карт", "Atlas & Map Bosses", "Настроить параметры механики на картах", "Customize map encounter settings", "атлас боссы карт iiq iir atlas_endgame atlas"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=strongbox]", "Strongboxes", "Strongboxes", "Настроить параметры механики на картах", "Customize map encounter settings", "ларцы сундуки стронгбоксы ambush"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=shrine]", "Shrines", "Shrines", "Настроить параметры механики на картах", "Customize map encounter settings", "алтари святилища шрайны domination"],
+    ["leagues//lgSubBtnMapsCore", "#v1413Third", "Эволюция святилища", "Shrine evolution", "Настройка снижения шанса эволюции святилища", "Configure Shrine evolution decline coefficient", "эволюция святилище шрайн shrine evolution decline"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=anarchy]", "Rogue Exiles", "Rogue Exiles", "Настроить параметры механики на картах", "Customize map encounter settings", "бродячие изгнанники anarchy"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=torment]", "Torment", "Torment", "Настроить параметры механики на картах", "Customize map encounter settings", "терзаемые мучительные духи spirits"],
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=vaal_side]", "Vaal Side Areas", "Vaal Side Areas", "Настроить параметры механики на картах", "Customize map encounter settings", "побочные зоны ваал vaal_side"],
@@ -161,6 +163,7 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnLeagues", "[data-lg-group=faridun]", "Mirage (Faridun)", "Mirage (Faridun)", "Настроить параметры механики на картах", "Customize map encounter settings", "фаридун мираж faridun"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=mercenary]", "Mercenaries", "Mercenaries", "Настроить параметры механики на картах", "Customize map encounter settings", "наёмники наемники mercenary"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=wildwood]", "Viridian Wildwood", "Viridian Wildwood", "Настроить параметры механики на картах", "Customize map encounter settings", "виридианский дикий лес диколесье огоньки wisps wildwood"],
+    ["leagues//lgSubBtnLeagues", "#v1413Second", "Дикий лес · нативный модуль", "Wildwood · native module", "Шанс появления леса, мин. уровень карты, огоньки и запас света", "Forest spawn chance, min map level, wisp yield and light fuel", "дикий лес огоньки свет топливо wisps fuel wildwood native"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=harvest]", "Harvest", "Harvest", "Настроить параметры механики на картах", "Customize map encounter settings", "священная роща харвест lifeforce"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=breach]", "Breach", "Breach", "Настроить параметры механики на картах", "Customize map encounter settings", "разломы ульи брич brequel hive wombgift дары утробы provisioning lavish ancient mysterious"],
     ["leagues//lgSubBtnLeagues", "#lgWombBox", "Соотношение и множители Wombgifts", "Wombgift Weights & Multipliers", "Веса, отключение и индивидуальные множители 4 видов Wombgifts", "Weights, disable toggle and per-type multipliers for all 4 Wombgifts", "wombgift wombgifts дары утробы provisioning lavish ancient mysterious breach брич разлом"],
@@ -180,6 +183,7 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnLeagues", "[data-lg-group=heist]", "Heist", "Heist", "Настроить параметры механики на картах", "Customize map encounter settings", "кража ограбление тайники контрабандиста"],
     ["leagues//lgSubBtnEndgame", "[data-lg-group=delve]", "Delve (Niko)", "Delve (Niko)", "Настроить параметры механики на картах", "Customize map encounter settings", "спуск шахта нико сульфит азурит"],
     ["leagues//lgSubBtnEndgame", "[data-lg-group=settlers]", "Settlers (Kingsmarch)", "Settlers (Kingsmarch)", "Настроить параметры механики на картах", "Customize map encounter settings", "поселенцы калгуур руда кингсмарч"],
+    ["leagues//lgSubBtnEndgame", "#v1413Title", "Кингсмарш, Дикий лес и эволюция", "Kingsmarch, Wildwood and evolution", "Настройки поселенцев Кингсмарша: руда, зарплаты, порт и карты", "Kingsmarch settlers native module: ore, wages, shipping and maps", "поселенцы руда поселение кингсмарш settlers ore kingsmarch town native"],
     ["leagues//lgSubBtnEndgame", "[data-lg-group=sanctum]", "Forbidden Sanctum", "Forbidden Sanctum", "Сложность монстров Святилища и ссылка на дроп Lycia", "Forbidden Sanctum monster difficulty and Lycia boss drop link", "санктум святилище запретное лиция lycia sanctum"]
   ];
   const descriptions = {
@@ -479,6 +483,18 @@ const quickSearch = (() => {
     if (item.tab === 'leagues' && typeof openLeagueCard === 'function') {
       if (item.selector === '#lgWombBox') {
         openLeagueCard('breach', 'wombgifts', '#lgWombBox');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1412Title') {
+        openLeagueCard('global_maps', 'modules', '#v1412Title');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1413Title') {
+        openLeagueCard('settlers', 'native', '#v1413Title');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1413Second') {
+        openLeagueCard('wildwood', 'native', '#v1413Second');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1413Third') {
+        openLeagueCard('shrine', 'evolution', '#v1413Third');
         handledLeagueCard = true;
       } else {
         const gm = item.selector?.match(/^\[data-lg-group=(\w+)\]$/);

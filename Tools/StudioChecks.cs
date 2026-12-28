@@ -2183,6 +2183,7 @@ internal static class StudioChecks
             V14CommandProtectionChecks(args[0]).GetAwaiter().GetResult();
             V14ProgressionSyncChecks(args[0]).GetAwaiter().GetResult();
             V14FormulaLabChecks(args[0]).GetAwaiter().GetResult();
+            V14ModulesAndNativeSettingsChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -21185,6 +21186,617 @@ internal static class StudioChecks
             else if (File.Exists(v14Path)) File.Delete(v14Path);
             if (origCurrencyText is not null) File.WriteAllText(currencyPath, origCurrencyText);
             else if (File.Exists(currencyPath)) File.Delete(currencyPath);
+        }
+    }
+
+    static async Task V14ModulesAndNativeSettingsChecks(string repo)
+    {
+        static bool HasCyrillic(string? text) =>
+            !string.IsNullOrEmpty(text) && text.Any(c => c is >= (char)0x400 and <= (char)0x52f);
+
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+
+        static string Sha256File(string path) =>
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))).ToLowerInvariant();
+
+        var camelOpts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+        string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
+        string webRoot = Path.Combine(modDir, "Web");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+
+        string fixtureRoot = Path.Combine(Path.GetTempPath(), "bs-v14-modules-" + Guid.NewGuid().ToString("N"));
+        string[] relModuleDirs =
+        [
+            "Game",
+            Path.Combine("Content", "Settlers"),
+            Path.Combine("Content", "Wildwood"),
+            Path.Combine("World", "Shrines"),
+        ];
+
+        var schemaHashesBefore = new Dictionary<string, string>(StringComparer.Ordinal);
+        try
+        {
+            Directory.CreateDirectory(fixtureRoot);
+            foreach (string rel in relModuleDirs)
+            {
+                string srcDir = Path.Combine(repo, "Modules", "Core", rel);
+                string dstDir = Path.Combine(fixtureRoot, "Modules", "Core", rel);
+                Directory.CreateDirectory(dstDir);
+                foreach (string fname in new[] { "module.json", "settings.json" })
+                {
+                    string srcFile = Path.Combine(srcDir, fname);
+                    string dstFile = Path.Combine(dstDir, fname);
+                    Check(File.Exists(srcFile), $"V14-12/13 fixture missing real core file: {srcFile}");
+                    File.Copy(srcFile, dstFile, overwrite: true);
+                    schemaHashesBefore[dstFile] = Sha256File(dstFile);
+                }
+            }
+
+            string userModulesDir = Path.Combine(fixtureRoot, "data", "modules");
+            string historyRoot = Path.Combine(fixtureRoot, "data", "mods", "balance-studio-module-history");
+            DateTimeOffset fakeNow = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+            bool writableFlag = true;
+
+            // Verify subscription/unsubscription symmetry on Program.ServerModules.Reloaded.
+            var serverModules = Program.ServerModules;
+            var reloadedField = serverModules.GetType().GetField("Reloaded",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var handlersBefore = reloadedField.GetValue(serverModules);
+
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            var state = new BalanceStudioState(_ => { });
+            var access = new AccessControl(_ => { });
+            int editsBefore = RevisionHistoryService.CountActiveEdits(state.Current, access.Current);
+            var pnBefore = new PatchNotes(false, "Test", state.Version, webRoot);
+            pnBefore.Build(state.Current, access.Current);
+
+            using (var v14 = new V14Engine(state, "v14-modules-unit", _ => { }))
+            {
+                v14.Start();
+                using var engine = new ModulesEngine(
+                    _ => { },
+                    rootDir: fixtureRoot,
+                    moduleHost: serverModules,
+                    subscribeDefaultHost: false,
+                    utcNow: () => fakeNow,
+                    writableOverride: _ => writableFlag);
+                engine.Register(v14);
+
+                Check(ReferenceEquals(v14.Modules, engine)
+                    && !Directory.Exists(userModulesDir)
+                    && !Directory.Exists(historyRoot)
+                    && RevisionHistoryService.CountActiveEdits(state.Current, access.Current) == editsBefore
+                    && !StudioSubsystemState.FromSnapshot(state.Current).V14Rules
+                    && v14.GetPublicRules(allowPlayerPublication: true).IsEmpty,
+                    "V14-12/13 startup is completely neutral (0 files created, 0 active edits, 0 public rules)");
+
+                // 1) Initial summary list: 4 modules, all ready + absent + 0 overrides
+                var sumOut = engine.GetAllSummaries();
+                Check(sumOut.Ok && sumOut.Status == 200 && sumOut.Payload is not null, "V14-12 GetAllSummaries succeeds");
+                string sumJson = JsonSerializer.Serialize(sumOut.Payload, camelOpts);
+                using (var sumDoc = JsonDocument.Parse(sumJson))
+                {
+                    var arr = sumDoc.RootElement.GetProperty("modules");
+                    Check(arr.GetArrayLength() == 4, "V14-12 summary exposes exactly 4 supported modules");
+                    var ids = arr.EnumerateArray().Select(e => e.GetProperty("id").GetString()).ToArray();
+                    Check(ids.SequenceEqual(["Game", "Settlers", "Wildwood", "Shrines"]),
+                        "V14-12 summary lists Game, Settlers, Wildwood, Shrines");
+                    foreach (var row in arr.EnumerateArray())
+                    {
+                        Check(row.GetProperty("status").GetString() == "ready"
+                            && row.GetProperty("stamp").GetString() == "absent"
+                            && row.GetProperty("overridesCount").GetInt32() == 0,
+                            "V14-12 fresh module summary starts ready/absent/0 overrides");
+                    }
+                }
+
+                // 2) Validation guards: unknown id, unknown key, >16 keys, zero-diff preview
+                Check(!engine.GetModule("UnknownMod").Ok && engine.GetModule("UnknownMod").Status == 422,
+                    "V14-12 rejects unknown module id with 422");
+                Check(!engine.GetModule("../Game").Ok && engine.GetModule("../Game").Status == 422,
+                    "V14-12 rejects path-traversal module id with 422");
+                Check(!engine.Preview("Game", "absent", ParseEl("""{"bogusKey":1}"""), "sessA").Ok
+                    && engine.Preview("Game", "absent", ParseEl("""{"bogusKey":1}"""), "sessA").Status == 422,
+                    "V14-12 rejects unknown setting key with 422");
+
+                var tooMany = new Dictionary<string, int>();
+                for (int i = 0; i < 17; i++) tooMany["k" + i] = i;
+                var tooManyRes = engine.Preview("Settlers", "absent", ParseEl(JsonSerializer.Serialize(tooMany)), "sessA");
+                Check(!tooManyRes.Ok && tooManyRes.Status == 422, "V14-12 rejects >16 keys in a single request with 422");
+
+                var zeroDiff = engine.Preview("Game", "absent", ParseEl("""{"aiTimingMode":"base"}"""), "sessA");
+                Check(zeroDiff.Ok && zeroDiff.Diff!.Count == 0 && zeroDiff.Token is null && !Directory.Exists(userModulesDir),
+                    "V14-12 zero-diff preview returns empty diff, null token, and writes 0 files");
+
+                // 3) V14-12 Game strict field isolation (legacySourceCharacter + unknown sibling field)
+                Directory.CreateDirectory(userModulesDir);
+                string gamePath = Path.Combine(userModulesDir, "Game.json");
+                const string origGameJson = "{\n  \"legacySourceCharacter\": \"KeepMeSecret\",\n  \"extraUnknown\": 7\n}\n";
+                File.WriteAllText(gamePath, origGameJson, new System.Text.UTF8Encoding(false));
+                byte[] origGameBytes = File.ReadAllBytes(gamePath);
+
+                var gameGet = engine.GetModule("Game");
+                Check(gameGet.Ok && gameGet.Payload is not null, "V14-12 GetModule(Game) succeeds with adjacent properties");
+                string gameGetJson = JsonSerializer.Serialize(gameGet.Payload, camelOpts);
+                Check(!gameGetJson.Contains("legacySourceCharacter", StringComparison.OrdinalIgnoreCase)
+                    && !gameGetJson.Contains("KeepMeSecret", StringComparison.OrdinalIgnoreCase)
+                    && !gameGetJson.Contains("extraUnknown", StringComparison.OrdinalIgnoreCase),
+                    "V14-12 GET Game never discloses legacySourceCharacter or unknown adjacent fields");
+
+                string gameStamp0;
+                using (var gDoc = JsonDocument.Parse(gameGetJson))
+                    gameStamp0 = gDoc.RootElement.GetProperty("stamp").GetString()!;
+
+                // Attempting to touch legacySourceCharacter (even null) is rejected with 422
+                var touchPrivate = engine.Preview("Game", gameStamp0, ParseEl("""{"legacySourceCharacter":null}"""), "sessA");
+                Check(!touchPrivate.Ok && touchPrivate.Status == 422,
+                    "V14-12 rejects setting or clearing Game.legacySourceCharacter with 422");
+                var touchSecondKey = engine.Preview("Game", gameStamp0,
+                    ParseEl("""{"aiTimingMode":"budgeted","legacySourceCharacter":"hack"}"""), "sessA");
+                Check(!touchSecondKey.Ok && touchSecondKey.Status == 422,
+                    "V14-12 rejects any second key alongside Game.aiTimingMode with 422");
+
+                // Preview + Apply aiTimingMode = budgeted
+                var prGame = engine.Preview("Game", gameStamp0, ParseEl("""{"aiTimingMode":"budgeted"}"""), "sessA");
+                Check(prGame.Ok && prGame.Diff!.Count == 1 && prGame.Diff[0].Key == "aiTimingMode"
+                    && !string.IsNullOrEmpty(prGame.Token)
+                    && prGame.FlatJson is not null
+                    && !prGame.FlatJson.Contains("legacySourceCharacter", StringComparison.OrdinalIgnoreCase)
+                    && !prGame.FlatJson.Contains("KeepMeSecret", StringComparison.OrdinalIgnoreCase),
+                    "V14-12 Game preview diff & flatJson expose ONLY aiTimingMode and zero adjacent fields");
+
+                // Wrong session -> 409; token still valid? Check wrong session does not write!
+                var wrongSess = engine.Apply("Game", gameStamp0, prGame.Token!, "sessB", "actorB");
+                Check(!wrongSess.Ok && wrongSess.Status == 409, "V14-12 rejects preview token from different session with 409");
+
+                // Apply with matching session -> 202 pending, exact .bak outside data/modules/, adjacent keys preserved!
+                var apGame = engine.Apply("Game", gameStamp0, prGame.Token!, "sessA", "actorA");
+                Check(apGame.Ok && apGame.Status == 202 && apGame.StatusText == "pending"
+                    && !string.IsNullOrEmpty(apGame.Stamp) && apGame.Stamp != gameStamp0
+                    && !string.IsNullOrEmpty(apGame.BackupPath)
+                    && apGame.BackupPath!.StartsWith(historyRoot, StringComparison.OrdinalIgnoreCase)
+                    && File.Exists(apGame.BackupPath)
+                    && File.ReadAllBytes(apGame.BackupPath).SequenceEqual(origGameBytes),
+                    "V14-12 apply returns 202 pending and writes exact backup .bak outside data/modules/");
+
+                // No leftover temp files in data/modules/
+                Check(Directory.GetFiles(userModulesDir).Select(Path.GetFileName).SequenceEqual(["Game.json"]),
+                    "V14-12 atomic apply leaves zero temp or backup files inside data/modules/");
+
+                // Verify Game.json preserves legacySourceCharacter & extraUnknown verbatim alongside aiTimingMode
+                using (var diskGame = JsonDocument.Parse(File.ReadAllText(gamePath)))
+                {
+                    Check(diskGame.RootElement.GetProperty("aiTimingMode").GetString() == "budgeted"
+                        && diskGame.RootElement.GetProperty("legacySourceCharacter").GetString() == "KeepMeSecret"
+                        && diskGame.RootElement.GetProperty("extraUnknown").GetInt32() == 7,
+                        "V14-12 apply preserves Game.legacySourceCharacter and extraUnknown verbatim");
+                }
+
+                // Token replay -> 409
+                var replay = engine.Apply("Game", gameStamp0, prGame.Token!, "sessA", "actorA");
+                Check(!replay.Ok && replay.Status == 409, "V14-12 one-time token replay returns 409");
+
+                // Status stays pending until explicit reload notification
+                var gamePendingGet = engine.GetModule("Game");
+                string gamePendingJson = JsonSerializer.Serialize(gamePendingGet.Payload, camelOpts);
+                Check(gamePendingJson.Contains("\"status\":\"pending\"", StringComparison.Ordinal)
+                    && !gamePendingJson.Contains("KeepMeSecret", StringComparison.OrdinalIgnoreCase)
+                    && !gamePendingJson.Contains("legacySourceCharacter", StringComparison.OrdinalIgnoreCase),
+                    "V14-12 status remains pending before ModHost reload and audit never leaks values or private keys");
+
+                // Audit file on disk records only actor + changed keys, never values or adjacent properties
+                string auditFile = Path.Combine(historyRoot, "audit.jsonl");
+                Check(File.Exists(auditFile), "V14-12 writes session audit log outside data/modules/");
+                string auditText = File.ReadAllText(auditFile);
+                Check(auditText.Contains("actorA", StringComparison.Ordinal)
+                    && auditText.Contains("aiTimingMode", StringComparison.Ordinal)
+                    && !auditText.Contains("KeepMeSecret", StringComparison.OrdinalIgnoreCase)
+                    && !auditText.Contains("budgeted", StringComparison.OrdinalIgnoreCase),
+                    "V14-12 audit log stores actor + changed keys only (zero values, zero adjacent keys)");
+
+                // Reload event transitions Game from pending -> ready
+                engine.NotifyModulesReloaded(["Game"]);
+                string gameReadyJson = JsonSerializer.Serialize(engine.GetModule("Game").Payload, camelOpts);
+                Check(gameReadyJson.Contains("\"status\":\"ready\"", StringComparison.Ordinal),
+                    "V14-12 ModHost.Reloaded transitions Game status from pending to ready");
+
+                // Token TTL expiration (>60s) -> 409
+                var prExp = engine.Preview("Game", apGame.Stamp!, ParseEl("""{"aiTimingMode":null}"""), "sessA");
+                Check(prExp.Ok && !string.IsNullOrEmpty(prExp.Token), "V14-12 null override preview succeeds");
+                fakeNow = fakeNow.AddSeconds(ModulesEngine.TokenLifetimeSeconds + 1);
+                var apExp = engine.Apply("Game", apGame.Stamp!, prExp.Token!, "sessA", "actorA");
+                Check(!apExp.Ok && apExp.Status == 409, "V14-12 expired preview token (>60s) returns 409");
+
+                // Resetting aiTimingMode back to base/null removes ONLY aiTimingMode and preserves adjacent properties
+                var prReset = engine.Preview("Game", apGame.Stamp!, ParseEl("""{"aiTimingMode":"base"}"""), "sessA");
+                Check(prReset.Ok && prReset.Diff!.Count == 1 && prReset.Diff[0].After is null,
+                    "V14-12 selecting schema default removes override key");
+                var apReset = engine.Apply("Game", apGame.Stamp!, prReset.Token!, "sessA", "actorA");
+                Check(apReset.Ok && apReset.Status == 202, "V14-12 reset override apply succeeds");
+                using (var diskReset = JsonDocument.Parse(File.ReadAllText(gamePath)))
+                {
+                    Check(!diskReset.RootElement.TryGetProperty("aiTimingMode", out _)
+                        && diskReset.RootElement.GetProperty("legacySourceCharacter").GetString() == "KeepMeSecret"
+                        && diskReset.RootElement.GetProperty("extraUnknown").GetInt32() == 7,
+                        "V14-12 clearing aiTimingMode leaves legacySourceCharacter and extraUnknown untouched");
+                }
+                engine.NotifyModulesReloaded(["Game"]);
+
+                // External modification between preview and apply -> 409 + external flag
+                var prExt = engine.Preview("Game", apReset.Stamp!, ParseEl("""{"aiTimingMode":"budgeted"}"""), "sessA");
+                Check(prExt.Ok && !string.IsNullOrEmpty(prExt.Token), "V14-12 preview before external edit");
+                File.WriteAllText(gamePath, "{\n  \"legacySourceCharacter\": \"KeepMeSecret\",\n  \"extraUnknown\": 99\n}\n");
+                var apExt = engine.Apply("Game", apReset.Stamp!, prExt.Token!, "sessA", "actorA");
+                Check(!apExt.Ok && apExt.Status == 409, "V14-12 detects external modification between preview and apply (409)");
+                string gameExtJson = JsonSerializer.Serialize(engine.GetModule("Game").Payload, camelOpts);
+                Check(gameExtJson.Contains("\"external\":true", StringComparison.Ordinal)
+                    && gameExtJson.Contains("\"status\":\"external\"", StringComparison.Ordinal),
+                    "V14-12 flags external modification in GET state");
+
+                // Read-only mode: GET writable=false, Preview returns flatJson without token, Apply returns 503
+                string extStamp;
+                using (var extDoc = JsonDocument.Parse(gameExtJson))
+                    extStamp = extDoc.RootElement.GetProperty("stamp").GetString()!;
+                writableFlag = false;
+                var roPreview = engine.Preview("Game", extStamp, ParseEl("""{"aiTimingMode":"budgeted"}"""), "sessA");
+                Check(roPreview.Ok && !roPreview.Writable && roPreview.Token is null
+                    && roPreview.FlatJson is not null
+                    && roPreview.FlatJson.Contains("aiTimingMode", StringComparison.Ordinal)
+                    && !roPreview.FlatJson.Contains("KeepMeSecret", StringComparison.OrdinalIgnoreCase),
+                    "V14-12 read-only preview returns filtered flatJson and null token");
+                writableFlag = true;
+                var prBecomeRo = engine.Preview("Game", extStamp, ParseEl("""{"aiTimingMode":"budgeted"}"""), "sessA");
+                writableFlag = false;
+                var apBecomeRo = engine.Apply("Game", extStamp, prBecomeRo.Token!, "sessA", "actorA");
+                Check(!apBecomeRo.Ok && apBecomeRo.Status == 503, "V14-12 apply returns 503 when target is not writable");
+                writableFlag = true;
+
+                // Broken JSON & duplicate keys -> 503 unreadable and file untouched
+                const string brokenText = "{ \"aiTimingMode\": ";
+                File.WriteAllText(gamePath, brokenText);
+                var brokenGet = engine.GetModule("Game");
+                Check(!brokenGet.Ok && brokenGet.Status == 503 && File.ReadAllText(gamePath) == brokenText,
+                    "V14-12 broken module JSON returns 503 unreadable without touching file");
+                const string dupKeyText = """{"aiTimingMode":"base","aiTimingMode":"budgeted"}""";
+                File.WriteAllText(gamePath, dupKeyText);
+                var dupGet = engine.GetModule("Game");
+                Check(!dupGet.Ok && dupGet.Status == 503 && File.ReadAllText(gamePath) == dupKeyText,
+                    "V14-12 duplicate-key module JSON returns 503 unreadable without touching file");
+                File.Delete(gamePath);
+
+                // 4) V14-13 Settlers (all 16 params, wageMultiplier=0, offlineCatchupEnabled=false, range rejections)
+                var badSettlersRisk = engine.Preview("Settlers", "absent", ParseEl("""{"shippingRiskMultiplier":11}"""), "sessA");
+                var badSettlersZero = engine.Preview("Settlers", "absent", ParseEl("""{"miningSpeedMultiplier":0}"""), "sessA");
+                Check(!badSettlersRisk.Ok && badSettlersRisk.Status == 422
+                    && !badSettlersZero.Ok && badSettlersZero.Status == 422,
+                    "V14-13 Settlers rejects out-of-range values with 422");
+
+                const string all16SettlersJson = """
+                {
+                  "goldBurnRateMultiplier": 0,
+                  "wageMultiplier": 0,
+                  "miningSpeedMultiplier": 2.5,
+                  "smeltingSpeedMultiplier": 1.5,
+                  "farmingSpeedMultiplier": 2,
+                  "cropYieldMultiplier": 3,
+                  "disenchantingSpeedMultiplier": 2,
+                  "dustYieldMultiplier": 1.8,
+                  "shippingSpeedMultiplier": 2.2,
+                  "shippingRiskMultiplier": 0.5,
+                  "shippingRewardMultiplier": 2,
+                  "mappingSpeedMultiplier": 1.5,
+                  "mappingDeathChanceMultiplier": 0.2,
+                  "oreFoundMultiplier": 2,
+                  "bossAmbushChanceMultiplier": 0.5,
+                  "offlineCatchupEnabled": false
+                }
+                """;
+                var prSettlers = engine.Preview("Settlers", "absent", ParseEl(all16SettlersJson), "sessA");
+                Check(prSettlers.Ok && prSettlers.Diff!.Count == 16 && !string.IsNullOrEmpty(prSettlers.Token),
+                    "V14-13 Settlers accepts all 16 parameters including wageMultiplier=0 and offlineCatchupEnabled=false");
+                var apSettlers = engine.Apply("Settlers", "absent", prSettlers.Token!, "sessA", "actorA");
+                Check(apSettlers.Ok && apSettlers.Status == 202 && apSettlers.StatusText == "pending",
+                    "V14-13 Settlers apply writes all 16 overrides (202 pending)");
+
+                // Verify round-trip read + ModSettings.Merge produces 0 warnings
+                var settlersFile = Path.Combine(userModulesDir, "Settlers.json");
+                var settlersSchema = ModSettings.Parse(File.ReadAllText(Path.Combine(fixtureRoot, "Modules", "Core", "Content", "Settlers", "settings.json")));
+                var settlersWarns = new List<string>();
+                var settlersMerged = ModSettings.Merge(settlersSchema, File.ReadAllText(settlersFile), msg => settlersWarns.Add(msg));
+                Check(settlersWarns.Count == 0
+                    && Math.Abs(settlersMerged["wageMultiplier"]!.GetValue<double>() - 0.0) < 1e-6
+                    && !settlersMerged["offlineCatchupEnabled"]!.GetValue<bool>()
+                    && Math.Abs(settlersMerged["miningSpeedMultiplier"]!.GetValue<double>() - 2.5) < 1e-5,
+                    "V14-13 Settlers file merges cleanly via ModSettings.Merge with 0 warnings and preserves 0/false");
+
+                // 5) V14-13 Wildwood (all 4 params + integer/range guards)
+                var badWwLevel = engine.Preview("Wildwood", "absent", ParseEl("""{"minAreaLevel":101}"""), "sessA");
+                var badWwFrac = engine.Preview("Wildwood", "absent", ParseEl("""{"spawnChancePct":8.5}"""), "sessA");
+                Check(!badWwLevel.Ok && badWwLevel.Status == 422 && !badWwFrac.Ok && badWwFrac.Status == 422,
+                    "V14-13 Wildwood rejects out-of-range minAreaLevel=101 and fractional spawnChancePct=8.5 with 422");
+
+                var prWw = engine.Preview("Wildwood", "absent",
+                    ParseEl("""{"spawnChancePct":25,"minAreaLevel":70,"wispYieldMultiplier":2.5,"fuelMultiplier":1.5}"""), "sessA");
+                Check(prWw.Ok && prWw.Diff!.Count == 4 && !string.IsNullOrEmpty(prWw.Token), "V14-13 Wildwood preview accepts all 4 params");
+                var apWw = engine.Apply("Wildwood", "absent", prWw.Token!, "sessA", "actorA");
+                Check(apWw.Ok && apWw.Status == 202, "V14-13 Wildwood apply succeeds (202 pending)");
+                var wwSchema = ModSettings.Parse(File.ReadAllText(Path.Combine(fixtureRoot, "Modules", "Core", "Content", "Wildwood", "settings.json")));
+                var wwWarns = new List<string>();
+                var wwMerged = ModSettings.Merge(wwSchema, File.ReadAllText(Path.Combine(userModulesDir, "Wildwood.json")), msg => wwWarns.Add(msg));
+                Check(wwWarns.Count == 0 && wwMerged["spawnChancePct"]!.GetValue<int>() == 25 && wwMerged["minAreaLevel"]!.GetValue<int>() == 70,
+                    "V14-13 Wildwood file merges cleanly via ModSettings.Merge with 0 warnings");
+
+                // 6) V14-13 Shrines evolutionDeclinePerSuccessPermyriad (strict integer 1..10000, rejects 0 / 10001 / fractions, applies=restart)
+                foreach (string badShrine in new[] { "0", "10001", "1.5", "100.5", "-5" })
+                {
+                    var badSh = engine.Preview("Shrines", "absent",
+                        ParseEl($"{{\"evolutionDeclinePerSuccessPermyriad\":{badShrine}}}"), "sessA");
+                    Check(!badSh.Ok && badSh.Status == 422,
+                        $"V14-13 Shrines rejects evolutionDeclinePerSuccessPermyriad={badShrine} with 422");
+                }
+
+                string curShrineStamp = "absent";
+                foreach (int validDecline in new[] { 1, 10000 })
+                {
+                    var prSh = engine.Preview("Shrines", curShrineStamp,
+                        ParseEl($"{{\"evolutionDeclinePerSuccessPermyriad\":{validDecline}}}"), "sessA");
+                    Check(prSh.Ok && prSh.Diff!.Count == 1 && !string.IsNullOrEmpty(prSh.Token),
+                        $"V14-13 Shrines accepts boundary integer {validDecline}");
+                    var apSh = engine.Apply("Shrines", curShrineStamp, prSh.Token!, "sessA", "actorA");
+                    Check(apSh.Ok && apSh.Status == 202 && apSh.StatusText == "pending",
+                        $"V14-13 Shrines apply({validDecline}) returns 202 pending");
+                    curShrineStamp = apSh.Stamp!;
+
+                    string rawShrineDisk = File.ReadAllText(Path.Combine(userModulesDir, "Shrines.json"));
+                    var shSchema = ModSettings.Parse(File.ReadAllText(Path.Combine(fixtureRoot, "Modules", "Core", "World", "Shrines", "settings.json")));
+                    var shWarns = new List<string>();
+                    var shMerged = ModSettings.Merge(shSchema, rawShrineDisk, msg => shWarns.Add(msg));
+                    Check(shWarns.Count == 0 && shMerged["evolutionDeclinePerSuccessPermyriad"]!.GetValue<int>() == validDecline,
+                        $"V14-13 Shrines ({validDecline}) merges cleanly via ModSettings.Merge with 0 warnings");
+                }
+
+                // Core schemas completely untouched across all operations
+                foreach (var (path, hashBefore) in schemaHashesBefore)
+                    Check(Sha256File(path) == hashBefore, $"V14-12/13 never mutates core schema/manifest: {Path.GetFileName(path)}");
+
+                // Profile O neutrality AFTER all 4 module applies
+                var pnAfter = new PatchNotes(false, "Test", state.Version, webRoot);
+                pnAfter.Build(state.Current, access.Current);
+                Check(RevisionHistoryService.CountActiveEdits(state.Current, access.Current) == editsBefore
+                    && !StudioSubsystemState.FromSnapshot(state.Current).V14Rules
+                    && v14.GetPublicRules(allowPlayerPublication: true).IsEmpty
+                    && pnAfter.Sections.Count == pnBefore.Sections.Count,
+                    "V14-12/13 Profile O remains 100% neutral in revisions, patch notes, compatibility, and public rules after applies");
+
+                // Double Dispose() is idempotent and cleanly detaches from V14Engine + unsubscribes ModHost.Reloaded
+                engine.Dispose();
+                engine.Dispose();
+                Check(engine.IsDisposed && v14.Modules is null && Equals(handlersBefore, reloadedField.GetValue(serverModules)),
+                    "V14-12/13 double Dispose is idempotent, detaches from V14Engine, and cleanly unsubscribes Program.ServerModules.Reloaded");
+            }
+
+            // 7) Live HTTP checks (BS_CHECK_HTTP == "1") on BOTH HttpListener AND TcpListener fallback!
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int PickPort()
+                {
+                    using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    probe.Start();
+                    return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+                }
+
+                foreach (bool useTcpFallback in new[] { false, true })
+                {
+                    string modeTag = useTcpFallback ? "TcpListener" : "HttpListener";
+                    if (File.Exists(v14Path)) File.Delete(v14Path);
+                    if (Directory.Exists(userModulesDir)) Directory.Delete(userModulesDir, recursive: true);
+
+                    // Pre-populate Game.json with private legacySourceCharacter to verify HTTP never discloses it
+                    Directory.CreateDirectory(userModulesDir);
+                    File.WriteAllText(Path.Combine(userModulesDir, "Game.json"),
+                        "{\n  \"legacySourceCharacter\": \"HttpSecretChar\"\n}\n", new System.Text.UTF8Encoding(false));
+
+                    var hState = new BalanceStudioState(_ => { });
+                    var hAccess = new AccessControl(_ => { });
+                    using var hV14 = new V14Engine(hState, "v14-modules-http-" + modeTag, _ => { });
+                    hV14.Start();
+                    using var hModules = new ModulesEngine(
+                        _ => { },
+                        rootDir: fixtureRoot,
+                        moduleHost: null,
+                        subscribeDefaultHost: false);
+                    hModules.Register(hV14);
+
+                    var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                    var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                    int adminPort = PickPort(), guestPort = PickPort();
+                    while (guestPort == adminPort) guestPort = PickPort();
+
+                    object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                    {
+                        "port" => adminPort,
+                        "modFolder" => modDir,
+                        "state" => hState,
+                        "access" => hAccess,
+                        "uniqueCatalog" => uniqueCat,
+                        "v14Engine" => hV14,
+                        "log" => (Action<string>)(_ => { }),
+                        _ => null
+                    };
+
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = useTcpFallback;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                    Check(srv.IsListening && srv.PortalRunning
+                        && (!useTcpFallback || (srv.UsingTcpFallback && srv.PortalUsingTcpFallback)),
+                        $"V14-12/13 HTTP server listening on admin+guest ({modeTag})");
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false })
+                        { Timeout = TimeSpan.FromSeconds(10) };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                    // Admin GET summaries + GET Game (no legacySourceCharacter leak) + static JS 200 + 405 + 404 + 413
+                    using (var rList = await http.GetAsync(adminBase + "/api/v14/modules"))
+                    using (var rGame = await http.GetAsync(adminBase + "/api/v14/modules?id=Game"))
+                    using (var rModJs = await http.GetAsync(adminBase + "/js/v14-modules.js"))
+                    using (var rSetJs = await http.GetAsync(adminBase + "/js/v14-settlers.js"))
+                    using (var r404 = await http.GetAsync(adminBase + "/api/v14/modules/nope"))
+                    {
+                        string listRaw = await rList.Content.ReadAsStringAsync();
+                        string gameRaw = await rGame.Content.ReadAsStringAsync();
+                        Check((int)rList.StatusCode == 200 && listRaw.Contains("\"Settlers\"", StringComparison.Ordinal)
+                            && (int)rGame.StatusCode == 200
+                            && !gameRaw.Contains("legacySourceCharacter", StringComparison.OrdinalIgnoreCase)
+                            && !gameRaw.Contains("HttpSecretChar", StringComparison.OrdinalIgnoreCase)
+                            && (int)rModJs.StatusCode == 200 && (int)rSetJs.StatusCode == 200
+                            && (int)r404.StatusCode == 404,
+                            $"V14-12/13 admin GET endpoints & static JS pass ({modeTag})");
+                    }
+
+                    int revsBefore = srv.Revisions.ListSummaries().Count;
+                    using (var r405 = await http.PostAsync(adminBase + "/api/v14/modules",
+                        new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r413 = await http.PostAsync(adminBase + "/api/v14/modules/preview",
+                        new StringContent("{\"pad\":\"" + new string('a', 70_000) + "\"}", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)r405.StatusCode == 405 && (int)r413.StatusCode == 413 && srv.Revisions.ListSummaries().Count == revsBefore,
+                            $"V14-12/13 admin 405 & 413 return properly with 0 revisions ({modeTag})");
+                    }
+
+                    // Admin Preview -> Apply with X-BS-Skip-Revision: 1 -> 202 pending, 0 balance revisions, replay -> 409
+                    string shToken;
+                    using (var rPrev = await http.PostAsync(adminBase + "/api/v14/modules/preview",
+                        new StringContent("""{"id":"Shrines","stamp":"absent","changes":{"evolutionDeclinePerSuccessPermyriad":250}}""",
+                            System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        var jPrev = JsonSerializer.Deserialize<JsonElement>(await rPrev.Content.ReadAsStringAsync());
+                        Check((int)rPrev.StatusCode == 200 && jPrev.GetProperty("ok").GetBoolean(),
+                            $"V14-12/13 HTTP preview Shrines succeeds ({modeTag})");
+                        shToken = jPrev.GetProperty("token").GetString()!;
+                    }
+
+                    using (var applyReq = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/modules/apply")
+                    {
+                        Content = new StringContent(
+                            JsonSerializer.Serialize(new { id = "Shrines", stamp = "absent", token = shToken }),
+                            System.Text.Encoding.UTF8, "application/json")
+                    })
+                    {
+                        applyReq.Headers.Add("X-BS-Skip-Revision", "1");
+                        using var rApply = await http.SendAsync(applyReq);
+                        var jApply = JsonSerializer.Deserialize<JsonElement>(await rApply.Content.ReadAsStringAsync());
+                        Check((int)rApply.StatusCode == 202
+                            && jApply.GetProperty("ok").GetBoolean()
+                            && jApply.GetProperty("status").GetString() == "pending"
+                            && srv.Revisions.ListSummaries().Count == revsBefore,
+                            $"V14-12/13 HTTP apply with X-BS-Skip-Revision: 1 returns 202 pending and 0 balance revisions ({modeTag})");
+                    }
+
+                    using (var rReplay = await http.PostAsync(adminBase + "/api/v14/modules/apply",
+                        new StringContent(
+                            JsonSerializer.Serialize(new { id = "Shrines", stamp = "absent", token = shToken }),
+                            System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)rReplay.StatusCode == 409, $"V14-12/13 HTTP replay returns 409 ({modeTag})");
+                    }
+
+                    // Password enabled (no localhost bypass): 401 unauth + session A vs session B token binding -> 409!
+                    hAccess.SetPassword("v14-modules-secret");
+                    hAccess.Update(c => c with { BypassPasswordOnLocalhost = false });
+                    using (var rUnauth = await http.GetAsync(adminBase + "/api/v14/modules"))
+                    {
+                        Check((int)rUnauth.StatusCode == 401,
+                            $"V14-12/13 unauthorized admin GET /api/v14/modules returns 401 ({modeTag})");
+                    }
+
+                    string sessA = hAccess.CreateSession();
+                    string sessB = hAccess.CreateSession();
+                    string wwToken;
+                    using (var prevA = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/modules/preview")
+                    {
+                        Content = new StringContent("""{"id":"Wildwood","stamp":"absent","changes":{"spawnChancePct":15}}""",
+                            System.Text.Encoding.UTF8, "application/json")
+                    })
+                    {
+                        prevA.Headers.Add("Cookie", $"{AccessControl.SessionCookieName}={sessA}");
+                        using var rPrevA = await http.SendAsync(prevA);
+                        var jPrevA = JsonSerializer.Deserialize<JsonElement>(await rPrevA.Content.ReadAsStringAsync());
+                        Check((int)rPrevA.StatusCode == 200 && jPrevA.GetProperty("ok").GetBoolean(),
+                            $"V14-12/13 authenticated session A preview succeeds ({modeTag})");
+                        wwToken = jPrevA.GetProperty("token").GetString()!;
+                    }
+
+                    using (var applyB = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/modules/apply")
+                    {
+                        Content = new StringContent(
+                            JsonSerializer.Serialize(new { id = "Wildwood", stamp = "absent", token = wwToken }),
+                            System.Text.Encoding.UTF8, "application/json")
+                    })
+                    {
+                        applyB.Headers.Add("Cookie", $"{AccessControl.SessionCookieName}={sessB}");
+                        using var rApplyB = await http.SendAsync(applyB);
+                        Check((int)rApplyB.StatusCode == 409,
+                            $"V14-12/13 session B using session A token returns 409 ({modeTag})");
+                    }
+
+                    using (var applyA = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/modules/apply")
+                    {
+                        Content = new StringContent(
+                            JsonSerializer.Serialize(new { id = "Wildwood", stamp = "absent", token = wwToken }),
+                            System.Text.Encoding.UTF8, "application/json")
+                    })
+                    {
+                        applyA.Headers.Add("Cookie", $"{AccessControl.SessionCookieName}={sessA}");
+                        using var rApplyA = await http.SendAsync(applyA);
+                        Check((int)rApplyA.StatusCode == 202,
+                            $"V14-12/13 session A applying its own token returns 202 ({modeTag})");
+                    }
+                    hAccess.ResetToDefaults(keepPassword: false);
+
+                    // Guest :7076 strict 403 on all /api/v14/modules* & admin scripts, clean /api/portal/v14/rules?lang=en
+                    using (var gList = await http.GetAsync(guestBase + "/api/v14/modules"))
+                    using (var gOne = await http.GetAsync(guestBase + "/api/v14/modules?id=Game"))
+                    using (var gPrev = await http.PostAsync(guestBase + "/api/v14/modules/preview",
+                        new StringContent("""{"id":"Game","stamp":"absent","changes":{}}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gApp = await http.PostAsync(guestBase + "/api/v14/modules/apply",
+                        new StringContent("""{"id":"Game","stamp":"absent","token":"x"}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gModJs = await http.GetAsync(guestBase + "/js/v14-modules.js"))
+                    using (var gSetJs = await http.GetAsync(guestBase + "/js/v14-settlers.js"))
+                    using (var gRules = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    {
+                        string rulesRaw = await gRules.Content.ReadAsStringAsync();
+                        Check((int)gList.StatusCode == 403
+                            && (int)gOne.StatusCode == 403
+                            && (int)gPrev.StatusCode == 403
+                            && (int)gApp.StatusCode == 403
+                            && (int)gModJs.StatusCode == 403
+                            && (int)gSetJs.StatusCode == 403
+                            && (int)gRules.StatusCode == 200
+                            && !HasCyrillic(rulesRaw)
+                            && !rulesRaw.Contains("aiTimingMode", StringComparison.OrdinalIgnoreCase)
+                            && !rulesRaw.Contains("legacySourceCharacter", StringComparison.OrdinalIgnoreCase)
+                            && !rulesRaw.Contains("evolutionDeclinePerSuccessPermyriad", StringComparison.OrdinalIgnoreCase)
+                            && !rulesRaw.Contains("goldBurnRateMultiplier", StringComparison.OrdinalIgnoreCase),
+                            $"V14-12/13 guest :7076 strictly blocks all module APIs/JS with 403 and leaks 0 module fields in /api/portal/v14/rules ({modeTag})");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(fixtureRoot))
+            {
+                try { Directory.Delete(fixtureRoot, recursive: true); } catch { }
+            }
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
         }
     }
 
