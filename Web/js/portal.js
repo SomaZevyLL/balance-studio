@@ -311,6 +311,17 @@
       v14SeedsErrRate: 'Слишком много расчётов (до 10 в секунду). Подождите секунду и повторите.',
       v14SeedsErrUnavailable: 'Каталоги самоцветов или пассивного дерева недоступны.',
       v14SeedsNodeFmt: (id, name) => name ? `Узел #${id} — ${name}` : `Узел #${id}`,
+      v14EconomyTab: 'Находки',
+      v14EconomyTitle: 'Находки за час',
+      v14EconomyHint: 'Отображаются только завершённые UTC-часы с 5 и более разными аккаунтами без имён.',
+      v14EconomySearchPh: 'Фильтр предметов…',
+      v14EconomyThHour: 'Час (UTC)',
+      v14EconomyThItem: 'Предмет',
+      v14EconomyThPicked: 'Поднято',
+      v14EconomyEmpty: 'Нет опубликованных находок за выбранный период.',
+      v14EconomyErr: 'Сводка находок сейчас недоступна.',
+      v14EconomyPrev: 'Назад',
+      v14EconomyNext: 'Далее',
     },
     en: {
       readOnly: 'Guest Portal · View only',
@@ -622,6 +633,17 @@
       v14SeedsErrRate: 'Rate limit exceeded (max 10 calculations per second). Wait a second and retry.',
       v14SeedsErrUnavailable: 'Timeless jewel or passive tree catalogs are unavailable.',
       v14SeedsNodeFmt: (id, name) => name ? `Node #${id} — ${name}` : `Node #${id}`,
+      v14EconomyTab: 'Finds',
+      v14EconomyTitle: 'Hourly finds',
+      v14EconomyHint: 'Shows only completed UTC hours with at least 5 distinct accounts and no names.',
+      v14EconomySearchPh: 'Filter items…',
+      v14EconomyThHour: 'Hour (UTC)',
+      v14EconomyThItem: 'Item',
+      v14EconomyThPicked: 'Picked up',
+      v14EconomyEmpty: 'No published finds for this period.',
+      v14EconomyErr: 'Economy summary is currently unavailable.',
+      v14EconomyPrev: 'Previous',
+      v14EconomyNext: 'Next',
     },
   };
 
@@ -777,6 +799,7 @@
       key,
       title: { ru: title.ru.trim(), en: title.en.trim() },
       aliases: typeof desc.aliases === 'string' ? desc.aliases.trim() : '',
+      visible: typeof desc.visible === 'function' ? desc.visible : null,
       render: desc.render,
     });
     return true;
@@ -784,14 +807,18 @@
 
   function getPortalSubView(tab, key) {
     if (!tab || !key) return null;
-    return portalSubViews.get(`${String(tab).trim().toLowerCase()}/${String(key).trim().toLowerCase()}`) || null;
+    const item = portalSubViews.get(`${String(tab).trim().toLowerCase()}/${String(key).trim().toLowerCase()}`) || null;
+    if (item && item.visible && !item.visible()) return null;
+    return item;
   }
 
   function portalSubViewsForTab(tab) {
     const out = [];
     const targetTab = String(tab || '').trim().toLowerCase();
     for (const item of portalSubViews.values()) {
-      if (item.tab === targetTab) out.push(item);
+      if (item.tab !== targetTab) continue;
+      if (item.visible && !item.visible()) continue;
+      out.push(item);
     }
     return out;
   }
@@ -2028,6 +2055,7 @@
         'ладдер рейтинг топ персонажи статистика персонажа ladder leaderboard character statistics /bs_stats']);
     const tabLabelMap = new Map(portalTabs(lang));
     for (const sv of portalSubViews.values()) {
+      if (sv.visible && !sv.visible()) continue;
       const parentLbl = tabLabelMap.get(sv.tab) || sv.tab;
       targets.push([
         `v14:${sv.tab}/${sv.key}`,
@@ -2901,6 +2929,152 @@
     calcBtn.onclick = () => runCalc();
   }
 
+  function renderPortalV14Economy(body, ctx) {
+    const d = PT[ctx.lang] || PT.ru;
+    const card = document.createElement('div');
+    card.className = 'v14-card';
+    card.id = 'v1441Portal';
+    card.setAttribute('aria-labelledby', 'v1441PortalTitle');
+
+    const title = document.createElement('h2');
+    title.id = 'v1441PortalTitle';
+    title.setAttribute('tabindex', '-1');
+    title.textContent = d.v14EconomyTitle;
+
+    const hint = document.createElement('p');
+    hint.className = 'muted';
+    hint.textContent = d.v14EconomyHint;
+
+    const tools = document.createElement('div');
+    tools.className = 'v14-tools';
+    const searchLbl = document.createElement('label');
+    searchLbl.setAttribute('for', 'v1441PortalQuery');
+    searchLbl.textContent = d.v14SearchLbl;
+    const searchIn = document.createElement('input');
+    searchIn.id = 'v1441PortalQuery';
+    searchIn.type = 'search';
+    searchIn.maxLength = 80;
+    searchIn.placeholder = d.v14EconomySearchPh;
+    const refreshBtn = document.createElement('button');
+    refreshBtn.type = 'button';
+    refreshBtn.className = 'btn-sm';
+    refreshBtn.textContent = d.v14Refresh;
+    tools.append(searchLbl, searchIn, refreshBtn);
+
+    const statusP = document.createElement('p');
+    statusP.setAttribute('role', 'status');
+    statusP.textContent = d.loading;
+
+    const region = document.createElement('div');
+    region.setAttribute('role', 'region');
+    region.setAttribute('aria-label', d.v14EconomyTitle);
+    region.setAttribute('tabindex', '0');
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const htr = document.createElement('tr');
+    for (const label of [d.v14EconomyThHour, d.v14EconomyThItem, d.v14EconomyThPicked]) {
+      const th = document.createElement('th');
+      th.setAttribute('scope', 'col');
+      th.textContent = label;
+      htr.append(th);
+    }
+    thead.append(htr);
+    const tbody = document.createElement('tbody');
+    table.append(thead, tbody);
+    region.append(table);
+
+    const pager = document.createElement('div');
+    pager.className = 'v14-tools';
+    const prevBtn = document.createElement('button');
+    prevBtn.type = 'button'; prevBtn.className = 'btn-sm'; prevBtn.textContent = d.v14EconomyPrev;
+    const pageOut = document.createElement('output');
+    pageOut.setAttribute('aria-live', 'polite');
+    pageOut.textContent = '1 / 1';
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button'; nextBtn.className = 'btn-sm'; nextBtn.textContent = d.v14EconomyNext;
+    pager.append(prevBtn, pageOut, nextBtn);
+
+    card.append(title, hint, tools, statusP, region, pager);
+    body.replaceChildren(card);
+
+    let reqGen = 0;
+    let curPage = 1;
+    let curQuery = '';
+    let localCtrl = null;
+    let timer = null;
+
+    if (ctx.signal && typeof ctx.signal.addEventListener === 'function') {
+      ctx.signal.addEventListener('abort', () => {
+        reqGen++;
+        if (timer !== null) { clearTimeout(timer); timer = null; }
+        if (localCtrl) { try { localCtrl.abort(); } catch {} localCtrl = null; }
+      }, { once: true });
+    }
+
+    async function loadEconomy(page) {
+      reqGen++;
+      const myGen = reqGen;
+      if (localCtrl) { try { localCtrl.abort(); } catch {} localCtrl = null; }
+      localCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      statusP.textContent = d.loading;
+
+      const params = new URLSearchParams();
+      if (curQuery) params.set('q', curQuery);
+      params.set('page', String(Math.max(1, page || 1)));
+
+      const res = await ctx.request('/api/portal/v14/economy?' + params.toString(), {
+        cache: 'no-store',
+        signal: localCtrl?.signal,
+      });
+      if (ctx.signal?.aborted || !body.isConnected || myGen !== reqGen) return;
+
+      tbody.replaceChildren();
+      if (!res || !res.ok || !res.data || res.data.ok === false) {
+        statusP.textContent = d.v14EconomyErr;
+        pageOut.textContent = '1 / 1';
+        prevBtn.disabled = true;
+        nextBtn.disabled = true;
+        return;
+      }
+
+      const rows = Array.isArray(res.data.rows) ? res.data.rows : [];
+      const total = Number(res.data.total || 0);
+      curPage = Number(res.data.page || 1);
+      const totalPages = Math.max(1, Math.ceil(total / 12));
+      statusP.textContent = rows.length === 0 ? d.v14EconomyEmpty : '';
+
+      for (const r of rows) {
+        const tr = document.createElement('tr');
+        for (const text of [
+          String(r.hour || '').replace('T', ' ').replace(':00:00Z', ':00'),
+          String(r.label || ''),
+          String(r.picked ?? 0),
+        ]) {
+          const td = document.createElement('td');
+          td.textContent = text;
+          tr.append(td);
+        }
+        tbody.append(tr);
+      }
+
+      pageOut.textContent = `${curPage} / ${totalPages}`;
+      prevBtn.disabled = curPage <= 1;
+      nextBtn.disabled = curPage >= totalPages;
+    }
+
+    prevBtn.onclick = () => { if (curPage > 1) loadEconomy(curPage - 1); };
+    nextBtn.onclick = () => loadEconomy(curPage + 1);
+    refreshBtn.onclick = () => loadEconomy(curPage);
+    searchIn.oninput = () => {
+      curQuery = String(searchIn.value || '').trim().slice(0, 80);
+      curPage = 1;
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; if (!ctx.signal?.aborted && body.isConnected) loadEconomy(1); }, 150);
+    };
+
+    return loadEconomy(1);
+  }
+
   registerPortalSubView({
     tab: 'core',
     key: 'variants',
@@ -2915,6 +3089,15 @@
     title: { ru: PT.ru.v14SeedsTab, en: PT.en.v14SeedsTab },
     aliases: 'исторический самоцвет бездна сид timeless abyss seed jewel festering vengeance extinguishing grasp baleful dominion destructive aspiration reclaimed malevolence',
     render: renderPortalV14Seeds,
+  });
+
+  registerPortalSubView({
+    tab: 'dropfeed',
+    key: 'economy',
+    title: { ru: PT.ru.v14EconomyTab, en: PT.en.v14EconomyTab },
+    aliases: 'находки экономика сводка finds economy hourly',
+    visible: () => data?.counts?.economyFlowsEnabled === true,
+    render: renderPortalV14Economy,
   });
 
   try {

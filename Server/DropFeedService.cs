@@ -416,6 +416,9 @@ public sealed class DropFeedService : IDisposable
         return max;
     }
 
+    internal static string? TierLabelForStockWeight(double stockWeight) =>
+        LootCatalogBridge.TierIndex(stockWeight) is int ti ? $"T{ti}" : null;
+
     internal bool TryClassifyItem(Item item, out DropClassification result) =>
         TryClassifyItem(item, _rules, out result);
 
@@ -444,9 +447,8 @@ public sealed class DropFeedService : IDisposable
                 stockWeight = lootEntry.BaseWeight;
 
             int? tierIdx = LootCatalogBridge.TierIndex(stockWeight);
-            string tierLabel = tierIdx is int ti
-                ? $"T{ti}"
-                : (isBossUnique ? "Boss" : "");
+            string tierLabel = TierLabelForStockWeight(stockWeight)
+                ?? (isBossUnique ? "Boss" : "");
 
             string? art = IconCatalog.NormalizeArt(IconCatalog.ForUnique(uniqueName, bt?.Id, baseName))
                 ?? IconCatalog.NormalizeArt(IconCatalog.ByHash(item.VisualIdentity));

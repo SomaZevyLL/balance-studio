@@ -50,7 +50,7 @@ public sealed partial class WebEditorServer
 
     async Task<bool> TryHandleV14AdminApiAsync(StudioHttpContext ctx, string method, string path)
     {
-        if (path is "/api/portal/v14/rules" or "/api/portal/v14/variants" or "/api/portal/v14/seeds")
+        if (path is "/api/portal/v14/rules" or "/api/portal/v14/variants" or "/api/portal/v14/seeds" or "/api/portal/v14/economy")
         {
             ctx.Response.Headers["Allow"] = "GET";
             await WriteJsonAsync(ctx, 405, new { Ok = false, Code = "method", Error = "Method not allowed." }).ConfigureAwait(false);
@@ -80,6 +80,9 @@ public sealed partial class WebEditorServer
             return true;
 
         if (await TryHandleV14RecombinatorAsync(ctx, method, path).ConfigureAwait(false))
+            return true;
+
+        if (await TryHandleV14CardsAsync(ctx, method, path).ConfigureAwait(false))
             return true;
 
         if (!TryExtractV14Slug(path, out string slug) || !V14Config.IsValidSlug(slug))

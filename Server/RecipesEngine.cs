@@ -46,6 +46,22 @@ public sealed class RecipesEngine : IDisposable
     internal Func<IEnumerable<(string FromBase, string ToBase)>>? ExternalEdgesProvider { get; set; }
     internal Action? BeforeCommitHook { get; set; }
 
+    /// <summary>Directed edges of currently active SSF vendor recipes for symmetric cross-cycle checks (e.g. V14-42).</summary>
+    internal IEnumerable<(string FromBase, string ToBase)> GetActiveDirectedEdges()
+    {
+        var plan = Volatile.Read(ref _activePlan);
+        if (plan is null || plan.Rules.IsEmpty)
+            return [];
+        var edges = new List<(string FromBase, string ToBase)>(plan.Rules.Length * 2);
+        for (int i = 0; i < plan.Rules.Length; i++)
+        {
+            var r = plan.Rules[i];
+            for (int j = 0; j < r.Inputs.Length; j++)
+                edges.Add((r.Inputs[j].Base, r.Output.Base));
+        }
+        return edges;
+    }
+
     public RecipesEngine(Action<string> log)
     {
         _log = log;

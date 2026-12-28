@@ -73,6 +73,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     FavouredEngine? _favouredEngine;
     KiracEngine? _kiracEngine;
     ShrineMixEngine? _shrineMixEngine;
+    MercenaryEngine? _mercenaryEngine;
+    EconomyEngine? _economyEngine;
+    CardsEngine? _cardsEngine;
 
     public void Load(IModContext mod)
     {
@@ -275,6 +278,25 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _shrineMixEngine = new ShrineMixEngine(state, mod.Log);
         mod.Lifetime.Own(_shrineMixEngine);
         _shrineMixEngine.Register(_v14Engine, _leaguesEngine);
+
+        _mercenaryEngine = new MercenaryEngine(_formulaLab, mod.Log);
+        mod.Lifetime.Own(_mercenaryEngine);
+        _mercenaryEngine.Register(_v14Engine);
+
+        _economyEngine = new EconomyEngine(
+            mod.Log,
+            isAccountPubliclyVisible: acc => _server?.IsAccountPubliclyVisible(acc) ?? false,
+            stockWeightLookup: id => lootCatalog.ItemById(id)?.BaseWeight ?? 0);
+        mod.Lifetime.Own(_economyEngine);
+        _economyEngine.Register(_v14Engine);
+
+        _cardsEngine = new CardsEngine(mod.Log);
+        mod.Lifetime.Own(_cardsEngine);
+        _cardsEngine.Register(_v14Engine);
+
+        // Symmetric cross-cycle validation between V14-35 (vendor recipes) and V14-42 (divination cards).
+        _recipesEngine.ExternalEdgesProvider = () => _cardsEngine?.GetActiveRecipeEdges() ?? [];
+        _cardsEngine.ExternalRecipeEdgesProvider = () => _recipesEngine?.GetActiveDirectedEdges() ?? [];
 
         _wavesEngine = new WavesEngine(_settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_wavesEngine);
@@ -1252,6 +1274,18 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _formulaLab = null;
         _progressionEngine?.Dispose();
         _progressionEngine = null;
+        _cardsEngine?.Dispose();
+        _cardsEngine = null;
+        _economyEngine?.Dispose();
+        _economyEngine = null;
+        _mercenaryEngine?.Dispose();
+        _mercenaryEngine = null;
+        _shrineMixEngine?.Dispose();
+        _shrineMixEngine = null;
+        _kiracEngine?.Dispose();
+        _kiracEngine = null;
+        _favouredEngine?.Dispose();
+        _favouredEngine = null;
         _recombinatorPreview?.Dispose();
         _recombinatorPreview = null;
         _recipesEngine?.Dispose();

@@ -1303,6 +1303,8 @@ function renderLeagueDetailView() {
     v14Kirac.renderTab(body, tokenCheck);
   } else if (activeTab.kind === 'v14_shrines' && typeof v14Shrines !== 'undefined') {
     v14Shrines.renderTab(body, tokenCheck);
+  } else if (activeTab.kind === 'v14_mercenaries' && typeof v14Mercenaries !== 'undefined') {
+    v14Mercenaries.renderTab(body, tokenCheck);
   } else if (activeTab.kind === 'mirror_difficulty' && spec.diffKey && typeof leaguesHubMirrors !== 'undefined') {
     leaguesHubMirrors.renderDifficultyMirror(body, spec.diffKey, tokenCheck);
   } else if (activeTab.kind === 'wildwood_spawn') {

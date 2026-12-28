@@ -31,6 +31,7 @@ const LEAGUES_HUB_I18N = {
     tabWildwoodNative: 'Модуль леса',
     tabShrineEvolution: 'Эволюция',
     tabShrineCombinations: 'Сочетания святилищ',
+    tabMercTrarthus: 'Дуэли и спутник',
     tabDeliriumSimulacrum: 'Волны Симулякра',
     tabSanctumFormulas: 'Решимость и ловушки',
     tabCalculations: 'Расчёты и награды',
@@ -162,6 +163,7 @@ const LEAGUES_HUB_I18N = {
     tabWildwoodNative: 'Forest Module',
     tabShrineEvolution: 'Evolution',
     tabShrineCombinations: 'Shrine combinations',
+    tabMercTrarthus: 'Duels & companion',
     tabDeliriumSimulacrum: 'Simulacrum waves',
     tabSanctumFormulas: 'Resolve & traps',
     tabCalculations: 'Calculations & rewards',
@@ -334,7 +336,16 @@ const LEAGUE_HUB_REGISTRY = {
     related: []
   },
   faridun: { diffKey: null, badges: [['tagMaps', '']], related: [] },
-  mercenary: { diffKey: 'mercenary', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
+  mercenary: {
+    diffKey: 'mercenary',
+    badges: [['tagMaps', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'trarthus', labelKey: 'tabMercTrarthus', kind: 'v14_mercenaries', domain: 'v14.mercenaries' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
+    related: []
+  },
   wildwood: {
     diffKey: 'wildwood',
     badges: [['tagMaps', ''], ['tagModules', 'accent'], ['tagRestored', 'ok'], ['tagDiff', 'info']],
@@ -754,6 +765,7 @@ const leaguesHubMirrors = (() => {
     if (tab.kind === 'v14_shrine_evolution') return bsSync.countActive('v14.modules', 'Shrines');
     if (tab.kind === 'v14_kirac') return bsSync.countActive('v14.kirac');
     if (tab.kind === 'v14_shrines') return bsSync.countActive('v14.shrines');
+    if (tab.kind === 'v14_mercenaries') return bsSync.countActive('v14.mercenaries');
     if (tab.kind === 'v14_waves') return bsSync.countActive('v14.waves');
     if (tab.kind === 'v14_sanctum') return bsSync.countActive('v14.sanctum');
     if (tab.kind === 'v14_tempest') return bsSync.countActive('v14.tempest');
@@ -776,6 +788,9 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'shrine') {
       pushIf('эволюция святилище снижение шанса shrine evolution decline', ht.tabShrineEvolution, 'evolution', '#v1413Third');
       pushIf('святилище благословение шрайн shrine buff custom combinations сочетания', ht.tabShrineCombinations, 'combinations', '#v1440Title');
+    }
+    if (groupId === 'mercenary') {
+      pushIf('наёмник ставка дуэль экипировка trarthus mercenary wager hire companion', ht.tabMercTrarthus, 'trarthus', '#v1439Title');
     }
     if (groupId === 'breach') {
       pushIf('breach tree genesis branch points cap power foulborn дерево брич ветки очки награды', ht.tabBreachTree, 'breach_tree', '.lg-breach-tree-mirror');

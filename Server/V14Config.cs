@@ -107,6 +107,7 @@ public sealed record V14SectionDescriptor
     public bool IsPrivate { get; init; } = false;
     public bool PublishRules { get; init; } = false;
     public bool RequiresPlayerPublication { get; init; } = false;
+    public bool? AllowSettingsRevision { get; init; }
     public string? CompatibilitySubsystem { get; init; }
     public Func<JsonElement>? DefaultConfig { get; init; }
     public Func<JsonElement, bool, V14ValidationResult>? Validate { get; init; }
@@ -132,7 +133,7 @@ public sealed record V14SectionDescriptor
         && PresetManager.ValidScopes.Contains(EffectivePresetScope);
 
     [JsonIgnore]
-    public bool AllowsBalanceRevision => Kind == V14SheetKind.F && !IsPrivate;
+    public bool AllowsBalanceRevision => Kind == V14SheetKind.F && (AllowSettingsRevision ?? !IsPrivate);
 
     [JsonIgnore]
     public bool AllowsGuestPatchNotes => Kind == V14SheetKind.F && !IsPrivate;

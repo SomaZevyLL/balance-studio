@@ -91,6 +91,12 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "GET" && path == "/api/portal/v14/economy")
+        {
+            await WritePortalV14EconomyAsync(ctx).ConfigureAwait(false);
+            return true;
+        }
+
         if (method == "GET" && path == "/api/portal/icon")
         {
             await WriteIconAsync(ctx).ConfigureAwait(false);
@@ -408,6 +414,7 @@ public sealed partial class WebEditorServer
                 {
                     LadderEnabled = snap.Ladder.Enabled,
                     DropFeedEnabled = snap.EffectiveDropFeed.Enabled && snap.EffectiveDropFeed.ShowOnPortal,
+                    EconomyFlowsEnabled = IsPlayerPublicationEnabled() && (_v14Engine?.Economy?.IsPublishing == true),
                 }
             };
 
@@ -720,6 +727,7 @@ public sealed partial class WebEditorServer
                 LadderEnabled = snap.Ladder.Enabled,
                 DropFeedEnabled = snap.EffectiveDropFeed.Enabled && snap.EffectiveDropFeed.ShowOnPortal,
                 DropFeed = snap.EffectiveDropFeed.Enabled && snap.EffectiveDropFeed.ShowOnPortal ? (_dropFeed?.GetStats(publicOnly: true).TotalEntries ?? 0) : 0,
+                EconomyFlowsEnabled = IsPlayerPublicationEnabled() && (_v14Engine?.Economy?.IsPublishing == true),
                 DeathRecapEnabled = snap.EffectiveDeathRecap.Enabled && snap.EffectiveDeathRecap.ShowOnPortal,
                 DeathRecap = snap.EffectiveDeathRecap.Enabled && snap.EffectiveDeathRecap.ShowOnPortal ? (_deathRecap?.GetStats(publicOnly: true).TotalEntries ?? 0) : 0,
             },

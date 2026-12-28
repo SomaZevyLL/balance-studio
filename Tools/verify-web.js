@@ -6187,6 +6187,205 @@ async function runV14FrameworkVmTests() {
       && !w3Posts[1].headers['X-BS-Skip-Revision'],
       'V14-38/40 bsSync.saveMany sends X-BS-Skip-Revision: 1 on intermediate POST and commits on final POST');
   }
+
+  // Wave 3 Batch 3-2: V14-39 (Mercenaries of Trarthus), V14-41 (Economy flows), V14-42 (Divination cards)
+  {
+    const mercJs = scripts.get('js/v14-mercenaries.js') || '';
+    const flowJs = scripts.get('js/v14-flows.js') || '';
+    const cardJs = scripts.get('js/v14-cards.js') || '';
+    const guestHtmlSrc = read('portal.html');
+
+    for (const [label, src, file] of [['V14-39', mercJs, 'v14-mercenaries.js'], ['V14-41', flowJs, 'v14-flows.js'], ['V14-42', cardJs, 'v14-cards.js']]) {
+      check(Boolean(src)
+        && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(src)
+        && !/\bfetch\s*\(/.test(src)
+        && !guestHtmlSrc.includes(file)
+        && !portal.includes(file.replace('.js', '')),
+        `${label} uses pure DOM + apiRequest and has 0 guest portal exposure`);
+      check(!/#[0-9a-fA-F]{3,8}\b/.test(src), `${label} JS contains 0 hardcoded #hex colors`);
+    }
+
+    // Static HTML anchors and menu placement checks
+    const gambaSection = html.split('id="panelGamba"')[1]?.split('</section>')[0] || '';
+    const lootSection = html.split('id="groupLoot"')[1]?.split('</section>')[0] || '';
+    check(gambaSection.includes('id="v1441Btn"') && gambaSection.includes('id="v1441"') && gambaSection.includes('id="v1441Title"'),
+      'V14-41 static anchor exists inside #panelGamba');
+    check(lootSection.includes('id="v1442Btn"') && lootSection.includes('id="v1442"') && lootSection.includes('id="v1442Title"'),
+      'V14-42 static anchor exists inside #groupLoot');
+    check(portal.includes("key: 'economy'") && portal.includes("economyFlowsEnabled"),
+      'V14-41 portal #dropfeed/economy subview is gated by economyFlowsEnabled');
+
+    // League Hub Registry verification for V14-39
+    const regCtx2 = vm.createContext({ window: {}, console, lang: 'ru', bsSync: { has: () => false, countActive: () => 0, isDirty: () => false, get: () => null }, leaguesData: null });
+    vm.runInContext(scripts.get('js/leagues-hub-mirrors.js'), regCtx2, { filename: 'leagues-hub-mirrors.js' });
+    const regObj2 = vm.runInContext('LEAGUE_HUB_REGISTRY', regCtx2);
+    const mercTabs = regObj2.mercenary?.innerTabs || [];
+    check(mercTabs.some(t => t.id === 'trarthus' && t.kind === 'v14_mercenaries' && t.domain === 'v14.mercenaries'),
+      'V14-39 registers trarthus innerTab in LEAGUE_HUB_REGISTRY.mercenary with domain v14.mercenaries');
+
+    // Ctrl+K search checks (RU/EN)
+    for (const localeCode of ['ru', 'en']) {
+      ctx.lang = localeCode;
+      const items = qs.build();
+      const pairs = localeCode === 'ru'
+        ? [['наёмник', '#v1439Title'], ['экономика', '#v1441Title'], ['гадание', '#v1442Title']]
+        : [['mercenaries of trarthus', '#v1439Title'], ['economy flows', '#v1441Title'], ['divination cards', '#v1442Title']];
+      for (const [q, expectedSel] of pairs) {
+        const top = qs.results(items, q)[0]?.item;
+        check(top && top.selector === expectedSel,
+          `Wave 3-2 Ctrl+K (${localeCode}) "${q}" resolves to ${expectedSel} (got ${top?.selector})`);
+      }
+    }
+    ctx.lang = 'ru';
+
+    // VM tests for V14-39 (bsSync), V14-41 (BS14 #gamba/flows pos 1), V14-42 (BS14 #loot/cards pos 1)
+    const b2Dom = createMiniDom();
+    const mkB2 = (tag, id) => {
+      const el = b2Dom.document.createElement(tag);
+      el.id = id;
+      b2Dom.document.body.append(el);
+      return el;
+    };
+    const gambaSec = mkB2('section', 'panelGamba');
+    gambaSec.setAttribute('data-page', 'gamba');
+    const recBtn = mkB2('button', 'v1435Btn');
+    const recPanel = mkB2('div', 'v1435');
+    recPanel.append(mkB2('h2', 'v1435Title'));
+    const flowBtn = mkB2('button', 'v1441Btn');
+    const flowPanel = mkB2('div', 'v1441');
+    flowPanel.append(mkB2('h2', 'v1441Title'));
+    gambaSec.append(recBtn, recPanel, flowBtn, flowPanel);
+
+    const lootSec2 = mkB2('section', 'groupLoot');
+    lootSec2.setAttribute('data-page', 'loot');
+    const favBtn2 = mkB2('button', 'v1437Btn');
+    const favPanel2 = mkB2('div', 'v1437');
+    favPanel2.append(mkB2('h2', 'v1437Title'));
+    const cardBtn = mkB2('button', 'v1442Btn');
+    const cardPanel = mkB2('div', 'v1442');
+    cardPanel.append(mkB2('h2', 'v1442Title'));
+    lootSec2.append(favBtn2, favPanel2, cardBtn, cardPanel);
+
+    const origQs2 = b2Dom.document.querySelector;
+    b2Dom.document.querySelector = sel => {
+      if (sel.includes('data-page="gamba"')) return gambaSec;
+      if (sel.includes('data-page="loot"')) return lootSec2;
+      return origQs2(sel);
+    };
+
+    let b2w3Resets = 0;
+    const b2w3Ctx = vm.createContext({
+      document: b2Dom.document,
+      $: id => b2Dom.document.getElementById(id),
+      lang: 'ru',
+      AbortController,
+      URLSearchParams,
+      structuredClone,
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      bsView: (_k, reset) => { if (reset) b2w3Resets++; return new AbortController().signal; },
+      bsToast: () => {},
+      toast: () => {},
+      studioNav: {
+        register() {}, baseline() {}, patchBaseline() {}, refresh() {}, syncUnsavedBar() {},
+      },
+      apiRequest: async url => {
+        if (url.startsWith('/api/v14/mercenaries')) {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 1,
+              config: { enabled: false, chance: null, permanent: false, uniqueRows: [], values: {} },
+              meta: { slots: [{ row: 10, label: 'Belt' }], encounters: 2, wins: 1, losses: 1, companionScope: 'global' }
+            }
+          };
+        }
+        if (url.startsWith('/api/v14/flows')) {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 1,
+              config: { enabled: false, publish: false, hours: 24 },
+              meta: {
+                fromUtc: '2026-12-27T19:00:00Z', toUtc: '2026-12-28T19:00:00Z',
+                coverage: { groundPicked: false, vendorSale: false, currencyCrafted: false, goldSample: false, goldIntervalSeconds: 60 },
+                hasGoldGaps: false, rows: []
+              }
+            }
+          };
+        }
+        if (url.startsWith('/api/v14/cards/catalog')) {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, page: 1, total: 1,
+              rows: [{ id: 'Metadata/Items/DivinationCards/DivinationCardTheScholar', name: 'The Scholar', stack: 3, kind: 'currency', reward: 'Scroll of Wisdom', count: 40, areas: [{ id: 'MapWorldsBeach', minTier: 1 }] }]
+            }
+          };
+        }
+        if (url.startsWith('/api/v14/cards')) {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 1,
+              config: { enabled: false, rules: [] },
+              meta: { cards: 456, areas: 100, chanceUnit: 'bps', maxChanceBps: 100, bases: [{ id: 'Metadata/Items/Currency/CurrencyIdentification', name: 'Scroll of Wisdom', maxStack: 40 }] }
+            }
+          };
+        }
+        return { ok: true, status: 200, data: { ok: true, version: 1, config: {}, meta: {} } };
+      }
+    });
+    b2w3Ctx.window = b2w3Ctx;
+    vm.runInContext(scripts.get('js/sync-bridge.js'), b2w3Ctx, { filename: 'sync-bridge.js' });
+    vm.runInContext(scripts.get('js/v14.js'), b2w3Ctx, { filename: 'v14.js' });
+    vm.runInContext(scripts.get('js/v14-recipes.js'), b2w3Ctx, { filename: 'v14-recipes.js' });
+    vm.runInContext(flowJs, b2w3Ctx, { filename: 'v14-flows.js' });
+    vm.runInContext(scripts.get('js/v14-favoured.js'), b2w3Ctx, { filename: 'v14-favoured.js' });
+    vm.runInContext(cardJs, b2w3Ctx, { filename: 'v14-cards.js' });
+    vm.runInContext(mercJs, b2w3Ctx, { filename: 'v14-mercenaries.js' });
+
+    const gambaOrder = b2w3Ctx.BS14.forTab('gamba').map(s => s.key);
+    const lootOrder2 = b2w3Ctx.BS14.forTab('loot').map(s => s.key);
+    check(gambaOrder[1] === 'flows', `V14-41 BS14 menu position is 1 in #gamba (got ${JSON.stringify(gambaOrder)})`);
+    check(lootOrder2[1] === 'cards', `V14-42 BS14 menu position is 1 in #loot (got ${JSON.stringify(lootOrder2)})`);
+    check(b2w3Ctx.bsSync.has('v14.mercenaries'), 'V14-39 registers v14.mercenaries in window.bsSync');
+
+    const mercHost = b2Dom.document.createElement('div');
+    b2Dom.document.body.append(mercHost);
+    b2w3Ctx.v14Mercenaries.renderTab(mercHost, () => true);
+    b2w3Ctx.BS14.select('gamba', 'flows', { history: false });
+    b2w3Ctx.BS14.select('loot', 'cards', { history: false });
+    await new Promise(r => setTimeout(r, 20));
+
+    b2w3Ctx.v14Mercenaries.setEnabledForTest(true);
+    b2w3Ctx.v14Mercenaries.setChanceForTest(0);
+    b2w3Ctx.v14Flows.setHoursForTest(48);
+    b2w3Ctx.v14Cards.addRuleForTest({ cardId: 'Metadata/Items/DivinationCards/DivinationCardTheScholar', areaId: 'MapWorldsBeach', minTier: 1, chanceBps: 50, rewardBase: null, count: 1 });
+    check(b2w3Ctx.v14Cards.addRuleForTest({ cardId: 'Metadata/Items/DivinationCards/DivinationCardTheScholar', areaId: 'MapWorldsBeach', minTier: 2, chanceBps: 10, rewardBase: null, count: 1 }) === false,
+      'V14-42 blocks duplicate (cardId, areaId) rule pair');
+    check(b2w3Ctx.v14Mercenaries.getState().draft.chance === 0, 'V14-39 preserves explicit 0 distinctly from null');
+
+    const walkB2 = n => {
+      if (!n) return '';
+      let s = String(n.textContent || '');
+      for (const ch of n.children || []) s += ' ' + walkB2(ch);
+      return s;
+    };
+    const resetsBeforeB2Lang = b2w3Resets;
+    b2w3Ctx.lang = 'en';
+    b2w3Ctx.BS14.localize();
+    b2w3Ctx.v14Mercenaries.renderTab(mercHost, () => true);
+    await new Promise(r => setTimeout(r, 10));
+    const en39 = walkB2(mercHost);
+    const en41 = walkB2(b2Dom.document.getElementById('v1441'));
+    const en42 = walkB2(b2Dom.document.getElementById('v1442'));
+    check(!/[а-яё]/i.test(en39) && !/[а-яё]/i.test(en41) && !/[а-яё]/i.test(en42)
+      && b2w3Ctx.bsSync.isDirty('v14.mercenaries') === true
+      && b2w3Ctx.v14Flows.isDirty() === true
+      && b2w3Ctx.v14Cards.isDirty() === true
+      && b2w3Resets === resetsBeforeB2Lang,
+      'V14-39/41/42 RU->EN emits 0 Cyrillic, preserves all 3 unsaved drafts, and never calls bsView(..., true)');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -6195,7 +6394,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 15-domain VM suite, V14 Wave 1 + Wave 2 (V14-28/30/31/32/33/35/49) + Wave 3 Batch 3-1 (V14-37/38/40) VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 16-domain VM suite, V14 Wave 1 + Wave 2 (V14-28/30/31/32/33/35/49) + Wave 3 Batch 3-2 (V14-37/38/39/40/41/42) VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

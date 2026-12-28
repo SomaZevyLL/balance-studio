@@ -60,6 +60,7 @@ const quickSearch = (() => {
     ["gamba//gSubValdo", "#gValdoEnabled", "Valdo's Puzzle Box", "Valdo's Puzzle Box", "Веса наград, моды карт, шанс Void и симулятор", "Reward weights, map mods, Void chance and simulator", "вальдо valdo puzzle box пазл бокс шкатулка фойл"],
     ["gamba//gSubFaustus", "#faustusEnabled", "Биржа Фаустуса (SSF)", "Faustus Currency Exchange (SSF)", "Строгий белый список валют, комиссия в золоте, слоты и лимиты ордеров", "Strict currency allowlist, gold fee multiplier, order slots and limits", "фаустус биржа обмен валюты faustus currency exchange allowlist ssf комиссия"],
     ["gamba//v1435Btn", "#v1435Title", "Рецепты торговцев", "Vendor recipes", "Настроить обмен валют для соло-лиги с проверкой циклов", "Configure SSF vendor currency exchange rules with cycle checks", "соло обмен рецепт торговец ssf vendor recipe barter"],
+    ["gamba//v1441Btn", "#v1441Title", "Баланс находок", "Economy flows", "Сравнить найденные валюты, продажи и изменение золота по часам", "Compare hourly pickups, vendor sales and gold change", "экономика приток расход золото тир economy sink gold tier"],
     ["cosmetics//cSubBtnDrops", "#cDropsEnabled", "Выдача косметики", "Cosmetic drops", "Включить получение косметических эффектов", "Enable cosmetic rewards", "mtx мтх скины"],
     ["cosmetics//cSubBtnPets", "#cPetsEnabled", "Питомцы", "Pets", "Настроить награды и тиры питомцев", "Set pet rewards and tiers", "петы /pet"],
     ["cosmetics//cSubBtnCollection", "#cColSearch", "Трекер коллекции", "Collection tracker", "Поиск открытой и недостающей косметики", "Find owned and missing cosmetics", "mtx"],
@@ -69,6 +70,7 @@ const quickSearch = (() => {
     ["trees///character", ".tree-semantic", "Цвета категорий", "Category colors", "Подсветить группы узлов", "Color nodes by category", "цвет"],
     ["trees///atlas", "[data-tree=atlas]", "Дерево Атласа", "Atlas tree", "Изменить пассивки карт", "Edit map passives", "атлас дерево атласа карты atlas passive tree maps"],
     ["loot//v1437Btn", "#v1437Title", "Избранные области", "Favoured areas", "Повысить шанс ключа в выбранных областях", "Increase map key drop chance in selected areas", "избранные карты атлас ключ favoured favorite map key"],
+    ["loot//v1442Btn", "#v1442Title", "Карточки гадания", "Divination cards", "Проверить награды и добавить правила выпадения и обмена карточек", "Inspect native rewards and add additive drop and bonus exchange rules", "гадание карты набор награда divination reward area set"],
     ["trees///breach", ".tree-breach", "Дерево Breach", "Breach Genesis Tree", "Очки веток, множитель нодов и награды Foulborn", "Branch points, node multiplier and Foulborn rewards", "брич брича разлом genesis breach"],
     ["console//conSubBtnBuilder", "[data-search]", "Конструктор предметов", "Item Builder", "Найти базу и добавить моды", "Choose a base and add modifiers", "базы конструктор кастом"],
     ["console//conSubBtnBuilder", "[data-give]", "Выдача предмета", "Give item", "Выбрать получателя готового предмета", "Select a character for the finished item", "выдать"],
@@ -183,6 +185,7 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnMapsCore", "[data-lg-group=allflame_embers]", "Allflame Embers", "Allflame Embers", "Настроить параметры механики на картах", "Customize map encounter settings", "всепламя угли паки allflame_embers"],
     ["leagues//lgSubBtnMapsCore", "#v1419Title", "Бури", "Tempests", "Сияющая буря и относительные веса храмовых бурь для новых карт", "Radiant storm and relative temple storm weights for new maps", "бури храм сияние tempest storm radiant"],
     ["leagues//lgSubBtnMapsCore", "#v1438Title", "Правила устройства карт", "Map device rules", "Бесплатное усиление карт, защита и Натиск монстров", "Free map enhancement, guards and Monster Onslaught", "кирак крафты устройство усиления kirac device crafts защита регенерация натиск onslaught recharge"],
+    ["leagues//lgSubBtnLeagues", "#v1439Title", "Наёмники Трартуса", "Mercenaries of Trarthus", "Шанс встречи, постоянный спутник, слоты и ставка", "Encounter chance, permanent companion, slots and wager rules", "наёмник ставка дуэль экипировка trarthus mercenary wager hire companion"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=deepwater]", "Curse of the Allflame (3.29)", "Curse of the Allflame (3.29)", "Настроить параметры механики на картах", "Customize map encounter settings", "глубоководье плавания фонари дукаты deepwater sulphur сера бутылки bottle подлодка сундуки cursed ducat проклятые дукаты craiceann kindling allflame"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=faridun]", "Mirage (Faridun)", "Mirage (Faridun)", "Настроить параметры механики на картах", "Customize map encounter settings", "фаридун мираж faridun"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=mercenary]", "Mercenaries", "Mercenaries", "Настроить параметры механики на картах", "Customize map encounter settings", "наёмники наемники mercenary"],
@@ -558,6 +561,9 @@ const quickSearch = (() => {
         handledLeagueCard = true;
       } else if (item.selector === '#v1440Title') {
         openLeagueCard('shrine', 'combinations', '#v1440Title');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1439Title') {
+        openLeagueCard('mercenary', 'trarthus', '#v1439Title');
         handledLeagueCard = true;
       } else {
         const gm = item.selector?.match(/^\[data-lg-group=(\w+)\]$/);

@@ -2180,6 +2180,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 V14Wave3Batch1ForestChecks(args[0]);
                 Console.WriteLine($"[OK] {_count - beforeWave} V14-37/38/40 Wave 3 Batch 3-1 forest checks passed.");
+                beforeWave = _count;
+                V14Wave3Batch2ForestChecks(args[0]);
+                Console.WriteLine($"[OK] {_count - beforeWave} V14-39/41/42 Wave 3 Batch 3-2 forest checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -2252,6 +2255,7 @@ internal static class StudioChecks
             V14Wave2Batch1Checks(args[0]).GetAwaiter().GetResult();
             V14Wave2Batch2Checks(args[0]).GetAwaiter().GetResult();
             V14Wave3Batch1Checks(args[0]).GetAwaiter().GetResult();
+            V14Wave3Batch2Checks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -28824,6 +28828,529 @@ internal static class StudioChecks
         var std = ShrineCatalog.Standard;
         Check(std.Count > 0 && std.All(s => !s.Lesser && !s.PvPOnly),
             $"V14-40 --forest ShrineCatalog.Standard contains only non-lesser non-PvP shrines ({std.Count})");
+    }
+
+    static async Task V14Wave3Batch2Checks(string root)
+    {
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+        static bool HasCyrillic(string? text) => V14JsonStrict.HasCyrillic(text);
+        string modDir = Path.Combine(root, "Mods", "Binaries", "balance-studio");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string accessPath = AccessControl.AccessFilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        string? origAccessText = File.Exists(accessPath) ? File.ReadAllText(accessPath) : null;
+        try
+        {
+            // --- 1) V14-39 MercenaryConfig & MercenaryEngine ---
+            Check(!MercenaryConfig.Default.Enabled
+                && MercenaryConfig.Default.Chance is null
+                && !MercenaryConfig.Default.Permanent
+                && MercenaryConfig.Default.UniqueRows.Length == 0
+                && MercenaryConfig.Default.Values.Count == 0
+                && !MercenaryConfig.Default.HasActiveEffect,
+                "V14-39 MercenaryConfig defaults are strictly neutral");
+            Check(MercenaryConfig.Validate(ParseEl("{}"), strict: false).Ok
+                && !MercenaryConfig.ReadFromV14(V14Config.ParseFromDisk("null", V14Registry.Shared, _ => { })).Enabled
+                && !MercenaryConfig.ReadFromV14(V14Config.ParseFromDisk("{bad json", V14Registry.Shared, _ => { })).Enabled,
+                "V14-39 null/empty/corrupt disk JSON yields safe defaults");
+            Check(!MercenaryConfig.Validate(ParseEl("""{"enabled":false,"extra":1}"""), strict: true).Ok, "V14-39 rejects unknown root key");
+            Check(MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":-1,"permanent":false,"uniqueRows":[],"values":{}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects chance=-1 with 422");
+            Check(MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":101,"permanent":false,"uniqueRows":[],"values":{}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects chance=101 with 422");
+            Check(MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":50.5,"permanent":false,"uniqueRows":[],"values":{}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects float chance with 422");
+            Check(MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":null,"permanent":false,"uniqueRows":[10,10],"values":{}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects duplicate uniqueRows with 422");
+            string thirteenRows = string.Join(",", Enumerable.Range(1, 13));
+            Check(MercenaryConfig.Validate(ParseEl($$$"""{"enabled":true,"chance":null,"permanent":false,"uniqueRows":[{{{thirteenRows}}}],"values":{}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects 13 uniqueRows with 422");
+            Check(MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":null,"permanent":false,"uniqueRows":[],"values":{"mercenary_wager_gold_cost":49}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects wager=49 with 422");
+            Check(MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":null,"permanent":false,"uniqueRows":[],"values":{"mercenary_wager_gold_cost":151}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects wager=151 with 422");
+            Check(MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":null,"permanent":false,"uniqueRows":[],"values":{"mercenary_wager_refund_gold":49}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects refund=49 with 422");
+            Check(MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":null,"permanent":false,"uniqueRows":[],"values":{"mercenary_wager_refund_gold":101}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects refund=101 with 422");
+            Check(MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":null,"permanent":false,"uniqueRows":[],"values":{"unknown_id":100}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects unknown formula id with 422");
+            Check(MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":null,"permanent":false,"uniqueRows":[],"values":{"mercenary_wager_gold_cost":"code*2"}}"""), strict: true).ErrorStatus == 422, "V14-39 rejects raw formula string with 422");
+            var neutralMerc = MercenaryConfig.Validate(ParseEl("""{"enabled":true,"chance":null,"permanent":false,"uniqueRows":[],"values":{"mercenary_wager_gold_cost":100,"mercenary_wager_refund_gold":100}}"""), strict: true);
+            Check(neutralMerc.Ok && !neutralMerc.IsActive, "V14-39 neutral 100 values are stripped and stay inactive");
+
+            // Check MercenaryEngine runtime, formulas (W/D), unobserved slot 422, double Dispose
+            var mercPublished = new Dictionary<string, string>(StringComparer.Ordinal);
+            var mercState = new BalanceStudioState(_ => { });
+            var mercReg = new V14Registry();
+            using var mercV14 = new V14Engine(mercState, "studio-check-w3b2-merc", _ => { }, mercReg);
+            mercV14.Start();
+            using var mercLab = new FormulaLabEngine(
+                "studio-check-w3b2-merc",
+                _ => { },
+                rowProvider: () =>
+                [
+                    new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = MercenaryConfig.WagerCostFormulaId, ["unit"] = "gold", ["takes"] = "code; base_cost, infamous, wager_pct", ["origin"] = "MercenaryTables.cs" },
+                    new Dictionary<string, object?>(StringComparer.Ordinal) { ["id"] = MercenaryConfig.WagerRefundFormulaId, ["unit"] = "gold", ["takes"] = "code; wager, bonus_pct", ["origin"] = "MercenaryEncounter.cs" },
+                ],
+                revisionProvider: () => 1,
+                setScopedOverride: (owner, map) =>
+                {
+                    mercPublished.Clear();
+                    foreach (var kv in map) mercPublished[kv.Key] = kv.Value;
+                    var inner = Quantities.SetScoped(owner, map, ownHandle: false);
+                    return new ActionDisposable(() => { mercPublished.Clear(); inner.Dispose(); });
+                });
+            using var mercEng = new MercenaryEngine(mercLab, _ => { });
+            mercEng.Register(mercV14);
+            var mercDesc = mercReg.Find(MercenaryConfig.SectionSlug)!;
+            Check(!mercEng.HasAnySubscription, "V14-39 neutral default registers 0 subscriptions");
+
+            var badSlot = mercV14.ApplySectionUpdate(mercDesc, mercState.Version,
+                ParseEl("""{"enabled":true,"chance":null,"permanent":true,"uniqueRows":[77],"values":{}}"""));
+            Check(!badSlot.Ok && badSlot.Status == 422, "V14-39 rejects unobserved slot 77 with 422");
+
+            mercEng.ObserveSlot(PlayerInventories.Belt);
+            var onMerc = mercV14.ApplySectionUpdate(mercDesc, mercState.Version,
+                ParseEl("""{"enabled":true,"chance":0,"permanent":true,"uniqueRows":[10],"values":{"mercenary_wager_gold_cost":120,"mercenary_wager_refund_gold":80}}"""));
+            Check(onMerc.Ok && mercEng.IsSubscribedAll && mercPublished.ContainsKey(MercenaryConfig.WagerCostFormulaId) && mercPublished.ContainsKey(MercenaryConfig.WagerRefundFormulaId),
+                "V14-39 activates all 5 subscriptions and publishes W/D formulas");
+
+            // Check W/D formula math (initiator + party member single-refund semantics)
+            var wf = Formula.Compile(mercPublished[MercenaryConfig.WagerCostFormulaId], ["code", "base_cost", "infamous", "wager_pct"], inDoubles: true);
+            var df = Formula.Compile(mercPublished[MercenaryConfig.WagerRefundFormulaId], ["code", "wager", "bonus_pct"], inDoubles: true);
+            Check(Math.Abs(wf.RunDouble([100, 100, 0, 0]) - 120) < 1e-9 && Math.Abs(wf.RunDouble([10, 10, 0, 0]) - 10) < 1e-9,
+                "V14-39 W formula scales and enforces minimum 10 gold rounded to tens");
+            Check(Math.Abs(df.RunDouble([125, 125, 0]) - 100) < 1e-9,
+                "V14-39 D formula floors refund percent cleanly");
+
+            // Check AdjustEncounterSpawn guards (0, 100, force, veto, wrong kind, Level untouched) via real Player
+            var testLeague = new LeagueRuntime(
+                new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+                new HashSet<string> { "studio-check-w3b2-merc" });
+            var testLayout = new AreaLayout(101, "MapWorldsBeach", 800, 800, 1, 1, (_, _) => true, []);
+            var testPlayer = new Player(testLayout, 1, 42) { Instance = new(), LeagueModule = testLeague };
+            var reqZero = new EncounterSpawnRequest(testPlayer, "mercenary", 73, 50, true) { AreaId = "MapWorldsBeach", AreaHash = 101 };
+            var reqForce = new EncounterSpawnRequest(testPlayer, "mercenary", 73, 50, true) { Force = true, AreaId = "MapWorldsBeach", AreaHash = 101 };
+            var reqVeto = new EncounterSpawnRequest(testPlayer, "mercenary", 73, 50, true) { Vetoed = true, AreaId = "MapWorldsBeach", AreaHash = 101 };
+            var reqOther = new EncounterSpawnRequest(testPlayer, "abyss", 73, 50, true) { AreaId = "MapWorldsBeach", AreaHash = 101 };
+            mercEng.AdjustEncounterSpawn(reqZero);
+            mercEng.AdjustEncounterSpawn(reqForce);
+            mercEng.AdjustEncounterSpawn(reqVeto);
+            mercEng.AdjustEncounterSpawn(reqOther);
+            Check(reqZero.Chance == 0 && reqZero.Level == 73 && reqForce.Chance == 50 && reqVeto.Chance == 50 && reqOther.Chance == 50,
+                "V14-39 chance=0 touches only eligible non-forced non-vetoed mercenary requests without changing Level");
+
+            var merc100 = mercV14.ApplySectionUpdate(mercDesc, mercState.Version,
+                ParseEl("""{"enabled":true,"chance":100,"permanent":true,"uniqueRows":[10],"values":{}}"""));
+            Check(merc100.Ok && mercPublished.Count == 0, "V14-39 chance=100 unregisters neutral W/D formulas");
+            var req100 = new EncounterSpawnRequest(testPlayer, "mercenary", 75, 25, true) { AreaId = "MapWorldsBeach", AreaHash = 101 };
+            mercEng.AdjustEncounterSpawn(req100);
+            Check(req100.Chance == 100 && req100.Level == 75, "V14-39 chance=100 sets Chance=100 without touching Level");
+
+            var compRules = new CompanionRuleCheck(testPlayer, false);
+            mercEng.ApplyCompanionRules(compRules);
+            Check(compRules.CanHavePermanentFollower, "V14-39 permanent enables CanHavePermanentFollower");
+            var eqOk = new CompanionEquipCheck(testPlayer, PlayerInventories.Belt, new Item(1, [], 1), 70, isPermanent: true);
+            var eqRefused = new CompanionEquipCheck(testPlayer, PlayerInventories.Belt, new Item(1, [], 1), 70, isPermanent: true) { Refusal = "locked" };
+            var eqOther = new CompanionEquipCheck(testPlayer, PlayerInventories.Helmet, new Item(1, [], 1), 70, isPermanent: true);
+            mercEng.ApplyCompanionEquip(eqOk);
+            mercEng.ApplyCompanionEquip(eqRefused);
+            mercEng.ApplyCompanionEquip(eqOther);
+            Check(eqOk.AllowUnique && !eqRefused.AllowUnique && eqRefused.Refusal == "locked" && !eqOther.AllowUnique,
+                "V14-39 CompanionEquip sets AllowUnique only on allowed permanent slot without clearing Refusal");
+
+            // Check session counters (1 spawn, 1 win, 1 loss) through real GameEvents
+            await GameEvents.RunMercenaryEncounterSpawned(testPlayer, new MercenaryEncounterInfo("MapWorldsBeach", 1, 1, "Str", 1, "B", "D", 75, 100, false, false, MercenaryEncounterStage.Met, null));
+            await GameEvents.RunMercenaryDuelResolved(new MercenaryDuelOutcome(testPlayer, "MapWorldsBeach", 1, 1, "Str", 1, "B", "D", 75, Won: true, MercenaryEncounterOfferKind.Hire, null));
+            await GameEvents.RunMercenaryDuelResolved(new MercenaryDuelOutcome(testPlayer, "MapWorldsBeach", 1, 1, "Str", 1, "B", "D", 75, Won: false, MercenaryEncounterOfferKind.Hire, null));
+            Check(mercEng.Encounters == 1 && mercEng.Wins == 1 && mercEng.Losses == 1,
+                "V14-39 tracks encounter, win, and loss counters since load");
+
+            // Double Dispose idempotency
+            mercEng.Dispose();
+            mercEng.Dispose();
+            Check(mercEng.IsDisposed && !mercEng.HasAnySubscription && mercPublished.Count == 0,
+                "V14-39 double Dispose is idempotent and clears all subscriptions and formulas");
+
+            // --- 2) V14-41 EconomyConfig & EconomyEngine ---
+            Check(!EconomyConfig.Default.Enabled && !EconomyConfig.Default.Publish && EconomyConfig.Default.Hours == 24 && !EconomyConfig.Default.HasActiveEffect,
+                "V14-41 EconomyConfig defaults are strictly neutral");
+            Check(EconomyConfig.Validate(ParseEl("{}"), strict: false).Ok
+                && !EconomyConfig.ReadFromV14(V14Config.ParseFromDisk("null", V14Registry.Shared, _ => { })).Enabled,
+                "V14-41 null/empty disk JSON yields safe defaults");
+            Check(!EconomyConfig.Validate(ParseEl("""{"enabled":false,"extra":1}"""), strict: true).Ok, "V14-41 rejects unknown root key");
+            Check(EconomyConfig.Validate(ParseEl("""{"enabled":true,"publish":false,"hours":0}"""), strict: true).ErrorStatus == 422, "V14-41 rejects hours=0 with 422");
+            Check(EconomyConfig.Validate(ParseEl("""{"enabled":true,"publish":false,"hours":169}"""), strict: true).ErrorStatus == 422, "V14-41 rejects hours=169 with 422");
+            Check(EconomyConfig.Validate(ParseEl("""{"enabled":true,"publish":false,"hours":12.5}"""), strict: true).ErrorStatus == 422, "V14-41 rejects float hours with 422");
+
+            DateTimeOffset fakeNow = new(2026, 12, 28, 12, 15, 0, TimeSpan.Zero);
+            var ecoState = new BalanceStudioState(_ => { });
+            var ecoReg = new V14Registry();
+            using var ecoV14 = new V14Engine(ecoState, "studio-check-w3b2-eco", _ => { }, ecoReg);
+            ecoV14.Start();
+            var testItems = Program.Items;
+            uint chaosHash = testItems?.ById("Metadata/Items/Currency/CurrencyRerollRare")?.Hash ?? ItemCatalog.ComputeHash32("Metadata/Items/Currency/CurrencyRerollRare");
+            uint wisdomHash = testItems?.ById("Metadata/Items/Currency/CurrencyIdentification")?.Hash ?? ItemCatalog.ComputeHash32("Metadata/Items/Currency/CurrencyIdentification");
+            using var ecoEng = new EconomyEngine(_ => { }, utcNow: () => fakeNow, catalogProvider: () => testItems, isAccountPubliclyVisible: _ => true);
+            ecoEng.Register(ecoV14);
+            var ecoDesc = ecoReg.Find(EconomyConfig.SectionSlug)!;
+            Check(ecoDesc.IsPrivate && !ecoDesc.AllowsPresets && !ecoDesc.AllowsGuestPatchNotes && !ecoDesc.AllowsPublicRules && ecoDesc.AllowsBalanceRevision,
+                "V14-41 descriptor is private (no presets/patchnotes/rules) with settings-only revision enabled");
+            Check(ecoEng.SubscriptionCount == 0 && !ecoEng.HasGoldTimer, "V14-41 neutral default registers 0 subscriptions and no timer");
+
+            var ecoOn = ecoV14.ApplySectionUpdate(ecoDesc, ecoState.Version, ParseEl("""{"enabled":true,"publish":true,"hours":24}"""));
+            Check(ecoOn.Ok && ecoEng.SubscriptionCount == 3 && ecoEng.HasGoldTimer, "V14-41 active registers exactly 3 subscriptions and 60s gold timer");
+
+            var chaosItem = new Item(chaosHash, [], 0) with { StackSize = 1 };
+            var wisdomItem = new Item(wisdomHash, [], 0) with { StackSize = 5 };
+            ecoEng.HandleGroundItemPicked("acc1", chaosItem, 2);
+            ecoEng.HandleGroundItemPicked("acc1", chaosItem, 3);
+            ecoEng.HandleVendorSaleCompleted([new InventoryItem(1, 0, 0, wisdomItem)], [new Item(chaosHash, [], 0) with { StackSize = 1 }]);
+            ecoEng.HandleCurrencyCrafted(new CurrencyCraftedContext(null!, chaosItem, chaosItem, chaosHash, new Random(1), currency: null, preview: false));
+            ecoEng.HandleCurrencyCrafted(new CurrencyCraftedContext(null!, chaosItem, chaosItem, chaosHash, new Random(1), currency: chaosItem, preview: true));
+            ecoEng.HandleCurrencyCrafted(new CurrencyCraftedContext(null!, chaosItem, chaosItem, chaosHash, new Random(1), currency: chaosItem, preview: false));
+
+            // Gold sampling: baseline, duplicate chars same stash, disconnect gap, reconnect baseline, +50 delta
+            ecoEng.SampleGoldOnce([("acc1:Standard", 100), ("acc1:Standard", 100)]);
+            ecoEng.SampleGoldOnce([]); // disconnect gap
+            ecoEng.SampleGoldOnce([("acc1:Standard", 250)]); // fresh baseline -> 0 delta
+            ecoEng.SampleGoldOnce([("acc1:Standard", 300)]); // +50 delta
+
+            // 4 accounts -> hidden from completed-hour portal summary; 5th account -> published
+            ecoEng.HandleGroundItemPicked("acc2", chaosItem, 1);
+            ecoEng.HandleGroundItemPicked("acc3", chaosItem, 1);
+            ecoEng.HandleGroundItemPicked("acc4", chaosItem, 1);
+            fakeNow = fakeNow.AddHours(1); // complete previous hour
+            var p4 = ecoEng.QueryPortalEconomy(allowPlayerPublication: true, "", 1, 12);
+            Check(p4.Available && p4.Total == 0, "V14-41 hides completed-hour bucket with only 4 distinct accounts");
+
+            fakeNow = fakeNow.AddHours(-1);
+            ecoEng.HandleGroundItemPicked("acc5", chaosItem, 4);
+            fakeNow = fakeNow.AddHours(1);
+            var p5 = ecoEng.QueryPortalEconomy(allowPlayerPublication: true, "", 1, 12);
+            Check(p5.Available && p5.Total == 1 && p5.Rows[0].Picked == 12,
+                $"V14-41 publishes completed-hour bucket at 5 distinct accounts with sum 2+3+1+1+1+4=12 (got {p5.Total}, {p5.Rows.FirstOrDefault()?.Picked})");
+
+            // Check admin meta totals & goldDelta
+            var adminEcoJson = JsonSerializer.Serialize(ecoEng.BuildAdminMeta(ecoState.Current), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+            Check(adminEcoJson.Contains("\"goldDelta\":50", StringComparison.Ordinal)
+                && adminEcoJson.Contains("\"hasGoldGaps\":true", StringComparison.Ordinal)
+                && adminEcoJson.Contains("\"craftEvents\":1", StringComparison.Ordinal)
+                && adminEcoJson.Contains("\"sold\":5", StringComparison.Ordinal)
+                && adminEcoJson.Contains("\"reward\":1", StringComparison.Ordinal),
+                "V14-41 admin meta separates picked, sold, reward, craftEvents (skip preview/null), and goldDelta with gap flag");
+
+            ecoEng.Dispose();
+            ecoEng.Dispose();
+            Check(ecoEng.IsDisposed && ecoEng.SubscriptionCount == 0 && !ecoEng.HasGoldTimer,
+                "V14-41 double Dispose clears all 3 subscriptions and gold timer");
+
+            // --- 3) V14-42 CardsConfig & CardsEngine + Symmetric V14-35 Cycle Check ---
+            const string scholarId = "Metadata/Items/DivinationCards/DivinationCardTheScholar";
+            const string wisdomId = "Metadata/Items/Currency/CurrencyIdentification";
+            const string transmuteId = "Metadata/Items/Currency/CurrencyUpgradeToMagic";
+            Check(!CardsConfig.Default.Enabled && CardsConfig.Default.Rules.Length == 0 && !CardsConfig.Default.HasActiveEffect,
+                "V14-42 CardsConfig defaults are strictly neutral");
+            Check(CardsConfig.Validate(ParseEl("{}"), strict: false).Ok
+                && !CardsConfig.ReadFromV14(V14Config.ParseFromDisk("null", V14Registry.Shared, _ => { })).Enabled,
+                "V14-42 null/empty disk JSON yields safe defaults");
+            Check(CardsConfig.Validate(ParseEl($$$"""{"enabled":true,"rules":[{"cardId":"{{{scholarId}}}","areaId":"MapWorldsBeach","minTier":1,"chanceBps":101,"rewardBase":null,"count":1}]}"""), strict: true).ErrorStatus == 422,
+                "V14-42 rejects chanceBps=101 with 422");
+            Check(CardsConfig.Validate(ParseEl($$$"""{"enabled":true,"rules":[{"cardId":"{{{scholarId}}}","areaId":"MapWorldsBeach","minTier":1,"chanceBps":10,"rewardBase":"Metadata/Items/Currency/CurrencyDivineOrb","count":1}]}"""), strict: true).ErrorStatus == 422,
+                "V14-42 rejects rewardBase outside V14-35 whitelist with 422");
+            Check(CardsConfig.Validate(ParseEl($$$"""{"enabled":true,"rules":[{"cardId":"{{{scholarId}}}","areaId":"MapWorldsBeach","minTier":1,"chanceBps":10,"rewardBase":"{{{wisdomId}}}","count":1},{"cardId":"{{{scholarId}}}","areaId":"MapWorldsBeach","minTier":2,"chanceBps":10,"rewardBase":"{{{wisdomId}}}","count":1}]}"""), strict: true).ErrorStatus == 409,
+                "V14-42 rejects duplicate (cardId, areaId) pair with 409");
+            Check(CardsConfig.Validate(ParseEl($$$"""{"enabled":true,"rules":[{"cardId":"{{{scholarId}}}","areaId":"MapWorldsBeach","minTier":1,"chanceBps":10,"rewardBase":"{{{wisdomId}}}","count":1},{"cardId":"{{{scholarId}}}","areaId":"MapWorldsDunes","minTier":1,"chanceBps":10,"rewardBase":"{{{transmuteId}}}","count":1}]}"""), strict: true).ErrorStatus == 409,
+                "V14-42 rejects conflicting bonus exchanges for the same cardId with 409");
+
+            var fakeCardEntry = new CardCatalogEntry(scholarId, "The Scholar", 12, "currency", "Scroll of Wisdom", 40, [new CardAreaLinkDto("MapWorldsBeach", 5)]);
+            var fakeCatalog = new CardsCatalogSnapshot(
+                [fakeCardEntry],
+                System.Collections.Immutable.ImmutableDictionary<string, CardCatalogEntry>.Empty.WithComparers(StringComparer.Ordinal).Add(scholarId, fakeCardEntry),
+                System.Collections.Immutable.ImmutableHashSet<string>.Empty.WithComparer(StringComparer.Ordinal).Add("MapWorldsBeach"),
+                1, 1, 0, 0, 0, 0, Available: true);
+            var cardState = new BalanceStudioState(_ => { });
+            var cardReg = new V14Registry();
+            using var cardV14 = new V14Engine(cardState, "studio-check-w3b2-cards", _ => { }, cardReg);
+            cardV14.Start();
+            using var cardEng = new CardsEngine(_ => { }, catalogOverride: () => fakeCatalog, isRetired: static id => id == "RetiredCard");
+            cardEng.Register(cardV14);
+            var cardDesc = cardReg.Find(CardsConfig.SectionSlug)!;
+            Check(!cardEng.HasDropSubscription && !cardEng.HasRecipeSubscription, "V14-42 neutral default registers 0 subscriptions");
+
+            var cardRetired = cardV14.ApplySectionUpdate(cardDesc, cardState.Version,
+                ParseEl("""{"enabled":true,"rules":[{"cardId":"RetiredCard","areaId":"MapWorldsBeach","minTier":5,"chanceBps":10,"rewardBase":null,"count":1}]}"""));
+            Check(!cardRetired.Ok && cardRetired.Status == 422, "V14-42 rejects retired card with 422");
+
+            // Symmetric cycle check: inject reverse edge (wisdomId -> scholarId)
+            cardEng.ExternalRecipeEdgesProvider = () => [(wisdomId, scholarId)];
+            var cardCycle = cardV14.ApplySectionUpdate(cardDesc, cardState.Version,
+                ParseEl($$$"""{"enabled":true,"rules":[{"cardId":"{{{scholarId}}}","areaId":"MapWorldsBeach","minTier":5,"chanceBps":100,"rewardBase":"{{{wisdomId}}}","count":1}]}"""));
+            Check(!cardCycle.Ok && cardCycle.Status == 422, "V14-42 rejects symmetric cross-cycle with V14-35");
+            cardEng.ExternalRecipeEdgesProvider = null;
+
+            var cardOn = cardV14.ApplySectionUpdate(cardDesc, cardState.Version,
+                ParseEl($$$"""{"enabled":true,"rules":[{"cardId":"{{{scholarId}}}","areaId":"MapWorldsBeach","minTier":5,"chanceBps":100,"rewardBase":"{{{wisdomId}}}","count":1}]}"""));
+            Check(cardOn.Ok && cardEng.HasDropSubscription && cardEng.HasRecipeSubscription,
+                "V14-42 activates both drop and bonus exchange subscriptions");
+
+            // RNG check: chanceBps=100 passes 0..99, fails 100; chanceBps=0 never invokes RNG
+            var beachArea = new MapDevice.MapArea(101, "MapWorldsBeach", "Beach", 5) { Level = 72, UsesAtlas = true, IsMapArea = true, IsUniqueMapArea = false };
+            var lowTierArea = new MapDevice.MapArea(101, "MapWorldsBeach", "Beach", 4) { Level = 71, UsesAtlas = true, IsMapArea = true, IsUniqueMapArea = false };
+            var beachRun = new MapDevice.Run("p", beachArea, new MapMods(new Dictionary<uint, int>())) { Atlas = true };
+            var lowTierRun = new MapDevice.Run("p", lowTierArea, new MapMods(new Dictionary<uint, int>())) { Atlas = true };
+            var dropsIdx = System.Collections.Immutable.ImmutableDictionary<string, System.Collections.Immutable.ImmutableArray<CardsEngine.CompiledDropRule>>.Empty
+                .WithComparers(StringComparer.Ordinal)
+                .Add("MapWorldsBeach", [new CardsEngine.CompiledDropRule(scholarId, "MapWorldsBeach", 5, 100)]);
+            var dropsZero = System.Collections.Immutable.ImmutableDictionary<string, System.Collections.Immutable.ImmutableArray<CardsEngine.CompiledDropRule>>.Empty
+                .WithComparers(StringComparer.Ordinal)
+                .Add("MapWorldsBeach", [new CardsEngine.CompiledDropRule(scholarId, "MapWorldsBeach", 5, 0)]);
+
+            var testMonster = new MonsterInfo("m", "M", 72, MonsterRarity.Normal, 0, 0);
+            var rHit99 = new DropRoll(testPlayer, testMonster) { Context = DropContext.MonsterKill(MonsterRarity.Normal, areaId: "MapWorldsBeach", leagueId: "Standard") };
+            var rMiss100 = new DropRoll(testPlayer, testMonster) { Context = DropContext.MonsterKill(MonsterRarity.Normal, areaId: "MapWorldsBeach", leagueId: "Standard") };
+            var rTagOnly = new DropRoll(testPlayer, testMonster) { Context = DropContext.MonsterKill(MonsterRarity.Normal, areaId: "OtherArea", areaTags: new HashSet<string> { "MapWorldsBeach" }, leagueId: "Standard") };
+            var rLowTier = new DropRoll(testPlayer, testMonster) { Context = DropContext.MonsterKill(MonsterRarity.Normal, areaId: "MapWorldsBeach", leagueId: "Standard") };
+            var rEmptyCtx = new DropRoll(testPlayer, testMonster) { Context = null };
+            cardEng.ApplyDrops(dropsIdx, rHit99, "MapWorldsBeach", beachRun, "Standard", () => new FixedIntRandom(99));
+            cardEng.ApplyDrops(dropsIdx, rMiss100, "MapWorldsBeach", beachRun, "Standard", () => new FixedIntRandom(100));
+            cardEng.ApplyDrops(dropsIdx, rTagOnly, "OtherArea", beachRun, "Standard", () => new FixedIntRandom(0));
+            cardEng.ApplyDrops(dropsIdx, rLowTier, "MapWorldsBeach", lowTierRun, "Standard", () => new FixedIntRandom(0));
+            cardEng.ApplyDrops(dropsIdx, rEmptyCtx, "MapWorldsBeach", beachRun, "Standard", () => new FixedIntRandom(0));
+            bool rngCalledAtZero = false;
+            var rZero = new DropRoll(testPlayer, testMonster) { Context = DropContext.MonsterKill(MonsterRarity.Normal, areaId: "MapWorldsBeach", leagueId: "Standard") };
+            cardEng.ApplyDrops(dropsZero, rZero, "MapWorldsBeach", beachRun, "Standard", () => { rngCalledAtZero = true; return new FixedIntRandom(0); });
+            Check(rHit99.Items.Count == 1 && rMiss100.Items.Count == 0 && rTagOnly.Items.Count == 0 && rLowTier.Items.Count == 0 && rEmptyCtx.Items.Count == 0 && !rngCalledAtZero,
+                "V14-42 enforces chanceBps=100 (99 pass, 100 fail), exact 3-way area match, minTier, empty context, and zero-chance RNG skip");
+
+            // Full-stack bonus exchange: 11/12 consumes nothing, 12/12 consumes 12 and grants 1 reward
+            if (testItems is not null)
+            {
+                uint schHash = testItems.ById(scholarId)?.Hash ?? ItemCatalog.ComputeHash32(scholarId);
+                var exList = new[] { new CardsEngine.CompiledExchangeRule(scholarId, schHash, 12, wisdomId, 1) };
+                var ctx11 = new VendorRecipeContext(null!, [new InventoryItem(1, 0, 0, new Item(schHash, [], 0) with { StackSize = 11 })], testItems, new Random(1));
+                cardEng.ApplyExchanges(exList, ctx11);
+                var ctx12 = new VendorRecipeContext(null!, [new InventoryItem(1, 0, 0, new Item(schHash, [], 0) with { StackSize = 12 })], testItems, new Random(1));
+                cardEng.ApplyExchanges(exList, ctx12);
+                Check(ctx11.Remaining(1) == 11 && ctx11.Rewards.Count == 0 && ctx12.Remaining(1) == 0 && ctx12.Rewards.Count == 1,
+                    "V14-42 bonus exchange requires full stack (11/12 untouched, 12/12 exchanged)");
+            }
+
+            // Cross-check RecipesEngine rejects edge closing cycle with CardsEngine
+            var recState = new BalanceStudioState(_ => { });
+            var recReg = new V14Registry();
+            using var recV14 = new V14Engine(recState, "studio-check-w3b2-rec", _ => { }, recReg);
+            recV14.Start();
+            using var recEng = new RecipesEngine(_ => { });
+            recEng.Register(recV14);
+            recEng.ExternalEdgesProvider = () => cardEng.GetActiveRecipeEdges();
+            var recErr = RecipesConfig.ValidateCombinedGraph(
+                [new RecipeRuleConfig("cyc", [new RecipeIngredientConfig(wisdomId, 1)], new RecipeIngredientConfig(scholarId, 1))],
+                recEng.ExternalEdgesProvider());
+            Check(recErr is not null && recErr.Value.Status == 422,
+                "V14-35 <-> V14-42 symmetric ExternalEdgesProvider detects cross-engine cycle");
+
+            cardEng.Dispose();
+            cardEng.Dispose();
+            Check(cardEng.IsDisposed && !cardEng.HasDropSubscription && !cardEng.HasRecipeSubscription,
+                "V14-42 double Dispose is idempotent and clears both subscriptions");
+
+            // --- 4) HTTP + Portal + Security checks (HttpListener & TcpListener fallback) ---
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int FreePort()
+                {
+                    using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    probe.Start();
+                    int p = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+                    probe.Stop();
+                    return p;
+                }
+                foreach (bool forceTcp in new[] { false, true })
+                {
+                    string modeTag = forceTcp ? "TcpListener" : "HttpListener";
+                    int adminPort = FreePort();
+                    int guestPort = FreePort();
+                    var st = new BalanceStudioState(_ => { });
+                    var acc = new AccessControl(_ => { });
+                    acc.Update(c => c with { PortalPortEnabled = true, PortalPort = guestPort, BypassPasswordOnLocalhost = true, ListenExternal = false });
+                    var uc = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                    var ic = new IdolCatalogBridge(StatDescriptionFormatter.Load(), uc);
+                    var lc = new LootCatalogBridge(uc);
+                    var gc = new GambaCatalogBridge(lc);
+                    var gemCat = new GemCatalogBridge();
+                    using var v14 = new V14Engine(st, "studio-check-w3b2-http", _ => { }, V14Registry.Shared);
+                    v14.Start();
+                    using var lab = new FormulaLabEngine("studio-check-w3b2-http", _ => { });
+                    using var mEng = new MercenaryEngine(lab, _ => { });
+                    mEng.Register(v14);
+                    mEng.ObserveSlot(PlayerInventories.Belt);
+                    using var eEng = new EconomyEngine(_ => { }, catalogProvider: () => testItems);
+                    eEng.Register(v14);
+                    using var cEng = new CardsEngine(_ => { }, catalogOverride: () => fakeCatalog, isRetired: static id => id == "RetiredCard");
+                    cEng.Register(v14);
+                    using var recForHttp = new RecipesEngine(_ => { });
+                    recForHttp.Register(v14);
+                    recForHttp.ExternalEdgesProvider = () => cEng.GetActiveRecipeEdges();
+                    cEng.ExternalRecipeEdgesProvider = () => recForHttp.GetActiveDirectedEdges();
+
+                    var ctor = typeof(WebEditorServer).GetConstructors()[0];
+                    object? Arg(System.Reflection.ParameterInfo p) => p.ParameterType switch
+                    {
+                        var t when t == typeof(int) => adminPort,
+                        var t when t == typeof(string) => modDir,
+                        var t when t == typeof(BalanceStudioState) => st,
+                        var t when t == typeof(AccessControl) => acc,
+                        var t when t == typeof(GemCatalogBridge) => gemCat,
+                        var t when t == typeof(UniqueCatalogBridge) => uc,
+                        var t when t == typeof(IdolCatalogBridge) => ic,
+                        var t when t == typeof(LootCatalogBridge) => lc,
+                        var t when t == typeof(GambaCatalogBridge) => gc,
+                        var t when t == typeof(V14Engine) => v14,
+                        var t when t == typeof(Action<string>) => (Action<string>)(_ => { }),
+                        _ => null,
+                    };
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = forceTcp;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                    using var gMerc = await http.GetAsync(adminBase + "/api/v14/mercenaries?lang=en");
+                    using var gFlow = await http.GetAsync(adminBase + "/api/v14/flows?lang=en");
+                    using var gCard = await http.GetAsync(adminBase + "/api/v14/cards?lang=en");
+                    using var gCardCat = await http.GetAsync(adminBase + "/api/v14/cards/catalog?q=&page=1");
+                    string bMerc = await gMerc.Content.ReadAsStringAsync();
+                    string bFlow = await gFlow.Content.ReadAsStringAsync();
+                    string bCard = await gCard.Content.ReadAsStringAsync();
+                    string bCardCat = await gCardCat.Content.ReadAsStringAsync();
+                    Check((int)gMerc.StatusCode == 200 && !HasCyrillic(bMerc)
+                        && (int)gFlow.StatusCode == 200 && !HasCyrillic(bFlow)
+                        && (int)gCard.StatusCode == 200 && !HasCyrillic(bCard)
+                        && (int)gCardCat.StatusCode == 200,
+                        $"V14-39/41/42 admin GET returns 200 with 0 Cyrillic in EN ({modeTag})");
+
+                    long v0 = ParseEl(bMerc).GetProperty("version").GetInt64();
+                    using (var p1 = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/mercenaries")
+                    {
+                        Content = new StringContent($$$$"""{"version":{{{{v0}}}},"config":{"enabled":true,"chance":40,"permanent":true,"uniqueRows":[10],"values":{}}}""", System.Text.Encoding.UTF8, "application/json")
+                    })
+                    {
+                        p1.Headers.Add("X-BS-Skip-Revision", "1");
+                        using var r1 = await http.SendAsync(p1);
+                        Check((int)r1.StatusCode == 200, $"V14-39 POST with X-BS-Skip-Revision: 1 succeeds ({modeTag})");
+                    }
+
+                    using var pFlow = await http.PostAsync(adminBase + "/api/v14/flows",
+                        new StringContent($$$"""{"version":{{{st.Version}}},"config":{"enabled":true,"publish":false,"hours":24}}""", System.Text.Encoding.UTF8, "application/json"));
+                    using var pCard = await http.PostAsync(adminBase + "/api/v14/cards",
+                        new StringContent($$$"""{"version":{{{st.Version}}},"config":{"enabled":true,"rules":[{"cardId":"{{{scholarId}}}","areaId":"MapWorldsBeach","minTier":5,"chanceBps":50,"rewardBase":"{{{wisdomId}}}","count":1}]}}""", System.Text.Encoding.UTF8, "application/json"));
+                    Check((int)pFlow.StatusCode == 200 && (int)pCard.StatusCode == 200,
+                        $"V14-41/42 POST activation succeeds ({modeTag})");
+
+                    // publish=false excludes economy endpoint & header flag
+                    using var gEcoHidden = await http.GetAsync(guestBase + "/api/portal/v14/economy");
+                    using var gHdr = await http.GetAsync(guestBase + "/api/portal/summary?view=header");
+                    string hdrBody = await gHdr.Content.ReadAsStringAsync();
+                    Check((int)gEcoHidden.StatusCode == 404 && hdrBody.Contains("\"economyFlowsEnabled\":false", StringComparison.Ordinal),
+                        $"V14-41 publish=false hides economy API and navigation ({modeTag})");
+
+                    // 409/422/405 checks
+                    using var r409 = await http.PostAsync(adminBase + "/api/v14/flows",
+                        new StringContent($$$"""{"version":{{{v0}}},"config":{"enabled":false,"publish":false,"hours":24}}""", System.Text.Encoding.UTF8, "application/json"));
+                    using var r422 = await http.PostAsync(adminBase + "/api/v14/cards",
+                        new StringContent($$$"""{"version":{{{st.Version}}},"config":{"enabled":true,"rules":[{"cardId":"{{{scholarId}}}","areaId":"MapWorldsBeach","minTier":5,"chanceBps":200,"rewardBase":null,"count":1}]}}""", System.Text.Encoding.UTF8, "application/json"));
+                    using var r405a = await http.DeleteAsync(adminBase + "/api/v14/cards");
+                    using var r405b = await http.PostAsync(adminBase + "/api/v14/cards/catalog", new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+                    Check((int)r409.StatusCode == 409 && (int)r422.StatusCode == 422 && (int)r405a.StatusCode == 405 && (int)r405b.StatusCode == 405,
+                        $"V14-39/41/42 HTTP enforces 409/422/405 ({modeTag})");
+
+                    // Preset projection strictly excludes private flows
+                    var lootProj = V14Registry.Shared.ProjectForPresetScope("loot", st.Current.EffectiveV14);
+                    var lgProj = V14Registry.Shared.ProjectForPresetScope("leagues", st.Current.EffectiveV14);
+                    var allProj = V14Registry.Shared.ProjectForPresetScope("all", st.Current.EffectiveV14);
+                    Check(lootProj is not null && lootProj.Sections.ContainsKey("cards") && !lootProj.Sections.ContainsKey("flows")
+                        && lgProj is not null && lgProj.Sections.ContainsKey("mercenaries") && !lgProj.Sections.ContainsKey("flows")
+                        && allProj is not null && !allProj.Sections.ContainsKey("flows"),
+                        $"V14-39/41/42 PresetManager separates loot/leagues and excludes private flows ({modeTag})");
+
+                    var compat = StudioSubsystemState.FromSnapshot(st.Current);
+                    Check(compat.V14Rules && compat.ActiveV14Subsystems is not null
+                        && compat.ActiveV14Subsystems.Contains("v14Mercenary")
+                        && compat.ActiveV14Subsystems.Contains("v14Flows")
+                        && compat.ActiveV14Subsystems.Contains("v14Cards"),
+                        $"V14-39/41/42 ModCompatibilityRegistry reflects active subsystems ({modeTag})");
+
+                    using var rulesEn = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en");
+                    string rulesEnBody = await rulesEn.Content.ReadAsStringAsync();
+                    using var rulesEnDoc = JsonDocument.Parse(rulesEnBody);
+                    string rulesEnDecoded = string.Join(" | ", rulesEnDoc.RootElement.GetProperty("rows").EnumerateArray()
+                        .Select(r => $"{r.GetProperty("title").GetString()}: {r.GetProperty("value").GetString()}"));
+                    Check((int)rulesEn.StatusCode == 200 && !HasCyrillic(rulesEnDecoded)
+                        && rulesEnDecoded.Contains("Mercenaries of Trarthus", StringComparison.Ordinal)
+                        && rulesEnDecoded.Contains("Divination cards", StringComparison.Ordinal)
+                        && !rulesEnDecoded.Contains("Economy flows", StringComparison.Ordinal),
+                        $"V14-39/41/42 /api/portal/v14/rules exposes active public rules and excludes private flows ({modeTag}): [{rulesEnDecoded}]");
+
+                    var notesEn = new PatchNotes(ru: false, "Standard", st.Version, Path.Combine(modDir, "Web"));
+                    notesEn.Build(st.Current, acc.Current);
+                    string notesEnJson = JsonSerializer.Serialize(notesEn.Sections);
+                    Check(!HasCyrillic(notesEnJson) && !notesEnJson.Contains("Economy flows", StringComparison.Ordinal),
+                        $"V14-39/41/42 PatchNotes EN has 0 Cyrillic and excludes private flows ({modeTag})");
+
+                    // Guest portal :7076 strict 403 on all admin APIs, POSTs, and JS files
+                    string[] blockedGets =
+                    [
+                        "/api/v14/mercenaries",
+                        "/api/v14/flows",
+                        "/api/v14/cards",
+                        "/api/v14/cards/catalog",
+                        "/js/v14-mercenaries.js",
+                        "/js/v14-flows.js",
+                        "/js/v14-cards.js",
+                    ];
+                    foreach (string bp in blockedGets)
+                    {
+                        using var resp = await http.GetAsync(guestBase + bp);
+                        Check((int)resp.StatusCode == 403, $"V14-39/41/42 guest portal returns 403 for GET {bp} ({modeTag})");
+                    }
+                    foreach (string bp in new[] { "/api/v14/mercenaries", "/api/v14/flows", "/api/v14/cards", "/api/v14/cards/catalog", "/api/portal/v14/economy" })
+                    {
+                        using var resp = await http.PostAsync(guestBase + bp, new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+                        Check((int)resp.StatusCode == 403, $"V14-39/41/42 guest portal returns 403 for POST {bp} ({modeTag})");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+            if (origAccessText is not null) File.WriteAllText(accessPath, origAccessText);
+            else if (File.Exists(accessPath)) File.Delete(accessPath);
+        }
+    }
+
+    static void V14Wave3Batch2ForestChecks(string root)
+    {
+        _ = root;
+        // 1) V14-42 real world.db catalog sanity (470 rewards, 788 links, 0 unmatched, 0 ambiguous)
+        var cat = CardsEngine.LoadCatalogFromStore(Program.Items, ItemDrops.IsRetired);
+        Check(cat.Available && cat.RawRewardRows == 470 && cat.RawAreaLinkRows == 788 && cat.UnmatchedLinks == 0 && cat.AmbiguousNames == 0,
+            $"V14-42 --forest loads 470 rewards and 788 area links cleanly (rewards={cat.RawRewardRows}, links={cat.RawAreaLinkRows}, unmatched={cat.UnmatchedLinks}, ambiguous={cat.AmbiguousNames})");
+        Check(cat.Entries.All(e => !ItemDrops.IsRetired(e.Id)),
+            "V14-42 --forest filters retired divination cards out of catalog");
+
+        // 2) V14-39 formula compilation sanity against exact runtime parameter names
+        Formula.ValidateSyntax("max(10, round(code * 120 / 1000) * 10)", MercenaryConfig.WagerCostFormulaId);
+        _ = Formula.Compile("max(10, round(code * 120 / 1000) * 10)", ["code", "base_cost", "infamous", "wager_pct"], inDoubles: true);
+        _ = Formula.Compile("max(10, round(code * 120 / 1000) * 10)", ["code", "base_cost", "infamous", "wager_pct"], inDoubles: false);
+        Formula.ValidateSyntax("floor(max(0, code) * 80 / 100)", MercenaryConfig.WagerRefundFormulaId);
+        _ = Formula.Compile("floor(max(0, code) * 80 / 100)", ["code", "wager", "bonus_pct"], inDoubles: true);
+        _ = Formula.Compile("floor(max(0, code) * 80 / 100)", ["code", "wager", "bonus_pct"], inDoubles: false);
+        Check(true, "V14-39 --forest W/D formulas pass ValidateSyntax and double/decimal Compile with runtime signatures");
+    }
+
+    sealed class FixedIntRandom(int value) : Random
+    {
+        public override int Next(int maxValue) => value;
     }
 
     sealed class ActionDisposable(Action onDispose) : IDisposable

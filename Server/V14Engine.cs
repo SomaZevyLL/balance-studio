@@ -66,6 +66,9 @@ public sealed class V14Engine : IDisposable
     FavouredEngine? _favoured;
     KiracEngine? _kirac;
     ShrineMixEngine? _shrineMix;
+    MercenaryEngine? _mercenary;
+    EconomyEngine? _economy;
+    CardsEngine? _cards;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -104,6 +107,9 @@ public sealed class V14Engine : IDisposable
     public FavouredEngine? Favoured => Volatile.Read(ref _favoured);
     public KiracEngine? Kirac => Volatile.Read(ref _kirac);
     public ShrineMixEngine? ShrineMix => Volatile.Read(ref _shrineMix);
+    public MercenaryEngine? Mercenary => Volatile.Read(ref _mercenary);
+    public EconomyEngine? Economy => Volatile.Read(ref _economy);
+    public CardsEngine? Cards => Volatile.Read(ref _cards);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 
@@ -214,6 +220,18 @@ public sealed class V14Engine : IDisposable
     internal void AttachShrineMix(ShrineMixEngine shrineMix) => Volatile.Write(ref _shrineMix, shrineMix);
 
     internal void DetachShrineMix(ShrineMixEngine shrineMix) => Interlocked.CompareExchange(ref _shrineMix, null, shrineMix);
+
+    internal void AttachMercenary(MercenaryEngine mercenary) => Volatile.Write(ref _mercenary, mercenary);
+
+    internal void DetachMercenary(MercenaryEngine mercenary) => Interlocked.CompareExchange(ref _mercenary, null, mercenary);
+
+    internal void AttachEconomy(EconomyEngine economy) => Volatile.Write(ref _economy, economy);
+
+    internal void DetachEconomy(EconomyEngine economy) => Interlocked.CompareExchange(ref _economy, null, economy);
+
+    internal void AttachCards(CardsEngine cards) => Volatile.Write(ref _cards, cards);
+
+    internal void DetachCards(CardsEngine cards) => Interlocked.CompareExchange(ref _cards, null, cards);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)
@@ -574,6 +592,9 @@ public sealed class V14Engine : IDisposable
             Volatile.Write(ref _favoured, null);
             Volatile.Write(ref _kirac, null);
             Volatile.Write(ref _shrineMix, null);
+            Volatile.Write(ref _mercenary, null);
+            Volatile.Write(ref _economy, null);
+            Volatile.Write(ref _cards, null);
         }
     }
 }
