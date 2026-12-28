@@ -830,7 +830,7 @@ public static class FormulaTemplateEngine
         FormulaMode.C30 => value is >= 1d and <= 30d,
         FormulaMode.C40 => value is >= 0d and <= 40d,
         FormulaMode.C75 => value is >= 0d and <= 75d,
-        FormulaMode.C90 => value <= 90d,
+        FormulaMode.C90 => preserveNegativeSign ? value <= 90d : value is >= 0d and <= 90d,
         FormulaMode.C100 => preserveNegativeSign ? value is >= -100d and <= 100d : value is >= 0d and <= 100d,
         FormulaMode.C255 => value is >= 1d and <= 255d,
         FormulaMode.C3600 => value is >= 1d and <= 3600d,
@@ -900,7 +900,9 @@ public static class FormulaTemplateEngine
         FormulaMode.L or FormulaMode.PlusL => [[0d], [3d], [12d], [25d]],
         FormulaMode.Plus => [[0d], [-1d], [1d], [4d]],
         FormulaMode.W => [[10d], [50d], [200d], [1000d]],
+        FormulaMode.C90 when preserveNegativeSign => [[-20d], [0d], [40d], [89d]],
         FormulaMode.C90 => [[0d], [40d], [89d]],
+        FormulaMode.Radius => [[-100d], [-50d], [0d], [50d], [100d]],
         FormulaMode.C100 when preserveNegativeSign => [[-90d], [0d], [10d], [40d], [100d], [1000d]],
         _ => [[0d], [10d], [40d], [100d], [1000d]],
     };

@@ -45,6 +45,9 @@ public sealed class V14Engine : IDisposable
     DefenceEngine? _defence;
     AilmentsEngine? _ailments;
     RecoveryEngine? _recovery;
+    ChargesEngine? _charges;
+    FlasksEngine? _flasks;
+    SkillCostsEngine? _skillCosts;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -68,6 +71,9 @@ public sealed class V14Engine : IDisposable
     public DefenceEngine? Defence => Volatile.Read(ref _defence);
     public AilmentsEngine? Ailments => Volatile.Read(ref _ailments);
     public RecoveryEngine? Recovery => Volatile.Read(ref _recovery);
+    public ChargesEngine? Charges => Volatile.Read(ref _charges);
+    public FlasksEngine? Flasks => Volatile.Read(ref _flasks);
+    public SkillCostsEngine? SkillCosts => Volatile.Read(ref _skillCosts);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 
@@ -118,6 +124,18 @@ public sealed class V14Engine : IDisposable
     internal void AttachRecovery(RecoveryEngine recovery) => Volatile.Write(ref _recovery, recovery);
 
     internal void DetachRecovery(RecoveryEngine recovery) => Interlocked.CompareExchange(ref _recovery, null, recovery);
+
+    internal void AttachCharges(ChargesEngine charges) => Volatile.Write(ref _charges, charges);
+
+    internal void DetachCharges(ChargesEngine charges) => Interlocked.CompareExchange(ref _charges, null, charges);
+
+    internal void AttachFlasks(FlasksEngine flasks) => Volatile.Write(ref _flasks, flasks);
+
+    internal void DetachFlasks(FlasksEngine flasks) => Interlocked.CompareExchange(ref _flasks, null, flasks);
+
+    internal void AttachSkillCosts(SkillCostsEngine skillCosts) => Volatile.Write(ref _skillCosts, skillCosts);
+
+    internal void DetachSkillCosts(SkillCostsEngine skillCosts) => Interlocked.CompareExchange(ref _skillCosts, null, skillCosts);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)
@@ -459,6 +477,9 @@ public sealed class V14Engine : IDisposable
             Volatile.Write(ref _defence, null);
             Volatile.Write(ref _ailments, null);
             Volatile.Write(ref _recovery, null);
+            Volatile.Write(ref _charges, null);
+            Volatile.Write(ref _flasks, null);
+            Volatile.Write(ref _skillCosts, null);
         }
     }
 }

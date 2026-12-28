@@ -2165,6 +2165,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 AuditFixPack2Checks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} AuditFixPack2 checks passed.");
+                beforeWave = _count;
+                V14CombatFormulas1C2ForestChecks();
+                Console.WriteLine($"[OK] {_count - beforeWave} V14-11 Game-module forest checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -2232,6 +2235,7 @@ internal static class StudioChecks
             V14EncountersChecks(args[0]).GetAwaiter().GetResult();
             V14LimitsDeathRecapPobChecks(args[0]).GetAwaiter().GetResult();
             V14CombatFormulasChecks(args[0]).GetAwaiter().GetResult();
+            V14CombatFormulas1C2Checks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -25364,6 +25368,1002 @@ internal static class StudioChecks
         finally
         {
             SystemSettings.Default.Replace(origSysValues);
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+        }
+    }
+
+    static async Task V14CombatFormulas1C2Checks(string repoRoot)
+    {
+        string modDir = Path.Combine(repoRoot, "Mods/Binaries/balance-studio");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        var origActingPlayer = Program.ActingPlayer.Value;
+
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+
+        static bool HasCyrillic(string s)
+        {
+            foreach (char ch in s)
+                if ((ch >= '\u0400' && ch <= '\u04FF') || ch is 'Ё' or 'ё') return true;
+            return false;
+        }
+
+        static int PickFreePort()
+        {
+            using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            probe.Start();
+            return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        try
+        {
+            // =========================================================================
+            // PART 0: Ownership Disjointness (134 unique IDs), Row Counts, Presets & Strict Validators
+            // =========================================================================
+            var chgIds = ChargesConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var flkIds = FlasksConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var sklIds = SkillCostsConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var guardIds = DefenceConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var ailIds = AilmentsConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var recIds = RecoveryConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var sancIds = SanctumConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var encIds = EncountersConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+
+            var allOwned = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var set in new[] { sancIds, encIds, guardIds, ailIds, recIds, chgIds, flkIds, sklIds })
+                allOwned.UnionWith(set);
+            allOwned.Add(CurrencyExchangeEngine.GoldFeeQuantityId);
+
+            Check(ChargesConfig.Rows.Count == 7 && chgIds.Count == 7
+                && ChargesConfig.ScaleGroups.Count == 8 && ChargesConfig.ScaleGroups.Sum(g => g.RowCount) == 12
+                && FlasksConfig.Rows.Count == 10 && flkIds.Count == 10
+                && SkillCostsConfig.Rows.Count == 13 && sklIds.Count == 13
+                && SkillCostsConfig.BonusSpecs.Count == 6
+                && allOwned.Count == 13 + 45 + 18 + 19 + 8 + 7 + 10 + 13 + 1
+                && !chgIds.Overlaps(flkIds) && !chgIds.Overlaps(sklIds) && !flkIds.Overlaps(sklIds)
+                && !chgIds.Overlaps(guardIds) && !flkIds.Overlaps(guardIds) && !sklIds.Overlaps(guardIds)
+                && !chgIds.Overlaps(ailIds) && !flkIds.Overlaps(ailIds) && !sklIds.Overlaps(ailIds)
+                && !chgIds.Overlaps(recIds) && !flkIds.Overlaps(recIds) && !sklIds.Overlaps(recIds)
+                && !chgIds.Overlaps(sancIds) && !flkIds.Overlaps(sancIds) && !sklIds.Overlaps(sancIds)
+                && !chgIds.Overlaps(encIds) && !flkIds.Overlaps(encIds) && !sklIds.Overlaps(encIds)
+                && !chgIds.Contains(CurrencyExchangeEngine.GoldFeeQuantityId)
+                && !flkIds.Contains(CurrencyExchangeEngine.GoldFeeQuantityId)
+                && !sklIds.Contains(CurrencyExchangeEngine.GoldFeeQuantityId),
+                "V14-09/10/11 row sets (7/10/13, plus 8/12 charge groups and 6 summon bonuses) are pairwise disjoint across all 134 owned fx_quantities IDs");
+
+            // Presets contract: Longer = charge_duration_ms 110; Reserve = flask_max_charges 110; Savings = mana_cost_final_multiplied 90
+            var pLonger = ChargesConfig.Presets.Single(p => p.Id == "longer");
+            var pReserve = FlasksConfig.Presets.Single(p => p.Id == "reserve");
+            var pSavings = SkillCostsConfig.Presets.Single(p => p.Id == "savings");
+            Check(pLonger.Values.Count == 1 && pLonger.Values["charge_duration_ms"].GetInt32() == 110
+                && pReserve.Values.Count == 1 && pReserve.Values["flask_max_charges"].GetInt32() == 110
+                && pSavings.Values.Count == 1 && pSavings.Values["mana_cost_final_multiplied"].GetInt32() == 90,
+                "V14-09/10/11 preset definitions match exact contract values without touching unrelated rows");
+
+            // Every editable row compiles (decimal + double), rejects raw strings (422), and treats neutral values as no-op
+            foreach (var row in ChargesConfig.Rows.Concat(FlasksConfig.Rows).Concat(SkillCostsConfig.Rows))
+            {
+                Check(!FormulaTemplateEngine.TryBuildExpression(row, ParseEl("\"code * 2\""), strict: true, out _, out _, out int stStr, out _, out _) && stStr == 422,
+                    $"V14-09/10/11 row '{row.Id}' rejects raw expression strings with 422");
+
+                JsonElement sampleVal = row.Mode switch
+                {
+                    FormulaMode.PlusL => ParseEl("""{"extra":2,"limit":5}"""),
+                    FormulaMode.L => ParseEl("3"),
+                    FormulaMode.Plus => ParseEl("2"),
+                    _ => ParseEl("120"),
+                };
+                bool built = FormulaTemplateEngine.TryBuildExpression(row, sampleVal, strict: true, out string? expr, out bool isNeu, out _, out _, out string? bErr);
+                bool gotNames = FormulaTemplateEngine.TryGetFixedNames(row.Id, row.Mode, out var names, out _);
+                string? cErr = null;
+                bool compiled = built && !isNeu && expr is not null && gotNames
+                    && FormulaTemplateEngine.ValidateAndCompile(row.Id, row.Mode, expr, names, out var decF, out var dblF, out cErr, row.PreserveNegativeSign)
+                    && decF is not null && dblF is not null;
+                Check(compiled, $"V14-09/10/11 row '{row.Id}' ({row.Mode}) compiles and passes verification probes: {bErr ?? cErr ?? "ok"}");
+
+                JsonElement neutralVal = row.Mode switch
+                {
+                    FormulaMode.PlusL => ParseEl("""{"extra":0,"limit":null}"""),
+                    FormulaMode.L => ParseEl("null"),
+                    FormulaMode.Plus => ParseEl("0"),
+                    _ => ParseEl("100"),
+                };
+                Check(FormulaTemplateEngine.TryBuildExpression(row, neutralVal, strict: true, out string? nExpr, out bool nIsNeu, out _, out _, out _)
+                    && nIsNeu && nExpr is null,
+                    $"V14-09/10/11 row '{row.Id}' treats neutral value as no-op without publishing 'code'");
+            }
+
+            // Strict validation guards (400 / 409 / 422) across all 3 configs
+            var realPairs = FlasksConfig.ReadDefaultSupportedPairs();
+            Check(realPairs.Complete && realPairs.Pairs.Count > 0 && realPairs.Pairs.Contains((60, 80)),
+                $"V14-10 ComponentCharges yields complete flask pair catalog containing tightest pair (60, 80) (count={realPairs.Pairs.Count})");
+
+            Check(ChargesConfig.Validate(ParseEl("""{"enabled":true,"extra":1,"values":{},"scales":{}}"""), strict: true).ErrorStatus == 400
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{"currency_exchange_gold_fee":110},"scales":{}}"""), strict: true).ErrorStatus == 409
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{"charge_duration_ms":24},"scales":{}}"""), strict: true).ErrorStatus == 422
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{"charge_duration_ms":401},"scales":{}}"""), strict: true).ErrorStatus == 422
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{"charge_duration_ms":25},"scales":{}}"""), strict: true).Ok
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{"charge_duration_ms":400},"scales":{}}"""), strict: true).Ok
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{"charge_maximum_standard":{"extra":-1,"limit":null}},"scales":{}}"""), strict: true).ErrorStatus == 422
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{"charge_maximum_standard":{"extra":4,"limit":null}},"scales":{}}"""), strict: true).ErrorStatus == 422
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{"charge_maximum_standard":{"extra":0,"limit":0}},"scales":{}}"""), strict: true).ErrorStatus == 422
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{"charge_maximum_standard":{"extra":0,"limit":21}},"scales":{}}"""), strict: true).ErrorStatus == 422
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{},"scales":{"unknown_conditional_stat":120}}"""), strict: true).ErrorStatus == 422
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{},"scales":{"bleed_damage_+%_per_endurance_charge":49}}"""), strict: true).ErrorStatus == 422
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{},"scales":{"bleed_damage_+%_per_endurance_charge":151}}"""), strict: true).ErrorStatus == 422
+                && ChargesConfig.Validate(ParseEl("""{"enabled":true,"values":{},"scales":{"bleed_damage_+%_per_endurance_charge":150}}"""), strict: true).Ok
+                && FlasksConfig.Validate(ParseEl("""{"enabled":true,"extra":1,"values":{}}"""), strict: true).ErrorStatus == 400
+                && FlasksConfig.Validate(ParseEl("""{"enabled":true,"values":{"currency_exchange_gold_fee":110}}"""), strict: true).ErrorStatus == 409
+                && FlasksConfig.Validate(ParseEl("""{"enabled":true,"values":{"flask_charges_per_use":9}}"""), strict: true).ErrorStatus == 422
+                && FlasksConfig.Validate(ParseEl("""{"enabled":true,"values":{"flask_charges_per_use":201}}"""), strict: true).ErrorStatus == 422
+                && FlasksConfig.Validate(ParseEl("""{"enabled":true,"values":{"tincture_cooldown_seconds":9}}"""), strict: true).ErrorStatus == 422
+                && FlasksConfig.Validate(ParseEl("""{"enabled":true,"values":{"tincture_cooldown_seconds":301}}"""), strict: true).ErrorStatus == 422
+                && FlasksConfig.ValidateWithPairs(ParseEl("""{"enabled":true,"values":{"flask_max_charges":80}}"""), strict: true, () => ([(5, 5)], true)).ErrorStatus == 422
+                && FlasksConfig.ValidateWithPairs(ParseEl("""{"enabled":true,"values":{"flask_max_charges":100}}"""), strict: true, () => ([(5, 5)], true)).Ok
+                && FlasksConfig.Validate(ParseEl("""{"enabled":true,"values":{"flask_charges_per_use":140}}"""), strict: true).ErrorStatus == 422
+                && FlasksConfig.Validate(ParseEl("""{"enabled":true,"values":{"flask_max_charges":70}}"""), strict: true).ErrorStatus == 422
+                && FlasksConfig.Validate(ParseEl("""{"enabled":true,"values":{"flask_max_charges":75}}"""), strict: true).Ok
+                && FlasksConfig.Validate(ParseEl("""{"enabled":true,"values":{"flask_max_charges":110}}"""), strict: true).Ok
+                && FlasksConfig.ValidateWithPairs(ParseEl("""{"enabled":true,"values":{"flask_charges_per_use":110}}"""), strict: true, () => ([], false)).ErrorStatus == 422
+                && FlasksConfig.ValidateWithPairs(ParseEl("""{"enabled":true,"values":{"flask_max_charges":90}}"""), strict: true, () => ([], false)).ErrorStatus == 422
+                && FlasksConfig.ValidateWithPairs(ParseEl("""{"enabled":true,"values":{"flask_charges_per_use":90,"flask_max_charges":110}}"""), strict: true, () => ([], false)).Ok
+                && SkillCostsConfig.Validate(ParseEl("""{"enabled":true,"extra":1,"values":{},"bonus":{}}"""), strict: true).ErrorStatus == 400
+                && SkillCostsConfig.Validate(ParseEl("""{"enabled":true,"values":{"currency_exchange_gold_fee":110},"bonus":{}}"""), strict: true).ErrorStatus == 409
+                && SkillCostsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"bonus":{"zombies":-1}}"""), strict: true).ErrorStatus == 422
+                && SkillCostsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"bonus":{"brands":4}}"""), strict: true).ErrorStatus == 422
+                && SkillCostsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"bonus":{"unknown_minion":1}}"""), strict: true).ErrorStatus == 422
+                && SkillCostsConfig.Validate(ParseEl("""{"enabled":true,"values":{"golem_limit":0},"bonus":{}}"""), strict: true).ErrorStatus == 422
+                && SkillCostsConfig.Validate(ParseEl("""{"enabled":true,"values":{"golem_limit":21},"bonus":{}}"""), strict: true).ErrorStatus == 422
+                && SkillCostsConfig.Validate(ParseEl("""{"enabled":true,"values":{"skill_chain_count_final":-1},"bonus":{}}"""), strict: true).ErrorStatus == 422
+                && SkillCostsConfig.Validate(ParseEl("""{"enabled":true,"values":{"skill_chain_count_final":4},"bonus":{}}"""), strict: true).ErrorStatus == 422
+                && SkillCostsConfig.Validate(ParseEl("""{"enabled":true,"values":{"vaal_soul_capacity":49},"bonus":{}}"""), strict: true).ErrorStatus == 422
+                && !SkillCostsConfig.ValidateVaalSoulPair(20, 2, 40, 20, out _),
+                "V14-09/10/11 strict validators enforce exact 400/409/422 boundaries, flask pair invariant (5/4 reject, 5/5 ok, 60/80, incomplete coverage), and -1 summon bonus rejection");
+
+            // Non-strict fallback on empty/null JSON
+            Check(ChargesConfig.TryParse(ParseEl("{}"), strict: false, out var chEmpty, out _, out _, out _) && !chEmpty.HasActiveEffect
+                && ChargesConfig.TryParse(ParseEl("null"), strict: false, out var chNull, out _, out _, out _) && !chNull.HasActiveEffect
+                && FlasksConfig.TryParse(ParseEl("{}"), strict: false, out var flEmpty, out _, out _, out _) && !flEmpty.HasActiveEffect
+                && SkillCostsConfig.TryParse(ParseEl("{}"), strict: false, out var skEmpty, out _, out _, out _) && !skEmpty.HasActiveEffect,
+                "V14-09/10/11 non-strict parser handles empty/null/legacy JSON safely with neutral defaults");
+
+            // =========================================================================
+            // PART 1-4: Isolated Runtime Evaluation (All 9 formula sheets registered together!)
+            // =========================================================================
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            const string isoOwner = "v14-combat2-iso";
+            var isoReg = new V14Registry();
+            var isoState = new BalanceStudioState(_ => { });
+            using (var isoCoord = new SystemSettingsCoordinator(_ => { }))
+            using (var isoV14 = new V14Engine(isoState, isoOwner, _ => { }, isoReg))
+            using (var isoLab = new FormulaLabEngine(isoOwner, _ => { }))
+            using (var isoSanctum = new SanctumEngine(isoLab, _ => { }))
+            using (var isoEnc = new EncountersEngine(isoLab, _ => { }))
+            using (var isoGuard = new DefenceEngine(isoLab, isoCoord, _ => { }))
+            using (var isoAil = new AilmentsEngine(isoLab, isoCoord, _ => { }))
+            using (var isoRec = new RecoveryEngine(isoLab, _ => { }))
+            using (var isoChg = new ChargesEngine(isoLab, _ => { }))
+            using (var isoFlk = new FlasksEngine(isoLab, _ => { }))
+            using (var isoSkl = new SkillCostsEngine(isoLab, _ => { }))
+            {
+                isoV14.Start();
+                isoLab.Register(isoV14);
+                isoSanctum.Register(isoV14);
+                isoEnc.Register(isoV14);
+                isoGuard.Register(isoV14);
+                isoAil.Register(isoV14);
+                isoRec.Register(isoV14);
+                isoChg.Register(isoV14);
+                isoFlk.Register(isoV14);
+                isoSkl.Register(isoV14);
+
+                // Neutrality & zero-alloc off-path check
+                Check(!isoChg.HasActiveOverrides && !isoChg.HasActiveOverlayHandle && !ChargeEffects.HasOverlays
+                    && !isoFlk.HasActiveOverrides
+                    && !isoSkl.HasActiveOverrides && !isoSkl.HasStatsSubscription && !GameEvents.Stats.Any
+                    && !isoLab.HasActiveScopedHandle && isoLab.ActiveOverrideCount == 0,
+                    "V14-09/10/11 start completely neutral alongside all 6 earlier sheets with 0 overrides, 0 overlays, and 0 GameEvents.Stats subscriptions");
+
+                for (int w = 0; w < 64; w++)
+                {
+                    _ = isoChg.HasActiveOverrides || isoFlk.HasActiveOverrides || isoSkl.HasActiveOverrides
+                        || isoV14.IsSectionActive("charges") || isoV14.IsSectionActive("flasks") || isoV14.IsSectionActive("skills");
+                }
+                long allocOffBefore = GC.GetAllocatedBytesForCurrentThread();
+                bool anyOff2 = false;
+                for (int i = 0; i < 10_000; i++)
+                {
+                    anyOff2 |= isoChg.HasActiveOverrides || isoFlk.HasActiveOverrides || isoSkl.HasActiveOverrides
+                        || isoV14.IsSectionActive("charges") || isoV14.IsSectionActive("flasks") || isoV14.IsSectionActive("skills");
+                }
+                long allocOffDelta = GC.GetAllocatedBytesForCurrentThread() - allocOffBefore;
+                Check(!anyOff2 && allocOffDelta == 0, $"V14-09/10/11 off hot path allocates 0 bytes over 10k calls (got {allocOffDelta})");
+
+                // V14-05 catalog routing verifies ALL 30 rows link to their exact sheets
+                foreach (var r in ChargesConfig.Rows)
+                {
+                    var q = isoLab.QueryCatalog(r.Id, 1, "all", editableOnly: true, ru: false);
+                    Check(q.Rows.Any(x => x.SheetRoute == "difficulty/charges" && x.Editable),
+                        $"V14-05 catalog routes charges row '{r.Id}' -> difficulty/charges");
+                }
+                foreach (var r in FlasksConfig.Rows)
+                {
+                    var q = isoLab.QueryCatalog(r.Id, 1, "all", editableOnly: true, ru: false);
+                    Check(q.Rows.Any(x => x.SheetRoute == "difficulty/flasks" && x.Editable),
+                        $"V14-05 catalog routes flasks row '{r.Id}' -> difficulty/flasks");
+                }
+                foreach (var r in SkillCostsConfig.Rows)
+                {
+                    var q = isoLab.QueryCatalog(r.Id, 1, "all", editableOnly: true, ru: false);
+                    Check(q.Rows.Any(x => x.SheetRoute == "gems/skills" && x.Editable),
+                        $"V14-05 catalog routes skills row '{r.Id}' -> gems/skills");
+                }
+
+                // =========================================================================
+                // PART 2: V14-09 Charges Live Runtime Tests
+                // =========================================================================
+                var chgDesc = isoReg.Find("charges")!;
+                var listedLeague = new LeagueRuntime(
+                    new GameServer.Core.Accounts.League("V1409Listed", "V1409Listed", false, false),
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase) { isoOwner });
+                var externalLeague = new LeagueRuntime(
+                    new GameServer.Core.Accounts.League("V1409External", "V1409External", false, false),
+                    new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+                var dummyLayout = new AreaLayout(1, "1_1_2", 30, 30, 1, 1, (_, _) => true, []);
+                var listedPlayer = new Player(dummyLayout, 2, 2) { LeagueModule = listedLeague };
+                var externalPlayer = new Player(dummyLayout, 2, 2) { LeagueModule = externalLeague };
+
+                long revBeforeOverlay = ChargeEffects.TableRevision;
+                var chgApply = isoV14.ApplySectionUpdate(chgDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "values": {
+                        "charge_duration_ms": 110,
+                        "charge_maximum_standard": {"extra": 3, "limit": 5},
+                        "charge_physical_reduction_capped": 150,
+                        "charge_elemental_reduction_capped": 150,
+                        "rage_loss_delay_seconds": 150,
+                        "rage_loss_per_second": 120,
+                        "rage_maximum": 120
+                    },
+                    "scales": {
+                        "bleed_damage_+%_per_endurance_charge": 120,
+                        "cold_damage_over_time_multiplier_+_per_power_charge": 130,
+                        "elemental_damage_taken_+%_per_endurance_charge": 150,
+                        "evasion_rating_+%_per_endurance_charge": 125,
+                        "life_mana_es_recovery_rate_+%_per_endurance_charge": 120,
+                        "mana_cost_-%_per_endurance_charge": 150,
+                        "penetrate_elemental_resistance_per_frenzy_charge_%": 140,
+                        "physical_damage_reduction_rating_+%_per_frenzy_charge": 115
+                    }
+                }
+                """));
+                Check(chgApply.Ok && isoChg.HasActiveOverrides && isoChg.HasActiveOverlayHandle
+                    && ChargeEffects.HasOverlays && ChargeEffects.TableRevision > revBeforeOverlay
+                    && isoLab.ActiveOverrideCount == 7,
+                    "V14-09 activates all 7 formulas + 8 per-charge groups (12 rows) and bumps ChargeEffects.TableRevision");
+
+                // League switching: listedLeague sees scaled 3-target elemental_damage_taken + all 8 groups (12 targets, incl. negative mana_cost -1.5); externalLeague stays 1.0!
+                uint eleTakenKey = Program.Stats.Key("elemental_damage_taken_+%_per_endurance_charge")!.Value;
+                uint recRateKey = Program.Stats.Key("life_mana_es_recovery_rate_+%_per_endurance_charge")!.Value;
+                uint manaCostKey = Program.Stats.Key("mana_cost_-%_per_endurance_charge")!.Value;
+
+                Program.ActingPlayer.Value = listedPlayer;
+                var listedRules = ChargeEffects.ActivePerCharge.ToDictionary(r => r.Stat);
+                int totalMatchedTargets = 0;
+                foreach (var grp in ChargesConfig.ScaleGroups)
+                {
+                    uint k = Program.Stats.Key(grp.Stat)!.Value;
+                    Check(listedRules.TryGetValue(k, out var lr) && lr.Targets.Length == grp.RowCount,
+                        $"V14-09 listed league contains per-charge group '{grp.Stat}' with exact {grp.RowCount} target(s)");
+                    totalMatchedTargets += lr!.Targets.Length;
+                }
+                Check(totalMatchedTargets == 12
+                    && listedRules[eleTakenKey].Targets.Length == 3 && Math.Abs(listedRules[eleTakenKey].Scale - 1.5) < 1e-6
+                    && listedRules[recRateKey].Targets.Length == 3 && Math.Abs(listedRules[recRateKey].Scale - 1.2) < 1e-6
+                    && Math.Abs(listedRules[manaCostKey].Scale - (-1.5)) < 1e-6,
+                    "V14-09 scales all 8 groups (12 rows), updates all 3 elemental_damage_taken rows together to 1.5, and preserves negative base scale -1.5 on mana_cost");
+
+                Program.ActingPlayer.Value = externalPlayer;
+                var extRules = ChargeEffects.ActivePerCharge.ToDictionary(r => r.Stat);
+                Check(Math.Abs(extRules[eleTakenKey].Scale - 1.0) < 1e-6
+                    && Math.Abs(extRules[manaCostKey].Scale - (-1.0)) < 1e-6,
+                    "V14-09 ChargeEffects overlay is isolated to owning league and leaves external league at base 1.0/-1.0");
+                Program.ActingPlayer.Value = origActingPlayer;
+
+                // ChargeEffects.Reduction: -20 PDR at 150% -> -30, noPdr -> 0, elemental clamped 0..90
+                var redNeg = ChargeEffects.Reduction(s => s == Stat.BaseAdditionalPhysicalDamageReductionPct ? -20
+                    : s == Stat.AdditionalElementalDamageReductionPct ? 80 : 0);
+                var redNoPdr = ChargeEffects.Reduction(s => s == Stat.NoPhysicalDamageReduction ? 1
+                    : s == Stat.BaseAdditionalPhysicalDamageReductionPct ? -20
+                    : s == Stat.AdditionalElementalDamageReductionPct ? -10 : 0);
+                var redMid = ChargeEffects.Reduction(s => s == Stat.BaseAdditionalPhysicalDamageReductionPct ? 12
+                    : s == Stat.AdditionalElementalDamageReductionPct ? 12 : 0);
+                Check(redNeg.Physical == -30 && redNeg.Elemental == 90
+                    && redNoPdr.Physical == 0 && redNoPdr.Elemental == 0
+                    && redMid.Physical == 18 && redMid.Elemental == 18,
+                    $"V14-09 ChargeEffects.Reduction: -20*150%=-30, noPdr=0, ele clamped 0..90 (got {redNeg}/{redNoPdr}/{redMid})");
+
+                // charge_maximum_standard (PlusL {extra:3, limit:5}): 0+3->0, 3+3 lim 5->5, linked Slayer EnduranceEqualsFrenzy, mirrored Brutal/Affliction/Absorption/Brine
+                var panelZeroFrenzy = ChargePanelStats.Compute(s => s == Stat.MaxFrenzyCharges ? -3 : 0);
+                var panelZeroMap = panelZeroFrenzy.ToDictionary(x => x.Stat, x => x.Value);
+                Check(panelZeroMap[Stat.VirtualMaximumFrenzyCharges] == 0
+                    && panelZeroMap[Stat.VirtualMaximumEnduranceCharges] == 5
+                    && panelZeroMap[Stat.VirtualMaximumPowerCharges] == 5,
+                    $"V14-09 PlusL standard cap: 0+3->0 and 3+3 capped at 5 (got E={panelZeroMap[Stat.VirtualMaximumEnduranceCharges]}, F={panelZeroMap[Stat.VirtualMaximumFrenzyCharges]}, P={panelZeroMap[Stat.VirtualMaximumPowerCharges]})");
+
+                var panelSlayer = ChargePanelStats.Compute(s =>
+                    s == ChargePanelStats.EnduranceEqualsFrenzy ? 1
+                    : s == Stat.MaxEnduranceCharges ? -3 : 0).ToDictionary(x => x.Stat, x => x.Value);
+                Check(panelSlayer[Stat.VirtualMaximumFrenzyCharges] == 5
+                    && panelSlayer[Stat.VirtualMaximumEnduranceCharges] == 5,
+                    "V14-09 linked Slayer EnduranceEqualsFrenzy mirrors updated Frenzy cap (5)");
+
+                var mirrored = ChargePanelStats.MirroredMaximums(s =>
+                    panelSlayer.TryGetValue(s, out int pv) ? pv
+                    : s is Stat.MaximumBrutalChargesIsEqualToMaximumEnduranceCharges
+                        or Stat.MaximumAfflictionChargesIsEqualToMaximumFrenzyCharges
+                        or Stat.MaximumAbsorptionChargesIsEqualToMaximumPowerCharges
+                        or Stat.ChancePctToGainBrineChargeInsteadOfEnduranceCharge ? 1 : 0)
+                    .ToDictionary(x => x.Stat, x => x.Value);
+                Check(mirrored[Stat.VirtualMaximumBrutalCharges] == 5
+                    && mirrored[Stat.VirtualMaximumAfflictionCharges] == 5
+                    && mirrored[Stat.VirtualMaximumAbsorptionCharges] == 5
+                    && mirrored[Stat.VirtualMaximumBrineCharges] == 5,
+                    "V14-09 mirrored special charge maxima (Brutal/Affliction/Absorption/Brine) reflect updated standard cap (5)");
+
+                // charge_duration_ms (110%): 10000->11000, 0->0
+                var limDur = Charges.LimitsOf(ChargeType.Endurance, _ => 0, maximum: 3);
+                double durZero = Quantities.OfDouble("charge_duration_ms", 0.0, [], []);
+                Check(limDur.DurationMs == 11_000 && Math.Abs(durZero) < 1e-9,
+                    $"V14-09 charge_duration_ms scales 10000->11000 and preserves 0->0 (got {limDur.DurationMs}/{durZero})");
+
+                // RageState.Inputs: stalled early-exit (LossDelayRecoveryPercent=-100 -> +Infinity), scaled delay/loss/max
+                var rageStalled = new RageState.Inputs(LossDelayRecoveryPercent: -100);
+                var rageNormal = new RageState.Inputs();
+                Check(double.IsPositiveInfinity(rageStalled.LossDelaySeconds)
+                    && Math.Abs(rageNormal.LossDelaySeconds - 3.0) < 1e-9
+                    && Math.Abs(rageNormal.LossPerSecond - 12.0) < 1e-9
+                    && rageNormal.Maximum == 36,
+                    $"V14-09 Rage preserves early-exit +Infinity for nonpositive recovery rate and scales delay/loss/max (got {rageNormal.LossDelaySeconds}/{rageNormal.LossPerSecond}/{rageNormal.Maximum})");
+
+                // Failure & rollback at EACH stage (BeforeFormula, BeforeOverlay, AfterOverlay) + conflict halt on rollback failure
+                isoChg.BeforeFormulaCommitHook = () => throw new IOException("Simulated pre-formula failure");
+                var failStage1 = isoV14.ApplySectionUpdate(chgDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"charge_duration_ms":200},"scales":{"elemental_damage_taken_+%_per_endurance_charge":80}}"""));
+                isoChg.BeforeFormulaCommitHook = null;
+                Check(!failStage1.Ok && Charges.LimitsOf(ChargeType.Endurance, _ => 0, maximum: 3).DurationMs == 11_000
+                    && Math.Abs(ChargeEffects.ActivePerCharge.First(r => r.Stat == eleTakenKey).Scale - 1.5) < 1e-6,
+                    "V14-09 stage-1 failure (before formula commit) leaves previous formulas and overlay untouched");
+
+                isoChg.BeforeOverlayCommitHook = () => throw new IOException("Simulated pre-overlay failure");
+                var failStage2 = isoV14.ApplySectionUpdate(chgDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"charge_duration_ms":200},"scales":{"elemental_damage_taken_+%_per_endurance_charge":80}}"""));
+                isoChg.BeforeOverlayCommitHook = null;
+                Check(!failStage2.Ok && Charges.LimitsOf(ChargeType.Endurance, _ => 0, maximum: 3).DurationMs == 11_000
+                    && Math.Abs(ChargeEffects.ActivePerCharge.First(r => r.Stat == eleTakenKey).Scale - 1.5) < 1e-6,
+                    "V14-09 stage-2 failure (before overlay commit) rolls back formulas cleanly and preserves previous overlay");
+
+                isoChg.AfterOverlayCommitHook = () => throw new IOException("Simulated post-overlay verification failure");
+                var failStage3 = isoV14.ApplySectionUpdate(chgDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"charge_duration_ms":200},"scales":{"elemental_damage_taken_+%_per_endurance_charge":80}}"""));
+                isoChg.AfterOverlayCommitHook = null;
+                Check(!failStage3.Ok && !isoChg.IsConflictHalted
+                    && Charges.LimitsOf(ChargeType.Endurance, _ => 0, maximum: 3).DurationMs == 11_000
+                    && Math.Abs(ChargeEffects.ActivePerCharge.First(r => r.Stat == eleTakenKey).Scale - 1.5) < 1e-6,
+                    "V14-09 stage-3 failure (after overlay commit) rolls back both overlay and formulas in reverse order");
+
+                // Turn V14-09 off from active state -> removes overlay, bumps TableRevision, restores base scale 1.0, clears formulas
+                long revBeforeOff = ChargeEffects.TableRevision;
+                Check(isoV14.ApplySectionUpdate(chgDesc, isoState.Version, ChargesConfig.DefaultJsonElement).Ok
+                    && !isoChg.HasActiveOverrides && !isoChg.HasActiveOverlayHandle && !ChargeEffects.HasOverlays
+                    && ChargeEffects.TableRevision > revBeforeOff
+                    && Math.Abs(ChargeEffects.ActivePerCharge.First(r => r.Stat == eleTakenKey).Scale - 1.0) < 1e-6
+                    && isoLab.ActiveOverrideCount == 0,
+                    "V14-09 turning off removes overlay, bumps TableRevision, restores base scales, and clears formulas");
+
+                // Rollback failure sets IsConflictHalted and blocks subsequent retries with 409 conflict until resolved
+                Check(isoV14.ApplySectionUpdate(chgDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"charge_duration_ms":110},"scales":{"elemental_damage_taken_+%_per_endurance_charge":150}}""")).Ok,
+                    "V14-09 re-activates before rollback-failure halt test");
+                isoChg.AfterOverlayCommitHook = () => throw new IOException("Simulated failure triggering broken rollback");
+                isoChg.BeforeRollbackRestoreHook = () => throw new IOException("Simulated overlay rollback restore error");
+                var failRollback = isoV14.ApplySectionUpdate(chgDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"charge_duration_ms":200},"scales":{"elemental_damage_taken_+%_per_endurance_charge":80}}"""));
+                isoChg.AfterOverlayCommitHook = null;
+                isoChg.BeforeRollbackRestoreHook = null;
+                var retryWhileHalted = isoV14.ApplySectionUpdate(chgDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"charge_duration_ms":110},"scales":{}}"""));
+                Check(!failRollback.Ok && isoChg.IsConflictHalted && !retryWhileHalted.Ok && retryWhileHalted.Status == 409,
+                    $"V14-09 rollback failure sets IsConflictHalted and blocks retries with 409 conflict (got {retryWhileHalted.Status})");
+                isoChg.ClearConflictHalt();
+                Check(isoV14.ApplySectionUpdate(chgDesc, isoState.Version, ChargesConfig.DefaultJsonElement).Ok
+                    && !isoChg.HasActiveOverrides && !isoChg.HasActiveOverlayHandle && !ChargeEffects.HasOverlays
+                    && isoLab.ActiveOverrideCount == 0,
+                    "V14-09 clears cleanly after conflict halt resolution");
+
+                // =========================================================================
+                // PART 3: V14-10 Flasks & Tinctures Live Runtime Tests
+                // =========================================================================
+                var flkDesc = isoReg.Find("flasks")!;
+                var flkApply = isoV14.ApplySectionUpdate(flkDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "values": {
+                        "flask_max_charges": 110,
+                        "flask_charges_per_use": 10,
+                        "flask_charge_gain_multiplier": 120,
+                        "flask_effect_multiplier": 125,
+                        "flask_recovery_amount": 120,
+                        "utility_flask_duration_seconds": 150,
+                        "tincture_burn_per_second": 120,
+                        "tincture_cooldown_seconds": 10,
+                        "tincture_effect_multiplier": 120,
+                        "tincture_debuff_interval": 150
+                    }
+                }
+                """));
+                Check(flkApply.Ok && isoFlk.HasActiveOverrides && isoLab.ActiveOverrideCount == 10,
+                    "V14-10 activates all 10 flask/tincture formulas cleanly");
+
+                var emptyLocal = new Dictionary<uint, int>();
+                var fZero = FlaskCharges.Of(new Flasks.Flask(100, 0, 4.0, 0, 40), emptyLocal);
+                var fOne = FlaskCharges.Of(new Flasks.Flask(100, 0, 4.0, 1, 40), emptyLocal);
+                var fFive = FlaskCharges.Of(new Flasks.Flask(100, 0, 4.0, 5, 40), emptyLocal);
+                var tincDef = new Tinctures.Definition(1, 1.0, 6.0, 1, "tincture_test");
+                double tincCdLow = Tinctures.CooldownSeconds(tincDef, emptyLocal, _ => 0);
+                double tincBurnZero = Tinctures.BurnPerSecond(0, 1000);
+                double tincBurnPos = Tinctures.BurnPerSecond(2, 1000);
+                double flkDur = Quantities.OfDouble("utility_flask_duration_seconds", 4.0, [], []);
+                double flkGainZero = Quantities.OfDouble("flask_charge_gain_multiplier", 0.0, [], []);
+                Check(fZero.ChargesPerUse == 0 && fZero.MaxCharges == 44
+                    && fOne.ChargesPerUse == 1 && fOne.MaxCharges == 44
+                    && fFive.ChargesPerUse == 1 && fFive.MaxCharges == 44
+                    && tincCdLow > 0.0 && Math.Abs(tincCdLow - 0.6) < 1e-9
+                    && Math.Abs(tincBurnZero) < 1e-9 && Math.Abs(tincBurnPos - 24.0) < 1e-9
+                    && Math.Abs(flkDur - 6.0) < 1e-9 && Math.Abs(flkGainZero) < 1e-9,
+                    $"V14-10 evaluates 0/1/5 charges (0->0, 1@10%->1 never free), cooldown>0 ({tincCdLow}), burn/duration/zero-source");
+
+                // 5 charges at 50% -> 3 (AwayFromZero); repeated save of flask_max_charges=110 does NOT accumulate (40->44, not 48)
+                Check(isoV14.ApplySectionUpdate(flkDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"flask_max_charges":110,"flask_charges_per_use":50}}""")).Ok
+                    && isoV14.ApplySectionUpdate(flkDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"flask_max_charges":110,"flask_charges_per_use":50}}""")).Ok,
+                    "V14-10 repeated save succeeds cleanly");
+                var fRepeat = FlaskCharges.Of(new Flasks.Flask(100, 0, 4.0, 5, 40), emptyLocal);
+                Check(fRepeat.ChargesPerUse == 3 && fRepeat.MaxCharges == 44,
+                    $"V14-10 5@50%=3 and repeated save of max=110 does not compound (got {fRepeat.ChargesPerUse}/{fRepeat.MaxCharges})");
+
+                // Reject 5 cost vs 4 capacity (and allow 5 vs 5) via FlasksEngine pairProvider
+                var pairFailApply = isoV14.ApplySectionUpdate(flkDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"flask_charges_per_use":140}}"""));
+                Check(!pairFailApply.Ok && pairFailApply.Status == 422,
+                    "V14-10 rejects flask_charges_per_use=140 on real ComponentCharges (60*140%=84 > 80) with 422");
+
+                Check(isoV14.ApplySectionUpdate(flkDesc, isoState.Version, FlasksConfig.DefaultJsonElement).Ok
+                    && !isoFlk.HasActiveOverrides && isoLab.ActiveOverrideCount == 0,
+                    "V14-10 disable clears all 10 flask formulas cleanly");
+
+                // =========================================================================
+                // PART 4: V14-11 Skills & Summons Live Runtime Tests
+                // =========================================================================
+                var sklDesc = isoReg.Find("skills")!;
+
+                // 4a) Formulas only with empty bonus:{} -> MUST NOT subscribe to GameEvents.Stats!
+                var sklFormOnly = isoV14.ApplySectionUpdate(sklDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "values": {
+                        "vaal_soul_cost_required": 10,
+                        "vaal_soul_capacity": 120,
+                        "wave13_vaal_souls_per_sec": 120,
+                        "mana_cost_final_multiplied": 90,
+                        "reservation_required_total": 120,
+                        "golem_limit": 2,
+                        "totem_shared_limit": 2,
+                        "cooldown_recovery_rate": 150,
+                        "skill_area_radius_percent": 120,
+                        "projectile_speed_scaled": 120,
+                        "skill_chain_count_final": 3,
+                        "righteous_fire_burn_dps": 150,
+                        "death_aura_scaled_dps": 150
+                    },
+                    "bonus": {}
+                }
+                """));
+                Check(sklFormOnly.Ok && isoSkl.HasActiveOverrides && isoLab.ActiveOverrideCount == 13
+                    && !isoSkl.HasStatsSubscription && !GameEvents.Stats.Any,
+                    "V14-11 activates all 13 skill formulas with empty bonus:{} and keeps GameEvents.Stats completely unsubscribed");
+
+                // Vaal cost=1 stays paid (>=1), cost=0 stays 0
+                Check(VaalSoulCost.Required(1, _ => 0) == 1 && VaalSoulCost.Required(0, _ => 0) == 0,
+                    "V14-11 Vaal soul cost=1 stays paid (1) at 10% and cost=0 stays 0");
+
+                // Sequential Vaal evaluation: Cost 50% -> (20,2) = 10/20; then Capacity 50% -> 10/10
+                Check(isoV14.ApplySectionUpdate(sklDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"vaal_soul_cost_required":50},"bonus":{}}""")).Ok,
+                    "V14-11 applies Vaal cost 50%");
+                int vReq50 = VaalSoulCost.Required(20, _ => 0);
+                uint vCap50Mid = VaalSoulCost.Capacity(vReq50, 2);
+                Check(vReq50 == 10 && vCap50Mid == 20, $"V14-11 Vaal cost 50% yields 10/20 (got {vReq50}/{vCap50Mid})");
+
+                Check(isoV14.ApplySectionUpdate(sklDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"vaal_soul_cost_required":50,"vaal_soul_capacity":50},"bonus":{}}""")).Ok,
+                    "V14-11 applies Vaal cost 50% + capacity 50%");
+                int vReq50b = VaalSoulCost.Required(20, _ => 0);
+                uint vCap50End = VaalSoulCost.Capacity(vReq50b, 2);
+                Check(vReq50b == 10 && vCap50End == 10, $"V14-11 sequential Vaal 50%/50% yields 10/10 (got {vReq50b}/{vCap50End})");
+
+                // Extreme legal pair: Cost 200% + Capacity 50% on 0/1/2/3 stored uses + saturation near int.MaxValue
+                Check(isoV14.ApplySectionUpdate(sklDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "values": {
+                        "vaal_soul_cost_required": 200,
+                        "vaal_soul_capacity": 50,
+                        "mana_cost_final_multiplied": 90,
+                        "reservation_required_total": 120,
+                        "golem_limit": 2,
+                        "totem_shared_limit": 2,
+                        "cooldown_recovery_rate": 150,
+                        "skill_area_radius_percent": 120,
+                        "projectile_speed_scaled": 120,
+                        "skill_chain_count_final": 3,
+                        "righteous_fire_burn_dps": 150,
+                        "death_aura_scaled_dps": 150
+                    },
+                    "bonus": {}
+                }
+                """)).Ok, "V14-11 applies Cost 200% + Capacity 50% with full mechanics suite");
+
+                int vReq200 = VaalSoulCost.Required(20, _ => 0); // 40
+                uint vCapU0 = VaalSoulCost.Capacity(vReq200, 0); // 0
+                uint vCapU1 = VaalSoulCost.Capacity(vReq200, 1); // max(40, 20) = 40
+                uint vCapU2 = VaalSoulCost.Capacity(vReq200, 2); // max(40, 40) = 40
+                uint vCapU3 = VaalSoulCost.Capacity(vReq200, 3); // max(40, 60) = 60
+                int vReqSat = VaalSoulCost.Required(int.MaxValue, _ => 0);
+                uint vCapSat = VaalSoulCost.Capacity(int.MaxValue, 3);
+                Check(vReq200 == 40 && vCapU0 == 0 && vCapU1 == 40 && vCapU2 == 40 && vCapU3 == 60
+                    && vReqSat == int.MaxValue && vCapSat == (uint)int.MaxValue,
+                    $"V14-11 Cost 200% + Capacity 50% preserves capacity>=required across 0/1/2/3 uses and saturates cleanly at int.MaxValue (got {vReq200}: {vCapU0}/{vCapU1}/{vCapU2}/{vCapU3})");
+
+                // Mana decimal preservation, Aura reservation (and later restore), Golem/Totem L caps, Chains, Radius (1 stage only), Projectile speed, SingleUseCooldown vs per-gem, RF/Death's Oath outgoing-only
+                decimal manaDec = Quantities.Of("mana_cost_final_multiplied", 15m, [], []);
+                decimal manaZero = Quantities.Of("mana_cost_final_multiplied", 0m, [], []);
+                var testAura = new AuraCatalog.Aura(1, 1, "Hatred", "Hatred", 1, 1, ManaFlat: 0, ManaPercent: 5000);
+                int resvScaled = AuraCatalog.Required(1000, 0, [testAura]);
+                int golemCap = GolemCatalog.Limit(1, s => s == Stat.NumberOfGolemsAllowed ? 3 : 0);
+                int golemLow = GolemCatalog.Limit(1, _ => 0);
+                int totemCap = TotemState.SharedLimit(5, 3, 2, []);
+                // Note: Game.FinalChainCount and Game.BrandMaxPerTarget/BrandMaxTotal are also verified directly in --forest mode
+                // (Game..cctor initializes projectile definitions which requires full --forest WorldLoader boot).
+                decimal chainZero = Quantities.Of("skill_chain_count_final", 0m, ["chains", "more_pct"], [0m, 0m]);
+                decimal chainOne = Quantities.Of("skill_chain_count_final", 1m, ["chains", "more_pct"], [1m, 0m]);
+                int areaRadPct = SkillArea.RadiusPercent(_ => 0, spell: false);
+                int areaCellsNoSecondMult = SkillArea.Radius(10, _ => 0, spell: false);
+                float projScaled = ProjectileSpeed.CellsPerSecond(250, _ => 0, _ => 0); // base 23.0 * 1.2 = 27.6
+                var cdSingle = new SingleUseCooldown(2000, 0);
+                double cdRate = cdSingle.RecoveryRate;
+                double cdEff = cdSingle.EffectiveSeconds();
+                var perGemSample = new GemOverride { CooldownMs = 500 }; // per-gem override remains independent of global rate
+                double rfOut = Quantities.OfDouble("righteous_fire_burn_dps", 1000.0, [], []);
+                double doOut = Quantities.OfDouble("death_aura_scaled_dps", 1000.0, [], []);
+                double selfUntouched = Quantities.OfDouble("righteous_fire_self_damage", 500.0, [], []);
+                Check(manaDec == 13.5m && manaZero == 0m
+                    && resvScaled == 600
+                    && golemCap == 2 && golemLow == 1 && totemCap == 2
+                    && chainZero == 0m && chainOne == 4m
+                    && areaRadPct == 20 && areaCellsNoSecondMult == 10
+                    && Math.Abs(projScaled - 27.6f) < 0.05f
+                    && Math.Abs(cdRate - 1.5) < 1e-9 && cdEff < 1.4 && perGemSample.CooldownMs == 500
+                    && Math.Abs(rfOut - 1500.0) < 1e-9 && Math.Abs(doOut - 1500.0) < 1e-9
+                    && Math.Abs(selfUntouched - 500.0) < 1e-9,
+                    $"V14-11 evaluates mana decimal (13.5), reservation (600), golem/totem L caps (2/2), chains (0->0,1->4), single-stage radius (+20%/cells=10), projectile speed ({projScaled}), cooldown rate ({cdRate}), and outgoing-only RF/DO");
+
+                // 4b) Summon bonuses (+1 across all 6 families), Rune Binder +1 -> 3 per enemy without touching BaseTotalNumberOfSigilsAllowed, monsters untouched, zero-alloc StatSheet path, rollback on stats error
+                Check(isoV14.ApplySectionUpdate(sklDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "values": {
+                        "mana_cost_final_multiplied": 90,
+                        "reservation_required_total": 120
+                    },
+                    "bonus": {
+                        "zombies": 1,
+                        "skeletons": 1,
+                        "spectres": 1,
+                        "traps": 1,
+                        "mines": 1,
+                        "brands": 1
+                    }
+                }
+                """)).Ok && isoSkl.HasStatsSubscription && GameEvents.Stats.Any,
+                    "V14-11 subscribes to GameEvents.Stats when summon bonuses are active");
+
+                var runStats = GameEvents.RunStats(listedPlayer);
+                var extStats = GameEvents.RunStats(externalPlayer);
+                Check(runStats.GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed) == 1
+                    && runStats.GetValueOrDefault(Stat.BaseNumberOfSkeletonsAllowed) == 1
+                    && runStats.GetValueOrDefault(Stat.BaseNumberOfSpectresAllowed) == 1
+                    && runStats.GetValueOrDefault(Stat.NumberOfAdditionalTrapsAllowed) == 1
+                    && runStats.GetValueOrDefault(Stat.NumberOfAdditionalRemoteMinesAllowed) == 1
+                    && runStats.GetValueOrDefault(Stat.ActiveSkillBrandsAllowedOnEnemyPlus) == 1
+                    && !runStats.ContainsKey(Stat.BaseTotalNumberOfSigilsAllowed)
+                    && extStats.Count == 0,
+                    "V14-11 GameEvents.Stats grants +1 to all 6 summon families for owning league without touching BaseTotalNumberOfSigilsAllowed or external leagues");
+
+                // Rune Binder + brands bonus (+1 per enemy -> 3), BrandMaxTotal stays 3 (full Game.BrandMaxPerTarget/BrandMaxTotal verified in --forest)
+                Check(runStats.GetValueOrDefault(Stat.ActiveSkillBrandsAllowedOnEnemyPlus) == 1
+                    && !runStats.ContainsKey(Stat.BaseTotalNumberOfSigilsAllowed),
+                    "V14-11 grants ActiveSkillBrandsAllowedOnEnemyPlus=+1 without touching BaseTotalNumberOfSigilsAllowed");
+
+                // Monsters receive ZERO summon bonuses (SpawnedMonster does not read GameEvents.Stats)
+                var mob = new SpawnedMonster("skl-mob", new GameServer.Core.World.PlayerWalk(5, 5, 2), 1, 1, 100) { ObjectId = 77, Hostile = true };
+                Check(mob.Effects[Stat.BaseNumberOfZombiesAllowed] == 0
+                    && mob.Effects[Stat.ActiveSkillBrandsAllowedOnEnemyPlus] == 0,
+                    "V14-11 summon bonuses never apply to monsters");
+
+                // Zero-alloc hot-path verification for StatSheet callback (control stat-builds check)
+                var reusableSheet = new StatSheet(listedPlayer);
+                for (int w = 0; w < 64; w++) isoSkl.ApplyBonusStatsToSheet(reusableSheet);
+                long allocStatsBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 10_000; i++) isoSkl.ApplyBonusStatsToSheet(reusableSheet);
+                long allocStatsDelta = GC.GetAllocatedBytesForCurrentThread() - allocStatsBefore;
+                Check(allocStatsDelta == 0, $"V14-11 active StatSheet callback allocates 0 bytes over 10k calls (got {allocStatsDelta})");
+
+                // Atomic rollback when stats hook fails: formulas revert to mana=90 and bonus stays zombies=1
+                isoSkl.BeforeStatsCommitHook = () => throw new IOException("Simulated stats subscription failure");
+                var rbSkl = isoV14.ApplySectionUpdate(sklDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"mana_cost_final_multiplied":150},"bonus":{"zombies":3}}"""));
+                isoSkl.BeforeStatsCommitHook = null;
+                Check(!rbSkl.Ok
+                    && Quantities.Of("mana_cost_final_multiplied", 15m, [], []) == 13.5m
+                    && GameEvents.RunStats(listedPlayer).GetValueOrDefault(Stat.BaseNumberOfZombiesAllowed) == 1,
+                    "V14-11 rolls back formulas and bonus stats atomically when stats commit throws");
+
+                // Turn V14-11 off -> unsubscribes GameEvents.Stats, restores AuraCatalog.Required to 500, clears formulas
+                Check(isoV14.ApplySectionUpdate(sklDesc, isoState.Version, SkillCostsConfig.DefaultJsonElement).Ok
+                    && !isoSkl.HasActiveOverrides && !isoSkl.HasStatsSubscription && !GameEvents.Stats.Any
+                    && AuraCatalog.Required(1000, 0, [testAura]) == 500
+                    && isoLab.ActiveOverrideCount == 0,
+                    "V14-11 disabling unsubscribes GameEvents.Stats, restores aura reservation (500), and clears all 13 formulas");
+
+                // Idempotent double Dispose on all 3 engines
+                isoChg.Dispose(); isoChg.Dispose();
+                isoFlk.Dispose(); isoFlk.Dispose();
+                isoSkl.Dispose(); isoSkl.Dispose();
+                Check(isoChg.IsDisposed && isoFlk.IsDisposed && isoSkl.IsDisposed
+                    && !isoLab.HasActiveScopedHandle && isoLab.ActiveOverrideCount == 0
+                    && !ChargeEffects.HasOverlays && !GameEvents.Stats.Any,
+                    "V14-09/10/11 double Dispose is idempotent and releases all formulas, overlays, and stats subscriptions");
+            }
+
+            // =========================================================================
+            // PART 5: Shared V14Registry Integration & Live HTTP Dual-Mode (7075 + 7076)
+            // =========================================================================
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            var hState = new BalanceStudioState(_ => { });
+            var hAccess = new AccessControl(_ => { });
+            using var hV14 = new V14Engine(hState, "v14-combat2-http", _ => { });
+            hV14.Start();
+            using var hLab = new FormulaLabEngine("v14-combat2-http", _ => { });
+            hLab.Register(hV14);
+            using var hChg = new ChargesEngine(hLab, _ => { });
+            hChg.Register(hV14);
+            using var hFlk = new FlasksEngine(hLab, _ => { });
+            hFlk.Register(hV14);
+            using var hSkl = new SkillCostsEngine(hLab, _ => { });
+            hSkl.Register(hV14);
+
+            var cleanSnap = new BalanceSnapshot(
+                new Dictionary<string, GemOverride>(), new(), new Dictionary<string, UniqueOverride>(),
+                new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new());
+            Check(RevisionHistoryService.CountActiveEdits(cleanSnap with { V14 = hState.Current.V14 }) == 0
+                && !StudioSubsystemState.FromSnapshot(cleanSnap with { V14 = hState.Current.V14 }).IsActive("v14Charges")
+                && !StudioSubsystemState.FromSnapshot(cleanSnap with { V14 = hState.Current.V14 }).IsActive("v14Flasks")
+                && !StudioSubsystemState.FromSnapshot(cleanSnap with { V14 = hState.Current.V14 }).IsActive("v14Skills")
+                && hV14.GetPublicRules(allowPlayerPublication: true).IsEmpty,
+                "V14-09/10/11 shared registry starts completely neutral (0 edits, 0 compatibility flags, 0 public rules)");
+
+            // Disabled with non-default fields still counts as 0 edits and 0 rules
+            Check(hV14.ApplySectionUpdate(hV14.Registry.Find("charges")!, hState.Version, ParseEl("""{"enabled":false,"values":{"charge_duration_ms":110},"scales":{"bleed_damage_+%_per_endurance_charge":120}}""")).Ok
+                && RevisionHistoryService.CountActiveEdits(cleanSnap with { V14 = hState.Current.V14 }) == 0
+                && hV14.GetPublicRules(allowPlayerPublication: false).IsEmpty,
+                "V14-09/10/11 disabled section with non-default fields yields 0 active edits and 0 public rules");
+
+            // Activate all 3 on shared V14Registry
+            Check(hV14.ApplySectionUpdate(hV14.Registry.Find("charges")!, hState.Version, ParseEl("""{"enabled":true,"values":{"charge_duration_ms":110},"scales":{"elemental_damage_taken_+%_per_endurance_charge":120}}""")).Ok
+                && hV14.ApplySectionUpdate(hV14.Registry.Find("flasks")!, hState.Version, ParseEl("""{"enabled":true,"values":{"flask_max_charges":110}}""")).Ok
+                && hV14.ApplySectionUpdate(hV14.Registry.Find("skills")!, hState.Version, ParseEl("""{"enabled":true,"values":{"mana_cost_final_multiplied":90},"bonus":{"zombies":1}}""")).Ok,
+                "V14-09/10/11 activate cleanly together on shared V14Registry");
+
+            var actSnap = cleanSnap with { V14 = hState.Current.V14 };
+            var subSt = StudioSubsystemState.FromSnapshot(actSnap);
+            var projDiff = V14Registry.Shared.ProjectForPresetScope("difficulty", hState.Current.EffectiveV14);
+            var projGems = V14Registry.Shared.ProjectForPresetScope("gems", hState.Current.EffectiveV14);
+            var projAll = V14Registry.Shared.ProjectForPresetScope("all", hState.Current.EffectiveV14);
+            var projLoot = V14Registry.Shared.ProjectForPresetScope("loot", hState.Current.EffectiveV14);
+            Check(RevisionHistoryService.CountActiveEdits(actSnap) == 3
+                && subSt.V14Rules && subSt.IsActive("v14Charges") && subSt.IsActive("v14Flasks") && subSt.IsActive("v14Skills")
+                && projDiff is not null && projDiff.Sections.ContainsKey("charges") && projDiff.Sections.ContainsKey("flasks") && !projDiff.Sections.ContainsKey("skills")
+                && projGems is not null && projGems.Sections.ContainsKey("skills") && !projGems.Sections.ContainsKey("charges") && !projGems.Sections.ContainsKey("flasks")
+                && projAll is not null && projAll.Sections.ContainsKey("charges") && projAll.Sections.ContainsKey("flasks") && projAll.Sections.ContainsKey("skills")
+                && (projLoot is null || (!projLoot.Sections.ContainsKey("charges") && !projLoot.Sections.ContainsKey("flasks") && !projLoot.Sections.ContainsKey("skills"))),
+                "V14-09/10/11 integrate with RevisionHistoryService (3 edits), ModCompatibilityRegistry, and PresetManager scopes (difficulty vs gems vs all vs loot)");
+
+            string modWebRoot = Path.Combine(modDir, "Web");
+            var pnRu = new PatchNotes(true, "Test", hState.Version, modWebRoot);
+            pnRu.Build(actSnap, new AccessConfig());
+            var pnEn = new PatchNotes(false, "Test", hState.Version, modWebRoot);
+            pnEn.Build(actSnap, new AccessConfig());
+            var adminEn = JsonSerializer.SerializeToElement(pnEn.BuildAdminChanges(actSnap, new AccessConfig()));
+            var diffItems = adminEn.GetProperty("Groups").EnumerateArray()
+                .Where(g => g.GetProperty("Tab").GetString() == "difficulty")
+                .SelectMany(g => g.GetProperty("Items").EnumerateArray())
+                .ToList();
+            var gemsItems = adminEn.GetProperty("Groups").EnumerateArray()
+                .Where(g => g.GetProperty("Tab").GetString() == "gems")
+                .SelectMany(g => g.GetProperty("Items").EnumerateArray())
+                .ToList();
+            var pubRules = hV14.GetPublicRules(allowPlayerPublication: false);
+            string allEnPub = string.Join(" | ", pubRules.Select(r => r.TitleEn + " " + r.ValueEn));
+            Check(!HasCyrillic(pnEn.Text + "\n" + pnEn.Markdown)
+                && !pnEn.Text.Contains("charge_duration_ms", StringComparison.Ordinal)
+                && !pnEn.Text.Contains("flask_max_charges", StringComparison.Ordinal)
+                && !pnEn.Text.Contains("mana_cost_final_multiplied", StringComparison.Ordinal)
+                && !pnEn.Text.Contains("elemental_damage_taken_+%_per_endurance_charge", StringComparison.Ordinal)
+                && diffItems.Any(i => i.GetProperty("TargetKey").GetString() == "v1409")
+                && diffItems.Any(i => i.GetProperty("TargetKey").GetString() == "v1410")
+                && gemsItems.Any(i => i.GetProperty("TargetKey").GetString() == "v1411")
+                && pnRu.Text.Contains("Заряды", StringComparison.Ordinal)
+                && pnRu.Text.Contains("Флаконы и настойки", StringComparison.Ordinal)
+                && pnRu.Text.Contains("Навыки и призыв", StringComparison.Ordinal)
+                && pubRules.Length == 3
+                && !HasCyrillic(allEnPub)
+                && !allEnPub.Contains("charge_duration_ms", StringComparison.Ordinal)
+                && !allEnPub.Contains("flask_max_charges", StringComparison.Ordinal)
+                && !allEnPub.Contains("mana_cost_final_multiplied", StringComparison.Ordinal),
+                "V14-09/10/11 PatchNotes and public rules emit localized RU/EN entries (0 Cyrillic in EN, 0 raw IDs, targetKeys v1409/v1410 in difficulty & v1411 in gems)");
+
+            // Reset neutral before live HTTP tests
+            hV14.ApplySectionUpdate(hV14.Registry.Find("charges")!, hState.Version, ChargesConfig.DefaultJsonElement);
+            hV14.ApplySectionUpdate(hV14.Registry.Find("flasks")!, hState.Version, FlasksConfig.DefaultJsonElement);
+            hV14.ApplySectionUpdate(hV14.Registry.Find("skills")!, hState.Version, SkillCostsConfig.DefaultJsonElement);
+
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+
+                foreach (bool useTcpFallback in new[] { false, true })
+                {
+                    string modeTag = useTcpFallback ? "TcpListener" : "HttpListener";
+                    int adminPort = PickFreePort(), guestPort = PickFreePort();
+                    while (guestPort == adminPort) guestPort = PickFreePort();
+
+                    object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                    {
+                        "port" => adminPort,
+                        "modFolder" => modDir,
+                        "state" => hState,
+                        "access" => hAccess,
+                        "uniqueCatalog" => uniqueCat,
+                        "v14Engine" => hV14,
+                        "log" => (Action<string>)(_ => { }),
+                        _ => null
+                    };
+
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = useTcpFallback;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                    Check(srv.IsListening && srv.PortalRunning
+                        && (!useTcpFallback || (srv.UsingTcpFallback && srv.PortalUsingTcpFallback)),
+                        $"V14-09/10/11 HTTP server listening on admin+guest ({modeTag})");
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false })
+                        { Timeout = TimeSpan.FromSeconds(15) };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                    // Admin GET endpoints (7/10/13 rows, 8 scales, supportedPairs, 6 bonuses), JS assets, and neutral guest rules=[]
+                    using (var rChg = await http.GetAsync(adminBase + "/api/v14/charges"))
+                    using (var rFlk = await http.GetAsync(adminBase + "/api/v14/flasks"))
+                    using (var rSkl = await http.GetAsync(adminBase + "/api/v14/skills"))
+                    using (var jsC = await http.GetAsync(adminBase + "/js/v14-charges.js"))
+                    using (var jsF = await http.GetAsync(adminBase + "/js/v14-flasks.js"))
+                    using (var jsS = await http.GetAsync(adminBase + "/js/v14-skills.js"))
+                    using (var gEmpty = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    {
+                        var jC = ParseEl(await rChg.Content.ReadAsStringAsync());
+                        var jF = ParseEl(await rFlk.Content.ReadAsStringAsync());
+                        var jS = ParseEl(await rSkl.Content.ReadAsStringAsync());
+                        var jE = ParseEl(await gEmpty.Content.ReadAsStringAsync());
+                        Check((int)rChg.StatusCode == 200 && jC.GetProperty("ok").GetBoolean()
+                            && jC.GetProperty("meta").GetProperty("rows").GetArrayLength() == 7
+                            && jC.GetProperty("meta").GetProperty("scales").GetArrayLength() == 8
+                            && (int)rFlk.StatusCode == 200 && jF.GetProperty("ok").GetBoolean()
+                            && jF.GetProperty("meta").GetProperty("rows").GetArrayLength() == 10
+                            && jF.GetProperty("meta").GetProperty("coverageComplete").GetBoolean()
+                            && jF.GetProperty("meta").GetProperty("supportedPairs").GetArrayLength() > 0
+                            && (int)rSkl.StatusCode == 200 && jS.GetProperty("ok").GetBoolean()
+                            && jS.GetProperty("meta").GetProperty("rows").GetArrayLength() == 13
+                            && jS.GetProperty("meta").GetProperty("bonus").GetArrayLength() == 6
+                            && (int)jsC.StatusCode == 200 && (int)jsF.StatusCode == 200 && (int)jsS.StatusCode == 200
+                            && (int)gEmpty.StatusCode == 200 && jE.GetProperty("rows").GetArrayLength() == 0,
+                            $"V14-09/10/11 admin GET (7/10/13 rows, 8 scales, pairs, 6 bonuses), JS assets, and neutral guest rules=[] pass ({modeTag})");
+                    }
+
+                    // Formula catalog HTTP links to difficulty/charges, difficulty/flasks, gems/skills
+                    using (var fC = await http.GetAsync(adminBase + "/api/v14/formulas?q=charge_duration_ms&editable=1"))
+                    using (var fF = await http.GetAsync(adminBase + "/api/v14/formulas?q=flask_max_charges&editable=1"))
+                    using (var fS = await http.GetAsync(adminBase + "/api/v14/formulas?q=vaal_soul_cost_required&editable=1"))
+                    {
+                        var jfC = ParseEl(await fC.Content.ReadAsStringAsync());
+                        var jfF = ParseEl(await fF.Content.ReadAsStringAsync());
+                        var jfS = ParseEl(await fS.Content.ReadAsStringAsync());
+                        Check((int)fC.StatusCode == 200 && jfC.GetProperty("rows")[0].GetProperty("sheetRoute").GetString() == "difficulty/charges"
+                            && (int)fF.StatusCode == 200 && jfF.GetProperty("rows")[0].GetProperty("sheetRoute").GetString() == "difficulty/flasks"
+                            && (int)fS.StatusCode == 200 && jfS.GetProperty("rows")[0].GetProperty("sheetRoute").GetString() == "gems/skills",
+                            $"V14-05 HTTP catalog returns difficulty/charges, difficulty/flasks, gems/skills sheet links ({modeTag})");
+                    }
+
+                    // X-BS-Skip-Revision: 1 on charges & flasks, final commit on skills -> strictly 1 revision!
+                    srv.Revisions.RecordBaselineIfEmpty(srv.Revisions.CaptureFilesInMemory(), 0);
+                    var prevRevIds = srv.Revisions.ListSummaries().Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+                    using (var reqC = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/charges"))
+                    {
+                        reqC.Headers.Add("X-BS-Skip-Revision", "1");
+                        reqC.Content = new StringContent(
+                            $"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"charge_duration_ms\":110}},\"scales\":{{\"elemental_damage_taken_+%_per_endurance_charge\":120}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respC = await http.SendAsync(reqC);
+                        Check((int)respC.StatusCode == 200 && srv.Revisions.ListSummaries().Count(r => !prevRevIds.Contains(r.Id)) == 0,
+                            $"V14-09 POST with X-BS-Skip-Revision: 1 skips revision ({modeTag})");
+                    }
+                    using (var reqF = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/flasks"))
+                    {
+                        reqF.Headers.Add("X-BS-Skip-Revision", "1");
+                        reqF.Content = new StringContent(
+                            $"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"flask_max_charges\":110}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respF = await http.SendAsync(reqF);
+                        Check((int)respF.StatusCode == 200 && srv.Revisions.ListSummaries().Count(r => !prevRevIds.Contains(r.Id)) == 0,
+                            $"V14-10 POST with X-BS-Skip-Revision: 1 skips revision ({modeTag})");
+                    }
+                    using (var reqS = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/skills"))
+                    {
+                        reqS.Content = new StringContent(
+                            $"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"mana_cost_final_multiplied\":90}},\"bonus\":{{\"zombies\":1}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respS = await http.SendAsync(reqS);
+                        var newRevs = srv.Revisions.ListSummaries().Where(r => !prevRevIds.Contains(r.Id)).ToList();
+                        Check((int)respS.StatusCode == 200 && newRevs.Count == 1
+                            && newRevs[0].Section == "gems" && newRevs[0].Reason == "v14_skills",
+                            $"V14-11 final POST commits strictly 1 revision ({modeTag})");
+                    }
+
+                    // HTTP 409 / 422 / 400 / 405 guards
+                    using (var r409 = await http.PostAsync(adminBase + "/api/v14/charges",
+                        new StringContent("""{"version":0,"config":{"enabled":true,"values":{"charge_duration_ms":110},"scales":{}}}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422Chg = await http.PostAsync(adminBase + "/api/v14/charges",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"charge_duration_ms\":401}},\"scales\":{{}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422Flk = await http.PostAsync(adminBase + "/api/v14/flasks",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"flask_charges_per_use\":140}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422Skl = await http.PostAsync(adminBase + "/api/v14/skills",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{}},\"bonus\":{{\"zombies\":-1}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r400 = await http.PostAsync(adminBase + "/api/v14/flasks",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"extra\":1,\"values\":{{}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r405 = await http.SendAsync(new HttpRequestMessage(HttpMethod.Delete, adminBase + "/api/v14/skills")))
+                    {
+                        Check((int)r409.StatusCode == 409 && (int)r422Chg.StatusCode == 422
+                            && (int)r422Flk.StatusCode == 422 && (int)r422Skl.StatusCode == 422
+                            && (int)r400.StatusCode == 400 && (int)r405.StatusCode == 405,
+                            $"V14-09/10/11 HTTP enforces exact 409/422/400/405 contracts ({modeTag})");
+                    }
+
+                    // Guest :7076 -> public rules (3 rows, 0 Cyrillic EN, 0 raw IDs) & strict 403 on all admin routes and JS files!
+                    using (var gRulesEn = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    using (var gRulesRu = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=ru"))
+                    using (var gCGet = await http.GetAsync(guestBase + "/api/v14/charges"))
+                    using (var gCPost = await http.PostAsync(guestBase + "/api/v14/charges", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gFGet = await http.GetAsync(guestBase + "/api/v14/flasks"))
+                    using (var gFPost = await http.PostAsync(guestBase + "/api/v14/flasks", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gSGet = await http.GetAsync(guestBase + "/api/v14/skills"))
+                    using (var gSPost = await http.PostAsync(guestBase + "/api/v14/skills", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gCJs = await http.GetAsync(guestBase + "/js/v14-charges.js"))
+                    using (var gFJs = await http.GetAsync(guestBase + "/js/v14-flasks.js"))
+                    using (var gSJs = await http.GetAsync(guestBase + "/js/v14-skills.js"))
+                    {
+                        var jEn = ParseEl(await gRulesEn.Content.ReadAsStringAsync());
+                        var jRu = ParseEl(await gRulesRu.Content.ReadAsStringAsync());
+                        var enRows = jEn.GetProperty("rows").EnumerateArray().ToList();
+                        var ruRows = jRu.GetProperty("rows").EnumerateArray().ToList();
+                        string enTxt = string.Join(" | ", enRows.Select(r => (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                        string ruTxt = string.Join(" | ", ruRows.Select(r => (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                        Check((int)gRulesEn.StatusCode == 200 && (int)gRulesRu.StatusCode == 200
+                            && enRows.Count == 3 && ruRows.Count == 3
+                            && !HasCyrillic(enTxt)
+                            && ruTxt.Contains("Заряды", StringComparison.Ordinal)
+                            && ruTxt.Contains("Флаконы и настойки", StringComparison.Ordinal)
+                            && ruTxt.Contains("Навыки и призыв", StringComparison.Ordinal)
+                            && !enTxt.Contains("charge_duration_ms", StringComparison.Ordinal)
+                            && !enTxt.Contains("flask_max_charges", StringComparison.Ordinal)
+                            && !enTxt.Contains("mana_cost_final_multiplied", StringComparison.Ordinal)
+                            && (int)gCGet.StatusCode == 403 && (int)gCPost.StatusCode == 403
+                            && (int)gFGet.StatusCode == 403 && (int)gFPost.StatusCode == 403
+                            && (int)gSGet.StatusCode == 403 && (int)gSPost.StatusCode == 403
+                            && (int)gCJs.StatusCode == 403 && (int)gFJs.StatusCode == 403 && (int)gSJs.StatusCode == 403,
+                            $"V14-09/10/11 guest :7076 serves clean public rules (0 Cyrillic EN, 0 raw IDs) and strict 403 on all admin routes & JS ({modeTag})");
+                    }
+
+                    // Reset neutral between HttpListener and TcpListener runs
+                    hV14.ApplySectionUpdate(hV14.Registry.Find("charges")!, hState.Version, ChargesConfig.DefaultJsonElement);
+                    hV14.ApplySectionUpdate(hV14.Registry.Find("flasks")!, hState.Version, FlasksConfig.DefaultJsonElement);
+                    hV14.ApplySectionUpdate(hV14.Registry.Find("skills")!, hState.Version, SkillCostsConfig.DefaultJsonElement);
+                }
+            }
+        }
+        finally
+        {
+            Program.ActingPlayer.Value = origActingPlayer;
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+        }
+    }
+
+    static void V14CombatFormulas1C2ForestChecks()
+    {
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        var origActing = Program.ActingPlayer.Value;
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+        try
+        {
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            const string owner = "v14-combat2-forest";
+            var reg = new V14Registry();
+            var st = new BalanceStudioState(_ => { });
+            using var v14 = new V14Engine(st, owner, _ => { }, reg);
+            using var lab = new FormulaLabEngine(owner, _ => { });
+            using var skl = new SkillCostsEngine(lab, _ => { });
+            v14.Start();
+            lab.Register(v14);
+            skl.Register(v14);
+
+            var league = new LeagueRuntime(
+                new GameServer.Core.Accounts.League("V1411Forest", "V1411Forest", false, false),
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { owner });
+            var layout = new AreaLayout(1, "1_1_2", 30, 30, 1, 1, (_, _) => true, []);
+            var player = new Player(layout, 2, 2) { LeagueModule = league };
+            Program.ActingPlayer.Value = player;
+
+            var desc = reg.Find("skills")!;
+            var apply = v14.ApplySectionUpdate(desc, st.Version, ParseEl("""
+            {
+                "enabled": true,
+                "values": { "skill_chain_count_final": 3 },
+                "bonus": { "brands": 1 }
+            }
+            """));
+            int c0 = Game.FinalChainCount(0, 0);
+            int c1 = Game.FinalChainCount(1, 0);
+            Check(apply.Ok && c0 == 0 && c1 == 4,
+                $"V14-11 --forest real Game.FinalChainCount: 0+3->0 and 1+3->4 (ok={apply.Ok}, err={apply.Error}, c0={c0}, c1={c1})");
+
+            var runStats = GameEvents.RunStats(player);
+            var playerStats = new Dictionary<uint, int>(runStats)
+            {
+                [Stat.Of("keystone_runebinder")] = 1,
+            };
+            var ownEmpty = new Dictionary<uint, int>();
+            Check(Game.BrandMaxPerTarget(playerStats, ownEmpty) == 3
+                && Game.BrandMaxTotal(playerStats, ownEmpty) == 3,
+                "V14-11 --forest real Game.BrandMaxPerTarget (Rune Binder + brands +1 = 3) and Game.BrandMaxTotal (3, untouched)");
+
+            Check(v14.ApplySectionUpdate(desc, st.Version, SkillCostsConfig.DefaultJsonElement).Ok
+                && !skl.HasStatsSubscription && !GameEvents.Stats.Any,
+                "V14-11 --forest disable clears formulas and unsubscribes GameEvents.Stats");
+        }
+        finally
+        {
+            Program.ActingPlayer.Value = origActing;
             if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
             else if (File.Exists(v14Path)) File.Delete(v14Path);
         }

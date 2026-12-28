@@ -4608,6 +4608,385 @@ async function runV14FrameworkVmTests() {
       && diffKeys.indexOf('recovery') === 3,
       'V14-06/07/08 register on real BS14 difficulty routes (#difficulty/guard, #difficulty/ailments, #difficulty/recovery) at exact More-menu positions 1, 2, 3');
   }
+
+  // 21) V14-09 (Charges), V14-10 (Flasks & tinctures), V14-11 (Skills & summons):
+  //     static DOM anchors in #panelDifficulty & #groupGems, exact RU/EN contract labels, pure DOM without
+  //     innerHTML/fetch/bsView(..., true)/#hex, 0 guest portal exposure, Ctrl+K routes, and interactive VM tests
+  //     (presets, previews, pair validation, tincture search auto-open + sync reset, Vaal sequential + mana warning,
+  //     category switch without value loss, RU->EN draft preservation, real BS14 route registration & More-menu positions).
+  {
+    const diffSection = html.split('id="panelDifficulty"')[1]?.split('</section>')[0] || '';
+    const gemsSection = html.split('id="groupGems"')[1]?.split('</section>')[0] || '';
+    const portalHtmlRaw = read('portal.html');
+    const chargesJs = scripts.get('js/v14-charges.js') || '';
+    const flasksJs = scripts.get('js/v14-flasks.js') || '';
+    const skillsJs = scripts.get('js/v14-skills.js') || '';
+
+    // Static DOM anchors & script load order
+    const idx08 = diffSection.indexOf('id="v1408"');
+    const idx09 = diffSection.indexOf('id="v1409"');
+    const idx10 = diffSection.indexOf('id="v1410"');
+    check(idx08 > 0 && idx09 > idx08 && idx10 > idx09
+      && diffSection.includes('id="v1409Btn"') && diffSection.includes('<h2 id="v1409Title" tabindex="-1"')
+      && diffSection.includes('id="v1410Btn"') && diffSection.includes('<h2 id="v1410Title" tabindex="-1"')
+      && gemsSection.includes('id="v1411Btn"') && gemsSection.includes('id="v1411"')
+      && gemsSection.includes('<h2 id="v1411Title" tabindex="-1"')
+      && (html.match(/id="bsUnsavedBar"/g) || []).length === 1,
+      'V14-09/10/11 static anchors live in #panelDifficulty (after v1408) and #groupGems with strictly one #bsUnsavedBar');
+
+    const s08 = html.indexOf('/js/v14-recovery.js');
+    const s09 = html.indexOf('/js/v14-charges.js');
+    const s10 = html.indexOf('/js/v14-flasks.js');
+    const s11 = html.indexOf('/js/v14-skills.js');
+    check(s08 > 0 && s09 > s08 && s10 > s09 && s11 > s10,
+      'V14-09/10/11 scripts load in exact order after v14-recovery.js in index.html');
+
+    for (const [tag, src, file, slug] of [
+      ['V14-09', chargesJs, 'v14-charges.js', 'charges'],
+      ['V14-10', flasksJs, 'v14-flasks.js', 'flasks'],
+      ['V14-11', skillsJs, 'v14-skills.js', 'skills'],
+    ]) {
+      check(src.length > 0
+        && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(src)
+        && !/\bfetch\s*\(/.test(src)
+        && !/\b(?:window\.)?(?:alert|confirm)\s*\(/.test(src)
+        && !/bsView\s*\([^)]*,\s*true\s*\)/.test(src)
+        && !/#[0-9a-f]{3,8}\b/i.test(src)
+        && !portalHtmlRaw.includes(file)
+        && !portal.includes('/api/v14/' + slug),
+        `${tag} JS enforces pure DOM, 0 fetch/alert/confirm/bsView(..., true)/#hex, and 0 guest portal exposure`);
+    }
+
+    // Exact RU/EN dictionary labels, no English parenthetical duplicate in RU, no banned jargon/raw IDs
+    const chRu = dictionaries.V14_CHARGES_I18N.ru, chEn = dictionaries.V14_CHARGES_I18N.en;
+    const flRu = dictionaries.V14_FLASKS_I18N.ru, flEn = dictionaries.V14_FLASKS_I18N.en;
+    const skRu = dictionaries.V14_SKILLS_I18N.ru, skEn = dictionaries.V14_SKILLS_I18N.en;
+    check(chRu.btn === 'Заряды' && chEn.btn === 'Charges'
+      && chRu.title === 'Заряды' && chEn.title === 'Charges'
+      && chRu.main === 'Длительность' && chEn.main === 'Duration'
+      && chRu.second === 'Выносливость' && chEn.second === 'Endurance'
+      && chRu.more === 'Ярость и энергия' && chEn.more === 'Frenzy and power'
+      && chRu.on === 'Включить' && chEn.on === 'Enable'
+      && chRu.presetLonger === 'Дольше' && chEn.presetLonger === 'Longer'
+      && !chRu.rageGroupTitle.includes('(Rage)')
+      && flRu.btn === 'Флаконы и настойки' && flEn.btn === 'Flasks and tinctures'
+      && flRu.title === 'Флаконы и настойки' && flEn.title === 'Flasks and tinctures'
+      && flRu.main === 'Расход' && flEn.main === 'Cost'
+      && flRu.second === 'Восстановление' && flEn.second === 'Recovery'
+      && flRu.more === 'Настойки' && flEn.more === 'Tinctures'
+      && flRu.on === 'Включить' && flEn.on === 'Enable'
+      && flRu.presetReserve === 'Запас' && flEn.presetReserve === 'Reserve'
+      && skRu.btn === 'Навыки и призыв' && skEn.btn === 'Skills and summons'
+      && skRu.title === 'Навыки и призыв' && skEn.title === 'Skills and summons'
+      && skRu.main === 'Души Ваал' && skEn.main === 'Vaal souls'
+      && skRu.second === 'Резервирование' && skEn.second === 'Reservation'
+      && skRu.more === 'Пределы призыва' && skEn.more === 'Summon limits'
+      && skRu.on === 'Включить' && skEn.on === 'Enable'
+      && skRu.presetSavings === 'Экономия' && skEn.presetSavings === 'Savings'
+      && skRu.perEnemyBadge === 'На одном враге' && skEn.perEnemyBadge === 'Per enemy'
+      && skRu.atMost === 'Не больше' && skEn.atMost === 'At most',
+      'V14-09/10/11 I18N dictionaries match exact RU/EN contract tables');
+
+    const allBatch2Copy = [chRu, chEn, flRu, flEn, skRu, skEn]
+      .flatMap(d => Object.values(d))
+      .filter(v => typeof v === 'string')
+      .join(' ');
+    check(!/\b(?:client\.db|zero-alloc|fx_quantities|fx_modifiers|permyriad|charge_duration_ms|flask_max_charges|vaal_soul_cost_required|BaseTotalNumberOfSigilsAllowed)\b/i.test(allBatch2Copy),
+      'V14-09/10/11 user-facing copy excludes internal jargon and raw formula/stat IDs');
+
+    // Ctrl+K search checks in RU & EN
+    for (const [q, expectedTab, expectedSel, expectedSub] of [
+      ['заряды', 'difficulty', '#v1409Title', 'v1409Btn'],
+      ['charges', 'difficulty', '#v1409Title', 'v1409Btn'],
+      ['фласки', 'difficulty', '#v1410Title', 'v1410Btn'],
+      ['flasks and tinctures', 'difficulty', '#v1410Title', 'v1410Btn'],
+      ['ваал', 'gems', '#v1411Title', 'v1411Btn'],
+      ['skills and summons', 'gems', '#v1411Title', 'v1411Btn'],
+    ]) {
+      searchContext.lang = /[а-яё]/i.test(q) ? 'ru' : 'en';
+      const hits = jump.results(jump.build(), q);
+      check(hits.some(h => h.item.selector === expectedSel && h.item.tab === expectedTab && h.item.sub === expectedSub),
+        `V14-09/10/11 Ctrl+K "${q}" reaches ${expectedSel} via ${expectedTab}//${expectedSub}`);
+    }
+
+    // Shared VM harness for V14-09, V14-10, V14-11
+    const c2Dom = createMiniDom();
+    const diffSec2 = c2Dom.sectionByTab.get('difficulty');
+    const gemsSec2 = c2Dom.sectionByTab.get('gems');
+    for (const [sec, id] of [[diffSec2, 'v1409'], [diffSec2, 'v1410'], [gemsSec2, 'v1411']]) {
+      const b = c2Dom.document.createElement('button');
+      b.id = id + 'Btn';
+      b.hidden = true;
+      const card = c2Dom.document.createElement('div');
+      card.id = id;
+      card.className = 'v14-card';
+      card.hidden = true;
+      const h2 = c2Dom.document.createElement('h2');
+      h2.id = id + 'Title';
+      h2.setAttribute('tabindex', '-1');
+      card.append(h2);
+      sec.append(b, card);
+    }
+
+    let c2ViewResets = 0;
+    const c2Saves = [];
+    const c2Baselines = new Map();
+    const c2Store = {
+      charges: { enabled: false, values: {}, scales: {} },
+      flasks: { enabled: false, values: {} },
+      skills: { enabled: false, values: {}, bonus: {} },
+    };
+    const c2Meta = {
+      charges: { conflictHalted: false },
+      flasks: { supportedPairs: [{ cost: 60, max: 80 }, { cost: 15, max: 45 }, { cost: 10, max: 30 }], coverageComplete: true },
+      skills: {},
+    };
+    let c2Ver = 1;
+    const c2Ctx = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone, URLSearchParams, AbortController,
+      document: c2Dom.document,
+      $: id => c2Dom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      studioSignal: { aborted: false },
+      bsView: (_k, r) => { if (r) c2ViewResets++; return new AbortController().signal; },
+      bsToast: () => {},
+      toast: () => {},
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      studioNav: {
+        register: () => {},
+        baseline: (k, readFn) => { c2Baselines.set(k, readFn()); },
+        patchBaseline: (k, patch) => { c2Baselines.set(k, { ...(c2Baselines.get(k) || {}), ...patch }); },
+        refresh: () => {},
+        syncUnsavedBar: () => {},
+      },
+      BS14: {
+        _sheets: new Map(),
+        register(spec) { this._sheets.set(spec.id, spec); },
+        getSection: async (slug) => ({
+          ok: true, status: 200,
+          data: { ok: true, version: c2Ver, config: structuredClone(c2Store[slug] || { enabled: false, values: {} }), meta: structuredClone(c2Meta[slug] || {}) },
+        }),
+        saveSection: async (slug, cfg, opts) => {
+          c2Ver++;
+          c2Saves.push({ slug, cfg: structuredClone(cfg), skipRevision: !!opts?.skipRevision });
+          c2Store[slug] = structuredClone(cfg);
+          return { ok: true, status: 200, data: { ok: true, version: c2Ver, config: structuredClone(cfg), meta: structuredClone(c2Meta[slug] || {}) } };
+        },
+      },
+    });
+    c2Ctx.window = c2Ctx;
+    vm.runInContext(chargesJs, c2Ctx, { filename: 'v14-charges.js' });
+    vm.runInContext(flasksJs, c2Ctx, { filename: 'v14-flasks.js' });
+    vm.runInContext(skillsJs, c2Ctx, { filename: 'v14-skills.js' });
+
+    const walkDom2 = n => (n.textContent || '') + ' ' + (n.children || []).map(walkDom2).join(' ');
+
+    // --- V14-09 Charges VM checks ---
+    const root09 = c2Dom.document.getElementById('v1409');
+    c2Ctx.v14Charges.enter(root09);
+    await new Promise(r => setTimeout(r, 0));
+    check(c2Dom.document.getElementById('v1409Title')?.textContent === 'Заряды'
+      && c2Dom.document.getElementById('v1409Main')?.textContent === 'Длительность'
+      && c2Dom.document.getElementById('v1409Second')?.textContent === 'Выносливость'
+      && c2Dom.document.getElementById('v1409More')?.textContent === 'Ярость и энергия'
+      && c2Dom.document.getElementById('v1409On') !== null
+      && c2Dom.document.getElementById('v1409StdCapTitle') !== null
+      && c2Dom.document.getElementById('v1409RageDet')?.open === false
+      && c2Dom.document.getElementById('v1409ScalesDet')?.open === false,
+      'V14-09 VM mounts exact RU DOM labels with separate Standard Cap, closed Rage and 8-group per-charge details');
+
+    c2Ctx.v14Charges.applyPreset('longer');
+    const extraIn = c2Dom.document.getElementById('v1409_pl_extra');
+    const limIn = c2Dom.document.getElementById('v1409_pl_limit');
+    const pdrIn = c2Dom.document.getElementById('v1409_f_r_physRed');
+    extraIn.value = '3'; extraIn.oninput();
+    limIn.value = '5'; limIn.oninput();
+    pdrIn.value = '150'; pdrIn.oninput();
+    c2Dom.document.getElementById('v1409PreviewBtn').click();
+    const st09 = c2Ctx.v14Charges.getState().draft;
+    check(st09.enabled === false
+      && st09['v:charge_duration_ms'] === '110'
+      && c2Dom.document.getElementById('v1409PrevDur')?.textContent.includes('11000 мс')
+      && c2Dom.document.getElementById('v1409PrevCap')?.textContent.includes('0 → 0 · 3 → 5')
+      && c2Dom.document.getElementById('v1409PrevRed')?.textContent.includes('−20% → -30%'),
+      'V14-09 Longer preset sets charge_duration_ms=110 without enabling; preview renders 11000 ms, PlusL 0->0/3->5, and C90 -20%->-30%');
+
+    c2Ctx.lang = 'en';
+    c2Ctx.v14Charges.localize(root09, 'en');
+    const en09 = walkDom2(root09);
+    check(!/[а-яё]/i.test(en09)
+      && c2Ctx.v14Charges.getState().draft['v:charge_duration_ms'] === '110'
+      && c2Dom.document.getElementById('v1409Title')?.textContent === 'Charges'
+      && c2ViewResets === 0,
+      'V14-09 RU->EN preserves unsaved draft, emits 0 Cyrillic, and never calls bsView(..., true)');
+
+    // --- V14-10 Flasks & tinctures VM checks ---
+    c2Ctx.lang = 'ru';
+    const root10 = c2Dom.document.getElementById('v1410');
+    c2Ctx.v14Flasks.enter(root10);
+    await new Promise(r => setTimeout(r, 0));
+    check(c2Dom.document.getElementById('v1410Title')?.textContent === 'Флаконы и настойки'
+      && c2Dom.document.getElementById('v1410Main')?.textContent === 'Расход'
+      && c2Dom.document.getElementById('v1410Second')?.textContent === 'Восстановление'
+      && c2Dom.document.getElementById('v1410More')?.textContent === 'Настойки'
+      && c2Dom.document.getElementById('v1410On') !== null
+      && c2Dom.document.getElementById('v1410TincturesDet')?.open === false,
+      'V14-10 VM mounts exact RU DOM labels with closed Tinctures details');
+
+    // Search 'настойки' auto-opens #v1410TincturesDet
+    const flQuery = c2Dom.document.getElementById('v1410Query');
+    flQuery.value = 'настойки'; flQuery.oninput();
+    check(c2Dom.document.getElementById('v1410TincturesDet')?.open === true,
+      'V14-10 searching "настойки" automatically opens Tinctures details group');
+
+    // Invalid pair (charges_per_use=140 on 60/80 -> 84 > 80) shows #v1410PairWarn and blocks save
+    const costIn = c2Dom.document.getElementById('v1410_f_r_chargesPerUse');
+    const costRng = c2Dom.document.getElementById('v1410_f_r_chargesPerUse_rng');
+    costIn.value = '140'; costIn.oninput();
+    const blockedSave10 = await c2Ctx.v14Flasks.save({ silentToast: true });
+    check(blockedSave10 === false
+      && c2Dom.document.getElementById('v1410PairWarn')?.hidden === false
+      && c2Saves.length === 0,
+      'V14-10 pair overflow (60*140%=84 > 80) displays pair warning and blocks save');
+
+    // Reset button ↺ returns number AND range slider synchronously
+    const costResetBtn = costIn.parentElement.querySelectorAll('button')[0];
+    costResetBtn.click();
+    check(costIn.value === '' && costRng.value === '100'
+      && c2Dom.document.getElementById('v1410PairWarn')?.hidden === true,
+      'V14-10 reset button ↺ resets both number input and range slider synchronously and clears pair warning');
+
+    // Preset Reserve sets ONLY flask_max_charges=110 without enabling
+    c2Ctx.v14Flasks.applyPreset('reserve');
+    c2Dom.document.getElementById('v1410PreviewBtn').click();
+    const st10 = c2Ctx.v14Flasks.getState().draft;
+    check(st10.enabled === false
+      && st10['v:flask_max_charges'] === '110'
+      && st10['v:flask_charges_per_use'] === ''
+      && c2Dom.document.getElementById('v1410PrevPair')?.textContent.includes('60 / 88')
+      && c2Dom.document.getElementById('v1410PrevSmall')?.textContent.includes('0 → 0 · 1 → 1'),
+      'V14-10 Reserve preset sets flask_max_charges=110 without enabling and preview validates 60/88 and 0->0/1->1');
+
+    c2Ctx.lang = 'en';
+    c2Ctx.v14Flasks.localize(root10, 'en');
+    const en10 = walkDom2(root10);
+    check(!/[а-яё]/i.test(en10)
+      && c2Ctx.v14Flasks.getState().draft['v:flask_max_charges'] === '110'
+      && c2Dom.document.getElementById('v1410Title')?.textContent === 'Flasks and tinctures'
+      && c2ViewResets === 0,
+      'V14-10 RU->EN preserves unsaved draft, emits 0 Cyrillic, and never calls bsView(..., true)');
+
+    // --- V14-11 Skills & summons VM checks ---
+    c2Ctx.lang = 'ru';
+    const root11 = c2Dom.document.getElementById('v1411');
+    c2Ctx.v14Skills.enter(root11);
+    await new Promise(r => setTimeout(r, 0));
+    const ru11 = walkDom2(root11);
+    check(c2Dom.document.getElementById('v1411Title')?.textContent === 'Навыки и призыв'
+      && c2Dom.document.getElementById('v1411Main')?.textContent === 'Души Ваал'
+      && c2Dom.document.getElementById('v1411Second')?.textContent === 'Резервирование'
+      && c2Dom.document.getElementById('v1411More')?.textContent === 'Пределы призыва'
+      && c2Dom.document.getElementById('v1411On') !== null
+      && c2Dom.document.getElementById('v1411_b_brands_meta')?.textContent.includes('На одном враге')
+      && ru11.includes('Не больше')
+      && ru11.includes('только исходящий урон'),
+      'V14-11 VM renders exact RU DOM labels, "На одном враге" on brands, "Не больше" on L ceilings, and outgoing-only aura notes');
+
+    // Preset Savings sets ONLY mana_cost_final_multiplied=90 without enabling
+    c2Ctx.v14Skills.applyPreset('savings');
+    const st11Pre = c2Ctx.v14Skills.getState().draft;
+    check(st11Pre.enabled === false
+      && st11Pre['v:mana_cost_final_multiplied'] === '90'
+      && st11Pre['v:vaal_soul_cost_required'] === '',
+      'V14-11 Savings preset sets strictly mana_cost_final_multiplied=90 without enabling');
+
+    // Sequential Vaal preview (50% cost + 50% capacity -> 10/20 then 10/10) + mana shortage warning + category switch preserves draft
+    const vcIn = c2Dom.document.getElementById('v1411_f_r_vaalCost');
+    const vcapIn = c2Dom.document.getElementById('v1411_f_r_vaalCap');
+    const mcIn = c2Dom.document.getElementById('v1411_f_r_manaCost');
+    const resvIn = c2Dom.document.getElementById('v1411_f_r_reserved');
+    vcIn.value = '50'; vcIn.oninput();
+    vcapIn.value = '50'; vcapIn.oninput();
+    mcIn.value = '200'; mcIn.oninput();
+    resvIn.value = '150'; resvIn.oninput();
+    c2Dom.document.getElementById('v1411PreviewBtn').click();
+    const catSel11 = c2Dom.document.getElementById('v1411CatSel');
+    catSel11.value = 'auras'; catSel11.onchange();
+    check(c2Dom.document.getElementById('v1411PrevVaal')?.textContent.includes('10 / 20')
+      && c2Dom.document.getElementById('v1411PrevVaal')?.textContent.includes('10 / 10')
+      && c2Dom.document.getElementById('v1411PrevMana')?.textContent.includes('Внимание')
+      && c2Ctx.v14Skills.getState().draft['v:vaal_soul_cost_required'] === '50'
+      && c2Ctx.v14Skills.getState().draft['v:mana_cost_final_multiplied'] === '200',
+      'V14-11 preview shows sequential Vaal 10/20 -> 10/10, mana shortage warning, and category switch keeps draft numbers intact');
+
+    c2Ctx.lang = 'en';
+    c2Ctx.v14Skills.localize(root11, 'en');
+    const en11 = walkDom2(root11);
+    check(!/[а-яё]/i.test(en11)
+      && c2Dom.document.getElementById('v1411Title')?.textContent === 'Skills and summons'
+      && c2Dom.document.getElementById('v1411_b_brands_meta')?.textContent.includes('Per enemy')
+      && en11.includes('At most')
+      && c2Ctx.v14Skills.getState().draft['v:vaal_soul_cost_required'] === '50'
+      && c2ViewResets === 0,
+      'V14-11 RU->EN preserves unsaved draft, renders Per enemy / At most with 0 Cyrillic, and never calls bsView(..., true)');
+
+    // Cross-sheet sibling draft preservation
+    check(c2Ctx.v14Charges.isDirty() === true && c2Ctx.v14Charges.getState().draft['v:charge_duration_ms'] === '110'
+      && c2Ctx.v14Flasks.isDirty() === true && c2Ctx.v14Flasks.getState().draft['v:flask_max_charges'] === '110'
+      && c2Ctx.v14Skills.isDirty() === true && c2Ctx.v14Skills.getState().draft['v:vaal_soul_cost_required'] === '50',
+      'V14-09/10/11 preserve all sibling unsaved drafts simultaneously without clearing neighbors');
+
+    // Real BS14 registration order & routes (#difficulty/charges pos 4, #difficulty/flasks pos 5, #gems/skills pos 0)
+    const r2Dom = createMiniDom();
+    const r2DiffSec = r2Dom.sectionByTab.get('difficulty');
+    const r2GemsSec = r2Dom.sectionByTab.get('gems');
+    for (const [sec, n] of [
+      [r2DiffSec, 'v1405'], [r2DiffSec, 'v1406'], [r2DiffSec, 'v1407'], [r2DiffSec, 'v1408'],
+      [r2DiffSec, 'v1409'], [r2DiffSec, 'v1410'], [r2GemsSec, 'v1411'],
+    ]) {
+      const b = r2Dom.document.createElement('button');
+      b.id = n + 'Btn';
+      b.hidden = true;
+      const card = r2Dom.document.createElement('div');
+      card.id = n;
+      card.className = 'v14-card';
+      card.hidden = true;
+      const h2 = r2Dom.document.createElement('h2');
+      h2.id = n + 'Title';
+      h2.setAttribute('tabindex', '-1');
+      card.append(h2);
+      sec.append(b, card);
+    }
+    const r2Ctx = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone, URLSearchParams, AbortController,
+      document: r2Dom.document,
+      $: id => r2Dom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      bsView: () => new AbortController().signal,
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      apiRequest: async () => ({ ok: true, status: 200, data: { ok: true, version: 1, config: { enabled: false, values: {}, scales: {}, bonus: {} }, meta: {}, rows: [], total: 0, totalCatalog: 587, page: 1 } }),
+    });
+    r2Ctx.window = r2Ctx;
+    vm.runInContext(v14Js, r2Ctx, { filename: 'v14.js' });
+    vm.runInContext(scripts.get('js/v14-formulas.js'), r2Ctx, { filename: 'v14-formulas.js' });
+    vm.runInContext(scripts.get('js/v14-guard.js'), r2Ctx, { filename: 'v14-guard.js' });
+    vm.runInContext(scripts.get('js/v14-ailments.js'), r2Ctx, { filename: 'v14-ailments.js' });
+    vm.runInContext(scripts.get('js/v14-recovery.js'), r2Ctx, { filename: 'v14-recovery.js' });
+    vm.runInContext(chargesJs, r2Ctx, { filename: 'v14-charges.js' });
+    vm.runInContext(flasksJs, r2Ctx, { filename: 'v14-flasks.js' });
+    vm.runInContext(skillsJs, r2Ctx, { filename: 'v14-skills.js' });
+    const diffKeys2 = r2Ctx.BS14.forTab('difficulty').map(s => s.key);
+    const gemsKeys2 = r2Ctx.BS14.forTab('gems').map(s => s.key);
+    check(r2Ctx.BS14.has('difficulty', 'charges')
+      && r2Ctx.BS14.has('difficulty', 'flasks')
+      && r2Ctx.BS14.has('gems', 'skills')
+      && diffKeys2.indexOf('charges') === 4
+      && diffKeys2.indexOf('flasks') === 5
+      && gemsKeys2.indexOf('skills') === 0,
+      'V14-09/10/11 register on real BS14 routes (#difficulty/charges pos 4, #difficulty/flasks pos 5, #gems/skills pos 0)');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -4616,7 +4995,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14-01/02/03/04/05/06/07/08/12/13/15/17/18/19/21/24/25/26/27 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14-01/02/03/04/05/06/07/08/09/10/11/12/13/15/17/18/19/21/24/25/26/27 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));
