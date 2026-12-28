@@ -4987,6 +4987,279 @@ async function runV14FrameworkVmTests() {
       && gemsKeys2.indexOf('skills') === 0,
       'V14-09/10/11 register on real BS14 routes (#difficulty/charges pos 4, #difficulty/flasks pos 5, #gems/skills pos 0)');
   }
+
+  // V14-20 (Sockets & affixes) + V14-22 (Party play): Wave 1 final batch 1C-3 static, Ctrl+K & VM suite
+  {
+    const socketsJs = scripts.get('js/v14-sockets.js') || '';
+    const partyJs = scripts.get('js/v14-party.js') || '';
+    const craftSection = html.split('data-page="crafting"')[1]?.split('</section>')[0] || '';
+    const diffSection3 = html.split('data-page="difficulty"')[1]?.split('</section>')[0] || '';
+    const portalHtml3 = read('portal.html');
+
+    check(socketsJs.length > 0 && partyJs.length > 0
+      && craftSection.includes('id="v1420Btn"') && craftSection.includes('id="v1420"')
+      && craftSection.includes('<h2 id="v1420Title" tabindex="-1"')
+      && diffSection3.includes('id="v1422Btn"') && diffSection3.includes('id="v1422"')
+      && diffSection3.includes('<h2 id="v1422Title" tabindex="-1"')
+      && !portalHtml3.includes('v14-sockets.js') && !portalHtml3.includes('v14-party.js'),
+      'V14-20/22 static hosts live in #panelCrafting and #panelDifficulty and scripts are excluded from portal.html');
+
+    for (const [name, src] of [['v14-sockets.js', socketsJs], ['v14-party.js', partyJs]]) {
+      check(!src.includes('innerHTML') && !src.includes('insertAdjacentHTML')
+        && !/#[0-9a-fA-F]{3,8}\b/.test(src)
+        && !/\bfetch\s*\(/.test(src)
+        && !/\bbsView\s*\([^)]*,\s*true\s*\)/.test(src),
+        `${name} uses pure DOM without innerHTML, hex colors, raw fetch(), or bsView(..., true)`);
+    }
+
+    // Ctrl+K search destinations
+    for (const [q, expectedTab, expectedSel, expectedSub] of [
+      ['сокеты', 'crafting', '#v1420Title', 'v1420Btn'],
+      ['sockets and affixes', 'crafting', '#v1420Title', 'v1420Btn'],
+      ['кооп', 'difficulty', '#v1422Title', 'v1422Btn'],
+      ['party play', 'difficulty', '#v1422Title', 'v1422Btn'],
+    ]) {
+      searchContext.lang = /[а-яё]/i.test(q) ? 'ru' : 'en';
+      const hits = jump.results(jump.build(), q);
+      check(hits.some(h => h.item.selector === expectedSel && h.item.tab === expectedTab && h.item.sub === expectedSub),
+        `V14-20/22 Ctrl+K "${q}" reaches ${expectedSel} via ${expectedTab}//${expectedSub}`);
+    }
+
+    // Shared VM harness for V14-20 and V14-22
+    const c3Dom = createMiniDom();
+    const craftSec3 = c3Dom.sectionByTab.get('crafting');
+    const diffSec3 = c3Dom.sectionByTab.get('difficulty');
+    for (const [sec, id] of [[craftSec3, 'v1420'], [diffSec3, 'v1422']]) {
+      const b = c3Dom.document.createElement('button');
+      b.id = id + 'Btn';
+      b.hidden = true;
+      const card = c3Dom.document.createElement('div');
+      card.id = id;
+      card.className = 'v14-card';
+      card.hidden = true;
+      const h2 = c3Dom.document.createElement('h2');
+      h2.id = id + 'Title';
+      h2.setAttribute('tabindex', '-1');
+      card.append(h2);
+      sec.append(b, card);
+    }
+
+    let c3ViewResets = 0;
+    const c3Saves = [];
+    const c3Baselines = new Map();
+    const c3Store = {
+      sockets: { enabled: false, values: {}, colorPercent: 100 },
+      party: { enabled: false, values: {} },
+    };
+    const c3Meta = {
+      sockets: {
+        global: true,
+        colorPercent: 100,
+        rows: [
+          { key: 'rare_max_prefixes', base: 3, effective: 3, min: 0, max: 6, writable: true },
+          { key: 'socket_max_belt', base: 0, effective: 0, min: 0, max: 0, writable: false },
+        ],
+      },
+      party: {
+        partyConstants: { normalLife: 50, magicLife: 60, rareLife: 80, uniqueLife: 100, qtyNormalPct: 23, qtyHardModePct: 53 },
+      },
+    };
+    let c3Ver = 1;
+    const c3Ctx = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone, URLSearchParams, AbortController,
+      document: c3Dom.document,
+      $: id => c3Dom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      studioSignal: { aborted: false },
+      bsView: (_k, r) => { if (r) c3ViewResets++; return new AbortController().signal; },
+      bsToast: () => {},
+      toast: () => {},
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      studioNav: {
+        register: () => {},
+        baseline: (k, readFn) => { c3Baselines.set(k, readFn()); },
+        patchBaseline: (k, patch) => { c3Baselines.set(k, { ...(c3Baselines.get(k) || {}), ...patch }); },
+        refresh: () => {},
+        syncUnsavedBar: () => {},
+      },
+      BS14: {
+        _sheets: new Map(),
+        register(spec) { this._sheets.set(spec.id, spec); },
+        getSection: async (slug) => ({
+          ok: true, status: 200,
+          data: { ok: true, version: c3Ver, config: structuredClone(c3Store[slug] || { enabled: false, values: {} }), meta: structuredClone(c3Meta[slug] || {}) },
+        }),
+        saveSection: async (slug, cfg, opts) => {
+          c3Ver++;
+          c3Saves.push({ slug, cfg: structuredClone(cfg), skipRevision: !!opts?.skipRevision });
+          c3Store[slug] = structuredClone(cfg);
+          return { ok: true, status: 200, data: { ok: true, version: c3Ver, config: structuredClone(cfg), meta: structuredClone(c3Meta[slug] || {}) } };
+        },
+      },
+    });
+    c3Ctx.window = c3Ctx;
+    vm.runInContext(socketsJs, c3Ctx, { filename: 'v14-sockets.js' });
+    vm.runInContext(partyJs, c3Ctx, { filename: 'v14-party.js' });
+
+    const walkDom3 = n => (n.textContent || '') + ' ' + (n.children || []).map(walkDom3).join(' ');
+
+    // --- V14-20 Sockets & affixes VM checks ---
+    const root20 = c3Dom.document.getElementById('v1420');
+    c3Ctx.v14Sockets.enter(root20);
+    await new Promise(r => setTimeout(r, 0));
+    check(c3Dom.document.getElementById('v1420Title')?.textContent === 'Гнёзда и свойства'
+      && c3Dom.document.getElementById('v1420Main')?.textContent === 'Цветные гнёзда'
+      && c3Dom.document.getElementById('v1420Second')?.textContent === 'Префиксы'
+      && c3Dom.document.getElementById('v1420More')?.textContent === 'Суффиксы'
+      && c3Dom.document.getElementById('v1420On') !== null
+      && c3Dom.document.getElementById('v1420_f_r_belt') === null
+      && c3Dom.document.getElementById('v1420WeaponsDet')?.open === false
+      && c3Dom.document.getElementById('v1420ArmourDet')?.open === false
+      && c3Dom.document.getElementById('v1420OtherDet')?.open === false,
+      'V14-20 VM mounts exact RU DOM labels, keeps belt non-editable, and starts class groups collapsed');
+
+    // Search by "меч" -> 3 sword rows; category filter "armour" -> 5 armour rows
+    const q20 = c3Dom.document.getElementById('v1420Query');
+    q20.value = 'меч'; q20.oninput();
+    const swordRowCount = c3Dom.document.getElementById('v1420Rows').children.length;
+    q20.value = ''; q20.oninput();
+    const cat20 = c3Dom.document.getElementById('v1420CatSel');
+    cat20.value = 'armour'; cat20.onchange();
+    const armourRowCount = c3Dom.document.getElementById('v1420Rows').children.length;
+    cat20.value = 'all'; cat20.onchange();
+    check(swordRowCount === 3 && armourRowCount === 5,
+      `V14-20 filters swords (3 rows, got ${swordRowCount}) and armour (5 rows, got ${armourRowCount})`);
+
+    // Preview coloured socket chance without dirtying draft, then edit colorPercent & rare_max_prefixes
+    c3Dom.document.getElementById('v1420PreviewBtn').click();
+    const ilvl20 = c3Dom.document.getElementById('v1420PrevIlvl');
+    ilvl20.value = '100'; ilvl20.oninput();
+    check(c3Ctx.v14Sockets.isDirty() === false
+      && c3Dom.document.getElementById('v1420PrevColor')?.textContent.includes('35% → 35%'),
+      'V14-20 preview updates coloured socket chance by item level without dirtying draft');
+
+    const colIn = c3Dom.document.getElementById('v1420_color');
+    const preIn = c3Dom.document.getElementById('v1420_f_r_rareMaxPre');
+    colIn.value = '120'; colIn.oninput();
+    preIn.value = '4'; preIn.oninput();
+    check(c3Ctx.v14Sockets.isDirty() === true
+      && c3Dom.document.getElementById('v1420PrevColor')?.textContent.includes('35% → 42%'),
+      'V14-20 draft edits update preview (35% -> 42%) and mark view dirty');
+
+    c3Ctx.lang = 'en';
+    c3Ctx.v14Sockets.localize(root20, 'en');
+    const en20 = walkDom3(root20);
+    check(!/[а-яё]/i.test(en20)
+      && c3Dom.document.getElementById('v1420Title')?.textContent === 'Sockets and affixes'
+      && c3Dom.document.getElementById('v1420Main')?.textContent === 'Coloured sockets'
+      && c3Dom.document.getElementById('v1420Second')?.textContent === 'Prefixes'
+      && c3Dom.document.getElementById('v1420More')?.textContent === 'Suffixes'
+      && c3Ctx.v14Sockets.getState().draft.colorPercent === '120'
+      && c3Ctx.v14Sockets.getState().draft['v:rare_max_prefixes'] === '4'
+      && c3ViewResets === 0,
+      'V14-20 RU->EN preserves unsaved draft, emits 0 Cyrillic, and never calls bsView(..., true)');
+
+    // --- V14-22 Party play VM checks ---
+    c3Ctx.lang = 'ru';
+    const root22 = c3Dom.document.getElementById('v1422');
+    c3Ctx.v14Party.enter(root22);
+    await new Promise(r => setTimeout(r, 0));
+    check(c3Dom.document.getElementById('v1422Title')?.textContent === 'Групповая игра'
+      && c3Dom.document.getElementById('v1422Main')?.textContent === 'Здоровье врагов'
+      && c3Dom.document.getElementById('v1422Second')?.textContent === 'Количество добычи'
+      && c3Dom.document.getElementById('v1422More')?.textContent === 'Доля опыта'
+      && c3Dom.document.getElementById('v1422On') !== null
+      && c3Dom.document.getElementById('v1422_f_r_xpShare') === null
+      && c3Dom.document.getElementById('v1422XpDet')?.open === false,
+      'V14-22 VM mounts exact RU DOM labels, keeps progression_party_xp_share read-only, and starts XP details collapsed');
+
+    // Preset Duo sets party_monster_life_+% = 90 without enabling; toggle preview size 1 vs 2
+    c3Ctx.v14Party.applyPreset('duo');
+    const qtyIn22 = c3Dom.document.getElementById('v1422_f_r_itemQty');
+    qtyIn22.value = '120'; qtyIn22.oninput();
+    c3Dom.document.getElementById('v1422PreviewBtn').click();
+    const sizeSel22 = c3Dom.document.getElementById('v1422PrevSize');
+    sizeSel22.value = '1'; sizeSel22.onchange();
+    const soloLifeTxt = c3Dom.document.getElementById('v1422PrevLife')?.textContent || '';
+    const soloQtyTxt = c3Dom.document.getElementById('v1422PrevQty')?.textContent || '';
+    sizeSel22.value = '2'; sizeSel22.onchange();
+    const duoLifeTxt = c3Dom.document.getElementById('v1422PrevLife')?.textContent || '';
+    const duoQtyTxt = c3Dom.document.getElementById('v1422PrevQty')?.textContent || '';
+    const refQtyTxt = c3Dom.document.getElementById('v1422PrevRef')?.textContent || '';
+    check(c3Ctx.v14Party.getState().draft.enabled === false
+      && c3Ctx.v14Party.getState().draft['v:party_monster_life_+%'] === '90'
+      && soloLifeTxt.includes('+0%') && soloQtyTxt.includes('×1.00')
+      && duoLifeTxt.includes('+45%') && duoQtyTxt.includes('×1.28')
+      && refQtyTxt.includes('×1.60'),
+      'V14-22 Duo preset sets life=90 without enabling; preview switches solo (+0%/×1.00) vs 2 players (+45%/×1.28) and shows 1.50->1.60 reference');
+
+    c3Ctx.lang = 'en';
+    c3Ctx.v14Party.localize(root22, 'en');
+    const en22 = walkDom3(root22);
+    check(!/[а-яё]/i.test(en22)
+      && c3Dom.document.getElementById('v1422Title')?.textContent === 'Party play'
+      && c3Dom.document.getElementById('v1422Main')?.textContent === 'Monster life'
+      && c3Dom.document.getElementById('v1422Second')?.textContent === 'Item quantity'
+      && c3Dom.document.getElementById('v1422More')?.textContent === 'Experience share'
+      && c3Ctx.v14Party.getState().draft['v:party_monster_life_+%'] === '90'
+      && c3ViewResets === 0,
+      'V14-22 RU->EN preserves unsaved draft, emits 0 Cyrillic, and never calls bsView(..., true)');
+
+    // Cross-sheet sibling draft preservation (V14-20 and V14-22 simultaneously dirty)
+    check(c3Ctx.v14Sockets.isDirty() === true && c3Ctx.v14Sockets.getState().draft.colorPercent === '120'
+      && c3Ctx.v14Party.isDirty() === true && c3Ctx.v14Party.getState().draft['v:party_monster_life_+%'] === '90',
+      'V14-20 and V14-22 preserve sibling unsaved drafts simultaneously without clearing neighbors');
+
+    // Real BS14 registration order & exact menu positions (#crafting/sockets pos 0, #difficulty/party pos 6)
+    const r3Dom = createMiniDom();
+    const r3DiffSec = r3Dom.sectionByTab.get('difficulty');
+    const r3CraftSec = r3Dom.sectionByTab.get('crafting');
+    for (const [sec, n] of [
+      [r3DiffSec, 'v1405'], [r3DiffSec, 'v1406'], [r3DiffSec, 'v1407'], [r3DiffSec, 'v1408'],
+      [r3DiffSec, 'v1409'], [r3DiffSec, 'v1410'], [r3DiffSec, 'v1422'], [r3CraftSec, 'v1420'],
+    ]) {
+      const b = r3Dom.document.createElement('button');
+      b.id = n + 'Btn';
+      b.hidden = true;
+      const card = r3Dom.document.createElement('div');
+      card.id = n;
+      card.className = 'v14-card';
+      card.hidden = true;
+      const h2 = r3Dom.document.createElement('h2');
+      h2.id = n + 'Title';
+      h2.setAttribute('tabindex', '-1');
+      card.append(h2);
+      sec.append(b, card);
+    }
+    const r3Ctx = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone, URLSearchParams, AbortController,
+      document: r3Dom.document,
+      $: id => r3Dom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      bsView: () => new AbortController().signal,
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      apiRequest: async () => ({ ok: true, status: 200, data: { ok: true, version: 1, config: { enabled: false, values: {}, colorPercent: 100 }, meta: {}, rows: [], total: 0, totalCatalog: 587, page: 1 } }),
+    });
+    r3Ctx.window = r3Ctx;
+    vm.runInContext(v14Js, r3Ctx, { filename: 'v14.js' });
+    vm.runInContext(scripts.get('js/v14-formulas.js'), r3Ctx, { filename: 'v14-formulas.js' });
+    vm.runInContext(scripts.get('js/v14-guard.js'), r3Ctx, { filename: 'v14-guard.js' });
+    vm.runInContext(scripts.get('js/v14-ailments.js'), r3Ctx, { filename: 'v14-ailments.js' });
+    vm.runInContext(scripts.get('js/v14-recovery.js'), r3Ctx, { filename: 'v14-recovery.js' });
+    vm.runInContext(scripts.get('js/v14-charges.js'), r3Ctx, { filename: 'v14-charges.js' });
+    vm.runInContext(scripts.get('js/v14-flasks.js'), r3Ctx, { filename: 'v14-flasks.js' });
+    vm.runInContext(partyJs, r3Ctx, { filename: 'v14-party.js' });
+    vm.runInContext(socketsJs, r3Ctx, { filename: 'v14-sockets.js' });
+    const diffKeys3 = r3Ctx.BS14.forTab('difficulty').map(s => s.key);
+    const craftKeys3 = r3Ctx.BS14.forTab('crafting').map(s => s.key);
+    check(r3Ctx.BS14.has('crafting', 'sockets')
+      && r3Ctx.BS14.has('difficulty', 'party')
+      && craftKeys3.indexOf('sockets') === 0
+      && diffKeys3.indexOf('party') === 6,
+      'V14-20/22 register on real BS14 routes (#crafting/sockets pos 0, #difficulty/party pos 6)');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -4995,7 +5268,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14-01/02/03/04/05/06/07/08/09/10/11/12/13/15/17/18/19/21/24/25/26/27 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14-01..13/15/17..22/24..27 Wave 1 complete VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

@@ -2696,10 +2696,93 @@ async function main() {
 
           // Filter editable=1 and navigate to allowed sheet (#gamba/faustus)
           await click('#v1405Editable');
+          await setVal('#v1405Query', 'faustus');
+          await js(`document.querySelector('#v1405Query').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
           await until(`document.querySelector('#v1405Rows [data-v1405-sheet="gamba/faustus"]') !== null`, 'V14-05 editable Faustus row');
           await click('#v1405Rows [data-v1405-sheet="gamba/faustus"]');
           await until(`document.querySelector('#tabBtnGamba.active') && document.querySelector('#gSubFaustus.active')`, 'V14-05 navigation to allowed sheet #gamba/faustus');
           await click('#gSubChance');
+
+          // 1y-1c) Iteration 1C Chrome smoke checks: V14-06..11, V14-20, V14-22 (both RU/EN, 1366/1920, normal/compact)
+          for (const [tabId, tabKey, btnId, cardId, titleId, hashExp] of [
+            ['#tabBtnDifficulty', 'difficulty', '#v1406Btn', '#v1406', '#v1406Title', '#difficulty/guard'],
+            ['#tabBtnDifficulty', 'difficulty', '#v1407Btn', '#v1407', '#v1407Title', '#difficulty/ailments'],
+            ['#tabBtnDifficulty', 'difficulty', '#v1408Btn', '#v1408', '#v1408Title', '#difficulty/recovery'],
+            ['#tabBtnDifficulty', 'difficulty', '#v1409Btn', '#v1409', '#v1409Title', '#difficulty/charges'],
+            ['#tabBtnDifficulty', 'difficulty', '#v1410Btn', '#v1410', '#v1410Title', '#difficulty/flasks'],
+            ['#tabBtnDifficulty', 'difficulty', '#v1422Btn', '#v1422', '#v1422Title', '#difficulty/party'],
+            ['#tabBtnGems', 'gems', '#v1411Btn', '#v1411', '#v1411Title', '#gems/skills'],
+            ['#tabBtnCrafting', 'crafting', '#v1420Btn', '#v1420', '#v1420Title', '#crafting/sockets'],
+          ]) {
+            await click(tabId);
+            await until(`document.querySelector('${tabId}.active') !== null`, `1C tab ${tabKey} active`);
+            await click(`section[data-page="${tabKey}"] [data-v14-menu="${tabKey}"] > summary`);
+            await until(`document.querySelector('section[data-page="${tabKey}"] [data-v14-menu="${tabKey}"]')?.open === true`, `1C menu ${tabKey} open`);
+            await click(btnId);
+            await until(`!document.querySelector('${cardId}').hidden && (document.querySelector('${titleId}')?.textContent || '').trim().length > 0`, `1C panel ${cardId} visible`);
+            const c1Meta = await js(`(() => {
+              const card = document.querySelector('${cardId}');
+              const hdr = document.querySelector('#studioHeader');
+              const tabs = [...hdr.querySelectorAll('.tab')];
+              const tops = tabs.map(t => Math.round(t.getBoundingClientRect().top));
+              return {
+                hash: location.hash,
+                title: (document.querySelector('${titleId}')?.textContent || '').trim(),
+                hdrH: Math.round(hdr.getBoundingClientRect().height),
+                topSpread: Math.max(...tops) - Math.min(...tops),
+                docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                cyr: (card?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
+              };
+            })()`);
+            assert(c1Meta.hash === hashExp && c1Meta.title.length > 0
+              && c1Meta.hdrH <= 102 && c1Meta.topSpread <= 2 && c1Meta.docOv <= 1
+              && (lang !== 'en' || c1Meta.cyr === 0),
+              `1C panel ${cardId} check failed (${lang} ${width}x${height}): ` + JSON.stringify(c1Meta));
+
+            if (cardId === '#v1422') {
+              // V14-22 Chrome check: wait for initial GET, switch party size 1 vs 2 in preview and verify bonus delta
+              await until(`window.v14Party?.getState?.().loaded === true`, 'V14-22 initial GET loaded');
+              await setVal('#v1422Preset', 'duo', 'change');
+              await click('#v1422PreviewBtn');
+              await until(`!document.querySelector('#v1422PreviewBox').hidden`, 'V14-22 preview open');
+              await setVal('#v1422PrevSize', '1', 'change');
+              const p1 = await js(`({ life: document.querySelector('#v1422PrevLife')?.textContent || '', qty: document.querySelector('#v1422PrevQty')?.textContent || '' })`);
+              await setVal('#v1422PrevSize', '2', 'change');
+              const p2 = await js(`({ life: document.querySelector('#v1422PrevLife')?.textContent || '', qty: document.querySelector('#v1422PrevQty')?.textContent || '' })`);
+              assert(p1.life.includes('+0%') && p1.qty.includes('×1.00') && p2.life.includes('+45%') && p2.life !== p1.life,
+                'V14-22 preview solo (1) vs duo (2) delta failed: ' + JSON.stringify({ p1, p2 }));
+              await click('#v1422PreviewBtn');
+              await js(`window.v14Party?.discard?.()`);
+              await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'V14-22 draft discarded cleanly');
+            }
+
+            if (cardId === '#v1420') {
+              // V14-20 Chrome check: wait for initial GET, filter swords (3) & armour (5), and verify equal input widths in affix row
+              await until(`window.v14Sockets?.getState?.().loaded === true`, 'V14-20 initial GET loaded');
+              await click('#v1420AllSummary');
+              await until(`document.querySelector('#v1420AllDet')?.open === true`, 'V14-20 all values details open');
+              await setVal('#v1420Query', lang === 'ru' ? 'меч' : 'sword', 'input');
+              await until(`document.querySelectorAll('#v1420Rows tr').length === 3`, 'V14-20 sword filter returns 3 rows');
+              await setVal('#v1420Query', '', 'input');
+              await setVal('#v1420CatSel', 'armour', 'change');
+              await until(`document.querySelectorAll('#v1420Rows tr').length === 5`, 'V14-20 armour category filter returns 5 rows');
+              await setVal('#v1420CatSel', 'all', 'change');
+              await click('#v1420AllSummary');
+              const wCheck = await js(`(() => {
+                const inputs = [...document.querySelectorAll('#v1420 .v14-row input[type="number"]')].filter(el => el.offsetWidth > 0).slice(0, 3);
+                const ws = inputs.map(el => Math.round(el.getBoundingClientRect().width));
+                return { count: ws.length, min: Math.min(...ws), max: Math.max(...ws), ws };
+              })()`);
+              assert(wCheck.count === 3 && (wCheck.max - wCheck.min) <= 2,
+                `V14-20 affix input widths must match in ${lang}: ` + JSON.stringify(wCheck));
+              await click('#v1420PreviewBtn');
+              await until(`!document.querySelector('#v1420PreviewBox').hidden && (document.querySelector('#v1420PrevColor')?.textContent || '').includes('%')`, 'V14-20 coloured socket preview renders');
+              await click('#v1420PreviewBtn');
+            }
+
+            await click(`section[data-page="${tabKey}"] [data-v14-back]`);
+            await until(`document.querySelector('${cardId}').hidden`, `1C panel ${cardId} closed via Back to settings`);
+          }
 
           // Return cleanly to Difficulty
           await click('#tabBtnDifficulty');
@@ -3305,6 +3388,14 @@ async function main() {
           await enterJump('формулы', "document.querySelector('#tabBtnDifficulty.active') && !document.querySelector('#v1405').hidden && document.querySelector('#v1405Title.bs-search-highlight') !== null");
           await click('#panelDifficulty [data-v14-back]');
           await until(`document.querySelector('#v1405').hidden && !document.querySelector('#panelDifficulty .bs-page-header').hasAttribute('data-v14-covered')`, 'V14-05 Back to settings restores Difficulty panel');
+          await openJump();
+          await enterJump('сокеты', "document.querySelector('#tabBtnCrafting.active') && !document.querySelector('#v1420').hidden && document.querySelector('#v1420Title.bs-search-highlight') !== null");
+          await click('#panelCrafting [data-v14-back]');
+          await until(`document.querySelector('#v1420').hidden`, 'V14-20 Back to settings restores Crafting panel');
+          await openJump();
+          await enterJump('кооп', "document.querySelector('#tabBtnDifficulty.active') && !document.querySelector('#v1422').hidden && document.querySelector('#v1422Title.bs-search-highlight') !== null");
+          await click('#panelDifficulty [data-v14-back]');
+          await until(`document.querySelector('#v1422').hidden`, 'V14-22 Back to settings restores Difficulty panel');
           await click('#tabBtnGems');
           await openJump();
           await click('#jumpList .jump-group button');

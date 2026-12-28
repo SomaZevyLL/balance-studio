@@ -2168,6 +2168,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 V14CombatFormulas1C2ForestChecks();
                 Console.WriteLine($"[OK] {_count - beforeWave} V14-11 Game-module forest checks passed.");
+                beforeWave = _count;
+                V14SocketsAndPartyForestChecks();
+                Console.WriteLine($"[OK] {_count - beforeWave} V14-22 Party Game-module forest checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -2236,6 +2239,7 @@ internal static class StudioChecks
             V14LimitsDeathRecapPobChecks(args[0]).GetAwaiter().GetResult();
             V14CombatFormulasChecks(args[0]).GetAwaiter().GetResult();
             V14CombatFormulas1C2Checks(args[0]).GetAwaiter().GetResult();
+            V14SocketsAndPartyChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -11507,6 +11511,22 @@ internal static class StudioChecks
         qolTempest.Register(qolV14, qolLeagues);
         using var qolLimits = new LimitsEngine(qolSettings, Console.WriteLine);
         qolLimits.Register(qolV14);
+        using var qolDefence = new DefenceEngine(qolFormulas, qolSettings, Console.WriteLine);
+        qolDefence.Register(qolV14);
+        using var qolAilments = new AilmentsEngine(qolFormulas, qolSettings, Console.WriteLine);
+        qolAilments.Register(qolV14);
+        using var qolRecovery = new RecoveryEngine(qolFormulas, Console.WriteLine);
+        qolRecovery.Register(qolV14);
+        using var qolCharges = new ChargesEngine(qolFormulas, Console.WriteLine);
+        qolCharges.Register(qolV14);
+        using var qolFlasks = new FlasksEngine(qolFormulas, Console.WriteLine);
+        qolFlasks.Register(qolV14);
+        using var qolSkills = new SkillCostsEngine(qolFormulas, Console.WriteLine);
+        qolSkills.Register(qolV14);
+        using var qolSockets = new SocketsEngine(qolFormulas, qolSettings, Console.WriteLine);
+        qolSockets.Register(qolV14);
+        using var qolParty = new PartyEngine(qolFormulas, Console.WriteLine);
+        qolParty.Register(qolV14);
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
         {
             "port" => qPort,
@@ -26360,6 +26380,595 @@ internal static class StudioChecks
             Check(v14.ApplySectionUpdate(desc, st.Version, SkillCostsConfig.DefaultJsonElement).Ok
                 && !skl.HasStatsSubscription && !GameEvents.Stats.Any,
                 "V14-11 --forest disable clears formulas and unsubscribes GameEvents.Stats");
+        }
+        finally
+        {
+            Program.ActingPlayer.Value = origActing;
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+        }
+    }
+
+    static async Task V14SocketsAndPartyChecks(string root)
+    {
+        string modDir = Path.Combine(root, "Mods/Binaries/balance-studio");
+        string webRoot = Path.Combine(modDir, "Web");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        var origSettings = new Dictionary<string, double>(SystemSettings.Default.Values, StringComparer.OrdinalIgnoreCase);
+
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+
+        static bool HasCyrillic(string s)
+        {
+            foreach (char ch in s)
+                if (ch is >= (char)0x0400 and <= (char)0x052F) return true;
+            return false;
+        }
+
+        try
+        {
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+
+            // Seed retail baseline socket & affix system_settings so SocketMax & RareMax* reflect live server defaults.
+            var seeded = new Dictionary<string, double>(origSettings, StringComparer.OrdinalIgnoreCase);
+            foreach (var r in SocketsConfig.Rows)
+                seeded[r.Key] = r.BaseValue;
+            SystemSettings.Default.Replace(seeded);
+
+            // 1. Exact inventory counts (21+4 system keys + 1 colour formula; 3 party formulas) and ZERO ownership overlap.
+            var existingFormulas = new HashSet<string>(StringComparer.Ordinal);
+            existingFormulas.Add(CurrencyExchangeEngine.GoldFeeQuantityId);
+            foreach (var r in SanctumConfig.Rows) existingFormulas.Add(r.Id);
+            foreach (var r in EncountersConfig.Rows) existingFormulas.Add(r.Id);
+            foreach (var r in DefenceConfig.Rows) existingFormulas.Add(r.Id);
+            foreach (var r in AilmentsConfig.Rows) existingFormulas.Add(r.Id);
+            foreach (var r in RecoveryConfig.Rows) existingFormulas.Add(r.Id);
+            foreach (var r in ChargesConfig.Rows) existingFormulas.Add(r.Id);
+            foreach (var r in FlasksConfig.Rows) existingFormulas.Add(r.Id);
+            foreach (var r in SkillCostsConfig.Rows) existingFormulas.Add(r.Id);
+
+            var sockFormulas = SocketsConfig.FormulaRows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var partyFormulas = PartyConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            int affixRows = SocketsConfig.Rows.Count(r => r.Group == "affixes");
+            int socketClassRows = SocketsConfig.Rows.Count(r => r.Group != "affixes");
+
+            Check(affixRows == 4 && socketClassRows == 21 && SocketsConfig.Rows.Count == 25
+                && sockFormulas.Count == 1 && sockFormulas.Contains("socket_non_white_chance")
+                && partyFormulas.Count == 3
+                && !sockFormulas.Overlaps(existingFormulas)
+                && !partyFormulas.Overlaps(existingFormulas)
+                && !sockFormulas.Overlaps(partyFormulas),
+                "V14-20 (21+4 system keys + 1 formula) and V14-22 (3 formulas) have exact counts and zero ownership overlap across all sheets");
+
+            var existingSystemKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                DefenceConfig.MonsterBaseCritKey,
+                AilmentsConfig.MonsterThresholdKey,
+                "valdo_map_mods_min", "valdo_map_mods_max", "valdo_void_map_chance_pct",
+            };
+            foreach (var r in WavesConfig.Rows) existingSystemKeys.Add(r.Key);
+            foreach (var r in LimitsConfig.Rows) existingSystemKeys.Add(r.Key);
+            var socketSysKeys = SocketsConfig.Rows.Select(r => r.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            Check(!socketSysKeys.Overlaps(existingSystemKeys)
+                && !socketSysKeys.Any(k => k.StartsWith("deepwater_", StringComparison.OrdinalIgnoreCase))
+                && !socketSysKeys.Contains("socket_non_white_chance"),
+                "V14-20 system_settings keys have zero overlap with waves/limits/guard/ailments/gamba_valdo/deepwater and never include socket_non_white_chance");
+
+            // 2. Neutral defaults, null/empty/corrupt tolerance, and strict 400/409/422 validation checks.
+            Check(!SocketsConfig.Default.Enabled && !SocketsConfig.Default.HasActiveEffect
+                && SocketsConfig.Default.ColorPercent == 100 && SocketsConfig.Default.Values.Count == 0
+                && !PartyConfig.Default.Enabled && !PartyConfig.Default.HasActiveEffect
+                && PartyConfig.Default.Values.Count == 0,
+                "V14-20/22 defaults are completely disabled and neutral");
+
+            Check(SocketsConfig.Validate(ParseEl("{}"), strict: false).Ok
+                && !SocketsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"colorPercent":100}"""), strict: true).IsActive
+                && !SocketsConfig.Validate(ParseEl("""{"enabled":false,"values":{"rare_max_prefixes":5},"colorPercent":120}"""), strict: true).IsActive
+                && PartyConfig.Validate(ParseEl("{}"), strict: false).Ok
+                && !PartyConfig.Validate(ParseEl("""{"enabled":true,"values":{}}"""), strict: true).IsActive
+                && !PartyConfig.Validate(ParseEl("""{"enabled":false,"values":{"party_monster_life_+%":90}}"""), strict: true).IsActive,
+                "V14-20/22 neutral/off configs normalize cleanly and report IsActive=false");
+
+            // V14-20 strict rejections: belt=1, bow=7, wand=4, socket_non_white_chance in values, gold fee, colorPercent out of bounds, raw string, unknown root key
+            var vBelt1 = SocketsConfig.Validate(ParseEl("""{"enabled":true,"values":{"socket_max_belt":1}}"""), strict: true);
+            var vBow7 = SocketsConfig.Validate(ParseEl("""{"enabled":true,"values":{"socket_max_bow":7}}"""), strict: true);
+            var vWand4 = SocketsConfig.Validate(ParseEl("""{"enabled":true,"values":{"socket_max_wand":4}}"""), strict: true);
+            var vColorInSys = SocketsConfig.Validate(ParseEl("""{"enabled":true,"values":{"socket_non_white_chance":120}}"""), strict: true);
+            var vSockFee = SocketsConfig.Validate(ParseEl("""{"enabled":true,"values":{"currency_exchange_gold_fee":120}}"""), strict: true);
+            var vColorLow = SocketsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"colorPercent":49}"""), strict: true);
+            var vColorHigh = SocketsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"colorPercent":151}"""), strict: true);
+            var vColorStr = SocketsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"colorPercent":"code * 2"}"""), strict: true);
+            var vSockUnknownRoot = SocketsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"extra":1}"""), strict: true);
+            Check(!vBelt1.Ok && vBelt1.ErrorStatus == 422
+                && !vBow7.Ok && vBow7.ErrorStatus == 422
+                && !vWand4.Ok && vWand4.ErrorStatus == 422
+                && !vColorInSys.Ok && vColorInSys.ErrorStatus == 422
+                && !vSockFee.Ok && vSockFee.ErrorStatus == 409
+                && !vColorLow.Ok && vColorLow.ErrorStatus == 422
+                && !vColorHigh.Ok && vColorHigh.ErrorStatus == 422
+                && !vColorStr.Ok && vColorStr.ErrorStatus == 400
+                && !vSockUnknownRoot.Ok && vSockUnknownRoot.ErrorStatus == 400,
+                "V14-20 rejects belt=1, bow=7, wand=4, socket_non_white_chance in values, reserved fee (409), out-of-range colorPercent, strings, and unknown keys");
+
+            // V14-22 strict rejections: R row progression_party_xp_share, out of 50..150, raw expr, reserved fee, unknown key
+            var vXpRo = PartyConfig.Validate(ParseEl("""{"enabled":true,"values":{"progression_party_xp_share":110}}"""), strict: true);
+            var vLifeLow = PartyConfig.Validate(ParseEl("""{"enabled":true,"values":{"party_monster_life_+%":49}}"""), strict: true);
+            var vQtyHigh = PartyConfig.Validate(ParseEl("""{"enabled":true,"values":{"party_item_quantity_factor":151}}"""), strict: true);
+            var vPartyStr = PartyConfig.Validate(ParseEl("""{"enabled":true,"values":{"party_monster_life_+%":"code * 2"}}"""), strict: true);
+            var vPartyFee = PartyConfig.Validate(ParseEl("""{"enabled":true,"values":{"currency_exchange_gold_fee":110}}"""), strict: true);
+            var vPartyUnknown = PartyConfig.Validate(ParseEl("""{"enabled":true,"values":{},"extra":1}"""), strict: true);
+            Check(!vXpRo.Ok && vXpRo.ErrorStatus == 422
+                && !vLifeLow.Ok && vLifeLow.ErrorStatus == 422
+                && !vQtyHigh.Ok && vQtyHigh.ErrorStatus == 422
+                && !vPartyStr.Ok && vPartyStr.ErrorStatus == 422
+                && !vPartyFee.Ok && vPartyFee.ErrorStatus == 409
+                && !vPartyUnknown.Ok && vPartyUnknown.ErrorStatus == 400,
+                "V14-22 rejects read-only progression_party_xp_share (422), out-of-range values, raw strings, reserved fee (409), and unknown keys");
+
+            // 3. Isolated engine checks: live SocketColours/SystemSettings, colorPercent=100 clears ONLY formula,
+            //    atomic rollback on BOTH failure directions, Party B/I formulas, zero-alloc disabled path, double Dispose.
+            {
+                const string owner = "v14-20-22-iso";
+                var isoReg = new V14Registry();
+                var isoState = new BalanceStudioState(_ => { });
+                using var isoSettings = new SystemSettingsCoordinator(_ => { });
+                using var isoV14 = new V14Engine(isoState, owner, _ => { }, isoReg);
+                using var isoLab = new FormulaLabEngine(owner, _ => { });
+                using var isoSock = new SocketsEngine(isoLab, isoSettings, _ => { });
+                using var isoParty = new PartyEngine(isoLab, _ => { });
+                isoV14.Start();
+                isoLab.Register(isoV14);
+                isoSock.Register(isoV14);
+                isoParty.Register(isoV14);
+
+                Check(!isoSock.HasActiveOverrides && !isoParty.HasActiveOverrides && !Quantities.HasOverrides,
+                    "V14-20/22 engines start completely neutral with 0 active overrides");
+
+                // Zero-allocation disabled hot-path check (10,000 synchronous calls)
+                for (int i = 0; i < 64; i++) { _ = isoSock.HasActiveOverrides; _ = isoParty.HasActiveOverrides; _ = isoV14.IsSectionActive("sockets"); _ = isoV14.IsSectionActive("party"); }
+                long b0 = GC.GetAllocatedBytesForCurrentThread();
+                bool anyAct = false;
+                for (int i = 0; i < 10_000; i++)
+                    anyAct |= isoSock.HasActiveOverrides || isoParty.HasActiveOverrides || isoV14.IsSectionActive("sockets") || isoV14.IsSectionActive("party");
+                long allocDelta = GC.GetAllocatedBytesForCurrentThread() - b0;
+                Check(!anyAct && allocDelta == 0, $"V14-20/22 disabled hot path allocates 0 bytes across 10,000 calls (delta={allocDelta})");
+
+                // Apply V14-20: both formula (colorPercent=120) and system_settings (affix + class socket caps)
+                var sockDesc = isoReg.Find("sockets")!;
+                var sApply = isoV14.ApplySectionUpdate(sockDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "colorPercent": 120,
+                    "values": {
+                        "rare_max_prefixes": 4,
+                        "rare_jewel_max_suffixes": 3,
+                        "socket_max_body_armour": 5,
+                        "socket_max_one_hand_sword": 2
+                    }
+                }
+                """));
+                double baseChance = 0.05 + 0.0025 * 84 + 0.0025 * 20; // 0.31
+                double scaledChance = SocketColours.NonWhiteChance(84, 20, chromatic: true);
+                Check(sApply.Ok && isoSock.HasActiveOverrides
+                    && SystemSettings.Default.RareMaxPrefixes == 4
+                    && SystemSettings.Default.RareJewelMaxSuffixes == 3
+                    && SystemSettings.Default.SocketMax("Body Armour") == 5
+                    && SystemSettings.Default.SocketMax("One Hand Sword") == 2
+                    && SystemSettings.Default.SocketMax("Belt") == 0
+                    && !SystemSettings.Default.Values.ContainsKey("socket_non_white_chance")
+                    && Quantities.Active("socket_non_white_chance")
+                    && Math.Abs(scaledChance - baseChance * 1.2) < 1e-6,
+                    $"V14-20 applies 4 rare/class limits via SystemSettings and scales SocketColours.NonWhiteChance (0.31 -> {scaledChance:F4}) without writing formula key to system_settings");
+
+                // Setting colorPercent=100 clears ONLY the formula while keeping SystemSettings limits active!
+                var sColor100 = isoV14.ApplySectionUpdate(sockDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "colorPercent": 100,
+                    "values": {
+                        "rare_max_prefixes": 4,
+                        "socket_max_body_armour": 5
+                    }
+                }
+                """));
+                double restoredChance = SocketColours.NonWhiteChance(84, 20, chromatic: true);
+                Check(sColor100.Ok && isoSock.HasActiveOverrides
+                    && !Quantities.Active("socket_non_white_chance")
+                    && Math.Abs(restoredChance - baseChance) < 1e-6
+                    && SystemSettings.Default.RareMaxPrefixes == 4
+                    && SystemSettings.Default.SocketMax("Body Armour") == 5,
+                    $"V14-20 colorPercent=100 clears ONLY socket_non_white_chance formula (chance={restoredChance:F4}) while keeping system_settings limits active");
+
+                // Rollback check 1: failure in Stage 1 (formula commit) leaves Stage 2 (SystemSettings) untouched!
+                isoSock.BeforeFormulaCommitHook = () => throw new IOException("Simulated Stage 1 formula failure");
+                var failS1 = isoV14.ApplySectionUpdate(sockDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "colorPercent": 140,
+                    "values": { "rare_max_prefixes": 6, "socket_max_body_armour": 3 }
+                }
+                """));
+                isoSock.BeforeFormulaCommitHook = null;
+                Check(!failS1.Ok
+                    && !Quantities.Active("socket_non_white_chance")
+                    && SystemSettings.Default.RareMaxPrefixes == 4
+                    && SystemSettings.Default.SocketMax("Body Armour") == 5,
+                    "V14-20 Stage 1 failure keeps Stage 2 SystemSettings and disk state intact");
+
+                // Rollback check 2: failure in Stage 2 (SystemSettings commit) rolls back Stage 1 (formula) cleanly!
+                isoSock.BeforeSystemCommitHook = () => throw new IOException("Simulated Stage 2 system settings failure");
+                var failS2 = isoV14.ApplySectionUpdate(sockDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "colorPercent": 140,
+                    "values": { "rare_max_prefixes": 6 }
+                }
+                """));
+                isoSock.BeforeSystemCommitHook = null;
+                Check(!failS2.Ok
+                    && !Quantities.Active("socket_non_white_chance")
+                    && SystemSettings.Default.RareMaxPrefixes == 4
+                    && SystemSettings.Default.SocketMax("Body Armour") == 5,
+                    "V14-20 Stage 2 failure atomically rolls back Stage 1 formula and restores previous state");
+
+                // Apply V14-22 Party formulas: Duo monster life 90% + item quantity 120%
+                var partyDesc = isoReg.Find("party")!;
+                var pApply = isoV14.ApplySectionUpdate(partyDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "values": {
+                        "party_monster_life_+%": 90,
+                        "party_item_quantity_factor": 120
+                    }
+                }
+                """));
+                double qty15 = Quantities.OfDouble("party_item_quantity_factor", 1.5, ["extra_players", "per_player"], [1, 0.5]);
+                double qtySolo = Quantities.OfDouble("party_item_quantity_factor", 1.0, ["extra_players", "per_player"], [0, 0.23]);
+                double qtyStd = Quantities.OfDouble("party_item_quantity_factor", 1.23, ["extra_players", "per_player"], [1, 0.23]);
+                double qtyHm = Quantities.OfDouble("party_item_quantity_factor", 1.53, ["extra_players", "per_player"], [1, 0.53]);
+                decimal lifeSolo = Quantities.Of("party_monster_life_+%", 0, ["players", "rarity", "per_player"], [1, 0, 50]);
+                decimal lifeDuo = Quantities.Of("party_monster_life_+%", 50, ["players", "rarity", "per_player"], [2, 0, 50]);
+                Check(pApply.Ok && isoParty.HasActiveOverrides
+                    && Math.Abs(qty15 - 1.6) < 1e-9
+                    && Math.Abs(qtySolo - 1.0) < 1e-9
+                    && Math.Abs(qtyStd - 1.276) < 1e-9
+                    && Math.Abs(qtyHm - 1.636) < 1e-9
+                    && lifeSolo == 0 && lifeDuo == 45,
+                    $"V14-22 party formulas: 1.5@120%={qty15:F3} (expect 1.6), solo={qtySolo:F2}, std={qtyStd:F3}, hardMode={qtyHm:F3}, life solo={lifeSolo}/duo={lifeDuo}");
+
+                // Double Dispose idempotency cleans up both SystemSettings layer and FormulaLab sheets
+                isoSock.Dispose();
+                isoSock.Dispose();
+                isoParty.Dispose();
+                isoParty.Dispose();
+                Check(isoSock.IsDisposed && isoParty.IsDisposed
+                    && !isoSock.HasActiveOverrides && !isoParty.HasActiveOverrides
+                    && SystemSettings.Default.RareMaxPrefixes == 3
+                    && SystemSettings.Default.SocketMax("Body Armour") == 6
+                    && !Quantities.HasOverrides,
+                    "V14-20/22 double Dispose() is idempotent and restores SystemSettings + Quantities cleanly");
+            }
+
+            // 4. Presets scope projection, ModCompatibilityRegistry, PatchNotes (RU/EN), FormulaLab catalog & HTTP (HttpListener + TcpListener).
+            {
+                if (File.Exists(v14Path)) File.Delete(v14Path);
+                var sharedState = new BalanceStudioState(_ => { });
+                using var sharedSettings = new SystemSettingsCoordinator(_ => { });
+                using var sharedV14 = new V14Engine(sharedState, "v14-20-22-shared", _ => { });
+                using var sharedLab = new FormulaLabEngine(sharedV14.OwnerId, _ => { });
+                using var sharedSock = new SocketsEngine(sharedLab, sharedSettings, _ => { });
+                using var sharedParty = new PartyEngine(sharedLab, _ => { });
+                sharedV14.Start();
+                sharedLab.Register(sharedV14);
+                sharedSock.Register(sharedV14);
+                sharedParty.Register(sharedV14);
+
+                // Neutral baseline checks (isolated BalanceSnapshot with only V14 attached)
+                var cleanSnap = new BalanceSnapshot(
+                    new Dictionary<string, GemOverride>(), new(), new Dictionary<string, UniqueOverride>(),
+                    new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new());
+                var neutralSnap = cleanSnap with { V14 = sharedState.Current.V14 };
+                var subNeutral = StudioSubsystemState.FromSnapshot(neutralSnap);
+                var pnNeutral = new PatchNotes(true, "Standard", 0, webRoot);
+                pnNeutral.Build(neutralSnap, new AccessConfig());
+                Check(!subNeutral.IsActive("v14Sockets") && !subNeutral.IsActive("v14Party")
+                    && RevisionHistoryService.CountActiveEdits(neutralSnap) == 0
+                    && pnNeutral.Sections.Count == 0
+                    && sharedV14.GetPublicRules(true).IsEmpty,
+                    "V14-20/22 neutral state produces 0 active edits, 0 PatchNotes, 0 public rules, and inactive compatibility flags");
+
+                // Enable both sections
+                var sockDesc = V14Registry.Shared.Find("sockets")!;
+                var partyDesc = V14Registry.Shared.Find("party")!;
+                Check(sharedV14.ApplySectionUpdate(sockDesc, sharedState.Version, ParseEl("""{"enabled":true,"colorPercent":120,"values":{"rare_max_prefixes":4,"socket_max_body_armour":5}}""")).Ok
+                    && sharedV14.ApplySectionUpdate(partyDesc, sharedState.Version, ParseEl("""{"enabled":true,"values":{"party_monster_life_+%":90,"party_item_quantity_factor":120}}""")).Ok,
+                    "V14-20/22 activate cleanly on shared registry");
+
+                // Compatibility + CountActiveEdits
+                var activeSnap = cleanSnap with { V14 = sharedState.Current.V14 };
+                var subActive = StudioSubsystemState.FromSnapshot(activeSnap);
+                Check(subActive.IsActive("v14Sockets") && subActive.IsActive("v14Party")
+                    && RevisionHistoryService.CountActiveEdits(activeSnap) == 2,
+                    "V14-20/22 update ModCompatibilityRegistry flags and RevisionHistoryService.CountActiveEdits (2)");
+
+                // PresetManager scope projection (crafting -> sockets only; difficulty -> party only; all -> both)
+                var projCrafting = V14Registry.Shared.ProjectForPresetScope("crafting", sharedState.Current.EffectiveV14);
+                var projDiff = V14Registry.Shared.ProjectForPresetScope("difficulty", sharedState.Current.EffectiveV14);
+                var projAll = V14Registry.Shared.ProjectForPresetScope("all", sharedState.Current.EffectiveV14);
+                var projLoot = V14Registry.Shared.ProjectForPresetScope("loot", sharedState.Current.EffectiveV14);
+                Check(projCrafting is not null && projCrafting.Sections.ContainsKey("sockets") && !projCrafting.Sections.ContainsKey("party")
+                    && projDiff is not null && projDiff.Sections.ContainsKey("party") && !projDiff.Sections.ContainsKey("sockets")
+                    && projAll is not null && projAll.Sections.ContainsKey("sockets") && projAll.Sections.ContainsKey("party")
+                    && (projLoot is null || (!projLoot.Sections.ContainsKey("sockets") && !projLoot.Sections.ContainsKey("party"))),
+                    "V14-20/22 PresetManager scope projections preserve exact crafting/difficulty/all boundaries");
+
+                // PatchNotes RU & EN (valid routes, 0 Cyrillic in EN, 0 raw IDs)
+                var pnRu = new PatchNotes(true, "Standard", 1, webRoot);
+                var pnEn = new PatchNotes(false, "Standard", 1, webRoot);
+                pnRu.Build(activeSnap, new AccessConfig());
+                pnEn.Build(activeSnap, new AccessConfig());
+                var adminEn = pnEn.BuildAdminChanges(activeSnap, new AccessConfig());
+                string adminEnJson = JsonSerializer.Serialize(adminEn);
+                Check(!HasCyrillic(pnEn.Text) && !HasCyrillic(adminEnJson)
+                    && pnRu.Text.Contains("Гнёзда и свойства", StringComparison.Ordinal)
+                    && pnRu.Text.Contains("Групповая игра", StringComparison.Ordinal)
+                    && pnEn.Text.Contains("Sockets and affixes", StringComparison.Ordinal)
+                    && pnEn.Text.Contains("Party play", StringComparison.Ordinal)
+                    && !pnEn.Text.Contains("socket_max_body_armour", StringComparison.Ordinal)
+                    && !pnEn.Text.Contains("party_monster_life_+%", StringComparison.Ordinal)
+                    && adminEnJson.Contains("\"TargetKey\":\"v1420\"", StringComparison.Ordinal)
+                    && adminEnJson.Contains("\"TargetKey\":\"v1422\"", StringComparison.Ordinal),
+                    "V14-20/22 PatchNotes emit localized RU/EN entries with valid v1420/v1422 routes, 0 Cyrillic in EN, and 0 raw IDs");
+
+                // Reset neutral before HTTP runs
+                Check(sharedV14.ApplySectionUpdate(sockDesc, sharedState.Version, SocketsConfig.DefaultJsonElement).Ok
+                    && sharedV14.ApplySectionUpdate(partyDesc, sharedState.Version, PartyConfig.DefaultJsonElement).Ok,
+                    "V14-20/22 reset back to neutral cleanly");
+
+                // HTTP checks in BOTH HttpListener and TcpListener fallback modes
+                if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+                {
+                    var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                    foreach (bool useTcp in new[] { false, true })
+                    {
+                        string modeTag = useTcp ? "TcpListener" : "HttpListener";
+                        static int FreePort()
+                        {
+                            using var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                            l.Start();
+                            return ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+                        }
+                        int adminPort = FreePort(), guestPort = FreePort();
+                        while (guestPort == adminPort) guestPort = FreePort();
+
+                        var access = new AccessControl(_ => { });
+                        var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                        object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                        {
+                            "port" => adminPort,
+                            "modFolder" => modDir,
+                            "state" => sharedState,
+                            "access" => access,
+                            "uniqueCatalog" => uniqueCat,
+                            "v14Engine" => sharedV14,
+                            "log" => (Action<string>)(_ => { }),
+                            _ => null,
+                        };
+                        using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                        srv.ForceTcpFallback = useTcp;
+                        srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                        Check(srv.IsListening && srv.PortalRunning
+                            && (!useTcp || (srv.UsingTcpFallback && srv.PortalUsingTcpFallback)),
+                            $"V14-20/22 HTTP server listening on admin+guest ({modeTag})");
+
+                        using var http = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false })
+                            { Timeout = TimeSpan.FromSeconds(15) };
+                        string adminBase = $"http://127.0.0.1:{adminPort}";
+                        string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                        // Admin GET /api/v14/sockets, /api/v14/party, JS assets, and neutral guest rules=[]
+                        using (var rS = await http.GetAsync(adminBase + "/api/v14/sockets"))
+                        using (var rP = await http.GetAsync(adminBase + "/api/v14/party"))
+                        using (var jsS = await http.GetAsync(adminBase + "/js/v14-sockets.js"))
+                        using (var jsP = await http.GetAsync(adminBase + "/js/v14-party.js"))
+                        using (var gEmpty = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                        {
+                            var jS = ParseEl(await rS.Content.ReadAsStringAsync());
+                            var jP = ParseEl(await rP.Content.ReadAsStringAsync());
+                            var jE = ParseEl(await gEmpty.Content.ReadAsStringAsync());
+                            var beltRow = jS.GetProperty("meta").GetProperty("rows").EnumerateArray()
+                                .First(x => x.GetProperty("key").GetString() == "socket_max_belt");
+                            Check((int)rS.StatusCode == 200 && jS.GetProperty("ok").GetBoolean()
+                                && jS.GetProperty("meta").GetProperty("global").GetBoolean()
+                                && jS.GetProperty("meta").GetProperty("colorPercent").GetInt32() == 100
+                                && jS.GetProperty("meta").GetProperty("rows").GetArrayLength() == 25
+                                && !beltRow.GetProperty("writable").GetBoolean()
+                                && (int)rP.StatusCode == 200 && jP.GetProperty("ok").GetBoolean()
+                                && jP.GetProperty("meta").GetProperty("rows").GetArrayLength() == 3
+                                && jP.GetProperty("meta").GetProperty("presets").GetArrayLength() == 2
+                                && (int)jsS.StatusCode == 200 && (int)jsP.StatusCode == 200
+                                && (int)gEmpty.StatusCode == 200 && jE.GetProperty("rows").GetArrayLength() == 0,
+                                $"V14-20/22 admin GET (25 rows + belt locked, 3 party rows + Duo preset), JS assets, and neutral guest rules=[] pass ({modeTag})");
+                        }
+
+                        // FormulaLab catalog routes (crafting/sockets, difficulty/party, and R row progression_party_xp_share)
+                        using (var fSock = await http.GetAsync(adminBase + "/api/v14/formulas?q=socket_non_white_chance&editable=1"))
+                        using (var fParty = await http.GetAsync(adminBase + "/api/v14/formulas?q=party_item_quantity_factor&editable=1"))
+                        using (var fXp = await http.GetAsync(adminBase + "/api/v14/formulas?q=progression_party_xp_share"))
+                        {
+                            var jfS = ParseEl(await fSock.Content.ReadAsStringAsync());
+                            var jfP = ParseEl(await fParty.Content.ReadAsStringAsync());
+                            var jfX = ParseEl(await fXp.Content.ReadAsStringAsync());
+                            Check((int)fSock.StatusCode == 200 && jfS.GetProperty("rows")[0].GetProperty("sheetRoute").GetString() == "crafting/sockets"
+                                && (int)fParty.StatusCode == 200 && jfP.GetProperty("rows")[0].GetProperty("sheetRoute").GetString() == "difficulty/party"
+                                && (int)fXp.StatusCode == 200 && !jfX.GetProperty("rows")[0].GetProperty("editable").GetBoolean(),
+                                $"V14-05 HTTP catalog returns crafting/sockets, difficulty/party, and read-only progression_party_xp_share ({modeTag})");
+                        }
+
+                        // X-BS-Skip-Revision: 1 on sockets, final commit on party -> strictly 1 revision
+                        srv.Revisions.RecordBaselineIfEmpty(srv.Revisions.CaptureFilesInMemory(), 0);
+                        var prevRevs = srv.Revisions.ListSummaries().Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+                        using (var reqS = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/sockets"))
+                        {
+                            reqS.Headers.Add("X-BS-Skip-Revision", "1");
+                            reqS.Content = new StringContent(
+                                $"{{\"version\":{sharedState.Version},\"config\":{{\"enabled\":true,\"colorPercent\":120,\"values\":{{\"rare_max_prefixes\":4}}}}}}",
+                                System.Text.Encoding.UTF8, "application/json");
+                            using var respS = await http.SendAsync(reqS);
+                            Check((int)respS.StatusCode == 200 && srv.Revisions.ListSummaries().Count(r => !prevRevs.Contains(r.Id)) == 0,
+                                $"V14-20 POST with X-BS-Skip-Revision: 1 skips revision ({modeTag})");
+                        }
+                        using (var reqP = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/party"))
+                        {
+                            reqP.Content = new StringContent(
+                                $"{{\"version\":{sharedState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"party_monster_life_+%\":90,\"party_item_quantity_factor\":120}}}}}}",
+                                System.Text.Encoding.UTF8, "application/json");
+                            using var respP = await http.SendAsync(reqP);
+                            var newRevs = srv.Revisions.ListSummaries().Where(r => !prevRevs.Contains(r.Id)).ToList();
+                            Check((int)respP.StatusCode == 200 && newRevs.Count == 1
+                                && newRevs[0].Section == "difficulty" && newRevs[0].Reason == "v14_party",
+                                $"V14-22 final POST commits strictly 1 revision ({modeTag})");
+                        }
+
+                        // HTTP 409 / 422 / 400 / 405 enforcement
+                        using (var r409 = await http.PostAsync(adminBase + "/api/v14/sockets",
+                            new StringContent("""{"version":0,"config":{"enabled":true,"values":{"rare_max_prefixes":4},"colorPercent":100}}""", System.Text.Encoding.UTF8, "application/json")))
+                        using (var r422Belt = await http.PostAsync(adminBase + "/api/v14/sockets",
+                            new StringContent($"{{\"version\":{sharedState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"socket_max_belt\":1}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                        using (var r422Bow = await http.PostAsync(adminBase + "/api/v14/sockets",
+                            new StringContent($"{{\"version\":{sharedState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"socket_max_bow\":7}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                        using (var r422Xp = await http.PostAsync(adminBase + "/api/v14/party",
+                            new StringContent($"{{\"version\":{sharedState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"progression_party_xp_share\":120}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                        using (var r400 = await http.PostAsync(adminBase + "/api/v14/party",
+                            new StringContent($"{{\"version\":{sharedState.Version},\"config\":{{\"enabled\":true,\"extra\":1,\"values\":{{}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                        using (var r405 = await http.SendAsync(new HttpRequestMessage(HttpMethod.Delete, adminBase + "/api/v14/sockets")))
+                        {
+                            Check((int)r409.StatusCode == 409
+                                && (int)r422Belt.StatusCode == 422 && (int)r422Bow.StatusCode == 422
+                                && (int)r422Xp.StatusCode == 422
+                                && (int)r400.StatusCode == 400 && (int)r405.StatusCode == 405,
+                                $"V14-20/22 HTTP enforces exact 409/422/400/405 contracts ({modeTag})");
+                        }
+
+                        // Guest :7076 -> public rules (2 clean rows, 0 Cyrillic EN, 0 raw IDs) & strict 403 on admin endpoints + JS
+                        using (var gEn = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                        using (var gRu = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=ru"))
+                        using (var gSGet = await http.GetAsync(guestBase + "/api/v14/sockets"))
+                        using (var gSPost = await http.PostAsync(guestBase + "/api/v14/sockets", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                        using (var gPGet = await http.GetAsync(guestBase + "/api/v14/party"))
+                        using (var gPPost = await http.PostAsync(guestBase + "/api/v14/party", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                        using (var gSJs = await http.GetAsync(guestBase + "/js/v14-sockets.js"))
+                        using (var gPJs = await http.GetAsync(guestBase + "/js/v14-party.js"))
+                        {
+                            var jEn = ParseEl(await gEn.Content.ReadAsStringAsync());
+                            var jRu = ParseEl(await gRu.Content.ReadAsStringAsync());
+                            var enRows = jEn.GetProperty("rows").EnumerateArray().ToList();
+                            var ruRows = jRu.GetProperty("rows").EnumerateArray().ToList();
+                            string enTxt = string.Join(" | ", enRows.Select(r => (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                            string ruTxt = string.Join(" | ", ruRows.Select(r => (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                            Check((int)gEn.StatusCode == 200 && (int)gRu.StatusCode == 200
+                                && enRows.Count == 2 && ruRows.Count == 2
+                                && !HasCyrillic(enTxt)
+                                && ruTxt.Contains("Гнёзда и свойства", StringComparison.Ordinal)
+                                && ruTxt.Contains("Групповая игра", StringComparison.Ordinal)
+                                && !enTxt.Contains("rare_max_prefixes", StringComparison.Ordinal)
+                                && !enTxt.Contains("party_monster_life", StringComparison.Ordinal)
+                                && (int)gSGet.StatusCode == 403 && (int)gSPost.StatusCode == 403
+                                && (int)gPGet.StatusCode == 403 && (int)gPPost.StatusCode == 403
+                                && (int)gSJs.StatusCode == 403 && (int)gPJs.StatusCode == 403,
+                                $"V14-20/22 guest :7076 serves clean public rules (0 Cyrillic EN, 0 raw IDs) and strict 403 on all admin routes & JS ({modeTag})");
+                        }
+
+                        // Reset neutral between HttpListener and TcpListener runs
+                        sharedV14.ApplySectionUpdate(sockDesc, sharedState.Version, SocketsConfig.DefaultJsonElement);
+                        sharedV14.ApplySectionUpdate(partyDesc, sharedState.Version, PartyConfig.DefaultJsonElement);
+                    }
+                }
+            }
+        }
+        finally
+        {
+            SystemSettings.Default.Replace(origSettings);
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+        }
+    }
+
+    static void V14SocketsAndPartyForestChecks()
+    {
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        var origActing = Program.ActingPlayer.Value;
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+        try
+        {
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            const string owner = "v14-party-forest";
+            var reg = new V14Registry();
+            var st = new BalanceStudioState(_ => { });
+            using var v14 = new V14Engine(st, owner, _ => { }, reg);
+            using var lab = new FormulaLabEngine(owner, _ => { });
+            using var party = new PartyEngine(lab, _ => { });
+            v14.Start();
+            lab.Register(v14);
+            party.Register(v14);
+
+            var stdLeague = new LeagueRuntime(
+                new GameServer.Core.Accounts.League("V1422Std", "V1422Std", false, false),
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { owner });
+            var hmLeague = new LeagueRuntime(
+                new GameServer.Core.Accounts.League("V1422HM", "V1422HM", false, false) { DataSet = "HardMode" },
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase) { owner });
+            var otherLeague = new LeagueRuntime(
+                new GameServer.Core.Accounts.League("V1422Other", "V1422Other", false, false),
+                new HashSet<string>(StringComparer.OrdinalIgnoreCase));
+
+            var layout = new AreaLayout(1, "1_1_2", 30, 30, 1, 1, (_, _) => true, []);
+            var soloPlayer = new Player(layout, 2, 2) { LeagueModule = stdLeague, PartySize = 1 };
+            var duoStd = new Player(layout, 2, 2) { LeagueModule = stdLeague, PartySize = 2 };
+            var duoHm = new Player(layout, 2, 2) { LeagueModule = hmLeague, PartySize = 2 };
+            var duoOther = new Player(layout, 2, 2) { LeagueModule = otherLeague, PartySize = 2 };
+            Program.ActingPlayer.Value = duoStd;
+
+            var desc = reg.Find("party")!;
+            var apply = v14.ApplySectionUpdate(desc, st.Version, ParseEl("""
+            {
+                "enabled": true,
+                "values": {
+                    "party_monster_life_+%": 90,
+                    "party_item_quantity_factor": 120
+                }
+            }
+            """));
+
+            var fSolo = Game.PartyFactorsOf(soloPlayer);
+            var fStd = Game.PartyFactorsOf(duoStd);
+            var fHm = Game.PartyFactorsOf(duoHm);
+            var fOther = Game.PartyFactorsOf(duoOther);
+            int lSolo = Game.PartyMonsterLife(soloPlayer, GameServer.Core.Protocol.Instance.MonsterRarity.Normal);
+            int lStd = Game.PartyMonsterLife(duoStd, GameServer.Core.Protocol.Instance.MonsterRarity.Normal);
+            int lOther = Game.PartyMonsterLife(duoOther, GameServer.Core.Protocol.Instance.MonsterRarity.Normal);
+
+            Check(apply.Ok
+                && lSolo == 0 && Math.Abs(fSolo.Quantity - 1.0) < 1e-9
+                && lStd == 45 && Math.Abs(fStd.Quantity - 1.276) < 1e-9
+                && Math.Abs(fStd.Currency - 2.0) < 1e-9 && Math.Abs(fStd.Unique - 1.5) < 1e-9
+                && Math.Abs(fHm.Quantity - 1.636) < 1e-9
+                && Math.Abs(fHm.Currency - 2.0) < 1e-9 && Math.Abs(fHm.Unique - 1.5) < 1e-9
+                && lOther == 50 && Math.Abs(fOther.Quantity - 1.23) < 1e-9,
+                $"V14-22 --forest real Game.PartyFactorsOf & PartyMonsterLife: solo=0/1.0, std=45/1.276, hm=1.636 (currency/unique untouched), external=50/1.23 (ok={apply.Ok}, err={apply.Error}, std={lStd}/{fStd.Quantity:F3}, hm={fHm.Quantity:F3})");
+
+            Check(v14.ApplySectionUpdate(desc, st.Version, PartyConfig.DefaultJsonElement).Ok && !Quantities.HasOverrides,
+                "V14-22 --forest disable restores default party scaling");
         }
         finally
         {

@@ -20,7 +20,7 @@ public sealed record ProgressionMetricDiagnostic(
 /// </summary>
 public sealed class SystemSettingsCoordinator : IDisposable
 {
-    static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign", "loot", "gamba_valdo", "v14-waves", "v14-limits", "v14-guard", "v14-ailments"];
+    static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign", "loot", "gamba_valdo", "v14-waves", "v14-limits", "v14-guard", "v14-ailments", "v14-sockets"];
     const int DefaultRevisionPollMs = 2000;
 
     sealed record LayerContribution(
@@ -457,6 +457,16 @@ public sealed class SystemSettingsCoordinator : IDisposable
         {
             if (key.StartsWith("drop_multiplier_", StringComparison.OrdinalIgnoreCase) && next.TryGetValue(key, out double dm))
                 next[key] = Math.Clamp(dm, 0.0, 100.0);
+            else if (key.Equals("socket_max_belt", StringComparison.OrdinalIgnoreCase) && next.ContainsKey(key))
+                next[key] = 0.0;
+            else if (key.StartsWith("socket_max_", StringComparison.OrdinalIgnoreCase) && next.TryGetValue(key, out double sm))
+                next[key] = Math.Clamp(Math.Round(sm, MidpointRounding.AwayFromZero), 0.0, SocketLayout.MaximumSockets);
+            else if ((key.Equals("rare_max_prefixes", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("rare_max_suffixes", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("rare_jewel_max_prefixes", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("rare_jewel_max_suffixes", StringComparison.OrdinalIgnoreCase))
+                && next.TryGetValue(key, out double ra))
+                next[key] = Math.Clamp(Math.Round(ra, MidpointRounding.AwayFromZero), 0.0, SystemSettings.MaxRareAffixesPerSide);
         }
 
         const string minKey = "delve_reward_min_items", maxKey = "delve_reward_max_items";

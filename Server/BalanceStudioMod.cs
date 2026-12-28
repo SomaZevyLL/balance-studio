@@ -61,6 +61,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     ChargesEngine? _chargesEngine;
     FlasksEngine? _flasksEngine;
     SkillCostsEngine? _skillCostsEngine;
+    SocketsEngine? _socketsEngine;
+    PartyEngine? _partyEngine;
 
     public void Load(IModContext mod)
     {
@@ -215,6 +217,14 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _skillCostsEngine = new SkillCostsEngine(_formulaLab, mod.Log);
         mod.Lifetime.Own(_skillCostsEngine);
         _skillCostsEngine.Register(_v14Engine);
+
+        _socketsEngine = new SocketsEngine(_formulaLab, _settingsCoordinator, mod.Log);
+        mod.Lifetime.Own(_socketsEngine);
+        _socketsEngine.Register(_v14Engine);
+
+        _partyEngine = new PartyEngine(_formulaLab, mod.Log);
+        mod.Lifetime.Own(_partyEngine);
+        _partyEngine.Register(_v14Engine);
 
         _wavesEngine = new WavesEngine(_settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_wavesEngine);

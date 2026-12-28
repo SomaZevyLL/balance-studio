@@ -48,6 +48,8 @@ public sealed class V14Engine : IDisposable
     ChargesEngine? _charges;
     FlasksEngine? _flasks;
     SkillCostsEngine? _skillCosts;
+    SocketsEngine? _sockets;
+    PartyEngine? _party;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -74,6 +76,8 @@ public sealed class V14Engine : IDisposable
     public ChargesEngine? Charges => Volatile.Read(ref _charges);
     public FlasksEngine? Flasks => Volatile.Read(ref _flasks);
     public SkillCostsEngine? SkillCosts => Volatile.Read(ref _skillCosts);
+    public SocketsEngine? Sockets => Volatile.Read(ref _sockets);
+    public PartyEngine? Party => Volatile.Read(ref _party);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 
@@ -136,6 +140,14 @@ public sealed class V14Engine : IDisposable
     internal void AttachSkillCosts(SkillCostsEngine skillCosts) => Volatile.Write(ref _skillCosts, skillCosts);
 
     internal void DetachSkillCosts(SkillCostsEngine skillCosts) => Interlocked.CompareExchange(ref _skillCosts, null, skillCosts);
+
+    internal void AttachSockets(SocketsEngine sockets) => Volatile.Write(ref _sockets, sockets);
+
+    internal void DetachSockets(SocketsEngine sockets) => Interlocked.CompareExchange(ref _sockets, null, sockets);
+
+    internal void AttachParty(PartyEngine party) => Volatile.Write(ref _party, party);
+
+    internal void DetachParty(PartyEngine party) => Interlocked.CompareExchange(ref _party, null, party);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)
@@ -480,6 +492,8 @@ public sealed class V14Engine : IDisposable
             Volatile.Write(ref _charges, null);
             Volatile.Write(ref _flasks, null);
             Volatile.Write(ref _skillCosts, null);
+            Volatile.Write(ref _sockets, null);
+            Volatile.Write(ref _party, null);
         }
     }
 }
