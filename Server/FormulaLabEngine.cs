@@ -686,7 +686,7 @@ public static class FormulaTemplateEngine
             FormulaMode.Capacity => $"code <= 0 ? 0 : ((required > 0 && stored_uses > 0) ? max(required, max(1, round(code * {ps} / 100))) : max(1, round(code * {ps} / 100)))",
             FormulaMode.Fort => $"clamp(1 - (1 - code) * {ps} / 100, 0, 1)",
             FormulaMode.Chill => $"(reversed != 0 || freeze > 0 || code <= 0 || chill <= 0) ? code : min(ceiling_val, max(floor_val, 1 - (chill * {ps} / 100 + stat_reduction) / 100))",
-            FormulaMode.Slow => $"(frozen != 0 || code <= 0 || slow_pct <= 0) ? code : max(floor, cap_90 != 0 ? max(0.1, (1 - slow_pct * {ps} / 10000) * received_factor) : (1 - slow_pct * {ps} / 10000) * received_factor)",
+            FormulaMode.Slow => $"(frozen != 0 || code <= 0 || slow_pct <= 0) ? code : max(floor, cap_90 != 0 ? min(0.9, (1 - slow_pct * {ps} / 10000) * received_factor) : (1 - slow_pct * {ps} / 10000) * received_factor)",
             FormulaMode.Radius => $"max(-100, round((100 + code) * {ps} / 100) - 100)",
             FormulaMode.Alert => $"delta <= 0 ? code : clamp(current + delta * {ps} / 100, 0, 1)",
             FormulaMode.Lock => $"(remaining > 0 && dt > 0) ? max(0, remaining - dt * 100 / {ps}) : code",
@@ -871,6 +871,7 @@ public static class FormulaTemplateEngine
             [0.7d, 0d, 30d, 1.0d, 1d, 0.0d],
             [0.0d, 1d, 30d, 1.0d, 1d, 0.0d],
             [0.8d, 0d, 20d, 1.0d, 0d, 0.5d],
+            [0.9d, 0d, 5d, 1.0d, 1d, 0.0d],
         ],
         FormulaMode.Lock =>
         [

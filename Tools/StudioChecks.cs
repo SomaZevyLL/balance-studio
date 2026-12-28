@@ -2231,6 +2231,7 @@ internal static class StudioChecks
             V14WavesSanctumTempestChecks(args[0]).GetAwaiter().GetResult();
             V14EncountersChecks(args[0]).GetAwaiter().GetResult();
             V14LimitsDeathRecapPobChecks(args[0]).GetAwaiter().GetResult();
+            V14CombatFormulasChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -24620,6 +24621,751 @@ internal static class StudioChecks
             else if (File.Exists(drCfgPath)) File.Delete(drCfgPath);
             if (origLadderCfgText is not null) File.WriteAllText(ladderCfgPath, origLadderCfgText);
             else if (File.Exists(ladderCfgPath)) File.Delete(ladderCfgPath);
+        }
+    }
+
+    static async Task V14CombatFormulasChecks(string repoRoot)
+    {
+        string modDir = Path.Combine(repoRoot, "Mods/Binaries/balance-studio");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        var origSysValues = new Dictionary<string, double>(SystemSettings.Default.Values, StringComparer.OrdinalIgnoreCase);
+
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+
+        static bool HasCyrillic(string s)
+        {
+            foreach (char ch in s)
+                if ((ch >= '\u0400' && ch <= '\u04FF') || ch is 'Ё' or 'ё') return true;
+            return false;
+        }
+
+        static int PickFreePort()
+        {
+            using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            probe.Start();
+            return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        try
+        {
+            // =========================================================================
+            // PART 0: Ownership Disjointness, Row Counts, Templates & Neutrality
+            // =========================================================================
+            var guardIds = DefenceConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var ailIds = AilmentsConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var recIds = RecoveryConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var sancIds = SanctumConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+            var encIds = EncountersConfig.Rows.Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+
+            Check(DefenceConfig.Rows.Count == 18 && guardIds.Count == 18
+                && DefenceConfig.ById["evasion_chance_clamped"].Mode == FormulaMode.R
+                && AilmentsConfig.Rows.Count == 19 && ailIds.Count == 19
+                && !ailIds.Contains("impale_remaining_hits")
+                && RecoveryConfig.Rows.Count == 8 && recIds.Count == 8
+                && !guardIds.Overlaps(ailIds) && !guardIds.Overlaps(recIds) && !ailIds.Overlaps(recIds)
+                && !guardIds.Overlaps(sancIds) && !ailIds.Overlaps(sancIds) && !recIds.Overlaps(sancIds)
+                && !guardIds.Overlaps(encIds) && !ailIds.Overlaps(encIds) && !recIds.Overlaps(encIds)
+                && !guardIds.Contains(CurrencyExchangeEngine.GoldFeeQuantityId)
+                && !ailIds.Contains(CurrencyExchangeEngine.GoldFeeQuantityId)
+                && !recIds.Contains(CurrencyExchangeEngine.GoldFeeQuantityId)
+                && !guardIds.Contains("charge_physical_reduction_capped"),
+                "V14-06/07/08 row sets (18/19/8) are pairwise disjoint with each other, Sanctum (13), Encounters (45), Faustus gold fee, impale_remaining_hits, and V14-09");
+
+            // Presets contract: Gentle = armour 110 only (never stacks both crit multipliers); Short ailments = 3 DoT durations 90; Quick start = ward+shield delay 90
+            var pGentle = DefenceConfig.Presets.Single(p => p.Id == "gentle");
+            var pShort = AilmentsConfig.Presets.Single(p => p.Id == "short_ailments");
+            var pQuick = RecoveryConfig.Presets.Single(p => p.Id == "quick_start");
+            Check(pGentle.Values.Count == 1 && pGentle.Values["armour_damage_reduction"].GetInt32() == 110
+                && !pGentle.Values.ContainsKey("critical_damage") && !pGentle.Values.ContainsKey("crit_damage_factor")
+                && pShort.Values.Count == 3
+                && pShort.Values["ignite_base_duration_seconds"].GetInt32() == 90
+                && pShort.Values["bleed_base_duration_seconds"].GetInt32() == 90
+                && pShort.Values["poison_base_seconds"].GetInt32() == 90
+                && pQuick.Values.Count == 2
+                && pQuick.Values["ward_restoration_delay_seconds"].GetInt32() == 90
+                && pQuick.Values["energy_shield_recharge_delay_seconds"].GetInt32() == 90,
+                "V14-06/07/08 preset definitions match exact contract values without stacking crit multipliers");
+
+            // Every editable row compiles (decimal + double), rejects raw expression strings, and treats neutral inputs as neutral
+            foreach (var row in DefenceConfig.Rows.Concat(AilmentsConfig.Rows).Concat(RecoveryConfig.Rows))
+            {
+                if (row.Mode == FormulaMode.R)
+                {
+                    Check(!FormulaTemplateEngine.TryBuildExpression(row, ParseEl("110"), strict: true, out _, out _, out int stR, out _, out _) && stR == 422,
+                        $"V14-06/07/08 R-row '{row.Id}' rejects modifications with 422");
+                    continue;
+                }
+
+                Check(!FormulaTemplateEngine.TryBuildExpression(row, ParseEl("\"code * 2\""), strict: true, out _, out _, out int stStr, out _, out _) && stStr == 422,
+                    $"V14-06/07/08 row '{row.Id}' rejects raw expression strings with 422");
+
+                JsonElement sampleVal = row.Mode switch
+                {
+                    FormulaMode.Cap => ParseEl("""{"shift":2,"scale":125,"limit":85}"""),
+                    FormulaMode.L => ParseEl("3"),
+                    FormulaMode.Chill or FormulaMode.Slow => ParseEl("80"),
+                    _ => ParseEl("120"),
+                };
+                bool built = FormulaTemplateEngine.TryBuildExpression(row, sampleVal, strict: true, out string? expr, out bool isNeu, out _, out _, out string? bErr);
+                bool gotNames = FormulaTemplateEngine.TryGetFixedNames(row.Id, row.Mode, out var names, out _);
+                string? cErr = null;
+                bool compiled = built && !isNeu && expr is not null && gotNames
+                    && FormulaTemplateEngine.ValidateAndCompile(row.Id, row.Mode, expr, names, out var decF, out var dblF, out cErr, row.PreserveNegativeSign)
+                    && decF is not null && dblF is not null;
+                Check(compiled, $"V14-06/07/08 editable row '{row.Id}' ({row.Mode}) compiles and passes verification probes: {bErr ?? cErr ?? "ok"}");
+
+                JsonElement neutralVal = row.Mode switch
+                {
+                    FormulaMode.Cap => ParseEl("""{"shift":0,"scale":100,"limit":null}"""),
+                    FormulaMode.L => ParseEl("null"),
+                    _ => ParseEl("100"),
+                };
+                Check(FormulaTemplateEngine.TryBuildExpression(row, neutralVal, strict: true, out string? nExpr, out bool nIsNeu, out _, out _, out _)
+                    && nIsNeu && nExpr is null,
+                    $"V14-06/07/08 row '{row.Id}' treats neutral value as no-op without publishing 'code'");
+            }
+
+            // Strict validation guards across all 3 configs
+            Check(!DefenceConfig.Validate(ParseEl("""{"enabled":true,"values":{"evasion_chance_clamped":110}}"""), strict: true).Ok
+                && DefenceConfig.Validate(ParseEl("""{"enabled":true,"values":{"evasion_chance_clamped":110}}"""), strict: true).ErrorStatus == 422
+                && DefenceConfig.Validate(ParseEl("""{"enabled":true,"values":{"currency_exchange_gold_fee":110}}"""), strict: true).ErrorStatus == 409
+                && DefenceConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_base_crit_chance_permyriad":-1}}"""), strict: true).ErrorStatus == 422
+                && DefenceConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_base_crit_chance_permyriad":10001}}"""), strict: true).ErrorStatus == 422
+                && DefenceConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_base_crit_chance_permyriad":500.5}}"""), strict: true).ErrorStatus == 422
+                && DefenceConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_base_crit_chance_permyriad":0}}"""), strict: true).Ok
+                && DefenceConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_base_crit_chance_permyriad":500}}"""), strict: true).Ok
+                && DefenceConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_base_crit_chance_permyriad":10000}}"""), strict: true).Ok
+                && DefenceConfig.Validate(ParseEl("""{"enabled":true,"extra":1,"values":{}}"""), strict: true).ErrorStatus == 400
+                && !AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{"impale_remaining_hits":110}}"""), strict: true).Ok
+                && AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{"impale_remaining_hits":110}}"""), strict: true).ErrorStatus == 422
+                && AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{"player_ailment_action_factor":101}}"""), strict: true).ErrorStatus == 422
+                && AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{"monster_action_speed_factor":101}}"""), strict: true).ErrorStatus == 422
+                && AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{"monster_action_speed_factor":49}}"""), strict: true).ErrorStatus == 422
+                && AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_ailment_threshold_scaling":-0.01}}"""), strict: true).ErrorStatus == 422
+                && AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_ailment_threshold_scaling":100.01}}"""), strict: true).ErrorStatus == 422
+                && AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_ailment_threshold_scaling":1.255}}"""), strict: true).ErrorStatus == 422
+                && AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_ailment_threshold_scaling":0}}"""), strict: true).Ok
+                && AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_ailment_threshold_scaling":1.25}}"""), strict: true).Ok
+                && AilmentsConfig.Validate(ParseEl("""{"enabled":true,"values":{},"system":{"monster_ailment_threshold_scaling":100}}"""), strict: true).Ok
+                && RecoveryConfig.Validate(ParseEl("""{"enabled":true,"values":{"ward_restoration_delay_seconds":9}}"""), strict: true).ErrorStatus == 422
+                && RecoveryConfig.Validate(ParseEl("""{"enabled":true,"values":{"ward_restoration_delay_seconds":301}}"""), strict: true).ErrorStatus == 422
+                && RecoveryConfig.Validate(ParseEl("""{"enabled":true,"values":{"leech_max_per_second":151}}"""), strict: true).ErrorStatus == 422
+                && RecoveryConfig.Validate(ParseEl("""{"enabled":true,"values":{"ward_restoration_delay_seconds":10,"energy_shield_recharge_delay_seconds":300}}"""), strict: true).Ok,
+                "V14-06/07/08 strict validators enforce exact 400/409/422 boundaries across formulas and SystemSettings");
+
+            // Non-strict parsing of empty/null/garbage JSON falls back safely to neutral defaults
+            Check(DefenceConfig.TryParse(ParseEl("{}"), strict: false, out var defEmpty, out _, out _, out _) && !defEmpty.HasActiveEffect
+                && DefenceConfig.TryParse(ParseEl("null"), strict: false, out var defNull, out _, out _, out _) && !defNull.HasActiveEffect
+                && AilmentsConfig.TryParse(ParseEl("{}"), strict: false, out var ailEmpty, out _, out _, out _) && !ailEmpty.HasActiveEffect
+                && RecoveryConfig.TryParse(ParseEl("{}"), strict: false, out var recEmpty, out _, out _, out _) && !recEmpty.HasActiveEffect,
+                "V14-06/07/08 non-strict parser handles empty/null/legacy JSON safely with neutral defaults");
+
+            // =========================================================================
+            // PART 1-3: Isolated Runtime Evaluation (V14-06, V14-07, V14-08)
+            // =========================================================================
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            var isoReg = new V14Registry();
+            var isoState = new BalanceStudioState(_ => { });
+            using (var isoCoord = new SystemSettingsCoordinator(_ => { }))
+            using (var isoV14 = new V14Engine(isoState, "v14-combat-iso", _ => { }, isoReg))
+            using (var isoLab = new FormulaLabEngine("v14-combat-iso", _ => { }))
+            using (var isoSanctum = new SanctumEngine(isoLab, _ => { }))
+            using (var isoEnc = new EncountersEngine(isoLab, _ => { }))
+            using (var isoGuard = new DefenceEngine(isoLab, isoCoord, _ => { }))
+            using (var isoAil = new AilmentsEngine(isoLab, isoCoord, _ => { }))
+            using (var isoRec = new RecoveryEngine(isoLab, _ => { }))
+            {
+                isoV14.Start();
+                isoLab.Register(isoV14);
+                isoSanctum.Register(isoV14);
+                isoEnc.Register(isoV14);
+                isoGuard.Register(isoV14);
+                isoAil.Register(isoV14);
+                isoRec.Register(isoV14);
+
+                // Zero-alloc off-path check
+                Check(!isoGuard.HasActiveOverrides && !isoAil.HasActiveOverrides && !isoRec.HasActiveOverrides
+                    && !isoLab.HasActiveScopedHandle && isoLab.ActiveOverrideCount == 0,
+                    "V14-06/07/08 start completely neutral with 0 active overrides and no scoped Quantities handle");
+
+                // Warm up then measure allocation over 10,000 disabled hot-path checks
+                for (int w = 0; w < 64; w++)
+                {
+                    _ = isoGuard.HasActiveOverrides || isoAil.HasActiveOverrides || isoRec.HasActiveOverrides
+                        || isoV14.IsSectionActive("guard") || isoV14.IsSectionActive("ailments") || isoV14.IsSectionActive("recovery");
+                }
+                long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                bool anyOff = false;
+                for (int i = 0; i < 10_000; i++)
+                {
+                    anyOff |= isoGuard.HasActiveOverrides || isoAil.HasActiveOverrides || isoRec.HasActiveOverrides
+                        || isoV14.IsSectionActive("guard") || isoV14.IsSectionActive("ailments") || isoV14.IsSectionActive("recovery");
+                }
+                long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+                Check(!anyOff && allocDelta == 0, $"V14-06/07/08 off hot path allocates 0 bytes over 10k calls (got {allocDelta})");
+
+                // Catalog routing links V14-06/07/08 editable rows and keeps evasion_chance_clamped read-only
+                var qArm = isoLab.QueryCatalog("armour_damage_reduction", 1, "all", editableOnly: true, ru: false);
+                var qEva = isoLab.QueryCatalog("evasion_chance_clamped", 1, "all", editableOnly: false, ru: false);
+                var qIgn = isoLab.QueryCatalog("ignite_base_duration_seconds", 1, "all", editableOnly: true, ru: false);
+                var qWrd = isoLab.QueryCatalog("ward_restoration_delay_seconds", 1, "all", editableOnly: true, ru: false);
+                Check(qArm.Rows.Count == 1 && qArm.Rows[0].SheetRoute == "difficulty/guard" && qArm.Rows[0].Editable
+                    && qEva.Rows.Count == 1 && !qEva.Rows[0].Editable
+                    && qIgn.Rows.Count == 1 && qIgn.Rows[0].SheetRoute == "difficulty/ailments" && qIgn.Rows[0].Editable
+                    && qWrd.Rows.Count == 1 && qWrd.Rows[0].SheetRoute == "difficulty/recovery" && qWrd.Rows[0].Editable,
+                    "V14-05 FormulaLabEngine catalog links V14-06/07/08 editable rows to exact difficulty/* sheets and keeps evasion R read-only");
+
+                // Coexistence with sibling SystemSettings layer ("v14-limits")
+                isoCoord.SetLayer("v14-limits", overrides: new Dictionary<string, double> { ["gold_auto_loot_radius"] = 45 });
+
+                // --- V14-06 Live Runtime Tests ---
+                var guardDesc = isoReg.Find("guard")!;
+                var guardApply = isoV14.ApplySectionUpdate(guardDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "values": {
+                        "armour_damage_reduction": 110,
+                        "maximum_resistance": {"shift": 2, "scale": 150, "limit": null},
+                        "maximum_block_chance": {"shift": 2, "scale": 150, "limit": 80},
+                        "maximum_spell_block_chance": {"shift": -5, "scale": 100, "limit": null},
+                        "character_suppression_chance_capped": 120,
+                        "character_suppression_effect": 120,
+                        "critical_damage": 110,
+                        "crit_damage_factor": 120,
+                        "critical_strike_chance": 125,
+                        "fortification_duration_seconds": 120,
+                        "fortification_maximum": 125,
+                        "fortification_hit_damage_factor": 150,
+                        "elusive_avoid_pct": 150,
+                        "elusive_movement_pct": 150,
+                        "player_stun_duration_seconds": 125,
+                        "player_block_recovery_seconds": 125,
+                        "monster_life_regen_per_second": 150
+                    },
+                    "system": {
+                        "monster_base_crit_chance_permyriad": 0
+                    }
+                }
+                """));
+                Check(guardApply.Ok && isoGuard.HasActiveOverrides && isoLab.ActiveOverrideCount == 17
+                    && SystemSettings.Default.MonsterBaseCritChancePermyriad == 0
+                    && SystemSettings.Default.GoldAutoLootRadius == 45,
+                    "V14-06 activates all 17 editable formulas + monster_base_crit_chance_permyriad=0 without disturbing v14-limits layer");
+
+                // Armour: zero damage, 40%->44%, 89%->90% saturation, independent of charge_physical_reduction_capped
+                int armZero = GameServer.Core.World.DamageModel.ArmourReduction(5000, 0);
+                int arm40 = GameServer.Core.World.DamageModel.ArmourReduction(2000, 600); // 2000/(2000+3000)=40% -> 44%
+                double arm89 = Quantities.OfDouble("armour_damage_reduction", 89.0, ["armour", "damage"], [8900.0, 220.0]);
+                double chgPdrUntouched = Quantities.OfDouble("charge_physical_reduction_capped", -20.0, [], []);
+                Check(armZero == 0 && arm40 == 44 && Math.Abs(arm89 - 90.0) < 1e-9 && Math.Abs(chgPdrUntouched - (-20.0)) < 1e-9,
+                    $"V14-06 Armour C90: 0->0, 40->44, 89->90 cap, independent of V14-09 charge_physical_reduction_capped (got {armZero}/{arm40}/{arm89}/{chgPdrUntouched})");
+
+                // Cap (maximum_resistance, maximum_block_chance, maximum_spell_block_chance): bonus=4->83, limit=80->80, negative bonus preserves sign, saturation at 90
+                decimal capResPos = Quantities.Of("maximum_resistance", 79m, ["bonus"], [4m]);
+                decimal capResNeg = Quantities.Of("maximum_resistance", 65m, ["bonus"], [-10m]);
+                decimal capResDeepNeg = Quantities.Of("maximum_resistance", -25m, ["bonus"], [-100m]);
+                decimal capResSat = Quantities.Of("maximum_resistance", 90m, ["bonus"], [20m]);
+                decimal capBlkLim = Quantities.Of("maximum_block_chance", 79m, ["bonus"], [4m]);
+                decimal capBlkNeg = Quantities.Of("maximum_block_chance", -25m, ["bonus"], [-100m]);
+                decimal capSpBlk = Quantities.Of("maximum_spell_block_chance", 75m, ["bonus"], [0m]);
+                decimal capSpBlkNeg = Quantities.Of("maximum_spell_block_chance", -5m, ["bonus"], [-80m]);
+                Check(capResPos == 83m && capResNeg == 62m && capResDeepNeg == -73m && capResSat == 90m
+                    && capBlkLim == 80m && capBlkNeg == -73m && capSpBlk == 70m && capSpBlkNeg == -10m,
+                    $"V14-06 Cap formulas compute base75+shift2+round(4*1.5)=83, limit=80, negative bonus preservation (-73/-10), and 90 saturation");
+
+                // Suppression (C100), Crits (C10000 & P), Fortification (Fort, I1, T), Elusive (decay/0/cap), Stun & Block (Tick), Monster regen (0/pos)
+                decimal suppZero = Quantities.Of("character_suppression_chance_capped", 0m, [], []);
+                decimal suppSat = Quantities.Of("character_suppression_chance_capped", 90m, [], []);
+                decimal suppEffSat = Quantities.Of("character_suppression_effect", 90m, [], []);
+                int critZero = GameServer.Core.World.DamageModel.CriticalStrikeChancePerMyriad(0, 100);
+                int critMid = GameServer.Core.World.DamageModel.CriticalStrikeChancePerMyriad(500, 0);
+                int critSat = GameServer.Core.World.DamageModel.CriticalStrikeChancePerMyriad(9000, 0);
+                int critDmgZero = GameServer.Core.World.DamageModel.CriticalDamage(0, 150);
+                int critDmgPos = GameServer.Core.World.DamageModel.CriticalDamage(100, 150);
+                double fortMid = Quantities.OfDouble("fortification_hit_damage_factor", 0.8, [], []);
+                double fortOne = Quantities.OfDouble("fortification_hit_damage_factor", 1.0, [], []);
+                double fortZero = Quantities.OfDouble("fortification_hit_damage_factor", 0.0, [], []);
+                decimal fortMaxZero = Quantities.Of("fortification_maximum", 0m, [], []);
+                decimal fortMaxPos = Quantities.Of("fortification_maximum", 20m, [], []);
+                double elu15 = Quantities.OfDouble("elusive_avoid_pct", 15.0, [], []);
+                double elu10 = Quantities.OfDouble("elusive_avoid_pct", 10.0, [], []);
+                double elu0 = Quantities.OfDouble("elusive_avoid_pct", 0.0, [], []);
+                double eluSat = Quantities.OfDouble("elusive_avoid_pct", 80.0, [], []);
+                double eluMove0 = Quantities.OfDouble("elusive_movement_pct", 0.0, [], []);
+                double eluMove30 = Quantities.OfDouble("elusive_movement_pct", 30.0, [], []);
+                double stun0 = Quantities.OfDouble("player_stun_duration_seconds", 0.0, [], []);
+                double stunTick = Quantities.OfDouble("player_stun_duration_seconds", 0.033, [], []);
+                double stunCap = Quantities.OfDouble("player_stun_duration_seconds", 55.0, [], []);
+                double blk0 = Quantities.OfDouble("player_block_recovery_seconds", 0.0, [], []);
+                double blkTick = Quantities.OfDouble("player_block_recovery_seconds", 0.033, [], []);
+                double blkCap = Quantities.OfDouble("player_block_recovery_seconds", 55.0, [], []);
+                double mRegen0 = Quantities.OfDouble("monster_life_regen_per_second", 0.0, [], []);
+                double mRegenPos = Quantities.OfDouble("monster_life_regen_per_second", 20.0, [], []);
+                Check(suppZero == 0m && suppSat == 100m && suppEffSat == 100m
+                    && critZero == 0 && critMid == 625 && critSat == 10_000
+                    && critDmgZero == 0 && critDmgPos == 165
+                    && Math.Abs(fortMid - 0.7) < 1e-9 && Math.Abs(fortOne - 1.0) < 1e-9 && Math.Abs(fortZero - 0.0) < 1e-9
+                    && fortMaxZero == 0m && fortMaxPos == 25m
+                    && Math.Abs(elu15 - 22.5) < 1e-9 && Math.Abs(elu10 - 15.0) < 1e-9 && Math.Abs(elu0 - 0.0) < 1e-9 && Math.Abs(eluSat - 100.0) < 1e-9
+                    && Math.Abs(eluMove0 - 0.0) < 1e-9 && Math.Abs(eluMove30 - 45.0) < 1e-9
+                    && Math.Abs(stun0) < 1e-9 && Math.Abs(stunTick - 0.066) < 1e-9 && Math.Abs(stunCap - 60.0) < 1e-9
+                    && Math.Abs(blk0) < 1e-9 && Math.Abs(blkTick - 0.066) < 1e-9 && Math.Abs(blkCap - 60.0) < 1e-9
+                    && Math.Abs(mRegen0) < 1e-9 && Math.Abs(mRegenPos - 30.0) < 1e-9,
+                    "V14-06 live Quantities checks pass for Suppression, Crit, Fortification, Elusive decay/0/cap, Stun & Block ticks (0/0.066/60s), and Monster regen");
+
+                // Monster base crit 10000 and neutral 500 + atomic rollback on system layer error
+                Check(isoV14.ApplySectionUpdate(guardDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"armour_damage_reduction":110},"system":{"monster_base_crit_chance_permyriad":10000}}""")).Ok
+                    && SystemSettings.Default.MonsterBaseCritChancePermyriad == 10_000,
+                    "V14-06 applies monster_base_crit_chance_permyriad=10000");
+
+                isoGuard.BeforeSystemCommitHook = () => throw new IOException("Simulated system layer failure");
+                var rbGuard = isoV14.ApplySectionUpdate(guardDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"armour_damage_reduction":130},"system":{"monster_base_crit_chance_permyriad":250}}"""));
+                isoGuard.BeforeSystemCommitHook = null;
+                double armAfterRb = Quantities.OfDouble("armour_damage_reduction", 40.0, ["armour", "damage"], [2000.0, 600.0]);
+                Check(!rbGuard.Ok && Math.Abs(armAfterRb - 44.0) < 1e-9 && SystemSettings.Default.MonsterBaseCritChancePermyriad == 10_000,
+                    $"V14-06 rolls back formulas atomically when system commit throws (armour stayed {armAfterRb}, crit stayed {SystemSettings.Default.MonsterBaseCritChancePermyriad})");
+
+                // Disabling V14-06 clears both formulas and v14-guard system layer while preserving v14-limits
+                Check(isoV14.ApplySectionUpdate(guardDesc, isoState.Version, ParseEl("""{"enabled":false,"values":{"armour_damage_reduction":110},"system":{"monster_base_crit_chance_permyriad":10000}}""")).Ok
+                    && !isoGuard.HasActiveOverrides
+                    && isoLab.ActiveOverrideCount == 0
+                    && SystemSettings.Default.MonsterBaseCritChancePermyriad == 500
+                    && SystemSettings.Default.GoldAutoLootRadius == 45,
+                    "V14-06 disabling clears both formulas and v14-guard layer while preserving sibling v14-limits layer");
+
+                // --- V14-07 Live Runtime Tests ---
+                var ailDesc = isoReg.Find("ailments")!;
+                var ailApply = isoV14.ApplySectionUpdate(ailDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "values": {
+                        "ignite_base_duration_seconds": 90,
+                        "bleed_base_duration_seconds": 90,
+                        "poison_base_seconds": 90,
+                        "chill_duration_seconds": 120,
+                        "freeze_duration_seconds": 120,
+                        "shock_duration_seconds": 120,
+                        "alternate_ailment_duration_seconds": 150,
+                        "alternate_ailment_effect": 120,
+                        "curse_magnitude_factor": 125,
+                        "wave15_curse_limit": 2,
+                        "impale_duration_scaled": 150,
+                        "impale_hits_total": 120,
+                        "impale_stored_damage": 120,
+                        "withered_stack_chaos_taken_pct": 125,
+                        "corrupted_blood_on_hit_dps": 120,
+                        "player_ailment_action_factor": 50,
+                        "ailment_chill_cap": 125,
+                        "ailment_shock_cap": 120,
+                        "monster_action_speed_factor": 50
+                    },
+                    "system": {
+                        "monster_ailment_threshold_scaling": 0
+                    }
+                }
+                """));
+                Check(ailApply.Ok && isoAil.HasActiveOverrides && isoLab.ActiveOverrideCount == 19
+                    && Math.Abs(SystemSettings.Default.MonsterAilmentThresholdScaling - 0.0) < 1e-9,
+                    "V14-07 activates all 19 ailment/curse formulas + monster_ailment_threshold_scaling=0");
+
+                // Alternate ailments: single shared key pair updates all 3 control examples (Scorch/Brittle/Sap)
+                double scorchDur = Quantities.OfDouble("alternate_ailment_duration_seconds", 4.0, [], []);
+                double brittleDur = Quantities.OfDouble("alternate_ailment_duration_seconds", 4.0, [], []);
+                double sapDur = Quantities.OfDouble("alternate_ailment_duration_seconds", 4.0, [], []);
+                double scorchEff = Quantities.OfDouble("alternate_ailment_effect", 30.0, [], []);
+                double brittleEff = Quantities.OfDouble("alternate_ailment_effect", 6.0, [], []);
+                double sapEff = Quantities.OfDouble("alternate_ailment_effect", 20.0, [], []);
+                Check(Math.Abs(scorchDur - 6.0) < 1e-9 && Math.Abs(brittleDur - 6.0) < 1e-9 && Math.Abs(sapDur - 6.0) < 1e-9
+                    && Math.Abs(scorchEff - 36.0) < 1e-9 && Math.Abs(brittleEff - 7.2) < 1e-9 && Math.Abs(sapEff - 24.0) < 1e-9,
+                    "V14-07 shared alternate ailment keys update all 3 control cases (Scorch/Brittle/Sap)");
+
+                // Curses: 0->0 (no bonus), 4->2 cap; Impale hits/dur/stored scale while impale_remaining_hits is untouched (stack decay not re-multiplied)
+                decimal curse0 = Quantities.Of("wave15_curse_limit", 0m, [], []);
+                decimal curse4 = Quantities.Of("wave15_curse_limit", 4m, [], []);
+                double curseMag0 = Quantities.OfDouble("curse_magnitude_factor", 0.0, [], []);
+                double curseMag1 = Quantities.OfDouble("curse_magnitude_factor", 1.0, [], []);
+                decimal impHits0 = Quantities.Of("impale_hits_total", 0m, [], []);
+                decimal impHits5 = Quantities.Of("impale_hits_total", 5m, [], []);
+                decimal impRem4 = Quantities.Of("impale_remaining_hits", 4m, [], []);
+                double impStored = Quantities.OfDouble("impale_stored_damage", 100.0, [], []);
+                double withPerStack = Quantities.OfDouble("withered_stack_chaos_taken_pct", 6.0, [], []);
+                double cbDps = Quantities.OfDouble("corrupted_blood_on_hit_dps", 100.0, [], []);
+                // Chill & Shock caps (Elementalist 40*125%=50, Voltaxic 90*120%=100 clamped)
+                decimal chillBase = Quantities.Of("ailment_chill_cap", 30m, ["override_cap"], [0m]);
+                decimal chillElem = Quantities.Of("ailment_chill_cap", 40m, ["override_cap"], [40m]);
+                decimal shockBase = Quantities.Of("ailment_shock_cap", 50m, ["voltaxic", "bonus"], [0m, 0m]);
+                decimal shockVoltaxic = Quantities.Of("ailment_shock_cap", 90m, ["voltaxic", "bonus"], [1m, 0m]);
+                Check(curse0 == 0m && curse4 == 2m && Math.Abs(curseMag0) < 1e-9 && Math.Abs(curseMag1 - 1.25) < 1e-9
+                    && impHits0 == 0m && impHits5 == 6m && impRem4 == 4m && Math.Abs(impStored - 120.0) < 1e-9
+                    && Math.Abs(withPerStack - 7.5) < 1e-9 && Math.Abs(cbDps - 120.0) < 1e-9
+                    && chillBase == 37.5m && chillElem == 50m && shockBase == 60m && shockVoltaxic == 100m,
+                    "V14-07 curses (0->0, 4->2), Impale (excluding remaining_hits), Withered, Corrupted Blood DPS, and Elementalist/Voltaxic caps pass");
+
+                // Chill slowdown (50%): normal chill, immunity (chill=0), freeze (>0), reversed (=1), floor respected
+                string[] chillIn = ["freeze", "chill", "reversed", "stat_reduction", "floor_val", "ceiling_val"];
+                double chNormal = Quantities.OfDouble("player_ailment_action_factor", 0.8, chillIn, [0, 20, 0, 0, 0.7, 1.0]);
+                double chImmune = Quantities.OfDouble("player_ailment_action_factor", 1.0, chillIn, [0, 0, 0, 0, 0.7, 1.0]);
+                double chFrozen = Quantities.OfDouble("player_ailment_action_factor", 0.0, chillIn, [100, 20, 0, 0, 0.0, 1.0]);
+                double chRev = Quantities.OfDouble("player_ailment_action_factor", 1.2, chillIn, [0, 20, 1, 0, 0.7, 1.3]);
+                double chFloor = Quantities.OfDouble("player_ailment_action_factor", 0.7, chillIn, [0, 30, 0, 25, 0.7, 1.0]);
+                Check(Math.Abs(chNormal - 0.9) < 1e-9 && Math.Abs(chImmune - 1.0) < 1e-9
+                    && Math.Abs(chFrozen - 0.0) < 1e-9 && Math.Abs(chRev - 1.2) < 1e-9 && Math.Abs(chFloor - 0.7) < 1e-9,
+                    $"V14-07 Chill template preserves immunity/freeze/reversed/floor while softening 20%->0.9 (got {chNormal}/{chImmune}/{chFrozen}/{chRev}/{chFloor})");
+
+                // Monster Slow (50%): normal 30%->0.85, frozen=1->code, slow_pct=0->code, cap_90=1 keeps 0.9 cap, boss floor=0.5 respected
+                string[] slowIn = ["frozen", "slow_pct", "received_factor", "cap_90", "floor"];
+                double slNormal = Quantities.OfDouble("monster_action_speed_factor", 0.7, slowIn, [0, 30, 1.0, 0, 0.0]);
+                double slFrozen = Quantities.OfDouble("monster_action_speed_factor", 0.0, slowIn, [1, 30, 1.0, 1, 0.0]);
+                double slNone = Quantities.OfDouble("monster_action_speed_factor", 1.0, slowIn, [0, 0, 1.0, 0, 0.0]);
+                double slCap90 = Quantities.OfDouble("monster_action_speed_factor", 0.9, slowIn, [0, 5, 1.0, 1, 0.0]);
+                double slBossFloor = Quantities.OfDouble("monster_action_speed_factor", 0.5, slowIn, [0, 80, 0.5, 0, 0.5]);
+                Check(Math.Abs(slNormal - 0.85) < 1e-9 && Math.Abs(slFrozen - 0.0) < 1e-9
+                    && Math.Abs(slNone - 1.0) < 1e-9 && Math.Abs(slCap90 - 0.9) < 1e-9 && Math.Abs(slBossFloor - 0.5) < 1e-9,
+                    $"V14-07 Slow template preserves frozen/zero/cap_90(0.9)/boss floor(0.5) while softening 30%->0.85 (got {slNormal}/{slFrozen}/{slNone}/{slCap90}/{slBossFloor})");
+
+                // Atomic rollback on system layer failure for V14-07
+                isoAil.BeforeSystemCommitHook = () => throw new IOException("Simulated ailments system failure");
+                var rbAil = isoV14.ApplySectionUpdate(ailDesc, isoState.Version, ParseEl("""{"enabled":true,"values":{"ignite_base_duration_seconds":150},"system":{"monster_ailment_threshold_scaling":2.5}}"""));
+                isoAil.BeforeSystemCommitHook = null;
+                double ignAfterRb = Quantities.OfDouble("ignite_base_duration_seconds", 4.0, [], []);
+                Check(!rbAil.Ok && Math.Abs(ignAfterRb - 3.6) < 1e-9 && Math.Abs(SystemSettings.Default.MonsterAilmentThresholdScaling - 0.0) < 1e-9,
+                    $"V14-07 rolls back formulas atomically when system commit throws (ignite stayed {ignAfterRb}s)");
+
+                // Disable V14-07 -> clears formulas and restores monster_ailment_threshold_scaling=1.0
+                Check(isoV14.ApplySectionUpdate(ailDesc, isoState.Version, AilmentsConfig.DefaultJsonElement).Ok
+                    && !isoAil.HasActiveOverrides && isoLab.ActiveOverrideCount == 0
+                    && Math.Abs(SystemSettings.Default.MonsterAilmentThresholdScaling - 1.0) < 1e-9,
+                    "V14-07 disable clears formulas and restores MonsterAilmentThresholdScaling=1.0");
+
+                // --- V14-08 Live Runtime Tests ---
+                var recDesc = isoReg.Find("recovery")!;
+                var recApply = isoV14.ApplySectionUpdate(recDesc, isoState.Version, ParseEl("""
+                {
+                    "enabled": true,
+                    "values": {
+                        "ward_restoration_delay_seconds": 90,
+                        "energy_shield_recharge_delay_seconds": 90,
+                        "energy_shield_recharge_per_minute": 120,
+                        "leech_max_per_instance": 120,
+                        "leech_max_per_second": 120,
+                        "recoup_rate_per_second": 150,
+                        "mana_recoup_total": 120,
+                        "petrified_blood_deferred_loss": 80
+                    }
+                }
+                """));
+                Check(recApply.Ok && isoRec.HasActiveOverrides && isoLab.ActiveOverrideCount == 8,
+                    "V14-08 activates all 8 recovery formulas");
+
+                double ward0 = Quantities.OfDouble("ward_restoration_delay_seconds", 0.0, [], []);
+                double ward2 = Quantities.OfDouble("ward_restoration_delay_seconds", 2.0, [], []);
+                double esDel0 = Quantities.OfDouble("energy_shield_recharge_delay_seconds", 0.0, [], []);
+                double esDel2 = Quantities.OfDouble("energy_shield_recharge_delay_seconds", 2.0, [], []);
+                double esRech0 = Quantities.OfDouble("energy_shield_recharge_per_minute", 0.0, [], []);
+                double esRech600 = Quantities.OfDouble("energy_shield_recharge_per_minute", 600.0, [], []);
+                double lInst = Quantities.OfDouble("leech_max_per_instance", 100.0, [], []);
+                double lSec = Quantities.OfDouble("leech_max_per_second", 200.0, [], []);
+                double mRec0 = Quantities.OfDouble("mana_recoup_total", 0.0, [], []);
+                double mRec100 = Quantities.OfDouble("mana_recoup_total", 100.0, [], []);
+                double pbDef = Quantities.OfDouble("petrified_blood_deferred_loss", 400.0, [], []);
+
+                // Live RecoupRecovery: add hit while 150% active, turn off mid-effect, verify pool continues cleanly without reset!
+                var recoupPool = new RecoupRecovery();
+                recoupPool.Add(0.0, 400.0, 4.0); // base 100/s * 150% = 150/s
+                double take1 = recoupPool.Take(1.0); // 150
+                Check(isoV14.ApplySectionUpdate(recDesc, isoState.Version, RecoveryConfig.DefaultJsonElement).Ok
+                    && !isoRec.HasActiveOverrides && isoLab.ActiveOverrideCount == 0,
+                    "V14-08 disables cleanly mid-effect");
+                double takeRest = recoupPool.Take(4.0); // remaining 3s * 150/s = 450 (not wiped!)
+                Check(Math.Abs(ward0) < 1e-9 && Math.Abs(ward2 - 1.8) < 1e-9
+                    && Math.Abs(esDel0) < 1e-9 && Math.Abs(esDel2 - 1.8) < 1e-9
+                    && Math.Abs(esRech0) < 1e-9 && Math.Abs(esRech600 - 720.0) < 1e-9
+                    && Math.Abs(lInst - 120.0) < 1e-9 && Math.Abs(lSec - 240.0) < 1e-9
+                    && Math.Abs(mRec0) < 1e-9 && Math.Abs(mRec100 - 120.0) < 1e-9
+                    && Math.Abs(pbDef - 320.0) < 1e-9
+                    && Math.Abs(take1 - 150.0) < 1e-9 && Math.Abs(takeRest - 450.0) < 1e-9,
+                    $"V14-08 zero rate stays 0, 2*90%=1.8, and disabling mid-effect does not reset active RecoupRecovery pool ({take1}+{takeRest})");
+
+                // Idempotent double Dispose on all 3 engines
+                isoGuard.Dispose(); isoGuard.Dispose();
+                isoAil.Dispose(); isoAil.Dispose();
+                isoRec.Dispose(); isoRec.Dispose();
+                isoCoord.ClearLayer("v14-limits");
+                Check(isoGuard.IsDisposed && isoAil.IsDisposed && isoRec.IsDisposed
+                    && !isoLab.HasActiveScopedHandle && isoLab.ActiveOverrideCount == 0
+                    && SystemSettings.Default.MonsterBaseCritChancePermyriad == 500
+                    && Math.Abs(SystemSettings.Default.MonsterAilmentThresholdScaling - 1.0) < 1e-9,
+                    "V14-06/07/08 double Dispose is idempotent and releases all sheets and SystemSettings layers cleanly");
+            }
+
+            // =========================================================================
+            // PART 4: Shared F-Profile Integration & Live HTTP Dual-Mode (7075 + 7076)
+            // =========================================================================
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            var hState = new BalanceStudioState(_ => { });
+            var hAccess = new AccessControl(_ => { });
+            using var hCoord = new SystemSettingsCoordinator(_ => { });
+            using var hV14 = new V14Engine(hState, "v14-combat-http", _ => { });
+            hV14.Start();
+            using var hLab = new FormulaLabEngine("v14-combat-http", _ => { });
+            hLab.Register(hV14);
+            using var hGuard = new DefenceEngine(hLab, hCoord, _ => { });
+            hGuard.Register(hV14);
+            using var hAil = new AilmentsEngine(hLab, hCoord, _ => { });
+            hAil.Register(hV14);
+            using var hRec = new RecoveryEngine(hLab, _ => { });
+            hRec.Register(hV14);
+
+            var cleanSnap = new BalanceSnapshot(
+                new Dictionary<string, GemOverride>(), new(), new Dictionary<string, UniqueOverride>(),
+                new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new());
+            Check(RevisionHistoryService.CountActiveEdits(cleanSnap with { V14 = hState.Current.V14 }) == 0
+                && !StudioSubsystemState.FromSnapshot(cleanSnap with { V14 = hState.Current.V14 }).IsActive("v14Guard")
+                && !StudioSubsystemState.FromSnapshot(cleanSnap with { V14 = hState.Current.V14 }).IsActive("v14Ailments")
+                && !StudioSubsystemState.FromSnapshot(cleanSnap with { V14 = hState.Current.V14 }).IsActive("v14Recovery")
+                && hV14.GetPublicRules(allowPlayerPublication: true).IsEmpty,
+                "V14-06/07/08 shared registry starts completely neutral (0 edits, 0 compatibility flags, 0 public rules)");
+
+            // Disabled with non-default fields still counts as 0 edits and 0 rules
+            Check(hV14.ApplySectionUpdate(hV14.Registry.Find("guard")!, hState.Version, ParseEl("""{"enabled":false,"values":{"armour_damage_reduction":110},"system":{"monster_base_crit_chance_permyriad":700}}""")).Ok
+                && RevisionHistoryService.CountActiveEdits(cleanSnap with { V14 = hState.Current.V14 }) == 0
+                && hV14.GetPublicRules(allowPlayerPublication: false).IsEmpty,
+                "V14-06/07/08 disabled section with non-default fields yields 0 active edits and 0 public rules");
+
+            // Activate all 3 on shared V14Registry
+            Check(hV14.ApplySectionUpdate(hV14.Registry.Find("guard")!, hState.Version, ParseEl("""{"enabled":true,"values":{"armour_damage_reduction":110,"maximum_resistance":{"shift":2,"scale":150,"limit":null}},"system":{"monster_base_crit_chance_permyriad":600}}""")).Ok
+                && hV14.ApplySectionUpdate(hV14.Registry.Find("ailments")!, hState.Version, ParseEl("""{"enabled":true,"values":{"ignite_base_duration_seconds":90,"wave15_curse_limit":2},"system":{"monster_ailment_threshold_scaling":1.25}}""")).Ok
+                && hV14.ApplySectionUpdate(hV14.Registry.Find("recovery")!, hState.Version, ParseEl("""{"enabled":true,"values":{"ward_restoration_delay_seconds":90,"energy_shield_recharge_delay_seconds":90}}""")).Ok,
+                "V14-06/07/08 activate cleanly together on shared V14Registry");
+
+            var actSnap = cleanSnap with { V14 = hState.Current.V14 };
+            var subSt = StudioSubsystemState.FromSnapshot(actSnap);
+            var projDiff = V14Registry.Shared.ProjectForPresetScope("difficulty", hState.Current.EffectiveV14);
+            var projAll = V14Registry.Shared.ProjectForPresetScope("all", hState.Current.EffectiveV14);
+            var projLoot = V14Registry.Shared.ProjectForPresetScope("loot", hState.Current.EffectiveV14);
+            Check(RevisionHistoryService.CountActiveEdits(actSnap) == 3
+                && subSt.V14Rules && subSt.IsActive("v14Guard") && subSt.IsActive("v14Ailments") && subSt.IsActive("v14Recovery")
+                && projDiff is not null && projDiff.Sections.ContainsKey("guard") && projDiff.Sections.ContainsKey("ailments") && projDiff.Sections.ContainsKey("recovery")
+                && projAll is not null && projAll.Sections.ContainsKey("guard") && projAll.Sections.ContainsKey("ailments") && projAll.Sections.ContainsKey("recovery")
+                && (projLoot is null || (!projLoot.Sections.ContainsKey("guard") && !projLoot.Sections.ContainsKey("ailments") && !projLoot.Sections.ContainsKey("recovery"))),
+                "V14-06/07/08 integrate with RevisionHistoryService (3 edits), ModCompatibilityRegistry, and PresetManager (difficulty/all, excl. loot)");
+
+            string modWebRoot = Path.Combine(modDir, "Web");
+            var pnRu = new PatchNotes(true, "Test", hState.Version, modWebRoot);
+            pnRu.Build(actSnap, new AccessConfig());
+            var pnEn = new PatchNotes(false, "Test", hState.Version, modWebRoot);
+            pnEn.Build(actSnap, new AccessConfig());
+            var adminEn = JsonSerializer.SerializeToElement(pnEn.BuildAdminChanges(actSnap, new AccessConfig()));
+            var diffItems = adminEn.GetProperty("Groups").EnumerateArray()
+                .Where(g => g.GetProperty("Tab").GetString() == "difficulty")
+                .SelectMany(g => g.GetProperty("Items").EnumerateArray())
+                .ToList();
+            var pubRules = hV14.GetPublicRules(allowPlayerPublication: false);
+            string allEnPub = string.Join(" | ", pubRules.Select(r => r.TitleEn + " " + r.ValueEn));
+            Check(!HasCyrillic(pnEn.Text + "\n" + pnEn.Markdown)
+                && !pnEn.Text.Contains("permyriad", StringComparison.OrdinalIgnoreCase)
+                && !pnEn.Text.Contains("armour_damage_reduction", StringComparison.Ordinal)
+                && !pnEn.Text.Contains("ignite_base_duration_seconds", StringComparison.Ordinal)
+                && !pnEn.Text.Contains("ward_restoration_delay_seconds", StringComparison.Ordinal)
+                && diffItems.Any(i => i.GetProperty("TargetKey").GetString() == "v1406")
+                && diffItems.Any(i => i.GetProperty("TargetKey").GetString() == "v1407")
+                && diffItems.Any(i => i.GetProperty("TargetKey").GetString() == "v1408")
+                && pnRu.Text.Contains("Защита и криты", StringComparison.Ordinal)
+                && pnRu.Text.Contains("Девять состояний и проклятия", StringComparison.Ordinal)
+                && pnRu.Text.Contains("Восстановление", StringComparison.Ordinal)
+                && pubRules.Length == 3
+                && !HasCyrillic(allEnPub)
+                && !allEnPub.Contains("permyriad", StringComparison.OrdinalIgnoreCase)
+                && !allEnPub.Contains("armour_damage_reduction", StringComparison.Ordinal),
+                "V14-06/07/08 PatchNotes and public rules emit localized RU/EN entries (0 Cyrillic in EN, 0 raw IDs, targetKeys v1406/v1407/v1408)");
+
+            // Reset neutral before live HTTP tests
+            hV14.ApplySectionUpdate(hV14.Registry.Find("guard")!, hState.Version, DefenceConfig.DefaultJsonElement);
+            hV14.ApplySectionUpdate(hV14.Registry.Find("ailments")!, hState.Version, AilmentsConfig.DefaultJsonElement);
+            hV14.ApplySectionUpdate(hV14.Registry.Find("recovery")!, hState.Version, RecoveryConfig.DefaultJsonElement);
+
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+
+                foreach (bool useTcpFallback in new[] { false, true })
+                {
+                    string modeTag = useTcpFallback ? "TcpListener" : "HttpListener";
+                    int adminPort = PickFreePort(), guestPort = PickFreePort();
+                    while (guestPort == adminPort) guestPort = PickFreePort();
+
+                    object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                    {
+                        "port" => adminPort,
+                        "modFolder" => modDir,
+                        "state" => hState,
+                        "access" => hAccess,
+                        "uniqueCatalog" => uniqueCat,
+                        "v14Engine" => hV14,
+                        "log" => (Action<string>)(_ => { }),
+                        _ => null
+                    };
+
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = useTcpFallback;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                    Check(srv.IsListening && srv.PortalRunning
+                        && (!useTcpFallback || (srv.UsingTcpFallback && srv.PortalUsingTcpFallback)),
+                        $"V14-06/07/08 HTTP server listening on admin+guest ({modeTag})");
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false })
+                        { Timeout = TimeSpan.FromSeconds(15) };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                    // Admin GET endpoints + JS assets + neutral guest rules
+                    using (var rGuard = await http.GetAsync(adminBase + "/api/v14/guard"))
+                    using (var rAil = await http.GetAsync(adminBase + "/api/v14/ailments"))
+                    using (var rRec = await http.GetAsync(adminBase + "/api/v14/recovery"))
+                    using (var jsG = await http.GetAsync(adminBase + "/js/v14-guard.js"))
+                    using (var jsA = await http.GetAsync(adminBase + "/js/v14-ailments.js"))
+                    using (var jsR = await http.GetAsync(adminBase + "/js/v14-recovery.js"))
+                    using (var gEmpty = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    {
+                        var jG = ParseEl(await rGuard.Content.ReadAsStringAsync());
+                        var jA = ParseEl(await rAil.Content.ReadAsStringAsync());
+                        var jR = ParseEl(await rRec.Content.ReadAsStringAsync());
+                        var jE = ParseEl(await gEmpty.Content.ReadAsStringAsync());
+                        Check((int)rGuard.StatusCode == 200 && jG.GetProperty("ok").GetBoolean()
+                            && jG.GetProperty("meta").GetProperty("rows").GetArrayLength() == 18
+                            && jG.GetProperty("meta").GetProperty("system").GetArrayLength() == 1
+                            && (int)rAil.StatusCode == 200 && jA.GetProperty("ok").GetBoolean()
+                            && jA.GetProperty("meta").GetProperty("rows").GetArrayLength() == 19
+                            && jA.GetProperty("meta").GetProperty("system").GetArrayLength() == 1
+                            && (int)rRec.StatusCode == 200 && jR.GetProperty("ok").GetBoolean()
+                            && jR.GetProperty("meta").GetProperty("rows").GetArrayLength() == 8
+                            && (int)jsG.StatusCode == 200 && (int)jsA.StatusCode == 200 && (int)jsR.StatusCode == 200
+                            && (int)gEmpty.StatusCode == 200 && jE.GetProperty("rows").GetArrayLength() == 0,
+                            $"V14-06/07/08 admin GET (18/19/8 rows), JS assets, and neutral guest rules=[] pass ({modeTag})");
+                    }
+
+                    // Formula catalog HTTP links to difficulty/guard, difficulty/ailments, difficulty/recovery
+                    using (var fG = await http.GetAsync(adminBase + "/api/v14/formulas?q=armour_damage_reduction&editable=1"))
+                    using (var fA = await http.GetAsync(adminBase + "/api/v14/formulas?q=ignite_base_duration_seconds&editable=1"))
+                    using (var fR = await http.GetAsync(adminBase + "/api/v14/formulas?q=ward_restoration_delay_seconds&editable=1"))
+                    {
+                        var jfG = ParseEl(await fG.Content.ReadAsStringAsync());
+                        var jfA = ParseEl(await fA.Content.ReadAsStringAsync());
+                        var jfR = ParseEl(await fR.Content.ReadAsStringAsync());
+                        Check((int)fG.StatusCode == 200 && jfG.GetProperty("rows")[0].GetProperty("sheetRoute").GetString() == "difficulty/guard"
+                            && (int)fA.StatusCode == 200 && jfA.GetProperty("rows")[0].GetProperty("sheetRoute").GetString() == "difficulty/ailments"
+                            && (int)fR.StatusCode == 200 && jfR.GetProperty("rows")[0].GetProperty("sheetRoute").GetString() == "difficulty/recovery",
+                            $"V14-05 HTTP catalog returns difficulty/guard, difficulty/ailments, difficulty/recovery sheet links ({modeTag})");
+                    }
+
+                    // X-BS-Skip-Revision: 1 on guard & ailments, final commit on recovery -> strictly 1 revision!
+                    srv.Revisions.RecordBaselineIfEmpty(srv.Revisions.CaptureFilesInMemory(), 0);
+                    var prevRevIds = srv.Revisions.ListSummaries().Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+                    using (var reqG = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/guard"))
+                    {
+                        reqG.Headers.Add("X-BS-Skip-Revision", "1");
+                        reqG.Content = new StringContent(
+                            $"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"armour_damage_reduction\":110}},\"system\":{{\"monster_base_crit_chance_permyriad\":600}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respG = await http.SendAsync(reqG);
+                        Check((int)respG.StatusCode == 200 && srv.Revisions.ListSummaries().Count(r => !prevRevIds.Contains(r.Id)) == 0,
+                            $"V14-06 POST with X-BS-Skip-Revision: 1 skips revision ({modeTag})");
+                    }
+                    using (var reqA = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/ailments"))
+                    {
+                        reqA.Headers.Add("X-BS-Skip-Revision", "1");
+                        reqA.Content = new StringContent(
+                            $"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"ignite_base_duration_seconds\":90}},\"system\":{{\"monster_ailment_threshold_scaling\":1.25}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respA = await http.SendAsync(reqA);
+                        Check((int)respA.StatusCode == 200 && srv.Revisions.ListSummaries().Count(r => !prevRevIds.Contains(r.Id)) == 0,
+                            $"V14-07 POST with X-BS-Skip-Revision: 1 skips revision ({modeTag})");
+                    }
+                    using (var reqR = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/recovery"))
+                    {
+                        reqR.Content = new StringContent(
+                            $"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"ward_restoration_delay_seconds\":90,\"energy_shield_recharge_delay_seconds\":90}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respR = await http.SendAsync(reqR);
+                        var newRevs = srv.Revisions.ListSummaries().Where(r => !prevRevIds.Contains(r.Id)).ToList();
+                        Check((int)respR.StatusCode == 200 && newRevs.Count == 1
+                            && newRevs[0].Section == "difficulty" && newRevs[0].Reason == "v14_recovery",
+                            $"V14-08 final POST commits strictly 1 revision ({modeTag})");
+                    }
+
+                    // HTTP 409 / 422 / 400 / 405 guards
+                    using (var r409 = await http.PostAsync(adminBase + "/api/v14/guard",
+                        new StringContent("""{"version":0,"config":{"enabled":true,"values":{"armour_damage_reduction":110},"system":{}}}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422Eva = await http.PostAsync(adminBase + "/api/v14/guard",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"evasion_chance_clamped\":110}},\"system\":{{}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422Imp = await http.PostAsync(adminBase + "/api/v14/ailments",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"impale_remaining_hits\":110}},\"system\":{{}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422Rec = await http.PostAsync(adminBase + "/api/v14/recovery",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"ward_restoration_delay_seconds\":9}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r400 = await http.PostAsync(adminBase + "/api/v14/recovery",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"extra\":1,\"values\":{{}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r405 = await http.SendAsync(new HttpRequestMessage(HttpMethod.Delete, adminBase + "/api/v14/guard")))
+                    {
+                        Check((int)r409.StatusCode == 409 && (int)r422Eva.StatusCode == 422
+                            && (int)r422Imp.StatusCode == 422 && (int)r422Rec.StatusCode == 422
+                            && (int)r400.StatusCode == 400 && (int)r405.StatusCode == 405,
+                            $"V14-06/07/08 HTTP enforces exact 409/422/400/405 contracts ({modeTag})");
+                    }
+
+                    // Guest :7076 -> public rules (3 rows, 0 Cyrillic EN, 0 raw IDs) & strict 403 on all admin routes and JS files!
+                    using (var gRulesEn = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    using (var gRulesRu = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=ru"))
+                    using (var gGGet = await http.GetAsync(guestBase + "/api/v14/guard"))
+                    using (var gGPost = await http.PostAsync(guestBase + "/api/v14/guard", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gAGet = await http.GetAsync(guestBase + "/api/v14/ailments"))
+                    using (var gAPost = await http.PostAsync(guestBase + "/api/v14/ailments", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gRGet = await http.GetAsync(guestBase + "/api/v14/recovery"))
+                    using (var gRPost = await http.PostAsync(guestBase + "/api/v14/recovery", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gGJs = await http.GetAsync(guestBase + "/js/v14-guard.js"))
+                    using (var gAJs = await http.GetAsync(guestBase + "/js/v14-ailments.js"))
+                    using (var gRJs = await http.GetAsync(guestBase + "/js/v14-recovery.js"))
+                    {
+                        var jEn = ParseEl(await gRulesEn.Content.ReadAsStringAsync());
+                        var jRu = ParseEl(await gRulesRu.Content.ReadAsStringAsync());
+                        var enRows = jEn.GetProperty("rows").EnumerateArray().ToList();
+                        var ruRows = jRu.GetProperty("rows").EnumerateArray().ToList();
+                        string enTxt = string.Join(" | ", enRows.Select(r => (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                        string ruTxt = string.Join(" | ", ruRows.Select(r => (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                        Check((int)gRulesEn.StatusCode == 200 && (int)gRulesRu.StatusCode == 200
+                            && enRows.Count == 3 && ruRows.Count == 3
+                            && !HasCyrillic(enTxt)
+                            && ruTxt.Contains("Защита и криты", StringComparison.Ordinal)
+                            && ruTxt.Contains("Девять состояний и проклятия", StringComparison.Ordinal)
+                            && ruTxt.Contains("Восстановление", StringComparison.Ordinal)
+                            && !enTxt.Contains("armour_damage_reduction", StringComparison.Ordinal)
+                            && !enTxt.Contains("ignite_base_duration_seconds", StringComparison.Ordinal)
+                            && !enTxt.Contains("ward_restoration_delay_seconds", StringComparison.Ordinal)
+                            && !enTxt.Contains("permyriad", StringComparison.OrdinalIgnoreCase)
+                            && (int)gGGet.StatusCode == 403 && (int)gGPost.StatusCode == 403
+                            && (int)gAGet.StatusCode == 403 && (int)gAPost.StatusCode == 403
+                            && (int)gRGet.StatusCode == 403 && (int)gRPost.StatusCode == 403
+                            && (int)gGJs.StatusCode == 403 && (int)gAJs.StatusCode == 403 && (int)gRJs.StatusCode == 403,
+                            $"V14-06/07/08 guest :7076 serves clean public rules (0 Cyrillic EN, 0 raw IDs) and strict 403 on all admin routes & JS ({modeTag})");
+                    }
+
+                    // Reset neutral between HttpListener and TcpListener runs
+                    hV14.ApplySectionUpdate(hV14.Registry.Find("guard")!, hState.Version, DefenceConfig.DefaultJsonElement);
+                    hV14.ApplySectionUpdate(hV14.Registry.Find("ailments")!, hState.Version, AilmentsConfig.DefaultJsonElement);
+                    hV14.ApplySectionUpdate(hV14.Registry.Find("recovery")!, hState.Version, RecoveryConfig.DefaultJsonElement);
+                }
+            }
+        }
+        finally
+        {
+            SystemSettings.Default.Replace(origSysValues);
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
         }
     }
 

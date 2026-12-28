@@ -173,7 +173,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_LIMITS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_GUARD_I18N','V14_AILMENTS_I18N','V14_RECOVERY_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_LIMITS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -4275,6 +4275,339 @@ async function runV14FrameworkVmTests() {
       && modalOldRu.includes('Нет данных в снимке') && modalOldRu.includes('+3'),
       'V14-25 bsCharacterModalHtml renders Bandit choice, Paragon +N note, and legacy null-bandit snapshots cleanly (0 Cyrillic in EN)');
   }
+
+  // 20) V14-06 (Defences & crits), V14-07 (Nine ailments & curses), V14-08 (Recovery):
+  //     static DOM in #panelDifficulty, exact RU/EN contract labels, pure DOM without innerHTML/fetch/bsView(..., true),
+  //     0 guest portal exposure, Ctrl+K routes, and interactive VM tests (presets, preview, partial save, RU->EN draft preservation).
+  {
+    const diffSection = html.split('id="panelDifficulty"')[1]?.split('</section>')[0] || '';
+    const portalHtmlRaw = read('portal.html');
+    const guardJs = scripts.get('js/v14-guard.js') || '';
+    const ailJs = scripts.get('js/v14-ailments.js') || '';
+    const recJs = scripts.get('js/v14-recovery.js') || '';
+
+    // Static DOM anchors & script load order inside #panelDifficulty
+    const idx05 = diffSection.indexOf('id="v1405"');
+    const idx06 = diffSection.indexOf('id="v1406"');
+    const idx07 = diffSection.indexOf('id="v1407"');
+    const idx08 = diffSection.indexOf('id="v1408"');
+    check(idx05 > 0 && idx06 > idx05 && idx07 > idx06 && idx08 > idx07
+      && diffSection.includes('id="v1406Btn"') && diffSection.includes('<h2 id="v1406Title" tabindex="-1"')
+      && diffSection.includes('id="v1407Btn"') && diffSection.includes('<h2 id="v1407Title" tabindex="-1"')
+      && diffSection.includes('id="v1408Btn"') && diffSection.includes('<h2 id="v1408Title" tabindex="-1"')
+      && (html.match(/id="bsUnsavedBar"/g) || []).length === 1,
+      'V14-06/07/08 static anchors live in order (1/2/3 after v1405) inside #panelDifficulty with strictly one #bsUnsavedBar');
+
+    const s05 = html.indexOf('/js/v14-formulas.js');
+    const s06 = html.indexOf('/js/v14-guard.js');
+    const s07 = html.indexOf('/js/v14-ailments.js');
+    const s08 = html.indexOf('/js/v14-recovery.js');
+    check(s05 > 0 && s06 > s05 && s07 > s06 && s08 > s07,
+      'V14-06/07/08 scripts load in exact order after v14-formulas.js in index.html');
+
+    for (const [tag, src, file, slug] of [
+      ['V14-06', guardJs, 'v14-guard.js', 'guard'],
+      ['V14-07', ailJs, 'v14-ailments.js', 'ailments'],
+      ['V14-08', recJs, 'v14-recovery.js', 'recovery'],
+    ]) {
+      check(src.length > 0
+        && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(src)
+        && !/\bfetch\s*\(/.test(src)
+        && !/\b(?:window\.)?(?:alert|confirm)\s*\(/.test(src)
+        && !/bsView\s*\([^)]*,\s*true\s*\)/.test(src)
+        && !/#[0-9a-f]{3,8}\b/i.test(src)
+        && !portalHtmlRaw.includes(file)
+        && !portal.includes('/api/v14/' + slug),
+        `${tag} JS enforces pure DOM, 0 fetch/alert/confirm/bsView(..., true)/#hex, and 0 guest portal exposure`);
+    }
+
+    // Exact RU/EN dictionary labels & banned jargon exclusion
+    const gRu = dictionaries.V14_GUARD_I18N.ru, gEn = dictionaries.V14_GUARD_I18N.en;
+    const aRu = dictionaries.V14_AILMENTS_I18N.ru, aEn = dictionaries.V14_AILMENTS_I18N.en;
+    const rRu = dictionaries.V14_RECOVERY_I18N.ru, rEn = dictionaries.V14_RECOVERY_I18N.en;
+    check(gRu.btn === 'Защита и криты' && gEn.btn === 'Defences and critical strikes'
+      && gRu.title === 'Защита и криты' && gEn.title === 'Defences and critical strikes'
+      && gRu.main === 'Броня' && gEn.main === 'Armour'
+      && gRu.second === 'Сопротивления' && gEn.second === 'Resistances'
+      && gRu.more === 'Критические удары' && gEn.more === 'Critical strikes'
+      && gRu.on === 'Включить' && gEn.on === 'Enable'
+      && aRu.btn === 'Девять состояний и проклятия' && aEn.btn === 'Nine ailments and curses'
+      && aRu.title === 'Девять состояний и проклятия' && aEn.title === 'Nine ailments and curses'
+      && aRu.main === 'Урон со временем' && aEn.main === 'Damage over time'
+      && aRu.second === 'Стихии' && aEn.second === 'Elements'
+      && aRu.more === 'Альтернативные состояния' && aEn.more === 'Alternate ailments'
+      && aRu.on === 'Включить' && aEn.on === 'Enable'
+      && rRu.btn === 'Восстановление' && rEn.btn === 'Recovery'
+      && rRu.title === 'Восстановление' && rEn.title === 'Recovery'
+      && rRu.main === 'Оберег' && rEn.main === 'Ward'
+      && rRu.second === 'Энергетический щит' && rEn.second === 'Energy shield'
+      && rRu.more === 'Похищение и возврат' && rEn.more === 'Leech and recoup'
+      && rRu.on === 'Включить' && rEn.on === 'Enable',
+      'V14-06/07/08 I18N dictionaries match exact RU/EN contract tables');
+
+    const allCombatCopy = [gRu, gEn, aRu, aEn, rRu, rEn]
+      .flatMap(d => Object.values(d))
+      .filter(v => typeof v === 'string')
+      .join(' ');
+    check(!/\b(?:client\.db|zero-alloc|fx_quantities|permyriad|armour_damage_reduction|ignite_base_duration_seconds|ward_restoration_delay_seconds|impale_remaining_hits)\b/i.test(allCombatCopy),
+      'V14-06/07/08 user-facing copy excludes internal jargon and raw formula IDs');
+
+    // Ctrl+K search checks in RU & EN
+    for (const [q, expectedSel, expectedSub] of [
+      ['уклонение', '#v1406Title', 'v1406Btn'],
+      ['defences and critical strikes', '#v1406Title', 'v1406Btn'],
+      ['поджог', '#v1407Title', 'v1407Btn'],
+      ['nine ailments', '#v1407Title', 'v1407Btn'],
+      ['лич', '#v1408Title', 'v1408Btn'],
+      ['recovery', '#v1408Title', 'v1408Btn'],
+    ]) {
+      searchContext.lang = /[а-яё]/i.test(q) ? 'ru' : 'en';
+      const hits = jump.results(jump.build(), q);
+      check(hits.some(h => h.item.selector === expectedSel && h.item.tab === 'difficulty' && h.item.sub === expectedSub),
+        `V14-06/07/08 Ctrl+K "${q}" reaches ${expectedSel} via difficulty//${expectedSub}`);
+    }
+
+    // Shared VM harness with real v14.js + v14-guard.js + v14-ailments.js + v14-recovery.js
+    const cDom = createMiniDom();
+    const diffSecC = cDom.sectionByTab.get('difficulty');
+    for (const n of ['v1406', 'v1407', 'v1408']) {
+      const b = cDom.document.createElement('button');
+      b.id = n + 'Btn';
+      b.hidden = true;
+      const card = cDom.document.createElement('div');
+      card.id = n;
+      card.className = 'v14-card';
+      card.hidden = true;
+      const h2 = cDom.document.createElement('h2');
+      h2.id = n + 'Title';
+      h2.setAttribute('tabindex', '-1');
+      card.append(h2);
+      diffSecC.append(b, card);
+    }
+
+    let cViewResets = 0;
+    const cSaves = [];
+    const cBaselines = new Map();
+    const cStore = {
+      guard: { enabled: false, values: {}, system: {} },
+      ailments: { enabled: false, values: {}, system: {} },
+      recovery: { enabled: false, values: {} },
+    };
+    let cVer = 1;
+    const cCtx = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone, URLSearchParams, AbortController,
+      document: cDom.document,
+      $: id => cDom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      studioSignal: { aborted: false },
+      bsView: (_k, r) => { if (r) cViewResets++; return new AbortController().signal; },
+      bsToast: () => {},
+      toast: () => {},
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      studioNav: {
+        register: () => {},
+        baseline: (k, readFn) => { cBaselines.set(k, readFn()); },
+        patchBaseline: (k, patch) => { cBaselines.set(k, { ...(cBaselines.get(k) || {}), ...patch }); },
+        refresh: () => {},
+        syncUnsavedBar: () => {},
+      },
+      BS14: {
+        _sheets: new Map(),
+        register(spec) { this._sheets.set(spec.id, spec); },
+        getSection: async (slug) => ({
+          ok: true, status: 200,
+          data: { ok: true, version: cVer, config: structuredClone(cStore[slug] || { enabled: false, values: {} }), meta: {} },
+        }),
+        saveSection: async (slug, cfg, opts) => {
+          cVer++;
+          cSaves.push({ slug, cfg: structuredClone(cfg), skipRevision: !!opts?.skipRevision });
+          cStore[slug] = structuredClone(cfg);
+          return { ok: true, status: 200, data: { ok: true, version: cVer, config: structuredClone(cfg), meta: {} } };
+        },
+      },
+    });
+    cCtx.window = cCtx;
+    vm.runInContext(guardJs, cCtx, { filename: 'v14-guard.js' });
+    vm.runInContext(ailJs, cCtx, { filename: 'v14-ailments.js' });
+    vm.runInContext(recJs, cCtx, { filename: 'v14-recovery.js' });
+
+    const walkDom = n => (n.textContent || '') + ' ' + (n.children || []).map(walkDom).join(' ');
+
+    // --- V14-06 VM checks ---
+    const root06 = cDom.document.getElementById('v1406');
+    cCtx.v14Guard.enter(root06);
+    await new Promise(r => setTimeout(r, 0));
+    check(cDom.document.getElementById('v1406Title')?.textContent === 'Защита и криты'
+      && cDom.document.getElementById('v1406Main')?.textContent === 'Броня'
+      && cDom.document.getElementById('v1406Second')?.textContent === 'Сопротивления'
+      && cDom.document.getElementById('v1406More')?.textContent === 'Критические удары'
+      && cDom.document.getElementById('v1406On') !== null
+      && cDom.document.getElementById('v1406_f_r_evasion') === null,
+      'V14-06 VM mounts exact RU DOM labels and keeps Evasion read-only (no editable input)');
+
+    cCtx.v14Guard.applyPreset('gentle');
+    const stG = cCtx.v14Guard.getState().draft;
+    cDom.document.getElementById('v1406PreviewBtn').click();
+    const prevArmRu = cDom.document.getElementById('v1406PrevArmour')?.textContent || '';
+    check(stG.enabled === false
+      && stG['v:armour_damage_reduction'] === '110'
+      && stG['v:critical_damage'] === ''
+      && stG['v:crit_damage_factor'] === ''
+      && prevArmRu.includes('40% → 44%')
+      && prevArmRu.includes('89% → 90%'),
+      'V14-06 Gentle preset sets armour=110 without enabling/stacking crits, and preview computes 40%->44% and 89%->90%');
+
+    // Fortification 150% -> 0.7, Tick 125% -> 0.066, crit chain warning when both crit fields edited, RU->EN preserves draft & 0 Cyrillic
+    const fortIn = cDom.document.getElementById('v1406_f_r_fortHit');
+    fortIn.value = '150'; fortIn.oninput();
+    const stunIn = cDom.document.getElementById('v1406_f_r_stunDur');
+    stunIn.value = '125'; stunIn.oninput();
+    const cdIn = cDom.document.getElementById('v1406_f_r_critDmg');
+    const cfIn = cDom.document.getElementById('v1406_f_r_critFactor');
+    cdIn.value = '110'; cdIn.oninput();
+    cfIn.value = '115'; cfIn.oninput();
+    check(cDom.document.getElementById('v1406PrevFort')?.textContent.includes('0.8 → 0.7')
+      && cDom.document.getElementById('v1406PrevTick')?.textContent.includes('0.033 с → 0.066 с')
+      && cDom.document.getElementById('v1406CritChainWarn')?.hidden === false,
+      'V14-06 VM preview computes Fort 0.8->0.7, Tick 0.033->0.066, and shows crit chain warning when both multipliers edited');
+
+    cCtx.lang = 'en';
+    cCtx.v14Guard.localize(root06, 'en');
+    const en06 = walkDom(root06);
+    check(!/[а-яё]/i.test(en06)
+      && cCtx.v14Guard.getState().draft['v:armour_damage_reduction'] === '110'
+      && cDom.document.getElementById('v1406Title')?.textContent === 'Defences and critical strikes'
+      && cViewResets === 0,
+      'V14-06 RU->EN preserves unsaved draft, emits 0 Cyrillic, and never calls bsView(..., true)');
+
+    // --- V14-07 VM checks ---
+    cCtx.lang = 'ru';
+    const root07 = cDom.document.getElementById('v1407');
+    cCtx.v14Ailments.enter(root07);
+    await new Promise(r => setTimeout(r, 0));
+    const ru07 = walkDom(root07);
+    const nineRu = ['Поджог', 'Кровотечение', 'Отравление', 'Охлаждение', 'Заморозка', 'Шок', 'Опаление', 'Хрупкость', 'Ошеломление'];
+    check(cDom.document.getElementById('v1407Title')?.textContent === 'Девять состояний и проклятия'
+      && cDom.document.getElementById('v1407Main')?.textContent === 'Урон со временем'
+      && cDom.document.getElementById('v1407Second')?.textContent === 'Стихии'
+      && cDom.document.getElementById('v1407More')?.textContent === 'Альтернативные состояния'
+      && nineRu.every(name => ru07.includes(name))
+      && cDom.document.getElementById('v1407_f_impale_remaining_hits') === null
+      && !('v:impale_remaining_hits' in cCtx.v14Ailments.getState().draft),
+      'V14-07 VM renders exact RU labels, all 9 ailment names, single shared alternate pair, and omits impale_remaining_hits');
+
+    cCtx.v14Ailments.applyPreset('short_ailments');
+    const stA = cCtx.v14Ailments.getState().draft;
+    check(stA.enabled === false
+      && stA['v:ignite_base_duration_seconds'] === '90'
+      && stA['v:bleed_base_duration_seconds'] === '90'
+      && stA['v:poison_base_seconds'] === '90'
+      && stA['v:chill_duration_seconds'] === '',
+      'V14-07 Short ailments preset sets strictly the 3 DoT durations to 90 without enabling');
+
+    cCtx.lang = 'en';
+    cCtx.v14Ailments.localize(root07, 'en');
+    const en07 = walkDom(root07);
+    const nineEn = ['Ignite', 'Bleeding', 'Poison', 'Chill', 'Freeze', 'Shock', 'Scorch', 'Brittle', 'Sap'];
+    check(!/[а-яё]/i.test(en07)
+      && nineEn.every(name => en07.includes(name))
+      && cCtx.v14Ailments.getState().draft['v:ignite_base_duration_seconds'] === '90'
+      && cViewResets === 0,
+      'V14-07 RU->EN shows all 9 EN ailment names with 0 Cyrillic, preserves unsaved draft, and never calls bsView(..., true)');
+
+    // --- V14-08 VM checks ---
+    cCtx.lang = 'ru';
+    const root08 = cDom.document.getElementById('v1408');
+    cCtx.v14Recovery.enter(root08);
+    await new Promise(r => setTimeout(r, 0));
+    check(cDom.document.getElementById('v1408Title')?.textContent === 'Восстановление'
+      && cDom.document.getElementById('v1408Main')?.textContent === 'Оберег'
+      && cDom.document.getElementById('v1408Second')?.textContent === 'Энергетический щит'
+      && cDom.document.getElementById('v1408More')?.textContent === 'Похищение и возврат'
+      && cDom.document.getElementById('v1408On') !== null,
+      'V14-08 VM renders exact RU DOM labels');
+
+    cCtx.v14Recovery.applyPreset('quick_start');
+    cDom.document.getElementById('v1408PreviewBtn').click();
+    const stR = cCtx.v14Recovery.getState().draft;
+    check(stR.enabled === false
+      && stR['v:ward_restoration_delay_seconds'] === '90'
+      && stR['v:energy_shield_recharge_delay_seconds'] === '90'
+      && cDom.document.getElementById('v1408PrevWard')?.textContent.includes('2 с → 1.8 с')
+      && cDom.document.getElementById('v1408PrevEsRech')?.textContent.includes('ед./мин'),
+      'V14-08 Quick start preset sets ward & shield delays to 90 without enabling, and preview keeps s and /min units');
+
+    // Partial save (V14-08 acceptance): edit main group + closed leech group, save only main -> leech group stays dirty!
+    const lSecIn = cDom.document.getElementById('v1408_f_r_leechSec');
+    lSecIn.value = '120'; lSecIn.oninput();
+    const partOk = await cCtx.v14Recovery.savePart(['v:ward_restoration_delay_seconds', 'v:energy_shield_recharge_delay_seconds']);
+    const afterPart = cCtx.v14Recovery.getState();
+    check(partOk === true
+      && afterPart.saved['v:ward_restoration_delay_seconds'] === '90'
+      && afterPart.saved['v:leech_max_per_second'] === ''
+      && afterPart.draft['v:leech_max_per_second'] === '120'
+      && cCtx.v14Recovery.isDirty() === true,
+      'V14-08 partial save confirms edited primary group while keeping edited closed-group field dirty');
+
+    cCtx.lang = 'en';
+    cCtx.v14Recovery.localize(root08, 'en');
+    const en08 = walkDom(root08);
+    check(!/[а-яё]/i.test(en08)
+      && cDom.document.getElementById('v1408Title')?.textContent === 'Recovery'
+      && cDom.document.getElementById('v1408PrevEsRech')?.textContent.includes('/min')
+      && cCtx.v14Recovery.getState().draft['v:leech_max_per_second'] === '120'
+      && cViewResets === 0,
+      'V14-08 RU->EN preserves dirty sibling draft, emits 0 Cyrillic, keeps /min units, and never calls bsView(..., true)');
+
+    // Cross-sheet sibling draft preservation & real v14.js BS14 route/order check (#difficulty/guard, #difficulty/ailments, #difficulty/recovery)
+    check(cCtx.v14Guard.isDirty() === true && cCtx.v14Guard.getState().draft['v:armour_damage_reduction'] === '110'
+      && cCtx.v14Ailments.isDirty() === true && cCtx.v14Ailments.getState().draft['v:ignite_base_duration_seconds'] === '90'
+      && cCtx.v14Recovery.isDirty() === true && cCtx.v14Recovery.getState().draft['v:leech_max_per_second'] === '120',
+      'V14-06/07/08 preserve all sibling unsaved drafts simultaneously without clearing neighbors');
+
+    const rDom = createMiniDom();
+    const rDiffSec = rDom.sectionByTab.get('difficulty');
+    for (const n of ['v1405', 'v1406', 'v1407', 'v1408']) {
+      const b = rDom.document.createElement('button');
+      b.id = n + 'Btn';
+      b.hidden = true;
+      const card = rDom.document.createElement('div');
+      card.id = n;
+      card.className = 'v14-card';
+      card.hidden = true;
+      const h2 = rDom.document.createElement('h2');
+      h2.id = n + 'Title';
+      h2.setAttribute('tabindex', '-1');
+      card.append(h2);
+      rDiffSec.append(b, card);
+    }
+    const rCtx = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone, URLSearchParams, AbortController,
+      document: rDom.document,
+      $: id => rDom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      bsView: () => new AbortController().signal,
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      apiRequest: async () => ({ ok: true, status: 200, data: { ok: true, version: 1, config: { enabled: false, values: {}, system: {} }, meta: {}, rows: [], total: 0, totalCatalog: 587, page: 1 } }),
+    });
+    rCtx.window = rCtx;
+    vm.runInContext(v14Js, rCtx, { filename: 'v14.js' });
+    vm.runInContext(scripts.get('js/v14-formulas.js'), rCtx, { filename: 'v14-formulas.js' });
+    vm.runInContext(guardJs, rCtx, { filename: 'v14-guard.js' });
+    vm.runInContext(ailJs, rCtx, { filename: 'v14-ailments.js' });
+    vm.runInContext(recJs, rCtx, { filename: 'v14-recovery.js' });
+    const diffKeys = rCtx.BS14.list('difficulty').map(s => s.key);
+    check(rCtx.BS14.has('difficulty', 'guard')
+      && rCtx.BS14.has('difficulty', 'ailments')
+      && rCtx.BS14.has('difficulty', 'recovery')
+      && diffKeys.indexOf('formulas') === 0
+      && diffKeys.indexOf('guard') === 1
+      && diffKeys.indexOf('ailments') === 2
+      && diffKeys.indexOf('recovery') === 3,
+      'V14-06/07/08 register on real BS14 difficulty routes (#difficulty/guard, #difficulty/ailments, #difficulty/recovery) at exact More-menu positions 1, 2, 3');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -4283,7 +4616,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14-01/02/03/04/05/12/13/15/17/18/19/21/24/25/26/27 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14-01/02/03/04/05/06/07/08/12/13/15/17/18/19/21/24/25/26/27 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

@@ -42,6 +42,9 @@ public sealed class V14Engine : IDisposable
     EncountersEngine? _encounters;
     TempestEngine? _tempest;
     LimitsEngine? _limits;
+    DefenceEngine? _defence;
+    AilmentsEngine? _ailments;
+    RecoveryEngine? _recovery;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -62,6 +65,9 @@ public sealed class V14Engine : IDisposable
     public EncountersEngine? Encounters => Volatile.Read(ref _encounters);
     public TempestEngine? Tempest => Volatile.Read(ref _tempest);
     public LimitsEngine? Limits => Volatile.Read(ref _limits);
+    public DefenceEngine? Defence => Volatile.Read(ref _defence);
+    public AilmentsEngine? Ailments => Volatile.Read(ref _ailments);
+    public RecoveryEngine? Recovery => Volatile.Read(ref _recovery);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 
@@ -100,6 +106,18 @@ public sealed class V14Engine : IDisposable
     internal void AttachLimits(LimitsEngine limits) => Volatile.Write(ref _limits, limits);
 
     internal void DetachLimits(LimitsEngine limits) => Interlocked.CompareExchange(ref _limits, null, limits);
+
+    internal void AttachDefence(DefenceEngine defence) => Volatile.Write(ref _defence, defence);
+
+    internal void DetachDefence(DefenceEngine defence) => Interlocked.CompareExchange(ref _defence, null, defence);
+
+    internal void AttachAilments(AilmentsEngine ailments) => Volatile.Write(ref _ailments, ailments);
+
+    internal void DetachAilments(AilmentsEngine ailments) => Interlocked.CompareExchange(ref _ailments, null, ailments);
+
+    internal void AttachRecovery(RecoveryEngine recovery) => Volatile.Write(ref _recovery, recovery);
+
+    internal void DetachRecovery(RecoveryEngine recovery) => Interlocked.CompareExchange(ref _recovery, null, recovery);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)
@@ -437,6 +455,10 @@ public sealed class V14Engine : IDisposable
             Volatile.Write(ref _sanctum, null);
             Volatile.Write(ref _encounters, null);
             Volatile.Write(ref _tempest, null);
+            Volatile.Write(ref _limits, null);
+            Volatile.Write(ref _defence, null);
+            Volatile.Write(ref _ailments, null);
+            Volatile.Write(ref _recovery, null);
         }
     }
 }

@@ -20,7 +20,7 @@ public sealed record ProgressionMetricDiagnostic(
 /// </summary>
 public sealed class SystemSettingsCoordinator : IDisposable
 {
-    static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign", "loot", "gamba_valdo"];
+    static readonly string[] LayerOrder = ["leagues", "difficulty", "campaign", "loot", "gamba_valdo", "v14-waves", "v14-limits", "v14-guard", "v14-ailments"];
     const int DefaultRevisionPollMs = 2000;
 
     sealed record LayerContribution(
@@ -449,6 +449,10 @@ public sealed class SystemSettingsCoordinator : IDisposable
             next["drop_penalty_per_level_pct"] = Math.Clamp(dpp, 0.0, 100.0);
         if (touched.Contains("drop_penalty_character_level_cap") && next.TryGetValue("drop_penalty_character_level_cap", out double dpc))
             next["drop_penalty_character_level_cap"] = Math.Clamp(Math.Round(dpc, MidpointRounding.AwayFromZero), 1.0, 100.0);
+        if (touched.Contains("monster_base_crit_chance_permyriad") && next.TryGetValue("monster_base_crit_chance_permyriad", out double mbc))
+            next["monster_base_crit_chance_permyriad"] = Math.Clamp(Math.Round(mbc, MidpointRounding.AwayFromZero), 0.0, 10_000.0);
+        if (touched.Contains("monster_ailment_threshold_scaling") && next.TryGetValue("monster_ailment_threshold_scaling", out double mat))
+            next["monster_ailment_threshold_scaling"] = Math.Clamp(mat, 0.0, 100.0);
         foreach (string key in touched)
         {
             if (key.StartsWith("drop_multiplier_", StringComparison.OrdinalIgnoreCase) && next.TryGetValue(key, out double dm))
