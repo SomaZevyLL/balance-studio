@@ -2167,11 +2167,15 @@ async function runV14FrameworkVmTests() {
     ptApi.setLang('ru');
 
     // Generic subview registration, abort signal on tab switch, unknown fallback, and storage restore
-    check(ptApi.registerPortalSubView({ tab: 'core', key: 'variants', title: { ru: 'Варианты', en: 'Variants' }, render(_host, c) { lastPortalSubSignal = c.signal; } }) === true,
-      'Portal registers additional static read-only subview');
     check(ptApi.registerPortalSubView({ tab: 'core', key: 'variants', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
+      'Portal rejects duplicate built-in core/variants subview key');
+    check(ptApi.registerPortalSubView({ tab: 'core', key: 'seeds', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
+      'Portal rejects duplicate built-in core/seeds subview key');
+    check(ptApi.registerPortalSubView({ tab: 'core', key: 'demo_sub', title: { ru: 'Демо', en: 'Demo' }, render(_host, c) { lastPortalSubSignal = c.signal; } }) === true,
+      'Portal registers additional static read-only subview');
+    check(ptApi.registerPortalSubView({ tab: 'core', key: 'demo_sub', title: { ru: 'Дубль', en: 'Dup' }, render() {} }) === false,
       'Portal rejects duplicate custom subview key');
-    ptApi.selectPortalTab('core', { subView: 'variants', force: true, renew: true });
+    ptApi.selectPortalTab('core', { subView: 'demo_sub', force: true, renew: true });
     check(lastPortalSubSignal && lastPortalSubSignal.aborted === false, 'Custom subview receives active AbortSignal');
     ptApi.selectPortalTab('patchnotes', { subView: 'rules', force: true, renew: true });
     check(lastPortalSubSignal.aborted === true, 'Switching guest tab cancels previous subview read signal');
@@ -5260,6 +5264,483 @@ async function runV14FrameworkVmTests() {
       && diffKeys3.indexOf('party') === 6,
       'V14-20/22 register on real BS14 routes (#crafting/sockets pos 0, #difficulty/party pos 6)');
   }
+
+  // Wave 2 Batch 2-1: V14-28 (Restored tattoos) + V14-30 (Unique variants) + V14-31 (Abyss jewels)
+  {
+    const tattoosJs = scripts.get('js/v14-tattoos.js') || '';
+    const variantsJs = scripts.get('js/v14-variants.js') || '';
+    const seedsJs = scripts.get('js/v14-seeds.js') || '';
+    const portalJsSrc = read('js/portal.js');
+    const portalHtmlW2 = read('portal.html');
+    const idolsSectionW2 = html.split('data-page="idols"')[1]?.split('</section>')[0] || '';
+    const uniquesSectionW2 = html.split('data-page="uniques"')[1]?.split('</section>')[0] || '';
+
+    check(tattoosJs.length > 0 && variantsJs.length > 0 && seedsJs.length > 0
+      && idolsSectionW2.includes('id="v1428Btn"') && idolsSectionW2.includes('id="v1428"')
+      && idolsSectionW2.includes('<h2 id="v1428Title" tabindex="-1"')
+      && idolsSectionW2.includes('id="v1431Btn"') && idolsSectionW2.includes('id="v1431"')
+      && idolsSectionW2.includes('<h2 id="v1431Title" tabindex="-1"')
+      && uniquesSectionW2.includes('id="v1430Btn"') && uniquesSectionW2.includes('id="v1430"')
+      && uniquesSectionW2.includes('<h2 id="v1430Title" tabindex="-1"')
+      && html.indexOf('/js/v14-tattoos.js') < html.indexOf('/js/v14-seeds.js')
+      && !portalHtmlW2.includes('v14-tattoos.js')
+      && !portalHtmlW2.includes('v14-variants.js')
+      && !portalHtmlW2.includes('v14-seeds.js')
+      && (html.match(/id="bsUnsavedBar"/g) || []).length === 1,
+      'V14-28/30/31 static hosts live in #groupRestored/#panelUniques, tattoos precedes seeds, admin scripts excluded from portal.html, single #bsUnsavedBar');
+
+    for (const [name, src] of [['v14-tattoos.js', tattoosJs], ['v14-variants.js', variantsJs], ['v14-seeds.js', seedsJs]]) {
+      check(!src.includes('innerHTML') && !src.includes('insertAdjacentHTML')
+        && !/#[0-9a-fA-F]{3,8}\b/.test(src)
+        && !/\bfetch\s*\(/.test(src)
+        && !/\bbsView\s*\([^)]*,\s*true\s*\)/.test(src),
+        `${name} uses pure DOM without innerHTML, hex colors, raw fetch(), or bsView(..., true)`);
+    }
+    check(!variantsJs.includes('studioNav.register') && !seedsJs.includes('studioNav.register')
+      && !seedsJs.includes('0x40336050') && !portalJsSrc.includes('0x40336050'),
+      'V14-30/31 R-sections have no save bar registration and never port TinyMt32 into JS');
+
+    // Ctrl+K search destinations (RU & EN)
+    for (const [q, expectedTab, expectedSel, expectedSub] of [
+      ['татуировки', 'idols', '#v1428Title', 'v1428Btn'],
+      ['restored tattoos', 'idols', '#v1428Title', 'v1428Btn'],
+      ['маканга', 'idols', '#v1428Title', 'v1428Btn'],
+      ['уники', 'uniques', '#v1430Title', 'v1430Btn'],
+      ['unique variants', 'uniques', '#v1430Title', 'v1430Btn'],
+      ['foulborn', 'uniques', '#v1430Title', 'v1430Btn'],
+      ['исторический', 'idols', '#v1431Title', 'v1431Btn'],
+      ['abyss jewels', 'idols', '#v1431Title', 'v1431Btn'],
+      ['festering vengeance', 'idols', '#v1431Title', 'v1431Btn'],
+    ]) {
+      searchContext.lang = /[а-яё]/i.test(q) ? 'ru' : 'en';
+      const hits = jump.results(jump.build(), q);
+      check(hits.some(h => h.item.selector === expectedSel && h.item.tab === expectedTab && h.item.sub === expectedSub),
+        `V14-28/30/31 Ctrl+K "${q}" reaches ${expectedSel} via ${expectedTab}//${expectedSub}`);
+    }
+
+    // Shared VM harness for V14-28, V14-30, V14-31
+    const w2Dom = createMiniDom();
+    const idolsSecW2 = w2Dom.sectionByTab.get('idols');
+    const uniquesSecW2 = w2Dom.sectionByTab.get('uniques');
+    for (const [sec, id] of [[idolsSecW2, 'v1428'], [uniquesSecW2, 'v1430'], [idolsSecW2, 'v1431']]) {
+      const b = w2Dom.document.createElement('button');
+      b.id = id + 'Btn';
+      b.hidden = true;
+      const card = w2Dom.document.createElement('div');
+      card.id = id;
+      card.className = 'v14-card';
+      card.hidden = true;
+      const h2 = w2Dom.document.createElement('h2');
+      h2.id = id + 'Title';
+      h2.setAttribute('tabindex', '-1');
+      card.append(h2);
+      sec.append(b, card);
+    }
+
+    const sampleForbiddenClasses = [
+      ['Ranger', 'Охотница'], ['Duelist', 'Дуэлянт'], ['Marauder', 'Дикарь'],
+      ['Templar', 'Жрец'], ['Witch', 'Ведьма'], ['Shadow', 'Бандит'], ['Scion', 'Дворянка'],
+    ];
+    const sampleTattooRows = [
+      { id: 'Metadata/Items/Currency/TattooHonouredSample', name: 'Honoured Tattoo of the Hatungo', kind: 'disabled', available: true, weight: 0 },
+      ...sampleForbiddenClasses.map(([enCls, ruCls]) => ({
+        id: 'Metadata/Items/Currency/AncestralTattooSpecialUnique7' + enCls,
+        name: 'Forbidden Tattoo of the ' + enCls,
+        kind: 'forbidden',
+        available: true,
+        weight: 0,
+        classRu: ruCls,
+        classEn: enCls,
+      })),
+    ];
+
+    let w2ViewResets = 0;
+    let w2Ver = 1;
+    let w2TattooCfg = { enabled: false, leagues: [], areaIds: [], minLevel: 68, weights: {} };
+    const w2Saves = [];
+    const w2VariantCalls = [];
+    const w2SeedSignals = [];
+    let w2SeedDefer = null;
+    const w2Baselines = new Map();
+
+    const w2Ctx = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone, URLSearchParams, AbortController,
+      document: w2Dom.document,
+      $: id => w2Dom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      studioSignal: { aborted: false },
+      bsView: (_k, r) => { if (r) w2ViewResets++; return new AbortController().signal; },
+      bsToast: () => {},
+      toast: () => {},
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      studioNav: {
+        register: () => {},
+        baseline: (k, readFn) => { w2Baselines.set(k, readFn()); },
+        patchBaseline: (k, patch) => { w2Baselines.set(k, { ...(w2Baselines.get(k) || {}), ...patch }); },
+        refresh: () => {},
+        syncUnsavedBar: () => {},
+      },
+      BS14: {
+        _sheets: new Map(),
+        register(spec) { this._sheets.set(spec.id, spec); },
+        getSection: async (slug, opts) => {
+          if (slug === 'tattoos') {
+            return {
+              ok: true, status: 200,
+              data: {
+                ok: true, version: w2Ver,
+                config: structuredClone(w2TattooCfg),
+                meta: {
+                  rows: structuredClone(sampleTattooRows),
+                  leagues: ['Standard'],
+                  areas: [{ id: 'MapWorldsBeach', name: 'Beach' }, { id: 'MapWorldsDunes', name: 'Dunes' }],
+                  canEnable: true,
+                },
+              },
+            };
+          }
+          if (slug === 'variants') {
+            const q = opts?.query || {};
+            w2VariantCalls.push({ kind: q.kind, page: q.page, q: q.q, lang: q.lang });
+            const isVest = q.kind === 'vestigial';
+            return {
+              ok: true, status: 200,
+              data: {
+                ok: true,
+                kind: isVest ? 'vestigial' : 'foulborn',
+                total: isVest ? 426 : 248,
+                totalRows: isVest ? 476 : 363,
+                page: Number(q.page) || 1,
+                rows: isVest
+                  ? [{ name: 'Alpha', changes: [{ from: null, to: '+10 to Strength' }] }, { name: 'Beta', changes: [{ from: null, to: '+10 to Dexterity' }] }]
+                  : [{ name: 'Alpha', changes: [{ from: '+5 to Strength', to: '+20 to Strength' }, { from: '+5% Speed', to: '+15% Speed' }] }, { name: 'Beta', changes: [{ from: '+10 Life', to: '+40 Life' }] }],
+              },
+            };
+          }
+          if (slug === 'seeds') {
+            if (opts?.signal) w2SeedSignals.push(opts.signal);
+            if (w2SeedDefer) {
+              const p = w2SeedDefer;
+              w2SeedDefer = null;
+              return p;
+            }
+            const q = opts?.query || {};
+            return {
+              ok: true, status: 200,
+              data: {
+                ok: true,
+                version: Number(q.v) || 7,
+                jewelName: q.lang === 'en' ? 'Festering Vengeance' : 'Самоцвет Бездны №' + (q.v || '7'),
+                seed: Number(q.seed) || 100,
+                node: Number(q.node) || 26725,
+                nodeName: 'Beef',
+                pathDependent: String(q.v) === '11',
+                conditional: true,
+                note: String(q.v) === '11' ? (q.lang === 'en' ? 'Path dependent' : 'Зависит от пути') : null,
+                rows: [{ name: 'Abyssal Might', node: Number(q.node) || 26725, replaces: true, stats: [{ label: '+20 to Strength', value: 20 }], conditional: true }],
+                total: 1,
+                page: 1,
+              },
+            };
+          }
+          return { ok: false, status: 404 };
+        },
+        saveSection: async (slug, cfg, opts) => {
+          w2Ver++;
+          w2Saves.push({ slug, cfg: structuredClone(cfg), skipRevision: !!opts?.skipRevision });
+          w2TattooCfg = structuredClone(cfg);
+          return { ok: true, status: 200, data: { ok: true, version: w2Ver, config: structuredClone(cfg), meta: {} } };
+        },
+      },
+    });
+    w2Ctx.window = w2Ctx;
+    vm.runInContext(tattoosJs, w2Ctx, { filename: 'v14-tattoos.js' });
+    vm.runInContext(variantsJs, w2Ctx, { filename: 'v14-variants.js' });
+    vm.runInContext(seedsJs, w2Ctx, { filename: 'v14-seeds.js' });
+
+    const walkDomW2 = n => (n.textContent || '') + ' ' + (n.children || []).map(walkDomW2).join(' ');
+
+    // --- V14-28 Tattoos VM checks ---
+    const root28 = w2Dom.document.getElementById('v1428');
+    w2Ctx.v14Tattoos.enter(root28);
+    await new Promise(r => setTimeout(r, 0));
+    check(w2Dom.document.getElementById('v1428Title')?.textContent === 'Возвращённые татуировки'
+      && w2Dom.document.getElementById('v1428Main')?.textContent === 'Лиги'
+      && w2Dom.document.getElementById('v1428Second')?.textContent === 'Отключённые татуировки'
+      && w2Dom.document.getElementById('v1428More')?.textContent === 'Запретные татуировки'
+      && w2Dom.document.getElementById('v1428On')?.checked === false
+      && w2Dom.document.getElementById('v1428MoreDet')?.open === false,
+      'V14-28 VM mounts exact RU DOM labels, starts unchecked, and keeps Forbidden details closed');
+
+    const kindSel28 = w2Dom.document.getElementById('v1428KindSel');
+    kindSel28.value = 'forbidden'; kindSel28.onchange();
+    check(w2Dom.document.getElementById('v1428Rows').children.length === 7,
+      'V14-28 forbidden filter shows all 7 Forbidden tattoos');
+    kindSel28.value = 'all'; kindSel28.onchange();
+
+    // Preview does not dirty draft; invalid weight > 1 rejected; valid edit preserves across RU->EN
+    w2Dom.document.getElementById('v1428PreviewBtn').click();
+    check(w2Ctx.v14Tattoos.isDirty() === false, 'V14-28 preview does not dirty draft');
+    const firstWInput = w2Dom.document.getElementById('v1428w_Metadata_Items_Currency_TattooHonouredSample');
+    firstWInput.value = '1.05'; firstWInput.oninput();
+    check(await w2Ctx.v14Tattoos.save({ silentToast: true }) === false && w2Saves.length === 0,
+      'V14-28 rejects weight out of 0..1 bounds before saving');
+    firstWInput.value = '0.25'; firstWInput.oninput();
+    w2Dom.document.getElementById('v1428SelectAllAreas').click();
+    const lgCb = w2Dom.document.getElementById('v1428LeaguesList').querySelectorAll('input')[0];
+    lgCb.checked = true; lgCb.onchange();
+    w2Ctx.lang = 'en';
+    w2Ctx.v14Tattoos.localize(root28, 'en');
+    const en28 = walkDomW2(root28);
+    check(!/[а-яё]/i.test(en28)
+      && w2Dom.document.getElementById('v1428Title')?.textContent === 'Restored tattoos'
+      && w2Dom.document.getElementById('v1428Main')?.textContent === 'Leagues'
+      && w2Dom.document.getElementById('v1428Second')?.textContent === 'Disabled tattoos'
+      && w2Dom.document.getElementById('v1428More')?.textContent === 'Forbidden tattoos'
+      && w2Ctx.v14Tattoos.isDirty() === true
+      && w2Ctx.v14Tattoos.getState().draft['w:Metadata/Items/Currency/TattooHonouredSample'] === '0.25'
+      && w2ViewResets === 0,
+      'V14-28 RU->EN preserves unsaved draft, emits 0 Cyrillic, and never calls bsView(..., true)');
+
+    // --- V14-30 Variants VM checks ---
+    w2Ctx.lang = 'ru';
+    const root30 = w2Dom.document.getElementById('v1430');
+    w2Ctx.v14Variants.enter(root30);
+    await new Promise(r => setTimeout(r, 0));
+    check(w2Dom.document.getElementById('v1430Title')?.textContent === 'Варианты уникальных предметов'
+      && w2Dom.document.getElementById('v1430Main')?.textContent === 'Изменённые свойства'
+      && w2Dom.document.getElementById('v1430Second')?.textContent === 'Наследные свойства'
+      && w2Dom.document.getElementById('v1430More')?.textContent === 'Исходное свойство'
+      && w2Dom.document.getElementById('v1430Count')?.textContent.includes('248')
+      && w2Dom.document.getElementById('v1430Count')?.textContent.includes('363'),
+      'V14-30 VM mounts exact RU DOM labels and renders distinct unique count (248) vs modifier rows (363)');
+
+    // Single-open accordion & kind switch resets page to 1
+    const dets30 = w2Dom.document.getElementById('v1430Rows').children;
+    dets30[0].open = true;
+    dets30[1].open = true;
+    // Trigger toggle listener if present in mini DOM
+    w2Dom.document.getElementById('v1430Next').click();
+    await new Promise(r => setTimeout(r, 0));
+    w2Dom.document.getElementById('v1430Second').click();
+    await new Promise(r => setTimeout(r, 0));
+    const lastVarCall = w2VariantCalls[w2VariantCalls.length - 1];
+    check(lastVarCall && lastVarCall.kind === 'vestigial' && lastVarCall.page === '1'
+      && w2Dom.document.getElementById('v1430Count')?.textContent.includes('426')
+      && w2Dom.document.getElementById('v1430Count')?.textContent.includes('476'),
+      'V14-30 switching foulborn -> vestigial resets page to 1 and renders 426 / 476');
+
+    w2Ctx.lang = 'en';
+    w2Ctx.v14Variants.localize(root30, 'en');
+    await new Promise(r => setTimeout(r, 0));
+    const en30 = walkDomW2(root30);
+    check(!/[а-яё]/i.test(en30)
+      && w2Dom.document.getElementById('v1430Title')?.textContent === 'Unique variants'
+      && w2Dom.document.getElementById('v1430Main')?.textContent === 'Changed modifiers'
+      && w2Dom.document.getElementById('v1430Second')?.textContent === 'Legacy modifiers'
+      && w2Dom.document.getElementById('v1430More')?.textContent === 'Original modifier'
+      && w2ViewResets === 0,
+      'V14-30 RU->EN emits 0 Cyrillic and never calls bsView(..., true)');
+
+    // --- V14-31 Seeds VM checks ---
+    w2Ctx.lang = 'ru';
+    const root31 = w2Dom.document.getElementById('v1431');
+    w2Ctx.v14Seeds.enter(root31);
+    check(w2Dom.document.getElementById('v1431Title')?.textContent === 'Самоцветы Бездны'
+      && w2Dom.document.getElementById('v1431Main')?.textContent === 'Версия'
+      && w2Dom.document.getElementById('v1431Second')?.textContent === 'Номер самоцвета'
+      && w2Dom.document.getElementById('v1431More')?.textContent === 'Узел дерева'
+      && w2Dom.document.getElementById('v1431Notice')?.textContent.includes('Если узел затронут')
+      && w2Dom.document.getElementById('v1431PathNote')?.hidden === true,
+      'V14-31 VM mounts exact RU DOM labels and shows "Если узел затронут" notice BEFORE calculation');
+
+    // Selecting v11 reveals path note; changing seed cancels in-flight request without bsView(..., true)
+    const ver31 = w2Dom.document.getElementById('v1431Version');
+    const seed31 = w2Dom.document.getElementById('v1431Seed');
+    const node31 = w2Dom.document.getElementById('v1431Node');
+    ver31.value = '11'; ver31.onchange();
+    check(w2Dom.document.getElementById('v1431PathNote')?.hidden === false,
+      'V14-31 selecting version 11 shows path dependency note');
+    node31.value = '26725'; node31.oninput();
+    let resolveDeferred;
+    w2SeedDefer = new Promise(r => { resolveDeferred = r; });
+    const pendingCalc = w2Ctx.v14Seeds.calculate();
+    seed31.value = '555'; seed31.oninput();
+    check(w2SeedSignals.length === 1 && w2SeedSignals[0].aborted === true && w2ViewResets === 0,
+      'V14-31 changing seed immediately aborts previous request without calling bsView(..., true)');
+    resolveDeferred({ ok: false, status: 0 });
+    await pendingCalc;
+
+    await w2Ctx.v14Seeds.calculate();
+    w2Ctx.lang = 'en';
+    w2Ctx.v14Seeds.localize(root31, 'en');
+    await new Promise(r => setTimeout(r, 0));
+    const en31 = walkDomW2(root31);
+    check(!/[а-яё]/i.test(en31)
+      && w2Dom.document.getElementById('v1431Title')?.textContent === 'Abyss jewels'
+      && w2Dom.document.getElementById('v1431Main')?.textContent === 'Version'
+      && w2Dom.document.getElementById('v1431Second')?.textContent === 'Jewel seed'
+      && w2Dom.document.getElementById('v1431More')?.textContent === 'Tree node'
+      && w2Dom.document.getElementById('v1431Notice')?.textContent.includes('If affected')
+      && w2ViewResets === 0,
+      'V14-31 RU->EN renders "If affected", emits 0 Cyrillic, and never calls bsView(..., true)');
+
+    // Sibling draft in V14-28 remained intact while visiting V14-30 and V14-31
+    check(w2Ctx.v14Tattoos.isDirty() === true
+      && w2Ctx.v14Tattoos.getState().draft['w:Metadata/Items/Currency/TattooHonouredSample'] === '0.25',
+      'V14-28 unsaved draft stays intact after using V14-30 and V14-31');
+
+    // Real BS14 registration order & routes (#uniques/variants pos 0, #idols/tattoos pos 0, #idols/seeds pos 1)
+    const rW2Dom = createMiniDom();
+    const rW2Uniq = rW2Dom.sectionByTab.get('uniques');
+    const rW2Idols = rW2Dom.sectionByTab.get('idols');
+    for (const [sec, n] of [[rW2Uniq, 'v1430'], [rW2Idols, 'v1428'], [rW2Idols, 'v1431']]) {
+      const b = rW2Dom.document.createElement('button');
+      b.id = n + 'Btn';
+      b.hidden = true;
+      const card = rW2Dom.document.createElement('div');
+      card.id = n;
+      card.className = 'v14-card';
+      card.hidden = true;
+      const h2 = rW2Dom.document.createElement('h2');
+      h2.id = n + 'Title';
+      h2.setAttribute('tabindex', '-1');
+      card.append(h2);
+      sec.append(b, card);
+    }
+    const rW2Ctx = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone, URLSearchParams, AbortController,
+      document: rW2Dom.document,
+      $: id => rW2Dom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      bsView: () => new AbortController().signal,
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      apiRequest: async () => ({ ok: true, status: 200, data: { ok: true, version: 1, config: { enabled: false, leagues: [], areaIds: [], minLevel: 68, weights: {} }, meta: { rows: [], leagues: [], areas: [] }, rows: [], total: 0, page: 1 } }),
+    });
+    rW2Ctx.window = rW2Ctx;
+    vm.runInContext(v14Js, rW2Ctx, { filename: 'v14.js' });
+    vm.runInContext(variantsJs, rW2Ctx, { filename: 'v14-variants.js' });
+    vm.runInContext(tattoosJs, rW2Ctx, { filename: 'v14-tattoos.js' });
+    vm.runInContext(seedsJs, rW2Ctx, { filename: 'v14-seeds.js' });
+    const uniqKeysW2 = rW2Ctx.BS14.forTab('uniques').map(s => s.key);
+    const idolsKeysW2 = rW2Ctx.BS14.forTab('idols').map(s => s.key);
+    check(rW2Ctx.BS14.has('uniques', 'variants')
+      && rW2Ctx.BS14.has('idols', 'tattoos')
+      && rW2Ctx.BS14.has('idols', 'seeds')
+      && uniqKeysW2.indexOf('variants') === 0
+      && idolsKeysW2.indexOf('tattoos') === 0
+      && idolsKeysW2.indexOf('seeds') === 1,
+      'V14-28/30/31 register on real BS14 routes (#uniques/variants pos 0, #idols/tattoos pos 0, #idols/seeds pos 1)');
+
+    // Guest portal (:7076) VM check for #core/variants & #core/seeds
+    const gpDom = createMiniDom();
+    const pContent = gpDom.document.createElement('div'); pContent.id = 'pContent';
+    const pTabs = gpDom.document.createElement('div'); pTabs.id = 'pTabs';
+    const pTitle = gpDom.document.createElement('h1'); pTitle.id = 'pTitle';
+    const pWelcome = gpDom.document.createElement('div'); pWelcome.id = 'pWelcome';
+    const pRo = gpDom.document.createElement('span'); pRo.id = 'pReadOnlyBadge';
+    const pFind = gpDom.document.createElement('button'); pFind.id = 'pFind';
+    const pLangBtn = gpDom.document.createElement('button'); pLangBtn.id = 'pLangBtn';
+    const jumpTitle = gpDom.document.createElement('strong'); jumpTitle.id = 'jumpTitle';
+    const jumpClose = gpDom.document.createElement('button'); jumpClose.id = 'jumpClose';
+    gpDom.document.body.append(pTitle, pWelcome, pRo, pFind, pLangBtn, pTabs, pContent, jumpTitle, jumpClose);
+    const gpFetches = [];
+    const gpStore = new Map();
+    const gpCtx = vm.createContext({
+      console, setTimeout, clearTimeout, URLSearchParams, AbortController, AbortSignal,
+      document: gpDom.document,
+      window: null,
+      location: { pathname: '/portal', search: '', hash: '' },
+      localStorage: {
+        getItem: k => gpStore.has(k) ? gpStore.get(k) : null,
+        setItem: (k, v) => gpStore.set(k, String(v)),
+        removeItem: k => gpStore.delete(k),
+      },
+      history: { pushState() {}, replaceState() {} },
+      addEventListener() {},
+      scrollTo() {},
+      matchMedia: () => ({ matches: false }),
+      HTMLElement: function HTMLElement() {},
+      patchI18N: { ru: { title: 'Патчноут' }, en: { title: 'Patch Notes' } },
+      TREE_I18N: { ru: { character: 'Персонаж', atlas: 'Атлас', breach: 'Breach' }, en: { character: 'Character', atlas: 'Atlas', breach: 'Breach' } },
+      CORE_I18N: { ru: { check: 'Проверка', content: 'Контент', mods: 'Моды' }, en: { check: 'Check', content: 'Content', mods: 'Mods' } },
+      patchNotes: { mount: () => {} },
+      corePanel: Object.assign(() => {}, { setView: () => {} }),
+      filterStudio: () => {},
+      labyrinthMap: () => {},
+      mountTrees: () => {},
+      fetch: async (url, opts) => {
+        gpFetches.push({ url, signal: opts?.signal });
+        if (url.startsWith('/api/portal/summary')) {
+          return { ok: true, status: 200, json: async () => ({ ok: true, portal: { title: 'LocalExile', welcome: '' }, counts: { ladderEnabled: false, dropFeedEnabled: false } }) };
+        }
+        if (url.startsWith('/api/portal/v14/variants')) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({
+              ok: true, kind: 'foulborn', total: 248, totalRows: 363, page: 1,
+              rows: [{ name: 'Headhunter', changes: [{ from: '+40 to Strength', to: '+80 to Strength' }] }],
+            }),
+          };
+        }
+        if (url.startsWith('/api/portal/v14/seeds')) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({
+              ok: true, version: 7, jewelName: 'Festering Vengeance', seed: 100, node: 26725, nodeName: 'Beef',
+              pathDependent: false, conditional: true, note: null,
+              rows: [{ name: 'Abyssal Might', node: 26725, replaces: true, stats: [{ label: '+20 to Strength', value: 20 }], conditional: true }],
+              total: 1, page: 1,
+            }),
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true, rows: [], total: 0, page: 1 }) };
+      },
+    });
+    gpCtx.window = gpCtx;
+    vm.runInContext(polishJs, gpCtx, { filename: 'ui-polish.js' });
+    const portalExported = portalJsSrc.replace(
+      /  loadPortal\(\);\r?\n\}\)\(\);/,
+      '  window.__portalW2 = { selectPortalTab, resolvePortalRoute, setLang: l => { lang = l; applyStaticLabels(); renderTabs(); renderContent(true); }, filterTabs };\n  loadPortal();\n})();'
+    );
+    vm.runInContext(portalExported, gpCtx, { filename: 'portal.js' });
+    await new Promise(r => setTimeout(r, 0));
+
+    // Check #core/variants on portal
+    gpCtx.__portalW2.selectPortalTab('core', { subView: 'variants', force: true, renew: true });
+    await new Promise(r => setTimeout(r, 0));
+    check(gpFetches.some(f => f.url.startsWith('/api/portal/v14/variants'))
+      && gpDom.document.getElementById('v1430Title')?.textContent === 'Варианты уникальных предметов'
+      && gpDom.document.getElementById('v1430PortalCount')?.textContent.includes('248'),
+      'Portal #core/variants fetches /api/portal/v14/variants and renders localized items');
+
+    // Check #core/seeds on portal (notice visible BEFORE calculation, RU & EN 0 Cyrillic)
+    gpCtx.__portalW2.selectPortalTab('core', { subView: 'seeds', force: true, renew: true });
+    await new Promise(r => setTimeout(r, 0));
+    check(gpDom.document.getElementById('v1431Title')?.textContent === 'Самоцветы Бездны'
+      && gpDom.document.getElementById('v1431PortalNotice')?.textContent.includes('Если узел затронут'),
+      'Portal #core/seeds shows "Если узел затронут" notice BEFORE calculation');
+
+    gpCtx.__portalW2.setLang('en');
+    await new Promise(r => setTimeout(r, 0));
+    const gpEnSeeds = walkDomW2(gpDom.document.getElementById('v1431'));
+    check(!/[а-яё]/i.test(gpEnSeeds)
+      && gpDom.document.getElementById('v1431Title')?.textContent === 'Abyss jewels'
+      && gpDom.document.getElementById('v1431PortalNotice')?.textContent.includes('If affected'),
+      'Portal #core/seeds EN shows "If affected" with 0 Cyrillic');
+
+    // Portal Ctrl+K finds both Variants & Jewels without jumping to admin
+    gpDom.jumpQuery.value = 'jewels';
+    gpCtx.__portalW2.filterTabs();
+    check(gpDom.jumpList.children.some(b => b.textContent.includes('Jewels')),
+      'Portal Ctrl+K finds #core/seeds in EN');
+    gpDom.jumpQuery.value = 'variants';
+    gpCtx.__portalW2.filterTabs();
+    check(gpDom.jumpList.children.some(b => b.textContent.includes('Variants')),
+      'Portal Ctrl+K finds #core/variants in EN');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -5268,7 +5749,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14-01..13/15/17..22/24..27 Wave 1 complete VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14 Wave 1 + Wave 2 Batch 2-1 (V14-28/30/31) VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

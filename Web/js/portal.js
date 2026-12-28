@@ -272,6 +272,45 @@
       v14ThValue: 'Значение',
       v14ResultsLbl: 'Результаты',
       v14Count: n => `Активных правил: ${n}`,
+      v14VariantsTab: 'Варианты',
+      v14VariantsTitle: 'Варианты уникальных предметов',
+      v14VariantsMain: 'Изменённые свойства',
+      v14VariantsSecond: 'Наследные свойства',
+      v14VariantsMore: 'Исходное свойство',
+      v14VariantsNew: 'Новое свойство',
+      v14VariantsLegacy: 'Наследное свойство',
+      v14VariantsSearchPh: 'Название предмета или свойства...',
+      v14VariantsHint: 'Один уникальный предмет может иметь несколько замен, поэтому строк свойств больше, чем предметов.',
+      v14VariantsCount: (items, rows) => `Предметов: ${items} · строк свойств: ${rows}`,
+      v14VariantsModCount: n => `Свойств: ${n}`,
+      v14VariantsErr: 'Не удалось загрузить варианты уникальных предметов.',
+      v14SeedsTab: 'Самоцветы',
+      v14SeedsTitle: 'Самоцветы Бездны',
+      v14SeedsMain: 'Версия',
+      v14SeedsSecond: 'Номер самоцвета',
+      v14SeedsMore: 'Узел дерева',
+      v14SeedsCalc: 'Рассчитать',
+      v14SeedsIfAffected: 'Если узел затронут: расчёт показывает эффект преобразования при попадании узла в область действия самоцвета (принадлежность зависит от гнезда, пути и класса).',
+      v14SeedsV11Path: 'Самоцвет Бездны №11 зависит от проложенного пути от гнезда самоцвета до старта класса персонажа.',
+      v14SeedsIdle: 'Выберите версию (7…11), номер (100…8000) и идентификатор узла, затем нажмите «Рассчитать».',
+      v14SeedsNodePh: 'Например, 26725',
+      v14SeedsNodeHint: 'Числовой идентификатор узла пассивного дерева (1…65535).',
+      v14SeedsVer7: 'Самоцвет Бездны №7',
+      v14SeedsVer8: 'Самоцвет Бездны №8',
+      v14SeedsVer9: 'Самоцвет Бездны №9',
+      v14SeedsVer10: 'Самоцвет Бездны №10',
+      v14SeedsVer11: 'Самоцвет Бездны №11 · зависимость от пути',
+      v14SeedsReplaces: 'Заменяет узел',
+      v14SeedsAdds: 'Добавляет к узлу',
+      v14SeedsCondBadge: 'Если узел затронут',
+      v14SeedsEmpty: 'Узел не преобразуется этим самоцветом.',
+      v14SeedsThStat: 'Эффект',
+      v14SeedsThValue: 'Значение',
+      v14SeedsErrRange: 'Проверьте значения: версия 7…11, номер 100…8000, узел 1…65535.',
+      v14SeedsErrNotFound: 'Узел с указанным идентификатором не найден.',
+      v14SeedsErrRate: 'Слишком много расчётов (до 10 в секунду). Подождите секунду и повторите.',
+      v14SeedsErrUnavailable: 'Каталоги самоцветов или пассивного дерева недоступны.',
+      v14SeedsNodeFmt: (id, name) => name ? `Узел #${id} — ${name}` : `Узел #${id}`,
     },
     en: {
       readOnly: 'Guest Portal · View only',
@@ -544,6 +583,45 @@
       v14ThValue: 'Value',
       v14ResultsLbl: 'Results',
       v14Count: n => `Active rules: ${n}`,
+      v14VariantsTab: 'Variants',
+      v14VariantsTitle: 'Unique variants',
+      v14VariantsMain: 'Changed modifiers',
+      v14VariantsSecond: 'Legacy modifiers',
+      v14VariantsMore: 'Original modifier',
+      v14VariantsNew: 'New modifier',
+      v14VariantsLegacy: 'Legacy modifier',
+      v14VariantsSearchPh: 'Item or modifier name...',
+      v14VariantsHint: 'A single unique item may have multiple replacements, so modifier rows exceed the number of unique items.',
+      v14VariantsCount: (items, rows) => `Items: ${items} · modifier rows: ${rows}`,
+      v14VariantsModCount: n => `Modifiers: ${n}`,
+      v14VariantsErr: 'Could not load unique item variants.',
+      v14SeedsTab: 'Jewels',
+      v14SeedsTitle: 'Abyss jewels',
+      v14SeedsMain: 'Version',
+      v14SeedsSecond: 'Jewel seed',
+      v14SeedsMore: 'Tree node',
+      v14SeedsCalc: 'Calculate',
+      v14SeedsIfAffected: 'If affected: calculation shows the node transformation when the node falls within the jewel radius or path (membership depends on socket, path, and class).',
+      v14SeedsV11Path: 'Reclaimed Malevolence (version 11) depends on the allocated path from the jewel socket to the character class start.',
+      v14SeedsIdle: 'Choose version (7…11), seed (100…8000), and passive tree node ID, then click Calculate.',
+      v14SeedsNodePh: 'e.g. 26725',
+      v14SeedsNodeHint: 'Numeric passive tree node graph ID (1…65535).',
+      v14SeedsVer7: '7 · Festering Vengeance',
+      v14SeedsVer8: '8 · Extinguishing Grasp',
+      v14SeedsVer9: '9 · Baleful Dominion',
+      v14SeedsVer10: '10 · Destructive Aspiration',
+      v14SeedsVer11: '11 · Reclaimed Malevolence (path-dependent)',
+      v14SeedsReplaces: 'Replaces node',
+      v14SeedsAdds: 'Adds to node',
+      v14SeedsCondBadge: 'If affected',
+      v14SeedsEmpty: 'This node is not altered by this jewel.',
+      v14SeedsThStat: 'Modifier',
+      v14SeedsThValue: 'Value',
+      v14SeedsErrRange: 'Check inputs: version 7…11, seed 100…8000, node 1…65535.',
+      v14SeedsErrNotFound: 'No passive tree node was found with that ID.',
+      v14SeedsErrRate: 'Rate limit exceeded (max 10 calculations per second). Wait a second and retry.',
+      v14SeedsErrUnavailable: 'Timeless jewel or passive tree catalogs are unavailable.',
+      v14SeedsNodeFmt: (id, name) => name ? `Node #${id} — ${name}` : `Node #${id}`,
     },
   };
 
@@ -893,7 +971,24 @@
           const collection = url.startsWith('/api/portal/cosmetics/tracker?view=collection');
           const target = collection && collectionCatalog
             ? url + '&catalog=' + encodeURIComponent(collectionCatalog.version) : url;
-          const res = await fetch(target, read ? {...options, signal} : options);
+          let effSignal = signal;
+          if (read && options.signal && options.signal !== signal) {
+            if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+              effSignal = AbortSignal.any([signal, options.signal]);
+            } else if (typeof AbortController !== 'undefined') {
+              const linked = new AbortController();
+              const onAbort = () => { try { linked.abort(); } catch {} };
+              if (signal.aborted || options.signal.aborted) linked.abort();
+              else {
+                signal.addEventListener('abort', onAbort, { once: true });
+                options.signal.addEventListener('abort', onAbort, { once: true });
+              }
+              effSignal = linked.signal;
+            } else {
+              effSignal = options.signal;
+            }
+          }
+          const res = await fetch(target, read ? { ...options, signal: effSignal } : options);
           const data = await res.json();
           if (collection && res.ok && data.items && !signal.aborted) {
             for (const key of cache.keys()) {
@@ -902,8 +997,8 @@
             collectionCatalog = { version: data.catalog, items: data.items };
             data.items = null;
           }
-          return { ok:res.ok, data };
-        } catch { return {ok:false}; }
+          return { ok: res.ok, status: res.status, data };
+        } catch { return { ok: false, status: 0 }; }
       }
       if (!cacheable) return load();
       const now = Date.now();
@@ -2266,6 +2361,560 @@
     title: { ru: PT.ru.v14RulesTab, en: PT.en.v14RulesTab },
     aliases: 'правила изменения состояние rules changes state',
     render: renderPortalV14Rules,
+  });
+
+  function renderPortalV14Variants(body, ctx) {
+    const d = PT[ctx.lang] || PT.ru;
+    const card = document.createElement('div');
+    card.className = 'v14-card';
+    card.id = 'v1430';
+    card.setAttribute('aria-labelledby', 'v1430Title');
+
+    const title = document.createElement('h2');
+    title.id = 'v1430Title';
+    title.setAttribute('tabindex', '-1');
+    title.textContent = d.v14VariantsTitle;
+
+    const tools = document.createElement('div');
+    tools.className = 'v14-tools';
+
+    const searchLbl = document.createElement('label');
+    searchLbl.setAttribute('for', 'v1430PortalQuery');
+    searchLbl.textContent = d.v14SearchLbl;
+
+    const searchInput = document.createElement('input');
+    searchInput.id = 'v1430PortalQuery';
+    searchInput.type = 'search';
+    searchInput.maxLength = 80;
+    searchInput.autocomplete = 'off';
+    searchInput.placeholder = d.v14VariantsSearchPh;
+
+    const refreshBtn = document.createElement('button');
+    refreshBtn.id = 'v1430PortalRefresh';
+    refreshBtn.type = 'button';
+    refreshBtn.className = 'btn-sm';
+    refreshBtn.textContent = d.v14Refresh;
+
+    tools.append(searchLbl, searchInput, refreshBtn);
+
+    const modeBar = document.createElement('div');
+    modeBar.className = 'bs-subtabs';
+
+    const mainBtn = document.createElement('button');
+    mainBtn.type = 'button';
+    mainBtn.className = 'bs-subtab active';
+    mainBtn.id = 'v1430Main';
+    mainBtn.setAttribute('aria-pressed', 'true');
+    mainBtn.textContent = d.v14VariantsMain;
+
+    const secondBtn = document.createElement('button');
+    secondBtn.type = 'button';
+    secondBtn.className = 'bs-subtab';
+    secondBtn.id = 'v1430Second';
+    secondBtn.setAttribute('aria-pressed', 'false');
+    secondBtn.textContent = d.v14VariantsSecond;
+
+    modeBar.append(mainBtn, secondBtn);
+
+    const metaBar = document.createElement('div');
+    metaBar.className = 'v14-tools';
+    const countOut = document.createElement('output');
+    countOut.id = 'v1430PortalCount';
+    countOut.setAttribute('aria-live', 'polite');
+    const moreSpan = document.createElement('span');
+    moreSpan.id = 'v1430More';
+    moreSpan.textContent = d.v14VariantsMore;
+    metaBar.append(countOut, moreSpan);
+
+    const hintP = document.createElement('p');
+    hintP.textContent = d.v14VariantsHint;
+
+    const stateBox = document.createElement('div');
+    stateBox.id = 'v1430PortalState';
+
+    card.append(title, tools, modeBar, metaBar, hintP, stateBox);
+    body.replaceChildren(card);
+
+    let currentKind = 'foulborn';
+    let currentQuery = '';
+    let currentPage = 1;
+    let reqGen = 0;
+    let searchTimer = null;
+    let localCtrl = null;
+
+    function abortLocal() {
+      if (searchTimer !== null) {
+        clearTimeout(searchTimer);
+        searchTimer = null;
+      }
+      if (localCtrl) {
+        try { localCtrl.abort(); } catch {}
+        localCtrl = null;
+      }
+    }
+
+    if (ctx.signal && typeof ctx.signal.addEventListener === 'function') {
+      ctx.signal.addEventListener('abort', abortLocal, { once: true });
+    }
+
+    function paintLoading() {
+      const p = document.createElement('p');
+      p.textContent = d.loading;
+      stateBox.replaceChildren(p);
+    }
+
+    function paintError() {
+      const wrap = document.createElement('div');
+      wrap.setAttribute('role', 'alert');
+      const msg = document.createElement('p');
+      msg.textContent = d.v14VariantsErr;
+      const retryBtn = document.createElement('button');
+      retryBtn.id = 'v1430PortalRetry';
+      retryBtn.type = 'button';
+      retryBtn.className = 'btn-sm';
+      retryBtn.textContent = d.loadRetry;
+      retryBtn.onclick = () => loadVariants(currentPage);
+      wrap.append(msg, retryBtn);
+      stateBox.replaceChildren(wrap);
+    }
+
+    function paintRows(payload) {
+      const rows = Array.isArray(payload.rows) ? payload.rows : [];
+      const total = Number.isInteger(payload.total) && payload.total >= 0 ? payload.total : rows.length;
+      const totalRows = Number.isInteger(payload.totalRows) && payload.totalRows >= 0 ? payload.totalRows : rows.reduce((a, r) => a + (Array.isArray(r.changes) ? r.changes.length : 0), 0);
+      const totalPages = Math.max(1, Math.ceil(total / 12));
+      currentPage = Math.min(Math.max(1, Number(payload.page) || currentPage), totalPages);
+      countOut.textContent = d.v14VariantsCount(total, totalRows);
+
+      if (rows.length === 0) {
+        const empty = document.createElement('p');
+        empty.setAttribute('role', 'status');
+        empty.textContent = d.v14NoResults;
+        stateBox.replaceChildren(empty);
+        return;
+      }
+
+      const region = document.createElement('div');
+      region.setAttribute('role', 'region');
+      region.setAttribute('aria-label', d.v14ResultsLbl);
+      region.setAttribute('tabindex', '0');
+
+      const opened = [];
+      for (const item of rows) {
+        const det = document.createElement('details');
+        det.open = false;
+        const changes = Array.isArray(item.changes) ? item.changes : [];
+        const sum = document.createElement('summary');
+        const nm = document.createElement('strong');
+        nm.textContent = String(item.name || '');
+        const cnt = document.createElement('span');
+        cnt.textContent = ' · ' + d.v14VariantsModCount(changes.length);
+        sum.append(nm, cnt);
+
+        det.addEventListener('toggle', () => {
+          if (!det.open) return;
+          for (const other of opened) {
+            if (other !== det && other.open) other.open = false;
+          }
+        });
+        opened.push(det);
+
+        const tbl = document.createElement('table');
+        const thead = document.createElement('thead');
+        const htr = document.createElement('tr');
+        if (currentKind === 'foulborn') {
+          const thF = document.createElement('th');
+          thF.setAttribute('scope', 'col');
+          thF.textContent = d.v14VariantsMore;
+          const thT = document.createElement('th');
+          thT.setAttribute('scope', 'col');
+          thT.textContent = d.v14VariantsNew;
+          htr.append(thF, thT);
+        } else {
+          const thL = document.createElement('th');
+          thL.setAttribute('scope', 'col');
+          thL.textContent = d.v14VariantsLegacy;
+          htr.append(thL);
+        }
+        thead.append(htr);
+
+        const tb = document.createElement('tbody');
+        for (const ch of changes) {
+          const trEl = document.createElement('tr');
+          if (currentKind === 'foulborn') {
+            const tdF = document.createElement('td');
+            tdF.textContent = String(ch?.from ?? '');
+            const tdT = document.createElement('td');
+            tdT.textContent = String(ch?.to ?? '');
+            trEl.append(tdF, tdT);
+          } else {
+            const tdT = document.createElement('td');
+            tdT.textContent = String(ch?.to ?? '');
+            trEl.append(tdT);
+          }
+          tb.append(trEl);
+        }
+        tbl.append(thead, tb);
+        det.append(sum, tbl);
+        region.append(det);
+      }
+
+      const pager = document.createElement('div');
+      pager.className = 'v14-tools';
+      const prevBtn = document.createElement('button');
+      prevBtn.type = 'button';
+      prevBtn.className = 'btn-sm';
+      prevBtn.textContent = d.v14Prev;
+      prevBtn.disabled = currentPage <= 1;
+      prevBtn.onclick = () => { if (currentPage > 1) loadVariants(currentPage - 1); };
+
+      const pageOut = document.createElement('output');
+      pageOut.setAttribute('aria-live', 'polite');
+      pageOut.textContent = `${currentPage} / ${totalPages}`;
+
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'btn-sm';
+      nextBtn.textContent = d.v14Next;
+      nextBtn.disabled = currentPage >= totalPages;
+      nextBtn.onclick = () => { if (currentPage < totalPages) loadVariants(currentPage + 1); };
+
+      pager.append(prevBtn, pageOut, nextBtn);
+      stateBox.replaceChildren(region, pager);
+    }
+
+    async function loadVariants(targetPage) {
+      const myGen = ++reqGen;
+      abortLocal();
+      localCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const pageNum = Math.max(1, Number(targetPage) || 1);
+      const params = new URLSearchParams();
+      params.set('kind', currentKind);
+      params.set('lang', ctx.lang === 'en' ? 'en' : 'ru');
+      params.set('page', String(pageNum));
+      if (currentQuery) params.set('q', currentQuery);
+
+      refreshBtn.disabled = true;
+      paintLoading();
+      const res = await ctx.request('/api/portal/v14/variants?' + params.toString(), {
+        cache: 'no-store',
+        signal: localCtrl?.signal,
+      });
+      if (ctx.signal?.aborted || !body.isConnected || myGen !== reqGen) return;
+      refreshBtn.disabled = false;
+      if (!res || !res.ok || !res.data || res.data.ok === false) {
+        paintError();
+        return;
+      }
+      paintRows(res.data);
+    }
+
+    function setKind(next) {
+      const norm = next === 'vestigial' ? 'vestigial' : 'foulborn';
+      if (currentKind === norm) return;
+      currentKind = norm;
+      currentPage = 1;
+      mainBtn.classList.toggle('active', currentKind === 'foulborn');
+      mainBtn.setAttribute('aria-pressed', String(currentKind === 'foulborn'));
+      secondBtn.classList.toggle('active', currentKind === 'vestigial');
+      secondBtn.setAttribute('aria-pressed', String(currentKind === 'vestigial'));
+      loadVariants(1);
+    }
+
+    mainBtn.onclick = () => setKind('foulborn');
+    secondBtn.onclick = () => setKind('vestigial');
+    searchInput.oninput = () => {
+      currentQuery = String(searchInput.value || '').trim().slice(0, 80);
+      currentPage = 1;
+      if (searchTimer !== null) clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        searchTimer = null;
+        if (!ctx.signal?.aborted && body.isConnected) loadVariants(1);
+      }, 150);
+    };
+    refreshBtn.onclick = () => loadVariants(currentPage);
+
+    return loadVariants(1);
+  }
+
+  function renderPortalV14Seeds(body, ctx) {
+    const d = PT[ctx.lang] || PT.ru;
+    const card = document.createElement('div');
+    card.className = 'v14-card';
+    card.id = 'v1431';
+    card.setAttribute('aria-labelledby', 'v1431Title');
+
+    const title = document.createElement('h2');
+    title.id = 'v1431Title';
+    title.setAttribute('tabindex', '-1');
+    title.textContent = d.v14SeedsTitle;
+
+    // Mandatory "If affected" notice visible BEFORE calculation
+    const noticeP = document.createElement('p');
+    noticeP.id = 'v1431PortalNotice';
+    noticeP.setAttribute('role', 'note');
+    noticeP.textContent = d.v14SeedsIfAffected;
+
+    const pathP = document.createElement('p');
+    pathP.id = 'v1431PortalPathNote';
+    pathP.hidden = true;
+    pathP.textContent = d.v14SeedsV11Path;
+
+    const row = document.createElement('div');
+    row.className = 'v14-row';
+
+    const verLbl = document.createElement('label');
+    verLbl.setAttribute('for', 'v1431PortalVer');
+    const mainSpan = document.createElement('span');
+    mainSpan.id = 'v1431Main';
+    mainSpan.textContent = d.v14SeedsMain;
+    const verSel = document.createElement('select');
+    verSel.id = 'v1431PortalVer';
+    for (const [v, text] of [
+      ['7', d.v14SeedsVer7],
+      ['8', d.v14SeedsVer8],
+      ['9', d.v14SeedsVer9],
+      ['10', d.v14SeedsVer10],
+      ['11', d.v14SeedsVer11],
+    ]) {
+      const opt = document.createElement('option');
+      opt.value = v;
+      opt.textContent = text;
+      verSel.append(opt);
+    }
+    verLbl.append(mainSpan, verSel);
+
+    const seedLbl = document.createElement('label');
+    seedLbl.setAttribute('for', 'v1431PortalSeed');
+    const secondSpan = document.createElement('span');
+    secondSpan.id = 'v1431Second';
+    secondSpan.textContent = d.v14SeedsSecond;
+    const seedIn = document.createElement('input');
+    seedIn.id = 'v1431PortalSeed';
+    seedIn.type = 'number';
+    seedIn.min = '100';
+    seedIn.max = '8000';
+    seedIn.step = '1';
+    seedIn.value = '100';
+    seedLbl.append(secondSpan, seedIn);
+
+    const nodeLbl = document.createElement('label');
+    nodeLbl.setAttribute('for', 'v1431PortalNode');
+    const nodeSpan = document.createElement('span');
+    nodeSpan.textContent = d.v14SeedsMore;
+    const nodeIn = document.createElement('input');
+    nodeIn.id = 'v1431PortalNode';
+    nodeIn.type = 'number';
+    nodeIn.min = '1';
+    nodeIn.max = '65535';
+    nodeIn.step = '1';
+    nodeIn.placeholder = d.v14SeedsNodePh;
+    nodeLbl.append(nodeSpan, nodeIn);
+
+    row.append(verLbl, seedLbl, nodeLbl);
+
+    const tools = document.createElement('div');
+    tools.className = 'v14-tools';
+    const calcBtn = document.createElement('button');
+    calcBtn.type = 'button';
+    calcBtn.className = 'btn-sm';
+    calcBtn.id = 'v1431PortalCalc';
+    calcBtn.textContent = d.v14SeedsCalc;
+    tools.append(calcBtn);
+
+    const det = document.createElement('details');
+    det.id = 'v1431PortalDet';
+    det.open = false;
+    const sum = document.createElement('summary');
+    sum.id = 'v1431More';
+    sum.textContent = d.v14SeedsMore;
+    const detHint = document.createElement('p');
+    detHint.textContent = d.v14SeedsNodeHint;
+    det.append(sum, detHint);
+
+    const resultBox = document.createElement('div');
+    resultBox.id = 'v1431PortalResult';
+    const idleP = document.createElement('p');
+    idleP.textContent = d.v14SeedsIdle;
+    resultBox.append(idleP);
+
+    card.append(title, noticeP, pathP, row, tools, det, resultBox);
+    body.replaceChildren(card);
+
+    let reqGen = 0;
+    let localCtrl = null;
+
+    function abortLocal() {
+      reqGen++;
+      if (localCtrl) {
+        try { localCtrl.abort(); } catch {}
+        localCtrl = null;
+      }
+      calcBtn.disabled = false;
+    }
+
+    if (ctx.signal && typeof ctx.signal.addEventListener === 'function') {
+      ctx.signal.addEventListener('abort', abortLocal, { once: true });
+    }
+
+    function paintErr(msg) {
+      const wrap = document.createElement('div');
+      wrap.setAttribute('role', 'alert');
+      const p = document.createElement('p');
+      p.textContent = msg;
+      wrap.append(p);
+      resultBox.replaceChildren(wrap);
+    }
+
+    function paintData(payload) {
+      const wrap = document.createElement('div');
+      const head = document.createElement('div');
+      head.className = 'v14-tools';
+      const jw = document.createElement('strong');
+      jw.textContent = `${payload.jewelName || ''} · #${payload.seed}`;
+      const nd = document.createElement('span');
+      nd.textContent = d.v14SeedsNodeFmt(payload.node, payload.nodeName);
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = d.v14SeedsCondBadge;
+      head.append(jw, nd, badge);
+      wrap.append(head);
+
+      if (payload.note) {
+        const np = document.createElement('p');
+        np.textContent = String(payload.note);
+        wrap.append(np);
+      }
+
+      const rows = Array.isArray(payload.rows) ? payload.rows : [];
+      if (rows.length === 0) {
+        if (!payload.note) {
+          const ep = document.createElement('p');
+          ep.setAttribute('role', 'status');
+          ep.textContent = d.v14SeedsEmpty;
+          wrap.append(ep);
+        }
+        resultBox.replaceChildren(wrap);
+        return;
+      }
+
+      const region = document.createElement('div');
+      region.setAttribute('role', 'region');
+      region.setAttribute('aria-label', d.v14ResultsLbl);
+      region.setAttribute('tabindex', '0');
+
+      for (const r of rows) {
+        const sh = document.createElement('div');
+        sh.className = 'v14-tools';
+        const nm = document.createElement('strong');
+        nm.textContent = String(r.name || '');
+        const mb = document.createElement('span');
+        mb.className = 'badge';
+        mb.textContent = r.replaces ? d.v14SeedsReplaces : d.v14SeedsAdds;
+        sh.append(nm, mb);
+        region.append(sh);
+
+        const tbl = document.createElement('table');
+        const thead = document.createElement('thead');
+        const htr = document.createElement('tr');
+        const thS = document.createElement('th');
+        thS.setAttribute('scope', 'col');
+        thS.textContent = d.v14SeedsThStat;
+        const thV = document.createElement('th');
+        thV.setAttribute('scope', 'col');
+        thV.textContent = d.v14SeedsThValue;
+        htr.append(thS, thV);
+        thead.append(htr);
+
+        const tb = document.createElement('tbody');
+        for (const st of Array.isArray(r.stats) ? r.stats : []) {
+          const trEl = document.createElement('tr');
+          const tdS = document.createElement('td');
+          tdS.textContent = String(st?.label ?? '');
+          const tdV = document.createElement('td');
+          tdV.textContent = String(st?.value ?? '');
+          trEl.append(tdS, tdV);
+          tb.append(trEl);
+        }
+        tbl.append(thead, tb);
+        region.append(tbl);
+      }
+
+      wrap.append(region);
+      resultBox.replaceChildren(wrap);
+    }
+
+    async function runCalc() {
+      const vStr = String(verSel.value || '').trim();
+      const sStr = String(seedIn.value || '').trim();
+      const nStr = String(nodeIn.value || '').trim();
+      const vNum = /^\d+$/.test(vStr) ? Number(vStr) : NaN;
+      const sNum = /^\d+$/.test(sStr) ? Number(sStr) : NaN;
+      const nNum = /^\d+$/.test(nStr) ? Number(nStr) : NaN;
+      if (!Number.isInteger(vNum) || vNum < 7 || vNum > 11
+        || !Number.isInteger(sNum) || sNum < 100 || sNum > 8000
+        || !Number.isInteger(nNum) || nNum < 1 || nNum > 65535) {
+        paintErr(d.v14SeedsErrRange);
+        return;
+      }
+
+      abortLocal();
+      const myGen = reqGen;
+      localCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      calcBtn.disabled = true;
+      const lp = document.createElement('p');
+      lp.textContent = d.loading;
+      resultBox.replaceChildren(lp);
+
+      const params = new URLSearchParams();
+      params.set('v', String(vNum));
+      params.set('seed', String(sNum));
+      params.set('node', String(nNum));
+      params.set('lang', ctx.lang === 'en' ? 'en' : 'ru');
+
+      const res = await ctx.request('/api/portal/v14/seeds?' + params.toString(), {
+        cache: 'no-store',
+        signal: localCtrl?.signal,
+      });
+      if (ctx.signal?.aborted || !body.isConnected || myGen !== reqGen) return;
+      calcBtn.disabled = false;
+
+      if (!res || !res.ok || !res.data || res.data.ok === false) {
+        const st = Number(res?.status || 0);
+        if (st === 404) paintErr(d.v14SeedsErrNotFound);
+        else if (st === 429) paintErr(d.v14SeedsErrRate);
+        else if (st === 503) paintErr(d.v14SeedsErrUnavailable);
+        else if (st === 422) paintErr(d.v14SeedsErrRange);
+        else paintErr(d.loadErr);
+        return;
+      }
+      paintData(res.data);
+    }
+
+    verSel.onchange = () => {
+      pathP.hidden = verSel.value !== '11';
+      abortLocal();
+    };
+    seedIn.oninput = () => abortLocal();
+    nodeIn.oninput = () => abortLocal();
+    nodeIn.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); runCalc(); } };
+    calcBtn.onclick = () => runCalc();
+  }
+
+  registerPortalSubView({
+    tab: 'core',
+    key: 'variants',
+    title: { ru: PT.ru.v14VariantsTab, en: PT.en.v14VariantsTab },
+    aliases: 'уники варианты замена наследие foulborn vestigial unique variants',
+    render: renderPortalV14Variants,
+  });
+
+  registerPortalSubView({
+    tab: 'core',
+    key: 'seeds',
+    title: { ru: PT.ru.v14SeedsTab, en: PT.en.v14SeedsTab },
+    aliases: 'исторический самоцвет бездна сид timeless abyss seed jewel festering vengeance extinguishing grasp baleful dominion destructive aspiration reclaimed malevolence',
+    render: renderPortalV14Seeds,
   });
 
   try {

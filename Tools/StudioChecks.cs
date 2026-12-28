@@ -2171,6 +2171,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 V14SocketsAndPartyForestChecks();
                 Console.WriteLine($"[OK] {_count - beforeWave} V14-22 Party Game-module forest checks passed.");
+                beforeWave = _count;
+                V14Wave2Batch1ForestChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} V14-28/30/31 Wave 2 Batch 2-1 forest checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -2240,6 +2243,7 @@ internal static class StudioChecks
             V14CombatFormulasChecks(args[0]).GetAwaiter().GetResult();
             V14CombatFormulas1C2Checks(args[0]).GetAwaiter().GetResult();
             V14SocketsAndPartyChecks(args[0]).GetAwaiter().GetResult();
+            V14Wave2Batch1Checks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -26973,6 +26977,723 @@ internal static class StudioChecks
         finally
         {
             Program.ActingPlayer.Value = origActing;
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+        }
+    }
+
+    static async Task V14Wave2Batch1Checks(string root)
+    {
+        string modDir = Path.Combine(root, "Mods/Binaries/balance-studio");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+
+        static bool HasCyrillic(string s)
+        {
+            foreach (char ch in s)
+                if (ch is >= (char)0x0400 and <= (char)0x052F) return true;
+            return false;
+        }
+
+        try
+        {
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+
+            // 1) V14-28 TattoosConfig defaults, corrupt/null/empty parsing, strict boundaries & normalization
+            Check(!TattoosConfig.Default.Enabled
+                && TattoosConfig.Default.MinLevel == 68
+                && TattoosConfig.Default.Leagues.Length == 0
+                && TattoosConfig.Default.AreaIds.Length == 0
+                && TattoosConfig.Default.Weights.Count == 0
+                && !TattoosConfig.Default.HasActiveEffect
+                && TattoosConfig.Default.DescribeChange() is null
+                && TattoosConfig.Default.BuildPublicRules().Count == 0,
+                "V14-28 TattoosConfig defaults are strictly neutral");
+
+            Check(TattoosConfig.ForbiddenClasses.Count == 7
+                && TattoosConfig.ForbiddenClasses.Select(c => c.Suffix).SequenceEqual(["Ranger", "Duelist", "Marauder", "Templar", "Witch", "Shadow", "Scion"])
+                && TattoosConfig.ForbiddenClasses.Select(c => c.LabelRu).SequenceEqual(["Охотница", "Дуэлянт", "Дикарь", "Жрец", "Ведьма", "Бандит", "Дворянка"])
+                && TattoosConfig.IsVerifiedForbiddenId("Metadata/Items/Currency/AncestralTattooSpecialUnique7Witch")
+                && !TattoosConfig.IsVerifiedForbiddenId("Metadata/Items/Currency/AncestralTattooSpecialUnique7Custom"),
+                "V14-28 Forbidden tattoo whitelist has exact 7 verified IDs and canonical RU order");
+
+            var nullDisk = V14Config.ParseFromDisk("null", new V14Registry(), _ => { });
+            var emptyDisk = V14Config.ParseFromDisk("{}", new V14Registry(), _ => { });
+            var corruptDisk = V14Config.ParseFromDisk("{bad json", new V14Registry(), _ => { });
+            Check(nullDisk.IsEmpty && emptyDisk.IsEmpty && corruptDisk.IsEmpty,
+                "V14-28 null/empty/corrupt disk JSON yields safe neutral defaults");
+
+            // Strict validation boundaries
+            Check(!TattoosConfig.ValidateStatic(ParseEl("""{"enabled":false,"unknown":1}"""), strict: true).Ok, "V14-28 rejects unknown root key");
+            Check(TattoosConfig.ValidateStatic(ParseEl("""{"enabled":false,"minLevel":0}"""), strict: true).ErrorStatus == 422, "V14-28 rejects minLevel=0");
+            Check(TattoosConfig.ValidateStatic(ParseEl("""{"enabled":false,"minLevel":101}"""), strict: true).ErrorStatus == 422, "V14-28 rejects minLevel=101");
+            Check(TattoosConfig.ValidateStatic(ParseEl("""{"enabled":false,"weights":{"a":-0.01}}"""), strict: true).ErrorStatus == 422, "V14-28 rejects negative weight");
+            Check(TattoosConfig.ValidateStatic(ParseEl("""{"enabled":false,"weights":{"a":1.01}}"""), strict: true).ErrorStatus == 422, "V14-28 rejects weight > 1");
+            Check(TattoosConfig.ValidateStatic(ParseEl("""{"enabled":false,"weights":{"a":0.005}}"""), strict: true).ErrorStatus == 422, "V14-28 rejects invalid weight step");
+            Check(TattoosConfig.ValidateStatic(ParseEl("""{"enabled":true,"leagues":[],"areaIds":["MapWorldsBeach"],"minLevel":68,"weights":{}}"""), strict: true).ErrorStatus == 422,
+                "V14-28 rejects enabled=true with empty leagues");
+            Check(TattoosConfig.ValidateStatic(ParseEl("""{"enabled":true,"leagues":["Standard"],"areaIds":[],"minLevel":68,"weights":{}}"""), strict: true).ErrorStatus == 422,
+                "V14-28 rejects enabled=true with empty areaIds");
+            Check(TattoosConfig.ValidateStatic(ParseEl("""{"enabled":false,"leagues":["A","A"],"areaIds":[],"minLevel":68,"weights":{}}"""), strict: true).ErrorStatus == 400,
+                "V14-28 rejects duplicate leagues");
+            string tooLongLeague = new string('L', 65);
+            Check(TattoosConfig.ValidateStatic(ParseEl($"{{\"enabled\":false,\"leagues\":[\"{tooLongLeague}\"],\"areaIds\":[],\"minLevel\":68,\"weights\":{{}}}}"), strict: true).ErrorStatus == 422,
+                "V14-28 rejects league ID > 64 chars");
+            var seventeenLeagues = string.Join(",", Enumerable.Range(1, 17).Select(i => $"\"L{i}\""));
+            Check(TattoosConfig.ValidateStatic(ParseEl($"{{\"enabled\":false,\"leagues\":[{seventeenLeagues}],\"areaIds\":[],\"minLevel\":68,\"weights\":{{}}}}"), strict: true).ErrorStatus == 422,
+                "V14-28 rejects > 16 leagues");
+            var fortyEightWeights = string.Join(",", Enumerable.Range(1, 48).Select(i => $"\"t{i}\":0.1"));
+            Check(TattoosConfig.ValidateStatic(ParseEl($"{{\"enabled\":false,\"leagues\":[],\"areaIds\":[],\"minLevel\":68,\"weights\":{{{fortyEightWeights}}}}}"), strict: true).ErrorStatus == 422,
+                "V14-28 rejects > 47 weight rows");
+
+            // Normalization strips 0-weight entries and sorts canonically
+            var normRes = TattoosConfig.ValidateStatic(ParseEl("""{"enabled":false,"leagues":["B","A"],"areaIds":["Z","M"],"minLevel":72,"weights":{"id2":0.25,"id0":0,"id1":0.01}}"""), strict: true);
+            Check(normRes.Ok && !normRes.IsActive
+                && !normRes.NormalizedConfig.GetProperty("weights").TryGetProperty("id0", out _)
+                && normRes.NormalizedConfig.GetProperty("weights").TryGetProperty("id1", out _)
+                && normRes.NormalizedConfig.GetProperty("weights").TryGetProperty("id2", out _),
+                "V14-28 canonical normalization drops 0 weights and keeps disabled state inactive");
+
+            // 2) Isolated engine lifecycle, zero-alloc disabled hot path, R-section exclusion & Seeds rate limiting
+            var isoReg = new V14Registry();
+            var isoState = new BalanceStudioState(_ => { });
+            using var isoV14 = new V14Engine(isoState, "v14-w2b1-iso", _ => { }, isoReg);
+            var isoTattoos = new TattoosEngine(_ => { }) { ActiveLeaguesProvider = () => [] };
+            var isoVariants = new VariantsEngine(null, _ => { });
+            long fakeClockMs = 10_000;
+            var isoSeeds = new SeedsEngine(null, _ => { }) { ClockTimestampProvider = () => fakeClockMs };
+
+            isoV14.Start();
+            isoTattoos.Register(isoV14);
+            isoVariants.Register(isoV14);
+            isoSeeds.Register(isoV14);
+
+            var tDesc = isoReg.Find("tattoos")!;
+            var vDesc = isoReg.Find("variants")!;
+            var sDesc = isoReg.Find("seeds")!;
+            Check(tDesc.Kind == V14SheetKind.F && tDesc.AllowsPresets && tDesc.EffectivePresetScope == "idols"
+                && tDesc.AllowsBalanceRevision && tDesc.AllowsGuestPatchNotes && tDesc.AllowsPublicRules
+                && vDesc.Kind == V14SheetKind.R && !vDesc.AllowsPresets && !vDesc.AllowsBalanceRevision && !vDesc.AllowsGuestPatchNotes && !vDesc.AllowsPublicRules
+                && sDesc.Kind == V14SheetKind.R && !sDesc.AllowsPresets && !sDesc.AllowsBalanceRevision && !sDesc.AllowsGuestPatchNotes && !sDesc.AllowsPublicRules,
+                "V14-28 is F (idols/all presets, revisions, PatchNotes, public rules) while V14-30/31 are strict R (0 side effects)");
+
+            // Empty active leagues: enabled=true blocked (503), enabled=false allowed (200)
+            var blockedOn = isoV14.ApplySectionUpdate(tDesc, isoState.Version,
+                ParseEl("""{"enabled":true,"leagues":["Standard"],"areaIds":["MapWorldsBeach"],"minLevel":68,"weights":{}}"""));
+            var allowedOff = isoV14.ApplySectionUpdate(tDesc, isoState.Version,
+                ParseEl("""{"enabled":false,"leagues":[],"areaIds":[],"minLevel":70,"weights":{}}"""));
+            Check(!blockedOn.Ok && blockedOn.Status == 503 && allowedOff.Ok && !isoTattoos.HasActiveOverrides,
+                "V14-28 blocks enabled=true when no active leagues exist while allowing enabled=false");
+
+            // Zero-allocation disabled hot-path check (10,000 calls after warmup)
+            for (int i = 0; i < 100; i++) { _ = isoTattoos.HasActiveOverrides; _ = isoV14.IsSectionActive("tattoos"); }
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            bool sink = false;
+            for (int i = 0; i < 10_000; i++)
+                sink ^= isoTattoos.HasActiveOverrides || isoV14.IsSectionActive("tattoos");
+            long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+            Check(!sink && allocDelta == 0, $"V14-28 disabled hot path allocates 0 bytes across 10,000 calls (delta={allocDelta})");
+
+            // Seeds rate limiter: 10 calculations/sec allowed, 11th returns 429, next second resets cleanly
+            for (int i = 0; i < 10; i++)
+                Check(isoSeeds.TryConsumeRateBudget("sess-a"), $"V14-31 rate limiter allows request #{i + 1}/10");
+            var rateHit = isoSeeds.Calculate(7, 100, 1, ru: true, "sess-a");
+            Check(!rateHit.Ok && rateHit.Status == 429 && rateHit.ErrorCode == "rate_limited",
+                "V14-31 11th calculation within 1 second returns 429 rate_limited");
+            fakeClockMs += 1001;
+            Check(isoSeeds.TryConsumeRateBudget("sess-a"), "V14-31 rate limiter resets after 1 second");
+
+            // Seeds boundary checks
+            Check(isoSeeds.Calculate(6, 100, 1, false, "b").Status == 422
+                && isoSeeds.Calculate(12, 100, 1, false, "b").Status == 422
+                && isoSeeds.Calculate(7, 99, 1, false, "b").Status == 422
+                && isoSeeds.Calculate(7, 8001, 1, false, "b").Status == 422
+                && isoSeeds.Calculate(7, 100, 0, false, "b").Status == 422,
+                "V14-31 rejects out-of-range v (6/12), seed (99/8001), and node (0) with 422");
+
+            // Double Dispose() idempotency for all three engines
+            isoTattoos.Dispose();
+            isoTattoos.Dispose();
+            isoVariants.Dispose();
+            isoVariants.Dispose();
+            isoSeeds.Dispose();
+            isoSeeds.Dispose();
+            Check(isoTattoos.IsDisposed && isoVariants.IsDisposed && isoSeeds.IsDisposed
+                && isoReg.Find("tattoos") is null && isoReg.Find("variants") is null && isoReg.Find("seeds") is null,
+                "V14-28/30/31 double Dispose() is idempotent and unregisters descriptors cleanly");
+
+            // 3) Shared registry HTTP checks in BOTH HttpListener and TcpListener modes (BS_CHECK_HTTP=1)
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                if (File.Exists(v14Path)) File.Delete(v14Path);
+                var sharedState = new BalanceStudioState(_ => { });
+                using var sharedV14 = new V14Engine(sharedState, "balance-studio", _ => { });
+                using var sharedTattoos = new TattoosEngine(_ => { }) { ActiveLeaguesProvider = () => [] };
+                using var sharedVariants = new VariantsEngine(null, _ => { });
+                using var sharedSeeds = new SeedsEngine(null, _ => { });
+                sharedV14.Start();
+                sharedTattoos.Register(sharedV14);
+                sharedVariants.Register(sharedV14);
+                sharedSeeds.Register(sharedV14);
+
+                var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                foreach (bool useTcp in new[] { false, true })
+                {
+                    string modeTag = useTcp ? "TcpListener" : "HttpListener";
+                    static int FreePort()
+                    {
+                        using var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                        l.Start();
+                        return ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+                    }
+                    int adminPort = FreePort(), guestPort = FreePort();
+                    while (guestPort == adminPort) guestPort = FreePort();
+
+                    var access = new AccessControl(_ => { });
+                    var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                    object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                    {
+                        "port" => adminPort,
+                        "modFolder" => modDir,
+                        "state" => sharedState,
+                        "access" => access,
+                        "uniqueCatalog" => uniqueCat,
+                        "v14Engine" => sharedV14,
+                        "log" => (Action<string>)(_ => { }),
+                        _ => null,
+                    };
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = useTcp;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
+                    {
+                        Timeout = TimeSpan.FromSeconds(10),
+                    };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                    // Admin GET /api/v14/tattoos -> 200 { ok: true, version, config, meta }
+                    using (var rGet = await http.GetAsync(adminBase + "/api/v14/tattoos?lang=en"))
+                    {
+                        string body = await rGet.Content.ReadAsStringAsync();
+                        var j = ParseEl(body);
+                        Check((int)rGet.StatusCode == 200
+                            && j.GetProperty("ok").GetBoolean()
+                            && j.GetProperty("config").GetProperty("enabled").GetBoolean() == false
+                            && !HasCyrillic(j.GetProperty("meta").GetProperty("enableBlockedReason").GetString() ?? ""),
+                            $"V14-28 admin GET returns 200 neutral DTO with 0 Cyrillic in EN ({modeTag})");
+                    }
+
+                    // Admin POST /api/v14/tattoos with X-BS-Skip-Revision: 1 skips revision
+                    var prevRevs = srv.Revisions.ListSummaries().Select(r => r.Id).ToHashSet();
+                    using (var reqSkip = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/tattoos"))
+                    {
+                        reqSkip.Headers.Add("X-BS-Skip-Revision", "1");
+                        reqSkip.Content = new StringContent(
+                            $"{{\"version\":{sharedState.Version},\"config\":{{\"enabled\":false,\"leagues\":[],\"areaIds\":[],\"minLevel\":72,\"weights\":{{}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respSkip = await http.SendAsync(reqSkip);
+                        Check((int)respSkip.StatusCode == 200 && srv.Revisions.ListSummaries().Count(r => !prevRevs.Contains(r.Id)) == 0,
+                            $"V14-28 POST with X-BS-Skip-Revision: 1 skips revision ({modeTag})");
+                    }
+
+                    // Admin 409 / 422 / 400 / 405 contracts across V14-28, V14-30, V14-31
+                    using (var r409 = await http.PostAsync(adminBase + "/api/v14/tattoos",
+                        new StringContent("""{"version":0,"config":{"enabled":false,"leagues":[],"areaIds":[],"minLevel":68,"weights":{}}}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422 = await http.PostAsync(adminBase + "/api/v14/tattoos",
+                        new StringContent($"{{\"version\":{sharedState.Version},\"config\":{{\"enabled\":false,\"leagues\":[],\"areaIds\":[],\"minLevel\":101,\"weights\":{{}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r405T = await http.SendAsync(new HttpRequestMessage(HttpMethod.Put, adminBase + "/api/v14/tattoos")))
+                    using (var r405V = await http.PostAsync(adminBase + "/api/v14/variants", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r405S = await http.PostAsync(adminBase + "/api/v14/seeds", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r405PV = await http.PostAsync(adminBase + "/api/portal/v14/variants", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r405PS = await http.PostAsync(adminBase + "/api/portal/v14/seeds", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var rBadKind = await http.GetAsync(adminBase + "/api/v14/variants?kind=unknown"))
+                    using (var rNoNode = await http.GetAsync(adminBase + "/api/v14/seeds?v=7&seed=100"))
+                    using (var rBadSeed = await http.GetAsync(adminBase + "/api/v14/seeds?v=7&seed=99&node=1"))
+                    {
+                        Check((int)r409.StatusCode == 409
+                            && (int)r422.StatusCode == 422
+                            && (int)r405T.StatusCode == 405
+                            && (int)r405V.StatusCode == 405
+                            && (int)r405S.StatusCode == 405
+                            && (int)r405PV.StatusCode == 405
+                            && (int)r405PS.StatusCode == 405
+                            && (int)rBadKind.StatusCode == 400
+                            && (int)rNoNode.StatusCode == 400
+                            && (int)rBadSeed.StatusCode == 422,
+                            $"V14-28/30/31 admin HTTP enforces 409/422/400/405 contracts ({modeTag})");
+                    }
+
+                    // Guest portal :7076 strict 403 on ALL admin routes & JS + allowed public GET endpoints
+                    using (var gTGet = await http.GetAsync(guestBase + "/api/v14/tattoos"))
+                    using (var gTPost = await http.PostAsync(guestBase + "/api/v14/tattoos", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gVGet = await http.GetAsync(guestBase + "/api/v14/variants"))
+                    using (var gVPost = await http.PostAsync(guestBase + "/api/v14/variants", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gSGet = await http.GetAsync(guestBase + "/api/v14/seeds?v=7&seed=100&node=1"))
+                    using (var gSPost = await http.PostAsync(guestBase + "/api/v14/seeds", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gPVPost = await http.PostAsync(guestBase + "/api/portal/v14/variants", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gPSPost = await http.PostAsync(guestBase + "/api/portal/v14/seeds", new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gTJs = await http.GetAsync(guestBase + "/js/v14-tattoos.js"))
+                    using (var gVJs = await http.GetAsync(guestBase + "/js/v14-variants.js"))
+                    using (var gSJs = await http.GetAsync(guestBase + "/js/v14-seeds.js"))
+                    using (var gPVBad = await http.GetAsync(guestBase + "/api/portal/v14/variants?kind=bad"))
+                    using (var gPSBad = await http.GetAsync(guestBase + "/api/portal/v14/seeds?v=7&seed=8001&node=1"))
+                    {
+                        Check((int)gTGet.StatusCode == 403 && (int)gTPost.StatusCode == 403
+                            && (int)gVGet.StatusCode == 403 && (int)gVPost.StatusCode == 403
+                            && (int)gSGet.StatusCode == 403 && (int)gSPost.StatusCode == 403
+                            && (int)gPVPost.StatusCode == 403 && (int)gPSPost.StatusCode == 403
+                            && (int)gTJs.StatusCode == 403 && (int)gVJs.StatusCode == 403 && (int)gSJs.StatusCode == 403
+                            && (int)gPVBad.StatusCode == 400 && (int)gPSBad.StatusCode == 422,
+                            $"V14-28/30/31 guest :7076 enforces strict 403 on admin routes/POST/JS while exposing public GET ({modeTag})");
+                    }
+
+                    // Admin password gate: unauthenticated admin API -> 401 while public portal GET stays open
+                    access.Update(c => c with { BypassPasswordOnLocalhost = false });
+                    access.SetPassword("v14w2test");
+                    using (var uT = await http.GetAsync(adminBase + "/api/v14/tattoos"))
+                    using (var uV = await http.GetAsync(adminBase + "/api/v14/variants"))
+                    using (var uS = await http.GetAsync(adminBase + "/api/v14/seeds?v=7&seed=100&node=1"))
+                    using (var pV = await http.GetAsync(adminBase + "/api/portal/v14/variants?kind=bad"))
+                    using (var pS = await http.GetAsync(adminBase + "/api/portal/v14/seeds?v=7&seed=99&node=1"))
+                    {
+                        Check((int)uT.StatusCode == 401 && (int)uV.StatusCode == 401 && (int)uS.StatusCode == 401
+                            && (int)pV.StatusCode == 400 && (int)pS.StatusCode == 422,
+                            $"V14-28/30/31 require admin auth on /api/v14/* (401) while keeping /api/portal/v14/* public ({modeTag})");
+                    }
+                    access.ClearPassword();
+                    sharedV14.ApplySectionUpdate(sharedV14.Registry.Find("tattoos")!, sharedState.Version, TattoosConfig.DefaultJsonElement);
+                }
+            }
+        }
+        finally
+        {
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+        }
+    }
+
+    static async Task V14Wave2Batch1ForestChecks(string root)
+    {
+        string modDir = Path.Combine(root, "Mods/Binaries/balance-studio");
+        string webRoot = Path.Combine(modDir, "Web");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        var origMapDevices = Game.MapDevices;
+
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+
+        static bool HasCyrillic(string s)
+        {
+            foreach (char ch in s)
+                if (ch is >= (char)0x0400 and <= (char)0x052F) return true;
+            return false;
+        }
+
+        try
+        {
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            Program.Items ??= new ItemCatalog("data");
+            Program.Passives ??= new PassiveTree("data");
+            var formatter = StatDescriptionFormatter.Load();
+            var devices = MapDevice.Load("data", row => Program.Items.Row(row)?.Hash, Program.Items);
+            Game.MapDevices = devices;
+
+            // --- V14-28 Real Game Data Checks ---
+            Check(GameDataCatalog.TattooEffects.Count == 132,
+                $"V14-28 --forest expects 132 enabled tattoo_effects (got {GameDataCatalog.TattooEffects.Count})");
+
+            const string owner = "v14-w2b1-forest";
+            var st = new BalanceStudioState(_ => { });
+            using var v14 = new V14Engine(st, owner, _ => { });
+            using var tattoos = new TattoosEngine(_ => { })
+            {
+                ActiveLeaguesProvider = () => ["V1428ActiveLeague"],
+                MapDevicesProvider = () => devices,
+            };
+            using var variants = new VariantsEngine(formatter, _ => { });
+            using var seeds = new SeedsEngine(formatter, _ => { });
+            v14.Start();
+            tattoos.Register(v14);
+            variants.Register(v14);
+            seeds.Register(v14);
+
+            var rows = tattoos.GetCatalogRows();
+            var disabledRows = rows.Where(r => r.Kind == "disabled").ToList();
+            var forbiddenRows = rows.Where(r => r.Kind == "forbidden").ToList();
+            Check(rows.Count == 47 && disabledRows.Count == 40 && forbiddenRows.Count == 7
+                && rows.All(r => r.Available && !ItemDrops.IsRetired(r.Id)),
+                $"V14-28 --forest catalog has 47 eligible non-retired available rows (40 disabled + 7 forbidden; got {disabledRows.Count}+{forbiddenRows.Count})");
+
+            // Check all 7 Forbidden tattoos: pool, ascendancy notable match + Pick, and small ascendancy node refusal
+            PassiveTree.Node? ascNotable = null;
+            PassiveTree.Node? ascSmall = null;
+            for (ushort gid = 1; gid < ushort.MaxValue && (ascNotable is null || ascSmall is null); gid++)
+            {
+                var n = Program.Passives.Find(gid);
+                if (n is null) continue;
+                if (ascNotable is null && n.IsAscendancy && n.IsNotable && !n.IsStart)
+                    ascNotable = n;
+                else if (ascSmall is null && n.IsAscendancy && !n.IsNotable && !n.IsStart && !n.IsKeystone)
+                    ascSmall = n;
+            }
+            Check(ascNotable is not null && ascSmall is not null, "V14-28 --forest located ascendancy notable and small ascendancy passive nodes");
+            foreach (var fRow in forbiddenRows)
+            {
+                var catEntry = TattooCatalogue.All.FirstOrDefault(e => e.Id == fRow.Id);
+                var pool = ForbiddenTattoo.Pool(fRow.Name);
+                var picked = ForbiddenTattoo.Pick(fRow.Name, ascNotable!.GraphId, [], new Random(1337));
+                Check(catEntry is not null && pool is { Count: > 0 }
+                    && TattooCatalogue.TargetMatches(ascNotable!, catEntry.Target)
+                    && !TattooCatalogue.TargetMatches(ascSmall!, catEntry.Target)
+                    && picked is ushort,
+                    $"V14-28 --forest Forbidden tattoo '{fRow.Name}' has non-empty pool, picks on notable, rejects small ascendancy node");
+            }
+
+            // Verified Atlas areas index: includes ordinary Atlas map (MapWorldsBeach), excludes acts, unique maps, recipe areas
+            var verifiedAreas = tattoos.GetVerifiedAreas();
+            var beach = verifiedAreas.FirstOrDefault(a => a.Id == "MapWorldsBeach");
+            Check(beach is not null && verifiedAreas.Count > 20
+                && !verifiedAreas.Any(a => a.Id == "1_1_2")
+                && !verifiedAreas.Any(a => a.Id.Contains("ShapersRealm", StringComparison.OrdinalIgnoreCase))
+                && !verifiedAreas.Any(a => a.Id.Contains("Maven", StringComparison.OrdinalIgnoreCase))
+                && !verifiedAreas.Any(a => a.Id == "MapWorldsMinotaur"),
+                $"V14-28 --forest verified Atlas areas include MapWorldsBeach and exclude acts/uniques/recipes/guardians (count={verifiedAreas.Count})");
+
+            // Locate real unique map & recipe map WorldAreas IDs for negative drop checks
+            string? realUniqueMapId = null;
+            string? realRecipeAreaId = null;
+            foreach (var wa in GameServer.Core.ClientTables.Table("WorldAreas"))
+            {
+                string id = wa.TextOrNull("Id") ?? "";
+                int h = wa.IntOrNull("HASH16") ?? 0;
+                if (id.Length == 0 || h <= 0 || h > ushort.MaxValue) continue;
+                ushort h16 = (ushort)h;
+                if (realUniqueMapId is null && wa.BoolOrNull("IsUniqueMapArea") == true)
+                    realUniqueMapId = id;
+                if (realRecipeAreaId is null && devices.IsRecipeArea(h16))
+                    realRecipeAreaId = id;
+            }
+            Check(realUniqueMapId is not null && realRecipeAreaId is not null,
+                $"V14-28 --forest resolved real unique map ({realUniqueMapId}) and recipe area ({realRecipeAreaId})");
+
+            // Activate 1 disabled + 1 forbidden tattoo on MapWorldsBeach in V1428ActiveLeague
+            int baselineEdits = RevisionHistoryService.CountActiveEdits(st.Current);
+            Check(!StudioSubsystemState.FromSnapshot(st.Current).IsActive("v14Tattoos"),
+                "V14-28 --forest v14Tattoos subsystem is inactive before activation");
+            string sampleDisabledId = disabledRows[0].Id;
+            string sampleForbiddenId = forbiddenRows[0].Id;
+            var tDesc = V14Registry.Shared.Find("tattoos")!;
+            var applyT = v14.ApplySectionUpdate(tDesc, st.Version, ParseEl($$"""
+            {
+                "enabled": true,
+                "leagues": ["V1428ActiveLeague"],
+                "areaIds": ["MapWorldsBeach"],
+                "minLevel": 68,
+                "weights": {
+                    "{{sampleDisabledId}}": 1.0,
+                    "{{sampleForbiddenId}}": 1.0
+                }
+            }
+            """));
+            Check(applyT.Ok && tattoos.HasActiveOverrides && tattoos.ActiveOverlayCount == 2,
+                $"V14-28 --forest activated 2 tattoo DropPoolOverlays cleanly (err={applyT.Error})");
+
+            // Verify DropPoolOverlays entries & exact match/reject matrix across contexts (both entry & real ItemDrops currency pool)
+            var regEntries = DropPoolOverlays.Default.Snapshot.Where(e => e.Owner == owner).Select(e => e.Entry).ToList();
+            Check(regEntries.Count == 2
+                && regEntries.All(e => e.Category == DropPoolCategory.Currency && e.Sources == DropSourceMask.MonsterKill && e.MinAreaLevel == 68 && e.StackSize == 1),
+                "V14-28 --forest registered exactly 2 scoped Currency MonsterKill DropPoolEntries");
+
+            var itemDrops = new ItemDrops(Program.Items, folder: "data", maps: devices.Atlas);
+            bool AcceptsSampleTattoo(ItemCatalog.BaseType bt) => bt.Id == sampleDisabledId || bt.Id == sampleForbiddenId;
+
+            var validKillCtx = DropContext.MonsterKill(MonsterRarity.Normal, areaId: "MapWorldsBeach", leagueId: "V1428ActiveLeague");
+            var actCtx = DropContext.MonsterKill(MonsterRarity.Normal, areaId: "1_1_2", leagueId: "V1428ActiveLeague");
+            var uniqCtx = DropContext.MonsterKill(MonsterRarity.Normal, areaId: realUniqueMapId, leagueId: "V1428ActiveLeague");
+            var recipeCtx = DropContext.MonsterKill(MonsterRarity.Normal, areaId: realRecipeAreaId, leagueId: "V1428ActiveLeague");
+            var foreignLeagueCtx = DropContext.MonsterKill(MonsterRarity.Normal, areaId: "MapWorldsBeach", leagueId: "OtherLeague");
+            var emptyCtx = default(DropContext);
+
+            void AssertDropMatrix(List<DropPoolEntry> entries, DropContext valid, DropContext act, DropContext uniq, DropContext recipe, DropContext foreign, DropContext empty, string phase)
+            {
+                foreach (var e in entries)
+                {
+                    Check(e.Matches(68, valid, null)
+                        && !e.Matches(67, valid, null)
+                        && !e.Matches(68, act, new HashSet<string>(StringComparer.OrdinalIgnoreCase))
+                        && !e.Matches(68, uniq, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "map", "unique_map" })
+                        && !e.Matches(68, recipe, new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "map" })
+                        && !e.Matches(68, foreign, null)
+                        && !e.Matches(68, empty, null),
+                        $"V14-28 --forest {phase}: matches valid Atlas kill only; 0 in act/unique/recipe/foreign league/empty context");
+                }
+                var rng = new Random(4242);
+                var hit = itemDrops.CurrencyDrop(68, rng, weights: null, context: valid, accepts: AcceptsSampleTattoo);
+                var tooLow = itemDrops.CurrencyDrop(67, rng, weights: null, context: valid, accepts: AcceptsSampleTattoo);
+                var actDrop = itemDrops.CurrencyDrop(68, rng, weights: null, context: act, accepts: AcceptsSampleTattoo);
+                var uniqDrop = itemDrops.CurrencyDrop(68, rng, weights: null, context: uniq, accepts: AcceptsSampleTattoo);
+                var recipeDrop = itemDrops.CurrencyDrop(68, rng, weights: null, context: recipe, accepts: AcceptsSampleTattoo);
+                var foreignDrop = itemDrops.CurrencyDrop(68, rng, weights: null, context: foreign, accepts: AcceptsSampleTattoo);
+                var emptyDrop = itemDrops.CurrencyDrop(68, rng, weights: null, context: empty, accepts: AcceptsSampleTattoo);
+                Check(hit is not null && AcceptsSampleTattoo(hit.Type) && hit.Item.StackSize == 1
+                    && tooLow is null && actDrop is null && uniqDrop is null && recipeDrop is null && foreignDrop is null && emptyDrop is null,
+                    $"V14-28 --forest {phase}: ItemDrops currency pool rolls tattoo in valid Atlas kill only and 0 in act/unique/recipe/foreign/empty/low-level");
+            }
+            AssertDropMatrix(regEntries, validKillCtx, actCtx, uniqCtx, recipeCtx, foreignLeagueCtx, emptyCtx, "initial");
+
+            // Presets, Revisions, PatchNotes, Compatibility & Public Rules
+            var activeSnap = st.Current;
+            var isolatedV14Snap = new BalanceSnapshot(
+                new Dictionary<string, GemOverride>(), new(), new Dictionary<string, UniqueOverride>(),
+                new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(),
+                V14: activeSnap.V14);
+            var projIdols = V14Registry.Shared.ProjectForPresetScope("idols", activeSnap.EffectiveV14);
+            var projAll = V14Registry.Shared.ProjectForPresetScope("all", activeSnap.EffectiveV14);
+            var projLoot = V14Registry.Shared.ProjectForPresetScope("loot", activeSnap.EffectiveV14);
+            Check(projIdols is not null && projIdols.Sections.ContainsKey("tattoos")
+                && projAll is not null && projAll.Sections.ContainsKey("tattoos")
+                && (projLoot is null || !projLoot.Sections.ContainsKey("tattoos"))
+                && !projAll.Sections.ContainsKey("variants")
+                && !projAll.Sections.ContainsKey("seeds"),
+                "V14-28/30/31 PresetManager scope projection includes tattoos in idols/all only and excludes R sections");
+
+            Check(RevisionHistoryService.CountActiveEdits(activeSnap) == baselineEdits + 1
+                && RevisionHistoryService.CountActiveEdits(isolatedV14Snap) == 1
+                && StudioSubsystemState.FromSnapshot(activeSnap).IsActive("v14Tattoos")
+                && StudioSubsystemState.FromSnapshot(isolatedV14Snap).IsActive("v14Tattoos"),
+                $"V14-28 active tattoos increments CountActiveEdits by 1 (delta={RevisionHistoryService.CountActiveEdits(activeSnap) - baselineEdits}, isolated={RevisionHistoryService.CountActiveEdits(isolatedV14Snap)}) and activates ModCompatibilityRegistry v14Tattoos");
+
+            var pnRu = new PatchNotes(true, "Standard", 1, webRoot);
+            var pnEn = new PatchNotes(false, "Standard", 1, webRoot);
+            pnRu.Build(isolatedV14Snap, new AccessConfig());
+            pnEn.Build(isolatedV14Snap, new AccessConfig());
+            var adminEnJson = JsonSerializer.Serialize(pnEn.BuildAdminChanges(isolatedV14Snap, new AccessConfig()));
+            var pubRules = v14.GetPublicRules(allowPlayerPublication: false);
+            Check(!HasCyrillic(pnEn.Text) && !HasCyrillic(adminEnJson)
+                && pnRu.Text.Contains("Возвращённые татуировки", StringComparison.Ordinal)
+                && pnEn.Text.Contains("Restored tattoos", StringComparison.Ordinal)
+                && !pnEn.Text.Contains("AncestralTattoo", StringComparison.Ordinal)
+                && !pnEn.Text.Contains("MapWorldsBeach", StringComparison.Ordinal)
+                && adminEnJson.Contains("\"TargetKey\":\"v1428\"", StringComparison.Ordinal)
+                && pubRules.Length == 1 && pubRules[0].Slug == "tattoos" && !HasCyrillic(pubRules[0].ValueEn)
+                && !pubRules[0].ValueEn.Contains("MapWorldsBeach", StringComparison.Ordinal),
+                "V14-28 PatchNotes & public rules emit localized RU/EN entries with 0 raw IDs and 0 Cyrillic in EN");
+
+            // Atomic rollback on registration failure preserves previous overlays and disk state
+            long verBeforeFault = st.Version;
+            tattoos.BeforeRegisterHook = () => throw new IOException("simulated overlay failure");
+            var failedUpdate = v14.ApplySectionUpdate(tDesc, st.Version, ParseEl($$"""
+            {
+                "enabled": true,
+                "leagues": ["V1428ActiveLeague"],
+                "areaIds": ["MapWorldsBeach"],
+                "minLevel": 75,
+                "weights": { "{{sampleDisabledId}}": 0.5 }
+            }
+            """));
+            tattoos.BeforeRegisterHook = null;
+            Check(!failedUpdate.Ok && st.Version == verBeforeFault && tattoos.ActiveOverlayCount == 2
+                && DropPoolOverlays.Default.Snapshot.Count(e => e.Owner == owner) == 2,
+                "V14-28 atomic rollback restores prior DropPoolOverlays and state version on registration fault");
+
+            // Repeat after GameData.Reload: strips old registration, re-verifies and re-registers cleanly
+            GameData.Reload("v14-28-forest-check");
+            Check(tattoos.RevalidateForCurrentRevision() && tattoos.ActiveOverlayCount == 2,
+                "V14-28 --forest GameData.Reload strips stale overlays and cleanly re-registers verified entries");
+            var postReloadEntries = DropPoolOverlays.Default.Snapshot.Where(e => e.Owner == owner).Select(e => e.Entry).ToList();
+            AssertDropMatrix(postReloadEntries, validKillCtx, actCtx, uniqCtx, recipeCtx, foreignLeagueCtx, emptyCtx, "post-reload");
+
+            // Tag collision refusal (case-insensitive collision with a WorldAreas tag)
+            tattoos.ExtraCollisionTags = ["mapworldsbeach"];
+            tattoos.InvalidateIndex();
+            var colRefused = v14.ApplySectionUpdate(tDesc, st.Version, ParseEl($$"""
+            {
+                "enabled": true,
+                "leagues": ["V1428ActiveLeague"],
+                "areaIds": ["MapWorldsBeach"],
+                "minLevel": 68,
+                "weights": { "{{sampleDisabledId}}": 0.5 }
+            }
+            """));
+            Check(!colRefused.Ok && colRefused.Status == 409,
+                $"V14-28 --forest refuses registration on case-insensitive area/tag collision (status={colRefused.Status})");
+            tattoos.ExtraCollisionTags = null;
+            tattoos.InvalidateIndex();
+
+            // Turning OFF removes all registered DropPoolOverlays
+            Check(v14.ApplySectionUpdate(tDesc, st.Version, TattoosConfig.DefaultJsonElement).Ok
+                && !tattoos.HasActiveOverrides
+                && DropPoolOverlays.Default.Snapshot.Count(e => e.Owner == owner) == 0
+                && RevisionHistoryService.CountActiveEdits(st.Current) == baselineEdits
+                && V14Registry.Shared.CountActiveSections(st.Current.EffectiveV14) == 0
+                && !StudioSubsystemState.FromSnapshot(st.Current).IsActive("v14Tattoos"),
+                "V14-28 --forest turning off removes all DropPoolOverlays and returns active edits to baseline");
+
+            // --- V14-30 Unique Variants Real Game Data Checks ---
+            var fb1 = variants.Query("foulborn", "", 1, 12, ru: true, isPortal: false);
+            var fbEn = variants.Query("foulborn", "", 1, 12, ru: false, isPortal: true);
+            var fbPage2 = variants.Query("foulborn", "", 2, 12, ru: true, isPortal: false);
+            var vs1 = variants.Query("vestigial", "", 1, 12, ru: true, isPortal: true);
+            Check(fb1.Available && fb1.Total == 248 && fb1.TotalRows == 363 && fb1.Rows.Length == 12
+                && fbPage2.Page == 2 && fbPage2.Rows.Length == 12 && fbPage2.Rows[0].Name != fb1.Rows[0].Name
+                && vs1.Available && vs1.Total == 426 && vs1.TotalRows == 476 && vs1.Rows.Length == 12
+                && vs1.Rows.All(r => r.Changes.All(c => c.From is null))
+                && variants.CacheBuildCount == 1,
+                $"V14-30 --forest exact counts foulborn={fb1.Total}/{fb1.TotalRows} (248/363), vestigial={vs1.Total}/{vs1.TotalRows} (426/476), pagination & single cache build across RU/EN");
+
+            // Verify multi-replacement unique item preserved & search works & portal DTO contains no raw mod IDs / 0 Cyrillic EN
+            var fbAll = variants.Query("foulborn", "", 1, 500, ru: false, isPortal: true);
+            var multiItem = fbAll.Rows.FirstOrDefault(r => r.Changes.Length > 1);
+            Check(multiItem is not null, "V14-30 --forest preserves unique items with multiple Foulborn replacements");
+            var fbSearch = variants.Query("foulborn", multiItem!.Name, 1, 12, ru: false, isPortal: true);
+            string portalFbJson = JsonSerializer.Serialize(fbEn.Rows);
+            Check(fbSearch.Rows.Any(r => r.Name == multiItem.Name && r.Changes.Length == multiItem.Changes.Length)
+                && !HasCyrillic(portalFbJson)
+                && !portalFbJson.Contains("MutatedUnique", StringComparison.Ordinal)
+                && !portalFbJson.Contains("original_mod", StringComparison.Ordinal),
+                "V14-30 --forest search finds multi-replacement unique and portal DTO exposes 0 raw IDs and 0 Cyrillic in EN");
+
+            // --- V14-31 Abyss Jewels Seeds Real Game Data Checks ---
+            for (int v = 7; v <= 11; v++)
+            {
+                var entry = TimelessJewelCatalog.ForTreeVersion(v);
+                Check(entry is not null && entry.DisplayMultiplier == 1
+                    && entry.MinSeed == 100 && entry.MaxSeed == 8000
+                    && entry.Conquerors.Any(c => c.Index == 1),
+                    $"V14-31 --forest timeless_jewels version {v} verified (multiplier=1, 100..8000, conqueror_index=1)");
+            }
+
+            // Pick 2 distinct conquerable ordinary passive nodes + 1 non-conquerable node (jewel socket or mastery) + 1 missing graphId
+            var ordinaryNodes = new List<PassiveTree.Node>();
+            PassiveTree.Node? nonConquerable = null;
+            ushort missingNodeId = 0;
+            for (ushort gid = 1; gid < ushort.MaxValue; gid++)
+            {
+                var n = Program.Passives.Find(gid);
+                if (n is null)
+                {
+                    if (missingNodeId == 0) missingNodeId = gid;
+                    continue;
+                }
+                if (ordinaryNodes.Count < 2 && !n.IsJewelSocket && !n.IsAscendancy && !n.IsMastery && !n.IsProxy && !n.IsExpansion && !n.IsStart && !n.IsKeystone && n.Stats.Count > 0)
+                    ordinaryNodes.Add(n);
+                else if (nonConquerable is null && (n.IsJewelSocket || n.IsMastery))
+                    nonConquerable = n;
+                if (ordinaryNodes.Count >= 2 && nonConquerable is not null && missingNodeId != 0) break;
+            }
+            Check(ordinaryNodes.Count == 2 && nonConquerable is not null && missingNodeId > 0,
+                "V14-31 --forest located two ordinary passive nodes, a non-conquerable node, and an unused node ID");
+
+            var directEngine = new TimelessJewelEngine("data");
+            Check(directEngine.Loaded, "V14-31 --forest TimelessJewelEngine loaded");
+
+            // Verify boundaries 99 / 100 / 8000 / 8001, 404 missing node, repeatability & exact parity with TimelessJewelEngine.Alternate
+            Check(seeds.Calculate(7, 99, ordinaryNodes[0].GraphId, false, "f1").Status == 422
+                && seeds.Calculate(7, 8001, ordinaryNodes[0].GraphId, false, "f1").Status == 422
+                && seeds.Calculate(7, 100, missingNodeId, false, "f1").Status == 404,
+                "V14-31 --forest enforces seed 99/8001 -> 422 and missing node -> 404");
+
+            foreach (int seedVal in new[] { 100, 8000 })
+            {
+                var r1 = seeds.Calculate(7, seedVal, ordinaryNodes[0].GraphId, ru: false, $"f-s-{seedVal}");
+                var r2 = seeds.Calculate(7, seedVal, ordinaryNodes[0].GraphId, ru: false, $"f-s-{seedVal}");
+                var item = TimelessJewelCatalog.Create(Program.Items, TimelessJewelCatalog.ForTreeVersion(7)!.Name, seedVal, 1)!;
+                var spec = TimelessJewelCatalog.Read(item, Program.Items.Mods)!;
+                var directAlt = directEngine.Alternate(ordinaryNodes[0], spec, ordinaryNodes[0].GraphId);
+                Check(r1.Ok && r2.Ok && r1.Rows.Length == 1 && r2.Rows.Length == 1
+                    && directAlt is not null
+                    && r1.Rows[0].Replaces == directAlt.Replaces
+                    && r1.Rows[0].Stats.Length == directAlt.Stats.Count
+                    && r1.Rows[0].Conditional
+                    && JsonSerializer.Serialize(r1.Rows) == JsonSerializer.Serialize(r2.Rows)
+                    && !HasCyrillic(JsonSerializer.Serialize(r1)),
+                    $"V14-31 --forest v7 seed={seedVal} matches TimelessJewelEngine.Alternate and repeats deterministically");
+            }
+
+            // Second ordinary node across v8..v10 + v11 path-dependent calculation
+            var v9Node2 = seeds.Calculate(9, 1234, ordinaryNodes[1].GraphId, ru: false, "f-v9");
+            var v9Item = TimelessJewelCatalog.Create(Program.Items, TimelessJewelCatalog.ForTreeVersion(9)!.Name, 1234, 1)!;
+            var v9Direct = directEngine.Alternate(ordinaryNodes[1], TimelessJewelCatalog.Read(v9Item, Program.Items.Mods)!, ordinaryNodes[1].GraphId);
+            Check(v9Node2.Ok && v9Direct is not null && v9Node2.Rows.Length == 1
+                && v9Node2.Rows[0].Replaces == v9Direct.Replaces && v9Node2.Rows[0].Stats.Length == v9Direct.Stats.Count,
+                "V14-31 --forest second ordinary node matches TimelessJewelEngine.Alternate");
+
+            var v11Res = seeds.Calculate(11, 2500, ordinaryNodes[0].GraphId, ru: false, "f-v11");
+            var v11Item = TimelessJewelCatalog.Create(Program.Items, TimelessJewelCatalog.ForTreeVersion(11)!.Name, 2500, 1)!;
+            var v11Direct = directEngine.Alternate(ordinaryNodes[0], TimelessJewelCatalog.Read(v11Item, Program.Items.Mods)!, ordinaryNodes[0].GraphId);
+            Check(v11Res.Ok && v11Res.PathDependent && !string.IsNullOrWhiteSpace(v11Res.Note)
+                && v11Direct is not null && v11Res.Rows.Length == 1 && v11Res.Rows[0].Stats.Length == v11Direct.Stats.Count
+                && seeds.EngineBuildCount == 1,
+                "V14-31 --forest v11 flags path dependency, matches TimelessJewelEngine.Alternate, and reuses single cached engine per revision");
+
+            var nullAltRes = seeds.Calculate(7, 100, nonConquerable!.GraphId, ru: true, "f-null");
+            Check(nullAltRes.Ok && nullAltRes.Rows.Length == 0 && !string.IsNullOrWhiteSpace(nullAltRes.Note),
+                "V14-31 --forest non-conquerable node returns 200 empty rows with explanation note");
+
+            // End-to-end live HTTP check for portal variants & seeds in --forest when BS_CHECK_HTTP=1
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int FreePort()
+                {
+                    using var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    l.Start();
+                    return ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+                }
+                int adminPort = FreePort(), guestPort = FreePort();
+                while (guestPort == adminPort) guestPort = FreePort();
+
+                var access = new AccessControl(_ => { });
+                var uniqueCat = new UniqueCatalogBridge(formatter);
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                {
+                    "port" => adminPort,
+                    "modFolder" => modDir,
+                    "state" => st,
+                    "access" => access,
+                    "uniqueCatalog" => uniqueCat,
+                    "v14Engine" => v14,
+                    "log" => (Action<string>)(_ => { }),
+                    _ => null,
+                };
+                using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
+                string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                using var pvFb = await http.GetAsync(guestBase + "/api/portal/v14/variants?kind=foulborn&lang=en&page=1");
+                using var pvVs = await http.GetAsync(guestBase + "/api/portal/v14/variants?kind=vestigial&lang=en&page=1");
+                using var psOk = await http.GetAsync(guestBase + $"/api/portal/v14/seeds?v=11&seed=2500&node={ordinaryNodes[0].GraphId}&lang=en");
+                string fbTxt = await pvFb.Content.ReadAsStringAsync();
+                string vsTxt = await pvVs.Content.ReadAsStringAsync();
+                string sdTxt = await psOk.Content.ReadAsStringAsync();
+                var fbJson = ParseEl(fbTxt);
+                var vsJson = ParseEl(vsTxt);
+                var sdJson = ParseEl(sdTxt);
+                Check((int)pvFb.StatusCode == 200 && fbJson.GetProperty("total").GetInt32() == 248 && fbJson.GetProperty("totalRows").GetInt32() == 363
+                    && !fbTxt.Contains("MutatedUnique", StringComparison.Ordinal) && !HasCyrillic(fbTxt)
+                    && (int)pvVs.StatusCode == 200 && vsJson.GetProperty("total").GetInt32() == 426 && vsJson.GetProperty("totalRows").GetInt32() == 476
+                    && !HasCyrillic(vsTxt)
+                    && (int)psOk.StatusCode == 200 && sdJson.GetProperty("pathDependent").GetBoolean() && sdJson.GetProperty("conditional").GetBoolean()
+                    && !HasCyrillic(sdTxt),
+                    "V14-30/31 --forest guest :7076 serves live variants (248/363, 426/476, 0 raw) and live v11 seed calculation");
+            }
+        }
+        finally
+        {
+            Game.MapDevices = origMapDevices;
             if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
             else if (File.Exists(v14Path)) File.Delete(v14Path);
         }

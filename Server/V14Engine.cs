@@ -50,6 +50,9 @@ public sealed class V14Engine : IDisposable
     SkillCostsEngine? _skillCosts;
     SocketsEngine? _sockets;
     PartyEngine? _party;
+    TattoosEngine? _tattoos;
+    VariantsEngine? _variants;
+    SeedsEngine? _seeds;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -78,6 +81,9 @@ public sealed class V14Engine : IDisposable
     public SkillCostsEngine? SkillCosts => Volatile.Read(ref _skillCosts);
     public SocketsEngine? Sockets => Volatile.Read(ref _sockets);
     public PartyEngine? Party => Volatile.Read(ref _party);
+    public TattoosEngine? Tattoos => Volatile.Read(ref _tattoos);
+    public VariantsEngine? Variants => Volatile.Read(ref _variants);
+    public SeedsEngine? Seeds => Volatile.Read(ref _seeds);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 
@@ -148,6 +154,18 @@ public sealed class V14Engine : IDisposable
     internal void AttachParty(PartyEngine party) => Volatile.Write(ref _party, party);
 
     internal void DetachParty(PartyEngine party) => Interlocked.CompareExchange(ref _party, null, party);
+
+    internal void AttachTattoos(TattoosEngine tattoos) => Volatile.Write(ref _tattoos, tattoos);
+
+    internal void DetachTattoos(TattoosEngine tattoos) => Interlocked.CompareExchange(ref _tattoos, null, tattoos);
+
+    internal void AttachVariants(VariantsEngine variants) => Volatile.Write(ref _variants, variants);
+
+    internal void DetachVariants(VariantsEngine variants) => Interlocked.CompareExchange(ref _variants, null, variants);
+
+    internal void AttachSeeds(SeedsEngine seeds) => Volatile.Write(ref _seeds, seeds);
+
+    internal void DetachSeeds(SeedsEngine seeds) => Interlocked.CompareExchange(ref _seeds, null, seeds);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)
@@ -494,6 +512,9 @@ public sealed class V14Engine : IDisposable
             Volatile.Write(ref _skillCosts, null);
             Volatile.Write(ref _sockets, null);
             Volatile.Write(ref _party, null);
+            Volatile.Write(ref _tattoos, null);
+            Volatile.Write(ref _variants, null);
+            Volatile.Write(ref _seeds, null);
         }
     }
 }

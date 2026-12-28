@@ -79,6 +79,18 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "GET" && path == "/api/portal/v14/variants")
+        {
+            await WritePortalV14VariantsAsync(ctx).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "GET" && path == "/api/portal/v14/seeds")
+        {
+            await WritePortalV14SeedsAsync(ctx).ConfigureAwait(false);
+            return true;
+        }
+
         if (method == "GET" && path == "/api/portal/icon")
         {
             await WriteIconAsync(ctx).ConfigureAwait(false);

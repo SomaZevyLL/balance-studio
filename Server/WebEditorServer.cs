@@ -707,6 +707,16 @@ public sealed partial class WebEditorServer : IDisposable
                 await WriteJsonAsync(ctx, 200, BuildPortalV14RulesPayload(ctx)).ConfigureAwait(false);
                 return;
             }
+            else if (path == "/api/portal/v14/variants")
+            {
+                await WritePortalV14VariantsAsync(ctx).ConfigureAwait(false);
+                return;
+            }
+            else if (path == "/api/portal/v14/seeds")
+            {
+                await WritePortalV14SeedsAsync(ctx).ConfigureAwait(false);
+                return;
+            }
             else if (path == "/api/portal/cosmetics/accounts")
             {
                 await WriteJsonAsync(ctx, 200, BuildPortalCosmeticsAccountsPayload()).ConfigureAwait(false);

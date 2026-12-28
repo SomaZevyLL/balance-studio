@@ -63,6 +63,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     SkillCostsEngine? _skillCostsEngine;
     SocketsEngine? _socketsEngine;
     PartyEngine? _partyEngine;
+    TattoosEngine? _tattoosEngine;
+    VariantsEngine? _variantsEngine;
+    SeedsEngine? _seedsEngine;
 
     public void Load(IModContext mod)
     {
@@ -225,6 +228,18 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _partyEngine = new PartyEngine(_formulaLab, mod.Log);
         mod.Lifetime.Own(_partyEngine);
         _partyEngine.Register(_v14Engine);
+
+        _tattoosEngine = new TattoosEngine(mod.Log);
+        mod.Lifetime.Own(_tattoosEngine);
+        _tattoosEngine.Register(_v14Engine);
+
+        _variantsEngine = new VariantsEngine(formatter, mod.Log);
+        mod.Lifetime.Own(_variantsEngine);
+        _variantsEngine.Register(_v14Engine);
+
+        _seedsEngine = new SeedsEngine(formatter, mod.Log);
+        mod.Lifetime.Own(_seedsEngine);
+        _seedsEngine.Register(_v14Engine);
 
         _wavesEngine = new WavesEngine(_settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_wavesEngine);
@@ -1202,6 +1217,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _formulaLab = null;
         _progressionEngine?.Dispose();
         _progressionEngine = null;
+        _seedsEngine?.Dispose();
+        _seedsEngine = null;
+        _variantsEngine?.Dispose();
+        _variantsEngine = null;
+        _tattoosEngine?.Dispose();
+        _tattoosEngine = null;
         _v14Engine?.Dispose();
         _v14Engine = null;
         _settingsCoordinator?.Dispose();

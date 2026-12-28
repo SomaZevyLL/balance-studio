@@ -50,7 +50,7 @@ public sealed partial class WebEditorServer
 
     async Task<bool> TryHandleV14AdminApiAsync(StudioHttpContext ctx, string method, string path)
     {
-        if (path == "/api/portal/v14/rules")
+        if (path is "/api/portal/v14/rules" or "/api/portal/v14/variants" or "/api/portal/v14/seeds")
         {
             ctx.Response.Headers["Allow"] = "GET";
             await WriteJsonAsync(ctx, 405, new { Ok = false, Code = "method", Error = "Method not allowed." }).ConfigureAwait(false);
