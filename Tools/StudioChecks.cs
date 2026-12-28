@@ -2184,6 +2184,7 @@ internal static class StudioChecks
             V14ProgressionSyncChecks(args[0]).GetAwaiter().GetResult();
             V14FormulaLabChecks(args[0]).GetAwaiter().GetResult();
             V14ModulesAndNativeSettingsChecks(args[0]).GetAwaiter().GetResult();
+            V14BackupAndScheduleChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -21794,6 +21795,735 @@ internal static class StudioChecks
             if (Directory.Exists(fixtureRoot))
             {
                 try { Directory.Delete(fixtureRoot, recursive: true); } catch { }
+            }
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+        }
+    }
+
+    static async Task V14BackupAndScheduleChecks(string repoRoot)
+    {
+        static System.Data.Common.DbConnection OpenSqliteRw(string path)
+        {
+            var connType = Type.GetType("Microsoft.Data.Sqlite.SqliteConnection, Microsoft.Data.Sqlite")
+                ?? throw new InvalidOperationException("Microsoft.Data.Sqlite unavailable in StudioChecks.");
+            var sb = new System.Data.Common.DbConnectionStringBuilder
+            {
+                ["Data Source"] = path,
+                ["Mode"] = "ReadWriteCreate",
+                ["Pooling"] = false,
+            };
+            var conn = (System.Data.Common.DbConnection)Activator.CreateInstance(connType, sb.ConnectionString)!;
+            conn.Open();
+            return conn;
+        }
+
+        static System.Data.Common.DbConnection OpenSqliteRo(string path)
+        {
+            var connType = Type.GetType("Microsoft.Data.Sqlite.SqliteConnection, Microsoft.Data.Sqlite")
+                ?? throw new InvalidOperationException("Microsoft.Data.Sqlite unavailable in StudioChecks.");
+            var sb = new System.Data.Common.DbConnectionStringBuilder
+            {
+                ["Data Source"] = path,
+                ["Mode"] = "ReadOnly",
+                ["Pooling"] = false,
+            };
+            var conn = (System.Data.Common.DbConnection)Activator.CreateInstance(connType, sb.ConnectionString)!;
+            conn.Open();
+            return conn;
+        }
+
+        static void ExecSql(System.Data.Common.DbConnection conn, string sql)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = sql;
+            cmd.ExecuteNonQuery();
+        }
+
+        static string ScalarSql(System.Data.Common.DbConnection conn, string sql)
+        {
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = sql;
+            return cmd.ExecuteScalar()?.ToString() ?? "";
+        }
+
+        static List<string> ReadSingleColumn(System.Data.Common.DbConnection conn, string sql)
+        {
+            var rows = new List<string>();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = sql;
+            using var reader = cmd.ExecuteReader();
+            while (reader.Read())
+                rows.Add(reader.IsDBNull(0) ? "" : reader.GetString(0));
+            return rows;
+        }
+
+        string tempRoot = Path.Combine(Path.GetTempPath(), "v14-backup-sched-" + Guid.NewGuid().ToString("N"));
+        string srcDir = Path.Combine(tempRoot, "src");
+        string webFixtureDir = Path.Combine(tempRoot, "Web");
+        string charDbPath = Path.Combine(srcDir, "characters.db");
+        string authDbPath = Path.Combine(srcDir, "auth.db");
+        string modDir = Path.Combine(repoRoot, "Mods", "Binaries", "balance-studio");
+        string v14Path = Path.Combine("data", "mods", "balance-studio-v14.json");
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        string? junctionPath = null;
+
+        try
+        {
+            Directory.CreateDirectory(srcDir);
+            Directory.CreateDirectory(webFixtureDir);
+
+            // 1) Create two isolated WAL-mode SQLite databases in %TEMP% (never touching live data/*.db).
+            using var charWriter = OpenSqliteRw(charDbPath);
+            ExecSql(charWriter, "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+            ExecSql(charWriter, "CREATE TABLE characters (id INTEGER PRIMARY KEY, name TEXT NOT NULL, level INTEGER NOT NULL);");
+            ExecSql(charWriter, "INSERT INTO characters (name, level) VALUES ('ExileAlpha', 92), ('ExileBeta', 75);");
+
+            using var authWriter = OpenSqliteRw(authDbPath);
+            ExecSql(authWriter, "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
+            ExecSql(authWriter, "CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, tag TEXT NOT NULL);");
+            ExecSql(authWriter, "INSERT INTO accounts (name, tag) VALUES ('PrivateAccountOne', 'v1'), ('PrivateAccountTwo', 'v2');");
+
+            Check(ScalarSql(charWriter, "PRAGMA journal_mode;").Equals("wal", StringComparison.OrdinalIgnoreCase)
+                && ScalarSql(authWriter, "PRAGMA journal_mode;").Equals("wal", StringComparison.OrdinalIgnoreCase),
+                "V14-26 isolated fixture databases use WAL mode in %TEMP%");
+
+            // 2) Path safety, traversal, ADS, and real NTFS junction / symlink checks.
+            Check(!BackupEngine.ValidatePathSafety(tempRoot, Path.Combine(tempRoot, "..", "escape.db"), out _)
+                && !BackupEngine.ValidatePathSafety(tempRoot, Path.Combine(Path.GetTempPath(), "outside.db"), out _)
+                && !BackupEngine.ValidatePathSafety(tempRoot, Path.Combine(tempRoot, "bad\0name"), out _),
+                "V14-26 ValidatePathSafety blocks traversal, root escape, and NUL bytes");
+
+            if (OperatingSystem.IsWindows())
+            {
+                Check(!BackupEngine.ValidatePathSafety(tempRoot, Path.Combine(tempRoot, "data", "ads:stream"), out _),
+                    "V14-26 ValidatePathSafety blocks Windows alternate data streams");
+
+                string targetDir = Path.Combine(tempRoot, "real-target");
+                Directory.CreateDirectory(targetDir);
+                junctionPath = Path.Combine(tempRoot, "data-junction");
+                try
+                {
+                    using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                    {
+                        FileName = "cmd.exe",
+                        Arguments = $"/c mklink /J \"{junctionPath}\" \"{targetDir}\"",
+                        UseShellExecute = false,
+                        CreateNoWindow = true,
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                    });
+                    proc?.WaitForExit(5000);
+                }
+                catch { }
+                if (Directory.Exists(junctionPath))
+                {
+                    Check(!BackupEngine.ValidatePathSafety(tempRoot, Path.Combine(junctionPath, "sub", "file.db"), out _),
+                        "V14-26 ValidatePathSafety rejects NTFS directory junction segments");
+                }
+            }
+
+            // 3) Successful VACUUM INTO under concurrent external write ("сторонняя запись") + PRAGMA integrity_check.
+            DateTimeOffset clock = new(2026, 3, 8, 0, 30, 0, TimeSpan.Zero); // Crosses US DST boundary cleanly in UTC
+            bool externalWriteHappened = false;
+            var sourceOpen = true;
+            using (var backup = new BackupEngine(
+                _ => { },
+                rootDir: tempRoot,
+                webRoot: webFixtureDir,
+                sourceProvider: () => sourceOpen ? new BackupSourceInfo(true, charDbPath, authDbPath) : new BackupSourceInfo(false, null, null),
+                utcNow: () => clock,
+                beforeFileBackupHook: (kind, _, _) =>
+                {
+                    if (kind == "characters" && !externalWriteHappened)
+                    {
+                        externalWriteHappened = true;
+                        ExecSql(charWriter, "INSERT INTO characters (name, level) VALUES ('ConcurrentExile', 88);");
+                        ExecSql(authWriter, "INSERT INTO accounts (name, tag) VALUES ('ConcurrentAcc', 'v3');");
+                    }
+                }))
+            {
+                var initial = backup.GetStatus();
+                Check(initial.Ok && initial.Ready && !initial.Busy && initial.Last is null
+                    && !Directory.Exists(backup.BackupRoot),
+                    "V14-26 starts ready without creating backup directory prematurely");
+
+                var start = backup.TryStartBackup(scheduled: false);
+                Check(start.Ok && start.Status == 202 && BackupEngine.IsBackupSetDirectoryName(start.Id) && start.RunTask is not null,
+                    "V14-26 TryStartBackup returns 202 with strict UTC-GuidN id");
+
+                var runRes = await start.RunTask!;
+                Check(runRes.Ok && runRes.Complete && runRes.State == "complete"
+                    && runRes.Files.Length == 2
+                    && runRes.Files[0].Kind == "characters" && runRes.Files[0].State == "ok" && runRes.Files[0].Bytes > 0
+                    && runRes.Files[1].Kind == "auth" && runRes.Files[1].State == "ok" && runRes.Files[1].Bytes > 0
+                    && externalWriteHappened,
+                    "V14-26 completes both WAL databases under concurrent write with independent per-DB timestamps and sizes");
+
+                string setDir = Path.Combine(backup.BackupRoot, runRes.Id);
+                string copyChar = Path.Combine(setDir, "characters.db");
+                string copyAuth = Path.Combine(setDir, "auth.db");
+                string manifestPath = Path.Combine(setDir, "manifest.json");
+                Check(File.Exists(copyChar) && File.Exists(copyAuth) && File.Exists(manifestPath),
+                    "V14-26 writes characters.db, auth.db, and manifest.json inside hard-coded backup root");
+                Check(Directory.GetFiles(webFixtureDir, "*", SearchOption.AllDirectories).Length == 0,
+                    "V14-26 places 0 backup files inside Web directory");
+
+                string manifestRaw = File.ReadAllText(manifestPath);
+                Check(manifestRaw.Contains("\"complete\": true", StringComparison.Ordinal)
+                    && !manifestRaw.Contains(tempRoot, StringComparison.OrdinalIgnoreCase)
+                    && !manifestRaw.Contains("PrivateAccountOne", StringComparison.OrdinalIgnoreCase),
+                    "V14-26 manifest marks complete=true and leaks 0 host paths or account names");
+
+                // Open both copies read-only and verify PRAGMA quick_check + PRAGMA integrity_check + fixture rows.
+                using (var roChar = OpenSqliteRo(copyChar))
+                using (var roAuth = OpenSqliteRo(copyAuth))
+                {
+                    var qChar = ReadSingleColumn(roChar, "PRAGMA quick_check;");
+                    var iChar = ReadSingleColumn(roChar, "PRAGMA integrity_check;");
+                    var qAuth = ReadSingleColumn(roAuth, "PRAGMA quick_check;");
+                    var iAuth = ReadSingleColumn(roAuth, "PRAGMA integrity_check;");
+                    var charNames = ReadSingleColumn(roChar, "SELECT name FROM characters ORDER BY id;");
+                    var authNames = ReadSingleColumn(roAuth, "SELECT name FROM accounts ORDER BY id;");
+                    Check(qChar.Count == 1 && qChar[0] == "ok"
+                        && iChar.Count == 1 && iChar[0] == "ok"
+                        && qAuth.Count == 1 && qAuth[0] == "ok"
+                        && iAuth.Count == 1 && iAuth[0] == "ok"
+                        && charNames.Contains("ExileAlpha") && charNames.Contains("ConcurrentExile")
+                        && authNames.Contains("PrivateAccountOne") && authNames.Contains("ConcurrentAcc"),
+                        "V14-26 both copied databases pass PRAGMA quick_check, PRAGMA integrity_check, and contain fixture rows");
+                }
+
+                // Name collision ("занятое имя") -> 409 conflict without touching existing manifest.
+                string manifestBeforeCollision = manifestRaw;
+                using var collideBackup = new BackupEngine(
+                    _ => { },
+                    rootDir: tempRoot,
+                    webRoot: webFixtureDir,
+                    sourceProvider: () => new BackupSourceInfo(true, charDbPath, authDbPath),
+                    utcNow: () => clock,
+                    idGenerator: _ => runRes.Id);
+                var collision = collideBackup.TryStartBackup(scheduled: false);
+                Check(!collision.Ok && collision.Status == 409 && collision.Code == "conflict"
+                    && File.ReadAllText(manifestPath) == manifestBeforeCollision,
+                    "V14-26 rejects already-occupied backup directory name with 409 without overwriting");
+            }
+
+            // 4) Second DB exception & quick_check failure -> partial failure, never complete=true!
+            clock = clock.AddMinutes(5);
+            using (var partialBackup = new BackupEngine(
+                _ => { },
+                rootDir: tempRoot,
+                webRoot: webFixtureDir,
+                sourceProvider: () => new BackupSourceInfo(true, charDbPath, authDbPath),
+                utcNow: () => clock,
+                beforeFileBackupHook: (kind, _, _) =>
+                {
+                    if (kind == "auth") throw new IOException("Simulated second DB read failure");
+                }))
+            {
+                DateTimeOffset? beforeComplete = partialBackup.GetLastCompleteUtc();
+                var pStart = partialBackup.TryStartBackup(scheduled: false);
+                Check(pStart.Ok && pStart.RunTask is not null, "V14-26 starts backup for second-DB exception test");
+                var pRes = await pStart.RunTask!;
+                string pManifest = File.ReadAllText(Path.Combine(partialBackup.BackupRoot, pRes.Id, "manifest.json"));
+                Check(!pRes.Ok && !pRes.Complete && pRes.State == "partial"
+                    && pRes.Files.Length == 2
+                    && pRes.Files[0].Kind == "characters" && pRes.Files[0].State == "ok"
+                    && pRes.Files[1].Kind == "auth" && pRes.Files[1].State == "failed"
+                    && pManifest.Contains("\"complete\": false", StringComparison.Ordinal)
+                    && partialBackup.GetLastCompleteUtc() == beforeComplete,
+                    "V14-26 marks second-DB exception as partial (complete=false) while reporting each DB separately");
+            }
+
+            clock = clock.AddMinutes(5);
+            using (var badQuickCheck = new BackupEngine(
+                _ => { },
+                rootDir: tempRoot,
+                webRoot: webFixtureDir,
+                sourceProvider: () => new BackupSourceInfo(true, charDbPath, authDbPath),
+                utcNow: () => clock,
+                verifyCopyHook: (kind, _) => kind == "auth" ? false : null))
+            {
+                var qStart = badQuickCheck.TryStartBackup(scheduled: false);
+                var qRes = await qStart.RunTask!;
+                Check(!qRes.Complete && qRes.State == "partial"
+                    && qRes.Files[0].State == "ok" && qRes.Files[1].State == "failed",
+                    "V14-26 marks second-DB quick_check failure as partial and exposes both per-DB outcomes");
+            }
+
+            // 5) Guard checks: closed DB (503), identical paths (503), missing provider (503), low space (507), public dir (503).
+            using (var closedEng = new BackupEngine(_ => { }, rootDir: tempRoot, sourceProvider: () => new BackupSourceInfo(false, null, null)))
+            using (var dupPathEng = new BackupEngine(_ => { }, rootDir: tempRoot, sourceProvider: () => new BackupSourceInfo(true, charDbPath, charDbPath)))
+            using (var noProvEng = new BackupEngine(_ => { }, rootDir: tempRoot, sourceProvider: () => new BackupSourceInfo(true, charDbPath, authDbPath), sqliteProviderCheck: () => false))
+            using (var lowSpaceEng = new BackupEngine(_ => { }, rootDir: tempRoot, sourceProvider: () => new BackupSourceInfo(true, charDbPath, authDbPath), availableSpaceProvider: _ => 16))
+            using (var pubDirEng = new BackupEngine(_ => { }, rootDir: tempRoot, sourceProvider: () => new BackupSourceInfo(true, charDbPath, authDbPath), isPublicDirectoryCheck: _ => true))
+            {
+                var rClosed = closedEng.TryStartBackup();
+                var rDup = dupPathEng.TryStartBackup();
+                var rProv = noProvEng.TryStartBackup();
+                var rSpace = lowSpaceEng.TryStartBackup();
+                var rPub = pubDirEng.TryStartBackup();
+                Check(rClosed.Status == 503 && rClosed.Code == "closed"
+                    && rDup.Status == 503 && rDup.Code == "closed"
+                    && rProv.Status == 503 && rProv.Code == "provider"
+                    && rSpace.Status == 507 && rSpace.Code == "space"
+                    && rPub.Status == 503 && rPub.Code == "unsafe_dir",
+                    "V14-26 enforces 503 closed/provider/unsafe_dir, unique DB paths, and 507 free space guard");
+            }
+
+            // 6) Concurrency guard (manual + scheduled share one gate) & clean cancellation + double Dispose!
+            using (var enteredHook = new ManualResetEventSlim(false))
+            using (var releaseHook = new ManualResetEventSlim(false))
+            {
+                var busyBackup = new BackupEngine(
+                    _ => { },
+                    rootDir: tempRoot,
+                    webRoot: webFixtureDir,
+                    sourceProvider: () => new BackupSourceInfo(true, charDbPath, authDbPath),
+                    utcNow: () => clock,
+                    beforeFileBackupHook: (kind, _, ct) =>
+                    {
+                        if (kind == "characters")
+                        {
+                            enteredHook.Set();
+                            releaseHook.Wait(ct);
+                        }
+                    });
+                using var busySched = new ScheduleEngine(busyBackup, _ => { }, ownerId: "v14-busy-test", rootDir: tempRoot, utcNow: () => clock, subscribeSaveFlush: false);
+                var enBusy = busySched.UpdateConfig(0, new ScheduleConfig(Enabled: true, IntervalHours: 1, MaxSets: 100));
+                Check(enBusy.Ok, "V14-27 enables schedule for busy gate test");
+                clock = clock.AddHours(2);
+
+                var firstRun = busyBackup.TryStartBackup(scheduled: false);
+                Check(firstRun.Ok && firstRun.Status == 202 && enteredHook.Wait(5000),
+                    "V14-26 enters in-flight backup worker");
+                var dupManual = busyBackup.TryStartBackup(scheduled: false);
+                var dupSched = await busySched.EvaluateOnceAsync();
+                Check(busyBackup.IsBusy && !dupManual.Ok && dupManual.Status == 409 && dupManual.Code == "busy"
+                    && dupSched == ScheduleTickAction.Busy,
+                    "V14-26/27 single shared gate blocks concurrent manual (409 busy) and scheduled backups");
+
+                // Dispose while in-flight -> cancels cleanly without deadlock, second Dispose is idempotent!
+                busyBackup.Dispose();
+                busyBackup.Dispose();
+                var stoppedRes = await firstRun.RunTask!;
+                Check(busyBackup.IsDisposed && !busyBackup.IsBusy && !stoppedRes.Complete,
+                    "V14-26 Dispose cancels pending step, drains worker without deadlock, and is idempotent");
+            }
+
+            // 7) V14-27 ScheduleConfig parsing/validation + fake clock, DST-independent UTC, missed period once, reload,
+            //    30-min error retry, maxSets quota pause (preserving old sets & extraneous files), double Dispose!
+            {
+                var defNull = ScheduleConfig.ParseFromDisk(null, _ => { });
+                var defEmpty = ScheduleConfig.ParseFromDisk("", _ => { });
+                var defObj = ScheduleConfig.ParseFromDisk("{}", _ => { });
+                var defBad = ScheduleConfig.ParseFromDisk("{not-json", _ => { });
+                Check(defNull == ScheduleConfig.Default && defEmpty == ScheduleConfig.Default
+                    && defObj == ScheduleConfig.Default && defBad == ScheduleConfig.Default
+                    && !defNull.Enabled && defNull.IntervalHours == 24 && defNull.MaxSets == 14,
+                    "V14-27 ScheduleConfig disk parser falls back safely for null/empty/{}/corrupt JSON");
+
+                using var badTypeDoc = JsonDocument.Parse("""{"enabled":true,"intervalHours":"24","maxSets":14}""");
+                using var badRange1Doc = JsonDocument.Parse("""{"enabled":true,"intervalHours":169,"maxSets":14}""");
+                using var badRange2Doc = JsonDocument.Parse("""{"enabled":true,"intervalHours":24,"maxSets":0}""");
+                using var extraKeyDoc = JsonDocument.Parse("""{"enabled":true,"intervalHours":24,"maxSets":14,"extra":1}""");
+                using var minBoundDoc = JsonDocument.Parse("""{"enabled":true,"intervalHours":1,"maxSets":1}""");
+                using var maxBoundDoc = JsonDocument.Parse("""{"enabled":false,"intervalHours":168,"maxSets":100}""");
+                Check(!ScheduleConfig.TryValidateStrict(badTypeDoc.RootElement, out _, out int st1, out _, out _) && st1 == 400
+                    && !ScheduleConfig.TryValidateStrict(badRange1Doc.RootElement, out _, out int st2, out string c2, out _) && st2 == 422 && c2 == "range"
+                    && !ScheduleConfig.TryValidateStrict(badRange2Doc.RootElement, out _, out int st3, out string c3, out _) && st3 == 422 && c3 == "range"
+                    && !ScheduleConfig.TryValidateStrict(extraKeyDoc.RootElement, out _, out int st4, out _, out _) && st4 == 400
+                    && ScheduleConfig.TryValidateStrict(minBoundDoc.RootElement, out var nMin, out _, out _, out _) && nMin.IntervalHours == 1 && nMin.MaxSets == 1
+                    && ScheduleConfig.TryValidateStrict(maxBoundDoc.RootElement, out var nMax, out _, out _, out _) && nMax.IntervalHours == 168 && nMax.MaxSets == 100,
+                    "V14-27 ScheduleConfig strict validator enforces 400 types/keys, 422 ranges (1..168, 1..100), and boundary values");
+
+                string schedRoot = Path.Combine(tempRoot, "sched-isolated");
+                Directory.CreateDirectory(schedRoot);
+                DateTimeOffset fakeUtc = new(2026, 3, 8, 0, 30, 0, TimeSpan.Zero); // Across DST spring-forward in UTC
+                bool schedDbOpen = true;
+
+                using (var sBackup = new BackupEngine(
+                    _ => { },
+                    rootDir: schedRoot,
+                    webRoot: webFixtureDir,
+                    sourceProvider: () => schedDbOpen ? new BackupSourceInfo(true, charDbPath, authDbPath) : new BackupSourceInfo(false, null, null),
+                    utcNow: () => fakeUtc))
+                {
+                    using (var sched = new ScheduleEngine(
+                        sBackup,
+                        _ => { },
+                        ownerId: "v14-sched-test",
+                        rootDir: schedRoot,
+                        utcNow: () => fakeUtc,
+                        tickInterval: TimeSpan.FromMinutes(10),
+                        subscribeSaveFlush: true))
+                    {
+                        sched.Start();
+                        var stOff = sched.GetStatus();
+                        Check(stOff.Ok && !stOff.Config.Enabled && stOff.State == "off" && stOff.NextUtc is null
+                            && !sched.IsTimerActive
+                            && !File.Exists(sched.ConfigPath) && !File.Exists(sched.StatePath),
+                            "V14-27 starts OFF with 0 timers, nextUtc=null, and creates no files");
+
+                        // Stale version rejected (409)
+                        var staleUpd = sched.UpdateConfig(99, new ScheduleConfig(true, 4, 3));
+                        Check(!staleUpd.Ok && staleUpd.Status == 409 && staleUpd.Code == "conflict" && staleUpd.CurrentVersion == 0,
+                            "V14-27 rejects stale schedule version with 409 conflict");
+
+                        // First enable at 2026-03-08T00:30:00Z with intervalHours=4 -> exact UTC 2026-03-08T04:30:00Z (DST-independent!)
+                        var onUpd = sched.UpdateConfig(0, new ScheduleConfig(Enabled: true, IntervalHours: 4, MaxSets: 3));
+                        Check(onUpd.Ok && onUpd.Payload is not null
+                            && onUpd.Payload.Version == 1
+                            && onUpd.Payload.State == "scheduled"
+                            && onUpd.Payload.NextUtc == "2026-03-08T04:30:00Z"
+                            && sched.IsTimerActive
+                            && File.Exists(sched.ConfigPath) && File.Exists(sched.StatePath),
+                            "V14-27 first enable starts PeriodicTimer and schedules exact DST-independent UTC (+4h)");
+
+                        // Before deadline -> NotDue
+                        fakeUtc = new(2026, 3, 8, 4, 29, 0, TimeSpan.Zero);
+                        Check(await sched.EvaluateOnceAsync() == ScheduleTickAction.NotDue,
+                            "V14-27 does not trigger before nextUtc deadline");
+
+                        // First run at exact deadline -> RanComplete!
+                        fakeUtc = new(2026, 3, 8, 4, 30, 0, TimeSpan.Zero);
+                        Check(await sched.EvaluateOnceAsync() == ScheduleTickAction.RanComplete,
+                            "V14-27 executes first scheduled backup on deadline");
+                        Check(sched.GetStatus().NextUtc == "2026-03-08T08:30:00Z" && sched.GetStatus().SetsCount == 1,
+                            "V14-27 advances nextUtc by intervalHours from verified manifest UTC");
+
+                        // Missed period (+15 hours = nearly 4 missed intervals) -> executes strictly ONCE!
+                        fakeUtc = new(2026, 3, 8, 19, 30, 0, TimeSpan.Zero);
+                        Check(await sched.EvaluateOnceAsync() == ScheduleTickAction.RanComplete
+                            && await sched.EvaluateOnceAsync() == ScheduleTickAction.NotDue
+                            && sched.GetStatus().SetsCount == 2
+                            && sched.GetStatus().NextUtc == "2026-03-08T23:30:00Z",
+                            "V14-27 executes a missed period strictly once and advances nextUtc from completion");
+
+                        // Failure -> 30-minute retry in UTC!
+                        schedDbOpen = false;
+                        fakeUtc = new(2026, 3, 8, 23, 30, 0, TimeSpan.Zero);
+                        Check(await sched.EvaluateOnceAsync() == ScheduleTickAction.StartFailedRetryScheduled
+                            && sched.GetStatus().State == "retry"
+                            && sched.GetStatus().NextUtc == "2026-03-09T00:00:00Z",
+                            "V14-27 schedules 30-minute UTC retry after failure");
+
+                        fakeUtc = new(2026, 3, 8, 23, 59, 0, TimeSpan.Zero);
+                        Check(await sched.EvaluateOnceAsync() == ScheduleTickAction.NotDue,
+                            "V14-27 waits full 30 minutes before retrying");
+
+                        // Reload test: new ScheduleEngine reads persisted config + retry marker & manifest from disk!
+                        sched.Dispose();
+                        sched.Dispose();
+                        Check(!sched.IsTimerActive && sched.IsDisposed, "V14-27 double Dispose stops timer cleanly");
+                    }
+
+                    using (var reloaded = new ScheduleEngine(
+                        sBackup,
+                        _ => { },
+                        ownerId: "v14-sched-reload",
+                        rootDir: schedRoot,
+                        utcNow: () => fakeUtc,
+                        tickInterval: TimeSpan.FromMilliseconds(50),
+                        subscribeSaveFlush: true))
+                    {
+                        reloaded.Start();
+                        Check(reloaded.GetStatus().Config.Enabled
+                            && reloaded.GetStatus().Config.IntervalHours == 4
+                            && reloaded.GetStatus().Config.MaxSets == 3
+                            && reloaded.GetStatus().State == "retry"
+                            && reloaded.GetStatus().NextUtc == "2026-03-09T00:00:00Z",
+                            "V14-27 reload restores schedule config and persisted retryUtc marker");
+
+                        // Place extraneous file and extraneous directory inside backup root -> must NEVER be deleted!
+                        string extraFile = Path.Combine(sBackup.BackupRoot, "keep-extraneous.txt");
+                        string extraDir = Path.Combine(sBackup.BackupRoot, "custom-notes");
+                        File.WriteAllText(extraFile, "do-not-delete");
+                        Directory.CreateDirectory(extraDir);
+                        File.WriteAllText(Path.Combine(extraDir, "readme.txt"), "keep-me");
+
+                        // Retry succeeds at +30m -> creates 3rd set (hitting maxSets=3!) -> enters paused_limit!
+                        schedDbOpen = true;
+                        fakeUtc = new(2026, 3, 9, 0, 0, 0, TimeSpan.Zero);
+                        Check(await reloaded.EvaluateOnceAsync() == ScheduleTickAction.RanComplete,
+                            "V14-27 retry succeeds at +30m when DB is open again");
+
+                        var paused = reloaded.GetStatus();
+                        Check(paused.State == "paused_limit" && paused.NextUtc is null && paused.SetsCount == 3,
+                            "V14-27 pauses with state=paused_limit and nextUtc=null upon reaching maxSets (3/3)");
+
+                        fakeUtc = fakeUtc.AddHours(10);
+                        Check(await reloaded.EvaluateOnceAsync() == ScheduleTickAction.PausedLimit
+                            && reloaded.GetStatus().SetsCount == 3
+                            && File.Exists(extraFile) && File.ReadAllText(extraFile) == "do-not-delete"
+                            && Directory.Exists(extraDir),
+                            "V14-27 never deletes existing backups or extraneous files/dirs at limit");
+
+                        // Owner frees 1 backup dir (also add an incomplete dir to verify incomplete counts toward maxSets!)
+                        var existingSets = Directory.GetDirectories(sBackup.BackupRoot)
+                            .Where(d => BackupEngine.IsBackupSetDirectoryName(Path.GetFileName(d)))
+                            .OrderBy(d => d, StringComparer.Ordinal)
+                            .ToArray();
+                        Directory.Delete(existingSets[0], recursive: true);
+
+                        // Create an incomplete set dir without manifest -> brings count back to 3 -> still paused_limit!
+                        string incompleteDir = Path.Combine(sBackup.BackupRoot, "20260309T010000Z-00000000000000000000000000000001");
+                        Directory.CreateDirectory(incompleteDir);
+                        Check(reloaded.GetStatus().State == "paused_limit" && reloaded.GetStatus().SetsCount == 3,
+                            "V14-27 counts incomplete backup directories toward maxSets limit");
+
+                        // Owner removes incomplete dir -> count drops to 2 (<3) -> recalculates nextUtc and resumes!
+                        Directory.Delete(incompleteDir, recursive: true);
+                        var resumed = reloaded.GetStatus();
+                        Check(resumed.State == "scheduled" && resumed.NextUtc == "2026-03-09T04:00:00Z" && resumed.SetsCount == 2
+                            && File.Exists(extraFile) && Directory.Exists(extraDir),
+                            "V14-27 resumes and recalculates nextUtc after owner frees space, preserving extraneous files");
+
+                        // Disabling schedule stops PeriodicTimer immediately!
+                        var offUpd = reloaded.UpdateConfig(reloaded.GetStatus().Version, new ScheduleConfig(false, 4, 3));
+                        Check(offUpd.Ok && !reloaded.IsTimerActive && reloaded.GetStatus().State == "off" && reloaded.GetStatus().NextUtc is null,
+                            "V14-27 disabling schedule stops PeriodicTimer immediately");
+                    }
+                }
+            }
+
+            // 8) Profile O isolation: 0 leaks in Presets, Revisions, PatchNotes, Compatibility, and Public Rules.
+            {
+                var oState = new BalanceStudioState(_ => { });
+                var oAccess = new AccessControl(_ => { });
+                using var oV14 = new V14Engine(oState, "v14-backup-o-check", _ => { });
+                oV14.Start();
+                using var oBackup = new BackupEngine(_ => { }, rootDir: tempRoot, webRoot: webFixtureDir,
+                    sourceProvider: () => new BackupSourceInfo(true, charDbPath, authDbPath));
+                oBackup.Register(oV14);
+                using var oSched = new ScheduleEngine(oBackup, _ => { }, ownerId: "v14-backup-o-check", rootDir: tempRoot, subscribeSaveFlush: false);
+                oSched.Register(oV14);
+
+                Check(oV14.Registry.CountActiveSections(oState.Current.EffectiveV14) == 0
+                    && oV14.GetPublicRules(allowPlayerPublication: true).IsEmpty
+                    && oV14.Registry.CollectPatchEntries(oState.Current.EffectiveV14, ru: true).Count == 0
+                    && oV14.Registry.ProjectForPresetScope("all", oState.Current.EffectiveV14) is null
+                    && !StudioSubsystemState.FromSnapshot(oState.Current).V14Rules,
+                    "V14-26/27 Profile O leaks 0 entries into active edits, public rules, PatchNotes, Presets, or compatibility");
+
+                string modWebRoot = Path.Combine(modDir, "Web");
+                var pnRu = new PatchNotes(true, "Test", oState.Version, modWebRoot);
+                pnRu.Build(oState.Current, oAccess.Current);
+                var pnEn = new PatchNotes(false, "Test", oState.Version, modWebRoot);
+                pnEn.Build(oState.Current, oAccess.Current);
+                string notesJson = JsonSerializer.Serialize(pnRu.Sections) + JsonSerializer.Serialize(pnEn.Sections);
+                Check(!notesJson.Contains("backups", StringComparison.OrdinalIgnoreCase)
+                    && !notesJson.Contains("schedule", StringComparison.OrdinalIgnoreCase)
+                    && !notesJson.Contains(tempRoot, StringComparison.OrdinalIgnoreCase),
+                    "V14-26/27 Profile O leaks 0 backup/schedule info into PatchNotes");
+            }
+
+            // 9) Live HTTP checks (BS_CHECK_HTTP == "1") on BOTH HttpListener AND TcpListener fallback!
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int PickPort()
+                {
+                    using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    probe.Start();
+                    return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+                }
+
+                foreach (bool useTcpFallback in new[] { false, true })
+                {
+                    string modeTag = useTcpFallback ? "TcpListener" : "HttpListener";
+                    string httpRoot = Path.Combine(tempRoot, "http-" + modeTag);
+                    Directory.CreateDirectory(httpRoot);
+                    if (File.Exists(v14Path)) File.Delete(v14Path);
+
+                    var hState = new BalanceStudioState(_ => { });
+                    var hAccess = new AccessControl(_ => { });
+                    using var hV14 = new V14Engine(hState, "v14-backup-http-" + modeTag, _ => { });
+                    hV14.Start();
+                    using var hBackup = new BackupEngine(
+                        _ => { },
+                        rootDir: httpRoot,
+                        webRoot: Path.Combine(modDir, "Web"),
+                        sourceProvider: () => new BackupSourceInfo(true, charDbPath, authDbPath));
+                    hBackup.Register(hV14);
+                    using var hSched = new ScheduleEngine(
+                        hBackup,
+                        _ => { },
+                        ownerId: "v14-sched-http-" + modeTag,
+                        rootDir: httpRoot,
+                        subscribeSaveFlush: false);
+                    hSched.Register(hV14);
+                    hSched.Start();
+
+                    var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                    var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                    int adminPort = PickPort(), guestPort = PickPort();
+                    while (guestPort == adminPort) guestPort = PickPort();
+
+                    object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                    {
+                        "port" => adminPort,
+                        "modFolder" => modDir,
+                        "state" => hState,
+                        "access" => hAccess,
+                        "uniqueCatalog" => uniqueCat,
+                        "v14Engine" => hV14,
+                        "log" => (Action<string>)(_ => { }),
+                        _ => null
+                    };
+
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = useTcpFallback;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                    Check(srv.IsListening && srv.PortalRunning
+                        && (!useTcpFallback || (srv.UsingTcpFallback && srv.PortalUsingTcpFallback)),
+                        $"V14-26/27 HTTP server listening on admin+guest ({modeTag})");
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false })
+                        { Timeout = TimeSpan.FromSeconds(15) };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                    int revsBefore = srv.Revisions.ListSummaries().Count;
+
+                    // Admin GET status + static JS + 404/405/400/413/422 guards
+                    using (var rGetB = await http.GetAsync(adminBase + "/api/v14/backups"))
+                    using (var rGetS = await http.GetAsync(adminBase + "/api/v14/schedule"))
+                    using (var rJsB = await http.GetAsync(adminBase + "/js/v14-backups.js"))
+                    using (var rJsS = await http.GetAsync(adminBase + "/js/v14-schedule.js"))
+                    using (var rDl = await http.GetAsync(adminBase + "/api/v14/backups/characters.db"))
+                    using (var r405B = await http.PostAsync(adminBase + "/api/v14/backups",
+                        new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r405Run = await http.GetAsync(adminBase + "/api/v14/backups/run"))
+                    using (var rBadConf = await http.PostAsync(adminBase + "/api/v14/backups/run",
+                        new StringContent("""{"confirm":false}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var rPathInj = await http.PostAsync(adminBase + "/api/v14/backups/run",
+                        new StringContent("""{"confirm":true,"path":"C:\\evil"}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r413 = await http.PostAsync(adminBase + "/api/v14/backups/run",
+                        new StringContent("{\"pad\":\"" + new string('x', 70_000) + "\"}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422S = await http.PostAsync(adminBase + "/api/v14/schedule",
+                        new StringContent("""{"version":0,"config":{"enabled":true,"intervalHours":200,"maxSets":14}}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r409S = await http.PostAsync(adminBase + "/api/v14/schedule",
+                        new StringContent("""{"version":99,"config":{"enabled":true,"intervalHours":12,"maxSets":10}}""", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        string rawB = await rGetB.Content.ReadAsStringAsync();
+                        string rawS = await rGetS.Content.ReadAsStringAsync();
+                        Check((int)rGetB.StatusCode == 200 && rawB.Contains("\"ready\":true", StringComparison.Ordinal)
+                            && !rawB.Contains(httpRoot, StringComparison.OrdinalIgnoreCase)
+                            && !rawB.Contains("PrivateAccountOne", StringComparison.OrdinalIgnoreCase)
+                            && (int)rGetS.StatusCode == 200 && rawS.Contains("\"state\":\"off\"", StringComparison.Ordinal)
+                            && (int)rJsB.StatusCode == 200 && (int)rJsS.StatusCode == 200
+                            && (int)rDl.StatusCode == 404
+                            && (int)r405B.StatusCode == 405 && (int)r405Run.StatusCode == 405
+                            && (int)rBadConf.StatusCode == 400 && (int)rPathInj.StatusCode == 400
+                            && (int)r413.StatusCode == 413
+                            && (int)r422S.StatusCode == 422 && (int)r409S.StatusCode == 409,
+                            $"V14-26/27 admin GET/JS and 400/404/405/409/413/422 guards pass ({modeTag})");
+                    }
+
+                    // Admin POST /api/v14/backups/run {confirm:true} -> 202, wait for completion, verify GET last
+                    using (var rRun = await http.PostAsync(adminBase + "/api/v14/backups/run",
+                        new StringContent("""{"confirm":true}""", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        var jRun = JsonSerializer.Deserialize<JsonElement>(await rRun.Content.ReadAsStringAsync());
+                        Check((int)rRun.StatusCode == 202 && jRun.GetProperty("ok").GetBoolean()
+                            && BackupEngine.IsBackupSetDirectoryName(jRun.GetProperty("id").GetString()),
+                            $"V14-26 HTTP POST /api/v14/backups/run returns 202 with set id ({modeTag})");
+                    }
+                    Check(hBackup.WaitForActiveBackup(TimeSpan.FromSeconds(10)),
+                        $"V14-26 HTTP backup worker finishes cleanly ({modeTag})");
+
+                    using (var rAfter = await http.GetAsync(adminBase + "/api/v14/backups"))
+                    {
+                        var jAfter = JsonSerializer.Deserialize<JsonElement>(await rAfter.Content.ReadAsStringAsync());
+                        var last = jAfter.GetProperty("last");
+                        Check((int)rAfter.StatusCode == 200
+                            && last.GetProperty("state").GetString() == "complete"
+                            && last.GetProperty("files").GetArrayLength() == 2
+                            && srv.Revisions.ListSummaries().Count == revsBefore,
+                            $"V14-26 HTTP GET reports verified backup pair and records 0 balance revisions ({modeTag})");
+                    }
+
+                    // Admin POST /api/v14/schedule -> 200 with version=1, state=scheduled, nextUtc!=null, 0 balance revisions
+                    using (var rSaveS = await http.PostAsync(adminBase + "/api/v14/schedule",
+                        new StringContent("""{"version":0,"config":{"enabled":true,"intervalHours":12,"maxSets":10}}""", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        var jS = JsonSerializer.Deserialize<JsonElement>(await rSaveS.Content.ReadAsStringAsync());
+                        Check((int)rSaveS.StatusCode == 200
+                            && jS.GetProperty("ok").GetBoolean()
+                            && jS.GetProperty("version").GetInt64() == 1
+                            && jS.GetProperty("state").GetString() == "scheduled"
+                            && !string.IsNullOrEmpty(jS.GetProperty("nextUtc").GetString())
+                            && srv.Revisions.ListSummaries().Count == revsBefore,
+                            $"V14-27 HTTP POST /api/v14/schedule saves version=1 and records 0 balance revisions ({modeTag})");
+                    }
+
+                    // Password active (no localhost bypass) -> strict 401 without session, 200 with session
+                    hAccess.SetPassword("v14-backup-secret");
+                    hAccess.Update(c => c with { BypassPasswordOnLocalhost = false });
+                    using (var uB = await http.GetAsync(adminBase + "/api/v14/backups"))
+                    using (var uRun = await http.PostAsync(adminBase + "/api/v14/backups/run",
+                        new StringContent("""{"confirm":true}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var uS = await http.GetAsync(adminBase + "/api/v14/schedule"))
+                    using (var uSaveS = await http.PostAsync(adminBase + "/api/v14/schedule",
+                        new StringContent("""{"version":1,"config":{"enabled":false,"intervalHours":12,"maxSets":10}}""", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)uB.StatusCode == 401 && (int)uRun.StatusCode == 401
+                            && (int)uS.StatusCode == 401 && (int)uSaveS.StatusCode == 401,
+                            $"V14-26/27 unauthorized admin requests return strict 401 when password is active ({modeTag})");
+                    }
+
+                    string tok = hAccess.CreateSession();
+                    using (var authReq = new HttpRequestMessage(HttpMethod.Get, adminBase + "/api/v14/schedule"))
+                    {
+                        authReq.Headers.Add("Cookie", $"{AccessControl.SessionCookieName}={tok}");
+                        using var rAuth = await http.SendAsync(authReq);
+                        Check((int)rAuth.StatusCode == 200, $"V14-27 authenticated local admin GET succeeds ({modeTag})");
+                    }
+                    hAccess.ResetToDefaults(keepPassword: false);
+
+                    // Guest :7076 -> strict 403 on ALL backup/schedule APIs & JS, 0 leaks in /api/portal/v14/rules & patchnotes!
+                    using (var gB = await http.GetAsync(guestBase + "/api/v14/backups"))
+                    using (var gRun = await http.PostAsync(guestBase + "/api/v14/backups/run",
+                        new StringContent("""{"confirm":true}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gS = await http.GetAsync(guestBase + "/api/v14/schedule"))
+                    using (var gSaveS = await http.PostAsync(guestBase + "/api/v14/schedule",
+                        new StringContent("""{"version":0,"config":{"enabled":true,"intervalHours":24,"maxSets":14}}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gJsB = await http.GetAsync(guestBase + "/js/v14-backups.js"))
+                    using (var gJsS = await http.GetAsync(guestBase + "/js/v14-schedule.js"))
+                    using (var gRules = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    using (var gNotes = await http.GetAsync(guestBase + "/api/portal/patchnotes?lang=en"))
+                    {
+                        string rulesRaw = await gRules.Content.ReadAsStringAsync();
+                        string notesRaw = await gNotes.Content.ReadAsStringAsync();
+                        Check((int)gB.StatusCode == 403
+                            && (int)gRun.StatusCode == 403
+                            && (int)gS.StatusCode == 403
+                            && (int)gSaveS.StatusCode == 403
+                            && (int)gJsB.StatusCode == 403
+                            && (int)gJsS.StatusCode == 403
+                            && (int)gRules.StatusCode == 200
+                            && (int)gNotes.StatusCode == 200
+                            && !HasCyrillic(rulesRaw) && !HasCyrillic(notesRaw)
+                            && !rulesRaw.Contains("backup", StringComparison.OrdinalIgnoreCase)
+                            && !rulesRaw.Contains("schedule", StringComparison.OrdinalIgnoreCase)
+                            && !rulesRaw.Contains("PrivateAccount", StringComparison.OrdinalIgnoreCase)
+                            && !notesRaw.Contains("balance-studio-v14-schedule", StringComparison.OrdinalIgnoreCase)
+                            && !notesRaw.Contains("PrivateAccount", StringComparison.OrdinalIgnoreCase),
+                            $"V14-26/27 guest :7076 returns strict 403 on all backup/schedule endpoints & JS with 0 leaks ({modeTag})");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (junctionPath is not null && Directory.Exists(junctionPath))
+            {
+                try { Directory.Delete(junctionPath, recursive: false); } catch { }
+            }
+            if (Directory.Exists(tempRoot))
+            {
+                try { Directory.Delete(tempRoot, recursive: true); } catch { }
             }
             if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
             else if (File.Exists(v14Path)) File.Delete(v14Path);

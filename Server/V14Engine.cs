@@ -35,6 +35,8 @@ public sealed class V14Engine : IDisposable
     int _disposed;
     FormulaLabEngine? _formulaLab;
     ModulesEngine? _modules;
+    BackupEngine? _backup;
+    ScheduleEngine? _schedule;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -48,6 +50,8 @@ public sealed class V14Engine : IDisposable
     public V14Registry Registry => _registry;
     public FormulaLabEngine? FormulaLab => Volatile.Read(ref _formulaLab);
     public ModulesEngine? Modules => Volatile.Read(ref _modules);
+    public BackupEngine? Backup => Volatile.Read(ref _backup);
+    public ScheduleEngine? Schedule => Volatile.Read(ref _schedule);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 
@@ -58,6 +62,14 @@ public sealed class V14Engine : IDisposable
     internal void AttachModules(ModulesEngine modules) => Volatile.Write(ref _modules, modules);
 
     internal void DetachModules(ModulesEngine modules) => Interlocked.CompareExchange(ref _modules, null, modules);
+
+    internal void AttachBackup(BackupEngine backup) => Volatile.Write(ref _backup, backup);
+
+    internal void DetachBackup(BackupEngine backup) => Interlocked.CompareExchange(ref _backup, null, backup);
+
+    internal void AttachSchedule(ScheduleEngine schedule) => Volatile.Write(ref _schedule, schedule);
+
+    internal void DetachSchedule(ScheduleEngine schedule) => Interlocked.CompareExchange(ref _schedule, null, schedule);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)
@@ -389,6 +401,8 @@ public sealed class V14Engine : IDisposable
             _ownedRegistrations.Clear();
             Volatile.Write(ref _formulaLab, null);
             Volatile.Write(ref _modules, null);
+            Volatile.Write(ref _backup, null);
+            Volatile.Write(ref _schedule, null);
         }
     }
 }

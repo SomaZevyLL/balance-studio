@@ -173,7 +173,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -3183,6 +3183,295 @@ async function runV14FrameworkVmTests() {
       && bsViewResetCalls === 0,
       'V14-12/13 RU->EN switch preserves drafts, produces 0 Cyrillic in DOM, and never calls bsView(..., true)');
   }
+
+  // 16) V14-26 Database Backup & V14-27 Backup Schedule checks:
+  //     static DOM inside #panelAccess, exact RU/EN contract labels, menu positions 0 and 1,
+  //     pure DOM without innerHTML/fetch/alert/confirm/bsView(..., true), 0 guest exposure,
+  //     #access/backups & #access/schedule routes, Ctrl+K 'база'/'таймер', and interactive VM suite.
+  {
+    const accessSection = html.split('id="panelAccess"')[1]?.split('</section>')[0] || '';
+    check(accessSection.includes('id="v1426Btn"')
+      && accessSection.includes('id="v1427Btn"')
+      && accessSection.includes('id="v1426"')
+      && accessSection.includes('<h2 id="v1426Title" tabindex="-1"')
+      && accessSection.includes('id="v1427"')
+      && accessSection.includes('<h2 id="v1427Title" tabindex="-1"'),
+      'V14-26/27 static #v1426Btn/#v1427Btn and #v1426/#v1427 panels live inside #panelAccess');
+    check((html.match(/id="bsUnsavedBar"/g) || []).length === 1, 'V14-26/27 keep strictly one global #bsUnsavedBar');
+
+    const bkpJs = scripts.get('js/v14-backups.js') || '';
+    const schJs = scripts.get('js/v14-schedule.js') || '';
+    const bkpIdx = files.indexOf('js/v14-backups.js');
+    const schIdx = files.indexOf('js/v14-schedule.js');
+    const accIdx = files.indexOf('js/tab-access.js');
+    check(bkpIdx > accIdx && schIdx === bkpIdx + 1, 'index.html loads v14-backups.js before v14-schedule.js so menu positions are 0 and 1');
+
+    const portalHtmlRaw = read('portal.html');
+    for (const [label, code] of [['v14-backups.js', bkpJs], ['v14-schedule.js', schJs]]) {
+      check(Boolean(code)
+        && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(code)
+        && !/\bfetch\s*\(/.test(code)
+        && !/\b(?:window\.)?(?:alert|confirm)\s*\(/.test(code)
+        && !/\bbsView\s*\([^)]*,\s*true\s*\)/.test(code)
+        && !portalHtmlRaw.includes(label)
+        && !portal.includes(label),
+        `V14-26/27 ${label} uses pure DOM + apiRequest, never calls bsView(..., true), and is absent from guest portal 7076`);
+    }
+    check(!portalHtmlRaw.includes('v1426') && !portalHtmlRaw.includes('v1427')
+      && !portal.includes('/api/v14/backups') && !portal.includes('/api/v14/schedule'),
+      'V14-26/27 have 0 guest portal exposure');
+
+    const bRu = dictionaries.V14_BACKUPS_I18N.ru;
+    const bEn = dictionaries.V14_BACKUPS_I18N.en;
+    check(bRu.btn === 'Резервная копия' && bEn.btn === 'Database backup'
+      && bRu.title === 'Резервная копия' && bEn.title === 'Database backup'
+      && bRu.main === 'Состояние' && bEn.main === 'Status'
+      && bRu.second === 'Последняя копия' && bEn.second === 'Last backup'
+      && bRu.more === 'Создать копию' && bEn.more === 'Back up now',
+      'V14-26 V14_BACKUPS_I18N matches exact RU/EN contract labels');
+
+    const sRu = dictionaries.V14_SCHEDULE_I18N.ru;
+    const sEn = dictionaries.V14_SCHEDULE_I18N.en;
+    check(sRu.btn === 'Расписание копий' && sEn.btn === 'Backup schedule'
+      && sRu.title === 'Расписание копий' && sEn.title === 'Backup schedule'
+      && sRu.main === 'Интервал в часах' && sEn.main === 'Interval in hours'
+      && sRu.second === 'Предел копий' && sEn.second === 'Backup limit'
+      && sRu.more === 'Следующий запуск' && sEn.more === 'Next run'
+      && sRu.statePausedLimit === 'Пауза по лимиту' && sEn.statePausedLimit === 'Paused at limit',
+      'V14-27 V14_SCHEDULE_I18N matches exact RU/EN contract labels');
+
+    const allBackupSchedCopy = Object.values(bRu).concat(Object.values(bEn), Object.values(sRu), Object.values(sEn))
+      .filter(v => typeof v === 'string').join(' ');
+    check(!/\b(?:client\.db|zero-alloc|fx_quantities|permyriad)\b/i.test(allBackupSchedCopy),
+      'V14-26/27 user-facing copy excludes forbidden internal jargon');
+
+    // Ctrl+K search (RU & EN): 'база' -> #v1426Title, 'таймер' -> #v1427Title
+    for (const localeCode of ['ru', 'en']) {
+      ctx.lang = localeCode;
+      const items = qs.build();
+      for (const [q, expectedSel, expectedSub] of [
+        ['база', '#v1426Title', 'v1426Btn'],
+        ['резервная копия', '#v1426Title', 'v1426Btn'],
+        ['database backup', '#v1426Title', 'v1426Btn'],
+        ['таймер', '#v1427Title', 'v1427Btn'],
+        ['расписание копий', '#v1427Title', 'v1427Btn'],
+        ['backup schedule', '#v1427Title', 'v1427Btn'],
+      ]) {
+        const top = qs.results(items, q)[0]?.item;
+        check(top && top.selector === expectedSel && top.tab === 'access' && top.sub === expectedSub,
+          `V14-26/27 Ctrl+K (${localeCode}) "${q}" -> ${expectedSel} (${expectedSub}), got ${top?.selector}`);
+      }
+    }
+
+    // Interactive VM test: real v14.js + navigation-like studioNav + v14-backups.js + v14-schedule.js
+    const bsDom = createMiniDom();
+    const accSec = bsDom.sectionByTab.get('access');
+    const b26Btn = bsDom.document.createElement('button'); b26Btn.id = 'v1426Btn'; b26Btn.hidden = true;
+    const b27Btn = bsDom.document.createElement('button'); b27Btn.id = 'v1427Btn'; b27Btn.hidden = true;
+    const p26 = bsDom.document.createElement('div'); p26.id = 'v1426'; p26.className = 'v14-card'; p26.hidden = true;
+    const h26 = bsDom.document.createElement('h2'); h26.id = 'v1426Title'; h26.setAttribute('tabindex', '-1'); p26.append(h26);
+    const p27 = bsDom.document.createElement('div'); p27.id = 'v1427'; p27.className = 'v14-card'; p27.hidden = true;
+    const h27 = bsDom.document.createElement('h2'); h27.id = 'v1427Title'; h27.setAttribute('tabindex', '-1'); p27.append(h27);
+    accSec.append(b26Btn, b27Btn, p26, p27);
+
+    let bsViewResetCount = 0;
+    let confirmCalls = 0;
+    let backupMode = 'partial';
+    let backupBusy = false;
+    let runPayloads = [];
+    let schedVersion = 0;
+    let schedServer = {
+      config: { enabled: false, intervalHours: 24, maxSets: 14 },
+      nextUtc: null,
+      state: 'off',
+      version: 0,
+      setsCount: 2,
+    };
+    const navBaselines = new Map();
+    const navReaders = new Map();
+    const navHandlers = new Map();
+    const sharedSig = new AbortController().signal;
+    // Simulate sibling 'access' unsaved draft to verify saving v1427 preserves it.
+    navBaselines.set('access', JSON.stringify({ firewall: false }));
+    navReaders.set('access', () => ({ firewall: true }));
+
+    const bsCtx = vm.createContext({
+      document: bsDom.document,
+      $: id => bsDom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      AbortController,
+      Date,
+      structuredClone,
+      setTimeout: fn => { return { fn }; },
+      clearTimeout() {},
+      studioSignal: sharedSig,
+      bsView: (_key, reset) => { if (reset) bsViewResetCount++; return sharedSig; },
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      toast: () => {},
+      bsConfirm: async () => { confirmCalls++; return true; },
+      studioNav: {
+        baseline(key, reader) { navReaders.set(key, reader); navBaselines.set(key, JSON.stringify(reader())); },
+        patchBaseline(key, patch) {
+          const base = JSON.parse(navBaselines.get(key) || '{}');
+          Object.assign(base, JSON.parse(JSON.stringify(patch)));
+          navBaselines.set(key, JSON.stringify(base));
+        },
+        register(key, h) { navHandlers.set(key, h); },
+        refresh() {},
+        syncUnsavedBar() {},
+        isDirty: key => navBaselines.has(key) && navReaders.has(key) && navBaselines.get(key) !== JSON.stringify(navReaders.get(key)()),
+      },
+      apiRequest: async (url, opts = {}) => {
+        if (url === '/api/v14/backups') {
+          const last = backupMode === 'partial'
+            ? {
+                id: '20261228T060000Z-0123456789abcdef0123456789abcdef',
+                state: 'partial',
+                utc: '2026-12-28T06:00:05Z',
+                bytes: 20480,
+                files: [
+                  { kind: 'characters', state: 'ok', utc: '2026-12-28T06:00:02Z', bytes: 20480 },
+                  { kind: 'auth', state: 'failed', utc: '2026-12-28T06:00:05Z', bytes: 0 },
+                ],
+              }
+            : {
+                id: '20261228T061000Z-abcdef0123456789abcdef0123456789',
+                state: 'complete',
+                utc: '2026-12-28T06:10:04Z',
+                bytes: 32768,
+                files: [
+                  { kind: 'characters', state: 'ok', utc: '2026-12-28T06:10:02Z', bytes: 24576 },
+                  { kind: 'auth', state: 'ok', utc: '2026-12-28T06:10:04Z', bytes: 8192 },
+                ],
+              };
+          return { ok: true, status: 200, data: { ok: true, ready: true, busy: backupBusy, last } };
+        }
+        if (url === '/api/v14/backups/run' && opts.method === 'POST') {
+          runPayloads.push(JSON.parse(opts.body));
+          backupBusy = true;
+          return { ok: true, status: 202, data: { ok: true, id: '20261228T061000Z-abcdef0123456789abcdef0123456789' } };
+        }
+        if (url === '/api/v14/schedule' && (!opts.method || opts.method === 'GET')) {
+          return { ok: true, status: 200, data: { ok: true, ...schedServer } };
+        }
+        if (url === '/api/v14/schedule' && opts.method === 'POST') {
+          const body = JSON.parse(opts.body);
+          if (body.version !== schedVersion) return { ok: false, status: 409, data: { ok: false, code: 'conflict', version: schedVersion } };
+          schedVersion++;
+          schedServer = {
+            config: body.config,
+            version: schedVersion,
+            setsCount: schedServer.setsCount,
+            state: !body.config.enabled ? 'off' : (schedServer.setsCount >= body.config.maxSets ? 'paused_limit' : 'scheduled'),
+            nextUtc: (!body.config.enabled || schedServer.setsCount >= body.config.maxSets) ? null : '2026-12-29T06:30:00Z',
+          };
+          return { ok: true, status: 200, data: { ok: true, ...schedServer } };
+        }
+        return { ok: false, status: 404 };
+      },
+    });
+    bsCtx.window = bsCtx;
+    vm.runInContext(v14Js, bsCtx, { filename: 'v14.js' });
+    vm.runInContext(bkpJs, bsCtx, { filename: 'v14-backups.js' });
+    vm.runInContext(schJs, bsCtx, { filename: 'v14-schedule.js' });
+
+    const accessEntries = bsCtx.BS14.forTab('access');
+    check(accessEntries.length === 2 && accessEntries[0].id === 'v1426' && accessEntries[0].key === 'backups'
+      && accessEntries[1].id === 'v1427' && accessEntries[1].key === 'schedule',
+      'V14-26/27 register in BS14 under access at exact menu positions 0 (backups) and 1 (schedule)');
+
+    // Route resolution check: #access/backups and #access/schedule resolve directly via BS14
+    {
+      const prevBkp = ctx.BS14.has('access', 'backups');
+      const prevSch = ctx.BS14.has('access', 'schedule');
+      if (!prevBkp) ctx.BS14.register({ id: 'v1426', tab: 'access', key: 'backups', readOnly: true, title: { ru: 'Резервная копия', en: 'Database backup' } });
+      if (!prevSch) ctx.BS14.register({ id: 'v1427', tab: 'access', key: 'schedule', readOnly: false, title: { ru: 'Расписание копий', en: 'Backup schedule' } });
+      const rBkp = ctx.resolveAdminRoute('#access/backups');
+      const rSch = ctx.resolveAdminRoute('#access/schedule');
+      check(rBkp.tab === 'access' && rBkp.v14 === 'backups' && rSch.tab === 'access' && rSch.v14 === 'schedule',
+        'resolveAdminRoute resolves #access/backups and #access/schedule directly to BS14 panels');
+    }
+
+    // Select & enter V14-26 -> verify partial failure banner & 2 separate DB rows
+    bsCtx.BS14.select('access', 'backups', { history: false, signal: sharedSig });
+    await new Promise(r => setTimeout(r, 0));
+    const filesBody = bsDom.document.getElementById('v1426FilesBody');
+    const warn26 = bsDom.document.getElementById('v1426WarnBanner');
+    check(bsDom.document.getElementById('v1426Title')?.textContent === 'Резервная копия'
+      && bsDom.document.getElementById('v1426Main')?.textContent === 'Состояние'
+      && bsDom.document.getElementById('v1426Second')?.textContent === 'Последняя копия'
+      && bsDom.document.getElementById('v1426More')?.textContent === 'Создать копию'
+      && bsDom.document.getElementById('v1426Details')?.open === false
+      && warn26?.hidden === false
+      && filesBody?.children.length === 2,
+      'V14-26 VM shows partial failure alert and renders both DB verification rows separately');
+
+    // Trigger confirmed run -> calls bsConfirm + POST { confirm: true }
+    const ranOk = await bsCtx.v14Backups.runNow();
+    check(ranOk === true && confirmCalls === 1 && runPayloads.length === 1 && runPayloads[0].confirm === true,
+      'V14-26 runNow requires bsConfirm and posts strictly { confirm: true }');
+    backupBusy = false;
+    backupMode = 'complete';
+    await bsCtx.v14Backups.refresh();
+    check(warn26?.hidden === true && bsViewResetCount === 0,
+      'V14-26 refresh clears partial alert upon complete backup without calling bsView(..., true)');
+
+    // Select & enter V14-27 -> verify off hides countdown/next-run, validation, save preserves sibling access draft, paused_limit & EN 0 Cyrillic
+    bsCtx.BS14.select('access', 'schedule', { history: false, signal: sharedSig });
+    await new Promise(r => setTimeout(r, 0));
+    check(bsDom.document.getElementById('v1427Title')?.textContent === 'Расписание копий'
+      && bsDom.document.getElementById('v1427Main')?.textContent === 'Интервал в часах'
+      && bsDom.document.getElementById('v1427Second')?.textContent === 'Предел копий'
+      && bsDom.document.getElementById('v1427More')?.textContent === 'Следующий запуск'
+      && bsDom.document.getElementById('v1427Details')?.open === false
+      && bsDom.document.getElementById('v1427NextWrap')?.hidden === true
+      && bsDom.document.getElementById('v1427LimitBanner')?.hidden === true,
+      'V14-27 VM renders exact RU labels, closed details, and hides countdown when OFF');
+
+    // Blank/out-of-range input rejected without coercing blank to 0
+    const intInput = bsDom.document.getElementById('v1427Interval');
+    const maxInput = bsDom.document.getElementById('v1427MaxSets');
+    const onInput = bsDom.document.getElementById('v1427On');
+    intInput.value = ''; intInput.oninput();
+    const badSave = await navHandlers.get('v1427').save();
+    check(badSave === false && intInput.getAttribute('aria-invalid') === 'true' && schedVersion === 0,
+      'V14-27 rejects empty intervalHours without coercing to 0 and sets aria-invalid');
+
+    // Valid save -> scheduled with both UTC and local time; sibling 'access' draft stays dirty!
+    onInput.checked = true; onInput.onchange();
+    intInput.value = '12'; intInput.oninput();
+    maxInput.value = '10'; maxInput.oninput();
+    const okSave = await navHandlers.get('v1427').save();
+    check(okSave === true && schedVersion === 1
+      && bsCtx.studioNav.isDirty('v1427') === false
+      && bsCtx.studioNav.isDirty('access') === true
+      && bsDom.document.getElementById('v1427NextWrap')?.hidden === false
+      && (bsDom.document.getElementById('v1427NextUtcVal')?.textContent || '').includes('UTC')
+      && (bsDom.document.getElementById('v1427NextLocalVal')?.textContent || '').length > 0,
+      'V14-27 save displays UTC & local times, clears v1427 dirty flag, and preserves sibling access draft');
+
+    // Limit pause: set maxSets = 2 (matches setsCount = 2) -> paused_limit banner visible, countdown hidden!
+    maxInput.value = '2'; maxInput.oninput();
+    const limSave = await navHandlers.get('v1427').save();
+    check(limSave === true
+      && bsDom.document.getElementById('v1427LimitBanner')?.hidden === false
+      && (bsDom.document.getElementById('v1427StateBadge')?.textContent || '') === 'Пауза по лимиту'
+      && bsDom.document.getElementById('v1427NextWrap')?.hidden === true,
+      'V14-27 displays Paused at limit banner and hides next-run countdown at maxSets');
+
+    // Edit draft + switch RU -> EN -> preserves unsaved draft, emits 0 Cyrillic across both panels, 0 bsView(..., true)!
+    intInput.value = '6'; intInput.oninput();
+    bsCtx.lang = 'en';
+    bsCtx.BS14.localize();
+    const collectText2 = n => (n.textContent || '') + ' ' + (n.children || []).map(collectText2).join(' ');
+    const en2627 = collectText2(p26) + ' ' + collectText2(p27);
+    check(!/[а-яё]/i.test(en2627)
+      && bsDom.document.getElementById('v1427Interval')?.value === '6'
+      && bsDom.document.getElementById('v1427StateBadge')?.textContent === 'Paused at limit'
+      && bsViewResetCount === 0,
+      'V14-26/27 RU->EN switch preserves draft, emits 0 Cyrillic, and never calls bsView(..., true)');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -3191,7 +3480,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02/03/04/05/12/13 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 8-domain VM suite, V14-01/02/03/04/05/12/13/26/27 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

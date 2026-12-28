@@ -48,6 +48,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     ProgressionEngine? _progressionEngine;
     FormulaLabEngine? _formulaLab;
     ModulesEngine? _modulesEngine;
+    BackupEngine? _backupEngine;
+    ScheduleEngine? _scheduleEngine;
 
     public void Load(IModContext mod)
     {
@@ -182,6 +184,15 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _modulesEngine = new ModulesEngine(mod.Log);
         mod.Lifetime.Own(_modulesEngine);
         _modulesEngine.Register(_v14Engine);
+
+        _backupEngine = new BackupEngine(mod.Log, webRoot: Path.Combine(mod.Folder, "Web"), lifetimeToken: mod.Lifetime.Stopping);
+        mod.Lifetime.Own(_backupEngine);
+        _backupEngine.Register(_v14Engine);
+
+        _scheduleEngine = new ScheduleEngine(_backupEngine, mod.Log, ownerId: id);
+        mod.Lifetime.Own(_scheduleEngine);
+        _scheduleEngine.Register(_v14Engine);
+        _scheduleEngine.Start(mod.Lifetime.Stopping);
         // Apply smart rolls once per final chest copy, after both quantity handlers.
         _synthEngine.Register(id);
         _excitingHooks.Register(id, _synthEngine);
@@ -1108,6 +1119,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _wombgiftEngine = null;
         _leaguesEngine?.Dispose();
         _leaguesEngine = null;
+        _scheduleEngine?.Dispose();
+        _scheduleEngine = null;
+        _backupEngine?.Dispose();
+        _backupEngine = null;
         _modulesEngine?.Dispose();
         _modulesEngine = null;
         _formulaLab?.Dispose();

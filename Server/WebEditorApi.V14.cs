@@ -70,6 +70,12 @@ public sealed partial class WebEditorServer
         if (await TryHandleV14ModulesAsync(ctx, method, path).ConfigureAwait(false))
             return true;
 
+        if (await TryHandleV14BackupAsync(ctx, method, path).ConfigureAwait(false))
+            return true;
+
+        if (await TryHandleV14ScheduleAsync(ctx, method, path).ConfigureAwait(false))
+            return true;
+
         if (!TryExtractV14Slug(path, out string slug) || !V14Config.IsValidSlug(slug))
         {
             await WriteJsonAsync(ctx, 404, new { Ok = false, Code = "missing", Error = "Section not found." }).ConfigureAwait(false);

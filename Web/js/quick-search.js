@@ -119,6 +119,8 @@ const quickSearch = (() => {
     ["access//aSubBtnWeb", "#aPortalPortEnabled", "Гостевой портал 7076", "Guest portal 7076", "Настроить режим доступа, порт и приветствие", "Configure access, port and welcome message", "гости режимы"],
     ["access//aSubBtnConnect", "#aSubConnect", "Подключение игроков", "Player connections", "Подготовить инструкции подключения", "Prepare connection instructions", "vpn porthole"],
     ["access//aSubBtnStash", "#aSubStash", "Вкладки сундука", "Stash tabs", "Настроить хранилище аккаунта", "Manage account storage", "тайник"],
+    ["access//v1426Btn", "#v1426Title", "Резервная копия", "Database backup", "Создать проверенную копию баз персонажей и аккаунтов", "Create a verified copy of character and account databases", "база персонажи аккаунты копия vacuum backup auth characters"],
+    ["access//v1427Btn", "#v1427Title", "Расписание копий", "Backup schedule", "Интервал автоматического резервного копирования и предел копий", "Automatic backup interval and backup set limit", "таймер бэкап автоматически schedule backup timer"],
     ["core", "[data-core=mods]", "Конфликты модов", "Mod conflicts", "Проверить совместимость модификаций", "Check mod compatibility", "совместимость"],
     ["core", "[data-core=check]", "Проверка билда", "Build check", "Проверить сборку персонажа", "Check a character build", "pob"],
     ["core", "[data-core=content]", "Готовность контента", "Content readiness", "Посмотреть поддержку механик", "Review supported mechanics", "реестр"],
