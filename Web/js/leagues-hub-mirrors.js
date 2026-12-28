@@ -31,6 +31,7 @@ const LEAGUES_HUB_I18N = {
     tabShrineEvolution: 'Эволюция',
     tabDeliriumSimulacrum: 'Волны Симулякра',
     tabSanctumFormulas: 'Решимость и ловушки',
+    tabCalculations: 'Расчёты и награды',
     tabTempest: 'Бури',
     tabBreachMap: 'Встречи и карты',
     tabWombgifts: 'Wombgifts',
@@ -159,6 +160,7 @@ const LEAGUES_HUB_I18N = {
     tabShrineEvolution: 'Evolution',
     tabDeliriumSimulacrum: 'Simulacrum waves',
     tabSanctumFormulas: 'Resolve & traps',
+    tabCalculations: 'Calculations & rewards',
     tabTempest: 'Tempests',
     tabBreachMap: 'Encounters & Maps',
     tabWombgifts: 'Wombgifts',
@@ -295,7 +297,16 @@ const LEAGUE_HUB_REGISTRY = {
     related: []
   },
   anarchy: { diffKey: 'rogue_exile', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
-  torment: { diffKey: 'torment', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
+  torment: {
+    diffKey: 'torment',
+    badges: [['tagMaps', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'torment' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
+    related: []
+  },
   vaal_side: {
     diffKey: 'vaal_side',
     badges: [['tagMaps', ''], ['tagCraft', ''], ['tagDiff', 'info']],
@@ -331,10 +342,11 @@ const LEAGUE_HUB_REGISTRY = {
   },
   harvest: {
     diffKey: 'harvest',
-    badges: [['tagMaps', ''], ['tagCraft', 'accent'], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagCraft', 'accent'], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
     innerTabs: [
       { id: 'map', labelKey: 'tabHarvestGrove', kind: 'map' },
       { id: 'classic_harvest', labelKey: 'tabHarvestClassic', kind: 'mirror_harvest', domain: 'crafting', craftKey: 'harvest' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'harvest' },
       { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
     ],
     related: []
@@ -352,71 +364,139 @@ const LEAGUE_HUB_REGISTRY = {
   },
   expedition: {
     diffKey: 'expedition',
-    badges: [['tagMaps', ''], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'expedition' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
     related: [{ labelKey: 'openLootChests', jump: () => { switchTab('loot', 'loot'); if (typeof switchLootSub === 'function') switchLootSub('monsters'); } }]
   },
   legion: {
     diffKey: 'legion',
-    badges: [['tagMaps', ''], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'legion' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
     related: [{ labelKey: 'openLootChests', jump: () => { switchTab('loot', 'loot'); if (typeof switchLootSub === 'function') switchLootSub('monsters'); } }]
   },
   blight: {
     diffKey: 'blight',
-    badges: [['tagMaps', ''], ['tagDiff', 'info']],
-    related: [{ labelKey: 'openLootChests', jump: () => { switchTab('loot', 'loot'); if (typeof switchLootSub === 'function') switchLootSub('monsters'); } }]
-  },
-  abyss: { diffKey: 'abyss', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
-  delirium: {
-    diffKey: 'delirium',
-    badges: [['tagMaps', ''], ['tagWaves', 'accent'], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
     innerTabs: [
       { id: 'map', labelKey: 'tabMap', kind: 'map' },
-      { id: 'simulacrum', labelKey: 'tabDeliriumSimulacrum', kind: 'v14_waves', domain: 'v14.waves' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'blight' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
+    related: [{ labelKey: 'openLootChests', jump: () => { switchTab('loot', 'loot'); if (typeof switchLootSub === 'function') switchLootSub('monsters'); } }]
+  },
+  abyss: {
+    diffKey: 'abyss',
+    badges: [['tagMaps', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'abyss' },
       { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
     ],
     related: []
   },
-  ritual: { diffKey: null, badges: [['tagMaps', '']], related: [] },
+  delirium: {
+    diffKey: 'delirium',
+    badges: [['tagMaps', ''], ['tagWaves', 'accent'], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'simulacrum', labelKey: 'tabDeliriumSimulacrum', kind: 'v14_waves', domain: 'v14.waves' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'delirium' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
+    related: []
+  },
+  ritual: {
+    diffKey: null,
+    badges: [['tagMaps', ''], ['tagFormulas', 'accent']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'ritual' }
+    ],
+    related: []
+  },
   essence: {
     diffKey: 'essence',
     badges: [['tagMaps', ''], ['tagCraft', ''], ['tagDiff', 'info']],
     related: [{ labelKey: 'openCraftPools', jump: () => { switchTab('crafting'); if (typeof switchCraftingSub === 'function') switchCraftingSub('pools'); } }]
   },
-  beyond: { diffKey: 'beyond', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
+  beyond: {
+    diffKey: 'beyond',
+    badges: [['tagMaps', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'beyond' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
+    related: []
+  },
   betrayal: {
     diffKey: 'betrayal',
-    badges: [['tagMaps', ''], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'betrayal' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
     related: [{ labelKey: 'openLootBosses', jump: () => { switchTab('loot', 'loot'); if (typeof switchLootSub === 'function') switchLootSub('bosses'); } }]
   },
   incursion: {
     diffKey: 'incursion',
-    badges: [['tagMaps', ''], ['tagCraft', ''], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagCraft', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'incursion' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
     related: [{ labelKey: 'openCraftVaal', jump: () => { switchTab('crafting'); if (typeof switchCraftingSub === 'function') switchCraftingSub('vaal'); } }]
   },
   bestiary: { diffKey: 'bestiary', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
-  ultimatum: { diffKey: 'ultimatum', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
+  ultimatum: {
+    diffKey: 'ultimatum',
+    badges: [['tagMaps', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'ultimatum' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
+    related: []
+  },
   harbinger: { diffKey: 'harbinger', badges: [['tagMaps', ''], ['tagDiff', 'info']], related: [] },
   heist: {
     diffKey: 'heist',
-    badges: [['tagMaps', ''], ['tagLoot', ''], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagLoot', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'map' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'heist' },
+      { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
+    ],
     related: [{ labelKey: 'openLootChests', jump: () => { switchTab('loot', 'loot'); if (typeof switchLootSub === 'function') switchLootSub('monsters'); } }]
   },
   delve: {
     diffKey: 'delve',
-    badges: [['tagMaps', ''], ['tagCraft', 'accent'], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagCraft', 'accent'], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
     innerTabs: [
       { id: 'map', labelKey: 'tabDelveMine', kind: 'map' },
       { id: 'delve_pools', labelKey: 'tabDelvePools', kind: 'mirror_delve_pools', domain: 'crafting', craftKey: 'delve' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'delve' },
       { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
     ],
     related: []
   },
   settlers: {
     diffKey: 'settlers',
-    badges: [['tagMaps', ''], ['tagModules', 'accent'], ['tagExchange', 'ok'], ['tagDiff', 'info']],
+    badges: [['tagMaps', ''], ['tagModules', 'accent'], ['tagFormulas', 'accent'], ['tagExchange', 'ok'], ['tagDiff', 'info']],
     innerTabs: [
       { id: 'map', labelKey: 'tabSettlersOres', kind: 'settlers_map' },
       { id: 'native', labelKey: 'tabSettlersNative', kind: 'v14_settlers_native', domain: 'v14.modules', moduleId: 'Settlers' },
+      { id: 'calculations', labelKey: 'tabCalculations', kind: 'v14_encounters', domain: 'v14.encounters', encounterLeague: 'settlers' },
       { id: 'difficulty', labelKey: 'tabDifficulty', kind: 'mirror_difficulty', domain: 'difficulty' }
     ],
     related: []
@@ -533,6 +613,12 @@ const leaguesHubMirrors = (() => {
   const HT = () => LEAGUES_HUB_I18N[lang] || LEAGUES_HUB_I18N.ru;
   const ORIGIN = 'leagues-hub';
 
+  const ENCOUNTER_LEAGUE_SET = new Set([
+    'heist', 'ritual', 'expedition', 'blight', 'harvest',
+    'delve', 'abyss', 'delirium', 'ultimatum', 'betrayal',
+    'beyond', 'torment', 'incursion', 'legion', 'settlers'
+  ]);
+
   function getVirtualGroups() {
     return VIRTUAL_HUB_GROUPS;
   }
@@ -575,6 +661,7 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'delirium') total += bsSync.countActive('v14.waves');
     if (groupId === 'sanctum') total += bsSync.countActive('v14.sanctum');
     if (groupId === 'tempest') total += bsSync.countActive('v14.tempest');
+    if (ENCOUNTER_LEAGUE_SET.has(groupId)) total += bsSync.countActive('v14.encounters', groupId);
     if (spec.diffKey) total += bsSync.countActive('difficulty', spec.diffKey);
     return total;
   }
@@ -624,6 +711,7 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'delirium' && bsSync.isDirty('v14.waves')) return true;
     if (groupId === 'sanctum' && bsSync.isDirty('v14.sanctum')) return true;
     if (groupId === 'tempest' && bsSync.isDirty('v14.tempest')) return true;
+    if (ENCOUNTER_LEAGUE_SET.has(groupId) && bsSync.get('v14.encounters')?.isLeagueDirty?.(groupId)) return true;
     if (spec.diffKey) {
       const dAd = bsSync.get('difficulty');
       if (dAd?.isLoaded?.()) {
@@ -653,6 +741,7 @@ const leaguesHubMirrors = (() => {
     if (tab.kind === 'v14_waves') return bsSync.countActive('v14.waves');
     if (tab.kind === 'v14_sanctum') return bsSync.countActive('v14.sanctum');
     if (tab.kind === 'v14_tempest') return bsSync.countActive('v14.tempest');
+    if (tab.kind === 'v14_encounters') return bsSync.countActive('v14.encounters', tab.encounterLeague || groupId);
     if (tab.kind === 'mirror_difficulty') return spec.diffKey ? bsSync.countActive('difficulty', spec.diffKey) : 0;
     return 0;
   }
@@ -708,6 +797,26 @@ const leaguesHubMirrors = (() => {
     }
     if (groupId === 'tempest') {
       pushIf('бури храм сияние сияющая буря гиганты миниатюры tempest storm radiant temple weight', ht.tabTempest, 'tempest', '#v1419Title');
+    }
+    if (ENCOUNTER_LEAGUE_SET.has(groupId)) {
+      const calcTerms = {
+        heist: 'кража витрина тревога отсчёт раскрытие heist curio alert lockdown reveal',
+        ritual: 'ритуал дань повтор отсрочка скидка алтарь ritual tribute reroll defer discount altar',
+        expedition: 'экспедиция взрыв запал дальность expedition blast fuse range',
+        blight: 'скверна башня цена урон аура blight tower cost damage aura',
+        harvest: 'жатва жизненная сила цветение семена роща harvest lifeforce blossom seed grove',
+        delve: 'спуск глубина наклон тьма факел динамит delve depth slope darkness flare dynamite',
+        abyss: 'бездна разлом шанс abyss crack count chance',
+        delirium: 'делирий осколки туман глубина delirium splinter fog depth',
+        ultimatum: 'ультиматум алтарь захват выживание ultimatum altar capture survival',
+        betrayal: 'предательство ранг betrayal rank',
+        beyond: 'потусторонние портал босс слияние beyond portal boss merge',
+        torment: 'мучения духи ослабление касание torment spirit taper touch',
+        incursion: 'вмешательство убийство таймер incursion kill timer',
+        legion: 'легион домен таймер 30 legion domain timer',
+        settlers: 'поселенцы квота порт пыль settlers quota port dust'
+      };
+      pushIf((calcTerms[groupId] || '') + ' расчёты формулы calculations rewards', ht.tabCalculations, 'calculations', '#v1418Title');
     }
     if (spec.diffKey) {
       pushIf('monster difficulty hp damage speed crit res сложность монстров здоровье урон скорость резисты', ht.tabDifficulty, 'difficulty', '.lg-diff-mirror');
@@ -1944,6 +2053,9 @@ const leaguesHubMirrors = (() => {
     }
     if (groupId === 'tempest' && bsSync.get('v14.tempest')?.isLoaded?.()) {
       bsSync.get('v14.tempest').resetDraftToDefault?.();
+    }
+    if (ENCOUNTER_LEAGUE_SET.has(groupId) && bsSync.get('v14.encounters')?.isLoaded?.()) {
+      bsSync.get('v14.encounters').resetLeagueDraftToDefault?.(groupId);
     }
     if (spec.diffKey && bsSync.get('difficulty')?.isLoaded?.()) {
       bsSync.update('difficulty', d => {

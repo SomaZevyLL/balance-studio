@@ -2229,6 +2229,7 @@ internal static class StudioChecks
             V14ModulesAndNativeSettingsChecks(args[0]).GetAwaiter().GetResult();
             V14BackupAndScheduleChecks(args[0]).GetAwaiter().GetResult();
             V14WavesSanctumTempestChecks(args[0]).GetAwaiter().GetResult();
+            V14EncountersChecks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -23277,6 +23278,646 @@ internal static class StudioChecks
             else if (File.Exists(v14Path)) File.Delete(v14Path);
             if (origLeaguesText is not null) File.WriteAllText(leaguesPath, origLeaguesText);
             else if (File.Exists(leaguesPath)) File.Delete(leaguesPath);
+        }
+    }
+
+    static async Task V14EncountersChecks(string repo)
+    {
+        string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+
+        try
+        {
+            // 1. Exact 45 rows (43 editable + 2 R), exact 15 leagues in canonical order, 0 overlap with Sanctum & Faustus
+            Check(EncountersConfig.Rows.Count == 45
+                && EncountersConfig.Rows.Count(r => r.Mode == FormulaMode.R) == 2
+                && EncountersConfig.Rows.Count(r => r.Mode != FormulaMode.R) == 43
+                && EncountersConfig.Leagues.Count == 15
+                && EncountersConfig.Leagues.Select(l => l.Id).SequenceEqual([
+                    "heist", "ritual", "expedition", "blight", "harvest",
+                    "delve", "abyss", "delirium", "ultimatum", "betrayal",
+                    "beyond", "torment", "incursion", "legion", "settlers"
+                ])
+                && !EncountersConfig.ById.Keys.Intersect(SanctumConfig.ById.Keys, StringComparer.Ordinal).Any()
+                && !EncountersConfig.ById.ContainsKey(CurrencyExchangeEngine.GoldFeeQuantityId),
+                "V14-18 declares strictly 45 rows (43 editable + 2 R) across 15 ordered leagues with 0 overlap with Sanctum or Faustus");
+
+            // 2. Verify EVERY editable formula on zero, boundaries, and physical units via FormulaTemplateEngine
+            bool allEditableValid = true;
+            foreach (var row in EncountersConfig.Rows)
+            {
+                if (row.Mode == FormulaMode.R)
+                {
+                    using var rDoc = JsonDocument.Parse("100");
+                    bool rRejected = !FormulaTemplateEngine.TryBuildExpression(row, rDoc.RootElement, strict: true, out _, out _, out int rSt, out _, out _)
+                        && rSt == 422;
+                    if (!rRejected) { allEditableValid = false; break; }
+                    continue;
+                }
+
+                if (!FormulaTemplateEngine.TryGetFixedNames(row.Id, row.Mode, out var fixedNames, out _))
+                {
+                    allEditableValid = false;
+                    break;
+                }
+
+                if (row.Mode == FormulaMode.Depth)
+                {
+                    using var dMin = JsonDocument.Parse("""{"start":2,"scale":50}""");
+                    using var dMax = JsonDocument.Parse("""{"start":10000,"scale":150}""");
+                    using var dNeu = JsonDocument.Parse("""{"start":250,"scale":100}""");
+                    bool okMin = FormulaTemplateEngine.TryBuildExpression(row, dMin.RootElement, true, out string? eMin, out bool nMin, out _, out _, out _)
+                        && !nMin && eMin is not null
+                        && FormulaTemplateEngine.ValidateAndCompile(row.Id, row.Mode, eMin, fixedNames, out _, out _, out _, row.PreserveNegativeSign);
+                    bool okMax = FormulaTemplateEngine.TryBuildExpression(row, dMax.RootElement, true, out string? eMax, out bool nMax, out _, out _, out _)
+                        && !nMax && eMax is not null
+                        && FormulaTemplateEngine.ValidateAndCompile(row.Id, row.Mode, eMax, fixedNames, out _, out _, out _, row.PreserveNegativeSign);
+                    bool okNeu = FormulaTemplateEngine.TryBuildExpression(row, dNeu.RootElement, true, out _, out bool nNeu, out _, out _, out _)
+                        && nNeu;
+                    if (!okMin || !okMax || !okNeu) { allEditableValid = false; break; }
+                }
+                else if (row.Mode == FormulaMode.L)
+                {
+                    using var lMin = JsonDocument.Parse("1");
+                    using var lMax = JsonDocument.Parse("20");
+                    using var lBad = JsonDocument.Parse("21");
+                    bool okMin = FormulaTemplateEngine.TryBuildExpression(row, lMin.RootElement, true, out string? eMin, out bool nMin, out _, out _, out _)
+                        && !nMin && eMin is not null
+                        && FormulaTemplateEngine.ValidateAndCompile(row.Id, row.Mode, eMin, fixedNames, out _, out var fMin, out _)
+                        && fMin is not null
+                        && Math.Abs(fMin.RunDouble([0d]) - 0d) < 1e-9 // cannot_reroll -> 0 preserved!
+                        && Math.Abs(fMin.RunDouble([4d]) - 1d) < 1e-9;
+                    bool okMax = FormulaTemplateEngine.TryBuildExpression(row, lMax.RootElement, true, out string? eMax, out bool nMax, out _, out _, out _)
+                        && !nMax && eMax is not null
+                        && FormulaTemplateEngine.ValidateAndCompile(row.Id, row.Mode, eMax, fixedNames, out _, out _, out _);
+                    bool badRej = !FormulaTemplateEngine.TryBuildExpression(row, lBad.RootElement, true, out _, out _, out int bSt, out _, out _) && bSt == 422;
+                    if (!okMin || !okMax || !badRej) { allEditableValid = false; break; }
+                }
+                else
+                {
+                    var (min, max) = FormulaTemplateEngine.GetPercentBounds(row.Mode);
+                    using var loDoc = JsonDocument.Parse(min.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    using var hiDoc = JsonDocument.Parse(max.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    using var neuDoc = JsonDocument.Parse("100");
+                    using var underDoc = JsonDocument.Parse((min - 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    using var overDoc = JsonDocument.Parse((max + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+                    Formula? fLo = null;
+                    bool okLo = FormulaTemplateEngine.TryBuildExpression(row, loDoc.RootElement, true, out string? eLo, out bool nLo, out _, out _, out _)
+                        && !nLo && eLo is not null
+                        && FormulaTemplateEngine.ValidateAndCompile(row.Id, row.Mode, eLo, fixedNames, out _, out fLo, out _, row.PreserveNegativeSign)
+                        && fLo is not null;
+                    bool okHi = max == 100
+                        ? FormulaTemplateEngine.TryBuildExpression(row, hiDoc.RootElement, true, out _, out bool nHiEq, out _, out _, out _) && nHiEq
+                        : FormulaTemplateEngine.TryBuildExpression(row, hiDoc.RootElement, true, out string? eHi, out bool nHiGt, out _, out _, out _)
+                            && !nHiGt && eHi is not null
+                            && FormulaTemplateEngine.ValidateAndCompile(row.Id, row.Mode, eHi, fixedNames, out _, out _, out _, row.PreserveNegativeSign);
+                    bool okNeu = FormulaTemplateEngine.TryBuildExpression(row, neuDoc.RootElement, true, out _, out bool isNeu, out _, out _, out _) && isNeu;
+                    bool rejLo = !FormulaTemplateEngine.TryBuildExpression(row, underDoc.RootElement, true, out _, out _, out int stLo, out _, out _) && stLo == 422;
+                    bool rejHi = !FormulaTemplateEngine.TryBuildExpression(row, overDoc.RootElement, true, out _, out _, out int stHi, out _, out _) && stHi == 422;
+                    if (!okLo || !okHi || !okNeu || !rejLo || !rejHi) { allEditableValid = false; break; }
+
+                    // Check zero behavior for scalar single-arg formulas
+                    if (fixedNames.Count == 1)
+                    {
+                        double z = fLo!.RunDouble([0d]);
+                        bool zeroOk = row.Mode switch
+                        {
+                            FormulaMode.C30 or FormulaMode.C255 => z >= 1d,
+                            FormulaMode.D4 => Math.Abs(z - 0.1d) < 1e-9,
+                            FormulaMode.B => Math.Abs(fLo.RunDouble([1d]) - 1d) < 1e-9,
+                            _ => Math.Abs(z) < 1e-9,
+                        };
+                        if (!zeroOk) { allEditableValid = false; break; }
+                    }
+                }
+            }
+            Check(allEditableValid, "V14-18 all 43 editable formulas compile/verify at zero and min/max bounds and both R rows reject with 422");
+
+            // 3. Domain-specific mathematical invariants (Heist Alert & Lock, Delve Depth, Settlers Dust B, Legion 30s, Torment sign, Ritual L, Budget)
+            {
+                // Heist Alert: delta<=0 unchanged, positive delta scales once without multiplying accumulated current, saturates at 1
+                Check(Math.Abs(EncountersConfig.EvaluateHeistAlert(0.2, 0.1, 50) - 0.25) < 1e-9
+                    && Math.Abs(EncountersConfig.EvaluateHeistAlert(0.5, 0.0, 150) - 0.5) < 1e-9
+                    && Math.Abs(EncountersConfig.EvaluateHeistAlert(0.5, -0.1, 150) - 0.4) < 1e-9
+                    && Math.Abs(EncountersConfig.EvaluateHeistAlert(0.9, 0.2, 150) - 1.0) < 1e-9,
+                    "V14-18 Heist Alert scales only positive delta, leaves negative/zero delta untouched, and saturates at 1");
+
+                // Heist Lockdown: 10 steps of 0.1s == 1 step of 1.0s, dt=0 unchanged, end of timer = 0
+                double oneStep = EncountersConfig.EvaluateHeistLockdownStep(20.0, 1.0, 200);
+                double tenSteps = 20.0;
+                for (int i = 0; i < 10; i++)
+                    tenSteps = EncountersConfig.EvaluateHeistLockdownStep(tenSteps, 0.1, 200);
+                Check(Math.Abs(oneStep - 19.5) < 1e-9
+                    && Math.Abs(tenSteps - oneStep) < 1e-9
+                    && Math.Abs(EncountersConfig.EvaluateHeistLockdownStep(12.0, 0.0, 50) - 12.0) < 1e-9
+                    && Math.Abs(EncountersConfig.EvaluateHeistLockdownStep(0.0, 1.0, 50) - 0.0) < 1e-9
+                    && Math.Abs(EncountersConfig.EvaluateHeistLockdownStep(0.2, 1.0, 50) - 0.0) < 1e-9,
+                    "V14-18 Heist Lockdown 10x0.1s matches 1x1.0s, respects dt=0, and clamps cleanly at timer end");
+
+                // Delve Depth continuity at start-1 / start / start+1 and cap at 100000
+                double dBefore = EncountersConfig.EvaluateDepthQuantity(99, 2.0, 100, 150);
+                double dAt = EncountersConfig.EvaluateDepthQuantity(100, 2.0, 100, 150);
+                double dAfter = EncountersConfig.EvaluateDepthQuantity(101, 2.0, 100, 150);
+                double dCapped = EncountersConfig.EvaluateDepthQuantity(90000, 5.0, 100, 150);
+                Check(Math.Abs(dBefore - 196.0) < 1e-9
+                    && Math.Abs(dAt - 198.0) < 1e-9
+                    && Math.Abs(dAfter - 201.0) < 1e-9 // smooth slope 2*1.5 = +3 with no jump at 100!
+                    && Math.Abs(dCapped - 100000.0) < 1e-9,
+                    "V14-18 Delve Depth is continuous at start-1/start/start+1 (no jump) and caps at 100000");
+
+                // Settlers Dust B: dust=1 unchanged, dust=2 scales only +1 bonus; Legion >= 30s
+                Check(Math.Abs(EncountersConfig.EvaluateDustMultiplier(1.0, 50) - 1.0) < 1e-9
+                    && Math.Abs(EncountersConfig.EvaluateDustMultiplier(1.0, 150) - 1.0) < 1e-9
+                    && Math.Abs(EncountersConfig.EvaluateDustMultiplier(2.0, 50) - 1.5) < 1e-9
+                    && Math.Abs(EncountersConfig.EvaluateDustMultiplier(2.0, 150) - 2.5) < 1e-9
+                    && EncountersConfig.EvaluateLegionDomainTimer(60.0, 25) == 30
+                    && EncountersConfig.EvaluateLegionDomainTimer(135.0, 50) == 68
+                    && EncountersConfig.EvaluateLegionDomainTimer(0.0, 150) == 0,
+                    "V14-18 Settlers Dust keeps 1.0 unchanged and scales only bonus above 1; Legion Domain stays >= 30 s");
+
+                // Budget check: capacity rejection vs temporary insufficient balance
+                var bCap = EncountersConfig.EvaluateBudgetCheck(2000, 150, 1000, 2500, 0);
+                var bShort = EncountersConfig.EvaluateBudgetCheck(2000, 100, 1000, 5000, 0);
+                var bOk = EncountersConfig.EvaluateBudgetCheck(2000, 90, 2000, 5000, 0);
+                Check(bCap.ExceedsCapacity && bCap.Status == "exceeds_capacity"
+                    && !EncountersConfig.TryValidateBoundedCostPair(2000, 150, 2500, 0, out _, out _)
+                    && !bShort.ExceedsCapacity && bShort.Status == "insufficient_balance" && bShort.Deficit == 1000
+                    && bOk.CanAfford && bOk.Status == "ok" && bOk.ScaledCost == 1800,
+                    "V14-18 budget check rejects costs above capacity and separately reports temporary balance shortfall");
+            }
+
+            // 4. Strict validation guards (400/409/422) & tolerant disk fallback
+            {
+                using var nullDoc = JsonDocument.Parse("null");
+                using var emptyDoc = JsonDocument.Parse("{}");
+                using var oldDoc = JsonDocument.Parse("""{"enabled":false,"unknownLegacy":123,"values":{"ghost_id":999,"wave18_delve_rail_finale_waves":120}}""");
+                Check(EncountersConfig.TryParse(nullDoc.RootElement, false, out var cNull, out _, out _, out _) && !cNull.HasActiveEffect
+                    && EncountersConfig.TryParse(emptyDoc.RootElement, false, out var cEmpty, out _, out _, out _) && !cEmpty.HasActiveEffect
+                    && EncountersConfig.TryParse(oldDoc.RootElement, false, out var cOld, out _, out _, out _) && !cOld.HasActiveEffect && cOld.Values.IsEmpty,
+                    "V14-18 tolerant disk parsing falls back safely to neutral defaults on null/empty/legacy JSON");
+
+                string chaosKey = RewardPolicy.CurrencyPrefix + "CurrencyRerollRare";
+                string divineKey = RewardPolicy.CurrencyPrefix + "CurrencyModValues";
+                var chaosBt = Program.Items?.ById(chaosKey);
+                var divineBt = Program.Items?.ById(divineKey);
+                int chaosMax = Math.Max(1, (int)(chaosBt?.MaxStack ?? 20));
+
+                bool strictRej(string json, int expectedStatus, Func<string, bool>? ret = null)
+                {
+                    using var d = JsonDocument.Parse(json);
+                    bool ok = EncountersConfig.TryParse(d.RootElement, strict: true, out _, out int st, out _, out _, isRetired: ret);
+                    return !ok && st == expectedStatus;
+                }
+
+                Check(strictRej("""{"enabled":true,"extraField":1}""", 400)
+                    && strictRej("""{"enabled":true,"values":{"currency_exchange_gold_fee":80}}""", 409)
+                    && strictRej("""{"enabled":true,"values":{"wave18_sanctum_trap_loss":80}}""", 422)
+                    && strictRej("""{"enabled":true,"values":{"wave18_delve_rail_finale_waves":80}}""", 422)
+                    && strictRej("""{"enabled":true,"values":{"betrayal_rank_after_release":null}}""", 422)
+                    && strictRej("""{"enabled":true,"values":{"heist_reveal_marker_cost":"code * 2"}}""", 422)
+                    && strictRej("""{"enabled":true,"values":{"delve_reward_depth_quantity_pct":{"start":1,"scale":120}}}""", 422)
+                    && strictRej("""{"enabled":true,"values":{"delve_reward_depth_quantity_pct":{"start":100,"scale":200}}}""", 422)
+                    && strictRej($$$"""{"enabled":true,"values":{},"quota":{"enabled":true,"port":"UnknownPort","itemKey":"{{{chaosKey}}}","count":1}}""", 422)
+                    && strictRej($$$"""{"enabled":true,"values":{},"quota":{"enabled":true,"port":"RibenFell","itemKey":"Metadata/Items/Currency/CurrencyDuplicate","count":1}}""", 422)
+                    && strictRej($$$"""{"enabled":true,"values":{},"quota":{"enabled":true,"port":"RibenFell","itemKey":"{{{chaosKey}}}","count":{{{chaosMax + 1}}}}}""", 422)
+                    && strictRej($$$"""{"enabled":true,"values":{},"quota":{"enabled":true,"port":"RibenFell","itemKey":"{{{chaosKey}}}","count":1}}""", 422, k => k == chaosKey)
+                    && strictRej($$$"""{"enabled":true,"values":{},"curio":{"enabled":true,"mode":"invalid_mode","itemKey":"{{{chaosKey}}}","count":1}}""", 422)
+                    && strictRej("""{"enabled":true,"values":{},"curio":{"enabled":true,"mode":"replace","itemKey":null,"count":1}}""", 422)
+                    && strictRej($$$"""{"enabled":true,"values":{},"curio":{"enabled":true,"mode":"minimum","itemKey":"{{{chaosKey}}}","count":{{{chaosMax + 1}}}}}""", 422),
+                    "V14-18 strict validator rejects unknown keys, Faustus (409), Sanctum/R/raw expr/range/bad port/retired/overflow (422)");
+
+                // 5. Runtime Formulas + FormulaLabEngine + Settlers Quota + Grand Heist Curio + Zero-Alloc + Dispose
+                if (File.Exists(v14Path)) File.Delete(v14Path);
+                var encState = new BalanceStudioState(_ => { });
+                var encReg = new V14Registry();
+                using var encV14 = new V14Engine(encState, "v14-encounters-check", _ => { }, encReg);
+                encV14.Start();
+                using var encLab = new FormulaLabEngine("v14-encounters-check", _ => { });
+                encLab.Register(encV14);
+                using var encSanctum = new SanctumEngine(encLab, _ => { });
+                encSanctum.Register(encV14);
+
+                bool retiredOverride = false;
+                using var encEngine = new EncountersEngine(encLab, _ => { }, isRetired: k => retiredOverride && k == chaosKey);
+                encEngine.Register(encV14);
+
+                // Neutrality & zero-alloc disabled hot paths
+                Check(!encEngine.IsRewardPoolSubscribed
+                    && !encEngine.IsHeistCurioSubscribed
+                    && !encLab.HasActiveScopedHandle
+                    && encLab.ActiveOverrideCount == 0
+                    && encReg.CountActiveSections(encState.Current.EffectiveV14) == 0,
+                    "V14-18 starts neutral with 0 Quantities overrides, 0 RewardPool subs, and 0 HeistCurioRoll subs");
+
+                var dummyRoll = new RewardPoolRoll(null!, EncountersConfig.SettlersShippingPoolId, [], new Dictionary<string, string>
+                {
+                    ["port"] = "RibenFell",
+                    ["quota"] = "1",
+                });
+                var dummyCurioCtx = new HeistCurioRollContext(null!, 83, new Random(1), []);
+                for (int w = 0; w < 64; w++) { encEngine.TryApplyRewardPool(dummyRoll); encEngine.TryApplyHeistCurioRoll(dummyCurioCtx); }
+                long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 10_000; i++)
+                {
+                    encEngine.TryApplyRewardPool(dummyRoll);
+                    encEngine.TryApplyHeistCurioRoll(dummyCurioCtx);
+                }
+                long alloc1 = GC.GetAllocatedBytesForCurrentThread();
+                Check(alloc1 - alloc0 == 0,
+                    $"V14-18 disabled RewardPool & HeistCurioRoll hot paths allocate 0 bytes over 10,000 calls (got {alloc1 - alloc0})");
+
+                // Activate formulas (incl. Alert, Lock, Depth, Dust B, Legion 30s, Torment negative sign, Ritual L) + Quota + Curio minimum
+                string activeJson = $$"""
+                {
+                    "enabled": true,
+                    "values": {
+                        "wave18_heist_alert_clamp_live": 50,
+                        "wave18_heist_lockdown_tick_live": 200,
+                        "wave18_ritual_max_rerolls": 2,
+                        "wave18_abyss_spawn_chance_live": 150,
+                        "torment_spirit_taper_less_pct": 50,
+                        "wave18_incursion_kill_sec_live": 150,
+                        "legion_domain_timer_sec": 25,
+                        "delve_reward_depth_quantity_pct": {"start": 100, "scale": 150},
+                        "settlers_shipment_dust_multiplier": 50
+                    },
+                    "quota": {"enabled": true, "port": "RibenFell", "itemKey": "{{chaosKey}}", "count": 2},
+                    "curio": {"enabled": true, "mode": "minimum", "itemKey": "{{chaosKey}}", "count": 5}
+                }
+                """;
+                using var activeDoc = JsonDocument.Parse(activeJson);
+                var applyRes = encV14.ApplySectionUpdate(encReg.Find("encounters")!, encState.Version, activeDoc.RootElement);
+                Check(applyRes.Ok
+                    && encLab.HasActiveScopedHandle
+                    && encLab.ActiveOverrideCount == 9
+                    && encEngine.IsRewardPoolSubscribed
+                    && encEngine.IsHeistCurioSubscribed
+                    && !Quantities.Active(CurrencyExchangeEngine.GoldFeeQuantityId)
+                    && !Quantities.Active("wave18_sanctum_trap_loss"),
+                    "V14-18 activates 9 formulas + Quota + Curio cleanly without disturbing Sanctum or Faustus");
+
+                // Live Quantities evaluation across special modes
+                double qAlertPos = Quantities.OfDouble("wave18_heist_alert_clamp_live", 0.3, ["current", "delta"], [0.2, 0.1]);
+                double qAlertNeg = Quantities.OfDouble("wave18_heist_alert_clamp_live", 0.4, ["current", "delta"], [0.5, -0.1]);
+                double qAlertSat = Quantities.OfDouble("wave18_heist_alert_clamp_live", 1.0, ["current", "delta"], [0.95, 0.2]);
+                double qLock1 = Quantities.OfDouble("wave18_heist_lockdown_tick_live", 19.0, ["remaining", "dt"], [20.0, 1.0]);
+                double qLock10 = 20.0;
+                for (int i = 0; i < 10; i++)
+                    qLock10 = Quantities.OfDouble("wave18_heist_lockdown_tick_live", Math.Max(0, qLock10 - 0.1), ["remaining", "dt"], [qLock10, 0.1]);
+                double qLockDt0 = Quantities.OfDouble("wave18_heist_lockdown_tick_live", 10.0, ["remaining", "dt"], [10.0, 0.0]);
+                decimal qRerollForbid = Quantities.Of("wave18_ritual_max_rerolls", 0m, ["additional", "cannot_reroll"], [2m, 1m]);
+                decimal qRerollCap = Quantities.Of("wave18_ritual_max_rerolls", 4m, ["additional", "cannot_reroll"], [3m, 0m]);
+                decimal qAbyss = Quantities.Of("wave18_abyss_spawn_chance_live", 8000m, ["base_chance", "increased", "add_league", "add_abyss"], [8000m, 0m, 0m, 0m]);
+                double qTormentNeg = Quantities.OfDouble("torment_spirit_taper_less_pct", -90.0, ["taper_pct", "left"], [90.0, 1.0]);
+                double qIncursion = Quantities.OfDouble("wave18_incursion_kill_sec_live", 1.0, ["kill_value", "divisor"], [1.0, 1.0]);
+                double qLegionFloor = Quantities.OfDouble("legion_domain_timer_sec", 60.0, ["base_sec", "bonus_sec"], [15.0, 45.0]);
+                double qDepthAt = Quantities.OfDouble("delve_reward_depth_quantity_pct", 198.0, ["depth", "qty_per_depth"], [100.0, 2.0]);
+                double qDepthNext = Quantities.OfDouble("delve_reward_depth_quantity_pct", 200.0, ["depth", "qty_per_depth"], [101.0, 2.0]);
+                double qDust1 = Quantities.OfDouble("settlers_shipment_dust_multiplier", 1.0, ["base_val", "dust"], [1000.0, 0.0]);
+                double qDust2 = Quantities.OfDouble("settlers_shipment_dust_multiplier", 2.0, ["base_val", "dust"], [1000.0, 1000.0]);
+
+                Check(Math.Abs(qAlertPos - 0.25) < 1e-9
+                    && Math.Abs(qAlertNeg - 0.4) < 1e-9
+                    && Math.Abs(qAlertSat - 1.0) < 1e-9
+                    && Math.Abs(qLock1 - 19.5) < 1e-9
+                    && Math.Abs(qLock10 - qLock1) < 1e-9
+                    && Math.Abs(qLockDt0 - 10.0) < 1e-9
+                    && qRerollForbid == 0m
+                    && qRerollCap == 2m
+                    && qAbyss == 10000m
+                    && Math.Abs(qTormentNeg - (-45.0)) < 1e-9
+                    && Math.Abs(qIncursion - 1.5) < 1e-9
+                    && Math.Abs(qLegionFloor - 30.0) < 1e-9
+                    && Math.Abs(qDepthAt - 198.0) < 1e-9
+                    && Math.Abs(qDepthNext - 201.0) < 1e-9
+                    && Math.Abs(qDust1 - 1.0) < 1e-9
+                    && Math.Abs(qDust2 - 1.5) < 1e-9,
+                    "V14-18 live Quantities runtime evaluation matches all §F contracts (Alert, Lock 10x0.1 vs 1s, Ritual L, Abyss C10000, Torment sign, Incursion, Legion >=30s, Delve Depth, Settlers Dust B)");
+
+                // FormulaLabEngine catalog links encounter rows to exact League Hub cards
+                var catPage = encLab.QueryCatalog("wave18_heist_alert_clamp_live", 1, "league", editableOnly: true, ru: false);
+                var catDelveRo = encLab.QueryCatalog("wave18_delve_rail_finale_waves", 1, "league", editableOnly: false, ru: false);
+                Check(catPage.Rows.Count == 1 && catPage.Rows[0].SheetRoute == "leagues/heist/calculations" && catPage.Rows[0].Active
+                    && catDelveRo.Rows.Count == 1 && !catDelveRo.Rows[0].Editable,
+                    "V14-18 integrates with FormulaLabEngine catalog routing editable rows to leagues/<card>/calculations and keeping R read-only");
+
+                // Settlers Port Quota runtime tests: matching port+quota=1, wrong port, quota=0, wrong pool, retired skip, re-roll
+                if (chaosBt is not null && divineBt is not null)
+                {
+                    var rOk = new RewardPoolRoll(null!, EncountersConfig.SettlersShippingPoolId, [], new Dictionary<string, string> { ["port"] = "RibenFell", ["quota"] = "1" });
+                    var rWrongPort = new RewardPoolRoll(null!, EncountersConfig.SettlersShippingPoolId, [], new Dictionary<string, string> { ["port"] = "Pondium", ["quota"] = "1" });
+                    var rQuota0 = new RewardPoolRoll(null!, EncountersConfig.SettlersShippingPoolId, [], new Dictionary<string, string> { ["port"] = "RibenFell", ["quota"] = "0" });
+                    var rOtherPool = new RewardPoolRoll(null!, "simulacrum_wave", [], new Dictionary<string, string> { ["port"] = "RibenFell", ["quota"] = "1" });
+                    bool okGranted = encEngine.TryApplyRewardPool(rOk);
+                    bool wrongPortRes = encEngine.TryApplyRewardPool(rWrongPort);
+                    bool quota0Res = encEngine.TryApplyRewardPool(rQuota0);
+                    bool otherPoolRes = encEngine.TryApplyRewardPool(rOtherPool);
+                    Check(okGranted && rOk.Rewards.Count == 1 && rOk.Rewards[0].StackSize == 2 && rOk.Rewards[0].TypeHash == chaosBt.Hash
+                        && !wrongPortRes && rWrongPort.Rewards.Count == 0
+                        && !quota0Res && rQuota0.Rewards.Count == 0
+                        && !otherPoolRes && rOtherPool.Rewards.Count == 0,
+                        "V14-18 Settlers port quota adds strictly 1 stack on matching port+quota=1 and skips wrong port, quota=0, and unrelated pools");
+
+                    // Retired currency skipped cleanly at runtime
+                    retiredOverride = true;
+                    var rRet = new RewardPoolRoll(null!, EncountersConfig.SettlersShippingPoolId, [], new Dictionary<string, string> { ["port"] = "RibenFell", ["quota"] = "1" });
+                    Check(!encEngine.TryApplyRewardPool(rRet) && rRet.Rewards.Count == 0,
+                        "V14-18 Settlers port quota skips retired currency at runtime without disturbing rewards");
+                    retiredOverride = false;
+
+                    // Grand Heist Curio: minimum mode (raises 1->5, preserves 8->8, skips non-currency/unique, idempotent re-roll, preserves Offers.Count)
+                    var chaosStack1 = ItemCatalog.Create(chaosBt) with { StackSize = 1, ItemLevel = 83 };
+                    var chaosStack8 = ItemCatalog.Create(chaosBt) with { StackSize = 8, ItemLevel = 83 };
+                    var uniqueOfferItem = ItemCatalog.Create(chaosBt) with { Rarity = ItemRarity.Unique, StackSize = 1, ItemLevel = 83 };
+                    var offersMin = new List<HeistCurioOffer>
+                    {
+                        new(chaosStack1, chaosBt, "Common currency stack", chaosBt.Name),
+                        new(chaosStack8, chaosBt, "Common currency stack", chaosBt.Name),
+                        new(uniqueOfferItem, chaosBt, "Replica Unique", "Replica Chaos"),
+                    };
+                    var curioMinCtx = new HeistCurioRollContext(null!, 83, new Random(7), offersMin);
+                    bool minChanged = encEngine.TryApplyHeistCurioRoll(curioMinCtx);
+                    bool minRerollChanged = encEngine.TryApplyHeistCurioRoll(curioMinCtx); // idempotent second call
+                    Check(minChanged && !minRerollChanged
+                        && offersMin.Count == 3
+                        && offersMin[0].Item.StackSize == 5
+                        && offersMin[1].Item.StackSize == 8
+                        && offersMin[2].Item.Rarity == ItemRarity.Unique && offersMin[2].Label == "Replica Chaos",
+                        "V14-18 Heist Curio minimum raises 1->5, preserves larger stack and non-currency offers, is idempotent, and keeps Offers.Count");
+
+                    // Grand Heist Curio: replace mode (reconciles Item/Type/Category/Label, respects AreaLevel, skips incompatible)
+                    string repJson = $$"""
+                    {
+                        "enabled": true,
+                        "values": {},
+                        "quota": {"enabled": false, "port": null, "itemKey": null, "count": 1},
+                        "curio": {"enabled": true, "mode": "replace", "itemKey": "{{divineKey}}", "count": 2}
+                    }
+                    """;
+                    using var repDoc = JsonDocument.Parse(repJson);
+                    var repApply = encV14.ApplySectionUpdate(encReg.Find("encounters")!, encState.Version, repDoc.RootElement);
+                    Check(repApply.Ok && encEngine.IsHeistCurioSubscribed && !encEngine.IsRewardPoolSubscribed,
+                        "V14-18 switches cleanly to Curio replace mode and unsubscribes disabled RewardPool");
+
+                    var offersRep = new List<HeistCurioOffer>
+                    {
+                        new(ItemCatalog.Create(chaosBt) with { StackSize = 1, ItemLevel = 83 }, chaosBt, "Rare currency", chaosBt.Name),
+                        new(ItemCatalog.Create(chaosBt) with { Rarity = ItemRarity.Unique, StackSize = 1, ItemLevel = 83 }, chaosBt, "Heist Unique", "Fulcrum"),
+                    };
+                    var curioRepOk = new HeistCurioRollContext(null!, Math.Max(83, (int)divineBt.DropLevel), new Random(9), offersRep);
+                    bool repApplied = encEngine.TryApplyHeistCurioRoll(curioRepOk);
+                    Check(repApplied && offersRep.Count == 2
+                        && offersRep[0].Item.TypeHash == divineBt.Hash
+                        && offersRep[0].Item.StackSize == 2
+                        && offersRep[0].Type?.Id == divineKey
+                        && offersRep[0].Category == "Common currency stack"
+                        && offersRep[0].Label == divineBt.Name
+                        && offersRep[1].Category == "Heist Unique" && offersRep[1].Label == "Fulcrum",
+                        "V14-18 Heist Curio replace reconciles Item/Type/Category/Label atomically and leaves incompatible offers untouched");
+
+                    // AreaLevel guard: if AreaLevel < targetBase.DropLevel, offer stays untouched!
+                    if (divineBt.DropLevel > 1)
+                    {
+                        var lowOffer = new List<HeistCurioOffer>
+                        {
+                            new(ItemCatalog.Create(chaosBt) with { StackSize = 1, ItemLevel = 1 }, chaosBt, "Rare currency", chaosBt.Name),
+                        };
+                        var lowCtx = new HeistCurioRollContext(null!, 1, new Random(11), lowOffer);
+                        bool lowApplied = encEngine.TryApplyHeistCurioRoll(lowCtx);
+                        Check(!lowApplied && lowOffer[0].Item.TypeHash == chaosBt.Hash,
+                            "V14-18 Heist Curio replace skips offer when AreaLevel is below target DropLevel");
+                    }
+                }
+
+                // Atomic rollback: external Quantities conflict rejects entire update (no partial quota/curio publish!)
+                using (var extLayer = Quantities.SetScoped("external-encounters-conflict", new Dictionary<string, string> { ["wave18_blight_tower_cost_live"] = "code * 80 / 100" }, ownHandle: false))
+                {
+                    string conflictJson = $$"""
+                    {
+                        "enabled": true,
+                        "values": {"wave18_blight_tower_cost_live": 90},
+                        "quota": {"enabled": true, "port": "RibenFell", "itemKey": "{{chaosKey}}", "count": 1},
+                        "curio": {"enabled": false, "mode": "minimum", "itemKey": null, "count": 1}
+                    }
+                    """;
+                    using var confDoc = JsonDocument.Parse(conflictJson);
+                    var confRes = encV14.ApplySectionUpdate(encReg.Find("encounters")!, encState.Version, confDoc.RootElement);
+                    Check(!confRes.Ok && confRes.Status == 409 && !encEngine.IsRewardPoolSubscribed,
+                        "V14-18 rolls back atomically on external Quantities 409 conflict without partially activating quota");
+                }
+
+                // Double Dispose cleanly releases all formulas and event subscriptions
+                encEngine.Dispose();
+                encEngine.Dispose();
+                Check(encEngine.IsDisposed
+                    && !encEngine.IsRewardPoolSubscribed
+                    && !encEngine.IsHeistCurioSubscribed
+                    && !encLab.HasActiveScopedHandle
+                    && encLab.ActiveOverrideCount == 0,
+                    "V14-18 double Dispose is idempotent and releases all formulas and hooks");
+            }
+
+            // 6. Full F-Profile Integration (Presets, Revisions, PatchNotes, Compatibility, Public Rules) & Live HTTP (HttpListener + TcpListener)
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            var hState = new BalanceStudioState(_ => { });
+            var hAccess = new AccessControl(_ => { });
+            using var hCoord = new SystemSettingsCoordinator(_ => { });
+            using var hLeagues = new LeagueMechanicsEngine(hState, hCoord, _ => { });
+            using var hV14 = new V14Engine(hState, "v14-encounters-http", _ => { });
+            hV14.Start();
+            using var hLab = new FormulaLabEngine("v14-encounters-http", _ => { });
+            hLab.Register(hV14);
+            using var hSanctum = new SanctumEngine(hLab, _ => { });
+            hSanctum.Register(hV14);
+            using var hEnc = new EncountersEngine(hLab, _ => { });
+            hEnc.Register(hV14);
+
+            var cleanSnap = new BalanceSnapshot(
+                new Dictionary<string, GemOverride>(), new(), new Dictionary<string, UniqueOverride>(),
+                new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new(), new());
+            Check(RevisionHistoryService.CountActiveEdits(cleanSnap with { V14 = hState.Current.V14 }) == 0
+                && !StudioSubsystemState.FromSnapshot(cleanSnap with { V14 = hState.Current.V14 }).IsActive("v14Encounters")
+                && hV14.GetPublicRules(allowPlayerPublication: true).IsEmpty,
+                "V14-18 shared registry starts completely neutral (0 edits, 0 compatibility flags, 0 public rules)");
+
+            string chaosUrlKey = RewardPolicy.CurrencyPrefix + "CurrencyRerollRare";
+            using var actEncDoc = JsonDocument.Parse($$$"""{"enabled":true,"values":{"wave18_blight_tower_cost_live":90,"wave18_ritual_reroll_cost_live":90},"quota":{"enabled":true,"port":"RibenFell","itemKey":"{{{chaosUrlKey}}}","count":1},"curio":{"enabled":true,"mode":"minimum","itemKey":null,"count":4}}""");
+            Check(hV14.ApplySectionUpdate(hV14.Registry.Find("encounters")!, hState.Version, actEncDoc.RootElement).Ok,
+                "V14-18 activates on shared V14Registry");
+
+            var actSnap = cleanSnap with { V14 = hState.Current.V14 };
+            var subSt = StudioSubsystemState.FromSnapshot(actSnap);
+            var projLg = V14Registry.Shared.ProjectForPresetScope("leagues", hState.Current.EffectiveV14);
+            var projAll = V14Registry.Shared.ProjectForPresetScope("all", hState.Current.EffectiveV14);
+            var projLoot = V14Registry.Shared.ProjectForPresetScope("loot", hState.Current.EffectiveV14);
+            Check(RevisionHistoryService.CountActiveEdits(actSnap) == 1
+                && subSt.V14Rules && subSt.IsActive("v14Encounters")
+                && projLg is not null && projLg.Sections.ContainsKey("encounters")
+                && projAll is not null && projAll.Sections.ContainsKey("encounters")
+                && (projLoot is null || !projLoot.Sections.ContainsKey("encounters")),
+                "V14-18 integrates with RevisionHistoryService, ModCompatibilityRegistry, and PresetManager (leagues/all, excl. loot)");
+
+            string modWebRoot = Path.Combine(modDir, "Web");
+            var pnRu = new PatchNotes(true, "Test", hState.Version, modWebRoot);
+            pnRu.Build(actSnap, new AccessConfig());
+            var pnEn = new PatchNotes(false, "Test", hState.Version, modWebRoot);
+            pnEn.Build(actSnap, new AccessConfig());
+            var adminEn = JsonSerializer.SerializeToElement(pnEn.BuildAdminChanges(actSnap, new AccessConfig()));
+            var lgAdminItems = adminEn.GetProperty("Groups").EnumerateArray()
+                .Where(g => g.GetProperty("Tab").GetString() == "leagues")
+                .SelectMany(g => g.GetProperty("Items").EnumerateArray())
+                .ToList();
+            var pubRules = hV14.GetPublicRules(allowPlayerPublication: false);
+            Check(!HasCyrillic(pnEn.Text + "\n" + pnEn.Markdown)
+                && lgAdminItems.Any(i => i.GetProperty("TargetKey").GetString() == "v1418")
+                && !lgAdminItems.Any(i => HasCyrillic(i.GetProperty("Title").GetString() ?? "") || HasCyrillic(i.GetProperty("Detail").GetString() ?? ""))
+                && pnRu.Text.Contains("Расчёты лиг", StringComparison.Ordinal)
+                && pubRules.Length == 1 && pubRules[0].Slug == "encounters"
+                && !HasCyrillic(pubRules[0].TitleEn) && !HasCyrillic(pubRules[0].ValueEn),
+                "V14-18 PatchNotes and public rules emit localized RU/EN entries (0 Cyrillic in EN, targetKey v1418)");
+
+            // Reset neutral before live HTTP tests
+            hV14.ApplySectionUpdate(hV14.Registry.Find("encounters")!, hState.Version, EncountersConfig.DefaultJsonElement);
+
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int PickFreePort()
+                {
+                    using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    probe.Start();
+                    return ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+                }
+
+                var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+
+                foreach (bool useTcpFallback in new[] { false, true })
+                {
+                    string modeTag = useTcpFallback ? "TcpListener" : "HttpListener";
+                    int adminPort = PickFreePort(), guestPort = PickFreePort();
+                    while (guestPort == adminPort) guestPort = PickFreePort();
+
+                    object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                    {
+                        "port" => adminPort,
+                        "modFolder" => modDir,
+                        "state" => hState,
+                        "access" => hAccess,
+                        "uniqueCatalog" => uniqueCat,
+                        "leaguesEngine" => hLeagues,
+                        "v14Engine" => hV14,
+                        "log" => (Action<string>)(_ => { }),
+                        _ => null
+                    };
+
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = useTcpFallback;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+                    Check(srv.IsListening && srv.PortalRunning
+                        && (!useTcpFallback || (srv.UsingTcpFallback && srv.PortalUsingTcpFallback)),
+                        $"V14-18 HTTP server listening on admin+guest ({modeTag})");
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false, UseCookies = false })
+                        { Timeout = TimeSpan.FromSeconds(15) };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                    // Admin GET + JS + neutral guest rules
+                    using (var rGet = await http.GetAsync(adminBase + "/api/v14/encounters"))
+                    using (var rJs = await http.GetAsync(adminBase + "/js/v14-encounters.js"))
+                    using (var gEmpty = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    {
+                        var jGet = JsonSerializer.Deserialize<JsonElement>(await rGet.Content.ReadAsStringAsync());
+                        var jEmpty = JsonSerializer.Deserialize<JsonElement>(await gEmpty.Content.ReadAsStringAsync());
+                        Check((int)rGet.StatusCode == 200 && jGet.GetProperty("ok").GetBoolean()
+                            && jGet.GetProperty("meta").GetProperty("rows").GetArrayLength() == 45
+                            && jGet.GetProperty("meta").GetProperty("leagues").GetArrayLength() == 15
+                            && jGet.GetProperty("meta").GetProperty("ports").GetArrayLength() >= 6
+                            && jGet.GetProperty("meta").GetProperty("bonusItems").GetArrayLength() >= 1
+                            && (int)rJs.StatusCode == 200
+                            && (int)gEmpty.StatusCode == 200 && jEmpty.GetProperty("rows").GetArrayLength() == 0,
+                            $"V14-18 admin GET (45 rows / 15 leagues / ports / bonusItems), JS, and neutral guest rules=[] pass ({modeTag})");
+                    }
+
+                    // X-BS-Skip-Revision: 1 skips intermediate revision; final POST commits 1 revision
+                    srv.Revisions.RecordBaselineIfEmpty(srv.Revisions.CaptureFilesInMemory(), 0);
+                    var prevRevIds = srv.Revisions.ListSummaries().Select(r => r.Id).ToHashSet(StringComparer.Ordinal);
+                    using (var reqSkip = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/encounters"))
+                    {
+                        reqSkip.Headers.Add("X-BS-Skip-Revision", "1");
+                        reqSkip.Content = new StringContent(
+                            $"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"wave18_blight_tower_cost_live\":90}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respSkip = await http.SendAsync(reqSkip);
+                        Check((int)respSkip.StatusCode == 200
+                            && srv.Revisions.ListSummaries().Count(r => !prevRevIds.Contains(r.Id)) == 0,
+                            $"V14-18 POST with X-BS-Skip-Revision: 1 skips intermediate revision ({modeTag})");
+                    }
+                    using (var reqCommit = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/encounters"))
+                    {
+                        reqCommit.Content = new StringContent(
+                            $"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"wave18_blight_tower_cost_live\":90,\"wave18_ritual_reroll_cost_live\":90}},\"quota\":{{\"enabled\":true,\"port\":\"RibenFell\",\"itemKey\":\"{chaosUrlKey}\",\"count\":1}},\"curio\":{{\"enabled\":true,\"mode\":\"minimum\",\"itemKey\":null,\"count\":4}}}}}}",
+                            System.Text.Encoding.UTF8, "application/json");
+                        using var respCommit = await http.SendAsync(reqCommit);
+                        var newRevs = srv.Revisions.ListSummaries().Where(r => !prevRevIds.Contains(r.Id)).ToList();
+                        Check((int)respCommit.StatusCode == 200
+                            && newRevs.Count == 1
+                            && newRevs[0].Section == "leagues"
+                            && newRevs[0].Reason == "v14_encounters",
+                            $"V14-18 final POST commits strictly 1 revision ({modeTag})");
+                    }
+
+                    // 409 stale version & 422 invalid R / range / unknown port
+                    using (var r409 = await http.PostAsync(adminBase + "/api/v14/encounters",
+                        new StringContent("""{"version":0,"config":{"enabled":true,"values":{"wave18_blight_tower_cost_live":90}}}""", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422R = await http.PostAsync(adminBase + "/api/v14/encounters",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{\"betrayal_rank_after_release\":100}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var r422Port = await http.PostAsync(adminBase + "/api/v14/encounters",
+                        new StringContent($"{{\"version\":{hState.Version},\"config\":{{\"enabled\":true,\"values\":{{}},\"quota\":{{\"enabled\":true,\"port\":\"FakePort\",\"itemKey\":\"{chaosUrlKey}\",\"count\":1}}}}}}", System.Text.Encoding.UTF8, "application/json")))
+                    {
+                        Check((int)r409.StatusCode == 409 && (int)r422R.StatusCode == 422 && (int)r422Port.StatusCode == 422,
+                            $"V14-18 HTTP returns exact 409 stale version and 422 R/port guards ({modeTag})");
+                    }
+
+                    // Guest :7076 -> public rules (0 Cyrillic EN, 0 raw IDs) and strict 403 on /api/v14/encounters* and /js/v14-encounters.js!
+                    using (var gRulesEn = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en"))
+                    using (var gRulesRu = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=ru"))
+                    using (var gGet = await http.GetAsync(guestBase + "/api/v14/encounters"))
+                    using (var gGetSub = await http.GetAsync(guestBase + "/api/v14/encounters/extra"))
+                    using (var gPost = await http.PostAsync(guestBase + "/api/v14/encounters",
+                        new StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
+                    using (var gJs = await http.GetAsync(guestBase + "/js/v14-encounters.js"))
+                    {
+                        var jEn = JsonSerializer.Deserialize<JsonElement>(await gRulesEn.Content.ReadAsStringAsync());
+                        var jRu = JsonSerializer.Deserialize<JsonElement>(await gRulesRu.Content.ReadAsStringAsync());
+                        var enRows = jEn.GetProperty("rows").EnumerateArray().ToList();
+                        var ruRows = jRu.GetProperty("rows").EnumerateArray().ToList();
+                        string enTxt = string.Join(" | ", enRows.Select(r => (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                        string ruTxt = string.Join(" | ", ruRows.Select(r => (r.GetProperty("title").GetString() ?? "") + " " + (r.GetProperty("value").GetString() ?? "")));
+                        Check((int)gRulesEn.StatusCode == 200 && (int)gRulesRu.StatusCode == 200
+                            && enRows.Count == 1 && ruRows.Count == 1
+                            && !HasCyrillic(enTxt)
+                            && ruTxt.Contains("Расчёты лиг", StringComparison.Ordinal)
+                            && !enTxt.Contains("wave18_blight_tower_cost_live", StringComparison.Ordinal)
+                            && !enTxt.Contains("CurrencyRerollRare", StringComparison.Ordinal)
+                            && (int)gGet.StatusCode == 403
+                            && (int)gGetSub.StatusCode == 403
+                            && (int)gPost.StatusCode == 403
+                            && (int)gJs.StatusCode == 403,
+                            $"V14-18 guest :7076 serves clean public rules (0 Cyrillic EN, 0 leaks) and strict 403 on /api/v14/encounters* & JS ({modeTag})");
+                    }
+
+                    // Reset neutral between HttpListener and TcpListener runs
+                    hV14.ApplySectionUpdate(hV14.Registry.Find("encounters")!, hState.Version, EncountersConfig.DefaultJsonElement);
+                }
+            }
+        }
+        finally
+        {
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
         }
     }
 

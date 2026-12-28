@@ -41,6 +41,35 @@ public static class RewardPolicy
         catch { return null; }
     }
 
+    public static ItemCatalog.BaseType? DefaultBaseLookupByHash(uint typeHash)
+    {
+        if (typeHash == 0) return null;
+        try { return Program.Items?.ByHash(typeHash); }
+        catch { return null; }
+    }
+
+    public static bool IsCompatibleAreaLevel(ItemCatalog.BaseType? baseType, int areaLevel) =>
+        baseType is { Supported: true }
+        && areaLevel is >= 1 and <= 100
+        && baseType.DropLevel <= areaLevel;
+
+    public static int MaxAllowedStack(
+        Func<string, ItemCatalog.BaseType?>? baseLookup = null,
+        Func<string, bool>? isRetired = null)
+    {
+        var lookup = baseLookup ?? DefaultBaseLookup;
+        var retiredCheck = isRetired ?? DefaultIsRetired;
+        int maxStack = 0;
+        foreach (var spec in AllowedCurrencies)
+        {
+            if (retiredCheck(spec.ItemKey)) continue;
+            var bt = lookup(spec.ItemKey);
+            if (bt is null || !bt.Supported) continue;
+            maxStack = Math.Max(maxStack, Math.Max(1, (int)bt.MaxStack));
+        }
+        return maxStack > 0 ? maxStack : 40;
+    }
+
     public static bool DefaultIsRetired(string itemKey)
     {
         if (string.IsNullOrEmpty(itemKey)) return true;

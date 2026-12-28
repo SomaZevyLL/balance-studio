@@ -55,7 +55,8 @@ public sealed record FormulaRowSpec(
     bool PreserveDecimal = false,
     int MinPositive = 1,
     bool PreserveNegativeSign = false,
-    int DefaultDepthStart = 100);
+    int DefaultDepthStart = 100,
+    string? RouteOverride = null);
 
 public sealed record FormulaPresetSpec(
     string Id,
@@ -699,7 +700,9 @@ public static class FormulaTemplateEngine
             FormulaMode.C90 => (spec.PreserveNegativeSign || string.Equals(spec.Id, "charge_physical_reduction_capped", StringComparison.Ordinal))
                 ? $"min(90, code * {ps} / 100)"
                 : $"clamp(code * {ps} / 100, 0, 90)",
-            FormulaMode.C100 => $"clamp(code * {ps} / 100, 0, 100)",
+            FormulaMode.C100 => spec.PreserveNegativeSign
+                ? $"clamp(code * {ps} / 100, -100, 100)"
+                : $"clamp(code * {ps} / 100, 0, 100)",
             FormulaMode.C255 => $"clamp(floor(code * {ps} / 100), 1, 255)",
             FormulaMode.C3600 => $"clamp(code * {ps} / 100, 1, 3600)",
             FormulaMode.C10000 => $"clamp(code * {ps} / 100, 0, 10000)",
@@ -718,7 +721,8 @@ public static class FormulaTemplateEngine
         IReadOnlyList<string> names,
         out Formula? decimalFormula,
         out Formula? doubleFormula,
-        out string? error)
+        out string? error,
+        bool preserveNegativeSign = false)
     {
         decimalFormula = null;
         doubleFormula = null;
@@ -754,7 +758,7 @@ public static class FormulaTemplateEngine
             return false;
         }
 
-        if (!VerifyCompiledFormula(mode, decimalFormula, doubleFormula, out error))
+        if (!VerifyCompiledFormula(mode, decimalFormula, doubleFormula, preserveNegativeSign, out error))
         {
             decimalFormula = null;
             doubleFormula = null;
@@ -764,10 +768,10 @@ public static class FormulaTemplateEngine
         return true;
     }
 
-    static bool VerifyCompiledFormula(FormulaMode mode, Formula decFormula, Formula dblFormula, out string? error)
+    static bool VerifyCompiledFormula(FormulaMode mode, Formula decFormula, Formula dblFormula, bool preserveNegativeSign, out string? error)
     {
         error = null;
-        var probes = BuildVerificationProbes(mode);
+        var probes = BuildVerificationProbes(mode, preserveNegativeSign);
         bool observedChange = false;
 
         foreach (double[] probe in probes)
@@ -799,7 +803,7 @@ public static class FormulaTemplateEngine
                 return false;
             }
 
-            if (!CheckModeResultBounds(mode, dblResult) || !CheckModeResultBounds(mode, (double)decResult))
+            if (!CheckModeResultBounds(mode, dblResult, preserveNegativeSign) || !CheckModeResultBounds(mode, (double)decResult, preserveNegativeSign))
             {
                 error = $"Formula result {dblResult} violated bounds for mode {mode}.";
                 return false;
@@ -818,7 +822,7 @@ public static class FormulaTemplateEngine
         return true;
     }
 
-    static bool CheckModeResultBounds(FormulaMode mode, double value) => mode switch
+    static bool CheckModeResultBounds(FormulaMode mode, double value, bool preserveNegativeSign) => mode switch
     {
         FormulaMode.Fort or FormulaMode.Alert or FormulaMode.C1 => value is >= 0d and <= 1d,
         FormulaMode.Tick => value is >= 0d and <= 60d,
@@ -827,7 +831,7 @@ public static class FormulaTemplateEngine
         FormulaMode.C40 => value is >= 0d and <= 40d,
         FormulaMode.C75 => value is >= 0d and <= 75d,
         FormulaMode.C90 => value <= 90d,
-        FormulaMode.C100 => value is >= 0d and <= 100d,
+        FormulaMode.C100 => preserveNegativeSign ? value is >= -100d and <= 100d : value is >= 0d and <= 100d,
         FormulaMode.C255 => value is >= 1d and <= 255d,
         FormulaMode.C3600 => value is >= 1d and <= 3600d,
         FormulaMode.C10000 => value is >= 0d and <= 10000d,
@@ -838,7 +842,7 @@ public static class FormulaTemplateEngine
         _ => double.IsFinite(value),
     };
 
-    static double[][] BuildVerificationProbes(FormulaMode mode) => mode switch
+    static double[][] BuildVerificationProbes(FormulaMode mode, bool preserveNegativeSign) => mode switch
     {
         FormulaMode.Cap =>
         [
@@ -896,6 +900,7 @@ public static class FormulaTemplateEngine
         FormulaMode.Plus => [[0d], [-1d], [1d], [4d]],
         FormulaMode.W => [[10d], [50d], [200d], [1000d]],
         FormulaMode.C90 => [[0d], [40d], [89d]],
+        FormulaMode.C100 when preserveNegativeSign => [[-90d], [0d], [10d], [40d], [100d], [1000d]],
         _ => [[0d], [10d], [40d], [100d], [1000d]],
     };
 
@@ -1329,7 +1334,7 @@ public sealed class FormulaLabEngine : IDisposable
                         _published.Count, Quantities.Version, CurrentConflictsUnlocked());
                 }
 
-                if (!FormulaTemplateEngine.ValidateAndCompile(id, rowSpec.Mode, expr, fixedNames, out _, out _, out string? compErr))
+                if (!FormulaTemplateEngine.ValidateAndCompile(id, rowSpec.Mode, expr, fixedNames, out _, out _, out string? compErr, rowSpec.PreserveNegativeSign))
                 {
                     return new(false, 422, "range",
                         compErr ?? $"Formula compilation failed for '{id}'.",
@@ -1751,7 +1756,7 @@ public sealed class FormulaLabEngine : IDisposable
                 sheetTitleEn = null;
                 return false;
             }
-            sheetRoute = sheet.Route;
+            sheetRoute = string.IsNullOrWhiteSpace(own.Row.RouteOverride) ? sheet.Route : own.Row.RouteOverride;
             sheetTitleRu = sheet.TitleRu;
             sheetTitleEn = sheet.TitleEn;
             return true;

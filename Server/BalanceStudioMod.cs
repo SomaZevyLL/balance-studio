@@ -52,6 +52,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     ScheduleEngine? _scheduleEngine;
     WavesEngine? _wavesEngine;
     SanctumEngine? _sanctumEngine;
+    EncountersEngine? _encountersEngine;
     TempestEngine? _tempestEngine;
 
     public void Load(IModContext mod)
@@ -191,6 +192,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _sanctumEngine = new SanctumEngine(_formulaLab, mod.Log);
         mod.Lifetime.Own(_sanctumEngine);
         _sanctumEngine.Register(_v14Engine);
+
+        _encountersEngine = new EncountersEngine(_formulaLab, mod.Log);
+        mod.Lifetime.Own(_encountersEngine);
+        _encountersEngine.Register(_v14Engine);
 
         _tempestEngine = new TempestEngine(state, mod.Log);
         mod.Lifetime.Own(_tempestEngine);
@@ -1140,6 +1145,14 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _backupEngine = null;
         _modulesEngine?.Dispose();
         _modulesEngine = null;
+        _tempestEngine?.Dispose();
+        _tempestEngine = null;
+        _encountersEngine?.Dispose();
+        _encountersEngine = null;
+        _sanctumEngine?.Dispose();
+        _sanctumEngine = null;
+        _wavesEngine?.Dispose();
+        _wavesEngine = null;
         _formulaLab?.Dispose();
         _formulaLab = null;
         _progressionEngine?.Dispose();

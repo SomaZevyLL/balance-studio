@@ -185,6 +185,7 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnLeagues", "[data-lg-group=ultimatum]", "Ultimatum", "Ultimatum", "Настроить параметры механики на картах", "Customize map encounter settings", "ультиматум мастер испытаний"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=harbinger]", "Harbinger", "Harbinger", "Настроить параметры механики на картах", "Customize map encounter settings", "предвестники харбингеры осколки"],
     ["leagues//lgSubBtnLeagues", "[data-lg-group=heist]", "Heist", "Heist", "Настроить параметры механики на картах", "Customize map encounter settings", "кража ограбление тайники контрабандиста"],
+    ["leagues//lgSubBtnLeagues", "#v1418Title", "Расчёты лиг", "League calculations", "Расчёты 15 лиг, квота портов Поселенцев и витрины Grand Heist", "Calculations for 15 leagues, Settlers port quota and Grand Heist curios", "кража ритуал экспедиция скверна жатва спуск бездна делирий ультиматум предательство потусторонние духи heist ritual expedition blight harvest delve abyss delirium ultimatum betrayal beyond torment квота пыль витрина легион вмешательство quota dust curio legion incursion settlers"],
     ["leagues//lgSubBtnEndgame", "[data-lg-group=delve]", "Delve (Niko)", "Delve (Niko)", "Настроить параметры механики на картах", "Customize map encounter settings", "спуск шахта нико сульфит азурит"],
     ["leagues//lgSubBtnEndgame", "[data-lg-group=settlers]", "Settlers (Kingsmarch)", "Settlers (Kingsmarch)", "Настроить параметры механики на картах", "Customize map encounter settings", "поселенцы калгуур руда кингсмарч"],
     ["leagues//lgSubBtnEndgame", "#v1413Title", "Кингсмарш, Дикий лес и эволюция", "Kingsmarch, Wildwood and evolution", "Настройки поселенцев Кингсмарша: руда, зарплаты, порт и карты", "Kingsmarch settlers native module: ore, wages, shipping and maps", "поселенцы руда поселение кингсмарш settlers ore kingsmarch town native"],
@@ -506,6 +507,27 @@ const quickSearch = (() => {
         handledLeagueCard = true;
       } else if (item.selector === '#v1417Title') {
         openLeagueCard('sanctum', 'formulas', '#v1417Title');
+        handledLeagueCard = true;
+      } else if (item.selector === '#v1418Title') {
+        const rawQ = normalize($('jumpQuery')?.value || '');
+        const lgMatch = [
+          ['settlers', ['квот', 'пыл', 'поселенц', 'settler', 'quota', 'dust']],
+          ['delve', ['спуск', 'delve', 'наклон']],
+          ['ritual', ['ритуал', 'ritual', 'дань', 'повтор', 'отсрочк']],
+          ['expedition', ['экспедиц', 'expedition', 'запал', 'взрыв']],
+          ['blight', ['скверн', 'blight', 'башн']],
+          ['harvest', ['жатв', 'harvest', 'цветен', 'семен']],
+          ['abyss', ['бездн', 'abyss', 'разлом']],
+          ['delirium', ['делир', 'delirium', 'осколк', 'туман']],
+          ['ultimatum', ['ультиматум', 'ultimatum', 'выживан']],
+          ['betrayal', ['предательств', 'betrayal', 'ранг']],
+          ['beyond', ['потусторон', 'beyond', 'слиян']],
+          ['torment', ['мучен', 'дух', 'torment', 'spirit']],
+          ['incursion', ['вмешательств', 'incursion']],
+          ['legion', ['легион', 'legion', 'домен']],
+          ['heist', ['краж', 'витрин', 'тревог', 'heist', 'curio']]
+        ].find(([, keys]) => keys.some(k => rawQ.includes(k)));
+        openLeagueCard(lgMatch ? lgMatch[0] : 'heist', 'calculations', '#v1418Title');
         handledLeagueCard = true;
       } else if (item.selector === '#v1419Title') {
         openLeagueCard('tempest', 'tempest', '#v1419Title');

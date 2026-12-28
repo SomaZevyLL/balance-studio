@@ -173,7 +173,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_TEMPEST_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -3702,6 +3702,221 @@ async function runV14FrameworkVmTests() {
       && viewReset3 === 0,
       'V14-15/17/19 RU->EN switch preserves unsaved drafts, emits 0 Cyrillic, and never calls bsView(..., true)');
   }
+
+  // 18) V14-18 (League Calculations & Rewards): 45 rows across 15 League Hub cards, unified bsSync domain v14.encounters,
+  //     pure DOM, 0 fetch/alert/confirm/bsView(..., true)/#hex/innerHTML, 0 guest portal exposure, Ctrl+K,
+  //     deep routes #leagues/<card>/calculations for all 15 cards, multi-card shared draft & RU/EN persistence.
+  {
+    const encJs = scripts.get('js/v14-encounters.js') || '';
+    const mirrorsJs = scripts.get('js/leagues-hub-mirrors.js') || '';
+    const tabLgJs = scripts.get('js/tab-leagues.js') || '';
+    const qsJs = scripts.get('js/quick-search.js') || '';
+    const portalHtml = read('portal.html');
+    const portalJs = read('js/portal.js');
+    const encLeagues = [
+      'heist', 'ritual', 'expedition', 'blight', 'harvest',
+      'delve', 'abyss', 'delirium', 'ultimatum', 'betrayal',
+      'beyond', 'torment', 'incursion', 'legion', 'settlers'
+    ];
+
+    check(encJs.length > 0 && !encJs.includes('innerHTML')
+      && !/\bfetch\s*\(/.test(encJs)
+      && !/\b(?:alert|confirm)\s*\(/.test(encJs)
+      && !/bsView\s*\([^)]*,\s*true\s*\)/.test(encJs)
+      && !/#[0-9a-fA-F]{3,8}\b/.test(encJs)
+      && !/client\.db|zero-alloc|fx_quantities|permyriad/i.test(encJs),
+      'V14-18 JS enforces pure DOM, 0 fetch/alert/confirm/bsView(..., true)/#hex/forbidden terms');
+    check(!portalHtml.includes('v14-encounters.js') && !portalJs.includes('v14-encounters'),
+      'V14-18 admin script is never referenced in guest portal.html or portal.js');
+    check(tabLgJs.includes("'v14.encounters'") && tabLgJs.includes("activeTab.kind === 'v14_encounters'"),
+      'V14-18 integrates unified domain v14.encounters into tab-leagues.js');
+
+    // Verify all 15 cards declare calculations innerTab while keeping 36 total cards (6 virtual) and all prior V14 tabs intact
+    const hubCtx18 = vm.createContext({ lang: 'ru', bsSync: { has: () => false, countActive: () => 0, isDirty: () => false, get: () => null }, leaguesData: null, window: {} });
+    vm.runInContext(mirrorsJs, hubCtx18, { filename: 'leagues-hub-mirrors.js' });
+    const reg18 = vm.runInContext('LEAGUE_HUB_REGISTRY', hubCtx18);
+    const mir18 = vm.runInContext('leaguesHubMirrors', hubCtx18);
+    const all15HaveCalc = encLeagues.every(id => {
+      const spec = mir18.getCardSpec(id);
+      const calcTab = spec.innerTabs.find(t => t.id === 'calculations');
+      return calcTab && calcTab.kind === 'v14_encounters' && calcTab.domain === 'v14.encounters' && calcTab.encounterLeague === id;
+    });
+    const priorTabsOk = mir18.getCardSpec('global_maps').innerTabs.some(t => t.id === 'modules')
+      && mir18.getCardSpec('settlers').innerTabs.some(t => t.id === 'native')
+      && mir18.getCardSpec('wildwood').innerTabs.some(t => t.id === 'native')
+      && mir18.getCardSpec('shrine').innerTabs.some(t => t.id === 'evolution')
+      && mir18.getCardSpec('delirium').innerTabs.some(t => t.id === 'simulacrum')
+      && mir18.getCardSpec('sanctum').innerTabs.some(t => t.id === 'formulas')
+      && mir18.getCardSpec('tempest').innerTabs.some(t => t.id === 'tempest')
+      && mir18.getCardSpec('breach').innerTabs.some(t => t.id === 'breach_tree');
+    check(Object.keys(reg18).length === 36 && mir18.getVirtualGroups().length === 6 && all15HaveCalc && priorTabsOk,
+      'LEAGUE_HUB_REGISTRY preserves 36 cards (6 virtual), adds calculations to all 15 cards, and keeps all prior V14/Breach tabs');
+
+    // Verify all 15 deep routes #leagues/<card>/calculations resolve cleanly
+    for (const lgId of encLeagues) {
+      const parsed = vm.runInContext(`(() => {
+        const spec = leaguesHubMirrors.getCardSpec('${lgId}');
+        return spec.innerTabs.some(t => t.id === 'calculations');
+      })()`, hubCtx18);
+      check(parsed === true, 'Route #leagues/' + lgId + '/calculations maps to valid innerTab');
+    }
+
+    // Verify Ctrl+K finds #v1418Title via RU/EN synonyms
+    for (const q of ['кража', 'квота', 'витрина', 'расчёты лиг', 'league calculations']) {
+      searchContext.lang = /[а-яё]/i.test(q) ? 'ru' : 'en';
+      const hits = jump.results(jump.build(), q);
+      check(hits.some(h => h.item.selector === '#v1418Title'), 'Ctrl+K search "' + q + '" reaches #v1418Title');
+    }
+    check(qsJs.includes("item.selector === '#v1418Title'") && qsJs.includes("openLeagueCard(lgMatch ? lgMatch[0] : 'heist', 'calculations', '#v1418Title')"),
+      'quick-search.js routes #v1418Title directly to openLeagueCard(<card>, "calculations", "#v1418Title")');
+
+    // Interactive VM test for V14-18 shared domain v14.encounters across multiple cards, preset, batch save, RU->EN
+    const dom18 = createMiniDom();
+    const host18 = dom18.document.createElement('div');
+    host18.id = 'hostV1418';
+    dom18.document.body.append(host18);
+    let viewReset18 = 0;
+    const posts18 = [];
+    let encVer = 30;
+    let encSrv = {
+      enabled: false,
+      values: {},
+      quota: { enabled: false, port: null, itemKey: null, count: 1 },
+      curio: { enabled: false, mode: 'minimum', itemKey: null, count: 1 },
+    };
+    const mockBonusItems = [
+      { itemKey: 'Metadata/Items/Currency/CurrencyRerollRare', name: 'Chaos Orb', nameRu: 'Сфера хаоса', nameEn: 'Chaos Orb', maxStack: 20 },
+      { itemKey: 'Metadata/Items/Currency/CurrencyModValues', name: 'Divine Orb', nameRu: 'Божественная сфера', nameEn: 'Divine Orb', maxStack: 10 },
+    ];
+    let jumpedCard = '';
+    const ctx18 = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone,
+      document: dom18.document,
+      lang: 'ru',
+      studioSignal: { aborted: false },
+      bsView: (_k, r) => { if (r) viewReset18++; return { aborted: false }; },
+      bsToast: () => {},
+      toast: () => {},
+      refreshLeagueHubBadges: () => {},
+      openLeagueCard: (c, t) => { jumpedCard = c + '/' + t; },
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      apiRequest: async (url, opts) => {
+        const m = (opts?.method || 'GET').toUpperCase();
+        if (url === '/api/v14/encounters' && m === 'GET') {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: encVer, config: encSrv,
+              meta: {
+                rows: [], presets: [],
+                ports: [{ id: 'RibenFell', nameRu: 'Рибен-Фелл', nameEn: 'Riben Fell', isKarui: false }],
+                bonusItems: mockBonusItems,
+                maxStack: { 'Metadata/Items/Currency/CurrencyRerollRare': 20, 'Metadata/Items/Currency/CurrencyModValues': 10 },
+                maxAllowedStack: 20,
+              }
+            }
+          };
+        }
+        if (url === '/api/v14/sanctum' && m === 'GET') {
+          return { ok: true, status: 200, data: { ok: true, version: 1, config: { enabled: false, values: {} }, meta: { rows: [], presets: [] } } };
+        }
+        if (m === 'POST') {
+          const body = JSON.parse(opts.body);
+          posts18.push({ url, headers: opts.headers || {}, body });
+          if (url === '/api/v14/encounters') { encVer++; encSrv = body.config; return { ok: true, status: 200, data: { ok: true, version: encVer, config: encSrv } }; }
+          if (url === '/api/v14/sanctum') { return { ok: true, status: 200, data: { ok: true, version: 2, config: body.config } }; }
+        }
+        return { ok: false, status: 404 };
+      },
+    });
+    ctx18.window = ctx18;
+    vm.runInContext(scripts.get('js/sync-bridge.js'), ctx18, { filename: 'sync-bridge.js' });
+    vm.runInContext(scripts.get('js/v14-sanctum.js'), ctx18, { filename: 'v14-sanctum.js' });
+    vm.runInContext(encJs, ctx18, { filename: 'v14-encounters.js' });
+
+    const sync18 = ctx18.bsSync;
+    check(sync18.has('v14.encounters') && ctx18.v14Encounters.ROWS.length === 45 && ctx18.v14Encounters.LEAGUES.length === 15,
+      'V14-18 registers unified domain v14.encounters in bsSync with 45 rows across 15 leagues');
+
+    // Render Heist card -> check exact RU labels, closed details, 0 duplicate IDs
+    ctx18.v14Encounters.renderTab(host18, 'heist', () => true);
+    await new Promise(r => setTimeout(r, 0));
+    check(dom18.document.getElementById('v1418Title')?.textContent === 'Расчёты лиг'
+      && dom18.document.getElementById('v1418Main')?.textContent === 'Лига'
+      && dom18.document.getElementById('v1418Second')?.textContent === 'Затраты'
+      && dom18.document.getElementById('v1418More')?.textContent === 'Награды'
+      && dom18.document.getElementById('v1418Quota')?.textContent === 'Бонус за квоту порта'
+      && dom18.document.getElementById('v1418Curio')?.textContent === 'Витрина · минимум / замена'
+      && dom18.document.getElementById('v1418CurioDetails')?.open === false
+      && dom18.document.getElementById('v1418QuotaDetails')?.open === false
+      && dom18.document.getElementById('v1418MoreDetails')?.open === false,
+      'V14-18 renders exact RU DOM labels and keeps secondary details closed');
+
+    // Preset "lower_costs" sets ONLY Blight tower cost = 90 & Ritual reroll cost = 90 without auto-enabling
+    ctx18.v14Encounters.applyPreset('lower_costs');
+    const afterLow = ctx18.v14Encounters.getState().draft;
+    check(afterLow.enabled === false
+      && afterLow.values.wave18_blight_tower_cost_live === 90
+      && afterLow.values.wave18_ritual_reroll_cost_live === 90
+      && Object.keys(afterLow.values).length === 2,
+      'V14-18 Lower costs preset sets blight tower & ritual reroll to 90 without enabling');
+
+    // Simultaneous edits across multiple cards (heist + delve + settlers) survive card switching, and per-card reset only resets that card!
+    ctx18.v14Encounters.setEnabled(true);
+    ctx18.v14Encounters.setDraftValue('wave18_heist_alert_clamp_live', '75');
+    ctx18.v14Encounters.renderTab(host18, 'delve', () => true);
+    ctx18.v14Encounters.setDraftValue('delve_reward_depth_quantity_pct', { start: 250, scale: 120 });
+    const roDelve = host18.querySelectorAll('[data-v1418-readonly]');
+    ctx18.v14Encounters.renderTab(host18, 'settlers', () => true);
+    ctx18.v14Encounters.setQuotaDraft({ enabled: true, port: 'RibenFell', itemKey: 'Metadata/Items/Currency/CurrencyRerollRare', count: 3 });
+    ctx18.v14Encounters.renderTab(host18, 'betrayal', () => true);
+    const roBetr = host18.querySelectorAll('[data-v1418-readonly]');
+
+    const stMulti = ctx18.v14Encounters.getState().draft;
+    check(roDelve.length === 1 && roBetr.length === 1
+      && stMulti.values.wave18_heist_alert_clamp_live === 75
+      && stMulti.values.delve_reward_depth_quantity_pct?.start === 250
+      && stMulti.values.delve_reward_depth_quantity_pct?.scale === 120
+      && stMulti.quota.enabled === true && stMulti.quota.port === 'RibenFell'
+      && ctx18.v14Encounters.isLeagueDirty('heist')
+      && ctx18.v14Encounters.isLeagueDirty('delve')
+      && ctx18.v14Encounters.isLeagueDirty('settlers'),
+      'V14-18 preserves simultaneous multi-card drafts across card switches and renders read-only R rows without inputs');
+
+    // Resetting only heist preserves delve & settlers drafts
+    ctx18.v14Encounters.resetLeagueDraftToDefault('heist');
+    const stAfterResetHeist = ctx18.v14Encounters.getState().draft;
+    check(stAfterResetHeist.values.wave18_heist_alert_clamp_live === undefined
+      && stAfterResetHeist.values.delve_reward_depth_quantity_pct?.scale === 120
+      && stAfterResetHeist.quota.enabled === true,
+      'V14-18 per-card reset clears only that league without losing sibling card drafts');
+
+    // Batch save via bsSync.saveMany sends X-BS-Skip-Revision: 1 on intermediate POST and clears dirty count
+    await ctx18.v14Sanctum.ensureLoaded(true);
+    ctx18.v14Sanctum.setEnabled(true);
+    ctx18.v14Sanctum.setDraftValue('wave18_sanctum_trap_loss', '85');
+    const batch18 = await sync18.saveMany(['v14.encounters', 'v14.sanctum'], { silentToast: true });
+    check(batch18.ok === true && posts18.length === 2
+      && posts18[0].headers['X-BS-Skip-Revision'] === '1'
+      && !posts18[1].headers['X-BS-Skip-Revision']
+      && sync18.dirtyCount(['v14.encounters', 'v14.sanctum']) === 0,
+      'V14-18 bsSync.saveMany batches with X-BS-Skip-Revision: 1 and clears dirty counts');
+
+    // Switch RU -> EN while editing -> preserves unsaved draft, 0 Cyrillic in EN, 0 bsView(..., true)
+    ctx18.v14Encounters.setDraftValue('wave18_heist_alert_clamp_live', '85');
+    ctx18.lang = 'en';
+    const walkText18 = n => (n.textContent || '') + ' ' + (n.children || []).map(walkText18).join(' ');
+    let enTextAll = '';
+    for (const lgCheck of ['heist', 'delve', 'settlers', 'betrayal', 'ritual']) {
+      ctx18.v14Encounters.renderTab(host18, lgCheck, () => true);
+      enTextAll += ' ' + walkText18(host18);
+    }
+    check(!/[а-яё]/i.test(enTextAll)
+      && ctx18.v14Encounters.getState().draft.values.wave18_heist_alert_clamp_live === 85
+      && dom18.document.getElementById('v1418Title')?.textContent === 'League calculations'
+      && viewReset18 === 0,
+      'V14-18 RU->EN switch preserves unsaved drafts, emits 0 Cyrillic across cards, and never calls bsView(..., true)');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
@@ -3710,7 +3925,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 12-domain VM suite, V14-01/02/03/04/05/12/13/15/17/19/26/27 VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 13-domain VM suite, V14-01/02/03/04/05/12/13/15/17/18/19/26/27 VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

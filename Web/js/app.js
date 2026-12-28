@@ -1454,6 +1454,10 @@ async function navigateToChange(item) {
       cardId = 'sanctum';
       innerTab = 'formulas';
       focusSel = '#v1417Title';
+    } else if (item.targetKey === 'v1418' || item.subtab === 'encounters') {
+      cardId = 'heist';
+      innerTab = 'calculations';
+      focusSel = '#v1418Title';
     } else if (item.targetKey === 'v1419' || item.subtab === 'tempest') {
       cardId = 'tempest';
       innerTab = 'tempest';
