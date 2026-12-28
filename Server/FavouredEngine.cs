@@ -36,7 +36,7 @@ public sealed class FavouredEngine : IDisposable
         Func<IReadOnlyList<FavouredAreaOption>>? catalogOverride = null)
     {
         _log = log;
-        _mapDeviceProvider = mapDeviceProvider ?? (static () => Game.MapDevices);
+        _mapDeviceProvider = mapDeviceProvider ?? (static () => Program.Skills is null ? null : Game.MapDevices);
         _catalogOverride = catalogOverride;
     }
 
@@ -103,6 +103,17 @@ public sealed class FavouredEngine : IDisposable
         return _catalogById.TryGetValue(areaId, out option!);
     }
 
+    MapDevice? ReadMapDevices()
+    {
+        // Game may already have failed static initialization before the skill tables loaded.
+        // Treat only that failure as unavailable. Empty catalogs are retried on the next read.
+        try { return _mapDeviceProvider(); }
+        catch (TypeInitializationException ex) when (ex.TypeName == typeof(Game).FullName)
+        {
+            return null;
+        }
+    }
+
     void EnsureCatalog()
     {
         int rev = GameData.Current.Revision;
@@ -113,7 +124,7 @@ public sealed class FavouredEngine : IDisposable
 
             var built = _catalogOverride is not null
                 ? BuildVerifiedCatalog(_catalogOverride())
-                : BuildCatalogFromClientTables(_mapDeviceProvider());
+                : BuildCatalogFromClientTables(ReadMapDevices());
 
             var byId = ImmutableDictionary.CreateBuilder<string, FavouredAreaOption>(StringComparer.Ordinal);
             foreach (var item in built)
@@ -152,10 +163,9 @@ public sealed class FavouredEngine : IDisposable
 
     static ImmutableArray<FavouredAreaOption> BuildCatalogFromClientTables(MapDevice? devices)
     {
-        if (devices is null || !ClientTables.Has("WorldAreas"))
+        if (devices is null || ClientTables.TableOrNull("WorldAreas") is not { } table)
             return ImmutableArray<FavouredAreaOption>.Empty;
 
-        var table = ClientTables.Table("WorldAreas");
         var byId = new Dictionary<string, (ushort Hash16, string Name, bool IsRegular)>(StringComparer.Ordinal);
         var ambiguous = new HashSet<string>(StringComparer.Ordinal);
 
@@ -272,7 +282,7 @@ public sealed class FavouredEngine : IDisposable
         var player = roll.Player;
         if (player is null || player.Closed) return;
 
-        var devices = _mapDeviceProvider();
+        var devices = ReadMapDevices();
         if (devices is null) return;
 
         string? playerLeague = Program.LeagueFor(player)?.Id ?? player.Character?.League;

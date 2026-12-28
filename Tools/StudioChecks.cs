@@ -74,12 +74,36 @@ internal static class StudioChecks
             File.ReadAllText(PlayerTelemetryService.TelemetryFilePath) == "{", "Preserve corrupt files");
     }
 
+    static System.Net.HttpListener StartStatsListener(out string url)
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            int port;
+            using (var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
+            }
+            url = $"http://localhost:{port}/";
+            var listener = new System.Net.HttpListener();
+            try
+            {
+                listener.Prefixes.Add(url);
+                listener.Start();
+                return listener;
+            }
+            catch (System.Net.HttpListenerException ex) when (ex.ErrorCode is 32 or 183 or 10048 && attempt < 7)
+            {
+                // Another listener may have acquired the port after the TCP probe was released.
+                listener.Close();
+            }
+            catch { listener.Close(); throw; }
+        }
+    }
+
     static async Task CheckStatsHttp(PlayerTelemetryService service)
     {
-        using var listener = new System.Net.HttpListener();
-        string url = $"http://localhost:{Random.Shared.Next(30000, 48000)}/";
-        listener.Prefixes.Add(url);
-        listener.Start();
+        using var listener = StartStatsListener(out string url);
         using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
             { Timeout = TimeSpan.FromSeconds(5) };
         var request = http.GetStringAsync(url + "api/character-stats?name=Hero&account=two");
@@ -2183,6 +2207,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 V14Wave3Batch2ForestChecks(args[0]);
                 Console.WriteLine($"[OK] {_count - beforeWave} V14-39/41/42 Wave 3 Batch 3-2 forest checks passed.");
+                beforeWave = _count;
+                V14PrivateForestChecks().GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} V14-43/44/45/48 Wave 3 Batch 3-3 forest checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -2255,6 +2282,7 @@ internal static class StudioChecks
             V14Wave2Batch1Checks(args[0]).GetAwaiter().GetResult();
             V14Wave2Batch2Checks(args[0]).GetAwaiter().GetResult();
             V14Wave3Batch1Checks(args[0]).GetAwaiter().GetResult();
+            V14PrivateChecks();
             V14Wave3Batch2Checks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
@@ -11189,6 +11217,69 @@ internal static class StudioChecks
         Check(Valid("all", new() { Difficulty = new(), FastCampaign = new(), SkipCampaign = new() }), "League profile import");
     }
 
+    static async Task Wave3QolHttp(HttpClient http, string admin, string guest, V14Engine v14,
+        EconomyEngine flows, MapDevice devices)
+    {
+        // A failed Game initializer and a missing device both leave GET usable. Do not cache the empty result.
+        bool failed = true;
+        MapDevice? ready = null;
+        using (var cold = new FavouredEngine(_ => { }, () => failed
+            ? throw new TypeInitializationException(typeof(Game).FullName, new NullReferenceException())
+            : ready))
+        {
+            Check(cold.GetCatalog().IsEmpty, "V14-37 failed Game initialization returns an empty catalog");
+            failed = false;
+            Check(cold.GetCatalog().IsEmpty, "V14-37 map device not ready");
+            ready = devices;
+            Check(!cold.GetCatalog().IsEmpty, "V14-37 retries catalog within the same revision");
+        }
+
+        // The QoL host already opened a private saves DB under TEMP. Exercise real session-bound reads.
+        const string account = "QolWaveThree";
+        Saves.PutStash(AccountStash.Key(account, "Standard"), new([new("QoL", 0, 0, 0, 0, [])]));
+        ushort node = Enumerable.Range(1, ushort.MaxValue).Select(id => Program.Passives.Find((ushort)id))
+            .First(n => n is not null && !n.IsJewelSocket && !n.IsAscendancy && !n.IsMastery &&
+                !n.IsProxy && !n.IsExpansion && !n.IsStart && !n.IsKeystone && n.Stats.Count > 0)!.GraphId;
+
+        async Task<JsonElement> Get(string prefix, string path, string lang, string extra = "", int expected = 200)
+        {
+            using var response = await http.GetAsync($"{prefix}/{path}?lang={lang}{extra}");
+            Check((int)response.StatusCode == expected,
+                $"QoL GET {path} ({lang}) expected {expected}, got {(int)response.StatusCode}");
+            var result = JsonSerializer.Deserialize<JsonElement>(await response.Content.ReadAsStringAsync());
+            Check(result.GetProperty("ok").GetBoolean() == (expected == 200), $"QoL GET {path} ({lang}) ok flag");
+            return result;
+        }
+
+        string[] languages = ["ru", "en"];
+        foreach (string lang in languages)
+        {
+            var favoured = await Get(admin, "favoured", lang);
+            int count = favoured.GetProperty("meta").GetProperty("areas").GetArrayLength();
+            Check(count > 0, $"QoL favoured {lang} must list verified areas");
+            foreach (string path in new[] { "kirac", "shrines", "mercenaries", "flows", "cards", "cards/catalog", "rates" })
+                await Get(admin, path, lang);
+            var targets = await Get(admin, "inspect/targets", lang, "&q=" + account);
+            string token = targets.GetProperty("rows").EnumerateArray().Single().GetProperty("token").GetString()!;
+            string query = "&token=" + Uri.EscapeDataString(token);
+            await Get(admin, "inspect", lang, query + "&tab=0");
+            await Get(admin, "trade", lang, query);
+            await Get(admin, "deposit", lang, expected: 403); // No in-game owner confirmation.
+            await Get(guest, "rules", lang);
+            await Get(guest, "variants", lang);
+            await Get(guest, "seeds", lang, $"&v=11&seed=2500&node={node}");
+            await Get(guest, "economy", lang, expected: 404);
+            Console.WriteLine($"[OK] QoL Wave 3 HTTP {lang}: favoured {count} areas, admin + portal, deposit 403, unpublished economy 404.");
+        }
+
+        // Scope publication to this fixture. Dispose the runtime activation before Chrome starts.
+        using var published = flows.CreateDescriptor().CommitActivation!(
+            EconomyConfig.Default with { Enabled = true, Publish = true }, v14.OwnerId);
+        foreach (string lang in languages)
+            await Get(guest, "economy", lang);
+        Console.WriteLine("[OK] QoL Wave 3 HTTP published economy ru/en 200.");
+    }
+
     static async Task QolChecks(string root, UniqueCatalogBridge unique)
     {
         string mod = Path.Combine(root, "Mods/Binaries/balance-studio");
@@ -11557,6 +11648,32 @@ internal static class StudioChecks
         qolRecipes.Register(qolV14);
         using var qolRecombinator = new RecombinatorPreview(unique.Formatter, Console.WriteLine);
         qolRecombinator.Register(qolV14);
+        // The QoL host loads world data without booting Game. Use the real map catalog from that data.
+        var qolDevices = MapDevice.Load("data", row => Program.Items.Row(row)?.Hash, Program.Items);
+        using var qolFavoured = new FavouredEngine(Console.WriteLine, () => qolDevices);
+        qolFavoured.Register(qolV14);
+        using var qolKirac = new KiracEngine(Console.WriteLine, () => qolDevices);
+        qolKirac.Register(qolV14);
+        using var qolShrine = new ShrineMixEngine(qolState, Console.WriteLine);
+        qolShrine.Register(qolV14, qolLeagues);
+        using var qolMerc = new MercenaryEngine(qolFormulas, Console.WriteLine);
+        qolMerc.Register(qolV14);
+        using var qolFlows = new EconomyEngine(Console.WriteLine, isAccountPubliclyVisible: _ => false);
+        qolFlows.Register(qolV14);
+        using var qolCards = new CardsEngine(Console.WriteLine, mapDeviceProvider: () => qolDevices);
+        qolCards.Register(qolV14);
+        qolRecipes.ExternalEdgesProvider = () => qolCards.GetActiveRecipeEdges();
+        qolCards.ExternalRecipeEdgesProvider = () => qolRecipes.GetActiveDirectedEdges();
+        using var qolInspect = new InspectEngine();
+        qolV14.Inspect = qolInspect;
+        using var qolTrade = new TradeEngine();
+        qolV14.Trade = qolTrade;
+        using var qolRates = new RatesEngine("data/qol-rates.json", "data/qol-rate-history", () => false,
+            json => File.WriteAllText("data/qol-rates.json",json), () => new() {
+                [GameServer.Core.Trade.ExchangeRates.Chaos]="Chaos Orb", [GameServer.Core.Trade.ExchangeRates.Divine]="Divine Orb" });
+        qolV14.Rates = qolRates;
+        using var qolDeposit = new DepositEngine("studio-check-qol-v14");
+        qolV14.Deposit = qolDeposit;
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
         {
             "port" => qPort,
@@ -11693,7 +11810,7 @@ internal static class StudioChecks
                 string summaryJson = """
                 {
                   "portal": { "title": "LocalExile QoL", "welcome": "" },
-                  "counts": { "ladderEnabled": true, "gems": 1, "uniques": 1 },
+                  "counts": { "ladderEnabled": true, "economyFlowsEnabled": true, "gems": 1, "uniques": 1 },
                   "gems": [ { "name": "Vaal Cleave", "override": { "damagePct": 25, "speedPct": 10, "bonusLevel": 1 } } ],
                   "uniques": [ { "name": "The Whispering Ice", "requiredLevel": 28, "implicits": [], "explicits": [ { "kind": "modified", "before": "a", "after": "b" } ] } ],
                   "awakened": { "enabled": true, "sources": [], "gems": [] },
@@ -12879,6 +12996,10 @@ internal static class StudioChecks
             // The general change-navigator scenario below expects its own clean, access-only baseline.
             qolState.SetUniqueOverride(expectedManualKey, null);
             qolUniqueHooks.SyncOne(expectedManualKey);
+
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1" || Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1")
+                await Wave3QolHttp(http, $"http://127.0.0.2:{qPort}/api/v14", guestUrl + "/api/portal/v14",
+                    qolV14, qolFlows, qolDevices);
 
             // 7. Chrome headless CDP verification when BS_TOOLS_BROWSER=1
             if (Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1")
@@ -28830,6 +28951,290 @@ internal static class StudioChecks
             $"V14-40 --forest ShrineCatalog.Standard contains only non-lesser non-PvP shrines ({std.Count})");
     }
 
+    static async Task V14PrivateForestChecks()
+    {
+        var previous = File.Exists(ExchangeRateStore.File) ? File.ReadAllBytes(ExchangeRateStore.File) : null;
+        try
+        {
+            var currency = Program.Items.Find(GameServer.Core.Trade.ExchangeRates.Chaos)!;
+            Check(currency != null && !ItemDrops.IsRetired(currency.Id), "V14-44 real Chaos base");
+            var price = new GameServer.Core.Trade.ExchangePrice(1, 2, [[0,1]]);
+            var doc = new GameServer.Core.Trade.ExchangeRates(0,"Standard",new() { ["Standard"]=new() { [currency!.Id]=price } });
+            string json = JsonSerializer.Serialize(doc,new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            ExchangeRateStore.Publish(json);
+            Check(RatesEngine.Parse(File.ReadAllText(ExchangeRateStore.File)).Prices(true)![currency.Id].History![0][1]==1,
+                "V14-44 real ExchangeRateStore.Publish and history in sandbox");
+            var player = new Player(new AreaLayout(1,"1_1_1",50,50,1,1,(_,_)=>true,[]),2,2) { Instance = new(), StashOpen = true };
+            player.LeagueModule = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard","Standard",false,false),
+                new HashSet<string> { "studio-forest-deposit","studio-neighbor" });
+            player.Character.Name="TestOwner";
+            player.Character.Account="PrivateForest";
+            player.Character.League="Standard";
+            var target = new InspectEngine.Target("PrivateForest","Standard","PrivateForest");
+            var stash = Game.PersonalStashOf(player);
+            stash.SetAffinities(0, [(3,true)]);
+            stash.SetAffinities(1, [(3,true)]);
+            var item = ItemCatalog.Create(currency);
+            Check(Program.Items.Stash.AffinitiesOf(item.TypeHash).Contains(3), "V14-48 real currency affinity");
+            var initial = JsonSerializer.Serialize(Saves.LoadStash(target.Key));
+            Check(initial != "null", "V14-45 saved personal stash present");
+            _ = InspectEngine.Read(target,0,1,"",true);
+            Check(initial == JsonSerializer.Serialize(Saves.LoadStash(target.Key)), "V14-45 snapshot read preserves save");
+            using var trade = new TradeEngine();
+            var key = "trade:"+target.Key;
+            Check(Saves.LoadStash(key)==null,"V14-43 empty storefront before read");
+            _ = trade.Read(target,1,"",true);
+            Check(Saves.LoadStash(key)==null,"V14-43 empty storefront not created");
+            var placed = new CharacterSaves.SavedPlacement(1,0,0,new CharacterSaves.SavedItem(currency.Hash) { Note="~b/o 2 div" });
+            Saves.PutStash(key,new([new("~price 4 gold",StashRules.Trade,0,0,0,[])],
+                ModuleData:new() { ["stash.public-tabs.v1"]="[0]", ["stash.item-notes.v1"]="""{"1":"~b/o 2 div"}""" }));
+            Saves.PutStashTab(key,0,[placed]);
+            string listings = JsonSerializer.Serialize(trade.Read(target,1,"",true));
+            Check(listings.Contains("\"Amount\":2") && !listings.Contains("~") && !listings.Contains(target.Account),
+                "V14-43 real currency codes and redaction " + listings);
+
+            bool valid = true;
+            string code="";
+            var session = new InspectEngine.Session("s1",()=>valid);
+            var other = new InspectEngine.Session("s2",()=>true);
+            using var dep = new DepositEngine("studio-forest-deposit", _ => player, (_,c) => { code=c; return Task.CompletedTask; });
+            await dep.Request(session,target);
+            static bool Denied(Action act,int status)
+            {
+                try { act(); return false; }
+                catch (StudioOperationError e) { return e.Status==status; }
+            }
+            Check(Denied(()=>dep.Confirm(other,code),403),"V14-48 wrong session cannot confirm");
+            var binding = JsonSerializer.SerializeToElement(dep.Confirm(session,code),new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            Check(Denied(()=>dep.Confirm(session,code),403) && Denied(()=>dep.ReadOrSet(other),403),"V14-48 consumed code, separate sessions");
+            string[] ids = binding.GetProperty("eligible").EnumerateArray().Select(x=>x.GetProperty("id").GetString()!).Take(2).ToArray();
+            string version = binding.GetProperty("version").GetString()!;
+            Check(ids.Length==2 && Denied(()=>dep.ReadOrSet(session,"stale",true,[new(3,ids)]),409),"V14-48 real snapshot and stale version");
+            _ = dep.ReadOrSet(session,version,true,[new(3,ids.Reverse().ToArray())]);
+            using var neighbor = GameEvents.StashDepositTabs.Add("studio-neighbor",(_,_,_)=>[(2,(byte)3)]);
+            var first = dep.ChooseTabs(player,stash,item);
+            Check(first is {Count:2} && first[0].Tab==1 && first[1].Tab==0, "V14-48 first choice and full-tab fallback candidates");
+            foreach (var stack in new[] {item,item with {StackSize=2}})
+                Check(GameEvents.DepositTabsFor(player,stash,stack).Select(p=>p.Tab).SequenceEqual([1,0,2]) &&
+                    dep.ChooseTabs(player,stash,stack)?.Count == 2, "V14-48 repeated stack recommendations and neighboring subscriber");
+            player.TradeStashOpen=true;
+            Check(dep.ChooseTabs(player,stash,item)==null,"V14-48 trade refused");
+            player.TradeStashOpen=false;
+            player.GuildStashOpen=true;
+            Check(dep.ChooseTabs(player,stash,item)==null,"V14-48 guild refused");
+            player.GuildStashOpen=false;
+            player.Character.Account="Other";
+            Check(dep.ChooseTabs(player,stash,item)==null,"V14-48 changed account refused");
+            player.Character.Account=target.Account;
+            player.Character.League="Hardcore";
+            Check(dep.ChooseTabs(player,stash,item)==null,"V14-48 changed league refused");
+            player.Character.League=target.League;
+            player.StashOpen=false;
+            dep.ReadOrSet(session,"stale",false,[]);
+            Check(dep.ChooseTabs(player,stash,item)==null && GameEventOwners.Count("studio-forest-deposit")==0 &&
+                initial==JsonSerializer.Serialize(Saves.LoadStash(target.Key)), "V14-48 off while closed without any transfer");
+            valid=false;
+            Check(Denied(()=>dep.ReadOrSet(session),403), "V14-48 expired owner session");
+            dep.Dispose(); dep.Dispose();
+        }
+        finally
+        {
+            if (previous != null) File.WriteAllBytes(ExchangeRateStore.File,previous);
+            else if (File.Exists(ExchangeRateStore.File)) File.Delete(ExchangeRateStore.File);
+        }
+    }
+
+    static void V14PrivateChecks()
+    {
+        static bool Reject(int status, Action test)
+        {
+            try { test(); return false; }
+            catch (StudioOperationError e) { return e.Status == status; }
+        }
+        var now = DateTimeOffset.UtcNow;
+        var a = new InspectEngine.Target("Alice", "Standard", "Alice");
+        var b = new InspectEngine.Target("Bob", "Standard", "Bob");
+        using var inspect = new InspectEngine(() => now, () => [a,b]);
+        var s = inspect.Local("ip", null, () => true, out var cookie);
+        var second = inspect.Local("other", cookie, () => true, out _);
+        var ids = inspect.List(s, "");
+        Check(ids.Length == 2 && ids[0].Token != ids[1].Token && ids[0].Token.Length >= 32 &&
+            inspect.Resolve(s, ids[1].Token) == b && Reject(404, () => inspect.Resolve(second,ids[0].Token)),
+            "V14-45 tokens bind to session, account and IP");
+        now = now.AddMinutes(6);
+        Check(!s.Valid() && Reject(404, () => inspect.Resolve(s, ids[0].Token)), "V14-45 expires");
+        var item = new CharacterSaves.SavedItem(1, StackSize: 2) { Note = "never visible" };
+        var tab = new AccountStash.SavedTab("Same", 0, 1,2,3, [new(1,3,4,item),new(2,1,1,item)]);
+        var saved = new AccountStash.Save([tab with { Hidden = true, Name = "Private", Type = StashRules.Folder },tab], LastTab:1);
+        string view = JsonSerializer.Serialize(InspectEngine.Project(saved,null,1,"",_ => null,p => new(p.X,p.Y,2,3,"Test",2),"unknown"));
+        Check(view.Contains("\"W\":2,\"H\":3") && view.IndexOf("\"X\":1", StringComparison.Ordinal) < view.IndexOf("\"X\":3", StringComparison.Ordinal) &&
+            !view.Contains("Private") && !view.Contains("never visible") && !view.Contains("ModuleData") && saved.LastTab == 1 &&
+            Reject(404, () => InspectEngine.Project(saved,0,1,"",_ => null,_ => throw new Exception(),"unknown")),
+            "V14-45 hidden folder, 2x3 placement, row order, no saved notes or LastTab mutation");
+        foreach (bool allowed in new[] { true, false })
+            Check(InspectEngine.Permission(true,false,true,() => "secret",() => allowed) == (allowed ? "allowed":"denied"), "V14-45 real guild permissions");
+        foreach (var flags in new[] { (false,false,true), (true,true,true), (true,false,false), (true,false,true) })
+            Check(InspectEngine.Permission(flags.Item1,flags.Item2,flags.Item3,() => null,() => throw new Exception()) == "unknown",
+                "V14-45 offline, SSF, missing handler or guild never defaults to allowed");
+        inspect.Dispose(); inspect.Dispose();
+
+        using var trade = new TradeEngine();
+        static string? Currency(string name) => TradeEngine.Alias(name) is "divine" or "gold" ? TradeEngine.Alias(name) : null;
+        Check(TradeEngine.Price("~b/o 2 div","",Currency) == (2u,"divine","item","priced") &&
+              TradeEngine.Price("~exact 10 gold","",Currency).Amount == 10 &&
+              TradeEngine.Price("~b/o 3 div\n~skip","~price 1 div",Currency).Status == "skipped" &&
+              TradeEngine.Price("~price 0 div","",Currency).Status == "invalid" &&
+              TradeEngine.Price("~price 4294967296 div","~price 1 div",Currency).Origin == "tab" &&
+              !TradeEngine.Allowed(true,false) && !TradeEngine.Allowed(false,true) && !TradeEngine.Allowed(null,false) &&
+              !TradeEngine.Visible(tab) && TradeEngine.Visible(tab with { Public=true, Type=StashRules.Trade }),
+              "V14-43 aliases, skip, uint overflow, fallback, private tabs and SSF");
+        trade.Dispose(); trade.Dispose();
+
+        using var dep = new DepositEngine("studio-check-48");
+        var proof = new DepositEngine.Challenge(a, null!, "123456",now.AddMinutes(2));
+        Check(!proof.Accept("bad",now) && !proof.Accept("bad",now) && !proof.Accept("bad",now) &&
+            !proof.Accept("123456",now) && !new DepositEngine.Challenge(a,null!,"123456",now).Accept("123456",now),
+            "V14-48 bounded attempts and expired code");
+        Check(!DepositEngine.Personal(true,true,false) && !DepositEngine.Personal(true,false,true) && !DepositEngine.Personal(false,false,false)
+            && !DepositEngine.Eligible(1,false,false,0) && !DepositEngine.Eligible(1,true,true,0)
+            && !DepositEngine.Eligible(1,true,false,StashRules.Trade) && !DepositEngine.Eligible(1,true,false,StashRules.Folder)
+            && !DepositEngine.Eligible(1,true,false,null) && !DepositEngine.Eligible(65535,true,false,0)
+            && !DepositEngine.Has(uint.MaxValue,0) && !DepositEngine.Has(uint.MaxValue,32) && !DepositEngine.Has(uint.MaxValue,22),
+            "V14-48 closed, trade, guild, public, hidden, deleted, folder and locker excluded");
+        DepositEngine.Option[] options = [new("one",new(1,"Same",0,8)),new("two",new(2,"Same",0,8))];
+        var order = DepositEngine.Compile(options,[new(3,["two","one"])]);
+        Check(order.Length == 2 && order[0].Tab == 2 && order[1].Tab == 1 &&
+            Reject(422, () => DepositEngine.Compile(options,[new(3,["one","one"])])) &&
+            Reject(422, () => DepositEngine.Compile(options,[new(3,["other"])])) &&
+            Reject(422, () => DepositEngine.Compile(options,[new(4,["one"])])) &&
+            Reject(422, () => DepositEngine.Compile(options,[new(3,["one"]),new(3,["two"])])) &&
+            Reject(403, () => dep.ReadOrSet(second)), "V14-48 snapshot order, duplicates, foreign session and affinity");
+        for (int i=0;i<1000;i++) dep.ChooseTabs(null!,null!,null!);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        for (int i=0;i<10000;i++) dep.ChooseTabs(null!,null!,null!);
+        Check(GC.GetAllocatedBytesForCurrentThread() == before && GameEventOwners.Count("studio-check-48")==0,
+            "V14-48 off 10000 calls allocate 0 bytes and no hooks");
+        dep.Dispose(); dep.Dispose();
+        foreach (var slug in new[] {"trade","rates","inspect","deposit"})
+            Check(!WebEditorServer.TryResolveV14MutationMeta("/api/v14/"+slug,out _) && V14Registry.Shared.Find(slug) == null,
+                "V14 private operation outside presets/rules/revisions: "+slug);
+    }
+
+    static async Task V14PrivateHttpChecks(HttpClient http, string admin, string guest, string mode, WebEditorServer srv,
+        V14Engine v14, BalanceStudioState state)
+    {
+        int revisions = srv.Revisions.ListSummaries().Count;
+        long version = state.Version;
+        var root = Path.Combine(Path.GetDirectoryName(BalanceStudioState.V14FilePath)!, "test-rates-"+Guid.NewGuid().ToString("N"));
+        var history = Path.Combine(root,"history");
+        string file = Path.Combine(root,"rates.json");
+        const string chaos = GameServer.Core.Trade.ExchangeRates.Chaos, divine = GameServer.Core.Trade.ExchangeRates.Divine;
+        bool busy = false, fail = false;
+        using var rates = new RatesEngine(file,history,() => busy, json => {
+            if (fail) throw new IOException();
+            File.WriteAllText(file,json);
+        }, () => new() { [chaos]="Chaos", [divine]="Divine" });
+        using var inspect = new InspectEngine(source: () => [new("PrivateOwner","Standard","PrivateOwner")]);
+        using var deposit = new DepositEngine("studio-private-http");
+        using var trade = new TradeEngine();
+        v14.Rates = rates; v14.Inspect = inspect; v14.Deposit = deposit; v14.Trade = trade;
+        async Task<JsonElement> Call(string path, int status, object? body=null)
+        {
+            using var req = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post,admin+"/api/v14/"+path);
+            if (body != null)
+            {
+                req.Content = new StringContent(body is string raw ? raw : JsonSerializer.Serialize(body), System.Text.Encoding.UTF8,"application/json");
+                req.Headers.Add("X-BS-Skip-Revision","1");
+            }
+            using var response = await http.SendAsync(req);
+            string json = await response.Content.ReadAsStringAsync();
+            Check((int)response.StatusCode == status && response.Headers.CacheControl?.NoStore == true,
+                $"V14 private {mode} {path.Split('?')[0]} expected {status}, got {(int)response.StatusCode}");
+            return JsonSerializer.Deserialize<JsonElement>(json);
+        }
+        try
+        {
+            Directory.CreateDirectory(root);
+            foreach (string path in new[] { "trade","inspect","inspect/targets","rates","rates/preview","rates/publish","deposit","deposit/request","deposit/confirm" })
+            {
+                using var get = await http.GetAsync(guest+"/api/v14/"+path);
+                using var post = await http.PostAsync(guest+"/api/v14/"+path,new StringContent("{}"));
+                Check((int)get.StatusCode==403 && (int)post.StatusCode==403, $"V14 private GET/POST 403 {mode} {path}");
+            }
+            foreach (string slug in new[] {"inspect","trade","rates","deposit"})
+            {
+                using var denied = await http.GetAsync(guest+"/js/v14-"+slug+".js");
+                Check((int)denied.StatusCode==403, $"V14 private JS denied {mode} {slug}");
+            }
+            var targets = await Call("inspect/targets",200);
+            string secret = targets.GetProperty("rows")[0].GetProperty("token").GetString()!;
+            using var stranger = new HttpClient(new HttpClientHandler { UseProxy=false });
+            foreach (string path in new[]{"trade","inspect"})
+            {
+                using var res = await stranger.GetAsync(admin+"/api/v14/"+path+"?token="+secret);
+                Check((int)res.StatusCode==404,"V14-43/45 foreign target token rejected");
+                await Call(path,405,new {});
+            }
+            await Call("inspect?token=invalid",404);
+            await Call("deposit",403);
+            await Call("deposit/confirm",403,new {code="123456"});
+            await Call("deposit/request",404,new {token="wrong"});
+            await Call("rates/preview",405);
+            await Call("rates/preview",400,"{\"stamp\":1,\"stamp\":2}");
+            await Call("rates/preview",400,"{\"chaos\":NaN}");
+            await Call("rates/preview",413,new {extra=new string('x',65536)});
+            var initial = await Call("rates",200);
+            string stamp = initial.GetProperty("stamp").GetString()!;
+            object Edit(string id, double value) => new {stamp,league="Standard",edits=new[]{new {baseId=id,chaos=value,volume=3}}};
+            await Call("rates/preview",422,new {stamp,league="Standard",edits=Array.Empty<object>()});
+            await Call("rates/preview",422,Edit(chaos,2));
+            await Call("rates/preview",422,Edit(divine,0));
+            await Call("rates/preview",409,new {stamp="wrong",league="Standard",edits=Array.Empty<object>()});
+            var first = await Call("rates/preview",200,Edit(divine,100));
+            var token = first.GetProperty("token").GetString();
+            Check(!File.Exists(file),"V14-44 preview never creates a file");
+            await Call("rates/publish",200,new {stamp,token});
+            await Call("rates/publish",409,new {stamp,token});
+            string old = File.ReadAllText(file);
+            var parsed = RatesEngine.Parse(old);
+            Check(parsed.Prices(true)![divine].Chaos == 100 && parsed.Prices(true)![chaos].Chaos == 1, "V14-44 exchange parser round-trip");
+            stamp = (await Call("rates",200)).GetProperty("stamp").GetString()!;
+            var next = await Call("rates/preview",200,Edit(divine,150));
+            File.WriteAllText(file+".new","foreign");
+            await Call("rates/publish",409,new {stamp,token=next.GetProperty("token")});
+            Check(File.ReadAllText(file+".new")=="foreign","V14-44 foreign .new unchanged");
+            File.Delete(file+".new");
+            busy=true;
+            await Call("rates/preview",409,Edit(divine,150));
+            busy=false;
+            next=await Call("rates/preview",200,Edit(divine,150));
+            fail=true;
+            await Call("rates/publish",500,new {stamp,token=next.GetProperty("token")});
+            fail=false;
+            Check(File.ReadAllText(file)==old,"V14-44 failed publication preserves file");
+            next=await Call("rates/preview",200,Edit(divine,150));
+            await Call("rates/publish",200,new {stamp,token=next.GetProperty("token")});
+            var latest = await Call("rates",200);
+            stamp=latest.GetProperty("stamp").GetString()!;
+            await Call("rates/preview",404,new {stamp,restoreId="../foreign"});
+            var foreign = Guid.NewGuid().ToString("N");
+            File.WriteAllText(Path.Combine(history,foreign+".json"), old);
+            await Call("rates/preview",404,new {stamp,restoreId=foreign});
+            var restore = await Call("rates/preview",200,new {stamp,restoreId=latest.GetProperty("restoreIds")[0]});
+            await Call("rates/publish",200,new {stamp,token=restore.GetProperty("token")});
+            Check(File.ReadAllText(file)==old && revisions==srv.Revisions.ListSummaries().Count && state.Version==version,
+                "V14-44 restore via preview preserves hour, no balance history");
+            string rules=await http.GetStringAsync(guest+"/api/portal/v14/rules?lang=en");
+            Check(!rules.Contains(secret) && !rules.Contains("PrivateOwner") && !V14JsonStrict.HasCyrillic(rules), "V14 private data absent from public rules");
+        }
+        finally
+        {
+            rates.Dispose(); rates.Dispose();
+            v14.Rates=null; v14.Trade=null; v14.Inspect=null; v14.Deposit=null;
+            if (Directory.Exists(root)) Directory.Delete(root,true);
+        }
+    }
+
     static async Task V14Wave3Batch2Checks(string root)
     {
         static JsonElement ParseEl(string json)
@@ -29213,6 +29618,7 @@ internal static class StudioChecks
                     string adminBase = $"http://127.0.0.1:{adminPort}";
                     string guestBase = $"http://127.0.0.1:{guestPort}";
 
+                    await V14PrivateHttpChecks(http, adminBase, guestBase, modeTag, srv, v14, st);
                     using var gMerc = await http.GetAsync(adminBase + "/api/v14/mercenaries?lang=en");
                     using var gFlow = await http.GetAsync(adminBase + "/api/v14/flows?lang=en");
                     using var gCard = await http.GetAsync(adminBase + "/api/v14/cards?lang=en");

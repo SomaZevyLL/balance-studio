@@ -110,6 +110,10 @@ public sealed class V14Engine : IDisposable
     public MercenaryEngine? Mercenary => Volatile.Read(ref _mercenary);
     public EconomyEngine? Economy => Volatile.Read(ref _economy);
     public CardsEngine? Cards => Volatile.Read(ref _cards);
+    internal InspectEngine? Inspect { get; set; }
+    internal TradeEngine? Trade { get; set; }
+    internal RatesEngine? Rates { get; set; }
+    internal DepositEngine? Deposit { get; set; }
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 

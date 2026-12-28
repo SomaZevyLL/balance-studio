@@ -592,6 +592,24 @@ async function main() {
             await respondJson(p.requestId, { ok: true, config: mockCraftingConfig, summary: {}, targetCategories: [{ id: 'jewel', labelRu: 'Самоцвет', labelEn: 'Jewel' }] });
             return;
           }
+          if (!guest && url.pathname === '/api/v14/inspect/targets') {
+            await respondJson(p.requestId,{ok:true,rows:[0,1].map(i => ({account:'FixtureOwner'+i, league:'Standard',token:'fixture'+i}))});
+            return;
+          }
+          if (!guest && ['/api/v14/trade','/api/v14/inspect'].includes(url.pathname)) {
+            const delayed = url.searchParams.get('token') === 'fixture1';
+            if (delayed) await wait(180);
+            const name = delayed ? 'Next Orb' : 'Sample Orb';
+            await respondJson(p.requestId,{ok:true,page:1,total:1,source:'saved',tab:0,tabs:[{index:0,name:'Personal',type:0}],
+              guild:{manage:'unknown'},rows:url.pathname.endsWith('trade')
+                ? [{tab:0,base:name,amount:2,priceLabel:'Gold',origin:'item',status:'priced'}]
+                : [{x:2,y:3,w:2,h:3,name,stack:2}]});
+            return;
+          }
+          if (guest && url.pathname === '/api/portal/v14/economy') {
+            await respondJson(p.requestId,{ok:true,page:1,total:1,rows:[{hour:'2026-01-01T00:00:00Z',label:'Chaos Orb',picked:12}]});
+            return;
+          }
           if (url.pathname === '/api/v14/recombinator/catalog') {
             const isEn = url.searchParams.get('lang') === 'en';
             await respondJson(p.requestId, {
@@ -1446,6 +1464,9 @@ async function main() {
           ['delirium', 'simulacrum', '#v1415Title'],
           ['sanctum', 'formulas', '#v1417Title'],
           ['heist', 'calculations', '#v1418Title'],
+          ['global_maps', 'kirac', '#v1438Title'],
+          ['mercenary', 'trarthus', '#v1439Title'],
+          ['shrine', 'combinations', '#v1440Title'],
           ['tempest', null, '#v1419Title']
         ]) {
           await setVal('#lgDetailHost [data-lg-jump-card]', cardId, 'change');
@@ -1454,6 +1475,14 @@ async function main() {
             await click(`#lgDetailHost [data-lg-inner="${innerId}"]`);
           }
           await until(`document.querySelector('#lgDetailHost ${waitSel}') !== null`, `Iteration 1B card ${cardId}${innerId ? '/' + innerId : ''} renders`);
+          if (['kirac','trarthus','combinations'].includes(innerId)) {
+            const previousDensity = await js("document.body.dataset.density || 'normal'");
+            for (const density of ['normal','compact']) {
+              await js("document.body.dataset.density = " + JSON.stringify(density));
+              await assertLeagueCardGeometry('Wave 3 ' + cardId + '/' + density);
+            }
+            await js("document.body.dataset.density = " + JSON.stringify(previousDensity));
+          }
           await assertLeagueCardGeometry(`v14-1b:${cardId}${innerId ? '/' + innerId : ''}`);
         }
 
@@ -1699,7 +1728,8 @@ async function main() {
           return {
             hdrNotClipped: pageHdr.top >= studioHdr.bottom - 1,
             hasSummaryStrip: !!document.querySelector('#lootSummaryStrip'),
-            detailsCount: document.querySelectorAll('#groupLoot details').length,
+            detailsCount: document.querySelectorAll('#lootSubMonsters details').length,
+            lootMenuCount: document.querySelectorAll('#groupLoot > [data-v14-bar="loot"] > details[data-v14-menu="loot"]').length,
             tableCount: document.querySelectorAll('#lootSubMonsters table').length,
             calcVisible: !document.querySelector('#lootLiveSummaryCard').classList.contains('hidden'),
             cardCount: cards.length,
@@ -1708,7 +1738,7 @@ async function main() {
             overflow: document.documentElement.scrollWidth > window.innerWidth + 1
           };
         })()`);
-        assert(lootSubMonstersMeta.hdrNotClipped && lootSubMonstersMeta.calcVisible && !lootSubMonstersMeta.hasSummaryStrip && lootSubMonstersMeta.detailsCount === 0 && lootSubMonstersMeta.tableCount === 0, 'Loot Monsters subtab must keep header unclipped with no summary strip, <details>, or <table>: ' + JSON.stringify(lootSubMonstersMeta));
+        assert(lootSubMonstersMeta.hdrNotClipped && lootSubMonstersMeta.calcVisible && !lootSubMonstersMeta.hasSummaryStrip && lootSubMonstersMeta.detailsCount === 0 && lootSubMonstersMeta.lootMenuCount === 1 && lootSubMonstersMeta.tableCount === 0, 'Loot Monsters subtab must keep header unclipped with no summary strip, <details>, or <table>: ' + JSON.stringify(lootSubMonstersMeta));
         assert(lootSubMonstersMeta.cardCount === 5 && lootSubMonstersMeta.iconsOk && !lootSubMonstersMeta.cardsColText.includes('ГАД. К.') && !lootSubMonstersMeta.overflow, 'Loot Monsters subtab must render 5 cards with 28x28 icons and full Cards header without overflow: ' + JSON.stringify(lootSubMonstersMeta));
 
         await setVal('#lootCardGrpBase input[data-lp="normal"][data-field="quantity"]', '2', 'input');
@@ -1819,13 +1849,14 @@ async function main() {
         // QoL subtab (#tabBtnCampaign -> qol default): all 4 QoL cards, Full Stack UX, partial save, Ctrl+F5 reload & unified Save
         await click('#tabBtnCampaign');
         await click('#groupCampaign .view-btn[data-open="qol"]');
-        await until(`!document.querySelector('#panelQol').classList.contains('hidden') && typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && typeof lootLoaded !== 'undefined' && lootLoaded && typeof v14Limits !== 'undefined' && v14Limits.isLoaded() && document.querySelector('#bsUnsavedBar').inert === true`, 'QoL panel active with all 5 cards loaded');
+        await until(`!document.querySelector('#panelQol').classList.contains('hidden') && typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && typeof lootLoaded !== 'undefined' && lootLoaded && typeof v14Limits !== 'undefined' && v14Limits.isLoaded() && document.querySelector('#bsUnsavedBar').inert === true`, 'QoL panel active with all 6 cards mounted');
         const qolLayout = await js(`(() => ({
           anchors: document.querySelectorAll('#qolQuickAnchors .bs-anchor-btn').length,
           conv: !!document.querySelector('#panelQol #qolConvenienceCard'),
           fs: !!document.querySelector('#panelQol #lootFullStackCard'),
           ac: !!document.querySelector('#panelQol #lootAntiClutterCard'),
           si: !!document.querySelector('#panelQol #lootSmartIdCard'),
+          deposit: !!document.querySelector('#qolQuickAnchors #btnJumpQolDeposit') && !!document.querySelector('#panelQol #v1448Card #v1448Title'),
           limitsBtn: !!document.querySelector('#qolQuickAnchors #btnJumpQolLimits'),
           limitsCard: !!document.querySelector('#panelQol #v1421Card'),
           limitsTitle: document.querySelector('#v1421Title')?.textContent?.trim() || '',
@@ -1835,8 +1866,16 @@ async function main() {
           overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
           hasCyr: /[А-Яа-яЁё]/.test(document.querySelector('#v1421Card')?.innerText || '')
         }))()`);
-        assert(qolLayout.anchors === 5 && qolLayout.conv && qolLayout.fs && qolLayout.ac && qolLayout.si && qolLayout.limitsBtn && qolLayout.limitsCard && qolLayout.limitsTitle.length > 0 && !qolLayout.limitsMoreOpen && !qolLayout.limitsOn && qolLayout.petsBtn && !qolLayout.overflow && (lang === 'ru' || !qolLayout.hasCyr),
-          'QoL panel must host 5 quick anchors, all 5 QoL cards (incl. V14-21), neutral defaults, and 0 EN Cyrillic: ' + JSON.stringify(qolLayout));
+        assert(qolLayout.anchors === 6 && qolLayout.deposit && qolLayout.conv && qolLayout.fs && qolLayout.ac && qolLayout.si && qolLayout.limitsBtn && qolLayout.limitsCard && qolLayout.limitsTitle.length > 0 && !qolLayout.limitsMoreOpen && !qolLayout.limitsOn && qolLayout.petsBtn && !qolLayout.overflow && (lang === 'ru' || !qolLayout.hasCyr),
+          'QoL panel must host 6 quick anchors, all 6 QoL cards (incl. V14-21 and V14-48), neutral defaults, and 0 EN Cyrillic: ' + JSON.stringify(qolLayout));
+        await click('#btnJumpQolDeposit');
+        await until("location.hash === '#campaign/deposit' && document.querySelector('#v1448Body input[type=checkbox]')?.disabled", 'V14-48 unbound QoL owner');
+        for (const density of ['normal','compact']) {
+          await js("document.body.dataset.density = " + JSON.stringify(density));
+          assert(await js("document.documentElement.scrollWidth <= innerWidth+1 && document.querySelector('#v1448Card').offsetWidth > 0"),'V14-48 layout '+density);
+        }
+        await js("document.body.dataset.density='normal'");
+        await click('#btnJumpQolConv');
         const fsNeutral = await js(`(() => {
           const rows = [...document.querySelectorAll('#lootFsGrid [data-fs-row]')].map(r => {
             const k = r.dataset.fsRow;
@@ -2877,6 +2916,43 @@ async function main() {
             await until(`document.querySelector('${cardId}').hidden`, `W2 panel ${cardId} closed via Back to settings`);
           }
 
+
+          for (const density of ['normal','compact']) {
+            await js("document.body.dataset.density = " + JSON.stringify(density));
+            for (const [tab,key,id,ready] of [
+              ['loot','favoured','v1437','window.v14Favoured?.getState().loaded'],
+              ['loot','cards','v1442','window.v14Cards?.getState().loaded'],
+              ['gamba','flows','v1441','window.v14Flows?.getState().loaded'],
+              ['gamba','trade','v1443',"document.querySelector('#v1443 select')?.options.length === 3"],
+              ['gamba','rates','v1444',"document.querySelector('#v1444Main')"],
+              ['access','inspect','v1445',"document.querySelector('#v1445 select')?.options.length === 3"]
+            ]) {
+              await js(`switchTab('${tab}',undefined,{v14:'${key}',force:true})`);
+              await until(`location.hash === '#${tab}/${key}' && document.querySelector('#${id}Title')?.offsetWidth > 0 && !!(${ready})`, 'Wave 3 '+key+' '+density);
+              if (key === 'trade' || key === 'inspect') {
+                await setVal('#'+id+' select','0','change');
+                await until(`document.querySelector('#${id}').textContent.includes('Sample Orb')`, 'private saved rows '+key);
+                assert(await js(`!location.hash.includes('Owner') && !location.hash.includes('fixture') && !document.querySelector('#${id}').textContent.includes('~price')`),'no private URL or note');
+                if (key === 'trade') assert(await js("!document.querySelector('#v1443').textContent.includes('FixtureOwner')"),'V14-43 account hidden');
+                else {
+                  await setVal('#v1445 select','1','change');
+                  assert(await js("!document.querySelector('#v1445').textContent.includes('Sample Orb')"),'V14-45 stale rows cleared');
+                  await until("document.querySelector('#v1445').textContent.includes('Next Orb')",'V14-45 delayed GET');
+                }
+              }
+              const meta = await js(`(() => {
+                const el=document.querySelector('#${id}');
+                const hdr=document.querySelector('#studioHeader');
+                const tops=[...hdr.querySelectorAll('.tab')].map(t=>t.getBoundingClientRect().top);
+                return {height:hdr.offsetHeight, spread:Math.max(...tops)-Math.min(...tops),
+                  overflow:document.documentElement.scrollWidth-innerWidth,cyr:/[А-Яа-яЁё]/.test(el.innerText)};
+              })()`);
+              assert(meta.height<=102 && meta.spread<=2 && meta.overflow<=1 && (lang==='ru'||!meta.cyr),
+                'Wave 3 '+key+' '+density+' '+JSON.stringify(meta));
+              await click(`section[data-page="${tab}"] [data-v14-back]`);
+            }
+          }
+          await js("document.body.dataset.density='normal'");
           // V14-49 Recombinator A/B inside #craftSubSim
           await click('#tabBtnCrafting');
           await until(`!document.querySelector('#panelCrafting').classList.contains('hidden')`, 'Crafting active for V14-49');
@@ -3308,6 +3384,15 @@ async function main() {
         await until(`document.querySelector('.portal-dropfeed .df-portal-card') !== null && document.querySelector('[data-dfp-body] .df-empty, [data-dfp-body] .df-list') !== null`, 'guest dropfeed tab renders');
         assert(await js(`document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Guest dropfeed horizontal overflow check ' + lang + ' ' + width);
 
+        await click('[data-portal-v14-subtabs="dropfeed"] [data-portal-v14-sub="economy"]');
+        await until("location.hash === '#dropfeed/economy' && document.querySelector('#v1441Portal')?.textContent.includes('Chaos Orb')", 'Guest published economy');
+        for (const density of ['normal','compact']) {
+          await js("document.body.dataset.density = " + JSON.stringify(density));
+          assert(await js("document.documentElement.scrollWidth <= innerWidth+1 && !document.querySelector('#v1443,#v1444,#v1445,#v1448Card') && typeof v14Private === 'undefined'"), 'Guest private panel isolation '+density);
+          if (lang === 'en') assert.doesNotMatch(await js("document.querySelector('#v1441Portal').innerText"), /[А-Яа-яЁё]/);
+        }
+        await js("document.body.dataset.density='normal'");
+        await click('[data-portal-v14-subtabs="dropfeed"] [data-portal-v14-sub=""]');
         // 2h) Guest 9th tab (Death Recap) mounts cleanly with 0 errors and no horizontal overflow
         await click('[data-ptab="deaths"]');
         await until(`document.querySelector('.portal-deathrecap .dr-portal-card') !== null && document.querySelector('[data-drp-body] .dr-empty, [data-drp-body] .dr-list') !== null`, 'guest deaths tab renders');

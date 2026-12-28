@@ -1507,7 +1507,7 @@ async function runV14FrameworkVmTests() {
           return sel.split(',').map(s => s.trim()).some(part => {
             if (part === 'details') return node.tagName === 'DETAILS';
             if (part === 'h2[tabindex]') return node.tagName === 'H2' && node.hasAttribute('tabindex');
-            if (/^(input|select|button|textarea|h2|div|section|summary)$/i.test(part)) return node.tagName === part.toUpperCase();
+            if (/^(input|select|button|textarea|h2|div|section|summary|th)$/i.test(part)) return node.tagName === part.toUpperCase();
             if (part.startsWith('#')) return node.id === part.slice(1);
             if (part.startsWith('.')) return node.classList.contains(part.slice(1));
             const am = part.match(/^\[([a-z0-9_-]+)(?:="([^"]*)")?\]$/i);
@@ -6385,6 +6385,101 @@ async function runV14FrameworkVmTests() {
       && b2w3Ctx.v14Cards.isDirty() === true
       && b2w3Resets === resetsBeforeB2Lang,
       'V14-39/41/42 RU->EN emits 0 Cyrillic, preserves all 3 unsaved drafts, and never calls bsView(..., true)');
+
+    // Wave 3-3: separate private reads/operations. No balance drafts or guest imports.
+    const privateFiles = ['inspect','trade','rates','deposit'];
+    for (const slug of privateFiles) {
+      const file = 'v14-' + slug + '.js', src = scripts.get('js/' + file);
+      check(src && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML|localStorage|sessionStorage|bsView|fetch)\b/.test(src)
+        && !guestHtmlSrc.includes(file) && !portal.includes('/api/v14/' + slug), 'Private DOM and transport ' + slug);
+    }
+    const qol = html.split('id="panelQol"')[1].split('id="panelCampaign"')[0];
+    check(qol.includes('id="v1448Card"') && qol.includes('id="v1448Title"') &&
+      qol.split('id="qolQuickAnchors"')[1].split('</div>')[0].includes('id="btnJumpQolDeposit"') &&
+      scripts.get('js/app.js').includes("return 'campaign/deposit'") && (html.match(/id="bsUnsavedBar"/g)||[]).length === 1,
+      'V14-48 in QoL only, with canonical hash, anchor and a single shared bar');
+    for (const [n,ru,en] of [[43,'асинхронный','asynchronous trade'],[44,'курсы','publish rates'],
+      [45,'тайник','stash inspector'],[48,'приоритет вкладок','ctrl+click tab priority']]) {
+      for (const locale of ['ru','en']) {
+        ctx.lang = locale;
+        const top = qs.results(qs.build(),locale === 'ru' ? ru : en)[0]?.item;
+        check(top?.selector === '#v14'+n+'Title','V14-'+n+' search '+locale+' -> '+top?.selector);
+      }
+    }
+    ctx.lang = 'ru';
+    for (const id of ['v1448Title','v1448Body','v1448Btn','btnJumpQolDeposit']) mkB2('div',id);
+    for (const slug of privateFiles)
+      vm.runInContext(scripts.get('js/v14-'+slug+'.js'),b2w3Ctx,{filename:'v14-'+slug+'.js'});
+    check(b2w3Ctx.BS14.forTab('gamba').map(x=>x.key).join(',') === 'recipes,flows,trade,rates' &&
+      b2w3Ctx.BS14.get('access','inspect')?.id === 'v1445','V14-43/44/45 canonical BS14 routes');
+    const view48 = vm.runInContext('v14Deposit',b2w3Ctx);
+    const doc3 = b2Dom.document, tick = () => new Promise(r => setTimeout(r,2));
+    let pendingRead, confirmations=0, publishes=0;
+    b2w3Ctx.bsConfirm = async () => { confirmations++; return true; };
+    b2w3Ctx.apiRequest = async url => {
+      if (url.endsWith('rates/preview')) return {ok:true,data:{token:'proof',diff:[{league:'Standard',name:'Divine',before:1,after:2,oldVolume:4,volume:4}]}};
+      if (url.endsWith('rates/publish')) { publishes++; return {ok:false,status:409}; }
+      if (url.endsWith('/deposit')) return {ok:true,data:{enabled:true,version:'owner',eligible:[{name:'Alpha',id:'a',affinities:[3]},
+        {name:'Beta',id:'b',affinities:[3]}],priorities:[{affinity:3,tabs:['a','b']}]}};
+      if (url.includes('inspect/targets')) return {ok:true,data:{rows:[{account:'SecretOwner',league:'Standard',token:'privateA'},
+        {account:'Another',league:'Standard',token:'privateB'}]}};
+      if (url.includes('rates')) return {ok:true,data:{league:'Standard',leagues:['Standard'],sourceHour:0,exists:false,
+        restoreIds:[],rows:[{baseId:'div',name:'Divine',chaos:1,volume:4}],page:1,total:1}};
+      if (url.includes('privateB')) return new Promise(resolve => { pendingRead = resolve; });
+      return {ok:true,data:{page:1,total:1,guild:{manage:'unknown'},tab:0,tabs:[{index:0,name:'PreviousTab'}],
+        rows:[{name:'Example',base:'Example',origin:'item',status:'priced',amount:1,priceLabel:'Gold',x:0,y:0,w:2,h:3}]}};
+    };
+    for (const locale of ['ru','en']) {
+      b2w3Ctx.lang = locale;
+      view48.localize();
+      for (const [tab,key,n] of [['gamba','trade',43],['gamba','rates',44],['access','inspect',45]]) {
+        b2w3Ctx.BS14.select(tab,key,{history:false});
+        await tick();
+        const card = doc3.getElementById('v14'+n);
+        const title = doc3.getElementById('v14'+n+'Title')?.textContent;
+        check(title && /[а-яё]/i.test(title) === (locale === 'ru') && (locale !== 'en' || !/[а-яё]/i.test(walkB2(card))),
+          'V14-'+n+' localized '+locale);
+        if (n===43) check(!walkB2(card).includes('SecretOwner') && !walkB2(card).includes('privateA'),'V14-43 private storefront');
+        if (n===44) {
+          const before = b2w3Resets;
+          const accept = card.querySelectorAll('input').find(e=>e.type==='checkbox');
+          accept.checked=true; accept.onchange();
+          const price = card.querySelectorAll('input').find(e=>e.type==='number');
+          price.value='2'; price.validity={valid:true}; price.oninput();
+          card.querySelectorAll('button').find(b=>b.textContent===(locale==='ru'?'Сравнить':'Compare')).click();
+          await tick();
+          const publish = doc3.getElementById('v1444Diff').querySelector('button');
+          publish.click(); publish.click(); await tick();
+          check(publishes===confirmations && publishes===(locale==='ru'?1:2) &&
+            card.querySelectorAll('input').find(e=>e.type==='number').value==='2' && before===b2w3Resets,
+            'V14-44 one confirmation, conflict keeps draft, no view reset');
+        }
+        if (n===45) {
+          const reset = b2w3Resets;
+          let select = card.querySelector('select');
+          select.value = '0'; select.onchange(); await tick();
+          check(walkB2(card).includes('PreviousTab'),'V14-45 first snapshot');
+          select = card.querySelector('select'); select.value = '1'; select.onchange();
+          check(!walkB2(card).includes('PreviousTab') && b2w3Resets===reset,'V14-45 immediate clearing, local cancellation');
+          b2w3Ctx.BS14.leave();
+          pendingRead({ok:true,data:{}}); await tick();
+        }
+      }
+      check(/[а-яё]/i.test(doc3.getElementById('v1448Title').textContent) === (locale==='ru') &&
+        doc3.getElementById('v1448Body').querySelector('input').disabled,'V14-48 unbound disabled '+locale);
+    }
+    const depRoot = doc3.getElementById('v1448Body');
+    const depResets = b2w3Resets;
+    depRoot.querySelectorAll('button').find(b=>b.textContent==='Load my priorities').click();
+    await tick();
+    doc3.getElementById('v1448Move3x1x-1').click();
+    const order48 = walkB2(depRoot);
+    check(order48.includes('Beta') && order48.indexOf('Beta') < order48.indexOf('Alpha') &&
+      b2Dom.document.activeElement?.id==='v1448Move3x0x1' && b2w3Resets===depResets,
+      'V14-48 keyboard reorder retains focus and shared view');
+    view48.leave();
+    check(!walkB2(depRoot).includes('Alpha'),'V14-48 leaving removes private rows');
+    check(b2w3Ctx.v14Flows.isDirty() && b2w3Ctx.v14Cards.isDirty(),'Private navigation preserves adjacent balance drafts');
   }
 }
 
@@ -6394,7 +6489,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     process.exitCode = 1;
   } else {
     console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
-      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 16-domain VM suite, V14 Wave 1 + Wave 2 (V14-28/30/31/32/33/35/49) + Wave 3 Batch 3-2 (V14-37/38/39/40/41/42) VM suite.');
+      translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 16-domain VM suite, V14 Wave 1 + Wave 2 (V14-28/30/31/32/33/35/49) + Wave 3 (V14-37/38/39/40/41/42/43/44/45/48) VM suite.');
   }
 }, err => {
   console.log('[FAIL] VM suite threw: ' + (err?.stack || err));

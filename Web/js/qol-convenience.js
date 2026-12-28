@@ -462,6 +462,7 @@ function applyLangQolConvenience() {
   set('btnJumpQolMerge', t.jumpMerge);
   set('btnJumpQolIdentify', t.jumpIdentify);
   set('btnJumpQolLimits', t.jumpLimits);
+  if (typeof v14Deposit !== 'undefined') v14Deposit.localize();
   set('lblQolRelated', t.relatedLbl);
   set('btnQolJumpPets', t.jumpPets);
   renderQolConvenience();

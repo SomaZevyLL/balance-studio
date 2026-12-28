@@ -67,6 +67,7 @@ public sealed partial class WebEditorServer
             return false;
         }
 
+        if (await TryHandlePrivateV14Async(ctx, method, path).ConfigureAwait(false)) return true;
         if (await TryHandleV14ModulesAsync(ctx, method, path).ConfigureAwait(false))
             return true;
 

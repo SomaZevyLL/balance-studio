@@ -1,0 +1,278 @@
+using GameServer.Core.Protocol.Instance;
+using System.Security.Cryptography;
+
+namespace BalanceStudio;
+
+internal sealed class DepositEngine(string owner, Func<InspectEngine.Target,Player?>? findOnline = null,
+    Func<Player,string,Task>? deliver = null) : IDisposable
+{
+    internal sealed record Priority(int Affinity, string[] Tabs);
+    internal sealed record Tab(int Index, string Name, byte Type, uint Mask, uint RawMask = 0);
+    internal sealed record Option(string Id, Tab Tab);
+    internal sealed record Challenge(InspectEngine.Target Target, Player Player, string Code, DateTimeOffset Until)
+    {
+        internal int Attempts;
+        internal bool Accept(string code, DateTimeOffset time) => ++Attempts <= 3 && time < Until && code == Code;
+    }
+
+    sealed class Binding(InspectEngine.Session session, InspectEngine.Target target, Player player)
+    {
+        internal readonly InspectEngine.Session Session = session;
+        internal readonly InspectEngine.Target Target = target;
+        internal readonly Player Player = player;
+        internal AccountStash? Stash;
+        internal int TabCount;
+        internal string Version = "";
+        internal DateTimeOffset Until;
+        internal Priority[] Rows = [];
+        internal Option[] Snapshot = [];
+        internal (int Tab, byte Affinity)[] Order = [];
+        internal bool Valid => Session.Valid() && Saves.IsOpen && Target.Matches(Player);
+    }
+
+    readonly object gate = new();
+    readonly Dictionary<string, Challenge> challenges = [];
+    readonly Dictionary<string, DateTimeOffset> throttle = [];
+    readonly Dictionary<string, Binding> bindings = [];
+    IDisposable? subscription;
+    Timer? cleanup;
+    bool stopped;
+    volatile bool active;
+
+    internal static bool Personal(bool open, bool trade, bool guild) => open && !trade && !guild;
+    static bool Open(Player p) => Personal(p.StashOpen, p.TradeStashOpen, p.GuildStashOpen);
+    internal static bool Eligible(int index, bool shown, bool isPublic, byte? type) =>
+        index is >= 0 and < ushort.MaxValue && shown && !isPublic && type is byte t &&
+        t != StashRules.Folder && t != StashRules.Trade && AccountStash.Types.ContainsKey(t);
+
+    internal static bool Has(uint mask, int affinity) => affinity is > 0 and < 32 && !InstanceStash.IsLockerAffinity((byte)affinity) && (mask & (1u << affinity)) != 0;
+
+    static Tab[] Snapshot(AccountStash stash)
+    {
+        List<Tab> tabs = [];
+        var rules = Program.Items.Stash;
+        var supported = new Dictionary<byte,uint>();
+        for (int i = 0; i < stash.Count; i++)
+        {
+            var type = stash.TabType(i);
+            if (!Eligible(i, stash.IsShownTab(i), stash.IsPublic(i), type) || type is not byte t || stash.AffinitiesOfTab(i) == 0) continue;
+            if (!supported.TryGetValue(t, out uint real))
+            {
+                foreach (var item in Program.Items.All)
+                {
+                    if (!item.Supported || ItemDrops.IsRetired(item.Id) || !rules.Holds(t, item.Hash)) continue;
+                    foreach (int affinity in rules.AffinitiesOf(item.Hash))
+                        if (affinity is > 0 and < 32 && !InstanceStash.IsLockerAffinity((byte)affinity)) real |= 1u << affinity;
+                }
+                supported[t] = real;
+            }
+            uint mask = real & stash.AffinitiesOfTab(i);
+            if (mask != 0) tabs.Add(new(i, stash.NameOf(i), t, mask, stash.AffinitiesOfTab(i)));
+        }
+        return tabs.ToArray();
+    }
+
+    internal static (int Tab, byte Affinity)[] Compile(Option[] options, Priority[] rows)
+    {
+        var seen = new HashSet<int>();
+        List<(int,byte)> order = [];
+        foreach (var row in rows)
+        {
+            if (row.Affinity is < 1 or > 31 || !seen.Add(row.Affinity) || row.Tabs.Length is < 1 or > 8)
+                throw new StudioOperationError(422);
+            var used = new HashSet<string>();
+            foreach (string id in row.Tabs)
+            {
+                if (!used.Add(id) || Array.Find(options, x => x.Id == id) is not { Tab: var t } || !Has(t.Mask, row.Affinity))
+                    throw new StudioOperationError(422);
+                order.Add((t.Index, (byte)row.Affinity));
+            }
+        }
+        return order.ToArray();
+    }
+
+    internal async Task<object> Request(InspectEngine.Session session, InspectEngine.Target target)
+    {
+        Challenge check;
+        lock (gate)
+        {
+            Sweep();
+            var now = DateTimeOffset.UtcNow;
+            if (stopped || !session.Valid() || !Saves.IsOpen || (findOnline == null ? target.Online() : findOnline(target)) is not { } p || !target.Matches(p) || !Open(p))
+                throw new StudioOperationError(403);
+            if (throttle.ContainsKey(session.Id) || throttle.ContainsKey("player:" + target.Key))
+                throw new StudioOperationError(409);
+            throttle[session.Id] = throttle["player:" + target.Key] = now.AddSeconds(30);
+            check = new(target, p, RandomNumberGenerator.GetInt32(100000, 1000000).ToString(), now.AddMinutes(2));
+            challenges[session.Id] = check;
+            Maintain();
+        }
+        try
+        {
+            if (deliver != null) await deliver(check.Player, check.Code).ConfigureAwait(false);
+            else await Program.PlayerOf(check.Player).Tell(InGameText.L(
+                $"Приоритет вкладок: {check.Code}. Введите код только в своей панели. Никому не сообщайте код.",
+                $"Tab priority: {check.Code}. Enter only in your own panel. Never share this code.")).ConfigureAwait(false);
+            return new { ok = true };
+        }
+        catch
+        {
+            lock (gate) challenges.Remove(session.Id);
+            throw new StudioOperationError(503);
+        }
+    }
+
+    internal object Confirm(InspectEngine.Session session, string code)
+    {
+        lock (gate)
+        {
+            Sweep();
+            if (stopped || !session.Valid() || !challenges.TryGetValue(session.Id, out var check) ||
+                !check.Accept(code, DateTimeOffset.UtcNow) || !check.Target.Matches(check.Player) || !Open(check.Player))
+                throw new StudioOperationError(403);
+            challenges.Remove(session.Id);
+            var binding = new Binding(session, check.Target, check.Player);
+            Refresh(binding, Game.PersonalStashOf(check.Player));
+            foreach (var pair in bindings.Where(x => x.Value.Target == binding.Target).ToArray()) bindings.Remove(pair.Key);
+            bindings[session.Id] = binding;
+            Maintain();
+            return View(binding);
+        }
+    }
+
+    static void Refresh(Binding b, AccountStash stash)
+    {
+        var snapshot = Snapshot(stash).Select(t => new Option(InspectEngine.RandomId(), t)).ToArray();
+        b.TabCount = stash.Count;
+        b.Stash = stash;
+        b.Snapshot = snapshot;
+        b.Version = InspectEngine.RandomId();
+        b.Until = DateTimeOffset.UtcNow.AddMinutes(5);
+        b.Order = [];
+        b.Rows = [];
+    }
+
+    static object View(Binding b) => new { ok = true, b.Version, enabled = b.Order.Length != 0, priorities = b.Rows,
+        eligible = b.Snapshot.Select(o => new { o.Id, o.Tab.Name,
+            affinities = Enumerable.Range(1,31).Where(a => Has(o.Tab.Mask,a)).ToArray() }) };
+
+    internal object ReadOrSet(InspectEngine.Session session, string? version = null, bool enabled = false, Priority[]? rows = null)
+    {
+        lock (gate)
+        {
+            Sweep();
+            if (stopped || !bindings.TryGetValue(session.Id, out var b)) throw new StudioOperationError(403);
+            if (version != null && !enabled)
+            {
+                b.Order = []; b.Rows = []; b.Version = InspectEngine.RandomId();
+                Maintain();
+                return View(b);
+            }
+            if (!Open(b.Player)) throw new StudioOperationError(409);
+            var stash = Game.PersonalStashOf(b.Player);
+            if (stash.Count != b.TabCount || !ReferenceEquals(stash,b.Stash) ||
+                !Snapshot(stash).SequenceEqual(b.Snapshot.Select(o => o.Tab)))
+            {
+                Refresh(b, stash);
+                Maintain();
+            }
+            // Expire browser identifiers independently of an already confirmed owner's preferences.
+            if (b.Until <= DateTimeOffset.UtcNow)
+            {
+                var fresh = b.Snapshot.Select(o => new Option(InspectEngine.RandomId(),o.Tab)).ToArray();
+                var renewed = b.Snapshot.Zip(fresh).ToDictionary(x => x.First.Id, x => x.Second.Id);
+                b.Rows = b.Rows.Select(r => new Priority(r.Affinity,r.Tabs.Select(id => renewed[id]).ToArray())).ToArray();
+                b.Snapshot = fresh;
+                b.Version = InspectEngine.RandomId();
+                b.Until = DateTimeOffset.UtcNow.AddMinutes(5);
+            }
+            if (version == null) return View(b);
+            if (version != b.Version) throw new StudioOperationError(409);
+            var order = Compile(b.Snapshot, rows ?? []);
+            if (order.Length == 0) throw new StudioOperationError(422);
+            subscription ??= GameEvents.StashDepositTabs.Add(owner, ChooseTabs);
+            b.Rows = rows!;
+            b.Order = order;
+            b.Version = InspectEngine.RandomId();
+            active = true;
+            return View(b);
+        }
+    }
+
+    internal IReadOnlyList<(int Tab, byte Affinity)>? ChooseTabs(Player player, AccountStash stash, Item item)
+    {
+        if (!active) return null;
+        return ChooseActive(player, stash, item);
+    }
+
+    IReadOnlyList<(int Tab, byte Affinity)>? ChooseActive(Player player, AccountStash stash, Item item)
+    {
+        lock (gate)
+        {
+            if (stopped || !Open(player) || stash.IsTrade || stash.IsGuild) return null;
+            foreach (var b in bindings.Values)
+            {
+                if (!ReferenceEquals(player,b.Player) || !b.Valid || b.Order.Length == 0 ||
+                    stash.Count != b.TabCount || !ReferenceEquals(stash,b.Stash) ||
+                    !ReferenceEquals(stash,Game.PersonalStashOf(player))) continue;
+                foreach (var option in b.Snapshot)
+                {
+                    var t = option.Tab;
+                    if (!Eligible(t.Index, stash.IsShownTab(t.Index), stash.IsPublic(t.Index), stash.TabType(t.Index)) ||
+                        stash.TabType(t.Index) != t.Type || stash.NameOf(t.Index) != t.Name ||
+                        stash.AffinitiesOfTab(t.Index) != t.RawMask) return null;
+                }
+                if (Program.Items.ByHash(item.TypeHash) is not { Supported: true } type || ItemDrops.IsRetired(type.Id)) return null;
+                var affinities = Program.Items.Stash.AffinitiesOf(item.TypeHash);
+                List<(int Tab, byte Affinity)>? result = null;
+                foreach (var pair in b.Order)
+                {
+                    if (!affinities.Contains(pair.Affinity) || !Has(stash.AffinitiesOfTab(pair.Tab), pair.Affinity) ||
+                        !stash.Holds(pair.Tab, item.TypeHash) || result?.Exists(r => r.Tab == pair.Tab) == true) continue;
+                    (result ??= []).Add(pair);
+                }
+                return result;
+            }
+            return null;
+        }
+    }
+
+    void Maintain()
+    {
+        active = bindings.Values.Any(b => b.Order.Length != 0);
+        if (!active) { subscription?.Dispose(); subscription = null; }
+        if (bindings.Count + challenges.Count + throttle.Count > 0)
+            cleanup ??= new Timer(_ =>
+            {
+                lock (gate)
+                {
+                    try { Sweep(); }
+                    catch { bindings.Clear(); challenges.Clear(); throttle.Clear(); Maintain(); }
+                }
+            }, null, 1000, 1000);
+        else { cleanup?.Dispose(); cleanup = null; }
+    }
+
+    void Sweep()
+    {
+        var time = DateTimeOffset.UtcNow;
+        foreach (var (id, b) in bindings.ToArray())
+        {
+            if (!b.Valid) bindings.Remove(id);
+        }
+        foreach (var (id, c) in challenges.ToArray())
+            if (time >= c.Until || c.Attempts >= 3 || !c.Target.Matches(c.Player)) challenges.Remove(id);
+        foreach (var (id, until) in throttle.ToArray()) if (until <= time) throttle.Remove(id);
+        Maintain();
+    }
+
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            stopped = true;
+            bindings.Clear(); challenges.Clear(); throttle.Clear();
+            Maintain();
+        }
+    }
+}

@@ -573,6 +573,7 @@ const v14Limits = (() => {
   }
 
   function focusCard(updateUrl = true) {
+    if (typeof v14Deposit !== 'undefined') v14Deposit.route = false;
     routeActive = true;
     if (updateUrl && typeof syncAdminUrl === 'function' && (typeof adminRouteActivated === 'undefined' || adminRouteActivated)) {
       syncAdminUrl(false);

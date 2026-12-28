@@ -3037,7 +3037,7 @@
         return;
       }
 
-      const rows = Array.isArray(res.data.rows) ? res.data.rows : [];
+      const rows = Array.isArray(res.data.rows) ? res.data.rows.slice(0, 12).map(({ hour, label, picked }) => ({ hour, label, picked })) : [];
       const total = Number(res.data.total || 0);
       curPage = Number(res.data.page || 1);
       const totalPages = Math.max(1, Math.ceil(total / 12));
@@ -3102,7 +3102,8 @@
 
   try {
     activeTab = resolvePortalRoute(activeTab);
-    syncPortalUrl(true);
+    // Resolve gated finds only after the header tells us if publication is enabled.
+    if (activeTab !== 'dropfeed') syncPortalUrl(true);
     applyStaticLabels();
     renderTabs();
   } finally {

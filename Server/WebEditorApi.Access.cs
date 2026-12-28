@@ -61,6 +61,8 @@ public sealed partial class WebEditorServer
         {
             string? token = GetSessionCookie(ctx);
             _access.RevokeSession(token);
+            if (ctx.Request.Cookies[PrivateCookie]?.Value is { } local)
+                _v14Engine?.Inspect?.Revoke(ctx.Request.RemoteEndPoint?.Address + "/" + local);
             ctx.Response.Headers.Add("Set-Cookie", $"{AccessControl.SessionCookieName}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
             await WriteJsonAsync(ctx, 200, new { Ok = true }).ConfigureAwait(false);
             return true;

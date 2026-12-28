@@ -127,6 +127,14 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _v14Engine = new V14Engine(state, id, mod.Log);
         mod.Lifetime.Own(_v14Engine);
         _v14Engine.Start();
+        _v14Engine.Inspect = new InspectEngine();
+        mod.Lifetime.Own(_v14Engine.Inspect);
+        _v14Engine.Trade = new TradeEngine();
+        mod.Lifetime.Own(_v14Engine.Trade);
+        _v14Engine.Rates = new RatesEngine();
+        mod.Lifetime.Own(_v14Engine.Rates);
+        _v14Engine.Deposit = new DepositEngine(id);
+        mod.Lifetime.Own(_v14Engine.Deposit);
 
         _lootHooks = new LootBalanceHooks(state, lootCatalog, uniqueCatalog, mod.Log, _settingsCoordinator);
         mod.Lifetime.Own(_lootHooks);

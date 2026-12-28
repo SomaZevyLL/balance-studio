@@ -43,6 +43,7 @@ const quickSearch = (() => {
     ["loot/loot/lSubItems", "#lootItemSearch", "Вес отдельного предмета", "Individual item weight", "Найти валюту, карту или уник по имени", "Search for a currency, card or unique by name", "каталог"],
     ["loot/loot/lSubMonsters", "#lootProfilesBody", "Дроп монстров", "Monster drops", "Задать награды для разных групп монстров", "Tune rewards by monster group", "профили"],
     ["loot/loot/lSubMonsters", "#lootAffixCard", "Награды за опасные моды", "Dangerous modifier rewards", "Количество, редкость и золото за сложные свойства", "Adjust quantity, rarity and gold for dangerous mods", "iiq iir"],
+    ["access//v1445Btn", "#v1445Title", "Инспектор тайника", "Stash inspector", "Проверить тайник и права гильдии", "Inspect saved stash and guild permissions", "тайник сундук инспектор ячейки stash inspect slots гильдия права guild permissions"],
     ["loot/loot/lSubMonsters", "#lootChestsCard", "Дроп сундуков", "Chest loot", "Обычные сундуки, Strongboxes, Smuggler's Cache (Heist) и сундуки лиг", "Regular chests, Strongboxes, Smuggler's Cache (Heist) and league chests", "ларцы strongbox smuggler cache heist blight expedition delve legion labyrinth тайник контрабандиста"],
     ["loot/exciting/eSubWellRolled", "#eTwEnabled", "Окно тиров аффиксов", "Affix tier window", "Ограничить тиры модов для дропа, крафта и гамбы", "Limit mod tiers for drops, crafting and gambling", "t1 t2 t3 т1 т2 т3"],
     ["loot/exciting/eSubWellRolled", "#eWrEnabled", "Удачные броски", "Well-rolled items", "Перебрасывать слабые свойства", "Reroll weak modifiers", "реролл"],
@@ -60,6 +61,8 @@ const quickSearch = (() => {
     ["gamba//gSubValdo", "#gValdoEnabled", "Valdo's Puzzle Box", "Valdo's Puzzle Box", "Веса наград, моды карт, шанс Void и симулятор", "Reward weights, map mods, Void chance and simulator", "вальдо valdo puzzle box пазл бокс шкатулка фойл"],
     ["gamba//gSubFaustus", "#faustusEnabled", "Биржа Фаустуса (SSF)", "Faustus Currency Exchange (SSF)", "Строгий белый список валют, комиссия в золоте, слоты и лимиты ордеров", "Strict currency allowlist, gold fee multiplier, order slots and limits", "фаустус биржа обмен валюты faustus currency exchange allowlist ssf комиссия"],
     ["gamba//v1435Btn", "#v1435Title", "Рецепты торговцев", "Vendor recipes", "Настроить обмен валют для соло-лиги с проверкой циклов", "Configure SSF vendor currency exchange rules with cycle checks", "соло обмен рецепт торговец ssf vendor recipe barter"],
+    ["gamba//v1443Btn", "#v1443Title", "Асинхронная торговля", "Asynchronous trade", "Проверить цены объявлений", "Check listing prices", "асинхронный трейд лоты лилли trade listings buyout lilly"],
+    ["gamba//v1444Btn", "#v1444Title", "Публикация курсов", "Publish rates", "Сравнить цены валют перед публикацией", "Compare prices before publishing", "курсы цены фаустус биржа rates faustus publish"],
     ["gamba//v1441Btn", "#v1441Title", "Баланс находок", "Economy flows", "Сравнить найденные валюты, продажи и изменение золота по часам", "Compare hourly pickups, vendor sales and gold change", "экономика приток расход золото тир economy sink gold tier"],
     ["cosmetics//cSubBtnDrops", "#cDropsEnabled", "Выдача косметики", "Cosmetic drops", "Включить получение косметических эффектов", "Enable cosmetic rewards", "mtx мтх скины"],
     ["cosmetics//cSubBtnPets", "#cPetsEnabled", "Питомцы", "Pets", "Настроить награды и тиры питомцев", "Set pet rewards and tiers", "петы /pet"],
@@ -110,6 +113,7 @@ const quickSearch = (() => {
     ["campaign/qol", "#qolSuppressShroudWalker", "Отключение Shroud Walker", "Disable Shroud Walker", "Убрать телепорт пояса Headhunter", "Prevent Headhunter teleports", "hh хх хедхантер qol удобства"],
     ["campaign/qol", "#qolFixAct4Softlocks", "Фиксы софтлоков Акта 4", "Act 4 softlock fixes", "Двери The Grand Arena (Daresso) и Oriath Portal в The Ascent", "The Grand Arena (Daresso) doors and The Ascent Oriath Portal", "софтлок softlock акт 4 act 4 daresso дарессо grand arena ascent oriath resonator резонатор портал"],
     ["campaign/qol", "#qolFixNaturalMapTierDrops", "Естественный дроп карт +1/+2 тира", "Natural +1/+2 map tier drops", "Восстановить базовый апгрейд тира карт без нодов Атласа и Voidstones", "Restore natural higher-tier map drops without Atlas nodes or Voidstones", "карты тир tier +1 +2 map drop qol удобства"],
+    ["campaign/qol/btnJumpQolDeposit", "#v1448Title", "Приоритет вкладок при Ctrl+Click", "Ctrl+Click tab priority", "Порядок вкладок личного тайника", "Personal stash tab order", "тайник назначение qol stash deposit affinity ctrl click"],
     ["campaign/qol/btnJumpQolLimits", "#v1421Title", "Лимиты персонажа и золото", "Character limits and gold", "Радиус автоподбора золота и ограничения татуировок и самоцветов", "Gold auto-pickup radius and tattoo and jewel limits", "золото подбор вневременной радиус qol gold timeless impossible escape"],
     ["campaign/campaign/v1404Btn", "#v1404Title", "Синхронизация прогрессии", "Progression sync", "Возврат потери XP, кривая штрафа добычи, сверка прогрессии и правила лиги", "XP penalty recovery, drop penalty curve, progression sync and league rules", "опыт очки уровень xp passive points level штраф добыча лига опыт камней penalty drop league gem"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsXp", "Опыт в актах", "Campaign XP", "Множитель опыта в кампании", "Scale experience in acts", "опыт xp экспа"],
@@ -342,7 +346,7 @@ const quickSearch = (() => {
 
     const params = new Map((leaguesData?.params || []).map(p => [p.key,p]));
     for (const el of document.querySelectorAll('main [data-page] :is(' + scan + ')')) {
-      if (el.closest('[hidden],dialog,[data-v14-bar],[data-v14-panel]') || el.matches('[data-tree]')) continue;
+      if (el.closest('[hidden],dialog,[data-v14-bar],[data-v14-panel],#v1448Card') || el.matches('[data-tree]')) continue;
       const isLabel = el.matches('label,.toggle-row,.chk-row');
       const node = isLabel ? el.control || el.querySelector('input,select,button') ||
         el.closest('.field')?.querySelector('input,select') : el;
@@ -607,7 +611,7 @@ const quickSearch = (() => {
       }
       if (item.selector.startsWith('#qol') && !qolConvenienceLoaded && performance.now() < end)
         return requestAnimationFrame(reveal);
-      if (item.view === 'qol' && !item.selector.startsWith('#qol') && item.selector !== '#v1421Title' && typeof lootLoaded !== 'undefined' && !lootLoaded && performance.now() < end)
+      if (item.view === 'qol' && !item.selector.startsWith('#qol') && item.selector !== '#v1421Title' && item.selector !== '#v1448Title' && typeof lootLoaded !== 'undefined' && !lootLoaded && performance.now() < end)
         return requestAnimationFrame(reveal);
       if (!node?.getClientRects().length) {
         if (performance.now() < end) return requestAnimationFrame(reveal);

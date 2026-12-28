@@ -253,6 +253,19 @@ public sealed class StashAdminService
         readMethod.MakeGenericMethod(typeof(int)).Invoke(db, [work]);
     }
 
+    internal static object? StashSource => Saves.IsOpen
+        ? typeof(Saves).GetProperty("Db", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) : null;
+
+    internal static IEnumerable<InspectEngine.Target> PersonalTargets()
+    {
+        foreach (var key in ReadAllPersonalStashKeys())
+        {
+            var (account, league) = ParsePersonalStashKey(key);
+            if (account.Length > 0 && !IsInternalStashKey(account) && AccountStash.Key(account, league) == key)
+                yield return new(account, league, key);
+        }
+    }
+
     static List<string> ReadAllPersonalStashKeys()
     {
         var keys = new List<string>();

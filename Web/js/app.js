@@ -902,6 +902,12 @@ function bsIco(art, kind = 'item', cls = '') {
 // Classic tab scripts share this JSON client. Keep window.fetch untouched.
 function apiErrorMessage(status, body) {
   const messagesByCode = {
+    conflict: ['Данные изменились или ресурс занят. Обновите данные и повторите действие.', 'Data changed or the resource is busy. Refresh and try again.'],
+    range: ['Проверьте допустимые значения.', 'Check the allowed values.'],
+    forbidden: ['Нет доступа. Проверьте права и привязку к персонажу.', 'Access denied. Check permissions and character verification.'],
+    missing: ['Данные недоступны. Обновите список.', 'Data unavailable. Refresh the list.'],
+    unavailable: ['Сервис временно недоступен.', 'The service is temporarily unavailable.'],
+    io: ['Не удалось выполнить операцию с файлом.', 'The file operation failed.'],
     invalid_boss: ['Проверьте предмет, веса и режим защиты.', 'Check the item, weights and protection mode.'],
     portal_range: ['Порт должен быть от 1024 до 65535.', 'Port must be between 1024 and 65535.'],
     portal_conflict: ['Гостевому порталу нужен отдельный порт.', 'The guest portal needs a separate port.'],
@@ -2176,6 +2182,8 @@ function resolveAdminRoute(overrideHash) {
       return { tab: 'campaign', view: 'campaign', sub: 'campaign', v14: '', fromUrl, legacy: true };
     if (url.tab === 'campaign' && campPart === 'progression')
       return { tab: 'campaign', view: 'campaign', sub: 'campaign', v14: '', legacyFocus: '#v1404Title', progressionRoute: true, hashRest: url.hashRest || [], fromUrl };
+    if (url.tab === 'campaign' && campPart === 'deposit')
+      return { tab: 'campaign', view: 'qol', sub: '', v14: '', legacyFocus: '#v1448Title', depositRoute: true, hashRest: url.hashRest || [], fromUrl };
     if (url.tab === 'campaign' && campPart === 'limits')
       return { tab: 'campaign', view: 'qol', sub: '', v14: '', legacyFocus: '#v1421Title', limitsRoute: true, hashRest: url.hashRest || [], fromUrl };
     if (pageMap.has(url.tab)) {
@@ -2355,6 +2363,7 @@ function preselectAdminRoute(route) {
   page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== validView));
   restoreAdminSubtabs(route, true);
   if (typeof setV14ProgressionRouteActive === 'function') setV14ProgressionRouteActive(!!route.progressionRoute);
+  if (typeof v14Deposit !== 'undefined') v14Deposit.route = !!route.depositRoute;
   if (typeof setV14LimitsRouteActive === 'function') setV14LimitsRouteActive(!!route.limitsRoute);
 }
 
@@ -2403,6 +2412,7 @@ function computeAdminCanonicalHash() {
     sub = getSaved('difficulty') || '';
     if (sub === 'base' || sub === 'monsters' || sub === 'private_league') sub = '';
   } else if (tab === 'campaign' && view === 'qol') {
+    if (typeof v14Deposit !== 'undefined' && v14Deposit.route) return 'campaign/deposit';
     if (typeof isV14LimitsRouteActive === 'function' && isV14LimitsRouteActive()) return 'campaign/limits';
   } else if (tab === 'campaign' && view === 'campaign') {
     sub = document.querySelector('#panelCampaign .bs-subtab.active')?.dataset.sub || getSaved('campaign') || '';
@@ -2437,7 +2447,7 @@ function activateAdminRouteAfterAuth() {
   const route = initialAdminRoute || resolveAdminRoute();
   loadGems();
   if (!(route.tab === 'gems' && route.view === 'awakened')) loadPresetsForScope('gems');
-  switchTab(route.tab, route.view, { tree: route.sub, v14: route.v14, legacyFocus: route.legacyFocus, progressionRoute: !!route.progressionRoute, limitsRoute: !!route.limitsRoute, skipPersist: route.fromUrl, fromHistory: true, force: true });
+  switchTab(route.tab, route.view, { tree: route.sub, v14: route.v14, legacyFocus: route.legacyFocus, progressionRoute: !!route.progressionRoute, limitsRoute: !!route.limitsRoute, depositRoute: !!route.depositRoute, skipPersist: route.fromUrl, fromHistory: true, force: true });
   syncAdminUrl(true, route.legacy);
   if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'ladder' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') {
     renderChallenges();
@@ -2500,6 +2510,10 @@ function switchTab(tab, requestedView, opts = {}) {
   syncClientTooltipNotice(tab);
   const validRequested = requestedView && page.querySelector(`[data-view="${CSS.escape(requestedView)}"]`) ? requestedView : '';
   const view = validRequested || page.querySelector('.view-btn.active')?.dataset.open || tab;
+  if (typeof v14Deposit !== 'undefined') {
+    v14Deposit.route = view === 'qol' && !!opts.depositRoute;
+    if (view !== 'qol') v14Deposit.leave();
+  }
   if (previous === 'leagues' && view !== 'leagues' && typeof leaguesHubMirrors !== 'undefined') {
     leaguesHubMirrors.unmountEmbeddedBreachTree();
   }
@@ -2591,6 +2605,7 @@ function switchTab(tab, requestedView, opts = {}) {
     if (typeof qolConvenienceLoaded !== 'undefined' && !qolConvenienceLoaded)
       loadView('qol', loadQolConvenience, null);
     if (!lootLoaded) loadView('loot', loadLoot, null);
+    if (typeof v14Deposit !== 'undefined') v14Deposit.enter();
     if (typeof loadV14Limits === 'function') {
       loadView('v1421', () => loadV14Limits({ keepDraft: typeof isV14LimitsDirty === 'function' && isV14LimitsDirty() }), null);
     }
@@ -2877,7 +2892,7 @@ function initApp() {
         const route = resolveAdminRoute(overrideHash);
         restoreAdminSubtabs(route, false);
         const campaignSub = route.tab === 'campaign' && route.view === 'campaign' ? (route.sub || 'campaign') : '';
-        switchTab(route.tab, route.view, { tree: route.sub, campaignSub, v14: route.v14, legacyFocus: route.legacyFocus, progressionRoute: !!route.progressionRoute, limitsRoute: !!route.limitsRoute, skipPersist: false, fromHistory: true, force: route.tab === 'core' || route.tab === 'trees' || !!route.v14 || !!route.progressionRoute || !!route.limitsRoute });
+        switchTab(route.tab, route.view, { tree: route.sub, campaignSub, v14: route.v14, legacyFocus: route.legacyFocus, progressionRoute: !!route.progressionRoute, limitsRoute: !!route.limitsRoute, depositRoute: !!route.depositRoute, skipPersist: false, fromHistory: true, force: route.tab === 'core' || route.tab === 'trees' || !!route.v14 || !!route.progressionRoute || !!route.limitsRoute || !!route.depositRoute });
         if (route.legacy) syncAdminUrl(true, true);
       } finally {
         adminHistoryNavigating = false;
