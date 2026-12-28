@@ -53,6 +53,10 @@ public sealed class V14Engine : IDisposable
     TattoosEngine? _tattoos;
     VariantsEngine? _variants;
     SeedsEngine? _seeds;
+    CurrencyEngine? _currency;
+    MapOrbsEngine? _mapOrbs;
+    RecipesEngine? _recipes;
+    RecombinatorPreview? _recombinator;
 
     public V14Engine(BalanceStudioState state, string ownerId, Action<string> log, V14Registry? registry = null)
     {
@@ -84,6 +88,10 @@ public sealed class V14Engine : IDisposable
     public TattoosEngine? Tattoos => Volatile.Read(ref _tattoos);
     public VariantsEngine? Variants => Volatile.Read(ref _variants);
     public SeedsEngine? Seeds => Volatile.Read(ref _seeds);
+    public CurrencyEngine? Currency => Volatile.Read(ref _currency);
+    public MapOrbsEngine? MapOrbs => Volatile.Read(ref _mapOrbs);
+    public RecipesEngine? Recipes => Volatile.Read(ref _recipes);
+    public RecombinatorPreview? Recombinator => Volatile.Read(ref _recombinator);
     public bool IsDisposed => Volatile.Read(ref _disposed) != 0;
     public bool HasAnyActiveSections => Volatile.Read(ref _activeSectionCount) > 0;
 
@@ -166,6 +174,22 @@ public sealed class V14Engine : IDisposable
     internal void AttachSeeds(SeedsEngine seeds) => Volatile.Write(ref _seeds, seeds);
 
     internal void DetachSeeds(SeedsEngine seeds) => Interlocked.CompareExchange(ref _seeds, null, seeds);
+
+    internal void AttachCurrency(CurrencyEngine currency) => Volatile.Write(ref _currency, currency);
+
+    internal void DetachCurrency(CurrencyEngine currency) => Interlocked.CompareExchange(ref _currency, null, currency);
+
+    internal void AttachMapOrbs(MapOrbsEngine mapOrbs) => Volatile.Write(ref _mapOrbs, mapOrbs);
+
+    internal void DetachMapOrbs(MapOrbsEngine mapOrbs) => Interlocked.CompareExchange(ref _mapOrbs, null, mapOrbs);
+
+    internal void AttachRecipes(RecipesEngine recipes) => Volatile.Write(ref _recipes, recipes);
+
+    internal void DetachRecipes(RecipesEngine recipes) => Interlocked.CompareExchange(ref _recipes, null, recipes);
+
+    internal void AttachRecombinator(RecombinatorPreview recombinator) => Volatile.Write(ref _recombinator, recombinator);
+
+    internal void DetachRecombinator(RecombinatorPreview recombinator) => Interlocked.CompareExchange(ref _recombinator, null, recombinator);
 
     /// <summary>Zero-allocation hot-path check when no v1.4 sections are active.</summary>
     public bool IsSectionActive(string slug)
@@ -515,6 +539,10 @@ public sealed class V14Engine : IDisposable
             Volatile.Write(ref _tattoos, null);
             Volatile.Write(ref _variants, null);
             Volatile.Write(ref _seeds, null);
+            Volatile.Write(ref _currency, null);
+            Volatile.Write(ref _mapOrbs, null);
+            Volatile.Write(ref _recipes, null);
+            Volatile.Write(ref _recombinator, null);
         }
     }
 }

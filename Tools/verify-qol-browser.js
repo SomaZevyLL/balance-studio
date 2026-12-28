@@ -592,6 +592,46 @@ async function main() {
             await respondJson(p.requestId, { ok: true, config: mockCraftingConfig, summary: {}, targetCategories: [{ id: 'jewel', labelRu: 'Самоцвет', labelEn: 'Jewel' }] });
             return;
           }
+          if (url.pathname === '/api/v14/recombinator/catalog') {
+            const isEn = url.searchParams.get('lang') === 'en';
+            await respondJson(p.requestId, {
+              ok: true,
+              available: true,
+              revision: 1,
+              bases: [
+                { index: 0, name: 'Rusted Sword', className: 'One Hand Sword', classGroup: 'One Hand Sword', maxPrefix: 3, maxSuffix: 3 },
+                { index: 1, name: 'Iron Hat', className: 'Helmet', classGroup: 'Helmet', maxPrefix: 3, maxSuffix: 3 },
+              ],
+              mods: [
+                { index: 0, label: isEn ? 'Prefix (1): +10 Life' : 'Префикс (1): +10 к здоровью', genType: 1, level: 1, families: [1], baseIndices: [0, 1] },
+                { index: 1, label: isEn ? 'Suffix (1): +10 Strength' : 'Суффикс (1): +10 к силе', genType: 2, level: 1, families: [2], baseIndices: [0, 1] },
+              ],
+            });
+            return;
+          }
+          if (url.pathname === '/api/v14/recombinator') {
+            const aRaw = url.searchParams.get('a') || 'p:';
+            const bRaw = url.searchParams.get('b') || 'p:';
+            const evalSide = (side, raw) => {
+              if (raw.startsWith('u:')) return { side, mode: 'unpredictable', valid: true, gold: 1000, dust: 500, chanceBps: null, reason: null };
+              const count = raw.length > 2 ? raw.slice(2).split(',').filter(Boolean).length : 0;
+              if (count === 0) return { side, mode: 'predictable', valid: false, gold: 1200, dust: 0, chanceBps: 0, reason: 'Select at least one modifier' };
+              return { side, mode: 'predictable', valid: true, gold: 1200, dust: count === 1 ? 300 : 750, chanceBps: count === 1 ? 7200 : 4100, reason: null };
+            };
+            const rowA = evalSide('A', aRaw);
+            const rowB = evalSide('B', bRaw);
+            const deltaGold = (rowA.gold != null && rowB.gold != null) ? rowB.gold - rowA.gold : null;
+            const deltaDust = (rowA.dust != null && rowB.dust != null) ? rowB.dust - rowA.dust : null;
+            const deltaChance = (rowA.valid && rowB.valid && rowA.chanceBps != null && rowB.chanceBps != null) ? rowB.chanceBps - rowA.chanceBps : null;
+            await respondJson(p.requestId, {
+              ok: true, revision: 1,
+              pair: { compatible: true, base0: 'Rusted Sword', base1: 'Rusted Sword', ilvl0: 84, ilvl1: 84 },
+              rows: [rowA, rowB],
+              delta: { gold: deltaGold, dust: deltaDust, chanceBps: deltaChance },
+              total: 2, page: 1,
+            });
+            return;
+          }
           if (url.pathname === '/api/crafting/mods/search') {
             await respondJson(p.requestId, { total: 0, items: [] });
             return;
@@ -2784,6 +2824,82 @@ async function main() {
             await until(`document.querySelector('${cardId}').hidden`, `1C panel ${cardId} closed via Back to settings`);
           }
 
+          // 1y-w2) Wave 2 Chrome smoke checks: V14-28, V14-30, V14-31, V14-32, V14-33, V14-35, V14-49
+          for (const [tabId, tabKey, btnId, cardId, titleId, hashExp] of [
+            ['#tabBtnUniques', 'uniques', '#v1430Btn', '#v1430', '#v1430Title', '#uniques/variants'],
+            ['#tabBtnIdols', 'idols', '#v1428Btn', '#v1428', '#v1428Title', '#idols/tattoos'],
+            ['#tabBtnIdols', 'idols', '#v1431Btn', '#v1431', '#v1431Title', '#idols/seeds'],
+            ['#tabBtnCrafting', 'crafting', '#v1432Btn', '#v1432', '#v1432Title', '#crafting/currency'],
+            ['#tabBtnCrafting', 'crafting', '#v1433Btn', '#v1433', '#v1433Title', '#crafting/maporbs'],
+            ['#tabBtnGamba', 'gamba', '#v1435Btn', '#v1435', '#v1435Title', '#gamba/recipes'],
+          ]) {
+            await click(tabId);
+            await until(`document.querySelector('${tabId}.active') !== null`, `W2 tab ${tabKey} active`);
+            await click(`section[data-page="${tabKey}"] [data-v14-menu="${tabKey}"] > summary`);
+            await until(`document.querySelector('section[data-page="${tabKey}"] [data-v14-menu="${tabKey}"]')?.open === true`, `W2 menu ${tabKey} open`);
+            await click(btnId);
+            await until(`!document.querySelector('${cardId}').hidden && (document.querySelector('${titleId}')?.textContent || '').trim().length > 0`, `W2 panel ${cardId} visible`);
+            const w2Meta = await js(`(() => {
+              const card = document.querySelector('${cardId}');
+              const hdr = document.querySelector('#studioHeader');
+              const tabs = [...hdr.querySelectorAll('.tab')];
+              const tops = tabs.map(t => Math.round(t.getBoundingClientRect().top));
+              return {
+                hash: location.hash,
+                title: (document.querySelector('${titleId}')?.textContent || '').trim(),
+                hdrH: Math.round(hdr.getBoundingClientRect().height),
+                topSpread: Math.max(...tops) - Math.min(...tops),
+                docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+                cyr: (card?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
+              };
+            })()`);
+            assert(w2Meta.hash === hashExp && w2Meta.title.length > 0
+              && w2Meta.hdrH <= 102 && w2Meta.topSpread <= 2 && w2Meta.docOv <= 1
+              && (lang !== 'en' || w2Meta.cyr === 0),
+              `W2 panel ${cardId} check failed (${lang} ${width}x${height}): ` + JSON.stringify(w2Meta));
+
+            if (cardId === '#v1432') {
+              await until(`window.v14Currency?.getState?.().loaded === true`, 'V14-32 loaded');
+              assert(await js(`document.querySelectorAll('#v1432 [data-v1432-group]').length === 9 || document.querySelector('#v1432MoreDet')?.open === false`), 'V14-32 groups and closed details');
+              const impText = await js(`document.querySelector('#v1432Imprint')?.textContent?.trim() || ''`);
+              assert(impText === (lang === 'ru' ? 'Слепок недоступен' : 'Imprint unavailable'), 'V14-32 imprint label: ' + impText);
+            }
+            if (cardId === '#v1433') {
+              await until(`window.v14MapOrbs?.getState?.().loaded === true`, 'V14-33 loaded');
+              assert(await js(`!document.querySelector('#v1433MoreDet')?.open && document.querySelectorAll('#v1433Rows tr').length === 16`), 'V14-33 16 tiers in closed details');
+            }
+            if (cardId === '#v1435') {
+              await until(`window.v14Recipes?.getState?.().loaded === true`, 'V14-35 loaded');
+              assert(await js(`!document.querySelector('#v1435PreviewBox')?.open`), 'V14-35 Remaining details starts closed');
+            }
+
+            await click(`section[data-page="${tabKey}"] [data-v14-back]`);
+            await until(`document.querySelector('${cardId}').hidden`, `W2 panel ${cardId} closed via Back to settings`);
+          }
+
+          // V14-49 Recombinator A/B inside #craftSubSim
+          await click('#tabBtnCrafting');
+          await until(`!document.querySelector('#panelCrafting').classList.contains('hidden')`, 'Crafting active for V14-49');
+          await click('#cSubSim');
+          await until(`!document.querySelector('#craftSubSim').classList.contains('hidden')`, '#craftSubSim visible');
+          await click('#v1449Summary');
+          await until(`document.querySelector('#v1449Details')?.open === true && document.querySelector('#v1449Base0') !== null`, 'V14-49 catalog loaded and expanded');
+          await click('#v1449Compare');
+          await until(`(document.querySelector('#v1449ChanceDelta')?.textContent || '').includes('-')`, 'V14-49 B-A chance delta computed');
+          await click('#v1449Swap');
+          await until(`(document.querySelector('#v1449ChanceDelta')?.textContent || '').includes('+')`, 'V14-49 Swap A/B reverses B-A sign');
+          await setVal('#v1449AMode', 'unpredictable', 'change');
+          await click('#v1449Compare');
+          await until(`document.querySelector('#v1449ChanceA')?.textContent?.trim() === '—'`, 'V14-49 unpredictable mode shows em-dash');
+          const rcMeta = await js(`({
+            unsavedHidden: document.querySelector('#bsUnsavedBar').classList.contains('hidden'),
+            cyr: (document.querySelector('#v1449Details')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
+            docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth
+          })`);
+          assert(rcMeta.unsavedHidden && rcMeta.docOv <= 1 && (lang !== 'en' || rcMeta.cyr === 0),
+            `V14-49 check failed (${lang} ${width}x${height}): ` + JSON.stringify(rcMeta));
+          await click('#v1449Summary');
+
           // Return cleanly to Difficulty
           await click('#tabBtnDifficulty');
           await until(`!document.querySelector('#panelDifficulty').classList.contains('hidden')`, 'returned cleanly to Difficulty');
@@ -3162,6 +3278,30 @@ async function main() {
         })()`);
         assert(contentMeta.selectCount === 2 && contentMeta.allSelectsOk, 'Content readiness <select> elements must not be vertically clipped: ' + JSON.stringify(contentMeta));
         assert(!contentMeta.hasMojibake && !contentMeta.hasRawMdPath, 'Content readiness must not contain Â§ or raw .md# paths');
+
+        // 2c) Wave 2 guest portal screens (#core/variants & #core/seeds)
+        await click('[data-portal-v14-subtabs="core"] [data-portal-v14-sub="variants"]');
+        await until(`document.querySelector('#v1430Title') !== null && (document.querySelector('#v1430PortalCount')?.textContent || '').trim().length > 0`, 'guest #core/variants loaded');
+        const gVarMeta = await js(`({
+          hash: location.hash,
+          title: document.querySelector('#v1430Title')?.textContent?.trim() || '',
+          count: document.querySelector('#v1430PortalCount')?.textContent?.trim() || '',
+          cyr: (document.querySelector('#v1430')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length
+        })`);
+        assert(gVarMeta.hash === '#core/variants' && gVarMeta.title.length > 0 && gVarMeta.count.includes('248') && (lang !== 'en' || gVarMeta.cyr === 0),
+          'Guest #core/variants check failed: ' + JSON.stringify(gVarMeta));
+
+        await click('[data-portal-v14-subtabs="core"] [data-portal-v14-sub="seeds"]');
+        await until(`document.querySelector('#v1431Title') !== null && (document.querySelector('#v1431PortalNotice')?.textContent || '').trim().length > 0`, 'guest #core/seeds loaded');
+        const gSeedMeta = await js(`({
+          hash: location.hash,
+          notice: document.querySelector('#v1431PortalNotice')?.textContent?.trim() || '',
+          cyr: (document.querySelector('#v1431')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length
+        })`);
+        assert(gSeedMeta.hash === '#core/seeds'
+          && gSeedMeta.notice.includes(lang === 'ru' ? 'Если узел затронут' : 'If affected')
+          && (lang !== 'en' || gSeedMeta.cyr === 0),
+          'Guest #core/seeds check failed: ' + JSON.stringify(gSeedMeta));
 
         // 2g) Guest 8th tab (Drop Feed) mounts cleanly with 0 errors and no horizontal overflow
         await click('[data-ptab="dropfeed"]');

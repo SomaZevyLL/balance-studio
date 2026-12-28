@@ -5741,6 +5741,257 @@ async function runV14FrameworkVmTests() {
     check(gpDom.jumpList.children.some(b => b.textContent.includes('Variants')),
       'Portal Ctrl+K finds #core/variants in EN');
   }
+
+  // Wave 2 Batch 2-2: V14-32 (Currency permissions) + V14-33 (Map orbs) + V14-35 (Vendor recipes) + V14-49 (Recombinator A/B)
+  {
+    const currencyJs = scripts.get('js/v14-currency.js') || '';
+    const mapOrbsJs = scripts.get('js/v14-maporbs.js') || '';
+    const recipesJs = scripts.get('js/v14-recipes.js') || '';
+    const craftJs = scripts.get('js/tab-crafting.js') || '';
+    const portalHtmlB2 = read('portal.html');
+    const craftingSecB2 = html.split('data-page="crafting"')[1]?.split('</section>')[0] || '';
+    const gambaSecB2 = html.split('data-page="gamba"')[1]?.split('</section>')[0] || '';
+    const craftSimBlock = craftingSecB2.split('id="craftSubSim"')[1]?.split('id="v1420Btn"')[0] || '';
+    const rcSlice = craftJs.slice(craftJs.indexOf('V14-49: RECOMBINATOR'));
+
+    check(currencyJs.length > 0 && mapOrbsJs.length > 0 && recipesJs.length > 0
+      && craftingSecB2.includes('id="v1432Btn"') && craftingSecB2.includes('id="v1432"')
+      && craftingSecB2.includes('id="v1433Btn"') && craftingSecB2.includes('id="v1433"')
+      && gambaSecB2.includes('id="v1435Btn"') && gambaSecB2.includes('id="v1435"')
+      && craftSimBlock.includes('id="v1449Details"') && craftSimBlock.includes('id="v1449Title"')
+      && !craftingSecB2.includes('id="v1449Btn"')
+      && html.indexOf('/js/v14-sockets.js') < html.indexOf('/js/v14-currency.js')
+      && html.indexOf('/js/v14-currency.js') < html.indexOf('/js/v14-maporbs.js')
+      && !portalHtmlB2.includes('v14-currency.js')
+      && !portalHtmlB2.includes('v14-maporbs.js')
+      && !portalHtmlB2.includes('v14-recipes.js')
+      && (html.match(/id="bsUnsavedBar"/g) || []).length === 1,
+      'V14-32/33/35/49 static hosts live in #panelCrafting/#craftSubSim/#panelGamba, no v1449Btn, excluded from portal.html, single #bsUnsavedBar');
+
+    for (const [name, src] of [
+      ['v14-currency.js', currencyJs],
+      ['v14-maporbs.js', mapOrbsJs],
+      ['v14-recipes.js', recipesJs],
+      ['tab-crafting.js#v1449', rcSlice],
+    ]) {
+      check(!src.includes('innerHTML') && !src.includes('insertAdjacentHTML')
+        && !/#[0-9a-fA-F]{3,8}\b/.test(src)
+        && !/\bfetch\s*\(/.test(src)
+        && !/\bbsView\s*\([^)]*,\s*true\s*\)/.test(src),
+        `${name} uses pure DOM without innerHTML, hex colors, raw fetch(), or bsView(..., true)`);
+    }
+    check(!rcSlice.includes('studioNav.register') && !rcSlice.includes('BS14.register'),
+      'V14-49 has no BS14 button and no save bar registration');
+    check(craftJs.includes('#v1449Details') && craftJs.includes('data-v14-panel'),
+      'tab-crafting.js ignores bubbling events from #v1432/#v1433/#v1449 so craftingDraft never dirties');
+
+    // Ctrl+K search destinations (RU & EN)
+    for (const [q, expectedTab, expectedSel, expectedSub] of [
+      ['конфликт', 'crafting', '#v1432Title', 'v1432Btn'],
+      ['eternal', 'crafting', '#v1432Title', 'v1432Btn'],
+      ['слепок', 'crafting', '#v1432Title', 'v1432Btn'],
+      ['горизонты', 'crafting', '#v1433Title', 'v1433Btn'],
+      ['harbinger', 'crafting', '#v1433Title', 'v1433Btn'],
+      ['соло', 'gamba', '#v1435Title', 'v1435Btn'],
+      ['vendor recipe', 'gamba', '#v1435Title', 'v1435Btn'],
+      ['рекомбинатор', 'crafting', '#v1449Title', 'cSubSim'],
+      ['recombinator', 'crafting', '#v1449Title', 'cSubSim'],
+    ]) {
+      searchContext.lang = /[а-яё]/i.test(q) ? 'ru' : 'en';
+      const hits = jump.results(jump.build(), q);
+      check(hits.some(h => h.item.selector === expectedSel && h.item.tab === expectedTab && h.item.sub === expectedSub),
+        `V14-32/33/35/49 Ctrl+K "${q}" reaches ${expectedSel} via ${expectedTab}//${expectedSub}`);
+    }
+
+    // Shared VM harness for V14-32, V14-33, V14-35 + real BS14 order check
+    const b2Dom = createMiniDom();
+    const b2Craft = b2Dom.sectionByTab.get('crafting');
+    const b2Gamba = b2Dom.sectionByTab.get('gamba');
+    for (const [sec, id] of [[b2Craft, 'v1420'], [b2Craft, 'v1432'], [b2Craft, 'v1433'], [b2Gamba, 'v1435']]) {
+      const b = b2Dom.document.createElement('button');
+      b.id = id + 'Btn';
+      b.hidden = true;
+      const card = b2Dom.document.createElement('div');
+      card.id = id;
+      card.className = 'v14-card';
+      card.hidden = true;
+      const h2 = b2Dom.document.createElement('h2');
+      h2.id = id + 'Title';
+      h2.setAttribute('tabindex', '-1');
+      card.append(h2);
+      sec.append(b, card);
+    }
+
+    const walkB2 = node => {
+      if (!node) return '';
+      let out = node.textContent || '';
+      if (node.children) for (const c of node.children) out += ' ' + walkB2(c);
+      return out;
+    };
+
+    const socketsJs = scripts.get('js/v14-sockets.js') || '';
+    const v14JsSrc = scripts.get('js/v14.js') || '';
+    let b2ViewResets = 0;
+    const b2NavBaselines = new Map();
+    const b2NavHandlers = new Map();
+    const b2Ctx = vm.createContext({
+      console, setTimeout, clearTimeout, structuredClone, URLSearchParams, AbortController,
+      document: b2Dom.document,
+      $: id => b2Dom.document.getElementById(id),
+      lang: 'ru',
+      CSS: { escape: s => String(s) },
+      bsView: (_k, reset) => { if (reset) b2ViewResets++; return new AbortController().signal; },
+      bsToast: () => {},
+      bsConfirm: async () => true,
+      latestRequest: () => ({ begin: () => () => true, cancel() {} }),
+      studioNav: {
+        baseline: (k, fn) => b2NavBaselines.set(k, fn()),
+        patchBaseline: (k, patch) => b2NavBaselines.set(k, Object.assign({}, b2NavBaselines.get(k) || {}, patch)),
+        register: (k, h) => b2NavHandlers.set(k, h),
+        refresh: () => {},
+        syncUnsavedBar: () => {},
+      },
+      apiRequest: async (url, opts) => {
+        if (url.startsWith('/api/v14/currency')) {
+          const en = url.includes('lang=en');
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 1,
+              config: { enabled: false, deny: [], protectSixLink: false },
+              meta: {
+                rows: ['eldritch','conflict','dominance','fracture','mist','tainted','volatile','vaalFlask','vaalMap'].map(g => ({
+                  group: g,
+                  category: g === 'tainted' ? 'second' : ['volatile','vaalFlask','vaalMap'].includes(g) ? 'more' : 'main',
+                  label: en ? g.toUpperCase() : 'Группа ' + g,
+                  description: '',
+                  available: true,
+                  blocked: false,
+                  itemCount: 1,
+                  availableCount: 1,
+                  members: [{ name: 'Test Orb', available: true }],
+                })),
+                sixLinkSupported: true,
+                imprintAvailable: false,
+              }
+            }
+          };
+        }
+        if (url.startsWith('/api/v14/maporbs')) {
+          const en = url.includes('lang=en');
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 1,
+              config: { enabled: false, upgrade: false, horizonLegacy: false, maxTier: 16 },
+              meta: {
+                available: true, upgradeOrbAvailable: true, horizonOrbAvailable: true,
+                note: en ? 'Horizon on generic keys is blocked.' : 'Смена на общих ключах отключена.',
+                tiers: Array.from({ length: 16 }, (_, i) => ({ tier: i + 1, generic: 1, legacy: i === 0 ? 1 : 2, horizonAlternatives: i === 0 ? 0 : 1 })),
+              }
+            }
+          };
+        }
+        if (url === '/api/v14/recipes/preview' && opts?.method === 'POST') {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true,
+              used: [{ base: 'Metadata/Items/Currency/CurrencyIdentification', name: 'Scroll of Wisdom', count: 5 }],
+              rewards: [{ id: 'r1', base: 'Metadata/Items/Currency/CurrencyUpgradeToMagic', name: 'Orb of Transmutation', count: 1 }],
+              left: [{ base: 'Metadata/Items/Currency/CurrencyIdentification', name: 'Scroll of Wisdom', count: 1 }],
+            }
+          };
+        }
+        if (url.startsWith('/api/v14/recipes')) {
+          return {
+            ok: true, status: 200,
+            data: {
+              ok: true, version: 1,
+              config: { enabled: false, leagues: [], rules: [] },
+              meta: {
+                bases: [
+                  { id: 'Metadata/Items/Currency/CurrencyIdentification', name: 'Scroll of Wisdom', maxStack: 40 },
+                  { id: 'Metadata/Items/Currency/CurrencyUpgradeToMagic', name: 'Orb of Transmutation', maxStack: 40 },
+                ],
+                leagues: ['Standard'],
+                maxRules: 32, maxInputs: 4, maxInputCount: 100,
+              }
+            }
+          };
+        }
+        return { ok: true, status: 200, data: { ok: true, version: 1, config: {}, meta: {} } };
+      },
+    });
+    b2Ctx.window = b2Ctx;
+    vm.runInContext(v14JsSrc, b2Ctx, { filename: 'v14.js' });
+    vm.runInContext(socketsJs, b2Ctx, { filename: 'v14-sockets.js' });
+    vm.runInContext(currencyJs, b2Ctx, { filename: 'v14-currency.js' });
+    vm.runInContext(mapOrbsJs, b2Ctx, { filename: 'v14-maporbs.js' });
+    vm.runInContext(recipesJs, b2Ctx, { filename: 'v14-recipes.js' });
+
+    const craftOrder = b2Ctx.BS14.forTab('crafting').map(s => s.key);
+    const gambaOrder = b2Ctx.BS14.forTab('gamba').map(s => s.key);
+    check(craftOrder.indexOf('sockets') === 0
+      && craftOrder.indexOf('currency') === 1
+      && craftOrder.indexOf('maporbs') === 2
+      && gambaOrder.indexOf('recipes') === 0,
+      `V14-32/33/35 BS14 menu positions match spec (#crafting: sockets=0, currency=1, maporbs=2; #gamba: recipes=0)`);
+
+    // Enter V14-32, verify 9 groups, Imprint label, closed Corruption details, draft survives EN switch
+    b2Ctx.BS14.select('crafting', 'currency', { history: false });
+    await new Promise(r => setTimeout(r, 10));
+    const sixCb = b2Dom.document.getElementById('v1432Six');
+    sixCb.checked = true;
+    sixCb.onchange();
+    check(b2Dom.document.getElementById('v1432Title')?.textContent === 'Правила применения валют'
+      && b2Dom.document.getElementById('v1432Imprint')?.textContent === 'Слепок недоступен'
+      && !b2Dom.document.getElementById('v1432MoreDet')?.open
+      && b2Dom.document.getElementById('v1432').querySelectorAll?.('[data-v1432-group]')?.length !== 0
+      && b2Ctx.v14Currency.isDirty() === true,
+      'V14-32 VM mounts RU labels, Imprint unavailable badge, closed Corruption details, and dirties draft');
+
+    // Enter V14-33, check 0 alternatives row and draft
+    b2Ctx.BS14.select('crafting', 'maporbs', { history: false });
+    await new Promise(r => setTimeout(r, 10));
+    const mtIn = b2Dom.document.getElementById('v1433MaxTier');
+    mtIn.value = '12';
+    mtIn.oninput();
+    check(b2Dom.document.getElementById('v1433Title')?.textContent === 'Сферы карт'
+      && walkB2(b2Dom.document.getElementById('v1433Rows')).includes('0 альтернатив')
+      && b2Ctx.v14MapOrbs.isDirty() === true
+      && b2Ctx.v14Currency.isDirty() === true,
+      'V14-33 VM mounts RU labels, displays 0 альтернатив, preserves sibling V14-32 draft');
+
+    // Enter V14-35, add a rule, run preview
+    b2Ctx.BS14.select('gamba', 'recipes', { history: false });
+    await new Promise(r => setTimeout(r, 10));
+    const b2ResetsBeforeLocal = b2ViewResets;
+    b2Dom.document.getElementById('v1435AddRuleBtn').onclick();
+    b2Dom.document.getElementById('v1435ApplyRuleBtn').onclick();
+    await b2Dom.document.getElementById('v1435RunPreviewBtn').onclick();
+    await new Promise(r => setTimeout(r, 10));
+    check(b2Dom.document.getElementById('v1435Title')?.textContent === 'Рецепты торговцев'
+      && b2Ctx.v14Recipes.isDirty() === true
+      && walkB2(b2Dom.document.getElementById('v1435PreviewOut')).includes('Scroll of Wisdom')
+      && !b2Dom.document.getElementById('v1435PreviewBox')?.open,
+      'V14-35 VM mounts RU labels, adds rule, runs preview, keeps Remaining details closed');
+
+    // Switch RU -> EN across all 3 panels: 0 Cyrillic, drafts intact, 0 bsView(..., true) resets
+    b2Ctx.lang = 'en';
+    b2Ctx.BS14.localize();
+    await new Promise(r => setTimeout(r, 10));
+    const en32 = walkB2(b2Dom.document.getElementById('v1432'));
+    const en33 = walkB2(b2Dom.document.getElementById('v1433'));
+    const en35 = walkB2(b2Dom.document.getElementById('v1435'));
+    check(!/[а-яё]/i.test(en32) && !/[а-яё]/i.test(en33) && !/[а-яё]/i.test(en35)
+      && b2Dom.document.getElementById('v1432Imprint')?.textContent === 'Imprint unavailable'
+      && b2Ctx.v14Currency.isDirty() === true
+      && b2Ctx.v14MapOrbs.isDirty() === true
+      && b2Ctx.v14Recipes.isDirty() === true
+      && b2ViewResets === b2ResetsBeforeLocal,
+      'V14-32/33/35 RU->EN emits 0 Cyrillic, preserves all 3 unsaved drafts, and never calls bsView(..., true)');
+  }
 }
 
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {

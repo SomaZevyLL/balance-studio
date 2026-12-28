@@ -2904,6 +2904,10 @@
         <div id="faustusItemsList" class="faustus-items-grid"></div>
       </div>
     </div>
+    <button type="button" class="btn-sm" id="v1435Btn" hidden></button>
+    <div class="v14-card" id="v1435" aria-labelledby="v1435Title" hidden>
+      <h2 id="v1435Title" tabindex="-1"></h2>
+    </div>
   </section>
 
   <section id="panelAccess" data-page="access" class="bs-page hidden">
@@ -4265,10 +4269,58 @@
       </div>
 
       <div id="cSimResults" class="card hidden"></div>
+      <details id="v1449Details" class="v14-card" style="margin-top:12px">
+        <summary id="v1449Summary" style="cursor:pointer;font-weight:600;color:var(--accent)"></summary>
+        <div id="v1449" style="margin-top:10px">
+          <div class="v14-tools">
+            <h2 id="v1449Title" tabindex="-1" style="margin:0;font-size:15px;color:var(--accent)"></h2>
+            <span id="v1449ReadOnly" class="badge"></span>
+            <button type="button" class="btn-sm" id="v1449Swap"></button>
+            <button type="button" class="btn-sm" id="v1449Compare"></button>
+          </div>
+          <div id="v1449Controls" style="margin-top:10px"></div>
+          <div id="v1449Error" class="field-hint" role="alert" style="color:var(--danger);margin-top:8px" hidden></div>
+          <div role="region" id="v1449Region" tabindex="0" style="margin-top:8px">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col" id="v1449ThMetric"></th>
+                  <th scope="col">A</th>
+                  <th scope="col">B</th>
+                  <th scope="col">B−A</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row" id="v1449Cost"></th>
+                  <td id="v1449CostA">—</td>
+                  <td id="v1449CostB">—</td>
+                  <td id="v1449CostDelta">—</td>
+                </tr>
+                <tr>
+                  <th scope="row" id="v1449Chance"></th>
+                  <td id="v1449ChanceA">—</td>
+                  <td id="v1449ChanceB">—</td>
+                  <td id="v1449ChanceDelta">—</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <div id="v1449Reasons" class="field-hint" style="margin-top:6px"></div>
+        </div>
+      </details>
     </div>
     <button type="button" class="btn-sm" id="v1420Btn" hidden></button>
+    <button type="button" class="btn-sm" id="v1432Btn" hidden></button>
+    <button type="button" class="btn-sm" id="v1433Btn" hidden></button>
     <div class="v14-card" id="v1420" aria-labelledby="v1420Title" hidden>
       <h2 id="v1420Title" tabindex="-1"></h2>
+    </div>
+    <div class="v14-card" id="v1432" aria-labelledby="v1432Title" hidden>
+      <h2 id="v1432Title" tabindex="-1"></h2>
+    </div>
+    <div class="v14-card" id="v1433" aria-labelledby="v1433Title" hidden>
+      <h2 id="v1433Title" tabindex="-1"></h2>
     </div>
   </section>
 
@@ -5588,6 +5640,9 @@
 <script src="/js/v14-variants.js"></script>
 <script src="/js/v14-tattoos.js"></script>
 <script src="/js/v14-seeds.js"></script>
+<script src="/js/v14-currency.js"></script>
+<script src="/js/v14-maporbs.js"></script>
+<script src="/js/v14-recipes.js"></script>
 <script src="/js/character-stats.js"></script>
 <script src="/js/drop-feed.js"></script>
 <script src="/js/death-recap.js"></script>

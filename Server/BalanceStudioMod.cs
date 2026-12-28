@@ -66,6 +66,10 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     TattoosEngine? _tattoosEngine;
     VariantsEngine? _variantsEngine;
     SeedsEngine? _seedsEngine;
+    CurrencyEngine? _currencyEngine;
+    MapOrbsEngine? _mapOrbsEngine;
+    RecipesEngine? _recipesEngine;
+    RecombinatorPreview? _recombinatorPreview;
 
     public void Load(IModContext mod)
     {
@@ -240,6 +244,22 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _seedsEngine = new SeedsEngine(formatter, mod.Log);
         mod.Lifetime.Own(_seedsEngine);
         _seedsEngine.Register(_v14Engine);
+
+        _currencyEngine = new CurrencyEngine(mod.Log);
+        mod.Lifetime.Own(_currencyEngine);
+        _currencyEngine.Register(_v14Engine);
+
+        _mapOrbsEngine = new MapOrbsEngine(mod.Log);
+        mod.Lifetime.Own(_mapOrbsEngine);
+        _mapOrbsEngine.Register(_v14Engine);
+
+        _recipesEngine = new RecipesEngine(mod.Log);
+        mod.Lifetime.Own(_recipesEngine);
+        _recipesEngine.Register(_v14Engine);
+
+        _recombinatorPreview = new RecombinatorPreview(formatter, mod.Log);
+        mod.Lifetime.Own(_recombinatorPreview);
+        _recombinatorPreview.Register(_v14Engine);
 
         _wavesEngine = new WavesEngine(_settingsCoordinator, mod.Log);
         mod.Lifetime.Own(_wavesEngine);
@@ -1217,6 +1237,14 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _formulaLab = null;
         _progressionEngine?.Dispose();
         _progressionEngine = null;
+        _recombinatorPreview?.Dispose();
+        _recombinatorPreview = null;
+        _recipesEngine?.Dispose();
+        _recipesEngine = null;
+        _mapOrbsEngine?.Dispose();
+        _mapOrbsEngine = null;
+        _currencyEngine?.Dispose();
+        _currencyEngine = null;
         _seedsEngine?.Dispose();
         _seedsEngine = null;
         _variantsEngine?.Dispose();

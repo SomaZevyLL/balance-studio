@@ -184,7 +184,35 @@ const CRAFT_I18N = {
       none: 'Нет', shaper: 'Создатель', elder: 'Древний', crusader: 'Крестоносец', redeemer: 'Избавительница', hunter: 'Охотник', warlord: 'Вождь'
     },
     simBase: 'База', simPool: 'Модов в пуле', simInj: 'Инжекций в пуле', simTopTitle: 'ТОП выпавших свойств',
-    simThMod: 'Свойство', simThHits: 'Выпало', simThPctRuns: '% от прокруток', simThPctRolls: '% среди роллов'
+    simThMod: 'Свойство', simThHits: 'Выпало', simThPctRuns: '% от прокруток', simThPctRolls: '% среди роллов',
+    rcTitle: 'Сравнение вариантов Recombinator',
+    rcCompare: 'Сравнить',
+    rcSwap: 'Поменять A и B',
+    rcReadOnly: 'Только расчёт',
+    rcMetric: 'Параметр',
+    rcCost: 'Золото и пыль',
+    rcChance: 'Шанс переноса',
+    rcPair: 'Пара предметов',
+    rcBase0: 'Предмет 1',
+    rcBase1: 'Предмет 2',
+    rcIlvl: 'Уровень предмета',
+    rcMod0: 'Свойство 1',
+    rcMod1: 'Свойство 2',
+    rcModeA: 'Режим A',
+    rcModeB: 'Режим B',
+    rcPred: 'Предсказуемый',
+    rcRand: 'Случайный',
+    rcModsA: 'Выбор A',
+    rcModsB: 'Выбор B',
+    rcUse0: 'Свойство предмета 1',
+    rcUse1: 'Свойство предмета 2',
+    rcGoldUnit: 'золото',
+    rcDustUnit: 'пыль',
+    rcPpUnit: 'п. п.',
+    rcUnavailable: 'Расчёт недоступен',
+    rcError: 'Не удалось выполнить сравнение.',
+    rcConflict: 'Данные обновились. Нажмите «Сравнить» после обновления каталога.',
+    rcRegion: 'Таблица сравнения Recombinator'
   },
   en: {
     pageTitle: 'Crafting & Pools',
@@ -350,7 +378,35 @@ const CRAFT_I18N = {
       none: 'None', shaper: 'Shaper', elder: 'Elder', crusader: 'Crusader', redeemer: 'Redeemer', hunter: 'Hunter', warlord: 'Warlord'
     },
     simBase: 'Base', simPool: 'Mods in pool', simInj: 'Injected in pool', simTopTitle: 'Top Rolled Implicits',
-    simThMod: 'Modifier', simThHits: 'Hits', simThPctRuns: '% of runs', simThPctRolls: '% of rolls'
+    simThMod: 'Modifier', simThHits: 'Hits', simThPctRuns: '% of runs', simThPctRolls: '% of rolls',
+    rcTitle: 'Compare recombinator options',
+    rcCompare: 'Compare',
+    rcSwap: 'Swap A and B',
+    rcReadOnly: 'Calculation only',
+    rcMetric: 'Metric',
+    rcCost: 'Gold and dust',
+    rcChance: 'Transfer chance',
+    rcPair: 'Item pair',
+    rcBase0: 'Item 1',
+    rcBase1: 'Item 2',
+    rcIlvl: 'Item level',
+    rcMod0: 'Modifier 1',
+    rcMod1: 'Modifier 2',
+    rcModeA: 'Mode A',
+    rcModeB: 'Mode B',
+    rcPred: 'Predictable',
+    rcRand: 'Unpredictable',
+    rcModsA: 'Selection A',
+    rcModsB: 'Selection B',
+    rcUse0: 'Use item 1 modifier',
+    rcUse1: 'Use item 2 modifier',
+    rcGoldUnit: 'gold',
+    rcDustUnit: 'dust',
+    rcPpUnit: 'pp',
+    rcUnavailable: 'Calculation unavailable',
+    rcError: 'Could not compare options.',
+    rcConflict: 'Game data changed. Refresh the catalog and compare again.',
+    rcRegion: 'Recombinator comparison table'
   }
 };
 
@@ -501,6 +557,7 @@ function applyLangCrafting() {
   if (lastCraftSimData && $('cSimResults') && !$('cSimResults').classList.contains('hidden')) {
     renderCraftSimResults(lastCraftSimData);
   }
+  applyLangRecombCompare();
 }
 
 let craftingActiveSub = 'vaal';
@@ -519,6 +576,7 @@ function switchCraftingSub(sub, opts = {}) {
   if (valid === 'synthesis') loadSynthNativeList();
   if (valid === 'pools') { renderPoolsSourcePills(); loadPoolsBrowseList(); }
   if (valid === 'bench') loadBenchNativeList();
+  if (valid === 'simulator') mountRecombCompare();
 }
 
 function wireCraftingEvents() {
@@ -538,7 +596,7 @@ function wireCraftingEvents() {
     const t = e.target;
     if (!t || !craftingLoaded || !craftingDraft) return;
     const id = t.id || '';
-    if (/^(?:cSim|cMod|cSynthSearch|cSynthTag|cPoolsSearch|cPoolsTag|cBenchSearch)/.test(id)) return;
+    if (/^(?:cSim|cMod|cSynthSearch|cSynthTag|cPoolsSearch|cPoolsTag|cBenchSearch|v14)/.test(id) || t.closest?.('[data-v14-panel], [data-v14-bar], #v1449Details')) return;
     syncCraftingDraftFromDom();
     if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
   };
@@ -2014,4 +2072,342 @@ if (typeof bsSync !== 'undefined') {
     countActive: key => countCraftingActive(key)
   });
 }
+
+// ===== V14-49: RECOMBINATOR A/B COMPARISON (READ-ONLY INSIDE #craftSubSim) =====
+let rcMounted = false;
+let rcCatalog = null;
+let rcCatalogRev = null;
+let rcCtrl = null;
+let rcReqGen = 0;
+let rcLastResult = null;
+let rcLastErr = '';
+const rcState = {
+  base0: 0,
+  ilvl0: 84,
+  mod0: -1,
+  base1: 0,
+  ilvl1: 84,
+  mod1: -1,
+  modeA: 'predictable',
+  aUse0: true,
+  aUse1: false,
+  modeB: 'predictable',
+  bUse0: true,
+  bUse1: true,
+};
+
+function cancelRcReq() {
+  if (rcCtrl) {
+    try { rcCtrl.abort(); } catch {}
+    rcCtrl = null;
+  }
+}
+
+function makeRcSignal() {
+  cancelRcReq();
+  if (typeof AbortController === 'undefined') return undefined;
+  rcCtrl = new AbortController();
+  return rcCtrl.signal;
+}
+
+function rcSignedInt(val) {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return '—';
+  const n = Math.trunc(Number(val));
+  return n > 0 ? `+${n}` : String(n);
+}
+
+function rcFmtPct(bps) {
+  if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return '—';
+  return (Number(bps) / 100).toFixed(2) + '%';
+}
+
+function rcFmtDeltaPp(bps) {
+  if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return '—';
+  const t = CRAFT_T();
+  const val = Number(bps) / 100;
+  return `${val > 0 ? '+' : ''}${val.toFixed(2)} ${t.rcPpUnit}`;
+}
+
+function rcEligibleMods(baseIdx, ilvl) {
+  if (!rcCatalog || !Array.isArray(rcCatalog.mods)) return [];
+  return rcCatalog.mods.filter(m =>
+    Array.isArray(m.baseIndices)
+    && m.baseIndices.includes(baseIdx)
+    && Number(m.level || 0) <= Number(ilvl || 1));
+}
+
+function paintRcControls() {
+  const host = $('v1449Controls');
+  if (!host) return;
+  const t = CRAFT_T();
+  if (!rcCatalog || !Array.isArray(rcCatalog.bases) || rcCatalog.bases.length === 0) {
+    host.replaceChildren();
+    return;
+  }
+
+  const bases = rcCatalog.bases;
+  if (rcState.base0 < 0 || rcState.base0 >= bases.length) rcState.base0 = 0;
+  if (rcState.base1 < 0 || rcState.base1 >= bases.length) rcState.base1 = 0;
+
+  const mods0 = rcEligibleMods(rcState.base0, rcState.ilvl0);
+  const mods1 = rcEligibleMods(rcState.base1, rcState.ilvl1);
+  if (!mods0.some(m => m.index === rcState.mod0)) rcState.mod0 = mods0[0] ? mods0[0].index : -1;
+  if (!mods1.some(m => m.index === rcState.mod1)) rcState.mod1 = mods1[1] ? mods1[1].index : (mods1[0] ? mods1[0].index : -1);
+
+  const row1 = document.createElement('div');
+  row1.className = 'v14-row';
+
+  function makeBaseField(id, lblText, curVal, onPick) {
+    const lbl = document.createElement('label');
+    lbl.setAttribute('for', id);
+    lbl.textContent = lblText;
+    const sel = document.createElement('select');
+    sel.id = id;
+    for (const b of bases) {
+      const opt = document.createElement('option');
+      opt.value = String(b.index);
+      opt.textContent = `${b.name} (${b.className})`;
+      if (b.index === curVal) opt.selected = true;
+      sel.append(opt);
+    }
+    sel.onchange = () => { onPick(Number(sel.value)); paintRcControls(); };
+    lbl.append(sel);
+    return lbl;
+  }
+
+  function makeIlvlField(id, lblText, curVal, onChange) {
+    const lbl = document.createElement('label');
+    lbl.setAttribute('for', id);
+    lbl.textContent = lblText;
+    const inp = document.createElement('input');
+    inp.type = 'number';
+    inp.id = id;
+    inp.min = '1';
+    inp.max = '100';
+    inp.step = '1';
+    inp.value = String(curVal);
+    inp.oninput = () => {
+      const n = Number(inp.value);
+      if (Number.isInteger(n) && n >= 1 && n <= 100) onChange(n);
+    };
+    lbl.append(inp);
+    return lbl;
+  }
+
+  function makeModField(id, lblText, list, curVal, onChange) {
+    const lbl = document.createElement('label');
+    lbl.setAttribute('for', id);
+    lbl.textContent = lblText;
+    const sel = document.createElement('select');
+    sel.id = id;
+    for (const m of list) {
+      const opt = document.createElement('option');
+      opt.value = String(m.index);
+      opt.textContent = m.label;
+      if (m.index === curVal) opt.selected = true;
+      sel.append(opt);
+    }
+    sel.onchange = () => onChange(Number(sel.value));
+    lbl.append(sel);
+    return lbl;
+  }
+
+  row1.append(
+    makeBaseField('v1449Base0', t.rcBase0, rcState.base0, v => { rcState.base0 = v; }),
+    makeIlvlField('v1449Ilvl0', `${t.rcIlvl} 1`, rcState.ilvl0, v => { rcState.ilvl0 = v; }),
+    makeModField('v1449Mod0', t.rcMod0, mods0, rcState.mod0, v => { rcState.mod0 = v; })
+  );
+
+  const row2 = document.createElement('div');
+  row2.className = 'v14-row';
+  row2.style.marginTop = '8px';
+  row2.append(
+    makeBaseField('v1449Base1', t.rcBase1, rcState.base1, v => { rcState.base1 = v; }),
+    makeIlvlField('v1449Ilvl1', `${t.rcIlvl} 2`, rcState.ilvl1, v => { rcState.ilvl1 = v; }),
+    makeModField('v1449Mod1', t.rcMod1, mods1, rcState.mod1, v => { rcState.mod1 = v; })
+  );
+
+  const optTools = document.createElement('div');
+  optTools.className = 'v14-tools';
+  optTools.style.marginTop = '10px';
+
+  function makeSideGroup(prefix, modeLbl, modeVal, onMode, use0, onUse0, use1, onUse1) {
+    const box = document.createElement('div');
+    box.className = 'v14-tools';
+    const mLbl = document.createElement('label');
+    mLbl.setAttribute('for', prefix + 'Mode');
+    mLbl.textContent = modeLbl;
+    const mSel = document.createElement('select');
+    mSel.id = prefix + 'Mode';
+    const opP = document.createElement('option'); opP.value = 'predictable'; opP.textContent = t.rcPred; opP.selected = modeVal === 'predictable';
+    const opU = document.createElement('option'); opU.value = 'unpredictable'; opU.textContent = t.rcRand; opU.selected = modeVal === 'unpredictable';
+    mSel.append(opP, opU);
+    mSel.onchange = () => { onMode(mSel.value); paintRcControls(); };
+
+    const c0Wrap = document.createElement('label');
+    c0Wrap.style.display = 'inline-flex'; c0Wrap.style.alignItems = 'center'; c0Wrap.style.gap = '4px';
+    const c0 = document.createElement('input'); c0.type = 'checkbox'; c0.id = prefix + 'Use0'; c0.checked = use0; c0.disabled = modeVal !== 'predictable';
+    c0.onchange = () => onUse0(c0.checked);
+    const c0T = document.createElement('span'); c0T.textContent = t.rcUse0;
+    c0Wrap.append(c0, c0T);
+
+    const c1Wrap = document.createElement('label');
+    c1Wrap.style.display = 'inline-flex'; c1Wrap.style.alignItems = 'center'; c1Wrap.style.gap = '4px';
+    const c1 = document.createElement('input'); c1.type = 'checkbox'; c1.id = prefix + 'Use1'; c1.checked = use1; c1.disabled = modeVal !== 'predictable';
+    c1.onchange = () => onUse1(c1.checked);
+    const c1T = document.createElement('span'); c1T.textContent = t.rcUse1;
+    c1Wrap.append(c1, c1T);
+
+    box.append(mLbl, mSel, c0Wrap, c1Wrap);
+    return box;
+  }
+
+  optTools.append(
+    makeSideGroup('v1449A', t.rcModeA, rcState.modeA, v => { rcState.modeA = v; }, rcState.aUse0, v => { rcState.aUse0 = v; }, rcState.aUse1, v => { rcState.aUse1 = v; }),
+    makeSideGroup('v1449B', t.rcModeB, rcState.modeB, v => { rcState.modeB = v; }, rcState.bUse0, v => { rcState.bUse0 = v; }, rcState.bUse1, v => { rcState.bUse1 = v; })
+  );
+
+  host.replaceChildren(row1, row2, optTools);
+}
+
+function paintRcResults() {
+  const t = CRAFT_T();
+  const errEl = $('v1449Error');
+  if (errEl) {
+    errEl.hidden = !rcLastErr;
+    errEl.textContent = rcLastErr;
+  }
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  if (!rcLastResult || !Array.isArray(rcLastResult.rows) || rcLastResult.rows.length < 2) {
+    set('v1449CostA', '—'); set('v1449CostB', '—'); set('v1449CostDelta', '—');
+    set('v1449ChanceA', '—'); set('v1449ChanceB', '—'); set('v1449ChanceDelta', '—');
+    set('v1449Reasons', '');
+    return;
+  }
+
+  const a = rcLastResult.rows[0];
+  const b = rcLastResult.rows[1];
+  const d = rcLastResult.delta || {};
+  const fmtCost = row => (row.gold === null || row.gold === undefined || row.dust === null || row.dust === undefined)
+    ? '—'
+    : `${row.gold} ${t.rcGoldUnit} · ${row.dust} ${t.rcDustUnit}`;
+
+  set('v1449CostA', fmtCost(a));
+  set('v1449CostB', fmtCost(b));
+  set('v1449CostDelta', (d.gold === null || d.gold === undefined || d.dust === null || d.dust === undefined)
+    ? '—'
+    : `${rcSignedInt(d.gold)} ${t.rcGoldUnit} · ${rcSignedInt(d.dust)} ${t.rcDustUnit}`);
+
+  set('v1449ChanceA', rcFmtPct(a.chanceBps));
+  set('v1449ChanceB', rcFmtPct(b.chanceBps));
+  set('v1449ChanceDelta', rcFmtDeltaPp(d.chanceBps));
+
+  const notes = [];
+  if (a.reason) notes.push(`A: ${a.reason}`);
+  if (b.reason) notes.push(`B: ${b.reason}`);
+  set('v1449Reasons', notes.join(' · '));
+}
+
+function applyLangRecombCompare() {
+  const t = CRAFT_T();
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  set('v1449Summary', t.rcTitle);
+  set('v1449Title', t.rcTitle);
+  set('v1449ReadOnly', t.rcReadOnly);
+  set('v1449Swap', t.rcSwap);
+  set('v1449Compare', t.rcCompare);
+  set('v1449ThMetric', t.rcMetric);
+  set('v1449Cost', t.rcCost);
+  set('v1449Chance', t.rcChance);
+  if ($('v1449Region')) $('v1449Region').setAttribute('aria-label', t.rcRegion);
+  paintRcControls();
+  paintRcResults();
+}
+
+async function loadRecombCatalog() {
+  if (typeof apiRequest !== 'function') return false;
+  const sig = makeRcSignal();
+  const myGen = ++rcReqGen;
+  const res = await apiRequest(`/api/v14/recombinator/catalog?lang=${lang === 'en' ? 'en' : 'ru'}`, { signal: sig });
+  if (myGen !== rcReqGen || sig?.aborted) return false;
+  if (!res || !res.ok || !res.data || res.data.ok === false || !res.data.available) {
+    rcCatalog = null;
+    rcLastErr = CRAFT_T().rcUnavailable;
+    paintRcControls();
+    paintRcResults();
+    return false;
+  }
+  rcCatalog = res.data;
+  rcCatalogRev = res.data.revision;
+  rcLastErr = '';
+  paintRcControls();
+  return true;
+}
+
+function buildRcOptionQuery(mode, use0, use1) {
+  if (mode === 'unpredictable') return 'u:';
+  const parts = [];
+  if (use0 && rcState.mod0 >= 0) parts.push('0.0');
+  if (use1 && rcState.mod1 >= 0) parts.push('1.0');
+  return 'p:' + parts.join(',');
+}
+
+async function runRecombCompare() {
+  if (typeof apiRequest !== 'function') return;
+  if (!rcCatalog) {
+    const ok = await loadRecombCatalog();
+    if (!ok) return;
+  }
+  const t = CRAFT_T();
+  const sig = makeRcSignal();
+  const myGen = ++rcReqGen;
+  const m0 = rcState.mod0 >= 0 ? String(rcState.mod0) : '';
+  const m1 = rcState.mod1 >= 0 ? String(rcState.mod1) : '';
+  const pair = `${rcState.base0}:${rcState.ilvl0}:${m0}|${rcState.base1}:${rcState.ilvl1}:${m1}`;
+  const a = buildRcOptionQuery(rcState.modeA, rcState.aUse0, rcState.aUse1);
+  const b = buildRcOptionQuery(rcState.modeB, rcState.bUse0, rcState.bUse1);
+  const qs = new URLSearchParams({ pair, a, b, lang: lang === 'en' ? 'en' : 'ru' });
+  if (rcCatalogRev !== null && rcCatalogRev !== undefined) qs.set('rev', String(rcCatalogRev));
+  const res = await apiRequest('/api/v14/recombinator?' + qs.toString(), { signal: sig });
+  if (myGen !== rcReqGen || sig?.aborted) return;
+  if (!res || !res.ok || !res.data || res.data.ok === false) {
+    rcLastResult = null;
+    rcLastErr = res?.status === 503 ? t.rcUnavailable : res?.status === 409 ? t.rcConflict : (res?.message || t.rcError);
+    paintRcResults();
+    return;
+  }
+  rcLastErr = '';
+  rcLastResult = res.data;
+  paintRcResults();
+}
+
+function mountRecombCompare() {
+  if (!$('v1449Details')) return;
+  if (!rcMounted) {
+    rcMounted = true;
+    const compareBtn = $('v1449Compare');
+    if (compareBtn) compareBtn.onclick = () => runRecombCompare();
+    const swapBtn = $('v1449Swap');
+    if (swapBtn) {
+      swapBtn.onclick = () => {
+        const tmpMode = rcState.modeA, tmp0 = rcState.aUse0, tmp1 = rcState.aUse1;
+        rcState.modeA = rcState.modeB; rcState.aUse0 = rcState.bUse0; rcState.aUse1 = rcState.bUse1;
+        rcState.modeB = tmpMode; rcState.bUse0 = tmp0; rcState.bUse1 = tmp1;
+        paintRcControls();
+        if (rcLastResult) runRecombCompare();
+      };
+    }
+    $('v1449Details').ontoggle = () => {
+      if ($('v1449Details').open && !rcCatalog) loadRecombCatalog();
+    };
+  }
+  applyLangRecombCompare();
+}
+
+window.v14Recombinator = {
+  mount: mountRecombCompare,
+  compare: runRecombCompare,
+  loadCatalog: loadRecombCatalog,
+  getState: () => ({ mounted: rcMounted, catalog: rcCatalog, state: { ...rcState }, result: rcLastResult, error: rcLastErr }),
+};
 })();

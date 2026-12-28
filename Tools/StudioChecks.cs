@@ -2174,6 +2174,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 V14Wave2Batch1ForestChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} V14-28/30/31 Wave 2 Batch 2-1 forest checks passed.");
+                beforeWave = _count;
+                V14Wave2Batch2ForestChecks(args[0]);
+                Console.WriteLine($"[OK] {_count - beforeWave} V14-32/33/35/49 Wave 2 Batch 2-2 forest checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -2244,6 +2247,7 @@ internal static class StudioChecks
             V14CombatFormulas1C2Checks(args[0]).GetAwaiter().GetResult();
             V14SocketsAndPartyChecks(args[0]).GetAwaiter().GetResult();
             V14Wave2Batch1Checks(args[0]).GetAwaiter().GetResult();
+            V14Wave2Batch2Checks(args[0]).GetAwaiter().GetResult();
             Console.WriteLine($"[OK] {_count} isolated C# checks passed.");
             return 0;
         }
@@ -11531,6 +11535,20 @@ internal static class StudioChecks
         qolSockets.Register(qolV14);
         using var qolParty = new PartyEngine(qolFormulas, Console.WriteLine);
         qolParty.Register(qolV14);
+        using var qolTattoos = new TattoosEngine(Console.WriteLine);
+        qolTattoos.Register(qolV14);
+        using var qolVariants = new VariantsEngine(unique.Formatter, Console.WriteLine);
+        qolVariants.Register(qolV14);
+        using var qolSeeds = new SeedsEngine(unique.Formatter, Console.WriteLine);
+        qolSeeds.Register(qolV14);
+        using var qolCurrency = new CurrencyEngine(Console.WriteLine);
+        qolCurrency.Register(qolV14);
+        using var qolMapOrbs = new MapOrbsEngine(Console.WriteLine);
+        qolMapOrbs.Register(qolV14);
+        using var qolRecipes = new RecipesEngine(Console.WriteLine);
+        qolRecipes.Register(qolV14);
+        using var qolRecombinator = new RecombinatorPreview(unique.Formatter, Console.WriteLine);
+        qolRecombinator.Register(qolV14);
         object? QolArg(System.Reflection.ParameterInfo p) => p.Name switch
         {
             "port" => qPort,
@@ -27694,6 +27712,564 @@ internal static class StudioChecks
         finally
         {
             Game.MapDevices = origMapDevices;
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+        }
+    }
+
+    static async Task V14Wave2Batch2Checks(string root)
+    {
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+        static bool HasCyrillic(string? text) => V14JsonStrict.HasCyrillic(text);
+        string modDir = Path.Combine(root, "Mods", "Binaries", "balance-studio");
+        string v14Path = BalanceStudioState.V14FilePath;
+        string accessPath = AccessControl.AccessFilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        string? origAccessText = File.Exists(accessPath) ? File.ReadAllText(accessPath) : null;
+        try
+        {
+            // --- 1) V14-32 CurrencyConfig & CurrencyEngine ---
+            Check(!CurrencyConfig.Default.Enabled
+                && CurrencyConfig.Default.Deny.Length == 0
+                && !CurrencyConfig.Default.ProtectSixLink
+                && !CurrencyConfig.Default.HasActiveEffect,
+                "V14-32 CurrencyConfig defaults are strictly neutral");
+            Check(CurrencyConfig.Groups.Length == 9, "V14-32 defines exactly 9 currency groups");
+
+            Check(CurrencyConfig.ValidateStatic(ParseEl("{}"), strict: false).Ok
+                && !CurrencyConfig.ReadFromV14(V14Config.ParseFromDisk("null", V14Registry.Shared, _ => { })).Enabled
+                && !CurrencyConfig.ReadFromV14(V14Config.ParseFromDisk("{bad json", V14Registry.Shared, _ => { })).Enabled,
+                "V14-32 null/empty/corrupt disk JSON yields safe neutral defaults");
+
+            Check(!CurrencyConfig.ValidateStatic(ParseEl("""{"enabled":false,"extra":1}"""), strict: true).Ok, "V14-32 rejects unknown root key");
+            Check(CurrencyConfig.ValidateStatic(ParseEl("""{"enabled":false,"deny":["bogus"]}"""), strict: true).ErrorStatus == 422, "V14-32 rejects unknown group with 422");
+            Check(CurrencyConfig.ValidateStatic(ParseEl("""{"enabled":false,"deny":["mist","mist"]}"""), strict: true).ErrorStatus == 400, "V14-32 rejects duplicate deny group with 400");
+            Check(!CurrencyConfig.ValidateStatic(ParseEl("""{"enabled":"yes"}"""), strict: true).Ok, "V14-32 rejects non-boolean enabled");
+            Check(!CurrencyConfig.ValidateStatic(ParseEl("""{"enabled":false,"deny":["eldritch"],"protectSixLink":true}"""), strict: true).IsActive,
+                "V14-32 disabled state with filled fields stays inactive (0 active edits)");
+
+            Item MkLinkedItem(params byte[] links) => new(1, [], 0)
+            {
+                Rarity = ItemRarity.Rare,
+                Identified = true,
+                Links = links.Length == 0 ? null : links,
+            };
+            Check(CurrencyEngine.HasSixLink(MkLinkedItem(6))
+                && !CurrencyEngine.HasSixLink(MkLinkedItem(5, 1))
+                && !CurrencyEngine.HasSixLink(MkLinkedItem(4, 2))
+                && !CurrencyEngine.HasSixLink(MkLinkedItem(1, 1, 1, 1, 1, 1))
+                && !CurrencyEngine.HasSixLink(new Item(1, [], 0)),
+                "V14-32 HasSixLink matches link group size 6 only (rejects 5+1, 4+2, 6 unlinked, empty/null)");
+
+            // --- 2) V14-33 MapOrbsConfig ---
+            Check(!MapOrbsConfig.Default.Enabled
+                && !MapOrbsConfig.Default.Upgrade
+                && !MapOrbsConfig.Default.HorizonLegacy
+                && MapOrbsConfig.Default.MaxTier == 16
+                && !MapOrbsConfig.Default.HasActiveEffect,
+                "V14-33 MapOrbsConfig defaults are strictly neutral");
+            Check(!MapOrbsConfig.ValidateStatic(ParseEl("""{"enabled":false,"extra":true}"""), strict: true).Ok, "V14-33 rejects unknown key");
+            Check(MapOrbsConfig.ValidateStatic(ParseEl("""{"enabled":false,"maxTier":1}"""), strict: true).ErrorStatus == 422, "V14-33 rejects maxTier=1 with 422");
+            Check(MapOrbsConfig.ValidateStatic(ParseEl("""{"enabled":false,"maxTier":17}"""), strict: true).ErrorStatus == 422, "V14-33 rejects maxTier=17 with 422");
+            Check(MapOrbsConfig.ValidateStatic(ParseEl("""{"enabled":true,"upgrade":true,"maxTier":10}"""), strict: true).IsActive, "V14-33 accepts valid active config");
+
+            // --- 3) V14-35 RecipesConfig ---
+            const string wId = "Metadata/Items/Currency/CurrencyIdentification";
+            const string tId = "Metadata/Items/Currency/CurrencyUpgradeToMagic";
+            const string aId = "Metadata/Items/Currency/CurrencyRerollMagic";
+            Check(!RecipesConfig.Default.Enabled
+                && RecipesConfig.Default.Leagues.Length == 0
+                && RecipesConfig.Default.Rules.Length == 0
+                && !RecipesConfig.Default.HasActiveEffect
+                && RecipesConfig.AllowedCurrencyIds.Length == 7,
+                "V14-35 RecipesConfig defaults are strictly neutral with 7 allowed bases");
+
+            Check(!RecipesConfig.TryParse(ParseEl("""{"enabled":true,"leagues":[],"rules":[]}"""), true, null, out _, out int stLg, out _, out _) && stLg == 422,
+                "V14-35 rejects enabled=true with empty leagues");
+            Check(!RecipesConfig.TryParse(ParseEl("""{"enabled":false,"leagues":[],"rules":[{"id":"r1","inputs":[{"base":"Metadata/Items/Currency/CurrencyChaosShard","count":1}],"output":{"base":"Metadata/Items/Currency/CurrencyIdentification","count":1}}]}"""), true, null, out _, out int stBase, out _, out _) && stBase == 422,
+                "V14-35 rejects disallowed base path");
+            Check(!RecipesConfig.TryParse(ParseEl($$$"""{"enabled":false,"leagues":[],"rules":[{"id":"r1","inputs":[{"base":"{{{wId}}}","count":0}],"output":{"base":"{{{tId}}}","count":1}}]}"""), true, null, out _, out int stZero, out _, out _) && stZero == 422,
+                "V14-35 rejects zero cost input");
+            Check(!RecipesConfig.TryParse(ParseEl($$$"""{"enabled":false,"leagues":[],"rules":[{"id":"r1","inputs":[{"base":"{{{wId}}}","count":3}],"output":{"base":"{{{wId}}}","count":1}}]}"""), true, null, out _, out int stDirect, out _, out _) && stDirect == 422,
+                "V14-35 rejects direct cycle");
+            Check(!RecipesConfig.TryParse(ParseEl($$$"""{"enabled":false,"leagues":[],"rules":[{"id":"r1","inputs":[{"base":"{{{wId}}}","count":3}],"output":{"base":"{{{tId}}}","count":1}},{"id":"r2","inputs":[{"base":"{{{tId}}}","count":2}],"output":{"base":"{{{aId}}}","count":1}},{"id":"r3","inputs":[{"base":"{{{aId}}}","count":1}],"output":{"base":"{{{wId}}}","count":1}}]}"""), true, null, out _, out int stTrans, out _, out _) && stTrans == 422,
+                "V14-35 rejects transitive cycle");
+            Check(!RecipesConfig.TryParse(ParseEl($$$"""{"enabled":false,"leagues":[],"rules":[{"id":"r1","inputs":[{"base":"{{{wId}}}","count":3}],"output":{"base":"{{{tId}}}","count":1}},{"id":"r2","inputs":[{"base":"{{{wId}}}","count":5}],"output":{"base":"{{{aId}}}","count":1}}]}"""), true, null, out _, out int stConf, out _, out _) && stConf == 409,
+                "V14-35 rejects conflicting rules sharing the same input bases");
+
+            // --- 4) Descriptors, disabled zero-alloc hot paths, Preview dry-run, and double Dispose ---
+            var isoReg = new V14Registry();
+            var isoState = new BalanceStudioState(_ => { });
+            using var isoV14 = new V14Engine(isoState, "studio-check-w2b2-iso", _ => { }, isoReg);
+            isoV14.Start();
+            var isoCur = new CurrencyEngine(_ => { });
+            var isoMap = new MapOrbsEngine(_ => { });
+            var isoRec = new RecipesEngine(_ => { });
+            var isoRecomb = new RecombinatorPreview(null, _ => { });
+            isoCur.Register(isoV14);
+            isoMap.Register(isoV14);
+            isoRec.Register(isoV14);
+            isoRecomb.Register(isoV14);
+
+            var dCur = isoReg.Find("currency")!;
+            var dMap = isoReg.Find("maporbs")!;
+            var dRec = isoReg.Find("recipes")!;
+            var dRecomb = isoReg.Find("recombinator")!;
+            Check(dCur.Kind == V14SheetKind.F && dCur.EffectivePresetScope == "crafting" && dCur.AllowsPresets && dCur.AllowsBalanceRevision && dCur.AllowsGuestPatchNotes && dCur.AllowsPublicRules
+                && dMap.Kind == V14SheetKind.F && dMap.EffectivePresetScope == "crafting" && dMap.AllowsPresets && dMap.AllowsPublicRules
+                && dRec.Kind == V14SheetKind.F && dRec.EffectivePresetScope == "gamba" && dRec.AllowsPresets && dRec.AllowsPublicRules
+                && dRecomb.Kind == V14SheetKind.R && !dRecomb.AllowsPresets && !dRecomb.AllowsBalanceRevision && !dRecomb.AllowsGuestPatchNotes && !dRecomb.AllowsPublicRules,
+                "V14-32/33/35 are F (crafting/gamba scopes, revisions, PatchNotes, rules) while V14-49 is pure R");
+
+            // Isolated preview dry-run: 2 + 4 Wisdom -> consumes 5, rewards 1 Transmute, leaves 1; insufficient 4 -> 0 consumed
+            var prevCfg = ParseEl($$$"""{"enabled":false,"leagues":["SSF"],"rules":[{"id":"w-to-t","inputs":[{"base":"{{{wId}}}","count":5}],"output":{"base":"{{{tId}}}","count":1}}]}""");
+            var prevSplit = isoRec.Preview(prevCfg, [new(wId, 2), new(wId, 4)]);
+            var prevLow = isoRec.Preview(prevCfg, [new(wId, 4)]);
+            Check(prevSplit.Ok && prevSplit.Used.Sum(u => u.Count) == 5 && prevSplit.Rewards.Length == 1 && prevSplit.Left.Sum(l => l.Count) == 1
+                && prevLow.Ok && prevLow.Used.Length == 0 && prevLow.Rewards.Length == 0 && prevLow.Left.Sum(l => l.Count) == 4,
+                "V14-35 preview aggregates 2+4 stacks (consumes 5, leaves 1) and consumes 0 when insufficient");
+
+            // Disabled zero-allocation hot path check (10,000 synchronous calls)
+            var probeItem = new Item(1, [], 0);
+            for (int i = 0; i < 64; i++)
+            {
+                _ = isoCur.CheckRefusal(probeItem, 123);
+                _ = isoMap.HasActiveOverrides;
+                _ = isoRec.HasActiveOverrides;
+            }
+            long allocBefore = GC.GetAllocatedBytesForCurrentThread();
+            bool anyFlag = false;
+            for (int i = 0; i < 10_000; i++)
+            {
+                if (isoCur.CheckRefusal(probeItem, 123) is not null) anyFlag = true;
+                if (isoMap.HasActiveOverrides) anyFlag = true;
+                if (isoRec.HasActiveOverrides) anyFlag = true;
+            }
+            long allocDelta = GC.GetAllocatedBytesForCurrentThread() - allocBefore;
+            Check(!anyFlag && allocDelta == 0 && !isoCur.IsSubscribed && !isoMap.IsSubscribed && !isoRec.IsSubscribed,
+                $"V14-32/33/35 disabled hot paths subscribe to nothing and allocate 0 bytes (delta={allocDelta})");
+
+            // V14-49 unavailable (missing Settlers) returns 503 RU/EN with 0 Cyrillic in EN
+            isoRecomb.ForceUnavailableForTest = true;
+            var uRu = isoRecomb.Compare("0:84:|0:84:", "p:", "p:", null, ru: true);
+            var uEn = isoRecomb.Compare("0:84:|0:84:", "p:", "p:", null, ru: false);
+            Check(uRu.Status == 503 && uRu.Error == "Расчёт недоступен"
+                && uEn.Status == 503 && uEn.Error == "Calculation unavailable" && !HasCyrillic(uEn.Error),
+                "V14-49 returns 503 with localized unavailable message when Settlers is absent");
+
+            // Double Dispose idempotency
+            isoCur.Dispose(); isoCur.Dispose();
+            isoMap.Dispose(); isoMap.Dispose();
+            isoRec.Dispose(); isoRec.Dispose();
+            isoRecomb.Dispose(); isoRecomb.Dispose();
+            Check(isoCur.IsDisposed && isoMap.IsDisposed && isoRec.IsDisposed && isoRecomb.IsDisposed
+                && isoReg.Find("currency") is null && isoReg.Find("maporbs") is null
+                && isoReg.Find("recipes") is null && isoReg.Find("recombinator") is null,
+                "V14-32/33/35/49 double Dispose() is idempotent and unregisters descriptors cleanly");
+
+            // --- 5) Live HTTP checks across HttpListener AND TcpListener fallback ---
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                static int FreePort()
+                {
+                    using var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+                    l.Start();
+                    return ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
+                }
+
+                foreach (bool forceTcp in new[] { false, true })
+                {
+                    string modeTag = forceTcp ? "TcpListener" : "HttpListener";
+                    if (File.Exists(v14Path)) File.Delete(v14Path);
+                    if (File.Exists(accessPath)) File.Delete(accessPath);
+
+                    int adminPort = FreePort(), guestPort = FreePort();
+                    while (guestPort == adminPort) guestPort = FreePort();
+
+                    var st = new BalanceStudioState(_ => { });
+                    var access = new AccessControl(_ => { });
+                    using var v14 = new V14Engine(st, "studio-check-w2b2-http", _ => { });
+                    v14.Start();
+                    using var curEng = new CurrencyEngine(_ => { });
+                    using var mapEng = new MapOrbsEngine(_ => { });
+                    using var recEng = new RecipesEngine(_ => { });
+                    using var recombEng = new RecombinatorPreview(null, _ => { });
+                    recombEng.ForceUnavailableForTest = true;
+                    curEng.Register(v14);
+                    mapEng.Register(v14);
+                    recEng.Register(v14);
+                    recombEng.Register(v14);
+
+                    var uniqueCat = new UniqueCatalogBridge(StatDescriptionFormatter.Load());
+                    var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                    object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                    {
+                        "port" => adminPort,
+                        "modFolder" => modDir,
+                        "state" => st,
+                        "access" => access,
+                        "uniqueCatalog" => uniqueCat,
+                        "v14Engine" => v14,
+                        "log" => (Action<string>)(_ => { }),
+                        _ => null,
+                    };
+                    using var srv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                    srv.ForceTcpFallback = forceTcp;
+                    srv.ApplyListenerMode(wantExternal: false, portalEnabled: true, portalPort: guestPort);
+
+                    using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { Timeout = TimeSpan.FromSeconds(10) };
+                    string adminBase = $"http://127.0.0.1:{adminPort}";
+                    string guestBase = $"http://127.0.0.1:{guestPort}";
+
+                    // Admin GETs (EN, 0 Cyrillic)
+                    using var gCur = await http.GetAsync(adminBase + "/api/v14/currency?lang=en");
+                    using var gMap = await http.GetAsync(adminBase + "/api/v14/maporbs?lang=en");
+                    using var gRec = await http.GetAsync(adminBase + "/api/v14/recipes?lang=en");
+                    string gCurBody = await gCur.Content.ReadAsStringAsync();
+                    string gMapBody = await gMap.Content.ReadAsStringAsync();
+                    string gRecBody = await gRec.Content.ReadAsStringAsync();
+                    Check((int)gCur.StatusCode == 200 && !HasCyrillic(gCurBody) && gCurBody.Contains("\"imprintAvailable\":false", StringComparison.Ordinal)
+                        && (int)gMap.StatusCode == 200 && !HasCyrillic(gMapBody)
+                        && (int)gRec.StatusCode == 200 && !HasCyrillic(gRecBody),
+                        $"V14-32/33/35 admin GET returns 200 neutral DTO with 0 Cyrillic in EN ({modeTag})");
+
+                    long ver = ParseEl(gCurBody).GetProperty("version").GetInt64();
+                    // X-BS-Skip-Revision: 1 on currency POST
+                    using (var req = new HttpRequestMessage(HttpMethod.Post, adminBase + "/api/v14/currency")
+                    {
+                        Content = new StringContent($$$"""{"version":{{{ver}}},"config":{"enabled":true,"deny":["mist"],"protectSixLink":true}}""", System.Text.Encoding.UTF8, "application/json")
+                    })
+                    {
+                        req.Headers.Add("X-BS-Skip-Revision", "1");
+                        using var resp = await http.SendAsync(req);
+                        Check((int)resp.StatusCode == 200, $"V14-32 POST with X-BS-Skip-Revision: 1 succeeds ({modeTag})");
+                    }
+
+                    // Stale version 409, invalid 422/400, recipes preview 200, recombinator POST 405 & GET 503
+                    using var stalePost = await http.PostAsync(adminBase + "/api/v14/currency",
+                        new StringContent($$$"""{"version":{{{ver}}},"config":{"enabled":false,"deny":[],"protectSixLink":false}}""", System.Text.Encoding.UTF8, "application/json"));
+                    using var badMap = await http.PostAsync(adminBase + "/api/v14/maporbs",
+                        new StringContent($$$"""{"version":{{{st.Version}}},"config":{"enabled":true,"upgrade":true,"horizonLegacy":false,"maxTier":99}}""", System.Text.Encoding.UTF8, "application/json"));
+                    using var recPrev = await http.PostAsync(adminBase + "/api/v14/recipes/preview",
+                        new StringContent($$$"""{"config":{"enabled":false,"leagues":[],"rules":[{"id":"r1","inputs":[{"base":"{{{wId}}}","count":5}],"output":{"base":"{{{tId}}}","count":1}}]},"offered":[{"base":"{{{wId}}}","count":6}]}""", System.Text.Encoding.UTF8, "application/json"));
+                    using var rcPost = await http.PostAsync(adminBase + "/api/v14/recombinator",
+                        new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+                    using var rcCatPost = await http.PostAsync(adminBase + "/api/v14/recombinator/catalog",
+                        new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+                    using var rcCatGet = await http.GetAsync(adminBase + "/api/v14/recombinator/catalog?lang=en");
+                    Check((int)stalePost.StatusCode == 409
+                        && (int)badMap.StatusCode == 422
+                        && (int)recPrev.StatusCode == 200
+                        && (int)rcPost.StatusCode == 405
+                        && (int)rcCatPost.StatusCode == 405
+                        && (int)rcCatGet.StatusCode == 503,
+                        $"V14-32/33/35/49 admin HTTP enforces 409/422/405/503/preview ({modeTag})");
+
+                    // Guest portal :7076 strict 403 on ALL admin routes, POST, and new JS files
+                    string[] blockedGets =
+                    [
+                        "/api/v14/currency",
+                        "/api/v14/maporbs",
+                        "/api/v14/recipes",
+                        "/api/v14/recipes/preview",
+                        "/api/v14/recombinator",
+                        "/api/v14/recombinator/catalog",
+                        "/js/v14-currency.js",
+                        "/js/v14-maporbs.js",
+                        "/js/v14-recipes.js",
+                    ];
+                    bool allBlocked = true;
+                    foreach (string p in blockedGets)
+                    {
+                        using var r = await http.GetAsync(guestBase + p);
+                        if ((int)r.StatusCode != 403) allBlocked = false;
+                    }
+                    using var gPostRules = await http.PostAsync(guestBase + "/api/portal/v14/rules",
+                        new StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+                    using var gRulesOk = await http.GetAsync(guestBase + "/api/portal/v14/rules?lang=en");
+                    string gRulesBody = await gRulesOk.Content.ReadAsStringAsync();
+                    Check(allBlocked && (int)gPostRules.StatusCode == 403
+                        && (int)gRulesOk.StatusCode == 200 && !HasCyrillic(gRulesBody)
+                        && gRulesBody.Contains("\"slug\":\"currency\"", StringComparison.Ordinal)
+                        && !gRulesBody.Contains("Metadata/", StringComparison.Ordinal),
+                        $"V14-32/33/35/49 guest :7076 enforces strict 403 on admin routes/JS/POST while serving clean EN rules ({modeTag})");
+
+                    // Unauthenticated admin :7075 returns 401 when password is set
+                    access.Update(c => c with { BypassPasswordOnLocalhost = false });
+                    access.SetPassword("test-pass-w2b2");
+                    using var noAuthCur = await http.GetAsync(adminBase + "/api/v14/currency");
+                    using var noAuthRec = await http.GetAsync(adminBase + "/api/v14/recipes");
+                    using var noAuthRc = await http.GetAsync(adminBase + "/api/v14/recombinator/catalog");
+                    Check((int)noAuthCur.StatusCode == 401 && (int)noAuthRec.StatusCode == 401 && (int)noAuthRc.StatusCode == 401,
+                        $"V14-32/35/49 require admin auth (401) ({modeTag})");
+                }
+            }
+        }
+        finally
+        {
+            if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
+            else if (File.Exists(v14Path)) File.Delete(v14Path);
+            if (origAccessText is not null) File.WriteAllText(accessPath, origAccessText);
+            else if (File.Exists(accessPath)) File.Delete(accessPath);
+        }
+    }
+
+    static void V14Wave2Batch2ForestChecks(string root)
+    {
+        static JsonElement ParseEl(string json)
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.Clone();
+        }
+        static bool HasCyrillic(string? text) => V14JsonStrict.HasCyrillic(text);
+        string v14Path = BalanceStudioState.V14FilePath;
+        string? origV14Text = File.Exists(v14Path) ? File.ReadAllText(v14Path) : null;
+        try
+        {
+            if (File.Exists(v14Path)) File.Delete(v14Path);
+            var state = new BalanceStudioState(_ => { });
+            var access = new AccessControl(_ => { });
+            using var v14 = new V14Engine(state, "studio-check-w2b2-forest", _ => { });
+            v14.Start();
+            using var curEng = new CurrencyEngine(_ => { });
+            using var mapEng = new MapOrbsEngine(_ => { });
+            using var recEng = new RecipesEngine(_ => { });
+            using var recombEng = new RecombinatorPreview(null, _ => { });
+            curEng.Register(v14);
+            mapEng.Register(v14);
+            recEng.Register(v14);
+            recombEng.Register(v14);
+
+            var items = Program.Items;
+            int editsBaseline = RevisionHistoryService.CountActiveEdits(state.Current, access.Current);
+
+            // --- 1) V14-32 Real game data checks ---
+            var curMetaEl = JsonSerializer.SerializeToElement(curEng.BuildMeta(state.Current, ru: false), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+            Check(curMetaEl.GetProperty("rows").GetArrayLength() == 9
+                && curMetaEl.GetProperty("sixLinkSupported").GetBoolean()
+                && !curMetaEl.GetProperty("imprintAvailable").GetBoolean(),
+                "V14-32 --forest exposes 9 groups, sixLinkSupported=true, imprintAvailable=false");
+            Check(items.ById(CurrencyConfig.EternalOrbId) is not null && !curMetaEl.GetProperty("imprintAvailable").GetBoolean(),
+                "V14-32 --forest Eternal Orb remains unavailable even when CurrencyImprintOrb base exists");
+
+            var curDesc = v14.Registry.Find("currency")!;
+            var actCur = v14.ApplySectionUpdate(curDesc, state.Version, ParseEl("""{"enabled":true,"deny":["eldritch","conflict","dominance","fracture","mist","tainted","volatile","vaalFlask","vaalMap"],"protectSixLink":true}"""));
+            Check(actCur.Ok && curEng.IsSubscribed && curEng.HasActiveOverrides, "V14-32 --forest activated currency permissions");
+
+            var helmetType = items.All.First(t => t.Supported && t.Class == "Helmet" && t.Components.Contains("Mods") && !ItemDrops.IsRetired(t.Id));
+            var flaskType = items.All.First(t => t.Supported && t.Components.Contains("Flask") && t.Components.Contains("Mods") && !ItemDrops.IsRetired(t.Id));
+            var mapType = items.ById("Metadata/Items/Maps/MapKeyTier1")!;
+            var sixLinkBody = ItemCatalog.Create(items.All.First(t => t.Supported && t.Class == "Body Armour" && !ItemDrops.IsRetired(t.Id))) with
+            {
+                Links = [6],
+                Rarity = ItemRarity.Rare,
+                Identified = true,
+            };
+            var fiveOneBody = sixLinkBody with { Links = [5, 1] };
+            var fourTwoBody = sixLinkBody with { Links = [4, 2] };
+            var unlinkedBody = sixLinkBody with { Links = [1, 1, 1, 1, 1, 1] };
+            var emptyLinksBody = sixLinkBody with { Links = null };
+
+            uint vaalHash = items.ById(CurrencyEffects.VaalOrb)!.Hash;
+            uint fusingHash = items.ById(CurrencyEffects.OrbOfFusing)!.Hash;
+            uint conflictHash = items.ById(CurrencyEffects.OrbOfConflict)!.Hash;
+            uint dominanceHash = items.ById(CurrencyEffects.OrbOfDominance)!.Hash;
+            uint fractureHash = items.ById(CurrencyEffects.FracturingOrb)!.Hash;
+            uint mistHash = items.ById(CurrencyEffects.ReflectingMist)!.Hash;
+            uint taintedChaosHash = items.ById(CurrencyEffects.TaintedChaosOrb)!.Hash;
+            uint volatileHash = items.ById(VaalCorruption.VolatileOrb)!.Hash;
+            uint eldritchHash = items.ById(CurrencyEffects.LesserEldritchIchor)!.Hash;
+            var helmet = ItemCatalog.Create(helmetType) with { Rarity = ItemRarity.Rare, Identified = true };
+            var flask = ItemCatalog.Create(flaskType) with { Rarity = ItemRarity.Magic, Identified = true };
+            var mapKey = ItemCatalog.Create(mapType) with { Rarity = ItemRarity.Normal, Identified = true };
+
+            Check(curEng.CheckRefusal(helmet, eldritchHash, items) is not null
+                && curEng.CheckRefusal(helmet, conflictHash, items) is not null
+                && curEng.CheckRefusal(helmet, dominanceHash, items) is not null
+                && curEng.CheckRefusal(helmet, fractureHash, items) is not null
+                && curEng.CheckRefusal(helmet, mistHash, items) is not null
+                && curEng.CheckRefusal(helmet, taintedChaosHash, items) is not null
+                && curEng.CheckRefusal(helmet, volatileHash, items) is not null
+                && curEng.CheckRefusal(flask, vaalHash, items) is not null
+                && curEng.CheckRefusal(mapKey, vaalHash, items) is not null
+                && curEng.CheckRefusal(helmet, vaalHash, items) is null,
+                "V14-32 --forest blocks all 9 denied groups while allowing Vaal Orb on regular unlinked helmet");
+
+            Check(curEng.CheckRefusal(sixLinkBody, fusingHash, items) is not null
+                && curEng.CheckRefusal(fiveOneBody, fusingHash, items) is null
+                && curEng.CheckRefusal(fourTwoBody, fusingHash, items) is null
+                && curEng.CheckRefusal(unlinkedBody, fusingHash, items) is null
+                && curEng.CheckRefusal(emptyLinksBody, fusingHash, items) is null,
+                "V14-32 --forest six-link guard blocks [6] only and allows [5,1], [4,2], 6 unlinked, and null Links");
+
+            Check(RevisionHistoryService.CountActiveEdits(state.Current, access.Current) == editsBaseline + 1,
+                "V14-32 --forest active currency section increments CountActiveEdits by 1");
+            Check(v14.Registry.ProjectForPresetScope("crafting", state.Current.EffectiveV14)?.Sections.ContainsKey("currency") == true
+                && v14.Registry.ProjectForPresetScope("gamba", state.Current.EffectiveV14)?.Sections.ContainsKey("currency") != true,
+                "V14-32 --forest PresetManager scope includes currency in crafting only");
+            Check(v14.GetPublicRules(false).Any(r => r.Slug == "currency" && !HasCyrillic(r.ValueEn) && !r.ValueEn.Contains("Metadata/", StringComparison.Ordinal)),
+                "V14-32 --forest public rules emit clean localized EN text with 0 raw IDs");
+
+            // Rollback check on Commit failure
+            long verBeforeRb = state.Version;
+            curEng.BeforeCommitHook = () => throw new InvalidOperationException("simulated commit failure");
+            var rbCur = v14.ApplySectionUpdate(curDesc, state.Version, ParseEl("""{"enabled":true,"deny":["mist"],"protectSixLink":false}"""));
+            curEng.BeforeCommitHook = null;
+            Check(!rbCur.Ok && state.Version == verBeforeRb, "V14-32 --forest rolls back disk and state on activation failure");
+
+            // Turn off cleanly
+            var offCur = v14.ApplySectionUpdate(curDesc, state.Version, ParseEl("""{"enabled":false,"deny":[],"protectSixLink":false}"""));
+            Check(offCur.Ok && !curEng.IsSubscribed && RevisionHistoryService.CountActiveEdits(state.Current, access.Current) == editsBaseline,
+                "V14-32 --forest turning off unsubscribes and resets active edits count");
+
+            // --- 2) V14-33 Real game data checks ---
+            var mapDesc = v14.Registry.Find("maporbs")!;
+            var mapMetaEl = JsonSerializer.SerializeToElement(mapEng.BuildMeta(state.Current, ru: false), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+            var tierRows = mapMetaEl.GetProperty("tiers");
+            Check(tierRows.GetArrayLength() == 16 && tierRows.EnumerateArray().All(tr => tr.GetProperty("generic").GetInt32() == 1),
+                "V14-33 --forest indexes exactly 1 generic MapKey for every tier 1..16 (excluding special keys)");
+
+            var actMap = v14.ApplySectionUpdate(mapDesc, state.Version, ParseEl("""{"enabled":true,"upgrade":true,"horizonLegacy":true,"maxTier":16}"""));
+            Check(actMap.Ok && mapEng.IsSubscribed && mapEng.HasActiveOverrides, "V14-33 --forest activated map orbs");
+
+            var harbType = items.ById(MapOrbsConfig.UpgradeMapTierId)!;
+            var horizType = items.ById(MapOrbsConfig.RerollMapTypeId)!;
+            var upFn = mapEng.ResolveEffectForCatalog(items, harbType)!;
+            var hzFn = mapEng.ResolveEffectForCatalog(items, horizType)!;
+            var t1 = ItemCatalog.Create(items.ById("Metadata/Items/Maps/MapKeyTier1")!) with { ItemLevel = 70, Rarity = ItemRarity.Normal, Identified = true };
+            var t15 = ItemCatalog.Create(items.ById("Metadata/Items/Maps/MapKeyTier15")!) with { ItemLevel = 82, Rarity = ItemRarity.Normal, Identified = true };
+            var t16 = ItemCatalog.Create(items.ById("Metadata/Items/Maps/MapKeyTier16")!) with { ItemLevel = 83, Rarity = ItemRarity.Normal, Identified = true };
+            var t1Rare = t1 with { Rarity = ItemRarity.Rare };
+            var t1Up1 = upFn(t1, new Random(42));
+            var t1Up2 = upFn(t1, new Random(42));
+            var t15Up = upFn(t15, new Random(42));
+            Check(t1Up1 is not null && t1Up1.TypeHash == items.ById("Metadata/Items/Maps/MapKeyTier2")!.Hash
+                && t1Up1.ItemLevel == 70 && t1Up2 is not null && t1Up1.TypeHash == t1Up2.TypeHash
+                && t15Up is not null && t15Up.TypeHash == items.ById("Metadata/Items/Maps/MapKeyTier16")!.Hash
+                && upFn(t16, new Random(42)) is null
+                && upFn(t1Rare, new Random(42)) is null
+                && hzFn(t1, new Random(42)) is null,
+                "V14-33 --forest T1->T2, T15->T16 deterministic preview match, T16/rare/generic-Horizon all blocked");
+
+            if (Game.MapDevices is not null)
+            {
+                var legacyMapBt = items.All.FirstOrDefault(bt => bt.Supported && !ItemDrops.IsRetired(bt.Id)
+                    && !bt.Id.StartsWith("Metadata/Items/Maps/MapKey", StringComparison.Ordinal)
+                    && Game.MapDevices.AreaOf(bt.Hash) is { IsMapArea: true, IsUniqueMapArea: false } area
+                    && area.Tier is >= 1 and <= 16);
+                if (legacyMapBt is not null)
+                {
+                    var legArea = Game.MapDevices.AreaOf(legacyMapBt.Hash)!;
+                    int alts = tierRows[legArea.Tier - 1].GetProperty("horizonAlternatives").GetInt32();
+                    var legItem = ItemCatalog.Create(legacyMapBt) with { ItemLevel = 75, Rarity = ItemRarity.Normal, Identified = true };
+                    var rolled = hzFn(legItem, new Random(7));
+                    Check(alts == 0 ? rolled is null : (rolled is not null && rolled.TypeHash != legItem.TypeHash && rolled.ItemLevel == 75),
+                        $"V14-33 --forest legacy Horizon respects available tier alternatives (alts={alts})");
+                }
+            }
+
+            var offMap = v14.ApplySectionUpdate(mapDesc, state.Version, ParseEl("""{"enabled":false,"upgrade":false,"horizonLegacy":false,"maxTier":16}"""));
+            Check(offMap.Ok && !mapEng.IsSubscribed, "V14-33 --forest turning off unsubscribes cleanly");
+
+            // --- 3) V14-35 Real game data checks ---
+            var recDesc = v14.Registry.Find("recipes")!;
+            var recMetaEl = JsonSerializer.SerializeToElement(recEng.BuildMeta(state.Current, ru: false), new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+            Check(recMetaEl.GetProperty("bases").GetArrayLength() == 7,
+                "V14-35 --forest exposes all 7 allowed non-retired currency bases");
+            const string wId = "Metadata/Items/Currency/CurrencyIdentification";
+            const string tId = "Metadata/Items/Currency/CurrencyUpgradeToMagic";
+            var badStack = v14.ApplySectionUpdate(recDesc, state.Version, ParseEl($$$"""{"enabled":true,"leagues":["SSF"],"rules":[{"id":"bad","inputs":[{"base":"{{{wId}}}","count":1}],"output":{"base":"{{{tId}}}","count":99}}]}"""));
+            Check(!badStack.Ok && badStack.Status == 422, "V14-35 --forest rejects output count exceeding MaxStack");
+
+            recEng.ExternalEdgesProvider = () => [(tId, wId)];
+            var combinedCycle = v14.ApplySectionUpdate(recDesc, state.Version, ParseEl($$$"""{"enabled":true,"leagues":["SSF"],"rules":[{"id":"w-t","inputs":[{"base":"{{{wId}}}","count":5}],"output":{"base":"{{{tId}}}","count":1}}]}"""));
+            recEng.ExternalEdgesProvider = null;
+            Check(!combinedCycle.Ok && combinedCycle.Status == 422, "V14-35 --forest rejects transitive cycle across combined V14-42 graph");
+
+            var actRec = v14.ApplySectionUpdate(recDesc, state.Version, ParseEl($$$"""{"enabled":true,"leagues":["SSF"],"rules":[{"id":"w-to-t","inputs":[{"base":"{{{wId}}}","count":5}],"output":{"base":"{{{tId}}}","count":1}}]}"""));
+            Check(actRec.Ok && recEng.IsSubscribed && v14.Registry.ProjectForPresetScope("gamba", state.Current.EffectiveV14)?.Sections.ContainsKey("recipes") == true,
+                "V14-35 --forest activates SSF vendor recipe and projects into gamba preset scope");
+
+            var wBt = items.ById(wId)!;
+            var tBt = items.ById(tId)!;
+            var vCtxSplit = new VendorRecipeContext(null!, [
+                new InventoryItem(1, 0, 0, ItemCatalog.Create(wBt) with { StackSize = 2 }),
+                new InventoryItem(2, 1, 0, ItemCatalog.Create(wBt) with { StackSize = 4 }),
+            ], items, new Random(1));
+            RecipesEngine.ApplyCompiledRules(vCtxSplit, [new RecipesEngine.CompiledRule("w-to-t", [new(wId, wBt.Hash, 5)], new(tId, tBt.Hash, 1))]);
+            Check(vCtxSplit.Remaining(1) == 0 && vCtxSplit.Remaining(2) == 1
+                && vCtxSplit.Rewards.Count == 1 && vCtxSplit.Rewards[0].TypeHash == tBt.Hash && vCtxSplit.Rewards[0].StackSize == 1,
+                "V14-35 --forest live ApplyCompiledRules consumes 2+3 from split stacks leaving 1 and rewards 1 Transmute");
+
+            var vCtxOnce = new VendorRecipeContext(null!, [
+                new InventoryItem(1, 0, 0, ItemCatalog.Create(wBt) with { StackSize = 10 }),
+            ], items, new Random(1));
+            RecipesEngine.ApplyCompiledRules(vCtxOnce, [new RecipesEngine.CompiledRule("w-to-t", [new(wId, wBt.Hash, 5)], new(tId, tBt.Hash, 1))]);
+            Check(vCtxOnce.Remaining(1) == 5 && vCtxOnce.Rewards.Count == 1,
+                "V14-35 --forest rule triggers strictly once per offer (10 Wisdom -> 1 Transmute, 5 left)");
+
+            var offRec = v14.ApplySectionUpdate(recDesc, state.Version, ParseEl("""{"enabled":false,"leagues":[],"rules":[]}"""));
+            Check(offRec.Ok && !recEng.IsSubscribed, "V14-35 --forest turning off unsubscribes cleanly");
+
+            // --- 4) V14-49 Real RecombinatorPreview checks ---
+            var (catSt, catObj) = recombEng.GetCatalog(ru: false);
+            if (catSt == 200)
+            {
+                var catEl = JsonSerializer.SerializeToElement(catObj, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+                var bases = catEl.GetProperty("bases");
+                var mods = catEl.GetProperty("mods");
+                int b0 = 0;
+                var b0Mods = mods.EnumerateArray()
+                    .Where(m => m.GetProperty("baseIndices").EnumerateArray().Any(x => x.GetInt32() == b0) && m.GetProperty("level").GetInt32() <= 84)
+                    .Take(2).ToArray();
+                if (b0Mods.Length >= 2)
+                {
+                    int m0 = b0Mods[0].GetProperty("index").GetInt32();
+                    int m1 = b0Mods[1].GetProperty("index").GetInt32();
+                    int rev = catEl.GetProperty("revision").GetInt32();
+                    string pair = $"{b0}:84:{m0}|{b0}:84:{m1}";
+                    var ab = recombEng.Compare(pair, "p:0.0", "p:0.0,1.0", rev.ToString(), ru: false);
+                    var ba = recombEng.Compare(pair, "p:0.0,1.0", "p:0.0", rev.ToString(), ru: false);
+                    Check(ab.Ok && ba.Ok && ab.Rows.Length == 2 && ab.Delta is not null && ba.Delta is not null
+                        && ab.Delta.Dust == -ba.Delta.Dust && ab.Delta.ChanceBps == -ba.Delta.ChanceBps,
+                        "V14-49 --forest A/B comparison reverses B-A sign cleanly when swapping A and B");
+
+                    var unpred = recombEng.Compare(pair, "u:", "p:0.0", rev.ToString(), ru: false);
+                    Check(unpred.Ok && unpred.Rows[0].Valid && unpred.Rows[0].ChanceBps is null && unpred.Delta?.ChanceBps is null,
+                        "V14-49 --forest unpredictable mode returns null chanceBps (em-dash) and valid cost");
+
+                    var stale = recombEng.Compare(pair, "p:0.0", "p:1.0", (rev + 1).ToString(), ru: false);
+                    Check(stale.Status == 409, "V14-49 --forest stale revision returns 409 Conflict");
+
+                    var badIlvl = recombEng.Compare($"{b0}:101:|{b0}:84:", "u:", "u:", rev.ToString(), ru: false);
+                    Check(badIlvl.Status == 422, "V14-49 --forest invalid ilvl returns 422");
+
+                    var emptyPred = recombEng.Compare(pair, "p:", "u:", rev.ToString(), ru: false);
+                    Check(emptyPred.Ok && !emptyPred.Rows[0].Valid && emptyPred.Rows[0].ChanceBps == 0,
+                        "V14-49 --forest empty predictable selection returns valid=false, chanceBps=0");
+
+                    var diffBase = bases.EnumerateArray().FirstOrDefault(b => b.GetProperty("classGroup").GetString() != bases[b0].GetProperty("classGroup").GetString());
+                    if (diffBase.ValueKind == JsonValueKind.Object)
+                    {
+                        int bOther = diffBase.GetProperty("index").GetInt32();
+                        var inc = recombEng.Compare($"{b0}:84:|{bOther}:84:", "u:", "u:", rev.ToString(), ru: false);
+                        Check(inc.Ok && !inc.Compatible && !inc.Rows[0].Valid && !inc.Rows[1].Valid,
+                            "V14-49 --forest incompatible item classes return compatible=false with reasons");
+                    }
+                }
+            }
+            else
+            {
+                Check(catSt == 503, $"V14-49 --forest returns 503 gracefully when Settlers is absent (got {catSt})");
+            }
+            _ = root;
+        }
+        finally
+        {
             if (origV14Text is not null) File.WriteAllText(v14Path, origV14Text);
             else if (File.Exists(v14Path)) File.Delete(v14Path);
         }
