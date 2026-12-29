@@ -2924,6 +2924,7 @@
         <button type="button" class="view-btn" data-route="idols" data-open="idols" data-label="restoredIdols" aria-controls="panelIdols" id="routeContent0Idols"></button>
         <button type="button" class="view-btn" data-route="idols/affliction" data-open="affliction" data-label="tabAffliction" aria-controls="panelAffliction" id="routeContent0Affliction"></button>
         <button type="button" class="view-btn" data-route="idols/cadiro" data-open="cadiro" data-label="tabCadiro" aria-controls="panelCadiro" id="routeContent0Cadiro"></button>
+        <button type="button" class="view-btn" data-route="idols/mirage" data-open="mirage" data-label="tabMirage" aria-controls="panelMirage" id="routeContent0Mirage"></button>
         <button type="button" class="view-btn" data-route="idols/laborb" data-open="laborb" id="cSubLabOrb" data-label="tabLabOrb" aria-controls="craftSubLabOrb"></button>
         <button type="button" class="view-btn" data-route="idols/tattoos" aria-controls="v1428" id="v1428Btn"></button>
         <button type="button" class="view-btn" data-route="idols/paragon" data-open="paragon" aria-controls="panelParagon" id="routeContent0Paragon"></button>
@@ -3566,6 +3567,156 @@
             </thead>
             <tbody id="cfFatedBody"></tbody>
           </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- RESTORED MIRAGE (FARIDUN) -->
+    <div id="panelMirage" class="bs-page hidden" data-view="mirage">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <h2 class="bs-page-title"><span data-mr-i18n="title"></span> <span id="mirageStatus" class="mr-status is-off" role="status"></span></h2>
+            <div class="bs-page-sub" data-mr-i18n="sub"></div>
+          </div>
+          <div class="bs-page-actions">
+            <div class="preset-bar" id="presetBarMirage"></div>
+            <button type="button" class="btn" id="mirageOpenLeaguesHub" data-mr-i18n="openLeaguesHub"></button>
+            <button type="button" class="btn" id="mirageRefresh" data-mr-i18n="refresh"></button>
+            <button type="button" class="btn danger" id="mirageReset" data-mr-i18n="reset" disabled></button>
+            <button type="button" class="btn primary" id="mirageSave" data-mr-i18n="save" disabled></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid-2 mr-top-grid">
+        <div class="card mr-card">
+          <h3 class="mr-card-title" data-mr-i18n="spawnCardTitle"></h3>
+          <label class="aff-toggle mr-master-toggle">
+            <input class="bs-toggle" type="checkbox" id="mirageEnabled">
+            <span data-mr-i18n="enabled"></span>
+          </label>
+          <p class="bs-page-sub" data-mr-i18n="enabledHint"></p>
+          <div class="mr-num-grid">
+            <div class="field">
+              <label for="mirageBaseChancePct" data-mr-i18n="baseChancePct"></label>
+              <input type="number" id="mirageBaseChancePct" min="0" max="100" step="any" value="12">
+            </div>
+            <div class="field">
+              <label for="mirageMinAreaLevel" data-mr-i18n="minAreaLevel"></label>
+              <input type="number" id="mirageMinAreaLevel" min="1" max="100" step="1" value="68">
+            </div>
+            <div class="field">
+              <label for="mirageWishChoicesCount" data-mr-i18n="wishChoicesCount"></label>
+              <input type="number" id="mirageWishChoicesCount" min="1" max="5" step="1" value="3">
+            </div>
+            <div class="field">
+              <label for="mirageAstralChainCount" data-mr-i18n="astralChainCount"></label>
+              <input type="number" id="mirageAstralChainCount" min="1" max="3" step="1" value="2">
+            </div>
+          </div>
+          <label class="aff-toggle">
+            <input class="bs-toggle" type="checkbox" id="mirageGuaranteeOnMaps">
+            <span data-mr-i18n="guaranteeOnMaps"></span>
+          </label>
+          <label class="aff-toggle">
+            <input class="bs-toggle" type="checkbox" id="mirageEnableFaridunDaemon" checked>
+            <span data-mr-i18n="enableFaridunDaemon"></span>
+          </label>
+          <label class="aff-toggle">
+            <input class="bs-toggle" type="checkbox" id="mirageApplyLeagueVariants" checked>
+            <span data-mr-i18n="applyFaridunLeagueVariants"></span>
+          </label>
+        </div>
+
+        <div class="card mr-card">
+          <h3 class="mr-card-title" data-mr-i18n="rewardsCardTitle"></h3>
+          <p class="bs-page-sub" data-mr-i18n="rewardsCardHint"></p>
+          <div class="mr-num-grid">
+            <div class="field">
+              <label for="mirageBlackBaryaChance" data-mr-i18n="blackBaryaChance"></label>
+              <input type="number" id="mirageBlackBaryaChance" min="0" max="100" step="any" value="15">
+            </div>
+            <div class="field">
+              <label for="mirageRewardMultiplier" data-mr-i18n="rewardMultiplier"></label>
+              <input type="number" id="mirageRewardMultiplier" min="0.1" max="10" step="any" value="1">
+            </div>
+            <div class="field">
+              <label for="mirageWishCoinsMult" data-mr-i18n="wishCoinsMult"></label>
+              <input type="number" id="mirageWishCoinsMult" min="0" max="10" step="any" value="1">
+            </div>
+            <div class="field">
+              <label for="mirageDjinnVaalMult" data-mr-i18n="djinnVaalMult"></label>
+              <input type="number" id="mirageDjinnVaalMult" min="0" max="10" step="any" value="1">
+            </div>
+            <div class="field">
+              <label for="mirageHarvestSeedMult" data-mr-i18n="harvestSeedMult"></label>
+              <input type="number" id="mirageHarvestSeedMult" min="0" max="10" step="any" value="1">
+            </div>
+            <div class="field">
+              <label for="mirageAstrolabeMult" data-mr-i18n="astrolabeMult"></label>
+              <input type="number" id="mirageAstrolabeMult" min="0" max="10" step="any" value="1">
+            </div>
+          </div>
+          <label class="aff-toggle">
+            <input class="bs-toggle" type="checkbox" id="mirageEnableWishCoins" checked>
+            <span data-mr-i18n="enableWishCoins"></span>
+          </label>
+          <div class="field mr-gem-lvl-field">
+            <label for="mirageMinGemLevel" data-mr-i18n="minGemLevelForWishCoin"></label>
+            <input type="number" id="mirageMinGemLevel" min="1" max="20" step="1" value="1">
+          </div>
+        </div>
+      </div>
+
+      <div class="card mr-info-card">
+        <h3 class="mr-card-title" data-mr-i18n="infoTitle"></h3>
+        <ul class="mr-info-list">
+          <li data-mr-i18n="infoLine1"></li>
+          <li data-mr-i18n="infoLine2"></li>
+          <li data-mr-i18n="infoLine3"></li>
+          <li data-mr-i18n="infoLine4"></li>
+        </ul>
+      </div>
+
+      <div class="mr-kpis">
+        <div class="kpi-tile"><span class="kpi-lbl" data-mr-i18n="kpiWishes"></span><span class="kpi-val" id="mrKpiWishes">0</span></div>
+        <div class="kpi-tile"><span class="kpi-lbl" data-mr-i18n="kpiPairs"></span><span class="kpi-val" id="mrKpiPairs">0</span></div>
+        <div class="kpi-tile"><span class="kpi-lbl" data-mr-i18n="kpiAstrolabes"></span><span class="kpi-val" id="mrKpiAstrolabes">11</span></div>
+        <div class="kpi-tile"><span class="kpi-lbl" data-mr-i18n="kpiBarya"></span><span class="kpi-val" id="mrKpiBarya"></span></div>
+      </div>
+
+      <div class="grid-2 mr-tables-grid">
+        <div class="card mr-card">
+          <h3 class="mr-card-title" data-mr-i18n="wishesTitle"></h3>
+          <div class="mr-table-wrap">
+            <table class="tbl mr-table" id="mrWishesTable">
+              <thead>
+                <tr>
+                  <th data-mr-i18n="thWishName"></th>
+                  <th data-mr-i18n="thWishFamily"></th>
+                  <th data-mr-i18n="thWishEffect"></th>
+                </tr>
+              </thead>
+              <tbody id="mrWishesBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card mr-card">
+          <h3 class="mr-card-title" data-mr-i18n="pairsTitle"></h3>
+          <div class="mr-table-wrap">
+            <table class="tbl mr-table" id="mrPairsTable">
+              <thead>
+                <tr>
+                  <th data-mr-i18n="thAfarud"></th>
+                  <th data-mr-i18n="thMaraketh"></th>
+                  <th data-mr-i18n="thBaseType"></th>
+                </tr>
+              </thead>
+              <tbody id="mrPairsBody"></tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>
@@ -6152,6 +6303,7 @@
 <script src="/js/tab-idols.js"></script>
 <script src="/js/tab-affliction.js"></script>
 <script src="/js/tab-cadiro.js"></script>
+<script src="/js/tab-mirage.js"></script>
 <script src="/js/loot-bosses.js"></script>
 <script src="/js/tab-loot.js"></script>
 <script src="/js/tab-exciting.js"></script>

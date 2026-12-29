@@ -10,6 +10,7 @@ const studioNav = (() => {
     uniques: () => currentUniqueState && collectUniqueOverride(),
     affliction: () => readAffliction(),
     cadiro: () => readCadiroConfig(),
+    mirage: () => readMirageConfig(),
     idols: () => collectIdolConfig(),
     awakened: () => Array.from($('panelAwakened').querySelectorAll('input'), el => el.type === 'checkbox' ? el.checked : el.value),
     loot: () => collectLootConfig(),

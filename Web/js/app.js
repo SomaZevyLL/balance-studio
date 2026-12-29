@@ -1,7 +1,7 @@
 // ===== SHARED I18N, HELPERS, PRESET BAR & APP ROUTER =====
 const I18N = {
   ru: {
-    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Админка', tabLabOrb: 'Сфера Labyrinth', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Affliction и чармы', tabCadiro: 'Cadiro и Fated-уники', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Экономика', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'QoL', tabQol: 'QoL', campaignTab: 'Кампания',
+    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Админка', tabLabOrb: 'Сфера Labyrinth', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Affliction и чармы', tabCadiro: 'Cadiro и Fated-уники', tabMirage: 'Мираж (Faridun)', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Экономика', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'QoL', tabQol: 'QoL', campaignTab: 'Кампания',
     clientTooltipNotice: 'Изменения применяются сервером, но клиент игры всегда показывает исходные описания. Актуальные значения и патчноут игроки видят на Гостевом портале :7076.',
     clientTooltipHide: 'Свернуть',
     clientTooltipShow: 'О подсказках в игре :7076',
@@ -411,7 +411,7 @@ const I18N = {
     chgNavFilterPh: 'Фильтр по названию или разделу...', chgNavClose: 'Закрыть', modBadgeLbl: 'Изменено'
   },
   en: {
-    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Admin', tabLabOrb: 'Labyrinth Enchant Orb', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Wildwood & Charms', tabCadiro: 'Cadiro & Fated', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Economy', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'QoL', tabQol: 'QoL', campaignTab: 'Campaign',
+    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Admin', tabLabOrb: 'Labyrinth Enchant Orb', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Wildwood & Charms', tabCadiro: 'Cadiro & Fated', tabMirage: 'Mirage (Faridun)', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Economy', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'QoL', tabQol: 'QoL', campaignTab: 'Campaign',
     clientTooltipNotice: 'Changes are applied server-side; the game client always displays original tooltips. Use the Guest Portal :7076 to view live changes and patch notes.',
     clientTooltipHide: 'Hide',
     clientTooltipShow: 'About in-game tooltips :7076',
@@ -1539,6 +1539,9 @@ async function navigateToChange(item) {
     } else if (targetView === 'cadiro') {
       el = (item.targetKey && document.getElementById(item.targetKey)?.closest('.field, .card'))
         || $('panelCadiro')?.querySelector('.field.is-modified, .card.is-modified, .card');
+    } else if (targetView === 'mirage') {
+      el = (item.targetKey && document.getElementById(item.targetKey)?.closest('.field, .card'))
+        || $('panelMirage')?.querySelector('.field.is-modified, .card.is-modified, .card');
     } else if (targetView === 'laborb') {
       el = (item.targetKey && document.getElementById(item.targetKey)?.closest('.field, .card'))
         || $('craftSubLabOrb')?.querySelector('.field.is-modified, .card.is-modified, .card');
@@ -1757,6 +1760,7 @@ function renderPresetBarForScope(scope) {
     idols: ['presetBarIdols'],
     affliction: ['presetBarAffliction'],
     cadiro: ['presetBarCadiro'],
+    mirage: ['presetBarMirage'],
     loot: ['presetBarLoot'],
     exciting: ['presetBarExciting'],
     gamba: ['presetBarGamba'],
@@ -2011,6 +2015,7 @@ async function reloadTabsAfterPreset(scope, combined = false) {
   if (skipCampaignLoaded && ['skipcampaign', 'all'].includes(scope)) await loadSkipCampaign();
   if (afflictionState && ['affliction', 'all'].includes(scope)) await loadAffliction(true);
   if (typeof cadiroLoaded !== 'undefined' && cadiroLoaded && ['cadiro', 'all'].includes(scope)) await loadCadiroFated(true);
+  if (typeof mirageLoaded !== 'undefined' && mirageLoaded && ['mirage', 'all'].includes(scope)) await loadMirageRestored(true);
   if (fastCampaignLoaded && ['fastcampaign', 'all'].includes(scope)) await loadFastCampaign(true);
   if (scope === 'challenges' || scope === 'all') {
     if (typeof challengesLoaded !== 'undefined' && challengesLoaded) await loadChallenges();
@@ -2993,6 +2998,7 @@ function switchTab(tab, requestedView, opts = {}) {
   }
   if (tab === 'affliction') loadView(tab, loadAffliction);
   if (tab === 'cadiro') loadView(tab, loadCadiroFated);
+  if (tab === 'mirage') loadView(tab, loadMirageRestored);
   if (tab === 'idols' && !idolsLoaded) loadView(tab, loadIdols);
   if (tab === 'loot' && !lootLoaded) loadView(tab, loadLoot);
   else if (tab === 'loot' && lootActiveSub === 'bosses') bossEditor.load();
@@ -3162,7 +3168,7 @@ function applyLang() {
   if (typeof applyLangGuide === 'function') applyLangGuide();
   syncClientTooltipNotice();
   refreshStudioChanges();
-  ['gems', 'uniques', 'idols', 'affliction', 'cadiro', 'loot', 'exciting', 'gamba', 'cosmetics', 'crafting', 'leagues', 'difficulty', 'campaign', 'skipcampaign', 'fastcampaign', 'challenges', 'ladder'].forEach(renderPresetBarForScope);
+  ['gems', 'uniques', 'idols', 'affliction', 'cadiro', 'mirage', 'loot', 'exciting', 'gamba', 'cosmetics', 'crafting', 'leagues', 'difficulty', 'campaign', 'skipcampaign', 'fastcampaign', 'challenges', 'ladder'].forEach(renderPresetBarForScope);
   applyLangGems();
   localizePanel('panelUniques', applyLangUniques);
   localizePanel('panelIdols', applyLangIdols);
@@ -3185,6 +3191,7 @@ function applyLang() {
   applyLangAffliction();
   applyLangLabEnchantOrb();
   if (typeof applyLangCadiro === 'function') applyLangCadiro();
+  if (typeof applyLangMirage === 'function') applyLangMirage();
 
   if (typeof applyLangSkipCampaign === 'function') localizePanel('panelSkipCampaign', applyLangSkipCampaign);
   if (typeof applyLangChallenges === 'function') localizePanel('panelChallenges', applyLangChallenges);
@@ -3270,6 +3277,7 @@ function initApp() {
     if (typeof wireV14ProgressionEvents === 'function') wireV14ProgressionEvents();
     wireAfflictionEvents();
     if (typeof wireCadiroEvents === 'function') wireCadiroEvents();
+    if (typeof wireMirageEvents === 'function') wireMirageEvents();
 
     if (typeof wireSkipCampaignEvents === 'function') wireSkipCampaignEvents();
     if (typeof wireChallengesEvents === 'function') wireChallengesEvents();

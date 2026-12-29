@@ -32,6 +32,7 @@ public sealed partial class WebEditorServer : IDisposable
     readonly LabEnchantOrbEngine? _labEnchantOrb;
     CadiroFatedCatalogBridge? _cadiroFatedCatalog;
     readonly CadiroFatedEngine? _cadiroFated;
+    readonly MirageRestoredEngine? _mirageRestored;
     readonly V14Engine? _v14Engine;
     readonly GemCatalogBridge _catalog;
     readonly UniqueCatalogBridge _uniqueCatalog;
@@ -146,7 +147,8 @@ public sealed partial class WebEditorServer : IDisposable
         LabEnchantOrbEngine? labEnchantOrb = null,
         CadiroFatedCatalogBridge? cadiroFatedCatalog = null,
         CadiroFatedEngine? cadiroFated = null,
-        V14Engine? v14Engine = null)
+        V14Engine? v14Engine = null,
+        MirageRestoredEngine? mirageRestored = null)
     {
         _port = port;
         _webRoot = Path.GetFullPath(Path.Combine(modFolder, "Web"));
@@ -165,6 +167,7 @@ public sealed partial class WebEditorServer : IDisposable
         _labEnchantOrb = labEnchantOrb;
         _cadiroFatedCatalog = cadiroFatedCatalog;
         _cadiroFated = cadiroFated;
+        _mirageRestored = mirageRestored;
         _v14Engine = v14Engine;
         _catalog = catalog;
         _uniqueCatalog = uniqueCatalog;
@@ -799,6 +802,11 @@ public sealed partial class WebEditorServer : IDisposable
                 await WriteJsonAsync(ctx, 200, BuildCadiroFatedConfigPayload()).ConfigureAwait(false);
                 return;
             }
+            else if (path == "/api/restored/mirage/config")
+            {
+                await WriteJsonAsync(ctx, 200, BuildMirageRestoredConfigPayload()).ConfigureAwait(false);
+                return;
+            }
 
             await WriteJsonAsync(ctx, 403, new { Error = "Forbidden on read-only guest portal port" }).ConfigureAwait(false);
         }
@@ -961,6 +969,7 @@ public sealed partial class WebEditorServer : IDisposable
         if (path.StartsWith("/api/affliction/", StringComparison.Ordinal)
             && await TryHandleAfflictionApiAsync(ctx, method, path, _state, AfflictionEngine.External).ConfigureAwait(false)) return;
         if (await TryHandleCadiroFatedApiAsync(ctx, method, path).ConfigureAwait(false)) return;
+        if (await TryHandleMirageRestoredApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (await TryHandleIdolsApiAsync(ctx, method, path).ConfigureAwait(false)) return;
         if (path.StartsWith("/api/loot/bosses/", StringComparison.Ordinal)) { await BossLootApi(ctx, method, path); return; }
         if (await TryHandleLootApiAsync(ctx, method, path).ConfigureAwait(false)) return;

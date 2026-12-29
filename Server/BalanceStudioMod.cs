@@ -44,6 +44,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
     CurrencyExchangeEngine? _currencyExchange;
     LabEnchantOrbEngine? _labEnchantOrb;
     CadiroFatedEngine? _cadiroFated;
+    MirageRestoredEngine? _mirageRestored;
     V14Engine? _v14Engine;
     ProgressionEngine? _progressionEngine;
     FormulaLabEngine? _formulaLab;
@@ -438,8 +439,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_cadiroFated);
         _cadiroFated.Register(id);
 
+        _mirageRestored = new MirageRestoredEngine(state, mod.Log);
+        mod.Lifetime.Own(_mirageRestored);
+        _mirageRestored.Register(id);
+
         _campaignEngine.RegisterFastCommands(id, access);
-        RegisterCommands(id, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, state, labEnchantCatalog, _cadiroFated, choices);
+        RegisterCommands(id, access, stashAdmin, _skipCampaign, catalog, uniqueCatalog, idolCatalog, _idolHooks, _idolSystem, _lootHooks, _excitingHooks, _gambaHooks, _cosmeticsDrops, _petAutoLoot, _synthEngine, _campaignEngine, _challengesEngine, state, labEnchantCatalog, _cadiroFated, _mirageRestored, choices);
 
         var builder = new ItemBuilder(uniqueCatalog, mod.Log);
         GameEvents.Command(id, "bs_claim", "/bs_claim — claim a queued item from Item Builder", async (player, _) =>
@@ -455,7 +460,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         if (choices.WebEditorEnabled)
         {
-            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation, currencyExchangeCatalog, _currencyExchange, labEnchantCatalog, _labEnchantOrb, cadiroFatedCatalog, _cadiroFated, _v14Engine);
+            _server = new WebEditorServer(choices.Port, mod.Folder, state, access, stashAdmin, _skipCampaign, _convenience, _chatHub, _dropFeed, _deathRecap, catalog, uniqueCatalog, _uniqueHooks, idolCatalog, _idolHooks, _idolSystem, lootCatalog, _lootHooks, gambaCatalog, _cosmeticsDrops, _petAutoLoot, _modBridge, _craftingEngine, _vaalEngine, _synthEngine, _leaguesEngine, _monsterDifficultyEngine, _campaignEngine, _telemetryService, _challengesEngine, _ladderService, consoleService, presets, mod.Log, _moderation, currencyExchangeCatalog, _currencyExchange, labEnchantCatalog, _labEnchantOrb, cadiroFatedCatalog, _cadiroFated, _v14Engine, _mirageRestored);
             mod.Lifetime.Own(_server);
             _server.Builder = builder;
             _server.Start(mod.Lifetime.Stopping);
@@ -479,7 +484,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         return false;
     }
 
-    static void RegisterCommands(string ownerId, AccessControl access, StashAdminService stashAdmin, SkipCampaignService skipCampaign, GemCatalogBridge catalog, UniqueCatalogBridge uniqueCatalog, IdolCatalogBridge idolCatalog, IdolBalanceHooks idolHooks, IdolSystemService idolSystem, LootBalanceHooks lootHooks, ExcitingHooks excitingHooks, GambaHooks gambaHooks, CosmeticsDropsEngine cosmeticsDrops, PetAutoLootEngine petAutoLoot, SynthesisEngine synthEngine, CampaignProgressionEngine campaignEngine, ChallengesEngine challengesEngine, BalanceStudioState state, LabEnchantCatalogBridge labEnchantCatalog, CadiroFatedEngine cadiroFated, ModChoices choices)
+    static void RegisterCommands(string ownerId, AccessControl access, StashAdminService stashAdmin, SkipCampaignService skipCampaign, GemCatalogBridge catalog, UniqueCatalogBridge uniqueCatalog, IdolCatalogBridge idolCatalog, IdolBalanceHooks idolHooks, IdolSystemService idolSystem, LootBalanceHooks lootHooks, ExcitingHooks excitingHooks, GambaHooks gambaHooks, CosmeticsDropsEngine cosmeticsDrops, PetAutoLootEngine petAutoLoot, SynthesisEngine synthEngine, CampaignProgressionEngine campaignEngine, ChallengesEngine challengesEngine, BalanceStudioState state, LabEnchantCatalogBridge labEnchantCatalog, CadiroFatedEngine cadiroFated, MirageRestoredEngine mirageRestored, ModChoices choices)
     {
         GameEvents.Command(ownerId, "bs_gem", "/bs_gem <part of name> [level] [quality] — drop any gem (including Awakened)", async (player, args) =>
         {
@@ -693,6 +698,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             if (!await RequireAdminAsync(access, player, "bs_fated")) return;
             string? query = args.Length > 0 ? string.Join(" ", args) : null;
             await cadiroFated.SpawnFatedUniqueAtPlayerAsync(player, query).ConfigureAwait(false);
+        });
+
+        GameEvents.Command(ownerId, "bs_mirage", "/bs_mirage [status | 1..5 | wish <n> | enter | leave | spawn] — Mirage (Faridun) wishes, portal entry & return", async (player, args) =>
+        {
+            bool isAdmin = access.IsAdmin(player);
+            await mirageRestored.HandleCommandAsync(player, args, isAdmin).ConfigureAwait(false);
         });
 
         GameEvents.Command(ownerId, "bs_admins", "/bs_admins — show command firewall status and admin account list (admins only)", async (player, _) =>
@@ -1257,6 +1268,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _server = null;
         _cadiroFated?.Dispose();
         _cadiroFated = null;
+        _mirageRestored?.Dispose();
+        _mirageRestored = null;
         _labEnchantOrb?.Dispose();
         _labEnchantOrb = null;
         _currencyExchange?.Dispose();

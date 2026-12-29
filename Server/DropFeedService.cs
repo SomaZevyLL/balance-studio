@@ -164,6 +164,7 @@ public sealed class DropFeedService : IDisposable
     const string ValdoMapKeyId = "Metadata/Items/Maps/MapKeyReliquary";
     const string NightmareMapKeyId = "Metadata/Items/Maps/MapKeyNightmareBoss";
     const string UberBossKeyPrefix = "Metadata/Items/MapFragments/CurrencyUberBossKey";
+    const string FaridunBossKeyId = "Metadata/Items/MapFragments/CurrencyFaridunBossKey";
     const string TattooIdPrefix = "Metadata/Items/Currency/AncestralTattoo";
     const string OmenIdPrefix = "Metadata/Items/Currency/AncestralOmen";
     const string ConquerorIdolId = "Metadata/Items/Relics/AtlasRelic2x2";
@@ -1113,8 +1114,10 @@ public sealed class DropFeedService : IDisposable
             if (cfg.IncludeReliquaryKeys && IsReliquaryKey(bt))
                 flags |= MatchFlags.ReliquaryKey;
 
-            // Uber Boss Fragments (CurrencyUberBossKey*)
-            if (cfg.IncludeUberFragments && bt.Id.StartsWith(UberBossKeyPrefix, StringComparison.OrdinalIgnoreCase))
+            // Uber Boss Fragments (CurrencyUberBossKey*) & rare Mirage Saresh key (The Black Barya)
+            if (cfg.IncludeUberFragments
+                && (bt.Id.StartsWith(UberBossKeyPrefix, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(bt.Id, FaridunBossKeyId, StringComparison.OrdinalIgnoreCase)))
                 flags |= MatchFlags.UberFragment;
 
             // League special items (Tattoos, Omens, Allflame Embers)

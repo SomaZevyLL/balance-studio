@@ -23,7 +23,7 @@ const overview = read('../README.md');
 exact(Object.keys(settings), ['webEditorEnabled','port'], 'Waypoint');
 check(manifest.compatibleClientVersions.includes('0.10.0-beta') && settings.webEditorEnabled.description.includes('portal'), 'Waypoint metadata');
 check(manifest.author === 'SomaZevyLL' && settings.webEditorEnabled.default === true && settings.port.default === 7075, 'Release author and local editor defaults');
-for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled', 'cfFatedEnabled', 'gValdoEnabled', 'gValdoUseLoot', 'v1404On', 'v1421On']) {
+for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled', 'cfFatedEnabled', 'mirageEnabled', 'gValdoEnabled', 'gValdoUseLoot', 'v1404On', 'v1421On']) {
   const input = html.match(new RegExp('<input[^>]*id="' + id + '"[^>]*>'))?.[0];
   check(input && !/\bchecked\b/i.test(input), id + ' must start unchecked');
 }
@@ -31,7 +31,7 @@ for (const term of ['SomaZevyLL', 'https://github.com/SomaZevyLL/balance-studio'
   check(overview.includes(term), 'Overview missing ' + term);
 check(ids.has('aDropsEnabled') && read('js/tab-gems.js').includes("dropsEnabled: $('aDropsEnabled').checked"), 'Awakened switch');
 const pages = ["balance","combat","difficulty","loot","crafting","economy","leagues","content","campaign","cosmetics","players","server"];
-const views = { idols: ['idols','affliction','cadiro','laborb','paragon'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['qol','campaign'] };
+const views = { idols: ['idols','affliction','cadiro','mirage','laborb','paragon'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['qol','campaign'] };
 views.loot.push('filter');
 exact(values(html, /data-consub="([^"]+)"/g), ['console','moderation','builder'], 'Admin sub-tabs');
 check(html.includes('id="craftSubLabOrb" data-view="laborb"') && !html.includes('data-csub="laborb"'), 'Restored orb');
@@ -84,7 +84,7 @@ for (const [path, pair] of Object.entries({ ...routes.titles, ...routes.labels }
 for (const [alias, target] of Object.entries({
   'difficulty/guard':'combat/guard', 'gems/skills':'combat/skills', 'difficulty/formulas':'combat/formulas',
   'difficulty/party':'combat/party', 'idols/seeds':'balance/trees/seeds', 'uniques/variants':'balance/uniques/variants',
-  'idols/tattoos':'content/tattoos', idols:'content', 'access/backups':'server/backups',
+  'idols/tattoos':'content/tattoos', 'idols/mirage':'content/mirage', idols:'content', 'access/backups':'server/backups',
   'gamba/faustus':'economy/faustus', 'challenges/stats':'players/stats', 'console/builder':'server/tools/builder',
   'idols/paragon':'content/paragon', 'campaign/campaign':'qol/acts', 'campaign/campaign/skip':'qol/skip'
 })) check(routes.canonical(alias) === target && routes.internal(target) === alias, 'Alias ' + alias);
@@ -217,7 +217,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DF_VIEW_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_GUARD_I18N','V14_AILMENTS_I18N','V14_RECOVERY_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_KIRAC_I18N','V14_SHRINES_I18N','V14_FAVOURED_I18N','V14_LIMITS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','MIRAGE_I18N','DROP_FEED_I18N','DF_VIEW_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_GUARD_I18N','V14_AILMENTS_I18N','V14_RECOVERY_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_KIRAC_I18N','V14_SHRINES_I18N','V14_FAVOURED_I18N','V14_LIMITS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -258,6 +258,7 @@ check(Object.keys(form).length === 27 && form.huntress === false && form.forestC
   form.roomWeightPrimalist === 0 && form.roomWeightWarden === 0 && form.roomWeightWarlock === 0, 'Affliction units and false/zero');
 for (const key of values(html, /data-aff="([^"]+)"/g)) check(dictionaries.AFF_I18N.ru[key], 'Missing Affliction label ' + key);
 for (const key of values(html, /data-cf-i18n="([^"]+)"/g)) check(dictionaries.CADIRO_I18N.ru[key], 'Missing Cadiro label ' + key);
+for (const key of values(html, /data-mr-i18n="([^"]+)"/g)) check(dictionaries.MIRAGE_I18N.ru[key], 'Missing Mirage label ' + key);
 const simulation = vm.runInNewContext(generator.replace('return { wire, localize, update,', 'return { payload, wire, localize, update,') +
   '\nlootGenerator', {
     latestRequest: () => ({}), lootLoaded: false, excitingLoaded: false,
@@ -1005,6 +1006,7 @@ async function runBsSyncVmTests() {
   const diffJs = scripts.get('js/tab-difficulty.js');
   const labOrbJs = scripts.get('js/lab-enchant-orb.js');
   const cadiroJs = scripts.get('js/tab-cadiro.js');
+  const mirageJs = scripts.get('js/tab-mirage.js');
   const gambaJs = scripts.get('js/tab-gamba.js');
 
   const makeEl = (tag = 'div', extra = {}) => {
@@ -1119,6 +1121,11 @@ async function runBsSyncVmTests() {
   for (const id of ['cfMapSpawnChancePct','cfOffersPerSpawn','cfGoldChestsMin','cfGoldChestsMax','cfGoldChestDropMultiplier','cfPriceMultiplier','cfWeightFated','cfWeightRegular','cfWeightCurrency'])
     getOrMake(id, 'input', { type: 'number', value: '0', valueAsNumber: 0 });
   getOrMake('panelCadiro', 'section', { querySelectorAll: () => [] });
+  for (const id of ['mirageEnabled','mirageGuaranteeOnMaps','mirageEnableFaridunDaemon','mirageApplyLeagueVariants','mirageEnableWishCoins'])
+    getOrMake(id, 'input', { type: 'checkbox' });
+  for (const id of ['mirageBaseChancePct','mirageMinAreaLevel','mirageWishChoicesCount','mirageAstralChainCount','mirageRewardMultiplier','mirageBlackBaryaChance','mirageWishCoinsMult','mirageDjinnVaalMult','mirageHarvestSeedMult','mirageAstrolabeMult','mirageMinGemLevel'])
+    getOrMake(id, 'input', { type: 'number', value: '0', valueAsNumber: 0 });
+  getOrMake('panelMirage', 'div', { querySelectorAll: () => [] });
   for (const id of ['gValdoEnabled','gValdoUseLoot'])
     getOrMake(id, 'input', { type: 'checkbox' });
   for (const id of ['gValdoModsMin','gValdoModsMax','gValdoVoidPct','gValdoTierThresh','gValdoTierMult'])
@@ -1149,6 +1156,7 @@ async function runBsSyncVmTests() {
   };
   let serverLabOrb = { enabled: false, allowHelmet: true, allowGloves: true, allowBoots: true, allowBelt: true, allowCorrupted: false, tierMode: 'eternal', preventRepeatCurrentEnchant: true, equippedSkillBiasMultiplier: 1, dropFromLabBosses: true, labBossDropChancePct: 100, dropFromLabChests: true, labChestDropChancePct: 20, globalDropChancePct: 0, announceRollInChat: true };
   let serverCadiro = { cadiroEnabled: false, mapSpawnChancePct: 25, offersPerSpawn: 1, spawnGuards: true, perandusGoldChestsEnabled: false, goldChestsMin: 1, goldChestsMax: 3, goldChestDropMultiplier: 1, priceMultiplier: 1, categoryWeightFated: 35, categoryWeightRegularUnique: 45, categoryWeightCurrency: 20, tierWeights: { T0: 1.5, T1: 6, T2: 18, T3: 32, T4: 28, T5: 14.5 }, tierGoldPrices: { T0: 250000, T1: 85000, T2: 30000, T3: 12000, T4: 5000, T5: 2500 }, fatedUniquesEnabled: false, fatedItemOverrides: {} };
+  let serverMirage = { enabled: false, baseChancePct: 12, minAreaLevel: 68, guaranteeOnMaps: false, wishChoicesCount: 3, enableFaridunDaemon: true, astralChainCount: 2, rewardMultiplier: 1, applyFaridunLeagueVariants: true, blackBaryaDropChancePct: 15, wishCoinsDropMultiplier: 1, djinnVaalOrbDropMultiplier: 1, harvestSeedDropMultiplier: 1, astrolabeDropMultiplier: 1, enableWishCoins: true, minGemLevelForWishCoin: 1 };
   let serverGamba = { priceByCharacterLevel: false, chance: { baseUniqueChancePct: 0.4, useLootWeights: false, rareUniques: { maxBaseWeight: 0.02, multiplier: 1 } }, ancient: { useLootWeights: false, rareUniques: { maxBaseWeight: 0.02, multiplier: 1 } }, voidborn: { enabled: false, rareUniques: { maxBaseWeight: 0.05, multiplier: 1 } }, stackedDeck: { enabled: false, useLootWeights: false, rareCards: { maxBaseWeight: 100, multiplier: 1 } }, valdo: { enabled: false, useLootWeights: false, mapModsMin: 4, mapModsMax: 7, voidMapChancePct: 25, foilOverride: 0, rareRewards: { maxBaseWeight: 0.05, multiplier: 1 } } };
 
   let createdBreachForm = null;
@@ -1256,6 +1264,10 @@ async function runBsSyncVmTests() {
         if (method === 'POST') serverCadiro = JSON.parse(opts.body);
         return { ok: true, data: { ok: true, config: JSON.parse(JSON.stringify(serverCadiro)), tiers: [], fatedItems: [], catalog: { regularUniqueCount: 100, currencyOfferCount: 10 } } };
       }
+      if (url === '/api/restored/mirage/config') {
+        if (method === 'POST') serverMirage = JSON.parse(opts.body);
+        return { ok: true, data: { ok: true, config: JSON.parse(JSON.stringify(serverMirage)), wishes: [], conversionPairs: [], catalog: { wishPoolCount: 15, conversionPairCount: 5, astrolabeCount: 11, blackBaryaAvailable: true } } };
+      }
       if (url === '/api/gamba/config') {
         return { ok: true, data: { defaultChancePct: 0.4, poolWeightCap: 0.406, ancientMinLevel: 40, config: JSON.parse(JSON.stringify(serverGamba)) } };
       }
@@ -1284,14 +1296,15 @@ async function runBsSyncVmTests() {
   vm.runInContext(diffJs, ctx, { filename: 'tab-difficulty.js' });
   vm.runInContext(labOrbJs, ctx, { filename: 'lab-enchant-orb.js' });
   vm.runInContext(cadiroJs, ctx, { filename: 'tab-cadiro.js' });
+  vm.runInContext(mirageJs, ctx, { filename: 'tab-mirage.js' });
   vm.runInContext(gambaJs, ctx, { filename: 'tab-gamba.js' });
-  vm.runInContext('wireLeaguesEvents(); wireAfflictionEvents(); wireCraftingEvents(); wireDifficultyEvents(); wireLabEnchantOrbEvents(); wireCadiroEvents();', ctx);
+  vm.runInContext('wireLeaguesEvents(); wireAfflictionEvents(); wireCraftingEvents(); wireDifficultyEvents(); wireLabEnchantOrbEvents(); wireCadiroEvents(); wireMirageEvents();', ctx);
 
   const sync = vm.runInContext('bsSync', ctx);
   const nav = vm.runInContext('studioNav', ctx);
 
-  // 1) All 8 domains registered
-  for (const d of ['leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']) {
+  // 1) All 9 domains registered
+  for (const d of ['leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'mirage', 'gamba.valdo']) {
     check(sync.has(d) && sync.get(d) != null, 'bsSync missing registered domain ' + d);
   }
 
@@ -1495,22 +1508,24 @@ async function runBsSyncVmTests() {
   vm.runInContext('closeLeagueCard({ persist: false })', ctx);
   check(vm.runInContext('getOpenLeagueCard()', ctx) === null, 'closeLeagueCard must return to overview mode');
 
-  // Verify lab_orb, cadiro, gamba.valdo two-way sync + X-BS-Skip-Revision: 1 header batching
-  await Promise.all(['lab_orb', 'cadiro', 'gamba.valdo'].map(d => sync.ensureLoaded(d)));
-  check(sync.dirtyCount(['lab_orb', 'cadiro', 'gamba.valdo']) === 0, 'Fresh lab_orb/cadiro/gamba.valdo domains must have dirtyCount 0');
+  // Verify lab_orb, cadiro, mirage, gamba.valdo two-way sync + X-BS-Skip-Revision: 1 header batching
+  await Promise.all(['lab_orb', 'cadiro', 'mirage', 'gamba.valdo'].map(d => sync.ensureLoaded(d)));
+  check(sync.dirtyCount(['lab_orb', 'cadiro', 'mirage', 'gamba.valdo']) === 0, 'Fresh lab_orb/cadiro/mirage/gamba.valdo domains must have dirtyCount 0');
   sync.update('lab_orb', d => { d.enabled = true; d.labBossDropChancePct = 50; }, 'leagues-hub');
   sync.update('cadiro', d => { d.cadiroEnabled = true; d.mapSpawnChancePct = 40; }, 'leagues-hub');
+  sync.update('mirage', d => { d.enabled = true; d.guaranteeOnMaps = true; }, 'leagues-hub');
   sync.update('gamba.valdo', d => { d.enabled = true; d.voidMapChancePct = 10; }, 'leagues-hub');
   check(domById.get('labOrbEnabled').checked === true && sync.countActive('lab_orb') === 2, 'lab_orb sync updates DOM and active count');
   check(domById.get('cfCadiroEnabled').checked === true && sync.countActive('cadiro') === 2, 'cadiro sync updates DOM and active count');
+  check(domById.get('mirageEnabled').checked === true && sync.countActive('mirage') === 3, 'mirage sync updates DOM and active count');
   check(domById.get('gValdoEnabled').checked === true && sync.countActive('gamba.valdo') === 2, 'gamba.valdo sync updates DOM and active count');
 
   postEntries.length = 0;
   await nav.save('leagues');
-  check(postEntries.length === 3, 'Saving 3 dirty orphan domains must send exactly 3 POSTs, got ' + postEntries.length);
-  check(postEntries[0].headers['X-BS-Skip-Revision'] === '1' && postEntries[1].headers['X-BS-Skip-Revision'] === '1' && !postEntries[2].headers['X-BS-Skip-Revision'],
+  check(postEntries.length === 4, 'Saving 4 dirty linked domains must send exactly 4 POSTs, got ' + postEntries.length);
+  check(postEntries[0].headers['X-BS-Skip-Revision'] === '1' && postEntries[1].headers['X-BS-Skip-Revision'] === '1' && postEntries[2].headers['X-BS-Skip-Revision'] === '1' && !postEntries[3].headers['X-BS-Skip-Revision'],
     'saveMany must send X-BS-Skip-Revision: 1 on intermediate POSTs and omit it on final POST: ' + JSON.stringify(postEntries));
-  check(sync.dirtyCount(['lab_orb', 'cadiro', 'gamba.valdo']) === 0, 'All 3 orphan domains clean after batch save');
+  check(sync.dirtyCount(['lab_orb', 'cadiro', 'mirage', 'gamba.valdo']) === 0, 'All 4 linked domains clean after batch save');
 }
 
 async function runV14FrameworkVmTests() {
@@ -7021,10 +7036,21 @@ function runP15ContractChecks() {
     ['js/v14-deposit.js', depJs4],
     ['js/drop-feed-view.js', dfViewJs],
     ['js/death-recap-view.js', drViewJs],
+    ['js/tab-mirage.js', scripts.get('js/tab-mirage.js')],
   ]) {
     check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(src),
       `P4 ${fname} must remain 100% pure DOM (0 innerHTML/outerHTML/insertAdjacentHTML)`);
   }
+  const mirMirrorSlice = hubMirrorsSource.slice(
+    hubMirrorsSource.indexOf('function renderMirageStatusBanner'),
+    hubMirrorsSource.indexOf('// ---- 10. Valdo'));
+  check(mirMirrorSlice.length > 0 && !/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(mirMirrorSlice),
+    'P4.6 renderMirageStatusBanner & renderMirageMirror must be 100% pure DOM (0 innerHTML)');
+  check(scripts.get('js/tab-leagues.js').includes("tab.kind === 'faridun_map'"),
+    'P4.6 getParamsForDetailTab must include faridun_map so all 20 Faridun stats render');
+  const mirCssIdx = stylesCss.indexOf('/* P4.6 Restored Mirage (Faridun) */');
+  check(mirCssIdx > 0 && !/#[0-9a-fA-F]{3,8}\b/.test(stylesCss.slice(mirCssIdx)),
+    'P4.6 Mirage CSS must use only :root tokens (0 hardcoded #hex)');
 
   // 2) 0 hardcoded #hex outside :root in P4 CSS additions
   const p4CssIdx = stylesCss.indexOf('/* ===== P4 LIVE QA LAYOUT & POLISH FIXES ===== */');

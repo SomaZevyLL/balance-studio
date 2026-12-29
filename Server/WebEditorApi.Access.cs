@@ -209,6 +209,12 @@ public sealed partial class WebEditorServer
             return true;
         }
 
+        if (method == "GET" && path == "/api/restored/mirage/config")
+        {
+            await WriteJsonAsync(ctx, 200, BuildMirageRestoredConfigPayload()).ConfigureAwait(false);
+            return true;
+        }
+
         return false;
     }
 
@@ -708,7 +714,7 @@ public sealed partial class WebEditorServer
                 Gems = gemsOut.Count,
                 Awakened = awkChangeCount,
                 Uniques = uniquesOut.Count,
-                Idols = idolChangeCount + (idolSettingsChanged ? 1 : 0) + (snap.Affliction.Enabled || externalRelics ? 1 : 0) + (snap.EffectiveCadiroFated.CadiroEnabled ? 1 : 0),
+                Idols = idolChangeCount + (idolSettingsChanged ? 1 : 0) + (snap.Affliction.Enabled || externalRelics ? 1 : 0) + (snap.EffectiveCadiroFated.CadiroEnabled ? 1 : 0) + (snap.EffectiveMirageRestored.Enabled ? 1 : 0),
                 Loot = lootChangeCount,
                 Exciting = excChangeCount,
                 Gamba = gambaChangeCount,
@@ -930,6 +936,24 @@ public sealed partial class WebEditorServer
                 snap.EffectiveCadiroFated.PriceMultiplier,
                 FatedTotalCount = EffectiveCadiroFatedCatalog.FatedUniques.Count,
                 FatedEnabledCount = EffectiveCadiroFatedCatalog.FatedUniques.Count(e => EffectiveCadiroFatedCatalog.EffectiveFatedWeight(snap.EffectiveCadiroFated, e) > 0.0),
+            } : null,
+            MirageRestored = snap.EffectiveMirageRestored.Enabled ? new
+            {
+                snap.EffectiveMirageRestored.Enabled,
+                snap.EffectiveMirageRestored.BaseChancePct,
+                snap.EffectiveMirageRestored.MinAreaLevel,
+                snap.EffectiveMirageRestored.GuaranteeOnMaps,
+                snap.EffectiveMirageRestored.WishChoicesCount,
+                snap.EffectiveMirageRestored.EnableFaridunDaemon,
+                snap.EffectiveMirageRestored.AstralChainCount,
+                snap.EffectiveMirageRestored.RewardMultiplier,
+                snap.EffectiveMirageRestored.ApplyFaridunLeagueVariants,
+                snap.EffectiveMirageRestored.BlackBaryaDropChancePct,
+                snap.EffectiveMirageRestored.WishCoinsDropMultiplier,
+                snap.EffectiveMirageRestored.DjinnVaalOrbDropMultiplier,
+                snap.EffectiveMirageRestored.HarvestSeedDropMultiplier,
+                snap.EffectiveMirageRestored.AstrolabeDropMultiplier,
+                snap.EffectiveMirageRestored.EnableWishCoins,
             } : null,
             Leagues = BuildPortalLeaguesPayload(),
             Difficulty = BuildPortalDifficultyPayload(),

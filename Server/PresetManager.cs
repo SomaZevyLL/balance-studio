@@ -32,6 +32,7 @@ public sealed record PresetPayload
     public CurrencyExchangeConfig? CurrencyExchange { get; init; }
     public LabEnchantOrbConfig? LabEnchantOrb { get; init; }
     public CadiroFatedConfig? CadiroFated { get; init; }
+    public MirageRestoredConfig? MirageRestored { get; init; }
     public V14Config? V14 { get; init; }
 }
 
@@ -54,7 +55,7 @@ public sealed class PresetManager
 
     public static readonly HashSet<string> ValidScopes = new(StringComparer.OrdinalIgnoreCase)
     {
-        "gems", "uniques", "idols", "loot", "exciting", "gamba", "cosmetics", "crafting", "leagues", "difficulty", "campaign", "skipcampaign", "affliction", "cadiro", "fastcampaign", "challenges", "ladder", "trees", "all",
+        "gems", "uniques", "idols", "loot", "exciting", "gamba", "cosmetics", "crafting", "leagues", "difficulty", "campaign", "skipcampaign", "affliction", "cadiro", "mirage", "fastcampaign", "challenges", "ladder", "trees", "all",
     };
 
     internal static bool Allows(string scope, string field) =>
@@ -62,7 +63,7 @@ public sealed class PresetManager
         || (field.Equals(nameof(PresetPayload.V14), StringComparison.OrdinalIgnoreCase) && ValidScopes.Contains(scope))
         || (scope, field.ToLowerInvariant()) is ("gems", "awakened") or ("difficulty", "monsters")
             or ("campaign", "paragon" or "qol") or ("gamba", "currencyexchange")
-            or ("crafting", "labenchantorb") or ("cadiro", "cadirofated");
+            or ("crafting", "labenchantorb") or ("cadiro", "cadirofated") or ("mirage", "miragerestored");
 
     static PresetPayload Project(string scope, PresetPayload data)
     {
@@ -325,6 +326,7 @@ public sealed class PresetManager
                 candidate.SetSkipCampaignConfig(data.SkipCampaign);
             if (data.Affliction is not null) candidate.UpdateAffliction(data.Affliction);
             if (data.CadiroFated is not null) candidate.SetCadiroFatedConfig(data.CadiroFated);
+            if (data.MirageRestored is not null) candidate.SetMirageRestoredConfig(data.MirageRestored);
             if (data.FastCampaign is not null)
             {
                 candidate.UpdateFastCampaign(_ => data.FastCampaign);
@@ -389,6 +391,7 @@ public sealed class PresetManager
             CurrencyExchange = snap.EffectiveCurrencyExchange,
             LabEnchantOrb = snap.EffectiveLabEnchantOrb,
             CadiroFated = snap.EffectiveCadiroFated,
+            MirageRestored = snap.EffectiveMirageRestored,
             V14 = snap.EffectiveV14,
         });
 

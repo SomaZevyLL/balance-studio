@@ -273,7 +273,45 @@ public sealed partial class WebEditorServer
             ? _v14Engine.GetPublicRules(allowPlayerPub)
             : V14Registry.Shared.BuildPublicRules(_state.Current.EffectiveV14, allowPlayerPub);
 
-        if (allRules.IsEmpty)
+        var mirageCfg = _state.Current.EffectiveMirageRestored;
+        var combinedRules = new List<V14PublicRule>(allRules.Length + (mirageCfg.Enabled ? 3 : 0));
+        combinedRules.AddRange(allRules);
+        if (mirageCfg.Enabled)
+        {
+            string spawnValRu = mirageCfg.GuaranteeOnMaps
+                ? $"100% на картах ур. {mirageCfg.MinAreaLevel}+ · желаний: {mirageCfg.WishChoicesCount} · цепей: {mirageCfg.AstralChainCount}"
+                : $"{mirageCfg.BaseChancePct:0.#}% на картах ур. {mirageCfg.MinAreaLevel}+ · желаний: {mirageCfg.WishChoicesCount} · цепей: {mirageCfg.AstralChainCount}";
+            string spawnValEn = mirageCfg.GuaranteeOnMaps
+                ? $"100% in level {mirageCfg.MinAreaLevel}+ maps · wishes: {mirageCfg.WishChoicesCount} · chains: {mirageCfg.AstralChainCount}"
+                : $"{mirageCfg.BaseChancePct:0.#}% in level {mirageCfg.MinAreaLevel}+ maps · wishes: {mirageCfg.WishChoicesCount} · chains: {mirageCfg.AstralChainCount}";
+            combinedRules.Add(new V14PublicRule(
+                "mirage",
+                "Восстановленный Мираж (Faridun)",
+                "Restored Mirage (Faridun)",
+                spawnValRu,
+                spawnValEn));
+
+            string baryaValRu = $"The Black Barya (Saresh): {mirageCfg.BlackBaryaDropChancePct:0.#}% · награды ×{mirageCfg.RewardMultiplier:0.##}";
+            string baryaValEn = $"The Black Barya (Saresh): {mirageCfg.BlackBaryaDropChancePct:0.#}% · rewards ×{mirageCfg.RewardMultiplier:0.##}";
+            combinedRules.Add(new V14PublicRule(
+                "mirage",
+                "Мираж · Награды и ключ Saresh",
+                "Mirage · Rewards & Saresh Key",
+                baryaValRu,
+                baryaValEn));
+
+            if (mirageCfg.EnableWishCoins)
+            {
+                combinedRules.Add(new V14PublicRule(
+                    "mirage",
+                    "Мираж · 5 монет желаний (CurrencyWish*)",
+                    "Mirage · 5 Wish Coins (CurrencyWish*)",
+                    $"Активны (×{mirageCfg.WishCoinsDropMultiplier:0.##}, камни ур. {mirageCfg.MinGemLevelForWishCoin}+)",
+                    $"Active (×{mirageCfg.WishCoinsDropMultiplier:0.##}, skill gems lvl {mirageCfg.MinGemLevelForWishCoin}+)"));
+            }
+        }
+
+        if (combinedRules.Count == 0)
         {
             return new
             {
@@ -284,8 +322,8 @@ public sealed partial class WebEditorServer
             };
         }
 
-        var matched = new List<(string Slug, string Title, string Value)>(allRules.Length);
-        foreach (var r in allRules)
+        var matched = new List<(string Slug, string Title, string Value)>(combinedRules.Count);
+        foreach (var r in combinedRules)
         {
             string title = ru ? r.TitleRu : r.TitleEn;
             string value = ru ? r.ValueRu : r.ValueEn;

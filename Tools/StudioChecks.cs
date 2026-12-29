@@ -2226,6 +2226,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 P32PetTiersAndAutoDepositChecks(args[0]).GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} P3.2 Independent Pet Tiers & Transactional Auto-Deposit checks passed.");
+                beforeWave = _count;
+                MirageRestoredChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} P4.6 Restored Mirage (Faridun) checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -31621,6 +31624,416 @@ internal static class StudioChecks
             "PatchNotes renders active P3.2 Auto-Deposit changes in RU and EN with 0 Cyrillic in EN");
 
         _ = partItems0;
+    }
+
+    static async Task MirageRestoredChecks(string repoRoot)
+    {
+        string modDir = Path.Combine(repoRoot, "Mods", "Binaries", "balance-studio");
+        string webDir = Path.Combine(modDir, "Web");
+        var state = new BalanceStudioState(Console.WriteLine);
+        var prevCfg = state.Current.EffectiveMirageRestored;
+        var engine = new MirageRestoredEngine(state, Console.WriteLine);
+        const string owner = "studio-check-mirage-restored";
+
+        try
+        {
+            // 1. Neutral defaults, null/empty JSON, NaN/Inf clamping, Vanilla profile neutrality.
+            var stock = new MirageRestoredConfig();
+            Check(!stock.Enabled && stock.IsDefault && !stock.HasGameplayEffect
+                && Math.Abs(stock.BaseChancePct - 12.0) < 1e-6 && stock.MinAreaLevel == 68
+                && !stock.GuaranteeOnMaps && stock.WishChoicesCount == 3 && stock.EnableFaridunDaemon
+                && stock.AstralChainCount == 2 && Math.Abs(stock.RewardMultiplier - 1.0) < 1e-6
+                && stock.ApplyFaridunLeagueVariants && Math.Abs(stock.BlackBaryaDropChancePct - 15.0) < 1e-6
+                && stock.EnableWishCoins && stock.MinGemLevelForWishCoin == 1,
+                "MirageRestoredConfig neutral defaults match specification");
+
+            var fromEmpty = MirageRestoredConfig.Normalize(JsonSerializer.Deserialize<MirageRestoredConfig>("{}"));
+            var fromNull = MirageRestoredConfig.Normalize(null);
+            Check(!fromEmpty.Enabled && fromEmpty.IsDefault && !fromNull.Enabled && fromNull.IsDefault,
+                "Empty and null MirageRestored JSON normalize cleanly to neutral defaults");
+
+            var clamped = MirageRestoredConfig.Normalize(new MirageRestoredConfig
+            {
+                Enabled = true,
+                BaseChancePct = double.NaN,
+                MinAreaLevel = 999,
+                WishChoicesCount = 99,
+                AstralChainCount = -5,
+                RewardMultiplier = double.PositiveInfinity,
+                BlackBaryaDropChancePct = -10.0,
+                WishCoinsDropMultiplier = double.NegativeInfinity,
+                DjinnVaalOrbDropMultiplier = 50.0,
+                HarvestSeedDropMultiplier = -1.0,
+                AstrolabeDropMultiplier = 99.0,
+                MinGemLevelForWishCoin = 99,
+            });
+            Check(Math.Abs(clamped.BaseChancePct - MirageRestoredConfig.DefaultBaseChancePct) < 1e-6
+                && clamped.MinAreaLevel == MirageRestoredConfig.MaxAreaLevelLimit
+                && clamped.WishChoicesCount == MirageRestoredConfig.MaxWishChoicesCount
+                && clamped.AstralChainCount == MirageRestoredConfig.MinAstralChainCount
+                && Math.Abs(clamped.RewardMultiplier - MirageRestoredConfig.DefaultRewardMultiplier) < 1e-6
+                && Math.Abs(clamped.BlackBaryaDropChancePct) < 1e-6
+                && Math.Abs(clamped.WishCoinsDropMultiplier - MirageRestoredConfig.DefaultDropMultiplier) < 1e-6
+                && Math.Abs(clamped.DjinnVaalOrbDropMultiplier - MirageRestoredConfig.MaxDropMultiplier) < 1e-6
+                && Math.Abs(clamped.HarvestSeedDropMultiplier) < 1e-6
+                && Math.Abs(clamped.AstrolabeDropMultiplier - MirageRestoredConfig.MaxDropMultiplier) < 1e-6
+                && clamped.MinGemLevelForWishCoin == MirageRestoredConfig.MaxGemLevelLimit,
+                "MirageRestoredConfig normalization filters NaN/Inf and clamps all bounds");
+
+            var vanillaSnap = BuiltInLeagueProfiles.Find("vanilla")!.Build();
+            Check(!vanillaSnap.EffectiveMirageRestored.Enabled && vanillaSnap.EffectiveMirageRestored.IsDefault,
+                "Vanilla profile keeps MirageRestored disabled");
+
+            // 2. Disabled strict O(1) neutrality: 0 spawns, 0 drop edits, 0 currency intercepts, 0 revisions, 0 PatchNotes.
+            engine.Register(owner);
+            state.SetMirageRestoredConfig(new MirageRestoredConfig
+            {
+                Enabled = false,
+                GuaranteeOnMaps = true,
+                BlackBaryaDropChancePct = 100.0,
+                EnableWishCoins = true,
+            });
+            Check(!MirageRestoredEngine.ShouldSpawnForSeed(state.Current.EffectiveMirageRestored, 12345),
+                "ShouldSpawnForSeed returns false when Enabled == false even if GuaranteeOnMaps == true");
+
+            var mapLayout = new AreaLayout(100, "MapWorldsStrand", 80, 80, 10, 10, (_, _) => true, []);
+            var dummyPlayer = new Player(mapLayout, 10, 99101) { Instance = new(), PlayerLife = 100 };
+            var dummyArea = new AreaPopulated(dummyPlayer, 80, 555123, []);
+            await engine.OnAreaPopulated(dummyArea);
+            Check(engine.OnMonsterSpawnStats(dummyPlayer, "Metadata/Monsters/FaridunLeague/FaridunSwarm/FaridunSwarm", MonsterRarity.Normal) is null,
+                "Disabled Mirage engine returns null on MonsterSpawnStats");
+
+            var pnOff = new PatchNotes(false, "Standard", 2, webDir);
+            pnOff.Build(state.Current, new AccessConfig());
+            Check(pnOff.Sections.All(s => s.Id != "mirage"), "Disabled Mirage emits 0 PatchNotes entries");
+            Check(RevisionHistoryService.CountActiveEdits(state.Current with { MirageRestored = state.Current.EffectiveMirageRestored })
+                == RevisionHistoryService.CountActiveEdits(state.Current with { MirageRestored = new MirageRestoredConfig() }),
+                "Disabled Mirage with filled fields counts as 0 active edits in RevisionHistoryService");
+            Check(!StudioSubsystemState.FromSnapshot(state.Current).MirageRestored,
+                "ModCompatibilityRegistry reports MirageRestored == false when disabled");
+
+            // 3. Map eligibility + anti-recursion guard (MapIsDjinnRecreatedArea == 1)
+            Check(MirageRestoredEngine.IsEligibleSourceMapAreaId("MapWorldsStrand", true, 68, 68),
+                "Atlas map at level >= MinAreaLevel is eligible");
+            Check(!MirageRestoredEngine.IsEligibleSourceMapAreaId("MapWorldsStrand", true, 67, 68),
+                "Map below MinAreaLevel is excluded");
+            Check(!MirageRestoredEngine.IsEligibleSourceMapAreaId("1_1_town", false, 80, 68),
+                "Town is excluded");
+            Check(!MirageRestoredEngine.IsEligibleSourceMapAreaId("HideoutCoastal", true, 80, 68),
+                "Hideout is excluded");
+            Check(!MirageRestoredEngine.IsEligibleSourceMapAreaId("FaridunLeagueBoss", true, 83, 68),
+                "Saresh boss arena (FaridunLeagueBoss) is excluded");
+            Check(!MirageRestoredEngine.IsEligibleSourceMapAreaId("MapWorldsShapersRealm", true, 84, 68),
+                "Shaper boss arena is excluded");
+            Check(!MirageRestoredEngine.IsEligibleSourceMapAreaId("MapWorldsMavenArena", true, 85, 68),
+                "Maven boss arena is excluded");
+
+            var recreatedStats = new Dictionary<uint, int> { [Stat.MapIsDjinnRecreatedArea] = 1 };
+            Check(MirageRestoredEngine.IsRecreatedMirageStats(recreatedStats)
+                && !MirageRestoredEngine.IsRecreatedMirageStats(new Dictionary<uint, int>()),
+                "Anti-recursion detects MapIsDjinnRecreatedArea == 1 cleanly");
+
+            // Probability / guarantee checks
+            var activeCfg = new MirageRestoredConfig
+            {
+                Enabled = true,
+                BaseChancePct = 100.0,
+                MinAreaLevel = 68,
+                GuaranteeOnMaps = false,
+                WishChoicesCount = 3,
+                EnableFaridunDaemon = true,
+                AstralChainCount = 2,
+                RewardMultiplier = 1.5,
+                ApplyFaridunLeagueVariants = true,
+                BlackBaryaDropChancePct = 100.0,
+                EnableWishCoins = true,
+                MinGemLevelForWishCoin = 1,
+            };
+            Check(MirageRestoredEngine.ShouldSpawnForSeed(activeCfg, 42)
+                && MirageRestoredEngine.ShouldSpawnForSeed(activeCfg with { BaseChancePct = 0.0, GuaranteeOnMaps = true }, 42)
+                && !MirageRestoredEngine.ShouldSpawnForSeed(activeCfg with { BaseChancePct = 0.0, GuaranteeOnMaps = false }, 42),
+                "Mirage spawn probability and 100% guarantee behave deterministically");
+
+            // 4. Wish rolling, Varashta NpcOption selection, PendingTransfer.CopyOf & Return transfer
+            var wishes = MirageRestoredEngine.RollWishes(3, new Random(2026));
+            Check(wishes.Count == 3 && wishes.Select(w => w.Id).Distinct(StringComparer.Ordinal).Count() == 3
+                && wishes.All(w => w.ExtraStats.Count > 0 && !HasCyrillic(w.NameEn) && !HasCyrillic(w.EffectEn)),
+                "RollWishes generates 3 distinct wishes with real core stats and clean EN strings");
+
+            var srcState = new MirageRestoredEngine.SourceEncounterState
+            {
+                Spawned = true,
+                AreaLevel = 80,
+                SourceAreaHash = 100,
+                SourceInstanceNumber = 7771,
+                PortalX = 24,
+                PortalY = 30,
+                OfferedWishes = wishes,
+            };
+            bool pickedWish2 = await engine.HandleSelectWishAsync(dummyPlayer, srcState, 1, closeNpcDialogue: false);
+            Check(pickedWish2 && srcState.SelectedWish?.Id == wishes[1].Id && srcState.PortalOpen,
+                "Selecting Wish #2 records chosen wish and opens DjinnPortal");
+
+            var srcInst = new InstanceState();
+            srcInst.AreaStats(() => new Dictionary<uint, int>
+            {
+                [Stat.MapItemDropQuantityPlusPct] = 50,
+                [Stat.MapShrinesPctChanceToBeFaridun] = 40,
+            });
+            var enterTransfer = MirageRestoredEngine.BuildMirageEnterTransfer(
+                sourceAreaHash: 100,
+                sourceInstance: srcInst,
+                sourceSeed: 987654,
+                cfg: activeCfg,
+                wish: wishes[1]);
+            Check(enterTransfer.New && enterTransfer.Instance == 0 && enterTransfer.HoldsPrevious
+                && enterTransfer.LoadingScreen == MirageRestoredEngine.MirageLoadingScreen
+                && enterTransfer.Map is null
+                && enterTransfer.CopyOf is { Source: var s, Seed: 987654, ExtraStats: { Count: > 0 } ex }
+                && ReferenceEquals(s, srcInst)
+                && ex[Stat.MapIsDjinnRecreatedArea] == 1
+                && ex[Stat.MapEnableFaridunDaemon] == 1
+                && ex[Stat.MapShrinesPctChanceToBeFaridun] == 60, // 40 existing + 60 delta = 100 without double-counting
+                "PendingTransfer.CopyOf sets HoldsPrevious, LoadingScreen=1, MapIsDjinnRecreatedArea=1, MapEnableFaridunDaemon=1, and delta-safe Faridun stats");
+
+            // CopyAreaFrom actually composes into a fresh Mirage InstanceState without mutating source
+            var mirageInst = new InstanceState();
+            Check(mirageInst.CopyAreaFrom(srcInst, enterTransfer.CopyOf!.ExtraStats)
+                && MirageRestoredEngine.IsRecreatedMirageStats(mirageInst.KeptAreaStats)
+                && !MirageRestoredEngine.IsRecreatedMirageStats(srcInst.KeptAreaStats),
+                "InstanceState.CopyAreaFrom applies MapIsDjinnRecreatedArea strictly to Mirage copy");
+
+            // Return transfer points back to exact source instance and coordinates
+            var mirageRun = new MirageRestoredEngine.MirageRunState
+            {
+                ReturnAreaHash = 100,
+                ReturnInstanceNumber = 7771,
+                ReturnX = 24,
+                ReturnY = 30,
+                AreaLevel = 80,
+                Wish = wishes[1],
+            };
+            var returnTransfer = MirageRestoredEngine.BuildMirageReturnTransfer(mirageRun);
+            Check(!returnTransfer.New && returnTransfer.Area == 100 && returnTransfer.Instance == 7771
+                && returnTransfer.ArriveAt == (24, 30),
+                "Mirage return portal / /bs_mirage leave builds exact return transfer to source map");
+
+            // 5. The Black Barya (Saresh boss key) validation & cache drops + CurrencyEssenceFaridun1 check
+            Check(MirageRestoredEngine.TryValidateBlackBaryaMapKey(Program.Items, Game.MapDevices, out var baryaType, out var sareshOpening)
+                && baryaType is not null && sareshOpening is { Area.Id: MirageRestoredEngine.SareshBossAreaId },
+                "The Black Barya (CurrencyFaridunBossKey) validates as MapDevice key opening FaridunLeagueBoss (Saresh)");
+
+            var cacheDrops = engine.BuildMirageCacheDrops(null, Program.Items, activeCfg, wishes[0], areaLevel: 83, isFinalCache: true, new Random(1337));
+            Check(cacheDrops.Any(d => d.Type.Id == MirageRestoredEngine.BlackBaryaId),
+                "Mirage final reward cache drops The Black Barya when BlackBaryaDropChancePct == 100");
+
+            Check(MirageRestoredEngine.TryGetEssenceOfDesolationStatus(Program.Items, out var desolType, out bool desolRetired)
+                && desolType is { Supported: true } && desolRetired,
+                "CurrencyEssenceFaridun1 is supported in ItemCatalog while honestly marked retired_items in world.db");
+
+            // 6. All 5 CurrencyWish* coins (level 1 active skill gem + AddImbuedSupport + Afarud <-> Maraketh + strict refusals)
+            var uniqueCatalog = new UniqueCatalog(Program.Items);
+            var itemRolls = new ItemRolls(Program.Items);
+            var gemSupports = Game.Supports ?? new GemSupports();
+
+            var fireballType = Program.Items.Find("Metadata/Items/Gems/SkillGemFireball")
+                ?? Program.Items.All.First(t => t.Supported && Program.Items.Gem(t) is { IsSupport: false, IsVaal: false, IsAwakened: false });
+            var fireballGem = ItemCatalog.Create(fireballType) with { GemExperience = 0 }; // Level 1 active skill gem!
+            var supportType = Program.Items.All.First(t => t.Supported && Program.Items.Gem(t) is { IsSupport: true, IsAwakened: false });
+            var supportGemItem = ItemCatalog.Create(supportType);
+
+            foreach (string coinId in new[]
+            {
+                MirageRestoredEngine.CoinKnowledgeBlueId,
+                MirageRestoredEngine.CoinPowerRedId,
+                MirageRestoredEngine.CoinSkillGreenId,
+            })
+            {
+                var coinType = Program.Items.ById(coinId)!;
+                var coinItem = ItemCatalog.Create(coinType);
+
+                var okRes = MirageRestoredEngine.TryApplyWishCoin(Program.Items, uniqueCatalog, itemRolls, gemSupports, coinItem, fireballGem, activeCfg, new Random(42));
+                Check(okRes.Ok && okRes.Result is { Corrupted: true, SupportGemIndex: > 0 } imbued
+                    && gemSupports.RandomSupportEffects(imbued.SupportGemIndex).All(e => gemSupports.Of(e) is { Support: true }),
+                    $"{coinType.Name} imbues level-1 active skill gem with valid non-hybrid SupportGemIndex={okRes.Result?.SupportGemIndex} (ready for AddImbuedSupport)");
+
+                // Already corrupted / already imbued / support gem / non-gem / mirrored / min-lvl-20 -> STRICT refusal (Result == null)
+                var badCorrupted = MirageRestoredEngine.TryApplyWishCoin(Program.Items, uniqueCatalog, itemRolls, gemSupports, coinItem, okRes.Result!, activeCfg, new Random(42));
+                var badSupport = MirageRestoredEngine.TryApplyWishCoin(Program.Items, uniqueCatalog, itemRolls, gemSupports, coinItem, supportGemItem, activeCfg, new Random(42));
+                var badMirrored = MirageRestoredEngine.TryApplyWishCoin(Program.Items, uniqueCatalog, itemRolls, gemSupports, coinItem, fireballGem with { Mirrored = true }, activeCfg, new Random(42));
+                var badMinLvl = MirageRestoredEngine.TryApplyWishCoin(Program.Items, uniqueCatalog, itemRolls, gemSupports, coinItem, fireballGem, activeCfg with { MinGemLevelForWishCoin = 20 }, new Random(42));
+                Check(!badCorrupted.Ok && badCorrupted.Result is null
+                    && !badSupport.Ok && badSupport.Result is null
+                    && !badMirrored.Ok && badMirrored.Result is null
+                    && !badMinLvl.Ok && badMinLvl.Result is null,
+                    $"{coinType.Name} refuses invalid targets without altering item or consuming coin");
+            }
+
+            // Coin of Restoration: Saresh's Darkness -> Solerai's Radiance
+            var restoreCoin = ItemCatalog.Create(Program.Items.ById(MirageRestoredEngine.CoinRestoreId)!);
+            var desecrateCoin = ItemCatalog.Create(Program.Items.ById(MirageRestoredEngine.CoinDesecrateId)!);
+            var sareshBelt = uniqueCatalog.Create(uniqueCatalog.Find("Saresh's Darkness")! with { ItemLevel = 84 }, new Random(11))! with { Identified = true };
+            var restoredRes = MirageRestoredEngine.TryApplyWishCoin(Program.Items, uniqueCatalog, itemRolls, gemSupports, restoreCoin, sareshBelt, activeCfg, new Random(12));
+            Check(restoredRes.Ok && restoredRes.Result is { Corrupted: false, ItemLevel: 84 } soleraiBelt
+                && string.Equals(uniqueCatalog.NameOf(soleraiBelt), "Solerai's Radiance", StringComparison.OrdinalIgnoreCase),
+                "Coin of Restoration converts Saresh's Darkness -> Solerai's Radiance cleanly");
+
+            // Coin of Desecration: Solerai's Radiance -> Saresh's Darkness (Corrupted + corrupted implicit)
+            var desecratedRes = MirageRestoredEngine.TryApplyWishCoin(Program.Items, uniqueCatalog, itemRolls, gemSupports, desecrateCoin, restoredRes.Result!, activeCfg, new Random(13));
+            Check(desecratedRes.Ok && desecratedRes.Result is { Corrupted: true, ItemLevel: 84 } backSaresh
+                && string.Equals(uniqueCatalog.NameOf(backSaresh), "Saresh's Darkness", StringComparison.OrdinalIgnoreCase)
+                && backSaresh.Mods.Any(m => m.Section == ModSection.Implicit),
+                "Coin of Desecration converts Solerai's Radiance -> Saresh's Darkness (Corrupted with implicit)");
+
+            // Refusal checks for unique conversion coins (wrong direction, corrupted, unidentified)
+            var wrongRestore = MirageRestoredEngine.TryApplyWishCoin(Program.Items, uniqueCatalog, itemRolls, gemSupports, restoreCoin, restoredRes.Result!, activeCfg, new Random(14));
+            var unidRestore = MirageRestoredEngine.TryApplyWishCoin(Program.Items, uniqueCatalog, itemRolls, gemSupports, restoreCoin, sareshBelt with { Identified = false }, activeCfg, new Random(14));
+            var corrDesecrate = MirageRestoredEngine.TryApplyWishCoin(Program.Items, uniqueCatalog, itemRolls, gemSupports, desecrateCoin, desecratedRes.Result!, activeCfg, new Random(14));
+            Check(!wrongRestore.Ok && wrongRestore.Result is null
+                && !unidRestore.Ok && unidRestore.Result is null
+                && !corrDesecrate.Ok && corrDesecrate.Result is null,
+                "Unique Wish Coins strictly refuse invalid/corrupted/unidentified targets (0 item destruction)");
+
+            // 7. LeagueStatCatalog PR #2440 Faridun additions check (20 Faridun params, 0 Cyrillic in EN)
+            var faridunParams = LeagueStatCatalog.Params.Where(p => p.GroupId == "faridun").ToList();
+            Check(faridunParams.Count == 20
+                && faridunParams.All(p => p.StatId != 0 && Math.Abs(p.DefaultValue) < 1e-6 && !HasCyrillic(p.NameEn) && !HasCyrillic(p.HintEn)),
+                $"LeagueStatCatalog exposes all {faridunParams.Count} live PR #2440 Faridun stats with neutral 0 defaults and clean EN");
+
+            // 8. Active state: PatchNotes RU/EN (0 Cyrillic in EN), RevisionHistory, ModCompatibilityRegistry, Preset round-trip
+            state.SetMirageRestoredConfig(activeCfg);
+            var pnEn = new PatchNotes(false, "Standard", 2, webDir);
+            pnEn.Build(state.Current, new AccessConfig());
+            var pnRu = new PatchNotes(true, "Standard", 2, webDir);
+            pnRu.Build(state.Current, new AccessConfig());
+            var secEn = pnEn.Sections.FirstOrDefault(s => s.Id == "mirage");
+            var secRu = pnRu.Sections.FirstOrDefault(s => s.Id == "mirage");
+            Check(secEn is { Entries.Count: >= 3 } && secRu is { Entries.Count: >= 3 }
+                && secEn.Entries.All(e => !HasCyrillic(e.Label) && !HasCyrillic(e.Before) && !HasCyrillic(e.After) && !HasCyrillic(e.Entity ?? "")),
+                "Active Mirage PatchNotes renders cleanly in RU and EN with 0 Cyrillic in EN");
+            Check(StudioSubsystemState.FromSnapshot(state.Current).MirageRestored,
+                "ModCompatibilityRegistry reports MirageRestored == true when enabled");
+
+            var checkedMirageImport = WebEditorServer.CheckImport("mirage", new PresetPayload { MirageRestored = activeCfg });
+            Check(checkedMirageImport?.MirageRestored is { Enabled: true, WishChoicesCount: 3 },
+                "Preset import/export supports scope='mirage' cleanly");
+
+            // 8b. RevisionHistory snapshot & rollback
+            string revDir = Path.Combine(Path.GetTempPath(), "bs-mirage-rev-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var accessCtrl = new AccessControl(Console.WriteLine);
+                var revSvc = new RevisionHistoryService(state, accessCtrl, Console.WriteLine, revDir);
+                state.SetMirageRestoredConfig(stock);
+                var baseRev = revSvc.RecordSnapshot("mirage", "before-enable");
+                state.SetMirageRestoredConfig(activeCfg);
+                Check(state.Current.EffectiveMirageRestored.Enabled, "Mirage enabled before revision rollback");
+                Check(revSvc.TryLoadRevision(baseRev.Id, out var loadedRev, out bool invalidId) && !invalidId && loadedRev is not null,
+                    "Mirage revision loads cleanly");
+                revSvc.RestoreFilesToDisk(loadedRev!, balanceOnly: true);
+                Check(!state.Current.EffectiveMirageRestored.Enabled, "Revision rollback restores neutral disabled Mirage state");
+            }
+            finally
+            {
+                if (Directory.Exists(revDir)) Directory.Delete(revDir, recursive: true);
+            }
+
+            // 8c. HTTP API checks (7075 admin + 7076 read-only portal + portal rules projection)
+            if (Environment.GetEnvironmentVariable("BS_CHECK_HTTP") == "1")
+            {
+                var acc = new AccessControl(Console.WriteLine);
+                var fmt = StatDescriptionFormatter.Load();
+                var uBridge = new UniqueCatalogBridge(fmt);
+                var lBridge = new LootCatalogBridge(uBridge);
+                var iBridge = new IdolCatalogBridge(fmt, uBridge);
+                var gBridge = new GemCatalogBridge();
+                var gambaBridge = new GambaCatalogBridge(lBridge);
+                var modBridge = new ModCatalogBridge(fmt, Console.WriteLine);
+                var ctor = typeof(WebEditorServer).GetConstructors().Single();
+                object? Arg(System.Reflection.ParameterInfo p) => p.Name switch
+                {
+                    "port" => 0,
+                    "modFolder" => modDir,
+                    "state" => state,
+                    "access" => acc,
+                    "catalog" => gBridge,
+                    "uniqueCatalog" => uBridge,
+                    "idolCatalog" => iBridge,
+                    "lootCatalog" => lBridge,
+                    "gambaCatalog" => gambaBridge,
+                    "modBridge" => modBridge,
+                    "mirageRestored" => engine,
+                    "log" => (Action<string>)Console.WriteLine,
+                    _ => null,
+                };
+                using var webSrv = (WebEditorServer)ctor.Invoke(ctor.GetParameters().Select(Arg).ToArray());
+                using var listener = new System.Net.HttpListener();
+                string baseUrl = $"http://localhost:{Random.Shared.Next(30000, 48000)}/";
+                listener.Prefixes.Add(baseUrl);
+                listener.Start();
+                using var http = new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler { UseProxy = false })
+                    { Timeout = TimeSpan.FromSeconds(5) };
+
+                async Task<(int Status, JsonElement Json)> SendAsync(HttpMethod method, string rel, bool guest, string? body = null)
+                {
+                    using var req = new HttpRequestMessage(method, baseUrl + rel.TrimStart('/'));
+                    if (body is not null)
+                        req.Content = new System.Net.Http.StringContent(body, System.Text.Encoding.UTF8, "application/json");
+                    var respTask = http.SendAsync(req);
+                    var ctx = await listener.GetContextAsync().WaitAsync(http.Timeout);
+                    await webSrv.CheckRequest(ctx, guest);
+                    using var resp = await respTask;
+                    string text = await resp.Content.ReadAsStringAsync();
+                    return ((int)resp.StatusCode, JsonSerializer.Deserialize<JsonElement>(text));
+                }
+
+                var (stGet, jGet) = await SendAsync(HttpMethod.Get, "/api/restored/mirage/config", guest: false);
+                Check(stGet == 200 && jGet.GetProperty("ok").GetBoolean()
+                    && jGet.GetProperty("wishes").GetArrayLength() == MirageRestoredEngine.WishCatalog.Count
+                    && jGet.GetProperty("conversionPairs").GetArrayLength() == 5,
+                    "Admin GET /api/restored/mirage/config returns 200 ok:true with wishes & pairs catalog");
+
+                var (stPortalGet, jPortalGet) = await SendAsync(HttpMethod.Get, "/api/restored/mirage/config", guest: true);
+                Check(stPortalGet == 200 && jPortalGet.GetProperty("ok").GetBoolean(),
+                    "Portal 7076 GET /api/restored/mirage/config returns 200 ok:true");
+
+                var (stRulesOff, jRulesOff) = await SendAsync(HttpMethod.Get, "/api/portal/v14/rules?lang=en", guest: true);
+                Check(stRulesOff == 200 && jRulesOff.GetProperty("rows").EnumerateArray().All(r => r.GetProperty("slug").GetString() != "mirage"),
+                    "Portal 7076 rules omit Mirage when disabled");
+
+                var (stPortalPost, _) = await SendAsync(HttpMethod.Post, "/api/restored/mirage/config", guest: true, """{"enabled":true}""");
+                Check(stPortalPost == 403, "Portal 7076 rejects POST /api/restored/mirage/config with 403");
+
+                var (stPost, jPost) = await SendAsync(HttpMethod.Post, "/api/restored/mirage/config", guest: false,
+                    """{"enabled":true,"baseChancePct":25,"minAreaLevel":70,"guaranteeOnMaps":true,"wishChoicesCount":4,"enableFaridunDaemon":true,"astralChainCount":3,"rewardMultiplier":2.0,"applyFaridunLeagueVariants":true,"blackBaryaDropChancePct":30,"wishCoinsDropMultiplier":1.5,"djinnVaalOrbDropMultiplier":1.2,"harvestSeedDropMultiplier":1.1,"astrolabeDropMultiplier":1.3,"enableWishCoins":true,"minGemLevelForWishCoin":1}""");
+                Check(stPost == 200 && jPost.GetProperty("ok").GetBoolean()
+                    && jPost.GetProperty("config").GetProperty("enabled").GetBoolean()
+                    && jPost.GetProperty("config").GetProperty("wishChoicesCount").GetInt32() == 4,
+                    "Admin POST /api/restored/mirage/config persists normalized settings");
+
+                var (stRulesOnEn, jRulesOnEn) = await SendAsync(HttpMethod.Get, "/api/portal/v14/rules?lang=en", guest: true);
+                string rulesOnEnRaw = jRulesOnEn.GetRawText();
+                Check(stRulesOnEn == 200
+                    && jRulesOnEn.GetProperty("rows").EnumerateArray().Any(r => r.GetProperty("slug").GetString() == "mirage")
+                    && !HasCyrillic(rulesOnEnRaw),
+                    "Portal 7076 rules show active Mirage in EN with 0 Cyrillic");
+
+                var (stReset, jReset) = await SendAsync(HttpMethod.Post, "/api/restored/mirage/reset", guest: false);
+                Check(stReset == 200 && jReset.GetProperty("ok").GetBoolean()
+                    && !jReset.GetProperty("config").GetProperty("enabled").GetBoolean(),
+                    "Admin POST /api/restored/mirage/reset restores neutral disabled defaults");
+            }
+
+            // 9. Idempotent double Dispose()
+            engine.Dispose();
+            engine.Dispose();
+            Check(!engine.IsRegistered, "MirageRestoredEngine Dispose() is idempotent and clears subscriptions");
+        }
+        finally
+        {
+            engine.Dispose();
+            state.SetMirageRestoredConfig(prevCfg);
+        }
     }
 
     sealed class FixedIntRandom(int value) : Random

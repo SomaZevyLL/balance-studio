@@ -221,7 +221,8 @@ public sealed record BalanceSnapshot(
     CurrencyExchangeConfig? CurrencyExchange = null,
     LabEnchantOrbConfig? LabEnchantOrb = null,
     CadiroFatedConfig? CadiroFated = null,
-    V14Config? V14 = null)
+    V14Config? V14 = null,
+    MirageRestoredConfig? MirageRestored = null)
 {
     [JsonIgnore] public BreachTreeConfig EffectiveBreachTree => Trees?.Breach ?? new();
     [JsonIgnore] public PassiveTreesConfig EffectiveTrees => Trees ?? new();
@@ -232,6 +233,7 @@ public sealed record BalanceSnapshot(
     [JsonIgnore] public CurrencyExchangeConfig EffectiveCurrencyExchange => CurrencyExchange ?? new CurrencyExchangeConfig();
     [JsonIgnore] public LabEnchantOrbConfig EffectiveLabEnchantOrb => LabEnchantOrb ?? new LabEnchantOrbConfig();
     [JsonIgnore] public CadiroFatedConfig EffectiveCadiroFated => CadiroFated ?? CadiroFatedConfig.Default;
+    [JsonIgnore] public MirageRestoredConfig EffectiveMirageRestored => MirageRestored ?? MirageRestoredConfig.Default;
     [JsonIgnore] public V14Config EffectiveV14 => V14 ?? V14Config.Empty;
     public bool AwakenedDropsEnabled => Awakened.DropsEnabled;
     public bool HasAnyGemOverrides => GemsByEffectId.Count > 0;
@@ -254,6 +256,7 @@ public sealed record BalanceSnapshot(
     public bool HasAnyCurrencyExchangeOverrides => EffectiveCurrencyExchange.AnyActive;
     public bool HasAnyLabEnchantOrbOverrides => EffectiveLabEnchantOrb.AnyActive;
     public bool HasAnyCadiroFatedOverrides => EffectiveCadiroFated.HasGameplayEffect;
+    public bool HasAnyMirageRestoredOverrides => EffectiveMirageRestored.HasGameplayEffect;
     public bool HasAnyV14Overrides => V14Registry.Shared.CountActiveSections(EffectiveV14) > 0;
 }
 
@@ -284,6 +287,7 @@ public sealed class BalanceStudioState
     public static readonly string CurrencyExchangeFilePath = Path.Combine("data", "mods", "balance-studio-faustus.json");
     public static readonly string LabEnchantOrbFilePath = Path.Combine("data", "mods", "balance-studio-lab-enchant-orb.json");
     public static readonly string CadiroFatedFilePath = Path.Combine("data", "mods", "balance-studio-cadiro-fated.json");
+    public static readonly string MirageRestoredFilePath = Path.Combine("data", "mods", "balance-studio-mirage.json");
     public static readonly string V14FilePath = Path.Combine("data", "mods", "balance-studio-v14.json");
 
     static readonly JsonSerializerOptions JsonOptions = new()
@@ -324,7 +328,7 @@ public sealed class BalanceStudioState
         var challenges = LoadChallenges();
         var ladder = LoadLadder();
         var skipCampaign = LoadSkipCampaign();
-        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()));
+        _snapshot = new BalanceSnapshot(gems, awakened, uniques, idols, loot, exciting, gamba, cosmetics, crafting, leagues, difficulty, challenges, ladder, skipCampaign, LoadFastCampaign(), LoadAffliction(), LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored());
     }
 
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
@@ -3525,6 +3529,42 @@ public sealed class BalanceStudioState
         }
     }
 
+    public MirageRestoredConfig SetMirageRestoredConfig(MirageRestoredConfig? config)
+    {
+        MirageRestoredConfig cleaned;
+        lock (_saveLock)
+        {
+            var prev = Current;
+            cleaned = MirageRestoredConfig.Normalize(config);
+            SaveJson(MirageRestoredFilePath, cleaned);
+            Volatile.Write(ref _snapshot, prev with { MirageRestored = cleaned });
+            Interlocked.Increment(ref _version);
+        }
+        return cleaned;
+    }
+
+    public void ResetMirageRestoredConfig() => SetMirageRestoredConfig(new MirageRestoredConfig());
+
+    public static MirageRestoredConfig NormalizeMirageRestored(MirageRestoredConfig? cfg) =>
+        MirageRestoredConfig.Normalize(cfg);
+
+    MirageRestoredConfig LoadMirageRestored()
+    {
+        if (!File.Exists(MirageRestoredFilePath)) return new MirageRestoredConfig();
+        try
+        {
+            string json = File.ReadAllText(MirageRestoredFilePath);
+            if (string.IsNullOrWhiteSpace(json)) return new MirageRestoredConfig();
+            var loaded = JsonSerializer.Deserialize<MirageRestoredConfig>(json, JsonOptions);
+            return NormalizeMirageRestored(loaded);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            _log($"failed to load {MirageRestoredFilePath}: {ex.Message}");
+            return new MirageRestoredConfig();
+        }
+    }
+
     static V14Config? SnapshotV14(V14Config? config) =>
         config is null || config.IsEmpty ? null : config;
 
@@ -3662,6 +3702,7 @@ public sealed class BalanceStudioState
                 [CurrencyExchangeFilePath] = JsonSerializer.Serialize(next.EffectiveCurrencyExchange, JsonOptions),
                 [LabEnchantOrbFilePath] = JsonSerializer.Serialize(next.EffectiveLabEnchantOrb, JsonOptions),
                 [CadiroFatedFilePath] = JsonSerializer.Serialize(next.EffectiveCadiroFated, JsonOptions),
+                [MirageRestoredFilePath] = JsonSerializer.Serialize(next.EffectiveMirageRestored, JsonOptions),
                 [V14FilePath] = V14Config.Serialize(next.EffectiveV14),
             };
             RevisionHistoryService.CommitFiles(files, _log);
@@ -3700,7 +3741,7 @@ public sealed class BalanceStudioState
             LoadSkipCampaign(),
             LoadFastCampaign(),
             LoadAffliction(),
-            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()));
+            LoadConvenience(), LoadTrees(), LoadChatHub(), LoadDropFeed(), LoadDeathRecap(), LoadCurrencyExchange(), LoadLabEnchantOrb(), LoadCadiroFated(), SnapshotV14(LoadV14()), LoadMirageRestored());
         Volatile.Write(ref _snapshot, next);
         Interlocked.Increment(ref _version);
     }

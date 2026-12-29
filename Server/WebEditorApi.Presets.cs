@@ -259,6 +259,7 @@ public sealed partial class WebEditorServer
         return seen.Count > 0 && (target == "all" || seen.Contains(target)
             || (seen.Contains("v14") && hasNonEmptyV14)
             || target == "cadiro" && seen.Contains("cadiroFated")
+            || target == "mirage" && seen.Contains("mirageRestored")
             || target == "gems" && seen.Contains("awakened")
             || target == "difficulty" && seen.Contains("monsters")) ? payload : null;
     }

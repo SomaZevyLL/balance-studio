@@ -159,6 +159,7 @@ const patchNotes = (() => {
     idols: 'idol',
     affliction: 'wisp',
     cadiro: 'currency',
+    mirage: 'sparkle',
     loot: 'sec_loot',
     exciting: 'sparkle',
     gamba: 'dice',
@@ -226,6 +227,7 @@ const patchNotes = (() => {
     if (sectionId === 'idols') return 'idol';
     if (sectionId === 'affliction') return 'wisp';
     if (sectionId === 'cadiro') return 'currency';
+    if (sectionId === 'mirage') return 'sparkle';
     if (sectionId === 'trees') return 'sec_trees';
     if (sectionId === 'gamba') {
       if (/stacked|колод|deck|карт/.test(text)) return 'cards';
@@ -317,7 +319,7 @@ const patchNotes = (() => {
       || /\b(?:orb|mirror|scroll|shard|splinter|catalyst|fossil|essence|scarab|deck|gold)\b|(?:сфер[аы]|зеркал|свит(?:ок|ки)|оскол|фоссил|эссенц|скараб|колод|золот)/i.test(String(entityName || ''))) {
       return 'pn-rar-currency';
     }
-    if (sectionId === 'leagues' || sectionId === 'affliction' || sectionId === 'cadiro' || sectionId === 'exciting') {
+    if (sectionId === 'leagues' || sectionId === 'affliction' || sectionId === 'cadiro' || sectionId === 'mirage' || sectionId === 'exciting') {
       return 'pn-rar-mechanic pn-rar-league';
     }
     return 'pn-rar-mechanic';

@@ -62,6 +62,7 @@ public sealed class RevisionHistoryService
         ("faustus", BalanceStudioState.CurrencyExchangeFilePath),
         ("laborb", BalanceStudioState.LabEnchantOrbFilePath),
         ("cadiro", BalanceStudioState.CadiroFatedFilePath),
+        ("mirage", BalanceStudioState.MirageRestoredFilePath),
         ("v14", BalanceStudioState.V14FilePath),
         ("access", AccessControl.AccessFilePath),
     ];
@@ -249,6 +250,12 @@ public sealed class RevisionHistoryService
             total++;
             if (snap.EffectiveCadiroFated.FatedUniquesEnabled) total++;
             if (snap.EffectiveCadiroFated.PerandusGoldChestsEnabled) total++;
+        }
+        if (snap.EffectiveMirageRestored.Enabled)
+        {
+            total++;
+            if (snap.EffectiveMirageRestored.GuaranteeOnMaps) total++;
+            if (snap.EffectiveMirageRestored.EnableWishCoins) total++;
         }
 
         total += V14Registry.Shared.CountActiveSections(snap.EffectiveV14);

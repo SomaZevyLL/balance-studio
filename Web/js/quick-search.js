@@ -27,6 +27,9 @@ const quickSearch = (() => {
     ["idols/cadiro", "#cfGoldChestsEnabled", "Сундуки Перандуса (золото)", "Perandus Gold Chests", "Опциональные сундуки с обычным золотом на картах с Cadiro", "Optional Perandus chests dropping regular Gold in maps", "сундуки перандус золото chest"],
     ["idols/cadiro", "#cfTiersTable", "Тиры уников Cadiro (T0–T5)", "Cadiro unique tiers (T0-T5)", "Веса и базовые цены обычных уников у Cadiro по тирам", "Weights and Gold prices for regular uniques at Cadiro", "тиры кадиро цены золото"],
     ["idols/cadiro", "#cfFatedSearch", "Каталог Fated-уников", "Fated Uniques catalog", "Настройка весов и цен в золоте каждого Fated-уника", "Configure individual weight and Gold price per Fated Unique", "каталог fated вес цена"],
+  ["idols/mirage", "#mirageEnabled", "Восстановленный Мираж (Faridun)", "Restored Mirage (Faridun)", "Энкаунтер Миража на картах, Варашта, желания и копия карты", "Mirage map encounter, Varashta wishes, and recreated map copy", "мираж фаридун варашта mirage faridun varashta djinn portal wish"],
+  ["idols/mirage", "#mirageBlackBaryaChance", "The Black Barya (босс Saresh)", "The Black Barya (Saresh boss)", "Шанс дропа ключа Saresh и множители наград Миража", "Drop chance for Saresh boss key and Mirage reward multipliers", "black barya saresh бария сареш босс ключ астролябия astrolabe"],
+  ["idols/mirage", "#mirageEnableWishCoins", "Монеты желаний (CurrencyWish*)", "Wish Coins (CurrencyWish*)", "5 монет Миража: имбюирование камней и пары Афаруд ↔ Маракетов", "5 Mirage coins: skill gem imbuing and Afarud <-> Maraketh unique pairs", "coin of restoration desecration knowledge power skill монеты желаний"],
     ["idols//v1428Btn", "#v1428Title", "Возвращённые татуировки", "Restored tattoos", "Настроить выпадение отключённых и запретных татуировок на картах Атласа", "Configure disabled and forbidden tattoo drops in Atlas maps", "татуировки запретные маканга ascendancy tattoo forbidden makanga"],
     ["idols//v1431Btn", "#v1431Title", "Вневременные самоцветы", "Timeless jewels", "Проверить эффект номера вневременного самоцвета на выбранном узле дерева", "Preview a Timeless jewel seed effect on a selected passive tree node", "вневременные самоцветы исторический самоцвет бездна сид timeless abyss seed jewel festering vengeance extinguishing grasp baleful dominion destructive aspiration reclaimed malevolence"],
     ["loot/loot/lSubBosses", "#bossEditor", "Дроп-таблицы боссов и Pity", "Boss drops and Pity", "Гарант награды после серии неудач", "Set up Bad Luck Protection for boss rewards", "пити pity гарант босс боссы шейпер древний сирус мейвен убер shaper elder sirus maven uber"],
@@ -264,7 +267,7 @@ const quickSearch = (() => {
 
   function translateLabels() {
     const labels = new Map();
-    for (const dict of [I18N, AFF_I18N, CADIRO_I18N, QOL_CONV_I18N, DROP_FEED_I18N, ACCESS_I18N, CHAT_HUB_I18N,
+    for (const dict of [I18N, AFF_I18N, CADIRO_I18N, MIRAGE_I18N, QOL_CONV_I18N, DROP_FEED_I18N, ACCESS_I18N, CHAT_HUB_I18N,
       DEATH_RECAP_I18N, FAUSTUS_I18N, CON_T, CH_T, CORE_I18N, COSM_I18N, CRAFT_I18N, DC_I18N, EXC_UI_I18N,
       LEAGUES_I18N, LEAGUES_HUB_I18N, SKIP_CAMPAIGN_I18N, LOOT_UI_I18N, TREE_I18N, TREE_EDIT_I18N, V14_I18N, V14_PROG_I18N, V14_FORMULAS_I18N, fastCampaignLabels]) {
       for (const key of Object.keys(dict.ru)) {

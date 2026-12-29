@@ -65,6 +65,7 @@ const studioRoutes = (() => {
     'idols': ['Идолы', 'Idols'],
     'idols/affliction': ['Affliction и чармы', 'Affliction and charms'],
     'idols/cadiro': ['Cadiro и Fated', 'Cadiro and Fated'],
+    'idols/mirage': ['Мираж (Faridun)', 'Mirage (Faridun)'],
     'idols/laborb': ['Сфера Лабиринта', 'Labyrinth Orb'],
     'idols/tattoos': ['Татуировки', 'Tattoos'],
     'idols/paragon': ['Парагон', 'Paragon'],
@@ -158,7 +159,7 @@ const studioRoutes = (() => {
     if (entry) return entry.tab + '/' + entry.key;
     return ({ awakened: 'gems/awakened', exciting: 'loot/exciting', filter: 'loot/filter',
       lootgenerator: 'loot/lootgenerator', affliction: 'idols/affliction', cadiro: 'idols/cadiro',
-      laborb: 'idols/laborb', paragon: 'idols/paragon', qol: 'campaign/qol', campaign: 'campaign/campaign' })[view] || view;
+      mirage: 'idols/mirage', laborb: 'idols/laborb', paragon: 'idols/paragon', qol: 'campaign/qol', campaign: 'campaign/campaign' })[view] || view;
   };
   function label(button) {
     const path = button.dataset.route;

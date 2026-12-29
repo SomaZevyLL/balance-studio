@@ -566,6 +566,49 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
                 AddAdmin("idols", "cadiro", "", "cfFatedEnabled", $"{cfEntity} · {fatedLbl}", fatedAfter, "new");
             }
         }
+        Group("mirage", L("Восстановленный контент · Мираж (Faridun)", "Restored Content · Mirage (Faridun)"), "✦");
+        if (s.EffectiveMirageRestored is { Enabled: true } mr)
+        {
+            string mrEntity = L("Мираж (Faridun)", "Mirage (Faridun)");
+            string spawnChanceText = mr.GuaranteeOnMaps
+                ? L("100% (гарантия)", "100% (guaranteed)")
+                : $"{Number(mr.BaseChancePct)}%";
+            var spawnParts = new List<string>(6)
+            {
+                L($"шанс на картах: {spawnChanceText}", $"map spawn chance: {spawnChanceText}"),
+                L($"мин. ур.: {mr.MinAreaLevel}", $"min level: {mr.MinAreaLevel}"),
+                L($"желаний: {mr.WishChoicesCount}", $"wishes: {mr.WishChoicesCount}"),
+                L($"цепей: {mr.AstralChainCount}", $"astral chains: {mr.AstralChainCount}"),
+                mr.EnableFaridunDaemon ? L("астральный босс: да", "astral boss: on") : L("астральный босс: нет", "astral boss: off"),
+                mr.ApplyFaridunLeagueVariants ? L("вариации лиг Faridun: да", "Faridun league variants: on") : L("вариации лиг Faridun: нет", "Faridun league variants: off"),
+            };
+            string mrSpawnAfter = string.Join(" · ", spawnParts);
+            string mrSpawnLbl = L("Энкаунтер Миража на картах", "Mirage map encounter");
+            Sections[^1].Entries.Add(new(mrSpawnLbl, L("Выкл.", "Off"), mrSpawnAfter, "new", null, mrEntity));
+            AddAdmin("idols", "mirage", "", "mirageEnabled", $"{mrEntity} · {mrSpawnLbl}", mrSpawnAfter, "new");
+
+            var rewardParts = new List<string>(6)
+            {
+                L($"The Black Barya (Saresh): {Number(mr.BlackBaryaDropChancePct)}%", $"The Black Barya (Saresh): {Number(mr.BlackBaryaDropChancePct)}%"),
+                L($"награды: ×{Number(mr.RewardMultiplier)}", $"rewards: ×{Number(mr.RewardMultiplier)}"),
+                L($"монеты желаний: ×{Number(mr.WishCoinsDropMultiplier)}", $"Wish Coins: ×{Number(mr.WishCoinsDropMultiplier)}"),
+                L($"Djinn Vaal Orb: ×{Number(mr.DjinnVaalOrbDropMultiplier)}", $"Djinn Vaal Orb: ×{Number(mr.DjinnVaalOrbDropMultiplier)}"),
+                L($"Crystallised Rancour: ×{Number(mr.HarvestSeedDropMultiplier)}", $"Crystallised Rancour: ×{Number(mr.HarvestSeedDropMultiplier)}"),
+                L($"Астролябии: ×{Number(mr.AstrolabeDropMultiplier)}", $"Astrolabes: ×{Number(mr.AstrolabeDropMultiplier)}"),
+            };
+            string mrRewardAfter = string.Join(" · ", rewardParts);
+            string mrRewardLbl = L("Награды Миража и ключ Saresh", "Mirage rewards & Saresh key");
+            Sections[^1].Entries.Add(new(mrRewardLbl, "—", mrRewardAfter, "neutral", null, mrEntity));
+            AddAdmin("idols", "mirage", "", "mirageBlackBaryaChance", $"{mrEntity} · {mrRewardLbl}", mrRewardAfter, "neutral");
+
+            string coinsAfter = mr.EnableWishCoins
+                ? L($"активны (5 монет CurrencyWish*, камни ур. {mr.MinGemLevelForWishCoin}+, 5 пар Afarud ↔ Maraketh)",
+                    $"active (5 CurrencyWish* coins, skill gems lvl {mr.MinGemLevelForWishCoin}+, 5 Afarud <-> Maraketh pairs)")
+                : L("отключены", "disabled");
+            string coinsLbl = L("Использование монет желаний", "Wish Coins usage");
+            Sections[^1].Entries.Add(new(coinsLbl, L("Выкл.", "Off"), coinsAfter, mr.EnableWishCoins ? "new" : "neutral", null, mrEntity));
+            AddAdmin("idols", "mirage", "", "mirageEnableWishCoins", $"{mrEntity} · {coinsLbl}", coinsAfter, mr.EnableWishCoins ? "new" : "neutral");
+        }
         Group("loot", L("Награды и генератор лута", "Drops and Loot Generator"), "⚖");
         Compare(new LootBalanceConfig(), s.Loot with
         {

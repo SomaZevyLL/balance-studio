@@ -52,6 +52,7 @@ const LEAGUES_HUB_I18N = {
     tabSynthDrop: 'Синтез и дроп',
     tabLabOrb: 'Lab Enchant Orb',
     tabCadiro: 'Cadiro и Fated-уники',
+    tabMirageRestored: 'Восстановленный энкаунтер',
     tabValdo: "Valdo's Puzzle Box",
     tabDifficulty: 'Сложность монстров',
     openBreachGraph: 'Открыть граф Breach ↗',
@@ -61,6 +62,7 @@ const LEAGUES_HUB_I18N = {
     openCraftSynth: 'Открыть Крафт → Synthesis ↗',
     openLabOrb: 'Открыть раздел Лабиринта ↗',
     openCadiro: 'Открыть раздел Cadiro ↗',
+    openMirage: 'Настроить в Контенте ↗',
     openGambaValdo: 'Открыть редактор пула Valdo ↗',
     openFaustus: 'Экономика → Биржа Фаустуса ↗',
     openDiffLeagues: 'Открыть Сложность → Лиги ↗',
@@ -111,6 +113,12 @@ const LEAGUES_HUB_I18N = {
     cadiroMirrorTitle: 'Cadiro Perandus и Fated-уники',
     cadiroMirrorSub: 'Синхронное зеркало основных настроек «Восстановленный контент → Cadiro». Индивидуальные тиры и таблица Fated-уников — в основном разделе.',
     cadiroFatedWarn: 'Fated-уники включены, но сам Cadiro выключен — предложения не появятся на картах, пока не включён Cadiro.',
+    mirageBannerTitle: 'Восстановленный энкаунтер Миража (Faridun)',
+    mirageBannerSub: 'Спавн Варашты и Портала Джинна на картах, желания, копия карты (CopyOf), The Black Barya (Saresh) и 5 монет CurrencyWish*.',
+    mirageStatusOn: 'Вкл',
+    mirageStatusOff: 'Выкл',
+    mirageMirrorTitle: 'Восстановленный Мираж (Faridun)',
+    mirageMirrorSub: 'Синхронное зеркало настроек «Контент → Мираж». Полный список желаний и пар конвертации — в основном разделе.',
     valdoMirrorTitle: "Valdo's Puzzle Box",
     valdoMirrorSub: 'Синхронное зеркало базовых параметров шкатулки «Экономика → Valdo\'s Puzzle Box». Индивидуальные веса карт и наград — в полном редакторе пула.',
     dwVeinsTitle: 'Доли жил Dead Man\'s Sulphur на дне',
@@ -184,6 +192,7 @@ const LEAGUES_HUB_I18N = {
     tabSynthDrop: 'Synthesis & Drops',
     tabLabOrb: 'Lab Enchant Orb',
     tabCadiro: 'Cadiro & Fated',
+    tabMirageRestored: 'Restored Encounter',
     tabValdo: "Valdo's Puzzle Box",
     tabDifficulty: 'Monster Difficulty',
     openBreachGraph: 'Open Breach Graph ↗',
@@ -193,6 +202,7 @@ const LEAGUES_HUB_I18N = {
     openCraftSynth: 'Open Crafting → Synthesis ↗',
     openLabOrb: 'Open Labyrinth Tab ↗',
     openCadiro: 'Open Cadiro Tab ↗',
+    openMirage: 'Configure in Content ↗',
     openGambaValdo: 'Open Valdo Pool Editor ↗',
     openFaustus: 'Economy → Faustus Exchange ↗',
     openDiffLeagues: 'Open Difficulty → Leagues ↗',
@@ -243,6 +253,12 @@ const LEAGUES_HUB_I18N = {
     cadiroMirrorTitle: 'Cadiro Perandus & Fated Uniques',
     cadiroMirrorSub: 'Live mirror of key Restored Content → Cadiro settings. Individual tier weights and Fated table live in the main section.',
     cadiroFatedWarn: 'Fated Uniques are enabled while Cadiro is off — offers will not appear in maps until Cadiro is enabled.',
+    mirageBannerTitle: 'Restored Mirage (Faridun) Encounter',
+    mirageBannerSub: 'Varashta & Djinn Portal spawns in maps, Wishes, recreated map copy (CopyOf), The Black Barya (Saresh), and 5 CurrencyWish* coins.',
+    mirageStatusOn: 'On',
+    mirageStatusOff: 'Off',
+    mirageMirrorTitle: 'Restored Mirage (Faridun)',
+    mirageMirrorSub: 'Live mirror of Content → Mirage settings. Full wish catalog and unique conversion pairs live in the main section.',
     valdoMirrorTitle: "Valdo's Puzzle Box",
     valdoMirrorSub: "Live mirror of core Economy → Valdo's Puzzle Box settings. Individual map mod and reward weights live in the full pool editor.",
     dwVeinsTitle: 'Dead Man\'s Sulphur Seabed Vein Shares',
@@ -335,7 +351,15 @@ const LEAGUE_HUB_REGISTRY = {
     ],
     related: []
   },
-  faridun: { diffKey: null, badges: [['tagMaps', '']], related: [] },
+  faridun: {
+    diffKey: null,
+    badges: [['tagMaps', ''], ['tagRestored', 'ok']],
+    innerTabs: [
+      { id: 'map', labelKey: 'tabMap', kind: 'faridun_map', domain: 'mirage' },
+      { id: 'mirage', labelKey: 'tabMirageRestored', kind: 'mirror_mirage', domain: 'mirage' }
+    ],
+    related: [{ labelKey: 'openMirage', jump: () => switchTab('idols', 'mirage') }]
+  },
   mercenary: {
     diffKey: 'mercenary',
     badges: [['tagMaps', ''], ['tagFormulas', 'accent'], ['tagDiff', 'info']],
@@ -670,6 +694,7 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'synthesis') total += bsSync.countActive('crafting', 'synthesis');
     if (groupId === 'labyrinth') total += bsSync.countActive('lab_orb');
     if (groupId === 'cadiro') total += bsSync.countActive('cadiro');
+    if (groupId === 'faridun') total += bsSync.countActive('mirage');
     if (groupId === 'valdo') total += bsSync.countActive('gamba.valdo');
     if (groupId === 'global_maps') {
       total += bsSync.countActive('v14.modules', 'Game');
@@ -729,6 +754,7 @@ const leaguesHubMirrors = (() => {
     }
     if (groupId === 'labyrinth' && bsSync.isDirty('lab_orb')) return true;
     if (groupId === 'cadiro' && bsSync.isDirty('cadiro')) return true;
+    if (groupId === 'faridun' && bsSync.isDirty('mirage')) return true;
     if (groupId === 'valdo' && bsSync.isDirty('gamba.valdo')) return true;
     const modByGroup = { global_maps: 'Game', settlers: 'Settlers', wildwood: 'Wildwood', shrine: 'Shrines' };
     if (modByGroup[groupId] && bsSync.get('v14.modules')?.isModuleDirty?.(modByGroup[groupId])) return true;
@@ -760,6 +786,7 @@ const leaguesHubMirrors = (() => {
     if (tab.kind === 'mirror_synthesis') return bsSync.countActive('crafting', 'synthesis');
     if (tab.kind === 'mirror_lab_orb') return bsSync.countActive('lab_orb');
     if (tab.kind === 'mirror_cadiro') return bsSync.countActive('cadiro');
+    if (tab.kind === 'mirror_mirage') return bsSync.countActive('mirage');
     if (tab.kind === 'mirror_valdo') return bsSync.countActive('gamba.valdo');
     if (tab.kind === 'v14_modules') return bsSync.countActive('v14.modules', 'Game');
     if (tab.kind === 'v14_settlers_native') return bsSync.countActive('v14.modules', 'Settlers');
@@ -793,6 +820,9 @@ const leaguesHubMirrors = (() => {
     }
     if (groupId === 'mercenary') {
       pushIf('наёмник ставка дуэль экипировка trarthus mercenary wager hire companion', ht.tabMercTrarthus, 'trarthus', '#v1439Title');
+    }
+    if (groupId === 'faridun') {
+      pushIf('мираж варашта желания black barya saresh монеты currencywish mirage varashta djinn portal', ht.tabMirageRestored, 'mirage', '[data-sync-domain="mirage"]');
     }
     if (groupId === 'breach') {
       pushIf('breach tree genesis branch points cap power foulborn дерево брич ветки очки награды', ht.tabBreachTree, 'breach_tree', '.lg-breach-tree-mirror');
@@ -1935,6 +1965,149 @@ const leaguesHubMirrors = (() => {
     }, tokenCheck);
   }
 
+  // ---- 9b. Mirage (Faridun) Status Banner & Pure-DOM Mirror (bsSync domain 'mirage') ----
+  function renderMirageStatusBanner(host, tokenCheck) {
+    if (!host) return;
+    const ht = HT();
+    ensureAndRender(host, 'mirage', () => {
+      const d = bsSync.get('mirage')?.getDraft?.() || {};
+      const on = !!d.enabled;
+      const card = document.createElement('div');
+      card.className = 'card lg-mirror-card lg-mirage-banner';
+
+      const row = document.createElement('div');
+      row.className = 'lg-mirage-banner-row';
+
+      const titleWrap = document.createElement('div');
+      titleWrap.className = 'lg-mirror-title-row';
+      const h4 = document.createElement('h4');
+      h4.textContent = ht.mirageBannerTitle;
+      const pill = document.createElement('span');
+      pill.className = 'lg-mirage-pill' + (on ? ' is-on' : '');
+      pill.textContent = on ? ht.mirageStatusOn : ht.mirageStatusOff;
+      titleWrap.append(h4, pill);
+
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'btn-sm primary';
+      jumpBtn.dataset.lgJump = 'mirage';
+      jumpBtn.textContent = ht.openMirage;
+      jumpBtn.addEventListener('click', () => switchTab('idols', 'mirage'));
+
+      row.append(titleWrap, jumpBtn);
+      const hint = document.createElement('div');
+      hint.className = 'lg-rule-hint';
+      hint.textContent = ht.mirageBannerSub;
+
+      card.append(row, hint);
+      host.replaceChildren(card);
+    }, tokenCheck);
+  }
+
+  function renderMirageMirror(host, tokenCheck) {
+    if (!host) return;
+    const ht = HT();
+    const mt = (typeof MIRAGE_I18N !== 'undefined' && MIRAGE_I18N[lang]) || {};
+    ensureAndRender(host, 'mirage', () => {
+      const d = bsSync.get('mirage')?.getDraft?.();
+      if (!d) return;
+
+      const card = document.createElement('div');
+      card.className = 'card lg-mirror-card lg-mirage-mirror';
+
+      const head = document.createElement('div');
+      head.className = 'lg-mirror-head';
+      const titleRow = document.createElement('div');
+      titleRow.className = 'lg-mirror-title-row';
+      const h4 = document.createElement('h4');
+      h4.textContent = ht.mirageMirrorTitle;
+      const badge = document.createElement('span');
+      badge.className = 'lg-sync-pill';
+      badge.textContent = ht.syncedBadge;
+      titleRow.append(h4, badge);
+
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'btn-sm';
+      jumpBtn.dataset.lgJump = 'mirage';
+      jumpBtn.textContent = ht.openMirage;
+      jumpBtn.addEventListener('click', () => switchTab('idols', 'mirage'));
+      head.append(titleRow, jumpBtn);
+
+      const sub = document.createElement('div');
+      sub.className = 'lg-rule-hint';
+      sub.textContent = ht.mirageMirrorSub;
+
+      const mkChk = (field, labelText) => {
+        const lbl = document.createElement('label');
+        lbl.className = 'chk-label';
+        const inp = document.createElement('input');
+        inp.type = 'checkbox';
+        inp.className = 'bs-toggle';
+        inp.checked = !!d[field];
+        inp.dataset.syncDomain = 'mirage';
+        inp.dataset.syncField = field;
+        inp.addEventListener('change', () => {
+          bsSync.update('mirage', draft => { draft[field] = !!inp.checked; }, ORIGIN);
+          if (typeof refreshLeagueHubBadges === 'function') refreshLeagueHubBadges();
+        });
+        const span = document.createElement('span');
+        span.textContent = labelText;
+        lbl.append(inp, span);
+        return lbl;
+      };
+
+      const mkNum = (field, labelText, min, max, step) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'lg-mirror-field';
+        const lbl = document.createElement('label');
+        lbl.textContent = labelText;
+        const inp = document.createElement('input');
+        inp.type = 'number';
+        inp.className = 'input-sm';
+        inp.min = String(min);
+        inp.max = String(max);
+        inp.step = String(step);
+        inp.value = String(d[field] ?? 0);
+        inp.dataset.syncDomain = 'mirage';
+        inp.dataset.syncField = field;
+        const onNum = () => {
+          const v = Number.isFinite(inp.valueAsNumber) ? inp.valueAsNumber : Number(inp.value);
+          if (!Number.isFinite(v)) return;
+          bsSync.update('mirage', draft => { draft[field] = v; }, ORIGIN);
+          if (typeof refreshLeagueHubBadges === 'function') refreshLeagueHubBadges();
+        };
+        inp.addEventListener('input', onNum);
+        inp.addEventListener('change', onNum);
+        wrap.append(lbl, inp);
+        return wrap;
+      };
+
+      const toggles = document.createElement('div');
+      toggles.className = 'lg-mirror-toggles';
+      toggles.append(
+        mkChk('enabled', mt.enabled || 'Restore Mirage encounter in maps'),
+        mkChk('guaranteeOnMaps', mt.guaranteeOnMaps || '100% guarantee on maps'),
+        mkChk('enableFaridunDaemon', mt.enableFaridunDaemon || 'Astral Daemon map boss'),
+        mkChk('enableWishCoins', mt.enableWishCoins || 'Enable 5 CurrencyWish* coins')
+      );
+
+      const grid = document.createElement('div');
+      grid.className = 'lg-mirror-grid cols-3';
+      grid.append(
+        mkNum('baseChancePct', mt.baseChancePct || 'Map spawn chance, %', 0, 100, 1),
+        mkNum('minAreaLevel', mt.minAreaLevel || 'Min map area level', 1, 100, 1),
+        mkNum('wishChoicesCount', mt.wishChoicesCount || 'Wish choices (1-5)', 1, 5, 1),
+        mkNum('astralChainCount', mt.astralChainCount || 'Astral chains (1-3)', 1, 3, 1),
+        mkNum('blackBaryaDropChancePct', mt.blackBaryaChance || 'The Black Barya chance, %', 0, 100, 1),
+        mkNum('rewardMultiplier', mt.rewardMultiplier || 'Reward multiplier (x)', 0.1, 10, 0.1)
+      );
+
+      card.append(head, sub, toggles, grid);
+      host.replaceChildren(card);
+    }, tokenCheck);
+  }
+
   // ---- 10. Valdo's Maps Mirror (Tab 1 of Valdo card, bsSync domain 'gamba.valdo') ----
   function renderValdoMirror(host, tokenCheck) {
     const ht = HT();
@@ -2073,6 +2246,9 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'cadiro' && bsSync.get('cadiro')?.isLoaded?.() && typeof CF_DEFAULTS !== 'undefined') {
       bsSync.update('cadiro', d => { Object.assign(d, structuredClone(CF_DEFAULTS)); }, ORIGIN);
     }
+    if (groupId === 'faridun' && bsSync.get('mirage')?.isLoaded?.() && typeof MIRAGE_DEFAULTS !== 'undefined') {
+      bsSync.update('mirage', d => { Object.assign(d, structuredClone(MIRAGE_DEFAULTS)); }, ORIGIN);
+    }
     if (groupId === 'valdo' && bsSync.get('gamba.valdo')?.isLoaded?.() && typeof GAMBA_VALDO_DEFAULTS !== 'undefined') {
       bsSync.update('gamba.valdo', d => { Object.assign(d, structuredClone(GAMBA_VALDO_DEFAULTS)); }, ORIGIN);
     }
@@ -2130,6 +2306,8 @@ const leaguesHubMirrors = (() => {
     renderSynthesisMirror,
     renderLabOrbMirror,
     renderCadiroMirror,
+    renderMirageStatusBanner,
+    renderMirageMirror,
     renderValdoMirror,
     resetCardLinkedDomains,
     ORIGIN
