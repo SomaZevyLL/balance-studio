@@ -7,12 +7,20 @@ using GameServer.Modules.CosmeticsAndPets;
 
 namespace BalanceStudio;
 
-public sealed record WornPetInfo(byte Slot, uint Hash, string Name, int Value, string? Source, string? SourceLabel, int PersonalTier = 1);
+public sealed record WornPetInfo(
+    byte Slot,
+    uint Hash,
+    string Name,
+    int Value,
+    string? Source,
+    string? SourceLabel,
+    int OwnTier = CosmeticTierUtil.MaxTier);
 
 public sealed record EffectivePetProfile(
     long StateVersion,
-    int Tier,
-    PetTierConfig TierConfig,
+    int? OwnTier,
+    int? EffectiveTier,
+    PetLootProfile EffectiveProfile,
     IReadOnlyList<WornPetInfo> WornPets,
     int MaxPetValue,
     int OwnedPetsCount,
@@ -24,13 +32,17 @@ public sealed record EffectivePetProfile(
     HashSet<string> DisabledCategories,
     HashSet<string> ThematicSources,
     string TierReasonKind = "none",
-    int TierMinPetValue = 0,
-    int TierMinOwnedPets = 0);
+    int TierMinOwnedPets = 0)
+{
+    public bool HasPet => OwnTier.HasValue;
+    public PetLootProfile TierConfig => EffectiveProfile;
+}
 
 /// <summary>
-/// Module B: Smart Pet Auto-Loot Engine with Cosmetic Drops synergy.
-/// Supports dual-slot parallel collection, stackable & non-stackable items (Maps, Uniques, Rare Jewels),
-/// tiered progression (0..4) or free mode, thematic league bonuses, and per-account player filters.
+/// Module B: Smart Pet Auto-Loot Engine with unified CosmeticRarityTier (T0..T6) synergy.
+/// Separates equipped pet OwnTier (0..6, null if no pet — ready for future P3.2 auto-deposit)
+/// from EffectiveProfile (auto-loot profile after optional collection bonus).
+/// Never encodes "no pet" as 0 (0 always means T0).
 /// </summary>
 public sealed class PetAutoLootEngine : IDisposable
 {
@@ -218,6 +230,56 @@ public sealed class PetAutoLootEngine : IDisposable
         return computed;
     }
 
+    static IReadOnlyList<PetLootProfile> SafeProfiles(PetAutoLootConfig cfg) =>
+        cfg.Profiles is { Count: CosmeticTierUtil.TierCount } ? cfg.Profiles : PetAutoLootConfig.DefaultProfiles();
+
+    public static (int? EffectiveTier, PetLootProfile Profile, string ReasonKind, int MinOwnedPets) ResolveEffectiveProfile(
+        int? ownTier,
+        int ownedPets,
+        PetAutoLootConfig cfg)
+    {
+        if (ownTier is not int petTier)
+            return (null, cfg.NoPet ?? PetAutoLootConfig.DefaultNoPet(), "none", 0);
+
+        int clampedOwn = Math.Clamp(petTier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
+        if (string.Equals(cfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase))
+            return (clampedOwn, cfg.FreeMode ?? PetAutoLootConfig.DefaultFreeMode(), "free", 0);
+
+        var profiles = SafeProfiles(cfg);
+        int effectiveTier = clampedOwn;
+        string reasonKind = "own_tier";
+        int minOwned = 0;
+
+        if (cfg.CollectionBonusEnabled && ownedPets > 0)
+        {
+            int? collectionBest = null;
+            for (int t = CosmeticTierUtil.MinTier; t <= CosmeticTierUtil.MaxTier; t++)
+            {
+                if (profiles[t].MinOwnedPets > 0 && ownedPets >= profiles[t].MinOwnedPets)
+                {
+                    collectionBest = t;
+                    break; // 0 is highest tier, so first match is the best
+                }
+            }
+            if (collectionBest is int cb)
+            {
+                if (cb < clampedOwn)
+                {
+                    effectiveTier = cb;
+                    reasonKind = "collection";
+                    minOwned = profiles[cb].MinOwnedPets;
+                }
+                else if (cb == clampedOwn)
+                {
+                    reasonKind = "both";
+                    minOwned = profiles[cb].MinOwnedPets;
+                }
+            }
+        }
+
+        return (effectiveTier, profiles[effectiveTier], reasonKind, minOwned);
+    }
+
     EffectivePetProfile ComputeProfile(Player player, long stateVersion)
     {
         var cfg = Cfg;
@@ -236,70 +298,31 @@ public sealed class PetAutoLootEngine : IDisposable
                 {
                     string? src = _drops.SourceOf(c, dropsCfg);
                     string? srcLabel = _drops.SourceById(src)?.Label;
-                    wornPets.Add(new WornPetInfo(w.Slot, w.MtxTypeHash, c.Name, c.Value, src, srcLabel, ComputePetTierForValue(c.Value, cfg)));
+                    int ownTier = _drops.ResolveCosmeticTier(c, dropsCfg).Tier ?? CosmeticTierUtil.MaxTier;
+                    wornPets.Add(new WornPetInfo(w.Slot, w.MtxTypeHash, c.Name, c.Value, src, srcLabel, ownTier));
                 }
                 else
                 {
-                    wornPets.Add(new WornPetInfo(w.Slot, w.MtxTypeHash, $"Pet #{w.MtxTypeHash:x}", 100, null, null, ComputePetTierForValue(100, cfg)));
+                    int fallbackTier = _drops.ResolvePriceTierValue(100, dropsCfg);
+                    wornPets.Add(new WornPetInfo(w.Slot, w.MtxTypeHash, $"Pet #{w.MtxTypeHash:x}", 100, null, null, fallbackTier));
                 }
             }
         }
         catch { }
 
         int maxPetValue = wornPets.Count > 0 ? wornPets.Max(p => p.Value) : 0;
+        int? bestWornOwnTier = wornPets.Count > 0 ? wornPets.Min(p => p.OwnTier) : null;
         int ownedPets = dropsCfg.Enabled ? _drops.CountOwnedPets(account) : 0;
 
-        PetTierConfig tierCfg;
-        int tierIdx;
-        string tierReasonKind;
-        int tierMinPetValue = 0;
-        int tierMinOwnedPets = 0;
-        var tiers = cfg.Tiers is { Count: >= 5 } ? cfg.Tiers : PetAutoLootConfig.DefaultTiers();
+        var (effectiveTier, effectiveProfile, tierReasonKind, tierMinOwnedPets) =
+            ResolveEffectiveProfile(bestWornOwnTier, ownedPets, cfg);
 
-        if (wornPets.Count == 0)
-        {
-            tierIdx = 0;
-            tierCfg = tiers[0];
-            tierReasonKind = "none";
-        }
-        else if (string.Equals(cfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase))
-        {
-            tierIdx = 1;
-            tierCfg = cfg.FreeMode;
-            tierReasonKind = "free";
-        }
-        else
-        {
-            tierIdx = 1;
-            tierCfg = tiers[1];
-            tierReasonKind = "base";
-            for (int t = 2; t <= 4; t++)
-            {
-                var cand = tiers[t];
-                bool byValue = cand.MinPetValue > 0 && maxPetValue >= cand.MinPetValue;
-                bool byOwned = cand.MinOwnedPets > 0 && ownedPets >= cand.MinOwnedPets;
-                bool freeUnlock = cand.MinPetValue == 0 && cand.MinOwnedPets == 0;
-                if (byValue || byOwned || freeUnlock)
-                {
-                    tierIdx = t;
-                    tierCfg = cand;
-                    tierMinPetValue = cand.MinPetValue;
-                    tierMinOwnedPets = cand.MinOwnedPets;
-                    tierReasonKind = byValue && byOwned ? "both"
-                        : byValue ? "value"
-                        : byOwned ? "owned"
-                        : "base";
-                }
-            }
-        }
-
-        int range = tierCfg.Range;
+        int range = effectiveProfile.Range;
         if (prefs.MaxRange is int cap && cap >= 5)
             range = Math.Min(range, cap);
         range = Math.Clamp(range, 5, 120);
 
-        bool instant = UsesInstantPickup(cfg, tierCfg, prefs.PreferInstant);
-
+        bool instant = UsesInstantPickup(cfg, effectiveProfile, prefs.PreferInstant);
         bool ignoreScrolls = prefs.PickupScrolls.HasValue ? !prefs.PickupScrolls.Value : cfg.IgnoreScrollsByDefault;
 
         HashSet<string> disabled;
@@ -317,53 +340,43 @@ public sealed class PetAutoLootEngine : IDisposable
 
         return new EffectivePetProfile(
             stateVersion,
-            tierIdx,
-            tierCfg,
+            bestWornOwnTier,
+            effectiveTier,
+            effectiveProfile,
             wornPets,
             maxPetValue,
             ownedPets,
             range,
-            tierCfg.SpeedMultiplier,
+            effectiveProfile.SpeedMultiplier,
             instant,
             ignoreScrolls,
             playerEnabled,
             disabled,
             thematicSources,
             tierReasonKind,
-            tierMinPetValue,
             tierMinOwnedPets);
     }
 
-    /// <summary>Computes the inherent pet tier (1..4) from shop Value using the configured tier thresholds.</summary>
-    public static int ComputePetTierForValue(int petValue, PetAutoLootConfig? cfg = null)
+    public int ResolvePetOwnTier(CosmeticEntry pet, CosmeticDropsConfig? dropsCfg = null) =>
+        _drops.ResolveCosmeticTier(pet, dropsCfg ?? _state.Current.Cosmetics.Drops).Tier ?? CosmeticTierUtil.MaxTier;
+
+    /// <summary>Computes the unified T0..T6 tier for a shop Value using the configured CosmeticTierSystemConfig.</summary>
+    public static int ComputeTierForPrice(int petValue, CosmeticTierSystemConfig? tierSystem = null)
     {
-        var tiers = cfg?.Tiers is { Count: >= 5 } ? cfg.Tiers : PetAutoLootConfig.DefaultTiers();
-        int best = 1;
-        for (int t = 2; t <= 4; t++)
-        {
-            var cand = tiers[t];
-            if ((cand.MinPetValue > 0 && petValue >= cand.MinPetValue)
-                || (cand.MinPetValue == 0 && cand.MinOwnedPets == 0))
-                best = t;
-        }
-        return best;
+        var tiers = tierSystem?.Tiers is { Count: CosmeticTierUtil.TierCount }
+            ? tierSystem.Tiers
+            : CosmeticTierSystemConfig.DefaultTiers();
+        if (petValue <= 0)
+            return Math.Clamp(tierSystem?.PricelessFallbackTier ?? 4, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
+        for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
+            if (petValue >= tiers[i].MinValue) return i;
+        return CosmeticTierUtil.MaxTier;
     }
 
-    public static string PetTierName(int tier, bool russian = true) => (tier, russian) switch
-    {
-        (1, true) => "Обычный",
-        (2, true) => "Средний",
-        (3, true) => "Редкий",
-        (4, true) => "Убер",
-        (1, false) => "Common",
-        (2, false) => "Medium",
-        (3, false) => "Rare",
-        (4, false) => "Uber",
-        (0, true) => "Нет пета",
-        _ => "No pet",
-    };
+    public static string PetTierName(int? tier, bool russian = true) =>
+        CosmeticTierUtil.TierDisplayName(tier, russian);
 
-    public static string FormatTierCategories(PetTierConfig t, bool russian = true)
+    public static string FormatTierCategories(PetLootProfile t, bool russian = true)
     {
         var list = new List<string>(11);
         if (t.Gold) list.Add(russian ? "золото" : "gold");
@@ -380,52 +393,48 @@ public sealed class PetAutoLootEngine : IDisposable
         return list.Count == 0 ? (russian ? "нет" : "none") : string.Join(", ", list);
     }
 
-    public int[] ComputeCatalogPetTierCounts(PetAutoLootConfig? cfg = null)
+    public int[] ComputeCatalogPetTierCounts(CosmeticDropsConfig? dropsCfg = null)
     {
-        var resolved = cfg ?? Cfg;
-        var counts = new int[4];
+        var d = dropsCfg ?? _state.Current.Cosmetics.Drops;
+        var counts = new int[CosmeticTierUtil.TierCount];
         foreach (var c in _drops.Pets)
         {
-            if (c.Name.Contains("Expired", StringComparison.OrdinalIgnoreCase)) continue;
-            int tier = ComputePetTierForValue(c.Value, resolved);
-            counts[Math.Clamp(tier, 1, 4) - 1]++;
+            if (CosmeticsDropsEngine.IsExpiredPet(c) && !d.AllowExpiredPets) continue;
+            var res = _drops.ResolveCosmeticTier(c, d);
+            if (!res.Excluded && res.Tier is int t and >= CosmeticTierUtil.MinTier and <= CosmeticTierUtil.MaxTier)
+                counts[t]++;
         }
         return counts;
     }
 
-    /// <summary>Computes the Auto-Loot tier (1..4) unlocked by equipping a pet with the given shop Value.</summary>
-    public int TierUnlockedByPetValue(int petValue)
+    /// <summary>Returns detailed tier summary for an account (live worn pets if online, else best owned pet + collection bonus).</summary>
+    public (int? OwnTier, int? EffectiveTier, bool IsOnline, PetLootProfile EffectiveProfile, IReadOnlyList<string> WornPetNames, List<string> UnlockedCategories)
+        GetAccountTierSummary(string account, AccountCosmeticSave? snapshot = null)
     {
         var cfg = Cfg;
-        if (string.Equals(cfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase))
-            return 1;
-        return ComputePetTierForValue(petValue, cfg);
-    }
-
-    /// <summary>Returns detailed tier summary for an account (live worn pets if online, else best owned pet + owned count).</summary>
-    public (int Tier, bool IsOnline, PetTierConfig TierConfig, IReadOnlyList<string> WornPetNames, List<string> UnlockedCategories) GetAccountTierSummary(string account, AccountCosmeticSave? snapshot = null)
-    {
-        var cfg = Cfg;
-        var tiers = cfg.Tiers is { Count: >= 5 } ? cfg.Tiers : PetAutoLootConfig.DefaultTiers();
         if (snapshot == null && TryGetOnlinePlayer(account) is { } livePlayer)
         {
             var prof = GetProfile(livePlayer);
             return (
-                prof.Tier,
+                prof.OwnTier,
+                prof.EffectiveTier,
                 true,
-                prof.TierConfig,
+                prof.EffectiveProfile,
                 [.. prof.WornPets.Select(w => w.Name)],
-                ListEnabledCategories(prof.TierConfig));
+                ListEnabledCategories(prof.EffectiveProfile));
         }
 
-        int tierIdx = EstimateTierForAccount(account, snapshot);
-        PetTierConfig tierCfg = string.Equals(cfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase) && tierIdx >= 1
-            ? cfg.FreeMode
-            : tiers[Math.Clamp(tierIdx, 0, tiers.Count - 1)];
-        return (tierIdx, snapshot != null && TryGetOnlinePlayer(account) != null, tierCfg, [], ListEnabledCategories(tierCfg));
+        var (ownTier, effectiveTier, profile) = EstimateTiersForAccount(account, snapshot);
+        return (
+            ownTier,
+            effectiveTier,
+            snapshot != null && TryGetOnlinePlayer(account) != null,
+            profile,
+            [],
+            ListEnabledCategories(profile));
     }
 
-    public static List<string> ListEnabledCategories(PetTierConfig t)
+    public static List<string> ListEnabledCategories(PetLootProfile t)
     {
         var list = new List<string>(11);
         if (t.Gold) list.Add("gold");
@@ -442,51 +451,45 @@ public sealed class PetAutoLootEngine : IDisposable
         return list;
     }
 
-    /// <summary>Computes account's theoretical tier based solely on owned pets (for Admin UI / Portal summary).</summary>
-    public int EstimateTierForAccount(string account, AccountCosmeticSave? snapshot = null)
+    /// <summary>Computes account's theoretical ownTier &amp; effectiveTier based solely on owned pets (null = no pet).</summary>
+    public (int? OwnTier, int? EffectiveTier, PetLootProfile Profile) EstimateTiersForAccount(string account, AccountCosmeticSave? snapshot = null)
     {
         var cfg = Cfg;
-        if (!cfg.Enabled) return 0;
-        var tiers = cfg.Tiers is { Count: >= 5 } ? cfg.Tiers : PetAutoLootConfig.DefaultTiers();
-        // Offline estimates cannot use a saved collection while all MTX are available.
-        if (!_state.Current.Cosmetics.Drops.Enabled) return 0;
-        int ownedPets = _drops.CountOwnedPets(account, snapshot);
-        if (ownedPets == 0) return 0;
+        var noPet = cfg.NoPet ?? PetAutoLootConfig.DefaultNoPet();
+        if (!cfg.Enabled) return (null, null, noPet);
+        var dropsCfg = _state.Current.Cosmetics.Drops;
+        if (!dropsCfg.Enabled) return (null, null, noPet);
 
-        int maxOwnedValue = 0;
+        int ownedPets = _drops.CountOwnedPets(account, snapshot);
+        if (ownedPets == 0) return (null, null, noPet);
+
+        int? bestOwnedTier = null;
         var save = snapshot ?? _drops.SaveOfAccount(account);
         lock (save)
         {
             foreach (var c in _drops.Pets)
-                if (save.Cosmetics.Contains(c.Hash) && c.Value > maxOwnedValue)
-                    maxOwnedValue = c.Value;
+            {
+                if (!save.Cosmetics.Contains(c.Hash)) continue;
+                var res = _drops.ResolveCosmeticTier(c, dropsCfg);
+                if (res.Excluded || res.Tier is not int t) continue;
+                if (bestOwnedTier is null || t < bestOwnedTier.Value)
+                    bestOwnedTier = t;
+            }
         }
 
-        if (string.Equals(cfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase))
-            return 1;
-
-        int best = 1;
-        for (int t = 2; t <= 4; t++)
-        {
-            var cand = tiers[t];
-            if ((cand.MinPetValue > 0 && maxOwnedValue >= cand.MinPetValue)
-                || (cand.MinOwnedPets > 0 && ownedPets >= cand.MinOwnedPets)
-                || (cand.MinPetValue == 0 && cand.MinOwnedPets == 0))
-                best = t;
-        }
-        return best;
+        if (bestOwnedTier is null) return (null, null, noPet);
+        var (effTier, effProfile, _, _) = ResolveEffectiveProfile(bestOwnedTier, ownedPets, cfg);
+        return (bestOwnedTier, effTier, effProfile);
     }
 
     // ---- Movement Speed Hook ------------------------------------------------------------------
 
-    internal static bool UsesInstantPickup(PetAutoLootConfig cfg, PetTierConfig tier, bool? preference) =>
+    internal static bool UsesInstantPickup(PetAutoLootConfig cfg, PetLootProfile tier, bool? preference) =>
         string.Equals(cfg.PickupMode, "instant", StringComparison.OrdinalIgnoreCase)
         || (cfg.AllowPlayerInstantToggle ? preference ?? tier.AllowInstant : tier.AllowInstant);
 
     double OnMovementSpeed(Player player, uint entityId, double speed)
     {
-        // Cosmetics resolves this both inside WalkPetTo and every follow frame, under the pet lock.
-        // Only the pet executing our finite order gets a boost. Native follow/gate orders set Target.
         if (!Cfg.Enabled || !_lifetime.IsActive || !_states.TryGetValue(player, out var state)
             || !state.PetTasks.TryGetValue(entityId, out var task)) return speed;
         lock (player.Pets)
@@ -499,7 +502,6 @@ public sealed class PetAutoLootEngine : IDisposable
 
     internal static double LootSpeed(double speed, double multiplier, double elapsed)
     {
-        // Compress tier and thematic bonuses. Limit only the boost, never slow a fast owner.
         double factor = Math.Clamp(multiplier, 0.25, 15);
         double target = factor <= 1 ? speed * factor
             : Math.Min(speed * Math.Sqrt(factor), Math.Max(speed, 2.5 * 37));
@@ -525,9 +527,7 @@ public sealed class PetAutoLootEngine : IDisposable
         if (pet.Target is not null) return false;
         var here = pet.Walk.Position(now);
         double gap = Distance(here.X, here.Y, owner.X, owner.Y);
-        // Leave room for the owner to run during Core's 250 ms follow grace period.
         if (gap >= 72) return true;
-        // A cancelled loot walk still runs in Core. Redirect only if it carries the pet further away.
         var end = pet.Walk.Destination;
         return pet.Walk.ArrivesAt > now && Distance(end.X, end.Y, owner.X, owner.Y) > gap + 12;
     }
@@ -634,7 +634,7 @@ public sealed class PetAutoLootEngine : IDisposable
     static bool IsCategoryAllowed(string category, EffectivePetProfile profile)
     {
         if (profile.DisabledCategories.Contains(category)) return false;
-        var t = profile.TierConfig;
+        var t = profile.EffectiveProfile;
         return category switch
         {
             "gold" => t.Gold,
@@ -724,7 +724,7 @@ public sealed class PetAutoLootEngine : IDisposable
         try
         {
             var profile = GetProfile(player);
-            if (!profile.PlayerEnabled || !profile.TierConfig.AnyCategoryEnabled || !IsPlayerActive(player))
+            if (!profile.PlayerEnabled || !profile.EffectiveProfile.AnyCategoryEnabled || !IsPlayerActive(player))
             {
                 if (!state.PetTasks.IsEmpty) state.PetTasks.Clear();
                 state.ScannedProfile = null;
@@ -741,7 +741,6 @@ public sealed class PetAutoLootEngine : IDisposable
                 state.ScannedProfile = profile;
             }
 
-            // Drain the last scan at the original four-item-per-frame limit.
             if (profile.InstantPickup)
             {
                 if (!state.PetTasks.IsEmpty) state.PetTasks.Clear();
@@ -757,7 +756,6 @@ public sealed class PetAutoLootEngine : IDisposable
                 return;
             }
 
-            // Walk mode: dispatch up to 2 pets in parallel (or 1 if ParallelDualPets is off)
             var nearbyById = state.Nearby;
             if (nearbyById.Count == 0 && state.PetTasks.IsEmpty) return;
             var livePets = state.LivePets;
@@ -775,7 +773,6 @@ public sealed class PetAutoLootEngine : IDisposable
             var claimedItems = state.Claimed;
             claimedItems.Clear();
 
-            // Hold a valid order until arrival. A short path, gate or native follow invalidates it.
             var previous = state.Previous;
             previous.Clear();
             foreach (var id in livePets)
@@ -808,12 +805,10 @@ public sealed class PetAutoLootEngine : IDisposable
                 }
                 else
                 {
-                    // Avoid immediately reversing direction at the scan boundary or retrying a blocked path.
                     state.RetryAfter[task.ItemId] = state.Seconds + (drop is null ? 0.5 : 2);
                 }
             }
 
-            // 2. Assign idle pets to unclaimed nearby items
             foreach (uint petId in livePets)
             {
                 if (state.PetTasks.Count >= maxConcurrentPets) break;
@@ -864,8 +859,6 @@ public sealed class PetAutoLootEngine : IDisposable
                 }
             }
 
-            // Core resumes follow after ArrivesAt + 250 ms. For distant pickups, start one finite
-            // walk back before its 90-cell teleport fallback. Never recall a pet with a next target.
             foreach (var (id, task) in previous)
             {
                 if (state.PetTasks.ContainsKey(id)) continue;
@@ -901,7 +894,6 @@ public sealed class PetAutoLootEngine : IDisposable
         if (!Cfg.Enabled || !profile.PlayerEnabled || !IsCategoryAllowed(drop.Category, profile)
             || Distance(pos.X, pos.Y, drop.Item.GridX, drop.Item.GridY) > range) return false;
 
-        // 1. Gold or stackable items -> Gateway's built-in TakeGroundStack + SendPickup
         if (Game.IsGold(drop.Item) || drop.Type.MaxStack > 1)
         {
             var pickup = Game.TakeGroundStack(player, drop.Id, drop.Item);
@@ -912,7 +904,6 @@ public sealed class PetAutoLootEngine : IDisposable
             return true;
         }
 
-        // 2. Non-stackable items (Maps, Uniques, Rare Jewels) -> atomic InstanceGround.Take + PlayerInventories.Put + KeepOnGroundIfNotSaved
         var items = Game.ItemsOf(player);
         if (Game.ShapeOf(drop.Item.Item) is not { } shape) return false;
 
@@ -927,7 +918,7 @@ public sealed class PetAutoLootEngine : IDisposable
             cell = items.FreeCell(r, shape.Width, shape.Height, Game.ShapeOf);
             if (cell is not null) { targetRow = r; break; }
         }
-        if (cell is null) return false; // inventory full
+        if (cell is null) return false;
 
         var c = cell.Value;
         InventoryItem? placed;
@@ -943,7 +934,6 @@ public sealed class PetAutoLootEngine : IDisposable
         }
         if (placed is null) return false;
 
-        // Inventory is committed. A client notification failure cannot undo the pickup.
         try
         {
             var packet = InstanceItems.InventoryChange(PlayerInventories.InventoryId(targetRow), items.NextRevision(targetRow), [], [placed]);
@@ -977,32 +967,35 @@ public sealed class PetAutoLootEngine : IDisposable
     {
         var d = _state.Current.Cosmetics.Drops;
         var p = Cfg;
-        return $"[balance-studio] Cosmetics Drops: {(d.Enabled ? $"ON ({d.Mode}, FirstPetBoost={(d.FirstPetBoost.Enabled ? "ON" : "OFF")})" : "OFF")} | "
-             + $"Pet Auto-Loot: {(p.Enabled ? $"ON ({p.ProgressionMode}, {p.PickupMode}, 2-slots={(p.ParallelDualPets ? "parallel" : "single")}, thematic={(p.ThematicBonusEnabled ? $"+{p.ThematicRangeBonusPct}%R/+{p.ThematicSpeedBonusPct}%S" : "OFF")})" : "OFF")}";
+        string roll = d.TierSystem?.RollMode ?? "tiered";
+        return $"[balance-studio] Cosmetics Drops: {(d.Enabled ? $"ON ({d.Mode}/{roll}, boxes={(d.AllowMysteryBoxes ? "ON" : "OFF")}, FirstPetBoost={(d.FirstPetBoost.Enabled ? "ON" : "OFF")})" : "OFF")} | "
+             + $"Pet Auto-Loot: {(p.Enabled ? $"ON ({p.ProgressionMode}, {p.PickupMode}, 2-slots={(p.ParallelDualPets ? "parallel" : "single")}, collectionBonus={(p.CollectionBonusEnabled ? "ON" : "OFF")}, thematic={(p.ThematicBonusEnabled ? $"+{p.ThematicRangeBonusPct}%R/+{p.ThematicSpeedBonusPct}%S" : "OFF")})" : "OFF")}";
     }
 
-    public static string BuildPetUnlockChatSuffix(CosmeticEntry pet, PetAutoLootConfig petsCfg, int ownedPetsCount, string? sourceLabel)
+    public static string BuildPetUnlockChatSuffix(CosmeticEntry pet, int ownTier, PetAutoLootConfig petsCfg, int ownedPetsCount, string? sourceLabel)
     {
         bool ru = InGameText.IsRu;
-        int tier = ComputePetTierForValue(pet.Value, petsCfg);
-        string tierName = PetTierName(tier, russian: ru);
-        var tiers = petsCfg.Tiers is { Count: >= 5 } ? petsCfg.Tiers : PetAutoLootConfig.DefaultTiers();
-        bool isFree = string.Equals(petsCfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase);
-        var tierCfg = isFree ? petsCfg.FreeMode : tiers[Math.Clamp(tier, 1, 4)];
-        string cats = FormatTierCategories(tierCfg, russian: ru);
+        int clamped = Math.Clamp(ownTier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
+        string tierName = PetTierName(clamped, russian: ru);
+        var (_, profile, _, _) = ResolveEffectiveProfile(clamped, ownedPetsCount, petsCfg);
+        string cats = FormatTierCategories(profile, russian: ru);
         string srcPart = string.IsNullOrWhiteSpace(sourceLabel) ? "" : $" · {sourceLabel}";
         string nextMilestone = "";
-        if (!isFree)
+        if (!string.Equals(petsCfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase) && petsCfg.CollectionBonusEnabled)
         {
-            var nextTier = tiers.Skip(2).FirstOrDefault(t => t.MinOwnedPets > ownedPetsCount);
-            if (nextTier is not null)
+            var profiles = SafeProfiles(petsCfg);
+            var nextBetter = profiles
+                .Where(p => p.Tier is int pt && pt < clamped && p.MinOwnedPets > ownedPetsCount)
+                .OrderByDescending(p => p.Tier)
+                .FirstOrDefault();
+            if (nextBetter?.Tier is int nt)
                 nextMilestone = InGameText.L(ru,
-                    $" (до Тира {nextTier.Tier} по коллекции: {ownedPetsCount}/{nextTier.MinOwnedPets})",
-                    $" (to Tier {nextTier.Tier} by collection: {ownedPetsCount}/{nextTier.MinOwnedPets})");
+                    $" (до T{nt} по коллекции: {ownedPetsCount}/{nextBetter.MinOwnedPets})",
+                    $" (to T{nt} by collection: {ownedPetsCount}/{nextBetter.MinOwnedPets})");
         }
         return InGameText.L(ru,
-            $"[Тир {tier} · {tierName} · цена {pet.Value}{srcPart}] · Автосбор: {cats} · Петов: {ownedPetsCount}{nextMilestone}",
-            $"[Tier {tier} · {tierName} · price {pet.Value}{srcPart}] · Auto-loot: {cats} · Pets: {ownedPetsCount}{nextMilestone}");
+            $"[T{clamped} · {tierName} · цена {pet.Value}{srcPart}] · Автосбор: {cats} · Петов: {ownedPetsCount}{nextMilestone}",
+            $"[T{clamped} · {tierName} · price {pet.Value}{srcPart}] · Auto-loot: {cats} · Pets: {ownedPetsCount}{nextMilestone}");
     }
 
     public static string BuildPetStatusText(
@@ -1015,33 +1008,41 @@ public sealed class PetAutoLootEngine : IDisposable
             ? InGameText.L(ru, "нет (питомец не надет)", "none (no pet equipped)")
             : string.Join(", ", prof.WornPets.Select(p =>
                 InGameText.L(ru,
-                    $"[T{p.PersonalTier}] {p.Name} (цена {p.Value}{(p.SourceLabel is not null ? $", {p.SourceLabel}" : "")})",
-                    $"[T{p.PersonalTier}] {p.Name} (price {p.Value}{(p.SourceLabel is not null ? $", {p.SourceLabel}" : "")})")));
+                    $"[T{p.OwnTier}] {p.Name} (цена {p.Value}{(p.SourceLabel is not null ? $", {p.SourceLabel}" : "")})",
+                    $"[T{p.OwnTier}] {p.Name} (price {p.Value}{(p.SourceLabel is not null ? $", {p.SourceLabel}" : "")})")));
+
+        string ownTierLabel = prof.OwnTier is int ot
+            ? InGameText.L(ru, $"T{ot} ({PetTierName(ot, true)})", $"T{ot} ({PetTierName(ot, false)})")
+            : InGameText.L(ru, "Без питомца", "No pet");
+
+        string effTierLabel = prof.EffectiveTier is int et
+            ? InGameText.L(ru, $"T{et} ({PetTierName(et, true)})", $"T{et} ({PetTierName(et, false)})")
+            : InGameText.L(ru, "Без питомца", "No pet");
 
         string reasonStr = prof.TierReasonKind switch
         {
             "none" => InGameText.L(ru, "питомец не надет", "no pet equipped"),
             "free" => InGameText.L(ru, "свободный режим (любой надетый пет)", "free mode (any equipped pet)"),
-            "value" => InGameText.L(ru, $"по цене пета ({prof.MaxPetValue} ≥ {prof.TierMinPetValue})", $"by pet value ({prof.MaxPetValue} ≥ {prof.TierMinPetValue})"),
-            "owned" => InGameText.L(ru, $"по коллекции ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets} петов)", $"by collection ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets} pets)"),
-            "both" => InGameText.L(ru, $"по цене пета ({prof.MaxPetValue} ≥ {prof.TierMinPetValue}) и коллекции ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets})", $"by pet value ({prof.MaxPetValue} ≥ {prof.TierMinPetValue}) and collection ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets})"),
-            _ => InGameText.L(ru, "базовый тир за надетого пета", "base tier for equipped pet"),
+            "collection" => InGameText.L(ru, $"бонус коллекции ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets} петов, свой тир {ownTierLabel})", $"collection bonus ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets} pets, own tier {ownTierLabel})"),
+            "both" => InGameText.L(ru, $"собственный тир пета и коллекция ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets})", $"own pet tier and collection ({prof.OwnedPetsCount}/{prof.TierMinOwnedPets})"),
+            _ => InGameText.L(ru, "собственный тир надетого пета", "equipped pet own tier"),
         };
 
         string nextHint = "";
-        if (!string.Equals(cfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase) && prof.Tier is >= 1 and < 4)
+        if (!string.Equals(cfg.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase)
+            && cfg.CollectionBonusEnabled
+            && prof.EffectiveTier is int curEff and > CosmeticTierUtil.MinTier)
         {
-            var tiers = cfg.Tiers is { Count: >= 5 } ? cfg.Tiers : PetAutoLootConfig.DefaultTiers();
-            var next = tiers[prof.Tier + 1];
-            var reqs = new List<string>(2);
-            if (next.MinPetValue > 0) reqs.Add(InGameText.L(ru, $"пет ценой ≥ {next.MinPetValue}", $"pet value ≥ {next.MinPetValue}"));
-            if (next.MinOwnedPets > 0) reqs.Add(InGameText.L(ru, $"коллекция ≥ {next.MinOwnedPets} петов (сейчас {prof.OwnedPetsCount})", $"collection ≥ {next.MinOwnedPets} pets (now {prof.OwnedPetsCount})"));
-            if (reqs.Count > 0)
-                nextHint = InGameText.L(ru, $" | До Тира {next.Tier}: " + string.Join(" или ", reqs), $" | To Tier {next.Tier}: " + string.Join(" or ", reqs));
+            var profiles = SafeProfiles(cfg);
+            var next = profiles[curEff - 1];
+            if (next.MinOwnedPets > prof.OwnedPetsCount)
+                nextHint = InGameText.L(ru,
+                    $" | До T{curEff - 1} по коллекции: ≥ {next.MinOwnedPets} петов (сейчас {prof.OwnedPetsCount})",
+                    $" | To T{curEff - 1} by collection: ≥ {next.MinOwnedPets} pets (now {prof.OwnedPetsCount})");
         }
 
         var activeCats = new List<string>();
-        var t = prof.TierConfig;
+        var t = prof.EffectiveProfile;
         void CheckCat(string k, bool allowed)
         {
             if (!allowed) return;
@@ -1063,28 +1064,25 @@ public sealed class PetAutoLootEngine : IDisposable
             ? $"+{cfg.ThematicRangeBonusPct}% range / +{cfg.ThematicSpeedBonusPct}% speed ({string.Join(", ", prof.ThematicSources)})"
             : "none";
 
-        string tierTitle = prof.Tier == 0
-            ? InGameText.L(ru, "Тир 0 (Нет пета)", "Tier 0 (No pet)")
-            : InGameText.L(ru, $"Тир {prof.Tier} ({PetTierName(prof.Tier, true)})", $"Tier {prof.Tier} ({PetTierName(prof.Tier, false)})");
         var sb = new System.Text.StringBuilder();
         sb.AppendLine($"Pet Auto-Loot: server={(cfg.Enabled ? "ON" : "OFF")}, yours={(prof.PlayerEnabled ? "ON" : "PAUSED")}");
         sb.AppendLine(InGameText.L(ru, $"Надеты: {petsStr}", $"Equipped: {petsStr}"));
-        sb.AppendLine(InGameText.L(ru, $"Итог: {tierTitle} — {reasonStr}{nextHint}", $"Tier: {tierTitle} — {reasonStr}{nextHint}"));
+        sb.AppendLine(InGameText.L(ru, $"Свой тир пета: {ownTierLabel} | Автосбор: {effTierLabel} — {reasonStr}{nextHint}", $"Own pet tier: {ownTierLabel} | Auto-loot: {effTierLabel} — {reasonStr}{nextHint}"));
         sb.AppendLine($"Range: {prof.EffectiveRange} | Loot speed setting: x{prof.EffectiveSpeed:0.##} | Mode: {(prof.InstantPickup ? "instant" : "walk")} | Scrolls: {(prof.IgnoreScrolls ? "ignored" : "pickup")} | Thematic: {thematic}");
         sb.Append($"Categories: {(activeCats.Count == 0 ? "none" : string.Join(", ", activeCats))}");
 
         if (ownedPets is { Count: > 0 })
         {
             var top = ownedPets
-                .OrderByDescending(x => x.Tier)
+                .OrderBy(x => x.Tier)
                 .ThenByDescending(x => x.Value)
                 .ThenBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
                 .Take(5)
                 .Select(x => $"[T{x.Tier}] {x.Name} ({x.Value}{(x.Equipped ? InGameText.L(ru, ", надет", ", equipped") : "")})");
             sb.AppendLine();
             sb.Append(InGameText.L(ru,
-                $"Лучшие петы ({ownedPets.Count} шт., /pet list [1-4]): {string.Join(", ", top)}",
-                $"Top pets ({ownedPets.Count} total, /pet list [1-4]): {string.Join(", ", top)}"));
+                $"Лучшие петы ({ownedPets.Count} шт., /pet list [T0-T6]): {string.Join(", ", top)}",
+                $"Top pets ({ownedPets.Count} total, /pet list [T0-T6]): {string.Join(", ", top)}"));
         }
         return sb.ToString();
     }
@@ -1095,13 +1093,13 @@ public sealed class PetAutoLootEngine : IDisposable
         bool allUnlockedByDropsOff)
     {
         bool ru = InGameText.IsRu;
-        var counts = new int[5];
+        var counts = new int[CosmeticTierUtil.TierCount];
         foreach (var p in pets)
-            if (p.Tier is >= 1 and <= 4) counts[p.Tier]++;
+            if (p.Tier is >= CosmeticTierUtil.MinTier and <= CosmeticTierUtil.MaxTier) counts[p.Tier]++;
 
         var filtered = pets
             .Where(p => filterTier is null || p.Tier == filterTier.Value)
-            .OrderByDescending(p => p.Tier)
+            .OrderBy(p => p.Tier)
             .ThenByDescending(p => p.Value)
             .ThenBy(p => p.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -1109,13 +1107,12 @@ public sealed class PetAutoLootEngine : IDisposable
         string scope = allUnlockedByDropsOff
             ? InGameText.L(ru, "все доступны (дроп выкл.)", "all unlocked (drops off)")
             : InGameText.L(ru, $"открыто {pets.Count}", $"{pets.Count} unlocked");
-        string header = InGameText.L(ru,
-            $"Питомцы ({scope}): [T4]: {counts[4]} · [T3]: {counts[3]} · [T2]: {counts[2]} · [T1]: {counts[1]}",
-            $"Pets ({scope}): [T4]: {counts[4]} · [T3]: {counts[3]} · [T2]: {counts[2]} · [T1]: {counts[1]}");
+        string summaryCounts = string.Join(" · ", Enumerable.Range(0, CosmeticTierUtil.TierCount).Select(i => $"[T{i}]: {counts[i]}"));
+        string header = InGameText.L(ru, $"Питомцы ({scope}): {summaryCounts}", $"Pets ({scope}): {summaryCounts}");
         if (filtered.Count == 0)
             return header + "\n" + InGameText.L(ru,
-                "Нет питомцев" + (filterTier is int ft ? $" в Тире {ft}." : "."),
-                "No pets" + (filterTier is int ft2 ? $" in Tier {ft2}." : "."));
+                "Нет питомцев" + (filterTier is int ft ? $" в тире T{ft}." : "."),
+                "No pets" + (filterTier is int ft2 ? $" in tier T{ft2}." : "."));
 
         const int maxLines = 15;
         var lines = filtered.Take(maxLines).Select(p =>
@@ -1128,8 +1125,8 @@ public sealed class PetAutoLootEngine : IDisposable
         });
         string more = filtered.Count > maxLines
             ? InGameText.L(ru,
-                $"\n  ... (+{filtered.Count - maxLines} ещё; используйте /pet list <1-4>)",
-                $"\n  ... (+{filtered.Count - maxLines} more; use /pet list <1-4>)")
+                $"\n  ... (+{filtered.Count - maxLines} ещё; используйте /pet list <T0-T6>)",
+                $"\n  ... (+{filtered.Count - maxLines} more; use /pet list <T0-T6>)")
             : "";
         return header + "\n" + string.Join("\n", lines) + more;
     }

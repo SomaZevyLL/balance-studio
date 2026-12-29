@@ -75,6 +75,12 @@ public sealed class PresetManager
                 if (projectedV14 is not null) field.SetValue(result, projectedV14);
                 continue;
             }
+            if (field.Name == nameof(PresetPayload.Cosmetics))
+            {
+                if (Allows(scope, field.Name) && data.Cosmetics is not null)
+                    field.SetValue(result, BalanceStudioState.NormalizeCosmetics(data.Cosmetics));
+                continue;
+            }
             if (Allows(scope, field.Name)) field.SetValue(result, field.GetValue(data));
         }
         return result;

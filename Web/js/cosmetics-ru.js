@@ -57,10 +57,13 @@ const COSM_CATALOG_RU = {
   srcLabelMap: {
     'Always owned': 'Всегда открыто',
     'In-game discovery': 'Находка в игре',
-    'Random / Box': 'Случайный дроп / ларец'
+    'Random / Box': 'Случайный дроп / ларец',
+    'Mystery Box': 'Загадочная коробка',
+    'Shop Hideout': 'Покупное убежище'
   },
   itemKindMap: {
     'Hideout': 'Убежище',
+    'Mystery Box': 'Загадочная коробка',
     'Pet': 'Питомец',
     'Consumable': 'Расходник',
     'Weapon Added Effect': 'Доп. эффект оружия',

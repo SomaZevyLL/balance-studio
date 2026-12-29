@@ -4537,7 +4537,7 @@
 
     <!-- SUBTAB 1: COSMETIC DROPS -->
     <div id="cosmSubDrops" class="bs-page">
-      <!-- Card 1: Core Mode & General Switches -->
+      <!-- Card 1: Core Mode, Roll Mode & General Switches -->
       <div class="card" id="cDropsCard">
         <div class="cosm-card-head">
           <div>
@@ -4553,17 +4553,32 @@
         <div id="cDropsCardBody" class="cosm-ctrl-body">
           <div class="cosm-drops-main-grid">
             <div class="cosm-drops-fields">
-              <div class="field">
-                <label id="lblCDropMode" for="cDropMode"></label>
-                <select id="cDropMode">
-                  <option value="hybrid" id="optCDropHybrid"></option>
-                  <option value="target" id="optCDropTarget"></option>
-                  <option value="box" id="optCDropBox"></option>
-                </select>
-                <small id="hlpCDropMode"></small>
+              <div class="cosm-drops-num-pair">
+                <div class="field">
+                  <label id="lblCDropMode" for="cDropMode"></label>
+                  <select id="cDropMode">
+                    <option value="hybrid" id="optCDropHybrid"></option>
+                    <option value="target" id="optCDropTarget"></option>
+                    <option value="box" id="optCDropBox"></option>
+                  </select>
+                  <small id="hlpCDropMode"></small>
+                </div>
+                <div class="field">
+                  <label id="lblCRollMode" for="cRollMode"></label>
+                  <select id="cRollMode">
+                    <option value="tiered" id="optCRollTiered"></option>
+                    <option value="legacy" id="optCRollLegacy"></option>
+                  </select>
+                  <small id="hlpCRollMode"></small>
+                </div>
               </div>
               <div class="cosm-drops-num-pair">
-                <div class="field" id="cPriceStrengthField">
+                <div class="field" id="cIntraTierStrengthField">
+                  <label id="lblCIntraTierStrength" for="cIntraTierStrength"></label>
+                  <input type="number" min="0" max="3" step="0.01" id="cIntraTierStrength" value="0.25">
+                  <small id="hlpCIntraTierStrength"></small>
+                </div>
+                <div class="field hidden" id="cPriceStrengthField">
                   <label id="lblCPriceStrength" for="cPriceStrength"></label>
                   <input type="number" min="0" max="5" step="0.01" id="cPriceStrength" value="1">
                   <small id="hlpCPriceStrength"></small>
@@ -4577,7 +4592,8 @@
             </div>
             <div class="cosm-drops-toggles">
               <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cScaleIiq"><span id="lblCScaleIiq"></span></label>
-              <label class="cosm-toggle-tile" id="cPriceWeightsWrap"><input type="checkbox" class="bs-toggle" id="cPriceWeights"><span id="lblCPriceWeights"></span></label>
+              <label class="cosm-toggle-tile" id="cIntraTierPriceWrap"><input type="checkbox" class="bs-toggle" id="cIntraTierPrice"><span id="lblCIntraTierPrice"></span></label>
+              <label class="cosm-toggle-tile hidden" id="cPriceWeightsWrap"><input type="checkbox" class="bs-toggle" id="cPriceWeights"><span id="lblCPriceWeights"></span></label>
               <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cNoticeChat"><span id="lblCNoticeChat"></span></label>
               <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cNoticeInGame"><span id="lblCNoticeInGame"></span></label>
             </div>
@@ -4585,7 +4601,185 @@
         </div>
       </div>
 
-      <!-- Card 2: Drop Chances (1 in N + live %) -->
+      <!-- Paired Row: Unified Tier System T0..T6 + Priceless ShopTag Rules -->
+      <div class="cosm-tier-pair">
+        <div class="card cosm-ctrl-body" id="cTierSystemCard">
+          <div class="cosm-card-head cosm-card-head-tight">
+            <div>
+              <h3 id="lblCTierSysTitle" class="cosm-card-title"></h3>
+              <div id="hlpCTierSysDesc" class="cosm-card-desc"></div>
+            </div>
+          </div>
+          <div class="cosm-table-wrap">
+            <table class="cosm-tier-rules-table">
+              <thead>
+                <tr>
+                  <th id="thCTSysTier"></th>
+                  <th id="thCTSysMinVal"></th>
+                  <th id="thCTSysWeight"></th>
+                  <th id="thCTSysCount"></th>
+                  <th id="thCTSysChance"></th>
+                </tr>
+              </thead>
+              <tbody id="cTierRulesBody"></tbody>
+            </table>
+          </div>
+          <div class="cosm-tier-foot" id="cTierSysFoot" aria-live="polite"></div>
+        </div>
+
+        <div class="card cosm-ctrl-body" id="cPricelessCard">
+          <div class="cosm-card-head cosm-card-head-tight">
+            <div>
+              <h3 id="lblCPricelessTitle" class="cosm-card-title"></h3>
+              <div id="hlpCPricelessDesc" class="cosm-card-desc"></div>
+            </div>
+          </div>
+          <div id="cPricelessBody" class="cosm-priceless-list"></div>
+          <div id="hlpCPricelessNote" class="cosm-priceless-note"></div>
+        </div>
+      </div>
+
+      <!-- Card 3: Mystery Boxes (off by default, 98 real boxes from client.db) -->
+      <div class="card cosm-ctrl-body" id="cMysteryBoxCard">
+        <div class="cosm-card-head">
+          <div>
+            <h3 id="lblCMbTitle" class="cosm-card-title"></h3>
+            <div id="hlpCMbDesc" class="cosm-card-desc"></div>
+          </div>
+          <div class="cosm-acc-actions">
+            <span id="cMbCatalogBadge" class="badge"></span>
+            <label class="chk-label cosm-master-toggle">
+              <input type="checkbox" class="bs-toggle" id="cAllowBoxes">
+              <span id="lblCAllowBoxes"></span>
+            </label>
+          </div>
+        </div>
+        <div id="cMbCardBody" class="cosm-ctrl-body">
+          <div class="cosm-mb-grid">
+            <div class="field">
+              <label id="lblCMbDefaultTier" for="cMbDefaultTier"></label>
+              <select id="cMbDefaultTier"></select>
+            </div>
+            <div class="field">
+              <label id="lblCMbRewardMin" for="cMbRewardMinTier"></label>
+              <select id="cMbRewardMinTier"></select>
+            </div>
+            <div class="field">
+              <label id="lblCMbRewardMax" for="cMbRewardMaxTier"></label>
+              <select id="cMbRewardMaxTier"></select>
+            </div>
+          </div>
+          <div class="cosm-mb-toggles">
+            <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cMbPreventDupes"><span id="lblCMbPreventDupes"></span></label>
+            <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cMbAllowPets"><span id="lblCMbAllowPets"></span></label>
+            <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cMbAllowHideouts"><span id="lblCMbAllowHideouts"></span></label>
+            <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cMbUseCustomWeights"><span id="lblCMbUseCustomWeights"></span></label>
+          </div>
+          <div id="cMbCustomWeightsWrap" class="hidden cosm-mt-10">
+            <div id="lblCMbCustomWeightsTitle" class="cosm-sub-label"></div>
+            <div id="cMbCustomWeightsGrid" class="cosm-mb-weights-grid"></div>
+          </div>
+          <div class="cosm-sub-label" id="lblCMbChancesTitle"></div>
+          <div id="cMbChancesBody" class="cosm-mb-chances-grid"></div>
+          <div class="cosm-mt-12">
+            <div class="cosm-browser-bar">
+              <span id="lblCMbListTitle" class="cosm-sub-label"></span>
+              <input type="text" id="cMbListSearch" class="search-box" placeholder="">
+            </div>
+            <div class="cosm-mb-list-wrap">
+              <table class="cosm-mb-table">
+                <thead>
+                  <tr>
+                    <th id="thCMbName"></th>
+                    <th id="thCMbTier"></th>
+                    <th id="thCMbOverride"></th>
+                  </tr>
+                </thead>
+                <tbody id="cMbListBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 4: Catalog Tier Browser & Manual Override Editor (Hideouts / Priceless / Pets / Boxes) -->
+      <div class="card cosm-ctrl-body" id="cTierBrowserCard">
+        <div class="cosm-card-head cosm-card-head-tight">
+          <div>
+            <h3 id="lblCBrowserTitle" class="cosm-card-title"></h3>
+            <div id="hlpCBrowserDesc" class="cosm-card-desc"></div>
+          </div>
+          <button type="button" class="btn-sm danger" id="btnCCatResetOverrides"></button>
+        </div>
+
+        <div class="cosm-bulk-bar">
+          <div class="cosm-bulk-group">
+            <span id="lblCBulkKind" class="cosm-inline-lbl"></span>
+            <select id="cBulkKind"></select>
+            <select id="cBulkKindTier"></select>
+            <button type="button" class="btn-sm" id="btnCBulkKindApply"></button>
+          </div>
+          <div class="cosm-bulk-group">
+            <span id="lblCBulkTag" class="cosm-inline-lbl"></span>
+            <select id="cBulkTag"></select>
+            <select id="cBulkTagTier"></select>
+            <button type="button" class="btn-sm" id="btnCBulkTagApply"></button>
+          </div>
+        </div>
+        <div id="cBulkChips" class="cosm-bulk-chips"></div>
+
+        <div class="cosm-browser-bar">
+          <input type="text" id="cCatSearch" class="search-box" placeholder="">
+          <select id="cCatScope">
+            <option value="all" id="optCCatScopeAll"></option>
+            <option value="hideouts" id="optCCatScopeHo"></option>
+            <option value="pets" id="optCCatScopePets"></option>
+            <option value="priceless" id="optCCatScopePriceless"></option>
+            <option value="boxes" id="optCCatScopeBoxes"></option>
+            <option value="overridden" id="optCCatScopeOverridden"></option>
+          </select>
+          <select id="cCatTier">
+            <option value="all" id="optCCatTierAll"></option>
+            <option value="T0">T0</option>
+            <option value="T1">T1</option>
+            <option value="T2">T2</option>
+            <option value="T3">T3</option>
+            <option value="T4">T4</option>
+            <option value="T5">T5</option>
+            <option value="T6">T6</option>
+            <option value="exclude" id="optCCatTierExcl"></option>
+          </select>
+          <select id="cCatShopTag"></select>
+          <select id="cCatKind"></select>
+        </div>
+
+        <div id="cCatHoHint" class="cosm-ho600-banner hidden"></div>
+
+        <div class="cosm-table-wrap">
+          <table class="cosm-browser-table">
+            <thead>
+              <tr>
+                <th id="thCCatName"></th>
+                <th id="thCCatKind"></th>
+                <th id="thCCatVal"></th>
+                <th id="thCCatTier"></th>
+                <th id="thCCatOrigin"></th>
+                <th id="thCCatOverride"></th>
+              </tr>
+            </thead>
+            <tbody id="cCatBody"></tbody>
+          </table>
+        </div>
+        <div class="cosm-browser-pager">
+          <span id="cCatPageInfo" aria-live="polite"></span>
+          <div class="cosm-browser-pager-btns">
+            <button type="button" class="btn-sm" id="btnCCatPrev"></button>
+            <button type="button" class="btn-sm" id="btnCCatNext"></button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 5: Drop Chances (1 in N + live %) -->
       <div class="card cosm-ctrl-body" id="cChancesCard">
         <div class="cosm-chances-head">
           <div>
@@ -4597,7 +4791,7 @@
         <div id="cChancesBody" class="cosm-chances-grid"></div>
       </div>
 
-      <!-- Card 3: Hideouts & Ownership Rules -->
+      <!-- Card 6: Hideouts & Ownership Rules -->
       <div class="card cosm-ctrl-body" id="cHideoutsRulesCard">
         <div class="cosm-card-head cosm-card-head-tight">
           <div>
@@ -4611,7 +4805,6 @@
           <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cLockBoughtHo"><span id="lblCLockBoughtHo"></span></label>
           <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cLockDeco"><span id="lblCLockDeco"></span></label>
           <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cKeepShop"><span id="lblCKeepShop"></span></label>
-          <label class="cosm-toggle-tile"><input type="checkbox" class="bs-toggle" id="cAllowBoxes"><span id="lblCAllowBoxes"></span></label>
         </div>
         <div id="hlpCHoHelenaNote" class="cosm-ho-hint"></div>
         <div class="field cosm-mt-12">
@@ -4693,14 +4886,14 @@
         <div id="cPetsCardBody" class="cosm-ctrl-body">
           <div class="grid-3">
             <div class="field">
-              <label id="lblCProgMode"></label>
+              <label id="lblCProgMode" for="cProgMode"></label>
               <select id="cProgMode">
                 <option value="tiered" id="optCProgTiered"></option>
                 <option value="free" id="optCProgFree"></option>
               </select>
             </div>
             <div class="field">
-              <label id="lblCPickupMode"></label>
+              <label id="lblCPickupMode" for="cPickupMode"></label>
               <select id="cPickupMode">
                 <option value="walk" id="optCPickupWalk"></option>
                 <option value="instant" id="optCPickupInstant"></option>
@@ -4724,6 +4917,7 @@
 
           <div class="cosm-flag-row">
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cParallelDual"><span id="lblCParallelDual"></span></label>
+            <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cCollectionBonusOn"><span id="lblCCollectionBonusOn"></span></label>
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cThematicOn"><span id="lblCThematicOn"></span></label>
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cIgnoreScrolls"><span id="lblCIgnoreScrolls"></span></label>
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cAllowPlayerInstant"><span id="lblCAllowPlayerInstant"></span></label>
@@ -4731,10 +4925,31 @@
         </div>
       </div>
 
-      <!-- Tiered Table 0..4 -->
+      <!-- Explicit No-Pet Profile Card (strictly separate from T0) -->
+      <div class="card cosm-ctrl-body" id="cNoPetCard">
+        <div class="cosm-card-head cosm-card-head-tight">
+          <div>
+            <h3 id="lblCNoPetTitle" class="cosm-card-title"></h3>
+            <div id="hlpCNoPetDesc" class="cosm-card-desc"></div>
+          </div>
+          <span class="cosm-tier-badge is-nopet" id="badgeCNoPet"></span>
+        </div>
+        <div class="cosm-nopet-grid">
+          <div class="field"><label id="lblCNoPetRange" for="cNoPetRange"></label><input type="number" min="5" max="120" id="cNoPetRange" value="20"></div>
+          <div class="field"><label id="lblCNoPetSpeed" for="cNoPetSpeed"></label><input type="number" min="0.25" max="10" step="0.01" id="cNoPetSpeed" value="1"></div>
+          <div class="field cosm-center-field">
+            <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cNoPetInstant"><span id="lblCNoPetInstant"></span></label>
+          </div>
+        </div>
+        <div class="cosm-sub-label" id="lblCNoPetCats"></div>
+        <div id="cNoPetCatsGrid" class="cosm-free-cats"></div>
+      </div>
+
+      <!-- Tiered Profiles Table T0 (Mythic) -> T6 (Base) -->
       <div class="card cosm-ctrl-body" id="cTiersCard">
         <h3 id="lblCTiersTitle" class="cosm-card-title cosm-card-title-mb"></h3>
         <div id="hlpCTiers" class="cosm-card-desc cosm-card-desc-mb"></div>
+        <div id="hlpCOwnVsCollection" class="cosm-pet-note"></div>
         <div id="cPetTierDist" class="pet-tier-dist" aria-live="polite"></div>
         <div class="cosm-table-wrap">
           <table class="loot-table cosm-tiers-table">
@@ -4758,8 +4973,8 @@
       <div class="card cosm-ctrl-body hidden" id="cFreeModeCard">
         <h3 id="lblCFreeTitle" class="cosm-card-title cosm-card-title-mb-lg"></h3>
         <div class="grid-3">
-          <div class="field"><label id="lblCFreeRange"></label><input type="number" min="5" max="120" id="cFreeRange" value="60"></div>
-          <div class="field"><label id="lblCFreeSpeed"></label><input type="number" min="0.25" max="10" step="0.01" id="cFreeSpeed" value="2.5"></div>
+          <div class="field"><label id="lblCFreeRange" for="cFreeRange"></label><input type="number" min="5" max="120" id="cFreeRange" value="60"></div>
+          <div class="field"><label id="lblCFreeSpeed" for="cFreeSpeed"></label><input type="number" min="0.25" max="10" step="0.01" id="cFreeSpeed" value="2.5"></div>
           <div class="field cosm-center-field">
             <label class="chk-label"><input type="checkbox" class="bs-toggle" id="cFreeInstant"><span id="lblCFreeInstant"></span></label>
           </div>
@@ -4795,6 +5010,7 @@
             <option value="owned" id="optCFiltOwned"></option>
             <option value="missing" id="optCFiltMissing"></option>
             <option value="hideouts" id="optCFiltHideouts"></option>
+            <option value="boxes" id="optCFiltBoxes"></option>
           </select>
           <select id="cColSource">
             <option value="" id="optCSrcAll"></option>
@@ -4803,11 +5019,14 @@
             <option value="maps" id="optCSrcMaps"></option>
           </select>
           <select id="cColPetTier">
-            <option value="" id="optCPetTierAll"></option>
-            <option value="1" id="optCPetTier1"></option>
-            <option value="2" id="optCPetTier2"></option>
-            <option value="3" id="optCPetTier3"></option>
-            <option value="4" id="optCPetTier4"></option>
+            <option value="all" id="optCPetTierAll"></option>
+            <option value="T0" id="optCPetTier0"></option>
+            <option value="T1" id="optCPetTier1"></option>
+            <option value="T2" id="optCPetTier2"></option>
+            <option value="T3" id="optCPetTier3"></option>
+            <option value="T4" id="optCPetTier4"></option>
+            <option value="T5" id="optCPetTier5"></option>
+            <option value="T6" id="optCPetTier6"></option>
           </select>
           <span id="cColCountInfo" class="cosm-count-info"></span>
         </div>

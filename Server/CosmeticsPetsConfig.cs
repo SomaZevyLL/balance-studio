@@ -3,17 +3,226 @@ using System.Text.Json.Serialization;
 namespace BalanceStudio;
 
 /// <summary>
-/// Unified configuration for Tab 9: Cosmetics & Pets (Cosmetic Drops + Smart Pet Auto-Loot).
-/// Stored atomically in data/mods/balance-studio-cosmetics.json.
-/// Both modules are OFF by default (no-op until enabled by admin), with sensible defaults pre-populated.
+/// Unified cosmetic rarity scale across the entire catalog (cosmetics, pets, hideouts, mystery boxes).
+/// T0 is the rarest / top tier; T6 is the base / most common tier (matching unique item tiers).
+/// NEVER use 0 to represent "no pet" or "no filter" — use nullable CosmeticRarityTier? / int? (null = none).
 /// </summary>
-public sealed record CosmeticsPetsConfig
+public enum CosmeticRarityTier
 {
+    T0 = 0,
+    T1 = 1,
+    T2 = 2,
+    T3 = 3,
+    T4 = 4,
+    T5 = 5,
+    T6 = 6,
+}
+
+public static class CosmeticTierUtil
+{
+    public const int TierCount = 7;
+    public const int MinTier = 0;
+    public const int MaxTier = 6;
+    public const string ExcludeValue = "exclude";
+    public const string AutoValue = "auto";
+
+    public static readonly string[] PricelessGroupKeys =
+    [
+        "race",
+        "challenge",
+        "supporter_prestige",
+        "kirac_vault",
+        "core_supporter",
+        "seasonal_event",
+        "promo_misc",
+        "consumable",
+        "unknown",
+    ];
+
+    public static string Label(int tier) => $"T{Math.Clamp(tier, MinTier, MaxTier)}";
+
+    public static string LabelOrNone(int? tier, bool russian = false) => tier is int t and >= MinTier and <= MaxTier
+        ? $"T{t}"
+        : (russian ? "Без питомца" : "No pet");
+
+    public static string TierDisplayName(int? tier, bool russian = true) => (tier, russian) switch
+    {
+        (null, true) => "Без питомца",
+        (null, false) => "No pet",
+        (0, true) => "Мифический",
+        (1, true) => "Убер",
+        (2, true) => "Очень редкий",
+        (3, true) => "Редкий",
+        (4, true) => "Необычный",
+        (5, true) => "Обычный",
+        (6, true) => "Базовый",
+        (0, false) => "Mythic",
+        (1, false) => "Uber",
+        (2, false) => "Very Rare",
+        (3, false) => "Rare",
+        (4, false) => "Uncommon",
+        (5, false) => "Common",
+        (6, false) => "Base",
+        _ => russian ? "Базовый" : "Base",
+    };
+
+    public static bool TryParseTier(string? raw, out int tier)
+    {
+        tier = -1;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        string s = raw.Trim();
+        if (s.Length == 2 && (s[0] == 'T' || s[0] == 't') && s[1] is >= '0' and <= '6')
+        {
+            tier = s[1] - '0';
+            return true;
+        }
+        if (s.Length == 1 && s[0] is >= '0' and <= '6')
+        {
+            tier = s[0] - '0';
+            return true;
+        }
+        return false;
+    }
+
+    public static bool TryParseOverrideValue(string? raw, out string normalized)
+    {
+        normalized = "";
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        string s = raw.Trim();
+        if (string.Equals(s, ExcludeValue, StringComparison.OrdinalIgnoreCase))
+        {
+            normalized = ExcludeValue;
+            return true;
+        }
+        if (TryParseTier(s, out int t))
+        {
+            normalized = Label(t);
+            return true;
+        }
+        return false;
+    }
+}
+
+/// <summary>
+/// Unified configuration for Cosmetics & Pets (Cosmetic Drops, T0..T6 Tier System, Mystery Boxes, Smart Pet Auto-Loot).
+/// Stored atomically in data/mods/balance-studio-cosmetics.json.
+/// Both modules are OFF by default (no-op until enabled by admin), with sensible v2 defaults pre-populated.
+/// </summary>
+public sealed record CosmeticsPetsConfig : IJsonOnDeserializing
+{
+    public const int CurrentSchemaVersion = 2;
+
+    int _schemaVersion = CurrentSchemaVersion;
+
+    public int SchemaVersion
+    {
+        get => _schemaVersion;
+        init => _schemaVersion = value;
+    }
+
     public CosmeticDropsConfig Drops { get; init; } = new();
     public PetAutoLootConfig Pets { get; init; } = new();
 
+    void IJsonOnDeserializing.OnDeserializing()
+    {
+        // Legacy v1 JSON files omit "schemaVersion"; reset to 0 before property deserialization so
+        // NormalizeCosmetics can reliably distinguish legacy v1 payloads from fresh C# defaults.
+        _schemaVersion = 0;
+    }
+
     [JsonIgnore]
     public bool AnyActive => (Drops?.Enabled ?? false) || (Pets?.Enabled ?? false);
+}
+
+public sealed record CosmeticTierRule
+{
+    /// <summary>Tier index 0..6 (0 = T0 rarest/top, 6 = T6 base/common).</summary>
+    public int Tier { get; init; }
+    /// <summary>Minimum shop price (Value) for priced items to qualify for this tier.</summary>
+    public int MinValue { get; init; }
+    /// <summary>Relative stage-1 drop weight for this tier in RollMode = "tiered" (0 disables tier).</summary>
+    public double Weight { get; init; }
+}
+
+public sealed record CosmeticTierSystemConfig
+{
+    /// <summary>"tiered" (two-stage T0..T6 default for fresh v2) | "legacy" (price exponent formula preserved on v1 migration).</summary>
+    public string RollMode { get; init; } = "tiered";
+    /// <summary>Optional intra-tier price modifier when RollMode == "tiered".</summary>
+    public bool IntraTierPriceWeights { get; init; } = false;
+    public double IntraTierPriceStrength { get; init; } = 0.25;
+
+    /// <summary>7 configurable rarity tiers T0 (top) .. T6 (base).</summary>
+    public List<CosmeticTierRule> Tiers { get; init; } = DefaultTiers();
+
+    /// <summary>Fallback tier (0..6) for priceless (value==0) items with no recognized ShopTag.</summary>
+    public int PricelessFallbackTier { get; init; } = 4;
+
+    /// <summary>Configurable tier ("T0".."T6" or "exclude") per priceless ShopTag group.</summary>
+    public Dictionary<string, string> PricelessTagTiers { get; init; } = DefaultPricelessTagTiers();
+
+    /// <summary>Manual overrides per exact client.db ShopTag.Id ("T0".."T6" or "exclude").</summary>
+    public Dictionary<string, string> ShopTagOverrides { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Manual overrides per catalog Kind / category, e.g. "Hideout", "Pet", "Portal" ("T0".."T6" or "exclude").</summary>
+    public Dictionary<string, string> KindOverrides { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Manual overrides per catalog item ("c&lt;hash&gt;" or "h&lt;row&gt;" -> "T0".."T6" or "exclude").</summary>
+    public Dictionary<string, string> ItemOverrides { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public static List<CosmeticTierRule> DefaultTiers() =>
+    [
+        new CosmeticTierRule { Tier = 0, MinValue = 1000, Weight = 1 },
+        new CosmeticTierRule { Tier = 1, MinValue = 600,  Weight = 3 },
+        new CosmeticTierRule { Tier = 2, MinValue = 400,  Weight = 10 },
+        new CosmeticTierRule { Tier = 3, MinValue = 280,  Weight = 30 },
+        new CosmeticTierRule { Tier = 4, MinValue = 160,  Weight = 100 },
+        new CosmeticTierRule { Tier = 5, MinValue = 80,   Weight = 300 },
+        new CosmeticTierRule { Tier = 6, MinValue = 1,    Weight = 1000 },
+    ];
+
+    public static Dictionary<string, string> DefaultPricelessTagTiers() => new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["race"] = "T0",
+        ["challenge"] = "T1",
+        ["supporter_prestige"] = "T1",
+        ["kirac_vault"] = "T1",
+        ["core_supporter"] = "T2",
+        ["seasonal_event"] = "T3",
+        ["promo_misc"] = "T4",
+        ["consumable"] = "T5",
+        ["unknown"] = "T4",
+    };
+}
+
+public sealed record MysteryBoxConfig
+{
+    /// <summary>Default rarity tier (0..6) assigned to real Mystery Boxes (overridable per-box via ItemOverrides).</summary>
+    public int DefaultBoxTier { get; init; } = 2;
+
+    // Separate Mystery Box drop chances (1 in N, 0 = off; active only when CosmeticDropsConfig.Enabled && AllowMysteryBoxes)
+    public int UberBoss { get; init; } = 6;
+    public int Pinnacle { get; init; } = 12;
+    public int MapBoss { get; init; } = 40;
+    public int Unique { get; init; } = 150;
+    public int Rare { get; init; } = 1200;
+    public int Magic { get; init; } = 8000;
+    public int Normal { get; init; } = 30000;
+    public int Strongbox { get; init; } = 25;
+
+    // Reward pool when opening a Mystery Box
+    /// <summary>Highest (rarest) reward tier allowed from Mystery Boxes (0 = T0 .. 6 = T6).</summary>
+    public int RewardMinTier { get; init; } = 0;
+    /// <summary>Lowest (most common) reward tier allowed from Mystery Boxes (0 = T0 .. 6 = T6, >= RewardMinTier).</summary>
+    public int RewardMaxTier { get; init; } = 5;
+    /// <summary>If true, uses RewardTierWeights instead of global TierSystem.Tiers weights when rolling box contents.</summary>
+    public bool UseCustomTierWeights { get; init; } = false;
+    public double[] RewardTierWeights { get; init; } = DefaultRewardTierWeights();
+    public bool PreventDuplicates { get; init; } = true;
+    public bool AllowPets { get; init; } = true;
+    public bool AllowHideouts { get; init; } = true;
+
+    public static double[] DefaultRewardTierWeights() => [2, 6, 18, 45, 120, 260, 400];
 }
 
 public sealed record CosmeticDropsConfig
@@ -22,6 +231,12 @@ public sealed record CosmeticDropsConfig
     /// <summary>"hybrid" | "target" | "box"</summary>
     public string Mode { get; init; } = "hybrid";
     public bool ScaleWithIiq { get; init; } = true;
+
+    // Unified T0..T6 tier system, ShopTag classification, and manual overrides
+    public CosmeticTierSystemConfig TierSystem { get; init; } = new();
+
+    // Mystery Boxes (active only when Enabled && AllowMysteryBoxes == true)
+    public MysteryBoxConfig MysteryBoxes { get; init; } = new();
 
     // Target-farming chances (1 in N)
     public int TargetUberBoss { get; init; } = 2;
@@ -102,17 +317,39 @@ public sealed record PetAutoLootConfig
     public bool AllowPlayerInstantToggle { get; init; } = false;
     public bool ParallelDualPets { get; init; } = true;
     public bool IgnoreScrollsByDefault { get; init; } = true;
+    /// <summary>When enabled, total owned pets can upgrade the effective auto-loot profile above the equipped pet's own tier.</summary>
+    public bool CollectionBonusEnabled { get; init; } = true;
 
     // Thematic league bonus when equipped pet belongs to a league/boss source in cosmetics.json
     public bool ThematicBonusEnabled { get; init; } = true;
     public double ThematicRangeBonusPct { get; init; } = 25.0;
     public double ThematicSpeedBonusPct { get; init; } = 35.0;
 
-    // Free mode settings (used when ProgressionMode == "free" and at least 1 pet is equipped)
-    public PetTierConfig FreeMode { get; init; } = new()
+    /// <summary>Explicit profile used when NO pet is equipped (never encoded as tier 0!).</summary>
+    public PetLootProfile NoPet { get; init; } = DefaultNoPet();
+
+    /// <summary>Free mode settings (used when ProgressionMode == "free" and at least 1 pet is equipped).</summary>
+    public PetLootProfile FreeMode { get; init; } = DefaultFreeMode();
+
+    /// <summary>7 configurable pet auto-loot profiles indexed by CosmeticRarityTier T0 (index 0, best) .. T6 (index 6, base).</summary>
+    public List<PetLootProfile> Profiles { get; init; } = DefaultProfiles();
+
+    /// <summary>Legacy v1 Tiers (0..4) read-only slot for automatic v1 -> v2 migration. Always null in normalized v2 configs.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<PetTierConfig>? Tiers { get; init; }
+
+    public static PetLootProfile DefaultNoPet() => new()
     {
-        Tier = 1,
-        MinPetValue = 0,
+        Tier = null,
+        MinOwnedPets = 0,
+        Range = 20,
+        SpeedMultiplier = 1.0,
+        AllowInstant = false,
+    };
+
+    public static PetLootProfile DefaultFreeMode() => new()
+    {
+        Tier = null,
         MinOwnedPets = 0,
         Range = 60,
         SpeedMultiplier = 2.5,
@@ -130,120 +367,78 @@ public sealed record PetAutoLootConfig
         RareJewels = false,
     };
 
-    // Tiered progression (Tiers 0..4)
-    public List<PetTierConfig> Tiers { get; init; } = DefaultTiers();
-
-    public static List<PetTierConfig> DefaultTiers() =>
+    public static List<PetLootProfile> DefaultProfiles() =>
     [
-        new PetTierConfig
+        // T0 (Mythic / Top — maps from legacy T4 Uber)
+        new PetLootProfile
         {
-            Tier = 0,
-            MinPetValue = 0,
-            MinOwnedPets = 0,
-            Range = 20,
-            SpeedMultiplier = 1.0,
-            AllowInstant = false,
-            Gold = false,
-            BasicCurrency = false,
-            Splinters = false,
-            Essences = false,
-            DivinationCards = false,
-            Scarabs = false,
-            Fragments = false,
-            SpecialCurrency = false,
-            Maps = false,
-            Uniques = false,
-            RareJewels = false,
+            Tier = 0, MinOwnedPets = 35, Range = 90, SpeedMultiplier = 4.5, AllowInstant = true,
+            Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true,
+            Scarabs = true, Fragments = true, SpecialCurrency = true, Maps = true, Uniques = true, RareJewels = false,
         },
-        new PetTierConfig
+        // T1 (Uber — interpolated between T0 and T2)
+        new PetLootProfile
         {
-            Tier = 1,
-            MinPetValue = 0,
-            MinOwnedPets = 0,
-            Range = 35,
-            SpeedMultiplier = 1.5,
-            AllowInstant = false,
-            Gold = true,
-            BasicCurrency = true,
-            Splinters = false,
-            Essences = false,
-            DivinationCards = false,
-            Scarabs = false,
-            Fragments = false,
-            SpecialCurrency = false,
-            Maps = false,
-            Uniques = false,
-            RareJewels = false,
+            Tier = 1, MinOwnedPets = 24, Range = 78, SpeedMultiplier = 3.8, AllowInstant = false,
+            Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true,
+            Scarabs = true, Fragments = true, SpecialCurrency = true, Maps = true, Uniques = false, RareJewels = false,
         },
-        new PetTierConfig
+        // T2 (Very Rare — maps from legacy T3 Rare)
+        new PetLootProfile
         {
-            Tier = 2,
-            MinPetValue = 160,
-            MinOwnedPets = 3,
-            Range = 50,
-            SpeedMultiplier = 2.2,
-            AllowInstant = false,
-            Gold = true,
-            BasicCurrency = true,
-            Splinters = true,
-            Essences = true,
-            DivinationCards = true,
-            Scarabs = false,
-            Fragments = false,
-            SpecialCurrency = false,
-            Maps = false,
-            Uniques = false,
-            RareJewels = false,
+            Tier = 2, MinOwnedPets = 14, Range = 65, SpeedMultiplier = 3.0, AllowInstant = false,
+            Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true,
+            Scarabs = true, Fragments = true, SpecialCurrency = true, Maps = true, Uniques = false, RareJewels = false,
         },
-        new PetTierConfig
+        // T3 (Rare — interpolated between T2 and T4)
+        new PetLootProfile
         {
-            Tier = 3,
-            MinPetValue = 280,
-            MinOwnedPets = 8,
-            Range = 65,
-            SpeedMultiplier = 3.0,
-            AllowInstant = false,
-            Gold = true,
-            BasicCurrency = true,
-            Splinters = true,
-            Essences = true,
-            DivinationCards = true,
-            Scarabs = true,
-            Fragments = true,
-            SpecialCurrency = true,
-            Maps = true,
-            Uniques = false,
-            RareJewels = false,
+            Tier = 3, MinOwnedPets = 8, Range = 58, SpeedMultiplier = 2.6, AllowInstant = false,
+            Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true,
+            Scarabs = true, Fragments = true, SpecialCurrency = false, Maps = false, Uniques = false, RareJewels = false,
         },
-        new PetTierConfig
+        // T4 (Uncommon — maps from legacy T2 Medium)
+        new PetLootProfile
         {
-            Tier = 4,
-            MinPetValue = 450,
-            MinOwnedPets = 18,
-            Range = 85,
-            SpeedMultiplier = 4.5,
-            AllowInstant = true,
-            Gold = true,
-            BasicCurrency = true,
-            Splinters = true,
-            Essences = true,
-            DivinationCards = true,
-            Scarabs = true,
-            Fragments = true,
-            SpecialCurrency = true,
-            Maps = true,
-            Uniques = true,
-            RareJewels = false,
+            Tier = 4, MinOwnedPets = 4, Range = 50, SpeedMultiplier = 2.2, AllowInstant = false,
+            Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true,
+            Scarabs = false, Fragments = false, SpecialCurrency = false, Maps = false, Uniques = false, RareJewels = false,
         },
+        // T5 (Common — interpolated between T4 and T6)
+        new PetLootProfile
+        {
+            Tier = 5, MinOwnedPets = 2, Range = 42, SpeedMultiplier = 1.85, AllowInstant = false,
+            Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = false,
+            Scarabs = false, Fragments = false, SpecialCurrency = false, Maps = false, Uniques = false, RareJewels = false,
+        },
+        // T6 (Base — maps from legacy T1 Common)
+        new PetLootProfile
+        {
+            Tier = 6, MinOwnedPets = 0, Range = 35, SpeedMultiplier = 1.5, AllowInstant = false,
+            Gold = true, BasicCurrency = true, Splinters = false, Essences = false, DivinationCards = false,
+            Scarabs = false, Fragments = false, SpecialCurrency = false, Maps = false, Uniques = false, RareJewels = false,
+        },
+    ];
+
+    public static List<PetTierConfig> LegacyDefaultTiers() =>
+    [
+        new PetTierConfig { Tier = 0, MinPetValue = 0, MinOwnedPets = 0, Range = 20, SpeedMultiplier = 1.0 },
+        new PetTierConfig { Tier = 1, MinPetValue = 0, MinOwnedPets = 0, Range = 35, SpeedMultiplier = 1.5, Gold = true, BasicCurrency = true },
+        new PetTierConfig { Tier = 2, MinPetValue = 160, MinOwnedPets = 3, Range = 50, SpeedMultiplier = 2.2, Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true },
+        new PetTierConfig { Tier = 3, MinPetValue = 280, MinOwnedPets = 8, Range = 65, SpeedMultiplier = 3.0, Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true, Scarabs = true, Fragments = true, SpecialCurrency = true, Maps = true },
+        new PetTierConfig { Tier = 4, MinPetValue = 450, MinOwnedPets = 18, Range = 85, SpeedMultiplier = 4.5, AllowInstant = true, Gold = true, BasicCurrency = true, Splinters = true, Essences = true, DivinationCards = true, Scarabs = true, Fragments = true, SpecialCurrency = true, Maps = true, Uniques = true },
     ];
 }
 
-public sealed record PetTierConfig
+/// <summary>
+/// Auto-loot profile for a specific CosmeticRarityTier (T0..T6) or explicit NoPet / FreeMode (Tier == null).
+/// Structured cleanly so future P3.2 (pet auto-deposit) can extend this profile without breaking schema v2.
+/// </summary>
+public sealed record PetLootProfile
 {
-    public int Tier { get; init; }
-    /// <summary>Minimum shop price (Value) of the best equipped pet to qualify for this tier.</summary>
-    public int MinPetValue { get; init; }
-    /// <summary>Alternative threshold: minimum total owned pets on the account to qualify for this tier.</summary>
+    /// <summary>0..6 for T0..T6, or null for NoPet / FreeMode. Never uses 0 for NoPet.</summary>
+    public int? Tier { get; init; }
+    /// <summary>Optional collection milestone: minimum owned pets to unlock this profile via collection bonus (0 = disabled).</summary>
     public int MinOwnedPets { get; init; }
     public int Range { get; init; } = 35;
     public double SpeedMultiplier { get; init; } = 1.5;
@@ -269,10 +464,34 @@ public sealed record PetTierConfig
         || Scarabs || Fragments || SpecialCurrency || Maps || Uniques || RareJewels;
 }
 
+/// <summary>Legacy v1 pet tier record retained strictly for deserializing pre-v2 configs, presets, and revisions.</summary>
+public sealed record PetTierConfig
+{
+    public int Tier { get; init; }
+    public int MinPetValue { get; init; }
+    public int MinOwnedPets { get; init; }
+    public int Range { get; init; } = 35;
+    public double SpeedMultiplier { get; init; } = 1.5;
+    public bool AllowInstant { get; init; } = false;
+
+    public bool Gold { get; init; }
+    public bool BasicCurrency { get; init; }
+    public bool Splinters { get; init; }
+    public bool Essences { get; init; }
+    public bool DivinationCards { get; init; }
+    public bool Scarabs { get; init; }
+    public bool Fragments { get; init; }
+    public bool SpecialCurrency { get; init; }
+    public bool Maps { get; init; }
+    public bool Uniques { get; init; }
+    public bool RareJewels { get; init; }
+}
+
 /// <summary>Per-account unlocked cosmetics save (compatible with cosmeticdrops format).</summary>
 public sealed class AccountCosmeticSave
 {
     internal int? OwnedPetCount; // guarded by lock(save), never serialized
+    internal HashSet<uint>? ConsumedBoxRecordIds; // guarded by lock(save), never serialized
     public HashSet<uint> Cosmetics { get; set; } = [];
     public HashSet<int> Hideouts { get; set; } = [];
     public Dictionary<uint, int> Counts { get; set; } = [];

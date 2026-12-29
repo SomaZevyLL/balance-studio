@@ -4,36 +4,336 @@ namespace BalanceStudio;
 
 public sealed partial class WebEditorServer
 {
+    object BuildCosmeticsCatalogMeta(CosmeticsPetsConfig cfg)
+    {
+        var d = cfg.Drops ?? new CosmeticDropsConfig();
+        var summary = _cosmeticsDrops.ComputeCatalogTierSummary(d);
+        var sources = _cosmeticsDrops.Sources.Select(s => new
+        {
+            s.Id,
+            s.Label,
+            s.Kind,
+            s.Fallback,
+        }).ToList();
+
+        var kindList = _cosmeticsDrops.Cosmetics
+            .Where(c => !c.IsFakeMysteryBox)
+            .Select(c => c.Kind)
+            .Append("Hideout")
+            .Where(k => !string.IsNullOrWhiteSpace(k))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        var kindIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < kindList.Length; i++) kindIdx[kindList[i]] = i;
+
+        var tagList = _cosmeticsDrops.ShopTags;
+        var tagIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < tagList.Count; i++) tagIdx[tagList[i].Id] = i;
+
+        var grpIdx = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < CosmeticTierUtil.PricelessGroupKeys.Length; i++)
+            grpIdx[CosmeticTierUtil.PricelessGroupKeys[i]] = i;
+
+        // Compact grouped buckets for zero-latency live tier & % recalculation in the Admin UI.
+        // Flags bitmask: 1=isPet, 2=isHideout, 4=isBox, 8=isDroppableBase, 16=isServiceExcluded
+        var buckets = new Dictionary<(int Value, int Kind, int Tag, int Group, int Flags), int>();
+        var overriddenMeta = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+        var itemOverrides = d.TierSystem?.ItemOverrides;
+
+        foreach (var c in _cosmeticsDrops.Cosmetics)
+        {
+            if (c.IsFakeMysteryBox) continue;
+            bool isBox = _cosmeticsDrops.IsMysteryBox(c);
+            bool isPet = CosmeticsDropsEngine.IsPet(c) && (!CosmeticsDropsEngine.IsExpiredPet(c) || d.AllowExpiredPets);
+            bool isService = !isBox && _cosmeticsDrops.IsServiceExcluded(c, d, out _);
+            bool kindZeroWeight = (c.Kind == "Consumable" && d.ConsumableWeight <= 0)
+                || (c.Kind is "Social Frame" or "Portrait" && d.PortraitWeight <= 0);
+            bool dropBase = !isBox && !_cosmeticsDrops.Free(c, d) && !isService && !kindZeroWeight;
+            int flags = (isPet ? 1 : 0) | (isBox ? 4 : 0) | (dropBase ? 8 : 0) | (isService ? 16 : 0);
+            int kId = kindIdx.GetValueOrDefault(c.Kind, -1);
+            int tId = c.ShopTagId.Length > 0 ? tagIdx.GetValueOrDefault(c.ShopTagId, -1) : -1;
+            int gId = grpIdx.GetValueOrDefault(c.ShopTagGroup, grpIdx["unknown"]);
+
+            string key = "c" + c.Hash;
+            if (itemOverrides is not null && itemOverrides.ContainsKey(key))
+            {
+                overriddenMeta[key] = new { Value = c.Value, Kind = c.Kind, ShopTagId = c.ShopTagId, ShopTagGroup = c.ShopTagGroup, Flags = flags };
+            }
+            var bk = (c.Value, kId, tId, gId, flags);
+            buckets[bk] = buckets.GetValueOrDefault(bk) + 1;
+        }
+
+        int hoKindId = kindIdx.GetValueOrDefault("Hideout", -1);
+        int unkGrpId = grpIdx["unknown"];
+        foreach (var h in _cosmeticsDrops.Hideouts)
+        {
+            bool dropBase = h.Kind == "bought" ? d.LockBoughtHideouts : d.LockFoundHideouts;
+            int flags = 2 | (dropBase ? 8 : 0);
+            string key = "h" + h.Row;
+            if (itemOverrides is not null && itemOverrides.ContainsKey(key))
+            {
+                overriddenMeta[key] = new { Value = h.Value, Kind = "Hideout", ShopTagId = "", ShopTagGroup = "unknown", Flags = flags };
+            }
+            var bk = (h.Value, hoKindId, -1, unkGrpId, flags);
+            buckets[bk] = buckets.GetValueOrDefault(bk) + 1;
+        }
+
+        int[][] previewBuckets = [.. buckets.Select(kv => new[] { kv.Key.Value, kv.Key.Kind, kv.Key.Tag, kv.Key.Group, kv.Key.Flags, kv.Value })];
+
+        int[] petValues = [.. _cosmeticsDrops.Cosmetics
+            .Where(c => CosmeticsDropsEngine.IsPet(c) && !CosmeticsDropsEngine.IsExpiredPet(c))
+            .Select(c => c.Value)];
+
+        var boxesOut = _cosmeticsDrops.MysteryBoxes
+            .Select(mb =>
+            {
+                var entry = _cosmeticsDrops.ByHash.GetValueOrDefault(mb.Hash);
+                var res = entry is not null
+                    ? _cosmeticsDrops.ResolveCosmeticTier(entry, d)
+                    : new ResolvedCosmeticTier(d.MysteryBoxes?.DefaultBoxTier ?? 2, false, "box_default", "MysteryBoxes", false, false);
+                string key = "c" + mb.Hash;
+                string ov = d.TierSystem?.ItemOverrides?.GetValueOrDefault(key, "") ?? "";
+                return new
+                {
+                    Id = key,
+                    mb.Hash,
+                    mb.Name,
+                    mb.BoxId,
+                    Tier = res.Tier,
+                    TierLabel = res.TierLabel,
+                    Excluded = res.Excluded,
+                    Origin = res.Origin,
+                    ManualOverride = ov,
+                };
+            })
+            .OrderBy(b => b.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return new
+        {
+            summary.TotalCatalog,
+            summary.TotalCosmetics,
+            summary.TotalHideouts,
+            summary.TotalPets,
+            summary.TotalMysteryBoxes,
+            summary.TotalPriceless,
+            summary.BoughtUniformHideoutCount,
+            PetValues = petValues,
+            PetTierCounts = summary.PetTierCounts,
+            TierSummary = new
+            {
+                summary.AllTierCounts,
+                summary.ExcludedCount,
+                summary.DroppableTierCounts,
+                summary.PetTierCounts,
+                summary.HideoutTierCounts,
+                summary.BoxTierCounts,
+                summary.TierDropChancesPct,
+                summary.PricelessGroupCounts,
+            },
+            Kinds = kindList,
+            ShopTags = tagList.Select(st => new { st.Id, st.Name, st.Group, st.TotalCount, st.PricelessCount }).ToList(),
+            PricelessGroups = CosmeticTierUtil.PricelessGroupKeys,
+            PreviewBuckets = previewBuckets,
+            OverriddenMeta = overriddenMeta,
+            MysteryBoxes = boxesOut,
+            Sources = sources,
+        };
+    }
+
+    static bool TryParseTierFilter(string? raw, out int? tier, out bool onlyExcluded)
+    {
+        tier = null;
+        onlyExcluded = false;
+        if (string.IsNullOrWhiteSpace(raw)) return true;
+        string s = raw.Trim();
+        if (string.Equals(s, "all", StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.Equals(s, CosmeticTierUtil.ExcludeValue, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(s, "excluded", StringComparison.OrdinalIgnoreCase))
+        {
+            onlyExcluded = true;
+            return true;
+        }
+        if (CosmeticTierUtil.TryParseTier(s, out int t))
+        {
+            tier = t;
+            return true;
+        }
+        return false;
+    }
+
     async Task<bool> TryHandleCosmeticsApiAsync(StudioHttpContext ctx, string method, string path)
     {
         if (method == "GET" && path == "/api/cosmetics/config")
         {
             var snap = _state.Current;
-            var sources = _cosmeticsDrops.Sources.Select(s => new
-            {
-                s.Id,
-                s.Label,
-                s.Kind,
-                s.Fallback,
-            }).ToList();
-
-            int[] petValues = [.. _cosmeticsDrops.Cosmetics
-                .Where(c => CosmeticsDropsEngine.IsPet(c) && !c.Name.Contains("Expired", StringComparison.OrdinalIgnoreCase))
-                .Select(c => c.Value)];
             await WriteJsonAsync(ctx, 200, new
             {
+                Ok = true,
                 Version = _state.Version,
                 Config = snap.Cosmetics,
-                Catalog = new
-                {
-                    TotalCosmetics = _cosmeticsDrops.Cosmetics.Count,
-                    TotalHideouts = _cosmeticsDrops.Hideouts.Count,
-                    TotalPets = petValues.Length,
-                    PetValues = petValues,
-                    PetTierCounts = _petAutoLoot.ComputeCatalogPetTierCounts(snap.Cosmetics.Pets),
-                    Sources = sources,
-                },
+                Catalog = BuildCosmeticsCatalogMeta(snap.Cosmetics),
                 Accounts = GatherAllCosmeticAccounts(),
+            }).ConfigureAwait(false);
+            return true;
+        }
+
+        if (method == "GET" && path == "/api/cosmetics/catalog")
+        {
+            string scope = (ctx.Request.QueryString["scope"] ?? "all").Trim().ToLowerInvariant();
+            string tierRaw = (ctx.Request.QueryString["tier"] ?? "all").Trim();
+            string shopTag = (ctx.Request.QueryString["shopTag"] ?? "").Trim();
+            string kindFilter = (ctx.Request.QueryString["kind"] ?? "").Trim();
+            string q = (ctx.Request.QueryString["q"] ?? "").Trim();
+            int page = int.TryParse(ctx.Request.QueryString["page"], out int pg) ? Math.Max(1, pg) : 1;
+            int pageSize = int.TryParse(ctx.Request.QueryString["pageSize"], out int ps) ? Math.Clamp(ps, 10, 100) : 50;
+
+            TryParseTierFilter(tierRaw, out int? tierFilter, out bool onlyExcluded);
+
+            var d = _state.Current.Cosmetics.Drops;
+            var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
+            var matched = new List<object>();
+
+            bool MatchesTier(ResolvedCosmeticTier res)
+            {
+                if (onlyExcluded) return res.Excluded;
+                if (tierFilter is int want) return !res.Excluded && res.Tier == want;
+                return true;
+            }
+
+            bool MatchesShopTag(string tagId, string group)
+            {
+                if (string.IsNullOrEmpty(shopTag)) return true;
+                if (shopTag.StartsWith('@'))
+                    return string.Equals(group, shopTag[1..], StringComparison.OrdinalIgnoreCase);
+                return string.Equals(tagId, shopTag, StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (scope != "hideouts")
+            {
+                foreach (var c in _cosmeticsDrops.Cosmetics)
+                {
+                    if (c.IsFakeMysteryBox) continue;
+                    bool isBox = _cosmeticsDrops.IsMysteryBox(c);
+                    bool isPet = CosmeticsDropsEngine.IsPet(c);
+                    string key = "c" + c.Hash;
+                    string manualOv = ts.ItemOverrides?.GetValueOrDefault(key, "") ?? "";
+
+                    if (scope == "pets" && !isPet) continue;
+                    if (scope == "boxes" && !isBox) continue;
+                    if (scope == "priceless" && (c.Value > 0 || isBox)) continue;
+                    if (scope == "overridden" && manualOv.Length == 0) continue;
+
+                    if (!string.IsNullOrEmpty(kindFilter) && !c.Kind.Equals(kindFilter, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (!MatchesShopTag(c.ShopTagId, c.ShopTagGroup)) continue;
+
+                    var res = _cosmeticsDrops.ResolveCosmeticTier(c, d);
+                    if (!MatchesTier(res)) continue;
+
+                    string? srcId = _cosmeticsDrops.SourceOf(c, d);
+                    string srcLabel = _cosmeticsDrops.SourceById(srcId)?.Label ?? (srcId ?? "");
+                    if (!string.IsNullOrEmpty(q)
+                        && !c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        && !c.Kind.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        && !c.ShopTagId.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        && !c.ShopTagName.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        && !srcLabel.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    matched.Add(new
+                    {
+                        Id = key,
+                        Type = isBox ? "box" : "cosmetic",
+                        c.Hash,
+                        Row = 0,
+                        c.Name,
+                        c.Kind,
+                        c.Value,
+                        c.ShopTagId,
+                        c.ShopTagName,
+                        c.ShopTagGroup,
+                        Source = srcId ?? "",
+                        SourceLabel = isBox ? "Mystery Box" : (srcLabel.Length > 0 ? srcLabel : "Random / Box"),
+                        Tier = res.Tier,
+                        TierLabel = res.TierLabel,
+                        res.Excluded,
+                        res.Origin,
+                        res.OriginDetail,
+                        res.IsUncertain,
+                        res.SameBaseHint,
+                        ManualOverride = manualOv,
+                        IsMysteryBox = isBox,
+                        IsPet = isPet,
+                        Droppable = isBox ? !res.Excluded : _cosmeticsDrops.Droppable(c, d),
+                    });
+                }
+            }
+
+            if (scope is "all" or "hideouts" or "overridden"
+                && (string.IsNullOrEmpty(kindFilter) || kindFilter.Equals("Hideout", StringComparison.OrdinalIgnoreCase))
+                && string.IsNullOrEmpty(shopTag))
+            {
+                foreach (var h in _cosmeticsDrops.Hideouts)
+                {
+                    string key = "h" + h.Row;
+                    string manualOv = ts.ItemOverrides?.GetValueOrDefault(key, "") ?? "";
+                    if (scope == "overridden" && manualOv.Length == 0) continue;
+
+                    var res = _cosmeticsDrops.ResolveHideoutTier(h, d);
+                    if (!MatchesTier(res)) continue;
+
+                    string? srcId = _cosmeticsDrops.ResolveSource(h.Source, d);
+                    string srcLabel = _cosmeticsDrops.SourceById(srcId)?.Label ?? (srcId ?? "");
+                    if (!string.IsNullOrEmpty(q)
+                        && !h.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        && !"Hideout".Contains(q, StringComparison.OrdinalIgnoreCase)
+                        && !srcLabel.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    matched.Add(new
+                    {
+                        Id = key,
+                        Type = "hideout",
+                        Hash = 0u,
+                        h.Row,
+                        h.Name,
+                        Kind = "Hideout",
+                        h.Value,
+                        ShopTagId = "",
+                        ShopTagName = "",
+                        ShopTagGroup = "unknown",
+                        Source = srcId ?? "",
+                        SourceLabel = h.Kind == "bought" ? "Shop Hideout" : (srcLabel.Length > 0 ? srcLabel : "In-game discovery"),
+                        Tier = res.Tier,
+                        TierLabel = res.TierLabel,
+                        res.Excluded,
+                        res.Origin,
+                        res.OriginDetail,
+                        res.IsUncertain,
+                        res.SameBaseHint,
+                        ManualOverride = manualOv,
+                        IsMysteryBox = false,
+                        IsPet = false,
+                        Droppable = _cosmeticsDrops.Locked(h, d),
+                    });
+                }
+            }
+
+            int totalMatched = matched.Count;
+            int totalPages = Math.Max(1, (int)Math.Ceiling(totalMatched / (double)pageSize));
+            if (page > totalPages) page = totalPages;
+            var pageItems = matched.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+            await WriteJsonAsync(ctx, 200, new
+            {
+                Ok = true,
+                TotalMatched = totalMatched,
+                Page = page,
+                PageSize = pageSize,
+                TotalPages = totalPages,
+                Items = pageItems,
             }).ConfigureAwait(false);
             return true;
         }
@@ -43,15 +343,17 @@ public sealed partial class WebEditorServer
             var req = await ReadJsonAsync<CosmeticsPetsConfig>(ctx).ConfigureAwait(false);
             if (req is null)
             {
-                await WriteJsonAsync(ctx, 400, new { Error = "Invalid cosmetics config payload" }).ConfigureAwait(false);
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Error = "Invalid cosmetics config payload" }).ConfigureAwait(false);
                 return true;
             }
             _state.SetCosmeticsConfig(req);
+            var saved = _state.Current.Cosmetics;
             await WriteJsonAsync(ctx, 200, new
             {
                 Ok = true,
                 Version = _state.Version,
-                Config = _state.Current.Cosmetics,
+                Config = saved,
+                Catalog = BuildCosmeticsCatalogMeta(saved),
             }).ConfigureAwait(false);
             return true;
         }
@@ -59,18 +361,20 @@ public sealed partial class WebEditorServer
         if (method == "POST" && path == "/api/cosmetics/reset")
         {
             _state.ResetAllCosmetics();
+            var fresh = _state.Current.Cosmetics;
             await WriteJsonAsync(ctx, 200, new
             {
                 Ok = true,
                 Version = _state.Version,
-                Config = _state.Current.Cosmetics,
+                Config = fresh,
+                Catalog = BuildCosmeticsCatalogMeta(fresh),
             }).ConfigureAwait(false);
             return true;
         }
 
         if (method == "GET" && path == "/api/cosmetics/accounts")
         {
-            await WriteJsonAsync(ctx, 200, new { Accounts = GatherAllCosmeticAccounts() }).ConfigureAwait(false);
+            await WriteJsonAsync(ctx, 200, new { Ok = true, Accounts = GatherAllCosmeticAccounts() }).ConfigureAwait(false);
             return true;
         }
 
@@ -79,21 +383,23 @@ public sealed partial class WebEditorServer
             string account = (ctx.Request.QueryString["name"] ?? "").Trim();
             if (string.IsNullOrWhiteSpace(account))
             {
-                await WriteJsonAsync(ctx, 400, new { Error = "Account name is required" }).ConfigureAwait(false);
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Error = "Account name is required" }).ConfigureAwait(false);
                 return true;
             }
 
             string filter = (ctx.Request.QueryString["filter"] ?? "all").Trim().ToLowerInvariant();
             string sourceFilter = (ctx.Request.QueryString["source"] ?? "").Trim().ToLowerInvariant();
             string q = (ctx.Request.QueryString["q"] ?? "").Trim();
-            int? petTierFilter = int.TryParse(ctx.Request.QueryString["petTier"], out int ptf) && ptf is >= 1 and <= 4 ? ptf : null;
+            string tierQuery = (ctx.Request.QueryString["tier"] ?? ctx.Request.QueryString["petTier"] ?? "").Trim();
+            TryParseTierFilter(tierQuery, out int? tierFilter, out bool onlyExcluded);
             int limit = int.TryParse(ctx.Request.QueryString["limit"], out int lim) ? Math.Clamp(lim, 20, 300) : 120;
 
             var d = _state.Current.Cosmetics.Drops;
             var p = _state.Current.Cosmetics.Pets;
             var save = _cosmeticsDrops.SaveOfAccount(account);
             var stats = _cosmeticsDrops.GetAccountStats(account);
-            var tier = _petAutoLoot.GetAccountTierSummary(account);
+            var tierSummary = _petAutoLoot.GetAccountTierSummary(account);
+            int ownedBoxes = _cosmeticsDrops.CountOwnedBoxes(account);
 
             bool MatchesSource(string? id) => sourceFilter switch
             {
@@ -114,24 +420,32 @@ public sealed partial class WebEditorServer
                 {
                     foreach (var c in _cosmeticsDrops.Cosmetics)
                     {
+                        if (c.IsFakeMysteryBox) continue;
+                        bool isBox = _cosmeticsDrops.IsMysteryBox(c);
                         bool isPet = CosmeticsDropsEngine.IsPet(c);
                         if (filter == "pets" && !isPet) continue;
-                        int petTier = isPet ? PetAutoLootEngine.ComputePetTierForValue(c.Value, p) : 0;
-                        if (petTierFilter is int wantTier && (!isPet || petTier != wantTier)) continue;
+                        if (filter == "boxes" && !isBox) continue;
+
+                        var resTier = _cosmeticsDrops.ResolveCosmeticTier(c, d);
+                        if (onlyExcluded && !resTier.Excluded) continue;
+                        if (tierFilter is int wantTier && (resTier.Excluded || resTier.Tier != wantTier)) continue;
 
                         bool free = _cosmeticsDrops.Free(c, d);
-                        bool owned = free || save.Cosmetics.Contains(c.Hash);
+                        int boxCount = isBox && save.Cosmetics.Contains(c.Hash) ? Math.Max(1, save.Counts.GetValueOrDefault(c.Hash, 1)) : 0;
+                        bool owned = isBox ? boxCount > 0 : (free || save.Cosmetics.Contains(c.Hash));
                         if (filter == "owned" && !owned) continue;
                         if (filter == "missing" && owned) continue;
 
                         string? srcId = _cosmeticsDrops.SourceOf(c, d);
-                        if (!MatchesSource(srcId)) continue;
+                        if (!isBox && !MatchesSource(srcId)) continue;
+                        if (isBox && !string.IsNullOrEmpty(sourceFilter)) continue;
 
                         var srcObj = _cosmeticsDrops.SourceById(srcId);
-                        string srcLabel = srcObj?.Label ?? (srcId ?? "");
+                        string srcLabel = isBox ? "Mystery Box" : (srcObj?.Label ?? (srcId ?? ""));
                         if (!string.IsNullOrEmpty(q)
                             && !c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                             && !c.Kind.Contains(q, StringComparison.OrdinalIgnoreCase)
+                            && !c.ShopTagId.Contains(q, StringComparison.OrdinalIgnoreCase)
                             && !srcLabel.Contains(q, StringComparison.OrdinalIgnoreCase))
                             continue;
 
@@ -143,23 +457,32 @@ public sealed partial class WebEditorServer
                         bool isUtility = CosmeticsDropsEngine.IsUtilityCatalogEntry(c);
                         if (!isUtility ? items.Count < limit : (items.Count + utilityItems.Count) < limit)
                         {
+                            int? petTier = isPet ? resTier.Tier : null;
                             var dto = new
                             {
-                                Type = "cosmetic",
+                                Type = isBox ? "box" : "cosmetic",
                                 c.Hash,
                                 Row = 0,
                                 c.Name,
                                 c.Kind,
                                 c.Value,
+                                c.ShopTagId,
+                                c.ShopTagGroup,
                                 Source = srcId ?? "",
                                 SourceLabel = free ? "Always owned" : (srcLabel.Length > 0 ? srcLabel : "Random / Box"),
-                                // Admin actions and filters use saved progress even when MTX is open to everyone.
                                 Owned = owned,
                                 Available = !d.Enabled || owned,
                                 Free = free,
                                 IsPet = isPet,
+                                IsMysteryBox = isBox,
+                                BoxCount = boxCount,
+                                Tier = resTier.Tier,
+                                TierLabel = resTier.TierLabel,
+                                TierOrigin = resTier.Origin,
+                                TierOriginDetail = resTier.OriginDetail,
+                                IsUncertain = resTier.IsUncertain,
                                 PetTier = petTier,
-                                PetTierName = petTier > 0 ? PetAutoLootEngine.PetTierName(petTier, false) : "",
+                                PetTierName = petTier is int pt ? PetAutoLootEngine.PetTierName(pt, false) : "",
                                 ThematicLeague = thematicBonus,
                             };
                             if (isUtility) utilityItems.Add(dto);
@@ -168,11 +491,15 @@ public sealed partial class WebEditorServer
                     }
                 }
 
-                if (petTierFilter is null && filter is "all" or "owned" or "missing" or "hideouts")
+                if (filter is "all" or "owned" or "missing" or "hideouts")
                 {
                     var coreRows = _cosmeticsDrops.ReadCoreUnlockedHideoutRows(account);
                     foreach (var h in _cosmeticsDrops.Hideouts)
                     {
+                        var resTier = _cosmeticsDrops.ResolveHideoutTier(h, d);
+                        if (onlyExcluded && !resTier.Excluded) continue;
+                        if (tierFilter is int wantTier && (resTier.Excluded || resTier.Tier != wantTier)) continue;
+
                         bool free = _cosmeticsDrops.IsHideoutFree(h, d);
                         bool owned = _cosmeticsDrops.IsHideoutOwnedLocked(account, h, save, d, coreRows);
                         if (filter == "owned" && !owned) continue;
@@ -205,14 +532,22 @@ public sealed partial class WebEditorServer
                                 h.Name,
                                 Kind = "Hideout",
                                 h.Value,
+                                ShopTagId = "",
+                                ShopTagGroup = "unknown",
                                 Source = srcId ?? "",
                                 SourceLabel = effectiveSourceLabel,
-                                // Admin actions and filters use saved + core hideout progress.
                                 Owned = owned,
                                 Available = (!d.Enabled && _cosmeticsDrops.IsMtxHideoutRow(h.Row)) || owned,
                                 Free = free,
                                 IsPet = false,
-                                PetTier = 0,
+                                IsMysteryBox = false,
+                                BoxCount = 0,
+                                Tier = resTier.Tier,
+                                TierLabel = resTier.TierLabel,
+                                TierOrigin = resTier.Origin,
+                                TierOriginDetail = resTier.OriginDetail,
+                                IsUncertain = resTier.IsUncertain,
+                                PetTier = (int?)null,
                                 PetTierName = "",
                                 ThematicLeague = (string?)null,
                             });
@@ -229,6 +564,7 @@ public sealed partial class WebEditorServer
 
             await WriteJsonAsync(ctx, 200, new
             {
+                Ok = true,
                 Account = account,
                 DropsEnabled = d.Enabled,
                 Stats = new
@@ -239,8 +575,11 @@ public sealed partial class WebEditorServer
                     stats.TotalHideouts,
                     stats.OwnedPets,
                     stats.TotalPets,
-                    EstimatedTier = tier.Tier,
-                    tier.IsOnline,
+                    OwnedBoxes = ownedBoxes,
+                    OwnTier = tierSummary.OwnTier,
+                    EffectiveTier = tierSummary.EffectiveTier,
+                    EstimatedTier = tierSummary.EffectiveTier,
+                    tierSummary.IsOnline,
                     AutoLootEnabled = _petAutoLoot.Cfg.Enabled,
                 },
                 TotalMatched = totalMatched,
@@ -254,7 +593,7 @@ public sealed partial class WebEditorServer
             var req = await ReadJsonAsync<CosmeticAccountActionRequest>(ctx).ConfigureAwait(false);
             if (req is null || string.IsNullOrWhiteSpace(req.Account) || string.IsNullOrWhiteSpace(req.Action))
             {
-                await WriteJsonAsync(ctx, 400, new { Error = "Account and Action are required" }).ConfigureAwait(false);
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Error = "Account and Action are required" }).ConfigureAwait(false);
                 return true;
             }
 
@@ -280,11 +619,12 @@ public sealed partial class WebEditorServer
                     _cosmeticsDrops.AdminResetAccount(acc);
                     break;
                 default:
-                    await WriteJsonAsync(ctx, 400, new { Error = $"Unknown action '{req.Action}'" }).ConfigureAwait(false);
+                    await WriteJsonAsync(ctx, 400, new { Ok = false, Error = $"Unknown action '{req.Action}'" }).ConfigureAwait(false);
                     return true;
             }
 
             var stats = _cosmeticsDrops.GetAccountStats(acc);
+            var (ownTier, effTier, _) = _petAutoLoot.EstimateTiersForAccount(acc);
             await WriteJsonAsync(ctx, 200, new
             {
                 Ok = ok,
@@ -297,7 +637,10 @@ public sealed partial class WebEditorServer
                     stats.TotalHideouts,
                     stats.OwnedPets,
                     stats.TotalPets,
-                    EstimatedTier = _petAutoLoot.EstimateTierForAccount(acc),
+                    OwnedBoxes = _cosmeticsDrops.CountOwnedBoxes(acc),
+                    OwnTier = ownTier,
+                    EffectiveTier = effTier,
+                    EstimatedTier = effTier,
                 },
             }).ConfigureAwait(false);
             return true;
@@ -320,35 +663,59 @@ public sealed partial class WebEditorServer
 
     // ---- Public Read-Only Portal Cosmetics APIs (GET only, safe for isolated port 7076) -------
 
+    static object ProjectPetProfilePublic(PetLootProfile t) => new
+    {
+        t.Tier,
+        TierLabel = t.Tier is int ti ? CosmeticTierUtil.Label(ti) : "none",
+        t.MinOwnedPets,
+        t.Range,
+        t.SpeedMultiplier,
+        t.AllowInstant,
+        Categories = PetAutoLootEngine.ListEnabledCategories(t),
+    };
+
     object BuildPortalCosmeticsAccountsPayload()
     {
         var snap = _state.Current.Cosmetics;
         var d = snap.Drops;
         var p = snap.Pets;
-        var tiers = (p.Tiers is { Count: >= 5 } ? p.Tiers : PetAutoLootConfig.DefaultTiers()).Select(t => new
-        {
-            t.Tier,
-            t.MinPetValue,
-            t.MinOwnedPets,
-            t.Range,
-            t.SpeedMultiplier,
-            t.AllowInstant,
-            Categories = PetAutoLootEngine.ListEnabledCategories(t),
-        }).ToList();
+        var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
+        var mb = d.MysteryBoxes ?? new MysteryBoxConfig();
+        var tierRules = (ts.Tiers is { Count: CosmeticTierUtil.TierCount } ? ts.Tiers : CosmeticTierSystemConfig.DefaultTiers())
+            .Select(r => new { r.Tier, TierLabel = CosmeticTierUtil.Label(r.Tier), r.MinValue, r.Weight })
+            .ToList();
+        var profiles = (p.Profiles is { Count: CosmeticTierUtil.TierCount } ? p.Profiles : PetAutoLootConfig.DefaultProfiles())
+            .Select(ProjectPetProfilePublic)
+            .ToList();
 
         return new
         {
+            Ok = true,
             Accounts = GatherPortalCosmeticAccounts(),
             Rules = new
             {
+                SchemaVersion = snap.SchemaVersion,
                 DropsEnabled = d.Enabled,
                 DropMode = d.Mode,
+                RollMode = ts.RollMode,
+                AllowMysteryBoxes = d.AllowMysteryBoxes,
                 ScaleWithIiq = d.ScaleWithIiq,
                 TargetUberBoss = d.TargetUberBoss,
                 TargetPinnacle = d.TargetPinnacle,
                 TargetMapBoss = d.TargetMapBoss,
                 TargetRare = d.TargetRare,
                 TargetStrongbox = d.TargetStrongbox,
+                TierRules = tierRules,
+                MysteryBoxes = new
+                {
+                    Enabled = d.Enabled && d.AllowMysteryBoxes,
+                    mb.DefaultBoxTier,
+                    mb.RewardMinTier,
+                    mb.RewardMaxTier,
+                    mb.PreventDuplicates,
+                    mb.AllowPets,
+                    mb.AllowHideouts,
+                },
                 FirstPetBoost = new
                 {
                     d.FirstPetBoost.Enabled,
@@ -360,19 +727,15 @@ public sealed partial class WebEditorServer
                 PetsEnabled = p.Enabled,
                 ProgressionMode = p.ProgressionMode,
                 PickupMode = p.PickupMode,
+                CollectionBonusEnabled = p.CollectionBonusEnabled,
                 ParallelDualPets = p.ParallelDualPets,
                 IgnoreScrollsByDefault = p.IgnoreScrollsByDefault,
                 ThematicBonusEnabled = p.ThematicBonusEnabled,
                 ThematicRangeBonusPct = p.ThematicRangeBonusPct,
                 ThematicSpeedBonusPct = p.ThematicSpeedBonusPct,
-                FreeMode = new
-                {
-                    p.FreeMode.Range,
-                    p.FreeMode.SpeedMultiplier,
-                    p.FreeMode.AllowInstant,
-                    Categories = PetAutoLootEngine.ListEnabledCategories(p.FreeMode),
-                },
-                Tiers = tiers,
+                NoPet = ProjectPetProfilePublic(p.NoPet ?? PetAutoLootConfig.DefaultNoPet()),
+                FreeMode = ProjectPetProfilePublic(p.FreeMode ?? PetAutoLootConfig.DefaultFreeMode()),
+                Profiles = profiles,
             },
         };
     }
@@ -388,44 +751,51 @@ public sealed partial class WebEditorServer
         {
             var state = _state.Current;
             var config = state.Cosmetics;
+            var dCfg = config.Drops;
             var pCfg = config.Pets;
+            var ts = dCfg.TierSystem ?? new CosmeticTierSystemConfig();
             string selected = GatherPortalCosmeticAccounts().FirstOrDefault(a =>
                 string.Equals(a, ctx.Request.QueryString["account"], StringComparison.OrdinalIgnoreCase)) ?? "";
             var collection = _cosmeticsDrops.ReadPortalCollection(selected);
-            var petTiers = (pCfg.Tiers is { Count: >= 5 } ? pCfg.Tiers : PetAutoLootConfig.DefaultTiers())
-                .Where(t => t.Tier >= 1)
-                .Select(t => new
-                {
-                    t.Tier,
-                    t.MinPetValue,
-                    t.MinOwnedPets,
-                    t.Range,
-                    t.SpeedMultiplier,
-                    t.AllowInstant,
-                    Categories = PetAutoLootEngine.ListEnabledCategories(t),
-                }).ToList();
+
+            var petProfiles = (pCfg.Profiles is { Count: CosmeticTierUtil.TierCount } ? pCfg.Profiles : PetAutoLootConfig.DefaultProfiles())
+                .Select(ProjectPetProfilePublic)
+                .ToList();
+            var tierRules = (ts.Tiers is { Count: CosmeticTierUtil.TierCount } ? ts.Tiers : CosmeticTierSystemConfig.DefaultTiers())
+                .Select(r => new { r.Tier, TierLabel = CosmeticTierUtil.Label(r.Tier), r.MinValue, r.Weight })
+                .ToList();
 
             object MakeCosmeticDto(CosmeticEntry c)
             {
+                bool isBox = _cosmeticsDrops.IsMysteryBox(c);
                 bool isPet = CosmeticsDropsEngine.IsPet(c);
-                int petTier = isPet ? PetAutoLootEngine.ComputePetTierForValue(c.Value, pCfg) : 0;
-                string? srcId = _cosmeticsDrops.SourceOf(c, config.Drops);
+                var resTier = _cosmeticsDrops.ResolveCosmeticTier(c, dCfg);
+                string? srcId = _cosmeticsDrops.SourceOf(c, dCfg);
                 var srcObj = _cosmeticsDrops.SourceById(srcId);
-                string srcLabel = srcObj?.Label ?? (srcId ?? "");
-                bool free = _cosmeticsDrops.Free(c, config.Drops);
+                string srcLabel = isBox ? "Mystery Box" : (srcObj?.Label ?? (srcId ?? ""));
+                bool free = _cosmeticsDrops.Free(c, dCfg);
                 string? thematic = isPet && pCfg.ThematicBonusEnabled && srcObj is not null && srcObj.Kind is "monster" or "boss" or "area"
                     ? srcObj.Label
                     : null;
+                int? petTier = isPet ? resTier.Tier : null;
                 return new
                 {
                     c.Name,
-                    c.Kind,
+                    Kind = isBox ? "Mystery Box" : c.Kind,
                     c.Value,
                     Free = free,
                     Id = "c" + c.Hash,
                     IsPet = isPet,
+                    IsMysteryBox = isBox,
+                    Tier = resTier.Tier,
+                    TierLabel = resTier.TierLabel,
+                    TierOrigin = resTier.Origin,
+                    TierOriginDetail = resTier.OriginDetail,
+                    IsUncertain = resTier.IsUncertain,
+                    c.ShopTagId,
+                    c.ShopTagGroup,
                     PetTier = petTier,
-                    PetTierName = petTier > 0 ? PetAutoLootEngine.PetTierName(petTier, false) : "",
+                    PetTierName = petTier is int pt ? PetAutoLootEngine.PetTierName(pt, false) : "",
                     Source = srcId ?? "",
                     SourceLabel = free ? "Always owned" : (srcLabel.Length > 0 ? srcLabel : "Random / Box"),
                     ThematicLeague = thematic,
@@ -434,10 +804,11 @@ public sealed partial class WebEditorServer
 
             object MakeHideoutDto(HideoutEntry h)
             {
-                string? srcId = _cosmeticsDrops.ResolveSource(h.Source, config.Drops);
+                var resTier = _cosmeticsDrops.ResolveHideoutTier(h, dCfg);
+                string? srcId = _cosmeticsDrops.ResolveSource(h.Source, dCfg);
                 string srcLabel = _cosmeticsDrops.SourceById(srcId)?.Label ?? (srcId ?? "");
-                bool free = _cosmeticsDrops.IsHideoutFree(h, config.Drops);
-                bool inDropPool = _cosmeticsDrops.Locked(h, config.Drops);
+                bool free = _cosmeticsDrops.IsHideoutFree(h, dCfg);
+                bool inDropPool = _cosmeticsDrops.Locked(h, dCfg);
                 string effectiveSourceLabel = free
                     ? "Always owned"
                     : !inDropPool && !_cosmeticsDrops.IsMtxHideoutRow(h.Row)
@@ -451,7 +822,15 @@ public sealed partial class WebEditorServer
                     Free = free,
                     Id = "h" + h.Row,
                     IsPet = false,
-                    PetTier = 0,
+                    IsMysteryBox = false,
+                    Tier = resTier.Tier,
+                    TierLabel = resTier.TierLabel,
+                    TierOrigin = resTier.Origin,
+                    TierOriginDetail = resTier.OriginDetail,
+                    IsUncertain = resTier.IsUncertain,
+                    ShopTagId = "",
+                    ShopTagGroup = "unknown",
+                    PetTier = (int?)null,
                     PetTierName = "",
                     Source = srcId ?? "",
                     SourceLabel = effectiveSourceLabel,
@@ -466,10 +845,10 @@ public sealed partial class WebEditorServer
                 if (!ReferenceEquals(collectionState, state))
                 {
                     collectionItems = _cosmeticsDrops.Cosmetics
-                        .Where(c => !CosmeticsDropsEngine.IsUtilityCatalogEntry(c))
+                        .Where(c => !c.IsFakeMysteryBox && !CosmeticsDropsEngine.IsUtilityCatalogEntry(c))
                         .Select(MakeCosmeticDto)
                         .Concat(_cosmeticsDrops.Hideouts.Select(MakeHideoutDto))
-                        .Concat(_cosmeticsDrops.Cosmetics.Where(CosmeticsDropsEngine.IsUtilityCatalogEntry)
+                        .Concat(_cosmeticsDrops.Cosmetics.Where(c => !c.IsFakeMysteryBox && CosmeticsDropsEngine.IsUtilityCatalogEntry(c))
                             .Select(MakeCosmeticDto)).ToArray();
                     collectionVersion = Guid.NewGuid().ToString("N");
                     collectionState = state;
@@ -477,24 +856,40 @@ public sealed partial class WebEditorServer
                 version = collectionVersion;
                 items = ctx.Request.QueryString["catalog"] == version ? null : collectionItems;
             }
+
+            var boxCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (uint hash in collection.Cosmetics)
+            {
+                if (_cosmeticsDrops.IsMysteryBoxHash(hash))
+                    boxCounts["c" + hash] = Math.Max(1, collection.Counts.GetValueOrDefault(hash, 1));
+            }
+
+            var tierSummary = selected.Length > 0
+                ? _petAutoLoot.GetAccountTierSummary(selected, collection)
+                : ((int?)null, (int?)null, false, pCfg.NoPet ?? PetAutoLootConfig.DefaultNoPet(), (IReadOnlyList<string>)[], new List<string>());
+
             return new
             {
+                Ok = true,
                 Account = selected,
                 Catalog = version,
                 Items = items,
                 Saved = collection.Cosmetics.Select(id => "c" + id)
                     .Concat(collection.Hideouts.Select(id => "h" + id)).ToArray(),
-                DropsEnabled = config.Drops.Enabled,
+                BoxCounts = boxCounts,
+                DropsEnabled = dCfg.Enabled,
+                RollMode = ts.RollMode,
+                AllowMysteryBoxes = dCfg.AllowMysteryBoxes,
                 PetsEnabled = pCfg.Enabled,
                 ProgressionMode = pCfg.ProgressionMode,
-                FreeMode = new
-                {
-                    pCfg.FreeMode.Range,
-                    pCfg.FreeMode.SpeedMultiplier,
-                    pCfg.FreeMode.AllowInstant,
-                    Categories = PetAutoLootEngine.ListEnabledCategories(pCfg.FreeMode),
-                },
-                PetTiers = petTiers,
+                CollectionBonusEnabled = pCfg.CollectionBonusEnabled,
+                OwnTier = tierSummary.Item1,
+                EffectiveTier = tierSummary.Item2,
+                TierRules = tierRules,
+                NoPet = ProjectPetProfilePublic(pCfg.NoPet ?? PetAutoLootConfig.DefaultNoPet()),
+                FreeMode = ProjectPetProfilePublic(pCfg.FreeMode ?? PetAutoLootConfig.DefaultFreeMode()),
+                PetProfiles = petProfiles,
+                PetTiers = petProfiles,
             };
         }
 
@@ -504,7 +899,8 @@ public sealed partial class WebEditorServer
         string filter = (ctx.Request.QueryString["filter"] ?? "all").Trim().ToLowerInvariant();
         string sourceFilter = (ctx.Request.QueryString["source"] ?? "").Trim().ToLowerInvariant();
         string q = (ctx.Request.QueryString["q"] ?? "").Trim();
-        int? petTierFilter = int.TryParse(ctx.Request.QueryString["petTier"], out int ptf) && ptf is >= 1 and <= 4 ? ptf : null;
+        string tierRaw = (ctx.Request.QueryString["tier"] ?? ctx.Request.QueryString["petTier"] ?? "").Trim();
+        TryParseTierFilter(tierRaw, out int? tierFilter, out bool onlyExcluded);
         int page = int.TryParse(ctx.Request.QueryString["page"], out int pg) ? Math.Max(1, pg) : 1;
         const int pageSize = 60;
 
@@ -514,12 +910,11 @@ public sealed partial class WebEditorServer
         var save = _cosmeticsDrops.ReadPortalCollection(account);
         (int OwnedCosmetics, int TotalCosmetics, int OwnedHideouts, int TotalHideouts, int OwnedPets, int TotalPets) stats = hasAccount
             ? _cosmeticsDrops.GetAccountStats(account, save)
-            : (0, _cosmeticsDrops.Cosmetics.Count(c => !_cosmeticsDrops.Free(c, d)), 0, _cosmeticsDrops.Hideouts.Count(h => !_cosmeticsDrops.IsHideoutFree(h, d)), 0, _cosmeticsDrops.Cosmetics.Count(CosmeticsDropsEngine.IsPet));
-        (int Tier, bool IsOnline, PetTierConfig TierConfig, IReadOnlyList<string> WornPetNames, List<string> UnlockedCategories) tierSummary = hasAccount
+            : (0, _cosmeticsDrops.Cosmetics.Count(c => !_cosmeticsDrops.IsMysteryBox(c) && !c.IsFakeMysteryBox && !_cosmeticsDrops.Free(c, d)), 0, _cosmeticsDrops.Hideouts.Count(h => !_cosmeticsDrops.IsHideoutFree(h, d)), 0, _cosmeticsDrops.Cosmetics.Count(c => CosmeticsDropsEngine.IsPet(c) && !CosmeticsDropsEngine.IsExpiredPet(c)));
+        var tierSummaryPaged = hasAccount
             ? _petAutoLoot.GetAccountTierSummary(account, save)
-            : (0, false, (p.Tiers is { Count: >= 5 } ? p.Tiers[0] : PetAutoLootConfig.DefaultTiers()[0]), (IReadOnlyList<string>)[], new List<string>());
+            : ((int?)null, (int?)null, false, p.NoPet ?? PetAutoLootConfig.DefaultNoPet(), (IReadOnlyList<string>)[], new List<string>());
 
-        // Source progress counts
         var srcTotal = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var srcOwned = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var allMatched = new List<object>();
@@ -529,6 +924,8 @@ public sealed partial class WebEditorServer
         {
             foreach (var c in _cosmeticsDrops.Cosmetics)
             {
+                if (c.IsFakeMysteryBox) continue;
+                bool isBox = _cosmeticsDrops.IsMysteryBox(c);
                 bool free = _cosmeticsDrops.Free(c, d);
                 bool owned = free || (hasAccount && save.Cosmetics.Contains(c.Hash));
                 string? srcId = _cosmeticsDrops.SourceOf(c, d);
@@ -542,39 +939,51 @@ public sealed partial class WebEditorServer
                 if (filter == "hideouts") continue;
                 bool isPet = CosmeticsDropsEngine.IsPet(c);
                 if (filter == "pets" && !isPet) continue;
+                if (filter == "boxes" && !isBox) continue;
                 if (filter == "owned" && !owned) continue;
                 if (filter == "missing" && owned) continue;
 
                 if (!string.IsNullOrEmpty(sourceFilter) && !string.Equals(srcId, sourceFilter, StringComparison.OrdinalIgnoreCase))
                     continue;
 
+                var resTier = _cosmeticsDrops.ResolveCosmeticTier(c, d);
+                if (onlyExcluded && !resTier.Excluded) continue;
+                if (tierFilter is int wantTier && (resTier.Excluded || resTier.Tier != wantTier)) continue;
+
                 var srcObj = _cosmeticsDrops.SourceById(srcId);
-                string srcLabel = srcObj?.Label ?? (srcId ?? "");
+                string srcLabel = isBox ? "Mystery Box" : (srcObj?.Label ?? (srcId ?? ""));
                 if (!string.IsNullOrEmpty(q)
                     && !c.Name.Contains(q, StringComparison.OrdinalIgnoreCase)
                     && !c.Kind.Contains(q, StringComparison.OrdinalIgnoreCase)
                     && !srcLabel.Contains(q, StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                int petTier = isPet ? PetAutoLootEngine.ComputePetTierForValue(c.Value, p) : 0;
-                if (petTierFilter is int wantTier && (!isPet || petTier != wantTier)) continue;
+                int? petTier = isPet ? resTier.Tier : null;
                 string? thematicBonus = isPet && p.ThematicBonusEnabled && srcObj is not null && srcObj.Kind is "monster" or "boss" or "area"
                     ? srcObj.Label
                     : null;
 
                 var dto = new
                 {
-                    Type = "cosmetic",
+                    Type = isBox ? "box" : "cosmetic",
                     c.Name,
-                    c.Kind,
+                    Kind = isBox ? "Mystery Box" : c.Kind,
                     c.Value,
                     Source = srcId ?? "",
                     SourceLabel = free ? "Always owned" : (srcLabel.Length > 0 ? srcLabel : "Random / Box"),
                     Owned = owned,
                     Free = free,
                     IsPet = isPet,
+                    IsMysteryBox = isBox,
+                    Tier = resTier.Tier,
+                    TierLabel = resTier.TierLabel,
+                    TierOrigin = resTier.Origin,
+                    TierOriginDetail = resTier.OriginDetail,
+                    IsUncertain = resTier.IsUncertain,
+                    c.ShopTagId,
+                    c.ShopTagGroup,
                     PetTier = petTier,
-                    PetTierName = petTier > 0 ? PetAutoLootEngine.PetTierName(petTier, false) : "",
+                    PetTierName = petTier is int pt ? PetAutoLootEngine.PetTierName(pt, false) : "",
                     ThematicLeague = thematicBonus,
                 };
                 if (CosmeticsDropsEngine.IsUtilityCatalogEntry(c)) utilityMatched.Add(dto);
@@ -595,12 +1004,15 @@ public sealed partial class WebEditorServer
                     if (owned) srcOwned[srcId] = srcOwned.GetValueOrDefault(srcId) + 1;
                 }
 
-                if (petTierFilter is not null) continue;
                 if (filter is not ("all" or "owned" or "missing" or "hideouts")) continue;
                 if (filter == "owned" && !owned) continue;
                 if (filter == "missing" && owned) continue;
                 if (!string.IsNullOrEmpty(sourceFilter) && !string.Equals(srcId, sourceFilter, StringComparison.OrdinalIgnoreCase))
                     continue;
+
+                var resTier = _cosmeticsDrops.ResolveHideoutTier(h, d);
+                if (onlyExcluded && !resTier.Excluded) continue;
+                if (tierFilter is int wantTier && (resTier.Excluded || resTier.Tier != wantTier)) continue;
 
                 string srcLabel = _cosmeticsDrops.SourceById(srcId)?.Label ?? (srcId ?? "");
                 if (!string.IsNullOrEmpty(q)
@@ -625,7 +1037,16 @@ public sealed partial class WebEditorServer
                     Owned = owned,
                     Free = free,
                     IsPet = false,
-                    PetTier = 0,
+                    IsMysteryBox = false,
+                    Tier = resTier.Tier,
+                    TierLabel = resTier.TierLabel,
+                    TierOrigin = resTier.Origin,
+                    TierOriginDetail = resTier.OriginDetail,
+                    IsUncertain = resTier.IsUncertain,
+                    ShopTagId = "",
+                    ShopTagGroup = "unknown",
+                    PetTier = (int?)null,
+                    PetTierName = "",
                     ThematicLeague = (string?)null,
                 });
             }
@@ -652,6 +1073,7 @@ public sealed partial class WebEditorServer
 
         return new
         {
+            Ok = true,
             Account = account,
             DropsEnabled = d.Enabled,
             HasAccount = hasAccount,
@@ -663,12 +1085,15 @@ public sealed partial class WebEditorServer
                 stats.TotalHideouts,
                 stats.OwnedPets,
                 stats.TotalPets,
-                Tier = tierSummary.Tier,
-                IsOnline = tierSummary.IsOnline,
-                WornPets = tierSummary.WornPetNames,
-                TierRange = tierSummary.TierConfig.Range,
-                TierSpeed = tierSummary.TierConfig.SpeedMultiplier,
-                UnlockedCategories = tierSummary.UnlockedCategories,
+                OwnedBoxes = hasAccount ? _cosmeticsDrops.CountOwnedBoxes(account, save) : 0,
+                OwnTier = tierSummaryPaged.Item1,
+                EffectiveTier = tierSummaryPaged.Item2,
+                Tier = tierSummaryPaged.Item2,
+                IsOnline = tierSummaryPaged.Item3,
+                WornPets = tierSummaryPaged.Item5,
+                TierRange = tierSummaryPaged.Item4.Range,
+                TierSpeed = tierSummaryPaged.Item4.SpeedMultiplier,
+                UnlockedCategories = tierSummaryPaged.Item6,
             },
             Sources = sourcesOut,
             Page = page,

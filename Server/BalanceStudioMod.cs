@@ -399,14 +399,16 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         _dropFeed = new DropFeedService(state, lootCatalog, uniqueCatalog, catalog, _chatHub, mod.Log, formatter: formatter);
         mod.Lifetime.Own(_dropFeed);
         _dropFeed.Register(id);
-        _cosmeticsDrops.CosmeticDropped = (player, name, kind, src, detail) =>
+        _cosmeticsDrops.CosmeticDropped = ev =>
             _dropFeed?.RecordCosmeticDrop(
-                player,
-                name,
-                kind,
-                source: src,
-                sourceDetail: detail,
-                isMysteryBox: name.Contains("Mystery Box", StringComparison.OrdinalIgnoreCase));
+                ev.Player,
+                ev.Name,
+                ev.Kind,
+                tier: ev.Tier,
+                source: ev.Source,
+                sourceDetail: ev.Detail,
+                isMysteryBox: ev.IsMysteryBox,
+                extraTags: ev.ExtraTags);
 
         _deathRecap = new DeathRecapService(state, mod.Log);
         mod.Lifetime.Own(_deathRecap);
@@ -792,8 +794,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                     case "" or "summary":
                     {
                         var st = cosmeticsDrops.GetAccountStats(account);
-                        string mode = d.Enabled ? d.Mode : "off, all cosmetics available by default";
-                        await who.Tell($"Cosmetic Drops ({mode}) — progress: {st.OwnedCosmetics}/{st.TotalCosmetics} cosmetics, {st.OwnedHideouts}/{st.TotalHideouts} hideouts, {st.OwnedPets}/{st.TotalPets} pets. /cosmetics where <name> | sources | missing | owned");
+                        int boxesOwned = cosmeticsDrops.CountOwnedBoxes(account);
+                        string mode = d.Enabled ? $"{d.Mode}/{d.TierSystem?.RollMode ?? "tiered"}" : "off, all cosmetics available by default";
+                        await who.Tell($"Cosmetic Drops ({mode}) — progress: {st.OwnedCosmetics}/{st.TotalCosmetics} cosmetics, {st.OwnedHideouts}/{st.TotalHideouts} hideouts, {st.OwnedPets}/{st.TotalPets} pets, {boxesOwned} mystery boxes. /cosmetics where <name> | sources | missing | owned");
                         return;
                     }
                     case "where":
@@ -805,13 +808,16 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                         {
                             bool owned;
                             lock (save) owned = save.Cosmetics.Contains(c.Hash);
-                            string src = !d.Enabled || cosmeticsDrops.Free(c, d) ? "always owned" : cosmeticsDrops.SourceById(cosmeticsDrops.SourceOf(c, d))?.Label ?? "random/box";
-                            string petTag = CosmeticsDropsEngine.IsPet(c)
-                                ? InGameText.L(
-                                    $" [T{PetAutoLootEngine.ComputePetTierForValue(c.Value, petAutoLoot.Cfg)} · цена {c.Value}]",
-                                    $" [T{PetAutoLootEngine.ComputePetTierForValue(c.Value, petAutoLoot.Cfg)} · price {c.Value}]")
-                                : "";
-                            await who.Tell($"{c.Name} ({c.Kind}){petTag}: {src}{(owned ? ", owned" : "")}");
+                            var resTier = cosmeticsDrops.ResolveCosmeticTier(c, d);
+                            string src = cosmeticsDrops.IsMysteryBox(c)
+                                ? "mystery box"
+                                : !d.Enabled || cosmeticsDrops.Free(c, d)
+                                    ? "always owned"
+                                    : cosmeticsDrops.SourceById(cosmeticsDrops.SourceOf(c, d))?.Label ?? "random/box";
+                            string tierPart = resTier.Tier is int rt
+                                ? InGameText.L($" [T{rt} · цена {c.Value}]", $" [T{rt} · price {c.Value}]")
+                                : " [excluded]";
+                            await who.Tell($"{c.Name} ({c.Kind}){tierPart}: {src}{(owned ? ", owned" : "")}");
                         }
                         var coreHideoutRows = cosmeticsDrops.ReadCoreUnlockedHideoutRows(account);
                         foreach (var h in hh)
@@ -819,12 +825,14 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                             bool owned;
                             lock (save) owned = cosmeticsDrops.IsHideoutOwnedLocked(account, h, save, d, coreHideoutRows);
                             bool free = cosmeticsDrops.IsHideoutFree(h, d);
+                            var resTier = cosmeticsDrops.ResolveHideoutTier(h, d);
+                            string tierPart = resTier.Tier is int rt ? $" [T{rt}]" : " [excluded]";
                             string src = !d.Enabled && cosmeticsDrops.IsMtxHideoutRow(h.Row) || free
                                 ? "always owned"
                                 : cosmeticsDrops.Locked(h, d)
                                     ? cosmeticsDrops.SourceById(cosmeticsDrops.ResolveSource(h.Source, d))?.Label ?? "random/box"
                                     : "in-game discovery";
-                            await who.Tell($"{h.Name} (Hideout): {src}{(owned ? ", owned" : "")}");
+                            await who.Tell($"{h.Name} (Hideout){tierPart}: {src}{(owned ? ", owned" : "")}");
                         }
                         return;
                     }
@@ -852,9 +860,13 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                     {
                         List<string> names;
                         lock (save) names = [.. cosmeticsDrops.Cosmetics.Where(c => save.Cosmetics.Contains(c.Hash) && (rest.Length == 0 || c.Name.Contains(rest, StringComparison.OrdinalIgnoreCase))).Select(c =>
-                            CosmeticsDropsEngine.IsPet(c)
-                                ? $"{c.Name} [T{PetAutoLootEngine.ComputePetTierForValue(c.Value, petAutoLoot.Cfg)}]"
-                                : c.Name)];
+                        {
+                            var resTier = cosmeticsDrops.ResolveCosmeticTier(c, d);
+                            string tBadge = resTier.Tier is int rt ? $" [T{rt}]" : "";
+                            return cosmeticsDrops.IsMysteryBox(c)
+                                ? $"{c.Name}{tBadge} x{Math.Max(1, save.Counts.GetValueOrDefault(c.Hash, 1))}"
+                                : $"{c.Name}{tBadge}";
+                        })];
                         await who.Tell($"{names.Count} owned{(rest.Length > 0 ? $" matching \"{rest}\"" : "")}: "
                             + string.Join(", ", names.Take(25)) + (names.Count > 25 ? " ..." : ""));
                         return;
@@ -925,7 +937,7 @@ public sealed class BalanceStudioMod : IMod, IDisposable
             });
 
         GameEvents.Command(ownerId, "pet",
-            "/pet [status | list [1-4] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]",
+            "/pet [status | list [T0-T6] | on | off | toggle <category> | scrolls on|off | instant on|off|auto | range <N> | help]",
             async (player, args) =>
             {
                 var who = Program.PlayerOf(player);
@@ -943,12 +955,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                     {
                         foreach (var c in cosmeticsDrops.Cosmetics)
                         {
-                            if (!CosmeticsDropsEngine.IsPet(c) || c.Name.Contains("Expired", StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!CosmeticsDropsEngine.IsPet(c) || (!dropsCfg.AllowExpiredPets && CosmeticsDropsEngine.IsExpiredPet(c))) continue;
                             bool owned = !dropsCfg.Enabled || cosmeticsDrops.Free(c, dropsCfg) || save.Cosmetics.Contains(c.Hash);
                             if (!owned) continue;
                             string? src = cosmeticsDrops.SourceOf(c, dropsCfg);
                             string? srcLabel = cosmeticsDrops.SourceById(src)?.Label;
-                            int tier = PetAutoLootEngine.ComputePetTierForValue(c.Value, cfg);
+                            int tier = petAutoLoot.ResolvePetOwnTier(c, dropsCfg);
                             list.Add((c.Name, c.Value, tier, srcLabel, wornHashes.Contains(c.Hash)));
                         }
                     }
@@ -957,8 +969,8 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
                 if (action == "help")
                 {
-                    await who.Tell("/pet status — tier, equipped pets, reason & active categories\n"
-                        + "/pet list [1-4] — list your unlocked pets with [T1]..[T4] tiers\n"
+                    await who.Tell("/pet status — own pet tier, effective auto-loot tier & active categories\n"
+                        + "/pet list [T0-T6] — list your unlocked pets with [T0]..[T6] tiers\n"
                         + "/pet on | off — pause or resume your pet auto-loot\n"
                         + "/pet toggle <category> — toggle category (gold, basic_currency, splinters, essences, divination_cards, scarabs, fragments, special_currency, maps, uniques, rare_jewels)\n"
                         + "/pet scrolls on|off — toggle Scroll of Wisdom & Portal Scroll pickup\n"
@@ -980,10 +992,9 @@ public sealed class BalanceStudioMod : IMod, IDisposable
                     int? filterTier = null;
                     if (args.Length >= 2)
                     {
-                        string raw = args[1].Trim().ToLowerInvariant().TrimStart('t');
-                        if (!int.TryParse(raw, out int parsedTier) || parsedTier is < 1 or > 4)
+                        if (!CosmeticTierUtil.TryParseTier(args[1], out int parsedTier))
                         {
-                            await who.Tell("Usage: /pet list [1 | 2 | 3 | 4]");
+                            await who.Tell("Usage: /pet list [T0 | T1 | T2 | T3 | T4 | T5 | T6]");
                             return;
                         }
                         filterTier = parsedTier;

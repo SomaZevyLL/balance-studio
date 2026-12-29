@@ -250,6 +250,8 @@ public sealed partial class WebEditorServer
             try { payload = payload with { Trees = PassiveTreesConfig.Normalize(trees, strict: true) }; }
             catch (ArgumentException) { return null; }
         }
+        if (payload?.Cosmetics is { } cosmetics)
+            payload = payload with { Cosmetics = BalanceStudioState.NormalizeCosmetics(cosmetics) };
         if (payload?.Affliction is { InRange: false }) return null;
         if (payload?.FastCampaign is { InRange: false }) return null;
         bool hasNonEmptyV14 = payload?.V14 is { Sections.Count: > 0 };

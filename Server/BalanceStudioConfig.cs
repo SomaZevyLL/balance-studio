@@ -1442,6 +1442,27 @@ public sealed class BalanceStudioState
     public static CosmeticsPetsConfig NormalizeCosmetics(CosmeticsPetsConfig? cfg)
     {
         cfg ??= new CosmeticsPetsConfig();
+        bool isLegacy = cfg.SchemaVersion < CosmeticsPetsConfig.CurrentSchemaVersion;
+
+        static double CleanFinite(double v, double fallback, double min, double max, int decimals = 2) =>
+            Math.Round(Math.Clamp(double.IsFinite(v) ? v : fallback, min, max), decimals);
+
+        static List<string> CleanStrings(IEnumerable<string>? src) =>
+            (src ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
+        static Dictionary<string, string> CleanOverrideMap(Dictionary<string, string>? src)
+        {
+            var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            if (src is null) return result;
+            foreach (var (rawKey, rawVal) in src)
+            {
+                if (string.IsNullOrWhiteSpace(rawKey)) continue;
+                if (CosmeticTierUtil.TryParseOverrideValue(rawVal, out string norm))
+                    result[rawKey.Trim()] = norm;
+            }
+            return result;
+        }
+
         var d = cfg.Drops ?? new CosmeticDropsConfig();
         string dropMode = (d.Mode ?? "hybrid").Trim().ToLowerInvariant() switch
         {
@@ -1452,14 +1473,112 @@ public sealed class BalanceStudioState
         int decMin = Math.Clamp(d.DecorationsMin, 1, 127);
         int decMax = Math.Clamp(Math.Max(d.DecorationsMax, decMin), 1, 127);
 
-        static List<string> CleanStrings(IEnumerable<string>? src) =>
-            (src ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // Tier system normalization (T0..T6)
+        var rawTs = d.TierSystem ?? new CosmeticTierSystemConfig();
+        string rollMode = isLegacy
+            ? "legacy"
+            : string.Equals(rawTs.RollMode, "legacy", StringComparison.OrdinalIgnoreCase) ? "legacy" : "tiered";
+
+        var defTierRules = CosmeticTierSystemConfig.DefaultTiers();
+        var rawRules = rawTs.Tiers ?? [];
+        var cleanTierRules = new List<CosmeticTierRule>(CosmeticTierUtil.TierCount);
+        for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
+        {
+            var srcRule = rawRules.FirstOrDefault(r => r is not null && r.Tier == i)
+                ?? (i < rawRules.Count ? rawRules[i] : null)
+                ?? defTierRules[i];
+            int minVal = Math.Clamp(srcRule.MinValue, i == CosmeticTierUtil.MaxTier ? 1 : 0, 100_000);
+            double weight = CleanFinite(srcRule.Weight, defTierRules[i].Weight, 0.0, 1_000_000.0, 2);
+            cleanTierRules.Add(new CosmeticTierRule { Tier = i, MinValue = minVal, Weight = weight });
+        }
+        // Enforce monotonic non-increasing price thresholds from T0 (highest) down to T6 (lowest)
+        for (int i = 1; i < cleanTierRules.Count; i++)
+        {
+            if (cleanTierRules[i].MinValue > cleanTierRules[i - 1].MinValue)
+                cleanTierRules[i] = cleanTierRules[i] with { MinValue = cleanTierRules[i - 1].MinValue };
+        }
+
+        int fallbackTier = Math.Clamp(rawTs.PricelessFallbackTier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
+        var defPriceless = CosmeticTierSystemConfig.DefaultPricelessTagTiers();
+        var cleanPriceless = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        bool unknownExplicit = false;
+        foreach (string gk in CosmeticTierUtil.PricelessGroupKeys)
+        {
+            string? rawVal = rawTs.PricelessTagTiers is not null && rawTs.PricelessTagTiers.TryGetValue(gk, out var v) ? v : null;
+            if (CosmeticTierUtil.TryParseOverrideValue(rawVal, out string norm))
+            {
+                cleanPriceless[gk] = norm;
+                if (gk == "unknown" && !string.Equals(norm, defPriceless["unknown"], StringComparison.OrdinalIgnoreCase))
+                    unknownExplicit = true;
+            }
+            else
+            {
+                cleanPriceless[gk] = defPriceless[gk];
+            }
+        }
+        if (unknownExplicit)
+        {
+            if (CosmeticTierUtil.TryParseTier(cleanPriceless["unknown"], out int unkTier))
+                fallbackTier = unkTier;
+        }
+        else if (fallbackTier != 4)
+        {
+            cleanPriceless["unknown"] = CosmeticTierUtil.Label(fallbackTier);
+        }
+
+        var cleanTierSystem = new CosmeticTierSystemConfig
+        {
+            RollMode = rollMode,
+            IntraTierPriceWeights = rawTs.IntraTierPriceWeights,
+            IntraTierPriceStrength = CleanFinite(rawTs.IntraTierPriceStrength, 0.25, 0.0, 3.0, 2),
+            Tiers = cleanTierRules,
+            PricelessFallbackTier = fallbackTier,
+            PricelessTagTiers = cleanPriceless,
+            ShopTagOverrides = CleanOverrideMap(rawTs.ShopTagOverrides),
+            KindOverrides = CleanOverrideMap(rawTs.KindOverrides),
+            ItemOverrides = CleanOverrideMap(rawTs.ItemOverrides),
+        };
+
+        // Mystery Boxes config normalization
+        var rawMb = d.MysteryBoxes ?? new MysteryBoxConfig();
+        int mbMinTier = Math.Clamp(rawMb.RewardMinTier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
+        int mbMaxTier = Math.Clamp(Math.Max(rawMb.RewardMaxTier, mbMinTier), mbMinTier, CosmeticTierUtil.MaxTier);
+        var defMbWeights = MysteryBoxConfig.DefaultRewardTierWeights();
+        var cleanMbWeights = new double[CosmeticTierUtil.TierCount];
+        for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
+        {
+            double w = rawMb.RewardTierWeights is not null && i < rawMb.RewardTierWeights.Length
+                ? rawMb.RewardTierWeights[i]
+                : defMbWeights[i];
+            cleanMbWeights[i] = CleanFinite(w, defMbWeights[i], 0.0, 1_000_000.0, 2);
+        }
+        var cleanMb = new MysteryBoxConfig
+        {
+            DefaultBoxTier = Math.Clamp(rawMb.DefaultBoxTier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier),
+            UberBoss = Math.Clamp(rawMb.UberBoss, 0, 1_000_000),
+            Pinnacle = Math.Clamp(rawMb.Pinnacle, 0, 1_000_000),
+            MapBoss = Math.Clamp(rawMb.MapBoss, 0, 1_000_000),
+            Unique = Math.Clamp(rawMb.Unique, 0, 1_000_000),
+            Rare = Math.Clamp(rawMb.Rare, 0, 1_000_000),
+            Magic = Math.Clamp(rawMb.Magic, 0, 1_000_000),
+            Normal = Math.Clamp(rawMb.Normal, 0, 1_000_000),
+            Strongbox = Math.Clamp(rawMb.Strongbox, 0, 1_000_000),
+            RewardMinTier = mbMinTier,
+            RewardMaxTier = mbMaxTier,
+            UseCustomTierWeights = rawMb.UseCustomTierWeights,
+            RewardTierWeights = cleanMbWeights,
+            PreventDuplicates = rawMb.PreventDuplicates,
+            AllowPets = rawMb.AllowPets,
+            AllowHideouts = rawMb.AllowHideouts,
+        };
 
         var cleanDrops = new CosmeticDropsConfig
         {
             Enabled = d.Enabled,
             Mode = dropMode,
             ScaleWithIiq = d.ScaleWithIiq,
+            TierSystem = cleanTierSystem,
+            MysteryBoxes = cleanMb,
             TargetUberBoss = Math.Clamp(d.TargetUberBoss, 0, 1_000_000),
             TargetPinnacle = Math.Clamp(d.TargetPinnacle, 0, 1_000_000),
             TargetMapBoss = Math.Clamp(d.TargetMapBoss, 0, 1_000_000),
@@ -1468,7 +1587,7 @@ public sealed class BalanceStudioState
             TargetMagic = Math.Clamp(d.TargetMagic, 0, 1_000_000),
             TargetNormal = Math.Clamp(d.TargetNormal, 0, 1_000_000),
             TargetStrongbox = Math.Clamp(d.TargetStrongbox, 0, 1_000_000),
-            LeagueMonsterMultiplier = ClampNum(d.LeagueMonsterMultiplier, 0.05, 50.0, 2),
+            LeagueMonsterMultiplier = CleanFinite(d.LeagueMonsterMultiplier, 3.0, 0.05, 50.0, 2),
             TargetOnlyNew = d.TargetOnlyNew,
             FallbackUnbuilt = d.FallbackUnbuilt,
             TilesetForOtherMaps = d.TilesetForOtherMaps,
@@ -1483,7 +1602,7 @@ public sealed class BalanceStudioState
             BoxOnlyNew = d.BoxOnlyNew,
             BoxIncludeHideouts = d.BoxIncludeHideouts,
             PriceWeights = d.PriceWeights,
-            PriceStrength = ClampNum(d.PriceStrength, 0.0, 5.0, 2),
+            PriceStrength = CleanFinite(d.PriceStrength, 1.0, 0.0, 5.0, 2),
             FirstPetBoost = new FirstPetBoostConfig
             {
                 Enabled = fpb.Enabled,
@@ -1495,14 +1614,15 @@ public sealed class BalanceStudioState
             LockBoughtHideouts = d.LockBoughtHideouts,
             LockFoundHideouts = d.LockFoundHideouts,
             LockDecorations = d.LockDecorations,
-            AllowMysteryBoxes = d.AllowMysteryBoxes,
+            // Never auto-enable Mystery Boxes during legacy v1 -> v2 migration.
+            AllowMysteryBoxes = isLegacy ? false : d.AllowMysteryBoxes,
             AllowUpgradeScrolls = d.AllowUpgradeScrolls,
             AllowShopConsumables = d.AllowShopConsumables,
             AllowFireworks = d.AllowFireworks,
             AllowExpiredPets = d.AllowExpiredPets,
             KeepShopGrants = d.KeepShopGrants,
-            ConsumableWeight = ClampNum(d.ConsumableWeight, 0.0, 5.0, 2),
-            PortraitWeight = ClampNum(d.PortraitWeight, 0.0, 5.0, 2),
+            ConsumableWeight = CleanFinite(d.ConsumableWeight, 0.10, 0.0, 5.0, 2),
+            PortraitWeight = CleanFinite(d.PortraitWeight, 0.15, 0.0, 5.0, 2),
             CopiesDefault = Math.Clamp(d.CopiesDefault, 1, 127),
             CopiesPet = Math.Clamp(d.CopiesPet, 1, 127),
             CopiesWeaponEffect = Math.Clamp(d.CopiesWeaponEffect, 1, 127),
@@ -1516,46 +1636,119 @@ public sealed class BalanceStudioState
             NoticeInGame = d.NoticeInGame,
         };
 
+        // Pets normalization & safe v1 (T0..T4) -> v2 (NoPet + T0..T6) migration
         var p = cfg.Pets ?? new PetAutoLootConfig();
         string progMode = string.Equals(p.ProgressionMode, "free", StringComparison.OrdinalIgnoreCase) ? "free" : "tiered";
         string pickupMode = string.Equals(p.PickupMode, "instant", StringComparison.OrdinalIgnoreCase) ? "instant" : "walk";
 
-        static PetTierConfig CleanTier(PetTierConfig? t, int idx, PetTierConfig fallback)
+        static PetLootProfile CleanProfile(PetLootProfile? src, int? tier, PetLootProfile fallback)
         {
-            t ??= fallback;
-            return new PetTierConfig
+            src ??= fallback;
+            return new PetLootProfile
             {
-                Tier = idx,
-                MinPetValue = Math.Clamp(t.MinPetValue, 0, 100_000),
-                MinOwnedPets = Math.Clamp(t.MinOwnedPets, 0, 1000),
-                Range = Math.Clamp(t.Range, 5, 120),
-                SpeedMultiplier = ClampNum(t.SpeedMultiplier, 0.25, 10.0, 2),
-                AllowInstant = t.AllowInstant,
-                Gold = t.Gold,
-                BasicCurrency = t.BasicCurrency,
-                Splinters = t.Splinters,
-                Essences = t.Essences,
-                DivinationCards = t.DivinationCards,
-                Scarabs = t.Scarabs,
-                Fragments = t.Fragments,
-                SpecialCurrency = t.SpecialCurrency,
-                Maps = t.Maps,
-                Uniques = t.Uniques,
-                RareJewels = t.RareJewels,
+                Tier = tier,
+                MinOwnedPets = tier.HasValue ? Math.Clamp(src.MinOwnedPets, 0, 1000) : 0,
+                Range = Math.Clamp(src.Range, 5, 120),
+                SpeedMultiplier = CleanFinite(src.SpeedMultiplier, fallback.SpeedMultiplier, 0.25, 10.0, 2),
+                AllowInstant = src.AllowInstant,
+                Gold = src.Gold,
+                BasicCurrency = src.BasicCurrency,
+                Splinters = src.Splinters,
+                Essences = src.Essences,
+                DivinationCards = src.DivinationCards,
+                Scarabs = src.Scarabs,
+                Fragments = src.Fragments,
+                SpecialCurrency = src.SpecialCurrency,
+                Maps = src.Maps,
+                Uniques = src.Uniques,
+                RareJewels = src.RareJewels,
             };
         }
 
-        var defTiers = PetAutoLootConfig.DefaultTiers();
-        var rawTiers = p.Tiers ?? [];
-        var cleanTiers = new List<PetTierConfig>(5);
-        for (int i = 0; i < 5; i++)
+        static PetLootProfile FromLegacy(PetTierConfig src, int? tier) => new()
         {
-            var found = rawTiers.FirstOrDefault(x => x.Tier == i) ?? (i < rawTiers.Count ? rawTiers[i] : null);
-            cleanTiers.Add(CleanTier(found, i, defTiers[i]));
+            Tier = tier,
+            MinOwnedPets = tier.HasValue ? Math.Clamp(src.MinOwnedPets, 0, 1000) : 0,
+            Range = Math.Clamp(src.Range, 5, 120),
+            SpeedMultiplier = CleanFinite(src.SpeedMultiplier, 1.5, 0.25, 10.0, 2),
+            AllowInstant = src.AllowInstant,
+            Gold = src.Gold,
+            BasicCurrency = src.BasicCurrency,
+            Splinters = src.Splinters,
+            Essences = src.Essences,
+            DivinationCards = src.DivinationCards,
+            Scarabs = src.Scarabs,
+            Fragments = src.Fragments,
+            SpecialCurrency = src.SpecialCurrency,
+            Maps = src.Maps,
+            Uniques = src.Uniques,
+            RareJewels = src.RareJewels,
+        };
+
+        static PetLootProfile InterpolateBetween(int tier, PetLootProfile higher, PetLootProfile lower, bool carryMidCaps) => new()
+        {
+            Tier = tier,
+            MinOwnedPets = Math.Clamp((higher.MinOwnedPets + lower.MinOwnedPets) / 2, 0, 1000),
+            Range = Math.Clamp((higher.Range + lower.Range) / 2, 5, 120),
+            SpeedMultiplier = Math.Round(Math.Clamp((higher.SpeedMultiplier + lower.SpeedMultiplier) / 2.0, 0.25, 10.0), 2),
+            AllowInstant = lower.AllowInstant && higher.AllowInstant,
+            Gold = lower.Gold || higher.Gold,
+            BasicCurrency = lower.BasicCurrency || higher.BasicCurrency,
+            Splinters = lower.Splinters || (carryMidCaps && tier == 5 && higher.Splinters),
+            Essences = lower.Essences || (carryMidCaps && tier == 5 && higher.Essences),
+            DivinationCards = lower.DivinationCards,
+            Scarabs = lower.Scarabs || (carryMidCaps && tier == 3 && higher.Scarabs),
+            Fragments = lower.Fragments || (carryMidCaps && tier == 3 && higher.Fragments),
+            SpecialCurrency = lower.SpecialCurrency,
+            Maps = lower.Maps,
+            Uniques = lower.Uniques,
+            RareJewels = lower.RareJewels,
+        };
+
+        var defNoPet = PetAutoLootConfig.DefaultNoPet();
+        var defFree = PetAutoLootConfig.DefaultFreeMode();
+        var defProfiles = PetAutoLootConfig.DefaultProfiles();
+
+        PetLootProfile cleanNoPet;
+        List<PetLootProfile> cleanProfiles;
+
+        if (isLegacy && p.Tiers is { Count: > 0 } legacyTiers)
+        {
+            var legDefs = PetAutoLootConfig.LegacyDefaultTiers();
+            PetTierConfig PickLegacy(int oldIdx) =>
+                legacyTiers.FirstOrDefault(x => x is not null && x.Tier == oldIdx)
+                ?? (oldIdx < legacyTiers.Count && legacyTiers[oldIdx] is not null ? legacyTiers[oldIdx] : legDefs[oldIdx]);
+
+            var old0 = PickLegacy(0); // old T0 (no pet) -> NoPet
+            var old1 = PickLegacy(1); // old T1 (common) -> T6
+            var old2 = PickLegacy(2); // old T2 (medium) -> T4
+            var old3 = PickLegacy(3); // old T3 (rare)   -> T2
+            var old4 = PickLegacy(4); // old T4 (uber)   -> T0
+
+            cleanNoPet = CleanProfile(FromLegacy(old0, null), null, defNoPet);
+            var t6 = CleanProfile(FromLegacy(old1, 6), 6, defProfiles[6]);
+            var t4 = CleanProfile(FromLegacy(old2, 4), 4, defProfiles[4]);
+            var t2 = CleanProfile(FromLegacy(old3, 2), 2, defProfiles[2]);
+            var t0 = CleanProfile(FromLegacy(old4, 0), 0, defProfiles[0]);
+            var t5 = CleanProfile(InterpolateBetween(5, t4, t6, carryMidCaps: true), 5, defProfiles[5]);
+            var t3 = CleanProfile(InterpolateBetween(3, t2, t4, carryMidCaps: true), 3, defProfiles[3]);
+            var t1 = CleanProfile(InterpolateBetween(1, t0, t2, carryMidCaps: false), 1, defProfiles[1]);
+            cleanProfiles = [t0, t1, t2, t3, t4, t5, t6];
+        }
+        else
+        {
+            cleanNoPet = CleanProfile(p.NoPet, null, defNoPet);
+            var rawProfiles = p.Profiles ?? [];
+            cleanProfiles = new List<PetLootProfile>(CosmeticTierUtil.TierCount);
+            for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
+            {
+                var found = rawProfiles.FirstOrDefault(x => x is not null && x.Tier == i)
+                    ?? (i < rawProfiles.Count ? rawProfiles[i] : null);
+                cleanProfiles.Add(CleanProfile(found, i, defProfiles[i]));
+            }
         }
 
-        var defFree = new PetAutoLootConfig().FreeMode;
-        var cleanFree = CleanTier(p.FreeMode, 1, defFree);
+        var cleanFree = CleanProfile(p.FreeMode, null, defFree);
 
         var cleanPets = new PetAutoLootConfig
         {
@@ -1565,14 +1758,22 @@ public sealed class BalanceStudioState
             AllowPlayerInstantToggle = p.AllowPlayerInstantToggle,
             ParallelDualPets = p.ParallelDualPets,
             IgnoreScrollsByDefault = p.IgnoreScrollsByDefault,
+            CollectionBonusEnabled = p.CollectionBonusEnabled,
             ThematicBonusEnabled = p.ThematicBonusEnabled,
-            ThematicRangeBonusPct = ClampNum(p.ThematicRangeBonusPct, 0, 200, 1),
-            ThematicSpeedBonusPct = ClampNum(p.ThematicSpeedBonusPct, 0, 300, 1),
+            ThematicRangeBonusPct = CleanFinite(p.ThematicRangeBonusPct, 25.0, 0, 200, 1),
+            ThematicSpeedBonusPct = CleanFinite(p.ThematicSpeedBonusPct, 35.0, 0, 300, 1),
+            NoPet = cleanNoPet,
             FreeMode = cleanFree,
-            Tiers = cleanTiers,
+            Profiles = cleanProfiles,
+            Tiers = null,
         };
 
-        return new CosmeticsPetsConfig { Drops = cleanDrops, Pets = cleanPets };
+        return new CosmeticsPetsConfig
+        {
+            SchemaVersion = CosmeticsPetsConfig.CurrentSchemaVersion,
+            Drops = cleanDrops,
+            Pets = cleanPets,
+        };
     }
 
     CosmeticsPetsConfig LoadCosmetics()

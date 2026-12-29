@@ -437,6 +437,11 @@ public sealed class RevisionHistoryService
                 {
                     using var doc = JsonDocument.Parse(value, new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
                     if (doc.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException();
+                    if (key == "cosmetics")
+                    {
+                        var parsed = JsonSerializer.Deserialize<CosmeticsPetsConfig>(value, JsonOptions);
+                        value = JsonSerializer.Serialize(BalanceStudioState.NormalizeCosmetics(parsed), JsonOptions);
+                    }
                 }
             }
             changes[path] = value;

@@ -221,11 +221,12 @@
       cFirstPet: (n, b, r, sb) => `Буст первого питомца (до ${n} шт.): Боссы 1/${b}, Редкие 1/${r}, Ларцы 1/${sb}`,
       cThematic: (r, s) => `Тематический бонус лиги: +${r}% радиус / +${s}% скорость`,
       cDualSlots: '2 слота параллельно', cSingleSlot: '1 питомец',
-      cModeTiered: 'Прогрессия по тирам 0..4', cModeFree: 'Свободный режим',
+      cModeTiered: 'Прогрессия по тирам T0–T6', cModeFree: 'Свободный режим',
       cPickWalk: 'Питомец подбегает', cPickInstant: 'Мгновенный подбор',
       cCmdHint: 'Команды в игре:',
-      cThTier: 'Тир', cThThresh: 'Порог (цена пета / открыто)', cThRange: 'Радиус', cThSpeed: 'Скорость', cThCats: 'Категории лута',
-      cTierNames: ['Тир 0 (нет пета)', 'Тир 1 (любой)', 'Тир 2 (средний)', 'Тир 3 (редкий)', 'Тир 4 (убер)'],
+      cThTier: 'Тир', cThThresh: 'Порог (цена / коллекция)', cThRange: 'Радиус', cThSpeed: 'Скорость', cThCats: 'Категории лута',
+      cTierNames: ['T0 · Мифический', 'T1 · Убер', 'T2 · Очень редкий', 'T3 · Редкий', 'T4 · Необычный', 'T5 · Обычный', 'T6 · Базовый'],
+      cNoPetLabel: 'Без питомца',
       cCats: {
         gold: 'Золото', basic_currency: 'Баз. валюта', splinters: 'Осколки', essences: 'Эссенции',
         divination_cards: 'Гад. карты', scarabs: 'Скарабы', fragments: 'Фрагменты',
@@ -233,7 +234,7 @@
       },
       cAccLabel: 'Учётная запись:', cAccRefresh: 'Обновить', cNoAccs: '— нет аккаунтов —',
       cAllShort: 'Все', cTotalShort: 'всего',
-      cKpiCosm: 'Косметика', cKpiHo: 'Убежища', cKpiPets: 'Питомцы', cKpiTier: 'Тир автосбора',
+      cKpiCosm: 'Косметика', cKpiHo: 'Убежища', cKpiPets: 'Питомцы', cKpiBoxes: 'Коробки', cKpiTier: 'Тир автосбора',
       cOnlineBadge: 'Онлайн', cCollectionBadge: 'По коллекции',
       cSourcesTitle: 'Прогресс по источникам (кликните для фильтра)',
       cSrcClear: 'Показать все источники',
@@ -248,14 +249,32 @@
       cNoItems: 'По заданным фильтрам ничего не найдено.',
       cLoadingTracker: 'Загрузка трекера коллекции...',
       cPetTierAll: 'Все тиры',
-      cPetTierShort: ['', 'T1', 'T2', 'T3', 'T4'],
-      cPetTierFull: ['', 'Тир 1 · Обычный', 'Тир 2 · Средний', 'Тир 3 · Редкий', 'Тир 4 · Убер'],
-      cPetLegendTitle: 'Редкость питомцев и тиры автосбора',
+      cPetTierShort: ['T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'],
+      cPetTierFull: ['T0 · Мифический', 'T1 · Убер', 'T2 · Очень редкий', 'T3 · Редкий', 'T4 · Необычный', 'T5 · Обычный', 'T6 · Базовый'],
+      cPetLegendTitle: 'Единые тиры питомцев T0–T6 и автосбор',
       cPetLegendAny: 'Любой пет',
       cPetLegendPrice: v => `цена ≥ ${v}`,
       cPetLegendOwned: n => `или ${n} петов`,
       cPetLegendFree: 'Свободный режим: любой надетый питомец собирает все выбранные категории',
       cPetRangeSpeed: (r, s, inst) => `Радиус ${r} · ×${s}${inst ? ' · мгнов.' : ''}`,
+      cOriginLabels: {
+        price: 'Цена',
+        race: 'Гонки',
+        challenge: 'Испытания',
+        supporter_prestige: 'Supporter',
+        kirac_vault: "Kirac's Vault",
+        core_supporter: 'Core Supporter',
+        seasonal_event: 'Ивент',
+        promo_misc: 'Промо',
+        consumable: 'Расходник',
+        box_default: 'Коробка',
+        manual: 'Вручную',
+        fallback: 'Без тега'
+      },
+      cRollTiered: 'Выборка: T0–T6',
+      cRollLegacy: 'Выборка: Наследие',
+      cBoxesOn: 'Коробки: ВКЛ',
+      cBoxesOff: 'Коробки: ВЫКЛ',
       v14RulesTab: 'Правила',
       v14Title: 'Состояние и публичные правила',
       v14Main: 'Правила',
@@ -555,11 +574,12 @@
       cFirstPet: (n, b, r, sb) => `First-Pet Boost (up to ${n}): Bosses 1/${b}, Rares 1/${r}, Strongboxes 1/${sb}`,
       cThematic: (r, s) => `Thematic League Bonus: +${r}% range / +${s}% speed`,
       cDualSlots: '2 slots in parallel', cSingleSlot: 'Single pet',
-      cModeTiered: 'Tiered progression 0..4', cModeFree: 'Free mode',
+      cModeTiered: 'Tiered progression T0–T6', cModeFree: 'Free mode',
       cPickWalk: 'Pet walks to item', cPickInstant: 'Instant pickup',
       cCmdHint: 'In-game commands:',
-      cThTier: 'Tier', cThThresh: 'Threshold (Pet Value / Owned)', cThRange: 'Range', cThSpeed: 'Speed', cThCats: 'Loot Categories',
-      cTierNames: ['Tier 0 (no pet)', 'Tier 1 (any pet)', 'Tier 2 (medium)', 'Tier 3 (rare)', 'Tier 4 (uber)'],
+      cThTier: 'Tier', cThThresh: 'Threshold (Price / Owned)', cThRange: 'Range', cThSpeed: 'Speed', cThCats: 'Loot Categories',
+      cTierNames: ['T0 · Mythic', 'T1 · Uber', 'T2 · Very Rare', 'T3 · Rare', 'T4 · Uncommon', 'T5 · Common', 'T6 · Base'],
+      cNoPetLabel: 'No pet',
       cCats: {
         gold: 'Gold', basic_currency: 'Basic Currency', splinters: 'Splinters', essences: 'Essences',
         divination_cards: 'Div. Cards', scarabs: 'Scarabs', fragments: 'Fragments',
@@ -567,7 +587,7 @@
       },
       cAccLabel: 'Account:', cAccRefresh: 'Refresh', cNoAccs: '— no accounts —',
       cAllShort: 'All', cTotalShort: 'total',
-      cKpiCosm: 'Cosmetics', cKpiHo: 'Hideouts', cKpiPets: 'Pets', cKpiTier: 'Auto-Loot Tier',
+      cKpiCosm: 'Cosmetics', cKpiHo: 'Hideouts', cKpiPets: 'Pets', cKpiBoxes: 'Boxes', cKpiTier: 'Auto-Loot Tier',
       cOnlineBadge: 'Online', cCollectionBadge: 'Collection est.',
       cSourcesTitle: 'Progress by Source (click to filter)',
       cSrcClear: 'Show all sources',
@@ -582,14 +602,32 @@
       cNoItems: 'No items match the current filters.',
       cLoadingTracker: 'Loading collection tracker...',
       cPetTierAll: 'All tiers',
-      cPetTierShort: ['', 'T1', 'T2', 'T3', 'T4'],
-      cPetTierFull: ['', 'Tier 1 · Common', 'Tier 2 · Medium', 'Tier 3 · Rare', 'Tier 4 · Uber'],
-      cPetLegendTitle: 'Pet Rarity & Auto-Loot Tiers',
+      cPetTierShort: ['T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'],
+      cPetTierFull: ['T0 · Mythic', 'T1 · Uber', 'T2 · Very Rare', 'T3 · Rare', 'T4 · Uncommon', 'T5 · Common', 'T6 · Base'],
+      cPetLegendTitle: 'Unified Pet Tiers T0–T6 & Auto-Loot',
       cPetLegendAny: 'Any pet',
       cPetLegendPrice: v => `value ≥ ${v}`,
       cPetLegendOwned: n => `or ${n} pets`,
       cPetLegendFree: 'Free mode: any equipped pet collects all configured categories',
       cPetRangeSpeed: (r, s, inst) => `Range ${r} · ×${s}${inst ? ' · instant' : ''}`,
+      cOriginLabels: {
+        price: 'Price',
+        race: 'Race',
+        challenge: 'Challenges',
+        supporter_prestige: 'Supporter',
+        kirac_vault: "Kirac's Vault",
+        core_supporter: 'Core Supporter',
+        seasonal_event: 'Event',
+        promo_misc: 'Promo',
+        consumable: 'Consumable',
+        box_default: 'Mystery Box',
+        manual: 'Manual',
+        fallback: 'Untagged'
+      },
+      cRollTiered: 'Roll: T0–T6',
+      cRollLegacy: 'Roll: Legacy',
+      cBoxesOn: 'Boxes: ON',
+      cBoxesOff: 'Boxes: OFF',
       v14RulesTab: 'Rules',
       v14Title: 'State and public rules',
       v14Main: 'Rules',
@@ -1289,10 +1327,12 @@
   function collectionProgress(items) {
     const totals = Array.from({ length: 4 }, () => ({ saved: 0, total: 0 }));
     for (const item of items) {
-      if (item.free) continue;
-      for (const index of [0, item.category]) {
-        totals[index].total++;
-        if (item.saved) totals[index].saved++;
+      if (item.free || item.isMysteryBox) continue;
+      if (item.category >= 1 && item.category <= 3) {
+        for (const index of [0, item.category]) {
+          totals[index].total++;
+          if (item.saved) totals[index].saved++;
+        }
       }
     }
     return totals;
@@ -1300,45 +1340,137 @@
 
   function mountCollection(request, signal) {
     const d = t();
-    function mtxSvgForKind(kind) {
-      const k = String(kind || '').toLowerCase();
-      const wrap = (body, tone) => ({
-        tone,
-        svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`
-      });
-      if (k === 'pet') return wrap('<circle cx="7" cy="9" r="1.5"/><circle cx="12" cy="7" r="1.5"/><circle cx="17" cy="9" r="1.5"/><path d="M8 15.5c0-2 1.8-3.5 4-3.5s4 1.5 4 3.5c0 1.5-1.5 2.5-4 2.5s-4-1-4-2.5z"/>', 'ok');
-      if (k.includes('hideout')) return wrap('<path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M9 21v-7h6v7"/>', 'info');
-      if (k === 'portal') return wrap('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 4v2M12 18v2M4 12h2M18 12h2"/>', 'accent');
-      if (k.includes('weapon')) return wrap('<path d="M14.5 4.5l5 5L8 21H3v-5z"/><path d="M13 6l5 5"/>', 'accent');
-      if (k.includes('gem')) return wrap('<polygon points="6 4 18 4 21 9 12 20 3 9"/><path d="M3 9h18M9 4l3 16 3-16"/>', 'gem');
-      if (k.includes('flask')) return wrap('<path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3"/>', 'gem');
-      if (k.includes('armour') || k.includes('helmet') || k.includes('gloves') || k.includes('boots') || k.includes('footprint')) {
-        return wrap('<path d="M5 6l4-2h6l4 2v5c0 5-3 8-7 10-4-2-7-5-7-10z"/>', 'accent');
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    function dm(tag, opts, ...children) {
+      const node = document.createElement(tag);
+      if (opts) {
+        if (opts.className) node.className = opts.className;
+        if (opts.text !== undefined) node.textContent = String(opts.text);
+        if (opts.type) node.type = opts.type;
+        if (opts.value !== undefined) node.value = String(opts.value);
+        if (opts.title !== undefined) node.title = String(opts.title);
+        if (opts.placeholder !== undefined) node.placeholder = String(opts.placeholder);
+        if (opts.attrs) {
+          for (const [k, v] of Object.entries(opts.attrs)) {
+            if (v !== undefined && v !== null) node.setAttribute(k, String(v));
+          }
+        }
+        if (opts.dataset) {
+          for (const [k, v] of Object.entries(opts.dataset)) {
+            if (v !== undefined && v !== null) node.dataset[k] = String(v);
+          }
+        }
       }
-      if (k.includes('ring') || k.includes('amulet') || k.includes('belt') || k.includes('jewel')) {
-        return wrap('<circle cx="12" cy="13" r="6"/><path d="M9 5h6l-1.5 3h-3z"/>', 'accent');
+      for (const ch of children) {
+        if (ch === null || ch === undefined || ch === false) continue;
+        node.append(typeof ch === 'string' || typeof ch === 'number' ? document.createTextNode(String(ch)) : ch);
       }
-      return wrap('<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>', 'accent');
+      return node;
     }
-    const root = document.createElement('div');
-    root.className = 'bs-page portal-mtx';
+
+    function mkSvg(viewBox, shapes, cls, strokeW = '1.75') {
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', viewBox);
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', strokeW);
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      if (cls) svg.setAttribute('class', cls);
+      for (const [sTag, attrs] of shapes) {
+        const el = document.createElementNS(SVG_NS, sTag);
+        for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+        svg.append(el);
+      }
+      return svg;
+    }
+
+    function mtxIconEl(kind, isBox) {
+      const k = String(kind || '').toLowerCase();
+      let tone = 'accent';
+      let shapes = [['path', { d: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z' }]];
+      if (isBox || k === 'mystery box') {
+        tone = 'gem';
+        shapes = [
+          ['rect', { x: 4, y: 8, width: 16, height: 12, rx: 2 }],
+          ['path', { d: 'M12 8v12M4 12h16M12 8c-2-3-5-3-5-1s3 1 5 1zm0 0c2-3 5-3 5-1s-3 1-5 1z' }]
+        ];
+      } else if (k === 'pet') {
+        tone = 'ok';
+        shapes = [
+          ['circle', { cx: 7, cy: 9, r: 1.5 }],
+          ['circle', { cx: 12, cy: 7, r: 1.5 }],
+          ['circle', { cx: 17, cy: 9, r: 1.5 }],
+          ['path', { d: 'M8 15.5c0-2 1.8-3.5 4-3.5s4 1.5 4 3.5c0 1.5-1.5 2.5-4 2.5s-4-1-4-2.5z' }]
+        ];
+      } else if (k.includes('hideout')) {
+        tone = 'info';
+        shapes = [
+          ['path', { d: 'M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z' }],
+          ['path', { d: 'M9 21v-7h6v7' }]
+        ];
+      } else if (k === 'portal') {
+        shapes = [
+          ['circle', { cx: 12, cy: 12, r: 8 }],
+          ['circle', { cx: 12, cy: 12, r: 4 }],
+          ['path', { d: 'M12 4v2M12 18v2M4 12h2M18 12h2' }]
+        ];
+      } else if (k.includes('weapon')) {
+        shapes = [['path', { d: 'M14.5 4.5l5 5L8 21H3v-5z' }], ['path', { d: 'M13 6l5 5' }]];
+      } else if (k.includes('gem')) {
+        tone = 'gem';
+        shapes = [['polygon', { points: '6 4 18 4 21 9 12 20 3 9' }], ['path', { d: 'M3 9h18M9 4l3 16 3-16' }]];
+      } else if (k.includes('flask')) {
+        tone = 'gem';
+        shapes = [['path', { d: 'M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3' }]];
+      } else if (k.includes('armour') || k.includes('helmet') || k.includes('gloves') || k.includes('boots') || k.includes('footprint')) {
+        shapes = [['path', { d: 'M5 6l4-2h6l4 2v5c0 5-3 8-7 10-4-2-7-5-7-10z' }]];
+      } else if (k.includes('ring') || k.includes('amulet') || k.includes('belt') || k.includes('jewel')) {
+        shapes = [['circle', { cx: 12, cy: 13, r: 6 }], ['path', { d: 'M9 5h6l-1.5 3h-3z' }]];
+      }
+      return dm('span', { className: `mtx-ico mtx-ico-${tone}`, attrs: { 'aria-hidden': 'true' } }, mkSvg('0 0 24 24', shapes));
+    }
+
+    function mkOpt(value, label) {
+      return dm('option', { value, text: label });
+    }
+
+    function resolveOriginTag(item) {
+      const orig = String(item.tierOrigin || '');
+      if (orig.startsWith('manual')) return { text: d.cOriginLabels.manual, cls: 'cosm-origin-pill is-manual' };
+      if (orig === 'box_default' || item.isMysteryBox) return { text: d.cOriginLabels.box_default, cls: 'cosm-origin-pill is-box' };
+      if (orig === 'shoptag') {
+        const grp = item.shopTagGroup || 'seasonal_event';
+        return { text: d.cOriginLabels[grp] || item.shopTagId || d.cOriginLabels.seasonal_event, cls: 'cosm-origin-pill is-shoptag' };
+      }
+      if (orig === 'fallback' || item.isUncertain) return { text: d.cOriginLabels.fallback, cls: 'cosm-origin-pill is-uncertain' };
+      if (item.value > 0) return { text: `${d.cOriginLabels.price} ${numFmt(item.value)}`, cls: 'cosm-origin-pill' };
+      return null;
+    }
+
+    const account = dm('select', { dataset: { account: '' } });
+    const refresh = dm('button', { type: 'button', className: 'btn', dataset: { refresh: '' }, text: d.cAccRefresh });
+    const summaryBar = dm('div', { className: 'mtx-summary', dataset: { mtxSummary: '' } });
+    const mode = dm('div', { className: 'mtx-hero-right', dataset: { mode: '' } });
+    const results = dm('div', { className: 'bs-page', dataset: { results: '' } });
+
+    const root = dm('div', { className: 'bs-page portal-mtx' },
+      dm('div', { className: 'mtx-hero' },
+        dm('div', { className: 'mtx-hero-left' },
+          dm('div', { className: 'mtx-acc-row' },
+            dm('label', { className: 'mtx-acc-lbl' }, d.cAccLabel + ' ', account),
+            refresh
+          ),
+          summaryBar
+        ),
+        mode
+      ),
+      results
+    );
     $('pContent').replaceChildren(root);
-    root.innerHTML = `<div class="mtx-hero">
-      <div class="mtx-hero-left">
-        <div class="mtx-acc-row">
-          <label class="mtx-acc-lbl">${d.cAccLabel} <select data-account></select></label>
-          <button class="btn" data-refresh>${d.cAccRefresh}</button>
-        </div>
-        <div class="mtx-summary" data-mtx-summary></div>
-      </div>
-      <div data-mode class="mtx-hero-right"></div>
-    </div><div data-results class="bs-page"></div>`;
-    const account = root.querySelector('[data-account]');
-    const refresh = root.querySelector('[data-refresh]');
-    const mode = root.querySelector('[data-mode]');
-    const summaryBar = root.querySelector('[data-mtx-summary]');
-    const results = root.querySelector('[data-results]');
-    const option = (value, label) => `<option value="${esc(value)}">${esc(label)}</option>`;
+
     const kindName = kind => lang === 'ru' ? COSM_CATALOG_RU.itemKindMap[kind] || kind : kind;
     const numFmt = n => Number(n || 0).toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US');
 
@@ -1358,7 +1490,8 @@
         if (reloadAccounts) {
           const { accounts } = await get('accounts');
           if (!root.isConnected) return;
-          account.innerHTML = accounts.map(name => option(name, name)).join('') || option('', d.cNoAccs);
+          const opts = accounts.length ? accounts.map(name => mkOpt(name, name)) : [mkOpt('', d.cNoAccs)];
+          account.replaceChildren(...opts);
           if (accounts.includes(collectionAccount)) account.value = collectionAccount;
         }
         collectionAccount = account.value;
@@ -1367,8 +1500,16 @@
         if (snapshot.account !== account.value) throw Error();
         if (collectionCatalog?.version !== snapshot.catalog) throw Error();
         const saved = new Set(snapshot.saved);
+        const boxCounts = snapshot.boxCounts || {};
         stopSkel();
-        render({ ...snapshot, items: collectionCatalog.items.map(item => ({ ...item, saved: saved.has(item.id) })) });
+        render({
+          ...snapshot,
+          items: collectionCatalog.items.map(item => ({
+            ...item,
+            saved: saved.has(item.id),
+            boxCount: boxCounts[item.id] || 0
+          }))
+        });
       } catch {
         stopSkel();
         if (!signal.aborted && root.isConnected) results.textContent = d.loadErr;
@@ -1380,189 +1521,310 @@
       }
     }
 
-    function render({ items, dropsEnabled, petsEnabled, petTiers, progressionMode, freeMode }) {
-      const segLabels = [d.cAllShort, d.cKpiCosm, d.cKpiHo, d.cKpiPets];
-      const dotCls = ['mtx-dot-total', 'mtx-dot-cosm', 'mtx-dot-ho', 'mtx-dot-pets'];
+    function render({ items, dropsEnabled, rollMode, allowMysteryBoxes, petsEnabled, petProfiles, petTiers, noPet, tierRules, progressionMode, freeMode, ownTier, effectiveTier }) {
+      const profiles = petProfiles || petTiers || [];
+      let boxesTotal = 0;
+      let boxesSaved = 0;
       for (const item of items) {
-        item.category = item.kind === 'Pet' ? 3 : item.kind === 'Hideout' ? 2 : 1;
-        item.search = `${item.name || ''} ${item.sourceLabel || ''}`.toLowerCase();
-      }
-      const totals = collectionProgress(items);
-      const sumParts = totals.map(({ saved, total }, idx) => {
-        const lbl = idx === 0 ? d.cTotalShort : segLabels[idx].toLowerCase();
-        const val = dropsEnabled && account.value ? `${numFmt(saved)} / ${numFmt(total)}` : numFmt(total);
-        return `<span class="mtx-sum-item"><i class="mtx-dot ${dotCls[idx]}" aria-hidden="true"></i><strong>${val}</strong> ${esc(lbl)}</span>`;
-      }).join('<span class="mtx-sum-sep" aria-hidden="true">·</span>');
-      const heroProgress = dropsEnabled && account.value
-        ? `<div class="mtx-hero-prog"><progress aria-label="${esc(d.cTotal)}" value="${totals[0].saved}" max="${totals[0].total || 1}"></progress></div>`
-        : '';
-      summaryBar.innerHTML = `<div class="mtx-sum-line">${sumParts}</div>${heroProgress}`;
-
-      mode.innerHTML = `<span class="mtx-mode-pill ${dropsEnabled ? 'is-on' : 'is-off'}">${esc(dropsEnabled ? d.cDropsOn : d.cDropsOff)}</span>`
-        + (!dropsEnabled ? `<span class="mtx-open-pill">${esc(d.cOpen)}</span>` : '')
-        + `<span class="mtx-mode-pill ${petsEnabled ? 'is-on' : ''}">${esc(petsEnabled ? d.cPetsOn : d.cPetsOff)}</span>`;
-
-      const statuses = !dropsEnabled ? option('available', d.cAvailable) : account.value
-        ? option('owned', d.cUnlocked) + option('missing', d.cMissing) : '';
-      const savedCatRaw = typeof bsStorage !== 'undefined' ? Number(bsStorage.getSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsCat')) : 0;
-      let activeCat = [0, 1, 2, 3].includes(savedCatRaw) ? savedCatRaw : 0;
-      const savedTierRaw = typeof bsStorage !== 'undefined' ? Number(bsStorage.getSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsPetTier')) : 0;
-      let activePetTier = activeCat === 3 && [0, 1, 2, 3, 4].includes(savedTierRaw) ? savedTierRaw : 0;
-      const petTierCounts = [0, 0, 0, 0, 0];
-      for (const it of items) {
-        if (it.category === 3 && it.petTier >= 1 && it.petTier <= 4) {
-          petTierCounts[0]++;
-          petTierCounts[it.petTier]++;
+        item.catKey = item.isMysteryBox ? 'boxes' : item.kind === 'Pet' ? 'pets' : item.kind === 'Hideout' ? 'hideouts' : 'cosmetics';
+        item.category = item.isMysteryBox ? 4 : item.kind === 'Pet' ? 3 : item.kind === 'Hideout' ? 2 : 1;
+        item.tierKey = (item.tier !== null && item.tier !== undefined && item.tier >= 0 && item.tier <= 6) ? `T${item.tier}` : 'none';
+        item.search = `${item.name || ''} ${item.sourceLabel || ''} ${item.shopTagId || ''} ${item.tierKey}`.toLowerCase();
+        if (item.isMysteryBox) {
+          boxesTotal++;
+          if (item.saved) boxesSaved += Math.max(1, item.boxCount || 1);
         }
       }
-      const tierInfoByNum = new Map((petTiers || []).map(t => [t.tier, t]));
-      const tierCatsText = t => (t?.categories || []).map(k => d.cCats?.[k] || k).join(', ');
-      const petTierButtons = [0, 1, 2, 3, 4].map(t => {
-        const lbl = t === 0 ? d.cPetTierAll : d.cPetTierShort[t];
-        return `<button type="button" class="mtx-tier-btn${t > 0 ? ' is-tier-' + t : ''}${t === 0 ? ' active' : ''}" data-mtx-tier="${t}" aria-pressed="${t === 0}"><span>${esc(lbl)}</span><span class="cnt">${numFmt(petTierCounts[t])}</span></button>`;
-      }).join('');
-      const legendItemsHtml = progressionMode === 'free' && freeMode
-        ? `<div class="mtx-pet-legend-item"><div class="mtx-pet-legend-head"><span class="pet-tier-badge is-tier-1">${esc(d.cPetTierFull[1])}</span><span class="mtx-card-price">${esc(d.cPetRangeSpeed(freeMode.range, freeMode.speedMultiplier, freeMode.allowInstant))}</span></div><div class="mtx-pet-legend-req">${esc(d.cPetLegendFree)}</div><div class="mtx-pet-legend-cats">${esc(tierCatsText(freeMode))}</div></div>`
-        : (petTiers || []).map(t => {
-            const reqParts = [];
-            if (t.minPetValue > 0) reqParts.push(d.cPetLegendPrice(t.minPetValue));
-            if (t.minOwnedPets > 0) reqParts.push(d.cPetLegendOwned(t.minOwnedPets));
-            const reqStr = reqParts.length ? reqParts.join(' · ') : d.cPetLegendAny;
-            return `<div class="mtx-pet-legend-item"><div class="mtx-pet-legend-head"><span class="pet-tier-badge is-tier-${t.tier}">${esc(d.cPetTierFull[t.tier] || ('T' + t.tier))}</span><span class="mtx-card-price">${esc(d.cPetRangeSpeed(t.range, t.speedMultiplier, t.allowInstant))}</span></div><div class="mtx-pet-legend-req">${esc(reqStr)}</div><div class="mtx-pet-legend-cats">${esc(tierCatsText(t))}</div></div>`;
-          }).join('');
+      const totals = collectionProgress(items);
+      const sumEntries = [
+        { dot: 'mtx-dot-total', lbl: d.cTotalShort, val: dropsEnabled && account.value ? `${numFmt(totals[0].saved)} / ${numFmt(totals[0].total)}` : numFmt(totals[0].total) },
+        { dot: 'mtx-dot-cosm', lbl: d.cKpiCosm.toLowerCase(), val: dropsEnabled && account.value ? `${numFmt(totals[1].saved)} / ${numFmt(totals[1].total)}` : numFmt(totals[1].total) },
+        { dot: 'mtx-dot-ho', lbl: d.cKpiHo.toLowerCase(), val: dropsEnabled && account.value ? `${numFmt(totals[2].saved)} / ${numFmt(totals[2].total)}` : numFmt(totals[2].total) },
+        { dot: 'mtx-dot-pets', lbl: d.cKpiPets.toLowerCase(), val: dropsEnabled && account.value ? `${numFmt(totals[3].saved)} / ${numFmt(totals[3].total)}` : numFmt(totals[3].total) },
+        { dot: 'mtx-dot-boxes', lbl: d.cKpiBoxes.toLowerCase(), val: dropsEnabled && account.value ? `${numFmt(boxesSaved)} / ${numFmt(boxesTotal)}` : numFmt(boxesTotal) }
+      ];
+      const sumLine = dm('div', { className: 'mtx-sum-line' });
+      sumEntries.forEach((se, idx) => {
+        if (idx > 0) sumLine.append(dm('span', { className: 'mtx-sum-sep', attrs: { 'aria-hidden': 'true' }, text: '·' }));
+        sumLine.append(dm('span', { className: 'mtx-sum-item' },
+          dm('i', { className: `mtx-dot ${se.dot}`, attrs: { 'aria-hidden': 'true' } }),
+          dm('strong', { text: se.val }),
+          ' ' + se.lbl
+        ));
+      });
+      summaryBar.replaceChildren(sumLine);
+      if (dropsEnabled && account.value) {
+        const prog = dm('progress', { attrs: { 'aria-label': d.cTotal, value: totals[0].saved, max: totals[0].total || 1 } });
+        summaryBar.append(dm('div', { className: 'mtx-hero-prog' }, prog));
+      }
 
-      const segButtons = segLabels.map((lbl, idx) =>
-        `<button type="button" class="mtx-seg-btn ${idx === 0 ? 'active' : ''}" data-mtx-cat="${idx}" aria-pressed="${idx === 0}"><span>${esc(lbl)}</span><span class="cnt">${numFmt(totals[idx].total)}</span></button>`
-      ).join('');
-      const searchSvg = '<svg class="mtx-search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
-      results.innerHTML = `<div class="mtx-toolbar">
-          <div class="mtx-search-wrap">${searchSvg}<input type="search" class="mtx-search" aria-label="${d.cThName}" placeholder="${d.searchPh}"></div>
-          <div class="mtx-seg" role="group" aria-label="${d.cCategory}">${segButtons}</div>
-          <select data-kind aria-label="${d.cThKind}"></select>
-          <select data-status aria-label="${d.cThStatus}">${option('', d.cAllStatus) + statuses}</select>
-        </div>
-        <div class="mtx-pet-bar hidden" role="group" aria-label="${esc(d.cPetLegendTitle)}">${petTierButtons}</div>
-        <div class="mtx-pet-legend hidden">
-          <div class="mtx-pet-legend-title">${esc(d.cPetLegendTitle)}</div>
-          <div class="mtx-pet-legend-grid">${legendItemsHtml}</div>
-        </div>
-        <div class="mtx-row mtx-pager"><span aria-live="polite"></span>
-          <button class="btn" data-prev>${d.cPrev}</button><button class="btn" data-next>${d.cNext}</button>
-        </div>
-        <div class="mtx-list mtx-grid"></div>`;
-      const search = results.querySelector('.mtx-search');
-      const segBtns = results.querySelectorAll('[data-mtx-cat]');
-      const petBar = results.querySelector('.mtx-pet-bar');
-      const petLegend = results.querySelector('.mtx-pet-legend');
-      const tierBtns = results.querySelectorAll('[data-mtx-tier]');
-      const kind = results.querySelector('[data-kind]');
-      const status = results.querySelector('[data-status]');
-      const prev = results.querySelector('[data-prev]');
-      const next = results.querySelector('[data-next]');
-      const list = results.querySelector('.mtx-list');
+      const modePills = [
+        dm('span', { className: `mtx-mode-pill ${dropsEnabled ? 'is-on' : 'is-off'}`, text: dropsEnabled ? d.cDropsOn : d.cDropsOff })
+      ];
+      if (!dropsEnabled) modePills.push(dm('span', { className: 'mtx-open-pill', text: d.cOpen }));
+      modePills.push(dm('span', { className: 'mtx-mode-pill', text: rollMode === 'legacy' ? d.cRollLegacy : d.cRollTiered }));
+      modePills.push(dm('span', { className: `mtx-mode-pill ${allowMysteryBoxes ? 'is-on' : ''}`, text: allowMysteryBoxes ? d.cBoxesOn : d.cBoxesOff }));
+      modePills.push(dm('span', { className: `mtx-mode-pill ${petsEnabled ? 'is-on' : ''}`, text: petsEnabled ? d.cPetsOn : d.cPetsOff }));
+      if (account.value && petsEnabled) {
+        const effTxt = (effectiveTier !== null && effectiveTier !== undefined)
+          ? (d.cPetTierShort[effectiveTier] || `T${effectiveTier}`)
+          : d.cNoPetLabel;
+        modePills.push(dm('span', {
+          className: `cosm-tier-badge ${effectiveTier !== null && effectiveTier !== undefined ? 'is-t' + effectiveTier : 'is-nopet'}`,
+          text: `${d.cKpiTier}: ${effTxt}`
+        }));
+      }
+      mode.replaceChildren(...modePills);
+
+      const legacyCatMap = { '0': 'all', '1': 'cosmetics', '2': 'hideouts', '3': 'pets' };
+      const savedCatRaw = typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsCat') : 'all';
+      const normSavedCat = legacyCatMap[String(savedCatRaw)] || String(savedCatRaw || 'all');
+      const validCats = ['all', 'cosmetics', 'hideouts', 'pets', 'boxes'];
+      let activeCat = validCats.includes(normSavedCat) ? normSavedCat : 'all';
+
+      const savedTierRaw = typeof bsStorage !== 'undefined' ? String(bsStorage.getSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsTier') || 'all') : 'all';
+      const validTiers = ['all', 'T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
+      let activeTier = validTiers.includes(savedTierRaw) ? savedTierRaw : 'all';
+
+      const catDefs = [
+        { key: 'all', label: d.cAllShort, count: totals[0].total + boxesTotal },
+        { key: 'cosmetics', label: d.cKpiCosm, count: totals[1].total },
+        { key: 'hideouts', label: d.cKpiHo, count: totals[2].total },
+        { key: 'pets', label: d.cKpiPets, count: totals[3].total },
+        { key: 'boxes', label: d.cKpiBoxes, count: boxesTotal }
+      ];
+
+      const tierInfoByNum = new Map(profiles.map(p => [p.tier, p]));
+      const priceRuleByNum = new Map((tierRules || []).map(r => [r.tier, r]));
+      const tierCatsText = p => (p?.categories || []).map(k => d.cCats?.[k] || k).join(', ');
+
+      const searchInput = dm('input', { type: 'search', className: 'mtx-search', placeholder: d.searchPh, attrs: { 'aria-label': d.cThName } });
+      const searchIcon = mkSvg('0 0 24 24', [['circle', { cx: 11, cy: 11, r: 7 }], ['path', { d: 'M20 20l-3.5-3.5' }]], 'mtx-search-ico', '2');
+      const segGroup = dm('div', { className: 'mtx-seg', attrs: { role: 'group', 'aria-label': d.cCategory } });
+      const segBtns = catDefs.map(c => {
+        const btn = dm('button', {
+          type: 'button',
+          className: 'mtx-seg-btn' + (c.key === activeCat ? ' active' : ''),
+          dataset: { mtxCat: c.key },
+          attrs: { 'aria-pressed': String(c.key === activeCat) }
+        }, dm('span', { text: c.label }), dm('span', { className: 'cnt', text: numFmt(c.count) }));
+        segGroup.append(btn);
+        return btn;
+      });
+
+      const kindSel = dm('select', { dataset: { kind: '' }, attrs: { 'aria-label': d.cThKind } });
+      const statusSel = dm('select', { dataset: { status: '' }, attrs: { 'aria-label': d.cThStatus } });
+      statusSel.append(mkOpt('', d.cAllStatus));
+      if (!dropsEnabled) statusSel.append(mkOpt('available', d.cAvailable));
+      else if (account.value) {
+        statusSel.append(mkOpt('owned', d.cUnlocked), mkOpt('missing', d.cMissing));
+      }
+
+      const tierBar = dm('div', { className: 'mtx-tier-bar', attrs: { role: 'group', 'aria-label': d.cPetLegendTitle } });
+      const tierBtns = validTiers.map(tk => {
+        const isAll = tk === 'all';
+        const tIdx = isAll ? -1 : parseInt(tk[1], 10);
+        const btn = dm('button', {
+          type: 'button',
+          className: `mtx-tier-btn${!isAll ? ' is-t' + tIdx : ''}${tk === activeTier ? ' active' : ''}`,
+          dataset: { mtxTier: tk },
+          attrs: { 'aria-pressed': String(tk === activeTier) }
+        }, dm('span', { text: isAll ? d.cPetTierAll : tk }), dm('span', { className: 'cnt', dataset: { tierCnt: tk }, text: '0' }));
+        tierBar.append(btn);
+        return btn;
+      });
+
+      const legendGrid = dm('div', { className: 'mtx-pet-legend-grid' });
+      if (progressionMode === 'free' && freeMode) {
+        legendGrid.append(dm('div', { className: 'mtx-pet-legend-item' },
+          dm('div', { className: 'mtx-pet-legend-head' },
+            dm('span', { className: 'cosm-tier-badge is-t0', text: d.cModeFree }),
+            dm('span', { className: 'mtx-card-price', text: d.cPetRangeSpeed(freeMode.range, freeMode.speedMultiplier, freeMode.allowInstant) })
+          ),
+          dm('div', { className: 'mtx-pet-legend-req', text: d.cPetLegendFree }),
+          dm('div', { className: 'mtx-pet-legend-cats', text: tierCatsText(freeMode) })
+        ));
+      } else {
+        for (const p of profiles) {
+          const rule = priceRuleByNum.get(p.tier);
+          const reqParts = [];
+          if (rule && rule.minValue > 0) reqParts.push(d.cPetLegendPrice(rule.minValue));
+          if (p.minOwnedPets > 0) reqParts.push(d.cPetLegendOwned(p.minOwnedPets));
+          legendGrid.append(dm('div', { className: 'mtx-pet-legend-item' },
+            dm('div', { className: 'mtx-pet-legend-head' },
+              dm('span', { className: `cosm-tier-badge is-t${p.tier}`, text: d.cPetTierFull[p.tier] || `T${p.tier}` }),
+              dm('span', { className: 'mtx-card-price', text: d.cPetRangeSpeed(p.range, p.speedMultiplier, p.allowInstant) })
+            ),
+            dm('div', { className: 'mtx-pet-legend-req', text: reqParts.length ? reqParts.join(' · ') : d.cPetLegendAny }),
+            dm('div', { className: 'mtx-pet-legend-cats', text: tierCatsText(p) || '—' })
+          ));
+        }
+        if (noPet) {
+          legendGrid.append(dm('div', { className: 'mtx-pet-legend-item' },
+            dm('div', { className: 'mtx-pet-legend-head' },
+              dm('span', { className: 'cosm-tier-badge is-nopet', text: d.cNoPetLabel }),
+              dm('span', { className: 'mtx-card-price', text: d.cPetRangeSpeed(noPet.range, noPet.speedMultiplier, noPet.allowInstant) })
+            ),
+            dm('div', { className: 'mtx-pet-legend-cats', text: tierCatsText(noPet) || '—' })
+          ));
+        }
+      }
+      const petLegend = dm('div', { className: 'mtx-pet-legend hidden' },
+        dm('div', { className: 'mtx-pet-legend-title', text: d.cPetLegendTitle }),
+        legendGrid
+      );
+
+      const pageLive = dm('span', { attrs: { 'aria-live': 'polite' } });
+      const prev = dm('button', { type: 'button', className: 'btn', dataset: { prev: '' }, text: d.cPrev });
+      const next = dm('button', { type: 'button', className: 'btn', dataset: { next: '' }, text: d.cNext });
+      const pager = dm('div', { className: 'mtx-row mtx-pager' }, pageLive, prev, next);
+      const list = dm('div', { className: 'mtx-list mtx-grid' });
+
+      results.replaceChildren(
+        dm('div', { className: 'mtx-toolbar' },
+          dm('div', { className: 'mtx-search-wrap' }, searchIcon, searchInput),
+          segGroup,
+          kindSel,
+          statusSel
+        ),
+        tierBar,
+        petLegend,
+        pager,
+        list
+      );
+
       const size = 60;
-      let matches, page;
+      let matches = [], page = 1;
       const srcDisplay = item => {
         const ru = lang === 'ru' ? COSM_CATALOG_RU : null;
         return ru?.srcLabelMap?.[item.sourceLabel] || ru?.sourceNames?.[item.source] || item.sourceLabel || '';
       };
+
+      function refreshTierCounts() {
+        const counts = { all: 0, T0: 0, T1: 0, T2: 0, T3: 0, T4: 0, T5: 0, T6: 0 };
+        for (const it of items) {
+          if (activeCat !== 'all' && it.catKey !== activeCat) continue;
+          if (it.tierKey !== 'none') {
+            counts.all++;
+            counts[it.tierKey]++;
+          }
+        }
+        for (const tk of validTiers) {
+          const el = tierBar.querySelector(`[data-tier-cnt="${tk}"]`);
+          if (el) el.textContent = numFmt(counts[tk]);
+        }
+      }
+
       function draw() {
         const pages = Math.max(1, Math.ceil(matches.length / size));
-        results.querySelector('.mtx-pager').classList.toggle('hidden', pages <= 1);
+        pager.classList.toggle('hidden', pages <= 1);
         prev.disabled = page === 1;
         next.disabled = page === pages;
-        results.querySelector('[aria-live]').textContent = d.cPageInfo(page, pages, matches.length);
-        list.innerHTML = matches.slice((page - 1) * size, page * size).map(item => {
+        pageLive.textContent = d.cPageInfo(page, pages, matches.length);
+
+        const slice = matches.slice((page - 1) * size, page * size);
+        if (slice.length === 0) {
+          list.replaceChildren(dm('div', { className: 'mtx-empty', text: d.cNoItems }));
+          return;
+        }
+        const cards = slice.map(item => {
           const statusLabel = !dropsEnabled ? d.cAvailable : item.free ? d.cFree :
-            !account.value ? d.cUnknown : item.saved ? d.cOwned : d.cLocked;
-          const marker = mtxSvgForKind(item.kind);
+            !account.value ? d.cUnknown : item.saved ? (item.isMysteryBox && item.boxCount > 1 ? `${d.cOwned} ×${item.boxCount}` : d.cOwned) : d.cLocked;
           const isUnlocked = !dropsEnabled || item.free || item.saved;
-          const badgeHtml = !dropsEnabled
-            ? (item.free ? `<span class="mtx-st-pill is-free">${esc(d.cFree)}</span>` : '')
-            : `<span class="mtx-st-pill ${item.free ? 'is-free' : item.saved ? 'is-owned' : 'is-locked'}">${esc(statusLabel)}</span>`;
-          const isPetItem = item.category === 3 && item.petTier >= 1;
-          const tierObj = isPetItem ? tierInfoByNum.get(item.petTier) : null;
-          const tierTip = tierObj ? `${d.cPetTierFull[item.petTier]} · ${tierCatsText(tierObj)}` : (d.cPetTierFull[item.petTier] || '');
-          const petTierHtml = isPetItem
-            ? `<span class="pet-tier-badge is-tier-${item.petTier}" title="${esc(tierTip)}">${esc(d.cPetTierFull[item.petTier] || ('T' + item.petTier))}</span>`
-            : '';
-          const priceHtml = isPetItem && item.value > 0
-            ? `<span class="mtx-card-price">${numFmt(item.value)}</span>`
-            : '';
+
+          const metaRow = dm('div', { className: 'mtx-card-meta' },
+            dm('span', { className: 'mtx-kind-tag', text: kindName(item.kind) })
+          );
+          if (item.tier !== null && item.tier !== undefined) {
+            const tierBadge = dm('span', {
+              className: `cosm-tier-badge is-t${item.tier}`,
+              text: d.cPetTierShort[item.tier] || `T${item.tier}`
+            });
+            if (item.isPet) {
+              const pObj = tierInfoByNum.get(item.tier);
+              tierBadge.title = pObj ? `${d.cPetTierFull[item.tier]} · ${tierCatsText(pObj)}` : (d.cPetTierFull[item.tier] || '');
+            }
+            metaRow.append(tierBadge);
+          }
+          const origInfo = resolveOriginTag(item);
+          if (origInfo) metaRow.append(dm('span', { className: origInfo.cls, text: origInfo.text }));
+
+          if (!dropsEnabled) {
+            if (item.free) metaRow.append(dm('span', { className: 'mtx-st-pill is-free', text: d.cFree }));
+          } else {
+            metaRow.append(dm('span', {
+              className: `mtx-st-pill ${item.free ? 'is-free' : item.saved ? 'is-owned' : 'is-locked'}`,
+              text: statusLabel
+            }));
+          }
+
+          const body = dm('div', { className: 'mtx-card-body' },
+            dm('div', { className: 'mtx-card-name', title: item.name, text: item.name }),
+            metaRow
+          );
           const srcTxt = srcDisplay(item);
-          const leagueHtml = isPetItem && srcTxt
-            ? `<div class="mtx-card-league" title="${esc(srcTxt)}">${esc(srcTxt)}</div>`
-            : '';
-          return `<article class="mtx-card ${isUnlocked ? 'is-open' : 'is-locked'}" title="${esc(statusLabel)}">
-            <span class="mtx-ico mtx-ico-${marker.tone}" aria-hidden="true">${marker.svg}</span>
-            <div class="mtx-card-body">
-              <div class="mtx-card-name" title="${esc(item.name)}">${esc(item.name)}</div>
-              <div class="mtx-card-meta"><span class="mtx-kind-tag">${esc(kindName(item.kind))}</span>${petTierHtml}${priceHtml}${badgeHtml}</div>
-              ${leagueHtml}
-            </div>
-          </article>`;
-        }).join('') || `<div class="mtx-empty">${esc(d.cNoItems)}</div>`;
+          if (srcTxt) body.append(dm('div', { className: 'mtx-card-league', title: srcTxt, text: srcTxt }));
+
+          return dm('article', { className: `mtx-card ${isUnlocked ? 'is-open' : 'is-locked'}`, title: statusLabel },
+            mtxIconEl(item.kind, item.isMysteryBox),
+            body
+          );
+        });
+        list.replaceChildren(...cards);
       }
+
       function filter() {
-        const query = search.value.trim().toLowerCase();
-        const type = kind.value, state = status.value;
-        matches = items.filter(item => (!activeCat || item.category === activeCat)
-          && (!activePetTier || (item.category === 3 && item.petTier === activePetTier))
+        const query = searchInput.value.trim().toLowerCase();
+        const type = kindSel.value, state = statusSel.value;
+        matches = items.filter(item =>
+          (activeCat === 'all' || item.catKey === activeCat)
+          && (activeTier === 'all' || item.tierKey === activeTier)
           && (!type || type === item.kind)
           && (!dropsEnabled || !state || (item.free || item.saved) === (state === 'owned'))
           && item.search.includes(query));
         page = 1;
         draw();
       }
-      function syncPetControls() {
-        const showPets = activeCat === 3 || activePetTier > 0;
-        petBar.classList.toggle('hidden', !showPets);
-        petLegend.classList.toggle('hidden', activeCat !== 3);
-      }
+
       function updateCategory(nextCat, persist = true) {
-        activeCat = [0, 1, 2, 3].includes(nextCat) ? nextCat : 0;
-        if (activeCat !== 3) activePetTier = 0;
+        activeCat = validCats.includes(nextCat) ? nextCat : 'all';
         if (persist && typeof bsStorage !== 'undefined') {
-          bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsCat', String(activeCat));
-          bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsPetTier', String(activePetTier));
+          bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsCat', activeCat);
         }
         segBtns.forEach(btn => {
-          const isAct = Number(btn.dataset.mtxCat) === activeCat;
+          const isAct = btn.dataset.mtxCat === activeCat;
           btn.classList.toggle('active', isAct);
           btn.setAttribute('aria-pressed', String(isAct));
         });
-        tierBtns.forEach(btn => {
-          const isAct = Number(btn.dataset.mtxTier) === activePetTier;
-          btn.classList.toggle('active', isAct);
-          btn.setAttribute('aria-pressed', String(isAct));
-        });
-        syncPetControls();
-        const kinds = [...new Set(items.filter(x => !activeCat || x.category === activeCat).map(x => x.kind))];
-        const prevKind = kind.value;
-        kind.innerHTML = option('', d.cAllKinds) + kinds.sort((a, b) => kindName(a).localeCompare(kindName(b), lang))
-          .map(k => option(k, kindName(k))).join('');
-        if (kinds.includes(prevKind)) kind.value = prevKind;
+        petLegend.classList.toggle('hidden', activeCat !== 'pets');
+        refreshTierCounts();
+
+        const kinds = [...new Set(items.filter(x => activeCat === 'all' || x.catKey === activeCat).map(x => x.kind))];
+        const prevKind = kindSel.value;
+        const kindOpts = [mkOpt('', d.cAllKinds), ...kinds.sort((a, b) => kindName(a).localeCompare(kindName(b), lang)).map(k => mkOpt(k, kindName(k)))];
+        kindSel.replaceChildren(...kindOpts);
+        if (kinds.includes(prevKind)) kindSel.value = prevKind;
         filter();
       }
+
       segBtns.forEach(btn => {
-        btn.onclick = () => updateCategory(Number(btn.dataset.mtxCat), true);
+        btn.onclick = () => updateCategory(btn.dataset.mtxCat, true);
       });
       tierBtns.forEach(btn => {
         btn.onclick = () => {
-          activePetTier = Number(btn.dataset.mtxTier);
+          activeTier = btn.dataset.mtxTier;
           if (typeof bsStorage !== 'undefined') {
-            bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsPetTier', String(activePetTier));
+            bsStorage.setSubtab(PORTAL_SUBTABS_KEY, 'cosmeticsTier', activeTier);
           }
           tierBtns.forEach(b => {
-            const isAct = Number(b.dataset.mtxTier) === activePetTier;
+            const isAct = b.dataset.mtxTier === activeTier;
             b.classList.toggle('active', isAct);
             b.setAttribute('aria-pressed', String(isAct));
           });
-          syncPetControls();
           filter();
         };
       });
-      search.oninput = kind.onchange = status.onchange = filter;
+      searchInput.oninput = kindSel.onchange = statusSel.onchange = filter;
       prev.onclick = () => { page--; draw(); };
       next.onclick = () => { page++; draw(); };
       updateCategory(activeCat, false);

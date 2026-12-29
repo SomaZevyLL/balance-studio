@@ -1133,8 +1133,15 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         }
         Group("fastcampaign", L("Ускоренная кампания · только боевые зоны актов 1–10", "Fast Campaign · Acts 1–10 combat areas only"), "»");
         Compare(new FastCampaignConfig(), s.FastCampaign);
-        Group("cosmetics", L("MTX и питомцы", "MTX and Pets"), "✥");
-        Compare(new CosmeticsPetsConfig(), s.Cosmetics);
+        if (s.Cosmetics.AnyActive)
+        {
+            Group("cosmetics", L("MTX и питомцы", "MTX and Pets"), "✥");
+            var defCosm = new CosmeticsPetsConfig();
+            if (s.Cosmetics.Drops.Enabled)
+                Compare(defCosm.Drops, s.Cosmetics.Drops, L("Выпадение косметики", "Cosmetic Drops"));
+            if (s.Cosmetics.Pets.Enabled)
+                Compare(defCosm.Pets, s.Cosmetics.Pets, L("Питомцы и автосбор", "Pets & Auto-Loot"));
+        }
         if (s.Challenges.Enabled)
         {
             Group("challenges", L("Испытания", "Challenges"), "★");
@@ -1934,6 +1941,26 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
             "AllAttributesPerLevel" => "Все характеристики за уровень",
             "AllEleResPct" => "Сопротивления стихиям (%)",
             "AllowExpiredPets" => "Питомцы прошлых сезонов",
+            "AllowHideouts" => "Убежища в коробках",
+            "AllowPets" => "Питомцы в коробках",
+            "CollectionBonusEnabled" => "Бонус коллекции питомцев",
+            "DefaultBoxTier" => "Базовый тир коробок",
+            "IntraTierPriceStrength" => "Внутритировая сила цены",
+            "IntraTierPriceWeights" => "Внутритировые веса по цене",
+            "ItemOverrides" => "Ручные тиры предметов",
+            "KindOverrides" => "Ручные тиры категорий",
+            "MysteryBoxes" => "Загадочные коробки",
+            "NoPet" => "Профиль без питомца",
+            "PreventDuplicates" => "Защита от дубликатов",
+            "PricelessFallbackTier" => "Тир неизвестных бесценных",
+            "PricelessTagTiers" => "Тиры бесценных по ShopTag",
+            "RewardMaxTier" => "Макс. тир награды",
+            "RewardMinTier" => "Мин. тир награды",
+            "RewardTierWeights" => "Веса тиров коробок",
+            "RollMode" => "Режим выборки тиров",
+            "ShopTagOverrides" => "Ручные тиры ShopTag",
+            "TierSystem" => "Система тиров T0–T6",
+            "UseCustomTierWeights" => "Свои веса тиров коробок",
             "AllowFireworks" => "Фейерверки",
             "AllowInstant" => "Мгновенный подбор",
             "AllowMagic" => "Магические предметы",

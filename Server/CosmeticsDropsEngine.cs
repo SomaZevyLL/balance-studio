@@ -8,6 +8,59 @@ namespace BalanceStudio;
 
 public sealed record CosmeticSource(string Id, string Label, string Kind, string[] Match, string? Fallback);
 
+public sealed record ShopTagInfo(string Id, string Name, string Group, int TotalCount, int PricelessCount);
+
+public sealed record MysteryBoxEntry(uint Hash, string Name, string BoxId, string BundleId, int CatalogIndex);
+
+public readonly record struct ResolvedCosmeticTier(
+    int? Tier,
+    bool Excluded,
+    string Origin,
+    string OriginDetail,
+    bool IsUncertain,
+    bool SameBaseHint)
+{
+    public string TierLabel => Tier is int t ? CosmeticTierUtil.Label(t) : CosmeticTierUtil.ExcludeValue;
+}
+
+public sealed record CosmeticDropFeedEvent(
+    Player Player,
+    string Name,
+    string Kind,
+    string? Tier,
+    string Source,
+    string Detail,
+    bool IsMysteryBox,
+    IReadOnlyList<string>? ExtraTags = null);
+
+public sealed record MysteryBoxOpenResult(
+    bool Handled,
+    bool Opened,
+    string? Error,
+    string? BoxName,
+    string? RewardName,
+    string? RewardKind,
+    int? RewardTier,
+    int RewardCode,
+    int RemainingBoxes);
+
+public sealed record CatalogTierSummary(
+    int TotalCatalog,
+    int TotalCosmetics,
+    int TotalHideouts,
+    int TotalPets,
+    int TotalMysteryBoxes,
+    int TotalPriceless,
+    int[] AllTierCounts,
+    int ExcludedCount,
+    int[] DroppableTierCounts,
+    int[] PetTierCounts,
+    int[] HideoutTierCounts,
+    int[] BoxTierCounts,
+    double[] TierDropChancesPct,
+    Dictionary<string, int> PricelessGroupCounts,
+    int BoughtUniformHideoutCount);
+
 public sealed class CosmeticEntry
 {
     public int Index { get; init; }
@@ -20,14 +73,21 @@ public sealed class CosmeticEntry
     public int Copies { get; init; } = 1;
     public bool Always { get; init; }
     public int Value { get; init; }
+    public string ShopTagId { get; init; } = "";
+    public string ShopTagName { get; init; } = "";
+    public string ShopTagGroup { get; init; } = "unknown";
+    public string MtxItemId { get; init; } = "";
+    public bool IsMysteryBox { get; init; }
+    public bool IsFakeMysteryBox { get; init; }
 }
 
 public sealed record HideoutEntry(int Row, string Name, string Kind, string Source, int Weight, int Value);
 
 /// <summary>
 /// Module A: Cosmetic Drops Engine — standalone, autonomous replacement for cosmeticdrops.
-/// Reads Data/cosmetics.json from balance-studio, supports live toggle (no-op when disabled),
-/// auto-migrates legacy cosmeticdrops saves, and adds First-Pet Boost for auto-loot synergy.
+/// Supports unified T0..T6 rarity tiers across all cosmetics/hideouts/pets/mystery boxes,
+/// read-only client.db ShopTag classification for priceless items, manual overrides,
+/// two-stage tiered rolling + legacy mode, and atomic Mystery Box opening via GameEvents.OpenMysteryBox.
 /// </summary>
 public sealed class CosmeticsDropsEngine : IDisposable
 {
@@ -51,6 +111,21 @@ public sealed class CosmeticsDropsEngine : IDisposable
         "LeagueBetrayal/Catarina", "LeagueExpedition/ExpeditionBoss", "LeagueBreach/BreachBoss",
     ];
 
+    static readonly HashSet<string> PrestigeSupporterShopTags = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "ReleaseSupporterPacksTheme",
+        "PoE2EarlyAccessTheme",
+        "PoE2FullRelease",
+        "ForsakenMastersTheme",
+        "AwakeningTheme",
+        "AscendancyTheme",
+        "AtlasTheme",
+        "FallofOriathTheme",
+        "AtlasWarTheme",
+        "OriginatorsTheme",
+        "AwakenersTheme",
+    };
+
     static readonly JsonSerializerOptions SaveJsonOptions = new()
     {
         WriteIndented = false,
@@ -64,6 +139,11 @@ public sealed class CosmeticsDropsEngine : IDisposable
     readonly List<CosmeticSource> _sources = [];
     readonly List<CosmeticEntry> _cosmetics = [];
     readonly HashSet<uint> _petHashes;
+    readonly HashSet<uint> _mysteryBoxHashes = [];
+    readonly List<MysteryBoxEntry> _mysteryBoxes = [];
+    readonly Dictionary<uint, MysteryBoxEntry> _mysteryBoxByHash = [];
+    readonly Dictionary<uint, (string TagId, string TagName, string MtxId)> _mtxMetaByHash = [];
+    readonly List<ShopTagInfo> _shopTags = [];
     readonly object _poolGate = new();
     volatile DropIndex _index;
     readonly Dictionary<uint, CosmeticEntry> _byHash = [];
@@ -85,10 +165,10 @@ public sealed class CosmeticsDropsEngine : IDisposable
     public event Action<string>? AccountCollectionChanged;
 
     /// <summary>
-    /// Optional observer notified on fresh live cosmetic or hideout unlocks (player, name, kind, source, detail).
-    /// Used by DropFeedService (and ready for future P3.1 Mystery Box / tier integration).
+    /// Optional observer notified on fresh live cosmetic/hideout unlocks, Mystery Box drops, and Mystery Box opens.
+    /// Used by DropFeedService.
     /// </summary>
-    public Action<Player, string, string, string, string>? CosmeticDropped { get; set; }
+    public Action<CosmeticDropFeedEvent>? CosmeticDropped { get; set; }
 
     public CosmeticsDropsEngine(BalanceStudioState state, string modFolder, Action<string> log)
     {
@@ -99,9 +179,11 @@ public sealed class CosmeticsDropsEngine : IDisposable
         Directory.CreateDirectory(_savesFolder);
 
         LoadHideoutMetadata();
+        LoadClientDbMetadata();
         LoadCatalog(Path.Combine(modFolder, "Data", "cosmetics.json"));
         LoadFreeUncatalogued();
         LoadOtherMods(modFolder);
+        BuildShopTagCatalog();
         Pets = _cosmetics.Where(IsPet).ToArray();
         _petHashes = Pets.Where(c => !IsExpiredPet(c)).Select(c => c.Hash).ToHashSet();
         _index = BuildIndex(Cfg);
@@ -116,10 +198,15 @@ public sealed class CosmeticsDropsEngine : IDisposable
     public IReadOnlyList<CosmeticEntry> Cosmetics => _cosmetics;
     internal IReadOnlyList<CosmeticEntry> Pets { get; }
     public IReadOnlyList<HideoutEntry> Hideouts => _hideouts;
+    public IReadOnlyList<MysteryBoxEntry> MysteryBoxes => _mysteryBoxes;
+    public IReadOnlyList<ShopTagInfo> ShopTags => _shopTags;
     public IReadOnlyDictionary<uint, CosmeticEntry> ByHash => _byHash;
     public IReadOnlyDictionary<int, HideoutEntry> HideoutByRow => _hideoutByRow;
     public IReadOnlyDictionary<uint, int> HideoutRowByMtxHash => _hideoutRowByMtxHash;
     public IReadOnlyDictionary<int, uint> HideoutMtxHashByRow => _hideoutMtxHashByRow;
+
+    public bool IsMysteryBox(CosmeticEntry c) => c.IsMysteryBox || _mysteryBoxHashes.Contains(c.Hash);
+    public bool IsMysteryBoxHash(uint hash) => _mysteryBoxHashes.Contains(hash);
 
     public bool IsMtxHideoutRow(int row) => _mtxHideoutRows.Contains(row) || HideoutCatalog.IsMtx(row);
 
@@ -133,6 +220,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
         if (Volatile.Read(ref _disposed) != 0) return;
         _handles.Add(GameEvents.OwnedCosmetics.Add(ownerId, OwnedCosmetics));
         _handles.Add(GameEvents.OwnedHideouts.Add(ownerId, OwnedHideouts));
+        _handles.Add(GameEvents.OpenMysteryBox.Add(ownerId, OnOpenMysteryBoxAsync));
         _handles.Add(GameEvents.Drops.Add(ownerId, OnDrops));
         _handles.Add(GameEvents.ChestDrops.Add(ownerId, OnChestDrops));
         _handles.Add(GameEvents.PlayerEntered.Add(ownerId, OnPlayerEnteredAsync));
@@ -146,7 +234,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
         _handles.Clear();
     }
 
-    // ---- Catalog Loading ----------------------------------------------------------------------
+    // ---- Catalog & Client.db Read-Only Metadata Loading ---------------------------------------
 
     void LoadHideoutMetadata()
     {
@@ -197,6 +285,145 @@ public sealed class CosmeticsDropsEngine : IDisposable
         }
     }
 
+    void LoadClientDbMetadata()
+    {
+        _mtxMetaByHash.Clear();
+        _mysteryBoxHashes.Clear();
+        _mysteryBoxes.Clear();
+        _mysteryBoxByHash.Clear();
+
+        var shopTagsByRow = new Dictionary<int, (string Id, string Name)>();
+        if (ClientTables.TableOrNull("ShopTag") is { } stTable)
+        {
+            foreach (var row in stTable)
+            {
+                string id = (row.TextOrNull("Id") ?? "").Trim();
+                string name = (row.TextOrNull("Name") ?? "").Trim();
+                if (id.Length > 0 || name.Length > 0)
+                    shopTagsByRow[row.Index] = (id, name.Length > 0 ? name : id);
+            }
+        }
+
+        var mtxTypes = ClientTables.TableOrNull("MtxTypes");
+        if (mtxTypes is null) return;
+
+        var hashByMtxRow = new uint[mtxTypes.Count];
+        var nameByMtxRow = new string[mtxTypes.Count];
+        for (int i = 0; i < mtxTypes.Count; i++)
+        {
+            var row = mtxTypes[i];
+            uint hash = row.UInt("HASH32");
+            if (hash == 0) continue;
+            hashByMtxRow[i] = hash;
+            nameByMtxRow[i] = row.TextOrNull("Name") ?? "";
+            string mtxId = row.TextOrNull("Id") ?? "";
+            string tagId = "";
+            string tagName = "";
+            if (row.IntOrNull("ShopTag") is int stIdx && shopTagsByRow.TryGetValue(stIdx, out var st))
+            {
+                tagId = st.Id;
+                tagName = st.Name;
+            }
+            _mtxMetaByHash.TryAdd(hash, (tagId, tagName, mtxId));
+        }
+
+        if (ClientTables.TableOrNull("MysteryBoxes") is { } mbTable)
+        {
+            foreach (var row in mbTable)
+            {
+                if (row.LongOrNull("MtxTypesKey") is not long key || key < 0 || key >= hashByMtxRow.Length) continue;
+                uint hash = hashByMtxRow[(int)key];
+                if (hash == 0 || !_mysteryBoxHashes.Add(hash)) continue;
+                string boxName = nameByMtxRow[(int)key];
+                string boxId = row.TextOrNull("BoxId") ?? "";
+                string bundleId = row.TextOrNull("BundleId") ?? "";
+                _mysteryBoxByHash[hash] = new MysteryBoxEntry(hash, boxName, boxId, bundleId, -1);
+            }
+        }
+    }
+
+    public static string ClassifyShopTagGroup(string? shopTagId, string? mtxItemId, bool isMysteryBox)
+    {
+        if (isMysteryBox) return "mystery_box";
+        string tag = (shopTagId ?? "").Trim();
+        string mid = (mtxItemId ?? "").Trim();
+
+        if (tag.Equals("RaceRewards", StringComparison.OrdinalIgnoreCase)
+            || mid.Contains("/RaceRewards/", StringComparison.OrdinalIgnoreCase))
+            return "race";
+
+        if (tag.Equals("ChallengeRewardsTheme", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("ChallengeRewards", StringComparison.OrdinalIgnoreCase))
+            return "challenge";
+
+        if (tag.Equals("KiracsVaultTheme", StringComparison.OrdinalIgnoreCase))
+            return "kirac_vault";
+
+        if (tag.StartsWith("Core20", StringComparison.OrdinalIgnoreCase))
+            return "core_supporter";
+
+        if (PrestigeSupporterShopTags.Contains(tag)
+            || tag.Contains("Supporter", StringComparison.OrdinalIgnoreCase))
+            return "supporter_prestige";
+
+        if (tag.Equals("MiscellaneousTheme", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("EffectsTheme", StringComparison.OrdinalIgnoreCase))
+            return "promo_misc";
+
+        if (tag.Equals("ConsumableTheme", StringComparison.OrdinalIgnoreCase)
+            || tag.Equals("Consumable", StringComparison.OrdinalIgnoreCase))
+            return "consumable";
+
+        if (tag.Length > 0)
+            return "seasonal_event";
+
+        return "unknown";
+    }
+
+    CosmeticEntry CreateEntry(int index, uint hash, string name, string kind, string set, string? source, int weight, int copies, bool always, int value)
+    {
+        bool isBox = _mysteryBoxHashes.Contains(hash);
+        bool isFakeBox = !isBox && name.Contains("Mystery Box", StringComparison.OrdinalIgnoreCase);
+        string tagId = "", tagName = "", mtxId = "";
+        if (_mtxMetaByHash.TryGetValue(hash, out var meta))
+        {
+            tagId = meta.TagId;
+            tagName = meta.TagName;
+            mtxId = meta.MtxId;
+        }
+        string group = ClassifyShopTagGroup(tagId, mtxId, isBox);
+        var entry = new CosmeticEntry
+        {
+            Index = index,
+            Hash = hash,
+            Name = name,
+            Kind = kind,
+            Set = set,
+            Source = source,
+            Weight = weight,
+            Copies = copies,
+            Always = always,
+            Value = value,
+            ShopTagId = tagId,
+            ShopTagName = tagName,
+            ShopTagGroup = group,
+            MtxItemId = mtxId,
+            IsMysteryBox = isBox,
+            IsFakeMysteryBox = isFakeBox,
+        };
+        if (isBox && _mysteryBoxByHash.TryGetValue(hash, out var mb))
+        {
+            var bound = mb with
+            {
+                Name = name.Length > 0 ? name : mb.Name,
+                CatalogIndex = index,
+            };
+            _mysteryBoxByHash[hash] = bound;
+            _mysteryBoxes.Add(bound);
+        }
+        return entry;
+    }
+
     void LoadCatalog(string file)
     {
         if (!File.Exists(file))
@@ -223,19 +450,17 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 // Hideout unlock MTX records (e.g. Wildfire Clearing Hideout) are governed exclusively by
                 // the unified hideouts catalog so they never leak as free "Account" cosmetics in M -> ACCOUNT.
                 if (_hideoutRowByMtxHash.ContainsKey(hash)) continue;
-                var c = new CosmeticEntry
-                {
-                    Index = _cosmetics.Count,
-                    Hash = hash,
-                    Name = e.GetProperty("name").GetString() ?? "",
-                    Kind = e.GetProperty("kind").GetString() ?? "",
-                    Set = e.TryGetProperty("set", out var st) ? st.GetString() ?? "" : "",
-                    Source = e.TryGetProperty("source", out var src) && src.ValueKind == JsonValueKind.String ? src.GetString() : null,
-                    Weight = e.TryGetProperty("weight", out var w) ? w.GetInt32() : 8,
-                    Copies = e.TryGetProperty("copies", out var cp) ? cp.GetInt32() : 1,
-                    Always = e.TryGetProperty("always", out var al) && al.GetBoolean(),
-                    Value = e.TryGetProperty("value", out var v) ? v.GetInt32() : 0,
-                };
+                var c = CreateEntry(
+                    _cosmetics.Count,
+                    hash,
+                    e.GetProperty("name").GetString() ?? "",
+                    e.GetProperty("kind").GetString() ?? "",
+                    e.TryGetProperty("set", out var st) ? st.GetString() ?? "" : "",
+                    e.TryGetProperty("source", out var src) && src.ValueKind == JsonValueKind.String ? src.GetString() : null,
+                    e.TryGetProperty("weight", out var w) ? w.GetInt32() : 8,
+                    e.TryGetProperty("copies", out var cp) ? cp.GetInt32() : 1,
+                    e.TryGetProperty("always", out var al) && al.GetBoolean(),
+                    e.TryGetProperty("value", out var v) ? v.GetInt32() : 0);
                 _cosmetics.Add(c);
                 _byHash.TryAdd(c.Hash, c);
             }
@@ -277,25 +502,40 @@ public sealed class CosmeticsDropsEngine : IDisposable
                     uint hash = e.GetProperty("hash").GetUInt32();
                     if (_byHash.ContainsKey(hash) || _hideoutRowByMtxHash.ContainsKey(hash)) continue;
                     if (known.Count > 0 && !known.Contains(hash)) continue;
-                    var c = new CosmeticEntry
-                    {
-                        Index = _cosmetics.Count,
-                        Hash = hash,
-                        Name = e.GetProperty("name").GetString() ?? "",
-                        Kind = e.TryGetProperty("kind", out var k) ? k.GetString() ?? "" : "",
-                        Set = e.TryGetProperty("set", out var st) ? st.GetString() ?? "" : "",
-                        Source = e.TryGetProperty("source", out var src) && src.ValueKind == JsonValueKind.String ? src.GetString() : null,
-                        Weight = e.TryGetProperty("weight", out var w) ? w.GetInt32() : 8,
-                        Copies = e.TryGetProperty("copies", out var cp) ? cp.GetInt32() : 1,
-                        Always = e.TryGetProperty("always", out var al) && al.GetBoolean(),
-                        Value = e.TryGetProperty("value", out var v) ? v.GetInt32() : 0,
-                    };
+                    var c = CreateEntry(
+                        _cosmetics.Count,
+                        hash,
+                        e.GetProperty("name").GetString() ?? "",
+                        e.TryGetProperty("kind", out var k) ? k.GetString() ?? "" : "",
+                        e.TryGetProperty("set", out var st) ? st.GetString() ?? "" : "",
+                        e.TryGetProperty("source", out var src) && src.ValueKind == JsonValueKind.String ? src.GetString() : null,
+                        e.TryGetProperty("weight", out var w) ? w.GetInt32() : 8,
+                        e.TryGetProperty("copies", out var cp) ? cp.GetInt32() : 1,
+                        e.TryGetProperty("always", out var al) && al.GetBoolean(),
+                        e.TryGetProperty("value", out var v) ? v.GetInt32() : 0);
                     _cosmetics.Add(c);
                     _byHash.TryAdd(c.Hash, c);
                 }
             }
             catch (Exception ex) { _log($"{file}: not read: {ex.Message}"); }
         }
+    }
+
+    void BuildShopTagCatalog()
+    {
+        _shopTags.Clear();
+        var map = new Dictionary<string, (string Name, string Group, int Total, int Priceless)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var c in _cosmetics)
+        {
+            if (string.IsNullOrWhiteSpace(c.ShopTagId)) continue;
+            if (!map.TryGetValue(c.ShopTagId, out var acc))
+                acc = (c.ShopTagName.Length > 0 ? c.ShopTagName : c.ShopTagId, c.ShopTagGroup, 0, 0);
+            acc.Total++;
+            if (c.Value <= 0) acc.Priceless++;
+            map[c.ShopTagId] = acc;
+        }
+        foreach (var (id, info) in map.OrderByDescending(kv => kv.Value.Priceless).ThenByDescending(kv => kv.Value.Total).ThenBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase))
+            _shopTags.Add(new ShopTagInfo(id, info.Name, info.Group, info.Total, info.Priceless));
     }
 
     void LoadFreeUncatalogued()
@@ -337,6 +577,266 @@ public sealed class CosmeticsDropsEngine : IDisposable
         }
     }
 
+    // ---- Unified Tier Resolution (T0..T6) -----------------------------------------------------
+
+    static int ResolvePriceTier(int value, CosmeticTierSystemConfig ts)
+    {
+        var tiers = ts.Tiers is { Count: CosmeticTierUtil.TierCount } ? ts.Tiers : CosmeticTierSystemConfig.DefaultTiers();
+        for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
+        {
+            if (value >= tiers[i].MinValue)
+                return i;
+        }
+        return CosmeticTierUtil.MaxTier;
+    }
+
+    static bool TryResolveOverride(string? raw, string origin, string detail, out ResolvedCosmeticTier resolved)
+    {
+        resolved = default;
+        if (!CosmeticTierUtil.TryParseOverrideValue(raw, out string norm)) return false;
+        if (norm == CosmeticTierUtil.ExcludeValue)
+        {
+            resolved = new ResolvedCosmeticTier(null, true, origin, detail, false, false);
+            return true;
+        }
+        if (CosmeticTierUtil.TryParseTier(norm, out int tier))
+        {
+            resolved = new ResolvedCosmeticTier(tier, false, origin, detail, false, false);
+            return true;
+        }
+        return false;
+    }
+
+    public ResolvedCosmeticTier ResolveCosmeticTier(CosmeticEntry c, CosmeticDropsConfig? cfg = null)
+    {
+        var d = cfg ?? Cfg;
+        var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
+
+        // 1. Manual item override (highest priority)
+        string itemKey = "c" + c.Hash;
+        if (ts.ItemOverrides is not null && ts.ItemOverrides.TryGetValue(itemKey, out var itemOv)
+            && TryResolveOverride(itemOv, "manual_item", "manual", out var ovItem))
+            return ovItem;
+
+        // 2. Manual kind/category override
+        if (!string.IsNullOrEmpty(c.Kind) && ts.KindOverrides is not null
+            && ts.KindOverrides.TryGetValue(c.Kind, out var kindOv)
+            && TryResolveOverride(kindOv, "manual_kind", c.Kind, out var ovKind))
+            return ovKind;
+
+        // 3. Manual exact ShopTag override
+        if (!string.IsNullOrEmpty(c.ShopTagId) && ts.ShopTagOverrides is not null
+            && ts.ShopTagOverrides.TryGetValue(c.ShopTagId, out var stOv)
+            && TryResolveOverride(stOv, "manual_shoptag", c.ShopTagId, out var ovTag))
+            return ovTag;
+
+        // 4. Real Mystery Box (governed by MysteryBoxConfig.DefaultBoxTier unless manually overridden above)
+        if (IsMysteryBox(c))
+            return new ResolvedCosmeticTier(
+                Math.Clamp(d.MysteryBoxes?.DefaultBoxTier ?? 2, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier),
+                false,
+                "box_default",
+                "MysteryBoxes",
+                false,
+                false);
+
+        // 5. Service / Expired exclusions
+        if (IsServiceExcluded(c, d, out string svcDetail))
+            return new ResolvedCosmeticTier(null, true, "excluded", svcDetail, false, false);
+
+        // 6. Confirmed ShopTag / source rule for priceless (value == 0) items
+        if (c.Value <= 0)
+        {
+            string group = string.IsNullOrEmpty(c.ShopTagGroup) ? "unknown" : c.ShopTagGroup;
+            var groupMap = ts.PricelessTagTiers ?? CosmeticTierSystemConfig.DefaultPricelessTagTiers();
+            if (!group.Equals("unknown", StringComparison.OrdinalIgnoreCase))
+            {
+                string detail = c.ShopTagId.Length > 0 ? c.ShopTagId : group;
+                if (groupMap.TryGetValue(group, out var grpVal)
+                    && TryResolveOverride(grpVal, "shoptag", detail, out var fromGroup))
+                    return fromGroup;
+            }
+
+            // 8. Fallback for unknown priceless (value == 0 without ShopTag)
+            if (groupMap.TryGetValue("unknown", out var unkVal)
+                && string.Equals(unkVal, CosmeticTierUtil.ExcludeValue, StringComparison.OrdinalIgnoreCase))
+                return new ResolvedCosmeticTier(null, true, "excluded", "unknown", true, false);
+
+            int fbTier = CosmeticTierUtil.TryParseTier(groupMap.GetValueOrDefault("unknown"), out int parsedUnk)
+                ? parsedUnk
+                : Math.Clamp(ts.PricelessFallbackTier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
+            return new ResolvedCosmeticTier(fbTier, false, "fallback", "unknown", true, false);
+        }
+
+        // 7. Price thresholds (value > 0)
+        int priceTier = ResolvePriceTier(c.Value, ts);
+        return new ResolvedCosmeticTier(priceTier, false, "price", $"price:{c.Value}", false, false);
+    }
+
+    public ResolvedCosmeticTier ResolveHideoutTier(HideoutEntry h, CosmeticDropsConfig? cfg = null)
+    {
+        var d = cfg ?? Cfg;
+        var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
+
+        // 1. Manual hideout item override ("h<row>")
+        string key = "h" + h.Row;
+        if (ts.ItemOverrides is not null && ts.ItemOverrides.TryGetValue(key, out var itemOv)
+            && TryResolveOverride(itemOv, "manual_item", "manual", out var ovItem))
+            return ovItem;
+
+        // 2. Manual kind override ("Hideout")
+        if (ts.KindOverrides is not null && ts.KindOverrides.TryGetValue("Hideout", out var kindOv)
+            && TryResolveOverride(kindOv, "manual_kind", "Hideout", out var ovKind))
+            return ovKind;
+
+        // 3. Price thresholds (all 75 bought hideouts share uniform 600 base value -> SameBaseHint = true)
+        if (h.Value > 0)
+        {
+            int priceTier = ResolvePriceTier(h.Value, ts);
+            bool uniformBought = string.Equals(h.Kind, "bought", StringComparison.OrdinalIgnoreCase) && h.Value == 600;
+            return new ResolvedCosmeticTier(priceTier, false, "price", $"price:{h.Value}", false, uniformBought);
+        }
+
+        int fbTier = Math.Clamp(ts.PricelessFallbackTier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
+        return new ResolvedCosmeticTier(fbTier, false, "fallback", "unknown", true, false);
+    }
+
+    public int ResolvePriceTierValue(int value, CosmeticDropsConfig? cfg = null) =>
+        ResolvePriceTier(value, (cfg ?? Cfg).TierSystem ?? new CosmeticTierSystemConfig());
+
+    public CatalogTierSummary ComputeCatalogTierSummary(CosmeticDropsConfig? cfg = null)
+    {
+        var d = cfg ?? Cfg;
+        var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
+        var allCounts = new int[CosmeticTierUtil.TierCount];
+        var dropCounts = new int[CosmeticTierUtil.TierCount];
+        var petCounts = new int[CosmeticTierUtil.TierCount];
+        var hoCounts = new int[CosmeticTierUtil.TierCount];
+        var boxCounts = new int[CosmeticTierUtil.TierCount];
+        var groupCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (string g in CosmeticTierUtil.PricelessGroupKeys) groupCounts[g] = 0;
+
+        int excluded = 0, totalPriceless = 0, totalPets = 0, uniformHo = 0;
+
+        foreach (var c in _cosmetics)
+        {
+            bool isBox = IsMysteryBox(c);
+            if (!isBox && c.Value <= 0)
+            {
+                totalPriceless++;
+                string grp = string.IsNullOrEmpty(c.ShopTagGroup) ? "unknown" : c.ShopTagGroup;
+                if (groupCounts.ContainsKey(grp)) groupCounts[grp]++;
+            }
+
+            var res = ResolveCosmeticTier(c, d);
+            if (isBox)
+            {
+                if (res.Excluded) excluded++;
+                else if (res.Tier is int bt)
+                {
+                    boxCounts[bt]++;
+                    allCounts[bt]++;
+                }
+                continue;
+            }
+
+            if (res.Excluded || res.Tier is not int t)
+            {
+                excluded++;
+                continue;
+            }
+
+            allCounts[t]++;
+            if (Droppable(c, d)) dropCounts[t]++;
+            if (IsPet(c) && !IsExpiredPet(c))
+            {
+                totalPets++;
+                petCounts[t]++;
+            }
+        }
+
+        foreach (var h in _hideouts)
+        {
+            var res = ResolveHideoutTier(h, d);
+            if (res.SameBaseHint) uniformHo++;
+            if (res.Excluded || res.Tier is not int t)
+            {
+                excluded++;
+                continue;
+            }
+            allCounts[t]++;
+            hoCounts[t]++;
+            if (Locked(h, d)) dropCounts[t]++;
+        }
+
+        var pcts = ComputeTierDropChancesPct(dropCounts, d);
+        return new CatalogTierSummary(
+            TotalCatalog: _cosmetics.Count + _hideouts.Count,
+            TotalCosmetics: _cosmetics.Count,
+            TotalHideouts: _hideouts.Count,
+            TotalPets: totalPets,
+            TotalMysteryBoxes: _mysteryBoxes.Count,
+            TotalPriceless: totalPriceless,
+            AllTierCounts: allCounts,
+            ExcludedCount: excluded,
+            DroppableTierCounts: dropCounts,
+            PetTierCounts: petCounts,
+            HideoutTierCounts: hoCounts,
+            BoxTierCounts: boxCounts,
+            TierDropChancesPct: pcts,
+            PricelessGroupCounts: groupCounts,
+            BoughtUniformHideoutCount: uniformHo);
+    }
+
+    public double[] ComputeTierDropChancesPct(int[] droppableTierCounts, CosmeticDropsConfig? cfg = null)
+    {
+        var d = cfg ?? Cfg;
+        var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
+        var pcts = new double[CosmeticTierUtil.TierCount];
+        if (string.Equals(ts.RollMode, "tiered", StringComparison.OrdinalIgnoreCase))
+        {
+            var rules = ts.Tiers is { Count: CosmeticTierUtil.TierCount } ? ts.Tiers : CosmeticTierSystemConfig.DefaultTiers();
+            double sum = 0;
+            for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
+                if (droppableTierCounts[i] > 0 && rules[i].Weight > 0) sum += rules[i].Weight;
+            if (sum > 0)
+            {
+                for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
+                    if (droppableTierCounts[i] > 0 && rules[i].Weight > 0)
+                        pcts[i] = Math.Round(rules[i].Weight * 100.0 / sum, 2);
+            }
+        }
+        else
+        {
+            var legacySums = new double[CosmeticTierUtil.TierCount];
+            double total = 0;
+            foreach (var c in _cosmetics)
+            {
+                if (!Droppable(c, d)) continue;
+                var res = ResolveCosmeticTier(c, d);
+                if (res.Excluded || res.Tier is not int t) continue;
+                double w = Weigh(c.Weight, c.Value, true, c.Kind, d);
+                legacySums[t] += w;
+                total += w;
+            }
+            foreach (var h in _hideouts)
+            {
+                if (!Locked(h, d)) continue;
+                var res = ResolveHideoutTier(h, d);
+                if (res.Excluded || res.Tier is not int t) continue;
+                double w = Weigh(h.Weight, h.Value, true, null, d);
+                legacySums[t] += w;
+                total += w;
+            }
+            if (total > 0)
+            {
+                for (int i = 0; i < CosmeticTierUtil.TierCount; i++)
+                    pcts[i] = Math.Round(legacySums[i] * 100.0 / total, 2);
+            }
+        }
+        return pcts;
+    }
+
     // ---- Catalog Helpers ----------------------------------------------------------------------
 
     public CosmeticSource? SourceById(string? id) =>
@@ -364,11 +864,12 @@ public sealed class CosmeticsDropsEngine : IDisposable
         return false;
     }
 
-    public static bool IsUtilityCatalogEntry(CosmeticEntry c) => IsUtilityCatalogItem(c.Name, c.Kind);
+    public static bool IsUtilityCatalogEntry(CosmeticEntry c) => !c.IsMysteryBox && IsUtilityCatalogItem(c.Name, c.Kind);
 
     public bool Free(CosmeticEntry c, CosmeticDropsConfig? cfg = null)
     {
         var d = cfg ?? Cfg;
+        if (IsMysteryBox(c)) return false;
         return c.Always
             || (d.AlwaysOwned?.Contains(c.Name, StringComparer.OrdinalIgnoreCase) == true)
             || (d.AlwaysOwnedKinds?.Contains(c.Kind, StringComparer.OrdinalIgnoreCase) == true)
@@ -378,9 +879,10 @@ public sealed class CosmeticsDropsEngine : IDisposable
     public bool Droppable(CosmeticEntry c, CosmeticDropsConfig? cfg = null)
     {
         var d = cfg ?? Cfg;
-        return !Free(c, d)
-            && (d.AllowMysteryBoxes || !c.Name.Contains("Mystery Box", StringComparison.OrdinalIgnoreCase))
-            && (d.AllowUpgradeScrolls || !IsUpgradeScroll(c))
+        if (IsMysteryBox(c) || c.IsFakeMysteryBox) return false;
+        if (Free(c, d)) return false;
+        if (ResolveCosmeticTier(c, d).Excluded) return false;
+        return (d.AllowUpgradeScrolls || !IsUpgradeScroll(c))
             && (d.AllowShopConsumables || !IsShopConsumable(c))
             && (d.AllowFireworks || !IsFirework(c))
             && (c.Kind != "Consumable" || d.ConsumableWeight > 0)
@@ -391,25 +893,33 @@ public sealed class CosmeticsDropsEngine : IDisposable
     public bool Locked(HideoutEntry h, CosmeticDropsConfig? cfg = null)
     {
         var d = cfg ?? Cfg;
+        if (ResolveHideoutTier(h, d).Excluded) return false;
         return h.Kind == "bought" ? d.LockBoughtHideouts : d.LockFoundHideouts;
     }
 
-    int CopiesOf(CosmeticEntry c, CosmeticDropsConfig d, AccountCosmeticSave? save = null) => c.Kind == "Account" ? 1
-        : _nonStackable.Contains(c.Hash) ? Math.Clamp(d.CopiesNonStackable, 1, 127)
-        : c.Kind == "Hideout Item"
-            ? (save is not null && save.Cosmetics.Contains(c.Hash)
-                ? Math.Clamp(Math.Max(save.Counts.GetValueOrDefault(c.Hash), d.DecorationsMin), 1, 127)
-                : 1)
-        : c.Always ? Math.Clamp(d.CopiesInvisible, 1, 127)
-        : c.Kind == "Pet" ? Math.Clamp(d.CopiesPet, 1, 127)
-        : c.Kind is "Weapon Effect" or "Weapon Added Effect" ? Math.Clamp(d.CopiesWeaponEffect, 1, 127)
-        : Math.Clamp(Math.Max(d.CopiesDefault, c.Copies), 1, 127);
+    int CopiesOf(CosmeticEntry c, CosmeticDropsConfig d, AccountCosmeticSave? save = null)
+    {
+        if (IsMysteryBox(c))
+            return save is not null && save.Cosmetics.Contains(c.Hash)
+                ? Math.Clamp(save.Counts.GetValueOrDefault(c.Hash, 1), 0, 127)
+                : 0;
+        return c.Kind == "Account" ? 1
+            : _nonStackable.Contains(c.Hash) ? Math.Clamp(d.CopiesNonStackable, 1, 127)
+            : c.Kind == "Hideout Item"
+                ? (save is not null && save.Cosmetics.Contains(c.Hash)
+                    ? Math.Clamp(Math.Max(save.Counts.GetValueOrDefault(c.Hash), d.DecorationsMin), 1, 127)
+                    : 1)
+            : c.Always ? Math.Clamp(d.CopiesInvisible, 1, 127)
+            : c.Kind == "Pet" ? Math.Clamp(d.CopiesPet, 1, 127)
+            : c.Kind is "Weapon Effect" or "Weapon Added Effect" ? Math.Clamp(d.CopiesWeaponEffect, 1, 127)
+            : Math.Clamp(Math.Max(d.CopiesDefault, c.Copies), 1, 127);
+    }
 
     static bool IsUpgradeScroll(CosmeticEntry c) => c.Kind == "Consumable" && c.Name.Contains("Scroll", StringComparison.OrdinalIgnoreCase);
 
     static bool IsShopConsumable(CosmeticEntry c)
     {
-        if (c.Kind != "Consumable") return false;
+        if (c.Kind != "Consumable" || c.IsMysteryBox) return false;
         string n = c.Name;
         return n.Contains("Tencent", StringComparison.OrdinalIgnoreCase)
             || n.EndsWith(" Tab", StringComparison.OrdinalIgnoreCase)
@@ -420,13 +930,22 @@ public sealed class CosmeticsDropsEngine : IDisposable
             || n.Contains("Passive Skill Refund", StringComparison.OrdinalIgnoreCase)
             || n.Contains("Gift Wrapping", StringComparison.OrdinalIgnoreCase)
             || n.Contains("Grandmaster Export", StringComparison.OrdinalIgnoreCase)
-            || n.Contains("Recover Cosmetic", StringComparison.OrdinalIgnoreCase)
-            || n.Contains("Bowl Box", StringComparison.OrdinalIgnoreCase)
-            || n.Contains("Soul Box", StringComparison.OrdinalIgnoreCase);
+            || n.Contains("Recover Cosmetic", StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal bool IsServiceExcluded(CosmeticEntry c, CosmeticDropsConfig d, out string detail)
+    {
+        if (c.IsFakeMysteryBox) { detail = "service_fake_box"; return true; }
+        if (IsExpiredPet(c) && !d.AllowExpiredPets) { detail = "expired"; return true; }
+        if (IsUpgradeScroll(c) && !d.AllowUpgradeScrolls) { detail = "service_scroll"; return true; }
+        if (IsShopConsumable(c) && !d.AllowShopConsumables) { detail = "service_consumable"; return true; }
+        if (IsFirework(c) && !d.AllowFireworks) { detail = "firework"; return true; }
+        detail = "";
+        return false;
     }
 
     static bool IsFirework(CosmeticEntry c) => c.Kind == "Consumable" && c.Name.Contains("Fireworks", StringComparison.OrdinalIgnoreCase);
-    static bool IsExpiredPet(CosmeticEntry c) => c.Kind == "Pet" && c.Name.Contains("Expired", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsExpiredPet(CosmeticEntry c) => c.Kind == "Pet" && c.Name.Contains("Expired", StringComparison.OrdinalIgnoreCase);
 
     // ---- Account Saves & Auto-Migration -------------------------------------------------------
 
@@ -454,7 +973,12 @@ public sealed class CosmeticsDropsEngine : IDisposable
         if (_saves.TryGetValue(account, out var live))
         {
             lock (live)
-                copy = new() { Cosmetics = [.. live.Cosmetics], Hideouts = [.. live.Hideouts] };
+                copy = new()
+                {
+                    Cosmetics = [.. live.Cosmetics],
+                    Hideouts = [.. live.Hideouts],
+                    Counts = new(live.Counts),
+                };
         }
         else
         {
@@ -467,6 +991,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
                     ?? throw new InvalidDataException("Invalid collection");
                 saved.Cosmetics ??= [];
                 saved.Hideouts ??= [];
+                saved.Counts ??= [];
                 copy = saved;
             }
         }
@@ -564,11 +1089,22 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
     public int CountOwnedPets(Player player) => CountOwnedPets(AccountOf(player));
 
+    public int CountOwnedBoxes(string account, AccountCosmeticSave? snapshot = null)
+    {
+        var save = snapshot ?? SaveOfAccount(account);
+        lock (save)
+        {
+            int total = 0;
+            foreach (uint hash in _mysteryBoxHashes)
+                if (save.Cosmetics.Contains(hash))
+                    total += Math.Max(1, save.Counts.GetValueOrDefault(hash, 1));
+            return total;
+        }
+    }
+
     public bool IsHideoutFree(HideoutEntry h, CosmeticDropsConfig? cfg = null)
     {
         var d = cfg ?? Cfg;
-        // Only shop/MTX hideouts become free when LockBoughtHideouts is OFF.
-        // Discoverable (non-MTX) hideouts always require in-game discovery or admin grant in core.
         return IsMtxHideoutRow(h.Row) && !d.LockBoughtHideouts;
     }
 
@@ -694,14 +1230,12 @@ public sealed class CosmeticsDropsEngine : IDisposable
         List<string>? missingInCore = null;
         lock (save)
         {
-            // Forward sync: non-MTX hideouts granted/dropped in Balance Studio must also be unlocked in Core so Helena lists & accepts them.
             foreach (int row in save.Hideouts)
             {
                 if (IsMtxHideoutRow(row)) continue;
                 if (AreaIdOfHideoutRow(row) is { Length: > 0 } areaId && !coreAreas.Contains(areaId))
                     (missingInCore ??= []).Add(areaId);
             }
-            // Reverse sync: discoverable hideouts legitimately cleared in-game are always honored and reflected in Balance Studio.
             foreach (string areaId in coreAreas)
             {
                 if (_hideoutRowByArea.TryGetValue(areaId, out int row) && _hideoutByRow.ContainsKey(row))
@@ -770,7 +1304,6 @@ public sealed class CosmeticsDropsEngine : IDisposable
             watch.LastUnlockedCount = currentCount;
             var save = SaveOf(p);
             ReconcilePlayerHideouts(p, save);
-            // Core's UnlockHideoutForPlayer sends 0x01f6 only; push 0x01f5 so Helena immediately displays the newly unlocked hideout.
             await SendPlayerHideoutListsAsync(p, "balance-studio: hideout discovered").ConfigureAwait(false);
         };
     }
@@ -815,6 +1348,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
             int totalC = 0, ownedC = 0, totalP = 0, ownedP = 0;
             foreach (var c in _cosmetics)
             {
+                if (IsMysteryBox(c) || c.IsFakeMysteryBox) continue;
                 if (IsPet(c) && !IsExpiredPet(c))
                 {
                     totalP++;
@@ -843,6 +1377,8 @@ public sealed class CosmeticsDropsEngine : IDisposable
         var owned = new List<InstanceMicrotransactions.Record>(all.Count);
         lock (save)
         {
+            // Fresh authoritative client sync resets per-session consumed box record tracking.
+            save.ConsumedBoxRecordIds?.Clear();
             foreach (var r in all)
             {
                 if (r.Id >= LocalShopIds && r.Id < GameEvents.ModCosmeticIds)
@@ -850,8 +1386,6 @@ public sealed class CosmeticsDropsEngine : IDisposable
                     if (d.KeepShopGrants) owned.Add(r);
                     continue;
                 }
-                // All shop/MTX hideouts (including the 11 Account-category ones like Wildfire Clearing Hideout)
-                // follow the exact same ownership rule as Helena so M -> ACCOUNT never shows phantom locked hideouts.
                 if (_hideoutRowByMtxHash.TryGetValue(r.MtxTypeHash, out int hideoutRow))
                 {
                     if (IsMtxHideoutOwnedLocked(hideoutRow, save, d))
@@ -861,6 +1395,15 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 if (!_byHash.TryGetValue(r.MtxTypeHash, out var c))
                 {
                     if (_freeUncatalogued.Contains(r.MtxTypeHash)) owned.Add(r);
+                    continue;
+                }
+                if (IsMysteryBox(c))
+                {
+                    int boxCopies = CopiesOf(c, d, save);
+                    if (boxCopies <= 0) continue;
+                    owned.Add(r);
+                    for (int k = 1; k < boxCopies; k++)
+                        owned.Add(r with { Id = CopyId(c, k) });
                     continue;
                 }
                 if (!Free(c, d) && !save.Cosmetics.Contains(c.Hash)) continue;
@@ -873,7 +1416,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
         return owned;
     }
 
-    static uint CopyId(CosmeticEntry c, int k) => GameEvents.ModCosmeticIds + (uint)c.Index * 128 + (uint)k;
+    internal static uint CopyId(CosmeticEntry c, int k) => GameEvents.ModCosmeticIds + (uint)c.Index * 128 + (uint)k;
 
     internal IReadOnlyList<byte> OwnedHideouts(Player player, IReadOnlyList<byte> rows)
     {
@@ -892,11 +1435,8 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 {
                     if (!IsMtxHideoutOwnedLocked(r, save, d)) continue;
                 }
-                // Non-MTX rows in `rows` were already unlocked in Core (acts/maps/admin grant) — never eat them.
                 if (seen.Add(r)) result.Add(r);
             }
-            // If a non-MTX hideout in save.Hideouts was just reconciled into Core on this first call,
-            // include it immediately so Helena displays it without waiting for a second request.
             if (Game.HasUnlockedAnyHideout(player))
             {
                 foreach (int r in save.Hideouts)
@@ -911,10 +1451,351 @@ public sealed class CosmeticsDropsEngine : IDisposable
         return result;
     }
 
+    // ---- Atomic Mystery Box Open Handler (GameEvents.OpenMysteryBox) --------------------------
+
+    CosmeticEntry? ResolveMysteryBoxByRecordId(uint recordId)
+    {
+        if (recordId >= GameEvents.ModCosmeticIds)
+        {
+            ulong offset = recordId - GameEvents.ModCosmeticIds;
+            int idx = (int)(offset / 128);
+            if (idx >= 0 && idx < _cosmetics.Count && IsMysteryBox(_cosmetics[idx]))
+                return _cosmetics[idx];
+            return null;
+        }
+        if (recordId >= LocalShopIds)
+            return null; // Core LocalShopFeature offline shop grant — leave to LocalShopFeature
+        try
+        {
+            if (Game.Mtx.Find(recordId) is { } rec && _byHash.TryGetValue(rec.MtxTypeHash, out var entry) && IsMysteryBox(entry))
+                return entry;
+        }
+        catch { }
+        return null;
+    }
+
+    async Task<bool> OnOpenMysteryBoxAsync(Player player, uint recordId)
+    {
+        if (Volatile.Read(ref _disposed) != 0) return false;
+        var res = await TryOpenMysteryBoxAsync(player, recordId).ConfigureAwait(false);
+        return res.Handled;
+    }
+
+    internal async Task<MysteryBoxOpenResult> TryOpenMysteryBoxAsync(
+        Player player,
+        uint recordId,
+        Random? rng = null,
+        Func<Player, byte[], string, Task>? sendPacket = null,
+        CosmeticEntry? boxOverride = null)
+    {
+        var d = Cfg;
+        var box = boxOverride ?? ResolveMysteryBoxByRecordId(recordId);
+        if (box is null || !IsMysteryBox(box))
+            return new(false, false, null, null, null, null, null, 0, 0);
+
+        string account = AccountOf(player);
+        var save = SaveOfAccount(account);
+        bool accountOwnsBox;
+        lock (save) accountOwnsBox = save.Cosmetics.Contains(box.Hash);
+
+        // If drops are disabled and the account doesn't own a Balance Studio tracked box, let Core handle it.
+        if (!d.Enabled && !accountOwnsBox)
+            return new(false, false, null, null, null, null, null, 0, 0);
+
+        var mb = d.MysteryBoxes ?? new MysteryBoxConfig();
+        Func<Player, byte[], string, Task> send = sendPacket ?? ((p, pkt, reason) => Program.Send(p, pkt, reason));
+        var rollRng = rng ?? Random.Shared;
+
+        int rewardCode;
+        CosmeticEntry? rewardCosmetic = null;
+        HideoutEntry? rewardHideout = null;
+        int? rewardTier = null;
+        bool freshCosmetic = false;
+        int hadCopies = 0, nowCopies = 0, remaining = 0;
+        string? rejectError = null;
+
+        lock (save)
+        {
+            if (save.ConsumedBoxRecordIds?.Contains(recordId) == true)
+            {
+                rejectError = InGameText.L("Эта коробка уже открыта.", "That mystery box has already been opened.");
+            }
+            else if (!save.Cosmetics.Contains(box.Hash))
+            {
+                rejectError = InGameText.L("Коробка больше недоступна.", "That mystery box is no longer available.");
+            }
+            else
+            {
+                int haveCount = save.Counts.GetValueOrDefault(box.Hash, 1);
+                if (haveCount <= 0)
+                {
+                    rejectError = InGameText.L("Коробка больше недоступна.", "That mystery box is no longer available.");
+                }
+                else
+                {
+                    double[]? boxWeights = mb.UseCustomTierWeights ? mb.RewardTierWeights : null;
+                    rewardCode = PickFromLocked(
+                        account,
+                        save,
+                        source: null,
+                        onlyNew: mb.PreventDuplicates,
+                        rng: rollRng,
+                        hideouts: mb.AllowHideouts,
+                        priced: true,
+                        petsOnly: false,
+                        allowPets: mb.AllowPets,
+                        minTier: mb.RewardMinTier,
+                        maxTier: mb.RewardMaxTier,
+                        customTierWeights: boxWeights,
+                        forceTiered: true);
+
+                    if (rewardCode == 0)
+                    {
+                        rejectError = InGameText.L(
+                            "В пуле этой коробки не осталось новых наград — коробка сохранена.",
+                            "No eligible rewards left in the mystery box pool — your box was kept.");
+                    }
+                    else
+                    {
+                        var next = new AccountCosmeticSave
+                        {
+                            Cosmetics = [.. save.Cosmetics],
+                            Hideouts = [.. save.Hideouts],
+                            Counts = new(save.Counts),
+                        };
+
+                        remaining = haveCount - 1;
+                        if (remaining <= 0)
+                        {
+                            next.Cosmetics.Remove(box.Hash);
+                            next.Counts.Remove(box.Hash);
+                        }
+                        else
+                        {
+                            next.Counts[box.Hash] = remaining;
+                        }
+
+                        if (rewardCode >= HideoutCode && _hideoutByRow.TryGetValue(rewardCode - HideoutCode, out var h))
+                        {
+                            rewardHideout = h;
+                            rewardTier = ResolveHideoutTier(h, d).Tier;
+                            next.Hideouts.Add(h.Row);
+                        }
+                        else if (rewardCode > 0 && rewardCode <= _cosmetics.Count)
+                        {
+                            rewardCosmetic = _cosmetics[rewardCode - 1];
+                            rewardTier = ResolveCosmeticTier(rewardCosmetic, d).Tier;
+                            freshCosmetic = next.Cosmetics.Add(rewardCosmetic.Hash);
+                            hadCopies = freshCosmetic ? 0 : CopiesOf(rewardCosmetic, d, save);
+                            bool stackableDeco = rewardCosmetic.Kind == "Hideout Item" && !_nonStackable.Contains(rewardCosmetic.Hash);
+                            if (stackableDeco)
+                            {
+                                int lo = Math.Clamp(d.DecorationsMin, 1, 127), hi = Math.Clamp(Math.Max(d.DecorationsMax, d.DecorationsMin), 1, 127);
+                                int gained = rollRng.Next(lo, hi + 1);
+                                next.Counts[rewardCosmetic.Hash] = Math.Min(127, next.Counts.GetValueOrDefault(rewardCosmetic.Hash) + gained);
+                            }
+                            nowCopies = CopiesOf(rewardCosmetic, d, next);
+                        }
+                        else
+                        {
+                            rejectError = InGameText.L("Не удалось выдать награду из коробки.", "Unable to resolve mystery box reward.");
+                        }
+
+                        if (rejectError is null)
+                        {
+                            // Atomic write BEFORE mutating live save or sending RecordRemove/RecordUpsert.
+                            try
+                            {
+                                BalanceJsonFile.Write(SaveFile(account), next, SaveJsonOptions, _log);
+                            }
+                            catch (BalanceSaveException ex)
+                            {
+                                _log($"[cosmetics] atomic mystery box save failed for '{account}': {ex.Message}");
+                                return new(true, false, "Failed to save mystery box opening.", box.Name, null, null, null, 0, haveCount);
+                            }
+
+                            save.Cosmetics = next.Cosmetics;
+                            save.Hideouts = next.Hideouts;
+                            save.Counts = next.Counts;
+                            save.OwnedPetCount = null;
+                            (save.ConsumedBoxRecordIds ??= []).Add(recordId);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (rejectError is not null)
+        {
+            if (player.HasClient && !player.Closed && !player.LeavingArea)
+            {
+                try
+                {
+                    await send(player, InstanceShop.EncodeJsonErrorMessage(rejectError), $"balance-studio: mystery box open refused ({recordId})").ConfigureAwait(false);
+                }
+                catch { }
+            }
+            return new(true, false, rejectError, box.Name, null, null, null, 0, remaining);
+        }
+
+        AccountCollectionChanged?.Invoke(account);
+
+        string rewardName = rewardHideout?.Name ?? rewardCosmetic?.Name ?? "Cosmetic";
+        string rewardKind = rewardHideout is not null ? "Hideout" : (rewardCosmetic?.Kind ?? "Cosmetic");
+        int finalCode = rewardHideout is not null ? HideoutCode + rewardHideout.Row : (rewardCosmetic is not null ? rewardCosmetic.Index + 1 : 0);
+
+        // Send RecordRemove + RecordUpsert strictly AFTER atomic save succeeded.
+        if (sendPacket is not null || (player.HasClient && !player.Closed && !player.LeavingArea))
+        {
+            try
+            {
+                await send(player, InstanceMicrotransactions.RecordRemove(recordId), $"balance-studio: consumed mystery box {box.Name} ({recordId})").ConfigureAwait(false);
+
+                if (rewardHideout is not null)
+                {
+                    if (player.HasClient && !IsMtxHideoutRow(rewardHideout.Row) && AreaIdOfHideoutRow(rewardHideout.Row) is { Length: > 0 } areaId)
+                    {
+                        if (player.Connection.PlayerSent)
+                            await Game.UnlockHideoutForPlayer(player, areaId, $"balance-studio: opened {box.Name}").ConfigureAwait(false);
+                        else
+                            Game.UnlockAccountHideout(player, areaId);
+                    }
+                    uint? mtxHash = _hideoutMtxHashByRow.TryGetValue(rewardHideout.Row, out uint mh) ? mh : null;
+                    if (sendPacket is not null && mtxHash is uint mh2 && Game.Mtx.ByHash(mh2) is { } hRec)
+                        await send(player, InstanceMicrotransactions.RecordUpsert(hRec, false, false, true), $"balance-studio: box reward {rewardHideout.Name}").ConfigureAwait(false);
+                    else
+                        await SendPlayerHideoutListsAsync(player, $"balance-studio: box reward {rewardHideout.Name}", mtxHash, noticeInGame: true).ConfigureAwait(false);
+                }
+                else if (rewardCosmetic is not null && Game.Mtx.ByHash(rewardCosmetic.Hash) is { } rec)
+                {
+                    await send(player, InstanceMicrotransactions.RecordUpsert(rec, false, false, true), $"balance-studio: box reward {rewardCosmetic.Name}").ConfigureAwait(false);
+                    for (int k = Math.Max(1, hadCopies); k < nowCopies; k++)
+                        await send(player, InstanceMicrotransactions.RecordUpsert(rec with { Id = CopyId(rewardCosmetic, k) }, false, false, false), $"balance-studio: box reward copy {k} of {rewardCosmetic.Name}").ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                _log($"[cosmetics] mystery box packet notification failed for '{account}': {ex.Message}");
+            }
+        }
+
+        try
+        {
+            string? tierStr = rewardTier is int rt ? CosmeticTierUtil.Label(rt) : null;
+            CosmeticDropped?.Invoke(new CosmeticDropFeedEvent(
+                player,
+                rewardName,
+                rewardKind,
+                tierStr,
+                "box",
+                $"from {box.Name}",
+                IsMysteryBox: false,
+                ExtraTags: ["box_open", "mystery_box"]));
+        }
+        catch { }
+
+        if (d.NoticeChat && player.HasClient && !player.Closed)
+        {
+            try
+            {
+                string tierTag = rewardTier is int rt ? $" [{CosmeticTierUtil.Label(rt)}]" : "";
+                string remNote = remaining > 0 ? $" ({remaining} left)" : "";
+                await Program.PlayerOf(player).Tell($"* Mystery Box opened ({box.Name}{remNote}): {rewardName}{tierTag} ({rewardKind})").ConfigureAwait(false);
+            }
+            catch { }
+        }
+
+        return new(true, true, null, box.Name, rewardName, rewardKind, rewardTier, finalCode, remaining);
+    }
+
     // ---- Live Unlocking -----------------------------------------------------------------------
+
+    public async Task UnlockMysteryBoxAsync(Player player, CosmeticEntry box, string how)
+    {
+        var d = Cfg;
+        string account = AccountOf(player);
+        var save = SaveOfAccount(account);
+        int prevCount, nextCount;
+        uint? upsertId = null;
+
+        lock (save)
+        {
+            prevCount = save.Cosmetics.Contains(box.Hash) ? Math.Max(1, save.Counts.GetValueOrDefault(box.Hash, 1)) : 0;
+            nextCount = Math.Min(127, prevCount + 1);
+            var next = new AccountCosmeticSave
+            {
+                Cosmetics = [.. save.Cosmetics],
+                Hideouts = [.. save.Hideouts],
+                Counts = new(save.Counts),
+            };
+            next.Cosmetics.Add(box.Hash);
+            next.Counts[box.Hash] = nextCount;
+
+            try { BalanceJsonFile.Write(SaveFile(account), next, SaveJsonOptions, _log); }
+            catch (BalanceSaveException ex)
+            {
+                _log($"[cosmetics] failed to persist mystery box drop for '{account}': {ex.Message}");
+                return;
+            }
+
+            save.Cosmetics = next.Cosmetics;
+            save.Counts = next.Counts;
+            if (prevCount == 0)
+            {
+                if (Game.Mtx.ByHash(box.Hash) is { } baseRec)
+                {
+                    upsertId = baseRec.Id;
+                    save.ConsumedBoxRecordIds?.Remove(baseRec.Id);
+                }
+            }
+            else
+            {
+                uint copyId = CopyId(box, nextCount - 1);
+                upsertId = copyId;
+                save.ConsumedBoxRecordIds?.Remove(copyId);
+            }
+        }
+
+        AccountCollectionChanged?.Invoke(account);
+
+        if (player.HasClient && !player.Closed && !player.LeavingArea && Game.Mtx.ByHash(box.Hash) is { } record)
+        {
+            var toSend = upsertId is uint uid && uid != record.Id ? record with { Id = uid } : record;
+            await Program.Send(player, InstanceMicrotransactions.RecordUpsert(toSend, false, false, d.NoticeInGame), $"balance-studio: mystery box {box.Name}").ConfigureAwait(false);
+        }
+
+        var resolved = ResolveCosmeticTier(box, d);
+        try
+        {
+            string src = how.Contains("strongbox", StringComparison.OrdinalIgnoreCase) ? "strongbox" : "monster";
+            CosmeticDropped?.Invoke(new CosmeticDropFeedEvent(
+                player,
+                box.Name,
+                "Mystery Box",
+                resolved.Tier is int bt ? CosmeticTierUtil.Label(bt) : null,
+                src,
+                how,
+                IsMysteryBox: true,
+                ExtraTags: ["box_drop"]));
+        }
+        catch { }
+
+        if (d.NoticeChat)
+        {
+            string tierTag = resolved.Tier is int bt ? $" [{CosmeticTierUtil.Label(bt)}]" : "";
+            string countNote = nextCount > 1 ? $" (x{nextCount})" : "";
+            await Program.PlayerOf(player).Tell($"* Mystery Box dropped: {box.Name}{tierTag}{countNote} ({how})").ConfigureAwait(false);
+        }
+    }
 
     public async Task UnlockCosmeticAsync(Player player, CosmeticEntry c, string how)
     {
+        if (IsMysteryBox(c))
+        {
+            await UnlockMysteryBoxAsync(player, c, how).ConfigureAwait(false);
+            return;
+        }
+
         var d = Cfg;
         string account = AccountOf(player);
         var save = SaveOfAccount(account);
@@ -945,17 +1826,26 @@ public sealed class CosmeticsDropsEngine : IDisposable
             for (int k = Math.Max(1, had); k < now; k++)
                 await Program.Send(player, InstanceMicrotransactions.RecordUpsert(record with { Id = CopyId(c, k) }, false, false, false), $"balance-studio: copy {k} of {c.Name}");
         }
+        var resolved = ResolveCosmeticTier(c, d);
+        string tierTag = resolved.Tier is int rt ? $" [{CosmeticTierUtil.Label(rt)}]" : "";
         string title = stackableDecoration
             ? $"Decoration{(gained == 1 ? "" : "s")}: {c.Name} x{gained}{(now > gained ? $" ({now} total)" : "")}"
             : fresh
-                ? $"Cosmetic unlocked: {c.Name}{(now > 1 ? $" (x{now})" : "")}"
+                ? $"Cosmetic unlocked: {c.Name}{tierTag}{(now > 1 ? $" (x{now})" : "")}"
                 : $"Already owned: {c.Name}";
         if (fresh)
         {
             try
             {
                 string src = how.Contains("strongbox", StringComparison.OrdinalIgnoreCase) ? "strongbox" : "monster";
-                CosmeticDropped?.Invoke(player, c.Name, c.Kind, src, how);
+                CosmeticDropped?.Invoke(new CosmeticDropFeedEvent(
+                    player,
+                    c.Name,
+                    c.Kind,
+                    resolved.Tier is int t ? CosmeticTierUtil.Label(t) : null,
+                    src,
+                    how,
+                    IsMysteryBox: false));
             }
             catch { }
         }
@@ -966,7 +1856,8 @@ public sealed class CosmeticsDropsEngine : IDisposable
             {
                 int ownedPets = CountOwnedPets(account);
                 string? srcLabel = SourceById(SourceOf(c, d))?.Label;
-                extra = " " + PetAutoLootEngine.BuildPetUnlockChatSuffix(c, _state.Current.Cosmetics.Pets, ownedPets, srcLabel);
+                int petTier = resolved.Tier ?? CosmeticTierUtil.MaxTier;
+                extra = " " + PetAutoLootEngine.BuildPetUnlockChatSuffix(c, petTier, _state.Current.Cosmetics.Pets, ownedPets, srcLabel);
             }
             await Program.PlayerOf(player).Tell($"* {title} ({c.Kind} - {how}){extra}");
         }
@@ -993,17 +1884,28 @@ public sealed class CosmeticsDropsEngine : IDisposable
         }
         uint? mtxHash = _hideoutMtxHashByRow.TryGetValue(h.Row, out uint mh) ? mh : null;
         await SendPlayerHideoutListsAsync(player, $"balance-studio: unlocked {h.Name}", mtxHash, d.NoticeInGame).ConfigureAwait(false);
+        var resolved = ResolveHideoutTier(h, d);
         if (fresh)
         {
             try
             {
                 string src = how.Contains("strongbox", StringComparison.OrdinalIgnoreCase) ? "strongbox" : "monster";
-                CosmeticDropped?.Invoke(player, h.Name, "Hideout", src, how);
+                CosmeticDropped?.Invoke(new CosmeticDropFeedEvent(
+                    player,
+                    h.Name,
+                    "Hideout",
+                    resolved.Tier is int t ? CosmeticTierUtil.Label(t) : null,
+                    src,
+                    how,
+                    IsMysteryBox: false));
             }
             catch { }
         }
         if (d.NoticeChat)
-            await Program.PlayerOf(player).Tell($"* {(fresh ? $"Hideout unlocked: {h.Name}" : $"Already owned: {h.Name}")} (Hideout - {how})");
+        {
+            string tierTag = resolved.Tier is int rt ? $" [{CosmeticTierUtil.Label(rt)}]" : "";
+            await Program.PlayerOf(player).Tell($"* {(fresh ? $"Hideout unlocked: {h.Name}{tierTag}" : $"Already owned: {h.Name}")} (Hideout - {how})");
+        }
     }
 
     public async Task UnlockCodeAsync(Player player, int code, string how)
@@ -1040,15 +1942,24 @@ public sealed class CosmeticsDropsEngine : IDisposable
             };
             foreach (var c in entries)
             {
+                bool isBox = IsMysteryBox(c);
                 next.Cosmetics.Add(c.Hash);
-                if (c.Kind == "Hideout Item" && !_nonStackable.Contains(c.Hash))
+                if (isBox)
+                {
+                    int prev = save.Cosmetics.Contains(c.Hash) ? Math.Max(1, next.Counts.GetValueOrDefault(c.Hash, 1)) : 0;
+                    next.Counts[c.Hash] = Math.Min(127, prev + 1);
+                }
+                else if (c.Kind == "Hideout Item" && !_nonStackable.Contains(c.Hash))
+                {
                     next.Counts[c.Hash] = Math.Max(next.Counts.GetValueOrDefault(c.Hash), Math.Clamp(Cfg.DecorationsMin, 1, 127));
+                }
             }
             try { BalanceJsonFile.Write(SaveFile(account), next, SaveJsonOptions, _log); }
             catch (BalanceSaveException) { return false; }
             save.Cosmetics = next.Cosmetics;
             save.OwnedPetCount = null;
             save.Counts = next.Counts;
+            save.ConsumedBoxRecordIds?.Clear();
         }
         AccountCollectionChanged?.Invoke(account);
         return true;
@@ -1066,6 +1977,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 if (Game.Mtx.ByHash(c.Hash) is not { } record) continue;
                 int count;
                 lock (save) count = CopiesOf(c, cfg, save);
+                if (count <= 0) continue;
                 await Program.Send(player, InstanceMicrotransactions.RecordUpsert(record, false, false, cfg.NoticeInGame), $"balance-studio: {c.Name}");
                 for (int k = 1; k < count; k++)
                     await Program.Send(player, InstanceMicrotransactions.RecordUpsert(record with { Id = CopyId(c, k) }, false, false, false), $"balance-studio: {c.Name} copy {k}");
@@ -1133,7 +2045,11 @@ public sealed class CosmeticsDropsEngine : IDisposable
         var save = SaveOfAccount(account);
         lock (save)
         {
-            foreach (var c in _cosmetics) save.Cosmetics.Add(c.Hash);
+            foreach (var c in _cosmetics)
+            {
+                if (IsMysteryBox(c) || c.IsFakeMysteryBox) continue;
+                save.Cosmetics.Add(c.Hash);
+            }
             save.OwnedPetCount = _petHashes.Count;
             foreach (var h in _hideouts) save.Hideouts.Add(h.Row);
         }
@@ -1154,6 +2070,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
             save.OwnedPetCount = 0;
             save.Hideouts.Clear();
             save.Counts.Clear();
+            save.ConsumedBoxRecordIds?.Clear();
         }
         WriteAccount(account, save);
         foreach (var h in _hideouts)
@@ -1164,7 +2081,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
         AccountCollectionChanged?.Invoke(account);
     }
 
-    // ---- Drop Hooks ---------------------------------------------------------------------------
+    // ---- Drop Hooks & Two-Stage Tiered Pool ---------------------------------------------------
 
     string AreaId(Player player) => Game.MapRunOf(player)?.Area.Id ?? player.Layout.Id;
     string AreaName(Player player) => Game.MapRunOf(player)?.Area.Name ?? _areaNames.GetValueOrDefault(player.Layout.Id, player.Layout.Id);
@@ -1238,14 +2155,31 @@ public sealed class CosmeticsDropsEngine : IDisposable
         return h;
     }
 
-    readonly record struct Choice(int Code, int Weight, int Priced, uint Hash, bool Decoration);
+    readonly record struct Choice(int Code, int Tier, int Weight, int Priced, int IntraTierWeight, uint Hash, bool Decoration, bool IsPet);
+
     sealed class DropPool
     {
         public readonly List<Choice> All = [], Pets = [];
-        public void Add(Choice entry, bool pet)
+        public readonly List<Choice>[] AllByTier = CreateBuckets();
+        public readonly List<Choice>[] PetsByTier = CreateBuckets();
+
+        static List<Choice>[] CreateBuckets()
         {
+            var arr = new List<Choice>[CosmeticTierUtil.TierCount];
+            for (int i = 0; i < arr.Length; i++) arr[i] = [];
+            return arr;
+        }
+
+        public void Add(Choice entry)
+        {
+            int t = Math.Clamp(entry.Tier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
             All.Add(entry);
-            if (pet) Pets.Add(entry);
+            AllByTier[t].Add(entry);
+            if (entry.IsPet)
+            {
+                Pets.Add(entry);
+                PetsByTier[t].Add(entry);
+            }
         }
     }
 
@@ -1254,33 +2188,33 @@ public sealed class CosmeticsDropsEngine : IDisposable
         public readonly CosmeticDropsConfig Config = config;
         public readonly DropPool Global = new();
         public readonly Dictionary<string, DropPool> Sources = new(StringComparer.Ordinal);
+        public readonly List<Choice>[] MysteryBoxesByTier = CreateBoxBuckets();
 
-        public void Add(string? source, Choice entry, bool pet)
+        static List<Choice>[] CreateBoxBuckets()
         {
-            Global.Add(entry, pet);
+            var arr = new List<Choice>[CosmeticTierUtil.TierCount];
+            for (int i = 0; i < arr.Length; i++) arr[i] = [];
+            return arr;
+        }
+
+        public void Add(string? source, Choice entry)
+        {
+            Global.Add(entry);
             if (source is null) return;
             if (!Sources.TryGetValue(source, out var pool)) Sources[source] = pool = new();
-            pool.Add(entry, pet);
+            pool.Add(entry);
+        }
+
+        public void AddMysteryBox(Choice entry)
+        {
+            int t = Math.Clamp(entry.Tier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
+            MysteryBoxesByTier[t].Add(entry);
         }
     }
 
-    DropIndex BuildIndex(CosmeticDropsConfig d)
+    DropIndex EnsureIndex(out CosmeticDropsConfig d)
     {
-        var index = new DropIndex(d);
-        foreach (var c in _cosmetics)
-            if (Droppable(c, d))
-                index.Add(SourceOf(c, d), new(c.Index + 1, Weigh(c.Weight, c.Value, false, c.Kind, d),
-                    Weigh(c.Weight, c.Value, true, c.Kind, d), c.Hash, c.Kind == "Hideout Item"), IsPet(c));
-        foreach (var h in _hideouts)
-            if (Locked(h, d))
-                index.Add(ResolveSource(h.Source, d), new(HideoutCode + h.Row, Weigh(h.Weight, h.Value, false, null, d),
-                    Weigh(h.Weight, h.Value, true, null, d), 0, false), false);
-        return index;
-    }
-
-    public int PickFrom(Player player, string? source, bool onlyNew, Random rng, bool hideouts = true, bool priced = false, bool petsOnly = false)
-    {
-        var d = Cfg;
+        d = Cfg;
         var index = _index;
         if (!ReferenceEquals(index.Config, d))
         {
@@ -1291,36 +2225,250 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 index = _index;
             }
         }
+        return index;
+    }
+
+    DropIndex BuildIndex(CosmeticDropsConfig d)
+    {
+        var index = new DropIndex(d);
+        var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
+        foreach (var c in _cosmetics)
+        {
+            if (IsMysteryBox(c))
+            {
+                var boxRes = ResolveCosmeticTier(c, d);
+                if (!boxRes.Excluded && boxRes.Tier is int bt)
+                    index.AddMysteryBox(new(c.Index + 1, bt, Math.Max(1, c.Weight) * 100, Math.Max(1, c.Weight) * 100, Math.Max(1, c.Weight) * 100, c.Hash, false, false));
+                continue;
+            }
+            if (!Droppable(c, d)) continue;
+            var res = ResolveCosmeticTier(c, d);
+            if (res.Excluded || res.Tier is not int tier) continue;
+            int baseW = Weigh(c.Weight, c.Value, false, c.Kind, d);
+            int legacyPricedW = Weigh(c.Weight, c.Value, true, c.Kind, d);
+            int intraW = WeighIntraTier(c.Weight, c.Value, c.Kind, d, ts);
+            index.Add(SourceOf(c, d), new(c.Index + 1, tier, baseW, legacyPricedW, intraW, c.Hash, c.Kind == "Hideout Item", IsPet(c)));
+        }
+        foreach (var h in _hideouts)
+        {
+            if (!Locked(h, d)) continue;
+            var res = ResolveHideoutTier(h, d);
+            if (res.Excluded || res.Tier is not int tier) continue;
+            int baseW = Weigh(h.Weight, h.Value, false, null, d);
+            int legacyPricedW = Weigh(h.Weight, h.Value, true, null, d);
+            int intraW = WeighIntraTier(h.Weight, h.Value, null, d, ts);
+            index.Add(ResolveSource(h.Source, d), new(HideoutCode + h.Row, tier, baseW, legacyPricedW, intraW, 0, false, false));
+        }
+        return index;
+    }
+
+    public int PickFrom(
+        Player player,
+        string? source,
+        bool onlyNew,
+        Random rng,
+        bool hideouts = true,
+        bool priced = false,
+        bool petsOnly = false,
+        int? minTier = null,
+        int? maxTier = null,
+        double[]? customTierWeights = null)
+    {
+        string account = AccountOf(player);
+        var save = SaveOfAccount(account);
+        lock (save)
+        {
+            return PickFromLocked(account, save, source, onlyNew, rng, hideouts, priced, petsOnly, allowPets: true, minTier, maxTier, customTierWeights, forceTiered: false);
+        }
+    }
+
+    internal int PickFromAccount(
+        string account,
+        string? source,
+        bool onlyNew,
+        Random rng,
+        bool hideouts = true,
+        bool priced = false,
+        bool petsOnly = false,
+        bool allowPets = true,
+        int? minTier = null,
+        int? maxTier = null,
+        double[]? customTierWeights = null,
+        bool forceTiered = false)
+    {
+        var save = SaveOfAccount(account);
+        lock (save)
+        {
+            return PickFromLocked(account, save, source, onlyNew, rng, hideouts, priced, petsOnly, allowPets, minTier, maxTier, customTierWeights, forceTiered);
+        }
+    }
+
+    int PickFromLocked(
+        string account,
+        AccountCosmeticSave save,
+        string? source,
+        bool onlyNew,
+        Random rng,
+        bool hideouts,
+        bool priced,
+        bool petsOnly,
+        bool allowPets,
+        int? minTier,
+        int? maxTier,
+        double[]? customTierWeights,
+        bool forceTiered)
+    {
+        var index = EnsureIndex(out var d);
         var pool = source is null ? index.Global : index.Sources.GetValueOrDefault(source);
         if (pool is null) return 0;
-        var entries = petsOnly ? pool.Pets : pool.All;
-        var save = SaveOf(player);
-        var coreRows = ReadCoreUnlockedHideoutRows(AccountOf(player));
+
+        var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
+        var coreRows = hideouts ? ReadCoreUnlockedHideoutRows(account) : null;
         int cap = d.DecorationsMin >= 100 ? Math.Min(127, d.DecorationsMin) : 127;
-        int Weight(Choice c)
+        int loTier = Math.Clamp(minTier ?? CosmeticTierUtil.MinTier, CosmeticTierUtil.MinTier, CosmeticTierUtil.MaxTier);
+        int hiTier = Math.Clamp(maxTier ?? CosmeticTierUtil.MaxTier, loTier, CosmeticTierUtil.MaxTier);
+
+        bool IsEligible(Choice c)
         {
+            if (c.Tier < loTier || c.Tier > hiTier) return false;
+            if (!allowPets && c.IsPet) return false;
             if (c.Code >= HideoutCode)
             {
                 int row = c.Code - HideoutCode;
-                if (!hideouts || (onlyNew && (save.Hideouts.Contains(row) || (!IsMtxHideoutRow(row) && coreRows.Contains(row))))) return 0;
+                if (!hideouts || (onlyNew && (save.Hideouts.Contains(row) || (!IsMtxHideoutRow(row) && coreRows!.Contains(row))))) return false;
             }
             else if (onlyNew && save.Cosmetics.Contains(c.Hash)
                 && (!c.Decoration || Math.Max(save.Counts.GetValueOrDefault(c.Hash), d.DecorationsMin) >= cap))
-                return 0;
-            return priced ? c.Priced : c.Weight;
+                return false;
+            return true;
         }
 
-        // Preserve catalog order and one RNG draw, without materializing an account-specific pool.
-        lock (save)
+        bool useTiered = forceTiered || customTierWeights is not null
+            || string.Equals(ts.RollMode, "tiered", StringComparison.OrdinalIgnoreCase);
+
+        if (useTiered)
         {
+            var buckets = petsOnly ? pool.PetsByTier : pool.AllByTier;
+            var tierRules = ts.Tiers is { Count: CosmeticTierUtil.TierCount } ? ts.Tiers : CosmeticTierSystemConfig.DefaultTiers();
+
+            Span<long> bucketTotals = stackalloc long[CosmeticTierUtil.TierCount];
+            Span<double> tierWeights = stackalloc double[CosmeticTierUtil.TierCount];
+            double totalTierWeight = 0;
+
+            for (int t = loTier; t <= hiTier; t++)
+            {
+                double tw = customTierWeights is not null && t < customTierWeights.Length
+                    ? customTierWeights[t]
+                    : tierRules[t].Weight;
+                if (!double.IsFinite(tw) || tw <= 0) continue;
+
+                long bSum = 0;
+                var list = buckets[t];
+                for (int i = 0; i < list.Count; i++)
+                {
+                    var entry = list[i];
+                    if (IsEligible(entry)) bSum += entry.IntraTierWeight;
+                }
+                if (bSum <= 0) continue;
+
+                bucketTotals[t] = bSum;
+                tierWeights[t] = tw;
+                totalTierWeight += tw;
+            }
+
+            if (totalTierWeight <= 0) return 0;
+
+            // Stage 1: Pick non-empty tier proportionally to configured tier weights.
+            double r = rng.NextDouble() * totalTierWeight;
+            int chosenTier = -1;
+            for (int t = loTier; t <= hiTier; t++)
+            {
+                if (bucketTotals[t] <= 0) continue;
+                chosenTier = t;
+                r -= tierWeights[t];
+                if (r < 0) break;
+            }
+            if (chosenTier < 0) return 0;
+
+            // Stage 2: Pick item inside chosen tier proportionally to item weight.
+            long at = rng.NextInt64(bucketTotals[chosenTier]);
+            var chosenList = buckets[chosenTier];
+            for (int i = 0; i < chosenList.Count; i++)
+            {
+                var entry = chosenList[i];
+                if (!IsEligible(entry)) continue;
+                if ((at -= entry.IntraTierWeight) < 0) return entry.Code;
+            }
+            return 0;
+        }
+        else
+        {
+            var entries = petsOnly ? pool.Pets : pool.All;
             long total = 0;
-            foreach (var entry in entries) total += Weight(entry);
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                if (IsEligible(entry)) total += priced ? entry.Priced : entry.Weight;
+            }
             if (total == 0) return 0;
             long at = rng.NextInt64(total);
-            foreach (var entry in entries)
-                if ((at -= Weight(entry)) < 0) return entry.Code;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                if (!IsEligible(entry)) continue;
+                if ((at -= (priced ? entry.Priced : entry.Weight)) < 0) return entry.Code;
+            }
+            return 0;
         }
-        return 0;
+    }
+
+    public CosmeticEntry? PickMysteryBox(Random rng)
+    {
+        var index = EnsureIndex(out var d);
+        var ts = d.TierSystem ?? new CosmeticTierSystemConfig();
+        var tierRules = ts.Tiers is { Count: CosmeticTierUtil.TierCount } ? ts.Tiers : CosmeticTierSystemConfig.DefaultTiers();
+
+        Span<long> bucketTotals = stackalloc long[CosmeticTierUtil.TierCount];
+        Span<double> tierWeights = stackalloc double[CosmeticTierUtil.TierCount];
+        double totalTierWeight = 0;
+
+        for (int t = 0; t < CosmeticTierUtil.TierCount; t++)
+        {
+            var list = index.MysteryBoxesByTier[t];
+            if (list.Count == 0) continue;
+            double tw = tierRules[t].Weight;
+            if (!double.IsFinite(tw) || tw <= 0) tw = 1.0;
+            long bSum = 0;
+            for (int i = 0; i < list.Count; i++) bSum += list[i].Weight;
+            if (bSum <= 0) continue;
+            bucketTotals[t] = bSum;
+            tierWeights[t] = tw;
+            totalTierWeight += tw;
+        }
+        if (totalTierWeight <= 0) return null;
+
+        double r = rng.NextDouble() * totalTierWeight;
+        int chosenTier = -1;
+        for (int t = 0; t < CosmeticTierUtil.TierCount; t++)
+        {
+            if (bucketTotals[t] <= 0) continue;
+            chosenTier = t;
+            r -= tierWeights[t];
+            if (r < 0) break;
+        }
+        if (chosenTier < 0) return null;
+
+        long at = rng.NextInt64(bucketTotals[chosenTier]);
+        var chosenList = index.MysteryBoxesByTier[chosenTier];
+        for (int i = 0; i < chosenList.Count; i++)
+        {
+            if ((at -= chosenList[i].Weight) < 0)
+            {
+                int idx = chosenList[i].Code - 1;
+                return idx >= 0 && idx < _cosmetics.Count ? _cosmetics[idx] : null;
+            }
+        }
+        return null;
     }
 
     static int Weigh(int weight, int value, bool priced, string? kind, CosmeticDropsConfig d)
@@ -1341,10 +2489,24 @@ public sealed class CosmeticsDropsEngine : IDisposable
         return Math.Max(1, (int)Math.Round(w));
     }
 
+    static int WeighIntraTier(int weight, int value, string? kind, CosmeticDropsConfig d, CosmeticTierSystemConfig ts)
+    {
+        double kindMult = kind switch
+        {
+            "Consumable" => Math.Max(0, d.ConsumableWeight),
+            "Social Frame" or "Portrait" => Math.Max(0, d.PortraitWeight),
+            _ => 1.0,
+        };
+        if (kindMult <= 0) return 0;
+        double w = Math.Max(1, weight) * 100.0 * kindMult;
+        if (ts.IntraTierPriceWeights && ts.IntraTierPriceStrength > 0 && value > 0)
+            w *= Math.Pow(100.0 / (100.0 + value), Math.Max(0, ts.IntraTierPriceStrength));
+        return Math.Max(1, (int)Math.Round(w));
+    }
+
     internal static void OnConfirmedDrop(DropRoll roll, Action<DropRoll> award)
     {
         if (roll.Cancel) return;
-        // Other subscribers can still cancel the roll after our Drops handler returns.
         roll.OnAward(() => { if (!roll.Cancel) award(roll); });
     }
 
@@ -1368,6 +2530,8 @@ public sealed class CosmeticsDropsEngine : IDisposable
         double quantity = d.ScaleWithIiq ? Math.Max(0, roll.Quantity) : 1.0;
         bool targeting = d.Mode is "hybrid" or "target";
         bool boxes = d.Mode is "hybrid" or "box";
+        bool uber = IsUberEncounter(player, roll.Monster);
+        bool pinnacle = roll.Monster.Rarity == MonsterRarity.Unique && IsPinnacleVariety(roll.Monster.VarietyId);
 
         if (targeting)
         {
@@ -1382,8 +2546,6 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
         if (boxes)
         {
-            bool uber = IsUberEncounter(player, roll.Monster);
-            bool pinnacle = roll.Monster.Rarity == MonsterRarity.Unique && IsPinnacleVariety(roll.Monster.VarietyId);
             int oneIn = roll.Monster.Rarity switch
             {
                 MonsterRarity.Unique => uber ? d.BoxUberBoss : pinnacle ? d.BoxPinnacle : mapBoss ? d.BoxMapBoss : d.BoxUnique,
@@ -1396,6 +2558,24 @@ public sealed class CosmeticsDropsEngine : IDisposable
                 int code = PickFrom(player, null, d.BoxOnlyNew, rng, hideouts: d.BoxIncludeHideouts, priced: true);
                 if (code != 0)
                     _ = Task.Run(() => UnlockCodeAsync(player, code, $"from {roll.Monster.Name}"));
+            }
+        }
+
+        // Dedicated Mystery Box drop channel (strictly opt-in: AllowMysteryBoxes == false by default)
+        if (d.AllowMysteryBoxes && _mysteryBoxes.Count > 0 && quantity > 0)
+        {
+            var mb = d.MysteryBoxes ?? new MysteryBoxConfig();
+            int mbOneIn = roll.Monster.Rarity switch
+            {
+                MonsterRarity.Unique => uber ? mb.UberBoss : pinnacle ? mb.Pinnacle : mapBoss ? mb.MapBoss : mb.Unique,
+                MonsterRarity.Rare => mb.Rare,
+                MonsterRarity.Magic => mb.Magic,
+                _ => mb.Normal,
+            };
+            if (mbOneIn > 0 && rng.NextDouble() * mbOneIn < quantity)
+            {
+                if (PickMysteryBox(rng) is { } droppedBox)
+                    _ = Task.Run(() => UnlockMysteryBoxAsync(player, droppedBox, $"from {roll.Monster.Name}"));
             }
         }
 
@@ -1437,6 +2617,13 @@ public sealed class CosmeticsDropsEngine : IDisposable
         {
             int code = PickFrom(player, null, d.BoxOnlyNew, rng, hideouts: d.BoxIncludeHideouts, priced: true);
             if (code != 0) _ = Task.Run(() => UnlockCodeAsync(player, code, "from a strongbox"));
+        }
+
+        if (d.AllowMysteryBoxes && _mysteryBoxes.Count > 0 && (d.MysteryBoxes?.Strongbox ?? 0) > 0
+            && rng.Next(d.MysteryBoxes!.Strongbox) == 0)
+        {
+            if (PickMysteryBox(rng) is { } droppedBox)
+                _ = Task.Run(() => UnlockMysteryBoxAsync(player, droppedBox, "from a strongbox"));
         }
 
         var fpb = d.FirstPetBoost;
@@ -1483,9 +2670,19 @@ public sealed class CosmeticsDropsEngine : IDisposable
         var d = cfg.Drops;
         if (d.Enabled)
         {
+            string rollLbl = string.Equals(d.TierSystem?.RollMode, "legacy", StringComparison.OrdinalIgnoreCase)
+                ? (ru ? "наследие по цене" : "legacy price")
+                : (ru ? "по тирам T0–T6" : "tiered T0–T6");
             lines.Add(ru
-                ? $"• Прогрессия косметики: ВКЛ (режим: {d.Mode}, Убер 1/{d.TargetUberBoss}, Пиннакл 1/{d.TargetPinnacle}, Босс карты 1/{d.TargetMapBoss}, Редкий 1/{d.TargetRare}, Ларец 1/{d.TargetStrongbox})"
-                : $"• Cosmetic Drops: ON (mode: {d.Mode}, Uber 1/{d.TargetUberBoss}, Pinnacle 1/{d.TargetPinnacle}, Map Boss 1/{d.TargetMapBoss}, Rare 1/{d.TargetRare}, Strongbox 1/{d.TargetStrongbox})");
+                ? $"• Прогрессия косметики: ВКЛ (режим: {d.Mode}, выборка: {rollLbl}, Убер 1/{d.TargetUberBoss}, Пиннакл 1/{d.TargetPinnacle}, Босс карты 1/{d.TargetMapBoss}, Редкий 1/{d.TargetRare}, Ларец 1/{d.TargetStrongbox})"
+                : $"• Cosmetic Drops: ON (mode: {d.Mode}, roll: {rollLbl}, Uber 1/{d.TargetUberBoss}, Pinnacle 1/{d.TargetPinnacle}, Map Boss 1/{d.TargetMapBoss}, Rare 1/{d.TargetRare}, Strongbox 1/{d.TargetStrongbox})");
+            if (d.AllowMysteryBoxes)
+            {
+                var mb = d.MysteryBoxes ?? new MysteryBoxConfig();
+                lines.Add(ru
+                    ? $"  – Коробки (Mystery Boxes): ВКЛ (награды {CosmeticTierUtil.Label(mb.RewardMinTier)}–{CosmeticTierUtil.Label(mb.RewardMaxTier)}, Убер 1/{mb.UberBoss}, Босс карты 1/{mb.MapBoss}, Редкий 1/{mb.Rare}, Ларец 1/{mb.Strongbox})"
+                    : $"  – Mystery Boxes: ON (rewards {CosmeticTierUtil.Label(mb.RewardMinTier)}–{CosmeticTierUtil.Label(mb.RewardMaxTier)}, Uber 1/{mb.UberBoss}, Map Boss 1/{mb.MapBoss}, Rare 1/{mb.Rare}, Strongbox 1/{mb.Strongbox})");
+            }
             if (d.FirstPetBoost.Enabled)
             {
                 lines.Add(ru
@@ -1498,7 +2695,7 @@ public sealed class CosmeticsDropsEngine : IDisposable
         {
             string progLabel = p.ProgressionMode == "free"
                 ? (ru ? "Свободный режим" : "Free mode")
-                : (ru ? "Прогрессия по тирам 0..4" : "Tiered progression 0..4");
+                : (ru ? "Прогрессия по тирам T0–T6" : "Tiered progression T0–T6");
             string modeLabel = p.PickupMode == "instant"
                 ? (ru ? "Мгновенный подбор" : "Instant pickup")
                 : (ru ? "Питомец подбегает" : "Pet walks to item");

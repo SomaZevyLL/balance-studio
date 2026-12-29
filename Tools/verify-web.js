@@ -290,7 +290,8 @@ check(tracker.includes("get('accounts')") && tracker.includes("get('tracker?view
   tracker.includes("request('/api/portal/cosmetics/'") && tracker.includes('slice((page - 1) * size, page * size)') &&
   !/\b(?:POST|PUT|PATCH|DELETE)\b|\/api\/cosmetics|account\/action|grant|revoke|reset|unlockAll|<form|checkbox/i.test(tracker),
   'Read-only paged MTX tracker');
-exact(values(tracker, /<button class="btn" data-(\w+)/g), ['refresh','prev','next'], 'Guest MTX controls');
+check(tracker.includes("dataset: { refresh: '' }") && tracker.includes("dataset: { prev: '' }") && tracker.includes("dataset: { next: '' }"), 'Guest MTX controls');
+check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(tracker), 'P3.1 pure DOM in guest portal MTX tracker');
 const progress = vm.runInNewContext('(' + tracker.slice(0, tracker.indexOf('function mountCollection')) + ')');
 const counts = progress([{ category:1, saved:true }, { category:2, saved:false }, { category:3, saved:true },
   { category:3, free:true, saved:true }]);
@@ -6928,6 +6929,27 @@ function runP15ContractChecks() {
     && stylesCss.includes('#pageCampaign[data-route-path="campaign/fastcampaign"]')
     && stylesCss.includes('#pageCampaign[data-route-path="campaign/campaign"]'),
     'P1.5-9: QoL isolates Progression and Fast Acts subtabs and separates duplicate Acts XP controls');
+
+  // P3.1 Unified T0-T6 cosmetic tiers, ShopTags, Mystery Boxes, NoPet separation, pure DOM
+  check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(cosmJs),
+    'P3.1 tab-cosmetics.js must use 100% pure DOM (0 innerHTML/outerHTML/insertAdjacentHTML)');
+  check(!dictionaries.COSM_I18N.ru.priceStrengthHlp.includes('0 = равные шансы')
+    && !dictionaries.COSM_I18N.en.priceStrengthHlp.includes('0 = equal odds'),
+    'P3.1 tab-cosmetics.js must replace misleading 0=equal odds tooltip with honest description');
+  check(ids.has('cRollMode') && ids.has('cTierSystemCard') && ids.has('cPricelessCard')
+    && ids.has('cMysteryBoxCard') && ids.has('cTierBrowserCard') && ids.has('cNoPetCard')
+    && ids.has('cAllowBoxes') && ids.has('cCollectionBonusOn'),
+    'P3.1 index.html must expose RollMode, T0-T6 TierSystem, Priceless, MysteryBoxes, Catalog Browser, and NoPet cards');
+  for (let i = 0; i <= 6; i++) {
+    check(stylesCss.includes(`--cosm-t${i}:`) && stylesCss.includes(`.cosm-tier-badge.is-t${i}`),
+      `P3.1 styles.css must define :root token --cosm-t${i} and .cosm-tier-badge.is-t${i}`);
+    check(cosmJs.includes(`'T${i}'`) && tracker.includes(`'T${i}'`),
+      `P3.1 tab-cosmetics.js and portal.js tracker must include unified tier T${i}`);
+  }
+  check(cosmJs.includes('schemaVersion: 2') && cosmJs.includes('recalcLiveTiers') && cosmJs.includes('/api/cosmetics/catalog')
+    && cosmJs.includes('noPet') && tracker.includes("activeTier === 'all'") && tracker.includes("activeCat === 'all'")
+    && !tracker.includes('activePetTier = 0'),
+    'P3.1 tab-cosmetics.js and portal.js must use schemaVersion 2, live recalculation, and explicit all/none states without 0 collision');
 
   // 10) Portal PatchNotes <-> Rules cached DOM switch
   check(pJs.includes('changesCache') && pJs.includes('mountCachedChangesView') && pJs.includes('invalidateChangesCache'),

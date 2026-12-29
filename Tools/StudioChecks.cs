@@ -2210,6 +2210,9 @@ internal static class StudioChecks
                 beforeWave = _count;
                 V14PrivateForestChecks().GetAwaiter().GetResult();
                 Console.WriteLine($"[OK] {_count - beforeWave} V14-43/44/45/48 Wave 3 Batch 3-3 forest checks passed.");
+                beforeWave = _count;
+                P31CosmeticsTiersAndMysteryBoxesChecks(args[0]).GetAwaiter().GetResult();
+                Console.WriteLine($"[OK] {_count - beforeWave} P3.1 Cosmetics Tiers & Mystery Boxes checks passed.");
                 return 0;
             }
             if (Directory.Exists("data")) throw new InvalidOperationException("Unsafe verification folder.");
@@ -2941,71 +2944,87 @@ internal static class StudioChecks
             && PetAutoLootEngine.CanDispatch(3, claimed, retry), "Second pet skips claimed and cooling-down drops");
 
         var def = new PetAutoLootConfig { Enabled = true };
-        Check(PetAutoLootEngine.UsesInstantPickup(def, def.Tiers[4], null)
-            && !PetAutoLootEngine.UsesInstantPickup(def, def.Tiers[3], null)
-            && PetAutoLootEngine.UsesInstantPickup(def with { PickupMode = "instant" }, def.Tiers[1], false)
-            && !PetAutoLootEngine.UsesInstantPickup(def with { AllowPlayerInstantToggle = true }, def.Tiers[4], false),
-            "Instant mode and tier preferences bypass loot walks");
-        Check(PetAutoLootEngine.ComputePetTierForValue(0, def) == 1
-            && PetAutoLootEngine.ComputePetTierForValue(159, def) == 1
-            && PetAutoLootEngine.ComputePetTierForValue(160, def) == 2
-            && PetAutoLootEngine.ComputePetTierForValue(279, def) == 2
-            && PetAutoLootEngine.ComputePetTierForValue(280, def) == 3
-            && PetAutoLootEngine.ComputePetTierForValue(449, def) == 3
-            && PetAutoLootEngine.ComputePetTierForValue(450, def) == 4,
-            "Pet tier thresholds 1..4 by price");
+        Check(PetAutoLootEngine.UsesInstantPickup(def, def.Profiles[0], null)
+            && !PetAutoLootEngine.UsesInstantPickup(def, def.Profiles[2], null)
+            && PetAutoLootEngine.UsesInstantPickup(def with { PickupMode = "instant" }, def.Profiles[6], false)
+            && !PetAutoLootEngine.UsesInstantPickup(def with { AllowPlayerInstantToggle = true }, def.Profiles[0], false),
+            "Instant mode and T0..T6 profile preferences bypass loot walks");
 
-        var customTiers = PetAutoLootConfig.DefaultTiers().ToList();
-        customTiers[4] = customTiers[4] with { MinPetValue = 600 };
-        var customCfg = def with { Tiers = customTiers };
-        Check(PetAutoLootEngine.ComputePetTierForValue(500, customCfg) == 3
-            && PetAutoLootEngine.ComputePetTierForValue(600, customCfg) == 4,
-            "Pet tier respects custom threshold");
+        var defTs = new CosmeticTierSystemConfig();
+        Check(PetAutoLootEngine.ComputeTierForPrice(1000, defTs) == 0
+            && PetAutoLootEngine.ComputeTierForPrice(999, defTs) == 1
+            && PetAutoLootEngine.ComputeTierForPrice(600, defTs) == 1
+            && PetAutoLootEngine.ComputeTierForPrice(599, defTs) == 2
+            && PetAutoLootEngine.ComputeTierForPrice(400, defTs) == 2
+            && PetAutoLootEngine.ComputeTierForPrice(399, defTs) == 3
+            && PetAutoLootEngine.ComputeTierForPrice(280, defTs) == 3
+            && PetAutoLootEngine.ComputeTierForPrice(279, defTs) == 4
+            && PetAutoLootEngine.ComputeTierForPrice(160, defTs) == 4
+            && PetAutoLootEngine.ComputeTierForPrice(159, defTs) == 5
+            && PetAutoLootEngine.ComputeTierForPrice(80, defTs) == 5
+            && PetAutoLootEngine.ComputeTierForPrice(79, defTs) == 6
+            && PetAutoLootEngine.ComputeTierForPrice(1, defTs) == 6,
+            "Unified cosmetic tier thresholds T0..T6 by price");
+
+        // T0 (0) must NEVER be confused with NoPet (null)
+        var (noPetEff, noPetProf, noPetReason, _) = PetAutoLootEngine.ResolveEffectiveProfile(null, 50, def);
+        var (t0Eff, t0Prof, t0Reason, _) = PetAutoLootEngine.ResolveEffectiveProfile(0, 0, def);
+        var (colEff, colProf, colReason, _) = PetAutoLootEngine.ResolveEffectiveProfile(6, 14, def);
+        var (colOffEff, _, colOffReason, _) = PetAutoLootEngine.ResolveEffectiveProfile(6, 50, def with { CollectionBonusEnabled = false });
+        Check(noPetEff is null && noPetReason == "none" && !noPetProf.AnyCategoryEnabled,
+            "NoPet (null) stays strictly separate from T0 and uses NoPet profile");
+        Check(t0Eff == 0 && t0Reason == "own_tier" && t0Prof.Range == def.Profiles[0].Range && t0Prof.Uniques,
+            "T0 (0) resolves to top Mythic profile even with 0 collection bonus");
+        Check(colEff == 2 && colReason == "collection" && colProf.Maps,
+            "Collection bonus upgrades T6 pet to T2 effective auto-loot profile while preserving ownTier=6");
+        Check(colOffEff == 6 && colOffReason == "own_tier",
+            "Disabling CollectionBonusEnabled keeps effective tier equal to ownTier");
 
         var petEntry = new CosmeticEntry { Name = "Breachlord Pet", Kind = "Pet", Value = 320 };
-        string unlockSuffix = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, def, 4, "Breach");
-        Check(unlockSuffix.Contains("Tier 3", StringComparison.Ordinal)
+        string unlockSuffix = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, 3, def, 4, "Breach");
+        Check(unlockSuffix.Contains("T3", StringComparison.Ordinal)
             && unlockSuffix.Contains("Rare", StringComparison.Ordinal)
             && unlockSuffix.Contains("320", StringComparison.Ordinal)
             && unlockSuffix.Contains("Pets: 4", StringComparison.Ordinal)
             && !HasCyrillic(unlockSuffix),
-            "Pet unlock chat suffix defaults to English with tier, rarity, price, and count");
+            "Pet unlock chat suffix defaults to English with T0..T6 tier, rarity, price, and count");
 
-        var profByValue = new EffectivePetProfile(
-            1, 3, def.Tiers[3],
+        var profByOwn = new EffectivePetProfile(
+            1, 3, 2, def.Profiles[2],
             [new WornPetInfo(18, 123, "Breachlord Pet", 320, "breach", "Breach", 3)],
-            320, 2, 65, 3.0, false, true, true, [], ["breach"],
-            TierReasonKind: "value", TierMinPetValue: 280, TierMinOwnedPets: 8);
+            320, 14, 65, 3.0, false, true, true, [], ["breach"],
+            TierReasonKind: "collection", TierMinOwnedPets: 14);
         var ownedSample = new List<(string Name, int Value, int Tier, string? SourceLabel, bool Equipped)>
         {
-            ("Uber Dragon", 500, 4, "Uber", false),
+            ("Mythic Dragon", 1200, 0, "Uber", false),
             ("Breachlord Pet", 320, 3, "Breach", true),
-            ("Starter Cat", 50, 1, null, false),
+            ("Starter Cat", 50, 6, null, false),
         };
-        string statusText = PetAutoLootEngine.BuildPetStatusText(profByValue, def, ownedSample);
+        string statusText = PetAutoLootEngine.BuildPetStatusText(profByOwn, def, ownedSample);
         Check(statusText.Contains("[T3] Breachlord Pet", StringComparison.Ordinal)
-            && statusText.Contains("Tier: Tier 3 (Rare)", StringComparison.Ordinal)
-            && statusText.Contains("by pet value (320 ≥ 280)", StringComparison.Ordinal)
-            && statusText.Contains("[T4] Uber Dragon", StringComparison.Ordinal)
+            && statusText.Contains("Own pet tier: T3 (Rare)", StringComparison.Ordinal)
+            && statusText.Contains("Auto-loot: T2 (Very Rare)", StringComparison.Ordinal)
+            && statusText.Contains("[T0] Mythic Dragon", StringComparison.Ordinal)
             && !HasCyrillic(statusText),
-            "Pet status output defaults to English with personal tier, effective tier reason, and best pets");
+            "Pet status output defaults to English with separated ownTier vs effectiveTier and T0..T6");
 
         using (InGameText.BindProvider(() => "ru"))
         {
-            string unlockRu = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, def, 4, "Breach");
-            string statusRu = PetAutoLootEngine.BuildPetStatusText(profByValue, def, ownedSample);
-            Check(unlockRu.Contains("Тир 3", StringComparison.Ordinal)
+            string unlockRu = PetAutoLootEngine.BuildPetUnlockChatSuffix(petEntry, 3, def, 4, "Breach");
+            string statusRu = PetAutoLootEngine.BuildPetStatusText(profByOwn, def, ownedSample);
+            Check(unlockRu.Contains("[T3", StringComparison.Ordinal)
                 && unlockRu.Contains("Редкий", StringComparison.Ordinal)
                 && unlockRu.Contains("Петов: 4", StringComparison.Ordinal)
-                && statusRu.Contains("Итог: Тир 3 (Редкий)", StringComparison.Ordinal)
-                && statusRu.Contains("по цене пета (320 ≥ 280)", StringComparison.Ordinal),
+                && statusRu.Contains("Свой тир пета: T3 (Редкий)", StringComparison.Ordinal)
+                && statusRu.Contains("Автосбор: T2 (Очень редкий)", StringComparison.Ordinal),
                 "Pet chat messages switch cleanly to Russian when inGameLanguage=ru");
         }
 
-        string listT4 = PetAutoLootEngine.BuildPetListText(ownedSample, 4, allUnlockedByDropsOff: false);
-        Check(listT4.Contains("[T4] Uber Dragon", StringComparison.Ordinal)
-            && !listT4.Contains("Starter Cat", StringComparison.Ordinal),
-            "/pet list 4 filters strictly to Tier 4 pets");
+        string listT0 = PetAutoLootEngine.BuildPetListText(ownedSample, 0, allUnlockedByDropsOff: false);
+        Check(listT0.Contains("[T0] Mythic Dragon", StringComparison.Ordinal)
+            && !listT0.Contains("Starter Cat", StringComparison.Ordinal)
+            && !listT0.Contains("Breachlord Pet", StringComparison.Ordinal),
+            "/pet list T0 (0) filters strictly to T0 pets and is never treated as unfiltered");
     }
 
     static void Campaign(BalanceStudioState state)
@@ -12346,6 +12365,7 @@ internal static class StudioChecks
 
         bool recapBrowser = Environment.GetEnvironmentVariable("BS_RECAP_BROWSER") == "1";
         bool dropFeedBrowser = Environment.GetEnvironmentVariable("BS_DROPFEED_BROWSER") == "1";
+        bool cosmeticsBrowser = Environment.GetEnvironmentVariable("BS_COSMETICS_BROWSER") == "1";
         using var listener = new System.Net.HttpListener();
         foreach (int p in new[] { qPort, qPort + 1 })
             listener.Prefixes.Add($"http://127.0.0.2:{p}/");
@@ -12612,16 +12632,28 @@ internal static class StudioChecks
             using (var admCosmCfg = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/cosmetics/config")))
             {
                 var catEl = admCosmCfg.RootElement.GetProperty("catalog");
-                Check(catEl.GetProperty("petValues").GetArrayLength() >= 10
-                    && catEl.GetProperty("petTierCounts").GetArrayLength() == 4,
-                    "Admin /api/cosmetics/config exposes petValues and 4 petTierCounts");
+                Check(admCosmCfg.RootElement.GetProperty("ok").GetBoolean()
+                    && admCosmCfg.RootElement.GetProperty("config").GetProperty("schemaVersion").GetInt32() == 2
+                    && catEl.GetProperty("petValues").GetArrayLength() >= 10
+                    && catEl.GetProperty("petTierCounts").GetArrayLength() == 7,
+                    "Admin /api/cosmetics/config exposes ok:true, schemaVersion=2, petValues and 7 T0..T6 petTierCounts");
             }
-            using (var admPetsT4 = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/cosmetics/account?name=SmokeHero&filter=pets&petTier=4&limit=40")))
+            using (var admPetsT0 = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/cosmetics/account?name=SmokeHero&filter=pets&tier=T0&limit=40")))
             {
-                var items = admPetsT4.RootElement.GetProperty("items").EnumerateArray().ToArray();
-                Check(items.Length >= 1 && items.All(x => x.GetProperty("isPet").GetBoolean() && x.GetProperty("petTier").GetInt32() == 4 && x.GetProperty("petTierName").GetString() == "Uber"),
-                    "Admin /api/cosmetics/account petTier=4 filters strictly to Tier 4 pets");
+                var items = admPetsT0.RootElement.GetProperty("items").EnumerateArray().ToArray();
+                Check(items.Length >= 1 && items.All(x => x.GetProperty("isPet").GetBoolean() && x.GetProperty("tier").GetInt32() == 0 && x.GetProperty("petTier").GetInt32() == 0 && x.GetProperty("petTierName").GetString() == "Mythic"),
+                    "Admin /api/cosmetics/account tier=T0 filters strictly to T0 Mythic pets");
             }
+            using (var admCatHo = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/cosmetics/catalog?scope=hideouts&pageSize=80")))
+            {
+                var hoItems = admCatHo.RootElement.GetProperty("items").EnumerateArray().ToArray();
+                Check(admCatHo.RootElement.GetProperty("ok").GetBoolean()
+                    && hoItems.Any(x => x.GetProperty("sameBaseHint").GetBoolean() && x.GetProperty("value").GetInt32() == 600),
+                    "Admin /api/cosmetics/catalog?scope=hideouts flags uniform 600-base shop hideouts");
+            }
+            var guestCosmWrite = await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/cosmetics/save",
+                new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"));
+            Check((int)guestCosmWrite.StatusCode == 403, "Guest port 7076 rejects POST /api/cosmetics/save with 403");
             using (var admMtxSearchDoc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort}/api/cosmetics/account?name=SmokeHero&limit=40&q=Upgrade+Scroll")))
             {
                 Check(admMtxSearchDoc.RootElement.GetProperty("items").GetArrayLength() >= 1, "Admin MTX search still finds Upgrade Scroll");
@@ -12653,8 +12685,13 @@ internal static class StudioChecks
                 int firstUtilityIdx = Array.FindIndex(items, x => CosmeticsDropsEngine.IsUtilityCatalogItem(x.GetProperty("name").GetString(), x.GetProperty("kind").GetString()));
                 int lastMainIdx = Array.FindLastIndex(items, x => !CosmeticsDropsEngine.IsUtilityCatalogItem(x.GetProperty("name").GetString(), x.GetProperty("kind").GetString()));
                 Check(firstUtilityIdx > 50 && firstUtilityIdx > lastMainIdx, "Guest collection puts all utility items strictly after main cosmetics and hideouts");
-                Check(petTiers.Length == 4 && items.Any(x => x.GetProperty("isPet").GetBoolean() && x.GetProperty("petTier").GetInt32() == 4 && x.GetProperty("value").GetInt32() >= 450),
-                    "Guest collection exposes petTiers 1..4 and petTier on pet items");
+                Check(petTiers.Length == 7 && items.Any(x => x.GetProperty("isPet").GetBoolean()
+                    && x.GetProperty("tier").ValueKind == JsonValueKind.Number && x.GetProperty("tier").GetInt32() == 0
+                    && x.GetProperty("petTier").ValueKind == JsonValueKind.Number && x.GetProperty("petTier").GetInt32() == 0
+                    && x.GetProperty("value").GetInt32() >= 1000)
+                    && collection.GetProperty("tierRules").GetArrayLength() == 7
+                    && collection.GetProperty("noPet").GetProperty("tier").ValueKind == JsonValueKind.Null,
+                    "Guest collection exposes 7 T0..T6 petProfiles, explicit null noPet, tierRules, and unified T0..T6 tiers");
             }
             using (var guestPage1Doc = JsonDocument.Parse(await http.GetStringAsync($"http://127.0.0.2:{qPort + 1}/api/portal/cosmetics/tracker?account=SmokeHero&page=1")))
             {
@@ -13035,6 +13072,21 @@ internal static class StudioChecks
             Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/drop-feed/reset",
                 new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
                 "Guest POST /api/drop-feed/reset must return 403");
+            if (cosmeticsBrowser)
+            {
+                using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node")
+                {
+                    ArgumentList = { Path.Combine(mod, "Tools/verify-cosmetics-browser.js"), qPort.ToString(), (qPort + 1).ToString() },
+                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                })!;
+                var browserOutput = proc.StandardOutput.ReadToEndAsync();
+                var browserErrors = proc.StandardError.ReadToEndAsync();
+                await proc.WaitForExitAsync();
+                string outStr = await browserOutput;
+                string errStr = await browserErrors;
+                Check(proc.ExitCode == 0, $"P3.1 Cosmetics Chrome admin + portal failed (exit={proc.ExitCode}): {outStr} {errStr}");
+                Console.WriteLine(outStr.Trim());
+            }
             if (dropFeedBrowser)
             {
                 qolDropFeed.IsAccountShadowBanned = null;
@@ -17616,7 +17668,7 @@ internal static class StudioChecks
                 SkipCampaignService.FormatBanditLabel("none"),
                 PetAutoLootEngine.BuildPetListText([], null, true),
                 PetAutoLootEngine.BuildPetStatusText(
-                    new EffectivePetProfile(0, 0, new PetTierConfig(), [], 0, 0, 20, 1.0, false, true, true, [], []),
+                    new EffectivePetProfile(0, null, null, PetAutoLootConfig.DefaultNoPet(), [], 0, 0, 20, 1.0, false, true, true, [], []),
                     new PetAutoLootConfig(), []),
             ];
             foreach (string text in enTexts)
@@ -17916,7 +17968,7 @@ internal static class StudioChecks
             && PetAutoLootEngine.ClassifyDrop(legacyMapBase, ItemRarity.Rare, isGold: false, playerDropped: false, ignoreScrolls: true) == "maps",
             "PetAutoLootEngine.ClassifyDrop still classifies legacy Class=Map as 'maps'");
         var shaperProfile = new EffectivePetProfile(
-            StateVersion: 1, Tier: 4, TierConfig: new PetTierConfig { Maps = true },
+            StateVersion: 1, OwnTier: 0, EffectiveTier: 0, EffectiveProfile: new PetLootProfile { Tier = 0, Maps = true },
             WornPets: [], MaxPetValue: 500, OwnedPetsCount: 20, EffectiveRange: 100, EffectiveSpeed: 1.5,
             InstantPickup: false, IgnoreScrolls: true, PlayerEnabled: true,
             DisabledCategories: new HashSet<string>(StringComparer.OrdinalIgnoreCase),
@@ -30449,6 +30501,369 @@ internal static class StudioChecks
         _ = Formula.Compile("floor(max(0, code) * 80 / 100)", ["code", "wager", "bonus_pct"], inDoubles: true);
         _ = Formula.Compile("floor(max(0, code) * 80 / 100)", ["code", "wager", "bonus_pct"], inDoubles: false);
         Check(true, "V14-39 --forest W/D formulas pass ValidateSyntax and double/decimal Compile with runtime signatures");
+    }
+
+    static async Task P31CosmeticsTiersAndMysteryBoxesChecks(string repo)
+    {
+        const string owner = "studio-checks.p31-cosmetics";
+        string modDir = Path.Combine(repo, "Mods", "Binaries", "balance-studio");
+        HideoutCatalog.LoadGameData();
+        Game.Mtx = new MtxCatalog();
+
+        var state = new BalanceStudioState(_ => { });
+        var fresh = new CosmeticsPetsConfig();
+        Check(fresh.SchemaVersion == 2
+            && !fresh.Drops.Enabled
+            && !fresh.Drops.AllowMysteryBoxes
+            && fresh.Drops.TierSystem.RollMode == "tiered"
+            && fresh.Drops.TierSystem.Tiers.Count == 7
+            && !fresh.Pets.Enabled
+            && fresh.Pets.NoPet.Tier is null
+            && fresh.Pets.Profiles.Count == 7
+            && fresh.Pets.Tiers is null,
+            "P3.1 fresh v2 defaults: schemaVersion=2, tiered roll, AllowMysteryBoxes=false, NoPet.Tier=null, 7 profiles");
+
+        // 1. Safe legacy v1 -> v2 migration + idempotency + NaN/empty/null resilience
+        string legacyV1Json = """
+        {
+          "drops": {
+            "enabled": true,
+            "mode": "hybrid",
+            "priceStrength": 1.5,
+            "allowMysteryBoxes": true
+          },
+          "pets": {
+            "enabled": true,
+            "progressionMode": "tiered",
+            "tiers": [
+              { "tier": 0, "minPetValue": 0, "minOwnedPets": 0, "range": 18, "speedMultiplier": 1.0, "gold": false },
+              { "tier": 1, "minPetValue": 0, "minOwnedPets": 0, "range": 33, "speedMultiplier": 1.4, "gold": true, "basicCurrency": true },
+              { "tier": 2, "minPetValue": 160, "minOwnedPets": 4, "range": 49, "speedMultiplier": 2.1, "gold": true, "basicCurrency": true, "splinters": true, "essences": true, "divinationCards": true },
+              { "tier": 3, "minPetValue": 280, "minOwnedPets": 10, "range": 66, "speedMultiplier": 3.2, "gold": true, "basicCurrency": true, "splinters": true, "essences": true, "divinationCards": true, "scarabs": true, "fragments": true, "maps": true },
+              { "tier": 4, "minPetValue": 450, "minOwnedPets": 20, "range": 92, "speedMultiplier": 4.8, "allowInstant": true, "gold": true, "basicCurrency": true, "splinters": true, "essences": true, "divinationCards": true, "scarabs": true, "fragments": true, "specialCurrency": true, "maps": true, "uniques": true }
+            ]
+          }
+        }
+        """;
+        var jsonOpts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+        var parsedLegacy = JsonSerializer.Deserialize<CosmeticsPetsConfig>(legacyV1Json, jsonOpts);
+        Check(parsedLegacy is not null && parsedLegacy.SchemaVersion == 0, "Legacy v1 JSON without schemaVersion deserializes with SchemaVersion=0");
+        var migrated = BalanceStudioState.NormalizeCosmetics(parsedLegacy);
+        Check(migrated.SchemaVersion == 2
+            && migrated.Drops.TierSystem.RollMode == "legacy"
+            && !migrated.Drops.AllowMysteryBoxes
+            && migrated.Pets.Tiers is null
+            && migrated.Pets.NoPet.Tier is null && migrated.Pets.NoPet.Range == 18 && !migrated.Pets.NoPet.Gold
+            && migrated.Pets.Profiles.Count == 7
+            && migrated.Pets.Profiles[6].Tier == 6 && migrated.Pets.Profiles[6].Range == 33 && migrated.Pets.Profiles[6].Gold
+            && migrated.Pets.Profiles[4].Tier == 4 && migrated.Pets.Profiles[4].Range == 49 && migrated.Pets.Profiles[4].DivinationCards
+            && migrated.Pets.Profiles[2].Tier == 2 && migrated.Pets.Profiles[2].Range == 66 && migrated.Pets.Profiles[2].Maps
+            && migrated.Pets.Profiles[0].Tier == 0 && migrated.Pets.Profiles[0].Range == 92 && migrated.Pets.Profiles[0].AllowInstant && migrated.Pets.Profiles[0].Uniques
+            && migrated.Pets.Profiles[5].Range == (33 + 49) / 2
+            && migrated.Pets.Profiles[3].Range == (49 + 66) / 2
+            && migrated.Pets.Profiles[1].Range == (66 + 92) / 2 && !migrated.Pets.Profiles[1].AllowInstant,
+            "Legacy v1 T0..T4 migrates cleanly to NoPet + T6/T4/T2/T0 + interpolated T5/T3/T1, RollMode=legacy, AllowMysteryBoxes=false");
+
+        // Idempotency across re-normalization and JSON roundtrip
+        string migratedJson = JsonSerializer.Serialize(migrated, jsonOpts);
+        var migratedTwice = BalanceStudioState.NormalizeCosmetics(JsonSerializer.Deserialize<CosmeticsPetsConfig>(migratedJson, jsonOpts));
+        Check(migratedTwice.SchemaVersion == 2
+            && migratedTwice.Drops.TierSystem.RollMode == "legacy"
+            && !migratedTwice.Drops.AllowMysteryBoxes
+            && migratedTwice.Pets.NoPet.Range == 18
+            && migratedTwice.Pets.Profiles[0].Range == 92
+            && migratedTwice.Pets.Profiles[6].Range == 33,
+            "v2 migration is strictly idempotent across re-serialization and re-normalization");
+
+        // Empty {}, null, and NaN/Infinity resilience
+        var fromEmpty = BalanceStudioState.NormalizeCosmetics(JsonSerializer.Deserialize<CosmeticsPetsConfig>("{}", jsonOpts));
+        var fromNull = BalanceStudioState.NormalizeCosmetics(null);
+        var fromNan = BalanceStudioState.NormalizeCosmetics(new CosmeticsPetsConfig
+        {
+            Drops = new CosmeticDropsConfig
+            {
+                PriceStrength = double.NaN,
+                LeagueMonsterMultiplier = double.PositiveInfinity,
+                TierSystem = new CosmeticTierSystemConfig
+                {
+                    Tiers =
+                    [
+                        new CosmeticTierRule { Tier = 0, MinValue = 500, Weight = double.NaN },
+                        new CosmeticTierRule { Tier = 1, MinValue = 900, Weight = double.PositiveInfinity },
+                        new CosmeticTierRule { Tier = 2, MinValue = 400, Weight = -5 },
+                    ],
+                },
+            },
+            Pets = new PetAutoLootConfig { ThematicRangeBonusPct = double.NaN, NoPet = new PetLootProfile { Range = -10, SpeedMultiplier = double.PositiveInfinity } },
+        });
+        Check(fromEmpty.SchemaVersion == 2 && !fromEmpty.Drops.Enabled && !fromEmpty.Drops.AllowMysteryBoxes && fromEmpty.Pets.Profiles.Count == 7
+            && fromNull.SchemaVersion == 2 && fromNull.Drops.TierSystem.RollMode == "tiered"
+            && double.IsFinite(fromNan.Drops.PriceStrength) && double.IsFinite(fromNan.Drops.LeagueMonsterMultiplier)
+            && fromNan.Drops.TierSystem.Tiers[0].MinValue >= fromNan.Drops.TierSystem.Tiers[1].MinValue
+            && fromNan.Drops.TierSystem.Tiers.All(r => double.IsFinite(r.Weight) && r.Weight >= 0)
+            && fromNan.Pets.NoPet.Tier is null && fromNan.Pets.NoPet.Range >= 5 && double.IsFinite(fromNan.Pets.NoPet.SpeedMultiplier),
+            "Empty {}, null, and NaN/Infinity/inverted thresholds normalize safely");
+
+        // PresetManager & RevisionHistoryService legacy migration
+        var importedPreset = WebEditorServer.CheckImport("cosmetics", new PresetPayload { Cosmetics = parsedLegacy });
+        Check(importedPreset?.Cosmetics is { SchemaVersion: 2 } pc
+            && pc.Drops.TierSystem.RollMode == "legacy" && !pc.Drops.AllowMysteryBoxes && pc.Pets.Profiles[0].Range == 92,
+            "PresetManager normalizes legacy v1 cosmetics payloads to schemaVersion=2");
+
+        var revAccess = new AccessControl(_ => { });
+        string revDir = Path.Combine("data", "mods", "p31-test-history");
+        var revSvc = new RevisionHistoryService(state, revAccess, _ => { }, revDir);
+        var legacyRev = new ConfigRevisionRecord
+        {
+            SchemaVersion = 1,
+            Id = "rev_p31_legacy_test",
+            CreatedUtc = DateTimeOffset.UtcNow.ToString("O"),
+            Section = "cosmetics",
+            Reason = "legacy_test",
+            Files = new Dictionary<string, string?>(StringComparer.Ordinal) { ["cosmetics"] = legacyV1Json },
+        };
+        revSvc.RestoreFilesToDisk(legacyRev, balanceOnly: true);
+        Check(state.Current.Cosmetics.SchemaVersion == 2
+            && state.Current.Cosmetics.Drops.TierSystem.RollMode == "legacy"
+            && !state.Current.Cosmetics.Drops.AllowMysteryBoxes
+            && state.Current.Cosmetics.Pets.NoPet.Range == 18
+            && state.Current.Cosmetics.Pets.Profiles[0].Range == 92,
+            "RevisionHistoryService restores legacy v1 cosmetics snapshot cleanly into migrated v2 state");
+
+        // 2. Real catalog classification (ShopTags, T0..T6 distribution, uniform-600 Hideouts, override priority)
+        state.SetCosmeticsConfig(new CosmeticsPetsConfig
+        {
+            Drops = new CosmeticDropsConfig
+            {
+                Enabled = true,
+                AllowMysteryBoxes = true,
+                KeepShopGrants = false,
+                NoticeChat = false,
+                NoticeInGame = false,
+            },
+            Pets = new PetAutoLootConfig { Enabled = true },
+        });
+        using var engine = new CosmeticsDropsEngine(state, modDir, _ => { });
+        using var petEngine = new PetAutoLootEngine(state, engine, null!, _ => { });
+        var summary = engine.ComputeCatalogTierSummary();
+        Console.WriteLine($"[P3.1] Catalog={summary.TotalCatalog} (Cosmetics={summary.TotalCosmetics}, Hideouts={summary.TotalHideouts}, Pets={summary.TotalPets}, Boxes={summary.TotalMysteryBoxes}, Priceless={summary.TotalPriceless}, Excluded={summary.ExcludedCount})");
+        Console.WriteLine("[P3.1] All T0..T6: " + string.Join(", ", Enumerable.Range(0, 7).Select(i => $"T{i}={summary.AllTierCounts[i]}")));
+        Console.WriteLine("[P3.1] Drop T0..T6: " + string.Join(", ", Enumerable.Range(0, 7).Select(i => $"T{i}={summary.DroppableTierCounts[i]} ({summary.TierDropChancesPct[i]}%)")));
+        Console.WriteLine("[P3.1] Pets T0..T6: " + string.Join(", ", Enumerable.Range(0, 7).Select(i => $"T{i}={summary.PetTierCounts[i]}")));
+        Console.WriteLine("[P3.1] Priceless groups: " + string.Join(", ", summary.PricelessGroupCounts.Select(kv => $"{kv.Key}={kv.Value}")));
+
+        Check(summary.TotalCatalog >= 6600 && summary.TotalHideouts == 93 && summary.BoughtUniformHideoutCount == 75,
+            $"Full catalog loaded ({summary.TotalCatalog} entries, 93 hideouts, 75 uniform-600 shop hideouts)");
+        Check(summary.AllTierCounts.Sum() + summary.ExcludedCount == summary.TotalCatalog,
+            "Every catalog entry lands in T0..T6 or Excluded without loss");
+
+        // ShopTag classifications
+        var raceItem = engine.Cosmetics.First(c => c.Value == 0 && c.ShopTagId.Equals("RaceRewards", StringComparison.OrdinalIgnoreCase));
+        var chalItem = engine.Cosmetics.First(c => c.Value == 0 && c.ShopTagId.Equals("ChallengeRewardsTheme", StringComparison.OrdinalIgnoreCase));
+        var kiracItem = engine.Cosmetics.First(c => c.Value == 0 && c.ShopTagId.Equals("KiracsVaultTheme", StringComparison.OrdinalIgnoreCase));
+        var unkItem = engine.Cosmetics.First(c => c.Value == 0 && !c.IsMysteryBox && !c.IsFakeMysteryBox && c.ShopTagId.Length == 0 && !engine.IsServiceExcluded(c, state.Current.Cosmetics.Drops, out _));
+        var raceRes = engine.ResolveCosmeticTier(raceItem);
+        var chalRes = engine.ResolveCosmeticTier(chalItem);
+        var kiracRes = engine.ResolveCosmeticTier(kiracItem);
+        var unkRes = engine.ResolveCosmeticTier(unkItem);
+        Check(raceRes.Tier == 0 && raceRes.Origin == "shoptag"
+            && chalRes.Tier == 1 && chalRes.Origin == "shoptag"
+            && kiracRes.Tier == 1 && kiracRes.Origin == "shoptag"
+            && unkRes.Tier == 4 && unkRes.Origin == "fallback" && unkRes.IsUncertain,
+            "Priceless ShopTag rules: RaceRewards->T0, ChallengeRewardsTheme->T1, KiracsVaultTheme->T1, Unknown->T4(uncertain)");
+
+        // Strict manual override priority: item > kind > shopTag > priceless > price > fallback (including individual bought Hideout)
+        var boughtHo = engine.Hideouts.First(h => h.Kind == "bought" && h.Value == 600);
+        var boughtHoDefault = engine.ResolveHideoutTier(boughtHo);
+        Check(boughtHoDefault.Tier == 1 && boughtHoDefault.SameBaseHint && boughtHoDefault.Origin == "price",
+            "Uniform 600-base shop hideout defaults to T1 with SameBaseHint=true");
+
+        var ovCfg = state.Current.Cosmetics.Drops with
+        {
+            TierSystem = state.Current.Cosmetics.Drops.TierSystem with
+            {
+                ShopTagOverrides = new(StringComparer.OrdinalIgnoreCase) { ["RaceRewards"] = "T3" },
+                KindOverrides = new(StringComparer.OrdinalIgnoreCase) { [raceItem.Kind] = "T2", ["Hideout"] = "T4" },
+                ItemOverrides = new(StringComparer.OrdinalIgnoreCase)
+                {
+                    ["c" + raceItem.Hash] = "T5",
+                    ["h" + boughtHo.Row] = "T0",
+                },
+            },
+        };
+        var hoItemOv = engine.ResolveHideoutTier(boughtHo, ovCfg);
+        var otherBoughtHo = engine.Hideouts.First(h => h.Kind == "bought" && h.Row != boughtHo.Row);
+        var hoKindOv = engine.ResolveHideoutTier(otherBoughtHo, ovCfg);
+        var raceItemOv = engine.ResolveCosmeticTier(raceItem, ovCfg);
+        var otherRace = engine.Cosmetics.First(c => c.Value == 0 && c.ShopTagId.Equals("RaceRewards", StringComparison.OrdinalIgnoreCase) && c.Hash != raceItem.Hash && !c.Kind.Equals(raceItem.Kind, StringComparison.OrdinalIgnoreCase));
+        var otherRaceTagOv = engine.ResolveCosmeticTier(otherRace, ovCfg);
+        Check(raceItemOv.Tier == 5 && raceItemOv.Origin == "manual_item"
+            && hoItemOv.Tier == 0 && hoItemOv.Origin == "manual_item" && !hoItemOv.SameBaseHint
+            && hoKindOv.Tier == 4 && hoKindOv.Origin == "manual_kind"
+            && otherRaceTagOv.Tier == 3 && otherRaceTagOv.Origin == "manual_shoptag",
+            "Strict priority verified: item override > kind override > ShopTag override > ShopTag group > price > fallback");
+
+        // 3. Real MysteryBoxes catalog (exact 98 via client.db -> MysteryBoxes.MtxTypesKey)
+        Check(engine.MysteryBoxes.Count == 98
+            && engine.MysteryBoxes.Any(b => b.Name.Equals("Blade Soul Box", StringComparison.OrdinalIgnoreCase))
+            && engine.MysteryBoxes.Any(b => b.Name.Equals("Skadi Pet Bowl Box", StringComparison.OrdinalIgnoreCase))
+            && engine.Cosmetics.Count(c => c.IsFakeMysteryBox) == 26
+            && engine.Cosmetics.Where(c => c.IsFakeMysteryBox).All(c => !engine.Droppable(c) && !engine.IsMysteryBox(c)),
+            $"Real MysteryBoxes catalog has exact 98 boxes (including Blade Soul Box & Skadi Pet Bowl Box) and excludes all 26 fake entries");
+
+        // 4. Two-stage T0..T6 roll weight proportionality + empty tier exclusion
+        var rollRng = new Random(1337);
+        var tierHits = new int[7];
+        const int trials = 25000;
+        for (int i = 0; i < trials; i++)
+        {
+            int code = engine.PickFromAccount("P31RollStatAcc", null, onlyNew: false, rollRng, hideouts: true, priced: true);
+            Check(code > 0, "Tiered roll always returns a valid code when pool is non-empty");
+            int t = code >= CosmeticsDropsEngine.HideoutCode
+                ? engine.ResolveHideoutTier(engine.HideoutByRow[code - CosmeticsDropsEngine.HideoutCode]).Tier!.Value
+                : engine.ResolveCosmeticTier(engine.Cosmetics[code - 1]).Tier!.Value;
+            tierHits[t]++;
+        }
+        // Expected weights: T6=1000 (~69.25%), T5=300 (~20.78%), T4=100 (~6.93%), T3=30 (~2.08%), T2=10 (~0.69%), T1=3 (~0.21%), T0=1 (~0.07%)
+        double pctT6 = tierHits[6] * 100.0 / trials;
+        double pctT5 = tierHits[5] * 100.0 / trials;
+        double pctT4 = tierHits[4] * 100.0 / trials;
+        Check(pctT6 is > 66 and < 72 && pctT5 is > 18.5 and < 23 && pctT4 is > 5.5 and < 8.5 && tierHits[6] > tierHits[5] && tierHits[5] > tierHits[4] && tierHits[4] > tierHits[3],
+            $"Two-stage T0..T6 roll honors configured tier weights (T6={pctT6:0.1}%, T5={pctT5:0.1}%, T4={pctT4:0.1}%)");
+
+        // Empty tier exclusion: mark all T6 items owned on account and verify 0 T6 drops with onlyNew=true
+        const string emptyT6Acc = "P31EmptyT6Acc";
+        var t6Save = engine.SaveOfAccount(emptyT6Acc);
+        lock (t6Save)
+        {
+            foreach (var c in engine.Cosmetics)
+                if (engine.Droppable(c) && engine.ResolveCosmeticTier(c).Tier == 6)
+                {
+                    t6Save.Cosmetics.Add(c.Hash);
+                    t6Save.Counts[c.Hash] = 127;
+                }
+            foreach (var h in engine.Hideouts)
+                if (engine.Locked(h) && engine.ResolveHideoutTier(h).Tier == 6)
+                    t6Save.Hideouts.Add(h.Row);
+        }
+        int t6HitsAfterOwned = 0;
+        for (int i = 0; i < 400; i++)
+        {
+            int code = engine.PickFromAccount(emptyT6Acc, null, onlyNew: true, rollRng, hideouts: true, priced: true);
+            int t = code >= CosmeticsDropsEngine.HideoutCode
+                ? engine.ResolveHideoutTier(engine.HideoutByRow[code - CosmeticsDropsEngine.HideoutCode]).Tier!.Value
+                : engine.ResolveCosmeticTier(engine.Cosmetics[code - 1]).Tier!.Value;
+            if (t == 6) t6HitsAfterOwned++;
+        }
+        Check(t6HitsAfterOwned == 0, "Two-stage roll skips exhausted T6 tier cleanly when onlyNew=true");
+
+        // 5. Atomic OpenMysteryBox: single consume, duplicate open rejected, reward survives reload with KeepShopGrants=false, DropFeed integration
+        const string mbAcc = "P31MysteryBoxAcc";
+        const string mbHero = "P31MysteryBoxHero";
+        engine.AdminResetAccount(mbAcc);
+
+        var league = new LeagueRuntime(new GameServer.Core.Accounts.League("Standard", "Standard", false, false),
+            new HashSet<string> { owner });
+        var layout = new AreaLayout(1, "1_1_town", 50, 50, 1, 1, (_, _) => true, []);
+        var player = new Player(layout, 2, 2) { Instance = new(), LeagueModule = league };
+        player.Character.Account = mbAcc;
+        player.Character.Name = mbHero;
+        player.Character.Id = Guid.NewGuid();
+
+        var dropFeedEvents = new List<CosmeticDropFeedEvent>();
+        engine.CosmeticDropped = ev => dropFeedEvents.Add(ev);
+
+        var bladeBox = engine.Cosmetics.First(c => c.Name.Equals("Blade Soul Box", StringComparison.OrdinalIgnoreCase));
+        var bladeRecord = Game.Mtx.ByHash(bladeBox.Hash);
+        Check(bladeRecord is not null, "Blade Soul Box resolves in Game.Mtx catalog");
+
+        await engine.UnlockMysteryBoxAsync(player, bladeBox, "from The Maven");
+        Check(engine.CountOwnedBoxes(mbAcc) == 1
+            && dropFeedEvents.Any(e => e.IsMysteryBox && e.Name == bladeBox.Name && e.ExtraTags is not null && e.ExtraTags.Contains("box_drop")),
+            "Mystery Box drop stacks in AccountCosmeticSave and emits box_drop DropFeed event");
+
+        var sentPackets = new List<ushort>();
+        bool saveWasCommittedBeforePacket = false;
+        Task MockSend(Player p, byte[] pkt, string reason)
+        {
+            if (pkt.Length >= 2)
+            {
+                ushort op = (ushort)((pkt[0] << 8) | pkt[1]);
+                sentPackets.Add(op);
+                if (op == InstanceMicrotransactions.RecordRemoveId)
+                {
+                    // Verify on-disk save already reflects consumed box BEFORE RecordRemove is sent!
+                    string diskPath = Path.Combine("data", "mods", "balance-studio-cosmetics", "saves", CosmeticsDropsEngine.SanitizeAccount(mbAcc) + ".json");
+                    var onDisk = JsonSerializer.Deserialize<AccountCosmeticSave>(File.ReadAllText(diskPath), jsonOpts);
+                    saveWasCommittedBeforePacket = onDisk is not null && !onDisk.Cosmetics.Contains(bladeBox.Hash);
+                }
+            }
+            return Task.CompletedTask;
+        }
+
+        // Force player.HasClient simulation check is not needed for save verification; use TryOpenMysteryBoxAsync directly
+        var open1 = await engine.TryOpenMysteryBoxAsync(player, bladeRecord!.Id, new Random(2026), MockSend);
+        Check(open1.Handled && open1.Opened && open1.RemainingBoxes == 0 && open1.RewardCode > 0 && open1.RewardTier is >= 0 and <= 5
+            && saveWasCommittedBeforePacket && sentPackets.Count >= 2 && sentPackets[0] == InstanceMicrotransactions.RecordRemoveId
+            && sentPackets.Contains(InstanceMicrotransactions.RecordUpsertId),
+            $"First OpenMysteryBox commits save before sending RecordRemove+RecordUpsert and yields valid T0..T5 reward ({open1.RewardName}, T{open1.RewardTier})");
+        Check(dropFeedEvents.Any(e => !e.IsMysteryBox && e.Name == open1.RewardName && e.ExtraTags is not null && e.ExtraTags.Contains("box_open") && e.Tier == $"T{open1.RewardTier}"),
+            "OpenMysteryBox emits box_open DropFeed event with unified T0..T6 tier");
+
+        // Second open on the exact same box / recordId MUST be rejected
+        var open2 = await engine.TryOpenMysteryBoxAsync(player, bladeRecord.Id, new Random(2026), MockSend);
+        Check(open2.Handled && !open2.Opened && engine.CountOwnedBoxes(mbAcc) == 0,
+            "Second OpenMysteryBox on the same box is rejected without duplicating reward");
+
+        // Reload fresh engine from disk with KeepShopGrants=false -> box is gone, reward persists!
+        using var reloaded = new CosmeticsDropsEngine(state, modDir, _ => { });
+        var reloadedSave = reloaded.SaveOfAccount(mbAcc);
+        bool rewardPersisted = open1.RewardCode >= CosmeticsDropsEngine.HideoutCode
+            ? reloadedSave.Hideouts.Contains(open1.RewardCode - CosmeticsDropsEngine.HideoutCode)
+            : reloadedSave.Cosmetics.Contains(reloaded.Cosmetics[open1.RewardCode - 1].Hash);
+        Check(!reloadedSave.Cosmetics.Contains(bladeBox.Hash) && reloaded.CountOwnedBoxes(mbAcc) == 0 && rewardPersisted,
+            "After reload with KeepShopGrants=false, opened Mystery Box is gone and reward persists in AccountCosmeticSave");
+
+        // Verify DropFeedService accepts box_drop & box_open via RecordCosmeticDrop
+        state.SetDropFeedConfig(new DropFeedConfig { Enabled = true, IncludeCosmetics = true, AnnounceInChat = false, PublishToWebFeed = true });
+        var dfFormatter = StatDescriptionFormatter.Load();
+        var dfUniqueBridge = new UniqueCatalogBridge(dfFormatter);
+        var dfLootBridge = new LootCatalogBridge(dfUniqueBridge);
+        var dfGemBridge = new GemCatalogBridge();
+        using var df = new DropFeedService(state, dfLootBridge, dfUniqueBridge, dfGemBridge, null, _ => { },
+            historyFilePath: Path.Combine("data", "mods", "p31-dropfeed-test.json"));
+        Check(df.RecordCosmeticDrop(player, bladeBox.Name, "Mystery Box", tier: "T2", source: "monster", sourceDetail: "from Maven", isMysteryBox: true, extraTags: ["box_drop"])
+            && df.RecordCosmeticDrop(player, open1.RewardName ?? "Reward", open1.RewardKind ?? "Cosmetic", tier: $"T{open1.RewardTier}", source: "box", sourceDetail: $"from {bladeBox.Name}", isMysteryBox: false, extraTags: ["box_open", "mystery_box"]),
+            "DropFeedService records both box_drop and box_open events with T0..T6 tier");
+
+        // 6. PatchNotes neutrality when disabled + RU/EN active with 0 Cyrillic in EN + double Dispose safety
+        string webDir = Path.Combine(modDir, "Web");
+        state.SetCosmeticsConfig(new CosmeticsPetsConfig());
+        var neutralNotesEn = new PatchNotes(false, "Standard", 1, webDir);
+        neutralNotesEn.Build(state.Current, new AccessConfig());
+        Check(!neutralNotesEn.Sections.Any(s => s.Id == "cosmetics"), "PatchNotes omits cosmetics section when disabled");
+        state.SetCosmeticsConfig(new CosmeticsPetsConfig
+        {
+            Drops = new CosmeticDropsConfig { Enabled = true, AllowMysteryBoxes = true },
+            Pets = new PetAutoLootConfig { Enabled = true },
+        });
+        var activeEn = new PatchNotes(false, "Standard", 1, webDir);
+        activeEn.Build(state.Current, new AccessConfig());
+        var activeRu = new PatchNotes(true, "Standard", 1, webDir);
+        activeRu.Build(state.Current, new AccessConfig());
+        var cosmEnSec = activeEn.Sections.FirstOrDefault(s => s.Id == "cosmetics");
+        var cosmRuSec = activeRu.Sections.FirstOrDefault(s => s.Id == "cosmetics");
+        Check(cosmEnSec is { Entries.Count: > 0 } && cosmRuSec is { Entries.Count: > 0 }
+            && cosmEnSec.Entries.All(e => !HasCyrillic(e.Label) && !HasCyrillic(e.After) && !HasCyrillic(e.Entity ?? "")),
+            "PatchNotes renders active P3.1 cosmetics/pets in RU and EN with 0 Cyrillic in EN");
+
+        engine.Dispose();
+        engine.Dispose();
+        petEngine.Dispose();
+        petEngine.Dispose();
+        Check(true, "Double Dispose on CosmeticsDropsEngine and PetAutoLootEngine is idempotent");
+        _ = saveWasCommittedBeforePacket;
+        _ = sentPackets;
     }
 
     sealed class FixedIntRandom(int value) : Random
