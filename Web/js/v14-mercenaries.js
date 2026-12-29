@@ -1,30 +1,39 @@
 // Balance Studio V14-39 Mercenaries of Trarthus Hub tab & v14.mercenaries bsSync domain (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses apiRequest() exclusively, never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + apiRequest() exclusively, never resets studioSignal.
 const V14_MERC_I18N = {
   ru: {
     btn: 'Наёмники Трартуса',
     title: 'Наёмники Трартуса',
-    main: 'Шанс встречи',
-    second: 'Спутник',
-    more: 'Ставка и возврат',
+    desc: 'Шанс встречи, ставка и возврат золота в паре, глобальные правила спутника и счётчики исходов.',
+    main: 'Встречи, ставка и возврат',
+    mainDesc: 'Шанс появления наёмников и экономика дуэли в золоте.',
+    second: 'Глобальный спутник и слоты',
+    secondDesc: 'Правило постоянного спутника действует на весь сервер независимо от лиги.',
+    more: 'Ставка и возврат золота',
+    countersCard: 'Счётчики исходов сессии',
+    countersDesc: 'Накопительные показатели с момента загрузки сервера (только просмотр).',
     on: 'Включить',
-    preview: 'Примерить',
     retry: 'Повторить',
-    chanceModeDefault: 'По умолчанию',
-    chanceModeCustom: 'Задать процент (0–100)',
-    chanceNullHint: 'Значение «По умолчанию» сохраняет исходный шанс, а 0% полностью отключает встречи.',
+    statusOff: 'Выключено',
+    statusOn: 'Активно',
+    statusIdle: 'Включено без правок',
+    serverWide: 'Весь сервер',
+    chanceModeLbl: 'Режим шанса встречи',
+    chanceValLbl: 'Шанс встречи, %',
+    chanceModeDefault: 'По умолчанию (наследование)',
+    chanceModeCustom: 'Задать процент (0–100%)',
+    chanceNullHint: '«По умолчанию» сохраняет исходный шанс игры, а 0% полностью отключает встречи.',
     permLbl: 'Разрешить постоянного спутника',
-    scopeNote: 'Действие правила постоянного спутника общее для всего сервера.',
+    scopeNote: 'Правило постоянного спутника общее для всего сервера во всех совместимых лигах.',
     slotsTitle: 'Уникальные предметы в слотах (наблюдённые за сессию)',
     slotsEmpty: 'Пока ни один слот экипировки не наблюдался в этой сессии.',
-    countersTitle: 'Счётчики',
-    sinceLoad: 'С загрузки',
+    sinceLoad: 'С загрузки сервера',
     cntEncounters: 'Встреч',
     cntWins: 'Побед',
     cntLosses: 'Поражений',
-    wagerLbl: 'Ставка (W, 50–150%)',
-    refundLbl: 'Возврат (D, 50–100%)',
-    neutralHint: '100% = исходное',
+    wagerLbl: 'Ставка золота',
+    refundLbl: 'Возврат при поражении',
+    neutralHint: 'База: 100% = исходная цена и возврат',
     loading: 'Загрузка настроек наёмников…',
     errLoad: 'Не удалось загрузить настройки наёмников.',
     errSave: 'Не удалось сохранить настройки наёмников.',
@@ -33,39 +42,52 @@ const V14_MERC_I18N = {
     errWager: 'Введите целое число от 50 до 150.',
     errRefund: 'Введите целое число от 50 до 100.',
     savedToast: 'Настройки наёмников сохранены.',
-    previewTitle: 'Предпросмотр правил',
-    previewOff: 'Раздел выключен: действуют стандартные правила дуэлей и спутника.',
-    previewChanceNull: 'Шанс встречи: по умолчанию.',
-    previewChanceVal: p => `Шанс встречи: ${p}%.`,
-    previewPerm: on => `Постоянный спутник: ${on ? 'разрешён (весь сервер)' : 'стандартно'}.`,
-    previewSlots: n => `Разрешённых уникальных слотов: ${n}.`,
-    previewWager: (w, d) => `Ставка: ${w}%, возврат: ${d}%.`,
+    liveTitle: 'Живой итог правил',
+    liveBaseNote: 'Спутник — весь сервер · ставка и возврат — лига',
+    colChance: 'Шанс встречи',
+    colWager: 'Ставка / возврат',
+    colComp: 'Спутник и слоты',
+    previewOff: 'Выключено',
+    previewChanceNull: 'По умолчанию',
+    previewChanceVal: p => `${p}%`,
+    previewPermOn: 'Постоянный (сервер)',
+    previewPermOff: 'Стандартный',
+    previewSlotsSub: n => `Уникальных слотов: ${n}`,
     resetAria: v => `Вернуть ${v}`,
   },
   en: {
     btn: 'Mercenaries of Trarthus',
     title: 'Mercenaries of Trarthus',
-    main: 'Encounter chance',
-    second: 'Companion',
-    more: 'Wager and refund',
+    desc: 'Encounter chance paired with wager and refund, global companion settings, and session outcome counters.',
+    main: 'Encounters, wager and refund',
+    mainDesc: 'Mercenary encounter rate and paired gold duel economics.',
+    second: 'Global companion and slots',
+    secondDesc: 'The permanent companion rule applies server-wide across eligible leagues.',
+    more: 'Gold wager and refund',
+    countersCard: 'Session outcome counters',
+    countersDesc: 'Cumulative counts since server load (read-only).',
     on: 'Enable',
-    preview: 'Preview',
     retry: 'Retry',
-    chanceModeDefault: 'Default',
-    chanceModeCustom: 'Custom percent (0–100)',
+    statusOff: 'Disabled',
+    statusOn: 'Active',
+    statusIdle: 'Enabled with no edits',
+    serverWide: 'Server-wide',
+    chanceModeLbl: 'Encounter chance mode',
+    chanceValLbl: 'Encounter chance, %',
+    chanceModeDefault: 'Default (inherit)',
+    chanceModeCustom: 'Custom percent (0–100%)',
     chanceNullHint: 'Default preserves the native spawn chance, while 0% disables encounters completely.',
     permLbl: 'Allow permanent companion',
-    scopeNote: 'The permanent companion rule applies server-wide across eligible leagues.',
+    scopeNote: 'The permanent companion rule applies server-wide across all eligible leagues.',
     slotsTitle: 'Unique item slots (observed this session)',
     slotsEmpty: 'No companion equipment slots have been observed in this session yet.',
-    countersTitle: 'Counters',
-    sinceLoad: 'Since load',
+    sinceLoad: 'Since server load',
     cntEncounters: 'Encounters',
     cntWins: 'Wins',
     cntLosses: 'Losses',
-    wagerLbl: 'Wager (W, 50–150%)',
-    refundLbl: 'Refund (D, 50–100%)',
-    neutralHint: '100% = original',
+    wagerLbl: 'Gold wager',
+    refundLbl: 'Loss refund',
+    neutralHint: 'Base: 100% = original cost and refund',
     loading: 'Loading mercenary settings…',
     errLoad: 'Could not load mercenary settings.',
     errSave: 'Could not save mercenary settings.',
@@ -74,13 +96,17 @@ const V14_MERC_I18N = {
     errWager: 'Enter a whole number from 50 to 150.',
     errRefund: 'Enter a whole number from 50 to 100.',
     savedToast: 'Mercenary settings saved.',
-    previewTitle: 'Rules preview',
-    previewOff: 'Section disabled: native duel and companion rules apply.',
-    previewChanceNull: 'Encounter chance: default.',
-    previewChanceVal: p => `Encounter chance: ${p}%.`,
-    previewPerm: on => `Permanent companion: ${on ? 'allowed (server-wide)' : 'default'}.`,
-    previewSlots: n => `Allowed unique slots: ${n}.`,
-    previewWager: (w, d) => `Wager: ${w}%, refund: ${d}%.`,
+    liveTitle: 'Live rules summary',
+    liveBaseNote: 'Companion = server-wide · wager/refund = league',
+    colChance: 'Encounter chance',
+    colWager: 'Wager / refund',
+    colComp: 'Companion and slots',
+    previewOff: 'Disabled',
+    previewChanceNull: 'Default',
+    previewChanceVal: p => `${p}%`,
+    previewPermOn: 'Permanent (server)',
+    previewPermOff: 'Standard',
+    previewSlotsSub: n => `Unique slots: ${n}`,
     resetAria: v => `Reset to ${v}`,
   }
 };
@@ -108,10 +134,10 @@ const v14Mercenaries = (() => {
   let rawChance = '100';
   let rawWager = '100';
   let rawRefund = '100';
-  let previewOpen = false;
-  let detailsOpen = false;
   let activeHost = null;
   let activeTokenCheck = null;
+  let headerRef = null;
+  let liveRef = null;
 
   function makeDefault() {
     return { enabled: false, chance: null, permanent: false, uniqueRows: [], values: {} };
@@ -140,9 +166,14 @@ const v14Mercenaries = (() => {
     rawRefund = String(draft.values[REFUND_ID] ?? 100);
   }
 
-  const curLang = () => (typeof lang !== 'undefined' && lang === 'en' ? 'en' : 'ru');
-  const tt = () => V14_MERC_I18N[curLang()];
-  const getActiveSignal = () => (typeof studioSignal === 'function' ? studioSignal('leagues') : undefined);
+  function curLang() {
+    if (typeof lang === 'string' && (lang === 'ru' || lang === 'en')) return lang;
+    if (typeof bsStorage !== 'undefined' && typeof bsStorage.getLang === 'function') return bsStorage.getLang();
+    return 'ru';
+  }
+
+  const tt = () => V14_MERC_I18N[curLang()] || V14_MERC_I18N.ru;
+  const getActiveSignal = () => (typeof studioSignal !== 'undefined' && studioSignal && !studioSignal.aborted ? studioSignal : undefined);
   const emitToast = (msg, tone) => {
     if (typeof bsToast === 'function') bsToast(msg, tone);
     else if (typeof toast === 'function') toast(msg, tone);
@@ -157,7 +188,6 @@ const v14Mercenaries = (() => {
       if (!/^\d+$/.test(s) || Number(s) < 0 || Number(s) > 100) errors.chance = t.errChance;
       else chance = Number(s);
     }
-
     const ws = rawWager.trim();
     const wOk = /^\d+$/.test(ws) && Number(ws) >= 50 && Number(ws) <= 150;
     if (!wOk) errors.wager = t.errWager;
@@ -310,90 +340,131 @@ const v14Mercenaries = (() => {
     if (activeHost && activeHost.isConnected) paint(activeHost);
   }
 
+  function leave() {
+    req.cancel();
+    loading = false;
+    activeHost = null;
+    activeTokenCheck = null;
+    headerRef = null;
+    liveRef = null;
+  }
+
+  function updateSummary() {
+    const t = tt();
+    const chk = validate();
+    const activeCnt = computeActiveCount();
+    if (headerRef) {
+      if (!draft.enabled) headerRef.setStatus(t.statusOff, '');
+      else if (activeCnt === 0) headerRef.setStatus(t.statusIdle, 'warn');
+      else headerRef.setStatus(t.statusOn, 'ok');
+      headerRef.setDirtyState({ dirty: computeDirtyCount() > 0, valid: chk.ok, saving });
+    }
+    if (!liveRef) return;
+    if (!draft.enabled) {
+      liveRef.setMetric('chance', t.previewOff, { tone: '' });
+      liveRef.setMetric('wager', '100% / 100%', { tone: '' });
+      liveRef.setMetric('comp', t.previewPermOff, { tone: '', sub: t.previewSlotsSub(0) });
+      return;
+    }
+    liveRef.setMetric('chance', chanceCustom ? t.previewChanceVal(chk.payload.chance ?? 0) : t.previewChanceNull, {
+      tone: chanceCustom ? 'accent' : '',
+    });
+    const wv = rawWager.trim() || '100';
+    const rv = rawRefund.trim() || '100';
+    liveRef.setMetric('wager', `${wv}% / ${rv}%`, {
+      tone: (wv !== '100' || rv !== '100') ? 'accent' : '',
+    });
+    liveRef.setMetric('comp', draft.permanent ? t.previewPermOn : t.previewPermOff, {
+      tone: draft.permanent ? 'ok' : '',
+      sub: t.previewSlotsSub(draft.uniqueRows.length),
+    });
+  }
+
   function paint(host) {
     if (!host) return;
     const t = tt();
     host.replaceChildren();
 
-    const card = document.createElement('div');
-    card.className = 'v14-card';
-    card.id = 'v1439';
-    card.setAttribute('aria-labelledby', 'v1439Title');
+    const sheet = BSUI.el('div', 'bsu-sheet');
+    sheet.id = 'v1439';
+    sheet.setAttribute('aria-labelledby', 'v1439Title');
 
-    const title = document.createElement('h2');
-    title.id = 'v1439Title';
-    title.tabIndex = -1;
-    title.textContent = t.title;
-    card.append(title);
+    headerRef = BSUI.createEditorHeader({
+      prefix: 'v1439',
+      titleId: 'v1439Title',
+      statusId: 'v1439Status',
+      onId: 'v1439On',
+      showSaveActions: false,
+      onToggle: checked => {
+        draft.enabled = checked;
+        updateSummary();
+        notify('draft');
+      },
+    });
+    headerRef.localize({ title: t.title, desc: t.desc, enable: t.on });
+    if (headerRef.onInput) {
+      headerRef.onInput.checked = Boolean(draft.enabled);
+      headerRef.onInput.disabled = saving;
+    }
+    sheet.append(headerRef.el);
 
     if (!loaded && loading) {
-      const p = document.createElement('p');
-      p.textContent = t.loading;
-      card.append(p);
-      host.append(card);
+      const n = BSUI.createNotice({ tone: 'info' });
+      n.set(t.loading, true);
+      sheet.append(n.el);
+      host.append(sheet);
+      updateSummary();
       return;
     }
 
     if (loadError) {
-      const errWrap = document.createElement('div');
-      errWrap.className = 'v14-tools';
-      errWrap.setAttribute('role', 'alert');
-      const p = document.createElement('span');
-      p.textContent = t.errLoad;
-      const rb = document.createElement('button');
-      rb.type = 'button';
-      rb.className = 'btn-sm';
-      rb.textContent = t.retry;
-      rb.onclick = () => ensureLoaded(true);
-      errWrap.append(p, rb);
-      card.append(errWrap);
-      host.append(card);
+      const n = BSUI.createNotice({
+        tone: 'danger',
+        role: 'alert',
+        retryId: 'v1439Retry',
+        onAction: () => ensureLoaded(true),
+      });
+      n.set(t.errLoad, true);
+      if (n.actionBtn) n.actionBtn.textContent = t.retry;
+      sheet.append(n.el);
+      host.append(sheet);
+      updateSummary();
       return;
     }
 
     const chk = validate();
 
-    const topTools = document.createElement('div');
-    topTools.className = 'v14-tools';
-    const onLbl = document.createElement('label');
-    const onCb = document.createElement('input');
-    onCb.type = 'checkbox'; onCb.id = 'v1439On'; onCb.checked = Boolean(draft.enabled); onCb.disabled = saving;
-    onCb.onchange = () => { draft.enabled = onCb.checked; notify('draft'); paint(host); };
-    onLbl.append(onCb, ' ' + t.on);
+    liveRef = BSUI.createLiveSummary({
+      id: 'v1439PreviewBox',
+      cols: 3,
+      items: [
+        { key: 'chance' },
+        { key: 'wager' },
+        { key: 'comp' },
+      ],
+    });
+    liveRef.localize({
+      title: t.liveTitle,
+      baseNote: t.liveBaseNote,
+      labels: {
+        chance: t.colChance,
+        wager: t.colWager,
+        comp: t.colComp,
+      },
+    });
+    sheet.append(liveRef.el);
 
-    const tryBtn = document.createElement('button');
-    tryBtn.type = 'button'; tryBtn.className = 'btn-sm'; tryBtn.id = 'v1439Try'; tryBtn.textContent = t.preview;
-    tryBtn.onclick = () => { previewOpen = !previewOpen; paint(host); };
-    const sinceBadge = document.createElement('span');
-    sinceBadge.className = 'badge';
-    sinceBadge.textContent = `${t.sinceLoad}: ${t.cntEncounters} ${meta?.encounters ?? 0} · ${t.cntWins} ${meta?.wins ?? 0} · ${t.cntLosses} ${meta?.losses ?? 0}`;
-    topTools.append(onLbl, tryBtn, sinceBadge);
-    card.append(topTools);
+    const grid = BSUI.createGroupGrid();
 
-    if (previewOpen) {
-      const pBox = document.createElement('div');
-      pBox.className = 'v14-card';
-      const pTitle = document.createElement('strong');
-      pTitle.textContent = t.previewTitle;
-      const pBody = document.createElement('p');
-      pBody.textContent = !draft.enabled
-        ? t.previewOff
-        : [
-            chanceCustom ? t.previewChanceVal(chk.payload.chance ?? 0) : t.previewChanceNull,
-            t.previewPerm(draft.permanent),
-            t.previewSlots(draft.uniqueRows.length),
-            t.previewWager(rawWager.trim() || '100', rawRefund.trim() || '100'),
-          ].join(' ');
-      pBox.append(pTitle, pBody);
-      card.append(pBox);
-    }
+    // Card 1: Encounter chance + paired Wager & Refund
+    const duelCard = BSUI.createGroupCard({ id: 'v1439DuelCard', titleId: 'v1439Main' });
+    duelCard.setHeader(t.main, t.mainDesc);
+    const duelEdits = (chanceCustom ? 1 : 0) + ((Number(rawWager) || 100) !== 100 ? 1 : 0) + ((Number(rawRefund) || 100) !== 100 ? 1 : 0);
+    duelCard.setEditCount(duelEdits);
 
-    const row = document.createElement('div');
-    row.className = 'v14-row';
-
-    // Encounter chance (null != 0)
-    const chBox = document.createElement('label');
-    const mainSpan = document.createElement('span'); mainSpan.id = 'v1439Main'; mainSpan.textContent = t.main;
+    const chGrid = BSUI.el('div', 'bsu-form-grid cols-2');
+    const chModeField = BSUI.el('div', 'bsu-field');
+    const chModeLbl = document.createElement('label'); chModeLbl.setAttribute('for', 'v1439ChanceMode'); chModeLbl.textContent = t.chanceModeLbl;
     const chModeSel = document.createElement('select'); chModeSel.id = 'v1439ChanceMode'; chModeSel.disabled = saving;
     const optDef = document.createElement('option'); optDef.value = 'default'; optDef.textContent = t.chanceModeDefault;
     const optCus = document.createElement('option'); optCus.value = 'custom'; optCus.textContent = t.chanceModeCustom;
@@ -405,54 +476,106 @@ const v14Mercenaries = (() => {
       notify('draft');
       paint(host);
     };
+    chModeField.append(chModeLbl, chModeSel);
+
+    const chValField = BSUI.el('div', 'bsu-field');
+    chValField.hidden = !chanceCustom;
+    const chValLbl = document.createElement('label'); chValLbl.setAttribute('for', 'v1439ChanceVal'); chValLbl.textContent = t.chanceValLbl;
     const chIn = document.createElement('input');
     chIn.type = 'number'; chIn.id = 'v1439ChanceVal'; chIn.min = '0'; chIn.max = '100'; chIn.step = '1';
-    chIn.value = rawChance; chIn.hidden = !chanceCustom; chIn.disabled = saving;
-    chIn.setAttribute('aria-label', t.main);
+    chIn.value = rawChance; chIn.disabled = saving;
     chIn.setAttribute('aria-invalid', String(Boolean(chk.errors.chance)));
-    const chErr = document.createElement('small');
-    chErr.setAttribute('role', 'alert'); chErr.style.color = 'var(--danger)';
-    chErr.hidden = !chk.errors.chance; chErr.textContent = chk.errors.chance || '';
+    const chErr = BSUI.el('small', 'bsu-param-err', chk.errors.chance || '');
+    chErr.setAttribute('role', 'alert'); chErr.hidden = !chk.errors.chance;
     chIn.oninput = () => {
       rawChance = String(chIn.value);
       const v = validate();
       if (!v.errors.chance) draft.chance = v.payload.chance;
       chErr.hidden = !v.errors.chance; chErr.textContent = v.errors.chance || '';
       chIn.setAttribute('aria-invalid', String(Boolean(v.errors.chance)));
+      updateSummary();
       notify('draft');
     };
-    chBox.append(mainSpan, chModeSel, chIn, chErr);
+    chValField.append(chValLbl, chIn, chErr);
+    chGrid.append(chModeField, chValField);
 
-    // Companion rules (permanent + global scope note)
-    const compBox = document.createElement('div');
-    const secSpan = document.createElement('strong'); secSpan.id = 'v1439Second'; secSpan.textContent = t.second;
-    const permLbl = document.createElement('label');
+    const chNote = BSUI.el('small', 'bsu-field-meta', t.chanceNullHint);
+
+    // Paired wager & refund block (always visible, paired together)
+    const wagerHead = BSUI.el('div', 'bsu-subsec-title', t.more);
+    wagerHead.id = 'v1439More';
+
+    const wagerRow = BSUI.createParamRow({
+      inputId: 'v1439WagerVal',
+      baseValue: 100,
+      min: 50,
+      max: 150,
+      step: 1,
+      unit: '%',
+      onChange: rawStr => {
+        rawWager = rawStr === '' ? '100' : String(rawStr);
+        const v = validate();
+        wagerRow.sync(rawWager === '100' ? '' : rawWager, v.errors.wager || '', saving);
+        duelCard.setEditCount((chanceCustom ? 1 : 0) + ((Number(rawWager) || 100) !== 100 ? 1 : 0) + ((Number(rawRefund) || 100) !== 100 ? 1 : 0));
+        updateSummary();
+        notify('draft');
+      },
+    });
+    wagerRow.localize({ label: t.wagerLbl, rangeText: '50–150%', resetAria: t.resetAria('100%') });
+    wagerRow.sync(rawWager === '100' ? '' : rawWager, chk.errors.wager || '', saving);
+
+    const refundRow = BSUI.createParamRow({
+      inputId: 'v1439RefundVal',
+      baseValue: 100,
+      min: 50,
+      max: 100,
+      step: 1,
+      unit: '%',
+      onChange: rawStr => {
+        rawRefund = rawStr === '' ? '100' : String(rawStr);
+        const v = validate();
+        refundRow.sync(rawRefund === '100' ? '' : rawRefund, v.errors.refund || '', saving);
+        duelCard.setEditCount((chanceCustom ? 1 : 0) + ((Number(rawWager) || 100) !== 100 ? 1 : 0) + ((Number(rawRefund) || 100) !== 100 ? 1 : 0));
+        updateSummary();
+        notify('draft');
+      },
+    });
+    refundRow.localize({ label: t.refundLbl, rangeText: '50–100%', hint: t.neutralHint, resetAria: t.resetAria('100%') });
+    refundRow.sync(rawRefund === '100' ? '' : rawRefund, chk.errors.refund || '', saving);
+
+    duelCard.body.append(chGrid, chNote, wagerHead, wagerRow.el, refundRow.el);
+
+    // Card 2: Global companion & observed equipment slots
+    const compCard = BSUI.createGroupCard({ id: 'v1439CompCard', titleId: 'v1439Second', scopeBadgeId: 'v1439CompScope' });
+    compCard.setHeader(t.second, t.secondDesc, t.serverWide);
+    compCard.setEditCount((draft.permanent ? 1 : 0) + (draft.uniqueRows.length > 0 ? 1 : 0));
+
+    const permPill = BSUI.el('label', 'bsu-toggle-pill');
     const permCb = document.createElement('input');
-    permCb.type = 'checkbox'; permCb.id = 'v1439Perm'; permCb.checked = Boolean(draft.permanent); permCb.disabled = saving;
-    permCb.onchange = () => { draft.permanent = permCb.checked; notify('draft'); paint(host); };
-    permLbl.append(permCb, ' ' + t.permLbl);
-    const scopeP = document.createElement('p'); scopeP.className = 'muted'; scopeP.textContent = t.scopeNote;
-    compBox.append(secSpan, permLbl, scopeP);
+    permCb.type = 'checkbox'; permCb.id = 'v1439Perm'; permCb.className = 'bs-toggle';
+    permCb.checked = Boolean(draft.permanent); permCb.disabled = saving;
+    permCb.onchange = () => {
+      draft.permanent = permCb.checked;
+      compCard.setEditCount((draft.permanent ? 1 : 0) + (draft.uniqueRows.length > 0 ? 1 : 0));
+      updateSummary();
+      notify('draft');
+    };
+    permPill.append(permCb, BSUI.el('span', 'bsu-toggle-lbl', t.permLbl));
 
-    row.append(chBox, compBox);
-    card.append(row);
+    const scopeNotice = BSUI.createNotice({ tone: 'warn' });
+    scopeNotice.set(t.scopeNote, true);
 
-    const chNote = document.createElement('p'); chNote.className = 'muted'; chNote.textContent = t.chanceNullHint;
-    card.append(chNote);
-
-    // Observed equipment slots
-    const slotsTitle = document.createElement('strong'); slotsTitle.textContent = t.slotsTitle;
-    card.append(slotsTitle);
+    const slotsHead = BSUI.el('div', 'bsu-subsec-title', t.slotsTitle);
     const slots = Array.isArray(meta?.slots) ? meta.slots : [];
+    const slotsHost = BSUI.el('div', 'bsu-chip-list');
     if (slots.length === 0) {
-      const sp = document.createElement('p'); sp.className = 'muted'; sp.textContent = t.slotsEmpty;
-      card.append(sp);
+      slotsHost.append(BSUI.el('small', 'muted', t.slotsEmpty));
     } else {
-      const slotTools = document.createElement('div'); slotTools.className = 'v14-tools';
       for (const s of slots) {
-        const lbl = document.createElement('label');
+        const lbl = BSUI.el('label', 'bsu-chip is-clickable' + (draft.uniqueRows.includes(Number(s.row)) ? ' is-active' : ''));
         const cb = document.createElement('input');
-        cb.type = 'checkbox'; cb.disabled = saving;
+        cb.type = 'checkbox';
+        cb.disabled = saving;
         cb.checked = draft.uniqueRows.includes(Number(s.row));
         cb.onchange = () => {
           const n = Number(s.row);
@@ -462,62 +585,35 @@ const v14Mercenaries = (() => {
             draft.uniqueRows = draft.uniqueRows.filter(x => x !== n);
           }
           draft.uniqueRows.sort((a, b) => a - b);
+          lbl.classList.toggle('is-active', cb.checked);
+          compCard.setEditCount((draft.permanent ? 1 : 0) + (draft.uniqueRows.length > 0 ? 1 : 0));
+          updateSummary();
           notify('draft');
         };
-        lbl.append(cb, ' ' + String(s.label || `Slot #${s.row}`));
-        slotTools.append(lbl);
+        lbl.append(cb, document.createTextNode(' ' + String(s.label || `Slot #${s.row}`)));
+        slotsHost.append(lbl);
       }
-      card.append(slotTools);
     }
+    compCard.body.append(permPill, scopeNotice.el, slotsHead, slotsHost);
 
-    // Closed details: Wager & Refund formula sliders
-    const det = document.createElement('details');
-    det.id = 'v1439MoreDet'; det.open = Boolean(detailsOpen);
-    det.ontoggle = () => { detailsOpen = det.open; };
-    const sum = document.createElement('summary'); sum.id = 'v1439More'; sum.textContent = t.more;
-    const nHint = document.createElement('p'); nHint.className = 'muted'; nHint.textContent = t.neutralHint;
-
-    const mkSlider = (id, labelTxt, min, max, rawVal, setRaw, errTxt) => {
-      const wrap = document.createElement('div');
-      const l = document.createElement('label'); l.setAttribute('for', id); l.textContent = labelTxt;
-      const tools = document.createElement('div'); tools.className = 'v14-tools';
-      const rng = document.createElement('input'); rng.type = 'range'; rng.min = String(min); rng.max = String(max); rng.step = '1';
-      rng.value = String(Math.min(max, Math.max(min, Number(rawVal) || 100))); rng.disabled = saving;
-      const inp = document.createElement('input'); inp.type = 'number'; inp.id = id; inp.min = String(min); inp.max = String(max); inp.step = '1';
-      inp.value = rawVal; inp.disabled = saving;
-      inp.setAttribute('aria-invalid', String(Boolean(errTxt)));
-      const rw = document.createElement('span');
-      const rb = document.createElement('button'); rb.type = 'button'; rb.className = 'btn-sm'; rb.textContent = '↺';
-      rb.hidden = rawVal.trim() === '100'; rb.setAttribute('aria-label', t.resetAria('100%'));
-      rb.onclick = () => { setRaw('100'); notify('draft'); paint(host); };
-      rw.append(rb);
-      const errEl = document.createElement('small'); errEl.setAttribute('role', 'alert'); errEl.style.color = 'var(--danger)';
-      errEl.hidden = !errTxt; errEl.textContent = errTxt || '';
-      rng.oninput = () => { setRaw(String(rng.value)); inp.value = String(rng.value); rb.hidden = rng.value === '100'; notify('draft'); };
-      inp.oninput = () => {
-        setRaw(String(inp.value));
-        const v = validate();
-        const curErr = id === 'v1439WagerVal' ? v.errors.wager : v.errors.refund;
-        errEl.hidden = !curErr; errEl.textContent = curErr || '';
-        inp.setAttribute('aria-invalid', String(Boolean(curErr)));
-        if (!curErr) rng.value = String(inp.value);
-        rb.hidden = String(inp.value).trim() === '100';
-        notify('draft');
-      };
-      tools.append(rng, inp, rw);
-      wrap.append(l, tools, errEl);
-      return wrap;
+    // Card 3: Separate read-only outcome counters
+    const cntCard = BSUI.createGroupCard({ id: 'v1439CountersCard', fullWidth: true });
+    cntCard.setHeader(t.countersCard, t.countersDesc);
+    const kvStrip = BSUI.el('div', 'bsu-kv-strip');
+    const addKv = (lbl, val, sub) => {
+      const it = BSUI.el('div', 'bsu-kv-item');
+      it.append(BSUI.el('span', 'bsu-kv-lbl', lbl), BSUI.el('span', 'bsu-kv-val', String(val)), BSUI.el('span', 'bsu-kv-sub', sub));
+      kvStrip.append(it);
     };
+    addKv(t.cntEncounters, meta?.encounters ?? 0, t.sinceLoad);
+    addKv(t.cntWins, meta?.wins ?? 0, t.sinceLoad);
+    addKv(t.cntLosses, meta?.losses ?? 0, t.sinceLoad);
+    cntCard.body.append(kvStrip);
 
-    det.append(
-      sum,
-      nHint,
-      mkSlider('v1439WagerVal', t.wagerLbl, 50, 150, rawWager, v => { rawWager = v; }, chk.errors.wager),
-      mkSlider('v1439RefundVal', t.refundLbl, 50, 100, rawRefund, v => { rawRefund = v; }, chk.errors.refund)
-    );
-    card.append(det);
-
-    host.append(card);
+    grid.append(duelCard.el, compCard.el, cntCard.el);
+    sheet.append(grid);
+    host.append(sheet);
+    updateSummary();
   }
 
   function renderTab(host, tokenCheck) {
@@ -551,6 +647,7 @@ const v14Mercenaries = (() => {
   return {
     DOMAIN,
     renderTab,
+    leave,
     ensureLoaded,
     save,
     discard,

@@ -4,6 +4,17 @@ const V14_PROG_I18N = {
   ru: {
     btn: 'Синхронизация прогрессии',
     title: 'Синхронизация прогрессии',
+    desc: 'Возврат потери XP, кривая штрафа добычи, сверка расхождений и правила активной лиги.',
+    liveTitle: 'Живой пример прогрессии',
+    liveBase: 'Возврат XP — весь сервер · штраф дропа — персонаж 80 в зоне 60',
+    liveRefundLbl: 'Возврат штрафа XP',
+    liveDropLbl: 'Кривая штрафа добычи',
+    diagSummarySub: 'Сверка базовых и фактических правил (только чтение)',
+    ownerFastCamp: 'Ускорение кампании / студия',
+    ownerParagon: 'Парагон / студия',
+    ownerStudio: 'Слой студии',
+    ownerExternal: 'Внешний слой / мод',
+    stateWithOwner: (st, owner) => `${st} · владелец: ${owner}`,
     main: 'Опыт',
     second: 'Предел уровня',
     more: 'Очки за уровень',
@@ -66,6 +77,17 @@ const V14_PROG_I18N = {
   en: {
     btn: 'Progression sync',
     title: 'Progression sync',
+    desc: 'XP penalty recovery, drop penalty curve, mismatch diagnostics, and active league rules.',
+    liveTitle: 'Live progression preview',
+    liveBase: 'XP recovery = server-wide · drop curve = lvl 80 in area 60',
+    liveRefundLbl: 'XP penalty recovery',
+    liveDropLbl: 'Drop penalty curve',
+    diagSummarySub: 'Base vs actual server rules (read-only)',
+    ownerFastCamp: 'Fast Campaign / Studio',
+    ownerParagon: 'Paragon / Studio',
+    ownerStudio: 'Studio layer',
+    ownerExternal: 'External layer / mod',
+    stateWithOwner: (st, owner) => `${st} · owner: ${owner}`,
     main: 'Experience',
     second: 'Level cap',
     more: 'Points per level',
@@ -424,13 +446,20 @@ const v14Progression = (() => {
       if (baseEl) baseEl.textContent = key === 'experience_multiplier' ? '×' + fmtNum(row.base) : fmtNum(row.base);
       if (actualEl) actualEl.textContent = key === 'experience_multiplier' ? '×' + fmtNum(row.actual) : fmtNum(row.actual);
       if (stateEl) {
-        stateEl.textContent = row.conflict
-          ? t.stateConflict
-          : row.mismatch
-            ? t.stateMismatch
-            : row.owned
-              ? t.stateOwned
-              : t.stateSync;
+        const defaultOwner = key === 'experience_multiplier'
+          ? t.ownerFastCamp
+          : key === 'max_level'
+            ? t.ownerParagon
+            : t.ownerStudio;
+        if (row.conflict) {
+          stateEl.textContent = t.stateWithOwner(t.stateConflict, row.owner || t.ownerExternal);
+        } else if (row.mismatch) {
+          stateEl.textContent = t.stateWithOwner(t.stateMismatch, row.owner || (row.owned ? defaultOwner : t.ownerExternal));
+        } else if (row.owned) {
+          stateEl.textContent = t.stateWithOwner(t.stateOwned, row.owner || defaultOwner);
+        } else {
+          stateEl.textContent = t.stateSync;
+        }
       }
     }
 
@@ -518,6 +547,12 @@ const v14Progression = (() => {
     };
     setTxt('v1404Btn', t.btn);
     setTxt('v1404Title', t.title);
+    setTxt('v1404Desc', t.desc);
+    setTxt('v1404LiveTitle', t.liveTitle);
+    setTxt('v1404LiveBase', t.liveBase);
+    setTxt('v1404LiveRefundLbl', t.liveRefundLbl);
+    setTxt('v1404LiveDropLbl', t.liveDropLbl);
+    setTxt('v1404DiagSummarySub', t.diagSummarySub);
     setTxt('v1404Main', t.main);
     setTxt('v1404Second', t.second);
     setTxt('v1404More', t.more);

@@ -1,49 +1,58 @@
 // Balance Studio V14-32 Currency permissions (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses BS14.getSection / BS14.saveSection via apiRequest().
+// Classic script, pure DOM API only, uses BSUI + BS14.getSection / BS14.saveSection via apiRequest().
 const V14_CURRENCY_I18N = {
   ru: {
     btn: 'Правила применения валют',
     title: 'Правила применения валют',
-    main: 'Влияние',
+    desc: 'Группы допуска редких валют и защита шести связей. Отказы совпадают с предпросмотром Замка Хинекоры.',
+    main: 'Влияние и редкие сферы',
     second: 'Искажённая валюта',
     more: 'Осквернение',
     on: 'Включить',
-    sixLink: 'Защитить 6-линк',
-    sixLinkHint: 'Блокирует изменение гнёзд, связей и осквернение предметов с группой из 6 связанных гнёзд (6 отдельных гнёзд и 4+2 не блокируются).',
+    sixCardTitle: 'Защита шести связей',
+    sixCardDesc: 'Отличает полную связку из 6 гнёзд от 6 отдельных гнёзд или раскладки 4+2.',
+    sixLink: 'Защитить 6 связанных гнёзд (6-линк)',
+    sixLinkHint: 'Блокирует изменение гнёзд, связей и осквернение предметов с одной связкой из 6 гнёзд. Предметы с 6 несвязанными гнёздами (или 4+2) не блокируются.',
+    sixContrastLinked: '6 связанных гнёзд — защищено',
+    sixContrastUnlinked: '6 гнёзд без полной связи / 4+2 — разрешено',
     sixLinkSupported: 'Поддерживается ядром',
     sixLinkUnsupported: 'Защита недоступна',
     imprintName: 'Вечная сфера',
     imprintUnavailable: 'Слепок недоступен',
-    imprintHint: 'Справочная строка: создание и восстановление слепка предмета не реализованы на сервере.',
-    preview: 'Примерить',
+    imprintHint: 'Справочная строка (показывается только по поиску): создание и восстановление слепка предмета не реализованы на сервере.',
     refresh: 'Обновить',
     retry: 'Повторить',
     search: 'Поиск',
-    searchPh: 'Фильтр групп или валют…',
-    changedOnly: 'Только изменённые',
+    searchPh: 'Группа, валюта или «слепок»…',
+    changedOnly: 'Только запрещённые',
     noResults: 'Ничего не найдено',
     statusOff: 'Выключено',
     statusOn: 'Активно',
     statusIdle: 'Включено без ограничений',
+    liveTitle: 'Живой итог правил валют',
+    liveBase: 'База: все поддерживаемые валюты разрешены, защита 6 связей выключена',
+    liveMetricBlocked: 'Запрещённые группы',
+    liveMetricSix: 'Защита 6 связей',
+    liveMetricLock: 'Замок Хинекоры',
+    liveNoneBlocked: 'Нет запретов',
+    liveSixOn: 'Включена (только 6 связей)',
+    liveSixOff: 'Выключена',
+    liveLockSync: 'Совпадает с применением',
+    liveDisabledSub: 'Раздел выключен — действуют штатные правила',
     availOk: 'Штатная поддержка',
     availNo: 'Недоступно',
     blockedOn: 'Запрещено',
     blockedOff: 'Разрешено',
     denyLabel: 'Запретить',
-    membersLabel: n => `Состав (${n})`,
+    membersCount: n => `${n} шт. ▾`,
+    membersCountOpen: n => `${n} шт. ▴`,
+    membersToggleAria: (name, n) => `Показать состав группы «${name}» (${n})`,
     loading: 'Загрузка правил применения валют…',
     errLoad: 'Не удалось загрузить правила применения валют.',
     errSave: 'Не удалось сохранить правила применения валют.',
     errConflict: 'Настройки изменились в другой вкладке. Обновите раздел и повторите сохранение.',
     toastSaved: 'Правила применения валют сохранены.',
-    previewTitle: 'Предпросмотр ограничений',
-    previewOff: 'Раздел выключен: все поддерживаемые валюты работают штатно.',
-    previewNone: 'Раздел включён, но запретов и защиты 6-линка нет.',
-    previewBlocked: list => `Запрещённые группы: ${list}`,
-    previewSixOn: 'Защита 6-линка: включена',
-    previewSixOff: 'Защита 6-линка: выключена',
     scopeNote: 'Отказ срабатывает одинаково в предпросмотре Замка Хинекоры и при реальном применении: валюта не тратится, предмет не меняется.',
-    emptyCoreGroup: 'Справочный список групп загружается с сервера.',
     groupLabels: {
       eldritch: 'Влияние',
       conflict: 'Конфликт',
@@ -70,46 +79,55 @@ const V14_CURRENCY_I18N = {
   en: {
     btn: 'Currency permissions',
     title: 'Currency permissions',
-    main: 'Eldritch',
+    desc: 'Allow/block groups for rare crafting currencies and six-link protection. Refusals match Hinekora\'s Lock preview.',
+    main: 'Eldritch & rare orbs',
     second: 'Tainted currency',
     more: 'Corruption',
     on: 'Enable',
-    sixLink: 'Protect six-link',
-    sixLinkHint: 'Blocks socket, link and corruption currency on items with a group of 6 linked sockets (6 unlinked sockets and 4+2 are allowed).',
+    sixCardTitle: 'Six-link protection',
+    sixCardDesc: 'Distinguishes a true 6-linked socket group from 6 unlinked sockets or a 4+2 layout.',
+    sixLink: 'Protect 6 linked sockets (six-link)',
+    sixLinkHint: 'Blocks socket, link and corruption currency on items with one group of 6 linked sockets. Items with 6 unlinked sockets (or 4+2) remain allowed.',
+    sixContrastLinked: '6 linked sockets — protected',
+    sixContrastUnlinked: '6 unlinked sockets / 4+2 — allowed',
     sixLinkSupported: 'Supported by server',
     sixLinkUnsupported: 'Protection unavailable',
     imprintName: 'Eternal Orb',
     imprintUnavailable: 'Imprint unavailable',
-    imprintHint: 'Reference row: creating and restoring item imprints is not implemented on the server.',
-    preview: 'Preview',
+    imprintHint: 'Reference row (shown only when searched): creating and restoring item imprints is not implemented on the server.',
     refresh: 'Refresh',
     retry: 'Retry',
     search: 'Search',
-    searchPh: 'Filter groups or currencies…',
-    changedOnly: 'Changed only',
+    searchPh: 'Group, currency or "imprint"…',
+    changedOnly: 'Blocked only',
     noResults: 'No results',
     statusOff: 'Disabled',
     statusOn: 'Active',
     statusIdle: 'Enabled with no rules',
+    liveTitle: 'Live currency rules summary',
+    liveBase: 'Base: all supported currencies allowed, six-link protection off',
+    liveMetricBlocked: 'Blocked groups',
+    liveMetricSix: 'Six-link protection',
+    liveMetricLock: 'Hinekora\'s Lock',
+    liveNoneBlocked: 'None blocked',
+    liveSixOn: 'Enabled (6-link only)',
+    liveSixOff: 'Disabled',
+    liveLockSync: 'Matches real use',
+    liveDisabledSub: 'Section disabled — default rules apply',
     availOk: 'Supported natively',
     availNo: 'Unavailable',
     blockedOn: 'Blocked',
     blockedOff: 'Allowed',
     denyLabel: 'Block',
-    membersLabel: n => `Members (${n})`,
+    membersCount: n => `${n} items ▾`,
+    membersCountOpen: n => `${n} items ▴`,
+    membersToggleAria: (name, n) => `Toggle members of "${name}" (${n})`,
     loading: 'Loading currency permissions…',
     errLoad: 'Could not load currency permissions.',
     errSave: 'Could not save currency permissions.',
     errConflict: 'Settings changed elsewhere. Refresh this section and try again.',
     toastSaved: 'Currency permissions saved.',
-    previewTitle: 'Active rule preview',
-    previewOff: 'Section disabled: all supported currencies follow default rules.',
-    previewNone: 'Section enabled, but no groups or six-link protection are selected.',
-    previewBlocked: list => `Blocked groups: ${list}`,
-    previewSixOn: 'Six-link protection: enabled',
-    previewSixOff: 'Six-link protection: disabled',
     scopeNote: 'Refusals match between Hinekora\'s Lock preview and real application: no currency is spent and targets stay unchanged.',
-    emptyCoreGroup: 'Reference group list loads from the server.',
     groupLabels: {
       eldritch: 'Eldritch',
       conflict: 'Conflict',
@@ -148,10 +166,10 @@ const v14Currency = (() => {
   let reqGen = 0;
   let saving = false;
   let loadFailed = false;
-  let previewOpen = false;
   let filterQuery = '';
   let changedOnly = false;
   let meta = null;
+  const expandedGroups = new Set();
 
   let draft = makeDefaultDraft();
   let last = makeDefaultDraft();
@@ -200,6 +218,7 @@ const v14Currency = (() => {
   }
 
   function isDirty() {
+    if (!loaded) return false;
     for (const k of Object.keys(draft)) {
       if (Boolean(draft[k]) !== Boolean(last[k])) return true;
     }
@@ -232,6 +251,12 @@ const v14Currency = (() => {
     };
   }
 
+  function discardDraft() {
+    draft = cloneDraft(last);
+    paint();
+    if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') studioNav.refresh(VIEW_KEY);
+  }
+
   function wireNav() {
     if (navWired || typeof studioNav === 'undefined' || typeof studioNav.register !== 'function') return;
     navWired = true;
@@ -240,15 +265,13 @@ const v14Currency = (() => {
         await saveChanges();
       },
       async discard() {
-        draft = cloneDraft(last);
-        paint();
-        if (typeof studioNav.refresh === 'function') studioNav.refresh(VIEW_KEY);
+        discardDraft();
       }
     });
   }
 
   function notifyDraftChanged() {
-    paintStatusAndPreview();
+    paintStatusAndLive();
     if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') {
       studioNav.refresh(VIEW_KEY);
     }
@@ -288,12 +311,22 @@ const v14Currency = (() => {
     return '';
   }
 
+  function matchesImprintSearch(q) {
+    const norm = String(q || '').trim().toLowerCase();
+    if (!norm) return false;
+    return norm.includes('слепок')
+      || norm.includes('слепк')
+      || norm.includes('eternal')
+      || norm.includes('imprint')
+      || norm.includes('вечн');
+  }
+
   function matchesFilter(row) {
     if (changedOnly && !draft['deny:' + row.group]) return false;
     if (!filterQuery) return true;
     const q = filterQuery.toLowerCase();
     const lbl = labelForGroup(row).toLowerCase();
-    const desc = String(row.description || '').toLowerCase();
+    const desc = (descForGroup(row) + ' ' + String(row.description || '')).toLowerCase();
     if (lbl.includes(q) || desc.includes(q) || String(row.group).toLowerCase().includes(q)) return true;
     if (Array.isArray(row.members)) {
       for (const m of row.members) {
@@ -303,152 +336,200 @@ const v14Currency = (() => {
     return false;
   }
 
-  function buildGroupCard(row) {
+  function buildGroupItem(row) {
     const d = L();
     const wrap = document.createElement('div');
-    wrap.className = 'v14-card';
+    const isBlocked = Boolean(draft['deny:' + row.group]);
+    wrap.className = 'bsu-param-row' + (isBlocked ? ' is-modified' : '');
     wrap.setAttribute('data-v1432-group', row.group);
 
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
+    const top = document.createElement('div');
+    top.className = 'bsu-param-top';
 
+    const left = document.createElement('div');
+    left.className = 'bsu-param-name-group';
     const title = document.createElement('strong');
+    title.className = 'bsu-param-lbl';
     title.textContent = labelForGroup(row);
 
     const availBadge = document.createElement('span');
-    availBadge.className = 'badge';
+    availBadge.className = 'bsu-base-pill';
     availBadge.textContent = row.available ? d.availOk : d.availNo;
 
+    const statePill = document.createElement('span');
+    statePill.className = 'bsu-state-pill ' + (isBlocked ? 'is-warn' : 'is-neutral');
+    statePill.textContent = isBlocked ? d.blockedOn : d.blockedOff;
+
+    left.append(title, availBadge, statePill);
+
+    const right = document.createElement('div');
+    right.className = 'bsu-inline-group';
+
+    const members = Array.isArray(row.members) ? row.members : [];
+    const isOpen = expandedGroups.has(row.group);
+    let membersBox = null;
+    if (members.length > 0) {
+      const countBtn = document.createElement('button');
+      countBtn.type = 'button';
+      countBtn.className = 'bsu-count-pill';
+      countBtn.setAttribute('aria-expanded', String(isOpen));
+      countBtn.setAttribute('aria-label', d.membersToggleAria(labelForGroup(row), members.length));
+      countBtn.textContent = isOpen ? d.membersCountOpen(members.length) : d.membersCount(members.length);
+
+      membersBox = document.createElement('div');
+      membersBox.className = 'bsu-chip-list';
+      membersBox.hidden = !isOpen;
+      for (const m of members) {
+        const chip = document.createElement('span');
+        chip.className = 'bsu-chip';
+        chip.textContent = `${m.name || ''} · ${m.available ? d.availOk : d.availNo}`;
+        membersBox.append(chip);
+      }
+
+      countBtn.onclick = () => {
+        const nextOpen = !expandedGroups.has(row.group);
+        if (nextOpen) expandedGroups.add(row.group);
+        else expandedGroups.delete(row.group);
+        countBtn.setAttribute('aria-expanded', String(nextOpen));
+        countBtn.textContent = nextOpen ? d.membersCountOpen(members.length) : d.membersCount(members.length);
+        membersBox.hidden = !nextOpen;
+      };
+      right.append(countBtn);
+    }
+
     const lbl = document.createElement('label');
-    lbl.style.display = 'inline-flex';
-    lbl.style.alignItems = 'center';
-    lbl.style.gap = '6px';
+    lbl.className = 'bsu-toggle-pill';
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.className = 'bs-toggle';
     cb.id = 'v1432Deny_' + row.group;
-    cb.checked = Boolean(draft['deny:' + row.group]);
+    cb.checked = isBlocked;
     cb.disabled = saving;
     cb.onchange = () => {
       draft['deny:' + row.group] = cb.checked;
+      wrap.classList.toggle('is-modified', cb.checked);
+      statePill.textContent = cb.checked ? d.blockedOn : d.blockedOff;
+      statePill.className = 'bsu-state-pill ' + (cb.checked ? 'is-warn' : 'is-neutral');
       notifyDraftChanged();
-      stateBadge.textContent = cb.checked ? d.blockedOn : d.blockedOff;
     };
     const cbTxt = document.createElement('span');
     cbTxt.textContent = d.denyLabel;
     lbl.append(cb, cbTxt);
+    right.append(lbl);
 
-    const stateBadge = document.createElement('span');
-    stateBadge.className = 'badge';
-    stateBadge.textContent = cb.checked ? d.blockedOn : d.blockedOff;
-
-    head.append(title, availBadge, stateBadge, lbl);
-    wrap.append(head);
+    top.append(left, right);
+    wrap.append(top);
 
     const descText = descForGroup(row);
     if (descText) {
-      const descP = document.createElement('div');
-      descP.className = 'field-hint';
+      const descP = document.createElement('small');
+      descP.className = 'bsu-param-hint';
       descP.textContent = descText;
       wrap.append(descP);
     }
-
-    const members = Array.isArray(row.members) ? row.members : [];
-    if (members.length > 0) {
-      const det = document.createElement('details');
-      det.style.marginTop = '6px';
-      const sum = document.createElement('summary');
-      sum.textContent = d.membersLabel(members.length);
-      sum.style.cursor = 'pointer';
-      const list = document.createElement('ul');
-      list.style.margin = '6px 0 0 18px';
-      list.style.padding = '0';
-      for (const m of members) {
-        const li = document.createElement('li');
-        li.textContent = `${m.name || ''} · ${m.available ? d.availOk : d.availNo}`;
-        list.append(li);
-      }
-      det.append(sum, list);
-      wrap.append(det);
-    }
+    if (membersBox) wrap.append(membersBox);
 
     return wrap;
   }
 
-  function paintStatusAndPreview() {
+  function paintStatusAndLive() {
     const d = L();
-    if (ui.onCb) {
-      ui.onCb.checked = Boolean(draft.enabled);
-      ui.onCb.disabled = saving;
+    const rows = getGroupRows();
+    const blockedNames = rows.filter(r => draft['deny:' + r.group]).map(labelForGroup);
+    const hasAnyRule = draft.protectSixLink || blockedNames.length > 0;
+
+    if (ui.hdr) {
+      if (ui.hdr.onInput) {
+        ui.hdr.onInput.checked = Boolean(draft.enabled);
+        ui.hdr.onInput.disabled = saving;
+      }
+      if (!loaded) ui.hdr.setStatus(d.loading, '');
+      else if (!draft.enabled) ui.hdr.setStatus(d.statusOff, '');
+      else if (hasAnyRule) ui.hdr.setStatus(d.statusOn, 'ok');
+      else ui.hdr.setStatus(d.statusIdle, 'warn');
+      ui.hdr.setDirtyState({ dirty: isDirty(), valid: true, saving });
     }
+
     if (ui.sixCb) {
       ui.sixCb.checked = Boolean(draft.protectSixLink);
       ui.sixCb.disabled = saving;
     }
-    if (ui.statusBadge) {
-      const hasAnyRule = draft.protectSixLink || GROUP_ORDER.some(g => draft['deny:' + g]);
-      ui.statusBadge.textContent = !draft.enabled ? d.statusOff : hasAnyRule ? d.statusOn : d.statusIdle;
-    }
-    if (ui.previewBox) {
-      ui.previewBox.hidden = !previewOpen;
-      if (previewOpen) {
-        const lines = [];
-        if (!draft.enabled) {
-          lines.push(d.previewOff);
-        } else {
-          const rows = getGroupRows();
-          const blockedNames = rows.filter(r => draft['deny:' + r.group]).map(labelForGroup);
-          if (blockedNames.length === 0 && !draft.protectSixLink) {
-            lines.push(d.previewNone);
-          } else {
-            if (blockedNames.length > 0) lines.push(d.previewBlocked(blockedNames.join(', ')));
-            lines.push(draft.protectSixLink ? d.previewSixOn : d.previewSixOff);
-          }
+    if (ui.sixCard) ui.sixCard.setEditCount(draft.protectSixLink ? 1 : 0);
+
+    const mainEdits = rows.filter(r => r.category === 'main' && draft['deny:' + r.group]).length;
+    const secondEdits = rows.filter(r => r.category === 'second' && draft['deny:' + r.group]).length;
+    if (ui.mainCard) ui.mainCard.setEditCount(mainEdits);
+    if (ui.secondCard) ui.secondCard.setEditCount(secondEdits);
+
+    if (ui.live) {
+      ui.live.setMetric(
+        'blocked',
+        blockedNames.length > 0 ? String(blockedNames.length) : d.liveNoneBlocked,
+        {
+          tone: draft.enabled && blockedNames.length > 0 ? 'warn' : '',
+          sub: !draft.enabled ? d.liveDisabledSub : (blockedNames.length > 0 ? blockedNames.join(', ') : ''),
         }
-        const nodes = lines.map(txt => {
-          const p = document.createElement('div');
-          p.textContent = txt;
-          return p;
-        });
-        ui.previewList.replaceChildren(...nodes);
-      }
+      );
+      ui.live.setMetric(
+        'six',
+        draft.protectSixLink ? d.liveSixOn : d.liveSixOff,
+        {
+          tone: draft.enabled && draft.protectSixLink ? 'ok' : '',
+          sub: draft.protectSixLink ? d.sixContrastUnlinked : '',
+        }
+      );
+      ui.live.setMetric('lock', d.liveLockSync, {
+        sub: meta?.sixLinkSupported === false ? d.sixLinkUnsupported : d.sixLinkSupported,
+      });
     }
   }
 
   function paint() {
     const d = L();
     if (!ui.root) return;
-    if (ui.titleEl) ui.titleEl.textContent = d.title;
-    if (ui.onLbl) ui.onLbl.textContent = d.on;
-    if (ui.tryBtn) ui.tryBtn.textContent = d.preview;
+    if (ui.hdr) ui.hdr.localize({ title: d.title, desc: d.desc, enable: d.on });
     if (ui.refreshBtn) ui.refreshBtn.textContent = d.refresh;
-    if (ui.scopeNote) ui.scopeNote.textContent = d.scopeNote;
+    if (ui.live) {
+      ui.live.localize({
+        title: d.liveTitle,
+        baseNote: d.liveBase,
+        labels: {
+          blocked: d.liveMetricBlocked,
+          six: d.liveMetricSix,
+          lock: d.liveMetricLock,
+        },
+      });
+    }
+    if (ui.scopeNotice) ui.scopeNotice.set(d.scopeNote, true, 'info');
+    if (ui.errNotice) {
+      ui.errNotice.set(d.errLoad, loadFailed, 'danger');
+      if (ui.errNotice.actionBtn) ui.errNotice.actionBtn.textContent = d.retry;
+    }
+
     if (ui.searchLbl) ui.searchLbl.textContent = d.search;
     if (ui.searchIn) ui.searchIn.placeholder = d.searchPh;
     if (ui.changedLbl) ui.changedLbl.textContent = d.changedOnly;
-    if (ui.mainHead) ui.mainHead.textContent = d.main;
-    if (ui.secondHead) ui.secondHead.textContent = d.second;
+
+    if (ui.mainCard) ui.mainCard.setHeader(d.main);
+    if (ui.secondCard) ui.secondCard.setHeader(d.second);
+    if (ui.sixCard) ui.sixCard.setHeader(d.sixCardTitle, d.sixCardDesc);
     if (ui.moreSummary) ui.moreSummary.textContent = d.more;
+
     if (ui.sixLbl) ui.sixLbl.textContent = d.sixLink;
     if (ui.sixHint) ui.sixHint.textContent = d.sixLinkHint;
-    if (ui.sixBadge) ui.sixBadge.textContent = meta?.sixLinkSupported === false ? d.sixLinkUnsupported : d.sixLinkSupported;
+    if (ui.sixBadge) {
+      ui.sixBadge.textContent = meta?.sixLinkSupported === false ? d.sixLinkUnsupported : d.sixLinkSupported;
+      ui.sixBadge.className = 'badge ' + (meta?.sixLinkSupported === false ? 'warn' : 'ok');
+    }
+    if (ui.sixContrastLinked) ui.sixContrastLinked.textContent = d.sixContrastLinked;
+    if (ui.sixContrastUnlinked) ui.sixContrastUnlinked.textContent = d.sixContrastUnlinked;
+
+    // Eternal Orb stub: hidden by default, shown ONLY when search mentions imprint/Eternal/слепок
+    const showImprint = matchesImprintSearch(filterQuery);
     if (ui.imprintName) ui.imprintName.textContent = d.imprintName;
     if (ui.imprintBadge) ui.imprintBadge.textContent = d.imprintUnavailable;
     if (ui.imprintHint) ui.imprintHint.textContent = d.imprintHint;
-    if (ui.errBox) {
-      ui.errBox.hidden = !loadFailed;
-      if (loadFailed) {
-        const msg = document.createElement('span');
-        msg.textContent = d.errLoad;
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.className = 'btn-sm';
-        retry.id = 'v1432RetryBtn';
-        retry.textContent = d.retry;
-        retry.onclick = () => loadData();
-        ui.errBox.replaceChildren(msg, retry);
-      }
-    }
+    if (ui.imprintRow) ui.imprintRow.hidden = !showImprint;
 
     const rows = getGroupRows().filter(matchesFilter);
     const mainRows = rows.filter(r => r.category === 'main');
@@ -456,21 +537,21 @@ const v14Currency = (() => {
     const moreRows = rows.filter(r => r.category === 'more');
 
     if (ui.mainBody) {
-      ui.mainBody.replaceChildren(...(mainRows.length ? mainRows.map(buildGroupCard) : [emptyNode(d.noResults)]));
+      ui.mainBody.replaceChildren(...(mainRows.length ? mainRows.map(buildGroupItem) : [emptyNode(d.noResults)]));
     }
     if (ui.secondBody) {
-      ui.secondBody.replaceChildren(...(secondRows.length ? secondRows.map(buildGroupCard) : [emptyNode(d.noResults)]));
+      ui.secondBody.replaceChildren(...(secondRows.length ? secondRows.map(buildGroupItem) : [emptyNode(d.noResults)]));
     }
     if (ui.moreBody) {
-      ui.moreBody.replaceChildren(...(moreRows.length ? moreRows.map(buildGroupCard) : [emptyNode(d.noResults)]));
+      ui.moreBody.replaceChildren(...(moreRows.length ? moreRows.map(buildGroupItem) : [emptyNode(d.noResults)]));
     }
 
-    paintStatusAndPreview();
+    paintStatusAndLive();
   }
 
   function emptyNode(text) {
     const div = document.createElement('div');
-    div.className = 'field-hint';
+    div.className = 'muted';
     div.textContent = text;
     return div;
   }
@@ -480,7 +561,7 @@ const v14Currency = (() => {
     const myGen = ++reqGen;
     const sig = makeLocalSignal();
     loadFailed = false;
-    if (ui.statusBadge && !loaded) ui.statusBadge.textContent = L().loading;
+    if (ui.hdr && !loaded) ui.hdr.setStatus(L().loading, '');
     const res = await BS14.getSection(SLUG, {
       query: { lang: curLang() },
       signal: sig,
@@ -512,7 +593,7 @@ const v14Currency = (() => {
     if (saving || !loaded) return;
     const d = L();
     saving = true;
-    paintStatusAndPreview();
+    paintStatusAndLive();
     try {
       const payload = buildPayloadFromDraft();
       const res = await BS14.saveSection(SLUG, payload);
@@ -535,7 +616,7 @@ const v14Currency = (() => {
       paint();
     } finally {
       saving = false;
-      paintStatusAndPreview();
+      paintStatusAndLive();
     }
   }
 
@@ -545,42 +626,8 @@ const v14Currency = (() => {
     ui.root = root;
     wireNav();
 
-    let titleEl = root.querySelector('#v1432Title');
-    if (!titleEl) {
-      titleEl = document.createElement('h2');
-      titleEl.id = 'v1432Title';
-      titleEl.setAttribute('tabindex', '-1');
-      root.append(titleEl);
-    }
-    ui.titleEl = titleEl;
-
-    const topTools = document.createElement('div');
-    topTools.className = 'v14-tools';
-
-    const onWrap = document.createElement('label');
-    onWrap.style.display = 'inline-flex';
-    onWrap.style.alignItems = 'center';
-    onWrap.style.gap = '6px';
-    const onCb = document.createElement('input');
-    onCb.type = 'checkbox';
-    onCb.className = 'bs-toggle';
-    onCb.id = 'v1432On';
-    onCb.checked = false;
-    onCb.onchange = () => { draft.enabled = onCb.checked; notifyDraftChanged(); };
-    const onLbl = document.createElement('span');
-    onLbl.id = 'v1432OnLbl';
-    onWrap.append(onCb, onLbl);
-
-    const statusBadge = document.createElement('span');
-    statusBadge.className = 'badge';
-    statusBadge.id = 'v1432Status';
-    statusBadge.setAttribute('role', 'status');
-
-    const tryBtn = document.createElement('button');
-    tryBtn.type = 'button';
-    tryBtn.className = 'btn-sm';
-    tryBtn.id = 'v1432TryBtn';
-    tryBtn.onclick = () => { previewOpen = !previewOpen; paintStatusAndPreview(); };
+    const titleEl = root.querySelector('#v1432Title');
+    root.classList.add('bsu-sheet');
 
     const refreshBtn = document.createElement('button');
     refreshBtn.type = 'button';
@@ -588,23 +635,49 @@ const v14Currency = (() => {
     refreshBtn.id = 'v1432RefreshBtn';
     refreshBtn.onclick = () => loadData(true);
 
-    topTools.append(onWrap, statusBadge, tryBtn, refreshBtn);
+    const hdr = BSUI.createEditorHeader({
+      prefix: 'v1432',
+      titleEl,
+      titleId: 'v1432Title',
+      statusId: 'v1432Status',
+      onId: 'v1432On',
+      onLabelId: 'v1432OnLbl',
+      extraActions: [refreshBtn],
+      onToggle: checked => { draft.enabled = checked; notifyDraftChanged(); },
+      onSave: () => saveChanges(),
+      onDiscard: () => discardDraft(),
+    });
 
-    const scopeNote = document.createElement('p');
-    scopeNote.className = 'studio-explainer';
-    scopeNote.id = 'v1432ScopeNote';
+    const live = BSUI.createLiveSummary({
+      id: 'v1432LiveSummary',
+      cols: 3,
+      items: [
+        { key: 'blocked' },
+        { key: 'six' },
+        { key: 'lock' },
+      ],
+    });
 
-    const errBox = document.createElement('div');
-    errBox.className = 'v14-tools warn-banner';
-    errBox.id = 'v1432ErrBox';
-    errBox.setAttribute('role', 'alert');
-    errBox.hidden = true;
+    const errNotice = BSUI.createNotice({
+      id: 'v1432ErrBox',
+      tone: 'danger',
+      role: 'alert',
+      hidden: true,
+      retryId: 'v1432RetryBtn',
+      onAction: () => loadData(true),
+    });
+
+    const scopeNotice = BSUI.createNotice({
+      id: 'v1432ScopeNote',
+      tone: 'info',
+    });
 
     const filterRow = document.createElement('div');
-    filterRow.className = 'v14-tools';
-    filterRow.style.marginTop = '8px';
+    filterRow.className = 'bsu-inline-bar';
 
-    const searchLbl = document.createElement('label');
+    const searchWrap = document.createElement('label');
+    searchWrap.className = 'bsu-inline-group';
+    const searchLbl = document.createElement('span');
     searchLbl.setAttribute('for', 'v1432Search');
     const searchIn = document.createElement('input');
     searchIn.type = 'search';
@@ -614,55 +687,37 @@ const v14Currency = (() => {
       filterQuery = String(searchIn.value || '').trim();
       paint();
     };
+    searchWrap.append(searchLbl, searchIn);
 
     const changedWrap = document.createElement('label');
-    changedWrap.style.display = 'inline-flex';
-    changedWrap.style.alignItems = 'center';
-    changedWrap.style.gap = '6px';
+    changedWrap.className = 'bsu-toggle-pill';
     const changedCb = document.createElement('input');
     changedCb.type = 'checkbox';
+    changedCb.className = 'bs-toggle';
     changedCb.id = 'v1432ChangedOnly';
     changedCb.onchange = () => { changedOnly = changedCb.checked; paint(); };
     const changedLbl = document.createElement('span');
     changedWrap.append(changedCb, changedLbl);
 
-    filterRow.append(searchLbl, searchIn, changedWrap);
+    filterRow.append(searchWrap, changedWrap);
 
-    const mainHead = document.createElement('h3');
-    mainHead.id = 'v1432Main';
-    mainHead.style.margin = '12px 0 6px';
+    const grid = BSUI.createGroupGrid();
+
+    const mainCard = BSUI.createGroupCard({ id: 'v1432MainCard', titleId: 'v1432Main' });
     const mainBody = document.createElement('div');
     mainBody.id = 'v1432MainBody';
-    mainBody.className = 'v14-row';
+    mainBody.className = 'bsu-group-body';
+    mainCard.body.append(mainBody);
 
-    const secondHead = document.createElement('h3');
-    secondHead.id = 'v1432Second';
-    secondHead.style.margin = '12px 0 6px';
-    const secondBody = document.createElement('div');
-    secondBody.id = 'v1432SecondBody';
+    const rightStack = document.createElement('div');
+    rightStack.className = 'bsu-group-body';
 
-    const moreDet = document.createElement('details');
-    moreDet.id = 'v1432MoreDet';
-    moreDet.style.marginTop = '12px';
-    const moreSummary = document.createElement('summary');
-    moreSummary.id = 'v1432More';
-    moreSummary.style.cursor = 'pointer';
-    moreSummary.style.fontWeight = '600';
-    const moreBody = document.createElement('div');
-    moreBody.id = 'v1432MoreBody';
-    moreBody.className = 'v14-row';
-    moreBody.style.marginTop = '8px';
-    moreDet.append(moreSummary, moreBody);
-
-    const sixRow = document.createElement('div');
-    sixRow.className = 'v14-card';
-    sixRow.style.marginTop = '12px';
+    // Six-link protection card with explicit 6-link vs 6-unlinked contrast
+    const sixCard = BSUI.createGroupCard({ id: 'v1432SixCard' });
     const sixTools = document.createElement('div');
-    sixTools.className = 'v14-tools';
+    sixTools.className = 'bsu-inline-bar';
     const sixWrap = document.createElement('label');
-    sixWrap.style.display = 'inline-flex';
-    sixWrap.style.alignItems = 'center';
-    sixWrap.style.gap = '6px';
+    sixWrap.className = 'bsu-toggle-pill';
     const sixCb = document.createElement('input');
     sixCb.type = 'checkbox';
     sixCb.className = 'bs-toggle';
@@ -673,60 +728,70 @@ const v14Currency = (() => {
     const sixBadge = document.createElement('span');
     sixBadge.className = 'badge';
     sixTools.append(sixWrap, sixBadge);
-    const sixHint = document.createElement('div');
-    sixHint.className = 'field-hint';
-    sixRow.append(sixTools, sixHint);
 
+    const sixHint = document.createElement('small');
+    sixHint.className = 'bsu-param-hint';
+
+    const sixContrast = document.createElement('div');
+    sixContrast.className = 'bsu-checklist';
+    const c1 = document.createElement('div');
+    c1.className = 'bsu-check-item is-ok';
+    const sixContrastLinked = document.createElement('span');
+    c1.append(sixContrastLinked);
+    const c2 = document.createElement('div');
+    c2.className = 'bsu-check-item';
+    const sixContrastUnlinked = document.createElement('span');
+    c2.append(sixContrastUnlinked);
+    sixContrast.append(c1, c2);
+
+    sixCard.body.append(sixTools, sixHint, sixContrast);
+
+    const secondCard = BSUI.createGroupCard({ id: 'v1432SecondCard', titleId: 'v1432Second' });
+    const secondBody = document.createElement('div');
+    secondBody.id = 'v1432SecondBody';
+    secondBody.className = 'bsu-group-body';
+    secondCard.body.append(secondBody);
+
+    rightStack.append(sixCard.el, secondCard.el);
+    grid.append(mainCard.el, rightStack);
+
+    // Corruption collapsible group
+    const moreDet = document.createElement('details');
+    moreDet.className = 'bsu-details';
+    moreDet.id = 'v1432MoreDet';
+    const moreSummary = document.createElement('summary');
+    moreSummary.id = 'v1432More';
+    const moreBody = document.createElement('div');
+    moreBody.id = 'v1432MoreBody';
+    moreBody.className = 'bsu-group-body';
+    moreDet.append(moreSummary, moreBody);
+
+    // Eternal Orb reference stub — hidden by default until user searches imprint/Eternal/слепок
     const imprintRow = document.createElement('div');
-    imprintRow.className = 'v14-card';
-    imprintRow.style.marginTop = '12px';
+    imprintRow.className = 'bsu-group-card';
+    imprintRow.id = 'v1432ImprintRow';
+    imprintRow.hidden = true;
     const imprintTools = document.createElement('div');
-    imprintTools.className = 'v14-tools';
+    imprintTools.className = 'bsu-inline-bar';
     const imprintName = document.createElement('strong');
     const imprintBadge = document.createElement('span');
-    imprintBadge.className = 'badge';
+    imprintBadge.className = 'badge warn';
     imprintBadge.id = 'v1432Imprint';
     imprintTools.append(imprintName, imprintBadge);
-    const imprintHint = document.createElement('div');
-    imprintHint.className = 'field-hint';
+    const imprintHint = document.createElement('small');
+    imprintHint.className = 'bsu-param-hint';
     imprintRow.append(imprintTools, imprintHint);
 
-    const previewBox = document.createElement('div');
-    previewBox.className = 'v14-card studio-notice';
-    previewBox.id = 'v1432PreviewBox';
-    previewBox.setAttribute('role', 'status');
-    previewBox.style.marginTop = '12px';
-    previewBox.hidden = true;
-    const previewList = document.createElement('div');
-    previewBox.append(previewList);
+    root.replaceChildren(hdr.el, live.el, errNotice.el, scopeNotice.el, filterRow, grid, moreDet, imprintRow);
 
-    root.append(topTools, scopeNote, errBox, filterRow, mainHead, mainBody, secondHead, secondBody, moreDet, sixRow, imprintRow, previewBox);
-
-    ui.onCb = onCb;
-    ui.onLbl = onLbl;
-    ui.statusBadge = statusBadge;
-    ui.tryBtn = tryBtn;
-    ui.refreshBtn = refreshBtn;
-    ui.scopeNote = scopeNote;
-    ui.errBox = errBox;
-    ui.searchLbl = searchLbl;
-    ui.searchIn = searchIn;
-    ui.changedLbl = changedLbl;
-    ui.mainHead = mainHead;
-    ui.mainBody = mainBody;
-    ui.secondHead = secondHead;
-    ui.secondBody = secondBody;
-    ui.moreSummary = moreSummary;
-    ui.moreBody = moreBody;
-    ui.sixCb = sixCb;
-    ui.sixLbl = sixLbl;
-    ui.sixBadge = sixBadge;
-    ui.sixHint = sixHint;
-    ui.imprintName = imprintName;
-    ui.imprintBadge = imprintBadge;
-    ui.imprintHint = imprintHint;
-    ui.previewBox = previewBox;
-    ui.previewList = previewList;
+    Object.assign(ui, {
+      hdr, refreshBtn, live, errNotice, scopeNotice,
+      searchLbl, searchIn, changedLbl,
+      mainCard, mainBody, secondCard, secondBody,
+      moreDet, moreSummary, moreBody,
+      sixCard, sixCb, sixLbl, sixBadge, sixHint, sixContrastLinked, sixContrastUnlinked,
+      imprintRow, imprintName, imprintBadge, imprintHint,
+    });
 
     paint();
   }
@@ -765,11 +830,7 @@ const v14Currency = (() => {
   return {
     getState: () => ({ loaded, active, dirty: isDirty(), draft: cloneDraft(draft), meta }),
     isDirty,
-    discard: () => {
-      draft = cloneDraft(last);
-      paint();
-      if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') studioNav.refresh(VIEW_KEY);
-    },
+    discard: discardDraft,
     save: saveChanges,
   };
 })();

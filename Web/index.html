@@ -2044,96 +2044,132 @@
       </div>
     </div>
 
-    <!-- SUB 5: DRY-RUN SIMULATOR -->
+    <!-- SUB 5: DRY-RUN SIMULATOR & RECOMBINATOR A/B -->
     <div id="craftSubSim" class="bs-page hidden">
-      <div class="card">
-        <h3 id="lblCSimTitle" style="margin:0 0 10px;font-size:15px;color:var(--accent)"></h3>
-        <div class="craft-sim-grid" id="cSimFormGrid">
-          <div class="field">
-            <label id="lblCSimMode"></label>
-            <select id="cSimMode">
-              <option value="vaal" id="optCSimVaal"></option>
-              <option value="double_corrupt" id="optCSimDouble"></option>
-              <option value="synthesis" id="optCSimSynth"></option>
-              <option value="craft_roll" id="optCSimCraft"></option>
-            </select>
-          </div>
-          <div class="field">
-            <label id="lblCSimCat"></label>
-            <select id="cSimCategory"></select>
-          </div>
-          <div class="field hidden" id="cSimInfluenceWrap">
-            <label id="lblCSimInf"></label>
-            <select id="cSimInfluence">
-              <option value="none">None</option>
-              <option value="shaper">Shaper</option>
-              <option value="elder">Elder</option>
-              <option value="crusader">Crusader</option>
-              <option value="redeemer">Redeemer</option>
-              <option value="hunter">Hunter</option>
-              <option value="warlord">Warlord</option>
-            </select>
-          </div>
-          <div class="field">
-            <label id="lblCSimIlvl"></label>
-            <input type="number" min="1" max="100" step="1" id="cSimIlvl" value="84">
-          </div>
-          <div class="field">
-            <label id="lblCSimCount"></label>
-            <div class="field-inline">
-              <input type="number" min="10" max="5000" step="1" id="cSimCount" value="500">
-              <button type="button" class="btn-sm" data-csimcnt="100">100</button>
-              <button type="button" class="btn-sm" data-csimcnt="500">500</button>
-              <button type="button" class="btn-sm" data-csimcnt="2000">2000</button>
-            </div>
-          </div>
-        </div>
-        <div style="margin-top:12px;display:flex;justify-content:flex-end">
-          <button type="button" class="btn primary" id="btnRunCraftSim"></button>
+      <div class="bsu-sim-modes" id="cSimModeBar">
+        <div class="bsu-mode-tabs" role="tablist">
+          <button type="button" class="bsu-mode-tab is-active" id="cSimModeStdBtn" role="tab" aria-selected="true" aria-controls="cSimStdPane"></button>
+          <button type="button" class="bsu-mode-tab" id="cSimModeRecombBtn" role="tab" aria-selected="false" aria-controls="v1449Details"></button>
         </div>
       </div>
 
-      <div id="cSimResults" class="card hidden"></div>
-      <details id="v1449Details" class="v14-card" style="margin-top:12px">
-        <summary id="v1449Summary" style="cursor:pointer;font-weight:600;color:var(--accent)"></summary>
-        <div id="v1449" style="margin-top:10px">
-          <div class="v14-tools">
-            <h2 id="v1449Title" tabindex="-1" style="margin:0;font-size:15px;color:var(--accent)"></h2>
-            <span id="v1449ReadOnly" class="badge"></span>
-            <button type="button" class="btn-sm" id="v1449Swap"></button>
-            <button type="button" class="btn-sm" id="v1449Compare"></button>
+      <div id="cSimStdPane" role="tabpanel" aria-labelledby="cSimModeStdBtn">
+        <div class="card">
+          <h3 id="lblCSimTitle" style="margin:0 0 10px;font-size:15px;color:var(--accent)"></h3>
+          <div class="craft-sim-grid" id="cSimFormGrid">
+            <div class="field">
+              <label id="lblCSimMode"></label>
+              <select id="cSimMode">
+                <option value="vaal" id="optCSimVaal"></option>
+                <option value="double_corrupt" id="optCSimDouble"></option>
+                <option value="synthesis" id="optCSimSynth"></option>
+                <option value="craft_roll" id="optCSimCraft"></option>
+              </select>
+            </div>
+            <div class="field">
+              <label id="lblCSimCat"></label>
+              <select id="cSimCategory"></select>
+            </div>
+            <div class="field hidden" id="cSimInfluenceWrap">
+              <label id="lblCSimInf"></label>
+              <select id="cSimInfluence">
+                <option value="none">None</option>
+                <option value="shaper">Shaper</option>
+                <option value="elder">Elder</option>
+                <option value="crusader">Crusader</option>
+                <option value="redeemer">Redeemer</option>
+                <option value="hunter">Hunter</option>
+                <option value="warlord">Warlord</option>
+              </select>
+            </div>
+            <div class="field">
+              <label id="lblCSimIlvl"></label>
+              <input type="number" min="1" max="100" step="1" id="cSimIlvl" value="84">
+            </div>
+            <div class="field">
+              <label id="lblCSimCount"></label>
+              <div class="field-inline">
+                <input type="number" min="10" max="5000" step="1" id="cSimCount" value="500">
+                <button type="button" class="btn-sm" data-csimcnt="100">100</button>
+                <button type="button" class="btn-sm" data-csimcnt="500">500</button>
+                <button type="button" class="btn-sm" data-csimcnt="2000">2000</button>
+              </div>
+            </div>
           </div>
-          <div id="v1449Controls" style="margin-top:10px"></div>
-          <div id="v1449Error" class="field-hint" role="alert" style="color:var(--danger);margin-top:8px" hidden></div>
-          <div role="region" id="v1449Region" tabindex="0" style="margin-top:8px">
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col" id="v1449ThMetric"></th>
-                  <th scope="col">A</th>
-                  <th scope="col">B</th>
-                  <th scope="col">B−A</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th scope="row" id="v1449Cost"></th>
-                  <td id="v1449CostA">—</td>
-                  <td id="v1449CostB">—</td>
-                  <td id="v1449CostDelta">—</td>
-                </tr>
-                <tr>
-                  <th scope="row" id="v1449Chance"></th>
-                  <td id="v1449ChanceA">—</td>
-                  <td id="v1449ChanceB">—</td>
-                  <td id="v1449ChanceDelta">—</td>
-                </tr>
-              </tbody>
-            </table>
+          <div style="margin-top:12px;display:flex;justify-content:flex-end">
+            <button type="button" class="btn primary" id="btnRunCraftSim"></button>
           </div>
-          <div id="v1449Reasons" class="field-hint" style="margin-top:6px"></div>
         </div>
-      </details>
+
+        <div id="cSimResults" class="card hidden"></div>
+      </div>
+
+      <div id="v1449Details" class="bsu-sheet hidden" role="tabpanel" aria-labelledby="cSimModeRecombBtn">
+        <div id="v1449" class="bsu-sheet">
+          <div class="bsu-editor-hdr">
+            <div class="bsu-hdr-top">
+              <div class="bsu-hdr-left">
+                <div class="bsu-hdr-title-row">
+                  <h2 id="v1449Title" tabindex="-1" class="bsu-hdr-title"></h2>
+                  <span id="v1449ReadOnly" class="badge bsu-scope-badge"></span>
+                </div>
+                <p id="v1449Desc" class="bsu-hdr-desc"></p>
+              </div>
+              <div class="bsu-hdr-actions">
+                <button type="button" class="btn" id="v1449Swap"></button>
+                <button type="button" class="btn primary" id="v1449Compare"></button>
+              </div>
+            </div>
+          </div>
+
+          <div id="v1449Error" class="bsu-notice is-warn" role="alert" hidden>
+            <span id="v1449ErrorText" class="bsu-notice-text"></span>
+            <button type="button" class="btn-sm bsu-notice-btn" id="v1449Retry"></button>
+          </div>
+
+          <div id="v1449Body" class="bsu-group-body">
+            <div id="v1449Controls" class="bsu-group-body"></div>
+
+            <div class="bsu-table-card" role="region" id="v1449Region" tabindex="0">
+              <table class="bsu-table">
+                <thead>
+                  <tr>
+                    <th scope="col" id="v1449ThMetric"></th>
+                    <th scope="col">A</th>
+                    <th scope="col">B</th>
+                    <th scope="col">B−A</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th scope="row" id="v1449Gold"></th>
+                    <td id="v1449GoldA">—</td>
+                    <td id="v1449GoldB">—</td>
+                    <td id="v1449GoldDelta">—</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" id="v1449Dust"></th>
+                    <td id="v1449DustA">—</td>
+                    <td id="v1449DustB">—</td>
+                    <td id="v1449DustDelta">—</td>
+                  </tr>
+                  <tr>
+                    <th scope="row" id="v1449Chance"></th>
+                    <td id="v1449ChanceA">—</td>
+                    <td id="v1449ChanceB">—</td>
+                    <td id="v1449ChanceDelta">—</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div id="v1449RandNote" class="bsu-notice is-info" hidden>
+              <span id="v1449RandNoteText" class="bsu-notice-text"></span>
+            </div>
+            <div id="v1449Reasons" class="muted"></div>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
     <div class="v14-card" id="v1420" aria-labelledby="v1420Title" hidden>
@@ -3944,106 +3980,177 @@
         </div>
       </div>
 
-      <div class="v14-card" id="v1421Card" aria-labelledby="v1421Title">
-        <div class="v14-tools" style="justify-content:space-between;margin-bottom:8px">
-          <div class="v14-tools">
-            <h2 id="v1421Title" tabindex="-1" style="margin:0;font-size:15px;color:var(--accent)"></h2>
-            <span id="v1421Status" class="badge" role="status"></span>
-            <span id="v1421GlobalBadge" class="badge"></span>
-          </div>
-          <div class="v14-tools">
-            <label class="chk-label" style="margin:0">
-              <input type="checkbox" class="bs-toggle" id="v1421On">
-              <span id="v1421OnLabel"></span>
-            </label>
-            <button type="button" class="btn-sm" id="v1421Try"></button>
-            <button type="button" class="btn-sm" id="v1421Refresh"></button>
-          </div>
-        </div>
-        <div id="v1421IntroHint" class="studio-explainer" style="margin-bottom:10px"></div>
-
-        <div id="v1421LoadErr" class="warn-banner" role="alert" style="margin-bottom:10px" hidden>
-          <div class="v14-tools" style="justify-content:space-between">
-            <span id="v1421LoadErrText"></span>
-            <button type="button" class="btn-sm" id="v1421Retry"></button>
+      <div class="bsu-sheet" id="v1421Card" aria-labelledby="v1421Title">
+        <div class="bsu-editor-hdr">
+          <div class="bsu-hdr-top">
+            <div class="bsu-hdr-left">
+              <div class="bsu-hdr-title-row">
+                <h2 id="v1421Title" tabindex="-1" class="bsu-hdr-title"></h2>
+                <span id="v1421Status" class="badge bsu-status-badge" role="status"></span>
+                <span id="v1421GlobalBadge" class="badge warn bsu-scope-badge"></span>
+              </div>
+              <p id="v1421IntroHint" class="bsu-hdr-desc"></p>
+            </div>
+            <div class="bsu-hdr-actions">
+              <label class="bsu-toggle-pill">
+                <input type="checkbox" class="bs-toggle" id="v1421On">
+                <span id="v1421OnLabel" class="bsu-toggle-lbl"></span>
+              </label>
+              <button type="button" class="btn-sm" id="v1421Try"></button>
+              <button type="button" class="btn-sm" id="v1421Refresh"></button>
+            </div>
           </div>
         </div>
 
-        <div style="margin-bottom:12px">
-          <div class="v14-tools" style="margin-bottom:4px">
-            <strong id="v1421Main" style="font-size:13.5px;color:var(--accent)"></strong>
-          </div>
-          <div id="v1421GoldHint" class="studio-explainer" style="margin-bottom:6px"></div>
-          <div class="v14-tools">
-            <label id="v1421GoldLbl" for="v1421GoldVal"></label>
-            <input id="v1421GoldRange" type="range" min="0" max="100" step="1" value="20">
-            <input id="v1421GoldVal" type="number" min="0" max="100" step="0.5" placeholder="20" aria-describedby="v1421GoldErr">
-            <span><button type="button" class="btn-sm" id="v1421GoldReset" hidden>↺</button></span>
-          </div>
-          <div id="v1421GoldNote" class="field-hint" style="margin-top:4px"></div>
-          <div id="v1421GoldErr" class="field-hint" role="alert" style="color:var(--danger)" hidden></div>
+        <div id="v1421LoadErr" class="bsu-notice is-danger" role="alert" hidden>
+          <span id="v1421LoadErrText" class="bsu-notice-text"></span>
+          <button type="button" class="btn-sm bsu-notice-btn" id="v1421Retry"></button>
         </div>
 
-        <div style="margin-bottom:12px">
-          <div class="v14-tools" style="margin-bottom:6px">
-            <strong id="v1421Second" style="font-size:13.5px;color:var(--accent)"></strong>
-          </div>
-          <div class="v14-row">
-            <label for="v1421TattooTotal">
-              <span id="v1421TattooTotalLbl"></span>
-              <span class="v14-tools">
-                <input id="v1421TattooTotal" type="number" min="0" max="1000" step="1" placeholder="50" aria-describedby="v1421TattooErr">
-                <span><button type="button" class="btn-sm" id="v1421TattooTotalReset" hidden>↺</button></span>
-              </span>
-              <span id="v1421TattooTotalNote" class="field-hint"></span>
-            </label>
-            <label for="v1421TattooGroup">
-              <span id="v1421TattooGroupLbl"></span>
-              <span class="v14-tools">
-                <input id="v1421TattooGroup" type="number" min="0" max="1000" step="1" placeholder="1" aria-describedby="v1421TattooErr">
-                <span><button type="button" class="btn-sm" id="v1421TattooGroupReset" hidden>↺</button></span>
-              </span>
-              <span id="v1421TattooGroupNote" class="field-hint"></span>
-            </label>
-          </div>
-          <div id="v1421TattooErr" class="field-hint" role="alert" style="color:var(--danger)" hidden></div>
+        <div id="v1421ZeroVsEmptyNotice" class="bsu-notice is-info" role="note">
+          <span id="v1421ZeroVsEmptyText" class="bsu-notice-text"></span>
         </div>
 
-        <details id="v1421MoreDetails" style="margin-bottom:10px">
-          <summary id="v1421More" style="cursor:pointer;font-weight:600;color:var(--accent);padding:4px 0"></summary>
-          <div class="v14-row" style="margin-top:8px">
-            <label for="v1421Timeless">
-              <span id="v1421TimelessLbl"></span>
-              <span class="v14-tools">
-                <input id="v1421Timeless" type="number" min="0" max="1000" step="1" placeholder="1" aria-describedby="v1421JewelErr">
-                <span><button type="button" class="btn-sm" id="v1421TimelessReset" hidden>↺</button></span>
-              </span>
-              <span id="v1421TimelessNote" class="field-hint"></span>
-            </label>
-            <label for="v1421Impossible">
-              <span id="v1421ImpossibleLbl"></span>
-              <span class="v14-tools">
-                <input id="v1421Impossible" type="number" min="0" max="1000" step="1" placeholder="1" aria-describedby="v1421JewelErr">
-                <span><button type="button" class="btn-sm" id="v1421ImpossibleReset" hidden>↺</button></span>
-              </span>
-              <span id="v1421ImpossibleNote" class="field-hint"></span>
-            </label>
-            <label for="v1421RadiusJewel">
-              <span id="v1421RadiusJewelLbl"></span>
-              <span class="v14-tools">
-                <input id="v1421RadiusJewel" type="number" min="0" max="1000" step="1" placeholder="0" aria-describedby="v1421JewelErr">
-                <span><button type="button" class="btn-sm" id="v1421RadiusJewelReset" hidden>↺</button></span>
-              </span>
-              <span id="v1421RadiusJewelNote" class="field-hint"></span>
-            </label>
+        <div class="bsu-card-grid">
+          <div class="bsu-group-card" id="v1421GoldCard">
+            <div class="bsu-group-head">
+              <div class="bsu-group-title-wrap">
+                <h3 id="v1421Main" class="bsu-group-title"></h3>
+              </div>
+            </div>
+            <p id="v1421GoldHint" class="bsu-group-desc"></p>
+            <div class="bsu-group-body">
+              <div class="bsu-param-row" id="v1421GoldRow">
+                <div class="bsu-param-top">
+                  <div class="bsu-param-name-group">
+                    <label id="v1421GoldLbl" class="bsu-param-lbl" for="v1421GoldVal"></label>
+                    <span id="v1421GoldState" class="bsu-state-pill is-neutral"></span>
+                  </div>
+                  <small class="bsu-param-range">0–100</small>
+                </div>
+                <div class="bsu-param-ctrl">
+                  <input id="v1421GoldRange" class="bsu-slider" type="range" min="0" max="100" step="1" value="20">
+                  <div class="bsu-num-wrap">
+                    <input id="v1421GoldVal" class="bsu-num-input" type="number" min="0" max="100" step="0.5" placeholder="20" aria-describedby="v1421GoldErr">
+                  </div>
+                  <button type="button" class="bsu-reset-btn" id="v1421GoldReset" hidden>↺</button>
+                </div>
+                <div id="v1421GoldNote" class="bsu-param-hint"></div>
+                <div id="v1421GoldErr" class="bsu-param-err" role="alert" hidden></div>
+              </div>
+            </div>
           </div>
-          <div id="v1421JewelErr" class="field-hint" role="alert" style="color:var(--danger)" hidden></div>
-        </details>
 
-        <div id="v1421PreviewBox" class="studio-notice" role="status" style="margin-top:8px" hidden>
-          <strong id="v1421PreviewTitle"></strong>
-          <div id="v1421PreviewList" style="margin-top:4px"></div>
-          <div id="v1421CompatWarn" class="warn-banner" role="alert" style="margin-top:8px" hidden></div>
+          <div class="bsu-group-card" id="v1421TattooCard">
+            <div class="bsu-group-head">
+              <div class="bsu-group-title-wrap">
+                <h3 id="v1421Second" class="bsu-group-title"></h3>
+              </div>
+            </div>
+            <div class="bsu-group-body">
+              <div class="bsu-param-row">
+                <div class="bsu-param-top">
+                  <div class="bsu-param-name-group">
+                    <label id="v1421TattooTotalLbl" class="bsu-param-lbl" for="v1421TattooTotal"></label>
+                    <span id="v1421TattooTotalState" class="bsu-state-pill is-neutral"></span>
+                  </div>
+                  <small class="bsu-param-range">0–1000</small>
+                </div>
+                <div class="bsu-param-ctrl">
+                  <div class="bsu-num-wrap">
+                    <input id="v1421TattooTotal" class="bsu-num-input" type="number" min="0" max="1000" step="1" placeholder="50" aria-describedby="v1421TattooErr">
+                  </div>
+                  <button type="button" class="bsu-reset-btn" id="v1421TattooTotalReset" hidden>↺</button>
+                </div>
+                <div id="v1421TattooTotalNote" class="bsu-param-hint"></div>
+              </div>
+
+              <div class="bsu-param-row">
+                <div class="bsu-param-top">
+                  <div class="bsu-param-name-group">
+                    <label id="v1421TattooGroupLbl" class="bsu-param-lbl" for="v1421TattooGroup"></label>
+                    <span id="v1421TattooGroupState" class="bsu-state-pill is-neutral"></span>
+                  </div>
+                  <small class="bsu-param-range">0–1000</small>
+                </div>
+                <div class="bsu-param-ctrl">
+                  <div class="bsu-num-wrap">
+                    <input id="v1421TattooGroup" class="bsu-num-input" type="number" min="0" max="1000" step="1" placeholder="1" aria-describedby="v1421TattooErr">
+                  </div>
+                  <button type="button" class="bsu-reset-btn" id="v1421TattooGroupReset" hidden>↺</button>
+                </div>
+                <div id="v1421TattooGroupNote" class="bsu-param-hint"></div>
+              </div>
+              <div id="v1421TattooErr" class="bsu-param-err" role="alert" hidden></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bsu-table-card">
+          <details id="v1421MoreDetails" class="bsu-table-details">
+            <summary id="v1421More"></summary>
+            <div class="bsu-card-grid">
+              <div class="bsu-param-row">
+                <div class="bsu-param-top">
+                  <div class="bsu-param-name-group">
+                    <label id="v1421TimelessLbl" class="bsu-param-lbl" for="v1421Timeless"></label>
+                    <span id="v1421TimelessState" class="bsu-state-pill is-neutral"></span>
+                  </div>
+                  <small class="bsu-param-range">0–1000</small>
+                </div>
+                <div class="bsu-param-ctrl">
+                  <div class="bsu-num-wrap">
+                    <input id="v1421Timeless" class="bsu-num-input" type="number" min="0" max="1000" step="1" placeholder="1" aria-describedby="v1421JewelErr">
+                  </div>
+                  <button type="button" class="bsu-reset-btn" id="v1421TimelessReset" hidden>↺</button>
+                </div>
+                <div id="v1421TimelessNote" class="bsu-param-hint"></div>
+              </div>
+
+              <div class="bsu-param-row">
+                <div class="bsu-param-top">
+                  <div class="bsu-param-name-group">
+                    <label id="v1421ImpossibleLbl" class="bsu-param-lbl" for="v1421Impossible"></label>
+                    <span id="v1421ImpossibleState" class="bsu-state-pill is-neutral"></span>
+                  </div>
+                  <small class="bsu-param-range">0–1000</small>
+                </div>
+                <div class="bsu-param-ctrl">
+                  <div class="bsu-num-wrap">
+                    <input id="v1421Impossible" class="bsu-num-input" type="number" min="0" max="1000" step="1" placeholder="1" aria-describedby="v1421JewelErr">
+                  </div>
+                  <button type="button" class="bsu-reset-btn" id="v1421ImpossibleReset" hidden>↺</button>
+                </div>
+                <div id="v1421ImpossibleNote" class="bsu-param-hint"></div>
+              </div>
+
+              <div class="bsu-param-row">
+                <div class="bsu-param-top">
+                  <div class="bsu-param-name-group">
+                    <label id="v1421RadiusJewelLbl" class="bsu-param-lbl" for="v1421RadiusJewel"></label>
+                    <span id="v1421RadiusJewelState" class="bsu-state-pill is-neutral"></span>
+                  </div>
+                  <small class="bsu-param-range">0–1000</small>
+                </div>
+                <div class="bsu-param-ctrl">
+                  <div class="bsu-num-wrap">
+                    <input id="v1421RadiusJewel" class="bsu-num-input" type="number" min="0" max="1000" step="1" placeholder="0" aria-describedby="v1421JewelErr">
+                  </div>
+                  <button type="button" class="bsu-reset-btn" id="v1421RadiusJewelReset" hidden>↺</button>
+                </div>
+                <div id="v1421RadiusJewelNote" class="bsu-param-hint"></div>
+              </div>
+            </div>
+            <div id="v1421JewelErr" class="bsu-param-err" role="alert" hidden></div>
+          </details>
+        </div>
+
+        <div id="v1421PreviewBox" class="bsu-inspector" role="status" hidden>
+          <div class="bsu-inspector-head">
+            <strong id="v1421PreviewTitle" class="bsu-inspector-title"></strong>
+          </div>
+          <div id="v1421PreviewList" class="bsu-inspector-out"></div>
+          <div id="v1421CompatWarn" class="bsu-notice is-warn" role="alert" hidden></div>
         </div>
       </div>
 
@@ -4125,106 +4232,157 @@
           </div>
         </div>
 
-        <div class="v14-card" id="v1404Card" aria-labelledby="v1404Title">
-          <div class="v14-tools" style="justify-content:space-between;margin-bottom:8px">
-            <div class="v14-tools">
-              <h2 id="v1404Title" tabindex="-1" style="margin:0;font-size:15px;color:var(--accent)"></h2>
-              <span id="v1404Status" class="badge" role="status"></span>
-              <span id="v1404GlobalBadge" class="badge"></span>
-            </div>
-            <div class="v14-tools">
-              <label class="chk-label" style="font-weight:600">
-                <input type="checkbox" class="bs-toggle" id="v1404On">
-                <span id="v1404OnLabel"></span>
-              </label>
-              <button type="button" class="btn-sm" id="v1404Refresh"></button>
-            </div>
-          </div>
-
-          <div id="v1404LoadErr" class="warn-banner" role="alert" style="margin-bottom:8px" hidden>
-            <div class="v14-tools" style="justify-content:space-between">
-              <span id="v1404LoadErrText"></span>
-              <button type="button" class="btn-sm" id="v1404Retry"></button>
+        <div class="bsu-sheet" id="v1404Card" aria-labelledby="v1404Title">
+          <div class="bsu-editor-hdr">
+            <div class="bsu-hdr-top">
+              <div class="bsu-hdr-left">
+                <div class="bsu-hdr-title-row">
+                  <h2 id="v1404Title" tabindex="-1" class="bsu-hdr-title"></h2>
+                  <span id="v1404Status" class="badge bsu-status-badge" role="status"></span>
+                  <span id="v1404GlobalBadge" class="badge warn bsu-scope-badge"></span>
+                </div>
+                <p id="v1404Desc" class="bsu-hdr-desc"></p>
+              </div>
+              <div class="bsu-hdr-actions">
+                <label class="bsu-toggle-pill">
+                  <input type="checkbox" class="bs-toggle" id="v1404On">
+                  <span id="v1404OnLabel" class="bsu-toggle-lbl"></span>
+                </label>
+                <button type="button" class="btn-sm" id="v1404Refresh"></button>
+              </div>
             </div>
           </div>
 
-          <div id="v1404HookBanner" class="warn-banner" role="status" style="margin-bottom:8px" hidden></div>
-
-          <div class="v14-tools" style="margin-bottom:4px">
-            <label id="v1404Refund" for="v1404RefundVal" style="font-weight:600"></label>
-            <input id="v1404RefundRange" type="range" min="0" max="100" step="1" value="0" aria-labelledby="v1404Refund">
-            <input id="v1404RefundVal" type="number" min="0" max="100" step="1" value="0" aria-labelledby="v1404Refund" aria-describedby="v1404RefundErr">
-            <span><button type="button" class="btn-sm" id="v1404RefundReset" hidden>↺</button></span>
+          <div id="v1404LoadErr" class="bsu-notice is-danger" role="alert" hidden>
+            <span id="v1404LoadErrText" class="bsu-notice-text"></span>
+            <button type="button" class="btn-sm bsu-notice-btn" id="v1404Retry"></button>
           </div>
-          <div id="v1404RefundErr" class="field-hint" role="alert" style="color:var(--danger)" hidden></div>
-          <div id="v1404RefundPreview" class="studio-explainer" style="margin-bottom:12px"></div>
 
-          <div class="v14-tools" style="margin-bottom:4px">
-            <strong id="v1404Drop" style="font-size:13.5px;color:var(--accent)"></strong>
-            <span id="v1404DropSuppressed" class="badge" hidden></span>
-          </div>
-          <div id="v1404DropHint" class="studio-explainer" style="margin-bottom:6px"></div>
-          <div id="v1404DropSuppressedBanner" class="warn-banner" role="status" style="margin-bottom:8px" hidden></div>
-          <div class="v14-row" style="margin-bottom:6px">
-            <label for="v1404DropOffset">
-              <span id="v1404DropOffsetLbl"></span>
-              <input type="number" id="v1404DropOffset" min="0" max="100" step="1" placeholder="2" aria-describedby="v1404DropErr">
-            </label>
-            <label for="v1404DropPerLvl">
-              <span id="v1404DropPerLvlLbl"></span>
-              <input type="number" id="v1404DropPerLvl" min="0" max="100" step="0.1" placeholder="2.5" aria-describedby="v1404DropErr">
-            </label>
-            <label for="v1404DropCap">
-              <span id="v1404DropCapLbl"></span>
-              <input type="number" id="v1404DropCap" min="1" max="100" step="1" placeholder="68" aria-describedby="v1404DropErr">
-            </label>
-          </div>
-          <div id="v1404DropErr" class="field-hint" role="alert" style="color:var(--danger)" hidden></div>
-          <div id="v1404DropExample" class="studio-explainer" style="margin-bottom:12px"></div>
+          <div id="v1404HookBanner" class="bsu-notice is-warn" role="status" hidden></div>
 
-          <details id="v1404DiagDetails" open style="margin-bottom:10px">
-            <summary id="v1404DiagSummary" class="v14-tools" style="cursor:pointer;font-size:13px;font-weight:600;color:var(--text)">
-              <span id="v1404DiagSummaryText"></span>
-              <span id="v1404MismatchBadge" class="badge" hidden></span>
-            </summary>
-            <div id="v1404DiagRegion" role="region" aria-labelledby="v1404DiagSummary" tabindex="0" style="margin-top:8px">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col" id="v1404ThMetric"></th>
-                    <th scope="col" id="v1404ThBase"></th>
-                    <th scope="col" id="v1404ThActual"></th>
-                    <th scope="col" id="v1404ThState"></th>
-                  </tr>
-                </thead>
-                <tbody id="v1404DiagRows">
-                  <tr>
-                    <th scope="row" id="v1404Main"></th>
-                    <td id="v1404MainBase">—</td>
-                    <td id="v1404MainActual">—</td>
-                    <td id="v1404MainState">—</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" id="v1404Second"></th>
-                    <td id="v1404SecondBase">—</td>
-                    <td id="v1404SecondActual">—</td>
-                    <td id="v1404SecondState">—</td>
-                  </tr>
-                  <tr>
-                    <th scope="row" id="v1404More"></th>
-                    <td id="v1404MoreBase">—</td>
-                    <td id="v1404MoreActual">—</td>
-                    <td id="v1404MoreState">—</td>
-                  </tr>
-                </tbody>
-              </table>
+          <div class="bsu-live-summary" id="v1404LiveSummary">
+            <div class="bsu-live-head">
+              <div class="bsu-live-head-left">
+                <span class="bsu-live-title" id="v1404LiveTitle"></span>
+                <span class="bsu-live-base" id="v1404LiveBase"></span>
+              </div>
             </div>
-          </details>
+            <div class="bsu-live-strip" data-cols="2">
+              <div class="bsu-live-col">
+                <span class="bsu-live-lbl" id="v1404LiveRefundLbl"></span>
+                <div class="bsu-live-val" id="v1404RefundPreview"></div>
+              </div>
+              <div class="bsu-live-col">
+                <span class="bsu-live-lbl" id="v1404LiveDropLbl"></span>
+                <div class="bsu-live-val" id="v1404DropExample"></div>
+              </div>
+            </div>
+          </div>
 
-          <div class="v14-tools" id="v1404LeagueRow" style="padding-top:8px;border-top:1px solid var(--border)">
-            <strong id="v1404League" style="font-size:13px;color:var(--accent)"></strong>
-            <select id="v1404PlayerSelect" aria-labelledby="v1404League" hidden></select>
-            <span id="v1404LeagueVal" role="status" style="font-size:13px;color:var(--text)"></span>
+          <div class="bsu-card-grid">
+            <div class="bsu-group-card" id="v1404CurveCard">
+              <div class="bsu-group-head">
+                <div class="bsu-group-title-wrap">
+                  <h3 id="v1404Drop" class="bsu-group-title"></h3>
+                  <span id="v1404DropSuppressed" class="badge warn" hidden></span>
+                </div>
+              </div>
+              <p id="v1404DropHint" class="bsu-group-desc"></p>
+              <div class="bsu-group-body">
+                <div class="bsu-param-row" id="v1404RefundRow">
+                  <div class="bsu-param-top">
+                    <div class="bsu-param-name-group">
+                      <label id="v1404Refund" class="bsu-param-lbl" for="v1404RefundVal"></label>
+                      <span class="bsu-base-pill">0%</span>
+                    </div>
+                    <small class="bsu-param-range">0–100%</small>
+                  </div>
+                  <div class="bsu-param-ctrl">
+                    <input id="v1404RefundRange" class="bsu-slider" type="range" min="0" max="100" step="1" value="0" aria-labelledby="v1404Refund">
+                    <div class="bsu-num-wrap">
+                      <input id="v1404RefundVal" class="bsu-num-input" type="number" min="0" max="100" step="1" value="0" aria-labelledby="v1404Refund" aria-describedby="v1404RefundErr">
+                      <span class="bsu-unit">%</span>
+                    </div>
+                    <button type="button" class="bsu-reset-btn" id="v1404RefundReset" hidden>↺</button>
+                  </div>
+                  <div id="v1404RefundErr" class="bsu-param-err" role="alert" hidden></div>
+                </div>
+
+                <div id="v1404DropSuppressedBanner" class="bsu-notice is-warn" role="status" hidden></div>
+
+                <div class="bsu-form-grid cols-3">
+                  <div class="bsu-field">
+                    <label id="v1404DropOffsetLbl" for="v1404DropOffset"></label>
+                    <input type="number" id="v1404DropOffset" min="0" max="100" step="1" placeholder="2" aria-describedby="v1404DropErr">
+                  </div>
+                  <div class="bsu-field">
+                    <label id="v1404DropPerLvlLbl" for="v1404DropPerLvl"></label>
+                    <input type="number" id="v1404DropPerLvl" min="0" max="100" step="0.1" placeholder="2.5" aria-describedby="v1404DropErr">
+                  </div>
+                  <div class="bsu-field">
+                    <label id="v1404DropCapLbl" for="v1404DropCap"></label>
+                    <input type="number" id="v1404DropCap" min="1" max="100" step="1" placeholder="68" aria-describedby="v1404DropErr">
+                  </div>
+                </div>
+                <div id="v1404DropErr" class="bsu-param-err" role="alert" hidden></div>
+              </div>
+            </div>
+
+            <div class="bsu-group-card" id="v1404DiagCard">
+              <div class="bsu-group-head">
+                <div class="bsu-group-title-wrap">
+                  <h3 id="v1404DiagSummaryText" class="bsu-group-title"></h3>
+                  <span id="v1404MismatchBadge" class="badge" hidden></span>
+                </div>
+              </div>
+              <div class="bsu-group-body">
+                <details id="v1404DiagDetails" class="bsu-table-details" open>
+                  <summary id="v1404DiagSummary" class="bsu-inline-group">
+                    <span id="v1404DiagSummarySub"></span>
+                  </summary>
+                  <div id="v1404DiagRegion" class="bsu-table-region" role="region" aria-labelledby="v1404DiagSummary" tabindex="0">
+                    <table class="bsu-table">
+                      <thead>
+                        <tr>
+                          <th scope="col" id="v1404ThMetric"></th>
+                          <th scope="col" id="v1404ThBase"></th>
+                          <th scope="col" id="v1404ThActual"></th>
+                          <th scope="col" id="v1404ThState"></th>
+                        </tr>
+                      </thead>
+                      <tbody id="v1404DiagRows">
+                        <tr>
+                          <th scope="row" id="v1404Main"></th>
+                          <td id="v1404MainBase">—</td>
+                          <td id="v1404MainActual">—</td>
+                          <td id="v1404MainState">—</td>
+                        </tr>
+                        <tr>
+                          <th scope="row" id="v1404Second"></th>
+                          <td id="v1404SecondBase">—</td>
+                          <td id="v1404SecondActual">—</td>
+                          <td id="v1404SecondState">—</td>
+                        </tr>
+                        <tr>
+                          <th scope="row" id="v1404More"></th>
+                          <td id="v1404MoreBase">—</td>
+                          <td id="v1404MoreActual">—</td>
+                          <td id="v1404MoreState">—</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+
+                <div class="bsu-subblock" id="v1404LeagueRow">
+                  <div class="bsu-subblock-head">
+                    <strong id="v1404League" class="bsu-subblock-title"></strong>
+                    <select id="v1404PlayerSelect" class="input-sm" aria-labelledby="v1404League" hidden></select>
+                  </div>
+                  <div id="v1404LeagueVal" class="bsu-inspector-out" role="status"></div>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </div>

@@ -1,14 +1,13 @@
 // Balance Studio V14-40 Shrine combinations Hub tab & v14.shrines bsSync domain (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses apiRequest() exclusively, never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + apiRequest() exclusively, never resets studioSignal.
 const V14_SHRINES_I18N = {
   ru: {
     btn: 'Сочетания святилищ',
     title: 'Сочетания святилищ',
     main: 'Основной эффект',
     second: 'Дополнение',
-    more: 'Секунды',
+    more: 'Длительность (1–45 с)',
     on: 'Включить',
-    preview: 'Примерить',
     retry: 'Повторить',
     addBtn: 'Добавить пару',
     removeBtn: 'Убрать',
@@ -16,7 +15,16 @@ const V14_SHRINES_I18N = {
     limitReached: 'Достигнут лимит 8 сочетаний. Уберите одну пару, чтобы добавить другую.',
     moduleMissing: 'Модуль святилищ сейчас не загружен — включение сочетаний недоступно.',
     conflictV13: 'В лиговых механиках включён случайный дополнительный эффект святилищ. Отключите его перед сохранением сочетаний.',
-    note: 'Одно касание святилища даёт ровно одно дополнительное благословение без рекурсии.',
+    note: 'Одно касание святилища даёт ровно одно дополнительное благословение без рекурсии. Максимум 8 пар.',
+    statusOff: 'Выключено',
+    statusOn: 'Активно',
+    statusIdle: 'Включено без пар',
+    statusUnavailable: 'Модуль не загружен',
+    statusConflict: 'Конфликт правил',
+    builderCard: 'Добавить сочетание',
+    builderDesc: 'Выберите основное и дополнительное благословение и задайте длительность.',
+    pairsCard: 'Настроенные сочетания',
+    pairsDesc: 'При касании основного святилища игрок получает указанное дополнение.',
     emptyPairs: 'Сочетания пока не добавлены.',
     thMain: 'Основной эффект',
     thExtra: 'Дополнение',
@@ -30,9 +38,17 @@ const V14_SHRINES_I18N = {
     errSec: 'Введите целую длительность от 1 до 45 секунд.',
     errSame: 'Основной и дополнительный эффекты должны различаться.',
     savedToast: 'Сочетания святилищ сохранены.',
-    previewTitle: 'Предпросмотр сочетаний',
-    previewOff: 'Раздел выключен: действуют стандартные святилища.',
-    previewEmpty: 'Пары эффектов не настроены.',
+    liveTitle: 'Пример одного контакта',
+    liveBaseNote: 'Без рекурсии · до 8 пар',
+    liveColStatus: 'Состояние',
+    liveColPairs: 'Настроено пар',
+    liveColExample: 'Одно касание святилища',
+    previewOff: 'Выключено — действуют стандартные святилища',
+    previewEmpty: 'Выберите пару эффектов, чтобы увидеть пример контакта',
+    previewDraft: (src, bon, sec) => `Черновик: ${src} → +${bon} (${sec} с)`,
+    previewPair: (src, bon, sec) => `${src} → +${bon} (${sec} с)`,
+    previewSub: 'Дополнение выдаётся один раз без цепной реакции',
+    baseSec: s => `База: ${s} с`,
     resetAria: 'Вернуть базовые секунды',
     secUnit: 'с',
     countBadge: (n, max) => `${n} / ${max}`,
@@ -42,9 +58,8 @@ const V14_SHRINES_I18N = {
     title: 'Shrine combinations',
     main: 'Main effect',
     second: 'Extra effect',
-    more: 'Seconds',
+    more: 'Duration (1–45 s)',
     on: 'Enable',
-    preview: 'Preview',
     retry: 'Retry',
     addBtn: 'Add pair',
     removeBtn: 'Remove',
@@ -52,7 +67,16 @@ const V14_SHRINES_I18N = {
     limitReached: 'Maximum of 8 combinations reached. Remove one pair to add another.',
     moduleMissing: 'The Shrines module is not loaded — enabling combinations is unavailable.',
     conflictV13: 'Random extra shrine effects are active in League Mechanics. Disable them before saving combinations.',
-    note: 'One shrine contact grants exactly one extra blessing without recursion.',
+    note: 'One shrine contact grants exactly one extra blessing without recursion. Up to 8 pairs.',
+    statusOff: 'Disabled',
+    statusOn: 'Active',
+    statusIdle: 'Enabled with no pairs',
+    statusUnavailable: 'Module unavailable',
+    statusConflict: 'Rule conflict',
+    builderCard: 'Add combination',
+    builderDesc: 'Choose a primary shrine, an extra blessing, and its duration.',
+    pairsCard: 'Configured combinations',
+    pairsDesc: 'Touching the primary shrine also grants the paired extra blessing.',
     emptyPairs: 'No combinations added yet.',
     thMain: 'Main effect',
     thExtra: 'Extra effect',
@@ -66,9 +90,17 @@ const V14_SHRINES_I18N = {
     errSec: 'Enter a whole duration from 1 to 45 seconds.',
     errSame: 'Main and extra effects must be different.',
     savedToast: 'Shrine combinations saved.',
-    previewTitle: 'Combinations preview',
-    previewOff: 'Section disabled: standard shrines apply.',
-    previewEmpty: 'No effect pairs configured.',
+    liveTitle: 'Single-contact example',
+    liveBaseNote: 'No recursion · up to 8 pairs',
+    liveColStatus: 'Status',
+    liveColPairs: 'Configured pairs',
+    liveColExample: 'One shrine contact',
+    previewOff: 'Disabled — standard shrines apply',
+    previewEmpty: 'Pick a pair of effects to preview a contact',
+    previewDraft: (src, bon, sec) => `Draft: ${src} → +${bon} (${sec} s)`,
+    previewPair: (src, bon, sec) => `${src} → +${bon} (${sec} s)`,
+    previewSub: 'Extra blessing triggers once with no chaining',
+    baseSec: s => `Base: ${s} s`,
     resetAria: 'Reset to base seconds',
     secUnit: 's',
     countBadge: (n, max) => `${n} / ${max}`,
@@ -86,6 +118,7 @@ const v14Shrines = (() => {
     : { begin: () => () => true, cancel() {} };
 
   let loaded = false;
+  let loadedLang = null;
   let loading = false;
   let loadError = false;
   let saving = false;
@@ -96,10 +129,10 @@ const v14Shrines = (() => {
   let selSource = '';
   let selBonus = '';
   let rawSeconds = '15';
-  let previewOpen = false;
-  let detailsOpen = false;
   let activeHost = null;
   let activeTokenCheck = null;
+  let liveSummaryRef = null;
+  let headerRef = null;
 
   function cloneCfg(c) {
     const raw = Array.isArray(c?.pairs) ? c.pairs : [];
@@ -174,26 +207,33 @@ const v14Shrines = (() => {
     if (typeof refreshLeagueHubBadges === 'function') refreshLeagueHubBadges();
   }
 
-  async function ensureLoaded(force = false) {
-    if (loaded && !force) return true;
-    if (loading && !force) return loaded;
+  async function ensureLoaded(force = false, opts = {}) {
+    const reqLang = curLang();
+    const langChanged = loaded && loadedLang !== reqLang;
+    const keepDraft = Boolean(opts.keepDraft || langChanged);
+    if (loaded && !force && !langChanged) return true;
+    if (loading && !force && !langChanged) return loaded;
     loading = true;
     loadError = false;
     const token = req.begin();
     try {
       const sig = getActiveSignal();
-      const res = await apiRequest(`${API_URL}?lang=${encodeURIComponent(curLang())}`, sig ? { cache: 'no-store', signal: sig } : { cache: 'no-store' });
-      if (!token()) return loaded;
+      const res = await apiRequest(
+        `${API_URL}?lang=${encodeURIComponent(reqLang)}`,
+        sig ? { cache: 'no-store', signal: sig } : { cache: 'no-store' }
+      );
+      if (!token() || reqLang !== curLang()) return loaded;
       loading = false;
       if (!res || !res.ok || !res.data || res.data.ok === false) {
-        loadError = true;
+        if (!loaded) loadError = true;
         if (activeHost && activeHost.isConnected && (!activeTokenCheck || activeTokenCheck())) paint(activeHost);
-        return false;
+        return loaded;
       }
       version = Number(res.data.version) || 0;
       meta = res.data.meta || meta;
+      loadedLang = reqLang;
       saved = cloneCfg(res.data.config);
-      if (!loaded || computeDirtyCount() === 0 || force) {
+      if (!loaded || (!keepDraft && (computeDirtyCount() === 0 || force))) {
         draft = cloneCfg(res.data.config);
       }
       loaded = true;
@@ -203,9 +243,9 @@ const v14Shrines = (() => {
     } catch {
       if (!token()) return loaded;
       loading = false;
-      loadError = true;
+      if (!loaded) loadError = true;
       if (activeHost && activeHost.isConnected && (!activeTokenCheck || activeTokenCheck())) paint(activeHost);
-      return false;
+      return loaded;
     }
   }
 
@@ -217,7 +257,7 @@ const v14Shrines = (() => {
       const headers = { 'Content-Type': 'application/json' };
       if (opts.skipRevision) headers['X-BS-Skip-Revision'] = '1';
       const payload = { enabled: Boolean(draft.enabled), pairs: draft.pairs };
-      const res = await apiRequest(API_URL, {
+      const res = await apiRequest(`${API_URL}?lang=${encodeURIComponent(curLang())}`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ version, config: payload })
@@ -231,7 +271,10 @@ const v14Shrines = (() => {
         return { ok: false, error: msg };
       }
       version = Number(res.data.version) || version;
-      if (res.data.meta) meta = res.data.meta;
+      if (res.data.meta) {
+        meta = res.data.meta;
+        loadedLang = curLang();
+      }
       saved = cloneCfg(res.data.config);
       draft = cloneCfg(res.data.config);
       notify('saved');
@@ -261,6 +304,15 @@ const v14Shrines = (() => {
     if (activeHost && activeHost.isConnected) paint(activeHost);
   }
 
+  function leave() {
+    req.cancel();
+    loading = false;
+    activeHost = null;
+    activeTokenCheck = null;
+    liveSummaryRef = null;
+    headerRef = null;
+  }
+
   function buildOptionList(sel, list, currentVal, blockedId, usedSourceIds, isSource) {
     const t = tt();
     const opts = [];
@@ -284,28 +336,53 @@ const v14Shrines = (() => {
     }
   }
 
-  function updatePreview() {
-    if (!activeHost) return;
-    const box = activeHost.querySelector('#v1440PreviewBox');
-    if (!box) return;
-    box.hidden = !previewOpen;
-    if (!previewOpen) return;
+  function syncLiveAndHeader() {
     const t = tt();
-    const out = box.querySelector('#v1440PreviewOut');
-    if (!out) return;
-    const lines = [];
-    if (!draft.enabled) lines.push(t.previewOff);
-    else if (draft.pairs.length === 0) lines.push(t.previewEmpty);
-    else {
-      for (const p of draft.pairs) {
-        lines.push(`${effectTitle(p.source)} + ${effectTitle(p.bonus)} (${p.seconds} ${t.secUnit})`);
+    const unavailable = meta?.available === false;
+    const conflict = Boolean(meta?.conflictV13);
+    if (headerRef) {
+      if (unavailable) headerRef.setStatus(t.statusUnavailable, 'danger');
+      else if (conflict) headerRef.setStatus(t.statusConflict, 'danger');
+      else if (!draft.enabled) headerRef.setStatus(t.statusOff, '');
+      else if (draft.pairs.length === 0) headerRef.setStatus(t.statusIdle, 'warn');
+      else headerRef.setStatus(t.statusOn, 'ok');
+      headerRef.setDirtyState({ dirty: computeDirtyCount() > 0, valid: true, saving });
+      if (headerRef.scopeBadges[0]) {
+        headerRef.scopeBadges[0].textContent = t.countBadge(draft.pairs.length, MAX_PAIRS);
       }
     }
-    out.replaceChildren(...lines.map(txt => {
-      const div = document.createElement('div');
-      div.textContent = txt;
-      return div;
-    }));
+    if (!liveSummaryRef) return;
+    const statusText = unavailable
+      ? t.statusUnavailable
+      : conflict ? t.statusConflict
+      : !draft.enabled ? t.statusOff
+      : draft.pairs.length > 0 ? t.statusOn : t.statusIdle;
+    liveSummaryRef.setMetric('status', statusText, {
+      tone: (unavailable || conflict) ? 'danger' : (draft.enabled && draft.pairs.length > 0 ? 'ok' : ''),
+    });
+    liveSummaryRef.setMetric('pairs', t.countBadge(draft.pairs.length, MAX_PAIRS), {
+      tone: draft.pairs.length > 0 ? 'accent' : '',
+    });
+
+    const secChk = validateSec(rawSeconds);
+    const secVal = secChk.ok ? secChk.value : 15;
+    if (selSource && selBonus && selSource !== selBonus) {
+      liveSummaryRef.setMetric('example', t.previewDraft(effectTitle(selSource), effectTitle(selBonus), secVal), {
+        tone: 'accent',
+        sub: t.previewSub,
+      });
+    } else if (draft.pairs.length > 0) {
+      const first = draft.pairs[0];
+      liveSummaryRef.setMetric('example', t.previewPair(effectTitle(first.source), effectTitle(first.bonus), first.seconds), {
+        tone: draft.enabled ? 'ok' : '',
+        sub: draft.enabled ? t.previewSub : t.previewOff,
+      });
+    } else {
+      liveSummaryRef.setMetric('example', draft.enabled ? t.previewEmpty : t.previewOff, {
+        tone: '',
+        sub: '',
+      });
+    }
   }
 
   function paint(host) {
@@ -316,120 +393,171 @@ const v14Shrines = (() => {
     const secChk = validateSec(rawSeconds);
     host.replaceChildren();
 
-    const card = document.createElement('div');
-    card.className = 'v14-card';
-    card.id = 'v1440';
-    card.setAttribute('aria-labelledby', 'v1440Title');
+    const sheet = BSUI.el('div', 'bsu-sheet');
+    sheet.id = 'v1440';
+    sheet.setAttribute('aria-labelledby', 'v1440Title');
 
-    const titleEl = document.createElement('h2');
-    titleEl.id = 'v1440Title';
-    titleEl.tabIndex = -1;
-    titleEl.textContent = t.title;
-    card.append(titleEl);
+    headerRef = BSUI.createEditorHeader({
+      prefix: 'v1440',
+      titleId: 'v1440Title',
+      statusId: 'v1440Status',
+      onId: 'v1440On',
+      badges: [{ id: 'v1440CountBadge', className: 'bsu-scope-badge' }],
+      showSaveActions: false,
+      onToggle: checked => {
+        draft.enabled = checked;
+        syncLiveAndHeader();
+        notify('draft');
+      },
+    });
+    headerRef.localize({ title: t.title, desc: t.note, enable: t.on });
+    if (headerRef.onInput) {
+      headerRef.onInput.checked = Boolean(draft.enabled);
+      headerRef.onInput.disabled = saving || meta?.available === false || Boolean(meta?.conflictV13);
+    }
+    sheet.append(headerRef.el);
 
     if (loading && !loaded) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = t.loading;
-      card.append(p);
-      host.append(card);
+      const loadNotice = BSUI.createNotice({ tone: 'info' });
+      loadNotice.set(t.loading, true);
+      sheet.append(loadNotice.el);
+      host.append(sheet);
+      syncLiveAndHeader();
       return;
     }
 
     if (loadError && !loaded) {
-      const ew = document.createElement('div');
-      ew.className = 'v14-tools';
-      const msg = document.createElement('span'); msg.textContent = t.errLoad;
-      const retry = document.createElement('button');
-      retry.type = 'button'; retry.className = 'btn-sm'; retry.textContent = t.retry;
-      retry.onclick = () => ensureLoaded(true);
-      ew.append(msg, retry);
-      card.append(ew);
-      host.append(card);
+      const errNotice = BSUI.createNotice({
+        tone: 'danger',
+        role: 'alert',
+        retryId: 'v1440Retry',
+        onAction: () => ensureLoaded(true),
+      });
+      errNotice.set(t.errLoad, true);
+      if (errNotice.actionBtn) errNotice.actionBtn.textContent = t.retry;
+      sheet.append(errNotice.el);
+      host.append(sheet);
+      syncLiveAndHeader();
       return;
     }
 
     if (meta?.available === false) {
-      const warn = document.createElement('p');
-      warn.className = 'badge danger';
-      warn.textContent = t.moduleMissing;
-      card.append(warn);
+      const warn = BSUI.createNotice({ tone: 'danger', role: 'status' });
+      warn.set(t.moduleMissing, true);
+      sheet.append(warn.el);
     }
     if (meta?.conflictV13) {
-      const warn = document.createElement('p');
-      warn.className = 'badge danger';
-      warn.textContent = t.conflictV13;
-      card.append(warn);
+      const warn = BSUI.createNotice({ tone: 'danger', role: 'status' });
+      warn.set(t.conflictV13, true);
+      sheet.append(warn.el);
     }
 
-    const tools = document.createElement('div');
-    tools.className = 'v14-tools';
-    const onLbl = document.createElement('label');
-    const onInp = document.createElement('input');
-    onInp.id = 'v1440On'; onInp.type = 'checkbox';
-    onInp.checked = Boolean(draft.enabled);
-    onInp.disabled = saving || meta?.available === false || Boolean(meta?.conflictV13);
-    onInp.onchange = () => { draft.enabled = onInp.checked; updatePreview(); notify('draft'); };
-    onLbl.append(onInp, document.createTextNode(' ' + t.on));
+    liveSummaryRef = BSUI.createLiveSummary({
+      id: 'v1440PreviewBox',
+      cols: 3,
+      items: [
+        { key: 'status' },
+        { key: 'pairs' },
+        { key: 'example', valueId: 'v1440PreviewOut' },
+      ],
+    });
+    liveSummaryRef.localize({
+      title: t.liveTitle,
+      baseNote: t.liveBaseNote,
+      labels: {
+        status: t.liveColStatus,
+        pairs: t.liveColPairs,
+        example: t.liveColExample,
+      },
+    });
+    sheet.append(liveSummaryRef.el);
 
-    const cBadge = document.createElement('span');
-    cBadge.className = 'badge';
-    cBadge.textContent = t.countBadge(draft.pairs.length, MAX_PAIRS);
+    const grid = BSUI.createGroupGrid();
 
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button'; prevBtn.id = 'v1440PreviewBtn'; prevBtn.className = 'btn-sm';
-    prevBtn.textContent = t.preview;
-    prevBtn.onclick = () => { previewOpen = !previewOpen; updatePreview(); };
-    tools.append(onLbl, cBadge, prevBtn);
-    card.append(tools);
+    // Card 1: Combination builder (source, bonus, duration, add)
+    const builderCard = BSUI.createGroupCard({ id: 'v1440BuilderCard' });
+    builderCard.setHeader(t.builderCard, t.builderDesc);
 
-    const pBox = document.createElement('div');
-    pBox.id = 'v1440PreviewBox'; pBox.className = 'v14-card'; pBox.hidden = !previewOpen;
-    const pTitle = document.createElement('strong'); pTitle.textContent = t.previewTitle;
-    const pOut = document.createElement('div'); pOut.id = 'v1440PreviewOut';
-    pBox.append(pTitle, pOut);
-    card.append(pBox);
+    const selectGrid = BSUI.el('div', 'bsu-form-grid cols-2');
 
-    const row = document.createElement('div');
-    row.className = 'v14-row';
-    row.style.marginTop = '12px';
-
-    const srcWrap = document.createElement('label');
-    srcWrap.setAttribute('for', 'v1440SourceSel');
-    const mainLbl = document.createElement('span'); mainLbl.id = 'v1440Main'; mainLbl.textContent = t.main;
-    const srcSel = document.createElement('select'); srcSel.id = 'v1440SourceSel';
+    const srcField = BSUI.el('div', 'bsu-field');
+    const srcLbl = document.createElement('label');
+    srcLbl.id = 'v1440Main';
+    srcLbl.setAttribute('for', 'v1440SourceSel');
+    srcLbl.textContent = t.main;
+    const srcSel = document.createElement('select');
+    srcSel.id = 'v1440SourceSel';
     srcSel.disabled = saving || draft.pairs.length >= MAX_PAIRS;
-    srcWrap.append(mainLbl, srcSel);
+    srcField.append(srcLbl, srcSel);
 
-    const bonWrap = document.createElement('label');
-    bonWrap.setAttribute('for', 'v1440BonusSel');
-    const secLbl = document.createElement('span'); secLbl.id = 'v1440Second'; secLbl.textContent = t.second;
-    const bonSel = document.createElement('select'); bonSel.id = 'v1440BonusSel';
+    const bonField = BSUI.el('div', 'bsu-field');
+    const bonLbl = document.createElement('label');
+    bonLbl.id = 'v1440Second';
+    bonLbl.setAttribute('for', 'v1440BonusSel');
+    bonLbl.textContent = t.second;
+    const bonSel = document.createElement('select');
+    bonSel.id = 'v1440BonusSel';
     bonSel.disabled = saving || draft.pairs.length >= MAX_PAIRS;
-    bonWrap.append(secLbl, bonSel);
+    bonField.append(bonLbl, bonSel);
+
+    selectGrid.append(srcField, bonField);
+
+    // Duration param row (visible directly inside builder card, 1..45 s)
+    const baseSec = selSource ? baseSecondsFor(selSource) : 15;
+    const secRow = BSUI.createParamRow({
+      inputId: 'v1440SecVal',
+      rangeId: 'v1440SecRange',
+      labelId: 'v1440More',
+      errId: 'v1440SecErr',
+      baseValue: baseSec,
+      min: 1,
+      max: 45,
+      step: 1,
+      unit: t.secUnit,
+      onChange: raw => {
+        rawSeconds = raw === '' ? String(selSource ? baseSecondsFor(selSource) : 15) : String(raw);
+        const v = validateSec(rawSeconds);
+        secRow.sync(rawSeconds === String(selSource ? baseSecondsFor(selSource) : 15) ? '' : rawSeconds, v.ok ? '' : t.errSec, saving);
+        syncLiveAndHeader();
+      },
+    });
+    secRow.localize({
+      label: t.more,
+      baseText: t.baseSec(baseSec),
+      rangeText: `1–45 ${t.secUnit}`,
+      resetAria: t.resetAria,
+    });
+    secRow.sync(String(rawSeconds) === String(baseSec) ? '' : rawSeconds, secChk.ok ? '' : t.errSec, saving);
+
+    const addBar = BSUI.el('div', 'bsu-inline-bar');
+    const limitMsg = BSUI.el('small', 'bsu-field-meta', draft.pairs.length >= MAX_PAIRS ? t.limitReached : '');
+    const addBtn = BSUI.el('button', 'btn primary', t.addBtn);
+    addBtn.type = 'button';
+    addBtn.id = 'v1440AddBtn';
 
     const syncSelectors = () => {
       buildOptionList(srcSel, effects, selSource, selBonus, usedSources, true);
       buildOptionList(bonSel, effects, selBonus, selSource, usedSources, false);
       selSource = srcSel.value;
       selBonus = bonSel.value;
-      if (addBtn) addBtn.disabled = saving || draft.pairs.length >= MAX_PAIRS || !selSource || !selBonus || selSource === selBonus;
+      addBtn.disabled = saving || draft.pairs.length >= MAX_PAIRS || !selSource || !selBonus || selSource === selBonus;
+      syncLiveAndHeader();
     };
+
     srcSel.onchange = () => {
       selSource = srcSel.value;
-      if (selSource) rawSeconds = String(baseSecondsFor(selSource));
+      const nextBase = selSource ? baseSecondsFor(selSource) : 15;
+      rawSeconds = String(nextBase);
+      secRow.localize({ baseText: t.baseSec(nextBase) });
+      secRow.num.value = rawSeconds;
+      if (secRow.rng) secRow.rng.value = rawSeconds;
+      secRow.sync('', '', saving);
       syncSelectors();
-      if (secIn) secIn.value = rawSeconds;
-      if (secRange && validateSec(rawSeconds).ok) secRange.value = rawSeconds;
     };
-    bonSel.onchange = () => { selBonus = bonSel.value; syncSelectors(); };
-
-    const addWrap = document.createElement('div');
-    addWrap.style.display = 'flex';
-    addWrap.style.alignItems = 'flex-end';
-    const addBtn = document.createElement('button');
-    addBtn.type = 'button'; addBtn.id = 'v1440AddBtn'; addBtn.className = 'btn-sm primary';
-    addBtn.textContent = t.addBtn;
+    bonSel.onchange = () => {
+      selBonus = bonSel.value;
+      syncSelectors();
+    };
     addBtn.onclick = () => {
       if (draft.pairs.length >= MAX_PAIRS) { emitToast(t.limitReached, 'err'); return; }
       if (!selSource || !selBonus || selSource === selBonus) { emitToast(t.errSame, 'err'); return; }
@@ -437,79 +565,57 @@ const v14Shrines = (() => {
       if (!sc.ok) { emitToast(t.errSec, 'err'); return; }
       draft.pairs.push({ source: selSource, bonus: selBonus, seconds: sc.value });
       draft.pairs.sort((a, b) => a.source.localeCompare(b.source));
-      selSource = ''; selBonus = '';
+      selSource = '';
+      selBonus = '';
+      rawSeconds = '15';
       notify('draft');
       paint(host);
     };
-    addWrap.append(addBtn);
 
-    row.append(srcWrap, bonWrap, addWrap);
-    card.append(row);
+    addBar.append(limitMsg, addBtn);
+    builderCard.body.append(selectGrid, secRow.el, addBar);
 
-    const det = document.createElement('details');
-    det.id = 'v1440MoreDet';
-    det.open = Boolean(detailsOpen);
-    det.ontoggle = () => { detailsOpen = det.open; };
-    const sum = document.createElement('summary');
-    sum.id = 'v1440More';
-    sum.textContent = t.more;
+    // Card 2: Configured pairs table (up to 8 pairs)
+    const pairsCard = BSUI.createGroupCard({ id: 'v1440PairsCard' });
+    pairsCard.setHeader(t.pairsCard, t.pairsDesc);
+    pairsCard.setEditCount(draft.pairs.length);
 
-    const secTools = document.createElement('div');
-    secTools.className = 'v14-tools';
-    secTools.style.marginTop = '8px';
-    const secRange = document.createElement('input');
-    secRange.type = 'range'; secRange.id = 'v1440SecRange'; secRange.min = '1'; secRange.max = '45'; secRange.step = '1';
-    secRange.value = secChk.ok ? String(secChk.value) : '15';
-    const secIn = document.createElement('input');
-    secIn.type = 'number'; secIn.id = 'v1440SecVal'; secIn.min = '1'; secIn.max = '45'; secIn.step = '1';
-    secIn.value = rawSeconds; secIn.setAttribute('aria-label', t.more);
-    secIn.setAttribute('aria-invalid', String(!secChk.ok));
-    const secResetWrap = document.createElement('span');
-    const secReset = document.createElement('button');
-    secReset.type = 'button'; secReset.className = 'btn-sm'; secReset.textContent = '↺';
-    secReset.setAttribute('aria-label', t.resetAria);
-    secReset.onclick = () => {
-      const base = selSource ? baseSecondsFor(selSource) : 15;
-      rawSeconds = String(base); secIn.value = rawSeconds; secRange.value = rawSeconds;
-      secErr.hidden = true; secIn.setAttribute('aria-invalid', 'false');
-    };
-    secResetWrap.append(secReset);
-    const secErr = document.createElement('small');
-    secErr.id = 'v1440SecErr'; secErr.setAttribute('role', 'alert'); secErr.style.color = 'var(--danger)';
-    secErr.hidden = secChk.ok; secErr.textContent = secChk.ok ? '' : t.errSec;
-    secRange.oninput = () => { rawSeconds = String(secRange.value); secIn.value = rawSeconds; secErr.hidden = true; secIn.setAttribute('aria-invalid', 'false'); };
-    secIn.oninput = () => {
-      rawSeconds = String(secIn.value);
-      const v = validateSec(rawSeconds);
-      if (v.ok) secRange.value = String(v.value);
-      secErr.hidden = v.ok; secErr.textContent = v.ok ? '' : t.errSec;
-      secIn.setAttribute('aria-invalid', String(!v.ok));
-    };
-    secTools.append(secRange, secIn, secResetWrap);
+    const reg = BSUI.el('div', 'bsu-table-region');
+    reg.setAttribute('role', 'region');
+    reg.setAttribute('aria-label', t.pairsRegion);
+    reg.tabIndex = 0;
 
-    const reg = document.createElement('div');
-    reg.setAttribute('role', 'region'); reg.setAttribute('aria-label', t.pairsRegion); reg.tabIndex = 0;
-    const tbl = document.createElement('table');
+    const tbl = BSUI.el('table', 'bsu-table');
     const thead = document.createElement('thead');
     const hTr = document.createElement('tr');
     for (const hTxt of [t.thMain, t.thExtra, t.thSec, t.thAction]) {
-      const th = document.createElement('th'); th.scope = 'col'; th.textContent = hTxt; hTr.append(th);
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = hTxt;
+      hTr.append(th);
     }
     thead.append(hTr);
-    const tbody = document.createElement('tbody'); tbody.id = 'v1440Rows';
+
+    const tbody = document.createElement('tbody');
+    tbody.id = 'v1440Rows';
     if (draft.pairs.length === 0) {
       const tr = document.createElement('tr');
-      const td = document.createElement('td'); td.colSpan = 4; td.className = 'muted'; td.textContent = t.emptyPairs;
-      tr.append(td); tbody.append(tr);
+      const td = document.createElement('td');
+      td.colSpan = 4;
+      td.className = 'muted';
+      td.textContent = t.emptyPairs;
+      tr.append(td);
+      tbody.append(tr);
     } else {
       for (const pair of draft.pairs) {
         const tr = document.createElement('tr');
         const tdS = document.createElement('td'); tdS.textContent = effectTitle(pair.source);
         const tdB = document.createElement('td'); tdB.textContent = effectTitle(pair.bonus);
-        const tdT = document.createElement('td'); tdT.textContent = String(pair.seconds);
+        const tdT = document.createElement('td'); tdT.textContent = `${pair.seconds} ${t.secUnit}`;
         const tdA = document.createElement('td');
-        const rm = document.createElement('button');
-        rm.type = 'button'; rm.className = 'btn-sm danger'; rm.textContent = t.removeBtn; rm.disabled = saving;
+        const rm = BSUI.el('button', 'btn-sm danger', t.removeBtn);
+        rm.type = 'button';
+        rm.disabled = saving;
         rm.onclick = () => {
           draft.pairs = draft.pairs.filter(p => p.source !== pair.source);
           notify('draft');
@@ -522,17 +628,12 @@ const v14Shrines = (() => {
     }
     tbl.append(thead, tbody);
     reg.append(tbl);
-    det.append(sum, secTools, secErr, reg);
-    card.append(det);
+    pairsCard.body.append(reg);
 
-    const noteP = document.createElement('p');
-    noteP.className = 'muted';
-    noteP.textContent = t.note;
-    card.append(noteP);
-
-    host.append(card);
+    grid.append(builderCard.el, pairsCard.el);
+    sheet.append(grid);
+    host.append(sheet);
     syncSelectors();
-    updatePreview();
   }
 
   function renderTab(host, tokenCheck) {
@@ -541,6 +642,9 @@ const v14Shrines = (() => {
     if (!loaded && !loading) {
       paint(host);
       ensureLoaded(false);
+    } else if (loaded && loadedLang !== curLang()) {
+      paint(host);
+      ensureLoaded(true, { keepDraft: true });
     } else {
       paint(host);
     }
@@ -566,11 +670,12 @@ const v14Shrines = (() => {
   return {
     DOMAIN,
     renderTab,
+    leave,
     ensureLoaded,
     save,
     discard,
     resetDraftToDefault,
-    getState: () => ({ loaded, version, saved: cloneCfg(saved), draft: cloneCfg(draft), meta }),
+    getState: () => ({ loaded, loadedLang, version, saved: cloneCfg(saved), draft: cloneCfg(draft), meta }),
     setEnabled: on => { draft.enabled = Boolean(on); notify('draft'); },
     addPair: (source, bonus, seconds = 15) => {
       if (!source || !bonus || source === bonus || draft.pairs.length >= MAX_PAIRS) return false;

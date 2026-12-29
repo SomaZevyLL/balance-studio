@@ -1,19 +1,20 @@
 // Balance Studio V14-28 Restored tattoos (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses BS14.getSection / BS14.saveSection via apiRequest(), never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + BS14.getSection / BS14.saveSection via apiRequest(), never resets studioSignal.
 const V14_TATTOOS_I18N = {
   ru: {
     btn: 'Возвращённые татуировки',
     title: 'Возвращённые татуировки',
+    desc: 'Выпадение отключённых и запретных татуировок на проверенных картах Атласа с явными условиями включения.',
     main: 'Лиги',
+    mainDesc: 'Выберите до 16 активных лиг и минимальный уровень области Атласа.',
     second: 'Отключённые татуировки',
+    secondDesc: 'Относительный вес (0…1) в валютном пуле убийств монстров. 0 исключает запись.',
     more: 'Запретные татуировки',
     on: 'Включить',
-    preview: 'Примерить',
+    refresh: 'Обновить условия',
     retry: 'Повторить',
-    search: 'Поиск',
-    searchPh: 'Поиск по названию…',
-    areaSearch: 'Поиск области Атласа',
-    areaSearchPh: 'Фильтр областей…',
+    search: 'Поиск по названию…',
+    areaSearch: 'Фильтр областей Атласа…',
     kindLabel: 'Группа',
     kindAll: 'Все группы',
     kindDisabled: 'Отключённые',
@@ -22,12 +23,27 @@ const V14_TATTOOS_I18N = {
     prev: 'Назад',
     next: 'Далее',
     noResults: 'Ничего не найдено',
-    areasTitle: 'Области Атласа',
+    areasTitle: 'Проверенные области Атласа',
+    areasDesc: 'Выпадение действует только в выбранных обычных областях без коллизий.',
     minLevelLbl: 'Мин. уровень области (1…100)',
     selectAllAreas: 'Выбрать все',
     clearAreas: 'Очистить',
-    weightNote: 'Вес от 0 до 1 (шаг 0.01) — относительный вес в валютном пуле убийств монстров, а не вероятность в процентах. Нулевой вес не регистрируется.',
-    scopeNote: 'Выпадение ограничивается выбранными активными лигами, проверенными обычными областями Атласа без коллизий и минимальным уровнем зоны.',
+    prereqTitle: 'Условия включения',
+    prereqDesc: 'Для включения нужны активная лига, загруженный каталог и хотя бы одна область. Отключение разрешено всегда.',
+    prereqLeagueTitle: 'Активная лига',
+    prereqLeagueOk: n => `Обнаружено лиг с игроками: ${n}`,
+    prereqLeagueNo: 'Нет активных игроков в лигах — включение заблокировано, отключение доступно',
+    prereqCatalogTitle: 'Каталог татуировок',
+    prereqCatalogOk: n => `Загружено позиций: ${n}`,
+    prereqCatalogNo: 'Каталог татуировок пуст или не загружен',
+    prereqAreasTitle: 'Проверенные области Атласа',
+    prereqAreasOk: (sel, tot) => `Выбрано ${sel} из ${tot}`,
+    prereqAreasWarn: tot => `Доступно областей: ${tot} — выберите хотя бы одну`,
+    prereqAreasNo: 'Нет доступных проверенных областей Атласа',
+    tagReady: 'Готово',
+    tagNeeded: 'Нужно выбрать',
+    tagBlocked: 'Не выполнено',
+    weightNote: 'Вес от 0 до 1 (шаг 0.01) — относительный вес в валютном пуле убийств монстров, а не вероятность в процентах.',
     noLeaguesWarn: 'Нет активных игроков в лигах: включение временно недоступно, отключение разрешено.',
     noAreasWarn: 'Нет доступных проверенных областей Атласа.',
     catalogEmpty: 'Каталог татуировок пока не загружен.',
@@ -41,7 +57,6 @@ const V14_TATTOOS_I18N = {
     thKind: 'Группа',
     thAvail: 'Эффект',
     thWeight: 'Вес (0…1)',
-    thAction: 'Сброс',
     resultsRegion: 'Список татуировок',
     forbiddenRegion: 'Запретные татуировки Восхождения',
     resetFieldAria: lbl => `Сбросить вес к 0: ${lbl}`,
@@ -58,26 +73,31 @@ const V14_TATTOOS_I18N = {
     errNeedAreas: 'При включении выберите хотя бы одну проверенную область Атласа.',
     errBlockedEnable: 'Включение недоступно без активных игроков в лигах. Вы можете отключить раздел.',
     toastSaved: 'Настройки возвращённых татуировок сохранены.',
-    previewTitle: 'Предпросмотр активного фильтра дропа',
-    previewOff: 'Раздел выключен: в пуле валют будет 0 записей татуировок.',
-    previewZeroWeights: 'Раздел включён, но все веса равны 0: в пуле валют будет 0 записей.',
-    previewSummary: (w, l, a, lvl) => `Активных записей: ${w} · лиг: ${l} · областей Атласа: ${a} · от ур. ${lvl} (только убийства монстров)`,
-    previewWarnMissing: 'Внимание: для активации требуются выбранные активные лиги и проверенные области Атласа.',
+    liveTitle: 'Живой итог фильтра дропа',
+    liveBaseNote: 'Только убийства монстров на выбранных картах',
+    colWeights: 'Активных весов',
+    colScope: 'Лиги и области',
+    colMinLvl: 'Мин. уровень',
+    previewOff: 'Раздел выключен (0 записей)',
+    previewZeroWeights: 'Веса не заданы (0 записей)',
+    previewWarnMissing: 'Не выбраны лиги или области',
+    previewActive: (l, a) => `Лиг: ${l} · областей: ${a}`,
     forbiddenHint: 'Заменяют заметный узел Восхождения случайным заметным узлом выбранного класса. Малые узлы отклоняются.',
   },
   en: {
     btn: 'Restored tattoos',
     title: 'Restored tattoos',
+    desc: 'Drop restored disabled and forbidden tattoos in verified Atlas maps with clear activation checks.',
     main: 'Leagues',
+    mainDesc: 'Select up to 16 active leagues and the minimum Atlas area level.',
     second: 'Disabled tattoos',
+    secondDesc: 'Relative weight (0…1) in the monster-kill currency pool. Zero omits the entry.',
     more: 'Forbidden tattoos',
     on: 'Enable',
-    preview: 'Preview',
+    refresh: 'Refresh checks',
     retry: 'Retry',
-    search: 'Search',
-    searchPh: 'Search by name…',
-    areaSearch: 'Search Atlas areas',
-    areaSearchPh: 'Filter areas…',
+    search: 'Search by name…',
+    areaSearch: 'Filter Atlas areas…',
     kindLabel: 'Group',
     kindAll: 'All groups',
     kindDisabled: 'Disabled',
@@ -86,12 +106,27 @@ const V14_TATTOOS_I18N = {
     prev: 'Previous',
     next: 'Next',
     noResults: 'No results',
-    areasTitle: 'Atlas areas',
+    areasTitle: 'Verified Atlas areas',
+    areasDesc: 'Drops apply only inside selected collision-free ordinary Atlas areas.',
     minLevelLbl: 'Min area level (1…100)',
     selectAllAreas: 'Select all',
     clearAreas: 'Clear',
-    weightNote: 'Weight from 0 to 1 (step 0.01) is a relative weight in the monster-kill currency pool, not a probability percentage. Zero weights are omitted.',
-    scopeNote: 'Drops are strictly restricted to selected active leagues, verified collision-free ordinary Atlas areas, and the minimum area level.',
+    prereqTitle: 'Activation requirements',
+    prereqDesc: 'Enabling requires an active league, a loaded catalog, and at least one area. Disabling is always allowed.',
+    prereqLeagueTitle: 'Active league',
+    prereqLeagueOk: n => `Active leagues detected: ${n}`,
+    prereqLeagueNo: 'No active players in any league — enabling is blocked, disabling remains allowed',
+    prereqCatalogTitle: 'Tattoo catalog',
+    prereqCatalogOk: n => `Catalog entries loaded: ${n}`,
+    prereqCatalogNo: 'Tattoo catalog is empty or not loaded',
+    prereqAreasTitle: 'Verified Atlas areas',
+    prereqAreasOk: (sel, tot) => `Selected ${sel} of ${tot}`,
+    prereqAreasWarn: tot => `${tot} areas available — select at least one`,
+    prereqAreasNo: 'No verified Atlas areas available',
+    tagReady: 'Ready',
+    tagNeeded: 'Select',
+    tagBlocked: 'Missing',
+    weightNote: 'Weight from 0 to 1 (step 0.01) is a relative weight in the monster-kill currency pool, not a probability percentage.',
     noLeaguesWarn: 'No active players in any league: enabling is unavailable, turning off is allowed.',
     noAreasWarn: 'No verified Atlas areas are available.',
     catalogEmpty: 'Tattoo catalog is not loaded yet.',
@@ -105,7 +140,6 @@ const V14_TATTOOS_I18N = {
     thKind: 'Group',
     thAvail: 'Effect',
     thWeight: 'Weight (0…1)',
-    thAction: 'Reset',
     resultsRegion: 'Tattoos list',
     forbiddenRegion: 'Forbidden Ascendancy tattoos',
     resetFieldAria: lbl => `Reset weight to 0: ${lbl}`,
@@ -122,11 +156,15 @@ const V14_TATTOOS_I18N = {
     errNeedAreas: 'Select at least one verified Atlas area when enabled.',
     errBlockedEnable: 'Enabling is unavailable without active players in a league. You can still turn this section off.',
     toastSaved: 'Restored tattoos settings saved.',
-    previewTitle: 'Active drop filter preview',
-    previewOff: 'Section disabled: 0 tattoo entries will be registered in the currency pool.',
-    previewZeroWeights: 'Section enabled, but all weights are 0: 0 entries will be registered.',
-    previewSummary: (w, l, a, lvl) => `Active entries: ${w} · leagues: ${l} · Atlas areas: ${a} · lvl ${lvl}+ (monster kills only)`,
-    previewWarnMissing: 'Warning: activating requires selected active leagues and verified Atlas areas.',
+    liveTitle: 'Live drop filter summary',
+    liveBaseNote: 'Monster kills in selected Atlas maps only',
+    colWeights: 'Active weights',
+    colScope: 'Leagues and areas',
+    colMinLvl: 'Min level',
+    previewOff: 'Disabled (0 entries)',
+    previewZeroWeights: 'No weights set (0 entries)',
+    previewWarnMissing: 'Leagues or areas not selected',
+    previewActive: (l, a) => `Leagues: ${l} · areas: ${a}`,
     forbiddenHint: 'Replaces an Ascendancy notable with a random notable from the matching class pool. Small nodes are rejected.',
   }
 };
@@ -148,9 +186,7 @@ const v14Tattoos = (() => {
   let loadFailed = false;
   let navRegistered = false;
   let activeSignal = undefined;
-  let rootEl = null;
 
-  let previewOpen = false;
   let searchQuery = '';
   let areaQuery = '';
   let kindFilter = 'all';
@@ -165,12 +201,7 @@ const v14Tattoos = (() => {
   let blockedReasonEn = '';
 
   function makeDefaultFlat() {
-    return {
-      enabled: false,
-      minLevel: '68',
-      leagues: '',
-      areaIds: '',
-    };
+    return { enabled: false, minLevel: '68', leagues: '', areaIds: '' };
   }
 
   let savedFlat = makeDefaultFlat();
@@ -188,9 +219,7 @@ const v14Tattoos = (() => {
     return 'ru';
   }
 
-  function L() {
-    return V14_TATTOOS_I18N[curLang()] || V14_TATTOOS_I18N.ru;
-  }
+  function L() { return V14_TATTOOS_I18N[curLang()] || V14_TATTOOS_I18N.ru; }
 
   function notify(msg, tone) {
     if (typeof bsToast === 'function') bsToast(msg, tone);
@@ -207,9 +236,7 @@ const v14Tattoos = (() => {
     return [...new Set(arr.map(s => String(s || '').trim()).filter(Boolean))].sort().join('\n');
   }
 
-  function weightKey(id) {
-    return 'w:' + id;
-  }
+  function weightKey(id) { return 'w:' + id; }
 
   function formatWeightVal(num) {
     const n = Number(num);
@@ -226,14 +253,11 @@ const v14Tattoos = (() => {
     flat.minLevel = Number.isInteger(lvl) && lvl >= 1 && lvl <= 100 ? String(lvl) : '68';
     flat.leagues = formatListStr(src.leagues);
     flat.areaIds = formatListStr(src.areaIds);
-
     const wMap = src.weights && typeof src.weights === 'object' ? src.weights : {};
     const ids = new Set();
     for (const r of rows || []) if (r && r.id) ids.add(r.id);
     for (const k of Object.keys(wMap)) ids.add(k);
-    for (const id of ids) {
-      flat[weightKey(id)] = formatWeightVal(wMap[id]);
-    }
+    for (const id of ids) flat[weightKey(id)] = formatWeightVal(wMap[id]);
     return flat;
   }
 
@@ -278,6 +302,9 @@ const v14Tattoos = (() => {
   }
 
   function syncNav() {
+    if (ui.header) {
+      ui.header.setDirtyState({ dirty: hasDraftChanges(), valid: Object.keys(fieldErrors).length === 0, saving });
+    }
     if (typeof studioNav === 'undefined') return;
     if (typeof studioNav.refresh === 'function') studioNav.refresh(VIEW_KEY);
     if (typeof studioNav.syncUnsavedBar === 'function') studioNav.syncUnsavedBar();
@@ -287,12 +314,8 @@ const v14Tattoos = (() => {
     if (navRegistered || typeof studioNav === 'undefined' || typeof studioNav.register !== 'function') return;
     navRegistered = true;
     studioNav.register(VIEW_KEY, {
-      async save() {
-        await saveNow();
-      },
-      async discard() {
-        discardDraft();
-      },
+      async save() { await saveNow(); },
+      async discard() { discardDraft(); },
     });
   }
 
@@ -332,14 +355,12 @@ const v14Tattoos = (() => {
       if (!res.ok) fieldErrors[k] = res.message;
     }
 
+    // Always allow turning off cleanly even when league context is lost;
+    // require active league + areas only when enabling.
     if (draftFlat.enabled) {
-      if (!canEnable && metaLeagues.length === 0) {
-        formError = L().errBlockedEnable;
-      } else if (parseListStr(draftFlat.leagues).length === 0) {
-        formError = L().errNeedLeagues;
-      } else if (parseListStr(draftFlat.areaIds).length === 0) {
-        formError = L().errNeedAreas;
-      }
+      if (!canEnable && metaLeagues.length === 0) formError = L().errBlockedEnable;
+      else if (parseListStr(draftFlat.leagues).length === 0) formError = L().errNeedLeagues;
+      else if (parseListStr(draftFlat.areaIds).length === 0) formError = L().errNeedAreas;
     }
 
     paintErrors();
@@ -351,35 +372,55 @@ const v14Tattoos = (() => {
       const err = fieldErrors.minLevel || '';
       ui.minLevelErr.textContent = err;
       ui.minLevelErr.hidden = !err;
-      if (err) {
-        ui.minLevelInput.setAttribute('aria-invalid', 'true');
-        ui.minLevelInput.setAttribute('aria-describedby', ui.minLevelErr.id);
-      } else {
-        ui.minLevelInput.removeAttribute('aria-invalid');
-        ui.minLevelInput.removeAttribute('aria-describedby');
-      }
+      if (err) ui.minLevelInput.setAttribute('aria-invalid', 'true');
+      else ui.minLevelInput.removeAttribute('aria-invalid');
     }
-
     if (ui.formErr) {
-      ui.formErr.textContent = formError;
-      ui.formErr.hidden = !formError;
+      ui.formErr.set(formError, Boolean(formError), 'danger');
     }
-
     for (const [id, ref] of [...weightInputsById.entries(), ...forbiddenInputsById.entries()]) {
       const err = fieldErrors[weightKey(id)] || '';
-      if (ref.errEl) {
-        ref.errEl.textContent = err;
-        ref.errEl.hidden = !err;
-      }
+      if (ref.errEl) { ref.errEl.textContent = err; ref.errEl.hidden = !err; }
       if (ref.input) {
-        if (err) {
-          ref.input.setAttribute('aria-invalid', 'true');
-          if (ref.errEl) ref.input.setAttribute('aria-describedby', ref.errEl.id);
-        } else {
-          ref.input.removeAttribute('aria-invalid');
-          ref.input.removeAttribute('aria-describedby');
-        }
+        if (err) ref.input.setAttribute('aria-invalid', 'true');
+        else ref.input.removeAttribute('aria-invalid');
       }
+    }
+  }
+
+  function paintPrerequisites() {
+    if (!ui.prereqList) return;
+    const d = L();
+    const lSel = parseListStr(draftFlat.leagues).length;
+    const aSel = parseListStr(draftFlat.areaIds).length;
+    ui.prereqList.replaceChildren();
+
+    const addItem = (titleTxt, detailTxt, tone, tagTxt) => {
+      const it = BSUI.el('div', 'bsu-check-item' + (tone ? ' is-' + tone : ''));
+      const main = BSUI.el('div', 'bsu-check-main');
+      main.append(BSUI.el('span', 'bsu-check-title', titleTxt), BSUI.el('span', 'bsu-check-detail', detailTxt));
+      it.append(main, BSUI.el('span', 'badge' + (tone === 'ok' ? ' ok' : tone === 'danger' ? ' danger' : tone === 'warn' ? ' warn' : ''), tagTxt));
+      ui.prereqList.append(it);
+    };
+
+    if (metaLeagues.length > 0) {
+      addItem(d.prereqLeagueTitle, d.prereqLeagueOk(metaLeagues.length), lSel > 0 ? 'ok' : 'warn', lSel > 0 ? d.tagReady : d.tagNeeded);
+    } else {
+      addItem(d.prereqLeagueTitle, d.prereqLeagueNo, 'danger', d.tagBlocked);
+    }
+
+    if (metaRows.length > 0) {
+      addItem(d.prereqCatalogTitle, d.prereqCatalogOk(metaRows.length), 'ok', d.tagReady);
+    } else {
+      addItem(d.prereqCatalogTitle, d.prereqCatalogNo, 'danger', d.tagBlocked);
+    }
+
+    if (metaAreas.length === 0) {
+      addItem(d.prereqAreasTitle, d.prereqAreasNo, 'danger', d.tagBlocked);
+    } else if (aSel > 0) {
+      addItem(d.prereqAreasTitle, d.prereqAreasOk(aSel, metaAreas.length), 'ok', d.tagReady);
+    } else {
+      addItem(d.prereqAreasTitle, d.prereqAreasWarn(metaAreas.length), 'warn', d.tagNeeded);
     }
   }
 
@@ -390,51 +431,41 @@ const v14Tattoos = (() => {
     const aCount = parseListStr(draftFlat.areaIds).length;
     const lvl = Number(draftFlat.minLevel) || 68;
 
-    if (ui.statusBadge) {
+    if (ui.header) {
       if (!canEnable && !draftFlat.enabled && metaLeagues.length === 0) {
-        ui.statusBadge.textContent = d.statusBlocked;
+        ui.header.setStatus(d.statusBlocked, 'danger');
       } else if (!draftFlat.enabled) {
-        ui.statusBadge.textContent = d.statusOff;
+        ui.header.setStatus(d.statusOff, '');
       } else if (wCount > 0 && lCount > 0 && aCount > 0) {
-        ui.statusBadge.textContent = d.statusOn;
+        ui.header.setStatus(d.statusOn, 'ok');
       } else {
-        ui.statusBadge.textContent = d.statusIdle;
+        ui.header.setStatus(d.statusIdle, 'warn');
       }
+      if (ui.header.scopeBadges[0]) ui.header.scopeBadges[0].textContent = d.activeWeightsCount(wCount);
+      ui.header.setDirtyState({ dirty: hasDraftChanges(), valid: Object.keys(fieldErrors).length === 0, saving });
     }
 
-    if (ui.weightsSummary) {
-      ui.weightsSummary.textContent = d.activeWeightsCount(wCount);
-    }
-
-    if (ui.leaguesCount) {
-      ui.leaguesCount.textContent = d.selectedLeagues(lCount);
-    }
-
-    if (ui.areasCount) {
-      ui.areasCount.textContent = d.selectedAreas(aCount, metaAreas.length);
-    }
+    if (ui.leaguesCount) ui.leaguesCount.textContent = d.selectedLeagues(lCount);
+    if (ui.areasCount) ui.areasCount.textContent = d.selectedAreas(aCount, metaAreas.length);
 
     if (ui.blockedBanner) {
       const reason = curLang() === 'en' ? blockedReasonEn : blockedReasonRu;
       const showWarn = !canEnable && !!reason;
-      ui.blockedBanner.textContent = showWarn ? reason : '';
-      ui.blockedBanner.hidden = !showWarn;
+      ui.blockedBanner.set(showWarn ? reason : '', showWarn, 'warn');
     }
 
-    if (ui.previewBox) {
-      ui.previewBox.hidden = !previewOpen;
-      if (previewOpen && ui.previewText) {
-        if (!draftFlat.enabled) {
-          ui.previewText.textContent = d.previewOff;
-        } else if (lCount === 0 || aCount === 0) {
-          ui.previewText.textContent = d.previewWarnMissing;
-        } else if (wCount === 0) {
-          ui.previewText.textContent = d.previewZeroWeights;
-        } else {
-          ui.previewText.textContent = d.previewSummary(wCount, lCount, aCount, lvl);
-        }
-      }
+    if (ui.live) {
+      ui.live.setMetric('weights', String(wCount), {
+        tone: draftFlat.enabled && wCount > 0 ? 'ok' : '',
+        sub: !draftFlat.enabled ? d.previewOff : (wCount === 0 ? d.previewZeroWeights : ''),
+      });
+      ui.live.setMetric('scope', lCount > 0 && aCount > 0 ? d.previewActive(lCount, aCount) : d.previewWarnMissing, {
+        tone: (lCount > 0 && aCount > 0) ? 'accent' : (draftFlat.enabled ? 'warn' : ''),
+      });
+      ui.live.setMetric('minlvl', `${lvl}+`, { tone: lvl !== 68 ? 'accent' : '' });
     }
+
+    paintPrerequisites();
   }
 
   function paintLeagues() {
@@ -445,14 +476,12 @@ const v14Tattoos = (() => {
     ui.leaguesList.replaceChildren();
 
     if (displayLeagues.length === 0) {
-      const p = document.createElement('p');
-      p.textContent = d.noLeaguesWarn;
-      ui.leaguesList.append(p);
+      ui.leaguesList.append(BSUI.el('small', 'muted', d.noLeaguesWarn));
       return;
     }
 
     for (const lg of displayLeagues) {
-      const lbl = document.createElement('label');
+      const lbl = BSUI.el('label', 'bsu-chip is-clickable' + (selected.has(lg) ? ' is-active' : ''));
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = selected.has(lg);
@@ -460,15 +489,13 @@ const v14Tattoos = (() => {
       cb.onchange = () => {
         const next = new Set(parseListStr(draftFlat.leagues));
         if (cb.checked) {
-          if (next.size >= 16) {
-            cb.checked = false;
-            return;
-          }
+          if (next.size >= 16) { cb.checked = false; return; }
           next.add(lg);
         } else {
           next.delete(lg);
         }
         draftFlat.leagues = formatListStr([...next]);
+        lbl.classList.toggle('is-active', cb.checked);
         formError = '';
         paintErrors();
         paintStatusAndPreview();
@@ -488,25 +515,14 @@ const v14Tattoos = (() => {
 
     const filtered = metaAreas.filter(a => {
       if (!q) return true;
-      return String(a.name || '').toLowerCase().includes(q)
-        || String(a.id || '').toLowerCase().includes(q);
+      return String(a.name || '').toLowerCase().includes(q) || String(a.id || '').toLowerCase().includes(q);
     });
 
-    if (metaAreas.length === 0) {
-      const p = document.createElement('p');
-      p.textContent = d.noAreasWarn;
-      ui.areasList.append(p);
-      return;
-    }
-    if (filtered.length === 0) {
-      const p = document.createElement('p');
-      p.textContent = d.noResults;
-      ui.areasList.append(p);
-      return;
-    }
+    if (metaAreas.length === 0) { ui.areasList.append(BSUI.el('small', 'muted', d.noAreasWarn)); return; }
+    if (filtered.length === 0) { ui.areasList.append(BSUI.el('small', 'muted', d.noResults)); return; }
 
     for (const area of filtered) {
-      const lbl = document.createElement('label');
+      const lbl = BSUI.el('label', 'bsu-chip is-clickable' + (selected.has(area.id) ? ' is-active' : ''));
       const cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.checked = selected.has(area.id);
@@ -516,6 +532,7 @@ const v14Tattoos = (() => {
         if (cb.checked) next.add(area.id);
         else next.delete(area.id);
         draftFlat.areaIds = formatListStr([...next]);
+        lbl.classList.toggle('is-active', cb.checked);
         formError = '';
         paintErrors();
         paintStatusAndPreview();
@@ -537,48 +554,42 @@ const v14Tattoos = (() => {
   function createWeightEditorCell(row, prefix, targetMap) {
     const d = L();
     const k = weightKey(row.id);
-    const wrap = document.createElement('div');
-    wrap.className = 'v14-tools';
+    const wrap = BSUI.el('div', 'bsu-inline-group');
 
     const input = document.createElement('input');
     input.type = 'number';
+    input.className = 'input-sm';
     input.id = `${prefix}_${row.id.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
-    input.min = '0';
-    input.max = '1';
-    input.step = '0.01';
-    input.placeholder = '0';
+    input.min = '0'; input.max = '1'; input.step = '0.01'; input.placeholder = '0';
     input.setAttribute('aria-label', `${displayRowTitle(row)} — ${d.thWeight}`);
     input.value = draftFlat[k] ?? '';
     input.disabled = saving || !loaded || !row.available;
 
-    const errEl = document.createElement('div');
+    const errEl = BSUI.el('div', 'bsu-param-err');
     errEl.id = input.id + '_err';
     errEl.setAttribute('role', 'alert');
     errEl.hidden = true;
 
-    const resetSpan = document.createElement('span');
-    const resetBtn = document.createElement('button');
+    const resetBtn = BSUI.el('button', 'bsu-reset-btn' + ((draftFlat[k] ?? '') ? ' is-active' : ''), '↺');
     resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
     resetBtn.setAttribute('aria-label', d.resetFieldAria(displayRowTitle(row)));
-    resetBtn.hidden = !(draftFlat[k] ?? '');
-    resetBtn.disabled = saving || !loaded || !row.available;
+    resetBtn.disabled = saving || !loaded || !row.available || !(draftFlat[k] ?? '');
 
-    const syncPeerInput = (val) => {
-      const peerA = weightInputsById.get(row.id);
-      const peerB = forbiddenInputsById.get(row.id);
-      for (const peer of [peerA, peerB]) {
+    const syncPeerInput = val => {
+      for (const peer of [weightInputsById.get(row.id), forbiddenInputsById.get(row.id)]) {
         if (!peer) continue;
         if (peer.input && peer.input !== input) peer.input.value = val;
-        if (peer.resetBtn) peer.resetBtn.hidden = !String(val || '').trim();
+        if (peer.resetBtn) {
+          const has = Boolean(String(val || '').trim());
+          peer.resetBtn.disabled = saving || !loaded || !row.available || !has;
+          peer.resetBtn.classList.toggle('is-active', has);
+        }
       }
     };
 
     input.oninput = () => {
       const val = String(input.value ?? '').trim();
       draftFlat[k] = val;
-      resetBtn.hidden = !val;
       const checkRes = validateWeightRaw(val);
       if (checkRes.ok) delete fieldErrors[k];
       else fieldErrors[k] = checkRes.message;
@@ -591,7 +602,6 @@ const v14Tattoos = (() => {
     resetBtn.onclick = () => {
       draftFlat[k] = '';
       input.value = '';
-      resetBtn.hidden = true;
       delete fieldErrors[k];
       syncPeerInput('');
       paintErrors();
@@ -599,8 +609,7 @@ const v14Tattoos = (() => {
       syncNav();
     };
 
-    resetSpan.append(resetBtn);
-    wrap.append(input, resetSpan);
+    wrap.append(input, resetBtn);
     targetMap.set(row.id, { input, resetBtn, errEl });
     return { wrap, errEl };
   }
@@ -611,9 +620,7 @@ const v14Tattoos = (() => {
       if (kindFilter !== 'all' && row.kind !== kindFilter) return false;
       if (changedOnly) {
         const k = weightKey(row.id);
-        const cur = String(draftFlat[k] ?? '').trim();
-        const orig = String(savedFlat[k] ?? '').trim();
-        if (cur === '' && orig === '') return false;
+        if (String(draftFlat[k] ?? '').trim() === '' && String(savedFlat[k] ?? '').trim() === '') return false;
       }
       if (!q) return true;
       const hay = `${row.name || ''} ${row.classRu || ''} ${row.classEn || ''} ${row.kind || ''}`.toLowerCase();
@@ -630,41 +637,32 @@ const v14Tattoos = (() => {
     const filtered = getFilteredRows();
     const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
     tablePage = Math.min(Math.max(1, tablePage), totalPages);
-    const start = (tablePage - 1) * PAGE_SIZE;
-    const slice = filtered.slice(start, start + PAGE_SIZE);
+    const slice = filtered.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
     if (slice.length === 0) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
       td.colSpan = 4;
+      td.className = 'muted';
       td.textContent = metaRows.length === 0 ? d.catalogEmpty : d.noResults;
       tr.append(td);
       ui.tbody.append(tr);
     } else {
       for (const row of slice) {
         const tr = document.createElement('tr');
-
-        const tdName = document.createElement('td');
-        tdName.textContent = displayRowTitle(row);
-
-        const tdKind = document.createElement('td');
-        tdKind.textContent = row.kind === 'forbidden' ? d.kindForbidden : d.kindDisabled;
-
+        const tdName = document.createElement('td'); tdName.textContent = displayRowTitle(row);
+        const tdKind = document.createElement('td'); tdKind.textContent = row.kind === 'forbidden' ? d.kindForbidden : d.kindDisabled;
         const tdAvail = document.createElement('td');
-        tdAvail.textContent = row.available ? d.availOk : (row.reason ? `${d.availNo}: ${row.reason}` : d.availNo);
-
+        tdAvail.append(BSUI.el('span', 'badge' + (row.available ? ' ok' : ' danger'), row.available ? d.availOk : (row.reason ? `${d.availNo}: ${row.reason}` : d.availNo)));
         const tdWeight = document.createElement('td');
         const { wrap, errEl } = createWeightEditorCell(row, 'v1428w', weightInputsById);
         tdWeight.append(wrap, errEl);
-
         tr.append(tdName, tdKind, tdAvail, tdWeight);
         ui.tbody.append(tr);
       }
     }
 
-    if (ui.pageOut) ui.pageOut.textContent = `${tablePage} / ${totalPages}`;
-    if (ui.prevBtn) ui.prevBtn.disabled = tablePage <= 1;
-    if (ui.nextBtn) ui.nextBtn.disabled = tablePage >= totalPages;
+    if (ui.pager) ui.pager.update(tablePage, totalPages, loading || saving);
     paintErrors();
   }
 
@@ -673,30 +671,22 @@ const v14Tattoos = (() => {
     const d = L();
     forbiddenInputsById.clear();
     ui.forbiddenTbody.replaceChildren();
-
     const forbiddenRows = metaRows.filter(r => r.kind === 'forbidden');
     if (forbiddenRows.length === 0) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 3;
-      td.textContent = d.catalogEmpty;
-      tr.append(td);
-      ui.forbiddenTbody.append(tr);
+      td.colSpan = 3; td.className = 'muted'; td.textContent = d.catalogEmpty;
+      tr.append(td); ui.forbiddenTbody.append(tr);
       return;
     }
-
     for (const row of forbiddenRows) {
       const tr = document.createElement('tr');
-      const tdName = document.createElement('td');
-      tdName.textContent = displayRowTitle(row);
-
+      const tdName = document.createElement('td'); tdName.textContent = displayRowTitle(row);
       const tdAvail = document.createElement('td');
-      tdAvail.textContent = row.available ? d.availOk : (row.reason ? `${d.availNo}: ${row.reason}` : d.availNo);
-
+      tdAvail.append(BSUI.el('span', 'badge' + (row.available ? ' ok' : ' danger'), row.available ? d.availOk : (row.reason ? `${d.availNo}: ${row.reason}` : d.availNo)));
       const tdWeight = document.createElement('td');
       const { wrap, errEl } = createWeightEditorCell(row, 'v1428f', forbiddenInputsById);
       tdWeight.append(wrap, errEl);
-
       tr.append(tdName, tdAvail, tdWeight);
       ui.forbiddenTbody.append(tr);
     }
@@ -705,9 +695,10 @@ const v14Tattoos = (() => {
 
   function paintAll() {
     if (!mounted) return;
-    if (ui.enableCb) {
-      ui.enableCb.checked = Boolean(draftFlat.enabled);
-      ui.enableCb.disabled = saving || !loaded;
+    if (ui.header && ui.header.onInput) {
+      ui.header.onInput.checked = Boolean(draftFlat.enabled);
+      // Always allow unchecking (turning off) when currently enabled, even if league context was lost!
+      ui.header.onInput.disabled = saving || !loaded;
     }
     if (ui.minLevelInput) {
       ui.minLevelInput.value = draftFlat.minLevel ?? '68';
@@ -726,49 +717,51 @@ const v14Tattoos = (() => {
   function applyTexts() {
     if (!mounted) return;
     const d = L();
-    if (ui.titleEl) ui.titleEl.textContent = d.title;
-    if (ui.enableLblText) ui.enableLblText.textContent = ' ' + d.on;
-    if (ui.previewBtn) ui.previewBtn.textContent = d.preview;
-    if (ui.retryBtn) ui.retryBtn.textContent = d.retry;
-    if (ui.scopeNote) ui.scopeNote.textContent = d.scopeNote;
-    if (ui.weightNote) ui.weightNote.textContent = d.weightNote;
-    if (ui.mainHeading) ui.mainHeading.textContent = d.main;
-    if (ui.areasHeading) ui.areasHeading.textContent = d.areasTitle;
-    if (ui.minLevelLblText) ui.minLevelLblText.textContent = d.minLevelLbl;
-    if (ui.areaSearchLblText) ui.areaSearchLblText.textContent = d.areaSearch;
-    if (ui.areaSearchInput) ui.areaSearchInput.placeholder = d.areaSearchPh;
-    if (ui.selectAllAreasBtn) ui.selectAllAreasBtn.textContent = d.selectAllAreas;
-    if (ui.clearAreasBtn) ui.clearAreasBtn.textContent = d.clearAreas;
-    if (ui.secondHeading) ui.secondHeading.textContent = d.second;
-    if (ui.searchLblText) ui.searchLblText.textContent = d.search;
-    if (ui.searchInput) ui.searchInput.placeholder = d.searchPh;
-    if (ui.kindLblText) ui.kindLblText.textContent = d.kindLabel;
-    if (ui.optAll) ui.optAll.textContent = d.kindAll;
-    if (ui.optDisabled) ui.optDisabled.textContent = d.kindDisabled;
-    if (ui.optForbidden) ui.optForbidden.textContent = d.kindForbidden;
-    if (ui.changedOnlyText) ui.changedOnlyText.textContent = ' ' + d.changedOnly;
-    if (ui.tableRegion) ui.tableRegion.setAttribute('aria-label', d.resultsRegion);
-    if (ui.thName) ui.thName.textContent = d.thName;
-    if (ui.thKind) ui.thKind.textContent = d.thKind;
-    if (ui.thAvail) ui.thAvail.textContent = d.thAvail;
-    if (ui.thWeight) ui.thWeight.textContent = d.thWeight;
-    if (ui.prevBtn) ui.prevBtn.textContent = d.prev;
-    if (ui.nextBtn) ui.nextBtn.textContent = d.next;
-    if (ui.moreSummary) ui.moreSummary.textContent = d.more;
-    if (ui.forbiddenHint) ui.forbiddenHint.textContent = d.forbiddenHint;
-    if (ui.forbiddenRegion) ui.forbiddenRegion.setAttribute('aria-label', d.forbiddenRegion);
-    if (ui.fThName) ui.fThName.textContent = d.thName;
-    if (ui.fThAvail) ui.fThAvail.textContent = d.thAvail;
-    if (ui.fThWeight) ui.fThWeight.textContent = d.thWeight;
-    if (ui.previewHeading) ui.previewHeading.textContent = d.previewTitle;
-    if (ui.loadingEl) ui.loadingEl.textContent = d.loading;
-    if (ui.errMsgEl) ui.errMsgEl.textContent = d.errLoad;
+    ui.header.localize({ title: d.title, desc: d.desc, enable: d.on });
+    if (ui.refreshBtn) ui.refreshBtn.textContent = d.refresh;
+    if (ui.prereqRefreshBtn) ui.prereqRefreshBtn.textContent = d.refresh;
+    ui.live.localize({
+      title: d.liveTitle,
+      baseNote: d.liveBaseNote,
+      labels: { weights: d.colWeights, scope: d.colScope, minlvl: d.colMinLvl },
+    });
+    ui.prereqCard.setHeader(d.prereqTitle, d.prereqDesc);
+    ui.leaguesCard.setHeader(d.main, d.mainDesc);
+    ui.areasCard.setHeader(d.areasTitle, d.areasDesc);
+    ui.tableCardTitle.textContent = d.second;
+    ui.weightNote.textContent = d.weightNote;
+    ui.minLevelLbl.textContent = d.minLevelLbl;
+    ui.areaSearchInput.placeholder = d.areaSearch;
+    ui.areaSearchInput.setAttribute('aria-label', d.areaSearch);
+    ui.selectAllAreasBtn.textContent = d.selectAllAreas;
+    ui.clearAreasBtn.textContent = d.clearAreas;
+    ui.searchInput.placeholder = d.search;
+    ui.searchInput.setAttribute('aria-label', d.search);
+    ui.kindSel.setAttribute('aria-label', d.kindLabel);
+    ui.optAll.textContent = d.kindAll;
+    ui.optDisabled.textContent = d.kindDisabled;
+    ui.optForbidden.textContent = d.kindForbidden;
+    ui.changedOnlyText.textContent = ' ' + d.changedOnly;
+    ui.tableRegion.setAttribute('aria-label', d.resultsRegion);
+    ui.thName.textContent = d.thName;
+    ui.thKind.textContent = d.thKind;
+    ui.thAvail.textContent = d.thAvail;
+    ui.thWeight.textContent = d.thWeight;
+    ui.pager.localize({ prev: d.prev, next: d.next });
+    ui.moreSummary.textContent = d.more;
+    ui.forbiddenHint.textContent = d.forbiddenHint;
+    ui.forbiddenRegion.setAttribute('aria-label', d.forbiddenRegion);
+    ui.fThName.textContent = d.thName;
+    ui.fThAvail.textContent = d.thAvail;
+    ui.fThWeight.textContent = d.thWeight;
+    ui.loadingNotice.set(d.loading, loading);
+    ui.errNotice.set(d.errLoad, loadFailed);
+    if (ui.errNotice.actionBtn) ui.errNotice.actionBtn.textContent = d.retry;
     paintAll();
   }
 
   function mount(root) {
     if (!root) return;
-    rootEl = root;
     if (mounted) return;
     mounted = true;
 
@@ -777,136 +770,93 @@ const v14Tattoos = (() => {
       titleEl = document.createElement('h2');
       titleEl.id = 'v1428Title';
       titleEl.setAttribute('tabindex', '-1');
-      root.append(titleEl);
     }
-    ui.titleEl = titleEl;
 
-    // Top controls bar
-    const topBar = document.createElement('div');
-    topBar.className = 'v14-tools';
+    const sheet = BSUI.el('div', 'bsu-sheet');
 
-    const enableLbl = document.createElement('label');
-    const enableCb = document.createElement('input');
-    enableCb.type = 'checkbox';
-    enableCb.id = 'v1428On';
-    enableCb.checked = false;
-    enableCb.onchange = () => {
-      draftFlat.enabled = Boolean(enableCb.checked);
-      formError = '';
-      paintErrors();
-      paintStatusAndPreview();
-      syncNav();
-    };
-    const enableLblText = document.createElement('span');
-    enableLbl.append(enableCb, enableLblText);
-    ui.enableCb = enableCb;
-    ui.enableLblText = enableLblText;
+    const refreshBtn = BSUI.el('button', 'btn-sm');
+    refreshBtn.type = 'button';
+    refreshBtn.id = 'v1428RefreshBtn';
+    refreshBtn.onclick = () => loadData(true);
+    ui.refreshBtn = refreshBtn;
 
-    const previewBtn = document.createElement('button');
-    previewBtn.type = 'button';
-    previewBtn.className = 'btn-sm';
-    previewBtn.id = 'v1428PreviewBtn';
-    previewBtn.onclick = () => {
-      previewOpen = !previewOpen;
-      paintStatusAndPreview();
-    };
-    ui.previewBtn = previewBtn;
+    const header = BSUI.createEditorHeader({
+      prefix: 'v1428',
+      titleEl,
+      titleId: 'v1428Title',
+      statusId: 'v1428Status',
+      onId: 'v1428On',
+      badges: [{ id: 'v1428WeightCount', className: 'bsu-scope-badge' }],
+      showSaveActions: true,
+      extraActions: [refreshBtn],
+      onToggle: checked => {
+        draftFlat.enabled = checked;
+        formError = '';
+        paintErrors();
+        paintStatusAndPreview();
+        syncNav();
+      },
+      onSave: () => saveNow(),
+      onDiscard: () => discardDraft(),
+    });
+    ui.header = header;
 
-    const statusBadge = document.createElement('span');
-    statusBadge.id = 'v1428Status';
-    statusBadge.className = 'badge';
-    ui.statusBadge = statusBadge;
-
-    const weightsSummary = document.createElement('span');
-    weightsSummary.id = 'v1428WeightCount';
-    ui.weightsSummary = weightsSummary;
-
-    topBar.append(enableLbl, previewBtn, statusBadge, weightsSummary);
-
-    // Loading / error state
-    const loadingEl = document.createElement('p');
-    loadingEl.id = 'v1428Loading';
-    loadingEl.hidden = true;
-    ui.loadingEl = loadingEl;
-
-    const errBox = document.createElement('div');
-    errBox.id = 'v1428LoadErr';
-    errBox.setAttribute('role', 'alert');
-    errBox.hidden = true;
-    const errMsgEl = document.createElement('span');
-    const retryBtn = document.createElement('button');
-    retryBtn.type = 'button';
-    retryBtn.className = 'btn-sm';
-    retryBtn.id = 'v1428RetryBtn';
-    retryBtn.onclick = () => loadData(true);
-    errBox.append(errMsgEl, document.createTextNode(' '), retryBtn);
-    ui.errBox = errBox;
-    ui.errMsgEl = errMsgEl;
-    ui.retryBtn = retryBtn;
-
-    const blockedBanner = document.createElement('div');
-    blockedBanner.id = 'v1428BlockedBanner';
-    blockedBanner.setAttribute('role', 'status');
-    blockedBanner.hidden = true;
+    const loadingNotice = BSUI.createNotice({ id: 'v1428Loading', tone: 'info', hidden: true });
+    const errNotice = BSUI.createNotice({
+      id: 'v1428LoadErr',
+      tone: 'danger',
+      role: 'alert',
+      hidden: true,
+      retryId: 'v1428RetryBtn',
+      onAction: () => loadData(true),
+    });
+    const blockedBanner = BSUI.createNotice({ id: 'v1428BlockedBanner', tone: 'warn', role: 'status', hidden: true });
+    const formErr = BSUI.createNotice({ id: 'v1428FormErr', tone: 'danger', role: 'alert', hidden: true });
+    ui.loadingNotice = loadingNotice;
+    ui.errNotice = errNotice;
     ui.blockedBanner = blockedBanner;
-
-    const formErr = document.createElement('div');
-    formErr.id = 'v1428FormErr';
-    formErr.setAttribute('role', 'alert');
-    formErr.hidden = true;
     ui.formErr = formErr;
 
-    const scopeNote = document.createElement('p');
-    scopeNote.id = 'v1428ScopeNote';
-    ui.scopeNote = scopeNote;
+    const live = BSUI.createLiveSummary({
+      id: 'v1428PreviewBox',
+      cols: 3,
+      items: [
+        { key: 'weights', valueId: 'v1428PreviewText' },
+        { key: 'scope' },
+        { key: 'minlvl' },
+      ],
+    });
+    ui.live = live;
 
-    const weightNote = document.createElement('p');
-    weightNote.id = 'v1428WeightNote';
-    ui.weightNote = weightNote;
+    const topGrid = BSUI.createGroupGrid();
 
-    // Preview card
-    const previewBox = document.createElement('div');
-    previewBox.id = 'v1428PreviewBox';
-    previewBox.className = 'v14-card';
-    previewBox.hidden = true;
-    const previewHeading = document.createElement('strong');
-    const previewText = document.createElement('div');
-    previewText.id = 'v1428PreviewText';
-    previewBox.append(previewHeading, previewText);
-    ui.previewBox = previewBox;
-    ui.previewHeading = previewHeading;
-    ui.previewText = previewText;
+    // Prerequisites checklist card with inline Refresh button
+    const prereqCard = BSUI.createGroupCard({ id: 'v1428PrereqCard', fullWidth: true });
+    const prereqRefreshBtn = BSUI.el('button', 'btn-sm');
+    prereqRefreshBtn.type = 'button';
+    prereqRefreshBtn.id = 'v1428PrereqRefresh';
+    prereqRefreshBtn.onclick = () => loadData(true);
+    prereqCard.head.append(prereqRefreshBtn);
+    const prereqList = BSUI.el('div', 'bsu-checklist');
+    prereqList.id = 'v1428PrereqList';
+    prereqCard.body.append(prereqList);
+    ui.prereqCard = prereqCard;
+    ui.prereqRefreshBtn = prereqRefreshBtn;
+    ui.prereqList = prereqList;
 
-    // Leagues + Areas + MinLevel row
-    const scopeRow = document.createElement('div');
-    scopeRow.className = 'v14-row';
-
-    // Col 1: Leagues
-    const leaguesCol = document.createElement('div');
-    const mainHeading = document.createElement('h3');
-    mainHeading.id = 'v1428Main';
-    const leaguesCount = document.createElement('div');
+    // Leagues + Min Level card
+    const leaguesCard = BSUI.createGroupCard({ id: 'v1428LeaguesCard', titleId: 'v1428Main' });
+    const leaguesCount = BSUI.el('small', 'bsu-field-meta');
     leaguesCount.id = 'v1428LeaguesCount';
-    const leaguesList = document.createElement('div');
+    const leaguesList = BSUI.el('div', 'bsu-chip-list');
     leaguesList.id = 'v1428LeaguesList';
-    leaguesList.className = 'v14-tools';
-    leaguesCol.append(mainHeading, leaguesCount, leaguesList);
-    ui.mainHeading = mainHeading;
-    ui.leaguesCount = leaguesCount;
-    ui.leaguesList = leaguesList;
 
-    // Col 2: MinLevel
-    const lvlCol = document.createElement('div');
+    const lvlField = BSUI.el('div', 'bsu-field');
     const minLevelLbl = document.createElement('label');
     minLevelLbl.setAttribute('for', 'v1428MinLevel');
-    const minLevelLblText = document.createElement('span');
     const minLevelInput = document.createElement('input');
-    minLevelInput.type = 'number';
-    minLevelInput.id = 'v1428MinLevel';
-    minLevelInput.min = '1';
-    minLevelInput.max = '100';
-    minLevelInput.step = '1';
-    minLevelInput.value = '68';
+    minLevelInput.type = 'number'; minLevelInput.id = 'v1428MinLevel';
+    minLevelInput.min = '1'; minLevelInput.max = '100'; minLevelInput.step = '1'; minLevelInput.value = '68';
     minLevelInput.oninput = () => {
       draftFlat.minLevel = String(minLevelInput.value ?? '').trim();
       const checkRes = validateMinLevelRaw(draftFlat.minLevel);
@@ -916,213 +866,144 @@ const v14Tattoos = (() => {
       paintStatusAndPreview();
       syncNav();
     };
-    const minLevelErr = document.createElement('div');
+    const minLevelErr = BSUI.el('small', 'bsu-param-err');
     minLevelErr.id = 'v1428MinLevelErr';
     minLevelErr.setAttribute('role', 'alert');
     minLevelErr.hidden = true;
-    minLevelLbl.append(minLevelLblText, minLevelInput);
-    lvlCol.append(minLevelLbl, minLevelErr);
-    ui.minLevelLblText = minLevelLblText;
+    lvlField.append(minLevelLbl, minLevelInput, minLevelErr);
+    leaguesCard.body.append(leaguesCount, leaguesList, lvlField);
+    ui.leaguesCard = leaguesCard;
+    ui.leaguesCount = leaguesCount;
+    ui.leaguesList = leaguesList;
+    ui.minLevelLbl = minLevelLbl;
     ui.minLevelInput = minLevelInput;
     ui.minLevelErr = minLevelErr;
 
-    // Col 3: Atlas areas summary & quick buttons
-    const areasCol = document.createElement('div');
-    const areasHeading = document.createElement('h3');
-    areasHeading.id = 'v1428AreasTitle';
-    const areasCount = document.createElement('div');
+    // Verified Atlas areas card
+    const areasCard = BSUI.createGroupCard({ id: 'v1428AreasCard', titleId: 'v1428AreasTitle' });
+    const areasCount = BSUI.el('small', 'bsu-field-meta');
     areasCount.id = 'v1428AreasCount';
-    const areaTools = document.createElement('div');
-    areaTools.className = 'v14-tools';
-    const areaSearchLbl = document.createElement('label');
-    areaSearchLbl.setAttribute('for', 'v1428AreaQuery');
-    const areaSearchLblText = document.createElement('span');
+    const areaBar = BSUI.el('div', 'bsu-filter-bar');
     const areaSearchInput = document.createElement('input');
-    areaSearchInput.type = 'search';
-    areaSearchInput.id = 'v1428AreaQuery';
-    areaSearchInput.maxLength = 80;
-    areaSearchInput.oninput = () => {
-      areaQuery = String(areaSearchInput.value || '');
-      paintAreas();
-    };
-    areaSearchLbl.append(areaSearchLblText, areaSearchInput);
-
-    const selectAllAreasBtn = document.createElement('button');
-    selectAllAreasBtn.type = 'button';
-    selectAllAreasBtn.className = 'btn-sm';
-    selectAllAreasBtn.id = 'v1428SelectAllAreas';
+    areaSearchInput.type = 'search'; areaSearchInput.id = 'v1428AreaQuery'; areaSearchInput.maxLength = 80;
+    areaSearchInput.oninput = () => { areaQuery = String(areaSearchInput.value || ''); paintAreas(); };
+    const selectAllAreasBtn = BSUI.el('button', 'btn-sm');
+    selectAllAreasBtn.type = 'button'; selectAllAreasBtn.id = 'v1428SelectAllAreas';
     selectAllAreasBtn.onclick = () => {
       draftFlat.areaIds = formatListStr(metaAreas.map(a => a.id));
       formError = '';
-      paintAreas();
-      paintErrors();
-      paintStatusAndPreview();
-      syncNav();
+      paintAreas(); paintErrors(); paintStatusAndPreview(); syncNav();
     };
-
-    const clearAreasBtn = document.createElement('button');
-    clearAreasBtn.type = 'button';
-    clearAreasBtn.className = 'btn-sm';
-    clearAreasBtn.id = 'v1428ClearAreas';
+    const clearAreasBtn = BSUI.el('button', 'btn-sm');
+    clearAreasBtn.type = 'button'; clearAreasBtn.id = 'v1428ClearAreas';
     clearAreasBtn.onclick = () => {
       draftFlat.areaIds = '';
-      paintAreas();
-      paintStatusAndPreview();
-      syncNav();
+      paintAreas(); paintStatusAndPreview(); syncNav();
     };
-
-    areaTools.append(areaSearchLbl, selectAllAreasBtn, clearAreasBtn);
-    const areasRegion = document.createElement('div');
+    areaBar.append(areaSearchInput, selectAllAreasBtn, clearAreasBtn);
+    const areasRegion = BSUI.el('div', 'bsu-node-list');
     areasRegion.setAttribute('role', 'region');
-    areasRegion.setAttribute('tabindex', '0');
-    const areasList = document.createElement('div');
+    areasRegion.tabIndex = 0;
+    const areasList = BSUI.el('div', 'bsu-chip-list');
     areasList.id = 'v1428AreasList';
-    areasList.className = 'v14-tools';
     areasRegion.append(areasList);
-
-    areasCol.append(areasHeading, areasCount, areaTools, areasRegion);
-    ui.areasHeading = areasHeading;
+    areasCard.body.append(areasCount, areaBar, areasRegion);
+    ui.areasCard = areasCard;
     ui.areasCount = areasCount;
-    ui.areaSearchLblText = areaSearchLblText;
     ui.areaSearchInput = areaSearchInput;
     ui.selectAllAreasBtn = selectAllAreasBtn;
     ui.clearAreasBtn = clearAreasBtn;
     ui.areasList = areasList;
 
-    scopeRow.append(leaguesCol, lvlCol, areasCol);
+    topGrid.append(prereqCard.el, leaguesCard.el, areasCard.el);
 
-    // Main tattoos table section
-    const secondHeading = document.createElement('h3');
-    secondHeading.id = 'v1428Second';
-    ui.secondHeading = secondHeading;
+    // Tattoos catalog table card
+    const tableCard = BSUI.el('div', 'bsu-table-card');
+    const tableCardTitle = BSUI.el('h3', 'bsu-group-title');
+    tableCardTitle.id = 'v1428Second';
+    const weightNote = BSUI.el('p', 'bsu-group-desc');
+    weightNote.id = 'v1428WeightNote';
 
-    const filterBar = document.createElement('div');
-    filterBar.className = 'v14-tools';
-
-    const searchLbl = document.createElement('label');
-    searchLbl.setAttribute('for', 'v1428Query');
-    const searchLblText = document.createElement('span');
+    const filterBar = BSUI.el('div', 'bsu-filter-bar');
     const searchInput = document.createElement('input');
-    searchInput.type = 'search';
-    searchInput.id = 'v1428Query';
-    searchInput.maxLength = 80;
-    searchInput.oninput = () => {
-      searchQuery = String(searchInput.value || '');
-      tablePage = 1;
-      paintTable();
-    };
-    searchLbl.append(searchLblText, searchInput);
-    ui.searchLblText = searchLblText;
-    ui.searchInput = searchInput;
+    searchInput.type = 'search'; searchInput.id = 'v1428Query'; searchInput.maxLength = 80;
+    searchInput.oninput = () => { searchQuery = String(searchInput.value || ''); tablePage = 1; paintTable(); };
 
-    const kindLbl = document.createElement('label');
-    kindLbl.setAttribute('for', 'v1428KindSel');
-    const kindLblText = document.createElement('span');
     const kindSel = document.createElement('select');
     kindSel.id = 'v1428KindSel';
-    const optAll = document.createElement('option');
-    optAll.value = 'all';
-    const optDisabled = document.createElement('option');
-    optDisabled.value = 'disabled';
-    const optForbidden = document.createElement('option');
-    optForbidden.value = 'forbidden';
+    const optAll = document.createElement('option'); optAll.value = 'all';
+    const optDisabled = document.createElement('option'); optDisabled.value = 'disabled';
+    const optForbidden = document.createElement('option'); optForbidden.value = 'forbidden';
     kindSel.append(optAll, optDisabled, optForbidden);
-    kindSel.onchange = () => {
-      kindFilter = kindSel.value || 'all';
-      tablePage = 1;
-      paintTable();
-    };
-    kindLbl.append(kindLblText, kindSel);
-    ui.kindLblText = kindLblText;
-    ui.kindSel = kindSel;
-    ui.optAll = optAll;
-    ui.optDisabled = optDisabled;
-    ui.optForbidden = optForbidden;
+    kindSel.onchange = () => { kindFilter = kindSel.value || 'all'; tablePage = 1; paintTable(); };
 
-    const changedLbl = document.createElement('label');
+    const changedLbl = BSUI.el('label', 'chk-label');
     const changedCb = document.createElement('input');
-    changedCb.type = 'checkbox';
-    changedCb.id = 'v1428ChangedOnly';
-    changedCb.onchange = () => {
-      changedOnly = Boolean(changedCb.checked);
-      tablePage = 1;
-      paintTable();
-    };
+    changedCb.type = 'checkbox'; changedCb.id = 'v1428ChangedOnly';
+    changedCb.onchange = () => { changedOnly = Boolean(changedCb.checked); tablePage = 1; paintTable(); };
     const changedOnlyText = document.createElement('span');
     changedLbl.append(changedCb, changedOnlyText);
-    ui.changedCb = changedCb;
-    ui.changedOnlyText = changedOnlyText;
+    filterBar.append(searchInput, kindSel, changedLbl);
 
-    filterBar.append(searchLbl, kindLbl, changedLbl);
-
-    const tableRegion = document.createElement('div');
-    tableRegion.setAttribute('role', 'region');
-    tableRegion.setAttribute('tabindex', '0');
-    const table = document.createElement('table');
+    const tableRegion = BSUI.el('div', 'bsu-table-region');
+    tableRegion.setAttribute('role', 'region'); tableRegion.tabIndex = 0;
+    const table = BSUI.el('table', 'bsu-table');
     const thead = document.createElement('thead');
     const headRow = document.createElement('tr');
-    const thName = document.createElement('th');
-    thName.setAttribute('scope', 'col');
-    const thKind = document.createElement('th');
-    thKind.setAttribute('scope', 'col');
-    const thAvail = document.createElement('th');
-    thAvail.setAttribute('scope', 'col');
-    const thWeight = document.createElement('th');
-    thWeight.setAttribute('scope', 'col');
+    const thName = document.createElement('th'); thName.scope = 'col';
+    const thKind = document.createElement('th'); thKind.scope = 'col';
+    const thAvail = document.createElement('th'); thAvail.scope = 'col';
+    const thWeight = document.createElement('th'); thWeight.scope = 'col';
     headRow.append(thName, thKind, thAvail, thWeight);
     thead.append(headRow);
     const tbody = document.createElement('tbody');
     tbody.id = 'v1428Rows';
     table.append(thead, tbody);
     tableRegion.append(table);
+
+    const pager = BSUI.createPager({
+      prevId: 'v1428Prev',
+      infoId: 'v1428PageOut',
+      nextId: 'v1428Next',
+      onPrev: () => { if (tablePage > 1) { tablePage--; paintTable(); } },
+      onNext: () => { tablePage++; paintTable(); },
+    });
+
+    tableCard.append(tableCardTitle, weightNote, filterBar, tableRegion, pager.el);
+    ui.tableCardTitle = tableCardTitle;
+    ui.weightNote = weightNote;
+    ui.searchInput = searchInput;
+    ui.kindSel = kindSel;
+    ui.optAll = optAll;
+    ui.optDisabled = optDisabled;
+    ui.optForbidden = optForbidden;
+    ui.changedOnlyText = changedOnlyText;
     ui.tableRegion = tableRegion;
     ui.thName = thName;
     ui.thKind = thKind;
     ui.thAvail = thAvail;
     ui.thWeight = thWeight;
     ui.tbody = tbody;
+    ui.pager = pager;
 
-    const pager = document.createElement('div');
-    pager.className = 'v14-tools';
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.className = 'btn-sm';
-    prevBtn.id = 'v1428Prev';
-    prevBtn.onclick = () => { if (tablePage > 1) { tablePage--; paintTable(); } };
-    const pageOut = document.createElement('output');
-    pageOut.id = 'v1428PageOut';
-    pageOut.setAttribute('aria-live', 'polite');
-    const nextBtn = document.createElement('button');
-    nextBtn.type = 'button';
-    nextBtn.className = 'btn-sm';
-    nextBtn.id = 'v1428Next';
-    nextBtn.onclick = () => { tablePage++; paintTable(); };
-    pager.append(prevBtn, pageOut, nextBtn);
-    ui.prevBtn = prevBtn;
-    ui.pageOut = pageOut;
-    ui.nextBtn = nextBtn;
-
-    // Closed details for Forbidden tattoos (7 classes)
-    const moreDet = document.createElement('details');
+    // Collapsible Forbidden Ascendancy tattoos card
+    const forbCard = BSUI.el('div', 'bsu-table-card');
+    const moreDet = BSUI.el('details', 'bsu-table-details');
     moreDet.id = 'v1428MoreDet';
     moreDet.open = false;
     const moreSummary = document.createElement('summary');
     moreSummary.id = 'v1428More';
-    const forbiddenHint = document.createElement('p');
+    const forbiddenHint = BSUI.el('p', 'bsu-group-desc');
     forbiddenHint.id = 'v1428ForbiddenHint';
 
-    const forbiddenRegion = document.createElement('div');
-    forbiddenRegion.setAttribute('role', 'region');
-    forbiddenRegion.setAttribute('tabindex', '0');
-    const fTable = document.createElement('table');
+    const forbiddenRegion = BSUI.el('div', 'bsu-table-region');
+    forbiddenRegion.setAttribute('role', 'region'); forbiddenRegion.tabIndex = 0;
+    const fTable = BSUI.el('table', 'bsu-table');
     const fHead = document.createElement('thead');
     const fHeadRow = document.createElement('tr');
-    const fThName = document.createElement('th');
-    fThName.setAttribute('scope', 'col');
-    const fThAvail = document.createElement('th');
-    fThAvail.setAttribute('scope', 'col');
-    const fThWeight = document.createElement('th');
-    fThWeight.setAttribute('scope', 'col');
+    const fThName = document.createElement('th'); fThName.scope = 'col';
+    const fThAvail = document.createElement('th'); fThAvail.scope = 'col';
+    const fThWeight = document.createElement('th'); fThWeight.scope = 'col';
     fHeadRow.append(fThName, fThAvail, fThWeight);
     fHead.append(fHeadRow);
     const forbiddenTbody = document.createElement('tbody');
@@ -1130,7 +1011,7 @@ const v14Tattoos = (() => {
     fTable.append(fHead, forbiddenTbody);
     forbiddenRegion.append(fTable);
     moreDet.append(moreSummary, forbiddenHint, forbiddenRegion);
-    ui.moreDet = moreDet;
+    forbCard.append(moreDet);
     ui.moreSummary = moreSummary;
     ui.forbiddenHint = forbiddenHint;
     ui.forbiddenRegion = forbiddenRegion;
@@ -1139,23 +1020,8 @@ const v14Tattoos = (() => {
     ui.fThWeight = fThWeight;
     ui.forbiddenTbody = forbiddenTbody;
 
-    root.append(
-      topBar,
-      loadingEl,
-      errBox,
-      blockedBanner,
-      formErr,
-      scopeNote,
-      weightNote,
-      previewBox,
-      scopeRow,
-      secondHeading,
-      filterBar,
-      tableRegion,
-      pager,
-      moreDet
-    );
-
+    sheet.append(header.el, loadingNotice.el, errNotice.el, blockedBanner.el, formErr.el, live.el, topGrid, tableCard, forbCard);
+    root.replaceChildren(sheet);
     applyTexts();
   }
 
@@ -1167,11 +1033,8 @@ const v14Tattoos = (() => {
     const isCurrent = loadReq.begin();
     loading = true;
     loadFailed = false;
-    if (ui.loadingEl) {
-      ui.loadingEl.textContent = L().loading;
-      ui.loadingEl.hidden = false;
-    }
-    if (ui.errBox) ui.errBox.hidden = true;
+    if (ui.loadingNotice) ui.loadingNotice.set(L().loading, true);
+    if (ui.errNotice) ui.errNotice.set('', false);
 
     const res = typeof BS14 !== 'undefined' && typeof BS14.getSection === 'function'
       ? await BS14.getSection(SLUG, { query: { lang: curLang() }, signal: activeSignal, isCurrent })
@@ -1179,12 +1042,11 @@ const v14Tattoos = (() => {
 
     if (!isCurrent()) return;
     loading = false;
-    if (ui.loadingEl) ui.loadingEl.hidden = true;
+    if (ui.loadingNotice) ui.loadingNotice.set('', false);
 
     if (!res || !res.ok || !res.data || res.data.ok === false) {
       loadFailed = true;
-      if (ui.errMsgEl) ui.errMsgEl.textContent = L().errLoad;
-      if (ui.errBox) ui.errBox.hidden = false;
+      if (ui.errNotice) ui.errNotice.set(L().errLoad, true);
       paintAll();
       return;
     }
@@ -1279,12 +1141,8 @@ const v14Tattoos = (() => {
     activeSignal = signal;
     ensureNavRegistered();
     applyTexts();
-    if (!loaded || !hasDraftChanges()) {
-      loadData(false);
-    } else {
-      paintAll();
-      syncNav();
-    }
+    if (!loaded || !hasDraftChanges()) loadData(false);
+    else { paintAll(); syncNav(); }
   }
 
   function localize(root) {

@@ -1,28 +1,44 @@
-// Balance Studio V14-38 Map device rules Hub tab & v14.kirac bsSync domain (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses apiRequest() exclusively, never resets studioSignal.
+// Balance Studio V14-38 Map device rules (Kirac) Hub tab & v14.kirac bsSync domain (7075 Admin only; never loaded on 7076).
+// Classic script, pure DOM API only, uses BSUI + apiRequest() exclusively, never resets studioSignal.
 const V14_KIRAC_I18N = {
   ru: {
     btn: 'Правила устройства карт',
     title: 'Правила устройства карт',
-    main: 'Усиление',
-    second: 'Ступени карты',
-    more: 'Без оплаты',
+    desc: 'Бесплатное постоянное усиление для обычных карт Атласа, защита при открытии и Натиск монстров.',
+    main: 'Бесплатное усиление',
+    mainDesc: 'Одно бесплатное постоянное правило для каждой подходящей обычной карты Атласа. Валюта не списывается.',
+    second: 'Ступени карты (1–16)',
+    more: 'Доступность эффектов',
+    guardsCard: 'Защита открытия и Натиск',
+    guardsDesc: 'Защита срабатывает первой на опознанной карте; Натиск действует на все области лиги с этим свойством.',
     on: 'Включить',
-    regen: 'Запретить без регенерации',
-    shield: 'Запретить без перезарядки щита',
+    regen: 'Запретить «без регенерации»',
+    shield: 'Запретить «без перезарядки щита»',
     onslaught: 'Натиск монстров',
-    preview: 'Примерить',
     retry: 'Повторить',
+    statusOff: 'Выключено',
+    statusOn: 'Активно',
+    statusIdle: 'Включено без правил',
+    effectLbl: 'Тип усиления',
     amountLbl: 'Добавка',
     minTierLbl: 'Мин. ступень',
     maxTierLbl: 'Макс. ступень',
-    onslaughtHint: 'Действует на все области с этим свойством в лиге (без фильтра по ступени). Исходное значение — 20%.',
+    onslaughtHint: 'Действует на все области с этим свойством в лиге (без фильтра по ступени). Базовое значение — 20%.',
     guardHint: 'Защита проверяется первой для опознанной карты и не зависит от бесплатного усиления и диапазона ступеней.',
-    freeNote: 'Одно бесплатное постоянное правило для каждой подходящей новой обычной карты Атласа. Валюта не списывается.',
-    leaguesExtrasTitle: 'Отдельные добавки из настроек лиг',
-    leaguesExtrasOff: 'Общие добавки лиг выключены.',
-    leaguesExtrasLine: (sh, bx, pk) => `Святилища: +${sh}, Ларцы: +${bx}, Размер групп: +${pk}%`,
-    onslaughtUnavailable: 'База Натиска монстров недоступна или изменена внешним оверлеем.',
+    availFreeTitle: 'Бесплатное усиление',
+    availFreeOk: 'Доступно · без списания валюты',
+    availGuardTitle: 'Защита свойств карты',
+    availGuardOk: 'Доступна для опознанных карт',
+    availGuardNo: 'Недоступна на текущем сервере',
+    availOnslaughtTitle: 'База Натиска монстров',
+    availOnslaughtOk: base => `Доступна · база ${base}%`,
+    availOnslaughtNo: 'Недоступна или изменена внешним слоем',
+    leaguesExtrasTitle: 'Добавки из настроек лиг',
+    leaguesExtrasOff: 'Общие добавки лиг выключены',
+    leaguesExtrasLine: (sh, bx, pk) => `Святилища +${sh}, Ларцы +${bx}, Группы +${pk}%`,
+    tagOk: 'Доступно',
+    tagOff: 'Выключено',
+    tagNo: 'Недоступно',
     effNone: 'Нет усиления',
     effShrines: 'Святилища',
     effBoxes: 'Ларцы',
@@ -35,36 +51,57 @@ const V14_KIRAC_I18N = {
     errTiers: 'Укажите ступени от 1 до 16 (мин. не больше макс.).',
     errOnslaught: 'Введите целое число от 0 до 40.',
     savedToast: 'Правила устройства карт сохранены.',
-    previewTitle: 'Предпросмотр правила открытия',
-    previewOff: 'Раздел выключен: карты открываются по стандартным правилам.',
-    previewBonus: (eff, amt, minT, maxT) => `Бесплатное усиление для T${minT}–T${maxT}: ${eff} +${amt}`,
-    previewNoBonus: 'Бесплатное усиление не выбрано.',
-    previewGuards: list => `Защита при открытии: ${list}`,
-    previewOnslaught: pct => `Натиск монстров: ${pct}% к трём скоростям`,
+    liveTitle: 'Живой итог открытия карты',
+    liveBaseNote: 'Бесплатное правило · без валюты',
+    colBonus: 'Бесплатное усиление',
+    colGuards: 'Защита свойств',
+    colOnslaught: 'Натиск монстров',
+    previewOff: 'Выключено',
+    previewBonus: (eff, amt, minT, maxT) => `${eff} +${amt} (T${minT}–T${maxT})`,
+    previewNoBonus: 'Не выбрано',
+    previewGuardsNone: 'Без ограничений',
+    previewOnslaught: pct => `${pct}% к скоростям`,
+    baseOnslaught: v => `База: ${v}%`,
     resetAria: v => `Вернуть ${v}`,
   },
   en: {
     btn: 'Map device rules',
     title: 'Map device rules',
-    main: 'Enhancement',
-    second: 'Map tiers',
-    more: 'Free',
+    desc: 'Free persistent enhancement for regular Atlas maps, opening guards, and Monster Onslaught.',
+    main: 'Free enhancement',
+    mainDesc: 'One free persistent rule applied to each eligible newly opened regular Atlas map. No currency is charged.',
+    second: 'Map tiers (1–16)',
+    more: 'Effect availability',
+    guardsCard: 'Opening guards and Onslaught',
+    guardsDesc: 'Guards run first on identified maps; Onslaught scales all league areas with that modifier.',
     on: 'Enable',
     regen: 'Block no regeneration',
     shield: 'Block no ES recharge',
     onslaught: 'Monster Onslaught',
-    preview: 'Preview',
     retry: 'Retry',
+    statusOff: 'Disabled',
+    statusOn: 'Active',
+    statusIdle: 'Enabled with no rules',
+    effectLbl: 'Enhancement type',
     amountLbl: 'Bonus amount',
     minTierLbl: 'Min tier',
     maxTierLbl: 'Max tier',
     onslaughtHint: 'Applies to all areas with this modifier in the league regardless of tier filter. Base value is 20%.',
     guardHint: 'Guards run first on identified maps independently of the free enhancement and tier bounds.',
-    freeNote: 'One free persistent rule applied to each eligible newly opened regular Atlas map. No currency is charged.',
+    availFreeTitle: 'Free enhancement',
+    availFreeOk: 'Available · zero currency cost',
+    availGuardTitle: 'Map mod guards',
+    availGuardOk: 'Available for identified maps',
+    availGuardNo: 'Unavailable on current server',
+    availOnslaughtTitle: 'Monster Onslaught baseline',
+    availOnslaughtOk: base => `Available · base ${base}%`,
+    availOnslaughtNo: 'Unavailable or overridden externally',
     leaguesExtrasTitle: 'Separate League Mechanics extras',
-    leaguesExtrasOff: 'League Mechanics extras are currently disabled.',
-    leaguesExtrasLine: (sh, bx, pk) => `Shrines: +${sh}, Strongboxes: +${bx}, Pack size: +${pk}%`,
-    onslaughtUnavailable: 'Monster Onslaught baseline is unavailable or modified by another overlay.',
+    leaguesExtrasOff: 'League Mechanics extras are disabled',
+    leaguesExtrasLine: (sh, bx, pk) => `Shrines +${sh}, Strongboxes +${bx}, Pack size +${pk}%`,
+    tagOk: 'Available',
+    tagOff: 'Off',
+    tagNo: 'Unavailable',
     effNone: 'No enhancement',
     effShrines: 'Shrines',
     effBoxes: 'Strongboxes',
@@ -77,12 +114,17 @@ const V14_KIRAC_I18N = {
     errTiers: 'Enter tiers from 1 to 16 (min must not exceed max).',
     errOnslaught: 'Enter a whole number from 0 to 40.',
     savedToast: 'Map device rules saved.',
-    previewTitle: 'Map opening rule preview',
-    previewOff: 'Section disabled: maps open with default rules.',
-    previewBonus: (eff, amt, minT, maxT) => `Free enhancement for T${minT}–T${maxT}: ${eff} +${amt}`,
-    previewNoBonus: 'No free enhancement selected.',
-    previewGuards: list => `Opening guards: ${list}`,
-    previewOnslaught: pct => `Monster Onslaught: ${pct}% to all three speeds`,
+    liveTitle: 'Live map opening summary',
+    liveBaseNote: 'Free rule · no currency charged',
+    colBonus: 'Free enhancement',
+    colGuards: 'Opening guards',
+    colOnslaught: 'Monster Onslaught',
+    previewOff: 'Disabled',
+    previewBonus: (eff, amt, minT, maxT) => `${eff} +${amt} (T${minT}–T${maxT})`,
+    previewNoBonus: 'None',
+    previewGuardsNone: 'No blocks',
+    previewOnslaught: pct => `${pct}% to all speeds`,
+    baseOnslaught: v => `Base: ${v}%`,
     resetAria: v => `Reset to ${v}`,
   }
 };
@@ -112,10 +154,10 @@ const v14Kirac = (() => {
   let rawMinTier = '1';
   let rawMaxTier = '16';
   let rawOnslaught = '20';
-  let previewOpen = false;
-  let detailsOpen = false;
   let activeHost = null;
   let activeTokenCheck = null;
+  let headerRef = null;
+  let liveRef = null;
 
   function makeDefault() {
     return {
@@ -334,32 +376,47 @@ const v14Kirac = (() => {
     if (activeHost && activeHost.isConnected) paint(activeHost);
   }
 
-  function updatePreview() {
-    if (!activeHost) return;
-    const box = activeHost.querySelector('#v1438PreviewBox');
-    if (!box) return;
-    box.hidden = !previewOpen;
-    if (!previewOpen) return;
+  function leave() {
+    req.cancel();
+    loading = false;
+    activeHost = null;
+    activeTokenCheck = null;
+    headerRef = null;
+    liveRef = null;
+  }
+
+  function updateSummary() {
     const t = tt();
-    const out = box.querySelector('#v1438PreviewOut');
-    if (!out) return;
-    const lines = [];
-    if (!draft.enabled) lines.push(t.previewOff);
-    else {
-      const effName = draft.effect === 'shrines' ? t.effShrines : draft.effect === 'boxes' ? t.effBoxes : draft.effect === 'pack' ? t.effPack : '';
-      if (effName && draft.amount > 0) lines.push(t.previewBonus(effName, draft.amount, draft.minTier, draft.maxTier));
-      else lines.push(t.previewNoBonus);
-      const guards = [];
-      if (draft.blockNoRegen) guards.push(t.regen);
-      if (draft.blockNoEsRecharge) guards.push(t.shield);
-      if (guards.length) lines.push(t.previewGuards(guards.join(', ')));
-      if (draft.onslaughtPct !== 20) lines.push(t.previewOnslaught(draft.onslaughtPct));
+    const chk = validate();
+    const activeCnt = computeActiveCount();
+    if (headerRef) {
+      if (!draft.enabled) headerRef.setStatus(t.statusOff, '');
+      else if (activeCnt === 0) headerRef.setStatus(t.statusIdle, 'warn');
+      else headerRef.setStatus(t.statusOn, 'ok');
+      headerRef.setDirtyState({ dirty: computeDirtyCount() > 0, valid: chk.ok, saving });
     }
-    out.replaceChildren(...lines.map(txt => {
-      const div = document.createElement('div');
-      div.textContent = txt;
-      return div;
-    }));
+    if (!liveRef) return;
+    if (!draft.enabled) {
+      liveRef.setMetric('bonus', t.previewOff, { tone: '' });
+      liveRef.setMetric('guards', t.previewOff, { tone: '' });
+      liveRef.setMetric('onslaught', t.previewOnslaught(meta?.onslaughtBase ?? 20), { tone: '' });
+      return;
+    }
+    const effName = draft.effect === 'shrines' ? t.effShrines : draft.effect === 'boxes' ? t.effBoxes : draft.effect === 'pack' ? t.effPack : '';
+    if (effName && draft.amount > 0) {
+      liveRef.setMetric('bonus', t.previewBonus(effName, draft.amount, draft.minTier, draft.maxTier), { tone: 'ok' });
+    } else {
+      liveRef.setMetric('bonus', t.previewNoBonus, { tone: '' });
+    }
+    const guards = [];
+    if (draft.blockNoRegen) guards.push(t.regen);
+    if (draft.blockNoEsRecharge) guards.push(t.shield);
+    liveRef.setMetric('guards', guards.length ? guards.join(' · ') : t.previewGuardsNone, {
+      tone: guards.length ? 'accent' : '',
+    });
+    liveRef.setMetric('onslaught', t.previewOnslaught(draft.onslaughtPct), {
+      tone: draft.onslaughtPct !== 20 ? 'accent' : '',
+    });
   }
 
   function paint(host) {
@@ -368,83 +425,84 @@ const v14Kirac = (() => {
     const chk = validate();
     host.replaceChildren();
 
-    const card = document.createElement('div');
-    card.className = 'v14-card';
-    card.id = 'v1438';
-    card.setAttribute('aria-labelledby', 'v1438Title');
+    const sheet = BSUI.el('div', 'bsu-sheet');
+    sheet.id = 'v1438';
+    sheet.setAttribute('aria-labelledby', 'v1438Title');
 
-    const titleEl = document.createElement('h2');
-    titleEl.id = 'v1438Title';
-    titleEl.tabIndex = -1;
-    titleEl.textContent = t.title;
-    card.append(titleEl);
+    headerRef = BSUI.createEditorHeader({
+      prefix: 'v1438',
+      titleId: 'v1438Title',
+      statusId: 'v1438Status',
+      onId: 'v1438On',
+      showSaveActions: false,
+      onToggle: checked => {
+        draft.enabled = checked;
+        updateSummary();
+        notify('draft');
+      },
+    });
+    headerRef.localize({ title: t.title, desc: t.desc, enable: t.on });
+    if (headerRef.onInput) {
+      headerRef.onInput.checked = Boolean(draft.enabled);
+      headerRef.onInput.disabled = saving;
+    }
+    sheet.append(headerRef.el);
 
     if (loading && !loaded) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = t.loading;
-      card.append(p);
-      host.append(card);
+      const n = BSUI.createNotice({ tone: 'info' });
+      n.set(t.loading, true);
+      sheet.append(n.el);
+      host.append(sheet);
+      updateSummary();
       return;
     }
 
     if (loadError && !loaded) {
-      const ew = document.createElement('div');
-      ew.className = 'v14-tools';
-      const msg = document.createElement('span');
-      msg.textContent = t.errLoad;
-      const retry = document.createElement('button');
-      retry.type = 'button';
-      retry.className = 'btn-sm';
-      retry.textContent = t.retry;
-      retry.onclick = () => ensureLoaded(true);
-      ew.append(msg, retry);
-      card.append(ew);
-      host.append(card);
+      const n = BSUI.createNotice({
+        tone: 'danger',
+        role: 'alert',
+        retryId: 'v1438Retry',
+        onAction: () => ensureLoaded(true),
+      });
+      n.set(t.errLoad, true);
+      if (n.actionBtn) n.actionBtn.textContent = t.retry;
+      sheet.append(n.el);
+      host.append(sheet);
+      updateSummary();
       return;
     }
 
-    const tools = document.createElement('div');
-    tools.className = 'v14-tools';
-    const onLbl = document.createElement('label');
-    const onInp = document.createElement('input');
-    onInp.id = 'v1438On';
-    onInp.type = 'checkbox';
-    onInp.checked = Boolean(draft.enabled);
-    onInp.disabled = saving;
-    onInp.onchange = () => { draft.enabled = onInp.checked; updatePreview(); notify('draft'); };
-    onLbl.append(onInp, document.createTextNode(' ' + t.on));
+    liveRef = BSUI.createLiveSummary({
+      id: 'v1438PreviewBox',
+      cols: 3,
+      items: [
+        { key: 'bonus', valueId: 'v1438PreviewOut' },
+        { key: 'guards' },
+        { key: 'onslaught' },
+      ],
+    });
+    liveRef.localize({
+      title: t.liveTitle,
+      baseNote: t.liveBaseNote,
+      labels: {
+        bonus: t.colBonus,
+        guards: t.colGuards,
+        onslaught: t.colOnslaught,
+      },
+    });
+    sheet.append(liveRef.el);
 
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.id = 'v1438PreviewBtn';
-    prevBtn.className = 'btn-sm';
-    prevBtn.textContent = t.preview;
-    prevBtn.onclick = () => { previewOpen = !previewOpen; updatePreview(); };
-    tools.append(onLbl, prevBtn);
-    card.append(tools);
+    const grid = BSUI.createGroupGrid();
 
-    const pBox = document.createElement('div');
-    pBox.id = 'v1438PreviewBox';
-    pBox.className = 'v14-card';
-    pBox.hidden = !previewOpen;
-    const pTitle = document.createElement('strong');
-    pTitle.textContent = t.previewTitle;
-    const pOut = document.createElement('div');
-    pOut.id = 'v1438PreviewOut';
-    pBox.append(pTitle, pOut);
-    card.append(pBox);
+    // Card 1: Free enhancement & tiers paired with Effect availability status
+    const freeCard = BSUI.createGroupCard({ id: 'v1438FreeCard', titleId: 'v1438Main' });
+    freeCard.setHeader(t.main, t.mainDesc);
+    freeCard.setEditCount(draft.effect !== 'none' && draft.amount > 0 ? 1 : 0);
 
-    // Row 1: Enhancement + amount + tier range
-    const row = document.createElement('div');
-    row.className = 'v14-row';
-    row.style.marginTop = '12px';
-
+    const effField = BSUI.el('div', 'bsu-field');
     const effLbl = document.createElement('label');
     effLbl.setAttribute('for', 'v1438Effect');
-    const effSpan = document.createElement('span');
-    effSpan.id = 'v1438Main';
-    effSpan.textContent = t.main;
+    effLbl.textContent = t.effectLbl;
     const effSel = document.createElement('select');
     effSel.id = 'v1438Effect';
     effSel.disabled = saving;
@@ -463,191 +521,156 @@ const v14Kirac = (() => {
       notify('draft');
       paint(host);
     };
-    effLbl.append(effSpan, effSel);
+    effField.append(effLbl, effSel);
 
-    const amtWrap = document.createElement('div');
-    const amtLbl = document.createElement('label');
-    amtLbl.setAttribute('for', 'v1438Amount');
-    amtLbl.textContent = t.amountLbl;
-    const amtTools = document.createElement('div');
-    amtTools.className = 'v14-tools';
     const maxA = maxAmtFor(draft.effect);
-    const amtRange = document.createElement('input');
-    amtRange.type = 'range';
-    amtRange.id = 'v1438AmountRange';
-    amtRange.min = '0';
-    amtRange.max = String(Math.max(1, maxA));
-    amtRange.step = '1';
-    amtRange.value = String(Math.min(maxA, Math.max(0, draft.amount)));
-    amtRange.disabled = saving || draft.effect === 'none';
-    const amtIn = document.createElement('input');
-    amtIn.type = 'number';
-    amtIn.id = 'v1438Amount';
-    amtIn.min = '0';
-    amtIn.max = String(maxA);
-    amtIn.step = '1';
-    amtIn.value = rawAmount;
-    amtIn.disabled = saving || draft.effect === 'none';
-    amtIn.setAttribute('aria-invalid', String(Boolean(chk.errors.amount)));
-    amtIn.setAttribute('aria-describedby', 'v1438AmountErr');
-    const amtErr = document.createElement('small');
-    amtErr.id = 'v1438AmountErr';
-    amtErr.setAttribute('role', 'alert');
-    amtErr.style.color = 'var(--danger)';
-    amtErr.hidden = !chk.errors.amount;
-    amtErr.textContent = chk.errors.amount || '';
-    amtRange.oninput = () => { rawAmount = String(amtRange.value); draft.amount = Number(amtRange.value); amtIn.value = rawAmount; updatePreview(); notify('draft'); };
-    amtIn.oninput = () => {
-      rawAmount = String(amtIn.value);
-      const v = validate();
-      if (!v.errors.amount) draft.amount = v.payload.amount;
-      amtErr.hidden = !v.errors.amount;
-      amtErr.textContent = v.errors.amount || '';
-      amtIn.setAttribute('aria-invalid', String(Boolean(v.errors.amount)));
-      if (!v.errors.amount) amtRange.value = String(v.payload.amount);
-      updatePreview();
-      notify('draft');
-    };
-    amtTools.append(amtRange, amtIn);
-    amtWrap.append(amtLbl, amtTools, amtErr);
+    const amtRow = BSUI.createParamRow({
+      inputId: 'v1438Amount',
+      rangeId: 'v1438AmountRange',
+      errId: 'v1438AmountErr',
+      baseValue: 0,
+      min: 0,
+      max: Math.max(1, maxA),
+      step: 1,
+      unit: draft.effect === 'pack' ? '%' : '',
+      onChange: rawStr => {
+        rawAmount = rawStr === '' ? '0' : String(rawStr);
+        const v = validate();
+        if (!v.errors.amount) draft.amount = v.payload.amount;
+        amtRow.sync(rawAmount === '0' ? '' : rawAmount, v.errors.amount || '', saving || draft.effect === 'none');
+        freeCard.setEditCount(draft.effect !== 'none' && draft.amount > 0 ? 1 : 0);
+        updateSummary();
+        notify('draft');
+      },
+    });
+    amtRow.localize({
+      label: t.amountLbl,
+      baseText: `${BSUI.dict().basePrefix} 0`,
+      rangeText: `0–${maxA}${draft.effect === 'pack' ? '%' : ''}`,
+      resetAria: t.resetAria('0'),
+    });
+    amtRow.sync(rawAmount === '0' ? '' : rawAmount, chk.errors.amount || '', saving || draft.effect === 'none');
 
-    const tierWrap = document.createElement('div');
-    const tierHead = document.createElement('strong');
-    tierHead.id = 'v1438Second';
-    tierHead.textContent = t.second;
-    const tierTools = document.createElement('div');
-    tierTools.className = 'v14-tools';
+    const tierSub = BSUI.el('div', 'bsu-subblock');
+    const tierTitle = BSUI.el('span', 'bsu-subblock-title', t.second);
+    tierTitle.id = 'v1438Second';
+    const tierGrid = BSUI.el('div', 'bsu-form-grid cols-2');
+    const minField = BSUI.el('div', 'bsu-field');
+    const minLbl = document.createElement('label'); minLbl.setAttribute('for', 'v1438MinTier'); minLbl.textContent = t.minTierLbl;
     const minIn = document.createElement('input');
     minIn.type = 'number'; minIn.id = 'v1438MinTier'; minIn.min = '1'; minIn.max = '16'; minIn.step = '1';
-    minIn.value = rawMinTier; minIn.disabled = saving; minIn.setAttribute('aria-label', t.minTierLbl);
+    minIn.value = rawMinTier; minIn.disabled = saving;
+    minField.append(minLbl, minIn);
+
+    const maxField = BSUI.el('div', 'bsu-field');
+    const maxLbl = document.createElement('label'); maxLbl.setAttribute('for', 'v1438MaxTier'); maxLbl.textContent = t.maxTierLbl;
     const maxIn = document.createElement('input');
     maxIn.type = 'number'; maxIn.id = 'v1438MaxTier'; maxIn.min = '1'; maxIn.max = '16'; maxIn.step = '1';
-    maxIn.value = rawMaxTier; maxIn.disabled = saving; maxIn.setAttribute('aria-label', t.maxTierLbl);
-    const tierErr = document.createElement('small');
-    tierErr.id = 'v1438TierErr'; tierErr.setAttribute('role', 'alert'); tierErr.style.color = 'var(--danger)';
-    tierErr.hidden = !chk.errors.tiers; tierErr.textContent = chk.errors.tiers || '';
+    maxIn.value = rawMaxTier; maxIn.disabled = saving;
+    maxField.append(maxLbl, maxIn);
+
+    const tierErr = BSUI.el('small', 'bsu-param-err', chk.errors.tiers || '');
+    tierErr.id = 'v1438TierErr';
+    tierErr.setAttribute('role', 'alert');
+    tierErr.hidden = !chk.errors.tiers;
+
     const onTierInput = () => {
       rawMinTier = String(minIn.value);
       rawMaxTier = String(maxIn.value);
       const v = validate();
       if (!v.errors.tiers) { draft.minTier = v.payload.minTier; draft.maxTier = v.payload.maxTier; }
-      tierErr.hidden = !v.errors.tiers; tierErr.textContent = v.errors.tiers || '';
-      updatePreview(); notify('draft');
+      tierErr.hidden = !v.errors.tiers;
+      tierErr.textContent = v.errors.tiers || '';
+      updateSummary();
+      notify('draft');
     };
     minIn.oninput = onTierInput;
     maxIn.oninput = onTierInput;
-    tierTools.append(minIn, document.createTextNode(' – '), maxIn);
-    tierWrap.append(tierHead, tierTools, tierErr);
+    tierGrid.append(minField, maxField);
+    tierSub.append(tierTitle, tierGrid, tierErr);
 
-    row.append(effLbl, amtWrap, tierWrap);
-    card.append(row);
-
-    // Guards
-    const guardTools = document.createElement('div');
-    guardTools.className = 'v14-tools';
-    guardTools.style.marginTop = '12px';
-    const regenLbl = document.createElement('label');
-    const regenCb = document.createElement('input');
-    regenCb.type = 'checkbox'; regenCb.id = 'v1438RegenCb'; regenCb.checked = Boolean(draft.blockNoRegen); regenCb.disabled = saving;
-    regenCb.onchange = () => { draft.blockNoRegen = regenCb.checked; updatePreview(); notify('draft'); };
-    const regenSpan = document.createElement('span'); regenSpan.id = 'v1438Regen'; regenSpan.textContent = t.regen;
-    regenLbl.append(regenCb, document.createTextNode(' '), regenSpan);
-
-    const shLbl = document.createElement('label');
-    const shCb = document.createElement('input');
-    shCb.type = 'checkbox'; shCb.id = 'v1438ShieldCb'; shCb.checked = Boolean(draft.blockNoEsRecharge); shCb.disabled = saving;
-    shCb.onchange = () => { draft.blockNoEsRecharge = shCb.checked; updatePreview(); notify('draft'); };
-    const shSpan = document.createElement('span'); shSpan.id = 'v1438Shield'; shSpan.textContent = t.shield;
-    shLbl.append(shCb, document.createTextNode(' '), shSpan);
-
-    guardTools.append(regenLbl, shLbl);
-    card.append(guardTools);
-
-    const guardNote = document.createElement('p');
-    guardNote.className = 'muted';
-    guardNote.textContent = t.guardHint;
-    card.append(guardNote);
-
-    // Monster Onslaught
-    const onsHead = document.createElement('h3');
-    onsHead.id = 'v1438Onslaught';
-    onsHead.textContent = t.onslaught;
-    card.append(onsHead);
-    if (meta?.onslaughtAvailable === false) {
-      const warn = document.createElement('p');
-      warn.className = 'badge danger';
-      warn.textContent = t.onslaughtUnavailable;
-      card.append(warn);
-    }
-    const onsTools = document.createElement('div');
-    onsTools.className = 'v14-tools';
-    const onsRange = document.createElement('input');
-    onsRange.type = 'range'; onsRange.id = 'v1438OnslaughtRange'; onsRange.min = '0'; onsRange.max = '40'; onsRange.step = '1';
-    onsRange.value = String(Math.min(40, Math.max(0, draft.onslaughtPct)));
-    onsRange.disabled = saving || meta?.onslaughtAvailable === false;
-    const onsIn = document.createElement('input');
-    onsIn.type = 'number'; onsIn.id = 'v1438OnslaughtVal'; onsIn.min = '0'; onsIn.max = '40'; onsIn.step = '1';
-    onsIn.value = rawOnslaught; onsIn.disabled = saving || meta?.onslaughtAvailable === false;
-    onsIn.setAttribute('aria-label', t.onslaught);
-    onsIn.setAttribute('aria-invalid', String(Boolean(chk.errors.onslaught)));
-    const onsResetWrap = document.createElement('span');
-    const onsReset = document.createElement('button');
-    onsReset.type = 'button'; onsReset.className = 'btn-sm'; onsReset.textContent = '↺';
-    onsReset.hidden = rawOnslaught.trim() === '20';
-    onsReset.setAttribute('aria-label', t.resetAria('20%'));
-    onsReset.onclick = () => {
-      draft.onslaughtPct = 20; rawOnslaught = '20';
-      onsIn.value = '20'; onsRange.value = '20'; onsReset.hidden = true;
-      updatePreview(); notify('draft');
+    // Effect availability status checklist right inside card
+    const availHead = BSUI.el('div', 'bsu-subsec-title', t.more);
+    availHead.id = 'v1438More';
+    const checklist = BSUI.el('div', 'bsu-checklist');
+    const addStatusItem = (titleTxt, detailTxt, tone, badgeTxt) => {
+      const item = BSUI.el('div', 'bsu-check-item' + (tone ? ' is-' + tone : ''));
+      const main = BSUI.el('div', 'bsu-check-main');
+      main.append(BSUI.el('span', 'bsu-check-title', titleTxt), BSUI.el('span', 'bsu-check-detail', detailTxt));
+      const b = BSUI.el('span', 'badge' + (tone === 'ok' ? ' ok' : tone === 'danger' ? ' danger' : ''), badgeTxt);
+      item.append(main, b);
+      checklist.append(item);
     };
-    onsResetWrap.append(onsReset);
-    const onsErr = document.createElement('small');
-    onsErr.id = 'v1438OnslaughtErr'; onsErr.setAttribute('role', 'alert'); onsErr.style.color = 'var(--danger)';
-    onsErr.hidden = !chk.errors.onslaught; onsErr.textContent = chk.errors.onslaught || '';
-    onsRange.oninput = () => {
-      rawOnslaught = String(onsRange.value); draft.onslaughtPct = Number(onsRange.value);
-      onsIn.value = rawOnslaught; onsReset.hidden = rawOnslaught === '20';
-      updatePreview(); notify('draft');
-    };
-    onsIn.oninput = () => {
-      rawOnslaught = String(onsIn.value);
-      const v = validate();
-      if (!v.errors.onslaught) { draft.onslaughtPct = v.payload.onslaughtPct; onsRange.value = String(v.payload.onslaughtPct); }
-      onsReset.hidden = rawOnslaught.trim() === '20';
-      onsErr.hidden = !v.errors.onslaught; onsErr.textContent = v.errors.onslaught || '';
-      onsIn.setAttribute('aria-invalid', String(Boolean(v.errors.onslaught)));
-      updatePreview(); notify('draft');
-    };
-    onsTools.append(onsRange, onsIn, onsResetWrap);
-    card.append(onsTools, onsErr);
-
-    const onsNote = document.createElement('p');
-    onsNote.className = 'muted';
-    onsNote.textContent = t.onslaughtHint;
-    card.append(onsNote);
-
-    // Details: Free note + separate League Mechanics extras
-    const det = document.createElement('details');
-    det.id = 'v1438MoreDet';
-    det.open = Boolean(detailsOpen);
-    det.ontoggle = () => { detailsOpen = det.open; };
-    const sum = document.createElement('summary');
-    sum.id = 'v1438More';
-    sum.textContent = t.more;
-    const freeP = document.createElement('p');
-    freeP.className = 'muted';
-    freeP.textContent = t.freeNote;
-    const exTitle = document.createElement('strong');
-    exTitle.textContent = t.leaguesExtrasTitle;
-    const exP = document.createElement('p');
-    exP.className = 'muted';
+    addStatusItem(t.availFreeTitle, t.availFreeOk, 'ok', t.tagOk);
+    addStatusItem(t.availGuardTitle, meta?.guardAvailable === false ? t.availGuardNo : t.availGuardOk, meta?.guardAvailable === false ? 'danger' : 'ok', meta?.guardAvailable === false ? t.tagNo : t.tagOk);
+    addStatusItem(t.availOnslaughtTitle, meta?.onslaughtAvailable === false ? t.availOnslaughtNo : t.availOnslaughtOk(meta?.onslaughtBase ?? 20), meta?.onslaughtAvailable === false ? 'danger' : 'ok', meta?.onslaughtAvailable === false ? t.tagNo : t.tagOk);
     const ex = meta?.leaguesExtras;
-    exP.textContent = ex?.active ? t.leaguesExtrasLine(ex.shrines || 0, ex.boxes || 0, ex.pack || 0) : t.leaguesExtrasOff;
-    det.append(sum, freeP, exTitle, exP);
-    card.append(det);
+    addStatusItem(t.leaguesExtrasTitle, ex?.active ? t.leaguesExtrasLine(ex.shrines || 0, ex.boxes || 0, ex.pack || 0) : t.leaguesExtrasOff, ex?.active ? 'ok' : '', ex?.active ? t.tagOk : t.tagOff);
 
-    host.append(card);
-    updatePreview();
+    freeCard.body.append(effField, amtRow.el, tierSub, availHead, checklist);
+
+    // Card 2: Opening guards + Monster Onslaught
+    const guardCard = BSUI.createGroupCard({ id: 'v1438GuardsCard' });
+    guardCard.setHeader(t.guardsCard, t.guardsDesc);
+    const guardEdits = (draft.blockNoRegen ? 1 : 0) + (draft.blockNoEsRecharge ? 1 : 0) + (draft.onslaughtPct !== 20 ? 1 : 0);
+    guardCard.setEditCount(guardEdits);
+
+    const guardList = BSUI.el('div', 'bsu-inline-group');
+    const regenLbl = BSUI.el('label', 'bsu-toggle-pill');
+    const regenCb = document.createElement('input');
+    regenCb.type = 'checkbox'; regenCb.id = 'v1438RegenCb'; regenCb.className = 'bs-toggle';
+    regenCb.checked = Boolean(draft.blockNoRegen); regenCb.disabled = saving;
+    regenCb.onchange = () => { draft.blockNoRegen = regenCb.checked; guardCard.setEditCount((draft.blockNoRegen ? 1 : 0) + (draft.blockNoEsRecharge ? 1 : 0) + (draft.onslaughtPct !== 20 ? 1 : 0)); updateSummary(); notify('draft'); };
+    const regenSpan = BSUI.el('span', 'bsu-toggle-lbl', t.regen); regenSpan.id = 'v1438Regen';
+    regenLbl.append(regenCb, regenSpan);
+
+    const shLbl = BSUI.el('label', 'bsu-toggle-pill');
+    const shCb = document.createElement('input');
+    shCb.type = 'checkbox'; shCb.id = 'v1438ShieldCb'; shCb.className = 'bs-toggle';
+    shCb.checked = Boolean(draft.blockNoEsRecharge); shCb.disabled = saving;
+    shCb.onchange = () => { draft.blockNoEsRecharge = shCb.checked; guardCard.setEditCount((draft.blockNoRegen ? 1 : 0) + (draft.blockNoEsRecharge ? 1 : 0) + (draft.onslaughtPct !== 20 ? 1 : 0)); updateSummary(); notify('draft'); };
+    const shSpan = BSUI.el('span', 'bsu-toggle-lbl', t.shield); shSpan.id = 'v1438Shield';
+    shLbl.append(shCb, shSpan);
+    guardList.append(regenLbl, shLbl);
+
+    const guardNote = BSUI.createNotice({ tone: 'info' });
+    guardNote.set(t.guardHint, true);
+
+    const onsRow = BSUI.createParamRow({
+      inputId: 'v1438OnslaughtVal',
+      rangeId: 'v1438OnslaughtRange',
+      labelId: 'v1438Onslaught',
+      errId: 'v1438OnslaughtErr',
+      baseValue: 20,
+      min: 0,
+      max: 40,
+      step: 1,
+      unit: '%',
+      onChange: rawStr => {
+        rawOnslaught = rawStr === '' ? '20' : String(rawStr);
+        const v = validate();
+        if (!v.errors.onslaught) draft.onslaughtPct = v.payload.onslaughtPct;
+        onsRow.sync(rawOnslaught === '20' ? '' : rawOnslaught, v.errors.onslaught || '', saving || meta?.onslaughtAvailable === false);
+        guardCard.setEditCount((draft.blockNoRegen ? 1 : 0) + (draft.blockNoEsRecharge ? 1 : 0) + (draft.onslaughtPct !== 20 ? 1 : 0));
+        updateSummary();
+        notify('draft');
+      },
+    });
+    onsRow.localize({
+      label: t.onslaught,
+      baseText: t.baseOnslaught(meta?.onslaughtBase ?? 20),
+      rangeText: '0–40%',
+      hint: t.onslaughtHint,
+      resetAria: t.resetAria('20%'),
+    });
+    onsRow.sync(rawOnslaught === '20' ? '' : rawOnslaught, chk.errors.onslaught || '', saving || meta?.onslaughtAvailable === false);
+
+    guardCard.body.append(guardList, guardNote.el, onsRow.el);
+
+    grid.append(freeCard.el, guardCard.el);
+    sheet.append(grid);
+    host.append(sheet);
+    updateSummary();
   }
 
   function renderTab(host, tokenCheck) {
@@ -681,6 +704,7 @@ const v14Kirac = (() => {
   return {
     DOMAIN,
     renderTab,
+    leave,
     ensureLoaded,
     save,
     discard,

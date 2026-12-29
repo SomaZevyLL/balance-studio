@@ -185,12 +185,19 @@ const CRAFT_I18N = {
     },
     simBase: 'База', simPool: 'Модов в пуле', simInj: 'Инжекций в пуле', simTopTitle: 'ТОП выпавших свойств',
     simThMod: 'Свойство', simThHits: 'Выпало', simThPctRuns: '% от прокруток', simThPctRolls: '% среди роллов',
+    simModeStd: 'Обычный симулятор',
+    simModeRecomb: 'Recombinator A/B',
     rcTitle: 'Сравнение вариантов Recombinator',
+    rcDesc: 'Сравните стоимость в золоте и пыли и шанс переноса для двух вариантов A и B без изменения сохранений.',
+    rcItemPairTitle: 'Пара исходных предметов',
+    rcOptionsTitle: 'Варианты сравнения A и B',
     rcCompare: 'Сравнить',
     rcSwap: 'Поменять A и B',
     rcReadOnly: 'Только расчёт',
     rcMetric: 'Параметр',
     rcCost: 'Золото и пыль',
+    rcGold: 'Золото',
+    rcDust: 'Пыль',
     rcChance: 'Шанс переноса',
     rcPair: 'Пара предметов',
     rcBase0: 'Предмет 1',
@@ -198,8 +205,8 @@ const CRAFT_I18N = {
     rcIlvl: 'Уровень предмета',
     rcMod0: 'Свойство 1',
     rcMod1: 'Свойство 2',
-    rcModeA: 'Режим A',
-    rcModeB: 'Режим B',
+    rcModeA: 'Вариант A',
+    rcModeB: 'Вариант B',
     rcPred: 'Предсказуемый',
     rcRand: 'Случайный',
     rcModsA: 'Выбор A',
@@ -209,7 +216,9 @@ const CRAFT_I18N = {
     rcGoldUnit: 'золото',
     rcDustUnit: 'пыль',
     rcPpUnit: 'п. п.',
-    rcUnavailable: 'Расчёт недоступен',
+    rcRetry: 'Повторить',
+    rcRandomDashNote: 'В случайном режиме шанс переноса не фиксирован и отображается прочерком «—» (это не приравнивается к 0%).',
+    rcUnavailable: 'Сервис расчёта Recombinator недоступен (HTTP 503). Проверьте каталоги или повторите попытку позже.',
     rcError: 'Не удалось выполнить сравнение.',
     rcConflict: 'Данные обновились. Нажмите «Сравнить» после обновления каталога.',
     rcRegion: 'Таблица сравнения Recombinator'
@@ -379,12 +388,19 @@ const CRAFT_I18N = {
     },
     simBase: 'Base', simPool: 'Mods in pool', simInj: 'Injected in pool', simTopTitle: 'Top Rolled Implicits',
     simThMod: 'Modifier', simThHits: 'Hits', simThPctRuns: '% of runs', simThPctRolls: '% of rolls',
+    simModeStd: 'Standard simulator',
+    simModeRecomb: 'Recombinator A/B',
     rcTitle: 'Compare recombinator options',
+    rcDesc: 'Compare gold cost, dust cost, and transfer chance for options A and B without changing saves.',
+    rcItemPairTitle: 'Source item pair',
+    rcOptionsTitle: 'Comparison options A and B',
     rcCompare: 'Compare',
     rcSwap: 'Swap A and B',
     rcReadOnly: 'Calculation only',
     rcMetric: 'Metric',
     rcCost: 'Gold and dust',
+    rcGold: 'Gold',
+    rcDust: 'Dust',
     rcChance: 'Transfer chance',
     rcPair: 'Item pair',
     rcBase0: 'Item 1',
@@ -392,8 +408,8 @@ const CRAFT_I18N = {
     rcIlvl: 'Item level',
     rcMod0: 'Modifier 1',
     rcMod1: 'Modifier 2',
-    rcModeA: 'Mode A',
-    rcModeB: 'Mode B',
+    rcModeA: 'Option A',
+    rcModeB: 'Option B',
     rcPred: 'Predictable',
     rcRand: 'Unpredictable',
     rcModsA: 'Selection A',
@@ -403,7 +419,9 @@ const CRAFT_I18N = {
     rcGoldUnit: 'gold',
     rcDustUnit: 'dust',
     rcPpUnit: 'pp',
-    rcUnavailable: 'Calculation unavailable',
+    rcRetry: 'Retry',
+    rcRandomDashNote: 'In Unpredictable mode, transfer chance is not fixed and is shown as "—" (this does not mean 0%).',
+    rcUnavailable: 'Recombinator calculation service is unavailable (HTTP 503). Check catalogs or retry later.',
     rcError: 'Could not compare options.',
     rcConflict: 'Game data changed. Refresh the catalog and compare again.',
     rcRegion: 'Recombinator comparison table'
@@ -572,7 +590,13 @@ function switchCraftingSub(sub, opts = {}) {
   $('craftSubPools').classList.toggle('hidden', valid !== 'pools');
   $('craftSubBench').classList.toggle('hidden', valid !== 'bench');
   $('craftSubSim').classList.toggle('hidden', valid !== 'simulator');
-  if (opts.skipLoad || !craftingLoaded) return;
+  if (valid !== 'simulator' && typeof window.setRecombinatorRouteActive === 'function') {
+    window.setRecombinatorRouteActive(false);
+  }
+  if (opts.skipLoad || !craftingLoaded) {
+    if (valid === 'simulator') mountRecombCompare();
+    return;
+  }
   if (valid === 'synthesis') loadSynthNativeList();
   if (valid === 'pools') { renderPoolsSourcePills(); loadPoolsBrowseList(); }
   if (valid === 'bench') loadBenchNativeList();
@@ -2073,10 +2097,12 @@ if (typeof bsSync !== 'undefined') {
   });
 }
 
-// ===== V14-49: RECOMBINATOR A/B COMPARISON (READ-ONLY INSIDE #craftSubSim) =====
+// ===== V14-49: RECOMBINATOR A/B COMPARISON (READ-ONLY SECOND MODE INSIDE #craftSubSim) =====
 let rcMounted = false;
+let rcActiveMode = false;
 let rcCatalog = null;
 let rcCatalogRev = null;
+let rcUnavailable = false;
 let rcCtrl = null;
 let rcReqGen = 0;
 let rcLastResult = null;
@@ -2116,6 +2142,11 @@ function rcSignedInt(val) {
   return n > 0 ? `+${n}` : String(n);
 }
 
+function rcFmtInt(val) {
+  if (val === null || val === undefined || !Number.isFinite(Number(val))) return '—';
+  return String(Math.trunc(Number(val)));
+}
+
 function rcFmtPct(bps) {
   if (bps === null || bps === undefined || !Number.isFinite(Number(bps))) return '—';
   return (Number(bps) / 100).toFixed(2) + '%';
@@ -2136,12 +2167,54 @@ function rcEligibleMods(baseIdx, ilvl) {
     && Number(m.level || 0) <= Number(ilvl || 1));
 }
 
+function setRecombMode(isRecomb, opts = {}) {
+  rcActiveMode = Boolean(isRecomb);
+  const stdBtn = $('cSimModeStdBtn');
+  const rcBtn = $('cSimModeRecombBtn');
+  const stdPane = $('cSimStdPane');
+  const rcPane = $('v1449Details');
+  if (stdBtn) {
+    stdBtn.classList.toggle('is-active', !rcActiveMode);
+    stdBtn.setAttribute('aria-selected', String(!rcActiveMode));
+  }
+  if (rcBtn) {
+    rcBtn.classList.toggle('is-active', rcActiveMode);
+    rcBtn.setAttribute('aria-selected', String(rcActiveMode));
+  }
+  if (stdPane) stdPane.classList.toggle('hidden', rcActiveMode);
+  if (rcPane) rcPane.classList.toggle('hidden', !rcActiveMode);
+  if (opts.syncUrl && typeof window.setRecombinatorRouteActive === 'function') {
+    window.setRecombinatorRouteActive(rcActiveMode);
+  }
+  if (rcActiveMode) {
+    mountRecombCompare();
+    if (!rcCatalog && !rcUnavailable) loadRecombCatalog();
+  }
+}
+
+function paintRcAvailability() {
+  const bodyEl = $('v1449Body');
+  const compareBtn = $('v1449Compare');
+  const swapBtn = $('v1449Swap');
+  const errEl = $('v1449Error');
+  const errTxt = $('v1449ErrorText');
+  const retryBtn = $('v1449Retry');
+  const hasErr = Boolean(rcLastErr);
+  if (errEl) errEl.hidden = !hasErr;
+  if (errTxt) errTxt.textContent = rcLastErr;
+  if (retryBtn) retryBtn.hidden = !rcUnavailable;
+  if (bodyEl) bodyEl.hidden = rcUnavailable;
+  if (compareBtn) compareBtn.disabled = rcUnavailable;
+  if (swapBtn) swapBtn.disabled = rcUnavailable;
+}
+
 function paintRcControls() {
   const host = $('v1449Controls');
   if (!host) return;
   const t = CRAFT_T();
-  if (!rcCatalog || !Array.isArray(rcCatalog.bases) || rcCatalog.bases.length === 0) {
+  if (rcUnavailable || !rcCatalog || !Array.isArray(rcCatalog.bases) || rcCatalog.bases.length === 0) {
     host.replaceChildren();
+    paintRcAvailability();
     return;
   }
 
@@ -2154,13 +2227,17 @@ function paintRcControls() {
   if (!mods0.some(m => m.index === rcState.mod0)) rcState.mod0 = mods0[0] ? mods0[0].index : -1;
   if (!mods1.some(m => m.index === rcState.mod1)) rcState.mod1 = mods1[1] ? mods1[1].index : (mods1[0] ? mods1[0].index : -1);
 
-  const row1 = document.createElement('div');
-  row1.className = 'v14-row';
-
-  function makeBaseField(id, lblText, curVal, onPick) {
+  function makeField(id, lblText, ctrlEl) {
+    const wrap = document.createElement('div');
+    wrap.className = 'bsu-field';
     const lbl = document.createElement('label');
     lbl.setAttribute('for', id);
     lbl.textContent = lblText;
+    wrap.append(lbl, ctrlEl);
+    return wrap;
+  }
+
+  function makeBaseSelect(id, curVal, onPick) {
     const sel = document.createElement('select');
     sel.id = id;
     for (const b of bases) {
@@ -2171,14 +2248,10 @@ function paintRcControls() {
       sel.append(opt);
     }
     sel.onchange = () => { onPick(Number(sel.value)); paintRcControls(); };
-    lbl.append(sel);
-    return lbl;
+    return sel;
   }
 
-  function makeIlvlField(id, lblText, curVal, onChange) {
-    const lbl = document.createElement('label');
-    lbl.setAttribute('for', id);
-    lbl.textContent = lblText;
+  function makeIlvlInput(id, curVal, onChange) {
     const inp = document.createElement('input');
     inp.type = 'number';
     inp.id = id;
@@ -2188,16 +2261,15 @@ function paintRcControls() {
     inp.value = String(curVal);
     inp.oninput = () => {
       const n = Number(inp.value);
-      if (Number.isInteger(n) && n >= 1 && n <= 100) onChange(n);
+      if (Number.isInteger(n) && n >= 1 && n <= 100) {
+        onChange(n);
+        paintRcControls();
+      }
     };
-    lbl.append(inp);
-    return lbl;
+    return inp;
   }
 
-  function makeModField(id, lblText, list, curVal, onChange) {
-    const lbl = document.createElement('label');
-    lbl.setAttribute('for', id);
-    lbl.textContent = lblText;
+  function makeModSelect(id, list, curVal, onChange) {
     const sel = document.createElement('select');
     sel.id = id;
     for (const m of list) {
@@ -2208,99 +2280,140 @@ function paintRcControls() {
       sel.append(opt);
     }
     sel.onchange = () => onChange(Number(sel.value));
-    lbl.append(sel);
-    return lbl;
+    return sel;
   }
 
-  row1.append(
-    makeBaseField('v1449Base0', t.rcBase0, rcState.base0, v => { rcState.base0 = v; }),
-    makeIlvlField('v1449Ilvl0', `${t.rcIlvl} 1`, rcState.ilvl0, v => { rcState.ilvl0 = v; }),
-    makeModField('v1449Mod0', t.rcMod0, mods0, rcState.mod0, v => { rcState.mod0 = v; })
+  // Card 1: Source item pair (Item 1 | Item 2)
+  const pairCard = document.createElement('div');
+  pairCard.className = 'bsu-group-card';
+  const pairHead = document.createElement('div');
+  pairHead.className = 'bsu-group-head';
+  const pairTitle = document.createElement('h3');
+  pairTitle.className = 'bsu-group-title';
+  pairTitle.textContent = t.rcItemPairTitle;
+  pairHead.append(pairTitle);
+
+  const pairGrid = document.createElement('div');
+  pairGrid.className = 'bsu-recomb-grid';
+
+  const pane0 = document.createElement('div');
+  pane0.className = 'bsu-recomb-pane';
+  const p0Title = document.createElement('strong');
+  p0Title.textContent = t.rcBase0;
+  pane0.append(
+    p0Title,
+    makeField('v1449Base0', t.rcBase0, makeBaseSelect('v1449Base0', rcState.base0, v => { rcState.base0 = v; })),
+    makeField('v1449Ilvl0', `${t.rcIlvl} 1`, makeIlvlInput('v1449Ilvl0', rcState.ilvl0, v => { rcState.ilvl0 = v; })),
+    makeField('v1449Mod0', t.rcMod0, makeModSelect('v1449Mod0', mods0, rcState.mod0, v => { rcState.mod0 = v; }))
   );
 
-  const row2 = document.createElement('div');
-  row2.className = 'v14-row';
-  row2.style.marginTop = '8px';
-  row2.append(
-    makeBaseField('v1449Base1', t.rcBase1, rcState.base1, v => { rcState.base1 = v; }),
-    makeIlvlField('v1449Ilvl1', `${t.rcIlvl} 2`, rcState.ilvl1, v => { rcState.ilvl1 = v; }),
-    makeModField('v1449Mod1', t.rcMod1, mods1, rcState.mod1, v => { rcState.mod1 = v; })
+  const pane1 = document.createElement('div');
+  pane1.className = 'bsu-recomb-pane';
+  const p1Title = document.createElement('strong');
+  p1Title.textContent = t.rcBase1;
+  pane1.append(
+    p1Title,
+    makeField('v1449Base1', t.rcBase1, makeBaseSelect('v1449Base1', rcState.base1, v => { rcState.base1 = v; })),
+    makeField('v1449Ilvl1', `${t.rcIlvl} 2`, makeIlvlInput('v1449Ilvl1', rcState.ilvl1, v => { rcState.ilvl1 = v; })),
+    makeField('v1449Mod1', t.rcMod1, makeModSelect('v1449Mod1', mods1, rcState.mod1, v => { rcState.mod1 = v; }))
   );
 
-  const optTools = document.createElement('div');
-  optTools.className = 'v14-tools';
-  optTools.style.marginTop = '10px';
+  pairGrid.append(pane0, pane1);
+  pairCard.append(pairHead, pairGrid);
 
-  function makeSideGroup(prefix, modeLbl, modeVal, onMode, use0, onUse0, use1, onUse1) {
-    const box = document.createElement('div');
-    box.className = 'v14-tools';
-    const mLbl = document.createElement('label');
-    mLbl.setAttribute('for', prefix + 'Mode');
-    mLbl.textContent = modeLbl;
+  // Card 2: Options A and B side-by-side
+  const optsCard = document.createElement('div');
+  optsCard.className = 'bsu-group-card';
+  const optsHead = document.createElement('div');
+  optsHead.className = 'bsu-group-head';
+  const optsTitle = document.createElement('h3');
+  optsTitle.className = 'bsu-group-title';
+  optsTitle.textContent = t.rcOptionsTitle;
+  optsHead.append(optsTitle);
+
+  const optsGrid = document.createElement('div');
+  optsGrid.className = 'bsu-recomb-grid';
+
+  function makeSidePane(prefix, sideTitle, modeVal, onMode, use0, onUse0, use1, onUse1) {
+    const pane = document.createElement('div');
+    pane.className = 'bsu-recomb-pane';
+    const heading = document.createElement('strong');
+    heading.textContent = sideTitle;
+
     const mSel = document.createElement('select');
     mSel.id = prefix + 'Mode';
     const opP = document.createElement('option'); opP.value = 'predictable'; opP.textContent = t.rcPred; opP.selected = modeVal === 'predictable';
     const opU = document.createElement('option'); opU.value = 'unpredictable'; opU.textContent = t.rcRand; opU.selected = modeVal === 'unpredictable';
     mSel.append(opP, opU);
-    mSel.onchange = () => { onMode(mSel.value); paintRcControls(); };
+    mSel.onchange = () => { onMode(mSel.value); paintRcControls(); paintRcResults(); };
+
+    const checks = document.createElement('div');
+    checks.className = 'bsu-inline-group';
 
     const c0Wrap = document.createElement('label');
-    c0Wrap.style.display = 'inline-flex'; c0Wrap.style.alignItems = 'center'; c0Wrap.style.gap = '4px';
-    const c0 = document.createElement('input'); c0.type = 'checkbox'; c0.id = prefix + 'Use0'; c0.checked = use0; c0.disabled = modeVal !== 'predictable';
+    c0Wrap.className = 'bsu-toggle-pill';
+    const c0 = document.createElement('input'); c0.type = 'checkbox'; c0.className = 'bs-toggle'; c0.id = prefix + 'Use0'; c0.checked = use0; c0.disabled = modeVal !== 'predictable';
     c0.onchange = () => onUse0(c0.checked);
     const c0T = document.createElement('span'); c0T.textContent = t.rcUse0;
     c0Wrap.append(c0, c0T);
 
     const c1Wrap = document.createElement('label');
-    c1Wrap.style.display = 'inline-flex'; c1Wrap.style.alignItems = 'center'; c1Wrap.style.gap = '4px';
-    const c1 = document.createElement('input'); c1.type = 'checkbox'; c1.id = prefix + 'Use1'; c1.checked = use1; c1.disabled = modeVal !== 'predictable';
+    c1Wrap.className = 'bsu-toggle-pill';
+    const c1 = document.createElement('input'); c1.type = 'checkbox'; c1.className = 'bs-toggle'; c1.id = prefix + 'Use1'; c1.checked = use1; c1.disabled = modeVal !== 'predictable';
     c1.onchange = () => onUse1(c1.checked);
     const c1T = document.createElement('span'); c1T.textContent = t.rcUse1;
     c1Wrap.append(c1, c1T);
 
-    box.append(mLbl, mSel, c0Wrap, c1Wrap);
-    return box;
+    checks.append(c0Wrap, c1Wrap);
+    pane.append(heading, makeField(prefix + 'Mode', sideTitle, mSel), checks);
+    return pane;
   }
 
-  optTools.append(
-    makeSideGroup('v1449A', t.rcModeA, rcState.modeA, v => { rcState.modeA = v; }, rcState.aUse0, v => { rcState.aUse0 = v; }, rcState.aUse1, v => { rcState.aUse1 = v; }),
-    makeSideGroup('v1449B', t.rcModeB, rcState.modeB, v => { rcState.modeB = v; }, rcState.bUse0, v => { rcState.bUse0 = v; }, rcState.bUse1, v => { rcState.bUse1 = v; })
+  optsGrid.append(
+    makeSidePane('v1449A', t.rcModeA, rcState.modeA, v => { rcState.modeA = v; }, rcState.aUse0, v => { rcState.aUse0 = v; }, rcState.aUse1, v => { rcState.aUse1 = v; }),
+    makeSidePane('v1449B', t.rcModeB, rcState.modeB, v => { rcState.modeB = v; }, rcState.bUse0, v => { rcState.bUse0 = v; }, rcState.bUse1, v => { rcState.bUse1 = v; })
   );
+  optsCard.append(optsHead, optsGrid);
 
-  host.replaceChildren(row1, row2, optTools);
+  host.replaceChildren(pairCard, optsCard);
+  paintRcAvailability();
 }
 
 function paintRcResults() {
   const t = CRAFT_T();
-  const errEl = $('v1449Error');
-  if (errEl) {
-    errEl.hidden = !rcLastErr;
-    errEl.textContent = rcLastErr;
-  }
+  paintRcAvailability();
+  if (rcUnavailable) return;
+
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  const hasRandomMode = rcState.modeA === 'unpredictable' || rcState.modeB === 'unpredictable';
+
   if (!rcLastResult || !Array.isArray(rcLastResult.rows) || rcLastResult.rows.length < 2) {
-    set('v1449CostA', '—'); set('v1449CostB', '—'); set('v1449CostDelta', '—');
+    set('v1449GoldA', '—'); set('v1449GoldB', '—'); set('v1449GoldDelta', '—');
+    set('v1449DustA', '—'); set('v1449DustB', '—'); set('v1449DustDelta', '—');
     set('v1449ChanceA', '—'); set('v1449ChanceB', '—'); set('v1449ChanceDelta', '—');
     set('v1449Reasons', '');
+    if ($('v1449RandNote')) $('v1449RandNote').hidden = !hasRandomMode;
     return;
   }
 
   const a = rcLastResult.rows[0];
   const b = rcLastResult.rows[1];
   const d = rcLastResult.delta || {};
-  const fmtCost = row => (row.gold === null || row.gold === undefined || row.dust === null || row.dust === undefined)
-    ? '—'
-    : `${row.gold} ${t.rcGoldUnit} · ${row.dust} ${t.rcDustUnit}`;
 
-  set('v1449CostA', fmtCost(a));
-  set('v1449CostB', fmtCost(b));
-  set('v1449CostDelta', (d.gold === null || d.gold === undefined || d.dust === null || d.dust === undefined)
-    ? '—'
-    : `${rcSignedInt(d.gold)} ${t.rcGoldUnit} · ${rcSignedInt(d.dust)} ${t.rcDustUnit}`);
+  set('v1449GoldA', a.gold === null || a.gold === undefined ? '—' : `${rcFmtInt(a.gold)} ${t.rcGoldUnit}`);
+  set('v1449GoldB', b.gold === null || b.gold === undefined ? '—' : `${rcFmtInt(b.gold)} ${t.rcGoldUnit}`);
+  set('v1449GoldDelta', d.gold === null || d.gold === undefined ? '—' : `${rcSignedInt(d.gold)} ${t.rcGoldUnit}`);
+
+  set('v1449DustA', a.dust === null || a.dust === undefined ? '—' : `${rcFmtInt(a.dust)} ${t.rcDustUnit}`);
+  set('v1449DustB', b.dust === null || b.dust === undefined ? '—' : `${rcFmtInt(b.dust)} ${t.rcDustUnit}`);
+  set('v1449DustDelta', d.dust === null || d.dust === undefined ? '—' : `${rcSignedInt(d.dust)} ${t.rcDustUnit}`);
 
   set('v1449ChanceA', rcFmtPct(a.chanceBps));
   set('v1449ChanceB', rcFmtPct(b.chanceBps));
   set('v1449ChanceDelta', rcFmtDeltaPp(d.chanceBps));
+
+  const showRandNote = hasRandomMode || a.chanceBps === null || b.chanceBps === null;
+  if ($('v1449RandNote')) $('v1449RandNote').hidden = !showRandNote;
 
   const notes = [];
   if (a.reason) notes.push(`A: ${a.reason}`);
@@ -2311,15 +2424,21 @@ function paintRcResults() {
 function applyLangRecombCompare() {
   const t = CRAFT_T();
   const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
-  set('v1449Summary', t.rcTitle);
+  set('cSimModeStdBtn', t.simModeStd);
+  set('cSimModeRecombBtn', t.simModeRecomb);
   set('v1449Title', t.rcTitle);
+  set('v1449Desc', t.rcDesc);
   set('v1449ReadOnly', t.rcReadOnly);
   set('v1449Swap', t.rcSwap);
   set('v1449Compare', t.rcCompare);
+  set('v1449Retry', t.rcRetry);
   set('v1449ThMetric', t.rcMetric);
-  set('v1449Cost', t.rcCost);
+  set('v1449Gold', t.rcGold);
+  set('v1449Dust', t.rcDust);
   set('v1449Chance', t.rcChance);
+  set('v1449RandNoteText', t.rcRandomDashNote);
   if ($('v1449Region')) $('v1449Region').setAttribute('aria-label', t.rcRegion);
+  if (rcUnavailable) rcLastErr = t.rcUnavailable;
   paintRcControls();
   paintRcResults();
 }
@@ -2332,6 +2451,8 @@ async function loadRecombCatalog() {
   if (myGen !== rcReqGen || sig?.aborted) return false;
   if (!res || !res.ok || !res.data || res.data.ok === false || !res.data.available) {
     rcCatalog = null;
+    rcLastResult = null;
+    rcUnavailable = true;
     rcLastErr = CRAFT_T().rcUnavailable;
     paintRcControls();
     paintRcResults();
@@ -2339,8 +2460,10 @@ async function loadRecombCatalog() {
   }
   rcCatalog = res.data;
   rcCatalogRev = res.data.revision;
+  rcUnavailable = false;
   rcLastErr = '';
   paintRcControls();
+  paintRcResults();
   return true;
 }
 
@@ -2372,10 +2495,19 @@ async function runRecombCompare() {
   if (myGen !== rcReqGen || sig?.aborted) return;
   if (!res || !res.ok || !res.data || res.data.ok === false) {
     rcLastResult = null;
-    rcLastErr = res?.status === 503 ? t.rcUnavailable : res?.status === 409 ? t.rcConflict : (res?.message || t.rcError);
+    if (res?.status === 503) {
+      rcUnavailable = true;
+      rcLastErr = t.rcUnavailable;
+      paintRcControls();
+      paintRcResults();
+      return;
+    }
+    rcUnavailable = false;
+    rcLastErr = res?.status === 409 ? t.rcConflict : (res?.message || t.rcError);
     paintRcResults();
     return;
   }
+  rcUnavailable = false;
   rcLastErr = '';
   rcLastResult = res.data;
   paintRcResults();
@@ -2385,8 +2517,14 @@ function mountRecombCompare() {
   if (!$('v1449Details')) return;
   if (!rcMounted) {
     rcMounted = true;
+    const stdBtn = $('cSimModeStdBtn');
+    const rcBtn = $('cSimModeRecombBtn');
+    if (stdBtn) stdBtn.onclick = () => setRecombMode(false, { syncUrl: true });
+    if (rcBtn) rcBtn.onclick = () => setRecombMode(true, { syncUrl: true });
     const compareBtn = $('v1449Compare');
     if (compareBtn) compareBtn.onclick = () => runRecombCompare();
+    const retryBtn = $('v1449Retry');
+    if (retryBtn) retryBtn.onclick = () => { rcUnavailable = false; loadRecombCatalog(); };
     const swapBtn = $('v1449Swap');
     if (swapBtn) {
       swapBtn.onclick = () => {
@@ -2397,17 +2535,15 @@ function mountRecombCompare() {
         if (rcLastResult) runRecombCompare();
       };
     }
-    $('v1449Details').ontoggle = () => {
-      if ($('v1449Details').open && !rcCatalog) loadRecombCatalog();
-    };
   }
   applyLangRecombCompare();
 }
 
 window.v14Recombinator = {
   mount: mountRecombCompare,
+  setMode: setRecombMode,
   compare: runRecombCompare,
   loadCatalog: loadRecombCatalog,
-  getState: () => ({ mounted: rcMounted, catalog: rcCatalog, state: { ...rcState }, result: rcLastResult, error: rcLastErr }),
+  getState: () => ({ mounted: rcMounted, active: rcActiveMode, unavailable: rcUnavailable, catalog: rcCatalog, state: { ...rcState }, result: rcLastResult, error: rcLastErr }),
 };
 })();

@@ -1,24 +1,29 @@
 // Balance Studio V14-19 Map Tempests Hub card & v14.tempest bsSync domain (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses apiRequest() exclusively, never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + apiRequest() exclusively, never resets studioSignal.
 const V14_TEMPEST_I18N = {
   ru: {
     btn: 'Бури',
     title: 'Бури',
+    desc: 'Выбор Сияющей бури или относительных весов храмовых бурь для новых карт.',
     main: 'Сияющая буря',
+    mainDesc: 'Приоритетный режим: полностью заменяет веса храмовых бурь.',
     second: 'Храмовые бури',
+    secondDesc: 'Относительные веса (0–1000) среди совместимых областей.',
     more: 'Относительный вес',
     on: 'Включить',
-    preview: 'Примерить',
     retry: 'Повторить',
+    statusOff: 'Выключено',
+    statusOn: 'Активно',
+    statusIdle: 'Включено без весов',
     radiantEnable: 'Выбрать Сияющую бурю',
     radiantNote: 'Сияющая буря имеет приоритет и несовместима с ненулевыми весами храмовых бурь. При включении обычные веса блокируются и сбрасываются.',
-    templeNote: 'Храмовые бури выбираются случайно пропорционально их относительному весу (0–1000) только в совместимых областях.',
     weightsExplain: 'Число означает относительную долю среди всех храмовых бурь с положительным весом. Пропуск или 0 не добавляют вес.',
     conflictNote: 'Обнаружен конфликт с пользовательским свойством карты в лигах. Удалите дубль перед сохранением.',
     nonAtlasOff: 'Для карт вне Атласа действует общий флаг в шапке раздела лиг (сейчас выключен).',
     nonAtlasOn: 'Включён общий флаг карт вне Атласа — буря применяется и на них.',
     resetFieldAria: lbl => `Сбросить вес: ${lbl}`,
     weightPh: '0',
+    baseZero: 'База: 0',
     thStorm: 'Буря',
     thWeight: 'Вес',
     thShare: 'Доля',
@@ -28,13 +33,19 @@ const V14_TEMPEST_I18N = {
     errSave: 'Не удалось сохранить настройки бурь.',
     errConflict: 'Конфликт версии или дублирующего свойства карты. Обновите данные и проверьте раздел своих свойств карт.',
     errWeight: 'Введите целое число от 0 до 1000 или оставьте пустым.',
-    errRadiantMix: 'Сияющую бурю нельзя совмещать с ненулевыми весами храмовых бурь.',
     savedToast: 'Настройки бурь сохранены.',
-    previewTitle: 'Предпросмотр выбора бури для новой карты',
-    previewOff: 'Бури отключены — действуют штатные правила области.',
-    previewRadiant: 'Активна Сияющая буря (приоритет над храмовыми бурями).',
-    previewNone: 'Веса всех храмовых бурь равны 0 — буря не добавляется.',
-    previewTemple: parts => `Храмовые бури по весам: ${parts}`,
+    liveTitle: 'Прогноз бури для новой карты',
+    liveBaseNote: 'Сияющая буря имеет приоритет',
+    colMode: 'Активный режим',
+    colTotal: 'Сумма весов',
+    colPreview: 'Результат выбора',
+    modeOff: 'Выключено',
+    modeRadiant: 'Сияющая буря',
+    modeTemple: 'Храмовые бури',
+    previewOff: 'Действуют штатные правила области',
+    previewRadiant: 'Гарантирована Сияющая буря',
+    previewNone: 'Все веса равны 0 — буря не добавляется',
+    previewTemple: parts => parts,
     s_massive: 'Гиганты',
     s_tiny: 'Миниатюры',
     s_crit: 'Критические удары',
@@ -46,21 +57,26 @@ const V14_TEMPEST_I18N = {
   en: {
     btn: 'Tempests',
     title: 'Tempests',
+    desc: 'Choose Radiant storm or relative temple storm weights for newly opened maps.',
     main: 'Radiant storm',
+    mainDesc: 'Priority mode: overrides and locks all temple storm weights.',
     second: 'Temple storms',
+    secondDesc: 'Relative weights (0–1000) in compatible areas.',
     more: 'Relative weight',
     on: 'Enable',
-    preview: 'Preview',
     retry: 'Retry',
+    statusOff: 'Disabled',
+    statusOn: 'Active',
+    statusIdle: 'Enabled with zero weight',
     radiantEnable: 'Enable Radiant storm',
     radiantNote: 'Radiant storm takes precedence and cannot be combined with non-zero temple storm weights. Enabling it locks and clears temple weights.',
-    templeNote: 'Temple storms roll proportionally to their relative weights (0–1000) only in compatible areas where the storm selector reads them.',
     weightsExplain: 'Each number is a relative weight among temple storms with positive values. Blank or 0 adds no weight.',
     conflictNote: 'A conflicting custom map stat is active in League Mechanics. Remove the duplicate before saving.',
     nonAtlasOff: 'Non-Atlas maps follow the shared League Mechanics toggle (currently off).',
     nonAtlasOn: 'Shared non-Atlas map toggle is on — tempests apply outside the Atlas as well.',
     resetFieldAria: lbl => `Reset weight: ${lbl}`,
     weightPh: '0',
+    baseZero: 'Base: 0',
     thStorm: 'Storm',
     thWeight: 'Weight',
     thShare: 'Share',
@@ -70,13 +86,19 @@ const V14_TEMPEST_I18N = {
     errSave: 'Could not save tempest settings.',
     errConflict: 'Version conflict or duplicate custom map stat. Refresh and check Custom Map Stats.',
     errWeight: 'Enter a whole number from 0 to 1000, or leave blank.',
-    errRadiantMix: 'Radiant storm cannot be combined with non-zero temple storm weights.',
     savedToast: 'Tempest settings saved.',
-    previewTitle: 'New map storm preview',
-    previewOff: 'Tempests are disabled — default area rules apply.',
-    previewRadiant: 'Radiant storm is active (takes precedence over temple storms).',
-    previewNone: 'All temple storm weights are 0 — no storm weight is added.',
-    previewTemple: parts => `Weighted temple storms: ${parts}`,
+    liveTitle: 'New map storm forecast',
+    liveBaseNote: 'Radiant storm takes precedence',
+    colMode: 'Active mode',
+    colTotal: 'Total weight',
+    colPreview: 'Selection result',
+    modeOff: 'Disabled',
+    modeRadiant: 'Radiant storm',
+    modeTemple: 'Temple storms',
+    previewOff: 'Default area rules apply',
+    previewRadiant: 'Radiant storm active',
+    previewNone: 'All temple weights are 0 — no storm added',
+    previewTemple: parts => parts,
     s_massive: 'Giants',
     s_tiny: 'Miniatures',
     s_crit: 'Critical strikes',
@@ -117,10 +139,12 @@ const v14Tempest = (() => {
   let draft = makeDefaultConfig();
   let rawInputs = {};
   let fieldErrors = {};
-  let previewOpen = false;
   let detailsOpen = false;
   let activeHost = null;
   let activeTokenCheck = null;
+  let headerRef = null;
+  let liveRef = null;
+  let templeCardRef = null;
 
   function makeDefaultConfig() {
     return { enabled: false, radiant: false, weights: {} };
@@ -131,16 +155,10 @@ const v14Tempest = (() => {
     const weights = {};
     if (src.weights && typeof src.weights === 'object' && !src.radiant) {
       for (const [k, v] of Object.entries(src.weights)) {
-        if (SPEC_BY_KEY.has(k) && Number.isInteger(Number(v)) && Number(v) > 0) {
-          weights[k] = Number(v);
-        }
+        if (SPEC_BY_KEY.has(k) && Number.isInteger(Number(v)) && Number(v) > 0) weights[k] = Number(v);
       }
     }
-    return {
-      enabled: Boolean(src.enabled),
-      radiant: Boolean(src.radiant),
-      weights,
-    };
+    return { enabled: Boolean(src.enabled), radiant: Boolean(src.radiant), weights };
   }
 
   function syncRawFromDraft() {
@@ -156,9 +174,7 @@ const v14Tempest = (() => {
     return 'ru';
   }
 
-  function tt() {
-    return V14_TEMPEST_I18N[curLang()] || V14_TEMPEST_I18N.ru;
-  }
+  function tt() { return V14_TEMPEST_I18N[curLang()] || V14_TEMPEST_I18N.ru; }
 
   function getActiveSignal() {
     if (typeof studioSignal !== 'undefined' && studioSignal && !studioSignal.aborted) return studioSignal;
@@ -175,35 +191,23 @@ const v14Tempest = (() => {
     const t = tt();
     const errs = {};
     const cleanWeights = {};
-
     if (!draft.radiant) {
       for (const r of ROWS) {
         const rawStr = rawInputs[r.key] !== undefined
           ? String(rawInputs[r.key]).trim()
           : (draft.weights[r.key] > 0 ? String(draft.weights[r.key]) : '');
         if (rawStr === '') continue;
-        if (!/^-?\d+$/.test(rawStr)) {
-          errs[r.key] = t.errWeight;
-          continue;
-        }
+        if (!/^-?\d+$/.test(rawStr)) { errs[r.key] = t.errWeight; continue; }
         const iv = Number(rawStr);
-        if (!Number.isInteger(iv) || iv < 0 || iv > 1000) {
-          errs[r.key] = t.errWeight;
-          continue;
-        }
+        if (!Number.isInteger(iv) || iv < 0 || iv > 1000) { errs[r.key] = t.errWeight; continue; }
         if (iv > 0) cleanWeights[r.key] = iv;
       }
     }
-
     if (commitErrors) fieldErrors = errs;
     return {
       ok: Object.keys(errs).length === 0,
       errors: errs,
-      payload: {
-        enabled: Boolean(draft.enabled),
-        radiant: Boolean(draft.radiant),
-        weights: draft.radiant ? {} : cleanWeights,
-      }
+      payload: { enabled: Boolean(draft.enabled), radiant: Boolean(draft.radiant), weights: draft.radiant ? {} : cleanWeights },
     };
   }
 
@@ -215,8 +219,7 @@ const v14Tempest = (() => {
     for (const r of ROWS) {
       const sv = (!saved.radiant && saved.weights[r.key] > 0) ? String(saved.weights[r.key]) : '';
       const dv = draft.radiant ? '' : (rawInputs[r.key] !== undefined ? String(rawInputs[r.key]).trim() : (draft.weights[r.key] > 0 ? String(draft.weights[r.key]) : ''));
-      const normDv = dv === '0' ? '' : dv;
-      if (sv !== normDv) diffs++;
+      if (sv !== (dv === '0' ? '' : dv)) diffs++;
     }
     return diffs;
   }
@@ -278,7 +281,6 @@ const v14Tempest = (() => {
       if (!opts.silentToast) emitToast(firstErr, 'err');
       return { ok: false, error: firstErr };
     }
-
     saving = true;
     if (activeHost && activeHost.isConnected) paint(activeHost);
     try {
@@ -334,13 +336,54 @@ const v14Tempest = (() => {
     if (activeHost && activeHost.isConnected) paint(activeHost);
   }
 
-  function updateSharesAndPreview() {
-    if (!activeHost) return;
+  function leave() {
+    req.cancel();
+    loading = false;
+    activeHost = null;
+    activeTokenCheck = null;
+    headerRef = null;
+    liveRef = null;
+    templeCardRef = null;
+  }
+
+  function updateSharesAndSummary() {
     const t = tt();
     const total = draft.radiant
       ? 0
       : ROWS.reduce((acc, r) => acc + Math.max(0, Number(draft.weights[r.key]) || 0), 0);
+    const activeWeights = draft.radiant ? 0 : Object.values(draft.weights).filter(v => v > 0).length;
 
+    if (templeCardRef) templeCardRef.setEditCount(activeWeights);
+    if (headerRef) {
+      if (!draft.enabled) headerRef.setStatus(t.statusOff, '');
+      else if (draft.radiant || total > 0) headerRef.setStatus(t.statusOn, 'ok');
+      else headerRef.setStatus(t.statusIdle, 'warn');
+      headerRef.setDirtyState({ dirty: computeDirtyCount() > 0, valid: Object.keys(fieldErrors).length === 0, saving });
+    }
+
+    if (liveRef) {
+      liveRef.setMetric('mode', !draft.enabled ? t.modeOff : (draft.radiant ? t.modeRadiant : t.modeTemple), {
+        tone: !draft.enabled ? '' : (draft.radiant ? 'accent' : (total > 0 ? 'ok' : '')),
+      });
+      liveRef.setMetric('total', draft.radiant ? '—' : String(total), {
+        tone: total > 0 ? 'accent' : '',
+      });
+      if (!draft.enabled) {
+        liveRef.setMetric('preview', t.previewOff, { tone: '' });
+      } else if (draft.radiant) {
+        liveRef.setMetric('preview', t.previewRadiant, { tone: 'ok' });
+      } else if (total <= 0) {
+        liveRef.setMetric('preview', t.previewNone, { tone: '' });
+      } else {
+        const parts = ROWS
+          .filter(r => (draft.weights[r.key] || 0) > 0)
+          .map(r => `${t[r.i18n]} ${((draft.weights[r.key] / total) * 100).toFixed(1).replace(/\.0$/, '')}%`)
+          .join(', ');
+        liveRef.setMetric('preview', t.previewTemple(parts), { tone: 'ok' });
+      }
+    }
+
+    if (!activeHost) return;
     const tbody = activeHost.querySelector('#v1419Rows');
     if (tbody) {
       tbody.replaceChildren();
@@ -355,31 +398,6 @@ const v14Tempest = (() => {
         tbody.append(tr);
       }
     }
-
-    const box = activeHost.querySelector('#v1419PreviewBox');
-    if (box) {
-      box.hidden = !previewOpen;
-      const out = box.querySelector('#v1419PreviewOut');
-      if (out) {
-        if (!draft.enabled) {
-          out.textContent = t.previewOff;
-        } else if (draft.radiant) {
-          out.textContent = t.previewRadiant;
-        } else if (total <= 0) {
-          out.textContent = t.previewNone;
-        } else {
-          const parts = ROWS
-            .filter(r => (draft.weights[r.key] || 0) > 0)
-            .map(r => {
-              const w = draft.weights[r.key];
-              const pct = ((w / total) * 100).toFixed(1).replace(/\.0$/, '');
-              return `${t[r.i18n]} ${pct}%`;
-            })
-            .join(', ');
-          out.textContent = t.previewTemple(parts);
-        }
-      }
-    }
   }
 
   function buildWeightField(spec) {
@@ -387,102 +405,45 @@ const v14Tempest = (() => {
     const labelText = t[spec.i18n] || spec.key;
     const inputId = 'v1419_w_' + spec.i18n;
     const errId = inputId + '_err';
-    const rawStr = draft.radiant ? '' : (rawInputs[spec.key] !== undefined ? rawInputs[spec.key] : '');
-    const errText = draft.radiant ? '' : (fieldErrors[spec.key] || '');
-    const isModified = !draft.radiant && rawStr !== '' && Number(rawStr) > 0;
     const metaRow = (meta?.rows || []).find(x => x.key === spec.key);
+    const locked = saving || Boolean(draft.radiant);
 
-    const wrap = document.createElement('label');
-    wrap.setAttribute('for', inputId);
-
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
-    head.style.justifyContent = 'space-between';
-    const nameEl = document.createElement('span');
-    nameEl.textContent = labelText;
-    head.append(nameEl);
-    if (metaRow?.conflict) {
-      const cBadge = document.createElement('span');
-      cBadge.className = 'badge danger';
-      cBadge.textContent = '409';
-      head.append(cBadge);
-    }
-
-    const controls = document.createElement('div');
-    controls.className = 'v14-tools';
-
-    const num = document.createElement('input');
-    num.id = inputId;
-    num.type = 'number';
-    num.min = '0';
-    num.max = '1000';
-    num.step = '1';
-    num.placeholder = t.weightPh;
-    num.value = rawStr;
-    num.disabled = saving || Boolean(draft.radiant);
-    num.setAttribute('aria-label', labelText);
-    if (errText) {
-      num.setAttribute('aria-invalid', 'true');
-      num.setAttribute('aria-describedby', errId);
-    }
-
-    const resetSpan = document.createElement('span');
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
-    resetBtn.hidden = !isModified;
-    resetBtn.disabled = saving || Boolean(draft.radiant);
-    resetBtn.setAttribute('aria-label', t.resetFieldAria(labelText));
-    resetSpan.append(resetBtn);
-
-    const errEl = document.createElement('small');
-    errEl.id = errId;
-    errEl.className = 'muted';
-    errEl.setAttribute('role', 'alert');
-    errEl.textContent = errText;
-    errEl.hidden = !errText;
-
-    const applyRaw = valStr => {
-      rawInputs[spec.key] = valStr;
-      const trimmed = valStr.trim();
-      if (trimmed === '' || trimmed === '0') {
-        delete draft.weights[spec.key];
-        resetBtn.hidden = true;
-      } else {
-        const iv = Number(trimmed);
-        if (Number.isInteger(iv) && iv > 0) {
-          draft.weights[spec.key] = iv;
-          resetBtn.hidden = false;
+    const row = BSUI.createParamRow({
+      inputId,
+      errId,
+      fieldKey: spec.key,
+      baseValue: 0,
+      slider: false,
+      min: 0,
+      max: 1000,
+      step: 1,
+      unit: '',
+      timingText: metaRow?.conflict ? '409' : undefined,
+      onChange: rawStr => {
+        rawInputs[spec.key] = rawStr;
+        const trimmed = String(rawStr ?? '').trim();
+        if (trimmed === '' || trimmed === '0') {
+          delete draft.weights[spec.key];
         } else {
-          resetBtn.hidden = false;
+          const iv = Number(trimmed);
+          if (Number.isInteger(iv) && iv > 0) draft.weights[spec.key] = iv;
         }
-      }
-      const res = validateDraft(false);
-      const nextErr = res.errors[spec.key] || '';
-      fieldErrors[spec.key] = nextErr;
-      errEl.textContent = nextErr;
-      errEl.hidden = !nextErr;
-      if (nextErr) {
-        num.setAttribute('aria-invalid', 'true');
-        num.setAttribute('aria-describedby', errId);
-      } else {
-        num.removeAttribute('aria-invalid');
-        num.removeAttribute('aria-describedby');
-      }
-      updateSharesAndPreview();
-      notify('draft');
-    };
-
-    num.oninput = () => applyRaw(num.value);
-    resetBtn.onclick = () => {
-      num.value = '';
-      applyRaw('');
-    };
-
-    controls.append(num, resetSpan);
-    wrap.append(head, controls, errEl);
-    return wrap;
+        const res = validateDraft(false);
+        fieldErrors[spec.key] = res.errors[spec.key] || '';
+        row.sync(rawInputs[spec.key], fieldErrors[spec.key], saving || Boolean(draft.radiant));
+        updateSharesAndSummary();
+        notify('draft');
+      },
+    });
+    if (row.timingPill && metaRow?.conflict) row.timingPill.className = 'badge danger';
+    row.localize({
+      label: labelText,
+      baseText: t.baseZero,
+      rangeText: '0–1000',
+      resetAria: t.resetFieldAria(labelText),
+    });
+    row.sync(draft.radiant ? '' : (rawInputs[spec.key] || ''), draft.radiant ? '' : (fieldErrors[spec.key] || ''), locked);
+    return row.el;
   }
 
   function paint(host) {
@@ -490,109 +451,95 @@ const v14Tempest = (() => {
     const t = tt();
     host.replaceChildren();
 
-    const card = document.createElement('div');
-    card.className = 'v14-card';
-    card.id = 'v1419';
-    card.setAttribute('aria-labelledby', 'v1419Title');
+    const sheet = BSUI.el('div', 'bsu-sheet');
+    sheet.id = 'v1419';
+    sheet.setAttribute('aria-labelledby', 'v1419Title');
 
-    const titleEl = document.createElement('h2');
-    titleEl.id = 'v1419Title';
-    titleEl.tabIndex = -1;
-    titleEl.textContent = t.title;
-    card.append(titleEl);
+    headerRef = BSUI.createEditorHeader({
+      prefix: 'v1419',
+      titleId: 'v1419Title',
+      statusId: 'v1419Status',
+      onId: 'v1419On',
+      showSaveActions: false,
+      onToggle: checked => {
+        draft.enabled = checked;
+        updateSharesAndSummary();
+        notify('draft');
+      },
+    });
+    headerRef.localize({ title: t.title, desc: t.desc, enable: t.on });
+    if (headerRef.onInput) {
+      headerRef.onInput.checked = Boolean(draft.enabled);
+      headerRef.onInput.disabled = saving;
+    }
+    sheet.append(headerRef.el);
 
     if (loading && !loaded) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = t.loading;
-      card.append(p);
-      host.append(card);
+      const n = BSUI.createNotice({ tone: 'info' });
+      n.set(t.loading, true);
+      sheet.append(n.el);
+      host.append(sheet);
+      updateSharesAndSummary();
       return;
     }
 
     if (loadError && !loaded) {
-      const errWrap = document.createElement('div');
-      errWrap.className = 'v14-tools';
-      const msg = document.createElement('span');
-      msg.textContent = t.errLoad;
-      const retryBtn = document.createElement('button');
-      retryBtn.type = 'button';
-      retryBtn.className = 'btn-sm';
-      retryBtn.textContent = t.retry;
-      retryBtn.onclick = () => ensureLoaded(true);
-      errWrap.append(msg, retryBtn);
-      card.append(errWrap);
-      host.append(card);
+      const n = BSUI.createNotice({
+        tone: 'danger',
+        role: 'alert',
+        retryId: 'v1419Retry',
+        onAction: () => ensureLoaded(true),
+      });
+      n.set(t.errLoad, true);
+      if (n.actionBtn) n.actionBtn.textContent = t.retry;
+      sheet.append(n.el);
+      host.append(sheet);
+      updateSharesAndSummary();
       return;
     }
 
-    const nonAtlasHint = document.createElement('p');
-    nonAtlasHint.className = 'muted';
-    nonAtlasHint.textContent = meta?.applyToNonAtlasMaps ? t.nonAtlasOn : t.nonAtlasOff;
-    card.append(nonAtlasHint);
+    const nonAtlasNotice = BSUI.createNotice({ tone: meta?.applyToNonAtlasMaps ? 'ok' : 'info' });
+    nonAtlasNotice.set(meta?.applyToNonAtlasMaps ? t.nonAtlasOn : t.nonAtlasOff, true);
+    sheet.append(nonAtlasNotice.el);
 
     if (meta?.radiantConflict || (meta?.rows || []).some(r => r.conflict)) {
-      const warn = document.createElement('p');
-      warn.id = 'v1419ConflictWarn';
-      warn.className = 'badge danger';
-      warn.textContent = t.conflictNote;
-      card.append(warn);
+      const warn = BSUI.createNotice({ id: 'v1419ConflictWarn', tone: 'danger', role: 'alert' });
+      warn.set(t.conflictNote, true);
+      sheet.append(warn.el);
     }
 
-    // Top tools: Enable + Preview
-    const tools = document.createElement('div');
-    tools.className = 'v14-tools';
+    liveRef = BSUI.createLiveSummary({
+      id: 'v1419PreviewBox',
+      cols: 3,
+      items: [
+        { key: 'mode' },
+        { key: 'total' },
+        { key: 'preview', valueId: 'v1419PreviewOut' },
+      ],
+    });
+    liveRef.localize({
+      title: t.liveTitle,
+      baseNote: t.liveBaseNote,
+      labels: {
+        mode: t.colMode,
+        total: t.colTotal,
+        preview: t.colPreview,
+      },
+    });
+    sheet.append(liveRef.el);
 
-    const onLbl = document.createElement('label');
-    const onInp = document.createElement('input');
-    onInp.id = 'v1419On';
-    onInp.type = 'checkbox';
-    onInp.checked = Boolean(draft.enabled);
-    onInp.disabled = saving;
-    onInp.onchange = () => {
-      draft.enabled = Boolean(onInp.checked);
-      updateSharesAndPreview();
-      notify('draft');
-    };
-    onLbl.append(onInp, document.createTextNode(' ' + t.on));
+    const grid = BSUI.createGroupGrid();
 
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.id = 'v1419PreviewBtn';
-    prevBtn.className = 'btn-sm';
-    prevBtn.textContent = t.preview;
-    prevBtn.onclick = () => {
-      previewOpen = !previewOpen;
-      updateSharesAndPreview();
-    };
+    // Card 1: Radiant storm
+    const radCard = BSUI.createGroupCard({ id: 'v1419RadiantCard', titleId: 'v1419Main' });
+    radCard.setHeader(t.main, t.mainDesc);
+    radCard.setEditCount(draft.radiant ? 1 : 0);
 
-    tools.append(onLbl, prevBtn);
-    card.append(tools);
-
-    // Preview box
-    const previewBox = document.createElement('div');
-    previewBox.id = 'v1419PreviewBox';
-    previewBox.className = 'v14-card';
-    previewBox.hidden = !previewOpen;
-    const prevTitle = document.createElement('strong');
-    prevTitle.textContent = t.previewTitle;
-    const prevOut = document.createElement('div');
-    prevOut.id = 'v1419PreviewOut';
-    previewBox.append(prevTitle, prevOut);
-    card.append(previewBox);
-
-    // Section 1: Radiant storm
-    const mainHead = document.createElement('h3');
-    mainHead.id = 'v1419Main';
-    mainHead.textContent = t.main;
-    card.append(mainHead);
-
-    const radTools = document.createElement('div');
-    radTools.className = 'v14-tools';
-    const radLbl = document.createElement('label');
+    const radPill = BSUI.el('label', 'bsu-toggle-pill');
     const radInp = document.createElement('input');
     radInp.id = 'v1419Radiant';
     radInp.type = 'checkbox';
+    radInp.className = 'bs-toggle';
     radInp.checked = Boolean(draft.radiant);
     radInp.disabled = saving;
     radInp.onchange = () => {
@@ -605,52 +552,36 @@ const v14Tempest = (() => {
       notify('draft');
       paint(host);
     };
-    radLbl.append(radInp, document.createTextNode(' ' + t.radiantEnable));
-    radTools.append(radLbl);
-    card.append(radTools);
+    radPill.append(radInp, BSUI.el('span', 'bsu-toggle-lbl', t.radiantEnable));
 
-    const radExplain = document.createElement('p');
-    radExplain.id = 'v1419RadiantNote';
-    radExplain.className = 'muted';
-    radExplain.textContent = t.radiantNote;
-    card.append(radExplain);
+    const radNotice = BSUI.createNotice({ id: 'v1419RadiantNote', tone: draft.radiant ? 'warn' : 'info' });
+    radNotice.set(t.radiantNote, true);
+    radCard.body.append(radPill, radNotice.el);
 
-    // Section 2: Temple storms (7 weights, locked when radiant is enabled)
-    const secHead = document.createElement('h3');
-    secHead.id = 'v1419Second';
-    secHead.textContent = t.second;
-    card.append(secHead);
+    // Card 2: Temple storm weights
+    templeCardRef = BSUI.createGroupCard({ id: 'v1419TempleCard', titleId: 'v1419Second' });
+    templeCardRef.setHeader(t.second, t.secondDesc);
+    for (const r of ROWS) templeCardRef.body.append(buildWeightField(r));
 
-    const templeNote = document.createElement('p');
-    templeNote.className = 'muted';
-    templeNote.textContent = t.templeNote;
-    card.append(templeNote);
+    grid.append(radCard.el, templeCardRef.el);
+    sheet.append(grid);
 
-    const grid = document.createElement('div');
-    grid.className = 'v14-row';
-    for (const r of ROWS) {
-      grid.append(buildWeightField(r));
-    }
-    card.append(grid);
-
-    // Details: Relative weight shares
-    const det = document.createElement('details');
+    // Share breakdown table
+    const tableCard = BSUI.el('div', 'bsu-table-card');
+    const det = BSUI.el('details', 'bsu-table-details');
     det.id = 'v1419MoreDetails';
     det.open = Boolean(detailsOpen);
     det.ontoggle = () => { detailsOpen = det.open; };
     const sum = document.createElement('summary');
     sum.id = 'v1419More';
     sum.textContent = t.more;
-    const explain = document.createElement('p');
-    explain.className = 'muted';
-    explain.textContent = t.weightsExplain;
+    const explain = BSUI.el('p', 'bsu-group-desc', t.weightsExplain);
 
-    const reg = document.createElement('div');
+    const reg = BSUI.el('div', 'bsu-table-region');
     reg.setAttribute('role', 'region');
     reg.setAttribute('aria-label', t.tableRegion);
     reg.tabIndex = 0;
-
-    const tbl = document.createElement('table');
+    const tbl = BSUI.el('table', 'bsu-table');
     const thead = document.createElement('thead');
     const hTr = document.createElement('tr');
     for (const hTxt of [t.thStorm, t.thWeight, t.thShare]) {
@@ -666,10 +597,11 @@ const v14Tempest = (() => {
     reg.append(tbl);
 
     det.append(sum, explain, reg);
-    card.append(det);
+    tableCard.append(det);
+    sheet.append(tableCard);
 
-    host.append(card);
-    updateSharesAndPreview();
+    host.append(sheet);
+    updateSharesAndSummary();
   }
 
   function renderTab(host, tokenCheck) {
@@ -704,6 +636,7 @@ const v14Tempest = (() => {
     DOMAIN,
     ROWS,
     renderTab,
+    leave,
     ensureLoaded,
     save,
     discard,

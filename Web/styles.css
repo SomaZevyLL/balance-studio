@@ -14129,3 +14129,546 @@ body.bs-compact .bsu-card-grid { gap: 12px; }
 body.bs-compact .bsu-param-row { padding: 6px 8px; gap: 4px; }
 body.bs-compact .bsu-table th,
 body.bs-compact .bsu-table td { padding: 6px 10px; }
+
+/* ==========================================================================
+   UI-3A Extended BSUI Patterns (Strictly token-only, zero #hex)
+   ========================================================================== */
+.bsu-state-pill.is-warn {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text-warm);
+}
+.bsu-timing-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.bsu-timing-tag.is-now {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-hi);
+}
+.bsu-timing-tag.is-next {
+  background: var(--info-bg);
+  border-color: var(--info-border);
+  color: var(--info-hi);
+}
+.bsu-timing-tag.is-restart {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text-warm);
+}
+
+.bsu-inline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.bsu-inline-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bsu-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+.bsu-form-grid.cols-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.bsu-form-grid.cols-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 820px) {
+  .bsu-form-grid.cols-2,
+  .bsu-form-grid.cols-3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bsu-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.bsu-field > label,
+.bsu-field-lbl {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.bsu-field input[type="number"],
+.bsu-field input[type="text"],
+.bsu-field input[type="search"],
+.bsu-field select {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  box-sizing: border-box;
+  font-variant-numeric: tabular-nums;
+}
+.bsu-field-meta {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 17px;
+}
+
+/* Key-value comparison strip (Base / Inherited / Effective, Wallet context, etc.) */
+.bsu-kv-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+}
+.bsu-kv-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.bsu-kv-item.is-accent {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+.bsu-kv-lbl {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.bsu-kv-val {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bsu-kv-sub {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+/* Prerequisite / Availability Checklist (V14-28 Tattoos, V14-33 Map Orbs, V14-38 Kirac) */
+.bsu-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bsu-check-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  font-size: 13px;
+}
+.bsu-check-item.is-ok {
+  border-color: var(--ok-border);
+  background: var(--ok-bg);
+}
+.bsu-check-item.is-warn {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.bsu-check-item.is-danger {
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+.bsu-check-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bsu-check-title {
+  font-weight: 600;
+  color: var(--text);
+}
+.bsu-check-detail {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* Flat JSON comparison / read-only block (V14-12 / V14-13) */
+.bsu-json-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+}
+.bsu-json-pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 17px;
+  color: var(--info-hi);
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Split Master-Detail / Catalog-Rules Layout (V14-42 Cards, V14-31 Seeds) */
+.bsu-split-pane {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  gap: 14px;
+  align-items: start;
+}
+@media (max-width: 1060px) {
+  .bsu-split-pane {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Side-by-Side Comparison Cards (V14-30 Unique Variants) */
+.bsu-diff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bsu-diff-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+}
+.bsu-diff-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+.bsu-diff-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+.bsu-diff-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 780px) {
+  .bsu-diff-pair {
+    grid-template-columns: 1fr;
+  }
+}
+.bsu-diff-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  min-width: 0;
+}
+.bsu-diff-col.is-old {
+  border-left: 3px solid var(--danger-border);
+}
+.bsu-diff-col.is-new {
+  border-left: 3px solid var(--ok-border);
+}
+.bsu-diff-col-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+.bsu-diff-col-val {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* 3-Column Vendor Recipe Flow: Give -> Receive -> Remaining (V14-35) */
+.bsu-recipe-flow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.9fr);
+  gap: 12px;
+  align-items: stretch;
+}
+@media (max-width: 960px) {
+  .bsu-recipe-flow {
+    grid-template-columns: 1fr;
+  }
+}
+.bsu-recipe-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.bsu-recipe-stage.is-result {
+  border-color: var(--accent-border);
+  background: var(--accent-bg);
+}
+.bsu-recipe-stage-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+/* Searchable Passive Tree Node Picker (V14-31) */
+.bsu-node-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.bsu-node-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 250px;
+  overflow: auto;
+  padding: 4px;
+  border-radius: var(--r-md);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+}
+.bsu-node-opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+.bsu-node-opt:hover {
+  background: var(--surface-hover);
+  border-color: var(--border);
+}
+.bsu-node-opt.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-hi);
+}
+.bsu-node-opt-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+/* Currency Group Count Button & Member Chips (V14-32 / V14-42) */
+.bsu-count-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.bsu-count-pill:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-hi);
+}
+.bsu-count-pill[aria-expanded="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-hi);
+}
+.bsu-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bsu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text);
+}
+.bsu-chip.is-clickable {
+  cursor: pointer;
+}
+.bsu-chip.is-clickable:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-hi);
+}
+.bsu-chip.is-active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-hi);
+}
+
+/* Deepwater Search & 4-Area Counter Toolbar (V14-16) */
+.bsu-dw-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+.bsu-dw-areas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bsu-dw-area-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-0);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bsu-dw-area-chip.active {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-hi);
+}
+.bsu-dw-area-chip.has-edits {
+  border-color: var(--ok-border);
+}
+
+/* Two-Mode Simulator Switcher & Recombinator A/B Layout (V14-49) */
+.bsu-sim-modes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: var(--r-lg);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+.bsu-recomb-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+@media (max-width: 900px) {
+  .bsu-recomb-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.bsu-recomb-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  min-width: 0;
+}
+.bsu-recomb-pane-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bsu-recomb-pane-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-hi);
+}
+.bsu-delta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-pill);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.bsu-delta-pill.is-up {
+  background: var(--ok-bg);
+  border-color: var(--ok-border);
+  color: var(--ok-hi);
+}
+.bsu-delta-pill.is-down {
+  background: var(--danger-bg);
+  border-color: var(--danger-border);
+  color: var(--danger-hi);
+}
+
+/* Selectable catalog row highlight (V14-42 Divination Cards) */
+.bsu-table tbody tr.is-selected {
+  background: var(--accent-soft);
+}
+.bsu-table tbody tr.is-clickable {
+  cursor: pointer;
+}
+
+/* Compact density additions for UI-3A */
+body.bs-compact .bsu-diff-card,
+body.bs-compact .bsu-recipe-stage,
+body.bs-compact .bsu-recomb-pane,
+body.bs-compact .bsu-dw-toolbar {
+  padding: 10px;
+  gap: 6px;
+}

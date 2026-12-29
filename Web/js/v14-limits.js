@@ -16,6 +16,11 @@ const V14_LIMITS_I18N = {
     statusOn: 'Активно',
     statusIdle: 'Включено без правок',
     introHint: 'Оставьте поле пустым, чтобы использовать базовое значение сервера. Ноль для лимита отключает только соответствующую проверку, а не все ограничения.',
+    zeroVsEmpty: 'Пустое поле = наследование базового значения сервера. Значение 0 = выключить автоподбор золота / снять соответствующую проверку лимита.',
+    stateInherit: 'Наследование',
+    stateZeroGold: 'Выкл (0)',
+    stateZeroLimit: 'Снято (0)',
+    stateCustom: 'Своё значение',
     goldLbl: 'Радиус подбора',
     goldHint: 'База: 20 (0…100). Ноль полностью отключает автоматический подбор золота.',
     tattooTotalLbl: 'Всего татуировок',
@@ -62,6 +67,11 @@ const V14_LIMITS_I18N = {
     statusOn: 'Active',
     statusIdle: 'Enabled with no edits',
     introHint: 'Leave a field empty to inherit the server default. Zero on a limit disables only that specific check, not all limits.',
+    zeroVsEmpty: 'Empty field = inherit the server default. Value 0 = disable gold auto-pickup / disable that specific limit check.',
+    stateInherit: 'Inherited',
+    stateZeroGold: 'Off (0)',
+    stateZeroLimit: 'Disabled (0)',
+    stateCustom: 'Custom',
     goldLbl: 'Pickup radius',
     goldHint: 'Base: 20 (0–100). Zero disables automatic gold pickup completely.',
     tattooTotalLbl: 'Total tattoos',
@@ -102,12 +112,12 @@ const v14Limits = (() => {
     : { begin: () => () => true, cancel() {} };
 
   const FIELDS = [
-    { key: 'gold_auto_loot_radius', draftKey: 'goldRadius', base: 20, min: 0, max: 100, isInt: false, inputId: 'v1421GoldVal', resetId: 'v1421GoldReset', noteId: 'v1421GoldNote', lblId: 'v1421GoldLbl', i18nKey: 'goldLbl', group: 'gold', alwaysInd: false },
-    { key: 'tattoo_total_limit', draftKey: 'tattooTotal', base: 50, min: 0, max: 1000, isInt: true, inputId: 'v1421TattooTotal', resetId: 'v1421TattooTotalReset', noteId: 'v1421TattooTotalNote', lblId: 'v1421TattooTotalLbl', i18nKey: 'tattooTotalLbl', group: 'tattoos', alwaysInd: false },
-    { key: 'tattoo_group_limit', draftKey: 'tattooGroup', base: 1, min: 0, max: 1000, isInt: true, inputId: 'v1421TattooGroup', resetId: 'v1421TattooGroupReset', noteId: 'v1421TattooGroupNote', lblId: 'v1421TattooGroupLbl', i18nKey: 'tattooGroupLbl', group: 'tattoos', alwaysInd: true },
-    { key: 'timeless_jewel_limit', draftKey: 'timeless', base: 1, min: 0, max: 1000, isInt: true, inputId: 'v1421Timeless', resetId: 'v1421TimelessReset', noteId: 'v1421TimelessNote', lblId: 'v1421TimelessLbl', i18nKey: 'timelessLbl', group: 'jewels', alwaysInd: false },
-    { key: 'impossible_escape_limit', draftKey: 'impossibleEscape', base: 1, min: 0, max: 1000, isInt: true, inputId: 'v1421Impossible', resetId: 'v1421ImpossibleReset', noteId: 'v1421ImpossibleNote', lblId: 'v1421ImpossibleLbl', i18nKey: 'impossibleLbl', group: 'jewels', alwaysInd: false },
-    { key: 'radius_jewel_default_limit', draftKey: 'radiusJewel', base: 0, min: 0, max: 1000, isInt: true, inputId: 'v1421RadiusJewel', resetId: 'v1421RadiusJewelReset', noteId: 'v1421RadiusJewelNote', lblId: 'v1421RadiusJewelLbl', i18nKey: 'radiusJewelLbl', group: 'jewels', alwaysInd: true },
+    { key: 'gold_auto_loot_radius', draftKey: 'goldRadius', base: 20, min: 0, max: 100, isInt: false, inputId: 'v1421GoldVal', resetId: 'v1421GoldReset', noteId: 'v1421GoldNote', lblId: 'v1421GoldLbl', stateId: 'v1421GoldState', i18nKey: 'goldLbl', group: 'gold', alwaysInd: false },
+    { key: 'tattoo_total_limit', draftKey: 'tattooTotal', base: 50, min: 0, max: 1000, isInt: true, inputId: 'v1421TattooTotal', resetId: 'v1421TattooTotalReset', noteId: 'v1421TattooTotalNote', lblId: 'v1421TattooTotalLbl', stateId: 'v1421TattooTotalState', i18nKey: 'tattooTotalLbl', group: 'tattoos', alwaysInd: false },
+    { key: 'tattoo_group_limit', draftKey: 'tattooGroup', base: 1, min: 0, max: 1000, isInt: true, inputId: 'v1421TattooGroup', resetId: 'v1421TattooGroupReset', noteId: 'v1421TattooGroupNote', lblId: 'v1421TattooGroupLbl', stateId: 'v1421TattooGroupState', i18nKey: 'tattooGroupLbl', group: 'tattoos', alwaysInd: true },
+    { key: 'timeless_jewel_limit', draftKey: 'timeless', base: 1, min: 0, max: 1000, isInt: true, inputId: 'v1421Timeless', resetId: 'v1421TimelessReset', noteId: 'v1421TimelessNote', lblId: 'v1421TimelessLbl', stateId: 'v1421TimelessState', i18nKey: 'timelessLbl', group: 'jewels', alwaysInd: false },
+    { key: 'impossible_escape_limit', draftKey: 'impossibleEscape', base: 1, min: 0, max: 1000, isInt: true, inputId: 'v1421Impossible', resetId: 'v1421ImpossibleReset', noteId: 'v1421ImpossibleNote', lblId: 'v1421ImpossibleLbl', stateId: 'v1421ImpossibleState', i18nKey: 'impossibleLbl', group: 'jewels', alwaysInd: false },
+    { key: 'radius_jewel_default_limit', draftKey: 'radiusJewel', base: 0, min: 0, max: 1000, isInt: true, inputId: 'v1421RadiusJewel', resetId: 'v1421RadiusJewelReset', noteId: 'v1421RadiusJewelNote', lblId: 'v1421RadiusJewelLbl', stateId: 'v1421RadiusJewelState', i18nKey: 'radiusJewelLbl', group: 'jewels', alwaysInd: true },
   ];
 
   let loaded = false;
@@ -351,6 +361,19 @@ const v14Limits = (() => {
       const baseVal = row && Number.isFinite(Number(row.base)) ? Number(row.base) : f.base;
       const effVal = row && Number.isFinite(Number(row.effective)) ? Number(row.effective) : baseVal;
       const p = parseFieldValue(f, draft[f.draftKey]);
+      const stateEl = f.stateId ? byId(f.stateId) : null;
+      if (stateEl) {
+        if (p.ok && p.value === null) {
+          stateEl.textContent = t.stateInherit;
+          stateEl.className = 'bsu-state-pill is-neutral';
+        } else if (p.ok && p.value === 0) {
+          stateEl.textContent = f.key === 'gold_auto_loot_radius' ? t.stateZeroGold : t.stateZeroLimit;
+          stateEl.className = 'bsu-state-pill is-warn';
+        } else {
+          stateEl.textContent = t.stateCustom;
+          stateEl.className = 'bsu-state-pill is-edited';
+        }
+      }
       const parts = [t.baseShort(fmtNum(baseVal))];
       if (loaded) parts.push(t.effectiveShort(fmtNum(effVal)));
       if (p.ok && p.value === 0) {
@@ -427,6 +450,7 @@ const v14Limits = (() => {
     set('v1421Try', t.tryBtn);
     set('v1421Refresh', t.refresh);
     set('v1421IntroHint', t.introHint);
+    set('v1421ZeroVsEmptyText', t.zeroVsEmpty);
     set('v1421Main', t.main);
     set('v1421GoldHint', t.goldHint);
     set('v1421Second', t.second);

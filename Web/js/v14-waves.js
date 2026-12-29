@@ -1,34 +1,35 @@
 // Balance Studio V14-15 Simulacrum Waves Hub tab & v14.waves bsSync domain (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses apiRequest() exclusively, never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + apiRequest() exclusively, never resets studioSignal.
 const V14_WAVES_I18N = {
   ru: {
     btn: 'Симулякр (волны)',
     title: 'Симулякр (волны)',
     main: 'Волна',
+    mainDesc: 'Объём, размер групп, интервал спавна, предел активных врагов и шансы боссов.',
     second: 'Прогресс',
+    secondDesc: 'Сколько очков прогресса даёт убийство врагов разной редкости.',
     more: 'Дополнительно',
     bonus: 'Бонус с волны · одна стопка',
+    bonusDesc: 'Добавляет максимум одну проверенную стопку валюты к наградам подходящей волны без замены штатных.',
     on: 'Включить',
-    preview: 'Примерить',
     retry: 'Повторить',
+    statusOff: 'Выключено',
+    statusOn: 'Активно',
+    statusIdle: 'Включено без правок',
     serverWide: 'Весь сервер',
     serverWideHint: 'Параметры волн Симулякра действуют на весь сервер. Бонус волны добавляет не более одной стопки валюты в список наград без замены штатных наград.',
     baseLbl: v => `База: ${v}`,
     liveLbl: v => `Сейчас: ${v}`,
-    inheritPh: v => `Исходное (${v})`,
-    unusedTag: 'Не используется',
-    unusedNote: 'Эти параметры присутствуют в таблице сервера, но не имеют читателей и доступны только для просмотра.',
     valdoTitle: 'Шкатулки и карты с Пустотой',
-    valdoHint: 'Настройки шкатулок и карт с Пустотой настраиваются в карточке шкатулок и разделе экономики.',
-    openValdoCard: 'Открыть карточку шкатулок ↗',
-    openGambaTab: 'Открыть раздел экономики ↗',
+    valdoHint: 'Настройки шкатулок и карт с Пустотой находятся в карточке Valdo и разделе экономики.',
+    openValdoCard: 'Карточка Valdo ↗',
+    openGambaTab: 'Раздел экономики ↗',
     bonusEnable: 'Включить бонус волны',
     bonusFromWave: 'Начиная с волны (1–15)',
     bonusItem: 'Валюта бонуса',
     bonusItemNone: '— Не выбрано —',
     bonusCount: 'Количество в стопке',
     bonusMaxHint: n => `Максимум в стопке: ${n}`,
-    bonusScopeNote: 'Бонус действует в рамках подписки мода и добавляет максимум одну проверенную стопку к наградам подходящей волны.',
     resetFieldAria: lbl => `Вернуть исходное значение: ${lbl}`,
     loading: 'Загрузка параметров Симулякра…',
     errLoad: 'Не удалось загрузить параметры Симулякра.',
@@ -40,56 +41,67 @@ const V14_WAVES_I18N = {
     errBonusWave: 'Номер волны должен быть целым числом от 1 до 15.',
     errBonusCount: max => `Размер стопки должен быть целым числом от 1 до ${max}.`,
     savedToast: 'Параметры волн Симулякра сохранены.',
-    previewTitle: 'Предпросмотр обычной волны',
-    previewWaveLbl: 'Волна для примера',
-    previewGoal: (baseGoal, effGoal) => `Цель прогресса: ${baseGoal} → ${effGoal} очков`,
-    previewPacing: (pack, ms, lim) => `Спавн: группы по ${pack} каждые ${ms} мс, лимит активных ${lim}`,
-    previewBosses: (bossPct, uniqPct) => `Шанс босса: ${bossPct}% (гарантированные волны сохраняются) · шанс уникальной награды: ${uniqPct}%`,
-    previewBonusOn: (fromWave, wave, cnt, name) => wave >= fromWave
-      ? `Бонус волны ${wave}: +1 стопка (${cnt}× ${name}) к штатным наградам`
-      : `Бонус волны ${wave}: нет (действует с волны ${fromWave})`,
-    previewBonusOff: 'Бонус волны выключен — выдаются только штатные награды.',
-    r_pop: 'Объём волны, %',
+    previewTitle: 'Прогноз волны',
+    previewBaseNote: 'Живой расчёт для выбранной волны',
+    previewWaveLbl: 'Волна',
+    colGoal: 'Цель прогресса',
+    colPacing: 'Темп и предел',
+    colBosses: 'Боссы и уник',
+    colBonus: 'Бонус волны',
+    previewGoalVal: (baseGoal, effGoal) => `${baseGoal} → ${effGoal}`,
+    previewGoalSub: w => `Очки для волны ${w}`,
+    previewPacingVal: (pack, ms, lim) => `${pack} / ${ms} мс`,
+    previewPacingSub: lim => `Предел активных: ${lim}`,
+    previewBossesVal: (bossPct, uniqPct) => `${bossPct}% / ${uniqPct}%`,
+    previewBossesSub: 'Шанс босса / уник-награды',
+    previewBonusOnVal: (cnt, name) => `+${cnt}× ${name}`,
+    previewBonusOnSub: (fromWave, wave) => wave >= fromWave
+      ? `Выдаётся на волне ${wave}`
+      : `Начнёт действовать с волны ${fromWave}`,
+    previewBonusOffVal: 'Выключен',
+    previewBonusOffSub: 'Только штатные награды',
+    r_pop: 'Объём волны',
     r_pack: 'Размер группы',
-    r_interval: 'Интервал, мс',
-    r_active: 'Активные враги',
-    r_boss: 'Шанс босса, %',
-    r_unique: 'Шанс уникальной награды, %',
+    r_interval: 'Интервал спавна',
+    r_active: 'Предел активных врагов',
+    r_boss: 'Шанс босса',
+    r_unique: 'Шанс уникальной награды',
     r_pNormal: 'Обычные',
     r_pMagic: 'Магические',
     r_pRare: 'Редкие',
     r_pUnique: 'Уникальные',
-    r_unusedWave: 'Врагов за волну',
-    r_unusedCount: 'Число врагов',
+    uMs: 'мс',
+    uPts: 'очк.',
   },
   en: {
     btn: 'Simulacrum waves',
     title: 'Simulacrum waves',
     main: 'Wave',
+    mainDesc: 'Wave scale, pack size, spawn interval, active enemy cap, and boss/unique chances.',
     second: 'Progress',
+    secondDesc: 'Progress points granted per kill by monster rarity.',
     more: 'More',
     bonus: 'Wave bonus · one stack',
+    bonusDesc: 'Appends at most one verified currency stack to eligible wave rewards without replacing native drops.',
     on: 'Enable',
-    preview: 'Preview',
     retry: 'Retry',
+    statusOff: 'Disabled',
+    statusOn: 'Active',
+    statusIdle: 'Enabled with no edits',
     serverWide: 'Server-wide',
     serverWideHint: 'Simulacrum wave parameters apply server-wide. Wave bonus appends at most one verified currency stack without replacing native rewards.',
     baseLbl: v => `Base: ${v}`,
     liveLbl: v => `Live: ${v}`,
-    inheritPh: v => `Original (${v})`,
-    unusedTag: 'Unused',
-    unusedNote: 'These server parameters have no active runtime readers and are displayed as read-only.',
     valdoTitle: 'Puzzle boxes and Void maps',
     valdoHint: 'Puzzle box and Void map settings live in the Valdo card and the Economy section.',
-    openValdoCard: 'Open Valdo card ↗',
-    openGambaTab: 'Open Economy section ↗',
+    openValdoCard: 'Valdo card ↗',
+    openGambaTab: 'Economy section ↗',
     bonusEnable: 'Enable wave bonus',
     bonusFromWave: 'Starting wave (1–15)',
     bonusItem: 'Bonus currency',
     bonusItemNone: '— Not selected —',
     bonusCount: 'Stack size',
     bonusMaxHint: n => `Max stack: ${n}`,
-    bonusScopeNote: 'Bonus applies within the mod subscription scope and adds at most one verified stack to matching wave rewards.',
     resetFieldAria: lbl => `Reset to default: ${lbl}`,
     loading: 'Loading Simulacrum wave settings…',
     errLoad: 'Could not load Simulacrum wave settings.',
@@ -101,27 +113,37 @@ const V14_WAVES_I18N = {
     errBonusWave: 'Starting wave must be a whole number from 1 to 15.',
     errBonusCount: max => `Stack size must be a whole number from 1 to ${max}.`,
     savedToast: 'Simulacrum wave settings saved.',
-    previewTitle: 'Normal wave preview',
-    previewWaveLbl: 'Sample wave',
-    previewGoal: (baseGoal, effGoal) => `Progress goal: ${baseGoal} → ${effGoal} pts`,
-    previewPacing: (pack, ms, lim) => `Spawning: packs of ${pack} every ${ms} ms, active cap ${lim}`,
-    previewBosses: (bossPct, uniqPct) => `Boss chance: ${bossPct}% (forced boss waves preserved) · unique reward chance: ${uniqPct}%`,
-    previewBonusOn: (fromWave, wave, cnt, name) => wave >= fromWave
-      ? `Wave ${wave} bonus: +1 stack (${cnt}x ${name}) added to native rewards`
-      : `Wave ${wave} bonus: inactive (starts at wave ${fromWave})`,
-    previewBonusOff: 'Wave bonus is disabled — only native rewards drop.',
-    r_pop: 'Wave scale, %',
+    previewTitle: 'Wave forecast',
+    previewBaseNote: 'Live estimate for sample wave',
+    previewWaveLbl: 'Wave',
+    colGoal: 'Progress goal',
+    colPacing: 'Pacing and cap',
+    colBosses: 'Boss / unique',
+    colBonus: 'Wave bonus',
+    previewGoalVal: (baseGoal, effGoal) => `${baseGoal} → ${effGoal}`,
+    previewGoalSub: w => `Points for wave ${w}`,
+    previewPacingVal: (pack, ms, lim) => `${pack} / ${ms} ms`,
+    previewPacingSub: lim => `Active cap: ${lim}`,
+    previewBossesVal: (bossPct, uniqPct) => `${bossPct}% / ${uniqPct}%`,
+    previewBossesSub: 'Boss / unique reward chance',
+    previewBonusOnVal: (cnt, name) => `+${cnt}x ${name}`,
+    previewBonusOnSub: (fromWave, wave) => wave >= fromWave
+      ? `Active on wave ${wave}`
+      : `Starts at wave ${fromWave}`,
+    previewBonusOffVal: 'Disabled',
+    previewBonusOffSub: 'Native rewards only',
+    r_pop: 'Wave scale',
     r_pack: 'Pack size',
-    r_interval: 'Interval, ms',
-    r_active: 'Active enemies',
-    r_boss: 'Boss chance, %',
-    r_unique: 'Unique reward chance, %',
+    r_interval: 'Spawn interval',
+    r_active: 'Active enemy limit',
+    r_boss: 'Boss chance',
+    r_unique: 'Unique reward chance',
     r_pNormal: 'Normal',
     r_pMagic: 'Magic',
     r_pRare: 'Rare',
     r_pUnique: 'Unique',
-    r_unusedWave: 'Enemies per wave',
-    r_unusedCount: 'Enemy count',
+    uMs: 'ms',
+    uPts: 'pts',
   }
 };
 
@@ -130,19 +152,18 @@ const v14Waves = (() => {
   const ORIGIN = 'v14-waves';
   const API_URL = '/api/v14/waves';
 
+  // Only active runtime parameters (unused server table keys are intentionally excluded from UI & search).
   const DEFAULT_ROWS = [
-    { key: 'simulacrum_population_scale_pct', i18n: 'r_pop', group: 'wave', base: 100, min: 10, max: 300, type: 'i', writable: true },
-    { key: 'simulacrum_pack_size', i18n: 'r_pack', group: 'wave', base: 15, min: 10, max: 20, type: 'i', writable: true },
-    { key: 'simulacrum_pack_interval_ms', i18n: 'r_interval', group: 'wave', base: 750, min: 250, max: 5000, type: 'i', writable: true },
-    { key: 'simulacrum_active_limit', i18n: 'r_active', group: 'wave', base: 100, min: 20, max: 100, type: 'i', writable: true },
-    { key: 'simulacrum_boss_chance_pct', i18n: 'r_boss', group: 'wave', base: 25, min: 0, max: 100, type: 'n', writable: true },
-    { key: 'simulacrum_unique_chance_pct', i18n: 'r_unique', group: 'wave', base: 25, min: 0, max: 100, type: 'n', writable: true },
-    { key: 'simulacrum_progress_normal', i18n: 'r_pNormal', group: 'progress', base: 1, min: 1, max: 100, type: 'i', writable: true },
-    { key: 'simulacrum_progress_magic', i18n: 'r_pMagic', group: 'progress', base: 2, min: 1, max: 100, type: 'i', writable: true },
-    { key: 'simulacrum_progress_rare', i18n: 'r_pRare', group: 'progress', base: 4, min: 1, max: 100, type: 'i', writable: true },
-    { key: 'simulacrum_progress_unique', i18n: 'r_pUnique', group: 'progress', base: 25, min: 1, max: 100, type: 'i', writable: true },
-    { key: 'simulacrum_monsters_per_wave', i18n: 'r_unusedWave', group: 'unused', base: 12, min: null, max: null, type: 'R', writable: false },
-    { key: 'simulacrum_wave_monsters', i18n: 'r_unusedCount', group: 'unused', base: 80, min: null, max: null, type: 'R', writable: false },
+    { key: 'simulacrum_population_scale_pct', i18n: 'r_pop', group: 'wave', base: 100, min: 10, max: 300, type: 'i', unit: '%', writable: true },
+    { key: 'simulacrum_pack_size', i18n: 'r_pack', group: 'wave', base: 15, min: 10, max: 20, type: 'i', unit: '', writable: true },
+    { key: 'simulacrum_pack_interval_ms', i18n: 'r_interval', group: 'wave', base: 750, min: 250, max: 5000, type: 'i', unitKey: 'uMs', writable: true },
+    { key: 'simulacrum_active_limit', i18n: 'r_active', group: 'wave', base: 100, min: 20, max: 100, type: 'i', unit: '', writable: true },
+    { key: 'simulacrum_boss_chance_pct', i18n: 'r_boss', group: 'wave', base: 25, min: 0, max: 100, type: 'n', unit: '%', writable: true },
+    { key: 'simulacrum_unique_chance_pct', i18n: 'r_unique', group: 'wave', base: 25, min: 0, max: 100, type: 'n', unit: '%', writable: true },
+    { key: 'simulacrum_progress_normal', i18n: 'r_pNormal', group: 'progress', base: 1, min: 1, max: 100, type: 'i', unitKey: 'uPts', writable: true },
+    { key: 'simulacrum_progress_magic', i18n: 'r_pMagic', group: 'progress', base: 2, min: 1, max: 100, type: 'i', unitKey: 'uPts', writable: true },
+    { key: 'simulacrum_progress_rare', i18n: 'r_pRare', group: 'progress', base: 4, min: 1, max: 100, type: 'i', unitKey: 'uPts', writable: true },
+    { key: 'simulacrum_progress_unique', i18n: 'r_pUnique', group: 'progress', base: 25, min: 1, max: 100, type: 'i', unitKey: 'uPts', writable: true },
   ];
   const SPEC_BY_KEY = new Map(DEFAULT_ROWS.map(r => [r.key, r]));
 
@@ -158,13 +179,16 @@ const v14Waves = (() => {
   let meta = { global: true, maxWave: 15, rows: [], bonusItems: [], maxStack: {} };
   let saved = makeDefaultConfig();
   let draft = makeDefaultConfig();
-  let rawInputs = {}; // key -> string for live editing without coercing blank to 0
+  let rawInputs = {};
   let fieldErrors = {};
-  let previewOpen = false;
   let previewWave = 10;
-  let detailsOpen = { progress: false, bonus: false, more: false };
   let activeHost = null;
   let activeTokenCheck = null;
+  let headerRef = null;
+  let liveSummaryRef = null;
+  let waveCardRef = null;
+  let progCardRef = null;
+  let bonusCardRef = null;
 
   function makeDefaultConfig() {
     return {
@@ -200,7 +224,6 @@ const v14Waves = (() => {
   function syncRawFromDraft() {
     rawInputs = {};
     for (const r of DEFAULT_ROWS) {
-      if (!r.writable) continue;
       rawInputs[r.key] = draft.values[r.key] !== undefined ? String(draft.values[r.key]) : '';
     }
     rawInputs.__fromWave = String(draft.bonus.fromWave);
@@ -243,7 +266,6 @@ const v14Waves = (() => {
     const cleanValues = {};
 
     for (const r of DEFAULT_ROWS) {
-      if (!r.writable) continue;
       const rawStr = rawInputs[r.key] !== undefined
         ? String(rawInputs[r.key]).trim().replace(',', '.')
         : (draft.values[r.key] !== undefined ? String(draft.values[r.key]) : '');
@@ -304,9 +326,8 @@ const v14Waves = (() => {
     }
 
     if (commitErrors) fieldErrors = errs;
-    const ok = Object.keys(errs).length === 0;
     return {
-      ok,
+      ok: Object.keys(errs).length === 0,
       errors: errs,
       payload: {
         enabled: Boolean(draft.enabled),
@@ -326,7 +347,6 @@ const v14Waves = (() => {
     let diffs = 0;
     if (Boolean(saved.enabled) !== Boolean(draft.enabled)) diffs++;
     for (const r of DEFAULT_ROWS) {
-      if (!r.writable) continue;
       const sv = saved.values[r.key] !== undefined ? String(saved.values[r.key]) : '';
       const dv = rawInputs[r.key] !== undefined ? String(rawInputs[r.key]).trim() : (draft.values[r.key] !== undefined ? String(draft.values[r.key]) : '');
       if (sv !== dv) diffs++;
@@ -402,7 +422,6 @@ const v14Waves = (() => {
     try {
       const headers = { 'Content-Type': 'application/json' };
       if (opts.skipRevision) headers['X-BS-Skip-Revision'] = '1';
-      // Never bind POST to view AbortSignal.
       const res = await apiRequest(API_URL, {
         method: 'POST',
         headers,
@@ -453,6 +472,18 @@ const v14Waves = (() => {
     if (activeHost && activeHost.isConnected) paint(activeHost);
   }
 
+  function leave() {
+    req.cancel();
+    loading = false;
+    activeHost = null;
+    activeTokenCheck = null;
+    headerRef = null;
+    liveSummaryRef = null;
+    waveCardRef = null;
+    progCardRef = null;
+    bonusCardRef = null;
+  }
+
   function getMetaRow(key) {
     return (meta?.rows || []).find(r => r.key === key) || null;
   }
@@ -472,149 +503,102 @@ const v14Waves = (() => {
     return { wave: w, baseGoal, effGoal, pack, ms, lim, boss, uniq };
   }
 
-  function buildWritableField(spec) {
+  function updateSummaryAndCounts() {
+    const t = wt();
+    const waveEdits = DEFAULT_ROWS.filter(r => r.group === 'wave' && draft.values[r.key] !== undefined).length;
+    const progEdits = DEFAULT_ROWS.filter(r => r.group === 'progress' && draft.values[r.key] !== undefined).length;
+    const bonusEdits = draft.bonus.enabled && draft.bonus.itemKey ? 1 : 0;
+
+    if (waveCardRef) waveCardRef.setEditCount(waveEdits);
+    if (progCardRef) progCardRef.setEditCount(progEdits);
+    if (bonusCardRef) bonusCardRef.setEditCount(bonusEdits);
+
+    if (headerRef) {
+      if (!draft.enabled) headerRef.setStatus(t.statusOff, '');
+      else if (waveEdits + progEdits + bonusEdits === 0) headerRef.setStatus(t.statusIdle, 'warn');
+      else headerRef.setStatus(t.statusOn, 'ok');
+      headerRef.setDirtyState({ dirty: computeDirtyCount() > 0, valid: Object.keys(fieldErrors).length === 0, saving });
+    }
+
+    if (!liveSummaryRef) return;
+    const p = computeWavePreview(previewWave);
+    liveSummaryRef.setMetric('goal', t.previewGoalVal(p.baseGoal, p.effGoal), {
+      tone: p.effGoal !== p.baseGoal ? 'accent' : '',
+      sub: t.previewGoalSub(p.wave),
+    });
+    liveSummaryRef.setMetric('pacing', t.previewPacingVal(p.pack, p.ms, p.lim), {
+      tone: (p.pack !== 15 || p.ms !== 750 || p.lim !== 100) ? 'accent' : '',
+      sub: t.previewPacingSub(p.lim),
+    });
+    liveSummaryRef.setMetric('bosses', t.previewBossesVal(p.boss, p.uniq), {
+      tone: (p.boss !== 25 || p.uniq !== 25) ? 'accent' : '',
+      sub: t.previewBossesSub,
+    });
+    if (draft.enabled && draft.bonus.enabled && draft.bonus.itemKey) {
+      const curItem = (meta?.bonusItems || []).find(x => x.itemKey === draft.bonus.itemKey);
+      const name = curItem ? (curLang() === 'ru' ? curItem.nameRu : curItem.nameEn) : draft.bonus.itemKey;
+      liveSummaryRef.setMetric('bonus', t.previewBonusOnVal(draft.bonus.count, name), {
+        tone: p.wave >= draft.bonus.fromWave ? 'ok' : '',
+        sub: t.previewBonusOnSub(draft.bonus.fromWave, p.wave),
+      });
+    } else {
+      liveSummaryRef.setMetric('bonus', t.previewBonusOffVal, {
+        tone: '',
+        sub: t.previewBonusOffSub,
+      });
+    }
+  }
+
+  function buildParamRow(spec) {
     const t = wt();
     const labelText = t[spec.i18n] || spec.key;
+    const unit = spec.unitKey ? t[spec.unitKey] : (spec.unit || '');
     const liveRow = getMetaRow(spec.key);
     const inputId = 'v1415_f_' + spec.i18n;
     const rangeId = inputId + '_rng';
     const errId = inputId + '_err';
-    const rawStr = rawInputs[spec.key] !== undefined ? rawInputs[spec.key] : '';
-    const errText = fieldErrors[spec.key] || '';
-    const isModified = rawStr !== '' && Number(rawStr) !== spec.base;
+    const baseText = t.baseLbl(unit ? `${spec.base} ${unit}` : spec.base)
+      + (liveRow && liveRow.effective !== undefined && liveRow.effective !== spec.base
+        ? ` · ${t.liveLbl(liveRow.effective)}` : '');
 
-    const wrap = document.createElement('label');
-    wrap.setAttribute('for', inputId);
-
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
-    head.style.justifyContent = 'space-between';
-    const nameEl = document.createElement('span');
-    nameEl.textContent = labelText;
-    const metaEl = document.createElement('small');
-    metaEl.className = 'muted';
-    const effPart = liveRow && liveRow.effective !== undefined && liveRow.effective !== spec.base
-      ? ` · ${t.liveLbl(liveRow.effective)}` : '';
-    metaEl.textContent = t.baseLbl(spec.base) + effPart;
-    head.append(nameEl, metaEl);
-
-    const controls = document.createElement('div');
-    controls.className = 'v14-tools';
-
-    const rng = document.createElement('input');
-    rng.id = rangeId;
-    rng.type = 'range';
-    rng.min = String(spec.min);
-    rng.max = String(spec.max);
-    rng.step = spec.type === 'i' ? '1' : '0.5';
-    rng.value = String(draft.values[spec.key] !== undefined ? draft.values[spec.key] : spec.base);
-    rng.disabled = saving;
-    rng.setAttribute('aria-label', labelText);
-
-    const num = document.createElement('input');
-    num.id = inputId;
-    num.type = 'number';
-    num.min = String(spec.min);
-    num.max = String(spec.max);
-    num.step = spec.type === 'i' ? '1' : 'any';
-    num.placeholder = t.inheritPh(spec.base);
-    num.value = rawStr;
-    num.disabled = saving;
-    num.setAttribute('aria-label', labelText);
-    if (errText) {
-      num.setAttribute('aria-invalid', 'true');
-      num.setAttribute('aria-describedby', errId);
-    }
-
-    const resetSpan = document.createElement('span');
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
-    resetBtn.hidden = !isModified;
-    resetBtn.disabled = saving;
-    resetBtn.setAttribute('aria-label', t.resetFieldAria(labelText));
-    resetSpan.append(resetBtn);
-
-    const errEl = document.createElement('small');
-    errEl.id = errId;
-    errEl.className = 'muted';
-    errEl.setAttribute('role', 'alert');
-    errEl.textContent = errText;
-    errEl.hidden = !errText;
-
-    const applyRaw = valStr => {
-      rawInputs[spec.key] = valStr;
-      const trimmed = valStr.trim().replace(',', '.');
-      if (trimmed === '') {
-        delete draft.values[spec.key];
-        rng.value = String(spec.base);
-        resetBtn.hidden = true;
-      } else {
-        const parsed = Number(trimmed);
-        if (Number.isFinite(parsed)) {
-          draft.values[spec.key] = parsed;
-          if (parsed >= spec.min && parsed <= spec.max) rng.value = String(parsed);
-          resetBtn.hidden = Math.abs(parsed - spec.base) < 1e-9;
+    const row = BSUI.createParamRow({
+      inputId,
+      rangeId,
+      errId,
+      fieldKey: spec.key,
+      baseValue: spec.base,
+      min: spec.min,
+      max: spec.max,
+      step: spec.type === 'i' ? '1' : '0.5',
+      unit,
+      onChange: rawStr => {
+        rawInputs[spec.key] = rawStr;
+        const trimmed = String(rawStr ?? '').trim().replace(',', '.');
+        if (trimmed === '') {
+          delete draft.values[spec.key];
         } else {
-          resetBtn.hidden = false;
+          const parsed = Number(trimmed);
+          if (Number.isFinite(parsed) && Math.abs(parsed - spec.base) > 1e-9) {
+            draft.values[spec.key] = parsed;
+          } else {
+            delete draft.values[spec.key];
+          }
         }
-      }
-      const res = validateDraft(false);
-      const nextErr = res.errors[spec.key] || '';
-      fieldErrors[spec.key] = nextErr;
-      errEl.textContent = nextErr;
-      errEl.hidden = !nextErr;
-      if (nextErr) {
-        num.setAttribute('aria-invalid', 'true');
-        num.setAttribute('aria-describedby', errId);
-      } else {
-        num.removeAttribute('aria-invalid');
-        num.removeAttribute('aria-describedby');
-      }
-      updatePreviewBlock();
-      notify('draft');
-    };
-
-    rng.oninput = () => {
-      num.value = rng.value;
-      applyRaw(rng.value);
-    };
-    num.oninput = () => applyRaw(num.value);
-    resetBtn.onclick = () => {
-      num.value = '';
-      applyRaw('');
-    };
-
-    controls.append(rng, num, resetSpan);
-    wrap.append(head, controls, errEl);
-    return wrap;
-  }
-
-  function updatePreviewBlock() {
-    if (!activeHost) return;
-    const box = activeHost.querySelector('#v1415PreviewBox');
-    if (!box) return;
-    box.hidden = !previewOpen;
-    if (!previewOpen) return;
-    const t = wt();
-    const p = computeWavePreview(previewWave);
-    const outGoal = box.querySelector('#v1415PreviewGoal');
-    const outPacing = box.querySelector('#v1415PreviewPacing');
-    const outBoss = box.querySelector('#v1415PreviewBoss');
-    const outBonus = box.querySelector('#v1415PreviewBonus');
-    if (outGoal) outGoal.textContent = t.previewGoal(p.baseGoal, p.effGoal);
-    if (outPacing) outPacing.textContent = t.previewPacing(p.pack, p.ms, p.lim);
-    if (outBoss) outBoss.textContent = t.previewBosses(p.boss, p.uniq);
-    if (outBonus) {
-      if (draft.enabled && draft.bonus.enabled && draft.bonus.itemKey) {
-        const curItem = (meta?.bonusItems || []).find(x => x.itemKey === draft.bonus.itemKey);
-        const name = curItem ? (curLang() === 'ru' ? curItem.nameRu : curItem.nameEn) : draft.bonus.itemKey;
-        outBonus.textContent = t.previewBonusOn(draft.bonus.fromWave, p.wave, draft.bonus.count, name);
-      } else {
-        outBonus.textContent = t.previewBonusOff;
-      }
-    }
+        const res = validateDraft(false);
+        fieldErrors[spec.key] = res.errors[spec.key] || '';
+        row.sync(rawInputs[spec.key], fieldErrors[spec.key], saving);
+        updateSummaryAndCounts();
+        notify('draft');
+      },
+    });
+    row.localize({
+      label: labelText,
+      baseText,
+      rangeText: `${spec.min}–${spec.max}${unit ? ' ' + unit : ''}`,
+      resetAria: t.resetFieldAria(labelText),
+    });
+    row.sync(rawInputs[spec.key] || '', fieldErrors[spec.key] || '', saving);
+    return row;
   }
 
   function paint(host) {
@@ -622,186 +606,144 @@ const v14Waves = (() => {
     const t = wt();
     host.replaceChildren();
 
-    const card = document.createElement('div');
-    card.className = 'v14-card';
-    card.id = 'v1415';
-    card.setAttribute('aria-labelledby', 'v1415Title');
+    const sheet = BSUI.el('div', 'bsu-sheet');
+    sheet.id = 'v1415';
+    sheet.setAttribute('aria-labelledby', 'v1415Title');
 
-    const titleRow = document.createElement('div');
-    titleRow.className = 'v14-tools';
-    titleRow.style.justifyContent = 'space-between';
-
-    const titleEl = document.createElement('h2');
-    titleEl.id = 'v1415Title';
-    titleEl.tabIndex = -1;
-    titleEl.textContent = t.title;
-
-    const scopeBadge = document.createElement('span');
-    scopeBadge.className = 'badge warn';
-    scopeBadge.textContent = t.serverWide;
-
-    titleRow.append(titleEl, scopeBadge);
-    card.append(titleRow);
+    headerRef = BSUI.createEditorHeader({
+      prefix: 'v1415',
+      titleId: 'v1415Title',
+      statusId: 'v1415Status',
+      onId: 'v1415On',
+      badges: [{ id: 'v1415ScopeBadge', className: 'warn bsu-scope-badge' }],
+      showSaveActions: false,
+      onToggle: checked => {
+        draft.enabled = checked;
+        updateSummaryAndCounts();
+        notify('draft');
+      },
+    });
+    headerRef.localize({ title: t.title, desc: t.serverWideHint, enable: t.on });
+    if (headerRef.scopeBadges[0]) headerRef.scopeBadges[0].textContent = t.serverWide;
+    if (headerRef.onInput) {
+      headerRef.onInput.checked = Boolean(draft.enabled);
+      headerRef.onInput.disabled = saving;
+    }
+    sheet.append(headerRef.el);
 
     if (loading && !loaded) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = t.loading;
-      card.append(p);
-      host.append(card);
+      const n = BSUI.createNotice({ tone: 'info' });
+      n.set(t.loading, true);
+      sheet.append(n.el);
+      host.append(sheet);
+      updateSummaryAndCounts();
       return;
     }
 
     if (loadError && !loaded) {
-      const errWrap = document.createElement('div');
-      errWrap.className = 'v14-tools';
-      const msg = document.createElement('span');
-      msg.textContent = t.errLoad;
-      const retryBtn = document.createElement('button');
-      retryBtn.type = 'button';
-      retryBtn.className = 'btn-sm';
-      retryBtn.textContent = t.retry;
-      retryBtn.onclick = () => ensureLoaded(true);
-      errWrap.append(msg, retryBtn);
-      card.append(errWrap);
-      host.append(card);
+      const n = BSUI.createNotice({
+        tone: 'danger',
+        role: 'alert',
+        retryId: 'v1415Retry',
+        onAction: () => ensureLoaded(true),
+      });
+      n.set(t.errLoad, true);
+      if (n.actionBtn) n.actionBtn.textContent = t.retry;
+      sheet.append(n.el);
+      host.append(sheet);
+      updateSummaryAndCounts();
       return;
     }
 
-    const hint = document.createElement('p');
-    hint.className = 'muted';
-    hint.textContent = t.serverWideHint;
-    card.append(hint);
-
-    // Top controls: Enable + Preview
-    const tools = document.createElement('div');
-    tools.className = 'v14-tools';
-
-    const onLabel = document.createElement('label');
-    const onInput = document.createElement('input');
-    onInput.id = 'v1415On';
-    onInput.type = 'checkbox';
-    onInput.checked = Boolean(draft.enabled);
-    onInput.disabled = saving;
-    onInput.onchange = () => {
-      draft.enabled = Boolean(onInput.checked);
-      updatePreviewBlock();
-      notify('draft');
-    };
-    const onText = document.createElement('span');
-    onText.textContent = ' ' + t.on;
-    onLabel.append(onInput, onText);
-
-    const previewBtn = document.createElement('button');
-    previewBtn.type = 'button';
-    previewBtn.id = 'v1415PreviewBtn';
-    previewBtn.className = 'btn-sm';
-    previewBtn.textContent = t.preview;
-    previewBtn.onclick = () => {
-      previewOpen = !previewOpen;
-      updatePreviewBlock();
-    };
-
-    tools.append(onLabel, previewBtn);
-    card.append(tools);
-
-    // Preview box
-    const previewBox = document.createElement('div');
-    previewBox.id = 'v1415PreviewBox';
-    previewBox.className = 'v14-card';
-    previewBox.hidden = !previewOpen;
-    const prevHead = document.createElement('div');
-    prevHead.className = 'v14-tools';
-    const prevTitle = document.createElement('strong');
-    prevTitle.textContent = t.previewTitle;
-    const prevWaveLbl = document.createElement('label');
-    prevWaveLbl.textContent = t.previewWaveLbl + ' ';
-    const prevWaveInp = document.createElement('input');
-    prevWaveInp.type = 'number';
-    prevWaveInp.min = '1';
-    prevWaveInp.max = '15';
-    prevWaveInp.step = '1';
-    prevWaveInp.value = String(previewWave);
-    prevWaveInp.oninput = () => {
-      const n = Number(prevWaveInp.value);
+    // Live forecast strip with inline wave selector
+    const wavePickWrap = BSUI.el('label', 'bsu-inline-group');
+    wavePickWrap.setAttribute('for', 'v1415PreviewWave');
+    const wavePickLbl = BSUI.el('span', 'bsu-mini-lbl', t.previewWaveLbl);
+    const wavePickInp = document.createElement('input');
+    wavePickInp.id = 'v1415PreviewWave';
+    wavePickInp.type = 'number';
+    wavePickInp.className = 'input-sm';
+    wavePickInp.min = '1';
+    wavePickInp.max = '15';
+    wavePickInp.step = '1';
+    wavePickInp.value = String(previewWave);
+    wavePickInp.style.width = '64px';
+    wavePickInp.oninput = () => {
+      const n = Number(wavePickInp.value);
       if (Number.isInteger(n) && n >= 1 && n <= 15) {
         previewWave = n;
-        updatePreviewBlock();
+        updateSummaryAndCounts();
       }
     };
-    prevWaveLbl.append(prevWaveInp);
-    prevHead.append(prevTitle, prevWaveLbl);
-    const outGoal = document.createElement('div'); outGoal.id = 'v1415PreviewGoal';
-    const outPacing = document.createElement('div'); outPacing.id = 'v1415PreviewPacing';
-    const outBoss = document.createElement('div'); outBoss.id = 'v1415PreviewBoss';
-    const outBonus = document.createElement('div'); outBonus.id = 'v1415PreviewBonus';
-    previewBox.append(prevHead, outGoal, outPacing, outBoss, outBonus);
-    card.append(previewBox);
+    wavePickWrap.append(wavePickLbl, wavePickInp);
 
-    // Primary section: Wave (6 primary fields)
-    const mainHead = document.createElement('h3');
-    mainHead.id = 'v1415Main';
-    mainHead.textContent = t.main;
-    card.append(mainHead);
+    liveSummaryRef = BSUI.createLiveSummary({
+      id: 'v1415PreviewBox',
+      cols: 4,
+      controls: [wavePickWrap],
+      items: [
+        { key: 'goal', valueId: 'v1415PreviewGoal' },
+        { key: 'pacing', valueId: 'v1415PreviewPacing' },
+        { key: 'bosses', valueId: 'v1415PreviewBoss' },
+        { key: 'bonus', valueId: 'v1415PreviewBonus' },
+      ],
+    });
+    liveSummaryRef.localize({
+      title: t.previewTitle,
+      baseNote: t.previewBaseNote,
+      labels: {
+        goal: t.colGoal,
+        pacing: t.colPacing,
+        bosses: t.colBosses,
+        bonus: t.colBonus,
+      },
+    });
+    sheet.append(liveSummaryRef.el);
 
-    const waveGrid = document.createElement('div');
-    waveGrid.className = 'v14-row';
+    const grid = BSUI.createGroupGrid();
+
+    // Card 1: Wave & pacing (6 real parameters)
+    waveCardRef = BSUI.createGroupCard({ id: 'v1415WaveCard', titleId: 'v1415Main' });
+    waveCardRef.setHeader(t.main, t.mainDesc);
     for (const r of DEFAULT_ROWS.filter(x => x.group === 'wave')) {
-      waveGrid.append(buildWritableField(r));
+      waveCardRef.body.append(buildParamRow(r).el);
     }
-    card.append(waveGrid);
 
-    // Details 1: Progress weights (4 fields)
-    const progDet = document.createElement('details');
-    progDet.id = 'v1415ProgressDetails';
-    progDet.open = Boolean(detailsOpen.progress);
-    progDet.ontoggle = () => { detailsOpen.progress = progDet.open; };
-    const progSum = document.createElement('summary');
-    progSum.id = 'v1415Second';
-    progSum.textContent = t.second;
-    const progGrid = document.createElement('div');
-    progGrid.className = 'v14-row';
+    // Card 2: Progress weights (4 real parameters)
+    progCardRef = BSUI.createGroupCard({ id: 'v1415ProgressCard', titleId: 'v1415Second' });
+    progCardRef.setHeader(t.second, t.secondDesc);
     for (const r of DEFAULT_ROWS.filter(x => x.group === 'progress')) {
-      progGrid.append(buildWritableField(r));
+      progCardRef.body.append(buildParamRow(r).el);
     }
-    progDet.append(progSum, progGrid);
-    card.append(progDet);
 
-    // Details 2: Wave bonus (one stack)
-    const bonusDet = document.createElement('details');
-    bonusDet.id = 'v1415BonusDetails';
-    bonusDet.open = Boolean(detailsOpen.bonus);
-    bonusDet.ontoggle = () => { detailsOpen.bonus = bonusDet.open; };
-    const bonusSum = document.createElement('summary');
-    bonusSum.id = 'v1415Bonus';
-    bonusSum.textContent = t.bonus;
-    const bonusNote = document.createElement('p');
-    bonusNote.className = 'muted';
-    bonusNote.textContent = t.bonusScopeNote;
+    // Card 3: Wave bonus · one stack + Valdo cross-links
+    bonusCardRef = BSUI.createGroupCard({ id: 'v1415BonusCard', titleId: 'v1415Bonus', fullWidth: true });
+    bonusCardRef.setHeader(t.bonus, t.bonusDesc);
 
-    const bonusTools = document.createElement('div');
-    bonusTools.className = 'v14-tools';
-    const bonusChkLbl = document.createElement('label');
+    const bonusToggleBar = BSUI.el('div', 'bsu-inline-bar');
+    const bonusChkLbl = BSUI.el('label', 'bsu-toggle-pill');
     const bonusChk = document.createElement('input');
     bonusChk.id = 'v1415BonusOn';
     bonusChk.type = 'checkbox';
+    bonusChk.className = 'bs-toggle';
     bonusChk.checked = Boolean(draft.bonus.enabled);
     bonusChk.disabled = saving;
     bonusChk.onchange = () => {
       draft.bonus.enabled = Boolean(bonusChk.checked);
-      updatePreviewBlock();
+      updateSummaryAndCounts();
       notify('draft');
     };
-    bonusChkLbl.append(bonusChk, document.createTextNode(' ' + t.bonusEnable));
-    bonusTools.append(bonusChkLbl);
+    const bonusChkSpan = BSUI.el('span', 'bsu-toggle-lbl', t.bonusEnable);
+    bonusChkLbl.append(bonusChk, bonusChkSpan);
+    bonusToggleBar.append(bonusChkLbl);
 
-    const bonusRow = document.createElement('div');
-    bonusRow.className = 'v14-row';
+    const bonusForm = BSUI.el('div', 'bsu-form-grid cols-3');
 
     // fromWave
-    const fwWrap = document.createElement('label');
-    fwWrap.setAttribute('for', 'v1415FromWave');
-    fwWrap.textContent = t.bonusFromWave;
+    const fwField = BSUI.el('div', 'bsu-field');
+    const fwLbl = document.createElement('label');
+    fwLbl.setAttribute('for', 'v1415FromWave');
+    fwLbl.textContent = t.bonusFromWave;
     const fwInp = document.createElement('input');
     fwInp.id = 'v1415FromWave';
     fwInp.type = 'number';
@@ -810,16 +752,10 @@ const v14Waves = (() => {
     fwInp.step = '1';
     fwInp.value = String(rawInputs.__fromWave ?? draft.bonus.fromWave);
     fwInp.disabled = saving;
-    const fwErr = document.createElement('small');
+    const fwErr = BSUI.el('small', 'bsu-param-err', fieldErrors.__fromWave || '');
     fwErr.id = 'v1415FromWaveErr';
-    fwErr.className = 'muted';
     fwErr.setAttribute('role', 'alert');
-    fwErr.textContent = fieldErrors.__fromWave || '';
     fwErr.hidden = !fieldErrors.__fromWave;
-    if (fieldErrors.__fromWave) {
-      fwInp.setAttribute('aria-invalid', 'true');
-      fwInp.setAttribute('aria-describedby', 'v1415FromWaveErr');
-    }
     fwInp.oninput = () => {
       rawInputs.__fromWave = fwInp.value;
       const n = Number(fwInp.value);
@@ -828,22 +764,18 @@ const v14Waves = (() => {
       fieldErrors.__fromWave = res.errors.__fromWave || '';
       fwErr.textContent = fieldErrors.__fromWave;
       fwErr.hidden = !fieldErrors.__fromWave;
-      if (fieldErrors.__fromWave) {
-        fwInp.setAttribute('aria-invalid', 'true');
-        fwInp.setAttribute('aria-describedby', 'v1415FromWaveErr');
-      } else {
-        fwInp.removeAttribute('aria-invalid');
-        fwInp.removeAttribute('aria-describedby');
-      }
-      updatePreviewBlock();
+      if (fieldErrors.__fromWave) fwInp.setAttribute('aria-invalid', 'true');
+      else fwInp.removeAttribute('aria-invalid');
+      updateSummaryAndCounts();
       notify('draft');
     };
-    fwWrap.append(fwInp, fwErr);
+    fwField.append(fwLbl, fwInp, fwErr);
 
-    // itemKey select
-    const itemWrap = document.createElement('label');
-    itemWrap.setAttribute('for', 'v1415BonusItem');
-    itemWrap.textContent = t.bonusItem;
+    // itemKey
+    const itemField = BSUI.el('div', 'bsu-field');
+    const itemLbl = document.createElement('label');
+    itemLbl.setAttribute('for', 'v1415BonusItem');
+    itemLbl.textContent = t.bonusItem;
     const itemSel = document.createElement('select');
     itemSel.id = 'v1415BonusItem';
     itemSel.disabled = saving;
@@ -859,16 +791,32 @@ const v14Waves = (() => {
       if (draft.bonus.itemKey === item.itemKey) opt.selected = true;
       itemSel.append(opt);
     }
-    const itemErr = document.createElement('small');
+    const itemErr = BSUI.el('small', 'bsu-param-err', fieldErrors.__itemKey || '');
     itemErr.id = 'v1415BonusItemErr';
-    itemErr.className = 'muted';
     itemErr.setAttribute('role', 'alert');
-    itemErr.textContent = fieldErrors.__itemKey || '';
     itemErr.hidden = !fieldErrors.__itemKey;
-    if (fieldErrors.__itemKey) {
-      itemSel.setAttribute('aria-invalid', 'true');
-      itemSel.setAttribute('aria-describedby', 'v1415BonusItemErr');
-    }
+    itemField.append(itemLbl, itemSel, itemErr);
+
+    // count
+    const curMaxStack = getMaxStackFor(draft.bonus.itemKey);
+    const cntField = BSUI.el('div', 'bsu-field');
+    const cntLbl = document.createElement('label');
+    cntLbl.setAttribute('for', 'v1415BonusCount');
+    cntLbl.textContent = t.bonusCount;
+    const cntInp = document.createElement('input');
+    cntInp.id = 'v1415BonusCount';
+    cntInp.type = 'number';
+    cntInp.min = '1';
+    cntInp.max = String(curMaxStack);
+    cntInp.step = '1';
+    cntInp.value = String(rawInputs.__count ?? draft.bonus.count);
+    cntInp.disabled = saving;
+    const cntHint = BSUI.el('small', 'bsu-field-meta', t.bonusMaxHint(curMaxStack));
+    const cntErr = BSUI.el('small', 'bsu-param-err', fieldErrors.__count || '');
+    cntErr.id = 'v1415BonusCountErr';
+    cntErr.setAttribute('role', 'alert');
+    cntErr.hidden = !fieldErrors.__count;
+
     itemSel.onchange = () => {
       draft.bonus.itemKey = itemSel.value || null;
       const ms = getMaxStackFor(draft.bonus.itemKey);
@@ -881,37 +829,9 @@ const v14Waves = (() => {
       itemErr.hidden = !fieldErrors.__itemKey;
       cntErr.textContent = fieldErrors.__count;
       cntErr.hidden = !fieldErrors.__count;
-      updatePreviewBlock();
+      updateSummaryAndCounts();
       notify('draft');
     };
-    itemWrap.append(itemSel, itemErr);
-
-    // count
-    const curMaxStack = getMaxStackFor(draft.bonus.itemKey);
-    const cntWrap = document.createElement('label');
-    cntWrap.setAttribute('for', 'v1415BonusCount');
-    cntWrap.textContent = t.bonusCount;
-    const cntInp = document.createElement('input');
-    cntInp.id = 'v1415BonusCount';
-    cntInp.type = 'number';
-    cntInp.min = '1';
-    cntInp.max = String(curMaxStack);
-    cntInp.step = '1';
-    cntInp.value = String(rawInputs.__count ?? draft.bonus.count);
-    cntInp.disabled = saving;
-    const cntHint = document.createElement('small');
-    cntHint.className = 'muted';
-    cntHint.textContent = t.bonusMaxHint(curMaxStack);
-    const cntErr = document.createElement('small');
-    cntErr.id = 'v1415BonusCountErr';
-    cntErr.className = 'muted';
-    cntErr.setAttribute('role', 'alert');
-    cntErr.textContent = fieldErrors.__count || '';
-    cntErr.hidden = !fieldErrors.__count;
-    if (fieldErrors.__count) {
-      cntInp.setAttribute('aria-invalid', 'true');
-      cntInp.setAttribute('aria-describedby', 'v1415BonusCountErr');
-    }
     cntInp.oninput = () => {
       rawInputs.__count = cntInp.value;
       const n = Number(cntInp.value);
@@ -920,75 +840,38 @@ const v14Waves = (() => {
       fieldErrors.__count = res.errors.__count || '';
       cntErr.textContent = fieldErrors.__count;
       cntErr.hidden = !fieldErrors.__count;
-      if (fieldErrors.__count) {
-        cntInp.setAttribute('aria-invalid', 'true');
-        cntInp.setAttribute('aria-describedby', 'v1415BonusCountErr');
-      } else {
-        cntInp.removeAttribute('aria-invalid');
-        cntInp.removeAttribute('aria-describedby');
-      }
-      updatePreviewBlock();
+      if (fieldErrors.__count) cntInp.setAttribute('aria-invalid', 'true');
+      else cntInp.removeAttribute('aria-invalid');
+      updateSummaryAndCounts();
       notify('draft');
     };
-    cntWrap.append(cntInp, cntHint, cntErr);
+    cntField.append(cntLbl, cntInp, cntHint, cntErr);
 
-    bonusRow.append(fwWrap, itemWrap, cntWrap);
-    bonusDet.append(bonusSum, bonusNote, bonusTools, bonusRow);
-    card.append(bonusDet);
+    bonusForm.append(fwField, itemField, cntField);
 
-    // Details 3: More — 2 Unused R rows + Valdo / #gamba cross-links
-    const moreDet = document.createElement('details');
-    moreDet.id = 'v1415MoreDetails';
-    moreDet.open = Boolean(detailsOpen.more);
-    moreDet.ontoggle = () => { detailsOpen.more = moreDet.open; };
-    const moreSum = document.createElement('summary');
-    moreSum.id = 'v1415More';
-    moreSum.textContent = t.more;
-
-    const unusedNote = document.createElement('p');
-    unusedNote.className = 'muted';
-    unusedNote.textContent = t.unusedNote;
-
-    const unusedRow = document.createElement('div');
-    unusedRow.className = 'v14-row';
-    for (const r of DEFAULT_ROWS.filter(x => !x.writable)) {
-      const liveRow = getMetaRow(r.key);
-      const val = liveRow?.effective ?? r.base;
-      const roSpan = document.createElement('span');
-      roSpan.dataset.v1415Readonly = r.key;
-      roSpan.textContent = `${t[r.i18n]}: ${val} · ${t.unusedTag}`;
-      unusedRow.append(roSpan);
-    }
-
-    const valdoWrap = document.createElement('div');
-    valdoWrap.className = 'v14-tools';
-    const valdoLbl = document.createElement('span');
-    valdoLbl.className = 'muted';
-    valdoLbl.textContent = `${t.valdoTitle}: ${t.valdoHint}`;
-    const btnValdo = document.createElement('button');
+    const valdoBar = BSUI.el('div', 'bsu-inline-bar');
+    const valdoTxt = BSUI.el('small', 'bsu-field-meta', `${t.valdoTitle}: ${t.valdoHint}`);
+    const valdoBtns = BSUI.el('div', 'bsu-inline-group');
+    const btnValdo = BSUI.el('button', 'btn-sm', t.openValdoCard);
     btnValdo.type = 'button';
     btnValdo.id = 'v1415JumpValdo';
-    btnValdo.className = 'btn-sm';
-    btnValdo.textContent = t.openValdoCard;
-    btnValdo.onclick = () => {
-      if (typeof openLeagueCard === 'function') openLeagueCard('valdo');
-    };
-    const btnGamba = document.createElement('button');
+    btnValdo.onclick = () => { if (typeof openLeagueCard === 'function') openLeagueCard('valdo'); };
+    const btnGamba = BSUI.el('button', 'btn-sm', t.openGambaTab);
     btnGamba.type = 'button';
     btnGamba.id = 'v1415JumpGamba';
-    btnGamba.className = 'btn-sm';
-    btnGamba.textContent = t.openGambaTab;
     btnGamba.onclick = () => {
       if (typeof switchTab === 'function') switchTab('gamba');
       if (typeof switchGambaSubTab === 'function') switchGambaSubTab('valdo');
     };
-    valdoWrap.append(valdoLbl, btnValdo, btnGamba);
+    valdoBtns.append(btnValdo, btnGamba);
+    valdoBar.append(valdoTxt, valdoBtns);
 
-    moreDet.append(moreSum, unusedNote, unusedRow, valdoWrap);
-    card.append(moreDet);
+    bonusCardRef.body.append(bonusToggleBar, bonusForm, valdoBar);
 
-    host.append(card);
-    updatePreviewBlock();
+    grid.append(waveCardRef.el, progCardRef.el, bonusCardRef.el);
+    sheet.append(grid);
+    host.append(sheet);
+    updateSummaryAndCounts();
   }
 
   function renderTab(host, tokenCheck) {
@@ -1022,13 +905,14 @@ const v14Waves = (() => {
   return {
     DOMAIN,
     renderTab,
+    leave,
     ensureLoaded,
     save,
     discard,
     resetDraftToDefault,
     getState: () => ({ loaded, version, saved: cloneConfig(saved), draft: cloneConfig(draft), meta }),
     setDraftValue: (key, val) => {
-      if (!SPEC_BY_KEY.has(key) || !SPEC_BY_KEY.get(key).writable) return false;
+      if (!SPEC_BY_KEY.has(key)) return false;
       rawInputs[key] = val === null || val === undefined ? '' : String(val);
       if (rawInputs[key] === '') delete draft.values[key];
       else if (Number.isFinite(Number(rawInputs[key]))) draft.values[key] = Number(rawInputs[key]);

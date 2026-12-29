@@ -684,6 +684,7 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'delirium') total += bsSync.countActive('v14.waves');
     if (groupId === 'sanctum') total += bsSync.countActive('v14.sanctum');
     if (groupId === 'tempest') total += bsSync.countActive('v14.tempest');
+    if (groupId === 'mercenary') total += bsSync.countActive('v14.mercenaries');
     if (ENCOUNTER_LEAGUE_SET.has(groupId)) total += bsSync.countActive('v14.encounters', groupId);
     if (spec.diffKey) total += bsSync.countActive('difficulty', spec.diffKey);
     return total;
@@ -736,6 +737,7 @@ const leaguesHubMirrors = (() => {
     if (groupId === 'global_maps' && bsSync.isDirty('v14.kirac')) return true;
     if (groupId === 'shrine' && bsSync.isDirty('v14.shrines')) return true;
     if (groupId === 'tempest' && bsSync.isDirty('v14.tempest')) return true;
+    if (groupId === 'mercenary' && bsSync.isDirty('v14.mercenaries')) return true;
     if (ENCOUNTER_LEAGUE_SET.has(groupId) && bsSync.get('v14.encounters')?.isLeagueDirty?.(groupId)) return true;
     if (spec.diffKey) {
       const dAd = bsSync.get('difficulty');
@@ -2092,6 +2094,9 @@ const leaguesHubMirrors = (() => {
     }
     if (groupId === 'tempest' && bsSync.get('v14.tempest')?.isLoaded?.()) {
       bsSync.get('v14.tempest').resetDraftToDefault?.();
+    }
+    if (groupId === 'mercenary' && bsSync.get('v14.mercenaries')?.isLoaded?.()) {
+      bsSync.get('v14.mercenaries').resetDraftToDefault?.();
     }
     if (ENCOUNTER_LEAGUE_SET.has(groupId) && bsSync.get('v14.encounters')?.isLoaded?.()) {
       bsSync.get('v14.encounters').resetLeagueDraftToDefault?.(groupId);

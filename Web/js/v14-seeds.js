@@ -1,25 +1,40 @@
 // Balance Studio V14-31 Abyss Historic jewels seed calculator (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, read-only R section (no save bar), cancels prior request on seed change without resetting studioSignal.
+// Classic script, pure DOM API only, read-only R section (no save bar), interactive passive tree node picker, zero auto-retry on 429.
 const V14_SEEDS_I18N = {
   ru: {
     btn: 'Самоцветы Бездны',
     title: 'Самоцветы Бездны',
+    desc: 'Интерактивный калькулятор преобразований узлов пассивного дерева по версии и номеру самоцвета Бездны.',
     main: 'Версия',
     second: 'Номер самоцвета',
     more: 'Узел дерева',
     calc: 'Рассчитать',
     readOnly: 'Только чтение',
-    ifAffected: 'Если узел затронут: расчёт показывает эффект преобразования при попадании узла в область действия самоцвета (принадлежность к области зависит от гнезда, пути и класса персонажа).',
-    v11PathNote: 'Самоцвет Бездны №11 зависит от проложенного пути от гнезда самоцвета до старта класса персонажа.',
+    ifAffected: 'Если узел затронут (область действия): расчёт показывает эффект преобразования при попадании узла в радиус или путь самоцвета (принадлежность зависит от гнезда, проложенного пути и класса персонажа).',
+    v11PathNote: 'Самоцвет Бездны №11 зависит от проложенного пути от гнезда самоцвета до старта класса персонажа: узел изменяется, только если лежит на этом пути.',
+    paramsTitle: 'Параметры расчёта и выбор узла',
+    paramsDesc: 'Выберите узел прямо из пассивного дерева по имени или введите его числовой ID (1…65535).',
+    resultTitle: 'Результат расчёта',
+    resultDesc: 'Показывает заменяемые или добавляемые свойства для выбранной комбинации.',
     nodePlaceholder: 'Например, 26725',
-    nodeHint: 'Укажите числовой идентификатор узла пассивного дерева (1…65535). Для расчёта не требуется создавать предмет персонажу.',
-    ver7: 'Самоцвет Бездны №7',
-    ver8: 'Самоцвет Бездны №8',
-    ver9: 'Самоцвет Бездны №9',
-    ver10: 'Самоцвет Бездны №10',
-    ver11: 'Самоцвет Бездны №11 · зависимость от пути',
+    nodeSearchLbl: 'Поиск узла дерева',
+    nodeSearchPh: 'Имя узла или ID (например, Chaos, Life, 26725)…',
+    kindAll: 'Все',
+    kindKeystone: 'Ключевые',
+    kindNotable: 'Значимые',
+    kindNormal: 'Малые',
+    pickerLoading: 'Загрузка узлов пассивного дерева…',
+    pickerUnavailable: 'Граф пассивного дерева недоступен — введите числовой идентификатор узла вручную (1…65535).',
+    pickerEmpty: 'Узлы по этому запросу не найдены.',
+    pickerCount: (shown, total) => `Показано ${shown} из ${total} узлов`,
+    pickedNone: 'Узел не выбран',
+    ver7: '7 · Самоцвет Бездны №7',
+    ver8: '8 · Самоцвет Бездны №8',
+    ver9: '9 · Самоцвет Бездны №9',
+    ver10: '10 · Самоцвет Бездны №10',
+    ver11: '11 · Самоцвет Бездны №11 (зависимость от пути)',
     loading: 'Вычисление эффекта узла…',
-    idleHint: 'Выберите версию (7…11), номер (100…8000) и идентификатор узла дерева, затем нажмите «Рассчитать».',
+    idleHint: 'Выберите версию (7…11), номер (100…8000) и узел дерева слева, затем нажмите «Рассчитать».',
     modeReplaces: 'Заменяет узел',
     modeAdds: 'Добавляет к узлу',
     conditionalBadge: 'Если узел затронут',
@@ -31,7 +46,7 @@ const V14_SEEDS_I18N = {
     errSeed: 'Введите целый номер самоцвета от 100 до 8000.',
     errNode: 'Введите целый идентификатор узла от 1 до 65535.',
     errNotFound: 'Узел с указанным идентификатором не найден в пассивном дереве.',
-    errRateLimit: 'Превышен лимит расчётов (не более 10 запросов в секунду). Подождите секунду и повторите.',
+    errRateLimit: 'Превышен лимит расчётов (HTTP 429, не более 10 запросов в секунду). Автоповтор отключён — подождите секунду и нажмите «Повторить».',
     errUnavailable: 'Каталоги самоцветов или пассивного дерева недоступны.',
     errGeneric: 'Не удалось выполнить расчёт.',
     retry: 'Повторить',
@@ -40,22 +55,37 @@ const V14_SEEDS_I18N = {
   en: {
     btn: 'Abyss jewels',
     title: 'Abyss jewels',
+    desc: 'Interactive passive tree transformation calculator by Abyss jewel version, seed, and tree node.',
     main: 'Version',
     second: 'Jewel seed',
     more: 'Tree node',
     calc: 'Calculate',
     readOnly: 'Read only',
-    ifAffected: 'If affected: calculation shows the node transformation when the node falls within the jewel radius or path (membership depends on socket, allocated path, and character class).',
-    v11PathNote: 'Reclaimed Malevolence (version 11) depends on the allocated path from the jewel socket to the character class start.',
+    ifAffected: 'Scope warning (If affected): calculation shows the node transformation only when the node falls within the jewel radius or path (membership depends on socket, allocated path, and character class).',
+    v11PathNote: 'Reclaimed Malevolence (version 11) is path-dependent: it transforms a node only if it lies on the allocated path from the jewel socket to the character class start.',
+    paramsTitle: 'Calculation inputs & node picker',
+    paramsDesc: 'Pick a passive tree node by name directly below or enter its numeric graph ID (1…65535).',
+    resultTitle: 'Calculation result',
+    resultDesc: 'Shows replaced or added modifiers for the chosen version, seed, and node.',
     nodePlaceholder: 'e.g. 26725',
-    nodeHint: 'Enter a numeric passive tree node graph ID (1…65535). No in-game item creation is required.',
+    nodeSearchLbl: 'Search tree nodes',
+    nodeSearchPh: 'Node name or ID (e.g. Chaos, Life, 26725)…',
+    kindAll: 'All',
+    kindKeystone: 'Keystones',
+    kindNotable: 'Notables',
+    kindNormal: 'Small',
+    pickerLoading: 'Loading passive tree nodes…',
+    pickerUnavailable: 'Passive tree graph unavailable — enter any numeric node ID manually (1…65535).',
+    pickerEmpty: 'No tree nodes match your filter.',
+    pickerCount: (shown, total) => `Showing ${shown} of ${total} nodes`,
+    pickedNone: 'No node selected',
     ver7: '7 · Festering Vengeance',
     ver8: '8 · Extinguishing Grasp',
     ver9: '9 · Baleful Dominion',
     ver10: '10 · Destructive Aspiration',
     ver11: '11 · Reclaimed Malevolence (path-dependent)',
     loading: 'Calculating node transformation…',
-    idleHint: 'Choose a version (7…11), seed (100…8000), and passive tree node ID, then click Calculate.',
+    idleHint: 'Choose a version (7…11), seed (100…8000), and passive tree node on the left, then click Calculate.',
     modeReplaces: 'Replaces node',
     modeAdds: 'Adds to node',
     conditionalBadge: 'If affected',
@@ -67,7 +97,7 @@ const V14_SEEDS_I18N = {
     errSeed: 'Enter a whole seed number from 100 to 8000.',
     errNode: 'Enter a whole node ID from 1 to 65535.',
     errNotFound: 'No passive tree node was found with that ID.',
-    errRateLimit: 'Calculation rate limit exceeded (max 10 per second). Wait a second and retry.',
+    errRateLimit: 'Calculation rate limit exceeded (HTTP 429, max 10 requests per second). Auto-retry is disabled — wait a second and click Retry.',
     errUnavailable: 'Timeless jewel or passive tree catalogs are unavailable.',
     errGeneric: 'Calculation failed.',
     retry: 'Retry',
@@ -78,11 +108,13 @@ const V14_SEEDS_I18N = {
 const v14Seeds = (() => {
   const VIEW_KEY = 'v1431';
   const SLUG = 'seeds';
+  const MAX_PICKER_ROWS = 60;
 
   let mounted = false;
   let active = false;
   let viewSignal = undefined;
   let localCtrl = null;
+  let treeCtrl = null;
   let reqGen = 0;
 
   let versionVal = '7';
@@ -91,7 +123,14 @@ const v14Seeds = (() => {
   let loading = false;
   let lastResult = null;
   let lastError = '';
+  let lastErrorTone = 'danger';
   let fieldErrors = {};
+
+  let treeNodes = [];
+  let treeNodesById = new Map();
+  let treeState = 'idle'; // 'idle' | 'loading' | 'ready' | 'failed'
+  let pickerQuery = '';
+  let pickerKind = 'all';
 
   const ui = {};
 
@@ -113,6 +152,14 @@ const v14Seeds = (() => {
     }
     loading = false;
     if (ui.calcBtn) ui.calcBtn.disabled = false;
+    if (ui.inlineCalcBtn) ui.inlineCalcBtn.disabled = false;
+  }
+
+  function abortTreeLoad() {
+    if (treeCtrl) {
+      try { treeCtrl.abort(); } catch {}
+      treeCtrl = null;
+    }
   }
 
   function createRequestSignal() {
@@ -130,6 +177,54 @@ const v14Seeds = (() => {
       }
     }
     return localCtrl.signal;
+  }
+
+  async function ensureTreeNodes() {
+    if (treeState === 'ready' || treeState === 'loading') return;
+    if (typeof apiRequest !== 'function') {
+      treeState = 'failed';
+      paintPicker();
+      return;
+    }
+    treeState = 'loading';
+    paintPicker();
+    abortTreeLoad();
+    treeCtrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const sig = treeCtrl?.signal;
+    let res;
+    try {
+      res = await apiRequest('/api/trees/graph?tree=character', { method: 'GET', signal: sig });
+    } catch {
+      res = { ok: false, status: 0 };
+    }
+    if (!active || sig?.aborted) {
+      if (treeState === 'loading') treeState = 'idle';
+      return;
+    }
+    const rawNodes = Array.isArray(res?.data?.nodes) ? res.data.nodes : [];
+    if (!res || !res.ok || rawNodes.length === 0) {
+      treeState = 'failed';
+      paintPicker();
+      return;
+    }
+    const kindRank = { keystone: 0, notable: 1, normal: 2, mastery: 3, jewel: 4 };
+    const seen = new Set();
+    const list = [];
+    for (const n of rawNodes) {
+      const gid = Number(n?.graphId);
+      const name = String(n?.name || '').trim();
+      const kind = String(n?.kind || 'normal');
+      if (!Number.isInteger(gid) || gid < 1 || gid > 65535 || seen.has(gid) || !name) continue;
+      if (kind === 'classStart' || kind === 'ascendancyStart' || kind === 'mastery') continue;
+      seen.add(gid);
+      list.push({ graphId: gid, name, kind, search: `${name.toLowerCase()} ${gid}` });
+    }
+    list.sort((a, b) => (kindRank[a.kind] ?? 9) - (kindRank[b.kind] ?? 9) || a.name.localeCompare(b.name));
+    treeNodes = list;
+    treeNodesById = new Map(list.map(n => [String(n.graphId), n]));
+    treeState = 'ready';
+    paintPickedBadge();
+    paintPicker();
   }
 
   function validateInputs() {
@@ -184,24 +279,122 @@ const v14Seeds = (() => {
 
   function paintPathNote() {
     const d = L();
-    if (!ui.pathNote) return;
+    if (!ui.pathNotice) return;
     const isV11 = String(versionVal) === '11';
-    ui.pathNote.textContent = isV11 ? d.v11PathNote : '';
-    ui.pathNote.hidden = !isV11;
+    ui.pathNotice.set(isV11 ? d.v11PathNote : '', isV11, 'info');
+  }
+
+  function paintPickedBadge() {
+    if (!ui.pickedBadge) return;
+    const d = L();
+    const trimmed = String(nodeVal ?? '').trim();
+    if (!trimmed) {
+      ui.pickedBadge.textContent = d.pickedNone;
+      return;
+    }
+    const hit = treeNodesById.get(trimmed);
+    ui.pickedBadge.textContent = hit ? d.nodeDetailsFmt(hit.graphId, hit.name) : d.nodeDetailsFmt(trimmed, '');
+  }
+
+  function kindLabel(k) {
+    const d = L();
+    if (k === 'keystone') return d.kindKeystone;
+    if (k === 'notable') return d.kindNotable;
+    if (k === 'normal') return d.kindNormal;
+    return k;
+  }
+
+  function paintPicker() {
+    if (!ui.pickerList) return;
+    const d = L();
+
+    for (const [k, btn] of Object.entries(ui.kindBtns || {})) {
+      btn.classList.toggle('is-active', pickerKind === k);
+      btn.setAttribute('aria-pressed', String(pickerKind === k));
+      if (k === 'all') btn.textContent = d.kindAll;
+      else if (k === 'keystone') btn.textContent = d.kindKeystone;
+      else if (k === 'notable') btn.textContent = d.kindNotable;
+      else if (k === 'normal') btn.textContent = d.kindNormal;
+    }
+
+    if (treeState === 'loading' || treeState === 'idle') {
+      const p = document.createElement('div');
+      p.className = 'muted';
+      p.textContent = d.pickerLoading;
+      ui.pickerList.replaceChildren(p);
+      if (ui.pickerMeta) ui.pickerMeta.textContent = '';
+      return;
+    }
+
+    if (treeState === 'failed' || treeNodes.length === 0) {
+      const p = document.createElement('div');
+      p.className = 'muted';
+      p.textContent = d.pickerUnavailable;
+      ui.pickerList.replaceChildren(p);
+      if (ui.pickerMeta) ui.pickerMeta.textContent = '';
+      return;
+    }
+
+    const q = pickerQuery.trim().toLowerCase();
+    const matched = treeNodes.filter(n => {
+      if (pickerKind !== 'all' && n.kind !== pickerKind) return false;
+      if (!q) return true;
+      return n.search.includes(q);
+    });
+    const slice = matched.slice(0, MAX_PICKER_ROWS);
+    if (ui.pickerMeta) ui.pickerMeta.textContent = d.pickerCount(slice.length, matched.length);
+
+    if (slice.length === 0) {
+      const p = document.createElement('div');
+      p.className = 'muted';
+      p.textContent = d.pickerEmpty;
+      ui.pickerList.replaceChildren(p);
+      return;
+    }
+
+    const items = slice.map(n => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'bsu-node-opt' + (String(n.graphId) === String(nodeVal) ? ' is-selected' : '');
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = n.name;
+      const metaSpan = document.createElement('small');
+      metaSpan.className = 'muted';
+      metaSpan.textContent = `${kindLabel(n.kind)} · #${n.graphId}`;
+      btn.append(nameSpan, metaSpan);
+      btn.onclick = () => {
+        nodeVal = String(n.graphId);
+        if (ui.nodeInput) ui.nodeInput.value = nodeVal;
+        abortInFlight();
+        delete fieldErrors.node;
+        paintErrors();
+        paintPickedBadge();
+        paintPicker();
+        paintResult();
+      };
+      return btn;
+    });
+    ui.pickerList.replaceChildren(...items);
   }
 
   function paintTexts() {
     const d = L();
-    if (ui.titleEl) ui.titleEl.textContent = d.title;
+    if (ui.hdr) {
+      ui.hdr.localize({ title: d.title, desc: d.desc });
+      ui.hdr.setStatus(d.readOnly, '');
+    }
     if (ui.roBadge) ui.roBadge.textContent = d.readOnly;
-    if (ui.noticeEl) ui.noticeEl.textContent = d.ifAffected;
+    if (ui.scopeNotice) ui.scopeNotice.set(d.ifAffected, true, 'warn');
+    if (ui.paramsCard) ui.paramsCard.setHeader(d.paramsTitle, d.paramsDesc);
+    if (ui.resultCard) ui.resultCard.setHeader(d.resultTitle, d.resultDesc);
     if (ui.mainLbl) ui.mainLbl.textContent = d.main;
     if (ui.secondLbl) ui.secondLbl.textContent = d.second;
-    if (ui.moreSummary) ui.moreSummary.textContent = d.more;
     if (ui.nodeLblText) ui.nodeLblText.textContent = d.more;
     if (ui.nodeInput) ui.nodeInput.placeholder = d.nodePlaceholder;
-    if (ui.nodeHint) ui.nodeHint.textContent = d.nodeHint;
+    if (ui.pickerSearchLbl) ui.pickerSearchLbl.textContent = d.nodeSearchLbl;
+    if (ui.pickerSearchIn) ui.pickerSearchIn.placeholder = d.nodeSearchPh;
     if (ui.calcBtn) ui.calcBtn.textContent = d.calc;
+    if (ui.inlineCalcBtn) ui.inlineCalcBtn.textContent = d.calc;
     if (ui.verOpts) {
       ui.verOpts[7].textContent = d.ver7;
       ui.verOpts[8].textContent = d.ver8;
@@ -210,6 +403,8 @@ const v14Seeds = (() => {
       ui.verOpts[11].textContent = d.ver11;
     }
     paintPathNote();
+    paintPickedBadge();
+    paintPicker();
     paintErrors();
     paintResult();
   }
@@ -220,57 +415,59 @@ const v14Seeds = (() => {
 
     if (loading) {
       const p = document.createElement('p');
+      p.className = 'muted';
       p.textContent = d.loading;
       ui.resultBox.replaceChildren(p);
       return;
     }
 
     if (lastError) {
-      const wrap = document.createElement('div');
-      wrap.setAttribute('role', 'alert');
-      const p = document.createElement('p');
-      p.textContent = lastError;
-      const retry = document.createElement('button');
-      retry.type = 'button';
-      retry.className = 'btn-sm';
-      retry.id = 'v1431RetryBtn';
-      retry.textContent = d.retry;
-      retry.onclick = () => calculate();
-      wrap.append(p, retry);
-      ui.resultBox.replaceChildren(wrap);
+      const box = BSUI.createNotice({
+        tone: lastErrorTone || 'danger',
+        role: 'alert',
+        retryId: 'v1431RetryBtn',
+        onAction: () => calculate(),
+      });
+      box.set(lastError, true, lastErrorTone || 'danger');
+      if (box.actionBtn) box.actionBtn.textContent = d.retry;
+      ui.resultBox.replaceChildren(box.el);
       return;
     }
 
     if (!lastResult) {
       const p = document.createElement('p');
+      p.className = 'muted';
       p.textContent = d.idleHint;
       ui.resultBox.replaceChildren(p);
       return;
     }
 
     const wrap = document.createElement('div');
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
+    wrap.className = 'bsu-group-body';
 
+    const head = document.createElement('div');
+    head.className = 'bsu-inline-bar';
     const jewelSpan = document.createElement('strong');
     jewelSpan.textContent = `${lastResult.jewelName || ''} · #${lastResult.seed}`;
     const nodeSpan = document.createElement('span');
+    nodeSpan.className = 'bsu-base-pill';
     nodeSpan.textContent = d.nodeDetailsFmt(lastResult.node, lastResult.nodeName);
     const condBadge = document.createElement('span');
-    condBadge.className = 'badge';
+    condBadge.className = 'badge warn';
     condBadge.textContent = d.conditionalBadge;
     head.append(jewelSpan, nodeSpan, condBadge);
     wrap.append(head);
 
     if (lastResult.note) {
-      const noteP = document.createElement('p');
-      noteP.textContent = String(lastResult.note);
-      wrap.append(noteP);
+      const noteBox = BSUI.createNotice({ tone: 'info' });
+      noteBox.set(String(lastResult.note), true, 'info');
+      wrap.append(noteBox.el);
     }
 
     const rows = Array.isArray(lastResult.rows) ? lastResult.rows : [];
     if (rows.length === 0) {
       const emptyP = document.createElement('p');
+      emptyP.className = 'muted';
       emptyP.setAttribute('role', 'status');
       emptyP.textContent = lastResult.note ? '' : d.emptyResult;
       if (emptyP.textContent) wrap.append(emptyP);
@@ -279,22 +476,26 @@ const v14Seeds = (() => {
     }
 
     const region = document.createElement('div');
+    region.className = 'bsu-group-body';
     region.setAttribute('role', 'region');
     region.setAttribute('aria-label', d.resultsRegion);
     region.setAttribute('tabindex', '0');
 
     for (const row of rows) {
       const subHead = document.createElement('div');
-      subHead.className = 'v14-tools';
+      subHead.className = 'bsu-inline-bar';
       const altName = document.createElement('strong');
       altName.textContent = String(row.name || '');
       const modeBadge = document.createElement('span');
-      modeBadge.className = 'badge';
+      modeBadge.className = 'badge ' + (row.replaces ? 'warn' : 'ok');
       modeBadge.textContent = row.replaces ? d.modeReplaces : d.modeAdds;
       subHead.append(altName, modeBadge);
       region.append(subHead);
 
+      const tblCard = document.createElement('div');
+      tblCard.className = 'bsu-table-card';
       const tbl = document.createElement('table');
+      tbl.className = 'bsu-table';
       const thead = document.createElement('thead');
       const htr = document.createElement('tr');
       const thStat = document.createElement('th');
@@ -318,7 +519,8 @@ const v14Seeds = (() => {
         tbody.append(tr);
       }
       tbl.append(thead, tbody);
-      region.append(tbl);
+      tblCard.append(tbl);
+      region.append(tblCard);
     }
 
     wrap.append(region);
@@ -334,6 +536,7 @@ const v14Seeds = (() => {
     loading = true;
     lastError = '';
     if (ui.calcBtn) ui.calcBtn.disabled = true;
+    if (ui.inlineCalcBtn) ui.inlineCalcBtn.disabled = true;
     paintResult();
 
     const res = typeof BS14 !== 'undefined' && typeof BS14.getSection === 'function'
@@ -352,15 +555,26 @@ const v14Seeds = (() => {
     if (myGen !== reqGen || sig?.aborted) return false;
     loading = false;
     if (ui.calcBtn) ui.calcBtn.disabled = false;
+    if (ui.inlineCalcBtn) ui.inlineCalcBtn.disabled = false;
 
     if (!res || !res.ok || !res.data || res.data.ok === false) {
       const d = L();
       const st = Number(res?.status || 0);
-      if (st === 404) lastError = d.errNotFound;
-      else if (st === 429) lastError = d.errRateLimit;
-      else if (st === 503) lastError = d.errUnavailable;
-      else if (st === 422) lastError = res?.data?.error || d.errSeed;
-      else lastError = res?.data?.error || res?.message || d.errGeneric;
+      lastErrorTone = 'danger';
+      if (st === 404) {
+        lastError = d.errNotFound;
+      } else if (st === 429) {
+        // Explicit 429 rate-limit handling with ZERO automatic retry
+        lastError = d.errRateLimit;
+        lastErrorTone = 'warn';
+      } else if (st === 503) {
+        lastError = d.errUnavailable;
+        lastErrorTone = 'warn';
+      } else if (st === 422) {
+        lastError = res?.data?.error || d.errSeed;
+      } else {
+        lastError = res?.data?.error || res?.message || d.errGeneric;
+      }
       lastResult = null;
       paintResult();
       return false;
@@ -376,51 +590,56 @@ const v14Seeds = (() => {
     if (!root || mounted) return;
     mounted = true;
 
-    let titleEl = root.querySelector('#v1431Title');
-    if (!titleEl) {
-      titleEl = document.createElement('h2');
-      titleEl.id = 'v1431Title';
-      titleEl.setAttribute('tabindex', '-1');
-      root.append(titleEl);
-    }
-    ui.titleEl = titleEl;
-
-    const topTools = document.createElement('div');
-    topTools.className = 'v14-tools';
-    const roBadge = document.createElement('span');
-    roBadge.id = 'v1431ReadOnly';
-    roBadge.className = 'badge';
-    ui.roBadge = roBadge;
+    const titleEl = root.querySelector('#v1431Title');
+    root.classList.add('bsu-sheet');
 
     const calcBtn = document.createElement('button');
     calcBtn.type = 'button';
-    calcBtn.className = 'btn-sm';
+    calcBtn.className = 'btn primary';
     calcBtn.id = 'v1431CalcBtn';
     calcBtn.onclick = () => calculate();
-    ui.calcBtn = calcBtn;
 
-    topTools.append(roBadge, calcBtn);
+    const hdr = BSUI.createEditorHeader({
+      prefix: 'v1431',
+      titleEl,
+      titleId: 'v1431Title',
+      statusId: 'v1431Status',
+      showEnable: false,
+      showSaveActions: false,
+      badges: [{ id: 'v1431ReadOnly', className: 'bsu-scope-badge' }],
+      extraActions: [calcBtn],
+    });
+    const roBadge = hdr.scopeBadges[0] || null;
 
-    // Mandatory "If affected" notice visible BEFORE calculation
-    const noticeEl = document.createElement('p');
-    noticeEl.id = 'v1431Notice';
-    noticeEl.setAttribute('role', 'note');
-    ui.noticeEl = noticeEl;
+    // Prominent scope warning BEFORE calculation
+    const scopeNotice = BSUI.createNotice({
+      id: 'v1431NoticeBox',
+      textId: 'v1431Notice',
+      tone: 'warn',
+      role: 'note',
+    });
 
-    const pathNote = document.createElement('p');
-    pathNote.id = 'v1431PathNote';
-    pathNote.hidden = true;
-    ui.pathNote = pathNote;
+    // Dedicated v11 path-dependency callout
+    const pathNotice = BSUI.createNotice({
+      id: 'v1431PathNote',
+      tone: 'info',
+      hidden: true,
+    });
 
-    // Input grid
-    const row = document.createElement('div');
-    row.className = 'v14-row';
+    const split = document.createElement('div');
+    split.className = 'bsu-split-pane';
 
-    // Version select (7..11)
-    const verLbl = document.createElement('label');
-    verLbl.setAttribute('for', 'v1431Version');
-    const mainLbl = document.createElement('span');
+    // LEFT: Params + Interactive Tree Node Picker
+    const paramsCard = BSUI.createGroupCard({ id: 'v1431ParamsCard' });
+
+    const formRow = document.createElement('div');
+    formRow.className = 'bsu-form-grid cols-2';
+
+    const verField = document.createElement('div');
+    verField.className = 'bsu-field';
+    const mainLbl = document.createElement('label');
     mainLbl.id = 'v1431Main';
+    mainLbl.setAttribute('for', 'v1431Version');
     const verSelect = document.createElement('select');
     verSelect.id = 'v1431Version';
     const verOpts = {};
@@ -439,21 +658,18 @@ const v14Seeds = (() => {
       paintErrors();
       paintResult();
     };
-    const verErr = document.createElement('div');
+    const verErr = document.createElement('small');
+    verErr.className = 'bsu-param-err';
     verErr.id = 'v1431VerErr';
     verErr.setAttribute('role', 'alert');
     verErr.hidden = true;
-    verLbl.append(mainLbl, verSelect, verErr);
-    ui.mainLbl = mainLbl;
-    ui.verSelect = verSelect;
-    ui.verOpts = verOpts;
-    ui.verErr = verErr;
+    verField.append(mainLbl, verSelect, verErr);
 
-    // Seed input (100..8000)
-    const seedLbl = document.createElement('label');
-    seedLbl.setAttribute('for', 'v1431Seed');
-    const secondLbl = document.createElement('span');
+    const seedField = document.createElement('div');
+    seedField.className = 'bsu-field';
+    const secondLbl = document.createElement('label');
     secondLbl.id = 'v1431Second';
+    secondLbl.setAttribute('for', 'v1431Seed');
     const seedInput = document.createElement('input');
     seedInput.type = 'number';
     seedInput.id = 'v1431Seed';
@@ -468,19 +684,23 @@ const v14Seeds = (() => {
       paintErrors();
       paintResult();
     };
-    const seedErr = document.createElement('div');
+    const seedErr = document.createElement('small');
+    seedErr.className = 'bsu-param-err';
     seedErr.id = 'v1431SeedErr';
     seedErr.setAttribute('role', 'alert');
     seedErr.hidden = true;
-    seedLbl.append(secondLbl, seedInput, seedErr);
-    ui.secondLbl = secondLbl;
-    ui.seedInput = seedInput;
-    ui.seedErr = seedErr;
+    seedField.append(secondLbl, seedInput, seedErr);
 
-    // Node input (1..65535)
-    const nodeLbl = document.createElement('label');
-    nodeLbl.setAttribute('for', 'v1431Node');
-    const nodeLblText = document.createElement('span');
+    formRow.append(verField, seedField);
+
+    // Node ID direct field + picked node badge + inline Calculate button
+    const nodeField = document.createElement('div');
+    nodeField.className = 'bsu-field';
+    const nodeLblText = document.createElement('label');
+    nodeLblText.id = 'v1431More';
+    nodeLblText.setAttribute('for', 'v1431Node');
+    const nodeRow = document.createElement('div');
+    nodeRow.className = 'bsu-inline-bar';
     const nodeInput = document.createElement('input');
     nodeInput.type = 'number';
     nodeInput.id = 'v1431Node';
@@ -493,6 +713,8 @@ const v14Seeds = (() => {
       abortInFlight();
       delete fieldErrors.node;
       paintErrors();
+      paintPickedBadge();
+      paintPicker();
       paintResult();
     };
     nodeInput.onkeydown = e => {
@@ -501,35 +723,81 @@ const v14Seeds = (() => {
         calculate();
       }
     };
-    const nodeErr = document.createElement('div');
+    const pickedBadge = document.createElement('span');
+    pickedBadge.className = 'bsu-base-pill';
+    pickedBadge.id = 'v1431PickedNode';
+    const inlineCalcBtn = document.createElement('button');
+    inlineCalcBtn.type = 'button';
+    inlineCalcBtn.className = 'btn primary';
+    inlineCalcBtn.onclick = () => calculate();
+    nodeRow.append(nodeInput, pickedBadge, inlineCalcBtn);
+
+    const nodeErr = document.createElement('small');
+    nodeErr.className = 'bsu-param-err';
     nodeErr.id = 'v1431NodeErr';
     nodeErr.setAttribute('role', 'alert');
     nodeErr.hidden = true;
-    nodeLbl.append(nodeLblText, nodeInput, nodeErr);
-    ui.nodeLblText = nodeLblText;
-    ui.nodeInput = nodeInput;
-    ui.nodeErr = nodeErr;
+    nodeField.append(nodeLblText, nodeRow, nodeErr);
 
-    row.append(verLbl, seedLbl, nodeLbl);
+    // Interactive passive tree node picker
+    const picker = document.createElement('div');
+    picker.className = 'bsu-node-picker';
+    const pickerHead = document.createElement('div');
+    pickerHead.className = 'bsu-inline-bar';
+    const pickerSearchWrap = document.createElement('label');
+    pickerSearchWrap.className = 'bsu-inline-group';
+    const pickerSearchLbl = document.createElement('span');
+    const pickerSearchIn = document.createElement('input');
+    pickerSearchIn.type = 'search';
+    pickerSearchIn.id = 'v1431NodeSearch';
+    pickerSearchIn.maxLength = 60;
+    pickerSearchIn.oninput = () => {
+      pickerQuery = pickerSearchIn.value || '';
+      paintPicker();
+    };
+    pickerSearchWrap.append(pickerSearchLbl, pickerSearchIn);
 
-    // Closed details for Tree node guidance
-    const moreDet = document.createElement('details');
-    moreDet.id = 'v1431MoreDet';
-    moreDet.open = false;
-    const moreSummary = document.createElement('summary');
-    moreSummary.id = 'v1431More';
-    const nodeHint = document.createElement('p');
-    nodeHint.id = 'v1431NodeHint';
-    moreDet.append(moreSummary, nodeHint);
-    ui.moreDet = moreDet;
-    ui.moreSummary = moreSummary;
-    ui.nodeHint = nodeHint;
+    const kindTabs = document.createElement('div');
+    kindTabs.className = 'bsu-chip-list';
+    const kindBtns = {};
+    for (const k of ['all', 'keystone', 'notable', 'normal']) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'bsu-chip' + (k === 'all' ? ' is-active' : '');
+      b.onclick = () => { pickerKind = k; paintPicker(); };
+      kindBtns[k] = b;
+      kindTabs.append(b);
+    }
+    pickerHead.append(pickerSearchWrap, kindTabs);
 
+    const pickerMeta = document.createElement('small');
+    pickerMeta.className = 'muted';
+    const pickerList = document.createElement('div');
+    pickerList.className = 'bsu-node-list';
+    pickerList.id = 'v1431NodeList';
+    picker.append(pickerHead, pickerMeta, pickerList);
+
+    paramsCard.body.append(formRow, nodeField, picker);
+
+    // RIGHT: Calculation Result card
+    const resultCard = BSUI.createGroupCard({ id: 'v1431ResultCard' });
     const resultBox = document.createElement('div');
     resultBox.id = 'v1431Result';
-    ui.resultBox = resultBox;
+    resultCard.body.append(resultBox);
 
-    root.append(topTools, noticeEl, pathNote, row, moreDet, resultBox);
+    split.append(paramsCard.el, resultCard.el);
+
+    root.replaceChildren(hdr.el, scopeNotice.el, pathNotice.el, split);
+
+    Object.assign(ui, {
+      hdr, roBadge, calcBtn, inlineCalcBtn, scopeNotice, pathNotice,
+      paramsCard, resultCard,
+      mainLbl, verSelect, verOpts, verErr,
+      secondLbl, seedInput, seedErr,
+      nodeLblText, nodeInput, pickedBadge, nodeErr,
+      pickerSearchLbl, pickerSearchIn, kindBtns, pickerMeta, pickerList,
+      resultBox,
+    });
     paintTexts();
   }
 
@@ -538,6 +806,7 @@ const v14Seeds = (() => {
     active = true;
     viewSignal = signal;
     paintTexts();
+    ensureTreeNodes();
   }
 
   function localize(root) {
@@ -550,6 +819,7 @@ const v14Seeds = (() => {
     active = false;
     viewSignal = undefined;
     abortInFlight();
+    abortTreeLoad();
   }
 
   if (typeof BS14 !== 'undefined' && typeof BS14.register === 'function') {
@@ -577,7 +847,7 @@ const v14Seeds = (() => {
     localize,
     leave,
     calculate,
-    getState: () => ({ v: versionVal, seed: seedVal, node: nodeVal, loading, hasResult: !!lastResult }),
+    getState: () => ({ v: versionVal, seed: seedVal, node: nodeVal, loading, hasResult: !!lastResult, treeCount: treeNodes.length }),
   };
 })();
 

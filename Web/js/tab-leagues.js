@@ -8,6 +8,7 @@ let leaguesActiveCard = null; // groupId when focused card (Mode B) is open, or 
 let leaguesActiveInner = null; // active inner tab id inside Mode B
 let leaguesPendingFocus = null; // optional selector to scroll/highlight after render
 let leaguesFilterText = '';
+let deepwaterSearchQuery = '';
 let leaguesRenderSeq = 0;
 let leaguesSyncWired = false;
 let leaguesDetailStale = false;
@@ -75,6 +76,9 @@ const LEAGUES_I18N = {
     wombOff: 'выкл',
     wombHint: 'Действует на все мировые дропы Breach (обычные разломы, улей, встроенная и отдельная крепость, кофры/руки, Вруун и колония Tul & Esh). Вес 0 полностью отключает вид. Не затрагивает рецепт 5-в-1 у торговца и ветку Misc в Дереве Breach.',
     wombAllZero: 'Все виды имеют вес 0 — мировые дропы Wombgifts будут отключены.',
+    dwSearchPh: 'Поиск по 51 параметру Глубоководья (сера, бутылки, дно, сложность)…',
+    dwNoMatches: 'В этой области совпадений не найдено.',
+    dwAreaEdits: (label, edits, matches) => matches !== null ? `${label}: ${edits} · совп. ${matches}` : `${label}: ${edits}`,
   },
   en: {
     pageTitle: 'League Mechanics',
@@ -136,6 +140,9 @@ const LEAGUES_I18N = {
     wombOff: 'off',
     wombHint: 'Applies to all Breach world drops (Unstable Breaches, Hives, embedded and standalone Fortresses, coffers/hands, Vruun, and the Tul & Esh colony). Weight 0 disables a type completely. Does not affect the 5-to-1 vendor recipe or the Breach Tree Misc branch.',
     wombAllZero: 'All types have weight 0 — world Wombgift drops will be suppressed.',
+    dwSearchPh: 'Search all 51 Deepwater settings (sulphur, bottles, seabed, difficulty)…',
+    dwNoMatches: 'No matching settings in this area.',
+    dwAreaEdits: (label, edits, matches) => matches !== null ? `${label}: ${edits} · ${matches} hit` : `${label}: ${edits}`,
   }
 };
 
@@ -467,7 +474,19 @@ function persistLeaguesNavState(opts = {}) {
   bsStorage.setSubtab('bs_admin_subtabs', 'leagues_inner', leaguesActiveCard ? (leaguesActiveInner || '') : '');
 }
 
+function leaveActiveHubV14() {
+  if (typeof v14Modules !== 'undefined' && typeof v14Modules.leave === 'function') v14Modules.leave();
+  if (typeof v14Waves !== 'undefined' && typeof v14Waves.leave === 'function') v14Waves.leave();
+  if (typeof v14Sanctum !== 'undefined' && typeof v14Sanctum.leave === 'function') v14Sanctum.leave();
+  if (typeof v14Encounters !== 'undefined' && typeof v14Encounters.leave === 'function') v14Encounters.leave();
+  if (typeof v14Tempest !== 'undefined' && typeof v14Tempest.leave === 'function') v14Tempest.leave();
+  if (typeof v14Kirac !== 'undefined' && typeof v14Kirac.leave === 'function') v14Kirac.leave();
+  if (typeof v14Shrines !== 'undefined' && typeof v14Shrines.leave === 'function') v14Shrines.leave();
+  if (typeof v14Mercenaries !== 'undefined' && typeof v14Mercenaries.leave === 'function') v14Mercenaries.leave();
+}
+
 function switchLeaguesSub(sub, opts = {}) {
+  leaveActiveHubV14();
   const allowed = ['all', 'maps_core', 'leagues', 'endgame', 'changed', 'custom'];
   const valid = allowed.includes(sub) ? sub : 'all';
   leaguesActiveSub = valid;
@@ -535,10 +554,12 @@ function onLeaguesTabShown() {
 }
 
 function closeLeagueCard(opts = {}) {
+  leaveActiveHubV14();
   if (typeof leaguesHubMirrors !== 'undefined') leaguesHubMirrors.unmountEmbeddedBreachTree();
   leaguesActiveCard = null;
   leaguesActiveInner = null;
   leaguesPendingFocus = null;
+  deepwaterSearchQuery = '';
   if (leaguesActiveSub === 'custom') leaguesActiveSub = 'all';
   syncLeaguesModeVisibility();
   persistLeaguesNavState(opts);
@@ -1169,7 +1190,48 @@ function updateDwBottlesLive(root) {
   if (rst) rst.hidden = !anyChanged;
 }
 
+function countDeepwaterAreaMatches(tab, q) {
+  if (!q || !leaguesData?.params) return null;
+  const query = q.trim().toLowerCase();
+  if (!query) return null;
+  if (tab.id === 'difficulty') {
+    const hay = 'monster difficulty hp damage speed crit res сложность монстров здоровье урон скорость резисты deepwater глубоководье';
+    return hay.includes(query) ? 1 : 0;
+  }
+  const params = getParamsForDetailTab('deepwater', tab);
+  let hits = 0;
+  for (const p of params) {
+    const hay = `${p.key || ''} ${p.nameRu || ''} ${p.nameEn || ''} ${p.descRu || ''} ${p.descEn || ''}`.toLowerCase();
+    if (hay.includes(query)) hits++;
+  }
+  return hits;
+}
+
+function applyDeepwaterSearchFilter(body, q) {
+  if (!body) return;
+  const query = (q || '').trim().toLowerCase();
+  const rows = body.querySelectorAll('.lg-param, [data-dwvrow], [data-dwsrow], [data-dwbrow]');
+  let visible = 0;
+  rows.forEach(row => {
+    if (!query) {
+      row.hidden = false;
+      visible++;
+      return;
+    }
+    const key = row.getAttribute('data-lgkey') || row.getAttribute('data-dwvrow') || row.getAttribute('data-dwsrow') || row.getAttribute('data-dwbrow') || '';
+    const p = leaguesData?.params?.find(x => x.key === key);
+    const extra = p ? ` ${p.key} ${p.nameRu || ''} ${p.nameEn || ''} ${p.descRu || ''} ${p.descEn || ''}` : '';
+    const hay = ((row.textContent || '') + extra).toLowerCase();
+    const match = hay.includes(query);
+    row.hidden = !match;
+    if (match) visible++;
+  });
+  const emptyEl = body.querySelector('[data-dw-empty]');
+  if (emptyEl) emptyEl.hidden = !query || visible > 0 || rows.length === 0;
+}
+
 function renderLeagueDetailView() {
+  leaveActiveHubV14();
   if (typeof leaguesHubMirrors !== 'undefined') leaguesHubMirrors.unmountEmbeddedBreachTree();
   leaguesDetailStale = false;
   const host = $('lgDetailHost');
@@ -1214,7 +1276,9 @@ function renderLeagueDetailView() {
                 ? ' id="v1417Btn"'
                 : (t.id === 'calculations')
                   ? ' id="v1418Btn"'
-                  : '';
+                  : (grp.id === 'mercenary' && t.id === 'trarthus')
+                    ? ' id="v1439Btn"'
+                    : '';
     return `<button type="button"${btnIdAttr} class="lg-inner-tab${active ? ' active' : ''}" data-lg-inner="${esc(t.id)}" aria-pressed="${active}">
       <span>${esc(ht[t.labelKey] || t.id)}</span>
       ${c > 0 ? `<span class="lg-inner-cnt">${c}</span>` : ''}
@@ -1245,6 +1309,54 @@ function renderLeagueDetailView() {
     <div class="lg-detail-body" data-lg-detail-body="1"></div>
     ${typeof leaguesHubMirrors !== 'undefined' ? leaguesHubMirrors.renderRelatedBar(grp.id) : ''}
   </div>`;
+
+  if (grp.id === 'deepwater') {
+    const bodyRef = host.querySelector('[data-lg-detail-body]');
+    if (bodyRef && bodyRef.parentNode) {
+      const dwBar = document.createElement('div');
+      dwBar.className = 'bsu-dw-toolbar';
+      dwBar.id = 'v1416Toolbar';
+
+      const searchRow = document.createElement('div');
+      searchRow.className = 'bsu-filter-bar';
+      const searchInp = document.createElement('input');
+      searchInp.id = 'v1416Search';
+      searchInp.type = 'search';
+      searchInp.placeholder = lt.dwSearchPh;
+      searchInp.setAttribute('aria-label', lt.dwSearchPh);
+      searchInp.value = deepwaterSearchQuery;
+      searchRow.append(searchInp);
+
+      const areaRow = document.createElement('div');
+      areaRow.className = 'bsu-dw-areas';
+      areaRow.id = 'v1416Areas';
+
+      const paintDwChips = () => {
+        areaRow.replaceChildren();
+        for (const tabSpec of spec.innerTabs) {
+          const edits = countDetailTabEdits('deepwater', tabSpec);
+          const matches = countDeepwaterAreaMatches(tabSpec, deepwaterSearchQuery);
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'bsu-dw-area-chip' + (tabSpec.id === activeTab.id ? ' active' : '') + (edits > 0 ? ' has-edits' : '');
+          chip.dataset.dwArea = tabSpec.id;
+          chip.textContent = lt.dwAreaEdits(ht[tabSpec.labelKey] || tabSpec.id, edits, matches);
+          chip.onclick = () => openLeagueCard('deepwater', tabSpec.id);
+          areaRow.append(chip);
+        }
+      };
+      paintDwChips();
+
+      searchInp.oninput = () => {
+        deepwaterSearchQuery = searchInp.value || '';
+        paintDwChips();
+        applyDeepwaterSearchFilter(bodyRef, deepwaterSearchQuery);
+      };
+
+      dwBar.append(searchRow, areaRow);
+      bodyRef.parentNode.insertBefore(dwBar, bodyRef);
+    }
+  }
 
   host.querySelector('[data-lg-back]')?.addEventListener('click', () => closeLeagueCard());
   const jumpSel = host.querySelector('[data-lg-jump-card]');
@@ -1363,6 +1475,16 @@ function renderLeagueDetailView() {
       switchTab('gamba');
       if (typeof switchGambaSubTab === 'function') switchGambaSubTab('faustus');
     });
+  }
+
+  if (grp.id === 'deepwater' && activeTab.kind !== 'mirror_difficulty') {
+    const emptyNote = document.createElement('div');
+    emptyNote.className = 'muted';
+    emptyNote.dataset.dwEmpty = '1';
+    emptyNote.textContent = lt.dwNoMatches;
+    emptyNote.hidden = true;
+    body.append(emptyNote);
+    if (deepwaterSearchQuery) applyDeepwaterSearchFilter(body, deepwaterSearchQuery);
   }
 
   if (leaguesPendingFocus) {
@@ -1692,7 +1814,7 @@ function wireLeaguesSyncSubscriptions() {
         refreshLeagueHubBadges();
         return;
       }
-      if ((payload.domain === 'v14.modules' || payload.domain === 'v14.waves' || payload.domain === 'v14.sanctum' || payload.domain === 'v14.encounters' || payload.domain === 'v14.tempest' || payload.domain === 'v14.kirac' || payload.domain === 'v14.shrines') && payload.kind === 'draft') {
+      if ((payload.domain === 'v14.modules' || payload.domain === 'v14.waves' || payload.domain === 'v14.sanctum' || payload.domain === 'v14.encounters' || payload.domain === 'v14.tempest' || payload.domain === 'v14.kirac' || payload.domain === 'v14.shrines' || payload.domain === 'v14.mercenaries') && payload.kind === 'draft') {
         refreshLeagueHubBadges();
         return;
       }
@@ -1706,7 +1828,7 @@ function wireLeaguesSyncSubscriptions() {
       renderLeagueHubGrid();
     }
   };
-  for (const domain of ['affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo', 'v14.modules', 'v14.waves', 'v14.sanctum', 'v14.encounters', 'v14.tempest', 'v14.kirac', 'v14.shrines']) {
+  for (const domain of ['affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo', 'v14.modules', 'v14.waves', 'v14.sanctum', 'v14.encounters', 'v14.tempest', 'v14.kirac', 'v14.shrines', 'v14.mercenaries']) {
     bsSync.subscribe(domain, onLinkedChange, origin);
   }
 }
@@ -1720,7 +1842,7 @@ function wireLeaguesEvents() {
   studioNav.register('leagues', {
     save: saveLeagues,
     discard: discardLeagues,
-    linkedDomains: () => ['v14.modules', 'v14.waves', 'v14.sanctum', 'v14.encounters', 'v14.tempest', 'v14.kirac', 'v14.shrines', 'leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']
+    linkedDomains: () => ['v14.modules', 'v14.waves', 'v14.sanctum', 'v14.encounters', 'v14.tempest', 'v14.kirac', 'v14.shrines', 'v14.mercenaries', 'leagues', 'affliction', 'trees.breach', 'crafting', 'difficulty', 'lab_orb', 'cadiro', 'gamba.valdo']
   });
   wireLeaguesSyncSubscriptions();
   if ($('lgEnabled')) {

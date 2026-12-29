@@ -42,7 +42,10 @@ exact(files, jsFiles.map(name => 'js/' + name), 'script imports');
 const scripts = new Map(files.map(file => [file, read(file)]));
 const source = [...scripts.values()].join('\n');
 new vm.Script(source, { filename: 'balance-studio.classic.js' }); // Detect duplicate top-level declarations across tabs.
-const dynamic = new Set(values(source, /(?:\bid=|\.id\s*=\s*)['"]([\w-]+)['"]/g));
+const dynamic = new Set([
+  ...values(source, /(?:\bid=|\.id\s*=\s*)['"]([\w-]+)['"]/g),
+  ...values(source, /\b(?:id|titleId|statusId|onId|onLabelId|inputId|rangeId|labelId|metaId|errId|hintId|textId|retryId|prevId|infoId|nextId|scopeBadgeId|countId|descId|presetId|presetBtnId|presetLabelId|presetApplyId|saveBtnId|discardBtnId|valueId):\s*['"]([\w-]+)['"]/g),
+]);
 const refs = new Set(values(source, /(?:\$\(|getElementById\()['"]([\w-]+)['"]\)/g));
 for (const id of refs) check(ids.has(id) || dynamic.has(id), 'Missing JS target #' + id);
 for (const id of values(html, /\b(?:for|aria-controls|aria-labelledby|aria-describedby|form)="([^"]+)"/g)) {
@@ -2652,13 +2655,13 @@ async function runV14FrameworkVmTests() {
     check(els.loadErr.hidden === true
       && els.globalBadge.textContent === 'Весь сервер'
       && els.mismatchBadge.textContent === 'Есть расхождение'
-      && els.mainBase.textContent === '×3' && els.mainActual.textContent === '×7' && els.mainState.textContent === 'Расхождение'
-      && els.secondState.textContent === 'Слой активен'
-      && els.moreState.textContent === 'Конфликт внешней правки'
+      && els.mainBase.textContent === '×3' && els.mainActual.textContent === '×7' && els.mainState.textContent.includes('Расхождение')
+      && els.secondState.textContent.includes('Слой активен')
+      && els.moreState.textContent.includes('Конфликт')
       && els.hookBanner.hidden === false && els.hookBanner.textContent.includes('другим модом')
       && els.dropSupBadge.hidden === false
       && els.leagueVal.textContent.includes('Ruthless') && els.leagueVal.textContent.includes('×0.3'),
-      'V14-04 VM renders RU diagnostics, mismatch text, foreign hook warning, suppressed curve badge, and Ruthless gem XP');
+      'V14-04 VM renders RU diagnostics, mismatch owner text, foreign hook warning, suppressed curve badge, and Ruthless gem XP');
 
     // 3) Edit draft -> switch RU->EN -> 0 Cyrillic in EN and unsaved draft preserved!
     els.on.checked = true;
@@ -3192,6 +3195,7 @@ async function runV14FrameworkVmTests() {
     mCtx.window = mCtx;
     vm.runInContext(scripts.get('js/sync-bridge.js'), mCtx, { filename: 'sync-bridge.js' });
     vm.runInContext(v14Js, mCtx, { filename: 'v14.js' });
+    vm.runInContext(scripts.get('js/ui-components.js'), mCtx, { filename: 'ui-components.js' });
     vm.runInContext(modJs, mCtx, { filename: 'v14-modules.js' });
     vm.runInContext(setJs, mCtx, { filename: 'v14-settlers.js' });
 
@@ -3217,16 +3221,12 @@ async function runV14FrameworkVmTests() {
       && mDom.document.getElementById('v1412StatusRows')?.children.length === 4,
       'V14-12 VM renders Game AI selector, 4-module summary table, and closed reload/audit details');
 
-    const townInputs = hostSettlers.querySelectorAll('.v14-row')[0]?.querySelectorAll('input') || [];
-    const resDet = mDom.document.getElementById('v1413ResourcesDetails');
-    const mapsDet = mDom.document.getElementById('v1413MapsDetails');
+    const townInputs = mDom.document.getElementById('v1413TownCard')?.querySelectorAll('input') || [];
     check(mDom.document.getElementById('v1413Title')?.textContent === 'Кингсмарш, Дикий лес и эволюция'
       && mDom.document.getElementById('v1413Main')?.textContent === 'Город'
       && townInputs.length === 6
-      && resDet?.open === false && resDet?.querySelectorAll('input').length === 5
-      && mapsDet?.open === false && mapsDet?.querySelectorAll('input').length === 5
       && hostSettlers.querySelectorAll('input').length === 16,
-      'V14-13 Settlers VM renders 6 visible Town fields + 2 closed details (5 + 5 = 16 total fields)');
+      'V14-13 Settlers VM renders 6 Town fields and 16 total BSUI fields across Settlers cards');
 
     check(mDom.document.getElementById('v1413Second')?.textContent === 'Дикий лес'
       && hostWildwood.querySelectorAll('input').length === 4
@@ -3731,6 +3731,7 @@ async function runV14FrameworkVmTests() {
     });
     ctx3.window = ctx3;
     vm.runInContext(scripts.get('js/sync-bridge.js'), ctx3, { filename: 'sync-bridge.js' });
+    vm.runInContext(scripts.get('js/ui-components.js'), ctx3, { filename: 'ui-components.js' });
     vm.runInContext(wavesJs, ctx3, { filename: 'v14-waves.js' });
     vm.runInContext(sanctumJs, ctx3, { filename: 'v14-sanctum.js' });
     vm.runInContext(tempestJs, ctx3, { filename: 'v14-tempest.js' });
@@ -3744,16 +3745,17 @@ async function runV14FrameworkVmTests() {
     ctx3.v14Tempest.renderTab(hT, () => true);
     await new Promise(r => setTimeout(r, 0));
 
-    // Verify rendered headings, closed details, Valdo cross-link, and 2 read-only unused rows
+    // Verify rendered headings, closed secondary tables, Valdo cross-link, and 0 unused Simulacrum rows
     const roSpans = hW.querySelectorAll('[data-v1415-readonly]');
     check(dom3.document.getElementById('v1415Title')?.textContent === 'Симулякр (волны)'
       && dom3.document.getElementById('v1417Title')?.textContent === 'Святилище'
       && dom3.document.getElementById('v1419Title')?.textContent === 'Бури'
-      && dom3.document.getElementById('v1415ProgressDetails')?.open === false
-      && dom3.document.getElementById('v1417DefenceDetails')?.open === false
+      && dom3.document.getElementById('v1417AllDetails')?.open === false
       && dom3.document.getElementById('v1419MoreDetails')?.open === false
-      && roSpans.length === 2,
-      'V14-15/17/19 render exact RU titles, closed details, and 2 read-only Simulacrum rows');
+      && roSpans.length === 0
+      && !wavesJs.includes('simulacrum_monsters_per_wave')
+      && !wavesJs.includes('simulacrum_wave_monsters'),
+      'V14-15/17/19 render exact RU titles, closed tables, and omit unused Simulacrum rows');
 
     dom3.document.getElementById('v1415JumpValdo')?.onclick?.();
     check(jumpedTo === 'card:valdo', 'V14-15 Valdo cross-link jumps to openLeagueCard("valdo")');
@@ -3926,6 +3928,7 @@ async function runV14FrameworkVmTests() {
     });
     ctx18.window = ctx18;
     vm.runInContext(scripts.get('js/sync-bridge.js'), ctx18, { filename: 'sync-bridge.js' });
+    vm.runInContext(scripts.get('js/ui-components.js'), ctx18, { filename: 'ui-components.js' });
     vm.runInContext(scripts.get('js/v14-sanctum.js'), ctx18, { filename: 'v14-sanctum.js' });
     vm.runInContext(encJs, ctx18, { filename: 'v14-encounters.js' });
 
@@ -3937,15 +3940,16 @@ async function runV14FrameworkVmTests() {
     ctx18.v14Encounters.renderTab(host18, 'heist', () => true);
     await new Promise(r => setTimeout(r, 0));
     check(dom18.document.getElementById('v1418Title')?.textContent === 'Расчёты лиг'
-      && dom18.document.getElementById('v1418Main')?.textContent === 'Лига'
-      && dom18.document.getElementById('v1418Second')?.textContent === 'Затраты'
-      && dom18.document.getElementById('v1418More')?.textContent === 'Награды'
+      && (dom18.document.getElementById('v1418Main')?.textContent || '').includes('Кража')
+      && !dom18.document.getElementById('v1418LeagueSelect')
+      && dom18.document.getElementById('v1418CatFilter') !== null
       && dom18.document.getElementById('v1418Quota')?.textContent === 'Бонус за квоту порта'
       && dom18.document.getElementById('v1418Curio')?.textContent === 'Витрина · минимум / замена'
       && dom18.document.getElementById('v1418CurioDetails')?.open === false
       && dom18.document.getElementById('v1418QuotaDetails')?.open === false
-      && dom18.document.getElementById('v1418MoreDetails')?.open === false,
-      'V14-18 renders exact RU DOM labels and keeps secondary details closed');
+      && dom18.document.getElementById('v1418MoreDetails')?.open === false
+      && dom18.document.getElementById('v1418AllDetails')?.open === false,
+      'V14-18 renders active league badge without duplicate select, All-leagues filter, and closed secondary details');
 
     // Preset "lower_costs" sets ONLY Blight tower cost = 90 & Ritual reroll cost = 90 without auto-enabling
     ctx18.v14Encounters.applyPreset('lower_costs');
@@ -5553,6 +5557,7 @@ async function runV14FrameworkVmTests() {
       },
     });
     w2Ctx.window = w2Ctx;
+    vm.runInContext(scripts.get('js/ui-components.js'), w2Ctx, { filename: 'ui-components.js' });
     vm.runInContext(tattoosJs, w2Ctx, { filename: 'v14-tattoos.js' });
     vm.runInContext(variantsJs, w2Ctx, { filename: 'v14-variants.js' });
     vm.runInContext(seedsJs, w2Ctx, { filename: 'v14-seeds.js' });
@@ -5577,9 +5582,10 @@ async function runV14FrameworkVmTests() {
       'V14-28 forbidden filter shows all 7 Forbidden tattoos');
     kindSel28.value = 'all'; kindSel28.onchange();
 
-    // Preview does not dirty draft; invalid weight > 1 rejected; valid edit preserves across RU->EN
-    w2Dom.document.getElementById('v1428PreviewBtn').click();
-    check(w2Ctx.v14Tattoos.isDirty() === false, 'V14-28 preview does not dirty draft');
+    // Live summary renders cleanly without dirtying draft; invalid weight > 1 rejected; valid edit preserves across RU->EN
+    check(w2Dom.document.getElementById('v1428PreviewBox') !== null
+      && w2Dom.document.getElementById('v1428PrereqRefresh') !== null
+      && w2Ctx.v14Tattoos.isDirty() === false, 'V14-28 live summary & prereq checklist mount without dirtying draft');
     const firstWInput = w2Dom.document.getElementById('v1428w_Metadata_Items_Currency_TattooHonouredSample');
     firstWInput.value = '1.05'; firstWInput.oninput();
     check(await w2Ctx.v14Tattoos.save({ silentToast: true }) === false && w2Saves.length === 0,
@@ -5605,24 +5611,25 @@ async function runV14FrameworkVmTests() {
     w2Ctx.lang = 'ru';
     const root30 = w2Dom.document.getElementById('v1430');
     w2Ctx.v14Variants.enter(root30);
-    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 5));
     check(w2Dom.document.getElementById('v1430Title')?.textContent === 'Варианты уникальных предметов'
-      && w2Dom.document.getElementById('v1430Main')?.textContent === 'Изменённые свойства'
-      && w2Dom.document.getElementById('v1430Second')?.textContent === 'Наследные свойства'
+      && walkDomW2(w2Dom.document.getElementById('v1430Main')).includes('Foulborn')
+      && walkDomW2(w2Dom.document.getElementById('v1430Second')).includes('Vestigial')
       && w2Dom.document.getElementById('v1430More')?.textContent === 'Исходное свойство'
-      && w2Dom.document.getElementById('v1430Count')?.textContent.includes('248')
-      && w2Dom.document.getElementById('v1430Count')?.textContent.includes('363'),
-      'V14-30 VM mounts exact RU DOM labels and renders distinct unique count (248) vs modifier rows (363)');
+      && w2Dom.document.getElementById('v1430CountFoulborn')?.textContent.includes('248')
+      && w2Dom.document.getElementById('v1430CountFoulborn')?.textContent.includes('363')
+      && w2Dom.document.getElementById('v1430CountVestigial')?.textContent.includes('426')
+      && w2Dom.document.getElementById('v1430CountVestigial')?.textContent.includes('476'),
+      'V14-30 VM mounts RU comparison UI and renders two separate counters (248/363 and 426/476) without summing');
 
-    // Single-open accordion & kind switch resets page to 1
-    const dets30 = w2Dom.document.getElementById('v1430Rows').children;
-    dets30[0].open = true;
-    dets30[1].open = true;
-    // Trigger toggle listener if present in mini DOM
+    // Side-by-side comparison cards & kind switch resets page to 1
+    const cards30 = w2Dom.document.getElementById('v1430Rows').children;
+    check(cards30.length > 0 && cards30[0].classList.contains('bsu-diff-card'),
+      'V14-30 renders side-by-side comparison cards');
     w2Dom.document.getElementById('v1430Next').click();
-    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 5));
     w2Dom.document.getElementById('v1430Second').click();
-    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 5));
     const lastVarCall = w2VariantCalls[w2VariantCalls.length - 1];
     check(lastVarCall && lastVarCall.kind === 'vestigial' && lastVarCall.page === '1'
       && w2Dom.document.getElementById('v1430Count')?.textContent.includes('426')
@@ -5631,12 +5638,12 @@ async function runV14FrameworkVmTests() {
 
     w2Ctx.lang = 'en';
     w2Ctx.v14Variants.localize(root30, 'en');
-    await new Promise(r => setTimeout(r, 0));
+    await new Promise(r => setTimeout(r, 5));
     const en30 = walkDomW2(root30);
     check(!/[а-яё]/i.test(en30)
       && w2Dom.document.getElementById('v1430Title')?.textContent === 'Unique variants'
-      && w2Dom.document.getElementById('v1430Main')?.textContent === 'Changed modifiers'
-      && w2Dom.document.getElementById('v1430Second')?.textContent === 'Legacy modifiers'
+      && walkDomW2(w2Dom.document.getElementById('v1430Main')).includes('Changed')
+      && walkDomW2(w2Dom.document.getElementById('v1430Second')).includes('Legacy')
       && w2Dom.document.getElementById('v1430More')?.textContent === 'Original modifier'
       && w2ViewResets === 0,
       'V14-30 RU->EN emits 0 Cyrillic and never calls bsView(..., true)');
@@ -5719,6 +5726,7 @@ async function runV14FrameworkVmTests() {
     });
     rW2Ctx.window = rW2Ctx;
     vm.runInContext(v14Js, rW2Ctx, { filename: 'v14.js' });
+    vm.runInContext(scripts.get('js/ui-components.js'), rW2Ctx, { filename: 'ui-components.js' });
     vm.runInContext(variantsJs, rW2Ctx, { filename: 'v14-variants.js' });
     vm.runInContext(tattoosJs, rW2Ctx, { filename: 'v14-tattoos.js' });
     vm.runInContext(seedsJs, rW2Ctx, { filename: 'v14-seeds.js' });
@@ -5880,6 +5888,11 @@ async function runV14FrameworkVmTests() {
     }
     check(!rcSlice.includes('studioNav.register') && !rcSlice.includes('BS14.register'),
       'V14-49 has no BS14 button and no save bar registration');
+    check(craftSimBlock.includes('id="cSimModeStdBtn"') && craftSimBlock.includes('id="cSimModeRecombBtn"')
+      && craftSimBlock.includes('id="cSimStdPane"') && craftSimBlock.includes('id="v1449Body"')
+      && !craftSimBlock.includes('<details id="v1449Details"')
+      && rcSlice.includes('if (bodyEl) bodyEl.hidden = rcUnavailable'),
+      'V14-49 renders visible two-mode simulator switcher and cleanly hides comparison body on 503');
     check(craftJs.includes('#v1449Details') && craftJs.includes('data-v14-panel'),
       'tab-crafting.js ignores bubbling events from #v1432/#v1433/#v1449 so craftingDraft never dirties');
 
@@ -6023,6 +6036,7 @@ async function runV14FrameworkVmTests() {
     });
     b2Ctx.window = b2Ctx;
     vm.runInContext(v14JsSrc, b2Ctx, { filename: 'v14.js' });
+    vm.runInContext(scripts.get('js/ui-components.js'), b2Ctx, { filename: 'ui-components.js' });
     vm.runInContext(socketsJs, b2Ctx, { filename: 'v14-sockets.js' });
     vm.runInContext(currencyJs, b2Ctx, { filename: 'v14-currency.js' });
     vm.runInContext(mapOrbsJs, b2Ctx, { filename: 'v14-maporbs.js' });
@@ -6036,32 +6050,43 @@ async function runV14FrameworkVmTests() {
       && gambaOrder.indexOf('recipes') === 0,
       `V14-32/33/35 BS14 menu positions match spec (#crafting: sockets=0, currency=1, maporbs=2; #gamba: recipes=0)`);
 
-    // Enter V14-32, verify 9 groups, Imprint label, closed Corruption details, draft survives EN switch
+    // Enter V14-32, verify 9 groups, Eternal Orb hidden by default & revealed on search, closed Corruption details, draft survives EN switch
     b2Ctx.BS14.select('crafting', 'currency', { history: false });
     await new Promise(r => setTimeout(r, 10));
     const sixCb = b2Dom.document.getElementById('v1432Six');
     sixCb.checked = true;
     sixCb.onchange();
+    const imprintHiddenByDefault = b2Dom.document.getElementById('v1432ImprintRow')?.hidden === true;
+    const search32 = b2Dom.document.getElementById('v1432Search');
+    search32.value = 'слепок';
+    search32.oninput();
+    const imprintShownOnSearch = b2Dom.document.getElementById('v1432ImprintRow')?.hidden === false
+      && b2Dom.document.getElementById('v1432Imprint')?.textContent === 'Слепок недоступен';
+    search32.value = '';
+    search32.oninput();
     check(b2Dom.document.getElementById('v1432Title')?.textContent === 'Правила применения валют'
-      && b2Dom.document.getElementById('v1432Imprint')?.textContent === 'Слепок недоступен'
+      && imprintHiddenByDefault
+      && imprintShownOnSearch
+      && b2Dom.document.getElementById('v1432ImprintRow')?.hidden === true
       && !b2Dom.document.getElementById('v1432MoreDet')?.open
       && b2Dom.document.getElementById('v1432').querySelectorAll?.('[data-v1432-group]')?.length !== 0
       && b2Ctx.v14Currency.isDirty() === true,
-      'V14-32 VM mounts RU labels, Imprint unavailable badge, closed Corruption details, and dirties draft');
+      'V14-32 VM mounts RU labels, hides Eternal Orb until searched, keeps Corruption closed, and dirties draft');
 
-    // Enter V14-33, check 0 alternatives row and draft
+    // Enter V14-33, check unified availability summary, single 0-alternatives note, and draft
     b2Ctx.BS14.select('crafting', 'maporbs', { history: false });
     await new Promise(r => setTimeout(r, 10));
     const mtIn = b2Dom.document.getElementById('v1433MaxTier');
     mtIn.value = '12';
     mtIn.oninput();
     check(b2Dom.document.getElementById('v1433Title')?.textContent === 'Сферы карт'
-      && walkB2(b2Dom.document.getElementById('v1433Rows')).includes('0 альтернатив')
+      && walkB2(b2Dom.document.getElementById('v1433ZeroNote')).includes('0')
+      && b2Dom.document.getElementById('v1433SampleTier') !== null
       && b2Ctx.v14MapOrbs.isDirty() === true
       && b2Ctx.v14Currency.isDirty() === true,
-      'V14-33 VM mounts RU labels, displays 0 альтернатив, preserves sibling V14-32 draft');
+      'V14-33 VM mounts RU labels, explains 0 alternatives once, and preserves sibling V14-32 draft');
 
-    // Enter V14-35, add a rule, run preview
+    // Enter V14-35, add a rule, run built-in non-saving preview in 3-column flow
     b2Ctx.BS14.select('gamba', 'recipes', { history: false });
     await new Promise(r => setTimeout(r, 10));
     const b2ResetsBeforeLocal = b2ViewResets;
@@ -6072,8 +6097,8 @@ async function runV14FrameworkVmTests() {
     check(b2Dom.document.getElementById('v1435Title')?.textContent === 'Рецепты торговцев'
       && b2Ctx.v14Recipes.isDirty() === true
       && walkB2(b2Dom.document.getElementById('v1435PreviewOut')).includes('Scroll of Wisdom')
-      && !b2Dom.document.getElementById('v1435PreviewBox')?.open,
-      'V14-35 VM mounts RU labels, adds rule, runs preview, keeps Remaining details closed');
+      && b2Dom.document.getElementById('v1435More')?.textContent.includes('Остаток'),
+      'V14-35 VM mounts RU labels, adds rule, and runs built-in 3-column non-saving preview');
 
     // Switch RU -> EN across all 3 panels: 0 Cyrillic, drafts intact, 0 bsView(..., true) resets
     b2Ctx.lang = 'en';
@@ -6225,6 +6250,7 @@ async function runV14FrameworkVmTests() {
     w3Ctx.window = w3Ctx;
     vm.runInContext(scripts.get('js/sync-bridge.js'), w3Ctx, { filename: 'sync-bridge.js' });
     vm.runInContext(scripts.get('js/v14.js'), w3Ctx, { filename: 'v14.js' });
+    vm.runInContext(scripts.get('js/ui-components.js'), w3Ctx, { filename: 'ui-components.js' });
     vm.runInContext(favJs, w3Ctx, { filename: 'v14-favoured.js' });
     vm.runInContext(kirJs, w3Ctx, { filename: 'v14-kirac.js' });
     vm.runInContext(shrJs, w3Ctx, { filename: 'v14-shrines.js' });
@@ -6262,16 +6288,18 @@ async function runV14FrameworkVmTests() {
     w3Ctx.BS14.localize();
     w3Ctx.v14Kirac.renderTab(kirHost, () => true);
     w3Ctx.v14Shrines.renderTab(shrHost, () => true);
-    await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 20));
     const en37 = walkW3(w3Dom.document.getElementById('v1437'));
     const en38 = walkW3(kirHost);
     const en40 = walkW3(shrHost);
+    const shrPairsAfterLang = w3Ctx.v14Shrines.getState().draft.pairs;
     check(!/[а-яё]/i.test(en37) && !/[а-яё]/i.test(en38) && !/[а-яё]/i.test(en40)
+      && shrPairsAfterLang.length === 1 && shrPairsAfterLang[0].source === 'Acceleration'
       && w3Ctx.v14Favoured.isDirty() === true
       && w3Ctx.bsSync.isDirty('v14.kirac') === true
       && w3Ctx.bsSync.isDirty('v14.shrines') === true
       && w3Resets === resetsBeforeLang,
-      'V14-37/38/40 RU->EN emits 0 Cyrillic, preserves all 3 unsaved drafts, and never calls bsView(..., true)');
+      'V14-37/38/40 RU->EN emits 0 Cyrillic (incl. shrine selects), preserves all 3 unsaved drafts, and never calls bsView(..., true)');
 
     // X-BS-Skip-Revision batching via bsSync.saveMany on v14.kirac + v14.shrines
     const w3Posts = [];
@@ -6436,6 +6464,7 @@ async function runV14FrameworkVmTests() {
     b2w3Ctx.window = b2w3Ctx;
     vm.runInContext(scripts.get('js/sync-bridge.js'), b2w3Ctx, { filename: 'sync-bridge.js' });
     vm.runInContext(scripts.get('js/v14.js'), b2w3Ctx, { filename: 'v14.js' });
+    vm.runInContext(scripts.get('js/ui-components.js'), b2w3Ctx, { filename: 'ui-components.js' });
     vm.runInContext(scripts.get('js/v14-recipes.js'), b2w3Ctx, { filename: 'v14-recipes.js' });
     vm.runInContext(flowJs, b2w3Ctx, { filename: 'v14-flows.js' });
     vm.runInContext(scripts.get('js/v14-favoured.js'), b2w3Ctx, { filename: 'v14-favoured.js' });

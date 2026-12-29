@@ -3068,8 +3068,11 @@ async function main() {
             if (cardId === '#v1432') {
               await until(`window.v14Currency?.getState?.().loaded === true`, 'V14-32 loaded');
               assert(await js(`document.querySelectorAll('#v1432 [data-v1432-group]').length === 9 || document.querySelector('#v1432MoreDet')?.open === false`), 'V14-32 groups and closed details');
-              const impText = await js(`document.querySelector('#v1432Imprint')?.textContent?.trim() || ''`);
-              assert(impText === (lang === 'ru' ? 'Слепок недоступен' : 'Imprint unavailable'), 'V14-32 imprint label: ' + impText);
+              assert(await js(`document.querySelector('#v1432ImprintRow')?.hidden === true`), 'V14-32 Eternal Orb hidden by default');
+              await setVal('#v1432Search', lang === 'ru' ? 'слепок' : 'imprint', 'input');
+              const impText = await js(`document.querySelector('#v1432ImprintRow')?.hidden === false ? (document.querySelector('#v1432Imprint')?.textContent?.trim() || '') : ''`);
+              assert(impText === (lang === 'ru' ? 'Слепок недоступен' : 'Imprint unavailable'), 'V14-32 imprint label on search: ' + impText);
+              await setVal('#v1432Search', '', 'input');
             }
             if (cardId === '#v1433') {
               await until(`window.v14MapOrbs?.getState?.().loaded === true`, 'V14-33 loaded');
@@ -3077,7 +3080,7 @@ async function main() {
             }
             if (cardId === '#v1435') {
               await until(`window.v14Recipes?.getState?.().loaded === true`, 'V14-35 loaded');
-              assert(await js(`!document.querySelector('#v1435PreviewBox')?.open`), 'V14-35 Remaining details starts closed');
+              assert(await js(`document.querySelectorAll('#v1435PreviewBox .bsu-recipe-stage').length === 3`), 'V14-35 built-in 3-column preview rendered');
             }
 
             await click('#tabBtnDifficulty');
@@ -3127,7 +3130,7 @@ async function main() {
           await click('#cSubSim');
           await until(`!document.querySelector('#craftSubSim').classList.contains('hidden')`, '#craftSubSim visible');
           await click('[data-route="crafting/recombinator"]');
-          await until(`document.querySelector('#v1449Details')?.open === true && document.querySelector('#v1449Base0') !== null`, 'V14-49 catalog loaded and expanded');
+          await until(`!document.querySelector('#v1449Details')?.classList.contains('hidden') && document.querySelector('#cSimStdPane')?.classList.contains('hidden') && document.querySelector('#v1449Base0') !== null`, 'V14-49 Recombinator mode active and catalog loaded');
           await click('#v1449Compare');
           await until(`(document.querySelector('#v1449ChanceDelta')?.textContent || '').includes('-')`, 'V14-49 B-A chance delta computed');
           await click('#v1449Swap');

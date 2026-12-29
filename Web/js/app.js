@@ -2405,6 +2405,11 @@ let adminDomain = '';
 let adminView = '';
 let adminTree = '';
 let recombinatorActive = false;
+function setRecombinatorRouteActive(active) {
+  recombinatorActive = Boolean(active);
+  if (adminRouteActivated && !adminHistoryNavigating) syncAdminUrl(false);
+}
+window.setRecombinatorRouteActive = setRecombinatorRouteActive;
 
 function showAdminPage(tab, view, entry) {
   adminDomain = tab;
@@ -2661,13 +2666,16 @@ function switchTab(tab, requestedView, opts = {}) {
     adminTree = ['atlas', 'breach'].includes(tree) ? tree : 'character';
   }
   recombinatorActive = !!opts.recombinator;
-  if (tab === 'crafting' && !v14Entry) $('v1449Details').open = recombinatorActive;
+  if (tab === 'crafting' && !v14Entry && typeof window.v14Recombinator?.setMode === 'function') {
+    window.v14Recombinator.setMode(recombinatorActive);
+  }
   if (typeof v14Deposit !== 'undefined') {
     v14Deposit.route = view === 'qol' && !!opts.depositRoute;
     if (view !== 'qol') v14Deposit.leave();
   }
-  if (previous === 'leagues' && view !== 'leagues' && typeof leaguesHubMirrors !== 'undefined') {
-    leaguesHubMirrors.unmountEmbeddedBreachTree();
+  if (previous === 'leagues' && view !== 'leagues') {
+    if (typeof leaveActiveHubV14 === 'function') leaveActiveHubV14();
+    if (typeof leaguesHubMirrors !== 'undefined') leaguesHubMirrors.unmountEmbeddedBreachTree();
   }
   if (tab !== 'challenges' || v14Entry) {
     if (typeof stopDropFeedAdminPolling === 'function') stopDropFeedAdminPolling();

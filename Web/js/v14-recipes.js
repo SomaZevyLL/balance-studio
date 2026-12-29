@@ -1,46 +1,65 @@
 // Balance Studio V14-35 SSF Vendor recipes (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses BS14.getSection / BS14.saveSection / apiRequest().
+// Classic script, pure DOM API only, uses BSUI + BS14.getSection / BS14.saveSection / apiRequest().
 const V14_RECIPES_I18N = {
   ru: {
     btn: 'Рецепты торговцев',
     title: 'Рецепты торговцев',
-    main: 'Что отдать',
-    second: 'Что получить',
+    desc: 'Правила обмена валют у торговцев в соло-лигах: «Отдаёте → Получаете → Остаток» и встроенный предпросмотр без сохранения.',
+    main: 'Отдаёте',
+    second: 'Получаете',
     more: 'Остаток',
     on: 'Включить',
-    preview: 'Примерить',
     refresh: 'Обновить',
     retry: 'Повторить',
-    leaguesLbl: 'Соло-лиги',
-    leaguesPh: 'Добавить лигу…',
+    leaguesCardTitle: 'Соло-лиги',
+    leaguesCardDesc: 'Рецепты действуют только для соло-персонажей в указанных лигах.',
+    leaguesLbl: 'Добавить соло-лигу',
+    leaguesPh: 'Введите точное название лиги…',
     addLeague: 'Добавить',
+    leaguesEmpty: 'Лиги ещё не выбраны.',
     rulesTitle: 'Правила обмена',
+    rulesDesc: 'Порядок правил определяет приоритет срабатывания у торговца (до 32 правил).',
     addRule: 'Новое правило',
     editRule: 'Изменить',
     deleteRule: 'Удалить',
     moveUp: 'Выше',
     moveDown: 'Ниже',
-    applyRule: 'Применить',
+    applyRule: 'Применить в черновик',
     cancelRule: 'Отмена',
+    editorNewTitle: 'Новое правило обмена',
+    editorEditTitle: idx => `Редактирование правила #${idx + 1}`,
     ruleIdLbl: 'Код правила',
     ruleIdPh: 'например: wisdom-to-transmute',
     addInput: 'Добавить валюту',
     removeInput: 'Убрать',
     countLbl: 'Кол-во',
+    maxStackPill: n => `стопка ≤${n}`,
+    maxOutPill: n => `макс. ${n} (стопка)`,
+    remainingRuleNote: 'Неиспользованные предметы из окна продажи не пропадают — они передаются в обычный обмен торговца.',
     thOrder: '№',
-    thGive: 'Отдать',
-    thGet: 'Получить',
+    thGive: 'Отдаёте',
+    thGet: 'Получаете',
     thActions: 'Действия',
     emptyRules: 'Правил обмена пока нет.',
-    previewInputLbl: 'Тестовое предложение',
+    previewCardTitle: 'Встроенный предпросмотр обмена (без сохранения)',
+    previewCardDesc: 'Проверяет текущий несохранённый черновик правил на тестовом предложении торговцу.',
     runPreview: 'Рассчитать обмен',
-    usedTitle: 'Списано',
-    rewardsTitle: 'Выдано',
-    leftTitle: 'Остаток',
+    usedTitle: 'Списано по правилам',
+    rewardsTitle: 'Выдано по правилам',
+    leftTitle: 'Передано обычной продаже',
+    previewIdle: 'Нажмите «Рассчитать обмен», чтобы увидеть результат по текущему черновику.',
     noneText: 'Нет',
     statusOff: 'Выключено',
     statusOn: 'Активно',
-    statusIdle: 'Включено без правил',
+    statusIdle: 'Включено без правил или лиг',
+    liveTitle: 'Живой итог рецептов SSF',
+    liveBase: 'База: стандартные рецепты торговцев',
+    liveMetricLeagues: 'Соло-лиги',
+    liveMetricRules: 'Правила обмена',
+    liveMetricPreview: 'Последний расчёт',
+    livePreviewNone: 'Ещё не запускался',
+    livePreviewOk: (r, l) => `Наград: ${r} · Остаток: ${l}`,
+    liveDisabledSub: 'Раздел выключен — действуют обычные рецепты',
     scopeNote: 'Правила действуют только для соло-персонажей в выбранных лигах. Остаток передаётся обычной продаже.',
     errLoad: 'Не удалось загрузить рецепты торговцев.',
     errSave: 'Не удалось сохранить рецепты торговцев.',
@@ -55,43 +74,62 @@ const V14_RECIPES_I18N = {
   en: {
     btn: 'Vendor recipes',
     title: 'Vendor recipes',
+    desc: 'SSF vendor currency exchange rules: "Give → Receive → Remaining" flow and built-in preview without saving.',
     main: 'Give',
     second: 'Receive',
     more: 'Remaining',
     on: 'Enable',
-    preview: 'Preview',
     refresh: 'Refresh',
     retry: 'Retry',
-    leaguesLbl: 'SSF leagues',
-    leaguesPh: 'Add league…',
+    leaguesCardTitle: 'SSF leagues',
+    leaguesCardDesc: 'Rules apply strictly to SSF characters in the listed exact leagues.',
+    leaguesLbl: 'Add SSF league',
+    leaguesPh: 'Enter exact league name…',
     addLeague: 'Add',
+    leaguesEmpty: 'No leagues selected yet.',
     rulesTitle: 'Exchange rules',
+    rulesDesc: 'Rule order determines vendor matching priority (up to 32 rules).',
     addRule: 'New rule',
     editRule: 'Edit',
     deleteRule: 'Delete',
     moveUp: 'Up',
     moveDown: 'Down',
-    applyRule: 'Apply',
+    applyRule: 'Apply to draft',
     cancelRule: 'Cancel',
+    editorNewTitle: 'New exchange rule',
+    editorEditTitle: idx => `Edit rule #${idx + 1}`,
     ruleIdLbl: 'Rule code',
     ruleIdPh: 'e.g. wisdom-to-transmute',
     addInput: 'Add currency',
     removeInput: 'Remove',
     countLbl: 'Count',
+    maxStackPill: n => `stack ≤${n}`,
+    maxOutPill: n => `max ${n} (stack)`,
+    remainingRuleNote: 'Unconsumed items in the vendor window are never lost — they continue to standard vendor sell.',
     thOrder: '#',
     thGive: 'Give',
     thGet: 'Receive',
     thActions: 'Actions',
     emptyRules: 'No vendor recipe rules yet.',
-    previewInputLbl: 'Sample offer',
+    previewCardTitle: 'Built-in trade preview (no save needed)',
+    previewCardDesc: 'Evaluates your current unsaved draft rules against a sample vendor offer.',
     runPreview: 'Calculate trade',
-    usedTitle: 'Consumed',
-    rewardsTitle: 'Rewards',
-    leftTitle: 'Remaining',
+    usedTitle: 'Consumed by rules',
+    rewardsTitle: 'Granted by rules',
+    leftTitle: 'Passed to normal sale',
+    previewIdle: 'Click Calculate trade to preview your current draft without saving.',
     noneText: 'None',
     statusOff: 'Disabled',
     statusOn: 'Active',
-    statusIdle: 'Enabled with no rules',
+    statusIdle: 'Enabled with no rules or leagues',
+    liveTitle: 'Live SSF recipes summary',
+    liveBase: 'Base: standard vendor recipes',
+    liveMetricLeagues: 'SSF leagues',
+    liveMetricRules: 'Exchange rules',
+    liveMetricPreview: 'Last preview',
+    livePreviewNone: 'Not run yet',
+    livePreviewOk: (r, l) => `Rewards: ${r} · Left: ${l}`,
+    liveDisabledSub: 'Section disabled — standard recipes apply',
     scopeNote: 'Rules apply strictly to SSF characters in selected exact leagues. Unconsumed items remain for standard vendor sale.',
     errLoad: 'Could not load vendor recipes.',
     errSave: 'Could not save vendor recipes.',
@@ -118,7 +156,6 @@ const v14Recipes = (() => {
   let prevGen = 0;
   let saving = false;
   let loadFailed = false;
-  let previewOpen = false;
   let meta = { bases: [], leagues: [], maxRules: 32, maxInputs: 4, maxInputCount: 100 };
 
   let draft = { enabled: false, leagues: [], rules: [] };
@@ -184,6 +221,7 @@ const v14Recipes = (() => {
   }
 
   function isDirty() {
+    if (!loaded) return false;
     const a = flatSnapshot(draft);
     const b = flatSnapshot(last);
     return a.enabled !== b.enabled || a.leaguesJson !== b.leaguesJson || a.rulesJson !== b.rulesJson;
@@ -206,6 +244,13 @@ const v14Recipes = (() => {
     return bases.length ? bases[0].id : 'Metadata/Items/Currency/CurrencyIdentification';
   }
 
+  function discardDraft() {
+    draft = cloneConfig(last);
+    editor = null;
+    paint();
+    if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') studioNav.refresh(VIEW_KEY);
+  }
+
   function wireNav() {
     if (navWired || typeof studioNav === 'undefined' || typeof studioNav.register !== 'function') return;
     navWired = true;
@@ -214,10 +259,7 @@ const v14Recipes = (() => {
         await saveChanges();
       },
       async discard() {
-        draft = cloneConfig(last);
-        editor = null;
-        paint();
-        if (typeof studioNav.refresh === 'function') studioNav.refresh(VIEW_KEY);
+        discardDraft();
       }
     });
   }
@@ -235,39 +277,74 @@ const v14Recipes = (() => {
 
   function paintStatus() {
     const d = L();
-    if (ui.onCb) { ui.onCb.checked = draft.enabled; ui.onCb.disabled = saving; }
-    if (ui.statusBadge) {
-      ui.statusBadge.textContent = !draft.enabled
-        ? d.statusOff
-        : (draft.leagues.length > 0 && draft.rules.length > 0) ? d.statusOn : d.statusIdle;
+    const maxRules = Number(meta?.maxRules || 32);
+    const activeReady = draft.leagues.length > 0 && draft.rules.length > 0;
+
+    if (ui.hdr) {
+      if (ui.hdr.onInput) {
+        ui.hdr.onInput.checked = draft.enabled;
+        ui.hdr.onInput.disabled = saving;
+      }
+      if (!loaded) ui.hdr.setStatus(d.loading, '');
+      else if (!draft.enabled) ui.hdr.setStatus(d.statusOff, '');
+      else if (activeReady) ui.hdr.setStatus(d.statusOn, 'ok');
+      else ui.hdr.setStatus(d.statusIdle, 'warn');
+      ui.hdr.setDirtyState({ dirty: isDirty(), valid: true, saving });
+    }
+
+    if (ui.leaguesCard) ui.leaguesCard.setEditCount(draft.leagues.length);
+    if (ui.rulesCard) ui.rulesCard.setEditCount(draft.rules.length);
+    if (ui.addRuleBtn) ui.addRuleBtn.disabled = saving || draft.rules.length >= maxRules;
+
+    if (ui.live) {
+      ui.live.setMetric('leagues', String(draft.leagues.length), {
+        tone: draft.enabled && draft.leagues.length === 0 ? 'warn' : '',
+        sub: draft.leagues.length > 0 ? draft.leagues.join(', ') : d.leaguesEmpty,
+      });
+      ui.live.setMetric('rules', `${draft.rules.length} / ${maxRules}`, {
+        tone: draft.enabled && activeReady ? 'ok' : '',
+        sub: !draft.enabled ? d.liveDisabledSub : '',
+      });
+      ui.live.setMetric(
+        'preview',
+        previewResult
+          ? d.livePreviewOk(previewResult.rewards?.length || 0, previewResult.left?.length || 0)
+          : d.livePreviewNone,
+        { tone: previewResult ? 'accent' : '' }
+      );
     }
   }
 
   function paintLeagues() {
     const d = L();
     if (!ui.leagueChips) return;
-    const chips = draft.leagues.map((lg, idx) => {
-      const chip = document.createElement('span');
-      chip.className = 'badge';
-      chip.style.display = 'inline-flex';
-      chip.style.alignItems = 'center';
-      chip.style.gap = '4px';
-      const txt = document.createElement('span');
-      txt.textContent = lg;
-      const rm = document.createElement('button');
-      rm.type = 'button';
-      rm.className = 'btn-sm';
-      rm.textContent = '×';
-      rm.setAttribute('aria-label', d.removeInput + ' ' + lg);
-      rm.onclick = () => {
-        draft.leagues.splice(idx, 1);
-        paintLeagues();
-        notifyChanged();
-      };
-      chip.append(txt, rm);
-      return chip;
-    });
-    ui.leagueChips.replaceChildren(...chips);
+    if (draft.leagues.length === 0) {
+      const empty = document.createElement('span');
+      empty.className = 'muted';
+      empty.textContent = d.leaguesEmpty;
+      ui.leagueChips.replaceChildren(empty);
+    } else {
+      const chips = draft.leagues.map((lg, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'bsu-chip';
+        const txt = document.createElement('span');
+        txt.textContent = lg;
+        const rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'btn-sm';
+        rm.textContent = '×';
+        rm.disabled = saving;
+        rm.setAttribute('aria-label', d.removeInput + ' ' + lg);
+        rm.onclick = () => {
+          draft.leagues.splice(idx, 1);
+          paintLeagues();
+          notifyChanged();
+        };
+        chip.append(txt, rm);
+        return chip;
+      });
+      ui.leagueChips.replaceChildren(...chips);
+    }
 
     if (ui.leagueSuggest) {
       const avail = Array.isArray(meta?.leagues) ? meta.leagues : [];
@@ -286,7 +363,7 @@ const v14Recipes = (() => {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
       td.colSpan = 4;
-      td.className = 'field-hint';
+      td.className = 'muted';
       td.textContent = d.emptyRules;
       tr.append(td);
       ui.rulesBody.replaceChildren(tr);
@@ -303,7 +380,7 @@ const v14Recipes = (() => {
       tdGet.textContent = `${rule.output.count}× ${baseNameOf(rule.output.base)}`;
       const tdAct = document.createElement('td');
       const tools = document.createElement('div');
-      tools.className = 'v14-tools';
+      tools.className = 'bsu-inline-group';
 
       const upBtn = document.createElement('button');
       upBtn.type = 'button';
@@ -349,7 +426,7 @@ const v14Recipes = (() => {
 
       const delBtn = document.createElement('button');
       delBtn.type = 'button';
-      delBtn.className = 'btn-sm';
+      delBtn.className = 'btn-sm danger';
       delBtn.textContent = d.deleteRule;
       delBtn.disabled = saving;
       delBtn.onclick = () => {
@@ -393,9 +470,13 @@ const v14Recipes = (() => {
     }
 
     const head = document.createElement('div');
-    head.className = 'v14-tools';
-    const idLbl = document.createElement('label');
-    idLbl.setAttribute('for', 'v1435RuleId');
+    head.className = 'bsu-inline-bar';
+    const edTitle = document.createElement('h3');
+    edTitle.className = 'bsu-group-title';
+    edTitle.textContent = editor.index >= 0 ? d.editorEditTitle(editor.index) : d.editorNewTitle;
+    const idGroup = document.createElement('label');
+    idGroup.className = 'bsu-inline-group';
+    const idLbl = document.createElement('span');
     idLbl.textContent = d.ruleIdLbl;
     const idIn = document.createElement('input');
     idIn.type = 'text';
@@ -404,17 +485,35 @@ const v14Recipes = (() => {
     idIn.maxLength = 32;
     idIn.value = editor.id;
     idIn.oninput = () => { editor.id = idIn.value.trim(); };
-    head.append(idLbl, idIn);
+    idGroup.append(idLbl, idIn);
+    head.append(edTitle, idGroup);
 
-    const inputsTitle = document.createElement('strong');
-    inputsTitle.textContent = d.main;
+    // 3-column flow: Give -> Receive -> Remaining
+    const flow = document.createElement('div');
+    flow.className = 'bsu-recipe-flow';
+
+    // Stage 1: Give
+    const stGive = document.createElement('div');
+    stGive.className = 'bsu-recipe-stage';
+    const stGiveTitle = document.createElement('strong');
+    stGiveTitle.textContent = '1. ' + d.main;
     const inputsWrap = document.createElement('div');
+    inputsWrap.className = 'bsu-group-body';
+
     editor.inputs.forEach((inp, iIdx) => {
       const row = document.createElement('div');
-      row.className = 'v14-tools';
-      const sel = makeBaseSelect(inp.base, val => { inp.base = val; });
+      row.className = 'bsu-inline-group';
+      const stackPill = document.createElement('span');
+      stackPill.className = 'bsu-base-pill';
+      stackPill.textContent = d.maxStackPill(maxStackOf(inp.base));
+
+      const sel = makeBaseSelect(inp.base, val => {
+        inp.base = val;
+        stackPill.textContent = d.maxStackPill(maxStackOf(val));
+      });
       const cnt = document.createElement('input');
       cnt.type = 'number';
+      cnt.className = 'bsu-num-input';
       cnt.min = '1';
       cnt.max = String(meta?.maxInputCount || 100);
       cnt.step = '1';
@@ -424,61 +523,89 @@ const v14Recipes = (() => {
       const rm = document.createElement('button');
       rm.type = 'button';
       rm.className = 'btn-sm';
-      rm.textContent = d.removeInput;
+      rm.textContent = '×';
+      rm.setAttribute('aria-label', d.removeInput);
       rm.disabled = editor.inputs.length <= 1;
       rm.onclick = () => { editor.inputs.splice(iIdx, 1); paintEditor(); };
-      row.append(sel, cnt, rm);
+      row.append(sel, cnt, stackPill, rm);
       inputsWrap.append(row);
     });
 
     const addInpBtn = document.createElement('button');
     addInpBtn.type = 'button';
     addInpBtn.className = 'btn-sm';
-    addInpBtn.textContent = d.addInput;
+    addInpBtn.textContent = '+ ' + d.addInput;
     addInpBtn.disabled = editor.inputs.length >= (meta?.maxInputs || 4);
     addInpBtn.onclick = () => {
       editor.inputs.push({ base: firstBaseId(), count: '1' });
       paintEditor();
     };
+    stGive.append(stGiveTitle, inputsWrap, addInpBtn);
 
-    const outTitle = document.createElement('strong');
-    outTitle.textContent = d.second;
+    // Stage 2: Receive (with max stack pill right next to output count)
+    const stGet = document.createElement('div');
+    stGet.className = 'bsu-recipe-stage';
+    const stGetTitle = document.createElement('strong');
+    stGetTitle.textContent = '2. ' + d.second;
     const outRow = document.createElement('div');
-    outRow.className = 'v14-tools';
-    const outSel = makeBaseSelect(editor.output.base, val => { editor.output.base = val; });
+    outRow.className = 'bsu-inline-group';
+    const outMaxPill = document.createElement('span');
+    outMaxPill.className = 'bsu-base-pill';
+    outMaxPill.textContent = d.maxOutPill(maxStackOf(editor.output.base));
+
     const outCnt = document.createElement('input');
     outCnt.type = 'number';
+    outCnt.className = 'bsu-num-input';
     outCnt.min = '1';
     outCnt.max = String(maxStackOf(editor.output.base));
     outCnt.step = '1';
     outCnt.value = editor.output.count;
     outCnt.setAttribute('aria-label', d.countLbl);
     outCnt.oninput = () => { editor.output.count = outCnt.value; };
-    outRow.append(outSel, outCnt);
 
-    const errP = document.createElement('div');
-    errP.className = 'field-hint';
-    errP.style.color = 'var(--danger)';
+    const outSel = makeBaseSelect(editor.output.base, val => {
+      editor.output.base = val;
+      const ms = maxStackOf(val);
+      outCnt.max = String(ms);
+      outMaxPill.textContent = d.maxOutPill(ms);
+    });
+    outRow.append(outSel, outCnt, outMaxPill);
+    stGet.append(stGetTitle, outRow);
+
+    // Stage 3: Remaining
+    const stRem = document.createElement('div');
+    stRem.className = 'bsu-recipe-stage';
+    const stRemTitle = document.createElement('strong');
+    stRemTitle.textContent = '3. ' + d.more;
+    const stRemNote = document.createElement('small');
+    stRemNote.className = 'muted';
+    stRemNote.textContent = d.remainingRuleNote;
+    stRem.append(stRemTitle, stRemNote);
+
+    flow.append(stGive, stGet, stRem);
+
+    const errP = document.createElement('small');
+    errP.className = 'bsu-param-err';
     errP.setAttribute('role', 'alert');
     errP.hidden = !editor.error;
     errP.textContent = editor.error;
 
     const actions = document.createElement('div');
-    actions.className = 'v14-tools';
+    actions.className = 'bsu-inline-bar';
     const applyBtn = document.createElement('button');
     applyBtn.type = 'button';
-    applyBtn.className = 'btn-sm';
+    applyBtn.className = 'btn primary';
     applyBtn.id = 'v1435ApplyRuleBtn';
     applyBtn.textContent = d.applyRule;
     applyBtn.onclick = () => commitEditor();
     const cancelBtn = document.createElement('button');
     cancelBtn.type = 'button';
-    cancelBtn.className = 'btn-sm';
+    cancelBtn.className = 'btn';
     cancelBtn.textContent = d.cancelRule;
     cancelBtn.onclick = () => { editor = null; paintEditor(); };
     actions.append(applyBtn, cancelBtn);
 
-    ui.editorBox.replaceChildren(head, inputsTitle, inputsWrap, addInpBtn, outTitle, outRow, errP, actions);
+    ui.editorBox.replaceChildren(head, flow, errP, actions);
   }
 
   function commitEditor() {
@@ -529,68 +656,118 @@ const v14Recipes = (() => {
 
   function paintPreview() {
     const d = L();
-    if (!ui.previewBox) return;
-    ui.previewBox.open = previewOpen;
     if (!ui.previewBody) return;
 
+    // 3-column built-in preview: Give -> Receive -> Remaining
+    const flow = document.createElement('div');
+    flow.className = 'bsu-recipe-flow';
+
+    // Col 1: Give (sample offer with max stack pill beside each count)
+    const colGive = document.createElement('div');
+    colGive.className = 'bsu-recipe-stage';
+    const colGiveTitle = document.createElement('strong');
+    colGiveTitle.textContent = '1. ' + d.main;
+
     const offerRows = document.createElement('div');
+    offerRows.className = 'bsu-group-body';
     previewOffer.forEach((st, idx) => {
       const row = document.createElement('div');
-      row.className = 'v14-tools';
-      const sel = makeBaseSelect(st.base, val => { st.base = val; });
+      row.className = 'bsu-inline-group';
+      const stackPill = document.createElement('span');
+      stackPill.className = 'bsu-base-pill';
+      stackPill.textContent = d.maxStackPill(maxStackOf(st.base));
+
+      const sel = makeBaseSelect(st.base, val => {
+        st.base = val;
+        stackPill.textContent = d.maxStackPill(maxStackOf(val));
+      });
       const cnt = document.createElement('input');
       cnt.type = 'number';
+      cnt.className = 'bsu-num-input';
       cnt.min = '1';
       cnt.max = '10000';
       cnt.step = '1';
       cnt.value = String(st.count);
+      cnt.setAttribute('aria-label', d.countLbl);
       cnt.oninput = () => { st.count = cnt.value; };
       const rm = document.createElement('button');
       rm.type = 'button';
       rm.className = 'btn-sm';
-      rm.textContent = d.removeInput;
+      rm.textContent = '×';
+      rm.setAttribute('aria-label', d.removeInput);
       rm.onclick = () => { previewOffer.splice(idx, 1); paintPreview(); };
-      row.append(sel, cnt, rm);
+      row.append(sel, cnt, stackPill, rm);
       offerRows.append(row);
     });
 
+    const pTools = document.createElement('div');
+    pTools.className = 'bsu-inline-group';
     const addStackBtn = document.createElement('button');
     addStackBtn.type = 'button';
     addStackBtn.className = 'btn-sm';
-    addStackBtn.textContent = d.addInput;
+    addStackBtn.textContent = '+ ' + d.addInput;
     addStackBtn.onclick = () => { previewOffer.push({ base: firstBaseId(), count: '1' }); paintPreview(); };
 
     const runBtn = document.createElement('button');
     runBtn.type = 'button';
-    runBtn.className = 'btn-sm';
+    runBtn.className = 'btn primary';
     runBtn.id = 'v1435RunPreviewBtn';
     runBtn.textContent = d.runPreview;
     runBtn.onclick = () => runPreview();
-
-    const pTools = document.createElement('div');
-    pTools.className = 'v14-tools';
     pTools.append(addStackBtn, runBtn);
 
-    const errP = document.createElement('div');
-    errP.className = 'field-hint';
-    errP.style.color = 'var(--danger)';
+    colGive.append(colGiveTitle, offerRows, pTools);
+
+    // Col 2: Receive (Rewards + Consumed)
+    const colGet = document.createElement('div');
+    colGet.className = 'bsu-recipe-stage';
+    const colGetTitle = document.createElement('strong');
+    colGetTitle.textContent = '2. ' + d.second;
+
+    // Col 3: Remaining
+    const colLeft = document.createElement('div');
+    colLeft.className = 'bsu-recipe-stage';
+    const colLeftTitle = document.createElement('strong');
+    colLeftTitle.id = 'v1435More';
+    colLeftTitle.textContent = '3. ' + d.more;
+
+    const outWrap = document.createElement('div');
+    outWrap.id = 'v1435PreviewOut';
+    outWrap.className = 'bsu-group-body';
+
+    if (previewResult) {
+      const rewP = document.createElement('div');
+      rewP.textContent = d.rewardsTitle + ': ' + (previewResult.rewards?.length ? previewResult.rewards.map(x => `${x.count}× ${x.name}`).join(', ') : d.noneText);
+      const usedP = document.createElement('small');
+      usedP.className = 'muted';
+      usedP.textContent = d.usedTitle + ': ' + (previewResult.used?.length ? previewResult.used.map(x => `${x.count}× ${x.name}`).join(', ') : d.noneText);
+      outWrap.append(rewP, usedP);
+
+      const leftP = document.createElement('div');
+      leftP.textContent = d.leftTitle + ': ' + (previewResult.left?.length ? previewResult.left.map(x => `${x.count}× ${x.name}`).join(', ') : d.noneText);
+      colLeft.append(colLeftTitle, leftP);
+    } else {
+      const idleP = document.createElement('small');
+      idleP.className = 'muted';
+      idleP.textContent = d.previewIdle;
+      outWrap.append(idleP);
+
+      const remHint = document.createElement('small');
+      remHint.className = 'muted';
+      remHint.textContent = d.remainingRuleNote;
+      colLeft.append(colLeftTitle, remHint);
+    }
+    colGet.append(colGetTitle, outWrap);
+
+    flow.append(colGive, colGet, colLeft);
+
+    const errP = document.createElement('small');
+    errP.className = 'bsu-param-err';
     errP.setAttribute('role', 'alert');
     errP.hidden = !previewError;
     errP.textContent = previewError;
 
-    const outWrap = document.createElement('div');
-    outWrap.id = 'v1435PreviewOut';
-    if (previewResult) {
-      const usedP = document.createElement('div');
-      usedP.textContent = d.usedTitle + ': ' + (previewResult.used?.length ? previewResult.used.map(x => `${x.count}× ${x.name}`).join(', ') : d.noneText);
-      const rewP = document.createElement('div');
-      rewP.textContent = d.rewardsTitle + ': ' + (previewResult.rewards?.length ? previewResult.rewards.map(x => `${x.count}× ${x.name}`).join(', ') : d.noneText);
-      const leftP = document.createElement('div');
-      leftP.textContent = d.leftTitle + ': ' + (previewResult.left?.length ? previewResult.left.map(x => `${x.count}× ${x.name}`).join(', ') : d.noneText);
-      outWrap.append(usedP, rewP, leftP);
-    }
-
-    ui.previewBody.replaceChildren(offerRows, pTools, errP, outWrap);
+    ui.previewBody.replaceChildren(flow, errP);
   }
 
   async function runPreview() {
@@ -613,44 +790,48 @@ const v14Recipes = (() => {
       previewResult = null;
       previewError = res?.message || d.errPreview;
       paintPreview();
+      paintStatus();
       return;
     }
     previewResult = res.data;
     paintPreview();
+    paintStatus();
   }
 
   function paint() {
     const d = L();
     if (!ui.root) return;
-    if (ui.titleEl) ui.titleEl.textContent = d.title;
-    if (ui.onLbl) ui.onLbl.textContent = d.on;
-    if (ui.tryBtn) ui.tryBtn.textContent = d.preview;
+    if (ui.hdr) ui.hdr.localize({ title: d.title, desc: d.desc, enable: d.on });
     if (ui.refreshBtn) ui.refreshBtn.textContent = d.refresh;
-    if (ui.scopeNote) ui.scopeNote.textContent = d.scopeNote;
+    if (ui.live) {
+      ui.live.localize({
+        title: d.liveTitle,
+        baseNote: d.liveBase,
+        labels: {
+          leagues: d.liveMetricLeagues,
+          rules: d.liveMetricRules,
+          preview: d.liveMetricPreview,
+        },
+      });
+    }
+    if (ui.scopeNotice) ui.scopeNotice.set(d.scopeNote, true, 'info');
+    if (ui.errNotice) {
+      ui.errNotice.set(d.errLoad, loadFailed, 'danger');
+      if (ui.errNotice.actionBtn) ui.errNotice.actionBtn.textContent = d.retry;
+    }
+    if (ui.leaguesCard) ui.leaguesCard.setHeader(d.leaguesCardTitle, d.leaguesCardDesc);
+    if (ui.rulesCard) ui.rulesCard.setHeader(d.rulesTitle, d.rulesDesc);
+    if (ui.previewCard) ui.previewCard.setHeader(d.previewCardTitle, d.previewCardDesc);
+
     if (ui.leagueLbl) ui.leagueLbl.textContent = d.leaguesLbl;
     if (ui.leagueIn) ui.leagueIn.placeholder = d.leaguesPh;
     if (ui.addLeagueBtn) ui.addLeagueBtn.textContent = d.addLeague;
-    if (ui.rulesTitle) ui.rulesTitle.textContent = d.rulesTitle;
     if (ui.addRuleBtn) ui.addRuleBtn.textContent = d.addRule;
     if (ui.thOrder) ui.thOrder.textContent = d.thOrder;
-    if (ui.thGive) ui.thGive.textContent = d.main;
-    if (ui.thGet) ui.thGet.textContent = d.second;
+    if (ui.thGive) ui.thGive.textContent = d.thGive;
+    if (ui.thGet) ui.thGet.textContent = d.thGet;
     if (ui.thActions) ui.thActions.textContent = d.thActions;
-    if (ui.moreSummary) ui.moreSummary.textContent = d.more;
-    if (ui.errBox) {
-      ui.errBox.hidden = !loadFailed;
-      if (loadFailed) {
-        const msg = document.createElement('span');
-        msg.textContent = d.errLoad;
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.className = 'btn-sm';
-        retry.id = 'v1435RetryBtn';
-        retry.textContent = d.retry;
-        retry.onclick = () => loadData();
-        ui.errBox.replaceChildren(msg, retry);
-      }
-    }
+
     paintStatus();
     paintLeagues();
     paintRules();
@@ -663,7 +844,7 @@ const v14Recipes = (() => {
     const myGen = ++reqGen;
     const sig = makeLocalSignal();
     loadFailed = false;
-    if (ui.statusBadge && !loaded) ui.statusBadge.textContent = L().loading;
+    if (ui.hdr && !loaded) ui.hdr.setStatus(L().loading, '');
     const res = await BS14.getSection(SLUG, {
       query: { lang: curLang() },
       signal: sig,
@@ -733,39 +914,8 @@ const v14Recipes = (() => {
     ui.root = root;
     wireNav();
 
-    let titleEl = root.querySelector('#v1435Title');
-    if (!titleEl) {
-      titleEl = document.createElement('h2');
-      titleEl.id = 'v1435Title';
-      titleEl.setAttribute('tabindex', '-1');
-      root.append(titleEl);
-    }
-    ui.titleEl = titleEl;
-
-    const topTools = document.createElement('div');
-    topTools.className = 'v14-tools';
-    const onWrap = document.createElement('label');
-    onWrap.style.display = 'inline-flex';
-    onWrap.style.alignItems = 'center';
-    onWrap.style.gap = '6px';
-    const onCb = document.createElement('input');
-    onCb.type = 'checkbox';
-    onCb.className = 'bs-toggle';
-    onCb.id = 'v1435On';
-    onCb.onchange = () => { draft.enabled = onCb.checked; notifyChanged(); };
-    const onLbl = document.createElement('span');
-    onWrap.append(onCb, onLbl);
-
-    const statusBadge = document.createElement('span');
-    statusBadge.className = 'badge';
-    statusBadge.id = 'v1435Status';
-    statusBadge.setAttribute('role', 'status');
-
-    const tryBtn = document.createElement('button');
-    tryBtn.type = 'button';
-    tryBtn.className = 'btn-sm';
-    tryBtn.id = 'v1435TryBtn';
-    tryBtn.onclick = () => { previewOpen = !previewOpen; paintPreview(); if (previewOpen && ui.previewBody) ui.previewBox.open = true; };
+    const titleEl = root.querySelector('#v1435Title');
+    root.classList.add('bsu-sheet');
 
     const refreshBtn = document.createElement('button');
     refreshBtn.type = 'button';
@@ -773,20 +923,51 @@ const v14Recipes = (() => {
     refreshBtn.id = 'v1435RefreshBtn';
     refreshBtn.onclick = () => loadData(true);
 
-    topTools.append(onWrap, statusBadge, tryBtn, refreshBtn);
+    const hdr = BSUI.createEditorHeader({
+      prefix: 'v1435',
+      titleEl,
+      titleId: 'v1435Title',
+      statusId: 'v1435Status',
+      onId: 'v1435On',
+      extraActions: [refreshBtn],
+      onToggle: checked => { draft.enabled = checked; notifyChanged(); },
+      onSave: () => saveChanges(),
+      onDiscard: () => discardDraft(),
+    });
 
-    const scopeNote = document.createElement('p');
-    scopeNote.className = 'studio-explainer';
+    const live = BSUI.createLiveSummary({
+      id: 'v1435LiveSummary',
+      cols: 3,
+      items: [
+        { key: 'leagues' },
+        { key: 'rules' },
+        { key: 'preview' },
+      ],
+    });
 
-    const errBox = document.createElement('div');
-    errBox.className = 'v14-tools warn-banner';
-    errBox.setAttribute('role', 'alert');
-    errBox.hidden = true;
+    const errNotice = BSUI.createNotice({
+      id: 'v1435ErrBox',
+      tone: 'danger',
+      role: 'alert',
+      hidden: true,
+      retryId: 'v1435RetryBtn',
+      onAction: () => loadData(true),
+    });
 
+    const scopeNotice = BSUI.createNotice({
+      id: 'v1435ScopeNote',
+      tone: 'info',
+    });
+
+    // Top 2-col grid: SSF Leagues + Exchange Rules
+    const topGrid = BSUI.createGroupGrid();
+
+    const leaguesCard = BSUI.createGroupCard({ id: 'v1435LeaguesCard' });
     const leagueTools = document.createElement('div');
-    leagueTools.className = 'v14-tools';
-    leagueTools.style.marginTop = '8px';
-    const leagueLbl = document.createElement('label');
+    leagueTools.className = 'bsu-inline-bar';
+    const leagueWrap = document.createElement('label');
+    leagueWrap.className = 'bsu-inline-group';
+    const leagueLbl = document.createElement('span');
     leagueLbl.setAttribute('for', 'v1435LeagueIn');
     const leagueIn = document.createElement('input');
     leagueIn.type = 'text';
@@ -795,6 +976,8 @@ const v14Recipes = (() => {
     leagueIn.setAttribute('list', 'v1435LeagueList');
     const leagueSuggest = document.createElement('datalist');
     leagueSuggest.id = 'v1435LeagueList';
+    leagueWrap.append(leagueLbl, leagueIn, leagueSuggest);
+
     const addLeagueBtn = document.createElement('button');
     addLeagueBtn.type = 'button';
     addLeagueBtn.className = 'btn-sm';
@@ -808,18 +991,18 @@ const v14Recipes = (() => {
         notifyChanged();
       }
     };
-    const leagueChips = document.createElement('div');
-    leagueChips.className = 'v14-tools';
-    leagueTools.append(leagueLbl, leagueIn, leagueSuggest, addLeagueBtn, leagueChips);
+    leagueTools.append(leagueWrap, addLeagueBtn);
 
-    const rulesHead = document.createElement('div');
-    rulesHead.className = 'v14-tools';
-    rulesHead.style.marginTop = '12px';
-    const rulesTitle = document.createElement('h3');
-    rulesTitle.style.margin = '0';
+    const leagueChips = document.createElement('div');
+    leagueChips.className = 'bsu-chip-list';
+    leaguesCard.body.append(leagueTools, leagueChips);
+
+    const rulesCard = BSUI.createGroupCard({ id: 'v1435RulesCard' });
+    const rulesBar = document.createElement('div');
+    rulesBar.className = 'bsu-inline-bar';
     const addRuleBtn = document.createElement('button');
     addRuleBtn.type = 'button';
-    addRuleBtn.className = 'btn-sm';
+    addRuleBtn.className = 'btn primary';
     addRuleBtn.id = 'v1435AddRuleBtn';
     addRuleBtn.onclick = () => {
       const b = firstBaseId();
@@ -833,12 +1016,14 @@ const v14Recipes = (() => {
       };
       paintEditor();
     };
-    rulesHead.append(rulesTitle, addRuleBtn);
+    rulesBar.append(addRuleBtn);
 
     const region = document.createElement('div');
+    region.className = 'bsu-table-card';
     region.setAttribute('role', 'region');
     region.setAttribute('tabindex', '0');
     const table = document.createElement('table');
+    table.className = 'bsu-table';
     const thead = document.createElement('thead');
     const hr = document.createElement('tr');
     const thOrder = document.createElement('th'); thOrder.scope = 'col';
@@ -851,53 +1036,30 @@ const v14Recipes = (() => {
     rulesBody.id = 'v1435Rows';
     table.append(thead, rulesBody);
     region.append(table);
+    rulesCard.body.append(rulesBar, region);
 
+    topGrid.append(leaguesCard.el, rulesCard.el);
+
+    // Inline 3-column rule editor (Give -> Receive -> Remaining)
     const editorBox = document.createElement('div');
-    editorBox.className = 'v14-card';
+    editorBox.className = 'bsu-group-card';
     editorBox.id = 'v1435Editor';
-    editorBox.style.marginTop = '12px';
     editorBox.hidden = true;
 
-    const previewBox = document.createElement('details');
-    previewBox.className = 'v14-card';
-    previewBox.id = 'v1435PreviewBox';
-    previewBox.style.marginTop = '12px';
-    previewBox.ontoggle = () => {
-      previewOpen = previewBox.open;
-    };
-    const moreSummary = document.createElement('summary');
-    moreSummary.id = 'v1435More';
-    moreSummary.style.cursor = 'pointer';
-    moreSummary.style.fontWeight = '600';
+    // Built-in non-saving 3-column preview card
+    const previewCard = BSUI.createGroupCard({ id: 'v1435PreviewBox', fullWidth: true });
     const previewBody = document.createElement('div');
-    previewBody.style.marginTop = '8px';
-    previewBox.append(moreSummary, previewBody);
+    previewBody.className = 'bsu-group-body';
+    previewCard.body.append(previewBody);
 
-    root.append(topTools, scopeNote, errBox, leagueTools, rulesHead, region, editorBox, previewBox);
+    root.replaceChildren(hdr.el, live.el, errNotice.el, scopeNotice.el, topGrid, editorBox, previewCard.el);
 
-    ui.onCb = onCb;
-    ui.onLbl = onLbl;
-    ui.statusBadge = statusBadge;
-    ui.tryBtn = tryBtn;
-    ui.refreshBtn = refreshBtn;
-    ui.scopeNote = scopeNote;
-    ui.errBox = errBox;
-    ui.leagueLbl = leagueLbl;
-    ui.leagueIn = leagueIn;
-    ui.leagueSuggest = leagueSuggest;
-    ui.addLeagueBtn = addLeagueBtn;
-    ui.leagueChips = leagueChips;
-    ui.rulesTitle = rulesTitle;
-    ui.addRuleBtn = addRuleBtn;
-    ui.thOrder = thOrder;
-    ui.thGive = thGive;
-    ui.thGet = thGet;
-    ui.thActions = thActions;
-    ui.rulesBody = rulesBody;
-    ui.editorBox = editorBox;
-    ui.previewBox = previewBox;
-    ui.moreSummary = moreSummary;
-    ui.previewBody = previewBody;
+    Object.assign(ui, {
+      hdr, refreshBtn, live, errNotice, scopeNotice,
+      leaguesCard, leagueLbl, leagueIn, leagueSuggest, addLeagueBtn, leagueChips,
+      rulesCard, addRuleBtn, thOrder, thGive, thGet, thActions, rulesBody,
+      editorBox, previewCard, previewBody,
+    });
 
     paint();
   }
@@ -936,12 +1098,7 @@ const v14Recipes = (() => {
   return {
     getState: () => ({ loaded, active, dirty: isDirty(), draft: cloneConfig(draft), meta }),
     isDirty,
-    discard: () => {
-      draft = cloneConfig(last);
-      editor = null;
-      paint();
-      if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') studioNav.refresh(VIEW_KEY);
-    },
+    discard: discardDraft,
     save: saveChanges,
   };
 })();

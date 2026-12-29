@@ -544,7 +544,15 @@ const BSUI = (() => {
     const statePill = el('span', 'bsu-state-pill');
     statePill.hidden = true;
 
-    nameGroup.append(lbl, baseBadge, statePill);
+    let timingPill = null;
+    if (opts.timingText !== undefined) {
+      timingPill = el('span', 'bsu-timing-tag');
+      timingPill.textContent = opts.timingText || '';
+      timingPill.hidden = !opts.timingText;
+      nameGroup.append(lbl, baseBadge, timingPill, statePill);
+    } else {
+      nameGroup.append(lbl, baseBadge, statePill);
+    }
 
     const rangeMeta = el('small', 'bsu-param-range');
     if (opts.rangeText) rangeMeta.textContent = opts.rangeText;
@@ -663,8 +671,13 @@ const BSUI = (() => {
 
       const t = dict();
       if (modified) {
-        statePill.textContent = t.stateEdited;
-        statePill.className = 'bsu-state-pill is-edited';
+        if (!hasNumericBase && opts.zeroStateText && Number(trimmed.replace(',', '.')) === 0) {
+          statePill.textContent = opts.zeroStateText;
+          statePill.className = 'bsu-state-pill is-warn';
+        } else {
+          statePill.textContent = t.stateEdited;
+          statePill.className = 'bsu-state-pill is-edited';
+        }
         statePill.hidden = false;
       } else if (!hasNumericBase) {
         statePill.textContent = opts.emptyStateText || t.stateNoCap;
@@ -717,9 +730,14 @@ const BSUI = (() => {
         num.placeholder = copy.emptyPlaceholder;
       }
       if (copy.emptyStateText !== undefined) opts.emptyStateText = copy.emptyStateText;
+      if (copy.zeroStateText !== undefined) opts.zeroStateText = copy.zeroStateText;
+      if (copy.timingText !== undefined && timingPill) {
+        timingPill.textContent = copy.timingText || '';
+        timingPill.hidden = !copy.timingText;
+      }
     }
 
-    return { el: row, lbl, baseBadge, statePill, rangeMeta, rng, num, unitEl, resetBtn, hintEl, errEl, sync, localize };
+    return { el: row, lbl, baseBadge, timingPill, statePill, rangeMeta, rng, num, unitEl, resetBtn, hintEl, errEl, sync, localize };
   }
 
   /**

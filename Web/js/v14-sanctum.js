@@ -1,28 +1,34 @@
 // Balance Studio V14-17 Sanctum Formulas Hub tab & v14.sanctum bsSync domain (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses apiRequest() exclusively, never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + apiRequest() exclusively, never resets studioSignal.
 const V14_SANCTUM_I18N = {
   ru: {
     btn: 'Святилище',
     title: 'Святилище',
+    desc: 'Потеря решимости, поглощение защитой и цены торговца с живым примером комнаты.',
     main: 'Решимость',
+    mainDesc: 'Входящая потеря решимости, восстановление, предел видимых комнат и цена торговца.',
     second: 'Поглощение',
+    secondDesc: 'Эгида, вдохновение, броня, уклонение и спасение от смерти.',
     more: 'Торговец',
+    moreDesc: 'Масштаб получаемых ауреусов и поведение контрольного кошелька.',
     on: 'Включить',
-    preset: 'Набор',
-    presetDefault: 'Исходный',
+    preset: 'Пресеты ▾',
+    presetsTitle: 'Пресеты Святилища',
+    presetDefault: 'Исходный (сбросить черновик)',
     presetGentleTraps: 'Мягкие ловушки',
-    preview: 'Примерить',
-    allValues: 'Все значения',
-    search: 'Поиск',
+    allValues: 'Сводная таблица всех параметров',
+    search: 'Поиск параметра…',
     changedOnly: 'Только изменённые',
     prev: 'Назад',
     next: 'Далее',
     retry: 'Повторить',
     noResults: 'Ничего не найдено',
-    baseNote: '100% = исходное',
+    statusOff: 'Выключено',
+    statusOn: 'Активно',
+    statusIdle: 'Включено без правок',
+    baseNote: 'База: 100% = исходная игра',
     atMost: 'Не больше',
     atMostPh: 'Без потолка',
-    inheritPh: '100%',
     absorbHint: 'Поглощение можно только уменьшать (50–100%). Итог никогда не превышает доступный запас и входящую потерю.',
     walletHint: 'Контрольный кошелёк сравнивает итоговую цену с вместимостью и текущим остатком. Нехватка показана заранее; валюта не увеличивается автоматически.',
     thName: 'Название',
@@ -36,17 +42,28 @@ const V14_SANCTUM_I18N = {
     errConflict: 'Настройки изменились в другой вкладке или конфликтуют с внешним слоем. Обновите данные и повторите.',
     errInt: (min, max) => `Введите целое число от ${min} до ${max} или оставьте пустым.`,
     savedToast: 'Параметры Святилища сохранены.',
-    previewTitle: 'Пример расчёта решимости и кошелька',
-    prevLossLbl: 'Входящая потеря',
-    prevPoolLbl: 'Запас вдохновения',
-    prevAbsorbOut: (loss, pool, abs, remPool, remLoss) => `Потеря ${loss}, запас ${pool} → поглощено ${abs} (остаток запаса ${remPool}, потеря решимости ${remLoss})`,
+    toastPresetApplied: name => `Пресет «${name}» применён к черновику.`,
+    liveTitle: 'Живой пример комнаты и кошелька',
+    liveBaseNote: 'Меняется сразу при правке ползунков',
+    colAbsorb: 'Решимость и поглощение',
+    colWallet: 'Цена торговца и кошелёк',
+    colRooms: 'Видимые комнаты',
+    ctxTitle: 'Контекст примера (кошелёк и базовая цена)',
+    prevLossLbl: 'Удар / потеря',
+    prevPoolLbl: 'Вдохновение',
     prevBaseCostLbl: 'Базовая цена',
     prevBalanceLbl: 'Остаток ауреусов',
-    prevCapLbl: 'Вместимость кошелька',
-    prevWalletOk: (price, bal) => `Цена ${price} ауреусов · хватает (остаток после покупки: ${bal - price})`,
-    prevWalletShort: (price, bal, def) => `Цена ${price} ауреусов · временно не хватает ${def} (остаток ${bal}, в пределах вместимости)`,
-    prevWalletCap: (price, cap) => `Непосильная цена: ${price} ауреусов превышает вместимость кошелька (${cap})`,
-    prevRoomsOut: (baseR, effR) => `Видимые комнаты (база ${baseR}): ${effR}`,
+    prevCapLbl: 'Вместимость',
+    prevAbsorbVal: (remLoss, abs) => `−${remLoss} реш. (погл. ${abs})`,
+    prevAbsorbSub: (loss, pool, remPool) => `Удар ${loss}, вдохновение ${pool} → остаток ${remPool}`,
+    prevWalletOkVal: price => `${price} ауреусов · хватает`,
+    prevWalletOkSub: rem => `Остаток после покупки: ${rem}`,
+    prevWalletShortVal: (price, def) => `${price} · не хватает ${def}`,
+    prevWalletShortSub: bal => `Текущий остаток: ${bal} (в пределах вместимости)`,
+    prevWalletCapVal: price => `${price} · сверх лимита`,
+    prevWalletCapSub: cap => `Превышает вместимость кошелька (${cap})`,
+    prevRoomsVal: (baseR, effR) => `${baseR} → ${effR}`,
+    prevRoomsSub: lim => lim === null ? 'Без ограничения комнат' : `Потолок: не больше ${lim}`,
     r_flatLoss: 'Прямая потеря',
     r_hitLoss: 'Потеря от удара',
     r_trapLoss: 'Потеря от ловушки',
@@ -64,25 +81,31 @@ const V14_SANCTUM_I18N = {
   en: {
     btn: 'Sanctum',
     title: 'Sanctum',
+    desc: 'Resolve loss, defensive absorption, and merchant pricing linked to a live room example.',
     main: 'Resolve',
+    mainDesc: 'Incoming resolve loss, restoration, visible room cap, and merchant pricing.',
     second: 'Absorption',
+    secondDesc: 'Aegis, inspiration, armour mitigation, evasion, and death prevention.',
     more: 'Merchant',
+    moreDesc: 'Aureus drop scaling and control wallet behaviour.',
     on: 'Enable',
-    preset: 'Preset',
-    presetDefault: 'Default',
+    preset: 'Presets ▾',
+    presetsTitle: 'Sanctum presets',
+    presetDefault: 'Default (reset draft)',
     presetGentleTraps: 'Gentle traps',
-    preview: 'Preview',
-    allValues: 'All values',
-    search: 'Search',
+    allValues: 'All parameters summary table',
+    search: 'Search parameter…',
     changedOnly: 'Changed only',
     prev: 'Previous',
     next: 'Next',
     retry: 'Retry',
     noResults: 'No results',
-    baseNote: '100% = original',
+    statusOff: 'Disabled',
+    statusOn: 'Active',
+    statusIdle: 'Enabled with no edits',
+    baseNote: 'Base: 100% = standard game',
     atMost: 'At most',
     atMostPh: 'No cap',
-    inheritPh: '100%',
     absorbHint: 'Absorption values can only be reduced (50–100%). Absorbed amount never exceeds available pool or incoming loss.',
     walletHint: 'Control wallet compares scaled cost against wallet capacity and balance. Shortfall is shown ahead of confirmation; Aureus is never increased automatically.',
     thName: 'Name',
@@ -96,17 +119,28 @@ const V14_SANCTUM_I18N = {
     errConflict: 'Settings changed elsewhere or conflict with an external layer. Refresh and retry.',
     errInt: (min, max) => `Enter a whole number from ${min} to ${max}, or leave blank.`,
     savedToast: 'Sanctum settings saved.',
-    previewTitle: 'Resolve and wallet preview',
+    toastPresetApplied: name => `Preset "${name}" applied to draft.`,
+    liveTitle: 'Live room and wallet example',
+    liveBaseNote: 'Updates live as sliders change',
+    colAbsorb: 'Resolve and absorption',
+    colWallet: 'Merchant price and wallet',
+    colRooms: 'Visible rooms',
+    ctxTitle: 'Sample context (wallet and base price)',
     prevLossLbl: 'Incoming loss',
-    prevPoolLbl: 'Inspiration pool',
-    prevAbsorbOut: (loss, pool, abs, remPool, remLoss) => `Loss ${loss}, pool ${pool} → absorbed ${abs} (pool left ${remPool}, resolve lost ${remLoss})`,
+    prevPoolLbl: 'Inspiration',
     prevBaseCostLbl: 'Base price',
     prevBalanceLbl: 'Aureus balance',
-    prevCapLbl: 'Wallet capacity',
-    prevWalletOk: (price, bal) => `Price ${price} Aureus · affordable (remaining balance: ${bal - price})`,
-    prevWalletShort: (price, bal, def) => `Price ${price} Aureus · temporarily short by ${def} (balance ${bal}, within capacity)`,
-    prevWalletCap: (price, cap) => `Unaffordable price: ${price} Aureus exceeds wallet capacity (${cap})`,
-    prevRoomsOut: (baseR, effR) => `Visible rooms (base ${baseR}): ${effR}`,
+    prevCapLbl: 'Wallet cap',
+    prevAbsorbVal: (remLoss, abs) => `−${remLoss} resolve (${abs} abs.)`,
+    prevAbsorbSub: (loss, pool, remPool) => `Hit ${loss}, pool ${pool} → left ${remPool}`,
+    prevWalletOkVal: price => `${price} Aureus · affordable`,
+    prevWalletOkSub: rem => `Remaining balance: ${rem}`,
+    prevWalletShortVal: (price, def) => `${price} · short by ${def}`,
+    prevWalletShortSub: bal => `Current balance: ${bal} (within capacity)`,
+    prevWalletCapVal: price => `${price} · exceeds cap`,
+    prevWalletCapSub: cap => `Exceeds wallet capacity (${cap})`,
+    prevRoomsVal: (baseR, effR) => `${baseR} → ${effR}`,
+    prevRoomsSub: lim => lim === null ? 'No room visibility cap' : `Cap: at most ${lim}`,
     r_flatLoss: 'Flat loss',
     r_hitLoss: 'Hit loss',
     r_trapLoss: 'Trap loss',
@@ -161,14 +195,17 @@ const v14Sanctum = (() => {
   let rawInputs = {};
   let fieldErrors = {};
   let selectedPreset = 'default';
-  let previewOpen = false;
   let previewState = { loss: 40, pool: 30, baseCost: 360, balance: 200, capacity: 500, baseRooms: 4 };
-  let detailsOpen = { defence: false, merchant: false, all: false };
+  let detailsOpen = { all: false };
   let searchQuery = '';
   let changedOnly = false;
   let tablePage = 1;
   let activeHost = null;
   let activeTokenCheck = null;
+  let headerRef = null;
+  let liveRef = null;
+  let pagerRef = null;
+  let cardRefs = {};
 
   function makeDefaultConfig() {
     return { enabled: false, values: {} };
@@ -219,7 +256,6 @@ const v14Sanctum = (() => {
     const t = st();
     const errs = {};
     const cleanValues = {};
-
     for (const r of ROWS) {
       const rawStr = rawInputs[r.id] !== undefined
         ? String(rawInputs[r.id]).trim()
@@ -234,19 +270,13 @@ const v14Sanctum = (() => {
         errs[r.id] = t.errInt(r.min, r.max);
         continue;
       }
-      if (r.mode === 'L' || iv !== r.base) {
-        cleanValues[r.id] = iv;
-      }
+      if (r.mode === 'L' || iv !== r.base) cleanValues[r.id] = iv;
     }
-
     if (commitErrors) fieldErrors = errs;
     return {
       ok: Object.keys(errs).length === 0,
       errors: errs,
-      payload: {
-        enabled: Boolean(draft.enabled),
-        values: cleanValues,
-      }
+      payload: { enabled: Boolean(draft.enabled), values: cleanValues },
     };
   }
 
@@ -318,7 +348,6 @@ const v14Sanctum = (() => {
       if (!opts.silentToast) emitToast(firstErr, 'err');
       return { ok: false, error: firstErr };
     }
-
     saving = true;
     if (activeHost && activeHost.isConnected) paint(activeHost);
     try {
@@ -374,9 +403,19 @@ const v14Sanctum = (() => {
     if (activeHost && activeHost.isConnected) paint(activeHost);
   }
 
+  function leave() {
+    req.cancel();
+    loading = false;
+    activeHost = null;
+    activeTokenCheck = null;
+    headerRef = null;
+    liveRef = null;
+    pagerRef = null;
+    cardRefs = {};
+  }
+
   function applyPreset(presetId) {
     selectedPreset = presetId;
-    // Presets replace ONLY the sheet draft values and NEVER toggle 'enabled'.
     const nextVals = {};
     if (presetId === 'gentle_traps') {
       nextVals.wave18_sanctum_trap_loss = 80;
@@ -392,11 +431,16 @@ const v14Sanctum = (() => {
     syncRawFromDraft();
     fieldErrors = {};
     notify('draft');
+    const t = st();
+    emitToast(t.toastPresetApplied(presetId === 'gentle_traps' ? t.presetGentleTraps : t.presetDefault), 'info');
     if (activeHost && activeHost.isConnected) paint(activeHost);
   }
 
   function evaluatePreview() {
-    const loss = Math.max(0, Number(previewState.loss) || 0);
+    const baseLoss = Math.max(0, Number(previewState.loss) || 0);
+    const hitPct = draft.enabled && draft.values.wave18_sanctum_hit_resolve_loss !== undefined
+      ? Math.max(50, Math.min(150, draft.values.wave18_sanctum_hit_resolve_loss)) : 100;
+    const loss = baseLoss === 0 ? 0 : Math.max(1, Math.round(baseLoss * hitPct / 100));
     const pool = Math.max(0, Number(previewState.pool) || 0);
     const inspPct = draft.enabled && draft.values.wave16_sanctum_inspiration_absorb !== undefined
       ? Math.max(50, Math.min(100, draft.values.wave16_sanctum_inspiration_absorb)) : 100;
@@ -419,27 +463,53 @@ const v14Sanctum = (() => {
       ? Math.max(1, Math.min(20, draft.values.wave18_sanctum_rooms_visible)) : null;
     const effRooms = roomLim === null ? baseRooms : Math.min(baseRooms, roomLim);
 
-    return { loss, pool, absorbed, remPool, remLoss, scaledPrice, bal, cap, exceedsCap, deficit, baseRooms, effRooms };
+    return { loss, pool, absorbed, remPool, remLoss, scaledPrice, bal, cap, exceedsCap, deficit, baseRooms, effRooms, roomLim };
   }
 
-  function updatePreviewBlock() {
-    if (!activeHost) return;
-    const box = activeHost.querySelector('#v1417PreviewBox');
-    if (!box) return;
-    box.hidden = !previewOpen;
-    if (!previewOpen) return;
+  function updateSummaryAndCounts() {
     const t = st();
-    const p = evaluatePreview();
-    const outAbs = box.querySelector('#v1417PreviewAbsorb');
-    const outWal = box.querySelector('#v1417PreviewWallet');
-    const outRooms = box.querySelector('#v1417PreviewRooms');
-    if (outAbs) outAbs.textContent = t.prevAbsorbOut(p.loss, p.pool, p.absorbed, p.remPool, p.remLoss);
-    if (outWal) {
-      outWal.textContent = p.exceedsCap
-        ? t.prevWalletCap(p.scaledPrice, p.cap)
-        : (p.deficit > 0 ? t.prevWalletShort(p.scaledPrice, p.bal, p.deficit) : t.prevWalletOk(p.scaledPrice, p.bal));
+    const counts = { primary: 0, defence: 0, currency: 0 };
+    for (const r of ROWS) {
+      if (draft.values[r.id] !== undefined) counts[r.group]++;
     }
-    if (outRooms) outRooms.textContent = t.prevRoomsOut(p.baseRooms, p.effRooms);
+    if (cardRefs.primary) cardRefs.primary.setEditCount(counts.primary);
+    if (cardRefs.defence) cardRefs.defence.setEditCount(counts.defence);
+    if (cardRefs.currency) cardRefs.currency.setEditCount(counts.currency);
+
+    const totalEdits = counts.primary + counts.defence + counts.currency;
+    if (headerRef) {
+      if (!draft.enabled) headerRef.setStatus(t.statusOff, '');
+      else if (totalEdits === 0) headerRef.setStatus(t.statusIdle, 'warn');
+      else headerRef.setStatus(t.statusOn, 'ok');
+      headerRef.setDirtyState({ dirty: computeDirtyCount() > 0, valid: Object.keys(fieldErrors).length === 0, saving });
+    }
+
+    if (!liveRef) return;
+    const p = evaluatePreview();
+    liveRef.setMetric('absorb', t.prevAbsorbVal(p.remLoss, p.absorbed), {
+      tone: p.remLoss > 0 ? 'accent' : 'ok',
+      sub: t.prevAbsorbSub(p.loss, p.pool, p.remPool),
+    });
+    if (p.exceedsCap) {
+      liveRef.setMetric('wallet', t.prevWalletCapVal(p.scaledPrice), {
+        tone: 'danger',
+        sub: t.prevWalletCapSub(p.cap),
+      });
+    } else if (p.deficit > 0) {
+      liveRef.setMetric('wallet', t.prevWalletShortVal(p.scaledPrice, p.deficit), {
+        tone: 'warn',
+        sub: t.prevWalletShortSub(p.bal),
+      });
+    } else {
+      liveRef.setMetric('wallet', t.prevWalletOkVal(p.scaledPrice), {
+        tone: 'ok',
+        sub: t.prevWalletOkSub(p.bal - p.scaledPrice),
+      });
+    }
+    liveRef.setMetric('rooms', t.prevRoomsVal(p.baseRooms, p.effRooms), {
+      tone: p.roomLim !== null ? 'accent' : '',
+      sub: t.prevRoomsSub(p.roomLim),
+    });
   }
 
   function buildFieldControl(spec) {
@@ -448,130 +518,55 @@ const v14Sanctum = (() => {
     const inputId = 'v1417_f_' + spec.i18n;
     const rangeId = inputId + '_rng';
     const errId = inputId + '_err';
-    const rawStr = rawInputs[spec.id] !== undefined ? rawInputs[spec.id] : '';
-    const errText = fieldErrors[spec.id] || '';
-    const isModified = rawStr !== '' && (spec.mode === 'L' || Number(rawStr) !== spec.base);
+    const isCap = spec.mode === 'L';
 
-    const wrap = document.createElement('label');
-    wrap.setAttribute('for', inputId);
-
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
-    head.style.justifyContent = 'space-between';
-    const nameEl = document.createElement('span');
-    nameEl.textContent = spec.mode === 'L' ? `${labelText} (${t.atMost})` : labelText;
-    const baseEl = document.createElement('small');
-    baseEl.className = 'muted';
-    baseEl.textContent = spec.mode === 'L' ? `${spec.min}–${spec.max}` : `${spec.min}–${spec.max}%`;
-    head.append(nameEl, baseEl);
-
-    const controls = document.createElement('div');
-    controls.className = 'v14-tools';
-
-    const rng = document.createElement('input');
-    rng.id = rangeId;
-    rng.type = 'range';
-    rng.min = String(spec.min);
-    rng.max = String(spec.max);
-    rng.step = '1';
-    rng.value = String(draft.values[spec.id] !== undefined ? draft.values[spec.id] : (spec.base ?? spec.max));
-    rng.disabled = saving;
-    rng.setAttribute('aria-label', labelText);
-
-    const num = document.createElement('input');
-    num.id = inputId;
-    num.type = 'number';
-    num.min = String(spec.min);
-    num.max = String(spec.max);
-    num.step = '1';
-    num.placeholder = spec.mode === 'L' ? t.atMostPh : t.inheritPh;
-    num.value = rawStr;
-    num.disabled = saving;
-    num.setAttribute('aria-label', labelText);
-    if (errText) {
-      num.setAttribute('aria-invalid', 'true');
-      num.setAttribute('aria-describedby', errId);
-    }
-
-    const resetSpan = document.createElement('span');
-    const resetBtn = document.createElement('button');
-    resetBtn.type = 'button';
-    resetBtn.className = 'btn-sm';
-    resetBtn.textContent = '↺';
-    resetBtn.hidden = !isModified;
-    resetBtn.disabled = saving;
-    resetBtn.setAttribute('aria-label', t.resetFieldAria(labelText));
-    resetSpan.append(resetBtn);
-
-    const errEl = document.createElement('small');
-    errEl.id = errId;
-    errEl.className = 'muted';
-    errEl.setAttribute('role', 'alert');
-    errEl.textContent = errText;
-    errEl.hidden = !errText;
-
-    const applyRaw = valStr => {
-      rawInputs[spec.id] = valStr;
-      const trimmed = valStr.trim();
-      if (trimmed === '') {
-        delete draft.values[spec.id];
-        rng.value = String(spec.base ?? spec.max);
-        resetBtn.hidden = true;
-      } else {
-        const parsed = Number(trimmed);
-        if (Number.isInteger(parsed)) {
-          if (spec.mode !== 'L' && parsed === spec.base) {
-            delete draft.values[spec.id];
-            resetBtn.hidden = true;
-          } else {
-            draft.values[spec.id] = parsed;
-            resetBtn.hidden = false;
-          }
-          if (parsed >= spec.min && parsed <= spec.max) rng.value = String(parsed);
+    const row = BSUI.createParamRow({
+      inputId,
+      rangeId,
+      errId,
+      formulaId: spec.id,
+      baseValue: isCap ? null : spec.base,
+      defaultSlider: isCap ? spec.max : spec.base,
+      min: spec.min,
+      max: spec.max,
+      step: 1,
+      unit: isCap ? '' : '%',
+      emptyPlaceholder: isCap ? t.atMostPh : '',
+      emptyStateText: isCap ? t.atMostPh : '',
+      onChange: rawStr => {
+        rawInputs[spec.id] = rawStr;
+        const trimmed = String(rawStr ?? '').trim();
+        if (trimmed === '') {
+          delete draft.values[spec.id];
         } else {
-          resetBtn.hidden = false;
+          const parsed = Number(trimmed);
+          if (Number.isInteger(parsed)) {
+            if (!isCap && parsed === spec.base) delete draft.values[spec.id];
+            else draft.values[spec.id] = parsed;
+          }
         }
-      }
-      const res = validateDraft(false);
-      const nextErr = res.errors[spec.id] || '';
-      fieldErrors[spec.id] = nextErr;
-      errEl.textContent = nextErr;
-      errEl.hidden = !nextErr;
-      if (nextErr) {
-        num.setAttribute('aria-invalid', 'true');
-        num.setAttribute('aria-describedby', errId);
-      } else {
-        num.removeAttribute('aria-invalid');
-        num.removeAttribute('aria-describedby');
-      }
-      updatePreviewBlock();
-      renderAllTableRows();
-      notify('draft');
-    };
-
-    rng.oninput = () => {
-      num.value = rng.value;
-      applyRaw(rng.value);
-    };
-    num.oninput = () => applyRaw(num.value);
-    resetBtn.onclick = () => {
-      num.value = '';
-      applyRaw('');
-    };
-
-    controls.append(rng, num, resetSpan);
-    wrap.append(head, controls, errEl);
-    return wrap;
+        const res = validateDraft(false);
+        fieldErrors[spec.id] = res.errors[spec.id] || '';
+        row.sync(rawInputs[spec.id], fieldErrors[spec.id], saving);
+        updateSummaryAndCounts();
+        renderAllTableRows();
+        notify('draft');
+      },
+    });
+    row.localize({
+      label: isCap ? `${labelText} (${t.atMost})` : labelText,
+      baseText: isCap ? t.atMostPh : `${BSUI.dict().basePrefix} ${spec.base}%`,
+      rangeText: isCap ? `${spec.min}–${spec.max}` : `${spec.min}–${spec.max}%`,
+      resetAria: t.resetFieldAria(labelText),
+    });
+    row.sync(rawInputs[spec.id] || '', fieldErrors[spec.id] || '', saving);
+    return row.el;
   }
 
   function renderAllTableRows() {
     if (!activeHost) return;
     const tbody = activeHost.querySelector('#v1417Rows');
-    const pagerOut = activeHost.querySelector('#v1417PageOut');
-    const prevBtn = activeHost.querySelector('#v1417PrevBtn');
-    const nextBtn = activeHost.querySelector('#v1417NextBtn');
     if (!tbody) return;
-
     const t = st();
     const q = searchQuery.trim().toLowerCase();
     const filtered = ROWS.filter(r => {
@@ -607,13 +602,9 @@ const v14Sanctum = (() => {
           ? (r.mode === 'L' ? t.atMostPh : '100%')
           : (r.mode === 'L' ? `${t.atMost} ${curVal}` : `${curVal}%`);
         const tdAct = document.createElement('td');
-        const span = document.createElement('span');
-        const rst = document.createElement('button');
+        const rst = BSUI.el('button', 'bsu-reset-btn' + (curVal !== undefined ? ' is-active' : ''), '↺');
         rst.type = 'button';
-        rst.className = 'btn-sm';
-        rst.textContent = '↺';
-        rst.hidden = curVal === undefined;
-        rst.disabled = saving;
+        rst.disabled = saving || curVal === undefined;
         rst.setAttribute('aria-label', t.resetFieldAria(t[r.i18n]));
         rst.onclick = () => {
           delete draft.values[r.id];
@@ -622,16 +613,12 @@ const v14Sanctum = (() => {
           notify('draft');
           if (activeHost && activeHost.isConnected) paint(activeHost);
         };
-        span.append(rst);
-        tdAct.append(span);
+        tdAct.append(rst);
         tr.append(tdName, tdVal, tdAct);
         tbody.append(tr);
       }
     }
-
-    if (pagerOut) pagerOut.textContent = `${tablePage} / ${totalPages}`;
-    if (prevBtn) prevBtn.disabled = tablePage <= 1;
-    if (nextBtn) nextBtn.disabled = tablePage >= totalPages;
+    if (pagerRef) pagerRef.update(tablePage, totalPages, saving);
   }
 
   function paint(host) {
@@ -639,112 +626,97 @@ const v14Sanctum = (() => {
     const t = st();
     host.replaceChildren();
 
-    const card = document.createElement('div');
-    card.className = 'v14-card';
-    card.id = 'v1417';
-    card.setAttribute('aria-labelledby', 'v1417Title');
+    const sheet = BSUI.el('div', 'bsu-sheet');
+    sheet.id = 'v1417';
+    sheet.setAttribute('aria-labelledby', 'v1417Title');
 
-    const titleRow = document.createElement('div');
-    titleRow.className = 'v14-tools';
-    titleRow.style.justifyContent = 'space-between';
-
-    const titleEl = document.createElement('h2');
-    titleEl.id = 'v1417Title';
-    titleEl.tabIndex = -1;
-    titleEl.textContent = t.title;
-
-    const noteBadge = document.createElement('span');
-    noteBadge.className = 'badge';
-    noteBadge.textContent = t.baseNote;
-
-    titleRow.append(titleEl, noteBadge);
-    card.append(titleRow);
+    headerRef = BSUI.createEditorHeader({
+      prefix: 'v1417',
+      titleId: 'v1417Title',
+      statusId: 'v1417Status',
+      onId: 'v1417On',
+      presetId: 'v1417Preset',
+      showSaveActions: false,
+      presets: [
+        { value: 'default' },
+        { value: 'gentle_traps' },
+      ],
+      onToggle: checked => {
+        draft.enabled = checked;
+        updateSummaryAndCounts();
+        notify('draft');
+      },
+      onApplyPreset: val => applyPreset(val),
+    });
+    headerRef.localize({
+      title: t.title,
+      desc: t.desc,
+      enable: t.on,
+      presets: t.preset,
+      presetsTitle: t.presetsTitle,
+      presetLabels: {
+        default: t.presetDefault,
+        gentle_traps: t.presetGentleTraps,
+      },
+    });
+    if (headerRef.presetSel) headerRef.presetSel.value = selectedPreset;
+    if (headerRef.onInput) {
+      headerRef.onInput.checked = Boolean(draft.enabled);
+      headerRef.onInput.disabled = saving;
+    }
+    sheet.append(headerRef.el);
 
     if (loading && !loaded) {
-      const p = document.createElement('p');
-      p.className = 'muted';
-      p.textContent = t.loading;
-      card.append(p);
-      host.append(card);
+      const n = BSUI.createNotice({ tone: 'info' });
+      n.set(t.loading, true);
+      sheet.append(n.el);
+      host.append(sheet);
+      updateSummaryAndCounts();
       return;
     }
 
     if (loadError && !loaded) {
-      const errWrap = document.createElement('div');
-      errWrap.className = 'v14-tools';
-      const msg = document.createElement('span');
-      msg.textContent = t.errLoad;
-      const retryBtn = document.createElement('button');
-      retryBtn.type = 'button';
-      retryBtn.className = 'btn-sm';
-      retryBtn.textContent = t.retry;
-      retryBtn.onclick = () => ensureLoaded(true);
-      errWrap.append(msg, retryBtn);
-      card.append(errWrap);
-      host.append(card);
+      const n = BSUI.createNotice({
+        tone: 'danger',
+        role: 'alert',
+        retryId: 'v1417Retry',
+        onAction: () => ensureLoaded(true),
+      });
+      n.set(t.errLoad, true);
+      if (n.actionBtn) n.actionBtn.textContent = t.retry;
+      sheet.append(n.el);
+      host.append(sheet);
+      updateSummaryAndCounts();
       return;
     }
 
-    // Top controls: Enable + Preset + Preview
-    const tools = document.createElement('div');
-    tools.className = 'v14-tools';
+    // Live room & wallet preview strip + inline sample context inputs
+    liveRef = BSUI.createLiveSummary({
+      id: 'v1417PreviewBox',
+      cols: 3,
+      items: [
+        { key: 'absorb', valueId: 'v1417PreviewAbsorb' },
+        { key: 'wallet', valueId: 'v1417PreviewWallet' },
+        { key: 'rooms', valueId: 'v1417PreviewRooms' },
+      ],
+    });
+    liveRef.localize({
+      title: t.liveTitle,
+      baseNote: t.liveBaseNote,
+      labels: {
+        absorb: t.colAbsorb,
+        wallet: t.colWallet,
+        rooms: t.colRooms,
+      },
+    });
 
-    const onLabel = document.createElement('label');
-    const onInput = document.createElement('input');
-    onInput.id = 'v1417On';
-    onInput.type = 'checkbox';
-    onInput.checked = Boolean(draft.enabled);
-    onInput.disabled = saving;
-    onInput.onchange = () => {
-      draft.enabled = Boolean(onInput.checked);
-      updatePreviewBlock();
-      notify('draft');
-    };
-    onLabel.append(onInput, document.createTextNode(' ' + t.on));
-
-    const presetLabel = document.createElement('label');
-    presetLabel.setAttribute('for', 'v1417Preset');
-    presetLabel.textContent = t.preset + ' ';
-    const presetSel = document.createElement('select');
-    presetSel.id = 'v1417Preset';
-    presetSel.disabled = saving;
-    const optDef = document.createElement('option');
-    optDef.value = 'default';
-    optDef.textContent = t.presetDefault;
-    optDef.selected = selectedPreset === 'default';
-    const optGentle = document.createElement('option');
-    optGentle.value = 'gentle_traps';
-    optGentle.textContent = t.presetGentleTraps;
-    optGentle.selected = selectedPreset === 'gentle_traps';
-    presetSel.append(optDef, optGentle);
-    presetSel.onchange = () => applyPreset(presetSel.value);
-    presetLabel.append(presetSel);
-
-    const previewBtn = document.createElement('button');
-    previewBtn.type = 'button';
-    previewBtn.id = 'v1417PreviewBtn';
-    previewBtn.className = 'btn-sm';
-    previewBtn.textContent = t.preview;
-    previewBtn.onclick = () => {
-      previewOpen = !previewOpen;
-      updatePreviewBlock();
-    };
-
-    tools.append(onLabel, presetLabel, previewBtn);
-    card.append(tools);
-
-    // Preview box: Absorption + Control wallet + Rooms
-    const previewBox = document.createElement('div');
-    previewBox.id = 'v1417PreviewBox';
-    previewBox.className = 'v14-card';
-    previewBox.hidden = !previewOpen;
-    const prevTitle = document.createElement('strong');
-    prevTitle.textContent = t.previewTitle;
-    const prevInputs = document.createElement('div');
-    prevInputs.className = 'v14-row';
-    const makeNumPreview = (lbl, field, min, max) => {
-      const l = document.createElement('label');
-      l.textContent = lbl;
+    const ctxBox = BSUI.el('div', 'bsu-inspector');
+    const ctxHead = BSUI.el('div', 'bsu-inspector-head');
+    ctxHead.append(BSUI.el('span', 'bsu-inspector-title', t.ctxTitle));
+    const ctxInputs = BSUI.el('div', 'bsu-inspector-inputs');
+    const makeCtxInput = (lbl, field, min, max) => {
+      const f = BSUI.el('label', 'bsu-inspector-field');
+      f.append(BSUI.el('span', '', lbl));
       const inp = document.createElement('input');
       inp.type = 'number';
       inp.min = String(min);
@@ -755,101 +727,70 @@ const v14Sanctum = (() => {
         const n = Number(inp.value);
         if (Number.isFinite(n) && n >= min) {
           previewState[field] = n;
-          updatePreviewBlock();
+          updateSummaryAndCounts();
         }
       };
-      l.append(inp);
-      return l;
+      f.append(inp);
+      return f;
     };
-    prevInputs.append(
-      makeNumPreview(t.prevLossLbl, 'loss', 0, 10000),
-      makeNumPreview(t.prevPoolLbl, 'pool', 0, 10000),
-      makeNumPreview(t.prevBaseCostLbl, 'baseCost', 5, 10000),
-      makeNumPreview(t.prevBalanceLbl, 'balance', 0, 100000),
-      makeNumPreview(t.prevCapLbl, 'capacity', 0, 100000),
+    ctxInputs.append(
+      makeCtxInput(t.prevLossLbl, 'loss', 0, 10000),
+      makeCtxInput(t.prevPoolLbl, 'pool', 0, 10000),
+      makeCtxInput(t.prevBaseCostLbl, 'baseCost', 5, 10000),
+      makeCtxInput(t.prevBalanceLbl, 'balance', 0, 100000),
+      makeCtxInput(t.prevCapLbl, 'capacity', 0, 100000),
     );
-    const outAbs = document.createElement('div'); outAbs.id = 'v1417PreviewAbsorb';
-    const outWal = document.createElement('div'); outWal.id = 'v1417PreviewWallet';
-    const outRooms = document.createElement('div'); outRooms.id = 'v1417PreviewRooms';
-    previewBox.append(prevTitle, prevInputs, outAbs, outWal, outRooms);
-    card.append(previewBox);
+    ctxBox.append(ctxHead, ctxInputs);
+    liveRef.el.append(ctxBox);
+    sheet.append(liveRef.el);
 
-    // Primary section: Resolve (3 losses, restoration, rooms, merchant price)
-    const mainHead = document.createElement('h3');
-    mainHead.id = 'v1417Main';
-    mainHead.textContent = t.main;
-    card.append(mainHead);
+    const grid = BSUI.createGroupGrid();
 
-    const primGrid = document.createElement('div');
-    primGrid.className = 'v14-row';
-    for (const r of ROWS.filter(x => x.group === 'primary')) {
-      primGrid.append(buildFieldControl(r));
-    }
-    card.append(primGrid);
+    const primCard = BSUI.createGroupCard({ id: 'v1417PrimaryCard', titleId: 'v1417Main' });
+    primCard.setHeader(t.main, t.mainDesc);
+    for (const r of ROWS.filter(x => x.group === 'primary')) primCard.body.append(buildFieldControl(r));
 
-    // Details 1: Absorption & Defence
-    const defDet = document.createElement('details');
-    defDet.id = 'v1417DefenceDetails';
-    defDet.open = Boolean(detailsOpen.defence);
-    defDet.ontoggle = () => { detailsOpen.defence = defDet.open; };
-    const defSum = document.createElement('summary');
-    defSum.id = 'v1417Second';
-    defSum.textContent = t.second;
-    const defNote = document.createElement('p');
-    defNote.className = 'muted';
-    defNote.textContent = t.absorbHint;
-    const defGrid = document.createElement('div');
-    defGrid.className = 'v14-row';
-    for (const r of ROWS.filter(x => x.group === 'defence')) {
-      defGrid.append(buildFieldControl(r));
-    }
-    defDet.append(defSum, defNote, defGrid);
-    card.append(defDet);
+    const defCard = BSUI.createGroupCard({ id: 'v1417DefenceCard', titleId: 'v1417Second' });
+    defCard.setHeader(t.second, t.secondDesc);
+    const absorbNotice = BSUI.createNotice({ tone: 'info' });
+    absorbNotice.set(t.absorbHint, true);
+    defCard.body.append(absorbNotice.el);
+    for (const r of ROWS.filter(x => x.group === 'defence')) defCard.body.append(buildFieldControl(r));
 
-    // Details 2: Merchant & Currency
-    const curDet = document.createElement('details');
-    curDet.id = 'v1417MerchantDetails';
-    curDet.open = Boolean(detailsOpen.merchant);
-    curDet.ontoggle = () => { detailsOpen.merchant = curDet.open; };
-    const curSum = document.createElement('summary');
-    curSum.id = 'v1417More';
-    curSum.textContent = t.more;
-    const curNote = document.createElement('p');
-    curNote.className = 'muted';
-    curNote.textContent = t.walletHint;
-    const curGrid = document.createElement('div');
-    curGrid.className = 'v14-row';
-    for (const r of ROWS.filter(x => x.group === 'currency')) {
-      curGrid.append(buildFieldControl(r));
-    }
-    curDet.append(curSum, curNote, curGrid);
-    card.append(curDet);
+    const curCard = BSUI.createGroupCard({ id: 'v1417MerchantCard', titleId: 'v1417More', fullWidth: true });
+    curCard.setHeader(t.more, t.moreDesc);
+    const walNotice = BSUI.createNotice({ tone: 'info' });
+    walNotice.set(t.walletHint, true);
+    curCard.body.append(walNotice.el);
+    for (const r of ROWS.filter(x => x.group === 'currency')) curCard.body.append(buildFieldControl(r));
 
-    // Details 3: Searchable all-values table (12 rows/page)
-    const allDet = document.createElement('details');
+    cardRefs = { primary: primCard, defence: defCard, currency: curCard };
+    grid.append(primCard.el, defCard.el, curCard.el);
+    sheet.append(grid);
+
+    // Searchable summary table
+    const tableCard = BSUI.el('div', 'bsu-table-card');
+    const allDet = BSUI.el('details', 'bsu-table-details');
     allDet.id = 'v1417AllDetails';
     allDet.open = Boolean(detailsOpen.all);
     allDet.ontoggle = () => { detailsOpen.all = allDet.open; };
     const allSum = document.createElement('summary');
     allSum.textContent = t.allValues;
 
-    const filterRow = document.createElement('div');
-    filterRow.className = 'v14-tools';
-    const qLbl = document.createElement('label');
-    qLbl.setAttribute('for', 'v1417Query');
-    qLbl.textContent = t.search + ' ';
+    const filterRow = BSUI.el('div', 'bsu-filter-bar');
     const qInp = document.createElement('input');
     qInp.id = 'v1417Query';
     qInp.type = 'search';
+    qInp.placeholder = t.search;
+    qInp.setAttribute('aria-label', t.search);
     qInp.value = searchQuery;
     qInp.oninput = () => {
       searchQuery = qInp.value;
       tablePage = 1;
       renderAllTableRows();
     };
-    qLbl.append(qInp);
 
-    const chLbl = document.createElement('label');
+    const chLbl = BSUI.el('label', 'chk-label');
     const chInp = document.createElement('input');
     chInp.id = 'v1417ChangedOnly';
     chInp.type = 'checkbox';
@@ -860,14 +801,14 @@ const v14Sanctum = (() => {
       renderAllTableRows();
     };
     chLbl.append(chInp, document.createTextNode(' ' + t.changedOnly));
-    filterRow.append(qLbl, chLbl);
+    filterRow.append(qInp, chLbl);
 
-    const reg = document.createElement('div');
+    const reg = BSUI.el('div', 'bsu-table-region');
     reg.setAttribute('role', 'region');
     reg.setAttribute('aria-label', t.resultsRegion);
     reg.tabIndex = 0;
 
-    const tbl = document.createElement('table');
+    const tbl = BSUI.el('table', 'bsu-table');
     const thead = document.createElement('thead');
     const headTr = document.createElement('tr');
     for (const hTxt of [t.thName, t.thValue, t.thAction]) {
@@ -882,30 +823,21 @@ const v14Sanctum = (() => {
     tbl.append(thead, tbody);
     reg.append(tbl);
 
-    const pager = document.createElement('div');
-    pager.className = 'v14-tools';
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.id = 'v1417PrevBtn';
-    prevBtn.className = 'btn-sm';
-    prevBtn.textContent = t.prev;
-    prevBtn.onclick = () => { if (tablePage > 1) { tablePage--; renderAllTableRows(); } };
-    const pageOut = document.createElement('output');
-    pageOut.id = 'v1417PageOut';
-    pageOut.setAttribute('aria-live', 'polite');
-    const nextBtn = document.createElement('button');
-    nextBtn.type = 'button';
-    nextBtn.id = 'v1417NextBtn';
-    nextBtn.className = 'btn-sm';
-    nextBtn.textContent = t.next;
-    nextBtn.onclick = () => { tablePage++; renderAllTableRows(); };
-    pager.append(prevBtn, pageOut, nextBtn);
+    pagerRef = BSUI.createPager({
+      prevId: 'v1417PrevBtn',
+      infoId: 'v1417PageOut',
+      nextId: 'v1417NextBtn',
+      onPrev: () => { if (tablePage > 1) { tablePage--; renderAllTableRows(); } },
+      onNext: () => { tablePage++; renderAllTableRows(); },
+    });
+    pagerRef.localize({ prev: t.prev, next: t.next });
 
-    allDet.append(allSum, filterRow, reg, pager);
-    card.append(allDet);
+    allDet.append(allSum, filterRow, reg, pagerRef.el);
+    tableCard.append(allDet);
+    sheet.append(tableCard);
 
-    host.append(card);
-    updatePreviewBlock();
+    host.append(sheet);
+    updateSummaryAndCounts();
     renderAllTableRows();
   }
 
@@ -941,6 +873,7 @@ const v14Sanctum = (() => {
     DOMAIN,
     ROWS,
     renderTab,
+    leave,
     ensureLoaded,
     save,
     discard,

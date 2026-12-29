@@ -1,17 +1,20 @@
 // Balance Studio V14-12 Module Overrides & shared v14.modules bsSync domain (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses apiRequest() exclusively, never resets studioSignal.
+// Classic script, pure DOM API only, uses BSUI + apiRequest() exclusively, never resets studioSignal.
 const V14_MODULES_I18N = {
   ru: {
     btn: 'Переопределения модулей',
     title: 'Переопределения модулей',
+    desc: 'Управление настройками модулей в пользовательском слое с предварительным сравнением и подтверждением записи.',
     main: 'Модуль',
     second: 'Изменения',
     more: 'Ожидается загрузка',
     ai: 'ИИ · обычный / с бюджетом',
+    aiCardTitle: 'Игровое ядро · планировщик ИИ',
+    statusCardTitle: 'Состояние модулей',
     refresh: 'Обновить',
     retry: 'Повторить',
     compare: 'Сравнить',
-    confirmApply: 'Подтвердить',
+    confirmApply: 'Подтвердить и применить',
     restorePrev: 'Вернуть прошлые значения',
     copyJson: 'Копировать плоский JSON',
     copiedJson: 'Плоский JSON скопирован в буфер обмена.',
@@ -20,19 +23,22 @@ const V14_MODULES_I18N = {
     statusPending: 'Ожидается загрузка',
     statusExternal: 'Внешнее изменение',
     statusUnreadable: 'Недоступно',
-    readOnlyWarn: 'Каталог настроек доступен только для чтения. Можно сравнить изменения и скопировать плоский JSON.',
+    readOnlyBadge: 'Только чтение',
+    readOnlyInfo: 'Режим только для чтения: вы можете сравнить черновик с текущими значениями и скопировать готовый плоский JSON для ручной установки.',
     externalWarn: 'Файл настроек модуля был изменён вне студии. Обновите данные перед новым сравнением.',
     pendingNote: 'Изменения записаны на диск и ожидают подтверждения перезагрузки модуля сервером. Если автослежение выключено, статус останется в ожидании до перезагрузки.',
     nextAreaNote: 'Режим планировщика ИИ действует для новых локаций после подтверждённой загрузки модуля. Соседние параметры модуля не читаются и не изменяются.',
     aiInherit: 'Наследовать (обычный)',
     aiBase: 'Обычный',
     aiBudgeted: 'С бюджетом (4 мс, 32 пути)',
+    aiBaseBadge: 'База: Обычный',
     aiResetAria: 'Вернуть наследование режима ИИ',
     modGame: 'Игровое ядро · ИИ монстров',
     modSettlers: 'Кингсмарш',
     modWildwood: 'Дикий лес',
     modShrines: 'Святилища · эволюция',
     thStatus: 'Состояние',
+    thTiming: 'Применение',
     thAction: 'Переход',
     openCard: 'Открыть карточку',
     hereLabel: 'Открыто здесь',
@@ -44,7 +50,9 @@ const V14_MODULES_I18N = {
     errConflict: 'Файл настроек модуля изменился или токен подтверждения устарел. Обновите модуль и повторите сравнение.',
     errApply: 'Не удалось применить настройки модуля.',
     noDiff: 'Отличий от текущих настроек нет — запись не требуется.',
-    diffTitle: 'Предпросмотр изменений',
+    diffTitle: 'Сравнение изменений перед применением',
+    diffReadOnlyTitle: 'Сравнение изменений и плоский JSON (только чтение)',
+    flatJsonLbl: 'Плоский JSON для ручного применения',
     thField: 'Параметр',
     thBefore: 'Было',
     thAfter: 'Станет',
@@ -59,23 +67,26 @@ const V14_MODULES_I18N = {
     toastRestoredDraft: 'Прошлые значения загружены в черновик. Сравните и подтвердите запись.',
     auditTitle: 'Журнал операций этой сессии',
     auditEmpty: 'Операций записи в этой сессии не было.',
-    appliesNow: 'Применяется при загрузке модуля',
-    appliesNextArea: 'Применяется в новых областях',
-    appliesRestart: 'Требует перезагрузки модуля или перезапуска',
+    appliesNow: 'При загрузке модуля',
+    appliesNextArea: 'Для новых областей',
+    appliesRestart: 'После перезагрузки / рестарта',
     tableRegion: 'Статусы модулей',
     diffRegion: 'Сравнение изменений',
   },
   en: {
     btn: 'Module overrides',
     title: 'Module overrides',
+    desc: 'Manage user-layer overrides for core modules with preview comparison and confirmed writes.',
     main: 'Module',
     second: 'Changes',
     more: 'Reload pending',
     ai: 'AI · base / budgeted',
+    aiCardTitle: 'Game core · Monster AI scheduler',
+    statusCardTitle: 'Module statuses',
     refresh: 'Refresh',
     retry: 'Retry',
     compare: 'Compare',
-    confirmApply: 'Confirm',
+    confirmApply: 'Confirm and apply',
     restorePrev: 'Load previous values',
     copyJson: 'Copy flat JSON',
     copiedJson: 'Flat JSON copied to clipboard.',
@@ -84,19 +95,22 @@ const V14_MODULES_I18N = {
     statusPending: 'Reload pending',
     statusExternal: 'External edit',
     statusUnreadable: 'Unavailable',
-    readOnlyWarn: 'Module settings file is read-only. Preview and flat JSON copy are available.',
+    readOnlyBadge: 'Read only',
+    readOnlyInfo: 'Read-only mode: you can compare your draft against current values and copy a flat JSON snippet for manual deployment.',
     externalWarn: 'This module settings file was modified externally. Refresh before previewing again.',
     pendingNote: 'Changes were written to disk and are awaiting module reload confirmation from the server. When file watching is off, status stays pending until reload.',
     nextAreaNote: 'AI timing mode applies to newly created areas after confirmed reload. Adjacent module settings are neither disclosed nor altered.',
     aiInherit: 'Inherit (base)',
     aiBase: 'Base',
     aiBudgeted: 'Budgeted (4 ms, 32 paths)',
+    aiBaseBadge: 'Base: Base',
     aiResetAria: 'Reset AI timing mode to inherit',
     modGame: 'Game core · Monster AI',
     modSettlers: 'Kingsmarch',
     modWildwood: 'Wildwood',
     modShrines: 'Shrines · evolution',
     thStatus: 'Status',
+    thTiming: 'Takes effect',
     thAction: 'Card',
     openCard: 'Open card',
     hereLabel: 'Shown here',
@@ -108,7 +122,9 @@ const V14_MODULES_I18N = {
     errConflict: 'Module settings changed on disk or the preview token expired. Refresh and compare again.',
     errApply: 'Could not apply module overrides.',
     noDiff: 'No differences from current settings — nothing to write.',
-    diffTitle: 'Change preview',
+    diffTitle: 'Change comparison before applying',
+    diffReadOnlyTitle: 'Change comparison and flat JSON (read-only)',
+    flatJsonLbl: 'Flat JSON for manual deployment',
     thField: 'Setting',
     thBefore: 'Before',
     thAfter: 'After',
@@ -123,9 +139,9 @@ const V14_MODULES_I18N = {
     toastRestoredDraft: 'Previous values loaded into the draft. Compare and confirm to apply.',
     auditTitle: 'Session operation log',
     auditEmpty: 'No writes recorded in this session.',
-    appliesNow: 'Applies on module reload',
-    appliesNextArea: 'Applies to newly entered areas',
-    appliesRestart: 'Requires module reload or restart',
+    appliesNow: 'On module reload',
+    appliesNextArea: 'On newly entered areas',
+    appliesRestart: 'After module reload / restart',
     tableRegion: 'Module statuses',
     diffRegion: 'Change preview',
   }
@@ -186,7 +202,7 @@ const v14Modules = (() => {
       previousValues: null,
       schema: [],
       audit: [],
-      preview: null, // { stamp, diff, token, flatJson, writable }
+      preview: null,
       saving: false,
     });
   }
@@ -202,7 +218,6 @@ const v14Modules = (() => {
   }
 
   function getActiveSignal() {
-    // Reuse existing view AbortSignal without ever resetting the global studioSignal.
     if (typeof studioSignal !== 'undefined' && studioSignal && !studioSignal.aborted) return studioSignal;
     return undefined;
   }
@@ -211,10 +226,6 @@ const v14Modules = (() => {
     if (!msg) return;
     if (typeof bsToast === 'function') bsToast(msg, tone);
     else if (typeof toast === 'function') toast(msg, tone);
-  }
-
-  function setStyle(el, props) {
-    if (el && el.style && props) Object.assign(el.style, props);
   }
 
   function moduleDisplayName(id) {
@@ -228,10 +239,17 @@ const v14Modules = (() => {
 
   function statusDisplay(status) {
     const t = mt();
-    if (status === 'pending') return { text: t.statusPending, cls: 'badge warn' };
-    if (status === 'external') return { text: t.statusExternal, cls: 'badge warn' };
-    if (status === 'unreadable') return { text: t.statusUnreadable, cls: 'badge danger' };
-    return { text: t.statusReady, cls: 'badge ok' };
+    if (status === 'pending') return { text: t.statusPending, cls: 'badge warn', tone: 'warn' };
+    if (status === 'external') return { text: t.statusExternal, cls: 'badge warn', tone: 'warn' };
+    if (status === 'unreadable') return { text: t.statusUnreadable, cls: 'badge danger', tone: 'danger' };
+    return { text: t.statusReady, cls: 'badge ok', tone: 'ok' };
+  }
+
+  function timingDisplay(applies) {
+    const t = mt();
+    if (applies === 'restart') return { text: t.appliesRestart, cls: 'bsu-timing-tag is-restart' };
+    if (applies === 'nextArea') return { text: t.appliesNextArea, cls: 'bsu-timing-tag is-next' };
+    return { text: t.appliesNow, cls: 'bsu-timing-tag is-now' };
   }
 
   function registerFieldLabels(moduleId, mapObj) {
@@ -311,7 +329,6 @@ const v14Modules = (() => {
       const sv = st.saved[k] ?? null;
       const dv = st.draft[k] ?? null;
       const bv = st.base[k];
-      // Treat setting draft equal to base when saved is null as clean (matches server behavior).
       const effDraft = (dv !== null && bv !== undefined && sameDraftValue(dv, bv) && sv === null) ? null : dv;
       if (!sameDraftValue(sv, effDraft)) count++;
     }
@@ -391,6 +408,16 @@ const v14Modules = (() => {
     if (!st || !st.loaded) return;
     st.draft = cloneMap(st.saved);
     st.preview = null;
+  }
+
+  function leave() {
+    summaryReq.cancel();
+    summariesLoading = false;
+    for (const [id, tracker] of moduleReqs.entries()) {
+      tracker.cancel();
+      const st = modules.get(id);
+      if (st) st.loading = false;
+    }
   }
 
   async function loadSummaries(opts = {}) {
@@ -487,7 +514,6 @@ const v14Modules = (() => {
       return { ok: true, changes: checked.changes };
     }
 
-    // Default builder for Game (strictly aiTimingMode only).
     const changes = {};
     if (moduleId === 'Game') {
       const raw = st.draft.aiTimingMode;
@@ -512,7 +538,6 @@ const v14Modules = (() => {
       return { ok: false, status: 422, error: built.error };
     }
 
-    // Never attach view AbortSignal to POST operations.
     const res = await apiRequest('/api/v14/modules/preview', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -568,7 +593,7 @@ const v14Modules = (() => {
       }
 
       if (!preview.writable || !preview.token) {
-        emitToast(mt().readOnlyWarn, 'warn');
+        emitToast(mt().readOnlyInfo, 'info');
         return { ok: false, error: 'read_only' };
       }
 
@@ -591,7 +616,6 @@ const v14Modules = (() => {
       const headers = { 'Content-Type': 'application/json' };
       if (opts.skipRevision) headers['X-BS-Skip-Revision'] = '1';
 
-      // Never attach view AbortSignal to POST apply.
       const res = await apiRequest('/api/v14/modules/apply', {
         method: 'POST',
         headers,
@@ -615,7 +639,6 @@ const v14Modules = (() => {
         return { ok: false, status: res?.status || 0, error: 'apply_failed' };
       }
 
-      // Apply succeeded (202 Accepted, status === "pending"): update ONLY this module, never sibling module drafts.
       const nextSaved = cloneMap(st.saved);
       for (const item of preview.diff) {
         nextSaved[item.key] = item.after === undefined ? null : item.after;
@@ -667,30 +690,24 @@ const v14Modules = (() => {
     }
     box.hidden = false;
     const p = st.preview;
+    const ti = timingDisplay(st.applies);
 
-    const head = document.createElement('div');
-    head.className = 'v14-tools';
-    setStyle(head, { justifyContent: 'space-between', marginBottom: '8px' });
-    const title = document.createElement('strong');
-    title.textContent = t.diffTitle;
-    head.append(title);
+    const head = BSUI.el('div', 'bsu-inline-bar');
+    const headLeft = BSUI.el('div', 'bsu-inline-group');
+    const title = BSUI.el('strong', '', p.writable ? t.diffTitle : t.diffReadOnlyTitle);
+    const timingPill = BSUI.el('span', ti.cls, ti.text);
+    headLeft.append(title, timingPill);
 
-    const actions = document.createElement('div');
-    actions.className = 'v14-tools';
-
+    const actions = BSUI.el('div', 'bsu-inline-group');
     if (!p.writable) {
-      const copyBtn = document.createElement('button');
+      const copyBtn = BSUI.el('button', 'btn-sm primary', t.copyJson);
       copyBtn.type = 'button';
-      copyBtn.className = 'btn-sm';
-      copyBtn.textContent = t.copyJson;
       copyBtn.onclick = () => copyFlatJson(p.flatJson || '{}');
       actions.append(copyBtn);
     } else if (p.diff.length > 0 && p.token) {
-      const applyBtn = document.createElement('button');
+      const applyBtn = BSUI.el('button', 'btn-sm primary', t.confirmApply);
       applyBtn.type = 'button';
-      applyBtn.className = 'btn-sm primary';
       applyBtn.setAttribute('data-v14mod-confirm', moduleId);
-      applyBtn.textContent = t.confirmApply;
       applyBtn.onclick = async () => {
         applyBtn.disabled = true;
         const res = await confirmAndApplyModule(moduleId);
@@ -699,23 +716,21 @@ const v14Modules = (() => {
       };
       actions.append(applyBtn);
     }
-    head.append(actions);
+    head.append(headLeft, actions);
     box.append(head);
 
     if (p.diff.length === 0) {
-      const msg = document.createElement('div');
-      msg.className = 'muted';
-      msg.textContent = t.noDiff;
+      const msg = BSUI.el('div', 'muted', t.noDiff);
       box.append(msg);
       return;
     }
 
-    const region = document.createElement('div');
+    const region = BSUI.el('div', 'bsu-table-region');
     region.setAttribute('role', 'region');
     region.setAttribute('aria-label', t.diffRegion);
     region.setAttribute('tabindex', '0');
 
-    const tbl = document.createElement('table');
+    const tbl = BSUI.el('table', 'bsu-table');
     const thead = document.createElement('thead');
     const htr = document.createElement('tr');
     for (const lbl of [t.thField, t.thBefore, t.thAfter]) {
@@ -745,11 +760,11 @@ const v14Modules = (() => {
     box.append(region);
 
     if (!p.writable) {
-      const pre = document.createElement('pre');
-      pre.className = 'mono';
-      setStyle(pre, { marginTop: '8px', overflowX: 'auto' });
-      pre.textContent = p.flatJson || '{}';
-      box.append(pre);
+      const jsonWrap = BSUI.el('div', 'bsu-json-box');
+      const jsonLbl = BSUI.el('small', 'bsu-field-meta', t.flatJsonLbl);
+      const pre = BSUI.el('pre', 'bsu-json-pre', p.flatJson || '{}');
+      jsonWrap.append(jsonLbl, pre);
+      box.append(jsonWrap);
     }
   }
 
@@ -762,115 +777,80 @@ const v14Modules = (() => {
       const t = mt();
       const gameSt = modules.get('Game');
 
-      const card = document.createElement('div');
-      card.id = 'v1412';
-      card.className = 'v14-card';
-      card.setAttribute('aria-labelledby', 'v1412Title');
+      const sheet = BSUI.el('div', 'bsu-sheet');
+      sheet.id = 'v1412';
+      sheet.setAttribute('aria-labelledby', 'v1412Title');
 
-      // 1) Header
-      const hdr = document.createElement('div');
-      hdr.className = 'v14-tools';
-      setStyle(hdr, { justifyContent: 'space-between', marginBottom: '12px' });
-
-      const left = document.createElement('div');
-      left.className = 'v14-tools';
-      const titleEl = document.createElement('h2');
-      titleEl.id = 'v1412Title';
-      titleEl.setAttribute('tabindex', '-1');
-      setStyle(titleEl, { margin: '0' });
-      titleEl.textContent = t.title;
-
-      const stInfo = statusDisplay(gameSt.status);
-      const badge = document.createElement('span');
-      badge.id = 'v1412Status';
-      badge.className = stInfo.cls;
-      badge.textContent = stInfo.text;
-      left.append(titleEl, badge);
-
-      const right = document.createElement('div');
-      right.className = 'v14-tools';
-      const refreshBtn = document.createElement('button');
+      const refreshBtn = BSUI.el('button', 'btn-sm', t.refresh);
       refreshBtn.id = 'v1412Refresh';
       refreshBtn.type = 'button';
-      refreshBtn.className = 'btn-sm';
-      refreshBtn.textContent = t.refresh;
       refreshBtn.onclick = async () => {
         await Promise.all([loadSummaries(), loadModule('Game', { keepDraft: true })]);
         paint();
       };
-      right.append(refreshBtn);
-      hdr.append(left, right);
-      card.append(hdr);
 
-      // 2) Error / External / Read-only banners
+      const badges = !gameSt.writable ? [{ id: 'v1412ReadOnlyBadge', className: 'bsu-scope-badge' }] : [];
+      const hdr = BSUI.createEditorHeader({
+        prefix: 'v1412',
+        titleId: 'v1412Title',
+        statusId: 'v1412Status',
+        showEnable: false,
+        showSaveActions: false,
+        badges,
+        extraActions: [refreshBtn],
+      });
+      hdr.localize({ title: t.title, desc: t.desc });
+      const stInfo = statusDisplay(gameSt.status);
+      hdr.setStatus(stInfo.text, stInfo.tone);
+      if (!gameSt.writable && hdr.scopeBadges[0]) hdr.scopeBadges[0].textContent = t.readOnlyBadge;
+      sheet.append(hdr.el);
+
       if (summariesError || gameSt.error) {
-        const errBox = document.createElement('div');
-        errBox.id = 'v1412LoadErr';
-        errBox.className = 'warn-banner';
-        errBox.setAttribute('role', 'alert');
-        setStyle(errBox, { marginBottom: '10px' });
-        const row = document.createElement('div');
-        row.className = 'v14-tools';
-        setStyle(row, { justifyContent: 'space-between' });
-        const msg = document.createElement('span');
-        msg.textContent = gameSt.errorMessage || t.errLoad;
-        const retryBtn = document.createElement('button');
-        retryBtn.id = 'v1412Retry';
-        retryBtn.type = 'button';
-        retryBtn.className = 'btn-sm';
-        retryBtn.textContent = t.retry;
-        retryBtn.onclick = async () => {
-          await Promise.all([loadSummaries(), loadModule('Game', { keepDraft: true })]);
-          paint();
-        };
-        row.append(msg, retryBtn);
-        errBox.append(row);
-        card.append(errBox);
+        const errN = BSUI.createNotice({
+          id: 'v1412LoadErr',
+          tone: 'danger',
+          role: 'alert',
+          retryId: 'v1412Retry',
+          onAction: async () => {
+            await Promise.all([loadSummaries(), loadModule('Game', { keepDraft: true })]);
+            paint();
+          },
+        });
+        errN.set(gameSt.errorMessage || t.errLoad, true);
+        if (errN.actionBtn) errN.actionBtn.textContent = t.retry;
+        sheet.append(errN.el);
       }
 
       if (gameSt.external) {
-        const ext = document.createElement('div');
-        ext.className = 'warn-banner';
-        ext.setAttribute('role', 'status');
-        setStyle(ext, { marginBottom: '10px' });
-        ext.textContent = t.externalWarn;
-        card.append(ext);
+        const ext = BSUI.createNotice({ tone: 'warn', role: 'status' });
+        ext.set(t.externalWarn, true);
+        sheet.append(ext.el);
       }
 
       if (!gameSt.writable) {
-        const ro = document.createElement('div');
-        ro.className = 'warn-banner';
-        ro.setAttribute('role', 'status');
-        setStyle(ro, { marginBottom: '10px' });
-        ro.textContent = t.readOnlyWarn;
-        card.append(ro);
+        const ro = BSUI.createNotice({ tone: 'info', role: 'status' });
+        ro.set(t.readOnlyInfo, true);
+        sheet.append(ro.el);
       }
 
-      // 3) Status table of all 4 core modules
-      const statusRegion = document.createElement('div');
+      // Status overview card
+      const statusCard = BSUI.createGroupCard({ id: 'v1412StatusCard', fullWidth: true });
+      statusCard.setHeader(t.statusCardTitle);
+
+      const statusRegion = BSUI.el('div', 'bsu-table-region');
       statusRegion.setAttribute('role', 'region');
       statusRegion.setAttribute('aria-label', t.tableRegion);
       statusRegion.setAttribute('tabindex', '0');
-      setStyle(statusRegion, { marginBottom: '14px' });
 
-      const tbl = document.createElement('table');
+      const tbl = BSUI.el('table', 'bsu-table');
       const thead = document.createElement('thead');
       const htr = document.createElement('tr');
-      const thMod = document.createElement('th');
-      thMod.id = 'v1412Main';
-      thMod.setAttribute('scope', 'col');
-      thMod.textContent = t.main;
-      const thChg = document.createElement('th');
-      thChg.id = 'v1412Second';
-      thChg.setAttribute('scope', 'col');
-      thChg.textContent = t.second;
-      const thSt = document.createElement('th');
-      thSt.setAttribute('scope', 'col');
-      thSt.textContent = t.thStatus;
-      const thAct = document.createElement('th');
-      thAct.setAttribute('scope', 'col');
-      thAct.textContent = t.thAction;
-      htr.append(thMod, thChg, thSt, thAct);
+      const thMod = document.createElement('th'); thMod.id = 'v1412Main'; thMod.scope = 'col'; thMod.textContent = t.main;
+      const thChg = document.createElement('th'); thChg.id = 'v1412Second'; thChg.scope = 'col'; thChg.textContent = t.second;
+      const thSt = document.createElement('th'); thSt.scope = 'col'; thSt.textContent = t.thStatus;
+      const thTm = document.createElement('th'); thTm.scope = 'col'; thTm.textContent = t.thTiming;
+      const thAct = document.createElement('th'); thAct.scope = 'col'; thAct.textContent = t.thAction;
+      htr.append(thMod, thChg, thSt, thTm, thAct);
       thead.append(htr);
 
       const tbody = document.createElement('tbody');
@@ -886,31 +866,25 @@ const v14Modules = (() => {
         tdName.textContent = moduleDisplayName(modId);
 
         const tdOv = document.createElement('td');
-        const ovBadge = document.createElement('span');
-        ovBadge.className = 'badge' + (ovCnt > 0 ? ' ok' : '');
-        ovBadge.textContent = ovCnt > 0 ? t.overridesCount(ovCnt) : t.noOverrides;
+        const ovBadge = BSUI.el('span', 'badge' + (ovCnt > 0 ? ' ok' : ''), ovCnt > 0 ? t.overridesCount(ovCnt) : t.noOverrides);
         tdOv.append(ovBadge);
 
         const tdStat = document.createElement('td');
-        const sBadge = document.createElement('span');
         const si = statusDisplay(effStatus);
-        sBadge.className = si.cls;
-        sBadge.textContent = si.text;
-        tdStat.append(sBadge);
+        tdStat.append(BSUI.el('span', si.cls, si.text));
+
+        const tdTm = document.createElement('td');
+        const ti = timingDisplay(mSt?.applies);
+        tdTm.append(BSUI.el('span', ti.cls, ti.text));
 
         const tdGo = document.createElement('td');
         if (modId === 'Game') {
-          const here = document.createElement('span');
-          here.className = 'muted';
-          here.textContent = t.hereLabel;
-          tdGo.append(here);
+          tdGo.append(BSUI.el('span', 'muted', t.hereLabel));
         } else {
           const target = CARD_BY_MODULE[modId];
-          const btn = document.createElement('button');
+          const btn = BSUI.el('button', 'btn-sm', t.openCard);
           btn.type = 'button';
-          btn.className = 'btn-sm';
           btn.setAttribute('data-v1412-jump', modId);
-          btn.textContent = t.openCard;
           btn.onclick = () => {
             if (typeof openLeagueCard === 'function' && target) {
               openLeagueCard(target.cardId, target.innerTab);
@@ -919,29 +893,39 @@ const v14Modules = (() => {
           tdGo.append(btn);
         }
 
-        tr.append(tdName, tdOv, tdStat, tdGo);
+        tr.append(tdName, tdOv, tdStat, tdTm, tdGo);
         tbody.append(tr);
       }
       tbl.append(thead, tbody);
       statusRegion.append(tbl);
-      card.append(statusRegion);
+      statusCard.body.append(statusRegion);
+      sheet.append(statusCard.el);
 
-      // 4) Game AI timing control (strictly aiTimingMode ONLY)
-      const aiSection = document.createElement('div');
-      setStyle(aiSection, { marginBottom: '12px' });
+      // Game AI timing card
+      const aiCard = BSUI.createGroupCard({ id: 'v1412AiCard', fullWidth: true });
+      aiCard.setHeader(t.aiCardTitle, t.nextAreaNote);
+      aiCard.setEditCount(countModuleActive('Game'));
 
-      const aiRow = document.createElement('div');
-      aiRow.className = 'v14-tools';
+      const aiRow = BSUI.el('div', 'bsu-param-row');
+      const curVal = gameSt.draft.aiTimingMode == null ? '' : String(gameSt.draft.aiTimingMode);
+      if (curVal !== '') aiRow.classList.add('is-modified');
 
-      const aiLbl = document.createElement('label');
+      const aiTop = BSUI.el('div', 'bsu-param-top');
+      const aiNames = BSUI.el('div', 'bsu-param-name-group');
+      const aiLbl = BSUI.el('label', 'bsu-param-lbl', t.ai);
       aiLbl.id = 'v1412Ai';
       aiLbl.setAttribute('for', 'v1412AiSelect');
-      aiLbl.textContent = t.ai;
+      const basePill = BSUI.el('span', 'bsu-base-pill', t.aiBaseBadge);
+      const gameTi = timingDisplay(gameSt.applies);
+      const timingPill = BSUI.el('span', gameTi.cls, gameTi.text);
+      aiNames.append(aiLbl, basePill, timingPill);
+      aiTop.append(aiNames);
 
+      const aiCtrl = BSUI.el('div', 'bsu-inline-bar');
+      const aiCtrlLeft = BSUI.el('div', 'bsu-inline-group');
       const aiSel = document.createElement('select');
       aiSel.id = 'v1412AiSelect';
       aiSel.className = 'input-sm';
-      const curVal = gameSt.draft.aiTimingMode == null ? '' : String(gameSt.draft.aiTimingMode);
       for (const [val, txt] of [
         ['', t.aiInherit],
         ['base', t.aiBase],
@@ -955,62 +939,57 @@ const v14Modules = (() => {
       }
       aiSel.value = curVal;
 
-      const resetWrap = document.createElement('span');
-      const aiReset = document.createElement('button');
+      const aiReset = BSUI.el('button', 'bsu-reset-btn' + (curVal !== '' ? ' is-active' : ''), '↺');
       aiReset.id = 'v1412AiReset';
       aiReset.type = 'button';
-      aiReset.className = 'btn-sm';
       aiReset.setAttribute('aria-label', t.aiResetAria);
-      aiReset.textContent = '↺';
-      aiReset.hidden = curVal === '';
-      resetWrap.append(aiReset);
+      aiReset.title = t.aiResetAria;
+      aiReset.disabled = curVal === '';
+      aiCtrlLeft.append(aiSel, aiReset);
 
-      const compareBtn = document.createElement('button');
+      const aiCtrlRight = BSUI.el('div', 'bsu-inline-group');
+      const compareBtn = BSUI.el('button', 'btn-sm primary', t.compare);
       compareBtn.id = 'v1412Compare';
       compareBtn.type = 'button';
-      compareBtn.className = 'btn-sm';
-      compareBtn.textContent = t.compare;
-
-      aiRow.append(aiLbl, aiSel, resetWrap, compareBtn);
+      aiCtrlRight.append(compareBtn);
 
       if (gameSt.previousValues) {
-        const prevBtn = document.createElement('button');
+        const prevBtn = BSUI.el('button', 'btn-sm', t.restorePrev);
         prevBtn.id = 'v1412RestorePrev';
         prevBtn.type = 'button';
-        prevBtn.className = 'btn-sm';
-        prevBtn.textContent = t.restorePrev;
         prevBtn.onclick = () => {
           loadPreviousIntoDraft('Game');
           paint();
         };
-        aiRow.append(prevBtn);
+        aiCtrlRight.append(prevBtn);
       }
 
-      const aiHint = document.createElement('div');
-      aiHint.className = 'muted';
-      setStyle(aiHint, { marginTop: '6px' });
-      aiHint.textContent = t.nextAreaNote;
+      aiCtrl.append(aiCtrlLeft, aiCtrlRight);
+      aiRow.append(aiTop, aiCtrl);
+      aiCard.body.append(aiRow);
+      sheet.append(aiCard.el);
 
-      aiSection.append(aiRow, aiHint);
-      card.append(aiSection);
-
-      // 5) Inline Preview Diff box
-      const diffBox = document.createElement('div');
+      // Diff comparison / flat JSON box
+      const diffBox = BSUI.el('div', 'bsu-table-card');
       diffBox.id = 'v1412DiffBox';
-      diffBox.className = 'v14-card';
-      setStyle(diffBox, { marginBottom: '12px' });
       renderDiffBox(diffBox, 'Game', () => paint());
-      card.append(diffBox);
+      sheet.append(diffBox);
 
       aiSel.onchange = () => {
         setDraftField('Game', 'aiTimingMode', aiSel.value === '' ? null : aiSel.value);
-        aiReset.hidden = aiSel.value === '';
+        aiReset.disabled = aiSel.value === '';
+        aiReset.classList.toggle('is-active', aiSel.value !== '');
+        aiRow.classList.toggle('is-modified', aiSel.value !== '');
+        aiCard.setEditCount(countModuleActive('Game'));
         renderDiffBox(diffBox, 'Game', () => paint());
       };
       aiReset.onclick = () => {
         aiSel.value = '';
-        aiReset.hidden = true;
+        aiReset.disabled = true;
+        aiReset.classList.remove('is-active');
+        aiRow.classList.remove('is-modified');
         resetDraftField('Game', 'aiTimingMode');
+        aiCard.setEditCount(countModuleActive('Game'));
         renderDiffBox(diffBox, 'Game', () => paint());
       };
       compareBtn.onclick = async () => {
@@ -1021,29 +1000,19 @@ const v14Modules = (() => {
         renderDiffBox(diffBox, 'Game', () => paint());
       };
 
-      // 6) Collapsible reload & audit details (closed by default)
-      const details = document.createElement('details');
+      // Collapsible reload & audit details
+      const auditWrap = BSUI.el('div', 'bsu-table-card');
+      const details = BSUI.el('details', 'bsu-table-details');
       details.id = 'v1412Details';
       const summary = document.createElement('summary');
       summary.id = 'v1412More';
-      setStyle(summary, { cursor: 'pointer' });
       summary.textContent = t.more;
 
-      const noteP = document.createElement('div');
-      noteP.className = 'muted';
-      setStyle(noteP, { marginTop: '8px', marginBottom: '8px' });
-      noteP.textContent = t.pendingNote;
-
-      const auditHeading = document.createElement('div');
-      auditHeading.textContent = t.auditTitle;
-      setStyle(auditHeading, { fontWeight: '600', marginBottom: '4px' });
-
+      const noteP = BSUI.el('p', 'bsu-group-desc', t.pendingNote);
+      const auditHeading = BSUI.el('div', 'bsu-subsec-title', t.auditTitle);
       const auditList = document.createElement('ul');
-      setStyle(auditList, { margin: '4px 0 0 18px' });
       if (!gameSt.audit.length) {
-        const li = document.createElement('li');
-        li.className = 'muted';
-        li.textContent = t.auditEmpty;
+        const li = BSUI.el('li', 'muted', t.auditEmpty);
         auditList.append(li);
       } else {
         for (const rec of gameSt.audit.slice(-8).reverse()) {
@@ -1054,11 +1023,11 @@ const v14Modules = (() => {
           auditList.append(li);
         }
       }
-
       details.append(summary, noteP, auditHeading, auditList);
-      card.append(details);
+      auditWrap.append(details);
+      sheet.append(auditWrap);
 
-      host.replaceChildren(card);
+      host.replaceChildren(sheet);
     };
 
     paint();
@@ -1075,7 +1044,6 @@ const v14Modules = (() => {
     }
   }
 
-  // Register unified bsSync domain 'v14.modules'
   const syncAdapter = {
     view: 'leagues',
     baseline: false,
@@ -1135,6 +1103,7 @@ const v14Modules = (() => {
     mt,
     curLang,
     statusDisplay,
+    timingDisplay,
     moduleDisplayName,
     fieldLabel,
     formatDisplayValue,
@@ -1156,6 +1125,7 @@ const v14Modules = (() => {
     copyFlatJson,
     renderDiffBox,
     renderGlobalModulesTab,
+    leave,
   };
 })();
 

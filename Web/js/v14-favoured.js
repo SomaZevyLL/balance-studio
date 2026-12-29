@@ -1,23 +1,25 @@
 // Balance Studio V14-37 Favoured areas (7075 Admin only; never loaded on 7076).
-// Classic script, pure DOM API only, uses BS14.getSection / BS14.saveSection via apiRequest().
+// Classic script, pure DOM API only, uses BSUI + BS14.getSection / BS14.saveSection via apiRequest().
 const V14_FAVOURED_I18N = {
   ru: {
     btn: 'Избранные области',
     title: 'Избранные области',
+    desc: 'Повышает шанс выпадения ключа карты внутри выбранных обычных областей Атласа (до 12 областей, 100–200%).',
     main: 'Область',
     second: 'Шанс ключа',
     more: 'Бонус в области',
     on: 'Включить',
-    preview: 'Примерить',
     refresh: 'Обновить',
     retry: 'Повторить',
     search: 'Поиск',
     searchPh: 'Фильтр областей…',
-    changedOnly: 'Только изменённые',
+    changedOnly: 'Только выше 100%',
+    addCardTitle: 'Добавить область',
+    addCardDesc: 'Выберите обычную область Атласа и задайте множитель шанса ключа.',
+    listCardTitle: 'Настроенные области',
+    listCardDesc: 'Итоговый множитель применяется сразу при запуске соответствующей области.',
     addBtn: 'Добавить область',
     removeBtn: 'Убрать',
-    previous: 'Назад',
-    next: 'Далее',
     noResults: 'Ничего не найдено',
     limitReached: 'Достигнут лимит 12 областей. Уберите одну запись, чтобы добавить другую.',
     duplicateArea: 'Эта область уже добавлена в список.',
@@ -25,16 +27,24 @@ const V14_FAVOURED_I18N = {
     statusOff: 'Выключено',
     statusOn: 'Активно',
     statusIdle: 'Включено без бонусов',
+    liveTitle: 'Живой итог в области',
+    liveBase: 'База: 100% (исходный шанс ключа)',
+    liveMetricArea: 'Выбранная область',
+    liveMetricChance: 'Шанс ключа',
+    liveMetricActive: 'Области с бонусом',
+    liveAreaNone: 'Не выбрана',
+    liveDisabledSub: 'Раздел выключен — действует база 100%',
+    liveIdleSub: 'Добавьте бонус выше 100%, чтобы изменить шанс',
+    liveActiveSub: mult => `Множитель ×${mult} внутри этой области`,
+    liveDraftSub: 'Черновик новой записи (ещё не добавлена)',
     modeNote: 'Множитель шанса ключа работает только внутри выбранной обычной области Атласа. Выбор конкретной выпавшей локации не поддерживается.',
-    effectBefore: 'До применения: 100% (исходный шанс ключа)',
-    effectAfter: (name, pct) => `В области «${name}»: ${pct}% шанса ключа (×${(pct / 100).toFixed(2).replace(/\.?0+$/, '')})`,
-    previewTitle: 'Предпросмотр эффекта в области',
-    previewOff: 'Раздел выключен: для всех областей действует исходный шанс ключа (100%).',
-    previewIdle: 'Раздел включён, но ни одна область не получила бонус выше 100%.',
+    effectBefore: 'До применения: 100%',
+    effectAfter: (name, pct) => `В «${name}»: ${pct}% (×${(pct / 100).toFixed(2).replace(/\.?0+$/, '')})`,
     emptySelected: 'Список избранных областей пуст.',
     allRegion: 'Список избранных областей и бонусов',
     thArea: 'Область',
     thChance: 'Шанс ключа',
+    thEffect: 'Итог',
     thAction: 'Действие',
     resetAria: 'Вернуть 100%',
     errPercent: 'Введите целое число от 100 до 200.',
@@ -44,24 +54,27 @@ const V14_FAVOURED_I18N = {
     toastSaved: 'Настройки избранных областей сохранены.',
     loading: 'Загрузка списка областей…',
     countBadge: (n, max) => `${n} / ${max}`,
+    rangePct: '100…200%',
   },
   en: {
     btn: 'Favoured areas',
     title: 'Favoured areas',
+    desc: 'Boosts map key drop chance inside selected regular Atlas areas (up to 12 areas, 100–200%).',
     main: 'Area',
     second: 'Key chance',
     more: 'Area bonus',
     on: 'Enable',
-    preview: 'Preview',
     refresh: 'Refresh',
     retry: 'Retry',
     search: 'Search',
     searchPh: 'Filter areas…',
-    changedOnly: 'Changed only',
+    changedOnly: 'Above 100% only',
+    addCardTitle: 'Add area',
+    addCardDesc: 'Choose a regular Atlas area and set its map key chance multiplier.',
+    listCardTitle: 'Configured areas',
+    listCardDesc: 'The effective multiplier applies directly inside the matching area.',
     addBtn: 'Add area',
     removeBtn: 'Remove',
-    previous: 'Previous',
-    next: 'Next',
     noResults: 'No results',
     limitReached: 'Maximum of 12 areas reached. Remove one entry to add another.',
     duplicateArea: 'This area is already in the list.',
@@ -69,16 +82,24 @@ const V14_FAVOURED_I18N = {
     statusOff: 'Disabled',
     statusOn: 'Active',
     statusIdle: 'Enabled with no bonuses',
+    liveTitle: 'Live area outcome',
+    liveBase: 'Base: 100% (standard key chance)',
+    liveMetricArea: 'Focus area',
+    liveMetricChance: 'Key chance',
+    liveMetricActive: 'Boosted areas',
+    liveAreaNone: 'None selected',
+    liveDisabledSub: 'Section disabled — base 100% applies',
+    liveIdleSub: 'Raise any area above 100% to change drops',
+    liveActiveSub: mult => `×${mult} multiplier inside this area`,
+    liveDraftSub: 'Draft entry (not added yet)',
     modeNote: 'The map key chance multiplier applies only while running the selected regular Atlas area. Choosing which specific layout drops is not supported.',
-    effectBefore: 'Before apply: 100% (base key chance)',
-    effectAfter: (name, pct) => `In "${name}": ${pct}% key chance (×${(pct / 100).toFixed(2).replace(/\.?0+$/, '')})`,
-    previewTitle: 'Area effect preview',
-    previewOff: 'Section disabled: all areas keep the base key chance (100%).',
-    previewIdle: 'Section enabled, but no area has a bonus above 100%.',
+    effectBefore: 'Before apply: 100%',
+    effectAfter: (name, pct) => `In "${name}": ${pct}% (×${(pct / 100).toFixed(2).replace(/\.?0+$/, '')})`,
     emptySelected: 'No favoured areas configured.',
     allRegion: 'Configured favoured areas and bonuses',
     thArea: 'Area',
     thChance: 'Key chance',
+    thEffect: 'Outcome',
     thAction: 'Action',
     resetAria: 'Reset to 100%',
     errPercent: 'Enter a whole number from 100 to 200.',
@@ -88,6 +109,7 @@ const V14_FAVOURED_I18N = {
     toastSaved: 'Favoured areas settings saved.',
     loading: 'Loading area catalog…',
     countBadge: (n, max) => `${n} / ${max}`,
+    rangePct: '100…200%',
   }
 };
 
@@ -100,12 +122,12 @@ const v14Favoured = (() => {
   let mounted = false;
   let loaded = false;
   let active = false;
+  let loadedLang = '';
   let viewSignal = undefined;
   let localCtrl = null;
   let reqGen = 0;
   let saving = false;
   let loadFailed = false;
-  let previewOpen = false;
   let navWired = false;
 
   let catalog = [];
@@ -155,6 +177,10 @@ const v14Favoured = (() => {
     return catalogById.get(id)?.name || id;
   }
 
+  function fmtMult(pct) {
+    return (Number(pct || 100) / 100).toFixed(2).replace(/\.?0+$/, '');
+  }
+
   function serializeBaseline() {
     return {
       enabled: Boolean(draft.enabled),
@@ -178,6 +204,13 @@ const v14Favoured = (() => {
     return { ok: true, value: n };
   }
 
+  function allRowsValid() {
+    for (const a of draft.areas) {
+      if (!validatePctStr(rowRawById.get(a.id) ?? String(a.percent)).ok) return false;
+    }
+    return true;
+  }
+
   function cancelLocalRequest() {
     if (localCtrl) {
       try { localCtrl.abort(); } catch {}
@@ -199,6 +232,13 @@ const v14Favoured = (() => {
     return localCtrl.signal;
   }
 
+  function discardDraft() {
+    draft = cloneConfig(last);
+    syncRowRaws();
+    paint();
+    if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') studioNav.refresh(VIEW_KEY);
+  }
+
   function wireNav() {
     if (navWired || typeof studioNav === 'undefined' || typeof studioNav.register !== 'function') return;
     navWired = true;
@@ -207,10 +247,7 @@ const v14Favoured = (() => {
         await saveChanges();
       },
       async discard() {
-        draft = cloneConfig(last);
-        syncRowRaws();
-        paint();
-        if (typeof studioNav.refresh === 'function') studioNav.refresh(VIEW_KEY);
+        discardDraft();
       }
     });
   }
@@ -255,11 +292,9 @@ const v14Favoured = (() => {
     }
     const atLimit = draft.areas.length >= MAX_AREAS;
     ui.areaSel.disabled = saving || atLimit;
-    if (ui.addBtn) ui.addBtn.disabled = saving || atLimit || !selectedAreaId;
-    if (ui.limitHint) {
-      ui.limitHint.hidden = !atLimit;
-      ui.limitHint.textContent = atLimit ? d.limitReached : '';
-    }
+    const pChk = validatePctStr(pctRaw);
+    if (ui.addBtn) ui.addBtn.disabled = saving || atLimit || !selectedAreaId || !pChk.ok;
+    if (ui.limitNotice) ui.limitNotice.set(d.limitReached, atLimit, 'warn');
   }
 
   function paintRows() {
@@ -282,7 +317,7 @@ const v14Favoured = (() => {
     if (slice.length === 0) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
-      td.colSpan = 3;
+      td.colSpan = 4;
       td.className = 'muted';
       td.textContent = draft.areas.length === 0 ? d.emptySelected : d.noResults;
       tr.append(td);
@@ -296,11 +331,12 @@ const v14Favoured = (() => {
 
         const tdPct = document.createElement('td');
         const tools = document.createElement('div');
-        tools.className = 'v14-tools';
+        tools.className = 'bsu-inline-group';
         const raw = rowRawById.get(item.id) ?? String(item.percent);
         const chk = validatePctStr(raw);
         const num = document.createElement('input');
         num.type = 'number';
+        num.className = 'bsu-num-input';
         num.min = '100';
         num.max = '200';
         num.step = '1';
@@ -309,22 +345,29 @@ const v14Favoured = (() => {
         num.setAttribute('aria-label', `${areaName(item.id)} ${d.second}`);
         num.setAttribute('aria-invalid', String(!chk.ok));
 
-        const resetWrap = document.createElement('span');
         const resetBtn = document.createElement('button');
         resetBtn.type = 'button';
-        resetBtn.className = 'btn-sm';
+        resetBtn.className = 'bsu-reset-btn' + (String(raw) !== '100' && !saving ? ' is-active' : '');
         resetBtn.textContent = '↺';
-        resetBtn.hidden = String(raw) === '100';
+        resetBtn.disabled = saving || String(raw) === '100';
         resetBtn.setAttribute('aria-label', d.resetAria);
-        resetBtn.disabled = saving;
-        resetWrap.append(resetBtn);
+        resetBtn.title = d.resetAria;
 
         const errEl = document.createElement('small');
-        errEl.className = 'field-hint';
+        errEl.className = 'bsu-param-err';
         errEl.setAttribute('role', 'alert');
-        errEl.style.color = 'var(--danger)';
         errEl.hidden = chk.ok;
         errEl.textContent = chk.ok ? '' : d.errPercent;
+
+        const tdEff = document.createElement('td');
+        tdEff.className = 'muted';
+        const updateOutcomeCell = valChk => {
+          if (!valChk.ok) { tdEff.textContent = '—'; return; }
+          tdEff.textContent = draft.enabled
+            ? `${valChk.value}% (×${fmtMult(valChk.value)})`
+            : `100% (${d.statusOff})`;
+        };
+        updateOutcomeCell(chk);
 
         num.oninput = () => {
           rowRawById.set(item.id, String(num.value));
@@ -333,7 +376,10 @@ const v14Favoured = (() => {
           num.setAttribute('aria-invalid', String(!v.ok));
           errEl.hidden = v.ok;
           errEl.textContent = v.ok ? '' : d.errPercent;
-          resetBtn.hidden = String(num.value) === '100';
+          const isBase = String(num.value) === '100';
+          resetBtn.disabled = saving || isBase;
+          resetBtn.classList.toggle('is-active', !saving && !isBase);
+          updateOutcomeCell(v);
           notifyChanged();
         };
         resetBtn.onclick = () => {
@@ -342,10 +388,12 @@ const v14Favoured = (() => {
           num.value = '100';
           num.setAttribute('aria-invalid', 'false');
           errEl.hidden = true;
-          resetBtn.hidden = true;
+          resetBtn.disabled = true;
+          resetBtn.classList.remove('is-active');
+          updateOutcomeCell({ ok: true, value: 100 });
           notifyChanged();
         };
-        tools.append(num, resetWrap);
+        tools.append(num, resetBtn);
         tdPct.append(tools, errEl);
 
         const tdAct = document.createElement('td');
@@ -361,47 +409,85 @@ const v14Favoured = (() => {
           notifyChanged();
         };
         tdAct.append(rmBtn);
-        tr.append(tdName, tdPct, tdAct);
+        tr.append(tdName, tdPct, tdEff, tdAct);
         rows.push(tr);
       }
       ui.tbody.replaceChildren(...rows);
     }
 
-    if (ui.pageOut) ui.pageOut.textContent = `${tablePage} / ${totalPages}`;
-    if (ui.prevPageBtn) ui.prevPageBtn.disabled = tablePage <= 1;
-    if (ui.nextPageBtn) ui.nextPageBtn.disabled = tablePage >= totalPages;
+    if (ui.pager) ui.pager.update(tablePage, totalPages);
   }
 
   function paintDynamic() {
     const d = L();
-    if (ui.onCb) { ui.onCb.checked = draft.enabled; ui.onCb.disabled = saving; }
-    if (ui.countBadge) ui.countBadge.textContent = d.countBadge(draft.areas.length, MAX_AREAS);
-
     const activeBonusCount = draft.areas.filter(a => {
       const v = validatePctStr(rowRawById.get(a.id) ?? String(a.percent));
       return v.ok && v.value > 100;
     }).length;
-    if (ui.statusBadge) {
-      ui.statusBadge.textContent = !draft.enabled ? d.statusOff : activeBonusCount > 0 ? d.statusOn : d.statusIdle;
+
+    if (ui.hdr) {
+      if (ui.hdr.onInput) {
+        ui.hdr.onInput.checked = draft.enabled;
+        ui.hdr.onInput.disabled = saving;
+      }
+      if (!loaded) {
+        ui.hdr.setStatus(d.loading, '');
+      } else if (!draft.enabled) {
+        ui.hdr.setStatus(d.statusOff, '');
+      } else if (activeBonusCount > 0) {
+        ui.hdr.setStatus(d.statusOn, 'ok');
+      } else {
+        ui.hdr.setStatus(d.statusIdle, 'warn');
+      }
+      if (ui.countBadge) ui.countBadge.textContent = d.countBadge(draft.areas.length, MAX_AREAS);
+      ui.hdr.setDirtyState({ dirty: isDirty(), valid: allRowsValid(), saving });
     }
 
+    const atLimit = draft.areas.length >= MAX_AREAS;
     const pChk = validatePctStr(pctRaw);
-    if (ui.pctIn) {
-      if (ui.pctIn.value !== pctRaw) ui.pctIn.value = pctRaw;
-      ui.pctIn.disabled = saving || draft.areas.length >= MAX_AREAS;
-      ui.pctIn.setAttribute('aria-invalid', String(!pChk.ok));
+    if (ui.pctRow) {
+      const syncVal = pctRaw === '100' ? '' : pctRaw;
+      ui.pctRow.sync(syncVal, pChk.ok ? '' : d.errPercent, saving || atLimit);
     }
-    if (ui.pctRange) {
-      ui.pctRange.disabled = saving || draft.areas.length >= MAX_AREAS;
-      if (pChk.ok) ui.pctRange.value = String(pChk.value);
-    }
-    if (ui.pctReset) {
-      ui.pctReset.hidden = String(pctRaw) === '100';
-      ui.pctReset.setAttribute('aria-label', d.resetAria);
-    }
-    if (ui.pctErr) {
-      ui.pctErr.hidden = pChk.ok;
-      ui.pctErr.textContent = pChk.ok ? '' : d.errPercent;
+
+    if (ui.listCard) ui.listCard.setEditCount(activeBonusCount);
+
+    // Always-visible live outcome in focus area
+    if (ui.live) {
+      let focusName = d.liveAreaNone;
+      let focusPct = 100;
+      let focusSub = d.liveIdleSub;
+      let focusTone = '';
+
+      if (selectedAreaId && pChk.ok) {
+        focusName = areaName(selectedAreaId);
+        focusPct = pChk.value;
+        focusSub = draft.enabled ? d.liveDraftSub : d.liveDisabledSub;
+        focusTone = pChk.value > 100 ? (draft.enabled ? 'accent' : '') : '';
+      } else if (draft.areas.length > 0) {
+        const best = draft.areas.find(a => Number(rowRawById.get(a.id) ?? a.percent) > 100) || draft.areas[0];
+        const bv = validatePctStr(rowRawById.get(best.id) ?? String(best.percent));
+        focusName = areaName(best.id);
+        focusPct = bv.ok ? bv.value : 100;
+        if (!draft.enabled) {
+          focusSub = d.liveDisabledSub;
+        } else if (focusPct > 100) {
+          focusSub = d.liveActiveSub(fmtMult(focusPct));
+          focusTone = 'ok';
+        } else {
+          focusSub = d.liveIdleSub;
+        }
+      } else if (!draft.enabled) {
+        focusSub = d.liveDisabledSub;
+      }
+
+      const shownPct = draft.enabled ? focusPct : 100;
+      ui.live.setMetric('area', focusName, { sub: focusSub });
+      ui.live.setMetric('chance', `${shownPct}% (×${fmtMult(shownPct)})`, { tone: focusTone });
+      ui.live.setMetric('active', `${activeBonusCount} / ${MAX_AREAS}`, {
+        tone: draft.enabled && activeBonusCount > 0 ? 'ok' : '',
+        sub: d.countBadge(draft.areas.length, MAX_AREAS),
+      });
     }
 
     if (ui.effectLine) {
@@ -416,67 +502,55 @@ const v14Favoured = (() => {
       }
     }
 
-    if (ui.previewBox) {
-      ui.previewBox.hidden = !previewOpen;
-      if (previewOpen) {
-        const lines = [];
-        if (!draft.enabled) lines.push(d.previewOff);
-        else if (activeBonusCount === 0) lines.push(d.previewIdle);
-        else {
-          for (const a of draft.areas) {
-            const v = validatePctStr(rowRawById.get(a.id) ?? String(a.percent));
-            if (v.ok && v.value > 100) lines.push(d.effectAfter(areaName(a.id), v.value));
-          }
-        }
-        ui.previewList.replaceChildren(...lines.map(txt => {
-          const div = document.createElement('div');
-          div.textContent = txt;
-          return div;
-        }));
-      }
-    }
     paintAreaSelect();
   }
 
   function paint() {
     const d = L();
     if (!ui.root) return;
-    if (ui.titleEl) ui.titleEl.textContent = d.title;
-    if (ui.onLbl) ui.onLbl.textContent = d.on;
-    if (ui.tryBtn) ui.tryBtn.textContent = d.preview;
+    if (ui.hdr) {
+      ui.hdr.localize({ title: d.title, desc: d.desc, enable: d.on });
+    }
     if (ui.refreshBtn) ui.refreshBtn.textContent = d.refresh;
+    if (ui.live) {
+      ui.live.localize({
+        title: d.liveTitle,
+        baseNote: d.liveBase,
+        labels: {
+          area: d.liveMetricArea,
+          chance: d.liveMetricChance,
+          active: d.liveMetricActive,
+        },
+      });
+    }
+    if (ui.errNotice) {
+      ui.errNotice.set(d.errLoad, loadFailed, 'danger');
+      if (ui.errNotice.actionBtn) ui.errNotice.actionBtn.textContent = d.retry;
+    }
+    if (ui.modeNotice) ui.modeNotice.set(d.modeNote, true, 'info');
+    if (ui.addCard) ui.addCard.setHeader(d.addCardTitle, d.addCardDesc);
+    if (ui.listCard) ui.listCard.setHeader(d.listCardTitle, d.listCardDesc);
     if (ui.mainLbl) ui.mainLbl.textContent = d.main;
-    if (ui.secondLbl) ui.secondLbl.textContent = d.second;
     if (ui.areaFilterLbl) ui.areaFilterLbl.textContent = d.search;
     if (ui.areaFilterIn) ui.areaFilterIn.placeholder = d.searchPh;
+    if (ui.pctRow) {
+      ui.pctRow.localize({
+        label: d.second,
+        rangeText: d.rangePct,
+        resetAria: d.resetAria,
+      });
+    }
     if (ui.addBtn) ui.addBtn.textContent = d.addBtn;
-    if (ui.modeNote) ui.modeNote.textContent = d.modeNote;
-    if (ui.previewTitle) ui.previewTitle.textContent = d.previewTitle;
-    if (ui.moreSummary) ui.moreSummary.textContent = d.more;
     if (ui.tblSearchLbl) ui.tblSearchLbl.textContent = d.search;
     if (ui.tblSearchIn) ui.tblSearchIn.placeholder = d.searchPh;
     if (ui.changedLbl) ui.changedLbl.textContent = d.changedOnly;
     if (ui.region) ui.region.setAttribute('aria-label', d.allRegion);
     if (ui.thArea) ui.thArea.textContent = d.thArea;
     if (ui.thChance) ui.thChance.textContent = d.thChance;
+    if (ui.thEffect) ui.thEffect.textContent = d.thEffect;
     if (ui.thAction) ui.thAction.textContent = d.thAction;
-    if (ui.prevPageBtn) ui.prevPageBtn.textContent = d.previous;
-    if (ui.nextPageBtn) ui.nextPageBtn.textContent = d.next;
+    if (ui.pager) ui.pager.localize();
 
-    if (ui.errBox) {
-      ui.errBox.hidden = !loadFailed;
-      if (loadFailed) {
-        const msg = document.createElement('span');
-        msg.textContent = d.errLoad;
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.className = 'btn-sm';
-        retry.id = 'v1437RetryBtn';
-        retry.textContent = d.retry;
-        retry.onclick = () => loadData();
-        ui.errBox.replaceChildren(msg, retry);
-      }
-    }
     paintRows();
     paintDynamic();
   }
@@ -484,11 +558,12 @@ const v14Favoured = (() => {
   async function loadData(preserveDraft = false) {
     if (!mounted) return;
     const myGen = ++reqGen;
+    const reqLang = curLang();
     const sig = makeLocalSignal();
     loadFailed = false;
-    if (ui.statusBadge && !loaded) ui.statusBadge.textContent = L().loading;
+    if (ui.hdr && !loaded) ui.hdr.setStatus(L().loading, '');
     const res = await BS14.getSection(SLUG, {
-      query: { lang: curLang() },
+      query: { lang: reqLang },
       signal: sig,
       isCurrent: () => active && myGen === reqGen,
     });
@@ -498,6 +573,7 @@ const v14Favoured = (() => {
       paint();
       return;
     }
+    loadedLang = reqLang;
     const rawAreas = Array.isArray(res.data.meta?.areas) ? res.data.meta.areas : [];
     catalog = rawAreas.map(a => ({ id: String(a.id || ''), name: String(a.name || a.id || '') })).filter(a => a.id);
     catalogById = new Map(catalog.map(a => [a.id, a]));
@@ -565,43 +641,8 @@ const v14Favoured = (() => {
     ui.root = root;
     wireNav();
 
-    let titleEl = root.querySelector('#v1437Title');
-    if (!titleEl) {
-      titleEl = document.createElement('h2');
-      titleEl.id = 'v1437Title';
-      titleEl.setAttribute('tabindex', '-1');
-      root.append(titleEl);
-    }
-    ui.titleEl = titleEl;
-
-    const topTools = document.createElement('div');
-    topTools.className = 'v14-tools';
-    const onWrap = document.createElement('label');
-    onWrap.style.display = 'inline-flex';
-    onWrap.style.alignItems = 'center';
-    onWrap.style.gap = '6px';
-    const onCb = document.createElement('input');
-    onCb.type = 'checkbox';
-    onCb.className = 'bs-toggle';
-    onCb.id = 'v1437On';
-    onCb.onchange = () => { draft.enabled = onCb.checked; notifyChanged(); };
-    const onLbl = document.createElement('span');
-    onWrap.append(onCb, onLbl);
-
-    const statusBadge = document.createElement('span');
-    statusBadge.className = 'badge';
-    statusBadge.id = 'v1437Status';
-    statusBadge.setAttribute('role', 'status');
-
-    const countBadge = document.createElement('span');
-    countBadge.className = 'badge';
-    countBadge.id = 'v1437Count';
-
-    const tryBtn = document.createElement('button');
-    tryBtn.type = 'button';
-    tryBtn.className = 'btn-sm';
-    tryBtn.id = 'v1437TryBtn';
-    tryBtn.onclick = () => { previewOpen = !previewOpen; paintDynamic(); };
+    const titleEl = root.querySelector('#v1437Title');
+    root.classList.add('bsu-sheet');
 
     const refreshBtn = document.createElement('button');
     refreshBtn.type = 'button';
@@ -609,84 +650,102 @@ const v14Favoured = (() => {
     refreshBtn.id = 'v1437RefreshBtn';
     refreshBtn.onclick = () => loadData(true);
 
-    topTools.append(onWrap, statusBadge, countBadge, tryBtn, refreshBtn);
+    const hdr = BSUI.createEditorHeader({
+      prefix: 'v1437',
+      titleEl,
+      titleId: 'v1437Title',
+      statusId: 'v1437Status',
+      onId: 'v1437On',
+      badges: [{ id: 'v1437Count', className: 'bsu-scope-badge' }],
+      extraActions: [refreshBtn],
+      onToggle: checked => { draft.enabled = checked; paintRows(); notifyChanged(); },
+      onSave: () => saveChanges(),
+      onDiscard: () => discardDraft(),
+    });
+    const countBadge = hdr.scopeBadges[0] || null;
 
-    const errBox = document.createElement('div');
-    errBox.className = 'v14-tools warn-banner';
-    errBox.id = 'v1437ErrBox';
-    errBox.setAttribute('role', 'alert');
-    errBox.hidden = true;
+    const live = BSUI.createLiveSummary({
+      id: 'v1437LiveSummary',
+      cols: 3,
+      items: [
+        { key: 'area' },
+        { key: 'chance' },
+        { key: 'active' },
+      ],
+    });
 
-    const row = document.createElement('div');
-    row.className = 'v14-row';
-    row.style.marginTop = '12px';
+    const errNotice = BSUI.createNotice({
+      id: 'v1437ErrBox',
+      tone: 'danger',
+      role: 'alert',
+      hidden: true,
+      retryId: 'v1437RetryBtn',
+      onAction: () => loadData(true),
+    });
 
-    const areaWrap = document.createElement('label');
-    areaWrap.setAttribute('for', 'v1437AreaSel');
-    const mainLbl = document.createElement('span');
-    mainLbl.id = 'v1437Main';
-    const areaSel = document.createElement('select');
-    areaSel.id = 'v1437AreaSel';
-    areaSel.onchange = () => { selectedAreaId = areaSel.value || ''; paintDynamic(); };
-    areaWrap.append(mainLbl, areaSel);
+    const modeNotice = BSUI.createNotice({
+      id: 'v1437ModeNote',
+      tone: 'info',
+    });
 
-    const filterWrap = document.createElement('label');
-    filterWrap.setAttribute('for', 'v1437AreaFilter');
-    const areaFilterLbl = document.createElement('span');
+    const grid = BSUI.createGroupGrid();
+
+    // Left card: Add favoured area
+    const addCard = BSUI.createGroupCard({ id: 'v1437AddCard' });
+
+    const areaForm = document.createElement('div');
+    areaForm.className = 'bsu-form-grid cols-2';
+
+    const filterField = document.createElement('div');
+    filterField.className = 'bsu-field';
+    const areaFilterLbl = document.createElement('label');
+    areaFilterLbl.setAttribute('for', 'v1437AreaFilter');
     const areaFilterIn = document.createElement('input');
     areaFilterIn.type = 'search';
     areaFilterIn.id = 'v1437AreaFilter';
     areaFilterIn.oninput = () => { areaFilter = areaFilterIn.value || ''; paintAreaSelect(); };
-    filterWrap.append(areaFilterLbl, areaFilterIn);
+    filterField.append(areaFilterLbl, areaFilterIn);
 
-    const pctWrap = document.createElement('div');
-    const secondLbl = document.createElement('label');
-    secondLbl.id = 'v1437Second';
-    secondLbl.setAttribute('for', 'v1437Pct');
-    const pctTools = document.createElement('div');
-    pctTools.className = 'v14-tools';
-    const pctRange = document.createElement('input');
-    pctRange.type = 'range';
-    pctRange.id = 'v1437PctRange';
-    pctRange.min = '100';
-    pctRange.max = '200';
-    pctRange.step = '1';
-    pctRange.value = '120';
-    const pctIn = document.createElement('input');
-    pctIn.type = 'number';
-    pctIn.id = 'v1437Pct';
-    pctIn.min = '100';
-    pctIn.max = '200';
-    pctIn.step = '1';
-    pctIn.value = '120';
-    pctIn.setAttribute('aria-describedby', 'v1437PctErr');
-    const pctResetWrap = document.createElement('span');
-    const pctReset = document.createElement('button');
-    pctReset.type = 'button';
-    pctReset.className = 'btn-sm';
-    pctReset.id = 'v1437PctReset';
-    pctReset.textContent = '↺';
-    pctReset.onclick = () => { pctRaw = '100'; paintDynamic(); };
-    pctResetWrap.append(pctReset);
-    pctRange.oninput = () => { pctRaw = String(pctRange.value); paintDynamic(); };
-    pctIn.oninput = () => { pctRaw = String(pctIn.value); paintDynamic(); };
-    pctTools.append(pctRange, pctIn, pctResetWrap);
-    const pctErr = document.createElement('div');
-    pctErr.id = 'v1437PctErr';
-    pctErr.className = 'field-hint';
-    pctErr.setAttribute('role', 'alert');
-    pctErr.style.color = 'var(--danger)';
-    pctErr.hidden = true;
-    pctWrap.append(secondLbl, pctTools, pctErr);
+    const areaField = document.createElement('div');
+    areaField.className = 'bsu-field';
+    const mainLbl = document.createElement('label');
+    mainLbl.id = 'v1437Main';
+    mainLbl.setAttribute('for', 'v1437AreaSel');
+    const areaSel = document.createElement('select');
+    areaSel.id = 'v1437AreaSel';
+    areaSel.onchange = () => { selectedAreaId = areaSel.value || ''; paintDynamic(); };
+    areaField.append(mainLbl, areaSel);
 
-    row.append(areaWrap, filterWrap, pctWrap);
+    areaForm.append(filterField, areaField);
 
-    const actionTools = document.createElement('div');
-    actionTools.className = 'v14-tools';
-    actionTools.style.marginTop = '8px';
+    const pctRow = BSUI.createParamRow({
+      labelId: 'v1437Second',
+      inputId: 'v1437Pct',
+      rangeId: 'v1437PctRange',
+      errId: 'v1437PctErr',
+      min: 100,
+      max: 200,
+      step: 1,
+      baseValue: 100,
+      defaultSlider: 100,
+      unit: '%',
+      onChange: raw => {
+        pctRaw = raw === '' ? '100' : String(raw);
+        paintDynamic();
+      },
+    });
+
+    const limitNotice = BSUI.createNotice({
+      id: 'v1437LimitHint',
+      tone: 'warn',
+      hidden: true,
+    });
+
+    const actionBar = document.createElement('div');
+    actionBar.className = 'bsu-inline-bar';
     const addBtn = document.createElement('button');
     addBtn.type = 'button';
-    addBtn.className = 'btn-sm primary';
+    addBtn.className = 'btn primary';
     addBtn.id = 'v1437AddBtn';
     addBtn.onclick = () => {
       const d = L();
@@ -715,126 +774,72 @@ const v14Favoured = (() => {
     const effectLine = document.createElement('span');
     effectLine.id = 'v1437EffectLine';
     effectLine.className = 'muted';
-    const limitHint = document.createElement('span');
-    limitHint.id = 'v1437LimitHint';
-    limitHint.className = 'field-hint';
-    limitHint.style.color = 'var(--danger)';
-    limitHint.hidden = true;
-    actionTools.append(addBtn, effectLine, limitHint);
+    actionBar.append(addBtn, effectLine);
 
-    const modeNote = document.createElement('div');
-    modeNote.className = 'studio-explainer';
-    modeNote.style.marginTop = '8px';
+    addCard.body.append(areaForm, pctRow.el, limitNotice.el, actionBar);
 
-    const previewBox = document.createElement('div');
-    previewBox.className = 'v14-card studio-notice';
-    previewBox.id = 'v1437PreviewBox';
-    previewBox.setAttribute('role', 'status');
-    previewBox.style.marginTop = '12px';
-    previewBox.hidden = true;
-    const previewTitle = document.createElement('strong');
-    const previewList = document.createElement('div');
-    previewBox.append(previewTitle, previewList);
+    // Right card: Configured areas table
+    const listCard = BSUI.createGroupCard({ id: 'v1437ListCard', titleId: 'v1437More' });
 
-    const moreDet = document.createElement('details');
-    moreDet.id = 'v1437MoreDet';
-    moreDet.style.marginTop = '12px';
-    const moreSummary = document.createElement('summary');
-    moreSummary.id = 'v1437More';
-    moreSummary.style.cursor = 'pointer';
-    moreSummary.style.fontWeight = '600';
-
-    const tblTools = document.createElement('div');
-    tblTools.className = 'v14-tools';
-    tblTools.style.marginTop = '8px';
+    const tblBar = document.createElement('div');
+    tblBar.className = 'bsu-inline-bar';
     const tblSearchWrap = document.createElement('label');
+    tblSearchWrap.className = 'bsu-inline-group';
     const tblSearchLbl = document.createElement('span');
     const tblSearchIn = document.createElement('input');
     tblSearchIn.type = 'search';
     tblSearchIn.id = 'v1437TableSearch';
     tblSearchIn.oninput = () => { tableQuery = tblSearchIn.value || ''; tablePage = 1; paintRows(); };
-    tblSearchWrap.append(tblSearchLbl, document.createTextNode(' '), tblSearchIn);
+    tblSearchWrap.append(tblSearchLbl, tblSearchIn);
 
     const chWrap = document.createElement('label');
-    chWrap.style.display = 'inline-flex';
-    chWrap.style.alignItems = 'center';
-    chWrap.style.gap = '6px';
+    chWrap.className = 'bsu-toggle-pill';
     const chCb = document.createElement('input');
     chCb.type = 'checkbox';
+    chCb.className = 'bs-toggle';
     chCb.id = 'v1437ChangedOnly';
     chCb.onchange = () => { changedOnly = chCb.checked; tablePage = 1; paintRows(); };
     const changedLbl = document.createElement('span');
     chWrap.append(chCb, changedLbl);
-    tblTools.append(tblSearchWrap, chWrap);
+    tblBar.append(tblSearchWrap, chWrap);
 
     const region = document.createElement('div');
+    region.className = 'bsu-table-card';
     region.setAttribute('role', 'region');
     region.setAttribute('tabindex', '0');
     const table = document.createElement('table');
+    table.className = 'bsu-table';
     const thead = document.createElement('thead');
     const hr = document.createElement('tr');
     const thArea = document.createElement('th'); thArea.scope = 'col';
     const thChance = document.createElement('th'); thChance.scope = 'col';
+    const thEffect = document.createElement('th'); thEffect.scope = 'col';
     const thAction = document.createElement('th'); thAction.scope = 'col';
-    hr.append(thArea, thChance, thAction);
+    hr.append(thArea, thChance, thEffect, thAction);
     thead.append(hr);
     const tbody = document.createElement('tbody');
     tbody.id = 'v1437Rows';
     table.append(thead, tbody);
     region.append(table);
 
-    const pager = document.createElement('div');
-    pager.className = 'v14-tools';
-    const prevPageBtn = document.createElement('button');
-    prevPageBtn.type = 'button';
-    prevPageBtn.className = 'btn-sm';
-    prevPageBtn.onclick = () => { if (tablePage > 1) { tablePage--; paintRows(); } };
-    const pageOut = document.createElement('output');
-    pageOut.setAttribute('aria-live', 'polite');
-    const nextPageBtn = document.createElement('button');
-    nextPageBtn.type = 'button';
-    nextPageBtn.className = 'btn-sm';
-    nextPageBtn.onclick = () => { tablePage++; paintRows(); };
-    pager.append(prevPageBtn, pageOut, nextPageBtn);
+    const pager = BSUI.createPager({
+      id: 'v1437Pager',
+      onPrev: () => { if (tablePage > 1) { tablePage--; paintRows(); } },
+      onNext: () => { tablePage++; paintRows(); },
+    });
 
-    moreDet.append(moreSummary, tblTools, region, pager);
-    root.append(topTools, errBox, row, actionTools, modeNote, previewBox, moreDet);
+    listCard.body.append(tblBar, region, pager.el);
+    grid.append(addCard.el, listCard.el);
 
-    ui.onCb = onCb;
-    ui.onLbl = onLbl;
-    ui.statusBadge = statusBadge;
-    ui.countBadge = countBadge;
-    ui.tryBtn = tryBtn;
-    ui.refreshBtn = refreshBtn;
-    ui.errBox = errBox;
-    ui.mainLbl = mainLbl;
-    ui.areaSel = areaSel;
-    ui.areaFilterLbl = areaFilterLbl;
-    ui.areaFilterIn = areaFilterIn;
-    ui.secondLbl = secondLbl;
-    ui.pctRange = pctRange;
-    ui.pctIn = pctIn;
-    ui.pctReset = pctReset;
-    ui.pctErr = pctErr;
-    ui.addBtn = addBtn;
-    ui.effectLine = effectLine;
-    ui.limitHint = limitHint;
-    ui.modeNote = modeNote;
-    ui.previewBox = previewBox;
-    ui.previewTitle = previewTitle;
-    ui.previewList = previewList;
-    ui.moreSummary = moreSummary;
-    ui.tblSearchLbl = tblSearchLbl;
-    ui.tblSearchIn = tblSearchIn;
-    ui.changedLbl = changedLbl;
-    ui.region = region;
-    ui.thArea = thArea;
-    ui.thChance = thChance;
-    ui.thAction = thAction;
-    ui.tbody = tbody;
-    ui.prevPageBtn = prevPageBtn;
-    ui.pageOut = pageOut;
-    ui.nextPageBtn = nextPageBtn;
+    root.replaceChildren(hdr.el, live.el, errNotice.el, modeNotice.el, grid);
+
+    Object.assign(ui, {
+      hdr, countBadge, refreshBtn, live, errNotice, modeNotice,
+      addCard, listCard, mainLbl, areaSel, areaFilterLbl, areaFilterIn,
+      pctRow, addBtn, effectLine, limitNotice,
+      tblSearchLbl, tblSearchIn, changedLbl, region,
+      thArea, thChance, thEffect, thAction, tbody, pager,
+    });
 
     paint();
   }
@@ -848,6 +853,7 @@ const v14Favoured = (() => {
   function localize() {
     if (!mounted) return;
     paint();
+    if (active && loaded && loadedLang !== curLang()) loadData(true);
   }
 
   function leave() {
@@ -880,12 +886,7 @@ const v14Favoured = (() => {
       notifyChanged();
       return true;
     },
-    discard: () => {
-      draft = cloneConfig(last);
-      syncRowRaws();
-      paint();
-      if (typeof studioNav !== 'undefined' && typeof studioNav.refresh === 'function') studioNav.refresh(VIEW_KEY);
-    },
+    discard: discardDraft,
     save: saveChanges,
   };
 })();
