@@ -472,7 +472,6 @@ window.filterStudio = async (host, lang, request, signal) => {
         button(t('Скачать .filter', 'Download .filter'), () => call('generate', {}, d => download(d.text, exportFileName())), 'lf-primary'));
       const toggle = input('checkbox', cfg.balance, v => { cfg.balance = v; focus = ''; drops = []; render(); });
       toggle.className = 'bs-toggle lf-weights';
-      const counter = el('b', 'lf-count', String(cfg.balance ? data.shiftCount : 0));
       const hint = [
         t('Включая прочее', 'Includes unmatched'),
         t('Без свитков мудрости', 'No wisdom scrolls'),
@@ -535,7 +534,7 @@ window.filterStudio = async (host, lang, request, signal) => {
           b.title = groups[g];
           b.append(el('span', 'lf-nav-lbl', groups[g]));
           if (g === 'balance') {
-            const meta = el('span', 'lf-nav-meta' + (shiftTotal > 0 ? ' is-shift' : ''), String(shiftTotal));
+            const meta = el('span', 'lf-nav-meta lf-count' + (shiftTotal > 0 ? ' is-shift' : ''), String(shiftTotal));
             meta.title = t('Предметов со сдвинутым тиром', 'Items with shifted tier');
             b.append(meta);
           } else if (g === 'default') {

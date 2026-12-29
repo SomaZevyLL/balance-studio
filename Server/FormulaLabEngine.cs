@@ -32,6 +32,7 @@ public enum FormulaMode
     C1,
     C30,
     C40,
+    C60,
     C75,
     C90,
     C100,
@@ -720,6 +721,7 @@ public static class FormulaTemplateEngine
             FormulaMode.C1 => $"clamp(code * {ps} / 100, 0, 1)",
             FormulaMode.C30 => $"clamp(code * {ps} / 100, 1, 30)",
             FormulaMode.C40 => $"clamp(code * {ps} / 100, 0, 40)",
+            FormulaMode.C60 => $"clamp(code * {ps} / 100, 1, 60)",
             FormulaMode.C75 => $"clamp(code * {ps} / 100, 0, 75)",
             FormulaMode.C90 => (spec.PreserveNegativeSign || string.Equals(spec.Id, "charge_physical_reduction_capped", StringComparison.Ordinal))
                 ? $"min(90, code * {ps} / 100)"
@@ -853,6 +855,7 @@ public static class FormulaTemplateEngine
         FormulaMode.T3600 => value is >= 0d and <= 3600d,
         FormulaMode.C30 => value is >= 1d and <= 30d,
         FormulaMode.C40 => value is >= 0d and <= 40d,
+        FormulaMode.C60 => value is >= 1d and <= 60d,
         FormulaMode.C75 => value is >= 0d and <= 75d,
         FormulaMode.C90 => preserveNegativeSign ? value <= 90d : value is >= 0d and <= 90d,
         FormulaMode.C100 => preserveNegativeSign ? value is >= -100d and <= 100d : value is >= 0d and <= 100d,

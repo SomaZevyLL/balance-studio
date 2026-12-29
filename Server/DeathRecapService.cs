@@ -178,6 +178,7 @@ public sealed partial class DeathRecapService : IDisposable
     internal const byte FlagSpell = 1 << 0;
     internal const byte FlagRanged = 1 << 1;
     internal const byte FlagSecondary = 1 << 2;
+    internal const byte FlagReflected = 1 << 3;
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -369,6 +370,7 @@ public sealed partial class DeathRecapService : IDisposable
     IDisposable? _incomingSub, _attackerSub, _depletedSub, _diedSub;
     IDisposable? _hitReceivedSub;
     IDisposable? _monsterHitSub;
+    IDisposable? _selfHitSub;
     IDisposable? _dotSub;
     IDisposable? _deathSub;
     IDisposable? _areaTickSub;
@@ -425,6 +427,7 @@ public sealed partial class DeathRecapService : IDisposable
             _diedSub = GameEvents.PlayerDied.Add(id, OnPlayerDied);
             _hitReceivedSub = GameEvents.HitReceived.Add(id, OnHitReceived);
             _monsterHitSub = GameEvents.MonsterHitTaken.Add(id, OnMonsterHitTaken);
+            _selfHitSub = GameEvents.SelfHitTaken.Add(id, OnSelfHitTaken);
             _dotSub = GameEvents.PlayerDamageOverTime.Add(id, OnPlayerDamageOverTime);
             _deathSub = GameEvents.PlayerDeath.Add(id, OnPlayerDeath);
             _areaTickSub = GameEvents.AreaTick.Add(id, GameEvents.Always(OnAreaTick));
@@ -598,6 +601,92 @@ public sealed partial class DeathRecapService : IDisposable
 
             ring.RecentAttacker = attacker;
             ring.AttackerAt = now;
+            if (lifeAfter == 0)
+                CaptureLethalSnapshotLocked(player, ring, now);
+            else
+                RefreshAliveBuffsLocked(player, ring, now);
+        }
+    }
+
+    /// <summary>
+    /// Hot path: GameEvents.SelfHitTaken. Captures reflected damage, thorns, released impales,
+    /// and player self-damage (Forbidden Rite, Boneshatter, Scold's Bridle, etc.) into the
+    /// fixed ring buffer with zero allocations when disabled or after ring creation.
+    /// </summary>
+    internal void OnSelfHitTaken(SelfHitTaken hit)
+    {
+        if (Volatile.Read(ref _disposed) != 0 || !_config.Enabled) return;
+        if (hit is null || hit.Player is null) return;
+
+        var player = hit.Player;
+        var ring = GetOrCreateRing(player);
+        double now = double.IsFinite(hit.Now) ? hit.Now : SafeAreaTime(player);
+
+        int inPhys = PacketInt(hit.Incoming, DamageType.Physical);
+        int inFire = PacketInt(hit.Incoming, DamageType.Fire);
+        int inCold = PacketInt(hit.Incoming, DamageType.Cold);
+        int inLight = PacketInt(hit.Incoming, DamageType.Lightning);
+        int inChaos = PacketInt(hit.Incoming, DamageType.Chaos);
+
+        int tkPhys = PacketInt(hit.Taken, DamageType.Physical);
+        int tkFire = PacketInt(hit.Taken, DamageType.Fire);
+        int tkCold = PacketInt(hit.Taken, DamageType.Cold);
+        int tkLight = PacketInt(hit.Taken, DamageType.Lightning);
+        int tkChaos = PacketInt(hit.Taken, DamageType.Chaos);
+
+        uint lifeAfter = player.PlayerLife;
+        uint esAfter = player.EnergyShield.Current;
+        uint wardAfter = player.Ward.Current;
+
+        var source = hit.Source;
+        uint sourceId = source?.ObjectId ?? 0;
+        byte flags = hit.Reflected ? FlagReflected : (byte)0;
+
+        lock (ring.Gate)
+        {
+            ref var slot = ref ring.Samples[ring.Head];
+            slot = new DamageSample
+            {
+                Timestamp = now,
+                Sequence = ++ring.Sequence,
+                DotBucket = 0,
+                Kind = DamageSampleKind.Self,
+                DotType = DamageType.Physical,
+                InPhys = inPhys,
+                InFire = inFire,
+                InCold = inCold,
+                InLightning = inLight,
+                InChaos = inChaos,
+                TakenPhys = tkPhys,
+                TakenFire = tkFire,
+                TakenCold = tkCold,
+                TakenLightning = tkLight,
+                TakenChaos = tkChaos,
+                TotalDamage = Math.Max(0, hit.Damage),
+                Blocked = false,
+                Crit = false,
+                SkillId = 0,
+                Effect = -1,
+                AttackFlags = flags,
+                AttackerId = sourceId,
+                AttackerRarity = source is not null ? (byte)source.Rarity : (byte)0,
+                AttackerLevel = source?.Level ?? (byte)0,
+                Attacker = source,
+                LifeAfter = lifeAfter,
+                EsAfter = esAfter,
+                WardAfter = wardAfter,
+                DotTicks = 1,
+            };
+
+            ring.Head = (ring.Head + 1) % PlayerDamageRing.Capacity;
+            if (ring.Count < PlayerDamageRing.Capacity)
+                ring.Count++;
+
+            if (source is not null)
+            {
+                ring.RecentAttacker = source;
+                ring.AttackerAt = now;
+            }
             if (lifeAfter == 0)
                 CaptureLethalSnapshotLocked(player, ring, now);
             else
@@ -957,6 +1046,9 @@ public sealed partial class DeathRecapService : IDisposable
         if (string.Equals(clean, SelfDamageSourceLabel, StringComparison.OrdinalIgnoreCase))
             return ru ? "Самоурон / механики" : "Self-damage / Mechanics";
 
+        if (kb.SourceKind == "self" && string.Equals(kb.AttackStyle, "Reflect", StringComparison.OrdinalIgnoreCase))
+            return (ru ? "Отражение: " : "Reflect: ") + clean;
+
         if (ru)
         {
             if (string.Equals(clean, "Ignite (Fire DoT)", StringComparison.OrdinalIgnoreCase)) return "Поджог (огонь)";
@@ -1206,14 +1298,22 @@ public sealed partial class DeathRecapService : IDisposable
             {
                 DamageSampleKind.Hit => ResolveMonsterName(s.Attacker),
                 DamageSampleKind.Dot => ResolveDotSourceLabel(s.DotType, ignite, bleeding, poisonStacks, rawBuffIds),
+                DamageSampleKind.Self => s.Attacker is not null ? ResolveMonsterName(s.Attacker) : SelfDamageSourceLabel,
                 _ => SelfDamageSourceLabel,
             };
 
-            var skill = s.Kind == DamageSampleKind.Hit ? ResolveSkill(s) : new SkillLabel("", null);
+            var skill = s.Kind switch
+            {
+                DamageSampleKind.Hit => ResolveSkill(s),
+                DamageSampleKind.Self when (s.AttackFlags & FlagReflected) != 0 => new SkillLabel("Reflected Damage", "Отражённый урон"),
+                DamageSampleKind.Self when s.Attacker is not null => new SkillLabel("Self-damage", "Самоурон"),
+                _ => new SkillLabel("", null),
+            };
             string style = s.Kind switch
             {
                 DamageSampleKind.Hit => ResolveAttackStyle(s.AttackFlags),
                 DamageSampleKind.Dot => "DoT",
+                DamageSampleKind.Self => (s.AttackFlags & FlagReflected) != 0 ? "Reflect" : "Self",
                 _ => "Self",
             };
 
@@ -1235,7 +1335,7 @@ public sealed partial class DeathRecapService : IDisposable
                 LifeAfter: s.LifeAfter,
                 EsAfter: s.EsAfter,
                 WardAfter: s.WardAfter,
-                Incoming: s.Kind == DamageSampleKind.Hit ? SumPacket(s.InPhys, s.InFire, s.InCold, s.InLightning, s.InChaos) : null,
+                Incoming: s.Kind is DamageSampleKind.Hit or DamageSampleKind.Self ? SumPacket(s.InPhys, s.InFire, s.InCold, s.InLightning, s.InChaos) : null,
                 Taken: SumPacket(p, f, c, l, ch),
                 PreTick: s.Kind == DamageSampleKind.Dot,
                 SkillNameRu: skill.Ru));
@@ -1244,7 +1344,7 @@ public sealed partial class DeathRecapService : IDisposable
         DeathKillerInfo killingBlow;
         // HP is post-payment for hits, pre-payment for DoT. Never use the sum of
         // earlier bucket ticks to explain the final drop. Chaos can bypass ES.
-        int lethal = windowSamples.FindLastIndex(static s => s.Kind == DamageSampleKind.Hit && s.LifeAfter == 0);
+        int lethal = windowSamples.FindLastIndex(static s => s.Kind is DamageSampleKind.Hit or DamageSampleKind.Self && s.LifeAfter == 0);
         if (lethal < 0)
             lethal = windowSamples.FindLastIndex(s => s.Kind == DamageSampleKind.Dot && s.Timestamp == dotAt
                 && (s.LifeAfter == 0 || (aliveAt <= dotAt
@@ -1316,6 +1416,22 @@ public sealed partial class DeathRecapService : IDisposable
                     SkillNameRu: lastEvt.SkillNameRu,
                     Effects: KillerEffects(player.Area, last.Attacker));
             }
+            else if (last.Kind == DamageSampleKind.Self)
+            {
+                killingBlow = new DeathKillerInfo(
+                    SourceKind: "self",
+                    Name: lastEvt.Source,
+                    Rarity: last.Attacker is not null ? ResolveRarityName(last.AttackerRarity) : "",
+                    Level: last.Attacker is not null ? last.AttackerLevel : 0,
+                    SkillName: lastEvt.SkillName,
+                    AttackStyle: lastEvt.AttackStyle,
+                    Crit: false,
+                    Blocked: false,
+                    Damage: lastEvt.Damage,
+                    Mods: last.Attacker is not null ? ResolveMonsterMods(last.Attacker) : [],
+                    SkillNameRu: lastEvt.SkillNameRu,
+                    Effects: last.Attacker is not null ? KillerEffects(player.Area, last.Attacker) : null);
+            }
             else
             {
                 killingBlow = new DeathKillerInfo(
@@ -1349,7 +1465,7 @@ public sealed partial class DeathRecapService : IDisposable
             ChaosPct: Pct(sumChaos));
 
         // The DoT callback precedes payment. Read final resource balances at death.
-        int physicalHit = hasRecentLethalSample && windowSamples[lethal].Kind == DamageSampleKind.Hit
+        int physicalHit = hasRecentLethalSample && windowSamples[lethal].Kind is DamageSampleKind.Hit or DamageSampleKind.Self
             ? windowSamples[lethal].InPhys : 0;
         var defences = new DeathDefencesSnapshot(
             MaxLife: defStruct.MaxLife,
@@ -2130,6 +2246,8 @@ public sealed partial class DeathRecapService : IDisposable
             _hitReceivedSub = null;
             _monsterHitSub?.Dispose();
             _monsterHitSub = null;
+            _selfHitSub?.Dispose();
+            _selfHitSub = null;
             _dotSub?.Dispose();
             _dotSub = null;
             _deathSub?.Dispose();

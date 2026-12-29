@@ -305,6 +305,8 @@ public sealed class CurrencyExchangeEngine : IDisposable
         double clamped = double.IsFinite(goldFeeMultiplier)
             ? Math.Round(Math.Clamp(goldFeeMultiplier, CurrencyExchangeConfig.MinGoldFeeMultiplier, CurrencyExchangeConfig.MaxGoldFeeMultiplier), 4)
             : 1.0;
+        if (clamped <= 0.0)
+            return "0";
         string mul = clamped.ToString("0.####", CultureInfo.InvariantCulture);
         string inv = Math.Max(clamped, 0.01).ToString("0.####", CultureInfo.InvariantCulture);
         return $"items_per_gold > 0 ? max(1, round(base_fee / {inv})) : max(1, round(base_fee * {mul}))";

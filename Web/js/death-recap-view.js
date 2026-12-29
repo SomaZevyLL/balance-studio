@@ -15,7 +15,7 @@ const DR_VIEW_I18N = {
     stonePill: 'Stone (Стойка песка)',
     mixed: 'За окно суммируются потери HP/ES от ударов и урон DoT после защит.',
     legacy: 'В старой записи нет разбивки по этапам. Сохранённый урон мог включать блок и поглощение.',
-    saved: 'Записано', block: 'Блок', crit: 'Крит', self: 'Самоурон', mana: 'Мана', life: 'Здоровье',
+    saved: 'Записано', block: 'Блок', crit: 'Крит', self: 'Самоурон', reflectBadge: 'Отражение', mana: 'Мана', life: 'Здоровье',
     lowLife: 'Мало здоровья', lowMana: 'Мало маны', shield: 'Энерг. щит', ward: 'Барьер',
     armour: 'Броня', estimate: 'оценка снижения физ. урона', evasion: 'Уклонение', blocks: 'Блок атак / чар',
     suppress: 'Подавление чар', effect: 'эффект', fort: 'Укрепление', charges: 'Заряды E / F / P',
@@ -38,7 +38,7 @@ const DR_VIEW_I18N = {
     stonePill: 'Stone (Sand Stance)',
     mixed: 'Window damage includes HP/ES lost to hits and DoT after mitigation.',
     legacy: 'This older record lacks damage stages. Recorded damage may include blocked and absorbed amounts.',
-    saved: 'Recorded', block: 'Block', crit: 'Crit', self: 'Self', mana: 'Mana', life: 'Life',
+    saved: 'Recorded', block: 'Block', crit: 'Crit', self: 'Self', reflectBadge: 'Reflect', mana: 'Mana', life: 'Life',
     lowLife: 'Low Life', lowMana: 'Low Mana', shield: 'Energy shield', ward: 'Ward',
     armour: 'Armour', estimate: 'estimated physical reduction', evasion: 'Evasion', blocks: 'Attack / spell block',
     suppress: 'Spell suppression', effect: 'effect', fort: 'Fortification', charges: 'Charges E / F / P',
@@ -176,7 +176,8 @@ const deathRecapView = (() => {
           const row = body.insertRow();
           const dot = v.kind === 'dot';
           const missing = v.kind === 'untracked';
-          const badge = missing ? d.estimateTag : v.blocked ? d.block : dot ? t.kindDot : v.kind === 'self' ? d.self : t.kindHit;
+          const badge = missing ? d.estimateTag : v.blocked ? d.block : dot ? t.kindDot
+            : v.kind === 'self' ? (v.attackStyle === 'Reflect' ? d.reflectBadge : d.self) : t.kindHit;
           const kinds = div('dr-kinds', span('dr-kind-badge' + (dot ? ' dr-kind-dot' : v.blocked ? ' dr-kind-block' : ''), badge));
           if (v.crit) kinds.append(span('dr-tag dr-tag-crit', d.crit));
           if (v.ticks > 1) kinds.append(span('dr-muted', t.ticksSuffix(v.ticks)));

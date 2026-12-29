@@ -950,7 +950,6 @@ async function main() {
         ['#tabBtnTrees', 'balance/trees', '#panelTrees'],
         ['#v1431Btn', 'balance/trees/seeds', '#v1431'],
         ['#tabBtnCampaign', 'qol/acts', '#dcPaneCampaignWrap'],
-        ['#routeContent0Paragon', 'content/paragon', '#panelParagon'],
         ['#dcSubBtnSkip', 'qol/skip', '#panelSkipCampaign'],
         ['[data-route="campaign/progression"]', 'qol/progression', '#v1404Card'],
         ['[data-route="campaign/limits"]', 'qol/limits', '#v1421Card'],
@@ -969,6 +968,7 @@ async function main() {
         ['#routeCrafting0Simulator', 'crafting/simulator', '#craftSubSim'],
         ['#routeCrafting3Recombinator', 'crafting/recombinator', '#v1449Title'],
         ['#tabBtnContent', 'content', '#panelIdols'],
+        ['#routeContent0Paragon', 'content/paragon', '#panelParagon'],
         ['#cSubLabOrb', 'content/laborb', '#craftSubLabOrb'],
         ['#tabBtnEconomy', 'economy', '#panelGamba'],
         ['#gSubFaustus', 'economy/faustus', '#panelGamba'],
@@ -1209,27 +1209,27 @@ async function main() {
         })()`);
         assert(cosmMeta.cols === 2 && cosmMeta.count === 8 && cosmMeta.hasUber && cosmMeta.hasStrongbox, 'Cosmetics chances must render 2-column rarity-coded cards: ' + JSON.stringify(cosmMeta));
         await click('#cSubBtnPets');
-        await until(`!document.querySelector('#cosmSubPets').classList.contains('hidden') && document.querySelectorAll('#cPetTierDist .pet-tier-chip').length === 4`, 'pets subtab renders 4 pet tier distribution chips');
-        const t4CountBefore = await js(`Number(document.querySelector('#cPetTierDist .pet-tier-chip.is-tier-4 strong').innerText.trim())`);
-        assert(t4CountBefore > 0, 'Tier 4 pet count must be > 0');
-        await setVal('#cTiersBody input[data-tier="4"][data-tfield="minPetValue"]', '400', 'input');
-        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden') && Number(document.querySelector('#cPetTierDist .pet-tier-chip.is-tier-4 strong').innerText.trim()) >= ${t4CountBefore}`, 'editing Tier 4 minPetValue updates live pet tier distribution and shows unsaved bar');
+        await until(`!document.querySelector('#cosmSubPets').classList.contains('hidden') && document.querySelectorAll('#cPetTierDist .cosm-tier-chip').length === 7`, 'pets subtab renders 7 pet tier distribution chips (T0..T6)');
+        const t0CountBefore = await js(`Number(document.querySelector('#cPetTierDist .cosm-tier-chip.is-t0 strong').innerText.trim())`);
+        assert(t0CountBefore > 0, 'Tier 0 pet count must be > 0');
+        await setVal('#cTiersBody input[data-pet-min-price="0"]', '450', 'input');
+        await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden') && Number(document.querySelector('#cPetTierDist .cosm-tier-chip.is-t0 strong').innerText.trim()) >= ${t0CountBefore}`, 'editing Tier 0 minPrice updates live pet tier distribution and shows unsaved bar');
         await click('#btnUnsavedDiscard');
-        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && Number(document.querySelector('#cTiersBody input[data-tier="4"][data-tfield="minPetValue"]').value) === 450`, 'unsaved bar discard reverts Tier 4 minPetValue');
-        await setVal('#cTiersBody input[data-tier="4"][data-tfield="minPetValue"]', '440', 'input');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && Number(document.querySelector('#cTiersBody input[data-pet-min-price="0"]').value) === 550`, 'unsaved bar discard reverts Tier 0 minPrice');
+        await setVal('#cTiersBody input[data-pet-min-price="0"]', '520', 'input');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'unsaved bar appears for cosmetics');
         await click('#btnUnsavedSave');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'unsaved bar hides after saving cosmetics via bottom bar');
-        await setVal('#cTiersBody input[data-tier="4"][data-tfield="minPetValue"]', '450', 'input');
+        await setVal('#cTiersBody input[data-pet-min-price="0"]', '550', 'input');
         await click('#btnUnsavedSave');
-        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'cosmetics Tier 4 threshold restored');
+        await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'cosmetics Tier 0 threshold restored');
 
         await click('#cSubBtnCollection');
         await until(`document.querySelectorAll('#cColBody tr td:nth-child(2)').length > 5`, 'admin cosmetics collection loaded');
         await setVal('#cColFilter', 'pets', 'change');
-        await setVal('#cColPetTier', '4', 'change');
-        await until(`document.querySelectorAll('#cColBody .pet-tier-badge.is-tier-4').length >= 1 && !!document.querySelector('#cColBody .pet-tier-badge.is-tier-4').title`, 'admin collection petTier=4 filter shows colored Tier 4 badges with tooltip');
-        await setVal('#cColPetTier', '', 'change');
+        await setVal('#cColPetTier', 'T0', 'change');
+        await until(`document.querySelectorAll('#cColBody .cosm-tier-badge.is-t0').length >= 1`, 'admin collection petTier=T0 filter shows colored T0 badges');
+        await setVal('#cColPetTier', 'all', 'change');
         await setVal('#cColFilter', 'all', 'change');
         await until(`document.querySelectorAll('#cColBody tr td:nth-child(2)').length > 5`, 'admin cosmetics collection restored to all');
         const adminPage1Bad = await js(`(() => {
@@ -2534,7 +2534,7 @@ async function main() {
         await js(`location.hash = '#campaign/skipcampaign'`);
         await until(`!document.querySelector('#panelCampaign').classList.contains('hidden') && document.querySelector('#dcSubBtnSkip').classList.contains('active') && !document.querySelector('#panelSkipCampaign').classList.contains('hidden')`, 'legacy #campaign/skipcampaign opens Skip Campaign subtab');
         await js(`location.hash = '#campaign/fastcampaign'`);
-        await until(`!document.querySelector('#panelCampaign').classList.contains('hidden') && document.querySelector('#dcSubBtnCampaign').classList.contains('active') && !document.querySelector('#dcPaneCampaignWrap').classList.contains('hidden') && !document.querySelector('#panelFastCampaign').classList.contains('hidden')`, 'legacy #campaign/fastcampaign opens Acts & Fast Campaign subtab');
+        await until(`!document.querySelector('#panelCampaign').classList.contains('hidden') && document.querySelector('#dcSubBtnFast').classList.contains('active') && !document.querySelector('#dcPaneCampaignWrap').classList.contains('hidden') && !document.querySelector('#panelFastCampaign').classList.contains('hidden')`, 'legacy #campaign/fastcampaign opens Fast Campaign subtab');
 
         await click('#tabBtnBalance');
         await click('#pageBalance .view-btn[data-open="awakened"]');
@@ -2904,7 +2904,7 @@ async function main() {
           //           Calculators (33) with #88 calculator, Diagnostics (418), honest range counter, allowed sheet jump (#gamba/faustus), RU/EN clean.
           await click('#tabBtnCombat');
           await click('#v1405Btn');
-          await until(`!document.querySelector('#v1405').hidden && document.querySelector('#v1405CntEditable')?.textContent === '136' && document.querySelectorAll('#v1405Rows tr').length > 0`, 'V14-05 formula catalog loaded on default Editable + Combat tab');
+          await until(`!document.querySelector('#v1405').hidden && Number(document.querySelector('#v1405CntEditable')?.textContent || '0') > 0 && document.querySelectorAll('#v1405Rows tr').length > 0`, 'V14-05 formula catalog loaded on default Editable + Combat tab');
           const fMetaCombat = await js(`(() => ({
             hash: location.hash,
             combatActive: document.querySelector('#v1405DomainChips [data-group="combat"]')?.classList.contains('active') === true,
@@ -2920,7 +2920,7 @@ async function main() {
             cyr: (document.querySelector('#v1405')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
           }))()`);
           assert(fMetaCombat.hash === '#combat/formulas' && fMetaCombat.combatActive && fMetaCombat.firstIndex !== '1'
-            && fMetaCombat.cntEdit === '136' && fMetaCombat.cntCalc === '33' && fMetaCombat.cntDiag === '418'
+            && Number(fMetaCombat.cntEdit) > 0 && Number(fMetaCombat.cntEdit) < 136
             && fMetaCombat.roBadge === false && fMetaCombat.rows > 0
             && fMetaCombat.textareas === 0 && fMetaCombat.textInputs === 0 && fMetaCombat.docOv <= 1
             && (lang !== 'en' || fMetaCombat.cyr === 0),
@@ -2928,6 +2928,13 @@ async function main() {
 
           await click('#v1405DomainChips [data-group="all"]');
           await until(`document.querySelector('#v1405PageInfo')?.textContent === '1 / 12' && document.querySelectorAll('#v1405Rows tr').length === 12`, 'V14-05 All domain chip shows 12 editable pages');
+          const fMetaAll = await js(`({
+            cntEdit: document.querySelector('#v1405CntEditable')?.textContent || '',
+            cntCalc: document.querySelector('#v1405CntCalc')?.textContent || '',
+            cntDiag: document.querySelector('#v1405CntDiag')?.textContent || '',
+          })`);
+          assert(fMetaAll.cntEdit === '136' && fMetaAll.cntCalc === '33' && fMetaAll.cntDiag === '418',
+            'V14-05 global role counts on All domain chip failed: ' + JSON.stringify(fMetaAll));
           await click('#v1405DomainChips [data-group="combat"]');
           await until(`document.querySelector('#v1405DomainChips [data-group="combat"]')?.classList.contains('active')`, 'V14-05 restored combat domain chip');
 
@@ -3386,20 +3393,20 @@ async function main() {
           };
         })()`);
         assert.equal(mtxMeta.kpiBoxes, 0, 'MTX must not render 4 bulky KPI progress boxes');
-        assert(mtxMeta.hasHero && mtxMeta.segCount === 4, 'MTX must render compact hero and 4 category segments');
+        assert(mtxMeta.hasHero && mtxMeta.segCount === 5, 'MTX must render compact hero and 5 category segments (all/cosmetics/hideouts/pets/boxes)');
         assert(mtxMeta.searchPadLeft >= 36, 'MTX search must have >= 36px left padding for icon: ' + mtxMeta.searchPadLeft);
         assert.equal(mtxMeta.cols, width === 1920 ? 3 : 2, 'MTX grid column count mismatch at ' + width);
         assert.equal(mtxMeta.badScrolls, 0, 'Guest MTX page 1 must not start with Consumables or Upgrade/Convert Scrolls');
         assert.equal(mtxMeta.spamAvail, 0, 'MTX cards must not spam Available (drops off) when drops are disabled');
 
-        await click('.portal-mtx [data-mtx-cat="3"]');
+        await click('.portal-mtx [data-mtx-cat="pets"]');
         const segLeftAfterMtx = await js(`document.querySelector('.portal-mtx .mtx-seg')?.getBoundingClientRect().left || 0`);
         assert(Math.abs(mtxMeta.segLeftBefore - segLeftAfterMtx) <= 1, 'MTX category segments must not shift horizontally');
-        await until(`!document.querySelector('.portal-mtx .mtx-pet-bar').classList.contains('hidden') && !document.querySelector('.portal-mtx .mtx-pet-legend').classList.contains('hidden') && document.querySelectorAll('.portal-mtx .mtx-pet-legend-item').length === 4 && document.querySelectorAll('.portal-mtx .mtx-card .pet-tier-badge').length >= 1`, 'guest MTX Pets tab shows tier filter bar, 4-tier legend, and pet tier badges');
-        await click('.portal-mtx [data-mtx-tier="4"]');
-        await until(`document.querySelectorAll('.portal-mtx .mtx-card').length >= 1 && [...document.querySelectorAll('.portal-mtx .mtx-card .pet-tier-badge')].every(el => el.classList.contains('is-tier-4'))`, 'guest MTX Tier 4 filter shows only Tier 4 pets');
-        await click('.portal-mtx [data-mtx-tier="0"]');
-        await click('.portal-mtx [data-mtx-cat="0"]');
+        await until(`!document.querySelector('.portal-mtx .mtx-tier-bar').classList.contains('hidden') && !document.querySelector('.portal-mtx .mtx-pet-legend').classList.contains('hidden') && document.querySelectorAll('.portal-mtx .mtx-pet-legend-item').length >= 8 && document.querySelectorAll('.portal-mtx .mtx-card .cosm-tier-badge').length >= 1`, 'guest MTX Pets tab shows tier filter bar, 7-tier+NoPet legend, and pet tier badges');
+        await click('.portal-mtx [data-mtx-tier="T0"]');
+        await until(`document.querySelectorAll('.portal-mtx .mtx-card').length >= 1 && [...document.querySelectorAll('.portal-mtx .mtx-card .cosm-tier-badge')].every(el => el.classList.contains('is-t0'))`, 'guest MTX T0 filter shows only T0 pets');
+        await click('.portal-mtx [data-mtx-tier="all"]');
+        await click('.portal-mtx [data-mtx-cat="all"]');
 
         await setVal('.portal-mtx input[type="search"]', 'Upgrade Scroll', 'input');
         await until(`document.querySelectorAll('.portal-mtx .mtx-card').length >= 1 && /Upgrade Scroll/i.test(document.querySelector('.portal-mtx .mtx-grid').innerText)`, 'guest MTX search still finds utility scrolls');
@@ -3586,7 +3593,7 @@ async function main() {
 
         // 2g) Guest 8th tab (Drop Feed) mounts cleanly with 0 errors and no horizontal overflow
         await click('[data-ptab="dropfeed"]');
-        await until(`document.querySelector('.portal-dropfeed .df-portal-card') !== null && document.querySelector('[data-dfp-body] .df-empty, [data-dfp-body] .df-list') !== null`, 'guest dropfeed tab renders');
+        await until(`document.querySelector('.portal-dropfeed .df-portal-card') !== null && document.querySelector('.portal-dropfeed .df-portal-card .df-empty, .portal-dropfeed .df-portal-card .df-list') !== null`, 'guest dropfeed tab renders');
         assert(await js(`document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Guest dropfeed horizontal overflow check ' + lang + ' ' + width);
 
         await click('[data-portal-v14-subtabs="dropfeed"] [data-portal-v14-sub="economy"]');

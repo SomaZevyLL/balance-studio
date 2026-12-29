@@ -583,7 +583,9 @@ public sealed class CadiroFatedEngine : IDisposable
 
     async Task<bool> TryHandleBuyAsync(Player player, uint shopItemId)
     {
-        if (player.TalkingTo == 0 || player.Shop != null || player.ModuleWindow != null || player.StashOpen || player.BenchOpen)
+        lock (player.Npcs)
+            if (player.TalkingTo == 0 || player.Shop != null) return false;
+        if (player.ModuleWindow != null || player.StashOpen || Volatile.Read(ref player.BenchOpen))
             return false;
         if (player.Instance is not { } instance || !_instances.TryGetValue(instance, out var st))
             return false;

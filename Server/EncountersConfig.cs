@@ -155,7 +155,7 @@ public sealed record EncountersConfig(
 
         // 9. Ultimatum (4)
         new("wave18_ultimatum_altar_life_live", "Здоровье алтаря", "Altar life", FormulaMode.I1, "%", RouteOverride: "leagues/ultimatum/calculations"),
-        new("wave18_ultimatum_conquer_radius", "Радиус захвата", "Capture radius", FormulaMode.C30, "%", RouteOverride: "leagues/ultimatum/calculations"),
+        new("wave18_ultimatum_conquer_radius", "Радиус захвата", "Capture radius", FormulaMode.C60, "%", RouteOverride: "leagues/ultimatum/calculations"),
         new("wave18_ultimatum_survival_live", "Выживание", "Survival time", FormulaMode.T3600, "%", RouteOverride: "leagues/ultimatum/calculations"),
         new("ultimatum_exterminate_monster_count", "Целей", "Targets", FormulaMode.I1, "%", RouteOverride: "leagues/ultimatum/calculations"),
 

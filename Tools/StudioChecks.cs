@@ -9908,6 +9908,36 @@ internal static class StudioChecks
                 player.EnergyShield.SetMaximum(0);
                 await CageRecapCheck(svc);
                 await TempleGuardCheck(svc);
+                // Core sync: GameEvents.SelfHitTaken (reflected hit with Source monster + player self-damage with Source == null)
+                player.PlayerLife = 2400;
+                var reflectIn = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 3200, 3200);
+                var reflectTaken = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 2400, 2400);
+                player.PlayerLife = 0;
+                svc.OnSelfHitTaken(new SelfHitTaken(player, monster, reflectIn, reflectTaken, 2400, Reflected: true, Now: 330.0));
+                await svc.OnPlayerDied(player, 0);
+                await svc.OnPlayerDeath(deathCtx);
+                var reflectDeath = svc.QueryAdmin().Entries[0];
+                Check(reflectDeath.KillingBlow is { SourceKind: "self", Name: "Maven's Champion", Rarity: "Rare", Level: 84, AttackStyle: "Reflect", SkillName: "Reflected Damage", SkillNameRu: "Отражённый урон", Damage: 2400 }
+                    && reflectDeath.Breakdown is { Physical: 2400, Total: 2400 }
+                    && reflectDeath.Timeline is [{ Kind: "self", Source: "Maven's Champion", AttackStyle: "Reflect", Incoming: 3200, Taken: 2400, Damage: 2400, LifeAfter: 0 }]
+                    && reflectDeath.Defences.ArmourPdrEstimate is > 0
+                    && DeathRecapService.FormatPersonalChatSummary(reflectDeath, 0, "ru").Contains("Отражение: Maven's Champion", StringComparison.Ordinal)
+                    && DeathRecapService.FormatPersonalChatSummary(reflectDeath, 0, "en").Contains("Reflect: Maven's Champion", StringComparison.Ordinal),
+                    "SelfHitTaken reflected lethal hit records source monster, breakdown, incoming/taken, PDR estimate, and chat label");
+
+                player.PlayerLife = 1600;
+                var selfIn = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Chaos, 2000, 2000);
+                var selfTaken = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Chaos, 1600, 1600);
+                player.PlayerLife = 0;
+                svc.OnSelfHitTaken(new SelfHitTaken(player, Source: null, selfIn, selfTaken, 1600, Reflected: false, Now: 340.0));
+                await svc.OnPlayerDied(player, 0);
+                await svc.OnPlayerDeath(deathCtx);
+                var selfHitDeath = svc.QueryAdmin().Entries[0];
+                Check(selfHitDeath.KillingBlow is { SourceKind: "self", Name: DeathRecapService.SelfDamageSourceLabel, AttackStyle: "Self", Damage: 1600 }
+                    && selfHitDeath.Breakdown is { Chaos: 1600, Total: 1600 }
+                    && selfHitDeath.Timeline is [{ Kind: "self", Source: DeathRecapService.SelfDamageSourceLabel, AttackStyle: "Self", Incoming: 2000, Taken: 1600, Damage: 1600, LifeAfter: 0 }],
+                    "SelfHitTaken player self-damage lethal hit records typed damage and SelfDamageSourceLabel instead of untracked");
+
                 long oldDeathVersion = svc.Version;
                 svc.ApplyConfig(state.Current.EffectiveDeathRecap with { MaskAccountNames = !state.Current.EffectiveDeathRecap.MaskAccountNames });
                 Check(svc.Version > oldDeathVersion && svc.QueryPortal(oldDeathVersion).Changed, "Mask policy invalidates recap");
@@ -11501,6 +11531,21 @@ internal static class StudioChecks
             double? combinedWt = unique.Catalog.OverlayWeight(lootDesc.Name, hardMode: false);
             Check(combinedWt is > 0, "Preset-buffed unique with custom drop weight keeps OverlayWeight");
 
+            static bool SameRollGroups(UniqueCatalog.RollGroup[]? a, UniqueCatalog.RollGroup[]? b)
+            {
+                if (ReferenceEquals(a, b)) return true;
+                if (a is null || b is null || a.Length != b.Length) return false;
+                for (int i = 0; i < a.Length; i++)
+                {
+                    var ga = a[i];
+                    var gb = b[i];
+                    if (!ga.Options.SequenceEqual(gb.Options)) return false;
+                    if (ga.Weights is null != gb.Weights is null) return false;
+                    if (ga.Weights is not null && !ga.Weights.SequenceEqual(gb.Weights!)) return false;
+                    if ((ga with { Options = gb.Options, Weights = gb.Weights }) != gb) return false;
+                }
+                return true;
+            }
             int seeded = 0, rerolled = 0;
             var itemFailures = new List<string>();
             foreach (var group in groups.Skip(1))
@@ -11508,7 +11553,8 @@ internal static class StudioChecks
                 var desc = unique.ByKey(group.Key)!;
                 var definition = unique.Catalog.Find(desc.Name, desc.BaseTypeId);
                 if (definition is null || !definition.Mods.SequenceEqual(desc.StockDefinition.Mods)
-                    || (definition with { Ranges = desc.StockDefinition.Ranges }) != desc.StockDefinition)
+                    || !SameRollGroups(definition.RollGroups, desc.StockDefinition.RollGroups)
+                    || (definition with { Mods = desc.StockDefinition.Mods, RollGroups = desc.StockDefinition.RollGroups, Ranges = desc.StockDefinition.Ranges }) != desc.StockDefinition)
                 {
                     itemFailures.Add($"Metadata drift: {group.Key}");
                     continue;
@@ -11784,8 +11830,14 @@ internal static class StudioChecks
             var ctx=await pending;
             bool guest=ctx.Request.Url!.Port==port+1;
             string path=ctx.Request.Url.AbsolutePath;
-            // Only unrelated landing-page services are replaced on the isolated host.
-            if (path is "/api/portal/summary" or "/api/portal/patchnotes" or "/api/gems" or "/api/presets" or "/api/changes")
+            // Only unrelated landing-page services and external CDN icons are stubbed on the isolated host.
+            if (path == "/api/portal/icon")
+            {
+                byte[] px = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=");
+                ctx.Response.ContentType = "image/png";
+                ctx.Response.Close(px, false);
+            }
+            else if (path is "/api/portal/summary" or "/api/portal/patchnotes" or "/api/gems" or "/api/presets" or "/api/changes")
             {
                 ctx.Response.ContentType="application/json";
                 ctx.Response.Close(System.Text.Encoding.UTF8.GetBytes(path=="/api/portal/summary"?"{\"portal\":{}}":path=="/api/changes"?"{\"totalCount\":0,\"tabCounts\":{},\"groups\":[]}":"{}"),false);
@@ -14261,6 +14313,21 @@ internal static class StudioChecks
                     && Math.Abs(feeNormal - 38.0) < 1e-6
                     && Math.Abs(feeIpg - 400.0) < 1e-6,
                     $"ExchangeRateStore.Use and Quantities currency_exchange_gold_fee apply cleanly (normal={feeNormal}, ipg={feeIpg})");
+
+                // Core sync: GoldFeeMultiplier = 0.0 yields free gold fee (0) matching core CurrencyExchangeModule.
+                engine.ApplyConfig(new CurrencyExchangeConfig
+                {
+                    Enabled = true,
+                    StrictAllowlist = false,
+                    GoldFeeMultiplier = 0.0,
+                });
+                double freeNormal = Quantities.OfDouble("currency_exchange_gold_fee", 0, feeInputs, [15, 0, 0]);
+                double freeIpg = Quantities.OfDouble("currency_exchange_gold_fee", 0, feeInputs, [1000, 0, 1]);
+                Check(CurrencyExchangeEngine.BuildGoldFeeFormula(0.0) == "0"
+                    && Math.Abs(ExchangeRateStore.Options.GoldFee) < 1e-6
+                    && Math.Abs(freeNormal) < 1e-6
+                    && Math.Abs(freeIpg) < 1e-6,
+                    $"GoldFeeMultiplier=0.0 produces truly free gold fee 0 (normal={freeNormal}, ipg={freeIpg})");
             }
             finally
             {
@@ -24366,7 +24433,7 @@ internal static class StudioChecks
                         double z = fLo!.RunDouble([0d]);
                         bool zeroOk = row.Mode switch
                         {
-                            FormulaMode.C30 or FormulaMode.C255 => z >= 1d,
+                            FormulaMode.C30 or FormulaMode.C60 or FormulaMode.C255 => z >= 1d,
                             FormulaMode.D4 => Math.Abs(z - 0.1d) < 1e-9,
                             FormulaMode.B => Math.Abs(fLo.RunDouble([1d]) - 1d) < 1e-9,
                             _ => Math.Abs(z) < 1e-9,
@@ -24376,6 +24443,20 @@ internal static class StudioChecks
                 }
             }
             Check(allEditableValid, "V14-18 all 43 editable formulas compile/verify at zero and min/max bounds and both R rows reject with 422");
+
+            // Core sync: Ultimatum capture circle radius uses FormulaMode.C60 (base 23, cap 60) matching world.db.
+            {
+                var ultRow = EncountersConfig.ById["wave18_ultimatum_conquer_radius"];
+                using var ultDoc = JsonDocument.Parse("150");
+                Check(ultRow.Mode == FormulaMode.C60
+                    && FormulaTemplateEngine.TryBuildExpression(ultRow, ultDoc.RootElement, true, out string? ultExpr, out bool ultNeu, out _, out _, out _)
+                    && !ultNeu && ultExpr == "clamp(code * 150 / 100, 1, 60)"
+                    && FormulaTemplateEngine.ValidateAndCompile(ultRow.Id, ultRow.Mode, ultExpr!, ["code"], out _, out var ultFn, out _)
+                    && ultFn is not null
+                    && Math.Abs(ultFn.RunDouble([23d]) - 34.5d) < 1e-9
+                    && Math.Abs(ultFn.RunDouble([45d]) - 60d) < 1e-9,
+                    "V14-18 wave18_ultimatum_conquer_radius uses FormulaMode.C60 (23*1.5=34.5, cap=60) matching updated world.db");
+            }
 
             // 3. Domain-specific mathematical invariants (Heist Alert & Lock, Delve Depth, Settlers Dust B, Legion 30s, Torment sign, Ritual L, Budget)
             {
