@@ -1801,7 +1801,7 @@ button:not([class]) { background: var(--panel2); color: var(--text); border: 1px
 .bs-base-hint:hover { color: var(--accent); border-color: var(--accent); }
 .bs-base-hint.is-base { color: var(--ok); border-color: rgba(63, 185, 80, .4); cursor: default; }
 
-/* ===== Unified top bar (centered 12 tabs with monochrome SVG icons) ===== */
+/* ===== Unified top bar (centered 12 tabs with local item art) ===== */
 header { padding: 6px 18px; gap: 6px 10px; }
 header .brand { order: 1; }
 header .hdr-right { order: 2; margin-left: auto; }
@@ -1817,14 +1817,11 @@ header .tab {
   gap: 5px; white-space: nowrap;
 }
 header .tab .tab-ico {
-  width: 14px; height: 14px;
+  width: 20px; height: 20px;
   flex: 0 0 auto;
-  display: inline-flex; align-items: center; justify-content: center;
-  opacity: .8;
+  object-fit: contain;
+  display: block;
 }
-header .tab:hover .tab-ico,
-header .tab.active .tab-ico { opacity: 1; }
-header .tab .tab-ico svg { width: 14px; height: 14px; display: block; }
 header .btn, header .lang-btn { height: 30px; font-size: 12px; padding: 0 11px; }
 #btnHeaderClientNotice.bs-info-toggle-btn {
   display: inline-flex;
@@ -4599,6 +4596,9 @@ main .preset-bar.no-presets select { border-color: transparent; color: var(--mut
   background-color: var(--accent-soft);
 }
 #studioHeader .tabs {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4630,7 +4630,7 @@ main .preset-bar.no-presets select { border-color: transparent; color: var(--mut
   #studioHeader { padding: 6px 10px; gap: 4px 6px; }
   #studioHeader .tabs { gap: 2px; max-width: 100%; overflow-x: auto; }
   #studioHeader .tab { height: 28px; padding: 0 5px; gap: 3px; font-size: 11.5px; }
-  #studioHeader .tab .bs-ico { width: 13px; height: 13px; }
+  #studioHeader .tab .tab-ico { width: 17px; height: 17px; }
   #studioHeader .tab .tab-cnt,
   #studioHeader .tab .badge { font-size: 10px; padding: 1px 4px; min-width: 16px; }
 }

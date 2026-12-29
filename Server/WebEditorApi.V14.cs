@@ -174,8 +174,7 @@ public sealed partial class WebEditorServer
         // Kind == V14SheetKind.F
         if (string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase))
         {
-            var snap = _state.Current;
-            long ver = _state.Version;
+            var (snap, ver) = _state.ReadVersioned();
             var cfg = registry.GetEffectiveConfig(desc, snap.EffectiveV14);
             object? meta = desc.BuildMetaForContext is not null
                 ? desc.BuildMetaForContext(ctx, snap)

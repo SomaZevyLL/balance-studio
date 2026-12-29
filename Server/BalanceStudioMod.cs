@@ -211,7 +211,12 @@ public sealed class BalanceStudioMod : IMod, IDisposable
         mod.Lifetime.Own(_progressionEngine);
         _progressionEngine.Register(_v14Engine);
 
-        _formulaLab = new FormulaLabEngine(id, mod.Log, () => _currencyExchange?.ActiveGoldFeeFormula);
+        var leagues = GameServer.Core.Accounts.LeagueCatalog.Startup;
+        var listedLeague = mod.Manifest.Listed
+            ? leagues.Loaded.FirstOrDefault(l => ServerLeagues.ModulesOf(l).Contains(id)) : null;
+        var verificationLeague = listedLeague is null ? null : ServerLeagues.Resolve(null, listedLeague.Name, leagues);
+        _formulaLab = new FormulaLabEngine(id, mod.Log, () => _currencyExchange?.ActiveGoldFeeFormula,
+            verificationLeague: verificationLeague);
         mod.Lifetime.Own(_formulaLab);
         _formulaLab.Register(_v14Engine);
 

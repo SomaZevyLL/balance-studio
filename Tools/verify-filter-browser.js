@@ -68,7 +68,21 @@ async function main(){
      throw Error(expression+' '+await js(`document.querySelector('.ib output')?.innerText || document.querySelector('.lm-chart')?.innerText || document.querySelector('.lf output')?.title || document.querySelector('.lf')?.innerText.slice(0,390) || document.body.innerText.slice(0,160)`));
    };
    const click=selector=>js(`(()=>{const n=document.querySelector(${JSON.stringify(selector)});if(typeof n.click==='function')n.click();else n.dispatchEvent(new MouseEvent('click',{bubbles:true}));})()`);
+   async function checkStrictExport(){
+     const result=await js(`(async()=>{
+       const config={strictness:6,theme:0};
+       const post=async(op,body)=>(await fetch('/api/filter/'+op,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({config,...body})})).json();
+       const {text}=await post('generate',{});
+       const items=[['Scroll of Wisdom','Stackable Currency',40,0],['Gold','Gold',499,0],['Gold','Gold',500,0],['Map (Tier 1)','Maps',1,17]]
+         .map(([baseType,cls,stackSize,mapTier])=>({baseType,class:cls,stackSize,mapTier,areaLevel:83,rarity:'Normal'}));
+       const evaluated=await post('evaluate',{items});
+       return {show:evaluated.items.map(x=>x.show),t17:text.includes('MapTier >= 17'),
+         sounds:text.includes('PlayAlertSound 6 300')&&!text.includes('CustomAlertSound '),external:/https?:|[a-z]:[\\\\/]/i.test(text)};
+     })()`);
+     assert.deepEqual(result,{show:[false,false,true,true],t17:true,sounds:true,external:false});
+   }
    async function checkWeights(lang,base){
+     await checkStrictExport();
      if(base===7075)return;
      assert.equal(await js("document.querySelector('.lf-shift').textContent"),'T2 → T0');
      await js("fetch('/fixture/weights?mode=off').then(r=>r.ok)");

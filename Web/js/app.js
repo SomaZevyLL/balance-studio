@@ -963,20 +963,45 @@ function apiErrorMessage(status, body) {
 }
 
 let studioSignal = bsView('gems');
+// V14 uses a studio-wide revision. Rebase a draft only when the server still
+// holds the exact section snapshot the editor loaded. Never replay a POST.
+const v14Baselines = new Map();
+async function prepareV14Save(url, options) {
+  const baseline = v14Baselines.get(url);
+  if (!baseline || typeof options.body !== 'string') return options;
+  const body = JSON.parse(options.body);
+  if (body.version !== baseline.version || !body.config) return options;
+  const probe = await apiRequest(url, { cache: 'no-store', silentError: true, sectionProbe: true });
+  if (!probe.ok) return options;
+  const current = probe.data;
+  if (JSON.stringify(current.config) !== baseline.config) return null;
+  if (current.ok && current.version !== body.version) {
+    return { ...options, body: JSON.stringify({ ...body, version: current.version }) };
+  }
+  return options;
+}
+
 async function apiRequest(url, options, isCurrent = () => true) {
   // Header, authentication and initial gem data belong to the whole studio.
-  const silentError = Boolean(options?.silentError);
+  const sectionPath = url.split('?')[0];
+  const section = /^\/api\/v14\/[a-z0-9_-]+$/.test(sectionPath);
+  const sectionSave = section && options?.method === 'POST' && v14Baselines.has(sectionPath);
+  const silentError = Boolean(options?.silentError) || sectionSave;
   let fetchOpts = options;
   if (options && Object.hasOwn(options, 'silentError')) {
-    const { silentError: _se, ...rest } = options;
+    const { silentError: _se, sectionProbe: _probe, ...rest } = options;
     fetchOpts = rest;
   }
   const read = (fetchOpts?.method || 'GET').toUpperCase() === 'GET';
   const globalRead = /^\/api\/(?:auth|changes|gems|presets|profiles)(?:[/?]|$)/.test(url);
-  const signal = read ? fetchOpts?.signal || (!globalRead && studioSignal) : null;
+  const signal = read && !options?.sectionProbe ? fetchOpts?.signal || (!globalRead && studioSignal) : null;
   if (signal) fetchOpts = { ...fetchOpts, signal };
   let response, data;
   try {
+    if (sectionSave) {
+      fetchOpts = await prepareV14Save(sectionPath, fetchOpts);
+      if (!fetchOpts) return { ok: false, status: 409, code: 'conflict', message: apiErrorMessage(409) };
+    }
     response = await window.fetch(url, fetchOpts);
     data = await response.json();
   } catch (err) {
@@ -987,6 +1012,9 @@ async function apiRequest(url, options, isCurrent = () => true) {
   if (signal?.aborted || !isCurrent()) return { ok: false };
   const status = response?.status || 0;
   if (response?.ok && data != null && data.ok !== false) {
+    if (section && !options?.sectionProbe && data.config && Number.isSafeInteger(data.version)) {
+      v14Baselines.set(sectionPath, { version: data.version, config: JSON.stringify(data.config) });
+    }
     const isPost = String(fetchOpts?.method || 'GET').toUpperCase() === 'POST';
     const skip = !url || url.startsWith('/api/changes') || url.startsWith('/api/console') || url.startsWith('/api/auth')
       || url.startsWith('/api/filter/') || url.startsWith('/api/builder') || url.startsWith('/api/loot/simulate') || url.startsWith('/api/gamba/simulate') || url.startsWith('/api/gem/preview')
@@ -1150,29 +1178,29 @@ function renderStudioChangeBadges() {
 }
 
 const NAV_SVG_NS = 'http://www.w3.org/2000/svg';
+const NAV_ITEM_ART = {
+  balance: 'balance',
+  combat: 'combat',
+  difficulty: 'difficulty',
+  loot: 'loot',
+  crafting: 'crafting',
+  economy: 'economy',
+  leagues: 'leagues',
+  content: 'content',
+  campaign: 'campaign',
+  cosmetics: 'cosmetics',
+  players: 'players',
+  server: 'server',
+  'econ:gamba/recipes': 'recipes',
+  'econ:gamba/flows': 'flows',
+  'econ:gamba/trade': 'trade',
+  'econ:gamba/rates': 'rates',
+};
 const NAV_SVG_SHAPES = {
-  // 12 main header tabs
-  balance: [['path', { d: 'M12 3v18M5 7h14M8 21h8' }], ['path', { d: 'M5 7l-2.5 6h5zM19 7l-2.5 6h5z' }]],
-  combat: [['path', { d: 'M14.5 4.5l5 5L8 21H3v-5z' }], ['path', { d: 'M5.5 4.5l5 5M14 14l5 5' }]],
-  difficulty: [['path', { d: 'M12 3a7 7 0 0 0-7 7c0 2.6 1.4 4.8 3.5 6v2h7v-2c2.1-1.2 3.5-3.4 3.5-6a7 7 0 0 0-7-7z' }], ['path', { d: 'M9.5 11h.01M14.5 11h.01M10 15h4' }]],
-  loot: [['rect', { x: '3', y: '9', width: '18', height: '11', rx: '2' }], ['path', { d: 'M3 9l2-4h14l2 4M12 13v3' }]],
-  crafting: [['path', { d: 'M4 10h16l-2 4h-4l1 5H9l1-5H6z' }], ['path', { d: 'M7 19h10M8 6h8' }]],
-  economy: [['circle', { cx: '12', cy: '12', r: '8' }], ['circle', { cx: '12', cy: '12', r: '3.5' }], ['path', { d: 'M12 4v2M12 18v2' }]],
-  leagues: [['circle', { cx: '12', cy: '12', r: '9' }], ['polygon', { points: '12 6 14.2 9.8 18 12 14.2 14.2 12 18 9.8 14.2 6 12 9.8 9.8' }]],
-  content: [['rect', { x: '6', y: '3', width: '12', height: '18', rx: '2' }], ['path', { d: 'M9.5 8h5M9.5 12h5M9.5 16h3' }]],
-  campaign: [['path', { d: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z' }], ['path', { d: 'M18.5 3.5v3M17 5h3' }]],
-  cosmetics: [['path', { d: 'M4 17h16l-1.5-9-4.5 3.5L12 6l-2 5.5L5.5 8z' }], ['path', { d: 'M5 20h14' }]],
-  players: [['path', { d: 'M8 4h8v6a4 4 0 0 1-8 0z' }], ['path', { d: 'M8 6H5v2a3 3 0 0 0 3 3M16 6h3v2a3 3 0 0 1-3 3M12 14v4M8 20h8' }]],
-  server: [['rect', { x: '3', y: '4', width: '18', height: '7', rx: '2' }], ['rect', { x: '3', y: '13', width: '18', height: '7', rx: '2' }], ['path', { d: 'M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6' }]],
   // Balance L2 subtabs
   'balance:gems': [['polygon', { points: '6 4 18 4 21 9 12 20 3 9' }], ['path', { d: 'M3 9h18M9 4l3 16 3-16' }]],
   'balance:uniques': [['path', { d: 'M12 3l6 4.5v5c0 4.5-2.6 7.5-6 8.5-3.4-1-6-4-6-8.5v-5z' }], ['path', { d: 'M9.5 11.5l2.5 2.5 3-3.5' }]],
   'balance:trees': [['circle', { cx: '12', cy: '5', r: '2.5' }], ['circle', { cx: '6', cy: '17', r: '2.5' }], ['circle', { cx: '18', cy: '17', r: '2.5' }], ['path', { d: 'M12 7.5V12M12 12L7.5 15M12 12l4.5 3' }]],
-  // Economy V14 subtabs
-  'econ:gamba/recipes': [['path', { d: 'M4 8h13l-3-3M20 16H7l3 3' }], ['path', { d: 'M17 8l-3 3M7 16l3-3' }]],
-  'econ:gamba/flows': [['path', { d: 'M4 19h16M7 16v-5M12 16V7M17 16v-8' }]],
-  'econ:gamba/trade': [['path', { d: 'M4 7h11l5 5-5 5H4z' }], ['circle', { cx: '9', cy: '12', r: '1.5' }]],
-  'econ:gamba/rates': [['path', { d: 'M4 17l5-5 4 3 7-8' }], ['path', { d: 'M15 7h5v5' }]],
 };
 
 function createNavSvgElement(iconKey, size = 14) {
@@ -1202,15 +1230,15 @@ function createNavSvgElement(iconKey, size = 14) {
 
 function resolveNavIconSpec(btn) {
   if (!btn) return null;
-  if (btn.classList?.contains('tab') && btn.dataset?.tab && NAV_SVG_SHAPES[btn.dataset.tab]) {
-    return { key: btn.dataset.tab, cls: 'tab-ico', lblCls: 'tab-label', size: 14 };
+  if (btn.classList?.contains('tab') && btn.dataset?.tab && NAV_ITEM_ART[btn.dataset.tab]) {
+    return { key: btn.dataset.tab, cls: 'tab-ico', lblCls: 'tab-label', size: 20 };
   }
   const route = btn.dataset?.route;
   if (route && btn.parentElement?.dataset?.level === '2' && NAV_SVG_SHAPES['balance:' + route]) {
     return { key: 'balance:' + route, cls: 'tab-ico', lblCls: 'tab-label', size: 14 };
   }
-  if (route && NAV_SVG_SHAPES['econ:' + route]) {
-    return { key: 'econ:' + route, cls: 'gamba-sub-ico', lblCls: 'gamba-sub-lbl', size: 16 };
+  if (route && NAV_ITEM_ART['econ:' + route]) {
+    return { key: 'econ:' + route, cls: 'gamba-sub-ico', lblCls: 'gamba-sub-lbl', size: 20 };
   }
   return null;
 }
@@ -1229,11 +1257,19 @@ function setTabButtonText(btn, text) {
     const nodes = [];
     if (iconSpec) {
       if (!ico) {
-        ico = document.createElement('span');
+        const art = NAV_ITEM_ART[iconSpec.key];
+        if (art) {
+          ico = document.createElement('img');
+          ico.alt = '';
+          ico.width = ico.height = iconSpec.size;
+          ico.src = '/icons/nav/' + art + '.png';
+        } else {
+          ico = document.createElement('span');
+          const svg = createNavSvgElement(iconSpec.key, iconSpec.size);
+          if (svg) ico.appendChild(svg);
+        }
         ico.className = iconSpec.cls;
         ico.setAttribute('aria-hidden', 'true');
-        const svg = createNavSvgElement(iconSpec.key, iconSpec.size);
-        if (svg) ico.appendChild(svg);
       }
       nodes.push(ico);
     }

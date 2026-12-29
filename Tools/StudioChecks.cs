@@ -5090,16 +5090,20 @@ internal static class StudioChecks
             }
         }
         Console.WriteLine("[OK] League profiles, real currency IDs and localized notes.");
+        var itemClasses = GameServer.Core.ClientTables.Table("ItemClasses");
+        var filterableClasses = Enumerable.Range(0, itemClasses.Count)
+            .Where(i => itemClasses[i].IntOrNull("ItemClassCategory").HasValue).ToHashSet();
         var valid = new HashSet<string>(StringComparer.Ordinal);
         for (int i = 0; i < table.Count; i++)
         {
             string? name = table[i].TextOrNull("Name");
-            if (LootFilterCatalog.IsUsableBaseName(name)) valid.Add(name!);
+            if (table[i].IntOrNull("ItemClassesKey") is int key && filterableClasses.Contains(key)
+                && LootFilterCatalog.IsUsableBaseName(name)) valid.Add(name!);
         }
         Check(valid.Count > 3000, $"Expected loaded BaseItemTypes table with >3000 names (got {valid.Count})");
         var cachedA = LootFilterCatalog.ValidBaseTypes();
         var cachedB = LootFilterCatalog.ValidBaseTypes();
-        Check(cachedA is not null && ReferenceEquals(cachedA, cachedB) && cachedA.Count == valid.Count,
+        Check(cachedA is not null && ReferenceEquals(cachedA, cachedB) && valid.SetEquals(cachedA) && !cachedA.Contains("Hidden Item"),
             "LootFilterCatalog.ValidBaseTypes caches BaseItemTypes per loaded table");
 
         var state = new BalanceStudioState(_ => { });
@@ -5470,7 +5474,7 @@ internal static class StudioChecks
             for (int i = 0; i < clsTable.Count; i++)
             {
                 string? name = clsTable[i].TextOrNull("Name");
-                if (!string.IsNullOrWhiteSpace(name)) validClasses.Add(name!);
+                if (clsTable[i].IntOrNull("ItemClassCategory") is not null && !string.IsNullOrWhiteSpace(name)) validClasses.Add(name!);
             }
         }
         Check(validClasses.Count >= 50, $"Loaded ItemClasses from client.db ({validClasses.Count})");
@@ -5492,11 +5496,48 @@ internal static class StudioChecks
             && !engS6.EvaluateShow(new FilterDrop("Scroll of Wisdom", "Stackable Currency", "Normal", 83, 83, 1, 0, 0, 0, false, false, false, 1, 0))
             && !engS6.EvaluateShow(new FilterDrop("Plate Vest", "Body Armours", "Normal", 83, 83, 1, 0, 0, 0, false, false, false, 1, 0)),
             "S6 keeps Mirror, Divine, and Chaos Show at StackSize == 1 while hiding Wisdom and Plate Vest");
-        var curr0Block = textS6.Split("\n# ").Single(b => b.StartsWith("currency:0 ", StringComparison.Ordinal));
+        var curr0Block = textS6.Split("\n# ").Single(b => b.StartsWith("currency:0 ", StringComparison.Ordinal) && b.Contains("\"Mirror of Kalandra\""));
         Check(!curr0Block.Contains("StackSize >= 2", StringComparison.Ordinal)
             && curr0Block.Contains("PlayAlertSound 6 300", StringComparison.Ordinal)
             && curr0Block.Contains("SetFontSize 45", StringComparison.Ordinal),
             "S6 currency:0 has no StackSize >= 2 bug, uses Font 45 and PlayAlertSound 6 300");
+
+        FilterDrop SampleDrop(string basis, string cls = "Stackable Currency", int stack = 1, int mapTier = 0) =>
+            new(basis, cls, "Normal", 83, 83, 1, 0, 0, 0, false, false, false, stack, mapTier);
+        foreach (string basis in new[] { "Foulborn Exalted Orb", "Omen of Fortune", "Power Rune", "Runegraft of Gemcraft",
+            "Tattoo of the Ngamahu Firewalker", "Chaotic Astrolabe", "Orb of Intention" })
+            Check(engS6.EvaluateShow(SampleDrop(basis)), $"S6 currency {basis}");
+        foreach (string basis in new[] { "Cosmic Fragment", "Awakening Fragment", "Horned Scarab of Awakening", "Allflame Ember of Kulemak" })
+            Check(engS6.EvaluateShow(SampleDrop(basis, "Map Fragments")), $"S6 fragments {basis}");
+        Check(!engS6.EvaluateShow(SampleDrop("Scroll of Wisdom", stack: 40))
+            && !engS6.EvaluateShow(SampleDrop("Gold", "Gold", 499))
+            && engS6.EvaluateShow(SampleDrop("Gold", "Gold", 500))
+            && !engS6.EvaluateShow(SampleDrop("Map (Tier 1)", "Maps", mapTier: 1))
+            && engS6.EvaluateShow(SampleDrop("Map (Tier 1)", "Maps", mapTier: 17))
+            && engS6.EvaluateShow(SampleDrop("Nightmare Map", "Maps", mapTier: 16)),
+            "Strict stack thresholds, special maps and actual MapTier precede automatic base rules");
+        var labRows = LootFilterCatalog.Build(cleanSnap with { LabEnchantOrb = new() { Enabled = true } }, loot, gems, mtx);
+        Check(new LootFilterEngine(cfgS6, LootFilterCatalog.Prepare(labRows, cfgS6)).EvaluateShow(SampleDrop("Enchant")),
+            "The enabled Labyrinth orb uses its native client base");
+        var personal = cfgS6 with { Visibility = new() { ["currency:2"] = false, ["gold:4"] = false },
+            Styles = new() { [1] = FilterStyle.Palette(0)[1] with { Sound = 3, Volume = 120, Custom = "my sound.wav" } } };
+        var personalEngine = new LootFilterEngine(personal, LootFilterCatalog.Prepare(raw, personal));
+        Check(!personalEngine.EvaluateShow(SampleDrop("Chaos Orb", stack: 20))
+            && !personalEngine.EvaluateShow(SampleDrop("Gold", "Gold", 5000))
+            && personalEngine.Generate().Contains("PlayAlertSound 3 120\n    CustomAlertSoundOptional \"my sound.wav\" 120"),
+            "Personal hides win over stack boosts and optional audio retains a built-in fallback");
+        try
+        {
+            _ = new LootFilterEngine(cfgS6 with { Rules = [new("Unsafe", true, false, 1, [new("Class", "==", "Missing Class")])] }, raw);
+            Check(false, "Invalid custom Class rejected");
+        }
+        catch (InvalidDataException) { }
+        foreach (string invalid in new[] { "PlayAlertSound 17 300", "PlayAlertSound 6 301", "MinimapIcon 3 Red Star",
+            "PlayEffect Gold", "PlayEffect Red Permanent", "Rarity Unknown", "Sockets >= 7" })
+        {
+            try { LootFilterEngine.Validate("Show\n    " + invalid); Check(false, "Rejected " + invalid); }
+            catch (InvalidDataException) { }
+        }
 
         // (2) Alchemy and Alteration rank strictly above Transmutation and Augmentation, and stay Show at S2.
         var prepS2 = LootFilterCatalog.Prepare(raw, new LootFilterConfig { Strictness = 2 });
@@ -5732,6 +5773,12 @@ internal static class StudioChecks
             if(path.StartsWith("/api/filter/"))
             {
                 await WebEditorServer.ServeFilter(ctx,()=>current,sample);
+                continue;
+            }
+            if (System.Text.RegularExpressions.Regex.IsMatch(path, @"^/icons/nav/[a-z]+\.png$"))
+            {
+                ctx.Response.ContentType = "image/png";
+                ctx.Response.Close(File.ReadAllBytes(Path.Combine(web, path[1..])), false);
                 continue;
             }
             string content=path=="/api/portal/summary"?"{\"portal\":{}}":"{}";
@@ -24790,7 +24837,9 @@ internal static class StudioChecks
             using var hLeagues = new LeagueMechanicsEngine(hState, hCoord, _ => { });
             using var hV14 = new V14Engine(hState, "v14-encounters-http", _ => { });
             hV14.Start();
-            using var hLab = new FormulaLabEngine("v14-encounters-http", _ => { });
+            var httpLeague = new LeagueRuntime(new GameServer.Core.Accounts.League("Test", "Test", false, false),
+                new HashSet<string> { hV14.OwnerId });
+            using var hLab = new FormulaLabEngine(hV14.OwnerId, _ => { }, verificationLeague: httpLeague);
             hLab.Register(hV14);
             using var hSanctum = new SanctumEngine(hLab, _ => { });
             hSanctum.Register(hV14);
@@ -24902,6 +24951,24 @@ internal static class StudioChecks
                             && (int)rJs.StatusCode == 200
                             && (int)gEmpty.StatusCode == 200 && jEmpty.GetProperty("rows").GetArrayLength() == 0,
                             $"V14-18 admin GET (45 rows / 15 leagues / ports / bonusItems), JS, and neutral guest rules=[] pass ({modeTag})");
+                    }
+
+                    // A different module's layer exists globally, but is invisible in our listed league.
+                    const string depthId = "delirium_monster_depth_pct";
+                    using (Quantities.SetScoped("other-league-only", new Dictionary<string, string> { [depthId] = "code * 2" }, ownHandle: false))
+                    {
+                        Check(Quantities.Active(depthId) && !Quantities.Active(depthId, httpLeague),
+                            "Global table differs from the target league before saving");
+                        var baseline = JsonSerializer.Deserialize<JsonElement>(await http.GetStringAsync(adminBase + "/api/v14/encounters"));
+                        var body = new { version = baseline.GetProperty("version").GetInt64(),
+                            config = new { enabled = true, values = new { delirium_monster_depth_pct = 50 } } };
+                        using var saveDepth = await http.PostAsync(adminBase + "/api/v14/encounters",
+                            new StringContent(JsonSerializer.Serialize(body), System.Text.Encoding.UTF8, "application/json"));
+                        var after = JsonSerializer.Deserialize<JsonElement>(await http.GetStringAsync(adminBase + "/api/v14/encounters"));
+                        Check(saveDepth.IsSuccessStatusCode && after.GetProperty("version").GetInt64() == body.version + 1
+                            && after.GetProperty("config").GetProperty("values").GetProperty(depthId).GetInt32() == 50
+                            && Quantities.Of(depthId, 40m, ["depth", "increase"], [40m, 0m], httpLeague) == 20m,
+                            $"V14-18 listed league Delirium depth 100 -> 50 persisted and effective ({modeTag})");
                     }
 
                     // X-BS-Skip-Revision: 1 skips intermediate revision; final POST commits 1 revision

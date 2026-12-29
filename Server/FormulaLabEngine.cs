@@ -1303,6 +1303,7 @@ public sealed class FormulaLabEngine : IDisposable
         ImmutableDictionary<string, (bool Active, string Text, string Source, bool Conflict)> States);
 
     readonly string _ownerId;
+    internal LeagueRuntime? VerificationLeague { get; }
     readonly Action<string> _log;
     readonly Func<string?>? _activeCurrencyExchangeFormula;
     readonly Func<IReadOnlyList<IReadOnlyDictionary<string, object?>>?> _rowProvider;
@@ -1332,13 +1333,15 @@ public sealed class FormulaLabEngine : IDisposable
         Func<string?>? activeCurrencyExchangeFormula = null,
         Func<IReadOnlyList<IReadOnlyDictionary<string, object?>>?>? rowProvider = null,
         Func<int>? revisionProvider = null,
-        Func<string, IReadOnlyDictionary<string, string>, IDisposable>? setScopedOverride = null)
+        Func<string, IReadOnlyDictionary<string, string>, IDisposable>? setScopedOverride = null,
+        LeagueRuntime? verificationLeague = null)
     {
         _ownerId = string.IsNullOrWhiteSpace(ownerId) ? "balance-studio" : ownerId.Trim();
         _log = log;
         _activeCurrencyExchangeFormula = activeCurrencyExchangeFormula;
         _rowProvider = rowProvider ?? LoadRowsFromGameData;
         _revisionProvider = revisionProvider ?? (() => GameData.Current.Revision);
+        VerificationLeague = verificationLeague;
         _setScoped = setScopedOverride ?? ((owner, merged) => Quantities.SetScoped(owner, merged, ownHandle: false));
     }
 
@@ -1687,6 +1690,8 @@ public sealed class FormulaLabEngine : IDisposable
         bool allowRemoveOnConflict,
         out FormulaApplyResult result)
     {
+        // HTTP has no ambient league. The global Quantities table excludes listed mods.
+        verifyLeague ??= VerificationLeague;
         // Build unified merged dictionary across all active sheets, refusing duplicate IDs.
         var merged = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (slug, map) in _sheetOverrides)
@@ -2236,6 +2241,7 @@ public sealed class FormulaLabEngine : IDisposable
         LeagueRuntime? league,
         Action? betweenVersionReadsHook)
     {
+        league ??= VerificationLeague;
         string leagueKey = league?.Id ?? "";
         int curVer = Quantities.Version;
         if (betweenVersionReadsHook is null
@@ -2431,7 +2437,7 @@ public sealed class FormulaLabEngine : IDisposable
             var postConflicts = ImmutableArray.CreateBuilder<string>();
             foreach (string id in affected)
             {
-                var after = ReadEffectiveSnapshot(id, league: null);
+                var after = ReadEffectiveSnapshot(id, VerificationLeague);
                 if (_baselines.TryGetValue(id, out var orig))
                 {
                     if (!after.Consistent || after.Active != orig.Active || !string.Equals(after.Text, orig.Text, StringComparison.Ordinal))

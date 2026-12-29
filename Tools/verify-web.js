@@ -2100,6 +2100,37 @@ async function runV14FrameworkVmTests() {
   qs.catalog.pop();
   ctx.lang = 'ru';
 
+  // The hub and standalone sheets share the transport, including revisions changed by another sheet.
+  {
+    const app = scripts.get('js/app.js');
+    let version = 5, config = { enabled: false }, posts = 0, errors = 0;
+    const transport = vm.createContext({
+      studioSignal: null, studioChangesState: null, scheduleChangesRefresh() {}, apiErrorMessage: () => 'conflict',
+      toast() { errors++; },
+      window: { async fetch(url, opts = {}) {
+        if (opts.method === 'POST') {
+          posts++;
+          const body = JSON.parse(opts.body);
+          check(!opts.signal && body.version === version, 'V14 save uses current unchanged section version');
+          if (posts === 2) return { ok: false, status: 409, json: async () => ({ code: 'conflict' }) };
+          config = body.config;
+          version++;
+        }
+        return { ok: true, status: 200, json: async () => ({ ok: true, version, config }) };
+      } }
+    });
+    vm.runInContext(app.slice(app.indexOf('const v14Baselines ='), app.indexOf('// Invalidate immediately on input')), transport);
+    const url = '/api/v14/encounters';
+    const write = version => transport.apiRequest(url, { method:'POST', body:JSON.stringify({ version, config:{ enabled:true } }) });
+    await transport.apiRequest(url + '?player=test');
+    version++;
+    check((await write(5)).ok && posts === 1 && version === 7, 'Unrelated edit allows one rebased POST');
+    check((await write(7)).status === 409 && posts === 2 && errors === 0, 'No retry or extra transport toast after activation conflict');
+    config = { enabled:false };
+    version++;
+    check((await write(7)).status === 409 && posts === 2 && errors === 0, 'Concurrent section edit blocks stale overwrite');
+  }
+
   // 9) V14-02 Admin API client helpers (getSection, saveSection, version tracking, X-BS-Skip-Revision: 1, 409 conflict, slug guard)
   {
     const apiLog = [];
@@ -6881,11 +6912,11 @@ function runP15ContractChecks() {
     && /#bsClientTooltipNotice\.is-collapsed\s*\{[^}]*display:\s*none/i.test(stylesCss),
     'P1.5-2: info banner drops (:7076) parentheses, collapses to display:none, and exposes header (i) button');
 
-  // 3) Centered 12-tab header with pure-DOM monochrome SVG icons
+  // 3) Centered 12-tab header with local item art
   check(/#studioHeader\s+\.tabs\s*\{[^}]*justify-content:\s*center/i.test(stylesCss)
     && aJs.includes('NAV_SVG_SHAPES') && aJs.includes('createNavSvgElement') && aJs.includes('createElementNS')
-    && pages.every(k => aJs.includes(`${k}: [[`)),
-    'P1.5-3: 12 header tabs centered with pure-DOM SVG icon definitions');
+    && pages.every(k => aJs.includes(`${k}: '${k}'`)) && aJs.includes('/icons/nav/'),
+    'P1.5-3: 12 header tabs centered with local item art');
 
   // 4) Balance -> Trees: no width jump, Balance L2 icons, RU Разлом & Вневременные самоцветы
   check(!treesCss.includes('main:has(#panelTrees:not(.hidden))')

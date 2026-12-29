@@ -340,7 +340,8 @@ window.filterStudio = async (host, lang, request, signal) => {
       : ['Soft', 'Regular', 'Semi-strict', 'Strict', 'Very strict', 'Uber strict', 'Uber+ strict'];
     const limitFor = g => ({
       currency: [10, 9, 6, 4, 2, 2, 2],
-      scarab: [10, 9, 6, 3, 2, 1, 0],
+      scarab: [10, 9, 6, 4, 3, 2, 1],
+      fragment: [10, 9, 6, 4, 3, 2, 1],
       awakened: [10, 9, 6, 4, 2, 1, 1],
       affliction: [10, 9, 6, 4, 2, 1, 1],
       league: [10, 9, 6, 4, 3, 2, 1],
@@ -785,12 +786,12 @@ window.filterStudio = async (host, lang, request, signal) => {
       const classMap = data.classMap || {};
       const itemClass = r?.itemClass || '';
       const mapped = classMap[itemClass];
-      const clsFallback = { currency: 'Stackable Currency', scarab: 'Map Fragments', card: 'Divination Cards', map: 'Maps', gem: 'Skill Gems', league: 'Idols' };
+      const clsFallback = { currency: 'Stackable Currency', scarab: 'Map Fragments', fragment: 'Map Fragments', gold: 'Gold', card: 'Divination Cards', map: 'Maps', gem: 'Skill Gems', league: 'Idols' };
       const resolvedClass = mapped || clsFallback[r?.group] || (itemClass ? itemClass : '');
       return {
         baseType, class: resolvedClass, rarity, itemLevel: areaLevel, areaLevel, dropLevel: r?.level || 1,
         sockets: 0, linkedSockets: 0, quality: 0, corrupted: false, fracturedItem: false, synthesisedItem: false,
-        stackSize: 1, mapTier: r?.group === 'map' ? 16 : 0,
+        stackSize: 1, mapTier: resolvedClass === 'Maps' ? Number(baseType.match(/\(Tier (\d+)\)/)?.[1] || 16) : 0,
         gemLevel: 0, mirrored: false, hasInfluence: false, memoryStrands: 0, foulborn: false,
         replica: false, blightedMap: false, uberBlightedMap: false, transfiguredGem: false,
         socketGroup: '', width: 1, height: 1

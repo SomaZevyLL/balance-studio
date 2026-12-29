@@ -268,7 +268,7 @@ public sealed class SocketsEngine : IDisposable
             ColorMin = SocketsConfig.MinColorPercent,
             ColorMax = SocketsConfig.MaxColorPercent,
             ColorStep = 1,
-            ColorFormulaActive = Quantities.Active(SocketsConfig.ColorFormulaId),
+            ColorFormulaActive = Quantities.Active(SocketsConfig.ColorFormulaId, _formulaLab.VerificationLeague),
             Rows = rows,
             Presets = new object[]
             {

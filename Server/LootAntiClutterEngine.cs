@@ -509,6 +509,7 @@ public sealed class LootAntiClutterEngine : IDisposable
             && ReferenceEquals(cached.Snapshot.Loot, snap.Loot)
             && ReferenceEquals(cached.Snapshot.Awakened, snap.Awakened)
             && ReferenceEquals(cached.Snapshot.Affliction, snap.Affliction)
+            && ReferenceEquals(cached.Snapshot.LabEnchantOrb, snap.LabEnchantOrb)
             && ReferenceEquals(cached.Snapshot.Cosmetics.Drops, snap.Cosmetics.Drops)
             && cached.External == external
             && ReferenceEquals(cached.Data, data)
@@ -526,6 +527,7 @@ public sealed class LootAntiClutterEngine : IDisposable
                 && ReferenceEquals(cached.Snapshot.Loot, snap.Loot)
                 && ReferenceEquals(cached.Snapshot.Awakened, snap.Awakened)
                 && ReferenceEquals(cached.Snapshot.Affliction, snap.Affliction)
+                && ReferenceEquals(cached.Snapshot.LabEnchantOrb, snap.LabEnchantOrb)
                 && ReferenceEquals(cached.Snapshot.Cosmetics.Drops, snap.Cosmetics.Drops)
                 && cached.External == external
                 && ReferenceEquals(cached.Data, data)

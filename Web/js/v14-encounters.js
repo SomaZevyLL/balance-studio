@@ -726,7 +726,6 @@ const v14Encounters = (() => {
       saving = false;
       if (!res || !res.ok || !res.data || res.data.ok === false) {
         const msg = res?.status === 409 ? et().errConflict : (res?.data?.error || et().errSave);
-        if (res?.status === 409 && typeof res?.data?.version === 'number') version = res.data.version;
         if (!opts.silentToast) emitToast(msg, 'err');
         if (activeHost && activeHost.isConnected) paint(activeHost);
         return { ok: false, error: msg };

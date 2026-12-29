@@ -143,12 +143,12 @@ const GAMBA_SIM_OUT_IDS = {
 };
 
 const GAMBA_SUB_META = {
-  chance: { id: 'gSubChance', art: 'Art/2DItems/Currency/CurrencyUpgradeRandomly', kind: 'currency' },
-  ancient: { id: 'gSubAncient', art: 'Art/2DItems/Currency/AncientOrb', kind: 'currency' },
-  voidborn: { id: 'gSubVoidborn', art: 'Art/2DItems/Maps/CosmicCoreSupporterVaultKey', kind: 'key' },
-  stacked: { id: 'gSubStacked', art: 'Art/2DItems/Divination/Deck', kind: 'cards' },
-  valdo: { id: 'gSubValdo', art: 'Art/2DItems/Currency/ValdosPuzzleBox', kind: 'key' },
-  faustus: { id: 'gSubFaustus', art: 'Art/2DItems/Currency/CurrencyRerollRare', kind: 'currency' }
+  chance: { id: 'gSubChance', kind: 'currency' },
+  ancient: { id: 'gSubAncient', kind: 'currency' },
+  voidborn: { id: 'gSubVoidborn', kind: 'key' },
+  stacked: { id: 'gSubStacked', kind: 'cards' },
+  valdo: { id: 'gSubValdo', kind: 'key' },
+  faustus: { id: 'gSubFaustus', kind: 'currency' }
 };
 
 let gambaUniqueArtMap = null;
@@ -166,7 +166,7 @@ function renderGambaSubTabLabel(sub, text) {
   const meta = GAMBA_SUB_META[sub];
   const el = meta ? $(meta.id) : null;
   if (!el) return;
-  el.innerHTML = `<img class="gamba-sub-ico" width="20" height="20" data-kind="${esc(meta.kind)}" decoding="async" alt="" src="/api/portal/icon?art=${encodeURIComponent(meta.art)}&v=3" onerror="gambaIconFail(this)"><span class="gamba-sub-lbl">${esc(text)}</span>`;
+  el.innerHTML = `<img class="gamba-sub-ico" width="20" height="20" data-kind="${esc(meta.kind)}" decoding="async" alt="" src="/icons/nav/${sub}.png" onerror="gambaIconFail(this)"><span class="gamba-sub-lbl">${esc(text)}</span>`;
 }
 
 function ensureGambaUniqueArtMap() {

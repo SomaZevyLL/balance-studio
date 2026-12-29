@@ -54,9 +54,10 @@ internal static class LootFilterCatalog
         if (ClientTables.TableOrNull("ItemClasses") is not { } table) return FallbackClassMap;
         return ClassMapCache.GetValue(table, static t =>
         {
-            var map = new Dictionary<string, string>(FallbackClassMap, StringComparer.Ordinal);
+            var map = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < t.Count; i++)
             {
+                if (t[i].IntOrNull("ItemClassCategory") is null) continue;
                 string? id = t[i].TextOrNull("Id");
                 string? name = t[i].TextOrNull("Name");
                 if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(name))
@@ -82,8 +83,11 @@ internal static class LootFilterCatalog
         return ValidBasesCache.GetValue(table, static t =>
         {
             var names = new HashSet<string>(StringComparer.Ordinal);
+            var classes = ClientTables.TableOrNull("ItemClasses");
             for (int i = 0; i < t.Count; i++)
             {
+                if (classes is not null && (t[i].IntOrNull("ItemClassesKey") is not int key
+                    || classes.Row(key)?.IntOrNull("ItemClassCategory") is null)) continue;
                 string? name = t[i].TextOrNull("Name");
                 if (IsUsableBaseName(name)) names.Add(name!);
             }
@@ -136,6 +140,38 @@ internal static class LootFilterCatalog
         or "CocoonedItem" or "CursedDucat" or "Incubator" or "IncubatorStackable"
         or "Leaguestone" or "MetamorphosisDNA";
 
+    // Client names, with local bands T0/T1/T2 for chase, premium and useful drops.
+    // Keep encounter-only items independent of missing/zero world drop weights.
+    static int SupplyTier(string id, string basis, int fallback)
+    {
+        if (id.StartsWith("Metadata/Items/MapFragments/CurrencyUberBossKey", StringComparison.Ordinal)) return 0;
+        if (id.StartsWith("Metadata/Items/MapFragments/CurrencyUberElderFragment", StringComparison.Ordinal)) return 1;
+        if (id.StartsWith("Metadata/Items/Currency/Astrolabe", StringComparison.Ordinal)) return 1;
+        if (id.StartsWith("Metadata/Items/Currency/KalguuranRune", StringComparison.Ordinal))
+            return basis is "Power Rune" or "Time Rune" ? 1 : 2;
+        if (id.StartsWith("Metadata/Items/Currency/AncestralTattoo", StringComparison.Ordinal))
+            return basis.StartsWith("Forbidden Tattoo", StringComparison.Ordinal) ? 0 : 2;
+        if (basis.StartsWith("Runegraft of ", StringComparison.Ordinal))
+            return basis is "Runegraft of Gemcraft" or "Runegraft of the Angler" or "Runegraft of the Fortress"
+                or "Runegraft of the Soulwick" or "Runegraft of the Warp" or "Runegraft of Treachery" ? 0 : 2;
+        return basis switch
+        {
+            "Foulborn Exalted Orb" or "Omen of Fortune" or "Omen of Connections"
+                or "Allflame Ember of Kulemak" or "Allflame Ember of the Ethereal"
+                or "Ambush Scarab of Containment" or "Domination Scarab of Terrors"
+                or "Essence Scarab of Calcification" or "Horned Scarab of Bloodlines"
+                or "Horned Scarab of Pandemonium" or "Horned Scarab of Preservation" => 0,
+            "Foulborn Regal Orb" or "Omen of Amelioration" or "Omen of Trichromatism"
+                or "Allflame Ember of the Gilded" or "Blight Scarab of Blooming"
+                or "Cartography Scarab of Risk" or "Divination Scarab of Pilfering"
+                or "Harvest Scarab of Cornucopia" or "Harvest Scarab of Doubling" => 1,
+            "Omen of Brilliance" or "Omen of the Jeweller" or "Foulborn Orb of Augmentation" => 2,
+            _ when basis.StartsWith("Horned Scarab", StringComparison.Ordinal) => 1,
+            _ when basis.StartsWith("Allflame Ember of ", StringComparison.Ordinal) => 3,
+            _ => fallback,
+        };
+    }
+
     static int CurrencyTier(string basis, int fallback) => basis switch
     {
         "Mirror of Kalandra" or "Hinekora's Lock" or "Mirror Shard" or "Fracturing Orb" => 0,
@@ -176,7 +212,7 @@ internal static class LootFilterCatalog
         double boost = LootCatalogBridge.TierMult(group, stock, cfg.TierBoosts);
         double value = stock * factor * boost;
         int original = unique ? LootCatalogBridge.TierIndex(stock) ?? Rank(stock)
-            : group == "currency" ? CurrencyTier(basis, Rank(stock)) : Rank(stock);
+            : SupplyTier(id, basis, group == "currency" ? CurrencyTier(basis, Rank(stock)) : Rank(stock));
         int tier = original;
         if (factor == 0 || boost == 0) tier = FilterRow.Off;
         else if (value > 0 && value != stock)
@@ -223,15 +259,22 @@ internal static class LootFilterCatalog
                 "unique" or "mtx" or "affliction" or "awakened" => r.Group,
                 _ when r.Base == "Gold" => "gold",
                 _ when r.Base.Contains("Contract:") || r.Base.Contains("Logbook") => "map",
-                _ when r.Base.Contains("Scarab") || r.Base.Contains("Splinter") => "scarab",
-                _ when r.Base.Contains("Jewel") || r.Base.Contains("Flask") || r.Base.Contains("Tincture") => "jewel",
+                _ when r.Group == "scarab" || r.Base.StartsWith("Allflame Ember of ", StringComparison.Ordinal) => "scarab",
+                _ when r.Group == "base" && (r.Base.Contains("Jewel") || r.Base.Contains("Flask") || r.Base.Contains("Tincture")) => "jewel",
                 _ when IsLeague329Class(r.ItemClass) => "league",
                 _ when r.ItemClass.StartsWith("Heist", StringComparison.Ordinal)
                     || r.ItemClass is "ItemisedSanctum" or "ExpeditionLogbook" => "map",
                 _ => r.Group,
             };
-            int tier = group == "currency" ? CurrencyTier(r.Base, r.BaseTier) : r.BaseTier;
+            int tier = group switch
+            {
+                "currency" => SupplyTier(r.Id, r.Base, CurrencyTier(r.Base, r.BaseTier)),
+                "fragment" or "scarab" => SupplyTier(r.Id, r.Base, r.BaseTier),
+                _ => r.BaseTier,
+            };
             var row = r with { Group = group, Auto = r.Changed ? r.Auto : tier, StockTier = tier };
+            if (!cfg.Balance && r.Id == LabEnchantCatalogBridge.OrbBaseTypeId)
+                row = row with { Auto = tier, Changed = false, Priority = "" };
             if (r.StockWeight is double stock)
             {
                 if (!cfg.Balance)
@@ -300,10 +343,16 @@ internal static class LootFilterCatalog
         foreach (var i in loot.Items)
         {
             var group = i.Name.Contains("Essence of ") || i.Name.EndsWith(" Fossil") || i.Name.EndsWith(" Oil") ? "craft" :
-                i.Id.Contains("Fragment") ? "fragment" : i.Category;
+                i.Id.Contains("/MapFragments/") ? "fragment" : i.Category;
             rows.Add(Weighted(i.Id, i.Name, i.Name, i.Category, i.BaseWeight > 0 ? i.BaseWeight : pools.GetValueOrDefault(i.Id), s.Loot) with { Group = group, Level = i.DropLevel });
         }
         bool aff = s.Affliction.Active(AfflictionEngine.External);
+        if (s.EffectiveLabEnchantOrb.Enabled && Program.Items?.Find(LabEnchantCatalogBridge.OrbBaseTypeId) is { } orb)
+        {
+            rows.RemoveAll(r => r.Id == orb.Id);
+            rows.Add(new(orb.Id, orb.Name, orb.Name, "currency", null, 1, true, Priority: "currency",
+                StockTier: 3, ItemClass: orb.Class, Level: orb.DropLevel));
+        }
         foreach (var u in loot.Uniques)
         {
             if (u.Name == AfflictionEngine.TwwtName && aff && s.Affliction.EnableTWWT) continue;
@@ -337,7 +386,15 @@ internal static class LootFilterCatalog
             var seen = rows.Select(r => r.Id).ToHashSet();
             foreach (var b in items.All)
             {
-                if (!b.Supported || string.IsNullOrWhiteSpace(b.Name) || !seen.Add(b.Id)) continue;
+                if (string.IsNullOrWhiteSpace(b.Name) || !seen.Add(b.Id)) continue;
+                // Client-valid league rewards may be absent from the server's supported world-drop pool.
+                if (!b.Supported && b.Class is not ("MapFragment" or "StackableCurrency" or "AtlasRelic" or "NecropolisPack")) continue;
+                if (b.Class == "StackableCurrency" && SupplyTier(b.Id, b.Name, -1) >= 0)
+                {
+                    rows.Add(Weighted(b.Id, b.Name, b.Name, "currency", 0, s.Loot) with { ItemClass = b.Class, Level = b.DropLevel });
+                    continue;
+                }
+                if (!b.Supported && b.Class == "StackableCurrency") continue;
                 if (b.Class == AfflictionEngine.CharmClass)
                 {
                     if (aff && s.Affliction.EnableCharms) rows.Add(new(b.Id, b.Name, b.Name, "affliction", s.Affliction.CharmDropRate, 1, true, false, "affliction", ItemClass: b.Class, Level: b.DropLevel));
@@ -361,6 +418,7 @@ internal static class LootFilterCatalog
                 double? w = pools.TryGetValue(b.Id, out double weight) ? weight : equipment && b.DropLevel <= 83 &&
                     caps.TryGetValue(b.Class, out int cap) ? BaseWeight(b.DropLevel, cap) : null;
                 int auto = equipment ? (w == 1 ? 3 : 4)
+                    : b.Class == "AtlasRelic" ? 1
                     : w.HasValue ? Rank(w.Value)
                     : group == "base" ? (b.DropLevel >= 70 ? 3 : 4)
                     : group == "map" ? MapAutoTier(b)

@@ -365,11 +365,11 @@ public sealed class ChargesEngine : IDisposable
         }
     }
 
-    static void VerifyFormulasPublished(IReadOnlyDictionary<string, string> expectedExprs)
+    void VerifyFormulasPublished(IReadOnlyDictionary<string, string> expectedExprs)
     {
         foreach (var (id, expectedExpr) in expectedExprs)
         {
-            var snap = FormulaLabEngine.ReadEffectiveSnapshot(id, league: null);
+            var snap = FormulaLabEngine.ReadEffectiveSnapshot(id, _formulaLab.VerificationLeague);
             if (!snap.Consistent || !snap.Active || !string.Equals(snap.Text, expectedExpr, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
@@ -387,6 +387,9 @@ public sealed class ChargesEngine : IDisposable
             throw new InvalidOperationException("ChargeEffects overlay handle is not active after publication.");
 
         var league = (Program.ViewOf.Value ?? Program.ActingPlayer.Value)?.LeagueModule ?? GameArea.Current?.League;
+        // ActivePerCharge only exposes the ambient table. A listed overlay
+        // cannot appear in the global HTTP context, even after AddOverlay succeeds.
+        if (league is null && _formulaLab.VerificationLeague is not null) return;
         if (league is not null
             && !league.Modules.Contains(ownerId)
             && !string.Equals(league.Id, ownerId, StringComparison.OrdinalIgnoreCase))

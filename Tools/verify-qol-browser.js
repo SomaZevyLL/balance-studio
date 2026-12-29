@@ -30,6 +30,7 @@ async function main() {
     const pending = new Map();
     let seq = 0;
     const basePort = Number(process.argv[2]);
+    const writes = new Map();
     const lootBossShotsDir = (process.env.BS_LOOT_BOSS_SHOTS_DIR || '').trim();
     if (lootBossShotsDir) fs.mkdirSync(lootBossShotsDir, { recursive: true });
     const saveLootBossShot = async name => {
@@ -728,6 +729,10 @@ async function main() {
             });
             return;
           }
+          if (url.pathname.startsWith('/api/v14/') && p.request.method === 'POST') {
+            const slug = url.pathname.slice('/api/v14/'.length);
+            writes.set(slug, (writes.get(slug) || 0) + 1);
+          }
           const hdrs = {};
           if (p.request.headers) {
             for (const [k, v] of Object.entries(p.request.headers)) {
@@ -884,17 +889,18 @@ async function main() {
         await until(ready + " && location.hash === '#combat/guard' && document.querySelector('#v1406On')?.offsetWidth");
         await send('Page.removeScriptToEvaluateOnNewDocument', {identifier});
         assert.equal(await js('window.gemFlash'),false);
+        await until("[...document.querySelectorAll('#studioHeader .tab-ico')].every(i => i.naturalWidth > 0 && i.src.startsWith(location.origin + '/icons/nav/'))");
         const row = await js(`(() => {
           const hdr = document.querySelector('#studioHeader'), wrap = hdr.querySelector('.tabs');
           const buttons = [...wrap.querySelectorAll('[data-tab]')];
           const rects = buttons.map(b => b.getBoundingClientRect());
-          const wrapRect = wrap.getBoundingClientRect();
-          const leftGap = Math.round(rects[0].left - wrapRect.left);
-          const rightGap = Math.round(wrapRect.right - rects.at(-1).right);
+          const main = document.querySelector('main').getBoundingClientRect();
+          const tabsCenterX = (rects[0].left + rects.at(-1).right) / 2;
+          const contentCenterX = (main.left + main.right) / 2;
           return {lang:document.documentElement.lang, hasDensity:!!document.querySelector('#densitySwitch') || !!document.body.dataset.density,
             keys:buttons.map(b => b.dataset.tab), labels:buttons.map(b => b.querySelector('.tab-label').textContent),
-            svgIcons:buttons.filter(b => b.querySelector('.tab-ico svg')).length,
-            centerDelta:Math.abs(leftGap - rightGap),
+            icons:buttons.filter(b => b.querySelector('img.tab-ico')?.naturalWidth > 0).length, tabsCenterX, contentCenterX,
+            centerDelta:Math.abs(tabsCenterX - contentCenterX),
             width:rects.at(-1).right - rects[0].left, available:wrap.clientWidth, height:hdr.offsetHeight,
             wraps:new Set(rects.map(r => r.top)).size - 1, overflow:wrap.scrollWidth - wrap.clientWidth,
             clipped:buttons.filter(b => b.scrollWidth > b.clientWidth).length,
@@ -902,7 +908,7 @@ async function main() {
         })()`);
         console.log('[Navigation]', width, lang, JSON.stringify(row));
         assert.deepEqual(row.keys, paths);
-        assert(row.lang === lang && !row.hasDensity && row.svgIcons === 12 && row.centerDelta <= 4
+        assert(row.lang === lang && !row.hasDensity && row.icons === 12 && row.centerDelta <= 1
           && row.labels.every(t => t && (lang === 'ru' || !/[а-яё]/i.test(t))));
         assert(!row.wraps && !row.overflow && !row.clipped && !row.legacy && row.height <= 102);
         await click('#btnQuickGuide');
@@ -941,6 +947,33 @@ async function main() {
         for (const key of paths) {
           await click('[data-tab="' + key + '"]');
           await until(`document.querySelector('[data-page="${key}"]')?.offsetWidth && document.querySelectorAll('main > section:not(.hidden)').length === 1`, key);
+          if (key === 'economy') {
+            await until("document.querySelectorAll('#pageEconomy .subtab img.gamba-sub-ico').length === 10 && [...document.querySelectorAll('#pageEconomy .subtab img.gamba-sub-ico')].every(i => i.naturalWidth > 0 && i.src.startsWith(location.origin + '/icons/nav/'))");
+          }
+          if (key === 'leagues') {
+            await js("openLeagueCard('delirium', 'calculations')");
+            await until("document.querySelector('#v1418_f_r_delirMon')?.offsetWidth");
+            const depth = '#v1418_f_r_delirMon';
+            const initial = await js("document.querySelector('#v1418_f_r_delirMon').value");
+            assert.equal(initial, '100');
+            if (!await js("document.querySelector('#v1418On').checked")) await click('#v1418On');
+            for (const target of ['50','100']) {
+              const before = writes.get('encounters') || 0;
+              await js(`(() => {
+                const el = document.querySelector('${depth}');
+                el.value = '${target}';
+                el.dispatchEvent(new Event('input',{bubbles:true}));
+                el.dispatchEvent(new Event('change',{bubbles:true}));
+              })()`);
+              await until("document.querySelector('#btnUnsavedSave')?.offsetWidth && !document.querySelector('#btnUnsavedSave').disabled");
+              await realMouseClick('#btnUnsavedSave');
+              await until("document.querySelector('#bsUnsavedBar').classList.contains('hidden')");
+              assert.equal(writes.get('encounters'), before + 1, 'One POST per save');
+              await reload(true);
+              await until(ready + ` && document.querySelector('${depth}')?.value === '${target}'`, 'Delirium depth persisted after reload');
+            }
+            console.log('[Delirium]', width, lang, '100 -> 50 -> 100, one POST each, reload OK');
+          }
         }
       }
       const transitions = [
@@ -1018,6 +1051,22 @@ async function main() {
       await click('#tabBtnCombat');
       await click('#btnUnsavedDiscard');
       await until("document.querySelector('#bsUnsavedBar').inert && document.querySelector('#bsUnsavedCount').textContent === '0'");
+      // Both sheets are mounted against the same studio version. Each subsequent
+      // save must advance only the unchanged sheet and send exactly one POST.
+      for (const [id,slug] of [['v1411','skills'],['v1406','guard'],['v1411','skills'],['v1406','guard']]) {
+        await click('#' + id + 'Btn');
+        await until(`document.querySelector('#${id}On')?.disabled === false && !document.querySelector('#${id}LoadErr').offsetWidth`);
+        const prev = await js(`document.querySelector('#${id}On').checked`);
+        const count = writes.get(slug) || 0;
+        await click('#' + id + 'On');
+        await until("document.querySelector('#btnUnsavedSave')?.offsetWidth && !document.querySelector('#btnUnsavedSave').disabled");
+        await realMouseClick('#btnUnsavedSave');
+        await until("document.querySelector('#bsUnsavedBar').inert");
+        assert.equal(writes.get(slug), count + 1, slug + ' single POST');
+        const live = await js(`fetch('/api/v14/${slug}',{cache:'no-store'}).then(r=>r.json()).then(j=>j.config.enabled)`);
+        assert.equal(live, !prev, slug + ' persisted');
+      }
+      console.log('[Navigation] guard + skills interleaved saves, single POST each');
       await send('Page.navigate', {url:'http://localhost:7076/'});
       await until("document.querySelectorAll('[data-ptab]').length === 9 && document.readyState === 'complete'");
       assert(await js("typeof BS14 === 'undefined' && typeof studioRoutes === 'undefined' && !document.querySelector('[data-route], #bsUnsavedBar')"));

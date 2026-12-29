@@ -22,6 +22,7 @@ public sealed partial class WebEditorServer
                 && ReferenceEquals(previous.Loot, state.Loot)
                 && ReferenceEquals(previous.Awakened, state.Awakened)
                 && ReferenceEquals(previous.Affliction, state.Affliction)
+                && ReferenceEquals(previous.LabEnchantOrb, state.LabEnchantOrb)
                 && ReferenceEquals(previous.Cosmetics.Drops, state.Cosmetics.Drops)
                 && filterExternal == external
                 && ReferenceEquals(filterData, data)) return filterRows;

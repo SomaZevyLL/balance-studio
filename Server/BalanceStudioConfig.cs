@@ -330,6 +330,11 @@ public sealed class BalanceStudioState
     public BalanceSnapshot Current => Volatile.Read(ref _snapshot);
     public long Version => Volatile.Read(ref _version);
 
+    internal (BalanceSnapshot Snapshot, long Version) ReadVersioned()
+    {
+        lock (_saveLock) return (_snapshot, _version);
+    }
+
     internal event Action? GemsChanged;
     internal event Action? TreesChanged;
     internal event Action? ChatHubChanged;

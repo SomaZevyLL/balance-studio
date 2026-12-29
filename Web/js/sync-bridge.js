@@ -264,7 +264,9 @@ const bsSync = (() => {
       const msg = saved.length > 0
         ? tr('Часть разделов не сохранилась: ', 'Some sections failed to save: ') + names
         : tr('Не удалось сохранить изменения: ', 'Failed to save changes: ') + names;
-      emitToast(msg, 'err');
+      const single = failed.length === 1 && failed[0].domain.startsWith('v14.') && !saved.length;
+      const detail = single && failed[0].error;
+      emitToast(detail && !/^[a-z_]+$/.test(detail) ? detail : msg, 'err');
     } else if (saved.length > 0 && !opts?.silentToast) {
       emitToast(tr('Настройки сохранены', 'Settings saved'), 'ok');
     }

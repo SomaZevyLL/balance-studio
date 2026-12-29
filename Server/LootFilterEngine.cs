@@ -34,7 +34,7 @@ internal sealed class LootFilterEngine
 
     static readonly int[] CurrencyMaxTier = [10, 9, 6, 4, 2, 2, 2];
     static readonly int[] StandardMaxTier = [10, 9, 6, 4, 2, 1, 0];
-    static readonly int[] ScarabMaxTier = [10, 9, 6, 3, 2, 1, 0];
+    static readonly int[] ScarabMaxTier = [10, 9, 6, 4, 3, 2, 1];
     static readonly int[] ChaseGemMaxTier = [10, 9, 6, 4, 2, 1, 1];
     static readonly int[] LeagueMaxTier = [10, 9, 6, 4, 3, 2, 1];
     static readonly int[] GoldMaxTier = [10, 9, 6, 4, 4, 4, 4];
@@ -48,7 +48,7 @@ internal sealed class LootFilterEngine
         {
             // Chaos (T2), Divine (T1), Mirror (T0) remain Show through S6 even at StackSize == 1.
             "currency" => CurrencyMaxTier[s],
-            "scarab" => ScarabMaxTier[s],
+            "scarab" or "fragment" => ScarabMaxTier[s],
             "awakened" or "affliction" => ChaseGemMaxTier[s],
             "league" => LeagueMaxTier[s],
             "gold" => GoldMaxTier[s],
@@ -272,7 +272,8 @@ internal sealed class LootFilterEngine
         if (s.Custom != "")
         {
             Require(Regex.IsMatch(s.Custom, @"\A[\w -]{1,100}\.(wav|mp3|ogg)\z", RegexOptions.IgnoreCase));
-            text += $"    CustomAlertSound {Quote(s.Custom)} {s.Volume}\n";
+            if (s.Sound > 0) text += $"    PlayAlertSound {s.Sound} {s.Volume}\n";
+            text += $"    CustomAlertSoundOptional {Quote(s.Custom)} {s.Volume}\n";
         }
         else if (s.Sound > 0) text += $"    PlayAlertSound {s.Sound} {s.Volume}\n";
         if (s.DisableDropSound) text += "    DisableDropSound\n";
@@ -334,6 +335,9 @@ internal sealed class LootFilterEngine
                 // Skip custom rules targeting unknown BaseTypes so the client accepts the filter.
                 if (rule.Conditions.Any(c => c.Field == "BaseType" && ParseValues(c.Value).Any(v => !LootFilterCatalog.IsValidBaseType(v, validBases))))
                     continue;
+                // An invalid Class must never turn a restricted Hide into an unconditional one.
+                if (rule.Conditions.Any(c => c.Field == "Class" && ParseValues(c.Value).Any(v => !LootFilterCatalog.ClassMap().Values.Contains(v))))
+                    throw new InvalidDataException("filter_invalid");
                 blocks.Add(new(rule.Name, rule.Show, rule.Tier, style, rule.Conditions, [], "custom"));
             }
         }
@@ -405,18 +409,31 @@ internal sealed class LootFilterEngine
         // 3. Multi-tier Gold (descending StackSize thresholds)
         if (hasGold && LootFilterCatalog.IsValidBaseType("Gold", validBases))
         {
-            bool goldOverride = cfg.Visibility.TryGetValue("gold:4", out bool gVis);
-            bool goldShow(int minS) => goldOverride ? gVis : cfg.Strictness <= minS;
-            blocks.Add(new("gold:0", true, 0, FamilyStyle("gold", 0), [new("StackSize", ">=", "1000")], ["Gold"], "auto"));
-            blocks.Add(new("gold:1", true, 1, FamilyStyle("gold", 1), [new("StackSize", ">=", "500")], ["Gold"], "auto"));
-            blocks.Add(new("gold:2", goldShow(5), 2, FamilyStyle("gold", 2, goldShow(5)), [new("StackSize", ">=", "250")], ["Gold"], "auto"));
-            blocks.Add(new("gold:3", goldShow(4), 3, FamilyStyle("gold", 3, goldShow(4)), [new("StackSize", ">=", "100")], ["Gold"], "auto"));
-            blocks.Add(new("gold:4", goldShow(3), 4, FamilyStyle("gold", 4, goldShow(3)), [new("StackSize", ">=", "50")], ["Gold"], "auto"));
-            blocks.Add(new("gold:5", goldShow(2), 5, FamilyStyle("gold", 5, goldShow(2)), [new("StackSize", ">=", "1")], ["Gold"], "auto"));
+            var gold = rows.First(r => r.Group == "gold");
+            string goldKey = "gold:" + Tier(gold);
+            bool goldOverride = cfg.Visibility.ContainsKey(goldKey);
+            bool manual = goldOverride || cfg.Overrides.ContainsKey(gold.Id) || cfg.Overrides.ContainsKey("@gold") || cfg.Looks.ContainsKey(goldKey);
+            if (manual)
+                blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "gold")));
+            else
+            {
+                // Gold is frequent. Reserve the largest plate for piles above 3000.
+                foreach (var (min, tier, maxStrictness) in new[] { (3001, 1, 6), (500, 2, 6), (150, 3, 5), (50, 4, 4), (1, 5, 3) })
+                {
+                    bool show = cfg.Strictness <= maxStrictness;
+                    blocks.Add(new("gold:" + tier, show, tier, StyleFor("gold", tier, show, "gold:" + tier),
+                        [new("StackSize", ">=", min.ToString())], ["Gold"], "auto"));
+                }
+            }
         }
 
         // 4. High-Value Exotics & Special Gear (6L, Mirrored, Foulborn, Replica, Enshrouded, Synth, Fractured, MemoryStrands, Q24+)
         blocks.Add(new("exotic:6link", true, 0, FamilyStyle("unique", 0), [new("LinkedSockets", "==", "6")], [], "safety"));
+        // Pin explicit tier/visibility choices before generic stack, map and equipment rules.
+        // Safety guards above still protect quests and six-links.
+        bool Pinned(Block b) => b.Reason == "manual" || b.Tier == FilterRow.Off || cfg.Visibility.ContainsKey(b.Name);
+        blocks.AddRange(catalogBlocks.Where(b => !GroupOf(b, "gold") && Pinned(b)));
+        catalogBlocks.RemoveAll(Pinned);
         blocks.Add(new("exotic:mirrored", true, 0, FamilyStyle("currency", 0), [new("Mirrored", "==", "True")], [], "safety"));
         blocks.Add(new("exotic:foulborn", true, 0, FamilyStyle("league329", 0), [new("Foulborn", "==", "True")], [], "safety"));
         blocks.Add(new("exotic:replica", true, 1, FamilyStyle("unique", 1), [new("Replica", "==", "True")], [], "safety"));
@@ -428,9 +445,17 @@ internal sealed class LootFilterEngine
 
         // 5. Currency (visible T0..T2+ + explicitly disabled T11) -> Stacked Currency Rescue -> Leveling Exceptions -> hidden low tiers
         // Zero StackSize>=2 restriction on currency:0: Mirror, Divine, and Chaos always remain Show through S6 at StackSize == 1.
-        blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "currency") && (b.Show || b.Tier == FilterRow.Off)));
+        blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "currency") && b.Show));
         if (hasCurrency)
         {
+            if (cfg.Strictness >= 4)
+            {
+                var scraps = SanitizeBases(["Scroll of Wisdom", "Portal Scroll", "Scroll Fragment",
+                    "Transmutation Shard", "Alteration Shard", "Alchemy Shard", "Binding Shard"], validBases);
+                if (scraps.Length > 0)
+                    blocks.Add(new("currency:scraps", false, 10, FamilyStyle("currency", 10, false),
+                        [new("AreaLevel", ">=", "68")], scraps, "auto"));
+            }
             if (cfg.Strictness >= 2)
                 blocks.Add(new("currency:stack10", true, 2, FamilyStyle("currency", 2),
                     [new("Class", "==", "Stackable Currency"), new("StackSize", ">=", "10")], [], "auto"));
@@ -445,12 +470,11 @@ internal sealed class LootFilterEngine
                 blocks.Add(new("currency:campaign", true, 4, FamilyStyle("leveling", 4),
                     [new("Class", "==", "Stackable Currency"), new("AreaLevel", "<=", "67")], campCurr, "auto"));
         }
-        blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "currency") && !b.Show && b.Tier != FilterRow.Off));
+        blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "currency") && !b.Show));
 
         // 6. Maps Progression + Special Maps (Blighted, Ravaged, Valdo, Nightmare, Guardian, Vaal Temple, Logbooks, Contracts, Blueprints, Charts)
         blocks.Add(new("map:uberblighted", true, 0, LootFilterStyles.ResolveEndgameMapStyle(config.Theme) with { Temp = config.Temporary }, [new("UberBlightedMap", "==", "True")], [], "auto"));
         blocks.Add(new("map:blighted", true, 1, FamilyStyle("map", 1), [new("BlightedMap", "==", "True")], [], "auto"));
-        blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "map") && (b.Reason == "manual" || b.Tier == FilterRow.Off)));
         if (hasMaps)
         {
             var spMaps = SanitizeBases(SpecialMapBases, validBases);
@@ -461,9 +485,10 @@ internal sealed class LootFilterEngine
                 blocks.Add(new("map:special", true, 0, spStyle, [new("Class", "==", "Maps")], spMaps, "auto"));
             }
         }
-        blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "map") && b.Reason != "manual" && b.Tier != FilterRow.Off));
         blocks.Add(new("map:sidecontent", true, 1, FamilyStyle("map", 1),
             [new("Class", "==", JoinQuoted(MapExtraClasses))], [], "auto"));
+        blocks.Add(new("map:tier17", true, 0, LootFilterStyles.ResolveEndgameMapStyle(config.Theme) with { Temp = config.Temporary },
+            [new("Class", "==", "Maps"), new("MapTier", ">=", "17")], [], "auto"));
         blocks.Add(new("map:tier16", true, 0, FamilyStyle("map", 0), [new("Class", "==", "Maps"), new("MapTier", ">=", "16")], [], "auto"));
         blocks.Add(new("map:tier11", cfg.Strictness <= 5, 1, FamilyStyle("map", 1, cfg.Strictness <= 5),
             [new("Class", "==", "Maps"), new("MapTier", ">=", "11")], [], "auto"));
@@ -472,19 +497,21 @@ internal sealed class LootFilterEngine
         blocks.Add(new("map:tier1", cfg.Strictness <= 4, 3, FamilyStyle("map", 3, cfg.Strictness <= 4),
             [new("Class", "==", "Maps"), new("MapTier", ">=", "1")], [], "auto"));
 
+        blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "map")));
+
         // 7. Scarabs, Allflame Embers & Fragments (+ stacked boost)
-        blocks.AddRange(catalogBlocks.Where(b => (GroupOf(b, "scarab") || GroupOf(b, "fragment")) && (b.Show || b.Tier == FilterRow.Off)));
+
+        blocks.AddRange(catalogBlocks.Where(b => (GroupOf(b, "scarab") || GroupOf(b, "fragment")) && b.Show));
         if (hasScarabs && cfg.Strictness >= 3)
         {
             blocks.Add(new("scarab:stack5", true, 2, FamilyStyle("scarab", 2),
                 [new("Class", "==", "Map Fragments"), new("StackSize", ">=", "5")], [], "auto"));
-            if (cfg.Strictness <= 5)
-                blocks.Add(new("scarab:stack3", true, 3, FamilyStyle("scarab", 3),
-                    [new("Class", "==", "Map Fragments"), new("StackSize", ">=", "3")], [], "auto"));
+            blocks.Add(new("scarab:stack3", true, 3, FamilyStyle("scarab", 3),
+                [new("Class", "==", "Map Fragments"), new("StackSize", ">=", "3")], [], "auto"));
         }
         blocks.Add(new("league:allflame", true, 2, FamilyStyle("league329", 2),
             [new("Class", "==", "Embers of the Allflame")], [], "auto"));
-        blocks.AddRange(catalogBlocks.Where(b => (GroupOf(b, "scarab") || GroupOf(b, "fragment")) && !b.Show && b.Tier != FilterRow.Off));
+        blocks.AddRange(catalogBlocks.Where(b => (GroupOf(b, "scarab") || GroupOf(b, "fragment")) && !b.Show));
 
         // 8. Divination Cards
         blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "card")));
@@ -493,14 +520,14 @@ internal sealed class LootFilterEngine
         blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "unique") || GroupOf(b, "affliction")));
 
         // 10. Gems (Awakened / Exceptional / Transfigured / 20–21 / Quality)
-        blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "awakened") || (GroupOf(b, "gem") || GroupOf(b, "quality")) && (b.Reason == "manual" || b.Tier == FilterRow.Off)));
+        blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "awakened")));
         blocks.Add(new("gem:transfigured", true, 1, FamilyStyle("gem", 1), [new("TransfiguredGem", "==", "True")], [], "auto"));
         blocks.Add(new("gem:lvl21", true, 0, FamilyStyle("gem", 0), [new("GemLevel", ">=", "21")], [], "auto"));
         blocks.Add(new("gem:lvl20", true, 1, FamilyStyle("gem", 1), [new("GemLevel", ">=", "20")], [], "auto"));
         blocks.Add(new("gem:q20", true, 1, FamilyStyle("gem", 1), [new("Rarity", "<=", "Rare"), new("Quality", ">=", "20"), new("Class", "==", JoinQuoted(["Skill Gems", "Support Gems"]))], [], "auto"));
         bool showQ14 = cfg.Strictness <= 4;
         blocks.Add(new("gem:q14", showQ14, 2, FamilyStyle("gem", 2, showQ14), [new("Rarity", "<=", "Rare"), new("Quality", ">=", "14"), new("Class", "==", JoinQuoted(["Skill Gems", "Support Gems"]))], [], "auto"));
-        blocks.AddRange(catalogBlocks.Where(b => (GroupOf(b, "gem") || GroupOf(b, "quality")) && b.Reason != "manual" && b.Tier != FilterRow.Off));
+        blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "gem") || GroupOf(b, "quality")));
 
         // 11. 3.29 League Items (Idols, Wombgifts, Charts, Charms)
         blocks.AddRange(catalogBlocks.Where(b => GroupOf(b, "league")));
@@ -630,6 +657,12 @@ internal sealed class LootFilterEngine
             }
             var p = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             Require(active && (p.Length >= 2 || line is "Continue" or "DisableDropSound" or "EnableDropSound" or "DisableDropSoundIfAlertSound" or "EnableDropSoundIfAlertSound"));
+            static IEnumerable<string> Values(string[] tokens)
+            {
+                int start = tokens[1] is "==" or ">=" or "<=" or ">" or "<" or "=" or "!=" or "!" ? 2 : 1;
+                Require(tokens.Length > start);
+                return tokens.Skip(start);
+            }
             bool Number(int i, int min, int max) => i < p.Length && int.TryParse(p[i], out int n) && n >= min && n <= max;
             Require(p[0] switch
             {
@@ -641,10 +674,12 @@ internal sealed class LootFilterEngine
                     || (p.Length == 3 && p[1] is "==" or ">=" or "<=" or ">" or "<" or "=" or "!=" && SocketGroupRegex.IsMatch(p[2])),
                 "ItemLevel" or "AreaLevel" or "DropLevel" or "LinkedSockets" or "Quality" or "StackSize" or "MapTier" or "GemLevel" or "MemoryStrands" or "Width" or "Height" =>
                     p.Length == 2 && Number(1, 0, 1000000) || p.Length == 3 && p[1] is "==" or ">=" or "<=" or ">" or "<" or "=" or "!=" && Number(2, 0, 1000000),
+                "Rarity" => Values(p).All(v => Rarities.Contains(v.Trim('"'))),
+                "Sockets" => Values(p).All(v => v is "0" or "1" or "2" or "3" or "4" or "5" or "6" || SocketGroupRegex.IsMatch(v)),
                 "SetFontSize" => p.Length == 2 && Number(1, 18, 45),
                 "SetTextColor" or "SetBackgroundColor" or "SetBorderColor" => p.Length is 4 or 5 && p.Skip(1).All(x => byte.TryParse(x, out _)),
-                "PlayEffect" => p[1] == "None" || FilterStyle.Colors.Contains(p[1]) && (p.Length == 2 || p.Length == 3 && p[2] == "Temp"),
-                "MinimapIcon" => p[1] == "-1" || p.Length == 4 && Number(1, 0, 2) && FilterStyle.Colors.Contains(p[2]) && FilterStyle.Shapes.Contains(p[3]),
+                "PlayEffect" => p.Length == 2 && p[1] == "None" || FilterStyle.Colors.Contains(p[1]) && (p.Length == 2 || p.Length == 3 && p[2] == "Temp"),
+                "MinimapIcon" => p.Length == 2 && p[1] == "-1" || p.Length == 4 && Number(1, 0, 2) && FilterStyle.Colors.Contains(p[2]) && FilterStyle.Shapes.Contains(p[3]),
                 "PlayAlertSound" or "PlayAlertSoundPositional" => (Number(1, 1, 16) || p[1] == "None" || p[1].StartsWith("Sh")) && (p.Length == 2 || p.Length == 3 && Number(2, 0, 300)),
                 _ => Fields.Split().Contains(p[0]) || Extra.Contains(p[0])
             });
