@@ -16,6 +16,7 @@ public sealed record DeathRecapConfig
 
     public bool Enabled { get; init; } = false;
     public bool ShowOnPortal { get; init; } = true;
+    public string PortalDetail { get; init; } = "combat";
     public bool MaskAccountNames { get; init; } = true;
     public bool MaskCharacterNames { get; init; } = false;
     public double WindowSeconds { get; init; } = DefaultWindowSeconds;
@@ -33,6 +34,7 @@ public sealed record DeathRecapConfig
     public bool IsDefault =>
         !Enabled
         && ShowOnPortal
+        && PortalDetail == "combat"
         && MaskAccountNames
         && !MaskCharacterNames
         && Math.Abs(WindowSeconds - DefaultWindowSeconds) < 1e-6
@@ -68,6 +70,12 @@ public sealed record DeathRecapConfig
             WindowSeconds = win,
             MaxHistoryEntries = maxEntries,
             ChatLanguage = chatLang,
+            PortalDetail = cfg.PortalDetail?.Trim().ToLowerInvariant() switch
+            {
+                "full" => "full",
+                "summary" => "summary",
+                _ => "combat",
+            },
         };
     }
 }

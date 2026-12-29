@@ -36,6 +36,11 @@ public sealed partial class WebEditorServer
                 await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid", Error = "Invalid payload" }).ConfigureAwait(false);
                 return true;
             }
+            if (req.PortalDetail?.Trim().ToLowerInvariant() is not ("combat" or "summary" or "full"))
+            {
+                await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid", Error = "Invalid portalDetail" }).ConfigureAwait(false);
+                return true;
+            }
             if (!DeathRecapConfig.IsValidChatLanguage(req.ChatLanguage))
             {
                 await WriteJsonAsync(ctx, 400, new { Ok = false, Code = "invalid", Error = "chatLanguage must be 'ru' or 'en'" }).ConfigureAwait(false);

@@ -40,7 +40,9 @@ public sealed record DeathKillerInfo(
     bool Crit,
     bool Blocked,
     int Damage,
-    IReadOnlyList<string> Mods);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Mods,
+    string? SkillNameRu = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DeathEffect>? Effects = null);
 
 public sealed record DeathTimelineEvent(
     double OffsetSeconds,
@@ -59,7 +61,13 @@ public sealed record DeathTimelineEvent(
     int Ticks,
     uint LifeAfter,
     uint EsAfter,
-    uint WardAfter);
+    uint WardAfter,
+    int? Incoming = null,
+    int? Taken = null,
+    bool PreTick = false,
+    string? SkillNameRu = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int DotRunLength = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LastAttacker = null);
 
 public sealed record DeathDefencesSnapshot(
     uint MaxLife,
@@ -77,7 +85,26 @@ public sealed record DeathDefencesSnapshot(
     int ChaosMaxRes,
     int SpellSuppression,
     int AttackBlock,
-    int SpellBlock);
+    int SpellBlock,
+    uint? Life = null, uint? Es = null, uint? Mana = null, uint? MaxMana = null, uint? Ward = null,
+    bool? LowLife = null, bool? LowMana = null, int? SpellSuppressionEffect = null,
+    int? Fortification = null, int? Endurance = null, int? Frenzy = null, int? Power = null,
+    int? ArmourPdrEstimate = null)
+{
+    public DeathResistance Fire => Resistance(FireRes, FireMaxRes);
+    public DeathResistance Cold => Resistance(ColdRes, ColdMaxRes);
+    public DeathResistance Lightning => Resistance(LightningRes, LightningMaxRes);
+    public DeathResistance Chaos => Resistance(ChaosRes, ChaosMaxRes);
+
+    static DeathResistance Resistance(int raw, int maximum)
+    {
+        int cap = Math.Clamp(maximum, DamageModel.ResistFloor, DamageModel.MaxResistCap);
+        return new(DamageModel.Capped(raw, cap), cap, DamageModel.Overcap(raw, cap));
+    }
+}
+
+public sealed record DeathResistance(int Effective, int Cap, int Overcap);
+public sealed record DeathEffect(string Id, string Name, string Group);
 
 public sealed record DeathRecapEntry(
     string Id,
@@ -97,7 +124,9 @@ public sealed record DeathRecapEntry(
     IReadOnlyList<string> ActiveDebuffs,
     DeathDefencesSnapshot Defences,
     IReadOnlyList<DeathTimelineEvent> Timeline,
-    bool ShadowBanned = false);
+    bool ShadowBanned = false,
+    IReadOnlyList<DeathEffect>? Effects = null,
+    IReadOnlyList<string>? MapMods = null);
 
 public sealed record PublicDeathRecapEntry(
     string Id,
@@ -110,13 +139,14 @@ public sealed record PublicDeathRecapEntry(
     bool Hardcore,
     string AreaName,
     int AreaLevel,
-    double WindowSeconds,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? WindowSeconds,
     int TotalDamageTaken,
-    DeathKillerInfo KillingBlow,
-    DeathDamageBreakdown Breakdown,
-    IReadOnlyList<string> ActiveDebuffs,
-    DeathDefencesSnapshot Defences,
-    IReadOnlyList<DeathTimelineEvent> Timeline);
+    object KillingBlow,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DeathDamageBreakdown? Breakdown,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DeathDefencesSnapshot? Defences,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DeathTimelineEvent>? Timeline,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<DeathEffect>? Effects,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? MapMods);
 
 public sealed record DeathRecapQueryResult<T>(
     long Version,
@@ -137,12 +167,13 @@ public sealed record DeathRecapStats(
 /// resolves strings strictly on the cold PlayerDeath path, and persists a versioned log for
 /// both admin (7075) and guest portal (7076).
 /// </summary>
-public sealed class DeathRecapService : IDisposable
+public sealed partial class DeathRecapService : IDisposable
 {
     public static readonly string DeathRecapFilePath = Path.Combine("data", "mods", "balance-studio-death-recap.json");
 
     public const string SelfDamageSourceLabel = "Self-damage / Reflect / Mechanics";
-    public const double DotBucketSeconds = 0.25;
+    internal const string UntrackedLabel = "Untracked lethal damage";
+    public const double DotBucketSeconds = 0.5;
 
     internal const byte FlagSpell = 1 << 0;
     internal const byte FlagRanged = 1 << 1;
@@ -161,6 +192,7 @@ public sealed class DeathRecapService : IDisposable
     internal struct DamageSample
     {
         public double Timestamp;
+        public long Sequence;
         public long DotBucket;
         public DamageSampleKind Kind;
         public DamageType DotType;
@@ -209,20 +241,32 @@ public sealed class DeathRecapService : IDisposable
         public int AttackBlock;
         public int SpellBlock;
         public int Level;
+        public uint MaxMana;
+        public int SpellSuppressionEffect, Fortification, Endurance, Frenzy, Power;
+        public bool LowLife;
     }
 
     internal sealed class PlayerDamageRing
     {
         public const int Capacity = 64;
-        public const int MaxCapturedBuffs = 32;
+        public const int MaxCapturedBuffs = 128;
         public const int BuffBitWords = 256; // Covers BuffDefinitions rows 0..16383 with zero allocations.
 
         public readonly Lock Gate = new();
         public readonly DamageSample[] Samples = new DamageSample[Capacity];
+        // The slot may be recycled by the ring. Validate its kind, type and bucket on every lookup.
+        public readonly int[] DotSlots = new int[(int)DamageType.Chaos + 1];
         public readonly ulong[] BuffBits = new ulong[BuffBitWords];
-        public readonly int[] CapturedBuffRows = new int[MaxCapturedBuffs];
-        public readonly int[] LastAliveBuffRows = new int[MaxCapturedBuffs];
+        public readonly ulong[] CapturedBits = new ulong[BuffBitWords];
+        public DefenceStruct AliveDefences;
+        public double DefencesAt = double.NegativeInfinity;
+        public uint AliveLife, AliveEs;
+        public double DotFrameAt = double.NegativeInfinity;
+        public long DotFrameDamage;
+        public SpawnedMonster? RecentAttacker;
+        public double AttackerAt = double.NegativeInfinity;
 
+        public long Sequence;
         public int Head;
         public int Count;
 
@@ -239,7 +283,6 @@ public sealed class DeathRecapService : IDisposable
         public GameArea? BuffObserverArea;
         public long LastAliveBuffVersion = -1;
         public double LastAliveBuffAt = double.NegativeInfinity;
-        public int LastAliveBuffCount;
 
         // Pre-ClearDeathDebuffs snapshot captured when life reaches 0 on hot path.
         public bool HasLethalSnapshot;
@@ -271,7 +314,11 @@ public sealed class DeathRecapService : IDisposable
                 BuffObserverArea = null;
                 LastAliveBuffVersion = -1;
                 LastAliveBuffAt = double.NegativeInfinity;
-                LastAliveBuffCount = 0;
+                AliveDefences = default;
+                AliveLife = AliveEs = 0;
+                DotFrameDamage = 0;
+                RecentAttacker = null;
+                AttackerAt = DotFrameAt = DefencesAt = double.NegativeInfinity;
                 HasLethalSnapshot = false;
                 LethalSnapshotAt = double.NegativeInfinity;
                 CapturedBuffCount = 0;
@@ -319,6 +366,7 @@ public sealed class DeathRecapService : IDisposable
     Dictionary<int, string>? _grantedEffectNames;
     Dictionary<int, string>? _characterClassNames;
 
+    IDisposable? _incomingSub, _attackerSub, _depletedSub, _diedSub;
     IDisposable? _hitReceivedSub;
     IDisposable? _monsterHitSub;
     IDisposable? _dotSub;
@@ -371,6 +419,10 @@ public sealed class DeathRecapService : IDisposable
             if (Volatile.Read(ref _disposed) != 0 || _registered) return;
             string id = string.IsNullOrWhiteSpace(ownerId) ? "balance-studio-death-recap" : ownerId;
             _registered = true;
+            _incomingSub = GameEvents.IncomingDamage.Add(id, OnIncomingDamage);
+            _attackerSub = GameEvents.MonsterHitPlayer.Add(id, OnMonsterHitPlayer);
+            _depletedSub = GameEvents.PlayerHitEnergyShieldDepleted.Add(id, OnShieldDepleted);
+            _diedSub = GameEvents.PlayerDied.Add(id, OnPlayerDied);
             _hitReceivedSub = GameEvents.HitReceived.Add(id, OnHitReceived);
             _monsterHitSub = GameEvents.MonsterHitTaken.Add(id, OnMonsterHitTaken);
             _dotSub = GameEvents.PlayerDamageOverTime.Add(id, OnPlayerDamageOverTime);
@@ -476,10 +528,6 @@ public sealed class DeathRecapService : IDisposable
         int tkLight = PacketInt(hit.Taken, DamageType.Lightning);
         int tkChaos = PacketInt(hit.Taken, DamageType.Chaos);
 
-        int totalDamage = hit.Damage;
-        if (totalDamage <= 0 && !hit.Blocked)
-            totalDamage = tkPhys + tkFire + tkCold + tkLight + tkChaos;
-
         uint lifeAfter = player.PlayerLife;
         uint esAfter = player.EnergyShield.Current;
         uint wardAfter = player.Ward.Current;
@@ -514,6 +562,7 @@ public sealed class DeathRecapService : IDisposable
             slot = new DamageSample
             {
                 Timestamp = now,
+                Sequence = ++ring.Sequence,
                 DotBucket = 0,
                 Kind = DamageSampleKind.Hit,
                 DotType = DamageType.Physical,
@@ -527,7 +576,7 @@ public sealed class DeathRecapService : IDisposable
                 TakenCold = tkCold,
                 TakenLightning = tkLight,
                 TakenChaos = tkChaos,
-                TotalDamage = Math.Max(0, totalDamage),
+                TotalDamage = Math.Max(0, hit.Damage),
                 Blocked = hit.Blocked,
                 Crit = crit,
                 SkillId = skillId,
@@ -547,6 +596,8 @@ public sealed class DeathRecapService : IDisposable
             if (ring.Count < PlayerDamageRing.Capacity)
                 ring.Count++;
 
+            ring.RecentAttacker = attacker;
+            ring.AttackerAt = now;
             if (lifeAfter == 0)
                 CaptureLethalSnapshotLocked(player, ring, now);
             else
@@ -556,8 +607,7 @@ public sealed class DeathRecapService : IDisposable
 
     /// <summary>
     /// Hot path: GameEvents.PlayerDamageOverTime. Coalesces rapid DoT ticks of the same DamageType
-    /// into 250ms buckets so sustained Ignite/Bleed/Poison ticks never evict lethal hit bursts
-    /// from the 64-slot ring buffer. Captures pre-ClearDeathDebuffs snapshot on lethal ticks.
+    /// into 500ms buckets, preserving pre-payment resources and the last live effects.
     /// </summary>
     internal void OnPlayerDamageOverTime(Player player, DamageType type, int amount, double now)
     {
@@ -573,40 +623,32 @@ public sealed class DeathRecapService : IDisposable
 
         lock (ring.Gate)
         {
-            // Search up to the last 5 samples for an active matching (Dot, type, 250ms bucket) slot
-            // so interleaved multi-element DoTs still coalesce cleanly without allocating.
-            int scan = Math.Min(ring.Count, 5);
-            int matchedIdx = -1;
-            for (int offset = 1; offset <= scan; offset++)
+            int key = (int)type;
+            int index = (uint)key < ring.DotSlots.Length ? ring.DotSlots[key] : -1;
+            if (index >= 0 && index != ring.Head && ring.Samples[index].Kind == DamageSampleKind.Dot
+                && ring.Samples[index].DotType == type && ring.Samples[index].DotBucket == bucket)
             {
-                int idx = (ring.Head - offset + PlayerDamageRing.Capacity) % PlayerDamageRing.Capacity;
-                ref readonly var existing = ref ring.Samples[idx];
-                if (existing.Kind == DamageSampleKind.Dot
-                    && existing.DotType == type
-                    && existing.DotBucket == bucket)
+                ref var slot = ref ring.Samples[index];
+                if (ts >= slot.Timestamp)
                 {
-                    matchedIdx = idx;
-                    break;
+                    slot.Timestamp = ts;
+                    slot.Sequence = ++ring.Sequence;
+                    slot.LifeAfter = lifeAfter;
+                    slot.EsAfter = esAfter;
+                    slot.WardAfter = wardAfter;
                 }
-            }
-
-            if (matchedIdx >= 0)
-            {
-                ref var slot = ref ring.Samples[matchedIdx];
-                if (ts > slot.Timestamp) slot.Timestamp = ts;
                 slot.TotalDamage += amount;
                 AddTypedDamage(ref slot, type, amount);
                 slot.DotTicks++;
-                slot.LifeAfter = lifeAfter;
-                slot.EsAfter = esAfter;
-                slot.WardAfter = wardAfter;
             }
             else
             {
+                if ((uint)key < ring.DotSlots.Length) ring.DotSlots[key] = ring.Head;
                 ref var slot = ref ring.Samples[ring.Head];
                 slot = new DamageSample
                 {
                     Timestamp = ts,
+                    Sequence = ++ring.Sequence,
                     DotBucket = bucket,
                     Kind = DamageSampleKind.Dot,
                     DotType = type,
@@ -624,13 +666,15 @@ public sealed class DeathRecapService : IDisposable
                     ring.Count++;
             }
 
-            // GameEvents.PlayerDamageOverTime can fire immediately before PlayerLife is decremented
-            // in IncomingDamage.cs, or with PlayerLife already at 0. Capture the zero-alloc snapshot
-            // whenever life is 0 or the tick is large enough to drop current life to 0.
-            if (lifeAfter == 0 || (long)amount >= (long)lifeAfter)
-                CaptureLethalSnapshotLocked(player, ring, ts);
-            else
-                RefreshAliveBuffsLocked(player, ring, ts);
+            // The hook reports pre-payment components. A half-second bucket is not a lethal tick.
+            if (ring.DotFrameAt != ts)
+            {
+                ring.DotFrameAt = ts;
+                ring.DotFrameDamage = 0;
+            }
+            ring.DotFrameDamage += amount;
+            if (lifeAfter > 0) RefreshAliveBuffsLocked(player, ring, ts);
+            else CaptureLethalSnapshotLocked(player, ring, ts);
         }
     }
 
@@ -661,8 +705,12 @@ public sealed class DeathRecapService : IDisposable
         }
     }
 
-    static void RefreshAliveBuffsLocked(Player player, PlayerDamageRing ring, double now)
+    static void RefreshAliveBuffsLocked(Player player, PlayerDamageRing ring, double now, bool force = false)
     {
+        if (player.PlayerLife == 0) return;
+        ring.HasLethalSnapshot = false;
+        ring.AliveLife = player.PlayerLife;
+        ring.AliveEs = player.EnergyShield.Current;
         var area = player.Area;
         if (area is null) return;
 
@@ -671,35 +719,54 @@ public sealed class DeathRecapService : IDisposable
             ring.BuffObserverArea = area;
             ring.BuffObserver = area.Buffs.ObserveRows(player.Id);
             ring.LastAliveBuffVersion = -1;
+            ring.DefencesAt = double.NegativeInfinity;
         }
 
         long ver = ring.BuffObserver.Version;
-        if (ver == ring.LastAliveBuffVersion)
-        {
-            ring.LastAliveBuffAt = now;
-            return;
-        }
-
-        ring.LastAliveBuffVersion = ver;
         ring.LastAliveBuffAt = now;
-        ring.LastAliveBuffCount = CopyBuffRowsZeroAlloc(area, player.Id, ring.BuffBits, ring.LastAliveBuffRows);
+        if (ver != ring.LastAliveBuffVersion)
+        {
+            ring.LastAliveBuffVersion = ver;
+            Array.Clear(ring.BuffBits);
+            area.Buffs.CopyActiveRowBits(player.Id, ring.BuffBits);
+        }
+        else if (!force && now - ring.DefencesAt is >= 0 and < 0.1) return;
+
+        ring.DefencesAt = now;
+        CaptureDefencesStruct(player, ref ring.AliveDefences);
+        CaptureAilments(player, ring, now);
     }
 
-    static int CopyBuffRowsZeroAlloc(GameArea area, uint entityId, ulong[] bits, int[] destination)
+    static void CaptureAilments(Player player, PlayerDamageRing ring, double now)
     {
-        Array.Clear(bits);
-        area.Buffs.CopyActiveRowBits(entityId, bits);
-        int count = 0;
-        for (int w = 0; w < bits.Length && count < destination.Length; w++)
+        var elem = player.ElementalAilments.Snapshot(now);
+        ring.CapturedIgnite = elem.Ignite;
+        ring.CapturedChill = elem.Chill;
+        ring.CapturedFreeze = elem.Freeze;
+        ring.CapturedShock = elem.Shock;
+        var inc = player.IncomingAilments.Snapshot(now);
+        ring.CapturedBleeding = inc.Bleeding;
+        ring.CapturedPoisonStacks = inc.Poisons;
+    }
+
+    static void ReadStacks(Player player, out int fortification, out int endurance, out int frenzy, out int power)
+    {
+        fortification = endurance = frenzy = power = 0;
+        try
         {
-            ulong word = bits[w];
-            while (word != 0 && count < destination.Length)
-            {
-                int bit = BitOperations.TrailingZeroCount(word);
-                destination[count++] = (w << 6) | bit;
-                word &= word - 1;
-            }
+            if (Game.FortificationSessions.TryGetValue(player, out var fort)) fortification = fort.Value.Current;
+            if (!Game.ChargeSessions.TryGetValue(player, out _)) return;
+            endurance = Game.StandardChargeCount(player, ChargeType.Endurance);
+            frenzy = Game.StandardChargeCount(player, ChargeType.Frenzy);
+            power = Game.StandardChargeCount(player, ChargeType.Power);
         }
+        catch (TypeInitializationException) { } // Standalone web host without a loaded Game module.
+    }
+
+    static int CountBits(ulong[] bits)
+    {
+        int count = 0;
+        foreach (ulong word in bits) count += BitOperations.PopCount(word);
         return count;
     }
 
@@ -707,42 +774,24 @@ public sealed class DeathRecapService : IDisposable
     {
         ring.HasLethalSnapshot = true;
         ring.LethalSnapshotAt = now;
-        ring.CapturedBuffCount = 0;
-
-        int count = 0;
-        var area = player.Area;
-        if (area is not null)
-            count = CopyBuffRowsZeroAlloc(area, player.Id, ring.BuffBits, ring.CapturedBuffRows);
-
-        // Merge recent pre-death buffs cached while alive (Player.PlayerLife=0 runs RetireOwnedCombat
-        // which calls Area.Buffs.ClearAll before MonsterHitTaken fires).
-        if (ring.LastAliveBuffCount > 0 && (now - ring.LastAliveBuffAt) <= 5.0)
+        Array.Clear(ring.CapturedBits);
+        player.Area?.Buffs.CopyActiveRowBits(player.Id, ring.CapturedBits);
+        // PlayerLife = 0 can retire combat even before MonsterHitTaken. Never replace a
+        // live snapshot with the already cleared effects/charges from PlayerDied.
+        bool cached = ReferenceEquals(player.Area, ring.BuffObserverArea)
+            && now - ring.LastAliveBuffAt is >= 0 and <= 5;
+        if (cached)
         {
-            for (int i = 0; i < ring.LastAliveBuffCount && count < ring.CapturedBuffRows.Length; i++)
-            {
-                int row = ring.LastAliveBuffRows[i];
-                bool exists = false;
-                for (int j = 0; j < count; j++)
-                {
-                    if (ring.CapturedBuffRows[j] == row) { exists = true; break; }
-                }
-                if (!exists)
-                    ring.CapturedBuffRows[count++] = row;
-            }
+            for (int i = 0; i < ring.CapturedBits.Length; i++)
+                ring.CapturedBits[i] |= ring.BuffBits[i];
+            ring.LethalDefences = ring.AliveDefences;
         }
-        ring.CapturedBuffCount = count;
-
-        var elem = player.ElementalAilments.Snapshot(now);
-        ring.CapturedIgnite = elem.Ignite;
-        ring.CapturedChill = elem.Chill;
-        ring.CapturedFreeze = elem.Freeze;
-        ring.CapturedShock = elem.Shock;
-
-        var inc = player.IncomingAilments.Snapshot(now);
-        ring.CapturedBleeding = inc.Bleeding;
-        ring.CapturedPoisonStacks = inc.Poisons;
-
-        CaptureDefencesStruct(player, ref ring.LethalDefences);
+        else
+        {
+            CaptureAilments(player, ring, now);
+            CaptureDefencesStruct(player, ref ring.LethalDefences);
+        }
+        ring.CapturedBuffCount = CountBits(ring.CapturedBits);
     }
 
     static void CaptureDefencesStruct(Player player, ref DefenceStruct dst)
@@ -765,6 +814,10 @@ public sealed class DeathRecapService : IDisposable
         dst.AttackBlock = pools.BlockChance;
         dst.SpellBlock = pools.SpellBlockChance;
         dst.Level = pools.Level;
+        dst.MaxMana = pools.Mana;
+        dst.SpellSuppressionEffect = pools.SpellSuppressionEffect;
+        dst.LowLife = LowLife.Is(player.PlayerLife, dst.MaxLife, player.PetrifiedBlood.LowLifeThresholdPct);
+        ReadStacks(player, out dst.Fortification, out dst.Endurance, out dst.Frenzy, out dst.Power);
     }
 
     /// <summary>
@@ -889,6 +942,7 @@ public sealed class DeathRecapService : IDisposable
         if (kb is null || string.IsNullOrWhiteSpace(kb.Name))
             return fallback;
 
+        if (kb.SourceKind == "untracked") return ru ? "Неотслеженный летальный урон" : UntrackedLabel;
         string clean = CleanSingleLineText(kb.Name);
         if (clean.Length == 0
             || string.Equals(clean, "Unknown", StringComparison.OrdinalIgnoreCase)
@@ -946,6 +1000,44 @@ public sealed class DeathRecapService : IDisposable
         return sb.ToString().Trim();
     }
 
+    // IncomingDamage is a modifier, never a paid hit. Only MonsterHitTaken writes a hit slot.
+    internal int OnIncomingDamage(Player player, int damage)
+    {
+        if (_config.Enabled && Volatile.Read(ref _disposed) == 0 && player.PlayerLife > 0)
+        {
+            var ring = GetOrCreateRing(player);
+            lock (ring.Gate) RefreshAliveBuffsLocked(player, ring, SafeAreaTime(player), force: true);
+        }
+        return damage;
+    }
+
+    void OnShieldDepleted(Player player, double now)
+    {
+        if (!_config.Enabled || Volatile.Read(ref _disposed) != 0 || player.PlayerLife == 0) return;
+        var ring = GetOrCreateRing(player);
+        lock (ring.Gate) RefreshAliveBuffsLocked(player, ring, now);
+    }
+
+    void OnMonsterHitPlayer(Player player, uint id, SpawnedMonster attacker, double now)
+    {
+        if (!_config.Enabled || Volatile.Read(ref _disposed) != 0) return;
+        var ring = GetOrCreateRing(player);
+        lock (ring.Gate)
+        {
+            ring.RecentAttacker = attacker;
+            ring.AttackerAt = now;
+        }
+    }
+
+    internal Task OnPlayerDied(Player player, uint experienceLost)
+    {
+        if (_config.Enabled && Volatile.Read(ref _disposed) == 0 && _rings.TryGetValue(player, out var ring))
+            lock (ring.Gate)
+                if (!ring.HasLethalSnapshot)
+                    CaptureLethalSnapshotLocked(player, ring, Math.Max(SafeAreaTime(player), ring.LastAliveBuffAt));
+        return Task.CompletedTask;
+    }
+
     internal Task OnAreaTick(Player player, double _)
     {
         if (Volatile.Read(ref _disposed) != 0 || !_config.Enabled || player is null || player.PlayerLife == 0)
@@ -989,6 +1081,10 @@ public sealed class DeathRecapService : IDisposable
         bool ignite = false, freeze = false, bleeding = false;
         int chill = 0, shock = 0, poisonStacks = 0;
         DefenceStruct defStruct = default;
+        uint aliveLife = 0, aliveEs = 0;
+        double aliveAt = double.NegativeInfinity, dotAt = double.NegativeInfinity;
+        long dotDamage = 0;
+        SpawnedMonster? recentAttacker = null;
 
         if (ring is not null)
         {
@@ -1006,14 +1102,29 @@ public sealed class DeathRecapService : IDisposable
                     }
                 }
 
+                double at = Math.Max(SafeAreaTime(player), ring.LastAliveBuffAt);
+                if (ReferenceEquals(player.Area, ring.BuffObserverArea))
+                {
+                    aliveAt = ring.LastAliveBuffAt;
+                    aliveLife = ring.AliveLife;
+                    aliveEs = ring.AliveEs;
+                    dotAt = ring.DotFrameAt;
+                    dotDamage = ring.DotFrameDamage;
+                    if (at - ring.AttackerAt is >= 0 and <= 1) recentAttacker = ring.RecentAttacker;
+                }
+                if (!ring.HasLethalSnapshot && double.IsFinite(aliveAt))
+                    CaptureLethalSnapshotLocked(player, ring, at);
                 hasLethalSnap = ring.HasLethalSnapshot;
                 lethalSnapAt = ring.LethalSnapshotAt;
                 if (hasLethalSnap)
                 {
                     if (ring.CapturedBuffCount > 0)
                     {
+                        int k = 0;
                         buffRowsCopy = new int[ring.CapturedBuffCount];
-                        Array.Copy(ring.CapturedBuffRows, buffRowsCopy, ring.CapturedBuffCount);
+                        for (int w = 0; w < ring.CapturedBits.Length; w++)
+                            for (ulong word = ring.CapturedBits[w]; word != 0; word &= word - 1)
+                                buffRowsCopy[k++] = (w << 6) | BitOperations.TrailingZeroCount(word);
                     }
                     ignite = ring.CapturedIgnite;
                     chill = ring.CapturedChill;
@@ -1023,10 +1134,16 @@ public sealed class DeathRecapService : IDisposable
                     poisonStacks = ring.CapturedPoisonStacks;
                     defStruct = ring.LethalDefences;
                 }
+                ring.Reset();
             }
-            ring.Reset();
         }
 
+        // A merged bucket keeps its slot but takes the time and order of its last tick.
+        rawSamples.Sort(static (a, b) =>
+        {
+            int time = a.Timestamp.CompareTo(b.Timestamp);
+            return time != 0 ? time : a.Sequence.CompareTo(b.Sequence);
+        });
         double deathTime = ResolveDeathTime(player, rawSamples, hasLethalSnap, lethalSnapAt);
 
         if (!hasLethalSnap)
@@ -1045,16 +1162,7 @@ public sealed class DeathRecapService : IDisposable
             {
                 var set = new HashSet<ushort>();
                 area.Buffs.CopyActiveRows(player.Id, set);
-                if (set.Count > 0)
-                {
-                    buffRowsCopy = new int[Math.Min(set.Count, PlayerDamageRing.MaxCapturedBuffs)];
-                    int k = 0;
-                    foreach (ushort r in set)
-                    {
-                        if (k >= buffRowsCopy.Length) break;
-                        buffRowsCopy[k++] = r;
-                    }
-                }
+                buffRowsCopy = [.. set.Select(static row => (int)row)];
             }
         }
 
@@ -1068,7 +1176,7 @@ public sealed class DeathRecapService : IDisposable
                 windowSamples.Add(rawSamples[i]);
         }
 
-        var (debuffs, rawBuffIds) = ResolveActiveDebuffs(buffRowsCopy, ignite, chill, freeze, shock, bleeding, poisonStacks);
+        var (effects, rawBuffIds) = ResolveEffects(buffRowsCopy, ignite, chill, freeze, shock, bleeding, poisonStacks);
 
         long sumPhys = 0, sumFire = 0, sumCold = 0, sumLight = 0, sumChaos = 0;
         long totalDmg = 0;
@@ -1078,30 +1186,15 @@ public sealed class DeathRecapService : IDisposable
         {
             var s = windowSamples[i];
             int p = s.TakenPhys, f = s.TakenFire, c = s.TakenCold, l = s.TakenLightning, ch = s.TakenChaos;
-            int typedSum = p + f + c + l + ch;
-            if (typedSum == 0)
-            {
-                int inSum = s.InPhys + s.InFire + s.InCold + s.InLightning + s.InChaos;
-                if (inSum > 0)
-                {
-                    p = s.InPhys;
-                    f = s.InFire;
-                    c = s.InCold;
-                    l = s.InLightning;
-                    ch = s.InChaos;
-                    typedSum = inSum;
-                }
-            }
-
             sumPhys += p;
             sumFire += f;
             sumCold += c;
             sumLight += l;
             sumChaos += ch;
-            int eventDmg = s.TotalDamage > 0 ? s.TotalDamage : typedSum;
+            int eventDmg = s.TotalDamage;
             totalDmg += eventDmg;
 
-            double offset = Math.Round(Math.Min(0.0, s.Timestamp - deathTime), 2);
+            double offset = Math.Round(Math.Min(0.0, s.Timestamp - deathTime), 4);
             string kindStr = s.Kind switch
             {
                 DamageSampleKind.Hit => "hit",
@@ -1116,7 +1209,7 @@ public sealed class DeathRecapService : IDisposable
                 _ => SelfDamageSourceLabel,
             };
 
-            string skillName = s.Kind == DamageSampleKind.Hit ? ResolveSkillName(s.Effect, s.SkillId, s.AttackFlags) : "";
+            var skill = s.Kind == DamageSampleKind.Hit ? ResolveSkill(s) : new SkillLabel("", null);
             string style = s.Kind switch
             {
                 DamageSampleKind.Hit => ResolveAttackStyle(s.AttackFlags),
@@ -1128,7 +1221,7 @@ public sealed class DeathRecapService : IDisposable
                 OffsetSeconds: offset,
                 Kind: kindStr,
                 Source: source,
-                SkillName: skillName,
+                SkillName: skill.En,
                 AttackStyle: style,
                 Damage: eventDmg,
                 Physical: p,
@@ -1141,14 +1234,36 @@ public sealed class DeathRecapService : IDisposable
                 Ticks: Math.Max(1, s.DotTicks),
                 LifeAfter: s.LifeAfter,
                 EsAfter: s.EsAfter,
-                WardAfter: s.WardAfter));
+                WardAfter: s.WardAfter,
+                Incoming: s.Kind == DamageSampleKind.Hit ? SumPacket(s.InPhys, s.InFire, s.InCold, s.InLightning, s.InChaos) : null,
+                Taken: SumPacket(p, f, c, l, ch),
+                PreTick: s.Kind == DamageSampleKind.Dot,
+                SkillNameRu: skill.Ru));
         }
 
         DeathKillerInfo killingBlow;
-        bool hasRecentLethalSample = windowSamples.Count > 0
-            && (hasLethalSnap || (deathTime - windowSamples[^1].Timestamp) <= 1.0);
+        // HP is post-payment for hits, pre-payment for DoT. Never use the sum of
+        // earlier bucket ticks to explain the final drop. Chaos can bypass ES.
+        int lethal = windowSamples.FindLastIndex(static s => s.Kind == DamageSampleKind.Hit && s.LifeAfter == 0);
+        if (lethal < 0)
+            lethal = windowSamples.FindLastIndex(s => s.Kind == DamageSampleKind.Dot && s.Timestamp == dotAt
+                && (s.LifeAfter == 0 || (aliveAt <= dotAt
+                    && dotDamage >= ResourceLoss(s.LifeAfter, s.EsAfter, player.EnergyShield.Current))));
+        bool hasRecentLethalSample = lethal >= 0 && deathTime - windowSamples[lethal].Timestamp <= 1;
+        // The setter retains the value immediately before a 0 transition, even if
+        // the first hit in the area bypassed every damage hook. Another 0 write can
+        // overwrite PreviousLife, so fall back to the recent live sample.
+        bool fresh = deathTime - aliveAt is >= 0 and <= 1;
+        uint finalLife = player.PreviousLife > 0 ? player.PreviousLife : fresh ? aliveLife : 0;
+        bool unexplained = !hasRecentLethalSample && player.PlayerLife == 0 && finalLife > 0;
 
-        if (!hasRecentLethalSample)
+        if (unexplained)
+        {
+            (killingBlow, var missing) = MissingDamage(finalLife, fresh ? aliveEs : 0, player.EnergyShield.Current,
+                recentAttacker is null ? null : ResolveMonsterName(recentAttacker));
+            timeline.Add(missing);
+        }
+        else if (!hasRecentLethalSample)
         {
             killingBlow = new DeathKillerInfo(
                 SourceKind: "self",
@@ -1183,8 +1298,8 @@ public sealed class DeathRecapService : IDisposable
         }
         else
         {
-            var last = windowSamples[^1];
-            var lastEvt = timeline[^1];
+            var last = windowSamples[lethal];
+            var lastEvt = timeline[lethal];
             if (last.Kind == DamageSampleKind.Hit)
             {
                 killingBlow = new DeathKillerInfo(
@@ -1197,7 +1312,9 @@ public sealed class DeathRecapService : IDisposable
                     Crit: last.Crit,
                     Blocked: last.Blocked,
                     Damage: lastEvt.Damage,
-                    Mods: ResolveMonsterMods(last.Attacker));
+                    Mods: ResolveMonsterMods(last.Attacker),
+                    SkillNameRu: lastEvt.SkillNameRu,
+                    Effects: KillerEffects(player.Area, last.Attacker));
             }
             else
             {
@@ -1224,13 +1341,16 @@ public sealed class DeathRecapService : IDisposable
             Cold: (int)Math.Min(int.MaxValue, sumCold),
             Lightning: (int)Math.Min(int.MaxValue, sumLight),
             Chaos: (int)Math.Min(int.MaxValue, sumChaos),
-            Total: (int)Math.Min(int.MaxValue, breakdownTotal > 0 ? breakdownTotal : totalDmg),
+            Total: (int)Math.Min(int.MaxValue, breakdownTotal),
             PhysicalPct: Pct(sumPhys),
             FirePct: Pct(sumFire),
             ColdPct: Pct(sumCold),
             LightningPct: Pct(sumLight),
             ChaosPct: Pct(sumChaos));
 
+        // The DoT callback precedes payment. Read final resource balances at death.
+        int physicalHit = hasRecentLethalSample && windowSamples[lethal].Kind == DamageSampleKind.Hit
+            ? windowSamples[lethal].InPhys : 0;
         var defences = new DeathDefencesSnapshot(
             MaxLife: defStruct.MaxLife,
             MaxEs: defStruct.MaxEs,
@@ -1247,7 +1367,13 @@ public sealed class DeathRecapService : IDisposable
             ChaosMaxRes: defStruct.ChaosMaxRes,
             SpellSuppression: defStruct.SpellSuppression,
             AttackBlock: defStruct.AttackBlock,
-            SpellBlock: defStruct.SpellBlock);
+            SpellBlock: defStruct.SpellBlock,
+            Life: player.PlayerLife, Es: player.EnergyShield.Current, Ward: player.Ward.Current,
+            Mana: player.PlayerMana, MaxMana: defStruct.MaxMana,
+            LowLife: defStruct.LowLife, LowMana: defStruct.MaxMana > 0 && 2L * player.PlayerMana <= defStruct.MaxMana,
+            SpellSuppressionEffect: defStruct.SpellSuppressionEffect, Fortification: defStruct.Fortification,
+            Endurance: defStruct.Endurance, Frenzy: defStruct.Frenzy, Power: defStruct.Power,
+            ArmourPdrEstimate: physicalHit > 0 ? DamageModel.ArmourReduction(defStruct.Armour, physicalHit) : null);
 
         string account = ResolveAccount(player);
         string character = ResolveCharacter(player);
@@ -1277,10 +1403,12 @@ public sealed class DeathRecapService : IDisposable
             TotalDamageTaken: (int)Math.Min(int.MaxValue, totalDmg),
             KillingBlow: killingBlow,
             Breakdown: breakdown,
-            ActiveDebuffs: debuffs,
+            ActiveDebuffs: NegativeNames(effects),
             Defences: defences,
             Timeline: timeline,
-            ShadowBanned: shadowBanned);
+            ShadowBanned: shadowBanned,
+            Effects: effects,
+            MapMods: ResolveMapMods(player));
 
         lock (_gate)
         {
@@ -1295,6 +1423,66 @@ public sealed class DeathRecapService : IDisposable
         }
         ScheduleFlush();
         return entry;
+    }
+
+    static long ResourceLoss(uint life, uint es, uint remainingEs) =>
+        (long)life + Math.Max(0L, (long)es - remainingEs);
+
+    // This is a resource delta, not a measured damage packet. Do not add it to
+    // TotalDamageTaken or the typed breakdown, or attribute it to a nearby monster.
+    static (DeathKillerInfo, DeathTimelineEvent) MissingDamage(uint life, uint es, uint remainingEs, string? attacker)
+    {
+        int loss = (int)Math.Min(int.MaxValue, ResourceLoss(life, es, remainingEs));
+        return (new("untracked", UntrackedLabel, "", 0, "", "", false, false, loss, []),
+            new(0, "untracked", UntrackedLabel, "", "", loss, 0, 0, 0, 0, 0, false, false, 1,
+                0, remainingEs, 0, LastAttacker: attacker));
+    }
+
+    // Project old cards without changing persisted events. Mark only uninterrupted,
+    // small, stable series; keep every bucket for expansion and the final tick separate.
+    internal static DeathRecapEntry ForDisplay(DeathRecapEntry entry)
+    {
+        var events = entry.Timeline;
+        var killer = entry.KillingBlow;
+        if (events.Count == 0) return entry;
+        var last = events[^1];
+        if (killer.SourceKind == "dot" && last is { Kind: "dot", PreTick: true, LifeAfter: > 0 }
+            && last.OffsetSeconds >= -1)
+        {
+            long observed = 0;
+            for (int i = events.Count - 1; i >= 0 && events[i].OffsetSeconds == last.OffsetSeconds; i--)
+                if (events[i].Kind == "dot") observed += events[i].Damage;
+            uint remainingEs = entry.Defences.Es ?? last.EsAfter;
+            if (ResourceLoss(last.LifeAfter, last.EsAfter, remainingEs) > observed)
+            {
+                (killer, var missing) = MissingDamage(last.LifeAfter, last.EsAfter, remainingEs, null);
+                events = [.. events, missing];
+            }
+        }
+        DeathTimelineEvent[]? marked = null;
+        for (int start = 0; start < events.Count - 1;)
+        {
+            var first = events[start];
+            int end = start + 1;
+            if (first.Kind == "dot" && first.PreTick && first.Damage <= Math.Max(1, first.LifeAfter / 10))
+            {
+                long tolerance = Math.Max(5, first.LifeAfter / 50);
+                while (end < events.Count - 1 && events[end] is { Kind: "dot", PreTick: true } next
+                    && next.Source == first.Source && next.OffsetSeconds - events[end - 1].OffsetSeconds <= 0.75
+                    && next.Damage <= Math.Max(1, first.LifeAfter / 10)
+                    && Math.Abs((long)next.LifeAfter - first.LifeAfter) <= tolerance
+                    && Math.Abs((long)next.EsAfter - first.EsAfter) <= tolerance)
+                    end++;
+                if (end - start >= 3)
+                {
+                    marked ??= events.ToArray();
+                    marked[start] = first with { DotRunLength = end - start };
+                }
+            }
+            start = end;
+        }
+        return marked is null && ReferenceEquals(events, entry.Timeline) ? entry
+            : entry with { KillingBlow = killer, Timeline = marked ?? events };
     }
 
     public DeathRecapQueryResult<DeathRecapEntry> QueryAdmin(
@@ -1332,7 +1520,7 @@ public sealed class DeathRecapService : IDisposable
                 leagues.Add(raw.League);
 
             bool sb = IsEntryShadowBanned(raw);
-            var item = sb == raw.ShadowBanned ? raw : raw with { ShadowBanned = sb };
+            var item = ForDisplay(sb == raw.ShadowBanned ? raw : raw with { ShadowBanned = sb });
 
             if (!MatchesFilters(item.League, item.Character, item.Account, item.AreaName, item.KillingBlow.Name, lg, "", q))
                 continue;
@@ -1387,6 +1575,7 @@ public sealed class DeathRecapService : IDisposable
             if (IsEntryShadowBanned(raw))
                 continue;
 
+            raw = ForDisplay(raw);
             visibleTotal++;
             if (!string.IsNullOrWhiteSpace(raw.League))
                 leagues.Add(raw.League);
@@ -1397,6 +1586,8 @@ public sealed class DeathRecapService : IDisposable
             if (!MatchesFilters(raw.League, publicChar, publicAcc ?? "", raw.AreaName, raw.KillingBlow.Name, lg, ch, q))
                 continue;
 
+            bool combat = cfg.PortalDetail != "summary";
+            bool full = cfg.PortalDetail == "full";
             filtered.Add(new PublicDeathRecapEntry(
                 Id: raw.Id,
                 TimestampUtc: raw.TimestampUtc,
@@ -1408,13 +1599,15 @@ public sealed class DeathRecapService : IDisposable
                 Hardcore: raw.Hardcore,
                 AreaName: raw.AreaName,
                 AreaLevel: raw.AreaLevel,
-                WindowSeconds: raw.WindowSeconds,
+                WindowSeconds: combat ? raw.WindowSeconds : null,
                 TotalDamageTaken: raw.TotalDamageTaken,
-                KillingBlow: raw.KillingBlow,
-                Breakdown: raw.Breakdown,
-                ActiveDebuffs: raw.ActiveDebuffs,
-                Defences: raw.Defences,
-                Timeline: raw.Timeline));
+                KillingBlow: !combat ? new { raw.KillingBlow.Name }
+                    : full ? raw.KillingBlow : raw.KillingBlow with { Mods = null, Effects = null },
+                Breakdown: combat ? raw.Breakdown : null,
+                Defences: combat ? raw.Defences : null,
+                Timeline: combat ? raw.Timeline : null,
+                Effects: combat ? raw.Effects : null,
+                MapMods: full ? raw.MapMods : null));
         }
 
         return new DeathRecapQueryResult<PublicDeathRecapEntry>(
@@ -1564,55 +1757,6 @@ public sealed class DeathRecapService : IDisposable
         return double.IsFinite(best) ? best : 0.0;
     }
 
-    static (List<string> Display, HashSet<string> RawIds) ResolveActiveDebuffs(
-        int[] buffRows,
-        bool ignite,
-        int chill,
-        bool freeze,
-        int shock,
-        bool bleeding,
-        int poisonStacks)
-    {
-        var list = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var rawIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-        void AddLabel(string label)
-        {
-            if (!string.IsNullOrWhiteSpace(label) && seen.Add(label))
-                list.Add(label);
-        }
-
-        if (ignite) AddLabel("Ignite");
-        if (chill > 0) AddLabel($"Chill ({chill}%)");
-        if (freeze) AddLabel("Freeze");
-        if (shock > 0) AddLabel($"Shock ({shock}%)");
-        if (bleeding) AddLabel("Bleeding");
-        if (poisonStacks > 0) AddLabel(poisonStacks > 1 ? $"Poison ({poisonStacks}x)" : "Poison");
-
-        for (int i = 0; i < buffRows.Length; i++)
-        {
-            int rowIdx = buffRows[i];
-            if (rowIdx < 0 || rowIdx > ushort.MaxValue) continue;
-            var info = BuffRows.Of((ushort)rowIdx);
-            if (info is not null)
-            {
-                if (info.Invisible) continue;
-                if (!string.IsNullOrWhiteSpace(info.Id))
-                {
-                    rawIds.Add(info.Id);
-                    AddLabel(FormatBuffId(info.Id));
-                }
-            }
-            else
-            {
-                AddLabel($"Buff #{rowIdx}");
-            }
-        }
-
-        return (list, rawIds);
-    }
-
     static string ResolveDotSourceLabel(
         DamageType type,
         bool ignite,
@@ -1682,24 +1826,8 @@ public sealed class DeathRecapService : IDisposable
         return "Melee";
     }
 
-    string ResolveSkillName(int effectRow, ushort skillId, byte flags)
-    {
-        if (effectRow >= 0)
-        {
-            var map = EnsureGrantedEffectNames();
-            if (map.TryGetValue(effectRow, out var name) && !string.IsNullOrWhiteSpace(name))
-                return name;
-        }
-        if (skillId > 0)
-            return $"Skill #{skillId}";
-        return ResolveAttackStyle(flags) switch
-        {
-            "Spell" => "Monster Spell",
-            "Ranged" => "Ranged Attack",
-            "Secondary" => "Secondary Hit",
-            _ => "Melee Attack",
-        };
-    }
+    static int SumPacket(int p, int f, int c, int l, int ch) =>
+        (int)Math.Min(int.MaxValue, (long)p + f + c + l + ch);
 
     static IReadOnlyList<string> ResolveMonsterMods(SpawnedMonster? monster)
     {
@@ -1802,13 +1930,8 @@ public sealed class DeathRecapService : IDisposable
 
     string ResolveAreaName(Player player)
     {
-        try
-        {
-            string? mapName = Game.MapRunOf(player)?.Area.Name;
-            if (!string.IsNullOrWhiteSpace(mapName) && mapName != "0")
-                return mapName.Trim();
-        }
-        catch { }
+        string? mapName = CurrentMap(player)?.Area.Name;
+        if (!string.IsNullOrWhiteSpace(mapName) && mapName != "0") return mapName.Trim();
 
         string? layoutId = player.Layout?.Id?.Trim();
         if (string.IsNullOrWhiteSpace(layoutId) || layoutId == "0")
@@ -1822,12 +1945,8 @@ public sealed class DeathRecapService : IDisposable
 
     static int ResolveAreaLevel(Player player)
     {
-        try
-        {
-            int mapLvl = Game.MapRunOf(player)?.Area.Level ?? 0;
-            if (mapLvl > 0) return mapLvl;
-        }
-        catch { }
+        int mapLvl = CurrentMap(player)?.Area.Level ?? 0;
+        if (mapLvl > 0) return mapLvl;
         string? layoutId = player.Layout?.Id;
         if (!string.IsNullOrWhiteSpace(layoutId))
         {
@@ -1883,8 +2002,7 @@ public sealed class DeathRecapService : IDisposable
                         {
                             var sr = activeSkills.Row(skillRow);
                             name = sr?.TextOrNull("DisplayedName");
-                            if (string.IsNullOrWhiteSpace(name))
-                                name = sr?.TextOrNull("Id");
+                            if (string.IsNullOrWhiteSpace(name) || name == "0") name = null;
                         }
                         if (string.IsNullOrWhiteSpace(name))
                             name = row.TextOrNull("Id");
@@ -1981,7 +2099,7 @@ public sealed class DeathRecapService : IDisposable
                     var e = loaded[i];
                     if (e is null || string.IsNullOrWhiteSpace(e.Id) || e.KillingBlow is null || e.Breakdown is null)
                         continue;
-                    _entries.AddLast(e);
+                    _entries.AddLast(UpgradeHistory(e));
                 }
                 if (persisted.Version > _version)
                     Interlocked.Exchange(ref _version, persisted.Version);
@@ -2004,6 +2122,10 @@ public sealed class DeathRecapService : IDisposable
         _state.DeathRecapChanged -= SyncFromState;
         lock (_gate)
         {
+            _incomingSub?.Dispose();
+            _attackerSub?.Dispose();
+            _depletedSub?.Dispose();
+            _diedSub?.Dispose();
             _hitReceivedSub?.Dispose();
             _hitReceivedSub = null;
             _monsterHitSub?.Dispose();

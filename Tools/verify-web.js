@@ -338,6 +338,24 @@ if (dfpMatch) {
   compareTranslations('dropFeedPortal', dfpDict.ru, dfpDict.en);
 }
 const drpBody = read('js/death-recap-portal.js');
+const drView = scripts.get('js/death-recap-view.js');
+const drAdmin = scripts.get('js/death-recap.js');
+check(drView && read('portal.html').includes('/js/death-recap-view.js'), 'Shared death recap renderer on both ports');
+check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test([drView, drAdmin, drpBody].join('\n')),
+  'P2A pure DOM on admin, portal and shared death cards');
+check(!/#[0-9a-f]{3,8}\b/i.test(read('styles.css').replace(/:root\s*\{[^}]*\}/g, '')), 'No hex outside :root');
+const drLabels = dictionaries.DR_VIEW_I18N;
+exact(Object.keys(drLabels.en.groups), ['debuff','curse','flask','defence','aura','charge','golem','other'], 'P2A groups');
+exact(Object.keys(dictionaries.DEATH_RECAP_I18N.en.levels), ['summary','combat','full'], 'P2A portal levels');
+for (const key of Object.keys(drLabels.en.groups)) check(read('styles.css').includes('.dr-group-' + key + ' '), 'P2A color ' + key);
+for (const field of ['incoming', 'taken', 'damage', 'preTick', 'overcap', 'skillNameRu', 'armourPdrEstimate', 'spellSuppressionEffect'])
+  check(drView.includes('.' + field), 'P2A missing ' + field);
+for (const key of ['earlier', 'collapse', 'fatal', 'stone', 'total', 'seconds', 'missing', 'mixed', 'untracked', 'estimateTag', 'absent', 'caps', 'maxMod', 'fold', 'expand', 'last'])
+  check(key in drLabels.en && !/[а-яё]/i.test(String(drLabels.en[key])), 'P2A.1 timeline translation ' + key);
+check(drView.includes('dr-dot-amount') && drView.includes('dr-fatal') && drView.includes('dr-earlier')
+  && drView.includes('seconds.toFixed(2)') && drView.includes('num(b.total)'), 'P2A.1 timeline and breakdown');
+check(drView.includes('dotRunLength') && drView.includes('dr-run-toggle') && !drView.includes('colSpan: 3')
+  && drView.includes('dr-estimate-note') && drView.includes('dr-map'), 'P2A.2 DoT series, stages, estimate and map');
 const drpMatch = drpBody.match(/const DRP_I18N = (\{[\s\S]*?^  \});/m);
 check(Boolean(drpMatch), 'death-recap-portal.js missing DRP_I18N');
 if (drpMatch) {

@@ -8996,6 +8996,200 @@ internal static class StudioChecks
         await Task.CompletedTask;
     }
 
+    static readonly int[] ExarchBuffRows = [120, 122, 142, 414, 415, 417, 591, 676, 1272, 1279, 1378, 1702, 2056, 2063, 2792];
+
+    static async Task RecordExarchCheck(DeathRecapService service)
+    {
+        var layout = new AreaLayout(1, "MapWorldsStrand", 50, 50, 1, 1, (_, _) => true, []);
+        var player = new Player(layout, 1, 1) { Instance = new() };
+        player.Character.Name = "ExarchTest";
+        player.Character.Account = "PrivateExarch";
+        player.Character.League = "Standard";
+        player.Pools = player.Pools with
+        {
+            Life = 3624, Mana = 900, Level = 92, Armour = 17257, FireResistance = 163,
+            FireMaxResistance = 70, ColdResistance = 225, LightningResistance = 52,
+            ChaosResistance = 80, SpellSuppressionChance = 96, SpellSuppressionEffect = 47,
+        };
+        player.PlayerLife = 350;
+        player.PlayerMana = 340;
+        var exarch = new SpawnedMonster("The Searing Exarch", new GameServer.Core.World.PlayerWalk(10, 10, 2), 10, 2, 50000)
+            { ObjectId = 76341, Level = 84, Rarity = MonsterRarity.Unique };
+        var packet = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Physical, 1000, 1000);
+        void Hit(ushort skill, double time, int damage, bool block)
+        {
+            service.OnHitReceived(player, exarch, new MonsterAttack(skill, 1, 10, packet), block);
+            service.OnMonsterHitTaken(new(player, exarch.ObjectId, exarch, packet,
+                block ? GameServer.Core.World.DamagePacket.Empty : packet, damage, block, time));
+        }
+        Hit(16499, 200.01, 0, true);
+        service.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Fire, 10, 200.02);
+        Hit(16504, 200.07, 0, false);
+        service.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Fire, 10, 200.09);
+        player.PlayerLife = 0;
+        Hit(16505, 200.10, 350, false);
+        var ring = service.TryGetRing(player)!;
+        foreach (int row in ExarchBuffRows) ring.CapturedBits[row >> 6] |= 1UL << (row & 63);
+        ring.CapturedBuffCount = ring.CapturedBits.Sum(word => System.Numerics.BitOperations.PopCount(word));
+        await service.OnPlayerDeath(new PlayerDiedContext(player, 0, 1, false, 0));
+        var e = service.QueryAdmin().Entries[0];
+        Check(e.Timeline.Count == 4 && e.Timeline[0] is { Blocked: true, Incoming: 1000, Taken: 0, Damage: 0, Physical: 0 }
+            && e.Timeline[1] is { Blocked: false, Incoming: 1000, Taken: 1000, Damage: 0 }
+            && e.Timeline[2] is { Kind: "dot", PreTick: true, Ticks: 2, Damage: 20 }
+            && e.TotalDamageTaken == 370 && e.Breakdown.Physical == 2000, "P2A blocked, absorbed, DoT and paid damage");
+        Check(e.Timeline[0] is { SkillName: "Exarch Dash Slash", SkillNameRu: "Рывок Экзарха" }
+            && e.Timeline[1] is { SkillName: "Lantern Explosion", SkillNameRu: "Взрыв фонаря" }
+            && e.KillingBlow is { SkillName: "Exarch Cleave Slash", SkillNameRu: "Рассекающий удар Экзарха" }
+            && e.Defences is { Fire: { Effective: 70, Cap: 70, Overcap: 93 }, Cold.Overcap: 150,
+                SpellSuppressionEffect: 47, ArmourPdrEstimate: > 0, LowMana: true }, "P2A Exarch skills and snapshot");
+    }
+
+    static async Task CageRecapCheck(DeathRecapService service, bool standalone = false)
+    {
+        var map = new MapDevice.MapArea(1, "MapWorldsCage", "Cage", 16) { Level = 83, IsMapArea = true };
+        var p = new Player(new AreaLayout(map.Hash16, map.Id, 50, 50, 1, 1, (_, _) => true, []), 1, 1) { Instance = new() };
+        p.Character.Name = "CageTest";
+        p.Character.Account = "PrivateCage";
+        p.Character.League = "Standard";
+        var mods = new MapMods(new Dictionary<uint, int>
+        {
+            [Stat.MapStrongboxModEffectPlusPct] = 75, [Stat.MapStrongboxRareBoxesWeightingMultiplier] = 3,
+            [Stat.MapItemDropRarityPlusPct] = 101, [Stat.MapMonstrousTreasureNoMonsters] = 1,
+            [Stat.MapPlayerCooldownSpeedPlusPctFinal] = -59, [Stat.MapPlayerBuffTimePassedPlusPctOnlyBuffCategory] = 103,
+            [Stat.MapExtraContentWeighting] = 1, [Stat.MapHiddenMonsterLifePlusPctFinal] = 109,
+            [Stat.MapHiddenMonsterDamagePlusPctFinal] = 15, [Stat.MapNumExtraStrongboxes] = 32,
+            [Stat.MapMonstersAreHexproof] = 1, [Stat.MapPrimordialAlterExtraUpsideOfOtherTypeAndDownsideOfSameTypeChance] = 25,
+            [Stat.MapPacksAreGhosts] = 1, [Stat.MapMonstersPctChanceToInflictStatusAilments] = 29,
+            [Stat.MapMonstersAdditionalNumberOfProjecitles] = 2, [Stat.MapPlayerHasLevelXEnfeeble] = 22,
+            [Stat.MapAdditionalPlayerMaximumResistancesPct] = -10, [Stat.MapPackSizePlusPct] = 86,
+            [Stat.MapItemDropQuantityPlusPct] = 206
+        });
+        p.Instance.OpenedWith(new MapDevice.Run(p.Character.Name, map, mods) { Atlas = true });
+        p.Instance.AreaStats(() => new Dictionary<uint, int>(mods.Stats) { [Stat.MapAdditionalPlayerMaximumResistancesPct] = -14 });
+        p.Pools = p.Pools with { Life = 3882, Armour = 16230, Level = 92, FireMaxResistance = 62,
+            FireResistance = 132, ColdResistance = 117, LightningResistance = 97, ChaosResistance = 41,
+            ColdMaxResistance = 61, LightningMaxResistance = 61, ChaosMaxResistance = 61 };
+        p.PlayerLife = 3537;
+        using var buff = BuffRows.RegisterOverlay("__bs_cage_buff__", new BuffRows.Row(9902, "flask_armour", false, false, [], 0, 1, false));
+        using var curse = BuffRows.RegisterOverlay("__bs_cage_curse__", new BuffRows.Row(9903, "curse_enfeeble", false, false, [], 0, 1, false));
+        foreach (ushort row in new ushort[] { 9902, 9903 })
+            Check(p.Area.Buffs.TrySet(p.Id, BuffRows.Spec(row, p.Id, null, seconds: 10)), "Cage live buff");
+        // The standalone HTTP host runs before Game's combat module is initialized.
+        var charges = standalone ? null : Game.ChargesOf(p);
+        var fort = standalone ? null : Game.FortificationOf(p);
+        if (charges != null && fort != null)
+        {
+            charges.Observe(_ => 0);
+            foreach (var (type, count) in new[] { (ChargeType.Endurance, 1), (ChargeType.Frenzy, 2), (ChargeType.Power, 3) })
+                charges.State.Set(type, count, 0, charges.Limits(type));
+            fort.State.TryGrantFromHit(0, 7, 0, 200);
+            fort.Read(0);
+        }
+
+        // Recreate the recorded 17 half-second buckets from 247 pre-payment observations.
+        int[] totals = [57,57,52,60,57,57,57,57,57,57,62,57,54,53,55,56,18];
+        const GameServer.Core.World.DamageType physical = GameServer.Core.World.DamageType.Physical;
+        // Keep the recorded offsets aligned with the half-second bucket boundaries.
+        double now = 100.136 - 7.656;
+        for (int i = 0; i < totals.Length; i++)
+        {
+            int ticks = i == 16 ? 5 : i is 3 or 10 ? 16 : 15;
+            for (int j = 1; j <= ticks; j++)
+                service.OnPlayerDamageOverTime(p, physical, totals[i] * j / ticks - totals[i] * (j - 1) / ticks,
+                    now - (ticks - j) * .033);
+            now += (i == 15 ? 5 : i is 2 or 9 ? 16 : 15) * .033;
+        }
+        p.PlayerLife = 0;
+        p.Area.Buffs.ClearAll(p.Id);
+        charges?.Die();
+        fort?.Clear();
+        p.Pools = p.Pools with { Armour = 0 };
+        await service.OnPlayerDied(p, 0);
+        await service.OnPlayerDeath(new PlayerDiedContext(p, 0, 1, false, 0));
+        var e = service.QueryAdmin().Entries[0];
+        Check(e.KillingBlow is { SourceKind: "untracked", Damage: 3537 } && e.TotalDamageTaken == 923
+            && e.Breakdown.Total == 923 && e.Timeline[^1] is { Kind: "untracked", Taken: null, Incoming: null },
+            "Cage missing hit is not the 18 damage DoT");
+        Check(e.Timeline.Count == 18 && e.Timeline[0].DotRunLength == 17 && e.Timeline[^2].Damage == 18
+            && e.Timeline.Take(17).Sum(t => t.Ticks) == 247, $"Cage DoT grouping ({e.Timeline.Count}, {e.Timeline[0].DotRunLength}, {e.Timeline[^2].Damage})");
+        Check(e.Defences.Armour == 16230 && e.Effects!.Count >= 2 && e.ActiveDebuffs.Count > 0,
+            $"Cage live effects after clear ({e.Effects?.Count}, {e.ActiveDebuffs.Count})");
+        if (!standalone)
+            Check(e.Defences is { Endurance: 1, Frenzy: 2, Power: 3, Fortification: 7 },
+                $"Cage charges after clear ({e.Defences.Endurance}/{e.Defences.Frenzy}/{e.Defences.Power}, fort {e.Defences.Fortification})");
+        Check(e.AreaName == "Cage" && e.AreaLevel == 83 && e.MapMods?.Count == 19 && e.MapMods.FirstOrDefault() == "Additional Player Maximum Resistances -14%",
+            $"Cage scaled Atlas modifiers ({e.AreaName} {e.AreaLevel}, {e.MapMods?.FirstOrDefault()})");
+        var old = e with { Timeline = e.Timeline.Take(17).Select(v => v with { DotRunLength = 0 }).ToArray(),
+            KillingBlow = new("dot", "Physical DoT", "", 0, "", "DoT", false, false, 18, []) };
+        Check(DeathRecapService.ForDisplay(old).KillingBlow is { SourceKind: "untracked", Damage: 3537 }
+            && old.KillingBlow.Damage == 18 && old.Timeline.Count == 17, "Cage history projection leaves input untouched");
+    }
+
+    static async Task TempleGuardCheck(DeathRecapService service)
+    {
+        var layout = new AreaLayout(1, "MapWorldsStrand", 50, 50, 1, 1, (_, _) => true, []);
+        var player = new Player(layout, 1, 1) { Instance = new() };
+        player.Character.Name = "RecapTest";
+        player.Character.Account = "RecapCheck";
+        player.Character.League = "Standard";
+        player.Pools = player.Pools with { Life = 3600, Level = 92 };
+        player.PlayerLife = 3537;
+        var guard = new SpawnedMonster("Temple Guard", new GameServer.Core.World.PlayerWalk(10, 10, 2), 10, 2, 50000)
+            { ObjectId = 4812, Level = 83, Rarity = MonsterRarity.Normal };
+        const GameServer.Core.World.DamageType physical = GameServer.Core.World.DamageType.Physical;
+        static GameServer.Core.World.DamagePacket Packet(int value) => GameServer.Core.World.DamagePacket.Of(physical, value, value);
+        var attack = new MonsterAttack(0x4000, 1, 10, Packet(1825)) { Effect = 406 };
+        void Hit(double time, int incoming, int taken, int damage, bool blocked = false)
+        {
+            service.OnHitReceived(player, guard, attack, blocked);
+            service.OnMonsterHitTaken(new(player, guard.ObjectId, guard, Packet(incoming),
+                taken == 0 ? GameServer.Core.World.DamagePacket.Empty : Packet(taken), damage, blocked, time));
+        }
+
+        // 10 buckets interleaved with 53 ordinary hits and one lethal hit.
+        for (int i = 0; i < 10; i++)
+        {
+            double at = 400 + i * 0.5;
+            service.OnPlayerDamageOverTime(player, physical, 10, at);
+            for (int j = 0; j < (i < 3 ? 6 : 5); j++)
+                if (j == 0) Hit(at + .01, 1379, 0, 0, blocked: true);
+                else Hit(at + .02 * j, 850, 141, 36);
+            if (i == 9) player.PlayerLife = 61;
+            service.OnPlayerDamageOverTime(player, physical, i == 9 ? 4 : 21, at + .4);
+        }
+        player.PlayerLife = 0;
+        Hit(404.9, 1825, 397, 83);
+        var ring = service.TryGetRing(player)!;
+        foreach (int row in new[] { 253, 256, 1326, 591 }) ring.CapturedBits[row >> 6] |= 1UL << (row & 63);
+        ring.CapturedBuffCount = ring.CapturedBits.Sum(word => System.Numerics.BitOperations.PopCount(word));
+        await service.OnPlayerDeath(new PlayerDiedContext(player, 0, 1, false, 0));
+        var entry = service.QueryAdmin().Entries[0];
+        var events = entry.Timeline;
+        Check(events.Count == 64 && events.Count(v => v.Kind == "dot" && v.Ticks == 2) == 10
+            && events[0] is { Blocked: true, Incoming: 1379, Taken: 0, Damage: 0, PreTick: false }
+            && events[^2] is { Kind: "dot", Incoming: null, Taken: 14, Damage: 14, LifeAfter: 61, EsAfter: 0, PreTick: true, Blocked: false }
+            && events[^1] is { Kind: "hit", Incoming: 1825, Taken: 397, Damage: 83, LifeAfter: 0, EsAfter: 0,
+                PreTick: false, Blocked: false, OffsetSeconds: 0, SkillName: "Default Attack", SkillNameRu: "Обычная атака" },
+            "P2A.1 interleaved physical DoT, block and lethal hit fields");
+        Check(entry.KillingBlow is { Name: "Temple Guard", SkillName: "Default Attack", Damage: 83 }
+            && DeathRecapService.BossSkill("The Elder", 0x4010)?.En == "Elder Strike"
+            && entry.TotalDamageTaken == 43 * 36 + 9 * 31 + 14 + 83 && entry.Breakdown.Total == 43 * 141 + 9 * 31 + 14 + 397,
+            "P2A.1 shared melee effect and distinct window totals");
+        Check(entry.Effects!.Any(e => e is { Name: "Shrouded Shrine", Group: "aura" })
+            && entry.Effects!.Any(e => e is { Name: "Echoing Shrine", Group: "aura" })
+            && entry.Effects!.Any(e => e is { Name: "Stone", Id: "sand_armour", Group: "golem" })
+            && entry.Effects!.Any(e => e is { Name: "Stone Golem", Group: "golem" })
+            && DeathRecapService.LegacyEffect("Stone")?.Group == "golem"
+            && DeathRecapService.LegacyEffect("Shrouded Shrine")?.Group == "aura", "P2A.1 shrine and Stone display groups");
+        var historical = DeathRecapService.UpgradeHistory(entry with
+        {
+            KillingBlow = entry.KillingBlow with { SkillName = "Elder Strike", SkillNameRu = "Удар Древнего" },
+            Effects = [new("shrine_smoke", "Shrouded Shrine", "other"), new("sand_armour", "Stone", "aura")],
+        });
+        Check(historical.KillingBlow.SkillName == "Default Attack" && historical.Effects![0].Group == "aura"
+            && historical.Effects[1].Group == "golem", "P2A.1 refresh existing P2A records on load");
+    }
+
     static async Task DeathRecapChecks(string repoRoot)
     {
         string webRoot = Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Web");
@@ -9079,7 +9273,7 @@ internal static class StudioChecks
             && !onEn.Text.Any(ch => ch is >= '\u0400' and <= '\u04FF'),
             "Active PatchNotes emit RU and EN DeathRecap entries (0 Cyrillic in EN)");
 
-        // 2. Isolated service tests: zero-alloc disabled path, ring buffer + 250ms DoT coalescing,
+        // 2. Isolated service tests: zero-alloc disabled path, ring buffer + 500ms DoT coalescing,
         // HitReceived+MonsterHitTaken+LastCritTakenAt, pre-ClearDeathDebuffs buff snapshot, self-damage,
         // shadow-ban + masking, cap, persistence, Clear, and idempotent Dispose.
         string cfgPath = BalanceStudioState.DeathRecapConfigFilePath;
@@ -9183,7 +9377,7 @@ internal static class StudioChecks
                 Check(allocAfter == allocBefore && svc.QueryAdmin().Entries.Count == 0,
                     $"Disabled DeathRecap hooks must allocate 0 bytes and record nothing (delta={allocAfter - allocBefore})");
 
-                // 2b. Enable DeathRecap: verify DoT 250ms coalescing (50 Fire ticks in 1s <= 5 buckets, does NOT evict prior big hit),
+                // 2b. Enable DeathRecap: verify DoT 500ms coalescing (50 Fire ticks in 1s <= 3 buckets, does NOT evict prior big hit),
                 // HitReceived + MonsterHitTaken + LastCritTakenAt, elemental breakdown, AND pre-ClearDeathDebuffs buff snapshot!
                 svc.ApplyConfig(new DeathRecapConfig
                 {
@@ -9194,6 +9388,18 @@ internal static class StudioChecks
                     WindowSeconds = 8.0,
                     MaxHistoryEntries = 50,
                 });
+
+                svc.OnHitReceived(player, monster, slamAttack, false);
+                svc.OnMonsterHitTaken(sampleHit);
+                allocBefore = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 200; i++)
+                {
+                    svc.OnHitReceived(player, monster, slamAttack, false);
+                    svc.OnMonsterHitTaken(sampleHit);
+                }
+                allocAfter = GC.GetAllocatedBytesForCurrentThread();
+                Check(allocAfter == allocBefore, $"P2A enabled ordinary hits allocate {allocAfter - allocBefore} bytes");
+                svc.TryGetRing(player)!.Reset();
 
                 // Apply an active debuff row on player.Area.Buffs BEFORE lethal hit.
                 bool buffSet = player.Area.Buffs.TrySet(player.Id, BuffRows.Spec(9901, monster.ObjectId, null, seconds: 10));
@@ -9207,7 +9413,7 @@ internal static class StudioChecks
                 svc.OnHitReceived(player, monster, slamAttack, false);
                 svc.OnMonsterHitTaken(new MonsterHitTaken(player, monster.ObjectId, monster, bigHitPacket, bigHitPacket, 2000, false, 100.0));
 
-                // 50 rapid Fire DoT ticks across [100.05, 101.03] (1.0 second) -> must coalesce into <= 5 buckets!
+                // 50 rapid Fire DoT ticks across [100.05, 101.03] (1.0 second) -> must coalesce into 3 buckets!
                 for (int i = 0; i < 50; i++)
                 {
                     double t = 100.05 + i * 0.02;
@@ -9215,8 +9421,8 @@ internal static class StudioChecks
                 }
 
                 var ring = svc.TryGetRing(player);
-                Check(ring is not null && ring.Count <= 6 && ring.Count >= 5,
-                    $"50 rapid DoT ticks within 1s must coalesce into <=5 buckets plus 1 big hit (ring.Count={ring?.Count})");
+                Check(ring is not null && ring.Count == 4,
+                    $"50 rapid DoT ticks within 1s must coalesce into 3 buckets plus 1 big hit (ring.Count={ring?.Count})");
 
                 // Lethal crit hit at t=101.5s drops PlayerLife to 0 -> triggers zero-alloc pre-ClearDeathDebuffs snapshot!
                 player.PlayerLife = 0;
@@ -9234,6 +9440,7 @@ internal static class StudioChecks
                 player.IncomingAilments.Clear();
                 player.LastCritTakenAt = double.NegativeInfinity;
 
+                await svc.OnPlayerDied(player, 0);
                 await svc.OnPlayerDeath(new PlayerDiedContext(player, 0, 1, true, 0));
 
                 var entries = svc.QueryAdmin().Entries;
@@ -9305,6 +9512,104 @@ internal static class StudioChecks
                 svc.IsAccountShadowBanned = _ => throw new IOException();
                 Check(svc.QueryPortal().Entries.Count == 0 && svc.QueryAdmin().Entries.Count > 0, "Death visibility fails closed");
                 svc.IsAccountShadowBanned = null;
+                Check(DeathRecapConfig.Normalize(null).PortalDetail == "combat"
+                    && DeathRecapConfig.Normalize(new() { PortalDetail = "invalid" }).PortalDetail == "combat",
+                    "P2A old configs default to combat");
+                await RecordExarchCheck(svc);
+                var caseEntry = svc.QueryAdmin().Entries[0];
+                string[] legacy = ["Flask Utility Ironskin", "Flask Utility Resist Chaos", "Player Aura Armour",
+                    "Ice Elemental Buff", "Fire Elemental Buff", "Lightning Elemental Buff", "Rock Golem Buff",
+                    "Lightning Golem Wrath", "Player Aura Spell Damage", "Spell Boost Charge", "Righteous Charge",
+                    "Aegis Primal Buff", "Cleansing Fire Snake Debuff", "Cleansing Fire Snake Secondary Debuff", "Mana Infused Staff"];
+                var upgraded = DeathRecapService.UpgradeHistory(caseEntry with
+                {
+                    Effects = null, ActiveDebuffs = legacy,
+                    Timeline = [.. caseEntry.Timeline.Reverse()],
+                    KillingBlow = caseEntry.KillingBlow with { SkillName = "Skill #16505", SkillNameRu = null },
+                });
+                foreach (var entry in new[] { caseEntry, upgraded })
+                {
+                    var fx = entry.Effects!;
+                    Check(fx.Count == 15 && fx.Where(v => v.Group == "debuff").Select(v => v.Name)
+                        .SequenceEqual(["Searing Rune", "Cauterised Flesh"])
+                        && fx.Count(v => v.Group == "flask") == 2 && fx.Count(v => v.Group == "aura") == 3
+                        && fx.Count(v => v.Group == "charge") == 2 && fx.Count(v => v.Group == "golem") == 5
+                        && fx.Single(v => v.Group == "defence").Name == "Primal Aegis"
+                        && entry.KillingBlow.SkillNameRu == "Рассекающий удар Экзарха"
+                        && entry.Timeline.Select(v => v.OffsetSeconds).SequenceEqual(entry.Timeline.Select(v => v.OffsetSeconds).Order()),
+                        "P2A Exarch 15 effects, 2 negatives, sorted history and skills: " + string.Join(", ", fx.Select(v => v.Name + "/" + v.Group)));
+                }
+                var saturated = DeathRecapService.ResolveEffects(Enumerable.Range(0, 2000).Append(2056).Append(2063)).Effects;
+                Check(saturated.Any(e => e.Name == "Searing Rune") && saturated.Any(e => e.Name == "Cauterised Flesh")
+                    && saturated.All(e => e.Group is "curse" or "debuff"), "P2A negative effects survive saturation");
+                Check(DeathRecapService.LegacyEffect("Unexpected Buff")?.Group == "other"
+                    && DeathRecapService.BossSkill("Unknown", 16505) is null
+                    && DeathRecapService.BossSkill("The Shaper", 0x4000) != DeathRecapService.BossSkill("Sirus, Awakener of Worlds", 0x4000),
+                    "P2A neutral unknown, variety-specific skill ids");
+                foreach (string detail in new[] { "summary", "combat", "full" })
+                {
+                    svc.ApplyConfig(state.Current.EffectiveDeathRecap with { PortalDetail = detail });
+                    var dto = JsonSerializer.SerializeToElement(svc.QueryPortal().Entries[0], new JsonSerializerOptions(JsonSerializerDefaults.Web));
+                    var kb = dto.GetProperty("killingBlow");
+                    bool full = detail == "full", combat = detail != "summary";
+                    Check(dto.TryGetProperty("windowSeconds", out _) == combat && kb.TryGetProperty("skillName", out _) == combat
+                        && dto.TryGetProperty("timeline", out _) == combat && dto.TryGetProperty("defences", out _) == combat
+                        && dto.TryGetProperty("effects", out _) == combat && dto.TryGetProperty("breakdown", out _) == combat
+                        && dto.TryGetProperty("mapMods", out _) == full && kb.TryGetProperty("mods", out _) == full
+                        && kb.TryGetProperty("effects", out _) == full && !dto.TryGetProperty("account", out _)
+                        && !new[] { "PrivateExarch", "shadowBanned", "entityId", "attackerId", "equipment", "remote", "76341" }
+                            .Any(token => dto.ToString().Contains(token, StringComparison.OrdinalIgnoreCase)), "P2A portal projection " + detail);
+                }
+                foreach (double tick in new[] { 300.10, 300.12 })
+                {
+                    player.PlayerLife = 150;
+                    svc.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Fire, 1, 300.01);
+                    svc.OnMonsterHitTaken(sampleHit with { Now = 300.10 });
+                    svc.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Fire, 150, tick);
+                    player.PlayerLife = 0;
+                    await svc.OnPlayerDeath(deathCtx);
+                    var result = svc.QueryAdmin().Entries[0];
+                    Check(result.Timeline.Count == 2 && result.Timeline[0].Kind == "hit"
+                        && result.Timeline[1] is { PreTick: true, Ticks: 2, LifeAfter: 150 }
+                        && result.Timeline[0].OffsetSeconds <= result.Timeline[1].OffsetSeconds
+                        && result.KillingBlow is { SourceKind: "dot", Damage: 151 }, "P2A latest coalesced tick wins, including ties");
+                }
+                // The core sets HP to zero before HitReceived, then publishes the paid packet,
+                // PlayerDied and PlayerDeath. A single spell must produce exactly one slot.
+                player.PlayerLife = 3537;
+                Check(svc.OnIncomingDamage(player, 5000) == 5000, "Incoming damage stays unchanged");
+                player.PlayerLife = 0;
+                svc.OnHitReceived(player, monster, slamAttack, false);
+                var spell = GameServer.Core.World.DamagePacket.Of(GameServer.Core.World.DamageType.Fire, 5000, 5000);
+                svc.OnMonsterHitTaken(new(player, monster.ObjectId, monster, spell, spell, 3537, false, 305.0));
+                await svc.OnPlayerDied(player, 0);
+                await svc.OnPlayerDeath(deathCtx);
+                var oneShot = svc.QueryAdmin().Entries[0];
+                Check(oneShot.Timeline is [{ Kind: "hit", Damage: 3537, LifeAfter: 0 }]
+                    && oneShot.KillingBlow is { SourceKind: "monster", AttackStyle: "Spell" }, "P2A.2 single lethal spell");
+                player.PlayerLife = 3537;
+                player.PlayerLife = 0;
+                await svc.OnPlayerDeath(deathCtx);
+                Check(svc.QueryAdmin().Entries[0].Timeline is [{ Kind: "untracked", Damage: 3537 }],
+                    "P2A.2 PreviousLife covers first contact without a single damage or area hook");
+                player.PlayerLife = 10;
+                player.EnergyShield.SetMaximum(3000, refill: true);
+                svc.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Physical, 18, 310);
+                player.EnergyShield.Empty();
+                player.PlayerLife = 0;
+                await svc.OnPlayerDeath(deathCtx);
+                Check(svc.QueryAdmin().Entries[0].KillingBlow is { SourceKind: "untracked", Damage: 3010 },
+                    "P2A.2 small DoT cannot explain a large shield loss");
+                player.PlayerLife = 10;
+                player.EnergyShield.SetMaximum(3000, refill: true);
+                svc.OnPlayerDamageOverTime(player, GameServer.Core.World.DamageType.Chaos, 10, 320);
+                player.PlayerLife = 0;
+                await svc.OnPlayerDeath(deathCtx);
+                Check(svc.QueryAdmin().Entries[0].KillingBlow is { SourceKind: "dot", Damage: 10 },
+                    "P2A.2 shield bypass only counts lost resources");
+                player.EnergyShield.SetMaximum(0);
+                await CageRecapCheck(svc);
+                await TempleGuardCheck(svc);
                 long oldDeathVersion = svc.Version;
                 svc.ApplyConfig(state.Current.EffectiveDeathRecap with { MaskAccountNames = !state.Current.EffectiveDeathRecap.MaskAccountNames });
                 Check(svc.Version > oldDeathVersion && svc.QueryPortal(oldDeathVersion).Changed, "Mask policy invalidates recap");
@@ -11795,6 +12100,7 @@ internal static class StudioChecks
                 AtlasAllocatedCount: 60));
         var (pobCode, _) = PobExportService.GenerateCode(sampleBuild);
 
+        bool recapBrowser = Environment.GetEnvironmentVariable("BS_RECAP_BROWSER") == "1";
         using var listener = new System.Net.HttpListener();
         foreach (int p in new[] { qPort, qPort + 1 })
             listener.Prefixes.Add($"http://127.0.0.2:{p}/");
@@ -12597,6 +12903,23 @@ internal static class StudioChecks
             Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/death-recap/reset",
                 new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
                 "Guest POST /api/death-recap/reset must return 403");
+            if (recapBrowser)
+            {
+                qolDeathRecap.ApplyConfig(qolState.Current.EffectiveDeathRecap with { PortalDetail = "full" });
+                await CageRecapCheck(qolDeathRecap, standalone: true);
+                await RecordExarchCheck(qolDeathRecap);
+                await TempleGuardCheck(qolDeathRecap);
+                using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node")
+                {
+                    ArgumentList = { Path.Combine(mod, "Tools/verify-death-recap-browser.js") },
+                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                })!;
+                var browserOutput = proc.StandardOutput.ReadToEndAsync();
+                var browserErrors = proc.StandardError.ReadToEndAsync();
+                await proc.WaitForExitAsync();
+                Check(proc.ExitCode == 0, $"P2A Chrome admin + portal: {await browserOutput} {await browserErrors}");
+                Console.WriteLine("[OK] P2A.2 Chrome admin + portal passed (Cage, Temple Guard, Exarch).");
+            }
             using (var drClearResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/death-recap/clear",
                 new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
             {
