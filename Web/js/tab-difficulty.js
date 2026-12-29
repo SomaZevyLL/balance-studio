@@ -1273,9 +1273,16 @@ function renderDifficultyLevelsPane() {
       <div class="dc-lvl-coverage">
         <div class="dc-lvl-cov-head">
           <span>${esc(t.lvlCoverageLbl)}</span>
-          <span class="dc-lvl-ticks"><span>1</span><span>45</span><span>68</span><span>78</span><span>84</span><span>100</span></span>
         </div>
         <div class="dc-lvl-track">${trackSegs}</div>
+        <div class="dc-lvl-ticks" aria-hidden="true">
+          <span style="left:0%">1</span>
+          <span style="left:44.44%">45</span>
+          <span style="left:67.68%">68</span>
+          <span style="left:77.78%">78</span>
+          <span style="left:83.84%">84</span>
+          <span style="left:100%">100</span>
+        </div>
       </div>
 
       <div class="dc-rule-callout">${esc(t.lvlOverlapRule)}</div>
@@ -1894,7 +1901,7 @@ function renderDifficultyAll(scope = 'all') {
   if (scope !== 'difficulty' && scope !== 'paragon') $('dcPaneCampaign').innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-        <h3 style="margin:0;font-size:15px">${esc(t.cMasterTitle)}</h3>
+        <h3 style="margin:0;font-size:15px">${esc(lang === 'ru' ? 'Включение и статус' : 'Status & Toggle')}</h3>
         <label class="chk-label" style="font-weight:600">
           <input type="checkbox" class="bs-toggle" id="dcCampEnabled" ${c.enabled ? 'checked' : ''}>
           <span>${esc(t.cMasterOn)}</span>
@@ -1983,7 +1990,7 @@ function renderDifficultyAll(scope = 'all') {
     </div>
 
     <div class="card">
-      <div class="grid-3">
+      <div class="grid-4">
         <div class="field"><label>${esc(t.pgMaxLvl)}</label><input type="number" step="1" min="100" max="120" id="dcPgMaxLvl" value="${pg.maxLevel ?? 120}"></div>
         <div class="field"><label>${esc(t.pgBaseXp)}</label><input type="number" step="1" min="1000000" max="2000000000" id="dcPgBaseXp" value="${pg.baseXpFor101 ?? 50000000}"></div>
         <div class="field"><label>${esc(t.pgGrowth)}</label><input type="number" step="0.001" min="1" max="3" id="dcPgGrowth" value="${pg.xpGrowthFactor ?? 1.25}"></div>

@@ -465,7 +465,6 @@ window.filterStudio = async (host, lang, request, signal) => {
       const actions = row(
         choose, renameBtn, nameInput, newBtn, dupBtn, delBtn,
         button(t('Импорт фильтра', 'Import filter'), patch, 'lf-import'),
-        indexed(data.themes, cfg.theme, v => { cfg.theme = v; render(); }),
         button(t('Показать код', 'View code'), () => call('generate', {}, d => {
           modal(row(button(t('Копировать код', 'Copy code'), () => copyText(d.text), 'lf-copy-code')), el('pre', '', d.text));
         }), 'lf-code'),
@@ -491,9 +490,7 @@ window.filterStudio = async (host, lang, request, signal) => {
           label(t('Только временные лучи', 'Temporary beams only'), input('checkbox', cfg.temporary, v => { cfg.temporary = v; render(); })),
           label(t('Учитывать изменённые веса дропа', 'Reflect custom drop weights'), toggle)),
         row(
-          themeStrip(),
-          button(t('Сдвиги тиров', 'Tier shifts'), () => navigate('balance'), 'lf-shifts'),
-          counter));
+          themeStrip()));
     }
 
     function navigate(g, view = '') {
@@ -535,14 +532,21 @@ window.filterStudio = async (host, lang, request, signal) => {
         for (const g of sec.keys) {
           if (!groups[g]) continue;
           const b = button('', () => navigate(g), !tool && group === g ? 'lf-active' : '');
+          b.title = groups[g];
           b.append(el('span', 'lf-nav-lbl', groups[g]));
           if (g === 'balance') {
-            b.append(el('span', 'lf-nav-meta' + (shiftTotal > 0 ? ' is-shift' : ''), String(shiftTotal)));
+            const meta = el('span', 'lf-nav-meta' + (shiftTotal > 0 ? ' is-shift' : ''), String(shiftTotal));
+            meta.title = t('Предметов со сдвинутым тиром', 'Items with shifted tier');
+            b.append(meta);
           } else if (g === 'default') {
             b.append(el('span', 'lf-nav-meta', visible('default', 4) ? t('Показ', 'Show') : t('Скрыто', 'Hide')));
           } else {
             const c = counts.get(g);
-            if (c) b.append(el('span', 'lf-nav-meta', c.shown + '/' + c.total));
+            if (c) {
+              const meta = el('span', 'lf-nav-meta', c.shown + '/' + c.total);
+              meta.title = t('Показано / всего предметов', 'Shown / total items');
+              b.append(meta);
+            }
           }
           tree.append(b);
         }

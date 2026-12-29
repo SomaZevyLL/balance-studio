@@ -788,7 +788,7 @@ const v14Tattoos = (() => {
       onId: 'v1428On',
       badges: [{ id: 'v1428WeightCount', className: 'bsu-scope-badge' }],
       showSaveActions: true,
-      extraActions: [refreshBtn],
+      extraActions: [],
       onToggle: checked => {
         draftFlat.enabled = checked;
         formError = '';

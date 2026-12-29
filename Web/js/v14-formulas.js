@@ -225,6 +225,7 @@ const v14Formulas = (() => {
   let loadErrNotice = null;
   let pagerUi = null;
   let domainChipsWrap = null;
+  let catWrapEl = null;
   let userPickedGroup = false;
   const modeTabBtns = new Map();
   const domainChipBtns = new Map();
@@ -705,6 +706,7 @@ const v14Formulas = (() => {
       entry.btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
     }
     if (domainChipsWrap) domainChipsWrap.hidden = state.role !== 'editable';
+    if (catWrapEl) catWrapEl.hidden = state.role === 'editable';
     for (const [grp, btn] of domainChipBtns.entries()) {
       const isAct = state.group === grp;
       btn.classList.toggle('active', isAct);
@@ -871,6 +873,8 @@ const v14Formulas = (() => {
     queryInput.value = state.q;
 
     const catWrap = BSUI.el('label', 'v14-tools');
+    catWrapEl = catWrap;
+    catWrap.hidden = state.role === 'editable';
     const catLbl = BSUI.el('span');
     catLbl.id = 'v1405Main';
     const groupSelect = document.createElement('select');
@@ -1056,6 +1060,15 @@ const v14Formulas = (() => {
     modeTabBtns.get('editable').cnt.textContent = String(state.counts.editable || 0);
     modeTabBtns.get('calc').cnt.textContent = String(state.counts.calc || 0);
     modeTabBtns.get('diagnostic').cnt.textContent = String(state.counts.diagnostic || 0);
+    const descEl = byId('v1405Desc');
+    if (descEl && (state.counts.editable || state.counts.calc || state.counts.diagnostic)) {
+      const eCnt = Number(state.counts.editable || 0);
+      const cCnt = Number(state.counts.calc || 0);
+      const dCnt = Number(state.counts.diagnostic || 0);
+      descEl.textContent = curLang() === 'en'
+        ? `${eCnt} editable parameters, ${cCnt} formulas in calculators, ${dCnt} in core diagnostics (for current category filter).`
+        : `${eCnt} настраиваемых параметров, ${cCnt} в калькуляторах и расчётах, ${dCnt} в диагностике ядра (с учётом выбранной категории).`;
+    }
 
     const totalPages = Math.max(1, Math.ceil((state.total || 0) / PAGE_SIZE));
     const curPage = Math.min(Math.max(1, state.page), totalPages);
@@ -1159,7 +1172,10 @@ const v14Formulas = (() => {
         btn.type = 'button';
         btn.setAttribute('data-v1405-sheet', String(row.sheetRoute || row.canonicalRoute));
         if (row.fieldAnchor) btn.setAttribute('data-v1405-anchor', String(row.fieldAnchor));
-        btn.textContent = row.sheetLabel ? `${t.openField}: ${row.sheetLabel}` : t.openField;
+        const normalizedLabel = row.sheetLabel === 'Девять состояний и проклятия' ? 'Состояния'
+          : row.sheetLabel === 'Nine ailments and curses' ? 'Ailments'
+          : row.sheetLabel;
+        btn.textContent = normalizedLabel ? `${t.openField}: ${normalizedLabel}` : t.openField;
         btn.onclick = () => openAllowedSheet(row.sheetRoute || row.canonicalRoute, row.fieldAnchor || row.id);
         tdAct.append(btn);
       } else {

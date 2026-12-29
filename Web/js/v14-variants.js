@@ -19,7 +19,7 @@ const V14_VARIANTS_I18N = {
     loading: 'Загрузка вариантов уникальных предметов…',
     errLoad: 'Не удалось загрузить каталог вариантов уникальных предметов.',
     liveTitle: 'Раздельные счётчики наборов (пересекаются, не складываются)',
-    liveBase: 'Только чтение · без сохранения и без #bsUnsavedBar',
+    liveBase: 'Только чтение · изменения не сохраняются',
     liveMetricFoulborn: 'Foulborn (предметы / строки)',
     liveMetricVestigial: 'Vestigial (предметы / строки)',
     liveMetricShown: 'Текущая выборка',
@@ -181,7 +181,7 @@ const v14Variants = (() => {
     const d = L();
     if (ui.hdr) {
       ui.hdr.localize({ title: d.title, desc: d.desc });
-      ui.hdr.setStatus(d.readOnly, '');
+      if (ui.hdr.statusBadge) ui.hdr.statusBadge.hidden = true;
     }
     if (ui.roBadge) ui.roBadge.textContent = d.readOnly;
     if (ui.live) {
@@ -503,6 +503,7 @@ const v14Variants = (() => {
     const moreLegend = document.createElement('span');
     moreLegend.id = 'v1430More';
     moreLegend.className = 'bsu-base-pill';
+    moreLegend.hidden = true;
     metaBar.append(countOut, moreLegend);
 
     const stateBox = document.createElement('div');

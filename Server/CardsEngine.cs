@@ -5,7 +5,7 @@ using GameServer.Core.Protocol.Instance;
 
 namespace BalanceStudio;
 
-public sealed record CardAreaLinkDto(string Id, int MinTier);
+public sealed record CardAreaLinkDto(string Id, int MinTier, string? Name = null);
 
 public sealed record CardCatalogEntry(
     string Id,
@@ -467,6 +467,18 @@ public sealed class CardsEngine : IDisposable
             var areasByCardId = new Dictionary<string, List<CardAreaLinkDto>>(StringComparer.Ordinal);
             var knownAreas = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
 
+            var worldAreaNames = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (ClientTables.TableOrNull("WorldAreas") is { } waTable)
+            {
+                foreach (var row in waTable)
+                {
+                    string id = row.TextOrNull("Id") ?? "";
+                    string nm = row.TextOrNull("Name") ?? "";
+                    if (id.Length > 0 && nm.Length > 0 && nm != "0")
+                        worldAreaNames.TryAdd(id, nm);
+                }
+            }
+
             foreach (var a in areaRows)
             {
                 rawAreaLinks++;
@@ -488,7 +500,8 @@ public sealed class CardsEngine : IDisposable
                 string targetId = targetIds[0];
                 if (!areasByCardId.TryGetValue(targetId, out var aList))
                     areasByCardId[targetId] = aList = [];
-                aList.Add(new CardAreaLinkDto(areaId, minTier));
+                string? areaName = worldAreaNames.TryGetValue(areaId, out var resolvedArea) ? resolvedArea : null;
+                aList.Add(new CardAreaLinkDto(areaId, minTier, areaName));
                 knownAreas.Add(areaId);
             }
 

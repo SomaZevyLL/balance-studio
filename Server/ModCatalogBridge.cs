@@ -685,7 +685,8 @@ public sealed class ModCatalogBridge : IDisposable
             return "synthesis";
         if (m.GenerationType == ItemRolls.CorruptedImplicit)
             return "vaal";
-        if (m.GenerationType is ItemRolls.ExarchImplicit or ItemRolls.EaterImplicit || IsInfluenceMod(m))
+        if ((m.GenerationType is ItemRolls.ExarchImplicit or ItemRolls.EaterImplicit && m.Domain is 1 or 2 or 10 or 13)
+            || IsInfluenceMod(m))
             return "influence";
         if (m.EssenceOnly || m.Id.StartsWith("Essence", StringComparison.OrdinalIgnoreCase))
             return "essence";
@@ -698,6 +699,16 @@ public sealed class ModCatalogBridge : IDisposable
 
     static bool IsInfluenceMod(ModCatalog.Mod m)
     {
+        if (m.Domain is not (1 or 2 or 10 or 13))
+            return false;
+        if (m.GenerationType is not (ItemRolls.Prefix or ItemRolls.Suffix or ItemRolls.ExarchImplicit or ItemRolls.EaterImplicit))
+            return false;
+        if (m.Id.StartsWith("Monster", StringComparison.OrdinalIgnoreCase)
+            || m.Id.StartsWith("Map", StringComparison.OrdinalIgnoreCase)
+            || m.Id.StartsWith("ElderGuardian", StringComparison.OrdinalIgnoreCase)
+            || m.Id.StartsWith("ShaperGuardian", StringComparison.OrdinalIgnoreCase)
+            || m.Id.StartsWith("Stance", StringComparison.OrdinalIgnoreCase))
+            return false;
         for (int i = 0; i < InfluenceKeywords.Length; i++)
         {
             string kw = InfluenceKeywords[i];

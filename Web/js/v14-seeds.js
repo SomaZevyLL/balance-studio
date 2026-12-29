@@ -607,8 +607,9 @@ const v14Seeds = (() => {
       showEnable: false,
       showSaveActions: false,
       badges: [{ id: 'v1431ReadOnly', className: 'bsu-scope-badge' }],
-      extraActions: [calcBtn],
+      extraActions: [],
     });
+    if (hdr.statusBadge) hdr.statusBadge.hidden = true;
     const roBadge = hdr.scopeBadges[0] || null;
 
     // Prominent scope warning BEFORE calculation
@@ -726,11 +727,7 @@ const v14Seeds = (() => {
     const pickedBadge = document.createElement('span');
     pickedBadge.className = 'bsu-base-pill';
     pickedBadge.id = 'v1431PickedNode';
-    const inlineCalcBtn = document.createElement('button');
-    inlineCalcBtn.type = 'button';
-    inlineCalcBtn.className = 'btn primary';
-    inlineCalcBtn.onclick = () => calculate();
-    nodeRow.append(nodeInput, pickedBadge, inlineCalcBtn);
+    nodeRow.append(nodeInput, pickedBadge, calcBtn);
 
     const nodeErr = document.createElement('small');
     nodeErr.className = 'bsu-param-err';
@@ -790,7 +787,7 @@ const v14Seeds = (() => {
     root.replaceChildren(hdr.el, scopeNotice.el, pathNotice.el, split);
 
     Object.assign(ui, {
-      hdr, roBadge, calcBtn, inlineCalcBtn, scopeNotice, pathNotice,
+      hdr, roBadge, calcBtn, inlineCalcBtn: null, scopeNotice, pathNotice,
       paramsCard, resultCard,
       mainLbl, verSelect, verOpts, verErr,
       secondLbl, seedInput, seedErr,

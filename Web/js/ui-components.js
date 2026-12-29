@@ -774,11 +774,13 @@ const BSUI = (() => {
         resetBtn.setAttribute('aria-label', copy.resetAria || t.resetAria(copy.label));
         resetBtn.title = copy.resetAria || t.resetAria(copy.label);
       }
+      const effUnit = copy.unit !== undefined ? copy.unit : unit;
       if (copy.baseText !== undefined) {
         baseBadge.textContent = copy.baseText;
         baseBadge.hidden = !copy.baseText;
       } else if (hasNumericBase) {
-        baseBadge.textContent = `${t.basePrefix} ${baseStr}${unit ? unit : ''}`;
+        const sep = effUnit && effUnit.length > 1 ? ' ' : '';
+        baseBadge.textContent = `${t.basePrefix} ${baseStr}${effUnit ? sep + effUnit : ''}`;
         baseBadge.hidden = false;
       }
       if (copy.rangeText !== undefined) rangeMeta.textContent = copy.rangeText;

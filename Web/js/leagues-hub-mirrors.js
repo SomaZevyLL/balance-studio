@@ -521,7 +521,7 @@ const LEAGUE_HUB_REGISTRY = {
   synthesis: {
     virtual: true,
     subtab: 'endgame',
-    nameRu: 'Synthesis',
+    nameRu: 'Синтез (Synthesis)',
     nameEn: 'Synthesis',
     descRu: 'Выпадение предметов Synthesis с 1–3 собственными свойствами, команда /synth_reroll и сложность монстров.',
     descEn: 'Synthesised item drops with 1–3 implicits, /synth_reroll command, and monster difficulty scaling.',
@@ -538,7 +538,7 @@ const LEAGUE_HUB_REGISTRY = {
   labyrinth: {
     virtual: true,
     subtab: 'endgame',
-    nameRu: 'Labyrinth',
+    nameRu: 'Лабиринт (Labyrinth)',
     nameEn: 'Labyrinth',
     descRu: 'Сфера зачарования Лабиринта для шлема, перчаток, ботинок и пояса, дроп с Изаро и сундуков.',
     descEn: 'Labyrinth Enchant Orb for helmets, gloves, boots and belts, plus Izaro and Lab chest drops.',
@@ -556,7 +556,7 @@ const LEAGUE_HUB_REGISTRY = {
   cadiro: {
     virtual: true,
     subtab: 'leagues',
-    nameRu: 'Perandus (Cadiro)',
+    nameRu: 'Перандус (Кадиро)',
     nameEn: 'Perandus (Cadiro)',
     descRu: 'Торговец Cadiro Perandus на картах за обычное золото 3.29, сундуки Перандуса и отключённые Fated-уники.',
     descEn: 'Cadiro Perandus map merchant for regular 3.29 Gold, Perandus chests, and retired Fated Uniques.',
@@ -570,7 +570,7 @@ const LEAGUE_HUB_REGISTRY = {
   valdo: {
     virtual: true,
     subtab: 'endgame',
-    nameRu: "Valdo's Maps",
+    nameRu: 'Карты Вальдо',
     nameEn: "Valdo's Maps",
     descRu: "Шкатулка Valdo's Puzzle Box: количество модов, шанс Void-карты, фойл-отделка и буст редких наград.",
     descEn: "Valdo's Puzzle Box: map mod counts, Void map chance, foil finish, and rare reward boost.",
@@ -584,7 +584,7 @@ const LEAGUE_HUB_REGISTRY = {
   sanctum: {
     virtual: true,
     subtab: 'endgame',
-    nameRu: 'Forbidden Sanctum',
+    nameRu: 'Запретное святилище (Sanctum)',
     nameEn: 'Forbidden Sanctum',
     descRu: 'Сложность монстров, решимость, ловушки, торговец Запретного Святилища и настройки дропа босса Lycia.',
     descEn: 'Forbidden Sanctum monster difficulty, resolve, traps, merchant tuning and Lycia boss drop table.',

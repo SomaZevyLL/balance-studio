@@ -8,7 +8,7 @@ const V14_LIMITS_I18N = {
     second: 'Татуировки',
     more: 'Самоцветы',
     on: 'Включить',
-    tryBtn: 'Примерить',
+    tryBtn: 'Предпросмотр',
     refresh: 'Обновить',
     retry: 'Повторить',
     serverWide: 'Весь сервер',

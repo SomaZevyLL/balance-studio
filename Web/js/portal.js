@@ -2001,13 +2001,17 @@
       </div>
     `;
 
-    const list = (pData.challenges || []).filter(c => {
+    const allChallenges = pData.challenges || [];
+    const list = allChallenges.filter(c => {
       if (challengesPortalDiff && c.difficulty !== challengesPortalDiff) return false;
       return true;
     });
 
+    const emptyChallengesMsg = allChallenges.length === 0
+      ? tr('На этом сервере пока не созданы достижения.', 'No challenges are configured on this server yet.')
+      : d.cNoItems;
     const cardsHtml = list.length === 0
-      ? `<div class="portal-empty">${esc(d.cNoItems)}</div>`
+      ? `<div class="portal-empty">${esc(emptyChallengesMsg)}</div>`
       : `<div class="ch-grid">${list.map(c => {
           const title = lang === 'en' ? (c.titleEn || c.titleRu) : (c.titleRu || c.titleEn);
           const desc = lang === 'en' ? (c.descriptionEn || c.descriptionRu) : (c.descriptionRu || c.descriptionEn);
@@ -2981,6 +2985,7 @@
     const moreSpan = document.createElement('span');
     moreSpan.id = 'v1430More';
     moreSpan.className = 'muted';
+    moreSpan.hidden = true;
     moreSpan.textContent = d.v14VariantsMore;
     metaBar.append(countOut, moreSpan);
 
@@ -3232,6 +3237,10 @@
       loadVariants(1);
     }
 
+    fbBox.style.cursor = 'pointer';
+    vsBox.style.cursor = 'pointer';
+    fbBox.onclick = () => setKind('foulborn');
+    vsBox.onclick = () => setKind('vestigial');
     mainBtn.onclick = () => setKind('foulborn');
     secondBtn.onclick = () => setKind('vestigial');
     searchInput.oninput = () => {
@@ -3518,6 +3527,7 @@
     }
 
     function paintData(payload) {
+      chosenNodeBadge.hidden = true;
       const wrap = document.createElement('div');
       const head = document.createElement('div');
       head.className = 'v14-tools';
@@ -3526,10 +3536,7 @@
       jw.textContent = `${payload.jewelName || ''} · #${payload.seed}`;
       const nd = document.createElement('span');
       nd.textContent = d.v14SeedsNodeFmt(payload.node, payload.nodeName);
-      const badge = document.createElement('span');
-      badge.className = 'badge warn';
-      badge.textContent = d.v14SeedsCondBadge;
-      head.append(jw, nd, badge);
+      head.append(jw, nd);
       wrap.append(head);
 
       if (payload.note) {

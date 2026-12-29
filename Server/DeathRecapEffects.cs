@@ -51,9 +51,9 @@ public sealed partial class DeathRecapService
         static string Classify(string id, int? category, bool recovery, bool skill)
         {
             if (category == 7 || id.Contains("shrine", StringComparison.Ordinal)) return "aura";
-            // Recap display convention: Stone stays with the golems. Preserve sand_armour
-            // so the UI can distinguish Sand Stance from the actual rock_golem_buff.
-            if (id is "sand_armour" or "stone" or "flame" or "ice" or "lightning" or "chaos" or "carrion") return "golem";
+            // sand_armour ("Stone") is Flesh and Stone's Sand Stance defensive buff, never a golem.
+            if (id is "sand_armour" or "stone") return "defence";
+            if (id is "flame" or "ice" or "lightning" or "chaos" or "carrion") return "golem";
             if (category is 5 or 14 || id.StartsWith("curse_", StringComparison.Ordinal)) return "curse";
             if (category == 2 || id is "ignite" or "chill" or "freeze" or "shock" or "bleeding" or "poison"
                 or "cleansing_fire_snake_debuff" or "cleansing_fire_snake_secondary_debuff"
@@ -139,22 +139,56 @@ public sealed partial class DeathRecapService
         // own keys with the current scaled values, plus zone-wide combat modifiers.
         var stats = ClientTables.TableOrNull("Stats");
         var result = new List<string>();
+        static bool IsInternalMapStat(string id) =>
+            id.Contains("hidden_monster_", StringComparison.OrdinalIgnoreCase)
+            || id.Equals("map_monstrous_treasure_no_monsters", StringComparison.OrdinalIgnoreCase)
+            || id.Equals("monstrous_treasure_no_monsters", StringComparison.OrdinalIgnoreCase)
+            || id.Equals("player_lose_no_experience_on_death", StringComparison.OrdinalIgnoreCase)
+            || id.Equals("map_player_lose_no_experience_on_death", StringComparison.OrdinalIgnoreCase)
+            || id.StartsWith("map_extra_content_weighting", StringComparison.OrdinalIgnoreCase)
+            || id.Equals("extra_content_weighting", StringComparison.OrdinalIgnoreCase);
+
+        static string CleanMapModLine(string line) =>
+            line.Replace("Projecitles", "Projectiles", StringComparison.OrdinalIgnoreCase)
+                .Replace("Primordial Alter ", "Primordial Altar ", StringComparison.OrdinalIgnoreCase)
+                .Replace("Player Has Level X ", "Players are cursed with ", StringComparison.OrdinalIgnoreCase);
+
         foreach (var (key, value) in values)
         {
             if (value == 0 || key == 0) continue;
             string? id = stats?.Row((int)key - 1)?.TextOrNull("Id");
-            if (string.IsNullOrWhiteSpace(id)) continue;
+            if (string.IsNullOrWhiteSpace(id) || IsInternalMapStat(id)) continue;
             if (key != Stat.MapAdditionalPlayerMaximumResistancesPct
                 && !run.Mods.Stats.ContainsKey(key) && !id.StartsWith("map_monsters_", StringComparison.Ordinal)
-                && !id.StartsWith("map_player", StringComparison.Ordinal)
-                && !id.StartsWith("map_hidden_monster_", StringComparison.Ordinal)) continue;
+                && !id.StartsWith("map_player", StringComparison.Ordinal)) continue;
             string label = id.StartsWith("map_", StringComparison.Ordinal) ? id[4..] : id;
             bool percent = label.Contains('%');
             label = label.Replace("+%", "").Replace("%", "");
-            string line = $"{FormatIdentifier(label)} {value:+0;-0;0}{(percent ? "%" : "")}";
+            string line = CleanMapModLine($"{FormatIdentifier(label)} {value:+0;-0;0}{(percent ? "%" : "")}");
             if (key == Stat.MapAdditionalPlayerMaximumResistancesPct) result.Insert(0, line);
             else result.Add(line);
         }
         return result;
+    }
+
+    internal static IReadOnlyList<string>? CleanRecordedMapMods(IReadOnlyList<string>? mods)
+    {
+        if (mods is null) return null;
+        var outList = new List<string>(mods.Count);
+        for (int i = 0; i < mods.Count; i++)
+        {
+            string m = mods[i];
+            if (string.IsNullOrWhiteSpace(m)) continue;
+            if (m.StartsWith("Hidden Monster ", StringComparison.OrdinalIgnoreCase)
+                || m.StartsWith("Monstrous Treasure No Monsters", StringComparison.OrdinalIgnoreCase)
+                || m.StartsWith("Player Lose No Experience On Death", StringComparison.OrdinalIgnoreCase)
+                || m.StartsWith("Extra Content Weighting", StringComparison.OrdinalIgnoreCase))
+                continue;
+            outList.Add(m
+                .Replace("Projecitles", "Projectiles", StringComparison.OrdinalIgnoreCase)
+                .Replace("Primordial Alter ", "Primordial Altar ", StringComparison.OrdinalIgnoreCase)
+                .Replace("Player Has Level X ", "Players are cursed with ", StringComparison.OrdinalIgnoreCase));
+        }
+        return outList;
     }
 }

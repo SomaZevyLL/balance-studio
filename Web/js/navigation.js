@@ -421,15 +421,16 @@ const studioNav = (() => {
     const failures = entries.filter(e => e.responseStatus >= 400);
     const failed = failures.length;
     const output = $('jumpHealth');
-    output.textContent = 'HTTP 4xx/5xx · ' + failed + ' / ' + entries.length;
-    output.title = tr('Ресурсы в буфере браузера с момента загрузки', 'Resources in the browser buffer since page load');
-    if (failed) {
-      output.title = failures.slice(-10).map(entry => {
-        const url = new URL(entry.name);
-        const art = url.pathname === '/api/portal/icon' ? url.searchParams.get('art') : '';
-        return entry.responseStatus + ' ' + url.pathname + (art ? ' · ' + art : '');
-      }).join('\n');
-    }
+    if (!output) return;
+    output.hidden = failed === 0;
+    output.textContent = failed > 0 ? ('HTTP 4xx/5xx · ' + failed + ' / ' + entries.length) : '';
+    output.title = failed > 0
+      ? failures.slice(-10).map(entry => {
+          const url = new URL(entry.name);
+          const art = url.pathname === '/api/portal/icon' ? url.searchParams.get('art') : '';
+          return entry.responseStatus + ' ' + url.pathname + (art ? ' · ' + art : '');
+        }).join('\n')
+      : '';
     output.classList.toggle('errors', failed > 0);
   }
 

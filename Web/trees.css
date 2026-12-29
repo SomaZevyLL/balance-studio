@@ -53,8 +53,14 @@
 }
 /* Passive trees share the stable main container width with Gems/Uniques/Seeds (0px width jump). */
 #panelTrees .tree-view { height: max(430px, calc(100dvh - var(--bs-hdr-h, 96px) - var(--bs-subnav-h, 44px) - var(--bs-notice-h, 0px) - 56px)); }
-.portal-shell:has(.tree-view) { height: 100dvh; min-height: 640px; }
-#pContent:has(.tree-view) { flex: 1; min-height: 0; }
+.portal-shell:has(.tree-view) { height: 100dvh; min-height: 600px; padding-bottom: 12px; box-sizing: border-box; overflow: hidden; }
+#pContent:has(.tree-view) { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-bottom: 6px; }
+.portal-shell:has(.tree-view) .tree-view { flex: 1; height: auto; min-height: 0; }
+@media (max-height: 820px) {
+  .portal-shell:has(.tree-view) { gap: 6px; padding-bottom: 10px; }
+  .portal-shell:has(.tree-view) .tree-view { gap: 6px; }
+  .portal-shell:has(.tree-view) .tree-tools { padding: 7px 10px; gap: 8px; }
+}
 .tree-view {
   display: flex;
   flex-direction: column;

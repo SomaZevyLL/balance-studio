@@ -82,6 +82,46 @@ const itemBuilder = (() => {
     syncArt();
     const bases = new Map(catalog.bases.map(b=>[b.id,b]));
     const classes = [...new Set(catalog.bases.map(b=>b.class))].sort();
+    const formatClassLabel = c => {
+      const key = String(c || '').replace(/\s+/g, '');
+      const ruMap = {
+        AbyssJewel: 'Самоцвет Бездны (Abyss Jewel)',
+        AbyssJewels: 'Самоцвет Бездны (Abyss Jewel)',
+        Amulet: 'Амулет', Amulets: 'Амулет',
+        Belt: 'Пояс', Belts: 'Пояс',
+        BodyArmour: 'Нательный доспех', BodyArmours: 'Нательный доспех',
+        Boots: 'Сапоги', Bow: 'Лук', Bows: 'Лук',
+        Claw: 'Коготь', Claws: 'Коготь',
+        Dagger: 'Кинжал', Daggers: 'Кинжал',
+        RuneDagger: 'Рунический кинжал', RuneDaggers: 'Рунический кинжал',
+        DeepwaterChart: 'Морская карта (Deepwater)',
+        FishingRod: 'Удочка', FishingRods: 'Удочка',
+        Gloves: 'Перчатки', Helmet: 'Шлем', Helmets: 'Шлем',
+        HybridFlask: 'Гибридный флакон', HybridFlasks: 'Гибридный флакон',
+        Jewel: 'Самоцвет', Jewels: 'Самоцвет',
+        LifeFlask: 'Флакон жизни', LifeFlasks: 'Флакон жизни',
+        ManaFlask: 'Флакон маны', ManaFlasks: 'Флакон маны',
+        Map: 'Карта', Maps: 'Карта',
+        OneHandAxe: 'Одноручный топор', OneHandAxes: 'Одноручный топор',
+        OneHandMace: 'Одноручная булава', OneHandMaces: 'Одноручная булава',
+        OneHandSword: 'Одноручный меч', OneHandSwords: 'Одноручный меч',
+        Quiver: 'Колчан', Quivers: 'Колчан',
+        Ring: 'Кольцо', Rings: 'Кольцо',
+        Sceptre: 'Скипетр', Sceptres: 'Скипетр',
+        Shield: 'Щит', Shields: 'Щит',
+        Staff: 'Посох', Staves: 'Посох',
+        ThrustingOneHandSword: 'Шпага', ThrustingOneHandSwords: 'Шпага',
+        Tincture: 'Настойка (Tincture)', Tinctures: 'Настойка (Tincture)',
+        TwoHandAxe: 'Двуручный топор', TwoHandAxes: 'Двуручный топор',
+        TwoHandMace: 'Двуручная булава', TwoHandMaces: 'Двуручная булава',
+        TwoHandSword: 'Двуручный меч', TwoHandSwords: 'Двуручный меч',
+        UtilityFlask: 'Особый флакон', UtilityFlasks: 'Особый флакон',
+        Wand: 'Жезл', Wands: 'Жезл',
+        Warstaff: 'Боевой посох', Warstaves: 'Боевой посох',
+      };
+      if (language === 'ru' && ruMap[key]) return ruMap[key];
+      return String(c || '').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').trim();
+    };
     const groupsByKey = new Map();
     for (const b of catalog.bases) {
       const gk = `${b.class}|${b.name}`;
@@ -109,7 +149,7 @@ const itemBuilder = (() => {
     root.innerHTML = `<div class="ib">
       <div class="card ib-source">
         <h3>${tr('База предмета','Item base')}</h3>
-        <select data-class>${opt('',tr('Все категории','All categories'))}${classes.map(c=>opt(c,c)).join('')}</select>
+        <select data-class>${opt('',tr('Все категории','All categories'))}${classes.map(c=>opt(c,formatClassLabel(c))).join('')}</select>
         <div class="ib-tier-bar hidden" data-tier-bar>
           <button type="button" class="pill active" data-tier="all">${tr('Все тиры','All tiers')}</button>
           <button type="button" class="pill" data-tier="1-5">T1–T5</button>

@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GameServer.Core;
 using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 
@@ -32,7 +33,8 @@ public sealed record ModerationCharacterSummary(
     string AreaId,
     string Ip,
     bool Online,
-    string LastPlayedUtc);
+    string LastPlayedUtc,
+    string? AreaName = null);
 
 public sealed record ModerationAccountSummary(
     string Account,
@@ -372,6 +374,26 @@ public sealed class ModerationService : IDisposable
                 ? ((CharacterClass)classRow).ToString()
                 : "";
             string area = p.Layout?.Id ?? "";
+            string? areaName = null;
+            if (!string.IsNullOrEmpty(area))
+            {
+                try
+                {
+                    if (ClientTables.TableOrNull("WorldAreas") is { } waTbl)
+                    {
+                        foreach (var r in waTbl)
+                        {
+                            if (string.Equals(r.TextOrNull("Id"), area, StringComparison.OrdinalIgnoreCase))
+                            {
+                                string nm = r.TextOrNull("Name") ?? "";
+                                if (nm.Length > 0 && nm != "0") areaName = nm;
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
 
             EnsureAccount(acc);
             if (ip.Length > 0) onlineIps[acc] = ip;
@@ -388,7 +410,8 @@ public sealed class ModerationService : IDisposable
                     AreaId: area,
                     Ip: ip,
                     Online: true,
-                    LastPlayedUtc: DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture));
+                    LastPlayedUtc: DateTime.UtcNow.ToString("O", CultureInfo.InvariantCulture),
+                    AreaName: areaName);
                 onlineByChar[charName] = summary;
             }
         }

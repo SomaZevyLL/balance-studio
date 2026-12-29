@@ -1293,7 +1293,13 @@ function updateCraftNormBadges() {
     const vals = ids.map(id => Math.max(0, parseFloat($(id)?.value) || 0));
     const sum = vals.reduce((a, b) => a + b, 0);
     if (sum <= 0) return '0%';
-    return vals.map(v => `${Math.round(v * 100 / sum)}%`).join(' / ');
+    const rounded = vals.map(v => Math.round(v * 100 / sum));
+    const totalRounded = rounded.reduce((a, b) => a + b, 0);
+    if (totalRounded === 100) return rounded.map(p => `${p}%`).join(' / ');
+    return vals.map(v => {
+      const pct = v * 100 / sum;
+      return pct === 0 ? '0%' : `${pct.toFixed(1)}%`;
+    }).join(' / ');
   };
   if ($('cVaalEqNorm')) $('cVaalEqNorm').textContent = fmtNorm(['cVEqNone', 'cVEqWhite', 'cVEqImp', 'cVEqBrick']);
   if ($('cVaalJwNorm')) $('cVaalJwNorm').textContent = fmtNorm(['cVJwNone', 'cVJwImp', 'cVJwBrick', 'cVJwUniq']);

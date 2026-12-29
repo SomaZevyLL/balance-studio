@@ -2,7 +2,7 @@
 // Classic script, pure DOM API only, uses BSUI + apiRequest() exclusively, never resets studioSignal.
 const V14_CARDS_I18N = {
   ru: {
-    btn: 'Карточки гадания',
+    btn: 'Карточки',
     title: 'Карточки гадания',
     desc: 'Каталог всех карточек гадания и до 32 добавочных правил выпадения или обмена (до 100 б.п. = 1%).',
     main: 'Карта',
@@ -71,7 +71,7 @@ const V14_CARDS_I18N = {
     countBadge: (n, max) => `${n} / ${max}`,
   },
   en: {
-    btn: 'Divination cards',
+    btn: 'Cards',
     title: 'Divination cards',
     desc: 'Catalog of all divination cards and up to 32 additive drop or bonus exchange rules (up to 100 bps = 1%).',
     main: 'Card',
@@ -175,7 +175,7 @@ const v14Cards = (() => {
   let selCardId = '';
   let selAreaId = '';
   let tierRaw = '1';
-  let bpsRaw = '10';
+  let bpsRaw = '0';
   let selRewardBase = '';
   let countRaw = '1';
   const ui = {};
@@ -437,7 +437,9 @@ const v14Cards = (() => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'bsu-chip' + (a.id === selAreaId ? ' is-active' : '');
-      btn.textContent = `${a.id} (T${a.minTier}+)`;
+      const lbl = a.name ? `${a.name} (T${a.minTier}+)` : `${a.id} (T${a.minTier}+)`;
+      btn.textContent = lbl;
+      btn.title = a.id;
       btn.onclick = () => {
         selAreaId = a.id;
         if (a.minTier) {
@@ -490,7 +492,7 @@ const v14Cards = (() => {
     for (const a of areas) {
       const o = document.createElement('option');
       o.value = a.id;
-      o.textContent = `${a.id} (T${a.minTier}+)`;
+      o.textContent = a.name ? `${a.name} (T${a.minTier}+)` : `${a.id} (T${a.minTier}+)`;
       if (a.id === selAreaId) o.selected = true;
       ui.areaSel.append(o);
     }
@@ -580,7 +582,7 @@ const v14Cards = (() => {
             selectCardRecord(r);
           }
         };
-        const areasTxt = (r.areas || []).map(a => `${a.id} (T${a.minTier})`).join(', ') || '—';
+        const areasTxt = (r.areas || []).map(a => a.name ? `${a.name} (T${a.minTier})` : `${a.id} (T${a.minTier})`).join(', ') || '—';
         for (const txt of [
           String(r.name || ''),
           String(r.stack || 1),
@@ -881,7 +883,7 @@ const v14Cards = (() => {
       step: 1,
       baseValue: 0,
       defaultSlider: 0,
-      unit: 'bps',
+      unit: T().bpsUnit,
       onChange: raw => {
         bpsRaw = raw === '' ? '0' : String(raw);
         paintHeaderAndLive();

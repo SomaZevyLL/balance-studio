@@ -293,12 +293,11 @@ internal static class StudioChecks
         Check(stats[Stat.MapRitualTributePlusPct] == 84 && stats[Stat.MapShrinesHaveXAdditionalEffects] == 3,
             "Map, Atlas and custom contributions stack");
 
-        // Wave 2: Russian general card titles (global_maps, atlas_endgame), English league names, zero Cyrillic in EN
+        // P4 BUG-20: Localized RU group titles (with recognizable PoE league names), strictly zero Cyrillic in EN
         static bool HasCyrillic(string? s) => !string.IsNullOrEmpty(s) && s.Any(ch => ch is (>= 'А' and <= 'я') or 'Ё' or 'ё');
         foreach (var g in LeagueStatCatalog.Groups)
         {
-            bool expectRuTitle = g.Id is "global_maps" or "atlas_endgame";
-            Check(HasCyrillic(g.NameRu) == expectRuTitle && !HasCyrillic(g.NameEn) && !HasCyrillic(g.DescEn),
+            Check(HasCyrillic(g.NameRu) && !HasCyrillic(g.NameEn) && !HasCyrillic(g.DescEn),
                 $"League group title language and clean EN desc: {g.Id}");
         }
         foreach (var p in LeagueStatCatalog.Params)
@@ -1285,6 +1284,17 @@ internal static class StudioChecks
         }
 
         using var bridge = new ModCatalogBridge(StatDescriptionFormatter.Load(), Console.WriteLine);
+        // P4 BUG-08: Influence crafting pool must exclude monster/map/guardian/stance mods and keep only equippable item domains.
+        var (infItems, infTotal) = bridge.SearchMods("influence", "", "all", 1, 100);
+        Check(infTotal > 0
+            && infItems.All(m => m.Domain is 1 or 2 or 10 or 13
+                && !m.ModId.StartsWith("Monster", StringComparison.OrdinalIgnoreCase)
+                && !m.ModId.StartsWith("Map", StringComparison.OrdinalIgnoreCase)
+                && !m.ModId.StartsWith("ElderGuardian", StringComparison.OrdinalIgnoreCase)
+                && !m.ModId.StartsWith("ShaperGuardian", StringComparison.OrdinalIgnoreCase)
+                && !m.ModId.StartsWith("Stance", StringComparison.OrdinalIgnoreCase)),
+            $"P4 BUG-08 influence pool excludes monster/map/guardian/stance mods (total={infTotal}, sample={infItems.FirstOrDefault()?.ModId})");
+
         using var synth = new SynthesisEngine(new BalanceStudioState(_ => { }), bridge, Console.WriteLine);
         foreach (var id in new[] { "Metadata/Items/Rings/Ring15", AbyssJewels.StygianVise })
         {
@@ -2883,7 +2893,7 @@ internal static class StudioChecks
             var enLg = enNotes.Sections.FirstOrDefault(sec => sec.Id == "leagues");
             Check(ruLg is not null && ruLg.Entries.Count >= 6
                 && ruLg.Entries.Any(e => e.Label.Contains("Dead Man's Sulphur"))
-                && ruLg.Entries.Any(e => e.Entity == "Curse of the Allflame (3.29)"),
+                && ruLg.Entries.Any(e => e.Entity == "Проклятие Allflame (3.29)"),
                 "RU PatchNotes includes new Deepwater Sulphur, bottle, chart and hook overrides");
             Check(enLg is not null && enLg.Entries.Count >= 6
                 && enLg.Entries.All(e => !HasCyrillic(e.Label) && !HasCyrillic(e.Before) && !HasCyrillic(e.After)
@@ -9204,10 +9214,15 @@ internal static class StudioChecks
                 svc.Clear();
                 svc.ApplyConfig(new DropFeedConfig { Enabled = true, PublishToWebFeed = true, ShowOnPortal = true, AnnounceInChat = false });
                 var valdoBt = items.Find("Metadata/Items/Currency/CurrencyValdoPuzzleBox");
+                var vaultKeyBt = items.All.FirstOrDefault(b => b.Supported && string.Equals(b.Class, "VaultKey", StringComparison.OrdinalIgnoreCase));
+                var tomeBt = items.All.FirstOrDefault(b => b.Supported && (string.Equals(b.Class, "ItemisedSanctum", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(b.Name, "Forbidden Tome", StringComparison.OrdinalIgnoreCase)));
                 var uberFragBt = items.Find("Metadata/Items/MapFragments/CurrencyUberBossKeyShaper");
                 var tattooBt = items.All.FirstOrDefault(b => b.Supported && b.Id.StartsWith("Metadata/Items/Currency/AncestralTattoo", StringComparison.OrdinalIgnoreCase));
                 var idolBt = items.Find("Metadata/Items/Relics/AtlasRelic2x2");
                 if (valdoBt is not null) svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(valdoBt)));
+                if (vaultKeyBt is not null) svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(vaultKeyBt)));
+                if (tomeBt is not null) svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(tomeBt)));
                 if (uberFragBt is not null) svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(uberFragBt)));
                 if (tattooBt is not null) svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(tattooBt)));
                 if (idolBt is not null) svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(idolBt) with { Rarity = ItemRarity.Rare, ItemLevel = 83 }));
@@ -9215,16 +9230,19 @@ internal static class StudioChecks
                     "P2B RecordCosmeticDrop records MTX drop");
                 Check(svc.RecordCosmeticDrop(player, "Twilight Mystery Box", "Mystery Box", source: "box", isMysteryBox: true),
                     "P2B RecordCosmeticDrop records Mystery Box drop");
-                var newCats = svc.QueryAdmin().Entries.Select(e => e.Category).ToHashSet(StringComparer.Ordinal);
+                var adminAfterNew = svc.QueryAdmin().Entries;
+                var newCats = adminAfterNew.Select(e => e.Category).ToHashSet(StringComparer.Ordinal);
                 Check((valdoBt is null || newCats.Contains("reliquary_key"))
+                    && (vaultKeyBt is null || adminAfterNew.Any(e => e.Category == "reliquary_key" && e.ItemId == vaultKeyBt.Id))
+                    && (tomeBt is null || adminAfterNew.All(e => !string.Equals(e.ItemName, "Forbidden Tome", StringComparison.OrdinalIgnoreCase) && !string.Equals(e.ItemId, tomeBt.Id, StringComparison.OrdinalIgnoreCase)))
                     && (uberFragBt is null || newCats.Contains("uber_fragment"))
                     && (tattooBt is null || newCats.Contains("league_special"))
                     && (idolBt is null || newCats.Contains("idol"))
                     && newCats.Contains("mtx")
                     && newCats.Contains("mystery_box"),
-                    $"P2B new rare & MTX categories matched (cats={string.Join(",", newCats)})");
+                    $"P2B/P4 rare & MTX categories matched and Forbidden Tome rejected (cats={string.Join(",", newCats)})");
 
-                // 2j. P2B Legacy schema v1 history backward compatibility (verify real data/mods/balance-studio-drop-feed.json loads cleanly read-only).
+                // 2j. P2B Legacy schema v1 history backward compatibility + P4 Forbidden Tome persisted filtering.
                 string liveHistoryPath = Path.Combine(repoRoot, "data", "mods", "balance-studio-drop-feed.json");
                 if (File.Exists(liveHistoryPath))
                 {
@@ -9235,10 +9253,12 @@ internal static class StudioChecks
                         using var legacySvc = new DropFeedService(state, lootCatalog, uniqueCatalog, gemCatalog, null, _ => { }, copyHist);
                         var legacyAdmin = legacySvc.QueryAdmin();
                         var legacyPortal = legacySvc.QueryPortal();
-                        Check(legacyAdmin.Entries.Count >= 100
+                        Check(legacyAdmin.Entries.Count >= 50
                             && legacyAdmin.Entries.All(e => e.Tags is { Count: > 0 } && !string.IsNullOrEmpty(e.Source) && !string.IsNullOrEmpty(e.Rarity))
+                            && legacyAdmin.Entries.All(e => !string.Equals(e.ItemName, "Forbidden Tome", StringComparison.OrdinalIgnoreCase))
+                            && legacyPortal.Entries.All(e => !string.Equals(e.ItemName, "Forbidden Tome", StringComparison.OrdinalIgnoreCase))
                             && legacyPortal.Entries.Count == legacyAdmin.Entries.Count(e => !e.ShadowBanned),
-                            $"P2B legacy drop-feed history loads cleanly ({legacyAdmin.Entries.Count} entries with inferred tags/source/rarity)");
+                            $"P2B/P4 legacy drop-feed history loads cleanly and filters Forbidden Tome ({legacyAdmin.Entries.Count} entries)");
                     }
                     finally
                     {
@@ -9382,8 +9402,11 @@ internal static class StudioChecks
         if (!standalone)
             Check(e.Defences is { Endurance: 1, Frenzy: 2, Power: 3, Fortification: 7 },
                 $"Cage charges after clear ({e.Defences.Endurance}/{e.Defences.Frenzy}/{e.Defences.Power}, fort {e.Defences.Fortification})");
-        Check(e.AreaName == "Cage" && e.AreaLevel == 83 && e.MapMods?.Count == 19 && e.MapMods.FirstOrDefault() == "Additional Player Maximum Resistances -14%",
-            $"Cage scaled Atlas modifiers ({e.AreaName} {e.AreaLevel}, {e.MapMods?.FirstOrDefault()})");
+        Check(e.AreaName == "Cage" && e.AreaLevel == 83 && e.MapMods?.Count == 15
+            && e.MapMods.FirstOrDefault() == "Additional Player Maximum Resistances -14%"
+            && e.MapMods.Any(m => m.Contains("Projectiles +2"))
+            && e.MapMods.All(m => !m.Contains("Projecitles") && !m.Contains("Hidden Monster") && !m.Contains("Monstrous Treasure")),
+            $"Cage scaled Atlas modifiers ({e.AreaName} {e.AreaLevel}, count={e.MapMods?.Count}, {e.MapMods?.FirstOrDefault()})");
         var old = e with { Timeline = e.Timeline.Take(17).Select(v => v with { DotRunLength = 0 }).ToArray(),
             KillingBlow = new("dot", "Physical DoT", "", 0, "", "DoT", false, false, 18, []) };
         Check(DeathRecapService.ForDisplay(old).KillingBlow is { SourceKind: "untracked", Damage: 3537 }
@@ -9442,17 +9465,27 @@ internal static class StudioChecks
             "P2A.1 shared melee effect and distinct window totals");
         Check(entry.Effects!.Any(e => e is { Name: "Shrouded Shrine", Group: "aura" })
             && entry.Effects!.Any(e => e is { Name: "Echoing Shrine", Group: "aura" })
-            && entry.Effects!.Any(e => e is { Name: "Stone", Id: "sand_armour", Group: "golem" })
+            && entry.Effects!.Any(e => e is { Name: "Stone", Id: "sand_armour", Group: "defence" })
             && entry.Effects!.Any(e => e is { Name: "Stone Golem", Group: "golem" })
-            && DeathRecapService.LegacyEffect("Stone")?.Group == "golem"
-            && DeathRecapService.LegacyEffect("Shrouded Shrine")?.Group == "aura", "P2A.1 shrine and Stone display groups");
+            && DeathRecapService.LegacyEffect("Stone")?.Group == "defence"
+            && DeathRecapService.LegacyEffect("Stone Golem")?.Group == "golem"
+            && DeathRecapService.LegacyEffect("Shrouded Shrine")?.Group == "aura", "P2A.1/P4 shrine, Stone (defence) and Stone Golem (golem) display groups");
         var historical = DeathRecapService.UpgradeHistory(entry with
         {
             KillingBlow = entry.KillingBlow with { SkillName = "Elder Strike", SkillNameRu = "Удар Древнего" },
-            Effects = [new("shrine_smoke", "Shrouded Shrine", "other"), new("sand_armour", "Stone", "aura")],
+            Effects = [new("shrine_smoke", "Shrouded Shrine", "other"), new("sand_armour", "Stone", "golem")],
+            MapMods = ["Monsters Additional Number Of Projecitles +2", "Hidden Monster Life Final +109%", "Monstrous Treasure No Monsters +1"],
         });
-        Check(historical.KillingBlow.SkillName == "Default Attack" && historical.Effects![0].Group == "aura"
-            && historical.Effects[1].Group == "golem", "P2A.1 refresh existing P2A records on load");
+        var cleanedHist = DeathRecapService.UpgradeHistory(entry with
+        {
+            KillingBlow = entry.KillingBlow with { SkillName = "MPSBenevolence Boss Tantacle Wave", SkillNameRu = "MPSBenevolence Boss Tantacle Wave" },
+        });
+        Check(historical.KillingBlow.SkillName == "Default Attack"
+            && historical.Effects![0].Group == "aura"
+            && historical.Effects[1].Group == "defence"
+            && historical.MapMods is ["Monsters Additional Number Of Projectiles +2"]
+            && cleanedHist.KillingBlow.SkillName == "Benevolence Boss Tentacle Wave",
+            "P2A.1/P4 refresh existing P2A records, clean monster skill prefixes/typos and filter hidden map stats");
     }
 
     static async Task DeathRecapChecks(string repoRoot)
@@ -29949,6 +29982,32 @@ internal static class StudioChecks
             string old = File.ReadAllText(file);
             var parsed = RatesEngine.Parse(old);
             Check(parsed.Prices(true)![divine].Chaos == 100 && parsed.Prices(true)![chaos].Chaos == 1, "V14-44 exchange parser round-trip");
+
+            // P4 BUG-02: Real multi-league currency-exchange-rates.json with 7 leagues, >900 entries, empty Ruthless league, Mirror >1M chaos, and tiny card prices.
+            var multiLeagues = new Dictionary<string, Dictionary<string, object>>
+            {
+                ["Standard"] = new() { [chaos] = new { chaos = 1.0, volume = 500000.0 }, [divine] = new { chaos = 1556608.74, volume = 2.98e9 } },
+                ["Covens"] = new() { [chaos] = new { chaos = 1.0, volume = 10000.0 } },
+                ["Hardcore Covens"] = new() { [chaos] = new { chaos = 1.0, volume = 500.0 } },
+                ["Hardcore"] = new() { [chaos] = new { chaos = 1.0, volume = 100.0 } },
+                ["HC Ruthless Covens"] = new() { [chaos] = new { chaos = 1.0, volume = 10.0 } },
+                ["Ruthless Covens"] = new() { [chaos] = new { chaos = 1.0, volume = 5.0 } },
+                ["Ruthless"] = new(),
+            };
+            for (int ri = 0; ri < 920; ri++)
+                multiLeagues["Covens"][$"Metadata/Items/Currency/SyntheticRate{ri}"] = new { chaos = ri == 0 ? 0.0000909 : (1.5 + ri), volume = 100.0 };
+            string liveLikeJson = JsonSerializer.Serialize(new { sourceHour = parsed.SourceHour, current = "Covens", hours = 168, leagues = multiLeagues });
+            var parsedLiveLike = RatesEngine.Parse(liveLikeJson);
+            Check(parsedLiveLike.Prices(true)!.Count == 2 && parsedLiveLike.Prices(false)!.Count == 921
+                && parsedLiveLike.Prices(true)![divine].Chaos > 1_500_000,
+                "P4 BUG-02 RatesEngine.Parse accepts 7 leagues, >900 items, empty Ruthless league, Mirror >1M chaos, and tiny card prices");
+            string realRatesPath = Path.Combine(ExchangeRateStore.File);
+            if (File.Exists(realRatesPath))
+            {
+                var parsedReal = RatesEngine.Parse(File.ReadAllText(realRatesPath));
+                Check((parsedReal.Prices(true)?.Count ?? 0) > 0 || (parsedReal.Prices(false)?.Count ?? 0) > 0,
+                    "P4 BUG-02 RatesEngine.Parse succeeds on real data/currency-exchange-rates.json");
+            }
             stamp = (await Call("rates",200)).GetProperty("stamp").GetString()!;
             var next = await Call("rates/preview",200,Edit(divine,150));
             File.WriteAllText(file+".new","foreign");

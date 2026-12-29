@@ -320,10 +320,35 @@ public sealed class BuildSnapshotService
         _mainSkillCache.TryRemove(name, out _);
     }
 
-    public string? TryGetCachedMainSkill(string charName, string account) =>
-        _mainSkillCache.TryGetValue(charName, out var row)
+    public string? TryGetCachedMainSkill(string charName, string account)
+    {
+        if (_mainSkillCache.TryGetValue(charName, out var row)
             && row.Value.Account.Equals(account, StringComparison.OrdinalIgnoreCase)
-            && DateTimeOffset.UtcNow - row.CapturedAt < SkillTtl ? row.Value.Skill : null;
+            && DateTimeOffset.UtcNow - row.CapturedAt < SkillTtl)
+            return row.Value.Skill;
+
+        // Fall back to the latest snapshot index entry (already in memory, zero disk I/O)
+        // so Ladder rows show MainSkill immediately without requiring a manual Build Modal open.
+        string? fromSnap = null;
+        string bestUtc = "";
+        lock (_indexLock)
+        {
+            for (int i = 0; i < _index.Groups.Count; i++)
+            {
+                var g = _index.Groups[i];
+                if (!g.Characters.TryGetValue(charName, out var cr) || string.IsNullOrWhiteSpace(cr.MainSkill))
+                    continue;
+                if (string.CompareOrdinal(cr.CapturedUtc, bestUtc) >= 0)
+                {
+                    bestUtc = cr.CapturedUtc;
+                    fromSnap = cr.MainSkill;
+                }
+            }
+        }
+        if (!string.IsNullOrWhiteSpace(fromSnap))
+            _mainSkillCache[charName] = (DateTimeOffset.UtcNow, (account, fromSnap));
+        return fromSnap;
+    }
 
     public BuildSnapshot? GetLiveBuildCached(CharacterMetaInput meta, bool forceRefresh = false)
     {

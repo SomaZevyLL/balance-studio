@@ -4626,6 +4626,14 @@ main .preset-bar.no-presets select { border-color: transparent; color: var(--mut
   #studioHeader .brand h1 { font-size: 15.5px; }
   #studioFind { width: clamp(165px, 16vw, 240px); }
 }
+@media (max-width: 1440px) and (min-width: 1051px) {
+  #studioHeader { padding: 6px 10px; gap: 4px 6px; }
+  #studioHeader .tabs { gap: 2px; max-width: 100%; overflow-x: auto; }
+  #studioHeader .tab { height: 28px; padding: 0 5px; gap: 3px; font-size: 11.5px; }
+  #studioHeader .tab .bs-ico { width: 13px; height: 13px; }
+  #studioHeader .tab .tab-cnt,
+  #studioHeader .tab .badge { font-size: 10px; padding: 1px 4px; min-width: 16px; }
+}
 @media (max-width: 1050px) {
   #studioHeader .tabs { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; }
   #studioHeader .tab { flex-shrink: 0; }
@@ -13372,12 +13380,24 @@ main > section[data-page] > .route-nav {
   color: var(--muted);
 }
 #panelDifficulty .dc-lvl-ticks {
-  display: flex;
-  gap: 14px;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 15px;
+  margin-top: 2px;
   font-family: var(--font-mono);
   font-size: 11px;
+  line-height: 15px;
   color: var(--text-dim);
 }
+#panelDifficulty .dc-lvl-ticks > span {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+#panelDifficulty .dc-lvl-ticks > span:first-child { transform: none; }
+#panelDifficulty .dc-lvl-ticks > span:last-child { transform: translateX(-100%); }
 #panelDifficulty .dc-lvl-track {
   position: relative;
   height: 10px;
@@ -17166,6 +17186,181 @@ dialog#guideModal.bs-guide-dialog::backdrop {
   gap: 8px;
   flex-wrap: wrap;
 }
+/* ===== P4 LIVE QA LAYOUT & POLISH FIXES ===== */
+
+/* BUG-04: Death Recap settings toggles & parameter inputs grid (admin :7075) */
+#deathRecapPanel .df-toggles-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  margin: 12px 0;
+}
+#deathRecapPanel .df-toggles-grid .chk-label.df-chk {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--surface-0);
+  min-width: 0;
+}
+#deathRecapPanel .df-toggles-grid .chk-label.df-chk > span {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  line-height: 1.35;
+}
+#deathRecapPanel .df-toggles-grid .chk-label.df-chk small {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 1.35;
+}
+#deathRecapPanel .df-params-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+  align-items: end;
+}
+#deathRecapPanel .df-params-row .field-lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+  min-width: 0;
+}
+#deathRecapPanel .df-params-row .input-sm {
+  width: 100%;
+  min-width: 0;
+}
+@media (max-width: 920px) {
+  #deathRecapPanel .df-toggles-grid,
+  #deathRecapPanel .df-params-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* BUG-07: Remove cramped 486px inner vertical scrollbox on paginated Formulas table */
+#v1405 .bsu-table-region {
+  max-height: none;
+  overflow-y: visible;
+  overflow-x: auto;
+}
+
+/* BUG-09: Hide redundant inner Simulator mode switcher (L3 branch bar already switches modes) */
+#panelCrafting #cSimModeBar {
+  display: none;
+}
+
+/* BUG-11 & BUG-16: Prevent clipped search inputs & right-column void on Variants & Timeless Jewels */
+#v1430Query,
+#v1430PortalQuery,
+#v1430PortalSearch,
+#v1442Search {
+  min-width: 260px;
+}
+#v1431NodeSearch {
+  min-width: 240px;
+}
+#v1431 .bsu-split-pane,
+#v1428 .bsu-split-pane,
+.bsu-portal-seeds-split {
+  align-items: stretch;
+}
+#v1431ResultCard {
+  display: flex;
+  flex-direction: column;
+}
+#v1431Result {
+  flex: 1;
+}
+
+/* BUG-12: Prevent clipped metadata cells in Drop Feed Detailed mode */
+.df-detail-val {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.df-hi-cnt {
+  margin-left: 4px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+/* BUG-19: Balance 2-col Simulator height & widen narrow Economy controls */
+#panelGamba .gamba-top-grid,
+#panelGamba .gamba-grid,
+#panelGamba .grid-2 {
+  align-items: stretch;
+}
+#panelGamba .gamba-top-grid > .card {
+  display: flex;
+  flex-direction: column;
+}
+#panelGamba .gamba-sim-row input[type="search"],
+#panelGamba .gamba-sim-row input[type="text"],
+#panelGamba .gamba-sim-row select,
+#gValdoFoil,
+#gChanceSimBaseSearch,
+#gChanceSimBase,
+#gAncientSimTarget {
+  min-width: 210px;
+}
+#panelGamba.is-faustus > .bs-page-header {
+  display: none;
+}
+
+/* BUG-21: Remove 600px right-panel void in Uniques editor & align Gems empty state */
+#panelUniques #uReqLvlField,
+#panelUniques .u-req-lvl-card,
+#panelUniques #uReqLvlCard {
+  grid-column: 1 / -1;
+  max-width: none;
+  width: 100%;
+}
+#panelGems #gemEmpty,
+#panelGems .gem-editor-empty,
+#panelGems #gemEmptyState {
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+/* BUG-26: Widen League Profiles name input so placeholder is never clipped */
+.lp-create-row #lpNewName {
+  flex: 1 1 320px;
+  min-width: 280px;
+}
+
+/* BUG-23: Balance 20 Paragon levels cleanly in 4 columns (5x4, zero orphan row) */
+@media (min-width: 1200px) {
+  #dcPaneParagon .pg-grid,
+  #dcPaneParagon .paragon-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* BUG-26: Balanced Death Recap defences grid (no awkward trailing gap on 14 tiles) */
+.dr-def-grid {
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+}
+.dr-def-grid .dr-stat {
+  min-width: 0;
+}
+
+/* BUG-18: Prevent clipped bottom of right Loot Filter editor column */
+.fl-editor-col,
+.flt-editor,
+.filter-editor {
+  padding-bottom: 18px;
+}
+
 @media (max-width: 920px) {
   .bsu-portal-compare,
   .bsu-portal-seeds-split {

@@ -34,7 +34,8 @@ internal sealed class RatesEngine : IDisposable
     static long Hour => ExchangeRates.QuantizeHour(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
     static string Stamp(string? json) => json is null ? "absent" : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
     static void Require(bool condition) { if (!condition) throw new StudioOperationError(422); }
-    static bool Price(double value) => value is >= 0.0001 and <= 1000000;
+    static bool Price(double value) => double.IsFinite(value) && value is >= 1e-6 and <= 1e8;
+    static bool EditPrice(double value) => double.IsFinite(value) && value is >= 0.0001 and <= 1e8;
     static void Fields(JsonElement e, params string[] keys) =>
         Require(e.ValueKind == JsonValueKind.Object && e.EnumerateObject().All(p => keys.Contains(p.Name)));
 
@@ -49,22 +50,27 @@ internal sealed class RatesEngine : IDisposable
         catch (JsonException) { throw new StudioOperationError(422); }
         Require(doc.SourceHour >= 0 && doc.SourceHour <= Hour && doc.SourceHour % 3600 == 0 &&
             doc.Hours is >= 1 and <= 168 && !string.IsNullOrWhiteSpace(doc.Current) &&
-            doc.Leagues is { Count: >= 1 and <= 2 } && doc.Leagues.ContainsKey(ExchangeRates.Standard) &&
+            doc.Leagues is { Count: >= 1 and <= 32 } && doc.Leagues.ContainsKey(ExchangeRates.Standard) &&
             doc.Leagues.ContainsKey(doc.Current));
         foreach (var (league, table) in doc.Leagues)
         {
-            Require(league == ExchangeRates.Standard || league == doc.Current);
-            Require(table is { Count: >= 1 and <= 256 } && table.GetValueOrDefault(ExchangeRates.Chaos)?.Chaos == 1);
+            Require(!string.IsNullOrWhiteSpace(league) && league.Length <= 80);
+            Require(table is { Count: >= 0 and <= 4096 });
+            if (league == ExchangeRates.Standard)
+                Require(table.Count >= 1 && table.GetValueOrDefault(ExchangeRates.Chaos)?.Chaos == 1);
+            else if (table.TryGetValue(ExchangeRates.Chaos, out var chaosPrice))
+                Require(chaosPrice?.Chaos == 1);
             var prices = root.GetProperty("leagues").GetProperty(league);
             foreach (var (id, p) in table)
             {
                 var row = prices.GetProperty(id);
                 Fields(row, "chaos", "volume", "history");
                 Require(!string.IsNullOrWhiteSpace(id) && row.TryGetProperty("volume", out _) && p != null &&
-                    Price(p.Chaos) && p.Volume is >= 0 and <= 1e12 && p.History is not { Length: > 168 });
+                    Price(p.Chaos) && double.IsFinite(p.Volume) && p.Volume is >= 0 and <= 1e12 && p.History is not { Length: > 168 });
                 if (p?.History != null)
                     foreach (var h in p.History)
-                        Require(h is { Length: 2 } && h[0] >= 0 && h[0] <= doc.SourceHour / 3600 &&
+                        Require(h is { Length: 2 } && double.IsFinite(h[0]) && double.IsFinite(h[1]) &&
+                            h[0] >= 0 && h[0] <= doc.SourceHour / 3600 &&
                             h[0] == Math.Truncate(h[0]) && (h[1] == 0 || Price(h[1])));
             }
         }
@@ -149,8 +155,9 @@ internal sealed class RatesEngine : IDisposable
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var edit in edits)
                 {
-                    Require(names.ContainsKey(edit.BaseId) && seen.Add(edit.BaseId) && Price(edit.Chaos) &&
-                        edit.Volume is >= 0 and <= 1e12 && (edit.BaseId != ExchangeRates.Chaos || edit.Chaos == 1));
+                    Require(names.ContainsKey(edit.BaseId) && seen.Add(edit.BaseId) && EditPrice(edit.Chaos) &&
+                        double.IsFinite(edit.Volume) && edit.Volume is >= 0 and <= 1e12 &&
+                        (edit.BaseId != ExchangeRates.Chaos || edit.Chaos == 1));
                     table[edit.BaseId] = new(edit.Chaos, edit.Volume, table.GetValueOrDefault(edit.BaseId)?.History);
                 }
             }

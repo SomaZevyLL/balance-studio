@@ -267,7 +267,17 @@ const BS14 = (() => {
     }
 
     if (entry.root) entry.root.hidden = false;
-    if (entry.btnEl) entry.btnEl.classList.add('active');
+    if (entry.btnEl) {
+      const siblings = entry.btnEl.parentElement?.querySelectorAll?.('[data-route], .view-btn') || [];
+      for (const sib of siblings) {
+        if (sib !== entry.btnEl) {
+          sib.classList?.remove('active');
+          sib.setAttribute?.('aria-selected', 'false');
+        }
+      }
+      entry.btnEl.classList.add('active');
+      entry.btnEl.setAttribute?.('aria-selected', 'true');
+    }
     active = entry;
 
     if (options.persist !== false && typeof bsStorage !== 'undefined' && typeof bsStorage.setSubtab === 'function') {

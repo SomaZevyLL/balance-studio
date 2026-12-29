@@ -148,6 +148,9 @@ function applyLangIdols() {
   $('bdgIdolUniqueModW').textContent = t.iScaleBaseUniqueW;
   $('hlpIdolUniqueModW').textContent = t.iUniqueModWHlp;
   $('lblIdolUniqueSizeB').textContent = t.iUniqueSizeB;
+  $('iSysDropRateRange')?.setAttribute('aria-label', t.iSysDropRate || 'Drop rate');
+  $('iSysMinLevelRange')?.setAttribute('aria-label', t.iSysMinLevel || 'Min level');
+  $('iSysUniqueChanceRange')?.setAttribute('aria-label', t.iSysUniqueChance || 'Unique chance');
 
   $('thIMatStat').textContent = t.iMatStat;
   $('thIMatBase').textContent = t.iMatBase;
@@ -410,7 +413,7 @@ function renderIdolFilterPills() {
 }
 
 function formatIdolDescClean(desc) {
-  return String(desc || '').replace(/\s*\|\s*/g, ' · ').trim();
+  return String(desc || '').replace(/\s*\|\s*/g, ' · ').replace(/\+\s*\+/g, '+').trim();
 }
 
 function renderIdolModList() {

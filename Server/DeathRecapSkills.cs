@@ -195,10 +195,37 @@ public sealed partial class DeathRecapService
         };
     }
 
-    static SkillLabel? LegacySkill(string source, string? name) =>
-        name == "Elder Strike" && !IsElder(source) ? DefaultAttack :
-        name?.StartsWith("Skill #", StringComparison.Ordinal) == true && int.TryParse(name.AsSpan(7), out int id)
-            ? BossSkill(source, id) : null;
+    internal static string CleanMonsterSkillName(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return raw;
+        string s = raw.Trim();
+        // Strip internal PoE monster skill prefixes (MPS, GS, GSS, EGS, GA, etc.) when followed by a word.
+        foreach (string prefix in new[] { "MPS", "EGS", "GSS", "GS", "GA", "GAS", "EAS", "EAP", "MPW", "GEA" })
+        {
+            if (s.Length > prefix.Length + 2 && s.StartsWith(prefix, StringComparison.Ordinal) && char.IsUpper(s[prefix.Length]))
+            {
+                s = s[prefix.Length..].TrimStart();
+                break;
+            }
+        }
+        s = s.Replace("Tantacle", "Tentacle", StringComparison.OrdinalIgnoreCase)
+            .Replace("Projecitles", "Projectiles", StringComparison.OrdinalIgnoreCase);
+        return s;
+    }
+
+    static SkillLabel? LegacySkill(string source, string? name)
+    {
+        if (name == "Elder Strike" && !IsElder(source)) return DefaultAttack;
+        if (name?.StartsWith("Skill #", StringComparison.Ordinal) == true && int.TryParse(name.AsSpan(7), out int id))
+            return BossSkill(source, id);
+        if (!string.IsNullOrWhiteSpace(name))
+        {
+            string cleaned = CleanMonsterSkillName(name);
+            if (!string.Equals(cleaned, name, StringComparison.Ordinal))
+                return new(cleaned, null);
+        }
+        return null;
+    }
 
     internal static DeathRecapEntry UpgradeHistory(DeathRecapEntry e)
     {
@@ -208,17 +235,26 @@ public sealed partial class DeathRecapService
         var timeline = (e.Timeline ?? []).OrderBy(v => v.OffsetSeconds).Select(v =>
         {
             var skill = LegacySkill(v.Source, v.SkillName);
-            if (skill is null && (v.Kind != "dot" || v.PreTick)) return v;
-            return v with { SkillName = skill?.En ?? v.SkillName, SkillNameRu = skill?.Ru ?? v.SkillNameRu, PreTick = v.Kind == "dot" };
+            string nextName = skill?.En ?? CleanMonsterSkillName(v.SkillName);
+            string? nextRu = skill?.Ru ?? (v.SkillNameRu == v.SkillName ? nextName : v.SkillNameRu);
+            if (nextName == v.SkillName && nextRu == v.SkillNameRu && (v.Kind != "dot" || v.PreTick)) return v;
+            return v with { SkillName = nextName, SkillNameRu = nextRu, PreTick = v.Kind == "dot" };
         }).ToArray();
         var killer = e.KillingBlow;
         if (killer.Effects is not null)
             killer = killer with { Effects = killer.Effects.Select(RefreshGroup).ToArray() };
         if (LegacySkill(killer.Name, killer.SkillName) is { } label)
-            killer = killer with { SkillName = label.En, SkillNameRu = label.Ru };
+            killer = killer with { SkillName = label.En, SkillNameRu = label.Ru ?? killer.SkillNameRu };
+        else if (!string.IsNullOrEmpty(killer.SkillName))
+        {
+            string cleaned = CleanMonsterSkillName(killer.SkillName);
+            if (cleaned != killer.SkillName)
+                killer = killer with { SkillName = cleaned, SkillNameRu = killer.SkillNameRu == killer.SkillName ? cleaned : killer.SkillNameRu };
+        }
         if (e.Effects is null && timeline.LastOrDefault() is { Kind: "dot" } dot && killer.SourceKind == "monster"
             && timeline.LastOrDefault(v => v.Kind == "hit") is { } hit && dot.OffsetSeconds > hit.OffsetSeconds)
             killer = new("dot", dot.Source, "", 0, "", "DoT", false, false, dot.Damage, []);
-        return e with { Effects = effects, ActiveDebuffs = NegativeNames(effects), Timeline = timeline, KillingBlow = killer };
+        var cleanedMods = CleanRecordedMapMods(e.MapMods);
+        return e with { Effects = effects, ActiveDebuffs = NegativeNames(effects), Timeline = timeline, KillingBlow = killer, MapMods = cleanedMods };
     }
 }

@@ -496,7 +496,7 @@ const MOD_I18N = {
     const kickSel = $('modKickChar');
     if (onlineChars.length) {
       kickSel.innerHTML = onlineChars.map(c =>
-        `<option value="${esc(c.character)}"${c.character === modSelectedChar ? ' selected' : ''}>${esc(c.character)} (Lv.${c.level} · ${esc(c.areaId || '-')})</option>`).join('');
+        `<option value="${esc(c.character)}"${c.character === modSelectedChar ? ' selected' : ''}>${esc(c.character)} (Lv.${c.level} · ${esc(c.areaName || c.areaId || '-')})</option>`).join('');
       kickSel.disabled = false;
       $('btnModKick').disabled = false;
       $('modKickOfflineHint').classList.add('hidden');

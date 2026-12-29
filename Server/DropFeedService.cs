@@ -1011,6 +1011,10 @@ public sealed class DropFeedService : IDisposable
         var itemsCatalog = Program.Items;
         var bt = itemsCatalog?.ByHash(item.TypeHash);
 
+        // Forbidden Tome (ItemisedSanctum) drops too frequently and is permanently excluded from DropFeed.
+        if (IsExcludedBaseType(bt))
+            return false;
+
         // Phase 1: Ultra-cheap flag evaluation (zero IconCatalog calls, zero list/string allocations on miss).
         bool isUnique = item.Rarity == ItemRarity.Unique;
         bool isFoil = item.RelicStyle is not null;
@@ -1105,8 +1109,8 @@ public sealed class DropFeedService : IDisposable
                     flags |= MatchFlags.Idol;
             }
 
-            // Reliquary Keys / Valdo's Puzzle Box / Forbidden Tome / Sanctum
-            if (cfg.IncludeReliquaryKeys && IsReliquaryOrSanctumKey(bt))
+            // Reliquary Keys & Valdo's Puzzle Box (Forbidden Tome / ItemisedSanctum is excluded)
+            if (cfg.IncludeReliquaryKeys && IsReliquaryKey(bt))
                 flags |= MatchFlags.ReliquaryKey;
 
             // Uber Boss Fragments (CurrencyUberBossKey*)
@@ -1236,9 +1240,21 @@ public sealed class DropFeedService : IDisposable
                 || string.Equals(bt.Id, LargeIdol3x1Id, StringComparison.OrdinalIgnoreCase));
     }
 
-    static bool IsReliquaryOrSanctumKey(ItemCatalog.BaseType bt) =>
+    static bool IsExcludedBaseType(ItemCatalog.BaseType? bt) =>
+        bt is not null
+        && (string.Equals(bt.Class, "ItemisedSanctum", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(bt.Name, "Forbidden Tome", StringComparison.OrdinalIgnoreCase));
+
+    internal static bool IsExcludedEntry(DropFeedEntry? e) =>
+        e is not null
+        && (string.Equals(e.ItemName, "Forbidden Tome", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(e.BaseType, "Forbidden Tome", StringComparison.OrdinalIgnoreCase)
+            || (e.ItemId is not null
+                && (e.ItemId.Contains("ItemisedSanctum", StringComparison.OrdinalIgnoreCase)
+                    || e.ItemId.Contains("/Sanctum/SanctumKey", StringComparison.OrdinalIgnoreCase))));
+
+    static bool IsReliquaryKey(ItemCatalog.BaseType bt) =>
         string.Equals(bt.Class, "VaultKey", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(bt.Class, "ItemisedSanctum", StringComparison.OrdinalIgnoreCase)
         || string.Equals(bt.Id, ValdoPuzzleBoxId, StringComparison.OrdinalIgnoreCase)
         || string.Equals(bt.Id, ValdoMapKeyId, StringComparison.OrdinalIgnoreCase);
 
@@ -1752,6 +1768,8 @@ public sealed class DropFeedService : IDisposable
         for (int i = 0; i < snapshot.Count; i++)
         {
             var raw = snapshot[i];
+            if (IsExcludedEntry(raw))
+                continue;
             bool sb = IsEntryShadowBanned(raw);
             var (itemName, iconArt, tierVal, tags, stats) = ApplyUnidentifiedPrivacy(raw, cfg.RevealUnidentifiedUniqueName);
             string normSource = NormalizeSource(raw.Source);
@@ -1819,7 +1837,7 @@ public sealed class DropFeedService : IDisposable
         for (int i = 0; i < snapshot.Count; i++)
         {
             var raw = snapshot[i];
-            if (IsEntryShadowBanned(raw))
+            if (IsExcludedEntry(raw) || IsEntryShadowBanned(raw))
                 continue;
             visibleTotal++;
             if (!string.IsNullOrWhiteSpace(raw.League))
@@ -1988,6 +2006,7 @@ public sealed class DropFeedService : IDisposable
         {
             foreach (var e in _entries)
             {
+                if (IsExcludedEntry(e)) continue;
                 if (publicOnly && IsEntryShadowBanned(e)) continue;
                 total++;
                 counts[e.Category] = counts.GetValueOrDefault(e.Category) + 1;
@@ -2065,6 +2084,8 @@ public sealed class DropFeedService : IDisposable
                 {
                     var e = loaded[i];
                     if (e is null || string.IsNullOrWhiteSpace(e.Id) || string.IsNullOrWhiteSpace(e.ItemName))
+                        continue;
+                    if (IsExcludedEntry(e))
                         continue;
                     _entries.AddLast(NormalizeStoredEntry(e));
                 }

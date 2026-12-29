@@ -142,7 +142,8 @@ function inspectGuard(lang) {
   const visible = bounds.top >= 0 && bounds.bottom <= innerHeight + 1 && fatal === rows().at(-1);
   const noScroll = wrap.scrollTop === 0 && wrap.scrollHeight <= wrap.clientHeight + 1;
   const killer = head.querySelector('.dr-killer');
-  const stone = card.querySelector('.dr-group-golem [title*="sand_armour"]');
+  const stone = card.querySelector('.dr-group-defence [title*="sand_armour"]');
+  const stoneNotInGolem = !card.querySelector('.dr-group-golem [title*="sand_armour"]');
   const button = card.querySelector('.dr-earlier');
   const early = Number(button?.textContent.match(/\d+/)?.[0]);
   const number = el => Number(el?.textContent.replace(/\D/g, ''));
@@ -162,7 +163,7 @@ function inspectGuard(lang) {
     dotCount: dots.filter(r => r.cells.length === 7 && r.cells[3].textContent === '—' && /^\d+$/.test(r.cells[4].textContent) && r.cells[5].textContent === '—' && r.querySelector('.dr-pre')).length,
     rarity: !!killer.querySelector('.dr-rar-normal') && !head.querySelector('.dr-card-top .dr-rar-normal'),
     skill: killer.textContent.toLowerCase().includes(lang === 'ru' ? 'обычная атака' : 'default attack'),
-    stone: stone?.textContent === 'Stone',
+    stone: !!stone && stoneNotInGolem && stone.textContent.includes('Stone'),
     shrine: !!card.querySelector('.dr-group-aura [title="shrine_smoke"]')
   };
 }
@@ -183,7 +184,9 @@ function inspectCage(lang) {
   return { summary, expanded, folded: rows().length === 2, estimate,
     localized: card.innerText.includes(lang === 'ru' ? 'Неотслеженный летальный урон' : 'Untracked lethal damage')
       && (lang === 'ru' || !/[А-Яа-яЁё]/.test(card.innerText)),
-    mod: card.querySelectorAll('.dr-map .dr-pill').length === 19 && card.querySelector('.dr-map')?.innerText.includes('-14%'),
+    mod: card.querySelectorAll('.dr-map .dr-pill').length === 15
+      && card.querySelector('.dr-map')?.innerText.includes('-14%')
+      && !/Projecitles|Hidden Monster/i.test(card.querySelector('.dr-map')?.innerText || ''),
     caps: card.innerText.includes(lang === 'ru' ? 'Максимум ниже 75%' : 'Maximum below 75%') };
 }
 

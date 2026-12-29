@@ -211,6 +211,7 @@ const v14Deposit = (() => {
     const orderCard = node('div', null, null, 'bsu-affinity-card' + (isBound ? '' : ' bsu-affinity-card--disabled'));
     const on = node('input');
     on.type = 'checkbox';
+    on.className = 'bs-toggle';
     on.checked = !!draft?.enabled;
     on.disabled = !draft;
     on.onchange = () => { draft.enabled = on.checked; };
@@ -222,7 +223,7 @@ const v14Deposit = (() => {
 
     if (!draft) {
       orderCard.append(node('p',
-        tr('Контролы порядка неактивны до привязки владельца.', 'Order controls stay disabled until owner binding is completed.'),
+        tr('Управление порядком неактивно до привязки владельца.', 'Order controls stay disabled until owner binding is completed.'),
         null, 'muted'));
       form.append(orderCard);
       return;

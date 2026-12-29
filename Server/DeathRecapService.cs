@@ -2007,7 +2007,7 @@ public sealed partial class DeathRecapService : IDisposable
                         if (string.IsNullOrWhiteSpace(name))
                             name = row.TextOrNull("Id");
                         if (!string.IsNullOrWhiteSpace(name))
-                            map[row.Index] = FormatIdentifier(name);
+                            map[row.Index] = CleanMonsterSkillName(FormatIdentifier(name));
                     }
                 }
             }

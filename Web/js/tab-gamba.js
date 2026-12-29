@@ -111,6 +111,7 @@ async function ensureGambaValdoLoaded() {
 }
 const gambaTierRequests = latestRequest();
 const gambaSearches = {};
+const gambaCatalogLang = {};
 const gambaRowDrafts = { chance: new Map(), ancient: new Map(), voidborn: new Map(), stacked: new Map(), valdo: new Map(), valdo_mod: new Map() };
 let gambaRules = { base: 0.4, cap: 0.406, min: 40 };
 function describeGambaRules() {
@@ -184,7 +185,7 @@ function ensureGambaUniqueArtMap() {
         for (const u of res.data.uniques) {
           if (u?.name && u?.iconArt) gambaUniqueArtMap.set(u.name.toLowerCase(), u.iconArt);
         }
-        if (gambaLoaded && gambaSubTab !== 'stacked') loadGambaCatalog(gambaSubTab);
+        if (gambaLoaded && gambaSubTab !== 'stacked' && gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
       }
       return gambaUniqueArtMap;
     }).finally(() => {
@@ -344,7 +345,11 @@ function applyLangGamba() {
   if (gambaSimOptions) updateChanceTargetSelect();
   if (gambaLoaded) {
     refreshGambaTierPreviews();
-    if (gambaSubTab !== 'faustus') loadGambaCatalog(gambaSubTab);
+    for (const s of ['chance', 'ancient', 'voidborn', 'stacked', 'valdo']) {
+      if (s === gambaSubTab || gambaCatalogLang[s] && gambaCatalogLang[s] !== lang) {
+        loadGambaCatalog(s);
+      }
+    }
     if (gambaSubTab === 'valdo' && $('gValdoModsDetails')?.open) loadGambaCatalog('valdo_mod');
     syncGambaDisabledStates();
     Object.keys(GAMBA_SIM_OUT_IDS).forEach(m => {
@@ -418,6 +423,7 @@ function syncGambaDisabledStates() {
 function switchGambaSubTab(sub, opts = {}) {
   const valid = document.querySelector(`[data-gsub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'chance';
   gambaSubTab = valid;
+  $('panelGamba')?.classList.toggle('is-faustus', valid === 'faustus');
   $('btnSaveGamba').closest('.bs-page-actions').classList.toggle('hidden', valid === 'faustus');
   $('gPriceByCharacterLevel').closest('.gamba-vendor-card').classList.toggle('hidden', valid === 'faustus');
   $('lblGambaPageSub').classList.toggle('hidden', valid === 'faustus');
@@ -435,7 +441,7 @@ function switchGambaSubTab(sub, opts = {}) {
   studioNav.syncUnsavedBar();
   if (valid === 'faustus') {
     if (!opts.skipLoad && typeof ensureFaustusExchangeLoaded === 'function') ensureFaustusExchangeLoaded();
-  } else if (gambaLoaded && !opts.skipLoad) {
+  } else if (gambaLoaded && (!opts.skipLoad || gambaCatalogLang[valid] !== lang)) {
     loadGambaCatalog(valid);
     if (valid === 'valdo' && $('gValdoModsDetails')?.open) loadGambaCatalog('valdo_mod');
   }
@@ -710,6 +716,7 @@ function gambaSubDom(sub) {
 }
 
 async function loadGambaCatalog(sub) {
+  if (!['chance', 'ancient', 'voidborn', 'stacked', 'valdo', 'valdo_mod'].includes(sub)) return;
   const dom = gambaSubDom(sub);
   const q = $(dom.search).value.trim();
   const sort = $(dom.sort).value || 'rare';
@@ -724,6 +731,7 @@ async function loadGambaCatalog(sub) {
 }
 
 function renderGambaCatalogRows(sub, containerId, items) {
+  gambaCatalogLang[sub] = lang;
   const t = T();
   const box = $(containerId);
   if (!items.length) {

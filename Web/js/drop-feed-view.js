@@ -55,6 +55,40 @@ const DF_VIEW_I18N = {
       box: 'Коробка',
       unknown: 'Неизвестно',
     },
+    mtxTypes: {
+      'armour skin': 'Образ брони',
+      'body armour skin': 'Образ нагрудника',
+      'helmet skin': 'Образ шлема',
+      'gloves skin': 'Образ перчаток',
+      'boots skin': 'Образ ботинок',
+      'weapon skin': 'Образ оружия',
+      'shield skin': 'Образ щита',
+      'amulet skin': 'Образ амулета',
+      'ring skin': 'Образ кольца',
+      'armour attachment': 'Украшение спины',
+      'helmet attachment': 'Украшение шлема',
+      'skill gem effect': 'Эффект камня',
+      'aura effect': 'Эффект ауры',
+      'weapon effect': 'Эффект оружия',
+      'character effect': 'Эффект персонажа',
+      'footprints effect': 'Следы',
+      'portal effect': 'Эффект портала',
+      'flask effect': 'Эффект флакона',
+      'hideout item': 'Предмет убежища',
+      'hideout decoration': 'Украшение убежища',
+      'social frame': 'Рамка профиля',
+      'portrait frame': 'Рамка портрета',
+      'pet': 'Питомец',
+      'mystery box': 'Загадочная коробка',
+      'cosmetic': 'Косметика',
+    },
+    sourceDetails: {
+      'from a strongbox': 'из ларца',
+      'from strongbox': 'из ларца',
+      'from the immortal syndicate': 'Бессмертный Синдикат',
+      'from chest': 'из сундука',
+      'from boss': 'с босса',
+    },
     rarities: {
       Unique: 'Уникальный',
       Rare: 'Редкий',
@@ -165,6 +199,40 @@ const DF_VIEW_I18N = {
       monster: 'Map / Monster',
       box: 'Mystery Box',
       unknown: 'Unknown',
+    },
+    mtxTypes: {
+      'armour skin': 'Armour Skin',
+      'body armour skin': 'Body Armour Skin',
+      'helmet skin': 'Helmet Skin',
+      'gloves skin': 'Gloves Skin',
+      'boots skin': 'Boots Skin',
+      'weapon skin': 'Weapon Skin',
+      'shield skin': 'Shield Skin',
+      'amulet skin': 'Amulet Skin',
+      'ring skin': 'Ring Skin',
+      'armour attachment': 'Armour Attachment',
+      'helmet attachment': 'Helmet Attachment',
+      'skill gem effect': 'Skill Gem Effect',
+      'aura effect': 'Aura Effect',
+      'weapon effect': 'Weapon Effect',
+      'character effect': 'Character Effect',
+      'footprints effect': 'Footprints Effect',
+      'portal effect': 'Portal Effect',
+      'flask effect': 'Flask Effect',
+      'hideout item': 'Hideout Item',
+      'hideout decoration': 'Hideout Decoration',
+      'social frame': 'Social Frame',
+      'portrait frame': 'Portrait Frame',
+      'pet': 'Pet',
+      'mystery box': 'Mystery Box',
+      'cosmetic': 'Cosmetic',
+    },
+    sourceDetails: {
+      'from a strongbox': 'from a strongbox',
+      'from strongbox': 'from a strongbox',
+      'from the immortal syndicate': 'from The Immortal Syndicate',
+      'from chest': 'from chest',
+      'from boss': 'from boss',
     },
     rarities: {
       Unique: 'Unique',
@@ -397,7 +465,37 @@ const dropFeedView = (() => {
     return new Date(ts).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
   }
 
-  function buildSvgFallback(tone) {
+  function localizeMtxBaseType(baseType, lang) {
+    if (!baseType || lang === 'en') return baseType || '';
+    const d = dict(lang);
+    const key = String(baseType).trim().toLowerCase();
+    return (d.mtxTypes && d.mtxTypes[key]) || baseType;
+  }
+
+  function localizeSourceDetail(detail, lang) {
+    if (!detail) return '';
+    const raw = String(detail).trim();
+    if (lang === 'en') return raw;
+    const d = dict(lang);
+    const low = raw.toLowerCase();
+    if (d.sourceDetails && d.sourceDetails[low]) return d.sourceDetails[low];
+    if (low.startsWith('from ')) return raw.slice(5).trim();
+    return raw;
+  }
+
+  function resolveMtxSvgKey(e) {
+    if (!e) return 'mtx';
+    if (e.category === 'mystery_box') return 'mystery_box';
+    const b = String(e.baseType || '').toLowerCase();
+    if (b.includes('pet')) return 'mtx_pet';
+    if (b.includes('hideout')) return 'mtx_hideout';
+    if (b.includes('frame')) return 'mtx_frame';
+    if (b.includes('gem') || b.includes('aura') || b.includes('effect') || b.includes('portal')) return 'mtx_effect';
+    if (b.includes('armour') || b.includes('helmet') || b.includes('glove') || b.includes('boot') || b.includes('skin') || b.includes('attachment')) return 'mtx_armour';
+    return 'mtx';
+  }
+
+  function buildSvgFallback(tone, iconKey) {
     const svg = document.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('fill', 'none');
@@ -410,7 +508,13 @@ const dropFeedView = (() => {
 
     const paths = {
       mirror: ['M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'],
-      mtx: ['M12 3l2.6 5.3 5.9.9-4.2 4.1 1 5.8L12 16.3 6.7 19.1l1-5.8-4.2-4.1 5.9-.9z'],
+      mtx: ['M12 3l6 4v5c0 4-2.5 7-6 9-3.5-2-6-5-6-9V7l6-4z', 'M12 8v5', 'M9.5 10.5h5'],
+      mystery_box: ['M3 8h18v12H3z', 'M2 5h20v3H2z', 'M12 5v15', 'M12 5c-1.5-2-4-2-4 0h8c0-2-2.5-2-4 0z'],
+      mtx_armour: ['M7 4l5 2 5-2 3 4-3 2v10H7V10L4 8l3-4z'],
+      mtx_effect: ['M12 2l2.2 5.8L20 10l-5.8 2.2L12 18l-2.2-5.8L4 10l5.8-2.2z', 'M18 16l1 2.5L21.5 19.5 19 20.5 18 23l-1-2.5-2.5-1 2.5-1z'],
+      mtx_pet: ['M6 15c0-3 2.5-5 6-5s6 2 6 5-2 5-6 5-6-2-6-5z', 'M7 8.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', 'M12 7a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z', 'M17 8.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z'],
+      mtx_hideout: ['M3 11l9-7 9 7', 'M6 10v10h12V10', 'M10 20v-5h4v5'],
+      mtx_frame: ['M4 4h16v16H4z', 'M7 7h10v10H7z'],
       card: ['M6 3h12v18H6z', 'M9 8h6', 'M9 12h6', 'M9 16h4'],
       gem: ['M12 2l7 6-7 14-7-14z', 'M5 8h14'],
       idol: ['M8 4h8l2 5-6 11-6-11z', 'M10 9h4'],
@@ -419,7 +523,7 @@ const dropFeedView = (() => {
       boss: ['M12 3a7 7 0 0 0-7 7c0 2.7 1.5 5 3.5 6.2V19h7v-2.8C17.5 15 19 12.7 19 10a7 7 0 0 0-7-7z', 'M9.5 10.5h.01', 'M14.5 10.5h.01'],
       currency: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 7v10', 'M9 10h6'],
     };
-    const list = paths[tone] || ['M12 3l8 4.5v9L12 21l-8-4.5v-9z', 'M12 12l8-4.5', 'M12 12v9', 'M12 12L4 7.5'];
+    const list = paths[iconKey || tone] || paths[tone] || ['M12 3l8 4.5v9L12 21l-8-4.5v-9z', 'M12 12l8-4.5', 'M12 12v9', 'M12 12L4 7.5'];
     for (const d of list) {
       const p = document.createElementNS(SVG_NS, 'path');
       p.setAttribute('d', d);
@@ -428,8 +532,9 @@ const dropFeedView = (() => {
     return svg;
   }
 
-  function buildIconNode(art, tone, size) {
+  function buildIconNode(art, tone, size, entry) {
     const wrap = el('div', 'df-row-ico df-ico-tone-' + tone);
+    const iconKey = tone === 'mtx' ? resolveMtxSvgKey(entry) : tone;
     if (art) {
       const img = document.createElement('img');
       img.className = 'df-ico-img';
@@ -440,11 +545,11 @@ const dropFeedView = (() => {
       img.alt = '';
       img.src = '/api/portal/icon?art=' + encodeURIComponent(art) + '&v=3';
       img.onerror = () => {
-        img.replaceWith(buildSvgFallback(tone));
+        img.replaceWith(buildSvgFallback(tone, iconKey));
       };
       wrap.append(img);
     } else {
-      wrap.append(buildSvgFallback(tone));
+      wrap.append(buildSvgFallback(tone, iconKey));
     }
     return wrap;
   }
@@ -541,9 +646,19 @@ const dropFeedView = (() => {
       if (cat === 'boss_unique' || cat === 'uber_unique' || e.source === 'boss' || e.source === 'uber_boss') bossUber++;
     }
 
-    const rarest = [...entries]
-      .sort((a, b) => rarityRank(b) - rarityRank(a) || Date.parse(b.timestampUtc || 0) - Date.parse(a.timestampUtc || 0))
-      .slice(0, 4);
+    // Deduplicate rarest finds by itemName while preserving count (e.g. Hinekora's Lock ×3).
+    const rarestSorted = [...entries]
+      .sort((a, b) => rarityRank(b) - rarityRank(a) || Date.parse(b.timestampUtc || 0) - Date.parse(a.timestampUtc || 0));
+    const rarestByName = new Map();
+    for (const item of rarestSorted) {
+      const key = String(item.itemName || item.baseType || item.id).toLowerCase();
+      if (!rarestByName.has(key)) {
+        rarestByName.set(key, { item, count: 1 });
+      } else {
+        rarestByName.get(key).count++;
+      }
+    }
+    const rarest = [...rarestByName.values()].slice(0, 4);
 
     const topPlayers = [...byPlayer.entries()]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
@@ -618,7 +733,7 @@ const dropFeedView = (() => {
     return wrap;
   }
 
-  function buildDetailCard(e, d) {
+  function buildDetailCard(e, d, lang) {
     const box = el('div', 'df-detail');
     const grid = el('div', 'df-detail-grid');
 
@@ -631,9 +746,13 @@ const dropFeedView = (() => {
     };
 
     const srcKey = e.source || 'unknown';
-    const srcTxt = (d.sources[srcKey] || srcKey) + (e.sourceDetail ? ' · ' + e.sourceDetail : '');
+    const cleanDetail = localizeSourceDetail(e.sourceDetail, lang);
+    const srcTxt = (d.sources[srcKey] || srcKey) + (cleanDetail ? ' · ' + cleanDetail : '');
     addCell(d.detailSource, srcTxt);
-    addCell(d.detailBase, e.baseType || e.itemName);
+    const baseTxt = (e.category === 'mtx' || e.category === 'mystery_box')
+      ? localizeMtxBaseType(e.baseType || e.itemName, lang)
+      : (e.baseType || e.itemName);
+    addCell(d.detailBase, baseTxt);
     if (e.itemLevel > 0) addCell(d.detailIlvl, String(e.itemLevel));
     if (e.rarity) addCell(d.detailRarity, d.rarities[e.rarity] || e.rarity);
     if (e.gemLevel > 0) addCell(d.detailGem, d.gemStatShort(e.gemLevel, e.gemQuality || 0));
@@ -849,11 +968,14 @@ const dropFeedView = (() => {
       if (st.rarest.length === 0) {
         rareList.append(el('span', 'df-hi-empty', '—'));
       } else {
-        for (const item of st.rarest) {
+        for (const entry of st.rarest) {
+          const item = entry.item;
+          const cnt = entry.count || 1;
           const tone = resolveVisualTone(item);
           const pill = el('button', 'df-hi-pill df-tone-' + tone, null, { type: 'button' });
           pill.append(el('span', 'df-hi-name', item.itemName));
-          if (item.tier && !isUnidMasked(item)) pill.append(el('small', '', item.tier));
+          if (cnt > 1) pill.append(el('strong', 'df-hi-cnt', '×' + cnt));
+          else if (item.tier && !isUnidMasked(item)) pill.append(el('small', '', item.tier));
           pill.onclick = () => {
             expandedIds.add(item.id);
             renderList();
@@ -931,7 +1053,7 @@ const dropFeedView = (() => {
         rowBtn.setAttribute('aria-expanded', String(isOpen));
         rowBtn.setAttribute('aria-label', isOpen ? d.collapseAria : d.expandAria);
 
-        const icoNode = buildIconNode(e.iconArt, tone, iconSize);
+        const icoNode = buildIconNode(e.iconArt, tone, iconSize, e);
 
         const main = el('div', 'df-row-main');
         const top = el('div', 'df-row-top');
@@ -941,7 +1063,10 @@ const dropFeedView = (() => {
         top.append(catBadge, nameEl);
 
         if (e.baseType && e.baseType !== e.itemName) {
-          top.append(el('span', 'df-base', e.baseType));
+          const baseDisp = (e.category === 'mtx' || e.category === 'mystery_box')
+            ? localizeMtxBaseType(e.baseType, lang)
+            : e.baseType;
+          top.append(el('span', 'df-base', baseDisp));
         }
 
         const tagsNode = buildTagPills(e, d, isAdmin);
@@ -954,9 +1079,10 @@ const dropFeedView = (() => {
 
         const meta = el('div', 'df-row-meta');
         const srcKey = e.source || 'unknown';
-        if (srcKey !== 'unknown' || e.sourceDetail) {
+        const cleanDetail = localizeSourceDetail(e.sourceDetail, lang);
+        if (srcKey !== 'unknown' || cleanDetail) {
           const srcLabel = d.sources[srcKey] || srcKey;
-          const srcChip = el('span', 'df-src-chip df-src-' + srcKey, e.sourceDetail ? srcLabel + ': ' + e.sourceDetail : srcLabel);
+          const srcChip = el('span', 'df-src-chip df-src-' + srcKey, cleanDetail ? srcLabel + ': ' + cleanDetail : srcLabel);
           meta.append(srcChip);
         }
 
@@ -1000,7 +1126,7 @@ const dropFeedView = (() => {
 
         card.append(rowBtn);
         if (isOpen) {
-          card.append(buildDetailCard(e, d));
+          card.append(buildDetailCard(e, d, lang));
         }
         listEl.append(card);
       }

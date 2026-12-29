@@ -153,7 +153,7 @@ const I18N = {
     iSideAll: 'Все', iSidePre: 'Префиксы', iSideSuf: 'Суффиксы', iSideImp: 'Имплиситы',
     iSidePreSing: 'префикс', iSideSufSing: 'суффикс', iSideImpSing: 'имплицит',
     iModListEmpty: 'Свойства Идолов не найдены по текущим фильтрам.',
-    iModCount: (shown, filtered, total) => filtered === 0 ? `Найдено: 0 из ${total}` : (shown < filtered ? `Показано ${shown} из ${filtered} (всего ${total}, уточните поиск)` : (filtered < total ? `Найдено: ${filtered} из ${total}` : `Всего: ${total}`)),
+    iModCount: (shown, filtered, total) => filtered === 0 ? `Найдено: 0 из ${total}` : (shown < filtered ? (filtered === total ? `Показано ${shown} из ${total} (уточните поиск)` : `Показано ${shown} из ${filtered} (всего ${total}, уточните поиск)`) : (filtered < total ? `Найдено: ${filtered} из ${total}` : `Всего: ${total}`)),
     iUniquesTitle: '41 уникальный Идол (Legacy of Phrecia)', iHlpUniques: 'Выберите идол, чтобы открыть его свойства в редакторе уникальных предметов.',
     iUniqueSearchPh: 'Поиск уникального Идола...', iEditUnique: 'Редактировать →', iBinaryTag: 'флаг',
     iUniqueListEmpty: 'Уникальные Идолы не найдены по текущему запросу.',
@@ -563,7 +563,7 @@ const I18N = {
     iSideAll: 'All', iSidePre: 'Prefixes', iSideSuf: 'Suffixes', iSideImp: 'Implicits',
     iSidePreSing: 'prefix', iSideSufSing: 'suffix', iSideImpSing: 'implicit',
     iModListEmpty: 'No Idol affixes match the current filters.',
-    iModCount: (shown, filtered, total) => filtered === 0 ? `Found: 0 of ${total}` : (shown < filtered ? `Showing ${shown} of ${filtered} (${total} total, refine search)` : (filtered < total ? `Found: ${filtered} of ${total}` : `Total: ${total}`)),
+    iModCount: (shown, filtered, total) => filtered === 0 ? `Found: 0 of ${total}` : (shown < filtered ? (filtered === total ? `Showing ${shown} of ${total} (refine search)` : `Showing ${shown} of ${filtered} (${total} total, refine search)`) : (filtered < total ? `Found: ${filtered} of ${total}` : `Total: ${total}`)),
     iUniquesTitle: '41 Unique Idols (Legacy of Phrecia)', iHlpUniques: 'Click a card to edit it in the Uniques tab.',
     iUniqueSearchPh: 'Search Unique Idol...', iEditUnique: 'Edit →', iBinaryTag: 'flag',
     iUniqueListEmpty: 'No Unique Idols match your search.',
@@ -3263,7 +3263,7 @@ function initApp() {
     let lastUrl = '';
     const onHistory = () => {
       if (!adminRouteActivated || lastUrl === location.href) return;
-      openAdminRoute(history.state?.bsHash || location.hash || 'balance', true);
+      openAdminRoute(location.hash || history.state?.bsHash || 'balance', true);
       lastUrl = location.href;
       setTimeout(() => { lastUrl = ''; }, 0);
     };

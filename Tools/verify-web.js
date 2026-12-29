@@ -4204,7 +4204,7 @@ async function runV14FrameworkVmTests() {
       && limRu.second === 'Татуировки' && limEn.second === 'Tattoos'
       && limRu.more === 'Самоцветы' && limEn.more === 'Jewels'
       && limRu.on === 'Включить' && limEn.on === 'Enable'
-      && limRu.tryBtn === 'Примерить' && limEn.tryBtn === 'Preview'
+      && limRu.tryBtn === 'Предпросмотр' && limEn.tryBtn === 'Preview'
       && limRu.individualNote === 'Может действовать отдельный предел' && limEn.individualNote === 'Individual limit may apply',
       'V14-21 V14_LIMITS_I18N matches exact RU/EN contract labels');
 
@@ -5052,9 +5052,9 @@ async function runV14FrameworkVmTests() {
     const st09 = c2Ctx.v14Charges.getState().draft;
     check(st09.enabled === false
       && st09['v:charge_duration_ms'] === '110'
-      && c2Dom.document.getElementById('v1409PrevDur')?.textContent.includes('11000 мс')
+      && c2Dom.document.getElementById('v1409PrevDur')?.textContent.includes('11 000 мс')
       && c2Dom.document.getElementById('v1409PrevCap')?.textContent.includes('0 → 0 · 3 → 5')
-      && c2Dom.document.getElementById('v1409PrevRed')?.textContent.includes('−20% → -30%'),
+      && c2Dom.document.getElementById('v1409PrevRed')?.textContent.includes('−20% → −30%'),
       'V14-09 Longer preset sets charge_duration_ms=110 without enabling; live preview renders 11000 ms, PlusL 0->0/3->5, and C90 -20%->-30%');
 
     c2Ctx.lang = 'en';
@@ -6963,6 +6963,94 @@ function runP15ContractChecks() {
   // 10) Portal PatchNotes <-> Rules cached DOM switch
   check(pJs.includes('changesCache') && pJs.includes('mountCachedChangesView') && pJs.includes('invalidateChangesCache'),
     'P1.5-10: Portal caches PatchNotes DOM and toggles Rules via visibility without rebuild/refetch');
+
+  // P4 Live UI Audit regression contracts (BUG-01 .. BUG-26 + Forbidden Tome removal)
+  const qsJs = scripts.get('js/quick-search.js');
+  const varJs = scripts.get('js/v14-variants.js');
+  const cardsJs = scripts.get('js/v14-cards.js');
+  const dfJs4 = scripts.get('js/drop-feed.js');
+  const dfViewJs = scripts.get('js/drop-feed-view.js');
+  const drJs4 = scripts.get('js/death-recap.js');
+  const drViewJs = scripts.get('js/death-recap-view.js');
+  const gambaJs4 = scripts.get('js/tab-gamba.js');
+  const navJs4 = scripts.get('js/navigation.js');
+  const depJs4 = scripts.get('js/v14-deposit.js');
+
+  // 1) Pure DOM (0 innerHTML/outerHTML/insertAdjacentHTML) in P4-edited pure-DOM modules
+  for (const [fname, src] of [
+    ['js/v14-variants.js', varJs],
+    ['js/v14-cards.js', cardsJs],
+    ['js/v14-rates.js', ratesJs],
+    ['js/v14-deposit.js', depJs4],
+    ['js/drop-feed-view.js', dfViewJs],
+    ['js/death-recap-view.js', drViewJs],
+  ]) {
+    check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test(src),
+      `P4 ${fname} must remain 100% pure DOM (0 innerHTML/outerHTML/insertAdjacentHTML)`);
+  }
+
+  // 2) 0 hardcoded #hex outside :root in P4 CSS additions
+  const p4CssIdx = stylesCss.indexOf('/* ===== P4 LIVE QA LAYOUT & POLISH FIXES ===== */');
+  check(p4CssIdx > 0 && !/#[0-9a-fA-F]{3,8}\b/.test(stylesCss.slice(p4CssIdx)),
+    'P4 styles.css additions must use only :root CSS tokens (0 hardcoded #hex)');
+
+  // 3) 0 technical strings (#bsUnsavedBar) in user-facing dictionaries & Forbidden Tome removed from DropFeed UI
+  const varCopy = Object.values(dictionaries.V14_VARIANTS_I18N.ru).concat(Object.values(dictionaries.V14_VARIANTS_I18N.en)).filter(v => typeof v === 'string').join(' ');
+  check(!varCopy.includes('#bsUnsavedBar') && !pJs.includes('#bsUnsavedBar'),
+    'P4 BUG-11: #bsUnsavedBar must never leak into user-facing UI text');
+  check(!/Forbidden\s+Tome/i.test(dfJs4) && !/Запретный\s+том/i.test(dfJs4),
+    'P4 DropFeed UI labels must not mention Forbidden Tome');
+
+  // 4) BUG-01 Ctrl+K empty item.sub guard & "Состояния" keyword
+  check(qsJs.includes('item.sub ? $(item.sub) : null') && qsJs.includes('button?.dataset?.route')
+    && qsJs.includes('состояния'),
+    'P4 BUG-01: quick-search.js guards empty item.sub and indexes "Состояния"');
+  {
+    const qsCtx = vm.createContext({
+      lang: 'ru',
+      $: () => null,
+      studioRoutes: { canonical: p => p, labels: {} },
+      document: { querySelectorAll: () => [], querySelector: () => null },
+      window: {},
+    });
+    vm.runInContext(qsJs + '\n;globalThis.__qsApi = quickSearch;', qsCtx);
+    const hasAilments = qsCtx.__qsApi.catalog.some(e => e[0] === 'difficulty//v1407Btn' && /состояни/i.test(e.join(' ')));
+    check(hasAilments, 'P4 BUG-01 VM: Ctrl+K catalog includes "Состояния" for v1407Btn');
+  }
+
+  // 5) BUG-03 1366x768 compact header + BUG-04 Death Recap grids + BUG-05 no abort false toast + BUG-13 route fix
+  check(stylesCss.includes('@media (max-width: 1440px)') && stylesCss.includes('#deathRecapPanel .df-toggles-grid')
+    && stylesCss.includes('#deathRecapPanel .df-params-row'),
+    'P4 BUG-03/04: styles.css defines 1366px compact header and Death Recap toggle/param grids');
+  check(drJs4.includes('deathRecapLoadingAdmin') && drJs4.includes('r.status !== 0'),
+    'P4 BUG-05: death-recap.js guards re-entrant loads and suppresses false abort/status-0 error toasts');
+  check(aJs.includes("location.hash || history.state?.bsHash || 'balance'"),
+    'P4 BUG-13: app.js prefers location.hash over stale history.state.bsHash on hashchange');
+
+  // 6) BUG-12 DropFeed dedup + RU MTX labels + BUG-14 Economy Chance EN reload + BUG-17 Cards clean draft + BUG-26
+  check(dfViewJs.includes('rarestByName') && dfViewJs.includes('df-hi-cnt') && dfViewJs.includes('localizeSourceDetail')
+    && dfViewJs.includes('mtxTypes'),
+    'P4 BUG-12: drop-feed-view.js deduplicates rarest finds, translates MTX types/sources in RU, and uses thematic icons');
+  check(gambaJs4.includes('gambaCatalogLang') && gambaJs4.includes('gambaCatalogLang[valid] !== lang'),
+    'P4 BUG-14: tab-gamba.js tracks per-subtab catalog language and re-renders on RU<->EN switch');
+  check(cardsJs.includes("let bpsRaw = '0';") && cardsJs.includes('unit: T().bpsUnit') && !cardsJs.includes("btn: 'Карточки гадания'"),
+    'P4 BUG-17: v14-cards.js starts clean at 0 bps, uses localized unit, and preserves short subtab label');
+  check(navJs4.includes('output.hidden = failed === 0') && !depJs4.includes('Контролы порядка'),
+    'P4 BUG-26: navigation.js hides zero-error #jumpHealth and v14-deposit.js replaces "Контролы"');
+  check(scripts.get('js/character-stats.js').includes("tr('Проверить билд', 'Check Build')")
+    && !scripts.get('js/character-stats.js').includes('Проверить сборку'),
+    'P4 BUG-26: character-stats.js unifies "Проверить билд" wording');
+
+  // 7) 0 Cyrillic in all EN dictionaries (including Economy/Chance and P4 additions)
+  for (const [dictName, dictObj] of Object.entries(dictionaries)) {
+    const enObj = dictObj?.en;
+    if (!enObj || typeof enObj !== 'object') continue;
+    for (const [k, v] of Object.entries(enObj)) {
+      if (typeof v === 'string' && /[А-Яа-яЁё]/.test(v)) {
+        check(false, `P4 EN Cyrillic leak in ${dictName}.en.${k}: ${v}`);
+      }
+    }
+  }
 }
 
 runP1ContractChecks();

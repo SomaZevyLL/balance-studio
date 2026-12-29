@@ -946,7 +946,7 @@ const v14Guard = (() => {
     hitIn.type = 'number';
     hitIn.min = '100';
     hitIn.max = '1000000';
-    hitIn.step = '500';
+    hitIn.step = '100';
     hitIn.value = String(sampleHit);
     hitIn.oninput = () => { sampleHit = Math.max(1, Number(hitIn.value) || 5000); updatePreview(); };
     hitCtrl.append(hitLbl, hitIn);

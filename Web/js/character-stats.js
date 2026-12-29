@@ -2,7 +2,7 @@
 function csFormatPlaytime(seconds, language) {
   const sec = Math.max(0, Math.floor(Number(seconds || 0)));
   const ru = language === 'ru';
-  if (sec <= 0) return ru ? '0 м' : '0m';
+  if (sec <= 0) return ru ? '0 мин' : '0m';
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
   if (h === 0) {
@@ -10,7 +10,7 @@ function csFormatPlaytime(seconds, language) {
     return mins + (ru ? ' мин' : 'm');
   }
   return m > 0
-    ? `${h}${ru ? ' ч ' : 'h '}${m}${ru ? ' м' : 'm'}`
+    ? `${h}${ru ? ' ч ' : 'h '}${m}${ru ? ' мин' : 'm'}`
     : `${h}${ru ? ' ч' : 'h'}`;
 }
 
@@ -646,7 +646,7 @@ function bsCharacterModalHtml(opts) {
           ${hdrSummaryHtml}
         </div>
         <div class="ld-char-hdr-actions">
-          <button type="button" class="btn" id="${checkBtnId}">${escape(tr('Проверить сборку', 'Check Build'))}</button>
+          <button type="button" class="btn" id="${checkBtnId}">${escape(tr('Проверить билд', 'Check Build'))}</button>
           <button type="button" class="btn primary" id="${pobBtnId}">${escape(tr('Копировать PoB', 'Copy PoB'))}</button>
           <button type="button" class="btn-sm" id="${closeBtnId}">${escape(closeLbl)}</button>
         </div>

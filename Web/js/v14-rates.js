@@ -36,7 +36,7 @@
     const changes = [...edits.values()].map(r => ({ baseId: r.baseId, chaos: Number(r.chaos), volume: Number(r.volume) }));
     if (!restore && (!changes.length || changes.length > 32 ||
         [...edits.values()].some(r => r.chaos === '' || r.volume === '') ||
-        changes.some(r => !(r.chaos >= 0.0001 && r.chaos <= 1000000 && r.volume >= 0 && r.volume <= 1e12)))) {
+        changes.some(r => !(r.chaos >= 0.0001 && r.chaos <= 100000000 && r.volume >= 0 && r.volume <= 1e12)))) {
       toast(tr('Проверьте цену и оборот. Выберите от 1 до 32 валют.', 'Check price and volume. Select 1 to 32 currencies.'), 'err');
       return;
     }
@@ -197,7 +197,7 @@
       return [
         String(r.name || ''),
         curChaos,
-        field(r, 'chaos', main, 0.0001, 1000000),
+        field(r, 'chaos', main, 0.0001, 100000000),
         field(r, 'volume', second, 0, 1e12),
         resetRowBtn,
       ];

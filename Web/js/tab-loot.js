@@ -707,6 +707,20 @@ function applyLangLoot() {
     .forEach(id => { $(id).title = t.lTierThreshTip; });
   ['lTierCurrMult', 'lTierCardMult', 'lTierScarabMult', 'lTierUniqMult']
     .forEach(id => { $(id).title = t.lTierMultTip; });
+  const tierSliderLabels = {
+    lTierCurrMult: t.lTierRareCurr,
+    lTierCardMult: t.lTierRareCard,
+    lTierScarabMult: t.lTierRareScarab,
+    lTierUniqMult: t.lTierRareUnique,
+  };
+  document.querySelectorAll('#lootSubCategories [data-tier-range]').forEach(el => {
+    const lbl = tierSliderLabels[el.dataset.tierRange];
+    if (lbl) el.setAttribute('aria-label', lbl);
+  });
+  document.querySelectorAll('#lootAffixParams [data-affix-range]').forEach(el => {
+    const lbl = el.closest('.loot-affix-row, .field, .loot-param-row')?.querySelector('label')?.textContent?.trim();
+    if (lbl) el.setAttribute('aria-label', lbl);
+  });
   document.querySelectorAll('#lootSubCategories [data-tier-reset]').forEach(btn => {
     btn.title = ltu.resetParam;
     btn.setAttribute('aria-label', ltu.resetParam);

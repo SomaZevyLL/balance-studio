@@ -11,7 +11,8 @@ const DR_VIEW_I18N = {
     dot: 'DoT — сумма после защит. HP/ES показаны до последнего тика. Входящий урон и точные потери от DoT неизвестны.',
     earlier: n => 'Показать ранние события (ещё ' + n + ')', collapse: 'Скрыть ранние события',
     seconds: ' с', fatal: 'Финал', total: 'Всего', window: 'За окно', missing: 'Это значение не было записано.',
-    stone: 'Stone — эффект стойки песка (sand_armour).',
+    stone: 'Stone — эффект стойки песка (Flesh and Stone / sand_armour).',
+    stonePill: 'Stone (Стойка песка)',
     mixed: 'За окно суммируются потери HP/ES от ударов и урон DoT после защит.',
     legacy: 'В старой записи нет разбивки по этапам. Сохранённый урон мог включать блок и поглощение.',
     saved: 'Записано', block: 'Блок', crit: 'Крит', self: 'Самоурон', mana: 'Мана', life: 'Здоровье',
@@ -33,7 +34,8 @@ const DR_VIEW_I18N = {
     dot: 'DoT is the sum after mitigation. HP/ES are shown before the last tick. Incoming DoT and exact HP/ES loss are unknown.',
     earlier: n => 'Show earlier events (' + n + ' more)', collapse: 'Hide earlier events',
     seconds: 's', fatal: 'Final', total: 'Total', window: 'Window', missing: 'This value was not recorded.',
-    stone: 'Stone is a Sand Stance effect (sand_armour).',
+    stone: 'Stone is a Sand Stance defensive effect (Flesh and Stone / sand_armour).',
+    stonePill: 'Stone (Sand Stance)',
     mixed: 'Window damage includes HP/ES lost to hits and DoT after mitigation.',
     legacy: 'This older record lacks damage stages. Recorded damage may include blocked and absorbed amounts.',
     saved: 'Recorded', block: 'Block', crit: 'Crit', self: 'Self', mana: 'Mana', life: 'Life',
@@ -82,7 +84,15 @@ const deathRecapView = (() => {
         .replace('Corrupted Blood (', 'Осквернённая кровь (').replace('Burning Ground (', 'Горящая земля (')
         .replace('Righteous Fire (', 'Праведный огонь (').replace('Chaos Ground (', 'Осквернённая земля (');
     }
-    const skill = v => lang === 'ru' && v.skillNameRu || (v.skillName === 'Default Attack' ? d.attack : v.skillName);
+    function cleanSkillText(raw) {
+      if (!raw) return raw;
+      return String(raw)
+        .replace(/^(?:MPS|EGS|GSS|GS|GA|GAS|EAS|EAP|MPW|GEA)(?=[A-Z])/, '')
+        .replace(/Tantacle/gi, 'Tentacle')
+        .replace(/Projecitles/gi, 'Projectiles')
+        .trim();
+    }
+    const skill = v => lang === 'ru' && v.skillNameRu || (v.skillName === 'Default Attack' ? d.attack : cleanSkillText(v.skillName));
     const types = [['physical', 'phys', t.dmgPhys], ['fire', 'fire', t.dmgFire], ['cold', 'cold', t.dmgCold],
       ['lightning', 'light', t.dmgLight], ['chaos', 'chaos', t.dmgChaos]];
 
@@ -117,7 +127,11 @@ const deathRecapView = (() => {
     }
 
     function pills(items) {
-      return div('dr-pills', ...items.map(item => node('span', 'dr-pill', item.name || item, { title: item.id === 'sand_armour' ? d.stone : item.id || '' })));
+      return div('dr-pills', ...items.map(item => {
+        const isSand = item && typeof item === 'object' && item.id === 'sand_armour';
+        const label = isSand ? d.stonePill : (item.name || item);
+        return node('span', 'dr-pill', label, { title: isSand ? d.stone : item.id || '' });
+      }));
     }
     function groups(title, items) {
       const rows = block(title);
@@ -243,8 +257,31 @@ const deathRecapView = (() => {
       const grid = div('dr-detail-grid', defences(e.defences));
       const context = div('dr-context');
       if (e.mapMods?.length) {
-        const mods = e.mapMods.map(mod => mod.replace('Additional Player Maximum Resistances', d.maxMod));
-        context.append(div('dr-map', block(d.map + ' · ' + mods.length, pills(mods))));
+        const mods = e.mapMods
+          .filter(mod => !/^(?:Hidden Monster |Monstrous Treasure No Monsters|Player Lose No Experience On Death|Extra Content Weighting)/i.test(String(mod || '')))
+          .map(mod => {
+            let s = String(mod || '')
+              .replace(/Projecitles/gi, 'Projectiles')
+              .replace(/Primordial Alter /gi, 'Primordial Altar ')
+              .replace(/Player Has Level X /gi, 'Players are cursed with ')
+              .replace('Additional Player Maximum Resistances', d.maxMod);
+            if (lang === 'ru') {
+              s = s
+                .replace(/^Pack Size\b/i, 'Размер групп монстров')
+                .replace(/^Item Drop Quantity\b/i, 'Количество предметов')
+                .replace(/^Item Drop Rarity\b/i, 'Редкость предметов')
+                .replace(/^Monsters Additional Number Of Projectiles\b/i, 'Доп. снаряды монстров')
+                .replace(/^Monsters Chance To Inflict Status Ailments\b/i, 'Шанс состояний у монстров')
+                .replace(/^Monsters Are Hexproof\b/i, 'Монстры невосприимчивы к проклятиям')
+                .replace(/^Player Cooldown Speed Final\b/i, 'Скорость перезарядки игрока')
+                .replace(/^Players are cursed with Enfeeble\b/i, 'Игроки прокляты Слабостью (Enfeeble)')
+                .replace(/^Players are cursed with Vulnerability\b/i, 'Игроки прокляты Уязвимостью (Vulnerability)')
+                .replace(/^Players are cursed with Elemental Weakness\b/i, 'Игроки прокляты Уязвимостью к стихиям')
+                .replace(/^Players are cursed with Temporal Chains\b/i, 'Игроки прокляты Путaми времени');
+            }
+            return s;
+          });
+        if (mods.length) context.append(div('dr-map', block(d.map + ' · ' + mods.length, pills(mods))));
       }
       if (e.effects?.length) context.append(groups(d.effects, e.effects));
       else if (e.effects || !guest) context.append(block(d.effects, span('dr-muted', d.empty)));

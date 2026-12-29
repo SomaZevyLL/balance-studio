@@ -100,7 +100,7 @@ const quickSearch = (() => {
     ["difficulty//dcSubBtnLeagues", "#dcPaneLeagues", "Сложность лиговых механик", "League mechanic difficulty", "Отдельные множители для Breach, Legion, Delirium, Harvest, Essence и др.", "Per-mechanic scaling for Breach, Legion, Delirium, Harvest, Essence, etc.", "разлом легион делириум жатва сущности ларцы изгнанники экспедиция спуск breach legion essence harvest"],
     ["difficulty//v1405Btn", "#v1405Title", "Каталог и движок формул", "Formula library", "Просмотр всех расчётов сервера, источников и версий правил", "Browse all server calculations, value sources and rule versions", "формулы расчёты песочница formula math sandbox"],
     ["difficulty//v1406Btn", "#v1406Title", "Защита и криты", "Defences and critical strikes", "Настроить броню, пределы, криты, укрепление, неуловимость и восстановление после удара", "Tune armour, caps, critical strikes, fortification, elusive and hit recovery", "уклонение блок подавление crit suppression evade укрепление неуловимость оглушение монстры fortification elusive stun recovery regen"],
-    ["difficulty//v1407Btn", "#v1407Title", "Девять состояний и проклятия", "Nine ailments and curses", "Настроить длительность и силу состояний, проклятия, прокол, иссушение и порог монстров", "Tune ailment durations and effects, curses, impale, withered and monster threshold", "поджог кровь яд холод шок заморозка опаление хрупкость ошеломление метки ignite bleed poison chill freeze shock scorch brittle sap hex mark прокол иссушение порог impale withered corrupted blood"],
+    ["difficulty//v1407Btn", "#v1407Title", "Девять состояний и проклятия", "Nine ailments and curses", "Настроить длительность и силу состояний, проклятия, прокол, иссушение и порог монстров", "Tune ailment durations and effects, curses, impale, withered and monster threshold", "состояния состояниями дебаффы поджог кровь яд холод шок заморозка опаление хрупкость ошеломление метки ailments ignite bleed poison chill freeze shock scorch brittle sap hex mark прокол иссушение порог impale withered corrupted blood"],
     ["difficulty//v1408Btn", "#v1408Title", "Восстановление", "Recovery", "Настроить задержку оберега и щита, перезарядку, похищение и возврат урона", "Tune ward and shield delay, recharge, leech limits, recoup and deferred loss", "лич рекуп отложенный урон ward es leech recoup"],
     ["difficulty//v1409Btn", "#v1409Title", "Заряды", "Charges", "Настроить длительность, пределы, снижение урона, силу свойств за заряд и ярость", "Tune charge duration, caps, damage reduction, per-charge scaling and Rage", "заряды выносливость ярость энергия charge endurance frenzy power rage спад"],
     ["difficulty//v1410Btn", "#v1410Title", "Флаконы и настойки", "Flasks and tinctures", "Настроить вместимость, расход зарядов, силу флаконов и параметры настоек", "Tune flask capacity, charge cost, effect scaling, recovery and tinctures", "фласки тинктуры flask tincture burn"],
@@ -511,7 +511,7 @@ const quickSearch = (() => {
     previous?.classList.remove('bs-search-highlight');
     clearTimeout(timer);
     if (item.kind === 'action') return select(item.selector).click();
-    const button = item.sub && $(item.sub);
+    const button = item.sub ? $(item.sub) : null;
     const v14Entry = item.sub && /^v14\d{2}Btn$/.test(item.sub) && typeof BS14 !== 'undefined' && typeof BS14.byButtonId === 'function'
       ? BS14.byButtonId(item.sub)
       : null;
@@ -520,7 +520,7 @@ const quickSearch = (() => {
       '#v1448Title': 'campaign/deposit', '#v1449Title': 'crafting/recombinator',
       '#dcPaneParagon': 'content/paragon',
       '#aRevisionsCard': 'server/history',
-    }[item.selector] || button?.dataset.route;
+    }[item.selector] || button?.dataset?.route;
     if (item.kind === 'tab') {
       openAdminRoute(item.tab);
     } else if (direct && !v14Entry) {

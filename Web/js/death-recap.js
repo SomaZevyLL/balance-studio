@@ -1,5 +1,6 @@
 // ===== DEATH RECAP ADMIN SUBTAB (7075) =====
 let deathRecapLoaded = false;
+let deathRecapLoadingAdmin = false;
 let deathRecapState = null;       // { config, stats, recapVersion }
 let deathRecapEntries = [];       // DeathRecapEntry[]
 let deathRecapLeagues = [];       // string[]
@@ -230,19 +231,25 @@ function startDeathRecapAdminPolling() {
 }
 
 async function loadDeathRecapAdmin() {
-  const r = await apiRequest('/api/death-recap/config', { cache: 'no-store' }, drConfigRequest.begin());
-  if (!r || !r.ok) {
-    if (isDeathRecapAdminActive() && r && !r.aborted) $('chContent').textContent = drT().loadError;
-    return;
-  }
-  deathRecapState = r.data;
-  deathRecapLoaded = true;
-  deathRecapDirty = false;
-  deathRecapLastVersion = 0;
-  if (isDeathRecapAdminActive()) {
-    renderDeathRecapAdmin();
-    await loadDeathRecapEntries(false);
-    startDeathRecapAdminPolling();
+  if (deathRecapLoadingAdmin) return;
+  deathRecapLoadingAdmin = true;
+  try {
+    const r = await apiRequest('/api/death-recap/config', { cache: 'no-store' }, drConfigRequest.begin());
+    if (!r || !r.ok) {
+      if (isDeathRecapAdminActive() && r && !r.aborted && r.status !== 0) $('chContent').textContent = drT().loadError;
+      return;
+    }
+    deathRecapState = r.data;
+    deathRecapLoaded = true;
+    deathRecapDirty = false;
+    deathRecapLastVersion = 0;
+    if (isDeathRecapAdminActive()) {
+      renderDeathRecapAdmin();
+      await loadDeathRecapEntries(false);
+      startDeathRecapAdminPolling();
+    }
+  } finally {
+    deathRecapLoadingAdmin = false;
   }
 }
 
@@ -256,7 +263,7 @@ async function loadDeathRecapEntries(incremental) {
   const qs = params.toString();
   const r = await apiRequest('/api/death-recap/entries' + (qs ? '?' + qs : ''), { cache: 'no-store' }, drEntriesRequest.begin());
   if (!r || !r.ok || !r.data) {
-    if (!incremental && r && !r.aborted && isDeathRecapAdminActive()) bsToast(drT().loadError, 'error');
+    if (!incremental && r && !r.aborted && r.status !== 0 && isDeathRecapAdminActive()) bsToast(drT().loadError, 'error');
     return;
   }
 
@@ -403,6 +410,7 @@ function updateV1424PreviewDom(chatLang, t) {
   const langBadge = $('v1424LangBadge');
   if (langBadge) {
     langBadge.textContent = norm === 'en' ? trDict.v1424SampleLangEn : trDict.v1424SampleLangRu;
+    langBadge.hidden = norm === uiLang;
   }
   const mismatch = $('v1424LangMismatch');
   if (mismatch) {

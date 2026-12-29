@@ -46,9 +46,9 @@ const V14_CHARGES_I18N = {
     liveColEnd: 'Выносливость (1 заряд vs набор)',
     liveColRage: 'Ярость',
     liveColScales: 'Свойства за заряд',
-    prevDurLine: (pct, ms) => `10 000 мс → ${ms} мс (${pct}%)`,
+    prevDurLine: (pct, ms) => `10 000 мс → ${Number(ms || 0).toLocaleString('ru-RU').replace(/\u00a0/g, ' ')} мс (${pct}%)`,
     prevCapLine: (zeroRes, threeRes) => `Предел: 0 → ${zeroRes} · 3 → ${threeRes}`,
-    prevRedLine: (pPct, pNeg, pPos, ePct, ePos) => `Физ. (${pPct}%) −20% → ${pNeg}%, +12% → ${pPos}% · стихии (${ePct}%) 12% → ${ePos}%`,
+    prevRedLine: (pPct, pNeg, pPos, ePct, ePos) => `Физ. (${pPct}%) −20% → ${Number(pNeg) < 0 ? '−' + Math.abs(Number(pNeg)) : pNeg}%, +12% → +${Math.abs(Number(pPos))}% · стихии (${ePct}%) 12% → ${ePos}%`,
     prevRageLine: (dSec, lRate, mVal) => `Задержка ${dSec} с · потеря ${lRate}/с · макс. ${mVal}`,
     prevScalesLine: (count, sample) => count === 0
       ? 'Исходная сила (100%)'
@@ -126,9 +126,9 @@ const V14_CHARGES_I18N = {
     liveColEnd: 'Endurance (1 charge vs full set)',
     liveColRage: 'Rage',
     liveColScales: 'Per-charge effects',
-    prevDurLine: (pct, ms) => `10 000 ms → ${ms} ms (${pct}%)`,
+    prevDurLine: (pct, ms) => `10,000 ms → ${Number(ms || 0).toLocaleString('en-US')} ms (${pct}%)`,
     prevCapLine: (zeroRes, threeRes) => `Cap: 0 → ${zeroRes} · 3 → ${threeRes}`,
-    prevRedLine: (pPct, pNeg, pPos, ePct, ePos) => `Phys (${pPct}%) −20% → ${pNeg}%, +12% → ${pPos}% · ele (${ePct}%) 12% → ${ePos}%`,
+    prevRedLine: (pPct, pNeg, pPos, ePct, ePos) => `Phys (${pPct}%) −20% → ${Number(pNeg) < 0 ? '−' + Math.abs(Number(pNeg)) : pNeg}%, +12% → +${Math.abs(Number(pPos))}% · ele (${ePct}%) 12% → ${ePos}%`,
     prevRageLine: (dSec, lRate, mVal) => `Delay ${dSec} s · loss ${lRate}/s · max ${mVal}`,
     prevScalesLine: (count, sample) => count === 0
       ? 'Original strength (100%)'
