@@ -140,6 +140,99 @@
   --dc-lg-synthesis: #6aa9f8;
   --dc-lg-vaal-side: #cf4e63;
 
+  /* Drop Feed PoE Loot-Filter Palette (all hex confined strictly to :root) */
+  --df-mirror: #fff6d6;
+  --df-mirror-edge: #ffe08a;
+  --df-mirror-inner: rgba(255, 244, 200, 0.72);
+  --df-mirror-bg: rgba(255, 224, 138, 0.16);
+  --df-mirror-glow: rgba(255, 214, 102, 0.34);
+
+  --df-t0: #ff9c47;
+  --df-t0-edge: #f5862c;
+  --df-t0-bg: rgba(245, 134, 44, 0.14);
+
+  --df-t1: #d97a38;
+  --df-t1-edge: #b85f24;
+  --df-t1-bg: rgba(217, 122, 56, 0.10);
+
+  --df-unique: #cc773b;
+  --df-unique-edge: #9e5624;
+  --df-unique-bg: rgba(204, 119, 59, 0.08);
+
+  --df-uber: #ff6961;
+  --df-uber-gold: #f5c26b;
+  --df-uber-edge: #e84c45;
+  --df-uber-bg: rgba(232, 76, 69, 0.15);
+
+  --df-boss: #e05a6d;
+  --df-boss-edge: #b83b4e;
+  --df-boss-bg: rgba(184, 59, 78, 0.12);
+
+  --df-foil: #e8dcff;
+  --df-foil-edge: #b894ff;
+  --df-foil-cyan: #7be8ff;
+  --df-foil-pink: #f4a4e8;
+  --df-foil-bg: rgba(184, 148, 255, 0.13);
+
+  --df-card: #6ec6ff;
+  --df-card-edge: #3ba3eb;
+  --df-card-bg: rgba(59, 163, 235, 0.12);
+
+  --df-sixlink: #4ce07a;
+  --df-sixlink-edge: #2eb85c;
+  --df-sixlink-bg: rgba(46, 184, 92, 0.12);
+
+  --df-gem: #3ad4c9;
+  --df-gem-edge: #1fa89f;
+  --df-gem-bg: rgba(31, 168, 159, 0.12);
+
+  --df-idol: #c488ff;
+  --df-idol-edge: #9b59e6;
+  --df-idol-bg: rgba(155, 89, 230, 0.13);
+
+  --df-reliquary: #f2be63;
+  --df-reliquary-edge: #c99234;
+  --df-reliquary-bg: rgba(201, 146, 52, 0.13);
+
+  --df-foulborn: #eb6db8;
+  --df-foulborn-edge: #bd448c;
+  --df-foulborn-bg: rgba(189, 68, 140, 0.13);
+
+  --df-fractured: #d6b68a;
+  --df-fractured-edge: #a6895e;
+  --df-fractured-bg: rgba(166, 137, 94, 0.12);
+
+  --df-synth: #82d4ff;
+  --df-synth-edge: #4da8db;
+  --df-synth-bg: rgba(77, 168, 219, 0.12);
+
+  --df-corrupt: #f06088;
+  --df-corrupt-edge: #c4375e;
+  --df-corrupt-bg: rgba(196, 55, 94, 0.12);
+
+  --df-league: #58d1b5;
+  --df-league-edge: #35a38a;
+  --df-league-bg: rgba(53, 163, 138, 0.11);
+
+  --df-scarab: #e3b259;
+  --df-scarab-edge: #b58633;
+  --df-scarab-bg: rgba(181, 134, 51, 0.10);
+
+  --df-currency: #d4bf98;
+  --df-currency-edge: #a38e67;
+  --df-currency-bg: rgba(163, 142, 103, 0.08);
+
+  --df-rare: #f2df74;
+  --df-rare-edge: #bfa943;
+  --df-rare-bg: rgba(191, 169, 67, 0.10);
+
+  --df-mtx: #e4b4ff;
+  --df-mtx-gold: #ffd479;
+  --df-mtx-edge: #b873ff;
+  --df-mtx-bg: rgba(184, 115, 255, 0.15);
+
+  --df-fresh-ring: rgba(231, 188, 109, 0.55);
+
   /* Concentric Radii (outer - padding = inner) */
   --r-lg: 12px;
   --r-md: 8px;
@@ -10074,7 +10167,7 @@ main > section[data-page] > .route-nav {
   }
 }
 
-/* === DROP FEED (TOKEN-ONLY) === */
+/* === DROP FEED (TOKEN-ONLY, PoE LOOT-FILTER REDESIGN) === */
 #panelChallenges .df-settings-card,
 #panelChallenges .df-feed-card,
 .portal-dropfeed .df-portal-card {
@@ -10132,32 +10225,148 @@ main > section[data-page] > .route-nav {
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.df-toggles-grid {
+
+/* Admin 2-Column BSUI Settings Grid */
+.df-bsui-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 16px;
+  gap: 12px;
+  align-items: start;
 }
-.df-chk {
+.df-bsui-grid .bsu-card-full {
+  grid-column: 1 / -1;
+}
+.df-card-stack {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--text);
+  flex-direction: column;
+  gap: 8px;
 }
-.df-chk small {
+#dropFeedPanel .bsu-group-body.df-opt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  align-items: start;
+}
+.df-opt-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.df-inline-param {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#dropFeedPanel .df-tier-field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+#dropFeedPanel .df-tier-field label {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+#dropFeedPanel .df-num-field {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+}
+#dropFeedPanel .df-num-field label {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: left;
+}
+#dropFeedPanel .df-num-field input {
+  width: 96px;
+  flex: 0 0 auto;
+}
+#dropFeedPanel .df-chk {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: normal;
+  text-align: left;
+  margin: 0;
+}
+#dropFeedPanel .df-chk .bs-toggle {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+#dropFeedPanel .df-chk > span {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+#dropFeedPanel .df-chk small {
   display: block;
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--muted);
 }
-.df-params-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 260px));
-  gap: 12px;
+.df-chat-excl {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
-.df-allow-grid {
+.df-chat-excl-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.df-chat-excl-hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+.df-chat-excl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.df-excl-pill {
+  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: var(--r-pill);
+  padding: 3px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color var(--dur-fast), background var(--dur-fast), color var(--dur-fast);
+}
+.df-excl-pill:hover {
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+.df-excl-pill.is-excluded {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger-hi);
+}
+#dropFeedPanel .bsu-group-body.df-allow-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
 .df-allow-block {
@@ -10181,8 +10390,10 @@ main > section[data-page] > .route-nav {
 .df-chip-wrap {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
   min-height: 28px;
+  max-height: 128px;
+  overflow-y: auto;
 }
 .df-chip-empty {
   font-size: 12px;
@@ -10197,7 +10408,7 @@ main > section[data-page] > .route-nav {
   background: var(--surface-1);
   border: 1px solid var(--border-hi);
   color: var(--text);
-  font-size: 12px;
+  font-size: 11.5px;
 }
 .df-chip-x {
   border: none;
@@ -10219,16 +10430,226 @@ main > section[data-page] > .route-nav {
   flex: 1;
   min-width: 0;
 }
+
+/* Shared Feed Viewer: Toolbar, Stats, Banner, List */
+.df-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
 .df-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
 }
-.df-toolbar .df-search {
-  flex: 1;
-  min-width: 220px;
+.df-toolbar select {
+  max-width: 195px;
 }
+.df-toolbar .df-search {
+  flex: 1 1 200px;
+  min-width: 180px;
+}
+.df-mode-seg {
+  display: inline-flex;
+  border-radius: var(--r-sm);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  padding: 2px;
+  gap: 2px;
+}
+.df-mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  padding: 4px 9px;
+  border-radius: var(--r-sm);
+  cursor: pointer;
+}
+.df-mode-btn:hover {
+  color: var(--text);
+}
+.df-mode-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent-hi);
+  font-weight: 600;
+}
+
+/* Collapsible Stats Panel */
+.df-stats-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+}
+.df-stats-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.df-stats-title {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.df-stats-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.df-stats-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.df-stat-pill {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+.df-stat-lbl {
+  font-size: 11px;
+  color: var(--muted);
+}
+.df-stat-val {
+  font-size: 13.5px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.df-stat-pill.is-gold {
+  border-color: var(--df-mirror-edge);
+  background: var(--df-t0-bg);
+}
+.df-stat-pill.is-gold .df-stat-val {
+  color: var(--df-mirror);
+}
+.df-stat-pill.is-boss {
+  border-color: var(--df-boss-edge);
+  background: var(--df-boss-bg);
+}
+.df-stat-pill.is-boss .df-stat-val {
+  color: var(--df-uber);
+}
+.df-stat-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.df-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-hi);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color var(--dur-fast), background var(--dur-fast), transform var(--dur-fast);
+}
+.df-stat-chip strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.df-stat-chip:hover {
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+.df-stat-chip.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-hi);
+}
+.df-stat-chip.is-active strong {
+  color: var(--accent-hi);
+}
+.df-stats-highlights {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.df-hi-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.df-hi-lbl {
+  font-size: 11px;
+  color: var(--muted);
+}
+.df-hi-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.df-hi-empty {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.df-hi-pill,
+.df-hi-player {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border-hi);
+  background: var(--surface-1);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+  max-width: 100%;
+}
+.df-hi-pill small {
+  font-size: 10px;
+  opacity: 0.85;
+}
+.df-hi-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+.df-hi-player strong {
+  color: var(--accent-hi);
+  font-variant-numeric: tabular-nums;
+}
+.df-hi-player.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Sticky New Drops Banner */
+.df-new-banner {
+  align-self: center;
+  padding: 5px 14px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--accent);
+  background: var(--accent-bg);
+  color: var(--accent-hi);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-pop);
+}
+.df-new-banner:hover {
+  background: var(--accent-soft);
+}
+
 .df-empty {
   padding: 24px 16px;
   text-align: center;
@@ -10238,56 +10659,226 @@ main > section[data-page] > .route-nav {
   background: var(--surface-0);
   font-size: 13px;
 }
+
+/* Entry List & PoE Loot-Filter Cards */
+.df-list-host {
+  min-height: 0;
+}
 .df-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-height: 560px;
+  max-height: 600px;
   overflow-y: auto;
   padding-right: 4px;
 }
+.df-entry {
+  position: relative;
+  flex: 0 0 auto;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border-hi);
+  overflow: hidden;
+  transition: border-color var(--dur-fast), background var(--dur-fast), box-shadow var(--dur-med);
+}
+.df-entry:hover {
+  border-color: var(--border-hi);
+}
+.df-entry.is-fresh {
+  box-shadow: 0 0 0 2px var(--df-fresh-ring);
+}
+.df-entry.is-shadow {
+  opacity: 0.78;
+  border-color: var(--danger-border);
+}
+
+/* Visual PoE Loot-Filter Tones */
+.df-entry.df-tone-mirror,
+.df-hi-pill.df-tone-mirror {
+  background: linear-gradient(90deg, var(--df-mirror-bg) 0%, var(--surface-2) 65%);
+  border-color: var(--df-mirror-edge);
+  border-left-color: var(--df-mirror);
+  box-shadow: inset 0 0 0 1px var(--df-mirror-inner), 0 0 14px var(--df-mirror-glow);
+}
+.df-entry.df-tone-t0,
+.df-hi-pill.df-tone-t0 {
+  background: linear-gradient(90deg, var(--df-t0-bg) 0%, var(--surface-2) 60%);
+  border-color: var(--df-t0-edge);
+  border-left-color: var(--df-t0);
+}
+.df-entry.df-tone-t1,
+.df-hi-pill.df-tone-t1 {
+  background: linear-gradient(90deg, var(--df-t1-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-t1);
+}
+.df-entry.df-tone-unique,
+.df-hi-pill.df-tone-unique {
+  background: linear-gradient(90deg, var(--df-unique-bg) 0%, var(--surface-2) 50%);
+  border-left-color: var(--df-unique);
+}
+.df-entry.df-tone-uber,
+.df-hi-pill.df-tone-uber {
+  background: linear-gradient(90deg, var(--df-uber-bg) 0%, var(--surface-2) 62%);
+  border-color: var(--df-uber-edge);
+  border-left-color: var(--df-uber-gold);
+}
+.df-entry.df-tone-boss,
+.df-hi-pill.df-tone-boss {
+  background: linear-gradient(90deg, var(--df-boss-bg) 0%, var(--surface-2) 58%);
+  border-left-color: var(--df-boss);
+}
+.df-entry.df-tone-foil,
+.df-hi-pill.df-tone-foil {
+  background: linear-gradient(105deg, var(--df-foil-bg) 0%, var(--surface-2) 52%, var(--df-synth-bg) 100%);
+  border-color: var(--df-foil-edge);
+  border-left-color: var(--df-foil-cyan);
+}
+.df-entry.df-tone-card,
+.df-hi-pill.df-tone-card {
+  background: linear-gradient(90deg, var(--df-card-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-card);
+}
+.df-entry.df-tone-sixlink,
+.df-hi-pill.df-tone-sixlink {
+  background: linear-gradient(90deg, var(--df-sixlink-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-sixlink);
+}
+.df-entry.df-tone-gem,
+.df-hi-pill.df-tone-gem {
+  background: linear-gradient(90deg, var(--df-gem-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-gem);
+}
+.df-entry.df-tone-idol,
+.df-hi-pill.df-tone-idol {
+  background: linear-gradient(90deg, var(--df-idol-bg) 0%, var(--surface-2) 58%);
+  border-left-color: var(--df-idol);
+}
+.df-entry.df-tone-reliquary,
+.df-hi-pill.df-tone-reliquary {
+  background: linear-gradient(90deg, var(--df-reliquary-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-reliquary);
+}
+.df-entry.df-tone-foulborn,
+.df-hi-pill.df-tone-foulborn {
+  background: linear-gradient(90deg, var(--df-foulborn-bg) 0%, var(--surface-2) 58%);
+  border-left-color: var(--df-foulborn);
+}
+.df-entry.df-tone-fractured,
+.df-hi-pill.df-tone-fractured {
+  background: linear-gradient(90deg, var(--df-fractured-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-fractured);
+}
+.df-entry.df-tone-synth,
+.df-hi-pill.df-tone-synth {
+  background: linear-gradient(90deg, var(--df-synth-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-synth);
+}
+.df-entry.df-tone-corrupt,
+.df-hi-pill.df-tone-corrupt {
+  background: linear-gradient(90deg, var(--df-corrupt-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-corrupt);
+}
+.df-entry.df-tone-league,
+.df-hi-pill.df-tone-league {
+  background: linear-gradient(90deg, var(--df-league-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-league);
+}
+.df-entry.df-tone-scarab,
+.df-hi-pill.df-tone-scarab {
+  background: linear-gradient(90deg, var(--df-scarab-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-scarab);
+}
+.df-entry.df-tone-currency,
+.df-hi-pill.df-tone-currency {
+  background: linear-gradient(90deg, var(--df-currency-bg) 0%, var(--surface-2) 48%);
+  border-left-color: var(--df-currency);
+}
+.df-entry.df-tone-rare,
+.df-hi-pill.df-tone-rare {
+  background: linear-gradient(90deg, var(--df-rare-bg) 0%, var(--surface-2) 55%);
+  border-left-color: var(--df-rare);
+}
+.df-entry.df-tone-mtx,
+.df-hi-pill.df-tone-mtx {
+  background: linear-gradient(100deg, var(--df-mtx-bg) 0%, var(--surface-2) 58%, var(--df-mirror-bg) 100%);
+  border-color: var(--df-mtx-edge);
+  border-left-color: var(--df-mtx-gold);
+}
+
 .df-row {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 8px 12px;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--border-hi);
+  cursor: pointer;
 }
-.df-row.df-cat-unique { border-left-color: var(--poe-unique); }
-.df-row.df-cat-boss_unique { border-left-color: var(--danger); }
-.df-row.df-cat-currency { border-left-color: var(--poe-currency); }
-.df-row.df-cat-card { border-left-color: var(--info); }
-.df-row.df-cat-scarab { border-left-color: var(--accent); }
-.df-row.df-cat-six_link { border-left-color: var(--ok); }
-.df-row.df-cat-awakened_foil { border-left-color: var(--poe-abyss); }
-.df-row.is-shadow {
-  opacity: 0.78;
-  border-color: var(--danger-border);
+.df-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
+.df-mode-detailed .df-row {
+  cursor: default;
+}
+
+/* Framed Icons (Zero CLS, object-fit: contain) */
 .df-row-ico {
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  aspect-ratio: 1 / 1;
   display: grid;
   place-items: center;
+  padding: 3px;
   border-radius: var(--r-sm);
   background: var(--surface-0);
   border: 1px solid var(--border);
   overflow: hidden;
+  color: var(--muted);
 }
-.df-row-ico .bs-ico {
-  width: 26px;
-  height: 26px;
+.df-mode-detailed .df-row-ico {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
 }
+.df-ico-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.df-ico-svg {
+  width: 22px;
+  height: 22px;
+}
+.df-ico-tone-mirror { border-color: var(--df-mirror-edge); color: var(--df-mirror); }
+.df-ico-tone-t0 { border-color: var(--df-t0-edge); color: var(--df-t0); }
+.df-ico-tone-t1 { border-color: var(--df-t1-edge); color: var(--df-t1); }
+.df-ico-tone-unique { border-color: var(--df-unique-edge); color: var(--df-unique); }
+.df-ico-tone-uber { border-color: var(--df-uber-edge); color: var(--df-uber-gold); }
+.df-ico-tone-boss { border-color: var(--df-boss-edge); color: var(--df-boss); }
+.df-ico-tone-foil { border-color: var(--df-foil-edge); color: var(--df-foil-cyan); }
+.df-ico-tone-card { border-color: var(--df-card-edge); color: var(--df-card); }
+.df-ico-tone-sixlink { border-color: var(--df-sixlink-edge); color: var(--df-sixlink); }
+.df-ico-tone-gem { border-color: var(--df-gem-edge); color: var(--df-gem); }
+.df-ico-tone-idol { border-color: var(--df-idol-edge); color: var(--df-idol); }
+.df-ico-tone-reliquary { border-color: var(--df-reliquary-edge); color: var(--df-reliquary); }
+.df-ico-tone-foulborn { border-color: var(--df-foulborn-edge); color: var(--df-foulborn); }
+.df-ico-tone-fractured { border-color: var(--df-fractured-edge); color: var(--df-fractured); }
+.df-ico-tone-synth { border-color: var(--df-synth-edge); color: var(--df-synth); }
+.df-ico-tone-corrupt { border-color: var(--df-corrupt-edge); color: var(--df-corrupt); }
+.df-ico-tone-league { border-color: var(--df-league-edge); color: var(--df-league); }
+.df-ico-tone-scarab { border-color: var(--df-scarab-edge); color: var(--df-scarab); }
+.df-ico-tone-currency { border-color: var(--df-currency-edge); color: var(--df-currency); }
+.df-ico-tone-rare { border-color: var(--df-rare-edge); color: var(--df-rare); }
+.df-ico-tone-mtx { border-color: var(--df-mtx-edge); color: var(--df-mtx-gold); }
+
 .df-row-main {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 .df-row-top {
   display: flex;
@@ -10298,29 +10889,69 @@ main > section[data-page] > .route-nav {
 .df-item-name {
   font-size: 13.5px;
   color: var(--text);
+  letter-spacing: 0.01em;
 }
+.df-name-mirror { color: var(--df-mirror); font-size: 14.5px; }
+.df-name-t0 { color: var(--df-t0); }
+.df-name-t1 { color: var(--df-t1); }
+.df-name-unique { color: var(--df-unique); }
+.df-name-uber { color: var(--df-uber-gold); }
+.df-name-boss { color: var(--df-boss); }
+.df-name-foil { color: var(--df-foil); }
+.df-name-card { color: var(--df-card); }
+.df-name-sixlink { color: var(--df-sixlink); }
+.df-name-gem { color: var(--df-gem); }
+.df-name-idol { color: var(--df-idol); }
+.df-name-reliquary { color: var(--df-reliquary); }
+.df-name-foulborn { color: var(--df-foulborn); }
+.df-name-fractured { color: var(--df-fractured); }
+.df-name-synth { color: var(--df-synth); }
+.df-name-corrupt { color: var(--df-corrupt); }
+.df-name-league { color: var(--df-league); }
+.df-name-scarab { color: var(--df-scarab); }
+.df-name-currency { color: var(--df-currency); }
+.df-name-rare { color: var(--df-rare); }
+.df-name-mtx { color: var(--df-mtx-gold); }
+
 .df-base {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted);
 }
+
 .df-cat-badge {
   display: inline-flex;
   align-items: center;
   padding: 1px 7px;
   border-radius: var(--r-pill);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   border: 1px solid var(--border-hi);
   background: var(--surface-1);
   color: var(--text);
+  white-space: nowrap;
 }
-.df-cat-badge.df-cat-unique { color: var(--poe-unique); border-color: var(--accent-border); background: var(--accent-soft); }
-.df-cat-badge.df-cat-boss_unique { color: var(--danger-hi); border-color: var(--danger-border); background: var(--danger-soft); }
-.df-cat-badge.df-cat-currency { color: var(--poe-currency); border-color: var(--accent-border); background: var(--accent-soft); }
-.df-cat-badge.df-cat-card { color: var(--info); border-color: var(--border-hi); background: var(--info-soft); }
-.df-cat-badge.df-cat-scarab { color: var(--accent-hi); border-color: var(--accent-border); background: var(--accent-soft); }
-.df-cat-badge.df-cat-six_link { color: var(--ok-hi); border-color: var(--ok-border); background: var(--ok-soft); }
-.df-cat-badge.df-cat-awakened_foil { color: var(--poe-abyss); border-color: var(--border-hi); background: var(--surface-0); }
+.df-badge-mirror { color: var(--df-mirror); border-color: var(--df-mirror-edge); background: var(--df-mirror-bg); }
+.df-badge-t0 { color: var(--df-t0); border-color: var(--df-t0-edge); background: var(--df-t0-bg); }
+.df-badge-t1 { color: var(--df-t1); border-color: var(--df-t1-edge); background: var(--df-t1-bg); }
+.df-badge-unique { color: var(--df-unique); border-color: var(--df-unique-edge); background: var(--df-unique-bg); }
+.df-badge-uber { color: var(--df-uber-gold); border-color: var(--df-uber-edge); background: var(--df-uber-bg); }
+.df-badge-boss { color: var(--df-boss); border-color: var(--df-boss-edge); background: var(--df-boss-bg); }
+.df-badge-foil { color: var(--df-foil-cyan); border-color: var(--df-foil-edge); background: var(--df-foil-bg); }
+.df-badge-card { color: var(--df-card); border-color: var(--df-card-edge); background: var(--df-card-bg); }
+.df-badge-sixlink { color: var(--df-sixlink); border-color: var(--df-sixlink-edge); background: var(--df-sixlink-bg); }
+.df-badge-gem { color: var(--df-gem); border-color: var(--df-gem-edge); background: var(--df-gem-bg); }
+.df-badge-idol { color: var(--df-idol); border-color: var(--df-idol-edge); background: var(--df-idol-bg); }
+.df-badge-reliquary { color: var(--df-reliquary); border-color: var(--df-reliquary-edge); background: var(--df-reliquary-bg); }
+.df-badge-foulborn { color: var(--df-foulborn); border-color: var(--df-foulborn-edge); background: var(--df-foulborn-bg); }
+.df-badge-fractured { color: var(--df-fractured); border-color: var(--df-fractured-edge); background: var(--df-fractured-bg); }
+.df-badge-synth { color: var(--df-synth); border-color: var(--df-synth-edge); background: var(--df-synth-bg); }
+.df-badge-corrupt { color: var(--df-corrupt); border-color: var(--df-corrupt-edge); background: var(--df-corrupt-bg); }
+.df-badge-league { color: var(--df-league); border-color: var(--df-league-edge); background: var(--df-league-bg); }
+.df-badge-scarab { color: var(--df-scarab); border-color: var(--df-scarab-edge); background: var(--df-scarab-bg); }
+.df-badge-currency { color: var(--df-currency); border-color: var(--df-currency-edge); background: var(--df-currency-bg); }
+.df-badge-rare { color: var(--df-rare); border-color: var(--df-rare-edge); background: var(--df-rare-bg); }
+.df-badge-mtx { color: var(--df-mtx-gold); border-color: var(--df-mtx-edge); background: var(--df-mtx-bg); }
+
 .df-tags {
   display: inline-flex;
   align-items: center;
@@ -10335,21 +10966,96 @@ main > section[data-page] > .route-nav {
   border: 1px solid var(--border);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
+.df-tag-mirror { color: var(--df-mirror); border-color: var(--df-mirror-edge); background: var(--df-mirror-bg); font-weight: 700; }
+.df-tag-t0 { color: var(--df-t0); border-color: var(--df-t0-edge); background: var(--df-t0-bg); font-weight: 700; }
+.df-tag-t1 { color: var(--df-t1); border-color: var(--df-t1-edge); font-weight: 600; }
 .df-tag-tier { color: var(--accent-hi); border-color: var(--accent-border); }
-.df-tag-link { color: var(--ok-hi); border-color: var(--ok-border); }
-.df-tag-foil { color: var(--poe-abyss); border-color: var(--border-hi); }
+.df-tag-stack { color: var(--text); border-color: var(--border-hi); font-weight: 600; }
+.df-tag-uber { color: var(--df-uber-gold); border-color: var(--df-uber-edge); background: var(--df-uber-bg); font-weight: 600; }
+.df-tag-boss { color: var(--df-boss); border-color: var(--df-boss-edge); background: var(--df-boss-bg); }
+.df-tag-chase { color: var(--df-mirror); border-color: var(--df-t0-edge); background: var(--df-t0-bg); }
+.df-tag-link { color: var(--df-sixlink); border-color: var(--df-sixlink-edge); background: var(--df-sixlink-bg); font-weight: 600; }
+.df-tag-foil { color: var(--df-foil-cyan); border-color: var(--df-foil-edge); background: var(--df-foil-bg); }
+.df-tag-gem { color: var(--df-gem); border-color: var(--df-gem-edge); background: var(--df-gem-bg); }
+.df-tag-foulborn { color: var(--df-foulborn); border-color: var(--df-foulborn-edge); background: var(--df-foulborn-bg); }
+.df-tag-fractured { color: var(--df-fractured); border-color: var(--df-fractured-edge); }
+.df-tag-synth { color: var(--df-synth); border-color: var(--df-synth-edge); }
+.df-tag-league { color: var(--df-league); border-color: var(--df-league-edge); }
+.df-tag-mtx { color: var(--df-mtx-gold); border-color: var(--df-mtx-edge); background: var(--df-mtx-bg); }
 .df-tag-corrupt { color: var(--danger-hi); border-color: var(--danger-border); background: var(--danger-soft); }
-.df-tag-unid { color: var(--info); border-color: var(--border-hi); }
+.df-tag-unid { color: var(--info-hi); border-color: var(--info-border); background: var(--info-soft); }
 .df-tag-shadow { color: var(--danger-hi); border-color: var(--danger-border); background: var(--danger-soft); font-weight: 600; }
+
+/* Socket & Link Mini-Diagram */
+.df-sockets {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border-radius: var(--r-sm);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+}
+.df-sockets.is-compact {
+  padding: 1px 5px;
+}
+.df-sock-group {
+  display: inline-flex;
+  align-items: center;
+}
+.df-sock-gap {
+  width: 3px;
+}
+.df-sock {
+  width: 9px;
+  height: 9px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-hi);
+  display: inline-block;
+}
+.df-sockets.is-compact .df-sock {
+  width: 7px;
+  height: 7px;
+}
+.df-sock-link {
+  width: 5px;
+  height: 2px;
+  background: var(--accent-hi);
+  display: inline-block;
+}
+.df-sock-red { background: var(--str); border-color: var(--socket-red); }
+.df-sock-green { background: var(--dex); border-color: var(--socket-green); }
+.df-sock-blue { background: var(--int); border-color: var(--socket-blue); }
+.df-sock-white { background: var(--white); border-color: var(--muted); }
+.df-sock-abyss { background: var(--poe-abyss); border-color: var(--df-idol-edge); }
+.df-sock-delve { background: var(--socket-delve); border-color: var(--accent); }
+
 .df-row-meta {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--muted);
 }
+.df-src-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  font-size: 10.5px;
+  border: 1px solid var(--border);
+  background: var(--surface-0);
+  color: var(--text-secondary);
+}
+.df-src-uber_boss { color: var(--df-uber-gold); border-color: var(--df-uber-edge); background: var(--df-uber-bg); }
+.df-src-boss { color: var(--df-boss); border-color: var(--df-boss-edge); background: var(--df-boss-bg); }
+.df-src-strongbox { color: var(--df-scarab); border-color: var(--df-scarab-edge); }
+.df-src-league { color: var(--df-league); border-color: var(--df-league-edge); }
+.df-src-box { color: var(--df-mtx-gold); border-color: var(--df-mtx-edge); background: var(--df-mtx-bg); }
+
 .df-player {
   color: var(--text);
   font-weight: 500;
@@ -10361,25 +11067,115 @@ main > section[data-page] > .route-nav {
 .df-sep {
   color: var(--text-dim);
 }
-.df-row-time {
+.df-ilvl {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.df-row-right {
   flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.df-row-time {
   font-size: 11.5px;
   color: var(--muted);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-@media (max-width: 1100px) {
-  .df-allow-grid {
+.df-chev {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* Expandable Detail Drawer */
+.df-detail {
+  padding: 10px 14px 12px 58px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.df-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 8px 14px;
+}
+.df-detail-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.df-detail-lbl {
+  font-size: 10.5px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.df-detail-val {
+  font-size: 12.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.df-detail-sock-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.df-detail-unid-note {
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--info-border);
+  background: var(--info-soft);
+  color: var(--info-hi);
+  font-size: 12px;
+}
+.df-detail-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.df-detail-stats-title {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.df-detail-stats-list {
+  margin: 0;
+  padding: 8px 12px 8px 24px;
+  border-radius: var(--r-sm);
+  background: var(--surface-0);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+  color: var(--info-hi);
+}
+.df-detail-stats-list li.is-imp {
+  color: var(--poe-enchant);
+}
+
+@media (max-width: 1180px) {
+  .df-bsui-grid,
+  #dropFeedPanel .bsu-group-body.df-allow-grid,
+  .df-stats-highlights {
     grid-template-columns: 1fr;
   }
 }
 @media (max-width: 900px) {
-  .df-kpis {
+  .df-kpis,
+  .df-stats-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .df-toggles-grid,
-  .df-params-row {
+  #dropFeedPanel .bsu-group-body.df-opt-grid {
     grid-template-columns: 1fr;
+  }
+  .df-detail {
+    padding-left: 14px;
   }
 }
 

@@ -217,7 +217,7 @@ for (const m of generator.matchAll(/^  const (labels|sources|bosses) = (\{[\s\S]
   }
 }
 for (const name of ['I18N','CORE_I18N','ACCESS_I18N','CH_T','CON_T','MOD_I18N','COSM_I18N','CRAFT_I18N','DC_I18N','LEAGUES_I18N',
-                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_GUARD_I18N','V14_AILMENTS_I18N','V14_RECOVERY_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_KIRAC_I18N','V14_SHRINES_I18N','V14_FAVOURED_I18N','V14_LIMITS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
+                    'SKIP_CAMPAIGN_I18N','fastCampaignLabels','AFF_I18N','CADIRO_I18N','DROP_FEED_I18N','DF_VIEW_I18N','DEATH_RECAP_I18N','V14_I18N','V14_PROG_I18N','V14_FORMULAS_I18N','V14_GUARD_I18N','V14_AILMENTS_I18N','V14_RECOVERY_I18N','V14_MODULES_I18N','V14_SETTLERS_I18N','V14_WAVES_I18N','V14_SANCTUM_I18N','V14_ENCOUNTERS_I18N','V14_TEMPEST_I18N','V14_KIRAC_I18N','V14_SHRINES_I18N','V14_FAVOURED_I18N','V14_LIMITS_I18N','V14_BACKUPS_I18N','V14_SCHEDULE_I18N','labels','sources','bosses'])
   check(Boolean(dictionaries[name]), 'Missing locale dictionary ' + name);
 for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
@@ -331,6 +331,33 @@ for (const language of ['ru','en']) {
 
 compareTranslations('portal', pt.ru, pt.en);
 const dfpBody = read('js/drop-feed-portal.js');
+const dfView = scripts.get('js/drop-feed-view.js');
+const dfAdmin = scripts.get('js/drop-feed.js');
+const webServerCs = read('../Server/WebEditorServer.cs');
+check(dfView && read('portal.html').includes('/js/drop-feed-view.js') && html.includes('/js/drop-feed-view.js'),
+  'P2B shared drop-feed-view.js imported on both admin and portal');
+check(webServerCs.includes('"/js/drop-feed-view.js"'),
+  'P2B WebEditorServer.cs whitelists /js/drop-feed-view.js for guest portal 7076');
+check(!/\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/.test([dfView, dfAdmin, dfpBody].join('\n')),
+  'P2B pure DOM on admin, portal, and shared drop feed view');
+for (const tone of ['mirror','t0','t1','unique','uber','boss','foil','card','sixlink','gem','idol','reliquary','foulborn','fractured','synth','corrupt','league','scarab','currency','rare','mtx']) {
+  check(read('styles.css').includes('.df-entry.df-tone-' + tone), 'P2B missing CSS tone .df-tone-' + tone);
+}
+{
+  const dfv = vm.runInNewContext(dfView + '\ndropFeedView');
+  check(dfv.resolveVisualTone({ category: 'currency', itemName: 'Mirror of Kalandra' }) === 'mirror'
+    && dfv.resolveVisualTone({ category: 'currency', itemName: 'Divine Orb' }) === 'currency'
+    && dfv.resolveVisualTone({ category: 'unique', itemName: 'Mageblood', tier: 'T0' }) === 't0'
+    && dfv.resolveVisualTone({ category: 'boss_unique', itemName: "Watcher's Eye" }) === 'boss'
+    && dfv.resolveVisualTone({ category: 'uber_unique', itemName: 'Nimis' }) === 'uber'
+    && dfv.resolveVisualTone({ category: 'awakened_foil', itemName: 'Mageblood', foil: true }) === 'foil'
+    && dfv.resolveVisualTone({ category: 'six_link', itemName: 'Vaal Regalia', links: 6 }) === 'sixlink'
+    && dfv.resolveVisualTone({ category: 'card', itemName: 'The Doctor' }) === 'card'
+    && dfv.resolveVisualTone({ category: 'card', itemName: 'The Apothecary' }) === 'mirror'
+    && dfv.resolveVisualTone({ category: 'idol', itemName: 'Conqueror Idol' }) === 'idol'
+    && dfv.resolveVisualTone({ category: 'mtx', itemName: 'Celestial Cat Pet' }) === 'mtx',
+    'P2B resolveVisualTone distinguishes Mirror/Jackpot vs Divine, T0, Boss, Uber, Foil, 6L, Card, Idol, MTX');
+}
 const dfpMatch = dfpBody.match(/const DFP_I18N = (\{[\s\S]*?^  \});/m);
 check(Boolean(dfpMatch), 'drop-feed-portal.js missing DFP_I18N');
 if (dfpMatch) {

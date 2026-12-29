@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 
 namespace BalanceStudio;
@@ -58,9 +57,12 @@ public sealed partial class WebEditorServer
             string? category = qs["category"];
             string? league = qs["league"];
             string? q = qs["q"];
+            string? source = qs["source"];
+            string? tier = qs["tier"];
+            string? period = qs["period"];
 
             var cfg = _state.Current.EffectiveDropFeed;
-            var res = _dropFeed?.QueryAdmin(sinceVersion, category, league, q)
+            var res = _dropFeed?.QueryAdmin(sinceVersion, category, league, q, source, tier, period)
                 ?? new DropFeedQueryResult<DropFeedEntry>(1, true, [], 0, []);
 
             if (!res.Changed)
@@ -126,8 +128,16 @@ public sealed partial class WebEditorServer
                     case "scarab": scarabs.Add(dto); break;
                 }
             }
+            var uniques = new List<object>();
+            var seenUniqueNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var u in _lootCatalog.Uniques)
+            {
+                if (!string.IsNullOrWhiteSpace(u.Name) && seenUniqueNames.Add(u.Name))
+                    uniques.Add(new { Id = u.BaseTypeId, u.Name });
+            }
             catalog = new
             {
+                Uniques = uniques,
                 Currencies = currencies,
                 Cards = cards,
                 Scarabs = scarabs,
@@ -141,11 +151,14 @@ public sealed partial class WebEditorServer
             FeedVersion = stats.Version,
             Config = cfg,
             Stats = stats,
+            Categories = DropFeedService.ValidCategories,
             Defaults = new
             {
+                Unique = DropFeedConfig.DefaultUniqueAllowlist,
                 Currency = DropFeedConfig.DefaultCurrencyAllowlist,
                 Card = DropFeedConfig.DefaultCardAllowlist,
                 Scarab = DropFeedConfig.DefaultScarabAllowlist,
+                ChatExcluded = DropFeedConfig.DefaultChatExcludedCategories,
             },
             Catalog = catalog,
             ConfigFilePath = BalanceStudioState.DropFeedConfigFilePath,
@@ -177,8 +190,11 @@ public sealed partial class WebEditorServer
         string? category = qs["category"];
         string? league = qs["league"];
         string? q = qs["q"];
+        string? source = qs["source"];
+        string? tier = qs["tier"];
+        string? period = qs["period"];
 
-        var res = _dropFeed?.QueryPortal(sinceVersion, category, league, q)
+        var res = _dropFeed?.QueryPortal(sinceVersion, category, league, q, source, tier, period)
             ?? new DropFeedQueryResult<PublicDropFeedEntry>(curVersion, true, [], 0, []);
 
         if (!res.Changed)

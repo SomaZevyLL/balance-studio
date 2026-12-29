@@ -1,17 +1,14 @@
-// ===== DROP FEED ADMIN SUBTAB (7075) =====
+// ===== DROP FEED ADMIN SUBTAB (7075) — PURE DOM + BSUI CARDS =====
 let dropFeedLoaded = false;
-let dropFeedState = null;       // { config, stats, defaults, catalog, feedVersion }
+let dropFeedState = null;       // { config, stats, defaults, catalog, categories, feedVersion }
 let dropFeedEntries = [];       // DropFeedEntry[]
 let dropFeedLeagues = [];       // string[]
 let dropFeedTotalCount = 0;
 let dropFeedDirty = false;
 let dropFeedLastVersion = 0;
-let dropFeedFilterCat = '';
-let dropFeedFilterLeague = '';
-let dropFeedFilterQuery = '';
 let dropFeedPollTimer = null;
-let dropFeedSearchTimer = null;
 let dropFeedVisBound = false;
+let dropFeedController = null;
 const dfConfigRequest = latestRequest();
 const dfEntriesRequest = latestRequest();
 
@@ -20,21 +17,48 @@ const DROP_FEED_I18N = {
     badgeOn: 'Лента включена',
     badgeOff: 'Выключено',
     settingsTitle: 'Настройки ленты редкого дропа',
-    settingsSub: 'Объявления редких находок в игровом чате (кликабельный линк 0x0017) и живая лента на портале 7076. Изменения настроек записываются в историю ревизий отдельно от лога дропов.',
+    settingsSub: 'Мульти-теги, раздельные каналы (игровой чат 0x0017 и веб-лента / портал 7076), защита неопознанных уников и белые списки. Изменения настроек записываются в ревизии отдельно от журнала дропов.',
+    cardCoreTitle: 'Основные настройки и каналы',
+    cardCoreDesc: 'Управление активностью ленты, каналами публикации и защитой неопознанных уников.',
+    cardRareTitle: 'Редкие категории (включены по умолчанию)',
+    cardRareDesc: 'Покрывают ключевые редкие находки без спама в чате и ленте.',
+    cardOptTitle: 'Опциональные категории (выключены по умолчанию)',
+    cardOptDesc: 'Включайте по желанию — могут чаще срабатывать на высокоуровневых картах.',
+    cardAllowTitle: 'Белые списки (независимо от весов и тиров)',
+    cardAllowDesc: 'Особо ценные уники, валюта, гадальные карты и редкие скарабеи.',
     enabled: 'Включить ленту редкого дропа',
-    enabledHint: 'При отключении хук дропа выходит за O(1) без аллокаций и ничего не записывает.',
+    enabledHint: 'При отключении хуки дропа выходят за O(1) без аллокаций и ничего не записывают.',
     announceInChat: 'Объявлять в игровом чате (линк предмета 0x0017)',
+    publishToWebFeed: 'Записывать находки в веб-ленту и историю на диске',
     showOnPortal: 'Показывать вкладку «Лента дропа» на гостевом портале 7076',
-    includeUniques: 'Уникальные предметы по тиру',
-    maxUniqueTier: 'Максимальный тир уника',
-    includeBossUniques: 'Босс-уники (EncounterOnly, независимо от тира)',
-    includeSixLinks: '6-линки (6 связанных гнёзд)',
-    includeAwakenedAndFoil: 'Пробуждённые камни (Awakened) и Foil / Reliquary',
-    revealUnidUnique: 'Писать название неопознанного уника в тексте (ссылка остаётся без спойлера роллов)',
+    revealUnidUnique: 'Показывать название неопознанного уника (при выкл. скрываются имя, тир, моды и иконка подменяется базовой)',
     maxHistory: 'Лимит записей истории (50–500)',
-    allowCurrency: 'Белый список валюты',
-    allowCard: 'Белый список гадальных карт',
-    allowScarab: 'Белый список скарабеев',
+    chatExcludeLbl: 'Исключить из игрового чата (оставить только в веб-ленте)',
+    chatExcludeHint: 'Отмеченные категории записываются в веб-ленту, но не спамят в общий чат.',
+    includeUniques: 'Уникальные предметы по тиру',
+    maxUniqueTier: 'Макс. тир уника',
+    includeUniqueAllow: 'Белый список особо ценных уников (игнорирует тир весов)',
+    includeUberUniques: 'Убер-уники (Uber-пул боссов)',
+    includeBossUniques: 'Босс-уники (EncounterOnly / пулы боссов)',
+    includeFoulborn: 'Foulborn / Vestigial предметы',
+    includeReliquaryKeys: 'Ключи реликвария, Valdo Puzzle Box и Forbidden Tome',
+    includeUberFragments: 'Убер-фрагменты боссов (Cosmic / Reality / Devouring и др.)',
+    includeIdols: 'Уникальные и высокотировые редкие Идолы',
+    includeLeagueSpecial: 'Лиговые предметы: Татуировки, Знамения и Allflame',
+    includeAwakenedAndFoil: 'Пробуждённые камни (Awakened) и Foil / Reliquary',
+    includeHighLevelGems: 'Камни 21/20, 21/23, 20/23 и Vaal 21',
+    includeCosmetics: 'Косметика (MTX / Питомцы / Убежища / Mystery Box)',
+    includeSixLinks: '6-линки (6 связанных гнёзд)',
+    includeFractured: 'Фрактурные предметы (Fractured)',
+    fracturedMinIlvl: 'Мин. ilvl фрактура (0 = любой)',
+    includeSynthesised: 'Синтезированные предметы (Synthesised)',
+    includeDoubleCorrupt: 'Двойные осквернения (2+ имплицита), Heist-базы и Replica',
+    includeRareJewelsMaps: 'Карты T17 и Cluster / Abyss самоцветы высокого ilvl',
+    rareJewelMinIlvl: 'Мин. ilvl самоцветов (0 = любой)',
+    allowUnique: 'Особо ценные уники',
+    allowCurrency: 'Валюта',
+    allowCard: 'Гадальные карты',
+    allowScarab: 'Скарабеи',
     addPh: 'Название или BaseItemTypes.Id...',
     addBtn: '+ Добавить',
     restoreDef: 'По умолчанию',
@@ -46,10 +70,7 @@ const DROP_FEED_I18N = {
     on: 'Вкл.',
     off: 'Выкл.',
     feedTitle: 'Живая лента находок',
-    feedPollHint: 'Автообновление каждые 4 с при открытой вкладке',
-    allCategories: 'Все категории',
-    allLeagues: 'Все лиги',
-    searchPh: 'Поиск по предмету, базе, персонажу, аккаунту или зоне...',
+    feedPollHint: 'Автообновление каждые 4 с · клик по строке раскрывает свойства',
     refresh: 'Обновить',
     clearFeed: 'Очистить ленту',
     confirmClear: 'Очистить всю сохранённую историю ленты дропа? Настройки фильтров сохранятся.',
@@ -62,42 +83,77 @@ const DROP_FEED_I18N = {
     emptyFeedOff: 'Лента дропа сейчас выключена. Включите тумблер выше и сохраните настройки, чтобы фиксировать редкие находки.',
     emptyFeedNone: 'Пока нет записанных редких находок.',
     emptyFeedFiltered: 'Нет находок, подходящих под выбранные фильтры.',
-    shadowBannedBadge: 'Shadow-banned',
-    unidentifiedTag: 'Неопозн.',
-    corruptedTag: 'Оскверн.',
-    foilTag: 'Foil',
-    areaLvlShort: lvl => `ур. ${lvl}`,
+    loading: 'Загрузка…',
     saveBtn: 'Сохранить',
     resetBtn: 'Сбросить',
     cats: {
-      unique: 'Уник',
+      uber_unique: 'Убер-уник',
       boss_unique: 'Босс-уник',
+      unique: 'Уник',
       currency: 'Валюта',
       card: 'Карта',
       scarab: 'Скарабей',
-      six_link: '6-линк',
+      reliquary_key: 'Ключ / Valdo',
+      uber_fragment: 'Убер-фрагмент',
       awakened_foil: 'Awakened / Foil',
+      foulborn_vestigial: 'Foulborn / Vestigial',
+      idol: 'Идол',
+      league_special: 'Лига (Тату/Знамения)',
+      six_link: '6-линк',
+      fractured: 'Фрактур',
+      synthesised: 'Синтез',
+      influenced_double_corrupt: '2×Оскв. / Heist',
+      rare_jewels_maps: 'T17 / Самоцвет',
+      mtx: 'MTX',
+      mystery_box: 'Коробка MTX',
     },
   },
   en: {
     badgeOn: 'Feed enabled',
     badgeOff: 'Disabled',
     settingsTitle: 'Rare Drop Feed Settings',
-    settingsSub: 'Announces rare drops in in-game chat (clickable 0x0017 item link) and streams them to guest portal 7076. Config revisions are tracked separately from live drop history.',
+    settingsSub: 'Multi-tag rules, separate in-game chat (0x0017) vs web feed / portal 7076 channels, unidentified unique privacy protection, and allowlists. Config revisions are tracked separately from drop history.',
+    cardCoreTitle: 'Core Settings & Channels',
+    cardCoreDesc: 'Control master activation, publication channels, and unidentified unique masking.',
+    cardRareTitle: 'Core Rare Categories (Enabled by Default)',
+    cardRareDesc: 'Covers high-value drops without spamming chat or the live feed.',
+    cardOptTitle: 'Optional Categories (Disabled by Default)',
+    cardOptDesc: 'Opt-in rules that may fire more frequently in endgame maps.',
+    cardAllowTitle: 'Allowlists (Independent of Weights & Tiers)',
+    cardAllowDesc: 'Chase uniques, currency, divination cards, and rare scarabs.',
     enabled: 'Enable rare drop feed',
-    enabledHint: 'When disabled, the ground-drop observer returns in O(1) with zero allocations.',
+    enabledHint: 'When disabled, drop observers return in O(1) with zero allocations.',
     announceInChat: 'Announce in in-game chat (native 0x0017 item link)',
+    publishToWebFeed: 'Record drops in web feed and disk history',
     showOnPortal: 'Show Drop Feed tab on guest portal 7076',
+    revealUnidUnique: 'Reveal unidentified unique name (when off: hides name, tier, mods & swaps icon to base)',
+    maxHistory: 'Max history entries (50-500)',
+    chatExcludeLbl: 'Exclude from in-game chat (keep in web feed only)',
+    chatExcludeHint: 'Selected categories still appear in the web feed without announcing in chat.',
     includeUniques: 'Tiered unique items',
     maxUniqueTier: 'Max unique tier',
-    includeBossUniques: 'Boss-only uniques (EncounterOnly, any tier)',
-    includeSixLinks: '6-links (6 linked sockets)',
+    includeUniqueAllow: 'Chase unique allowlist (ignores weight tier)',
+    includeUberUniques: 'Uber uniques (Uber boss pools)',
+    includeBossUniques: 'Boss uniques (EncounterOnly / boss pools)',
+    includeFoulborn: 'Foulborn / Vestigial items',
+    includeReliquaryKeys: 'Reliquary Keys, Valdo Puzzle Box & Forbidden Tome',
+    includeUberFragments: 'Uber boss fragments (Cosmic / Reality / Devouring, etc.)',
+    includeIdols: 'Unique & high-tier rare Idols',
+    includeLeagueSpecial: 'League specials: Tattoos, Omens & Allflame Embers',
     includeAwakenedAndFoil: 'Awakened gems & Foil / Reliquary items',
-    revealUnidUnique: 'Show unidentified unique name in text (link stays spoiler-free)',
-    maxHistory: 'Max history entries (50-500)',
-    allowCurrency: 'Currency allowlist',
-    allowCard: 'Divination card allowlist',
-    allowScarab: 'Scarab allowlist',
+    includeHighLevelGems: 'Gems 21/20, 21/23, 20/23 & Vaal 21',
+    includeCosmetics: 'Cosmetics (MTX / Pets / Hideouts / Mystery Boxes)',
+    includeSixLinks: '6-links (6 linked sockets)',
+    includeFractured: 'Fractured items',
+    fracturedMinIlvl: 'Min fractured ilvl (0 = any)',
+    includeSynthesised: 'Synthesised items',
+    includeDoubleCorrupt: 'Double-corrupted implicits (2+), Heist bases & Replicas',
+    includeRareJewelsMaps: 'T17 maps & high-ilvl Cluster / Abyss jewels',
+    rareJewelMinIlvl: 'Min jewel ilvl (0 = any)',
+    allowUnique: 'Chase uniques',
+    allowCurrency: 'Currency',
+    allowCard: 'Divination cards',
+    allowScarab: 'Scarabs',
     addPh: 'Item name or BaseItemTypes.Id...',
     addBtn: '+ Add',
     restoreDef: 'Defaults',
@@ -109,10 +165,7 @@ const DROP_FEED_I18N = {
     on: 'On',
     off: 'Off',
     feedTitle: 'Live Drop Feed',
-    feedPollHint: 'Auto-refreshes every 4s while tab is visible',
-    allCategories: 'All categories',
-    allLeagues: 'All leagues',
-    searchPh: 'Search item, base, character, account, or area...',
+    feedPollHint: 'Auto-refreshes every 4s · click a row to inspect details',
     refresh: 'Refresh',
     clearFeed: 'Clear feed',
     confirmClear: 'Clear all recorded drop feed history? Your filter settings will be preserved.',
@@ -125,24 +178,37 @@ const DROP_FEED_I18N = {
     emptyFeedOff: 'Drop feed is currently disabled. Enable the toggle above and click Save to start recording rare drops.',
     emptyFeedNone: 'No rare drops recorded yet.',
     emptyFeedFiltered: 'No drops match the active filters.',
-    shadowBannedBadge: 'Shadow-banned',
-    unidentifiedTag: 'Unid',
-    corruptedTag: 'Corrupted',
-    foilTag: 'Foil',
-    areaLvlShort: lvl => `lvl ${lvl}`,
+    loading: 'Loading…',
     saveBtn: 'Save',
     resetBtn: 'Reset',
     cats: {
-      unique: 'Unique',
+      uber_unique: 'Uber Unique',
       boss_unique: 'Boss Unique',
+      unique: 'Unique',
       currency: 'Currency',
       card: 'Div. Card',
       scarab: 'Scarab',
-      six_link: '6-Link',
+      reliquary_key: 'Key / Valdo',
+      uber_fragment: 'Uber Fragment',
       awakened_foil: 'Awakened / Foil',
+      foulborn_vestigial: 'Foulborn / Vestigial',
+      idol: 'Idol',
+      league_special: 'League Special',
+      six_link: '6-Link',
+      fractured: 'Fractured',
+      synthesised: 'Synthesised',
+      influenced_double_corrupt: '2xCorrupt / Heist',
+      rare_jewels_maps: 'T17 / Jewel',
+      mtx: 'MTX',
+      mystery_box: 'Mystery Box',
     },
   },
 };
+
+const DF_CHAT_EXCLUDABLE_CATS = [
+  'six_link', 'fractured', 'synthesised', 'rare_jewels_maps',
+  'influenced_double_corrupt', 'league_special', 'foulborn_vestigial', 'idol', 'scarab', 'mtx',
+];
 
 function dfT() {
   return DROP_FEED_I18N[lang] || DROP_FEED_I18N.ru;
@@ -152,31 +218,54 @@ function defaultDropFeedConfig() {
   return {
     enabled: false,
     announceInChat: true,
+    publishToWebFeed: true,
     showOnPortal: true,
+    chatExcludedCategories: ['six_link', 'fractured', 'synthesised', 'rare_jewels_maps'],
     maxHistoryEntries: 300,
     includeUniques: true,
     maxUniqueTier: 1,
+    includeUniqueAllowlistEnabled: true,
+    includeUniqueAllowlist: [
+      'Mageblood', 'Headhunter', 'Original Sin', 'Nimis', 'Progenesis',
+      'Ashes of the Stars', "Watcher's Eye", 'Forbidden Flame', 'Forbidden Flesh',
+      'Glorious Vanity', 'Lethal Pride', 'Brutal Restraint', 'Militant Faith',
+      'Elegant Hubris', 'Defiance of Destiny', 'The Squire', "Kalandra's Touch",
+    ],
     includeBossUniques: true,
-    includeSixLinks: true,
+    includeUberUniques: true,
+    includeFoulbornAndVestigial: true,
+    includeReliquaryKeys: true,
+    includeUberFragments: true,
+    includeIdols: true,
+    includeLeagueSpecial: true,
     includeAwakenedAndFoil: true,
+    includeHighLevelGems: true,
+    includeCosmetics: true,
+    includeSixLinks: false,
+    includeFractured: false,
+    fracturedMinItemLevel: 82,
+    includeSynthesised: false,
+    includeInfluencedDoubleCorrupt: false,
+    includeRareJewelsAndMaps: false,
+    rareJewelMinItemLevel: 84,
     includeCurrencyAllowlist: [
-      'Mirror of Kalandra',
-      "Hinekora's Lock",
-      'Divine Orb',
-      'Reflecting Mist',
-      'Sacred Orb',
-      'Fracturing Orb',
+      'Mirror of Kalandra', "Hinekora's Lock", 'Divine Orb',
+      'Reflecting Mist', 'Sacred Orb', 'Fracturing Orb',
     ],
     includeCardAllowlist: [
-      'The Apothecary',
-      'House of Mirrors',
-      'The Doctor',
-      'Unrequited Love',
-      'The Price of Devotion',
-      'The Fiend',
-      'Seven Years Bad Luck',
+      'The Apothecary', 'House of Mirrors', 'The Doctor',
+      'Unrequited Love', 'The Price of Devotion', 'The Fiend', 'Seven Years Bad Luck',
     ],
-    includeScarabAllowlist: [],
+    includeScarabAllowlist: [
+      'Horned Scarab of Tradition', 'Horned Scarab of Preservation',
+      'Horned Scarab of Glittering', 'Horned Scarab of Bloodlines',
+      'Horned Scarab of Awakening', 'Horned Scarab of Pandemonium',
+      'Legion Scarab of Eternal Conflict', 'Blight Scarab of Blooming',
+      'Blight Scarab of Invigoration', 'Harvest Scarab of Cornucopia',
+      'Domination Scarab of Terrors', 'Essence Scarab of Calcification',
+      'Ultimatum Scarab of Catalysing', 'Ambush Scarab of Containment',
+      'Cartography Scarab of Risk', 'Divination Scarab of Pilfering',
+    ],
     revealUnidentifiedUniqueName: true,
   };
 }
@@ -193,10 +282,6 @@ function stopDropFeedAdminPolling() {
   if (dropFeedPollTimer) {
     clearInterval(dropFeedPollTimer);
     dropFeedPollTimer = null;
-  }
-  if (dropFeedSearchTimer) {
-    clearTimeout(dropFeedSearchTimer);
-    dropFeedSearchTimer = null;
   }
 }
 
@@ -240,9 +325,6 @@ async function loadDropFeedEntries(incremental) {
   const params = new URLSearchParams();
   if (incremental && dropFeedLastVersion > 0)
     params.set('sinceVersion', String(dropFeedLastVersion));
-  if (dropFeedFilterCat) params.set('category', dropFeedFilterCat);
-  if (dropFeedFilterLeague) params.set('league', dropFeedFilterLeague);
-  if (dropFeedFilterQuery.trim()) params.set('q', dropFeedFilterQuery.trim());
 
   const qs = params.toString();
   const r = await apiRequest('/api/drop-feed/entries' + (qs ? '?' + qs : ''), { cache: 'no-store' }, dfEntriesRequest.begin());
@@ -259,14 +341,14 @@ async function loadDropFeedEntries(incremental) {
     dropFeedLeagues = r.data.leagues;
 
   if (isDropFeedAdminActive()) {
-    updateDropFeedListDom();
+    updateDropFeedListDom(incremental);
   }
 }
 
 function mountDropFeedAdmin(root) {
   if (!root) return;
   if (!dropFeedState) {
-    root.innerHTML = `<div class="card studio-empty-note standalone">${lang === 'ru' ? 'Загрузка…' : 'Loading…'}</div>`;
+    root.replaceChildren(dropFeedView.el('div', 'card studio-empty-note standalone', dfT().loading));
     loadDropFeedAdmin();
     return;
   }
@@ -275,129 +357,109 @@ function mountDropFeedAdmin(root) {
   startDropFeedAdminPolling();
 }
 
-function formatDropFeedTime(iso) {
-  if (!iso) return '—';
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return esc(iso);
-  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-  if (diffSec < 60) return lang === 'ru' ? `${diffSec} с назад` : `${diffSec}s ago`;
-  const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return lang === 'ru' ? `${diffMin} мин назад` : `${diffMin}m ago`;
-  const diffHr = Math.floor(diffMin / 60);
-  if (diffHr < 24) return lang === 'ru' ? `${diffHr} ч назад` : `${diffHr}h ago`;
-  const d = new Date(ts);
-  return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
+function updateDropFeedListDom(isLivePoll) {
+  const kpiEl = $('dfKpiStoredVal');
+  if (kpiEl) kpiEl.textContent = String(dropFeedTotalCount || dropFeedEntries.length || 0);
+  if (dropFeedController) {
+    dropFeedController.setLang(lang);
+    dropFeedController.setData(dropFeedEntries, dropFeedLeagues, dropFeedTotalCount, !!isLivePoll);
+  }
 }
 
-function dfIconKind(cat) {
-  if (cat === 'unique' || cat === 'boss_unique') return 'unique';
-  if (cat === 'currency' || cat === 'scarab') return 'currency';
-  if (cat === 'awakened_foil') return 'gem';
-  return 'item';
+function dfListProp(key) {
+  if (key === 'unique') return 'includeUniqueAllowlist';
+  if (key === 'currency') return 'includeCurrencyAllowlist';
+  if (key === 'card') return 'includeCardAllowlist';
+  return 'includeScarabAllowlist';
 }
 
-function renderDropFeedChips(listKey, items, datalistId, t) {
-  const chips = (items || []).length === 0
-    ? `<span class="df-chip-empty">${esc(t.emptyList)}</span>`
-    : items.map((val, idx) =>
-        `<span class="df-chip"><span>${esc(val)}</span><button type="button" class="df-chip-x" data-df-rm="${listKey}" data-df-idx="${idx}" aria-label="Remove">×</button></span>`
-      ).join('');
-  return `<div class="df-allow-block" data-df-list="${listKey}">
-    <div class="df-allow-head">
-      <strong>${esc(listKey === 'currency' ? t.allowCurrency : listKey === 'card' ? t.allowCard : t.allowScarab)} (${(items || []).length})</strong>
-      <button type="button" class="btn sm" data-df-def="${listKey}">${esc(t.restoreDef)}</button>
-    </div>
-    <div class="df-chip-wrap">${chips}</div>
-    <div class="df-allow-add">
-      <input type="text" class="input-sm" list="${datalistId}" data-df-input="${listKey}" placeholder="${esc(t.addPh)}">
-      <button type="button" class="btn sm" data-df-add="${listKey}">${esc(t.addBtn)}</button>
-    </div>
-  </div>`;
+function buildAllowlistBlock(listKey, title, items, datalistId, t, onMutate) {
+  const { el } = dropFeedView;
+  const block = el('div', 'df-allow-block');
+  block.dataset.dfList = listKey;
+
+  const head = el('div', 'df-allow-head');
+  head.append(el('strong', '', `${title} (${(items || []).length})`));
+  const defBtn = el('button', 'btn sm', t.restoreDef, { type: 'button' });
+  defBtn.onclick = () => {
+    const defs = dropFeedState?.defaults || {};
+    const fb = defaultDropFeedConfig();
+    const prop = dfListProp(listKey);
+    const preset = listKey === 'unique' ? (defs.unique || fb.includeUniqueAllowlist)
+      : listKey === 'currency' ? (defs.currency || fb.includeCurrencyAllowlist)
+      : listKey === 'card' ? (defs.card || fb.includeCardAllowlist)
+      : (defs.scarab || fb.includeScarabAllowlist);
+    onMutate(prop, [...preset]);
+  };
+  head.append(defBtn);
+
+  const chipWrap = el('div', 'df-chip-wrap');
+  if (!items || items.length === 0) {
+    chipWrap.append(el('span', 'df-chip-empty', t.emptyList));
+  } else {
+    items.forEach((val, idx) => {
+      const chip = el('span', 'df-chip');
+      chip.append(el('span', '', val));
+      const rm = el('button', 'df-chip-x', '×', { type: 'button' });
+      rm.setAttribute('aria-label', 'Remove ' + val);
+      rm.onclick = () => {
+        const next = [...items];
+        next.splice(idx, 1);
+        onMutate(dfListProp(listKey), next);
+      };
+      chip.append(rm);
+      chipWrap.append(chip);
+    });
+  }
+
+  const addRow = el('div', 'df-allow-add');
+  const inp = el('input', 'input-sm', null, { type: 'text', placeholder: t.addPh });
+  inp.setAttribute('list', datalistId);
+  const addBtn = el('button', 'btn sm', t.addBtn, { type: 'button' });
+  const doAdd = () => {
+    const val = (inp.value || '').trim();
+    if (!val) return;
+    const cur = [...(items || [])];
+    if (!cur.some(x => x.toLowerCase() === val.toLowerCase())) {
+      cur.push(val);
+      onMutate(dfListProp(listKey), cur);
+    }
+  };
+  addBtn.onclick = doAdd;
+  inp.onkeydown = e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      doAdd();
+    }
+  };
+  addRow.append(inp, addBtn);
+
+  block.append(head, chipWrap, addRow);
+  return block;
 }
 
-function renderDropFeedDatalist(id, items) {
-  if (!Array.isArray(items) || items.length === 0) return `<datalist id="${id}"></datalist>`;
+function buildDatalist(id, items) {
+  const dl = document.createElement('datalist');
+  dl.id = id;
+  if (!Array.isArray(items)) return dl;
   const seen = new Set();
-  const opts = [];
   for (const x of items) {
     if (!x || !x.name || seen.has(x.name)) continue;
     seen.add(x.name);
-    opts.push(`<option value="${esc(x.name)}"></option>`);
+    const opt = document.createElement('option');
+    opt.value = x.name;
+    dl.append(opt);
   }
-  return `<datalist id="${id}">${opts.join('')}</datalist>`;
-}
-
-function renderDropFeedEntryRows(entries, cfg, t, isAdmin) {
-  if (!entries || entries.length === 0) {
-    const hasFilter = !!(dropFeedFilterCat || dropFeedFilterLeague || dropFeedFilterQuery.trim());
-    const msg = !cfg.enabled && dropFeedTotalCount === 0
-      ? t.emptyFeedOff
-      : hasFilter ? t.emptyFeedFiltered : t.emptyFeedNone;
-    return `<div class="df-empty">${esc(msg)}</div>`;
-  }
-
-  return `<div class="df-list">${entries.map(e => {
-    const cat = e.category || 'unique';
-    const catLbl = (t.cats && t.cats[cat]) || cat;
-    const iconHtml = typeof bsIco === 'function'
-      ? bsIco(e.iconArt || '', dfIconKind(cat), 'df-ico')
-      : '';
-    const tags = [];
-    if (e.tier) tags.push(`<span class="df-tag df-tag-tier">${esc(e.tier)}</span>`);
-    if (e.stackSize > 1) tags.push(`<span class="df-tag">×${Number(e.stackSize)}</span>`);
-    if (e.links >= 6) tags.push(`<span class="df-tag df-tag-link">${Number(e.links)}L</span>`);
-    if (e.foil) tags.push(`<span class="df-tag df-tag-foil">${esc(t.foilTag)}</span>`);
-    if (e.corrupted) tags.push(`<span class="df-tag df-tag-corrupt">${esc(t.corruptedTag)}</span>`);
-    if (e.identified === false) tags.push(`<span class="df-tag df-tag-unid">${esc(t.unidentifiedTag)}</span>`);
-    if (isAdmin && e.shadowBanned) tags.push(`<span class="df-tag df-tag-shadow">${esc(t.shadowBannedBadge)}</span>`);
-    const baseSub = e.baseType && e.baseType !== e.itemName ? `<span class="df-base">${esc(e.baseType)}</span>` : '';
-    const accPart = isAdmin && e.account ? ` <span class="df-acc">(${esc(e.account)})</span>` : '';
-    const areaLvl = e.areaLevel > 0 ? ` · ${esc(t.areaLvlShort(e.areaLevel))}` : '';
-    return `<div class="df-row df-cat-${esc(cat)}${e.shadowBanned ? ' is-shadow' : ''}">
-      <div class="df-row-ico">${iconHtml}</div>
-      <div class="df-row-main">
-        <div class="df-row-top">
-          <span class="df-cat-badge df-cat-${esc(cat)}">${esc(catLbl)}</span>
-          <strong class="df-item-name">${esc(e.itemName)}</strong>
-          ${baseSub}
-          <span class="df-tags">${tags.join('')}</span>
-        </div>
-        <div class="df-row-meta">
-          <span class="df-player">${esc(e.character || 'Exile')}${accPart}</span>
-          <span class="df-sep">·</span>
-          <span class="df-area">${esc(e.areaName || 'Wraeclast')}${areaLvl}</span>
-          <span class="df-sep">·</span>
-          <span class="df-league">${esc(e.league || 'Standard')}</span>
-        </div>
-      </div>
-      <div class="df-row-time" title="${esc(e.timestampUtc || '')}">${formatDropFeedTime(e.timestampUtc)}</div>
-    </div>`;
-  }).join('')}</div>`;
-}
-
-function updateDropFeedListDom() {
-  const t = dfT();
-  const cfg = (dropFeedState && dropFeedState.config) || defaultDropFeedConfig();
-  const listHost = $('dfEntriesHost');
-  if (listHost) listHost.innerHTML = renderDropFeedEntryRows(dropFeedEntries, cfg, t, true);
-  const kpiEl = $('dfKpiStoredVal');
-  if (kpiEl) kpiEl.textContent = String(dropFeedTotalCount || dropFeedEntries.length || 0);
-  const lgSel = $('dfFilterLeague');
-  if (lgSel) {
-    const prev = dropFeedFilterLeague;
-    const opts = [`<option value="">${esc(t.allLeagues)}</option>`]
-      .concat(dropFeedLeagues.map(lg => `<option value="${esc(lg)}"${lg === prev ? ' selected' : ''}>${esc(lg)}</option>`));
-    lgSel.innerHTML = opts.join('');
-    lgSel.value = prev;
-  }
+  return dl;
 }
 
 function renderDropFeedAdmin() {
   const root = $('chContent');
   if (!root || chSubTab !== 'dropfeed') return;
   const t = dfT();
-  const cfg = (dropFeedState && dropFeedState.config) || defaultDropFeedConfig();
-  const catalog = (dropFeedState && dropFeedState.catalog) || { currencies: [], cards: [], scarabs: [] };
+  const cfg = { ...defaultDropFeedConfig(), ...(dropFeedState && dropFeedState.config) };
+  const catalog = (dropFeedState && dropFeedState.catalog) || { uniques: [], currencies: [], cards: [], scarabs: [] };
+  const { el } = dropFeedView;
 
   const badge = $('chActiveBadge');
   if (badge) {
@@ -407,248 +469,262 @@ function renderDropFeedAdmin() {
   const subBtn = $('chSubBtnDropFeed');
   if (subBtn) subBtn.classList.toggle('has-draft', dropFeedDirty);
 
-  const tierOptions = [0, 1, 2, 3, 4, 5, 6].map(n =>
-    `<option value="${n}"${Number(cfg.maxUniqueTier) === n ? ' selected' : ''}>${n === 0 ? 'T0' : `T0–T${n}`}</option>`
-  ).join('');
+  const markDirty = () => {
+    readDropFeedFormIntoConfig();
+    dropFeedDirty = true;
+    const sb = $('chSubBtnDropFeed');
+    if (sb) sb.classList.add('has-draft');
+    if (typeof studioNav !== 'undefined') studioNav.refresh('challenges');
+  };
 
-  const catOptions = [`<option value="">${esc(t.allCategories)}</option>`]
-    .concat(Object.entries(t.cats).map(([k, v]) =>
-      `<option value="${esc(k)}"${dropFeedFilterCat === k ? ' selected' : ''}>${esc(v)}</option>`
-    )).join('');
+  const makeToggle = (opts) => {
+    const lbl = el('label', 'chk-label df-chk');
+    const cb = el('input', 'bs-toggle', null, { type: 'checkbox', id: opts.id, checked: !!opts.checked });
+    cb.onchange = markDirty;
+    const textWrap = el('span');
+    if (opts.hint) {
+      textWrap.append(el('strong', '', opts.label), el('small', '', opts.hint));
+    } else {
+      textWrap.textContent = opts.label;
+    }
+    lbl.append(cb, textWrap);
+    return lbl;
+  };
 
-  const lgOptions = [`<option value="">${esc(t.allLeagues)}</option>`]
-    .concat(dropFeedLeagues.map(lg =>
-      `<option value="${esc(lg)}"${dropFeedFilterLeague === lg ? ' selected' : ''}>${esc(lg)}</option>`
-    )).join('');
+  const makeNumberField = (opts) => {
+    const wrap = el('div', 'field df-num-field');
+    const lbl = el('label', '', opts.label);
+    lbl.setAttribute('for', opts.id);
+    const inp = el('input', 'input-sm', null, {
+      type: 'number', id: opts.id, min: opts.min, max: opts.max, step: opts.step, value: Number(opts.value),
+    });
+    inp.onchange = markDirty;
+    wrap.append(lbl, inp);
+    return wrap;
+  };
 
-  const dirtyBanner = dropFeedDirty
-    ? `<div class="studio-notice warning ch-unsaved">${esc(t.unsavedHint)}</div>`
-    : '';
+  const frag = document.createDocumentFragment();
+  if (dropFeedDirty) {
+    frag.append(el('div', 'studio-notice warning ch-unsaved', t.unsavedHint));
+  }
 
-  root.innerHTML = `${dirtyBanner}
-    <div class="card df-settings-card${cfg.enabled ? ' is-modified' : ''}" id="dropFeedPanel">
-      <div class="df-head">
-        <div>
-          <h3 class="df-title">${esc(t.settingsTitle)}</h3>
-          <div class="df-sub">${esc(t.settingsSub)}</div>
-        </div>
-      </div>
+  // Settings shell card
+  const settingsWrap = el('div', 'card df-settings-card' + (cfg.enabled ? ' is-modified' : ''));
+  settingsWrap.id = 'dropFeedPanel';
 
-      <div class="df-kpis">
-        <div class="kpi-tile"><span class="kpi-lbl">${esc(t.kpiStored)}</span><strong class="kpi-val" id="dfKpiStoredVal">${Number(dropFeedTotalCount || dropFeedState?.stats?.totalEntries || 0)}</strong></div>
-        <div class="kpi-tile"><span class="kpi-lbl">${esc(t.kpiChat)}</span><strong class="kpi-val">${esc(cfg.enabled && cfg.announceInChat ? t.on : t.off)}</strong></div>
-        <div class="kpi-tile"><span class="kpi-lbl">${esc(t.kpiPortal)}</span><strong class="kpi-val">${esc(cfg.enabled && cfg.showOnPortal ? t.on : t.off)}</strong></div>
-        <div class="kpi-tile"><span class="kpi-lbl">${esc(t.kpiMaxTier)}</span><strong class="kpi-val">${cfg.includeUniques ? (cfg.maxUniqueTier === 0 ? 'T0' : `T0–T${cfg.maxUniqueTier}`) : esc(t.off)}</strong></div>
-      </div>
+  const head = el('div', 'df-head');
+  const titleWrap = el('div');
+  titleWrap.append(el('h3', 'df-title', t.settingsTitle), el('div', 'df-sub', t.settingsSub));
+  head.append(titleWrap);
 
-      <div class="df-toggles-grid">
-        <label class="chk-label df-chk">
-          <input type="checkbox" class="bs-toggle" id="dfEnabled"${cfg.enabled ? ' checked' : ''}>
-          <span><strong>${esc(t.enabled)}</strong><small>${esc(t.enabledHint)}</small></span>
-        </label>
-        <label class="chk-label df-chk">
-          <input type="checkbox" class="bs-toggle" id="dfAnnounceInChat"${cfg.announceInChat !== false ? ' checked' : ''}>
-          <span>${esc(t.announceInChat)}</span>
-        </label>
-        <label class="chk-label df-chk">
-          <input type="checkbox" class="bs-toggle" id="dfShowOnPortal"${cfg.showOnPortal !== false ? ' checked' : ''}>
-          <span>${esc(t.showOnPortal)}</span>
-        </label>
-        <label class="chk-label df-chk">
-          <input type="checkbox" class="bs-toggle" id="dfIncludeUniques"${cfg.includeUniques !== false ? ' checked' : ''}>
-          <span>${esc(t.includeUniques)}</span>
-        </label>
-        <label class="chk-label df-chk">
-          <input type="checkbox" class="bs-toggle" id="dfIncludeBossUniques"${cfg.includeBossUniques !== false ? ' checked' : ''}>
-          <span>${esc(t.includeBossUniques)}</span>
-        </label>
-        <label class="chk-label df-chk">
-          <input type="checkbox" class="bs-toggle" id="dfIncludeSixLinks"${cfg.includeSixLinks !== false ? ' checked' : ''}>
-          <span>${esc(t.includeSixLinks)}</span>
-        </label>
-        <label class="chk-label df-chk">
-          <input type="checkbox" class="bs-toggle" id="dfIncludeAwakenedAndFoil"${cfg.includeAwakenedAndFoil !== false ? ' checked' : ''}>
-          <span>${esc(t.includeAwakenedAndFoil)}</span>
-        </label>
-        <label class="chk-label df-chk">
-          <input type="checkbox" class="bs-toggle" id="dfRevealUnid"${cfg.revealUnidentifiedUniqueName !== false ? ' checked' : ''}>
-          <span>${esc(t.revealUnidUnique)}</span>
-        </label>
-      </div>
+  const kpis = el('div', 'df-kpis');
+  const addKpi = (lbl, val, props) => {
+    const tile = el('div', 'kpi-tile');
+    const vEl = el('strong', 'kpi-val', val, props);
+    tile.append(el('span', 'kpi-lbl', lbl), vEl);
+    kpis.append(tile);
+  };
+  addKpi(t.kpiStored, String(dropFeedTotalCount || dropFeedState?.stats?.totalEntries || 0), { id: 'dfKpiStoredVal' });
+  addKpi(t.kpiChat, cfg.enabled && cfg.announceInChat ? t.on : t.off);
+  addKpi(t.kpiPortal, cfg.enabled && cfg.publishToWebFeed && cfg.showOnPortal ? t.on : t.off);
+  addKpi(t.kpiMaxTier, cfg.includeUniques ? (cfg.maxUniqueTier === 0 ? 'T0' : `T0–T${cfg.maxUniqueTier}`) : t.off);
 
-      <div class="df-params-row">
-        <div class="field">
-          <label for="dfMaxUniqueTier">${esc(t.maxUniqueTier)}</label>
-          <select id="dfMaxUniqueTier" class="input">${tierOptions}</select>
-        </div>
-        <div class="field">
-          <label for="dfMaxHistory">${esc(t.maxHistory)}</label>
-          <input type="number" id="dfMaxHistory" class="input" min="50" max="500" step="10" value="${Number(cfg.maxHistoryEntries || 300)}">
-        </div>
-      </div>
+  // 2-column BSUI group cards grid
+  const cardsGrid = el('div', 'df-bsui-grid');
 
-      <div class="df-allow-grid">
-        ${renderDropFeedChips('currency', cfg.includeCurrencyAllowlist, 'dfDatalistCurrency', t)}
-        ${renderDropFeedChips('card', cfg.includeCardAllowlist, 'dfDatalistCard', t)}
-        ${renderDropFeedChips('scarab', cfg.includeScarabAllowlist, 'dfDatalistScarab', t)}
-      </div>
-      ${renderDropFeedDatalist('dfDatalistCurrency', catalog.currencies)}
-      ${renderDropFeedDatalist('dfDatalistCard', catalog.cards)}
-      ${renderDropFeedDatalist('dfDatalistScarab', catalog.scarabs)}
-    </div>
+  // Card 1: Core & Channels
+  const cCore = BSUI.createGroupCard({ id: 'dfCardCore' });
+  cCore.setHeader(t.cardCoreTitle, t.cardCoreDesc);
+  cCore.body.classList.add('df-card-stack');
+  cCore.body.append(
+    makeToggle({ id: 'dfEnabled', label: t.enabled, checked: cfg.enabled, hint: t.enabledHint }),
+    makeToggle({ id: 'dfAnnounceInChat', label: t.announceInChat, checked: cfg.announceInChat !== false }),
+    makeToggle({ id: 'dfPublishToWebFeed', label: t.publishToWebFeed, checked: cfg.publishToWebFeed !== false }),
+    makeToggle({ id: 'dfShowOnPortal', label: t.showOnPortal, checked: cfg.showOnPortal !== false }),
+    makeToggle({ id: 'dfRevealUnid', label: t.revealUnidUnique, checked: cfg.revealUnidentifiedUniqueName !== false }),
+    makeNumberField({ id: 'dfMaxHistory', label: t.maxHistory, value: cfg.maxHistoryEntries ?? 300, min: 50, max: 500, step: 10 })
+  );
 
-    <div class="card df-feed-card">
-      <div class="df-head">
-        <div>
-          <h3 class="df-title">${esc(t.feedTitle)}</h3>
-          <div class="df-sub">${esc(t.feedPollHint)}</div>
-        </div>
-        <div class="df-head-actions">
-          <button type="button" class="btn sm" id="btnDfRefresh">${esc(t.refresh)}</button>
-          <button type="button" class="btn sm danger" id="btnDfClear">${esc(t.clearFeed)}</button>
-        </div>
-      </div>
-      <div class="df-toolbar">
-        <select id="dfFilterCat" class="input-sm">${catOptions}</select>
-        <select id="dfFilterLeague" class="input-sm">${lgOptions}</select>
-        <input type="search" id="dfFilterSearch" class="input-sm df-search" value="${esc(dropFeedFilterQuery)}" placeholder="${esc(t.searchPh)}">
-      </div>
-      <div id="dfEntriesHost">${renderDropFeedEntryRows(dropFeedEntries, cfg, t, true)}</div>
-    </div>`;
+  // Chat excluded categories chips
+  const exclWrap = el('div', 'df-chat-excl');
+  exclWrap.append(el('div', 'df-chat-excl-lbl', t.chatExcludeLbl), el('small', 'df-chat-excl-hint', t.chatExcludeHint));
+  const exclChips = el('div', 'df-chat-excl-chips');
+  const exclSet = new Set((cfg.chatExcludedCategories || []).map(x => String(x).toLowerCase()));
+  for (const catKey of DF_CHAT_EXCLUDABLE_CATS) {
+    const active = exclSet.has(catKey);
+    const chip = el('button', 'df-excl-pill' + (active ? ' is-excluded' : ''), t.cats[catKey] || catKey, { type: 'button' });
+    chip.setAttribute('aria-pressed', String(active));
+    chip.onclick = () => {
+      const curCfg = readDropFeedFormIntoConfig();
+      const set = new Set((curCfg.chatExcludedCategories || []).map(x => String(x).toLowerCase()));
+      if (set.has(catKey)) set.delete(catKey);
+      else set.add(catKey);
+      dropFeedState.config = { ...curCfg, chatExcludedCategories: [...set] };
+      dropFeedDirty = true;
+      if (typeof studioNav !== 'undefined') studioNav.refresh('challenges');
+      renderDropFeedAdmin();
+    };
+    exclChips.append(chip);
+  }
+  exclWrap.append(exclChips);
+  cCore.body.append(exclWrap);
 
-  bindDropFeedAdminEvents();
+  // Card 2: Core Rare Categories (Default ON)
+  const cRare = BSUI.createGroupCard({ id: 'dfCardRare' });
+  cRare.setHeader(t.cardRareTitle, t.cardRareDesc);
+  cRare.body.classList.add('df-card-stack');
+
+  const tierRow = el('div', 'df-inline-param');
+  tierRow.append(makeToggle({ id: 'dfIncludeUniques', label: t.includeUniques, checked: cfg.includeUniques !== false }));
+  const tierSelWrap = el('div', 'field df-tier-field');
+  const tierLbl = el('label', '', t.maxUniqueTier);
+  tierLbl.setAttribute('for', 'dfMaxUniqueTier');
+  const tierSel = el('select', 'input-sm', null, { id: 'dfMaxUniqueTier' });
+  for (const n of [0, 1, 2, 3, 4, 5, 6]) {
+    tierSel.append(el('option', '', n === 0 ? 'T0' : `T0–T${n}`, { value: String(n) }));
+  }
+  tierSel.value = String(cfg.maxUniqueTier ?? 1);
+  tierSel.onchange = markDirty;
+  tierSelWrap.append(tierLbl, tierSel);
+  tierRow.append(tierSelWrap);
+
+  cRare.body.append(
+    tierRow,
+    makeToggle({ id: 'dfIncludeUniqueAllow', label: t.includeUniqueAllow, checked: cfg.includeUniqueAllowlistEnabled !== false }),
+    makeToggle({ id: 'dfIncludeUberUniques', label: t.includeUberUniques, checked: cfg.includeUberUniques !== false }),
+    makeToggle({ id: 'dfIncludeBossUniques', label: t.includeBossUniques, checked: cfg.includeBossUniques !== false }),
+    makeToggle({ id: 'dfIncludeFoulborn', label: t.includeFoulborn, checked: cfg.includeFoulbornAndVestigial !== false }),
+    makeToggle({ id: 'dfIncludeReliquaryKeys', label: t.includeReliquaryKeys, checked: cfg.includeReliquaryKeys !== false }),
+    makeToggle({ id: 'dfIncludeUberFragments', label: t.includeUberFragments, checked: cfg.includeUberFragments !== false }),
+    makeToggle({ id: 'dfIncludeIdols', label: t.includeIdols, checked: cfg.includeIdols !== false }),
+    makeToggle({ id: 'dfIncludeLeagueSpecial', label: t.includeLeagueSpecial, checked: cfg.includeLeagueSpecial !== false }),
+    makeToggle({ id: 'dfIncludeAwakenedAndFoil', label: t.includeAwakenedAndFoil, checked: cfg.includeAwakenedAndFoil !== false }),
+    makeToggle({ id: 'dfIncludeHighLevelGems', label: t.includeHighLevelGems, checked: cfg.includeHighLevelGems !== false }),
+    makeToggle({ id: 'dfIncludeCosmetics', label: t.includeCosmetics, checked: cfg.includeCosmetics !== false })
+  );
+
+  // Card 3: Optional Anti-Spam Categories (Default OFF)
+  const cOpt = BSUI.createGroupCard({ id: 'dfCardOpt', fullWidth: true });
+  cOpt.setHeader(t.cardOptTitle, t.cardOptDesc);
+  cOpt.body.classList.add('df-opt-grid');
+  cOpt.body.append(
+    makeToggle({ id: 'dfIncludeSixLinks', label: t.includeSixLinks, checked: !!cfg.includeSixLinks }),
+    makeToggle({ id: 'dfIncludeSynthesised', label: t.includeSynthesised, checked: !!cfg.includeSynthesised }),
+    makeToggle({ id: 'dfIncludeDoubleCorrupt', label: t.includeDoubleCorrupt, checked: !!cfg.includeInfluencedDoubleCorrupt }),
+    el('div', 'df-opt-pair', null),
+    el('div', 'df-opt-pair', null)
+  );
+  // Fill the two toggle+ilvl pairs cleanly
+  const optPairs = cOpt.body.querySelectorAll('.df-opt-pair');
+  optPairs[0].append(
+    makeToggle({ id: 'dfIncludeFractured', label: t.includeFractured, checked: !!cfg.includeFractured }),
+    makeNumberField({ id: 'dfFracturedMinIlvl', label: t.fracturedMinIlvl, value: cfg.fracturedMinItemLevel ?? 82, min: 0, max: 100, step: 1 })
+  );
+  optPairs[1].append(
+    makeToggle({ id: 'dfIncludeRareJewelsMaps', label: t.includeRareJewelsMaps, checked: !!cfg.includeRareJewelsAndMaps }),
+    makeNumberField({ id: 'dfRareJewelMinIlvl', label: t.rareJewelMinIlvl, value: cfg.rareJewelMinItemLevel ?? 84, min: 0, max: 100, step: 1 })
+  );
+
+  // Card 4: Allowlists (2x2 grid inside full-width BSUI card)
+  const cAllow = BSUI.createGroupCard({ id: 'dfCardAllow', fullWidth: true });
+  cAllow.setHeader(t.cardAllowTitle, t.cardAllowDesc);
+  cAllow.body.classList.add('df-allow-grid');
+
+  const onAllowMutate = (prop, nextList) => {
+    const curCfg = readDropFeedFormIntoConfig();
+    dropFeedState.config = { ...curCfg, [prop]: nextList };
+    dropFeedDirty = true;
+    if (typeof studioNav !== 'undefined') studioNav.refresh('challenges');
+    renderDropFeedAdmin();
+  };
+
+  cAllow.body.append(
+    buildAllowlistBlock('unique', t.allowUnique, cfg.includeUniqueAllowlist, 'dfDatalistUnique', t, onAllowMutate),
+    buildAllowlistBlock('currency', t.allowCurrency, cfg.includeCurrencyAllowlist, 'dfDatalistCurrency', t, onAllowMutate),
+    buildAllowlistBlock('card', t.allowCard, cfg.includeCardAllowlist, 'dfDatalistCard', t, onAllowMutate),
+    buildAllowlistBlock('scarab', t.allowScarab, cfg.includeScarabAllowlist, 'dfDatalistScarab', t, onAllowMutate)
+  );
+
+  cardsGrid.append(cCore.el, cRare.el, cOpt.el, cAllow.el);
+  settingsWrap.append(
+    head,
+    kpis,
+    cardsGrid,
+    buildDatalist('dfDatalistUnique', catalog.uniques),
+    buildDatalist('dfDatalistCurrency', catalog.currencies),
+    buildDatalist('dfDatalistCard', catalog.cards),
+    buildDatalist('dfDatalistScarab', catalog.scarabs)
+  );
+
+  // Live Drop Feed card (using shared dropFeedView!)
+  const feedCard = el('div', 'card df-feed-card');
+  const feedHead = el('div', 'df-head');
+  const feedTitleWrap = el('div');
+  feedTitleWrap.append(el('h3', 'df-title', t.feedTitle), el('div', 'df-sub', t.feedPollHint));
+  const feedActions = el('div', 'df-head-actions');
+  const btnRefresh = el('button', 'btn sm', t.refresh, { type: 'button', id: 'btnDfRefresh' });
+  const btnClear = el('button', 'btn sm danger', t.clearFeed, { type: 'button', id: 'btnDfClear' });
+  btnRefresh.onclick = () => { dropFeedLastVersion = 0; loadDropFeedEntries(false); };
+  btnClear.onclick = () => clearDropFeedHistory();
+  feedActions.append(btnRefresh, btnClear);
+  feedHead.append(feedTitleWrap, feedActions);
+
+  if (dropFeedController) dropFeedController.destroy();
+  dropFeedController = dropFeedView.createFeedController({
+    lang,
+    isAdmin: true,
+    emptyMessage: (hasFilter, total) => {
+      const tt = dfT();
+      const curCfg = dropFeedState?.config || defaultDropFeedConfig();
+      if (!curCfg.enabled && total === 0) return tt.emptyFeedOff;
+      return hasFilter ? tt.emptyFeedFiltered : tt.emptyFeedNone;
+    },
+  });
+  dropFeedController.setData(dropFeedEntries, dropFeedLeagues, dropFeedTotalCount, false);
+
+  feedCard.append(feedHead, dropFeedController.el);
+
+  frag.append(settingsWrap, feedCard);
+  root.replaceChildren(frag);
 }
 
 function readDropFeedFormIntoConfig() {
   if (!dropFeedState) dropFeedState = { config: defaultDropFeedConfig() };
-  const cur = dropFeedState.config || defaultDropFeedConfig();
-  const maxTier = Math.min(6, Math.max(0, Math.trunc(Number($('dfMaxUniqueTier')?.value ?? cur.maxUniqueTier ?? 1))));
-  const rawMaxH = Number($('dfMaxHistory')?.value ?? cur.maxHistoryEntries ?? 300);
-  const maxH = Number.isFinite(rawMaxH) ? Math.min(500, Math.max(50, Math.trunc(rawMaxH))) : 300;
+  const cur = { ...defaultDropFeedConfig(), ...(dropFeedState.config || {}) };
+  const clampInt = (raw, lo, hi, fallback) => {
+    const n = Number(raw);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.trunc(n))) : fallback;
+  };
   dropFeedState.config = {
     ...cur,
     enabled: !!$('dfEnabled')?.checked,
     announceInChat: !!$('dfAnnounceInChat')?.checked,
+    publishToWebFeed: !!$('dfPublishToWebFeed')?.checked,
     showOnPortal: !!$('dfShowOnPortal')?.checked,
-    includeUniques: !!$('dfIncludeUniques')?.checked,
-    maxUniqueTier: maxTier,
-    includeBossUniques: !!$('dfIncludeBossUniques')?.checked,
-    includeSixLinks: !!$('dfIncludeSixLinks')?.checked,
-    includeAwakenedAndFoil: !!$('dfIncludeAwakenedAndFoil')?.checked,
     revealUnidentifiedUniqueName: !!$('dfRevealUnid')?.checked,
-    maxHistoryEntries: maxH,
+    maxHistoryEntries: clampInt($('dfMaxHistory')?.value, 50, 500, cur.maxHistoryEntries ?? 300),
+    includeUniques: !!$('dfIncludeUniques')?.checked,
+    maxUniqueTier: clampInt($('dfMaxUniqueTier')?.value, 0, 6, cur.maxUniqueTier ?? 1),
+    includeUniqueAllowlistEnabled: !!$('dfIncludeUniqueAllow')?.checked,
+    includeUberUniques: !!$('dfIncludeUberUniques')?.checked,
+    includeBossUniques: !!$('dfIncludeBossUniques')?.checked,
+    includeFoulbornAndVestigial: !!$('dfIncludeFoulborn')?.checked,
+    includeReliquaryKeys: !!$('dfIncludeReliquaryKeys')?.checked,
+    includeUberFragments: !!$('dfIncludeUberFragments')?.checked,
+    includeIdols: !!$('dfIncludeIdols')?.checked,
+    includeLeagueSpecial: !!$('dfIncludeLeagueSpecial')?.checked,
+    includeAwakenedAndFoil: !!$('dfIncludeAwakenedAndFoil')?.checked,
+    includeHighLevelGems: !!$('dfIncludeHighLevelGems')?.checked,
+    includeCosmetics: !!$('dfIncludeCosmetics')?.checked,
+    includeSixLinks: !!$('dfIncludeSixLinks')?.checked,
+    includeFractured: !!$('dfIncludeFractured')?.checked,
+    fracturedMinItemLevel: clampInt($('dfFracturedMinIlvl')?.value, 0, 100, cur.fracturedMinItemLevel ?? 82),
+    includeSynthesised: !!$('dfIncludeSynthesised')?.checked,
+    includeInfluencedDoubleCorrupt: !!$('dfIncludeDoubleCorrupt')?.checked,
+    includeRareJewelsAndMaps: !!$('dfIncludeRareJewelsMaps')?.checked,
+    rareJewelMinItemLevel: clampInt($('dfRareJewelMinIlvl')?.value, 0, 100, cur.rareJewelMinItemLevel ?? 84),
   };
   return dropFeedState.config;
-}
-
-function bindDropFeedAdminEvents() {
-  const markDirty = () => {
-    readDropFeedFormIntoConfig();
-    dropFeedDirty = true;
-    const subBtn = $('chSubBtnDropFeed');
-    if (subBtn) subBtn.classList.add('has-draft');
-    if (typeof studioNav !== 'undefined') studioNav.refresh('challenges');
-  };
-
-  for (const id of ['dfEnabled', 'dfAnnounceInChat', 'dfShowOnPortal', 'dfIncludeUniques', 'dfIncludeBossUniques', 'dfIncludeSixLinks', 'dfIncludeAwakenedAndFoil', 'dfRevealUnid', 'dfMaxUniqueTier', 'dfMaxHistory']) {
-    const el = $(id);
-    if (el) el.onchange = markDirty;
-  }
-
-  const listProp = key => key === 'currency'
-    ? 'includeCurrencyAllowlist'
-    : key === 'card'
-      ? 'includeCardAllowlist'
-      : 'includeScarabAllowlist';
-
-  document.querySelectorAll('#dropFeedPanel [data-df-rm]').forEach(btn => {
-    btn.onclick = () => {
-      const key = btn.dataset.dfRm;
-      const idx = Number(btn.dataset.dfIdx);
-      const cfg = readDropFeedFormIntoConfig();
-      const prop = listProp(key);
-      const next = [...(cfg[prop] || [])];
-      if (idx >= 0 && idx < next.length) next.splice(idx, 1);
-      dropFeedState.config = { ...cfg, [prop]: next };
-      dropFeedDirty = true;
-      renderDropFeedAdmin();
-    };
-  });
-
-  const addItem = key => {
-    const input = document.querySelector(`#dropFeedPanel [data-df-input="${key}"]`);
-    const val = (input?.value || '').trim();
-    if (!val) return;
-    const cfg = readDropFeedFormIntoConfig();
-    const prop = listProp(key);
-    const cur = [...(cfg[prop] || [])];
-    if (!cur.some(x => x.toLowerCase() === val.toLowerCase())) {
-      cur.push(val);
-      dropFeedState.config = { ...cfg, [prop]: cur };
-      dropFeedDirty = true;
-    }
-    renderDropFeedAdmin();
-  };
-
-  document.querySelectorAll('#dropFeedPanel [data-df-add]').forEach(btn => {
-    btn.onclick = () => addItem(btn.dataset.dfAdd);
-  });
-  document.querySelectorAll('#dropFeedPanel [data-df-input]').forEach(inp => {
-    inp.onkeydown = e => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        addItem(inp.dataset.dfInput);
-      }
-    };
-  });
-  document.querySelectorAll('#dropFeedPanel [data-df-def]').forEach(btn => {
-    btn.onclick = () => {
-      const key = btn.dataset.dfDef;
-      const defs = dropFeedState?.defaults || {};
-      const fallback = defaultDropFeedConfig();
-      const prop = listProp(key);
-      const items = key === 'currency'
-        ? (defs.currency || fallback.includeCurrencyAllowlist)
-        : key === 'card'
-          ? (defs.card || fallback.includeCardAllowlist)
-          : (defs.scarab || fallback.includeScarabAllowlist);
-      const cfg = readDropFeedFormIntoConfig();
-      dropFeedState.config = { ...cfg, [prop]: [...items] };
-      dropFeedDirty = true;
-      renderDropFeedAdmin();
-    };
-  });
-
-  if ($('btnDfRefresh')) $('btnDfRefresh').onclick = () => { dropFeedLastVersion = 0; loadDropFeedEntries(false); };
-  if ($('btnDfClear')) $('btnDfClear').onclick = () => clearDropFeedHistory();
-
-  const catSel = $('dfFilterCat');
-  if (catSel) {
-    catSel.onchange = () => {
-      dropFeedFilterCat = catSel.value;
-      dropFeedLastVersion = 0;
-      loadDropFeedEntries(false);
-    };
-  }
-  const lgSel = $('dfFilterLeague');
-  if (lgSel) {
-    lgSel.onchange = () => {
-      dropFeedFilterLeague = lgSel.value;
-      dropFeedLastVersion = 0;
-      loadDropFeedEntries(false);
-    };
-  }
-  const srch = $('dfFilterSearch');
-  if (srch) {
-    srch.oninput = () => {
-      dropFeedFilterQuery = srch.value;
-      clearTimeout(dropFeedSearchTimer);
-      dropFeedSearchTimer = setTimeout(() => {
-        dropFeedLastVersion = 0;
-        loadDropFeedEntries(false);
-      }, 220);
-    };
-  }
 }
 
 async function saveDropFeedConfig() {
@@ -666,9 +742,11 @@ async function saveDropFeedConfig() {
   dropFeedState = r.data;
   if (!dropFeedState.catalog && prevCat) dropFeedState.catalog = prevCat;
   dropFeedDirty = false;
+  dropFeedLastVersion = 0;
   if (typeof loadRevisions === 'function') loadRevisions();
   if (typeof refreshStudioChanges === 'function') refreshStudioChanges();
   renderDropFeedAdmin();
+  loadDropFeedEntries(false);
   toast(dfT().toastSaved);
 }
 
@@ -683,9 +761,11 @@ async function resetDropFeedConfig() {
   dropFeedState = r.data;
   if (!dropFeedState.catalog && prevCat) dropFeedState.catalog = prevCat;
   dropFeedDirty = false;
+  dropFeedLastVersion = 0;
   if (typeof loadRevisions === 'function') loadRevisions();
   if (typeof refreshStudioChanges === 'function') refreshStudioChanges();
   renderDropFeedAdmin();
+  loadDropFeedEntries(false);
   toast(dfT().toastReset);
 }
 
@@ -699,6 +779,8 @@ async function clearDropFeedHistory() {
   dropFeedEntries = [];
   dropFeedTotalCount = 0;
   dropFeedLastVersion = Number(r.data?.version || 1);
-  updateDropFeedListDom();
+  if (dropFeedController) dropFeedController.clear();
+  const kpiEl = $('dfKpiStoredVal');
+  if (kpiEl) kpiEl.textContent = '0';
   toast(dfT().toastCleared);
 }

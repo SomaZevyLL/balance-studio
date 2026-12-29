@@ -1289,13 +1289,28 @@ internal sealed class PatchNotes(bool ru, string league, long revision, string w
         }
         if (s.EffectiveDropFeed is { Enabled: true } dropFeed)
         {
-            var dfParts = new List<string>(8);
+            var dfParts = new List<string>(16);
             if (dropFeed.AnnounceInChat) dfParts.Add(L("чат игры", "in-game chat"));
-            if (dropFeed.ShowOnPortal) dfParts.Add(L("портал", "portal"));
+            if (dropFeed.PublishToWebFeed && dropFeed.ShowOnPortal) dfParts.Add(L("веб и портал", "web & portal"));
+            else if (dropFeed.PublishToWebFeed) dfParts.Add(L("веб-лента", "web feed"));
             if (dropFeed.IncludeUniques) dfParts.Add(L($"уники T0–T{dropFeed.MaxUniqueTier}", $"uniques T0-T{dropFeed.MaxUniqueTier}"));
+            if (dropFeed.IncludeUniqueAllowlistEnabled && dropFeed.IncludeUniqueAllowlist.Count > 0)
+                dfParts.Add(L($"топ-уники ({dropFeed.IncludeUniqueAllowlist.Count})", $"chase uniques ({dropFeed.IncludeUniqueAllowlist.Count})"));
+            if (dropFeed.IncludeUberUniques) dfParts.Add(L("убер-уники", "uber uniques"));
             if (dropFeed.IncludeBossUniques) dfParts.Add(L("босс-уники", "boss uniques"));
+            if (dropFeed.IncludeFoulbornAndVestigial) dfParts.Add("Foulborn / Vestigial");
+            if (dropFeed.IncludeReliquaryKeys) dfParts.Add(L("ключи и Valdo", "reliquary keys & Valdo"));
+            if (dropFeed.IncludeUberFragments) dfParts.Add(L("убер-фрагменты", "uber fragments"));
+            if (dropFeed.IncludeIdols) dfParts.Add(L("идолы", "idols"));
+            if (dropFeed.IncludeLeagueSpecial) dfParts.Add(L("тату / знамения / Allflame", "tattoos / omens / Allflame"));
+            if (dropFeed.IncludeAwakenedAndFoil) dfParts.Add("Awakened / Foil");
+            if (dropFeed.IncludeHighLevelGems) dfParts.Add(L("камни 21/20+", "21/20+ gems"));
+            if (dropFeed.IncludeCosmetics) dfParts.Add(L("косметика / MTX", "cosmetics / MTX"));
             if (dropFeed.IncludeSixLinks) dfParts.Add("6L");
-            if (dropFeed.IncludeAwakenedAndFoil) dfParts.Add(L("Awakened / Foil", "Awakened / Foil"));
+            if (dropFeed.IncludeFractured) dfParts.Add(L("фрактур", "fractured"));
+            if (dropFeed.IncludeSynthesised) dfParts.Add(L("синтез", "synthesised"));
+            if (dropFeed.IncludeInfluencedDoubleCorrupt) dfParts.Add(L("2×оскв. / Heist", "double-corrupt / Heist"));
+            if (dropFeed.IncludeRareJewelsAndMaps) dfParts.Add(L("T17 / самоцветы", "T17 / jewels"));
             if (dropFeed.IncludeCurrencyAllowlist.Count > 0) dfParts.Add(L($"валюта ({dropFeed.IncludeCurrencyAllowlist.Count})", $"currency ({dropFeed.IncludeCurrencyAllowlist.Count})"));
             if (dropFeed.IncludeCardAllowlist.Count > 0) dfParts.Add(L($"карты ({dropFeed.IncludeCardAllowlist.Count})", $"cards ({dropFeed.IncludeCardAllowlist.Count})"));
             if (dropFeed.IncludeScarabAllowlist.Count > 0) dfParts.Add(L($"скарабеи ({dropFeed.IncludeScarabAllowlist.Count})", $"scarabs ({dropFeed.IncludeScarabAllowlist.Count})"));

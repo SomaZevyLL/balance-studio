@@ -8911,7 +8911,7 @@ internal static class StudioChecks
                 var cats = allAfter.Select(e => e.Category).ToHashSet(StringComparer.Ordinal);
                 Check(allAfter.Count == 7
                     && cats.Contains("unique")
-                    && cats.Contains("boss_unique")
+                    && (cats.Contains("boss_unique") || cats.Contains("uber_unique"))
                     && cats.Contains("six_link")
                     && cats.Contains("currency")
                     && cats.Contains("card")
@@ -8980,6 +8980,250 @@ internal static class StudioChecks
                 long clearedVer = svc.Clear();
                 Check(clearedVer > persistedVersion && svc.QueryAdmin().Entries.Count == 0,
                     "Clear() empties history and increments Version");
+
+                // 2e. P2B: Default opt-in anti-spam toggles (6L, Fractured, Synthesised, DoubleCorrupt, T17/Jewels) OFF by default,
+                // default Scarab & Chase Unique allowlists populated, pre-compiled HashSets (0 linear scan).
+                Check(!defaultCfg.IncludeSixLinks
+                    && !defaultCfg.IncludeFractured
+                    && !defaultCfg.IncludeSynthesised
+                    && !defaultCfg.IncludeInfluencedDoubleCorrupt
+                    && !defaultCfg.IncludeRareJewelsAndMaps
+                    && defaultCfg.IncludeUniqueAllowlistEnabled
+                    && defaultCfg.IncludeUniqueAllowlist.Count >= 17
+                    && defaultCfg.IncludeScarabAllowlist.Count >= 10
+                    && defaultCfg.IncludeUberUniques
+                    && defaultCfg.IncludeFoulbornAndVestigial
+                    && defaultCfg.IncludeReliquaryKeys
+                    && defaultCfg.IncludeUberFragments
+                    && defaultCfg.IncludeIdols
+                    && defaultCfg.IncludeLeagueSpecial
+                    && defaultCfg.IncludeCosmetics,
+                    "P2B DropFeedConfig defaults: opt-in toggles OFF, core rare categories + chase unique & scarab allowlists populated");
+
+                // Source check: DropFeedService must not contain linear FirstOrDefault in TryResolveUniqueDefinition or loop IsAwakenedGem.
+                string dfSrc = File.ReadAllText(Path.Combine(repoRoot, "Mods/Binaries/balance-studio/Server/DropFeedService.cs"));
+                Check(!dfSrc.Contains("_uniqueCatalog.All.FirstOrDefault", StringComparison.Ordinal)
+                    && !dfSrc.Contains("IsAwakenedGem(", StringComparison.Ordinal),
+                    "P2B hot-path pre-compiled HashSet/Dictionary lookups (zero linear scan for Awakened or Uniques)");
+
+                // Reset to default-ON (Enabled=true) and verify opt-in categories stay OFF while new rare categories work.
+                svc.ApplyConfig(new DropFeedConfig { Enabled = true, AnnounceInChat = true, PublishToWebFeed = true, ShowOnPortal = true, RevealUnidentifiedUniqueName = true });
+                queuedChat.Clear();
+
+                var optSixLink = ItemCatalog.Create(bodyBt) with
+                {
+                    Sockets = sixLinkItem.Sockets,
+                    Links = [6],
+                };
+                var optFractured = ItemCatalog.Create(bodyBt) with { Rarity = ItemRarity.Rare, ItemLevel = 85, FracturedCount = 1 };
+                var optSynth = ItemCatalog.Create(bodyBt) with { Rarity = ItemRarity.Rare, ItemLevel = 85, Synthesised = true };
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, optSixLink));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, optFractured));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, optSynth));
+                Check(svc.QueryAdmin().Entries.Count == 0,
+                    "P2B 6L, Fractured, and Synthesised are filtered out when opt-in toggles are OFF (default)");
+
+                // Enable 6L / Fractured / Synthesised and verify they record to web feed while staying excluded from chat via ChatExcludedCategories.
+                svc.ApplyConfig(new DropFeedConfig
+                {
+                    Enabled = true,
+                    AnnounceInChat = true,
+                    PublishToWebFeed = true,
+                    ShowOnPortal = true,
+                    IncludeSixLinks = true,
+                    IncludeFractured = true,
+                    FracturedMinItemLevel = 82,
+                    IncludeSynthesised = true,
+                });
+                var optSixLink2 = ItemCatalog.Create(bodyBt) with { Sockets = sixLinkItem.Sockets, Links = [6] };
+                var optFractured2 = ItemCatalog.Create(bodyBt) with { Rarity = ItemRarity.Rare, ItemLevel = 85, FracturedCount = 1 };
+                var optSynth2 = ItemCatalog.Create(bodyBt) with { Rarity = ItemRarity.Rare, ItemLevel = 85, Synthesised = true };
+                svc.TagItemOrigin(optSixLink2, "strongbox", "Armourer's Strongbox", player);
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, optSixLink2));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, optFractured2));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, optSynth2));
+                var optEntries = svc.QueryAdmin().Entries;
+                Check(optEntries.Count == 3
+                    && optEntries.Any(e => e.Category == "six_link" && e.Source == "strongbox" && !string.IsNullOrEmpty(e.Sockets))
+                    && optEntries.Any(e => e.Category == "fractured" && e.Fractured)
+                    && optEntries.Any(e => e.Category == "synthesised" && e.Synthesised)
+                    && queuedChat.Count == 0,
+                    "P2B opt-in 6L/Fractured/Synthesised work when enabled, capture origin/sockets, and stay excluded from chat by default");
+
+                // 2f. P2B Multi-tags: Foil + 6L + Boss Unique receives ALL tags (boss/boss_unique/unique/foil/six_link).
+                svc.Clear();
+                queuedChat.Clear();
+                svc.ApplyConfig(new DropFeedConfig
+                {
+                    Enabled = true,
+                    AnnounceInChat = true,
+                    PublishToWebFeed = true,
+                    ShowOnPortal = true,
+                    IncludeUniques = true,
+                    MaxUniqueTier = 1,
+                    IncludeBossUniques = true,
+                    IncludeUberUniques = true,
+                    IncludeAwakenedAndFoil = true,
+                    IncludeSixLinks = false,
+                    RevealUnidentifiedUniqueName = true,
+                });
+                var bossBodyDesc = uniqueCatalog.All.FirstOrDefault(u => u.StockDefinition.EncounterOnly && u.BaseTypeId.Contains("BodyArmours", StringComparison.OrdinalIgnoreCase))
+                    ?? bossDesc;
+                var foil6lBoss = uniqueCatalog.CreateUniqueItem(bossBodyDesc, rng)! with
+                {
+                    RelicStyle = 1,
+                    Sockets = sixLinkItem.Sockets,
+                    Links = [6],
+                    Identified = true,
+                };
+                svc.TagItemOrigin(foil6lBoss, "uber_boss", "The Searing Exarch", player);
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, foil6lBoss));
+                var multiEntry = svc.QueryAdmin().Entries.Single();
+                var multiTags = (multiEntry.Tags ?? []).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                Check((multiEntry.Category is "boss_unique" or "uber_unique")
+                    && multiTags.Contains("unique")
+                    && multiTags.Contains("foil")
+                    && multiTags.Contains("six_link")
+                    && (multiTags.Contains("boss") || multiTags.Contains("uber"))
+                    && multiEntry.Source == "uber_boss"
+                    && multiEntry.Foil && multiEntry.Links == 6
+                    && queuedChat.Count == 1,
+                    $"P2B Foil+6L+Boss unique preserves all multi-tags (cat={multiEntry.Category}, tags={string.Join(",", multiTags)})");
+
+                // 2g. P2B Chase Unique allowlist catches Watcher's Eye (T5 by weight) and Forbidden Flame (T4) even at MaxUniqueTier=1 with boss uniques disabled!
+                svc.Clear();
+                svc.ApplyConfig(new DropFeedConfig
+                {
+                    Enabled = true,
+                    PublishToWebFeed = true,
+                    ShowOnPortal = true,
+                    IncludeUniques = true,
+                    MaxUniqueTier = 1,
+                    IncludeUniqueAllowlistEnabled = true,
+                    IncludeBossUniques = false,
+                    IncludeUberUniques = false,
+                    RevealUnidentifiedUniqueName = true,
+                });
+                var watchersEyeDesc = uniqueCatalog.All.First(u => string.Equals(u.Name, "Watcher's Eye", StringComparison.OrdinalIgnoreCase));
+                var forbiddenFlameDesc = uniqueCatalog.All.First(u => string.Equals(u.Name, "Forbidden Flame", StringComparison.OrdinalIgnoreCase));
+                var weItem = uniqueCatalog.CreateUniqueItem(watchersEyeDesc, rng)! with { Identified = true };
+                var ffItem = uniqueCatalog.CreateUniqueItem(forbiddenFlameDesc, rng)! with { Identified = true };
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, weItem));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ffItem));
+                var chaseEntries = svc.QueryAdmin().Entries;
+                Check(chaseEntries.Count == 2
+                    && chaseEntries.Any(e => e.ItemName == "Watcher's Eye" && (e.Tags ?? []).Contains("chase_unique"))
+                    && chaseEntries.Any(e => e.ItemName == "Forbidden Flame" && (e.Tags ?? []).Contains("chase_unique")),
+                    "P2B Chase Unique allowlist catches Watcher's Eye and Forbidden Flame even when MaxUniqueTier=1 and boss toggles OFF");
+
+                // 2h. P2B Centralized Unidentified Unique privacy masking across ALL categories (Foil, 6L, Foulborn, Boss):
+                // When RevealUnidentifiedUniqueName = false, portal masks name -> BaseType, iconArt -> IconCatalog.ByBaseId, Tier -> "", Stats -> null!
+                svc.Clear();
+                svc.ApplyConfig(new DropFeedConfig
+                {
+                    Enabled = true,
+                    PublishToWebFeed = true,
+                    ShowOnPortal = true,
+                    IncludeUniques = true,
+                    MaxUniqueTier = 1,
+                    IncludeBossUniques = true,
+                    IncludeUberUniques = true,
+                    IncludeAwakenedAndFoil = true,
+                    IncludeSixLinks = true,
+                    IncludeFoulbornAndVestigial = true,
+                    RevealUnidentifiedUniqueName = true,
+                });
+                var magebloodDesc = uniqueCatalog.All.First(u => string.Equals(u.Name, "Mageblood", StringComparison.OrdinalIgnoreCase));
+                string expectedBaseIcon = IconCatalog.NormalizeArt(IconCatalog.ByBaseId(magebloodDesc.BaseTypeId)) ?? "";
+                string uniqueMbIcon = IconCatalog.NormalizeArt(IconCatalog.ForUnique(magebloodDesc.Name, magebloodDesc.BaseTypeId, magebloodDesc.BaseName)) ?? "";
+                var unidFoil6lMb = uniqueCatalog.CreateUniqueItem(magebloodDesc, rng)! with
+                {
+                    Identified = false,
+                    RelicStyle = 1,
+                    Foulborn = true,
+                    Sockets = sixLinkItem.Sockets,
+                    Links = [6],
+                };
+                var unid6lCommon = uniqueCatalog.CreateUniqueItem(t5Desc, rng)! with
+                {
+                    Identified = false,
+                    Sockets = sixLinkItem.Sockets,
+                    Links = [6],
+                };
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, unidFoil6lMb));
+                svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, unid6lCommon));
+
+                // Even with RevealUnidentifiedUniqueName = true, unidentified items NEVER expose Stats!
+                var revealedPortal = svc.QueryPortal().Entries;
+                Check(revealedPortal.Count == 2 && revealedPortal.All(e => e.Stats is null || e.Stats.Count == 0),
+                    "P2B unidentified uniques never expose mod rolls/stats even when name reveal is ON");
+
+                // Flip RevealUnidentifiedUniqueName = false -> centralized masking dynamically hides Foil & 6L unique names, tiers, identifying tags, and swaps iconArt to base icon!
+                svc.ApplyConfig(state.Current.EffectiveDropFeed with { RevealUnidentifiedUniqueName = false });
+                var maskedPortal = svc.QueryPortal().Entries;
+                var maskedMb = maskedPortal.First(e => e.ItemId == magebloodDesc.BaseTypeId);
+                var masked6l = maskedPortal.First(e => e.ItemId == t5Desc.BaseTypeId);
+                Check(maskedMb.ItemName == magebloodDesc.BaseName
+                    && !maskedMb.ItemName.Contains("Mageblood", StringComparison.OrdinalIgnoreCase)
+                    && (expectedBaseIcon.Length == 0 || maskedMb.IconArt == expectedBaseIcon)
+                    && (uniqueMbIcon.Length == 0 || uniqueMbIcon == expectedBaseIcon || maskedMb.IconArt != uniqueMbIcon)
+                    && string.IsNullOrEmpty(maskedMb.Tier)
+                    && (maskedMb.Stats is null || maskedMb.Stats.Count == 0)
+                    && !(maskedMb.Tags ?? []).Contains("t0")
+                    && !(maskedMb.Tags ?? []).Contains("chase_unique")
+                    && !(maskedMb.Tags ?? []).Contains("jackpot")
+                    && (maskedMb.Tags ?? []).Contains("foil")
+                    && masked6l.ItemName == t5Desc.BaseName
+                    && !masked6l.ItemName.Contains(t5Desc.Name, StringComparison.OrdinalIgnoreCase)
+                    && string.IsNullOrEmpty(masked6l.Tier)
+                    && (masked6l.Stats is null || masked6l.Stats.Count == 0),
+                    $"P2B centralized privacy masks unidentified Foil & 6L uniques on :7076 (mbName={maskedMb.ItemName}, icon={maskedMb.IconArt}, baseIcon={expectedBaseIcon})");
+
+                // 2i. P2B New categories: Reliquary Key / Valdo, Uber Fragment, League Special, High-level Gem 21/20, Idol, MTX & Mystery Box via RecordCosmeticDrop.
+                svc.Clear();
+                svc.ApplyConfig(new DropFeedConfig { Enabled = true, PublishToWebFeed = true, ShowOnPortal = true, AnnounceInChat = false });
+                var valdoBt = items.Find("Metadata/Items/Currency/CurrencyValdoPuzzleBox");
+                var uberFragBt = items.Find("Metadata/Items/MapFragments/CurrencyUberBossKeyShaper");
+                var tattooBt = items.All.FirstOrDefault(b => b.Supported && b.Id.StartsWith("Metadata/Items/Currency/AncestralTattoo", StringComparison.OrdinalIgnoreCase));
+                var idolBt = items.Find("Metadata/Items/Relics/AtlasRelic2x2");
+                if (valdoBt is not null) svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(valdoBt)));
+                if (uberFragBt is not null) svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(uberFragBt)));
+                if (tattooBt is not null) svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(tattooBt)));
+                if (idolBt is not null) svc.OnGroundItemClaiming(player, new WorldItemObject(1, 1, ItemCatalog.Create(idolBt) with { Rarity = ItemRarity.Rare, ItemLevel = 83 }));
+                Check(svc.RecordCosmeticDrop(player, "Celestial Cat Pet", "Pet", tier: "T0", source: "boss", sourceDetail: "The Maven"),
+                    "P2B RecordCosmeticDrop records MTX drop");
+                Check(svc.RecordCosmeticDrop(player, "Twilight Mystery Box", "Mystery Box", source: "box", isMysteryBox: true),
+                    "P2B RecordCosmeticDrop records Mystery Box drop");
+                var newCats = svc.QueryAdmin().Entries.Select(e => e.Category).ToHashSet(StringComparer.Ordinal);
+                Check((valdoBt is null || newCats.Contains("reliquary_key"))
+                    && (uberFragBt is null || newCats.Contains("uber_fragment"))
+                    && (tattooBt is null || newCats.Contains("league_special"))
+                    && (idolBt is null || newCats.Contains("idol"))
+                    && newCats.Contains("mtx")
+                    && newCats.Contains("mystery_box"),
+                    $"P2B new rare & MTX categories matched (cats={string.Join(",", newCats)})");
+
+                // 2j. P2B Legacy schema v1 history backward compatibility (verify real data/mods/balance-studio-drop-feed.json loads cleanly read-only).
+                string liveHistoryPath = Path.Combine(repoRoot, "data", "mods", "balance-studio-drop-feed.json");
+                if (File.Exists(liveHistoryPath))
+                {
+                    string copyHist = Path.Combine(Path.GetTempPath(), $"bs-dropfeed-legacy-{Guid.NewGuid():N}.json");
+                    try
+                    {
+                        File.Copy(liveHistoryPath, copyHist, overwrite: true);
+                        using var legacySvc = new DropFeedService(state, lootCatalog, uniqueCatalog, gemCatalog, null, _ => { }, copyHist);
+                        var legacyAdmin = legacySvc.QueryAdmin();
+                        var legacyPortal = legacySvc.QueryPortal();
+                        Check(legacyAdmin.Entries.Count >= 100
+                            && legacyAdmin.Entries.All(e => e.Tags is { Count: > 0 } && !string.IsNullOrEmpty(e.Source) && !string.IsNullOrEmpty(e.Rarity))
+                            && legacyPortal.Entries.Count == legacyAdmin.Entries.Count(e => !e.ShadowBanned),
+                            $"P2B legacy drop-feed history loads cleanly ({legacyAdmin.Entries.Count} entries with inferred tags/source/rarity)");
+                    }
+                    finally
+                    {
+                        if (File.Exists(copyHist)) File.Delete(copyHist);
+                    }
+                }
             }
             finally
             {
@@ -12101,6 +12345,7 @@ internal static class StudioChecks
         var (pobCode, _) = PobExportService.GenerateCode(sampleBuild);
 
         bool recapBrowser = Environment.GetEnvironmentVariable("BS_RECAP_BROWSER") == "1";
+        bool dropFeedBrowser = Environment.GetEnvironmentVariable("BS_DROPFEED_BROWSER") == "1";
         using var listener = new System.Net.HttpListener();
         foreach (int p in new[] { qPort, qPort + 1 })
             listener.Prefixes.Add($"http://127.0.0.2:{p}/");
@@ -12790,6 +13035,91 @@ internal static class StudioChecks
             Check((int)(await http.PostAsync($"http://127.0.0.2:{qPort + 1}/api/drop-feed/reset",
                 new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json"))).StatusCode == 403,
                 "Guest POST /api/drop-feed/reset must return 403");
+            if (dropFeedBrowser)
+            {
+                qolDropFeed.IsAccountShadowBanned = null;
+                qolDropFeed.Clear();
+                qolDropFeed.ApplyConfig(new DropFeedConfig
+                {
+                    Enabled = true,
+                    AnnounceInChat = false,
+                    PublishToWebFeed = true,
+                    ShowOnPortal = true,
+                    IncludeUniques = true,
+                    MaxUniqueTier = 1,
+                    IncludeUniqueAllowlistEnabled = true,
+                    IncludeBossUniques = true,
+                    IncludeUberUniques = true,
+                    IncludeFoulbornAndVestigial = true,
+                    IncludeReliquaryKeys = true,
+                    IncludeUberFragments = true,
+                    IncludeIdols = true,
+                    IncludeLeagueSpecial = true,
+                    IncludeAwakenedAndFoil = true,
+                    IncludeHighLevelGems = true,
+                    IncludeCosmetics = true,
+                    IncludeSixLinks = true,
+                    RevealUnidentifiedUniqueName = false,
+                });
+                var bLayout = new AreaLayout(1, "MapWorldsZiggurat", 50, 50, 1, 1, (_, _) => true, []);
+                var bPlayer = new Player(bLayout, 1, 1) { Instance = new() };
+                bPlayer.Character.Account = "LiveQaAcc";
+                bPlayer.Character.Name = "ExileHero";
+                bPlayer.Character.League = "Standard";
+                var bRng = new Random(2026);
+                var bItems = Program.Items;
+                var bMirror = bItems.All.First(b => b.Supported && string.Equals(b.Name, "Mirror of Kalandra", StringComparison.OrdinalIgnoreCase));
+                var bDivine = bItems.All.First(b => b.Supported && string.Equals(b.Name, "Divine Orb", StringComparison.OrdinalIgnoreCase));
+                var bCard = bItems.All.First(b => b.Supported && string.Equals(b.Name, "The Doctor", StringComparison.OrdinalIgnoreCase));
+                var bBody = bItems.All.First(b => b.Supported && b.Id.StartsWith("Metadata/Items/Armours/BodyArmours/", StringComparison.Ordinal));
+                var bIdol = bItems.Find("Metadata/Items/Relics/AtlasRelic2x2")!;
+                var bMb = unique.All.First(u => string.Equals(u.Name, "Mageblood", StringComparison.OrdinalIgnoreCase));
+                var bHh = unique.All.First(u => string.Equals(u.Name, "Headhunter", StringComparison.OrdinalIgnoreCase));
+                var bNimis = unique.All.First(u => string.Equals(u.Name, "Nimis", StringComparison.OrdinalIgnoreCase));
+                var bWe = unique.All.First(u => string.Equals(u.Name, "Watcher's Eye", StringComparison.OrdinalIgnoreCase));
+
+                void DropSeed(Item it, string src, string? detail = null)
+                {
+                    qolDropFeed.TagItemOrigin(it, src, detail, bPlayer);
+                    qolDropFeed.OnGroundItemClaiming(bPlayer, new WorldItemObject(1, 1, it));
+                }
+
+                DropSeed(ItemCatalog.Create(bDivine) with { StackSize = 2 }, "monster", "Rare Pack");
+                DropSeed(ItemCatalog.Create(bMirror), "monster", "Eldritch Altar");
+                DropSeed(unique.CreateUniqueItem(bMb, bRng)! with { Identified = true, ItemLevel = 85 }, "monster", "Map Boss");
+                DropSeed(unique.CreateUniqueItem(bNimis, bRng)! with { Identified = true, ItemLevel = 86 }, "uber_boss", "The Eater of Worlds");
+                DropSeed(unique.CreateUniqueItem(bWe, bRng)! with { Identified = true, ItemLevel = 86 }, "boss", "The Elder");
+                DropSeed(unique.CreateUniqueItem(bHh, bRng)! with { Identified = false, RelicStyle = 1, ItemLevel = 85 }, "strongbox", "Voidborn Vault");
+                DropSeed(ItemCatalog.Create(bCard), "strongbox", "Diviner's Strongbox");
+                DropSeed(ItemCatalog.Create(bBody) with
+                {
+                    Rarity = ItemRarity.Rare,
+                    ItemLevel = 84,
+                    Identified = true,
+                    Sockets =
+                    [
+                        new ItemSocket(SocketColour.Red), new ItemSocket(SocketColour.Red), new ItemSocket(SocketColour.Green),
+                        new ItemSocket(SocketColour.Green), new ItemSocket(SocketColour.Blue), new ItemSocket(SocketColour.Blue),
+                    ],
+                    Links = [6],
+                }, "strongbox", "Armourer's Strongbox");
+                DropSeed(ItemCatalog.Create(bIdol) with { Rarity = ItemRarity.Rare, ItemLevel = 83, Identified = true }, "monster", "Ziggurat");
+                qolDropFeed.RecordCosmeticDrop(bPlayer, "Celestial Cat Pet", "Pet", tier: "T0", source: "boss", sourceDetail: "The Maven");
+                qolDropFeed.RecordCosmeticDrop(bPlayer, "Twilight Mystery Box", "Mystery Box", source: "box", isMysteryBox: true);
+
+                using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("node")
+                {
+                    ArgumentList = { Path.Combine(mod, "Tools/verify-drop-feed-browser.js"), qPort.ToString(), (qPort + 1).ToString() },
+                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+                })!;
+                var browserOutput = proc.StandardOutput.ReadToEndAsync();
+                var browserErrors = proc.StandardError.ReadToEndAsync();
+                await proc.WaitForExitAsync();
+                string outStr = await browserOutput;
+                string errStr = await browserErrors;
+                Check(proc.ExitCode == 0, $"P2B Chrome admin + portal failed (exit={proc.ExitCode}): {outStr} {errStr}");
+                Console.WriteLine("[OK] P2B Chrome 8/8 admin + portal passed.");
+            }
             using (var dfClearResp = await http.PostAsync($"http://127.0.0.2:{qPort}/api/drop-feed/clear",
                 new System.Net.Http.StringContent("{}", System.Text.Encoding.UTF8, "application/json")))
             {

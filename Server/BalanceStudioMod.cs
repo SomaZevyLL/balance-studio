@@ -396,9 +396,17 @@ public sealed class BalanceStudioMod : IMod, IDisposable
 
         // Subscribe to GameEvents.GroundItemClaiming strictly LAST (after loot, anti-clutter, affix-tier-window,
         // smart-identify, and telemetry hooks) so DropFeed observes final surviving drops without mutating items.
-        _dropFeed = new DropFeedService(state, lootCatalog, uniqueCatalog, catalog, _chatHub, mod.Log);
+        _dropFeed = new DropFeedService(state, lootCatalog, uniqueCatalog, catalog, _chatHub, mod.Log, formatter: formatter);
         mod.Lifetime.Own(_dropFeed);
         _dropFeed.Register(id);
+        _cosmeticsDrops.CosmeticDropped = (player, name, kind, src, detail) =>
+            _dropFeed?.RecordCosmeticDrop(
+                player,
+                name,
+                kind,
+                source: src,
+                sourceDetail: detail,
+                isMysteryBox: name.Contains("Mystery Box", StringComparison.OrdinalIgnoreCase));
 
         _deathRecap = new DeathRecapService(state, mod.Log);
         mod.Lifetime.Own(_deathRecap);

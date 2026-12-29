@@ -84,6 +84,12 @@ public sealed class CosmeticsDropsEngine : IDisposable
 
     public event Action<string>? AccountCollectionChanged;
 
+    /// <summary>
+    /// Optional observer notified on fresh live cosmetic or hideout unlocks (player, name, kind, source, detail).
+    /// Used by DropFeedService (and ready for future P3.1 Mystery Box / tier integration).
+    /// </summary>
+    public Action<Player, string, string, string, string>? CosmeticDropped { get; set; }
+
     public CosmeticsDropsEngine(BalanceStudioState state, string modFolder, Action<string> log)
     {
         _state = state;
@@ -944,6 +950,15 @@ public sealed class CosmeticsDropsEngine : IDisposable
             : fresh
                 ? $"Cosmetic unlocked: {c.Name}{(now > 1 ? $" (x{now})" : "")}"
                 : $"Already owned: {c.Name}";
+        if (fresh)
+        {
+            try
+            {
+                string src = how.Contains("strongbox", StringComparison.OrdinalIgnoreCase) ? "strongbox" : "monster";
+                CosmeticDropped?.Invoke(player, c.Name, c.Kind, src, how);
+            }
+            catch { }
+        }
         if (d.NoticeChat)
         {
             string extra = "";
@@ -978,6 +993,15 @@ public sealed class CosmeticsDropsEngine : IDisposable
         }
         uint? mtxHash = _hideoutMtxHashByRow.TryGetValue(h.Row, out uint mh) ? mh : null;
         await SendPlayerHideoutListsAsync(player, $"balance-studio: unlocked {h.Name}", mtxHash, d.NoticeInGame).ConfigureAwait(false);
+        if (fresh)
+        {
+            try
+            {
+                string src = how.Contains("strongbox", StringComparison.OrdinalIgnoreCase) ? "strongbox" : "monster";
+                CosmeticDropped?.Invoke(player, h.Name, "Hideout", src, how);
+            }
+            catch { }
+        }
         if (d.NoticeChat)
             await Program.PlayerOf(player).Tell($"* {(fresh ? $"Hideout unlocked: {h.Name}" : $"Already owned: {h.Name}")} (Hideout - {how})");
     }
