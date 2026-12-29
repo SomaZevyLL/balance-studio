@@ -946,12 +946,12 @@ async function main() {
         ['#v1430Btn', 'balance/uniques/variants', '#v1430'],
         ['#tabBtnTrees', 'balance/trees', '#panelTrees'],
         ['#v1431Btn', 'balance/trees/seeds', '#v1431'],
-        ['#tabBtnCampaign', 'campaign/acts', '#dcPaneCampaignWrap'],
-        ['#dcSubBtnParagon', 'campaign/paragon', '#dcPaneParagon'],
-        ['#dcSubBtnSkip', 'campaign/skip', '#panelSkipCampaign'],
-        ['[data-route="campaign/progression"]', 'campaign/progression', '#v1404Card'],
-        ['[data-route="campaign/limits"]', 'campaign/limits', '#v1421Card'],
-        ['[data-route="campaign/deposit"]', 'campaign/deposit', '#v1448Card'],
+        ['#tabBtnCampaign', 'qol/acts', '#dcPaneCampaignWrap'],
+        ['#routeContent0Paragon', 'content/paragon', '#panelParagon'],
+        ['#dcSubBtnSkip', 'qol/skip', '#panelSkipCampaign'],
+        ['[data-route="campaign/progression"]', 'qol/progression', '#v1404Card'],
+        ['[data-route="campaign/limits"]', 'qol/limits', '#v1421Card'],
+        ['[data-route="campaign/deposit"]', 'qol/deposit', '#v1448Card'],
         ['#tabBtnPlayers', 'players', '#chContent'],
         ['#chSubBtnBuilds', 'players/builds', '#v1425Title'],
         ['#tabBtnServer', 'server/access', '#aSubFirewall'],
@@ -978,7 +978,8 @@ async function main() {
       for (const [oldPath, canonical] of [
         ['idols', 'content'], ['gems/awakened', 'balance/gems/awakened'],
         ['trees/breach', 'balance/trees/breach'], ['crafting/laborb', 'content/laborb'],
-        ['campaign/skipcampaign', 'campaign/skip'], ['fastcampaign', 'campaign/acts'],
+        ['campaign/skipcampaign', 'qol/skip'], ['fastcampaign', 'qol/acts'],
+        ['campaign/paragon', 'content/paragon'], ['qol/paragon', 'content/paragon'],
         ['challenges/builds','players/builds'], ['access/web','server/access/web'],
         ['core/content', 'server/compatibility/content'], ['console/moderation', 'server/tools/moderation'],
         ['leagues/deepwater/dive','leagues/deepwater/dive']
@@ -2058,7 +2059,7 @@ async function main() {
         assert(qolLayout.anchors === 6 && qolLayout.deposit && qolLayout.conv && qolLayout.fs && qolLayout.ac && qolLayout.si && qolLayout.limitsBtn && qolLayout.limitsCard && qolLayout.limitsTitle.length > 0 && !qolLayout.limitsMoreOpen && !qolLayout.limitsOn && qolLayout.petsBtn && !qolLayout.overflow && (lang === 'ru' || !qolLayout.hasCyr),
           'QoL panel must host 6 quick anchors, all 6 QoL cards (incl. V14-21 and V14-48), neutral defaults, and 0 EN Cyrillic: ' + JSON.stringify(qolLayout));
         await click('#btnJumpQolDeposit');
-        await until("location.hash === '#campaign/deposit' && document.querySelector('#v1448Body input[type=checkbox]')?.disabled", 'V14-48 unbound QoL owner');
+        await until("location.hash === '#qol/deposit' && document.querySelector('#v1448Body input[type=checkbox]')?.disabled", 'V14-48 unbound QoL owner');
         for (const density of ['normal','compact']) {
           await js("document.body.dataset.density = " + JSON.stringify(density));
           assert(await js("document.documentElement.scrollWidth <= innerWidth+1 && document.querySelector('#v1448Card').offsetWidth > 0"),'V14-48 layout '+density);
@@ -2510,9 +2511,14 @@ async function main() {
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'campaign and fastcampaign reverted cleanly');
         assert(!mockFastCampaignConfig.enabled, 'Fast Campaign disabled via unified Campaign save');
 
-        // Paragon internal subtab
-        await click('#dcSubBtnParagon');
-        await until(`!document.querySelector('#dcPaneParagon').classList.contains('hidden') && document.querySelector('#dcPaneCampaignWrap').classList.contains('hidden')`, 'Paragon subtab visible');
+        // Paragon moved to Content -> Paragon (#content/paragon) with legacy redirects
+        await js(`location.hash = '#campaign/paragon'`);
+        await until(`location.hash === '#content/paragon' && !document.querySelector('#panelParagon').classList.contains('hidden') && !document.querySelector('#dcPaneParagon').classList.contains('hidden')`, 'legacy #campaign/paragon redirects to #content/paragon');
+        await js(`location.hash = '#qol/paragon'`);
+        await until(`location.hash === '#content/paragon' && !document.querySelector('#panelParagon').classList.contains('hidden')`, '#qol/paragon redirects to #content/paragon');
+        await click('#tabBtnCampaign');
+        await click('#pageCampaign .view-btn[data-open="campaign"]');
+        await until(`!document.querySelector('#panelCampaign').classList.contains('hidden') && skipCampaignLoaded`, 'returned to QoL/Acts before Skip Campaign check');
 
         // Skip Campaign internal subtab inside Campaign
         await click('#dcSubBtnSkip');

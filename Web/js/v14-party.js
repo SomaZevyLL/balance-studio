@@ -178,6 +178,7 @@ const v14Party = (() => {
   let scalingCard = null;
   let xpCard = null;
   let pagerUi = null;
+  let allSumUi = null;
   const sizeButtons = [];
 
   function makeDefaultFlat() {
@@ -435,6 +436,9 @@ const v14Party = (() => {
     if (tablePage < 1) tablePage = 1;
     const slice = filtered.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
+    const editedTotal = entries.filter(e => e.changed).length;
+    allSumUi?.setCount(entries.length, editedTotal);
+
     const rowEls = [];
     if (slice.length === 0) {
       const tr = document.createElement('tr');
@@ -671,12 +675,16 @@ const v14Party = (() => {
     grid.append(scalingCard.el, xpCard.el);
 
     // Collapsible All Values table
-    const tableCard = BSUI.el('div', 'bsu-table-card');
+    const tableCard = BSUI.el('div', 'bsu-table-card bsu-summary-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1422AllDet';
     allDet.className = 'bsu-table-details';
-    const allSum = document.createElement('summary');
-    allSum.id = 'v1422AllSummary';
+    allSumUi = BSUI.createSummaryHeader({
+      sumId: 'v1422AllSummary',
+      titleId: 'v1422AllSumTitle',
+      countId: 'v1422AllCount',
+    });
+    const allSum = allSumUi.sumEl;
 
     const filterRow = BSUI.el('div', 'bsu-filter-bar');
     const qIn = document.createElement('input');
@@ -792,7 +800,8 @@ const v14Party = (() => {
     if (loadErrNotice?.actionBtn) loadErrNotice.actionBtn.textContent = t.retry;
     set('v1422LoadErrText', t.errLoad);
 
-    set('v1422AllSummary', t.allValues);
+    allSumUi?.localize(t.allValues);
+    if (!allSumUi) set('v1422AllSumTitle', t.allValues);
     set('v1422ChangedOnlyLbl', t.changedOnly);
     set('v1422ThName', t.thName);
     set('v1422ThMode', t.thMode);

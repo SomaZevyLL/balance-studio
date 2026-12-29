@@ -801,13 +801,47 @@ const mountAdminTrees = (() => {
   }
   if (typeof window !== 'undefined') window.mountEmbeddedBreachTree = mountEmbeddedBreachTree;
 
+  let lastMounted = null;
   return function mountAdminTrees(tree, target, persist) {
-    if (persist && tree) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'trees', tree);
-    studioSignal.addEventListener('abort', () => clearTimeout(pendingSearch), { once: true });
-    return mountTrees($('panelTrees'), {
-      tree, target, lang, storage: ADMIN_SUBTABS_KEY, signal: studioSignal, request: apiRequest,
-      admin: { editor, reset, tools, settings },
-      onConfig: (cfg, meta) => syncBreachMetaFromServer(cfg, meta, false)
-    });
+    const allowedTrees = ['character', 'atlas', 'breach'];
+    const resolvedTree = typeof bsStorage !== 'undefined'
+      ? bsStorage.resolveSubtab(ADMIN_SUBTABS_KEY, 'trees', tree, allowedTrees)
+      : (allowedTrees.includes(tree) ? tree : 'character');
+    if (persist && resolvedTree && typeof bsStorage !== 'undefined') bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'trees', resolvedTree);
+    const host = $('panelTrees');
+    if (!target && lastMounted
+        && lastMounted.tree === resolvedTree
+        && lastMounted.lang === lang
+        && lastMounted.signal === studioSignal
+        && host?.querySelector?.('.tree-view')) {
+      return;
+    }
+    if (lastMounted?.signal !== studioSignal) {
+      studioSignal.addEventListener('abort', () => clearTimeout(pendingSearch), { once: true });
+    }
+    const branchNav = host?.querySelector?.('nav[data-branch]') || null;
+    const inTools = !!branchNav?.closest?.('.tree-tools');
+    const docActive = typeof document !== 'undefined' ? document.activeElement : null;
+    const focused = branchNav && docActive && branchNav.contains?.(docActive) ? docActive : null;
+    if (branchNav) branchNav.remove();
+    try {
+      return mountTrees(host, {
+        tree: resolvedTree, target, lang, storage: ADMIN_SUBTABS_KEY, signal: studioSignal, request: apiRequest,
+        admin: { editor, reset, tools, settings },
+        onConfig: (cfg, meta) => syncBreachMetaFromServer(cfg, meta, false)
+      });
+    } finally {
+      if (branchNav && host) {
+        const view = host.querySelector?.('.tree-view');
+        const toolsBar = inTools ? view?.querySelector?.('.tree-tools') : null;
+        if (toolsBar) toolsBar.prepend(branchNav);
+        else if (view) view.prepend(branchNav);
+        else host.prepend(branchNav);
+        if (focused && branchNav.contains?.(focused)) {
+          try { focused.focus({ preventScroll: true }); } catch {}
+        }
+      }
+      lastMounted = { tree: resolvedTree, lang, signal: studioSignal };
+    }
   };
 })();

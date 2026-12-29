@@ -9,7 +9,7 @@ const studioRoutes = (() => {
     economy: ['Экономика', 'Economy'],
     leagues: ['Лиги', 'Leagues'],
     content: ['Контент', 'Content'],
-    campaign: ['Кампания', 'Campaign'],
+    campaign: ['QoL', 'QoL'],
     cosmetics: ['Косметика', 'Cosmetics'],
     players: ['Игроки', 'Players'],
     server: ['Сервер', 'Server'],
@@ -67,8 +67,8 @@ const studioRoutes = (() => {
     'idols/cadiro': ['Cadiro и Fated', 'Cadiro and Fated'],
     'idols/laborb': ['Сфера Лабиринта', 'Labyrinth Orb'],
     'idols/tattoos': ['Татуировки', 'Tattoos'],
+    'idols/paragon': ['Парагон', 'Paragon'],
     'campaign/campaign': ['Акты', 'Acts'],
-    'campaign/campaign/paragon': ['Парагон', 'Paragon'],
     'campaign/campaign/skip': ['Пропуск', 'Skip'],
     'campaign/progression': ['Прогрессия', 'Progression'],
     'campaign/limits': ['Лимиты и золото', 'Limits and gold'],
@@ -96,9 +96,10 @@ const studioRoutes = (() => {
     'access/backups': 'server/backups',
     'access/schedule': 'server/backups/schedule',
     'access/history': 'server/history',
-    'campaign/campaign/paragon': 'campaign/paragon',
-    'campaign/campaign/skip': 'campaign/skip',
-    'campaign/campaign': 'campaign/acts',
+    'idols/paragon': 'content/paragon',
+    'campaign/campaign/skip': 'qol/skip',
+    'campaign/campaign': 'qol/acts',
+    campaign: 'qol',
     gems: 'balance/gems', uniques: 'balance/uniques', trees: 'balance/trees',
     idols: 'content', gamba: 'economy', challenges: 'players',
     access: 'server/access', core: 'server/compatibility', console: 'server/tools',
@@ -106,7 +107,14 @@ const studioRoutes = (() => {
   for (const path of Object.keys(labels)) {
     if (path.startsWith('difficulty/')) prefixes[path] = path.replace('difficulty/', 'combat/');
   }
-  const defaults = { balance: 'gems', combat: 'difficulty/guard', campaign: 'campaign/campaign', server: 'access' };
+  const redirects = {
+    'campaign/campaign/paragon': 'idols/paragon',
+    'campaign/paragon': 'idols/paragon',
+    'qol/paragon': 'idols/paragon',
+    'content/paragon': 'idols/paragon',
+    'campaign/skip': 'campaign/campaign/skip',
+  };
+  const defaults = { balance: 'gems', combat: 'difficulty/guard', campaign: 'campaign/campaign', qol: 'campaign/campaign', server: 'access' };
   const inverse = Object.fromEntries(Object.entries(prefixes).map(([key, path]) => [path, key]));
   function translate(path, map) {
     let prefix = path;
@@ -118,9 +126,16 @@ const studioRoutes = (() => {
     }
     return path;
   }
-  const canonical = path => translate(path, prefixes);
-  const internal = path => Object.hasOwn(defaults, path) ? defaults[path] : translate(path, inverse);
-  const page = path => canonical(path).split('/')[0];
+  const canonical = path => translate(translate(path, redirects), prefixes);
+  const internal = path => {
+    const redirected = translate(path, redirects);
+    if (redirected !== path) return redirected;
+    return Object.hasOwn(defaults, path) ? defaults[path] : translate(path, inverse);
+  };
+  const page = path => {
+    const first = canonical(path).split('/')[0];
+    return first === 'qol' ? 'campaign' : first;
+  };
   const branch = path => {
     const [tab, sub] = path.split('/');
     if (path === 'idols/seeds') return 'trees';
@@ -140,11 +155,12 @@ const studioRoutes = (() => {
     if (entry) return entry.tab + '/' + entry.key;
     return ({ awakened: 'gems/awakened', exciting: 'loot/exciting', filter: 'loot/filter',
       lootgenerator: 'loot/lootgenerator', affliction: 'idols/affliction', cadiro: 'idols/cadiro',
-      laborb: 'idols/laborb', qol: 'campaign/qol', campaign: 'campaign/campaign' })[view] || view;
+      laborb: 'idols/laborb', paragon: 'idols/paragon', qol: 'campaign/qol', campaign: 'campaign/campaign' })[view] || view;
   };
   function label(button) {
     const path = button.dataset.route;
-    const grouped = !button.parentElement.dataset.branch && button.closest('.route-nav').children.length > 1;
+    const grouped = button.parentElement.dataset.level === '2'
+      || (!button.parentElement.dataset.branch && !!button.closest('section[data-page]')?.querySelector('nav[data-branch]'));
     return labels[path + (grouped ? '#group' : '')];
   }
   return { titles, labels, canonical, internal, page, branch, pathFor, label };

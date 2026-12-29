@@ -673,6 +673,11 @@
 
   const PORTAL_TAB_KEY = 'bs_portal_tab';
   const PORTAL_SUBTABS_KEY = 'bs_portal_subtabs';
+  const PORTAL_LADDER_LEAGUE_KEY = 'bs_portal_ladder_league';
+  const readSavedPortalLadderLeague = () => {
+    const saved = typeof bsStorage !== 'undefined' ? bsStorage.get(PORTAL_LADDER_LEAGUE_KEY) : null;
+    return typeof saved === 'string' ? saved : '';
+  };
   let lang = typeof bsStorage !== 'undefined' ? bsStorage.getLang() : 'ru';
   const tr = (ru, en) => lang === 'ru' ? ru : en;
   let activeTab = 'patchnotes';
@@ -688,7 +693,7 @@
   // Ladder & Build Inspector state
   let ladderPortalData = null;
   let ladderPortalLoading = false;
-  let ladderLeague = '';
+  let ladderLeague = readSavedPortalLadderLeague();
   let ladderClass = '';
   let ladderSort = 'xp';
   let ladderDir = 'desc';
@@ -1678,6 +1683,17 @@
       .then(j => {
         if (stale()) return;
         stopSkel();
+        if (j && j.enabled && ladderLeague) {
+          const availLeagues = Array.isArray(j.leagues) ? j.leagues : [];
+          if (!availLeagues.includes(ladderLeague)) {
+            ladderLeague = '';
+            ladderPortalLoading = false;
+            if (availLeagues.length > 0) {
+              fetchPortalLadder(true);
+              return;
+            }
+          }
+        }
         ladderPortalData = j || { enabled: false };
         ladderPortalLoading = false;
         if (activeTab === 'ladder') renderContent();
@@ -1875,7 +1891,7 @@
       <div class="portal-card" style="margin-bottom:12px">
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
           <select id="pLdLeagueSel" style="min-width:150px">
-            <option value="">${esc(d.ldAllLeagues)}</option>
+            <option value="" ${ladderLeague === '' ? 'selected' : ''}>${esc(d.ldAllLeagues)}</option>
             ${leagues.map(l => `<option value="${esc(l)}" ${ladderLeague === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}
           </select>
           <select id="pLdClassSel" style="min-width:170px">
@@ -1901,7 +1917,11 @@
 
   function bindLadderPortalEvents() {
     const lgSel = $('pLdLeagueSel');
-    if (lgSel) lgSel.onchange = () => { ladderLeague = lgSel.value; fetchPortalLadder(true); };
+    if (lgSel) lgSel.onchange = () => {
+      ladderLeague = lgSel.value;
+      if (typeof bsStorage !== 'undefined') bsStorage.set(PORTAL_LADDER_LEAGUE_KEY, ladderLeague);
+      fetchPortalLadder(true);
+    };
     const clsSel = $('pLdClassSel');
     if (clsSel) clsSel.onchange = () => { ladderClass = clsSel.value; fetchPortalLadder(true); };
     const qInp = $('pLdSearchInput');

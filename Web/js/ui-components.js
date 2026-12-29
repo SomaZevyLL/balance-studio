@@ -32,6 +32,9 @@ const BSUI_I18N = {
     showingRange: (from, to, total) => total === 0
       ? 'Показано 0 из 0'
       : `Показано ${from}–${to} из ${total}`,
+    summaryCount: (total, edited) => edited > 0
+      ? `${total} парам. · ${edited} изм.`
+      : `${total} парам.`,
   },
   en: {
     enable: 'Enable',
@@ -64,6 +67,9 @@ const BSUI_I18N = {
     showingRange: (from, to, total) => total === 0
       ? 'Showing 0 of 0'
       : `Showing ${from}–${to} of ${total}`,
+    summaryCount: (total, edited) => edited > 0
+      ? `${total} params · ${edited} edited`
+      : `${total} params`,
   }
 };
 
@@ -455,6 +461,61 @@ const BSUI = (() => {
    */
   function createGroupGrid(className) {
     return el('div', 'bsu-card-grid' + (className ? ' ' + className : ''));
+  }
+
+  /**
+   * Independent vertical column stack for .bsu-card-grid.bsu-masonry layouts.
+   */
+  function createCardColumn(className) {
+    return el('div', 'bsu-masonry-col' + (className ? ' ' + className : ''));
+  }
+
+  /**
+   * Cohesive collapsible summary card header (<summary>) with chevron, title, and live parameter count badge.
+   */
+  function createSummaryHeader(opts = {}) {
+    const sumEl = document.createElement('summary');
+    sumEl.className = 'bsu-summary-hdr';
+    if (opts.sumId) sumEl.id = opts.sumId;
+
+    const left = el('span', 'bsu-summary-left');
+    const chev = el('span', 'bsu-summary-chev');
+    chev.setAttribute('aria-hidden', 'true');
+    const titleEl = el('span', 'bsu-summary-title');
+    if (opts.titleId) titleEl.id = opts.titleId;
+    left.append(chev, titleEl);
+
+    const countEl = el('span', 'badge bsu-table-count');
+    if (opts.countId) countEl.id = opts.countId;
+    countEl.hidden = true;
+
+    sumEl.append(left, countEl);
+
+    let lastTotal = 0;
+    let lastEdited = 0;
+
+    function paintCount() {
+      countEl.hidden = lastTotal === 0;
+      countEl.classList.toggle('has-edits', lastEdited > 0);
+      countEl.textContent = lastTotal > 0 ? dict().summaryCount(lastTotal, lastEdited) : '';
+    }
+
+    function setTitle(text) {
+      titleEl.textContent = text == null ? '' : String(text);
+    }
+
+    function setCount(total, edited = 0) {
+      lastTotal = Math.max(0, Number(total) || 0);
+      lastEdited = Math.max(0, Number(edited) || 0);
+      paintCount();
+    }
+
+    function localize(title) {
+      if (title !== undefined) setTitle(title);
+      paintCount();
+    }
+
+    return { sumEl, titleEl, countEl, setTitle, setCount, localize };
   }
 
   function createGroupCard(opts = {}) {
@@ -894,7 +955,9 @@ const BSUI = (() => {
     createEditorHeader,
     createLiveSummary,
     createGroupGrid,
+    createCardColumn,
     createGroupCard,
+    createSummaryHeader,
     createParamRow,
     createNotice,
     createPager,

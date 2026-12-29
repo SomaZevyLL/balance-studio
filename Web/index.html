@@ -96,25 +96,25 @@
   </div>
   <section id="pageBalance" data-page="balance" class="bs-page hidden" role="tabpanel" aria-labelledby="tabBtnBalance">
     <div class="route-nav">
-      <nav role="tablist" class="view-switch">
+      <nav role="tablist" class="view-switch" data-level="2">
         <button type="button" class="view-btn" data-route="gems" aria-controls="groupGems" id="tabBtnGems"></button>
         <button type="button" class="view-btn" data-route="uniques" aria-controls="panelUniques" id="tabBtnUniques"></button>
         <button type="button" class="view-btn" data-route="trees" aria-controls="panelTrees" id="tabBtnTrees"></button>
       </nav>
-      <nav role="tablist" class="view-switch" data-branch="gems" hidden>
-        <button type="button" class="view-btn" data-route="gems" data-open="gems" data-label="gemEditorTab" aria-controls="panelGems" id="routeBalance1Gems"></button>
-        <button type="button" class="view-btn" data-route="gems/awakened" data-open="awakened" data-label="tabAwk" aria-controls="panelAwakened" id="routeBalance1Awakened"></button>
+      <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="gems" data-level="3" hidden>
+        <button type="button" class="view-btn subtab" data-route="gems" data-open="gems" data-label="gemEditorTab" aria-controls="panelGems" id="routeBalance1Gems"></button>
+        <button type="button" class="view-btn subtab" data-route="gems/awakened" data-open="awakened" data-label="tabAwk" aria-controls="panelAwakened" id="routeBalance1Awakened"></button>
         <a class="btn sm ghost" id="skillsLink" href="#combat/skills"></a>
       </nav>
-      <nav role="tablist" class="view-switch" data-branch="uniques" hidden>
-        <button type="button" class="view-btn" data-route="uniques" aria-controls="panelUniques" id="routeBalance2Uniques"></button>
-        <button type="button" class="view-btn" data-route="uniques/variants" aria-controls="v1430" id="v1430Btn"></button>
+      <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="uniques" data-level="3" hidden>
+        <button type="button" class="view-btn subtab" data-route="uniques" aria-controls="panelUniques" id="routeBalance2Uniques"></button>
+        <button type="button" class="view-btn subtab" data-route="uniques/variants" aria-controls="v1430" id="v1430Btn"></button>
       </nav>
-      <nav role="tablist" class="view-switch" data-branch="trees" hidden>
-        <button type="button" class="view-btn" data-route="trees" aria-controls="panelTrees" id="routeBalance3Trees"></button>
-        <button type="button" class="view-btn" data-route="trees/atlas" aria-controls="panelTrees" id="routeBalance3Atlas"></button>
-        <button type="button" class="view-btn" data-route="trees/breach" aria-controls="panelTrees" id="routeBalance3Breach"></button>
-        <button type="button" class="view-btn" data-route="idols/seeds" aria-controls="v1431" id="v1431Btn"></button>
+      <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="trees" data-level="3" hidden>
+        <button type="button" class="view-btn subtab" data-route="trees" aria-controls="panelTrees" id="routeBalance3Trees"></button>
+        <button type="button" class="view-btn subtab" data-route="trees/atlas" aria-controls="panelTrees" id="routeBalance3Atlas"></button>
+        <button type="button" class="view-btn subtab" data-route="trees/breach" aria-controls="panelTrees" id="routeBalance3Breach"></button>
+        <button type="button" class="view-btn subtab" data-route="idols/seeds" aria-controls="v1431" id="v1431Btn"></button>
       </nav>
     </div>
   <div id="groupGems" data-domain="gems" class="bs-page hidden">
@@ -1590,25 +1590,25 @@
 
   <section id="pageCrafting" data-page="crafting" class="bs-page hidden" role="tabpanel" aria-labelledby="tabBtnCrafting">
     <div class="route-nav">
-      <nav role="tablist" class="view-switch">
+      <nav role="tablist" class="view-switch" data-level="2">
         <button type="button" class="view-btn" data-route="crafting" aria-controls="panelCrafting" id="routeCrafting0Crafting"></button>
         <button type="button" class="view-btn" data-route="crafting/pools" aria-controls="panelCrafting" id="routeCrafting0Pools"></button>
         <button type="button" class="view-btn" data-route="crafting/simulator" aria-controls="panelCrafting" id="routeCrafting0Simulator"></button>
       </nav>
-      <nav role="tablist" class="view-switch" data-branch="crafting" hidden>
+      <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="crafting" data-level="3" hidden>
         <button type="button" class="view-btn subtab" data-route="crafting" data-csub="vaal" id="cSubVaal" aria-controls="craftSubVaal"></button>
         <button type="button" class="view-btn subtab" data-route="crafting/synthesis" data-csub="synthesis" id="cSubSynth" aria-controls="craftSubSynth"></button>
-        <button type="button" class="view-btn" data-route="crafting/sockets" aria-controls="v1420" id="v1420Btn"></button>
-        <button type="button" class="view-btn" data-route="crafting/currency" aria-controls="v1432" id="v1432Btn"></button>
-        <button type="button" class="view-btn" data-route="crafting/maporbs" aria-controls="v1433" id="v1433Btn"></button>
+        <button type="button" class="view-btn subtab" data-route="crafting/sockets" aria-controls="v1420" id="v1420Btn"></button>
+        <button type="button" class="view-btn subtab" data-route="crafting/currency" aria-controls="v1432" id="v1432Btn"></button>
+        <button type="button" class="view-btn subtab" data-route="crafting/maporbs" aria-controls="v1433" id="v1433Btn"></button>
       </nav>
-      <nav role="tablist" class="view-switch" data-branch="crafting/pools" hidden>
+      <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="crafting/pools" data-level="3" hidden>
         <button type="button" class="view-btn subtab" data-route="crafting/pools" data-csub="pools" id="cSubPools" aria-controls="craftSubPools"></button>
         <button type="button" class="view-btn subtab" data-route="crafting/bench" data-csub="bench" id="cSubBench" aria-controls="craftSubBench"></button>
       </nav>
-      <nav role="tablist" class="view-switch" data-branch="crafting/simulator" hidden>
+      <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="crafting/simulator" data-level="3" hidden>
         <button type="button" class="view-btn subtab" data-route="crafting/simulator" data-csub="simulator" id="cSubSim" aria-controls="craftSubSim"></button>
-        <button type="button" class="view-btn" data-route="crafting/recombinator" aria-controls="v1449Details" id="routeCrafting3Recombinator"></button>
+        <button type="button" class="view-btn subtab" data-route="crafting/recombinator" aria-controls="v1449Details" id="routeCrafting3Recombinator"></button>
       </nav>
     </div>
   <div id="panelCrafting" data-domain="crafting" class="bs-page hidden">
@@ -2927,6 +2927,7 @@
         <button type="button" class="view-btn" data-route="idols/cadiro" data-open="cadiro" data-label="tabCadiro" aria-controls="panelCadiro" id="routeContent0Cadiro"></button>
         <button type="button" class="view-btn" data-route="idols/laborb" data-open="laborb" id="cSubLabOrb" data-label="tabLabOrb" aria-controls="craftSubLabOrb"></button>
         <button type="button" class="view-btn" data-route="idols/tattoos" aria-controls="v1428" id="v1428Btn"></button>
+        <button type="button" class="view-btn" data-route="idols/paragon" data-open="paragon" aria-controls="panelParagon" id="routeContent0Paragon"></button>
       </nav>
     </div>
   <div id="groupRestored" data-domain="idols" class="bs-page hidden">
@@ -3714,6 +3715,25 @@
         </div>
       </div>
     </div>
+    <div id="panelParagon" class="bs-page hidden" data-view="paragon">
+      <div class="bs-page-header">
+        <div class="bs-page-header-top">
+          <div>
+            <div class="studio-title-line">
+              <h2 class="bs-page-title" id="lblParagonTitle"></h2>
+              <span id="paragonActiveBadge" class="badge"></span>
+            </div>
+            <div class="bs-page-sub" id="lblParagonSub"></div>
+          </div>
+          <div class="bs-page-actions">
+            <div class="preset-bar" id="presetBarParagon"></div>
+            <button type="button" class="btn primary" id="btnSaveParagon"></button>
+            <button type="button" class="btn danger" id="btnResetParagon"></button>
+          </div>
+        </div>
+      </div>
+      <div id="dcPaneParagon" class="bs-page"></div>
+    </div>
   </div>
     <div class="v14-card" id="v1428" aria-labelledby="v1428Title" hidden>
       <h2 id="v1428Title" tabindex="-1"></h2>
@@ -3724,7 +3744,6 @@
     <div class="route-nav">
       <nav role="tablist" class="view-switch">
         <button type="button" class="view-btn bs-subtab" data-route="campaign/campaign" data-sub="campaign" id="dcSubBtnCampaign" data-open="campaign" data-label="campaignTab" aria-controls="panelCampaign"></button>
-        <button type="button" class="view-btn bs-subtab" data-route="campaign/campaign/paragon" data-sub="paragon" id="dcSubBtnParagon" aria-controls="groupCampaign"></button>
         <button type="button" class="view-btn bs-subtab" data-route="campaign/campaign/skip" data-sub="skip" id="dcSubBtnSkip" aria-controls="groupCampaign"></button>
         <button type="button" class="view-btn" data-route="campaign/progression" aria-controls="v1404Card" id="routeCampaign0Progression"></button>
         <button type="button" class="view-btn" data-route="campaign/limits" aria-controls="v1421Card" id="routeCampaign0Limits"></button>
@@ -4386,7 +4405,6 @@
           </div>
         </div>
       </div>
-      <div id="dcPaneParagon" class="bs-page hidden"></div>
       <div id="panelSkipCampaign" class="bs-page hidden">
         <div class="card sc-embedded-head">
           <div class="sc-embedded-top">
@@ -4849,7 +4867,7 @@
 
   <section id="pageServer" data-page="server" class="bs-page hidden" role="tabpanel" aria-labelledby="tabBtnServer">
     <div class="route-nav">
-      <nav role="tablist" class="view-switch">
+      <nav role="tablist" class="view-switch" data-level="2">
         <button type="button" class="view-btn" data-route="access" aria-controls="panelAccess" id="tabBtnAccess"></button>
         <button type="button" class="view-btn" data-route="access/stash" aria-controls="panelAccess" id="routeServer0Stash"></button>
         <button type="button" class="view-btn" data-route="access/backups" aria-controls="v1426" id="routeServer0Backups"></button>
@@ -4857,18 +4875,18 @@
         <button type="button" class="view-btn" data-route="core" aria-controls="panelCore" id="tabBtnCore"></button>
         <button type="button" class="view-btn" data-route="console" aria-controls="panelConsole" id="tabBtnConsole"></button>
       </nav>
-      <nav role="tablist" class="view-switch" data-branch="access" hidden>
+      <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="access" data-level="3" hidden>
         <button type="button" class="view-btn subtab" data-route="access" data-asub="firewall" id="aSubBtnFirewall" aria-controls="aSubFirewall"></button>
         <button type="button" class="view-btn subtab" data-route="access/web" data-asub="web" id="aSubBtnWeb" aria-controls="aSubWeb"></button>
         <button type="button" class="view-btn subtab" data-route="access/connect" data-asub="connect" id="aSubBtnConnect" aria-controls="aSubConnect"></button>
       </nav>
-      <nav role="tablist" class="view-switch" data-branch="access/stash" hidden>
+      <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="access/stash" data-level="3" hidden>
         <button type="button" class="view-btn subtab" data-route="access/stash" data-asub="stash" id="aSubBtnStash" aria-controls="aSubStash"></button>
-        <button type="button" class="view-btn" data-route="access/inspect" aria-controls="v1445" id="v1445Btn"></button>
+        <button type="button" class="view-btn subtab" data-route="access/inspect" aria-controls="v1445" id="v1445Btn"></button>
       </nav>
-      <nav role="tablist" class="view-switch" data-branch="access/backups" hidden>
-        <button type="button" class="view-btn" data-route="access/backups" aria-controls="v1426" id="v1426Btn"></button>
-        <button type="button" class="view-btn" data-route="access/schedule" aria-controls="v1427" id="v1427Btn"></button>
+      <nav role="tablist" class="bs-subtabs bs-l3-bar" data-branch="access/backups" data-level="3" hidden>
+        <button type="button" class="view-btn subtab" data-route="access/backups" aria-controls="v1426" id="v1426Btn"></button>
+        <button type="button" class="view-btn subtab" data-route="access/schedule" aria-controls="v1427" id="v1427Btn"></button>
       </nav>
     </div>
   <div id="panelAccess" data-domain="access" class="bs-page hidden">
@@ -4887,11 +4905,6 @@
 
     <!-- SUBTAB 1: ADMINS & COMMANDS -->
     <div id="aSubFirewall" class="bs-page">
-      <div class="bs-anchor-bar" id="accessQuickAnchors">
-        <span class="bs-anchor-lbl" id="lblAccessQuickJump"></span>
-        <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpAccessChat" data-scroll-to="chatHubCard"></button>
-        <button type="button" class="btn sm ghost bs-anchor-btn" id="btnJumpAccessHistory" data-scroll-to="aRevisionsCard"></button>
-      </div>
       <div class="card">
         <h3 id="lblAFwTitle" class="studio-section-heading"></h3>
         <label class="chk-label" style="margin-bottom:6px">

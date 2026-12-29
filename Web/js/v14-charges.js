@@ -578,6 +578,9 @@ const v14Charges = (() => {
     if (tablePage < 1) tablePage = 1;
     const slice = filtered.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
+    const editedTotal = entries.filter(e => e.changed).length;
+    ui.allSumUi?.setCount(entries.length, editedTotal);
+
     tbody.replaceChildren();
     if (slice.length === 0) {
       const tr = document.createElement('tr');
@@ -792,7 +795,13 @@ const v14Charges = (() => {
       endComp
     );
 
-    const cRage = BSUI.createGroupCard({ id: 'v1409CardRage', titleId: 'v1409RageTitle', descId: 'v1409RageDelayHint' });
+    const cRage = BSUI.createGroupCard({
+      id: 'v1409CardRage',
+      titleId: 'v1409RageTitle',
+      descId: 'v1409RageDelayHint',
+      fullWidth: true,
+      bodyClass: 'bsu-inner-grid-2',
+    });
     cRage.body.append(
       makePercentRow('v:' + ROWS[4].id, 'v1409_f_' + ROWS[4].i18n, ROWS[4].min, ROWS[4].max, ROWS[4].id),
       makePercentRow('v:' + ROWS[5].id, 'v1409_f_' + ROWS[5].i18n, ROWS[5].min, ROWS[5].max, ROWS[5].id),
@@ -817,15 +826,18 @@ const v14Charges = (() => {
 
     grid.append(cDur.el, cEnd.el, cRage.el, cScales.el);
 
-    const tblCard = BSUI.el('div', 'bsu-table-card');
+    const tblCard = BSUI.el('div', 'bsu-table-card bsu-summary-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1409AllDet';
     allDet.className = 'bsu-table-details';
-    const allSum = document.createElement('summary');
-    allSum.id = 'v1409AllSum';
+    const allSumUi = BSUI.createSummaryHeader({
+      sumId: 'v1409AllSum',
+      titleId: 'v1409AllSumTitle',
+      countId: 'v1409AllCount',
+    });
+    const allSum = allSumUi.sumEl;
 
     const filterBar = BSUI.el('div', 'bsu-filter-bar');
-    filterBar.style.margin = '10px 0';
     const catSel = document.createElement('select');
     catSel.id = 'v1409CatSel';
     for (const [val, oid] of [
@@ -895,7 +907,7 @@ const v14Charges = (() => {
     sheet.append(hdr.el, conflictNotice.el, loadErr.el, live.el, grid, tblCard);
     root.replaceChildren(sheet);
 
-    ui = { hdr, conflictNotice, loadErr, live, pager, searchInput, catSel };
+    ui = { hdr, conflictNotice, loadErr, live, pager, searchInput, catSel, allSumUi };
     applyLocalization();
     syncInputsFromDraft();
   }
@@ -985,7 +997,8 @@ const v14Charges = (() => {
       }
     }
 
-    setTxt('v1409AllSum', t.allValues);
+    ui?.allSumUi?.localize(t.allValues);
+    if (!ui?.allSumUi) setTxt('v1409AllSumTitle', t.allValues);
     setTxt('v1409CatAll', t.catAll);
     setTxt('v1409CatDur', t.catDuration);
     setTxt('v1409CatEnd', t.catEndurance);

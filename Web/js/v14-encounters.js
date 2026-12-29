@@ -416,6 +416,7 @@ const v14Encounters = (() => {
   let activeTokenCheck = null;
   let headerRef = null;
   let pagerRef = null;
+  let allSumUi = null;
   let activeCardRef = null;
 
   function makeDefaultConfig() {
@@ -1383,6 +1384,9 @@ const v14Encounters = (() => {
     if (tablePage < 1) tablePage = 1;
     const slice = filtered.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
+    const editedTotal = ROWS.filter(r => draft.values[r.id] !== undefined).length;
+    allSumUi?.setCount(ROWS.length, editedTotal);
+
     tbody.replaceChildren();
     if (slice.length === 0) {
       const tr = document.createElement('tr');
@@ -1570,13 +1574,18 @@ const v14Encounters = (() => {
     else if (activeLeague === 'settlers') sheet.append(quotaWrap);
 
     // Clean "All leagues" filterable table card (preserving filter, search & page across cards)
-    const allCard = BSUI.el('div', 'bsu-table-card');
+    const allCard = BSUI.el('div', 'bsu-table-card bsu-summary-card');
     const allDet = BSUI.el('details', 'bsu-table-details');
     allDet.id = 'v1418AllDetails';
     allDet.open = Boolean(detailsOpen.all);
     allDet.ontoggle = () => { detailsOpen.all = allDet.open; };
-    const allSum = document.createElement('summary');
-    allSum.textContent = t.allValues;
+    allSumUi = BSUI.createSummaryHeader({
+      sumId: 'v1418AllSummary',
+      titleId: 'v1418AllSumTitle',
+      countId: 'v1418AllCount',
+    });
+    allSumUi.setTitle(t.allValues);
+    const allSum = allSumUi.sumEl;
 
     const allDesc = BSUI.el('p', 'bsu-group-desc', t.allValuesDesc);
     const filterRow = BSUI.el('div', 'bsu-filter-bar');

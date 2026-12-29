@@ -120,7 +120,7 @@ const quickSearch = (() => {
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsIiq", "Количество добычи в актах", "Act item quantity", "Изменить количество дропа", "Scale campaign drops", "iiq скейлинг актов"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcActsIir", "Редкость добычи в актах", "Act item rarity", "Изменить редкость дропа", "Scale campaign rarity", "iir"],
     ["campaign/campaign/dcSubBtnCampaign", "#dcAutoWp", "Путевые точки", "Waypoints", "Автоматически открывать точки кампании", "Automatically unlock campaign waypoints", "вейпоинты вп waypoint"],
-    ["campaign/campaign/dcSubBtnParagon", "#dcPaneParagon", "Парагон", "Paragon", "Прогресс после сотого уровня", "Progress beyond level 100", "опыт"],
+    ["idols/paragon", "#dcPaneParagon", "Парагон", "Paragon", "Прогресс после сотого уровня", "Progress beyond level 100", "опыт"],
     ["campaign/campaign/dcSubBtnSkip", "#scEnabled", "Пропуск кампании", "Skip campaign", "Стартовый уровень, награды и очки", "Set starting level, rewards and points", "скип пропустить акты"],
     ["campaign/campaign/dcSubBtnCampaign", "#fcEnabled", "Ускорение кампании", "Faster campaign", "Увеличить опыт и скорость прохождения", "Boost experience and movement speed", "быстрые акты"],
     ["challenges//chSubBtnLadder", "#chSubBtnLadder", "Ладдер", "Ladder", "Рейтинг персонажей и снимки лиги", "View rankings and league snapshots", "топ"],
@@ -223,7 +223,7 @@ const quickSearch = (() => {
   const descriptions = {
     balance: ['Гемы, уники и деревья', 'Gems, uniques and trees'],
     combat: ['Механики боя и формулы', 'Combat mechanics and formulas'],
-    content: ['Идолы, чармы и татуировки', 'Idols, charms and tattoos'],
+    content: ['Идолы, чармы, татуировки и Парагон', 'Idols, charms, tattoos and Paragon'],
     economy: ['Валюта, Фаустус и торговля', 'Currency, Faustus and trade'],
     players: ['Ладдер, сборки, достижения и статистика', 'Ladder, builds, achievements and stats'],
     server: ['Доступ, копии, совместимость и инструменты', 'Access, backups, compatibility and tools'],
@@ -293,7 +293,7 @@ const quickSearch = (() => {
       if (parent.id === 'chContent') sub = scope.querySelector('.bs-subtabs .active');
     }
     const pane = node.closest('[id^="craftSub"],[id^="aSub"],#aRevisionsCard,#v1449Details,#v1421Card,#v1448Card,#v1404Card');
-    if (pane) sub = select('.route-nav [aria-controls="' + CSS.escape(pane.id) + '"]') || sub;
+    if (pane) sub = select('[data-route][aria-controls="' + CSS.escape(pane.id) + '"]') || sub;
     if (node.closest('#aSubConnect')) sub = $('aSubBtnConnect');
     return [page.dataset.domain, node.dataset.open || view?.dataset.view, sub?.id,
       page.dataset.domain === 'trees' ? scope.querySelector('[data-tree].active')?.dataset.tree : ''].join('/');
@@ -321,6 +321,7 @@ const quickSearch = (() => {
       const page = studioRoutes.page(v14Sub ? v14Sub.tab + '/' + v14Sub.key : tab);
       const section = tabs.get(page) || ['Действия', 'Actions'];
       const child = v14Sub ? [v14Sub.title.ru, v14Sub.title.en]
+        : view === 'paragon' ? ['Парагон', 'Paragon']
         : view === 'qol' ? ['QoL', 'QoL'] : tree ? [TREE_I18N.ru[tree], TREE_I18N.en[tree]]
         : label ? pairFor(label) : view && view !== tab ? pairFor(select('[data-open="' + view + '"]')?.textContent.trim() || '') : null;
       const crumbs = section.map((s,i) => child?.[i] ? s + ' → ' + child[i] : s);
@@ -519,6 +520,7 @@ const quickSearch = (() => {
     const direct = {
       '#v1404Title': 'campaign/progression', '#v1421Title': 'campaign/limits',
       '#v1448Title': 'campaign/deposit', '#v1449Title': 'crafting/recombinator',
+      '#dcPaneParagon': 'content/paragon',
       '#aRevisionsCard': 'server/history',
     }[item.selector] || button?.dataset.route;
     if (item.kind === 'tab') {
@@ -631,6 +633,8 @@ const quickSearch = (() => {
           if (el.id) document.querySelector(`[data-bs-collapse="${CSS.escape(el.id)}"]`)?.setAttribute('aria-expanded', 'true');
         }
       }
+      if (item.selector === '#dcPaneParagon' && typeof difficultyLoaded !== 'undefined' && !difficultyLoaded && performance.now() < end)
+        return requestAnimationFrame(reveal);
       if (item.selector.startsWith('#qol') && !qolConvenienceLoaded && performance.now() < end)
         return requestAnimationFrame(reveal);
       if (item.view === 'qol' && !item.selector.startsWith('#qol') && item.selector !== '#v1421Title' && item.selector !== '#v1448Title' && typeof lootLoaded !== 'undefined' && !lootLoaded && performance.now() < end)

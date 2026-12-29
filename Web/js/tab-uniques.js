@@ -26,8 +26,10 @@ function syncUniquesStickyTop() {
   if (!hdr) return;
   const h = Math.ceil(hdr.getBoundingClientRect().height);
   if (h <= 0) return;
+  const routeNav = document.querySelector('#pageBalance > .route-nav');
+  const subH = routeNav ? Math.ceil(routeNav.getBoundingClientRect().height) : 0;
   const panel = $('panelUniques');
-  if (panel) panel.style.setProperty('--uniques-hdr-top', `${h}px`);
+  if (panel) panel.style.setProperty('--uniques-hdr-top', `${h + subH}px`);
 }
 
 function uCatLabel(t, cat) {
@@ -385,11 +387,7 @@ async function selectUnique(key, force = false) {
   const current = uniqueRequest.begin();
   selectedUniqueKey = key;
   $('uDropSync').checked = false;
-  currentUniqueState = null;
   closeModModal();
-  lockUniqueEditor(true);
-  $('uniqueEditor').classList.add('hidden');
-  $('uniqueEmpty').classList.remove('hidden');
   $('uniqueList').querySelectorAll('.gem-item').forEach(row => {
     row.classList.toggle('selected', row.dataset.ukey === key);
     row.classList.toggle('has-draft', uniqueEdits.has(row.dataset.ukey));
@@ -405,6 +403,10 @@ async function selectUnique(key, force = false) {
     refreshUniqueDrop();
     return;
   }
+  currentUniqueState = null;
+  lockUniqueEditor(true);
+  $('uniqueEditor').classList.add('hidden');
+  $('uniqueEmpty').classList.remove('hidden');
   const res = await apiRequest(`/api/unique?key=${encodeURIComponent(key)}`, undefined, current);
   if (!current() || !res.ok || res.data.unique?.key !== key) return;
   currentUniqueState = res.data;
@@ -890,8 +892,11 @@ function renderModPickFooter() {
 function wireUniquesEvents() {
   syncUniquesStickyTop();
   const hdr = document.querySelector('header');
-  if (hdr && typeof ResizeObserver !== 'undefined') {
-    new ResizeObserver(syncUniquesStickyTop).observe(hdr);
+  const routeNav = document.querySelector('#pageBalance > .route-nav');
+  if (typeof ResizeObserver !== 'undefined' && (hdr || routeNav)) {
+    const ro = new ResizeObserver(syncUniquesStickyTop);
+    if (hdr) ro.observe(hdr);
+    if (routeNav) ro.observe(routeNav);
   }
   window.addEventListener('resize', syncUniquesStickyTop);
   document.addEventListener('keydown', e => {

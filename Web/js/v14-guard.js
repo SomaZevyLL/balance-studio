@@ -642,6 +642,11 @@ const v14Guard = (() => {
     if (tablePage < 1) tablePage = 1;
     const slice = filtered.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
+    const editedTotal = allEntries.filter(e =>
+      e.kind === 'system' ? Boolean(draftFlat['sys:' + SYS_CRIT_KEY]?.trim()) : isRowChanged(e.row)
+    ).length;
+    ui.allSumUi?.setCount(allEntries.length, editedTotal);
+
     tbody.replaceChildren();
     if (slice.length === 0) {
       const tr = document.createElement('tr');
@@ -972,8 +977,10 @@ const v14Guard = (() => {
       ],
     });
 
-    // 2-Column Group Cards
-    const grid = BSUI.createGroupGrid();
+    // 2-Column Independent Masonry Group Cards (no empty vertical holes)
+    const grid = BSUI.createGroupGrid('bsu-masonry');
+    const colLeft = BSUI.createCardColumn();
+    const colRight = BSUI.createCardColumn();
 
     const cArmour = BSUI.createGroupCard({ id: 'v1406CardArmour', titleId: 'v1406Main' });
     cArmour.body.append(makeScalarRow(ROWS[0]), buildEvasionInspector());
@@ -1020,18 +1027,23 @@ const v14Guard = (() => {
     groupCards.fort = cFort;
     groupCards.recovery = cRecovery;
 
-    grid.append(cArmour.el, cCaps.el, cSupp.el, cCrits.el, cFort.el, cRecovery.el);
+    colLeft.append(cArmour.el, cCrits.el, cFort.el);
+    colRight.append(cCaps.el, cSupp.el, cRecovery.el);
+    grid.append(colLeft, colRight);
 
     // Collapsible All Values Table Card
-    const tblCard = BSUI.el('div', 'bsu-table-card');
+    const tblCard = BSUI.el('div', 'bsu-table-card bsu-summary-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1406AllDet';
     allDet.className = 'bsu-table-details';
-    const allSum = document.createElement('summary');
-    allSum.id = 'v1406AllSum';
+    const allSumUi = BSUI.createSummaryHeader({
+      sumId: 'v1406AllSum',
+      titleId: 'v1406AllSumTitle',
+      countId: 'v1406AllCount',
+    });
+    const allSum = allSumUi.sumEl;
 
     const filterBar = BSUI.el('div', 'bsu-filter-bar');
-    filterBar.style.margin = '10px 0';
     const catSel = document.createElement('select');
     catSel.id = 'v1406CatSel';
     for (const [val, oid] of [
@@ -1102,7 +1114,7 @@ const v14Guard = (() => {
     sheet.append(hdr.el, loadErr.el, live.el, grid, tblCard);
     root.replaceChildren(sheet);
 
-    ui = { hdr, loadErr, live, critWarn, pager, searchInput, catSel };
+    ui = { hdr, loadErr, live, critWarn, pager, searchInput, catSel, allSumUi };
 
     applyLocalization();
     syncInputsFromDraft();
@@ -1176,7 +1188,8 @@ const v14Guard = (() => {
     groupCards.fort?.setHeader(t.fortElusiveGroup, t.fortElusiveDesc);
     groupCards.recovery?.setHeader(t.recoveryMonstersGroup, t.recoveryMonstersDesc, t.serverWide);
 
-    setTxt('v1406AllSum', t.allValues);
+    ui?.allSumUi?.localize(t.allValues);
+    if (!ui?.allSumUi) setTxt('v1406AllSumTitle', t.allValues);
     setTxt('v1406CatAll', t.catAll);
     setTxt('v1406CatPrimary', t.catPrimary);
     setTxt('v1406CatSupp', t.catSupp);

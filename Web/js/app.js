@@ -1,7 +1,7 @@
 // ===== SHARED I18N, HELPERS, PRESET BAR & APP ROUTER =====
 const I18N = {
   ru: {
-    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Админка', tabLabOrb: 'Сфера Labyrinth', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Affliction и чармы', tabCadiro: 'Cadiro и Fated-уники', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Экономика', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'QoL и кампания', tabQol: 'QoL', campaignTab: 'Кампания',
+    tabBuilder: 'Конструктор предметов', tabCore: 'Совместимость', tabTrees: 'Деревья', tabConsole: 'Админка', tabLabOrb: 'Сфера Labyrinth', tabGems: 'Гемы', tabAwk: 'Пробуждённые камни', tabUniques: 'Уники', tabIdols: 'Восстановленный контент', restoredIdols: 'Идолы', tabAffliction: 'Affliction и чармы', tabCadiro: 'Cadiro и Fated-уники', tabLoot: 'Лут', tabExciting: 'Необычные и Умный лут', tabGamba: 'Экономика', tabCosmetics: 'Косметика и питомцы', tabCrafting: 'Крафт и пулы', tabLeagues: 'Лиговые механики', tabDifficulty: 'Сложность', tabCampaign: 'QoL', tabQol: 'QoL', campaignTab: 'Кампания',
     clientTooltipNotice: 'Изменения применяются сервером, но клиент игры всегда показывает исходные описания. Актуальные значения и патчноут игроки видят на Гостевом портале (:7076).',
     clientTooltipHide: 'Свернуть',
     clientTooltipShow: 'О подсказках в игре (:7076)',
@@ -411,7 +411,7 @@ const I18N = {
     chgNavFilterPh: 'Фильтр по названию или разделу...', chgNavClose: 'Закрыть', modBadgeLbl: 'Изменено'
   },
   en: {
-    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Admin', tabLabOrb: 'Labyrinth Enchant Orb', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Wildwood & Charms', tabCadiro: 'Cadiro & Fated', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Economy', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'QoL & Campaign', tabQol: 'QoL', campaignTab: 'Campaign',
+    tabBuilder: 'Item Builder', tabCore: 'Compatibility', tabTrees: 'Trees', tabConsole: 'Admin', tabLabOrb: 'Labyrinth Enchant Orb', tabGems: 'Gems', tabAwk: 'Awakened Gems', tabUniques: 'Uniques', tabIdols: 'Restored Content', restoredIdols: 'Idols', tabAffliction: 'Wildwood & Charms', tabCadiro: 'Cadiro & Fated', tabLoot: 'Loot', tabExciting: 'Exciting & Smart Loot', tabGamba: 'Economy', tabCosmetics: 'Cosmetics & Pets', tabCrafting: 'Crafting & Pools', tabLeagues: 'League Mechanics', tabDifficulty: 'Difficulty', tabCampaign: 'QoL', tabQol: 'QoL', campaignTab: 'Campaign',
     clientTooltipNotice: 'Changes are applied server-side; the game client always displays original tooltips. Use the Guest Portal (:7076) to view live changes and patch notes.',
     clientTooltipHide: 'Hide',
     clientTooltipShow: 'About in-game tooltips (:7076)',
@@ -1083,13 +1083,19 @@ function getSavedLeaguesParamCount() {
   return grp.items.filter(it => it.targetKey !== 'Enabled' && it.targetKey !== 'ApplyToNonAtlasMaps').length;
 }
 
+function isParagonChangeItem(item) {
+  return !!item && item.tab === 'campaign' && (
+    item.subtab === 'paragon' || /paragon|парагон/i.test(`${item.title || ''} ${item.entity || ''}`)
+  );
+}
+
 // Keep original item keys for editor focus and icons, regroup only the navigation.
 function changeGroupsByPage() {
   const groups = new Map();
   for (const { items } of studioChangesState?.groups || []) {
     for (const item of items || []) {
       const sheet = BS14.byId(item.targetKey) || BS14.get(item.tab, item.subtab);
-      const path = sheet ? sheet.tab + '/' + sheet.key : item.tab;
+      const path = isParagonChangeItem(item) ? 'idols/paragon' : (sheet ? sheet.tab + '/' + sheet.key : item.tab);
       const key = studioRoutes.page(path);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push({ ...item, branch: studioRoutes.branch(path) });
@@ -1336,6 +1342,13 @@ function highlightTargetElement(el) {
 
 async function navigateToChange(item) {
   closeChangeNavigator();
+  if (isParagonChangeItem(item)) {
+    switchTab('idols', 'paragon', { force: true });
+    await Promise.all([loadingViews.get('difficulty')].filter(Boolean));
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    highlightTargetElement($('dcPaneParagon')?.querySelector('.card') || $('panelParagon'));
+    return;
+  }
   if (item.tab === 'campaign' && (item.targetKey === 'v1404' || item.subtab === 'progression')) {
     switchTab('campaign', 'campaign', { campaignSub: 'campaign', legacyFocus: '#v1404Title', progressionRoute: true, force: true });
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -1563,7 +1576,6 @@ async function navigateToChange(item) {
       bosses: 'dcPaneBosses',
       leagues: 'dcPaneLeagues',
       campaign: 'dcPaneCampaignWrap',
-      paragon: 'dcPaneParagon',
       skip: 'panelSkipCampaign',
     };
     const host = $(subPaneMap[resolvedSub]) || document.querySelector('main > section:not(.hidden)');
@@ -1625,7 +1637,7 @@ function renderPresetBarForScope(scope) {
     crafting: ['presetBarCrafting'],
     leagues: ['presetBarLeagues'],
     difficulty: ['presetBarDifficulty'],
-    campaign: ['presetBarCampaign'],
+    campaign: ['presetBarCampaign', 'presetBarParagon'],
     skipcampaign: ['presetBarSkipCampaign'],
     fastcampaign: ['presetBarFastCampaign'],
     challenges: ['presetBarChallenges'],
@@ -1864,7 +1876,7 @@ async function reloadTabsAfterPreset(scope, combined = false) {
     if (typeof leaguesLoaded !== 'undefined' && leaguesLoaded) await loadLeagues();
   }
   if (difficultyLoaded && ['difficulty', 'campaign', 'all'].includes(scope))
-    await loadDifficulty(combined ? 'all' : scope);
+    await loadDifficulty(combined || scope === 'campaign' ? 'all' : scope);
   if (typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && ['campaign', 'all'].includes(scope))
     await loadQolConvenience();
   if (typeof chatHubLoaded !== 'undefined' && chatHubLoaded && scope === 'all')
@@ -2213,9 +2225,11 @@ function resolveAdminRoute(overrideHash) {
     if (url.tab === 'crafting' && (url.sub || url.view || url.hashRest[0]) === 'laborb')
       return { tab: 'idols', view: 'laborb', sub: '', v14: '', fromUrl, legacy: true };
     const campPart = (url.view || url.hashRest[0] || url.sub || '').toLowerCase();
-    if (url.tab === 'fastcampaign' || (url.tab === 'campaign' && campPart === 'fastcampaign'))
+    if ((url.tab === 'campaign' || url.tab === 'qol') && campPart === 'paragon')
+      return { tab: 'idols', view: 'paragon', sub: '', v14: '', fromUrl, legacy: true };
+    if (url.tab === 'fastcampaign' || ((url.tab === 'campaign' || url.tab === 'qol') && campPart === 'fastcampaign'))
       return { tab: 'campaign', view: 'campaign', sub: 'campaign', v14: '', legacyFocus: '#panelFastCampaign', fromUrl, legacy: true };
-    if (url.tab === 'skipcampaign' || (url.tab === 'campaign' && campPart === 'skipcampaign'))
+    if (url.tab === 'skipcampaign' || ((url.tab === 'campaign' || url.tab === 'qol') && campPart === 'skipcampaign'))
       return { tab: 'campaign', view: 'campaign', sub: 'skip', v14: '', fromUrl, legacy: true };
     if (url.tab === 'campaign' && campPart === 'acts')
       return { tab: 'campaign', view: 'campaign', sub: 'campaign', v14: '', fromUrl, legacy: true };
@@ -2367,7 +2381,7 @@ function restoreAdminSubtabs(route, skipLoad = false) {
     const explicitCamp = target.tab === 'campaign' && target.view === 'campaign'
       ? (target.sub ? normCampSub(target.sub) : (target.fromUrl ? 'campaign' : ''))
       : '';
-    const cVal = pick(explicitCamp, normCampSub(getSaved('campaign')), s => ['campaign', 'paragon', 'skip'].includes(s), 'campaign');
+    const cVal = pick(explicitCamp, normCampSub(getSaved('campaign')), s => ['campaign', 'skip'].includes(s), 'campaign');
     if (needs('difficulty')) switchDifficultySubtab(dVal, false);
     if (needs('campaign')) switchDifficultySubtab(cVal, false);
   }
@@ -2434,22 +2448,99 @@ function setRouteSelected(button, selected) {
   }
 }
 
+function syncSubnavHeight(page) {
+  const nav = page?.querySelector('.route-nav');
+  if (!nav || !document.documentElement?.style?.setProperty || typeof nav.getBoundingClientRect !== 'function') return;
+  const h = Math.ceil(nav.getBoundingClientRect().height);
+  if (h > 0) document.documentElement.style.setProperty('--bs-subnav-h', `${h}px`);
+}
+
+function resolveLevel3DockTarget(page, branch) {
+  const vis = id => {
+    const el = $(id);
+    return el && !el.hidden && !el.classList.contains('hidden') ? el : null;
+  };
+  const v14Header = id => {
+    const el = vis(id);
+    if (!el) return null;
+    const hdr = el.querySelector('.bsu-editor-hdr');
+    if (hdr) return { el: hdr, mode: 'append' };
+    const h2 = el.querySelector(':scope > h2');
+    return h2 ? { el: h2, mode: 'after' } : { el, mode: 'prepend' };
+  };
+  const panelHeader = id => {
+    const el = vis(id);
+    const hdr = el?.querySelector('.bs-page-header');
+    return hdr ? { el: hdr, mode: 'append' } : null;
+  };
+  if (branch === 'gems') return panelHeader('panelGems') || panelHeader('panelAwakened');
+  if (branch === 'uniques') return v14Header('v1430') || panelHeader('panelUniques');
+  if (branch === 'trees') {
+    const seed = v14Header('v1431');
+    if (seed) return seed;
+    const trees = vis('panelTrees');
+    if (!trees) return null;
+    return { el: trees.querySelector('.tree-view') || trees, mode: 'prepend' };
+  }
+  if (branch === 'crafting') return v14Header('v1420') || v14Header('v1432') || v14Header('v1433') || panelHeader('panelCrafting');
+  if (branch === 'crafting/pools' || branch === 'crafting/simulator') return panelHeader('panelCrafting');
+  if (branch === 'access') return panelHeader('panelAccess');
+  if (branch === 'access/stash') {
+    const insp = vis('v1445');
+    if (insp) {
+      const h2 = insp.querySelector(':scope > h2');
+      return h2 ? { el: h2, mode: 'after' } : { el: insp, mode: 'prepend' };
+    }
+    return panelHeader('panelAccess');
+  }
+  if (branch === 'access/backups') return v14Header('v1426') || v14Header('v1427');
+  return null;
+}
+
+function dockLevel3Bar(page, row, show) {
+  const park = page.querySelector('.route-nav');
+  if (!show) {
+    row.hidden = true;
+    if (park && row.parentElement !== park) park.appendChild(row);
+    return;
+  }
+  row.hidden = false;
+  const dock = resolveLevel3DockTarget(page, row.dataset.branch);
+  if (!dock?.el) return;
+  if (dock.mode === 'after') {
+    if (dock.el.nextElementSibling !== row) dock.el.after(row);
+  } else if (dock.mode === 'prepend') {
+    if (row.parentElement !== dock.el || dock.el.firstElementChild !== row) dock.el.prepend(row);
+  } else if (row.parentElement !== dock.el) {
+    dock.el.appendChild(row);
+  }
+}
+
 function paintAdminRoute(path) {
   const branch = studioRoutes.branch(path);
   const key = studioRoutes.page(path);
   const page = document.querySelector('main > section[data-page="' + key + '"]');
   if (!page) return;
   page.dataset.routePath = path;
-  for (const row of page.querySelectorAll('.route-nav > nav')) {
-    row.hidden = !!row.dataset.branch && row.dataset.branch !== branch;
-    const grouped = !row.dataset.branch && row.parentElement.children.length > 1;
+  const hasBranches = !!page.querySelector('nav[data-branch]');
+  for (const row of page.querySelectorAll('.route-nav > nav, nav[data-branch]')) {
+    const isBranch = !!row.dataset.branch;
+    const show = !isBranch || row.dataset.branch === branch;
+    if (isBranch) dockLevel3Bar(page, row, show);
+    else row.hidden = !show;
+    const grouped = row.dataset.level === '2' || (!isBranch && hasBranches);
     const options = [...row.querySelectorAll('[data-route]')];
     const target = grouped ? branch : path;
     const match = options.filter(b => target === b.dataset.route || target.startsWith(b.dataset.route + '/'))
       .sort((a,b) => b.dataset.route.length - a.dataset.route.length)[0] || options[0];
     options.forEach(b => setRouteSelected(b, b === match));
   }
+  syncSubnavHeight(page);
 }
+window.syncLevel3Nav = () => {
+  const p = computeAdminPath();
+  if (p) paintAdminRoute(p);
+};
 
 function preselectAdminRoute(route) {
   showAdminPage(route.tab, route.view, route.v14 && BS14.get(route.tab, route.v14));
@@ -2578,8 +2669,7 @@ function wireAdminRoutes() {
     if (panel && !panel.hasAttribute('role')) panel.setAttribute('role', 'tabpanel');
     btn.onclick = () => openAdminRoute(studioRoutes.canonical(btn.dataset.route));
   });
-  $('btnJumpAccessHistory').onclick = () => openAdminRoute('server/history');
-  document.querySelectorAll('#studioHeader .tabs, .route-nav > nav').forEach(row => {
+  document.querySelectorAll('#studioHeader .tabs, .route-nav > nav, nav[data-branch]').forEach(row => {
     row.onkeydown = event => {
       const buttons = [...row.querySelectorAll('button')];
       const index = buttons.indexOf(event.target);
@@ -2634,7 +2724,10 @@ function syncClientTooltipNotice(activeTab) {
 
 function switchTab(tab, requestedView, opts = {}) {
   closeAllPresetPopovers();
-  if (tab === 'fastcampaign') {
+  if (tab === 'campaign' && requestedView === 'paragon') {
+    tab = 'idols';
+    requestedView = 'paragon';
+  } else if (tab === 'fastcampaign') {
     tab = 'campaign';
     requestedView = 'campaign';
     opts = { ...opts, campaignSub: 'campaign', legacyFocus: '#panelFastCampaign' };
@@ -2701,6 +2794,7 @@ function switchTab(tab, requestedView, opts = {}) {
     studioNav.positions.set(v14Entry.id, 0);
     studioNav.activate(v14Entry.id, previous, true);
     BS14.enter(v14Entry.id, nextSignal, { focus: !!opts.focusV14 });
+    paintAdminRoute(computeAdminPath());
     return;
   }
   if (typeof BS14 !== 'undefined' && typeof BS14.leave === 'function') {
@@ -2738,7 +2832,14 @@ function switchTab(tab, requestedView, opts = {}) {
   if (resetGroupScroll) studioNav.positions.set(view, 0);
   studioNav.activate(view, previous, resetGroupScroll);
   tab = view;
+  if (tab === 'gems' || tab === 'awakened') {
+    if (typeof syncGemsStickyTop === 'function') syncGemsStickyTop();
+  }
   if (tab === 'awakened' && !awkData) loadView(tab, loadAwakened, 'gems');
+  if (tab === 'paragon') {
+    if (!difficultyLoaded) loadView('difficulty', loadDifficulty, null);
+    if (!presetsByScope.campaign) loadPresetsForScope('campaign');
+  }
 
   if (tab === 'uniques') {
     if (typeof syncUniquesStickyTop === 'function') syncUniquesStickyTop();
@@ -2820,8 +2921,11 @@ function switchTab(tab, requestedView, opts = {}) {
     if (typeof chatHubLoaded !== 'undefined' && !chatHubLoaded) loadChatHub();
   }
   if (tab === 'trees') {
-    studioSignal = bsView('trees', true);
+    if (!samePage || opts.target || opts.tree) {
+      studioSignal = bsView('trees', !samePage || !!opts.target);
+    }
     mountAdminTrees(adminTree, opts.target, !opts.skipPersist);
+    paintAdminRoute(computeAdminPath());
   }
   if (tab === 'laborb') loadView(tab, loadLabEnchantOrb, null);
   if (tab === 'core') corePanel($('panelCore'), lang, apiRequest, studioSignal);
@@ -2915,7 +3019,7 @@ function applyLang() {
   if (typeof applyLangCrafting === 'function') localizePanel('panelCrafting', applyLangCrafting);
   if (typeof applyLangLeagues === 'function') localizePanel('panelLeagues', applyLangLeagues);
   if (typeof applyLangDifficulty === 'function') {
-    localizePanel('panelDifficulty', () => localizePanel('panelCampaign', applyLangDifficulty));
+    localizePanel('panelDifficulty', () => localizePanel('panelCampaign', () => localizePanel('panelParagon', applyLangDifficulty)));
     if (difficultyLoaded) { syncDifficultyHints(); renderParagonPreview(); }
   }
   if (typeof applyLangQolConvenience === 'function') localizePanel('qolConvenienceCard', applyLangQolConvenience);

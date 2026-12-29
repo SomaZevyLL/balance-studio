@@ -517,6 +517,12 @@ const v14Ailments = (() => {
     if (tablePage < 1) tablePage = 1;
     const slice = filtered.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
+    const editedTotal = entries.filter(e => {
+      const key = e.kind === 'system' ? ('sys:' + SYS_THRESH_KEY) : ('v:' + e.row.id);
+      return Boolean(draftFlat[key]?.trim());
+    }).length;
+    ui.allSumUi?.setCount(entries.length, editedTotal);
+
     tbody.replaceChildren();
     if (slice.length === 0) {
       const tr = document.createElement('tr');
@@ -676,7 +682,9 @@ const v14Ailments = (() => {
       ],
     });
 
-    const grid = BSUI.createGroupGrid();
+    const grid = BSUI.createGroupGrid('bsu-masonry');
+    const colLeft = BSUI.createCardColumn();
+    const colRight = BSUI.createCardColumn();
 
     const cDot = BSUI.createGroupCard({ id: 'v1407CardDot', titleId: 'v1407Main' });
     const dotWarn = BSUI.createNotice({ id: 'v1407DotWarn', tone: 'warn' });
@@ -715,17 +723,22 @@ const v14Ailments = (() => {
     groupCards.debuffs = cDebuffs;
     groupCards.threshold_slow = cThresh;
 
-    grid.append(cDot.el, cElem.el, cAlt.el, cCurses.el, cDebuffs.el, cThresh.el);
+    colLeft.append(cDot.el, cCurses.el, cDebuffs.el);
+    colRight.append(cElem.el, cAlt.el, cThresh.el);
+    grid.append(colLeft, colRight);
 
-    const tblCard = BSUI.el('div', 'bsu-table-card');
+    const tblCard = BSUI.el('div', 'bsu-table-card bsu-summary-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1407AllDet';
     allDet.className = 'bsu-table-details';
-    const allSum = document.createElement('summary');
-    allSum.id = 'v1407AllSum';
+    const allSumUi = BSUI.createSummaryHeader({
+      sumId: 'v1407AllSum',
+      titleId: 'v1407AllSumTitle',
+      countId: 'v1407AllCount',
+    });
+    const allSum = allSumUi.sumEl;
 
     const filterBar = BSUI.el('div', 'bsu-filter-bar');
-    filterBar.style.margin = '10px 0';
     const catSel = document.createElement('select');
     catSel.id = 'v1407CatSel';
     for (const [val, oid] of [
@@ -797,7 +810,7 @@ const v14Ailments = (() => {
     sheet.append(hdr.el, loadErr.el, live.el, grid, tblCard);
     root.replaceChildren(sheet);
 
-    ui = { hdr, loadErr, live, dotWarn, pager, searchInput, catSel };
+    ui = { hdr, loadErr, live, dotWarn, pager, searchInput, catSel, allSumUi };
     applyLocalization();
     syncInputsFromDraft();
   }
@@ -868,7 +881,8 @@ const v14Ailments = (() => {
     setTxt('v1407AltScorch', t.altScorch);
     setTxt('v1407AltBrittle', t.altBrittle);
     setTxt('v1407AltSap', t.altSap);
-    setTxt('v1407AllSum', t.allValues);
+    ui?.allSumUi?.localize(t.allValues);
+    if (!ui?.allSumUi) setTxt('v1407AllSumTitle', t.allValues);
     setTxt('v1407CatAll', t.catAll);
     setTxt('v1407CatDot', t.catDot);
     setTxt('v1407CatElem', t.catElements);

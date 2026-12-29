@@ -30,7 +30,8 @@ function syncGemsStickyTop() {
   if (!hdr) return;
   const h = Math.ceil(hdr.getBoundingClientRect().height);
   if (h <= 0) return;
-  const subH = Math.ceil(document.querySelector('#groupGems > .view-switch')?.getBoundingClientRect().height || 0);
+  const routeNav = document.querySelector('#pageBalance > .route-nav');
+  const subH = routeNav ? Math.ceil(routeNav.getBoundingClientRect().height) : 0;
   const top = h + subH;
   const panel = $('panelGems');
   if (panel) panel.style.setProperty('--gems-hdr-top', `${top}px`);
@@ -232,10 +233,6 @@ async function selectGem(effectId, force = false) {
   $('customStatVal').value = $('customStatVal').defaultValue;
   $('customQualStatKey').value = '';
   $('customQualStatVal').value = $('customQualStatVal').defaultValue;
-  currentGemDetail = null;
-  lockGemEditor(true);
-  $('gemEditor').classList.add('hidden');
-  $('gemEmpty').classList.remove('hidden');
   $('gemList').querySelectorAll('.gem-item').forEach(row => {
     row.classList.toggle('selected', row.dataset.id === effectId);
     row.classList.toggle('has-draft', gemEdits.has(row.dataset.id));
@@ -254,6 +251,10 @@ async function selectGem(effectId, force = false) {
     schedulePreview();
     return;
   }
+  currentGemDetail = null;
+  lockGemEditor(true);
+  $('gemEditor').classList.add('hidden');
+  $('gemEmpty').classList.remove('hidden');
   const res = await apiRequest(`/api/gem?id=${encodeURIComponent(effectId)}`, undefined, current);
   if (!current() || !res.ok || res.data.gem?.effectId !== effectId) return;
   currentGemDetail = res.data;
@@ -1217,7 +1218,7 @@ async function saveAwakened() {
 function wireGemsEvents() {
   syncGemsStickyTop();
   const hdr = document.querySelector('header');
-  const sw = document.querySelector('#groupGems > .view-switch');
+  const sw = document.querySelector('#pageBalance > .route-nav');
   if (typeof ResizeObserver !== 'undefined' && (hdr || sw)) {
     const ro = new ResizeObserver(syncGemsStickyTop);
     if (hdr) ro.observe(hdr);

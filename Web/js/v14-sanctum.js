@@ -205,6 +205,7 @@ const v14Sanctum = (() => {
   let headerRef = null;
   let liveRef = null;
   let pagerRef = null;
+  let allSumUi = null;
   let cardRefs = {};
 
   function makeDefaultConfig() {
@@ -582,6 +583,9 @@ const v14Sanctum = (() => {
     if (tablePage < 1) tablePage = 1;
     const slice = filtered.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
+    const editedTotal = ROWS.filter(r => draft.values[r.id] !== undefined).length;
+    allSumUi?.setCount(ROWS.length, editedTotal);
+
     tbody.replaceChildren();
     if (slice.length === 0) {
       const tr = document.createElement('tr');
@@ -769,13 +773,18 @@ const v14Sanctum = (() => {
     sheet.append(grid);
 
     // Searchable summary table
-    const tableCard = BSUI.el('div', 'bsu-table-card');
+    const tableCard = BSUI.el('div', 'bsu-table-card bsu-summary-card');
     const allDet = BSUI.el('details', 'bsu-table-details');
     allDet.id = 'v1417AllDetails';
     allDet.open = Boolean(detailsOpen.all);
     allDet.ontoggle = () => { detailsOpen.all = allDet.open; };
-    const allSum = document.createElement('summary');
-    allSum.textContent = t.allValues;
+    allSumUi = BSUI.createSummaryHeader({
+      sumId: 'v1417AllSummary',
+      titleId: 'v1417AllSumTitle',
+      countId: 'v1417AllCount',
+    });
+    allSumUi.setTitle(t.allValues);
+    const allSum = allSumUi.sumEl;
 
     const filterRow = BSUI.el('div', 'bsu-filter-bar');
     const qInp = document.createElement('input');

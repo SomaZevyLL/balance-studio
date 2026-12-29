@@ -167,9 +167,6 @@ const ACCESS_I18N = {
     toastSaved: 'Настройки доступа сохранены и применены!',
     toastRebinding: 'Настройки сохранены. Переподключаем веб-сервер…',
     toastReset: 'Настройки доступа сброшены по умолчанию.',
-    quickJumpLbl: 'Быстрый переход:',
-    quickJumpChat: 'Чат',
-    quickJumpHistory: 'История',
     toastPassSaved: 'Пароль администратора обновлён!',
     toastPassCleared: 'Пароль администратора снят.',
     toastPassMismatch: 'Пароли не совпадают (мин. 4 символа).',
@@ -367,9 +364,6 @@ const ACCESS_I18N = {
     toastSaved: 'Access settings saved and applied!',
     toastRebinding: 'Settings saved. Reconnecting web server…',
     toastReset: 'Access settings reset to defaults.',
-    quickJumpLbl: 'Quick jump:',
-    quickJumpChat: 'Chat',
-    quickJumpHistory: 'History',
     toastPassSaved: 'Admin password updated!',
     toastPassCleared: 'Admin password removed.',
     toastPassMismatch: 'Passwords do not match (min 4 chars).',
@@ -1082,9 +1076,6 @@ function applyLangAccess() {
   $('aSubBtnWeb').textContent = t.subWeb;
   $('aSubBtnConnect').textContent = t.subConnect;
   $('aSubBtnStash').textContent = t.subStash;
-  if ($('lblAccessQuickJump')) $('lblAccessQuickJump').textContent = t.quickJumpLbl;
-  if ($('btnJumpAccessChat')) $('btnJumpAccessChat').textContent = t.quickJumpChat;
-  if ($('btnJumpAccessHistory')) $('btnJumpAccessHistory').textContent = t.quickJumpHistory;
 
   $('lblAFwTitle').textContent = t.fwTitle;
   $('lblAFwEnabled').textContent = t.fwEnabled;

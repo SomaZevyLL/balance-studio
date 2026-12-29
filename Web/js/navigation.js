@@ -17,6 +17,7 @@ const studioNav = (() => {
     difficulty: () => difficultyPayload('difficulty'),
     qol: () => collectQolConfig(),
     campaign: () => collectCampaignHubConfig(),
+    paragon: () => collectParagonForm(),
     fastcampaign: () => readFastCampaign(),
     skipcampaign: () => readSkipCampaignPayload(),
     access: () => ({ ...accessDraft, portalPort: $('aPortalPort').value })
@@ -253,6 +254,7 @@ const studioNav = (() => {
       }
       else if (view === 'difficulty') await loadDifficulty(view);
       else if (view === 'qol' && typeof discardQolAll === 'function') await discardQolAll();
+      else if (view === 'paragon' && typeof discardParagon === 'function') await discardParagon();
       else if (view === 'campaign' && typeof discardCampaignHub === 'function') await discardCampaignHub();
       else if (view === 'campaign') await loadDifficulty(view);
       else if (view === 'skipcampaign') await loadSkipCampaign();
@@ -290,6 +292,7 @@ const studioNav = (() => {
       else if (view === 'leagues') await saveLeagues();
       else if (view === 'difficulty') await saveDifficulty('difficulty');
       else if (view === 'qol' && typeof saveQolAll === 'function') await saveQolAll();
+      else if (view === 'paragon' && typeof saveParagon === 'function') await saveParagon();
       else if (view === 'campaign' && typeof saveCampaignHub === 'function') await saveCampaignHub();
       else if (view === 'campaign') await saveDifficulty('campaign');
       else if (view === 'skipcampaign') await saveSkipCampaignConfig();
@@ -334,7 +337,8 @@ const studioNav = (() => {
     for (const sub of views()) {
       const route = sub.dataset.route;
       if (!route) continue;
-      const grouped = !sub.parentElement.dataset.branch && sub.closest('.route-nav')?.children.length > 1;
+      const grouped = sub.parentElement.dataset.level === '2'
+        || (!sub.parentElement.dataset.branch && !!sub.closest('section[data-page]')?.querySelector('nav[data-branch]'));
       sub.classList.toggle('has-draft', [...drafts].some(p =>
         studioRoutes.page(p) === page && (grouped ? studioRoutes.branch(p) : p) === route));
       label(sub);
@@ -472,7 +476,8 @@ const studioNav = (() => {
       : scope === 'gems' ? ['gems', 'awakened', ...v14ChildrenOf('gems')]
       : scope === 'loot' ? ['loot', 'qol', ...v14ChildrenOf('loot')]
       : (scope === 'fastcampaign' || scope === 'skipcampaign') ? ['campaign', ...v14ChildrenOf('campaign')]
-      : combined ? ['difficulty', 'campaign', 'qol', ...v14ChildrenOf('difficulty'), ...v14ChildrenOf('campaign')]
+      : scope === 'campaign' ? ['campaign', 'paragon', ...v14ChildrenOf('campaign')]
+      : combined ? ['difficulty', 'campaign', 'paragon', 'qol', ...v14ChildrenOf('difficulty'), ...v14ChildrenOf('campaign')]
       : [scope, ...v14ChildrenOf(scope)];
     const changed = scope === 'challenges' ? chDirty : scope === 'ladder' ? ladderDirty : affected.some(dirty);
     return !changed || await bsConfirm(tr('Применение пресета заменит несохранённые изменения. Продолжить?',

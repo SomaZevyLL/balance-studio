@@ -31,7 +31,7 @@ for (const term of ['SomaZevyLL', 'https://github.com/SomaZevyLL/balance-studio'
   check(overview.includes(term), 'Overview missing ' + term);
 check(ids.has('aDropsEnabled') && read('js/tab-gems.js').includes("dropsEnabled: $('aDropsEnabled').checked"), 'Awakened switch');
 const pages = ["balance","combat","difficulty","loot","crafting","economy","leagues","content","campaign","cosmetics","players","server"];
-const views = { idols: ['idols','affliction','cadiro','laborb'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['qol','campaign'] };
+const views = { idols: ['idols','affliction','cadiro','laborb','paragon'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['qol','campaign'] };
 views.loot.push('filter');
 exact(values(html, /data-consub="([^"]+)"/g), ['console','moderation','builder'], 'Admin sub-tabs');
 check(html.includes('id="craftSubLabOrb" data-view="laborb"') && !html.includes('data-csub="laborb"'), 'Restored orb');
@@ -85,8 +85,14 @@ for (const [alias, target] of Object.entries({
   'difficulty/guard':'combat/guard', 'gems/skills':'combat/skills', 'difficulty/formulas':'combat/formulas',
   'difficulty/party':'combat/party', 'idols/seeds':'balance/trees/seeds', 'uniques/variants':'balance/uniques/variants',
   'idols/tattoos':'content/tattoos', idols:'content', 'access/backups':'server/backups',
-  'gamba/faustus':'economy/faustus', 'challenges/stats':'players/stats', 'console/builder':'server/tools/builder'
+  'gamba/faustus':'economy/faustus', 'challenges/stats':'players/stats', 'console/builder':'server/tools/builder',
+  'idols/paragon':'content/paragon', 'campaign/campaign':'qol/acts', 'campaign/campaign/skip':'qol/skip'
 })) check(routes.canonical(alias) === target && routes.internal(target) === alias, 'Alias ' + alias);
+for (const oldParagon of ['campaign/paragon', 'qol/paragon', 'campaign/campaign/paragon', 'content/paragon']) {
+  check(routes.canonical(oldParagon) === 'content/paragon' && routes.internal(oldParagon) === 'idols/paragon'
+    && routes.page(oldParagon) === 'content', 'Paragon redirect ' + oldParagon);
+}
+check(routes.titles.campaign[0] === 'QoL' && routes.titles.campaign[1] === 'QoL', 'Tab #9 renamed to QoL');
 
 function compareTranslations(name, ru, en) {
   check(ru != null && en != null && typeof ru === typeof en, name + ' type mismatch');
@@ -744,8 +750,8 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
       'Duplicate button #' + removedId + ' must be removed');
   }
   check(builderJs.includes('if (imp) imp.hidden = !item;'), 'tab-builder.js must hide secondary [data-import] while empty quickstart is shown');
-  check(ids.has('qolQuickAnchors') && !ids.has('lootQuickAnchors') && ids.has('accessQuickAnchors') && appJs.includes('btnLpJumpHistory'),
-    'Quick anchor navigation for QoL cards and Chat/History must exist (removed from Loot)');
+  check(ids.has('qolQuickAnchors') && !ids.has('lootQuickAnchors') && !ids.has('accessQuickAnchors') && appJs.includes('btnLpJumpHistory'),
+    'Quick anchor navigation for QoL cards must exist; redundant Loot and Access quick-jump strips removed');
   check(rawAdminHtml.includes('id="cHarvestCostMultRange" min="0.1" max="10" step="0.05"') && craftJs.includes('Math.round(clamped * 20) / 20'),
     'Harvest cost slider and input must share 0.05 step precision');
   check(rawAdminHtml.includes('data-tier-over="lTierCurrMult"') && lootJs.includes('overRangeBadge'),
@@ -6720,6 +6726,63 @@ async function runV14FrameworkVmTests() {
   }
 }
 
+function runP1ContractChecks() {
+  const chJs = read('js/tab-challenges.js');
+  const pJs = read('js/portal.js');
+  const aJs = read('js/app.js');
+  check(dictionaries.I18N.ru.tabCampaign === 'QoL' && dictionaries.I18N.en.tabCampaign === 'QoL', 'I18N tabCampaign must be QoL in RU and EN');
+  const contentSec = pageHtml('content');
+  const campSec = pageHtml('campaign');
+  check(contentSec.includes('id="routeContent0Paragon"') && contentSec.includes('id="panelParagon"') && contentSec.includes('id="dcPaneParagon"')
+    && contentSec.includes('id="presetBarParagon"') && contentSec.includes('id="paragonActiveBadge"')
+    && !campSec.includes('id="dcPaneParagon"') && !campSec.includes('id="dcSubBtnParagon"'),
+    'Paragon panel must live under Content (#content/paragon), removed from QoL/Campaign');
+  check(aJs.includes('function isParagonChangeItem') && aJs.includes("idols/paragon") && aJs.includes('dockLevel3Bar'),
+    'app.js must route Paragon edit badges to Content and dock Level-3 bars');
+  for (const pageKey of ['balance', 'crafting', 'server']) {
+    const sec = pageHtml(pageKey);
+    check(sec.includes('data-level="2"') && sec.includes('class="bs-subtabs bs-l3-bar"') && sec.includes('data-level="3"'),
+      pageKey + ' must separate Level-2 nav from Level-3 .bs-l3-bar pills');
+  }
+  // Ladder league persistence (admin bs_ladder_league & portal bs_portal_ladder_league, "" explicit, stale fallback, blocked storage)
+  check(chJs.includes("ADMIN_LADDER_LEAGUE_KEY = 'bs_ladder_league'") && chJs.includes('bsStorage.set(ADMIN_LADDER_LEAGUE_KEY, ladderForm.league)'),
+    'tab-challenges.js must persist bs_ladder_league directly via bsStorage.set (including empty string)');
+  check(pJs.includes("PORTAL_LADDER_LEAGUE_KEY = 'bs_portal_ladder_league'") && pJs.includes('bsStorage.set(PORTAL_LADDER_LEAGUE_KEY, ladderLeague)'),
+    'portal.js must persist bs_portal_ladder_league directly via bsStorage.set (including empty string)');
+  const store = new Map();
+  let blockStore = false;
+  const fakeBsStorage = {
+    get: k => { if (blockStore) return null; return store.has(k) ? store.get(k) : null; },
+    set: (k, v) => { if (blockStore) return false; store.set(k, String(v)); return true; }
+  };
+  const chSnippet = chJs.match(/const ADMIN_LADDER_LEAGUE_KEY[\s\S]*?const ladderForm = \{[^}]+\};/)?.[0];
+  check(Boolean(chSnippet), 'Admin ladder persistence helper snippet found');
+  if (chSnippet) {
+    store.set('bs_ladder_league', 'Hardcore');
+    const c1 = vm.runInNewContext(chSnippet + '\n({ cur: ladderForm.league, ok: resolveAdminLadderLeague(["Standard","Hardcore"]), stale: resolveAdminLadderLeague(["Standard"]) });', { bsStorage: fakeBsStorage });
+    check(c1.cur === 'Hardcore' && c1.ok === 'Hardcore' && c1.stale === '', 'Admin ladder restores saved league and falls back on stale league');
+    store.set('bs_ladder_league', '');
+    const c2 = vm.runInNewContext(chSnippet + '\n({ cur: ladderForm.league, ok: resolveAdminLadderLeague(["Standard","Hardcore"]) });', { bsStorage: fakeBsStorage });
+    check(c2.cur === '' && c2.ok === '', 'Admin ladder preserves explicit empty string (All Leagues)');
+    blockStore = true;
+    const c3 = vm.runInNewContext(chSnippet + '\n({ cur: ladderForm.league, ok: resolveAdminLadderLeague(["Standard"]) });', { bsStorage: fakeBsStorage });
+    blockStore = false;
+    check(c3.cur === '' && c3.ok === '', 'Admin ladder handles blocked storage cleanly');
+  }
+  const pSnippet = pJs.match(/const PORTAL_LADDER_LEAGUE_KEY[\s\S]*?\};/)?.[0];
+  check(Boolean(pSnippet), 'Portal ladder persistence helper snippet found');
+  if (pSnippet) {
+    store.set('bs_portal_ladder_league', 'Solo');
+    check(vm.runInNewContext(pSnippet + '\nreadSavedPortalLadderLeague();', { bsStorage: fakeBsStorage }) === 'Solo', 'Portal ladder restores saved league');
+    store.set('bs_portal_ladder_league', '');
+    check(vm.runInNewContext(pSnippet + '\nreadSavedPortalLadderLeague();', { bsStorage: fakeBsStorage }) === '', 'Portal ladder preserves explicit empty string (All Leagues)');
+    blockStore = true;
+    check(vm.runInNewContext(pSnippet + '\nreadSavedPortalLadderLeague();', { bsStorage: fakeBsStorage }) === '', 'Portal ladder handles blocked storage cleanly');
+    blockStore = false;
+  }
+}
+
+runP1ContractChecks();
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
   if (failures.length) {
     failures.forEach(msg => console.log('[FAIL] ' + msg));

@@ -375,6 +375,9 @@ const v14Recovery = (() => {
     if (tablePage < 1) tablePage = 1;
     const slice = filtered.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
+    const editedTotal = ROWS.filter(r => Boolean(draftFlat['v:' + r.id]?.trim())).length;
+    ui.allSumUi?.setCount(ROWS.length, editedTotal);
+
     tbody.replaceChildren();
     if (slice.length === 0) {
       const tr = document.createElement('tr');
@@ -501,7 +504,9 @@ const v14Recovery = (() => {
       ],
     });
 
-    const grid = BSUI.createGroupGrid();
+    const grid = BSUI.createGroupGrid('bsu-masonry');
+    const colLeft = BSUI.createCardColumn();
+    const colRight = BSUI.createCardColumn();
 
     const cWard = BSUI.createGroupCard({ id: 'v1408CardWard', titleId: 'v1408Main', descId: 'v1408WardDesc' });
     cWard.body.append(makeFieldRow(ROWS[0]));
@@ -522,17 +527,22 @@ const v14Recovery = (() => {
     groupCards.leech = cLeech;
     groupCards.recoup = cRecoup;
 
-    grid.append(cWard.el, cEs.el, cLeech.el, cRecoup.el);
+    colLeft.append(cWard.el, cRecoup.el);
+    colRight.append(cEs.el, cLeech.el);
+    grid.append(colLeft, colRight);
 
-    const tblCard = BSUI.el('div', 'bsu-table-card');
+    const tblCard = BSUI.el('div', 'bsu-table-card bsu-summary-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1408AllDet';
     allDet.className = 'bsu-table-details';
-    const allSum = document.createElement('summary');
-    allSum.id = 'v1408AllSum';
+    const allSumUi = BSUI.createSummaryHeader({
+      sumId: 'v1408AllSum',
+      titleId: 'v1408AllSumTitle',
+      countId: 'v1408AllCount',
+    });
+    const allSum = allSumUi.sumEl;
 
     const filterBar = BSUI.el('div', 'bsu-filter-bar');
-    filterBar.style.margin = '10px 0';
     const catSel = document.createElement('select');
     catSel.id = 'v1408CatSel';
     for (const [val, oid] of [
@@ -601,7 +611,7 @@ const v14Recovery = (() => {
     sheet.append(hdr.el, loadErr.el, live.el, grid, tblCard);
     root.replaceChildren(sheet);
 
-    ui = { hdr, loadErr, live, pager, searchInput, catSel };
+    ui = { hdr, loadErr, live, pager, searchInput, catSel, allSumUi };
     applyLocalization();
     syncInputsFromDraft();
   }
@@ -665,7 +675,8 @@ const v14Recovery = (() => {
     groupCards.leech?.setHeader(t.more, t.leechDesc);
     groupCards.recoup?.setHeader(t.recoupSubhead, t.recoupDesc);
 
-    setTxt('v1408AllSum', t.allValues);
+    ui?.allSumUi?.localize(t.allValues);
+    if (!ui?.allSumUi) setTxt('v1408AllSumTitle', t.allValues);
     setTxt('v1408CatAll', t.catAll);
     setTxt('v1408CatPrimary', t.catPrimary);
     setTxt('v1408CatLeech', t.catLeech);

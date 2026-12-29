@@ -224,6 +224,7 @@ const v14Skills = (() => {
   let loadErrNotice = null;
   let auraNotice = null;
   let pagerUi = null;
+  let allSumUi = null;
   const groupCards = new Map();
 
   function makeDefaultFlat() {
@@ -540,6 +541,9 @@ const v14Skills = (() => {
     if (tablePage < 1) tablePage = 1;
     const slice = filtered.slice((tablePage - 1) * PAGE_SIZE, tablePage * PAGE_SIZE);
 
+    const editedTotal = entries.filter(e => e.changed).length;
+    allSumUi?.setCount(entries.length, editedTotal);
+
     tbody.replaceChildren();
     if (slice.length === 0) {
       const tr = document.createElement('tr');
@@ -731,12 +735,16 @@ const v14Skills = (() => {
     grid.append(vaalCard.el, resvCard.el, limitsCard.el, mechCard.el, auraCard.el);
 
     // Collapsible All Values summary table
-    const tableCard = BSUI.el('div', 'bsu-table-card');
+    const tableCard = BSUI.el('div', 'bsu-table-card bsu-summary-card');
     const allDet = document.createElement('details');
     allDet.id = 'v1411AllDet';
     allDet.className = 'bsu-table-details';
-    const allSum = document.createElement('summary');
-    allSum.id = 'v1411AllSum';
+    allSumUi = BSUI.createSummaryHeader({
+      sumId: 'v1411AllSum',
+      titleId: 'v1411AllSumTitle',
+      countId: 'v1411AllCount',
+    });
+    const allSum = allSumUi.sumEl;
 
     const tblTools = BSUI.el('div', 'bsu-filter-bar');
 
@@ -880,7 +888,8 @@ const v14Skills = (() => {
     if (loadErrNotice?.actionBtn) loadErrNotice.actionBtn.textContent = t.retry;
     setTxt('v1411LoadErrText', t.errLoad);
 
-    setTxt('v1411AllSum', t.allValues);
+    allSumUi?.localize(t.allValues);
+    if (!allSumUi) setTxt('v1411AllSumTitle', t.allValues);
     setTxt('v1411CatLbl', t.category);
     setTxt('v1411CatAll', t.catAll);
     setTxt('v1411CatVaal', t.catVaal);

@@ -3,6 +3,42 @@ let difficultyLoaded = false;
 let difficultyState = null; // { config, activeCount, monsterCount, campaignCount, categories, areaLevelPresets, bossCategories, configuredBossesMeta, leagueMechanicsMeta, passiveQuests, quickPresets }
 let difficultySaved = null; // Normalized last saved snapshot of config.monsters
 let campaignDifficultySaved = null; // Normalized last saved snapshot of { campaign, paragon }
+let campaignOnlySaved = null;
+let paragonSaved = null;
+const PARAGON_DEFAULTS = {
+  enabled: false,
+  maxLevel: 120,
+  baseXpFor101: 50000000,
+  xpGrowthFactor: 1.25,
+  passivePointsPerLevel: 1,
+  flatLifePerLevel: 0,
+  allAttributesPerLevel: 0,
+  iiqPctPerLevel: 0,
+  announceLevelUp: true,
+};
+const CAMPAIGN_DEFAULTS = {
+  enabled: false,
+  actsXpMultiplier: 1,
+  actsLootQuantityMultiplier: 1,
+  actsLootRarityMultiplier: 1,
+  kitavaPenaltyMode: 'vanilla',
+  kitavaCustomCompensationPct: 0,
+  deathPenaltyActsPct: null,
+  deathPenaltyMapsPct: null,
+  campaignChestDensityMultiplier: 1,
+  disableCampaignDoors: false,
+  disableDropLevelPenalty: false,
+  campaignCardChancePct: null,
+  campaignMapDropMultiplier: 1,
+  autoUnlockCampaignWaypoints: false,
+  newCharacterStartingLevel: 1,
+  newCharacterBonusRefundPoints: 0,
+  bonusPassivesPerQuest: 0,
+  flatBonusPassives: 0,
+  flatBonusRefundPoints: 0,
+  flatBonusAtlasPoints: 0,
+  atlasObjectiveBonusPct: 0,
+};
 let dcDraft = null;         // Mutable draft of config.monsters across all 4 Difficulty subtabs
 let dcBossMetaCache = new Map(); // bossKey -> { key, category, nameRu, nameEn, subtitleRu, subtitleEn, isUber, isMultiPhase, phaseCount }
 let dcBossSearchCategory = 'all';
@@ -514,7 +550,7 @@ async function loadDifficulty(scope = 'all') {
 function acceptDifficulty(data, scope, notifyKind = 'loaded') {
   difficultyState = data;
   difficultyLoaded = true;
-  if (scope !== 'campaign' || !dcDraft) {
+  if (scope !== 'campaign' && scope !== 'paragon' || !dcDraft) {
     dcDraft = dcEnsureDraft(data?.config?.monsters);
     difficultySaved = structuredClone(difficultyPayload('difficulty').monsters);
   }
@@ -524,10 +560,10 @@ function acceptDifficulty(data, scope, notifyKind = 'loaded') {
     }
   }
   renderDifficultyAll(scope);
-  if (scope !== 'campaign' && typeof studioNav !== 'undefined') studioNav.baseline('difficulty');
-  if (scope !== 'difficulty') {
-    campaignDifficultySaved = structuredClone(difficultyPayload('campaign'));
-    if (typeof studioNav?.patchBaseline === 'function') studioNav.patchBaseline('campaign', campaignDifficultySaved);
+  if (scope !== 'campaign' && scope !== 'paragon' && typeof studioNav !== 'undefined') studioNav.baseline('difficulty');
+  if (scope !== 'difficulty' && scope !== 'paragon') {
+    campaignOnlySaved = structuredClone(collectCampaignForm());
+    if (typeof studioNav?.patchBaseline === 'function') studioNav.patchBaseline('campaign', { campaign: campaignOnlySaved });
     else if (typeof studioNav !== 'undefined') studioNav.baseline('campaign');
     updateCampaignXpCombo();
     if (notifyKind === 'saved' && typeof refreshV14ProgressionMeta === 'function') {
@@ -536,7 +572,17 @@ function acceptDifficulty(data, scope, notifyKind = 'loaded') {
       syncV14ProgressionDropPreview();
     }
   }
-  if (scope !== 'campaign' && typeof bsSync !== 'undefined') bsSync.notify('difficulty', notifyKind, 'difficulty');
+  if (scope !== 'difficulty' && scope !== 'campaign') {
+    paragonSaved = structuredClone(collectParagonForm());
+    if (typeof studioNav !== 'undefined') studioNav.baseline('paragon');
+  }
+  if (scope !== 'difficulty') {
+    campaignDifficultySaved = {
+      campaign: structuredClone(campaignOnlySaved || data?.config?.campaign || CAMPAIGN_DEFAULTS),
+      paragon: structuredClone(paragonSaved || data?.config?.paragon || PARAGON_DEFAULTS),
+    };
+  }
+  if (scope !== 'campaign' && scope !== 'paragon' && typeof bsSync !== 'undefined') bsSync.notify('difficulty', notifyKind, 'difficulty');
   if (dcActiveSubtab === 'bosses' && !dcBossSearchLoaded) {
     fetchDifficultyBossSearch();
   }
@@ -556,8 +602,12 @@ function switchDifficultySubtab(sub, persist = true) {
     : (sub === 'acts' || sub === 'fastcampaign') ? 'campaign'
     : (sub === 'skipcampaign') ? 'skip'
     : sub;
-  const valid = ['base', 'levels', 'bosses', 'leagues', 'campaign', 'paragon', 'skip'].includes(mapped) ? mapped : 'base';
-  const campaign = valid === 'campaign' || valid === 'paragon' || valid === 'skip';
+  if (mapped === 'paragon') {
+    if (typeof switchTab === 'function') switchTab('idols', 'paragon');
+    return;
+  }
+  const valid = ['base', 'levels', 'bosses', 'leagues', 'campaign', 'skip'].includes(mapped) ? mapped : 'base';
+  const campaign = valid === 'campaign' || valid === 'skip';
   if (!campaign) dcActiveSubtab = valid;
   if (persist && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', campaign ? 'campaign' : 'difficulty', valid);
   if (campaign && (persist || valid !== 'campaign') && typeof setV14ProgressionRouteActive === 'function') {
@@ -583,10 +633,16 @@ function applyLangDifficulty() {
   const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
   setTxt('lblCampaignTitle', lang === 'ru' ? 'Кампания, ускорение и пропуск' : 'Campaign Progression & Modes');
   setTxt('lblCampaignSub', lang === 'ru'
-    ? 'Прогрессия актов 1–10, ускоренная кампания, Парагон (101–120) и настройка /skipcampaign.'
-    : 'Acts 1–10 progression, Fast Campaign, Paragon (101–120), and /skipcampaign settings.');
+    ? 'Прогрессия актов 1–10, ускоренная кампания и настройка /skipcampaign.'
+    : 'Acts 1–10 progression, Fast Campaign, and /skipcampaign settings.');
   setTxt('btnSaveCampaign', t.save);
   setTxt('btnResetCampaign', t.reset);
+  setTxt('lblParagonTitle', t.subParagon);
+  setTxt('lblParagonSub', lang === 'ru'
+    ? 'Сверх-уровни после 100-го, кривая опыта, бонусы и очки пассивных умений.'
+    : 'Super-levels beyond 100, XP curve, bonuses, and passive skill points.');
+  setTxt('btnSaveParagon', t.save);
+  setTxt('btnResetParagon', t.reset);
   setTxt('lblDcPageTitle', t.pageTitle);
   setTxt('lblDcPageSub', t.pageSub);
   setTxt('btnSaveDifficulty', t.save);
@@ -596,7 +652,6 @@ function applyLangDifficulty() {
   setTxt('dcSubBtnBosses', t.subBosses);
   setTxt('dcSubBtnLeagues', t.subLeagues);
   setTxt('dcSubBtnCampaign', t.subCampaign);
-  setTxt('dcSubBtnParagon', t.subParagon);
   setTxt('dcSubBtnSkip', t.subSkip);
   if (difficultyLoaded) renderDifficultyAll();
 }
@@ -1748,14 +1803,23 @@ function renderDifficultyAll(scope = 'all') {
   const pg = cfg.paragon || {};
   const t = dcT();
 
-  for (const [id, cnt] of [['dcActiveBadge', difficultyState.monsterCount], ['campaignActiveBadge', difficultyState.campaignCount]]) {
+  const pgActive = !!(pg.enabled && (pg.maxLevel ?? 120) > 100);
+  const campaignOnlyCount = Math.max(0, Number(difficultyState.campaignCount ?? 0) - (pgActive ? 1 : 0));
+  for (const [id, cnt] of [['dcActiveBadge', difficultyState.monsterCount], ['campaignActiveBadge', campaignOnlyCount]]) {
     const badge = $(id);
     if (!badge) continue;
     badge.textContent = (lang === 'en' ? 'Active rules · ' : 'Активных правил · ') + (cnt ?? '—');
     badge.className = 'badge' + (cnt > 0 ? ' ok' : '');
   }
+  const pgBadge = $('paragonActiveBadge');
+  if (pgBadge) {
+    pgBadge.textContent = pgActive
+      ? (lang === 'en' ? `Active (101–${pg.maxLevel ?? 120})` : `Активно (101–${pg.maxLevel ?? 120})`)
+      : (lang === 'en' ? 'Disabled' : 'Выключено');
+    pgBadge.className = 'badge' + (pgActive ? ' ok' : '');
+  }
 
-  if (scope !== 'campaign') {
+  if (scope !== 'campaign' && scope !== 'paragon') {
     if (!dcDraft) dcDraft = dcEnsureDraft(cfg.monsters);
     renderDifficultyBasePane();
     renderDifficultyLevelsPane();
@@ -1767,7 +1831,7 @@ function renderDifficultyAll(scope = 'all') {
   // ---- Campaign & Skill Points ----
   const questCount = (difficultyState.passiveQuests || []).length;
   const kitMode = (c.kitavaPenaltyMode || 'vanilla').toLowerCase();
-  if (scope !== 'difficulty') $('dcPaneCampaign').innerHTML = `
+  if (scope !== 'difficulty' && scope !== 'paragon') $('dcPaneCampaign').innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
         <h3 style="margin:0;font-size:15px">${esc(t.cMasterTitle)}</h3>
@@ -1844,7 +1908,7 @@ function renderDifficultyAll(scope = 'all') {
   `;
 
   // ---- Paragon 101-120 ----
-  if (scope !== 'difficulty') $('dcPaneParagon').innerHTML = `
+  if (scope !== 'difficulty' && scope !== 'campaign') $('dcPaneParagon').innerHTML = `
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
         <h3 style="margin:0;font-size:15px">${esc(t.pgMasterTitle)}</h3>
@@ -1891,12 +1955,21 @@ function renderDifficultyAll(scope = 'all') {
     </div>
   `;
 
-  if (scope !== 'difficulty') {
+  if (scope !== 'difficulty' && scope !== 'campaign') {
     ['dcPgMaxLvl', 'dcPgBaseXp', 'dcPgGrowth', 'dcPgPtsPerLvl'].forEach(id => {
       const el = $(id);
       if (el) el.oninput = renderParagonPreview;
     });
-    for (const field of document.querySelectorAll('#dcPaneCampaign .field, #dcPaneParagon .field')) {
+    for (const field of document.querySelectorAll('#dcPaneParagon .field')) {
+      const label = field.querySelector(':scope > label:not(.chk-label)');
+      const control = field.querySelector('input[type=number], select');
+      if (!label || !control?.id) continue;
+      label.htmlFor = control.id;
+    }
+    renderParagonPreview();
+  }
+  if (scope !== 'difficulty' && scope !== 'paragon') {
+    for (const field of document.querySelectorAll('#dcPaneCampaign .field')) {
       const label = field.querySelector(':scope > label:not(.chk-label)');
       const control = field.querySelector('input[type=number], select');
       if (!label || !control?.id) continue;
@@ -1930,7 +2003,6 @@ function renderDifficultyAll(scope = 'all') {
     };
     syncDifficultyHints();
     updateCampaignXpCombo();
-    renderParagonPreview();
   }
 }
 
@@ -2069,16 +2141,32 @@ function collectDifficultyForm() {
   };
 }
 
+function collectCampaignForm() {
+  return collectDifficultyForm().campaign;
+}
+
+function collectParagonForm() {
+  return collectDifficultyForm().paragon;
+}
+
 function difficultyPayload(scope) {
   const { monsters, campaign, paragon } = collectDifficultyForm();
-  return scope === 'difficulty' ? { monsters } : { campaign, paragon };
+  if (scope === 'difficulty') return { monsters };
+  if (scope === 'paragon') {
+    return {
+      campaign: structuredClone(campaignOnlySaved || difficultyState?.config?.campaign || CAMPAIGN_DEFAULTS),
+      paragon,
+    };
+  }
+  return {
+    campaign,
+    paragon: structuredClone(paragonSaved || difficultyState?.config?.paragon || PARAGON_DEFAULTS),
+  };
 }
 
 function collectCampaignHubConfig() {
-  const { campaign, paragon } = collectDifficultyForm();
   return {
-    campaign,
-    paragon,
+    campaign: collectCampaignForm(),
     fastCampaign: typeof readFastCampaign === 'function' ? readFastCampaign() : null,
     skipCampaign: typeof readSkipCampaignPayload === 'function' ? readSkipCampaignPayload() : null,
     progression: typeof readV14ProgressionDraft === 'function' ? readV14ProgressionDraft() : null,
@@ -2086,8 +2174,8 @@ function collectCampaignHubConfig() {
 }
 
 function isCampaignDifficultyDirty() {
-  return difficultyLoaded && campaignDifficultySaved
-    && JSON.stringify(difficultyPayload('campaign')) !== JSON.stringify(campaignDifficultySaved);
+  return difficultyLoaded && campaignOnlySaved
+    && JSON.stringify(collectCampaignForm()) !== JSON.stringify(campaignOnlySaved);
 }
 
 async function saveDifficulty(scope, reset = false, opts = null) {
@@ -2102,19 +2190,27 @@ async function saveDifficulty(scope, reset = false, opts = null) {
   if (root?.inert) return false;
   const optional = new Set(['dcCampMagPct', 'dcCampRarePct', 'dcMapMagPct', 'dcMapRarePct', 'dcDeathActs', 'dcDeathMaps', 'dcCampCardPct']);
   const numInputs = campaign
-    ? document.querySelectorAll('#dcPaneCampaign input[type="number"], #dcPaneParagon input[type="number"]')
+    ? document.querySelectorAll('#dcPaneCampaign input[type="number"]')
     : (root ? root.querySelectorAll('input[type="number"]') : []);
   if (reset) {
-    if (!(await bsConfirm(campaign ? (lang === 'ru' ? 'Вернуть стандартные настройки прогрессии и сверх-уровней?' : 'Restore campaign and Paragon defaults?') : dcT().confirmReset))) return false;
+    if (!(await bsConfirm(campaign ? (lang === 'ru' ? 'Вернуть стандартные настройки кампании и очков умений?' : 'Restore campaign progression defaults?') : dcT().confirmReset))) return false;
   } else if (root && typeof validNumbers === 'function' && !validNumbers(numInputs, true, el => optional.has(el.id))) return false;
   if (root) root.inert = true;
   try {
-    const path = '/api/difficulty/' + (reset ? 'reset' : 'save') + '?scope=' + scope;
+    const path = campaign && reset
+      ? '/api/difficulty/save?scope=campaign'
+      : '/api/difficulty/' + (reset ? 'reset' : 'save') + '?scope=' + scope;
     const headers = { 'Content-Type': 'application/json' };
     if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
+    const bodyObj = campaign && reset
+      ? {
+          campaign: structuredClone(CAMPAIGN_DEFAULTS),
+          paragon: structuredClone(paragonSaved || difficultyState?.config?.paragon || PARAGON_DEFAULTS),
+        }
+      : (reset ? undefined : difficultyPayload(scope));
     const r = await apiRequest(path, {
       method: 'POST', headers,
-      body: reset ? undefined : JSON.stringify(difficultyPayload(scope))
+      body: bodyObj ? JSON.stringify(bodyObj) : undefined
     });
     if (!r.ok) return false;
     acceptDifficulty(r.data.state, scope, 'saved');
@@ -2125,13 +2221,57 @@ async function saveDifficulty(scope, reset = false, opts = null) {
   }
 }
 
+async function saveParagon(reset = false, opts = null) {
+  if (!difficultyLoaded || !difficultyState?.scopedSave) {
+    if (!opts?.silentToast && typeof toast === 'function') {
+      toast(lang === 'ru' ? 'Для раздельного сохранения обновите сервер.' : 'Reload the server to save sections separately.');
+    }
+    return false;
+  }
+  const root = $('panelParagon');
+  if (root?.inert) return false;
+  const numInputs = document.querySelectorAll('#dcPaneParagon input[type="number"]');
+  if (reset) {
+    if (!(await bsConfirm(lang === 'ru' ? 'Вернуть стандартные настройки Парагона?' : 'Restore Paragon defaults?'))) return false;
+  } else if (typeof validNumbers === 'function' && !validNumbers(numInputs, true)) return false;
+  if (root) root.inert = true;
+  try {
+    const headers = { 'Content-Type': 'application/json' };
+    if (opts?.skipRevision) headers['X-BS-Skip-Revision'] = '1';
+    const bodyObj = {
+      campaign: structuredClone(campaignOnlySaved || difficultyState?.config?.campaign || CAMPAIGN_DEFAULTS),
+      paragon: reset ? structuredClone(PARAGON_DEFAULTS) : collectParagonForm(),
+    };
+    const r = await apiRequest('/api/difficulty/save?scope=campaign', {
+      method: 'POST', headers,
+      body: JSON.stringify(bodyObj),
+    });
+    if (!r.ok) return false;
+    acceptDifficulty(r.data.state, 'paragon', 'saved');
+    if (!opts?.silentToast && typeof toast === 'function') toast(reset ? dcT().toastReset : dcT().toastSaved);
+    return true;
+  } finally {
+    if (root) root.inert = false;
+  }
+}
+
+async function discardParagon() {
+  if (difficultyLoaded && difficultyState) {
+    renderDifficultyAll('paragon');
+    paragonSaved = structuredClone(collectParagonForm());
+    if (typeof studioNav !== 'undefined') studioNav.baseline('paragon');
+  } else {
+    await loadDifficulty('paragon');
+  }
+}
+
 async function saveCampaignHub() {
   const optional = new Set(['dcDeathActs', 'dcDeathMaps', 'dcCampCardPct']);
   const tasks = [];
   if (isCampaignDifficultyDirty()) {
     tasks.push({
       validate: () => typeof validNumbers !== 'function'
-        || validNumbers(document.querySelectorAll('#dcPaneCampaign input[type="number"], #dcPaneParagon input[type="number"]'), true, el => optional.has(el.id)),
+        || validNumbers(document.querySelectorAll('#dcPaneCampaign input[type="number"]'), true, el => optional.has(el.id)),
       run: opts => saveDifficulty('campaign', false, opts),
     });
   }
@@ -2174,7 +2314,11 @@ async function saveCampaignHub() {
 async function discardCampaignHub() {
   if (difficultyLoaded && difficultyState) {
     renderDifficultyAll('campaign');
-    campaignDifficultySaved = structuredClone(difficultyPayload('campaign'));
+    campaignOnlySaved = structuredClone(collectCampaignForm());
+    campaignDifficultySaved = {
+      campaign: structuredClone(campaignOnlySaved),
+      paragon: structuredClone(paragonSaved || difficultyState?.config?.paragon || PARAGON_DEFAULTS),
+    };
   } else {
     await loadDifficulty('campaign');
   }
@@ -2192,7 +2336,6 @@ function wireDifficultyEvents() {
     bosses: 'dcPaneBosses',
     leagues: 'dcPaneLeagues',
     campaign: 'dcPaneCampaignWrap',
-    paragon: 'dcPaneParagon',
     skip: 'panelSkipCampaign',
   };
   document.querySelectorAll('#panelDifficulty .bs-subtab, #pageCampaign .bs-subtab').forEach(btn => {
@@ -2212,6 +2355,12 @@ function wireDifficultyEvents() {
   studioNav.register('campaign', {
     save: saveCampaignHub,
     discard: discardCampaignHub
+  });
+  if ($('btnSaveParagon')) $('btnSaveParagon').onclick = () => saveParagon(false);
+  if ($('btnResetParagon')) $('btnResetParagon').onclick = () => saveParagon(true);
+  studioNav.register('paragon', {
+    save: () => saveParagon(false),
+    discard: discardParagon
   });
 }
 

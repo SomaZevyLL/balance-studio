@@ -6,7 +6,17 @@ let ladderLoadingPromise = null;
 let ladderState = null;     // { config, effectiveLeagueStartUtc, totalCharacters, onlineCount, leagues, accounts, snapshotGroups, topPreview }
 let ladderDirty = false;
 let snapshotBusy = false;
-const ladderForm = { label: '', league: '', account: '' };
+const ADMIN_LADDER_LEAGUE_KEY = 'bs_ladder_league';
+function readSavedAdminLadderLeague() {
+  const saved = typeof bsStorage !== 'undefined' ? bsStorage.get(ADMIN_LADDER_LEAGUE_KEY) : null;
+  return typeof saved === 'string' ? saved : '';
+}
+function resolveAdminLadderLeague(leagues) {
+  const current = ladderForm.league;
+  if (!current) return '';
+  return Array.isArray(leagues) && leagues.includes(current) ? current : '';
+}
+const ladderForm = { label: '', league: readSavedAdminLadderLeague(), account: '' };
 let chSubTab = 'ladder';   // 'ladder' | 'builder' | 'milestones' | 'players' | 'stats'
 let chStatsHideZeros = false;
 let adminLdChar = null;
@@ -1433,6 +1443,8 @@ function renderLadderSubtab(st, t) {
   const groups = st.snapshotGroups || [];
   const top = st.topPreview || [];
   const leagues = st.leagues || [];
+  const selectedLeague = resolveAdminLadderLeague(leagues);
+  if (ladderForm.league && !selectedLeague) ladderForm.league = '';
 
   if (!adminLdPobChar || !top.some(r => r.name === adminLdPobChar)) {
     adminLdPobChar = top[0]?.name || '';
@@ -1603,8 +1615,8 @@ function renderLadderSubtab(st, t) {
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <input type="text" id="ldManualLabelInput" style="flex:1;min-width:220px" placeholder="${esc(t.ldManualPh)}">
         <select id="ldManualLeagueSelect">
-          <option value="">${esc(t.ldManualAllLeagues)}</option>
-          ${leagues.map(l => `<option value="${esc(l)}">${esc(l)}</option>`).join('')}
+          <option value="" ${selectedLeague === '' ? 'selected' : ''}>${esc(t.ldManualAllLeagues)}</option>
+          ${leagues.map(l => `<option value="${esc(l)}" ${selectedLeague === l ? 'selected' : ''}>${esc(l)}</option>`).join('')}
         </select>
         <button type="button" class="btn primary" id="btnLdSnapNow">${esc(t.ldManualBtn)}</button>
       </div>
@@ -1823,7 +1835,10 @@ function bindLadderSubtabEvents() {
   leagueInput.value = ladderForm.league;
   accountInput.value = ladderForm.account;
   labelInput.oninput = () => ladderForm.label = labelInput.value;
-  leagueInput.onchange = () => ladderForm.league = leagueInput.value;
+  leagueInput.onchange = () => {
+    ladderForm.league = leagueInput.value;
+    if (typeof bsStorage !== 'undefined') bsStorage.set(ADMIN_LADDER_LEAGUE_KEY, ladderForm.league);
+  };
   accountInput.oninput = () => ladderForm.account = accountInput.value;
   if (snapshotBusy) {
     $('btnLdSnapNow').disabled = true;
