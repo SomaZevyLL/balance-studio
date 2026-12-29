@@ -215,6 +215,11 @@ async function main() {
           requestCounts.set(url.pathname, hits(url.pathname) + 1);
           url.hostname = '127.0.0.2';
           url.port = String(basePort + Number(url.port) - 7075);
+          // The isolated navigation fixture has no live account database.
+          if (process.env.BS_NAV_BROWSER === '1' && !guest && p.request.method === 'GET' && url.pathname === '/api/access/stash/meta') {
+            await respondJson(p.requestId, { ok: true, accounts: [], knownLeagues: [], tabTypes: [], colorPresets: [] });
+            return;
+          }
           if (url.pathname === '/api/gamba/config') {
             await respondJson(p.requestId, {
               defaultChancePct: 0.4, poolWeightCap: 0.406, ancientMinLevel: 40,
@@ -850,6 +855,156 @@ async function main() {
       assert(ok, 'Second physical click lost: ' + first + ' -> ' + second);
       console.log('[UI-1]', first, second, ok);
     }
+    if (process.env.BS_NAV_BROWSER === '1' && process.env.BS_TOOLS_BROWSER !== '1') {
+      checkingTrees = false;
+      const ready = "typeof adminRouteActivated !== 'undefined' && adminRouteActivated && document.readyState === 'complete'";
+      const paths = ["balance","combat","difficulty","loot","crafting","economy","leagues","content","campaign","cosmetics","players","server"];
+      for (const width of [1366,1920]) for (const lang of ['ru','en']) for (const density of ['normal','compact']) {
+        const height = width === 1366 ? 768 : 1080;
+        await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
+          source: `bsPreload();
+            function bsPreload() {
+              localStorage.setItem('bs_lang','${lang}');
+              localStorage.setItem('bs_density','${density}');
+              localStorage.setItem('bs_admin_tab','gems');
+              localStorage.removeItem('bs_admin_subtabs');
+              window.gemFlash = false;
+              new MutationObserver(() => {
+                if (document.documentElement && !document.documentElement.classList.contains('bs-booting') &&
+                    document.querySelector('#groupGems')?.offsetWidth) window.gemFlash = true;
+              }).observe(document, {subtree:true, childList:true, attributes:true});
+            }`
+        });
+        const url = 'http://localhost:7075/?check=' + lang + width + density + '#difficulty/guard';
+        await send('Page.navigate', { url });
+        await wait(180);
+        await until(ready + " && location.hash === '#combat/guard' && document.querySelector('#v1406On')?.offsetWidth");
+        await send('Page.removeScriptToEvaluateOnNewDocument', {identifier});
+        assert.equal(await js('window.gemFlash'),false);
+        const row = await js(`(() => {
+          const hdr = document.querySelector('#studioHeader'), wrap = hdr.querySelector('.tabs');
+          const buttons = [...wrap.querySelectorAll('[data-tab]')];
+          const rects = buttons.map(b => b.getBoundingClientRect());
+          return {lang:document.documentElement.lang, density:document.body.dataset.density,
+            keys:buttons.map(b => b.dataset.tab), labels:buttons.map(b => b.querySelector('.tab-label').textContent),
+            width:rects.at(-1).right - rects[0].left, available:wrap.clientWidth, height:hdr.offsetHeight,
+            wraps:new Set(rects.map(r => r.top)).size - 1, overflow:wrap.scrollWidth - wrap.clientWidth,
+            clipped:buttons.filter(b => b.scrollWidth > b.clientWidth).length,
+            legacy:document.querySelectorAll('[data-v14-bar],[data-v14-menu],[data-v14-back],[data-v14-covered]').length };
+        })()`);
+        console.log('[Navigation]', width, lang, density, JSON.stringify(row));
+        assert.deepEqual(row.keys, paths);
+        assert(row.lang === lang && row.density === density && row.labels.every(t => t && (lang === 'ru' || !/[а-яё]/i.test(t))));
+        assert(!row.wraps && !row.overflow && !row.clipped && !row.legacy && row.height <= 102);
+        const stress = await js(`(() => {
+          const state = studioChangesState;
+          try {
+            studioChangesState = { totalCount: 600, tabCounts: { gems: 100, uniques: 200, trees: 300 } };
+            renderStudioChangeBadges();
+            const values = ['Balance','Gems','Uniques','Trees'].map(key => document.querySelector('#tabBtn' + key + ' .tab-mod-badge')?.textContent);
+            const row = document.querySelector('#studioHeader .tabs');
+            return [values, row.scrollWidth - row.clientWidth];
+          } finally {
+            studioChangesState = state;
+            renderStudioChangeBadges();
+          }
+        })()`);
+        assert.deepEqual(stress, [['600','100','200','300'], 0]);
+        await click('#v1409Btn');
+        await until("location.hash === '#combat/charges' && document.querySelector('#v1409').offsetWidth");
+        await js('history.back()');
+        await until("location.hash === '#combat/guard' && document.querySelector('#v1406').offsetWidth");
+        await js('history.forward()');
+        await until("location.hash === '#combat/charges' && document.querySelector('#v1409').offsetWidth");
+        await reload(true);
+        await until(ready + " && document.querySelector('#v1409').offsetWidth");
+        for (const key of paths) {
+          await click('[data-tab="' + key + '"]');
+          await until(`document.querySelector('[data-page="${key}"]')?.offsetWidth && document.querySelectorAll('main > section:not(.hidden)').length === 1`, key);
+        }
+      }
+      const transitions = [
+        ['#tabBtnBalance', 'balance/gems', '#panelGems'],
+        ['#tabBtnUniques', 'balance/uniques', '#panelUniques'],
+        ['#v1430Btn', 'balance/uniques/variants', '#v1430'],
+        ['#tabBtnTrees', 'balance/trees', '#panelTrees'],
+        ['#v1431Btn', 'balance/trees/seeds', '#v1431'],
+        ['#tabBtnCampaign', 'campaign/acts', '#dcPaneCampaignWrap'],
+        ['#dcSubBtnParagon', 'campaign/paragon', '#dcPaneParagon'],
+        ['#dcSubBtnSkip', 'campaign/skip', '#panelSkipCampaign'],
+        ['[data-route="campaign/progression"]', 'campaign/progression', '#v1404Card'],
+        ['[data-route="campaign/limits"]', 'campaign/limits', '#v1421Card'],
+        ['[data-route="campaign/deposit"]', 'campaign/deposit', '#v1448Card'],
+        ['#tabBtnPlayers', 'players', '#chContent'],
+        ['#chSubBtnBuilds', 'players/builds', '#v1425Title'],
+        ['#tabBtnServer', 'server/access', '#aSubFirewall'],
+        ['#routeServer0History', 'server/history', '#aRevisionsCard'],
+        ['#routeServer0Stash', 'server/stash', '#aSubStash'],
+        ['#v1445Btn', 'server/stash/inspect', '#v1445'],
+        ['#routeServer0Backups', 'server/backups', '#v1426'],
+        ['#v1427Btn', 'server/backups/schedule', '#v1427'],
+        ['#tabBtnCore', 'server/compatibility', '#panelCore'],
+        ['#tabBtnConsole', 'server/tools', '#panelConsole'],
+        ['#tabBtnCrafting', 'crafting', '#craftSubVaal'],
+        ['#routeCrafting0Simulator', 'crafting/simulator', '#craftSubSim'],
+        ['#routeCrafting3Recombinator', 'crafting/recombinator', '#v1449Title'],
+        ['#tabBtnContent', 'content', '#panelIdols'],
+        ['#cSubLabOrb', 'content/laborb', '#craftSubLabOrb'],
+        ['#tabBtnEconomy', 'economy', '#panelGamba'],
+        ['#gSubFaustus', 'economy/faustus', '#panelGamba'],
+      ];
+      for (const [button,hash,panel] of transitions) {
+        await realMouseClick(button);
+        await until(`location.hash === '#${hash}' && document.querySelector('${panel}')?.offsetWidth`, hash);
+      }
+      assert.equal(await js("document.querySelectorAll('#pageEconomy .subtab .gamba-sub-ico').length"), 6);
+      for (const [oldPath, canonical] of [
+        ['idols', 'content'], ['gems/awakened', 'balance/gems/awakened'],
+        ['trees/breach', 'balance/trees/breach'], ['crafting/laborb', 'content/laborb'],
+        ['campaign/skipcampaign', 'campaign/skip'], ['fastcampaign', 'campaign/acts'],
+        ['challenges/builds','players/builds'], ['access/web','server/access/web'],
+        ['core/content', 'server/compatibility/content'], ['console/moderation', 'server/tools/moderation'],
+        ['leagues/deepwater/dive','leagues/deepwater/dive']
+      ]) {
+        await js('location.hash = ' + JSON.stringify(oldPath));
+        await until(`location.hash === '#${canonical}' && history.state?.bsHash === location.hash`, oldPath);
+      }
+      const sheets = await js("BS14.list().map(e => [e.tab + '/' + e.key, e.id])");
+      assert.equal(sheets.length,23);
+      for (const [path,id] of sheets) {
+        await js('location.hash = ' + JSON.stringify(path));
+        await until(`location.hash === '#' + studioRoutes.canonical('${path}') && document.querySelector('#${id}Btn.active')?.offsetWidth && document.querySelector('#${id}Title')?.offsetWidth`,path);
+      }
+      await click('#tabBtnCombat');
+      await until("document.querySelector('#v1406On')?.disabled === false && !document.querySelector('#v1406LoadErr').offsetWidth");
+      const before = await js("document.querySelector('#v1406On').checked");
+      await click('#v1406On');
+      await until("document.querySelector('#bsUnsavedBar:not(.hidden)') && Number(document.querySelector('#bsUnsavedCount').textContent) > 0");
+      await click('#v1411Btn');
+      await click('#langBtn');
+      await click('#v1406Btn');
+      await wait(200);
+      assert.equal(await js("document.querySelector('#v1406On').checked"), !before);
+      assert(await js("!document.querySelector('#bsUnsavedBar').inert && document.querySelector('#tabBtnCombat').classList.contains('has-draft')"));
+      for (const [query,expected] of [['формулы','combat/formulas'],['sockets','crafting/sockets']]) {
+        await send('Input.dispatchKeyEvent',{type:'rawKeyDown', key:'k',code:'KeyK',modifiers:2,windowsVirtualKeyCode:75});
+        await until("document.querySelector('#studioJump').open");
+        await setVal('#jumpQuery',query);
+        await send('Input.dispatchKeyEvent',{type:'rawKeyDown', key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+        await until(`location.hash === '#${expected}' && !document.querySelector('#studioJump').open`,query);
+      }
+      assert.deepEqual(await js("Array.from(document.querySelectorAll('[id]'),n=>n.id).filter((v,i,a)=>a.indexOf(v)!==i)"),[]);
+      await click('#tabBtnCombat');
+      await click('#btnUnsavedDiscard');
+      await until("document.querySelector('#bsUnsavedBar').inert && document.querySelector('#bsUnsavedCount').textContent === '0'");
+      await send('Page.navigate', {url:'http://localhost:7076/'});
+      await until("document.querySelectorAll('[data-ptab]').length === 9 && document.readyState === 'complete'");
+      assert(await js("typeof BS14 === 'undefined' && typeof studioRoutes === 'undefined' && !document.querySelector('[data-route], #bsUnsavedBar')"));
+      console.log('[Navigation] 23 sheets, history, F5, drafts, Ctrl+K');
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.env.BS_LEAGUE_SHOTS) {
       for (const lang of ['ru', 'en']) for (const width of [1366, 1920]) for (const density of ['normal', 'compact']) {
         await send('Emulation.setDeviceMetricsOverride', { width, height: width === 1366 ? 768 : 1080, deviceScaleFactor: 1, mobile: false });
@@ -891,11 +1046,11 @@ async function main() {
           source: `if (window === top && location.hostname === 'localhost') { localStorage.setItem('bs_lang', '${lang}'); localStorage.removeItem('bs_portal_lang'); localStorage.removeItem('bs_admin_tab'); localStorage.removeItem('bs_admin_subtabs'); localStorage.removeItem('bs_portal_tab'); localStorage.removeItem('bs_portal_subtabs'); }`
         });
         await send('Page.navigate', { url: 'http://localhost:7075/' });
-        await until(`document.querySelectorAll('button[data-tab]').length === 15`, 'admin 15 tabs');
+        await until(`document.querySelectorAll('button[data-tab]').length === 12`, 'admin 12 tabs');
         await send('Page.removeScriptToEvaluateOnNewDocument', { identifier });
 
-        assert.equal(await js(`document.querySelectorAll('button[data-tab]').length`), 15);
-        assert.equal(await js(`document.querySelectorAll('main > section[data-page]').length`), 15);
+        assert.equal(await js(`document.querySelectorAll('button[data-tab]').length`), 12);
+        assert.equal(await js(`document.querySelectorAll('main > section[data-page]').length`), 12);
         assert.equal(await js(`document.querySelector('#tabBtnPatchnotes')`), null, 'Patchnotes tab must be removed from 7075');
 
         // 1.0) Single-row #studioHeader & compact Presets popover
@@ -912,10 +1067,10 @@ async function main() {
           };
         })()`);
         assert(hdrMeta.hdrHeight <= 102, 'Header must stay compact (<= 102px): ' + JSON.stringify(hdrMeta));
-        assert(hdrMeta.topSpread <= 2, 'All 15 header tabs must stay on 1 row: ' + JSON.stringify(hdrMeta));
+        assert(hdrMeta.topSpread <= 2, 'All 12 header tabs must stay on 1 row: ' + JSON.stringify(hdrMeta));
         assert(hdrMeta.tabsScrollW <= hdrMeta.tabsClientW + 1, 'Header tabs must not overflow horizontally: ' + JSON.stringify(hdrMeta));
 
-        // 1.0b) Stress test: all 15 tabs with 3-digit badges must still fit on 1 row with zero overlap
+        // 1.0b) Stress test: all 12 tabs with 3-digit badges must still fit on 1 row with zero overlap
         const badgeStress = await js(`(() => {
           const hdr = document.querySelector('#studioHeader');
           const tabsWrap = hdr.querySelector('.tabs');
@@ -945,10 +1100,10 @@ async function main() {
           injected.forEach(b => b.remove());
           return res;
         })()`);
-        assert(badgeStress.hdrHeight <= 102, 'Header with 15 3-digit badges must stay <= 102px: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.topSpread <= 2, 'All 15 tabs with 3-digit badges must stay on 1 row: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.tabsScrollW <= badgeStress.tabsClientW + 1, '15 tabs with 3-digit badges must not overflow: ' + JSON.stringify(badgeStress));
-        assert(badgeStress.overlap <= 1, 'Header with 15 3-digit badges must not overlap .bs-page-header: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.hdrHeight <= 102, 'Header with 12 3-digit badges must stay <= 102px: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.topSpread <= 2, 'All 12 tabs with 3-digit badges must stay on 1 row: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.tabsScrollW <= badgeStress.tabsClientW + 1, '12 tabs with 3-digit badges must not overflow: ' + JSON.stringify(badgeStress));
+        assert(badgeStress.overlap <= 1, 'Header with 12 3-digit badges must not overlap .bs-page-header: ' + JSON.stringify(badgeStress));
 
         await until(`!!document.querySelector('#presetBarGems .preset-trigger') && !!document.querySelector('#presetBarFastCampaign [data-psel="fastcampaign"]')`, 'preset bars rendered');
         const presetStart = await js(`(() => ({
@@ -972,7 +1127,7 @@ async function main() {
         await click('#btnDensityNormal');
         await until(`document.body.dataset.density === 'normal' && localStorage.getItem('bs_density') === 'normal'`, 'density switched back to normal');
 
-        await click('#tabBtnAccess');
+        await click('#tabBtnServer');
         await until(`typeof accessLoaded !== 'undefined' && accessLoaded && document.querySelector('#aRespecAccess') !== null && !document.querySelector('#panelAccess').classList.contains('hidden') && document.querySelectorAll('#aRevisionsBody tr').length >= 1`, 'access panel open');
         const revisionHistoryBefore = await js(`fetch('/api/revisions').then(r => r.json())`);
         const revisionsBefore = revisionHistoryBefore.revisions;
@@ -990,7 +1145,7 @@ async function main() {
           return rs.length >= ${Math.min(revisionCap, Math.max(2, revisionsBefore.length + 1))} && rs[0].dataset.revRestore !== ${JSON.stringify(preAccessRevision)}; })()`,
           'revisions created after save via unsaved bar, even at bounded history capacity');
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelectorAll('#bsToastStack .bs-toast').length >= 1`, 'unsaved bar hides and toast renders');
-        await until(`document.querySelector('#tabBtnAccess .tab-mod-badge') !== null && Number(document.querySelector('#tabBtnAccess .tab-mod-badge').innerText.trim()) >= 1`,
+        await until(`document.querySelector('#tabBtnServer .tab-mod-badge') !== null && Number(document.querySelector('#tabBtnServer .tab-mod-badge').innerText.trim()) >= 1`,
           'access tab badge shows edit count | changesState=' + await js(`JSON.stringify(studioChangesState)`));
         await click('#hdrModified');
         await until(`!document.querySelector('#changeNavPopover').classList.contains('hidden') && document.querySelectorAll('#changeNavPopover .bs-chg-item').length >= 1`, 'change navigator opens with grouped edits');
@@ -1000,6 +1155,8 @@ async function main() {
         await until(`document.querySelector('#changeNavPopover').classList.contains('hidden') && !document.querySelector('#panelAccess').classList.contains('hidden')`, 'clicking navigator item closes popover and navigates');
 
         // Dark Confirm Modal: Esc cancels, Enter confirms. Restore the revision just before this cell's edit.
+        await click('#routeServer0History');
+        await until("document.querySelector('#aRevisionsCard').offsetWidth > 0");
         const restoreTarget = preAccessRevision || await js(`document.querySelectorAll('#aRevisionsBody button[data-rev-restore]')[1].dataset.revRestore`);
         const restorePreAccess = () => js(`Array.from(document.querySelectorAll('#aRevisionsBody button[data-rev-restore]')).find(b => b.dataset.revRestore === ${JSON.stringify(restoreTarget)}).click()`);
         await restorePreAccess();
@@ -1010,7 +1167,7 @@ async function main() {
         await until(`document.querySelector('#bsConfirmDialog')?.open === true`, 'dark confirm dialog opens again');
         await js(`document.querySelector('#bsConfirmDialog').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
         await until(`document.querySelector('#aRespecAccess').value === 'off' && /страховка|safety/i.test(document.querySelector('#aRevisionsBody').innerText)`, 'Enter confirms revision rollback with safety snapshot');
-        await until(`document.querySelector('#tabBtnAccess .tab-mod-badge') === null`, 'tab edit badge clears after rollback');
+        await until(`document.querySelector('#tabBtnServer .tab-mod-badge') === null`, 'tab edit badge clears after rollback');
 
         // 1b) MTX Catalog default ordering & 2-col rarity chances grid on 7075
         await click('#tabBtnCosmetics');
@@ -1056,10 +1213,11 @@ async function main() {
         assert.equal(adminPage1Bad, 0, 'Admin MTX page 1 must not start with Consumables or Upgrade/Convert Scrolls');
 
         // 1c) Ladder opens FIRST by default on 7075 -> Check Build & Inspect modal + PoB check + pobb.in hint
-        await click('#tabBtnChallenges');
+        await click('#tabBtnPlayers');
         await until(`!document.querySelector('#panelChallenges').classList.contains('hidden') && document.querySelector('#chSubBtnLadder.active') !== null`, 'ladder subtab active first by default on 7075');
         assert(await js(`document.querySelectorAll('#panelChallenges .bs-subtab')[0].id === 'chSubBtnLadder'`), 'Ladder subtab must be first in order on 7075');
         await until(`document.querySelector('[data-ld-admin-inspect="SmokeExile"]') !== null`, 'admin ladder Inspect button');
+        await click('#chSubBtnBuilds');
         await until(`document.querySelector('#v1425Card') !== null && document.querySelector('#v1425Title') !== null`, 'V14-25 Build export card renders inside #challenges/ladder');
         const v1425Meta = await js(`(() => ({
           title: document.querySelector('#v1425Title')?.textContent?.trim() || '',
@@ -1104,10 +1262,10 @@ async function main() {
         await until(`document.querySelector('#panelCore [data-pob-status].warn')?.innerText.includes('pobb.in')`, 'admin pobb.in offline hint');
 
         // 1d) Gamba redesign: subtab icons, 2-col top grid, scrollable dense table, 32x32 icons, single primary CTA
-        await click('#tabBtnGamba');
+        await click('#tabBtnEconomy');
         await until(`!document.querySelector('#panelGamba').classList.contains('hidden') && document.querySelectorAll('#gChanceList .gamba-table tbody tr').length >= 10`, 'gamba table renders');
         const gambaMeta = await js(`(() => {
-          const subs = [...document.querySelectorAll('#panelGamba .subtab .gamba-sub-ico')].map(el => Math.round(el.getBoundingClientRect().width));
+          const subs = [...document.querySelectorAll('#pageEconomy .subtab .gamba-sub-ico')].map(el => Math.round(el.getBoundingClientRect().width));
           const cards = [...document.querySelectorAll('#gambaSubChance .gamba-top-grid > .card')];
           const c0 = cards[0]?.getBoundingClientRect();
           const c1 = cards[1]?.getBoundingClientRect();
@@ -1331,7 +1489,7 @@ async function main() {
           'Editing cap0 in Breach Tree mirror must preserve the exact embedded <canvas> DOM instance');
         await click('#tabBtnTrees');
         await until(`!document.querySelector('#panelTrees').classList.contains('hidden') && document.querySelector('#panelTrees [data-tree="breach"]') !== null`, 'Trees tab opens');
-        await click('#panelTrees [data-tree="breach"]');
+        await click('[data-route="trees/breach"]');
         await until(`document.querySelectorAll('.tree-breach input').length === 10 && document.querySelector('.tree-breach [name="cap0"]').value === '27'`, 'Breach Tree mirror synced cap0=27 to native .tree-breach (10 inputs preserved)');
         assert.equal(await js(`document.querySelectorAll('.tree-map canvas').length`), 1,
           'Exactly 1 .tree-map canvas must exist in DOM when Trees tab is open');
@@ -1359,7 +1517,7 @@ async function main() {
         assert(treeCalls.slice(breachNodeSaveStart).some(c => c.path === '/api/trees/node/save'), 'Embedded Breach node save must POST /api/trees/node/save');
         await click('#tabBtnTrees');
         await until(`!document.querySelector('#panelTrees').classList.contains('hidden') && document.querySelector('#panelTrees [data-tree="breach"]') !== null`, 'Trees tab opens for node sync check');
-        await click('#panelTrees [data-tree="breach"]');
+        await click('[data-route="trees/breach"]');
         await until(`document.querySelector('#panelTrees [data-tree="breach"].active') !== null && document.querySelector('#panelTrees .tree-message')?.hidden === true`, 'Trees -> Breach loads');
         assert.equal(await js(`document.querySelectorAll('.tree-map canvas').length`), 1,
           'Exactly 1 .tree-map canvas must exist in DOM after switching from embedded Breach graph to Trees');
@@ -1513,13 +1671,13 @@ async function main() {
               return new Response('{"ok":true}');
             };
             const pending = ['GET','POST','PUT','DELETE'].map(method => apiRequest('/api/builder/preview', {method}));
-            document.querySelector('#tabBtnGems').click();
+            document.querySelector('#tabBtnBalance').click();
             const results = await Promise.all(pending);
             return [calls.map(s => !!s?.aborted), results.map(r => r.ok)];
           } finally { window.fetch = original; }
         })()`);
         assert.deepEqual(lifetimes, [[true,false,false,false],[false,true,true,true]], 'Only obsolete reads are cancelled');
-        await rapidClicks('#tabBtnConsole','#tabBtnGems','#tabBtnGems.active');
+        await rapidClicks('#tabBtnServer','#tabBtnBalance','#tabBtnBalance.active');
         await click('#tabBtnConsole');
         await click('#tabBtnConsole');
         await until("!!document.querySelector('.ib-qs-btn')");
@@ -1729,7 +1887,7 @@ async function main() {
             hdrNotClipped: pageHdr.top >= studioHdr.bottom - 1,
             hasSummaryStrip: !!document.querySelector('#lootSummaryStrip'),
             detailsCount: document.querySelectorAll('#lootSubMonsters details').length,
-            lootMenuCount: document.querySelectorAll('#groupLoot > [data-v14-bar="loot"] > details[data-v14-menu="loot"]').length,
+            lootTabs: document.querySelectorAll('#pageLoot .route-nav [data-route]').length,
             tableCount: document.querySelectorAll('#lootSubMonsters table').length,
             calcVisible: !document.querySelector('#lootLiveSummaryCard').classList.contains('hidden'),
             cardCount: cards.length,
@@ -1738,7 +1896,7 @@ async function main() {
             overflow: document.documentElement.scrollWidth > window.innerWidth + 1
           };
         })()`);
-        assert(lootSubMonstersMeta.hdrNotClipped && lootSubMonstersMeta.calcVisible && !lootSubMonstersMeta.hasSummaryStrip && lootSubMonstersMeta.detailsCount === 0 && lootSubMonstersMeta.lootMenuCount === 1 && lootSubMonstersMeta.tableCount === 0, 'Loot Monsters subtab must keep header unclipped with no summary strip, <details>, or <table>: ' + JSON.stringify(lootSubMonstersMeta));
+        assert(lootSubMonstersMeta.hdrNotClipped && lootSubMonstersMeta.calcVisible && !lootSubMonstersMeta.hasSummaryStrip && lootSubMonstersMeta.detailsCount === 0 && lootSubMonstersMeta.lootTabs === 6 && lootSubMonstersMeta.tableCount === 0, 'Loot Monsters subtab must keep header unclipped with no summary strip, <details>, or <table>: ' + JSON.stringify(lootSubMonstersMeta));
         assert(lootSubMonstersMeta.cardCount === 5 && lootSubMonstersMeta.iconsOk && !lootSubMonstersMeta.cardsColText.includes('ГАД. К.') && !lootSubMonstersMeta.overflow, 'Loot Monsters subtab must render 5 cards with 28x28 icons and full Cards header without overflow: ' + JSON.stringify(lootSubMonstersMeta));
 
         await setVal('#lootCardGrpBase input[data-lp="normal"][data-field="quantity"]', '2', 'input');
@@ -1792,9 +1950,9 @@ async function main() {
 
         // Mode 2: Exciting & Smart Loot (test scrolled view-btn & subtab switches for zero header clipping + no chip tower)
         await js(`window.scrollTo(0, 300)`);
-        await click('#groupLoot .view-btn[data-open="exciting"]');
+        await click('#pageLoot .view-btn[data-open="exciting"]');
         await until(`!document.querySelector('#panelExciting').classList.contains('hidden') && typeof excitingLoaded !== 'undefined' && excitingLoaded`, 'exciting panel loaded');
-        assert(await js(`window.scrollY === 0 && document.querySelector('#groupLoot .view-switch').getBoundingClientRect().top >= document.querySelector('#studioHeader').getBoundingClientRect().bottom - 1`), 'Switching to Exciting via view-btn must reset scroll and not clip header');
+        assert(await js(`window.scrollY === 0 && document.querySelector('#pageLoot .view-switch').getBoundingClientRect().top >= document.querySelector('#studioHeader').getBoundingClientRect().bottom - 1`), 'Switching to Exciting via view-btn must reset scroll and not clip header');
         assert(await js(`document.querySelectorAll('#excSubWellRolled .loot-group-ico').length >= 2 && document.documentElement.scrollWidth <= window.innerWidth + 1`), 'Exciting Sub 1 must render >=2 cards with 28x28 icons and no overflow');
         await js(`window.scrollTo(0, 260)`);
         await click('#eSubScaling');
@@ -1804,9 +1962,9 @@ async function main() {
 
         // Mode 3: Loot Generator
         await js(`window.scrollTo(0, 260)`);
-        await click('#groupLoot .view-btn[data-open="lootgenerator"]');
+        await click('#pageLoot .view-btn[data-open="lootgenerator"]');
         await until(`!document.querySelector('#panelLootGenerator').classList.contains('hidden')`, 'loot generator panel opens');
-        assert(await js(`window.scrollY === 0 && document.querySelector('#groupLoot .view-switch').getBoundingClientRect().top >= document.querySelector('#studioHeader').getBoundingClientRect().bottom - 1`), 'Switching to Loot Generator via view-btn must reset scroll and keep header unclipped');
+        assert(await js(`window.scrollY === 0 && document.querySelector('#pageLoot .view-switch').getBoundingClientRect().top >= document.querySelector('#studioHeader').getBoundingClientRect().bottom - 1`), 'Switching to Loot Generator via view-btn must reset scroll and keep header unclipped');
         await click('#simRun');
         await until(`!document.querySelector('#simResult').classList.contains('hidden') && document.querySelectorAll('#simRows tr.sim-row').length === 3`, 'loot generator simulation renders 3 rows');
         const simMeta = await js(`(() => {
@@ -1826,7 +1984,7 @@ async function main() {
 
         // 1g) E2E Save Verification for Loot Items & Sources + Partial Section Save Isolation + Zero-Shift
         await click('#tabBtnLoot');
-        await click('#groupLoot .view-btn[data-open="loot"]');
+        await click('#pageLoot .view-btn[data-open="loot"]');
         await click('#lSubCategories');
         await until(`!document.querySelector('#panelLoot').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'loot panel active and hidden unsaved bar inert');
         const lootCleaned = await js(`(() => ({
@@ -1848,7 +2006,7 @@ async function main() {
 
         // QoL subtab (#tabBtnCampaign -> qol default): all 4 QoL cards, Full Stack UX, partial save, Ctrl+F5 reload & unified Save
         await click('#tabBtnCampaign');
-        await click('#groupCampaign .view-btn[data-open="qol"]');
+        await click('#pageCampaign .view-btn[data-open="qol"]');
         await until(`!document.querySelector('#panelQol').classList.contains('hidden') && typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded && typeof lootLoaded !== 'undefined' && lootLoaded && typeof v14Limits !== 'undefined' && v14Limits.isLoaded() && document.querySelector('#bsUnsavedBar').inert === true`, 'QoL panel active with all 6 cards mounted');
         const qolLayout = await js(`(() => ({
           anchors: document.querySelectorAll('#qolQuickAnchors .bs-anchor-btn').length,
@@ -1875,6 +2033,7 @@ async function main() {
           assert(await js("document.documentElement.scrollWidth <= innerWidth+1 && document.querySelector('#v1448Card').offsetWidth > 0"),'V14-48 layout '+density);
         }
         await js("document.body.dataset.density='normal'");
+        await click('#pageCampaign [data-open=qol]');
         await click('#btnJumpQolConv');
         const fsNeutral = await js(`(() => {
           const rows = [...document.querySelectorAll('#lootFsGrid [data-fs-row]')].map(r => {
@@ -1929,11 +2088,11 @@ async function main() {
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'Full Stack restored to neutral vanilla');
         assert(mockLootConfig.fullStackDrops?.enabled === false && mockLootConfig.fullStackDrops?.currency?.chancePct === 0,
           'Full Stack reset must restore neutral vanilla: ' + JSON.stringify(mockLootConfig.fullStackDrops));
-        await click('#tabBtnIdols');
+        await click('#tabBtnContent');
         const affHiddenDisplay = await js(`(() => { const el = document.querySelector('#aff-twwtDropWeight')?.closest('[hidden]'); return el ? getComputedStyle(el).display : 'none'; })()`);
         assert.equal(affHiddenDisplay, 'none', 'Hidden field aff-twwtDropWeight must compute display:none');
         await click('#tabBtnCampaign');
-        await click('#groupCampaign .view-btn[data-open="qol"]');
+        await click('#pageCampaign .view-btn[data-open="qol"]');
         await until(`!document.querySelector('#panelQol').classList.contains('hidden') && document.querySelector('#bsUnsavedBar').inert === true`, 'QoL panel restored');
         // Partial QoL save preserves unrelated Convenience draft
         const doorsOrig = await js(`document.querySelector('#qolAutoOpenDoors').checked`);
@@ -1982,7 +2141,7 @@ async function main() {
         assert.equal(allOffAfterMainSave, true, 'All 4 QoL drop toggles must persist cleanly via #btnUnsavedSave without snapping back');
 
         await click('#tabBtnLoot');
-        await click('#groupLoot .view-btn[data-open="loot"]');
+        await click('#pageLoot .view-btn[data-open="loot"]');
         await click('#lSubCategories');
         await until(`!document.querySelector('#panelLoot').classList.contains('hidden')`, 'loot panel active for above-scale test');
 
@@ -2041,10 +2200,10 @@ async function main() {
         assert.equal(await js(`document.querySelector('#cHarvestCostBadge').textContent`), '×1.15', 'Harvest badge displays ×1.15');
         await setVal('#cHarvestCostMult', '1', 'input');
 
-        await click('#tabBtnIdols');
-        await click('#groupRestored #cSubLabOrb');
+        await click('#tabBtnContent');
+        await click('#pageContent #cSubLabOrb');
         await until(`document.querySelectorAll('#labOrbPoolBody tr .lab-orb-desc').length === 1`, 'Labyrinth Enchant Orb pool loads initial helmet enchantments');
-        assert(await js(`location.hash === '#idols/laborb' && !!document.querySelector('#groupRestored [data-open=laborb].active') &&
+        assert(await js(`location.hash === '#content/laborb' && !!document.querySelector('#pageContent [data-open=laborb].active') &&
           !document.querySelector('#panelCrafting').offsetWidth && document.querySelector('#btnLabOrbReset').offsetWidth > 0`),
           'Orb must be separate from crafting controls');
         failNextLabOrbPool503 = true;
@@ -2067,11 +2226,11 @@ async function main() {
         await until(`!document.querySelector('#groupLoot').classList.contains('hidden')`, 'admin opened at #loot');
         await click('#tabBtnConsole');
         await click('#conSubBtnConsole');
-        await until(`document.querySelector('#panelConsole:not(.hidden) #conSubBtnConsole.active') && location.hash === '#console'`, 'clicking Console updates URL hash to #console');
+        await until(`document.querySelector('#panelConsole:not(.hidden) #conSubBtnConsole.active') && location.hash === '#server/tools'`, 'clicking Console updates URL hash to #console');
         await reload();
-        await until(`document.querySelector('#panelConsole:not(.hidden) #conSubBtnConsole.active') && location.hash === '#console'`, 'F5 after switching #loot -> Console keeps Console open');
+        await until(`document.querySelector('#panelConsole:not(.hidden) #conSubBtnConsole.active') && location.hash === '#server/tools'`, 'F5 after switching #loot -> Console keeps Console open');
         await click('#tabBtnLoot');
-        await click('#groupLoot .view-btn[data-open="loot"]');
+        await click('#pageLoot .view-btn[data-open="loot"]');
         await until(`!document.querySelector('#panelLoot').classList.contains('hidden')`, 'returned to loot for catalog checks');
 
         await click('#lSubItems');
@@ -2108,7 +2267,7 @@ async function main() {
         assert(savedPosts.some(x => x.path === '/api/loot/unique/save' && x.body.key === 'UniqueItem1' && x.body.weights?.globalFactor === 5 && x.body.weights?.monsterKillFactor === 2.5 && x.body.weights?.monsterRarity === 'boss'), 'POST /api/loot/unique/save must persist unique global + source weights');
 
         // Verify #bsUnsavedBar Save & Discard across remaining editable views
-        await click('#groupLoot .view-btn[data-open="exciting"]');
+        await click('#pageLoot .view-btn[data-open="exciting"]');
         await until(`!document.querySelector('#panelExciting').classList.contains('hidden') && excitingLoaded`, 'exciting loaded');
         await click('#eWrEnabled');
         await until(`!document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'exciting shows unsaved bar');
@@ -2128,7 +2287,7 @@ async function main() {
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden') && document.querySelector('#cVaalEnabled').checked`, 'crafting saved via bottom bar');
         assert(savedPosts.some(x => x.path === '/api/crafting/save' && x.body.vaal?.enabled === true), 'POST /api/crafting/save must be sent');
 
-        await click('#tabBtnGamba');
+        await click('#tabBtnEconomy');
         await until(`!document.querySelector('#panelGamba').classList.contains('hidden') && gambaLoaded && !!document.querySelector('#gChanceList tr[data-gkey="UniqueItem1"] [data-ginput]')`, 'gamba loaded');
         await setVal('#gChanceBasePct', '0.8', 'input');
         await setVal('#gChanceList tr[data-gkey="UniqueItem1"] [data-ginput]', '4', 'input');
@@ -2137,8 +2296,8 @@ async function main() {
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'gamba saved via bottom bar');
         assert(savedPosts.some(x => x.path === '/api/gamba/save') && savedPosts.some(x => x.path === '/api/gamba/item/save' && x.body.key === 'UniqueItem1' && x.body.factor === 4), 'gamba bottom Save must flush both config and row draft');
 
-        await click('#tabBtnIdols');
-        await click('#groupRestored .view-btn[data-open="idols"]');
+        await click('#tabBtnContent');
+        await click('#pageContent .view-btn[data-open="idols"]');
         await until(`!document.querySelector('#panelIdols').classList.contains('hidden') && idolsLoaded`, 'idols loaded');
         assert(await js(`!document.querySelector('#iSysEnabled').checked`), 'iSysEnabled starts off');
         await click('#iSysEnabled');
@@ -2214,7 +2373,7 @@ async function main() {
         await js(`if (lang !== '${prevLangIdols}') $('langBtn').click(); true;`);
         await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
 
-        await click('#groupRestored .view-btn[data-open="affliction"]');
+        await click('#pageContent .view-btn[data-open="affliction"]');
         await until(`!document.querySelector('#panelAffliction').classList.contains('hidden') && afflictionState`, 'affliction loaded');
         await click('#panelAffliction input[name="enabled"]');
         await click('#panelAffliction input[name="forestCampaign"]');
@@ -2226,7 +2385,7 @@ async function main() {
           mockAfflictionConfig.forestMinLevel === 68 && mockAfflictionConfig.forestChancePct === 25 &&
           mockAfflictionConfig.forestCharmChancePct === 25, 'Forest settings saved in native units');
 
-        await click('#groupRestored .view-btn[data-open="cadiro"]');
+        await click('#pageContent .view-btn[data-open="cadiro"]');
         await until(`!document.querySelector('#panelCadiro').classList.contains('hidden') && cadiroLoaded`, 'cadiro loaded');
         assert(await js(`[...document.querySelectorAll('#panelCadiro .cf-num-grid')].every(grid =>
           new Set([...grid.querySelectorAll('input')].map(el => el.getBoundingClientRect().top)).size === 1)`),
@@ -2249,7 +2408,7 @@ async function main() {
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'difficulty saved via bottom bar');
 
         await click('#tabBtnCampaign');
-        await click('#groupCampaign .view-btn[data-open="qol"]');
+        await click('#pageCampaign .view-btn[data-open="qol"]');
         await until(`!document.querySelector('#panelQol').classList.contains('hidden') && typeof qolConvenienceLoaded !== 'undefined' && qolConvenienceLoaded`, 'QoL view loaded');
         assert.equal(await js(`document.querySelectorAll('.bs-toast[data-tone="err"]').length`), 0, 'QoL & Campaign tab must not emit error toasts');
         // Wave 3: Auto-Level Gems controls (CWDT guard, delay, server default caps) + 0 EN Cyrillic + optional screenshot
@@ -2268,7 +2427,7 @@ async function main() {
         // Verify all 4 grouped tabs keep .view-switch below #studioHeader in normal and compact density
         for (const density of ['normal', 'compact']) {
           await js(`document.querySelector(${JSON.stringify(density === 'compact' ? '#btnDensityCompact' : '#btnDensityNormal')}).click()`);
-          for (const gTab of ['gems', 'idols', 'loot', 'campaign']) {
+          for (const gTab of ['balance', 'content', 'loot', 'campaign']) {
             await js(`document.querySelector('#studioHeader .tab[data-tab="${gTab}"]').click()`);
             await wait(40);
             for (const sy of [0, 180]) {
@@ -2276,7 +2435,7 @@ async function main() {
               await wait(20);
               const subCheck = await js(`(() => {
                 const hdr = document.querySelector('#studioHeader').getBoundingClientRect();
-                const sw = document.querySelector('main > section[data-page="${gTab}"] > .view-switch').getBoundingClientRect();
+                const sw = document.querySelector('main > section[data-page="${gTab}"] > .route-nav').getBoundingClientRect();
                 return { hdrBottom: Math.round(hdr.bottom * 10) / 10, swTop: Math.round(sw.top * 10) / 10, gap: Math.round((sw.top - hdr.bottom) * 10) / 10 };
               })()`);
               assert(subCheck.gap >= -0.5, `Subbar overlaps header on ${gTab} (${density}, scrollY=${sy}): ` + JSON.stringify(subCheck));
@@ -2286,7 +2445,7 @@ async function main() {
         }
         await js(`document.querySelector('#btnDensityNormal').click()`);
         await click('#tabBtnCampaign');
-        await click('#groupCampaign .view-btn[data-open="campaign"]');
+        await click('#pageCampaign .view-btn[data-open="campaign"]');
         await until(`!document.querySelector('#panelCampaign').classList.contains('hidden') && difficultyLoaded && fastCampaignLoaded && skipCampaignLoaded && !loadingViews.has('fastcampaign') && !loadingViews.has('skipcampaign')`, 'unified Campaign view loaded with Acts, Fast Campaign & Skip Campaign');
         if (lang === 'en') {
           const campText = await js(`document.querySelector('#panelCampaign').innerText`);
@@ -2347,8 +2506,8 @@ async function main() {
         await js(`location.hash = '#campaign/fastcampaign'`);
         await until(`!document.querySelector('#panelCampaign').classList.contains('hidden') && document.querySelector('#dcSubBtnCampaign').classList.contains('active') && !document.querySelector('#dcPaneCampaignWrap').classList.contains('hidden') && !document.querySelector('#panelFastCampaign').classList.contains('hidden')`, 'legacy #campaign/fastcampaign opens Acts & Fast Campaign subtab');
 
-        await click('#tabBtnGems');
-        await click('#groupGems .view-btn[data-open="awakened"]');
+        await click('#tabBtnBalance');
+        await click('#pageBalance .view-btn[data-open="awakened"]');
         await until(`!document.querySelector('#panelAwakened').classList.contains('hidden') && awkData`, 'awakened loaded');
         assert(await js(`!document.querySelector('#aDropsEnabled').checked`), 'aDropsEnabled starts off');
         await click('#aDropsEnabled');
@@ -2366,7 +2525,7 @@ async function main() {
         await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'leagues saved via bottom bar');
         assert(savedPosts.some(x => x.path === '/api/leagues/save'), 'POST /api/leagues/save must be sent');
 
-        await click('#tabBtnChallenges');
+        await click('#tabBtnPlayers');
         await until(`!document.querySelector('#panelChallenges').classList.contains('hidden') && document.querySelector('#chSubBtnLadder.active') !== null`, 'challenges ladder loaded');
         await until(`document.querySelector('#ldEnabledToggle')?.checked && document.querySelector('#ldAutoSnapToggle')?.checked === false`, 'ladder on, scheduled snapshots off');
         await click('#ldAutoSnapToggle');
@@ -2711,10 +2870,9 @@ async function main() {
           await js(`loadDifficulty('difficulty')`);
           await until(`document.querySelector('#bsUnsavedBar').classList.contains('hidden')`, 'difficulty test draft discarded cleanly');
 
-          // 1y-v1405) Formula Library (#difficulty/formulas): 587 rows, page 49 = 11 rows, search last record,
+          // 1y-v1405) Formula Library (#combat/formulas): 587 rows, page 49 = 11 rows, search last record,
           //           empty result, no formula text editor, allowed sheet navigation (#gamba/faustus), RU/EN clean.
-          await click('#panelDifficulty [data-v14-menu="difficulty"] > summary');
-          await until(`document.querySelector('#panelDifficulty [data-v14-menu="difficulty"]')?.open === true`, 'difficulty BS14 menu open');
+          await click('#tabBtnCombat');
           await click('#v1405Btn');
           await until(`!document.querySelector('#v1405').hidden && document.querySelector('#v1405Count')?.textContent === '587' && document.querySelectorAll('#v1405Rows tr').length === 12`, 'V14-05 formula catalog loaded');
           const fMeta1 = await js(`(() => ({
@@ -2726,7 +2884,7 @@ async function main() {
             docOv: document.documentElement.scrollWidth - document.documentElement.clientWidth,
             cyr: (document.querySelector('#v1405')?.innerText.match(/[\\u0400-\\u04FF]+/g) || []).length,
           }))()`);
-          assert(fMeta1.hash === '#difficulty/formulas' && fMeta1.pageInfo === '1 / 49' && fMeta1.rows === 12
+          assert(fMeta1.hash === '#combat/formulas' && fMeta1.pageInfo === '1 / 49' && fMeta1.rows === 12
             && fMeta1.textareas === 0 && fMeta1.textInputs === 0 && fMeta1.docOv <= 1
             && (lang !== 'en' || fMeta1.cyr === 0),
             'V14-05 page 1 checks failed: ' + JSON.stringify(fMeta1));
@@ -2753,7 +2911,7 @@ async function main() {
           const p49 = await js(`window.__v1405p49`);
           assert(p49 && p49.page === 49 && p49.count === 11 && p49.last === 587 && Number.isInteger(p49.ver), 'V14-05 page 49 must have 11 rows ending at 587: ' + JSON.stringify(p49));
 
-          // Check normal & compact densities on #difficulty/formulas (1-row header <= 102px, 0 overflow, 0 Cyrillic in EN)
+          // Check normal & compact densities on #combat/formulas (1-row header <= 102px, 0 overflow, 0 Cyrillic in EN)
           for (const density of ['Normal', 'Compact']) {
             await click('#btnDensity' + density);
             await wait(60);
@@ -2779,24 +2937,23 @@ async function main() {
           await js(`document.querySelector('#v1405Query').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`);
           await until(`document.querySelector('#v1405Rows [data-v1405-sheet="gamba/faustus"]') !== null`, 'V14-05 editable Faustus row');
           await click('#v1405Rows [data-v1405-sheet="gamba/faustus"]');
-          await until(`document.querySelector('#tabBtnGamba.active') && document.querySelector('#gSubFaustus.active')`, 'V14-05 navigation to allowed sheet #gamba/faustus');
+          await until(`document.querySelector('#tabBtnEconomy.active') && document.querySelector('#gSubFaustus.active')`, 'V14-05 navigation to allowed sheet #gamba/faustus');
           await click('#gSubChance');
 
           // 1y-1c) Iteration 1C Chrome smoke checks: V14-06..11, V14-20, V14-22 (both RU/EN, 1366/1920, normal/compact)
           for (const [tabId, tabKey, btnId, cardId, titleId, hashExp] of [
-            ['#tabBtnDifficulty', 'difficulty', '#v1406Btn', '#v1406', '#v1406Title', '#difficulty/guard'],
-            ['#tabBtnDifficulty', 'difficulty', '#v1407Btn', '#v1407', '#v1407Title', '#difficulty/ailments'],
-            ['#tabBtnDifficulty', 'difficulty', '#v1408Btn', '#v1408', '#v1408Title', '#difficulty/recovery'],
-            ['#tabBtnDifficulty', 'difficulty', '#v1409Btn', '#v1409', '#v1409Title', '#difficulty/charges'],
-            ['#tabBtnDifficulty', 'difficulty', '#v1410Btn', '#v1410', '#v1410Title', '#difficulty/flasks'],
-            ['#tabBtnDifficulty', 'difficulty', '#v1422Btn', '#v1422', '#v1422Title', '#difficulty/party'],
-            ['#tabBtnGems', 'gems', '#v1411Btn', '#v1411', '#v1411Title', '#gems/skills'],
+            ['#tabBtnCombat', 'combat', '#v1406Btn', '#v1406', '#v1406Title', '#combat/guard'],
+            ['#tabBtnCombat', 'combat', '#v1407Btn', '#v1407', '#v1407Title', '#combat/ailments'],
+            ['#tabBtnCombat', 'combat', '#v1408Btn', '#v1408', '#v1408Title', '#combat/recovery'],
+            ['#tabBtnCombat', 'combat', '#v1409Btn', '#v1409', '#v1409Title', '#combat/charges'],
+            ['#tabBtnCombat', 'combat', '#v1410Btn', '#v1410', '#v1410Title', '#combat/flasks'],
+            ['#tabBtnCombat', 'combat', '#v1422Btn', '#v1422', '#v1422Title', '#combat/party'],
+            ['#tabBtnCombat', 'combat', '#v1411Btn', '#v1411', '#v1411Title', '#combat/skills'],
             ['#tabBtnCrafting', 'crafting', '#v1420Btn', '#v1420', '#v1420Title', '#crafting/sockets'],
           ]) {
             await click(tabId);
             await until(`document.querySelector('${tabId}.active') !== null`, `1C tab ${tabKey} active`);
-            await click(`section[data-page="${tabKey}"] [data-v14-menu="${tabKey}"] > summary`);
-            await until(`document.querySelector('section[data-page="${tabKey}"] [data-v14-menu="${tabKey}"]')?.open === true`, `1C menu ${tabKey} open`);
+            assert(await js(`document.querySelector('${btnId}').offsetWidth > 0`), 'Visible native tab ' + btnId);
             await click(btnId);
             await until(`!document.querySelector('${cardId}').hidden && (document.querySelector('${titleId}')?.textContent || '').trim().length > 0`, `1C panel ${cardId} visible`);
             const c1Meta = await js(`(() => {
@@ -2859,23 +3016,22 @@ async function main() {
               await click('#v1420PreviewBtn');
             }
 
-            await click(`section[data-page="${tabKey}"] [data-v14-back]`);
-            await until(`document.querySelector('${cardId}').hidden`, `1C panel ${cardId} closed via Back to settings`);
+            await click('#tabBtnDifficulty');
+            await until(`document.querySelector('${cardId}').hidden`, `1C panel ${cardId} closed via direct navigation`);
           }
 
           // 1y-w2) Wave 2 Chrome smoke checks: V14-28, V14-30, V14-31, V14-32, V14-33, V14-35, V14-49
           for (const [tabId, tabKey, btnId, cardId, titleId, hashExp] of [
-            ['#tabBtnUniques', 'uniques', '#v1430Btn', '#v1430', '#v1430Title', '#uniques/variants'],
-            ['#tabBtnIdols', 'idols', '#v1428Btn', '#v1428', '#v1428Title', '#idols/tattoos'],
-            ['#tabBtnIdols', 'idols', '#v1431Btn', '#v1431', '#v1431Title', '#idols/seeds'],
+            ['#tabBtnUniques', 'uniques', '#v1430Btn', '#v1430', '#v1430Title', '#balance/uniques/variants'],
+            ['#tabBtnContent', 'idols', '#v1428Btn', '#v1428', '#v1428Title', '#content/tattoos'],
+            ['#tabBtnTrees', 'trees', '#v1431Btn', '#v1431', '#v1431Title', '#balance/trees/seeds'],
             ['#tabBtnCrafting', 'crafting', '#v1432Btn', '#v1432', '#v1432Title', '#crafting/currency'],
             ['#tabBtnCrafting', 'crafting', '#v1433Btn', '#v1433', '#v1433Title', '#crafting/maporbs'],
-            ['#tabBtnGamba', 'gamba', '#v1435Btn', '#v1435', '#v1435Title', '#gamba/recipes'],
+            ['#tabBtnEconomy', 'gamba', '#v1435Btn', '#v1435', '#v1435Title', '#economy/recipes'],
           ]) {
             await click(tabId);
             await until(`document.querySelector('${tabId}.active') !== null`, `W2 tab ${tabKey} active`);
-            await click(`section[data-page="${tabKey}"] [data-v14-menu="${tabKey}"] > summary`);
-            await until(`document.querySelector('section[data-page="${tabKey}"] [data-v14-menu="${tabKey}"]')?.open === true`, `W2 menu ${tabKey} open`);
+            assert(await js(`document.querySelector('${btnId}').offsetWidth > 0`), 'Visible native tab ' + btnId);
             await click(btnId);
             await until(`!document.querySelector('${cardId}').hidden && (document.querySelector('${titleId}')?.textContent || '').trim().length > 0`, `W2 panel ${cardId} visible`);
             const w2Meta = await js(`(() => {
@@ -2912,8 +3068,8 @@ async function main() {
               assert(await js(`!document.querySelector('#v1435PreviewBox')?.open`), 'V14-35 Remaining details starts closed');
             }
 
-            await click(`section[data-page="${tabKey}"] [data-v14-back]`);
-            await until(`document.querySelector('${cardId}').hidden`, `W2 panel ${cardId} closed via Back to settings`);
+            await click('#tabBtnDifficulty');
+            await until(`document.querySelector('${cardId}').hidden`, `W2 panel ${cardId} closed via direct navigation`);
           }
 
 
@@ -2928,7 +3084,7 @@ async function main() {
               ['access','inspect','v1445',"document.querySelector('#v1445 select')?.options.length === 3"]
             ]) {
               await js(`switchTab('${tab}',undefined,{v14:'${key}',force:true})`);
-              await until(`location.hash === '#${tab}/${key}' && document.querySelector('#${id}Title')?.offsetWidth > 0 && !!(${ready})`, 'Wave 3 '+key+' '+density);
+              await until(`location.hash === '#' + studioRoutes.canonical('${tab}/${key}') && document.querySelector('#${id}Title')?.offsetWidth > 0 && !!(${ready})`, 'Wave 3 '+key+' '+density);
               if (key === 'trade' || key === 'inspect') {
                 await setVal('#'+id+' select','0','change');
                 await until(`document.querySelector('#${id}').textContent.includes('Sample Orb')`, 'private saved rows '+key);
@@ -2949,7 +3105,7 @@ async function main() {
               })()`);
               assert(meta.height<=102 && meta.spread<=2 && meta.overflow<=1 && (lang==='ru'||!meta.cyr),
                 'Wave 3 '+key+' '+density+' '+JSON.stringify(meta));
-              await click(`section[data-page="${tab}"] [data-v14-back]`);
+              await click('#tabBtnDifficulty');
             }
           }
           await js("document.body.dataset.density='normal'");
@@ -2958,7 +3114,7 @@ async function main() {
           await until(`!document.querySelector('#panelCrafting').classList.contains('hidden')`, 'Crafting active for V14-49');
           await click('#cSubSim');
           await until(`!document.querySelector('#craftSubSim').classList.contains('hidden')`, '#craftSubSim visible');
-          await click('#v1449Summary');
+          await click('[data-route="crafting/recombinator"]');
           await until(`document.querySelector('#v1449Details')?.open === true && document.querySelector('#v1449Base0') !== null`, 'V14-49 catalog loaded and expanded');
           await click('#v1449Compare');
           await until(`(document.querySelector('#v1449ChanceDelta')?.textContent || '').includes('-')`, 'V14-49 B-A chance delta computed');
@@ -2974,7 +3130,7 @@ async function main() {
           })`);
           assert(rcMeta.unsavedHidden && rcMeta.docOv <= 1 && (lang !== 'en' || rcMeta.cyr === 0),
             `V14-49 check failed (${lang} ${width}x${height}): ` + JSON.stringify(rcMeta));
-          await click('#v1449Summary');
+          await click('#cSubSim');
 
           // Return cleanly to Difficulty
           await click('#tabBtnDifficulty');
@@ -2992,7 +3148,7 @@ async function main() {
             new MutationObserver(() => {
               window.__bsAdminFlash.obsRuns++;
               if (document.documentElement && !document.documentElement.classList.contains('bs-booting')) {
-                if (document.querySelector('#tabBtnGems.active')) window.__bsAdminFlash.gemsTabActive = true;
+                if (document.querySelector('#tabBtnBalance.active')) window.__bsAdminFlash.gemsTabActive = true;
                 const g = document.querySelector('#groupGems');
                 if (g && !g.classList.contains('hidden')) window.__bsAdminFlash.gemsVisible = true;
               }
@@ -3572,7 +3728,7 @@ async function main() {
         };
         for (const density of ['Normal','Compact']) {
           await click('#btnDensity' + density);
-          await click('#tabBtnGems');
+          await click('#tabBtnBalance');
           await openJump();
           const coverage = await js(`(() => {
             const items = quickSearch.build();
@@ -3580,7 +3736,8 @@ async function main() {
               const [tab,view,sub] = route.split('/');
               const target = document.querySelector(selector);
               if (tab === '!') return !target || typeof target.click !== 'function';
-              const page = document.querySelector('[data-page="' + tab + '"]');
+              const key = studioRoutes.page(document.getElementById(sub)?.dataset.route || tab);
+              const page = document.querySelector('[data-page="' + key + '"]');
               if (!page || (sub && !page.contains(document.getElementById(sub)))) return true;
               const scope = view ? page.querySelector('[data-view="' + view + '"]') : page;
               // Lazy selectors are checked against their renderers in verify-web.
@@ -3590,7 +3747,7 @@ async function main() {
               sections: items.filter(i => i.kind === 'tab').length };
           })()`);
           assert.deepEqual(coverage.invalid, []);
-          assert.equal(coverage.sections, 15);
+          assert.equal(coverage.sections, 12);
           assert(coverage.dom > 0);
           console.log('[Chrome Search]', lang, width, density, JSON.stringify(coverage));
           for (const [query,pattern] of [['автокамни',/Автоповышение|Auto-Level/], ['pity',/Pity/],
@@ -3601,7 +3758,7 @@ async function main() {
           }
           await enterJump('gbnb', "document.querySelector('#tabBtnLoot.active') && document.querySelector('#lSubBosses.active') && document.querySelector('#bossEditor.bs-search-highlight')?.offsetWidth > 0");
           await openJump();
-          await enterJump('xfn', "document.querySelector('#tabBtnAccess.active') && document.querySelector('#aSubBtnFirewall.active') && document.querySelector('#chatHubCard.bs-search-highlight')?.offsetWidth > 0");
+          await enterJump('xfn', "document.querySelector('#tabBtnServer.active') && document.querySelector('#aSubBtnFirewall.active') && document.querySelector('#chatHubCard.bs-search-highlight')?.offsetWidth > 0");
           await openJump();
           await enterJump('автокамни', "document.querySelector('#tabBtnCampaign.active') && !document.querySelector('#panelQol').classList.contains('hidden') && document.querySelector('#qolAutoLevelGems.bs-search-highlight')?.offsetWidth > 0");
           await openJump();
@@ -3610,18 +3767,18 @@ async function main() {
           await enterJump('deepwater', "document.querySelector('#tabBtnLeagues.active') && document.querySelector('#lgDetailHost [data-lg-group=\"deepwater\"]') !== null");
           await click('#lgDetailHost [data-lg-back]');
           await openJump();
-          await enterJump('формулы', "document.querySelector('#tabBtnDifficulty.active') && !document.querySelector('#v1405').hidden && document.querySelector('#v1405Title.bs-search-highlight') !== null");
-          await click('#panelDifficulty [data-v14-back]');
-          await until(`document.querySelector('#v1405').hidden && !document.querySelector('#panelDifficulty .bs-page-header').hasAttribute('data-v14-covered')`, 'V14-05 Back to settings restores Difficulty panel');
+          await enterJump('формулы', "document.querySelector('#tabBtnCombat.active') && !document.querySelector('#v1405').hidden && document.querySelector('#v1405Title.bs-search-highlight') !== null");
+          await click('#tabBtnDifficulty');
+          await until(`document.querySelector('#v1405').hidden && document.querySelector('#panelDifficulty').offsetWidth`, 'V14-05 Direct navigation restores Difficulty panel');
           await openJump();
           await enterJump('сокеты', "document.querySelector('#tabBtnCrafting.active') && !document.querySelector('#v1420').hidden && document.querySelector('#v1420Title.bs-search-highlight') !== null");
-          await click('#panelCrafting [data-v14-back]');
-          await until(`document.querySelector('#v1420').hidden`, 'V14-20 Back to settings restores Crafting panel');
+          await click('#cSubVaal');
+          await until(`document.querySelector('#v1420').hidden`, 'V14-20 Direct navigation restores Crafting panel');
           await openJump();
-          await enterJump('кооп', "document.querySelector('#tabBtnDifficulty.active') && !document.querySelector('#v1422').hidden && document.querySelector('#v1422Title.bs-search-highlight') !== null");
-          await click('#panelDifficulty [data-v14-back]');
-          await until(`document.querySelector('#v1422').hidden`, 'V14-22 Back to settings restores Difficulty panel');
-          await click('#tabBtnGems');
+          await enterJump('кооп', "document.querySelector('#tabBtnCombat.active') && !document.querySelector('#v1422').hidden && document.querySelector('#v1422Title.bs-search-highlight') !== null");
+          await click('#tabBtnDifficulty');
+          await until(`document.querySelector('#v1422').hidden`, 'V14-22 Direct navigation restores Difficulty panel');
+          await click('#tabBtnBalance');
           await openJump();
           await click('#jumpList .jump-group button');
           assert.equal(await js("window.bsStorage.get('bs_admin_search_recent')"), null);

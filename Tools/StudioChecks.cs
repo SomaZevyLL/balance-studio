@@ -5296,8 +5296,8 @@ internal static class StudioChecks
     static async Task FilterChecks(string web)
     {
         var html=File.ReadAllText(Path.Combine(web,"index.html"));
-        Check(html.Split("data-page=\"").Length - 1 == 15 && html.Contains("tabBtnTrees") && html.Contains("conSubBtnBuilder") && html.Contains("panelLootFilter")
-            && !html.Contains("tabBtnPatchnotes") && !html.Contains("panelPatchnotes"),"15 admin pages with nested loot filter");
+        Check(html.Split("data-page=\"").Length - 1 == 12 && html.Contains("tabBtnBalance") && html.Contains("tabBtnTrees") && html.Contains("tabBtnCombat") && html.Contains("tabBtnServer") && !html.Contains("data-v14-menu") && html.Contains("conSubBtnBuilder") && html.Contains("panelLootFilter")
+            && !html.Contains("tabBtnPatchnotes") && !html.Contains("panelPatchnotes"),"12 admin pages with nested loot filter");
         foreach (var category in new[] { "unique", "currency", "card", "scarab" })
         {
             FilterRow Weighted(double factor) => LootFilterCatalog.Weighted("id", "Item", "Item", category, category=="unique" ? .42 : 50,
@@ -11288,8 +11288,8 @@ internal static class StudioChecks
         string indexHtml = File.ReadAllText(Path.Combine(mod, "Web/index.html"));
         string portalJs = File.ReadAllText(Path.Combine(mod, "Web/js/portal.js"));
         int adminTabs = indexHtml.Split("data-page=\"").Length - 1;
-        Check(adminTabs == 15 && !indexHtml.Contains("tabBtnPatchnotes") && !indexHtml.Contains("panelPatchnotes"),
-            $"Admin portal must keep exactly 15 tabs without Patchnotes (got {adminTabs})");
+        Check(adminTabs == 12 && !indexHtml.Contains("tabBtnPatchnotes") && !indexHtml.Contains("panelPatchnotes"),
+            $"Admin portal must keep exactly 12 tabs without Patchnotes (got {adminTabs})");
         string portalTabsFn = portalJs[portalJs.IndexOf("function portalTabs(", StringComparison.Ordinal)..portalJs.IndexOf("function renderTabs(", StringComparison.Ordinal)];
         int guestTabs = portalTabsFn.Split("['").Length - 1;
         Check(guestTabs == 9, $"Guest portal must keep exactly 9 tabs (got {guestTabs})");
@@ -11601,6 +11601,13 @@ internal static class StudioChecks
         using var monsterDiffQ = new MonsterDifficultyEngine(qolState, qolSettings, Console.WriteLine, (_, _, _) => { });
         using var qolV14 = new V14Engine(qolState, "studio-check-qol-v14", Console.WriteLine);
         qolV14.Start();
+        using var qolBackup = new BackupEngine(Console.WriteLine, rootDir: root, webRoot: Path.Combine(mod, "Web"),
+            sourceProvider: () => new BackupSourceInfo(false, null, null));
+        qolBackup.Register(qolV14);
+        using var qolSchedule = new ScheduleEngine(qolBackup, Console.WriteLine, ownerId: "studio-check-qol-schedule",
+            rootDir: root, subscribeSaveFlush: false);
+        qolSchedule.Register(qolV14);
+        qolSchedule.Start();
         using var qolProgression = new ProgressionEngine(qolState, settingsQ, campaignQ, Console.WriteLine);
         qolProgression.Register(qolV14, subscribePlayerEvents: false);
         using var qolFormulas = new FormulaLabEngine(qolV14.OwnerId, Console.WriteLine);
@@ -13001,8 +13008,8 @@ internal static class StudioChecks
                 await Wave3QolHttp(http, $"http://127.0.0.2:{qPort}/api/v14", guestUrl + "/api/portal/v14",
                     qolV14, qolFlows, qolDevices);
 
-            // 7. Chrome headless CDP verification when BS_TOOLS_BROWSER=1
-            if (Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1")
+            // 7. Full Chrome checks or the navigation-only smoke test.
+            if (Environment.GetEnvironmentVariable("BS_TOOLS_BROWSER") == "1" || Environment.GetEnvironmentVariable("BS_NAV_BROWSER") == "1")
             {
                 // Wipe revisions so browser sees clean starting state and drives full workflow cleanly
                 foreach (string f in Directory.GetFiles(liveHistDir, "*.json")) File.Delete(f);

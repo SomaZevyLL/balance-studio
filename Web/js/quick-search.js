@@ -124,7 +124,7 @@ const quickSearch = (() => {
     ["campaign/campaign/dcSubBtnSkip", "#scEnabled", "Пропуск кампании", "Skip campaign", "Стартовый уровень, награды и очки", "Set starting level, rewards and points", "скип пропустить акты"],
     ["campaign/campaign/dcSubBtnCampaign", "#fcEnabled", "Ускорение кампании", "Faster campaign", "Увеличить опыт и скорость прохождения", "Boost experience and movement speed", "быстрые акты"],
     ["challenges//chSubBtnLadder", "#chSubBtnLadder", "Ладдер", "Ladder", "Рейтинг персонажей и снимки лиги", "View rankings and league snapshots", "топ"],
-    ["challenges//chSubBtnLadder", "#v1425Title", "Экспорт сборки", "Build export", "Выбор разбойника и дополнительные уровни Paragon при экспорте в Path of Building", "Bandit choice and Paragon levels in Path of Building export", "разбойник парагон экспорт поб pob bandit paragon"],
+    ["challenges//chSubBtnBuilds", "#v1425Title", "Экспорт сборки", "Build export", "Выбор разбойника и дополнительные уровни Paragon при экспорте в Path of Building", "Bandit choice and Paragon levels in Path of Building export", "разбойник парагон экспорт поб pob bandit paragon"],
     ["challenges//chSubBtnBuilder", "#chSubBtnBuilder", "Достижения", "Challenges", "Создать испытания и награды", "Build challenges and rewards", "ачивки"],
     ["challenges//chSubBtnMilestones", "#chSubBtnMilestones", "Этапы достижений", "Milestones", "Настроить награды за прогресс", "Set progress rewards", "этапы"],
     ["challenges//chSubBtnPlayers", "#chSubBtnPlayers", "Прогресс игроков", "Player progress", "Проверить выполнение испытаний", "Review challenge completion", "игроки"],
@@ -221,6 +221,12 @@ const quickSearch = (() => {
     ["leagues//lgSubBtnEndgame", "[data-lg-group=sanctum]", "Forbidden Sanctum", "Forbidden Sanctum", "Сложность монстров Святилища и ссылка на дроп Lycia", "Forbidden Sanctum monster difficulty and Lycia boss drop link", "санктум святилище запретное лиция lycia sanctum"]
   ];
   const descriptions = {
+    balance: ['Гемы, уники и деревья', 'Gems, uniques and trees'],
+    combat: ['Механики боя и формулы', 'Combat mechanics and formulas'],
+    content: ['Идолы, чармы и татуировки', 'Idols, charms and tattoos'],
+    economy: ['Валюта, Фаустус и торговля', 'Currency, Faustus and trade'],
+    players: ['Ладдер, сборки, достижения и статистика', 'Ladder, builds, achievements and stats'],
+    server: ['Доступ, копии, совместимость и инструменты', 'Access, backups, compatibility and tools'],
     gems: ['Камни умений и пробуждённые поддержки', 'Edit skill gems and awakened supports'],
     uniques: ['Свойства и тиры уникальных предметов', 'Edit unique modifiers and tiers'],
     idols: ['Идолы, Viridian Wildwood и чармы', 'Configure idols, Wildwood and charms'],
@@ -276,7 +282,7 @@ const quickSearch = (() => {
   }
 
   function routeFor(node) {
-    const page = node.closest('[data-page]');
+    const page = node.closest('[data-domain]');
     const view = node.closest('[data-view]');
     const scope = view || page;
     let sub = node.matches(buttonSelector) ? node : null;
@@ -286,9 +292,11 @@ const quickSearch = (() => {
       if (!sub && suffix) sub = [...scope.querySelectorAll('.bs-subtabs button')].find(b => b.id.endsWith(suffix));
       if (parent.id === 'chContent') sub = scope.querySelector('.bs-subtabs .active');
     }
+    const pane = node.closest('[id^="craftSub"],[id^="aSub"],#aRevisionsCard,#v1449Details,#v1421Card,#v1448Card,#v1404Card');
+    if (pane) sub = select('.route-nav [aria-controls="' + CSS.escape(pane.id) + '"]') || sub;
     if (node.closest('#aSubConnect')) sub = $('aSubBtnConnect');
-    return [page.dataset.page, node.dataset.open || view?.dataset.view, sub?.id,
-      page.dataset.page === 'trees' ? scope.querySelector('[data-tree].active')?.dataset.tree : ''].join('/');
+    return [page.dataset.domain, node.dataset.open || view?.dataset.view, sub?.id,
+      page.dataset.domain === 'trees' ? scope.querySelector('[data-tree].active')?.dataset.tree : ''].join('/');
   }
 
   function build() {
@@ -301,16 +309,17 @@ const quickSearch = (() => {
     }
     const items = [], targets = new Map(), names = new Map();
     const tabs = new Map([...document.querySelectorAll('#studioHeader .tab')].map(b => {
-      const key = b.id.replace('tabBtn', 'tab');
-      return [b.dataset.tab, [I18N.ru[key], I18N.en[key]]];
+      return [b.dataset.tab, studioRoutes.titles[b.dataset.tab]];
     }));
 
     function add(route, selector, titles, descriptions, aliases, kind, node) {
       const [tab, view, sub, tree] = route.split('/');
-      const section = tabs.get(tab) || ['Действия', 'Actions'];
+
       const label = sub && $(sub)?.textContent.trim();
       const v14Sub = sub && /^v14\d{2}Btn$/.test(sub) && typeof BS14 !== 'undefined' && typeof BS14.byButtonId === 'function'
         ? BS14.byButtonId(sub) : null;
+      const page = studioRoutes.page(v14Sub ? v14Sub.tab + '/' + v14Sub.key : tab);
+      const section = tabs.get(page) || ['Действия', 'Actions'];
       const child = v14Sub ? [v14Sub.title.ru, v14Sub.title.en]
         : view === 'qol' ? ['QoL', 'QoL'] : tree ? [TREE_I18N.ru[tree], TREE_I18N.en[tree]]
         : label ? pairFor(label) : view && view !== tab ? pairFor(select('[data-open="' + view + '"]')?.textContent.trim() || '') : null;
@@ -322,7 +331,7 @@ const quickSearch = (() => {
         prior.search += ' ' + normalize(titles.join(' ') + ' ' + aliases);
         return;
       }
-      const item = { tab, view, sub, tree, selector, node, kind, titles, title: tr(titles),
+      const item = { tab, page, view, sub, tree, selector, node, kind, titles, title: tr(titles),
         hint: tr(crumbs), desc: tr(descriptions), key: selector || name,
         exact: titles.map(normalize), keywords: normalize(aliases).split(' '),
         search: normalize([...titles, ...descriptions, ...crumbs, aliases].join(' ')) };
@@ -346,11 +355,11 @@ const quickSearch = (() => {
 
     const params = new Map((leaguesData?.params || []).map(p => [p.key,p]));
     for (const el of document.querySelectorAll('main [data-page] :is(' + scan + ')')) {
-      if (el.closest('[hidden],dialog,[data-v14-bar],[data-v14-panel],#v1448Card') || el.matches('[data-tree]')) continue;
+      if (el.closest('[hidden],dialog,[data-v14-panel],#v1448Card') || el.matches('[data-tree]')) continue;
       const isLabel = el.matches('label,.toggle-row,.chk-row');
       const node = isLabel ? el.control || el.querySelector('input,select,button') ||
         el.closest('.field')?.querySelector('input,select') : el;
-      if (!node || (isLabel && !selectorOf(node)) || !node.closest('[data-page]')) continue;
+      if (!node || (isLabel && !selectorOf(node)) || !node.closest('[data-domain]')) continue;
       const text = (el.getAttribute('aria-label') || (isLabel && el.querySelector('span:not(:empty),strong')?.textContent) || el.textContent).trim().replace(/\s+/g, ' ');
       if (text.length < 2 || text.length > 110 || (lang === 'en' && /[а-яё]/i.test(text))) continue;
       const route = routeFor(node);
@@ -507,7 +516,16 @@ const quickSearch = (() => {
     const v14Entry = item.sub && /^v14\d{2}Btn$/.test(item.sub) && typeof BS14 !== 'undefined' && typeof BS14.byButtonId === 'function'
       ? BS14.byButtonId(item.sub)
       : null;
-    if (v14Entry) {
+    const direct = {
+      '#v1404Title': 'campaign/progression', '#v1421Title': 'campaign/limits',
+      '#v1448Title': 'campaign/deposit', '#v1449Title': 'crafting/recombinator',
+      '#aRevisionsCard': 'server/history',
+    }[item.selector] || button?.dataset.route;
+    if (item.kind === 'tab') {
+      openAdminRoute(item.tab);
+    } else if (direct && !v14Entry) {
+      openAdminRoute(studioRoutes.canonical(direct));
+    } else if (v14Entry) {
       switchTab(item.tab, item.view, { tree: item.tree, v14: v14Entry.key, focusV14: true, force: true });
     } else {
       switchTab(item.tab, item.view, { tree: item.tree, consoleSub: button?.dataset?.consub });
@@ -584,7 +602,7 @@ const quickSearch = (() => {
         }
       }
     }
-    if (!handledLeagueCard && !v14Entry && button && !button.classList.contains('active')) button.click();
+    if (!handledLeagueCard && !direct && !v14Entry && button && !button.classList.contains('active')) button.click();
     if (item.node?.closest('#aConnVpnPane')) $('aConnModeVpn').click();
     if (item.node?.closest('#aConnPortholePane')) $('aConnModePorthole').click();
     if (item.tab === 'leagues' && !handledLeagueCard && item.selector && !select(item.selector)) {
@@ -595,10 +613,14 @@ const quickSearch = (() => {
     }
     const end = performance.now() + (item.tab === 'leagues' ? 1800 : 700);
     function reveal() {
-      if (token !== serial || !select('[data-tab=' + item.tab + '].active')) return;
+      if (token !== serial || !select('[data-tab=' + item.page + '].active')) return;
       if (item.tab === 'leagues' && typeof leaguesLoaded !== 'undefined' && !leaguesLoaded && performance.now() < end)
         return requestAnimationFrame(reveal);
       let node = item.selector ? select(item.selector) : item.node;
+      if (item.tree && node?.matches('[data-tree]')) {
+        const route = item.tree === 'character' ? 'trees' : 'trees/' + item.tree;
+        node = select('[data-branch="trees"] [data-route="' + route + '"]');
+      }
       if (!item.selector && !node?.isConnected) node = build().find(entry => entry.key === item.key)?.node;
       if (node?.matches('button[data-core],button[data-cmode],button.sub-tab:not([id]),button[data-sub]:not([id])') &&
           !node.classList.contains('active')) node.click();
@@ -615,7 +637,7 @@ const quickSearch = (() => {
         return requestAnimationFrame(reveal);
       if (!node?.getClientRects().length) {
         if (performance.now() < end) return requestAnimationFrame(reveal);
-        node = button || select('[data-page=' + item.tab + ']');
+        node = button || select('[data-page=' + item.page + ']');
         bsToast(tr(['Настройка недоступна. Открыт раздел.', 'Setting unavailable. Opened its section.']));
       }
       node.scrollIntoView({ behavior: 'smooth', block: 'center' });

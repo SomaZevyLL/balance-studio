@@ -563,10 +563,10 @@ function applyLangCrafting() {
 let craftingActiveSub = 'vaal';
 
 function switchCraftingSub(sub, opts = {}) {
-  const valid = document.querySelector(`#panelCrafting [data-csub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'vaal';
+  const valid = document.querySelector(`#pageCrafting [data-csub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'vaal';
   craftingActiveSub = valid;
   if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'crafting', valid);
-  document.querySelectorAll('#panelCrafting .subtab').forEach(b => b.classList.toggle('active', b.dataset.csub === valid));
+  document.querySelectorAll('#pageCrafting [data-csub]').forEach(b => b.classList.toggle('active', b.dataset.csub === valid));
   $('craftSubVaal').classList.toggle('hidden', valid !== 'vaal');
   $('craftSubSynth').classList.toggle('hidden', valid !== 'synthesis');
   $('craftSubPools').classList.toggle('hidden', valid !== 'pools');
@@ -580,7 +580,7 @@ function switchCraftingSub(sub, opts = {}) {
 }
 
 function wireCraftingEvents() {
-  document.querySelectorAll('#panelCrafting .subtab').forEach(btn => {
+  document.querySelectorAll('#pageCrafting [data-csub]').forEach(btn => {
     btn.onclick = () => switchCraftingSub(btn.dataset.csub);
   });
 
@@ -596,7 +596,7 @@ function wireCraftingEvents() {
     const t = e.target;
     if (!t || !craftingLoaded || !craftingDraft) return;
     const id = t.id || '';
-    if (/^(?:cSim|cMod|cSynthSearch|cSynthTag|cPoolsSearch|cPoolsTag|cBenchSearch|v14)/.test(id) || t.closest?.('[data-v14-panel], [data-v14-bar], #v1449Details')) return;
+    if (/^(?:cSim|cMod|cSynthSearch|cSynthTag|cPoolsSearch|cPoolsTag|cBenchSearch|v14)/.test(id) || t.closest?.('[data-v14-panel], #v1449Details')) return;
     syncCraftingDraftFromDom();
     if (typeof bsSync !== 'undefined') bsSync.notify('crafting', 'draft', 'crafting');
   };

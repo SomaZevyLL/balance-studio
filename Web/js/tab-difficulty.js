@@ -563,7 +563,7 @@ function switchDifficultySubtab(sub, persist = true) {
   if (campaign && (persist || valid !== 'campaign') && typeof setV14ProgressionRouteActive === 'function') {
     setV14ProgressionRouteActive(false);
   }
-  const root = $(campaign ? 'panelCampaign' : 'panelDifficulty');
+  const root = $(campaign ? 'pageCampaign' : 'panelDifficulty');
   if (root) {
     root.querySelectorAll('.bs-subtab').forEach(button => {
       const selected = button.dataset.sub === valid;
@@ -2195,7 +2195,7 @@ function wireDifficultyEvents() {
     paragon: 'dcPaneParagon',
     skip: 'panelSkipCampaign',
   };
-  document.querySelectorAll('#panelDifficulty .bs-subtab, #panelCampaign .bs-subtab').forEach(btn => {
+  document.querySelectorAll('#panelDifficulty .bs-subtab, #pageCampaign .bs-subtab').forEach(btn => {
     btn.setAttribute('aria-controls', panes[btn.dataset.sub]);
     btn.onclick = () => switchDifficultySubtab(btn.dataset.sub);
   });

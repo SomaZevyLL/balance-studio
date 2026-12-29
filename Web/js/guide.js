@@ -17,7 +17,7 @@ const GUIDE_I18N = {
     step3Title: 'Подсказки в игре и Гостевой портал',
     step3Body: 'Клиент Path of Exile всегда рисует оригинальные тексты на предметах и камнях. Актуальные значения правок и автопатчноут для друзей доступны на Гостевом портале (:7076, только чтение).',
     step4Title: 'Отмена правок и профили',
-    step4Body: 'Используйте «Профили лиги» в шапке для готовых наборов, «Историю ревизий» во вкладке «Доступ и сервер» для отката любого шага и кнопку сброса на каждой вкладке.',
+    step4Body: 'Используйте «Профили лиги» в шапке для готовых наборов, «Сервер → История» для отката любого шага и кнопку сброса на каждой вкладке.',
     step5Title: 'Быстрая навигация и карта вкладок',
     step5Body: 'Нажмите Ctrl+K (работает на русской и английской раскладке) для мгновенного поиска любой настройки или перейдите сразу в нужный раздел:',
     grpBuilds: 'Билды и предметы',
@@ -51,7 +51,7 @@ const GUIDE_I18N = {
     step3Title: 'In-Game Tooltips & Guest Portal',
     step3Body: 'The Path of Exile client always renders original item and gem text. Real server values and auto-generated patch notes for friends are available on the read-only Guest Portal (:7076).',
     step4Title: 'Rollback & League Profiles',
-    step4Body: 'Use "League Profiles" in the header for ready presets, "Revision History" under Access & Server to roll back any change, and the Reset button on every tab.',
+    step4Body: 'Use "League Profiles" in the header for ready presets, "Server → History" to roll back any change, and the Reset button on every tab.',
     step5Title: 'Quick Navigation & Tab Map',
     step5Body: 'Press Ctrl+K anywhere to jump straight to any setting, or open a core area below:',
     grpBuilds: 'Builds & Items',
@@ -119,6 +119,7 @@ function renderGuideModalBody() {
     {
       label: g.grpBuilds,
       items: [
+        { tab: 'combat', view: '', label: studioRoutes.titles.combat[lang === 'en' ? 1 : 0] },
         { tab: 'gems', view: 'gems', label: g.jumpGems },
         { tab: 'uniques', view: '', label: g.jumpUniques },
         { tab: 'trees', view: '', label: g.jumpTrees }
@@ -137,6 +138,7 @@ function renderGuideModalBody() {
       items: [
         { tab: 'leagues', view: '', label: g.jumpLeagues },
         { tab: 'difficulty', view: '', label: g.jumpDifficulty },
+        { tab: 'access', view: 'history', label: g.jumpRevisions },
         { tab: 'campaign', view: 'qol', label: g.jumpCampaign }
       ]
     }
@@ -178,7 +180,8 @@ function renderGuideModalBody() {
       const tab = btn.dataset.guideTab;
       const view = btn.dataset.guideView || undefined;
       closeGuideModal(false);
-      if (typeof switchTab === 'function') switchTab(tab, view);
+      const path = view && view !== tab ? tab + '/' + view : tab;
+      openAdminRoute(studioRoutes.canonical(path));
     };
   });
 }

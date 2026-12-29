@@ -37,15 +37,11 @@ const studioNav = (() => {
       const v14 = BS14.current();
       if (v14) return v14;
     }
-    return document.querySelector('main > section:not(.hidden) .view-btn.active')?.dataset.open || active()?.dataset.tab;
+    return typeof adminView !== 'undefined' && adminView || active()?.dataset.tab;
   };
-  const v14ParentTab = view => (view && typeof BS14 !== 'undefined' && typeof BS14.byId === 'function')
-    ? (BS14.byId(view)?.tab || '')
-    : '';
   const v14ChildrenOf = page => (page && typeof BS14 !== 'undefined' && typeof BS14.forTab === 'function')
     ? BS14.forTab(page).map(e => e.id)
     : [];
-  const hasV14DirtyChild = page => v14ChildrenOf(page).some(id => ownDirty(id));
 
   function canBaseline(tab) {
     return typeof readers[tab] === 'function';
@@ -327,18 +323,21 @@ const studioNav = (() => {
     return extraLinkedDomains(tab).some(d => bsSync.isDirty(d));
   }
 
+  const drafts = new Set();
   function refresh(tab) {
-    const v14Parent = v14ParentTab(tab);
-    const sub = v14Parent ? null : views().find(b => b.dataset.open === tab);
-    const page = v14Parent || sub?.closest('section')?.dataset.page || tab;
+    const path = studioRoutes.pathFor(tab);
+    const page = studioRoutes.page(path);
+    const changed = dirty(tab);
+    if (changed) drafts.add(path);
+    else drafts.delete(path);
     const button = tabs().find(b => b.dataset.tab === page);
-    let changed = dirty(tab);
-    if (v14Parent) {
-      const v14Btn = $(tab + 'Btn');
-      if (v14Btn) {
-        v14Btn.classList.toggle('has-draft', changed);
-        label(v14Btn);
-      }
+    for (const sub of views()) {
+      const route = sub.dataset.route;
+      if (!route) continue;
+      const grouped = !sub.parentElement.dataset.branch && sub.closest('.route-nav')?.children.length > 1;
+      sub.classList.toggle('has-draft', [...drafts].some(p =>
+        studioRoutes.page(p) === page && (grouped ? studioRoutes.branch(p) : p) === route));
+      label(sub);
     }
     if (!button) {
       syncUnsavedBar();
@@ -355,21 +354,7 @@ const studioNav = (() => {
       $('chSubBtnDropFeed')?.classList.toggle('has-draft', typeof dropFeedDirty !== 'undefined' && dropFeedDirty);
       $('chSubBtnDeathRecap')?.classList.toggle('has-draft', typeof deathRecapDirty !== 'undefined' && deathRecapDirty);
     }
-    const childDirty = hasV14DirtyChild(page);
-    if (v14Parent) {
-      const pageViews = views().filter(b => b.closest('section')?.dataset.page === page);
-      const parentOwnDirty = pageViews.length
-        ? pageViews.some(b => b.classList.contains('has-draft') || dirty(b.dataset.open))
-        : dirty(page);
-      changed = parentOwnDirty || childDirty;
-    } else if (sub) {
-      sub.classList.toggle('has-draft', changed);
-      label(sub);
-      changed = !!sub.parentElement.querySelector('.has-draft') || childDirty;
-    } else {
-      changed = changed || childDirty;
-    }
-    button.classList.toggle('has-draft', changed);
+    button.classList.toggle('has-draft', [...drafts].some(p => studioRoutes.page(p) === page));
     label(button);
     syncUnsavedBar();
   }
@@ -390,7 +375,7 @@ const studioNav = (() => {
     const changed = button.classList.contains('has-draft');
     button.title = changed ? draft() : '';
     button.setAttribute('aria-label', tabText(button) + (changed ? ' · ' + draft() : ''));
-    button.setAttribute('aria-pressed', button.classList.contains('active'));
+    button.setAttribute('aria-selected', String(button.classList.contains('active')));
   }
 
   function activate(tab, previous, resetScroll = false) {
@@ -401,13 +386,22 @@ const studioNav = (() => {
   }
 
   function localize() {
-    for (const button of views()) {
-      button.textContent = T()[button.dataset.label];
-      const parent = button.closest('section').dataset.page;
-      button.parentElement.setAttribute('aria-label', tabText(tabs().find(b => b.dataset.tab === parent)));
+    const index = lang === 'ru' ? 0 : 1;
+    for (const button of tabs()) {
+      setTabButtonText(button, studioRoutes.titles[button.dataset.tab][index]);
       label(button);
     }
-    tabs().forEach(label);
+    for (const button of views()) {
+      const key = button.closest('section').dataset.page;
+      const text = studioRoutes.label(button)[index];
+      const iconLabel = button.querySelector('.gamba-sub-lbl');
+      if (iconLabel) iconLabel.textContent = text;
+      else setTabButtonText(button, text);
+      button.parentElement.setAttribute('aria-label', studioRoutes.titles[key][index]);
+      label(button);
+    }
+    $('combatLink').textContent = tr('Бой · Формулы ↗', 'Combat · Formulas ↗');
+    $('skillsLink').textContent = tr('Навыки и призыв ↗', 'Skills and summons ↗');
     $('studioFindLabel').textContent = tr('Поиск', 'Search');
     $('jumpTitle').textContent = tr('Поиск функций и настроек', 'Search features & settings');
     $('jumpQuery').placeholder = tr('Например, автокамни, пити или чат', 'Try auto gems, pity or chat');
@@ -448,7 +442,7 @@ const studioNav = (() => {
     $('jumpClose').onclick = () => $('studioJump').close();
     document.addEventListener('keydown', e => {
       if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.defaultPrevented &&
-          !e.target.closest?.('input,textarea,select,[contenteditable]') && active()?.dataset.tab !== 'trees' &&
+          !e.target.closest?.('input,textarea,select,[contenteditable]') && currentView() !== 'trees' &&
           !document.querySelector('dialog[open]')) {
         e.preventDefault();
         open();

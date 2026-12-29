@@ -84,14 +84,14 @@ async function main(){
        const {identifier}=await send('Page.addScriptToEvaluateOnNewDocument',{source:`if(window===top && location.hostname==='localhost'){localStorage.setItem('bs_lang','${lang}');localStorage.removeItem('bs_portal_lang');localStorage.removeItem('bs_admin_tab');localStorage.removeItem('bs_admin_subtabs');localStorage.removeItem('bs_portal_tab');localStorage.removeItem('bs_portal_subtabs');}`});
        await send('Page.navigate',{url:`http://localhost:${site}/`});
        await wait(250);
-       await until(guest?`document.querySelector('[data-ptab="filter"]')!==null`:`document.querySelectorAll('button[data-tab]').length===15`);
+       await until(guest?`document.querySelector('[data-ptab="filter"]')!==null`:`document.querySelectorAll('button[data-tab]').length===12`);
        await send('Page.removeScriptToEvaluateOnNewDocument',{identifier});
        if(process.argv[3]==='tools'){
          const change=(q,value,event='input')=>js(`(()=>{const n=document.querySelector(${JSON.stringify(q)});n.value=${JSON.stringify(value)};n.dispatchEvent(new Event('${event}',{bubbles:true}));})()`);
          const exists=q=>until('!!document.querySelector('+JSON.stringify(q)+')');
          const query=guest?(lang==='ru'?'Labyrinth Map':'Карта лабиринта'):(lang==='ru'?'Item Builder':'Конструктор предметов');
          assert.equal(await js("document.querySelectorAll('[data-ptab]').length"),guest?9:0);
-         assert.equal(await js("document.querySelectorAll('[data-tab]').length"),guest?0:15);
+         assert.equal(await js("document.querySelectorAll('[data-tab]').length"),guest?0:12);
          assert(await js(guest?"typeof itemBuilder==='undefined'":"typeof labyrinthMap==='undefined'"));
          await js("document.dispatchEvent(new KeyboardEvent('keydown',{bubbles:true,code:'KeyK',key:'k',ctrlKey:true}))");
          await until("document.querySelector('#studioJump').open");
@@ -117,7 +117,7 @@ async function main(){
            }
          }else{
            await exists('#panelConsole #panelBuilder .ib-bases button');
-           assert(await js("location.hash === '#console/builder' && !!document.querySelector('#conSubBtnBuilder.active')"));
+           assert(await js("location.hash === '#server/tools/builder' && !!document.querySelector('#conSubBtnBuilder.active')"));
            const initial = await js("document.querySelectorAll('#panelBuilder *').length");
            console.log('[UI-1] Server catalog DOM', initial);
            assert(initial < 1500);

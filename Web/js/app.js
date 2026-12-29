@@ -1083,16 +1083,44 @@ function getSavedLeaguesParamCount() {
   return grp.items.filter(it => it.targetKey !== 'Enabled' && it.targetKey !== 'ApplyToNonAtlasMaps').length;
 }
 
+// Keep original item keys for editor focus and icons, regroup only the navigation.
+function changeGroupsByPage() {
+  const groups = new Map();
+  for (const { items } of studioChangesState?.groups || []) {
+    for (const item of items || []) {
+      const sheet = BS14.byId(item.targetKey) || BS14.get(item.tab, item.subtab);
+      const path = sheet ? sheet.tab + '/' + sheet.key : item.tab;
+      const key = studioRoutes.page(path);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push({ ...item, branch: studioRoutes.branch(path) });
+    }
+  }
+  return groups;
+}
+
 function renderStudioChangeBadges() {
   renderHeaderChangeBadge();
-  const counts = studioChangesState?.tabCounts || {};
-  document.querySelectorAll('#studioHeader .tab').forEach(btn => {
+  const groups = changeGroupsByPage();
+  const totals = {};
+  const countsByDomain = { ...studioChangesState?.tabCounts };
+  if (groups.size) {
+    for (const [page, items] of groups) totals[page] = items.length;
+    for (const key of ['gems', 'uniques', 'trees']) {
+      countsByDomain[key] = (groups.get('balance') || []).filter(it => it.branch === key).length;
+    }
+  } else {
+    for (const [key, count] of Object.entries(countsByDomain)) {
+      const page = studioRoutes.page(key);
+      totals[page] = (totals[page] || 0) + Number(count);
+    }
+  }
+  document.querySelectorAll('#studioHeader .tab, #pageBalance .view-switch:first-child button').forEach(btn => {
     const tab = btn.dataset.tab;
     const cnt = tab === 'leagues'
       ? ((typeof leaguesLoaded !== 'undefined' && leaguesLoaded && typeof countLeaguesDraftChanges === 'function')
           ? countLeaguesDraftChanges()
           : getSavedLeaguesParamCount())
-      : Number(counts[tab] || 0);
+      : Number((tab ? totals[tab] : countsByDomain[btn.dataset.route]) || 0);
     let badge = btn.querySelector('.tab-mod-badge');
     if (cnt > 0) {
       if (!badge) {
@@ -1212,7 +1240,10 @@ function resolveChangeItemIcon(tab, it, gemLookup = null) {
 function renderChangeNavigator() {
   const pop = $('changeNavPopover');
   const t = T();
-  const groups = studioChangesState?.groups || [];
+  const byPage = changeGroupsByPage();
+  const groups = Object.entries(studioRoutes.titles).map(([tab, titles]) => ({
+    tab, tabLabel: titles[lang === 'en' ? 1 : 0], items: byPage.get(tab) || [],
+  }));
   const total = studioChangesState?.totalCount || 0;
   const q = changesNavQuery.trim().toLowerCase();
   const filteredGroups = groups.map(g => ({
@@ -1233,7 +1264,7 @@ function renderChangeNavigator() {
           <div class="bs-chg-group-hdr"><span>${esc(g.tabLabel)}</span><span class="badge">${g.items.length}</span></div>
           ${g.items.map((it, idx) => `
             <button type="button" class="bs-chg-item" data-chg-tab="${esc(g.tab)}" data-chg-idx="${idx}">
-              ${resolveChangeItemIcon(g.tab, it, gemLookup)}
+              ${resolveChangeItemIcon(it.tab, it, gemLookup)}
               <span class="bs-chg-text">
                 <strong>${esc(it.title)}</strong>
                 ${it.detail ? `<small>${esc(it.detail)}</small>` : ''}
@@ -1425,7 +1456,7 @@ async function navigateToChange(item) {
     return;
   }
   if (item.tab === 'crafting') {
-    const btn = document.querySelector(`#panelCrafting [data-csub="${CSS.escape(item.subtab || 'synth')}"]`);
+    const btn = document.querySelector(`#pageCrafting [data-csub="${CSS.escape(item.subtab || 'synth')}"]`);
     if (btn) btn.click();
     await new Promise(r => requestAnimationFrame(r));
     highlightTargetElement($('panelCrafting').querySelector('.is-modified, .card'));
@@ -2143,12 +2174,12 @@ let initialAdminRoute = null;
 let adminHistoryNavigating = false;
 
 function resolveAdminRoute(overrideHash) {
-  const pages = [...document.querySelectorAll('main > section[data-page]')];
-  const pageMap = new Map(pages.map(p => [p.dataset.page, p]));
+  const pages = [...document.querySelectorAll('[data-domain]')];
+  const pageMap = new Map(pages.map(p => [p.dataset.domain, p]));
   const viewToPage = new Map();
   for (const p of pages) {
     for (const v of p.querySelectorAll('[data-view]')) {
-      if (v.dataset.view) viewToPage.set(v.dataset.view, p.dataset.page);
+      if (v.dataset.view) viewToPage.set(v.dataset.view, p.dataset.domain);
     }
   }
   const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute(overrideHash) : { hasUrlTab: false, hashRest: [] };
@@ -2159,6 +2190,12 @@ function resolveAdminRoute(overrideHash) {
 
   if (url.hasUrlTab) {
     fromUrl = true;
+    const raw = [url.tab, url.view, ...(url.hashRest || []), url.sub].filter(Boolean).join('/');
+    const path = studioRoutes.internal(raw);
+    if (path !== raw) {
+      [url.tab, ...url.hashRest] = path.split('/');
+      url.view = url.sub = '';
+    }
     const v14Token = (url.hashRest[0] || url.sub || '').toLowerCase();
     if (v14Token && typeof BS14 !== 'undefined' && typeof BS14.get === 'function') {
       const v14Entry = BS14.get(url.tab, v14Token);
@@ -2166,10 +2203,12 @@ function resolveAdminRoute(overrideHash) {
         const pageEl = pageMap.get(v14Entry.tab);
         const v14View = v14Entry.view && pageEl.querySelector(`[data-view="${CSS.escape(v14Entry.view)}"]`)
           ? v14Entry.view
-          : (pageEl.querySelector('.view-btn')?.dataset.open || v14Entry.tab);
+          : (pageEl.querySelector('[data-view]')?.dataset.view || v14Entry.tab);
         return { tab: v14Entry.tab, view: v14View, sub: '', v14: v14Entry.key, legacyFocus: '', hashRest: url.hashRest || [], fromUrl };
       }
     }
+    if (url.tab === 'crafting' && (url.hashRest[0] || url.sub) === 'recombinator')
+      return { tab: 'crafting', view: 'crafting', sub: 'simulator', recombinator: true, fromUrl };
     if (url.tab === 'builder') return { tab: 'console', view: 'console', sub: 'builder', v14: '', fromUrl, legacy: true };
     if (url.tab === 'crafting' && (url.sub || url.view || url.hashRest[0]) === 'laborb')
       return { tab: 'idols', view: 'laborb', sub: '', v14: '', fromUrl, legacy: true };
@@ -2203,11 +2242,13 @@ function resolveAdminRoute(overrideHash) {
       view = url.tab;
       sub = url.sub || url.hashRest[0] || '';
     } else {
-      tab = pageMap.has('gems') ? 'gems' : (pages[0]?.dataset.page || 'gems');
+      tab = pageMap.has('gems') ? 'gems' : (pages[0]?.dataset.domain || 'gems');
       view = tab;
     }
   } else {
     const savedTab = typeof bsStorage !== 'undefined' ? bsStorage.get(ADMIN_TAB_KEY) : null;
+    const savedPath = bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'route');
+    if (savedPath && studioRoutes.page(savedPath) === savedTab) return resolveAdminRoute('#' + savedPath);
     if (savedTab === 'builder') return { tab: 'console', view: 'console', sub: 'builder', v14: '', fromUrl: false };
     if (savedTab === 'crafting' && bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'crafting') === 'laborb')
       return { tab: 'idols', view: 'laborb', sub: '', v14: '', fromUrl: false };
@@ -2215,9 +2256,10 @@ function resolveAdminRoute(overrideHash) {
       return { tab: 'campaign', view: 'campaign', sub: 'campaign', v14: '', legacyFocus: '#panelFastCampaign', fromUrl: false };
     if (savedTab === 'skipcampaign')
       return { tab: 'campaign', view: 'campaign', sub: 'skip', v14: '', fromUrl: false };
+    if (savedTab && !pageMap.has(savedTab) && Object.hasOwn(studioRoutes.titles, savedTab)) return resolveAdminRoute('#' + savedTab);
     if (savedTab && pageMap.has(savedTab)) tab = savedTab;
     else if (savedTab && viewToPage.has(savedTab)) { tab = viewToPage.get(savedTab); view = savedTab; }
-    else tab = pageMap.has('gems') ? 'gems' : (pages[0]?.dataset.page || 'gems');
+    else tab = pageMap.has('gems') ? 'gems' : (pages[0]?.dataset.domain || 'gems');
   }
 
   const page = pageMap.get(tab);
@@ -2229,7 +2271,9 @@ function resolveAdminRoute(overrideHash) {
   }
   if (!view) {
     const savedView = typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab) : null;
-    if (tab === 'campaign' && savedView === 'fastcampaign') {
+    if (fromUrl) {
+      view = page?.querySelector('[data-view]')?.dataset.view || tab;
+    } else if (tab === 'campaign' && savedView === 'fastcampaign') {
       view = 'campaign';
       sub = 'campaign';
       legacyFocus = '#panelFastCampaign';
@@ -2239,21 +2283,26 @@ function resolveAdminRoute(overrideHash) {
     } else if (savedView && page?.querySelector(`[data-view="${CSS.escape(savedView)}"]`)) {
       view = savedView;
     } else {
-      view = page?.querySelector('.view-btn')?.dataset.open || tab;
+      view = page?.querySelector('[data-view]')?.dataset.view || tab;
     }
   }
   return { tab, view, sub, v14, legacyFocus, hashRest: url.hashRest || [], fromUrl };
 }
 
 function restoreAdminSubtabs(route, skipLoad = false) {
-  const getSaved = key => typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(ADMIN_SUBTABS_KEY, key) : null;
+  const getSaved = key => {
+    if (route?.fromUrl && (key === route.tab || key === route.view)) return null;
+    return bsStorage.getSubtab(ADMIN_SUBTABS_KEY, key);
+  };
   const pick = (explicit, saved, isValid, fallback) => {
     if (explicit) return isValid(explicit) ? explicit : fallback;
     if (saved && isValid(saved)) return saved;
     return fallback;
   };
   const target = route || { tab: '', view: '', sub: '', fromUrl: false };
-  const optsFor = tab => ({ persist: false, skipLoad: skipLoad || target.tab !== tab });
+  const needs = tab => skipLoad || (!target.v14 && target.tab === tab);
+  recombinatorActive = !!target.recombinator;
+  const optsFor = tab => ({ persist: false, skipLoad: skipLoad || target.tab !== tab || !!target.v14 });
   const explicitFor = (tab, view) => {
     if (!target.fromUrl || !target.sub) return '';
     if (view && target.view === view) return target.sub;
@@ -2261,42 +2310,42 @@ function restoreAdminSubtabs(route, skipLoad = false) {
     return '';
   };
 
-  if (typeof switchIdolSub === 'function') {
+  if (needs('idols') && typeof switchIdolSub === 'function') {
     const val = pick(explicitFor('idols', 'idols'), getSaved('idols'), s => !!document.querySelector(`[data-isub="${CSS.escape(s)}"]`), 'scaling');
     switchIdolSub(val, optsFor('idols'));
   }
-  if (typeof switchLootSub === 'function') {
+  if (needs('loot') && typeof switchLootSub === 'function') {
     const val = pick(explicitFor('loot', 'loot'), getSaved('loot'), s => !!document.querySelector(`[data-lsub="${CSS.escape(s)}"]`), 'categories');
     switchLootSub(val, false, optsFor('loot'));
   }
-  if (typeof lootItemCat === 'string' && typeof setLootItemCat === 'function') {
+  if (skipLoad && typeof lootItemCat === 'string' && typeof setLootItemCat === 'function') {
     const savedCat = getSaved('lootItemCat');
     if (savedCat) setLootItemCat(savedCat, false);
   }
-  if (typeof switchExcSub === 'function') {
+  if (needs('loot') && typeof switchExcSub === 'function') {
     const val = pick(explicitFor('loot', 'exciting'), getSaved('exciting'), s => !!document.querySelector(`[data-esub="${CSS.escape(s)}"]`), 'wellrolled');
     switchExcSub(val, false, optsFor('loot'));
   }
-  if (typeof switchGambaSubTab === 'function') {
+  if (needs('gamba') && typeof switchGambaSubTab === 'function') {
     const val = pick(explicitFor('gamba'), getSaved('gamba'), s => !!document.querySelector(`[data-gsub="${CSS.escape(s)}"]`), 'chance');
     switchGambaSubTab(val, optsFor('gamba'));
   }
-  if (typeof switchCosmSubtab === 'function') {
+  if (needs('cosmetics') && typeof switchCosmSubtab === 'function') {
     const val = pick(explicitFor('cosmetics'), getSaved('cosmetics'), s => !!document.querySelector(`#panelCosmetics [data-csub="${CSS.escape(s)}"]`), 'drops');
     switchCosmSubtab(val, optsFor('cosmetics'));
   }
-  if (typeof switchCraftingSub === 'function') {
-    const val = pick(explicitFor('crafting'), getSaved('crafting'), s => !!document.querySelector(`#panelCrafting [data-csub="${CSS.escape(s)}"]`), 'vaal');
+  if (needs('crafting') && typeof switchCraftingSub === 'function') {
+    const val = pick(explicitFor('crafting'), getSaved('crafting'), s => !!document.querySelector(`#pageCrafting [data-csub="${CSS.escape(s)}"]`), 'vaal');
     switchCraftingSub(val, optsFor('crafting'));
   }
-  if (typeof restoreLeaguesRoute === 'function') {
+  if (needs('leagues') && typeof restoreLeaguesRoute === 'function') {
     const categories = ['all', 'maps_core', 'leagues', 'endgame', 'changed', 'custom'];
     const explicitPrimary = explicitFor('leagues');
     const explicitSecondary = (target.fromUrl && target.tab === 'leagues' && Array.isArray(target.hashRest) && target.hashRest[1])
       ? target.hashRest[1]
       : '';
-    if (explicitPrimary) {
-      restoreLeaguesRoute(explicitPrimary, explicitSecondary, optsFor('leagues'));
+    if (explicitPrimary || target.fromUrl && target.tab === 'leagues') {
+      restoreLeaguesRoute(explicitPrimary || 'all', explicitSecondary, optsFor('leagues'));
     } else {
       const savedCard = getSaved('leagues_card');
       const savedInner = getSaved('leagues_inner') || '';
@@ -2307,7 +2356,7 @@ function restoreAdminSubtabs(route, skipLoad = false) {
         restoreLeaguesRoute(categories.includes(savedSub) ? savedSub : 'all', '', optsFor('leagues'));
       }
     }
-  } else if (typeof switchLeaguesSub === 'function') {
+  } else if (needs('leagues') && typeof switchLeaguesSub === 'function') {
     const val = pick(explicitFor('leagues'), getSaved('leagues'), s => !!document.querySelector(`#lgSubtabs [data-lgsub="${CSS.escape(s)}"]`), 'all');
     switchLeaguesSub(val, optsFor('leagues'));
   }
@@ -2319,31 +2368,31 @@ function restoreAdminSubtabs(route, skipLoad = false) {
       ? (target.sub ? normCampSub(target.sub) : (target.fromUrl ? 'campaign' : ''))
       : '';
     const cVal = pick(explicitCamp, normCampSub(getSaved('campaign')), s => ['campaign', 'paragon', 'skip'].includes(s), 'campaign');
-    switchDifficultySubtab(dVal, false);
-    switchDifficultySubtab(cVal, false);
+    if (needs('difficulty')) switchDifficultySubtab(dVal, false);
+    if (needs('campaign')) switchDifficultySubtab(cVal, false);
   }
-  if (typeof switchChallengesSub === 'function') {
+  if (needs('challenges') && typeof switchChallengesSub === 'function') {
     const val = pick(explicitFor('challenges'), getSaved('challenges'), s => !!document.querySelector(`#panelChallenges [data-sub="${CSS.escape(s)}"]`), 'ladder');
     switchChallengesSub(val, optsFor('challenges'));
   }
-  if (typeof switchAccessSub === 'function') {
-    const val = pick(explicitFor('access'), getSaved('access'), s => !!document.querySelector(`#panelAccess > .bs-page-header [data-asub="${CSS.escape(s)}"]`), 'firewall');
+  if (needs('access') && typeof switchAccessSub === 'function') {
+    const val = pick(explicitFor('access'), getSaved('access'), s => s === 'history' || !!document.querySelector(`[data-asub="${CSS.escape(s)}"]`), 'firewall');
     switchAccessSub(val, optsFor('access'));
   }
-  if (typeof switchConnMode === 'function') {
+  if (needs('access') && typeof switchConnMode === 'function') {
     const val = pick('', getSaved('accessConnMode'), s => ['porthole', 'vpn'].includes(s), 'porthole');
     switchConnMode(val, optsFor('access'));
   }
-  if (typeof corePanel !== 'undefined' && typeof corePanel.setView === 'function') {
+  if (needs('core') && typeof corePanel !== 'undefined' && typeof corePanel.setView === 'function') {
     const val = pick(explicitFor('core'), getSaved('core'), s => ['check', 'content', 'mods'].includes(s), 'check');
     corePanel.setView(val, false);
   }
-  if (typeof switchConsoleSub === 'function') {
+  if (needs('console') && typeof switchConsoleSub === 'function') {
     const requested = target.tab === 'console' ? target.sub || (target.fromUrl ? 'console' : '') : '';
     const val = pick(requested, getSaved('console'), s => ['console', 'moderation', 'builder'].includes(s), 'console');
     switchConsoleSub(val, { persist: false, skipLoad: true });
   }
-  if (typeof BS14 !== 'undefined' && typeof BS14.select === 'function') {
+  if (skipLoad && typeof BS14 !== 'undefined' && typeof BS14.select === 'function') {
     if (target.v14 && BS14.has(target.tab, target.v14)) {
       BS14.select(target.tab, target.v14, { history: false, persist: false, skipEnter: true });
     } else if (typeof BS14.current === 'function' && BS14.current()) {
@@ -2352,34 +2401,70 @@ function restoreAdminSubtabs(route, skipLoad = false) {
   }
 }
 
-function preselectAdminRoute(route) {
-  const pages = [...document.querySelectorAll('main > section[data-page]')];
-  const page = pages.find(p => p.dataset.page === route.tab) || pages[0];
+let adminDomain = '';
+let adminView = '';
+let adminTree = '';
+let recombinatorActive = false;
+
+function showAdminPage(tab, view, entry) {
+  adminDomain = tab;
+  adminView = view;
+  const key = studioRoutes.page(entry ? entry.tab + '/' + entry.key : tab);
+  document.querySelectorAll('main > section[data-page]').forEach(p => p.classList.toggle('hidden', p.dataset.page !== key));
+  document.querySelectorAll('[data-domain]').forEach(p => p.classList.toggle('hidden', !!entry || p.dataset.domain !== tab));
+  document.querySelectorAll('#studioHeader .tab').forEach(b => setRouteSelected(b, b.dataset.tab === key));
+  const page = document.querySelector('[data-domain="' + tab + '"]');
+  page?.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== view));
+}
+
+function setRouteSelected(button, selected) {
+  button.classList.toggle('active', selected);
+  button.setAttribute('role', 'tab');
+  button.setAttribute('aria-selected', String(selected));
+  button.tabIndex = selected ? 0 : -1;
+  if (selected && button.parentElement?.scrollWidth > button.parentElement?.clientWidth) {
+    const row = button.parentElement;
+    row.scrollLeft = button.offsetLeft - (row.clientWidth - button.offsetWidth) / 2;
+  }
+}
+
+function paintAdminRoute(path) {
+  const branch = studioRoutes.branch(path);
+  const key = studioRoutes.page(path);
+  const page = document.querySelector('main > section[data-page="' + key + '"]');
   if (!page) return;
-  document.querySelectorAll('#studioHeader .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === page.dataset.page));
-  pages.forEach(p => p.classList.toggle('hidden', p !== page));
-  const validView = page.querySelector(`[data-view="${CSS.escape(route.view)}"]`) ? route.view : (page.querySelector('.view-btn')?.dataset.open || page.dataset.page);
-  page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === validView));
-  page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== validView));
+  page.dataset.routePath = path;
+  for (const row of page.querySelectorAll('.route-nav > nav')) {
+    row.hidden = !!row.dataset.branch && row.dataset.branch !== branch;
+    const grouped = !row.dataset.branch && row.parentElement.children.length > 1;
+    const options = [...row.querySelectorAll('[data-route]')];
+    const target = grouped ? branch : path;
+    const match = options.filter(b => target === b.dataset.route || target.startsWith(b.dataset.route + '/'))
+      .sort((a,b) => b.dataset.route.length - a.dataset.route.length)[0] || options[0];
+    options.forEach(b => setRouteSelected(b, b === match));
+  }
+}
+
+function preselectAdminRoute(route) {
+  showAdminPage(route.tab, route.view, route.v14 && BS14.get(route.tab, route.v14));
+  adminTree = route.tab === 'trees' ? route.sub : '';
   restoreAdminSubtabs(route, true);
   if (typeof setV14ProgressionRouteActive === 'function') setV14ProgressionRouteActive(!!route.progressionRoute);
   if (typeof v14Deposit !== 'undefined') v14Deposit.route = !!route.depositRoute;
   if (typeof setV14LimitsRouteActive === 'function') setV14LimitsRouteActive(!!route.limitsRoute);
+  paintAdminRoute(computeAdminPath());
 }
 
-function computeAdminCanonicalHash() {
-  const activeBtn = document.querySelector('#studioHeader .tab.active');
-  const tab = activeBtn?.dataset.tab || 'gems';
-  if (typeof BS14 !== 'undefined' && typeof BS14.currentEntry === 'function') {
-    const v14Active = BS14.currentEntry();
-    if (v14Active && v14Active.tab === tab) return `${tab}/${v14Active.key}`;
-  }
-  const page = document.querySelector(`main > section[data-page="${CSS.escape(tab)}"]`);
-  const view = page?.querySelector('.view-btn.active')?.dataset.open || tab;
+function computeAdminPath() {
+  const tab = adminDomain || 'gems';
+  const entry = BS14.currentEntry();
+  if (entry) return entry.tab + '/' + entry.key;
+  const view = adminView || tab;
   const getSaved = k => typeof bsStorage !== 'undefined' ? bsStorage.getSubtab(ADMIN_SUBTABS_KEY, k) : null;
   let sub = '';
   if (tab === 'trees') {
-    sub = getSaved('trees') || $('panelTrees')?.querySelector('[data-tree].active')?.dataset.tree || '';
+    sub = adminTree || getSaved('trees') || $('panelTrees')?.querySelector('[data-tree].active')?.dataset.tree || '';
+    if (sub === 'character') sub = '';
   } else if (tab === 'idols' && view === 'idols') {
     sub = document.querySelector('#panelIdols [data-isub].active')?.dataset.isub || getSaved('idols') || '';
     if (sub === 'scaling') sub = '';
@@ -2396,7 +2481,8 @@ function computeAdminCanonicalHash() {
     sub = document.querySelector('#panelCosmetics [data-csub].active')?.dataset.csub || getSaved('cosmetics') || '';
     if (sub === 'drops') sub = '';
   } else if (tab === 'crafting') {
-    sub = document.querySelector('#panelCrafting [data-csub].active')?.dataset.csub || getSaved('crafting') || '';
+    if (recombinatorActive) return 'crafting/recombinator';
+    sub = typeof craftingActiveSub === 'string' ? craftingActiveSub : document.querySelector('#pageCrafting [data-csub].active')?.dataset.csub || getSaved('crafting') || '';
     if (sub === 'vaal') sub = '';
   } else if (tab === 'leagues') {
     const openCard = typeof getOpenLeagueCard === 'function' ? getOpenLeagueCard() : null;
@@ -2409,36 +2495,97 @@ function computeAdminCanonicalHash() {
       if (sub === 'all') sub = '';
     }
   } else if (tab === 'difficulty') {
-    sub = getSaved('difficulty') || '';
+    sub = typeof dcActiveSubtab === 'string' ? dcActiveSubtab : getSaved('difficulty') || '';
     if (sub === 'base' || sub === 'monsters' || sub === 'private_league') sub = '';
   } else if (tab === 'campaign' && view === 'qol') {
     if (typeof v14Deposit !== 'undefined' && v14Deposit.route) return 'campaign/deposit';
     if (typeof isV14LimitsRouteActive === 'function' && isV14LimitsRouteActive()) return 'campaign/limits';
   } else if (tab === 'campaign' && view === 'campaign') {
-    sub = document.querySelector('#panelCampaign .bs-subtab.active')?.dataset.sub || getSaved('campaign') || '';
-    if (sub === 'campaign' && typeof isV14ProgressionRouteActive === 'function' && isV14ProgressionRouteActive()) return 'campaign/progression';
+    sub = document.querySelector('#pageCampaign .bs-subtab.active')?.dataset.sub || getSaved('campaign') || '';
+    if (typeof isV14ProgressionRouteActive === 'function' && isV14ProgressionRouteActive()) return 'campaign/progression';
     if (sub === 'campaign') sub = '';
   } else if (tab === 'challenges') {
     sub = typeof chSubTab === 'string' ? chSubTab : (getSaved('challenges') || '');
     if (sub === 'ladder') sub = '';
   } else if (tab === 'access') {
-    sub = document.querySelector('#panelAccess > .bs-page-header [data-asub].active')?.dataset.asub || getSaved('access') || '';
+    sub = typeof accessSub === 'string' ? accessSub : document.querySelector('[data-asub].active')?.dataset.asub || getSaved('access') || '';
     if (sub === 'firewall') sub = '';
   } else if (tab === 'core') {
-    sub = getSaved('core') || document.querySelector('#panelCore [data-core].active')?.dataset.core || '';
+    sub = document.querySelector('#panelCore [data-core].active')?.dataset.core || getSaved('core') || '';
     if (sub === 'check') sub = '';
   } else if (tab === 'console') {
     sub = document.querySelector('#conSubtabs [data-consub].active')?.dataset.consub || getSaved('console') || '';
     if (sub === 'console') sub = '';
   }
-  const defaultView = page?.querySelector('.view-btn')?.dataset.open || tab;
-  if (view && view !== defaultView) return sub ? `${tab}/${view}/${sub}` : `${tab}/${view}`;
-  return sub ? `${tab}/${sub}` : tab;
+  const path = studioRoutes.pathFor(view);
+  return sub ? path + '/' + sub : path;
+}
+
+function computeAdminCanonicalHash() {
+  return studioRoutes.canonical(computeAdminPath());
 }
 
 function syncAdminUrl(replace = false, canonical = false) {
-  if (typeof bsStorage === 'undefined' || typeof bsStorage.writeUrlHash !== 'function') return;
-  bsStorage.writeUrlHash(computeAdminCanonicalHash(), replace, canonical);
+  const path = computeAdminPath();
+  paintAdminRoute(path);
+  const hash = studioRoutes.canonical(path);
+  bsStorage.set(ADMIN_TAB_KEY, studioRoutes.page(path));
+  bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'route', hash);
+  bsStorage.writeUrlHash(hash, replace, canonical);
+}
+
+function openAdminRoute(path, history = false) {
+  const route = resolveAdminRoute('#' + path.replace(/^#/, ''));
+  adminHistoryNavigating = true;
+  try {
+    restoreAdminSubtabs(route);
+    activateResolvedRoute(route);
+    syncAdminUrl(history, true);
+  } finally {
+    adminHistoryNavigating = false;
+  }
+}
+
+function activateResolvedRoute(route) {
+  switchTab(route.tab, route.view, {
+    tree: route.sub, v14: route.v14, legacyFocus: route.legacyFocus,
+    progressionRoute: !!route.progressionRoute, limitsRoute: !!route.limitsRoute,
+    depositRoute: !!route.depositRoute, recombinator: !!route.recombinator,
+    campaignSub: route.view === 'campaign' ? route.sub || 'campaign' : '',
+    skipPersist: true, fromHistory: true, force: true,
+  });
+}
+
+function wireAdminRoutes() {
+  document.querySelectorAll('#studioHeader .tab').forEach(btn => {
+    btn.onclick = () => {
+      // Preserve the open league card when returning from a linked editor.
+      if (btn.dataset.tab === 'leagues') switchTab('leagues');
+      else openAdminRoute(btn.dataset.tab);
+    };
+  });
+  document.querySelectorAll('[data-route]').forEach(btn => {
+    const panel = $(btn.getAttribute('aria-controls'));
+    if (panel && !panel.hasAttribute('role')) panel.setAttribute('role', 'tabpanel');
+    btn.onclick = () => openAdminRoute(studioRoutes.canonical(btn.dataset.route));
+  });
+  $('btnJumpAccessHistory').onclick = () => openAdminRoute('server/history');
+  document.querySelectorAll('#studioHeader .tabs, .route-nav > nav').forEach(row => {
+    row.onkeydown = event => {
+      const buttons = [...row.querySelectorAll('button')];
+      const index = buttons.indexOf(event.target);
+      if (index < 0) return;
+      const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: buttons.length - 1 }[event.key];
+      if (next !== undefined) {
+        event.preventDefault();
+        const target = buttons[(next + buttons.length) % buttons.length];
+        target.focus({ preventScroll: true });
+        target.click();
+      } else if (event.key === 'Escape') {
+        document.querySelector('#studioHeader .tab.active')?.focus({ preventScroll: true });
+      }
+    };
+  });
 }
 
 function activateAdminRouteAfterAuth() {
@@ -2447,9 +2594,9 @@ function activateAdminRouteAfterAuth() {
   const route = initialAdminRoute || resolveAdminRoute();
   loadGems();
   if (!(route.tab === 'gems' && route.view === 'awakened')) loadPresetsForScope('gems');
-  switchTab(route.tab, route.view, { tree: route.sub, v14: route.v14, legacyFocus: route.legacyFocus, progressionRoute: !!route.progressionRoute, limitsRoute: !!route.limitsRoute, depositRoute: !!route.depositRoute, skipPersist: route.fromUrl, fromHistory: true, force: true });
-  syncAdminUrl(true, route.legacy);
-  if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'ladder' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') {
+  activateResolvedRoute(route);
+  syncAdminUrl(true, route.fromUrl);
+  if (route.tab === 'challenges' && typeof chSubTab === 'string' && (chSubTab === 'stats' || chSubTab === 'builds' || chSubTab === 'ladder' || chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') {
     renderChallenges();
   }
 }
@@ -2460,7 +2607,7 @@ const CLIENT_TOOLTIP_NOTICE_TABS = new Set(['gems', 'uniques', 'idols', 'loot', 
 function syncClientTooltipNotice(activeTab) {
   const bar = $('bsClientTooltipNotice');
   if (!bar) return;
-  const tab = activeTab || document.querySelector('#studioHeader .tab.active')?.dataset.tab || '';
+  const tab = activeTab || adminDomain;
   const visible = CLIENT_TOOLTIP_NOTICE_TABS.has(tab);
   bar.classList.toggle('hidden', !visible);
   if (!visible) return;
@@ -2494,8 +2641,8 @@ function switchTab(tab, requestedView, opts = {}) {
     opts = { ...opts, campaignSub: 'skip' };
   }
   const previous = studioNav.currentView();
-  const pages = [...document.querySelectorAll('main > section[data-page]')];
-  const page = pages.find(p => p.dataset.page === tab);
+  const pages = [...document.querySelectorAll('[data-domain]')];
+  const page = pages.find(p => p.dataset.domain === tab);
   if (!page) return;
   const v14Entry = (opts.v14 && typeof BS14 !== 'undefined' && typeof BS14.get === 'function')
     ? BS14.get(tab, opts.v14)
@@ -2505,11 +2652,16 @@ function switchTab(tab, requestedView, opts = {}) {
     : null;
   const samePage = !!previous && !page.classList.contains('hidden') && !prevV14 && !v14Entry;
   if (previous && !samePage) studioNav.positions.set(previous, window.scrollY);
-  document.querySelectorAll('#studioHeader .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
-  pages.forEach(p => p.classList.toggle('hidden', p !== page));
   syncClientTooltipNotice(tab);
   const validRequested = requestedView && page.querySelector(`[data-view="${CSS.escape(requestedView)}"]`) ? requestedView : '';
-  const view = validRequested || page.querySelector('.view-btn.active')?.dataset.open || tab;
+  const view = validRequested || page.querySelector('[data-view]:not(.hidden)')?.dataset.view || page.querySelector('[data-view]')?.dataset.view || tab;
+  showAdminPage(tab, view, v14Entry);
+  if (tab === 'trees') {
+    const tree = opts.tree || (!opts.fromHistory && bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'trees'));
+    adminTree = ['atlas', 'breach'].includes(tree) ? tree : 'character';
+  }
+  recombinatorActive = !!opts.recombinator;
+  if (tab === 'crafting' && !v14Entry) $('v1449Details').open = recombinatorActive;
   if (typeof v14Deposit !== 'undefined') {
     v14Deposit.route = view === 'qol' && !!opts.depositRoute;
     if (view !== 'qol') v14Deposit.leave();
@@ -2517,13 +2669,15 @@ function switchTab(tab, requestedView, opts = {}) {
   if (previous === 'leagues' && view !== 'leagues' && typeof leaguesHubMirrors !== 'undefined') {
     leaguesHubMirrors.unmountEmbeddedBreachTree();
   }
-  page.querySelectorAll('.view-btn').forEach(b => b.classList.toggle('active', b.dataset.open === view));
-  page.querySelectorAll('[data-view]').forEach(p => p.classList.toggle('hidden', p.dataset.view !== view));
+  if (tab !== 'challenges' || v14Entry) {
+    if (typeof stopDropFeedAdminPolling === 'function') stopDropFeedAdminPolling();
+    if (typeof stopDeathRecapAdminPolling === 'function') stopDeathRecapAdminPolling();
+  }
   if (v14Entry) {
     BS14.select(tab, v14Entry.key, { history: false, persist: false, skipEnter: true });
     if (!opts.skipPersist && typeof bsStorage !== 'undefined') {
       bsStorage.set(ADMIN_TAB_KEY, tab);
-      if (page.querySelector('.view-btn')) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab, view);
+      if (page.querySelector('[data-view]')) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab, view);
       bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'v14:' + tab, v14Entry.key);
     }
     if (adminRouteActivated && !opts.fromHistory && !adminHistoryNavigating) {
@@ -2556,7 +2710,7 @@ function switchTab(tab, requestedView, opts = {}) {
   }
   if (!opts.skipPersist && typeof bsStorage !== 'undefined') {
     bsStorage.set(ADMIN_TAB_KEY, tab);
-    if (page.querySelector('.view-btn')) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab, view);
+    if (page.querySelector('[data-view]')) bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'view:' + tab, view);
   }
   if (adminRouteActivated && !opts.fromHistory && !adminHistoryNavigating) {
     syncAdminUrl(false);
@@ -2644,8 +2798,6 @@ function switchTab(tab, requestedView, opts = {}) {
       });
     }
   }
-  if (tab !== 'challenges' && typeof stopDropFeedAdminPolling === 'function') stopDropFeedAdminPolling();
-  if (tab !== 'challenges' && typeof stopDeathRecapAdminPolling === 'function') stopDeathRecapAdminPolling();
   if (tab === 'challenges') {
     if (typeof challengesLoaded !== 'undefined' && !challengesLoaded) loadView(tab, () => Promise.all([loadChallenges(), loadPresetsForScope('ladder')]));
     if (typeof chSubTab === 'string' && (chSubTab === 'dropfeed' || chSubTab === 'deathrecap') && typeof renderChallenges === 'function') renderChallenges();
@@ -2657,7 +2809,7 @@ function switchTab(tab, requestedView, opts = {}) {
   }
   if (tab === 'trees') {
     studioSignal = bsView('trees', true);
-    mountAdminTrees(opts.tree, opts.target, !opts.skipPersist);
+    mountAdminTrees(adminTree, opts.target, !opts.skipPersist);
   }
   if (tab === 'laborb') loadView(tab, loadLabEnchantOrb, null);
   if (tab === 'core') corePanel($('panelCore'), lang, apiRequest, studioSignal);
@@ -2717,23 +2869,10 @@ function localizePanel(id, render) {
 function applyLang() {
   document.documentElement.lang = lang;
   const t = T();
-  setTabButtonText($('tabBtnGems'), t.tabGems);
-  setTabButtonText($('tabBtnUniques'), t.tabUniques);
-  setTabButtonText($('tabBtnIdols'), t.tabIdols);
-  setTabButtonText($('tabBtnLoot'), t.tabLoot);
-  setTabButtonText($('tabBtnGamba'), t.tabGamba);
-  setTabButtonText($('tabBtnCosmetics'), t.tabCosmetics);
-  setTabButtonText($('tabBtnCrafting'), t.tabCrafting);
-  setTabButtonText($('tabBtnLeagues'), t.tabLeagues);
-  setTabButtonText($('tabBtnDifficulty'), t.tabDifficulty);
-  setTabButtonText($('tabBtnCampaign'), t.tabCampaign);
-  setTabButtonText($('tabBtnChallenges'), t.tabChallenges);
-  setTabButtonText($('tabBtnAccess'), t.tabAccess);
   if (adminRouteActivated && studioNav.currentView() === 'filter') {
     studioSignal = bsView('filter', true);
     filterStudio($('panelLootFilter'), lang, apiRequest, studioSignal);
   }
-  setTabButtonText($('tabBtnTrees'), t.tabTrees);
   if (adminRouteActivated && !$('panelTrees').classList.contains('hidden')) {
     studioSignal = bsView('trees', true);
     mountAdminTrees($('panelTrees').querySelector('[data-tree].active')?.dataset.tree);
@@ -2743,13 +2882,10 @@ function applyLang() {
     studioSignal = bsView('builder', true);
     itemBuilder($('panelBuilder'), lang, studioSignal);
   }
-  setTabButtonText($('tabBtnCore'), t.tabCore);
   if (adminRouteActivated && !$('panelCore').classList.contains('hidden')) {
     studioSignal = bsView('core', true);
     corePanel($('panelCore'), lang, apiRequest, studioSignal);
   }
-  setTabButtonText($('tabBtnConsole'), t.tabConsole);
-  studioNav.localize();
   if (typeof localizeUiPolish === 'function') localizeUiPolish();
   $('btnCopyPatchHdr').textContent = t.copyPatch;
   $('btnLeagueProfiles').textContent = t.pLeagueBtn;
@@ -2785,6 +2921,7 @@ function applyLang() {
   if (typeof applyLangAccess === 'function') localizePanel('panelAccess', applyLangAccess);
   if (typeof applyLangConsole === 'function') applyLangConsole();
   if (typeof BS14 !== 'undefined' && typeof BS14.localize === 'function') BS14.localize();
+  studioNav.localize();
   if (!$('presetModal').classList.contains('hidden') && $('presetBarAllModal')) renderLeagueProfilesModal();
   updateHeader(gemModifiedCount, uniqueModifiedCount, $('hdrAwk').classList.contains('ok'));
 }
@@ -2793,10 +2930,6 @@ function initApp() {
   try {
     if ('scrollRestoration' in history) try { history.scrollRestoration = 'manual'; } catch {}
     studioNav.init();
-    document.querySelectorAll('.tab').forEach(btn => btn.onclick = () => switchTab(btn.dataset.tab));
-    document.querySelectorAll('.view-btn').forEach(btn => {
-      btn.onclick = () => switchTab(btn.closest('section').dataset.page, btn.dataset.open);
-    });
     $('langBtn').onclick = () => {
       lang = lang === 'ru' ? 'en' : 'ru';
       if (typeof bsStorage !== 'undefined') bsStorage.setLang(lang);
@@ -2868,43 +3001,34 @@ function initApp() {
     if (typeof wireChatHubEvents === 'function') wireChatHubEvents();
     if (typeof wireConsoleEvents === 'function') wireConsoleEvents();
     if (typeof initGuide === 'function') initGuide();
+    wireAdminRoutes();
     initialAdminRoute = resolveAdminRoute();
     preselectAdminRoute(initialAdminRoute);
     applyLang();
     if (typeof syncStudioHeaderHeight === 'function') syncStudioHeaderHeight();
     if (typeof bsStorage !== 'undefined' && typeof bsStorage.onSubtabChange === 'function') {
-      bsStorage.onSubtabChange(ADMIN_SUBTABS_KEY, name => {
-        if (!adminRouteActivated || adminHistoryNavigating || String(name || '').startsWith('view:') || String(name || '').startsWith('v14:')) return;
-        syncAdminUrl(false);
+      let pending = false;
+      bsStorage.onSubtabChange(ADMIN_SUBTABS_KEY, (name, value) => {
+        if (!adminRouteActivated || adminHistoryNavigating || name === 'route' || name.includes(':')) return;
+        if (name === 'trees') adminTree = value;
+        if (name === 'crafting') recombinatorActive = false;
+        if (pending) return;
+        pending = true;
+        queueMicrotask(() => {
+          pending = false;
+          if (!adminHistoryNavigating) syncAdminUrl(false);
+        });
       });
     }
-    let lastAdminHistoryKey = '';
-    const applyAdminHistoryNavigation = overrideHash => {
-      if (!adminRouteActivated) return;
-      const url = typeof bsStorage !== 'undefined' ? bsStorage.parseUrlRoute(overrideHash) : null;
-      if (!url?.hasUrlTab) return;
-      const routeKey = `${url.tab}/${url.view}/${url.sub}/${(url.hashRest || []).join('/')}`;
-      if (routeKey === lastAdminHistoryKey) return;
-      lastAdminHistoryKey = routeKey;
-      queueMicrotask(() => { lastAdminHistoryKey = ''; });
-      adminHistoryNavigating = true;
-      try {
-        const route = resolveAdminRoute(overrideHash);
-        restoreAdminSubtabs(route, false);
-        const campaignSub = route.tab === 'campaign' && route.view === 'campaign' ? (route.sub || 'campaign') : '';
-        switchTab(route.tab, route.view, { tree: route.sub, campaignSub, v14: route.v14, legacyFocus: route.legacyFocus, progressionRoute: !!route.progressionRoute, limitsRoute: !!route.limitsRoute, depositRoute: !!route.depositRoute, skipPersist: false, fromHistory: true, force: route.tab === 'core' || route.tab === 'trees' || !!route.v14 || !!route.progressionRoute || !!route.limitsRoute || !!route.depositRoute });
-        if (route.legacy) syncAdminUrl(true, true);
-      } finally {
-        adminHistoryNavigating = false;
-      }
+    let lastUrl = '';
+    const onHistory = () => {
+      if (!adminRouteActivated || lastUrl === location.href) return;
+      openAdminRoute(history.state?.bsHash || location.hash || 'balance', true);
+      lastUrl = location.href;
+      setTimeout(() => { lastUrl = ''; }, 0);
     };
-    window.addEventListener('popstate', e => {
-      const stateHash = e.state?.bsHash ?? window.location.hash;
-      applyAdminHistoryNavigation(stateHash);
-    });
-    window.addEventListener('hashchange', () => {
-      applyAdminHistoryNavigation(undefined);
-    });
+    window.addEventListener('popstate', onHistory);
+    window.addEventListener('hashchange', onHistory);
   } finally {
     if (typeof bsFinishBoot === 'function') bsFinishBoot();
   }

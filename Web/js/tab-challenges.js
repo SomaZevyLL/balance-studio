@@ -29,6 +29,7 @@ const CH_T = {
     save: 'Сохранить',
     reset: 'Сбросить',
     activeBadge: (n, on) => on ? `Активно: ${n}` : 'Выключено',
+    subBuilds: 'Сборки / PoB',
     subBuilder: 'Достижения',
     subMilestones: 'Вехи и ротации',
     subPlayers: 'Прогресс игроков',
@@ -176,6 +177,7 @@ const CH_T = {
     save: 'Save',
     reset: 'Reset',
     activeBadge: (n, on) => on ? `Active: ${n}` : 'Disabled',
+    subBuilds: 'Builds / PoB',
     subBuilder: 'Achievements',
     subMilestones: 'Milestones & Rotations',
     subPlayers: 'Player Progress',
@@ -359,19 +361,19 @@ function loadLadderState() {
 }
 
 async function fetchLadderState() {
-  const host = chSubTab === 'ladder' && !ladderState ? $('chContent') : null;
+  const host = ['ladder','builds'].includes(chSubTab) && !ladderState ? $('chContent') : null;
   const stopSkel = host && typeof bsDelayedSkeleton === 'function' ? bsDelayedSkeleton(host, 'ladder') : () => {};
   try {
     const r = await apiRequest('/api/ladder/state', { cache: 'no-store' }, ldStateRequest.begin());
     stopSkel();
     if (!r.ok) {
-      if (r.message && chSubTab === 'ladder' && !ladderState) $('chContent').textContent = r.message;
+      if (r.message && ['ladder','builds'].includes(chSubTab) && !ladderState) $('chContent').textContent = r.message;
       return;
     }
     ladderState = r.data;
     ladderLoaded = true;
     ladderDirty = false;
-    if (chSubTab === 'ladder') renderChallenges();
+    if (['ladder','builds'].includes(chSubTab)) renderChallenges();
   } catch (e) {
     stopSkel();
     console.error('loadLadderState failed', e);
@@ -384,6 +386,7 @@ function applyLangChallenges() {
   if ($('lblChPageSub')) $('lblChPageSub').textContent = t.pageSub;
   if ($('btnSaveChallenges')) $('btnSaveChallenges').textContent = t.save;
   if ($('btnResetChallenges')) $('btnResetChallenges').textContent = t.reset;
+  $('chSubBtnBuilds').textContent = t.subBuilds;
   if ($('chSubBtnBuilder')) $('chSubBtnBuilder').textContent = t.subBuilder;
   if ($('chSubBtnMilestones')) $('chSubBtnMilestones').textContent = t.subMilestones;
   if ($('chSubBtnPlayers')) $('chSubBtnPlayers').textContent = t.subPlayers;
@@ -585,11 +588,12 @@ function renderChallenges() {
   const players = chSubTab === 'players';
   const dropfeed = chSubTab === 'dropfeed';
   const deathrecap = chSubTab === 'deathrecap';
-  const hideActions = stats || players;
+  const builds = chSubTab === 'builds';
+  const hideActions = stats || players || builds;
   for (const el of [$('btnSaveChallenges'), $('btnResetChallenges')]) {
     if (el) el.classList.toggle('hidden', hideActions);
   }
-  if ($('chActiveBadge')) $('chActiveBadge').classList.toggle('hidden', stats || dropfeed || deathrecap);
+  if ($('chActiveBadge')) $('chActiveBadge').classList.toggle('hidden', builds || stats || dropfeed || deathrecap);
   if ($('btnSaveChallenges') && $('btnResetChallenges')) {
     const ru = lang === 'ru';
     if (ladder) {
@@ -606,12 +610,21 @@ function renderChallenges() {
       $('btnResetChallenges').textContent = t.reset;
     }
   }
-  $('presetBarChallenges').classList.toggle('hidden', ladder || stats || dropfeed || deathrecap);
+  $('presetBarChallenges').classList.toggle('hidden', builds || ladder || stats || dropfeed || deathrecap);
   $('presetBarLadder').classList.toggle('hidden', !ladder);
   $('chSubBtnLadder').classList.toggle('has-draft', ladderDirty);
   $('chSubBtnBuilder').classList.toggle('has-draft', chDirty);
   if ($('chSubBtnDropFeed')) $('chSubBtnDropFeed').classList.toggle('has-draft', typeof dropFeedDirty !== 'undefined' && dropFeedDirty);
   if ($('chSubBtnDeathRecap')) $('chSubBtnDeathRecap').classList.toggle('has-draft', typeof deathRecapDirty !== 'undefined' && deathRecapDirty);
+  if (builds) {
+    root.replaceChildren();
+    if (ladderState) mountV1425BuildExportCard(root, ladderState, t);
+    else {
+      root.textContent = lang === 'ru' ? 'Загрузка…' : 'Loading…';
+      loadLadderState();
+    }
+    return;
+  }
   if (stats) return loadCharacterStats(root);
   if (dropfeed) return typeof mountDropFeedAdmin === 'function' ? mountDropFeedAdmin(root) : null;
   if (deathrecap) return typeof mountDeathRecapAdmin === 'function' ? mountDeathRecapAdmin(root) : null;
@@ -1535,8 +1548,6 @@ function renderLadderSubtab(st, t) {
       </div>
     </div>
 
-    <div id="v1425Host" style="margin-bottom:12px"></div>
-
     <div class="card">
       <h3 style="margin:0 0 10px;font-size:14.5px;color:var(--accent)">${esc(t.ldTopTitle)}</h3>
       ${topRows}
@@ -1667,7 +1678,6 @@ function bindLadderSubtabEvents() {
   if (!ladderState) return;
   const cfg = ladderState.config;
   const t = chT();
-  mountV1425BuildExportCard($('v1425Host'), ladderState, t);
 
   const labelInput = $('ldManualLabelInput');
   const leagueInput = $('ldManualLeagueSelect');

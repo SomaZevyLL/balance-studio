@@ -543,10 +543,11 @@ function setAccessConfig(data) {
 }
 
 function switchAccessSub(sub, opts = {}) {
-  const valid = document.querySelector(`#panelAccess > .bs-page-header [data-asub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'firewall';
+  const valid = sub === 'history' || document.querySelector(`[data-asub="${CSS.escape(String(sub || ''))}"]`) ? sub : 'firewall';
   accessSub = valid;
   if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'access', valid);
-  document.querySelectorAll('#panelAccess > .bs-page-header .subtab').forEach(b => b.classList.toggle('active', b.dataset.asub === valid));
+  document.querySelectorAll('[data-asub]').forEach(b => b.classList.toggle('active', b.dataset.asub === valid));
+  $('aRevisionsCard').classList.toggle('hidden', valid !== 'history');
   $('aSubFirewall').classList.toggle('hidden', valid !== 'firewall');
   $('aSubWeb').classList.toggle('hidden', valid !== 'web');
   $('aSubConnect').classList.toggle('hidden', valid !== 'connect');
@@ -1544,7 +1545,7 @@ async function grantStashTabs(overrideOpts) {
 }
 
 function wireAccessEvents() {
-  document.querySelectorAll('#panelAccess > .bs-page-header .subtab').forEach(b => {
+  document.querySelectorAll('[data-asub]').forEach(b => {
     b.onclick = () => switchAccessSub(b.dataset.asub);
   });
 

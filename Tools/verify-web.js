@@ -30,7 +30,7 @@ for (const id of ['aDropsEnabled', 'iSysEnabled', 'scEnabled', 'cfCadiroEnabled'
 for (const term of ['SomaZevyLL', 'https://github.com/SomaZevyLL/balance-studio', '2026_11_18_192952_idol_uniques.sql', '## ', '7075', '7076', '38', 'Ctrl+K', '/bs_stats', '/wildwood', '/bs_fast', '/bs_affliction', '/synth_reroll', '/pet', 'world.db', 'Discord'])
   check(overview.includes(term), 'Overview missing ' + term);
 check(ids.has('aDropsEnabled') && read('js/tab-gems.js').includes("dropsEnabled: $('aDropsEnabled').checked"), 'Awakened switch');
-const pages = ['gems','uniques','idols','loot','gamba','cosmetics','crafting','leagues','difficulty','campaign','challenges','access','core','console','trees'];
+const pages = ["balance","combat","difficulty","loot","crafting","economy","leagues","content","campaign","cosmetics","players","server"];
 const views = { idols: ['idols','affliction','cadiro','laborb'], gems: ['gems','awakened'], loot: ['loot','exciting','lootgenerator'], campaign: ['qol','campaign'] };
 views.loot.push('filter');
 exact(values(html, /data-consub="([^"]+)"/g), ['console','moderation','builder'], 'Admin sub-tabs');
@@ -50,6 +50,41 @@ for (const id of values(html, /\b(?:for|aria-controls|aria-labelledby|aria-descr
 }
 const dictionaries = {};
 let translations = 0;
+const routes = vm.runInNewContext(read('js/routes.js') + '\nstudioRoutes');
+const pageHtml = key => html.split('data-page="' + key + '"')[1]?.split('</section>')[0] || '';
+const sheetPaths = {
+  '06':'difficulty/guard', '07':'difficulty/ailments', '08':'difficulty/recovery',
+  '09':'difficulty/charges', '10':'difficulty/flasks', '11':'gems/skills',
+  '22':'difficulty/party', '05':'difficulty/formulas', '30':'uniques/variants',
+  '31':'idols/seeds', '28':'idols/tattoos', '26':'access/backups', '27':'access/schedule',
+  '45':'access/inspect', '20':'crafting/sockets', '32':'crafting/currency', '33':'crafting/maporbs',
+  '35':'gamba/recipes', '41':'gamba/flows', '43':'gamba/trade', '44':'gamba/rates',
+  '37':'loot/favoured', '42':'loot/cards'
+};
+check(Object.keys(routes.titles).join() === pages.join(), '12 ordered routes');
+check(values(html, /data-tab="([^"]+)"/g).join() === pages.join(), 'Header order');
+for (const [id, path] of Object.entries(sheetPaths)) {
+  const section = pageHtml(routes.page(path));
+  const btn = section.match(new RegExp('<button [^>]*id="v14' + id + 'Btn"[^>]*>'))?.[0] || '';
+  check(btn.includes('data-route="' + path + '"') && btn.includes('aria-controls="v14' + id + '"')
+    && section.includes('id="v14' + id + '"') && section.includes('id="v14' + id + 'Title"'), 'Reachable BS14 ' + path);
+}
+exact(values(html, /id="(v14\d\d)Btn"/g).filter(id => !['v1404','v1448'].includes(id)), Object.keys(sheetPaths).map(id => 'v14'+id), '23 sheet tabs');
+for (const [path, pair] of Object.entries({ ...routes.titles, ...routes.labels })) {
+  compareTranslations(path, ...pair);
+  const key = path.split('#')[0];
+  if (routes.labels[path]) {
+    check(pageHtml(routes.page(key)).includes('data-route="' + key + '"'), 'Missing route ' + path);
+    check(routes.internal(routes.canonical(key)) === key, 'Round trip ' + key);
+  }
+}
+for (const [alias, target] of Object.entries({
+  'difficulty/guard':'combat/guard', 'gems/skills':'combat/skills', 'difficulty/formulas':'combat/formulas',
+  'difficulty/party':'combat/party', 'idols/seeds':'balance/trees/seeds', 'uniques/variants':'balance/uniques/variants',
+  'idols/tattoos':'content/tattoos', idols:'content', 'access/backups':'server/backups',
+  'gamba/faustus':'economy/faustus', 'challenges/stats':'players/stats', 'console/builder':'server/tools/builder'
+})) check(routes.canonical(alias) === target && routes.internal(target) === alias, 'Alias ' + alias);
+
 function compareTranslations(name, ru, en) {
   check(ru != null && en != null && typeof ru === typeof en, name + ' type mismatch');
   if (ru == null || en == null) return;
@@ -74,7 +109,7 @@ for (const [file, body] of scripts) {
 }
 // Exercise the same catalog and ranking functions as the browser, without loading game data.
 const searchContext = {
-  ...dictionaries, leaguesData: null, lang: 'ru', $: () => null,
+  ...dictionaries, studioRoutes: routes, leaguesData: null, lang: 'ru', $: () => null,
   MutationObserver: class { observe() {} takeRecords() { return []; } },
   document: {
     querySelector: () => null,
@@ -116,7 +151,7 @@ for (const [route,selector,ru,en,dr,de] of jump.catalog) {
   check(!seenTargets.has(selector), 'Duplicate destination ' + selector);
   seenTargets.add(selector);
   const [tab,view,sub,tree] = route.split('/');
-  const page = route === '!' ? html.split('<main')[0] : html.split('data-page="' + tab + '"')[1]?.split('data-page=')[0];
+  const page = route === '!' ? html.split('<main')[0] : pageHtml(routes.page(sheetPaths[sub?.match(/^v14(\d\d)Btn$/)?.[1]] || tab));
   check(page && (!view || page.includes('data-view="' + view + '"')) &&
     (!sub || page.includes('id="' + sub + '"')) && (!tree || source.includes('data-tree="' + tree + '"')), 'Search route ' + route);
   const group = selector.match(/^\[data-lg-group=(\w+)\]$/);
@@ -139,7 +174,7 @@ for (const language of ['ru','en']) {
   searchContext.lang = language;
   const items = jump.build();
   check(jump.results(items, 'ufv,f')[0]?.item.tab === 'gamba', 'Gamba layout');
-  check(items.filter(x => x.kind === 'tab').length === 15, 'Search tab count');
+  check(items.filter(x => x.kind === 'tab').length === 12, 'Search tab count');
   for (const [q,target] of Object.entries({
     'сфера лабиринта':'#labOrbEnabled', 'item builder':'[data-search]', 'конструктор предметов':'[data-search]',
     pity:'#bossEditor', gbnb:'#bossEditor', 'зшен':'#bossEditor', 'босс гарант':'#bossEditor',
@@ -179,7 +214,7 @@ for (const key of values(html, /data-sim-text="([^"]+)"/g))
   check(Boolean(dictionaries.labels?.[key]), 'Missing simulation label ' + key);
 check(Object.keys(dictionaries.sources || {}).length === 15, 'Missing loot simulation source');
 for (const [group, names] of Object.entries(views)) {
-  const section = html.split('data-page="' + group + '"')[1].split('</section>')[0];
+  const section = pageHtml(routes.page(group));
   exact(values(section, /data-open="([^"]+)"/g), names, group + ' navigation');
   exact(values(section, /data-view="([^"]+)"/g), names, group + ' panels');
   for (const [, key, label, id] of section.matchAll(/data-open="([^"]+)" data-label="([^"]+)" aria-controls="([^"]+)"/g)) {
@@ -268,7 +303,7 @@ for (const language of ['ru','en']) {
   check(menu[2][1] === (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements') &&
     dictionaries.I18N[language].tabChallenges === (language === 'ru' ? 'Ладдер и достижения' : 'Ladder & Achievements') &&
     !html.includes('tabBtnPatchnotes') && !html.includes('panelPatchnotes') &&
-    read('js/tab-challenges.js').includes("let chSubTab = 'ladder'"), 'Ladder first and 15 admin tabs ' + language);
+    read('js/tab-challenges.js').includes("let chSubTab = 'ladder'"), 'Ladder first and 12 admin tabs ' + language);
   check(menu[5][1] === (language === 'ru' ? 'Карта лабиринта' : 'Labyrinth Map') &&
     dictionaries.I18N[language].tabBuilder === (language === 'ru' ? 'Конструктор предметов' : 'Item Builder') &&
     !source.includes('/api/labyrinth') && !portal.includes('/api/builder') && !read('portal.html').includes('tab-builder') &&
@@ -448,7 +483,7 @@ const cosmJs = scripts.get('js/tab-cosmetics.js');
 check(cosmJs.includes('cosm-chance-card') && cosmJs.includes('is-rar-'), 'tab-cosmetics.js must render rarity-colored chances cards');
 check(appJs.includes('lp-modal') && appJs.includes('lp-card') && appJs.includes('lp-empty') && appJs.includes('lpNewName') && appJs.includes('bs-chg-ico'), 'app.js must render League Profiles cards and 20x20 Change Navigator icons');
 // Package 4 regression guards (Loot tab complete redesign: compact live summary, 2-col cards, 28x28 icons, 32x32 catalog table, Exciting & Generator polish)
-const lootSection = html.split('id="groupLoot"')[1].split('id="panelGamba"')[0];
+const lootSection = pageHtml('loot');
 check(!/<details\b/i.test(lootSection) && !lootSection.includes('id="lootSummaryStrip"'), '#groupLoot must not render <details> accordions or #lootSummaryStrip');
 check(lootSection.indexOf('id="lSubCategories"') > 0 && lootSection.indexOf('id="lSubCategories"') < lootSection.indexOf('id="lSubMonsters"'), '#lSubCategories must come before #lSubMonsters');
 check(lootSection.includes('class="subtab active" data-lsub="categories" id="lSubCategories"'), '#lSubCategories must be active by default');
@@ -599,8 +634,8 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   const rawGuestHtml = read('portal.html');
   check(rawAdminHtml.includes("d.classList.add('bs-booting')") && rawAdminHtml.includes('__bsBootTimer') && rawAdminHtml.includes('try{'), 'index.html must include guarded bs-booting head script');
   check(rawGuestHtml.includes("d.classList.add('bs-booting')") && rawGuestHtml.includes('__bsBootTimer') && rawGuestHtml.includes('try{'), 'portal.html must include guarded bs-booting head script');
-  check(rawAdminHtml.includes('<section id="groupGems" data-page="gems" class="bs-page hidden">') && rawAdminHtml.includes('<button class="tab" data-tab="gems" id="tabBtnGems"></button>'), '#groupGems must start hidden and #tabBtnGems without initial active');
-  check(stylesCss.includes('html.bs-booting body') && stylesCss.includes('main > section[data-page] > .view-switch') && stylesCss.includes('--bs-hdr-h'), 'styles.css must define boot guard and sticky view-switch using --bs-hdr-h');
+  check(rawAdminHtml.includes('<div id="groupGems" data-domain="gems" class="bs-page hidden">') && rawAdminHtml.includes('<button class="tab" data-tab="balance" id="tabBtnBalance"'), '#groupGems must start hidden and #tabBtnGems without initial active');
+  check(stylesCss.includes('html.bs-booting body') && stylesCss.includes('main > section[data-page] > .route-nav') && stylesCss.includes('--bs-hdr-h'), 'styles.css must define boot guard and sticky view-switch using --bs-hdr-h');
   const filterJs = scripts.get('js/filter.js');
   const filterCss = read('filter.css');
   for (const word of ['Крупная', 'Средняя', 'Малая', 'Large', 'Medium', 'Small', 'lf-icon-grid', '--lf-grid-h', 'lf-empty-plate']) {
@@ -644,7 +679,7 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
       requestAnimationFrame: () => 0, cancelAnimationFrame() {},
       performance: {}
     });
-    vm.runInContext(navJs, navCtx);
+    vm.runInContext(scripts.get('js/routes.js') + '\n' + navJs, navCtx);
     vm.runInContext("studioNav.baseline('qol')", navCtx);
     mockQolState = { convenience: { autoLevelGems: true }, smartIdentify: { enabled: true }, fullStackDrops: { chance: 0 }, antiClutter: { merge: false } };
     check(vm.runInContext("studioNav.dirtyCount('qol')", navCtx) === 2, 'Two edited QoL sections must produce dirtyCount 2');
@@ -837,15 +872,15 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   const v14Js = scripts.get('js/v14.js') || '';
   check(Boolean(v14Js) && !v14Js.includes('fetch(') && v14Js.includes('const BS14 =') && v14Js.includes('const V14_I18N ='),
     'js/v14.js must define BS14 and V14_I18N without direct fetch() calls');
-  for (const key of ['more', 'backToSettings', 'close', 'enable', 'search', 'preset', 'preview', 'allValues', 'previous', 'next', 'save', 'discard', 'noResults', 'retry']) {
+  for (const key of ['close', 'enable', 'search', 'preset', 'preview', 'allValues', 'previous', 'next', 'save', 'discard', 'noResults', 'retry']) {
     check(Boolean(dictionaries.V14_I18N?.ru?.[key]) && Boolean(dictionaries.V14_I18N?.en?.[key]), 'V14_I18N missing common term ' + key);
   }
   check(stylesCss.includes('[hidden] {\n  display: none !important;') || /\[hidden\]\s*\{\s*display:\s*none\s*!important;/m.test(stylesCss),
     'styles.css must enforce global [hidden] { display: none !important; }');
   check(!stylesCss.includes('.lg-rule-number button[hidden]') && stylesCss.includes('.lg-rule-number > span:has(button)'),
     'styles.css must remove .lg-rule-number button[hidden] exception and reserve button space via wrapper');
-  check(stylesCss.includes('[data-v14-covered] { display: none !important; }'),
-    'styles.css must define [data-v14-covered] { display: none !important; }');
+  check(!/ensureBar|data-v14-(bar|menu|back|covered)|backToSettings|Назад к настройкам/.test(html + source + stylesCss),
+    'No legacy menu, overlay or return button');
   const v14Classes = [...new Set([...stylesCss.matchAll(/\.v14-[a-z0-9_-]+/gi)].map(m => m[0]))].sort();
   exact(v14Classes, ['.v14-card', '.v14-row', '.v14-tools'], 'styles.css v14 classes');
   const v14CssIdx = stylesCss.indexOf('/* === V14 PANEL FRAMEWORK');
@@ -853,9 +888,9 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   check(!ids.has('v1401') && !ids.has('v1401Btn') && !ids.has('v1401Title') && !html.includes('data-v14-bar'),
     'index.html must not contain V14-01 fixture panel DOM or extra default menu buttons');
   check(appJs.includes("bsStorage.getSubtab(ADMIN_SUBTABS_KEY, 'v14:' + tab)") && appJs.includes("bsStorage.setSubtab(ADMIN_SUBTABS_KEY, 'v14:' + tab")
-    && appJs.includes('BS14.localize()') && appJs.includes("String(name || '').startsWith('v14:')"),
+    && appJs.includes('BS14.localize()') && appJs.includes("name.includes(':')"),
     'app.js must wire BS14 route resolution, v14:<tab> persistence, localize(), and history guard');
-  check(navJs.includes('BS14.current()') && navJs.includes('hasV14DirtyChild'),
+  check(navJs.includes('BS14.current()') && navJs.includes('studioRoutes.page'),
     'navigation.js must check BS14.current() first and aggregate dirty v14 children on parent tab');
   check(scripts.get('js/quick-search.js').includes('BS14.byButtonId') && scripts.get('js/quick-search.js').includes('v14: v14Entry.key')
     && scripts.get('js/quick-search.js').includes('h2[tabindex]'),
@@ -1146,7 +1181,7 @@ async function runBsSyncVmTests() {
   });
   ctx.window = ctx;
   vm.runInContext(syncJs, ctx, { filename: 'sync-bridge.js' });
-  vm.runInContext(navJs, ctx, { filename: 'navigation.js' });
+  vm.runInContext(scripts.get('js/routes.js') + '\n' + navJs, ctx, { filename: 'navigation.js' });
   vm.runInContext(hubMirrorsJs, ctx, { filename: 'leagues-hub-mirrors.js' });
   vm.runInContext(leaguesJs, ctx, { filename: 'tab-leagues.js' });
   vm.runInContext(affJs, ctx, { filename: 'tab-affliction.js' });
@@ -1547,6 +1582,9 @@ async function runV14FrameworkVmTests() {
       const trimmed = sel.trim();
       if (trimmed === '#studioHeader .tab') return n.classList.contains('tab') && !!n.closest('#studioHeader');
       if (trimmed === '#studioHeader .tab.active') return n.classList.contains('tab') && n.classList.contains('active') && !!n.closest('#studioHeader');
+      if (trimmed === '[data-domain]') return n.hasAttribute('data-domain');
+      const domain = trimmed.match(/^\[data-domain="(\w+)"\]$/);
+      if (domain) return n.dataset.domain === domain[1];
       if (trimmed === 'main > section[data-page]') return n.tagName === 'SECTION' && n.hasAttribute('data-page') && n.parentElement === main;
       if (trimmed === 'main > section:not(.hidden) .view-btn.active') return n.classList.contains('view-btn') && n.classList.contains('active') && !n.closest('section')?.classList.contains('hidden');
       if (trimmed === '.view-btn') return n.classList.contains('view-btn');
@@ -1578,7 +1616,7 @@ async function runV14FrameworkVmTests() {
     for (const tab of tabsSpec) {
       const cap = tab[0].toUpperCase() + tab.slice(1);
       const btn = makeNode('button', { id: 'tabBtn' + cap, className: 'tab', 'data-tab': tab, textContent: tab });
-      header.append(btn);
+      if (pages.includes(tab)) header.append(btn);
       const sec = makeNode('section', { id: 'sec_' + tab, 'data-page': tab, className: 'bs-page hidden' });
       if (tab === 'difficulty') {
         sec.id = 'panelDifficulty';
@@ -1625,10 +1663,21 @@ async function runV14FrameworkVmTests() {
         subFw.append(v1403Card);
         sec.append(hdr, subFw, makeNode('div', { id: 'aSubWeb', className: 'bs-page hidden' }));
       }
+      sec.setAttribute('data-domain', tab);
       main.append(sec);
       sectionByTab.set(tab, sec);
     }
 
+    for (const key of pages.filter(p => !tabsSpec.includes(p))) {
+      const cap = key[0].toUpperCase()+key.slice(1);
+      header.append(makeNode('button', { id: 'tabBtn'+cap, className: 'tab', 'data-tab':key, textContent:key }));
+      main.append(makeNode('section', { id:'page'+cap, 'data-page':key, className:'bs-page hidden' }));
+    }
+    for (const [id,key] of [['v1401','formulas'],['v1402','guard']]) {
+      const panel = makeNode('div', {id, hidden:true});
+      panel.append(makeNode('h2', {id:id+'Title', tabindex:'-1'}));
+      main.append(makeNode('button', {id:id+'Btn',className:'view-btn','data-route':'difficulty/'+key}),panel);
+    }
     const unsavedBar = makeNode('div', { id: 'bsUnsavedBar', className: 'bs-unsaved-bar hidden' });
     const unsavedCount = makeNode('span', { id: 'bsUnsavedCount', textContent: '0' });
     unsavedBar.append(unsavedCount);
@@ -1722,7 +1771,7 @@ async function runV14FrameworkVmTests() {
   });
   ctx.window = ctx;
   vm.runInContext(polishJs, ctx, { filename: 'ui-polish.js' });
-  vm.runInContext(navJs, ctx, { filename: 'navigation.js' });
+  vm.runInContext(scripts.get('js/routes.js') + '\n' + navJs, ctx, { filename: 'navigation.js' });
   vm.runInContext(v14Js, ctx, { filename: 'v14.js' });
   vm.runInContext(qsJs, ctx, { filename: 'quick-search.js' });
 
@@ -1796,13 +1845,10 @@ async function runV14FrameworkVmTests() {
   check(bs14.list().length === 2, 'Registry keeps exactly 2 fixture entries');
 
   const diffSec = dom.sectionByTab.get('difficulty');
-  const diffBar = diffSec.querySelector('[data-v14-bar="difficulty"]');
-  const diffList = diffSec.querySelector('[data-v14-list="difficulty"]');
   const oldHeader = diffSec.children.find(c => c.classList.contains('bs-page-header'));
   const oldPaneBase = dom.document.getElementById('dcPaneBase');
   const oldPaneLevels = dom.document.getElementById('dcPaneLevels');
-  check(Boolean(diffBar) && diffSec.children[0] === diffBar && diffList.children.length === 2,
-    'BS14 mounts one bar at start of section with exact 2 menu buttons and no extra buttons');
+  check(!diffSec.querySelector('details'), 'No generated sheet menu');
 
   // 4) Select sheet 1, verify DOM cover without mutating hidden/active, mount once, enter, leave, draft preservation
   difficultyLoadCalls = 0;
@@ -1810,14 +1856,13 @@ async function runV14FrameworkVmTests() {
   ctx.switchTab('difficulty', undefined, { v14: 'formulas', force: true });
   check(bs14.current() === 'v1401' && nav.currentView() === 'v1401', 'Active BS14 sheet is v1401 in BS14 and studioNav');
   check(difficultyLoadCalls === 0, 'Opening BS14 sheet skips parent tab loadDifficulty');
-  check(oldHeader.getAttribute('data-v14-covered') === '1' && oldPaneBase.getAttribute('data-v14-covered') === '1'
-    && !oldPaneBase.hidden && oldPaneLevels.classList.contains('hidden'),
-    'Covering hides old direct children via data-v14-covered without touching their hidden/classList');
+  check(diffSec.classList.contains('hidden') && !oldPaneBase.hidden && oldPaneLevels.classList.contains('hidden'),
+    'Parent domain is inactive without changing its inner pane state');
   check(!dom.document.getElementById('v1401').hidden && dom.document.getElementById('v1402').hidden,
     'Only selected BS14 panel #v1401 is visible');
   check(mount1 === 1 && enter1 === 1 && lastSignal1 && lastSignal1.aborted === false,
     'mount called once and enter called with active AbortSignal');
-  check(ctx.computeAdminCanonicalHash() === 'difficulty/formulas' && historyPushes.length === 1 && historyPushes[0] === '/#difficulty/formulas',
+  check(ctx.computeAdminCanonicalHash() === 'combat/formulas' && historyPushes.length === 1 && historyPushes[0] === '/#combat/formulas',
     'Canonical hash is difficulty/formulas and pushed once');
 
   // Edit input in sheet 1, switch to sheet 2, switch back to sheet 1 -> draft and mount count preserved
@@ -1830,18 +1875,14 @@ async function runV14FrameworkVmTests() {
     'Re-entering v1401 does not re-mount and preserves input value');
 
   // 5) Localization RU -> EN -> RU without losing input
-  const summary = diffBar.querySelector('summary');
-  const backBtn = diffBar.querySelector('[data-v14-back]');
-  check(summary.textContent === 'Ещё' && backBtn.textContent === 'Назад к настройкам'
-    && dom.document.getElementById('v1401Title').textContent === 'Каркас панелей'
-    && dom.document.getElementById('v1402Btn').textContent === 'Защита',
+  check(dom.document.getElementById('v1401Title').textContent === 'Каркас панелей'
+    && dom.document.getElementById('v1402Btn').textContent === 'Защита и криты',
     'RU labels match V14-01 contract');
   ctx.lang = 'en';
   bs14.localize();
-  check(summary.textContent === 'More' && backBtn.textContent === 'Back to settings'
-    && dom.document.getElementById('v1401Title').textContent === 'Panel framework'
-    && dom.document.getElementById('v1402Btn').textContent === 'Defences'
-    && !/[а-яё]/i.test(summary.textContent + backBtn.textContent + dom.document.getElementById('v1401Title').textContent + dom.document.getElementById('v1402Btn').textContent)
+  check(dom.document.getElementById('v1401Title').textContent === 'Panel framework'
+    && dom.document.getElementById('v1402Btn').textContent === 'Defences and crits'
+    && !/[а-яё]/i.test(dom.document.getElementById('v1401Title').textContent + dom.document.getElementById('v1402Btn').textContent)
     && input1.value === '145',
     'EN labels have 0 Cyrillic and localize preserves unsaved input');
   ctx.lang = 'ru';
@@ -1857,7 +1898,7 @@ async function runV14FrameworkVmTests() {
   draft2.x = 130;
   nav.refresh('v1401');
   nav.refresh('v1402');
-  const diffTabBtn = dom.document.getElementById('tabBtnDifficulty');
+  const diffTabBtn = dom.document.getElementById('tabBtnCombat');
   check(nav.dirtyCount('v1401') === 2 && nav.dirtyCount('v1402') === 1 && diffTabBtn.classList.contains('has-draft')
     && !dom.unsavedBar.classList.contains('hidden') && dom.unsavedCount.textContent === '2',
     'Both sheets track independent dirtyCounts and aggregate has-draft onto parent tab');
@@ -2195,7 +2236,7 @@ async function runV14FrameworkVmTests() {
   // 12) V14-03 Command Protection checks: DOM contract, RU/EN pairs, #access/firewall route, Ctrl+K 'атлас' -> #v1403Title,
   //     single Save/Discard action pair, legacy /petloot draft removal preserving sibling unsaved draft, and 0 guest portal exposure.
   {
-    const accessSection = html.split('id="panelAccess"')[1]?.split('</section>')[0] || '';
+    const accessSection = pageHtml('server');
     const fwPos = accessSection.indexOf('id="aFirewallMode"');
     const v03Pos = accessSection.indexOf('id="v1403Card"');
     check(fwPos > 0 && v03Pos > fwPos
@@ -2255,7 +2296,7 @@ async function runV14FrameworkVmTests() {
     dom.jumpQuery.value = 'защита команд';
     dom.jumpQuery.oninput();
     dom.jumpList.children[0].click();
-    check(dom.document.getElementById('tabBtnAccess').classList.contains('active')
+    check(dom.document.getElementById('tabBtnServer').classList.contains('active')
       && dom.document.getElementById('v1403Title').focused === true,
       'V14-03 Ctrl+K choose opens access/firewall and focuses #v1403Title');
 
@@ -2674,7 +2715,7 @@ async function runV14FrameworkVmTests() {
   //     pure DOM without innerHTML/fetch, 0 guest portal exposure, #difficulty/formulas route, Ctrl+K 'формулы' -> #v1405Title,
   //     and interactive VM test (587 rows, page 49 = 11 rows, empty result, retry, allowed sheet navigation, RU/EN switch).
   {
-    const diffSection = html.split('id="panelDifficulty"')[1]?.split('</section>')[0] || '';
+    const diffSection = pageHtml('combat');
     check(diffSection.includes('id="v1405Btn"')
       && diffSection.includes('id="v1405"')
       && diffSection.includes('<h2 id="v1405Title" tabindex="-1"'),
@@ -3195,7 +3236,7 @@ async function runV14FrameworkVmTests() {
   //     pure DOM without innerHTML/fetch/alert/confirm/bsView(..., true), 0 guest exposure,
   //     #access/backups & #access/schedule routes, Ctrl+K 'база'/'таймер', and interactive VM suite.
   {
-    const accessSection = html.split('id="panelAccess"')[1]?.split('</section>')[0] || '';
+    const accessSection = pageHtml('server');
     check(accessSection.includes('id="v1426Btn"')
       && accessSection.includes('id="v1427Btn"')
       && accessSection.includes('id="v1426"')
@@ -4284,7 +4325,7 @@ async function runV14FrameworkVmTests() {
   //     static DOM in #panelDifficulty, exact RU/EN contract labels, pure DOM without innerHTML/fetch/bsView(..., true),
   //     0 guest portal exposure, Ctrl+K routes, and interactive VM tests (presets, preview, partial save, RU->EN draft preservation).
   {
-    const diffSection = html.split('id="panelDifficulty"')[1]?.split('</section>')[0] || '';
+    const diffSection = pageHtml('combat');
     const portalHtmlRaw = read('portal.html');
     const guardJs = scripts.get('js/v14-guard.js') || '';
     const ailJs = scripts.get('js/v14-ailments.js') || '';
@@ -4295,12 +4336,12 @@ async function runV14FrameworkVmTests() {
     const idx06 = diffSection.indexOf('id="v1406"');
     const idx07 = diffSection.indexOf('id="v1407"');
     const idx08 = diffSection.indexOf('id="v1408"');
-    check(idx05 > 0 && idx06 > idx05 && idx07 > idx06 && idx08 > idx07
+    check(idx06 > 0 && idx05 > idx08 && idx07 > idx06 && idx08 > idx07
       && diffSection.includes('id="v1406Btn"') && diffSection.includes('<h2 id="v1406Title" tabindex="-1"')
       && diffSection.includes('id="v1407Btn"') && diffSection.includes('<h2 id="v1407Title" tabindex="-1"')
       && diffSection.includes('id="v1408Btn"') && diffSection.includes('<h2 id="v1408Title" tabindex="-1"')
       && (html.match(/id="bsUnsavedBar"/g) || []).length === 1,
-      'V14-06/07/08 static anchors live in order (1/2/3 after v1405) inside #panelDifficulty with strictly one #bsUnsavedBar');
+      'V14-06/07/08 static anchors live in order (before formulas) inside #pageCombat with strictly one #bsUnsavedBar');
 
     const s05 = html.indexOf('/js/v14-formulas.js');
     const s06 = html.indexOf('/js/v14-guard.js');
@@ -4619,8 +4660,8 @@ async function runV14FrameworkVmTests() {
   //     (presets, previews, pair validation, tincture search auto-open + sync reset, Vaal sequential + mana warning,
   //     category switch without value loss, RU->EN draft preservation, real BS14 route registration & More-menu positions).
   {
-    const diffSection = html.split('id="panelDifficulty"')[1]?.split('</section>')[0] || '';
-    const gemsSection = html.split('id="groupGems"')[1]?.split('</section>')[0] || '';
+    const diffSection = pageHtml('combat');
+    const gemsSection = pageHtml('combat');
     const portalHtmlRaw = read('portal.html');
     const chargesJs = scripts.get('js/v14-charges.js') || '';
     const flasksJs = scripts.get('js/v14-flasks.js') || '';
@@ -4997,7 +5038,7 @@ async function runV14FrameworkVmTests() {
     const socketsJs = scripts.get('js/v14-sockets.js') || '';
     const partyJs = scripts.get('js/v14-party.js') || '';
     const craftSection = html.split('data-page="crafting"')[1]?.split('</section>')[0] || '';
-    const diffSection3 = html.split('data-page="difficulty"')[1]?.split('</section>')[0] || '';
+    const diffSection3 = pageHtml('combat');
     const portalHtml3 = read('portal.html');
 
     check(socketsJs.length > 0 && partyJs.length > 0
@@ -5272,14 +5313,14 @@ async function runV14FrameworkVmTests() {
     const seedsJs = scripts.get('js/v14-seeds.js') || '';
     const portalJsSrc = read('js/portal.js');
     const portalHtmlW2 = read('portal.html');
-    const idolsSectionW2 = html.split('data-page="idols"')[1]?.split('</section>')[0] || '';
-    const uniquesSectionW2 = html.split('data-page="uniques"')[1]?.split('</section>')[0] || '';
+    const idolsSectionW2 = pageHtml('content');
+    const uniquesSectionW2 = pageHtml('balance');
 
     check(tattoosJs.length > 0 && variantsJs.length > 0 && seedsJs.length > 0
       && idolsSectionW2.includes('id="v1428Btn"') && idolsSectionW2.includes('id="v1428"')
       && idolsSectionW2.includes('<h2 id="v1428Title" tabindex="-1"')
-      && idolsSectionW2.includes('id="v1431Btn"') && idolsSectionW2.includes('id="v1431"')
-      && idolsSectionW2.includes('<h2 id="v1431Title" tabindex="-1"')
+      && uniquesSectionW2.includes('id="v1431Btn"') && uniquesSectionW2.includes('id="v1431"')
+      && uniquesSectionW2.includes('<h2 id="v1431Title" tabindex="-1"')
       && uniquesSectionW2.includes('id="v1430Btn"') && uniquesSectionW2.includes('id="v1430"')
       && uniquesSectionW2.includes('<h2 id="v1430Title" tabindex="-1"')
       && html.indexOf('/js/v14-tattoos.js') < html.indexOf('/js/v14-seeds.js')
@@ -5750,7 +5791,7 @@ async function runV14FrameworkVmTests() {
     const craftJs = scripts.get('js/tab-crafting.js') || '';
     const portalHtmlB2 = read('portal.html');
     const craftingSecB2 = html.split('data-page="crafting"')[1]?.split('</section>')[0] || '';
-    const gambaSecB2 = html.split('data-page="gamba"')[1]?.split('</section>')[0] || '';
+    const gambaSecB2 = pageHtml('economy');
     const craftSimBlock = craftingSecB2.split('id="craftSubSim"')[1]?.split('id="v1420Btn"')[0] || '';
     const rcSlice = craftJs.slice(craftJs.indexOf('V14-49: RECOMBINATOR'));
 
@@ -6011,7 +6052,7 @@ async function runV14FrameworkVmTests() {
     }
 
     // Static HTML & League Hub Registry verification
-    const lootSection = html.split('id="groupLoot"')[1]?.split('</section>')[0] || '';
+    const lootSection = pageHtml('loot');
     check(lootSection.includes('id="v1437Btn"') && lootSection.includes('id="v1437"') && lootSection.includes('id="v1437Title"'),
       'V14-37 static anchor exists inside #groupLoot');
 
@@ -6206,8 +6247,8 @@ async function runV14FrameworkVmTests() {
     }
 
     // Static HTML anchors and menu placement checks
-    const gambaSection = html.split('id="panelGamba"')[1]?.split('</section>')[0] || '';
-    const lootSection = html.split('id="groupLoot"')[1]?.split('</section>')[0] || '';
+    const gambaSection = pageHtml('economy');
+    const lootSection = pageHtml('loot');
     check(gambaSection.includes('id="v1441Btn"') && gambaSection.includes('id="v1441"') && gambaSection.includes('id="v1441Title"'),
       'V14-41 static anchor exists inside #panelGamba');
     check(lootSection.includes('id="v1442Btn"') && lootSection.includes('id="v1442"') && lootSection.includes('id="v1442Title"'),
@@ -6408,6 +6449,14 @@ async function runV14FrameworkVmTests() {
     }
     ctx.lang = 'ru';
     for (const id of ['v1448Title','v1448Body','v1448Btn','btnJumpQolDeposit']) mkB2('div',id);
+    for (const id of ['v1443','v1444','v1445']) {
+      const root = b2Dom.document.createElement('div');
+      root.id = id;
+      const title = b2Dom.document.createElement('h2');
+      title.id = id + 'Title';
+      root.append(title);
+      b2Dom.document.body.append(root);
+    }
     for (const slug of privateFiles)
       vm.runInContext(scripts.get('js/v14-'+slug+'.js'),b2w3Ctx,{filename:'v14-'+slug+'.js'});
     check(b2w3Ctx.BS14.forTab('gamba').map(x=>x.key).join(',') === 'recipes,flows,trade,rates' &&
@@ -6488,7 +6537,7 @@ Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
     failures.forEach(msg => console.log('[FAIL] ' + msg));
     process.exitCode = 1;
   } else {
-    console.log('[OK] 15 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
+    console.log('[OK] 12 admin tabs, 9 guest tabs, ' + Object.values(views).flat().length + ' grouped views, ' + refs.size + ' direct JS targets, ' +
       translations + ' RU/EN keys (' + Object.keys(dictionaries).length + ' dictionaries), classic-script scope, HTTP helper, Ctrl+K, bsSync 16-domain VM suite, V14 Wave 1 + Wave 2 (V14-28/30/31/32/33/35/49) + Wave 3 (V14-37/38/39/40/41/42/43/44/45/48) VM suite.');
   }
 }, err => {
