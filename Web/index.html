@@ -40,12 +40,11 @@
     <span id="studioFindLabel"></span><kbd>Ctrl K</kbd>
   </button>
   <div class="hdr-right">
-    <div id="densitySwitch" class="bs-density-switch" role="group">
-      <button type="button" class="bs-density-btn active" id="btnDensityNormal" data-density-mode="normal" aria-pressed="true"></button>
-      <button type="button" class="bs-density-btn" id="btnDensityCompact" data-density-mode="compact" aria-pressed="false"></button>
-    </div>
     <button class="btn" id="btnCopyPatchHdr"></button>
     <button class="btn" id="btnLeagueProfiles"></button>
+    <button type="button" class="btn bs-info-toggle-btn hidden" id="btnHeaderClientNotice" aria-controls="bsClientTooltipNotice" aria-expanded="false">
+      <span class="bs-info-toggle-ico" aria-hidden="true">i</span>
+    </button>
     <button type="button" class="btn bs-guide-btn" id="btnQuickGuide" aria-haspopup="dialog">
       <span class="bs-guide-q" aria-hidden="true">?</span>
       <span id="btnQuickGuideLabel"></span>
@@ -2192,10 +2191,10 @@
         <button type="button" class="view-btn subtab" data-route="gamba/stacked" data-gsub="stacked" id="gSubStacked" aria-controls="gambaSubStacked"></button>
         <button type="button" class="view-btn subtab" data-route="gamba/valdo" data-gsub="valdo" id="gSubValdo" aria-controls="gambaSubValdo"></button>
         <button type="button" class="view-btn subtab" data-route="gamba/faustus" data-gsub="faustus" id="gSubFaustus" aria-controls="gambaSubFaustus"></button>
-        <button type="button" class="view-btn" data-route="gamba/recipes" aria-controls="v1435" id="v1435Btn"></button>
-        <button type="button" class="view-btn" data-route="gamba/flows" aria-controls="v1441" id="v1441Btn"></button>
-        <button type="button" class="view-btn" data-route="gamba/trade" aria-controls="v1443" id="v1443Btn"></button>
-        <button type="button" class="view-btn" data-route="gamba/rates" aria-controls="v1444" id="v1444Btn"></button>
+        <button type="button" class="view-btn subtab" data-route="gamba/recipes" aria-controls="v1435" id="v1435Btn"></button>
+        <button type="button" class="view-btn subtab" data-route="gamba/flows" aria-controls="v1441" id="v1441Btn"></button>
+        <button type="button" class="view-btn subtab" data-route="gamba/trade" aria-controls="v1443" id="v1443Btn"></button>
+        <button type="button" class="view-btn subtab" data-route="gamba/rates" aria-controls="v1444" id="v1444Btn"></button>
       </nav>
     </div>
   <div id="panelGamba" data-domain="gamba" class="bs-page hidden">
@@ -3744,6 +3743,7 @@
     <div class="route-nav">
       <nav role="tablist" class="view-switch">
         <button type="button" class="view-btn bs-subtab" data-route="campaign/campaign" data-sub="campaign" id="dcSubBtnCampaign" data-open="campaign" data-label="campaignTab" aria-controls="panelCampaign"></button>
+        <button type="button" class="view-btn bs-subtab" data-route="campaign/fastcampaign" data-sub="fast" id="dcSubBtnFast" aria-controls="panelFastCampaign"></button>
         <button type="button" class="view-btn bs-subtab" data-route="campaign/campaign/skip" data-sub="skip" id="dcSubBtnSkip" aria-controls="groupCampaign"></button>
         <button type="button" class="view-btn" data-route="campaign/progression" aria-controls="v1404Card" id="routeCampaign0Progression"></button>
         <button type="button" class="view-btn" data-route="campaign/limits" aria-controls="v1421Card" id="routeCampaign0Limits"></button>
@@ -4222,6 +4222,7 @@
             </div>
           </div>
           <div class="studio-notice warning hidden" role="status" id="fcConflict"></div>
+          <div id="fcXpComboBanner" class="dc-xp-combo hidden" aria-live="polite"></div>
           <div class="studio-feature-grid">
             <div class="card">
               <label class="chk-label studio-switch"><input type="checkbox" class="bs-toggle" id="fcEnabled"><span id="fcToggle"></span></label>

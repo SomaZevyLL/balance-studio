@@ -9,9 +9,6 @@ const UI_POLISH_I18N = {
     invalidRange: (min, max) => `Допустимо: ${min} … ${max}`,
     invalidInt: 'Введите целое число',
     invalidNum: 'Введите корректное число',
-    densityNormal: 'Обычный',
-    densityCompact: 'Компактный',
-    densityTitle: 'Плотность строк таблиц и списков',
     unsavedText: 'Несохранённые изменения',
     unsavedDiscard: 'Сбросить',
     unsavedSave: 'Сохранить',
@@ -24,9 +21,6 @@ const UI_POLISH_I18N = {
     invalidRange: (min, max) => `Allowed: ${min} … ${max}`,
     invalidInt: 'Enter a whole number',
     invalidNum: 'Enter a valid number',
-    densityNormal: 'Normal',
-    densityCompact: 'Compact',
-    densityTitle: 'Row density for tables and lists',
     unsavedText: 'Unsaved changes',
     unsavedDiscard: 'Discard',
     unsavedSave: 'Save',
@@ -523,34 +517,9 @@ const UI_POLISH_I18N = {
     }
   });
 
-  // ---- 7. Row Density Switcher (7075 only) ----
-  function applyDensity(mode) {
-    const isAdmin = !!document.getElementById('studioHeader');
-    if (!isAdmin) return;
-    const val = mode === 'compact' ? 'compact' : 'normal';
-    document.body.dataset.density = val;
-    safeStorage.set('bs_density', val);
-    const nBtn = document.getElementById('btnDensityNormal');
-    const cBtn = document.getElementById('btnDensityCompact');
-    if (nBtn) {
-      nBtn.classList.toggle('active', val === 'normal');
-      nBtn.setAttribute('aria-pressed', String(val === 'normal'));
-    }
-    if (cBtn) {
-      cBtn.classList.toggle('active', val === 'compact');
-      cBtn.setAttribute('aria-pressed', String(val === 'compact'));
-    }
-    window.syncStudioHeaderHeight();
-  }
-
+  // ---- 7. Shared UI Polish Localization & Init ----
   window.localizeUiPolish = function localizeUiPolish() {
     const t = uiT();
-    const sw = document.getElementById('densitySwitch');
-    if (sw) sw.title = t.densityTitle;
-    const nBtn = document.getElementById('btnDensityNormal');
-    const cBtn = document.getElementById('btnDensityCompact');
-    if (nBtn) nBtn.textContent = t.densityNormal;
-    if (cBtn) cBtn.textContent = t.densityCompact;
     const uTxt = document.getElementById('bsUnsavedText');
     const uDis = document.getElementById('btnUnsavedDiscard');
     const uSav = document.getElementById('btnUnsavedSave');
@@ -562,18 +531,11 @@ const UI_POLISH_I18N = {
   function initPolish() {
     const hdr = document.getElementById?.('studioHeader');
     if (hdr) {
-      applyDensity(safeStorage.get('bs_density') || 'normal');
-      const nBtn = document.getElementById('btnDensityNormal');
-      const cBtn = document.getElementById('btnDensityCompact');
-      if (nBtn) nBtn.onclick = () => applyDensity('normal');
-      if (cBtn) cBtn.onclick = () => applyDensity('compact');
       window.syncStudioHeaderHeight();
       if (typeof ResizeObserver !== 'undefined') {
         new ResizeObserver(() => window.syncStudioHeaderHeight()).observe(hdr);
       }
       window.addEventListener?.('resize', window.syncStudioHeaderHeight);
-    } else if (document.body) {
-      document.body.dataset.density = 'normal';
     }
     window.localizeUiPolish();
     document.addEventListener('click', e => {

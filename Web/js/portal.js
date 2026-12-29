@@ -205,7 +205,7 @@
       gambaAncient: 'Древняя сфера (Ancient Orb)',
       gambaVoidborn: 'Ключ Реликвария (Voidborn Reliquary)',
       gambaStacked: 'Набор гадальных карт (Stacked Deck)',
-      gambaValdo: 'Valdo\'s Puzzle Box',
+      gambaValdo: 'Шкатулка Вальдо',
       useLootW: 'Учитывает веса из «Лута»',
       baseChance: 'Базовый шанс уника',
       tierBoost: 'Тир-буст редких',
@@ -285,8 +285,8 @@
       v14VariantsCounterDetail: (items, rows) => `Предметов: ${items} · строк свойств: ${rows}`,
       v14VariantsModCount: n => `Свойств: ${n}`,
       v14VariantsErr: 'Не удалось загрузить варианты уникальных предметов.',
-      v14SeedsTab: 'Самоцветы Бездны',
-      v14SeedsTitle: 'Самоцветы Бездны',
+      v14SeedsTab: 'Вневременные самоцветы',
+      v14SeedsTitle: 'Вневременные самоцветы',
       v14SeedsMain: 'Версия',
       v14SeedsSecond: 'Номер самоцвета',
       v14SeedsMore: 'Узел дерева',
@@ -300,15 +300,15 @@
       v14SeedsPickerLoading: 'Загрузка узлов дерева…',
       v14SeedsPickerFallback: 'Введите числовой ID узла справа, если список узлов не загружен.',
       v14SeedsIfAffected: 'Если узел затронут: расчёт показывает эффект преобразования при попадании узла в область действия самоцвета (принадлежность зависит от гнезда, пути и класса).',
-      v14SeedsV11Path: 'Самоцвет Бездны №11 (Reclaimed Malevolence) зависит от проложенного пути от гнезда самоцвета до старта класса персонажа.',
+      v14SeedsV11Path: 'Вневременной самоцвет №11 (Reclaimed Malevolence) зависит от проложенного пути от гнезда самоцвета до старта класса персонажа.',
       v14SeedsIdle: 'Выберите узел в списке слева или введите его ID, укажите версию (7…11) и номер (100…8000), затем нажмите «Рассчитать».',
       v14SeedsNodePh: 'Например, 26725',
       v14SeedsNodeHint: 'Числовой идентификатор узла пассивного дерева (1…65535).',
-      v14SeedsVer7: 'Самоцвет Бездны №7',
-      v14SeedsVer8: 'Самоцвет Бездны №8',
-      v14SeedsVer9: 'Самоцвет Бездны №9',
-      v14SeedsVer10: 'Самоцвет Бездны №10',
-      v14SeedsVer11: 'Самоцвет Бездны №11 · зависимость от пути',
+      v14SeedsVer7: 'Вневременной самоцвет №7',
+      v14SeedsVer8: 'Вневременной самоцвет №8',
+      v14SeedsVer9: 'Вневременной самоцвет №9',
+      v14SeedsVer10: 'Вневременной самоцвет №10',
+      v14SeedsVer11: 'Вневременной самоцвет №11 · зависимость от пути',
       v14SeedsReplaces: 'Заменяет узел',
       v14SeedsAdds: 'Добавляет к узлу',
       v14SeedsCondBadge: 'Если узел затронут',
@@ -539,7 +539,7 @@
       gambaAncient: 'Ancient Orb',
       gambaVoidborn: 'Voidborn Reliquary Key',
       gambaStacked: 'Stacked Deck',
-      gambaValdo: 'Valdo\'s Puzzle Box',
+      gambaValdo: 'Valdo\u2019s Puzzle Box',
       useLootW: 'Uses Loot tab weights',
       baseChance: 'Base unique chance',
       tierBoost: 'Rare tier boost',
@@ -619,8 +619,8 @@
       v14VariantsCounterDetail: (items, rows) => `Items: ${items} · modifier rows: ${rows}`,
       v14VariantsModCount: n => `Modifiers: ${n}`,
       v14VariantsErr: 'Could not load unique item variants.',
-      v14SeedsTab: 'Abyss jewels',
-      v14SeedsTitle: 'Abyss jewels',
+      v14SeedsTab: 'Timeless jewels',
+      v14SeedsTitle: 'Timeless jewels',
       v14SeedsMain: 'Version',
       v14SeedsSecond: 'Jewel seed',
       v14SeedsMore: 'Tree node',
@@ -875,7 +875,7 @@
       btn.setAttribute('data-portal-v14-sub', subKey);
       btn.setAttribute('aria-pressed', String(isActive));
       btn.textContent = text;
-      btn.onclick = () => selectPortalTab(tab, { subView: subKey, force: true, renew: true });
+      btn.onclick = () => selectPortalTab(tab, { subView: subKey, force: tab !== 'patchnotes', renew: tab !== 'patchnotes' });
       return btn;
     };
 
@@ -1033,6 +1033,108 @@
 
   const cache = new Map();
   let viewSignal;
+  let changesCacheGen = 0;
+  let changesCache = {
+    key: '',
+    shell: null,
+    subBar: null,
+    pnPane: null,
+    rulesPane: null,
+    pnMounted: false,
+    rulesMounted: false,
+    controller: null,
+  };
+
+  function invalidateChangesCache() {
+    changesCacheGen++;
+    try { changesCache.controller?.abort(); } catch {}
+    changesCache = {
+      key: '',
+      shell: null,
+      subBar: null,
+      pnPane: null,
+      rulesPane: null,
+      pnMounted: false,
+      rulesMounted: false,
+      controller: null,
+    };
+  }
+
+  function syncChangesSubBar(bar, currentSub) {
+    if (!bar) return;
+    bar.querySelectorAll('[data-portal-v14-sub]').forEach(btn => {
+      const isAct = (btn.getAttribute('data-portal-v14-sub') || '') === (currentSub || '');
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-pressed', String(isAct));
+    });
+  }
+
+  function mountCachedChangesView(renew = false) {
+    const rev = data?.revision ?? data?.generatedAt ?? data?.counts?.total ?? 0;
+    const targetKey = `${lang}:${rev}:${changesCacheGen}`;
+    const wantRules = activePortalSub === 'rules';
+
+    if (renew || !changesCache.shell || changesCache.key !== targetKey) {
+      invalidateChangesCache();
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : { signal: { aborted: false, addEventListener() {}, removeEventListener() {} }, abort() {} };
+      const shell = document.createElement('div');
+      shell.setAttribute('data-portal-changes-shell', '1');
+      const subBar = createPortalSubNavBar('patchnotes');
+      const pnPane = document.createElement('div');
+      pnPane.setAttribute('data-portal-changes-pane', 'patchnotes');
+      const rulesPane = document.createElement('div');
+      rulesPane.setAttribute('data-portal-changes-pane', 'rules');
+      rulesPane.setAttribute('data-portal-v14-body', 'patchnotes/rules');
+      if (subBar) shell.append(subBar);
+      shell.append(pnPane, rulesPane);
+      changesCache = {
+        key: `${lang}:${rev}:${changesCacheGen}`,
+        shell,
+        subBar,
+        pnPane,
+        rulesPane,
+        pnMounted: false,
+        rulesMounted: false,
+        controller: ctrl,
+      };
+    }
+
+    const host = $('pContent');
+    if (host.firstElementChild !== changesCache.shell) {
+      host.replaceChildren(changesCache.shell);
+    }
+    syncChangesSubBar(changesCache.subBar, activePortalSub);
+    changesCache.pnPane.hidden = wantRules;
+    changesCache.rulesPane.hidden = !wantRules;
+
+    const cacheSig = changesCache.controller.signal;
+    if (wantRules) {
+      if (!changesCache.rulesMounted) {
+        changesCache.rulesMounted = true;
+        const rulesEntry = getPortalSubView('patchnotes', 'rules');
+        if (rulesEntry) {
+          const req = viewRequest('patchnotes/rules', cacheSig);
+          return rulesEntry.render(changesCache.rulesPane, { lang, request: req, signal: cacheSig, esc, tr, showToast });
+        }
+      }
+      return;
+    }
+
+    if (!changesCache.pnMounted) {
+      changesCache.pnMounted = true;
+      const pnReq = viewRequest('patchnotes', cacheSig);
+      pnReq.refresh = () => {
+        if (cacheSig.aborted) return;
+        for (const [k, entry] of cache) if (entry.tab === 'patchnotes') cache.delete(k);
+        invalidateChangesCache();
+        renderContent(true);
+      };
+      const links = [[data.counts?.ladderEnabled === false ? 'challenges' : 'ladder',
+        data.counts?.ladderEnabled === false ? t().tabChallenges : t().tabLadder], ['trees', tr('Деревья', 'Trees')]];
+      return patchNotes.mount(changesCache.pnPane, lang, true, showToast, pnReq, null, cacheSig,
+        links.map(([tab, label]) => ({ label, open: () => selectPortalTab(tab) })));
+    }
+  }
   function viewRequest(tab, signal) {
     async function request(url, options = {}) {
       const read = (options.method || 'GET').toUpperCase() === 'GET';
@@ -1099,6 +1201,11 @@
 
   function renderContent(renew = false) {
     if (!data) return;
+    if (activeTab === 'patchnotes' && (!activePortalSub || activePortalSub === 'rules')) {
+      const signal = bsView('patchnotes', false);
+      if (viewSignal !== signal) viewSignal = signal;
+      return mountCachedChangesView(renew);
+    }
     const viewKey = activePortalSub && getPortalSubView(activeTab, activePortalSub)
       ? `${activeTab}/${activePortalSub}`
       : activeTab;
@@ -2050,6 +2157,7 @@
       const r = await fetch('/api/portal/summary?view=header', { cache: 'no-store' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       data = await r.json();
+      invalidateChangesCache();
       portalLoadFailed = false;
       $('pTabs')?.removeAttribute('data-portal-offline');
       applyStaticLabels();
@@ -2089,7 +2197,7 @@
       cosmetics: ' косметика питомцы убежища скины коллекция pets hideouts collection',
       filter: ' фильтр лута лутфильтр строгость правила loot filter strictness',
       labyrinth: ' лабиринт карта маршрут изаро аргус святыни ключи labyrinth lab map izaro argus',
-      trees: ' деревья пассивки дерево самоцветы бездны trees passives abyss jewels seeds',
+      trees: ' деревья пассивки дерево вневременные самоцветы бездны trees passives timeless abyss jewels seeds',
       dropfeed: ' лента дропа редкий дроп находки события выпадения drop feed drops events finds',
       deaths: ' разбор смертей смерти смерть гибель урон рип death recap deaths death damage rip',
     };
@@ -2210,7 +2318,8 @@
     try {
       const next = resolvePortalRoute('patchnotes', overrideHash);
       const nextSub = activePortalSub;
-      selectPortalTab(next, { subView: nextSub, skipPersist: false, fromHistory: true, force: next === 'core' || next === 'trees' || !!nextSub, renew: next === 'trees' || !!nextSub });
+      const isChanges = next === 'patchnotes' && (!nextSub || nextSub === 'rules');
+      selectPortalTab(next, { subView: nextSub, skipPersist: false, fromHistory: true, force: !isChanges && (next === 'core' || next === 'trees' || !!nextSub), renew: !isChanges && (next === 'trees' || !!nextSub) });
     } finally {
       portalHistoryNavigating = false;
     }
@@ -2228,6 +2337,7 @@
   $('pLangBtn').onclick = () => {
     lang = lang === 'ru' ? 'en' : 'ru';
     if (typeof bsStorage !== 'undefined') bsStorage.setLang(lang);
+    invalidateChangesCache();
     applyStaticLabels();
     renderTabs();
     if (!data && portalLoadFailed) renderPortalErrorState();
@@ -3466,7 +3576,7 @@
     tab: 'trees',
     key: 'seeds',
     title: { ru: PT.ru.v14SeedsTab, en: PT.en.v14SeedsTab },
-    aliases: 'исторический самоцвет бездна сид timeless abyss seed jewel festering vengeance extinguishing grasp baleful dominion destructive aspiration reclaimed malevolence',
+    aliases: 'вневременные самоцветы исторический самоцвет бездна сид timeless abyss seed jewel festering vengeance extinguishing grasp baleful dominion destructive aspiration reclaimed malevolence',
     render: renderPortalV14Seeds,
   });
 

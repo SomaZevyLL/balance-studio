@@ -835,8 +835,8 @@ check(stylesCss.includes('/* === PACKAGE 4: LOOT TAB REDESIGN (TOKEN-ONLY) === *
   }
   check(overview.includes('#combat/guard') && overview.includes('#balance/trees/seeds') && overview.includes('#server/backups'),
     'README.md must document canonical v1.4 routes and legacy alias transitions');
-  check(!/body\.bs-compact|html\[data-density="compact"\]/.test(stylesCss),
-    'styles.css must use body[data-density="compact"] (never dead body.bs-compact or html[data-density="compact"])');
+  check(!/body\.bs-compact|data-density="compact"|\.bs-density-/i.test(stylesCss + '\n' + read('trees.css')),
+    'Compact density mode must be completely removed from styles.css and trees.css');
   {
     const flCs = read('../Server/FormulaLabEngine.cs');
     const anchorBlock = flCs.slice(flCs.indexOf('EditableFieldAnchors'), flCs.indexOf('sealed record CatalogMetaCache'));
@@ -2942,6 +2942,8 @@ async function runV14FrameworkVmTests() {
     check(fDom.document.getElementById('v1405Title')?.textContent === 'Каталог формул'
       && fDom.document.getElementById('v1405ReadOnly') === null
       && lastReqQuery.role === 'editable'
+      && lastReqQuery.group === 'combat'
+      && fDom.document.getElementById('v1405DomainChips')?.children.length === 4
       && fDom.document.getElementById('v1405CntEditable')?.textContent === '136'
       && fDom.document.getElementById('v1405CntCalc')?.textContent === '33'
       && fDom.document.getElementById('v1405CntDiag')?.textContent === '418'
@@ -2951,7 +2953,20 @@ async function runV14FrameworkVmTests() {
       && fRows.children.length === 2
       && row0Status === 'Исходное'
       && fRows.children[1].children[4].children[1].textContent === 'max(1, round(base_fee * 2))',
-      'V14-05 VM defaults to Editable (136), removes Read-only header badge, shows honest range 1–2 of 136, eliminates ИсходноеИсходноеv1 duplicate, and renders safe textContent');
+      'V14-05 VM defaults to Editable + combat domain chips (136), removes Read-only header badge, shows honest range 1–2 of 136, eliminates ИсходноеИсходноеv1 duplicate, and renders safe textContent');
+
+    // Searching in Editable auto-expands domain from combat -> all across all 136 editable formulas
+    const fQueryInp = fDom.document.getElementById('v1405Query');
+    fQueryInp.value = 'faustus';
+    fQueryInp.onkeydown({ key: 'Enter', preventDefault() {} });
+    await new Promise(r => setTimeout(r, 0));
+    check(lastReqQuery.group === 'all' && lastReqQuery.q === 'faustus',
+      'V14-05 search query auto-switches domain from combat to all');
+    fQueryInp.value = '';
+    fQueryInp.onkeydown({ key: 'Enter', preventDefault() {} });
+    await new Promise(r => setTimeout(r, 0));
+    check(lastReqQuery.group === 'combat' && !lastReqQuery.q,
+      'V14-05 clearing search restores combat domain default');
 
     // Allowed sheet button opens #gamba/faustus & queues field focus
     const openBtn = fRows.children[1].children[5].children[0];
@@ -5732,7 +5747,7 @@ async function runV14FrameworkVmTests() {
     w2Ctx.lang = 'ru';
     const root31 = w2Dom.document.getElementById('v1431');
     w2Ctx.v14Seeds.enter(root31);
-    check(w2Dom.document.getElementById('v1431Title')?.textContent === 'Самоцветы Бездны'
+    check(w2Dom.document.getElementById('v1431Title')?.textContent === 'Вневременные самоцветы'
       && w2Dom.document.getElementById('v1431Main')?.textContent === 'Версия'
       && w2Dom.document.getElementById('v1431Second')?.textContent === 'Номер самоцвета'
       && w2Dom.document.getElementById('v1431More')?.textContent === 'Узел дерева'
@@ -5763,7 +5778,7 @@ async function runV14FrameworkVmTests() {
     await new Promise(r => setTimeout(r, 0));
     const en31 = walkDomW2(root31);
     check(!/[а-яё]/i.test(en31)
-      && w2Dom.document.getElementById('v1431Title')?.textContent === 'Abyss jewels'
+      && w2Dom.document.getElementById('v1431Title')?.textContent === 'Timeless jewels'
       && w2Dom.document.getElementById('v1431Main')?.textContent === 'Version'
       && w2Dom.document.getElementById('v1431Second')?.textContent === 'Jewel seed'
       && w2Dom.document.getElementById('v1431More')?.textContent === 'Tree node'
@@ -5850,7 +5865,7 @@ async function runV14FrameworkVmTests() {
       matchMedia: () => ({ matches: false }),
       HTMLElement: function HTMLElement() {},
       patchI18N: { ru: { title: 'Патчноут' }, en: { title: 'Patch Notes' } },
-      TREE_I18N: { ru: { character: 'Персонаж', atlas: 'Атлас', breach: 'Breach' }, en: { character: 'Character', atlas: 'Atlas', breach: 'Breach' } },
+      TREE_I18N: { ru: { character: 'Персонаж', atlas: 'Атлас', breach: 'Разлом' }, en: { character: 'Character', atlas: 'Atlas', breach: 'Breach' } },
       CORE_I18N: { ru: { check: 'Проверка', content: 'Контент', mods: 'Моды' }, en: { check: 'Check', content: 'Content', mods: 'Mods' } },
       patchNotes: { mount: () => {} },
       corePanel: Object.assign(() => {}, { setView: () => {} }),
@@ -5916,7 +5931,7 @@ async function runV14FrameworkVmTests() {
     // Check #trees/seeds on portal (searchable node picker + notice visible BEFORE calculation, RU & EN 0 Cyrillic)
     gpCtx.__portalW2.selectPortalTab('trees', { subView: 'seeds', force: true, renew: true });
     await new Promise(r => setTimeout(r, 5));
-    check(gpDom.document.getElementById('v1431Title')?.textContent === 'Самоцветы Бездны'
+    check(gpDom.document.getElementById('v1431Title')?.textContent === 'Вневременные самоцветы'
       && gpDom.document.getElementById('v1431PortalNodeSearch') !== null
       && gpDom.document.getElementById('v1431PortalNotice')?.textContent.includes('Если узел затронут'),
       'Portal #trees/seeds shows passive node picker and "Если узел затронут" notice BEFORE calculation');
@@ -5925,7 +5940,7 @@ async function runV14FrameworkVmTests() {
     await new Promise(r => setTimeout(r, 5));
     const gpEnSeeds = walkDomW2(gpDom.document.getElementById('v1431'));
     check(!/[а-яё]/i.test(gpEnSeeds)
-      && gpDom.document.getElementById('v1431Title')?.textContent === 'Abyss jewels'
+      && gpDom.document.getElementById('v1431Title')?.textContent === 'Timeless jewels'
       && gpDom.document.getElementById('v1431PortalNotice')?.textContent.includes('If affected'),
       'Portal #trees/seeds EN shows "If affected" with 0 Cyrillic');
 
@@ -6782,7 +6797,100 @@ function runP1ContractChecks() {
   }
 }
 
+function runP15ContractChecks() {
+  const polishJs = read('js/ui-polish.js');
+  const treesCss = read('trees.css');
+  const aJs = read('js/app.js');
+  const gJs = read('js/guide.js');
+  const pJs = read('js/portal.js');
+  const diffJs = read('js/tab-difficulty.js');
+  const treesJs = read('js/trees-canvas.js');
+  const flasksJs = read('js/v14-flasks.js');
+  const skillsJs = read('js/v14-skills.js');
+  const chargesJs = read('js/v14-charges.js');
+  const partyJs = read('js/v14-party.js');
+  const formulasJs = read('js/v14-formulas.js');
+  const ratesJs = read('js/v14-rates.js');
+  const flowsJs = read('js/v14-flows.js');
+  const seedsJs = read('js/v14-seeds.js');
+
+  // 1) Compact density mode completely removed
+  check(!ids.has('densitySwitch') && !ids.has('btnDensityNormal') && !ids.has('btnDensityCompact')
+    && !/bs_density|applyDensity|dataset\.density|densityCompact/i.test(polishJs),
+    'P1.5-1: compact density mode removed from HTML, CSS, and ui-polish.js');
+
+  // 2) Info banner :7076 without parentheses, 0px collapse, (i) toggle in header
+  check(!dictionaries.I18N.ru.clientTooltipNotice.includes('(:7076)')
+    && !dictionaries.I18N.en.clientTooltipNotice.includes('(:7076)')
+    && dictionaries.I18N.ru.clientTooltipNotice.includes(':7076')
+    && dictionaries.I18N.en.clientTooltipNotice.includes(':7076')
+    && !gJs.includes('(:7076)')
+    && ids.has('btnHeaderClientNotice')
+    && /#bsClientTooltipNotice\.is-collapsed\s*\{[^}]*display:\s*none/i.test(stylesCss),
+    'P1.5-2: info banner drops (:7076) parentheses, collapses to display:none, and exposes header (i) button');
+
+  // 3) Centered 12-tab header with pure-DOM monochrome SVG icons
+  check(/#studioHeader\s+\.tabs\s*\{[^}]*justify-content:\s*center/i.test(stylesCss)
+    && aJs.includes('NAV_SVG_SHAPES') && aJs.includes('createNavSvgElement') && aJs.includes('createElementNS')
+    && pages.every(k => aJs.includes(`${k}: [[`)),
+    'P1.5-3: 12 header tabs centered with pure-DOM SVG icon definitions');
+
+  // 4) Balance -> Trees: no width jump, Balance L2 icons, RU Разлом & Вневременные самоцветы
+  check(!treesCss.includes('main:has(#panelTrees:not(.hidden))')
+    && ['balance:gems', 'balance:uniques', 'balance:trees'].every(k => aJs.includes(`'${k}'`))
+    && routes.labels['trees/breach'][0] === 'Разлом' && routes.labels['trees/breach'][1] === 'Breach'
+    && routes.labels['idols/seeds'][0] === 'Вневременные самоцветы' && routes.labels['idols/seeds'][1] === 'Timeless jewels'
+    && treesJs.includes("breach: 'Разлом'")
+    && seedsJs.includes("title: 'Вневременные самоцветы'") && seedsJs.includes("title: 'Timeless jewels'")
+    && pJs.includes("v14SeedsTab: 'Вневременные самоцветы'") && pJs.includes("v14SeedsTab: 'Timeless jewels'"),
+    'P1.5-4: Trees width jump removed, Balance L2 icons wired, RU Разлом & Вневременные самоцветы applied');
+
+  // 5) Combat 2-column balance
+  check(flasksJs.includes("'bsu-masonry'") && flasksJs.includes("'bsu-inner-grid-2'")
+    && skillsJs.includes("'bsu-masonry'")
+    && chargesJs.includes("'bsu-stretch'") && chargesJs.includes("'bsu-inner-grid-3'")
+    && partyJs.includes("'bsu-stretch'"),
+    'P1.5-5: Combat subtabs use balanced masonry/stretch grids');
+
+  // 6) Difficulty -> League Mechanics color tokens + RU localization
+  check(diffJs.includes('DC_LEAGUE_UI') && diffJs.includes('dc-lg-ico') && diffJs.includes('data-dc-lg-key')
+    && stylesCss.includes('--dc-lg-breach:') && stylesCss.includes('[data-dc-lg-key="breach"]'),
+    'P1.5-6: Difficulty League Mechanics have :root color tokens, icons, and RU localization');
+
+  // 7) Combat -> Formulas combat default + quick domain chips
+  check(formulasJs.includes("group: 'combat'") && formulasJs.includes('v1405DomainChips')
+    && formulasJs.includes('bsu-domain-chips'),
+    'P1.5-7: Formulas defaults to combat domain with quick domain filter chips');
+
+  // 8) Economy Valdo RU, 10 icons, clean switch, 0 false Rates toast
+  const econSec = pageHtml('economy');
+  const econSubCount = (econSec.match(/class="view-btn subtab"/g) || []).length;
+  check(routes.labels['gamba/valdo'][0] === 'Вальдо' && routes.labels['gamba/valdo'][1] === 'Valdo'
+    && dictionaries.I18N.ru.gValdoTitle === 'Шкатулка Вальдо'
+    && pJs.includes("gambaValdo: 'Шкатулка Вальдо'")
+    && econSubCount === 10
+    && ['econ:gamba/recipes', 'econ:gamba/flows', 'econ:gamba/trade', 'econ:gamba/rates'].every(k => aJs.includes(`'${k}'`))
+    && flowsJs.includes('.gamba-sub-lbl')
+    && ratesJs.includes('silentError: true'),
+    'P1.5-8: Economy translates Valdo, renders 10 unified subtab icons, preserves labels, and silences false Rates load toasts');
+
+  // 9) QoL clean Progression & isolated Fast Acts subtab
+  const campSec = pageHtml('campaign');
+  check(campSec.includes('id="dcSubBtnFast"') && campSec.includes('data-route="campaign/fastcampaign"')
+    && campSec.includes('id="fcXpComboBanner"')
+    && routes.labels['campaign/fastcampaign'][0] === 'Ускорение' && routes.labels['campaign/fastcampaign'][1] === 'Fast Acts'
+    && stylesCss.includes('#pageCampaign[data-route-path="campaign/progression"]')
+    && stylesCss.includes('#pageCampaign[data-route-path="campaign/fastcampaign"]')
+    && stylesCss.includes('#pageCampaign[data-route-path="campaign/campaign"]'),
+    'P1.5-9: QoL isolates Progression and Fast Acts subtabs and separates duplicate Acts XP controls');
+
+  // 10) Portal PatchNotes <-> Rules cached DOM switch
+  check(pJs.includes('changesCache') && pJs.includes('mountCachedChangesView') && pJs.includes('invalidateChangesCache'),
+    'P1.5-10: Portal caches PatchNotes DOM and toggles Rules via visibility without rebuild/refetch');
+}
+
 runP1ContractChecks();
+runP15ContractChecks();
 Promise.all([runBsSyncVmTests(), runV14FrameworkVmTests()]).then(() => {
   if (failures.length) {
     failures.forEach(msg => console.log('[FAIL] ' + msg));

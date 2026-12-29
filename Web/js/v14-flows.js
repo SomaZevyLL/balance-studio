@@ -458,7 +458,14 @@ const v14Flows = (() => {
     const titleEl = document.getElementById('v1441Title');
     if (titleEl) titleEl.textContent = t.title;
     const btnEl = document.getElementById('v1441Btn');
-    if (btnEl) btnEl.textContent = t.btn;
+    if (btnEl) {
+      const rLbl = typeof studioRoutes !== 'undefined' && studioRoutes.labels?.['gamba/flows'];
+      const txt = rLbl ? rLbl[curLang() === 'en' ? 1 : 0] : t.btn;
+      const lbl = btnEl.querySelector?.('.gamba-sub-lbl, .tab-label');
+      if (lbl) lbl.textContent = txt;
+      else if (typeof setTabButtonText === 'function') setTabButtonText(btnEl, txt);
+      else btnEl.textContent = txt;
+    }
 
     ui.subtitle.textContent = t.subtitle;
     ui.controlsTitle.textContent = t.controlsTitle;

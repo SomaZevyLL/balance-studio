@@ -781,7 +781,7 @@ const v14Charges = (() => {
       ],
     });
 
-    const grid = BSUI.createGroupGrid();
+    const grid = BSUI.createGroupGrid('bsu-stretch');
 
     const cDur = BSUI.createGroupCard({ id: 'v1409CardDur', titleId: 'v1409Main' });
     cDur.body.append(makePercentRow('v:' + ROWS[0].id, 'v1409_f_' + ROWS[0].i18n, ROWS[0].min, ROWS[0].max, ROWS[0].id), makePlusLSubBlock(ROWS[1]));
@@ -800,7 +800,7 @@ const v14Charges = (() => {
       titleId: 'v1409RageTitle',
       descId: 'v1409RageDelayHint',
       fullWidth: true,
-      bodyClass: 'bsu-inner-grid-2',
+      bodyClass: 'bsu-inner-grid-3',
     });
     cRage.body.append(
       makePercentRow('v:' + ROWS[4].id, 'v1409_f_' + ROWS[4].i18n, ROWS[4].min, ROWS[4].max, ROWS[4].id),

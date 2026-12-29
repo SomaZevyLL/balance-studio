@@ -135,30 +135,29 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
     await click('.tree-only');
     await until('treePaint.paths.includes(1)', 'restored build edges');
   }
-  for (const lang of ['ru', 'en']) for (const width of [1366, 1920]) for (const density of ['normal', 'compact']) {
+  for (const lang of ['ru', 'en']) for (const width of [1366, 1920]) {
     const height = width === 1366 ? 768 : 1080;
+    const altUrl = width === 1920;
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     for (const guest of [false, true]) {
       const scope = guest ? 'portal' : 'admin';
       const url = 'http://localhost:' + (7075 + Number(guest)) + '/';
       const setup = await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         localStorage.setItem('bs_lang', '${lang}');
-        localStorage.setItem('bs_density', '${density}');
         localStorage.setItem('bs_${scope}_tab', '${guest ? 'patchnotes' : 'gems'}');
         localStorage.setItem('bs_${scope}_subtabs', '{"trees":"character"}');` });
       const graphCount = () => hits('/api/trees/graph');
       const count = graphCount();
-      await send('Page.navigate', { url: url + (density === 'compact' ? '#trees/atlas' : '?tab=trees&sub=atlas') });
+      await send('Page.navigate', { url: url + (altUrl ? '#trees/atlas' : '?tab=trees&sub=atlas') });
       await wait(150);
       await ready('atlas');
       await send('Page.removeScriptToEvaluateOnNewDocument', setup);
-      if (guest) await js(`document.body.dataset.density='${density}'`);
       assert.equal(graphCount(), count + 1);
       assert(await js("document.querySelector('.tree-tools select').options.length > 1"));
       await until(`new Set(treePaint.labels).size >= 37 &&
         Array.from(document.querySelectorAll('.tree-tools optgroup option'))
           .every(o => treePaint.labels.includes(o.textContent.split(' · ')[0]))`, 'Atlas overview labels in ' + lang);
-      const inspectLayout = !guest && width === 1366 && lang === 'ru' && density === 'normal';
+      const inspectLayout = !guest && width === 1366 && lang === 'ru';
       if (inspectLayout) {
         await capture('atlas');
         const harvest = await js("Array.from(document.querySelectorAll('.tree-tools option')).find(o => o.textContent.startsWith('Harvest')).value");
@@ -384,7 +383,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
           picker.dispatchEvent(new Event('change'));
         })()`);
         await until("document.querySelector('.tree-dialog [name=mode]')");
-        await setVal('.tree-dialog [name=mode]', density === 'compact' ? 'replace' : 'merge', 'change');
+        await setVal('.tree-dialog [name=mode]', altUrl ? 'replace' : 'merge', 'change');
         await click('.tree-preview');
         await until("document.querySelector('.tree-apply:enabled')");
         const restored = await save('.tree-apply', 'import');
@@ -417,11 +416,10 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       const labels = await js('TREE_I18N.' + lang + '.branchNames.slice().sort()');
       await checkIslands(labels);
       await js(`bsStorage.setSubtab('bs_${scope}_subtabs', 'trees', 'atlas')`);
-      await js(`history.replaceState(null, '', '${density === 'compact' ? '?tab=trees&sub=breach' : '#trees/breach'}')`);
+      await js(`history.replaceState(null, '', '${altUrl ? '?tab=trees&sub=breach' : '#trees/breach'}')`);
       await send('Page.reload', { ignoreCache: true });
       await wait(230);
       await ready('breach');
-      if (guest) await js(`document.body.dataset.density='${density}'`);
       await checkIslands(labels);
       assert.equal(await js('wrongFrames'), 0);
       assert.equal(await js('new Set(treePaint.tones).size'), 4);
@@ -437,7 +435,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       })()`);
       assert(breachFit.boxCount === 4 && breachFit.clippedBoxes.length === 0 && breachFit.clippedNodes.length === 0,
         'Breach fit clipping detected: ' + JSON.stringify(breachFit));
-      if (process.env.BS_TREE_SCREENSHOTS && !guest && density === 'normal')
+      if (process.env.BS_TREE_SCREENSHOTS && !guest)
         await capture(`breach-${lang}-${width}`);
       // Regression check: real hover + real mouse click on a Breach node on <canvas> opens inspector (no search box).
       const targetPt = await js(`(() => {
@@ -457,7 +455,7 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: targetPt.x, y: targetPt.y, button: 'left', clickCount: 1 });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: targetPt.x, y: targetPt.y, button: 'left', clickCount: 1 });
       await until("document.querySelector('.tree-inspect .tree-meta') && document.querySelector('.tree-inspect h3')", 'Breach canvas click opens Node inspector');
-      if (process.env.BS_TREE_SCREENSHOTS && !guest && lang === 'ru' && width === 1366 && density === 'normal')
+      if (process.env.BS_TREE_SCREENSHOTS && !guest && lang === 'ru' && width === 1366)
         await capture('breach-selected-ru-1366');
       await select(breachNode);
       await until("document.querySelector('.tree-diff')");
@@ -494,12 +492,12 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
         await setVal('.tree-breach [name=cap0]', '16');
         await save('.breach-save button', 'breach/save');
       }
-      console.log('[Chrome Breach]', scope, lang, width, density, 'Genesis Tree, 4 pills, 0 clipped, canvas click OK, 0 wrong frames');
+      console.log('[Chrome Breach]', scope, lang, width, 'Genesis Tree, 4 pills, 0 clipped, canvas click OK, 0 wrong frames');
       if (guest) {
         await click('[data-ptab="patchnotes"]');
         await until(`document.querySelector('#pn-trees')?.innerText.includes('#${node.graphId}')`, 'tree patch notes');
       }
-      console.log('[Chrome trees]', scope, lang, width, density, expected.length, 'islands, 0 overlaps, 0 wrong frames, OK');
+      console.log('[Chrome trees]', scope, lang, width, expected.length, 'islands, 0 overlaps, 0 wrong frames, OK');
     }
     await send('Page.navigate', { url: 'http://localhost:7075/?tab=trees&sub=character' });
     await until("location.port === '7075' && document.querySelector('.tree-reset')");
@@ -524,5 +522,4 @@ module.exports = async function verifyTrees({ send, js, click, mouseClick, setVa
   await send('Page.navigate', { url: 'http://localhost:7075/?tab=trees&sub=character' });
   await until("location.port === '7075' && document.querySelector('.tree-reset')");
   await ready('character');
-  await js("bsStorage.set('bs_density', 'normal')");
 };

@@ -51,9 +51,8 @@
   --tree-maps: rgb(200 169 113);
   --tree-steel: rgb(137 162 185);
 }
-/* Passive trees share the viewport between the map and a scrolling inspector. */
-main:has(#panelTrees:not(.hidden)) { max-width: none; padding: 12px 16px; }
-#panelTrees .tree-view { height: max(430px, calc(100dvh - var(--bs-hdr-h, 96px) - var(--bs-subnav-h, 44px) - 36px)); }
+/* Passive trees share the stable main container width with Gems/Uniques/Seeds (0px width jump). */
+#panelTrees .tree-view { height: max(430px, calc(100dvh - var(--bs-hdr-h, 96px) - var(--bs-subnav-h, 44px) - var(--bs-notice-h, 0px) - 56px)); }
 .portal-shell:has(.tree-view) { height: 100dvh; min-height: 640px; }
 #pContent:has(.tree-view) { flex: 1; min-height: 0; }
 .tree-view {

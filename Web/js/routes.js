@@ -24,8 +24,8 @@ const studioRoutes = (() => {
     'uniques/variants': ['Варианты', 'Variants'],
     'trees': ['Персонаж', 'Character'],
     'trees/atlas': ['Атлас', 'Atlas'],
-    'trees/breach': ['Breach', 'Breach'],
-    'idols/seeds': ['Самоцветы Бездны', 'Abyss jewels'],
+    'trees/breach': ['Разлом', 'Breach'],
+    'idols/seeds': ['Вневременные самоцветы', 'Timeless jewels'],
     'difficulty/guard': ['Защита и криты', 'Defences and crits'],
     'difficulty/ailments': ['Состояния', 'Ailments'],
     'difficulty/recovery': ['Восстановление', 'Recovery'],
@@ -56,7 +56,7 @@ const studioRoutes = (() => {
     'gamba/ancient': ['Древняя', 'Ancient'],
     'gamba/voidborn': ['Ключ', 'Key'],
     'gamba/stacked': ['Набор', 'Deck'],
-    'gamba/valdo': ['Valdo', 'Valdo'],
+    'gamba/valdo': ['Вальдо', 'Valdo'],
     'gamba/faustus': ['Фаустус', 'Faustus'],
     'gamba/recipes': ['Рецепты SSF', 'SSF recipes'],
     'gamba/flows': ['Находки', 'Finds'],
@@ -69,6 +69,7 @@ const studioRoutes = (() => {
     'idols/tattoos': ['Татуировки', 'Tattoos'],
     'idols/paragon': ['Парагон', 'Paragon'],
     'campaign/campaign': ['Акты', 'Acts'],
+    'campaign/fastcampaign': ['Ускорение', 'Fast Acts'],
     'campaign/campaign/skip': ['Пропуск', 'Skip'],
     'campaign/progression': ['Прогрессия', 'Progression'],
     'campaign/limits': ['Лимиты и золото', 'Limits and gold'],
@@ -98,6 +99,7 @@ const studioRoutes = (() => {
     'access/history': 'server/history',
     'idols/paragon': 'content/paragon',
     'campaign/campaign/skip': 'qol/skip',
+    'campaign/fastcampaign': 'qol/fastcampaign',
     'campaign/campaign': 'qol/acts',
     campaign: 'qol',
     gems: 'balance/gems', uniques: 'balance/uniques', trees: 'balance/trees',
@@ -113,6 +115,7 @@ const studioRoutes = (() => {
     'qol/paragon': 'idols/paragon',
     'content/paragon': 'idols/paragon',
     'campaign/skip': 'campaign/campaign/skip',
+    'campaign/campaign/fastcampaign': 'campaign/fastcampaign',
   };
   const defaults = { balance: 'gems', combat: 'difficulty/guard', campaign: 'campaign/campaign', qol: 'campaign/campaign', server: 'access' };
   const inverse = Object.fromEntries(Object.entries(prefixes).map(([key, path]) => [path, key]));

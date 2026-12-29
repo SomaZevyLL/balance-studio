@@ -22,6 +22,10 @@ const V14_FORMULAS_I18N = {
     groupCombat: 'Бой и защита',
     groupLeague: 'Лиговые механики',
     groupOther: 'Прочие расчёты',
+    chipCombat: 'Бой',
+    chipAll: 'Все',
+    chipLeague: 'Лиги',
+    chipOther: 'Прочее',
     sourceCode: 'База игры',
     sourceTable: 'Таблица',
     sourceStudio: 'Студия',
@@ -120,6 +124,10 @@ const V14_FORMULAS_I18N = {
     groupCombat: 'Combat & defences',
     groupLeague: 'League mechanics',
     groupOther: 'Other calculations',
+    chipCombat: 'Combat',
+    chipAll: 'All',
+    chipLeague: 'Leagues',
+    chipOther: 'Other',
     sourceCode: 'Game base',
     sourceTable: 'Table',
     sourceStudio: 'Studio',
@@ -216,13 +224,17 @@ const v14Formulas = (() => {
   let diagNotice = null;
   let loadErrNotice = null;
   let pagerUi = null;
+  let domainChipsWrap = null;
+  let userPickedGroup = false;
   const modeTabBtns = new Map();
+  const domainChipBtns = new Map();
 
   // Remember filter/search/role/page across leave() & enter().
+  // Default to combat formulas on Combat -> Formulas when editable & empty search.
   const state = {
     role: 'editable',
     q: '',
-    group: 'all',
+    group: 'combat',
     page: 1,
     total: 0,
     totalCatalog: 0,
@@ -663,6 +675,23 @@ const v14Formulas = (() => {
     const next = (role === 'editable' || role === 'calc' || role === 'diagnostic') ? role : 'editable';
     if (state.role === next && state.page === 1) return;
     state.role = next;
+    if (!userPickedGroup) {
+      state.group = (next === 'editable' && !state.q) ? 'combat' : 'all';
+    }
+    state.page = 1;
+    state.expandedId = null;
+    syncFilterControls();
+    fetchPage();
+  }
+
+  function setGroup(group, fromUser = true) {
+    const next = (group === 'combat' || group === 'league' || group === 'other' || group === 'all') ? group : 'all';
+    if (fromUser) userPickedGroup = true;
+    if (state.group === next && state.page === 1) {
+      syncFilterControls();
+      return;
+    }
+    state.group = next;
     state.page = 1;
     state.expandedId = null;
     syncFilterControls();
@@ -674,6 +703,12 @@ const v14Formulas = (() => {
       const isAct = state.role === role;
       entry.btn.classList.toggle('active', isAct);
       entry.btn.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    }
+    if (domainChipsWrap) domainChipsWrap.hidden = state.role !== 'editable';
+    for (const [grp, btn] of domainChipBtns.entries()) {
+      const isAct = state.group === grp;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
     }
     const gSel = byId('v1405Group');
     if (gSel && gSel.value !== state.group) gSel.value = state.group;
@@ -690,6 +725,7 @@ const v14Formulas = (() => {
     mounted = true;
     rootEl = root;
     modeTabBtns.clear();
+    domainChipBtns.clear();
     root.classList.add('bsu-sheet');
 
     const refreshBtn = BSUI.el('button', 'btn bsu-discard-btn');
@@ -808,6 +844,25 @@ const v14Formulas = (() => {
 
     const filterBar = BSUI.el('div', 'bsu-filter-bar');
 
+    domainChipsWrap = BSUI.el('div', 'bsu-domain-chips');
+    domainChipsWrap.id = 'v1405DomainChips';
+    domainChipsWrap.setAttribute('role', 'group');
+    for (const [grpVal, chipId] of [
+      ['combat', 'v1405ChipCombat'],
+      ['all', 'v1405ChipAll'],
+      ['league', 'v1405ChipLeague'],
+      ['other', 'v1405ChipOther'],
+    ]) {
+      const chip = BSUI.el('button', 'bsu-domain-chip' + (state.group === grpVal ? ' active' : ''));
+      chip.type = 'button';
+      chip.id = chipId;
+      chip.dataset.group = grpVal;
+      chip.setAttribute('aria-pressed', state.group === grpVal ? 'true' : 'false');
+      chip.onclick = () => setGroup(grpVal, true);
+      domainChipBtns.set(grpVal, chip);
+      domainChipsWrap.append(chip);
+    }
+
     const queryInput = document.createElement('input');
     queryInput.id = 'v1405Query';
     queryInput.type = 'search';
@@ -839,7 +894,7 @@ const v14Formulas = (() => {
     summaryText.setAttribute('role', 'status');
     summaryText.setAttribute('aria-live', 'polite');
 
-    filterBar.append(queryInput, catWrap, summaryText);
+    filterBar.append(domainChipsWrap, queryInput, catWrap, summaryText);
 
     const region = BSUI.el('div', 'bsu-table-region');
     region.id = 'v1405Region';
@@ -893,10 +948,20 @@ const v14Formulas = (() => {
 
     root.replaceChildren(hdr.el, modeBar, calc88Card.el, diagNotice.el, loadErrNotice.el, tableCard);
 
-    queryInput.oninput = () => {
-      state.q = String(queryInput.value || '').trim().slice(0, 80);
+    const applySearchQuery = raw => {
+      state.q = String(raw || '').trim().slice(0, 80);
+      if (state.q && !userPickedGroup && state.group === 'combat') {
+        state.group = 'all';
+        syncFilterControls();
+      } else if (!state.q && !userPickedGroup && state.role === 'editable' && state.group !== 'combat') {
+        state.group = 'combat';
+        syncFilterControls();
+      }
       state.page = 1;
       state.expandedId = null;
+    };
+    queryInput.oninput = () => {
+      applySearchQuery(queryInput.value);
       if (searchTimer) clearTimeout(searchTimer);
       searchTimer = setTimeout(() => {
         searchTimer = null;
@@ -907,17 +972,12 @@ const v14Formulas = (() => {
       if (e.key === 'Enter') {
         e.preventDefault();
         if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; }
-        state.q = String(queryInput.value || '').trim().slice(0, 80);
-        state.page = 1;
-        state.expandedId = null;
+        applySearchQuery(queryInput.value);
         fetchPage();
       }
     };
     groupSelect.onchange = () => {
-      state.group = String(groupSelect.value || 'all');
-      state.page = 1;
-      state.expandedId = null;
-      fetchPage();
+      setGroup(String(groupSelect.value || 'all'), true);
     };
 
     applyLocalization();
@@ -954,6 +1014,11 @@ const v14Formulas = (() => {
     setTxt('v1405OptCombat', t.groupCombat);
     setTxt('v1405OptLeague', t.groupLeague);
     setTxt('v1405OptOther', t.groupOther);
+    setTxt('v1405ChipCombat', t.chipCombat);
+    setTxt('v1405ChipAll', t.chipAll);
+    setTxt('v1405ChipLeague', t.chipLeague);
+    setTxt('v1405ChipOther', t.chipOther);
+    if (domainChipsWrap) domainChipsWrap.setAttribute('aria-label', t.main);
     setTxt('v1405LegCode', t.legendCode);
     setTxt('v1405LegTable', t.legendTable);
     setTxt('v1405LegStudio', t.legendStudio);
@@ -1222,6 +1287,7 @@ const v14Formulas = (() => {
     localize,
     leave,
     setRole,
+    setGroup,
     computeChillShock88,
     refresh: () => fetchPage(),
     getState: () => ({ ...state, counts: { ...state.counts }, rows: [...state.rows], loading, loadFailed, active }),

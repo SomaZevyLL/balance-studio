@@ -373,7 +373,7 @@ const studioNav = (() => {
     syncUnsavedBar();
   }
 
-  const tabText = b => (b.querySelector('.tab-label')?.textContent || b.textContent).trim();
+  const tabText = b => (b.querySelector('.tab-label, .gamba-sub-lbl')?.textContent || b.textContent).trim();
 
   function label(button) {
     const changed = button.classList.contains('has-draft');

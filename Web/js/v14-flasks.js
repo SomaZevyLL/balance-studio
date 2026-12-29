@@ -603,7 +603,9 @@ const v14Flasks = (() => {
       ],
     });
 
-    const grid = BSUI.createGroupGrid();
+    const grid = BSUI.createGroupGrid('bsu-masonry');
+    const colLeft = BSUI.createCardColumn();
+    const colRight = BSUI.createCardColumn();
 
     const costCard = BSUI.createGroupCard({ id: 'v1410CardCost', titleId: 'v1410Main' });
     for (const r of ROWS.filter(x => x.group === 'cost')) costCard.body.append(makeFieldControl(r));
@@ -617,12 +619,14 @@ const v14Flasks = (() => {
       id: 'v1410CardTinc',
       titleId: 'v1410More',
       fullWidth: true,
-      bodyClass: 'bsu-card-grid',
+      bodyClass: 'bsu-inner-grid-2',
     });
     for (const r of ROWS.filter(x => x.group === 'tinctures')) tincCard.body.append(makeFieldControl(r));
     groupCards.set('tinctures', tincCard);
 
-    grid.append(costCard.el, recCard.el, tincCard.el);
+    colLeft.append(costCard.el);
+    colRight.append(recCard.el);
+    grid.append(colLeft, colRight, tincCard.el);
 
     // Collapsible All Values table
     const tableCard = BSUI.el('div', 'bsu-table-card bsu-summary-card');

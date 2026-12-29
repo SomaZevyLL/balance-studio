@@ -104,11 +104,14 @@ const v14Private = (() => {
   function reader() {
     let controller, generation = 0;
     function cancel() { generation++; controller?.abort(); }
-    async function get(url, done, failed) {
+    async function get(url, done, failed, opts) {
       cancel();
       const seq = generation;
       controller = new AbortController();
-      const r = await apiRequest('/api/v14/' + url, { signal: controller.signal }, () => seq === generation);
+      const reqOpts = opts?.silentError
+        ? { signal: controller.signal, silentError: true }
+        : { signal: controller.signal };
+      const r = await apiRequest('/api/v14/' + url, reqOpts, () => seq === generation);
       if (seq !== generation) return;
       if (r.ok) done(r.data);
       else failed(r.status);

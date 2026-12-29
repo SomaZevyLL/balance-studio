@@ -623,7 +623,7 @@ const v14Party = (() => {
       ],
     });
 
-    const grid = BSUI.createGroupGrid();
+    const grid = BSUI.createGroupGrid('bsu-stretch');
 
     // Card 1: Party scaling sliders
     scalingCard = BSUI.createGroupCard({ id: 'v1422CardScaling', titleId: 'v1422ScalingTitle' });

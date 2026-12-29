@@ -109,6 +109,34 @@
   --poe-rare-edge: #b8a23a;
   --poe-magic-edge: #5c68c8;
 
+  /* Difficulty -> League Mechanics Color Accents */
+  --dc-lg-breach: #a86fe0;
+  --dc-lg-legion: #c77ad4;
+  --dc-lg-delirium: #9eb3cc;
+  --dc-lg-harvest: #47c199;
+  --dc-lg-expedition: #cd7c54;
+  --dc-lg-essence: #7ec8f2;
+  --dc-lg-blight: #dca543;
+  --dc-lg-abyss: #94cf5a;
+  --dc-lg-ultimatum: #d95b66;
+  --dc-lg-strongbox: #d8a956;
+  --dc-lg-rogue-exile: #e07a52;
+  --dc-lg-beyond: #c94c5b;
+  --dc-lg-harbinger: #5aa9f2;
+  --dc-lg-torment: #52c4a8;
+  --dc-lg-bestiary: #e06a5c;
+  --dc-lg-incursion: #4ab57d;
+  --dc-lg-betrayal: #86b35e;
+  --dc-lg-settlers: #d4944e;
+  --dc-lg-wildwood: #5ec789;
+  --dc-lg-delve: #459ad2;
+  --dc-lg-heist: #c7a454;
+  --dc-lg-sanctum: #d4b86a;
+  --dc-lg-deepwater: #3fb8c9;
+  --dc-lg-mercenary: #c9864c;
+  --dc-lg-synthesis: #6aa9f8;
+  --dc-lg-vaal-side: #cf4e63;
+
   /* Concentric Radii (outer - padding = inner) */
   --r-lg: 12px;
   --r-md: 8px;
@@ -1668,17 +1696,59 @@ button:not([class]) { background: var(--panel2); color: var(--text); border: 1px
 .bs-base-hint:hover { color: var(--accent); border-color: var(--accent); }
 .bs-base-hint.is-base { color: var(--ok); border-color: rgba(63, 185, 80, .4); cursor: default; }
 
-/* ===== Compact unified top bar ===== */
+/* ===== Unified top bar (centered 12 tabs with monochrome SVG icons) ===== */
 header { padding: 6px 18px; gap: 6px 10px; }
 header .brand { order: 1; }
 header .hdr-right { order: 2; margin-left: auto; }
 header .tabs {
   order: 3; flex: 1 1 100%;
+  justify-content: center;
   gap: 3px; flex-wrap: nowrap;
   border-top: 1px solid var(--border); padding-top: 5px;
 }
-header .tab { height: 30px; padding: 0 10px; font-size: 12.5px; }
+header .tab {
+  flex: 0 0 auto;
+  height: 30px; padding: 0 9px; font-size: 12.5px;
+  gap: 5px; white-space: nowrap;
+}
+header .tab .tab-ico {
+  width: 14px; height: 14px;
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center;
+  opacity: .8;
+}
+header .tab:hover .tab-ico,
+header .tab.active .tab-ico { opacity: 1; }
+header .tab .tab-ico svg { width: 14px; height: 14px; display: block; }
 header .btn, header .lang-btn { height: 30px; font-size: 12px; padding: 0 11px; }
+#btnHeaderClientNotice.bs-info-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  min-width: 30px;
+  padding: 0;
+  color: var(--info);
+  border-color: var(--info-border);
+  background: var(--info-soft);
+}
+#btnHeaderClientNotice.bs-info-toggle-btn:hover {
+  color: var(--info-hi);
+  border-color: var(--info);
+  background: var(--info-bg);
+}
+#btnHeaderClientNotice .bs-info-toggle-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: var(--r-pill);
+  border: 1px solid currentColor;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
 
 /* ===== Item icons ===== */
 .bs-ico {
@@ -4307,7 +4377,7 @@ main .preset-bar.no-presets select { border-color: transparent; color: var(--mut
 #studioHeader .tabs {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   flex-wrap: nowrap;
   gap: 3px;
   padding: 5px 0 0;
@@ -4317,8 +4387,8 @@ main .preset-bar.no-presets select { border-color: transparent; color: var(--mut
   height: 30px;
   flex: 0 0 auto;
   justify-content: center;
-  gap: 0;
-  padding: 0 10px;
+  gap: 5px;
+  padding: 0 9px;
   font: 600 12.5px/1 var(--font-sans);
   border-radius: var(--r-md);
   white-space: nowrap;
@@ -4333,7 +4403,7 @@ main .preset-bar.no-presets select { border-color: transparent; color: var(--mut
   #studioFind { width: clamp(165px, 16vw, 240px); }
 }
 @media (max-width: 1050px) {
-  #studioHeader .tabs { flex-wrap: nowrap; overflow-x: auto; }
+  #studioHeader .tabs { justify-content: flex-start; flex-wrap: nowrap; overflow-x: auto; }
   #studioHeader .tab { flex-shrink: 0; }
   #studioHeader { position: relative; }
   #studioHeader .hdr-right { margin-left: auto; }
@@ -5764,7 +5834,7 @@ tr.modified-row > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 
 /* ============================================================================
  * Global Design System Polish: Typography, Zero CLS, Utilities, Motion,
- * Skeletons, Forgiving Inputs, Toasts, Confirm Dialog, Unsaved Bar, Density
+ * Skeletons, Forgiving Inputs, Toasts, Confirm Dialog, Unsaved Bar
  * ============================================================================ */
 
 /* Tabular numerals & balanced headings */
@@ -6063,47 +6133,6 @@ body:has(#bsUnsavedBar:not(.hidden)) .bs-toast-stack {
 }
 .bs-unsaved-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 
-/* Row Density Switcher (7075 only) */
-.bs-density-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  height: 30px;
-  border-radius: var(--r-md);
-  background: var(--surface-0);
-  border: 1px solid var(--border);
-}
-.bs-density-btn {
-  height: 24px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--muted);
-  font: 600 11.5px/1 var(--font-sans);
-  cursor: pointer;
-}
-.bs-density-btn:hover { color: var(--text); }
-.bs-density-btn.active {
-  background: var(--surface-2);
-  border-color: var(--accent-border);
-  color: var(--accent-hi);
-}
-
-body[data-density="compact"] main { padding: 12px 16px 24px; }
-body[data-density="compact"] .bs-page { gap: 8px; }
-body[data-density="compact"] .card { padding: 11px 12px; }
-body[data-density="compact"] .bs-page-header { padding: 10px 12px; gap: 7px; }
-body[data-density="compact"] th,
-body[data-density="compact"] td { padding: 4px 6px; font-size: 12px; }
-body[data-density="compact"] .gem-item { padding: 5px 8px; }
-body[data-density="compact"] .mod-row,
-body[data-density="compact"] .idol-mod-row,
-body[data-density="compact"] .lrow { padding: 6px 9px; margin-bottom: 5px; }
-body[data-density="compact"] .field { padding: 8px 10px; gap: 4px; }
-body[data-density="compact"] .lg-param { padding: 6px 9px; }
-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -6197,8 +6226,8 @@ body[data-density="compact"] .lg-param { padding: 6px 9px; }
   display: none;
 }
 
-/* Gamba Redesign */
-#pageEconomy [data-gsub] {
+/* Gamba & Economy Subtabs Redesign */
+#pageEconomy .route-nav .view-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -6212,10 +6241,16 @@ body[data-density="compact"] .lg-param { padding: 6px 9px; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  color: var(--muted);
+}
+#pageEconomy .view-btn:hover .gamba-sub-ico,
+#pageEconomy .view-btn.active .gamba-sub-ico {
+  color: var(--accent);
 }
 #pageEconomy .gamba-sub-ico svg {
   width: 16px;
   height: 16px;
+  display: block;
 }
 #panelGamba .gamba-top-grid {
   display: grid;
@@ -6901,14 +6936,6 @@ body[data-density="compact"] .lg-param { padding: 6px 9px; }
   color: var(--text);
   cursor: pointer;
 }
-body[data-density="compact"] #panelLeagues .lg-womb-box {
-  padding: 7px 10px 8px;
-  gap: 5px;
-}
-body[data-density="compact"] #panelLeagues .lg-womb-tbl td,
-body[data-density="compact"] #panelLeagues .lg-womb-tbl th {
-  padding: 3px 5px;
-}
 #panelLeagues .lg-endgame-note {
   border-color: var(--border-hi);
 }
@@ -7005,10 +7032,6 @@ body[data-density="compact"] #panelLeagues .lg-womb-tbl th {
   #panelLeagues .lg-row-ctrl {
     justify-self: start;
   }
-}
-body[data-density="compact"] #panelLeagues .lg-param {
-  min-height: 36px;
-  padding: 4px 12px;
 }
 
 
@@ -7376,21 +7399,7 @@ body[data-density="compact"] #panelLeagues .lg-param {
   border-color: var(--accent);
 }
 #bsClientTooltipNotice.is-collapsed {
-  padding: 3px 10px;
-  margin-bottom: 8px;
-  justify-content: flex-end;
-  background: transparent;
-  border-color: transparent;
-  border-left-color: transparent;
-}
-#bsClientTooltipNotice.is-collapsed .bs-client-notice-ico,
-#bsClientTooltipNotice.is-collapsed .bs-client-notice-text {
-  display: none;
-}
-body[data-density="compact"] #bsClientTooltipNotice.bs-client-notice:not(.is-collapsed) {
-  padding: 4px 10px;
-  margin-bottom: 8px;
-  font-size: 11.5px;
+  display: none !important;
 }
 
 /* Change Navigator 20x20 Entity Icons */
@@ -9476,20 +9485,6 @@ body[data-density="compact"] #bsClientTooltipNotice.bs-client-notice:not(.is-col
 #panelLootGenerator .sim-Gem { color: var(--poe-gem); }
 #panelLootGenerator .sim-effects { color: var(--ok-hi); }
 
-/* Compact Density Support */
-body[data-density="compact"] #groupLoot .loot-param-row,
-body[data-density="compact"] #groupLoot .exc-param-row {
-  min-height: 36px;
-  padding: 4px 12px;
-}
-body[data-density="compact"] #groupLoot .loot-prof-row {
-  min-height: 32px;
-  padding: 3px 12px;
-}
-body[data-density="compact"] #groupLoot .loot-cat-row td {
-  padding: 4px 8px;
-}
-
 /* === PET TIER RARITY BADGES, FILTERS & LEGEND (7075 + 7076, TOKEN-ONLY) === */
 .pet-tier-badge,
 .pet-tier-chip {
@@ -9665,16 +9660,6 @@ body[data-density="compact"] #groupLoot .loot-cat-row td {
   background: var(--surface-0);
   border-color: var(--accent-border);
   color: var(--accent-hi);
-}
-body[data-density="compact"] #studioHeader { padding: 5px 16px; gap: 4px 8px; }
-body[data-density="compact"] #studioHeader .tabs { padding-top: 4px; gap: 2px; }
-body[data-density="compact"] #studioHeader .tab { height: 27px; padding: 0 8px; font-size: 12px; }
-body[data-density="compact"] #studioHeader .tab-mod-badge {
-  height: 15px;
-  min-width: 15px;
-  padding: 0 4px;
-  font-size: 10px;
-  margin-left: 4px;
 }
 
 /* === UNIQUES BEFORE -> AFTER PREVIEW & CARD HIGHLIGHTS (TOKEN-ONLY) === */
@@ -12090,46 +12075,126 @@ main > section[data-page] > .route-nav {
   gap: 8px;
 }
 
-/* Subtab 4: League Mechanics Grid */
+/* Subtab 4: League Mechanics Grid (Color-coded & Token-Only) */
 #panelDifficulty .dc-lg-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
   align-items: stretch;
 }
 #panelDifficulty .dc-lg-span-all {
   grid-column: 1 / -1;
 }
 #panelDifficulty .dc-lg-card {
+  --lg-tone: var(--border-hi);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 10px;
-  padding: 11px 13px;
+  gap: 8px;
+  padding: 10px 12px;
   min-width: 0;
+  border-left: 3px solid var(--lg-tone);
+  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+#panelDifficulty .dc-lg-card:hover {
+  border-color: color-mix(in srgb, var(--lg-tone) 50%, var(--border-hi));
+  border-left-color: var(--lg-tone);
 }
 #panelDifficulty .dc-lg-card.is-modified {
   border-color: var(--accent-border);
-  box-shadow: inset 3px 0 0 var(--accent);
+  border-left-color: var(--lg-tone);
+  background: color-mix(in srgb, var(--lg-tone) 8%, var(--surface-1));
+  box-shadow: inset 0 0 0 1px var(--accent-soft), var(--shadow-card);
 }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="breach"] { --lg-tone: var(--dc-lg-breach); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="legion"] { --lg-tone: var(--dc-lg-legion); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="delirium"] { --lg-tone: var(--dc-lg-delirium); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="harvest"] { --lg-tone: var(--dc-lg-harvest); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="expedition"] { --lg-tone: var(--dc-lg-expedition); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="essence"] { --lg-tone: var(--dc-lg-essence); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="blight"] { --lg-tone: var(--dc-lg-blight); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="abyss"] { --lg-tone: var(--dc-lg-abyss); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="ultimatum"] { --lg-tone: var(--dc-lg-ultimatum); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="strongbox"] { --lg-tone: var(--dc-lg-strongbox); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="rogue_exile"] { --lg-tone: var(--dc-lg-rogue-exile); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="beyond"] { --lg-tone: var(--dc-lg-beyond); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="harbinger"] { --lg-tone: var(--dc-lg-harbinger); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="torment"] { --lg-tone: var(--dc-lg-torment); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="bestiary"] { --lg-tone: var(--dc-lg-bestiary); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="incursion"] { --lg-tone: var(--dc-lg-incursion); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="betrayal"] { --lg-tone: var(--dc-lg-betrayal); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="settlers"] { --lg-tone: var(--dc-lg-settlers); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="wildwood"] { --lg-tone: var(--dc-lg-wildwood); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="delve"] { --lg-tone: var(--dc-lg-delve); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="heist"] { --lg-tone: var(--dc-lg-heist); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="sanctum"] { --lg-tone: var(--dc-lg-sanctum); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="deepwater"] { --lg-tone: var(--dc-lg-deepwater); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="mercenary"] { --lg-tone: var(--dc-lg-mercenary); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="synthesis"] { --lg-tone: var(--dc-lg-synthesis); }
+#panelDifficulty .dc-lg-card[data-dc-lg-key="vaal_side"] { --lg-tone: var(--dc-lg-vaal-side); }
+
 #panelDifficulty .dc-lg-card-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
 }
+#panelDifficulty .dc-lg-card-lead {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+#panelDifficulty .dc-lg-ico {
+  width: 28px;
+  height: 28px;
+  min-width: 28px;
+  border-radius: var(--r-sm);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--lg-tone);
+  background: color-mix(in srgb, var(--lg-tone) 14%, var(--surface-0));
+  border: 1px solid color-mix(in srgb, var(--lg-tone) 40%, var(--border));
+}
+#panelDifficulty .dc-lg-ico svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
 #panelDifficulty .dc-lg-card-title {
   min-width: 0;
   flex: 1;
+}
+#panelDifficulty .dc-lg-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 #panelDifficulty .dc-lg-card-title strong {
   font-size: 13.5px;
   color: var(--text);
 }
+#panelDifficulty .dc-lg-card.is-modified .dc-lg-card-title strong {
+  color: var(--accent-hi);
+}
+#panelDifficulty .dc-lg-grp-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  border: 1px solid color-mix(in srgb, var(--lg-tone) 38%, var(--border));
+  background: color-mix(in srgb, var(--lg-tone) 12%, var(--surface-0));
+  color: color-mix(in srgb, var(--lg-tone) 78%, var(--text));
+  white-space: nowrap;
+}
 #panelDifficulty .dc-lg-card-desc {
   font-size: 11.5px;
   color: var(--muted);
-  line-height: 1.38;
+  line-height: 1.34;
   margin-top: 2px;
 }
 #panelDifficulty .dc-lg-params-grid {
@@ -12208,21 +12273,6 @@ main > section[data-page] > .route-nav {
   }
 }
 
-/* Compact Density Mode Support */
-body[data-density="compact"] #panelDifficulty .dc-card,
-body[data-density="compact"] #panelDifficulty .dc-master-card {
-  padding: 10px 12px;
-  gap: 9px;
-}
-body[data-density="compact"] #panelDifficulty .dc-slider-field {
-  padding: 6px 8px;
-}
-body[data-density="compact"] #panelDifficulty .dc-lg-card,
-body[data-density="compact"] #panelDifficulty .dc-boss-card {
-  padding: 9px 11px;
-  gap: 8px;
-}
-
 /* === QUICK START / GUIDE MODAL (TOKEN-ONLY) === */
 .bs-guide-btn {
   position: relative;
@@ -12289,11 +12339,6 @@ body[data-density="compact"] #panelDifficulty .dc-boss-card {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
-}
-body[data-density="compact"] #bsFirstVisitBanner.bs-first-visit {
-  padding: 5px 10px;
-  margin-bottom: 8px;
-  font-size: 12px;
 }
 dialog#guideModal.bs-guide-dialog {
   padding: 0;
@@ -13056,17 +13101,6 @@ dialog#guideModal.bs-guide-dialog::backdrop {
   color: var(--muted);
   font-size: 12.5px;
 }
-body[data-density="compact"] #panelLeagues .lg-tile {
-  padding: 9px 10px;
-  gap: 5px;
-}
-body[data-density="compact"] #panelLeagues .lg-tile-desc {
-  min-height: 26px;
-}
-body[data-density="compact"] #panelLeagues .lg-detail-header {
-  padding: 9px 11px;
-  gap: 7px;
-}
 
 /* === QOL & CAMPAIGN HUB (TOKEN-ONLY) === */
 #panelQol .qol-related-bar {
@@ -13218,6 +13252,27 @@ body[data-density="compact"] #panelLeagues .lg-detail-header {
   padding: 7px 12px 8px;
   min-height: 34px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.route-nav .view-switch:not([data-branch]) .view-btn .tab-ico {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: .82;
+}
+.route-nav .view-switch:not([data-branch]) .view-btn:hover .tab-ico,
+.route-nav .view-switch:not([data-branch]) .view-btn.active .tab-ico {
+  opacity: 1;
+}
+.route-nav .view-switch:not([data-branch]) .view-btn .tab-ico svg {
+  width: 14px;
+  height: 14px;
+  display: block;
 }
 .route-nav .view-switch:not([data-branch]) .view-btn.active { color: var(--accent); }
 /* Level-3: compact pill buttons inside the working card header (matching Difficulty/Loot pills) */
@@ -13312,20 +13367,6 @@ body[data-density="compact"] #panelLeagues .lg-detail-header {
   margin: 8px 0 10px;
   flex-shrink: 0;
 }
-body[data-density="compact"] .bs-l3-bar,
-body[data-density="compact"] .view-switch[data-branch] {
-  padding: 2px;
-  gap: 3px;
-}
-body[data-density="compact"] .bs-l3-bar .view-btn,
-body[data-density="compact"] .bs-l3-bar .subtab,
-body[data-density="compact"] .view-switch[data-branch] .view-btn,
-body[data-density="compact"] .view-switch[data-branch] .subtab {
-  height: 26px;
-  min-height: 26px;
-  padding: 0 9px;
-  font-size: 12px;
-}
 .route-nav .view-btn:focus-visible,
 .bs-l3-bar .view-btn:focus-visible,
 .bs-l3-bar .subtab:focus-visible,
@@ -13337,9 +13378,44 @@ body[data-density="compact"] .view-switch[data-branch] .subtab {
 #pageCrafting[data-route-path="crafting/recombinator"] #craftSubSim > :not(#v1449Details),
 #pageCrafting:not([data-route-path="crafting/recombinator"]) #v1449Details,
 #pageCrafting #v1449Summary { display: none; }
+#pageCampaign[data-route-path="campaign/campaign"] #dcPaneCampaignWrap > :not(#dcPaneCampaign),
+#pageCampaign[data-route-path="campaign/fastcampaign"] #panelCampaign > .bs-page-header,
+#pageCampaign[data-route-path="campaign/fastcampaign"] #dcPaneCampaignWrap > :not(#panelFastCampaign),
+#pageCampaign[data-route-path="campaign/campaign/skip"] #panelCampaign > .bs-page-header,
+#pageCampaign[data-route-path="campaign/progression"] #panelCampaign > .bs-page-header,
 #pageCampaign[data-route-path="campaign/progression"] #dcPaneCampaignWrap > :not(#v1404Card),
 #pageCampaign[data-route-path="campaign/limits"] #panelQol > :not(#v1421Card),
 #pageCampaign[data-route-path="campaign/deposit"] #panelQol > :not(#v1448Card) { display: none; }
+
+/* Domain filter chips for Combat -> Formulas */
+.bsu-domain-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.bsu-domain-chip {
+  height: var(--h-sm);
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-0);
+  color: var(--muted);
+  font: 600 12px/1 var(--font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--dur-fast) ease, background-color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+.bsu-domain-chip:hover {
+  color: var(--text);
+  border-color: var(--border-hi);
+  background: var(--surface-hover);
+}
+.bsu-domain-chip.active {
+  color: var(--accent-hi);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
 
 /* === UI-2 SHARED COMPONENT LAYER (.bsu-*, TOKEN-ONLY, v1.3 STYLE) === */
 
@@ -13730,13 +13806,22 @@ body[data-density="compact"] .view-switch[data-branch] .subtab {
   gap: 10px;
   min-width: 0;
 }
+.bsu-card-grid.bsu-stretch {
+  align-items: stretch;
+}
 .bsu-inner-grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px 16px;
 }
+.bsu-inner-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 14px;
+}
 @container (max-width: 975px) {
-  .bsu-inner-grid-2 {
+  .bsu-inner-grid-2,
+  .bsu-inner-grid-3 {
     grid-template-columns: 1fr;
   }
 }
@@ -14365,20 +14450,6 @@ body[data-density="compact"] .view-switch[data-branch] .subtab {
   }
 }
 
-/* Compact Density Support */
-body[data-density="compact"] .bsu-sheet { gap: 10px; }
-body[data-density="compact"] .bsu-editor-hdr,
-body[data-density="compact"] .bsu-group-card,
-body[data-density="compact"] .bsu-table-card { padding: 12px; gap: 8px; }
-body[data-density="compact"] .bsu-summary-card { padding: 10px 12px; }
-body[data-density="compact"] .bsu-table-details[open] > summary { padding-bottom: 8px; margin-bottom: 8px; }
-body[data-density="compact"] .bsu-live-summary { padding: 10px 12px; gap: 8px; }
-body[data-density="compact"] .bsu-card-grid,
-body[data-density="compact"] .bsu-masonry-col { gap: 12px; }
-body[data-density="compact"] .bsu-param-row { padding: 6px 8px; gap: 4px; }
-body[data-density="compact"] .bsu-table th,
-body[data-density="compact"] .bsu-table td { padding: 6px 10px; }
-
 /* ==========================================================================
    UI-3A Extended BSUI Patterns (Strictly token-only, zero #hex)
    ========================================================================== */
@@ -14835,15 +14906,6 @@ body[data-density="compact"] .bsu-table td { padding: 6px 10px; }
 }
 .bsu-table tbody tr.is-clickable {
   cursor: pointer;
-}
-
-/* Compact density additions for UI-3A */
-body[data-density="compact"] .bsu-diff-card,
-body[data-density="compact"] .bsu-recipe-stage,
-body[data-density="compact"] .bsu-recomb-pane,
-body[data-density="compact"] .bsu-dw-toolbar {
-  padding: 10px;
-  gap: 6px;
 }
 
 /* =====================================================================
@@ -15586,21 +15648,4 @@ body[data-density="compact"] .bsu-dw-toolbar {
   .bsu-portal-seeds-split {
     grid-template-columns: 1fr;
   }
-}
-
-/* Compact density additions for UI-3B */
-body[data-density="compact"] .bsu-inline-prot,
-body[data-density="compact"] .bsu-state-panel,
-body[data-density="compact"] .bsu-backup-tile,
-body[data-density="compact"] .bsu-sched-field,
-body[data-density="compact"] .bsu-death-preview-box,
-body[data-density="compact"] .bsu-pob-bar,
-body[data-density="compact"] .bsu-stash-pane,
-body[data-density="compact"] .bsu-affinity-card,
-body[data-density="compact"] .bsu-flows-section,
-body[data-density="compact"] .bsu-rates-section,
-body[data-density="compact"] .bsu-portal-variant-card,
-body[data-density="compact"] .bsu-portal-node-picker {
-  padding: 9px 10px;
-  gap: 6px;
 }

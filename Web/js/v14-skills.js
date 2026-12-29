@@ -699,7 +699,9 @@ const v14Skills = (() => {
       ],
     });
 
-    const grid = BSUI.createGroupGrid();
+    const grid = BSUI.createGroupGrid('bsu-masonry');
+    const colLeft = BSUI.createCardColumn();
+    const colRight = BSUI.createCardColumn();
 
     const vaalCard = BSUI.createGroupCard({ id: 'v1411CardVaal', titleId: 'v1411Main' });
     for (const r of ROWS.filter(x => x.group === 'vaal')) vaalCard.body.append(makeRowControl(r));
@@ -732,7 +734,10 @@ const v14Skills = (() => {
     for (const r of ROWS.filter(x => x.group === 'auras')) auraCard.body.append(makeRowControl(r));
     groupCards.set('auras', auraCard);
 
-    grid.append(vaalCard.el, resvCard.el, limitsCard.el, mechCard.el, auraCard.el);
+    // Balanced 2-column masonry: Left (Vaal 3 + Auras notice+2) ≈ Right (Reservation 2 + Mechanics 4), Limits 2x(1+3) full width below
+    colLeft.append(vaalCard.el, auraCard.el);
+    colRight.append(resvCard.el, mechCard.el);
+    grid.append(colLeft, colRight, limitsCard.el);
 
     // Collapsible All Values summary table
     const tableCard = BSUI.el('div', 'bsu-table-card bsu-summary-card');

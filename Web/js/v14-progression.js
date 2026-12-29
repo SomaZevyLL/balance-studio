@@ -696,15 +696,17 @@ const v14Progression = (() => {
     if (typeof switchDifficultySubtab === 'function') {
       switchDifficultySubtab('campaign', false);
     }
+    routeActive = true;
     if (updateUrl && typeof syncAdminUrl === 'function' && (typeof adminRouteActivated === 'undefined' || adminRouteActivated)) {
       syncAdminUrl(false);
+    } else if (typeof syncLevel3Nav === 'function') {
+      syncLevel3Nav();
     }
     if (!loaded) load();
-    const card = byId('v1404Card');
-    const title = byId('v1404Title');
-    if (card && typeof card.scrollIntoView === 'function') {
-      card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo({ top: 0, behavior: 'auto' });
     }
+    const title = byId('v1404Title');
     if (title && typeof title.focus === 'function') {
       try { title.focus({ preventScroll: true }); } catch {}
     }
@@ -716,7 +718,10 @@ const v14Progression = (() => {
     wired = true;
 
     const btn = byId('v1404Btn');
-    if (btn) btn.onclick = () => focusCard(true);
+    if (btn) btn.onclick = () => {
+      if (typeof openAdminRoute === 'function') openAdminRoute('qol/progression');
+      else focusCard(true);
+    };
 
     const onEl = byId('v1404On');
     if (onEl) onEl.onchange = () => {

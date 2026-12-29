@@ -64,6 +64,35 @@ const DC_SVG = {
   leagues: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="8"/><path d="M12 4v16M4 12h16M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
 };
 
+const DC_LEAGUE_UI = {
+  breach:      { ru: 'Разлом', icon: 'breach' },
+  legion:      { ru: 'Легион', icon: 'legion' },
+  delirium:    { ru: 'Делириум и Симулякр', icon: 'delirium' },
+  harvest:     { ru: 'Жатва', icon: 'harvest' },
+  expedition:  { ru: 'Экспедиция', icon: 'expedition' },
+  essence:     { ru: 'Сущность', icon: 'essence' },
+  blight:      { ru: 'Скверна', icon: 'blight' },
+  abyss:       { ru: 'Бездна', icon: 'abyss' },
+  ultimatum:   { ru: 'Ультиматум', icon: 'ultimatum' },
+  strongbox:   { ru: 'Ларцы', icon: 'strongbox' },
+  rogue_exile: { ru: 'Бродячие изгнанники', icon: 'anarchy' },
+  beyond:      { ru: 'Потустороннее', icon: 'beyond' },
+  harbinger:   { ru: 'Предвестники', icon: 'harbinger' },
+  torment:     { ru: 'Мучение (духи)', icon: 'torment' },
+  bestiary:    { ru: 'Бестиарий (Эйнар)', icon: 'bestiary' },
+  incursion:   { ru: 'Вмешательство (Альва)', icon: 'incursion' },
+  betrayal:    { ru: 'Предательство (Джун)', icon: 'betrayal' },
+  settlers:    { ru: 'Поселенцы (Кингсмарч)', icon: 'settlers' },
+  wildwood:    { ru: 'Диколесье (Виридианский лес)', icon: 'wildwood' },
+  delve:       { ru: 'Спуск (Нико)', icon: 'delve' },
+  heist:       { ru: 'Кража', icon: 'heist' },
+  sanctum:     { ru: 'Запретное святилище', icon: 'sanctum' },
+  deepwater:   { ru: 'Глубоководье (3.29)', icon: 'deepwater' },
+  mercenary:   { ru: 'Наёмники', icon: 'mercenary' },
+  synthesis:   { ru: 'Синтез', icon: 'synthesis' },
+  vaal_side:   { ru: 'Побочные зоны Ваал', icon: 'vaal_side' },
+};
+
 const DC_I18N = {
   ru: {
     pageTitle: 'Сложность монстров и боссов',
@@ -74,12 +103,17 @@ const DC_I18N = {
     subLevels: 'По уровню локации',
     subBosses: 'Конкретные боссы',
     subLeagues: 'Лиговые механики',
-    subCampaign: 'Акты 1–10 и ускорение',
+    subCampaign: 'Акты',
+    subFast: 'Ускорение',
     subParagon: 'Парагон (101–120)',
-    subSkip: 'Пропуск кампании',
+    subSkip: 'Пропуск',
+    lgTagMap: 'Карта',
+    lgTagEndgame: 'Эндгейм',
     xpComboTitle: 'Итог в боях актов 1–10:',
     xpComboFormula: (a, f) => `Акты ×${a} × Ускорение ×${f}`,
     xpComboStackWarn: 'Оба множителя перемножаются!',
+    xpComboJumpFast: 'Ускорение ↗',
+    xpComboJumpActs: 'Акты ↗',
     doorQolHint: 'Убирает двери при генерации зон. Чтобы двери оставались, но открывались сами (~30 кл.):',
     doorQolBtn: 'Автооткрытие в QoL ↗',
     mMasterTitle: 'Единая сложность монстров',
@@ -249,12 +283,17 @@ const DC_I18N = {
     subLevels: 'By Area Level',
     subBosses: 'Specific Bosses',
     subLeagues: 'League Mechanics',
-    subCampaign: 'Acts 1–10 & Fast Mode',
+    subCampaign: 'Acts',
+    subFast: 'Fast Acts',
     subParagon: 'Paragon (101–120)',
-    subSkip: 'Skip Campaign',
+    subSkip: 'Skip',
+    lgTagMap: 'Map',
+    lgTagEndgame: 'Endgame',
     xpComboTitle: 'Effective Acts 1–10 combat XP:',
-    xpComboFormula: (a, f) => `Acts ×${a} × Fast Mode ×${f}`,
+    xpComboFormula: (a, f) => `Acts ×${a} × Fast Acts ×${f}`,
     xpComboStackWarn: 'Both multipliers stack multiplicatively!',
+    xpComboJumpFast: 'Fast Acts ↗',
+    xpComboJumpActs: 'Acts ↗',
     doorQolHint: 'Removes doors during zone generation. To keep doors and auto-open them on approach (~30 cells):',
     doorQolBtn: 'Auto-open in QoL ↗',
     mMasterTitle: 'Unified Monster Difficulty',
@@ -599,15 +638,16 @@ async function discardDifficulty() {
 
 function switchDifficultySubtab(sub, persist = true) {
   const mapped = (sub === 'monsters' || sub === 'private_league') ? 'base'
-    : (sub === 'acts' || sub === 'fastcampaign') ? 'campaign'
+    : (sub === 'acts') ? 'campaign'
+    : (sub === 'fastcampaign' || sub === 'fast') ? 'fast'
     : (sub === 'skipcampaign') ? 'skip'
     : sub;
   if (mapped === 'paragon') {
     if (typeof switchTab === 'function') switchTab('idols', 'paragon');
     return;
   }
-  const valid = ['base', 'levels', 'bosses', 'leagues', 'campaign', 'skip'].includes(mapped) ? mapped : 'base';
-  const campaign = valid === 'campaign' || valid === 'skip';
+  const valid = ['base', 'levels', 'bosses', 'leagues', 'campaign', 'fast', 'skip'].includes(mapped) ? mapped : 'base';
+  const campaign = valid === 'campaign' || valid === 'fast' || valid === 'skip';
   if (!campaign) dcActiveSubtab = valid;
   if (persist && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', campaign ? 'campaign' : 'difficulty', valid);
   if (campaign && (persist || valid !== 'campaign') && typeof setV14ProgressionRouteActive === 'function') {
@@ -619,9 +659,16 @@ function switchDifficultySubtab(sub, persist = true) {
       const selected = button.dataset.sub === valid;
       button.classList.toggle('active', selected);
       button.setAttribute('aria-pressed', String(selected));
-      const pane = $(button.getAttribute('aria-controls'));
-      if (pane) pane.classList.toggle('hidden', !selected);
+      if (!campaign) {
+        const pane = $(button.getAttribute('aria-controls'));
+        if (pane) pane.classList.toggle('hidden', !selected);
+      }
     });
+  }
+  if (campaign) {
+    $('dcPaneCampaignWrap')?.classList.toggle('hidden', valid === 'skip');
+    $('panelSkipCampaign')?.classList.toggle('hidden', valid !== 'skip');
+    if (typeof syncLevel3Nav === 'function') syncLevel3Nav();
   }
   if (!campaign && valid === 'bosses' && difficultyLoaded && !dcBossSearchLoaded) {
     fetchDifficultyBossSearch();
@@ -631,10 +678,10 @@ function switchDifficultySubtab(sub, persist = true) {
 function applyLangDifficulty() {
   const t = dcT();
   const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
-  setTxt('lblCampaignTitle', lang === 'ru' ? 'Кампания, ускорение и пропуск' : 'Campaign Progression & Modes');
+  setTxt('lblCampaignTitle', lang === 'ru' ? 'Прогрессия актов 1–10' : 'Acts 1–10 Progression');
   setTxt('lblCampaignSub', lang === 'ru'
-    ? 'Прогрессия актов 1–10, ускоренная кампания и настройка /skipcampaign.'
-    : 'Acts 1–10 progression, Fast Campaign, and /skipcampaign settings.');
+    ? 'Множители опыта и дропа в актах, штрафы Китавы и смерти, комфорт прохождения и бонусные очки умений.'
+    : 'Acts 1–10 XP & loot multipliers, Kitava & death penalties, comfort options, and bonus skill points.');
   setTxt('btnSaveCampaign', t.save);
   setTxt('btnResetCampaign', t.reset);
   setTxt('lblParagonTitle', t.subParagon);
@@ -652,6 +699,7 @@ function applyLangDifficulty() {
   setTxt('dcSubBtnBosses', t.subBosses);
   setTxt('dcSubBtnLeagues', t.subLeagues);
   setTxt('dcSubBtnCampaign', t.subCampaign);
+  setTxt('dcSubBtnFast', t.subFast);
   setTxt('dcSubBtnSkip', t.subSkip);
   if (difficultyLoaded) renderDifficultyAll();
 }
@@ -1710,7 +1758,8 @@ function renderDcLeagueCardsGrid() {
     if (dcLeagueFilterGroup === 'modified' && !isMod) return false;
     if ((dcLeagueFilterGroup === 'map' || dcLeagueFilterGroup === 'endgame') && meta.group !== dcLeagueFilterGroup) return false;
     if (q) {
-      const hay = `${meta.nameRu} ${meta.nameEn} ${meta.descRu} ${meta.descEn} ${meta.key}`.toLowerCase();
+      const ui = DC_LEAGUE_UI[meta.key];
+      const hay = `${ui?.ru || ''} ${meta.nameRu} ${meta.nameEn} ${meta.descRu} ${meta.descEn} ${meta.key}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -1724,13 +1773,24 @@ function renderDcLeagueCardsGrid() {
   grid.innerHTML = filtered.map(meta => {
     const lp = leagues[meta.key] || dcDefaultLeagueProfile();
     const isMod = dcIsLeagueModified(lp);
-    const title = lang === 'en' ? meta.nameEn : meta.nameRu;
+    const ui = DC_LEAGUE_UI[meta.key];
+    const title = lang === 'en' ? meta.nameEn : (ui?.ru || meta.nameRu);
     const desc = lang === 'en' ? meta.descEn : meta.descRu;
+    const icoSvg = (typeof leagueGroupIcon === 'function' && ui?.icon)
+      ? leagueGroupIcon(ui.icon)
+      : DC_SVG.leagues;
+    const grpTag = meta.group === 'endgame' ? t.lgTagEndgame : t.lgTagMap;
     return `<div class="card dc-lg-card ${isMod ? 'is-modified' : ''}" data-dc-lg-key="${esc(meta.key)}">
       <div class="dc-lg-card-head">
-        <div class="dc-lg-card-title">
-          <strong>${esc(title)}</strong>${isMod ? ` <span class="mod-tag">${esc(t.lgModBadge)}</span>` : ''}
-          <div class="dc-lg-card-desc">${esc(desc)}</div>
+        <div class="dc-lg-card-lead">
+          <span class="dc-lg-ico" aria-hidden="true">${icoSvg}</span>
+          <div class="dc-lg-card-title">
+            <div class="dc-lg-title-row">
+              <strong>${esc(title)}</strong>
+              <span class="dc-lg-grp-pill">${esc(grpTag)}</span>${isMod ? ` <span class="mod-tag">${esc(t.lgModBadge)}</span>` : ''}
+            </div>
+            <div class="dc-lg-card-desc">${esc(desc)}</div>
+          </div>
         </div>
         <button type="button" class="btn-sm ghost" data-dc-lg-rst="${esc(meta.key)}" ${isMod ? '' : 'disabled'}>${esc(t.lgResetOne)}</button>
       </div>
@@ -1763,11 +1823,11 @@ function renderDcLeagueCardsGrid() {
       if (isMod) dcDraft.leagueMechanics[key] = lp;
       else delete dcDraft.leagueMechanics[key];
       card.classList.toggle('is-modified', isMod);
-      const titleBox = card.querySelector('.dc-lg-card-title');
+      const titleBox = card.querySelector('.dc-lg-title-row') || card.querySelector('.dc-lg-card-title');
       if (titleBox) {
         let pill = titleBox.querySelector('.mod-tag');
         if (isMod && !pill) {
-          titleBox.querySelector('strong')?.insertAdjacentHTML('afterend', ` <span class="mod-tag">${esc(dcT().lgModBadge)}</span>`);
+          titleBox.insertAdjacentHTML('beforeend', ` <span class="mod-tag">${esc(dcT().lgModBadge)}</span>`);
         } else if (!isMod && pill) {
           pill.remove();
         }
@@ -2007,8 +2067,6 @@ function renderDifficultyAll(scope = 'all') {
 }
 
 function updateCampaignXpCombo() {
-  const host = $('dcXpComboBanner');
-  if (!host) return;
   const t = dcT();
   const campOn = !!$('dcCampEnabled')?.checked;
   const actsRaw = $('dcActsXp')?.valueAsNumber;
@@ -2020,12 +2078,25 @@ function updateCampaignXpCombo() {
   const total = Math.round(actsMult * fastMult * 100) / 100;
   const fmt = x => (Math.round(x * 100) / 100).toFixed(2).replace(/\.?0+$/, '');
   const stacked = actsMult > 1.0001 && fastMult > 1.0001;
-  host.classList.toggle('is-stacked', stacked);
-  host.innerHTML = `<div class="dc-xp-combo-main">
-      <span>${esc(t.xpComboTitle)}</span>
-      <span class="dc-xp-combo-val">×${esc(fmt(total))}</span>
-      <span class="dc-xp-combo-formula">(${esc(t.xpComboFormula(fmt(actsMult), fmt(fastMult)))})</span>
-    </div>${stacked ? `<span class="dc-xp-combo-warn">⚠ ${esc(t.xpComboStackWarn)}</span>` : ''}`;
+
+  const paintCombo = (el, jumpRoute, jumpLabel, alwaysShow) => {
+    if (!el) return;
+    const show = alwaysShow || stacked || actsMult > 1.0001 || fastMult > 1.0001;
+    el.classList.toggle('hidden', !show);
+    el.classList.toggle('is-stacked', stacked);
+    el.innerHTML = `<div class="dc-xp-combo-main">
+        <span>${esc(t.xpComboTitle)}</span>
+        <span class="dc-xp-combo-val">×${esc(fmt(total))}</span>
+        <span class="dc-xp-combo-formula">(${esc(t.xpComboFormula(fmt(actsMult), fmt(fastMult)))})</span>
+      </div><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">${stacked ? `<span class="dc-xp-combo-warn">⚠ ${esc(t.xpComboStackWarn)}</span>` : ''}<button type="button" class="btn-sm ghost" data-xp-jump="${esc(jumpRoute)}">${esc(jumpLabel)}</button></div>`;
+    const btn = el.querySelector('[data-xp-jump]');
+    if (btn) btn.onclick = () => {
+      if (typeof openAdminRoute === 'function') openAdminRoute(btn.dataset.xpJump);
+    };
+  };
+
+  paintCombo($('dcXpComboBanner'), 'qol/fastcampaign', t.xpComboJumpFast, true);
+  paintCombo($('fcXpComboBanner'), 'qol/acts', t.xpComboJumpActs, false);
 }
 
 function syncDifficultyHints() {
@@ -2336,6 +2407,7 @@ function wireDifficultyEvents() {
     bosses: 'dcPaneBosses',
     leagues: 'dcPaneLeagues',
     campaign: 'dcPaneCampaignWrap',
+    fast: 'panelFastCampaign',
     skip: 'panelSkipCampaign',
   };
   document.querySelectorAll('#panelDifficulty .bs-subtab, #pageCampaign .bs-subtab').forEach(btn => {

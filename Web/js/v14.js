@@ -100,7 +100,11 @@ const BS14 = (() => {
   function labelEntry(entry, curLang) {
     if (entry.btnEl) {
       const labels = typeof studioRoutes !== 'undefined' && studioRoutes.labels[entry.tab + '/' + entry.key];
-      entry.btnEl.textContent = labels ? labels[curLang === 'en' ? 1 : 0] : entry.title[curLang];
+      const text = labels ? labels[curLang === 'en' ? 1 : 0] : entry.title[curLang];
+      const lblSpan = entry.btnEl.querySelector?.('.gamba-sub-lbl, .tab-label');
+      if (lblSpan) lblSpan.textContent = text;
+      else if (typeof setTabButtonText === 'function') setTabButtonText(entry.btnEl, text);
+      else entry.btnEl.textContent = text;
     }
   }
 
@@ -200,7 +204,18 @@ const BS14 = (() => {
     ensureEntryDom(entry);
     if (!entry.mounted) {
       entry.mounted = true;
+      // Preserve docked Level-3 navigation bars before a panel's mount() calls root.replaceChildren().
+      const parkedNavs = entry.root.querySelectorAll ? [...entry.root.querySelectorAll('nav[data-branch]')] : [];
+      const parkTarget = parkedNavs.length
+        ? entry.root.closest?.('section[data-page]')?.querySelector?.('.route-nav')
+        : null;
+      if (parkTarget) {
+        for (const nav of parkedNavs) parkTarget.appendChild(nav);
+      }
       if (typeof entry.mount === 'function') entry.mount(entry.root);
+      if (parkedNavs.length && typeof window !== 'undefined' && typeof window.syncLevel3Nav === 'function') {
+        window.syncLevel3Nav();
+      }
     }
     localizeEntry(entry);
     const sig = signal || (typeof bsView === 'function' ? bsView(entry.id, true) : undefined);

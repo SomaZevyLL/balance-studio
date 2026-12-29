@@ -29,7 +29,7 @@
         data = next;
       }
       paint();
-    }, () => { error = true; paint(); });
+    }, () => { error = true; paint(); }, { silentError: true });
   }
 
   async function compare() {

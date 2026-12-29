@@ -422,7 +422,10 @@ function switchGambaSubTab(sub, opts = {}) {
   $('gPriceByCharacterLevel').closest('.gamba-vendor-card').classList.toggle('hidden', valid === 'faustus');
   $('lblGambaPageSub').classList.toggle('hidden', valid === 'faustus');
   if (opts.persist !== false && typeof bsStorage !== 'undefined') bsStorage.setSubtab('bs_admin_subtabs', 'gamba', valid);
-  document.querySelectorAll('[data-gsub]').forEach(b => b.classList.toggle('active', b.dataset.gsub === valid));
+  const v14Active = typeof BS14 !== 'undefined' && typeof BS14.currentEntry === 'function' && BS14.currentEntry()?.tab === 'gamba';
+  if (!v14Active) {
+    document.querySelectorAll('#pageEconomy .route-nav .view-btn').forEach(b => b.classList.toggle('active', b.dataset.gsub === valid));
+  }
   $('gambaSubChance').classList.toggle('hidden', valid !== 'chance');
   $('gambaSubAncient').classList.toggle('hidden', valid !== 'ancient');
   $('gambaSubVoidborn').classList.toggle('hidden', valid !== 'voidborn');
